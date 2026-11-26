@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>ИИ-монтажёр</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main>
+    <header>
+      <h1>ИИ-монтажёр</h1>
+      <div id="quota" class="muted">…</div>
+    </header>
+
+    <section>
+      <h2>1. Стиль монтажа</h2>
+      <div id="presets" class="cards"></div>
+      <details id="describe">
+        <summary>✨ Описать стиль своими словами</summary>
+        <textarea id="describeText" rows="3" placeholder="Например: крупные красные субтитры по одному слову, спокойная музыка, без наездов"></textarea>
+        <button id="describeBtn" class="secondary">Создать стиль</button>
+      </details>
+      <details id="tune">
+        <summary>⚙️ Тонкие настройки</summary>
+        <label>Размер субтитров <input id="t_size" type="range" min="36" max="140" /></label>
+        <label>Слов на экране
+          <select id="t_words"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+        </label>
+        <div class="row">
+          <label>Цвет текста <input id="t_color" type="color" /></label>
+          <label>Цвет активного слова <input id="t_active" type="color" /></label>
+        </div>
+        <label>Положение субтитров (выше / ниже) <input id="t_pos" type="range" min="0.1" max="0.95" step="0.01" /></label>
+        <label>Наезды камеры
+          <select id="t_zoom"><option value="none">Без наездов</option><option value="punch">Резкие</option><option value="push">Плавные</option></select>
+        </label>
+        <label>Вырезать паузы длиннее, мс <input id="t_pause" type="number" min="150" max="3000" step="50" /></label>
+        <label>Музыка
+          <select id="t_music"><option value="none">Без музыки</option><option value="lofi-01">Lo-fi</option><option value="upbeat-01">Бодрая</option><option value="cinematic-01">Кино</option><option value="corporate-01">Деловая</option></select>
+        </label>
+        <label>Громкость музыки <input id="t_mvol" type="range" min="-40" max="-14" /></label>
+        <details>
+          <summary>JSON для опытных</summary>
+          <textarea id="t_json" rows="10" spellcheck="false"></textarea>
+          <button id="jsonApply" class="secondary">Применить JSON</button>
+        </details>
+        <label>Название стиля <input id="t_name" type="text" maxlength="60" /></label>
+        <button id="saveStyle" class="secondary">💾 Сохранить как мой стиль</button>
+      </details>
+    </section>
+
+    <section>
+      <h2>2. Видео</h2>
+      <label class="file">
+        <input id="file" type="file" accept="video/*" />
+        <span id="fileLabel">📁 Выбрать видео</span>
+      </label>
+      <label>Заголовок в начале (необязательно) <input id="title" type="text" maxlength="80" /></label>
+      <label class="check"><input id="useLogo" type="checkbox" /> Добавить мой логотип</label>
+      <label class="file small hidden" id="logoPick">
+        <input id="logo" type="file" accept="image/png,image/jpeg" />
+        <span id="logoLabel">🖼 Загрузить логотип (PNG)</span>
+      </label>
+    </section>
+
+    <section>
+      <button id="go" class="primary">🎬 Собрать ролик</button>
+      <div id="progress" class="hidden"><div class="bar"><div id="bar"></div></div><div id="status" class="muted"></div></div>
+      <a id="download" class="primary hidden" target="_blank">⬇️ Скачать ролик</a>
+    </section>
+
+    <section>
+      <h2>Мои ролики</h2>
+      <ul id="jobs" class="jobs"></ul>
+    </section>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

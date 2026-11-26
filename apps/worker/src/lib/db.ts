@@ -1,0 +1,121 @@
+import type { Env } from "../env.ts";
+
+export const PLAN_LIMITS: Record<string, number> = { free: 0, start: 20, pro: 100, business: 300 };
+export const FREE_EDITS_PER_PROJECT = 3;
+const MONTH_MS = 30 * 24 * 3600 * 1000;
+
+export interface UserRow {
+  id: number;
+  username: string | null;
+  first_name: string | null;
+  language: string | null;
+  plan: string;
+  plan_until: number | null;
+  period_start: number;
+  period_used: number;
+  credits: number;
+}
+
+export interface JobRow {
+  id: string;
+  project_id: string;
+  user_id: number;
+  chat_id: number | null;
+  status: string;
+  brandbook: string;
+  paid_with: string;
+  output_key: string | null;
+  output_bytes: number | null;
+  duration_sec: number | null;
+  error: string | null;
+  status_message_id: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface ProjectRow {
+  id: string;
+  user_id: number;
+  source_key: string;
+  transcript_key: string | null;
+  edits_used: number;
+  created_at: number;
+}
+
+export async function upsertUser(env: Env, u: { id: number; username?: string; first_name?: string; language_code?: string }): Promise<UserRow> {
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO users (id, username, first_name, language, period_start, credits, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5)
+     ON CONFLICT(id) DO UPDATE SET username = ?2, first_name = ?3, language = ?4`,
+  )
+    .bind(u.id, u.username ?? null, u.first_name ?? null, u.language_code ?? null, now, Number(env.FREE_TRIAL_RENDERS || 3))
+    .run();
+  return (await getUser(env, u.id))!;
+}
+
+export function getUser(env: Env, id: number) {
+  return env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(id).first<UserRow>();
+}
+
+export function planActive(u: UserRow, now = Date.now()): boolean {
+  return u.plan !== "free" && (u.plan_until ?? 0) > now;
+}
+
+export function quota(u: UserRow, now = Date.now()) {
+  const limit = planActive(u, now) ? PLAN_LIMITS[u.plan] ?? 0 : 0;
+  const used = now - u.period_start > MONTH_MS ? 0 : u.period_used;
+  return { plan: planActive(u, now) ? u.plan : "free", planLeft: Math.max(0, limit - used), credits: u.credits, total: Math.max(0, limit - used) + u.credits };
+}
+
+/**
+ * Take one render from the user's plan, or else from one-off credits.
+ * Each step is a single conditional UPDATE, so two parallel requests cannot both spend the last render.
+ */
+export async function consumeRender(env: Env, userId: number): Promise<"plan" | "credit" | null> {
+  const now = Date.now();
+  await env.DB.prepare(`UPDATE users SET period_start = ?2, period_used = 0 WHERE id = ?1 AND ?2 - period_start > ?3`).bind(userId, now, MONTH_MS).run();
+  const viaPlan = await env.DB.prepare(
+    `UPDATE users SET period_used = period_used + 1
+     WHERE id = ?1 AND plan != 'free' AND plan_until > ?2
+       AND period_used < (CASE plan WHEN 'start' THEN ?3 WHEN 'pro' THEN ?4 WHEN 'business' THEN ?5 ELSE 0 END)
+     RETURNING id`,
+  )
+    .bind(userId, now, PLAN_LIMITS.start, PLAN_LIMITS.pro, PLAN_LIMITS.business)
+    .first();
+  if (viaPlan) return "plan";
+  const viaCredit = await env.DB.prepare(`UPDATE users SET credits = credits - 1 WHERE id = ? AND credits > 0 RETURNING id`).bind(userId).first();
+  return viaCredit ? "credit" : null;
+}
+
+/** Give a render back after a failed job. */
+export async function refundRender(env: Env, job: Pick<JobRow, "user_id" | "project_id" | "paid_with">): Promise<void> {
+  if (job.paid_with === "plan") await env.DB.prepare(`UPDATE users SET period_used = MAX(0, period_used - 1) WHERE id = ?`).bind(job.user_id).run();
+  else if (job.paid_with === "credit") await env.DB.prepare(`UPDATE users SET credits = credits + 1 WHERE id = ?`).bind(job.user_id).run();
+  else if (job.paid_with === "edit") await env.DB.prepare(`UPDATE projects SET edits_used = MAX(0, edits_used - 1) WHERE id = ?`).bind(job.project_id).run();
+}
+
+export async function consumeEdit(env: Env, projectId: string, userId: number): Promise<boolean> {
+  const r = await env.DB.prepare(`UPDATE projects SET edits_used = edits_used + 1 WHERE id = ? AND user_id = ? AND edits_used < ? RETURNING id`)
+    .bind(projectId, userId, FREE_EDITS_PER_PROJECT)
+    .first();
+  return Boolean(r);
+}
+
+export function getJob(env: Env, id: string) {
+  return env.DB.prepare(`SELECT * FROM jobs WHERE id = ?`).bind(id).first<JobRow>();
+}
+
+export function getProject(env: Env, id: string) {
+  return env.DB.prepare(`SELECT * FROM projects WHERE id = ?`).bind(id).first<ProjectRow>();
+}
+
+export async function createProject(env: Env, userId: number, projectId: string, sourceKey: string) {
+  await env.DB.prepare(`INSERT INTO projects (id, user_id, source_key, created_at) VALUES (?, ?, ?, ?)`).bind(projectId, userId, sourceKey, Date.now()).run();
+}
+
+export function lastDoneJob(env: Env, userId: number, withinMs = 24 * 3600 * 1000) {
+  return env.DB.prepare(`SELECT * FROM jobs WHERE user_id = ? AND status = 'done' AND updated_at > ? ORDER BY updated_at DESC LIMIT 1`)
+    .bind(userId, Date.now() - withinMs)
+    .first<JobRow>();
+}

@@ -1,0 +1,134 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseBrandbook, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
+import { extractSpeechAudio, render } from "./pipeline.ts";
+import { sttFromEnv } from "./stt.ts";
+
+const PORT = Number(process.env.PORT ?? 8080);
+const FONTS_DIR = process.env.FONTS_DIR ?? new URL("../fonts", import.meta.url).pathname;
+const SECRET = process.env.CONTAINER_SECRET ?? "";
+const MAX_SOURCE_BYTES = 1024 * 1024 * 1024; // 1 GB
+
+let busy = 0;
+
+const server = createServer(async (req, res) => {
+  try {
+    if (req.method === "GET" && req.url === "/health") return json(res, 200, { ok: true, busy });
+    if (req.method === "POST" && req.url === "/render") {
+      if (SECRET && req.headers.authorization !== `Bearer ${SECRET}`) return json(res, 401, { error: "unauthorized" });
+      const body = JSON.parse(await readBody(req, 2_000_000)) as RenderRequest;
+      const job = validateRequest(body);
+      busy++;
+      json(res, 202, { accepted: true, jobId: job.jobId });
+      processJob(job).finally(() => busy--);
+      return;
+    }
+    json(res, 404, { error: "not found" });
+  } catch (e) {
+    json(res, 400, { error: String((e as Error).message ?? e) });
+  }
+});
+
+server.listen(PORT, () => console.log(`media-engine listening on ${PORT}`));
+
+function validateRequest(r: RenderRequest): RenderRequest {
+  if (!r || typeof r.jobId !== "string" || !/^[\w-]{1,64}$/.test(r.jobId)) throw new Error("bad jobId");
+  for (const k of ["sourceUrl", "outputUploadUrl", "callbackUrl"] as const) {
+    if (typeof r[k] !== "string" || !r[k].startsWith("https://")) throw new Error(`bad ${k}`);
+  }
+  return { ...r, brandbook: parseBrandbook(r.brandbook) };
+}
+
+async function processJob(job: RenderRequest): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "job-"));
+  const cb = (c: Omit<RenderCallback, "jobId">) => callback(job, { jobId: job.jobId, ...c });
+  try {
+    await cb({ status: "starting" });
+    const src = join(dir, "source");
+    await download(job.sourceUrl, src, MAX_SOURCE_BYTES);
+
+    let words: Word[] = job.words ?? [];
+    let freshWords: Word[] | undefined;
+    if (!job.words && job.brandbook.subtitles.enabled) {
+      await cb({ status: "transcribing" });
+      const audio = join(dir, "speech.m4a");
+      await extractSpeechAudio(src, audio);
+      words = await sttFromEnv().transcribe(audio, job.language);
+      freshWords = words;
+    }
+
+    await cb({ status: "rendering" });
+    let musicPath: string | undefined;
+    if (job.musicUrl) {
+      musicPath = join(dir, "music");
+      await download(job.musicUrl, musicPath, 100 * 1024 * 1024);
+    }
+    let logoPath: string | undefined;
+    if (job.logoUrl) {
+      logoPath = join(dir, "logo");
+      await download(job.logoUrl, logoPath, 10 * 1024 * 1024);
+    }
+    const out = join(dir, "out.mp4");
+    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, fontsDir: FONTS_DIR, outputPath: out });
+
+    await cb({ status: "uploading" });
+    const bytes = (await stat(out)).size;
+    const up = await fetch(job.outputUploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4", "Content-Length": String(bytes) }, body: await readFile(out) });
+    if (!up.ok) throw new Error(`upload failed ${up.status}`);
+
+    await cb({ status: "done", durationSec: r.durationSec, outputBytes: bytes, words: freshWords });
+  } catch (e) {
+    console.error(job.jobId, e);
+    await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 1000) });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function download(url: string, path: string, maxBytes: number): Promise<void> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`download failed ${res.status}`);
+  const len = Number(res.headers.get("content-length") ?? 0);
+  if (len > maxBytes) throw new Error("file too large");
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > maxBytes) throw new Error("file too large");
+  await writeFile(path, buf);
+}
+
+async function callback(job: RenderRequest, body: RenderCallback): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(job.callbackUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Callback-Token": job.callbackToken },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+  }
+  console.error(`callback failed for ${job.jobId} status ${body.status}`);
+}
+
+function readBody(req: IncomingMessage, limit: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > limit) {
+        reject(new Error("body too large"));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+function json(res: ServerResponse, code: number, body: unknown) {
+  res.writeHead(code, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(body));
+}

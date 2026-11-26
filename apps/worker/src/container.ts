@@ -1,0 +1,27 @@
+import { Container } from "@cloudflare/containers";
+import type { Env } from "./env.ts";
+
+/** Durable Object that owns one media-engine container (FFmpeg) per render job. */
+export class MediaEngine extends Container<Env> {
+  defaultPort = 8080;
+  sleepAfter = "5m";
+
+  constructor(ctx: DurableObjectState<{}>, env: Env) {
+    super(ctx, env);
+    this.envVars = {
+      CONTAINER_SECRET: env.INTERNAL_SECRET,
+      STT_PROVIDER: env.STT_PROVIDER,
+      STT_API_KEY: env.STT_API_KEY,
+    };
+  }
+
+  /** Do not stop the container while it is still rendering. */
+  override async onActivityExpired(): Promise<void> {
+    try {
+      const res = await this.containerFetch("http://media-engine/health");
+      const { busy } = (await res.json()) as { busy: number };
+      if (busy > 0) return; // activity timer is renewed, check again later
+    } catch {}
+    await this.stop();
+  }
+}

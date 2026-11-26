@@ -1,0 +1,51 @@
+import { Hono } from "hono";
+import type { RenderCallback } from "@montazher/shared";
+import type { Env, RenderMessage } from "./env.ts";
+import { api } from "./api/routes.ts";
+import { handleUpdate } from "./bot/handlers.ts";
+import { safeEqual } from "./lib/crypto.ts";
+import { getJob } from "./lib/db.ts";
+import { dispatchJob, failJob, handleCallback } from "./lib/jobs.ts";
+
+export { MediaEngine } from "./container.ts";
+
+const app = new Hono<{ Bindings: Env }>();
+
+app.get("/", (c) => c.redirect("/app/"));
+app.get("/health", (c) => c.json({ ok: true }));
+
+// Telegram webhook. Telegram sends our secret in a header; anything else is rejected.
+app.post("/tg/webhook", async (c) => {
+  if (!safeEqual(c.req.header("X-Telegram-Bot-Api-Secret-Token") ?? "", c.env.TELEGRAM_WEBHOOK_SECRET)) return c.text("forbidden", 403);
+  const update = await c.req.json();
+  // Answer Telegram at once; work continues in the background.
+  c.executionCtx.waitUntil(handleUpdate(c.env, update).catch((e) => console.error("update failed", e)));
+  return c.text("ok");
+});
+
+// Progress and results from the media container.
+app.post("/internal/jobs/:id/callback", async (c) =>
+  handleCallback(c.env, c.req.param("id"), c.req.header("X-Callback-Token") ?? "", await c.req.json<RenderCallback>()),
+);
+
+app.route("/api", api);
+
+export default {
+  fetch: app.fetch,
+
+  async queue(batch: MessageBatch<RenderMessage>, env: Env) {
+    for (const msg of batch.messages) {
+      try {
+        await dispatchJob(env, msg.body.jobId);
+        msg.ack();
+      } catch (e) {
+        console.error("dispatch failed", msg.body.jobId, e);
+        if (msg.attempts >= 3) {
+          const job = await getJob(env, msg.body.jobId);
+          if (job) await failJob(env, job, String(e));
+          msg.ack();
+        } else msg.retry({ delaySeconds: 15 * msg.attempts });
+      }
+    }
+  },
+} satisfies ExportedHandler<Env, RenderMessage>;

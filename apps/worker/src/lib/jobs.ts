@@ -1,0 +1,165 @@
+import { getContainer } from "@cloudflare/containers";
+import { QUICK_EDITS, parseBrandbook, type Brandbook, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
+import type { Env } from "../env.ts";
+import { callbackToken, safeEqual } from "./crypto.ts";
+import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
+import { keys, presign } from "./r2.ts";
+import { escapeHtml, Telegram, TG_UPLOAD_LIMIT, type InlineKeyboard } from "./telegram.ts";
+
+export class QuotaError extends Error {}
+
+const STATUS_TEXT: Record<string, string> = {
+  queued: "⏳ В очереди на монтаж…",
+  starting: "⚙️ Запускаю монтаж…",
+  transcribing: "📝 Расшифровываю речь…",
+  rendering: "🎬 Монтирую ролик…",
+  uploading: "📤 Почти готово…",
+};
+
+/**
+ * Create a render job and put it in the queue.
+ * `edit: true` = a re-render of an existing project (free up to a limit), otherwise one render is charged.
+ */
+export async function createJob(
+  env: Env,
+  opts: { userId: number; projectId: string; brandbook: Brandbook; chatId?: number; edit?: boolean },
+): Promise<string> {
+  const project = await getProject(env, opts.projectId);
+  if (!project || project.user_id !== opts.userId) throw new Error("project not found");
+
+  let paidWith: string | null = null;
+  if (opts.edit && (await consumeEdit(env, project.id, opts.userId))) paidWith = "edit";
+  if (!paidWith) paidWith = await consumeRender(env, opts.userId);
+  if (!paidWith) throw new QuotaError("Лимит роликов закончился");
+
+  const jobId = crypto.randomUUID();
+  const now = Date.now();
+  let statusMessageId: number | null = null;
+  if (opts.chatId) {
+    const m = await Telegram.from(env).sendMessage(opts.chatId, STATUS_TEXT.queued!).catch(() => null);
+    statusMessageId = m?.message_id ?? null;
+  }
+  await env.DB.prepare(
+    `INSERT INTO jobs (id, project_id, user_id, chat_id, status, brandbook, paid_with, status_message_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)`,
+  )
+    .bind(jobId, project.id, opts.userId, opts.chatId ?? null, JSON.stringify(opts.brandbook), paidWith, statusMessageId, now, now)
+    .run();
+  await env.RENDER_QUEUE.send({ jobId });
+  return jobId;
+}
+
+/** Queue consumer: hand one job to a media container. Throws to let the queue retry. */
+export async function dispatchJob(env: Env, jobId: string): Promise<void> {
+  const job = await getJob(env, jobId);
+  if (!job || job.status !== "queued") return; // already handled
+  const project = await getProject(env, job.project_id);
+  if (!project) return failJob(env, job, "Исходное видео не найдено");
+  const brandbook = parseBrandbook(JSON.parse(job.brandbook));
+
+  let words: Word[] | undefined;
+  if (project.transcript_key) {
+    const obj = await env.BUCKET.get(project.transcript_key);
+    if (obj) words = (await obj.json()) as Word[];
+  }
+  const track = brandbook.audio.music.trackId;
+  const musicKey = track !== "none" ? keys.music(track) : null;
+  const hasMusic = musicKey ? Boolean(await env.BUCKET.head(musicKey)) : false;
+  const logoKey = keys.logo(job.user_id);
+  const hasLogo = brandbook.overlay.logo.enabled ? Boolean(await env.BUCKET.head(logoKey)) : false;
+
+  const req: RenderRequest = {
+    jobId: job.id,
+    sourceUrl: await presign(env, project.source_key, "GET", 6 * 3600),
+    outputUploadUrl: await presign(env, keys.output(job.user_id, job.id), "PUT", 6 * 3600),
+    musicUrl: hasMusic ? await presign(env, musicKey!, "GET", 6 * 3600) : undefined,
+    logoUrl: hasLogo ? await presign(env, logoKey, "GET", 6 * 3600) : undefined,
+    words,
+    language: env.DEFAULT_LANGUAGE || undefined,
+    brandbook,
+    callbackUrl: `${env.PUBLIC_URL}/internal/jobs/${job.id}/callback`,
+    callbackToken: await callbackToken(env.INTERNAL_SECRET, job.id),
+  };
+
+  const container = getContainer(env.MEDIA_ENGINE, job.id);
+  const res = await container.fetch(
+    new Request("http://media-engine/render", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.INTERNAL_SECRET}` },
+      body: JSON.stringify(req),
+    }),
+  );
+  if (res.status !== 202) throw new Error(`container refused job: ${res.status} ${await res.text()}`);
+  await setStatus(env, job, "starting");
+}
+
+/** Media container reports progress or the result. */
+export async function handleCallback(env: Env, jobId: string, token: string, body: RenderCallback): Promise<Response> {
+  if (!safeEqual(token, await callbackToken(env.INTERNAL_SECRET, jobId))) return new Response("forbidden", { status: 403 });
+  const job = await getJob(env, jobId);
+  if (!job) return new Response("not found", { status: 404 });
+  if (job.status === "done" || job.status === "error") return new Response("ok");
+
+  if (body.words?.length) {
+    const key = keys.transcript(job.user_id, job.project_id);
+    await env.BUCKET.put(key, JSON.stringify(body.words), { httpMetadata: { contentType: "application/json" } });
+    await env.DB.prepare(`UPDATE projects SET transcript_key = ? WHERE id = ?`).bind(key, job.project_id).run();
+  }
+
+  if (body.status === "done") {
+    await env.DB.prepare(`UPDATE jobs SET status = 'done', output_key = ?, output_bytes = ?, duration_sec = ?, updated_at = ? WHERE id = ?`)
+      .bind(keys.output(job.user_id, job.id), body.outputBytes ?? null, body.durationSec ?? null, Date.now(), job.id)
+      .run();
+    try {
+      await deliverResult(env, { ...job, output_key: keys.output(job.user_id, job.id), output_bytes: body.outputBytes ?? null });
+    } catch (e) {
+      console.error("deliver failed", job.id, e); // the video stays available in the Mini App
+    }
+  } else if (body.status === "error") {
+    await failJob(env, job, body.error ?? "unknown error");
+  } else {
+    await setStatus(env, job, body.status);
+  }
+  return new Response("ok");
+}
+
+async function setStatus(env: Env, job: JobRow, status: string) {
+  await env.DB.prepare(`UPDATE jobs SET status = ?, updated_at = ? WHERE id = ?`).bind(status, Date.now(), job.id).run();
+  if (job.chat_id && job.status_message_id && STATUS_TEXT[status]) {
+    await Telegram.from(env).editMessage(job.chat_id, job.status_message_id, STATUS_TEXT[status]!);
+  }
+}
+
+export async function failJob(env: Env, job: JobRow, error: string): Promise<void> {
+  await env.DB.prepare(`UPDATE jobs SET status = 'error', error = ?, updated_at = ? WHERE id = ?`).bind(error.slice(0, 1000), Date.now(), job.id).run();
+  await refundRender(env, job);
+  if (job.chat_id) {
+    await Telegram.from(env)
+      .sendMessage(job.chat_id, "😔 Не получилось смонтировать ролик. Попытка не списана, попробуйте ещё раз или пришлите другое видео.")
+      .catch(() => undefined);
+  }
+}
+
+export function quickEditKeyboard(jobId: string): InlineKeyboard {
+  const ids = Object.keys(QUICK_EDITS) as (keyof typeof QUICK_EDITS)[];
+  const rows: InlineKeyboard = [];
+  for (let i = 0; i < ids.length; i += 2) {
+    rows.push(ids.slice(i, i + 2).map((id) => ({ text: QUICK_EDITS[id], callback_data: `e:${jobId}:${id}` })));
+  }
+  return rows;
+}
+
+async function deliverResult(env: Env, job: JobRow): Promise<void> {
+  if (!job.chat_id || !job.output_key) return;
+  const tg = Telegram.from(env);
+  if (job.status_message_id) await tg.editMessage(job.chat_id, job.status_message_id, "✅ Готово!");
+  const caption = "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами.";
+  const obj = (job.output_bytes ?? 0) < TG_UPLOAD_LIMIT ? await env.BUCKET.get(job.output_key) : null;
+  if (obj) {
+    const blob = new Blob([await obj.arrayBuffer()], { type: "video/mp4" });
+    await tg.sendVideo(job.chat_id, blob, caption, quickEditKeyboard(job.id));
+  } else {
+    const url = await presign(env, job.output_key, "GET", 7 * 24 * 3600);
+    await tg.sendMessage(job.chat_id, `${caption}\n\nФайл больше 50 МБ, поэтому вот ссылка (действует 7 дней):\n<a href="${escapeHtml(url)}">Скачать ролик</a>`, quickEditKeyboard(job.id));
+  }
+}

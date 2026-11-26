@@ -1,0 +1,127 @@
+import { z } from "zod";
+
+/**
+ * Brandbook = the editing style of a video, as strict JSON.
+ * Every field has a fixed range or a closed list of values, so nothing a user
+ * or an LLM writes can reach FFmpeg as free text (except subtitle/title text,
+ * which only ever goes into an .ass file after escaping).
+ */
+
+export const FONTS = ["Montserrat ExtraBold", "Montserrat Black", "Russo One", "DejaVu Sans"] as const;
+export const MUSIC_TRACKS = ["none", "lofi-01", "upbeat-01", "cinematic-01", "corporate-01"] as const;
+
+const hexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "color must look like #RRGGBB");
+
+export const CutsSchema = z.object({
+  /** Remove pauses at all. */
+  removePauses: z.boolean().default(true),
+  /** Audio quieter than this counts as silence. */
+  silenceThresholdDb: z.number().int().min(-60).max(-20).default(-35),
+  /** Only pauses longer than this are cut. */
+  minPauseMs: z.number().int().min(150).max(3000).default(400),
+  /** Silence kept on each side of a cut so speech is not clipped. */
+  keepPaddingMs: z.number().int().min(0).max(500).default(80),
+  zoom: z
+    .object({
+      /** none: static frame; punch: jump in/out every N sec; push: slow push-in restarting every N sec */
+      mode: z.enum(["none", "punch", "push"]).default("punch"),
+      to: z.number().min(1).max(1.3).default(1.08),
+      everySec: z.number().min(1).max(20).default(4),
+    })
+    .default({ mode: "punch", to: 1.08, everySec: 4 }),
+});
+
+export const SubtitlesSchema = z.object({
+  enabled: z.boolean().default(true),
+  font: z.enum(FONTS).default("Montserrat ExtraBold"),
+  sizePx: z.number().int().min(36).max(140).default(76),
+  color: hexColor.default("#FFFFFF"),
+  activeWordColor: hexColor.default("#FFE600"),
+  outlineColor: hexColor.default("#000000"),
+  outlinePx: z.number().min(0).max(12).default(6),
+  shadow: z.boolean().default(true),
+  /** Vertical position of the subtitle baseline, 0 = top, 1 = bottom. */
+  positionY: z.number().min(0.1).max(0.95).default(0.72),
+  wordsOnScreen: z.number().int().min(1).max(4).default(2),
+  uppercase: z.boolean().default(true),
+  /** Slightly enlarge the active word. */
+  popActiveWord: z.boolean().default(true),
+});
+
+export const AudioSchema = z.object({
+  voiceLoudnessLufs: z.number().min(-24).max(-9).default(-14),
+  music: z
+    .object({
+      trackId: z.enum(MUSIC_TRACKS).default("none"),
+      /** ducking: music dips under speech; fixed: constant level */
+      mode: z.enum(["ducking", "fixed"]).default("ducking"),
+      levelLufs: z.number().min(-40).max(-14).default(-26),
+    })
+    .default({ trackId: "none", mode: "ducking", levelLufs: -26 }),
+});
+
+export const OverlaySchema = z.object({
+  logo: z
+    .object({
+      enabled: z.boolean().default(false),
+      corner: z.enum(["topLeft", "topRight", "bottomLeft", "bottomRight"]).default("topRight"),
+      opacity: z.number().min(0.1).max(1).default(0.85),
+      widthPx: z.number().int().min(60).max(400).default(180),
+    })
+    .default({ enabled: false, corner: "topRight", opacity: 0.85, widthPx: 180 }),
+  titleCard: z
+    .object({
+      text: z.string().max(80).default(""),
+      durationSec: z.number().min(0.5).max(6).default(2),
+    })
+    .default({ text: "", durationSec: 2 }),
+});
+
+export const BrandbookSchema = z.object({
+  version: z.literal(1).default(1),
+  name: z.string().min(1).max(60).default("Мой стиль"),
+  cuts: CutsSchema.default(CutsSchema.parse({})),
+  subtitles: SubtitlesSchema.default(SubtitlesSchema.parse({})),
+  audio: AudioSchema.default(AudioSchema.parse({})),
+  overlay: OverlaySchema.default(OverlaySchema.parse({})),
+});
+
+export type Brandbook = z.infer<typeof BrandbookSchema>;
+
+/** Parse anything (preset, user JSON, LLM output) into a valid brandbook or throw a readable error. */
+export function parseBrandbook(input: unknown): Brandbook {
+  const r = BrandbookSchema.safeParse(input);
+  if (!r.success) {
+    const msg = r.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
+    throw new BrandbookError(msg);
+  }
+  return r.data;
+}
+
+export class BrandbookError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BrandbookError";
+  }
+}
+
+/** Deep-merge a partial patch onto a brandbook, then validate. */
+export function patchBrandbook(base: Brandbook, patch: unknown): Brandbook {
+  return parseBrandbook(deepMerge(base, patch));
+}
+
+function deepMerge(a: unknown, b: unknown): unknown {
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const out: Record<string, unknown> = { ...a };
+    for (const [k, v] of Object.entries(b)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+      out[k] = k in out ? deepMerge(out[k], v) : v;
+    }
+    return out;
+  }
+  return b === undefined ? a : b;
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}

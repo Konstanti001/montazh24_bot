@@ -1,0 +1,58 @@
+import { spawn } from "node:child_process";
+
+export interface RunResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/**
+ * Run a binary with an argument array. Never goes through a shell, so no
+ * argument can be interpreted as a command.
+ */
+export function run(bin: string, args: string[], opts: { timeoutMs?: number } = {}): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    p.stdout.on("data", (d) => (stdout += d));
+    p.stderr.on("data", (d) => {
+      stderr += d;
+      if (stderr.length > 4_000_000) stderr = stderr.slice(-2_000_000);
+    });
+    const timer = opts.timeoutMs ? setTimeout(() => p.kill("SIGKILL"), opts.timeoutMs) : undefined;
+    p.on("error", reject);
+    p.on("close", (code) => {
+      if (timer) clearTimeout(timer);
+      resolve({ code: code ?? -1, stdout, stderr });
+    });
+  });
+}
+
+export async function runOk(bin: string, args: string[], what: string, timeoutMs = 20 * 60_000): Promise<RunResult> {
+  const r = await run(bin, args, { timeoutMs });
+  if (r.code !== 0) throw new Error(`${what} failed (code ${r.code}): ${r.stderr.slice(-1500)}`);
+  return r;
+}
+
+export interface Probe {
+  duration: number;
+  hasAudio: boolean;
+  hasVideo: boolean;
+  width: number;
+  height: number;
+}
+
+export async function probe(path: string): Promise<Probe> {
+  const r = await runOk("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path], "ffprobe");
+  const j = JSON.parse(r.stdout) as { format?: { duration?: string }; streams?: { codec_type?: string; width?: number; height?: number }[] };
+  const streams = j.streams ?? [];
+  const v = streams.find((s) => s.codec_type === "video");
+  return {
+    duration: Number(j.format?.duration ?? 0),
+    hasAudio: streams.some((s) => s.codec_type === "audio"),
+    hasVideo: Boolean(v),
+    width: v?.width ?? 0,
+    height: v?.height ?? 0,
+  };
+}

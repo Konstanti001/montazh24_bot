@@ -1,0 +1,122 @@
+import { PRESETS, applyQuickEdit, getPreset, isQuickEdit, parseBrandbook } from "@montazher/shared";
+import type { Env } from "../env.ts";
+import { createProject, getJob, lastDoneJob, quota, upsertUser } from "../lib/db.ts";
+import { createJob, QuotaError } from "../lib/jobs.ts";
+import { editBrandbookWithText } from "../lib/llm.ts";
+import { keys } from "../lib/r2.ts";
+import { Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "../lib/telegram.ts";
+
+interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
+interface TgMessage {
+  message_id: number;
+  chat: { id: number; type: string };
+  from?: TgFrom;
+  text?: string;
+  video?: { file_id: string; file_size?: number };
+  document?: { file_id: string; file_size?: number; mime_type?: string };
+}
+interface TgUpdate {
+  message?: TgMessage;
+  callback_query?: { id: string; from: TgFrom; data?: string; message?: { chat: { id: number } } };
+}
+
+const NO_QUOTA = "Бесплатные ролики закончились. Тарифы скоро появятся прямо в боте 🙌";
+
+export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
+  if (update.callback_query) return onCallback(env, update.callback_query);
+  const msg = update.message;
+  if (!msg?.from || msg.chat.type !== "private") return;
+  const tg = Telegram.from(env);
+  const user = await upsertUser(env, msg.from);
+
+  if (msg.text?.startsWith("/start")) {
+    const q = quota(user);
+    await tg.sendMessage(
+      msg.chat.id,
+      `Привет! Я монтирую короткие вертикальные ролики: вырезаю паузы, делаю субтитры, наезды и музыку.\n\n` +
+        `Откройте приложение, чтобы выбрать стиль и загрузить видео, или просто пришлите видео сюда (до 20 МБ).\n\n` +
+        `Доступно роликов: <b>${q.total}</b>`,
+      openAppKeyboard(env),
+    );
+    return;
+  }
+  if (msg.text?.startsWith("/balance")) {
+    const q = quota(user);
+    await tg.sendMessage(msg.chat.id, `Тариф: <b>${q.plan}</b>\nОсталось по тарифу: ${q.planLeft}\nРазовые ролики: ${q.credits}`);
+    return;
+  }
+
+  const file = msg.video ?? (msg.document?.mime_type?.startsWith("video/") ? msg.document : undefined);
+  if (file) return onVideo(env, msg, file);
+
+  if (msg.text) return onTextEdit(env, msg);
+}
+
+function openAppKeyboard(env: Env): InlineKeyboard {
+  return [[{ text: "🎬 Открыть монтажёр", web_app: { url: `${env.PUBLIC_URL}/app/` } }]];
+}
+
+async function onVideo(env: Env, msg: TgMessage, file: { file_id: string; file_size?: number }) {
+  const tg = Telegram.from(env);
+  if ((file.file_size ?? 0) > TG_DOWNLOAD_LIMIT) {
+    await tg.sendMessage(msg.chat.id, "Видео больше 20 МБ, бот не может его принять. Загрузите его через приложение, там ограничений почти нет.", openAppKeyboard(env));
+    return;
+  }
+  const info = await tg.getFile(file.file_id);
+  if (!info.file_path) throw new Error("no file_path");
+  const res = await fetch(tg.fileUrl(info.file_path));
+  if (!res.ok || !res.body) throw new Error(`download ${res.status}`);
+  const projectId = crypto.randomUUID();
+  const key = keys.source(msg.from!.id, projectId);
+  await env.BUCKET.put(key, res.body, { httpMetadata: { contentType: "video/mp4" } });
+  await createProject(env, msg.from!.id, projectId, key);
+  const keyboard: InlineKeyboard = PRESETS.map((p) => [{ text: `${p.emoji} ${p.title}`, callback_data: `p:${projectId}:${p.id}` }]);
+  await tg.sendMessage(msg.chat.id, "Видео получил! Выберите стиль монтажа:", keyboard);
+}
+
+async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>) {
+  const tg = Telegram.from(env);
+  const chatId = cq.message?.chat.id;
+  const [kind, id, arg] = (cq.data ?? "").split(":");
+  if (!chatId || !id || !arg) return void tg.answerCallback(cq.id);
+  await upsertUser(env, cq.from);
+  try {
+    if (kind === "p") {
+      const preset = getPreset(arg);
+      if (!preset) return void tg.answerCallback(cq.id, "Стиль не найден");
+      await createJob(env, { userId: cq.from.id, projectId: id, brandbook: preset.brandbook, chatId });
+      await tg.answerCallback(cq.id, `Стиль «${preset.title}»`);
+    } else if (kind === "e" && isQuickEdit(arg)) {
+      const job = await getJob(env, id);
+      if (!job || job.user_id !== cq.from.id) return void tg.answerCallback(cq.id);
+      const brandbook = applyQuickEdit(parseBrandbook(JSON.parse(job.brandbook)), arg);
+      await createJob(env, { userId: cq.from.id, projectId: job.project_id, brandbook, chatId, edit: true });
+      await tg.answerCallback(cq.id, "Переделываю…");
+    } else {
+      await tg.answerCallback(cq.id);
+    }
+  } catch (e) {
+    if (e instanceof QuotaError) {
+      await tg.answerCallback(cq.id);
+      await tg.sendMessage(chatId, NO_QUOTA);
+    } else throw e;
+  }
+}
+
+/** Plain text after a finished video = a correction in the user's own words. */
+async function onTextEdit(env: Env, msg: TgMessage) {
+  const tg = Telegram.from(env);
+  const last = await lastDoneJob(env, msg.from!.id);
+  if (!last) {
+    await tg.sendMessage(msg.chat.id, "Пришлите видео или откройте приложение, чтобы начать.", openAppKeyboard(env));
+    return;
+  }
+  try {
+    const brandbook = await editBrandbookWithText(env, parseBrandbook(JSON.parse(last.brandbook)), msg.text!);
+    await createJob(env, { userId: msg.from!.id, projectId: last.project_id, brandbook, chatId: msg.chat.id, edit: true });
+  } catch (e) {
+    if (e instanceof QuotaError) await tg.sendMessage(msg.chat.id, NO_QUOTA);
+    else await tg.sendMessage(msg.chat.id, "Не понял правку 🤔 Попробуйте сказать иначе, например: «сделай субтитры красными и музыку тише».");
+  }
+}
+

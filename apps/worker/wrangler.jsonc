@@ -1,0 +1,44 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "ai-montazher",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // Telegram Mini App (static files) is served from /app/
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+
+  "d1_databases": [
+    { "binding": "DB", "database_name": "montazher", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "montazher-media" }],
+  "queues": {
+    "producers": [{ "binding": "RENDER_QUEUE", "queue": "montazher-render" }],
+    "consumers": [{ "queue": "montazher-render", "max_batch_size": 1, "max_retries": 3, "max_concurrency": 10, "dead_letter_queue": "montazher-render-dlq" }]
+  },
+
+  // Media engine: FFmpeg container, one instance per render job
+  "containers": [
+    {
+      "class_name": "MediaEngine",
+      "image": "../../media-engine/Dockerfile",
+      "image_build_context": "../..",
+      "instance_type": "standard-3",
+      "max_instances": 10
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "MEDIA_ENGINE", "class_name": "MediaEngine" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MediaEngine"] }],
+
+  "vars": {
+    // Public https address of this Worker, e.g. https://ai-montazher.<you>.workers.dev
+    "PUBLIC_URL": "https://REPLACE.workers.dev",
+    "R2_BUCKET_NAME": "montazher-media",
+    "STT_PROVIDER": "deepgram",
+    "CLAUDE_MODEL": "claude-opus-5-5",
+    "DEFAULT_LANGUAGE": "ru",
+    "FREE_TRIAL_RENDERS": "3"
+  }
+  // Secrets (wrangler secret put ...): TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, INTERNAL_SECRET,
+  // R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, STT_API_KEY, ANTHROPIC_API_KEY
+}

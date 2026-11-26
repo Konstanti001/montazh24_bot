@@ -1,0 +1,69 @@
+import type { Env } from "../env.ts";
+
+export type InlineButton = { text: string; callback_data?: string; web_app?: { url: string }; url?: string };
+export type InlineKeyboard = InlineButton[][];
+
+export class Telegram {
+  constructor(private token: string) {}
+
+  static from(env: Env) {
+    return new Telegram(env.TELEGRAM_BOT_TOKEN);
+  }
+
+  async call<T = unknown>(method: string, body: Record<string, unknown> | FormData): Promise<T> {
+    const isForm = body instanceof FormData;
+    const res = await fetch(`https://api.telegram.org/bot${this.token}/${method}`, {
+      method: "POST",
+      headers: isForm ? undefined : { "Content-Type": "application/json" },
+      body: isForm ? body : JSON.stringify(body),
+    });
+    const j = (await res.json()) as { ok: boolean; result: T; description?: string };
+    if (!j.ok) throw new Error(`Telegram ${method}: ${j.description}`);
+    return j.result;
+  }
+
+  sendMessage(chatId: number, text: string, keyboard?: InlineKeyboard) {
+    return this.call<{ message_id: number }>("sendMessage", {
+      chat_id: chatId,
+      text,
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+      ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
+    });
+  }
+
+  editMessage(chatId: number, messageId: number, text: string) {
+    return this.call("editMessageText", { chat_id: chatId, message_id: messageId, text, parse_mode: "HTML" }).catch(() => undefined);
+  }
+
+  answerCallback(id: string, text?: string) {
+    return this.call("answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) }).catch(() => undefined);
+  }
+
+  async sendVideo(chatId: number, video: Blob, caption: string, keyboard?: InlineKeyboard) {
+    const form = new FormData();
+    form.set("chat_id", String(chatId));
+    form.set("video", video, "video.mp4");
+    form.set("caption", caption);
+    form.set("parse_mode", "HTML");
+    form.set("supports_streaming", "true");
+    if (keyboard) form.set("reply_markup", JSON.stringify({ inline_keyboard: keyboard }));
+    return this.call("sendVideo", form);
+  }
+
+  getFile(fileId: string) {
+    return this.call<{ file_path?: string; file_size?: number }>("getFile", { file_id: fileId });
+  }
+
+  fileUrl(path: string) {
+    return `https://api.telegram.org/file/bot${this.token}/${path}`;
+  }
+}
+
+/** Bot API limits: bots download files up to 20 MB and upload up to 50 MB. */
+export const TG_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
+export const TG_UPLOAD_LIMIT = 50 * 1024 * 1024;
+
+export function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}

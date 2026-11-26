@@ -1,0 +1,220 @@
+// Telegram Mini App: pick a style, upload a video, start a render, follow its status.
+const tg = window.Telegram?.WebApp;
+tg?.ready();
+tg?.expand();
+
+const $ = (id) => document.getElementById(id);
+const initData = tg?.initData ?? "";
+const state = { presets: [], saved: [], selected: null, brandbook: null, file: null };
+
+const STATUS = {
+  queued: "В очереди…", starting: "Запускаю монтаж…", transcribing: "Расшифровываю речь…",
+  rendering: "Монтирую…", uploading: "Почти готово…", done: "Готово ✅", error: "Ошибка 😔",
+};
+const ERRORS = {
+  no_quota: "Ролики закончились. Скоро здесь появятся тарифы.",
+  bad_size: "Файл слишком большой (максимум 1 ГБ).",
+  unauthorized: "Откройте приложение из Telegram-бота.",
+};
+
+async function api(path, opts = {}) {
+  const res = await fetch(`/api${path}`, {
+    ...opts,
+    headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...(opts.headers || {}) },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(ERRORS[body.error] || body.detail || "Что-то пошло не так");
+  return body;
+}
+
+function toast(msg) {
+  if (tg?.showAlert) tg.showAlert(msg); else alert(msg);
+}
+
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+// ---------- styles ----------
+function renderCards() {
+  const box = $("presets");
+  box.innerHTML = "";
+  const items = [
+    ...state.presets.map((p) => ({ key: `p:${p.id}`, title: `${p.emoji} ${p.title}`, desc: p.description, brandbook: p.brandbook })),
+    ...state.saved.map((s) => ({ key: `s:${s.id}`, title: `⭐ ${s.name}`, desc: "Мой стиль", brandbook: s.brandbook })),
+  ];
+  if (state.selected === "custom") items.push({ key: "custom", title: "✨ Свой стиль", desc: "Изменён вручную", brandbook: state.brandbook });
+  for (const it of items) {
+    const b = document.createElement("button");
+    b.className = "card" + (state.selected === it.key ? " selected" : "");
+    const t = document.createElement("div"); t.className = "t"; t.textContent = it.title;
+    const d = document.createElement("div"); d.className = "d"; d.textContent = it.desc;
+    b.append(t, d);
+    b.onclick = () => { state.selected = it.key; state.brandbook = clone(it.brandbook); renderCards(); fillTune(); };
+    box.append(b);
+  }
+}
+
+function fillTune() {
+  const b = state.brandbook;
+  if (!b) return;
+  $("t_size").value = b.subtitles.sizePx;
+  $("t_words").value = String(b.subtitles.wordsOnScreen);
+  $("t_color").value = b.subtitles.color.toLowerCase();
+  $("t_active").value = b.subtitles.activeWordColor.toLowerCase();
+  $("t_pos").value = b.subtitles.positionY;
+  $("t_zoom").value = b.cuts.zoom.mode;
+  $("t_pause").value = b.cuts.minPauseMs;
+  $("t_music").value = b.audio.music.trackId;
+  $("t_mvol").value = b.audio.music.levelLufs;
+  $("t_name").value = b.name;
+  $("t_json").value = JSON.stringify(b, null, 2);
+}
+
+function markCustom() {
+  if (state.selected !== "custom") { state.selected = "custom"; renderCards(); }
+  $("t_json").value = JSON.stringify(state.brandbook, null, 2);
+}
+
+function bindTune() {
+  const on = (id, fn, ev = "input") => $(id).addEventListener(ev, () => { fn($(id).value); markCustom(); });
+  on("t_size", (v) => (state.brandbook.subtitles.sizePx = Number(v)));
+  on("t_words", (v) => (state.brandbook.subtitles.wordsOnScreen = Number(v)), "change");
+  on("t_color", (v) => (state.brandbook.subtitles.color = v.toUpperCase()));
+  on("t_active", (v) => (state.brandbook.subtitles.activeWordColor = v.toUpperCase()));
+  on("t_pos", (v) => (state.brandbook.subtitles.positionY = Number(v)));
+  on("t_zoom", (v) => (state.brandbook.cuts.zoom.mode = v), "change");
+  on("t_pause", (v) => (state.brandbook.cuts.minPauseMs = Math.round(Number(v))), "change");
+  on("t_music", (v) => (state.brandbook.audio.music.trackId = v), "change");
+  on("t_mvol", (v) => (state.brandbook.audio.music.levelLufs = Number(v)));
+  $("jsonApply").onclick = () => {
+    try { state.brandbook = JSON.parse($("t_json").value); markCustom(); fillTune(); toast("Применено"); }
+    catch { toast("В JSON ошибка"); }
+  };
+  $("saveStyle").onclick = async () => {
+    const name = $("t_name").value.trim() || "Мой стиль";
+    try {
+      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name } }) });
+      state.saved.unshift({ id: r.id, name, brandbook: r.brandbook });
+      state.selected = `s:${r.id}`; state.brandbook = r.brandbook;
+      renderCards(); toast("Стиль сохранён");
+    } catch (e) { toast(e.message); }
+  };
+  $("describeBtn").onclick = async () => {
+    const text = $("describeText").value.trim();
+    if (!text) return;
+    $("describeBtn").disabled = true; $("describeBtn").textContent = "Создаю…";
+    try {
+      const r = await api("/brandbooks/generate", { method: "POST", body: JSON.stringify({ description: text }) });
+      state.brandbook = r.brandbook; state.selected = "custom"; renderCards(); fillTune();
+      toast("Стиль готов. Можно поправить в тонких настройках.");
+    } catch (e) { toast(e.message); }
+    finally { $("describeBtn").disabled = false; $("describeBtn").textContent = "Создать стиль"; }
+  };
+}
+
+// ---------- upload + render ----------
+function putWithProgress(url, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => (xhr.status < 300 ? resolve() : reject(new Error(`Загрузка не удалась (${xhr.status})`)));
+    xhr.onerror = () => reject(new Error("Нет связи при загрузке"));
+    xhr.send(file);
+  });
+}
+
+function setProgress(frac, text) {
+  $("progress").classList.remove("hidden");
+  $("bar").style.width = `${Math.round(frac * 100)}%`;
+  $("status").textContent = text;
+}
+
+async function go() {
+  if (!state.file) return toast("Выберите видео");
+  if (!state.brandbook) return toast("Выберите стиль");
+  $("go").disabled = true;
+  $("download").classList.add("hidden");
+  try {
+    if ($("useLogo").checked && $("logo").files[0]) {
+      const { uploadUrl } = await api("/logo", { method: "POST", body: "{}" });
+      await putWithProgress(uploadUrl, $("logo").files[0], () => {});
+    }
+    const { projectId, uploadUrl } = await api("/uploads", { method: "POST", body: JSON.stringify({ size: state.file.size }) });
+    await putWithProgress(uploadUrl, state.file, (f) => setProgress(f * 0.5, `Загружаю видео… ${Math.round(f * 100)}%`));
+    const body = { titleText: $("title").value, useLogo: $("useLogo").checked };
+    if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
+    else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
+    else body.brandbook = state.brandbook;
+    const { jobId } = await api(`/projects/${projectId}/render`, { method: "POST", body: JSON.stringify(body) });
+    setProgress(0.55, STATUS.queued);
+    await poll(jobId);
+  } catch (e) {
+    toast(e.message);
+    $("progress").classList.add("hidden");
+  } finally {
+    $("go").disabled = false;
+    loadJobs();
+    loadMe();
+  }
+}
+
+async function poll(jobId) {
+  const steps = { queued: 0.55, starting: 0.6, transcribing: 0.7, rendering: 0.8, uploading: 0.95, done: 1 };
+  for (let i = 0; i < 600; i++) {
+    const j = await api(`/jobs/${jobId}`);
+    setProgress(steps[j.status] ?? 0.6, STATUS[j.status] || j.status);
+    if (j.status === "done") {
+      const a = $("download"); a.href = j.downloadUrl; a.classList.remove("hidden");
+      $("status").textContent = "Готово ✅ Ролик также отправлен вам в чат с ботом.";
+      return;
+    }
+    if (j.status === "error") throw new Error("Монтаж не удался, попытка не списана. Попробуйте ещё раз.");
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
+// ---------- data ----------
+async function loadMe() {
+  try {
+    const me = await api("/me");
+    $("quota").textContent = `Доступно роликов: ${me.quota.total}`;
+  } catch (e) { $("quota").textContent = e.message; }
+}
+
+async function loadJobs() {
+  try {
+    const jobs = await api("/jobs");
+    const ul = $("jobs"); ul.innerHTML = "";
+    if (!jobs.length) { ul.innerHTML = '<li class="muted">Пока пусто</li>'; return; }
+    for (const j of jobs) {
+      const li = document.createElement("li");
+      const left = document.createElement("span"); left.textContent = new Date(j.created_at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
+      const right = document.createElement("span"); right.textContent = STATUS[j.status] || j.status;
+      li.append(left, right);
+      if (j.status === "done") {
+        li.style.cursor = "pointer";
+        li.onclick = async () => { const d = await api(`/jobs/${j.id}`); if (d.downloadUrl) tg?.openLink ? tg.openLink(d.downloadUrl) : window.open(d.downloadUrl); };
+      }
+      ul.append(li);
+    }
+  } catch {}
+}
+
+async function init() {
+  $("file").onchange = () => { state.file = $("file").files[0] || null; $("fileLabel").textContent = state.file ? `🎞 ${state.file.name} (${(state.file.size / 1048576).toFixed(1)} МБ)` : "📁 Выбрать видео"; };
+  $("useLogo").onchange = () => $("logoPick").classList.toggle("hidden", !$("useLogo").checked);
+  $("logo").onchange = () => { const f = $("logo").files[0]; $("logoLabel").textContent = f ? `🖼 ${f.name}` : "🖼 Загрузить логотип (PNG)"; };
+  $("go").onclick = go;
+  bindTune();
+  try {
+    [state.presets, state.saved] = await Promise.all([api("/presets"), api("/brandbooks")]);
+    state.selected = `p:${state.presets[0].id}`;
+    state.brandbook = clone(state.presets[0].brandbook);
+    renderCards(); fillTune();
+  } catch (e) { toast(e.message); }
+  loadMe();
+  loadJobs();
+}
+
+init();

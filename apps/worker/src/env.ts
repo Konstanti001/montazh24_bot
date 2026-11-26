@@ -1,0 +1,29 @@
+import type { MediaEngine } from "./container.ts";
+
+export interface Env {
+  DB: D1Database;
+  BUCKET: R2Bucket;
+  RENDER_QUEUE: Queue<RenderMessage>;
+  MEDIA_ENGINE: DurableObjectNamespace<MediaEngine>;
+  ASSETS: Fetcher;
+
+  PUBLIC_URL: string;
+  R2_BUCKET_NAME: string;
+  STT_PROVIDER: string;
+  CLAUDE_MODEL: string;
+  DEFAULT_LANGUAGE: string;
+  FREE_TRIAL_RENDERS: string;
+
+  TELEGRAM_BOT_TOKEN: string;
+  TELEGRAM_WEBHOOK_SECRET: string;
+  INTERNAL_SECRET: string;
+  R2_ACCOUNT_ID: string;
+  R2_ACCESS_KEY_ID: string;
+  R2_SECRET_ACCESS_KEY: string;
+  STT_API_KEY: string;
+  ANTHROPIC_API_KEY: string;
+}
+
+export interface RenderMessage {
+  jobId: string;
+}

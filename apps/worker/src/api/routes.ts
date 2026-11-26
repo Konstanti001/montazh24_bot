@@ -1,0 +1,122 @@
+import { Hono } from "hono";
+import { PRESETS, getPreset, parseBrandbook, patchBrandbook, BrandbookError, type Brandbook } from "@montazher/shared";
+import type { Env } from "../env.ts";
+import { createProject, getJob, quota, upsertUser, type UserRow } from "../lib/db.ts";
+import { validateInitData } from "../lib/initData.ts";
+import { createJob, QuotaError } from "../lib/jobs.ts";
+import { brandbookFromDescription } from "../lib/llm.ts";
+import { keys, presign } from "../lib/r2.ts";
+
+type Ctx = { Bindings: Env; Variables: { user: UserRow } };
+const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
+
+export const api = new Hono<Ctx>();
+
+// Every API call carries Telegram initData; we trust only the user id inside it.
+api.use("*", async (c, next) => {
+  const initData = c.req.header("X-Telegram-Init-Data") ?? "";
+  const tgUser = await validateInitData(initData, c.env.TELEGRAM_BOT_TOKEN);
+  if (!tgUser) return c.json({ error: "unauthorized" }, 401);
+  c.set("user", await upsertUser(c.env, tgUser));
+  await next();
+});
+
+api.onError((e, c) => {
+  if (e instanceof BrandbookError) return c.json({ error: "invalid_brandbook", detail: e.message }, 400);
+  if (e instanceof QuotaError) return c.json({ error: "no_quota", detail: e.message }, 402);
+  console.error(e);
+  return c.json({ error: "internal" }, 500);
+});
+
+api.get("/me", (c) => {
+  const u = c.get("user");
+  return c.json({ id: u.id, firstName: u.first_name, quota: quota(u) });
+});
+
+api.get("/presets", (c) => c.json(PRESETS.map(({ id, title, description, emoji, brandbook }) => ({ id, title, description, emoji, brandbook }))));
+
+api.get("/brandbooks", async (c) => {
+  const rows = await c.env.DB.prepare(`SELECT id, name, config, updated_at FROM brandbooks WHERE user_id = ? ORDER BY updated_at DESC`).bind(c.get("user").id).all<{ id: string; name: string; config: string; updated_at: number }>();
+  return c.json(rows.results.map((r) => ({ id: r.id, name: r.name, brandbook: JSON.parse(r.config), updatedAt: r.updated_at })));
+});
+
+api.post("/brandbooks", async (c) => {
+  const body = await c.req.json<{ brandbook: unknown }>();
+  const b = parseBrandbook(body.brandbook);
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  await c.env.DB.prepare(`INSERT INTO brandbooks (id, user_id, name, config, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`).bind(id, c.get("user").id, b.name, JSON.stringify(b), now, now).run();
+  return c.json({ id, brandbook: b });
+});
+
+api.put("/brandbooks/:id", async (c) => {
+  const b = parseBrandbook((await c.req.json<{ brandbook: unknown }>()).brandbook);
+  const r = await c.env.DB.prepare(`UPDATE brandbooks SET name = ?, config = ?, updated_at = ? WHERE id = ? AND user_id = ?`).bind(b.name, JSON.stringify(b), Date.now(), c.req.param("id"), c.get("user").id).run();
+  return r.meta.changes ? c.json({ id: c.req.param("id"), brandbook: b }) : c.json({ error: "not_found" }, 404);
+});
+
+api.delete("/brandbooks/:id", async (c) => {
+  await c.env.DB.prepare(`DELETE FROM brandbooks WHERE id = ? AND user_id = ?`).bind(c.req.param("id"), c.get("user").id).run();
+  return c.json({ ok: true });
+});
+
+/** "Describe the style in words" -> a brandbook made by the LLM (not saved until the user saves it). */
+api.post("/brandbooks/generate", async (c) => {
+  const { description } = await c.req.json<{ description: string }>();
+  if (!description || description.length > 2000) return c.json({ error: "bad_description" }, 400);
+  return c.json({ brandbook: await brandbookFromDescription(c.env, description) });
+});
+
+/** Step 1 of an upload: get a direct-to-R2 upload URL for the source video. */
+api.post("/uploads", async (c) => {
+  const { size } = await c.req.json<{ size: number }>();
+  if (!Number.isFinite(size) || size <= 0 || size > MAX_UPLOAD_BYTES) return c.json({ error: "bad_size", maxBytes: MAX_UPLOAD_BYTES }, 400);
+  const user = c.get("user");
+  if (quota(user).total <= 0) return c.json({ error: "no_quota" }, 402);
+  const projectId = crypto.randomUUID();
+  const key = keys.source(user.id, projectId);
+  await createProject(c.env, user.id, projectId, key);
+  return c.json({ projectId, uploadUrl: await presign(c.env, key, "PUT", 3600) });
+});
+
+api.post("/logo", async (c) => c.json({ uploadUrl: await presign(c.env, keys.logo(c.get("user").id), "PUT", 600) }));
+
+/** Step 2: start the render with a preset, a saved brandbook, or a custom one. */
+api.post("/projects/:id/render", async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json<{ presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; useLogo?: boolean }>();
+  const projectId = c.req.param("id");
+  const project = await c.env.DB.prepare(`SELECT source_key FROM projects WHERE id = ? AND user_id = ?`).bind(projectId, user.id).first<{ source_key: string }>();
+  if (!project) return c.json({ error: "not_found" }, 404);
+  if (!(await c.env.BUCKET.head(project.source_key))) return c.json({ error: "source_not_uploaded" }, 409);
+
+  let b: Brandbook;
+  if (body.presetId) {
+    const p = getPreset(body.presetId);
+    if (!p) return c.json({ error: "unknown_preset" }, 400);
+    b = p.brandbook;
+  } else if (body.brandbookId) {
+    const row = await c.env.DB.prepare(`SELECT config FROM brandbooks WHERE id = ? AND user_id = ?`).bind(body.brandbookId, user.id).first<{ config: string }>();
+    if (!row) return c.json({ error: "not_found" }, 404);
+    b = parseBrandbook(JSON.parse(row.config));
+  } else {
+    b = parseBrandbook(body.brandbook ?? {});
+  }
+  b = patchBrandbook(b, {
+    overlay: { titleCard: { text: (body.titleText ?? "").slice(0, 80) }, logo: { enabled: Boolean(body.useLogo) } },
+  });
+  const jobId = await createJob(c.env, { userId: user.id, projectId, brandbook: b, chatId: user.id });
+  return c.json({ jobId });
+});
+
+api.get("/jobs", async (c) => {
+  const rows = await c.env.DB.prepare(`SELECT id, status, error, duration_sec, created_at FROM jobs WHERE user_id = ? ORDER BY created_at DESC LIMIT 20`).bind(c.get("user").id).all();
+  return c.json(rows.results);
+});
+
+api.get("/jobs/:id", async (c) => {
+  const job = await getJob(c.env, c.req.param("id"));
+  if (!job || job.user_id !== c.get("user").id) return c.json({ error: "not_found" }, 404);
+  const downloadUrl = job.status === "done" && job.output_key ? await presign(c.env, job.output_key, "GET", 24 * 3600) : null;
+  return c.json({ id: job.id, status: job.status, error: job.status === "error" ? "render_failed" : null, durationSec: job.duration_sec, downloadUrl });
+});

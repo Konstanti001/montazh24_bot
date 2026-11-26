@@ -1,0 +1,25 @@
+import { AwsClient } from "aws4fetch";
+import type { Env } from "../env.ts";
+
+/** Presigned S3-API URL for R2, so browsers and the container move files directly. */
+export async function presign(env: Env, key: string, method: "GET" | "PUT", expiresSec = 3600): Promise<string> {
+  const client = new AwsClient({
+    accessKeyId: env.R2_ACCESS_KEY_ID,
+    secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+    service: "s3",
+    region: "auto",
+  });
+  const url = new URL(`https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET_NAME}/${key.split("/").map(encodeURIComponent).join("/")}`);
+  url.searchParams.set("X-Amz-Expires", String(expiresSec));
+  const signed = await client.sign(new Request(url, { method }), { aws: { signQuery: true } });
+  return signed.url;
+}
+
+/** All of a user's files live under their own prefix. */
+export const keys = {
+  source: (userId: number, projectId: string) => `users/${userId}/sources/${projectId}`,
+  transcript: (userId: number, projectId: string) => `users/${userId}/transcripts/${projectId}.json`,
+  output: (userId: number, jobId: string) => `users/${userId}/outputs/${jobId}.mp4`,
+  logo: (userId: number) => `users/${userId}/logo`,
+  music: (trackId: string) => `music/${trackId}.mp3`,
+};

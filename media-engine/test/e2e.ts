@@ -1,0 +1,43 @@
+// End-to-end check of the render pipeline on a generated clip (no network, no STT).
+// Usage: node test/e2e.ts
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { PRESETS, patchBrandbook } from "@montazher/shared";
+import { runOk, probe } from "../src/ffmpeg.ts";
+import { render } from "../src/pipeline.ts";
+
+const out = new URL("./out", import.meta.url).pathname;
+await mkdir(out, { recursive: true });
+const src = join(out, "source.mp4");
+const music = join(out, "music.m4a");
+const logo = join(out, "logo.png");
+
+// 12 s landscape clip: 2 s of "speech" (tone), then 1 s silence, repeated.
+await runOk("ffmpeg", ["-y", "-hide_banner", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=25:d=12",
+  "-f", "lavfi", "-i", "aevalsrc='0.4*sin(300*2*PI*t)*lt(mod(t,3),2)':s=48000:d=12",
+  "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest", src], "make source");
+await runOk("ffmpeg", ["-y", "-hide_banner", "-f", "lavfi", "-i", "sine=f=220:d=5", "-c:a", "aac", music], "make music");
+await runOk("ffmpeg", ["-y", "-hide_banner", "-f", "lavfi", "-i", "color=c=red:s=300x120", "-frames:v", "1", logo], "make logo");
+
+// Fake transcript: three words in every 2-second spoken block.
+const words = [];
+const say = ["привет", "это", "тест", "монтажа", "через", "ffmpeg", "субтитры", "работают", "отлично", "пауз", "больше", "нет."];
+for (let blk = 0; blk < 4; blk++) for (let i = 0; i < 3; i++) {
+  const start = blk * 3 + i * 0.66;
+  words.push({ w: say[blk * 3 + i]!, start, end: start + 0.6 });
+}
+
+const brandbook = patchBrandbook(PRESETS[0]!.brandbook, {
+  overlay: { logo: { enabled: true }, titleCard: { text: "Тестовый ролик" } },
+});
+const t0 = Date.now();
+const r = await render({ workDir: out, sourcePath: src, words, brandbook, musicPath: music, logoPath: logo,
+  fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result.mp4") });
+const p = await probe(join(out, "result.mp4"));
+console.log(JSON.stringify({ renderMs: Date.now() - t0, durationSec: r.durationSec, keep: r.keep, probe: p }, null, 1));
+if (p.width !== 1080 || p.height !== 1920) throw new Error("wrong size");
+if (!(p.duration < 11 && p.duration > 8)) throw new Error(`pauses were not cut: ${p.duration}`);
+for (const s of [0.5, 3, 6]) {
+  await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", String(s), "-i", join(out, "result.mp4"), "-frames:v", "1", "-vf", "scale=360:-1", join(out, `frame-${s}.png`)], "frame");
+}
+console.log("E2E OK");
