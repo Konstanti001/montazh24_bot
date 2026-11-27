@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# One-command setup + deploy to Cloudflare. Safe to run again: every step checks what already exists.
+# Needs env: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, TELEGRAM_BOT_TOKEN, R2_ACCESS_KEY_ID,
+#            R2_SECRET_ACCESS_KEY, STT_API_KEY; optional: ANTHROPIC_API_KEY, STT_PROVIDER.
+set -euo pipefail
+cd "$(dirname "$0")/../apps/worker"
+
+need() { if [ -z "${!1:-}" ]; then echo "::error::Не задан секрет $1 (Settings → Secrets and variables → Actions)"; exit 1; fi; }
+for v in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID TELEGRAM_BOT_TOKEN R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY STT_API_KEY; do need "$v"; done
+
+WR="npx --no-install wrangler"
+CF_API="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}"
+cf() { curl -fsS -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "$@"; }
+
+echo "== D1 database"
+DB_ID=$($WR d1 list --json | jq -r '.[] | select(.name=="montazher") | (.uuid // .id)')
+if [ -z "$DB_ID" ]; then
+  $WR d1 create montazher >/dev/null
+  DB_ID=$($WR d1 list --json | jq -r '.[] | select(.name=="montazher") | (.uuid // .id)')
+fi
+echo "database_id=$DB_ID"
+
+echo "== R2 bucket and queues"
+cf "$CF_API/r2/buckets/montazher-media" >/dev/null 2>&1 || $WR r2 bucket create montazher-media
+for q in montazher-render montazher-render-dlq; do
+  $WR queues info "$q" >/dev/null 2>&1 || $WR queues create "$q"
+done
+
+echo "== workers.dev address"
+SUB=$(cf "$CF_API/workers/subdomain" | jq -r '.result.subdomain // empty')
+if [ -z "$SUB" ]; then echo "::error::У аккаунта нет поддомена workers.dev. Откройте Workers & Pages в панели Cloudflare один раз, чтобы он создался."; exit 1; fi
+PUBLIC_URL="https://ai-montazher.${SUB}.workers.dev"
+echo "PUBLIC_URL=$PUBLIC_URL"
+
+sed -i "s#REPLACE_WITH_D1_ID#${DB_ID}#; s#https://REPLACE.workers.dev#${PUBLIC_URL}#" wrangler.jsonc
+sed -i "s#https://REPLACE.workers.dev#${PUBLIC_URL}#" r2-cors.json
+
+echo "== database tables"
+$WR d1 migrations apply montazher --remote
+
+echo "== deploy (builds the FFmpeg container with Docker)"
+$WR deploy
+
+echo "== secrets"
+# Two internal secrets are derived from the API token, so they stay the same on every deploy.
+derive() { printf '%s' "$1:${CLOUDFLARE_API_TOKEN}" | sha256sum | cut -c1-48; }
+export TELEGRAM_WEBHOOK_SECRET=$(derive webhook)
+export INTERNAL_SECRET=$(derive internal)
+export R2_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID"
+node -e '
+  const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_WEBHOOK_SECRET","INTERNAL_SECRET","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","STT_API_KEY","ANTHROPIC_API_KEY"];
+  const out = {}; for (const n of names) if (process.env[n]) out[n] = process.env[n];
+  require("fs").writeFileSync("/tmp/secrets.json", JSON.stringify(out), { mode: 0o600 });'
+$WR secret bulk /tmp/secrets.json
+rm -f /tmp/secrets.json
+
+echo "== R2 CORS (lets the Mini App upload videos straight to storage)"
+$WR r2 bucket cors set montazher-media --file r2-cors.json || echo "::warning::CORS не установился, загрузка из Mini App может не работать"
+
+echo "== Telegram: webhook and menu button"
+TG="https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}"
+curl -fsS "$TG/setWebhook" --data-urlencode "url=${PUBLIC_URL}/tg/webhook" \
+  --data-urlencode "secret_token=${TELEGRAM_WEBHOOK_SECRET}" \
+  --data-urlencode 'allowed_updates=["message","callback_query"]' >/dev/null
+curl -fsS "$TG/setChatMenuButton" -H 'Content-Type: application/json' \
+  -d "{\"menu_button\":{\"type\":\"web_app\",\"text\":\"Монтажёр\",\"web_app\":{\"url\":\"${PUBLIC_URL}/app/\"}}}" >/dev/null
+curl -fsS "$TG/setMyCommands" -H 'Content-Type: application/json' \
+  -d '{"commands":[{"command":"start","description":"Начать"},{"command":"balance","description":"Сколько роликов осталось"}]}' >/dev/null
+
+echo "Готово: $PUBLIC_URL"
+echo "### ✅ Готово. Откройте бота в Telegram и нажмите /start. Адрес сервиса: $PUBLIC_URL" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

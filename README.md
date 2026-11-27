@@ -41,7 +41,17 @@ packages/shared/        общая схема «брендбука» (стиля
 - Файлы каждого пользователя лежат в R2 под `users/<telegram id>/`, а API проверяет владельца у каждого проекта, стиля и задачи.
 - Mini App проверяет подпись initData от Telegram. Вебхук бота проверяет секрет. Сообщения от контейнера проверяются HMAC-токеном, отдельным для каждой задачи.
 
-## Запуск: пошагово
+## Запуск через GitHub (проще всего)
+
+Деплой делает GitHub Actions (`.github/workflows/deploy.yml` → `scripts/cf-deploy.sh`), поэтому Docker на своём компьютере не нужен.
+Скрипт сам создаёт базу D1, бакет R2, очереди, таблицы, задеплоит Worker с контейнером, сохранит секреты, настроит CORS,
+подключит вебхук бота и кнопку Mini App. Запускать можно сколько угодно раз.
+
+Добавьте в репозиторий (Settings → Secrets and variables → Actions) секреты:
+`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `TELEGRAM_BOT_TOKEN`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+`STT_API_KEY` и (по желанию) `ANTHROPIC_API_KEY`. Затем: Actions → Deploy to Cloudflare → Run workflow.
+
+## Запуск вручную: пошагово
 
 Что понадобится:
 - аккаунт Cloudflare с планом Workers Paid ($5 в месяц, без него не работают Containers);
