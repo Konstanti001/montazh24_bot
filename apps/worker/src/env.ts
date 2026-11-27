@@ -22,6 +22,8 @@ export interface Env {
   R2_SECRET_ACCESS_KEY: string;
   STT_API_KEY: string;
   ANTHROPIC_API_KEY: string;
+  /** Comma-separated Telegram user ids with unlimited renders (the owner). */
+  ADMIN_IDS?: string;
 }
 
 export interface RenderMessage {

@@ -30,7 +30,7 @@ api.onError((e, c) => {
 
 api.get("/me", (c) => {
   const u = c.get("user");
-  return c.json({ id: u.id, firstName: u.first_name, quota: quota(u) });
+  return c.json({ id: u.id, firstName: u.first_name, quota: quota(c.env, u) });
 });
 
 api.get("/presets", (c) => c.json(PRESETS.map(({ id, title, description, emoji, brandbook }) => ({ id, title, description, emoji, brandbook }))));
@@ -72,7 +72,7 @@ api.post("/uploads", async (c) => {
   const { size } = await c.req.json<{ size: number }>();
   if (!Number.isFinite(size) || size <= 0 || size > MAX_UPLOAD_BYTES) return c.json({ error: "bad_size", maxBytes: MAX_UPLOAD_BYTES }, 400);
   const user = c.get("user");
-  if (quota(user).total <= 0) return c.json({ error: "no_quota" }, 402);
+  if (quota(c.env, user).total <= 0) return c.json({ error: "no_quota" }, 402);
   const projectId = crypto.randomUUID();
   const key = keys.source(user.id, projectId);
   await createProject(c.env, user.id, projectId, key);

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-command setup + deploy to Cloudflare. Safe to run again: every step checks what already exists.
 # Needs env: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, TELEGRAM_BOT_TOKEN, R2_ACCESS_KEY_ID,
-#            R2_SECRET_ACCESS_KEY, STT_API_KEY; optional: ANTHROPIC_API_KEY, STT_PROVIDER.
+#            R2_SECRET_ACCESS_KEY, STT_API_KEY; optional: ANTHROPIC_API_KEY, ADMIN_IDS, STT_PROVIDER.
 set -euo pipefail
 cd "$(dirname "$0")/../apps/worker"
 
@@ -47,8 +47,16 @@ derive() { printf '%s' "$1:${CLOUDFLARE_API_TOKEN}" | sha256sum | cut -c1-48; }
 export TELEGRAM_WEBHOOK_SECRET=$(derive webhook)
 export INTERNAL_SECRET=$(derive internal)
 export R2_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID"
+# Owner of the bot gets unlimited renders. If the ADMIN_IDS secret is not set,
+# the first person who ever pressed /start is taken as the owner.
+if [ -z "${ADMIN_IDS:-}" ]; then
+  ADMIN_IDS=$($WR d1 execute montazher --remote --json --command "SELECT id FROM users ORDER BY created_at LIMIT 1" 2>/dev/null \
+    | jq -r '.[0].results[0].id // empty' || true)
+fi
+export ADMIN_IDS
+echo "owner ids: ${ADMIN_IDS:-<нет, никто ещё не нажимал /start>}"
 node -e '
-  const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_WEBHOOK_SECRET","INTERNAL_SECRET","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","STT_API_KEY","ANTHROPIC_API_KEY"];
+  const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_WEBHOOK_SECRET","INTERNAL_SECRET","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","STT_API_KEY","ANTHROPIC_API_KEY","ADMIN_IDS"];
   const out = {}; for (const n of names) if (process.env[n]) out[n] = process.env[n];
   require("fs").writeFileSync("/tmp/secrets.json", JSON.stringify(out), { mode: 0o600 });'
 $WR secret bulk /tmp/secrets.json

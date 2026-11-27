@@ -58,21 +58,29 @@ export function getUser(env: Env, id: number) {
   return env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(id).first<UserRow>();
 }
 
+export function isAdmin(env: Pick<Env, "ADMIN_IDS">, userId: number): boolean {
+  return (env.ADMIN_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean).includes(String(userId));
+}
+
+const UNLIMITED = 999;
+
 export function planActive(u: UserRow, now = Date.now()): boolean {
   return u.plan !== "free" && (u.plan_until ?? 0) > now;
 }
 
-export function quota(u: UserRow, now = Date.now()) {
+export function quota(env: Pick<Env, "ADMIN_IDS">, u: UserRow, now = Date.now()) {
+  if (isAdmin(env, u.id)) return { plan: "owner", planLeft: UNLIMITED, credits: u.credits, total: UNLIMITED, unlimited: true };
   const limit = planActive(u, now) ? PLAN_LIMITS[u.plan] ?? 0 : 0;
   const used = now - u.period_start > MONTH_MS ? 0 : u.period_used;
-  return { plan: planActive(u, now) ? u.plan : "free", planLeft: Math.max(0, limit - used), credits: u.credits, total: Math.max(0, limit - used) + u.credits };
+  return { plan: planActive(u, now) ? u.plan : "free", planLeft: Math.max(0, limit - used), credits: u.credits, total: Math.max(0, limit - used) + u.credits, unlimited: false };
 }
 
 /**
  * Take one render from the user's plan, or else from one-off credits.
  * Each step is a single conditional UPDATE, so two parallel requests cannot both spend the last render.
  */
-export async function consumeRender(env: Env, userId: number): Promise<"plan" | "credit" | null> {
+export async function consumeRender(env: Env, userId: number): Promise<"plan" | "credit" | "admin" | null> {
+  if (isAdmin(env, userId)) return "admin";
   const now = Date.now();
   await env.DB.prepare(`UPDATE users SET period_start = ?2, period_used = 0 WHERE id = ?1 AND ?2 - period_start > ?3`).bind(userId, now, MONTH_MS).run();
   const viaPlan = await env.DB.prepare(

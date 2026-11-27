@@ -30,19 +30,19 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
   const user = await upsertUser(env, msg.from);
 
   if (msg.text?.startsWith("/start")) {
-    const q = quota(user);
+    const q = quota(env, user);
     await tg.sendMessage(
       msg.chat.id,
       `Привет! Я монтирую короткие вертикальные ролики: вырезаю паузы, делаю субтитры, наезды и музыку.\n\n` +
         `Откройте приложение, чтобы выбрать стиль и загрузить видео, или просто пришлите видео сюда (до 20 МБ).\n\n` +
-        `Доступно роликов: <b>${q.total}</b>`,
+        (q.unlimited ? `Доступно роликов: <b>без ограничений</b> ♾` : `Доступно роликов: <b>${q.total}</b>`),
       openAppKeyboard(env),
     );
     return;
   }
   if (msg.text?.startsWith("/balance")) {
-    const q = quota(user);
-    await tg.sendMessage(msg.chat.id, `Тариф: <b>${q.plan}</b>\nОсталось по тарифу: ${q.planLeft}\nРазовые ролики: ${q.credits}`);
+    const q = quota(env, user);
+    await tg.sendMessage(msg.chat.id, q.unlimited ? `Вы владелец бота: ролики без ограничений ♾\nВаш Telegram ID: ${user.id}` : `Тариф: <b>${q.plan}</b>\nОсталось по тарифу: ${q.planLeft}\nРазовые ролики: ${q.credits}\nВаш Telegram ID: ${user.id}`);
     return;
   }
 

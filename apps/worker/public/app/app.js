@@ -5,14 +5,14 @@ tg?.expand();
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
-const state = { presets: [], saved: [], selected: null, brandbook: null, file: null };
+const state = { presets: [], saved: [], selected: null, brandbook: null, file: null, left: null };
 
 const STATUS = {
   queued: "В очереди…", starting: "Запускаю монтаж…", transcribing: "Расшифровываю речь…",
   rendering: "Монтирую…", uploading: "Почти готово…", done: "Готово ✅", error: "Ошибка 😔",
 };
 const ERRORS = {
-  no_quota: "Ролики закончились. Скоро здесь появятся тарифы.",
+  no_quota: "Бесплатные ролики закончились (3 ролика на пробу, правки тоже считаются). Скоро здесь появятся тарифы.",
   bad_size: "Файл слишком большой (максимум 1 ГБ).",
   unauthorized: "Откройте приложение из Telegram-бота.",
 };
@@ -131,6 +131,7 @@ function setProgress(frac, text) {
 }
 
 async function go() {
+  if (state.left === 0) return toast(ERRORS.no_quota);
   if (!state.file) return toast("Выберите видео");
   if (!state.brandbook) return toast("Выберите стиль");
   $("go").disabled = true;
@@ -142,6 +143,7 @@ async function go() {
     }
     const { projectId, uploadUrl } = await api("/uploads", { method: "POST", body: JSON.stringify({ size: state.file.size }) });
     await putWithProgress(uploadUrl, state.file, (f) => setProgress(f * 0.5, `Загружаю видео… ${Math.round(f * 100)}%`));
+    clearFile();
     const body = { titleText: $("title").value, useLogo: $("useLogo").checked };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
@@ -165,7 +167,7 @@ async function poll(jobId) {
     const j = await api(`/jobs/${jobId}`);
     setProgress(steps[j.status] ?? 0.6, STATUS[j.status] || j.status);
     if (j.status === "done") {
-      const a = $("download"); a.href = j.downloadUrl; a.classList.remove("hidden");
+      const a = $("download"); a.dataset.url = j.downloadUrl; a.classList.remove("hidden");
       $("status").textContent = "Готово ✅ Ролик также отправлен вам в чат с ботом.";
       return;
     }
@@ -178,7 +180,10 @@ async function poll(jobId) {
 async function loadMe() {
   try {
     const me = await api("/me");
-    $("quota").textContent = `Доступно роликов: ${me.quota.total}`;
+    state.left = me.quota.unlimited ? Infinity : me.quota.total;
+    $("quota").textContent = me.quota.unlimited ? "Доступно роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;
+    $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "🎬 Собрать ролик";
+    $("go").classList.toggle("muted-btn", state.left === 0);
   } catch (e) { $("quota").textContent = e.message; }
 }
 
@@ -194,14 +199,27 @@ async function loadJobs() {
       li.append(left, right);
       if (j.status === "done") {
         li.style.cursor = "pointer";
-        li.onclick = async () => { const d = await api(`/jobs/${j.id}`); if (d.downloadUrl) tg?.openLink ? tg.openLink(d.downloadUrl) : window.open(d.downloadUrl); };
+        li.onclick = async () => { const d = await api(`/jobs/${j.id}`); if (d.downloadUrl) openOutside(d.downloadUrl); };
       }
       ul.append(li);
     }
   } catch {}
 }
 
+// Results open outside the Mini App (in the browser), so a playing video never keeps sounding behind the app.
+function openOutside(url) {
+  if (tg?.openLink) tg.openLink(url); else window.open(url, "_blank");
+}
+
+function clearFile() {
+  state.file = null;
+  $("file").value = "";
+  $("fileLabel").textContent = "📁 Выбрать видео";
+}
+
 async function init() {
+  $("download").onclick = (e) => { e.preventDefault(); if (e.currentTarget.dataset.url) openOutside(e.currentTarget.dataset.url); };
+  $("file").onclick = () => { $("file").value = ""; };
   $("file").onchange = () => { state.file = $("file").files[0] || null; $("fileLabel").textContent = state.file ? `🎞 ${state.file.name} (${(state.file.size / 1048576).toFixed(1)} МБ)` : "📁 Выбрать видео"; };
   $("useLogo").onchange = () => $("logoPick").classList.toggle("hidden", !$("useLogo").checked);
   $("logo").onchange = () => { const f = $("logo").files[0]; $("logoLabel").textContent = f ? `🖼 ${f.name}` : "🖼 Загрузить логотип (PNG)"; };
