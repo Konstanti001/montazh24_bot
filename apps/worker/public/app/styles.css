@@ -67,3 +67,4 @@ button:disabled { opacity: .5; }
 .switch:checked { background: var(--accent); }
 .switch:checked::after { left: 21px; }
 .opts { margin-top: 4px; }
+.jobs .rebuild { padding: 4px 8px; font-size: 12px; border-radius: 8px; width: auto; margin: 0; }

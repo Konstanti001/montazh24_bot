@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isEmojiKey, parseBrandbook, type BrollClip, type EmojiPick, type Phrase, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
-import { drawEmoji, extractSpeechAudio, render, segment } from "./pipeline.ts";
+import { drawEmoji, extractSpeechAudio, makeWorkingCopy, render, segment } from "./pipeline.ts";
 import { sttFromEnv } from "./stt.ts";
 import { synthesizeLines } from "./tts.ts";
 
@@ -39,6 +39,7 @@ function validateRequest(r: RenderRequest): RenderRequest {
   for (const k of ["sourceUrl", "outputUploadUrl", "callbackUrl"] as const) {
     if (typeof r[k] !== "string" || !r[k].startsWith("https://")) throw new Error(`bad ${k}`);
   }
+  if (r.sourceUploadUrl !== undefined && (typeof r.sourceUploadUrl !== "string" || !r.sourceUploadUrl.startsWith("https://"))) throw new Error("bad sourceUploadUrl");
   return { ...r, brandbook: parseBrandbook(r.brandbook) };
 }
 
@@ -47,8 +48,29 @@ async function processJob(job: RenderRequest): Promise<void> {
   const cb = (c: Omit<RenderCallback, "jobId">) => callback(job, { jobId: job.jobId, ...c });
   try {
     await cb({ status: "starting" });
-    const src = join(dir, "source");
+    let src = join(dir, "source");
     await download(job.sourceUrl, src, MAX_SOURCE_BYTES);
+
+    // First render of a project: keep a smaller working copy instead of the big upload, for re-renders.
+    let keepCopy: Promise<number | undefined> = Promise.resolve(undefined);
+    if (job.sourceUploadUrl) {
+      try {
+        const srcBytes = (await stat(src)).size;
+        const copy = await makeWorkingCopy(src, join(dir, "working.mp4"), srcBytes);
+        if (copy) {
+          src = copy;
+          const url = job.sourceUploadUrl;
+          keepCopy = (async () => {
+            const b = await readFile(copy);
+            const up = await fetch(url, { method: "PUT", headers: { "Content-Type": "video/mp4", "Content-Length": String(b.length) }, body: b });
+            if (!up.ok) throw new Error(`working copy upload ${up.status}`);
+            return b.length;
+          })().catch((e) => { console.error(`working copy not kept for ${job.jobId}:`, e); return undefined; });
+        } else keepCopy = Promise.resolve(srcBytes);
+      } catch (e) {
+        console.error(`working copy skipped for ${job.jobId}:`, e); // the render still uses the original
+      }
+    }
 
     let words: Word[] = job.words ?? [];
     let freshWords: Word[] | undefined;
@@ -125,7 +147,8 @@ async function processJob(job: RenderRequest): Promise<void> {
     const up = await fetch(job.outputUploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4", "Content-Length": String(bytes) }, body: await readFile(out) });
     if (!up.ok) throw new Error(`upload failed ${up.status}`);
 
-    await cb({ status: "done", durationSec: r.durationSec, sourceDurationSec: r.sourceDurationSec, outputBytes: bytes, words: freshWords });
+    const sourceCompactBytes = await keepCopy;
+    await cb({ status: "done", durationSec: r.durationSec, sourceDurationSec: r.sourceDurationSec, outputBytes: bytes, words: freshWords, sourceCompactBytes });
   } catch (e) {
     console.error(job.jobId, e);
     await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 1000) });
