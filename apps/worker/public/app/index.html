@@ -91,6 +91,30 @@
     </section>
 
     <section>
+      <h2>4. Картинка</h2>
+      <label>Цвет
+        <select id="lookColor">
+          <option value="none">Как снято</option>
+          <option value="warm">Тёплый</option>
+          <option value="cool">Холодный</option>
+          <option value="cinema">Кино</option>
+          <option value="vivid">Яркий</option>
+          <option value="bw">Чёрно-белый</option>
+          <option value="vintage">Винтаж</option>
+        </select>
+      </label>
+      <label class="check"><input id="autoLight" type="checkbox" /> 💡 Выровнять свет</label>
+      <p class="muted">Делает тёмное видео светлее и выравнивает контраст.</p>
+      <label>Переходы на склейках
+        <select id="transitions">
+          <option value="none">Без переходов</option>
+          <option value="zoom">Короткий наезд</option>
+          <option value="flash">Вспышка</option>
+        </select>
+      </label>
+    </section>
+
+    <section>
       <button id="go" class="primary">🎬 Собрать ролик</button>
       <div id="progress" class="hidden"><div class="bar"><div id="bar"></div></div><div id="status" class="muted"></div></div>
       <a id="download" class="primary hidden" target="_blank">⬇️ Скачать ролик</a>

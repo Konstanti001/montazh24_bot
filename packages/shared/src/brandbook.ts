@@ -87,6 +87,18 @@ export const OverlaySchema = z.object({
     .default({ text: "", durationSec: 2 }),
 });
 
+export const COLOR_LOOKS = ["none", "warm", "cool", "cinema", "vivid", "bw", "vintage"] as const;
+export const TRANSITIONS = ["none", "zoom", "flash"] as const;
+
+export const LookSchema = z.object({
+  /** Ready-made colour grade. */
+  color: z.enum(COLOR_LOOKS).default("none"),
+  /** Even out brightness and contrast automatically. */
+  autoLight: z.boolean().default(false),
+  /** What happens where a pause was cut: a short zoom-in or a light flash. */
+  transitions: z.enum(TRANSITIONS).default("none"),
+});
+
 export const BrandbookSchema = z.object({
   version: z.literal(1).default(1),
   name: z.string().min(1).max(60).default("Мой стиль"),
@@ -94,6 +106,7 @@ export const BrandbookSchema = z.object({
   subtitles: SubtitlesSchema.default(SubtitlesSchema.parse({})),
   audio: AudioSchema.default(AudioSchema.parse({})),
   overlay: OverlaySchema.default(OverlaySchema.parse({})),
+  look: LookSchema.default(LookSchema.parse({})),
 });
 
 export type Brandbook = z.infer<typeof BrandbookSchema>;
