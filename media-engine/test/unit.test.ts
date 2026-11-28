@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseBrandbook } from "@montazher/shared";
 import { assColor, assText, assTime, buildAss, groupWords } from "../src/ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr } from "../src/cuts.ts";
-import { backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, zoomExpr } from "../src/pipeline.ts";
+import { emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, zoomExpr } from "../src/pipeline.ts";
 import { spawnSync } from "node:child_process";
 
 test("ass helpers", () => {
@@ -78,4 +78,19 @@ test("background: blur or a solid colour from the brandbook", () => {
   assert.match(backgroundFilter(parseBrandbook({ look: { background: "blur" } }))!, /^scale=270:480,boxblur/);
   assert.equal(backgroundFilter(parseBrandbook({ look: { background: "color", backgroundColor: "#2B5CFF" } })), "lutrgb=r=43:g=92:b=255");
   assert.throws(() => parseBrandbook({ look: { backgroundColor: "red;drawtext" } }));
+});
+
+test("emoji move with the cuts and never overlap", () => {
+  const keep = [{ start: 0, end: 2 }, { start: 3, end: 10 }];
+  const picks = [{ key: "fire", start: 1 }, { key: "idea", start: 2.5 }, { key: "money", start: 3.4 }, { key: "check", start: 5 }];
+  // 2.5 s is inside the removed pause; 3.4 s becomes 2.4 s, too close to the first one; 5 s becomes 4 s.
+  assert.deepEqual(emojiTimes(picks, keep, 9).map((e) => [e.key, e.t]), [["fire", 1], ["check", 4]]);
+});
+
+test("sound effects: a whoosh just before a cut, a pop on an emoji", () => {
+  assert.deepEqual(sfxFilters([]), []);
+  const g = sfxFilters([{ t: 2, kind: "whoosh" }, { t: 4, kind: "pop" }]);
+  assert.match(g[0]!, /^anoisesrc.*adelay=delays=1800:all=1\[fx0\]$/);
+  assert.match(g[1]!, /^sine.*adelay=delays=4000:all=1\[fx1\]$/);
+  assert.equal(g[2], "[fx0][fx1]amix=inputs=2:duration=longest:normalize=0[sfx]");
 });

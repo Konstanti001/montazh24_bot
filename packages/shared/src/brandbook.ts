@@ -105,6 +105,14 @@ export const LookSchema = z.object({
   backgroundColor: hexColor.default("#1E1E1E"),
 });
 
+/** Trial extras. */
+export const ExtrasSchema = z.object({
+  /** Emoji over key words, picked by the model from a fixed list. */
+  emoji: z.boolean().default(false),
+  /** Sound effects: a whoosh on transitions, a pop on emoji. */
+  sfx: z.boolean().default(false),
+});
+
 export const BrandbookSchema = z.object({
   version: z.literal(1).default(1),
   name: z.string().min(1).max(60).default("Мой стиль"),
@@ -113,6 +121,7 @@ export const BrandbookSchema = z.object({
   audio: AudioSchema.default(AudioSchema.parse({})),
   overlay: OverlaySchema.default(OverlaySchema.parse({})),
   look: LookSchema.default(LookSchema.parse({})),
+  extras: ExtrasSchema.default(ExtrasSchema.parse({})),
 });
 
 export type Brandbook = z.infer<typeof BrandbookSchema>;

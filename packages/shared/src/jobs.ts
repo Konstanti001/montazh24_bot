@@ -1,4 +1,5 @@
 import type { Brandbook } from "./brandbook.ts";
+import type { EmojiPick } from "./emoji.ts";
 
 export type JobStatus = "queued" | "starting" | "transcribing" | "rendering" | "uploading" | "done" | "error";
 
@@ -17,6 +18,8 @@ export interface RenderRequest {
   logoUrl?: string; // presigned GET, when logo is enabled
   /** Transcript from an earlier render of the same source; skips speech recognition. */
   words?: Word[];
+  /** Emoji already picked for this source (from an earlier render). */
+  emoji?: EmojiPick[];
   language?: string; // e.g. "ru"
   brandbook: Brandbook;
   callbackUrl: string;

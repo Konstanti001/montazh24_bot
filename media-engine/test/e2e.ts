@@ -73,4 +73,14 @@ if (process.env.SEG_PYTHON) {
     await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", "2", "-i", join(out, `result-${bg}.mp4`), "-frames:v", "1", "-vf", "scale=360:-1", join(out, `bg-${bg}.png`)], "frame");
   }
 }
+// Emoji and sound effects (emoji need Pillow and the emoji font next to SEG_PYTHON).
+if (process.env.SEG_PYTHON) {
+  const { drawEmoji } = await import("../src/pipeline.ts");
+  const paths = await drawEmoji(out, ["fire", "idea"]);
+  const b5 = patchBrandbook(brandbook, { extras: { emoji: true, sfx: true }, look: { transitions: "zoom" } });
+  await render({ workDir: out, sourcePath: src, words, brandbook: b5, musicPath: music,
+    emoji: [{ key: "fire", start: 0.5, path: paths.fire! }, { key: "idea", start: 6.2, path: paths.idea! }],
+    fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-emoji.mp4") });
+  await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", "0.9", "-i", join(out, "result-emoji.mp4"), "-frames:v", "1", "-vf", "scale=360:-1", join(out, "emoji.png")], "frame");
+}
 console.log("E2E OK");

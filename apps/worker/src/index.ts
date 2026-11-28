@@ -1,11 +1,11 @@
 import { Hono } from "hono";
-import type { RenderCallback } from "@montazher/shared";
+import type { RenderCallback, Word } from "@montazher/shared";
 import type { Env, RenderMessage } from "./env.ts";
 import { api } from "./api/routes.ts";
 import { handleUpdate } from "./bot/handlers.ts";
 import { safeEqual } from "./lib/crypto.ts";
 import { getJob } from "./lib/db.ts";
-import { dispatchJob, failJob, handleCallback } from "./lib/jobs.ts";
+import { dispatchJob, failJob, handleCallback, handleEmojiRequest } from "./lib/jobs.ts";
 
 export { MediaEngine } from "./container.ts";
 
@@ -26,6 +26,11 @@ app.post("/tg/webhook", async (c) => {
 // Progress and results from the media container.
 app.post("/internal/jobs/:id/callback", async (c) =>
   handleCallback(c.env, c.req.param("id"), c.req.header("X-Callback-Token") ?? "", await c.req.json<RenderCallback>()),
+);
+
+// The container asks for emoji over key words.
+app.post("/internal/jobs/:id/emoji", async (c) =>
+  handleEmojiRequest(c.env, c.req.param("id"), c.req.header("X-Callback-Token") ?? "", await c.req.json<{ words?: Word[] }>()),
 );
 
 app.route("/api", api);

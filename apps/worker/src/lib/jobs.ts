@@ -1,9 +1,10 @@
 import { getContainer } from "@cloudflare/containers";
-import { QUICK_EDITS, parseBrandbook, type Brandbook, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
+import { QUICK_EDITS, parseBrandbook, type Brandbook, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
 import { logEvent } from "./events.ts";
+import { pickEmoji } from "./llm.ts";
 import { keys, presign } from "./r2.ts";
 import { escapeHtml, Telegram, TG_UPLOAD_LIMIT, type InlineKeyboard } from "./telegram.ts";
 
@@ -71,6 +72,11 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
     const obj = await env.BUCKET.get(project.transcript_key);
     if (obj) words = (await obj.json()) as Word[];
   }
+  let emoji: EmojiPick[] | undefined;
+  if (brandbook.extras.emoji) {
+    const obj = await env.BUCKET.get(keys.emoji(job.user_id, project.id));
+    if (obj) emoji = (await obj.json()) as EmojiPick[];
+  }
   const track = brandbook.audio.music.trackId;
   const musicKey = track === "none" ? null : track === "mine" ? keys.userMusic(job.user_id) : keys.music(track);
   const hasMusic = musicKey ? Boolean(await env.BUCKET.head(musicKey)) : false;
@@ -84,6 +90,7 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
     musicUrl: hasMusic ? await presign(env, musicKey!, "GET", 6 * 3600) : undefined,
     logoUrl: hasLogo ? await presign(env, logoKey, "GET", 6 * 3600) : undefined,
     words,
+    emoji,
     language: env.DEFAULT_LANGUAGE || undefined,
     brandbook,
     callbackUrl: `${env.PUBLIC_URL}/internal/jobs/${job.id}/callback`,
@@ -100,6 +107,29 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
   );
   if (res.status !== 202) throw new Error(`container refused job: ${res.status} ${await res.text()}`);
   await setStatus(env, job, "starting");
+}
+
+/**
+ * The container asks for emoji once it has the words. Picks are saved per source video,
+ * so edits of the same video reuse them without another model call.
+ */
+export async function handleEmojiRequest(env: Env, jobId: string, token: string, body: { words?: Word[] }): Promise<Response> {
+  if (!safeEqual(token, await callbackToken(env.INTERNAL_SECRET, jobId))) return new Response("forbidden", { status: 403 });
+  const job = await getJob(env, jobId);
+  if (!job) return new Response("not found", { status: 404 });
+  const key = keys.emoji(job.user_id, job.project_id);
+  const cached = await env.BUCKET.get(key);
+  if (cached) return Response.json({ emoji: await cached.json() });
+  const words = Array.isArray(body.words) ? body.words.slice(0, 5000) : [];
+  let emoji: EmojiPick[] = [];
+  try {
+    emoji = await pickEmoji(env, words);
+  } catch (e) {
+    console.error("emoji pick failed", jobId, e); // the video is still made, just without emoji
+    return Response.json({ emoji: [] });
+  }
+  await env.BUCKET.put(key, JSON.stringify(emoji), { httpMetadata: { contentType: "application/json" } });
+  return Response.json({ emoji });
 }
 
 /** Media container reports progress or the result. */
