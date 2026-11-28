@@ -68,3 +68,8 @@ button:disabled { opacity: .5; }
 .switch:checked::after { left: 21px; }
 .opts { margin-top: 4px; }
 .jobs .rebuild { padding: 4px 8px; font-size: 12px; border-radius: 8px; width: auto; margin: 0; }
+.busy { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; }
+.busybox { background: var(--bg); color: var(--text); border-radius: 16px; padding: 22px 20px; max-width: 300px; width: 100%; text-align: center; font-weight: 600; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+.spinner { width: 40px; height: 40px; margin: 0 auto 12px; border-radius: 50%; border: 4px solid var(--card); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+.busybox.ok .spinner { display: none; }
+@keyframes spin { to { transform: rotate(360deg); } }

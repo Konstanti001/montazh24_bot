@@ -35,6 +35,19 @@ function toast(msg) {
   if (tg?.showAlert) tg.showAlert(msg); else alert(msg);
 }
 
+/** A window over the whole app with a spinner: nothing behind it can be pressed until it closes. */
+function showBusy(text) {
+  $("busyText").textContent = text;
+  $("busy").querySelector(".busybox").classList.remove("ok");
+  $("busy").classList.remove("hidden");
+}
+function hideBusy() { $("busy").classList.add("hidden"); }
+function busyDone(text, ms = 1400) {
+  $("busyText").textContent = text;
+  $("busy").querySelector(".busybox").classList.add("ok");
+  setTimeout(hideBusy, ms);
+}
+
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
 // ---------- styles ----------
@@ -380,8 +393,10 @@ function jobItem(j) {
 
 /** Re-make a video from its kept source: the settings of that video are loaded so you change only what you want. */
 async function startRebuild(j) {
+  if (!$("busy").classList.contains("hidden")) return;
+  showBusy("Загружаю настройки ролика…");
   try {
-    const d = await api(`/jobs/${j.id}`);
+    const d = await api(`/jobs/${j.id}/settings`);
     clearFile();
     state.reuse = { projectId: j.project_id, title: j.title || "ролик" };
     if (d.brandbook) {
@@ -394,8 +409,8 @@ async function startRebuild(j) {
     $("fileLabel").textContent = `♻️ Пересобрать «${state.reuse.title}» без загрузки. Нажмите, чтобы выбрать другое видео`;
     $("vname").closest("label").classList.add("hidden");
     document.querySelector("main section").scrollIntoView({ behavior: "smooth" });
-    toast("Настройки этого ролика загружены. Поменяйте что нужно и нажмите «Собрать ролик».");
-  } catch (e) { toast(e.message); }
+    busyDone("✅ Настройки загружены. Поменяйте что нужно и нажмите «Собрать ролик», видео загружать не нужно.", 2200);
+  } catch (e) { hideBusy(); toast(e.message); }
 }
 
 function pickFormat(f) {

@@ -190,6 +190,13 @@ api.get("/jobs", async (c) => {
   return c.json(rows.results);
 });
 
+/** Only the settings of a video, for "Пересобрать": one quick database read, no storage calls. */
+api.get("/jobs/:id/settings", async (c) => {
+  const row = await c.env.DB.prepare(`SELECT brandbook FROM jobs WHERE id = ? AND user_id = ?`).bind(c.req.param("id"), c.get("user").id).first<{ brandbook: string }>();
+  if (!row) return c.json({ error: "not_found" }, 404);
+  return c.json({ brandbook: JSON.parse(row.brandbook) });
+});
+
 api.get("/jobs/:id", async (c) => {
   const job = await getJob(c.env, c.req.param("id"));
   if (!job || job.user_id !== c.get("user").id) return c.json({ error: "not_found" }, 404);
