@@ -67,62 +67,76 @@
     </section>
 
     <section>
-      <h2>3. Звук</h2>
-      <label class="check"><input id="useMusic" type="checkbox" /> 🎵 Своя музыка</label>
-      <div id="musicBox" class="hidden">
-        <div id="musicSaved" class="muted hidden"></div>
-        <label class="file small">
-          <input id="music" type="file" accept="audio/*" />
-          <span id="musicLabel">🎵 Выбрать трек (MP3, M4A)</span>
-        </label>
-        <audio id="musicPlayer" class="hidden" controls preload="metadata"></audio>
-        <div class="row">
-          <label>Начало, сек <input id="mStart" type="number" min="0" max="1200" step="0.5" value="0" /></label>
-          <label>Конец, сек <input id="mEnd" type="number" min="0" max="1200" step="0.5" value="0" /></label>
-        </div>
-        <div class="row">
-          <button id="mSetStart" class="secondary" type="button">⏮ Начало отсюда</button>
-          <button id="mSetEnd" class="secondary" type="button">⏭ Конец здесь</button>
-        </div>
-        <p class="muted">Включите трек, поставьте на паузу в нужном месте и нажмите кнопку. Конец 0 значит до конца трека по кругу. Под голосом музыка сама становится тише.</p>
-      </div>
-      <label class="check"><input id="cleanVoice" type="checkbox" /> 🎙 Улучшить звук голоса</label>
-      <p class="muted">Убирает гул, шипение и фоновый шум.</p>
-    </section>
+      <h2>3. Эффекты</h2>
+      <p class="muted">Стиль сразу включает подходящие эффекты. Любой можно выключить или настроить.</p>
 
-    <section>
-      <h2>4. Картинка</h2>
-      <label>Цвет
-        <select id="lookColor">
-          <option value="none">Как снято</option>
-          <option value="warm">Тёплый</option>
-          <option value="cool">Холодный</option>
-          <option value="cinema">Кино</option>
-          <option value="vivid">Яркий</option>
-          <option value="bw">Чёрно-белый</option>
-          <option value="vintage">Винтаж</option>
-        </select>
-      </label>
-      <label class="check"><input id="autoLight" type="checkbox" /> 💡 Выровнять свет</label>
-      <p class="muted">Делает тёмное видео светлее и выравнивает контраст.</p>
-      <label class="check"><input id="face" type="checkbox" /> ✨ Улучшить лицо</label>
-      <p class="muted">Мягко сглаживает кожу и добавляет немного света.</p>
-      <label>Фон за человеком (проба)
-        <select id="background">
-          <option value="none">Как снято</option>
-          <option value="blur">Размыть</option>
-          <option value="color">Один цвет</option>
-        </select>
-      </label>
-      <label id="bgColorBox" class="hidden">Цвет фона <input id="bgColor" type="color" value="#1E1E1E" /></label>
-      <p class="muted">Работает, когда в кадре человек. Предметы в руках иногда уходят в фон.</p>
-      <label>Переходы на склейках
-        <select id="transitions">
-          <option value="none">Без переходов</option>
-          <option value="zoom">Короткий наезд</option>
-          <option value="flash">Вспышка</option>
-        </select>
-      </label>
+      <div class="fx">
+        <label class="fxhead"><span>✨ Улучшить лицо</span><input id="face" type="checkbox" class="switch" /></label>
+        <p class="muted">Мягко сглаживает кожу и добавляет немного света.</p>
+      </div>
+
+      <div class="fx">
+        <label class="fxhead"><span>🖼 Фон за человеком <small class="beta">проба</small></span><input id="onBg" type="checkbox" class="switch" /></label>
+        <div class="opts hidden" data-for="onBg">
+          <label>Что сделать с фоном
+            <select id="background"><option value="blur">Размыть</option><option value="color">Один цвет</option></select>
+          </label>
+          <label id="bgColorBox" class="hidden">Цвет фона <input id="bgColor" type="color" value="#1E1E1E" /></label>
+          <p class="muted">Работает, когда в кадре человек. Предметы в руках иногда уходят в фон.</p>
+        </div>
+      </div>
+
+      <div class="fx">
+        <label class="fxhead"><span>🎨 Цветокоррекция</span><input id="onColor" type="checkbox" class="switch" /></label>
+        <div class="opts hidden" data-for="onColor">
+          <label>Фильтр
+            <select id="lookColor">
+              <option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema">Кино</option>
+              <option value="vivid">Яркий</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="fx">
+        <label class="fxhead"><span>💡 Выровнять свет</span><input id="autoLight" type="checkbox" class="switch" /></label>
+        <p class="muted">Делает тёмное видео светлее и выравнивает контраст.</p>
+      </div>
+
+      <div class="fx">
+        <label class="fxhead"><span>🔀 Переходы на склейках</span><input id="onTrans" type="checkbox" class="switch" /></label>
+        <div class="opts hidden" data-for="onTrans">
+          <label>Какой переход
+            <select id="transitions"><option value="zoom">Короткий наезд</option><option value="flash">Вспышка</option></select>
+          </label>
+        </div>
+      </div>
+
+      <div class="fx">
+        <label class="fxhead"><span>🎙 Улучшить звук голоса</span><input id="cleanVoice" type="checkbox" class="switch" /></label>
+        <p class="muted">Убирает гул, шипение и фоновый шум.</p>
+      </div>
+
+      <div class="fx">
+        <label class="fxhead"><span>🎵 Своя музыка</span><input id="useMusic" type="checkbox" class="switch" /></label>
+        <div id="musicBox" class="opts hidden" data-for="useMusic">
+          <div id="musicSaved" class="muted hidden"></div>
+          <label class="file small">
+            <input id="music" type="file" accept="audio/*" />
+            <span id="musicLabel">🎵 Выбрать трек (MP3, M4A)</span>
+          </label>
+          <audio id="musicPlayer" class="hidden" controls preload="metadata"></audio>
+          <div class="row">
+            <label>Начало, сек <input id="mStart" type="number" min="0" max="1200" step="0.5" value="0" /></label>
+            <label>Конец, сек <input id="mEnd" type="number" min="0" max="1200" step="0.5" value="0" /></label>
+          </div>
+          <div class="row">
+            <button id="mSetStart" class="secondary" type="button">⏮ Начало отсюда</button>
+            <button id="mSetEnd" class="secondary" type="button">⏭ Конец здесь</button>
+          </div>
+          <p class="muted">Включите трек, поставьте на паузу в нужном месте и нажмите кнопку. Конец 0 значит до конца трека по кругу. Под голосом музыка сама становится тише.</p>
+        </div>
+      </div>
     </section>
 
     <section>

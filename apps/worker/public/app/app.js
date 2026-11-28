@@ -50,7 +50,7 @@ function renderCards() {
     const t = document.createElement("div"); t.className = "t"; t.textContent = it.title;
     const d = document.createElement("div"); d.className = "d"; d.textContent = it.desc;
     b.append(t, d);
-    b.onclick = () => { state.selected = it.key; state.brandbook = clone(it.brandbook); renderCards(); fillTune(); };
+    b.onclick = () => { state.selected = it.key; state.brandbook = clone(it.brandbook); renderCards(); fillTune(); fillEffects(state.brandbook); };
     box.append(b);
   }
 }
@@ -94,7 +94,7 @@ function bindTune() {
   $("saveStyle").onclick = async () => {
     const name = $("t_name").value.trim() || "Мой стиль";
     try {
-      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name } }) });
+      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
       state.saved.unshift({ id: r.id, name, brandbook: r.brandbook });
       state.selected = `s:${r.id}`; state.brandbook = r.brandbook;
       renderCards(); toast("Стиль сохранён");
@@ -106,7 +106,7 @@ function bindTune() {
     $("describeBtn").disabled = true; $("describeBtn").textContent = "Создаю…";
     try {
       const r = await api("/brandbooks/generate", { method: "POST", body: JSON.stringify({ description: text }) });
-      state.brandbook = r.brandbook; state.selected = "custom"; renderCards(); fillTune();
+      state.brandbook = r.brandbook; state.selected = "custom"; renderCards(); fillTune(); fillEffects(state.brandbook);
       toast("Стиль готов. Можно поправить в тонких настройках.");
     } catch (e) { toast(e.message); }
     finally { $("describeBtn").disabled = false; $("describeBtn").textContent = "Создать стиль"; }
@@ -150,8 +150,7 @@ async function go() {
     await putWithProgress(uploadUrl, state.file, (f) => setProgress(f * 0.5, `Загружаю видео… ${Math.round(f * 100)}%`));
     clearFile();
     const body = { titleText: $("title").value, useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
-      look: { color: $("lookColor").value, autoLight: $("autoLight").checked, transitions: $("transitions").value,
-        face: $("face").checked, background: $("background").value, backgroundColor: $("bgColor").value.toUpperCase() } };
+      look: readLook() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
@@ -183,6 +182,45 @@ async function poll(jobId) {
   }
 }
 
+// ---------- effects ----------
+/** Set the switches from a style, so a preset turns on its effects. */
+function fillEffects(b) {
+  const l = b.look || {};
+  $("face").checked = Boolean(l.face);
+  $("onBg").checked = Boolean(l.background && l.background !== "none");
+  if ($("onBg").checked) $("background").value = l.background;
+  if (l.backgroundColor) $("bgColor").value = l.backgroundColor.toLowerCase();
+  $("onColor").checked = Boolean(l.color && l.color !== "none");
+  if ($("onColor").checked) $("lookColor").value = l.color;
+  $("autoLight").checked = Boolean(l.autoLight);
+  $("onTrans").checked = Boolean(l.transitions && l.transitions !== "none");
+  if ($("onTrans").checked) $("transitions").value = l.transitions;
+  $("cleanVoice").checked = Boolean(b.audio?.cleanVoice);
+  syncOpts();
+}
+
+function readLook() {
+  return {
+    face: $("face").checked,
+    background: $("onBg").checked ? $("background").value : "none",
+    backgroundColor: $("bgColor").value.toUpperCase(),
+    color: $("onColor").checked ? $("lookColor").value : "none",
+    autoLight: $("autoLight").checked,
+    transitions: $("onTrans").checked ? $("transitions").value : "none",
+  };
+}
+
+/** A switch that is on shows its settings; off hides them. */
+function syncOpts() {
+  for (const o of document.querySelectorAll(".opts[data-for]")) o.classList.toggle("hidden", !$(o.dataset.for).checked);
+  $("bgColorBox").classList.toggle("hidden", $("background").value !== "color");
+}
+
+function bindEffects() {
+  for (const id of ["face", "onBg", "onColor", "autoLight", "onTrans", "cleanVoice", "useMusic"]) $(id).addEventListener("change", syncOpts);
+  $("background").onchange = syncOpts;
+}
+
 // ---------- own music ----------
 /** null = no own music; an object = use it; a string = what is wrong. */
 function musicChoice() {
@@ -210,7 +248,6 @@ function showSavedMusic() {
 }
 
 function bindMusic() {
-  $("useMusic").onchange = () => $("musicBox").classList.toggle("hidden", !$("useMusic").checked);
   $("music").onchange = () => {
     const f = $("music").files[0];
     $("musicLabel").textContent = f ? `🎵 ${f.name}` : "🎵 Выбрать трек (MP3, M4A)";
@@ -274,13 +311,13 @@ async function init() {
   $("go").onclick = go;
   bindTune();
   bindMusic();
-  $("background").onchange = () => $("bgColorBox").classList.toggle("hidden", $("background").value !== "color");
+  bindEffects();
   api("/track", { method: "POST", body: JSON.stringify({ step: "open_app" }) }).catch(() => {});
   try {
     [state.presets, state.saved] = await Promise.all([api("/presets"), api("/brandbooks")]);
     state.selected = `p:${state.presets[0].id}`;
     state.brandbook = clone(state.presets[0].brandbook);
-    renderCards(); fillTune();
+    renderCards(); fillTune(); fillEffects(state.brandbook);
   } catch (e) { toast(e.message); }
   loadMe();
   loadJobs();
