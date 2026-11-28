@@ -18,6 +18,8 @@ export interface RenderInput {
   maskPath?: string;
   /** Emoji to pop up: source-timeline start and a PNG made by seg/emoji.py. */
   emoji?: { key: string; start: number; path: string }[];
+  /** Stock video inserts: source-timeline start and a downloaded clip. */
+  broll?: { start: number; path: string }[];
   fontsDir: string;
   outputPath: string;
 }
@@ -65,13 +67,23 @@ export function emojiY(b: Brandbook): number {
 
 /** Move emoji from the source timeline to the cut video; drop those that fall in a removed pause or overlap. */
 export function emojiTimes<T extends { start: number }>(picks: T[], keep: Span[], outDur: number): (T & { t: number })[] {
+  return spacedTimes(picks, keep, outDur, 0.5, EMOJI_SHOW_SEC + 0.3, 20);
+}
+
+export const BROLL_SEC = 1.6;
+
+/**
+ * Map source-timeline moments onto the cut video. Moments in a removed pause, too close to the end
+ * (`tail` seconds) or closer than `gap` to the previous one are dropped; at most `max` are kept.
+ */
+export function spacedTimes<T extends { start: number }>(picks: T[], keep: Span[], outDur: number, tail: number, gap: number, max: number): (T & { t: number })[] {
   const out: (T & { t: number })[] = [];
   for (const p of picks.slice(0, 40)) {
     const [w] = remapWords([{ w: "", start: p.start, end: p.start + 0.2 }], keep);
-    if (!w || w.start > outDur - 0.5) continue;
-    if (out.length && w.start - out[out.length - 1]!.t < EMOJI_SHOW_SEC + 0.3) continue;
+    if (!w || w.start > outDur - tail) continue;
+    if (out.length && w.start - out[out.length - 1]!.t < gap) continue;
     out.push({ ...p, t: w.start });
-    if (out.length >= 20) break;
+    if (out.length >= max) break;
   }
   return out;
 }
@@ -217,6 +229,13 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     args.push("-i", input.maskPath!);
     maskIdx = idx++;
   }
+  // Stock inserts: one input per clip, read only as long as needed.
+  const brollEvents = b.extras.broll ? spacedTimes(input.broll ?? [], keep, outDur, BROLL_SEC, BROLL_SEC + 4, 4) : [];
+  const brollIdx: number[] = [];
+  for (const e of brollEvents) {
+    args.push("-t", String(BROLL_SEC + 1), "-i", e.path);
+    brollIdx.push(idx++);
+  }
   // Emoji: each shown event gets its own looped still image input.
   const emojiEvents = b.extras.emoji ? emojiTimes(input.emoji ?? [], keep, outDur) : [];
   const emojiIdx: number[] = [];
@@ -250,8 +269,19 @@ export async function render(input: RenderInput): Promise<RenderResult> {
       ? `[v0]zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${VIDEO_W}x${VIDEO_H}:fps=${FPS}[v1]`
       : `[v0]null[v1]`,
   );
+  let vb = "v1";
+  brollEvents.forEach((e, i) => {
+    const t = e.t.toFixed(3);
+    g.push(
+      `[${brollIdx[i]}:v]trim=0:${BROLL_SEC},setpts=PTS-STARTPTS+${t}/TB,fps=${FPS},` +
+        `scale=${VIDEO_W}:${VIDEO_H}:force_original_aspect_ratio=increase,crop=${VIDEO_W}:${VIDEO_H},setsar=1,format=yuv420p[br${i}]`,
+    );
+    g.push(`[${vb}][br${i}]overlay=0:0:eof_action=pass:enable='between(t,${t},${(e.t + BROLL_SEC).toFixed(3)})'[vbr${i}]`);
+    vb = `vbr${i}`;
+  });
+  if (vb !== "v1") g.push(`[${vb}]null[v1b]`);
   const look = lookFilters(b, cuts);
-  g.push(`[v1]${look.length ? look.join(",") + "," : ""}ass=${assPath}:fontsdir=${input.fontsDir}[v2s]`);
+  g.push(`[${vb === "v1" ? "v1" : "v1b"}]${look.length ? look.join(",") + "," : ""}ass=${assPath}:fontsdir=${input.fontsDir}[v2s]`);
   const ey = emojiY(b);
   let vlast = "v2s";
   emojiEvents.forEach((e, i) => {

@@ -111,6 +111,8 @@ export const ExtrasSchema = z.object({
   emoji: z.boolean().default(false),
   /** Sound effects: a whoosh on transitions, a pop on emoji. */
   sfx: z.boolean().default(false),
+  /** Short stock video inserts that match what is said. */
+  broll: z.boolean().default(false),
 });
 
 export const BrandbookSchema = z.object({

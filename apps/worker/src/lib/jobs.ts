@@ -1,9 +1,10 @@
 import { getContainer } from "@cloudflare/containers";
-import { QUICK_EDITS, parseBrandbook, type Brandbook, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
+import { QUICK_EDITS, parseBrandbook, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
 import { logEvent } from "./events.ts";
+import { findBroll, isPixabayVideoUrl } from "./broll.ts";
 import { pickEmoji } from "./llm.ts";
 import { keys, presign } from "./r2.ts";
 import { escapeHtml, Telegram, TG_UPLOAD_LIMIT, type InlineKeyboard } from "./telegram.ts";
@@ -77,6 +78,11 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
     const obj = await env.BUCKET.get(keys.emoji(job.user_id, project.id));
     if (obj) emoji = (await obj.json()) as EmojiPick[];
   }
+  let broll: BrollClip[] | undefined;
+  if (brandbook.extras.broll) {
+    const obj = await env.BUCKET.get(keys.broll(job.user_id, project.id));
+    if (obj) broll = (await obj.json()) as BrollClip[];
+  }
   const track = brandbook.audio.music.trackId;
   const musicKey = track === "none" ? null : track === "mine" ? keys.userMusic(job.user_id) : keys.music(track);
   const hasMusic = musicKey ? Boolean(await env.BUCKET.head(musicKey)) : false;
@@ -91,6 +97,7 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
     logoUrl: hasLogo ? await presign(env, logoKey, "GET", 6 * 3600) : undefined,
     words,
     emoji,
+    broll,
     language: env.DEFAULT_LANGUAGE || undefined,
     brandbook,
     callbackUrl: `${env.PUBLIC_URL}/internal/jobs/${job.id}/callback`,
@@ -130,6 +137,26 @@ export async function handleEmojiRequest(env: Env, jobId: string, token: string,
   }
   await env.BUCKET.put(key, JSON.stringify(emoji), { httpMetadata: { contentType: "application/json" } });
   return Response.json({ emoji });
+}
+
+/** The container asks for stock video inserts once it has the words. Saved per source video, like emoji. */
+export async function handleBrollRequest(env: Env, jobId: string, token: string, body: { words?: Word[] }): Promise<Response> {
+  if (!safeEqual(token, await callbackToken(env.INTERNAL_SECRET, jobId))) return new Response("forbidden", { status: 403 });
+  const job = await getJob(env, jobId);
+  if (!job) return new Response("not found", { status: 404 });
+  const key = keys.broll(job.user_id, job.project_id);
+  const cached = await env.BUCKET.get(key);
+  if (cached) return Response.json({ broll: await cached.json() });
+  if (!env.PIXABAY_API_KEY) return Response.json({ broll: [] });
+  let broll: BrollClip[] = [];
+  try {
+    broll = (await findBroll(env, Array.isArray(body.words) ? body.words.slice(0, 5000) : [])).filter((c) => isPixabayVideoUrl(c.url));
+  } catch (e) {
+    console.error("broll failed", jobId, e); // the video is still made, just without inserts
+    return Response.json({ broll: [] });
+  }
+  await env.BUCKET.put(key, JSON.stringify(broll), { httpMetadata: { contentType: "application/json" } });
+  return Response.json({ broll });
 }
 
 /** Media container reports progress or the result. */

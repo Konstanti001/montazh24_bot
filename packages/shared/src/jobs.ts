@@ -9,6 +9,12 @@ export interface Word {
   end: number; // seconds
 }
 
+/** A stock clip shown from `start` (seconds, source timeline). The url is a Pixabay CDN mp4. */
+export interface BrollClip {
+  start: number;
+  url: string;
+}
+
 /** What the Worker sends to the media container for one render. */
 export interface RenderRequest {
   jobId: string;
@@ -20,6 +26,8 @@ export interface RenderRequest {
   words?: Word[];
   /** Emoji already picked for this source (from an earlier render). */
   emoji?: EmojiPick[];
+  /** Stock video inserts already chosen for this source. */
+  broll?: BrollClip[];
   language?: string; // e.g. "ru"
   brandbook: Brandbook;
   callbackUrl: string;

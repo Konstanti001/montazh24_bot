@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { admin, describe } from "../src/api/admin.ts";
 import { logEvent } from "../src/lib/events.ts";
-import { cleanEmojiPicks } from "../src/lib/llm.ts";
+import { cleanBrollMoments, cleanEmojiPicks } from "../src/lib/llm.ts";
+import { chooseClip, isPixabayVideoUrl } from "../src/lib/broll.ts";
 
 /** A small D1 stand-in over SQLite, with the real migrations applied. */
 function makeD1() {
@@ -126,4 +127,18 @@ test("emoji answers from the model are checked", () => {
   // i=1 is only 2 s after i=0, the unknown key and the missing word are dropped.
   assert.deepEqual(cleanEmojiPicks(reply, words, 10), [{ key: "fire", start: 0 }, { key: "check", start: 8 }]);
   assert.deepEqual(cleanEmojiPicks("no json", words, 10), []);
+});
+
+test("stock inserts: the model's moments and Pixabay clips are checked", () => {
+  const words = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ w: `w${i}`, start: i * 2, end: i * 2 + 0.5 }));
+  const reply = '[{"i":0,"q":"city"},{"i":2,"q":"mosque night"},{"i":3,"q":"coffee"},{"i":6,"q":"<b>x</b>"},{"i":7,"q":"desert road"}]';
+  // i=0 is in the first 3 s, i=3 is only 2 s after i=2, i=6 has a bad query.
+  assert.deepEqual(cleanBrollMoments(reply, words, 4), [{ start: 4, query: "mosque night" }, { start: 14, query: "desert road" }]);
+  assert.equal(isPixabayVideoUrl("https://cdn.pixabay.com/video/2020/a.mp4"), true);
+  assert.equal(isPixabayVideoUrl("https://evil.example/cdn.pixabay.com.mp4"), false);
+  assert.equal(isPixabayVideoUrl("http://cdn.pixabay.com/a.mp4"), false);
+  assert.equal(chooseClip([
+    { duration: 2, videos: { medium: { url: "https://cdn.pixabay.com/short.mp4", width: 1280, size: 1e6 } } },
+    { duration: 10, videos: { medium: { url: "https://cdn.pixabay.com/big.mp4", width: 1280, size: 5e7 }, small: { url: "https://cdn.pixabay.com/ok.mp4", width: 960, size: 4e6 } } },
+  ]), "https://cdn.pixabay.com/ok.mp4");
 });

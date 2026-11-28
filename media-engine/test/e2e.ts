@@ -83,4 +83,13 @@ if (process.env.SEG_PYTHON) {
     fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-emoji.mp4") });
   await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", "0.9", "-i", join(out, "result-emoji.mp4"), "-frames:v", "1", "-vf", "scale=360:-1", join(out, "emoji.png")], "frame");
 }
+// Stock insert: a landscape clip shown full-frame for 1.6 s.
+const clip = join(out, "broll.mp4");
+await runOk("ffmpeg", ["-y", "-hide_banner", "-f", "lavfi", "-i", "mandelbrot=s=640x360:r=25", "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", clip], "make broll");
+const b6 = patchBrandbook(brandbook, { extras: { broll: true } });
+const r6 = await render({ workDir: out, sourcePath: src, words, brandbook: b6, broll: [{ start: 3.2, path: clip }],
+  fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-broll.mp4") });
+const p6 = await probe(join(out, "result-broll.mp4"));
+if (Math.abs(p6.duration - r6.durationSec) > 0.3) throw new Error(`broll render has wrong length: ${p6.duration}`);
+for (const s of [1, 2.6]) await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", String(s), "-i", join(out, "result-broll.mp4"), "-frames:v", "1", "-vf", "scale=360:-1", join(out, `broll-${s}.png`)], "frame");
 console.log("E2E OK");
