@@ -47,14 +47,19 @@ derive() { printf '%s' "$1:${CLOUDFLARE_API_TOKEN}" | sha256sum | cut -c1-48; }
 export TELEGRAM_WEBHOOK_SECRET=$(derive webhook)
 export INTERNAL_SECRET=$(derive internal)
 export R2_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID"
-# Owner of the bot gets unlimited renders. If the ADMIN_IDS secret is not set,
-# the first person who ever pressed /start is taken as the owner.
+# Admins get unlimited renders. If the ADMIN_IDS secret is not set, admins are
+# the first person who ever pressed /start (the owner) plus the first two people
+# who made a video. The list is the same on every deploy, because it is based on
+# the earliest records.
 if [ -z "${ADMIN_IDS:-}" ]; then
-  ADMIN_IDS=$($WR d1 execute montazher --remote --json --command "SELECT id FROM users ORDER BY created_at LIMIT 1" 2>/dev/null \
-    | jq -r '.[0].results[0].id // empty' || true)
+  q() { $WR d1 execute montazher --remote --json --command "$1" 2>/dev/null | jq -r '.[0].results[].id' || true; }
+  ADMIN_IDS=$( { q "SELECT id FROM users ORDER BY created_at LIMIT 1"; \
+                 q "SELECT user_id AS id FROM jobs GROUP BY user_id ORDER BY MIN(created_at) LIMIT 2"; } \
+               | { grep -E "^[0-9]+$" || true; } | sort -u | paste -sd, - )
 fi
 export ADMIN_IDS
-echo "owner ids: ${ADMIN_IDS:-<нет, никто ещё не нажимал /start>}"
+# Only the count goes to the log: the repository is public, so ids stay out of it.
+echo "admins: $(printf '%s' "${ADMIN_IDS:-}" | tr ',' '\n' | grep -c . || true)"
 node -e '
   const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_WEBHOOK_SECRET","INTERNAL_SECRET","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","STT_API_KEY","ANTHROPIC_API_KEY","ADMIN_IDS"];
   const out = {}; for (const n of names) if (process.env[n]) out[n] = process.env[n];
