@@ -129,9 +129,24 @@ export const SpeechSchema = z.object({
   voice: z.enum(VOICES).default("none"),
 });
 
+/** Frame shapes and their size in pixels. The short side is always 1080, so text sizes fit every shape. */
+export const FORMATS = {
+  "9:16": [1080, 1920],
+  "1:1": [1080, 1080],
+  "4:5": [1080, 1350],
+  "3:4": [1080, 1440],
+  "16:9": [1920, 1080],
+} as const;
+export type FrameFormat = keyof typeof FORMATS;
+export const FORMAT_IDS = Object.keys(FORMATS) as [FrameFormat, ...FrameFormat[]];
+
 export const BrandbookSchema = z.object({
   version: z.literal(1).default(1),
   name: z.string().min(1).max(60).default("Мой стиль"),
+  /** Shape of the finished video; the picture is cropped to fill it. */
+  format: z.enum(FORMAT_IDS).default("9:16"),
+  /** The end blends softly into the first frame, for videos that play in a loop (Reels, Shorts, TikTok). */
+  loop: z.boolean().default(false),
   cuts: CutsSchema.default(CutsSchema.parse({})),
   subtitles: SubtitlesSchema.default(SubtitlesSchema.parse({})),
   audio: AudioSchema.default(AudioSchema.parse({})),
@@ -142,6 +157,12 @@ export const BrandbookSchema = z.object({
 });
 
 export type Brandbook = z.infer<typeof BrandbookSchema>;
+
+/** Width and height of the finished video. */
+export function frameSize(b: Pick<Brandbook, "format">): { w: number; h: number } {
+  const [w, h] = FORMATS[b.format] ?? FORMATS["9:16"];
+  return { w, h };
+}
 
 /** Parse anything (preset, user JSON, LLM output) into a valid brandbook or throw a readable error. */
 export function parseBrandbook(input: unknown): Brandbook {

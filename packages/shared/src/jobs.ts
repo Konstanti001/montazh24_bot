@@ -41,5 +41,7 @@ export interface RenderCallback {
   error?: string;
   durationSec?: number;
   outputBytes?: number;
+  /** Length of the uploaded video, for "before / after" in the app. */
+  sourceDurationSec?: number;
   words?: Word[];
 }

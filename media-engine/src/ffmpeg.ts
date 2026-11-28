@@ -41,11 +41,13 @@ export interface Probe {
   hasVideo: boolean;
   width: number;
   height: number;
+  /** Video transfer function, e.g. "arib-std-b67" (HLG, iPhone HDR) or "smpte2084" (PQ). */
+  transfer: string;
 }
 
 export async function probe(path: string): Promise<Probe> {
   const r = await runOk("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path], "ffprobe");
-  const j = JSON.parse(r.stdout) as { format?: { duration?: string }; streams?: { codec_type?: string; width?: number; height?: number }[] };
+  const j = JSON.parse(r.stdout) as { format?: { duration?: string }; streams?: { codec_type?: string; width?: number; height?: number; color_transfer?: string }[] };
   const streams = j.streams ?? [];
   const v = streams.find((s) => s.codec_type === "video");
   return {
@@ -54,5 +56,6 @@ export async function probe(path: string): Promise<Probe> {
     hasVideo: Boolean(v),
     width: v?.width ?? 0,
     height: v?.height ?? 0,
+    transfer: v?.color_transfer ?? "",
   };
 }

@@ -35,9 +35,27 @@ button, a.primary { display: block; width: 100%; border: 0; border-radius: 10px;
 .secondary { background: var(--bg); color: var(--accent); border: 1px solid var(--accent); }
 button:disabled { opacity: .5; }
 .bar { height: 8px; background: var(--card); border-radius: 4px; overflow: hidden; margin-top: 12px; }
-#bar { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+#bar { height: 100%; width: 0; background: #2f80ed; transition: width .3s, background .4s; }
+#bar.st-uploaded { background: #f2a93b; }
+#bar.st-work { background: #9b51e0; background-image: linear-gradient(90deg, #9b51e0, #c86dd7, #9b51e0); background-size: 200% 100%; animation: barflow 1.6s linear infinite; }
+#bar.st-done { background: #27ae60; }
+#bar.st-error { background: #eb5757; }
+@keyframes barflow { from { background-position: 0 0; } to { background-position: -200% 0; } }
+.flabel { margin-top: 12px; font-size: 14px; }
+.formats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 6px; }
+.formats button { margin: 0; width: auto; font-weight: 500; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px; border-radius: 10px; background: var(--card); color: var(--text); border: 2px solid transparent; font-size: 12px; min-width: 0; }
+.formats button i { display: block; border: 2px solid currentColor; border-radius: 3px; margin-bottom: 2px; }
+.formats button span { font-size: 10px; color: var(--hint); line-height: 1.15; text-align: center; }
+.formats button.selected { border-color: var(--accent); }
+.small { font-size: 12px; }
 .jobs { list-style: none; padding: 0; margin: 0; }
-.jobs li { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--card); font-size: 14px; }
+.jobs li { display: flex; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--card); font-size: 14px; }
+.jobs .jt { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jobs .jm { font-size: 12px; color: var(--hint); margin-top: 2px; }
+.jobs .jinfo { min-width: 0; flex: 1; }
+.jobs .jside { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+.jobs .jbtns { display: flex; gap: 4px; }
+.jobs .jbtns button { padding: 4px 8px; font-size: 12px; border-radius: 8px; width: auto; margin: 0; }
 .hidden { display: none !important; }
 .muted-btn { opacity: 0.55; }
 .fx { background: var(--card); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }

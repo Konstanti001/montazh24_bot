@@ -13,7 +13,8 @@ interface TgMessage {
   chat: { id: number; type: string };
   from?: TgFrom;
   text?: string;
-  video?: { file_id: string; file_size?: number };
+  caption?: string;
+  video?: { file_id: string; file_size?: number; file_name?: string };
   document?: { file_id: string; file_size?: number; mime_type?: string; file_name?: string };
   audio?: { file_id: string; file_size?: number; file_name?: string; title?: string; performer?: string };
 }
@@ -71,7 +72,7 @@ function openAppKeyboard(env: Env): InlineKeyboard {
   return [[{ text: "🎬 Открыть монтажёр", web_app: { url: `${env.PUBLIC_URL}/app/` } }]];
 }
 
-async function onVideo(env: Env, msg: TgMessage, file: { file_id: string; file_size?: number }) {
+async function onVideo(env: Env, msg: TgMessage, file: { file_id: string; file_size?: number; file_name?: string }) {
   const tg = Telegram.from(env);
   if ((file.file_size ?? 0) > TG_DOWNLOAD_LIMIT) {
     await logEvent(env, msg.from!.id, "upload_too_big", { ok: false, detail: { via: "bot", bytes: file.file_size } });
@@ -85,7 +86,7 @@ async function onVideo(env: Env, msg: TgMessage, file: { file_id: string; file_s
   const projectId = crypto.randomUUID();
   const key = keys.source(msg.from!.id, projectId);
   await env.BUCKET.put(key, res.body, { httpMetadata: { contentType: "video/mp4" } });
-  await createProject(env, msg.from!.id, projectId, key);
+  await createProject(env, msg.from!.id, projectId, key, { title: msg.caption ?? file.file_name?.replace(/\.[^.]+$/, ""), bytes: file.file_size });
   await logEvent(env, msg.from!.id, "upload", { projectId, detail: { via: "bot", bytes: file.file_size ?? null } });
   const keyboard: InlineKeyboard = PRESETS.map((p) => [{ text: `${p.emoji} ${p.title}`, callback_data: `p:${projectId}:${p.id}` }]);
   await tg.sendMessage(msg.chat.id, "Видео получил! Выберите стиль монтажа:", keyboard);
