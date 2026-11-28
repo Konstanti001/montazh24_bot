@@ -104,6 +104,32 @@ export function toSdr(transfer: string): string {
   );
 }
 
+/** A source smaller than this, already SDR, at most 1920 px and about 30 fps, is kept as it is. */
+export const WORKING_COPY_MIN_BYTES = 60 * 1024 * 1024;
+
+/**
+ * Make the working copy of an upload: long side at most 1920, 30 fps, normal (SDR) colours, H.264 CRF 18, stereo AAC.
+ * It looks the same as the original for every later render but is several times smaller, so it is kept
+ * for re-renders instead of the big file. Returns null when the source is already small and simple.
+ */
+export async function makeWorkingCopy(src: string, out: string, bytes: number): Promise<string | null> {
+  const info = await probe(src);
+  if (!info.hasVideo) return null;
+  const sdr = toSdr(info.transfer);
+  const big = Math.max(info.width, info.height) > 1920;
+  if (!sdr && !big && bytes < WORKING_COPY_MIN_BYTES) return null;
+  await runOk("ffmpeg", [
+    "-hide_banner", "-nostats", "-y", "-i", src,
+    "-map", "0:v:0", "-map", "0:a:0?",
+    "-vf", `${sdr}fps=${FPS},scale=w='if(gte(iw,ih),min(iw,1920),-2)':h='if(gte(iw,ih),-2,min(ih,1920))',format=yuv420p`,
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-maxrate", "14M", "-bufsize", "28M",
+    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+    "-movflags", "+faststart", out,
+  ], "working copy");
+  return out;
+}
+
 /** Length of the soft blend from the last frame back to the first one, for videos that play in a loop. */
 export const LOOP_SEC = 0.4;
 

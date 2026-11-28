@@ -2,7 +2,7 @@ import { PRESETS, applyQuickEdit, getPreset, isQuickEdit, parseBrandbook } from 
 import type { Env } from "../env.ts";
 import { createProject, getJob, isAdmin, lastDoneJob, quota, upsertUser } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
-import { createJob, QuotaError } from "../lib/jobs.ts";
+import { createJob, QuotaError, SourceGoneError } from "../lib/jobs.ts";
 import { editBrandbookWithText } from "../lib/llm.ts";
 import { keys } from "../lib/r2.ts";
 import { escapeHtml, Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "../lib/telegram.ts";
@@ -144,9 +144,14 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
     if (e instanceof QuotaError) {
       await tg.answerCallback(cq.id);
       await tg.sendMessage(chatId, NO_QUOTA);
+    } else if (e instanceof SourceGoneError) {
+      await tg.answerCallback(cq.id);
+      await tg.sendMessage(chatId, SOURCE_GONE);
     } else throw e;
   }
 }
+
+const SOURCE_GONE = "Исходное видео хранится 7 дней и уже удалено. Пришлите его заново, чтобы переделать ролик.";
 
 /** Plain text after a finished video = a correction in the user's own words. */
 async function onTextEdit(env: Env, msg: TgMessage) {
@@ -161,6 +166,7 @@ async function onTextEdit(env: Env, msg: TgMessage) {
     await createJob(env, { userId: msg.from!.id, projectId: last.project_id, brandbook, chatId: msg.chat.id, edit: true, editKind: `словами: ${msg.text!.slice(0, 200)}` });
   } catch (e) {
     if (e instanceof QuotaError) await tg.sendMessage(msg.chat.id, NO_QUOTA);
+    else if (e instanceof SourceGoneError) await tg.sendMessage(msg.chat.id, SOURCE_GONE);
     else {
       await logEvent(env, msg.from!.id, "edit_failed", { ok: false, projectId: last.project_id, detail: { text: msg.text!.slice(0, 200) } });
       await tg.sendMessage(msg.chat.id, "Не понял правку 🤔 Попробуйте сказать иначе, например: «сделай субтитры красными и музыку тише».");

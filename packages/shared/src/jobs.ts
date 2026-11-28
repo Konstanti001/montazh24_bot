@@ -20,6 +20,8 @@ export interface RenderRequest {
   jobId: string;
   sourceUrl: string; // presigned GET
   outputUploadUrl: string; // presigned PUT
+  /** Presigned PUT for the source key: the container replaces a big upload with a smaller working copy, once per project. */
+  sourceUploadUrl?: string;
   musicUrl?: string; // presigned GET, when a track is chosen
   logoUrl?: string; // presigned GET, when logo is enabled
   /** Transcript from an earlier render of the same source; skips speech recognition. */
@@ -43,5 +45,7 @@ export interface RenderCallback {
   outputBytes?: number;
   /** Length of the uploaded video, for "before / after" in the app. */
   sourceDurationSec?: number;
+  /** Size of the working copy that replaced the source (or of the source, when it was already small). */
+  sourceCompactBytes?: number;
   words?: Word[];
 }

@@ -17,6 +17,7 @@ const ERRORS = {
   bad_size: "Файл слишком большой (максимум 1 ГБ).",
   music_too_big: "Трек слишком большой (максимум 50 МБ).",
   unauthorized: "Откройте приложение из Telegram-бота.",
+  source_expired: "Исходное видео хранится 7 дней и уже удалено. Загрузите его заново.",
   blocked: "Доступ к боту закрыт. Если это ошибка, напишите администратору.",
 };
 
@@ -137,7 +138,7 @@ function setProgress(frac, text, stage = "upload") {
 
 async function go() {
   if (state.left === 0) return toast(ERRORS.no_quota);
-  if (!state.file) return toast("Выберите видео");
+  if (!state.file && !state.reuse) return toast("Выберите видео");
   if (!state.brandbook) return toast("Выберите стиль");
   const music = musicChoice();
   if (typeof music === "string") return toast(music);
@@ -149,16 +150,24 @@ async function go() {
       await putWithProgress(uploadUrl, $("logo").files[0], () => {});
     }
     if (music && $("music").files[0]) await uploadMusic($("music").files[0]);
-    const name = $("vname").value.trim() || state.file.name.replace(/\.[^.]+$/, "");
-    const { projectId, uploadUrl } = await api("/uploads", { method: "POST", body: JSON.stringify({ size: state.file.size, title: name }) });
-    setProgress(0, "⬆️ Загружаю видео… 0%");
-    await putWithProgress(uploadUrl, state.file, (f) => f < 1
-      ? setProgress(f * 0.5, `⬆️ Загружаю видео… ${Math.round(f * 100)}%`)
-      : setProgress(0.5, "📦 Видео загружено. Сохраняю и ставлю в очередь…", "uploaded"));
-    setProgress(0.5, "📦 Видео загружено. Ставлю в очередь…", "uploaded");
-    clearFile();
-    $("vname").value = "";
-    const body = { titleText: $("title").value, format: state.format, loop: $("loop").checked, useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
+    let projectId;
+    if (state.reuse) {
+      // Re-render from the kept working copy: nothing to upload.
+      projectId = state.reuse.projectId;
+      setProgress(0.5, "♻️ Беру сохранённое видео, загружать не нужно…", "uploaded");
+    } else {
+      const name = $("vname").value.trim() || state.file.name.replace(/\.[^.]+$/, "");
+      const up = await api("/uploads", { method: "POST", body: JSON.stringify({ size: state.file.size, title: name }) });
+      projectId = up.projectId;
+      setProgress(0, "⬆️ Загружаю видео… 0%");
+      await putWithProgress(up.uploadUrl, state.file, (f) => f < 1
+        ? setProgress(f * 0.5, `⬆️ Загружаю видео… ${Math.round(f * 100)}%`)
+        : setProgress(0.5, "📦 Видео загружено. Сохраняю и ставлю в очередь…", "uploaded"));
+      setProgress(0.5, "📦 Видео загружено. Ставлю в очередь…", "uploaded");
+      clearFile();
+      $("vname").value = "";
+    }
+    const body = { titleText: $("title").value, format: state.format, loop: $("loop").checked, rerender: Boolean(state.reuse), useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
       look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked },
       speech: readSpeech() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
@@ -352,10 +361,41 @@ function jobItem(j) {
     };
     const b1 = document.createElement("button"); b1.className = "secondary"; b1.textContent = "▶ До"; b1.onclick = open("before");
     const b2 = document.createElement("button"); b2.className = "primary"; b2.textContent = "▶ После"; b2.onclick = open("after");
-    btns.append(b1, b2); side.append(btns);
+    if (j.source_ok) btns.append(b1);
+    btns.append(b2); side.append(btns);
+  }
+  if (j.status === "done" || j.status === "error") {
+    if (j.source_ok) {
+      const r = document.createElement("button"); r.className = "secondary rebuild"; r.textContent = "♻️ Пересобрать";
+      r.onclick = (e) => { e.stopPropagation(); startRebuild(j); };
+      side.append(r);
+    } else if (j.project_id) {
+      const gone = document.createElement("span"); gone.className = "jm"; gone.textContent = "исходник удалён (7 дней)";
+      side.append(gone);
+    }
   }
   li.append(info, side);
   return li;
+}
+
+/** Re-make a video from its kept source: the settings of that video are loaded so you change only what you want. */
+async function startRebuild(j) {
+  try {
+    const d = await api(`/jobs/${j.id}`);
+    clearFile();
+    state.reuse = { projectId: j.project_id, title: j.title || "ролик" };
+    if (d.brandbook) {
+      state.brandbook = d.brandbook;
+      state.selected = "custom";
+      renderCards(); fillTune(); fillEffects(d.brandbook);
+      pickFormat(d.brandbook.format || "9:16");
+      $("title").value = d.brandbook.overlay?.titleCard?.text || "";
+    }
+    $("fileLabel").textContent = `♻️ Пересобрать «${state.reuse.title}» без загрузки. Нажмите, чтобы выбрать другое видео`;
+    $("vname").closest("label").classList.add("hidden");
+    document.querySelector("main section").scrollIntoView({ behavior: "smooth" });
+    toast("Настройки этого ролика загружены. Поменяйте что нужно и нажмите «Собрать ролик».");
+  } catch (e) { toast(e.message); }
 }
 
 function pickFormat(f) {
@@ -372,6 +412,8 @@ function openOutside(url) {
 
 function clearFile() {
   state.file = null;
+  state.reuse = null;
+  $("vname").closest("label").classList.remove("hidden");
   $("file").value = "";
   $("fileLabel").textContent = "📁 Выбрать видео";
 }
@@ -383,7 +425,7 @@ async function init() {
   try { savedFormat = localStorage.getItem("format") || "9:16"; } catch {}
   pickFormat(savedFormat);
   for (const b of document.querySelectorAll("#formats button")) b.onclick = () => pickFormat(b.dataset.f);
-  $("file").onchange = () => { state.file = $("file").files[0] || null; $("fileLabel").textContent = state.file ? `🎞 ${state.file.name} (${(state.file.size / 1048576).toFixed(1)} МБ)` : "📁 Выбрать видео"; };
+  $("file").onchange = () => { state.file = $("file").files[0] || null; if (state.file) { state.reuse = null; $("vname").closest("label").classList.remove("hidden"); } $("fileLabel").textContent = state.file ? `🎞 ${state.file.name} (${(state.file.size / 1048576).toFixed(1)} МБ)` : "📁 Выбрать видео"; };
   $("useLogo").onchange = () => $("logoPick").classList.toggle("hidden", !$("useLogo").checked);
   $("logo").onchange = () => { const f = $("logo").files[0]; $("logoLabel").textContent = f ? `🖼 ${f.name}` : "🖼 Загрузить логотип (PNG)"; };
   $("go").onclick = go;

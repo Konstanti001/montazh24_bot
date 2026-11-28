@@ -4,7 +4,7 @@ import type { Env, RenderMessage } from "./env.ts";
 import { api } from "./api/routes.ts";
 import { handleUpdate } from "./bot/handlers.ts";
 import { safeEqual } from "./lib/crypto.ts";
-import { getJob } from "./lib/db.ts";
+import { deleteOldSources, getJob } from "./lib/db.ts";
 import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest } from "./lib/jobs.ts";
 
 export { MediaEngine } from "./container.ts";
@@ -45,6 +45,12 @@ app.route("/api", api);
 
 export default {
   fetch: app.fetch,
+
+  /** Daily: sources are kept 7 days for re-renders, then removed. */
+  async scheduled(_event: ScheduledController, env: Env) {
+    const n = await deleteOldSources(env);
+    if (n) console.log(`old sources removed: ${n}`);
+  },
 
   async queue(batch: MessageBatch<RenderMessage>, env: Env) {
     for (const msg of batch.messages) {

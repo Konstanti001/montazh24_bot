@@ -1,11 +1,11 @@
 import { Hono } from "hono";
 import { PRESETS, getPreset, parseBrandbook, patchBrandbook, BrandbookError, type Brandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { createProject, getJob, isAdmin, quota, upsertUser, type UserRow } from "../lib/db.ts";
+import { createProject, getJob, isAdmin, quota, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
 import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
 import { admin } from "./admin.ts";
 import { validateInitData } from "../lib/initData.ts";
-import { createJob, QuotaError } from "../lib/jobs.ts";
+import { createJob, QuotaError, SourceGoneError } from "../lib/jobs.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
 import { keys, presign } from "../lib/r2.ts";
 
@@ -39,6 +39,7 @@ api.route("/admin", admin);
 api.onError((e, c) => {
   if (e instanceof BrandbookError) return c.json({ error: "invalid_brandbook", detail: e.message }, 400);
   if (e instanceof QuotaError) return c.json({ error: "no_quota", detail: e.message }, 402);
+  if (e instanceof SourceGoneError) return c.json({ error: "source_expired" }, 410);
   console.error(e);
   return c.json({ error: "internal" }, 500);
 });
@@ -135,15 +136,16 @@ api.post("/logo", async (c) => c.json({ uploadUrl: await presign(c.env, keys.log
 api.post("/projects/:id/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
-    presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; useLogo?: boolean; format?: string; loop?: boolean;
+    presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; useLogo?: boolean; format?: string; loop?: boolean; rerender?: boolean;
     myMusic?: { startSec?: number; endSec?: number } | null; cleanVoice?: boolean;
     extras?: { emoji?: boolean; sfx?: boolean; broll?: boolean };
     speech?: { language?: string; translate?: boolean; translateTo?: string; voice?: string };
     look?: { color?: string; autoLight?: boolean; transitions?: string; face?: boolean; background?: string; backgroundColor?: string };
   }>();
   const projectId = c.req.param("id");
-  const project = await c.env.DB.prepare(`SELECT source_key FROM projects WHERE id = ? AND user_id = ?`).bind(projectId, user.id).first<{ source_key: string }>();
+  const project = await c.env.DB.prepare(`SELECT source_key, source_deleted FROM projects WHERE id = ? AND user_id = ?`).bind(projectId, user.id).first<{ source_key: string; source_deleted: number }>();
   if (!project) return c.json({ error: "not_found" }, 404);
+  if (project.source_deleted) return c.json({ error: "source_expired" }, 410);
   if (!(await c.env.BUCKET.head(project.source_key))) return c.json({ error: "source_not_uploaded" }, 409);
 
   let b: Brandbook;
@@ -172,17 +174,19 @@ api.post("/projects/:id/render", async (c) => {
       voice: c.env.OPENAI_API_KEY && body.speech.translate ? body.speech.voice : "none" } } : {}),
     ...(body.extras ? { extras: { emoji: Boolean(body.extras.emoji), sfx: Boolean(body.extras.sfx), broll: Boolean(body.extras.broll) && Boolean(c.env.PIXABAY_API_KEY) } } : {}),
   });
-  const jobId = await createJob(c.env, { userId: user.id, projectId, brandbook: b, chatId: user.id });
+  const jobId = await createJob(c.env, { userId: user.id, projectId, brandbook: b, chatId: user.id,
+    ...(body.rerender ? { edit: true, editKind: "пересборка в приложении" } : {}) });
   return c.json({ jobId });
 });
 
 api.get("/jobs", async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT j.id, j.status, j.error, j.duration_sec, j.output_bytes, j.created_at, json_extract(j.brandbook, '$.format') AS format,
-            p.title, p.source_bytes, p.source_duration
+            p.title, p.source_bytes, p.source_duration, j.project_id,
+            CASE WHEN p.source_deleted = 0 AND p.created_at > ? THEN 1 ELSE 0 END AS source_ok
        FROM jobs j JOIN projects p ON p.id = j.project_id
       WHERE j.user_id = ? ORDER BY j.created_at DESC LIMIT 20`,
-  ).bind(c.get("user").id).all();
+  ).bind(Date.now() - SOURCE_KEEP_MS, c.get("user").id).all();
   return c.json(rows.results);
 });
 
@@ -192,5 +196,6 @@ api.get("/jobs/:id", async (c) => {
   const downloadUrl = job.status === "done" && job.output_key ? await presign(c.env, job.output_key, "GET", 24 * 3600) : null;
   const project = await c.env.DB.prepare(`SELECT source_key FROM projects WHERE id = ?`).bind(job.project_id).first<{ source_key: string }>();
   const sourceUrl = project && (await c.env.BUCKET.head(project.source_key)) ? await presign(c.env, project.source_key, "GET", 24 * 3600) : null;
-  return c.json({ id: job.id, status: job.status, error: job.status === "error" ? "render_failed" : null, durationSec: job.duration_sec, downloadUrl, sourceUrl });
+  return c.json({ id: job.id, status: job.status, error: job.status === "error" ? "render_failed" : null, durationSec: job.duration_sec, downloadUrl, sourceUrl,
+    brandbook: JSON.parse(job.brandbook) });
 });

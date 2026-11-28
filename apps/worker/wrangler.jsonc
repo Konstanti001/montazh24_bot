@@ -11,6 +11,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "montazher", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }
   ],
+  // Daily clean-up of sources older than 7 days
+  "triggers": { "crons": ["17 3 * * *"] },
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "montazher-media" }],
   "queues": {
     "producers": [{ "binding": "RENDER_QUEUE", "queue": "montazher-render" }],

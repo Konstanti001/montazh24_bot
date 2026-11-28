@@ -41,8 +41,13 @@ export interface ProjectRow {
   source_key: string;
   transcript_key: string | null;
   edits_used: number;
+  source_compact: number;
+  source_deleted: number;
   created_at: number;
 }
+
+/** Sources (working copies) are kept this long after upload, for re-renders. */
+export const SOURCE_KEEP_MS = 7 * 24 * 3600 * 1000;
 
 export async function upsertUser(env: Env, u: { id: number; username?: string; first_name?: string; language_code?: string }): Promise<UserRow> {
   const now = Date.now();
@@ -137,4 +142,17 @@ export function lastDoneJob(env: Env, userId: number, withinMs = 24 * 3600 * 100
   return env.DB.prepare(`SELECT * FROM jobs WHERE user_id = ? AND status = 'done' AND updated_at > ? ORDER BY updated_at DESC LIMIT 1`)
     .bind(userId, Date.now() - withinMs)
     .first<JobRow>();
+}
+
+/** Remove sources older than the keep period (daily cron). Outputs, transcripts and the list stay. */
+export async function deleteOldSources(env: Env): Promise<number> {
+  const rows = await env.DB.prepare(`SELECT id, source_key FROM projects WHERE source_deleted = 0 AND created_at < ? LIMIT 500`)
+    .bind(Date.now() - SOURCE_KEEP_MS).all<{ id: string; source_key: string }>();
+  const list = rows.results ?? [];
+  for (let i = 0; i < list.length; i += 50) {
+    const part = list.slice(i, i + 50);
+    await env.BUCKET.delete(part.map((r) => r.source_key));
+    await env.DB.batch(part.map((r) => env.DB.prepare(`UPDATE projects SET source_deleted = 1 WHERE id = ?`).bind(r.id)));
+  }
+  return list.length;
 }

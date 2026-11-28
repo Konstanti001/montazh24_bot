@@ -121,3 +121,12 @@ for (const [format, w, h] of [["1:1", 1080, 1080], ["16:9", 1920, 1080], ["4:5",
   await runOk("ffmpeg", ["-y", "-hide_banner", "-sseof", "-0.05", "-i", o, "-frames:v", "1", "-vf", "scale=360:-1", join(out, `end-${format.replace(":", "x")}.png`)], "frame");
 }
 console.log("E2E OK");
+// Working copy: a big or HDR upload becomes a smaller 30 fps SDR file of the same length; a small SDR one is kept.
+const { makeWorkingCopy } = await import("../src/pipeline.ts");
+const wc = await makeWorkingCopy(hdr, join(out, "working.mp4"), 1000);
+if (!wc) throw new Error("HDR source must get a working copy");
+const pw = await probe(wc);
+const ph = await probe(hdr);
+if (pw.transfer !== "bt709" || Math.abs(pw.duration - ph.duration) > 0.1 || !pw.hasAudio) throw new Error(`bad working copy ${JSON.stringify(pw)}`);
+if (await makeWorkingCopy(src, join(out, "working2.mp4"), 1000)) throw new Error("small SDR source must be kept as is");
+console.log("E2E working copy OK");
