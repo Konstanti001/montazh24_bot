@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseBrandbook } from "@montazher/shared";
 import { assColor, assText, assTime, buildAss, groupWords } from "../src/ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr } from "../src/cuts.ts";
-import { emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, zoomExpr } from "../src/pipeline.ts";
+import { phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, zoomExpr } from "../src/pipeline.ts";
 import { spawnSync } from "node:child_process";
 
 test("ass helpers", () => {
@@ -93,4 +93,14 @@ test("sound effects: a whoosh just before a cut, a pop on an emoji", () => {
   assert.match(g[0]!, /^anoisesrc.*adelay=delays=1800:all=1\[fx0\]$/);
   assert.match(g[1]!, /^sine.*adelay=delays=4000:all=1\[fx1\]$/);
   assert.equal(g[2], "[fx0][fx1]amix=inputs=2:duration=longest:normalize=0[sfx]");
+});
+
+test("translation: phrases follow the cuts and sit under the main line", () => {
+  const words = [{ w: "a", start: 0, end: 0.5 }, { w: "b.", start: 0.6, end: 1 }, { w: "c", start: 3, end: 3.5 }, { w: "d", start: 3.6, end: 4 }];
+  const keep = [{ start: 0, end: 1.1 }, { start: 2.9, end: 4.1 }];
+  const lines = phraseTimes(words, [{ i0: 0, i1: 1, text: "один" }, { i0: 2, i1: 3, text: "два" }, { i0: 5, i1: 9, text: "bad" }], keep);
+  assert.deepEqual(lines, [{ start: 0, end: 1, text: "один" }, { start: 1.2, end: 2.2, text: "два" }]);
+  const ass = buildAss(words, parseBrandbook({}), { to: "ar", lines: [{ start: 0, end: 1, text: "مرحبا {\\b1}" }] });
+  assert.match(ass, /^Style: Tr,Amiri,61,/m);
+  assert.match(ass, /Dialogue: 0,0:00:00\.00,0:00:01\.30,Tr,,0,0,0,,مرحبا b1$/m);
 });

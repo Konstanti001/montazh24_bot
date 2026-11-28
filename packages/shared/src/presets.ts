@@ -62,6 +62,19 @@ export const PRESETS: Preset[] = [
       look: { color: "cinema", transitions: "flash" },
     }),
   },
+  {
+    id: "subtitles",
+    title: "Субтитры с переводом",
+    description: "Без нарезки: субтитры и строка перевода под ними (RU, AR, EN)",
+    emoji: "🌐",
+    brandbook: parseBrandbook({
+      name: "Субтитры с переводом",
+      cuts: { removePauses: false, zoom: { mode: "none" } },
+      subtitles: { font: "Montserrat ExtraBold", sizePx: 60, activeWordColor: "#FFE600", wordsOnScreen: 4, uppercase: false, popActiveWord: false, positionY: 0.74 },
+      audio: { cleanVoice: true, music: { trackId: "none" } },
+      speech: { language: "auto", translate: true, translateTo: "auto" },
+    }),
+  },
 ];
 
 export function getPreset(id: string): Preset | undefined {

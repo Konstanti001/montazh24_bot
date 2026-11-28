@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EMOJI, isEmojiKey, type Brandbook, type Word } from "@montazher/shared";
-import { buildAss, VIDEO_H, VIDEO_W } from "./ass.ts";
+import { EMOJI, isEmojiKey, type Brandbook, type Phrase, type Word } from "@montazher/shared";
+import { buildAss, VIDEO_H, VIDEO_W, type TranslationLine } from "./ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
@@ -18,6 +18,8 @@ export interface RenderInput {
   maskPath?: string;
   /** Emoji to pop up: source-timeline start and a PNG made by seg/emoji.py. */
   emoji?: { key: string; start: number; path: string }[];
+  /** Translated phrases (word index ranges of `words`) for a second subtitle line. */
+  translation?: { to: string; phrases: Phrase[] };
   /** Stock video inserts: source-timeline start and a downloaded clip. */
   broll?: { start: number; path: string }[];
   fontsDir: string;
@@ -55,6 +57,19 @@ export function zoomExpr(b: Brandbook, cutTimes: number[] = []): string | null {
     parts.push(`0.10*(${bumps.join("+")})`);
   }
   return parts.length ? `1+${parts.join("+")}` : null;
+}
+
+/** Put translated phrases on the cut timeline: from the first kept word of a phrase to the last one. */
+export function phraseTimes(words: Word[], phrases: Phrase[], keep: Span[]): TranslationLine[] {
+  const at = words.map((w) => remapWords([w], keep)[0]);
+  const out: TranslationLine[] = [];
+  for (const p of phrases) {
+    if (!Number.isInteger(p.i0) || !Number.isInteger(p.i1) || p.i0 < 0 || p.i1 < p.i0 || p.i1 >= words.length) continue;
+    const kept = at.slice(p.i0, p.i1 + 1).filter((w): w is Word => Boolean(w));
+    if (!kept.length) continue;
+    out.push({ start: kept[0]!.start, end: kept[kept.length - 1]!.end, text: p.text });
+  }
+  return out;
 }
 
 export const EMOJI_PX = 180;
@@ -202,7 +217,10 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   const words = remapWords(input.words, keep);
 
   const assPath = join(input.workDir, "subs.ass");
-  await writeFile(assPath, buildAss(words, b), "utf8");
+  const translation = input.translation?.phrases.length
+    ? { to: input.translation.to, lines: phraseTimes(input.words, input.translation.phrases, keep) }
+    : undefined;
+  await writeFile(assPath, buildAss(words, b, translation), "utf8");
 
   const args: string[] = ["-hide_banner", "-nostats", "-y", "-i", input.sourcePath];
   let idx = 1;

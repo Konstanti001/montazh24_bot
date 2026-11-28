@@ -94,7 +94,7 @@ function bindTune() {
   $("saveStyle").onclick = async () => {
     const name = $("t_name").value.trim() || "Мой стиль";
     try {
-      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked }, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
+      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked }, speech: readSpeech(), audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
       state.saved.unshift({ id: r.id, name, brandbook: r.brandbook });
       state.selected = `s:${r.id}`; state.brandbook = r.brandbook;
       renderCards(); toast("Стиль сохранён");
@@ -150,7 +150,8 @@ async function go() {
     await putWithProgress(uploadUrl, state.file, (f) => setProgress(f * 0.5, `Загружаю видео… ${Math.round(f * 100)}%`));
     clearFile();
     const body = { titleText: $("title").value, useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
-      look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked } };
+      look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked },
+      speech: readSpeech() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
@@ -199,6 +200,9 @@ function fillEffects(b) {
   $("emoji").checked = Boolean(b.extras?.emoji);
   $("sfx").checked = Boolean(b.extras?.sfx);
   $("broll").checked = Boolean(b.extras?.broll);
+  $("translate").checked = Boolean(b.speech?.translate);
+  $("speechLang").value = b.speech?.language || "ru";
+  $("translateTo").value = b.speech?.translateTo || "auto";
   syncOpts();
 }
 
@@ -213,6 +217,11 @@ function readLook() {
   };
 }
 
+/** Speech language matters even without translation: Arabic speech needs "ar" or "auto" to be recognised. */
+function readSpeech() {
+  return { language: $("speechLang").value, translate: $("translate").checked, translateTo: $("translateTo").value };
+}
+
 /** A switch that is on shows its settings; off hides them. */
 function syncOpts() {
   for (const o of document.querySelectorAll(".opts[data-for]")) o.classList.toggle("hidden", !$(o.dataset.for).checked);
@@ -220,7 +229,7 @@ function syncOpts() {
 }
 
 function bindEffects() {
-  for (const id of ["face", "onBg", "onColor", "autoLight", "onTrans", "cleanVoice", "useMusic"]) $(id).addEventListener("change", syncOpts);
+  for (const id of ["translate", "face", "onBg", "onColor", "autoLight", "onTrans", "cleanVoice", "useMusic"]) $(id).addEventListener("change", syncOpts);
   $("background").onchange = syncOpts;
 }
 

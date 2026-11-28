@@ -138,6 +138,7 @@ api.post("/projects/:id/render", async (c) => {
     presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; useLogo?: boolean;
     myMusic?: { startSec?: number; endSec?: number } | null; cleanVoice?: boolean;
     extras?: { emoji?: boolean; sfx?: boolean; broll?: boolean };
+    speech?: { language?: string; translate?: boolean; translateTo?: string };
     look?: { color?: string; autoLight?: boolean; transitions?: string; face?: boolean; background?: string; backgroundColor?: string };
   }>();
   const projectId = c.req.param("id");
@@ -165,6 +166,7 @@ api.post("/projects/:id/render", async (c) => {
     },
     ...(body.look ? { look: { color: body.look.color, autoLight: Boolean(body.look.autoLight), transitions: body.look.transitions,
       face: Boolean(body.look.face), background: body.look.background, backgroundColor: body.look.backgroundColor } } : {}),
+    ...(body.speech ? { speech: { language: body.speech.language, translate: Boolean(body.speech.translate), translateTo: body.speech.translateTo } } : {}),
     ...(body.extras ? { extras: { emoji: Boolean(body.extras.emoji), sfx: Boolean(body.extras.sfx), broll: Boolean(body.extras.broll) && Boolean(c.env.PIXABAY_API_KEY) } } : {}),
   });
   const jobId = await createJob(c.env, { userId: user.id, projectId, brandbook: b, chatId: user.id });

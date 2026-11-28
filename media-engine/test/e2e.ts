@@ -92,4 +92,10 @@ const r6 = await render({ workDir: out, sourcePath: src, words, brandbook: b6, b
 const p6 = await probe(join(out, "result-broll.mp4"));
 if (Math.abs(p6.duration - r6.durationSec) > 0.3) throw new Error(`broll render has wrong length: ${p6.duration}`);
 for (const s of [1, 2.6]) await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", String(s), "-i", join(out, "result-broll.mp4"), "-frames:v", "1", "-vf", "scale=360:-1", join(out, `broll-${s}.png`)], "frame");
+// Translation line in Arabic under Russian subtitles.
+const b7 = patchBrandbook(PRESETS.find((p) => p.id === "subtitles")!.brandbook, {});
+const phrases = [{ i0: 0, i1: 2, text: "مرحبا، هذا اختبار" }, { i0: 3, i1: 5, text: "مونتاج عبر ffmpeg" }];
+await render({ workDir: out, sourcePath: src, words, brandbook: b7, translation: { to: "ar", phrases },
+  fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-tr.mp4") });
+await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", "1", "-i", join(out, "result-tr.mp4"), "-frames:v", "1", "-vf", "scale=360:-1", join(out, "tr.png")], "frame");
 console.log("E2E OK");

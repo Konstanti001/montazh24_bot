@@ -113,6 +113,19 @@
       </div>
 
       <div class="fx">
+        <label class="fxhead"><span>🌐 Перевод субтитров</span><input id="translate" type="checkbox" class="switch" /></label>
+        <p class="muted">Под субтитрами появляется вторая строка с переводом.</p>
+        <label>На каком языке вы говорите
+          <select id="speechLang"><option value="ru">Русский</option><option value="ar">Арабский</option><option value="en">Английский</option><option value="auto">Определить сам</option></select>
+        </label>
+        <div class="opts hidden" data-for="translate">
+          <label>Перевести на
+            <select id="translateTo"><option value="auto">Как обычно: русский → арабский, арабский и английский → русский</option><option value="ru">Русский</option><option value="ar">Арабский</option><option value="en">Английский</option></select>
+          </label>
+        </div>
+      </div>
+
+      <div class="fx">
         <label class="fxhead"><span>😀 Эмодзи к словам <small class="beta">проба</small></span><input id="emoji" type="checkbox" class="switch" /></label>
         <p class="muted">ИИ находит ключевые слова и ставит над субтитрами подходящий эмодзи.</p>
       </div>

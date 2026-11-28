@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { admin, describe } from "../src/api/admin.ts";
 import { logEvent } from "../src/lib/events.ts";
-import { cleanBrollMoments, cleanEmojiPicks } from "../src/lib/llm.ts";
+import { cleanBrollMoments, cleanEmojiPicks, cleanTranslation } from "../src/lib/llm.ts";
 import { chooseClip, isPixabayVideoUrl } from "../src/lib/broll.ts";
 
 /** A small D1 stand-in over SQLite, with the real migrations applied. */
@@ -141,4 +141,11 @@ test("stock inserts: the model's moments and Pixabay clips are checked", () => {
     { duration: 2, videos: { medium: { url: "https://cdn.pixabay.com/short.mp4", width: 1280, size: 1e6 } } },
     { duration: 10, videos: { medium: { url: "https://cdn.pixabay.com/big.mp4", width: 1280, size: 5e7 }, small: { url: "https://cdn.pixabay.com/ok.mp4", width: 960, size: 4e6 } } },
   ]), "https://cdn.pixabay.com/ok.mp4");
+});
+
+test("translation answers must keep one line per phrase", () => {
+  assert.deepEqual(cleanTranslation(JSON.stringify(["один", " два\n"]), 2), ["один", "два"]);
+  assert.equal(cleanTranslation('["один"]', 2), null);
+  assert.equal(cleanTranslation('[1, 2]', 2), null);
+  assert.equal(cleanTranslation("нет", 1), null);
 });

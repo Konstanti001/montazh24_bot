@@ -115,6 +115,15 @@ export const ExtrasSchema = z.object({
   broll: z.boolean().default(false),
 });
 
+/** Speech language and a second subtitle line with a translation. */
+export const SpeechSchema = z.object({
+  /** Language of the speech; "auto" lets speech recognition detect it. */
+  language: z.enum(["auto", "ru", "ar", "en"]).default("ru"),
+  translate: z.boolean().default(false),
+  /** Language of the translation line; "auto": Russian goes to Arabic, Arabic and English go to Russian. */
+  translateTo: z.enum(["auto", "ru", "ar", "en"]).default("auto"),
+});
+
 export const BrandbookSchema = z.object({
   version: z.literal(1).default(1),
   name: z.string().min(1).max(60).default("Мой стиль"),
@@ -124,6 +133,7 @@ export const BrandbookSchema = z.object({
   overlay: OverlaySchema.default(OverlaySchema.parse({})),
   look: LookSchema.default(LookSchema.parse({})),
   extras: ExtrasSchema.default(ExtrasSchema.parse({})),
+  speech: SpeechSchema.default(SpeechSchema.parse({})),
 });
 
 export type Brandbook = z.infer<typeof BrandbookSchema>;
