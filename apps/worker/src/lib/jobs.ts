@@ -3,6 +3,7 @@ import { QUICK_EDITS, parseBrandbook, type Brandbook, type RenderCallback, type 
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
+import { logEvent } from "./events.ts";
 import { keys, presign } from "./r2.ts";
 import { escapeHtml, Telegram, TG_UPLOAD_LIMIT, type InlineKeyboard } from "./telegram.ts";
 
@@ -22,7 +23,7 @@ const STATUS_TEXT: Record<string, string> = {
  */
 export async function createJob(
   env: Env,
-  opts: { userId: number; projectId: string; brandbook: Brandbook; chatId?: number; edit?: boolean },
+  opts: { userId: number; projectId: string; brandbook: Brandbook; chatId?: number; edit?: boolean; editKind?: string },
 ): Promise<string> {
   const project = await getProject(env, opts.projectId);
   if (!project || project.user_id !== opts.userId) throw new Error("project not found");
@@ -30,7 +31,10 @@ export async function createJob(
   let paidWith: string | null = null;
   if (opts.edit && (await consumeEdit(env, project.id, opts.userId))) paidWith = "edit";
   if (!paidWith) paidWith = await consumeRender(env, opts.userId);
-  if (!paidWith) throw new QuotaError("Лимит роликов закончился");
+  if (!paidWith) {
+    await logEvent(env, opts.userId, "no_quota", { ok: false, projectId: project.id });
+    throw new QuotaError("Лимит роликов закончился");
+  }
 
   const jobId = crypto.randomUUID();
   const now = Date.now();
@@ -46,6 +50,11 @@ export async function createJob(
     .bind(jobId, project.id, opts.userId, opts.chatId ?? null, JSON.stringify(opts.brandbook), paidWith, statusMessageId, now, now)
     .run();
   await env.RENDER_QUEUE.send({ jobId });
+  await logEvent(env, opts.userId, opts.edit ? "edit" : "render_start", {
+    projectId: project.id,
+    jobId,
+    detail: { style: opts.brandbook.name, ...(opts.editKind ? { kind: opts.editKind } : {}) },
+  });
   return jobId;
 }
 
@@ -110,6 +119,7 @@ export async function handleCallback(env: Env, jobId: string, token: string, bod
     await env.DB.prepare(`UPDATE jobs SET status = 'done', output_key = ?, output_bytes = ?, duration_sec = ?, updated_at = ? WHERE id = ?`)
       .bind(keys.output(job.user_id, job.id), body.outputBytes ?? null, body.durationSec ?? null, Date.now(), job.id)
       .run();
+    await logEvent(env, job.user_id, "done", { projectId: job.project_id, jobId: job.id, detail: { durationSec: body.durationSec ?? null, bytes: body.outputBytes ?? null } });
     try {
       await deliverResult(env, { ...job, output_key: keys.output(job.user_id, job.id), output_bytes: body.outputBytes ?? null });
     } catch (e) {
@@ -133,6 +143,7 @@ async function setStatus(env: Env, job: JobRow, status: string) {
 export async function failJob(env: Env, job: JobRow, error: string): Promise<void> {
   await env.DB.prepare(`UPDATE jobs SET status = 'error', error = ?, updated_at = ? WHERE id = ?`).bind(error.slice(0, 1000), Date.now(), job.id).run();
   await refundRender(env, job);
+  await logEvent(env, job.user_id, "error", { ok: false, projectId: job.project_id, jobId: job.id, detail: { stage: job.status, error: error.slice(0, 300) } });
   if (job.chat_id) {
     await Telegram.from(env)
       .sendMessage(job.chat_id, "😔 Не получилось смонтировать ролик. Попытка не списана, попробуйте ещё раз или пришлите другое видео.")

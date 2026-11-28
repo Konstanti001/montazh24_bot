@@ -4,7 +4,10 @@ export type InlineButton = { text: string; callback_data?: string; web_app?: { u
 export type InlineKeyboard = InlineButton[][];
 
 export class Telegram {
-  constructor(private token: string) {}
+  private token: string;
+  constructor(token: string) {
+    this.token = token;
+  }
 
   static from(env: Env) {
     return new Telegram(env.TELEGRAM_BOT_TOKEN);

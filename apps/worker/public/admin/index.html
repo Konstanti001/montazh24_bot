@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Админка · ИИ-монтажёр</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="./admin.css" />
+</head>
+<body>
+  <main id="app">
+    <p id="gate" class="muted">Загружаю…</p>
+
+    <section id="tab-stats" class="tab hidden">
+      <header class="top">
+        <h1>Админка</h1>
+        <label class="period">Период
+          <select id="days">
+            <option value="1">Сегодня</option>
+            <option value="7" selected>7 дней</option>
+            <option value="30">30 дней</option>
+            <option value="365">Год</option>
+          </select>
+        </label>
+      </header>
+      <div class="tiles" id="tiles"></div>
+      <div class="panel">
+        <h2>Воронка: где отваливаются</h2>
+        <div id="funnel"></div>
+        <p class="muted small">Шаги записываются с 28 ноября 2026 года. Более ранние действия видны только в роликах пользователей.</p>
+      </div>
+      <div class="panel">
+        <h2>По дням</h2>
+        <div id="daily" class="daily"></div>
+        <div class="legend"><span class="dot users"></span>зашли <span class="dot videos"></span>получили ролик</div>
+      </div>
+    </section>
+
+    <section id="tab-errors" class="tab hidden">
+      <header class="top"><h1>Ошибки</h1></header>
+      <div class="panel"><div id="errors"></div></div>
+    </section>
+
+    <section id="tab-users" class="tab hidden">
+      <header class="top"><h1>Пользователи</h1></header>
+      <input id="q" type="search" placeholder="Поиск: имя, @username или ID" aria-label="Поиск пользователя" />
+      <div class="chips" id="filters">
+        <button data-f="all" class="chip on">Все</button>
+        <button data-f="new" class="chip">Новые</button>
+        <button data-f="active" class="chip">Активные</button>
+        <button data-f="errors" class="chip">С ошибками</button>
+        <button data-f="blocked" class="chip">Заблокированы</button>
+      </div>
+      <ul id="users" class="list"></ul>
+    </section>
+
+    <section id="tab-user" class="tab hidden">
+      <button id="back" class="link">← Пользователи</button>
+      <div class="who">
+        <div id="avatar" class="avatar"></div>
+        <div><div id="uname" class="uname"></div><div id="usub" class="muted"></div></div>
+      </div>
+      <div class="tiles three" id="utiles"></div>
+      <div class="actions">
+        <button id="give" class="primary">Начислить ролики</button>
+        <button id="block" class="danger">Заблокировать</button>
+      </div>
+      <div id="giveBox" class="give hidden">
+        <label for="giveN" class="muted">Сколько роликов начислить (минус, чтобы списать)</label>
+        <div class="giverow"><input id="giveN" type="number" value="3" step="1" min="-1000" max="1000" /><button id="giveOk" class="primary">Начислить</button></div>
+      </div>
+      <div class="panel">
+        <h2>Шаги</h2>
+        <ol id="timeline" class="timeline"></ol>
+      </div>
+      <div class="panel">
+        <h2>Ролики</h2>
+        <ul id="ujobs" class="list plain"></ul>
+      </div>
+    </section>
+  </main>
+
+  <nav id="nav" class="nav hidden">
+    <button data-tab="stats" class="on">Статистика</button>
+    <button data-tab="users">Пользователи</button>
+    <button data-tab="errors">Ошибки</button>
+  </nav>
+  <script src="./admin.js"></script>
+</body>
+</html>
