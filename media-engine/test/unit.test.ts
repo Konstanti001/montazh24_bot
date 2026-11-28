@@ -112,3 +112,15 @@ test("voice-over: a line that fits plays as is, a long one is sped up and cut at
   assert.match(dubFilter(2.4, 2, 0), /atempo=1\.200,/);
   assert.match(dubFilter(10, 2, 0), new RegExp(`atempo=${DUB_MAX_TEMPO.toFixed(3)},atrim=0:2\\.000,afade=t=out:st=1\\.920`));
 });
+
+test("formats: frame size follows the chosen shape, HDR goes to SDR, loop blends into the first frame", async () => {
+  const { frameSize } = await import("@montazher/shared");
+  const { toSdr, loopFilters } = await import("../src/pipeline.ts");
+  assert.deepEqual(frameSize(parseBrandbook({})), { w: 1080, h: 1920 });
+  assert.deepEqual(frameSize(parseBrandbook({ format: "16:9" })), { w: 1920, h: 1080 });
+  assert.match(buildAss([], parseBrandbook({ format: "1:1" })), /PlayResY: 1080/);
+  assert.equal(toSdr("bt709"), "");
+  assert.match(toSdr("arib-std-b67"), /^zscale=tin=arib-std-b67:.*tonemap=tonemap=hable/);
+  assert.match(loopFilters("a", "b", 10).join(";"), /xfade=transition=fade:duration=0\.4:offset=9\.600/);
+  assert.throws(() => parseBrandbook({ format: "2:1" }));
+});

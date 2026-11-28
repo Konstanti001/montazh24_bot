@@ -120,8 +120,17 @@ export function getProject(env: Env, id: string) {
   return env.DB.prepare(`SELECT * FROM projects WHERE id = ?`).bind(id).first<ProjectRow>();
 }
 
-export async function createProject(env: Env, userId: number, projectId: string, sourceKey: string) {
-  await env.DB.prepare(`INSERT INTO projects (id, user_id, source_key, created_at) VALUES (?, ?, ?, ?)`).bind(projectId, userId, sourceKey, Date.now()).run();
+export async function createProject(env: Env, userId: number, projectId: string, sourceKey: string, meta: { title?: string; bytes?: number } = {}) {
+  const title = cleanTitle(meta.title);
+  await env.DB.prepare(`INSERT INTO projects (id, user_id, source_key, title, source_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(projectId, userId, sourceKey, title, meta.bytes && meta.bytes > 0 ? Math.round(meta.bytes) : null, Date.now()).run();
+}
+
+/** A video name as the user typed it (or the file name): one line, at most 60 characters, or null. */
+export function cleanTitle(t: unknown): string | null {
+  if (typeof t !== "string") return null;
+  const s = t.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  return s || null;
 }
 
 export function lastDoneJob(env: Env, userId: number, withinMs = 24 * 3600 * 1000) {

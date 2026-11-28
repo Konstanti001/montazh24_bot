@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EMOJI, isEmojiKey, type Brandbook, type Phrase, type Word } from "@montazher/shared";
-import { buildAss, VIDEO_H, VIDEO_W, type TranslationLine } from "./ass.ts";
+import { EMOJI, frameSize, isEmojiKey, type Brandbook, type Phrase, type Word } from "@montazher/shared";
+import { buildAss, type TranslationLine } from "./ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
@@ -30,6 +30,7 @@ export interface RenderInput {
 
 export interface RenderResult {
   durationSec: number;
+  sourceDurationSec: number;
   keep: Span[];
 }
 
@@ -90,12 +91,38 @@ export function dubFilter(len: number, slot: number, at: number): string {
   );
 }
 
+/**
+ * HDR (iPhone shoots HLG by default) to normal SDR colours, so the video does not look grey and washed out
+ * on phones and in social apps. Empty for SDR sources.
+ */
+export function toSdr(transfer: string): string {
+  const tin = transfer === "arib-std-b67" ? "arib-std-b67" : transfer === "smpte2084" ? "smpte2084" : "";
+  if (!tin) return "";
+  return (
+    `zscale=tin=${tin}:pin=bt2020:min=bt2020nc:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,` +
+    `tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,`
+  );
+}
+
+/** Length of the soft blend from the last frame back to the first one, for videos that play in a loop. */
+export const LOOP_SEC = 0.4;
+
+/** Video filters that blend the end of `[in]` into its own first frame, so a looping video has no visible jump. */
+export function loopFilters(input: string, output: string, outDur: number): string[] {
+  const off = Math.max(0, outDur - LOOP_SEC).toFixed(3);
+  return [
+    `[${input}]split[lpm][lpf]`,
+    `[lpf]trim=end_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${(LOOP_SEC + 0.5).toFixed(1)}[lpfirst]`,
+    `[lpm][lpfirst]xfade=transition=fade:duration=${LOOP_SEC}:offset=${off},format=yuv420p[${output}]`,
+  ];
+}
+
 export const EMOJI_PX = 180;
 export const EMOJI_SHOW_SEC = 1.2;
 
 /** Emoji sit above the subtitles. */
 export function emojiY(b: Brandbook): number {
-  return Math.max(80, Math.round(b.subtitles.positionY * VIDEO_H - b.subtitles.sizePx * 1.5 - EMOJI_PX - 40));
+  return Math.max(80, Math.round(b.subtitles.positionY * frameSize(b).h - b.subtitles.sizePx * 1.5 - EMOJI_PX - 40));
 }
 
 /** Move emoji from the source timeline to the cut video; drop those that fall in a removed pause or overlap. */
@@ -153,7 +180,8 @@ export const FACE = "bilateral=sigmaS=4:sigmaR=0.06:planes=1,eq=brightness=0.025
 
 /** Background behind the person, built on the person mask. `[fg]` and `[mask]` are full-size gbrp. */
 export function backgroundFilter(b: Brandbook): string | null {
-  if (b.look.background === "blur") return `scale=${VIDEO_W / 4}:${VIDEO_H / 4},boxblur=10:2,scale=${VIDEO_W}:${VIDEO_H}`;
+  const { w: W, h: H } = frameSize(b);
+  if (b.look.background === "blur") return `scale=${W / 4}:${H / 4},boxblur=10:2,scale=${W}:${H}`;
   if (b.look.background === "color") {
     const [r, g, bl] = [1, 3, 5].map((i) => parseInt(b.look.backgroundColor.slice(i, i + 2), 16));
     return `lutrgb=r=${r}:g=${g}:b=${bl}`;
@@ -239,6 +267,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     ? { to: input.translation.to, lines: phraseTimes(input.words, input.translation.phrases, keep) }
     : undefined;
   await writeFile(assPath, buildAss(words, b, translation), "utf8");
+  const { w: VIDEO_W, h: VIDEO_H } = frameSize(b);
 
   const args: string[] = ["-hide_banner", "-nostats", "-y", "-i", input.sourcePath];
   let idx = 1;
@@ -296,12 +325,13 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   }
 
   const sel = selectExpr(keep);
+  const sdr = toSdr(info.transfer);
   const g: string[] = [];
   // Video: constant frame rate, keep only the chosen spans, fill a 9:16 frame.
   const frame = `select='${sel}',setpts=N/${FPS}/TB,scale=${VIDEO_W}:${VIDEO_H}:force_original_aspect_ratio=increase,crop=${VIDEO_W}:${VIDEO_H},setsar=1`;
   if (bgFilter) {
     // The mask goes through exactly the same cuts, scaling and crop as the picture.
-    g.push(`[0:v]fps=${FPS}[s30]`);
+    g.push(`[0:v]${sdr}fps=${FPS}[s30]`);
     g.push(`[${maskIdx}:v]fps=${FPS},format=gray[m30]`);
     g.push(`[m30][s30]scale2ref=w=iw:h=ih[mk][src]`);
     g.push(`[src]${frame},format=gbrp,split[fg][bgsrc]`);
@@ -309,7 +339,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     g.push(`[bgsrc]${bgFilter}[bg]`);
     g.push(`[bg][fg][mask]maskedmerge,format=yuv420p[vb]`);
   } else {
-    g.push(`[0:v]fps=${FPS},${frame}[vb]`);
+    g.push(`[0:v]${sdr}fps=${FPS},${frame}[vb]`);
   }
   g.push(b.look.face ? `[vb]${FACE}[v0]` : `[vb]null[v0]`);
   const cuts = b.look.transitions === "none" ? [] : cutTimes(keep);
@@ -346,10 +376,12 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   if (useLogo) {
     const l = b.overlay.logo;
     g.push(`[${logoIdx}:v]scale=${l.widthPx}:-1,format=rgba,colorchannelmixer=aa=${l.opacity.toFixed(2)}[lg]`);
-    g.push(`[v2][lg]overlay=${LOGO_POS[l.corner]}:shortest=0,format=yuv420p[vout]`);
+    g.push(`[v2][lg]overlay=${LOGO_POS[l.corner]}:shortest=0,format=yuv420p[vfin]`);
   } else {
-    g.push(`[v2]format=yuv420p[vout]`);
+    g.push(`[v2]format=yuv420p[vfin]`);
   }
+  if (b.loop && outDur > LOOP_SEC * 3) g.push(...loopFilters("vfin", "vout", outDur));
+  else g.push(`[vfin]null[vout]`);
 
   // Audio: same spans as the video, voice normalised.
   const voiceNorm = (b.audio.cleanVoice ? `${CLEAN_VOICE},` : "") + `loudnorm=I=${b.audio.voiceLoudnessLufs}:TP=-1.5:LRA=11`;
@@ -383,10 +415,14 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   const sfx = b.extras.sfx ? sfxFilters([...cuts.map((t) => ({ t, kind: "whoosh" as const })), ...emojiEvents.map((e) => ({ t: e.t, kind: "pop" as const }))]) : [];
   if (sfx.length) {
     g.push(...sfx);
-    g.push(`[amain][sfx]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]`);
+    g.push(`[amain][sfx]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[afin]`);
   } else {
-    g.push(`[amain]anull[aout]`);
+    g.push(`[amain]anull[afin]`);
   }
+  // In a loop the sound fades out at the end and in at the start, so the jump back is not heard as a click.
+  g.push(b.loop && outDur > LOOP_SEC * 3
+    ? `[afin]afade=t=in:d=0.08,afade=t=out:st=${(outDur - 0.3).toFixed(3)}:d=0.3[aout]`
+    : `[afin]anull[aout]`);
 
   const graphPath = join(input.workDir, "graph.txt");
   await writeFile(graphPath, g.join(";\n"), "utf8");
@@ -396,13 +432,14 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     "-map", "[vout]", "-map", "[aout]",
     "-t", outDur.toFixed(3),
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-maxrate", "6M", "-bufsize", "12M",
-    "-pix_fmt", "yuv420p", "-r", String(FPS),
+    "-pix_fmt", "yuv420p", "-r", String(FPS), "-profile:v", "high", "-level:v", "4.1", "-g", String(FPS * 2),
+    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
     "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
     "-movflags", "+faststart",
     input.outputPath,
   );
   await runOk("ffmpeg", args, "render");
-  return { durationSec: outDur, keep };
+  return { durationSec: outDur, sourceDurationSec: info.duration, keep };
 }
 
 /** Small mono audio file for speech recognition. */

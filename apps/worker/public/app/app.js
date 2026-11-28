@@ -5,11 +5,12 @@ tg?.expand();
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
-const state = { presets: [], saved: [], selected: null, brandbook: null, file: null, left: null, savedMusic: null };
+const state = { presets: [], saved: [], selected: null, brandbook: null, file: null, left: null, savedMusic: null, format: "9:16" };
+const FORMATS = ["9:16", "4:5", "3:4", "1:1", "16:9"];
 
 const STATUS = {
-  queued: "В очереди…", starting: "Запускаю монтаж…", transcribing: "Расшифровываю речь…",
-  rendering: "Монтирую…", uploading: "Почти готово…", done: "Готово ✅", error: "Ошибка 😔",
+  queued: "⏳ В очереди…", starting: "🚀 Запускаю монтаж…", transcribing: "🎧 Расшифровываю речь…",
+  rendering: "🎬 Монтирую…", uploading: "📤 Почти готово, отправляю…", done: "Готово ✅", error: "Ошибка 😔",
 };
 const ERRORS = {
   no_quota: "Бесплатные ролики закончились (3 ролика на пробу, правки тоже считаются). Скоро здесь появятся тарифы.",
@@ -94,7 +95,7 @@ function bindTune() {
   $("saveStyle").onclick = async () => {
     const name = $("t_name").value.trim() || "Мой стиль";
     try {
-      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked }, speech: readSpeech(), audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
+      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked }, speech: readSpeech(), loop: $("loop").checked, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
       state.saved.unshift({ id: r.id, name, brandbook: r.brandbook });
       state.selected = `s:${r.id}`; state.brandbook = r.brandbook;
       renderCards(); toast("Стиль сохранён");
@@ -126,9 +127,11 @@ function putWithProgress(url, file, onProgress) {
   });
 }
 
-function setProgress(frac, text) {
+/** Each stage has its colour: upload blue, uploaded orange, editing purple (moving), done green, error red. */
+function setProgress(frac, text, stage = "upload") {
   $("progress").classList.remove("hidden");
   $("bar").style.width = `${Math.round(frac * 100)}%`;
+  $("bar").className = stage === "upload" ? "" : `st-${stage}`;
   $("status").textContent = text;
 }
 
@@ -146,21 +149,27 @@ async function go() {
       await putWithProgress(uploadUrl, $("logo").files[0], () => {});
     }
     if (music && $("music").files[0]) await uploadMusic($("music").files[0]);
-    const { projectId, uploadUrl } = await api("/uploads", { method: "POST", body: JSON.stringify({ size: state.file.size }) });
-    await putWithProgress(uploadUrl, state.file, (f) => setProgress(f * 0.5, `Загружаю видео… ${Math.round(f * 100)}%`));
+    const name = $("vname").value.trim() || state.file.name.replace(/\.[^.]+$/, "");
+    const { projectId, uploadUrl } = await api("/uploads", { method: "POST", body: JSON.stringify({ size: state.file.size, title: name }) });
+    setProgress(0, "⬆️ Загружаю видео… 0%");
+    await putWithProgress(uploadUrl, state.file, (f) => f < 1
+      ? setProgress(f * 0.5, `⬆️ Загружаю видео… ${Math.round(f * 100)}%`)
+      : setProgress(0.5, "📦 Видео загружено. Сохраняю и ставлю в очередь…", "uploaded"));
+    setProgress(0.5, "📦 Видео загружено. Ставлю в очередь…", "uploaded");
     clearFile();
-    const body = { titleText: $("title").value, useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
+    $("vname").value = "";
+    const body = { titleText: $("title").value, format: state.format, loop: $("loop").checked, useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
       look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked },
       speech: readSpeech() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
     const { jobId } = await api(`/projects/${projectId}/render`, { method: "POST", body: JSON.stringify(body) });
-    setProgress(0.55, STATUS.queued);
+    setProgress(0.55, STATUS.queued, "uploaded");
     await poll(jobId);
   } catch (e) {
     toast(e.message);
-    $("progress").classList.add("hidden");
+    setProgress(1, `😔 ${e.message}`, "error");
   } finally {
     $("go").disabled = false;
     loadJobs();
@@ -172,10 +181,11 @@ async function poll(jobId) {
   const steps = { queued: 0.55, starting: 0.6, transcribing: 0.7, rendering: 0.8, uploading: 0.95, done: 1 };
   for (let i = 0; i < 600; i++) {
     const j = await api(`/jobs/${jobId}`);
-    setProgress(steps[j.status] ?? 0.6, STATUS[j.status] || j.status);
+    const stage = j.status === "done" ? "done" : j.status === "queued" ? "uploaded" : "work";
+    setProgress(steps[j.status] ?? 0.6, STATUS[j.status] || j.status, stage);
     if (j.status === "done") {
       const a = $("download"); a.dataset.url = j.downloadUrl; a.classList.remove("hidden");
-      $("status").textContent = "Готово ✅ Ролик также отправлен вам в чат с ботом.";
+      $("status").textContent = "🎉 Готово! Ролик также отправлен вам в чат с ботом.";
       return;
     }
     if (j.status === "error") throw new Error("Монтаж не удался, попытка не списана. Попробуйте ещё раз.");
@@ -200,6 +210,7 @@ function fillEffects(b) {
   $("emoji").checked = Boolean(b.extras?.emoji);
   $("sfx").checked = Boolean(b.extras?.sfx);
   $("broll").checked = Boolean(b.extras?.broll);
+  $("loop").checked = Boolean(b.loop);
   $("translate").checked = Boolean(b.speech?.translate);
   $("speechLang").value = b.speech?.language || "ru";
   $("translateTo").value = b.speech?.translateTo || "auto";
@@ -299,18 +310,59 @@ async function loadJobs() {
     const jobs = await api("/jobs");
     const ul = $("jobs"); ul.innerHTML = "";
     if (!jobs.length) { ul.innerHTML = '<li class="muted">Пока пусто</li>'; return; }
-    for (const j of jobs) {
-      const li = document.createElement("li");
-      const left = document.createElement("span"); left.textContent = new Date(j.created_at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
-      const right = document.createElement("span"); right.textContent = STATUS[j.status] || j.status;
-      li.append(left, right);
-      if (j.status === "done") {
-        li.style.cursor = "pointer";
-        li.onclick = async () => { const d = await api(`/jobs/${j.id}`); if (d.downloadUrl) openOutside(d.downloadUrl); };
-      }
-      ul.append(li);
-    }
+    for (const j of jobs) ul.append(jobItem(j));
   } catch {}
+}
+
+function fmtDur(sec) {
+  if (!(sec > 0)) return "";
+  const s = Math.round(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+function fmtBytes(b) {
+  if (!(b > 0)) return "";
+  return b >= 1048576 ? `${(b / 1048576).toFixed(b >= 100 * 1048576 ? 0 : 1)} МБ` : `${Math.max(1, Math.round(b / 1024))} КБ`;
+}
+const joinInfo = (...xs) => xs.filter(Boolean).join(" · ");
+
+/** One video in "Мои ролики": name, date, format, before → after (length and size), and buttons to watch both. */
+function jobItem(j) {
+  const li = document.createElement("li");
+  const info = document.createElement("div"); info.className = "jinfo";
+  const date = new Date(j.created_at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
+  const t = document.createElement("div"); t.className = "jt"; t.textContent = j.title || `Ролик от ${date}`;
+  const m1 = document.createElement("div"); m1.className = "jm"; m1.textContent = joinInfo(j.title ? date : "", j.format || "9:16");
+  info.append(t, m1);
+  const before = joinInfo(fmtDur(j.source_duration), fmtBytes(j.source_bytes));
+  const after = j.status === "done" ? joinInfo(fmtDur(j.duration_sec), fmtBytes(j.output_bytes)) : "";
+  if (before || after) {
+    const m2 = document.createElement("div"); m2.className = "jm";
+    m2.textContent = after ? `Было ${before || "?"} → стало ${after}` : `Исходник: ${before}`;
+    info.append(m2);
+  }
+  const side = document.createElement("div"); side.className = "jside";
+  const st = document.createElement("span"); st.textContent = STATUS[j.status] || j.status;
+  side.append(st);
+  if (j.status === "done") {
+    const btns = document.createElement("div"); btns.className = "jbtns";
+    const open = (which) => async (e) => {
+      e.stopPropagation();
+      try { const d = await api(`/jobs/${j.id}`); const url = which === "before" ? d.sourceUrl : d.downloadUrl; if (url) openOutside(url); else toast("Файл уже недоступен"); }
+      catch (err) { toast(err.message); }
+    };
+    const b1 = document.createElement("button"); b1.className = "secondary"; b1.textContent = "▶ До"; b1.onclick = open("before");
+    const b2 = document.createElement("button"); b2.className = "primary"; b2.textContent = "▶ После"; b2.onclick = open("after");
+    btns.append(b1, b2); side.append(btns);
+  }
+  li.append(info, side);
+  return li;
+}
+
+function pickFormat(f) {
+  if (!FORMATS.includes(f)) f = "9:16";
+  state.format = f;
+  for (const b of document.querySelectorAll("#formats button")) b.classList.toggle("selected", b.dataset.f === f);
+  try { localStorage.setItem("format", f); } catch {}
 }
 
 // Results open outside the Mini App (in the browser), so a playing video never keeps sounding behind the app.
@@ -327,6 +379,10 @@ function clearFile() {
 async function init() {
   $("download").onclick = (e) => { e.preventDefault(); if (e.currentTarget.dataset.url) openOutside(e.currentTarget.dataset.url); };
   $("file").onclick = () => { $("file").value = ""; };
+  let savedFormat = "9:16";
+  try { savedFormat = localStorage.getItem("format") || "9:16"; } catch {}
+  pickFormat(savedFormat);
+  for (const b of document.querySelectorAll("#formats button")) b.onclick = () => pickFormat(b.dataset.f);
   $("file").onchange = () => { state.file = $("file").files[0] || null; $("fileLabel").textContent = state.file ? `🎞 ${state.file.name} (${(state.file.size / 1048576).toFixed(1)} МБ)` : "📁 Выбрать видео"; };
   $("useLogo").onchange = () => $("logoPick").classList.toggle("hidden", !$("useLogo").checked);
   $("logo").onchange = () => { const f = $("logo").files[0]; $("logoLabel").textContent = f ? `🖼 ${f.name}` : "🖼 Загрузить логотип (PNG)"; };

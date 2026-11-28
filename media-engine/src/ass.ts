@@ -1,7 +1,4 @@
-import type { Brandbook, Word } from "@montazher/shared";
-
-export const VIDEO_W = 1080;
-export const VIDEO_H = 1920;
+import { frameSize, type Brandbook, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -57,7 +54,8 @@ export const ARABIC_FONT = "Amiri";
 
 export function buildAss(words: Word[], b: Brandbook, translation?: { to: string; lines: TranslationLine[] }): string {
   const s = b.subtitles;
-  const marginV = Math.round((1 - s.positionY) * VIDEO_H);
+  const { w: W, h: H } = frameSize(b);
+  const marginV = Math.round((1 - s.positionY) * H);
   const primary = assColor(s.color);
   const active = assColor(s.activeWordColor);
   const outline = assColor(s.outlineColor);
@@ -71,8 +69,8 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
   const head = [
     "[Script Info]",
     "ScriptType: v4.00+",
-    `PlayResX: ${VIDEO_W}`,
-    `PlayResY: ${VIDEO_H}`,
+    `PlayResX: ${W}`,
+    `PlayResY: ${H}`,
     "WrapStyle: 0",
     "ScaledBorderAndShadow: yes",
     "",

@@ -125,7 +125,7 @@ async function processJob(job: RenderRequest): Promise<void> {
     const up = await fetch(job.outputUploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4", "Content-Length": String(bytes) }, body: await readFile(out) });
     if (!up.ok) throw new Error(`upload failed ${up.status}`);
 
-    await cb({ status: "done", durationSec: r.durationSec, outputBytes: bytes, words: freshWords });
+    await cb({ status: "done", durationSec: r.durationSec, sourceDurationSec: r.sourceDurationSec, outputBytes: bytes, words: freshWords });
   } catch (e) {
     console.error(job.jobId, e);
     await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 1000) });

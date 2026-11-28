@@ -206,6 +206,8 @@ export async function handleCallback(env: Env, jobId: string, token: string, bod
     await env.DB.prepare(`UPDATE jobs SET status = 'done', output_key = ?, output_bytes = ?, duration_sec = ?, updated_at = ? WHERE id = ?`)
       .bind(keys.output(job.user_id, job.id), body.outputBytes ?? null, body.durationSec ?? null, Date.now(), job.id)
       .run();
+    const srcDur = Number(body.sourceDurationSec);
+    if (srcDur > 0 && srcDur < 24 * 3600) await env.DB.prepare(`UPDATE projects SET source_duration = ? WHERE id = ?`).bind(srcDur, job.project_id).run();
     await logEvent(env, job.user_id, "done", { projectId: job.project_id, jobId: job.id, detail: { durationSec: body.durationSec ?? null, bytes: body.outputBytes ?? null } });
     try {
       await deliverResult(env, { ...job, output_key: keys.output(job.user_id, job.id), output_bytes: body.outputBytes ?? null });

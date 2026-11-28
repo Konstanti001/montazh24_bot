@@ -58,6 +58,16 @@
         <input id="file" type="file" accept="video/*" />
         <span id="fileLabel">📁 Выбрать видео</span>
       </label>
+      <label>Название ролика <small class="muted">(видно только вам, в «Моих роликах»)</small> <input id="vname" type="text" maxlength="60" placeholder="Например: Отзыв клиента" /></label>
+      <div class="flabel">Формат кадра</div>
+      <div id="formats" class="formats">
+        <button type="button" data-f="9:16"><i style="width:14px;height:25px"></i><b>9:16</b><span>Reels, Shorts, TikTok</span></button>
+        <button type="button" data-f="4:5"><i style="width:18px;height:23px"></i><b>4:5</b><span>Лента Instagram</span></button>
+        <button type="button" data-f="3:4"><i style="width:18px;height:24px"></i><b>3:4</b><span>Instagram, VK</span></button>
+        <button type="button" data-f="1:1"><i style="width:22px;height:22px"></i><b>1:1</b><span>Квадрат</span></button>
+        <button type="button" data-f="16:9"><i style="width:30px;height:17px"></i><b>16:9</b><span>YouTube</span></button>
+      </div>
+      <p class="muted small">Видео обрезается по центру, чтобы заполнить кадр. Готовый ролик: MP4 (H.264), 30 кадров/с, сжат под соцсети без заметной потери качества. HDR с iPhone переводится в обычные цвета.</p>
       <label>Заголовок в начале (необязательно) <input id="title" type="text" maxlength="80" /></label>
       <label class="check"><input id="useLogo" type="checkbox" /> Добавить мой логотип</label>
       <label class="file small hidden" id="logoPick">
@@ -127,6 +137,11 @@
           </label>
           <p id="voiceHint" class="muted hidden">Ваш голос останется тихим фоном, поверх звучит перевод.</p>
         </div>
+      </div>
+
+      <div class="fx">
+        <label class="fxhead"><span>🔁 Зациклить ролик</span><input id="loop" type="checkbox" class="switch" /></label>
+        <p class="muted">Конец плавно переходит в первый кадр, поэтому в Reels, Shorts и TikTok повтор не заметен.</p>
       </div>
 
       <div class="fx">

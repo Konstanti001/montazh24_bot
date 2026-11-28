@@ -98,7 +98,7 @@ api.post("/brandbooks/generate", async (c) => {
 
 /** Step 1 of an upload: get a direct-to-R2 upload URL for the source video. */
 api.post("/uploads", async (c) => {
-  const { size } = await c.req.json<{ size: number }>();
+  const { size, title } = await c.req.json<{ size: number; title?: string }>();
   if (!Number.isFinite(size) || size <= 0 || size > MAX_UPLOAD_BYTES) return c.json({ error: "bad_size", maxBytes: MAX_UPLOAD_BYTES }, 400);
   const user = c.get("user");
   if (quota(c.env, user).total <= 0) {
@@ -107,7 +107,7 @@ api.post("/uploads", async (c) => {
   }
   const projectId = crypto.randomUUID();
   const key = keys.source(user.id, projectId);
-  await createProject(c.env, user.id, projectId, key);
+  await createProject(c.env, user.id, projectId, key, { title, bytes: size });
   await logEvent(c.env, user.id, "upload", { projectId, detail: { via: "app", bytes: size } });
   return c.json({ projectId, uploadUrl: await presign(c.env, key, "PUT", 3600) });
 });
@@ -135,7 +135,7 @@ api.post("/logo", async (c) => c.json({ uploadUrl: await presign(c.env, keys.log
 api.post("/projects/:id/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
-    presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; useLogo?: boolean;
+    presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; useLogo?: boolean; format?: string; loop?: boolean;
     myMusic?: { startSec?: number; endSec?: number } | null; cleanVoice?: boolean;
     extras?: { emoji?: boolean; sfx?: boolean; broll?: boolean };
     speech?: { language?: string; translate?: boolean; translateTo?: string; voice?: string };
@@ -159,6 +159,8 @@ api.post("/projects/:id/render", async (c) => {
     b = parseBrandbook(body.brandbook ?? {});
   }
   b = patchBrandbook(b, {
+    ...(body.format ? { format: body.format } : {}),
+    ...(body.loop !== undefined ? { loop: Boolean(body.loop) } : {}),
     overlay: { titleCard: { text: (body.titleText ?? "").slice(0, 80) }, logo: { enabled: Boolean(body.useLogo) } },
     audio: {
       cleanVoice: Boolean(body.cleanVoice),
@@ -175,7 +177,12 @@ api.post("/projects/:id/render", async (c) => {
 });
 
 api.get("/jobs", async (c) => {
-  const rows = await c.env.DB.prepare(`SELECT id, status, error, duration_sec, created_at FROM jobs WHERE user_id = ? ORDER BY created_at DESC LIMIT 20`).bind(c.get("user").id).all();
+  const rows = await c.env.DB.prepare(
+    `SELECT j.id, j.status, j.error, j.duration_sec, j.output_bytes, j.created_at, json_extract(j.brandbook, '$.format') AS format,
+            p.title, p.source_bytes, p.source_duration
+       FROM jobs j JOIN projects p ON p.id = j.project_id
+      WHERE j.user_id = ? ORDER BY j.created_at DESC LIMIT 20`,
+  ).bind(c.get("user").id).all();
   return c.json(rows.results);
 });
 
@@ -183,5 +190,7 @@ api.get("/jobs/:id", async (c) => {
   const job = await getJob(c.env, c.req.param("id"));
   if (!job || job.user_id !== c.get("user").id) return c.json({ error: "not_found" }, 404);
   const downloadUrl = job.status === "done" && job.output_key ? await presign(c.env, job.output_key, "GET", 24 * 3600) : null;
-  return c.json({ id: job.id, status: job.status, error: job.status === "error" ? "render_failed" : null, durationSec: job.duration_sec, downloadUrl });
+  const project = await c.env.DB.prepare(`SELECT source_key FROM projects WHERE id = ?`).bind(job.project_id).first<{ source_key: string }>();
+  const sourceUrl = project && (await c.env.BUCKET.head(project.source_key)) ? await presign(c.env, project.source_key, "GET", 24 * 3600) : null;
+  return c.json({ id: job.id, status: job.status, error: job.status === "error" ? "render_failed" : null, durationSec: job.duration_sec, downloadUrl, sourceUrl });
 });

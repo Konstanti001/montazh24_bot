@@ -105,4 +105,19 @@ const r8 = await render({ workDir: out, sourcePath: src, words, brandbook: patch
   dubPaths: [dub0, undefined], fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-dub.mp4") });
 const p8 = await probe(join(out, "result-dub.mp4"));
 if (!p8.hasAudio || Math.abs(p8.duration - r8.durationSec) > 0.3) throw new Error(`dub render is wrong: ${p8.duration}`);
+// iPhone-like HDR (HLG, 10-bit HEVC-style tags) in a square frame that loops; and a landscape 16:9 one.
+const hdr = join(out, "hdr.mp4");
+await runOk("ffmpeg", ["-y", "-hide_banner", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=60:d=6", "-f", "lavfi", "-i", "sine=f=300:d=6",
+  "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-color_trc", "arib-std-b67", "-color_primaries", "bt2020", "-colorspace", "bt2020nc",
+  "-c:a", "aac", "-shortest", hdr], "make hdr source");
+for (const [format, w, h] of [["1:1", 1080, 1080], ["16:9", 1920, 1080], ["4:5", 1080, 1350]] as const) {
+  const bf = patchBrandbook(brandbook, { format, loop: format === "1:1" });
+  const o = join(out, `result-${format.replace(":", "x")}.mp4`);
+  const rf = await render({ workDir: out, sourcePath: hdr, words, brandbook: bf, fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: o });
+  const pf = await probe(o);
+  if (pf.width !== w || pf.height !== h) throw new Error(`${format}: got ${pf.width}x${pf.height}`);
+  if (Math.abs(pf.duration - rf.durationSec) > 0.3) throw new Error(`${format}: wrong length ${pf.duration} vs ${rf.durationSec}`);
+  if (pf.transfer !== "bt709") throw new Error(`${format}: not SDR (${pf.transfer})`);
+  await runOk("ffmpeg", ["-y", "-hide_banner", "-sseof", "-0.05", "-i", o, "-frames:v", "1", "-vf", "scale=360:-1", join(out, `end-${format.replace(":", "x")}.png`)], "frame");
+}
 console.log("E2E OK");
