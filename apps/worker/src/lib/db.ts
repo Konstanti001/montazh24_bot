@@ -14,6 +14,8 @@ export interface UserRow {
   period_start: number;
   period_used: number;
   credits: number;
+  blocked: number;
+  created_at: number;
 }
 
 export interface JobRow {

@@ -15,6 +15,7 @@ const ERRORS = {
   no_quota: "Бесплатные ролики закончились (3 ролика на пробу, правки тоже считаются). Скоро здесь появятся тарифы.",
   bad_size: "Файл слишком большой (максимум 1 ГБ).",
   unauthorized: "Откройте приложение из Telegram-бота.",
+  blocked: "Доступ к боту закрыт. Если это ошибка, напишите администратору.",
 };
 
 async function api(path, opts = {}) {
@@ -181,6 +182,7 @@ async function loadMe() {
   try {
     const me = await api("/me");
     state.left = me.quota.unlimited ? Infinity : me.quota.total;
+    $("adminLink").classList.toggle("hidden", !me.isAdmin);
     $("quota").textContent = me.quota.unlimited ? "Доступно роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;
     $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "🎬 Собрать ролик";
     $("go").classList.toggle("muted-btn", state.left === 0);
@@ -225,6 +227,7 @@ async function init() {
   $("logo").onchange = () => { const f = $("logo").files[0]; $("logoLabel").textContent = f ? `🖼 ${f.name}` : "🖼 Загрузить логотип (PNG)"; };
   $("go").onclick = go;
   bindTune();
+  api("/track", { method: "POST", body: JSON.stringify({ step: "open_app" }) }).catch(() => {});
   try {
     [state.presets, state.saved] = await Promise.all([api("/presets"), api("/brandbooks")]);
     state.selected = `p:${state.presets[0].id}`;

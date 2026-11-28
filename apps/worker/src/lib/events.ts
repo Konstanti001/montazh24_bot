@@ -1,0 +1,76 @@
+import type { Env } from "../env.ts";
+
+/** Steps of the user's path that the admin panel shows. */
+export type Step =
+  | "start" // pressed /start in the bot
+  | "open_app" // opened the Mini App
+  | "upload" // sent a video (bot) or asked for an upload link (Mini App)
+  | "upload_too_big" // sent the bot a file over 20 MB
+  | "render_start" // a render was charged and queued
+  | "edit" // a re-render after a quick edit or an edit in words
+  | "edit_failed" // the edit in words was not understood
+  | "done" // the finished video is ready
+  | "error" // the render failed
+  | "no_quota" // tried to make a video with no renders left
+  | "blocked"; // a blocked user tried to use the bot
+
+/** Steps a Mini App page may report about itself. Everything else is logged by the server only. */
+export const CLIENT_STEPS: ReadonlySet<string> = new Set(["open_app"]);
+
+/** Steps of the funnel, in order, with the words the admin sees. */
+export const FUNNEL: { step: Step; label: string }[] = [
+  { step: "start", label: "Нажали /start" },
+  { step: "open_app", label: "Открыли Mini App" },
+  { step: "upload", label: "Загрузили видео" },
+  { step: "render_start", label: "Монтаж начался" },
+  { step: "done", label: "Получили ролик" },
+  { step: "edit", label: "Сделали правку" },
+];
+
+export const STEP_LABELS: Record<Step, string> = {
+  start: "Нажал /start",
+  open_app: "Открыл Mini App",
+  upload: "Загрузил видео",
+  upload_too_big: "Прислал видео больше 20 МБ",
+  render_start: "Монтаж начался",
+  edit: "Правка",
+  edit_failed: "Правка словами не понята",
+  done: "Получил ролик",
+  error: "Ошибка монтажа",
+  no_quota: "Закончились ролики",
+  blocked: "Заблокирован, получил отказ",
+};
+
+/** Job statuses, as the step on which an error happened. */
+export const STAGE_LABELS: Record<string, string> = {
+  queued: "Очередь",
+  starting: "Запуск контейнера",
+  transcribing: "Распознавание речи",
+  rendering: "Сборка видео",
+  uploading: "Загрузка результата",
+};
+
+export interface EventOpts {
+  ok?: boolean;
+  detail?: Record<string, unknown>;
+  projectId?: string | null;
+  jobId?: string | null;
+}
+
+/** Write one step to the log. Logging never breaks the user's path, so errors are only printed. */
+export async function logEvent(env: Pick<Env, "DB">, userId: number, step: Step, opts: EventOpts = {}): Promise<void> {
+  try {
+    const detail = opts.detail ? JSON.stringify(opts.detail).slice(0, 2000) : null;
+    await env.DB.prepare(`INSERT INTO events (user_id, step, ok, detail, project_id, job_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(userId, step, opts.ok === false ? 0 : 1, detail, opts.projectId ?? null, opts.jobId ?? null, Date.now())
+      .run();
+  } catch (e) {
+    console.error("logEvent failed", step, e);
+  }
+}
+
+/** Rough cost of the work, in US dollars, from the measured video minutes and the number of edits in words. */
+export const COST = { perVideoMinute: 0.02, perTextEdit: 0.04 };
+export function estimateCostUsd(videoMinutes: number, textEdits: number): number {
+  return Math.round((videoMinutes * COST.perVideoMinute + textEdits * COST.perTextEdit) * 100) / 100;
+}

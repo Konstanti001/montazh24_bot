@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { PRESETS, getPreset, parseBrandbook, patchBrandbook, BrandbookError, type Brandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { createProject, getJob, quota, upsertUser, type UserRow } from "../lib/db.ts";
+import { createProject, getJob, isAdmin, quota, upsertUser, type UserRow } from "../lib/db.ts";
+import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
+import { admin } from "./admin.ts";
 import { validateInitData } from "../lib/initData.ts";
 import { createJob, QuotaError } from "../lib/jobs.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
@@ -17,9 +19,16 @@ api.use("*", async (c, next) => {
   const initData = c.req.header("X-Telegram-Init-Data") ?? "";
   const tgUser = await validateInitData(initData, c.env.TELEGRAM_BOT_TOKEN);
   if (!tgUser) return c.json({ error: "unauthorized" }, 401);
-  c.set("user", await upsertUser(c.env, tgUser));
+  const user = await upsertUser(c.env, tgUser);
+  if (user.blocked) {
+    await logEvent(c.env, user.id, "blocked", { ok: false, detail: { via: "app" } });
+    return c.json({ error: "blocked" }, 403);
+  }
+  c.set("user", user);
   await next();
 });
+
+api.route("/admin", admin);
 
 api.onError((e, c) => {
   if (e instanceof BrandbookError) return c.json({ error: "invalid_brandbook", detail: e.message }, 400);
@@ -30,7 +39,15 @@ api.onError((e, c) => {
 
 api.get("/me", (c) => {
   const u = c.get("user");
-  return c.json({ id: u.id, firstName: u.first_name, quota: quota(c.env, u) });
+  return c.json({ id: u.id, firstName: u.first_name, quota: quota(c.env, u), isAdmin: isAdmin(c.env, u.id) });
+});
+
+/** The Mini App reports a few steps about itself (for the admin's funnel). */
+api.post("/track", async (c) => {
+  const { step } = await c.req.json<{ step?: string }>().catch(() => ({ step: undefined }));
+  if (!step || !CLIENT_STEPS.has(step)) return c.json({ error: "bad_step" }, 400);
+  await logEvent(c.env, c.get("user").id, step as Step);
+  return c.json({ ok: true });
 });
 
 api.get("/presets", (c) => c.json(PRESETS.map(({ id, title, description, emoji, brandbook }) => ({ id, title, description, emoji, brandbook }))));
@@ -72,10 +89,14 @@ api.post("/uploads", async (c) => {
   const { size } = await c.req.json<{ size: number }>();
   if (!Number.isFinite(size) || size <= 0 || size > MAX_UPLOAD_BYTES) return c.json({ error: "bad_size", maxBytes: MAX_UPLOAD_BYTES }, 400);
   const user = c.get("user");
-  if (quota(c.env, user).total <= 0) return c.json({ error: "no_quota" }, 402);
+  if (quota(c.env, user).total <= 0) {
+    await logEvent(c.env, user.id, "no_quota", { ok: false, detail: { via: "app" } });
+    return c.json({ error: "no_quota" }, 402);
+  }
   const projectId = crypto.randomUUID();
   const key = keys.source(user.id, projectId);
   await createProject(c.env, user.id, projectId, key);
+  await logEvent(c.env, user.id, "upload", { projectId, detail: { via: "app", bytes: size } });
   return c.json({ projectId, uploadUrl: await presign(c.env, key, "PUT", 3600) });
 });
 

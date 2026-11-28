@@ -1,0 +1,120 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { Hono } from "hono";
+import { admin, describe } from "../src/api/admin.ts";
+import { logEvent } from "../src/lib/events.ts";
+
+/** A small D1 stand-in over SQLite, with the real migrations applied. */
+function makeD1() {
+  const db = new DatabaseSync(":memory:");
+  const dir = new URL("../migrations/", import.meta.url);
+  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const stmt = (sql: string, args: unknown[] = []) => ({
+    bind: (...a: unknown[]) => stmt(sql, a),
+    async all() { return { results: db.prepare(sql).all(...(args as never[])) }; },
+    async first() { return db.prepare(sql).get(...(args as never[])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(args as never[])); return { meta: { changes: Number(r.changes) } }; },
+  });
+  return { raw: db, d1: { prepare: (sql: string) => stmt(sql) } };
+}
+
+const OWNER = 100;
+const USER = 200;
+
+function setup() {
+  const { raw, d1 } = makeD1();
+  const env = {
+    DB: d1, ADMIN_IDS: String(OWNER),
+    R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b", TELEGRAM_BOT_TOKEN: "1:x",
+  };
+  const now = Date.now();
+  for (const [id, name] of [[OWNER, "Владелец"], [USER, "Мария"]] as const) {
+    raw.prepare(`INSERT INTO users (id, username, first_name, period_start, credits, created_at) VALUES (?, ?, ?, ?, 3, ?)`).run(id, `u${id}`, name, now, now);
+  }
+  raw.prepare(`INSERT INTO projects (id, user_id, source_key, created_at) VALUES ('p1', ?, 'k', ?)`).run(USER, now);
+  raw.prepare(`INSERT INTO jobs (id, project_id, user_id, status, brandbook, paid_with, duration_sec, created_at, updated_at) VALUES ('j1', 'p1', ?, 'done', '{}', 'credit', 90, ?, ?)`).run(USER, now, now);
+  raw.prepare(`INSERT INTO jobs (id, project_id, user_id, status, brandbook, paid_with, error, created_at, updated_at) VALUES ('j2', 'p1', ?, 'error', '{}', 'credit', 'no audio', ?, ?)`).run(USER, now, now);
+
+  const app = new Hono<any>();
+  app.use("*", async (c, next) => { c.set("user", { id: Number(c.req.header("X-User")) }); await next(); });
+  app.route("/admin", admin);
+  const call = (path: string, user: number, init: RequestInit = {}) =>
+    app.request(path, { ...init, headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
+  return { raw, env, call };
+}
+
+test("only admins get in", async () => {
+  const { call } = setup();
+  assert.equal((await call("/admin/stats", USER)).status, 403);
+  assert.equal((await call("/admin/stats", OWNER)).status, 200);
+});
+
+test("funnel, errors and totals come from the step log and jobs", async () => {
+  const { env, call } = setup();
+  for (const step of ["start", "open_app", "upload", "render_start", "done"] as const) await logEvent(env as never, USER, step);
+  await logEvent(env as never, OWNER, "start");
+  await logEvent(env as never, USER, "error", { ok: false, detail: { stage: "transcribing", error: "no audio" } });
+  await logEvent(env as never, USER, "upload_too_big", { ok: false, detail: { via: "bot", bytes: 30e6 } });
+  await logEvent(env as never, USER, "edit", { detail: { kind: "словами: крупнее" } });
+
+  const s = (await (await call("/admin/stats?days=7", OWNER)).json()) as any;
+  assert.equal(s.funnel[0].users, 2); // both pressed /start
+  assert.equal(s.funnel[4].users, 1); // one got a video
+  assert.equal(s.totals.videos, 1);
+  assert.equal(s.totals.failedVideos, 1);
+  assert.equal(s.totals.videoMinutes, 1.5);
+  assert.equal(s.totals.textEdits, 1);
+  assert.equal(s.totals.costUsd, 0.07);
+  assert.deepEqual(s.errors.map((e: any) => [e.step, e.title, e.count]).sort(), [
+    ["Загрузка", "Прислал видео больше 20 МБ", 1],
+    ["Распознавание речи", "no audio", 1],
+  ]);
+  assert.equal(s.daily.length, 1);
+});
+
+test("user list filters and search", async () => {
+  const { call } = setup();
+  const all = (await (await call("/admin/users", OWNER)).json()) as any[];
+  assert.equal(all.length, 2);
+  const withErrors = (await (await call("/admin/users?filter=errors", OWNER)).json()) as any[];
+  assert.deepEqual(withErrors.map((u) => u.id), [USER]);
+  const found = (await (await call("/admin/users?q=%D0%9C%D0%B0%D1%80", OWNER)).json()) as any[]; // "Мар"
+  assert.deepEqual(found.map((u) => u.id), [USER]);
+  const byId = (await (await call(`/admin/users?q=${OWNER}`, OWNER)).json()) as any[];
+  assert.deepEqual(byId.map((u) => u.id), [OWNER]);
+});
+
+test("user card has steps, videos and links", async () => {
+  const { env, call } = setup();
+  await logEvent(env as never, USER, "upload", { projectId: "p1", detail: { via: "app", bytes: 5 * 1048576 } });
+  await logEvent(env as never, USER, "done", { projectId: "p1", jobId: "j1", detail: { durationSec: 90 } });
+  const r = (await (await call(`/admin/users/${USER}`, OWNER)).json()) as any;
+  assert.equal(r.user.firstName, "Мария");
+  assert.equal(r.totals.videos, 1);
+  assert.equal(r.events[0].step, "done");
+  assert.match(r.events[0].resultUrl, /outputs\/j1\.mp4/);
+  assert.match(r.events[1].sourceUrl, /sources\/p1/);
+  assert.equal(r.events[1].note, "через Mini App · 5.0 МБ");
+  assert.equal(r.jobs.length, 2);
+});
+
+test("give renders and block, but never block an admin", async () => {
+  const { raw, call } = setup();
+  const give = await call(`/admin/users/${USER}/credits`, OWNER, { method: "POST", body: JSON.stringify({ amount: 5, notify: false }) });
+  assert.equal(((await give.json()) as any).credits, 8);
+  const take = await call(`/admin/users/${USER}/credits`, OWNER, { method: "POST", body: JSON.stringify({ amount: -100 }) });
+  assert.equal(((await take.json()) as any).credits, 0);
+  assert.equal((await call(`/admin/users/${USER}/credits`, OWNER, { method: "POST", body: JSON.stringify({ amount: 1.5 }) })).status, 400);
+
+  assert.equal((await call(`/admin/users/${USER}/block`, OWNER, { method: "POST", body: JSON.stringify({ blocked: true }) })).status, 200);
+  assert.equal((raw.prepare(`SELECT blocked FROM users WHERE id = ?`).get(USER) as any).blocked, 1);
+  assert.equal((await call(`/admin/users/${OWNER}/block`, OWNER, { method: "POST", body: JSON.stringify({ blocked: true }) })).status, 400);
+});
+
+test("step notes read in plain words", () => {
+  assert.equal(describe("error", { stage: "rendering", error: "timeout" }), "Шаг: Сборка видео. timeout. Ролик вернули на баланс");
+  assert.equal(describe("render_start", { style: "Блогер" }), "Стиль «Блогер»");
+  assert.equal(describe("done", null), "");
+});
