@@ -124,3 +124,16 @@ test("formats: frame size follows the chosen shape, HDR goes to SDR, loop blends
   assert.match(loopFilters("a", "b", 10).join(";"), /xfade=transition=fade:duration=0\.4:offset=9\.600/);
   assert.throws(() => parseBrandbook({ format: "2:1" }));
 });
+
+test("voice-over: lines already voiced for this source are taken from the cache, without calling OpenAI", async () => {
+  const { synthesizeLines } = await import("../src/tts.ts");
+  const { mkdtemp, readFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const dir = await mkdtemp(`${tmpdir()}/tts-`);
+  const cache = new Map([["مرحبا", Buffer.from("mp3-a")], ["شكرا", Buffer.from("mp3-b")]]);
+  const paths = await synthesizeLines(dir, ["مرحبا", " شكرا ", ""], "nova", "", cache);
+  assert.equal(paths.length, 3);
+  assert.equal(String(await readFile(paths[0]!)), "mp3-a");
+  assert.equal(String(await readFile(paths[1]!)), "mp3-b");
+  assert.equal(paths[2], undefined);
+});

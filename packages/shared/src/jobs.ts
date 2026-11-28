@@ -22,6 +22,9 @@ export interface RenderRequest {
   outputUploadUrl: string; // presigned PUT
   /** Presigned PUT for the source key: the container replaces a big upload with a smaller working copy, once per project. */
   sourceUploadUrl?: string;
+  /** Voice-over cache for this source: GET (when it exists) and PUT, so lines already voiced are not paid for again. */
+  dubCacheGetUrl?: string;
+  dubCachePutUrl?: string;
   musicUrl?: string; // presigned GET, when a track is chosen
   logoUrl?: string; // presigned GET, when logo is enabled
   /** Transcript from an earlier render of the same source; skips speech recognition. */

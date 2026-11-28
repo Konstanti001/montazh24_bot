@@ -39,6 +39,9 @@ function validateRequest(r: RenderRequest): RenderRequest {
   for (const k of ["sourceUrl", "outputUploadUrl", "callbackUrl"] as const) {
     if (typeof r[k] !== "string" || !r[k].startsWith("https://")) throw new Error(`bad ${k}`);
   }
+  for (const k of ["dubCacheGetUrl", "dubCachePutUrl"] as const) {
+    if (r[k] !== undefined && (typeof r[k] !== "string" || !r[k]!.startsWith("https://"))) throw new Error(`bad ${k}`);
+  }
   if (r.sourceUploadUrl !== undefined && (typeof r.sourceUploadUrl !== "string" || !r.sourceUploadUrl.startsWith("https://"))) throw new Error("bad sourceUploadUrl");
   return { ...r, brandbook: parseBrandbook(r.brandbook) };
 }
@@ -119,7 +122,10 @@ async function processJob(job: RenderRequest): Promise<void> {
     let dubPaths: (string | undefined)[] | undefined;
     if (translation && job.brandbook.speech.voice !== "none") {
       try {
-        dubPaths = await synthesizeLines(dir, translation.phrases.map((p) => p.text), job.brandbook.speech.voice);
+        const cache = await loadDubCache(job.dubCacheGetUrl);
+        const before = cache.size;
+        dubPaths = await synthesizeLines(dir, translation.phrases.map((p) => p.text), job.brandbook.speech.voice, undefined, cache);
+        if (cache.size > before && job.dubCachePutUrl) await saveDubCache(job.dubCachePutUrl, cache);
       } catch (e) {
         console.error(`voice-over skipped for ${job.jobId}:`, e); // the video keeps the speaker's own voice
       }
@@ -237,4 +243,29 @@ function readBody(req: IncomingMessage, limit: number): Promise<string> {
 function json(res: ServerResponse, code: number, body: unknown) {
   res.writeHead(code, { "Content-Type": "application/json" });
   res.end(JSON.stringify(body));
+}
+
+/** Voice-over lines already made for this source: { text: base64 mp3 }. A broken or missing cache is just empty. */
+async function loadDubCache(url?: string): Promise<Map<string, Buffer>> {
+  const m = new Map<string, Buffer>();
+  if (!url) return m;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return m;
+    const j = (await res.json()) as Record<string, unknown>;
+    for (const [t, b] of Object.entries(j)) if (typeof b === "string") m.set(t, Buffer.from(b, "base64"));
+  } catch (e) {
+    console.error("dub cache not read:", e);
+  }
+  return m;
+}
+
+async function saveDubCache(url: string, cache: Map<string, Buffer>): Promise<void> {
+  try {
+    const body = JSON.stringify(Object.fromEntries([...cache].map(([t, b]) => [t, b.toString("base64")])));
+    const res = await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body });
+    if (!res.ok) console.error(`dub cache not saved: ${res.status}`);
+  } catch (e) {
+    console.error("dub cache not saved:", e);
+  }
 }
