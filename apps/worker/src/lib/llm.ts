@@ -8,6 +8,8 @@ The user writes in plain language, usually Russian, and is not technical.
 Return ONLY the complete updated brandbook as one JSON object, no prose, no code fences.
 Keep every field the user did not ask to change exactly as it was.
 Allowed fonts: ${FONTS.join(", ")}. Allowed music trackId: ${MUSIC_TRACKS.join(", ")}.
+trackId "mine" is the user's own uploaded track. audio.music.startSec and endSec pick a part of the track in seconds (endSec 0 = whole track, looped).
+audio.cleanVoice = true removes noise and hum from the voice.
 Colors are #RRGGBB. Numbers must stay within the ranges of this JSON Schema:
 ${JSON.stringify(z.toJSONSchema(BrandbookSchema, { io: "input" }))}`;
 

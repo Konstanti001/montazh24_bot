@@ -5,7 +5,7 @@ import { logEvent } from "../lib/events.ts";
 import { createJob, QuotaError } from "../lib/jobs.ts";
 import { editBrandbookWithText } from "../lib/llm.ts";
 import { keys } from "../lib/r2.ts";
-import { Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "../lib/telegram.ts";
+import { escapeHtml, Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "../lib/telegram.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
 interface TgMessage {
@@ -14,7 +14,8 @@ interface TgMessage {
   from?: TgFrom;
   text?: string;
   video?: { file_id: string; file_size?: number };
-  document?: { file_id: string; file_size?: number; mime_type?: string };
+  document?: { file_id: string; file_size?: number; mime_type?: string; file_name?: string };
+  audio?: { file_id: string; file_size?: number; file_name?: string; title?: string; performer?: string };
 }
 interface TgUpdate {
   message?: TgMessage;
@@ -60,6 +61,8 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
 
   const file = msg.video ?? (msg.document?.mime_type?.startsWith("video/") ? msg.document : undefined);
   if (file) return onVideo(env, msg, file);
+  const track = msg.audio ?? (msg.document?.mime_type?.startsWith("audio/") ? msg.document : undefined);
+  if (track) return onMusic(env, msg, track);
 
   if (msg.text) return onTextEdit(env, msg);
 }
@@ -86,6 +89,29 @@ async function onVideo(env: Env, msg: TgMessage, file: { file_id: string; file_s
   await logEvent(env, msg.from!.id, "upload", { projectId, detail: { via: "bot", bytes: file.file_size ?? null } });
   const keyboard: InlineKeyboard = PRESETS.map((p) => [{ text: `${p.emoji} ${p.title}`, callback_data: `p:${projectId}:${p.id}` }]);
   await tg.sendMessage(msg.chat.id, "Видео получил! Выберите стиль монтажа:", keyboard);
+}
+
+/** A track sent to the bot becomes the user's own music for the Mini App. */
+async function onMusic(env: Env, msg: TgMessage, file: NonNullable<TgMessage["audio"]>) {
+  const tg = Telegram.from(env);
+  if ((file.file_size ?? 0) > TG_DOWNLOAD_LIMIT) {
+    await tg.sendMessage(msg.chat.id, "Трек больше 20 МБ, бот не может его принять. Загрузите его в приложении.", openAppKeyboard(env));
+    return;
+  }
+  const info = await tg.getFile(file.file_id);
+  if (!info.file_path) throw new Error("no file_path");
+  const res = await fetch(tg.fileUrl(info.file_path));
+  if (!res.ok || !res.body) throw new Error(`download ${res.status}`);
+  const name = ([file.performer, file.title].filter(Boolean).join(" — ") || file.file_name || "Мой трек").slice(0, 80);
+  await env.BUCKET.put(keys.userMusic(msg.from!.id), res.body, {
+    httpMetadata: { contentType: "audio/mpeg" },
+    customMetadata: { name: encodeURIComponent(name) },
+  });
+  await tg.sendMessage(
+    msg.chat.id,
+    `🎵 Трек «${escapeHtml(name)}» сохранён.\n\nВ приложении отметьте «Своя музыка» и выберите, с какой секунды начать и на какой закончить.`,
+    openAppKeyboard(env),
+  );
 }
 
 async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>) {

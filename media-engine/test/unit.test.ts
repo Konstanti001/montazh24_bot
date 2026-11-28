@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseBrandbook } from "@montazher/shared";
 import { assColor, assText, assTime, buildAss, groupWords } from "../src/ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr } from "../src/cuts.ts";
-import { zoomExpr } from "../src/pipeline.ts";
+import { musicFades, musicInputArgs, zoomExpr } from "../src/pipeline.ts";
 
 test("ass helpers", () => {
   assert.equal(assColor("#FFE600"), "&H0000E6FF");
@@ -41,4 +41,14 @@ test("zoom expressions contain numbers only", () => {
   assert.equal(zoomExpr(parseBrandbook({ cuts: { zoom: { mode: "none" } } })), null);
   assert.equal(zoomExpr(parseBrandbook({ cuts: { zoom: { mode: "punch", to: 1.1, everySec: 3 } } })), "1+0.1000*mod(floor(in/90),2)");
   assert.match(zoomExpr(parseBrandbook({ cuts: { zoom: { mode: "push", to: 1.05, everySec: 8 } } }))!, /^1\+0\.0500\*mod\(in,240\)\/240$/);
+});
+
+test("music: whole track loops, a chosen part plays once and fades out", () => {
+  const m = (x: object) => parseBrandbook({ audio: { music: { trackId: "mine", ...x } } }).audio.music;
+  assert.deepEqual(musicInputArgs(m({})), ["-stream_loop", "-1"]);
+  assert.deepEqual(musicInputArgs(m({ startSec: 12 })), ["-stream_loop", "-1", "-ss", "12.000"]);
+  assert.deepEqual(musicInputArgs(m({ startSec: 12, endSec: 42 })), ["-ss", "12.000", "-t", "30.000"]);
+  assert.equal(musicFades(m({ startSec: 12, endSec: 42 }), 60), "afade=t=in:d=0.3,afade=t=out:st=28.500:d=1.500");
+  assert.equal(musicFades(m({}), 20), "afade=t=in:d=0.3,afade=t=out:st=18.500:d=1.500");
+  assert.throws(() => m({ startSec: 10, endSec: 10.5 }));
 });

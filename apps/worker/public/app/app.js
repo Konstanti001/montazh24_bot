@@ -5,7 +5,7 @@ tg?.expand();
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
-const state = { presets: [], saved: [], selected: null, brandbook: null, file: null, left: null };
+const state = { presets: [], saved: [], selected: null, brandbook: null, file: null, left: null, savedMusic: null };
 
 const STATUS = {
   queued: "В очереди…", starting: "Запускаю монтаж…", transcribing: "Расшифровываю речь…",
@@ -14,6 +14,7 @@ const STATUS = {
 const ERRORS = {
   no_quota: "Бесплатные ролики закончились (3 ролика на пробу, правки тоже считаются). Скоро здесь появятся тарифы.",
   bad_size: "Файл слишком большой (максимум 1 ГБ).",
+  music_too_big: "Трек слишком большой (максимум 50 МБ).",
   unauthorized: "Откройте приложение из Telegram-бота.",
   blocked: "Доступ к боту закрыт. Если это ошибка, напишите администратору.",
 };
@@ -135,6 +136,8 @@ async function go() {
   if (state.left === 0) return toast(ERRORS.no_quota);
   if (!state.file) return toast("Выберите видео");
   if (!state.brandbook) return toast("Выберите стиль");
+  const music = musicChoice();
+  if (typeof music === "string") return toast(music);
   $("go").disabled = true;
   $("download").classList.add("hidden");
   try {
@@ -142,10 +145,11 @@ async function go() {
       const { uploadUrl } = await api("/logo", { method: "POST", body: "{}" });
       await putWithProgress(uploadUrl, $("logo").files[0], () => {});
     }
+    if (music && $("music").files[0]) await uploadMusic($("music").files[0]);
     const { projectId, uploadUrl } = await api("/uploads", { method: "POST", body: JSON.stringify({ size: state.file.size }) });
     await putWithProgress(uploadUrl, state.file, (f) => setProgress(f * 0.5, `Загружаю видео… ${Math.round(f * 100)}%`));
     clearFile();
-    const body = { titleText: $("title").value, useLogo: $("useLogo").checked };
+    const body = { titleText: $("title").value, useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
@@ -177,12 +181,52 @@ async function poll(jobId) {
   }
 }
 
+// ---------- own music ----------
+/** null = no own music; an object = use it; a string = what is wrong. */
+function musicChoice() {
+  if (!$("useMusic").checked) return null;
+  if (!$("music").files[0] && !state.savedMusic) return "Выберите трек или выключите «Своя музыка»";
+  const startSec = Math.max(0, Number($("mStart").value) || 0);
+  const endSec = Math.max(0, Number($("mEnd").value) || 0);
+  if (startSec > 1200 || endSec > 1200) return "Отрезок музыки должен быть в первых 20 минутах трека";
+  if (endSec && endSec - startSec < 1) return "Конец музыки должен быть хотя бы на секунду позже начала";
+  return { startSec, endSec };
+}
+
+async function uploadMusic(file) {
+  const { uploadUrl } = await api("/music", { method: "POST", body: JSON.stringify({ size: file.size, name: file.name }) });
+  await putWithProgress(uploadUrl, file, (f) => setProgress(f * 0.05, `Загружаю трек… ${Math.round(f * 100)}%`));
+  state.savedMusic = await api("/music/done", { method: "POST", body: JSON.stringify({ name: file.name }) });
+}
+
+function showSavedMusic() {
+  const m = state.savedMusic;
+  $("musicSaved").classList.toggle("hidden", !m);
+  if (!m) return;
+  $("musicSaved").textContent = `Сейчас: ${m.name}. Можно выбрать другой трек.`;
+  if (m.url && !$("music").files[0]) { $("musicPlayer").src = m.url; $("musicPlayer").classList.remove("hidden"); }
+}
+
+function bindMusic() {
+  $("useMusic").onchange = () => $("musicBox").classList.toggle("hidden", !$("useMusic").checked);
+  $("music").onchange = () => {
+    const f = $("music").files[0];
+    $("musicLabel").textContent = f ? `🎵 ${f.name}` : "🎵 Выбрать трек (MP3, M4A)";
+    if (f) { $("musicPlayer").src = URL.createObjectURL(f); $("musicPlayer").classList.remove("hidden"); }
+    $("mStart").value = 0; $("mEnd").value = 0;
+  };
+  const at = () => Math.round($("musicPlayer").currentTime * 2) / 2;
+  $("mSetStart").onclick = () => { $("mStart").value = at(); };
+  $("mSetEnd").onclick = () => { $("mEnd").value = at(); };
+}
+
 // ---------- data ----------
 async function loadMe() {
   try {
     const me = await api("/me");
     state.left = me.quota.unlimited ? Infinity : me.quota.total;
     $("adminLink").classList.toggle("hidden", !me.isAdmin);
+    if (me.music && !state.savedMusic) { state.savedMusic = me.music; showSavedMusic(); }
     $("quota").textContent = me.quota.unlimited ? "Доступно роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;
     $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "🎬 Собрать ролик";
     $("go").classList.toggle("muted-btn", state.left === 0);
@@ -227,6 +271,7 @@ async function init() {
   $("logo").onchange = () => { const f = $("logo").files[0]; $("logoLabel").textContent = f ? `🖼 ${f.name}` : "🖼 Загрузить логотип (PNG)"; };
   $("go").onclick = go;
   bindTune();
+  bindMusic();
   api("/track", { method: "POST", body: JSON.stringify({ step: "open_app" }) }).catch(() => {});
   try {
     [state.presets, state.saved] = await Promise.all([api("/presets"), api("/brandbooks")]);

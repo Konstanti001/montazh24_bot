@@ -21,5 +21,7 @@ export const keys = {
   transcript: (userId: number, projectId: string) => `users/${userId}/transcripts/${projectId}.json`,
   output: (userId: number, jobId: string) => `users/${userId}/outputs/${jobId}.mp4`,
   logo: (userId: number) => `users/${userId}/logo`,
+  /** The user's own music track (one per user, replaced on each upload). */
+  userMusic: (userId: number) => `users/${userId}/music`,
   music: (trackId: string) => `music/${trackId}.mp3`,
 };
