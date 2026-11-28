@@ -34,13 +34,64 @@ export async function detectSilences(path: string, b: Brandbook, duration: numbe
 }
 
 /** Zoom factor expression for zoompan, built from numbers only. `in` = input frame index. */
-export function zoomExpr(b: Brandbook): string | null {
+export function zoomExpr(b: Brandbook, cutTimes: number[] = []): string | null {
   const z = b.cuts.zoom;
-  if (z.mode === "none" || z.to <= 1.0001) return null;
-  const amp = (z.to - 1).toFixed(4);
-  const period = Math.round(z.everySec * FPS);
-  if (z.mode === "punch") return `1+${amp}*mod(floor(in/${period}),2)`;
-  return `1+${amp}*mod(in,${period})/${period}`;
+  const parts: string[] = [];
+  if (z.mode !== "none" && z.to > 1.0001) {
+    const amp = (z.to - 1).toFixed(4);
+    const period = Math.round(z.everySec * FPS);
+    parts.push(z.mode === "punch" ? `${amp}*mod(floor(in/${period}),2)` : `${amp}*mod(in,${period})/${period}`);
+  }
+  if (b.look.transitions === "zoom" && cutTimes.length) {
+    // A quick zoom-in at each cut that settles back over ~0.3 s.
+    const n = Math.round(0.3 * FPS);
+    const bumps = cutTimes.map((t) => { const f = Math.round(t * FPS); return `between(in,${f},${f + n - 1})*(${f + n}-in)/${n}`; });
+    parts.push(`0.10*(${bumps.join("+")})`);
+  }
+  return parts.length ? `1+${parts.join("+")}` : null;
+}
+
+/** Colour grades: fixed filter chains with numbers only. */
+export const COLOR_FILTERS: Record<Brandbook["look"]["color"], string | null> = {
+  none: null,
+  warm: "colorbalance=rs=0.06:gs=0.02:bs=-0.06:rm=0.04:bm=-0.04,eq=saturation=1.1",
+  cool: "colorbalance=rs=-0.05:bs=0.06:rm=-0.03:bm=0.04",
+  cinema: "curves=preset=medium_contrast,colorbalance=rs=-0.05:bs=0.07:rh=0.07:bh=-0.05,eq=saturation=0.9",
+  vivid: "eq=contrast=1.08:saturation=1.35",
+  bw: "hue=s=0,eq=contrast=1.12",
+  vintage: "curves=preset=vintage,eq=saturation=0.85",
+};
+
+/** Even out brightness and contrast, with slow changes so it does not flicker. */
+export const AUTO_LIGHT = "normalize=smoothing=60:independence=0.3:strength=0.6";
+
+/**
+ * Output times where one kept piece meets the next, at least `minGap` seconds apart,
+ * so transitions never pile up on short pieces.
+ */
+export function cutTimes(keep: Span[], minGap = 1.2, max = 300): number[] {
+  const out: number[] = [];
+  let t = 0;
+  let last = 0;
+  for (let i = 0; i < keep.length - 1; i++) {
+    t += keep[i]!.end - keep[i]!.start;
+    if (t - last >= minGap) { out.push(Number(t.toFixed(3))); last = t; }
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** Filters that change the look of the frame (before subtitles are drawn). */
+export function lookFilters(b: Brandbook, cuts: number[]): string[] {
+  const f: string[] = [];
+  if (b.look.autoLight) f.push(AUTO_LIGHT);
+  const color = COLOR_FILTERS[b.look.color];
+  if (color) f.push(color);
+  if (b.look.transitions === "flash" && cuts.length) {
+    const on = cuts.map((t) => `between(t,${t.toFixed(3)},${(t + 0.1).toFixed(3)})`).join("+");
+    f.push(`drawbox=x=0:y=0:w=iw:h=ih:color=white@0.55:t=fill:enable='${on}'`);
+  }
+  return f;
 }
 
 const LOGO_POS: Record<Brandbook["overlay"]["logo"]["corner"], string> = {
@@ -114,13 +165,15 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     `[0:v]fps=${FPS},select='${sel}',setpts=N/${FPS}/TB,` +
       `scale=${VIDEO_W}:${VIDEO_H}:force_original_aspect_ratio=increase,crop=${VIDEO_W}:${VIDEO_H},setsar=1[v0]`,
   );
-  const z = zoomExpr(b);
+  const cuts = b.look.transitions === "none" ? [] : cutTimes(keep);
+  const z = zoomExpr(b, cuts);
   g.push(
     z
       ? `[v0]zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${VIDEO_W}x${VIDEO_H}:fps=${FPS}[v1]`
       : `[v0]null[v1]`,
   );
-  g.push(`[v1]ass=${assPath}:fontsdir=${input.fontsDir}[v2]`);
+  const look = lookFilters(b, cuts);
+  g.push(`[v1]${look.length ? look.join(",") + "," : ""}ass=${assPath}:fontsdir=${input.fontsDir}[v2]`);
   if (useLogo) {
     const l = b.overlay.logo;
     g.push(`[${logoIdx}:v]scale=${l.widthPx}:-1,format=rgba,colorchannelmixer=aa=${l.opacity.toFixed(2)}[lg]`);

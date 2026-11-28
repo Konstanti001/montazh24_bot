@@ -42,9 +42,18 @@ for (const s of [0.5, 3, 6]) {
 }
 
 // Own track: only seconds 1–4 of it, voice cleanup on.
-const b2 = patchBrandbook(brandbook, { audio: { cleanVoice: true, music: { trackId: "mine", startSec: 1, endSec: 4 } } });
+const b2 = patchBrandbook(brandbook, {
+  audio: { cleanVoice: true, music: { trackId: "mine", startSec: 1, endSec: 4 } },
+  look: { color: "cinema", autoLight: true, transitions: "flash" },
+});
 const r2 = await render({ workDir: out, sourcePath: src, words, brandbook: b2, musicPath: music,
   fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-mine.mp4") });
 const p2 = await probe(join(out, "result-mine.mp4"));
 if (Math.abs(p2.duration - r2.durationSec) > 0.3) throw new Error(`segment render has wrong length: ${p2.duration}`);
+// Zoom transitions on top of the punch zoom.
+const b3 = patchBrandbook(brandbook, { look: { color: "warm", transitions: "zoom" } });
+await render({ workDir: out, sourcePath: src, words, brandbook: b3, fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-zoom.mp4") });
+for (const [f, s] of [["result-mine.mp4", 2.05], ["result-zoom.mp4", 2.1]] as const) {
+  await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", String(s), "-i", join(out, f), "-frames:v", "1", "-vf", "scale=360:-1", join(out, `${f}-${s}.png`)], "frame");
+}
 console.log("E2E OK");

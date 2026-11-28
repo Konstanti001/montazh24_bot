@@ -10,6 +10,7 @@ Keep every field the user did not ask to change exactly as it was.
 Allowed fonts: ${FONTS.join(", ")}. Allowed music trackId: ${MUSIC_TRACKS.join(", ")}.
 trackId "mine" is the user's own uploaded track. audio.music.startSec and endSec pick a part of the track in seconds (endSec 0 = whole track, looped).
 audio.cleanVoice = true removes noise and hum from the voice.
+look.color is a colour grade (warm, cool, cinema, vivid, bw = black and white, vintage), look.autoLight evens out brightness, look.transitions marks cuts with a quick zoom or a flash.
 Colors are #RRGGBB. Numbers must stay within the ranges of this JSON Schema:
 ${JSON.stringify(z.toJSONSchema(BrandbookSchema, { io: "input" }))}`;
 

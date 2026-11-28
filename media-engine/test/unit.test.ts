@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { parseBrandbook } from "@montazher/shared";
 import { assColor, assText, assTime, buildAss, groupWords } from "../src/ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr } from "../src/cuts.ts";
-import { musicFades, musicInputArgs, zoomExpr } from "../src/pipeline.ts";
+import { COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, zoomExpr } from "../src/pipeline.ts";
+import { spawnSync } from "node:child_process";
 
 test("ass helpers", () => {
   assert.equal(assColor("#FFE600"), "&H0000E6FF");
@@ -51,4 +52,23 @@ test("music: whole track loops, a chosen part plays once and fades out", () => {
   assert.equal(musicFades(m({ startSec: 12, endSec: 42 }), 60), "afade=t=in:d=0.3,afade=t=out:st=28.500:d=1.500");
   assert.equal(musicFades(m({}), 20), "afade=t=in:d=0.3,afade=t=out:st=18.500:d=1.500");
   assert.throws(() => m({ startSec: 10, endSec: 10.5 }));
+});
+
+test("cut times are spaced out, and transitions use them", () => {
+  const keep = [{ start: 0, end: 2 }, { start: 3, end: 3.5 }, { start: 4, end: 6 }, { start: 7, end: 9 }];
+  assert.deepEqual(cutTimes(keep), [2, 4.5]); // the cut at 2.5 s is too close to the one at 2 s
+  const b = parseBrandbook({ cuts: { zoom: { mode: "none" } }, look: { transitions: "zoom" } });
+  assert.equal(zoomExpr(b, [2]), "1+0.10*(between(in,60,68)*(69-in)/9)");
+  const f = lookFilters(parseBrandbook({ look: { transitions: "flash", color: "warm", autoLight: true } }), [2]);
+  assert.equal(f.length, 3);
+  assert.match(f[2]!, /enable='between\(t,2\.000,2\.100\)'/);
+  assert.deepEqual(lookFilters(parseBrandbook({}), []), []);
+});
+
+test("every colour grade is a valid FFmpeg filter", { skip: spawnSync("ffmpeg", ["-version"]).status !== 0 }, () => {
+  for (const [name, f] of Object.entries(COLOR_FILTERS)) {
+    if (!f) continue;
+    const r = spawnSync("ffmpeg", ["-hide_banner", "-f", "lavfi", "-i", "testsrc2=s=64x64:d=0.2", "-vf", f, "-f", "null", "-"]);
+    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+  }
 });

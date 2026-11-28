@@ -149,7 +149,8 @@ async function go() {
     const { projectId, uploadUrl } = await api("/uploads", { method: "POST", body: JSON.stringify({ size: state.file.size }) });
     await putWithProgress(uploadUrl, state.file, (f) => setProgress(f * 0.5, `Загружаю видео… ${Math.round(f * 100)}%`));
     clearFile();
-    const body = { titleText: $("title").value, useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked };
+    const body = { titleText: $("title").value, useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
+      look: { color: $("lookColor").value, autoLight: $("autoLight").checked, transitions: $("transitions").value } };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
