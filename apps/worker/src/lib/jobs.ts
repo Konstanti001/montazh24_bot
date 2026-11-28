@@ -93,7 +93,17 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
   const logoKey = keys.logo(job.user_id);
   const hasLogo = brandbook.overlay.logo.enabled ? Boolean(await env.BUCKET.head(logoKey)) : false;
 
+  let dubCacheGetUrl: string | undefined;
+  let dubCachePutUrl: string | undefined;
+  if (brandbook.speech.translate && brandbook.speech.voice !== "none") {
+    const dubKey = keys.dubs(job.user_id, project.id, `${brandbook.speech.language}-${brandbook.speech.translateTo}`, brandbook.speech.voice);
+    if (await env.BUCKET.head(dubKey)) dubCacheGetUrl = await presign(env, dubKey, "GET", 6 * 3600);
+    dubCachePutUrl = await presign(env, dubKey, "PUT", 6 * 3600);
+  }
+
   const req: RenderRequest = {
+    dubCacheGetUrl,
+    dubCachePutUrl,
     jobId: job.id,
     sourceUrl: await presign(env, project.source_key, "GET", 6 * 3600),
     outputUploadUrl: await presign(env, keys.output(job.user_id, job.id), "PUT", 6 * 3600),
