@@ -32,3 +32,4 @@ jobs:
           STT_API_KEY: ${{ secrets.STT_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ADMIN_IDS: ${{ secrets.ADMIN_IDS }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}

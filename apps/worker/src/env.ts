@@ -24,6 +24,8 @@ export interface Env {
   ANTHROPIC_API_KEY: string;
   /** Comma-separated Telegram user ids with unlimited renders (the owner). */
   ADMIN_IDS?: string;
+  /** Pixabay API key for stock video inserts (optional; without it the inserts are off). */
+  PIXABAY_API_KEY?: string;
 }
 
 export interface RenderMessage {

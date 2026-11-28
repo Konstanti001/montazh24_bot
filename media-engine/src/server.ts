@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isEmojiKey, parseBrandbook, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
+import { isEmojiKey, parseBrandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
 import { drawEmoji, extractSpeechAudio, render, segment } from "./pipeline.ts";
 import { sttFromEnv } from "./stt.ts";
 
@@ -78,15 +78,30 @@ async function processJob(job: RenderRequest): Promise<void> {
     let emoji: { key: string; start: number; path: string }[] | undefined;
     if (job.brandbook.extras.emoji && words.length) {
       try {
-        const picks = job.emoji ?? (await fetchEmoji(job, words));
+        const picks = job.emoji ?? (await askWorker<EmojiPick>(job, "emoji", words, isEmojiPick));
         const paths = await drawEmoji(dir, picks.map((p) => p.key));
         emoji = picks.filter((p) => paths[p.key]).map((p) => ({ key: p.key, start: p.start, path: paths[p.key]! }));
       } catch (e) {
         console.error(`emoji skipped for ${job.jobId}:`, e); // the video is still made, just without emoji
       }
     }
+    let broll: { start: number; path: string }[] | undefined;
+    if (job.brandbook.extras.broll && words.length) {
+      try {
+        const clips = job.broll ?? (await askWorker<BrollClip>(job, "broll", words, isBrollClip));
+        broll = [];
+        for (const [i, c] of clips.slice(0, 4).entries()) {
+          const path = join(dir, `broll-${i}.mp4`);
+          await download(c.url, path, 40 * 1024 * 1024);
+          broll.push({ start: c.start, path });
+        }
+      } catch (e) {
+        console.error(`broll skipped for ${job.jobId}:`, e); // the video is still made, just without inserts
+        broll = undefined;
+      }
+    }
     const out = join(dir, "out.mp4");
-    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, emoji, fontsDir: FONTS_DIR, outputPath: out });
+    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, emoji, broll, fontsDir: FONTS_DIR, outputPath: out });
 
     await cb({ status: "uploading" });
     const bytes = (await stat(out)).size;
@@ -112,19 +127,24 @@ async function download(url: string, path: string, maxBytes: number): Promise<vo
   await writeFile(path, buf);
 }
 
-/** Ask the Worker which emoji to show (it calls the model once per video and keeps the answer). */
-async function fetchEmoji(job: RenderRequest, words: Word[]): Promise<EmojiPick[]> {
-  const res = await fetch(job.callbackUrl.replace(/\/callback$/, "/emoji"), {
+const isEmojiPick = (p: unknown): p is EmojiPick => isEmojiKey((p as EmojiPick)?.key) && Number.isFinite((p as EmojiPick)?.start);
+const isBrollClip = (c: unknown): c is BrollClip => {
+  const u = (c as BrollClip)?.url;
+  if (!Number.isFinite((c as BrollClip)?.start) || typeof u !== "string") return false;
+  try { const h = new URL(u); return h.protocol === "https:" && (h.hostname === "cdn.pixabay.com" || h.hostname.endsWith(".pixabay.com")); } catch { return false; }
+};
+
+/** Ask the Worker for emoji or stock inserts (it calls the model once per video and keeps the answer). */
+async function askWorker<T>(job: RenderRequest, what: "emoji" | "broll", words: Word[], ok: (x: unknown) => x is T): Promise<T[]> {
+  const res = await fetch(job.callbackUrl.replace(/\/callback$/, `/${what}`), {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Callback-Token": job.callbackToken },
     body: JSON.stringify({ words }),
-    signal: AbortSignal.timeout(90_000),
+    signal: AbortSignal.timeout(120_000),
   });
-  if (!res.ok) throw new Error(`emoji ${res.status}`);
-  const body = (await res.json()) as { emoji?: unknown };
-  return Array.isArray(body.emoji)
-    ? body.emoji.filter((p): p is EmojiPick => isEmojiKey((p as EmojiPick)?.key) && Number.isFinite((p as EmojiPick)?.start))
-    : [];
+  if (!res.ok) throw new Error(`${what} ${res.status}`);
+  const list = ((await res.json()) as Record<string, unknown>)[what];
+  return Array.isArray(list) ? list.filter(ok) : [];
 }
 
 async function callback(job: RenderRequest, body: RenderCallback): Promise<void> {

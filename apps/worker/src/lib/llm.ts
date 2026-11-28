@@ -104,3 +104,48 @@ export function cleanEmojiPicks(reply: string, words: Word[], max: number): Emoj
   }
   return out.sort((x, y) => x.start - y.start);
 }
+
+/** Moments for stock video inserts: the model picks words and an English search query for each. */
+export async function pickBrollMoments(env: Env, words: Word[]): Promise<{ start: number; query: string }[]> {
+  if (!words.length) return [];
+  const duration = words[words.length - 1]!.end;
+  const max = Math.min(4, Math.max(1, Math.round(duration / 15)));
+  const text = words.slice(0, 3000).map((w, i) => `${i}:${w.w}`).join(" ");
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const res = await client.messages.create({
+    model: env.CLAUDE_MODEL || "claude-opus-5-5",
+    max_tokens: 4000,
+    output_config: { effort: "low" },
+    system:
+      "You add short stock video inserts (B-roll) to a vertical talking video. Pick moments where the speaker names " +
+      `something that can be shown: a place, an object, an action. At most ${max}, not in the first 3 seconds. ` +
+      "For each give the word number and a simple English search query of 1 to 3 words for a stock video site. " +
+      "Avoid people's faces, brands, alcohol, gambling and anything indecent. " +
+      'Return ONLY a JSON array like [{"i":12,"q":"city traffic"}]. Return [] if nothing fits.',
+    messages: [{ role: "user", content: text }],
+  });
+  const reply = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+  return cleanBrollMoments(reply, words, max);
+}
+
+/** Parse and check the model's B-roll answer: real word numbers, plain-letter queries, 6 s apart. */
+export function cleanBrollMoments(reply: string, words: Word[], max: number): { start: number; query: string }[] {
+  const a = reply.indexOf("[");
+  const b = reply.lastIndexOf("]");
+  if (a < 0 || b < a) return [];
+  let raw: unknown;
+  try { raw = JSON.parse(reply.slice(a, b + 1)); } catch { return []; }
+  if (!Array.isArray(raw)) return [];
+  const out: { start: number; query: string }[] = [];
+  for (const p of raw) {
+    const i = (p as { i?: unknown })?.i;
+    const q = (p as { q?: unknown })?.q;
+    if (!Number.isInteger(i) || typeof q !== "string" || !/^[a-zA-Z ]{2,40}$/.test(q.trim())) continue;
+    const w = words[i as number];
+    if (!w || w.start < 3) continue;
+    if (out.length && w.start - out[out.length - 1]!.start < 6) continue;
+    out.push({ start: w.start, query: q.trim().toLowerCase() });
+    if (out.length >= max) break;
+  }
+  return out.sort((x, y) => x.start - y.start);
+}

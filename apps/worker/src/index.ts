@@ -5,7 +5,7 @@ import { api } from "./api/routes.ts";
 import { handleUpdate } from "./bot/handlers.ts";
 import { safeEqual } from "./lib/crypto.ts";
 import { getJob } from "./lib/db.ts";
-import { dispatchJob, failJob, handleCallback, handleEmojiRequest } from "./lib/jobs.ts";
+import { dispatchJob, failJob, handleBrollRequest, handleCallback, handleEmojiRequest } from "./lib/jobs.ts";
 
 export { MediaEngine } from "./container.ts";
 
@@ -31,6 +31,10 @@ app.post("/internal/jobs/:id/callback", async (c) =>
 // The container asks for emoji over key words.
 app.post("/internal/jobs/:id/emoji", async (c) =>
   handleEmojiRequest(c.env, c.req.param("id"), c.req.header("X-Callback-Token") ?? "", await c.req.json<{ words?: Word[] }>()),
+);
+
+app.post("/internal/jobs/:id/broll", async (c) =>
+  handleBrollRequest(c.env, c.req.param("id"), c.req.header("X-Callback-Token") ?? "", await c.req.json<{ words?: Word[] }>()),
 );
 
 app.route("/api", api);

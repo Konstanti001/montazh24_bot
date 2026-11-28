@@ -94,7 +94,7 @@ function bindTune() {
   $("saveStyle").onclick = async () => {
     const name = $("t_name").value.trim() || "Мой стиль";
     try {
-      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked }, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
+      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked }, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
       state.saved.unshift({ id: r.id, name, brandbook: r.brandbook });
       state.selected = `s:${r.id}`; state.brandbook = r.brandbook;
       renderCards(); toast("Стиль сохранён");
@@ -150,7 +150,7 @@ async function go() {
     await putWithProgress(uploadUrl, state.file, (f) => setProgress(f * 0.5, `Загружаю видео… ${Math.round(f * 100)}%`));
     clearFile();
     const body = { titleText: $("title").value, useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
-      look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked } };
+      look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked } };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
@@ -198,6 +198,7 @@ function fillEffects(b) {
   $("cleanVoice").checked = Boolean(b.audio?.cleanVoice);
   $("emoji").checked = Boolean(b.extras?.emoji);
   $("sfx").checked = Boolean(b.extras?.sfx);
+  $("broll").checked = Boolean(b.extras?.broll);
   syncOpts();
 }
 
@@ -267,6 +268,7 @@ async function loadMe() {
     const me = await api("/me");
     state.left = me.quota.unlimited ? Infinity : me.quota.total;
     $("adminLink").classList.toggle("hidden", !me.isAdmin);
+    $("brollFx").classList.toggle("hidden", !me.broll);
     if (me.music && !state.savedMusic) { state.savedMusic = me.music; showSavedMusic(); }
     $("quota").textContent = me.quota.unlimited ? "Доступно роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;
     $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "🎬 Собрать ролик";
