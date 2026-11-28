@@ -2,7 +2,7 @@
 FROM node:22-bookworm-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core ca-certificates python3 python3-venv curl fonts-noto-color-emoji \
+ && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core ca-certificates python3 python3-venv curl fonts-noto-color-emoji fonts-hosny-amiri \
  && rm -rf /var/lib/apt/lists/*
 
 # Person segmentation for background effects: MediaPipe selfie segmenter (Apache 2.0) on LiteRT, CPU only.

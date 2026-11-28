@@ -35,3 +35,14 @@ test("all presets are valid and quick edits stay in range", () => {
     assert.equal(b.audio.music.trackId, "none");
   }
 });
+
+test("phrases for translation and the default language pair", async () => {
+  const { phraseRanges, guessLang, defaultTarget } = await import("./translate.ts");
+  const w = (t: string, start: number) => ({ w: t, start, end: start + 0.3 });
+  assert.deepEqual(phraseRanges([w("Привет.", 0), w("Это", 0.4), w("тест", 0.8), w("после", 2.5)]), [[0, 0], [1, 2], [3, 3]]);
+  assert.equal(guessLang([w("السلام", 0), w("عليكم", 1)]), "ar");
+  assert.equal(guessLang([w("Привет", 0)]), "ru");
+  assert.equal(guessLang([w("hello", 0)]), "en");
+  assert.equal(defaultTarget("ru"), "ar");
+  assert.equal(defaultTarget("en"), "ru");
+});

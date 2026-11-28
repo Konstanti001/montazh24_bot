@@ -1,11 +1,11 @@
 import { getContainer } from "@cloudflare/containers";
-import { QUICK_EDITS, parseBrandbook, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
+import { defaultTarget, guessLang, phraseRanges, QUICK_EDITS, parseBrandbook, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
 import { logEvent } from "./events.ts";
 import { findBroll, isPixabayVideoUrl } from "./broll.ts";
-import { pickEmoji } from "./llm.ts";
+import { pickEmoji, translateLines } from "./llm.ts";
 import { keys, presign } from "./r2.ts";
 import { escapeHtml, Telegram, TG_UPLOAD_LIMIT, type InlineKeyboard } from "./telegram.ts";
 
@@ -70,8 +70,9 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
 
   let words: Word[] | undefined;
   if (project.transcript_key) {
+    // A transcript is reused only if it was made for the same speech language (old ones are Russian).
     const obj = await env.BUCKET.get(project.transcript_key);
-    if (obj) words = (await obj.json()) as Word[];
+    if (obj && (obj.customMetadata?.lang ?? "ru") === brandbook.speech.language) words = (await obj.json()) as Word[];
   }
   let emoji: EmojiPick[] | undefined;
   if (brandbook.extras.emoji) {
@@ -98,7 +99,7 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
     words,
     emoji,
     broll,
-    language: env.DEFAULT_LANGUAGE || undefined,
+    language: brandbook.speech.language === "auto" ? undefined : brandbook.speech.language,
     brandbook,
     callbackUrl: `${env.PUBLIC_URL}/internal/jobs/${job.id}/callback`,
     callbackToken: await callbackToken(env.INTERNAL_SECRET, job.id),
@@ -139,6 +140,35 @@ export async function handleEmojiRequest(env: Env, jobId: string, token: string,
   return Response.json({ emoji });
 }
 
+/** Target language for a translation: the chosen one, or the default pair for the detected speech language. */
+export function translationTarget(to: string, words: Word[]): Lang {
+  if (to === "ru" || to === "ar" || to === "en") return to;
+  return defaultTarget(guessLang(words));
+}
+
+/** The container asks for the translation line once it has the words. Saved per source video and language. */
+export async function handleTranslateRequest(env: Env, jobId: string, token: string, body: { words?: Word[]; to?: string }): Promise<Response> {
+  if (!safeEqual(token, await callbackToken(env.INTERNAL_SECRET, jobId))) return new Response("forbidden", { status: 403 });
+  const job = await getJob(env, jobId);
+  if (!job) return new Response("not found", { status: 404 });
+  const words = Array.isArray(body.words) ? body.words.slice(0, 5000) : [];
+  const to = translationTarget(body.to ?? "auto", words);
+  const key = keys.translation(job.user_id, job.project_id, to);
+  const cached = await env.BUCKET.get(key);
+  if (cached) return Response.json({ to, phrases: await cached.json() });
+  const ranges = phraseRanges(words);
+  let phrases: Phrase[] = [];
+  try {
+    const texts = await translateLines(env, ranges.map(([a, b]) => words.slice(a, b + 1).map((w) => w.w).join(" ")), to);
+    phrases = ranges.map(([i0, i1], k) => ({ i0, i1, text: texts[k]! }));
+  } catch (e) {
+    console.error("translation failed", jobId, e); // the video is still made, just without the second line
+    return Response.json({ to, phrases: [] });
+  }
+  await env.BUCKET.put(key, JSON.stringify(phrases), { httpMetadata: { contentType: "application/json" } });
+  return Response.json({ to, phrases });
+}
+
 /** The container asks for stock video inserts once it has the words. Saved per source video, like emoji. */
 export async function handleBrollRequest(env: Env, jobId: string, token: string, body: { words?: Word[] }): Promise<Response> {
   if (!safeEqual(token, await callbackToken(env.INTERNAL_SECRET, jobId))) return new Response("forbidden", { status: 403 });
@@ -168,7 +198,7 @@ export async function handleCallback(env: Env, jobId: string, token: string, bod
 
   if (body.words?.length) {
     const key = keys.transcript(job.user_id, job.project_id);
-    await env.BUCKET.put(key, JSON.stringify(body.words), { httpMetadata: { contentType: "application/json" } });
+    await env.BUCKET.put(key, JSON.stringify(body.words), { httpMetadata: { contentType: "application/json" }, customMetadata: { lang: parseBrandbook(JSON.parse(job.brandbook)).speech.language } });
     await env.DB.prepare(`UPDATE projects SET transcript_key = ? WHERE id = ?`).bind(key, job.project_id).run();
   }
 

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isEmojiKey, parseBrandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
+import { isEmojiKey, parseBrandbook, type BrollClip, type EmojiPick, type Phrase, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
 import { drawEmoji, extractSpeechAudio, render, segment } from "./pipeline.ts";
 import { sttFromEnv } from "./stt.ts";
 
@@ -85,6 +85,14 @@ async function processJob(job: RenderRequest): Promise<void> {
         console.error(`emoji skipped for ${job.jobId}:`, e); // the video is still made, just without emoji
       }
     }
+    let translation: { to: string; phrases: Phrase[] } | undefined;
+    if (job.brandbook.speech.translate && words.length) {
+      try {
+        translation = await askTranslation(job, words);
+      } catch (e) {
+        console.error(`translation skipped for ${job.jobId}:`, e); // the video is still made with one line
+      }
+    }
     let broll: { start: number; path: string }[] | undefined;
     if (job.brandbook.extras.broll && words.length) {
       try {
@@ -101,7 +109,7 @@ async function processJob(job: RenderRequest): Promise<void> {
       }
     }
     const out = join(dir, "out.mp4");
-    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, emoji, broll, fontsDir: FONTS_DIR, outputPath: out });
+    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, emoji, broll, translation, fontsDir: FONTS_DIR, outputPath: out });
 
     await cb({ status: "uploading" });
     const bytes = (await stat(out)).size;
@@ -133,6 +141,22 @@ const isBrollClip = (c: unknown): c is BrollClip => {
   if (!Number.isFinite((c as BrollClip)?.start) || typeof u !== "string") return false;
   try { const h = new URL(u); return h.protocol === "https:" && (h.hostname === "cdn.pixabay.com" || h.hostname.endsWith(".pixabay.com")); } catch { return false; }
 };
+
+/** Ask the Worker for the translation line (it calls the model once per video and language). */
+async function askTranslation(job: RenderRequest, words: Word[]): Promise<{ to: string; phrases: Phrase[] }> {
+  const res = await fetch(job.callbackUrl.replace(/\/callback$/, "/translate"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Callback-Token": job.callbackToken },
+    body: JSON.stringify({ words, to: job.brandbook.speech.translateTo }),
+    signal: AbortSignal.timeout(180_000),
+  });
+  if (!res.ok) throw new Error(`translate ${res.status}`);
+  const body = (await res.json()) as { to?: unknown; phrases?: unknown };
+  const phrases = Array.isArray(body.phrases)
+    ? body.phrases.filter((p): p is Phrase => Number.isInteger((p as Phrase)?.i0) && Number.isInteger((p as Phrase)?.i1) && typeof (p as Phrase)?.text === "string")
+    : [];
+  return { to: typeof body.to === "string" ? body.to : "", phrases };
+}
 
 /** Ask the Worker for emoji or stock inserts (it calls the model once per video and keeps the answer). */
 async function askWorker<T>(job: RenderRequest, what: "emoji" | "broll", words: Word[], ok: (x: unknown) => x is T): Promise<T[]> {

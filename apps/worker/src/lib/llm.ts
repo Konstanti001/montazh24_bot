@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { LANG_NAMES, type Lang } from "@montazher/shared";
 import { BrandbookSchema, EMOJI, FONTS, isEmojiKey, MUSIC_TRACKS, parseBrandbook, type Brandbook, type EmojiPick, type Word } from "@montazher/shared";
 import { z } from "zod";
 import type { Env } from "../env.ts";
@@ -148,4 +149,49 @@ export function cleanBrollMoments(reply: string, words: Word[], max: number): { 
     if (out.length >= max) break;
   }
   return out.sort((x, y) => x.start - y.start);
+}
+
+/**
+ * Translate subtitle phrases, keeping one output line per input line so the timing stays.
+ * Sent in batches; a batch whose answer has the wrong shape is retried once, then the whole call fails.
+ */
+export async function translateLines(env: Env, lines: string[], to: Lang): Promise<string[]> {
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const out: string[] = [];
+  for (let k = 0; k < lines.length; k += 60) {
+    const batch = lines.slice(k, k + 60);
+    let got: string[] | null = null;
+    for (let attempt = 0; attempt < 2 && !got; attempt++) {
+      const res = await client.messages.create({
+        model: env.CLAUDE_MODEL || "claude-opus-5-5",
+        max_tokens: 16000,
+        output_config: { effort: "low" },
+        system:
+          `You translate subtitles of a short video into ${LANG_NAMES[to]}. Each input line is a piece of speech; ` +
+          "translate each one naturally and briefly, so it fits on screen, using the context of the lines around it. " +
+          "Keep religious terms respectful and accurate. If a line is already in the target language, keep it. " +
+          `Return ONLY a JSON array of exactly ${batch.length} strings, one per input line, in the same order.`,
+        messages: [{ role: "user", content: JSON.stringify(batch) }],
+      });
+      const reply = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+      got = cleanTranslation(reply, batch.length);
+    }
+    if (!got) throw new Error("translation came back in the wrong shape");
+    out.push(...got);
+  }
+  return out;
+}
+
+/** The model's translation must be an array of exactly n strings; text is trimmed and kept short. */
+export function cleanTranslation(reply: string, n: number): string[] | null {
+  const a = reply.indexOf("[");
+  const b = reply.lastIndexOf("]");
+  if (a < 0 || b < a) return null;
+  try {
+    const raw = JSON.parse(reply.slice(a, b + 1));
+    if (!Array.isArray(raw) || raw.length !== n || !raw.every((x) => typeof x === "string")) return null;
+    return raw.map((x: string) => x.replace(/[\r\n]+/g, " ").trim().slice(0, 200));
+  } catch {
+    return null;
+  }
 }

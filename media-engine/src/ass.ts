@@ -43,7 +43,17 @@ export function groupWords(words: Word[], n: number, maxGapSec = 0.6): Word[][] 
   return groups;
 }
 
-export function buildAss(words: Word[], b: Brandbook): string {
+/** Second subtitle line: a translated phrase with its time on the output video. */
+export interface TranslationLine {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** Arabic needs a font with Arabic letters; libass shapes it and sets right-to-left on its own. */
+export const ARABIC_FONT = "Amiri";
+
+export function buildAss(words: Word[], b: Brandbook, translation?: { to: string; lines: TranslationLine[] }): string {
   const s = b.subtitles;
   const marginV = Math.round((1 - s.positionY) * VIDEO_H);
   const primary = assColor(s.color);
@@ -51,6 +61,10 @@ export function buildAss(words: Word[], b: Brandbook): string {
   const outline = assColor(s.outlineColor);
   const shadow = s.shadow ? 3 : 0;
   const titleSize = Math.round(s.sizePx * 0.9);
+  const trSize = Math.max(32, Math.round(s.sizePx * (translation?.to === "ar" ? 0.8 : 0.7)));
+  const trFont = translation?.to === "ar" ? ARABIC_FONT : s.font;
+  // The translation sits under the main line, so the main line moves up to make room.
+  const subMarginV = translation ? marginV + Math.round(trSize * 1.5) : marginV;
 
   const head = [
     "[Script Info]",
@@ -62,7 +76,8 @@ export function buildAss(words: Word[], b: Brandbook): string {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Sub,${s.font},${s.sizePx},${primary},${active},${outline},&H80000000,0,0,0,0,100,100,0,0,1,${s.outlinePx},${shadow},2,80,80,${marginV},1`,
+    `Style: Sub,${s.font},${s.sizePx},${primary},${active},${outline},&H80000000,0,0,0,0,100,100,0,0,1,${s.outlinePx},${shadow},2,80,80,${subMarginV},1`,
+    `Style: Tr,${trFont},${trSize},${assColor("#FFFFFF")},${active},${outline},&H80000000,0,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(s.outlinePx * 0.7))},${shadow},2,80,80,${marginV},1`,
     `Style: Title,${s.font},${titleSize},${primary},${active},${outline},&H80000000,0,0,0,0,100,100,0,0,1,${s.outlinePx},${shadow},8,80,80,260,1`,
     "",
     "[Events]",
@@ -93,6 +108,14 @@ export function buildAss(words: Word[], b: Brandbook): string {
           .join(" ");
         lines.push(`Dialogue: 0,${assTime(start)},${assTime(end)},Sub,,0,0,0,,${text}`);
       });
+    });
+  }
+
+  if (s.enabled && translation) {
+    const tl = translation.lines.filter((l) => l.end > l.start && assText(l.text));
+    tl.forEach((l, i) => {
+      const end = Math.min(l.end + 0.3, tl[i + 1]?.start ?? Infinity);
+      if (end > l.start) lines.push(`Dialogue: 0,${assTime(l.start)},${assTime(end)},Tr,,0,0,0,,${assText(l.text)}`);
     });
   }
 
