@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { BrandbookSchema, FONTS, MUSIC_TRACKS, parseBrandbook, type Brandbook } from "@montazher/shared";
+import { BrandbookSchema, EMOJI, FONTS, isEmojiKey, MUSIC_TRACKS, parseBrandbook, type Brandbook, type EmojiPick, type Word } from "@montazher/shared";
 import { z } from "zod";
 import type { Env } from "../env.ts";
 
@@ -11,7 +11,7 @@ Allowed fonts: ${FONTS.join(", ")}. Allowed music trackId: ${MUSIC_TRACKS.join("
 trackId "mine" is the user's own uploaded track. audio.music.startSec and endSec pick a part of the track in seconds (endSec 0 = whole track, looped).
 audio.cleanVoice = true removes noise and hum from the voice.
 look.color is a colour grade (warm, cool, cinema, vivid, bw = black and white, vintage), look.autoLight evens out brightness, look.transitions marks cuts with a quick zoom or a flash.
-look.face softens skin and adds light. look.background puts a blur or one colour (look.backgroundColor) behind the person.
+extras.emoji adds emoji over key words, extras.sfx adds sound effects. look.face softens skin and adds light. look.background puts a blur or one colour (look.backgroundColor) behind the person.
 Colors are #RRGGBB. Numbers must stay within the ranges of this JSON Schema:
 ${JSON.stringify(z.toJSONSchema(BrandbookSchema, { io: "input" }))}`;
 
@@ -56,4 +56,51 @@ function extractJson(text: string): string {
   const end = text.lastIndexOf("}");
   if (start < 0 || end < start) throw new Error("no JSON object in reply");
   return text.slice(start, end + 1);
+}
+
+/**
+ * Pick emoji for key words of a transcript. The model sees numbered words and the fixed emoji list;
+ * its answer is checked: only known keys, only real word numbers, spaced at least 2.5 s apart.
+ */
+export async function pickEmoji(env: Env, words: Word[]): Promise<EmojiPick[]> {
+  if (!words.length) return [];
+  const duration = words[words.length - 1]!.end;
+  const max = Math.min(20, Math.max(1, Math.round(duration / 5)));
+  const text = words.slice(0, 3000).map((w, i) => `${i}:${w.w}`).join(" ");
+  const list = Object.entries(EMOJI).map(([k, v]) => `${k} (${v.hint})`).join("; ");
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const res = await client.messages.create({
+    model: env.CLAUDE_MODEL || "claude-opus-5-5",
+    max_tokens: 4000,
+    output_config: { effort: "low" },
+    system:
+      "You add emoji to a short vertical video. Pick key words whose meaning an emoji shows well. " +
+      `Use at most ${max} emoji, spread over the video, never two in a row. Only use keys from this list: ${list}. ` +
+      'Return ONLY a JSON array like [{"i":12,"key":"fire"}], where i is the word number. Return [] if nothing fits.',
+    messages: [{ role: "user", content: text }],
+  });
+  const reply = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+  return cleanEmojiPicks(reply, words, max);
+}
+
+/** Parse and check the model's emoji answer. Anything unexpected is dropped. */
+export function cleanEmojiPicks(reply: string, words: Word[], max: number): EmojiPick[] {
+  const a = reply.indexOf("[");
+  const b = reply.lastIndexOf("]");
+  if (a < 0 || b < a) return [];
+  let raw: unknown;
+  try { raw = JSON.parse(reply.slice(a, b + 1)); } catch { return []; }
+  if (!Array.isArray(raw)) return [];
+  const out: EmojiPick[] = [];
+  for (const p of raw) {
+    const i = (p as { i?: unknown })?.i;
+    const key = (p as { key?: unknown })?.key;
+    if (!Number.isInteger(i) || !isEmojiKey(key)) continue;
+    const w = words[i as number];
+    if (!w) continue;
+    if (out.length && w.start - out[out.length - 1]!.start < 2.5) continue;
+    out.push({ key, start: w.start });
+    if (out.length >= max) break;
+  }
+  return out.sort((x, y) => x.start - y.start);
 }

@@ -19,6 +19,7 @@ export async function presign(env: Env, key: string, method: "GET" | "PUT", expi
 export const keys = {
   source: (userId: number, projectId: string) => `users/${userId}/sources/${projectId}`,
   transcript: (userId: number, projectId: string) => `users/${userId}/transcripts/${projectId}.json`,
+  emoji: (userId: number, projectId: string) => `users/${userId}/emoji/${projectId}.json`,
   output: (userId: number, jobId: string) => `users/${userId}/outputs/${jobId}.mp4`,
   logo: (userId: number) => `users/${userId}/logo`,
   /** The user's own music track (one per user, replaced on each upload). */

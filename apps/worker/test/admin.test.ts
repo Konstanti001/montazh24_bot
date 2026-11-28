@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { admin, describe } from "../src/api/admin.ts";
 import { logEvent } from "../src/lib/events.ts";
+import { cleanEmojiPicks } from "../src/lib/llm.ts";
 
 /** A small D1 stand-in over SQLite, with the real migrations applied. */
 function makeD1() {
@@ -117,4 +118,12 @@ test("step notes read in plain words", () => {
   assert.equal(describe("error", { stage: "rendering", error: "timeout" }), "Шаг: Сборка видео. timeout. Ролик вернули на баланс");
   assert.equal(describe("render_start", { style: "Блогер" }), "Стиль «Блогер»");
   assert.equal(describe("done", null), "");
+});
+
+test("emoji answers from the model are checked", () => {
+  const words = [0, 1, 2, 3, 4, 5].map((i) => ({ w: `w${i}`, start: i * 2, end: i * 2 + 0.5 }));
+  const reply = 'Вот: [{"i":0,"key":"fire"},{"i":1,"key":"idea"},{"i":3,"key":"<script>"},{"i":99,"key":"money"},{"i":4,"key":"check"}]';
+  // i=1 is only 2 s after i=0, the unknown key and the missing word are dropped.
+  assert.deepEqual(cleanEmojiPicks(reply, words, 10), [{ key: "fire", start: 0 }, { key: "check", start: 8 }]);
+  assert.deepEqual(cleanEmojiPicks("no json", words, 10), []);
 });

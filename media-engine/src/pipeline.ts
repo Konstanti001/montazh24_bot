@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Brandbook, Word } from "@montazher/shared";
+import { EMOJI, isEmojiKey, type Brandbook, type Word } from "@montazher/shared";
 import { buildAss, VIDEO_H, VIDEO_W } from "./ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
@@ -16,6 +16,8 @@ export interface RenderInput {
   logoPath?: string;
   /** Grayscale person mask (white = person) from seg/segment.py, when a background effect is on. */
   maskPath?: string;
+  /** Emoji to pop up: source-timeline start and a PNG made by seg/emoji.py. */
+  emoji?: { key: string; start: number; path: string }[];
   fontsDir: string;
   outputPath: string;
 }
@@ -51,6 +53,43 @@ export function zoomExpr(b: Brandbook, cutTimes: number[] = []): string | null {
     parts.push(`0.10*(${bumps.join("+")})`);
   }
   return parts.length ? `1+${parts.join("+")}` : null;
+}
+
+export const EMOJI_PX = 180;
+export const EMOJI_SHOW_SEC = 1.2;
+
+/** Emoji sit above the subtitles. */
+export function emojiY(b: Brandbook): number {
+  return Math.max(80, Math.round(b.subtitles.positionY * VIDEO_H - b.subtitles.sizePx * 1.5 - EMOJI_PX - 40));
+}
+
+/** Move emoji from the source timeline to the cut video; drop those that fall in a removed pause or overlap. */
+export function emojiTimes<T extends { start: number }>(picks: T[], keep: Span[], outDur: number): (T & { t: number })[] {
+  const out: (T & { t: number })[] = [];
+  for (const p of picks.slice(0, 40)) {
+    const [w] = remapWords([{ w: "", start: p.start, end: p.start + 0.2 }], keep);
+    if (!w || w.start > outDur - 0.5) continue;
+    if (out.length && w.start - out[out.length - 1]!.t < EMOJI_SHOW_SEC + 0.3) continue;
+    out.push({ ...p, t: w.start });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+/** Sound effects made by FFmpeg itself (no sound files): a soft whoosh and a short pop. Output label `[sfx]`. */
+export function sfxFilters(events: { t: number; kind: "whoosh" | "pop" }[]): string[] {
+  const ev = events.filter((e) => e.t >= 0).sort((a, b) => a.t - b.t).slice(0, 40);
+  if (!ev.length) return [];
+  const g: string[] = [];
+  ev.forEach((e, i) => {
+    const ms = Math.round((e.kind === "whoosh" ? Math.max(0, e.t - 0.2) : e.t) * 1000);
+    const src = e.kind === "whoosh"
+      ? "anoisesrc=d=0.4:c=pink:r=48000:a=0.25,highpass=f=500,lowpass=f=3500,afade=t=in:d=0.22:curve=exp,afade=t=out:st=0.22:d=0.18"
+      : "sine=f=880:d=0.09:r=48000,volume=0.35,afade=t=out:st=0.02:d=0.07";
+    g.push(`${src},aformat=sample_rates=48000:channel_layouts=stereo,adelay=delays=${ms}:all=1[fx${i}]`);
+  });
+  g.push(`${ev.map((_, i) => `[fx${i}]`).join("")}amix=inputs=${ev.length}:duration=longest:normalize=0[sfx]`);
+  return g;
 }
 
 /** Colour grades: fixed filter chains with numbers only. */
@@ -178,6 +217,13 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     args.push("-i", input.maskPath!);
     maskIdx = idx++;
   }
+  // Emoji: each shown event gets its own looped still image input.
+  const emojiEvents = b.extras.emoji ? emojiTimes(input.emoji ?? [], keep, outDur) : [];
+  const emojiIdx: number[] = [];
+  for (const e of emojiEvents) {
+    args.push("-loop", "1", "-framerate", String(FPS), "-i", e.path);
+    emojiIdx.push(idx++);
+  }
 
   const sel = selectExpr(keep);
   const g: string[] = [];
@@ -197,6 +243,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   }
   g.push(b.look.face ? `[vb]${FACE}[v0]` : `[vb]null[v0]`);
   const cuts = b.look.transitions === "none" ? [] : cutTimes(keep);
+
   const z = zoomExpr(b, cuts);
   g.push(
     z
@@ -204,7 +251,17 @@ export async function render(input: RenderInput): Promise<RenderResult> {
       : `[v0]null[v1]`,
   );
   const look = lookFilters(b, cuts);
-  g.push(`[v1]${look.length ? look.join(",") + "," : ""}ass=${assPath}:fontsdir=${input.fontsDir}[v2]`);
+  g.push(`[v1]${look.length ? look.join(",") + "," : ""}ass=${assPath}:fontsdir=${input.fontsDir}[v2s]`);
+  const ey = emojiY(b);
+  let vlast = "v2s";
+  emojiEvents.forEach((e, i) => {
+    const t = e.t.toFixed(3);
+    const show = EMOJI_SHOW_SEC;
+    g.push(`[${emojiIdx[i]}:v]scale=${EMOJI_PX}:-1,format=rgba,fade=t=in:st=${t}:d=0.12:alpha=1,fade=t=out:st=${(e.t + show - 0.15).toFixed(3)}:d=0.15:alpha=1[em${i}]`);
+    g.push(`[${vlast}][em${i}]overlay=x=(W-w)/2:y=${ey}:enable='between(t,${t},${(e.t + show).toFixed(3)})'[ve${i}]`);
+    vlast = `ve${i}`;
+  });
+  g.push(`[${vlast}]null[v2]`);
   if (useLogo) {
     const l = b.overlay.logo;
     g.push(`[${logoIdx}:v]scale=${l.widthPx}:-1,format=rgba,colorchannelmixer=aa=${l.opacity.toFixed(2)}[lg]`);
@@ -226,12 +283,19 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     if (m.mode === "ducking" && info.hasAudio) {
       g.push(`[voice]asplit=2[vmix][vkey]`);
       g.push(`[mus][vkey]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=500[mduck]`);
-      g.push(`[vmix][mduck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]`);
+      g.push(`[vmix][mduck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[amain]`);
     } else {
-      g.push(`[voice][mus]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]`);
+      g.push(`[voice][mus]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[amain]`);
     }
   } else {
-    g.push(`[voice]anull[aout]`);
+    g.push(`[voice]anull[amain]`);
+  }
+  const sfx = b.extras.sfx ? sfxFilters([...cuts.map((t) => ({ t, kind: "whoosh" as const })), ...emojiEvents.map((e) => ({ t: e.t, kind: "pop" as const }))]) : [];
+  if (sfx.length) {
+    g.push(...sfx);
+    g.push(`[amain][sfx]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]`);
+  } else {
+    g.push(`[amain]anull[aout]`);
   }
 
   const graphPath = join(input.workDir, "graph.txt");
@@ -262,4 +326,14 @@ const SEG_DIR = process.env.SEG_DIR ?? new URL("../seg", import.meta.url).pathna
 export async function segment(sourcePath: string, maskPath: string): Promise<void> {
   const python = process.env.SEG_PYTHON ?? "python3";
   await runOk(python, [join(SEG_DIR, "segment.py"), sourcePath, maskPath, process.env.SEG_MODEL ?? join(SEG_DIR, "selfie_segmenter.tflite")], "segmentation");
+}
+
+/** Draw the chosen emoji as PNGs (Noto Color Emoji). Returns key → file path. */
+export async function drawEmoji(dir: string, keys: string[]): Promise<Record<string, string>> {
+  const uniq = [...new Set(keys)].filter(isEmojiKey);
+  if (!uniq.length) return {};
+  const python = process.env.SEG_PYTHON ?? "python3";
+  const font = process.env.EMOJI_FONT ?? "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf";
+  await runOk(python, [join(SEG_DIR, "emoji.py"), font, dir, ...uniq.map((k) => `${k}=${EMOJI[k].char}`)], "emoji");
+  return Object.fromEntries(uniq.map((k) => [k, join(dir, `${k}.png`)]));
 }
