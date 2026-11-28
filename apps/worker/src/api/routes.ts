@@ -137,7 +137,7 @@ api.post("/projects/:id/render", async (c) => {
   const body = await c.req.json<{
     presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; useLogo?: boolean;
     myMusic?: { startSec?: number; endSec?: number } | null; cleanVoice?: boolean;
-    look?: { color?: string; autoLight?: boolean; transitions?: string };
+    look?: { color?: string; autoLight?: boolean; transitions?: string; face?: boolean; background?: string; backgroundColor?: string };
   }>();
   const projectId = c.req.param("id");
   const project = await c.env.DB.prepare(`SELECT source_key FROM projects WHERE id = ? AND user_id = ?`).bind(projectId, user.id).first<{ source_key: string }>();
@@ -162,7 +162,8 @@ api.post("/projects/:id/render", async (c) => {
       cleanVoice: Boolean(body.cleanVoice),
       ...(body.myMusic ? { music: { trackId: "mine", startSec: Number(body.myMusic.startSec) || 0, endSec: Number(body.myMusic.endSec) || 0 } } : {}),
     },
-    ...(body.look ? { look: { color: body.look.color, autoLight: Boolean(body.look.autoLight), transitions: body.look.transitions } } : {}),
+    ...(body.look ? { look: { color: body.look.color, autoLight: Boolean(body.look.autoLight), transitions: body.look.transitions,
+      face: Boolean(body.look.face), background: body.look.background, backgroundColor: body.look.backgroundColor } } : {}),
   });
   const jobId = await createJob(c.env, { userId: user.id, projectId, brandbook: b, chatId: user.id });
   return c.json({ jobId });

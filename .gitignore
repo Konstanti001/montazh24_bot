@@ -4,3 +4,4 @@ dist/
 .dev.vars
 media-engine/test/out/
 *.log
+media-engine/seg/*.tflite

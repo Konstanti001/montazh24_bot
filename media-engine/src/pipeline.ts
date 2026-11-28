@@ -14,6 +14,8 @@ export interface RenderInput {
   brandbook: Brandbook;
   musicPath?: string;
   logoPath?: string;
+  /** Grayscale person mask (white = person) from seg/segment.py, when a background effect is on. */
+  maskPath?: string;
   fontsDir: string;
   outputPath: string;
 }
@@ -61,6 +63,19 @@ export const COLOR_FILTERS: Record<Brandbook["look"]["color"], string | null> = 
   bw: "hue=s=0,eq=contrast=1.12",
   vintage: "curves=preset=vintage,eq=saturation=0.85",
 };
+
+/** Face: smooth fine skin texture (edges stay sharp), then a touch of light. */
+export const FACE = "bilateral=sigmaS=4:sigmaR=0.06:planes=1,eq=brightness=0.025:gamma=1.04";
+
+/** Background behind the person, built on the person mask. `[fg]` and `[mask]` are full-size gbrp. */
+export function backgroundFilter(b: Brandbook): string | null {
+  if (b.look.background === "blur") return `scale=${VIDEO_W / 4}:${VIDEO_H / 4},boxblur=10:2,scale=${VIDEO_W}:${VIDEO_H}`;
+  if (b.look.background === "color") {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(b.look.backgroundColor.slice(i, i + 2), 16));
+    return `lutrgb=r=${r}:g=${g}:b=${bl}`;
+  }
+  return null;
+}
 
 /** Even out brightness and contrast, with slow changes so it does not flicker. */
 export const AUTO_LIGHT = "normalize=smoothing=60:independence=0.3:strength=0.6";
@@ -157,14 +172,30 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     args.push("-i", input.logoPath!);
     logoIdx = idx++;
   }
+  const bgFilter = input.maskPath ? backgroundFilter(b) : null;
+  let maskIdx = -1;
+  if (bgFilter) {
+    args.push("-i", input.maskPath!);
+    maskIdx = idx++;
+  }
 
   const sel = selectExpr(keep);
   const g: string[] = [];
   // Video: constant frame rate, keep only the chosen spans, fill a 9:16 frame.
-  g.push(
-    `[0:v]fps=${FPS},select='${sel}',setpts=N/${FPS}/TB,` +
-      `scale=${VIDEO_W}:${VIDEO_H}:force_original_aspect_ratio=increase,crop=${VIDEO_W}:${VIDEO_H},setsar=1[v0]`,
-  );
+  const frame = `select='${sel}',setpts=N/${FPS}/TB,scale=${VIDEO_W}:${VIDEO_H}:force_original_aspect_ratio=increase,crop=${VIDEO_W}:${VIDEO_H},setsar=1`;
+  if (bgFilter) {
+    // The mask goes through exactly the same cuts, scaling and crop as the picture.
+    g.push(`[0:v]fps=${FPS}[s30]`);
+    g.push(`[${maskIdx}:v]fps=${FPS},format=gray[m30]`);
+    g.push(`[m30][s30]scale2ref=w=iw:h=ih[mk][src]`);
+    g.push(`[src]${frame},format=gbrp,split[fg][bgsrc]`);
+    g.push(`[mk]${frame},boxblur=4:1,format=gbrp[mask]`);
+    g.push(`[bgsrc]${bgFilter}[bg]`);
+    g.push(`[bg][fg][mask]maskedmerge,format=yuv420p[vb]`);
+  } else {
+    g.push(`[0:v]fps=${FPS},${frame}[vb]`);
+  }
+  g.push(b.look.face ? `[vb]${FACE}[v0]` : `[vb]null[v0]`);
   const cuts = b.look.transitions === "none" ? [] : cutTimes(keep);
   const z = zoomExpr(b, cuts);
   g.push(
@@ -223,4 +254,12 @@ export async function render(input: RenderInput): Promise<RenderResult> {
 /** Small mono audio file for speech recognition. */
 export async function extractSpeechAudio(sourcePath: string, outPath: string): Promise<void> {
   await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", sourcePath, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "aac", "-b:a", "48k", outPath], "extract audio");
+}
+
+const SEG_DIR = process.env.SEG_DIR ?? new URL("../seg", import.meta.url).pathname;
+
+/** Person mask video for background effects (MediaPipe selfie segmenter on CPU). */
+export async function segment(sourcePath: string, maskPath: string): Promise<void> {
+  const python = process.env.SEG_PYTHON ?? "python3";
+  await runOk(python, [join(SEG_DIR, "segment.py"), sourcePath, maskPath, process.env.SEG_MODEL ?? join(SEG_DIR, "selfie_segmenter.tflite")], "segmentation");
 }

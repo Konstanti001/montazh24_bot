@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseBrandbook, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
-import { extractSpeechAudio, render } from "./pipeline.ts";
+import { extractSpeechAudio, render, segment } from "./pipeline.ts";
 import { sttFromEnv } from "./stt.ts";
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -70,8 +70,13 @@ async function processJob(job: RenderRequest): Promise<void> {
       logoPath = join(dir, "logo");
       await download(job.logoUrl, logoPath, 10 * 1024 * 1024);
     }
+    let maskPath: string | undefined;
+    if (job.brandbook.look.background !== "none") {
+      maskPath = join(dir, "mask.mkv");
+      await segment(src, maskPath);
+    }
     const out = join(dir, "out.mp4");
-    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, fontsDir: FONTS_DIR, outputPath: out });
+    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, fontsDir: FONTS_DIR, outputPath: out });
 
     await cb({ status: "uploading" });
     const bytes = (await stat(out)).size;

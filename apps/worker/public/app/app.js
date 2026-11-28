@@ -150,7 +150,8 @@ async function go() {
     await putWithProgress(uploadUrl, state.file, (f) => setProgress(f * 0.5, `Загружаю видео… ${Math.round(f * 100)}%`));
     clearFile();
     const body = { titleText: $("title").value, useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
-      look: { color: $("lookColor").value, autoLight: $("autoLight").checked, transitions: $("transitions").value } };
+      look: { color: $("lookColor").value, autoLight: $("autoLight").checked, transitions: $("transitions").value,
+        face: $("face").checked, background: $("background").value, backgroundColor: $("bgColor").value.toUpperCase() } };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
@@ -273,6 +274,7 @@ async function init() {
   $("go").onclick = go;
   bindTune();
   bindMusic();
+  $("background").onchange = () => $("bgColorBox").classList.toggle("hidden", $("background").value !== "color");
   api("/track", { method: "POST", body: JSON.stringify({ step: "open_app" }) }).catch(() => {});
   try {
     [state.presets, state.saved] = await Promise.all([api("/presets"), api("/brandbooks")]);

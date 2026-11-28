@@ -105,6 +105,17 @@
       </label>
       <label class="check"><input id="autoLight" type="checkbox" /> 💡 Выровнять свет</label>
       <p class="muted">Делает тёмное видео светлее и выравнивает контраст.</p>
+      <label class="check"><input id="face" type="checkbox" /> ✨ Улучшить лицо</label>
+      <p class="muted">Мягко сглаживает кожу и добавляет немного света.</p>
+      <label>Фон за человеком (проба)
+        <select id="background">
+          <option value="none">Как снято</option>
+          <option value="blur">Размыть</option>
+          <option value="color">Один цвет</option>
+        </select>
+      </label>
+      <label id="bgColorBox" class="hidden">Цвет фона <input id="bgColor" type="color" value="#1E1E1E" /></label>
+      <p class="muted">Работает, когда в кадре человек. Предметы в руках иногда уходят в фон.</p>
       <label>Переходы на склейках
         <select id="transitions">
           <option value="none">Без переходов</option>

@@ -56,4 +56,21 @@ await render({ workDir: out, sourcePath: src, words, brandbook: b3, fontsDir: ne
 for (const [f, s] of [["result-mine.mp4", 2.05], ["result-zoom.mp4", 2.1]] as const) {
   await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", String(s), "-i", join(out, f), "-frames:v", "1", "-vf", "scale=360:-1", join(out, `${f}-${s}.png`)], "frame");
 }
+// Background and face effects (needs the segmenter: SEG_PYTHON and SEG_MODEL, or the model in seg/).
+if (process.env.SEG_PYTHON) {
+  const { segment } = await import("../src/pipeline.ts");
+  const person = process.env.PERSON_CLIP ?? src;
+  const mask = join(out, "mask.mkv");
+  const s0 = Date.now();
+  await segment(person, mask);
+  console.log("segment ms", Date.now() - s0);
+  for (const bg of ["blur", "color"] as const) {
+    const b4 = patchBrandbook(PRESETS[2]!.brandbook, { look: { background: bg, backgroundColor: "#2B5CFF", face: true } });
+    const t4 = Date.now();
+    await render({ workDir: out, sourcePath: person, words: [], brandbook: b4, maskPath: mask,
+      fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, `result-${bg}.mp4`) });
+    console.log(bg, "render ms", Date.now() - t4);
+    await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", "2", "-i", join(out, `result-${bg}.mp4`), "-frames:v", "1", "-vf", "scale=360:-1", join(out, `bg-${bg}.png`)], "frame");
+  }
+}
 console.log("E2E OK");
