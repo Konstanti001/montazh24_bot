@@ -98,4 +98,11 @@ const phrases = [{ i0: 0, i1: 2, text: "مرحبا، هذا اختبار" }, { i
 await render({ workDir: out, sourcePath: src, words, brandbook: b7, translation: { to: "ar", phrases },
   fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-tr.mp4") });
 await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", "1", "-i", join(out, "result-tr.mp4"), "-frames:v", "1", "-vf", "scale=360:-1", join(out, "tr.png")], "frame");
+// Voice-over: one line is a long "voice" (sped up), the other is missing; the speaker stays quiet underneath.
+const dub0 = join(out, "dub0.mp3");
+await runOk("ffmpeg", ["-y", "-hide_banner", "-f", "lavfi", "-i", "sine=f=880:d=4", "-c:a", "libmp3lame", dub0], "make dub");
+const r8 = await render({ workDir: out, sourcePath: src, words, brandbook: patchBrandbook(b7, { speech: { voice: "nova" } }), translation: { to: "ar", phrases },
+  dubPaths: [dub0, undefined], fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-dub.mp4") });
+const p8 = await probe(join(out, "result-dub.mp4"));
+if (!p8.hasAudio || Math.abs(p8.duration - r8.durationSec) > 0.3) throw new Error(`dub render is wrong: ${p8.duration}`);
 console.log("E2E OK");

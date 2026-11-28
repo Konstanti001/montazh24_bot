@@ -48,6 +48,8 @@ export interface TranslationLine {
   start: number;
   end: number;
   text: string;
+  /** Index of the phrase this line came from. */
+  k?: number;
 }
 
 /** Arabic needs a font with Arabic letters; libass shapes it and sets right-to-left on its own. */

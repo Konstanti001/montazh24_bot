@@ -20,6 +20,8 @@ export interface RenderInput {
   emoji?: { key: string; start: number; path: string }[];
   /** Translated phrases (word index ranges of `words`) for a second subtitle line. */
   translation?: { to: string; phrases: Phrase[] };
+  /** Voice-over files, one per translated phrase (same order as `translation.phrases`); missing ones are skipped. */
+  dubPaths?: (string | undefined)[];
   /** Stock video inserts: source-timeline start and a downloaded clip. */
   broll?: { start: number; path: string }[];
   fontsDir: string;
@@ -63,13 +65,29 @@ export function zoomExpr(b: Brandbook, cutTimes: number[] = []): string | null {
 export function phraseTimes(words: Word[], phrases: Phrase[], keep: Span[]): TranslationLine[] {
   const at = words.map((w) => remapWords([w], keep)[0]);
   const out: TranslationLine[] = [];
-  for (const p of phrases) {
+  for (const [k, p] of phrases.entries()) {
     if (!Number.isInteger(p.i0) || !Number.isInteger(p.i1) || p.i0 < 0 || p.i1 < p.i0 || p.i1 >= words.length) continue;
     const kept = at.slice(p.i0, p.i1 + 1).filter((w): w is Word => Boolean(w));
     if (!kept.length) continue;
-    out.push({ start: kept[0]!.start, end: kept[kept.length - 1]!.end, text: p.text });
+    out.push({ start: kept[0]!.start, end: kept[kept.length - 1]!.end, text: p.text, k });
   }
   return out;
+}
+
+/** How loud the speaker's own voice stays under a voice-over. */
+export const DUB_ORIGINAL_VOLUME = 0.12;
+/** The most a voice-over line is sped up to fit; beyond that it is cut at the next line. */
+export const DUB_MAX_TEMPO = 1.5;
+
+/** Audio filter for one voice-over line of `len` seconds placed at `at` in a slot of `slot` seconds. */
+export function dubFilter(len: number, slot: number, at: number): string {
+  const tempo = Math.min(DUB_MAX_TEMPO, Math.max(1, len / slot));
+  return (
+    `aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,` +
+    (tempo > 1.001 ? `atempo=${tempo.toFixed(3)},` : "") +
+    `atrim=0:${slot.toFixed(3)},afade=t=out:st=${Math.max(0, Math.min(len / tempo, slot) - 0.08).toFixed(3)}:d=0.08,` +
+    `adelay=delays=${Math.round(at * 1000)}:all=1`
+  );
 }
 
 export const EMOJI_PX = 180;
@@ -224,6 +242,21 @@ export async function render(input: RenderInput): Promise<RenderResult> {
 
   const args: string[] = ["-hide_banner", "-nostats", "-y", "-i", input.sourcePath];
   let idx = 1;
+  // Voice-over: each translated line gets its file, sped up a little if it does not fit before the next line.
+  const dub: { idx: number; filter: string }[] = [];
+  if (translation && input.dubPaths?.length) {
+    const lines = translation.lines;
+    for (const [n, l] of lines.entries()) {
+      const path = l.k != null ? input.dubPaths[l.k] : undefined;
+      if (!path) continue;
+      const len = (await probe(path)).duration;
+      if (!(len > 0)) continue;
+      const slot = Math.max(0.5, (lines[n + 1]?.start ?? outDur) - l.start);
+      dub.push({ idx: -1, filter: dubFilter(len, slot, l.start) });
+      args.push("-i", path);
+      dub[dub.length - 1]!.idx = idx++;
+    }
+  }
   let musicIdx = -1;
   let logoIdx = -1;
   let silenceIdx = -1;
@@ -321,9 +354,18 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   // Audio: same spans as the video, voice normalised.
   const voiceNorm = (b.audio.cleanVoice ? `${CLEAN_VOICE},` : "") + `loudnorm=I=${b.audio.voiceLoudnessLufs}:TP=-1.5:LRA=11`;
   if (info.hasAudio) {
-    g.push(`[0:a]aresample=48000,aselect='${sel}',asetpts=N/SR/TB,${voiceNorm},aresample=48000[voice]`);
+    g.push(`[0:a]aresample=48000,aselect='${sel}',asetpts=N/SR/TB,${voiceNorm},aresample=48000[voice0]`);
   } else {
-    g.push(`[${silenceIdx}:a]anull[voice]`);
+    g.push(`[${silenceIdx}:a]anull[voice0]`);
+  }
+  if (dub.length) {
+    // The speaker's own voice stays only as a quiet background under the voice-over.
+    dub.forEach((d, i) => g.push(`[${d.idx}:a]${d.filter}[db${i}]`));
+    g.push(`${dub.map((_, i) => `[db${i}]`).join("")}amix=inputs=${dub.length}:duration=longest:normalize=0[dubs]`);
+    g.push(`[voice0]volume=${DUB_ORIGINAL_VOLUME}[vq]`);
+    g.push(`[vq][dubs]amix=inputs=2:duration=first:normalize=0[voice]`);
+  } else {
+    g.push(`[voice0]anull[voice]`);
   }
   if (useMusic) {
     const m = b.audio.music;

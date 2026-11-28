@@ -12,6 +12,7 @@ export class MediaEngine extends Container<Env> {
       CONTAINER_SECRET: env.INTERNAL_SECRET,
       STT_PROVIDER: env.STT_PROVIDER,
       STT_API_KEY: env.STT_API_KEY,
+      ...(env.OPENAI_API_KEY ? { OPENAI_API_KEY: env.OPENAI_API_KEY } : {}),
     };
   }
 

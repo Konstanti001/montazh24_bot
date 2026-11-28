@@ -115,6 +115,9 @@ export const ExtrasSchema = z.object({
   broll: z.boolean().default(false),
 });
 
+/** Ready-made voices (OpenAI text-to-speech), as in Firdaws. */
+export const VOICES = ["none", "onyx", "echo", "fable", "nova", "coral", "shimmer"] as const;
+
 /** Speech language and a second subtitle line with a translation. */
 export const SpeechSchema = z.object({
   /** Language of the speech; "auto" lets speech recognition detect it. */
@@ -122,6 +125,8 @@ export const SpeechSchema = z.object({
   translate: z.boolean().default(false),
   /** Language of the translation line; "auto": Russian goes to Arabic, Arabic and English go to Russian. */
   translateTo: z.enum(["auto", "ru", "ar", "en"]).default("auto"),
+  /** Voice-over of the translation with a ready-made voice; the speaker's own voice is turned down. */
+  voice: z.enum(VOICES).default("none"),
 });
 
 export const BrandbookSchema = z.object({
