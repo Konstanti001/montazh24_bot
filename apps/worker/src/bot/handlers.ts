@@ -1,9 +1,10 @@
-import { PRESETS, applyQuickEdit, getPreset, isQuickEdit, parseBrandbook } from "@montazher/shared";
+import { PRESETS, applyMotionEdit, applyQuickEdit, getPreset, isMotionEdit, isQuickEdit, parseBrandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { createProject, getJob, isAdmin, lastDoneJob, quota, upsertUser } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
-import { createJob, QuotaError, SourceGoneError } from "../lib/jobs.ts";
+import { createJob, jobTimeline, QuotaError, SourceGoneError } from "../lib/jobs.ts";
 import { editBrandbookWithText } from "../lib/llm.ts";
+import { editWithMotion } from "../lib/ai-director.ts";
 import { keys } from "../lib/r2.ts";
 import { escapeHtml, Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "../lib/telegram.ts";
 
@@ -131,6 +132,19 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
       if (!preset) return void tg.answerCallback(cq.id, "Стиль не найден");
       await createJob(env, { userId: cq.from.id, projectId: id, brandbook: preset.brandbook, chatId });
       await tg.answerCallback(cq.id, `Стиль «${preset.title}»`);
+    } else if (kind === "e" && isMotionEdit(arg) && arg !== "music_down") {
+      const job = await getJob(env, id);
+      if (!job || job.user_id !== cq.from.id) return void tg.answerCallback(cq.id);
+      if (arg === "motion_text") {
+        await tg.answerCallback(cq.id);
+        await tg.sendMessage(chatId, "Напишите, что поменять в графике, обычными словами. Например: «поменяй цифру на графике на 150%», «в списке второй пункт: Делегируйте рутину», «убери карточку с именем».");
+        return;
+      }
+      const brandbook = applyMotionEdit(parseBrandbook(JSON.parse(job.brandbook)), arg);
+      // New colours: the same plan is drawn again. More dynamics: a new, denser plan is made.
+      const motion = arg === "motion_colors" ? jobTimeline(job.motion) : null;
+      await createJob(env, { userId: cq.from.id, projectId: job.project_id, brandbook, chatId, edit: true, editKind: `кнопка: ${arg}`, motion });
+      await tg.answerCallback(cq.id, arg === "motion_colors" ? "Меняю цвета…" : "Добавляю динамики…");
     } else if (kind === "e" && isQuickEdit(arg)) {
       const job = await getJob(env, id);
       if (!job || job.user_id !== cq.from.id) return void tg.answerCallback(cq.id);
@@ -162,8 +176,14 @@ async function onTextEdit(env: Env, msg: TgMessage) {
     return;
   }
   try {
-    const brandbook = await editBrandbookWithText(env, parseBrandbook(JSON.parse(last.brandbook)), msg.text!);
-    await createJob(env, { userId: msg.from!.id, projectId: last.project_id, brandbook, chatId: msg.chat.id, edit: true, editKind: `словами: ${msg.text!.slice(0, 200)}` });
+    const current = parseBrandbook(JSON.parse(last.brandbook));
+    const timeline = current.motion.enabled ? jobTimeline(last.motion) : null;
+    // A video with graphics: the edit may change the style and/or only the scenes it names.
+    const edited = timeline?.scenes.length
+      ? await editWithMotion(env, current, timeline, msg.text!)
+      : { brandbook: await editBrandbookWithText(env, current, msg.text!), timeline: undefined };
+    await createJob(env, { userId: msg.from!.id, projectId: last.project_id, brandbook: edited.brandbook, chatId: msg.chat.id, edit: true,
+      editKind: `словами: ${msg.text!.slice(0, 200)}`, ...(edited.timeline !== undefined ? { motion: edited.timeline } : {}) });
   } catch (e) {
     if (e instanceof QuotaError) await tg.sendMessage(msg.chat.id, NO_QUOTA);
     else if (e instanceof SourceGoneError) await tg.sendMessage(msg.chat.id, SOURCE_GONE);

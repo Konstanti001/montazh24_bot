@@ -1,10 +1,11 @@
 import { getContainer } from "@cloudflare/containers";
-import { defaultTarget, guessLang, phraseRanges, QUICK_EDITS, frameSize, parseBrandbook, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
+import { cleanTimeline, defaultTarget, guessLang, MOTION_EDITS, phraseRanges, QUICK_EDITS, frameSize, parseBrandbook, timelineFits, type MotionTimeline, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
 import { logEvent } from "./events.ts";
 import { findBroll, isPixabayVideoUrl } from "./broll.ts";
+import { directMotion } from "./ai-director.ts";
 import { pickEmoji, translateLines } from "./llm.ts";
 import { keys, presign } from "./r2.ts";
 import { escapeHtml, Telegram, TG_UPLOAD_LIMIT, type InlineKeyboard } from "./telegram.ts";
@@ -27,7 +28,11 @@ const STATUS_TEXT: Record<string, string> = {
  */
 export async function createJob(
   env: Env,
-  opts: { userId: number; projectId: string; brandbook: Brandbook; chatId?: number; edit?: boolean; editKind?: string },
+  opts: {
+    userId: number; projectId: string; brandbook: Brandbook; chatId?: number; edit?: boolean; editKind?: string;
+    /** Motion timeline to draw (an edited one); null = plan a new one; left out = reuse the project's last one if it fits. */
+    motion?: MotionTimeline | null;
+  },
 ): Promise<string> {
   const project = await getProject(env, opts.projectId);
   if (!project || project.user_id !== opts.userId) throw new Error("project not found");
@@ -41,6 +46,10 @@ export async function createJob(
     throw new QuotaError("Лимит роликов закончился");
   }
 
+  const motion = opts.brandbook.motion.enabled
+    ? opts.motion !== undefined ? opts.motion : await lastTimeline(env, project.id, opts.brandbook)
+    : null;
+
   const jobId = crypto.randomUUID();
   const now = Date.now();
   let statusMessageId: number | null = null;
@@ -49,10 +58,10 @@ export async function createJob(
     statusMessageId = m?.message_id ?? null;
   }
   await env.DB.prepare(
-    `INSERT INTO jobs (id, project_id, user_id, chat_id, status, brandbook, paid_with, status_message_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)`,
+    `INSERT INTO jobs (id, project_id, user_id, chat_id, status, brandbook, paid_with, status_message_id, motion, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(jobId, project.id, opts.userId, opts.chatId ?? null, JSON.stringify(opts.brandbook), paidWith, statusMessageId, now, now)
+    .bind(jobId, project.id, opts.userId, opts.chatId ?? null, JSON.stringify(opts.brandbook), paidWith, statusMessageId, motion ? JSON.stringify(motion) : null, now, now)
     .run();
   await env.RENDER_QUEUE.send({ jobId });
   await logEvent(env, opts.userId, opts.edit ? "edit" : "render_start", {
@@ -61,6 +70,20 @@ export async function createJob(
     detail: { style: opts.brandbook.name, ...(opts.editKind ? { kind: opts.editKind } : {}) },
   });
   return jobId;
+}
+
+/** The newest timeline planned for this video, if it was made for the same density and brief (no new model call then). */
+async function lastTimeline(env: Env, projectId: string, b: Brandbook): Promise<MotionTimeline | null> {
+  const row = await env.DB.prepare(`SELECT motion FROM jobs WHERE project_id = ? AND motion IS NOT NULL ORDER BY created_at DESC LIMIT 1`)
+    .bind(projectId).first<{ motion: string }>();
+  const t = row ? jobTimeline(row.motion) : null;
+  return timelineFits(t, b.motion) ? t : null;
+}
+
+/** A job's stored timeline, checked again (storage is never trusted blindly). */
+export function jobTimeline(json: string | null): MotionTimeline | null {
+  if (!json) return null;
+  try { return cleanTimeline(JSON.parse(json)); } catch { return null; }
 }
 
 /** Queue consumer: hand one job to a media container. Throws to let the queue retry. */
@@ -113,6 +136,7 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
     words,
     emoji,
     broll,
+    motion: brandbook.motion.enabled ? jobTimeline(job.motion) ?? undefined : undefined,
     language: brandbook.speech.language === "auto" ? undefined : brandbook.speech.language,
     brandbook,
     callbackUrl: `${env.PUBLIC_URL}/internal/jobs/${job.id}/callback`,
@@ -152,6 +176,29 @@ export async function handleEmojiRequest(env: Env, jobId: string, token: string,
   }
   await env.BUCKET.put(key, JSON.stringify(emoji), { httpMetadata: { contentType: "application/json" } });
   return Response.json({ emoji });
+}
+
+/**
+ * The container asks for the motion graphics plan once it has the words. The plan is kept on the job in D1,
+ * so edits change only the scenes they name and render again without a new plan.
+ */
+export async function handleMotionRequest(env: Env, jobId: string, token: string, body: { words?: Word[] }): Promise<Response> {
+  if (!safeEqual(token, await callbackToken(env.INTERNAL_SECRET, jobId))) return new Response("forbidden", { status: 403 });
+  const job = await getJob(env, jobId);
+  if (!job) return new Response("not found", { status: 404 });
+  const kept = jobTimeline(job.motion);
+  if (kept) return Response.json({ motion: kept });
+  const brandbook = parseBrandbook(JSON.parse(job.brandbook));
+  const words = Array.isArray(body.words) ? body.words.slice(0, 5000) : [];
+  let motion: MotionTimeline;
+  try {
+    motion = await directMotion(env, words, brandbook);
+  } catch (e) {
+    console.error("motion plan failed", jobId, e); // the video is still made, just without graphics
+    return Response.json({ motion: { version: 1, density: brandbook.motion.density, brief: brandbook.motion.brief, scenes: [] } });
+  }
+  await env.DB.prepare(`UPDATE jobs SET motion = ? WHERE id = ?`).bind(JSON.stringify(motion), job.id).run();
+  return Response.json({ motion });
 }
 
 /** Target language for a translation: the chosen one, or the default pair for the detected speech language. */
@@ -255,9 +302,14 @@ export async function failJob(env: Env, job: JobRow, error: string): Promise<voi
   }
 }
 
-export function quickEditKeyboard(jobId: string): InlineKeyboard {
-  const ids = Object.keys(QUICK_EDITS) as (keyof typeof QUICK_EDITS)[];
+export function quickEditKeyboard(jobId: string, withMotion = false): InlineKeyboard {
+  // With graphics, "music quieter" is already in the graphics row.
+  const ids = (Object.keys(QUICK_EDITS) as (keyof typeof QUICK_EDITS)[]).filter((id) => !(withMotion && id === "music_down"));
   const rows: InlineKeyboard = [];
+  if (withMotion) {
+    const m = Object.keys(MOTION_EDITS) as (keyof typeof MOTION_EDITS)[];
+    for (let i = 0; i < m.length; i += 2) rows.push(m.slice(i, i + 2).map((id) => ({ text: MOTION_EDITS[id], callback_data: `e:${jobId}:${id}` })));
+  }
   for (let i = 0; i < ids.length; i += 2) {
     rows.push(ids.slice(i, i + 2).map((id) => ({ text: QUICK_EDITS[id], callback_data: `e:${jobId}:${id}` })));
   }
@@ -268,14 +320,19 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
   if (!job.chat_id || !job.output_key) return;
   const tg = Telegram.from(env);
   if (job.status_message_id) await tg.editMessage(job.chat_id, job.status_message_id, "✅ Готово!");
-  const caption = "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами.";
+  const brandbook = parseBrandbook(JSON.parse(job.brandbook));
+  const withMotion = brandbook.motion.enabled && Boolean(jobTimeline(job.motion)?.scenes.length);
+  const caption = withMotion
+    ? "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами, например: «поменяй цифру на графике на 150% и сделай фон синим»."
+    : "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами.";
+  const keyboard = quickEditKeyboard(job.id, withMotion);
   const obj = (job.output_bytes ?? 0) < TG_UPLOAD_LIMIT ? await env.BUCKET.get(job.output_key) : null;
   if (obj) {
     const blob = new Blob([await obj.arrayBuffer()], { type: "video/mp4" });
-    const { w, h } = frameSize(parseBrandbook(JSON.parse(job.brandbook)));
-    await tg.sendVideo(job.chat_id, blob, caption, quickEditKeyboard(job.id), { width: w, height: h, duration: job.duration_sec ?? undefined });
+    const { w, h } = frameSize(brandbook);
+    await tg.sendVideo(job.chat_id, blob, caption, keyboard, { width: w, height: h, duration: job.duration_sec ?? undefined });
   } else {
     const url = await presign(env, job.output_key, "GET", 7 * 24 * 3600);
-    await tg.sendMessage(job.chat_id, `${caption}\n\nФайл больше 50 МБ, поэтому вот ссылка (действует 7 дней):\n<a href="${escapeHtml(url)}">Скачать ролик</a>`, quickEditKeyboard(job.id));
+    await tg.sendMessage(job.chat_id, `${caption}\n\nФайл больше 50 МБ, поэтому вот ссылка (действует 7 дней):\n<a href="${escapeHtml(url)}">Скачать ролик</a>`, keyboard);
   }
 }

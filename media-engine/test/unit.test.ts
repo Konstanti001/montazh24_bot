@@ -137,3 +137,20 @@ test("voice-over: lines already voiced for this source are taken from the cache,
   assert.equal(String(await readFile(paths[1]!)), "mp3-b");
   assert.equal(paths[2], undefined);
 });
+
+test("motion scenes are placed on the cut video", async () => {
+  const { cleanTimeline } = await import("@montazher/shared");
+  const { placeScenes, toOutTime } = await import("../src/motion.ts");
+  const keep = [{ start: 0, end: 5 }, { start: 8, end: 20 }];
+  assert.equal(toOutTime(3, keep), 3);
+  assert.equal(toOutTime(6, keep), 5); // inside a removed pause: where the video goes on
+  assert.equal(toOutTime(10, keep), 7);
+  const t = cleanTimeline({ scenes: [
+    { id: "a", template: "kineticTitle", start: 2, end: 4, text: "Раз" },
+    { id: "b", template: "listReveal", start: 9, end: 14, items: [{ text: "один", at: 10 }, { text: "два" }] },
+    { id: "c", template: "kineticTitle", start: 19.5, end: 22, text: "В конце" }, // past the end of the video
+  ] });
+  const p = placeScenes(t, keep, 17);
+  assert.deepEqual(p.map((s) => [s.scene.id, s.t, s.dur]), [["a", 2, 2], ["b", 6, 5]]);
+  assert.deepEqual(p[1]!.itemTimes, [1, -1]);
+});

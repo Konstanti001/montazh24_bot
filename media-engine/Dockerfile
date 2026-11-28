@@ -1,8 +1,11 @@
 # Media engine for Cloudflare Containers: FFmpeg (libass, libx264, loudnorm) + Node.js
+# + Remotion (headless Chromium) for motion graphics templates.
 FROM node:22-bookworm-slim
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core ca-certificates python3 python3-venv curl fonts-noto-color-emoji fonts-hosny-amiri \
+    libnss3 libdbus-1-3 libatk1.0-0 libgbm1 libasound2 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 \
+    libatk-bridge2.0-0 libpango-1.0-0 libcairo2 libcups2 fonts-liberation \
  && rm -rf /var/lib/apt/lists/*
 
 # Person segmentation for background effects: MediaPipe selfie segmenter (Apache 2.0) on LiteRT, CPU only.
@@ -20,8 +23,14 @@ COPY packages/shared ./packages/shared
 COPY media-engine ./media-engine
 RUN npm install --omit=dev --workspace media-engine --include-workspace-root=false --no-audit --no-fund
 
+# Motion graphics: bundle the Remotion templates once and download Chrome Headless Shell for Remotion.
+ENV REMOTION_DISABLE_TELEMETRY=1
+RUN node media-engine/motion-templates/bundle.ts /app/motion-bundle \
+ && node -e 'require("@remotion/renderer").ensureBrowser().then(() => console.log("chrome ready"))' \
+ && chmod -R a+rX /app/node_modules /app/motion-bundle
+
 ENV PORT=8080 FONTS_DIR=/app/media-engine/fonts NODE_ENV=production SEG_PYTHON=/opt/seg/bin/python SEG_MODEL=/opt/seg/model/selfie_segmenter.tflite \
-    EMOJI_FONT=/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf
+    EMOJI_FONT=/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf MOTION_BUNDLE=/app/motion-bundle
 EXPOSE 8080
 USER node
 CMD ["node", "media-engine/src/server.ts"]

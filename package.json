@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "test": "npm run test -w @montazher/shared && npm run test -w media-engine && npm run test -w worker",
-    "typecheck": "tsc -p packages/shared && tsc -p media-engine && tsc -p apps/worker"
+    "typecheck": "tsc -p packages/shared && tsc -p media-engine && tsc -p media-engine/motion-templates && tsc -p apps/worker"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

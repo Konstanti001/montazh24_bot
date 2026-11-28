@@ -145,6 +145,28 @@
       </div>
 
       <div class="fx">
+        <label class="fxhead"><span>📊 Моушн-графика <small class="beta">проба</small></span><input id="motion" type="checkbox" class="switch" /></label>
+        <p class="muted">ИИ находит ключевые моменты речи и добавляет анимированные заголовки, цифры, графики, списки и сравнения «до / после».</p>
+        <div class="opts hidden" data-for="motion">
+          <label>Сколько графики
+            <select id="mDensity"><option value="min">Минимум: только главные акценты</option><option value="mid" selected>Средне: примерно каждые 5–7 секунд</option><option value="max">Максимум: динамичный сторителлинг</option></select>
+          </label>
+          <label>Готовые цвета
+            <select id="mPalette"><option value="">Свои цвета</option></select>
+          </label>
+          <div class="row">
+            <label>Основной <input id="mPrimary" type="color" value="#6c4dff" /></label>
+            <label>Акцент <input id="mAccent" type="color" value="#ffd23f" /></label>
+            <label>Фон <input id="mBg" type="color" value="#101018" /></label>
+          </div>
+          <label>Тезисы и цифры <small class="muted">(необязательно)</small>
+            <textarea id="mBrief" rows="3" maxlength="2000" placeholder="Вставьте пост, тезисы или цифры, которые нужно показать. Например: продажи выросли на 150%, 3 шага: найти боль, показать решение, дать простой шаг"></textarea>
+          </label>
+          <p class="muted">Монтаж станет дольше примерно на минуту. После готового ролика в боте появятся кнопки «Изменить цвета», «Поправить текст в графике» и «Больше динамики».</p>
+        </div>
+      </div>
+
+      <div class="fx">
         <label class="fxhead"><span>😀 Эмодзи к словам <small class="beta">проба</small></span><input id="emoji" type="checkbox" class="switch" /></label>
         <p class="muted">ИИ находит ключевые слова и ставит над субтитрами подходящий эмодзи.</p>
       </div>

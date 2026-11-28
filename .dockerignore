@@ -4,3 +4,5 @@ media-engine/test/out
 .wrangler
 .git
 media-engine/seg/*.tflite
+media-engine/test/out-motion-*
+media-engine/motion-templates/build

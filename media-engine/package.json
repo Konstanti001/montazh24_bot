@@ -9,6 +9,15 @@
     "e2e": "node test/e2e.ts"
   },
   "dependencies": {
-    "@montazher/shared": "*"
+    "@montazher/shared": "*",
+    "@remotion/bundler": "4.0.539",
+    "@remotion/renderer": "4.0.539",
+    "lucide-react": "1.8.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.539"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2"
   }
 }

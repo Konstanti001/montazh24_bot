@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MotionSettingsSchema } from "./motion.ts";
 
 /**
  * Brandbook = the editing style of a video, as strict JSON.
@@ -154,6 +155,8 @@ export const BrandbookSchema = z.object({
   look: LookSchema.default(LookSchema.parse({})),
   extras: ExtrasSchema.default(ExtrasSchema.parse({})),
   speech: SpeechSchema.default(SpeechSchema.parse({})),
+  /** Motion graphics over the video (cards, numbers, lists), drawn from ready-made templates. */
+  motion: MotionSettingsSchema.default(MotionSettingsSchema.parse({})),
 });
 
 export type Brandbook = z.infer<typeof BrandbookSchema>;

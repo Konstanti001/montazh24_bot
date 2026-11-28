@@ -1,4 +1,5 @@
 import { patchBrandbook, type Brandbook } from "./brandbook.ts";
+import { nextDensity, nextPalette } from "./motion.ts";
 
 /** One-tap edits offered as buttons under a finished video. */
 export const QUICK_EDITS = {
@@ -38,5 +39,40 @@ export function applyQuickEdit(b: Brandbook, id: QuickEditId): Brandbook {
       return patchBrandbook(b, { cuts: { removePauses: true, minPauseMs: clamp(b.cuts.minPauseMs - 150, 150, 3000), keepPaddingMs: clamp(b.cuts.keepPaddingMs - 30, 0, 500) } });
     case "pauses_less":
       return patchBrandbook(b, { cuts: { minPauseMs: clamp(b.cuts.minPauseMs + 250, 150, 3000), keepPaddingMs: clamp(b.cuts.keepPaddingMs + 50, 0, 500) } });
+  }
+}
+
+/** Buttons under a video with motion graphics. "motion_text" only asks the user to write the change. */
+export const MOTION_EDITS = {
+  motion_colors: "🎨 Изменить цвета",
+  motion_text: "📊 Поправить текст в графике",
+  music_down: "🔊 Тише музыка",
+  motion_more: "⚡ Больше динамики",
+} as const;
+
+export type MotionEditId = keyof typeof MOTION_EDITS;
+
+export function isMotionEdit(id: string): id is MotionEditId {
+  return Object.hasOwn(MOTION_EDITS, id);
+}
+
+/**
+ * Settings after a motion button. Colours change only the palette, so the same timeline is drawn again;
+ * "more dynamics" raises the density (a new timeline is made) and makes the camera livelier.
+ */
+export function applyMotionEdit(b: Brandbook, id: MotionEditId): Brandbook {
+  switch (id) {
+    case "motion_colors":
+      return patchBrandbook(b, { motion: { palette: nextPalette(b.motion.palette) } });
+    case "motion_text":
+      return b;
+    case "music_down":
+      return applyQuickEdit(b, "music_down");
+    case "motion_more":
+      return patchBrandbook(b, {
+        motion: { density: nextDensity(b.motion.density) },
+        cuts: { zoom: { mode: "punch", everySec: clamp(b.cuts.zoom.everySec - 1, 2, 20), to: Math.max(b.cuts.zoom.to, 1.08) } },
+        look: { transitions: b.look.transitions === "none" ? "zoom" : b.look.transitions },
+      });
   }
 }
