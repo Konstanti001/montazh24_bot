@@ -43,13 +43,16 @@ export class Telegram {
     return this.call("answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) }).catch(() => undefined);
   }
 
-  async sendVideo(chatId: number, video: Blob, caption: string, keyboard?: InlineKeyboard) {
+  /** Size and length let Telegram show the video in its real shape instead of a square with black bars. */
+  async sendVideo(chatId: number, video: Blob, caption: string, keyboard?: InlineKeyboard, meta: { width?: number; height?: number; duration?: number } = {}) {
     const form = new FormData();
     form.set("chat_id", String(chatId));
     form.set("video", video, "video.mp4");
     form.set("caption", caption);
     form.set("parse_mode", "HTML");
     form.set("supports_streaming", "true");
+    if (meta.width && meta.height) { form.set("width", String(meta.width)); form.set("height", String(meta.height)); }
+    if (meta.duration && meta.duration > 0) form.set("duration", String(Math.round(meta.duration)));
     if (keyboard) form.set("reply_markup", JSON.stringify({ inline_keyboard: keyboard }));
     return this.call("sendVideo", form);
   }

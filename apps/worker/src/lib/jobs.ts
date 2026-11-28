@@ -1,5 +1,5 @@
 import { getContainer } from "@cloudflare/containers";
-import { defaultTarget, guessLang, phraseRanges, QUICK_EDITS, parseBrandbook, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
+import { defaultTarget, guessLang, phraseRanges, QUICK_EDITS, frameSize, parseBrandbook, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
@@ -210,7 +210,7 @@ export async function handleCallback(env: Env, jobId: string, token: string, bod
     if (srcDur > 0 && srcDur < 24 * 3600) await env.DB.prepare(`UPDATE projects SET source_duration = ? WHERE id = ?`).bind(srcDur, job.project_id).run();
     await logEvent(env, job.user_id, "done", { projectId: job.project_id, jobId: job.id, detail: { durationSec: body.durationSec ?? null, bytes: body.outputBytes ?? null } });
     try {
-      await deliverResult(env, { ...job, output_key: keys.output(job.user_id, job.id), output_bytes: body.outputBytes ?? null });
+      await deliverResult(env, { ...job, output_key: keys.output(job.user_id, job.id), output_bytes: body.outputBytes ?? null, duration_sec: body.durationSec ?? job.duration_sec });
     } catch (e) {
       console.error("deliver failed", job.id, e); // the video stays available in the Mini App
     }
@@ -257,7 +257,8 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
   const obj = (job.output_bytes ?? 0) < TG_UPLOAD_LIMIT ? await env.BUCKET.get(job.output_key) : null;
   if (obj) {
     const blob = new Blob([await obj.arrayBuffer()], { type: "video/mp4" });
-    await tg.sendVideo(job.chat_id, blob, caption, quickEditKeyboard(job.id));
+    const { w, h } = frameSize(parseBrandbook(JSON.parse(job.brandbook)));
+    await tg.sendVideo(job.chat_id, blob, caption, quickEditKeyboard(job.id), { width: w, height: h, duration: job.duration_sec ?? undefined });
   } else {
     const url = await presign(env, job.output_key, "GET", 7 * 24 * 3600);
     await tg.sendMessage(job.chat_id, `${caption}\n\nФайл больше 50 МБ, поэтому вот ссылка (действует 7 дней):\n<a href="${escapeHtml(url)}">Скачать ролик</a>`, quickEditKeyboard(job.id));

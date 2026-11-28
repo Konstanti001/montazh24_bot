@@ -421,8 +421,8 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   }
   // In a loop the sound fades out at the end and in at the start, so the jump back is not heard as a click.
   g.push(b.loop && outDur > LOOP_SEC * 3
-    ? `[afin]afade=t=in:d=0.08,afade=t=out:st=${(outDur - 0.3).toFixed(3)}:d=0.3[aout]`
-    : `[afin]anull[aout]`);
+    ? `[afin]afade=t=in:d=0.08,afade=t=out:st=${(outDur - 0.3).toFixed(3)}:d=0.3,aformat=channel_layouts=stereo[aout]`
+    : `[afin]aformat=channel_layouts=stereo[aout]`);
 
   const graphPath = join(input.workDir, "graph.txt");
   await writeFile(graphPath, g.join(";\n"), "utf8");
@@ -434,7 +434,8 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-maxrate", "6M", "-bufsize", "12M",
     "-pix_fmt", "yuv420p", "-r", String(FPS), "-profile:v", "high", "-level:v", "4.1", "-g", String(FPS * 2),
     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
-    "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
+    // Always stereo AAC-LC: iPhone files can carry 4-channel or odd layouts that some players play silently.
+    "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k", "-ar", "48000", "-ac", "2",
     "-movflags", "+faststart",
     input.outputPath,
   );
