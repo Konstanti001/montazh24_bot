@@ -89,6 +89,7 @@ export const OverlaySchema = z.object({
 
 export const COLOR_LOOKS = ["none", "warm", "cool", "cinema", "vivid", "bw", "vintage"] as const;
 export const TRANSITIONS = ["none", "zoom", "flash"] as const;
+export const BACKGROUNDS = ["none", "blur", "color"] as const;
 
 export const LookSchema = z.object({
   /** Ready-made colour grade. */
@@ -97,6 +98,11 @@ export const LookSchema = z.object({
   autoLight: z.boolean().default(false),
   /** What happens where a pause was cut: a short zoom-in or a light flash. */
   transitions: z.enum(TRANSITIONS).default("none"),
+  /** Soften skin texture and add a little light. */
+  face: z.boolean().default(false),
+  /** Background behind the person: blurred or one colour (needs a person in frame). */
+  background: z.enum(BACKGROUNDS).default("none"),
+  backgroundColor: hexColor.default("#1E1E1E"),
 });
 
 export const BrandbookSchema = z.object({

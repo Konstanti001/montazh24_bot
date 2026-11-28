@@ -3,3 +3,4 @@ node_modules
 media-engine/test/out
 .wrangler
 .git
+media-engine/seg/*.tflite

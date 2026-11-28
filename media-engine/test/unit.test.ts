@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseBrandbook } from "@montazher/shared";
 import { assColor, assText, assTime, buildAss, groupWords } from "../src/ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr } from "../src/cuts.ts";
-import { COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, zoomExpr } from "../src/pipeline.ts";
+import { backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, zoomExpr } from "../src/pipeline.ts";
 import { spawnSync } from "node:child_process";
 
 test("ass helpers", () => {
@@ -71,4 +71,11 @@ test("every colour grade is a valid FFmpeg filter", { skip: spawnSync("ffmpeg", 
     const r = spawnSync("ffmpeg", ["-hide_banner", "-f", "lavfi", "-i", "testsrc2=s=64x64:d=0.2", "-vf", f, "-f", "null", "-"]);
     assert.equal(r.status, 0, `${name}: ${r.stderr}`);
   }
+});
+
+test("background: blur or a solid colour from the brandbook", () => {
+  assert.equal(backgroundFilter(parseBrandbook({})), null);
+  assert.match(backgroundFilter(parseBrandbook({ look: { background: "blur" } }))!, /^scale=270:480,boxblur/);
+  assert.equal(backgroundFilter(parseBrandbook({ look: { background: "color", backgroundColor: "#2B5CFF" } })), "lutrgb=r=43:g=92:b=255");
+  assert.throws(() => parseBrandbook({ look: { backgroundColor: "red;drawtext" } }));
 });
