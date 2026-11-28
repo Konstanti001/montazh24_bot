@@ -72,7 +72,7 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
     if (obj) words = (await obj.json()) as Word[];
   }
   const track = brandbook.audio.music.trackId;
-  const musicKey = track !== "none" ? keys.music(track) : null;
+  const musicKey = track === "none" ? null : track === "mine" ? keys.userMusic(job.user_id) : keys.music(track);
   const hasMusic = musicKey ? Boolean(await env.BUCKET.head(musicKey)) : false;
   const logoKey = keys.logo(job.user_id);
   const hasLogo = brandbook.overlay.logo.enabled ? Boolean(await env.BUCKET.head(logoKey)) : false;

@@ -67,6 +67,30 @@
     </section>
 
     <section>
+      <h2>3. Звук</h2>
+      <label class="check"><input id="useMusic" type="checkbox" /> 🎵 Своя музыка</label>
+      <div id="musicBox" class="hidden">
+        <div id="musicSaved" class="muted hidden"></div>
+        <label class="file small">
+          <input id="music" type="file" accept="audio/*" />
+          <span id="musicLabel">🎵 Выбрать трек (MP3, M4A)</span>
+        </label>
+        <audio id="musicPlayer" class="hidden" controls preload="metadata"></audio>
+        <div class="row">
+          <label>Начало, сек <input id="mStart" type="number" min="0" max="1200" step="0.5" value="0" /></label>
+          <label>Конец, сек <input id="mEnd" type="number" min="0" max="1200" step="0.5" value="0" /></label>
+        </div>
+        <div class="row">
+          <button id="mSetStart" class="secondary" type="button">⏮ Начало отсюда</button>
+          <button id="mSetEnd" class="secondary" type="button">⏭ Конец здесь</button>
+        </div>
+        <p class="muted">Включите трек, поставьте на паузу в нужном месте и нажмите кнопку. Конец 0 значит до конца трека по кругу. Под голосом музыка сама становится тише.</p>
+      </div>
+      <label class="check"><input id="cleanVoice" type="checkbox" /> 🎙 Улучшить звук голоса</label>
+      <p class="muted">Убирает гул, шипение и фоновый шум.</p>
+    </section>
+
+    <section>
       <button id="go" class="primary">🎬 Собрать ролик</button>
       <div id="progress" class="hidden"><div class="bar"><div id="bar"></div></div><div id="status" class="muted"></div></div>
       <a id="download" class="primary hidden" target="_blank">⬇️ Скачать ролик</a>

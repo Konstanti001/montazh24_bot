@@ -11,6 +11,12 @@ import { keys, presign } from "../lib/r2.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
+const MAX_MUSIC_BYTES = 50 * 1024 * 1024;
+const musicName = (n?: string) => (n ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 80) || "Мой трек";
+/** Names are stored URL-encoded, because storage metadata is safest in plain ASCII. */
+function readMusicName(v?: string) {
+  try { return musicName(v ? decodeURIComponent(v) : undefined); } catch { return musicName(); }
+}
 
 export const api = new Hono<Ctx>();
 
@@ -37,9 +43,15 @@ api.onError((e, c) => {
   return c.json({ error: "internal" }, 500);
 });
 
-api.get("/me", (c) => {
+api.get("/me", async (c) => {
   const u = c.get("user");
-  return c.json({ id: u.id, firstName: u.first_name, quota: quota(c.env, u), isAdmin: isAdmin(c.env, u.id) });
+  const music = await c.env.BUCKET.head(keys.userMusic(u.id));
+  return c.json({
+    id: u.id, firstName: u.first_name, quota: quota(c.env, u), isAdmin: isAdmin(c.env, u.id),
+    music: music
+      ? { name: readMusicName(music.customMetadata?.name), bytes: music.size, url: await presign(c.env, keys.userMusic(u.id), "GET", 3600) }
+      : null,
+  });
 });
 
 /** The Mini App reports a few steps about itself (for the admin's funnel). */
@@ -100,12 +112,32 @@ api.post("/uploads", async (c) => {
   return c.json({ projectId, uploadUrl: await presign(c.env, key, "PUT", 3600) });
 });
 
+/** The user's own music track: the app uploads it straight to storage. */
+api.post("/music", async (c) => {
+  const { size, name } = await c.req.json<{ size?: number; name?: string }>().catch(() => ({ size: undefined, name: undefined }));
+  if (!size || size <= 0 || size > MAX_MUSIC_BYTES) return c.json({ error: "music_too_big" }, 400);
+  return c.json({ uploadUrl: await presign(c.env, keys.userMusic(c.get("user").id), "PUT", 600), name: musicName(name) });
+});
+
+/** Called after the upload, to remember the track's name for the app and the bot. */
+api.post("/music/done", async (c) => {
+  const { name } = await c.req.json<{ name?: string }>().catch(() => ({ name: undefined }));
+  const key = keys.userMusic(c.get("user").id);
+  const obj = await c.env.BUCKET.get(key);
+  if (!obj) return c.json({ error: "not_uploaded" }, 409);
+  await c.env.BUCKET.put(key, obj.body, { httpMetadata: obj.httpMetadata, customMetadata: { name: encodeURIComponent(musicName(name)) } });
+  return c.json({ name: musicName(name), bytes: obj.size });
+});
+
 api.post("/logo", async (c) => c.json({ uploadUrl: await presign(c.env, keys.logo(c.get("user").id), "PUT", 600) }));
 
 /** Step 2: start the render with a preset, a saved brandbook, or a custom one. */
 api.post("/projects/:id/render", async (c) => {
   const user = c.get("user");
-  const body = await c.req.json<{ presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; useLogo?: boolean }>();
+  const body = await c.req.json<{
+    presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; useLogo?: boolean;
+    myMusic?: { startSec?: number; endSec?: number } | null; cleanVoice?: boolean;
+  }>();
   const projectId = c.req.param("id");
   const project = await c.env.DB.prepare(`SELECT source_key FROM projects WHERE id = ? AND user_id = ?`).bind(projectId, user.id).first<{ source_key: string }>();
   if (!project) return c.json({ error: "not_found" }, 404);
@@ -125,6 +157,10 @@ api.post("/projects/:id/render", async (c) => {
   }
   b = patchBrandbook(b, {
     overlay: { titleCard: { text: (body.titleText ?? "").slice(0, 80) }, logo: { enabled: Boolean(body.useLogo) } },
+    audio: {
+      cleanVoice: Boolean(body.cleanVoice),
+      ...(body.myMusic ? { music: { trackId: "mine", startSec: Number(body.myMusic.startSec) || 0, endSec: Number(body.myMusic.endSec) || 0 } } : {}),
+    },
   });
   const jobId = await createJob(c.env, { userId: user.id, projectId, brandbook: b, chatId: user.id });
   return c.json({ jobId });

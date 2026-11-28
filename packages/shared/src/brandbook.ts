@@ -8,7 +8,10 @@ import { z } from "zod";
  */
 
 export const FONTS = ["Montserrat ExtraBold", "Montserrat Black", "Russo One", "DejaVu Sans"] as const;
-export const MUSIC_TRACKS = ["none", "lofi-01", "upbeat-01", "cinematic-01", "corporate-01"] as const;
+/** "mine" = the track the user uploaded (one per user). */
+export const MUSIC_TRACKS = ["none", "lofi-01", "upbeat-01", "cinematic-01", "corporate-01", "mine"] as const;
+/** Longest music segment a user can pick, in seconds. */
+export const MAX_MUSIC_SEC = 1200;
 
 const hexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "color must look like #RRGGBB");
 
@@ -50,14 +53,21 @@ export const SubtitlesSchema = z.object({
 
 export const AudioSchema = z.object({
   voiceLoudnessLufs: z.number().min(-24).max(-9).default(-14),
+  /** Clean up the voice: cut rumble and hiss, reduce steady noise. */
+  cleanVoice: z.boolean().default(false),
   music: z
     .object({
       trackId: z.enum(MUSIC_TRACKS).default("none"),
       /** ducking: music dips under speech; fixed: constant level */
       mode: z.enum(["ducking", "fixed"]).default("ducking"),
       levelLufs: z.number().min(-40).max(-14).default(-26),
+      /** Music starts from this second of the track. */
+      startSec: z.number().min(0).max(MAX_MUSIC_SEC).default(0),
+      /** Music stops at this second of the track; 0 = play to the end and loop. */
+      endSec: z.number().min(0).max(MAX_MUSIC_SEC).default(0),
     })
-    .default({ trackId: "none", mode: "ducking", levelLufs: -26 }),
+    .refine((m) => m.endSec === 0 || m.endSec - m.startSec >= 1, { message: "music end must be at least 1 s after start", path: ["endSec"] })
+    .default({ trackId: "none", mode: "ducking", levelLufs: -26, startSec: 0, endSec: 0 }),
 });
 
 export const OverlaySchema = z.object({

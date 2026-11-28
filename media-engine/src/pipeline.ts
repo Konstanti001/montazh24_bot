@@ -50,6 +50,28 @@ const LOGO_POS: Record<Brandbook["overlay"]["logo"]["corner"], string> = {
   bottomRight: "x=W-w-48:y=H-h-160",
 };
 
+/** Voice cleanup: cut low rumble and very high hiss, then reduce steady background noise. */
+export const CLEAN_VOICE = "highpass=f=80,lowpass=f=14000,afftdn=nr=12:nf=-30:tn=1";
+
+type Music = Brandbook["audio"]["music"];
+
+/** Input options for the music file: start from startSec; play to endSec once, or loop the rest of the track. */
+export function musicInputArgs(m: Music): string[] {
+  const a: string[] = [];
+  const segment = m.endSec > m.startSec;
+  if (!segment) a.push("-stream_loop", "-1");
+  if (m.startSec > 0) a.push("-ss", m.startSec.toFixed(3));
+  if (segment) a.push("-t", (m.endSec - m.startSec).toFixed(3));
+  return a;
+}
+
+/** Soft start, and a fade-out where the music ends (end of the chosen part or end of the video). */
+export function musicFades(m: Music, outDur: number): string {
+  const end = m.endSec > m.startSec ? Math.min(m.endSec - m.startSec, outDur) : outDur;
+  const out = Math.min(1.5, end / 3);
+  return `afade=t=in:d=0.3,afade=t=out:st=${Math.max(0, end - out).toFixed(3)}:d=${out.toFixed(3)}`;
+}
+
 export async function render(input: RenderInput): Promise<RenderResult> {
   const b = input.brandbook;
   const info = await probe(input.sourcePath);
@@ -76,7 +98,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   }
   const useMusic = Boolean(input.musicPath) && b.audio.music.trackId !== "none";
   if (useMusic) {
-    args.push("-stream_loop", "-1", "-i", input.musicPath!);
+    args.push(...musicInputArgs(b.audio.music), "-i", input.musicPath!);
     musicIdx = idx++;
   }
   const useLogo = Boolean(input.logoPath) && b.overlay.logo.enabled;
@@ -108,7 +130,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   }
 
   // Audio: same spans as the video, voice normalised.
-  const voiceNorm = `loudnorm=I=${b.audio.voiceLoudnessLufs}:TP=-1.5:LRA=11`;
+  const voiceNorm = (b.audio.cleanVoice ? `${CLEAN_VOICE},` : "") + `loudnorm=I=${b.audio.voiceLoudnessLufs}:TP=-1.5:LRA=11`;
   if (info.hasAudio) {
     g.push(`[0:a]aresample=48000,aselect='${sel}',asetpts=N/SR/TB,${voiceNorm},aresample=48000[voice]`);
   } else {
@@ -116,7 +138,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   }
   if (useMusic) {
     const m = b.audio.music;
-    g.push(`[${musicIdx}:a]aresample=48000,atrim=0:${outDur.toFixed(3)},loudnorm=I=${m.levelLufs}:TP=-2:LRA=7,aresample=48000[mus]`);
+    g.push(`[${musicIdx}:a]aresample=48000,atrim=0:${outDur.toFixed(3)},loudnorm=I=${m.levelLufs}:TP=-2:LRA=7,aresample=48000,${musicFades(m, outDur)}[mus]`);
     if (m.mode === "ducking" && info.hasAudio) {
       g.push(`[voice]asplit=2[vmix][vkey]`);
       g.push(`[mus][vkey]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=500[mduck]`);

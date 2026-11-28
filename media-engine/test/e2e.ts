@@ -40,4 +40,11 @@ if (!(p.duration < 11 && p.duration > 8)) throw new Error(`pauses were not cut: 
 for (const s of [0.5, 3, 6]) {
   await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", String(s), "-i", join(out, "result.mp4"), "-frames:v", "1", "-vf", "scale=360:-1", join(out, `frame-${s}.png`)], "frame");
 }
+
+// Own track: only seconds 1–4 of it, voice cleanup on.
+const b2 = patchBrandbook(brandbook, { audio: { cleanVoice: true, music: { trackId: "mine", startSec: 1, endSec: 4 } } });
+const r2 = await render({ workDir: out, sourcePath: src, words, brandbook: b2, musicPath: music,
+  fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-mine.mp4") });
+const p2 = await probe(join(out, "result-mine.mp4"));
+if (Math.abs(p2.duration - r2.durationSec) > 0.3) throw new Error(`segment render has wrong length: ${p2.duration}`);
 console.log("E2E OK");
