@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { isEmojiKey, parseBrandbook, type BrollClip, type EmojiPick, type Phrase, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
 import { drawEmoji, extractSpeechAudio, render, segment } from "./pipeline.ts";
 import { sttFromEnv } from "./stt.ts";
+import { synthesizeLines } from "./tts.ts";
 
 const PORT = Number(process.env.PORT ?? 8080);
 const FONTS_DIR = process.env.FONTS_DIR ?? new URL("../fonts", import.meta.url).pathname;
@@ -93,6 +94,14 @@ async function processJob(job: RenderRequest): Promise<void> {
         console.error(`translation skipped for ${job.jobId}:`, e); // the video is still made with one line
       }
     }
+    let dubPaths: (string | undefined)[] | undefined;
+    if (translation && job.brandbook.speech.voice !== "none") {
+      try {
+        dubPaths = await synthesizeLines(dir, translation.phrases.map((p) => p.text), job.brandbook.speech.voice);
+      } catch (e) {
+        console.error(`voice-over skipped for ${job.jobId}:`, e); // the video keeps the speaker's own voice
+      }
+    }
     let broll: { start: number; path: string }[] | undefined;
     if (job.brandbook.extras.broll && words.length) {
       try {
@@ -109,7 +118,7 @@ async function processJob(job: RenderRequest): Promise<void> {
       }
     }
     const out = join(dir, "out.mp4");
-    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, emoji, broll, translation, fontsDir: FONTS_DIR, outputPath: out });
+    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, emoji, broll, translation, dubPaths, fontsDir: FONTS_DIR, outputPath: out });
 
     await cb({ status: "uploading" });
     const bytes = (await stat(out)).size;

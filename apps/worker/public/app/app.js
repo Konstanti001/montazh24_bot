@@ -203,6 +203,8 @@ function fillEffects(b) {
   $("translate").checked = Boolean(b.speech?.translate);
   $("speechLang").value = b.speech?.language || "ru";
   $("translateTo").value = b.speech?.translateTo || "auto";
+  $("voice").value = b.speech?.voice || "none";
+  syncVoice();
   syncOpts();
 }
 
@@ -219,7 +221,11 @@ function readLook() {
 
 /** Speech language matters even without translation: Arabic speech needs "ar" or "auto" to be recognised. */
 function readSpeech() {
-  return { language: $("speechLang").value, translate: $("translate").checked, translateTo: $("translateTo").value };
+  return { language: $("speechLang").value, translate: $("translate").checked, translateTo: $("translateTo").value, voice: $("voice").value };
+}
+
+function syncVoice() {
+  $("voiceHint").classList.toggle("hidden", $("voice").value === "none");
 }
 
 /** A switch that is on shows its settings; off hides them. */
@@ -231,6 +237,7 @@ function syncOpts() {
 function bindEffects() {
   for (const id of ["translate", "face", "onBg", "onColor", "autoLight", "onTrans", "cleanVoice", "useMusic"]) $(id).addEventListener("change", syncOpts);
   $("background").onchange = syncOpts;
+  $("voice").onchange = syncVoice;
 }
 
 // ---------- own music ----------
@@ -278,6 +285,8 @@ async function loadMe() {
     state.left = me.quota.unlimited ? Infinity : me.quota.total;
     $("adminLink").classList.toggle("hidden", !me.isAdmin);
     $("brollFx").classList.toggle("hidden", !me.broll);
+    $("voiceBox").classList.toggle("hidden", !me.voices);
+    if (!me.voices) { $("voice").value = "none"; syncVoice(); }
     if (me.music && !state.savedMusic) { state.savedMusic = me.music; showSavedMusic(); }
     $("quota").textContent = me.quota.unlimited ? "Доступно роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;
     $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "🎬 Собрать ролик";

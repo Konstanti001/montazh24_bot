@@ -26,6 +26,8 @@ export interface Env {
   ADMIN_IDS?: string;
   /** Pixabay API key for stock video inserts (optional; without it the inserts are off). */
   PIXABAY_API_KEY?: string;
+  /** OpenAI key for voice-over (text-to-speech). Optional; without it the voice choice is hidden. */
+  OPENAI_API_KEY?: string;
 }
 
 export interface RenderMessage {
