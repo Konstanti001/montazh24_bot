@@ -8,6 +8,7 @@ import { validateInitData } from "../lib/initData.ts";
 import { createJob, QuotaError, SourceGoneError } from "../lib/jobs.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
 import { keys, presign } from "../lib/r2.ts";
+import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
@@ -40,6 +41,7 @@ api.onError((e, c) => {
   if (e instanceof BrandbookError) return c.json({ error: "invalid_brandbook", detail: e.message }, 400);
   if (e instanceof QuotaError) return c.json({ error: "no_quota", detail: e.message }, 402);
   if (e instanceof SourceGoneError) return c.json({ error: "source_expired" }, 410);
+  if (e instanceof TextsError) return c.json({ error: e.code }, e.status);
   console.error(e);
   return c.json({ error: "internal" }, 500);
 });
@@ -184,6 +186,27 @@ api.post("/projects/:id/render", async (c) => {
   const jobId = await createJob(c.env, { userId: user.id, projectId, brandbook: b, chatId: user.id,
     ...(body.rerender ? { edit: true, editKind: "пересборка в приложении" } : {}) });
   return c.json({ jobId });
+});
+
+/** The video's transcript and translation, line by line, for the text editor. */
+api.get("/projects/:id/texts", async (c) => c.json(await getTexts(c.env, c.get("user").id, c.req.param("id"), c.req.query("to"))));
+
+/** Save the corrected transcript (and translation). Timing of the words is kept; nothing is paid for. */
+api.put("/projects/:id/texts", async (c) => {
+  const body = await c.req.json<{ to?: string; count?: number; texts?: unknown; tr?: unknown }>().catch(() => ({}));
+  return c.json(await saveTexts(c.env, c.get("user").id, c.req.param("id"), body));
+});
+
+/** Translate the saved (corrected) transcript again: one model call. */
+api.post("/projects/:id/translate", async (c) => {
+  const { to } = await c.req.json<{ to?: string }>().catch(() => ({ to: undefined }));
+  try {
+    return c.json(await retranslate(c.env, c.get("user").id, c.req.param("id"), to));
+  } catch (e) {
+    if (e instanceof TextsError) throw e;
+    console.error("retranslate failed", e);
+    return c.json({ error: "translate_failed" }, 502);
+  }
 });
 
 /** Subtitle switch, place and size from the app, clamped to the brandbook ranges. */
