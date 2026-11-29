@@ -1,5 +1,6 @@
 import type { Brandbook } from "./brandbook.ts";
 import type { EmojiPick } from "./emoji.ts";
+import type { MotionTimeline } from "./motion.ts";
 
 export type JobStatus = "queued" | "starting" | "transcribing" | "rendering" | "uploading" | "done" | "error";
 
@@ -33,6 +34,8 @@ export interface RenderRequest {
   emoji?: EmojiPick[];
   /** Stock video inserts already chosen for this source. */
   broll?: BrollClip[];
+  /** Motion graphics timeline already made (or edited) for this video; without it the container asks the Worker. */
+  motion?: MotionTimeline;
   language?: string; // e.g. "ru"
   brandbook: Brandbook;
   callbackUrl: string;

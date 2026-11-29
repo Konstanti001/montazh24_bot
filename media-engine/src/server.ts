@@ -2,8 +2,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isEmojiKey, parseBrandbook, type BrollClip, type EmojiPick, type Phrase, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
-import { drawEmoji, extractSpeechAudio, makeWorkingCopy, render, segment } from "./pipeline.ts";
+import { cleanTimeline, isEmojiKey, parseBrandbook, type MotionTimeline, type BrollClip, type EmojiPick, type Phrase, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
+import { computeKeep, drawEmoji, extractSpeechAudio, makeWorkingCopy, render, segment } from "./pipeline.ts";
+import { placeScenes, renderMotion, type MotionClip } from "./motion.ts";
+import { totalLength } from "./cuts.ts";
 import { sttFromEnv } from "./stt.ts";
 import { synthesizeLines } from "./tts.ts";
 
@@ -43,7 +45,7 @@ function validateRequest(r: RenderRequest): RenderRequest {
     if (r[k] !== undefined && (typeof r[k] !== "string" || !r[k]!.startsWith("https://"))) throw new Error(`bad ${k}`);
   }
   if (r.sourceUploadUrl !== undefined && (typeof r.sourceUploadUrl !== "string" || !r.sourceUploadUrl.startsWith("https://"))) throw new Error("bad sourceUploadUrl");
-  return { ...r, brandbook: parseBrandbook(r.brandbook) };
+  return { ...r, brandbook: parseBrandbook(r.brandbook), motion: r.motion ? cleanTimeline(r.motion) : undefined };
 }
 
 async function processJob(job: RenderRequest): Promise<void> {
@@ -145,8 +147,23 @@ async function processJob(job: RenderRequest): Promise<void> {
         broll = undefined;
       }
     }
+    // Motion graphics (trial): planned by the Worker, drawn here. Any failure leaves the video without graphics.
+    const keep = await computeKeep(src, job.brandbook);
+    let motion: MotionClip[] | undefined;
+    if (job.brandbook.motion.enabled && words.length) {
+      try {
+        const timeline = job.motion ?? (await askMotion(job, words));
+        const placed = placeScenes(timeline, keep, totalLength(keep));
+        const t0 = Date.now();
+        motion = await renderMotion(dir, placed, job.brandbook);
+        console.log(`motion: ${motion.length} scenes drawn in ${Date.now() - t0} ms for ${job.jobId}`);
+      } catch (e) {
+        console.error(`motion skipped for ${job.jobId}:`, e);
+        motion = undefined;
+      }
+    }
     const out = join(dir, "out.mp4");
-    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, emoji, broll, translation, dubPaths, fontsDir: FONTS_DIR, outputPath: out });
+    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, emoji, broll, translation, dubPaths, keep, motion, fontsDir: FONTS_DIR, outputPath: out });
 
     await cb({ status: "uploading" });
     const bytes = (await stat(out)).size;
@@ -179,6 +196,18 @@ const isBrollClip = (c: unknown): c is BrollClip => {
   if (!Number.isFinite((c as BrollClip)?.start) || typeof u !== "string") return false;
   try { const h = new URL(u); return h.protocol === "https:" && (h.hostname === "cdn.pixabay.com" || h.hostname.endsWith(".pixabay.com")); } catch { return false; }
 };
+
+/** Ask the Worker for the motion graphics plan (it calls the AI director once and keeps the plan on the job). */
+async function askMotion(job: RenderRequest, words: Word[]): Promise<MotionTimeline> {
+  const res = await fetch(job.callbackUrl.replace(/\/callback$/, "/motion"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Callback-Token": job.callbackToken },
+    body: JSON.stringify({ words }),
+    signal: AbortSignal.timeout(240_000),
+  });
+  if (!res.ok) throw new Error(`motion ${res.status}`);
+  return cleanTimeline(((await res.json()) as { motion?: unknown }).motion);
+}
 
 /** Ask the Worker for the translation line (it calls the model once per video and language). */
 async function askTranslation(job: RenderRequest, words: Word[]): Promise<{ to: string; phrases: Phrase[] }> {

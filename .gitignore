@@ -5,3 +5,5 @@ dist/
 media-engine/test/out/
 *.log
 media-engine/seg/*.tflite
+media-engine/test/out-motion-*/
+media-engine/motion-templates/build/

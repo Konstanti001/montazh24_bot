@@ -5,7 +5,7 @@ import { api } from "./api/routes.ts";
 import { handleUpdate } from "./bot/handlers.ts";
 import { safeEqual } from "./lib/crypto.ts";
 import { deleteOldSources, getJob } from "./lib/db.ts";
-import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest } from "./lib/jobs.ts";
+import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest, handleMotionRequest } from "./lib/jobs.ts";
 
 export { MediaEngine } from "./container.ts";
 
@@ -35,6 +35,11 @@ app.post("/internal/jobs/:id/emoji", async (c) =>
 
 app.post("/internal/jobs/:id/broll", async (c) =>
   handleBrollRequest(c.env, c.req.param("id"), c.req.header("X-Callback-Token") ?? "", await c.req.json<{ words?: Word[] }>()),
+);
+
+// The container asks for the motion graphics plan.
+app.post("/internal/jobs/:id/motion", async (c) =>
+  handleMotionRequest(c.env, c.req.param("id"), c.req.header("X-Callback-Token") ?? "", await c.req.json<{ words?: Word[] }>()),
 );
 
 app.post("/internal/jobs/:id/translate", async (c) =>

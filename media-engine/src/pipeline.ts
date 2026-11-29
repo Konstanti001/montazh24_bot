@@ -4,6 +4,7 @@ import { EMOJI, frameSize, isEmojiKey, type Brandbook, type Phrase, type Word } 
 import { buildAss, type TranslationLine } from "./ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
+import type { MotionClip } from "./motion.ts";
 
 export const FPS = 30;
 
@@ -24,6 +25,10 @@ export interface RenderInput {
   dubPaths?: (string | undefined)[];
   /** Stock video inserts: source-timeline start and a downloaded clip. */
   broll?: { start: number; path: string }[];
+  /** Parts of the source to keep, when already worked out (motion graphics need them before the render). */
+  keep?: Span[];
+  /** Motion graphics: transparent frames drawn by Remotion, laid over the video. */
+  motion?: MotionClip[];
   fontsDir: string;
   outputPath: string;
 }
@@ -276,15 +281,21 @@ export function musicFades(m: Music, outDur: number): string {
   return `afade=t=in:d=0.3,afade=t=out:st=${Math.max(0, end - out).toFixed(3)}:d=${out.toFixed(3)}`;
 }
 
+/** The parts of the source that stay in the video (pauses removed when that is on). */
+export async function computeKeep(sourcePath: string, b: Brandbook): Promise<Span[]> {
+  const info = await probe(sourcePath);
+  return b.cuts.removePauses && info.hasAudio
+    ? keepSegments(await detectSilences(sourcePath, b, info.duration), info.duration, b.cuts.keepPaddingMs / 1000)
+    : [{ start: 0, end: info.duration }];
+}
+
 export async function render(input: RenderInput): Promise<RenderResult> {
   const b = input.brandbook;
   const info = await probe(input.sourcePath);
   if (!info.hasVideo) throw new Error("В файле нет видео");
   if (info.duration <= 0) throw new Error("Не удалось определить длину видео");
 
-  const keep = b.cuts.removePauses && info.hasAudio
-    ? keepSegments(await detectSilences(input.sourcePath, b, info.duration), info.duration, b.cuts.keepPaddingMs / 1000)
-    : [{ start: 0, end: info.duration }];
+  const keep = input.keep ?? (await computeKeep(input.sourcePath, b));
   const outDur = totalLength(keep);
   const words = remapWords(input.words, keep);
 
@@ -350,6 +361,15 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     emojiIdx.push(idx++);
   }
 
+  // Motion graphics: each scene is a PNG sequence with transparency.
+  const motion = (input.motion ?? []).filter((m) => m.t < outDur);
+  const motionIdx: number[] = [];
+  for (const m of motion) {
+    // Full-screen frames may be saved without alpha: keep the graph as it is instead of rebuilding it mid-video.
+    args.push("-reinit_filter", "0", "-thread_queue_size", "64", "-framerate", String(FPS), "-start_number", "0", "-i", m.pattern);
+    motionIdx.push(idx++);
+  }
+
   const sel = selectExpr(keep);
   const sdr = toSdr(info.transfer);
   const g: string[] = [];
@@ -398,6 +418,12 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     g.push(`[${vlast}][em${i}]overlay=x=(W-w)/2:y=${ey}:enable='between(t,${t},${(e.t + show).toFixed(3)})'[ve${i}]`);
     vlast = `ve${i}`;
   });
+  motion.forEach((m, i) => {
+    const t = m.t.toFixed(3);
+    g.push(`[${motionIdx[i]}:v]format=rgba,setpts=PTS-STARTPTS+${t}/TB[mo${i}]`);
+    g.push(`[${vlast}][mo${i}]overlay=0:0:eof_action=pass:enable='between(t,${t},${(m.t + m.dur).toFixed(3)})'[vm${i}]`);
+    vlast = `vm${i}`;
+  });
   g.push(`[${vlast}]null[v2]`);
   if (useLogo) {
     const l = b.overlay.logo;
@@ -438,7 +464,8 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   } else {
     g.push(`[voice]anull[amain]`);
   }
-  const sfx = b.extras.sfx ? sfxFilters([...cuts.map((t) => ({ t, kind: "whoosh" as const })), ...emojiEvents.map((e) => ({ t: e.t, kind: "pop" as const }))]) : [];
+  const sfx = b.extras.sfx ? sfxFilters([...cuts.map((t) => ({ t, kind: "whoosh" as const })), ...emojiEvents.map((e) => ({ t: e.t, kind: "pop" as const })),
+    ...motion.map((m) => ({ t: m.t, kind: "whoosh" as const }))]) : [];
   if (sfx.length) {
     g.push(...sfx);
     g.push(`[amain][sfx]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[afin]`);

@@ -109,7 +109,7 @@ function bindTune() {
   $("saveStyle").onclick = async () => {
     const name = $("t_name").value.trim() || "Мой стиль";
     try {
-      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked }, speech: readSpeech(), loop: $("loop").checked, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
+      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked }, speech: readSpeech(), motion: { ...readMotion(), brief: "" }, loop: $("loop").checked, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
       state.saved.unshift({ id: r.id, name, brandbook: r.brandbook });
       state.selected = `s:${r.id}`; state.brandbook = r.brandbook;
       renderCards(); toast("Стиль сохранён");
@@ -182,7 +182,7 @@ async function go() {
     }
     const body = { titleText: $("title").value, format: state.format, loop: $("loop").checked, rerender: Boolean(state.reuse), useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
       look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked },
-      speech: readSpeech() };
+      speech: readSpeech(), motion: readMotion() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
@@ -233,6 +233,12 @@ function fillEffects(b) {
   $("sfx").checked = Boolean(b.extras?.sfx);
   $("broll").checked = Boolean(b.extras?.broll);
   $("loop").checked = Boolean(b.loop);
+  const m = b.motion || {};
+  $("motion").checked = Boolean(m.enabled);
+  $("mDensity").value = m.density || "mid";
+  if (m.palette) { $("mPrimary").value = m.palette.primary.toLowerCase(); $("mAccent").value = m.palette.accent.toLowerCase(); $("mBg").value = m.palette.background.toLowerCase(); }
+  $("mBrief").value = m.brief || "";
+  syncPalettePick();
   $("translate").checked = Boolean(b.speech?.translate);
   $("speechLang").value = b.speech?.language || "ru";
   $("translateTo").value = b.speech?.translateTo || "auto";
@@ -252,6 +258,35 @@ function readLook() {
   };
 }
 
+/** Ready palettes for motion graphics (same as on the server). */
+const PALETTES = [
+  { id: "violet", title: "Фиолетовая", p: { primary: "#6C4DFF", accent: "#FFD23F", background: "#101018", text: "#FFFFFF" } },
+  { id: "blue", title: "Синяя деловая", p: { primary: "#1E5BFF", accent: "#4FC3F7", background: "#0B1530", text: "#FFFFFF" } },
+  { id: "red", title: "Красная", p: { primary: "#E53935", accent: "#FFE600", background: "#140808", text: "#FFFFFF" } },
+  { id: "green", title: "Зелёная", p: { primary: "#00A86B", accent: "#C6FF00", background: "#06140E", text: "#FFFFFF" } },
+  { id: "light", title: "Светлая", p: { primary: "#111111", accent: "#FF6B00", background: "#F5F3EE", text: "#111111" } },
+];
+
+/** Text is dark on a light background and white otherwise. */
+function textOn(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150 ? "#111111" : "#FFFFFF";
+}
+
+function readMotion() {
+  const background = $("mBg").value.toUpperCase();
+  return {
+    enabled: $("motion").checked, density: $("mDensity").value, brief: $("mBrief").value.trim().slice(0, 2000),
+    palette: { primary: $("mPrimary").value.toUpperCase(), accent: $("mAccent").value.toUpperCase(), background, text: textOn(background) },
+  };
+}
+
+function syncPalettePick() {
+  const cur = readMotion().palette;
+  const hit = PALETTES.find((x) => x.p.primary === cur.primary && x.p.accent === cur.accent && x.p.background === cur.background);
+  $("mPalette").value = hit ? hit.id : "";
+}
+
 /** Speech language matters even without translation: Arabic speech needs "ar" or "auto" to be recognised. */
 function readSpeech() {
   return { language: $("speechLang").value, translate: $("translate").checked, translateTo: $("translateTo").value, voice: $("voice").value };
@@ -268,7 +303,14 @@ function syncOpts() {
 }
 
 function bindEffects() {
-  for (const id of ["translate", "face", "onBg", "onColor", "autoLight", "onTrans", "cleanVoice", "useMusic"]) $(id).addEventListener("change", syncOpts);
+  for (const x of PALETTES) { const o = document.createElement("option"); o.value = x.id; o.textContent = x.title; $("mPalette").append(o); }
+  $("mPalette").onchange = () => {
+    const x = PALETTES.find((p) => p.id === $("mPalette").value);
+    if (x) { $("mPrimary").value = x.p.primary.toLowerCase(); $("mAccent").value = x.p.accent.toLowerCase(); $("mBg").value = x.p.background.toLowerCase(); }
+  };
+  for (const id of ["mPrimary", "mAccent", "mBg"]) $(id).addEventListener("input", syncPalettePick);
+  syncPalettePick();
+  for (const id of ["motion", "translate", "face", "onBg", "onColor", "autoLight", "onTrans", "cleanVoice", "useMusic"]) $(id).addEventListener("change", syncOpts);
   $("background").onchange = syncOpts;
   $("voice").onchange = syncVoice;
 }

@@ -31,6 +31,8 @@ export interface JobRow {
   duration_sec: number | null;
   error: string | null;
   status_message_id: number | null;
+  /** Motion graphics timeline (JSON) of this video, once it is planned. */
+  motion: string | null;
   created_at: number;
   updated_at: number;
 }

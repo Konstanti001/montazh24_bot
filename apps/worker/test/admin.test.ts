@@ -149,3 +149,28 @@ test("translation answers must keep one line per phrase", () => {
   assert.equal(cleanTranslation('[1, 2]', 2), null);
   assert.equal(cleanTranslation("нет", 1), null);
 });
+
+test("AI director: word numbers become a checked timeline", async () => {
+  const { draftToTimeline, applyMotionEditReply } = await import("../src/lib/ai-director.ts");
+  const { parseBrandbook, cleanTimeline } = await import("@montazher/shared");
+  const words = Array.from({ length: 40 }, (_, i) => ({ w: `w${i}`, start: i * 0.5, end: i * 0.5 + 0.4 }));
+  const b = parseBrandbook({ motion: { enabled: true, density: "max" } });
+  const reply = 'Here: {"scenes":[' +
+    '{"template":"statCounter","from":6,"to":12,"value":150,"suffix":"%","label":"рост"},' +
+    '{"template":"listReveal","from":14,"to":24,"items":[{"text":"раз","i":16},{"text":"два","i":20}]},' +
+    '{"template":"kineticTitle","from":0,"to":3,"text":"too early"},' +
+    '{"template":"bogus","from":30,"to":33}]}';
+  const t = draftToTimeline(reply, words, b);
+  assert.deepEqual(t.scenes.map((s) => s.template), ["statCounter", "listReveal"]);
+  assert.equal(t.scenes[0]!.start, 2.9);
+  const list = t.scenes[1]!;
+  assert.ok(list.template === "listReveal" && list.items[0]!.at === 8);
+  assert.equal(t.density, "max");
+  assert.equal(draftToTimeline("not json", words, b).scenes.length, 0);
+
+  const edited = applyMotionEditReply('{"brandbook":{"motion":{"palette":{"background":"#1E5BFF"}}},"scenes":[{"id":"s1","value":200}]}', b, cleanTimeline(t));
+  assert.equal(edited.brandbook.motion.palette.background, "#1E5BFF");
+  assert.ok(edited.timeline && edited.timeline.scenes[0]!.template === "statCounter" && edited.timeline.scenes[0]!.value === 200);
+  const denser = applyMotionEditReply('{"brandbook":{"motion":{"density":"min"}},"scenes":[]}', b, cleanTimeline(t));
+  assert.equal(denser.timeline, null); // a new density needs a new plan
+});

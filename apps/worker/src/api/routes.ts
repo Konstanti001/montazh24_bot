@@ -141,6 +141,7 @@ api.post("/projects/:id/render", async (c) => {
     extras?: { emoji?: boolean; sfx?: boolean; broll?: boolean };
     speech?: { language?: string; translate?: boolean; translateTo?: string; voice?: string };
     look?: { color?: string; autoLight?: boolean; transitions?: string; face?: boolean; background?: string; backgroundColor?: string };
+    motion?: { enabled?: boolean; density?: string; palette?: { primary?: string; accent?: string; background?: string; text?: string }; brief?: string };
   }>();
   const projectId = c.req.param("id");
   const project = await c.env.DB.prepare(`SELECT source_key, source_deleted FROM projects WHERE id = ? AND user_id = ?`).bind(projectId, user.id).first<{ source_key: string; source_deleted: number }>();
@@ -172,6 +173,8 @@ api.post("/projects/:id/render", async (c) => {
       face: Boolean(body.look.face), background: body.look.background, backgroundColor: body.look.backgroundColor } } : {}),
     ...(body.speech ? { speech: { language: body.speech.language, translate: Boolean(body.speech.translate), translateTo: body.speech.translateTo,
       voice: c.env.OPENAI_API_KEY && body.speech.translate ? body.speech.voice : "none" } } : {}),
+    ...(body.motion ? { motion: { enabled: Boolean(body.motion.enabled), density: body.motion.density, brief: String(body.motion.brief ?? "").slice(0, 2000),
+      ...(body.motion.palette ? { palette: body.motion.palette } : {}) } } : {}),
     ...(body.extras ? { extras: { emoji: Boolean(body.extras.emoji), sfx: Boolean(body.extras.sfx), broll: Boolean(body.extras.broll) && Boolean(c.env.PIXABAY_API_KEY) } } : {}),
   });
   const jobId = await createJob(c.env, { userId: user.id, projectId, brandbook: b, chatId: user.id,
