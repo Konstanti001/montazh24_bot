@@ -537,6 +537,9 @@ async function openTexts(j, to) {
     tx.job = j;
     showTexts(d);
     $("texts").classList.remove("hidden");
+    $("texts").scrollTop = 0;
+    document.body.classList.add("noscroll");
+    tg?.BackButton?.show();
     hideBusy();
   } catch (e) { hideBusy(); toast(e.message); }
 }
@@ -575,13 +578,23 @@ async function saveTexts() {
   return d;
 }
 
-function closeTexts() { $("texts").classList.add("hidden"); tx.job = null; tx.data = null; }
+function closeTexts() {
+  $("texts").classList.add("hidden");
+  document.body.classList.remove("noscroll");
+  tg?.BackButton?.hide();
+  tx.job = null; tx.data = null;
+}
+
+/** "Back": leave the editor (asks first when there are unsaved fixes). */
+async function backFromTexts() {
+  if (!tx.job) return;
+  if (tx.dirty && !(await confirmBox("Выйти без сохранения? Исправления пропадут."))) return;
+  closeTexts();
+}
 
 function bindTexts() {
-  $("txClose").onclick = async () => {
-    if (tx.dirty && !(await confirmBox("Закрыть без сохранения? Исправления пропадут."))) return;
-    closeTexts();
-  };
+  $("txBack").onclick = backFromTexts;
+  tg?.BackButton?.onClick(backFromTexts); // Telegram's own "back" arrow at the top of the app
   $("txSave").onclick = async () => {
     showBusy("Сохраняю текст…");
     try { await saveTexts(); busyDone("✅ Сохранено. При пересборке ролик возьмёт этот текст."); }
