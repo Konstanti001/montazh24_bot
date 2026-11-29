@@ -25,7 +25,6 @@
       </details>
       <details id="tune">
         <summary>⚙️ Тонкие настройки</summary>
-        <label>Размер субтитров <input id="t_size" type="range" min="36" max="140" /></label>
         <label>Слов на экране
           <select id="t_words"><option>1</option><option>2</option><option>3</option><option>4</option></select>
         </label>
@@ -33,7 +32,6 @@
           <label>Цвет текста <input id="t_color" type="color" /></label>
           <label>Цвет активного слова <input id="t_active" type="color" /></label>
         </div>
-        <label>Положение субтитров (выше / ниже) <input id="t_pos" type="range" min="0.1" max="0.95" step="0.01" /></label>
         <label>Наезды камеры
           <select id="t_zoom"><option value="none">Без наездов</option><option value="punch">Резкие</option><option value="push">Плавные</option></select>
         </label>
@@ -81,7 +79,21 @@
 
       <div class="fx">
         <label class="fxhead"><span>💬 Субтитры</span><input id="subsOn" type="checkbox" class="switch" /></label>
-        <p class="muted">Текст речи внизу кадра. Можно выключить и оставить только моушн-графику, эмодзи и музыку.</p>
+        <p class="muted">Текст речи в кадре. Можно выключить и оставить только моушн-графику, эмодзи и музыку.</p>
+        <div class="opts hidden" data-for="subsOn">
+          <label>Где субтитры
+            <select id="subPlace">
+              <option value="0.22">Вверху</option>
+              <option value="0.5">По центру</option>
+              <option value="0.72">Ниже центра</option>
+              <option value="0.86">Внизу</option>
+              <option value="custom">Своё место</option>
+            </select>
+          </label>
+          <label>Точнее: выше ← → ниже <input id="subPos" type="range" min="0.1" max="0.95" step="0.01" /></label>
+          <label>Размер текста <input id="subSize" type="range" min="36" max="140" /></label>
+          <p class="muted">Если моушн-карточка закрывает субтитры, сдвиньте их в другую часть кадра.</p>
+        </div>
       </div>
 
       <div class="fx">

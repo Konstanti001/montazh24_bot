@@ -142,7 +142,7 @@ api.post("/projects/:id/render", async (c) => {
     speech?: { language?: string; translate?: boolean; translateTo?: string; voice?: string };
     look?: { color?: string; autoLight?: boolean; transitions?: string; face?: boolean; background?: string; backgroundColor?: string };
     motion?: { enabled?: boolean; density?: string; palette?: { primary?: string; accent?: string; background?: string; text?: string }; brief?: string };
-    subtitles?: { enabled?: boolean };
+    subtitles?: { enabled?: boolean; positionY?: number; sizePx?: number };
     cuts?: { removePauses?: boolean; method?: string; minPauseMs?: number; keepPaddingMs?: number; silenceThresholdDb?: number };
   }>();
   const projectId = c.req.param("id");
@@ -178,13 +178,20 @@ api.post("/projects/:id/render", async (c) => {
     ...(body.motion ? { motion: { enabled: Boolean(body.motion.enabled), density: body.motion.density, brief: String(body.motion.brief ?? "").slice(0, 2000),
       ...(body.motion.palette ? { palette: body.motion.palette } : {}) } } : {}),
     ...(body.extras ? { extras: { emoji: Boolean(body.extras.emoji), sfx: Boolean(body.extras.sfx), broll: Boolean(body.extras.broll) && Boolean(c.env.PIXABAY_API_KEY) } } : {}),
-    ...(body.subtitles ? { subtitles: { enabled: Boolean(body.subtitles.enabled) } } : {}),
+    ...(body.subtitles ? { subtitles: subtitlesPatch(body.subtitles) } : {}),
     ...(body.cuts ? { cuts: cutsPatch(body.cuts) } : {}),
   });
   const jobId = await createJob(c.env, { userId: user.id, projectId, brandbook: b, chatId: user.id,
     ...(body.rerender ? { edit: true, editKind: "пересборка в приложении" } : {}) });
   return c.json({ jobId });
 });
+
+/** Subtitle switch, place and size from the app, clamped to the brandbook ranges. */
+function subtitlesPatch(x: { enabled?: boolean; positionY?: number; sizePx?: number }) {
+  const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
+  const size = num(x.sizePx, 36, 140);
+  return { enabled: Boolean(x.enabled), positionY: num(x.positionY, 0.1, 0.95), sizePx: size === undefined ? undefined : Math.round(size) };
+}
 
 /** Pause-cutting settings from the app, clamped to the brandbook ranges. Missing numbers keep the style's values. */
 function cutsPatch(x: { removePauses?: boolean; method?: string; minPauseMs?: number; keepPaddingMs?: number; silenceThresholdDb?: number }) {
