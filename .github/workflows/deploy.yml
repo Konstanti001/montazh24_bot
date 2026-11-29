@@ -20,6 +20,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # The very first time, the version that was running before this push becomes the first rollback point.
+      - name: Mark the previous version
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git fetch --tags --force
+          if [ -z "$(git tag -l 'deploy-*')" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            TAG="deploy-$(date -u -d '-1 min' +%Y%m%d-%H%M%S)"
+            git tag "$TAG" "$BEFORE" && git push origin "$TAG"
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22
