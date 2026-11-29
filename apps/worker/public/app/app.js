@@ -341,10 +341,21 @@ function showSavedMusic() {
   if (m.url && !$("music").files[0]) { $("musicPlayer").src = m.url; $("musicPlayer").classList.remove("hidden"); }
 }
 
+const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma|aiff?|amr|3gpp?|mp4)$/i;
+function isAudioFile(f) {
+  return f.type.startsWith("audio/") || AUDIO_EXT.test(f.name);
+}
+
 function bindMusic() {
+  // No accept="audio/*" on the input: Telegram on phones and desktop greys out MP3s with it, so the check is here.
   $("music").onchange = () => {
-    const f = $("music").files[0];
-    $("musicLabel").textContent = f ? `🎵 ${f.name}` : "🎵 Выбрать трек (MP3, M4A)";
+    let f = $("music").files[0];
+    if (f && !isAudioFile(f)) {
+      toast("Это не похоже на музыку. Выберите файл MP3, M4A, WAV, AAC или OGG.");
+      $("music").value = "";
+      f = undefined;
+    }
+    $("musicLabel").textContent = f ? `🎵 ${f.name}` : "🎵 Выбрать трек (MP3, M4A, WAV)";
     if (f) { $("musicPlayer").src = URL.createObjectURL(f); $("musicPlayer").classList.remove("hidden"); }
     $("mStart").value = 0; $("mEnd").value = 0;
   };

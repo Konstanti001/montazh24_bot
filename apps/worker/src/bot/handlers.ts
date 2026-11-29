@@ -63,10 +63,15 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
 
   const file = msg.video ?? (msg.document?.mime_type?.startsWith("video/") ? msg.document : undefined);
   if (file) return onVideo(env, msg, file);
-  const track = msg.audio ?? (msg.document?.mime_type?.startsWith("audio/") ? msg.document : undefined);
+  const track = msg.audio ?? (msg.document && isAudioDocument(msg.document) ? msg.document : undefined);
   if (track) return onMusic(env, msg, track);
 
   if (msg.text) return onTextEdit(env, msg);
+}
+
+/** Audio sent as a file: some apps mark MP3s as application/octet-stream, so the extension counts too. */
+function isAudioDocument(d: { mime_type?: string; file_name?: string }): boolean {
+  return Boolean(d.mime_type?.startsWith("audio/") || /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma|aiff?|amr)$/i.test(d.file_name ?? ""));
 }
 
 function openAppKeyboard(env: Env): InlineKeyboard {
