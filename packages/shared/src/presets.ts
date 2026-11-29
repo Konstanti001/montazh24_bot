@@ -17,7 +17,7 @@ export const PRESETS: Preset[] = [
     emoji: "⚡",
     brandbook: parseBrandbook({
       name: "Блогер",
-      cuts: { minPauseMs: 300, keepPaddingMs: 60, zoom: { mode: "punch", to: 1.1, everySec: 3 } },
+      cuts: { minPauseMs: 250, keepPaddingMs: 50, zoom: { mode: "punch", to: 1.1, everySec: 3 } },
       subtitles: { font: "Montserrat Black", sizePx: 84, activeWordColor: "#FFE600", wordsOnScreen: 2 },
       audio: { cleanVoice: true, music: { trackId: "upbeat-01", mode: "ducking", levelLufs: -24 } },
       look: { face: true, color: "vivid", transitions: "zoom" },
@@ -30,7 +30,7 @@ export const PRESETS: Preset[] = [
     emoji: "🎓",
     brandbook: parseBrandbook({
       name: "Деловой",
-      cuts: { minPauseMs: 500, keepPaddingMs: 120, zoom: { mode: "push", to: 1.05, everySec: 8 } },
+      cuts: { minPauseMs: 500, keepPaddingMs: 100, zoom: { mode: "push", to: 1.05, everySec: 8 } },
       subtitles: { font: "Montserrat ExtraBold", sizePx: 64, activeWordColor: "#4FC3F7", wordsOnScreen: 3, uppercase: false, popActiveWord: false },
       audio: { cleanVoice: true, music: { trackId: "corporate-01", mode: "ducking", levelLufs: -28 } },
       look: { face: true, autoLight: true, background: "blur" },
@@ -43,7 +43,7 @@ export const PRESETS: Preset[] = [
     emoji: "◻️",
     brandbook: parseBrandbook({
       name: "Спокойный",
-      cuts: { minPauseMs: 450, zoom: { mode: "none" } },
+      cuts: { minPauseMs: 500, keepPaddingMs: 100, zoom: { mode: "none" } },
       subtitles: { font: "DejaVu Sans", sizePx: 60, activeWordColor: "#FFFFFF", wordsOnScreen: 3, uppercase: false, popActiveWord: false, shadow: false, outlinePx: 4 },
       audio: { cleanVoice: true, music: { trackId: "none" } },
       look: { color: "warm" },
@@ -56,7 +56,7 @@ export const PRESETS: Preset[] = [
     emoji: "🎬",
     brandbook: parseBrandbook({
       name: "Кино",
-      cuts: { minPauseMs: 600, keepPaddingMs: 150, zoom: { mode: "push", to: 1.12, everySec: 10 } },
+      cuts: { minPauseMs: 1000, keepPaddingMs: 200, zoom: { mode: "push", to: 1.12, everySec: 10 } },
       subtitles: { font: "Russo One", sizePx: 72, activeWordColor: "#FF5252", wordsOnScreen: 1, positionY: 0.6 },
       audio: { music: { trackId: "cinematic-01", mode: "ducking", levelLufs: -22 } },
       look: { color: "cinema", transitions: "flash" },

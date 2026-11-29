@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { EMOJI, frameSize, isEmojiKey, type Brandbook, type Phrase, type Word } from "@montazher/shared";
 import { buildAss, type TranslationLine } from "./ass.ts";
-import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, type Span } from "./cuts.ts";
+import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, wordGaps, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
 import type { MotionClip } from "./motion.ts";
 
@@ -281,12 +281,24 @@ export function musicFades(m: Music, outDur: number): string {
   return `afade=t=in:d=0.3,afade=t=out:st=${Math.max(0, end - out).toFixed(3)}:d=${out.toFixed(3)}`;
 }
 
-/** The parts of the source that stay in the video (pauses removed when that is on). */
-export async function computeKeep(sourcePath: string, b: Brandbook): Promise<Span[]> {
+/**
+ * The parts of the source that stay in the video (pauses removed when that is on).
+ * "words" mode cuts between recognised words; with no words (no speech found) it falls back to volume.
+ */
+export async function computeKeep(sourcePath: string, b: Brandbook, words: Word[] = []): Promise<Span[]> {
   const info = await probe(sourcePath);
-  return b.cuts.removePauses && info.hasAudio
-    ? keepSegments(await detectSilences(sourcePath, b, info.duration), info.duration, b.cuts.keepPaddingMs / 1000)
-    : [{ start: 0, end: info.duration }];
+  if (!b.cuts.removePauses || !info.hasAudio) return [{ start: 0, end: info.duration }];
+  const pad = b.cuts.keepPaddingMs / 1000;
+  if (b.cuts.method === "words" && words.length) {
+    return keepSegments(wordGaps(words, info.duration, b.cuts.minPauseMs / 1000), info.duration, pad);
+  }
+  return keepSegments(await detectSilences(sourcePath, b, info.duration), info.duration, pad);
+}
+
+/** Speech recognition is needed when anything uses the words: subtitles, graphics, emoji, inserts, translation, or cutting by words. */
+export function needsWords(b: Brandbook): boolean {
+  return b.subtitles.enabled || b.motion.enabled || b.extras.emoji || b.extras.broll || b.speech.translate
+    || (b.cuts.removePauses && b.cuts.method === "words");
 }
 
 export async function render(input: RenderInput): Promise<RenderResult> {
@@ -295,7 +307,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   if (!info.hasVideo) throw new Error("В файле нет видео");
   if (info.duration <= 0) throw new Error("Не удалось определить длину видео");
 
-  const keep = input.keep ?? (await computeKeep(input.sourcePath, b));
+  const keep = input.keep ?? (await computeKeep(input.sourcePath, b, input.words));
   const outDur = totalLength(keep);
   const words = remapWords(input.words, keep);
 

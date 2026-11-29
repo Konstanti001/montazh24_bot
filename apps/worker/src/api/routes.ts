@@ -142,6 +142,8 @@ api.post("/projects/:id/render", async (c) => {
     speech?: { language?: string; translate?: boolean; translateTo?: string; voice?: string };
     look?: { color?: string; autoLight?: boolean; transitions?: string; face?: boolean; background?: string; backgroundColor?: string };
     motion?: { enabled?: boolean; density?: string; palette?: { primary?: string; accent?: string; background?: string; text?: string }; brief?: string };
+    subtitles?: { enabled?: boolean };
+    cuts?: { removePauses?: boolean; method?: string; minPauseMs?: number; keepPaddingMs?: number; silenceThresholdDb?: number };
   }>();
   const projectId = c.req.param("id");
   const project = await c.env.DB.prepare(`SELECT source_key, source_deleted FROM projects WHERE id = ? AND user_id = ?`).bind(projectId, user.id).first<{ source_key: string; source_deleted: number }>();
@@ -176,11 +178,26 @@ api.post("/projects/:id/render", async (c) => {
     ...(body.motion ? { motion: { enabled: Boolean(body.motion.enabled), density: body.motion.density, brief: String(body.motion.brief ?? "").slice(0, 2000),
       ...(body.motion.palette ? { palette: body.motion.palette } : {}) } } : {}),
     ...(body.extras ? { extras: { emoji: Boolean(body.extras.emoji), sfx: Boolean(body.extras.sfx), broll: Boolean(body.extras.broll) && Boolean(c.env.PIXABAY_API_KEY) } } : {}),
+    ...(body.subtitles ? { subtitles: { enabled: Boolean(body.subtitles.enabled) } } : {}),
+    ...(body.cuts ? { cuts: cutsPatch(body.cuts) } : {}),
   });
   const jobId = await createJob(c.env, { userId: user.id, projectId, brandbook: b, chatId: user.id,
     ...(body.rerender ? { edit: true, editKind: "пересборка в приложении" } : {}) });
   return c.json({ jobId });
 });
+
+/** Pause-cutting settings from the app, clamped to the brandbook ranges. Missing numbers keep the style's values. */
+function cutsPatch(x: { removePauses?: boolean; method?: string; minPauseMs?: number; keepPaddingMs?: number; silenceThresholdDb?: number }) {
+  const int = (v: unknown, lo: number, hi: number) =>
+    typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : undefined;
+  return {
+    removePauses: Boolean(x.removePauses),
+    ...(x.method === "words" || x.method === "volume" ? { method: x.method } : {}),
+    minPauseMs: int(x.minPauseMs, 150, 3000),
+    keepPaddingMs: int(x.keepPaddingMs, 0, 500),
+    silenceThresholdDb: int(x.silenceThresholdDb, -60, -20),
+  };
+}
 
 api.get("/jobs", async (c) => {
   const rows = await c.env.DB.prepare(

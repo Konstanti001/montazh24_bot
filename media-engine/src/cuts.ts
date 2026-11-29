@@ -23,6 +23,23 @@ export function parseSilences(stderr: string, totalDuration: number): Span[] {
 }
 
 /**
+ * Pauses found from speech recognition: before the first word, between words and after the last word,
+ * when longer than `minPauseSec`. Unlike volume-based detection, street noise or wind does not hide them.
+ */
+export function wordGaps(words: Word[], duration: number, minPauseSec: number): Span[] {
+  const ws = words.filter((w) => w.end > w.start).sort((a, b) => a.start - b.start);
+  if (!ws.length) return [];
+  const out: Span[] = [];
+  let t = 0;
+  for (const w of ws) {
+    if (w.start - t >= minPauseSec) out.push({ start: t, end: Math.min(w.start, duration) });
+    t = Math.max(t, w.end);
+  }
+  if (duration - t >= minPauseSec) out.push({ start: t, end: duration });
+  return out;
+}
+
+/**
  * Turn silences into the parts of the video to keep.
  * Each silence shrinks by `padding` on both sides so words are not clipped.
  */

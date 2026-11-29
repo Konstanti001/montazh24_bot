@@ -19,6 +19,11 @@ const hexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "color must look like #RR
 export const CutsSchema = z.object({
   /** Remove pauses at all. */
   removePauses: z.boolean().default(true),
+  /**
+   * How pauses are found. words: gaps between recognised words (works with street noise, wind, music);
+   * volume: stretches where the sound is quieter than silenceThresholdDb (only works in a quiet room).
+   */
+  method: z.enum(["words", "volume"]).default("words"),
   /** Audio quieter than this counts as silence. */
   silenceThresholdDb: z.number().int().min(-60).max(-20).default(-35),
   /** Only pauses longer than this are cut. */
