@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseBrandbook } from "@montazher/shared";
 import { assColor, assText, assTime, buildAss, groupWords } from "../src/ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr } from "../src/cuts.ts";
-import { dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, zoomExpr } from "../src/pipeline.ts";
+import { dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, musicDuckVolume, zoomExpr } from "../src/pipeline.ts";
 import { spawnSync } from "node:child_process";
 
 test("ass helpers", () => {
@@ -153,4 +153,13 @@ test("motion scenes are placed on the cut video", async () => {
   const p = placeScenes(t, keep, 17);
   assert.deepEqual(p.map((s) => [s.scene.id, s.t, s.dur]), [["a", 2, 2], ["b", 6, 5]]);
   assert.deepEqual(p[1]!.itemTimes, [1, -1]);
+});
+
+test("music dips only while words are spoken", () => {
+  assert.equal(musicDuckVolume([], 30), null);
+  const v = musicDuckVolume([{ w: "а", start: 5, end: 5.5 }, { w: "б", start: 5.8, end: 8 }, { w: "в", start: 20, end: 23 }], 30)!;
+  assert.match(v, /^volume='1-0\.60\*min\(1,/);
+  assert.equal((v.match(/clip\(\(t-/g) ?? []).length, 2, "close words join into one span");
+  const many = Array.from({ length: 2000 }, (_, i) => ({ w: "x", start: i * 2, end: i * 2 + 0.3 }));
+  assert.ok((musicDuckVolume(many, 4000)!.match(/clip\(\(t-/g) ?? []).length <= 300);
 });
