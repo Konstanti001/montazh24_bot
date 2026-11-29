@@ -281,6 +281,35 @@ export function musicFades(m: Music, outDur: number): string {
   return `afade=t=in:d=0.3,afade=t=out:st=${Math.max(0, end - out).toFixed(3)}:d=${out.toFixed(3)}`;
 }
 
+/** How far the music goes down while someone speaks (0.4 = about -8 dB). */
+export const MUSIC_DUCK_GAIN = 0.4;
+
+/**
+ * Music volume that dips only while words are spoken (times in the finished video), with soft ramps.
+ * Street noise, wind or a room hum no longer push the music down: before, a compressor keyed on the whole
+ * sound track did, and in an outdoor video the music was gone almost everywhere. Null when there is no speech.
+ */
+export function musicDuckVolume(words: Word[], outDur: number): string | null {
+  const PRE = 0.25, POST = 0.4;
+  const spans: Span[] = [];
+  let gap = 1;
+  for (;;) {
+    spans.length = 0;
+    for (const w of [...words].sort((a, b) => a.start - b.start)) {
+      if (!(w.end > w.start) || w.start >= outDur) continue;
+      const last = spans[spans.length - 1];
+      if (last && w.start - last.end < gap) last.end = Math.max(last.end, w.end);
+      else spans.push({ start: w.start, end: w.end });
+    }
+    if (spans.length <= 300) break;
+    gap *= 2;
+  }
+  if (!spans.length) return null;
+  const f = (x: number) => x.toFixed(3);
+  const parts = spans.map((sp) => `clip((t-${f(sp.start - PRE)})/${PRE},0,1)*clip((${f(sp.end + POST)}-t)/${POST},0,1)`);
+  return `volume='1-${(1 - MUSIC_DUCK_GAIN).toFixed(2)}*min(1,${parts.join("+")})':eval=frame`;
+}
+
 /**
  * The parts of the source that stay in the video (pauses removed when that is on).
  * "words" mode cuts between recognised words; with no words (no speech found) it falls back to volume.
@@ -295,10 +324,11 @@ export async function computeKeep(sourcePath: string, b: Brandbook, words: Word[
   return keepSegments(await detectSilences(sourcePath, b, info.duration), info.duration, pad);
 }
 
-/** Speech recognition is needed when anything uses the words: subtitles, graphics, emoji, inserts, translation, or cutting by words. */
+/** Speech recognition is needed when anything uses the words: subtitles, graphics, emoji, inserts, translation, cutting by words, or music that dips under speech. */
 export function needsWords(b: Brandbook): boolean {
   return b.subtitles.enabled || b.motion.enabled || b.extras.emoji || b.extras.broll || b.speech.translate
-    || (b.cuts.removePauses && b.cuts.method === "words");
+    || (b.cuts.removePauses && b.cuts.method === "words")
+    || (b.audio.music.trackId !== "none" && b.audio.music.mode === "ducking"); // music dips under spoken words
 }
 
 export async function render(input: RenderInput): Promise<RenderResult> {
@@ -466,10 +496,10 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   if (useMusic) {
     const m = b.audio.music;
     g.push(`[${musicIdx}:a]aresample=48000,atrim=0:${outDur.toFixed(3)},loudnorm=I=${m.levelLufs}:TP=-2:LRA=7,aresample=48000,${musicFades(m, outDur)}[mus]`);
-    if (m.mode === "ducking" && info.hasAudio) {
-      g.push(`[voice]asplit=2[vmix][vkey]`);
-      g.push(`[mus][vkey]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=500[mduck]`);
-      g.push(`[vmix][mduck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[amain]`);
+    const duck = m.mode === "ducking" ? musicDuckVolume(words, outDur) : null;
+    if (duck) {
+      g.push(`[mus]${duck}[mduck]`);
+      g.push(`[voice][mduck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[amain]`);
     } else {
       g.push(`[voice][mus]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[amain]`);
     }
