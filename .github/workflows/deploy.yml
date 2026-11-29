@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+
 concurrency:
   group: deploy
   cancel-in-progress: false
@@ -15,6 +18,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -34,3 +39,10 @@ jobs:
           ADMIN_IDS: ${{ secrets.ADMIN_IDS }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      # Every successful deploy gets a tag, so the "Rollback" workflow can go back one or more steps.
+      - name: Tag this deploy
+        run: |
+          TAG="deploy-$(date -u +%Y%m%d-%H%M%S)"
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "$TAG"
+          echo "### 🏷 Версия: $TAG" >> "$GITHUB_STEP_SUMMARY"
