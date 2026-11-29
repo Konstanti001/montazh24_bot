@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanTimeline, isEmojiKey, parseBrandbook, type MotionTimeline, type BrollClip, type EmojiPick, type Phrase, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
-import { computeKeep, drawEmoji, extractSpeechAudio, makeWorkingCopy, render, segment } from "./pipeline.ts";
+import { computeKeep, drawEmoji, extractSpeechAudio, makeWorkingCopy, needsWords, render, segment } from "./pipeline.ts";
 import { placeScenes, renderMotion, type MotionClip } from "./motion.ts";
 import { totalLength } from "./cuts.ts";
 import { sttFromEnv } from "./stt.ts";
@@ -79,7 +79,7 @@ async function processJob(job: RenderRequest): Promise<void> {
 
     let words: Word[] = job.words ?? [];
     let freshWords: Word[] | undefined;
-    if (!job.words && job.brandbook.subtitles.enabled) {
+    if (!job.words && needsWords(job.brandbook)) {
       await cb({ status: "transcribing" });
       const audio = join(dir, "speech.m4a");
       await extractSpeechAudio(src, audio);
@@ -148,7 +148,7 @@ async function processJob(job: RenderRequest): Promise<void> {
       }
     }
     // Motion graphics (trial): planned by the Worker, drawn here. Any failure leaves the video without graphics.
-    const keep = await computeKeep(src, job.brandbook);
+    const keep = await computeKeep(src, job.brandbook, words);
     let motion: MotionClip[] | undefined;
     if (job.brandbook.motion.enabled && words.length) {
       try {

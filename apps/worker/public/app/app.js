@@ -79,7 +79,6 @@ function fillTune() {
   $("t_active").value = b.subtitles.activeWordColor.toLowerCase();
   $("t_pos").value = b.subtitles.positionY;
   $("t_zoom").value = b.cuts.zoom.mode;
-  $("t_pause").value = b.cuts.minPauseMs;
   $("t_music").value = b.audio.music.trackId;
   $("t_mvol").value = b.audio.music.levelLufs;
   $("t_name").value = b.name;
@@ -99,7 +98,6 @@ function bindTune() {
   on("t_active", (v) => (state.brandbook.subtitles.activeWordColor = v.toUpperCase()));
   on("t_pos", (v) => (state.brandbook.subtitles.positionY = Number(v)));
   on("t_zoom", (v) => (state.brandbook.cuts.zoom.mode = v), "change");
-  on("t_pause", (v) => (state.brandbook.cuts.minPauseMs = Math.round(Number(v))), "change");
   on("t_music", (v) => (state.brandbook.audio.music.trackId = v), "change");
   on("t_mvol", (v) => (state.brandbook.audio.music.levelLufs = Number(v)));
   $("jsonApply").onclick = () => {
@@ -109,7 +107,7 @@ function bindTune() {
   $("saveStyle").onclick = async () => {
     const name = $("t_name").value.trim() || "Мой стиль";
     try {
-      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked }, speech: readSpeech(), motion: { ...readMotion(), brief: "" }, loop: $("loop").checked, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
+      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked }, speech: readSpeech(), motion: { ...readMotion(), brief: "" }, subtitles: { ...state.brandbook.subtitles, enabled: $("subsOn").checked }, cuts: { ...state.brandbook.cuts, ...readCuts() }, loop: $("loop").checked, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
       state.saved.unshift({ id: r.id, name, brandbook: r.brandbook });
       state.selected = `s:${r.id}`; state.brandbook = r.brandbook;
       renderCards(); toast("Стиль сохранён");
@@ -182,7 +180,7 @@ async function go() {
     }
     const body = { titleText: $("title").value, format: state.format, loop: $("loop").checked, rerender: Boolean(state.reuse), useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
       look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked },
-      speech: readSpeech(), motion: readMotion() };
+      speech: readSpeech(), motion: readMotion(), subtitles: { enabled: $("subsOn").checked }, cuts: readCuts() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
@@ -233,6 +231,8 @@ function fillEffects(b) {
   $("sfx").checked = Boolean(b.extras?.sfx);
   $("broll").checked = Boolean(b.extras?.broll);
   $("loop").checked = Boolean(b.loop);
+  $("subsOn").checked = b.subtitles?.enabled !== false;
+  fillCuts(b.cuts || {});
   const m = b.motion || {};
   $("motion").checked = Boolean(m.enabled);
   $("mDensity").value = m.density || "mid";
@@ -245,6 +245,32 @@ function fillEffects(b) {
   $("voice").value = b.speech?.voice || "none";
   syncVoice();
   syncOpts();
+}
+
+/** Ready levels of pause cutting: shortest pause that is cut and silence kept next to the words. */
+const CUT_LEVELS = { soft: { minPauseMs: 1000, keepPaddingMs: 200 }, mid: { minPauseMs: 500, keepPaddingMs: 100 }, hard: { minPauseMs: 250, keepPaddingMs: 50 } };
+
+function fillCuts(c) {
+  $("cutOn").checked = c.removePauses !== false;
+  $("cutMethod").value = c.method || "words";
+  $("cutMin").value = ((c.minPauseMs ?? 400) / 1000).toFixed(2);
+  $("cutPad").value = ((c.keepPaddingMs ?? 80) / 1000).toFixed(2);
+  $("cutDb").value = c.silenceThresholdDb ?? -35;
+  syncCutLevel();
+}
+
+function readCuts() {
+  const ms = (id, lo, hi, def) => { const v = Math.round(Number($(id).value) * 1000); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def; };
+  return { removePauses: $("cutOn").checked, method: $("cutMethod").value, minPauseMs: ms("cutMin", 150, 3000, 400),
+    keepPaddingMs: ms("cutPad", 0, 500, 80), silenceThresholdDb: Number($("cutDb").value) };
+}
+
+/** The level list shows the ready level that matches the numbers, or "Своё". */
+function syncCutLevel() {
+  const c = readCuts();
+  const hit = Object.entries(CUT_LEVELS).find(([, l]) => l.minPauseMs === c.minPauseMs && l.keepPaddingMs === c.keepPaddingMs);
+  $("cutLevel").value = hit ? hit[0] : "custom";
+  $("cutDbBox").classList.toggle("hidden", $("cutMethod").value !== "volume");
 }
 
 function readLook() {
@@ -313,6 +339,12 @@ function bindEffects() {
   for (const id of ["motion", "translate", "face", "onBg", "onColor", "autoLight", "onTrans", "cleanVoice", "useMusic"]) $(id).addEventListener("change", syncOpts);
   $("background").onchange = syncOpts;
   $("voice").onchange = syncVoice;
+  $("cutOn").addEventListener("change", syncOpts);
+  $("cutLevel").onchange = () => {
+    const l = CUT_LEVELS[$("cutLevel").value];
+    if (l) { $("cutMin").value = (l.minPauseMs / 1000).toFixed(2); $("cutPad").value = (l.keepPaddingMs / 1000).toFixed(2); }
+  };
+  for (const id of ["cutMin", "cutPad", "cutMethod"]) $(id).addEventListener("change", syncCutLevel);
 }
 
 // ---------- own music ----------

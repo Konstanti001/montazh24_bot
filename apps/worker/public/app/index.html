@@ -37,7 +37,6 @@
         <label>Наезды камеры
           <select id="t_zoom"><option value="none">Без наездов</option><option value="punch">Резкие</option><option value="push">Плавные</option></select>
         </label>
-        <label>Вырезать паузы длиннее, мс <input id="t_pause" type="number" min="150" max="3000" step="50" /></label>
         <label>Музыка
           <select id="t_music"><option value="none">Без музыки</option><option value="lofi-01">Lo-fi</option><option value="upbeat-01">Бодрая</option><option value="cinematic-01">Кино</option><option value="corporate-01">Деловая</option></select>
         </label>
@@ -79,6 +78,38 @@
     <section>
       <h2>3. Эффекты</h2>
       <p class="muted">Стиль сразу включает подходящие эффекты. Любой можно выключить или настроить.</p>
+
+      <div class="fx">
+        <label class="fxhead"><span>💬 Субтитры</span><input id="subsOn" type="checkbox" class="switch" /></label>
+        <p class="muted">Текст речи внизу кадра. Можно выключить и оставить только моушн-графику, эмодзи и музыку.</p>
+      </div>
+
+      <div class="fx">
+        <label class="fxhead"><span>✂️ Вырезать паузы</span><input id="cutOn" type="checkbox" class="switch" /></label>
+        <p class="muted">Убирает места, где никто не говорит: начало, конец и паузы между фразами.</p>
+        <div class="opts hidden" data-for="cutOn">
+          <label>Насколько резать
+            <select id="cutLevel">
+              <option value="soft">Мягко: только паузы дольше секунды</option>
+              <option value="mid">Обычно: паузы дольше полсекунды</option>
+              <option value="hard">Сильно: почти без пауз, динамично</option>
+              <option value="custom">Своё</option>
+            </select>
+          </label>
+          <div class="row">
+            <label>Резать паузы длиннее, сек <input id="cutMin" type="number" min="0.15" max="3" step="0.05" /></label>
+            <label>Запас у слов, сек <input id="cutPad" type="number" min="0" max="0.5" step="0.02" /></label>
+          </div>
+          <label>Как искать паузы
+            <select id="cutMethod">
+              <option value="words">По словам (улица, шум, ветер)</option>
+              <option value="volume">По тишине (тихая комната)</option>
+            </select>
+          </label>
+          <label id="cutDbBox" class="hidden">Что считать тишиной (левее = только полная тишина) <input id="cutDb" type="range" min="-60" max="-20" step="1" /></label>
+          <p class="muted">Запас у слов: сколько оставить до и после речи, чтобы не срезать начало и конец слова. Куски без речи тоже вырезаются, поэтому если в ролике важна картинка без слов, выберите «Мягко» или выключите.</p>
+        </div>
+      </div>
 
       <div class="fx">
         <label class="fxhead"><span>✨ Улучшить лицо</span><input id="face" type="checkbox" class="switch" /></label>

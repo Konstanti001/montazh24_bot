@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseBrandbook } from "@montazher/shared";
 import { assColor, assText, assTime, buildAss, groupWords } from "../src/ass.ts";
-import { keepSegments, parseSilences, remapWords, selectExpr } from "../src/cuts.ts";
-import { dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, musicDuckVolume, zoomExpr } from "../src/pipeline.ts";
+import { keepSegments, parseSilences, remapWords, selectExpr, wordGaps } from "../src/cuts.ts";
+import { needsWords, dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, musicDuckVolume, zoomExpr } from "../src/pipeline.ts";
 import { spawnSync } from "node:child_process";
 
 test("ass helpers", () => {
@@ -36,6 +36,28 @@ test("silences become keep segments with padding", () => {
   assert.equal(selectExpr(keep), "between(t,0.000,2.100)+between(t,2.900,8.600)");
   const words = remapWords([{ w: "a", start: 1, end: 1.5 }, { w: "cut", start: 2.3, end: 2.6 }, { w: "b", start: 3, end: 3.4 }], keep);
   assert.deepEqual(words, [{ w: "a", start: 1, end: 1.5 }, { w: "b", start: 2.2, end: 2.6 }]);
+});
+
+test("pauses between words are cut even when the background is noisy", () => {
+  const w = (a: number, b: number) => ({ w: "x", start: a, end: b });
+  // 52 s street video with three short phrases: everything without speech goes.
+  const words = [w(3, 3.4), w(3.5, 4), w(20, 20.5), w(20.6, 21.2), w(40, 40.8)];
+  const gaps = wordGaps(words, 52, 0.5);
+  assert.deepEqual(gaps, [{ start: 0, end: 3 }, { start: 4, end: 20 }, { start: 21.2, end: 40 }, { start: 40.8, end: 52 }]);
+  const keep = keepSegments(gaps, 52, 0.1);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  assert.deepEqual(keep.map((k) => [r2(k.start), r2(k.end)]), [[2.9, 4.1], [19.9, 21.3], [39.9, 40.9]]);
+  // Short gaps inside a phrase stay; no words means nothing to cut by words.
+  assert.deepEqual(wordGaps([w(0, 1), w(1.3, 2)], 2, 0.5), []);
+  assert.deepEqual(wordGaps([], 10, 0.5), []);
+});
+
+test("speech is recognised when anything needs the words", () => {
+  const off = { subtitles: { enabled: false }, cuts: { removePauses: false } };
+  assert.equal(needsWords(parseBrandbook(off)), false);
+  assert.equal(needsWords(parseBrandbook({ ...off, motion: { enabled: true } })), true);
+  assert.equal(needsWords(parseBrandbook({ subtitles: { enabled: false } })), true); // cutting by words is on by default
+  assert.equal(needsWords(parseBrandbook({ ...off, cuts: { removePauses: true, method: "volume" } })), false);
 });
 
 test("zoom expressions contain numbers only", () => {
