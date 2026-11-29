@@ -262,6 +262,21 @@
       <ul id="jobs" class="jobs"></ul>
     </section>
   </main>
+  <div id="texts" class="sheet hidden" role="dialog" aria-label="Текст ролика">
+    <div class="sheetbox">
+      <div class="sheethead"><b id="txTitle">📝 Текст ролика</b><button id="txClose" class="secondary">✕</button></div>
+      <p class="muted">Исправьте слова, которые распознались неправильно, и перевод. Время слов сохраняется, субтитры встанут на свои места. Сохранение бесплатное.</p>
+      <label>Перевод на
+        <select id="txTo"><option value="ru">Русский</option><option value="ar">Арабский</option><option value="en">Английский</option></select>
+      </label>
+      <div id="txLines" class="txlines"></div>
+      <div class="sheetbtns">
+        <button id="txTranslate" class="secondary">🌐 Перевести заново из текста</button>
+        <button id="txSave" class="secondary">💾 Сохранить</button>
+        <button id="txRebuild" class="primary">♻️ Сохранить и пересобрать</button>
+      </div>
+    </div>
+  </div>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
   <script type="module" src="./app.js"></script>
 </body>

@@ -19,6 +19,10 @@ const ERRORS = {
   unauthorized: "Откройте приложение из Telegram-бота.",
   source_expired: "Исходное видео хранится 7 дней и уже удалено. Загрузите его заново.",
   blocked: "Доступ к боту закрыт. Если это ошибка, напишите администратору.",
+  no_transcript: "У этого ролика нет сохранённой расшифровки. Включите субтитры и соберите его заново.",
+  stale: "Текст уже поменялся (новый монтаж или сохранение с другого устройства). Откройте его заново.",
+  translate_failed: "Перевод не получился, попробуйте ещё раз через минуту.",
+  empty: "Нельзя удалить весь текст ролика.",
 };
 
 async function api(path, opts = {}) {
@@ -476,6 +480,11 @@ function jobItem(j) {
     if (j.source_ok) btns.append(b1);
     btns.append(b2); side.append(btns);
   }
+  if (j.status === "done" && j.project_id) {
+    const tx = document.createElement("button"); tx.className = "secondary rebuild"; tx.textContent = "📝 Текст и перевод";
+    tx.onclick = (e) => { e.stopPropagation(); openTexts(j); };
+    side.append(tx);
+  }
   if (j.status === "done" || j.status === "error") {
     if (j.source_ok) {
       const r = document.createElement("button"); r.className = "secondary rebuild"; r.textContent = "♻️ Пересобрать";
@@ -512,6 +521,108 @@ async function startRebuild(j) {
   } catch (e) { hideBusy(); toast(e.message); }
 }
 
+// ---------- transcript and translation editor ----------
+const tx = { job: null, data: null, dirty: false };
+
+function confirmBox(msg) {
+  return new Promise((ok) => (tg?.showConfirm ? tg.showConfirm(msg, (yes) => ok(Boolean(yes))) : ok(confirm(msg))));
+}
+
+/** Open the saved text of a video: one card per phrase, the speech on top and its translation below. */
+async function openTexts(j, to) {
+  if (!$("busy").classList.contains("hidden")) return;
+  showBusy("Загружаю текст ролика…");
+  try {
+    const d = await api(`/projects/${j.project_id}/texts${to ? `?to=${to}` : ""}`);
+    tx.job = j;
+    showTexts(d);
+    $("texts").classList.remove("hidden");
+    hideBusy();
+  } catch (e) { hideBusy(); toast(e.message); }
+}
+
+function showTexts(d) {
+  tx.data = d; tx.dirty = false;
+  $("txTitle").textContent = `📝 ${tx.job.title || "Текст ролика"}`;
+  $("txTo").value = d.to;
+  $("txTranslate").textContent = d.translated ? "🌐 Перевести заново из исправленного текста" : "🌐 Сделать перевод";
+  const box = $("txLines"); box.innerHTML = "";
+  d.lines.forEach((l, k) => {
+    const div = document.createElement("div"); div.className = "txline";
+    const t = document.createElement("div"); t.className = "jm"; t.textContent = `${k + 1}. ${fmtTime(l.start)}–${fmtTime(l.end)}`;
+    const a = document.createElement("textarea"); a.className = "txt"; a.dir = "auto"; a.rows = 2; a.value = l.text;
+    div.append(t, a);
+    if (d.translated) {
+      const b = document.createElement("textarea"); b.className = "trt"; b.dir = "auto"; b.rows = 2; b.value = l.tr ?? ""; b.placeholder = "Перевод";
+      div.append(b);
+    }
+    box.append(div);
+  });
+  for (const el of box.querySelectorAll("textarea")) el.oninput = () => { tx.dirty = true; };
+}
+
+function fmtTime(sec) {
+  const s = Math.max(0, sec);
+  return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+}
+
+async function saveTexts() {
+  const texts = [...$("txLines").querySelectorAll("textarea.txt")].map((x) => x.value);
+  const trs = [...$("txLines").querySelectorAll("textarea.trt")].map((x) => x.value);
+  const body = { to: tx.data.to, count: tx.data.lines.length, texts, ...(tx.data.translated ? { tr: trs } : {}) };
+  const d = await api(`/projects/${tx.job.project_id}/texts`, { method: "PUT", body: JSON.stringify(body) });
+  showTexts(d);
+  return d;
+}
+
+function closeTexts() { $("texts").classList.add("hidden"); tx.job = null; tx.data = null; }
+
+function bindTexts() {
+  $("txClose").onclick = async () => {
+    if (tx.dirty && !(await confirmBox("Закрыть без сохранения? Исправления пропадут."))) return;
+    closeTexts();
+  };
+  $("txSave").onclick = async () => {
+    showBusy("Сохраняю текст…");
+    try { await saveTexts(); busyDone("✅ Сохранено. При пересборке ролик возьмёт этот текст."); }
+    catch (e) { hideBusy(); toast(e.message); }
+  };
+  $("txTo").onchange = async () => {
+    const to = $("txTo").value;
+    showBusy("Загружаю перевод…");
+    try {
+      if (tx.dirty) await saveTexts();
+      showTexts(await api(`/projects/${tx.job.project_id}/texts?to=${to}`));
+      hideBusy();
+    } catch (e) { hideBusy(); $("txTo").value = tx.data.to; toast(e.message); }
+  };
+  $("txTranslate").onclick = async () => {
+    if (tx.data.translated && !(await confirmBox("Перевести заново из текста? Ваши правки перевода заменятся новым переводом (правки текста сохранятся)."))) return;
+    showBusy("🌐 Перевожу исправленный текст…");
+    try {
+      if (tx.dirty) await saveTexts();
+      showTexts(await api(`/projects/${tx.job.project_id}/translate`, { method: "POST", body: JSON.stringify({ to: tx.data.to }) }));
+      busyDone("✅ Перевод готов. Проверьте его и поправьте, если нужно.", 1800);
+    } catch (e) { hideBusy(); toast(e.message); }
+  };
+  $("txRebuild").onclick = async () => {
+    const j = tx.job;
+    if (!j.source_ok) return toast(ERRORS.source_expired);
+    showBusy("Сохраняю текст…");
+    let d;
+    try { d = await saveTexts(); } catch (e) { hideBusy(); return toast(e.message); }
+    hideBusy();
+    closeTexts();
+    await startRebuild(j);
+    if (d.translated) {
+      // The subtitles show the edited translation: translation on, to the edited language.
+      $("translate").checked = true;
+      $("translateTo").value = d.to;
+      syncOpts();
+    }
+  };
+}
+
 function pickFormat(f) {
   if (!FORMATS.includes(f)) f = "9:16";
   state.format = f;
@@ -546,6 +657,7 @@ async function init() {
   bindTune();
   bindMusic();
   bindEffects();
+  bindTexts();
   api("/track", { method: "POST", body: JSON.stringify({ step: "open_app" }) }).catch(() => {});
   try {
     [state.presets, state.saved] = await Promise.all([api("/presets"), api("/brandbooks")]);
