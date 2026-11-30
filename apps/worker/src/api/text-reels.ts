@@ -2,13 +2,14 @@ import { listMusic, useTrack } from "../lib/music.ts";
 import { Hono } from "hono";
 import {
   ELEVEN_MODELS, estimateSeconds, FREE_MP3_SEC, FREE_REEL_SEC, getPreset, MAX_MP3_SEC, parseBrandbook, parseTextReelSpec, patchBrandbook, PHOTO_MOTIONS,
-  READING_STYLES, REEL_SECONDS, SHOT_TRANSITIONS, STOCK_THEMES, ttsPiece, VoiceRefSchema, type Brandbook, type TextReelSpec,
+  READING_STYLES, REEL_SECONDS, SHOT_TRANSITIONS, STOCK_THEMES, ttsPiece, VoiceRefSchema, type Brandbook, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { Telegram } from "../lib/telegram.ts";
+import { textStyleFor } from "../lib/textstyle.ts";
 import { cloneHelp, ownVoiceIds, refreshTraining, shortenText, textReelsEnabled, TextReelError, ttsKeys, voiceCatalog } from "../lib/textreels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -200,6 +201,8 @@ textReels.post("/render", async (c) => {
     subtitles?: { enabled?: boolean; positionY?: number; sizePx?: number };
     music?: { on?: boolean; trackId?: string; startSec?: number; endSec?: number; levelLufs?: number };
     motion?: boolean; emoji?: boolean; color?: string;
+    /** The subtitle look from the font panel; saved for the user. */
+    textStyle?: unknown;
   }>();
   let spec: TextReelSpec;
   try { spec = parseTextReelSpec(body.spec); } catch (e) { return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400); }
@@ -212,7 +215,8 @@ textReels.post("/render", async (c) => {
   const myTrackId = body.music?.on
     ? await useTrack(c.env, user.id, typeof body.music.trackId === "string" ? body.music.trackId : undefined, Number(body.music.startSec) || 0, Number(body.music.endSec) || 0).catch(() => undefined)
     : undefined;
-  const brandbook = textBrandbook({ ...body, music: body.music && { ...body.music, on: Boolean(body.music.on && myTrackId), trackId: myTrackId } }, spec);
+  const brandbook = textBrandbook({ ...body, music: body.music && { ...body.music, on: Boolean(body.music.on && myTrackId), trackId: myTrackId } }, spec,
+    await textStyleFor(c.env, user.id, body.textStyle));
   const projectId = await ensureProject(c.env, user.id, body.projectId, body.title);
   const paidWith = await consumeRender(c.env, user.id);
   if (!paidWith) {
@@ -239,8 +243,10 @@ export function textBrandbook(body: {
   presetId?: string; format?: string; titleText?: string; useLogo?: boolean;
   subtitles?: { enabled?: boolean; positionY?: number; sizePx?: number };
   music?: { on?: boolean; trackId?: string; startSec?: number; endSec?: number; levelLufs?: number }; motion?: boolean; emoji?: boolean; color?: string;
-}, spec: TextReelSpec): Brandbook {
-  const base = (body.presetId && getPreset(body.presetId)?.brandbook) || parseBrandbook({});
+}, spec: TextReelSpec, style?: TextStyle | null): Brandbook {
+  const preset = (body.presetId && getPreset(body.presetId)?.brandbook) || parseBrandbook({});
+  // The user's own subtitle look wins over the preset's.
+  const base = style ? patchBrandbook(preset, { subtitles: style }) : preset;
   const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
   const music = body.music?.on
     ? { trackId: "mine", ...(body.music.trackId ? { myTrackId: body.music.trackId } : {}), mode: "ducking", startSec: num(body.music.startSec, 0, 1200) ?? 0, endSec: num(body.music.endSec, 0, 1200) ?? 0, levelLufs: num(body.music.levelLufs, -40, -14) ?? -24 }

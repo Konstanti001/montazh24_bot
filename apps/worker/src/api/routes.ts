@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { PRESETS, getPreset, parseBrandbook, patchBrandbook, BrandbookError, type Brandbook } from "@montazher/shared";
+import { FONT_CATALOG, PRESETS, SUBTITLE_LOOKS, getPreset, lookStyle, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, type Brandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { createProject, getJob, isAdmin, quota, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
 import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
@@ -12,6 +12,7 @@ import { deleteProject, getProject, listProjects, ProjectError, renameProject } 
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 import { textReelsEnabled } from "../lib/textreels.ts";
+import { getTextStyle, saveTextStyle, withTextStyle } from "../lib/textstyle.ts";
 import { textReels } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -64,6 +65,21 @@ api.post("/track", async (c) => {
 });
 
 api.get("/presets", (c) => c.json(PRESETS.map(({ id, title, description, emoji, brandbook }) => ({ id, title, description, emoji, brandbook }))));
+
+/** Subtitle fonts and ready-made text looks, for the font panel. */
+api.get("/fonts", (c) => c.json({
+  fonts: FONT_CATALOG,
+  looks: SUBTITLE_LOOKS.map((l) => ({ id: l.id, title: l.title, langs: l.langs, style: lookStyle(l.id) })),
+}));
+
+/** The user's subtitle look: the same in every scenario until they change it. */
+api.get("/text-style", async (c) => c.json({ style: await getTextStyle(c.env, c.get("user").id) }));
+api.put("/text-style", async (c) => {
+  const style = parseTextStyle((await c.req.json<{ style?: unknown }>().catch(() => ({ style: undefined }))).style);
+  if (!style) return c.json({ error: "bad_style" }, 400);
+  await saveTextStyle(c.env, c.get("user").id, style);
+  return c.json({ style });
+});
 
 api.get("/brandbooks", async (c) => {
   const rows = await c.env.DB.prepare(`SELECT id, name, config, updated_at FROM brandbooks WHERE user_id = ? ORDER BY updated_at DESC`).bind(c.get("user").id).all<{ id: string; name: string; config: string; updated_at: number }>();
@@ -145,6 +161,8 @@ api.post("/projects/:id/render", async (c) => {
     look?: { color?: string; autoLight?: boolean; transitions?: string; face?: boolean; background?: string; backgroundColor?: string };
     motion?: { enabled?: boolean; density?: string; palette?: { primary?: string; accent?: string; background?: string; text?: string }; brief?: string };
     subtitles?: { enabled?: boolean; positionY?: number; sizePx?: number };
+    /** The subtitle look from the font panel; saved for the user. */
+    textStyle?: unknown;
     cuts?: { removePauses?: boolean; method?: string; minPauseMs?: number; keepPaddingMs?: number; silenceThresholdDb?: number };
   }>();
   const projectId = c.req.param("id");
@@ -173,6 +191,7 @@ api.post("/projects/:id/render", async (c) => {
   } else {
     b = parseBrandbook(body.brandbook ?? {});
   }
+  b = await withTextStyle(c.env, user.id, b, body.textStyle);
   b = patchBrandbook(b, {
     ...(body.format ? { format: body.format } : {}),
     ...(body.loop !== undefined ? { loop: Boolean(body.loop) } : {}),

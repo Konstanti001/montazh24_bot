@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MotionSettingsSchema } from "./motion.ts";
+import { FONT_IDS, FontIdSchema, NEUTRAL_FX, TextFxSchema, TranslationStyleSchema } from "./fonts.ts";
 
 /**
  * Brandbook = the editing style of a video, as strict JSON.
@@ -8,7 +9,8 @@ import { MotionSettingsSchema } from "./motion.ts";
  * which only ever goes into an .ass file after escaping).
  */
 
-export const FONTS = ["Montserrat ExtraBold", "Montserrat Black", "Russo One", "DejaVu Sans"] as const;
+/** Subtitle fonts: see fonts.ts. */
+export const FONTS = FONT_IDS;
 /** "mine" = a track from the user's own collection (audio.music.myTrackId says which one). */
 export const MUSIC_TRACKS = ["none", "lofi-01", "upbeat-01", "cinematic-01", "corporate-01", "mine"] as const;
 /** Longest music segment a user can pick, in seconds. */
@@ -42,7 +44,11 @@ export const CutsSchema = z.object({
 
 export const SubtitlesSchema = z.object({
   enabled: z.boolean().default(true),
-  font: z.enum(FONTS).default("Montserrat ExtraBold"),
+  /** Which ready-made text look it started from ("" = by hand). */
+  styleId: z.string().max(40).default(""),
+  font: FontIdSchema.default("Montserrat ExtraBold"),
+  /** For Arabic words when the main font has no Arabic letters. */
+  arabicFont: FontIdSchema.default("Amiri Bold"),
   sizePx: z.number().int().min(36).max(140).default(76),
   color: hexColor.default("#FFFFFF"),
   activeWordColor: hexColor.default("#FFE600"),
@@ -55,6 +61,10 @@ export const SubtitlesSchema = z.object({
   uppercase: z.boolean().default(true),
   /** Slightly enlarge the active word. */
   popActiveWord: z.boolean().default(true),
+  /** Shadow offset, glow, plate, slant, rotation, 3D, letter spacing and width. */
+  fx: TextFxSchema.default(NEUTRAL_FX),
+  /** Look of the translation line. */
+  translation: TranslationStyleSchema.default(TranslationStyleSchema.parse({})),
 });
 
 export const AudioSchema = z.object({

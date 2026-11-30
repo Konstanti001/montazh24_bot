@@ -2,7 +2,7 @@
 // Usage: node test/e2e.ts
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { PRESETS, patchBrandbook } from "@montazher/shared";
+import { lookStyle, PRESETS, patchBrandbook } from "@montazher/shared";
 import { runOk, probe } from "../src/ffmpeg.ts";
 import { render } from "../src/pipeline.ts";
 
@@ -51,6 +51,13 @@ const r2 = await render({ workDir: out, sourcePath: src, words, brandbook: b2, m
 const p2 = await probe(join(out, "result-mine.mp4"));
 if (Math.abs(p2.duration - r2.durationSec) > 0.3) throw new Error(`segment render has wrong length: ${p2.duration}`);
 // Zoom transitions on top of the punch zoom.
+// A ready-made look with fine settings (glow, rotation, 3D, plate on the translation) renders too.
+const neon = lookStyle("neon")!;
+const b5 = patchBrandbook(brandbook, { subtitles: { ...neon, fx: { ...neon.fx, rotate: -4, tilt: 15 }, translation: { ...neon.translation, fx: { ...neon.translation.fx, box: true } } } });
+await render({ workDir: out, sourcePath: src, words, brandbook: b5, translation: { to: "ar", phrases: [{ i0: 0, i1: 2, text: "هذا يعمل حقا" }] },
+  fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-look.mp4") });
+await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", "0.5", "-i", join(out, "result-look.mp4"), "-frames:v", "1", join(out, "look.png")], "look frame");
+
 const b3 = patchBrandbook(brandbook, { look: { color: "warm", transitions: "zoom" } });
 await render({ workDir: out, sourcePath: src, words, brandbook: b3, fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-zoom.mp4") });
 for (const [f, s] of [["result-mine.mp4", 2.05], ["result-zoom.mp4", 2.1]] as const) {

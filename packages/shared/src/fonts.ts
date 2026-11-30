@@ -1,0 +1,215 @@
+import { z } from "zod";
+
+/**
+ * Subtitle fonts. Every font is a file in media-engine/fonts (Google Fonts, SIL Open Font License),
+ * cut to one weight, so libass finds it by its full name (`id`).
+ *
+ * k: size factor, so that "size 76" looks about as big in every font (Montserrat ExtraBold = 1).
+ * css: CSS pixels of 1 em per libass size unit, for the preview in the app.
+ * scripts: which letters the font has. A word in letters the font lacks is drawn with a fallback font.
+ */
+export interface FontInfo {
+  id: string;
+  label: string;
+  /** Google Fonts family and weight, for the preview in the app. */
+  family: string;
+  weight: number;
+  scripts: ReadonlyArray<"cyr" | "lat" | "ar">;
+  k: number;
+  css: number;
+  /** What the font is good for, shown in the font list. */
+  note: string;
+}
+
+export const FONT_CATALOG = [
+  { id: "Montserrat ExtraBold", label: "Montserrat", family: "Montserrat", weight: 800, scripts: ["cyr", "lat"], k: 1, css: 0.643, note: "Универсальный, YouTube" },
+  { id: "Montserrat Black", label: "Montserrat Black", family: "Montserrat", weight: 900, scripts: ["cyr", "lat"], k: 1, css: 0.643, note: "Самый жирный, TikTok" },
+  { id: "Manrope Bold", label: "Manrope", family: "Manrope", weight: 700, scripts: ["cyr", "lat"], k: 0.85, css: 0.736, note: "Спокойный, хорош для перевода" },
+  { id: "Rubik Bold", label: "Rubik", family: "Rubik", weight: 700, scripts: ["cyr", "lat", "ar"], k: 0.98, css: 0.657, note: "Дружелюбный, есть и арабский" },
+  { id: "Oswald SemiBold", label: "Oswald", family: "Oswald", weight: 600, scripts: ["cyr", "lat"], k: 0.94, css: 0.593, note: "Узкий, плакатный" },
+  { id: "Playfair Display Bold", label: "Playfair Display", family: "Playfair Display", weight: 700, scripts: ["cyr", "lat"], k: 0.9, css: 0.706, note: "С засечками, кино и цитаты" },
+  { id: "Unbounded ExtraBold", label: "Unbounded", family: "Unbounded", weight: 800, scripts: ["cyr", "lat"], k: 0.92, css: 0.653, note: "Широкий, модный" },
+  { id: "Russo One", label: "Russo One", family: "Russo One", weight: 400, scripts: ["cyr", "lat"], k: 1, css: 0.829, note: "Спорт, техника" },
+  { id: "Prosto One", label: "Prosto One", family: "Prosto One", weight: 400, scripts: ["cyr", "lat"], k: 0.8, css: 0.814, note: "Игровой, округлый" },
+  { id: "Comfortaa Bold", label: "Comfortaa", family: "Comfortaa", weight: 700, scripts: ["cyr", "lat"], k: 0.92, css: 0.627, note: "Мягкий, детский" },
+  { id: "Noto Sans ExtraBold", label: "Noto Sans", family: "Noto Sans", weight: 800, scripts: ["cyr", "lat"], k: 0.96, css: 0.658, note: "Простой и чёткий" },
+  { id: "DejaVu Sans", label: "DejaVu Sans", family: "DejaVu Sans", weight: 400, scripts: ["cyr", "lat"], k: 1, css: 0.82, note: "Простой системный" },
+  { id: "Bebas Neue Regular", label: "Bebas Neue", family: "Bebas Neue", weight: 400, scripts: ["lat"], k: 0.83, css: 0.771, note: "Кино-постер, только латиница" },
+  { id: "Amiri Quran Regular", label: "Amiri Quran", family: "Amiri Quran", weight: 400, scripts: ["ar", "lat"], k: 1.75, css: 0.345, note: "Аяты с огласовками, как в мусхафе" },
+  { id: "Amiri Bold", label: "Amiri", family: "Amiri", weight: 700, scripts: ["ar", "lat"], k: 1.68, css: 0.352, note: "Классический насх" },
+  { id: "Scheherazade New Bold", label: "Scheherazade New", family: "Scheherazade New", weight: 700, scripts: ["ar", "lat"], k: 1.5, css: 0.404, note: "Насх, хадисы, читается крупно" },
+  { id: "Noto Naskh Arabic Bold", label: "Noto Naskh Arabic", family: "Noto Naskh Arabic", weight: 700, scripts: ["ar", "lat"], k: 1.24, css: 0.507, note: "Нейтральный насх" },
+  { id: "Reem Kufi Bold", label: "Reem Kufi", family: "Reem Kufi", weight: 700, scripts: ["ar", "lat"], k: 0.93, css: 0.559, note: "Куфи, заголовки" },
+  { id: "Noto Kufi Arabic ExtraBold", label: "Noto Kufi Arabic", family: "Noto Kufi Arabic", weight: 800, scripts: ["ar", "lat"], k: 1.2, css: 0.461, note: "Современный куфи" },
+  { id: "Cairo ExtraBold", label: "Cairo", family: "Cairo", weight: 800, scripts: ["ar", "lat"], k: 1.1, css: 0.541, note: "TikTok по-арабски" },
+  { id: "Tajawal ExtraBold", label: "Tajawal", family: "Tajawal", weight: 800, scripts: ["ar", "lat"], k: 0.98, css: 0.667, note: "Простой, современный" },
+  { id: "Aref Ruqaa Bold", label: "Aref Ruqaa", family: "Aref Ruqaa", weight: 700, scripts: ["ar", "lat"], k: 1.27, css: 0.603, note: "Рукаа, каллиграфия" },
+  { id: "Lalezar Regular", label: "Lalezar", family: "Lalezar", weight: 400, scripts: ["ar", "lat"], k: 1.14, css: 0.65, note: "Плакатный, жирный" },
+] as const satisfies readonly FontInfo[];
+
+export type FontId = (typeof FONT_CATALOG)[number]["id"];
+export const FONT_IDS = FONT_CATALOG.map((f) => f.id) as unknown as [FontId, ...FontId[]];
+/** Older names that saved styles may still carry. */
+const FONT_ALIASES: Record<string, FontId> = { Amiri: "Amiri Bold", "Bebas Neue": "Bebas Neue Regular", "Amiri Quran": "Amiri Quran Regular", Lalezar: "Lalezar Regular" };
+
+const BY_ID = new Map<string, FontInfo>(FONT_CATALOG.map((f) => [f.id, f]));
+export function fontInfo(id: string): FontInfo {
+  return BY_ID.get(id) ?? BY_ID.get(FONT_ALIASES[id] ?? "") ?? BY_ID.get("Montserrat ExtraBold")!;
+}
+export const FontIdSchema = z.preprocess((v) => (typeof v === "string" && FONT_ALIASES[v] ? FONT_ALIASES[v] : v), z.enum(FONT_IDS));
+
+export type Script = "cyr" | "lat" | "ar";
+const AR = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/;
+const CYR = /[Ѐ-ӿ]/;
+/** Letters of a word: Arabic, Cyrillic or anything else (Latin, digits). */
+export function scriptOf(word: string): Script {
+  if (AR.test(word)) return "ar";
+  if (CYR.test(word)) return "cyr";
+  return "lat";
+}
+/** The font a word is drawn with: the chosen one if it has the letters, else the fallback for that alphabet. */
+export function fontForWord(word: string, font: string, arabicFont: string): FontInfo {
+  const sc = scriptOf(word);
+  const f = fontInfo(font);
+  if (f.scripts.includes(sc as never)) return f;
+  if (sc === "ar") return fontInfo(arabicFont);
+  return fontInfo("Montserrat ExtraBold");
+}
+
+const hexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "color must look like #RRGGBB");
+
+/** Effects of the «Тонкие настройки» panel. All neutral by default, so old styles look as before. */
+export const TextFxSchema = z.object({
+  /** Shadow offset in pixels; both 0 = the old on/off shadow. */
+  shadowX: z.number().int().min(-16).max(16).default(0),
+  shadowY: z.number().int().min(-16).max(16).default(0),
+  /** Soft edges of the shadow (and of the outline). */
+  shadowBlur: z.number().min(0).max(12).default(0),
+  /** Glow around the letters, in the outline colour. */
+  glow: z.number().min(0).max(12).default(0),
+  /** A plate behind the text instead of an outline. */
+  box: z.boolean().default(false),
+  boxColor: hexColor.default("#000000"),
+  /** Italic-like slant, degrees; positive leans right. */
+  slant: z.number().min(-25).max(25).default(0),
+  /** Rotation, degrees; positive turns clockwise (as in CSS). */
+  rotate: z.number().min(-20).max(20).default(0),
+  /** 3D tilt back, degrees. */
+  tilt: z.number().min(0).max(50).default(0),
+  /** Extra space between letters, pixels. */
+  spacing: z.number().min(-4).max(20).default(0),
+  /** Letter width, percent. */
+  scaleX: z.number().int().min(60).max(150).default(100),
+});
+export type TextFx = z.infer<typeof TextFxSchema>;
+export const NEUTRAL_FX: TextFx = TextFxSchema.parse({});
+
+/** The second line with the translation. "auto"/0/-1 keep the old automatic look. */
+export const TranslationStyleSchema = z.object({
+  font: z.union([z.literal("auto"), FontIdSchema]).default("auto"),
+  /** 0 = 70% of the main line (80% for Arabic). */
+  sizePx: z.number().int().min(0).max(140).default(0),
+  color: hexColor.default("#FFFFFF"),
+  /** Empty = the main line's outline colour. */
+  outlineColor: z.union([z.literal(""), hexColor]).default(""),
+  /** -1 = 70% of the main outline. */
+  outlinePx: z.number().min(-1).max(12).default(-1),
+  uppercase: z.boolean().default(false),
+  fx: TextFxSchema.default(NEUTRAL_FX),
+});
+export type TranslationStyle = z.infer<typeof TranslationStyleSchema>;
+
+/**
+ * The user's text look: fonts, colours, outline, effects of the main line and of the translation.
+ * It is saved for the user and put on every new video and text reel, whatever style card or scenario is chosen.
+ * Where the text sits and how many words are on screen stay with each video.
+ */
+export const TextStyleSchema = z.object({
+  /** Which ready-made look it started from ("" = changed by hand). */
+  styleId: z.string().max(40).default(""),
+  font: FontIdSchema.default("Montserrat ExtraBold"),
+  /** For Arabic words when the main font has no Arabic letters (Arabic speech, ayat inside Russian text). */
+  arabicFont: FontIdSchema.default("Amiri Bold"),
+  sizePx: z.number().int().min(36).max(140).default(76),
+  color: hexColor.default("#FFFFFF"),
+  activeWordColor: hexColor.default("#FFE600"),
+  outlineColor: hexColor.default("#000000"),
+  outlinePx: z.number().min(0).max(12).default(6),
+  shadow: z.boolean().default(true),
+  uppercase: z.boolean().default(true),
+  popActiveWord: z.boolean().default(true),
+  fx: TextFxSchema.default(NEUTRAL_FX),
+  translation: TranslationStyleSchema.default(TranslationStyleSchema.parse({})),
+});
+export type TextStyle = z.infer<typeof TextStyleSchema>;
+export const TEXT_STYLE_KEYS = Object.keys(TextStyleSchema.shape) as (keyof TextStyle)[];
+
+/** The text look part of the subtitle settings. */
+export function pickTextStyle(subtitles: Record<string, unknown>): TextStyle {
+  const out: Record<string, unknown> = {};
+  for (const k of TEXT_STYLE_KEYS) if (subtitles[k] !== undefined) out[k] = subtitles[k];
+  return TextStyleSchema.parse(out);
+}
+
+/** Parse a saved or sent text style; anything broken gives null (the video keeps its own look). */
+export function parseTextStyle(input: unknown): TextStyle | null {
+  const r = TextStyleSchema.safeParse(input);
+  return r.success ? r.data : null;
+}
+
+type Look = Partial<Omit<TextStyle, "fx" | "translation" | "styleId">> & { fx?: Partial<TextFx>; translation?: Partial<Omit<TranslationStyle, "fx">> & { fx?: Partial<TextFx> } };
+export interface SubtitleLook {
+  id: string;
+  title: string;
+  /** Languages of the speech this look is made for. */
+  langs: ReadonlyArray<"ru" | "en" | "ar">;
+  look: Look;
+}
+
+/** Ready-made text looks, shown by the language of the speech. */
+export const SUBTITLE_LOOKS: SubtitleLook[] = [
+  { id: "youtube", title: "YouTube", langs: ["ru", "en"],
+    look: { font: "Montserrat ExtraBold", sizePx: 76, uppercase: true, activeWordColor: "#FFE600", outlinePx: 6, shadow: true, popActiveWord: true, translation: { font: "Manrope Bold", sizePx: 44 } } },
+  { id: "tiktok", title: "TikTok", langs: ["ru", "en"],
+    look: { font: "Montserrat Black", sizePx: 88, uppercase: true, activeWordColor: "#2BF0A0", outlinePx: 8, shadow: false, popActiveWord: true, translation: { font: "Montserrat ExtraBold", sizePx: 46 } } },
+  { id: "plate", title: "Плашка", langs: ["ru", "en"],
+    look: { font: "Manrope Bold", sizePx: 62, uppercase: false, color: "#111111", activeWordColor: "#2F5BD3", outlinePx: 0, shadow: false, popActiveWord: false,
+      fx: { box: true, boxColor: "#FFFFFF" }, translation: { font: "Manrope Bold", sizePx: 40, color: "#FFFFFF", outlinePx: 0, fx: { box: true, boxColor: "#111111" } } } },
+  { id: "cinema", title: "Кино", langs: ["ru", "en"],
+    look: { font: "Playfair Display Bold", sizePx: 66, uppercase: false, color: "#F3E9D2", activeWordColor: "#F3E9D2", outlinePx: 0, shadow: false, popActiveWord: false,
+      fx: { shadowX: 2, shadowY: 3, shadowBlur: 3, spacing: 2 }, translation: { font: "Manrope Bold", sizePx: 38, color: "#CFC6B4", outlinePx: 0, fx: { shadowX: 1, shadowY: 2, shadowBlur: 2 } } } },
+  { id: "poster", title: "Плакат", langs: ["ru", "en"],
+    look: { font: "Oswald SemiBold", sizePx: 96, uppercase: true, activeWordColor: "#FF4D4D", outlinePx: 4, shadow: false, popActiveWord: false,
+      fx: { shadowX: 4, shadowY: 4, spacing: 3 }, translation: { font: "Manrope Bold", sizePx: 40 } } },
+  { id: "neon", title: "Неон", langs: ["ru", "en"],
+    look: { font: "Rubik Bold", sizePx: 80, uppercase: false, color: "#E9FDFF", activeWordColor: "#FFFFFF", outlineColor: "#00B7FF", outlinePx: 2, shadow: false, popActiveWord: true,
+      fx: { glow: 7 }, translation: { font: "Manrope Bold", sizePx: 40, outlineColor: "#000000", outlinePx: 2 } } },
+  { id: "bebas", title: "Кино-постер", langs: ["en"],
+    look: { font: "Bebas Neue Regular", sizePx: 110, uppercase: true, activeWordColor: "#FFD400", outlinePx: 5, shadow: false, popActiveWord: false,
+      fx: { shadowX: 4, shadowY: 4, spacing: 2 }, translation: { font: "Manrope Bold", sizePx: 42 } } },
+  { id: "quran", title: "Коран", langs: ["ar"],
+    look: { font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", sizePx: 84, uppercase: false, activeWordColor: "#E8C36A", outlineColor: "#141414", outlinePx: 3, shadow: false, popActiveWord: false,
+      fx: { shadowX: 2, shadowY: 2, shadowBlur: 1 }, translation: { font: "Manrope Bold", sizePx: 40, color: "#EDEDED", outlinePx: 2 } } },
+  { id: "naskh", title: "Насх", langs: ["ar"],
+    look: { font: "Scheherazade New Bold", arabicFont: "Scheherazade New Bold", sizePx: 76, uppercase: false, activeWordColor: "#9BE7C4", outlineColor: "#0B1A14", outlinePx: 4, shadow: true, popActiveWord: false,
+      translation: { font: "Playfair Display Bold", sizePx: 42, color: "#F3E9D2", outlinePx: 2 } } },
+  { id: "kufi", title: "Куфи", langs: ["ar"],
+    look: { font: "Reem Kufi Bold", arabicFont: "Reem Kufi Bold", sizePx: 80, uppercase: false, color: "#F7E7B4", activeWordColor: "#FFFFFF", outlineColor: "#2A1E05", outlinePx: 5, shadow: true, popActiveWord: false,
+      translation: { font: "Manrope Bold", sizePx: 40, outlineColor: "#000000", outlinePx: 2 } } },
+  { id: "ar-tiktok", title: "TikTok", langs: ["ar"],
+    look: { font: "Cairo ExtraBold", arabicFont: "Cairo ExtraBold", sizePx: 80, uppercase: false, activeWordColor: "#FFE600", outlinePx: 6, shadow: true, popActiveWord: true,
+      translation: { font: "Montserrat ExtraBold", sizePx: 44 } } },
+  { id: "ruqaa", title: "Рукаа", langs: ["ar"],
+    look: { font: "Aref Ruqaa Bold", arabicFont: "Aref Ruqaa Bold", sizePx: 84, uppercase: false, activeWordColor: "#FFFFFF", outlineColor: "#3B1F00", outlinePx: 4, shadow: true, popActiveWord: false,
+      fx: { shadowBlur: 1 }, translation: { font: "Playfair Display Bold", sizePx: 42, color: "#F3E9D2", outlinePx: 2 } } },
+];
+
+/** A ready-made look as a full text style. */
+export function lookStyle(id: string): TextStyle | null {
+  const l = SUBTITLE_LOOKS.find((x) => x.id === id);
+  if (!l) return null;
+  const base = TextStyleSchema.parse({});
+  return TextStyleSchema.parse({ ...base, ...l.look, styleId: l.id,
+    fx: { ...NEUTRAL_FX, ...l.look.fx },
+    translation: { ...base.translation, ...l.look.translation, fx: { ...NEUTRAL_FX, ...l.look.translation?.fx } } });
+}
