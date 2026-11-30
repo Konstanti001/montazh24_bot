@@ -9,7 +9,7 @@ import { MotionSettingsSchema } from "./motion.ts";
  */
 
 export const FONTS = ["Montserrat ExtraBold", "Montserrat Black", "Russo One", "DejaVu Sans"] as const;
-/** "mine" = the track the user uploaded (one per user). */
+/** "mine" = a track from the user's own collection (audio.music.myTrackId says which one). */
 export const MUSIC_TRACKS = ["none", "lofi-01", "upbeat-01", "cinematic-01", "corporate-01", "mine"] as const;
 /** Longest music segment a user can pick, in seconds. */
 export const MAX_MUSIC_SEC = 1200;
@@ -64,6 +64,8 @@ export const AudioSchema = z.object({
   music: z
     .object({
       trackId: z.enum(MUSIC_TRACKS).default("none"),
+      /** With trackId "mine": which track of the user's collection. Missing = the old single track. */
+      myTrackId: z.string().regex(/^[0-9a-f-]{36}$/).optional(),
       /** ducking: music dips under speech; fixed: constant level */
       mode: z.enum(["ducking", "fixed"]).default("ducking"),
       levelLufs: z.number().min(-40).max(-14).default(-26),

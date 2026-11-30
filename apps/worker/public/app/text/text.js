@@ -246,10 +246,11 @@ async function addFiles(files) {
 async function uploadMusic(file) {
   showBusy("Загружаю трек…");
   try {
-    const { uploadUrl } = await api("/music", { method: "POST", body: JSON.stringify({ size: file.size, name: file.name }) });
+    // The track joins the user's music collection («Моя музыка»), the newest is used here.
+    const { id, uploadUrl } = await api("/music", { method: "POST", body: JSON.stringify({ size: file.size }) });
     await putFile(uploadUrl, file, () => {});
-    const r = await api("/music/done", { method: "POST", body: JSON.stringify({ name: file.name }) });
-    S.cfg.music = { name: r.name }; showMusic();
+    const r = await api(`/music/${id}/done`, { method: "POST", body: JSON.stringify({ name: file.name.replace(/\.[^.]+$/, "") }) });
+    S.cfg.music = { id: r.id, name: r.name }; showMusic();
   } catch (e) { toast(e.message); }
   finally { hideBusy(); }
 }

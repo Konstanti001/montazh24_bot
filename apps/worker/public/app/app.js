@@ -5,7 +5,7 @@ tg?.expand();
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
-const state = { presets: [], saved: [], selected: null, brandbook: null, file: null, left: null, savedMusic: null, format: "9:16" };
+const state = { presets: [], saved: [], selected: null, brandbook: null, file: null, left: null, tracks: [], musicTouched: false, format: "9:16" };
 const FORMATS = ["9:16", "4:5", "3:4", "1:1", "16:9"];
 
 const STATUS = {
@@ -16,8 +16,11 @@ const ERRORS = {
   no_quota: "Бесплатные ролики закончились (3 ролика на пробу, правки тоже считаются). Скоро здесь появятся тарифы.",
   bad_size: "Файл слишком большой (максимум 1 ГБ).",
   music_too_big: "Трек слишком большой (максимум 50 МБ).",
+  music_full: "В подборке уже 30 треков. Уберите ненужный, чтобы загрузить новый.",
+  music_missing: "Выбранного трека больше нет в подборке. Выберите другой.",
+  not_uploaded: "Трек не загрузился, попробуйте ещё раз.",
   unauthorized: "Откройте приложение из Telegram-бота.",
-  source_expired: "Исходное видео хранится 7 дней и уже удалено. Загрузите его заново.",
+  source_expired: "Исходное видео хранится 30 дней и уже удалено. Загрузите его заново.",
   blocked: "Доступ к боту закрыт. Если это ошибка, напишите администратору.",
   no_transcript: "У этого ролика нет сохранённой расшифровки. Включите субтитры и соберите его заново.",
   stale: "Текст уже поменялся (новый монтаж или сохранение с другого устройства). Откройте его заново.",
@@ -160,7 +163,6 @@ async function go() {
       const { uploadUrl } = await api("/logo", { method: "POST", body: "{}" });
       await putWithProgress(uploadUrl, $("logo").files[0], () => {});
     }
-    if (music && $("music").files[0]) await uploadMusic($("music").files[0]);
     let projectId;
     if (state.reuse) {
       // Re-render from the kept working copy: nothing to upload.
@@ -365,30 +367,81 @@ function bindEffects() {
   for (const id of ["cutMin", "cutPad", "cutMethod"]) $(id).addEventListener("change", syncCutLevel);
 }
 
-// ---------- own music ----------
-/** null = no own music; an object = use it; a string = what is wrong. */
+// ---------- my music (collection) ----------
+/** null = music off; an object = use it; a string = what is wrong. */
 function musicChoice() {
   if (!$("useMusic").checked) return null;
-  if (!$("music").files[0] && !state.savedMusic) return "Выберите трек или выключите «Своя музыка»";
+  const trackId = $("myTrack").value;
+  if (!trackId) return "Загрузите трек или выключите «Фоновая музыка»";
   const startSec = Math.max(0, Number($("mStart").value) || 0);
   const endSec = Math.max(0, Number($("mEnd").value) || 0);
   if (startSec > 1200 || endSec > 1200) return "Отрезок музыки должен быть в первых 20 минутах трека";
   if (endSec && endSec - startSec < 1) return "Конец музыки должен быть хотя бы на секунду позже начала";
-  return { startSec, endSec };
+  return { trackId, startSec, endSec };
 }
 
-async function uploadMusic(file) {
-  const { uploadUrl } = await api("/music", { method: "POST", body: JSON.stringify({ size: file.size, name: file.name }) });
-  await putWithProgress(uploadUrl, file, (f) => setProgress(f * 0.05, `Загружаю трек… ${Math.round(f * 100)}%`));
-  state.savedMusic = await api("/music/done", { method: "POST", body: JSON.stringify({ name: file.name }) });
+const trackById = (id) => state.tracks.find((t) => t.id === id);
+
+/** The list of tracks; `pick` = the track to select (else keep the current one, else the last used). */
+function renderTracks(pick) {
+  const sel = $("myTrack");
+  const keep = pick ?? sel.value;
+  sel.innerHTML = "";
+  for (const t of state.tracks) {
+    const o = document.createElement("option");
+    o.value = t.id;
+    o.textContent = t.durationSec ? `${t.name} · ${fmtDur(t.durationSec)}` : t.name;
+    sel.append(o);
+  }
+  const has = state.tracks.length > 0;
+  sel.closest("label").classList.toggle("hidden", !has);
+  $("musicEmpty").classList.toggle("hidden", has);
+  $("mDelete").classList.toggle("hidden", !has);
+  if (has) sel.value = trackById(keep) ? keep : state.tracks[0].id;
+  showTrack();
 }
 
-function showSavedMusic() {
-  const m = state.savedMusic;
-  $("musicSaved").classList.toggle("hidden", !m);
-  if (!m) return;
-  $("musicSaved").textContent = `Сейчас: ${m.name}. Можно выбрать другой трек.`;
-  if (m.url && !$("music").files[0]) { $("musicPlayer").src = m.url; $("musicPlayer").classList.remove("hidden"); }
+/** Player and the remembered part of the selected track. */
+function showTrack(segment) {
+  const t = trackById($("myTrack").value);
+  $("musicPlayer").classList.toggle("hidden", !t);
+  if (!t) { $("musicPlayer").removeAttribute("src"); return; }
+  if ($("musicPlayer").dataset.id !== t.id) { $("musicPlayer").src = t.url; $("musicPlayer").dataset.id = t.id; }
+  const s = segment ?? t;
+  $("mStart").value = s.startSec || 0;
+  $("mEnd").value = s.endSec || 0;
+}
+
+async function loadTracks() {
+  try { const t = await api("/music"); state.tracks = Array.isArray(t) ? t : []; } catch { state.tracks = []; }
+  renderTracks();
+  // Music is on by default when the user has tracks (a rebuild sets it from its video instead).
+  if (!state.musicTouched && !state.reuse) { $("useMusic").checked = state.tracks.length > 0; syncOpts(); }
+}
+
+/** Length of an audio file, read by the browser (0 if it can't tell). */
+function audioDuration(file) {
+  return new Promise((ok) => {
+    const a = new Audio(); const url = URL.createObjectURL(file);
+    const done = (v) => { URL.revokeObjectURL(url); ok(Number.isFinite(v) ? v : 0); };
+    a.preload = "metadata"; a.onloadedmetadata = () => done(a.duration); a.onerror = () => done(0);
+    setTimeout(() => done(0), 4000);
+    a.src = url;
+  });
+}
+
+/** A new track goes into the collection right away and becomes the selected one. */
+async function uploadTrack(file) {
+  showBusy("Загружаю трек… 0%");
+  try {
+    const [durationSec, start] = await Promise.all([audioDuration(file), api("/music", { method: "POST", body: JSON.stringify({ size: file.size }) })]);
+    await putWithProgress(start.uploadUrl, file, (f) => { $("busyText").textContent = `Загружаю трек… ${Math.round(f * 100)}%`; });
+    const name = file.name.replace(/\.[^.]+$/, "");
+    const t = await api(`/music/${start.id}/done`, { method: "POST", body: JSON.stringify({ name, durationSec }) });
+    state.tracks = [t, ...state.tracks.filter((x) => x.id !== t.id)];
+    renderTracks(t.id);
+    busyDone("✅ Трек сохранён в подборку");
+  } catch (e) { hideBusy(); toast(e.message); }
 }
 
 const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma|aiff?|amr|3gpp?|mp4)$/i;
@@ -398,20 +451,41 @@ function isAudioFile(f) {
 
 function bindMusic() {
   // No accept="audio/*" on the input: Telegram on phones and desktop greys out MP3s with it, so the check is here.
+  $("music").onclick = () => { $("music").value = ""; };
   $("music").onchange = () => {
-    let f = $("music").files[0];
-    if (f && !isAudioFile(f)) {
-      toast("Это не похоже на музыку. Выберите файл MP3, M4A, WAV, AAC или OGG.");
-      $("music").value = "";
-      f = undefined;
-    }
-    $("musicLabel").textContent = f ? `🎵 ${f.name}` : "🎵 Выбрать трек (MP3, M4A, WAV)";
-    if (f) { $("musicPlayer").src = URL.createObjectURL(f); $("musicPlayer").classList.remove("hidden"); }
-    $("mStart").value = 0; $("mEnd").value = 0;
+    const f = $("music").files[0];
+    $("music").value = "";
+    if (!f) return;
+    if (!isAudioFile(f)) return toast("Это не похоже на музыку. Выберите файл MP3, M4A, WAV, AAC или OGG.");
+    if (f.size > 50 * 1048576) return toast(ERRORS.music_too_big);
+    uploadTrack(f);
+  };
+  $("myTrack").onchange = () => showTrack();
+  $("useMusic").addEventListener("change", () => { state.musicTouched = true; });
+  $("mDelete").onclick = async () => {
+    const t = trackById($("myTrack").value);
+    if (!t || !(await confirmBox(`Убрать «${t.name}» из подборки? Ролики, уже собранные с ним, не изменятся, но пересобрать их с этим треком будет нельзя.`))) return;
+    showBusy("Убираю трек…");
+    try {
+      await api(`/music/${t.id}`, { method: "DELETE" });
+      state.tracks = state.tracks.filter((x) => x.id !== t.id);
+      renderTracks();
+      busyDone("Трек убран из подборки");
+    } catch (e) { hideBusy(); toast(e.message); }
   };
   const at = () => Math.round($("musicPlayer").currentTime * 2) / 2;
   $("mSetStart").onclick = () => { $("mStart").value = at(); };
   $("mSetEnd").onclick = () => { $("mEnd").value = at(); };
+}
+
+/** A rebuild shows the music of that video: its track and part, or music off. */
+function fillMusic(m) {
+  const mine = m?.trackId === "mine";
+  const t = mine ? (m.myTrackId ? trackById(m.myTrackId) : state.tracks[0]) : null;
+  $("useMusic").checked = Boolean(t);
+  if (t) { renderTracks(t.id); showTrack({ startSec: m.startSec, endSec: m.endSec }); }
+  syncOpts();
+  if (mine && !t) toast("Трека, с которым был собран этот ролик, больше нет в подборке. Выберите другой или оставьте без музыки.");
 }
 
 // ---------- data ----------
@@ -424,7 +498,6 @@ async function loadMe() {
     $("brollFx").classList.toggle("hidden", !me.broll);
     $("voiceBox").classList.toggle("hidden", !me.voices);
     if (!me.voices) { $("voice").value = "none"; syncVoice(); }
-    if (me.music && !state.savedMusic) { state.savedMusic = me.music; showSavedMusic(); }
     $("quota").textContent = me.quota.unlimited ? "Доступно роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;
     $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "🎬 Собрать ролик";
     $("go").classList.toggle("muted-btn", state.left === 0);
@@ -513,6 +586,7 @@ async function startRebuild(j) {
       state.selected = "custom";
       renderCards(); fillTune(); fillEffects(d.brandbook);
       pickFormat(d.brandbook.format || "9:16");
+      fillMusic(d.brandbook.audio?.music);
       $("title").value = d.brandbook.overlay?.titleCard?.text || "";
     }
     $("fileLabel").textContent = `♻️ Пересобрать «${state.reuse.title}» без загрузки. Нажмите, чтобы выбрать другое видео`;
@@ -681,6 +755,7 @@ async function init() {
   } catch (e) { toast(e.message); }
   loadMe();
   loadJobs();
+  loadTracks();
 }
 
 init();

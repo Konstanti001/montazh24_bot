@@ -1,3 +1,4 @@
+import { listMusic, useTrack } from "../lib/music.ts";
 import { Hono } from "hono";
 import {
   ELEVEN_MODELS, estimateSeconds, FREE_MP3_SEC, FREE_REEL_SEC, getPreset, MAX_MP3_SEC, parseBrandbook, parseTextReelSpec, patchBrandbook, PHOTO_MOTIONS,
@@ -34,7 +35,7 @@ textReels.get("/config", async (c) => {
   const user = c.get("user");
   await refreshTraining(c.env, user.id).catch(() => undefined);
   const catalog = await voiceCatalog(c.env, user.id);
-  const music = await c.env.BUCKET.head(keys.userMusic(user.id));
+  const [music] = await listMusic(c.env, user.id);
   return c.json({
     ...catalog,
     isAdmin: isAdmin(c.env, user.id),
@@ -47,7 +48,7 @@ textReels.get("/config", async (c) => {
     limits: { freeReelSec: FREE_REEL_SEC, freeMp3Sec: FREE_MP3_SEC, maxMp3Sec: MAX_MP3_SEC },
     stock: Boolean(c.env.PIXABAY_API_KEY),
     canShorten: Boolean(c.env.ANTHROPIC_API_KEY),
-    music: music ? { name: safeName(music.customMetadata?.name), url: await presign(c.env, keys.userMusic(user.id), "GET", 3600) } : null,
+    music: music ? { id: music.id, name: music.name, url: music.url } : null,
   });
 });
 
@@ -167,7 +168,7 @@ textReels.post("/render", async (c) => {
   const body = await c.req.json<{
     projectId?: string; title?: string; spec?: unknown; presetId?: string; format?: string; titleText?: string; useLogo?: boolean;
     subtitles?: { enabled?: boolean; positionY?: number; sizePx?: number };
-    music?: { on?: boolean; startSec?: number; endSec?: number; levelLufs?: number };
+    music?: { on?: boolean; trackId?: string; startSec?: number; endSec?: number; levelLufs?: number };
     motion?: boolean; emoji?: boolean; color?: string;
   }>();
   let spec: TextReelSpec;
@@ -177,7 +178,11 @@ textReels.post("/render", async (c) => {
   // Paid limits are only marked for now: everything is free during the trial.
   if (spec.voice.provider === "own" || spec.arabicVoice?.provider === "own") await ownVoiceIds(c.env, user.id, spec);
 
-  const brandbook = textBrandbook(body, spec);
+  // «Моя музыка»: the newest track of the collection (or the one the page names), remembered for this video.
+  const myTrackId = body.music?.on
+    ? await useTrack(c.env, user.id, typeof body.music.trackId === "string" ? body.music.trackId : undefined, Number(body.music.startSec) || 0, Number(body.music.endSec) || 0).catch(() => undefined)
+    : undefined;
+  const brandbook = textBrandbook({ ...body, music: body.music && { ...body.music, on: Boolean(body.music.on && myTrackId), trackId: myTrackId } }, spec);
   const projectId = await ensureProject(c.env, user.id, body.projectId, body.title);
   const paidWith = await consumeRender(c.env, user.id);
   if (!paidWith) {
@@ -201,12 +206,12 @@ textReels.post("/render", async (c) => {
 export function textBrandbook(body: {
   presetId?: string; format?: string; titleText?: string; useLogo?: boolean;
   subtitles?: { enabled?: boolean; positionY?: number; sizePx?: number };
-  music?: { on?: boolean; startSec?: number; endSec?: number; levelLufs?: number }; motion?: boolean; emoji?: boolean; color?: string;
+  music?: { on?: boolean; trackId?: string; startSec?: number; endSec?: number; levelLufs?: number }; motion?: boolean; emoji?: boolean; color?: string;
 }, spec: TextReelSpec): Brandbook {
   const base = (body.presetId && getPreset(body.presetId)?.brandbook) || parseBrandbook({});
   const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
   const music = body.music?.on
-    ? { trackId: "mine", mode: "ducking", startSec: num(body.music.startSec, 0, 1200) ?? 0, endSec: num(body.music.endSec, 0, 1200) ?? 0, levelLufs: num(body.music.levelLufs, -40, -14) ?? -24 }
+    ? { trackId: "mine", ...(body.music.trackId ? { myTrackId: body.music.trackId } : {}), mode: "ducking", startSec: num(body.music.startSec, 0, 1200) ?? 0, endSec: num(body.music.endSec, 0, 1200) ?? 0, levelLufs: num(body.music.levelLufs, -40, -14) ?? -24 }
     : { trackId: "none" };
   if (music.trackId === "mine" && (music as { endSec: number }).endSec > 0 && (music as { endSec: number }).endSec - (music as { startSec: number }).startSec < 1) (music as { endSec: number }).endSec = 0;
   const pos = num(body.subtitles?.positionY, 0.1, 0.95);

@@ -1,3 +1,4 @@
+import { musicKeyFor } from "./music.ts";
 import { getContainer } from "@cloudflare/containers";
 import { estimateSeconds, parseBrandbook, parseTextReelSpec, type TextReelMedia, type TextReelRequest } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -25,8 +26,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
       media.push(...(await stockMedia(env, spec, need, h > w).catch((e) => { console.error("stock failed", e); return []; })));
     }
   }
-  const track = brandbook.audio.music.trackId;
-  const musicKey = track === "mine" ? keys.userMusic(job.user_id) : track === "none" ? null : keys.music(track);
+  const musicKey = await musicKeyFor(env, job.user_id, brandbook.audio.music);
   const hasMusic = musicKey ? Boolean(await env.BUCKET.head(musicKey)) : false;
   const logoKey = keys.logo(job.user_id);
   const hasLogo = brandbook.overlay.logo.enabled ? Boolean(await env.BUCKET.head(logoKey)) : false;

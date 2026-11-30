@@ -7,6 +7,7 @@ import { logEvent } from "./events.ts";
 import { findBroll, isPixabayVideoUrl } from "./broll.ts";
 import { directMotion } from "./ai-director.ts";
 import { pickEmoji, translateLines } from "./llm.ts";
+import { musicKeyFor } from "./music.ts";
 import { keys, presign } from "./r2.ts";
 import { escapeHtml, Telegram, TG_UPLOAD_LIMIT, type InlineKeyboard } from "./telegram.ts";
 import { dispatchTextJob } from "./textreel-dispatch.ts";
@@ -114,8 +115,7 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
     const obj = await env.BUCKET.get(keys.broll(job.user_id, project.id));
     if (obj) broll = (await obj.json()) as BrollClip[];
   }
-  const track = brandbook.audio.music.trackId;
-  const musicKey = track === "none" ? null : track === "mine" ? keys.userMusic(job.user_id) : keys.music(track);
+  const musicKey = await musicKeyFor(env, job.user_id, brandbook.audio.music);
   const hasMusic = musicKey ? Boolean(await env.BUCKET.head(musicKey)) : false;
   const logoKey = keys.logo(job.user_id);
   const hasLogo = brandbook.overlay.logo.enabled ? Boolean(await env.BUCKET.head(logoKey)) : false;

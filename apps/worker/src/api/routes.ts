@@ -7,6 +7,7 @@ import { admin } from "./admin.ts";
 import { validateInitData } from "../lib/initData.ts";
 import { createJob, QuotaError, SourceGoneError } from "../lib/jobs.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
+import { deleteTrack, finishUpload as finishMusicUpload, listMusic, MusicError, startUpload as startMusicUpload, useTrack } from "../lib/music.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 import { textReelsEnabled } from "../lib/textreels.ts";
@@ -14,12 +15,6 @@ import { textReels } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
-const MAX_MUSIC_BYTES = 50 * 1024 * 1024;
-const musicName = (n?: string) => (n ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 80) || "Мой трек";
-/** Names are stored URL-encoded, because storage metadata is safest in plain ASCII. */
-function readMusicName(v?: string) {
-  try { return musicName(v ? decodeURIComponent(v) : undefined); } catch { return musicName(); }
-}
 
 export const api = new Hono<Ctx>();
 
@@ -45,19 +40,16 @@ api.onError((e, c) => {
   if (e instanceof QuotaError) return c.json({ error: "no_quota", detail: e.message }, 402);
   if (e instanceof SourceGoneError) return c.json({ error: "source_expired" }, 410);
   if (e instanceof TextsError) return c.json({ error: e.code }, e.status);
+  if (e instanceof MusicError) return c.json({ error: e.code }, e.status);
   console.error(e);
   return c.json({ error: "internal" }, 500);
 });
 
 api.get("/me", async (c) => {
   const u = c.get("user");
-  const music = await c.env.BUCKET.head(keys.userMusic(u.id));
   return c.json({
     id: u.id, firstName: u.first_name, quota: quota(c.env, u), isAdmin: isAdmin(c.env, u.id), broll: Boolean(c.env.PIXABAY_API_KEY), voices: Boolean(c.env.OPENAI_API_KEY),
     textReels: textReelsEnabled(c.env, u.id),
-    music: music
-      ? { name: readMusicName(music.customMetadata?.name), bytes: music.size, url: await presign(c.env, keys.userMusic(u.id), "GET", 3600) }
-      : null,
   });
 });
 
@@ -119,21 +111,23 @@ api.post("/uploads", async (c) => {
   return c.json({ projectId, uploadUrl: await presign(c.env, key, "PUT", 3600) });
 });
 
-/** The user's own music track: the app uploads it straight to storage. */
+/** «Моя музыка»: the user's tracks, the last used first. */
+api.get("/music", async (c) => c.json(await listMusic(c.env, c.get("user").id)));
+
+/** Upload a new track: the app sends it straight to storage, then calls /music/:id/done. */
 api.post("/music", async (c) => {
-  const { size, name } = await c.req.json<{ size?: number; name?: string }>().catch(() => ({ size: undefined, name: undefined }));
-  if (!size || size <= 0 || size > MAX_MUSIC_BYTES) return c.json({ error: "music_too_big" }, 400);
-  return c.json({ uploadUrl: await presign(c.env, keys.userMusic(c.get("user").id), "PUT", 600), name: musicName(name) });
+  const { size } = await c.req.json<{ size?: number }>().catch(() => ({ size: undefined }));
+  return c.json(await startMusicUpload(c.env, c.get("user").id, size));
 });
 
-/** Called after the upload, to remember the track's name for the app and the bot. */
-api.post("/music/done", async (c) => {
-  const { name } = await c.req.json<{ name?: string }>().catch(() => ({ name: undefined }));
-  const key = keys.userMusic(c.get("user").id);
-  const obj = await c.env.BUCKET.get(key);
-  if (!obj) return c.json({ error: "not_uploaded" }, 409);
-  await c.env.BUCKET.put(key, obj.body, { httpMetadata: obj.httpMetadata, customMetadata: { name: encodeURIComponent(musicName(name)) } });
-  return c.json({ name: musicName(name), bytes: obj.size });
+api.post("/music/:id/done", async (c) => {
+  const { name, durationSec } = await c.req.json<{ name?: string; durationSec?: number }>().catch(() => ({ name: undefined, durationSec: undefined }));
+  return c.json(await finishMusicUpload(c.env, c.get("user").id, c.req.param("id"), name, durationSec));
+});
+
+api.delete("/music/:id", async (c) => {
+  await deleteTrack(c.env, c.get("user").id, c.req.param("id"));
+  return c.json({ ok: true });
 });
 
 api.post("/logo", async (c) => c.json({ uploadUrl: await presign(c.env, keys.logo(c.get("user").id), "PUT", 600) }));
@@ -143,7 +137,7 @@ api.post("/projects/:id/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
     presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; useLogo?: boolean; format?: string; loop?: boolean; rerender?: boolean;
-    myMusic?: { startSec?: number; endSec?: number } | null; cleanVoice?: boolean;
+    myMusic?: { trackId?: string; startSec?: number; endSec?: number } | null; cleanVoice?: boolean;
     extras?: { emoji?: boolean; sfx?: boolean; broll?: boolean };
     speech?: { language?: string; translate?: boolean; translateTo?: string; voice?: string };
     look?: { color?: string; autoLight?: boolean; transitions?: string; face?: boolean; background?: string; backgroundColor?: string };
@@ -156,6 +150,14 @@ api.post("/projects/:id/render", async (c) => {
   if (!project) return c.json({ error: "not_found" }, 404);
   if (project.source_deleted) return c.json({ error: "source_expired" }, 410);
   if (!(await c.env.BUCKET.head(project.source_key))) return c.json({ error: "source_not_uploaded" }, 409);
+
+  let myMusic: { trackId: "mine"; myTrackId: string; startSec: number; endSec: number } | undefined;
+  if (body.myMusic) {
+    const startSec = Math.min(1200, Math.max(0, Number(body.myMusic.startSec) || 0));
+    const endSec = Math.min(1200, Math.max(0, Number(body.myMusic.endSec) || 0));
+    const myTrackId = await useTrack(c.env, user.id, typeof body.myMusic.trackId === "string" ? body.myMusic.trackId : undefined, startSec, endSec);
+    myMusic = { trackId: "mine", myTrackId, startSec, endSec };
+  }
 
   let b: Brandbook;
   if (body.presetId) {
@@ -175,7 +177,8 @@ api.post("/projects/:id/render", async (c) => {
     overlay: { titleCard: { text: (body.titleText ?? "").slice(0, 80) }, logo: { enabled: Boolean(body.useLogo) } },
     audio: {
       cleanVoice: Boolean(body.cleanVoice),
-      ...(body.myMusic ? { music: { trackId: "mine", startSec: Number(body.myMusic.startSec) || 0, endSec: Number(body.myMusic.endSec) || 0 } } : {}),
+      // Music off: a style that came from an older video must not bring its track back.
+      ...(myMusic ? { music: myMusic } : b.audio.music.trackId === "mine" ? { music: { trackId: "none" } } : {}),
     },
     ...(body.look ? { look: { color: body.look.color, autoLight: Boolean(body.look.autoLight), transitions: body.look.transitions,
       face: Boolean(body.look.face), background: body.look.background, backgroundColor: body.look.backgroundColor } } : {}),

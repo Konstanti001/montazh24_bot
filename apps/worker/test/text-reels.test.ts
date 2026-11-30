@@ -60,6 +60,8 @@ test("«как есть» keeps the text word for word", async () => {
 
 test("an MP3 job is queued with its own output and the text settings", async () => {
   const { call, db, queue } = setup();
+  const trackId = "11111111-1111-4111-8111-111111111111";
+  db.prepare(`INSERT INTO music (id, user_id, key, name, created_at, used_at) VALUES (?, ?, 'k', 'Трек', 1, 1)`).run(trackId, OWNER);
   const res = await call("/text-reels/render", OWNER, {
     title: "Хадис", spec: { text: "Учитесь и учите.", output: "mp3", voice: { provider: "openai", id: "marin" } }, music: { on: true },
   });
@@ -69,6 +71,7 @@ test("an MP3 job is queued with its own output and the text settings", async () 
   assert.match(job.output_key, /\.mp3$/);
   assert.equal(JSON.parse(job.text_spec).output, "mp3");
   assert.equal(JSON.parse(job.brandbook).audio.music.trackId, "mine");
+  assert.equal(JSON.parse(job.brandbook).audio.music.myTrackId, trackId); // the newest track of «Моя музыка»
   const p = db.prepare(`SELECT kind, title, source_compact FROM projects WHERE id = ?`).get(projectId) as any;
   assert.deepEqual({ ...p }, { kind: "text", title: "Хадис", source_compact: 1 });
   assert.deepEqual(queue, [{ jobId }]);

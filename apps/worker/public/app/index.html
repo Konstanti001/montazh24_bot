@@ -231,12 +231,15 @@
       </div>
 
       <div class="fx">
-        <label class="fxhead"><span>🎵 Своя музыка</span><input id="useMusic" type="checkbox" class="switch" /></label>
+        <label class="fxhead"><span>🎵 Фоновая музыка</span><input id="useMusic" type="checkbox" class="switch" /></label>
         <div id="musicBox" class="opts hidden" data-for="useMusic">
-          <div id="musicSaved" class="muted hidden"></div>
+          <label>Трек из вашей подборки
+            <select id="myTrack"></select>
+          </label>
+          <p id="musicEmpty" class="muted hidden">В подборке пока нет треков. Загрузите свой, он сохранится и в следующий раз будет в этом списке.</p>
           <label class="file small">
             <input id="music" type="file" />
-            <span id="musicLabel">🎵 Выбрать трек (MP3, M4A, WAV)</span>
+            <span id="musicLabel">＋ Загрузить новый трек (MP3, M4A, WAV)</span>
           </label>
           <audio id="musicPlayer" class="hidden" controls preload="metadata"></audio>
           <div class="row">
@@ -247,7 +250,8 @@
             <button id="mSetStart" class="secondary" type="button">⏮ Начало отсюда</button>
             <button id="mSetEnd" class="secondary" type="button">⏭ Конец здесь</button>
           </div>
-          <p class="muted">Включите трек, поставьте на паузу в нужном месте и нажмите кнопку. Конец 0 значит до конца трека по кругу. Под голосом музыка сама становится тише.</p>
+          <p class="muted">Включите трек, поставьте на паузу в нужном месте и нажмите кнопку. Конец 0 значит до конца трека по кругу. Под голосом музыка сама становится тише. Отрезок запоминается для каждого трека.</p>
+          <button id="mDelete" class="secondary danger hidden" type="button">🗑 Убрать этот трек из подборки</button>
         </div>
       </div>
     </section>
