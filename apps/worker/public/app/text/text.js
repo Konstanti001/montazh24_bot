@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
 const S = {
   cfg: null, mode: "asis", output: "reel", targetSec: 60, voice: null, vFilter: "all", vProv: "all",
-  format: "9:16", projectId: null, media: [], themes: new Set(["nature"]), presets: [], polling: null,
+  format: "9:16", projectId: null, media: [], themes: new Set(["nature"]), presets: [], polling: null, tracks: [],
 };
 const STATUS = {
   queued: "⏳ В очереди…", starting: "🚀 Запускаю…", voicing: "🎙 Озвучиваю текст…", transcribing: "🎧 Готовлю…",
@@ -250,13 +250,30 @@ async function uploadMusic(file) {
     const { id, uploadUrl } = await api("/music", { method: "POST", body: JSON.stringify({ size: file.size }) });
     await putFile(uploadUrl, file, () => {});
     const r = await api(`/music/${id}/done`, { method: "POST", body: JSON.stringify({ name: file.name.replace(/\.[^.]+$/, "") }) });
-    S.cfg.music = { id: r.id, name: r.name }; showMusic();
+    S.tracks.unshift(r); showMusic(r.id);
   } catch (e) { toast(e.message); }
   finally { hideBusy(); }
 }
-function showMusic() {
-  $("musicName").textContent = S.cfg.music ? `Трек: ${S.cfg.music.name}` : "Трек ещё не загружен: без трека ролик будет только с голосом.";
-  $("musicLabel").textContent = S.cfg.music ? "🎵 Заменить трек" : "🎵 Загрузить трек (MP3, M4A, WAV)";
+async function loadTracks() {
+  try { S.tracks = await api("/music"); } catch { S.tracks = []; }
+}
+/** The track list from «Моя музыка»; picking a track fills its saved start and end. */
+function showMusic(selectId) {
+  const sel = $("track"); sel.innerHTML = "";
+  for (const t of S.tracks) {
+    const o = el("option", null, `${t.name}${t.durationSec ? ` · ${fmt(t.durationSec)}` : ""}`); o.value = t.id; sel.append(o);
+  }
+  if (selectId && S.tracks.some((t) => t.id === selectId)) sel.value = selectId;
+  sel.parentElement.classList.toggle("hidden", !S.tracks.length);
+  $("musicName").textContent = S.tracks.length ? "" : "Треков пока нет: без трека ролик будет только с голосом.";
+  syncTrack();
+}
+function syncTrack() {
+  const t = S.tracks.find((x) => x.id === $("track").value);
+  const p = $("trackPlayer");
+  if (!t) { p.classList.add("hidden"); return; }
+  $("mStart").value = t.startSec || 0; $("mEnd").value = t.endSec || 0;
+  p.src = t.url; p.classList.remove("hidden");
 }
 
 // ---------- build ----------
@@ -295,7 +312,7 @@ async function go() {
       projectId: S.projectId, title: spec.title, spec, presetId: $("preset").value, format: S.format, titleText: $("titleText").value,
       useLogo: $("useLogo").checked, motion: $("motionOn").checked, emoji: $("emojiOn").checked, color: $("color").value,
       subtitles: { enabled: $("subsOn").checked, positionY: Number($("subPlace").value), sizePx: Number($("subSize").value) },
-      music: { on: $("musicOn").checked, startSec: Number($("mStart").value) || 0, endSec: Number($("mEnd").value) || 0, levelLufs: Number($("mVol").value) },
+      music: { on: $("musicOn").checked && Boolean($("track").value), trackId: $("track").value || undefined, startSec: Number($("mStart").value) || 0, endSec: Number($("mEnd").value) || 0, levelLufs: Number($("mVol").value) },
     }) });
     S.projectId = r.projectId;
     $("result").classList.add("hidden");
@@ -380,6 +397,8 @@ async function loadJob(id) {
     const b = r.brandbook;
     pickFormat(b.format || "9:16");
     $("subsOn").checked = b.subtitles?.enabled !== false; $("musicOn").checked = b.audio?.music?.trackId !== "none";
+    if (b.audio?.music?.myTrackId) showMusic(b.audio.music.myTrackId);
+    $("mStart").value = b.audio?.music?.startSec || 0; $("mEnd").value = b.audio?.music?.endSec || 0;
     $("titleText").value = b.overlay?.titleCard?.text || ""; $("motionOn").checked = Boolean(b.motion?.enabled); $("emojiOn").checked = Boolean(b.extras?.emoji);
     $("color").value = b.look?.color || "none";
     S.media = (await api(`/text-reels/projects/${r.projectId}/media`)).map((m) => ({ ...m, pct: 1 }));
@@ -424,7 +443,8 @@ function fillSelect(id, items, value) {
 
 async function loadConfig() {
   S.cfg = await api("/text-reels/config");
-  renderProviders(); renderVoices(); renderOwn(); showMusic();
+  await loadTracks();
+  renderProviders(); renderVoices(); renderOwn(); showMusic($("track").value || S.cfg.music?.id);
   if (!S.voice) {
     const first = allVoices().find((v) => v.provider === "elevenlabs") || allVoices()[0];
     if (first) { S.voice = { provider: first.provider, id: first.id }; renderVoices(); }
@@ -463,6 +483,7 @@ async function init() {
   document.querySelectorAll(".switch").forEach((s) => s.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => pickFormat(b.dataset.f)));
   $("mediaFiles").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
+  $("track").onchange = syncTrack;
   $("musicFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) uploadMusic(f); };
   $("ownQuick").onclick = () => startClone("quick");
   $("ownPro").onclick = () => startClone("pro");

@@ -173,17 +173,21 @@
       <div class="fx">
         <label class="fxhead"><span>🎵 Своя музыка</span><input id="musicOn" type="checkbox" class="switch" checked /></label>
         <div class="opts" data-for="musicOn">
+          <label>Трек из моей подборки
+            <select id="track"></select>
+          </label>
           <div id="musicName" class="muted"></div>
+          <audio id="trackPlayer" class="hidden" controls preload="none"></audio>
           <label class="file small">
             <input id="musicFile" type="file" />
-            <span id="musicLabel">🎵 Загрузить трек (MP3, M4A, WAV)</span>
+            <span id="musicLabel">➕ Добавить трек в подборку (MP3, M4A, WAV)</span>
           </label>
           <div class="row">
             <label>Начало, сек <input id="mStart" type="number" min="0" max="1200" step="0.5" value="0" /></label>
             <label>Конец, сек <input id="mEnd" type="number" min="0" max="1200" step="0.5" value="0" /></label>
           </div>
           <label>Громкость музыки <input id="mVol" type="range" min="-36" max="-16" value="-24" /></label>
-          <p class="muted">Используется ваш последний загруженный трек. Коллекция треков с выбором из списка скоро появится для всего бота.</p>
+          <p class="muted">Все загруженные треки сохраняются в «Моя музыка» и доступны во всём боте. Начало и конец запоминаются для каждого трека.</p>
         </div>
       </div>
     </section>
