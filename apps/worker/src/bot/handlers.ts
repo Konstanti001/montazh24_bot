@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { createProject, getJob, isAdmin, lastDoneJob, quota, upsertUser } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
 import { createJob, jobTimeline, QuotaError, SourceGoneError } from "../lib/jobs.ts";
+import { withTextStyle } from "../lib/textstyle.ts";
 import { editBrandbookWithText } from "../lib/llm.ts";
 import { editWithMotion } from "../lib/ai-director.ts";
 import { keys } from "../lib/r2.ts";
@@ -170,7 +171,7 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
     if (kind === "p") {
       const preset = getPreset(arg);
       if (!preset) return void tg.answerCallback(cq.id, "Стиль не найден");
-      await createJob(env, { userId: cq.from.id, projectId: id, brandbook: preset.brandbook, chatId });
+      await createJob(env, { userId: cq.from.id, projectId: id, brandbook: await withTextStyle(env, cq.from.id, preset.brandbook), chatId });
       await tg.answerCallback(cq.id, `Стиль «${preset.title}»`);
     } else if (kind === "e" && isMotionEdit(arg) && arg !== "music_down") {
       const job = await getJob(env, id);

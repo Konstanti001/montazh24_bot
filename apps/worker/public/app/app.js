@@ -1,4 +1,5 @@
 // Telegram Mini App: pick a style, upload a video, start a render, follow its status.
+import { mountFontPanel } from "./fontpanel.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -81,8 +82,6 @@ function fillTune() {
   const b = state.brandbook;
   if (!b) return;
   $("t_words").value = String(b.subtitles.wordsOnScreen);
-  $("t_color").value = b.subtitles.color.toLowerCase();
-  $("t_active").value = b.subtitles.activeWordColor.toLowerCase();
   $("t_zoom").value = b.cuts.zoom.mode;
   $("t_music").value = b.audio.music.trackId;
   $("t_mvol").value = b.audio.music.levelLufs;
@@ -98,8 +97,6 @@ function markCustom() {
 function bindTune() {
   const on = (id, fn, ev = "input") => $(id).addEventListener(ev, () => { fn($(id).value); markCustom(); });
   on("t_words", (v) => (state.brandbook.subtitles.wordsOnScreen = Number(v)), "change");
-  on("t_color", (v) => (state.brandbook.subtitles.color = v.toUpperCase()));
-  on("t_active", (v) => (state.brandbook.subtitles.activeWordColor = v.toUpperCase()));
   on("t_zoom", (v) => (state.brandbook.cuts.zoom.mode = v), "change");
   on("t_music", (v) => (state.brandbook.audio.music.trackId = v), "change");
   on("t_mvol", (v) => (state.brandbook.audio.music.levelLufs = Number(v)));
@@ -182,7 +179,7 @@ async function go() {
     }
     const body = { titleText: $("title").value, format: state.format, loop: $("loop").checked, rerender: Boolean(state.reuse), useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
       look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked },
-      speech: readSpeech(), motion: readMotion(), subtitles: readSubs(), cuts: readCuts() };
+      speech: readSpeech(), motion: readMotion(), subtitles: readSubs(), cuts: readCuts(), textStyle: state.fontPanel?.get() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
@@ -235,7 +232,7 @@ function fillEffects(b) {
   $("loop").checked = Boolean(b.loop);
   $("subsOn").checked = b.subtitles?.enabled !== false;
   $("subPos").value = b.subtitles?.positionY ?? 0.72;
-  $("subSize").value = b.subtitles?.sizePx ?? 76;
+  state.fontPanel?.showFrom(b.subtitles);
   syncSubPlace();
   fillCuts(b.cuts || {});
   const m = b.motion || {};
@@ -254,7 +251,8 @@ function fillEffects(b) {
 
 /** Subtitles: on/off, where in the frame (baseline, 0 = top, 1 = bottom) and text size. */
 function readSubs() {
-  return { enabled: $("subsOn").checked, positionY: Number($("subPos").value), sizePx: Number($("subSize").value) };
+  const size = state.fontPanel?.size();
+  return { enabled: $("subsOn").checked, positionY: Number($("subPos").value), ...(size ? { sizePx: size } : {}) };
 }
 
 /** The place list shows the ready place that matches the slider, or "Своё место". */
@@ -996,6 +994,20 @@ async function init() {
   loadMe();
   loadProjects();
   loadTracks();
+  initFontPanel();
+}
+
+/** «🔤 Шрифт и вид текста»: the user's own subtitle look, the same in every scenario. */
+async function initFontPanel() {
+  try {
+    const trLang = () => {
+      const to = $("translateTo").value, from = $("speechLang").value;
+      return to !== "auto" ? to : from === "ru" ? "ar" : "ru";
+    };
+    state.fontPanel = await mountFontPanel($("fontPanel"), { api, lang: () => $("speechLang").value, translation: () => $("translate").checked, translationLang: trLang });
+    for (const id of ["speechLang", "translate", "translateTo"]) $(id).addEventListener("change", () => state.fontPanel.refresh());
+    if (state.brandbook) state.fontPanel.showFrom(state.brandbook.subtitles);
+  } catch (e) { $("fontPanel").textContent = `Не загрузились шрифты: ${e.message}`; }
 }
 
 init();

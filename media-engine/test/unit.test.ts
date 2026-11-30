@@ -123,7 +123,7 @@ test("translation: phrases follow the cuts and sit under the main line", () => {
   const lines = phraseTimes(words, [{ i0: 0, i1: 1, text: "один" }, { i0: 2, i1: 3, text: "два" }, { i0: 5, i1: 9, text: "bad" }], keep);
   assert.deepEqual(lines, [{ start: 0, end: 1, text: "один", k: 0 }, { start: 1.2, end: 2.2, text: "два", k: 1 }]);
   const ass = buildAss(words, parseBrandbook({}), { to: "ar", lines: [{ start: 0, end: 1, text: "مرحبا {\\b1}" }] });
-  assert.match(ass, /^Style: Tr,Amiri,61,/m);
+  assert.match(ass, /^Style: Tr,Amiri Bold,102,/m);
   assert.match(ass, /Dialogue: 0,0:00:00\.00,0:00:01\.30,Tr,,0,0,0,,مرحبا b1$/m);
 });
 
@@ -191,4 +191,29 @@ test("music dips only while words are spoken", () => {
   assert.equal((v.match(/clip\(\(t-/g) ?? []).length, 2, "close words join into one span");
   const many = Array.from({ length: 2000 }, (_, i) => ({ w: "x", start: i * 2, end: i * 2 + 0.3 }));
   assert.ok((musicDuckVolume(many, 4000)!.match(/clip\(\(t-/g) ?? []).length <= 300);
+});
+
+test("ass: fonts get their size factor, Arabic words in a Latin font fall back to the Arabic font", () => {
+  const b = parseBrandbook({ subtitles: { font: "Manrope Bold", sizePx: 80, uppercase: false, arabicFont: "Cairo ExtraBold", wordsOnScreen: 3 } });
+  const ass = buildAss([{ w: "сказал", start: 0, end: 0.4 }, { w: "الله", start: 0.45, end: 0.9 }], b);
+  assert.match(ass, /^Style: Sub,Manrope Bold,68,/m);
+  assert.match(ass, /\{\\fnCairo ExtraBold\\fs88\}الله\{\\r\}/);
+  // Old saved name of the Arabic font still works.
+  assert.equal(parseBrandbook({ subtitles: { arabicFont: "Amiri" } }).subtitles.arabicFont, "Amiri Bold");
+});
+
+test("ass: effects of the fine settings become tags, glow is drawn under the text", () => {
+  const b = parseBrandbook({ subtitles: { outlinePx: 2, wordsOnScreen: 1, popActiveWord: false, fx: { shadowX: 4, shadowY: 5, slant: 10, rotate: 5, tilt: 20, glow: 6, spacing: 3, scaleX: 90 } } });
+  const ass = buildAss([{ w: "раз", start: 0, end: 0.4 }], b);
+  assert.match(ass, /^Style: Sub,Montserrat ExtraBold,76,[^,]+,[^,]+,[^,]+,[^,]+,0,0,0,0,90,100,3,0,1,2,0,2,/m);
+  assert.match(ass, /^Dialogue: 0,[^,]+,[^,]+,Sub,,0,0,0,,\{\\xshad4\\yshad5\\fax-0\.176\\org\(540,\d+\)\\frz-5\\frx20\\bord11\.6\\blur12\\3c&H00000000&\\1a&HFF&/m);
+  assert.match(ass, /^Dialogue: 1,[^,]+,[^,]+,Sub,,0,0,0,,\{\\xshad4\\yshad5\\fax-0\.176\\org\(540,\d+\)\\frz-5\\frx20\}\{\\c&H0000E6FF&\}РАЗ/m);
+});
+
+test("ass: a plate is a box outline, a soft shadow without outline does not blur the letters", () => {
+  const b = parseBrandbook({ subtitles: { outlinePx: 0, sizePx: 60, fx: { box: true, boxColor: "#FFFFFF" }, translation: { font: "Playfair Display Bold", sizePx: 40, outlinePx: 0, fx: { shadowBlur: 3, shadowY: 2 } } } });
+  const ass = buildAss([{ w: "раз", start: 0, end: 0.4 }], b, { to: "ru", lines: [{ start: 0, end: 1, text: "один два" }] });
+  assert.match(ass, /^Style: Sub,Montserrat ExtraBold,60,[^,]+,[^,]+,&H00FFFFFF,[^,]+(,[^,]+){8},3,13,/m);
+  assert.match(ass, /^Style: Tr,Playfair Display Bold,36,/m);
+  assert.match(ass, /Tr,,0,0,0,,\{\\xshad0\\yshad2\\bord1\\3a&HFF&\\blur3\}один два$/m);
 });

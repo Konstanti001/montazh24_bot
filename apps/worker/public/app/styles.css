@@ -158,3 +158,16 @@ button.small, .vrow button, .lrow button { width: auto; margin: 0; padding: 6px 
 /* iPhone zooms the page into any field with text smaller than 16px and does not zoom back: fields are 16px. */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 input, select, textarea { font-size: 16px !important; }
+/* «Шрифт субтитров» panel */
+.fp-preview { position: relative; height: 150px; border-radius: 12px; overflow: hidden; margin-top: 8px; background: linear-gradient(160deg, #20303d, #3c6177 55%, #c98d6b); }
+.fp-cap { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 10px; text-align: center; }
+.fp-main, .fp-tr { max-width: 100%; line-height: 1.35; overflow-wrap: anywhere; }
+.fp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.fp-chip { width: auto; margin: 0; padding: 6px 12px; border-radius: 999px; background: var(--bg); color: var(--text); border: 2px solid var(--card); font-weight: 600; font-size: 13px; }
+.fp-chip.selected { border-color: var(--accent); }
+.fp-colors { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.fp-colors label { display: flex; align-items: center; gap: 6px; }
+.fp-seg { display: flex; gap: 6px; margin-top: 8px; }
+.fp-seg button { margin: 0; padding: 7px 10px; background: var(--bg); color: var(--text); border: 2px solid var(--card); font-size: 13px; }
+.fp-seg button.selected { border-color: var(--accent); }
+.fp-val { font-weight: 600; float: right; }
