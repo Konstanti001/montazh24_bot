@@ -1,0 +1,284 @@
+import Anthropic from "@anthropic-ai/sdk";
+import {
+  GEMINI_VOICES, LANG_NAMES, OPENAI_VOICES, STOCK_THEMES, type TextReelMedia, type TextReelSpec, type VoiceInfo,
+} from "@montazher/shared";
+import type { Env } from "../env.ts";
+import { isAdmin } from "./db.ts";
+import { keys, presign } from "./r2.ts";
+import { Telegram, type InlineKeyboard } from "./telegram.ts";
+
+/** «Текст в Reels» is a trial: admins only, until TEXT_REELS=all opens it for everyone. */
+export function textReelsEnabled(env: Env, userId: number): boolean {
+  return env.TEXT_REELS === "all" || isAdmin(env, userId);
+}
+
+export const ttsKeys = (env: Env) => ({ openai: env.OPENAI_API_KEY, elevenlabs: env.ELEVENLABS_API_KEY, gemini: env.GEMINI_API_KEY, geminiModel: env.GEMINI_TTS_MODEL });
+
+// ---------- voices ----------
+
+export interface OwnVoiceRow {
+  id: string;
+  user_id: number;
+  name: string;
+  provider_voice_id: string | null;
+  kind: string; // quick | pro
+  status: string; // recording | creating | training | ready | error
+  error: string | null;
+  sample_sec: number;
+  samples: number;
+  created_at: number;
+}
+
+/** ElevenLabs voices in the account (ready-made and the owner's own), shortened for the app. Empty without a key. */
+export async function elevenVoices(env: Env): Promise<VoiceInfo[]> {
+  if (!env.ELEVENLABS_API_KEY) return [];
+  const res = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": env.ELEVENLABS_API_KEY }, signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new Error(`ElevenLabs voices ${res.status}`);
+  const j = (await res.json()) as { voices?: { voice_id: string; name: string; category?: string; labels?: Record<string, string>; description?: string }[] };
+  // Voices cloned for users of this bot are shown only to their owners (from our own table), not in the common list.
+  return (j.voices ?? [])
+    .filter((v) => /^[\w-]{1,64}$/.test(v.voice_id) && !(v.labels?.source === "montazh24"))
+    .map((v) => {
+      const g = (v.labels?.gender ?? "").toLowerCase();
+      const note = [v.labels?.accent, v.labels?.description ?? v.labels?.descriptive, v.labels?.use_case ?? v.labels?.use_case].filter(Boolean).join(", ");
+      return { provider: "elevenlabs" as const, id: v.voice_id, name: v.name.split(" - ")[0]!.slice(0, 40), gender: g === "female" ? "female" : g === "male" ? "male" : "neutral", note: note.slice(0, 60) || undefined, paid: true };
+    });
+}
+
+/** Every voice the user can pick, ready-made ones first by provider, then the user's own. */
+export async function voiceCatalog(env: Env, userId: number) {
+  const eleven = await elevenVoices(env).catch((e) => { console.error("eleven voices", e); return [] as VoiceInfo[]; });
+  const own = await env.DB.prepare(`SELECT * FROM voices WHERE user_id = ? AND status != 'deleted' ORDER BY created_at DESC`).bind(userId).all<OwnVoiceRow>();
+  return {
+    providers: { openai: Boolean(env.OPENAI_API_KEY), elevenlabs: Boolean(env.ELEVENLABS_API_KEY), gemini: Boolean(env.GEMINI_API_KEY) },
+    voices: [...(env.OPENAI_API_KEY ? OPENAI_VOICES : []), ...(env.GEMINI_API_KEY ? GEMINI_VOICES : []), ...eleven],
+    own: (own.results ?? []).map((v) => ({ id: v.id, name: v.name, kind: v.kind, status: v.status, error: v.error, sampleSec: Math.round(v.sample_sec), samples: v.samples })),
+  };
+}
+
+/** ElevenLabs voice_id for each of the user's ready own voices used in a spec. */
+export async function ownVoiceIds(env: Env, userId: number, spec: TextReelSpec): Promise<Record<string, string>> {
+  const ids = [spec.voice, spec.arabicVoice].filter((v) => v?.provider === "own").map((v) => v!.id);
+  const out: Record<string, string> = {};
+  for (const id of ids) {
+    const row = await env.DB.prepare(`SELECT provider_voice_id FROM voices WHERE id = ? AND user_id = ? AND status = 'ready'`).bind(id, userId).first<{ provider_voice_id: string }>();
+    if (!row?.provider_voice_id) throw new TextReelError("voice_not_ready", 409);
+    out[id] = row.provider_voice_id;
+  }
+  return out;
+}
+
+export class TextReelError extends Error {
+  code: string;
+  status: 400 | 403 | 404 | 409 | 502;
+  constructor(code: string, status: 400 | 403 | 404 | 409 | 502 = 400) {
+    super(code);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+// ---------- text ----------
+
+/**
+ * «Сократить по заданию»: the model takes from the source only what the user's task asks for, at about the chosen length.
+ * Quotes of the Quran and hadith are kept word for word or left out, never retold.
+ */
+export async function shortenText(env: Env, text: string, task: string, targetSec: number, language: string): Promise<string> {
+  const lang = LANG_NAMES[language as keyof typeof LANG_NAMES] ?? "the language of the source";
+  const words = Math.max(15, Math.round(targetSec * (language === "ar" ? 1.7 : 2.2)));
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const res = await client.messages.create({
+    model: env.CLAUDE_MODEL || "claude-opus-5-5",
+    max_tokens: 8000,
+    output_config: { effort: "low" },
+    system:
+      "You prepare the voice-over script of a short vertical video (Reels) from a source text, often Islamic (Quran, tafsir, hadith). " +
+      "Follow the author's task: take only the idea, story or meaning it asks for and leave the rest out. " +
+      `The script must be about ${words} words (it is read aloud in about ${targetSec} seconds). Write it in ${lang}, ` +
+      "keeping any Arabic quotes in Arabic script. Never retell or change a quote of the Quran or a hadith: quote it exactly as in the source or leave it out. " +
+      "Do not add facts that are not in the source. No headings, no lists, no emoji, no stage directions: only the text to be read. " +
+      "Return only the script.",
+    messages: [{ role: "user", content: `Task of the author:\n${task.slice(0, 2000) || "Make a short, clear script of the main idea."}\n\nSource text:\n${text.slice(0, 60_000)}` }],
+  });
+  if (res.stop_reason === "refusal") throw new TextReelError("refused", 400);
+  return res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+}
+
+// ---------- stock ----------
+
+const PEOPLE = /\b(people|person|man|men|woman|women|girl|boy|child|children|kid|baby|face|portrait|model|couple|family|lady|guy|human|muslim woman|hijab|selfie|crowd|bride)\b/i;
+
+interface PixImage { largeImageURL?: string; webformatURL?: string; tags?: string; imageWidth?: number; imageHeight?: number }
+interface PixVideo { tags?: string; duration?: number; videos?: Record<string, { url?: string; width?: number; size?: number }> }
+
+const okPixabay = (u: unknown): u is string => {
+  if (typeof u !== "string") return false;
+  try { const h = new URL(u); return h.protocol === "https:" && (h.hostname === "pixabay.com" || h.hostname.endsWith(".pixabay.com")); } catch { return false; }
+};
+
+/** Stock photos and clips for the chosen themes, alternating, without people when asked. */
+export async function stockMedia(env: Env, spec: TextReelSpec, need: number, vertical: boolean): Promise<TextReelMedia[]> {
+  if (!env.PIXABAY_API_KEY) return [];
+  const v = spec.visuals;
+  const queries = [
+    ...v.themes.map((t) => ({ q: STOCK_THEMES[t].q, category: STOCK_THEMES[t].category as string })),
+    ...(v.query.trim() ? [{ q: v.query.trim(), category: "" }] : []),
+  ];
+  if (!queries.length) queries.push({ q: "nature landscape", category: "nature" });
+  const photos: TextReelMedia[] = [];
+  const clips: TextReelMedia[] = [];
+  for (const q of queries.slice(0, 6)) {
+    const per = Math.min(40, Math.max(6, Math.ceil(need / queries.length) * 2));
+    const iu = new URL("https://pixabay.com/api/");
+    iu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY, q: q.q, image_type: "photo", safesearch: "true", per_page: String(per), orientation: vertical ? "vertical" : "horizontal", ...(q.category ? { category: q.category } : {}) }).toString();
+    const vu = new URL("https://pixabay.com/api/videos/");
+    vu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY, q: q.q, safesearch: "true", per_page: String(per), video_type: "film", ...(q.category ? { category: q.category } : {}) }).toString();
+    const [ir, vr] = await Promise.all([
+      fetch(iu, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : { hits: [] })).catch(() => ({ hits: [] })) as Promise<{ hits?: PixImage[] }>,
+      fetch(vu, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : { hits: [] })).catch(() => ({ hits: [] })) as Promise<{ hits?: PixVideo[] }>,
+    ]);
+    for (const h of ir.hits ?? []) {
+      if (v.noPeople && PEOPLE.test(h.tags ?? "")) continue;
+      const url = h.largeImageURL ?? h.webformatURL;
+      if (okPixabay(url)) photos.push({ url, type: "image" });
+    }
+    for (const h of vr.hits ?? []) {
+      if (v.noPeople && PEOPLE.test(h.tags ?? "")) continue;
+      if ((h.duration ?? 0) < 3) continue;
+      for (const size of ["medium", "small"]) {
+        const c = h.videos?.[size];
+        if (c && okPixabay(c.url) && (c.width ?? 0) >= 540 && (c.size ?? 0) < 40e6) { clips.push({ url: c.url!, type: "video" }); break; }
+      }
+    }
+  }
+  const out: TextReelMedia[] = [];
+  for (let i = 0; out.length < need && (i < photos.length || i < clips.length); i++) {
+    if (clips[i]) out.push(clips[i]!);
+    if (photos[i] && out.length < need) out.push(photos[i]!);
+  }
+  return out;
+}
+
+// ---------- own voice ----------
+
+/** Seconds of speech wanted for each kind of clone. */
+export const CLONE_MIN_SEC = { quick: 30, pro: 30 * 60 } as const;
+export const CLONE_GOOD_SEC = { quick: 90, pro: 60 * 60 } as const;
+
+const READ_ALOUD =
+  "Прочитайте вслух любой свой текст обычным голосом, как будете озвучивать ролики. Хорошо подойдёт отрывок из книги, хадис с переводом или ваш пост.";
+
+export function cloneHelp(kind: string): string {
+  return kind === "pro"
+    ? `🎓 <b>Профессиональный клон</b>\n\nНужно 30–60 минут чистой записи. Присылайте голосовые сообщения сюда, по 5–10 минут, в тихой комнате, без музыки и эха. ${READ_ALOUD}\n\nКогда наберётся 30 минут, нажмите «Создать голос». Обучение занимает несколько часов.`
+    : `⚡ <b>Быстрый клон</b>\n\nЗапишите и пришлите сюда голосовое сообщение 1–3 минуты (можно несколько подряд). Тихая комната, телефон в 15–20 см от рта, без музыки. ${READ_ALOUD}\n\nПотом нажмите «Создать голос», это займёт около минуты.`;
+}
+
+export function cloneKeyboard(id: string): InlineKeyboard {
+  return [[{ text: "✅ Создать голос", callback_data: `vc:${id}:go` }, { text: "✖️ Отменить", callback_data: `vc:${id}:no` }]];
+}
+
+/** The voice the user is recording now, if any. */
+export function recordingVoice(env: Env, userId: number) {
+  return env.DB.prepare(`SELECT * FROM voices WHERE user_id = ? AND status = 'recording' ORDER BY created_at DESC LIMIT 1`).bind(userId).first<OwnVoiceRow>();
+}
+
+/** A voice message sent to the bot while a clone is being recorded: keep it as a sample. */
+export async function addVoiceSample(env: Env, userId: number, chatId: number, file: { file_id: string; duration?: number; file_size?: number; mime_type?: string }): Promise<boolean> {
+  const v = await recordingVoice(env, userId);
+  if (!v) return false;
+  const tg = Telegram.from(env);
+  if (v.samples >= 40) {
+    await tg.sendMessage(chatId, "Образцов уже достаточно, нажмите «Создать голос».", cloneKeyboard(v.id));
+    return true;
+  }
+  const info = await tg.getFile(file.file_id);
+  if (!info.file_path) throw new Error("no file_path");
+  const res = await fetch(tg.fileUrl(info.file_path));
+  if (!res.ok || !res.body) throw new Error(`download ${res.status}`);
+  const ext = /\.(\w{2,4})$/.exec(info.file_path)?.[1] ?? "ogg";
+  await env.BUCKET.put(keys.voiceSample(userId, v.id, v.samples, ext), res.body, { httpMetadata: { contentType: file.mime_type ?? "audio/ogg" } });
+  const sec = Number(file.duration) > 0 ? Number(file.duration) : 0;
+  await env.DB.prepare(`UPDATE voices SET samples = samples + 1, sample_sec = sample_sec + ?, updated_at = ? WHERE id = ?`).bind(sec, Date.now(), v.id).run();
+  const total = v.sample_sec + sec;
+  const kind = v.kind === "pro" ? "pro" : "quick";
+  const left = CLONE_MIN_SEC[kind] - total;
+  const fmt = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} мин ${Math.round(s % 60)} с` : `${Math.round(s)} с`);
+  await tg.sendMessage(chatId,
+    `🎙 Записано: <b>${fmt(total)}</b> (${v.samples + 1} шт.).\n` +
+      (left > 0 ? `Нужно ещё хотя бы ${fmt(left)}.` : total < CLONE_GOOD_SEC[kind] ? `Уже можно создавать голос. Если запишете до ${fmt(CLONE_GOOD_SEC[kind])}, будет похожее.` : "Записи достаточно, можно создавать голос."),
+    left > 0 ? [[{ text: "✖️ Отменить", callback_data: `vc:${v.id}:no` }]] : cloneKeyboard(v.id));
+  return true;
+}
+
+/** «Создать голос»: send the samples to ElevenLabs. Quick: ready in a minute. Pro: training starts. */
+export async function finishClone(env: Env, userId: number, chatId: number, voiceRowId: string): Promise<void> {
+  const tg = Telegram.from(env);
+  const v = await env.DB.prepare(`SELECT * FROM voices WHERE id = ? AND user_id = ?`).bind(voiceRowId, userId).first<OwnVoiceRow>();
+  if (!v || v.status !== "recording") return void (await tg.sendMessage(chatId, "Эта запись голоса уже закрыта."));
+  const kind = v.kind === "pro" ? "pro" : "quick";
+  if (v.sample_sec < CLONE_MIN_SEC[kind]) return void (await tg.sendMessage(chatId, "Записи пока мало. Пришлите ещё голосовое сообщение."));
+  if (!env.ELEVENLABS_API_KEY) return void (await tg.sendMessage(chatId, "Свой голос заработает, когда подключат ElevenLabs (ключ ELEVENLABS_API_KEY)."));
+  await env.DB.prepare(`UPDATE voices SET status = 'creating', updated_at = ? WHERE id = ?`).bind(Date.now(), v.id).run();
+  await tg.sendMessage(chatId, kind === "pro" ? "⏳ Отправляю записи на обучение…" : "⏳ Создаю ваш голос, это около минуты…");
+  try {
+    const listed = await env.BUCKET.list({ prefix: keys.voiceSamplesPrefix(userId, v.id) });
+    const files: { name: string; blob: Blob }[] = [];
+    for (const o of listed.objects.slice(0, 40)) {
+      const obj = await env.BUCKET.get(o.key);
+      if (obj) files.push({ name: o.key.split("/").pop()!, blob: new Blob([await obj.arrayBuffer()], { type: obj.httpMetadata?.contentType ?? "audio/ogg" }) });
+    }
+    const labels = JSON.stringify({ source: "montazh24", owner: String(userId) });
+    const auth = { "xi-api-key": env.ELEVENLABS_API_KEY };
+    let voiceId: string;
+    if (kind === "quick") {
+      const form = new FormData();
+      form.set("name", `${v.name} (${userId})`.slice(0, 100));
+      form.set("remove_background_noise", "true");
+      form.set("labels", labels);
+      for (const f of files.slice(0, 25)) form.append("files", f.blob, f.name);
+      const res = await fetch("https://api.elevenlabs.io/v1/voices/add", { method: "POST", headers: auth, body: form });
+      if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      voiceId = ((await res.json()) as { voice_id: string }).voice_id;
+      await env.DB.prepare(`UPDATE voices SET status = 'ready', provider_voice_id = ?, error = NULL, updated_at = ? WHERE id = ?`).bind(voiceId, Date.now(), v.id).run();
+      await tg.sendMessage(chatId, `✅ Голос «${v.name}» готов. Он появился в приложении в разделе «Текст в Reels» → «Голос» → «Мои голоса».`);
+    } else {
+      const res = await fetch("https://api.elevenlabs.io/v1/voices/pvc", {
+        method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+        body: JSON.stringify({ name: `${v.name} (${userId})`.slice(0, 100), language: "ru", labels: { source: "montazh24", owner: String(userId) } }),
+      });
+      if (!res.ok) throw new Error(`ElevenLabs PVC ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      voiceId = ((await res.json()) as { voice_id: string }).voice_id;
+      const form = new FormData();
+      for (const f of files) form.append("files", f.blob, f.name);
+      const add = await fetch(`https://api.elevenlabs.io/v1/voices/pvc/${voiceId}/samples`, { method: "POST", headers: auth, body: form });
+      if (!add.ok) throw new Error(`ElevenLabs PVC samples ${add.status}: ${(await add.text()).slice(0, 300)}`);
+      const train = await fetch(`https://api.elevenlabs.io/v1/voices/pvc/${voiceId}/train`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: "{}" });
+      if (!train.ok) throw new Error(`ElevenLabs PVC train ${train.status}: ${(await train.text()).slice(0, 300)}`);
+      await env.DB.prepare(`UPDATE voices SET status = 'training', provider_voice_id = ?, error = NULL, updated_at = ? WHERE id = ?`).bind(voiceId, Date.now(), v.id).run();
+      await tg.sendMessage(chatId, `🎓 Обучение голоса «${v.name}» началось. Это занимает несколько часов. ElevenLabs может попросить подтвердить, что голос ваш: это делается на сайте ElevenLabs в разделе Voices.`);
+    }
+  } catch (e) {
+    console.error("clone failed", e);
+    const msg = String((e as Error).message ?? e).slice(0, 300);
+    await env.DB.prepare(`UPDATE voices SET status = 'recording', error = ?, updated_at = ? WHERE id = ?`).bind(msg, Date.now(), v.id).run();
+    await tg.sendMessage(chatId, `😔 Не получилось создать голос. Записи сохранены, можно нажать ещё раз.\n\n<code>${msg.replace(/[<>&]/g, "")}</code>`, cloneKeyboard(v.id));
+  }
+}
+
+/** A pro voice in training becomes ready once ElevenLabs has finished fine-tuning it. */
+export async function refreshTraining(env: Env, userId: number): Promise<void> {
+  if (!env.ELEVENLABS_API_KEY) return;
+  const rows = await env.DB.prepare(`SELECT id, provider_voice_id FROM voices WHERE user_id = ? AND status = 'training'`).bind(userId).all<{ id: string; provider_voice_id: string }>();
+  for (const r of rows.results ?? []) {
+    try {
+      const res = await fetch(`https://api.elevenlabs.io/v1/voices/${encodeURIComponent(r.provider_voice_id)}`, { headers: { "xi-api-key": env.ELEVENLABS_API_KEY }, signal: AbortSignal.timeout(8000) });
+      if (!res.ok) continue;
+      const j = (await res.json()) as { fine_tuning?: { state?: Record<string, string> } };
+      if (Object.values(j.fine_tuning?.state ?? {}).includes("fine_tuned")) {
+        await env.DB.prepare(`UPDATE voices SET status = 'ready', updated_at = ? WHERE id = ?`).bind(Date.now(), r.id).run();
+      }
+    } catch {}
+  }
+}

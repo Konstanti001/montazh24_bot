@@ -12,7 +12,9 @@ export type Step =
   | "done" // the finished video is ready
   | "error" // the render failed
   | "no_quota" // tried to make a video with no renders left
-  | "blocked"; // a blocked user tried to use the bot
+  | "blocked" // a blocked user tried to use the bot
+  | "text_prepare" // «Текст в Reels»: the model shortened a text
+  | "voice_clone_start"; // «Текст в Reels»: started recording an own voice
 
 /** Steps a Mini App page may report about itself. Everything else is logged by the server only. */
 export const CLIENT_STEPS: ReadonlySet<string> = new Set(["open_app"]);
@@ -39,12 +41,15 @@ export const STEP_LABELS: Record<Step, string> = {
   error: "Ошибка монтажа",
   no_quota: "Закончились ролики",
   blocked: "Заблокирован, получил отказ",
+  text_prepare: "Текст в Reels: сократил текст",
+  voice_clone_start: "Текст в Reels: начал запись своего голоса",
 };
 
 /** Job statuses, as the step on which an error happened. */
 export const STAGE_LABELS: Record<string, string> = {
   queued: "Очередь",
   starting: "Запуск контейнера",
+  voicing: "Озвучка текста",
   transcribing: "Распознавание речи",
   rendering: "Сборка видео",
   uploading: "Загрузка результата",

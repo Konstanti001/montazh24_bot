@@ -8,6 +8,8 @@ import { placeScenes, renderMotion, type MotionClip } from "./motion.ts";
 import { totalLength } from "./cuts.ts";
 import { sttFromEnv } from "./stt.ts";
 import { synthesizeLines } from "./tts.ts";
+import { processTextJob } from "./textreel.ts";
+import { parseTextReelSpec, type TextReelRequest } from "@montazher/shared";
 
 const PORT = Number(process.env.PORT ?? 8080);
 const FONTS_DIR = process.env.FONTS_DIR ?? new URL("../fonts", import.meta.url).pathname;
@@ -26,6 +28,15 @@ const server = createServer(async (req, res) => {
       busy++;
       json(res, 202, { accepted: true, jobId: job.jobId });
       processJob(job).finally(() => busy--);
+      return;
+    }
+    if (req.method === "POST" && req.url === "/textreel") {
+      // «Текст в Reels» (trial): voice a text, build the picture, then the usual render. Separate from /render.
+      if (SECRET && req.headers.authorization !== `Bearer ${SECRET}`) return json(res, 401, { error: "unauthorized" });
+      const job = validateTextRequest(JSON.parse(await readBody(req, 2_000_000)) as TextReelRequest);
+      busy++;
+      json(res, 202, { accepted: true, jobId: job.jobId });
+      processTextJob(job, processJob).finally(() => busy--);
       return;
     }
     json(res, 404, { error: "not found" });
@@ -48,13 +59,34 @@ function validateRequest(r: RenderRequest): RenderRequest {
   return { ...r, brandbook: parseBrandbook(r.brandbook), motion: r.motion ? cleanTimeline(r.motion) : undefined };
 }
 
-async function processJob(job: RenderRequest): Promise<void> {
+function validateTextRequest(r: TextReelRequest): TextReelRequest {
+  if (!r || typeof r.jobId !== "string" || !/^[\w-]{1,64}$/.test(r.jobId)) throw new Error("bad jobId");
+  for (const k of ["outputUploadUrl", "callbackUrl"] as const) {
+    if (typeof r[k] !== "string" || !r[k].startsWith("https://")) throw new Error(`bad ${k}`);
+  }
+  for (const k of ["sourceUploadUrl", "musicUrl", "logoUrl"] as const) {
+    if (r[k] !== undefined && (typeof r[k] !== "string" || !r[k]!.startsWith("https://"))) throw new Error(`bad ${k}`);
+  }
+  const media = (Array.isArray(r.media) ? r.media : []).filter((m) => typeof m?.url === "string" && m.url.startsWith("https://") && (m.type === "image" || m.type === "video"));
+  const own: Record<string, string> = {};
+  for (const [k, v] of Object.entries(r.ownVoices ?? {})) if (/^[\w-]{1,64}$/.test(k) && typeof v === "string" && /^[\w-]{1,64}$/.test(v)) own[k] = v;
+  return { ...r, spec: parseTextReelSpec(r.spec), brandbook: parseBrandbook(r.brandbook), media, ownVoices: own };
+}
+
+/**
+ * One render. `localSource`: the source is already here (made by «Текст в Reels»), so nothing is downloaded,
+ * and with `saveWords` the given words are sent back to be kept as the transcript.
+ */
+async function processJob(job: RenderRequest, opts: { localSource?: string; saveWords?: boolean } = {}): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "job-"));
   const cb = (c: Omit<RenderCallback, "jobId">) => callback(job, { jobId: job.jobId, ...c });
   try {
-    await cb({ status: "starting" });
     let src = join(dir, "source");
-    await download(job.sourceUrl, src, MAX_SOURCE_BYTES);
+    if (opts.localSource) src = opts.localSource;
+    else {
+      await cb({ status: "starting" });
+      await download(job.sourceUrl, src, MAX_SOURCE_BYTES);
+    }
 
     // First render of a project: keep a smaller working copy instead of the big upload, for re-renders.
     let keepCopy: Promise<number | undefined> = Promise.resolve(undefined);
@@ -78,7 +110,7 @@ async function processJob(job: RenderRequest): Promise<void> {
     }
 
     let words: Word[] = job.words ?? [];
-    let freshWords: Word[] | undefined;
+    let freshWords: Word[] | undefined = opts.saveWords && job.words?.length ? job.words : undefined;
     if (!job.words && needsWords(job.brandbook)) {
       await cb({ status: "transcribing" });
       const audio = join(dir, "speech.m4a");

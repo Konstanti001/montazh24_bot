@@ -50,6 +50,10 @@ jobs:
           ADMIN_IDS: ${{ secrets.ADMIN_IDS }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_TTS_MODEL: ${{ secrets.GEMINI_TTS_MODEL }}
+          TEXT_REELS: ${{ secrets.TEXT_REELS }}
       # Every successful deploy gets a tag, so the "Rollback" workflow can go back one or more steps.
       - name: Tag this deploy
         run: |

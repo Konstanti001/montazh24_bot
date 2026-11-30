@@ -1,0 +1,99 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { Hono } from "hono";
+import { parseTextReelSpec } from "@montazher/shared";
+import { textReels, textBrandbook } from "../src/api/text-reels.ts";
+
+const OWNER = 100;
+const USER = 200;
+
+function setup(extra: Record<string, string> = {}) {
+  const db = new DatabaseSync(":memory:");
+  const dir = new URL("../migrations/", import.meta.url);
+  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const stmt = (sql: string, args: unknown[] = []) => ({
+    bind: (...a: unknown[]) => stmt(sql, a),
+    async all() { return { results: db.prepare(sql).all(...(args as never[])) }; },
+    async first() { return db.prepare(sql).get(...(args as never[])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(args as never[])); return { meta: { changes: Number(r.changes) } }; },
+  });
+  const now = Date.now();
+  for (const id of [OWNER, USER]) db.prepare(`INSERT INTO users (id, period_start, credits, created_at) VALUES (?, ?, 3, ?)`).run(id, now, now);
+  const queue: unknown[] = [];
+  const env = {
+    DB: { prepare: (sql: string) => stmt(sql) }, ADMIN_IDS: String(OWNER), TELEGRAM_BOT_TOKEN: "1:x",
+    R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
+    BUCKET: { head: async () => null, delete: async () => undefined },
+    RENDER_QUEUE: { send: async (m: unknown) => void queue.push(m) },
+    ...extra,
+  };
+  const app = new Hono<any>();
+  app.use("*", async (c, next) => { c.set("user", { id: Number(c.req.header("X-User")) }); await next(); });
+  app.route("/text-reels", textReels);
+  const call = (path: string, user: number, body?: unknown) =>
+    app.request(path, { method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
+  return { db, env, call, queue };
+}
+
+// Telegram status messages are not sent anywhere in tests.
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (u: string | URL, init?: RequestInit) =>
+  String(u).includes("api.telegram.org") ? Response.json({ ok: true, result: { message_id: 7 } }) : realFetch(u, init)) as typeof fetch;
+
+test("the trial is seen only by admins until it is opened for all", async () => {
+  assert.equal((await setup().call("/text-reels/config", USER)).status, 403);
+  const cfg = (await (await setup().call("/text-reels/config", OWNER)).json()) as any;
+  assert.deepEqual(cfg.voices, []); // no keys in tests
+  assert.ok(cfg.styles.length >= 5 && cfg.transitions.some((t: any) => t.id === "slideleft"));
+  assert.equal((await setup({ TEXT_REELS: "all" }).call("/text-reels/config", USER)).status, 200);
+});
+
+test("«как есть» keeps the text word for word", async () => {
+  const { call } = setup();
+  const text = "Пророк ﷺ сказал: «خيركم من تعلم القرآن وعلمه».";
+  const r = (await (await call("/text-reels/prepare", OWNER, { text, mode: "asis" })).json()) as any;
+  assert.equal(r.text, text);
+  assert.ok(r.estSec > 1);
+});
+
+test("an MP3 job is queued with its own output and the text settings", async () => {
+  const { call, db, queue } = setup();
+  const res = await call("/text-reels/render", OWNER, {
+    title: "Хадис", spec: { text: "Учитесь и учите.", output: "mp3", voice: { provider: "openai", id: "marin" } }, music: { on: true },
+  });
+  assert.equal(res.status, 200);
+  const { jobId, projectId } = (await res.json()) as any;
+  const job = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(jobId) as any;
+  assert.match(job.output_key, /\.mp3$/);
+  assert.equal(JSON.parse(job.text_spec).output, "mp3");
+  assert.equal(JSON.parse(job.brandbook).audio.music.trackId, "mine");
+  const p = db.prepare(`SELECT kind, title, source_compact FROM projects WHERE id = ?`).get(projectId) as any;
+  assert.deepEqual({ ...p }, { kind: "text", title: "Хадис", source_compact: 1 });
+  assert.deepEqual(queue, [{ jobId }]);
+});
+
+test("pictures belong to one text project; bad specs and other users' projects are refused", async () => {
+  const { call } = setup();
+  const a = (await (await call("/text-reels/media", OWNER, { size: 1000, type: "image", name: "a.jpg" })).json()) as any;
+  const b = (await (await call("/text-reels/media", OWNER, { projectId: a.projectId, size: 1000, type: "video" })).json()) as any;
+  assert.equal(a.projectId, b.projectId);
+  assert.match(a.uploadUrl, /text-media/);
+  assert.equal((await call("/text-reels/media", OWNER, { size: 1e12, type: "video" })).status, 400);
+  assert.equal((await call("/text-reels/render", OWNER, { spec: { text: "x", voice: { provider: "openai", id: "a b" } } })).status, 400);
+  const other = setup({ TEXT_REELS: "all" });
+  const mine = (await (await other.call("/text-reels/media", OWNER, { size: 10, type: "image" })).json()) as any;
+  assert.equal((await other.call("/text-reels/media", USER, { projectId: mine.projectId, size: 10, type: "image" })).status, 404);
+});
+
+test("a reel style never cuts pauses or zooms the camera, and Arabic is not uppercased", () => {
+  const b = textBrandbook({ presetId: "blogger", format: "4:5", subtitles: { enabled: true, positionY: 0.5 }, music: { on: false } },
+    parseTextReelSpec({ text: "قال", language: "ar", voice: { provider: "gemini", id: "Kore" } }));
+  assert.equal(b.cuts.removePauses, false);
+  assert.equal(b.cuts.zoom.mode, "none");
+  assert.equal(b.format, "4:5");
+  assert.equal(b.subtitles.uppercase, false);
+  assert.equal(b.speech.language, "ar");
+  assert.equal(b.audio.music.trackId, "none");
+});

@@ -9,6 +9,8 @@ import { createJob, QuotaError, SourceGoneError } from "../lib/jobs.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
+import { textReelsEnabled } from "../lib/textreels.ts";
+import { textReels } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
@@ -36,6 +38,7 @@ api.use("*", async (c, next) => {
 });
 
 api.route("/admin", admin);
+api.route("/text-reels", textReels);
 
 api.onError((e, c) => {
   if (e instanceof BrandbookError) return c.json({ error: "invalid_brandbook", detail: e.message }, 400);
@@ -51,6 +54,7 @@ api.get("/me", async (c) => {
   const music = await c.env.BUCKET.head(keys.userMusic(u.id));
   return c.json({
     id: u.id, firstName: u.first_name, quota: quota(c.env, u), isAdmin: isAdmin(c.env, u.id), broll: Boolean(c.env.PIXABAY_API_KEY), voices: Boolean(c.env.OPENAI_API_KEY),
+    textReels: textReelsEnabled(c.env, u.id),
     music: music
       ? { name: readMusicName(music.customMetadata?.name), bytes: music.size, url: await presign(c.env, keys.userMusic(u.id), "GET", 3600) }
       : null,
@@ -235,7 +239,7 @@ api.get("/jobs", async (c) => {
             p.title, p.source_bytes, p.source_duration, j.project_id,
             CASE WHEN p.source_deleted = 0 AND p.created_at > ? THEN 1 ELSE 0 END AS source_ok
        FROM jobs j JOIN projects p ON p.id = j.project_id
-      WHERE j.user_id = ? ORDER BY j.created_at DESC LIMIT 20`,
+      WHERE j.user_id = ? AND (j.output_key IS NULL OR j.output_key NOT LIKE '%.mp3') ORDER BY j.created_at DESC LIMIT 20`,
   ).bind(Date.now() - SOURCE_KEEP_MS, c.get("user").id).all();
   return c.json(rows.results);
 });

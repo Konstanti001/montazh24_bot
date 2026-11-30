@@ -1,0 +1,53 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { estimateSeconds, findAudioData, parseTextReelSpec, splitSentences, spreadWords, textPieces, wordsFromAlignment } from "./textreel.ts";
+
+test("sentences are split and long ones cut at commas", () => {
+  assert.deepEqual(splitSentences("Первое. Второе! Третье?\nЧетвёртое"), ["Первое.", "Второе!", "Третье?", "Четвёртое"]);
+  const long = Array.from({ length: 30 }, (_, i) => `слово${i},`).join(" ");
+  const parts = splitSentences(long, 60);
+  assert.ok(parts.length > 3 && parts.every((p) => p.length <= 61));
+  assert.equal(parts.join(" "), long);
+});
+
+test("Arabic inside a Russian sentence becomes its own piece, in order", () => {
+  const p = textPieces("Пророк ﷺ сказал: «خيركم من تعلم القرآن وعلمه» — лучший из вас.", { arabicApart: true, pauseSec: 0.4, language: "ru" });
+  assert.deepEqual(p.map((x) => x.arabic), [false, true, false, true, false]);
+  assert.equal(p[1]!.text, "صلى الله عليه وسلم");
+  assert.equal(p[3]!.text, "«خيركم من تعلم القرآن وعلمه» —");
+  assert.equal(p[4]!.pause, 0.4);
+  assert.equal(p[0]!.pause, 0.15);
+  // Switched off: one piece per sentence.
+  assert.equal(textPieces("Пророк сказал: خيركم — лучший.", { arabicApart: false, pauseSec: 0.4, language: "ru" }).length, 1);
+  // An Arabic text is all Arabic.
+  assert.ok(textPieces("قال رسول الله. خيركم من تعلم القرآن.", { arabicApart: true, pauseSec: 0.3, language: "ar" }).every((x) => x.arabic));
+});
+
+test("reading time is estimated", () => {
+  const s = estimateSeconds("а".repeat(140) + ".");
+  assert.ok(s > 9 && s < 11, String(s));
+  assert.ok(estimateSeconds("а".repeat(140) + ".", 1.25) < s);
+});
+
+test("words get times from length or from ElevenLabs characters", () => {
+  const w = spreadWords("раз два три", 1, 3);
+  assert.equal(w.length, 3);
+  assert.equal(w[0]!.start, 1);
+  assert.ok(w[2]!.end <= 4 && w[1]!.start > w[0]!.end - 0.001);
+  const a = wordsFromAlignment({ characters: [..."ab cd"], character_start_times_seconds: [0, 0.1, 0.2, 0.3, 0.4], character_end_times_seconds: [0.1, 0.2, 0.3, 0.4, 0.5] }, 2);
+  assert.deepEqual(a, [{ w: "ab", start: 2, end: 2.2 }, { w: "cd", start: 2.3, end: 2.5 }]);
+});
+
+test("spec is validated and filled with defaults", () => {
+  const s = parseTextReelSpec({ text: "Привет", voice: { provider: "openai", id: "marin" } });
+  assert.equal(s.output, "reel");
+  assert.equal(s.visuals.transition, "mix");
+  assert.throws(() => parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "../etc" } }));
+  assert.throws(() => parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "marin" }, visuals: { transition: "x;rm" } }));
+});
+
+test("audio is found anywhere in a Gemini reply", () => {
+  const data = "A".repeat(200);
+  assert.equal(findAudioData({ steps: [{ content: [{ type: "text", text: "hi" }, { mime_type: "audio/wav", data }] }] }), data);
+  assert.equal(findAudioData({ outputs: [{ text: "x".repeat(300) }] }), null);
+});
