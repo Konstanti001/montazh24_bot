@@ -12,11 +12,10 @@ const FX_SLIDERS = [
   ["spacing", "Расстояние между буквами", -4, 20, 0.5],
   ["scaleX", "Ширина букв, %", 60, 150, 1],
 ];
-const SAMPLES = {
-  ru: { words: ["это", "реально", "работает"], tr: "This really works" },
-  en: { words: ["stop", "scrolling", "now"], tr: "Хватит листать ленту" },
-  ar: { words: ["إِنَّ", "مَعَ", "الْعُسْرِ", "يُسْرًا"], tr: "Воистину, за тягостью — облегчение" },
-};
+/** Preview text: an ayah in Arabic and in translation (2:152, chosen by the owner). The main line is in the speech language. */
+const AYAT = [
+  { ref: "2:152", ar: "فَاذْكُرُونِي أَذْكُرْكُمْ", ru: "Поминайте Меня, и Я буду помнить о вас", en: "Remember Me, and I will remember you" },
+];
 const SCRIPT = { ru: "cyr", en: "lat", ar: "ar" };
 const AR = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/;
 const CYR = /[Ѐ-ӿ]/;
@@ -71,7 +70,7 @@ export async function mountFontPanel(box, opts) {
   if (!P.style) P.style = defaults;
 
   box.innerHTML = `
-    <div class="fp-preview" data-fp="preview"><div class="fp-cap"><div class="fp-main" data-fp="main"></div><div class="fp-tr" data-fp="tr"></div></div></div>
+    <div class="fp-preview" data-fp="preview"><div class="fp-cap"><div class="fp-main" data-fp="main"></div><div class="fp-tr" data-fp="tr"></div></div><span class="fp-ref" data-fp="ref"></span></div>
     <div class="flabel">Готовый стиль текста</div>
     <div class="fp-chips" data-fp="looks"></div>
     <label>Шрифт <select data-fp="font"></select></label>
@@ -208,26 +207,35 @@ export async function mountFontPanel(box, opts) {
 
   function draw() {
     const s = P.style;
-    const sample = SAMPLES[lang()];
+    const L = lang();
+    const words = (w) => w.split(" ");
+    // A new ayah every two rounds of the highlighted word.
+    const lens = AYAT.map((x) => words(x[L]).length * 2);
+    let t = P.tick % lens.reduce((x, y) => x + y, 0), k = 0;
+    while (t >= lens[k]) t -= lens[k++];
+    const ayah = AYAT[k];
+    const ws = words(ayah[L]);
+    const a = t % ws.length;
     const scale = scaleNow();
-    const a = P.tick % sample.words.length;
     const main = q("main");
     main.setAttribute("style", lineCss(s, scale));
-    main.dir = lang() === "ar" ? "rtl" : "ltr";
-    main.innerHTML = sample.words.map((w0, i) => {
+    main.dir = L === "ar" ? "rtl" : "ltr";
+    main.innerHTML = ws.map((w0, i) => {
       const w = s.uppercase ? w0.toUpperCase() : w0;
-      return wordHtml(w, s, i === a ? `color:${s.activeWordColor};${s.popActiveWord ? "display:inline-block;transform:scale(1.12);" : ""}` : "");
+      return wordHtml(w, s, i === a ? `color:${s.activeWordColor};${s.popActiveWord ? "font-size:1.12em;" : ""}` : "");
     }).join(" ");
     const tr = q("tr");
     tr.classList.toggle("hidden", !opts.translation());
     if (opts.translation()) {
       const tl = trLayer();
-      const toAr = (opts.translationLang?.() || "ru") === "ar";
-      const text = toAr ? "هذا يعمل حقًا" : lang() === "ru" ? "This really works" : sample.tr;
+      let to = opts.translationLang?.() || "ru";
+      if (to === L) to = L === "ar" ? "ru" : "ar";
+      const text = ayah[to];
       tr.setAttribute("style", lineCss(tl, scale));
-      tr.dir = toAr ? "rtl" : "ltr";
+      tr.dir = to === "ar" ? "rtl" : "ltr";
       tr.innerHTML = (s.translation.uppercase ? text.toUpperCase() : text).split(" ").map((w) => wordHtml(w, tl)).join(" ");
     }
+    q("ref").textContent = `Коран, ${ayah.ref}`;
   }
 
   /** Something changed: the look is now the user's own, saved shortly after the last change. */
