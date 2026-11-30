@@ -6,6 +6,7 @@ import { createJob, jobTimeline, QuotaError, SourceGoneError } from "../lib/jobs
 import { editBrandbookWithText } from "../lib/llm.ts";
 import { editWithMotion } from "../lib/ai-director.ts";
 import { keys } from "../lib/r2.ts";
+import { addTrack, musicName } from "../lib/music.ts";
 import { escapeHtml, Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "../lib/telegram.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
@@ -17,7 +18,7 @@ interface TgMessage {
   caption?: string;
   video?: { file_id: string; file_size?: number; file_name?: string };
   document?: { file_id: string; file_size?: number; mime_type?: string; file_name?: string };
-  audio?: { file_id: string; file_size?: number; file_name?: string; title?: string; performer?: string };
+  audio?: { file_id: string; file_size?: number; file_name?: string; title?: string; performer?: string; duration?: number };
 }
 interface TgUpdate {
   message?: TgMessage;
@@ -109,14 +110,14 @@ async function onMusic(env: Env, msg: TgMessage, file: NonNullable<TgMessage["au
   if (!info.file_path) throw new Error("no file_path");
   const res = await fetch(tg.fileUrl(info.file_path));
   if (!res.ok || !res.body) throw new Error(`download ${res.status}`);
-  const name = ([file.performer, file.title].filter(Boolean).join(" — ") || file.file_name || "Мой трек").slice(0, 80);
-  await env.BUCKET.put(keys.userMusic(msg.from!.id), res.body, {
-    httpMetadata: { contentType: "audio/mpeg" },
-    customMetadata: { name: encodeURIComponent(name) },
-  });
+  const name = musicName([file.performer, file.title].filter(Boolean).join(" — ") || file.file_name?.replace(/\.[^.]+$/, ""));
+  const id = crypto.randomUUID();
+  const key = keys.myMusic(msg.from!.id, id);
+  await env.BUCKET.put(key, res.body, { httpMetadata: { contentType: "audio/mpeg" } });
+  await addTrack(env, msg.from!.id, id, key, name, file.file_size ?? null, file.duration ?? null);
   await tg.sendMessage(
     msg.chat.id,
-    `🎵 Трек «${escapeHtml(name)}» сохранён.\n\nВ приложении отметьте «Своя музыка» и выберите, с какой секунды начать и на какой закончить.`,
+    `🎵 Трек «${escapeHtml(name)}» добавлен в вашу подборку музыки.\n\nВ приложении он будет в списке «Фоновая музыка». Там же можно выбрать, с какой секунды начать и на какой закончить.`,
     openAppKeyboard(env),
   );
 }
@@ -170,7 +171,7 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
   }
 }
 
-const SOURCE_GONE = "Исходное видео хранится 7 дней и уже удалено. Пришлите его заново, чтобы переделать ролик.";
+const SOURCE_GONE = "Исходное видео хранится 30 дней и уже удалено. Пришлите его заново, чтобы переделать ролик.";
 
 /** Plain text after a finished video = a correction in the user's own words. */
 async function onTextEdit(env: Env, msg: TgMessage) {

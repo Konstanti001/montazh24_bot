@@ -49,7 +49,7 @@ export interface ProjectRow {
 }
 
 /** Sources (working copies) are kept this long after upload, for re-renders. */
-export const SOURCE_KEEP_MS = 7 * 24 * 3600 * 1000;
+export const SOURCE_KEEP_MS = 30 * 24 * 3600 * 1000;
 
 export async function upsertUser(env: Env, u: { id: number; username?: string; first_name?: string; language_code?: string }): Promise<UserRow> {
   const now = Date.now();

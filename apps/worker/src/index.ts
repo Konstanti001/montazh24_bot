@@ -51,7 +51,7 @@ app.route("/api", api);
 export default {
   fetch: app.fetch,
 
-  /** Daily: sources are kept 7 days for re-renders, then removed. */
+  /** Daily: sources are kept 30 days for re-renders, then removed. */
   async scheduled(_event: ScheduledController, env: Env) {
     const n = await deleteOldSources(env);
     if (n) console.log(`old sources removed: ${n}`);

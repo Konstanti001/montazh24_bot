@@ -86,3 +86,4 @@ body.noscroll { overflow: hidden; }
 .txline textarea.trt { font-size: 14px; border-style: dashed; }
 .sheetbtns { position: sticky; bottom: -12px; background: var(--bg); padding: 10px 0 4px; display: grid; gap: 6px; }
 .sheetbtns button { margin: 0; }
+.secondary.danger { color: #d92d20; border-color: #d92d20; }

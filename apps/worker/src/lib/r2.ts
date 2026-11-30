@@ -26,7 +26,9 @@ export const keys = {
   dubs: (userId: number, projectId: string, pair: string, voice: string) => `users/${userId}/dubs/${projectId}.${pair}.${voice}.json`,
   output: (userId: number, jobId: string) => `users/${userId}/outputs/${jobId}.mp4`,
   logo: (userId: number) => `users/${userId}/logo`,
-  /** The user's own music track (one per user, replaced on each upload). */
+  /** The single own track from before «Моя музыка»; it is now one of the collection's tracks. */
   userMusic: (userId: number) => `users/${userId}/music`,
+  /** A track of the user's music collection. */
+  myMusic: (userId: number, trackId: string) => `users/${userId}/my-music/${trackId}`,
   music: (trackId: string) => `music/${trackId}.mp3`,
 };
