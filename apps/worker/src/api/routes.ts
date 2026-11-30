@@ -8,6 +8,7 @@ import { validateInitData } from "../lib/initData.ts";
 import { createJob, QuotaError, SourceGoneError } from "../lib/jobs.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
 import { deleteTrack, finishUpload as finishMusicUpload, listMusic, MusicError, startUpload as startMusicUpload, useTrack } from "../lib/music.ts";
+import { deleteProject, getProject, listProjects, ProjectError, renameProject } from "../lib/projects.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 import { textReelsEnabled } from "../lib/textreels.ts";
@@ -41,6 +42,7 @@ api.onError((e, c) => {
   if (e instanceof SourceGoneError) return c.json({ error: "source_expired" }, 410);
   if (e instanceof TextsError) return c.json({ error: e.code }, e.status);
   if (e instanceof MusicError) return c.json({ error: e.code }, e.status);
+  if (e instanceof ProjectError) return c.json({ error: e.code }, e.status);
   console.error(e);
   return c.json({ error: "internal" }, 500);
 });
@@ -193,6 +195,20 @@ api.post("/projects/:id/render", async (c) => {
   const jobId = await createJob(c.env, { userId: user.id, projectId, brandbook: b, chatId: user.id,
     ...(body.rerender ? { edit: true, editKind: "пересборка в приложении" } : {}) });
   return c.json({ jobId });
+});
+
+/** «Мои проекты»: one line per video, with its newest version. */
+api.get("/projects", async (c) => c.json(await listProjects(c.env, c.get("user").id)));
+api.get("/projects/:id", async (c) => c.json(await getProject(c.env, c.get("user").id, c.req.param("id"))));
+api.put("/projects/:id", async (c) => {
+  const { title } = await c.req.json<{ title?: string }>().catch(() => ({ title: undefined }));
+  return c.json(await renameProject(c.env, c.get("user").id, c.req.param("id"), title));
+});
+api.delete("/projects/:id", async (c) => {
+  const user = c.get("user");
+  const r = await deleteProject(c.env, user.id, c.req.param("id"));
+  await logEvent(c.env, user.id, "project_delete", { projectId: c.req.param("id"), detail: { files: r.files } });
+  return c.json({ ok: true });
 });
 
 /** The video's transcript and translation, line by line, for the text editor. */
