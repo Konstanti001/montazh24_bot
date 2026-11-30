@@ -1,4 +1,4 @@
-import { fontForWord, fontInfo, frameSize, type Brandbook, type TextFx, type Word } from "@montazher/shared";
+import { fontForWord, fontInfo, frameSize, TRANSLATION_PLACE_Y, type Brandbook, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -74,12 +74,17 @@ function fontSize(font: string, sizePx: number): number {
 /** Style line of a layer: font, colours, outline or plate, plain shadow, spacing and width. */
 function styleLine(name: string, l: Layer, align: number, marginV: number, active: string): string {
   const box = l.fx.box;
-  const outlineColour = assColor(box ? l.fx.boxColor : l.outlineColor);
-  // A plate is the outline drawn as a box; its thickness is the padding around the text.
-  const outline = box ? Math.max(6, Math.round(l.sizePx * 0.22)) : l.outlinePx;
   const ownShadow = l.fx.shadowX !== 0 || l.fx.shadowY !== 0;
   const shadow = ownShadow ? 0 : l.shadow ? 3 : 0;
-  return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},${outlineColour},&H80000000,0,0,0,0,${l.fx.scaleX},100,${r1(l.fx.spacing)},0,${box ? 3 : 1},${outline},${shadow},${align},80,80,${marginV},-1`;
+  if (box) {
+    // A plate: BorderStyle 4 draws one box for the whole line in the back colour (3 would draw a box per
+    // coloured word, and see-through boxes would overlap). The invisible outline is the padding.
+    const alpha = Math.round((1 - l.fx.boxOpacity) * 255).toString(16).padStart(2, "0").toUpperCase();
+    const back = assColor(l.fx.boxColor).replace(/^&H00/, `&H${alpha}`);
+    const pad = Math.max(6, Math.round(l.sizePx * 0.22));
+    return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},&HFF000000,${back},0,0,0,0,${l.fx.scaleX},100,${r1(l.fx.spacing)},0,4,${pad},0,${align},80,80,${marginV},-1`;
+  }
+  return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},${assColor(l.outlineColor)},&H80000000,0,0,0,0,${l.fx.scaleX},100,${r1(l.fx.spacing)},0,1,${l.outlinePx},${shadow},${align},80,80,${marginV},-1`;
 }
 
 /**
@@ -141,8 +146,13 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
     fx: t.fx,
   };
   const title: Layer = { ...main, sizePx: Math.round(s.sizePx * 0.9), fx: { ...main.fx, rotate: 0, tilt: 0 } };
-  // The translation sits under the main line, so the main line moves up to make room.
-  const subMarginV = translation ? marginV + Math.round(tr.sizePx * 1.5 + (tr.fx.box ? tr.sizePx * 0.4 : 0)) : marginV;
+  // Where the translation goes: under the main line (the main line moves up to make room), over it,
+  // or at a place of its own in the frame.
+  const place = t.place;
+  const trH = Math.round(tr.sizePx * 1.5 + (tr.fx.box ? tr.sizePx * 0.4 : 0));
+  const mainH = Math.round(s.sizePx * 1.3 + (main.fx.box ? s.sizePx * 0.4 : 0));
+  const subMarginV = translation && place === "below" ? marginV + trH : marginV;
+  const trMarginV = place === "below" ? marginV : place === "above" ? marginV + mainH : Math.round((1 - TRANSLATION_PLACE_Y[place]) * H);
 
   const head = [
     "[Script Info]",
@@ -157,7 +167,7 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
     // active word splits an Arabic line into runs that libass lays out in the wrong order.
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
     styleLine("Sub", main, 2, subMarginV, active),
-    styleLine("Tr", tr, 2, marginV, active),
+    styleLine("Tr", tr, 2, trMarginV, active),
     styleLine("Title", title, 8, 260, active),
     "",
     "[Events]",
@@ -168,10 +178,13 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
   /** A line on layer 1, with its glow copy on layer 0 when the layer glows. */
   const push = (start: number, end: number, style: string, l: Layer, text: (after: string) => string, extra = "") => {
     const glow = glowTags(l);
-    const org = { x: W / 2, y: H - (style === "Sub" ? subMarginV : marginV) - l.sizePx * 0.5 };
+    const org = { x: W / 2, y: H - (style === "Sub" ? subMarginV : trMarginV) - l.sizePx * 0.5 };
     const fx = fxTags(l, org);
-    if (glow) lines.push(`Dialogue: 0,${assTime(start)},${assTime(end)},${style},,0,0,0,,{${extra}${fx}${glow}}${text(fx + glow)}`);
-    lines.push(`Dialogue: ${glow ? 1 : 0},${assTime(start)},${assTime(end)},${style},,0,0,0,,${extra || fx ? `{${extra}${fx}}` : ""}${text(fx)}`);
+    // Each line kind has its own layers: libass moves lines that overlap on one layer out of each other's way,
+    // and a glow copy would push the translation off its place.
+    const base = style === "Tr" ? 2 : 0;
+    if (glow) lines.push(`Dialogue: ${base},${assTime(start)},${assTime(end)},${style},,0,0,0,,{${extra}${fx}${glow}}${text(fx + glow)}`);
+    lines.push(`Dialogue: ${base + (glow ? 1 : 0)},${assTime(start)},${assTime(end)},${style},,0,0,0,,${extra || fx ? `{${extra}${fx}}` : ""}${text(fx)}`);
   };
 
   const title_ = assText(b.overlay.titleCard.text);
@@ -180,8 +193,8 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
     const tl: Layer = title;
     const glow = glowTags(tl);
     const fx = fxTags(tl, { x: W / 2, y: 260 });
-    if (glow) lines.push(`Dialogue: 0,${assTime(0)},${assTime(b.overlay.titleCard.durationSec)},Title,,0,0,0,,{\\fad(150,200)${fx}${glow}}${markWords(tw, tl, s.arabicFont, fx + glow)}`);
-    lines.push(`Dialogue: ${glow ? 2 : 1},${assTime(0)},${assTime(b.overlay.titleCard.durationSec)},Title,,0,0,0,,{\\fad(150,200)${fx}}${markWords(tw, tl, s.arabicFont, fx)}`);
+    if (glow) lines.push(`Dialogue: 4,${assTime(0)},${assTime(b.overlay.titleCard.durationSec)},Title,,0,0,0,,{\\fad(150,200)${fx}${glow}}${markWords(tw, tl, s.arabicFont, fx + glow)}`);
+    lines.push(`Dialogue: ${glow ? 5 : 1},${assTime(0)},${assTime(b.overlay.titleCard.durationSec)},Title,,0,0,0,,{\\fad(150,200)${fx}}${markWords(tw, tl, s.arabicFont, fx)}`);
   }
 
   if (s.enabled) {

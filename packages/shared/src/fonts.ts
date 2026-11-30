@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FIRDAWS_LOOKS } from "./looks-firdaws.ts";
 
 /**
  * Subtitle fonts. Every font is a file in media-engine/fonts (Google Fonts, SIL Open Font License),
@@ -90,6 +91,8 @@ export const TextFxSchema = z.object({
   /** A plate behind the text instead of an outline. */
   box: z.boolean().default(false),
   boxColor: hexColor.default("#000000"),
+  /** How solid the plate is: 1 = solid, 0.5 = half see-through. */
+  boxOpacity: z.number().min(0.1).max(1).default(1),
   /** Italic-like slant, degrees; positive leans right. */
   slant: z.number().min(-25).max(25).default(0),
   /** Rotation, degrees; positive turns clockwise (as in CSS). */
@@ -104,6 +107,10 @@ export const TextFxSchema = z.object({
 export type TextFx = z.infer<typeof TextFxSchema>;
 export const NEUTRAL_FX: TextFx = TextFxSchema.parse({});
 
+export const TRANSLATION_PLACES = ["below", "above", "top", "center", "bottom"] as const;
+/** Height of the translation line (baseline, 0 = top) for the places of its own. */
+export const TRANSLATION_PLACE_Y = { top: 0.22, center: 0.5, bottom: 0.86 } as const;
+
 /** The second line with the translation. "auto"/0/-1 keep the old automatic look. */
 export const TranslationStyleSchema = z.object({
   font: z.union([z.literal("auto"), FontIdSchema]).default("auto"),
@@ -116,6 +123,8 @@ export const TranslationStyleSchema = z.object({
   outlinePx: z.number().min(-1).max(12).default(-1),
   uppercase: z.boolean().default(false),
   fx: TextFxSchema.default(NEUTRAL_FX),
+  /** Where the translation sits: right under or over the main line, or at its own place in the frame. */
+  place: z.enum(TRANSLATION_PLACES).default("below"),
 });
 export type TranslationStyle = z.infer<typeof TranslationStyleSchema>;
 
@@ -127,6 +136,10 @@ export type TranslationStyle = z.infer<typeof TranslationStyleSchema>;
 export const TextStyleSchema = z.object({
   /** Which ready-made look it started from ("" = changed by hand). */
   styleId: z.string().max(40).default(""),
+  /** The user's main language: picks the main font of ready-made looks (Arabic font for Arabic). */
+  mainLang: z.enum(["ru", "en", "ar"]).default("ru"),
+  /** Where the main line sits: its baseline, 0 = top, 1 = bottom. */
+  positionY: z.number().min(0.1).max(0.95).default(0.72),
   font: FontIdSchema.default("Montserrat ExtraBold"),
   /** For Arabic words when the main font has no Arabic letters (Arabic speech, ayat inside Russian text). */
   arabicFont: FontIdSchema.default("Amiri Bold"),
@@ -157,10 +170,14 @@ export function parseTextStyle(input: unknown): TextStyle | null {
   return r.success ? r.data : null;
 }
 
-type Look = Partial<Omit<TextStyle, "fx" | "translation" | "styleId">> & { fx?: Partial<TextFx>; translation?: Partial<Omit<TranslationStyle, "fx">> & { fx?: Partial<TextFx> } };
+type Look = Partial<Omit<TextStyle, "fx" | "translation" | "styleId" | "mainLang" | "positionY">> & { fx?: Partial<TextFx>; translation?: Partial<Omit<TranslationStyle, "fx" | "place">> & { fx?: Partial<TextFx> } };
 export interface SubtitleLook {
   id: string;
   title: string;
+  /** base: our own; known: named styles (news, cinema, brands); color: colour styles. */
+  group?: "base" | "known" | "color";
+  /** One line on what it is for. */
+  note?: string;
   /** Languages of the speech this look is made for. */
   langs: ReadonlyArray<"ru" | "en" | "ar">;
   look: Look;
@@ -204,12 +221,20 @@ export const SUBTITLE_LOOKS: SubtitleLook[] = [
       fx: { shadowBlur: 1 }, translation: { font: "Playfair Display Bold", sizePx: 42, color: "#F3E9D2", outlinePx: 2 } } },
 ];
 
-/** A ready-made look as a full text style. */
-export function lookStyle(id: string): TextStyle | null {
-  const l = SUBTITLE_LOOKS.find((x) => x.id === id);
+/** Every ready-made look: ours first, then the named and colour ones from Firdaws. */
+export const ALL_LOOKS: SubtitleLook[] = [...SUBTITLE_LOOKS.map((l) => ({ group: "base" as const, ...l })), ...FIRDAWS_LOOKS];
+
+/**
+ * A ready-made look as a full text style. For an Arabic main language the main line takes the look's
+ * Arabic font. Where the text sits stays as the user had it (`keep`).
+ */
+export function lookStyle(id: string, lang: "ru" | "en" | "ar" = "ru", keep?: Pick<TextStyle, "positionY"> & { place?: TranslationStyle["place"] }): TextStyle | null {
+  const l = ALL_LOOKS.find((x) => x.id === id);
   if (!l) return null;
   const base = TextStyleSchema.parse({});
-  return TextStyleSchema.parse({ ...base, ...l.look, styleId: l.id,
+  const font = lang === "ar" && l.look.arabicFont && !fontInfo(l.look.font ?? base.font).scripts.includes("ar") ? l.look.arabicFont : l.look.font;
+  return TextStyleSchema.parse({ ...base, ...l.look, ...(font ? { font } : {}), styleId: l.id, mainLang: lang,
+    positionY: keep?.positionY ?? base.positionY,
     fx: { ...NEUTRAL_FX, ...l.look.fx },
-    translation: { ...base.translation, ...l.look.translation, fx: { ...NEUTRAL_FX, ...l.look.translation?.fx } } });
+    translation: { ...base.translation, ...l.look.translation, fx: { ...NEUTRAL_FX, ...l.look.translation?.fx }, place: keep?.place ?? base.translation.place } });
 }

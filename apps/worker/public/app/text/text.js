@@ -1,5 +1,5 @@
 // «Текст в Reels» (trial page): a text becomes a voiced Reels or an MP3. Separate from the main app on purpose.
-import { mountFontPanel } from "../fontpanel.js";
+import { initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "../subsettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -304,7 +304,7 @@ function readSpec() {
 // ---------- draft ----------
 /** Every field of the page, by id. Pictures are already on the project, so they are not part of the draft. */
 const DRAFT_VALUES = ["lang", "src", "final", "task", "style", "speed", "pause", "elevenModel", "arVoice", "previewText", "query", "motion", "transition", "shot",
-  "preset", "subPlace", "color", "titleText", "track", "mStart", "mEnd", "mVol", "name"];
+  "preset", "color", "titleText", "track", "mStart", "mEnd", "mVol", "name"];
 const DRAFT_CHECKS = ["arabicApart", "ownMedia", "stock", "noPeople", "shuffle", "subsOn", "motionOn", "emojiOn", "useLogo", "musicOn"];
 
 function readForm() {
@@ -375,8 +375,8 @@ async function go() {
     const r = await api("/text-reels/render", { method: "POST", body: JSON.stringify({
       projectId: S.projectId, title: spec.title, spec, presetId: $("preset").value, format: S.format, titleText: $("titleText").value,
       useLogo: $("useLogo").checked, motion: $("motionOn").checked, emoji: $("emojiOn").checked, color: $("color").value,
-      subtitles: { enabled: $("subsOn").checked, positionY: Number($("subPlace").value), ...(S.fontPanel ? { sizePx: S.fontPanel.size() } : {}) },
-      textStyle: S.fontPanel?.get(),
+      subtitles: { enabled: $("subsOn").checked, positionY: Number($("subPlace").value) },
+      textStyle: subStyle(),
       music: { on: $("musicOn").checked && Boolean($("track").value), trackId: $("track").value || undefined, startSec: Number($("mStart").value) || 0, endSec: Number($("mEnd").value) || 0, levelLufs: Number($("mVol").value) },
     }) });
     S.projectId = r.projectId;
@@ -460,7 +460,6 @@ async function loadJob(id) {
     $("ownMedia").checked = v.own; $("stock").checked = v.stock; S.themes = new Set(v.themes); $("query").value = v.query; $("noPeople").checked = v.noPeople;
     $("motion").value = v.motion; $("transition").value = v.transition; $("shot").value = v.shotSec; $("shuffle").checked = v.shuffle;
     const b = r.brandbook;
-    S.fontPanel?.showFrom(b.subtitles);
     pickFormat(b.format || "9:16");
     $("subsOn").checked = b.subtitles?.enabled !== false; $("musicOn").checked = b.audio?.music?.trackId !== "none";
     if (b.audio?.music?.myTrackId) showMusic(b.audio.music.myTrackId);
@@ -545,7 +544,6 @@ async function init() {
   ["src", "final"].forEach((id) => $(id).addEventListener("input", updateEst));
   ["speed", "pause", "shot"].forEach((id) => $(id).addEventListener("input", () => { syncLabels(); updateEst(); }));
   $("arVoice").onchange = syncModel;
-  $("lang").addEventListener("change", () => S.fontPanel?.refresh());
   $("lang").onchange = () => { $("arVoiceBox").classList.toggle("hidden", $("lang").value === "ar"); updateEst(); };
   document.querySelectorAll(".switch").forEach((s) => s.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => pickFormat(b.dataset.f)));
@@ -563,13 +561,33 @@ async function init() {
   $("saveDraft").onclick = () => saveDraft(false);
 }
 
-/** «🔤 Шрифт субтитров»: the user's own subtitle look, the same as in videos. */
+/** «⚙️ Настройки субтитров»: the user's own subtitle look and place, the same as in videos. */
+function syncSubFromStyle() {
+  const st = subStyle();
+  if (!st || !$("subPlace")) return;
+  const sel = $("subPlace");
+  sel.querySelector("[data-custom]")?.remove();
+  const hit = [...sel.options].find((o) => Math.abs(Number(o.value) - st.positionY) < 0.005);
+  if (hit) sel.value = hit.value;
+  else {
+    const o = document.createElement("option");
+    o.value = String(st.positionY); o.textContent = "Своё место (из настроек)"; o.dataset.custom = "1";
+    sel.append(o); sel.value = o.value;
+  }
+  $("subName").textContent = subStyleName();
+  $("subName2").textContent = subStyleName();
+}
+
 async function initFontPanel() {
+  const open = () => openSubSettings({ tab: "fonts", translationLang: () => ($("lang").value === "ar" ? "ru" : "ar") });
+  $("subLink").onclick = open;
+  $("subLink2").onclick = open;
+  $("subPlace").addEventListener("change", () => setSubStyle({ positionY: Number($("subPlace").value) }));
   try {
-    S.fontPanel = await mountFontPanel($("fontPanel"), { api, lang: () => $("lang").value, translation: () => false,
-      onChange: (st) => { $("fontName").textContent = st.font; } });
-    $("fontName").textContent = S.fontPanel.get()?.font || "";
-  } catch (e) { $("fontPanel").textContent = `Не загрузились шрифты: ${e.message}`; }
+    await initSubStyle(api);
+    onSubStyle(syncSubFromStyle);
+    syncSubFromStyle();
+  } catch (e) { if ($("subName")) $("subName").textContent = `Не загрузились шрифты: ${e.message}`; }
 }
 
 init();
