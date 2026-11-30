@@ -489,6 +489,9 @@ async function init() {
   $("ownPro").onclick = () => startClone("pro");
   $("go").onclick = go;
   syncOpts(); syncLabels(); setOutput("reel"); loadJobs();
+  // Opened from «Мои проекты»: fill the page with that version's settings.
+  const job = new URLSearchParams(location.search).get("job");
+  if (job) loadJob(job);
 }
 
 init();

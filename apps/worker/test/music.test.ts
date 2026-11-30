@@ -44,6 +44,7 @@ test("uploads add tracks; a render remembers the part and the track, and other t
   store.set(keys.myMusic(1, b.id), { size: 2000 });
   await finishUpload(env, 1, b.id, "Второй", 60);
 
+  await new Promise((r) => setTimeout(r, 5)); // "last used" is by time
   const used = await useTrack(env, 1, a.id, 10, 40);
   assert.equal(used, a.id);
   const list = await listMusic(env, 1);

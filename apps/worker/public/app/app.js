@@ -194,7 +194,7 @@ async function go() {
     setProgress(1, `😔 ${e.message}`, "error");
   } finally {
     $("go").disabled = false;
-    loadJobs();
+    loadProjects();
     loadMe();
   }
 }
@@ -462,17 +462,7 @@ function bindMusic() {
   };
   $("myTrack").onchange = () => showTrack();
   $("useMusic").addEventListener("change", () => { state.musicTouched = true; });
-  $("mDelete").onclick = async () => {
-    const t = trackById($("myTrack").value);
-    if (!t || !(await confirmBox(`Убрать «${t.name}» из подборки? Ролики, уже собранные с ним, не изменятся, но пересобрать их с этим треком будет нельзя.`))) return;
-    showBusy("Убираю трек…");
-    try {
-      await api(`/music/${t.id}`, { method: "DELETE" });
-      state.tracks = state.tracks.filter((x) => x.id !== t.id);
-      renderTracks();
-      busyDone("Трек убран из подборки");
-    } catch (e) { hideBusy(); toast(e.message); }
-  };
+  $("mDelete").onclick = () => removeTrack(trackById($("myTrack").value));
   const at = () => Math.round($("musicPlayer").currentTime * 2) / 2;
   $("mSetStart").onclick = () => { $("mStart").value = at(); };
   $("mSetEnd").onclick = () => { $("mEnd").value = at(); };
@@ -494,7 +484,9 @@ async function loadMe() {
     const me = await api("/me");
     state.left = me.quota.unlimited ? Infinity : me.quota.total;
     $("adminLink").classList.toggle("hidden", !me.isAdmin);
-    $("textLink").classList.toggle("hidden", !me.textReels);
+    state.textReels = Boolean(me.textReels);
+    $("tileText").classList.toggle("soon", !me.textReels);
+    $("tileText").querySelector(".tsub").textContent = me.textReels ? "озвучка и картинка · проба" : "озвучка и картинка · скоро";
     $("brollFx").classList.toggle("hidden", !me.broll);
     $("voiceBox").classList.toggle("hidden", !me.voices);
     if (!me.voices) { $("voice").value = "none"; syncVoice(); }
@@ -502,15 +494,6 @@ async function loadMe() {
     $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "🎬 Собрать ролик";
     $("go").classList.toggle("muted-btn", state.left === 0);
   } catch (e) { $("quota").textContent = e.message; }
-}
-
-async function loadJobs() {
-  try {
-    const jobs = await api("/jobs");
-    const ul = $("jobs"); ul.innerHTML = "";
-    if (!jobs.length) { ul.innerHTML = '<li class="muted">Пока пусто</li>'; return; }
-    for (const j of jobs) ul.append(jobItem(j));
-  } catch {}
 }
 
 function fmtDur(sec) {
@@ -524,53 +507,305 @@ function fmtBytes(b) {
 }
 const joinInfo = (...xs) => xs.filter(Boolean).join(" · ");
 
-/** One video in "Мои ролики": name, date, format, before → after (length and size), and buttons to watch both. */
-function jobItem(j) {
-  const li = document.createElement("li");
-  const info = document.createElement("div"); info.className = "jinfo";
-  const date = new Date(j.created_at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
-  const t = document.createElement("div"); t.className = "jt"; t.textContent = j.title || `Ролик от ${date}`;
-  const m1 = document.createElement("div"); m1.className = "jm"; m1.textContent = joinInfo(j.title ? date : "", j.format || "9:16");
-  info.append(t, m1);
-  const before = joinInfo(fmtDur(j.source_duration), fmtBytes(j.source_bytes));
-  const after = j.status === "done" ? joinInfo(fmtDur(j.duration_sec), fmtBytes(j.output_bytes)) : "";
-  if (before || after) {
-    const m2 = document.createElement("div"); m2.className = "jm";
-    m2.textContent = after ? `Было ${before || "?"} → стало ${after}` : `Исходник: ${before}`;
-    info.append(m2);
+// ---------- views: Главная, Проекты, Медиатека, a project, the video form ----------
+const TABS = ["vHome", "vProjects", "vLibrary"];
+const nav = { view: "vHome", tab: "vHome", stack: [] };
+
+function showView(id, { push = true } = {}) {
+  if (push && nav.view !== id) nav.stack.push(nav.view);
+  nav.view = id;
+  for (const v of document.querySelectorAll(".view")) v.classList.toggle("hidden", v.id !== id);
+  if (TABS.includes(id)) { nav.tab = id; nav.stack = []; }
+  for (const b of document.querySelectorAll("#tabbar button")) b.classList.toggle("on", b.dataset.tab === nav.tab);
+  window.scrollTo(0, 0);
+  syncBack();
+  if (id === "vProjects" || id === "vHome") loadProjects();
+  if (id === "vLibrary") renderLibrary();
+}
+
+function syncBack() {
+  const show = !$("texts").classList.contains("hidden") || !TABS.includes(nav.view);
+  if (show) tg?.BackButton?.show(); else tg?.BackButton?.hide();
+}
+
+/** Telegram's "back" arrow and the "← Назад" buttons: the text editor first, then the previous screen. */
+function onBack() {
+  if (!$("texts").classList.contains("hidden")) return backFromTexts();
+  if (TABS.includes(nav.view)) return;
+  showView(nav.stack.pop() || nav.tab, { push: false });
+}
+
+/** The video form, opened from a tile (fresh) or from a project (with that video's settings). */
+function openCreate(title = "🎬 Видео → Reels") {
+  $("createTitle").textContent = title;
+  showView("vCreate");
+}
+
+function bindViews() {
+  for (const b of document.querySelectorAll("#tabbar button")) b.onclick = () => showView(b.dataset.tab);
+  for (const b of document.querySelectorAll("[data-back]")) b.onclick = onBack;
+  $("allProjects").onclick = () => showView("vProjects");
+  for (const t of document.querySelectorAll(".tile")) t.onclick = () => openTile(t.dataset.go);
+  tg?.BackButton?.onClick(onBack);
+}
+
+function openTile(go) {
+  if (go === "video") {
+    if (state.reuse) clearFile();
+    $("translate").checked = false; syncOpts();
+    return openCreate();
   }
-  const side = document.createElement("div"); side.className = "jside";
-  const st = document.createElement("span"); st.textContent = STATUS[j.status] || j.status;
-  side.append(st);
-  if (j.status === "done") {
-    const btns = document.createElement("div"); btns.className = "jbtns";
-    const open = (which) => async (e) => {
-      e.stopPropagation();
-      try { const d = await api(`/jobs/${j.id}`); const url = which === "before" ? d.sourceUrl : d.downloadUrl; if (url) openOutside(url); else toast("Файл уже недоступен"); }
-      catch (err) { toast(err.message); }
-    };
-    const b1 = document.createElement("button"); b1.className = "secondary"; b1.textContent = "▶ До"; b1.onclick = open("before");
-    const b2 = document.createElement("button"); b2.className = "primary"; b2.textContent = "▶ После"; b2.onclick = open("after");
-    if (j.source_ok) btns.append(b1);
-    btns.append(b2); side.append(btns);
+  if (go === "translate") {
+    if (state.reuse) clearFile();
+    $("translate").checked = true; syncOpts();
+    openCreate("🌐 Перевод видео");
+    setTimeout(() => $("translate").closest(".fx")?.scrollIntoView({ behavior: "smooth", block: "center" }), 200);
+    return toast("Загрузите видео и выберите язык перевода в «Субтитры с переводом». Озвучку перевода можно включить там же.");
   }
-  if (j.status === "done" && j.project_id) {
-    const tx = document.createElement("button"); tx.className = "secondary rebuild"; tx.textContent = "📝 Текст и перевод";
-    tx.onclick = (e) => { e.stopPropagation(); openTexts(j); };
-    side.append(tx);
-  }
-  if (j.status === "done" || j.status === "error") {
-    if (j.source_ok) {
-      const r = document.createElement("button"); r.className = "secondary rebuild"; r.textContent = "♻️ Пересобрать";
-      r.onclick = (e) => { e.stopPropagation(); startRebuild(j); };
-      side.append(r);
-    } else if (j.project_id) {
-      const gone = document.createElement("span"); gone.className = "jm"; gone.textContent = "исходник удалён (7 дней)";
-      side.append(gone);
+  if (go === "text" && state.textReels) return void (location.href = "/app/text/");
+  toast("Этот сценарий скоро появится. Мы сообщим в боте.");
+}
+
+// ---------- Мои проекты ----------
+const KINDS = { video: { emoji: "🎬", title: "Видео" }, text: { emoji: "📝", title: "Текст" } };
+state.projects = [];
+state.pFilter = "all";
+
+async function loadProjects() {
+  try {
+    const list = await api("/projects");
+    state.projects = Array.isArray(list) ? list : [];
+  } catch { return; }
+  renderProjects();
+}
+
+function renderProjects() {
+  const kinds = [...new Set(state.projects.map((p) => p.kind))];
+  const f = $("pFilter"); f.innerHTML = "";
+  if (kinds.length > 1) {
+    for (const k of ["all", ...kinds]) {
+      const b = document.createElement("button");
+      b.className = "chip" + (state.pFilter === k ? " on" : "");
+      b.textContent = k === "all" ? `Все · ${state.projects.length}` : `${KINDS[k]?.emoji ?? "📁"} ${KINDS[k]?.title ?? k}`;
+      b.onclick = () => { state.pFilter = k; renderProjects(); };
+      f.append(b);
     }
+  } else state.pFilter = "all";
+  const shown = state.projects.filter((p) => state.pFilter === "all" || p.kind === state.pFilter);
+  fillList($("projects"), shown, "Пока нет проектов. Начните с плитки «Видео → Reels» на главной.");
+  fillList($("recent"), state.projects.slice(0, 3), "Здесь появятся ваши ролики.");
+  $("allProjects").classList.toggle("hidden", state.projects.length <= 3);
+}
+
+function fillList(ul, list, empty) {
+  ul.innerHTML = "";
+  if (!list.length) { const li = document.createElement("li"); li.className = "muted"; li.textContent = empty; ul.append(li); return; }
+  for (const p of list) ul.append(projectCard(p));
+}
+
+const fmtDate = (t) => new Date(t).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const daysLeft = (t) => Math.max(0, Math.ceil((t - Date.now()) / 86400000));
+const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
+
+function statusPill(status) {
+  const s = document.createElement("span");
+  s.className = "pill " + (status === "done" ? "ok" : status === "error" ? "bad" : "run");
+  s.textContent = status === "done" ? "Готов" : status === "error" ? "Ошибка" : (STATUS[status] || "В работе").replace("…", "");
+  return s;
+}
+
+/** One project in a list: a cover with the length, the name, date, format, versions and status. */
+function projectCard(p) {
+  const li = document.createElement("li"); li.className = "pcard";
+  const k = KINDS[p.kind] || KINDS.video;
+  const cover = document.createElement("div"); cover.className = `pcover k-${p.kind}`;
+  cover.innerHTML = `<span>${k.emoji}</span>`;
+  const dur = fmtDur(p.last.durationSec || p.sourceDuration);
+  if (dur) { const i = document.createElement("i"); i.textContent = dur; cover.append(i); }
+  const info = document.createElement("div"); info.className = "pinfo";
+  const t = document.createElement("div"); t.className = "jt"; t.textContent = p.title || `Ролик от ${fmtDate(p.createdAt)}`;
+  const m = document.createElement("div"); m.className = "jm";
+  m.textContent = joinInfo(fmtDate(p.last.at), p.kind === "video" ? p.last.format : "", p.versions > 1 ? `${p.versions} ${plural(p.versions, "версия", "версии", "версий")}` : "",
+    p.last.translateTo ? `перевод ${p.last.translateTo.toUpperCase()}` : "");
+  const pills = document.createElement("div"); pills.className = "pills";
+  pills.append(statusPill(p.last.status));
+  if (p.kind === "video" && p.sourceOk && daysLeft(p.keepUntil) <= 5) {
+    const w = document.createElement("span"); w.className = "pill warn"; w.textContent = `Исходник ещё ${daysLeft(p.keepUntil)} дн.`; pills.append(w);
   }
-  li.append(info, side);
+  info.append(t, m, pills);
+  const arrow = document.createElement("span"); arrow.className = "parrow"; arrow.textContent = "›";
+  li.append(cover, info, arrow);
+  li.onclick = () => openProject(p.id);
   return li;
+}
+
+// ---------- one project ----------
+state.project = null;
+
+async function openProject(id) {
+  showBusy("Открываю проект…");
+  try {
+    state.project = await api(`/projects/${id}`);
+    renderProject();
+    showView("vProject");
+    hideBusy();
+  } catch (e) { hideBusy(); toast(e.message); }
+}
+
+const LANGS = { ru: "русский", ar: "арабский", en: "английский" };
+
+function el(tag, cls, text) { const x = document.createElement(tag); if (cls) x.className = cls; if (text !== undefined) x.textContent = text; return x; }
+function btn(text, cls, fn) { const b = el("button", cls, text); b.type = "button"; b.onclick = fn; return b; }
+
+/** What the user put in and what they got: name, source, every version, and what can be done with it. */
+function renderProject() {
+  const p = state.project;
+  const box = $("project"); box.innerHTML = "";
+  const k = KINDS[p.kind] || KINDS.video;
+  const name = p.title || `Ролик от ${fmtDate(p.createdAt)}`;
+
+  const head = el("div", "phead");
+  const cover = el("div", `pcover big k-${p.kind}`); cover.innerHTML = `<span>${k.emoji}</span>`;
+  const done = p.versions.find((v) => v.status === "done");
+  if (done) { cover.classList.add("play"); cover.onclick = () => openJobFile(done.jobId, "after"); }
+  const kv = el("div", "pkv");
+  const title = el("div", "ptitle", name);
+  const rename = btn("✏️", "link", () => startRename(name));
+  const trow = el("div", "trow"); trow.append(title, rename);
+  kv.append(trow, el("div", "jm", `${k.title} · создан ${fmtDate(p.createdAt)}`));
+  if (p.kind === "video") {
+    const before = joinInfo(fmtDur(p.sourceDuration), fmtBytes(p.sourceBytes));
+    const after = done ? joinInfo(fmtDur(done.durationSec), fmtBytes(done.outputBytes)) : "";
+    if (before) kv.append(el("div", "jm", `Было: ${before}`));
+    if (after) kv.append(el("div", "jm", `Стало: ${after}`));
+  }
+  head.append(cover, kv);
+  box.append(head);
+
+  const ren = el("div", "renbox hidden"); ren.id = "renBox";
+  const inp = el("input"); inp.type = "text"; inp.id = "renInput"; inp.maxLength = 60;
+  ren.append(inp, btn("💾 Сохранить название", "primary", saveRename));
+  box.append(ren);
+
+  if (p.kind === "video") {
+    const src = el("div", "pblock");
+    src.append(el("h4", "", "Исходник"));
+    const row = el("div", "vrow");
+    if (p.sourceOk) {
+      const d = new Date(p.keepUntil).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+      const info = el("div"); info.append(el("div", "", `Хранится до ${d}`), el("div", "jm", "после этого пересобрать без новой загрузки нельзя"));
+      row.append(info);
+      if (p.versions[0]) row.append(btn("▶ До", "secondary small", () => openJobFile(p.versions[0].jobId, "before")));
+    } else row.append(el("div", "jm", "Исходник уже удалён (хранится 30 дней). Готовые версии остаются."));
+    src.append(row);
+    box.append(src);
+  }
+
+  const vb = el("div", "pblock");
+  vb.append(el("h4", "", "Версии"));
+  p.versions.forEach((v, i) => {
+    const row = el("div", "vrow");
+    const info = el("div");
+    info.append(el("div", "", `v${p.versions.length - i} · ${fmtDate(v.at)}`));
+    const bits = joinInfo(v.style || "", p.kind === "video" ? v.format : (v.mp3 ? "MP3" : "ролик"), v.translateTo ? `перевод: ${LANGS[v.translateTo] || v.translateTo}${v.dubbed ? " с озвучкой" : ""}` : "",
+      v.music ? `музыка: ${v.music.name || "трек удалён"}` : "", fmtDur(v.durationSec));
+    if (bits) info.append(el("div", "jm", bits));
+    row.append(info);
+    if (v.status === "done") row.append(btn("▶", "primary small", () => openJobFile(v.jobId, "after")));
+    else row.append(statusPill(v.status));
+    vb.append(row);
+  });
+  box.append(vb);
+
+  const acts = el("div", "pacts");
+  const last = p.versions[0];
+  const job = (v) => ({ id: v.jobId, project_id: p.id, title: name, source_ok: p.sourceOk ? 1 : 0 });
+  if (p.kind === "text") {
+    if (last) acts.append(btn("🎛 Изменить и собрать заново", "primary", () => { location.href = `/app/text/?job=${encodeURIComponent(last.jobId)}`; }));
+  } else {
+    if (last && p.sourceOk) acts.append(btn("🎛 Изменить настройки и собрать заново", "primary", async () => { await startRebuild(job(last)); }));
+    if (done) acts.append(btn("📝 Текст и перевод", "secondary", () => openTexts(job(done))));
+  }
+  acts.append(btn("🗑 Удалить проект", "secondary danger", deleteCurrentProject));
+  box.append(acts);
+}
+
+async function openJobFile(jobId, which) {
+  try {
+    const d = await api(`/jobs/${jobId}`);
+    const url = which === "before" ? d.sourceUrl : d.downloadUrl;
+    if (url) openOutside(url); else toast("Файл уже недоступен");
+  } catch (e) { toast(e.message); }
+}
+
+function startRename(name) {
+  $("renBox").classList.toggle("hidden");
+  $("renInput").value = name;
+  $("renInput").focus();
+}
+
+async function saveRename() {
+  const title = $("renInput").value.trim();
+  if (!title) return toast("Введите название");
+  try {
+    const r = await api(`/projects/${state.project.id}`, { method: "PUT", body: JSON.stringify({ title }) });
+    state.project.title = r.title;
+    renderProject();
+    loadProjects();
+  } catch (e) { toast(e.message); }
+}
+
+async function deleteCurrentProject() {
+  const p = state.project;
+  const n = p.versions.length;
+  if (!(await confirmBox(`Удалить «${p.title || "проект"}»? Исходник, ${n} ${plural(n, "версия", "версии", "версий")} ролика и тексты удалятся насовсем. Ролики, уже отправленные в чат, останутся в чате.`))) return;
+  showBusy("Удаляю проект…");
+  try {
+    await api(`/projects/${p.id}`, { method: "DELETE" });
+    state.project = null;
+    busyDone("Проект удалён");
+    showView("vProjects", { push: false });
+  } catch (e) { hideBusy(); toast(e.message); }
+}
+
+// ---------- Медиатека ----------
+function bindLibrary() {
+  $("libFile").onclick = () => { $("libFile").value = ""; };
+  $("libFile").onchange = async () => {
+    const f = $("libFile").files[0];
+    $("libFile").value = "";
+    if (!f) return;
+    if (!isAudioFile(f)) return toast("Это не похоже на музыку. Выберите файл MP3, M4A, WAV, AAC или OGG.");
+    if (f.size > 50 * 1048576) return toast(ERRORS.music_too_big);
+    await uploadTrack(f);
+    renderLibrary();
+  };
+}
+
+function renderLibrary() {
+  const ul = $("libList"); ul.innerHTML = "";
+  $("libCount").textContent = state.tracks.length ? `${state.tracks.length} из 30` : "";
+  if (!state.tracks.length) { ul.append(el("li", "muted", "Пока пусто. Загрузите трек здесь или при сборке ролика, или просто отправьте MP3 боту в чат.")); return; }
+  for (const t of state.tracks) {
+    const li = el("li", "trow lrow");
+    const info = el("div", "pinfo");
+    info.append(el("div", "jt", t.name), el("div", "jm", joinInfo(fmtDur(t.durationSec), fmtBytes(t.bytes), t.startSec || t.endSec ? `отрезок ${fmtDur(t.startSec) || "0:00"}–${t.endSec ? fmtDur(t.endSec) : "конец"}` : "")));
+    const play = btn("▶", "secondary small", () => { const a = $("libPlayer"); a.src = t.url; a.classList.remove("hidden"); a.play().catch(() => {}); });
+    const del = btn("🗑", "secondary small danger", () => removeTrack(t));
+    li.append(info, play, del);
+    ul.append(li);
+  }
+}
+
+async function removeTrack(t) {
+  if (!t || !(await confirmBox(`Убрать «${t.name}» из подборки? Ролики, уже собранные с ним, не изменятся, но пересобрать их с этим треком будет нельзя.`))) return;
+  showBusy("Убираю трек…");
+  try {
+    await api(`/music/${t.id}`, { method: "DELETE" });
+    state.tracks = state.tracks.filter((x) => x.id !== t.id);
+    renderTracks(); renderLibrary();
+    busyDone("Трек убран из подборки");
+  } catch (e) { hideBusy(); toast(e.message); }
 }
 
 /** Re-make a video from its kept source: the settings of that video are loaded so you change only what you want. */
@@ -591,7 +826,7 @@ async function startRebuild(j) {
     }
     $("fileLabel").textContent = `♻️ Пересобрать «${state.reuse.title}» без загрузки. Нажмите, чтобы выбрать другое видео`;
     $("vname").closest("label").classList.add("hidden");
-    document.querySelector("main section").scrollIntoView({ behavior: "smooth" });
+    openCreate(`♻️ ${state.reuse.title}`);
     busyDone("✅ Настройки загружены. Поменяйте что нужно и нажмите «Собрать ролик», видео загружать не нужно.", 2200);
   } catch (e) { hideBusy(); toast(e.message); }
 }
@@ -614,7 +849,7 @@ async function openTexts(j, to) {
     $("texts").classList.remove("hidden");
     $("texts").scrollTop = 0;
     document.body.classList.add("noscroll");
-    tg?.BackButton?.show();
+    syncBack();
     hideBusy();
   } catch (e) { hideBusy(); toast(e.message); }
 }
@@ -656,8 +891,8 @@ async function saveTexts() {
 function closeTexts() {
   $("texts").classList.add("hidden");
   document.body.classList.remove("noscroll");
-  tg?.BackButton?.hide();
   tx.job = null; tx.data = null;
+  syncBack();
 }
 
 /** "Back": leave the editor (asks first when there are unsaved fixes). */
@@ -669,7 +904,6 @@ async function backFromTexts() {
 
 function bindTexts() {
   $("txBack").onclick = backFromTexts;
-  tg?.BackButton?.onClick(backFromTexts); // Telegram's own "back" arrow at the top of the app
   $("txSave").onclick = async () => {
     showBusy("Сохраняю текст…");
     try { await saveTexts(); busyDone("✅ Сохранено. При пересборке ролик возьмёт этот текст."); }
@@ -746,6 +980,8 @@ async function init() {
   bindMusic();
   bindEffects();
   bindTexts();
+  bindViews();
+  bindLibrary();
   api("/track", { method: "POST", body: JSON.stringify({ step: "open_app" }) }).catch(() => {});
   try {
     [state.presets, state.saved] = await Promise.all([api("/presets"), api("/brandbooks")]);
@@ -754,7 +990,7 @@ async function init() {
     renderCards(); fillTune(); fillEffects(state.brandbook);
   } catch (e) { toast(e.message); }
   loadMe();
-  loadJobs();
+  loadProjects();
   loadTracks();
 }
 

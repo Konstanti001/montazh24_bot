@@ -9,13 +9,26 @@
 </head>
 <body>
   <main>
-    <header>
-      <h1>ИИ-монтажёр</h1>
-      <div id="quota" class="muted">…</div>
-      <a id="adminLink" class="muted hidden" href="/admin/">Админка</a>
-      <a id="textLink" class="textlink hidden" href="/app/text/">🎙 Текст в Reels <small>проба</small></a>
-    </header>
+    <div id="vHome" class="view">
+      <header>
+        <h1>ИИ-монтажёр</h1>
+        <div id="quota" class="muted">…</div>
+        <a id="adminLink" class="muted hidden" href="/admin/">Админка</a>
+      </header>
+      <h2>Что будем делать?</h2>
+      <div class="tiles">
+        <button class="tile big t-video" data-go="video"><span class="ti">🎬</span><b>Видео → Reels</b><em>монтаж, субтитры, музыка, эффекты</em></button>
+        <button id="tileText" class="tile t-text soon" data-go="text"><span class="ti">📝</span><b>Текст → Reels</b><em class="tsub">озвучка и картинка · скоро</em></button>
+        <button class="tile t-tr" data-go="translate"><span class="ti">🌐</span><b>Перевод видео</b><em>субтитры и озвучка на другом языке</em></button>
+        <button class="tile t-voice soon" data-go="soon"><span class="ti">🎙</span><b>Голосовое → Reels</b><em>из записи голоса · скоро</em></button>
+        <button class="tile t-quran soon" data-go="soon"><span class="ti">📖</span><b>Аяты Корана</b><em>чтец, перевод, тафсир · скоро</em></button>
+      </div>
+      <div class="rowhead"><h2>Недавние проекты</h2><button id="allProjects" class="link">Все →</button></div>
+      <ul id="recent" class="plist"></ul>
+    </div>
 
+    <div id="vCreate" class="view hidden">
+      <div class="topbar"><button class="link back" data-back>← Назад</button><b id="createTitle">🎬 Видео → Reels</b></div>
     <section>
       <h2>1. Стиль монтажа</h2>
       <div id="presets" class="cards"></div>
@@ -56,7 +69,7 @@
         <input id="file" type="file" accept="video/*" />
         <span id="fileLabel">📁 Выбрать видео</span>
       </label>
-      <label>Название ролика <small class="muted">(видно только вам, в «Моих роликах»)</small> <input id="vname" type="text" maxlength="60" placeholder="Например: Отзыв клиента" /></label>
+      <label>Название ролика <small class="muted">(видно только вам, в «Моих проектах»)</small> <input id="vname" type="text" maxlength="60" placeholder="Например: Отзыв клиента" /></label>
       <div class="flabel">Формат кадра</div>
       <div id="formats" class="formats">
         <button type="button" data-f="9:16"><i style="width:14px;height:25px"></i><b>9:16</b><span>Reels, Shorts, TikTok</span></button>
@@ -261,12 +274,32 @@
       <div id="progress" class="hidden"><div class="bar"><div id="bar"></div></div><div id="status" class="muted"></div></div>
       <a id="download" class="primary hidden" target="_blank">⬇️ Скачать ролик</a>
     </section>
+    </div>
 
-    <section>
-      <h2>Мои ролики</h2>
-      <ul id="jobs" class="jobs"></ul>
-    </section>
+    <div id="vProjects" class="view hidden">
+      <h1>📁 Мои проекты</h1>
+      <div id="pFilter" class="chips"></div>
+      <ul id="projects" class="plist"></ul>
+    </div>
+
+    <div id="vProject" class="view hidden">
+      <div class="topbar"><button class="link back" data-back>← Мои проекты</button></div>
+      <div id="project"></div>
+    </div>
+
+    <div id="vLibrary" class="view hidden">
+      <h1>🎵 Медиатека</h1>
+      <p class="muted">Здесь хранится то, что пригодится в любом ролике. Музыка выбирается в «Фоновой музыке» при сборке.</p>
+      <div class="rowhead"><h2>Моя музыка</h2><span id="libCount" class="muted"></span></div>
+      <label class="file small">
+        <input id="libFile" type="file" />
+        <span>＋ Загрузить трек (MP3, M4A, WAV)</span>
+      </label>
+      <audio id="libPlayer" class="hidden" controls preload="none"></audio>
+      <ul id="libList" class="plist"></ul>
+    </div>
   </main>
+  <nav id="tabbar"><button data-tab="vHome" class="on"><span>🏠</span>Главная</button><button data-tab="vProjects"><span>📁</span>Проекты</button><button data-tab="vLibrary"><span>🎵</span>Медиатека</button></nav>
   <div id="texts" class="sheet hidden" role="dialog" aria-label="Текст ролика">
     <div class="sheetbox">
       <div class="sheethead"><button id="txBack" class="secondary">← Назад</button><b id="txTitle">📝 Текст ролика</b></div>
