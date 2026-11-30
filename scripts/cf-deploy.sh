@@ -47,14 +47,16 @@ derive() { printf '%s' "$1:${CLOUDFLARE_API_TOKEN}" | sha256sum | cut -c1-48; }
 export TELEGRAM_WEBHOOK_SECRET=$(derive webhook)
 export INTERNAL_SECRET=$(derive internal)
 export R2_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID"
-# Admins get unlimited renders. If the ADMIN_IDS secret is not set, admins are
-# the first person who ever pressed /start (the owner) plus the first two people
-# who made a video. The list is the same on every deploy, because it is based on
-# the earliest records.
+# Admins get unlimited renders, the admin panel and trial sections («Текст в Reels»).
+# If the ADMIN_IDS secret is not set, admins are the first person who ever pressed
+# /start (the owner) plus the first two people who made a video before ADMINS_CUTOFF.
+# The cutoff freezes the list: before it, a new user's first video could fill a
+# free admin slot on the next deploy and get unlimited renders (2026-11-30).
+ADMINS_CUTOFF=1795977180000 # 2026-11-29 18:33 UTC, when the bot had 2 admins
 if [ -z "${ADMIN_IDS:-}" ]; then
   q() { $WR d1 execute montazher --remote --json --command "$1" 2>/dev/null | jq -r '.[0].results[].id' || true; }
   ADMIN_IDS=$( { q "SELECT id FROM users ORDER BY created_at LIMIT 1"; \
-                 q "SELECT user_id AS id FROM jobs GROUP BY user_id ORDER BY MIN(created_at) LIMIT 2"; } \
+                 q "SELECT user_id AS id FROM jobs GROUP BY user_id HAVING MIN(created_at) < $ADMINS_CUTOFF ORDER BY MIN(created_at) LIMIT 2"; } \
                | { grep -E "^[0-9]+$" || true; } | sort -u | paste -sd, - )
 fi
 export ADMIN_IDS
