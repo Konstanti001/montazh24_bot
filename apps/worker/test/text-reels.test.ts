@@ -32,8 +32,8 @@ function setup(extra: Record<string, string> = {}) {
   const app = new Hono<any>();
   app.use("*", async (c, next) => { c.set("user", { id: Number(c.req.header("X-User")) }); await next(); });
   app.route("/text-reels", textReels);
-  const call = (path: string, user: number, body?: unknown) =>
-    app.request(path, { method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
+  const call = (path: string, user: number, body?: unknown, method?: string) =>
+    app.request(path, { method: method ?? (body === undefined ? "GET" : "POST"), body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
   return { db, env, call, queue };
 }
 
@@ -100,3 +100,24 @@ test("a reel style never cuts pauses or zooms the camera, and Arabic is not uppe
   assert.equal(b.speech.language, "ar");
   assert.equal(b.audio.music.trackId, "none");
 });
+
+test("a draft is saved without building, shows in «Мои проекты» and is cleared by a build", async () => {
+  const { call, env } = setup();
+  const form = { v: 1, mode: "asis", values: { src: "Учитесь и учите.", name: "Хадис о знании" }, checks: { musicOn: true } };
+  const put = (await (await call("/text-reels/draft", OWNER, { title: "Хадис о знании", form }, "PUT")).json()) as any;
+  assert.ok(put.projectId);
+  const got = (await (await call(`/text-reels/projects/${put.projectId}`, OWNER)).json()) as any;
+  assert.deepEqual(got.draft, form);
+  assert.equal(got.lastJobId, null);
+  const { listProjects } = await import("../src/lib/projects.ts");
+  const list = await listProjects(env as never, OWNER);
+  assert.equal(list.length, 1);
+  assert.equal(list[0]!.last.status, "draft");
+  assert.equal(list[0]!.hasDraft, true);
+  await call("/text-reels/render", OWNER, { projectId: put.projectId, spec: { text: "Учитесь.", output: "mp3", voice: { provider: "openai", id: "marin" } } });
+  const after = (await (await call(`/text-reels/projects/${put.projectId}`, OWNER)).json()) as any;
+  assert.equal(after.draft, null);
+  assert.ok(after.lastJobId);
+  assert.equal((await call("/text-reels/draft", OWNER, { form: "x" }, "PUT")).status, 400);
+});
+

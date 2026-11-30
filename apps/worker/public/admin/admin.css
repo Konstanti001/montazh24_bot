@@ -72,3 +72,7 @@ a { color: var(--accent); }
 .give { background: var(--card); border-radius: 14px; padding: 12px; margin-top: 8px; }
 .giverow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
 .giverow input { background: var(--bg); color: var(--text); border: 1px solid #333944; border-radius: 10px; padding: 10px; font: inherit; font-size: 17px; }
+
+/* iPhone zooms the page into any field with text smaller than 16px and does not zoom back: fields are 16px. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+input, select, textarea { font-size: 16px !important; }

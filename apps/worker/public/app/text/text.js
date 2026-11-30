@@ -240,6 +240,8 @@ async function addFiles(files) {
       S.media = S.media.filter((y) => y !== m); renderMedia(); toast(`${f.name}: ${e.message}`);
     }
   }
+  // Pictures are kept on the project at once; the draft makes it show in «Мои проекты».
+  if (S.projectId) saveDraft(true);
 }
 
 // ---------- music ----------
@@ -298,6 +300,67 @@ function readSpec() {
     },
   };
 }
+// ---------- draft ----------
+/** Every field of the page, by id. Pictures are already on the project, so they are not part of the draft. */
+const DRAFT_VALUES = ["lang", "src", "final", "task", "style", "speed", "pause", "elevenModel", "arVoice", "previewText", "query", "motion", "transition", "shot",
+  "preset", "subPlace", "subSize", "color", "titleText", "track", "mStart", "mEnd", "mVol", "name"];
+const DRAFT_CHECKS = ["arabicApart", "ownMedia", "stock", "noPeople", "shuffle", "subsOn", "motionOn", "emojiOn", "useLogo", "musicOn"];
+
+function readForm() {
+  const f = { v: 1, mode: S.mode, output: S.output, targetSec: S.targetSec, voice: S.voice, format: S.format, themes: [...S.themes], values: {}, checks: {} };
+  for (const id of DRAFT_VALUES) f.values[id] = $(id).value;
+  for (const id of DRAFT_CHECKS) f.checks[id] = $(id).checked;
+  return f;
+}
+
+function applyForm(f) {
+  for (const id of DRAFT_VALUES) if (typeof f.values?.[id] === "string") $(id).value = f.values[id];
+  for (const id of DRAFT_CHECKS) if (typeof f.checks?.[id] === "boolean") $(id).checked = f.checks[id];
+  S.mode = f.mode === "shorten" ? "shorten" : "asis";
+  $("modeSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.mode));
+  const out = f.output === "mp3" ? "mp3" : "reel";
+  $("outSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === out));
+  if (Number(f.targetSec) > 0) S.targetSec = Number(f.targetSec);
+  setOutput(out);
+  if (f.voice?.provider && f.voice?.id) S.voice = { provider: f.voice.provider, id: f.voice.id };
+  if (Array.isArray(f.themes)) S.themes = new Set(f.themes);
+  pickFormat(f.format || "9:16");
+  const track = f.values?.track;
+  if (track) { showMusic(track); $("mStart").value = f.values.mStart ?? 0; $("mEnd").value = f.values.mEnd ?? 0; }
+  syncMode(); renderThemes(); renderVoices(); syncModel(); syncOpts(); syncLabels(); updateEst();
+}
+
+async function saveDraft(quiet = false) {
+  if (S.media.some((m) => m.pct != null && m.pct < 1)) { if (!quiet) toast("Дождитесь загрузки фото и видео."); return false; }
+  try {
+    const r = await api("/text-reels/draft", { method: "PUT", body: JSON.stringify({ projectId: S.projectId, title: $("name").value.trim(), form: readForm() }) });
+    S.projectId = r.projectId;
+    $("draftNote").textContent = `Черновик сохранён ${new Date(r.savedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}. Он в «Мои проекты», можно вернуться и собрать позже.`;
+    if (!quiet) toast("Черновик сохранён. Найдёте его в «Мои проекты».");
+    return true;
+  } catch (e) { if (!quiet) toast(e.message); return false; }
+}
+
+/** Opened from «Мои проекты»: the saved draft, or else the newest version's settings, and the pictures. */
+async function loadProject(id) {
+  showBusy("Открываю проект…");
+  try {
+    const p = await api(`/text-reels/projects/${encodeURIComponent(id)}`);
+    S.projectId = p.id;
+    if (p.draft) {
+      applyForm(p.draft);
+      if (p.title && !$("name").value) $("name").value = p.title;
+      S.media = (await api(`/text-reels/projects/${p.id}/media`)).map((m) => ({ ...m, pct: 1 }));
+      renderMedia();
+      $("draftNote").textContent = p.draftAt ? `Открыт черновик от ${new Date(p.draftAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}.` : "";
+    } else if (p.lastJobId) {
+      hideBusy();
+      return loadJob(p.lastJobId);
+    }
+  } catch (e) { toast(e.message); }
+  finally { hideBusy(); }
+}
+
 async function go() {
   const spec = readSpec();
   if (!spec.text) return toast(S.mode === "shorten" ? "Сначала нажмите «Подготовить текст»." : ERRORS.empty);
@@ -490,8 +553,10 @@ async function init() {
   $("go").onclick = go;
   syncOpts(); syncLabels(); setOutput("reel"); loadJobs();
   // Opened from «Мои проекты»: fill the page with that version's settings.
-  const job = new URLSearchParams(location.search).get("job");
-  if (job) loadJob(job);
+  const q = new URLSearchParams(location.search);
+  if (q.get("project")) loadProject(q.get("project"));
+  else if (q.get("job")) loadJob(q.get("job"));
+  $("saveDraft").onclick = () => saveDraft(false);
 }
 
 init();

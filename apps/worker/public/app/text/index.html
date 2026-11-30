@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Текст в Reels</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="../styles.css" />
@@ -194,6 +194,8 @@
 
     <section>
       <label>Название <small class="muted">(видно только вам)</small> <input id="name" type="text" maxlength="60" placeholder="Например: Хадис о знании" /></label>
+      <button id="saveDraft" class="secondary" type="button">💾 Сохранить черновик</button>
+      <div id="draftNote" class="muted"></div>
       <button id="go" class="primary" type="button">🎬 Собрать</button>
       <div id="progress" class="hidden"><div class="bar"><div id="bar"></div></div><div id="status" class="muted"></div></div>
       <div id="result" class="hidden">

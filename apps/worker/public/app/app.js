@@ -609,8 +609,8 @@ const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a 
 
 function statusPill(status) {
   const s = document.createElement("span");
-  s.className = "pill " + (status === "done" ? "ok" : status === "error" ? "bad" : "run");
-  s.textContent = status === "done" ? "Готов" : status === "error" ? "Ошибка" : (STATUS[status] || "В работе").replace("…", "");
+  s.className = "pill " + (status === "done" ? "ok" : status === "error" ? "bad" : status === "draft" ? "" : "run");
+  s.textContent = status === "done" ? "Готов" : status === "error" ? "Ошибка" : status === "draft" ? "📝 Черновик" : (STATUS[status] || "В работе").replace("…", "");
   return s;
 }
 
@@ -703,6 +703,7 @@ function renderProject() {
 
   const vb = el("div", "pblock");
   vb.append(el("h4", "", "Версии"));
+  if (!p.versions.length) vb.append(el("div", "jm", "Ещё не собран: сохранён черновик. Добавьте фото и музыку, когда будут готовы, и нажмите «Собрать»."));
   p.versions.forEach((v, i) => {
     const row = el("div", "vrow");
     const info = el("div");
@@ -721,7 +722,10 @@ function renderProject() {
   const last = p.versions[0];
   const job = (v) => ({ id: v.jobId, project_id: p.id, title: name, source_ok: p.sourceOk ? 1 : 0 });
   if (p.kind === "text") {
-    if (last) acts.append(btn("🎛 Изменить и собрать заново", "primary", () => { location.href = `/app/text/?job=${encodeURIComponent(last.jobId)}`; }));
+    // The page opens the saved draft, or else the newest version's settings.
+    const open = () => { location.href = `/app/text/?project=${encodeURIComponent(p.id)}`; };
+    if (p.hasDraft) acts.append(btn(last ? "✏️ Продолжить черновик и собрать" : "✏️ Продолжить черновик", "primary", open));
+    else if (last) acts.append(btn("🎛 Изменить и собрать заново", "primary", open));
   } else {
     if (last && p.sourceOk) acts.append(btn("🎛 Изменить настройки и собрать заново", "primary", async () => { await startRebuild(job(last)); }));
     if (done) acts.append(btn("📝 Текст и перевод", "secondary", () => openTexts(job(done))));
