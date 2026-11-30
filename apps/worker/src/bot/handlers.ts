@@ -7,6 +7,7 @@ import { editBrandbookWithText } from "../lib/llm.ts";
 import { editWithMotion } from "../lib/ai-director.ts";
 import { keys } from "../lib/r2.ts";
 import { escapeHtml, Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "../lib/telegram.ts";
+import { addVoiceSample, finishClone, recordingVoice, textReelsEnabled } from "../lib/textreels.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
 interface TgMessage {
@@ -17,7 +18,8 @@ interface TgMessage {
   caption?: string;
   video?: { file_id: string; file_size?: number; file_name?: string };
   document?: { file_id: string; file_size?: number; mime_type?: string; file_name?: string };
-  audio?: { file_id: string; file_size?: number; file_name?: string; title?: string; performer?: string };
+  audio?: { file_id: string; file_size?: number; file_name?: string; title?: string; performer?: string; duration?: number; mime_type?: string };
+  voice?: { file_id: string; file_size?: number; duration?: number; mime_type?: string };
 }
 interface TgUpdate {
   message?: TgMessage;
@@ -55,10 +57,32 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
     await tg.sendMessage(msg.chat.id, "Админка: статистика, пользователи и ошибки.", [[{ text: "📊 Открыть админку", web_app: { url: `${env.PUBLIC_URL}/admin/` } }]]);
     return;
   }
+  if (msg.text?.startsWith("/text") && textReelsEnabled(env, user.id)) {
+    await tg.sendMessage(msg.chat.id, "🎙 <b>Текст в Reels</b> (проба): озвучка текста и готовый ролик или MP3.", [[{ text: "🎙 Открыть «Текст в Reels»", web_app: { url: `${env.PUBLIC_URL}/app/text/` } }]]);
+    return;
+  }
   if (msg.text?.startsWith("/balance")) {
     const q = quota(env, user);
     await tg.sendMessage(msg.chat.id, q.unlimited ? `Вы владелец бота: ролики без ограничений ♾\nВаш Telegram ID: ${user.id}` : `Тариф: <b>${q.plan}</b>\nОсталось по тарифу: ${q.planLeft}\nРазовые ролики: ${q.credits}\nВаш Telegram ID: ${user.id}`);
     return;
+  }
+
+  // «Текст в Reels»: while an own voice is being recorded, voice messages (and audio files) are its samples.
+  if (msg.voice || msg.audio) {
+    const sample = msg.voice ?? msg.audio!;
+    if (msg.voice || (await recordingVoice(env, user.id))) {
+      if ((sample.file_size ?? 0) > TG_DOWNLOAD_LIMIT) {
+        await tg.sendMessage(msg.chat.id, "Запись больше 20 МБ, бот не может её принять. Разбейте на части покороче.");
+        return;
+      }
+      if (await addVoiceSample(env, user.id, msg.chat.id, sample)) return;
+      if (msg.voice) {
+        await tg.sendMessage(msg.chat.id, textReelsEnabled(env, user.id)
+          ? "Чтобы записать свой голос, откройте «Текст в Reels» → «Свой голос» и нажмите «Записать голос»."
+          : "Пришлите видео или откройте приложение, чтобы начать.", openAppKeyboard(env));
+        return;
+      }
+    }
   }
 
   const file = msg.video ?? (msg.document?.mime_type?.startsWith("video/") ? msg.document : undefined);
@@ -132,6 +156,16 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
     return;
   }
   try {
+    if (kind === "vc") {
+      // «Текст в Reels»: create or cancel an own voice.
+      await tg.answerCallback(cq.id);
+      if (arg === "go") await finishClone(env, cq.from.id, chatId, id);
+      else if (arg === "no") {
+        await env.DB.prepare(`UPDATE voices SET status = 'deleted', updated_at = ? WHERE id = ? AND user_id = ? AND status = 'recording'`).bind(Date.now(), id, cq.from.id).run();
+        await tg.sendMessage(chatId, "Запись голоса отменена.");
+      }
+      return;
+    }
     if (kind === "p") {
       const preset = getPreset(arg);
       if (!preset) return void tg.answerCallback(cq.id, "Стиль не найден");

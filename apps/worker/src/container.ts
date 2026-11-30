@@ -13,6 +13,9 @@ export class MediaEngine extends Container<Env> {
       STT_PROVIDER: env.STT_PROVIDER,
       STT_API_KEY: env.STT_API_KEY,
       ...(env.OPENAI_API_KEY ? { OPENAI_API_KEY: env.OPENAI_API_KEY } : {}),
+      ...(env.ELEVENLABS_API_KEY ? { ELEVENLABS_API_KEY: env.ELEVENLABS_API_KEY } : {}),
+      ...(env.GEMINI_API_KEY ? { GEMINI_API_KEY: env.GEMINI_API_KEY } : {}),
+      ...(env.GEMINI_TTS_MODEL ? { GEMINI_TTS_MODEL: env.GEMINI_TTS_MODEL } : {}),
     };
   }
 

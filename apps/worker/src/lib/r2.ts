@@ -29,4 +29,10 @@ export const keys = {
   /** The user's own music track (one per user, replaced on each upload). */
   userMusic: (userId: number) => `users/${userId}/music`,
   music: (trackId: string) => `music/${trackId}.mp3`,
+  /** «Текст в Reels»: the MP3 result, the user's pictures for a text project, voice samples for cloning, voice previews. */
+  outputMp3: (userId: number, jobId: string) => `users/${userId}/outputs/${jobId}.mp3`,
+  textMedia: (userId: number, projectId: string, mediaId: string) => `users/${userId}/text-media/${projectId}/${mediaId}`,
+  voiceSamplesPrefix: (userId: number, voiceId: string) => `users/${userId}/voice-samples/${voiceId}/`,
+  voiceSample: (userId: number, voiceId: string, n: number, ext: string) => `users/${userId}/voice-samples/${voiceId}/${String(n).padStart(3, "0")}.${ext.replace(/[^\w]/g, "").slice(0, 4) || "ogg"}`,
+  voicePreview: (hash: string) => `voice-previews/${hash}.mp3`,
 };

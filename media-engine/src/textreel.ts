@@ -1,0 +1,357 @@
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
+  type Brandbook, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type TtsKeys, type VoiceRef, type Word,
+} from "@montazher/shared";
+import { probe, run, runOk } from "./ffmpeg.ts";
+import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
+
+/** Seconds of silence before the first word and after the last one. */
+export const LEAD_SEC = 0.25;
+export const TAIL_SEC = 0.8;
+const TTS_CONCURRENCY = 4;
+const MAX_PIECES = 500;
+const MAX_MEDIA = 40;
+
+export type RenderJob = (job: RenderRequest, opts: { localSource: string; saveWords: boolean }) => Promise<void>;
+
+function keysFromEnv(): TtsKeys {
+  return {
+    openai: process.env.OPENAI_API_KEY,
+    elevenlabs: process.env.ELEVENLABS_API_KEY,
+    gemini: process.env.GEMINI_API_KEY,
+    geminiModel: process.env.GEMINI_TTS_MODEL,
+  };
+}
+
+/** Own voices are ElevenLabs clones: their id in the spec is ours, the Worker gives the ElevenLabs voice_id. */
+function resolveVoice(v: VoiceRef, own: Record<string, string>): { provider: "openai" | "elevenlabs" | "gemini"; id: string } {
+  if (v.provider !== "own") return { provider: v.provider, id: v.id };
+  const id = own[v.id];
+  if (!id) throw new Error("Свой голос не найден или ещё не готов");
+  return { provider: "elevenlabs", id };
+}
+
+/**
+ * Voice the whole text piece by piece and join the pieces with pauses.
+ * Returns one 48 kHz mono WAV and the words with their times in it.
+ */
+export async function voiceText(dir: string, spec: TextReelSpec, own: Record<string, string> = {}, keys = keysFromEnv()): Promise<{ path: string; words: Word[]; duration: number }> {
+  const pieces = textPieces(spec.text, { arabicApart: spec.arabicApart, pauseSec: spec.pauseSec, language: spec.language }).slice(0, MAX_PIECES);
+  if (!pieces.length) throw new Error("Пустой текст");
+  const main = resolveVoice(spec.voice, own);
+  const arabicVoice = spec.arabicVoice ? resolveVoice(spec.arabicVoice, own) : main;
+
+  type Done = { path: string; dur: number; words: Word[] };
+  const done: (Done | undefined)[] = new Array(pieces.length);
+  let next = 0;
+  const worker = async () => {
+    for (let i = next++; i < pieces.length; i = next++) {
+      const p = pieces[i]!;
+      const v = p.arabic ? arabicVoice : main;
+      let lastErr: unknown;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const out = await ttsPiece(v.provider, v.id, p.text, { style: spec.style, speed: spec.speed, elevenModel: spec.elevenModel, arabic: p.arabic, keys, signal: AbortSignal.timeout(120_000) });
+          const raw = join(dir, `piece-${i}.${out.format}`);
+          await writeFile(raw, out.audio);
+          const wav = join(dir, `piece-${i}.wav`);
+          // ElevenLabs speeds up by itself; other voices are sped up or slowed down here.
+          const tempo = v.provider === "elevenlabs" || Math.abs(spec.speed - 1) < 0.01 ? "" : `atempo=${spec.speed.toFixed(3)},`;
+          await toWav(raw, wav, `${tempo}apad=pad_dur=${(i === pieces.length - 1 ? 0 : p.pause).toFixed(3)}`);
+          const dur = (await probe(wav)).duration;
+          const speechDur = Math.max(0.1, dur - (i === pieces.length - 1 ? 0 : p.pause));
+          const words = out.alignment?.characters?.length ? wordsFromAlignment(out.alignment) : spreadWords(p.text, 0.05, Math.max(0.1, speechDur - 0.1));
+          done[i] = { path: wav, dur, words };
+          lastErr = undefined;
+          break;
+        } catch (e) {
+          lastErr = e;
+          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        }
+      }
+      if (lastErr) throw lastErr;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(TTS_CONCURRENCY, pieces.length) }, worker));
+
+  // Silence at the start, then all pieces one after another.
+  const lead = join(dir, "lead.wav");
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "lavfi", "-t", String(LEAD_SEC), "-i", "anullsrc=r=48000:cl=mono", "-c:a", "pcm_s16le", lead], "lead silence");
+  const list = [lead, ...done.map((d) => d!.path)];
+  const listPath = join(dir, "voice-list.txt");
+  await writeFile(listPath, list.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"), "utf8");
+  const path = join(dir, "voice.wav");
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", path], "join voice");
+
+  const words: Word[] = [];
+  let t = LEAD_SEC;
+  for (const d of done) {
+    for (const w of d!.words) words.push({ w: w.w, start: round3(w.start + t), end: round3(w.end + t) });
+    t += d!.dur;
+  }
+  const duration = (await probe(path)).duration;
+  return { path, words, duration };
+}
+
+/** Any voice file (mp3, or WAV that may come as bare 24 kHz PCM) to 48 kHz mono 16-bit WAV with extra filters. */
+async function toWav(src: string, out: string, filters: string): Promise<void> {
+  const args = (input: string[]) => ["-hide_banner", "-nostats", "-y", ...input, "-af", `aresample=48000,${filters}`, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", out];
+  const r = await run("ffmpeg", args(["-i", src]));
+  if (r.code === 0) return;
+  await runOk("ffmpeg", args(["-f", "s16le", "-ar", "24000", "-ac", "1", "-i", src]), "voice piece");
+}
+
+const round3 = (x: number) => Math.round(x * 1000) / 1000;
+
+// ---------- pictures ----------
+
+export interface MediaFile { path: string; type: "image" | "video"; duration?: number }
+
+const MIX_MOTIONS = ["zoomin", "pan", "flyin", "zoomout", "fall", "pan", "zoomin", "flyin"] as const;
+const MIX_TRANSITIONS = ["fade", "slideleft", "wipeleft", "hblur", "zoomin", "circleopen", "fade", "slideleft"] as const;
+export const XFADE_SEC = 0.6;
+
+/** How many shots and how long each is, so that the joined video (with transitions overlapping) lasts `total`. */
+export function shotPlan(total: number, shotSec: number, overlap: number): { n: number; d: number } {
+  const step = Math.max(0.8, shotSec - overlap);
+  const n = Math.max(1, Math.ceil((total - overlap) / step));
+  return { n, d: (total + (n - 1) * overlap) / n };
+}
+
+/** Offset of each xfade: where clip k starts on the joined timeline. */
+export function xfadeOffsets(durs: number[], overlap: number): number[] {
+  const out: number[] = [];
+  let len = durs[0] ?? 0;
+  for (let k = 1; k < durs.length; k++) {
+    out.push(round3(len - overlap));
+    len += durs[k]! - overlap;
+  }
+  return out;
+}
+
+/** Filter for one photo shot of `d` seconds; input is the looped picture, output label [v]. */
+export function photoFilter(motion: string, W: number, H: number, d: number, i: number): string {
+  const N = Math.max(1, Math.round(d * FPS));
+  const big = `scale=${Math.round(W * 1.5)}:${Math.round(H * 1.5)}:force_original_aspect_ratio=increase,crop=${Math.round(W * 1.5)}:${Math.round(H * 1.5)},setsar=1`;
+  const zp = (z: string, x: string, y: string) => `[0:v]${big},zoompan=z='${z}':x='${x}':y='${y}':d=1:s=${W}x${H}:fps=${FPS},format=yuv420p[v]`;
+  const cx = "iw/2-(iw/zoom/2)", cy = "ih/2-(ih/zoom/2)";
+  if (motion === "zoomin") return zp(`1+0.18*on/${N}`, cx, cy);
+  if (motion === "zoomout") return zp(`1.18-0.18*on/${N}`, cx, cy);
+  if (motion === "pan") return zp("1.15", i % 2 ? `(iw-iw/zoom)*(1-on/${N})` : `(iw-iw/zoom)*on/${N}`, cy);
+  if (motion === "flyin" || motion === "fall") {
+    // A card over a blurred copy of the same picture.
+    const cw = Math.round(W * 0.84), ch = Math.round(H * 0.68);
+    const bg = `[b]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,boxblur=20:2,eq=brightness=-0.08[bg]`;
+    const card = `[f]scale=${cw}:${ch}:force_original_aspect_ratio=decrease,pad=iw+20:ih+20:10:10:color=white,format=rgba`;
+    if (motion === "flyin") {
+      const side = i % 4;
+      const e = "pow(1-min(t/0.6,1),3)";
+      const x = side === 0 ? `(W-w)/2-W*${e}` : side === 1 ? `(W-w)/2+W*${e}` : "(W-w)/2";
+      const y = side === 2 ? `(H-h)/2-H*${e}` : side === 3 ? `(H-h)/2+H*${e}` : "(H-h)/2";
+      return `[0:v]fps=${FPS},split[b][f];${bg};${card}[fc];[bg][fc]overlay=x='${x}':y='${y}':shortest=1,format=yuv420p[v]`;
+    }
+    const rest = i % 2 ? 0.05 : -0.05;
+    return `[0:v]fps=${FPS},split[b][f];${bg};${card},rotate=a='${rest}+${(i % 2 ? 0.3 : -0.3)}*pow(1-min(t/0.7,1),2)':c=none:ow=rotw(0.4):oh=roth(0.4)[fc];` +
+      `[bg][fc]overlay=x='(W-w)/2':y='(H-h)/2-H*pow(1-min(t/0.7,1),3)':shortest=1,format=yuv420p[v]`;
+  }
+  return `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=${FPS},format=yuv420p[v]`;
+}
+
+/** Deterministic shuffle, so the same project gives the same order. */
+function shuffled<T>(a: T[], seed: number): T[] {
+  const out = [...a];
+  let s = seed || 1;
+  for (let i = out.length - 1; i > 0; i--) {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    const j = s % (i + 1);
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}
+
+/**
+ * Picture track of `total` seconds from photos and videos with movement and transitions, with the voice under it.
+ * Without any picture a dark animated background is used, so the video is still made.
+ */
+export async function buildSource(dir: string, media: MediaFile[], voicePath: string, total: number, spec: TextReelSpec, b: Brandbook): Promise<string> {
+  const { w: W, h: H } = frameSize(b);
+  const v = spec.visuals;
+  const overlap = v.transition === "cut" ? 0 : XFADE_SEC;
+  const { n, d } = shotPlan(total, v.shotSec, overlap);
+  const items = v.shuffle ? shuffled(media, spec.text.length) : media;
+  const clips: string[] = [];
+  const used = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    const out = join(dir, `shot-${i}.mp4`);
+    const m = items.length ? items[i % items.length]! : null;
+    const motion = v.motion === "mix" ? MIX_MOTIONS[i % MIX_MOTIONS.length]! : v.motion;
+    const enc = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", String(FPS), "-an", "-t", d.toFixed(3), out];
+    if (!m) {
+      await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "lavfi", "-t", d.toFixed(3), "-i", `gradients=s=${W}x${H}:c0=0x101018:c1=0x2a2140:speed=0.01:r=${FPS}`, ...enc], "background shot");
+    } else if (m.type === "video") {
+      // The same clip used again starts further on, so it does not look repeated.
+      const k = used.get(m.path) ?? 0;
+      used.set(m.path, k + 1);
+      const len = m.duration ?? 0;
+      const ss = len > d + 0.5 ? ((k * d) % (len - d)).toFixed(3) : "0";
+      await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-ss", ss, "-stream_loop", "-1", "-t", d.toFixed(3), "-i", m.path,
+        "-vf", `fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=yuv420p`, ...enc], "video shot", 10 * 60_000);
+    } else {
+      const r = await run("ffmpeg", ["-hide_banner", "-nostats", "-y", "-loop", "1", "-framerate", String(FPS), "-t", d.toFixed(3), "-i", m.path,
+        "-filter_complex", photoFilter(motion, W, H, d, i), "-map", "[v]", ...enc], { timeoutMs: 10 * 60_000 });
+      if (r.code !== 0) {
+        // An unusual picture or effect: the plain zoom is the safe way.
+        await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-loop", "1", "-framerate", String(FPS), "-t", d.toFixed(3), "-i", m.path,
+          "-filter_complex", photoFilter("zoomin", W, H, d, i), "-map", "[v]", ...enc], "photo shot", 10 * 60_000);
+      }
+    }
+    clips.push(out);
+  }
+  const path = join(dir, "composed.mp4");
+  try {
+    await joinShots(clips, d, overlap, v.transition, voicePath, total, path);
+  } catch (e) {
+    if (overlap === 0) throw e;
+    console.error("transitions failed, joining with a simple fade:", e);
+    await joinShots(clips, d, overlap, "fade", voicePath, total, path);
+  }
+  return path;
+}
+
+async function joinShots(clips: string[], d: number, overlap: number, transition: string, voicePath: string, total: number, out: string): Promise<void> {
+  const args = ["-hide_banner", "-nostats", "-y"];
+  const g: string[] = [];
+  if (overlap === 0 || clips.length === 1) {
+    const list = join(out + ".list.txt");
+    await writeFile(list, clips.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"), "utf8");
+    args.push("-f", "concat", "-safe", "0", "-i", list, "-i", voicePath);
+    g.push(`[0:v]null[vout]`);
+  } else {
+    for (const c of clips) args.push("-i", c);
+    args.push("-i", voicePath);
+    const offs = xfadeOffsets(clips.map(() => d), overlap);
+    let last = "0:v";
+    offs.forEach((o, k) => {
+      const tr = transition === "mix" ? MIX_TRANSITIONS[k % MIX_TRANSITIONS.length]! : transition;
+      const lbl = k === offs.length - 1 ? "vout" : `x${k}`;
+      g.push(`[${last}][${k + 1}:v]xfade=transition=${tr}:duration=${overlap}:offset=${o}[${lbl}]`);
+      last = lbl;
+    });
+  }
+  const voiceIdx = overlap === 0 || clips.length === 1 ? 1 : clips.length;
+  g.push(`[${voiceIdx}:a]aresample=48000,apad,atrim=0:${total.toFixed(3)}[aout]`);
+  const graph = out + ".graph.txt";
+  await writeFile(graph, g.join(";\n"), "utf8");
+  await runOk("ffmpeg", [...args, "-filter_complex_script", graph, "-map", "[vout]", "-map", "[aout]", "-t", total.toFixed(3),
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", String(FPS),
+    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", out], "join shots", 20 * 60_000);
+}
+
+/** The MP3: the voice, and the user's music under it (quieter while words are spoken). */
+export async function buildMp3(voicePath: string, words: Word[], total: number, b: Brandbook, musicPath: string | undefined, title: string, out: string): Promise<void> {
+  const args = ["-hide_banner", "-nostats", "-y", "-i", voicePath];
+  const g = [`[0:a]aresample=48000,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,apad,atrim=0:${total.toFixed(3)},aformat=channel_layouts=stereo[voice]`];
+  const m = b.audio.music;
+  if (musicPath && m.trackId !== "none") {
+    args.push(...musicInputArgs(m), "-i", musicPath);
+    g.push(`[1:a]aresample=48000,atrim=0:${total.toFixed(3)},loudnorm=I=${m.levelLufs}:TP=-2:LRA=7,aresample=48000,${musicFades(m, total)},aformat=channel_layouts=stereo[mus]`);
+    const duck = m.mode === "ducking" ? musicDuckVolume(words, total) : null;
+    g.push(duck ? `[mus]${duck}[md]` : `[mus]anull[md]`);
+    g.push(`[voice][md]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]`);
+  } else {
+    g.push(`[voice]anull[aout]`);
+  }
+  const graph = out + ".graph.txt";
+  await writeFile(graph, g.join(";\n"), "utf8");
+  await runOk("ffmpeg", [...args, "-filter_complex_script", graph, "-map", "[aout]", "-t", total.toFixed(3),
+    "-c:a", "libmp3lame", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-id3v2_version", "3",
+    "-metadata", `title=${title.replace(/[\u0000-\u001f]/g, " ").slice(0, 80) || "Озвучка"}`, "-metadata", "artist=ИИ-монтажёр", out], "mp3");
+}
+
+// ---------- the job ----------
+
+async function download(url: string, path: string, maxBytes: number): Promise<void> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(180_000) });
+  if (!res.ok) throw new Error(`download failed ${res.status}`);
+  if (Number(res.headers.get("content-length") ?? 0) > maxBytes) throw new Error("file too large");
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > maxBytes) throw new Error("file too large");
+  await writeFile(path, buf);
+}
+
+async function callback(job: TextReelRequest, body: RenderCallback): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(job.callbackUrl, { method: "POST", headers: { "Content-Type": "application/json", "X-Callback-Token": job.callbackToken }, body: JSON.stringify(body) });
+      if (res.ok) return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+  }
+}
+
+export async function processTextJob(job: TextReelRequest, renderJob: RenderJob): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "text-"));
+  const cb = (c: Omit<RenderCallback, "jobId">) => callback(job, { jobId: job.jobId, ...c });
+  try {
+    const spec = job.spec;
+    const b = parseBrandbook(job.brandbook);
+    await cb({ status: "voicing" });
+    const voice = await voiceText(dir, spec, job.ownVoices ?? {});
+    const total = voice.duration + TAIL_SEC;
+    console.log(`text job ${job.jobId}: voice ${voice.duration.toFixed(1)} s, ${voice.words.length} words`);
+
+    if (spec.output === "mp3") {
+      await cb({ status: "rendering" });
+      let musicPath: string | undefined;
+      if (job.musicUrl) {
+        musicPath = join(dir, "music");
+        await download(job.musicUrl, musicPath, 100 * 1024 * 1024);
+      }
+      const out = join(dir, "out.mp3");
+      await buildMp3(voice.path, voice.words, total, b, musicPath, spec.title, out);
+      await cb({ status: "uploading" });
+      const bytes = (await stat(out)).size;
+      const up = await fetch(job.outputUploadUrl, { method: "PUT", headers: { "Content-Type": "audio/mpeg", "Content-Length": String(bytes) }, body: await readFile(out) });
+      if (!up.ok) throw new Error(`upload failed ${up.status}`);
+      await cb({ status: "done", durationSec: total, sourceDurationSec: total, outputBytes: bytes, words: voice.words });
+      return;
+    }
+
+    await cb({ status: "rendering" });
+    const media: MediaFile[] = [];
+    for (const [i, m] of job.media.slice(0, MAX_MEDIA).entries()) {
+      const path = join(dir, `media-${i}`);
+      try {
+        await download(m.url, path, m.type === "video" ? 400 * 1024 * 1024 : 40 * 1024 * 1024);
+        const info = await probe(path);
+        if (!info.hasVideo) continue;
+        media.push({ path, type: m.type, duration: m.type === "video" ? info.duration : undefined });
+      } catch (e) {
+        console.error(`media ${i} skipped for ${job.jobId}:`, e); // one bad file does not stop the video
+      }
+    }
+    const source = await buildSource(dir, media, voice.path, total, spec, b);
+    if (job.sourceUploadUrl) {
+      try {
+        const buf = await readFile(source);
+        const up = await fetch(job.sourceUploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4", "Content-Length": String(buf.length) }, body: buf });
+        if (!up.ok) console.error(`composed source not kept: ${up.status}`);
+      } catch (e) {
+        console.error("composed source not kept:", e);
+      }
+    }
+    // The usual render adds subtitles, music, logo and graphics, exactly as for a filmed video.
+    await renderJob({
+      jobId: job.jobId, sourceUrl: "https://local/source", outputUploadUrl: job.outputUploadUrl, musicUrl: job.musicUrl, logoUrl: job.logoUrl,
+      words: voice.words, language: spec.language, brandbook: b, callbackUrl: job.callbackUrl, callbackToken: job.callbackToken,
+    }, { localSource: source, saveWords: true });
+  } catch (e) {
+    console.error(job.jobId, e);
+    await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 1000) });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
