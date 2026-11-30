@@ -1,5 +1,5 @@
 // Telegram Mini App: pick a style, upload a video, start a render, follow its status.
-import { mountFontPanel } from "./fontpanel.js";
+import { TR_PLACES, initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "./subsettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -179,7 +179,7 @@ async function go() {
     }
     const body = { titleText: $("title").value, format: state.format, loop: $("loop").checked, rerender: Boolean(state.reuse), useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
       look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked },
-      speech: readSpeech(), motion: readMotion(), subtitles: readSubs(), cuts: readCuts(), textStyle: state.fontPanel?.get() };
+      speech: readSpeech(), motion: readMotion(), subtitles: readSubs(), cuts: readCuts(), textStyle: subStyle() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
@@ -231,9 +231,7 @@ function fillEffects(b) {
   $("broll").checked = Boolean(b.extras?.broll);
   $("loop").checked = Boolean(b.loop);
   $("subsOn").checked = b.subtitles?.enabled !== false;
-  $("subPos").value = b.subtitles?.positionY ?? 0.72;
-  state.fontPanel?.showFrom(b.subtitles);
-  syncSubPlace();
+  syncSubFromStyle();
   fillCuts(b.cuts || {});
   const m = b.motion || {};
   $("motion").checked = Boolean(m.enabled);
@@ -251,8 +249,25 @@ function fillEffects(b) {
 
 /** Subtitles: on/off, where in the frame (baseline, 0 = top, 1 = bottom) and text size. */
 function readSubs() {
-  const size = state.fontPanel?.size();
-  return { enabled: $("subsOn").checked, positionY: Number($("subPos").value), ...(size ? { sizePx: size } : {}) };
+  return { enabled: $("subsOn").checked, positionY: Number($("subPos").value) };
+}
+
+/** Where the text sits comes from the user's saved subtitle settings (the same in every scenario). */
+function syncSubFromStyle() {
+  const st = subStyle();
+  if (!st) return;
+  $("subPos").value = st.positionY;
+  $("trPlace").value = st.translation.place;
+  $("subName").textContent = subStyleName();
+  syncSubPlace();
+}
+
+function openSubs(tab) {
+  const trLang = () => {
+    const to = $("translateTo").value, from = $("speechLang").value;
+    return to !== "auto" ? to : from === "ru" ? "ar" : "ru";
+  };
+  openSubSettings({ tab, translationLang: trLang });
 }
 
 /** The place list shows the ready place that matches the slider, or "Своё место". */
@@ -340,6 +355,7 @@ function syncVoice() {
 /** A switch that is on shows its settings; off hides them. */
 function syncOpts() {
   for (const o of document.querySelectorAll(".opts[data-for]")) o.classList.toggle("hidden", !$(o.dataset.for).checked);
+  $("trPlaceBox").classList.toggle("hidden", !$("translate").checked);
   $("bgColorBox").classList.toggle("hidden", $("background").value !== "color");
 }
 
@@ -356,8 +372,12 @@ function bindEffects() {
   $("voice").onchange = syncVoice;
   $("cutOn").addEventListener("change", syncOpts);
   $("subsOn").addEventListener("change", syncOpts);
-  $("subPlace").onchange = () => { if ($("subPlace").value !== "custom") $("subPos").value = $("subPlace").value; };
-  $("subPos").addEventListener("input", syncSubPlace);
+  $("subPlace").onchange = () => { if ($("subPlace").value !== "custom") { $("subPos").value = $("subPlace").value; setSubStyle({ positionY: Number($("subPos").value) }); } };
+  $("subPos").addEventListener("input", () => { syncSubPlace(); setSubStyle({ positionY: Number($("subPos").value) }); });
+  $("trPlace").innerHTML = TR_PLACES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  $("trPlace").onchange = () => setSubStyle({ translation: { place: $("trPlace").value } });
+  $("subLink").onclick = () => openSubs("fonts");
+  $("subGear").onclick = () => openSubs("fonts");
   $("cutLevel").onchange = () => {
     const l = CUT_LEVELS[$("cutLevel").value];
     if (l) { $("cutMin").value = (l.minPauseMs / 1000).toFixed(2); $("cutPad").value = (l.keepPaddingMs / 1000).toFixed(2); }
@@ -997,17 +1017,13 @@ async function init() {
   initFontPanel();
 }
 
-/** «🔤 Шрифт и вид текста»: the user's own subtitle look, the same in every scenario. */
+/** «⚙️ Настройки субтитров»: the user's own subtitle look and place, the same in every scenario. */
 async function initFontPanel() {
   try {
-    const trLang = () => {
-      const to = $("translateTo").value, from = $("speechLang").value;
-      return to !== "auto" ? to : from === "ru" ? "ar" : "ru";
-    };
-    state.fontPanel = await mountFontPanel($("fontPanel"), { api, lang: () => $("speechLang").value, translation: () => $("translate").checked, translationLang: trLang });
-    for (const id of ["speechLang", "translate", "translateTo"]) $(id).addEventListener("change", () => state.fontPanel.refresh());
-    if (state.brandbook) state.fontPanel.showFrom(state.brandbook.subtitles);
-  } catch (e) { $("fontPanel").textContent = `Не загрузились шрифты: ${e.message}`; }
+    await initSubStyle(api);
+    onSubStyle(syncSubFromStyle);
+    syncSubFromStyle();
+  } catch (e) { $("subName").textContent = `Не загрузились шрифты: ${e.message}`; }
 }
 
 init();

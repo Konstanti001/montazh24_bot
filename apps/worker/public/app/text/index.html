@@ -23,10 +23,7 @@
         <select id="lang"><option value="ru">Русский</option><option value="ar">Арабский</option><option value="en">Английский</option></select>
       </label>
       <label class="check"><input id="arabicApart" type="checkbox" checked /> Арабские вставки (аяты, хадисы) читать по-арабски</label>
-      <details id="fontBox">
-        <summary>🔤 Шрифт субтитров <small class="muted" id="fontName"></small></summary>
-        <div id="fontPanel" class="muted">Загружаю шрифты…</div>
-      </details>
+      <button type="button" id="subLink" class="subset-link"><span>⚙️ Шрифты и вид субтитров<small id="subName">YouTube</small></span><span>›</span></button>
       <label>Исходный текст
         <textarea id="src" rows="7" class="plain" placeholder="Вставьте хадис, аят с переводом, тафсир или свой текст"></textarea>
       </label>
@@ -159,7 +156,7 @@
           <label>Где субтитры
             <select id="subPlace"><option value="0.22">Вверху</option><option value="0.5">По центру</option><option value="0.72" selected>Ниже центра</option><option value="0.86">Внизу</option></select>
           </label>
-          <p class="muted small">Шрифт, размер и цвета: в «1. Текст» → «🔤 Шрифт субтитров».</p>
+          <button type="button" id="subLink2" class="subset-link"><span>⚙️ Шрифты и вид субтитров<small id="subName2">YouTube</small></span><span>›</span></button>
         </div>
       </div>
       <label>Цвет картинки

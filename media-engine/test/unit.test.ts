@@ -124,7 +124,7 @@ test("translation: phrases follow the cuts and sit under the main line", () => {
   assert.deepEqual(lines, [{ start: 0, end: 1, text: "один", k: 0 }, { start: 1.2, end: 2.2, text: "два", k: 1 }]);
   const ass = buildAss(words, parseBrandbook({}), { to: "ar", lines: [{ start: 0, end: 1, text: "مرحبا {\\b1}" }] });
   assert.match(ass, /^Style: Tr,Amiri Bold,102,/m);
-  assert.match(ass, /Dialogue: 0,0:00:00\.00,0:00:01\.30,Tr,,0,0,0,,مرحبا b1$/m);
+  assert.match(ass, /Dialogue: 2,0:00:00\.00,0:00:01\.30,Tr,,0,0,0,,مرحبا b1$/m);
 });
 
 test("ass: every style lets libass pick the text direction, so Arabic words keep their order when one is highlighted", () => {
@@ -213,7 +213,21 @@ test("ass: effects of the fine settings become tags, glow is drawn under the tex
 test("ass: a plate is a box outline, a soft shadow without outline does not blur the letters", () => {
   const b = parseBrandbook({ subtitles: { outlinePx: 0, sizePx: 60, fx: { box: true, boxColor: "#FFFFFF" }, translation: { font: "Playfair Display Bold", sizePx: 40, outlinePx: 0, fx: { shadowBlur: 3, shadowY: 2 } } } });
   const ass = buildAss([{ w: "раз", start: 0, end: 0.4 }], b, { to: "ru", lines: [{ start: 0, end: 1, text: "один два" }] });
-  assert.match(ass, /^Style: Sub,Montserrat ExtraBold,60,[^,]+,[^,]+,&H00FFFFFF,[^,]+(,[^,]+){8},3,13,/m);
+  assert.match(ass, /^Style: Sub,Montserrat ExtraBold,60,[^,]+,[^,]+,&HFF000000,&H00FFFFFF(,[^,]+){8},4,13,0,/m);
   assert.match(ass, /^Style: Tr,Playfair Display Bold,36,/m);
   assert.match(ass, /Tr,,0,0,0,,\{\\xshad0\\yshad2\\bord1\\3a&HFF&\\blur3\}один два$/m);
+});
+
+test("ass: translation place and a see-through plate", () => {
+  const words = [{ w: "раз", start: 0, end: 0.4 }];
+  const tl = { to: "ru", lines: [{ start: 0, end: 1, text: "один" }] };
+  const at = (place: string) => buildAss(words, parseBrandbook({ subtitles: { positionY: 0.72, sizePx: 76, translation: { place, sizePx: 40 } } }), tl);
+  const mv = (ass: string, st: string) => Number(new RegExp(`^Style: ${st},.*,(\\d+),-1$`, "m").exec(ass)![1]);
+  assert.equal(mv(at("below"), "Sub"), 538 + 60);
+  assert.equal(mv(at("below"), "Tr"), 538);
+  assert.equal(mv(at("above"), "Sub"), 538);
+  assert.equal(mv(at("above"), "Tr"), 538 + 99);
+  assert.equal(mv(at("top"), "Tr"), Math.round(0.78 * 1920));
+  const box = buildAss(words, parseBrandbook({ subtitles: { fx: { box: true, boxColor: "#102030", boxOpacity: 0.5 } } }));
+  assert.match(box, /^Style: Sub,[^,]+,\d+,[^,]+,[^,]+,&HFF000000,&H80302010,(?:[^,]+,){8}4,17,0,/m);
 });

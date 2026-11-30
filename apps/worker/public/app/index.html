@@ -14,6 +14,7 @@
         <h1>ИИ-монтажёр</h1>
         <div id="quota" class="muted">…</div>
         <a id="adminLink" class="muted hidden" href="/admin/">Админка</a>
+        <button id="subGear" class="gear" type="button" title="Настройки субтитров">⚙️</button>
       </header>
       <h2>Что будем делать?</h2>
       <div class="tiles">
@@ -42,7 +43,7 @@
         <label>Слов на экране
           <select id="t_words"><option>1</option><option>2</option><option>3</option><option>4</option></select>
         </label>
-        <p class="muted small">Шрифт, цвета и обводка субтитров: в «3. Эффекты» → «💬 Субтитры» → «🔤 Шрифт и вид текста».</p>
+        <p class="muted small">Шрифт, цвета и обводка субтитров: ⚙️ «Настройки субтитров» (шестерёнка на главной или кнопка в «3. Эффекты» → «💬 Субтитры»).</p>
         <label>Наезды камеры
           <select id="t_zoom"><option value="none">Без наездов</option><option value="punch">Резкие</option><option value="push">Плавные</option></select>
         </label>
@@ -103,10 +104,10 @@
           </label>
           <label>Точнее: выше ← → ниже <input id="subPos" type="range" min="0.1" max="0.95" step="0.01" /></label>
           <p class="muted">Если моушн-карточка закрывает субтитры, сдвиньте их в другую часть кадра.</p>
-          <details id="fontBox" open>
-            <summary>🔤 Шрифт и вид текста</summary>
-            <div id="fontPanel" class="muted">Загружаю шрифты…</div>
-          </details>
+          <label id="trPlaceBox" class="hidden">Где перевод
+            <select id="trPlace"></select>
+          </label>
+          <button type="button" id="subLink" class="subset-link"><span>⚙️ Шрифты и вид субтитров<small id="subName">YouTube</small></span><span>›</span></button>
         </div>
       </div>
 

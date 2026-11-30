@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { FONT_CATALOG, PRESETS, SUBTITLE_LOOKS, getPreset, lookStyle, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, type Brandbook } from "@montazher/shared";
+import { ALL_LOOKS, FONT_CATALOG, PRESETS, TextStyleSchema, getPreset, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, type Brandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { createProject, getJob, isAdmin, quota, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
 import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
@@ -12,7 +12,7 @@ import { deleteProject, getProject, listProjects, ProjectError, renameProject } 
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 import { textReelsEnabled } from "../lib/textreels.ts";
-import { getTextStyle, saveTextStyle, withTextStyle } from "../lib/textstyle.ts";
+import { addMyLook, deleteMyLook, getTextStyle, listMyLooks, saveTextStyle, withTextStyle } from "../lib/textstyle.ts";
 import { textReels } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -66,11 +66,18 @@ api.post("/track", async (c) => {
 
 api.get("/presets", (c) => c.json(PRESETS.map(({ id, title, description, emoji, brandbook }) => ({ id, title, description, emoji, brandbook }))));
 
-/** Subtitle fonts and ready-made text looks, for the font panel. */
-api.get("/fonts", (c) => c.json({
-  fonts: FONT_CATALOG,
-  looks: SUBTITLE_LOOKS.map((l) => ({ id: l.id, title: l.title, langs: l.langs, style: lookStyle(l.id) })),
-}));
+/** Subtitle fonts and ready-made text looks, for the subtitle settings. The app turns a look into a style like lookStyle(). */
+api.get("/fonts", (c) => c.json({ fonts: FONT_CATALOG, base: TextStyleSchema.parse({}), looks: ALL_LOOKS }));
+
+/** «Мои стили»: the user's own named looks. */
+api.get("/text-presets", async (c) => c.json(await listMyLooks(c.env, c.get("user").id)));
+api.post("/text-presets", async (c) => {
+  const body = await c.req.json<{ name?: string; style?: unknown }>().catch(() => ({}) as { name?: string; style?: unknown });
+  const style = parseTextStyle(body.style);
+  if (!style) return c.json({ error: "bad_style" }, 400);
+  return c.json(await addMyLook(c.env, c.get("user").id, String(body.name ?? ""), style));
+});
+api.delete("/text-presets/:id", async (c) => c.json(await deleteMyLook(c.env, c.get("user").id, c.req.param("id"))));
 
 /** The user's subtitle look: the same in every scenario until they change it. */
 api.get("/text-style", async (c) => c.json({ style: await getTextStyle(c.env, c.get("user").id) }));
