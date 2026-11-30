@@ -75,10 +75,12 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
     "ScaledBorderAndShadow: yes",
     "",
     "[V4+ Styles]",
+    // Encoding -1 = libass picks the text direction itself. With a fixed encoding, a colour tag on the
+    // active word splits an Arabic line into runs that libass lays out in the wrong order.
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Sub,${s.font},${s.sizePx},${primary},${active},${outline},&H80000000,0,0,0,0,100,100,0,0,1,${s.outlinePx},${shadow},2,80,80,${subMarginV},1`,
-    `Style: Tr,${trFont},${trSize},${assColor("#FFFFFF")},${active},${outline},&H80000000,0,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(s.outlinePx * 0.7))},${shadow},2,80,80,${marginV},1`,
-    `Style: Title,${s.font},${titleSize},${primary},${active},${outline},&H80000000,0,0,0,0,100,100,0,0,1,${s.outlinePx},${shadow},8,80,80,260,1`,
+    `Style: Sub,${s.font},${s.sizePx},${primary},${active},${outline},&H80000000,0,0,0,0,100,100,0,0,1,${s.outlinePx},${shadow},2,80,80,${subMarginV},-1`,
+    `Style: Tr,${trFont},${trSize},${assColor("#FFFFFF")},${active},${outline},&H80000000,0,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(s.outlinePx * 0.7))},${shadow},2,80,80,${marginV},-1`,
+    `Style: Title,${s.font},${titleSize},${primary},${active},${outline},&H80000000,0,0,0,0,100,100,0,0,1,${s.outlinePx},${shadow},8,80,80,260,-1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",

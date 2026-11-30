@@ -127,6 +127,13 @@ test("translation: phrases follow the cuts and sit under the main line", () => {
   assert.match(ass, /Dialogue: 0,0:00:00\.00,0:00:01\.30,Tr,,0,0,0,,مرحبا b1$/m);
 });
 
+test("ass: every style lets libass pick the text direction, so Arabic words keep their order when one is highlighted", () => {
+  const ass = buildAss([{ w: "هذا", start: 0, end: 0.4 }, { w: "سيغير", start: 0.45, end: 0.9 }], parseBrandbook({}), { to: "ar", lines: [{ start: 0, end: 1, text: "x" }] });
+  const styles = ass.split("\n").filter((l) => l.startsWith("Style: "));
+  assert.equal(styles.length, 3);
+  for (const s of styles) assert.match(s, /,-1$/);
+});
+
 test("voice-over: a line that fits plays as is, a long one is sped up and cut at the next line", () => {
   const fits = dubFilter(1.5, 2, 3.25);
   assert.doesNotMatch(fits, /atempo/);
