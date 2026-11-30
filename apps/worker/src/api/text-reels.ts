@@ -127,6 +127,36 @@ async function ensureProject(env: Env, userId: number, projectId: string | undef
   return id;
 }
 
+const MAX_DRAFT_BYTES = 200_000;
+
+/**
+ * «Сохранить черновик»: everything on the page (text, voice, pictures already uploaded, music choice) is kept on the project,
+ * so it can be finished and built later. Nothing is charged. The draft is only page settings, never sent to FFmpeg.
+ */
+textReels.put("/draft", async (c) => {
+  const user = c.get("user");
+  const b = await c.req.json<{ projectId?: string; title?: string; form?: unknown }>().catch(() => ({} as never));
+  if (!b.form || typeof b.form !== "object" || Array.isArray(b.form)) return c.json({ error: "bad_draft" }, 400);
+  const json = JSON.stringify(b.form);
+  if (json.length > MAX_DRAFT_BYTES) return c.json({ error: "too_long" }, 400);
+  const projectId = await ensureProject(c.env, user.id, b.projectId, b.title);
+  const now = Date.now();
+  await c.env.DB.prepare(`UPDATE projects SET draft = ?, draft_at = ? WHERE id = ? AND user_id = ?`).bind(json, now, projectId, user.id).run();
+  return c.json({ projectId, savedAt: now });
+});
+
+/** A text project for the page: its draft (if saved), its newest version and its pictures. */
+textReels.get("/projects/:id", async (c) => {
+  const user = c.get("user");
+  const p = await c.env.DB.prepare(`SELECT id, title, draft, draft_at FROM projects WHERE id = ? AND user_id = ? AND kind = 'text'`)
+    .bind(c.req.param("id"), user.id).first<{ id: string; title: string | null; draft: string | null; draft_at: number | null }>();
+  if (!p) return c.json({ error: "not_found" }, 404);
+  const last = await c.env.DB.prepare(`SELECT id FROM jobs WHERE project_id = ? AND text_spec IS NOT NULL ORDER BY created_at DESC LIMIT 1`).bind(p.id).first<{ id: string }>();
+  let draft: unknown = null;
+  try { draft = p.draft ? JSON.parse(p.draft) : null; } catch {}
+  return c.json({ id: p.id, title: p.title, draft, draftAt: p.draft_at, lastJobId: last?.id ?? null });
+});
+
 /** Upload one own photo or video: the app sends the file straight to storage. */
 textReels.post("/media", async (c) => {
   const user = c.get("user");
@@ -197,6 +227,8 @@ textReels.post("/render", async (c) => {
      VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(jobId, projectId, user.id, user.id, JSON.stringify(brandbook), paidWith, m?.message_id ?? null,
     spec.output === "mp3" ? keys.outputMp3(user.id, jobId) : null, JSON.stringify(spec), now, now).run();
+  // The built version now holds these settings, so the draft is done.
+  await c.env.DB.prepare(`UPDATE projects SET draft = NULL, draft_at = NULL WHERE id = ?`).bind(projectId).run();
   await c.env.RENDER_QUEUE.send({ jobId });
   await logEvent(c.env, user.id, "render_start", { projectId, jobId, detail: { via: "text_reels", output: spec.output, voice: `${spec.voice.provider}:${spec.voice.id}`, estSec: est } });
   return c.json({ jobId, projectId, estSec: est });
