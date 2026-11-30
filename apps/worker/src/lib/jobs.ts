@@ -10,6 +10,7 @@ import { pickEmoji, translateLines } from "./llm.ts";
 import { musicKeyFor } from "./music.ts";
 import { keys, presign } from "./r2.ts";
 import { escapeHtml, Telegram, TG_UPLOAD_LIMIT, type InlineKeyboard } from "./telegram.ts";
+import { dispatchTextJob } from "./textreel-dispatch.ts";
 
 export class QuotaError extends Error {}
 /** The source was removed after the keep period, so the video can't be re-made without a new upload. */
@@ -18,6 +19,7 @@ export class SourceGoneError extends Error {}
 const STATUS_TEXT: Record<string, string> = {
   queued: "⏳ В очереди на монтаж…",
   starting: "⚙️ Запускаю монтаж…",
+  voicing: "🎙 Озвучиваю текст…",
   transcribing: "📝 Расшифровываю речь…",
   rendering: "🎬 Монтирую ролик…",
   uploading: "📤 Почти готово…",
@@ -93,6 +95,8 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
   if (!job || job.status !== "queued") return; // already handled
   const project = await getProject(env, job.project_id);
   if (!project) return failJob(env, job, "Исходное видео не найдено");
+  // «Текст в Reels» jobs go their own way; nothing below changes for filmed videos.
+  if (job.text_spec) return dispatchTextJob(env, job, project);
   const brandbook = parseBrandbook(JSON.parse(job.brandbook));
 
   let words: Word[] | undefined;
@@ -264,15 +268,17 @@ export async function handleCallback(env: Env, jobId: string, token: string, bod
   }
 
   if (body.status === "done") {
+    // An MP3 from «Текст в Reels» already has its own output key.
+    const outKey = job.output_key ?? keys.output(job.user_id, job.id);
     await env.DB.prepare(`UPDATE jobs SET status = 'done', output_key = ?, output_bytes = ?, duration_sec = ?, updated_at = ? WHERE id = ?`)
-      .bind(keys.output(job.user_id, job.id), body.outputBytes ?? null, body.durationSec ?? null, Date.now(), job.id)
+      .bind(outKey, body.outputBytes ?? null, body.durationSec ?? null, Date.now(), job.id)
       .run();
     if (Number(body.sourceCompactBytes) > 0) await env.DB.prepare(`UPDATE projects SET source_compact = 1 WHERE id = ?`).bind(job.project_id).run();
     const srcDur = Number(body.sourceDurationSec);
     if (srcDur > 0 && srcDur < 24 * 3600) await env.DB.prepare(`UPDATE projects SET source_duration = ? WHERE id = ?`).bind(srcDur, job.project_id).run();
     await logEvent(env, job.user_id, "done", { projectId: job.project_id, jobId: job.id, detail: { durationSec: body.durationSec ?? null, bytes: body.outputBytes ?? null } });
     try {
-      await deliverResult(env, { ...job, output_key: keys.output(job.user_id, job.id), output_bytes: body.outputBytes ?? null, duration_sec: body.durationSec ?? job.duration_sec });
+      await deliverResult(env, { ...job, output_key: outKey, output_bytes: body.outputBytes ?? null, duration_sec: body.durationSec ?? job.duration_sec });
     } catch (e) {
       console.error("deliver failed", job.id, e); // the video stays available in the Mini App
     }
@@ -320,6 +326,18 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
   if (!job.chat_id || !job.output_key) return;
   const tg = Telegram.from(env);
   if (job.status_message_id) await tg.editMessage(job.chat_id, job.status_message_id, "✅ Готово!");
+  if (job.output_key.endsWith(".mp3")) {
+    // «Текст в Reels», audio only.
+    const obj = (job.output_bytes ?? 0) < TG_UPLOAD_LIMIT ? await env.BUCKET.get(job.output_key) : null;
+    const project = await env.DB.prepare(`SELECT title FROM projects WHERE id = ?`).bind(job.project_id).first<{ title: string | null }>();
+    if (obj) {
+      await tg.sendAudio(job.chat_id, new Blob([await obj.arrayBuffer()], { type: "audio/mpeg" }), "🎧 Озвучка готова.", { title: project?.title ?? "Озвучка", performer: "ИИ-монтажёр", duration: job.duration_sec ?? undefined });
+    } else {
+      const url = await presign(env, job.output_key, "GET", 7 * 24 * 3600);
+      await tg.sendMessage(job.chat_id, `🎧 Озвучка готова. Файл больше 50 МБ, вот ссылка (7 дней):\n<a href="${escapeHtml(url)}">Скачать MP3</a>`);
+    }
+    return;
+  }
   const brandbook = parseBrandbook(JSON.parse(job.brandbook));
   const withMotion = brandbook.motion.enabled && Boolean(jobTimeline(job.motion)?.scenes.length);
   const caption = withMotion

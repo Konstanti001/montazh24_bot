@@ -494,6 +494,7 @@ async function loadMe() {
     const me = await api("/me");
     state.left = me.quota.unlimited ? Infinity : me.quota.total;
     $("adminLink").classList.toggle("hidden", !me.isAdmin);
+    $("textLink").classList.toggle("hidden", !me.textReels);
     $("brollFx").classList.toggle("hidden", !me.broll);
     $("voiceBox").classList.toggle("hidden", !me.voices);
     if (!me.voices) { $("voice").value = "none"; syncVoice(); }

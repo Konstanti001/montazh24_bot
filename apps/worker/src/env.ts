@@ -28,6 +28,13 @@ export interface Env {
   PIXABAY_API_KEY?: string;
   /** OpenAI key for voice-over (text-to-speech). Optional; without it the voice choice is hidden. */
   OPENAI_API_KEY?: string;
+  /** ElevenLabs key: premium voices and own-voice cloning in «Текст в Reels». Optional. */
+  ELEVENLABS_API_KEY?: string;
+  /** Google Gemini key: Gemini voices in «Текст в Reels». Optional. */
+  GEMINI_API_KEY?: string;
+  GEMINI_TTS_MODEL?: string;
+  /** "all" opens «Текст в Reels» to everyone; otherwise only admins see it (trial). */
+  TEXT_REELS?: string;
 }
 
 export interface RenderMessage {

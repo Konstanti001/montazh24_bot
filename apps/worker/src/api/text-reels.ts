@@ -1,0 +1,282 @@
+import { listMusic, useTrack } from "../lib/music.ts";
+import { Hono } from "hono";
+import {
+  ELEVEN_MODELS, estimateSeconds, FREE_MP3_SEC, FREE_REEL_SEC, getPreset, MAX_MP3_SEC, parseBrandbook, parseTextReelSpec, patchBrandbook, PHOTO_MOTIONS,
+  READING_STYLES, REEL_SECONDS, SHOT_TRANSITIONS, STOCK_THEMES, ttsPiece, VoiceRefSchema, type Brandbook, type TextReelSpec,
+} from "@montazher/shared";
+import type { Env } from "../env.ts";
+import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
+import { logEvent } from "../lib/events.ts";
+import { keys, presign } from "../lib/r2.ts";
+import { Telegram } from "../lib/telegram.ts";
+import { cloneHelp, ownVoiceIds, refreshTraining, shortenText, textReelsEnabled, TextReelError, ttsKeys, voiceCatalog } from "../lib/textreels.ts";
+
+type Ctx = { Bindings: Env; Variables: { user: UserRow } };
+
+/** «Текст в Reels» (trial). Separate routes, so a mistake here cannot break the usual video editing. */
+export const textReels = new Hono<Ctx>();
+
+const MAX_MEDIA_BYTES = { image: 40 * 1024 * 1024, video: 400 * 1024 * 1024 } as const;
+const MAX_MEDIA_PER_PROJECT = 40;
+
+textReels.use("*", async (c, next) => {
+  if (!textReelsEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
+  await next();
+});
+
+textReels.onError((e, c) => {
+  if (e instanceof TextReelError) return c.json({ error: e.code }, e.status);
+  console.error("text-reels", e);
+  return c.json({ error: "internal", detail: String((e as Error).message ?? e).slice(0, 300) }, 500);
+});
+
+/** Everything the page needs to draw its choices. */
+textReels.get("/config", async (c) => {
+  const user = c.get("user");
+  await refreshTraining(c.env, user.id).catch(() => undefined);
+  const catalog = await voiceCatalog(c.env, user.id);
+  const [music] = await listMusic(c.env, user.id);
+  return c.json({
+    ...catalog,
+    isAdmin: isAdmin(c.env, user.id),
+    styles: Object.entries(READING_STYLES).map(([id, s]) => ({ id, title: s.title })),
+    elevenModels: Object.entries(ELEVEN_MODELS).map(([id, title]) => ({ id, title })),
+    themes: Object.entries(STOCK_THEMES).map(([id, t]) => ({ id, title: t.title })),
+    motions: Object.entries(PHOTO_MOTIONS).map(([id, title]) => ({ id, title })),
+    transitions: Object.entries(SHOT_TRANSITIONS).map(([id, title]) => ({ id, title })),
+    reelSeconds: REEL_SECONDS.map((s) => ({ sec: s, paid: s > FREE_REEL_SEC })),
+    limits: { freeReelSec: FREE_REEL_SEC, freeMp3Sec: FREE_MP3_SEC, maxMp3Sec: MAX_MP3_SEC },
+    stock: Boolean(c.env.PIXABAY_API_KEY),
+    canShorten: Boolean(c.env.ANTHROPIC_API_KEY),
+    music: music ? { id: music.id, name: music.name, url: music.url } : null,
+  });
+});
+
+function safeName(v?: string) {
+  try { return (v ? decodeURIComponent(v) : "Мой трек").slice(0, 80); } catch { return "Мой трек"; }
+}
+
+/** Step 1: the text. «Как есть» only counts the length; «Сократить» asks the model and returns a draft to check. */
+textReels.post("/prepare", async (c) => {
+  const b = await c.req.json<{ text?: string; mode?: string; task?: string; targetSec?: number; language?: string; speed?: number }>().catch(() => ({} as never));
+  const text = String(b.text ?? "").trim();
+  if (!text) return c.json({ error: "empty" }, 400);
+  if (text.length > 60_000) return c.json({ error: "too_long" }, 400);
+  const targetSec = Math.min(MAX_MP3_SEC, Math.max(5, Number(b.targetSec) || 60));
+  const language = ["ru", "ar", "en"].includes(String(b.language)) ? String(b.language) : "ru";
+  let out = text;
+  if (b.mode === "shorten") {
+    if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "no_ai" }, 409);
+    out = await shortenText(c.env, text, String(b.task ?? ""), targetSec, language);
+    await logEvent(c.env, c.get("user").id, "text_prepare", { detail: { chars: text.length, out: out.length, targetSec } });
+  }
+  return c.json({ text: out, estSec: estimateSeconds(out, Number(b.speed) || 1) });
+});
+
+/** Listen to a voice before choosing it: a short phrase, kept in storage so the same preview is paid for once. */
+textReels.post("/preview", async (c) => {
+  const b = await c.req.json<{ voice?: unknown; style?: string; elevenModel?: string; language?: string; text?: string }>().catch(() => ({} as never));
+  const voice = VoiceRefSchema.parse(b.voice);
+  const style = (b.style && b.style in READING_STYLES ? b.style : "calm") as keyof typeof READING_STYLES;
+  const model = (b.elevenModel && b.elevenModel in ELEVEN_MODELS ? b.elevenModel : "eleven_multilingual_v2") as keyof typeof ELEVEN_MODELS;
+  const sample = String(b.text ?? "").trim().slice(0, 220) || SAMPLE[(b.language as keyof typeof SAMPLE) ?? "ru"] || SAMPLE.ru;
+  const hash = await sha(`${voice.provider}|${voice.id}|${style}|${model}|${sample}`);
+  const key = keys.voicePreview(hash);
+  if (!(await c.env.BUCKET.head(key))) {
+    let provider = voice.provider as "openai" | "elevenlabs" | "gemini";
+    let id = voice.id;
+    if (voice.provider === "own") {
+      const spec = { voice, arabicVoice: null } as unknown as TextReelSpec;
+      id = (await ownVoiceIds(c.env, c.get("user").id, spec))[voice.id]!;
+      provider = "elevenlabs";
+    }
+    try {
+      const out = await ttsPiece(provider, id, sample, { style, speed: 1, elevenModel: model, arabic: /[؀-ۿ]/.test(sample), keys: ttsKeys(c.env), signal: AbortSignal.timeout(60_000) });
+      await c.env.BUCKET.put(key, out.audio, { httpMetadata: { contentType: out.format === "wav" ? "audio/wav" : "audio/mpeg" } });
+    } catch (e) {
+      console.error("preview failed", e);
+      return c.json({ error: "preview_failed", detail: String((e as Error).message ?? e).slice(0, 200) }, 502);
+    }
+  }
+  return c.json({ url: await presign(c.env, key, "GET", 3600) });
+});
+
+const SAMPLE = {
+  ru: "Пророк, мир ему и благословение, сказал: «Лучший из вас тот, кто изучает Коран и обучает ему других».",
+  ar: "قال رسول الله صلى الله عليه وسلم: خيركم من تعلم القرآن وعلمه.",
+  en: "The Prophet, peace be upon him, said: the best of you are those who learn the Quran and teach it.",
+};
+
+async function sha(s: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].slice(0, 16).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** A text project (made at the first picture or at «Собрать»). */
+async function ensureProject(env: Env, userId: number, projectId: string | undefined, title?: string): Promise<string> {
+  if (projectId) {
+    const p = await env.DB.prepare(`SELECT id FROM projects WHERE id = ? AND user_id = ? AND kind = 'text'`).bind(projectId, userId).first();
+    if (!p) throw new TextReelError("not_found", 404);
+    if (title) await env.DB.prepare(`UPDATE projects SET title = ? WHERE id = ?`).bind(cleanTitle(title), projectId).run();
+    return projectId;
+  }
+  const id = crypto.randomUUID();
+  // The made video (voice + pictures) is small and already a working copy, so it is never replaced.
+  await env.DB.prepare(`INSERT INTO projects (id, user_id, source_key, title, kind, source_compact, created_at) VALUES (?, ?, ?, ?, 'text', 1, ?)`)
+    .bind(id, userId, keys.source(userId, id), cleanTitle(title), Date.now()).run();
+  return id;
+}
+
+/** Upload one own photo or video: the app sends the file straight to storage. */
+textReels.post("/media", async (c) => {
+  const user = c.get("user");
+  const b = await c.req.json<{ projectId?: string; size?: number; type?: string; name?: string }>().catch(() => ({} as never));
+  const type = b.type === "video" ? "video" : b.type === "image" ? "image" : null;
+  if (!type) return c.json({ error: "bad_type" }, 400);
+  const size = Number(b.size);
+  if (!(size > 0) || size > MAX_MEDIA_BYTES[type]) return c.json({ error: "bad_size", maxBytes: MAX_MEDIA_BYTES[type] }, 400);
+  const projectId = await ensureProject(c.env, user.id, b.projectId);
+  const n = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM text_media WHERE project_id = ?`).bind(projectId).first<{ n: number }>();
+  if ((n?.n ?? 0) >= MAX_MEDIA_PER_PROJECT) return c.json({ error: "too_many_media" }, 400);
+  const id = crypto.randomUUID();
+  const key = keys.textMedia(user.id, projectId, id);
+  await c.env.DB.prepare(`INSERT INTO text_media (id, project_id, user_id, key, type, name, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id, projectId, user.id, key, type, String(b.name ?? "").slice(0, 80) || null, Math.round(size), Date.now()).run();
+  return c.json({ projectId, id, uploadUrl: await presign(c.env, key, "PUT", 3600) });
+});
+
+textReels.get("/projects/:id/media", async (c) => {
+  const rows = await c.env.DB.prepare(`SELECT id, key, type, name, bytes FROM text_media WHERE project_id = ? AND user_id = ? ORDER BY created_at`)
+    .bind(c.req.param("id"), c.get("user").id).all<{ id: string; key: string; type: string; name: string | null; bytes: number }>();
+  const out = [];
+  for (const r of rows.results ?? []) out.push({ id: r.id, type: r.type, name: r.name, bytes: r.bytes, url: await presign(c.env, r.key, "GET", 3600) });
+  return c.json(out);
+});
+
+textReels.delete("/media/:id", async (c) => {
+  const row = await c.env.DB.prepare(`SELECT key FROM text_media WHERE id = ? AND user_id = ?`).bind(c.req.param("id"), c.get("user").id).first<{ key: string }>();
+  if (row) {
+    await c.env.BUCKET.delete(row.key);
+    await c.env.DB.prepare(`DELETE FROM text_media WHERE id = ?`).bind(c.req.param("id")).run();
+  }
+  return c.json({ ok: true });
+});
+
+/** «Собрать»: one render is charged as for a video (admins: free); the job goes to the queue. */
+textReels.post("/render", async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json<{
+    projectId?: string; title?: string; spec?: unknown; presetId?: string; format?: string; titleText?: string; useLogo?: boolean;
+    subtitles?: { enabled?: boolean; positionY?: number; sizePx?: number };
+    music?: { on?: boolean; trackId?: string; startSec?: number; endSec?: number; levelLufs?: number };
+    motion?: boolean; emoji?: boolean; color?: string;
+  }>();
+  let spec: TextReelSpec;
+  try { spec = parseTextReelSpec(body.spec); } catch (e) { return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400); }
+  const est = estimateSeconds(spec.text, spec.speed, spec.pauseSec);
+  if (est > MAX_MP3_SEC) return c.json({ error: "too_long" }, 400);
+  // Paid limits are only marked for now: everything is free during the trial.
+  if (spec.voice.provider === "own" || spec.arabicVoice?.provider === "own") await ownVoiceIds(c.env, user.id, spec);
+
+  // «Моя музыка»: the newest track of the collection (or the one the page names), remembered for this video.
+  const myTrackId = body.music?.on
+    ? await useTrack(c.env, user.id, typeof body.music.trackId === "string" ? body.music.trackId : undefined, Number(body.music.startSec) || 0, Number(body.music.endSec) || 0).catch(() => undefined)
+    : undefined;
+  const brandbook = textBrandbook({ ...body, music: body.music && { ...body.music, on: Boolean(body.music.on && myTrackId), trackId: myTrackId } }, spec);
+  const projectId = await ensureProject(c.env, user.id, body.projectId, body.title);
+  const paidWith = await consumeRender(c.env, user.id);
+  if (!paidWith) {
+    await logEvent(c.env, user.id, "no_quota", { ok: false, projectId, detail: { via: "text_reels" } });
+    return c.json({ error: "no_quota" }, 402);
+  }
+  const jobId = crypto.randomUUID();
+  const now = Date.now();
+  const m = await Telegram.from(c.env).sendMessage(user.id, "⏳ В очереди на озвучку…").catch(() => null);
+  await c.env.DB.prepare(
+    `INSERT INTO jobs (id, project_id, user_id, chat_id, status, brandbook, paid_with, status_message_id, output_key, text_spec, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(jobId, projectId, user.id, user.id, JSON.stringify(brandbook), paidWith, m?.message_id ?? null,
+    spec.output === "mp3" ? keys.outputMp3(user.id, jobId) : null, JSON.stringify(spec), now, now).run();
+  await c.env.RENDER_QUEUE.send({ jobId });
+  await logEvent(c.env, user.id, "render_start", { projectId, jobId, detail: { via: "text_reels", output: spec.output, voice: `${spec.voice.provider}:${spec.voice.id}`, estSec: est } });
+  return c.json({ jobId, projectId, estSec: est });
+});
+
+/** The style of a text reel: a preset's subtitles, with what the page chose. No pause cutting, no camera zoom: the pictures move by themselves. */
+export function textBrandbook(body: {
+  presetId?: string; format?: string; titleText?: string; useLogo?: boolean;
+  subtitles?: { enabled?: boolean; positionY?: number; sizePx?: number };
+  music?: { on?: boolean; trackId?: string; startSec?: number; endSec?: number; levelLufs?: number }; motion?: boolean; emoji?: boolean; color?: string;
+}, spec: TextReelSpec): Brandbook {
+  const base = (body.presetId && getPreset(body.presetId)?.brandbook) || parseBrandbook({});
+  const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
+  const music = body.music?.on
+    ? { trackId: "mine", ...(body.music.trackId ? { myTrackId: body.music.trackId } : {}), mode: "ducking", startSec: num(body.music.startSec, 0, 1200) ?? 0, endSec: num(body.music.endSec, 0, 1200) ?? 0, levelLufs: num(body.music.levelLufs, -40, -14) ?? -24 }
+    : { trackId: "none" };
+  if (music.trackId === "mine" && (music as { endSec: number }).endSec > 0 && (music as { endSec: number }).endSec - (music as { startSec: number }).startSec < 1) (music as { endSec: number }).endSec = 0;
+  const pos = num(body.subtitles?.positionY, 0.1, 0.95);
+  const size = num(body.subtitles?.sizePx, 36, 140);
+  return patchBrandbook(base, {
+    name: "Текст в Reels",
+    ...(body.format ? { format: body.format } : {}),
+    cuts: { removePauses: false, zoom: { mode: "none" } },
+    speech: { language: spec.language, translate: false, voice: "none" },
+    subtitles: { enabled: body.subtitles?.enabled !== false, ...(pos !== undefined ? { positionY: pos } : {}), ...(size !== undefined ? { sizePx: Math.round(size) } : {}),
+      // Arabic has no capital letters, and uppercase Russian next to Arabic reads badly.
+      ...(spec.language === "ar" ? { uppercase: false } : {}) },
+    audio: { music, cleanVoice: false },
+    overlay: { titleCard: { text: String(body.titleText ?? "").slice(0, 80) }, logo: { enabled: Boolean(body.useLogo) } },
+    extras: { emoji: Boolean(body.emoji), sfx: false, broll: false },
+    motion: { enabled: Boolean(body.motion) },
+    look: { color: ["none", "warm", "cool", "cinema", "vivid", "bw", "vintage"].includes(String(body.color)) ? body.color : "none", background: "none", face: false, transitions: "none" },
+  });
+}
+
+/** The user's text reels and MP3s, newest first. */
+textReels.get("/jobs", async (c) => {
+  const rows = await c.env.DB.prepare(
+    `SELECT j.id, j.status, j.error, j.duration_sec, j.output_bytes, j.output_key, j.created_at, j.project_id, p.title, json_extract(j.text_spec, '$.output') AS output
+       FROM jobs j JOIN projects p ON p.id = j.project_id
+      WHERE j.user_id = ? AND j.text_spec IS NOT NULL ORDER BY j.created_at DESC LIMIT 30`,
+  ).bind(c.get("user").id).all<{ id: string; status: string; output_key: string | null; [k: string]: unknown }>();
+  const out = [];
+  for (const r of rows.results ?? []) {
+    const key = r.status === "done" ? r.output_key ?? keys.output(c.get("user").id, r.id) : null;
+    out.push({ ...r, output_key: undefined, url: key ? await presign(c.env, key, "GET", 24 * 3600) : null });
+  }
+  return c.json(out);
+});
+
+/** The settings a text job was made with, to make it again with changes. */
+textReels.get("/jobs/:id", async (c) => {
+  const row = await c.env.DB.prepare(`SELECT text_spec, brandbook, project_id FROM jobs WHERE id = ? AND user_id = ? AND text_spec IS NOT NULL`)
+    .bind(c.req.param("id"), c.get("user").id).first<{ text_spec: string; brandbook: string; project_id: string }>();
+  if (!row) return c.json({ error: "not_found" }, 404);
+  return c.json({ spec: JSON.parse(row.text_spec), brandbook: JSON.parse(row.brandbook), projectId: row.project_id });
+});
+
+/** Start recording an own voice: the bot asks for voice messages. */
+textReels.post("/voices", async (c) => {
+  const user = c.get("user");
+  const b = await c.req.json<{ name?: string; kind?: string }>().catch(() => ({} as never));
+  const kind = b.kind === "pro" ? "pro" : "quick";
+  const name = cleanTitle(b.name) ?? "Мой голос";
+  await c.env.DB.prepare(`UPDATE voices SET status = 'deleted', updated_at = ? WHERE user_id = ? AND status = 'recording'`).bind(Date.now(), user.id).run();
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(`INSERT INTO voices (id, user_id, name, kind, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'recording', ?, ?)`)
+    .bind(id, user.id, name, kind, Date.now(), Date.now()).run();
+  await Telegram.from(c.env).sendMessage(user.id, cloneHelp(kind), [[{ text: "✖️ Отменить", callback_data: `vc:${id}:no` }]]);
+  await logEvent(c.env, user.id, "voice_clone_start", { detail: { kind } });
+  return c.json({ id, kind });
+});
+
+textReels.delete("/voices/:id", async (c) => {
+  const user = c.get("user");
+  const v = await c.env.DB.prepare(`SELECT provider_voice_id FROM voices WHERE id = ? AND user_id = ?`).bind(c.req.param("id"), user.id).first<{ provider_voice_id: string | null }>();
+  if (!v) return c.json({ ok: true });
+  if (v.provider_voice_id && c.env.ELEVENLABS_API_KEY) {
+    await fetch(`https://api.elevenlabs.io/v1/voices/${encodeURIComponent(v.provider_voice_id)}`, { method: "DELETE", headers: { "xi-api-key": c.env.ELEVENLABS_API_KEY } }).catch(() => undefined);
+  }
+  await c.env.DB.prepare(`UPDATE voices SET status = 'deleted', updated_at = ? WHERE id = ?`).bind(Date.now(), c.req.param("id")).run();
+  return c.json({ ok: true });
+});

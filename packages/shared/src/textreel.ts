@@ -1,0 +1,385 @@
+import { z } from "zod";
+import type { Word } from "./jobs.ts";
+
+/**
+ * «Текст в Reels»: a text is voiced, and either a vertical video is built around the voice
+ * (own photos and videos, stock shots, subtitles, music) or only an MP3 is made.
+ * Everything here is a closed list or a clamped number, so nothing typed by a user reaches FFmpeg as a command.
+ */
+
+export const TTS_PROVIDERS = ["openai", "elevenlabs", "gemini", "own"] as const;
+export type TtsProvider = (typeof TTS_PROVIDERS)[number];
+
+/** How the text is read. Each provider gets its own way of saying it (prompt, settings or style line). */
+export const READING_STYLES = {
+  calm: { title: "Спокойно", en: "Calm, unhurried and even, with natural pauses between sentences." },
+  soft: { title: "Мягко и тепло", en: "Soft, warm and gentle, like talking to a close person." },
+  solemn: { title: "Торжественно", en: "Solemn and respectful, slow and clear, like reading an important religious text." },
+  announcer: { title: "Как диктор", en: "Like a professional news announcer: clear, confident, even pace." },
+  story: { title: "Как рассказчик", en: "Like a storyteller: expressive, engaging, with emotion where the text calls for it." },
+  lively: { title: "Бодро", en: "Lively and energetic, upbeat, a little faster than usual." },
+} as const;
+export type ReadingStyle = keyof typeof READING_STYLES;
+export const READING_STYLE_IDS = Object.keys(READING_STYLES) as [ReadingStyle, ...ReadingStyle[]];
+
+/** ElevenLabs voice settings for each reading style. */
+export const ELEVEN_STYLE: Record<ReadingStyle, { stability: number; similarity_boost: number; style: number }> = {
+  calm: { stability: 0.7, similarity_boost: 0.8, style: 0 },
+  soft: { stability: 0.6, similarity_boost: 0.8, style: 0.15 },
+  solemn: { stability: 0.75, similarity_boost: 0.8, style: 0.25 },
+  announcer: { stability: 0.8, similarity_boost: 0.8, style: 0 },
+  story: { stability: 0.4, similarity_boost: 0.8, style: 0.45 },
+  lively: { stability: 0.35, similarity_boost: 0.8, style: 0.55 },
+};
+
+export const ELEVEN_MODELS = {
+  eleven_multilingual_v2: "Multilingual v2: стабильная, лучше всего проверена",
+  eleven_v3: "v3: самая выразительная",
+  eleven_v4: "v4: новейшая",
+  eleven_flash_v2_5: "Flash v2.5: быстрая и в 2 раза дешевле",
+} as const;
+export type ElevenModel = keyof typeof ELEVEN_MODELS;
+export const ELEVEN_MODEL_IDS = Object.keys(ELEVEN_MODELS) as [ElevenModel, ...ElevenModel[]];
+
+export interface VoiceInfo {
+  provider: TtsProvider;
+  id: string;
+  name: string;
+  gender: "male" | "female" | "neutral";
+  note?: string;
+  /** Costs more than about a cent per run: will be a paid option once payments are on. */
+  paid: boolean;
+}
+
+/** OpenAI voices (gpt-4o-mini-tts). Genders are how the voices sound; OpenAI does not label them. */
+export const OPENAI_VOICES: VoiceInfo[] = [
+  ["marin", "Марин", "female", "лучшее качество у OpenAI"], ["cedar", "Сидар", "male", "лучшее качество у OpenAI"],
+  ["onyx", "Оникс", "male", "низкий"], ["echo", "Эхо", "male", "спокойный"], ["ash", "Эш", "male", "уверенный"],
+  ["ballad", "Баллад", "male", "мягкий"], ["verse", "Верс", "male", "живой"], ["fable", "Фейбл", "male", "рассказчик"],
+  ["coral", "Корал", "female", "тёплый"], ["nova", "Нова", "female", "бодрый"], ["shimmer", "Шиммер", "female", "мягкий"],
+  ["sage", "Сейдж", "female", "спокойный"], ["alloy", "Эллой", "neutral", "нейтральный"],
+].map(([id, name, gender, note]) => ({ provider: "openai", id: id!, name: name!, gender: gender as VoiceInfo["gender"], note, paid: false }));
+
+/** Gemini prebuilt voices with Google's own short description. */
+export const GEMINI_VOICES: VoiceInfo[] = [
+  ["Kore", "female", "твёрдый"], ["Zephyr", "female", "яркий"], ["Leda", "female", "молодой"], ["Aoede", "female", "лёгкий"],
+  ["Callirrhoe", "female", "непринуждённый"], ["Autonoe", "female", "яркий"], ["Despina", "female", "плавный"],
+  ["Erinome", "female", "чёткий"], ["Laomedeia", "female", "бодрый"], ["Achernar", "female", "мягкий"],
+  ["Gacrux", "female", "зрелый"], ["Pulcherrima", "female", "уверенный"], ["Vindemiatrix", "female", "нежный"],
+  ["Sulafat", "female", "тёплый"],
+  ["Charon", "male", "дикторский"], ["Puck", "male", "бодрый"], ["Fenrir", "male", "эмоциональный"], ["Orus", "male", "твёрдый"],
+  ["Enceladus", "male", "с придыханием"], ["Iapetus", "male", "чёткий"], ["Umbriel", "male", "непринуждённый"],
+  ["Algieba", "male", "плавный"], ["Algenib", "male", "с хрипотцой"], ["Rasalgethi", "male", "дикторский"],
+  ["Alnilam", "male", "твёрдый"], ["Schedar", "male", "ровный"], ["Achird", "male", "дружелюбный"],
+  ["Zubenelgenubi", "male", "простой"], ["Sadachbia", "male", "живой"], ["Sadaltager", "male", "знающий"],
+].map(([id, gender, note]) => ({ provider: "gemini", id: id!, name: id!, gender: gender as VoiceInfo["gender"], note, paid: false }));
+
+export const VoiceRefSchema = z.object({
+  provider: z.enum(TTS_PROVIDERS),
+  /** OpenAI/Gemini voice name, ElevenLabs voice_id, or the id of the user's own voice. */
+  id: z.string().regex(/^[\w-]{1,64}$/),
+});
+export type VoiceRef = z.infer<typeof VoiceRefSchema>;
+
+/** Reels lengths. Longer ones are marked as paid for later. */
+export const REEL_SECONDS = [15, 30, 60, 90, 120, 180] as const;
+export const FREE_REEL_SEC = 90;
+export const FREE_MP3_SEC = 600;
+export const MAX_MP3_SEC = 3600;
+
+export const PHOTO_MOTIONS = {
+  mix: "Микс: разные движения",
+  zoomin: "Плавное приближение",
+  zoomout: "Плавное отдаление",
+  pan: "Панорама",
+  flyin: "Прилёт с разных сторон",
+  fall: "Падающие карточки",
+  none: "Без движения",
+} as const;
+export type PhotoMotion = keyof typeof PHOTO_MOTIONS;
+
+/** Transitions between shots; ids are FFmpeg xfade names (cut = no transition). */
+export const SHOT_TRANSITIONS = {
+  mix: "Микс: разные переходы",
+  fade: "Растворение",
+  wipeleft: "Шторка",
+  slideleft: "Перелистывание",
+  hblur: "Размытие",
+  zoomin: "Наезд",
+  circleopen: "Круг",
+  fadeblack: "Через чёрный",
+  cut: "Без перехода",
+} as const;
+export type ShotTransition = keyof typeof SHOT_TRANSITIONS;
+
+/** Stock themes. Queries go to Pixabay; "religion" is Pixabay's own category. */
+export const STOCK_THEMES = {
+  nature: { title: "Природа", q: "nature landscape", category: "nature" },
+  mosque: { title: "Мечети", q: "mosque", category: "religion" },
+  quran: { title: "Коран и книги", q: "quran book", category: "religion" },
+  sky: { title: "Небо и облака", q: "sky clouds", category: "nature" },
+  night: { title: "Ночь и звёзды", q: "night sky stars", category: "nature" },
+  sea: { title: "Море", q: "sea waves", category: "nature" },
+  desert: { title: "Пустыня", q: "desert dunes", category: "nature" },
+  mountains: { title: "Горы", q: "mountains", category: "nature" },
+  city: { title: "Города", q: "city skyline", category: "places" },
+  flowers: { title: "Цветы", q: "flowers", category: "nature" },
+  rain: { title: "Дождь", q: "rain drops", category: "nature" },
+} as const;
+export type StockTheme = keyof typeof STOCK_THEMES;
+
+export const TextReelSpecSchema = z.object({
+  /** The final text to voice (already shortened and checked by the user). */
+  text: z.string().min(1).max(60_000),
+  output: z.enum(["reel", "mp3"]).default("reel"),
+  /** Length the user picked for a reel (seconds): a target for shortening and a guard against very long reels. */
+  targetSec: z.number().int().min(5).max(MAX_MP3_SEC).default(60),
+  language: z.enum(["ru", "ar", "en"]).default("ru"),
+  /** Arabic pieces inside a Russian or English text are voiced on their own, so they are read in Arabic. */
+  arabicApart: z.boolean().default(true),
+  voice: VoiceRefSchema,
+  /** Another voice for the Arabic pieces (for example a reciter-like voice), or the same one. */
+  arabicVoice: VoiceRefSchema.nullable().default(null),
+  style: z.enum(READING_STYLE_IDS).default("calm"),
+  speed: z.number().min(0.7).max(1.3).default(1),
+  elevenModel: z.enum(ELEVEN_MODEL_IDS).default("eleven_multilingual_v2"),
+  /** Pause after each sentence, seconds. */
+  pauseSec: z.number().min(0).max(2).default(0.35),
+  visuals: z.object({
+    /** R2 keys of the user's own photos and videos for this project (checked by the Worker). */
+    own: z.boolean().default(true),
+    stock: z.boolean().default(false),
+    themes: z.array(z.enum(Object.keys(STOCK_THEMES) as [StockTheme, ...StockTheme[]])).max(6).default([]),
+    /** Extra stock search words (English works best on Pixabay). */
+    query: z.string().max(80).default(""),
+    /** Drop stock shots tagged with people. */
+    noPeople: z.boolean().default(true),
+    motion: z.enum(Object.keys(PHOTO_MOTIONS) as [PhotoMotion, ...PhotoMotion[]]).default("mix"),
+    transition: z.enum(Object.keys(SHOT_TRANSITIONS) as [ShotTransition, ...ShotTransition[]]).default("mix"),
+    /** A new shot every N seconds. */
+    shotSec: z.number().min(1.5).max(10).default(4),
+    /** Shots in the order uploaded, or shuffled. */
+    shuffle: z.boolean().default(false),
+  }).default({ own: true, stock: false, themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false }),
+  /** MP3: title written into the file. */
+  title: z.string().max(80).default(""),
+});
+export type TextReelSpec = z.infer<typeof TextReelSpecSchema>;
+
+export function parseTextReelSpec(input: unknown): TextReelSpec {
+  const r = TextReelSpecSchema.safeParse(input);
+  if (!r.success) throw new Error(r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+  return r.data;
+}
+
+/** One picture or clip for the video: a presigned or stock https URL. */
+export interface TextReelMedia {
+  url: string;
+  type: "image" | "video";
+}
+
+/** What the Worker sends to the container for a text job. */
+export interface TextReelRequest {
+  jobId: string;
+  spec: TextReelSpec;
+  /** Brandbook used for the reel (subtitles, music, logo, graphics). Not used for MP3. */
+  brandbook: unknown;
+  /** ElevenLabs voice_id for each "own" voice in the spec (looked up by the Worker). */
+  ownVoices?: Record<string, string>;
+  media: TextReelMedia[];
+  outputUploadUrl: string;
+  /** Where the made video (voice + pictures, before subtitles) is kept, so the normal "Пересобрать" works on it. */
+  sourceUploadUrl?: string;
+  musicUrl?: string;
+  logoUrl?: string;
+  callbackUrl: string;
+  callbackToken: string;
+}
+
+// ---------- text ----------
+
+const ARABIC = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/;
+export const hasArabic = (s: string) => ARABIC.test(s);
+
+/** Sentences, then pieces of at most `max` characters (split at commas or spaces when a sentence is long). */
+export function splitSentences(text: string, max = 280): string[] {
+  const clean = text.replace(/\r/g, "").replace(/[ \t]+/g, " ");
+  const raw = clean.split(/(?<=[.!?…؟۔])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  const out: string[] = [];
+  for (const s of raw) {
+    if (s.length <= max) { out.push(s); continue; }
+    let rest = s;
+    while (rest.length > max) {
+      let cut = Math.max(rest.lastIndexOf(", ", max), rest.lastIndexOf("، ", max), rest.lastIndexOf("; ", max));
+      if (cut < max / 3) cut = rest.lastIndexOf(" ", max);
+      if (cut < max / 3) cut = max;
+      out.push(rest.slice(0, cut + 1).trim());
+      rest = rest.slice(cut + 1).trim();
+    }
+    if (rest) out.push(rest);
+  }
+  return out;
+}
+
+/** A piece of text to voice in one request, and whether it is Arabic. */
+export interface Piece { text: string; arabic: boolean; /** pause after it, seconds */ pause: number }
+
+/**
+ * Split a text into pieces to voice. With `arabicApart`, Arabic runs inside a Russian/English sentence
+ * become their own pieces (read in Arabic, maybe by another voice); words keep their order.
+ */
+export function textPieces(text: string, opts: { arabicApart: boolean; pauseSec: number; language: string }): Piece[] {
+  const out: Piece[] = [];
+  // The honorific sign is a single glyph that voices skip: it is written out so it is read.
+  const full = text.replace(/\uFDFA/g, " صلى الله عليه وسلم ");
+  for (const s of splitSentences(full)) {
+    if (!opts.arabicApart || opts.language === "ar" || !hasArabic(s)) {
+      out.push({ text: s, arabic: opts.language === "ar" || (hasArabic(s) && !/[A-Za-zА-Яа-яЁё]/.test(s)), pause: opts.pauseSec });
+      continue;
+    }
+    // Runs of words by script; punctuation and numbers stay with the run they are in.
+    const runs: { text: string; arabic: boolean }[] = [];
+    for (const w of s.split(/\s+/).filter(Boolean)) {
+      const ar = hasArabic(w) ? true : /[A-Za-zА-Яа-яЁё]/.test(w) ? false : null;
+      const last = runs[runs.length - 1];
+      if (last && (ar === null || ar === last.arabic)) last.text += " " + w;
+      else runs.push({ text: w, arabic: ar ?? false });
+    }
+    runs.forEach((r, i) => out.push({ text: r.text, arabic: r.arabic, pause: i === runs.length - 1 ? opts.pauseSec : 0.15 }));
+  }
+  return out;
+}
+
+/** Rough reading time, seconds: about 14 characters a second in Russian/English, 11 in Arabic. */
+export function estimateSeconds(text: string, speed = 1, pauseSec = 0.35): number {
+  let sec = 0;
+  for (const s of splitSentences(text)) {
+    const ar = (s.match(new RegExp(ARABIC.source, "g")) ?? []).length;
+    sec += ar / 11 + (s.length - ar) / 14 + pauseSec;
+  }
+  return Math.round((sec / speed) * 10) / 10;
+}
+
+/** Words of a piece with times spread over its audio by length (for voices that give no timings). */
+export function spreadWords(text: string, start: number, dur: number): Word[] {
+  const ws = text.split(/\s+/).filter(Boolean);
+  if (!ws.length || !(dur > 0)) return [];
+  const weight = ws.map((w) => Math.max(1, w.replace(/[^\p{L}\p{N}]/gu, "").length) + 1.5);
+  const total = weight.reduce((a, b) => a + b, 0);
+  const out: Word[] = [];
+  let t = start;
+  ws.forEach((w, i) => {
+    const d = (dur * weight[i]!) / total;
+    out.push({ w, start: round3(t), end: round3(t + d * 0.92) });
+    t += d;
+  });
+  return out;
+}
+
+/** Words from ElevenLabs character timings: a word runs from its first character's start to its last character's end. */
+export function wordsFromAlignment(a: { characters: string[]; character_start_times_seconds: number[]; character_end_times_seconds: number[] }, offset = 0): Word[] {
+  const out: Word[] = [];
+  let cur: { w: string; start: number; end: number } | null = null;
+  for (let i = 0; i < a.characters.length; i++) {
+    const ch = a.characters[i] ?? "";
+    const s = a.character_start_times_seconds[i] ?? 0;
+    const e = a.character_end_times_seconds[i] ?? s;
+    if (/\s/.test(ch)) {
+      if (cur) { out.push(cur); cur = null; }
+      continue;
+    }
+    if (!cur) cur = { w: ch, start: s, end: e };
+    else { cur.w += ch; cur.end = e; }
+  }
+  if (cur) out.push(cur);
+  return out.map((w) => ({ w: w.w, start: round3(w.start + offset), end: round3(Math.max(w.end, w.start + 0.05) + offset) }));
+}
+
+const round3 = (x: number) => Math.round(x * 1000) / 1000;
+
+// ---------- provider calls (used by the Worker for previews and by the container) ----------
+
+export interface TtsKeys { openai?: string; elevenlabs?: string; gemini?: string; geminiModel?: string }
+
+export interface TtsOut {
+  audio: Uint8Array;
+  /** "mp3" or "wav" */
+  format: "mp3" | "wav";
+  /** ElevenLabs only: character timings. */
+  alignment?: { characters: string[]; character_start_times_seconds: number[]; character_end_times_seconds: number[] };
+}
+
+/** Voice one piece of text. `voiceId` is the provider's own id (own voices are ElevenLabs ids by now). */
+export async function ttsPiece(
+  provider: Exclude<TtsProvider, "own">,
+  voiceId: string,
+  text: string,
+  o: { style: ReadingStyle; speed: number; elevenModel: ElevenModel; arabic: boolean; keys: TtsKeys; signal?: AbortSignal },
+): Promise<TtsOut> {
+  const how = READING_STYLES[o.style].en + (o.arabic ? " The text is Arabic: read it in correct Classical Arabic pronunciation." : "");
+  if (provider === "openai") {
+    if (!o.keys.openai) throw new Error("OPENAI_API_KEY is not set");
+    const res = await fetch("https://api.openai.com/v1/audio/speech", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${o.keys.openai}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "gpt-4o-mini-tts", voice: voiceId, input: text.slice(0, 3800), instructions: how, response_format: "mp3" }),
+      signal: o.signal,
+    });
+    if (!res.ok) throw new Error(`OpenAI TTS ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    return { audio: new Uint8Array(await res.arrayBuffer()), format: "mp3" };
+  }
+  if (provider === "elevenlabs") {
+    if (!o.keys.elevenlabs) throw new Error("ELEVENLABS_API_KEY is not set");
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`, {
+      method: "POST",
+      headers: { "xi-api-key": o.keys.elevenlabs, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: text.slice(0, 4800),
+        model_id: o.elevenModel,
+        voice_settings: { ...ELEVEN_STYLE[o.style], use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.7, o.speed)) },
+        ...(o.elevenModel === "eleven_flash_v2_5" && o.arabic ? { language_code: "ar" } : {}),
+      }),
+      signal: o.signal,
+    });
+    if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const j = (await res.json()) as { audio_base64?: string; alignment?: TtsOut["alignment"] | null };
+    if (!j.audio_base64) throw new Error("ElevenLabs: no audio");
+    return { audio: b64(j.audio_base64), format: "mp3", alignment: j.alignment ?? undefined };
+  }
+  if (!o.keys.gemini) throw new Error("GEMINI_API_KEY is not set");
+  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method: "POST",
+    headers: { "x-goog-api-key": o.keys.gemini, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: o.keys.geminiModel || "gemini-3.8-flash-tts",
+      input: [{ type: "user_input", content: [{ type: "text", text: text.slice(0, 3800), annotations: [{ type: "speech_metadata", style: how }] }] }],
+      response_format: { type: "audio", mime_type: "audio/wav" },
+      generation_config: { speech_config: [{ voice: voiceId }] },
+    }),
+    signal: o.signal,
+  });
+  if (!res.ok) throw new Error(`Gemini TTS ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const data = findAudioData(await res.json());
+  if (!data) throw new Error("Gemini TTS: no audio in reply");
+  return { audio: b64(data), format: "wav" };
+}
+
+/** The first base64 audio blob anywhere in a Gemini reply (the reply shape differs between API versions). */
+export function findAudioData(x: unknown, depth = 0): string | null {
+  if (!x || typeof x !== "object" || depth > 8) return null;
+  const o = x as Record<string, unknown>;
+  const mime = String(o.mime_type ?? o.mimeType ?? "");
+  if (typeof o.data === "string" && o.data.length > 100 && (!mime || mime.startsWith("audio"))) return o.data;
+  for (const v of Object.values(o)) {
+    const r = Array.isArray(v) ? v.map((i) => findAudioData(i, depth + 1)).find(Boolean) ?? null : findAudioData(v, depth + 1);
+    if (r) return r;
+  }
+  return null;
+}
+
+function b64(s: string): Uint8Array {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}

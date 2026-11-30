@@ -87,3 +87,7 @@ body.noscroll { overflow: hidden; }
 .sheetbtns { position: sticky; bottom: -12px; background: var(--bg); padding: 10px 0 4px; display: grid; gap: 6px; }
 .sheetbtns button { margin: 0; }
 .secondary.danger { color: #d92d20; border-color: #d92d20; }
+
+/* «Текст в Reels» link and page */
+.textlink { display: inline-block; margin-top: 6px; padding: 6px 12px; border-radius: 10px; background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); text-decoration: none; font-weight: 600; }
+.textlink small { opacity: .8; font-weight: 400; }

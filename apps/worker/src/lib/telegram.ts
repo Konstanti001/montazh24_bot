@@ -57,6 +57,18 @@ export class Telegram {
     return this.call("sendVideo", form);
   }
 
+  sendAudio(chatId: number, audio: Blob, caption: string, meta: { title?: string; performer?: string; duration?: number } = {}) {
+    const form = new FormData();
+    form.set("chat_id", String(chatId));
+    form.set("audio", audio, `${(meta.title ?? "audio").replace(/[\\/:*?"<>|]/g, " ").slice(0, 60)}.mp3`);
+    form.set("caption", caption);
+    form.set("parse_mode", "HTML");
+    if (meta.title) form.set("title", meta.title.slice(0, 64));
+    if (meta.performer) form.set("performer", meta.performer.slice(0, 64));
+    if (meta.duration && meta.duration > 0) form.set("duration", String(Math.round(meta.duration)));
+    return this.call("sendAudio", form);
+  }
+
   getFile(fileId: string) {
     return this.call<{ file_path?: string; file_size?: number }>("getFile", { file_id: fileId });
   }

@@ -33,6 +33,8 @@ export interface JobRow {
   status_message_id: number | null;
   /** Motion graphics timeline (JSON) of this video, once it is planned. */
   motion: string | null;
+  /** «Текст в Reels»: the text and voice settings (JSON); null for a filmed video. */
+  text_spec?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -45,6 +47,8 @@ export interface ProjectRow {
   edits_used: number;
   source_compact: number;
   source_deleted: number;
+  /** video | text («Текст в Reels») */
+  kind?: string;
   created_at: number;
 }
 

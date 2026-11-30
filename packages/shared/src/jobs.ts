@@ -2,7 +2,7 @@ import type { Brandbook } from "./brandbook.ts";
 import type { EmojiPick } from "./emoji.ts";
 import type { MotionTimeline } from "./motion.ts";
 
-export type JobStatus = "queued" | "starting" | "transcribing" | "rendering" | "uploading" | "done" | "error";
+export type JobStatus = "queued" | "starting" | "voicing" | "transcribing" | "rendering" | "uploading" | "done" | "error";
 
 export interface Word {
   w: string;
