@@ -4,6 +4,7 @@ paths:
   - "apps/worker/public/app/styles.css"
   - "apps/worker/public/app/app.js"
   - "apps/worker/public/app/subsettings.js"
+  - "apps/worker/public/app/fontstudio.js"
   - "apps/worker/public/app/text/index.html"
   - "apps/worker/public/app/text/text.css"
 ---
@@ -38,6 +39,9 @@ paths:
   https://claude.ai/artifact/BY85RxhNsM3CXrdgPDT6bu (раздел «Настройки»: шрифты и субтитры, моушн-дизайн).
 - Предложенные этапы: 0 дизайн-набор + главная, 1 панель «Видео», 1.1 доводка на реальных роликах,
   2 Текст/аудио, 2.1 доводка, 3 Коран.
+
+- 2026-12-02: нижняя вкладка «⚙️ Настройки» встала на место «Медиатеки» (`#vLibrary`): пункты
+  «Шрифты и субтитры» (визуальный редактор) и «Моушн-дизайн» (пока «Скоро»), ниже «🎵 Моя музыка».
 
 ## Технически
 

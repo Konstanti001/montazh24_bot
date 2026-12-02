@@ -52,6 +52,18 @@ export async function addMyLook(env: Env, userId: number, name: string, style: T
   return next;
 }
 
+/** Change a saved look: a new name, a new style, or both. An unknown id changes nothing. */
+export async function updateMyLook(env: Env, userId: number, id: string, patch: { name?: string; style?: TextStyle }): Promise<MyLook[]> {
+  const list = await listMyLooks(env, userId);
+  const next = list.map((x) => x.id !== id ? x : {
+    ...x,
+    ...(patch.name !== undefined && patch.name.trim() ? { name: patch.name.trim().slice(0, 40) } : {}),
+    ...(patch.style ? { style: { ...patch.style, styleId: "" } } : {}),
+  });
+  await env.DB.prepare(`UPDATE users SET text_presets = ? WHERE id = ?`).bind(JSON.stringify(next), userId).run();
+  return next;
+}
+
 export async function deleteMyLook(env: Env, userId: number, id: string): Promise<MyLook[]> {
   const next = (await listMyLooks(env, userId)).filter((x) => x.id !== id);
   await env.DB.prepare(`UPDATE users SET text_presets = ? WHERE id = ?`).bind(JSON.stringify(next), userId).run();

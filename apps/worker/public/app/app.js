@@ -1,5 +1,5 @@
 // Telegram Mini App: pick a style, upload a video, start a render, follow its status.
-import { TR_PLACES, initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "./subsettings.js";
+import { TR_PLACES, bindStylePicker, initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "./subsettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -259,6 +259,7 @@ function syncSubFromStyle() {
   $("subPos").value = st.positionY;
   $("trPlace").value = st.translation.place;
   $("subName").textContent = subStyleName();
+  $("setFontsName").textContent = subStyleName();
   syncSubPlace();
 }
 
@@ -378,6 +379,8 @@ function bindEffects() {
   $("trPlace").onchange = () => setSubStyle({ translation: { place: $("trPlace").value } });
   $("subLink").onclick = () => openSubs("fonts");
   $("subGear").onclick = () => openSubs("fonts");
+  $("setFonts").onclick = () => openSubs("fonts");
+  $("setMotion").onclick = () => toast("Стили моушн-дизайна появятся здесь следующим шагом.");
   $("cutLevel").onchange = () => {
     const l = CUT_LEVELS[$("cutLevel").value];
     if (l) { $("cutMin").value = (l.minPauseMs / 1000).toFixed(2); $("cutPad").value = (l.keepPaddingMs / 1000).toFixed(2); }
@@ -1117,6 +1120,7 @@ async function initFontPanel() {
     await initSubStyle(api);
     onSubStyle(syncSubFromStyle);
     syncSubFromStyle();
+    bindStylePicker($("subMy"));
   } catch (e) { $("subName").textContent = `Не загрузились шрифты: ${e.message}`; }
 }
 

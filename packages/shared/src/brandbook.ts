@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MotionSettingsSchema } from "./motion.ts";
-import { FONT_IDS, FontIdSchema, NEUTRAL_FX, TextFxSchema, TranslationStyleSchema } from "./fonts.ts";
+import { FONT_IDS, FontIdSchema, NEUTRAL_FX, TEXT_ANIMS, TextFxSchema, TranslationStyleSchema } from "./fonts.ts";
 
 /**
  * Brandbook = the editing style of a video, as strict JSON.
@@ -57,10 +57,14 @@ export const SubtitlesSchema = z.object({
   shadow: z.boolean().default(true),
   /** Vertical position of the subtitle baseline, 0 = top, 1 = bottom. */
   positionY: z.number().min(0.1).max(0.95).default(0.72),
+  /** Horizontal middle of the text, 0 = left edge, 1 = right edge. */
+  positionX: z.number().min(0.1).max(0.9).default(0.5),
   wordsOnScreen: z.number().int().min(1).max(4).default(2),
   uppercase: z.boolean().default(true),
   /** Slightly enlarge the active word. */
   popActiveWord: z.boolean().default(true),
+  /** How each new group of words appears. */
+  anim: z.enum(TEXT_ANIMS).default("none"),
   /** Shadow offset, glow, plate, slant, rotation, 3D, letter spacing and width. */
   fx: TextFxSchema.default(NEUTRAL_FX),
   /** Look of the translation line. */

@@ -1,4 +1,4 @@
-import { fontForWord, fontInfo, frameSize, TRANSLATION_PLACE_Y, type Brandbook, type TextFx, type Word } from "@montazher/shared";
+import { fontForWord, fontInfo, frameSize, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -72,7 +72,7 @@ function fontSize(font: string, sizePx: number): number {
 }
 
 /** Style line of a layer: font, colours, outline or plate, plain shadow, spacing and width. */
-function styleLine(name: string, l: Layer, align: number, marginV: number, active: string): string {
+function styleLine(name: string, l: Layer, align: number, marginV: number, active: string, ml = 80, mr = 80): string {
   const box = l.fx.box;
   const ownShadow = l.fx.shadowX !== 0 || l.fx.shadowY !== 0;
   const shadow = ownShadow ? 0 : l.shadow ? 3 : 0;
@@ -82,9 +82,9 @@ function styleLine(name: string, l: Layer, align: number, marginV: number, activ
     const alpha = Math.round((1 - l.fx.boxOpacity) * 255).toString(16).padStart(2, "0").toUpperCase();
     const back = assColor(l.fx.boxColor).replace(/^&H00/, `&H${alpha}`);
     const pad = Math.max(6, Math.round(l.sizePx * 0.22));
-    return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},&HFF000000,${back},0,0,0,0,${l.fx.scaleX},100,${r1(l.fx.spacing)},0,4,${pad},0,${align},80,80,${marginV},-1`;
+    return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},&HFF000000,${back},0,0,0,0,${l.fx.scaleX},${l.fx.scaleY},${r1(l.fx.spacing)},0,4,${pad},0,${align},${ml},${mr},${marginV},-1`;
   }
-  return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},${assColor(l.outlineColor)},&H80000000,0,0,0,0,${l.fx.scaleX},100,${r1(l.fx.spacing)},0,1,${l.outlinePx},${shadow},${align},80,80,${marginV},-1`;
+  return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},${assColor(l.outlineColor)},&H80000000,0,0,0,0,${l.fx.scaleX},${l.fx.scaleY},${r1(l.fx.spacing)},0,1,${l.outlinePx},${shadow},${align},${ml},${mr},${marginV},-1`;
 }
 
 /**
@@ -101,10 +101,26 @@ function fxTags(l: Layer, org: { x: number; y: number }): string {
     t += `\\blur${r1(fx.shadowBlur)}`;
   }
   if (fx.slant) t += `\\fax${(-Math.tan((fx.slant * Math.PI) / 180)).toFixed(3)}`;
-  if (fx.rotate || fx.tilt) t += `\\org(${Math.round(org.x)},${Math.round(org.y)})`;
+  if (fx.skewY) t += `\\fay${Math.tan((fx.skewY * Math.PI) / 180).toFixed(3)}`;
+  if (fx.rotate || fx.tilt || fx.turn) t += `\\org(${Math.round(org.x)},${Math.round(org.y)})`;
   if (fx.rotate) t += `\\frz${r1(-fx.rotate)}`;
   if (fx.tilt) t += `\\frx${r1(fx.tilt)}`;
+  if (fx.turn) t += `\\fry${r1(fx.turn)}`;
   return t;
+}
+
+/**
+ * Entrance of a new group of words, put on its first line (times are from the line start).
+ * Repeated after every reset, so words after the active one move with the rest.
+ */
+function animTags(anim: TextAnim, l: Layer): string {
+  const sx = l.fx.scaleX, sy = l.fx.scaleY;
+  const sc = (k: number) => `\\fscx${Math.round(sx * k)}\\fscy${Math.round(sy * k)}`;
+  if (anim === "fade") return "\\fad(160,0)";
+  if (anim === "zoom") return `${sc(0.6)}\\t(0,180,${sc(1)})`;
+  if (anim === "bounce") return `${sc(0.5)}\\t(0,140,${sc(1.15)})\\t(140,260,${sc(1)})`;
+  if (anim === "blur") return `\\blur10\\t(0,220,\\blur${r1(l.fx.shadowBlur)})\\fad(120,0)`;
+  return "";
 }
 
 /** Tags of the glow copy drawn under the text: a wide soft outline, no letters, no shadow. */
@@ -122,7 +138,7 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     .map((w, i) => {
       const f = fontForWord(w, l.font, arabicFont);
       let open = f.id === fontInfo(l.font).id ? "" : `\\fn${f.id}\\fs${fontSize(f.id, l.sizePx)}`;
-      if (active && i === active.i) open += `\\c${active.color}&${active.pop ? "\\fscx112\\fscy112" : ""}`;
+      if (active && i === active.i) open += `\\c${active.color}&${active.pop ? `\\fscx${Math.round(l.fx.scaleX * 1.12)}\\fscy${Math.round(l.fx.scaleY * 1.12)}` : ""}`;
       return open ? `{${open}}${w}{\\r${after}}` : w;
     })
     .join(" ");
@@ -132,6 +148,10 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
   const s = b.subtitles;
   const { w: W, h: H } = frameSize(b);
   const marginV = Math.round((1 - s.positionY) * H);
+  // Across the frame: the text is centred between the side margins, so uneven margins move its middle.
+  const cx = Math.round(s.positionX * W);
+  const half = Math.max(160, Math.min(cx, W - cx) - 80);
+  const ml = Math.max(0, cx - half), mr = Math.max(0, W - cx - half);
   const active = assColor(s.activeWordColor);
   const main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: s.fx };
   const t = s.translation;
@@ -166,8 +186,8 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
     // Encoding -1 = libass picks the text direction itself. With a fixed encoding, a colour tag on the
     // active word splits an Arabic line into runs that libass lays out in the wrong order.
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    styleLine("Sub", main, 2, subMarginV, active),
-    styleLine("Tr", tr, 2, trMarginV, active),
+    styleLine("Sub", main, 2, subMarginV, active, ml, mr),
+    styleLine("Tr", tr, 2, trMarginV, active, ml, mr),
     styleLine("Title", title, 8, 260, active),
     "",
     "[Events]",
@@ -176,14 +196,17 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
 
   const lines: string[] = [];
   /** A line on layer 1, with its glow copy on layer 0 when the layer glows. */
-  const push = (start: number, end: number, style: string, l: Layer, text: (after: string) => string, extra = "") => {
+  const push = (start: number, end: number, style: string, l: Layer, text: (after: string) => string, extra = "", enter = false) => {
     const glow = glowTags(l);
-    const org = { x: W / 2, y: H - (style === "Sub" ? subMarginV : trMarginV) - l.sizePx * 0.5 };
-    const fx = fxTags(l, org);
+    const org = { x: cx, y: H - (style === "Sub" ? subMarginV : trMarginV) - l.sizePx * 0.5 };
+    const base0 = fxTags(l, org);
+    const fx = base0 + (enter ? animTags(s.anim, l) : "");
+    // The glow copy keeps its own blur: a blurring entrance only fades it in.
+    const gfx = base0 + (enter ? (s.anim === "blur" ? "\\fad(120,0)" : animTags(s.anim, l)) : "");
     // Each line kind has its own layers: libass moves lines that overlap on one layer out of each other's way,
     // and a glow copy would push the translation off its place.
     const base = style === "Tr" ? 2 : 0;
-    if (glow) lines.push(`Dialogue: ${base},${assTime(start)},${assTime(end)},${style},,0,0,0,,{${extra}${fx}${glow}}${text(fx + glow)}`);
+    if (glow) lines.push(`Dialogue: ${base},${assTime(start)},${assTime(end)},${style},,0,0,0,,{${extra}${gfx}${glow}}${text(gfx + glow)}`);
     lines.push(`Dialogue: ${base + (glow ? 1 : 0)},${assTime(start)},${assTime(end)},${style},,0,0,0,,${extra || fx ? `{${extra}${fx}}` : ""}${text(fx)}`);
   };
 
@@ -209,7 +232,10 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
         const start = w.start;
         const end = i < g.length - 1 ? g[i + 1]!.start : groupEnd;
         if (end <= start) return;
-        push(start, end, "Sub", main, (after) => markWords(g.map((x) => x.w), main, s.arabicFont, after, { i, color: active, pop: s.popActiveWord }));
+        // The first line of a group plays the entrance; a growing entrance takes the place of the active word's pop.
+        const enter = i === 0 && s.anim !== "none";
+        const pop = s.popActiveWord && !(enter && (s.anim === "zoom" || s.anim === "bounce"));
+        push(start, end, "Sub", main, (after) => markWords(g.map((x) => x.w), main, s.arabicFont, after, { i, color: active, pop }), "", enter);
       });
     });
   }
@@ -219,7 +245,7 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
     tl.forEach((l, i) => {
       const end = Math.min(l.end + 0.3, tl[i + 1]?.start ?? Infinity);
       const text = assText(t.uppercase ? l.text.toUpperCase() : l.text);
-      if (end > l.start) push(l.start, end, "Tr", tr, (after) => markWords(text.split(/\s+/), tr, s.arabicFont, after));
+      if (end > l.start) push(l.start, end, "Tr", tr, (after) => markWords(text.split(/\s+/), tr, s.arabicFont, after), "", s.anim !== "none");
     });
   }
 

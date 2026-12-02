@@ -116,6 +116,7 @@
             <select id="trPlace"></select>
           </label>
           <button type="button" id="subLink" class="subset-link"><span>⚙️ Шрифты и вид субтитров<small id="subName">YouTube</small></span><span>›</span></button>
+          <label class="hidden">Стиль субтитров <select id="subMy"></select></label>
         </div>
       </div>
 
@@ -297,9 +298,14 @@
     </div>
 
     <div id="vLibrary" class="view hidden">
-      <h1>🎵 Медиатека</h1>
-      <p class="muted">Здесь хранится то, что пригодится в любом ролике. Музыка выбирается в «Фоновой музыке» при сборке.</p>
-      <div class="rowhead"><h2>Моя музыка</h2><span id="libCount" class="muted"></span></div>
+      <h1>⚙️ Настройки</h1>
+      <p class="muted">Настройте один раз под себя. Дальше всё это само попадает в каждый новый ролик.</p>
+      <div class="setlist">
+        <button type="button" class="setitem" id="setFonts"><span class="si-ic">Aa</span><span class="si-t"><b>Шрифты и субтитры</b><small id="setFontsName">Вид, место, анимация, мои стили</small></span><span class="si-go">›</span></button>
+        <button type="button" class="setitem soon" id="setMotion"><span class="si-ic">✦</span><span class="si-t"><b>Моушн-дизайн</b><small>Скоро</small></span><span class="si-go">›</span></button>
+      </div>
+      <div class="rowhead"><h2>🎵 Моя музыка</h2><span id="libCount" class="muted"></span></div>
+      <p class="muted">Музыка выбирается в «Фоновой музыке» при сборке.</p>
       <label class="file small">
         <input id="libFile" type="file" />
         <span>＋ Загрузить трек (MP3, M4A, WAV)</span>
@@ -308,7 +314,7 @@
       <ul id="libList" class="plist"></ul>
     </div>
   </main>
-  <nav id="tabbar"><button data-tab="vHome" class="on"><span>🏠</span>Главная</button><button data-tab="vProjects"><span>📁</span>Проекты</button><button data-tab="vLibrary"><span>🎵</span>Медиатека</button></nav>
+  <nav id="tabbar"><button data-tab="vHome" class="on"><span>🏠</span>Главная</button><button data-tab="vProjects"><span>📁</span>Проекты</button><button data-tab="vLibrary"><span>⚙️</span>Настройки</button></nav>
   <div id="texts" class="sheet hidden" role="dialog" aria-label="Текст ролика">
     <div class="sheetbox">
       <div class="sheethead"><button id="txBack" class="secondary">← Назад</button><b id="txTitle">📝 Текст ролика</b></div>
