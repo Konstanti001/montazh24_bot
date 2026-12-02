@@ -5,24 +5,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>ИИ-монтажёр</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&family=Playfair+Display:wght@700&family=Oswald:wght@600&family=Comfortaa:wght@700&family=Marck+Script&family=Yeseva+One&family=Cormorant+Garamond:wght@700&text=Firdaws%20Studio&display=swap" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <main>
     <div id="vHome" class="view">
-      <header>
-        <h1>ИИ-монтажёр</h1>
-        <div id="quota" class="muted">…</div>
-        <a id="adminLink" class="muted hidden" href="/admin/">Админка</a>
-        <button id="subGear" class="gear" type="button" title="Настройки субтитров">⚙️</button>
+      <div class="ambient" id="ambient" aria-hidden="true"></div>
+      <div class="hometop">
+        <button id="me" class="me" type="button" aria-label="Мой кабинет"><span class="ava" id="ava">TG</span><span class="mi"><b id="meName">…</b><small id="quota">…</small></span></button>
+        <div class="htools">
+          <button id="subGear" class="gear" type="button" title="Настройки субтитров">⚙️</button>
+        </div>
+      </div>
+      <div id="meCard" class="mecard hidden">
+        <div><span class="muted">Telegram ID</span> <b id="meId">…</b></div>
+        <div id="meUser" class="muted"></div>
+      </div>
+      <header class="brand">
+        <div class="logo" id="logo">Firdaws Studio</div>
+        <div class="tagline">AI Content Factory</div>
       </header>
-      <h2>Что будем делать?</h2>
       <div class="tiles">
-        <button class="tile big t-video" data-go="video"><span class="ti">🎬</span><b>Видео → Reels</b><em>монтаж, субтитры, музыка, эффекты</em></button>
-        <button id="tileText" class="tile t-text soon" data-go="text"><span class="ti">📝</span><b>Текст → Reels</b><em class="tsub">озвучка и картинка · скоро</em></button>
-        <button class="tile t-tr" data-go="translate"><span class="ti">🌐</span><b>Перевод видео</b><em>субтитры и озвучка на другом языке</em></button>
-        <button class="tile t-voice soon" data-go="soon"><span class="ti">🎙</span><b>Голосовое → Reels</b><em>из записи голоса · скоро</em></button>
-        <button class="tile t-quran soon" data-go="soon"><span class="ti">📖</span><b>Аяты Корана</b><em>чтец, перевод, тафсир · скоро</em></button>
+        <button class="tile wide" data-go="video" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎬</span><span class="tt"><b>Видео → Reels</b><em>Загрузите видео: уберём паузы, добавим субтитры, перевод, музыку и эффекты</em></span><span class="arr">›</span></button>
+        <button id="tileText" class="tile wide soon" data-go="text" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎙</span><span class="tt"><b>Текст или аудио → Reels</b><em class="tsub">Озвучим ваш текст или возьмём готовое аудио · скоро</em></span><span class="arr">›</span></button>
+        <button class="tile wide soon" data-go="soon" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">📖</span><span class="tt"><b>Коран</b><em>Аяты, чтец, перевод и тафсир</em></span><span class="badge">Скоро</span></button>
       </div>
       <div class="rowhead"><h2>Недавние проекты</h2><button id="allProjects" class="link">Все →</button></div>
       <ul id="recent" class="plist"></ul>
