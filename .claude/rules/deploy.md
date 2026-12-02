@@ -1,0 +1,25 @@
+---
+paths:
+  - ".github/workflows/**"
+  - "scripts/cf-deploy.sh"
+  - "apps/worker/wrangler.jsonc"
+  - "apps/worker/r2-cors.json"
+  - "apps/worker/src/env.ts"
+  - "media-engine/Dockerfile"
+---
+
+# Выпуск, секреты и откат
+
+- Выпуск: GitHub Actions «Deploy to Cloudflare» (`deploy.yml` → `scripts/cf-deploy.sh`), запускается
+  пушем в `main` и вручную. Скрипт сам создаёт D1, R2, очереди, таблицы, ставит секреты, CORS,
+  вебхук и кнопку Mini App; запускать можно сколько угодно раз. Перед выпуском идёт `npm test`.
+- У владельца Cloudflare Workers Paid. Контейнер `standard-3` (2 vCPU, 8 ГБ).
+- Секреты в GitHub: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
+  `R2_SECRET_ACCESS_KEY`, `TELEGRAM_BOT_TOKEN`, `STT_API_KEY` (Deepgram), `ANTHROPIC_API_KEY`,
+  `PIXABAY_API_KEY`, `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `GEMINI_API_KEY`, по желанию
+  `GEMINI_TTS_MODEL`, `TEXT_REELS`, `ADMIN_IDS`. Новый секрет добавляем и в `deploy.yml`, и в список
+  `names` в `cf-deploy.sh`, и в `env.ts`. После того как владелец добавил секрет, перезапускаем выпуск.
+- Теги и откат: каждый успешный выпуск получает тег `deploy-ГГГГММДД-ЧЧММСС`; первый запуск пометил
+  и прежний `main` (`deploy-20261129-075417` = до моушна). Ручной `rollback.yml` берёт число шагов
+  назад или точный тег, `main` не меняется. Пуш тегов из облачной сессии запрещён прокси, теги ставит Actions.
+- Админы считаются при каждом выпуске, см. `admin.md`.
