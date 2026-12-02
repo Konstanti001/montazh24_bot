@@ -347,21 +347,96 @@ export async function ttsPiece(
     return { audio: b64(j.audio_base64), format: "mp3", alignment: j.alignment ?? undefined };
   }
   if (!o.keys.gemini) throw new Error("GEMINI_API_KEY is not set");
-  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+  const model = o.keys.geminiModel || "gemini-3.8-flash-tts";
+  // The Interactions API first; when it hangs or refuses, the long-standing generateContent call with the same voice.
+  let first: unknown;
+  try {
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      method: "POST",
+      headers: { "x-goog-api-key": o.keys.gemini, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        input: [{ type: "user_input", content: [{ type: "text", text: text.slice(0, 3800), annotations: [{ type: "speech_metadata", style: how }] }] }],
+        response_format: { type: "audio", mime_type: "audio/wav" },
+        generation_config: { speech_config: [{ voice: voiceId }] },
+      }),
+      signal: anySignal(o.signal, GEMINI_FIRST_TRY_MS),
+    });
+    if (!res.ok) throw new Error(`Gemini TTS ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const data = findAudioData(await res.json());
+    if (!data) throw new Error("Gemini TTS: no audio in reply");
+    return { audio: b64(data), format: "wav" };
+  } catch (e) {
+    if (o.signal?.aborted) throw e;
+    first = e;
+  }
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "x-goog-api-key": o.keys.gemini, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: o.keys.geminiModel || "gemini-3.8-flash-tts",
-      input: [{ type: "user_input", content: [{ type: "text", text: text.slice(0, 3800), annotations: [{ type: "speech_metadata", style: how }] }] }],
-      response_format: { type: "audio", mime_type: "audio/wav" },
-      generation_config: { speech_config: [{ voice: voiceId }] },
+      contents: [{ parts: [{ text: `${how}\n\n${text.slice(0, 3800)}` }] }],
+      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceId } } } },
     }),
     signal: o.signal,
   });
-  if (!res.ok) throw new Error(`Gemini TTS ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const data = findAudioData(await res.json());
-  if (!data) throw new Error("Gemini TTS: no audio in reply");
-  return { audio: b64(data), format: "wav" };
+  if (!res.ok) throw new Error(`Gemini TTS ${res.status}: ${(await res.text()).slice(0, 200)} (до этого: ${errText(first)})`);
+  const found = findAudio(await res.json());
+  if (!found) throw new Error(`Gemini TTS: no audio in reply (до этого: ${errText(first)})`);
+  const bytes = b64(found.data);
+  // generateContent gives raw 16-bit PCM ("audio/L16;rate=24000"); a WAV header makes it a normal file.
+  if (/wav/i.test(found.mime) || (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46)) return { audio: bytes, format: "wav" };
+  const rate = Number(/rate=(\d+)/.exec(found.mime)?.[1]) || 24000;
+  return { audio: pcmToWav(bytes, rate), format: "wav" };
+}
+
+/** How long the first Gemini call may take before the second way is tried. */
+export const GEMINI_FIRST_TRY_MS = 45_000;
+
+/** The caller's signal, or a shorter own timeout, whichever ends first. */
+function anySignal(outer: AbortSignal | undefined, ms: number): AbortSignal {
+  const own = AbortSignal.timeout(ms);
+  return outer ? AbortSignal.any([outer, own]) : own;
+}
+
+function errText(e: unknown): string {
+  const err = e as { name?: string; message?: string } | undefined;
+  if (err?.name === "TimeoutError" || err?.name === "AbortError") return "нет ответа";
+  return String(err?.message ?? e).slice(0, 120);
+}
+
+/** 16-bit mono PCM in a WAV file. */
+export function pcmToWav(pcm: Uint8Array, rate: number): Uint8Array {
+  const out = new Uint8Array(44 + pcm.length);
+  const v = new DataView(out.buffer);
+  const str = (at: number, s: string) => { for (let i = 0; i < s.length; i++) out[at + i] = s.charCodeAt(i); };
+  str(0, "RIFF"); v.setUint32(4, 36 + pcm.length, true); str(8, "WAVE");
+  str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, pcm.length, true);
+  out.set(pcm, 44);
+  return out;
+}
+
+/** Like findAudioData, with the mime type next to the data. */
+function findAudio(x: unknown, depth = 0): { data: string; mime: string } | null {
+  if (!x || typeof x !== "object" || depth > 8) return null;
+  const o = x as Record<string, unknown>;
+  const mime = String(o.mime_type ?? o.mimeType ?? "");
+  if (typeof o.data === "string" && o.data.length > 100 && (!mime || mime.startsWith("audio"))) return { data: o.data, mime };
+  for (const v of Object.values(o)) {
+    const r = Array.isArray(v) ? v.map((i) => findAudio(i, depth + 1)).find(Boolean) ?? null : findAudio(v, depth + 1);
+    if (r) return r;
+  }
+  return null;
+}
+
+/** A readable reason when a voice call fails: which service, and «no answer» instead of an English abort message. */
+export function ttsErrorText(provider: string, e: unknown): string {
+  const name = provider === "openai" ? "OpenAI" : provider === "elevenlabs" ? "ElevenLabs" : provider === "gemini" ? "Gemini" : provider;
+  const err = e as { name?: string; message?: string } | undefined;
+  if (err?.name === "TimeoutError" || err?.name === "AbortError" || /aborted due to timeout/i.test(String(err?.message)))
+    return `Голос ${name} не ответил вовремя. Попробуйте ещё раз или выберите голос другого сервиса`;
+  return String(err?.message ?? e).slice(0, 400);
 }
 
 /** The first base64 audio blob anywhere in a Gemini reply (the reply shape differs between API versions). */
