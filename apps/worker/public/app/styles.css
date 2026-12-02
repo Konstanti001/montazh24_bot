@@ -1,10 +1,16 @@
 :root {
-  --bg: var(--tg-theme-bg-color, #ffffff);
-  --text: var(--tg-theme-text-color, #111111);
-  --hint: var(--tg-theme-hint-color, #8a8a8a);
-  --accent: var(--tg-theme-button-color, #2481cc);
-  --accent-text: var(--tg-theme-button-text-color, #ffffff);
-  --card: var(--tg-theme-secondary-bg-color, #f2f3f5);
+  /* Палитра «золото на графите» (референсы Firdaws Studio, решение владельца 2026-12-02). */
+  --bg: #121316;
+  --text: #F4EFE6;
+  --hint: #8B8E97;
+  --accent: #C5A059;
+  --accent-light: #F0D79A;
+  --accent-text: #16130D;
+  --card: #1C1D22;
+  --line: rgba(255, 255, 255, .075);
+  --light-x: 50%;
+  --light-y: 18%;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
@@ -89,7 +95,7 @@ body.noscroll { overflow: hidden; }
 .secondary.danger { color: #d92d20; border-color: #d92d20; }
 
 /* «Текст в Reels» link and page */
-.textlink { display: inline-block; margin-top: 6px; padding: 6px 12px; border-radius: 10px; background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); text-decoration: none; font-weight: 600; }
+.textlink { display: inline-block; margin-top: 6px; padding: 6px 12px; border-radius: 10px; background: var(--accent); color: var(--accent-text); text-decoration: none; font-weight: 600; }
 .textlink small { opacity: .8; font-weight: 400; }
 
 /* Views: Главная, Проекты, Медиатека, a project, the video form */
@@ -103,18 +109,6 @@ body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
 button.link { width: auto; margin: 0; padding: 6px 2px; background: none; color: var(--accent); font-weight: 600; }
 .rowhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .rowhead h2 { margin-bottom: 6px; }
-.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.tile { margin: 0; text-align: left; color: #fff; border-radius: 14px; padding: 12px; min-height: 96px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; font-weight: 400; }
-.tile .ti { font-size: 24px; line-height: 1; margin-bottom: auto; }
-.tile b { font-size: 15px; }
-.tile em { font-style: normal; font-size: 12px; opacity: .85; line-height: 1.25; }
-.tile.big { grid-column: span 2; min-height: 104px; }
-.t-video { background: linear-gradient(135deg, #2481cc, #5a6fd6); }
-.t-text { background: linear-gradient(135deg, #d9773a, #c2495b); }
-.t-tr { background: linear-gradient(135deg, #7a5bb5, #4b3f8a); }
-.t-voice { background: linear-gradient(135deg, #3d9a6c, #2c6b7c); }
-.t-quran { background: linear-gradient(135deg, #8a6d2f, #4d5a3a); }
-.tile.soon { filter: grayscale(.85); opacity: .6; }
 .plist { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .plist > li.muted { padding: 8px 0; }
 .pcard { display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: center; background: var(--card); border-radius: 12px; padding: 8px; cursor: pointer; }
@@ -200,3 +194,42 @@ input, select, textarea { font-size: 16px !important; }
 .subset-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--bg); color: var(--text); border: 1px solid var(--accent); font-weight: 600; text-align: left; }
 .subset-link small { color: var(--hint); font-weight: 500; display: block; }
 .gear { width: auto; margin: 0; padding: 4px 8px; background: none; font-size: 20px; }
+
+/* ---------- Главная (стиль Firdaws Studio) ---------- */
+body { background: radial-gradient(60% 34% at var(--light-x) var(--light-y), rgba(197,160,89,.10), transparent 64%), linear-gradient(180deg, #0f1013 0%, #0a0a0c 100%) fixed; }
+#vHome { position: relative; }
+.ambient { position: fixed; left: 50%; top: 30%; width: 340px; height: 260px; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle, rgba(197,160,89,.08), transparent 67%); filter: blur(30px); pointer-events: none; z-index: 0; }
+#vHome > *:not(.ambient) { position: relative; z-index: 1; }
+.hometop { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.me { display: flex; align-items: center; gap: 10px; width: auto; margin: 0; padding: 4px 12px 4px 4px; border-radius: 99px; background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.018)); box-shadow: inset 0 0 0 1px var(--line), 0 4px 14px rgba(0,0,0,.24); color: var(--text); text-align: left; font-weight: 400; min-width: 0; }
+.ava { width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; font-size: 14px; font-weight: 700; color: var(--accent-text); background: linear-gradient(135deg, var(--accent-light), var(--accent)); background-size: cover; background-position: center; overflow: hidden; }
+.mi { display: flex; flex-direction: column; min-width: 0; }
+.mi b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mi small { font-size: 11.5px; color: var(--hint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.htools { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.htools a { color: var(--hint); font-size: 13px; }
+.mecard { margin-top: 8px; padding: 10px 12px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; display: grid; gap: 2px; }
+.brand { display: block; text-align: center; margin: 30px 0 26px; perspective: 700px; }
+.logo { display: inline-block; padding: 6px 10px; font-family: "Space Grotesk", -apple-system, sans-serif; font-size: 27px; font-weight: 700; line-height: 1.1; letter-spacing: -.03em; background: linear-gradient(135deg, #f2dda9 0%, var(--accent) 72%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: var(--accent-light); user-select: none; -webkit-user-select: none; touch-action: manipulation; transition: transform .38s cubic-bezier(.18,.9,.24,1), opacity .18s ease; cursor: default; }
+.logo.switching { opacity: .45; transform: scale(.94) rotateY(10deg); }
+.tagline { margin-top: 4px; font-size: 10.5px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--hint); }
+/* Плитки: сетка на 2 колонки. .wide на всю ширину, без модификатора половина строки, .square квадрат. */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tile { position: relative; overflow: hidden; margin: 0; width: auto; text-align: left; color: var(--text); font-weight: 400; display: flex; align-items: center; gap: 14px; min-height: 92px; padding: 18px; border-radius: 22px; border: 1px solid var(--line);
+  background: linear-gradient(112deg, rgba(255,255,255,.05) 0%, rgba(255,255,255,.012) 22%, transparent 46%, transparent 74%, rgba(197,160,89,.035) 100%), linear-gradient(180deg, rgba(255,255,255,.038), rgba(255,255,255,.008)), rgba(255,255,255,.026);
+  box-shadow: 0 18px 44px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.08); transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .5s cubic-bezier(.16,.9,.2,1), border-color .25s, box-shadow .25s; will-change: transform; touch-action: pan-y; }
+.tile.wide { grid-column: span 2; }
+.tile.square { aspect-ratio: 1; flex-direction: column; align-items: flex-start; justify-content: flex-end; }
+.tile.lit { transition: transform .08s linear, border-color .25s, box-shadow .25s; border-color: rgba(197,160,89,.28); box-shadow: 0 24px 60px rgba(0,0,0,.42), 0 0 36px rgba(197,160,89,.07), inset 0 1px 0 rgba(255,255,255,.12); }
+.tile .sheen { position: absolute; left: 0; top: 0; width: 230px; height: 230px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.20) 0%, rgba(243,220,165,.12) 30%, transparent 68%); filter: blur(11px); opacity: 0; pointer-events: none; transform: translate3d(-115px, -115px, 0); transition: opacity .25s ease; mix-blend-mode: screen; }
+.tile.lit .sheen { opacity: .7; }
+.tile .ti { font-size: 30px; line-height: 1; flex-shrink: 0; filter: drop-shadow(0 6px 10px rgba(0,0,0,.35)); }
+.tile .tt { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.tile b { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+.tile em { font-style: normal; font-size: 12.5px; line-height: 1.35; color: var(--hint); }
+.tile .arr { font-size: 26px; color: var(--accent); opacity: .8; flex-shrink: 0; }
+.tile .badge { flex-shrink: 0; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--hint); border: 1px solid var(--line); border-radius: 12px; padding: 3px 9px; }
+.tile.soon { opacity: .5; }
+.tile.soon .arr { display: none; }
+#vHome .rowhead { margin-top: 18px; }
+@media (prefers-reduced-motion: reduce) { .tile, .logo { transition: none; transform: none; } .tile .sheen { display: none; } }

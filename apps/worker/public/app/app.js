@@ -501,14 +501,14 @@ async function loadMe() {
   try {
     const me = await api("/me");
     state.left = me.quota.unlimited ? Infinity : me.quota.total;
-    $("adminLink").classList.toggle("hidden", !me.isAdmin);
+    state.isAdmin = Boolean(me.isAdmin);
     state.textReels = Boolean(me.textReels);
     $("tileText").classList.toggle("soon", !me.textReels);
-    $("tileText").querySelector(".tsub").textContent = me.textReels ? "озвучка и картинка · проба" : "озвучка и картинка · скоро";
+    $("tileText").querySelector(".tsub").textContent = me.textReels ? "Озвучим ваш текст или возьмём готовое аудио · проба" : "Озвучим ваш текст или возьмём готовое аудио · скоро";
     $("brollFx").classList.toggle("hidden", !me.broll);
     $("voiceBox").classList.toggle("hidden", !me.voices);
     if (!me.voices) { $("voice").value = "none"; syncVoice(); }
-    $("quota").textContent = me.quota.unlimited ? "Доступно роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;
+    $("quota").textContent = me.quota.unlimited ? "Роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;
     $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "🎬 Собрать ролик";
     $("go").classList.toggle("muted-btn", state.left === 0);
   } catch (e) { $("quota").textContent = e.message; }
@@ -564,6 +564,7 @@ function bindViews() {
   for (const b of document.querySelectorAll("[data-back]")) b.onclick = onBack;
   $("allProjects").onclick = () => showView("vProjects");
   for (const t of document.querySelectorAll(".tile")) t.onclick = () => openTile(t.dataset.go);
+  bindHome();
   tg?.BackButton?.onClick(onBack);
 }
 
@@ -582,6 +583,99 @@ function openTile(go) {
   }
   if (go === "text" && state.textReels) return void (location.href = "/app/text/");
   toast("Этот сценарий скоро появится. Мы сообщим в боте.");
+}
+
+// ---------- Главная: кабинет, логотип, живые плитки (по референсу Firdaws Studio) ----------
+const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+function renderMe() {
+  const u = tg?.initDataUnsafe?.user;
+  const name = u ? [u.first_name, u.last_name].filter(Boolean).join(" ") : "Гость";
+  $("meName").textContent = name || "Гость";
+  $("meId").textContent = u?.id ? String(u.id) : "—";
+  $("meUser").textContent = u?.username ? `@${u.username}` : "";
+  const ava = $("ava");
+  ava.textContent = (name || "TG").split(/\s+/).map((w) => w[0] || "").join("").slice(0, 2).toUpperCase() || "TG";
+  if (u?.photo_url && /^https:\/\//.test(u.photo_url)) {
+    const img = new Image();
+    img.onload = () => { ava.textContent = ""; ava.style.backgroundImage = `url("${u.photo_url.replace(/"/g, "%22")}")`; };
+    img.src = u.photo_url;
+  }
+  $("me").onclick = () => { $("meCard").classList.toggle("hidden"); tg?.HapticFeedback?.selectionChanged?.(); };
+}
+
+/** Логотип «прокручивает» шрифты, как барабан, и садится на основной. */
+const LOGO_FONTS = ['"Playfair Display", serif', '"Oswald", sans-serif', '"Comfortaa", sans-serif', '"Marck Script", cursive', '"Yeseva One", serif', '"Cormorant Garamond", serif', ""];
+function playLogoIntro() {
+  if (reduceMotion) return;
+  const logo = $("logo");
+  const delays = [70, 85, 100, 120, 145, 175, 220];
+  let t = 0;
+  LOGO_FONTS.forEach((f, i) => {
+    t += delays[i];
+    setTimeout(() => {
+      logo.classList.add("switching");
+      logo.style.fontFamily = f;
+      setTimeout(() => logo.classList.remove("switching"), 60);
+      if (i === LOGO_FONTS.length - 1) tg?.HapticFeedback?.impactOccurred?.("light");
+    }, t);
+  });
+}
+
+/** Секретный вход в админку: 10 быстрых касаний логотипа (каждое не позже секунды после прошлого). Только для админов. */
+const LOGO_TAP_TARGET = 10;
+const LOGO_TAP_WINDOW_MS = 1000;
+let logoTaps = 0;
+let logoTimer = 0;
+function onLogoTap() {
+  logoTaps++;
+  clearTimeout(logoTimer);
+  logoTimer = setTimeout(() => { logoTaps = 0; }, LOGO_TAP_WINDOW_MS);
+  if (logoTaps < LOGO_TAP_TARGET) return;
+  logoTaps = 0;
+  if (!state.isAdmin) return;
+  tg?.HapticFeedback?.notificationOccurred?.("success");
+  location.href = "/admin/";
+}
+
+/** Плитка ловит свет под пальцем или мышью, чуть наклоняется и пружинит обратно. */
+function bindTileLight(tile) {
+  const sheen = tile.querySelector(".sheen");
+  const move = (e) => {
+    const r = tile.getBoundingClientRect();
+    const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
+    const y = Math.min(Math.max(e.clientY - r.top, 0), r.height);
+    if (sheen) sheen.style.transform = `translate3d(${x - 115}px, ${y - 115}px, 0)`;
+    tile.classList.add("lit");
+    if (!reduceMotion) {
+      tile.style.setProperty("--ry", `${((x / r.width) - 0.5) * 6}deg`);
+      tile.style.setProperty("--rx", `${(0.5 - (y / r.height)) * 8}deg`);
+    }
+    document.body.style.setProperty("--light-x", `${((e.clientX / innerWidth) * 100).toFixed(1)}%`);
+    document.body.style.setProperty("--light-y", `${((e.clientY / innerHeight) * 100).toFixed(1)}%`);
+  };
+  const leave = () => {
+    tile.classList.remove("lit");
+    tile.style.setProperty("--rx", "0deg");
+    tile.style.setProperty("--ry", "0deg");
+  };
+  tile.addEventListener("pointermove", move);
+  tile.addEventListener("pointerdown", move);
+  tile.addEventListener("pointerleave", leave);
+  tile.addEventListener("pointerup", leave);
+  tile.addEventListener("pointercancel", leave);
+}
+
+function bindHome() {
+  renderMe();
+  for (const t of document.querySelectorAll(".tile")) bindTileLight(t);
+  $("logo").addEventListener("click", onLogoTap);
+  try {
+    tg?.setHeaderColor?.("#0f1013");
+    tg?.setBackgroundColor?.("#0a0a0c");
+    tg?.setBottomBarColor?.("#121316");
+  } catch { /* старый Telegram не умеет менять цвета */ }
+  setTimeout(playLogoIntro, 600);
 }
 
 // ---------- Мои проекты ----------
