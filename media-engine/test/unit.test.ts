@@ -231,3 +231,30 @@ test("ass: translation place and a see-through plate", () => {
   const box = buildAss(words, parseBrandbook({ subtitles: { fx: { box: true, boxColor: "#102030", boxOpacity: 0.5 } } }));
   assert.match(box, /^Style: Sub,[^,]+,\d+,[^,]+,[^,]+,&HFF000000,&H80302010,(?:[^,]+,){8}4,17,0,/m);
 });
+
+test("ass: text moved across the frame, height, vertical slant and 3D turn", () => {
+  const b = parseBrandbook({ subtitles: { positionX: 0.3, wordsOnScreen: 1, popActiveWord: true, fx: { scaleX: 90, scaleY: 120, skewY: 10, turn: -30 } } });
+  const ass = buildAss([{ w: "раз", start: 0, end: 0.4 }], b);
+  // centre at 324 px: equal room on both sides of it (324 - 80 = 244), the rest is the right margin
+  assert.match(ass, /^Style: Sub,Montserrat ExtraBold,76,(?:[^,]+,){8}90,120,0,0,1,6,3,2,80,512,\d+,-1$/m);
+  assert.match(ass, /\\fay0\.176\\org\(324,\d+\)\\fry-30/);
+  // the active word grows from its own width and height
+  assert.match(ass, /\\fscx101\\fscy134/);
+  // the middle stays as before
+  assert.match(buildAss([{ w: "раз", start: 0, end: 0.4 }], parseBrandbook({})), /^Style: Sub,(?:[^,]+,){18}80,80,/m);
+});
+
+test("ass: entrance of a word group plays on its first line only", () => {
+  const words = [{ w: "раз", start: 0, end: 0.4 }, { w: "два", start: 0.4, end: 0.8 }];
+  const zoom = buildAss(words, parseBrandbook({ subtitles: { anim: "zoom", wordsOnScreen: 2 } }));
+  const subs = zoom.split("\n").filter((l) => l.includes(",Sub,"));
+  assert.equal(subs.length, 2);
+  assert.match(subs[0]!, /\\fscx60\\fscy60\\t\(0,180,\\fscx100\\fscy100\)/);
+  // a growing entrance replaces the pop of the first word, and words after the reset keep moving
+  assert.doesNotMatch(subs[0]!, /\\fscx112/);
+  assert.match(subs[0]!, /\{\\r\\fscx60\\fscy60\\t\(0,180,\\fscx100\\fscy100\)\}/);
+  assert.doesNotMatch(subs[1]!, /\\t\(/);
+  const fade = buildAss(words, parseBrandbook({ subtitles: { anim: "fade" } }));
+  assert.match(fade, /,Sub,,0,0,0,,\{\\fad\(160,0\)\}/);
+  assert.doesNotMatch(buildAss(words, parseBrandbook({})), /\\fad|\\t\(/);
+});

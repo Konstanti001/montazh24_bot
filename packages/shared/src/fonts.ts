@@ -95,17 +95,27 @@ export const TextFxSchema = z.object({
   boxOpacity: z.number().min(0.1).max(1).default(1),
   /** Italic-like slant, degrees; positive leans right. */
   slant: z.number().min(-25).max(25).default(0),
+  /** Vertical slant (fay), degrees; positive lowers the right side. */
+  skewY: z.number().min(-25).max(25).default(0),
   /** Rotation, degrees; positive turns clockwise (as in CSS). */
-  rotate: z.number().min(-20).max(20).default(0),
-  /** 3D tilt back, degrees. */
-  tilt: z.number().min(0).max(50).default(0),
+  rotate: z.number().min(-45).max(45).default(0),
+  /** 3D tilt (frx), degrees; positive leans the top back. */
+  tilt: z.number().min(-50).max(50).default(0),
+  /** 3D turn left/right (fry), degrees. */
+  turn: z.number().min(-60).max(60).default(0),
   /** Extra space between letters, pixels. */
   spacing: z.number().min(-4).max(20).default(0),
   /** Letter width, percent. */
   scaleX: z.number().int().min(60).max(150).default(100),
+  /** Letter height, percent. */
+  scaleY: z.number().int().min(60).max(150).default(100),
 });
 export type TextFx = z.infer<typeof TextFxSchema>;
 export const NEUTRAL_FX: TextFx = TextFxSchema.parse({});
+
+/** How a new group of words appears on screen. */
+export const TEXT_ANIMS = ["none", "fade", "zoom", "bounce", "blur"] as const;
+export type TextAnim = (typeof TEXT_ANIMS)[number];
 
 export const TRANSLATION_PLACES = ["below", "above", "top", "center", "bottom"] as const;
 /** Height of the translation line (baseline, 0 = top) for the places of its own. */
@@ -140,6 +150,8 @@ export const TextStyleSchema = z.object({
   mainLang: z.enum(["ru", "en", "ar"]).default("ru"),
   /** Where the main line sits: its baseline, 0 = top, 1 = bottom. */
   positionY: z.number().min(0.1).max(0.95).default(0.72),
+  /** Where the middle of the text sits across the frame: 0 = left edge, 1 = right edge. */
+  positionX: z.number().min(0.1).max(0.9).default(0.5),
   font: FontIdSchema.default("Montserrat ExtraBold"),
   /** For Arabic words when the main font has no Arabic letters (Arabic speech, ayat inside Russian text). */
   arabicFont: FontIdSchema.default("Amiri Bold"),
@@ -151,6 +163,8 @@ export const TextStyleSchema = z.object({
   shadow: z.boolean().default(true),
   uppercase: z.boolean().default(true),
   popActiveWord: z.boolean().default(true),
+  /** How each new group of words appears. */
+  anim: z.enum(TEXT_ANIMS).default("none"),
   fx: TextFxSchema.default(NEUTRAL_FX),
   translation: TranslationStyleSchema.default(TranslationStyleSchema.parse({})),
 });
@@ -170,7 +184,7 @@ export function parseTextStyle(input: unknown): TextStyle | null {
   return r.success ? r.data : null;
 }
 
-type Look = Partial<Omit<TextStyle, "fx" | "translation" | "styleId" | "mainLang" | "positionY">> & { fx?: Partial<TextFx>; translation?: Partial<Omit<TranslationStyle, "fx" | "place">> & { fx?: Partial<TextFx> } };
+type Look = Partial<Omit<TextStyle, "fx" | "translation" | "styleId" | "mainLang" | "positionY" | "positionX">> & { fx?: Partial<TextFx>; translation?: Partial<Omit<TranslationStyle, "fx" | "place">> & { fx?: Partial<TextFx> } };
 export interface SubtitleLook {
   id: string;
   title: string;
@@ -228,13 +242,13 @@ export const ALL_LOOKS: SubtitleLook[] = [...SUBTITLE_LOOKS.map((l) => ({ group:
  * A ready-made look as a full text style. For an Arabic main language the main line takes the look's
  * Arabic font. Where the text sits stays as the user had it (`keep`).
  */
-export function lookStyle(id: string, lang: "ru" | "en" | "ar" = "ru", keep?: Pick<TextStyle, "positionY"> & { place?: TranslationStyle["place"] }): TextStyle | null {
+export function lookStyle(id: string, lang: "ru" | "en" | "ar" = "ru", keep?: Pick<TextStyle, "positionY"> & { positionX?: number; place?: TranslationStyle["place"] }): TextStyle | null {
   const l = ALL_LOOKS.find((x) => x.id === id);
   if (!l) return null;
   const base = TextStyleSchema.parse({});
   const font = lang === "ar" && l.look.arabicFont && !fontInfo(l.look.font ?? base.font).scripts.includes("ar") ? l.look.arabicFont : l.look.font;
   return TextStyleSchema.parse({ ...base, ...l.look, ...(font ? { font } : {}), styleId: l.id, mainLang: lang,
-    positionY: keep?.positionY ?? base.positionY,
+    positionY: keep?.positionY ?? base.positionY, positionX: keep?.positionX ?? base.positionX,
     fx: { ...NEUTRAL_FX, ...l.look.fx },
     translation: { ...base.translation, ...l.look.translation, fx: { ...NEUTRAL_FX, ...l.look.translation?.fx }, place: keep?.place ?? base.translation.place } });
 }

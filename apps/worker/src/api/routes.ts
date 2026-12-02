@@ -12,7 +12,7 @@ import { deleteProject, getProject, listProjects, ProjectError, renameProject } 
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 import { textReelsEnabled } from "../lib/textreels.ts";
-import { addMyLook, deleteMyLook, getTextStyle, listMyLooks, saveTextStyle, withTextStyle } from "../lib/textstyle.ts";
+import { addMyLook, deleteMyLook, getTextStyle, listMyLooks, saveTextStyle, updateMyLook, withTextStyle } from "../lib/textstyle.ts";
 import { textReels } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -76,6 +76,13 @@ api.post("/text-presets", async (c) => {
   const style = parseTextStyle(body.style);
   if (!style) return c.json({ error: "bad_style" }, 400);
   return c.json(await addMyLook(c.env, c.get("user").id, String(body.name ?? ""), style));
+});
+/** Edit a saved look: rename it and/or put the edited style in it. */
+api.put("/text-presets/:id", async (c) => {
+  const body = await c.req.json<{ name?: string; style?: unknown }>().catch(() => ({}) as { name?: string; style?: unknown });
+  const style = body.style === undefined ? undefined : parseTextStyle(body.style);
+  if (style === null) return c.json({ error: "bad_style" }, 400);
+  return c.json(await updateMyLook(c.env, c.get("user").id, c.req.param("id"), { name: body.name === undefined ? undefined : String(body.name), style }));
 });
 api.delete("/text-presets/:id", async (c) => c.json(await deleteMyLook(c.env, c.get("user").id, c.req.param("id"))));
 

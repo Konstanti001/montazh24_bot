@@ -1,5 +1,5 @@
 // «Текст в Reels» (trial page): a text becomes a voiced Reels or an MP3. Separate from the main app on purpose.
-import { initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "../subsettings.js";
+import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "../subsettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -587,6 +587,7 @@ async function initFontPanel() {
     await initSubStyle(api);
     onSubStyle(syncSubFromStyle);
     syncSubFromStyle();
+    bindStylePicker($("subMy"));
   } catch (e) { if ($("subName")) $("subName").textContent = `Не загрузились шрифты: ${e.message}`; }
 }
 
