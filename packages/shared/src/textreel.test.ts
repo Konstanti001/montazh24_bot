@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateSeconds, findAudioData, parseTextReelSpec, splitSentences, spreadWords, textPieces, wordsFromAlignment } from "./textreel.ts";
+import { estimateSeconds, findAudioData, parseTextReelSpec, splitSentences, spreadWords, textPieces, ttsErrorText, ttsPiece, wordsFromAlignment } from "./textreel.ts";
 
 test("sentences are split and long ones cut at commas", () => {
   assert.deepEqual(splitSentences("Первое. Второе! Третье?\nЧетвёртое"), ["Первое.", "Второе!", "Третье?", "Четвёртое"]);
@@ -50,4 +50,29 @@ test("audio is found anywhere in a Gemini reply", () => {
   const data = "A".repeat(200);
   assert.equal(findAudioData({ steps: [{ content: [{ type: "text", text: "hi" }, { mime_type: "audio/wav", data }] }] }), data);
   assert.equal(findAudioData({ outputs: [{ text: "x".repeat(300) }] }), null);
+});
+
+test("Gemini: when the first way fails, the second way is used and raw PCM becomes WAV", async () => {
+  const real = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    calls.push(String(url));
+    if (String(url).includes("/interactions")) return new Response("busy", { status: 503 });
+    const pcm = btoa(String.fromCharCode(...new Uint8Array(400)));
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/L16;codec=pcm;rate=24000", data: pcm } }] } }] }));
+  }) as typeof fetch;
+  try {
+    const out = await ttsPiece("gemini", "Kore", "Привет", { style: "calm", speed: 1, elevenModel: "eleven_multilingual_v2", arabic: false, keys: { gemini: "k" } });
+    assert.equal(calls.length, 2);
+    assert.match(calls[1]!, /:generateContent$/);
+    assert.equal(out.format, "wav");
+    assert.equal(new TextDecoder().decode(out.audio.slice(0, 4)), "RIFF");
+    assert.equal(out.audio.length, 444);
+  } finally { globalThis.fetch = real; }
+});
+
+test("a timeout is explained in Russian with the service name", () => {
+  const e = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  assert.match(ttsErrorText("gemini", e), /Gemini не ответил вовремя/);
+  assert.equal(ttsErrorText("openai", new Error("OpenAI TTS 401: bad key")), "OpenAI TTS 401: bad key");
 });

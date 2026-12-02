@@ -2,7 +2,7 @@ import { listMusic, useTrack } from "../lib/music.ts";
 import { Hono } from "hono";
 import {
   ELEVEN_MODELS, estimateSeconds, FREE_MP3_SEC, FREE_REEL_SEC, getPreset, MAX_MP3_SEC, parseBrandbook, parseTextReelSpec, patchBrandbook, PHOTO_MOTIONS,
-  READING_STYLES, REEL_SECONDS, SHOT_TRANSITIONS, STOCK_THEMES, ttsPiece, VoiceRefSchema, type Brandbook, type TextReelSpec, type TextStyle,
+  READING_STYLES, REEL_SECONDS, SHOT_TRANSITIONS, STOCK_THEMES, ttsErrorText, ttsPiece, VoiceRefSchema, type Brandbook, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
@@ -96,7 +96,7 @@ textReels.post("/preview", async (c) => {
       await c.env.BUCKET.put(key, out.audio, { httpMetadata: { contentType: out.format === "wav" ? "audio/wav" : "audio/mpeg" } });
     } catch (e) {
       console.error("preview failed", e);
-      return c.json({ error: "preview_failed", detail: String((e as Error).message ?? e).slice(0, 200) }, 502);
+      return c.json({ error: "preview_failed", detail: ttsErrorText(provider, e).slice(0, 200) }, 502);
     }
   }
   return c.json({ url: await presign(c.env, key, "GET", 3600) });

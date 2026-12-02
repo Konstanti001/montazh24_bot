@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
   type Brandbook, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type TtsKeys, type VoiceRef, type Word,
+  ttsErrorText,
 } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
@@ -72,7 +73,7 @@ export async function voiceText(dir: string, spec: TextReelSpec, own: Record<str
           await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
         }
       }
-      if (lastErr) throw lastErr;
+      if (lastErr) throw new Error(ttsErrorText(v.provider, lastErr));
     }
   };
   await Promise.all(Array.from({ length: Math.min(TTS_CONCURRENCY, pieces.length) }, worker));
