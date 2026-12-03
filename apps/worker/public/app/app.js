@@ -514,6 +514,9 @@ async function loadMe() {
     $("tileText").classList.toggle("soon", !me.textReels);
     $("tileText").querySelector(".tsub").textContent = me.textReels ? "Озвучим ваш текст или возьмём готовое аудио · проба" : "Озвучим ваш текст или возьмём готовое аудио · скоро";
     $("setVoice").classList.toggle("soon", !me.textReels);
+    state.quran = Boolean(me.quran);
+    $("tileQuran").classList.toggle("soon", !me.quran);
+    $("quranBadge").textContent = me.quran ? "Проба" : "Скоро";
     if (!me.textReels) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
     $("brollFx").classList.toggle("hidden", !me.broll);
     // Both stock keys set: the user can compare Pixabay and Pexels. With one key that one is used.
@@ -594,6 +597,7 @@ function openTile(go) {
     return toast("Загрузите видео и выберите язык перевода в «Субтитры с переводом». Озвучку перевода можно включить там же.");
   }
   if (go === "text" && state.textReels) return void (location.href = "/app/text/");
+  if (go === "quran" && state.quran) return void (location.href = "/app/quran/");
   toast("Этот сценарий скоро появится. Мы сообщим в боте.");
 }
 
@@ -691,7 +695,7 @@ function bindHome() {
 }
 
 // ---------- Мои проекты ----------
-const KINDS = { video: { emoji: "🎬", title: "Видео" }, text: { emoji: "📝", title: "Текст" } };
+const KINDS = { video: { emoji: "🎬", title: "Видео" }, text: { emoji: "📝", title: "Текст" }, quran: { emoji: "📖", title: "Коран" } };
 state.projects = [];
 state.pFilter = "all";
 
@@ -845,7 +849,9 @@ function renderProject() {
   const acts = el("div", "pacts");
   const last = p.versions[0];
   const job = (v) => ({ id: v.jobId, project_id: p.id, title: name, source_ok: p.sourceOk ? 1 : 0 });
-  if (p.kind === "text") {
+  if (p.kind === "quran") {
+    acts.append(btn("📖 Собрать новый ролик из Корана", "primary", () => { location.href = "/app/quran/"; }));
+  } else if (p.kind === "text") {
     // The page opens the saved draft, or else the newest version's settings.
     const open = () => { location.href = `/app/text/?project=${encodeURIComponent(p.id)}`; };
     if (p.hasDraft) acts.append(btn(last ? "✏️ Продолжить черновик и собрать" : "✏️ Продолжить черновик", "primary", open));

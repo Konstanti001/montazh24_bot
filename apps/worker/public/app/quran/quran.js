@@ -1,0 +1,292 @@
+// «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
+// The Quran text and translations are shown exactly as the source gives them.
+import { initSubStyle, onSubStyle, openSubSettings, subStyleName } from "../subsettings.js";
+const tg = window.Telegram?.WebApp;
+tg?.ready();
+tg?.expand();
+
+const $ = (id) => document.getElementById(id);
+const initData = tg?.initData ?? "";
+const S = { cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null };
+const STATUS = {
+  queued: "⏳ В очереди…", starting: "🚀 Запускаю…", voicing: "🎧 Собираю чтение…", transcribing: "🎧 Готовлю…",
+  rendering: "🎬 Собираю ролик…", uploading: "📤 Почти готово…", done: "Готово ✅", error: "Ошибка 😔",
+};
+const ERRORS = {
+  not_enabled: "Раздел пока доступен только администратору.",
+  no_quota: "Закончились бесплатные ролики.",
+  source_failed: "Источник текста Корана сейчас не ответил. Попробуйте ещё раз через минуту.",
+  unauthorized: "Откройте страницу из Telegram-бота.",
+};
+
+async function api(path, opts = {}) {
+  const res = await fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...(opts.headers || {}) } });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error === "bad_ranges" && body.detail ? body.detail : ERRORS[body.error] || body.detail || "Что-то пошло не так");
+  return body;
+}
+function toast(msg) { if (tg?.showAlert) tg.showAlert(msg); else alert(msg); }
+function showBusy(text) { $("busyText").textContent = text; $("busy").classList.remove("hidden"); }
+function hideBusy() { $("busy").classList.add("hidden"); }
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const haptic = () => tg?.HapticFeedback?.selectionChanged?.();
+function fmt(sec) { const s = Math.round(sec); return s >= 60 ? `${Math.floor(s / 60)} мин ${s % 60} с` : `${s} с`; }
+
+// ---------- ayah rows ----------
+const maxOf = (surah) => S.cfg.surahs[surah - 1]?.ayahs ?? 1;
+function numSelect(n, value) {
+  const s = el("select");
+  for (let i = 1; i <= n; i++) { const o = el("option", null, String(i)); o.value = String(i); s.append(o); }
+  s.value = String(Math.min(value, n));
+  return s;
+}
+function renderRows() {
+  const box = $("rows"); box.innerHTML = "";
+  S.rows.forEach((r, i) => {
+    const row = el("div", "qrow");
+    const ls = el("label", null, i === 0 ? "Сура" : `Сура (${i + 1})`);
+    const ss = el("select");
+    for (const s of S.cfg.surahs) { const o = el("option", null, `${s.n}. ${s.name} (${s.ayahs})`); o.value = String(s.n); ss.append(o); }
+    ss.value = String(r.surah);
+    ss.onchange = () => { r.surah = Number(ss.value); r.from = 1; r.to = Math.min(maxOf(r.surah), 7); changed(); renderRows(); };
+    ls.append(ss);
+    const lf = el("label", null, "От"); const fs = numSelect(maxOf(r.surah), r.from); lf.append(fs);
+    const lt = el("label", null, "До"); const ts = numSelect(maxOf(r.surah), r.to); lt.append(ts);
+    fs.onchange = () => { r.from = Number(fs.value); if (r.to < r.from) { r.to = r.from; ts.value = fs.value; } changed(); };
+    ts.onchange = () => { r.to = Number(ts.value); if (r.from > r.to) { r.from = r.to; fs.value = ts.value; } changed(); };
+    const x = el("button", "x", "✕"); x.type = "button"; x.title = "Убрать";
+    x.disabled = S.rows.length === 1;
+    x.onclick = () => { S.rows.splice(i, 1); changed(); renderRows(); };
+    row.append(ls, lf, lt, x);
+    box.append(row);
+  });
+}
+const count = () => S.rows.reduce((s, r) => s + (r.to - r.from + 1), 0);
+function changed() {
+  haptic();
+  S.ayahs = null;
+  $("ayahs").classList.add("hidden");
+  $("tafsirText").classList.add("hidden");
+  const n = count();
+  const over = n > S.cfg.maxAyahs;
+  $("count").innerHTML = "";
+  $("count").append(`Выбрано аятов: ${n}`);
+  if (over) $("count").append(el("div", "warn", `Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`));
+  fillTafsirAyahs();
+  summary();
+}
+function ranges() { return S.rows.map((r) => ({ surah: r.surah, from: r.from, to: r.to })); }
+
+// ---------- text, audio, tafsir ----------
+async function loadAyahs() {
+  if (S.ayahs) return S.ayahs;
+  const r = await api("/quran/ayahs", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: $("translation").value, basmala: $("basmala").checked }) });
+  S.ayahs = r.ayahs; S.estSec = r.estSec;
+  summary();
+  return S.ayahs;
+}
+async function showAyahs() {
+  showBusy("Загружаю аяты…");
+  try {
+    const list = await loadAyahs();
+    const box = $("ayahs"); box.innerHTML = "";
+    for (const a of list) {
+      const card = el("div", "qayah");
+      card.append(el("div", "k", a.key), el("div", "ar", a.ar));
+      if (a.tr) card.append(el("div", "tr", a.tr));
+      box.append(card);
+    }
+    box.classList.remove("hidden");
+  } catch (e) { toast(e.message); } finally { hideBusy(); }
+}
+function globalAyah(surah, ayah) {
+  let n = 0;
+  for (let i = 0; i < surah - 1; i++) n += S.cfg.surahs[i].ayahs;
+  return n + ayah;
+}
+function listen() {
+  const r = S.rows[0];
+  const n = globalAyah(r.surah, r.from);
+  const p = $("player");
+  const rates = [128, 64, 192, 48, 32];
+  let k = 0;
+  const tryNext = () => {
+    if (k >= rates.length) return toast("Не получилось загрузить чтение.");
+    p.src = `https://cdn.islamic.network/quran/audio/${rates[k++]}/${$("reciter").value}/${n}.mp3`;
+    p.play().catch(() => {});
+  };
+  p.onerror = tryNext;
+  p.classList.remove("hidden");
+  tryNext();
+}
+function fillTafsirAyahs() {
+  const s = $("tafsirAyah"); s.innerHTML = "";
+  for (const r of S.rows) for (let a = r.from; a <= r.to && s.options.length < 60; a++) {
+    const o = el("option", null, `${r.surah}:${a}`); o.value = `${r.surah}:${a}`; s.append(o);
+  }
+}
+async function showTafsir() {
+  const slug = $("tafsir").value, key = $("tafsirAyah").value;
+  if (!key) return;
+  showBusy("Загружаю тафсир…");
+  try {
+    const t = await api(`/quran/tafsir?slug=${encodeURIComponent(slug)}&key=${encodeURIComponent(key)}`);
+    const box = $("tafsirText");
+    box.className = `qtafsir${t.lang === "ar" ? " ar" : ""}`;
+    box.textContent = t.text || "К этому аяту в этом тафсире нет отдельного текста (он может быть объяснён вместе с соседними аятами).";
+  } catch (e) { toast(e.message); } finally { hideBusy(); }
+}
+
+// ---------- the rest of the form ----------
+function seg(id, onPick) {
+  $(id).querySelectorAll("button").forEach((b) => (b.onclick = () => {
+    $(id).querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    haptic(); onPick(b.dataset.v);
+  }));
+}
+function fillSelect(id, items, value) {
+  const s = $(id); s.innerHTML = "";
+  for (const it of items) { const o = el("option", null, it.title); o.value = it.id; s.append(o); }
+  if (value) s.value = value;
+}
+function renderThemes() {
+  const box = $("themes"); box.innerHTML = "";
+  for (const t of S.cfg.themes) {
+    const b = el("button", S.themes.has(t.id) ? "on" : "", t.title); b.type = "button";
+    b.onclick = () => { S.themes.has(t.id) ? S.themes.delete(t.id) : S.themes.add(t.id); haptic(); renderThemes(); };
+    box.append(b);
+  }
+}
+function pickFormat(f) {
+  S.format = f;
+  document.querySelectorAll("#formats button").forEach((b) => b.classList.toggle("selected", b.dataset.f === f));
+}
+function syncOpts() {
+  document.querySelectorAll(".opts[data-for]").forEach((o) => o.classList.toggle("hidden", !$(o.dataset.for).checked));
+}
+function setOutput(v) {
+  S.output = v;
+  $("visualSec").classList.toggle("hidden", v === "mp3");
+  $("looksSec").classList.toggle("hidden", v === "mp3");
+  summary();
+}
+function summary() {
+  if (!S.cfg) return;
+  const rec = S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title ?? "";
+  const tr = S.cfg.translations.find((t) => t.id === $("translation").value);
+  const bits = [`${count()} ${count() === 1 ? "аят" : "аятов"}`, rec, tr && tr.id !== "none" ? `перевод: ${tr.title}` : "без перевода", S.output === "mp3" ? "MP3" : `Reels ${S.format}`];
+  if (S.estSec) bits.push(`≈ ${fmt(S.estSec)}`);
+  $("summary").textContent = bits.join(" · ");
+}
+function fillLooks() {
+  const looks = S.cfg.looks || [];
+  const items = [{ id: "", title: "Мой обычный стиль" }, ...looks.map((l) => ({ id: l.id, title: `⭐ ${l.name}` }))];
+  const quranLook = looks.find((l) => /коран|quran|قرآن/i.test(l.name));
+  fillSelect("look", items, quranLook?.id ?? "");
+}
+
+async function go() {
+  if (count() > S.cfg.maxAyahs) return toast(`Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`);
+  $("go").disabled = true;
+  try {
+    const r = await api("/quran/render", { method: "POST", body: JSON.stringify({
+      ranges: ranges(), translation: $("translation").value, basmala: $("basmala").checked, reciter: $("reciter").value,
+      output: S.output, title: $("name").value.trim() || undefined, format: S.format,
+      visuals: { stock: $("stock").checked && S.cfg.stock, themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, transition: $("transition").value, shotSec: Number($("shot").value) },
+      color: $("color").value, titleText: $("titleText").value, useLogo: $("useLogo").checked, lookId: $("look").value || undefined,
+      subtitles: { enabled: $("subsOn").checked, positionY: Number($("subPlace").value) },
+    }) });
+    tg?.HapticFeedback?.notificationOccurred?.("success");
+    $("result").classList.add("hidden");
+    $("progress").classList.remove("hidden");
+    poll(r.jobId);
+  } catch (e) { toast(e.message); $("go").disabled = false; }
+}
+function poll(jobId) {
+  clearInterval(S.polling);
+  const tick = async () => {
+    try {
+      const j = await api(`/jobs/${jobId}`);
+      $("status").textContent = STATUS[j.status] || j.status;
+      const order = ["queued", "starting", "rendering", "uploading", "done"];
+      const k = Math.max(0, order.indexOf(j.status));
+      $("bar").style.width = `${Math.round(((k + 1) / order.length) * 100)}%`;
+      $("bar").className = j.status === "done" ? "st-done" : j.status === "error" ? "st-error" : "st-work";
+      if (j.status === "done" || j.status === "error") {
+        clearInterval(S.polling); $("go").disabled = false;
+        if (j.status === "done" && j.downloadUrl) showResult(j.downloadUrl, S.output);
+      }
+    } catch {}
+  };
+  tick(); S.polling = setInterval(tick, 3000);
+}
+function showResult(url, output) {
+  $("result").classList.remove("hidden");
+  const isMp3 = output === "mp3";
+  $("resVideo").classList.toggle("hidden", isMp3);
+  $("resAudio").classList.toggle("hidden", !isMp3);
+  (isMp3 ? $("resAudio") : $("resVideo")).src = url;
+  $("download").href = url;
+  $("download").onclick = (e) => { if (tg?.openLink) { e.preventDefault(); tg.openLink(url); } };
+}
+
+async function init() {
+  try {
+    S.cfg = await api("/quran/config");
+  } catch (e) {
+    document.querySelector("main").innerHTML = "";
+    document.querySelector("main").append(el("p", null, e.message), Object.assign(el("a", "back", "← На главную"), { href: "/app/" }));
+    return;
+  }
+  // A shared link like /app/quran/?s=2&a=255-257 opens with those ayahs.
+  const q = new URLSearchParams(location.search);
+  const s = Number(q.get("s"));
+  if (s >= 1 && s <= 114) {
+    const [a, b] = String(q.get("a") || "1").split("-").map(Number);
+    const from = Math.min(Math.max(1, a || 1), maxOf(s));
+    S.rows = [{ surah: s, from, to: Math.min(Math.max(from, b || from), maxOf(s)) }];
+  }
+  fillSelect("reciter", S.cfg.reciters, "ar.alafasy");
+  fillSelect("translation", S.cfg.translations, "ru.kuliev");
+  fillSelect("tafsir", S.cfg.tafsirs.map((t) => ({ id: t.id, title: `${t.title}${t.lang === "ar" ? " · араб." : ""}` })), S.cfg.tafsirs[0]?.id);
+  fillSelect("transition", S.cfg.transitions, "fade");
+  fillLooks();
+  $("stockFx").classList.toggle("hidden", !S.cfg.stock);
+  $("noStock").classList.toggle("hidden", S.cfg.stock);
+  $("adminSec").classList.toggle("hidden", !S.cfg.isAdmin);
+  renderRows(); renderThemes(); pickFormat("9:16"); changed();
+
+  $("addRow").onclick = () => {
+    if (S.rows.length >= 6) return toast("Можно до 6 фрагментов.");
+    const last = S.rows[S.rows.length - 1];
+    const next = last.to < maxOf(last.surah) ? { surah: last.surah, from: last.to + 1, to: last.to + 1 } : { surah: Math.min(114, last.surah + 1), from: 1, to: 1 };
+    S.rows.push(next); changed(); renderRows();
+  };
+  $("basmala").onchange = changed;
+  $("translation").onchange = () => { S.ayahs = null; $("ayahs").classList.add("hidden"); summary(); };
+  $("reciter").onchange = () => { $("player").pause(); $("player").classList.add("hidden"); summary(); };
+  $("listen").onclick = listen;
+  $("showAyahs").onclick = showAyahs;
+  $("showTafsir").onclick = showTafsir;
+  seg("outSeg", setOutput);
+  document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
+  document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
+  $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
+  $("go").onclick = go;
+  $("qfCheck").onclick = async () => {
+    $("qfResult").textContent = "Проверяю…";
+    try { const r = await api("/quran/qf-check"); $("qfResult").textContent = `${r.ok ? "✅ Ключ работает" : "❌ Не работает"}: ${r.detail}`; }
+    catch (e) { $("qfResult").textContent = e.message; }
+  };
+  syncOpts();
+
+  // Fonts and look: the same editor as everywhere; a saved look named «Коран» is picked above.
+  $("subLink").onclick = () => openSubSettings({ tab: "fonts", translationLang: () => "ru" });
+  try {
+    await initSubStyle(api);
+    const sync = () => { $("subName").textContent = subStyleName(); };
+    onSubStyle(sync); sync();
+  } catch (e) { $("subName").textContent = `Не загрузились шрифты: ${e.message}`; }
+}
+
+init();

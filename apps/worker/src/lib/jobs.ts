@@ -1,5 +1,6 @@
 import { getContainer } from "@cloudflare/containers";
 import { cleanTimeline, defaultTarget, guessLang, MOTION_EDITS, phraseRanges, QUICK_EDITS, frameSize, parseBrandbook, timelineFits, type MotionTimeline, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word, isStockUrl, resolveStockSource } from "@montazher/shared";
+import { quranCaption } from "./quran.ts";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
@@ -337,7 +338,7 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
     const obj = (job.output_bytes ?? 0) < TG_UPLOAD_LIMIT ? await env.BUCKET.get(job.output_key) : null;
     const project = await env.DB.prepare(`SELECT title FROM projects WHERE id = ?`).bind(job.project_id).first<{ title: string | null }>();
     if (obj) {
-      await tg.sendAudio(job.chat_id, new Blob([await obj.arrayBuffer()], { type: "audio/mpeg" }), "🎧 Озвучка готова.", { title: project?.title ?? "Озвучка", performer: "ИИ-монтажёр", duration: job.duration_sec ?? undefined });
+      await tg.sendAudio(job.chat_id, new Blob([await obj.arrayBuffer()], { type: "audio/mpeg" }), quranCaption(job) ?? "🎧 Озвучка готова.", { title: project?.title ?? "Озвучка", performer: "ИИ-монтажёр", duration: job.duration_sec ?? undefined });
     } else {
       const url = await presign(env, job.output_key, "GET", 7 * 24 * 3600);
       await tg.sendMessage(job.chat_id, `🎧 Озвучка готова. Файл больше 50 МБ, вот ссылка (7 дней):\n<a href="${escapeHtml(url)}">Скачать MP3</a>`);
@@ -345,11 +346,13 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
     return;
   }
   const brandbook = parseBrandbook(JSON.parse(job.brandbook));
+  const quran = quranCaption(job);
   const withMotion = brandbook.motion.enabled && Boolean(jobTimeline(job.motion)?.scenes.length);
-  const caption = withMotion
+  const caption = quran ?? (withMotion
     ? "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами, например: «поменяй цифру на графике на 150% и сделай фон синим»."
-    : "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами.";
-  const keyboard = quickEditKeyboard(job.id, withMotion);
+    : "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами.");
+  // A Quran reel is changed on its page (the quick edits would rebuild it without the translation line).
+  const keyboard = quran ? undefined : quickEditKeyboard(job.id, withMotion);
   const obj = (job.output_bytes ?? 0) < TG_UPLOAD_LIMIT ? await env.BUCKET.get(job.output_key) : null;
   if (obj) {
     const blob = new Blob([await obj.arrayBuffer()], { type: "video/mp4" });
@@ -360,3 +363,4 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
     await tg.sendMessage(job.chat_id, `${caption}\n\nФайл больше 50 МБ, поэтому вот ссылка (действует 7 дней):\n<a href="${escapeHtml(url)}">Скачать ролик</a>`, keyboard);
   }
 }
+

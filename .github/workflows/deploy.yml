@@ -55,6 +55,9 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_TTS_MODEL: ${{ secrets.GEMINI_TTS_MODEL }}
           TEXT_REELS: ${{ secrets.TEXT_REELS }}
+          QURAN_REELS: ${{ secrets.QURAN_REELS }}
+          QF_CLIENT_ID: ${{ secrets.QF_CLIENT_ID }}
+          QF_CLIENT_SECRET: ${{ secrets.QF_CLIENT_SECRET }}
       # Every successful deploy gets a tag, so the "Rollback" workflow can go back one or more steps.
       - name: Tag this deploy
         run: |

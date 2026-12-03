@@ -9,6 +9,7 @@ import { editWithMotion } from "../lib/ai-director.ts";
 import { keys } from "../lib/r2.ts";
 import { addTrack, musicName } from "../lib/music.ts";
 import { escapeHtml, Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "../lib/telegram.ts";
+import { quranEnabled } from "../lib/quran.ts";
 import { addVoiceSample, finishClone, recordingVoice, textReelsEnabled } from "../lib/textreels.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
@@ -57,6 +58,10 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
   }
   if (msg.text?.startsWith("/admin") && isAdmin(env, user.id)) {
     await tg.sendMessage(msg.chat.id, "Админка: статистика, пользователи и ошибки.", [[{ text: "📊 Открыть админку", web_app: { url: `${env.PUBLIC_URL}/admin/` } }]]);
+    return;
+  }
+  if (msg.text?.startsWith("/quran") && quranEnabled(env, user.id)) {
+    await tg.sendMessage(msg.chat.id, "📖 <b>Коран → Reels</b> (проба): аяты, чтец, перевод смыслов и тафсир.", [[{ text: "📖 Открыть «Коран → Reels»", web_app: { url: `${env.PUBLIC_URL}/app/quran/` } }]]);
     return;
   }
   if (msg.text?.startsWith("/text") && textReelsEnabled(env, user.id)) {

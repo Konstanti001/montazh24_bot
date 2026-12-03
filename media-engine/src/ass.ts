@@ -52,6 +52,9 @@ export interface TranslationLine {
 /** Arabic translation font when the style says "auto". libass shapes Arabic and sets right-to-left on its own. */
 export const ARABIC_FONT = "Amiri Bold";
 
+/** Arabic vowel marks and Quran signs: they sit over letters and take no width. */
+const MARK_RE = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g;
+
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** One text layer (main line or translation) as the ASS engine needs it. */
@@ -169,8 +172,14 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
   // Where the translation goes: under the main line (the main line moves up to make room), over it,
   // or at a place of its own in the frame.
   const place = t.place;
-  const trH = Math.round(tr.sizePx * 1.5 + (tr.fx.box ? tr.sizePx * 0.4 : 0));
-  const mainH = Math.round(s.sizePx * 1.3 + (main.fx.box ? s.sizePx * 0.4 : 0));
+  // A long translation (or a long Arabic part of an ayah) wraps onto more lines: the other line moves further
+  // away, so the two never overlap. Rough width: half the font size per letter, vowel marks not counted.
+  const avail = Math.max(200, W - ml - mr - 40);
+  const linesOf = (text: string, l: Layer) => Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * l.sizePx * 0.5 * (l.fx.scaleX / 100)) / avail));
+  const trLines = translation ? Math.min(6, Math.max(1, ...translation.lines.map((x) => linesOf(x.text, tr)))) : 1;
+  const mainLines = translation && s.enabled ? Math.min(4, Math.max(1, ...groupWords(words, s.wordsOnScreen).map((g) => linesOf(g.map((w) => w.w).join(" "), main)))) : 1;
+  const trH = Math.round(tr.sizePx * 1.5 * trLines + (tr.fx.box ? tr.sizePx * 0.4 : 0));
+  const mainH = Math.round(s.sizePx * 1.3 * mainLines + (main.fx.box ? s.sizePx * 0.4 : 0));
   const subMarginV = translation && place === "below" ? marginV + trH : marginV;
   const trMarginV = place === "below" ? marginV : place === "above" ? marginV + mainH : Math.round((1 - TRANSLATION_PLACE_Y[place]) * H);
 

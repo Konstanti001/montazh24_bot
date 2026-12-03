@@ -1,0 +1,148 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { Hono } from "hono";
+import { parseBrandbook, parseTextReelSpec } from "@montazher/shared";
+import { quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
+import { fetchAyahs } from "../src/lib/quran.ts";
+import { quranCaption } from "../src/lib/quran.ts";
+
+const OWNER = 100;
+const USER = 200;
+const BASMALA = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";
+
+/** A stand-in for alquran.cloud: surah 2 ayahs 1..3, surah 112, and ayah 1:1. */
+function fakeSource(calls: string[] = []) {
+  const ayah = (surah: number, n: number, global: number, ar: string, ru: string) => ({ ar: { number: global, numberInSurah: n, text: ar }, ru: { number: global, numberInSurah: n, text: ru }, surah });
+  const all = [
+    ayah(2, 1, 8, `${BASMALA} الٓمٓ`, "Алиф. Лам. Мим."),
+    ayah(2, 2, 9, "ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ", "Это Писание, в котором нет сомнения..."),
+    ayah(2, 3, 10, "ٱلَّذِينَ يُؤْمِنُونَ بِٱلْغَيْبِ", "которые веруют в сокровенное..."),
+    ayah(112, 1, 6222, `${BASMALA} قُلْ هُوَ ٱللَّهُ أَحَدٌ`, "Скажи: «Он — Аллах Единый»."),
+  ];
+  return (async (u: string | URL) => {
+    const url = new URL(String(u));
+    calls.push(url.pathname + url.search);
+    const eds = url.pathname.split("/").pop()!.split(",");
+    const ed = (id: string) => ({ identifier: id });
+    const m = url.pathname.match(/\/surah\/(\d+)\/editions\//);
+    if (m) {
+      const off = Number(url.searchParams.get("offset")), lim = Number(url.searchParams.get("limit"));
+      const list = all.filter((a) => a.surah === Number(m[1])).slice(off, off + lim);
+      return Response.json({ code: 200, data: eds.map((id) => ({ number: Number(m[1]), edition: ed(id), ayahs: list.map((a) => (id === "quran-uthmani" ? a.ar : a.ru)) })) });
+    }
+    if (url.pathname.endsWith("/ayah/1/editions/" + eds.join(","))) {
+      return Response.json({ code: 200, data: eds.map((id) => ({ number: 1, numberInSurah: 1, text: id === "quran-uthmani" ? BASMALA : "Во имя Аллаха, Милостивого, Милосердного!", edition: ed(id) })) });
+    }
+    return new Response("not found", { status: 404 });
+  }) as typeof fetch;
+}
+
+test("аяты берутся из источника как есть; снимается только приставленная басмала", async () => {
+  const calls: string[] = [];
+  const ayahs = await fetchAyahs([{ surah: 2, from: 1, to: 3 }], "ru.kuliev", false, fakeSource(calls));
+  assert.deepEqual(ayahs.map((a) => a.key), ["2:1", "2:2", "2:3"]);
+  assert.deepEqual(ayahs.map((a) => a.n), [8, 9, 10]);
+  assert.equal(ayahs[0]!.ar, "الٓمٓ");
+  assert.equal(ayahs[1]!.ar, "ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ");
+  assert.equal(ayahs[0]!.tr, "Алиф. Лам. Мим.");
+  assert.deepEqual(calls, ["/v1/surah/2/editions/quran-uthmani,ru.kuliev?offset=0&limit=3"]);
+});
+
+test("басмала по выбору идёт первой строкой, без перевода второй строки нет", async () => {
+  const ayahs = await fetchAyahs([{ surah: 112, from: 1, to: 1 }], "none", true, fakeSource());
+  assert.deepEqual(ayahs.map((a) => [a.key, a.n]), [["1:1", 1], ["112:1", 6222]]);
+  assert.equal(ayahs[0]!.ar, BASMALA);
+  assert.equal(ayahs[1]!.ar, "قُلْ هُوَ ٱللَّهُ أَحَدٌ");
+  assert.ok(ayahs.every((a) => a.tr === ""));
+});
+
+test("ответ источника, где номер не совпадает, не принимается", async () => {
+  const bad = (async () => Response.json({ data: [{ edition: { identifier: "quran-uthmani" }, ayahs: [{ number: 99, numberInSurah: 1, text: "x" }] }] })) as unknown as typeof fetch;
+  await assert.rejects(fetchAyahs([{ surah: 2, from: 1, to: 1 }], "none", false, bad), /source_failed|surah|ayah/);
+});
+
+test("стиль ролика: по одной части аята, без подсветки слов и без ИИ-добавок", () => {
+  const b = quranBrandbook(parseBrandbook({ subtitles: { color: "#FFFFFF", wordsOnScreen: 3 }, extras: { emoji: true } }), "ru.kuliev");
+  assert.equal(b.subtitles.wordsOnScreen, 1);
+  assert.equal(b.subtitles.activeWordColor, "#FFFFFF");
+  assert.equal(b.subtitles.popActiveWord, false);
+  assert.equal(b.extras.emoji, false);
+  assert.equal(b.speech.translate, false);
+  assert.equal(b.speech.translateTo, "ru");
+});
+
+test("название и подпись к ролику", () => {
+  assert.equal(quranTitle([{ key: "2:255", n: 262, ar: "x", tr: "" }]), "Коран 2:255");
+  assert.equal(quranTitle([{ key: "1:1", n: 1, ar: "x", tr: "" }, { key: "2:1", n: 8, ar: "x", tr: "" }, { key: "2:5", n: 12, ar: "x", tr: "" }]), "Коран 2:1–5");
+  const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, quran: { reciter: "ar.alafasy", translation: "ru.kuliev", ranges: [{ surah: 2, from: 255, to: 255 }], ayahs: [{ key: "2:255", n: 262, ar: "x" }] } });
+  const cap = quranCaption({ text_spec: JSON.stringify(spec) })!;
+  assert.match(cap, /Коран 2:255/);
+  assert.match(cap, /аль-Афаси/);
+  assert.match(cap, /Кулиев/);
+  assert.equal(quranCaption({ text_spec: JSON.stringify({ text: "x" }) }), null);
+  assert.equal(quranCaption({ text_spec: null }), null);
+});
+
+function setup(extra: Record<string, string> = {}) {
+  const db = new DatabaseSync(":memory:");
+  const dir = new URL("../migrations/", import.meta.url);
+  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const stmt = (sql: string, args: unknown[] = []) => ({
+    bind: (...a: unknown[]) => stmt(sql, a),
+    async all() { return { results: db.prepare(sql).all(...(args as never[])) }; },
+    async first() { return db.prepare(sql).get(...(args as never[])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(args as never[])); return { meta: { changes: Number(r.changes) } }; },
+  });
+  const now = Date.now();
+  for (const id of [OWNER, USER]) db.prepare(`INSERT INTO users (id, period_start, credits, created_at) VALUES (?, ?, 3, ?)`).run(id, now, now);
+  const queue: unknown[] = [];
+  const env = {
+    DB: { prepare: (sql: string) => stmt(sql) }, ADMIN_IDS: String(OWNER), TELEGRAM_BOT_TOKEN: "1:x",
+    R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
+    BUCKET: { head: async () => null, delete: async () => undefined },
+    RENDER_QUEUE: { send: async (m: unknown) => void queue.push(m) },
+    ...extra,
+  };
+  const app = new Hono<any>();
+  app.use("*", async (c, next) => { c.set("user", { id: Number(c.req.header("X-User")) }); await next(); });
+  app.route("/quran", quran);
+  const call = (path: string, user: number, body?: unknown) =>
+    app.request(path, { method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
+  return { db, call, queue };
+}
+
+test("ветку видят только админы, пока её не открыли всем; ролик ставится в очередь", async () => {
+  const source = fakeSource();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    if (String(u).includes("api.telegram.org")) return Response.json({ ok: true, result: { message_id: 7 } });
+    if (String(u).includes("alquran.cloud")) return source(u, init);
+    return realFetch(u, init);
+  }) as typeof fetch;
+  try {
+    assert.equal((await setup().call("/quran/config", USER)).status, 403);
+    assert.equal((await setup({ QURAN_REELS: "all" }).call("/quran/config", USER)).status, 200);
+    const cfg = (await (await setup().call("/quran/config", OWNER)).json()) as any;
+    assert.equal(cfg.surahs.length, 114);
+    assert.ok(cfg.reciters.some((r: any) => r.id === "ar.alafasy"));
+
+    const { call, db, queue } = setup();
+    assert.equal((await call("/quran/render", OWNER, { ranges: [{ surah: 2, from: 1, to: 300 }] })).status, 400);
+    const res = await call("/quran/render", OWNER, { ranges: [{ surah: 2, from: 1, to: 3 }], reciter: "ar.husary", translation: "ru.kuliev", output: "reel" });
+    assert.equal(res.status, 200);
+    const { jobId, projectId } = (await res.json()) as any;
+    const job = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(jobId) as any;
+    const spec = JSON.parse(job.text_spec);
+    assert.equal(spec.quran.reciter, "ar.husary");
+    assert.deepEqual(spec.quran.ayahs.map((a: any) => a.key), ["2:1", "2:2", "2:3"]);
+    assert.equal(spec.visuals.own, false);
+    assert.equal(JSON.parse(job.brandbook).subtitles.wordsOnScreen, 1);
+    const p = db.prepare(`SELECT kind, title FROM projects WHERE id = ?`).get(projectId) as any;
+    assert.deepEqual({ ...p }, { kind: "quran", title: "Коран 2:1–3" });
+    assert.deepEqual(queue, [{ jobId }]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

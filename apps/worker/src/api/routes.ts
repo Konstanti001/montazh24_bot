@@ -14,6 +14,8 @@ import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 import { textReelsEnabled } from "../lib/textreels.ts";
 import { addMyLook, deleteMyLook, getTextStyle, listMyLooks, saveTextStyle, updateMyLook, withTextStyle } from "../lib/textstyle.ts";
 import { textReels } from "./text-reels.ts";
+import { quran } from "./quran.ts";
+import { quranEnabled } from "../lib/quran.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
@@ -36,6 +38,7 @@ api.use("*", async (c, next) => {
 
 api.route("/admin", admin);
 api.route("/text-reels", textReels);
+api.route("/quran", quran);
 
 api.onError((e, c) => {
   if (e instanceof BrandbookError) return c.json({ error: "invalid_brandbook", detail: e.message }, 400);
@@ -52,7 +55,7 @@ api.get("/me", async (c) => {
   const u = c.get("user");
   return c.json({
     id: u.id, firstName: u.first_name, quota: quota(c.env, u), isAdmin: isAdmin(c.env, u.id), broll: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY), stockSources: stockKeys(c.env), voices: Boolean(c.env.OPENAI_API_KEY),
-    textReels: textReelsEnabled(c.env, u.id),
+    textReels: textReelsEnabled(c.env, u.id), quran: quranEnabled(c.env, u.id),
   });
 });
 

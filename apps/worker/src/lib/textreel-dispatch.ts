@@ -1,6 +1,6 @@
 import { musicKeyFor } from "./music.ts";
 import { getContainer } from "@cloudflare/containers";
-import { estimateSeconds, parseBrandbook, parseTextReelSpec, type TextReelMedia, type TextReelRequest } from "@montazher/shared";
+import { estimateSeconds, quranEstimateSec, parseBrandbook, parseTextReelSpec, type TextReelMedia, type TextReelRequest } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken } from "./crypto.ts";
 import type { JobRow, ProjectRow } from "./db.ts";
@@ -20,7 +20,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
       for (const r of rows.results ?? []) media.push({ url: await presign(env, r.key, "GET", 6 * 3600), type: r.type === "video" ? "video" : "image" });
     }
     if (spec.visuals.stock) {
-      const est = estimateSeconds(spec.text, spec.speed, spec.pauseSec);
+      const est = spec.quran ? quranEstimateSec(spec.quran.ayahs) : estimateSeconds(spec.text, spec.speed, spec.pauseSec);
       const need = Math.min(30, Math.max(3, Math.ceil(est / spec.visuals.shotSec) - media.length));
       const [w, h] = brandbook.format === "16:9" ? [16, 9] : [9, 16];
       media.push(...(await stockMedia(env, spec, need, h > w).catch((e) => { console.error("stock failed", e); return []; })));

@@ -145,8 +145,8 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
         console.error(`emoji skipped for ${job.jobId}:`, e); // the video is still made, just without emoji
       }
     }
-    let translation: { to: string; phrases: Phrase[] } | undefined;
-    if (job.brandbook.speech.translate && words.length) {
+    let translation: { to: string; phrases: Phrase[] } | undefined = job.translation?.phrases.length ? job.translation : undefined;
+    if (!translation && job.brandbook.speech.translate && words.length) {
       try {
         translation = await askTranslation(job, words);
       } catch (e) {

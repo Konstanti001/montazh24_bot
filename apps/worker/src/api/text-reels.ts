@@ -302,7 +302,7 @@ textReels.get("/jobs", async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT j.id, j.status, j.error, j.duration_sec, j.output_bytes, j.output_key, j.created_at, j.project_id, p.title, json_extract(j.text_spec, '$.output') AS output
        FROM jobs j JOIN projects p ON p.id = j.project_id
-      WHERE j.user_id = ? AND j.text_spec IS NOT NULL ORDER BY j.created_at DESC LIMIT 30`,
+      WHERE j.user_id = ? AND j.text_spec IS NOT NULL AND json_extract(j.text_spec, '$.quran') IS NULL ORDER BY j.created_at DESC LIMIT 30`,
   ).bind(c.get("user").id).all<{ id: string; status: string; output_key: string | null; [k: string]: unknown }>();
   const out = [];
   for (const r of rows.results ?? []) {

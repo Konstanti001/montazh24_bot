@@ -1,0 +1,13 @@
+.qrows { display: grid; gap: 10px; }
+.qrow { display: grid; grid-template-columns: 1fr 64px 64px 32px; gap: 6px; align-items: end; }
+.qrow label { margin: 0; font-size: 12px; }
+.qrow select, .qrow input { font-size: 16px; margin-top: 4px; }
+.qrow .x { margin: 0; padding: 0; width: 32px; height: 40px; background: var(--card); color: var(--muted, #8a8d96); }
+.qayahs { display: grid; gap: 10px; margin-top: 10px; }
+.qayah { background: var(--card); border-radius: 12px; padding: 12px; }
+.qayah .k { font-size: 12px; color: var(--accent); }
+.qayah .ar { direction: rtl; text-align: right; font-family: "Amiri", "Scheherazade New", serif; font-size: 22px; line-height: 1.9; margin: 6px 0; }
+.qayah .tr { font-size: 14px; line-height: 1.5; }
+.qtafsir { background: var(--card); border-radius: 12px; padding: 12px; margin-top: 10px; white-space: pre-wrap; font-size: 14px; line-height: 1.55; max-height: 60vh; overflow-y: auto; }
+.qtafsir.ar { direction: rtl; text-align: right; font-size: 18px; line-height: 1.9; }
+.qsum { margin: 8px 0 12px; font-size: 14px; }

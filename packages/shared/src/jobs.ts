@@ -1,6 +1,7 @@
 import type { Brandbook } from "./brandbook.ts";
 import type { EmojiPick } from "./emoji.ts";
 import type { MotionTimeline } from "./motion.ts";
+import type { Phrase } from "./translate.ts";
 
 export type JobStatus = "queued" | "starting" | "voicing" | "transcribing" | "rendering" | "uploading" | "done" | "error";
 
@@ -37,6 +38,8 @@ export interface RenderRequest {
   /** Motion graphics timeline already made (or edited) for this video; without it the container asks the Worker. */
   motion?: MotionTimeline;
   language?: string; // e.g. "ru"
+  /** A ready second line (for example a Quran translation from the source): used as is, never asked of the model. */
+  translation?: { to: string; phrases: Phrase[] };
   brandbook: Brandbook;
   callbackUrl: string;
   callbackToken: string;

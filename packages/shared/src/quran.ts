@@ -1,0 +1,211 @@
+import { z } from "zod";
+import type { Word } from "./jobs.ts";
+import type { Phrase } from "./translate.ts";
+
+/**
+ * Ветка «Коран → Reels». Текст аятов, переводы и аудио чтецов берутся из источника как есть:
+ * здесь ничего не генерируется и не правится, только раскладывается по времени.
+ * Источник v1: alquran.cloud (без ключа), аудио: cdn.islamic.network (по аяту).
+ */
+
+/** Ayahs in each surah, 1..114 (6236 in all). */
+export const SURAH_AYAHS = [
+  7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 99, 128, 111, 110, 98, 135, 112, 78, 118, 64, 77, 227, 93, 88, 69, 60,
+  34, 30, 73, 54, 45, 83, 182, 88, 75, 85, 54, 53, 89, 59, 37, 35, 38, 29, 18, 45, 60, 49, 62, 55, 78, 96, 29, 22, 24, 13, 14, 11, 11, 18,
+  12, 12, 30, 52, 52, 44, 28, 28, 20, 56, 40, 31, 50, 40, 46, 42, 29, 19, 36, 25, 22, 17, 19, 26, 30, 20, 15, 21, 11, 8, 8, 19, 5, 8, 8,
+  11, 11, 8, 3, 9, 5, 4, 7, 3, 6, 3, 5, 4, 5, 6,
+] as const;
+
+/** Surah names as Russian-speaking Muslims usually write them. */
+export const SURAH_NAMES = [
+  "Аль-Фатиха", "Аль-Бакара", "Али Имран", "Ан-Ниса", "Аль-Маида", "Аль-Анам", "Аль-Араф", "Аль-Анфаль", "Ат-Тауба", "Юнус",
+  "Худ", "Юсуф", "Ар-Раад", "Ибрахим", "Аль-Хиджр", "Ан-Нахль", "Аль-Исра", "Аль-Кахф", "Марьям", "Та Ха",
+  "Аль-Анбия", "Аль-Хадж", "Аль-Муминун", "Ан-Нур", "Аль-Фуркан", "Аш-Шуара", "Ан-Намль", "Аль-Касас", "Аль-Анкабут", "Ар-Рум",
+  "Лукман", "Ас-Саджда", "Аль-Ахзаб", "Саба", "Фатыр", "Я Син", "Ас-Саффат", "Сад", "Аз-Зумар", "Гафир",
+  "Фуссылят", "Аш-Шура", "Аз-Зухруф", "Ад-Духан", "Аль-Джасия", "Аль-Ахкаф", "Мухаммад", "Аль-Фатх", "Аль-Худжурат", "Каф",
+  "Аз-Зарият", "Ат-Тур", "Ан-Наджм", "Аль-Камар", "Ар-Рахман", "Аль-Вакиа", "Аль-Хадид", "Аль-Муджадиля", "Аль-Хашр", "Аль-Мумтахана",
+  "Ас-Сафф", "Аль-Джумуа", "Аль-Мунафикун", "Ат-Тагабун", "Ат-Талак", "Ат-Тахрим", "Аль-Мульк", "Аль-Калям", "Аль-Хакка", "Аль-Мааридж",
+  "Нух", "Аль-Джинн", "Аль-Муззаммиль", "Аль-Муддассир", "Аль-Кияма", "Аль-Инсан", "Аль-Мурсалят", "Ан-Наба", "Ан-Назиат", "Абаса",
+  "Ат-Таквир", "Аль-Инфитар", "Аль-Мутаффифин", "Аль-Иншикак", "Аль-Бурудж", "Ат-Тарик", "Аль-Аля", "Аль-Гашия", "Аль-Фаджр", "Аль-Балад",
+  "Аш-Шамс", "Аль-Лейль", "Ад-Духа", "Аш-Шарх", "Ат-Тин", "Аль-Алак", "Аль-Кадр", "Аль-Бейина", "Аз-Зальзаля", "Аль-Адият",
+  "Аль-Кариа", "Ат-Такасур", "Аль-Аср", "Аль-Хумаза", "Аль-Филь", "Курайш", "Аль-Маун", "Аль-Каусар", "Аль-Кафирун", "Ан-Наср",
+  "Аль-Масад", "Аль-Ихлас", "Аль-Фалак", "Ан-Нас",
+] as const;
+
+/** Reciters with ayah-by-ayah audio on cdn.islamic.network (alquran.cloud editions). */
+export const QURAN_RECITERS = {
+  "ar.alafasy": "Мишари Рашид аль-Афаси",
+  "ar.husary": "Махмуд Халиль аль-Хусари",
+  "ar.husarymujawwad": "аль-Хусари (муджаввад)",
+  "ar.abdurrahmaansudais": "Абдуррахман ас-Судейс",
+  "ar.saoodshuraym": "Сауд аш-Шурейм",
+  "ar.mahermuaiqly": "Махер аль-Муайкли",
+  "ar.shaatree": "Абу Бакр аш-Шатри",
+  "ar.ahmedajamy": "Ахмад аль-Аджами",
+  "ar.hudhaify": "Али аль-Хузайфи",
+  "ar.muhammadayyoub": "Мухаммад Аюб",
+  "ar.muhammadjibreel": "Мухаммад Джибриль",
+  "ar.abdullahbasfar": "Абдуллах Басфар",
+  "ar.hanirifai": "Хани ар-Рифаи",
+  "ar.ibrahimakhbar": "Ибрахим аль-Ахдар",
+  "ar.abdulsamad": "Абдус-Самад",
+  "ar.aymanswoaid": "Айман Сувейд",
+} as const;
+export type QuranReciter = keyof typeof QURAN_RECITERS;
+
+/** Translations (alquran.cloud editions). "none" = only the Arabic text. */
+export const QURAN_TRANSLATIONS = {
+  none: { title: "Без перевода", lang: "" },
+  "ru.kuliev": { title: "Эльмир Кулиев", lang: "ru" },
+  "ru.abuadel": { title: "Абу Адель", lang: "ru" },
+  "ru.osmanov": { title: "Магомед-Нури Османов", lang: "ru" },
+  "ru.porokhova": { title: "Валерия Порохова", lang: "ru" },
+  "ru.muntahab": { title: "аль-Мунтахаб (Египет)", lang: "ru" },
+  "ru.krachkovsky": { title: "Игнатий Крачковский", lang: "ru" },
+  "ru.sablukov": { title: "Гордий Саблуков", lang: "ru" },
+  "en.sahih": { title: "English: Saheeh International", lang: "en" },
+} as const;
+export type QuranTranslation = keyof typeof QURAN_TRANSLATIONS;
+
+/** Tafsirs for reading next to the chosen ayahs (spa5k/tafsir_api on jsDelivr). */
+export const QURAN_TAFSIRS = {
+  "tafsir-as-saadi-russian": { title: "Тафсир ас-Саади", lang: "ru" },
+  "ru-tafsir-ibne-kahtir": { title: "Тафсир Ибн Касира", lang: "ru" },
+  "russian-mokhtasar": { title: "аль-Мухтасар", lang: "ru" },
+  "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар (языковой разбор)", lang: "ar" },
+  "i-rab-al-quran-li-al-darwish": { title: "Иъраб аль-Куран ад-Дарвиша (языковой)", lang: "ar" },
+  "al-jadwal-fi-i-rab-al-quran": { title: "аль-Джадваль фи иъраб аль-Куран (языковой)", lang: "ar" },
+} as const;
+export type QuranTafsir = keyof typeof QURAN_TAFSIRS;
+
+/** At most this many ayahs in one reel (the reference wizard used 30). */
+export const MAX_QURAN_AYAHS = 30;
+export const MAX_QURAN_RANGES = 6;
+/** Silence between ayahs, seconds. More than the 0.6 s that splits subtitle groups, so an ayah never shares the screen. */
+export const AYAH_GAP_SEC = 0.7;
+/** Arabic words on screen at once: a short ayah is shown whole, a long one in parts. */
+export const AYAH_CHUNK_WORDS = 7;
+
+export const QuranRangeSchema = z.object({
+  surah: z.number().int().min(1).max(114),
+  from: z.number().int().min(1).max(286),
+  to: z.number().int().min(1).max(286),
+});
+export type QuranRange = z.infer<typeof QuranRangeSchema>;
+
+/** One ayah exactly as the source gave it. `n` = global number 1..6236 (the audio file). */
+export const QuranAyahSchema = z.object({
+  key: z.string().regex(/^\d{1,3}:\d{1,3}$/),
+  n: z.number().int().min(1).max(6236),
+  ar: z.string().min(1).max(4000),
+  tr: z.string().max(8000).default(""),
+});
+export type QuranAyah = z.infer<typeof QuranAyahSchema>;
+
+export const QuranPartSchema = z.object({
+  reciter: z.enum(Object.keys(QURAN_RECITERS) as [QuranReciter, ...QuranReciter[]]),
+  translation: z.enum(Object.keys(QURAN_TRANSLATIONS) as [QuranTranslation, ...QuranTranslation[]]).default("ru.kuliev"),
+  basmala: z.boolean().default(false),
+  ranges: z.array(QuranRangeSchema).min(1).max(MAX_QURAN_RANGES),
+  /** Filled by the Worker from the source; the page never sends them. */
+  ayahs: z.array(QuranAyahSchema).min(1).max(MAX_QURAN_AYAHS + 1),
+});
+export type QuranPart = z.infer<typeof QuranPartSchema>;
+
+/** Check the ranges against the real surah lengths; returns them cleaned or a reason in Russian. */
+export function checkRanges(input: unknown): { ok: true; ranges: QuranRange[]; count: number } | { ok: false; error: string } {
+  const parsed = z.array(QuranRangeSchema).min(1).max(MAX_QURAN_RANGES).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Проверьте суры и номера аятов." };
+  let count = 0;
+  for (const r of parsed.data) {
+    const max = SURAH_AYAHS[r.surah - 1]!;
+    if (r.from > max || r.to > max) return { ok: false, error: `В суре ${r.surah} всего ${max} аятов.` };
+    if (r.from > r.to) return { ok: false, error: `Сура ${r.surah}: «от» больше, чем «до».` };
+    count += r.to - r.from + 1;
+  }
+  if (count > MAX_QURAN_AYAHS) return { ok: false, error: `Не больше ${MAX_QURAN_AYAHS} аятов в одном ролике (сейчас ${count}).` };
+  return { ok: true, ranges: parsed.data, count };
+}
+
+/** Global ayah number (1..6236) of surah:ayah. */
+export function globalAyah(surah: number, ayah: number): number {
+  let n = 0;
+  for (let i = 0; i < surah - 1; i++) n += SURAH_AYAHS[i]!;
+  return n + ayah;
+}
+
+const MARKS = /[ؐ-ًؚ-ٰٟۖ-ۭـ]/g;
+/** Letters only, for comparing: no vowel marks, no tatweel, wasla alef as plain alef. */
+export const bareArabic = (s: string) => s.replace(MARKS, "").replace(/ٱ/g, "ا").replace(/\s+/g, " ").trim();
+const BASMALA_BARE = "بسم الله الرحمن الرحيم";
+
+/**
+ * The text source puts the basmala in front of ayah 1 of every surah except 1 and 9, although it is not part
+ * of that ayah and the reciter's ayah file does not have it. Only that prefix is taken off; the ayah stays as given.
+ */
+export function stripBasmala(text: string, surah: number, ayah: number): string {
+  if (surah === 1 || ayah !== 1) return text;
+  const words = text.trim().split(/\s+/);
+  if (words.length <= 4) return text;
+  if (bareArabic(words.slice(0, 4).join(" ")) !== BASMALA_BARE) return text;
+  return words.slice(4).join(" ");
+}
+
+/** Split an ayah into nearly equal parts of at most `max` words. */
+export function chunkAyah(text: string, max = AYAH_CHUNK_WORDS): string[] {
+  // A pause sign (ۚ ۖ ۗ …) stands apart in the text: it stays with the word before it, never starts a part.
+  const ws: string[] = [];
+  for (const t of text.trim().split(/\s+/).filter(Boolean)) {
+    if (ws.length && !/\p{L}/u.test(t)) ws[ws.length - 1] += ` ${t}`;
+    else ws.push(t);
+  }
+  if (ws.length <= max) return ws.length ? [ws.join(" ")] : [];
+  const parts = Math.ceil(ws.length / max);
+  const size = Math.ceil(ws.length / parts);
+  const out: string[] = [];
+  for (let i = 0; i < ws.length; i += size) out.push(ws.slice(i, i + size).join(" "));
+  return out;
+}
+
+const round3 = (x: number) => Math.round(x * 1000) / 1000;
+
+/**
+ * Subtitle timing from the length of each ayah's audio. Each "word" is a part of an ayah shown on its own,
+ * timed by its share of letters; the translation of the ayah is one phrase over all its parts.
+ * `durs[i]` is the length of ayah i's audio; the audio has `gap` seconds of silence after each ayah but the last.
+ */
+export function quranTimeline(ayahs: { ar: string; tr: string }[], durs: number[], lead: number, gap = AYAH_GAP_SEC): { words: Word[]; phrases: Phrase[] } {
+  const words: Word[] = [];
+  const phrases: Phrase[] = [];
+  let t = lead;
+  ayahs.forEach((a, i) => {
+    const dur = Math.max(0.3, durs[i] ?? 0);
+    const chunks = chunkAyah(a.ar);
+    const weight = chunks.map((c) => Math.max(1, bareArabic(c).replace(/\s/g, "").length));
+    const total = weight.reduce((x, y) => x + y, 0);
+    const i0 = words.length;
+    let s = t + 0.05;
+    const span = Math.max(0.2, dur - 0.1);
+    chunks.forEach((c, k) => {
+      const d = (span * weight[k]!) / total;
+      words.push({ w: c, start: round3(s), end: round3(s + d) });
+      s += d;
+    });
+    if (a.tr.trim() && words.length > i0) phrases.push({ i0, i1: words.length - 1, text: a.tr.trim() });
+    t += dur + (i < ayahs.length - 1 ? gap : 0);
+  });
+  return { words, phrases };
+}
+
+/** A rough length before the audio is known: about 5 letters a second plus the pauses. */
+export function quranEstimateSec(ayahs: { ar: string }[]): number {
+  return ayahs.reduce((s, a) => s + bareArabic(a.ar).replace(/\s/g, "").length / 5 + AYAH_GAP_SEC, 0);
+}
+
+/** Ayah audio on the CDN. Bitrates differ by reciter, so the container tries them in turn. */
+export const AYAH_AUDIO_BITRATES = [128, 192, 64, 48, 40, 32] as const;
+export function ayahAudioUrl(reciter: QuranReciter, n: number, bitrate: number): string {
+  if (!(reciter in QURAN_RECITERS)) throw new Error("bad reciter");
+  if (!Number.isInteger(n) || n < 1 || n > 6236) throw new Error("bad ayah");
+  return `https://cdn.islamic.network/quran/audio/${bitrate}/${reciter}/${n}.mp3`;
+}
