@@ -161,6 +161,47 @@ admin.get("/users/:id", async (c) => {
   });
 });
 
+/**
+ * The user's Telegram profile photo, small size, for the round avatar in the list.
+ * The bot asks Telegram (getUserProfilePhotos → getFile) and passes the picture through, so the
+ * bot token never reaches the page. 404 when the user has no photo or hides it from bots:
+ * the page then shows a circle with initials. Photos are kept in the Worker cache for a day.
+ */
+admin.get("/users/:id/photo", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isSafeInteger(id) || id <= 0) return c.json({ error: "bad_id" }, 400);
+  const cache = typeof caches !== "undefined" ? (caches as unknown as { default: Cache }).default : null;
+  const cacheKey = new Request(`https://avatar.internal/${id}`);
+  const hit = await cache?.match(cacheKey).catch(() => undefined);
+  if (hit) return new Response(hit.body, hit);
+
+  const tg = Telegram.from(c.env);
+  const res = await tg
+    .call<{ total_count: number; photos: { file_id: string; width: number }[][] }>("getUserProfilePhotos", { user_id: id, limit: 1 })
+    .catch(() => null);
+  const file = pickPhotoSize(res?.photos?.[0]);
+  if (!file) return c.json({ error: "no_photo" }, 404);
+  const path = (await tg.getFile(file.file_id).catch(() => null))?.file_path;
+  if (!path) return c.json({ error: "no_photo" }, 404);
+  const img = await fetch(tg.fileUrl(path));
+  if (!img.ok || !img.body) return c.json({ error: "no_photo" }, 404);
+  const out = new Response(img.body, {
+    headers: { "Content-Type": img.headers.get("Content-Type")?.startsWith("image/") ? img.headers.get("Content-Type")! : "image/jpeg", "Cache-Control": "private, max-age=86400" },
+  });
+  if (cache) {
+    const copy = out.clone();
+    c.executionCtx?.waitUntil?.(cache.put(cacheKey, new Response(copy.body, { headers: { "Content-Type": copy.headers.get("Content-Type")!, "Cache-Control": "max-age=86400" } })).catch(() => undefined));
+  }
+  return out;
+});
+
+/** The smallest size that still looks sharp in a 44 px circle on a phone screen. */
+export function pickPhotoSize<T extends { width: number }>(sizes: T[] | undefined): T | null {
+  if (!sizes?.length) return null;
+  const sorted = [...sizes].sort((a, b) => a.width - b.width);
+  return sorted.find((s) => s.width >= 120) ?? sorted[sorted.length - 1]!;
+}
+
 /** Give (or take back, with a negative number) one-off renders. */
 admin.post("/users/:id/credits", async (c) => {
   const id = Number(c.req.param("id"));
