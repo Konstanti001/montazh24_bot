@@ -82,6 +82,7 @@ export async function fetchTafsir(slug: QuranTafsir, surah: number, ayah: number
 // ---------- Quran.Foundation (official API of quran.com; the key is optional for now) ----------
 
 const QF_TOKEN_URL = "https://oauth2.quran.foundation/oauth2/token";
+const QF_PRELIVE_TOKEN_URL = "https://prelive-oauth2.quran.foundation/oauth2/token";
 const QF_API = "https://apis.quran.foundation/content/api/v4";
 /** Tried in turn: the scopes we will use, then only the Quran text (the one every content key has), then the old single scope. */
 const QF_SCOPE_TRIES = ["content.quran.read content.translations.read content.tafsirs.read content.audio.read", "content.quran.read", "content"];
@@ -96,11 +97,16 @@ export async function qfAccessToken(env: Env, f: Fetcher = fetch): Promise<strin
   if (!qfConfigured(env)) throw new QuranError("qf_not_configured", 409);
   if (qfToken && qfToken.id === env.QF_CLIENT_ID && qfToken.until > Date.now()) return qfToken.token;
   // New apps get granular scopes; older keys have the single "content" scope.
-  const ask = async (scope: string) => {
-    const res = await f(QF_TOKEN_URL, {
+  // A key pasted with a space or a line break would not match.
+  const id = env.QF_CLIENT_ID!.trim(), secret = env.QF_CLIENT_SECRET!.trim();
+  // Most apps send the key in the Basic header; some are set up to take it in the form (client_secret_post).
+  const ask = async (scope: string, inBody = false, url = QF_TOKEN_URL) => {
+    const form = new URLSearchParams({ grant_type: "client_credentials", scope });
+    if (inBody) { form.set("client_id", id); form.set("client_secret", secret); }
+    const res = await f(url, {
       method: "POST",
-      headers: { Authorization: `Basic ${btoa(`${env.QF_CLIENT_ID}:${env.QF_CLIENT_SECRET}`)}`, "Content-Type": "application/x-www-form-urlencoded", "User-Agent": QF_UA, Accept: "application/json" },
-      body: `grant_type=client_credentials&scope=${encodeURIComponent(scope)}`,
+      headers: { ...(inBody ? {} : { Authorization: `Basic ${btoa(`${id}:${secret}`)}` }), "Content-Type": "application/x-www-form-urlencoded", "User-Agent": QF_UA, Accept: "application/json" },
+      body: form.toString(),
       signal: AbortSignal.timeout(15_000),
     });
     const text = await res.text();
@@ -113,10 +119,22 @@ export async function qfAccessToken(env: Env, f: Fetcher = fetch): Promise<strin
     if (body.access_token || body.error !== "invalid_scope") break;
     ({ res, body } = await ask(scope));
   }
+  if (body.error === "invalid_client") {
+    const post = await ask(QF_SCOPE_TRIES[1]!, true);
+    if (post.body.access_token || post.body.error !== "invalid_client") ({ res, body } = post);
+  }
+  if (body.error === "invalid_client") {
+    // Tell apart «wrong pair» and «a Pre-live key put where the Production key goes».
+    const pre = await ask(QF_SCOPE_TRIES[1]!, false, QF_PRELIVE_TOKEN_URL).catch(() => null);
+    if (pre?.body.access_token || (pre && pre.body.error && pre.body.error !== "invalid_client")) {
+      throw new QuranError("qf_auth_failed", 502, "в секретах ключ от Pre-live, а нужен Production (Client ID и Client Secret с вкладки Production)");
+    }
+    throw new QuranError("qf_auth_failed", 502, "Client ID и Client Secret не подходят друг к другу (HTTP 401 invalid_client): вставьте заново пару с вкладки Production");
+  }
   if (!res.ok || !body.access_token) {
     throw new QuranError("qf_auth_failed", 502, `токен: HTTP ${res.status} ${body.error ?? ""}${body.error_description ? ` (${body.error_description.slice(0, 120)})` : ""}`.trim());
   }
-  qfToken = { token: body.access_token, until: Date.now() + Math.max(60, (body.expires_in ?? 3600) - 120) * 1000, id: env.QF_CLIENT_ID! };
+  qfToken = { token: body.access_token!, until: Date.now() + Math.max(60, (body.expires_in ?? 3600) - 120) * 1000, id: env.QF_CLIENT_ID! };
   return qfToken.token;
 }
 
