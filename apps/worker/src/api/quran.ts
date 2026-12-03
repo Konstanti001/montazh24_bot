@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec,
+  parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec,
   SHOT_TRANSITIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS,
   type Brandbook, type QuranAyah, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
@@ -33,10 +33,16 @@ quran.onError((e, c) => {
   return c.json({ error: "internal", detail: String((e as Error).message ?? e).slice(0, 300) }, 500);
 });
 
+async function readPrefs(env: Env, userId: number) {
+  const row = await env.DB.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).bind(userId).first<{ quran_prefs: string | null }>();
+  try { return parseQuranPrefs(row?.quran_prefs ? JSON.parse(row.quran_prefs) : null); } catch { return {}; }
+}
+
 quran.get("/config", async (c) => {
   const user = c.get("user");
   const looks = await listMyLooks(c.env, user.id);
   return c.json({
+    prefs: await readPrefs(c.env, user.id),
     surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
     reciters: Object.entries(QURAN_RECITERS).map(([id, title]) => ({ id, title })),
     translations: Object.entries(QURAN_TRANSLATIONS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
@@ -51,6 +57,13 @@ quran.get("/config", async (c) => {
     isAdmin: isAdmin(c.env, user.id),
     qf: qfConfigured(c.env),
   });
+});
+
+/** The page saves what the user chose (not the title), so it opens the same way the next time. */
+quran.put("/prefs", async (c) => {
+  const prefs = parseQuranPrefs(await c.req.json().catch(() => null));
+  await c.env.DB.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).bind(JSON.stringify(prefs), c.get("user").id).run();
+  return c.json({ ok: true, prefs });
 });
 
 function readChoice(b: { ranges?: unknown; translation?: unknown; basmala?: unknown }) {

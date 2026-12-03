@@ -110,7 +110,9 @@ function setup(extra: Record<string, string> = {}) {
   app.route("/quran", quran);
   const call = (path: string, user: number, body?: unknown) =>
     app.request(path, { method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
-  return { db, call, queue };
+  const put = (path: string, user: number, body: unknown) =>
+    app.request(path, { method: "PUT", body: JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
+  return { db, call, put, queue };
 }
 
 test("ветку видят только админы, пока её не открыли всем; ролик ставится в очередь", async () => {
@@ -193,4 +195,14 @@ test("предпросмотр стоков: кадры с картинкой д
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("выбор на странице Корана сохраняется у пользователя и приходит в /config", async () => {
+  const { call, put } = setup();
+  assert.deepEqual(((await (await call("/quran/config", OWNER)).json()) as any).prefs, {});
+  const r = await put("/quran/prefs", OWNER, { reciter: "ar.abdulsamad", rows: [{ surah: 112, from: 1, to: 4 }], color: "warm", titleText: "нет" });
+  assert.equal(r.status, 200);
+  const cfg = (await (await call("/quran/config", OWNER)).json()) as any;
+  assert.deepEqual(cfg.prefs, { reciter: "ar.abdulsamad", rows: [{ surah: 112, from: 1, to: 4 }], color: "warm" });
+  assert.deepEqual(((await (await call("/quran/config", USER)).json()) as any).prefs ?? {}, {}, "у другого пользователя своё");
 });

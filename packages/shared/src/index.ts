@@ -9,3 +9,4 @@ export * from "./textreel.ts";
 export * from "./fonts.ts";
 export * from "./stock.ts";
 export * from "./quran.ts";
+export * from "./quranprefs.ts";
