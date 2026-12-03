@@ -14,7 +14,7 @@
 
     <section id="tab-stats" class="tab hidden">
       <header class="top">
-        <h1>Админка</h1>
+        <div class="title"><button id="exit" class="exit" aria-label="Выйти из админки в приложение">‹</button><h1>Админка</h1></div>
         <label class="period">Период
           <select id="days">
             <option value="1">Сегодня</option>
@@ -38,12 +38,12 @@
     </section>
 
     <section id="tab-errors" class="tab hidden">
-      <header class="top"><h1>Ошибки</h1></header>
+      <header class="top"><div class="title"><button class="exit" aria-label="Выйти из админки в приложение">‹</button><h1>Ошибки</h1></div></header>
       <div class="panel"><div id="errors"></div></div>
     </section>
 
     <section id="tab-users" class="tab hidden">
-      <header class="top"><h1>Пользователи</h1></header>
+      <header class="top"><div class="title"><button class="exit" aria-label="Выйти из админки в приложение">‹</button><h1>Пользователи</h1></div></header>
       <input id="q" type="search" placeholder="Поиск: имя, @username или ID" aria-label="Поиск пользователя" />
       <div class="chips" id="filters">
         <button data-f="all" class="chip on">Все</button>

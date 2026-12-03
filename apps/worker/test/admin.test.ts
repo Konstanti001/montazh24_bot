@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { admin, describe } from "../src/api/admin.ts";
+import { admin, describe, pickPhotoSize } from "../src/api/admin.ts";
 import { logEvent } from "../src/lib/events.ts";
 import { cleanBrollMoments, cleanEmojiPicks, cleanTranslation } from "../src/lib/llm.ts";
 import { chooseClip, isPixabayVideoUrl } from "../src/lib/broll.ts";
@@ -173,4 +173,42 @@ test("AI director: word numbers become a checked timeline", async () => {
   assert.ok(edited.timeline && edited.timeline.scenes[0]!.template === "statCounter" && edited.timeline.scenes[0]!.value === 200);
   const denser = applyMotionEditReply('{"brandbook":{"motion":{"density":"min"}},"scenes":[]}', b, cleanTimeline(t));
   assert.equal(denser.timeline, null); // a new density needs a new plan
+});
+
+test("avatar photo: picks a small sharp size, proxies the picture, 404 without a photo", async () => {
+  assert.equal(pickPhotoSize(undefined), null);
+  assert.deepEqual(pickPhotoSize([{ width: 640 }, { width: 160 }, { width: 320 }]), { width: 160 });
+  assert.deepEqual(pickPhotoSize([{ width: 80 }]), { width: 80 });
+
+  const { call } = setup();
+  const realFetch = globalThis.fetch;
+  const seen: string[] = [];
+  let hasPhoto = true;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    seen.push(url);
+    if (url.endsWith("/getUserProfilePhotos")) {
+      assert.equal(JSON.parse(String(init?.body)).user_id, USER);
+      return Response.json({ ok: true, result: hasPhoto ? { total_count: 1, photos: [[{ file_id: "small", width: 160 }, { file_id: "big", width: 640 }]] } : { total_count: 0, photos: [] } });
+    }
+    if (url.endsWith("/getFile")) {
+      assert.equal(JSON.parse(String(init?.body)).file_id, "small");
+      return Response.json({ ok: true, result: { file_path: "photos/a.jpg" } });
+    }
+    if (url.includes("/file/bot")) return new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "image/jpeg" } });
+    return realFetch(input, init);
+  }) as typeof fetch;
+  try {
+    assert.equal((await call(`/admin/users/${USER}/photo`, USER)).status, 403);
+    const r = await call(`/admin/users/${USER}/photo`, OWNER);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("Content-Type"), "image/jpeg");
+    assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [1, 2, 3]);
+    assert.ok(seen.some((u) => u.includes("/file/bot1:x/photos/a.jpg")));
+    hasPhoto = false;
+    assert.equal((await call(`/admin/users/${USER}/photo`, OWNER)).status, 404);
+    assert.equal((await call(`/admin/users/abc/photo`, OWNER)).status, 400);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

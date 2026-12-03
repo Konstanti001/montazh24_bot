@@ -76,3 +76,24 @@ a { color: var(--accent); }
 /* iPhone zooms the page into any field with text smaller than 16px and does not zoom back: fields are 16px. */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 input, select, textarea { font-size: 16px !important; }
+
+/* Выход из админки в приложение: круглая кнопка-стрелка слева от заголовка. */
+.title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.exit { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid #333944; background: var(--card); color: var(--accent); font: 600 24px/1 -apple-system, system-ui, sans-serif; padding: 0 0 3px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.exit:active { transform: scale(.94); }
+
+/* Аватарки: фото из Telegram, а пока его нет или его скрыли, кружок с буквами в тонах «золото на графите». */
+.list > li.urow { align-items: center; }
+.urow .mid { flex: 1; min-width: 0; }
+.urow .mid .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.urow .name { overflow-wrap: anywhere; }
+.av { position: relative; width: 44px; height: 44px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; letter-spacing: .3px; overflow: hidden; background: var(--av-bg); color: var(--av-fg); box-shadow: inset 0 0 0 1px rgba(197, 160, 89, .35); }
+.av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s; }
+.av img.on { opacity: 1; }
+.avatar.av { width: 52px; height: 52px; font-size: 19px; }
+.av.t0 { --av-bg: linear-gradient(135deg, #e3c27e, #c5a059 55%, #9c7a3c); --av-fg: #1a1c21; }
+.av.t1 { --av-bg: linear-gradient(135deg, #2c3038, #1d2026); --av-fg: #d9b56c; }
+.av.t2 { --av-bg: linear-gradient(135deg, #b98e4e, #8a6a3a); --av-fg: #fff4de; }
+.av.t3 { --av-bg: linear-gradient(135deg, #3a3f49, #262a31); --av-fg: #efd9a6; }
+.av.t4 { --av-bg: linear-gradient(135deg, #d8b878, #a9874d); --av-fg: #23262c; }
+.av.t5 { --av-bg: linear-gradient(135deg, #4a4232, #2a2620); --av-fg: #e8c477; }

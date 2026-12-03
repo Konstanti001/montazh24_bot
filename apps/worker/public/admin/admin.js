@@ -39,7 +39,59 @@ function link(text, url) {
   a.onclick = (e) => { e.preventDefault(); openOutside(url); };
   return a;
 }
+// ---------- avatars ----------
+/** Одна-две буквы из имени, иначе из @username, иначе «?». Знаки и эмодзи пропускаем. */
+function initials(u) {
+  const words = (s) => String(s || "").split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean);
+  const w = words(u.firstName);
+  if (w.length) return (w[0][0] + (w[1] ? w[1][0] : "")).toUpperCase();
+  const n = words(u.username);
+  return n.length ? n[0].slice(0, 2).toUpperCase() : "?";
+}
+const AV_TONES = 6;
+const photoCache = new Map(); // id → Promise<string|null> (адрес картинки или null, если фото нет)
+function loadPhoto(id) {
+  if (!photoCache.has(id)) {
+    photoCache.set(id, fetch(`/api/admin/users/${id}/photo`, { headers: { "X-Telegram-Init-Data": initData } })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => (b && b.size ? URL.createObjectURL(b) : null))
+      .catch(() => null));
+  }
+  return photoCache.get(id);
+}
+function putPhoto(box, id) {
+  loadPhoto(id).then((url) => {
+    if (!url || box.dataset.uid !== String(id)) return;
+    const img = new Image();
+    img.alt = "";
+    img.onload = () => img.classList.add("on");
+    img.src = url;
+    box.append(img);
+  });
+}
+const avObserver = "IntersectionObserver" in window
+  ? new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) { avObserver.unobserve(e.target); putPhoto(e.target, Number(e.target.dataset.uid)); }
+    }, { rootMargin: "200px" })
+  : null;
+/** Круглая аватарка: сразу буквы на цветном кружке, фото подгружается поверх, когда видно строку. */
+function fillAvatar(box, u) {
+  box.replaceChildren();
+  box.className = `${box.id === "avatar" ? "avatar " : ""}av t${Math.abs(Number(u.id)) % AV_TONES}`;
+  box.dataset.uid = String(u.id);
+  box.textContent = initials(u);
+  if (avObserver && box.id !== "avatar") avObserver.observe(box);
+  else putPhoto(box, u.id);
+  return box;
+}
+
 function userName(u) { return u.firstName || (u.username ? "@" + u.username : "ID " + u.id); }
+
+// ---------- выход в приложение ----------
+const APP_URL = "/app/";
+function exitAdmin() { tg?.BackButton?.hide?.(); location.href = APP_URL; }
+/** Системная кнопка «Назад» Telegram: из карточки человека к списку, иначе в приложение. */
+function onTgBack() { if (state.tab === "user") show("users"); else exitAdmin(); }
 
 // ---------- tabs ----------
 function show(tab) {
@@ -48,6 +100,7 @@ function show(tab) {
   $(`tab-${tab}`).classList.remove("hidden");
   for (const b of document.querySelectorAll("#nav button")) b.classList.toggle("on", b.dataset.tab === tab || (tab === "user" && b.dataset.tab === "users"));
   window.scrollTo(0, 0);
+  tg?.BackButton?.show?.();
   if (tab === "stats" || tab === "errors") loadStats();
   if (tab === "users") loadUsers();
 }
@@ -119,8 +172,8 @@ async function loadUsers() {
   const ul = $("users");
   ul.replaceChildren();
   for (const u of users) {
-    const li = el("li");
-    const left = el("div");
+    const li = el("li", "urow");
+    const left = el("div", "mid");
     const name = el("div", "name", userName(u));
     if (u.isAdmin) name.append(el("span", "badge adm", "админ"));
     if (u.blocked) name.append(el("span", "badge bad", "заблокирован"));
@@ -128,7 +181,7 @@ async function loadUsers() {
     left.append(name, el("div", "muted", `${u.username ? "@" + u.username + " · " : ""}ID ${u.id}`));
     const right = el("div", "right");
     right.append(el("div", "", `роликов: ${u.videos}`), el("div", "", fmtDate(u.lastSeen)));
-    li.append(left, right);
+    li.append(fillAvatar(el("div"), u), left, right);
     li.onclick = () => openUser(u.id);
     ul.append(li);
   }
@@ -141,7 +194,7 @@ async function openUser(id) {
   const r = await api(`/users/${id}`);
   state.user = r.user;
   const u = r.user;
-  $("avatar").textContent = (userName(u)[0] || "?").toUpperCase();
+  fillAvatar($("avatar"), u);
   $("uname").textContent = userName(u);
   $("usub").textContent = `${u.username ? "@" + u.username + " · " : ""}ID ${u.id} · с ${fmtDate(u.createdAt)}`;
   const tiles = $("utiles");
@@ -220,6 +273,8 @@ async function init() {
   for (const b of document.querySelectorAll("#nav button")) b.onclick = () => show(b.dataset.tab);
   $("days").onchange = () => loadStats();
   $("back").onclick = () => show("users");
+  for (const b of document.querySelectorAll(".exit")) b.onclick = exitAdmin;
+  tg?.BackButton?.onClick?.(onTgBack);
   $("give").onclick = () => { $("giveBox").classList.toggle("hidden"); $("giveN").focus(); };
   $("giveOk").onclick = giveRenders;
   $("block").onclick = toggleBlock;
@@ -240,6 +295,7 @@ async function init() {
     $("gate").textContent = e.status === 403 || e.status === 401
       ? "Эта страница только для администраторов. Откройте её из бота с аккаунта администратора."
       : "Не удалось загрузить данные: " + e.message;
+    tg?.BackButton?.show?.();
   }
 }
 
