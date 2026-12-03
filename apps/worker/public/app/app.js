@@ -378,7 +378,7 @@ function bindEffects() {
   $("trPlace").innerHTML = TR_PLACES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
   $("trPlace").onchange = () => setSubStyle({ translation: { place: $("trPlace").value } });
   $("subLink").onclick = () => openSubs("fonts");
-  $("subGear").onclick = () => openSubs("fonts");
+  $("subGear").onclick = () => showView("vLibrary");
   $("setFonts").onclick = () => openSubs("fonts");
   $("setMotion").onclick = () => toast("Стили моушн-дизайна появятся здесь следующим шагом.");
   $("cutLevel").onchange = () => {
