@@ -83,7 +83,10 @@ export async function fetchTafsir(slug: QuranTafsir, surah: number, ayah: number
 
 const QF_TOKEN_URL = "https://oauth2.quran.foundation/oauth2/token";
 const QF_API = "https://apis.quran.foundation/content/api/v4";
-const QF_SCOPES = "content.quran.read content.translations.read content.tafsirs.read content.audio.read";
+/** Tried in turn: the scopes we will use, then only the Quran text (the one every content key has), then the old single scope. */
+const QF_SCOPE_TRIES = ["content.quran.read content.translations.read content.tafsirs.read content.audio.read", "content.quran.read", "content"];
+/** Cloudflare in front of the API blocks requests without a User-Agent (error 1010). */
+const QF_UA = "montazh24-bot/1.0 (+https://t.me/montazh24_bot)";
 let qfToken: { token: string; until: number; id: string } | null = null;
 
 export const qfConfigured = (env: Env) => Boolean(env.QF_CLIENT_ID && env.QF_CLIENT_SECRET);
@@ -96,15 +99,23 @@ export async function qfAccessToken(env: Env, f: Fetcher = fetch): Promise<strin
   const ask = async (scope: string) => {
     const res = await f(QF_TOKEN_URL, {
       method: "POST",
-      headers: { Authorization: `Basic ${btoa(`${env.QF_CLIENT_ID}:${env.QF_CLIENT_SECRET}`)}`, "Content-Type": "application/x-www-form-urlencoded" },
+      headers: { Authorization: `Basic ${btoa(`${env.QF_CLIENT_ID}:${env.QF_CLIENT_SECRET}`)}`, "Content-Type": "application/x-www-form-urlencoded", "User-Agent": QF_UA, Accept: "application/json" },
       body: `grant_type=client_credentials&scope=${encodeURIComponent(scope)}`,
       signal: AbortSignal.timeout(15_000),
     });
-    return { res, body: (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string } };
+    const text = await res.text();
+    let body: { access_token?: string; expires_in?: number; error?: string; error_description?: string } = {};
+    try { body = JSON.parse(text); } catch { body = { error: text.replace(/\s+/g, " ").slice(0, 120) || undefined }; }
+    return { res, body };
   };
-  let { res, body } = await ask(QF_SCOPES);
-  if (body.error === "invalid_scope") ({ res, body } = await ask("content"));
-  if (!res.ok || !body.access_token) throw new QuranError("qf_auth_failed", 502, body.error ?? String(res.status));
+  let { res, body } = await ask(QF_SCOPE_TRIES[0]!);
+  for (const scope of QF_SCOPE_TRIES.slice(1)) {
+    if (body.access_token || body.error !== "invalid_scope") break;
+    ({ res, body } = await ask(scope));
+  }
+  if (!res.ok || !body.access_token) {
+    throw new QuranError("qf_auth_failed", 502, `токен: HTTP ${res.status} ${body.error ?? ""}${body.error_description ? ` (${body.error_description.slice(0, 120)})` : ""}`.trim());
+  }
   qfToken = { token: body.access_token, until: Date.now() + Math.max(60, (body.expires_in ?? 3600) - 120) * 1000, id: env.QF_CLIENT_ID! };
   return qfToken.token;
 }
@@ -113,8 +124,11 @@ export async function qfAccessToken(env: Env, f: Fetcher = fetch): Promise<strin
 export async function qfCheck(env: Env, f: Fetcher = fetch): Promise<{ ok: boolean; detail: string }> {
   try {
     const token = await qfAccessToken(env, f);
-    const res = await f(`${QF_API}/chapters`, { headers: { "x-auth-token": token, "x-client-id": env.QF_CLIENT_ID! }, signal: AbortSignal.timeout(15_000) });
-    if (!res.ok) return { ok: false, detail: `chapters ${res.status}` };
+    const res = await f(`${QF_API}/chapters`, { headers: { "x-auth-token": token, "x-client-id": env.QF_CLIENT_ID!, "User-Agent": QF_UA, Accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) {
+      if (res.status === 401) qfToken = null;
+      return { ok: false, detail: `токен получен, но список сур: HTTP ${res.status} ${(await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 120)}`.trim() };
+    }
     const body = (await res.json()) as { chapters?: unknown[] };
     return { ok: (body.chapters?.length ?? 0) === 114, detail: `${body.chapters?.length ?? 0} сур` };
   } catch (e) {

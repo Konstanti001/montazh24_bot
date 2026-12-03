@@ -235,3 +235,26 @@ test("ролик берёт стиль ровно как в редакторе: 
     globalThis.fetch = realFetch;
   }
 });
+
+test("проверка ключа Quran.Foundation: лишние права не мешают, ошибка показывается понятно", async () => {
+  const { qfCheck } = await import("../src/lib/quran.ts");
+  const env = { QF_CLIENT_ID: "id-" + Math.random(), QF_CLIENT_SECRET: "s" } as any;
+  const scopes: string[] = [];
+  const ok = (async (u: string | URL, init?: RequestInit) => {
+    const h = new Headers(init?.headers);
+    assert.ok(h.get("User-Agent"), "без User-Agent Cloudflare отвечает 1010");
+    if (String(u).includes("oauth2")) {
+      const scope = new URLSearchParams(String(init?.body)).get("scope")!;
+      scopes.push(scope);
+      return scope === "content.quran.read" ? Response.json({ access_token: "t", expires_in: 3600 }) : Response.json({ error: "invalid_scope" }, { status: 400 });
+    }
+    assert.equal(h.get("x-auth-token"), "t");
+    return Response.json({ chapters: Array.from({ length: 114 }, () => ({})) });
+  }) as typeof fetch;
+  assert.deepEqual(await qfCheck(env, ok), { ok: true, detail: "114 сур" });
+  assert.equal(scopes[1], "content.quran.read");
+  const bad = (async () => Response.json({ error: "invalid_client" }, { status: 401 })) as unknown as typeof fetch;
+  const r = await qfCheck({ QF_CLIENT_ID: "other", QF_CLIENT_SECRET: "x" } as any, bad);
+  assert.equal(r.ok, false);
+  assert.match(r.detail, /401 invalid_client/);
+});
