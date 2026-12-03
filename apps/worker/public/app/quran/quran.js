@@ -1,6 +1,7 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle } from "../subsettings.js";
+import { logoSummary, openLogoSettings } from "../logosettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -301,7 +302,7 @@ async function go() {
         transition: $("transition").value, shotSec: Number($("shot").value),
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
-      color: $("color").value, titleText: $("titleText").value, useLogo: $("useLogo").checked, lookId: S.fromStudio ? undefined : $("look").value || undefined,
+      color: $("color").value, titleText: $("titleText").value, lookId: S.fromStudio ? undefined : $("look").value || undefined,
       subtitles: { enabled: $("subsOn").checked, positionY: Number($("subPlace").value) },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
@@ -416,3 +417,11 @@ async function init() {
 }
 
 init();
+
+// The logo is set once in «Настройки → Логотип» (logosettings.js); here only its state and a way there.
+function initLogo() {
+  const show = (info) => { $("logoName").textContent = logoSummary(info); };
+  $("logoLink").onclick = () => openLogoSettings({ api, toast, onChange: show }).catch((e) => toast(e.message));
+  api("/logo").then(show).catch(() => { $("logoName").textContent = "Настраивается в «Настройки → Логотип»"; });
+}
+initLogo();

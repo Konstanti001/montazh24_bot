@@ -16,6 +16,7 @@ export type Step =
   | "text_prepare" // «Текст в Reels»: the model shortened a text
   | "voice_clone_start" // «Текст в Reels»: started recording an own voice
   | "voice_prefs" // «Настройки → Голос»: saved the voice settings
+  | "logo_prefs" // «Настройки → Логотип»: switched or moved the logo
   | "project_delete"; // deleted a project in «Мои проекты»
 
 /** Steps a Mini App page may report about itself. Everything else is logged by the server only. */
@@ -46,6 +47,7 @@ export const STEP_LABELS: Record<Step, string> = {
   text_prepare: "Текст в Reels: сократил текст",
   voice_clone_start: "Текст в Reels: начал запись своего голоса",
   voice_prefs: "Настройки: сохранил голос",
+  logo_prefs: "Настройки: логотип",
   project_delete: "Удалил проект",
 };
 

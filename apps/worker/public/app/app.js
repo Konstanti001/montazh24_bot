@@ -1,5 +1,6 @@
 // Telegram Mini App: pick a style, upload a video, start a render, follow its status.
 import { openVoiceSettings, voiceSummary } from "./voicesettings.js";
+import { logoSettingsOpen, logoSummary, openLogoSettings } from "./logosettings.js";
 import { TR_PLACES, bindStylePicker, initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "./subsettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
@@ -159,10 +160,6 @@ async function go() {
   $("go").disabled = true;
   $("download").classList.add("hidden");
   try {
-    if ($("useLogo").checked && $("logo").files[0]) {
-      const { uploadUrl } = await api("/logo", { method: "POST", body: "{}" });
-      await putWithProgress(uploadUrl, $("logo").files[0], () => {});
-    }
     let projectId;
     if (state.reuse) {
       // Re-render from the kept working copy: nothing to upload.
@@ -180,7 +177,7 @@ async function go() {
       clearFile();
       $("vname").value = "";
     }
-    const body = { titleText: $("title").value, format: state.format, loop: $("loop").checked, rerender: Boolean(state.reuse), useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
+    const body = { titleText: $("title").value, format: state.format, loop: $("loop").checked, rerender: Boolean(state.reuse), myMusic: music, cleanVoice: $("cleanVoice").checked,
       look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked, brollSource: $("brollSource").value },
       speech: readSpeech(), motion: readMotion(), subtitles: readSubs(), cuts: readCuts(), textStyle: subStyle() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
@@ -385,6 +382,8 @@ function bindEffects() {
   $("subGear").onclick = () => showView("vLibrary");
   $("setFonts").onclick = () => openSubs("fonts");
   $("setVoice").onclick = openVoice;
+  $("setLogo").onclick = openLogo;
+  $("logoLink").onclick = openLogo;
   $("setMotion").onclick = () => toast("Стили моушн-дизайна появятся здесь следующим шагом.");
   $("cutLevel").onchange = () => {
     const l = CUT_LEVELS[$("cutLevel").value];
@@ -563,6 +562,7 @@ function syncBack() {
 
 /** Telegram's "back" arrow and the "← Назад" buttons: the text editor first, then the previous screen. */
 function onBack() {
+  if (logoSettingsOpen()) return; // the logo sheet closes itself
   if (!$("texts").classList.contains("hidden")) return backFromTexts();
   if (TABS.includes(nav.view)) return;
   showView(nav.stack.pop() || nav.tab, { push: false });
@@ -571,6 +571,7 @@ function onBack() {
 /** The video form, opened from a tile (fresh) or from a project (with that video's settings). */
 function openCreate(title = "🎬 Видео → Reels") {
   $("createTitle").textContent = title;
+  loadLogo();
   showView("vCreate");
 }
 
@@ -937,7 +938,18 @@ async function openVoice() {
   } catch (e) { toast(e.message); }
 }
 
+// «Настройки → Логотип»: uploaded once, switched on or off for every new video (logosettings.js).
+function showLogoName(info) {
+  if (info) state.logo = info;
+  for (const e of document.querySelectorAll(".logoName")) e.textContent = logoSummary(state.logo);
+}
+function loadLogo() { api("/logo").then(showLogoName).catch(() => {}); }
+function openLogo() {
+  openLogoSettings({ api, toast, onChange: showLogoName, onClose: syncBack }).catch((e) => toast(e.message));
+}
+
 function renderLibrary() {
+  loadLogo();
   if (state.textReels) voiceCfg().then(showVoiceName).catch(() => {});
   const ul = $("libList"); ul.innerHTML = "";
   $("libCount").textContent = state.tracks.length ? `${state.tracks.length} из 30` : "";
@@ -1129,8 +1141,6 @@ async function init() {
   pickFormat(savedFormat);
   for (const b of document.querySelectorAll("#formats button")) b.onclick = () => pickFormat(b.dataset.f);
   $("file").onchange = () => { state.file = $("file").files[0] || null; if (state.file) { state.reuse = null; $("vname").closest("label").classList.remove("hidden"); } $("fileLabel").textContent = state.file ? `🎞 ${state.file.name} (${(state.file.size / 1048576).toFixed(1)} МБ)` : "📁 Выбрать видео"; };
-  $("useLogo").onchange = () => $("logoPick").classList.toggle("hidden", !$("useLogo").checked);
-  $("logo").onchange = () => { const f = $("logo").files[0]; $("logoLabel").textContent = f ? `🖼 ${f.name}` : "🖼 Загрузить логотип (PNG)"; };
   $("go").onclick = go;
   bindTune();
   bindMusic();

@@ -1,5 +1,6 @@
 // «Текст в Reels» (trial page): a text becomes a voiced Reels or an MP3. Separate from the main app on purpose.
 import { DEFAULT_PREFS, fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
+import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "../subsettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
@@ -239,7 +240,7 @@ function readSpec() {
 /** Every field of the page, by id. Pictures are already on the project, so they are not part of the draft. */
 const DRAFT_VALUES = ["lang", "src", "final", "task", "query", "stockSource", "motion", "transition", "shot",
   "preset", "color", "titleText", "track", "mStart", "mEnd", "mVol", "name"];
-const DRAFT_CHECKS = ["arabicApart", "ownMedia", "stock", "noPeople", "shuffle", "subsOn", "motionOn", "emojiOn", "useLogo", "musicOn"];
+const DRAFT_CHECKS = ["arabicApart", "ownMedia", "stock", "noPeople", "shuffle", "subsOn", "motionOn", "emojiOn", "musicOn"];
 
 function readForm() {
   const f = { v: 2, mode: S.mode, output: S.output, targetSec: S.targetSec, voice: S.vs.voice, vs: S.vs, format: S.format, themes: [...S.themes], values: {}, checks: {} };
@@ -316,7 +317,7 @@ async function go() {
   try {
     const r = await api("/text-reels/render", { method: "POST", body: JSON.stringify({
       projectId: S.projectId, title: spec.title, spec, presetId: $("preset").value, format: S.format, titleText: $("titleText").value,
-      useLogo: $("useLogo").checked, motion: $("motionOn").checked, emoji: $("emojiOn").checked, color: $("color").value,
+      motion: $("motionOn").checked, emoji: $("emojiOn").checked, color: $("color").value,
       subtitles: { enabled: $("subsOn").checked, positionY: Number($("subPlace").value) },
       textStyle: subStyle(),
       music: { on: $("musicOn").checked && Boolean($("track").value), trackId: $("track").value || undefined, startSec: Number($("mStart").value) || 0, endSec: Number($("mEnd").value) || 0, levelLufs: Number($("mVol").value) },
@@ -525,3 +526,11 @@ async function initFontPanel() {
 
 init();
 initFontPanel();
+
+// The logo is set once in «Настройки → Логотип» (logosettings.js); here only its state and a way there.
+function initLogo() {
+  const show = (info) => { $("logoName").textContent = logoSummary(info); };
+  $("logoLink").onclick = () => openLogoSettings({ api, toast, onChange: show }).catch((e) => toast(e.message));
+  api("/logo").then(show).catch(() => { $("logoName").textContent = "Настраивается в «Настройки → Логотип»"; });
+}
+initLogo();

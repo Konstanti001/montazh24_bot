@@ -1,3 +1,4 @@
+import { applyLogo } from "./logo.ts";
 import { getContainer } from "@cloudflare/containers";
 import { cleanTimeline, defaultTarget, guessLang, MOTION_EDITS, phraseRanges, QUICK_EDITS, frameSize, parseBrandbook, timelineFits, type MotionTimeline, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word, isStockUrl, resolveStockSource } from "@montazher/shared";
 import { quranCaption } from "./quran.ts";
@@ -123,8 +124,8 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
   }
   const musicKey = await musicKeyFor(env, job.user_id, brandbook.audio.music);
   const hasMusic = musicKey ? Boolean(await env.BUCKET.head(musicKey)) : false;
-  const logoKey = keys.logo(job.user_id);
-  const hasLogo = brandbook.overlay.logo.enabled ? Boolean(await env.BUCKET.head(logoKey)) : false;
+  // The logo follows «Настройки → Логотип» as it is now, whatever the job was started with.
+  const logoUrl = await applyLogo(env, job.user_id, brandbook);
 
   let dubCacheGetUrl: string | undefined;
   let dubCachePutUrl: string | undefined;
@@ -142,7 +143,7 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
     outputUploadUrl: await presign(env, keys.output(job.user_id, job.id), "PUT", 6 * 3600),
     sourceUploadUrl: project.source_compact ? undefined : await presign(env, project.source_key, "PUT", 6 * 3600),
     musicUrl: hasMusic ? await presign(env, musicKey!, "GET", 6 * 3600) : undefined,
-    logoUrl: hasLogo ? await presign(env, logoKey, "GET", 6 * 3600) : undefined,
+    logoUrl,
     words,
     emoji,
     broll,

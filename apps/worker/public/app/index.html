@@ -86,11 +86,7 @@
       </div>
       <p class="muted small">Видео обрезается по центру, чтобы заполнить кадр. Готовый ролик: MP4 (H.264), 30 кадров/с, сжат под соцсети без заметной потери качества. HDR с iPhone переводится в обычные цвета.</p>
       <label>Заголовок в начале (необязательно) <input id="title" type="text" maxlength="80" /></label>
-      <label class="check"><input id="useLogo" type="checkbox" /> Добавить мой логотип</label>
-      <label class="file small hidden" id="logoPick">
-        <input id="logo" type="file" accept="image/png,image/jpeg" />
-        <span id="logoLabel">🖼 Загрузить логотип (PNG)</span>
-      </label>
+      <button type="button" id="logoLink" class="subset-link"><span>🖼 Мой логотип<small class="logoName">…</small></span><span>›</span></button>
     </section>
 
     <section>
@@ -308,6 +304,7 @@
       <div class="setlist">
         <button type="button" class="setitem" id="setFonts"><span class="si-ic">Aa</span><span class="si-t"><b>Шрифты и субтитры</b><small id="setFontsName">Вид, место, анимация, мои стили</small></span><span class="si-go">›</span></button>
         <button type="button" class="setitem" id="setVoice"><span class="si-ic">🎙</span><span class="si-t"><b>Голос</b><small id="setVoiceName">Голос, скорость, паузы, фраза для прослушивания</small></span><span class="si-go">›</span></button>
+        <button type="button" class="setitem" id="setLogo"><span class="si-ic">🖼</span><span class="si-t"><b>Логотип</b><small class="logoName">Загрузить, включить или выключить</small></span><span class="si-go">›</span></button>
         <button type="button" class="setitem soon" id="setMotion"><span class="si-ic">✦</span><span class="si-t"><b>Моушн-дизайн</b><small>Скоро</small></span><span class="si-go">›</span></button>
       </div>
       <div class="rowhead"><h2>🎵 Моя музыка</h2><span id="libCount" class="muted"></span></div>

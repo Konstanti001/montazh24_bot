@@ -261,3 +261,21 @@ body { background: radial-gradient(60% 34% at var(--light-x) var(--light-y), rgb
 .vs-own { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .vs-own button { width: auto; margin: 0; padding: 4px 10px; font-size: 12px; }
 .vs input[type="text"], .vs select { font-size: 16px; }
+
+/* «Настройки → Логотип» (logosettings.js) */
+.lg-row { display: flex; gap: 14px; align-items: flex-start; margin: 10px 0 6px; }
+.lg-frame { position: relative; flex: 0 0 120px; aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden; border: 1px solid var(--line);
+  background: linear-gradient(160deg, #3a3f47, #1d2026 55%, #2c2620); }
+.lg-frame img { position: absolute; max-width: none; height: auto; }
+.lg-sub { position: absolute; left: 8px; right: 8px; top: 58%; text-align: center; font-size: 11px; font-weight: 700; color: #fff; opacity: .55; }
+.lg-side { flex: 1; min-width: 0; }
+.lg-side .lg-up { margin: 0; }
+.lg-side p { margin: 6px 0; }
+.lg-side button { margin-top: 4px; }
+.lg-switch { margin: 12px 0 4px; }
+.lg-corners { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.lg-sizes { grid-template-columns: 1fr 1fr 1fr; }
+.lg-corners button { margin: 0; padding: 9px 6px; font-size: 13px; font-weight: 500; background: var(--card); color: var(--text); border: 1px solid var(--line); }
+.lg-corners button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 700; }
+.lg-off { opacity: .45; pointer-events: none; }
+.lg input[type="range"] { accent-color: var(--accent); }
