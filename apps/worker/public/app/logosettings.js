@@ -70,7 +70,7 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
           <input data-k="opacity" type="range" min="0.1" max="1" step="0.05" />
         </label>
       </div>
-      <div class="sheetbtns"><button type="button" class="primary" data-save>✓ Сохранить</button></div>
+      <div class="sheetbtns"><p class="lg-msg muted small" data-msg></p><button type="button" class="primary" data-save>✓ Готово</button></div>
     </div>`;
   const q = (s) => sheet.querySelector(s);
   const k = (name) => q(`[data-k="${name}"]`);
@@ -99,8 +99,25 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
     q("[data-corners]").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === st.corner));
     q("[data-sizes]").querySelectorAll("button").forEach((b) => b.classList.toggle("on", Number(b.dataset.v) === st.widthPx));
   };
-  const saved = (x) => { info = x; Object.assign(st, { enabled: x.enabled, corner: x.corner, widthPx: x.widthPx, opacity: x.opacity }); onChange?.(x); render(); };
-  const save = () => api("/logo", { method: "PUT", body: JSON.stringify({ enabled: info.has && st.enabled, corner: st.corner, widthPx: st.widthPx, opacity: st.opacity }) });
+  // Every change is saved by itself a moment later; «Готово» only waits for the last save. A save that does not
+  // answer in 20 s shows an error here in the sheet (a Telegram alert can fail to open), and the buttons never stay stuck.
+  const msg = (text, bad = false) => { const m = q("[data-msg]"); m.textContent = text; m.classList.toggle("bad", bad); };
+  const timeout = (p, what) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(`${what} не ответило. Проверьте интернет и попробуйте ещё раз.`)), 20000))]);
+  const put = () => timeout(api("/logo", { method: "PUT", body: JSON.stringify({ enabled: info.has && st.enabled, corner: st.corner, widthPx: st.widthPx, opacity: st.opacity }) }), "Сохранение");
+  let timer = 0, seq = 0, dirty = false, last = Promise.resolve(true);
+  const persist = () => {
+    clearTimeout(timer); timer = 0;
+    const my = ++seq;
+    msg("Сохраняю…");
+    last = put().then((x) => {
+      info = { ...info, has: x.has, url: x.url };
+      onChange?.(x);
+      if (my === seq) { dirty = false; msg("✓ Сохранено"); }
+      return true;
+    }).catch((err) => { if (my === seq) msg(err.message, true); return false; });
+    return last;
+  };
+  const changed = () => { dirty = true; render(); clearTimeout(timer); msg(""); timer = setTimeout(persist, 500); };
 
   q("[data-file]").onclick = (e) => { e.target.value = ""; };
   q("[data-file]").onchange = async (e) => {
@@ -108,31 +125,39 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
     if (!f) return;
     const lab = q("[data-uplabel]"); lab.textContent = "⏳ Загружаю…";
     try {
+      msg("Загружаю логотип…");
       const png = await toPng(f);
-      const { uploadUrl } = await api("/logo", { method: "POST", body: "{}" });
-      const r = await fetch(uploadUrl, { method: "PUT", body: png, headers: { "Content-Type": "image/png" } });
+      const { uploadUrl } = await timeout(api("/logo", { method: "POST", body: "{}" }), "Сервер");
+      const r = await timeout(fetch(uploadUrl, { method: "PUT", body: png, headers: { "Content-Type": "image/png" } }), "Загрузка");
       if (!r.ok) throw new Error("Не получилось загрузить логотип. Попробуйте ещё раз.");
       info.has = true;
       st.enabled = true; // a new logo is meant to be used
-      saved(await save());
-      tg?.HapticFeedback?.notificationOccurred?.("success");
-    } catch (err) { toast(err.message); render(); }
+      render();
+      if (await persist()) tg?.HapticFeedback?.notificationOccurred?.("success");
+    } catch (err) { msg(err.message, true); }
+    render();
   };
   q("[data-del]").onclick = async () => {
-    try { saved(await api("/logo", { method: "DELETE" })); } catch (err) { toast(err.message); }
+    clearTimeout(timer); timer = 0; seq++;
+    msg("Удаляю…");
+    try {
+      const x = await timeout(api("/logo", { method: "DELETE" }), "Удаление");
+      info = x; st.enabled = false; dirty = false; onChange?.(x); render(); msg("Логотип удалён");
+    } catch (err) { msg(err.message, true); }
   };
-  k("enabled").onchange = () => { st.enabled = k("enabled").checked; render(); };
-  q("[data-corners]").querySelectorAll("button").forEach((b) => (b.onclick = () => { st.corner = b.dataset.v; tg?.HapticFeedback?.selectionChanged?.(); render(); }));
-  q("[data-sizes]").querySelectorAll("button").forEach((b) => (b.onclick = () => { st.widthPx = Number(b.dataset.v); tg?.HapticFeedback?.selectionChanged?.(); render(); }));
-  k("widthPx").addEventListener("input", () => { st.widthPx = Number(k("widthPx").value); render(); });
-  k("opacity").addEventListener("input", () => { st.opacity = Number(k("opacity").value); render(); });
+  k("enabled").onchange = () => { st.enabled = k("enabled").checked; changed(); };
+  q("[data-corners]").querySelectorAll("button").forEach((b) => (b.onclick = () => { st.corner = b.dataset.v; tg?.HapticFeedback?.selectionChanged?.(); changed(); }));
+  q("[data-sizes]").querySelectorAll("button").forEach((b) => (b.onclick = () => { st.widthPx = Number(b.dataset.v); tg?.HapticFeedback?.selectionChanged?.(); changed(); }));
+  k("widthPx").addEventListener("input", () => { st.widthPx = Number(k("widthPx").value); changed(); });
+  k("opacity").addEventListener("input", () => { st.opacity = Math.round(Number(k("opacity").value) * 100) / 100; changed(); });
 
   const onTgBack = () => close();
   function close() {
     if (current !== handle) return;
     current = null;
+    clearTimeout(timer);
     sheet.remove();
-    document.body.classList.remove("noscroll");
+    unlock();
     tg?.BackButton?.offClick?.(onTgBack);
     tg?.BackButton?.hide?.();
     onClose?.();
@@ -142,15 +167,29 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
   q("[data-save]").onclick = async () => {
     const btn = q("[data-save]"); btn.disabled = true; btn.textContent = "Сохраняю…";
     try {
-      saved(await save());
-      tg?.HapticFeedback?.notificationOccurred?.("success");
-      close();
-    } catch (err) { toast(err.message); btn.disabled = false; btn.textContent = "✓ Сохранить"; }
+      const ok = timer || dirty ? await persist() : await last;
+      if (ok) { tg?.HapticFeedback?.notificationOccurred?.("success"); close(); }
+    } finally { btn.disabled = false; btn.textContent = "✓ Готово"; }
   };
+
+  // A real modal: the page under it neither scrolls nor takes taps, and a swipe does not pull the Mini App down.
+  const scrollY = window.scrollY;
+  const swipes = tg?.isVerticalSwipesEnabled;
+  function lock() {
+    Object.assign(document.body.style, { position: "fixed", top: `-${scrollY}px`, left: "0", right: "0" });
+    document.body.classList.add("noscroll");
+    if (swipes) tg?.disableVerticalSwipes?.();
+  }
+  function unlock() {
+    Object.assign(document.body.style, { position: "", top: "", left: "", right: "" });
+    document.body.classList.remove("noscroll");
+    window.scrollTo(0, scrollY);
+    if (swipes) tg?.enableVerticalSwipes?.();
+  }
 
   current = handle;
   document.body.append(sheet);
-  document.body.classList.add("noscroll");
+  lock();
   tg?.BackButton?.onClick?.(onTgBack);
   tg?.BackButton?.show?.();
   render();
