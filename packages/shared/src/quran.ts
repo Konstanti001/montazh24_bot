@@ -32,7 +32,7 @@ export const SURAH_NAMES = [
   "Аль-Масад", "Аль-Ихлас", "Аль-Фалак", "Ан-Нас",
 ] as const;
 
-/** Reciters with ayah-by-ayah audio on cdn.islamic.network (alquran.cloud editions). */
+/** Reciters with ayah-by-ayah audio: «ar.» on cdn.islamic.network (alquran.cloud editions), «ea.» on everyayah.com. */
 export const QURAN_RECITERS = {
   "ar.alafasy": "Мишари Рашид аль-Афаси",
   "ar.husary": "Махмуд Халиль аль-Хусари",
@@ -48,9 +48,45 @@ export const QURAN_RECITERS = {
   "ar.abdullahbasfar": "Абдуллах Басфар",
   "ar.hanirifai": "Хани ар-Рифаи",
   "ar.ibrahimakhbar": "Ибрахим аль-Ахдар",
-  "ar.abdulsamad": "Абдус-Самад",
+  "ar.abdulsamad": "Абдуль-Басит Абдус-Самад",
   "ar.aymanswoaid": "Айман Сувейд",
+  // everyayah.com (по аяту, папки из https://everyayah.com/data/recitations.js)
+  "ea.dussary": "Ясир ад-Даусари",
+  "ea.qatami": "Насер аль-Катами",
+  "ea.ghamadi": "Саад аль-Гамиди",
+  "ea.budair": "Салах аль-Будайр",
+  "ea.basitmujawwad": "Абдуль-Басит (муджаввад)",
+  "ea.minshawy": "Мухаммад аль-Миншави",
+  "ea.minshawymujawwad": "аль-Миншави (муджаввад)",
+  "ea.abbad": "Фарес Аббад",
+  "ea.qahtani": "Халид аль-Кахтани",
+  "ea.juhany": "Абдуллах аль-Джухани",
+  "ea.alijaber": "Али Джабер",
+  "ea.matroud": "Абдуллах аль-Матруд",
+  "ea.neana": "Ахмад ан-Наана",
+  "ea.mustafaismail": "Мустафа Исмаил",
+  "ea.tunaiji": "Халифа ат-Тунайджи",
+  "ea.yasersalamah": "Ясир Салама",
 } as const;
+/** Folders on everyayah.com for the «ea.» reciters (one file per ayah: SSSAAA.mp3). */
+export const EVERYAYAH_FOLDERS: Record<string, string> = {
+  "ea.dussary": "Yasser_Ad-Dussary_128kbps",
+  "ea.qatami": "Nasser_Alqatami_128kbps",
+  "ea.ghamadi": "Ghamadi_40kbps",
+  "ea.budair": "Salah_Al_Budair_128kbps",
+  "ea.basitmujawwad": "Abdul_Basit_Mujawwad_128kbps",
+  "ea.minshawy": "Minshawy_Murattal_128kbps",
+  "ea.minshawymujawwad": "Minshawy_Mujawwad_192kbps",
+  "ea.abbad": "Fares_Abbad_64kbps",
+  "ea.qahtani": "Khaalid_Abdullaah_al-Qahtaanee_192kbps",
+  "ea.juhany": "Abdullaah_3awwaad_Al-Juhaynee_128kbps",
+  "ea.alijaber": "Ali_Jaber_64kbps",
+  "ea.matroud": "Abdullah_Matroud_128kbps",
+  "ea.neana": "Ahmed_Neana_128kbps",
+  "ea.mustafaismail": "Mustafa_Ismail_48kbps",
+  "ea.tunaiji": "khalefa_al_tunaiji_64kbps",
+  "ea.yasersalamah": "Yaser_Salamah_128kbps",
+};
 export type QuranReciter = keyof typeof QURAN_RECITERS;
 
 /** Translations (alquran.cloud editions). "none" = only the Arabic text. */
@@ -207,5 +243,12 @@ export const AYAH_AUDIO_BITRATES = [128, 192, 64, 48, 40, 32] as const;
 export function ayahAudioUrl(reciter: QuranReciter, n: number, bitrate: number): string {
   if (!(reciter in QURAN_RECITERS)) throw new Error("bad reciter");
   if (!Number.isInteger(n) || n < 1 || n > 6236) throw new Error("bad ayah");
+  const folder = EVERYAYAH_FOLDERS[reciter];
+  if (folder) {
+    // everyayah names files by surah and ayah: 002255.mp3; the bitrate is part of the folder.
+    let s = 0, a = n;
+    while (a > SURAH_AYAHS[s]!) a -= SURAH_AYAHS[s++]!;
+    return `https://everyayah.com/data/${folder}/${String(s + 1).padStart(3, "0")}${String(a).padStart(3, "0")}.mp3`;
+  }
   return `https://cdn.islamic.network/quran/audio/${bitrate}/${reciter}/${n}.mp3`;
 }
