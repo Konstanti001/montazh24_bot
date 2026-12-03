@@ -232,6 +232,21 @@ test("ass: translation place and a see-through plate", () => {
   assert.match(box, /^Style: Sub,[^,]+,\d+,[^,]+,[^,]+,&HFF000000,&H80302010,(?:[^,]+,){8}4,17,0,/m);
 });
 
+test("ass: a free translation is a layer of its own (own place across and down the frame, own turning point)", () => {
+  const words = [{ w: "раз", start: 0, end: 0.4 }];
+  const tl = { to: "ru", lines: [{ start: 0, end: 1, text: "один" }] };
+  const b = parseBrandbook({ subtitles: { positionX: 0.5, positionY: 0.72, translation: { place: "free", positionX: 0.3, positionY: 0.25, sizePx: 40, fx: { rotate: 170 } } } });
+  const ass = buildAss(words, b, tl);
+  // the main line keeps its place and does not move up to make room
+  assert.match(ass, /^Style: Sub,.*,2,80,80,538,-1$/m);
+  // the translation: centre at 324 px, baseline a quarter down the frame
+  assert.match(ass, /^Style: Tr,.*,2,80,512,1440,-1$/m);
+  assert.match(ass, /^Dialogue: 2,.*,Tr,.*\\org\(324,460\)\\frz-170/m);
+  // the same style in a square frame: the places are parts of the frame
+  const sq = buildAss(words, parseBrandbook({ ...b, format: "1:1" }), tl);
+  assert.match(sq, /^Style: Tr,.*,2,80,512,810,-1$/m);
+});
+
 test("ass: text moved across the frame, height, vertical slant and 3D turn", () => {
   const b = parseBrandbook({ subtitles: { positionX: 0.3, wordsOnScreen: 1, popActiveWord: true, fx: { scaleX: 90, scaleY: 120, skewY: 10, turn: -30 } } });
   const ass = buildAss([{ w: "раз", start: 0, end: 0.4 }], b);
