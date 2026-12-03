@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Word } from "./jobs.ts";
+import { STOCK_SOURCE_IDS } from "./stock.ts";
 
 /**
  * «Текст в Reels»: a text is voiced, and either a vertical video is built around the voice
@@ -112,7 +113,7 @@ export const SHOT_TRANSITIONS = {
 } as const;
 export type ShotTransition = keyof typeof SHOT_TRANSITIONS;
 
-/** Stock themes. Queries go to Pixabay; "religion" is Pixabay's own category. */
+/** Stock themes. Queries go to Pixabay and Pexels; the category is Pixabay's own (Pexels has none). */
 export const STOCK_THEMES = {
   nature: { title: "Природа", q: "nature landscape", category: "nature" },
   mosque: { title: "Мечети", q: "mosque", category: "religion" },
@@ -150,7 +151,9 @@ export const TextReelSpecSchema = z.object({
     own: z.boolean().default(true),
     stock: z.boolean().default(false),
     themes: z.array(z.enum(Object.keys(STOCK_THEMES) as [StockTheme, ...StockTheme[]])).max(6).default([]),
-    /** Extra stock search words (English works best on Pixabay). */
+    /** Where stock shots come from: Pixabay, Pexels or both in turn. */
+    source: z.enum(STOCK_SOURCE_IDS).default("pixabay"),
+    /** Extra stock search words (English works best on Pixabay and Pexels). */
     query: z.string().max(80).default(""),
     /** Drop stock shots tagged with people. */
     noPeople: z.boolean().default(true),
@@ -160,7 +163,7 @@ export const TextReelSpecSchema = z.object({
     shotSec: z.number().min(1.5).max(10).default(4),
     /** Shots in the order uploaded, or shuffled. */
     shuffle: z.boolean().default(false),
-  }).default({ own: true, stock: false, themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false }),
+  }).default({ own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false }),
   /** MP3: title written into the file. */
   title: z.string().max(80).default(""),
 });

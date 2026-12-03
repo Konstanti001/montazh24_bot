@@ -1,11 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  GEMINI_VOICES, LANG_NAMES, OPENAI_VOICES, STOCK_THEMES, type TextReelMedia, type TextReelSpec, type VoiceInfo,
+  GEMINI_VOICES, LANG_NAMES, OPENAI_VOICES, STOCK_THEMES, resolveStockSource, stockHost, type TextReelMedia, type TextReelSpec, type VoiceInfo,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { isAdmin } from "./db.ts";
 import { keys, presign } from "./r2.ts";
 import { Telegram, type InlineKeyboard } from "./telegram.ts";
+import { choosePexelsFile, pexelsVideos, type PexelsVideo } from "./broll.ts";
 
 /** «Текст в Reels» is a trial: admins only, until TEXT_REELS=all opens it for everyone. */
 export function textReelsEnabled(env: Env, userId: number): boolean {
@@ -111,47 +112,94 @@ const PEOPLE = /\b(people|person|man|men|woman|women|girl|boy|child|children|kid
 
 interface PixImage { largeImageURL?: string; webformatURL?: string; tags?: string; imageWidth?: number; imageHeight?: number }
 interface PixVideo { tags?: string; duration?: number; videos?: Record<string, { url?: string; width?: number; size?: number }> }
+interface PexPhoto { alt?: string | null; url?: string; src?: { large2x?: string; large?: string; portrait?: string; landscape?: string } }
 
-const okPixabay = (u: unknown): u is string => {
-  if (typeof u !== "string") return false;
-  try { const h = new URL(u); return h.protocol === "https:" && (h.hostname === "pixabay.com" || h.hostname.endsWith(".pixabay.com")); } catch { return false; }
-};
+const okPixabay = (u: unknown): u is string => stockHost(u) === "pixabay";
+const okPexels = (u: unknown): u is string => stockHost(u) === "pexels";
+
+type Found = { photos: TextReelMedia[]; clips: TextReelMedia[] };
+const fetchJson = <T>(u: URL, init: RequestInit = {}): Promise<T | null> =>
+  fetch(u, { ...init, signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? (r.json() as Promise<T>) : null)).catch(() => null);
+
+async function pixabayShots(env: Env, q: { q: string; category: string }, per: number, vertical: boolean, noPeople: boolean): Promise<Found> {
+  const iu = new URL("https://pixabay.com/api/");
+  iu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY!, q: q.q, image_type: "photo", safesearch: "true", per_page: String(per), orientation: vertical ? "vertical" : "horizontal", ...(q.category ? { category: q.category } : {}) }).toString();
+  const vu = new URL("https://pixabay.com/api/videos/");
+  vu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY!, q: q.q, safesearch: "true", per_page: String(per), video_type: "film", ...(q.category ? { category: q.category } : {}) }).toString();
+  const [ir, vr] = await Promise.all([fetchJson<{ hits?: PixImage[] }>(iu), fetchJson<{ hits?: PixVideo[] }>(vu)]);
+  const out: Found = { photos: [], clips: [] };
+  for (const h of ir?.hits ?? []) {
+    if (noPeople && PEOPLE.test(h.tags ?? "")) continue;
+    const url = h.largeImageURL ?? h.webformatURL;
+    if (okPixabay(url)) out.photos.push({ url, type: "image" });
+  }
+  for (const h of vr?.hits ?? []) {
+    if (noPeople && PEOPLE.test(h.tags ?? "")) continue;
+    if ((h.duration ?? 0) < 3) continue;
+    for (const size of ["medium", "small"]) {
+      const c = h.videos?.[size];
+      if (c && okPixabay(c.url) && (c.width ?? 0) >= 540 && (c.size ?? 0) < 40e6) { out.clips.push({ url: c.url!, type: "video" }); break; }
+    }
+  }
+  return out;
+}
+
+/** Pexels has no tags: "without people" is checked on the photo's alt text and the video's page slug. */
+async function pexelsShots(env: Env, q: { q: string }, per: number, vertical: boolean, noPeople: boolean): Promise<Found> {
+  const orientation = vertical ? "portrait" : "landscape";
+  const pu = new URL("https://api.pexels.com/v1/search");
+  pu.search = new URLSearchParams({ query: q.q, per_page: String(per), orientation }).toString();
+  const [pr, videos] = await Promise.all([
+    fetchJson<{ photos?: PexPhoto[] }>(pu, { headers: { Authorization: env.PEXELS_API_KEY! } }),
+    pexelsVideos(env, q.q, per, orientation).catch(() => [] as PexelsVideo[]),
+  ]);
+  const slug = (u?: string) => (u ?? "").replace(/[-/_]+/g, " ");
+  const out: Found = { photos: [], clips: [] };
+  for (const p of pr?.photos ?? []) {
+    if (noPeople && PEOPLE.test(`${p.alt ?? ""} ${slug(p.url)}`)) continue;
+    const url = p.src?.large2x ?? p.src?.large ?? (vertical ? p.src?.portrait : p.src?.landscape);
+    if (okPexels(url)) out.photos.push({ url, type: "image" });
+  }
+  for (const v of videos) {
+    if (noPeople && PEOPLE.test(slug(v.url))) continue;
+    if ((v.duration ?? 0) < 3) continue;
+    const url = choosePexelsFile(v, 40e6);
+    if (url) out.clips.push({ url, type: "video" });
+  }
+  return out;
+}
 
 /** Stock photos and clips for the chosen themes, alternating, without people when asked. */
 export async function stockMedia(env: Env, spec: TextReelSpec, need: number, vertical: boolean): Promise<TextReelMedia[]> {
-  if (!env.PIXABAY_API_KEY) return [];
+  const source = resolveStockSource(spec.visuals.source, { pixabay: Boolean(env.PIXABAY_API_KEY), pexels: Boolean(env.PEXELS_API_KEY) });
+  if (!source) return [];
   const v = spec.visuals;
   const queries = [
     ...v.themes.map((t) => ({ q: STOCK_THEMES[t].q, category: STOCK_THEMES[t].category as string })),
     ...(v.query.trim() ? [{ q: v.query.trim(), category: "" }] : []),
   ];
   if (!queries.length) queries.push({ q: "nature landscape", category: "nature" });
-  const photos: TextReelMedia[] = [];
-  const clips: TextReelMedia[] = [];
+  const lists: Found[] = [];
   for (const q of queries.slice(0, 6)) {
     const per = Math.min(40, Math.max(6, Math.ceil(need / queries.length) * 2));
-    const iu = new URL("https://pixabay.com/api/");
-    iu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY, q: q.q, image_type: "photo", safesearch: "true", per_page: String(per), orientation: vertical ? "vertical" : "horizontal", ...(q.category ? { category: q.category } : {}) }).toString();
-    const vu = new URL("https://pixabay.com/api/videos/");
-    vu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY, q: q.q, safesearch: "true", per_page: String(per), video_type: "film", ...(q.category ? { category: q.category } : {}) }).toString();
-    const [ir, vr] = await Promise.all([
-      fetch(iu, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : { hits: [] })).catch(() => ({ hits: [] })) as Promise<{ hits?: PixImage[] }>,
-      fetch(vu, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.json() : { hits: [] })).catch(() => ({ hits: [] })) as Promise<{ hits?: PixVideo[] }>,
+    const found = await Promise.all([
+      source !== "pexels" ? pixabayShots(env, q, per, vertical, v.noPeople) : null,
+      source !== "pixabay" ? pexelsShots(env, q, per, vertical, v.noPeople) : null,
     ]);
-    for (const h of ir.hits ?? []) {
-      if (v.noPeople && PEOPLE.test(h.tags ?? "")) continue;
-      const url = h.largeImageURL ?? h.webformatURL;
-      if (okPixabay(url)) photos.push({ url, type: "image" });
-    }
-    for (const h of vr.hits ?? []) {
-      if (v.noPeople && PEOPLE.test(h.tags ?? "")) continue;
-      if ((h.duration ?? 0) < 3) continue;
-      for (const size of ["medium", "small"]) {
-        const c = h.videos?.[size];
-        if (c && okPixabay(c.url) && (c.width ?? 0) >= 540 && (c.size ?? 0) < 40e6) { clips.push({ url: c.url!, type: "video" }); break; }
-      }
-    }
+    lists.push(...found.filter((f): f is Found => f !== null));
   }
+  return mixShots(lists, need);
+}
+
+/** Interleave the lists (sources take turns), then clips and photos take turns, up to `need`. */
+export function mixShots(lists: Found[], need: number): TextReelMedia[] {
+  const interleave = (xs: TextReelMedia[][]) => {
+    const r: TextReelMedia[] = [];
+    for (let i = 0; xs.some((x) => i < x.length); i++) for (const x of xs) if (x[i]) r.push(x[i]!);
+    return r;
+  };
+  const photos = interleave(lists.map((l) => l.photos));
+  const clips = interleave(lists.map((l) => l.clips));
   const out: TextReelMedia[] = [];
   for (let i = 0; out.length < need && (i < photos.length || i < clips.length); i++) {
     if (clips[i]) out.push(clips[i]!);

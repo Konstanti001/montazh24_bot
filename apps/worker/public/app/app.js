@@ -110,7 +110,7 @@ function bindTune() {
   $("saveStyle").onclick = async () => {
     const name = $("t_name").value.trim() || "Мой стиль";
     try {
-      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked }, speech: readSpeech(), motion: { ...readMotion(), brief: "" }, subtitles: { ...state.brandbook.subtitles, ...readSubs() }, cuts: { ...state.brandbook.cuts, ...readCuts() }, loop: $("loop").checked, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
+      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked, brollSource: $("brollSource").value }, speech: readSpeech(), motion: { ...readMotion(), brief: "" }, subtitles: { ...state.brandbook.subtitles, ...readSubs() }, cuts: { ...state.brandbook.cuts, ...readCuts() }, loop: $("loop").checked, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
       state.saved.unshift({ id: r.id, name, brandbook: r.brandbook });
       state.selected = `s:${r.id}`; state.brandbook = r.brandbook;
       renderCards(); toast("Стиль сохранён");
@@ -181,7 +181,7 @@ async function go() {
       $("vname").value = "";
     }
     const body = { titleText: $("title").value, format: state.format, loop: $("loop").checked, rerender: Boolean(state.reuse), useLogo: $("useLogo").checked, myMusic: music, cleanVoice: $("cleanVoice").checked,
-      look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked },
+      look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked, brollSource: $("brollSource").value },
       speech: readSpeech(), motion: readMotion(), subtitles: readSubs(), cuts: readCuts(), textStyle: subStyle() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
@@ -232,6 +232,7 @@ function fillEffects(b) {
   $("emoji").checked = Boolean(b.extras?.emoji);
   $("sfx").checked = Boolean(b.extras?.sfx);
   $("broll").checked = Boolean(b.extras?.broll);
+  $("brollSource").value = b.extras?.brollSource || "pixabay";
   $("loop").checked = Boolean(b.loop);
   $("subsOn").checked = b.subtitles?.enabled !== false;
   syncSubFromStyle();
@@ -515,6 +516,8 @@ async function loadMe() {
     $("setVoice").classList.toggle("soon", !me.textReels);
     if (!me.textReels) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
     $("brollFx").classList.toggle("hidden", !me.broll);
+    // Both stock keys set: the user can compare Pixabay and Pexels. With one key that one is used.
+    $("brollSourceBox").classList.toggle("hidden", !(me.stockSources?.pixabay && me.stockSources?.pexels));
     $("voiceBox").classList.toggle("hidden", !me.voices);
     if (!me.voices) { $("voice").value = "none"; syncVoice(); }
     $("quota").textContent = me.quota.unlimited ? "Роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;

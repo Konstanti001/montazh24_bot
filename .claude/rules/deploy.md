@@ -16,7 +16,7 @@ paths:
 - У владельца Cloudflare Workers Paid. Контейнер `standard-3` (2 vCPU, 8 ГБ).
 - Секреты в GitHub: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
   `R2_SECRET_ACCESS_KEY`, `TELEGRAM_BOT_TOKEN`, `STT_API_KEY` (Deepgram), `ANTHROPIC_API_KEY`,
-  `PIXABAY_API_KEY`, `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `GEMINI_API_KEY`, по желанию
+  `PIXABAY_API_KEY`, `PEXELS_API_KEY`, `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `GEMINI_API_KEY`, по желанию
   `GEMINI_TTS_MODEL`, `TEXT_REELS`, `ADMIN_IDS`. Новый секрет добавляем и в `deploy.yml`, и в список
   `names` в `cf-deploy.sh`, и в `env.ts`. После того как владелец добавил секрет, перезапускаем выпуск.
 - Теги и откат: каждый успешный выпуск получает тег `deploy-ГГГГММДД-ЧЧММСС`; первый запуск пометил

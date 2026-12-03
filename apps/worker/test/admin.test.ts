@@ -6,7 +6,9 @@ import { Hono } from "hono";
 import { admin, describe, pickPhotoSize } from "../src/api/admin.ts";
 import { logEvent } from "../src/lib/events.ts";
 import { cleanBrollMoments, cleanEmojiPicks, cleanTranslation } from "../src/lib/llm.ts";
-import { chooseClip, isPixabayVideoUrl } from "../src/lib/broll.ts";
+import { chooseClip, choosePexelsClip, isPixabayVideoUrl } from "../src/lib/broll.ts";
+import { mixShots } from "../src/lib/textreels.ts";
+import { keys } from "../src/lib/r2.ts";
 
 /** A small D1 stand-in over SQLite, with the real migrations applied. */
 function makeD1() {
@@ -141,6 +143,36 @@ test("stock inserts: the model's moments and Pixabay clips are checked", () => {
     { duration: 2, videos: { medium: { url: "https://cdn.pixabay.com/short.mp4", width: 1280, size: 1e6 } } },
     { duration: 10, videos: { medium: { url: "https://cdn.pixabay.com/big.mp4", width: 1280, size: 5e7 }, small: { url: "https://cdn.pixabay.com/ok.mp4", width: 960, size: 4e6 } } },
   ]), "https://cdn.pixabay.com/ok.mp4");
+});
+
+test("stock inserts: Pexels clips are checked and cached apart from Pixabay", () => {
+  const f = (w: number, h: number, link: string, size?: number) => ({ quality: "hd", file_type: "video/mp4", width: w, height: h, link, size });
+  assert.equal(choosePexelsClip([
+    { duration: 2, video_files: [f(1280, 720, "https://videos.pexels.com/short.mp4")] },
+    { duration: 9, video_files: [
+      f(3840, 2160, "https://videos.pexels.com/4k.mp4"),
+      f(640, 360, "https://videos.pexels.com/tiny.mp4"),
+      f(1920, 1080, "https://videos.pexels.com/big.mp4", 5e7),
+      f(1280, 720, "https://player.vimeo.com/external/x.mp4"),
+      f(960, 540, "https://videos.pexels.com/sd.mp4"),
+      f(1280, 720, "https://videos.pexels.com/hd.mp4", 4e6),
+    ] },
+  ]), "https://videos.pexels.com/hd.mp4");
+  assert.equal(choosePexelsClip([{ duration: 9, video_files: [f(1080, 1920, "https://videos.pexels.com/v.mp4")] }]), "https://videos.pexels.com/v.mp4");
+  assert.equal(choosePexelsClip([]), null);
+  // Pixabay picks keep their old place, so cached inserts of older videos are reused.
+  assert.equal(keys.broll(1, "p"), "users/1/broll/p.json");
+  assert.equal(keys.broll(1, "p", "pexels"), "users/1/broll/p.pexels.json");
+  assert.equal(keys.broll(1, "p", "both"), "users/1/broll/p.both.json");
+});
+
+test("text reels: stock shots of two sources take turns", () => {
+  const m = (url: string, type: "image" | "video") => ({ url, type });
+  const out = mixShots([
+    { photos: [m("p1", "image"), m("p2", "image")], clips: [m("v1", "video")] },
+    { photos: [m("x1", "image")], clips: [m("y1", "video"), m("y2", "video")] },
+  ], 5);
+  assert.deepEqual(out.map((o) => o.url), ["v1", "p1", "y1", "x1", "y2"]);
 });
 
 test("translation answers must keep one line per phrase", () => {

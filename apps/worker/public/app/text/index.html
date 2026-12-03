@@ -82,8 +82,11 @@
         </div>
       </div>
       <div class="fx" id="stockFx">
-        <label class="fxhead"><span>🏞 Стоковые кадры (Pixabay)</span><input id="stock" type="checkbox" class="switch" /></label>
+        <label class="fxhead"><span>🏞 Стоковые кадры</span><input id="stock" type="checkbox" class="switch" /></label>
         <div class="opts hidden" data-for="stock">
+          <label id="stockSourceBox" class="hidden">Откуда брать кадры
+            <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
+          </label>
           <div class="chips" id="themes"></div>
           <label>Свой запрос <small class="muted">(лучше по-английски)</small> <input id="query" type="text" maxlength="80" placeholder="Например: kaaba, old library, sunrise" /></label>
           <label class="check"><input id="noPeople" type="checkbox" checked /> Без людей и лиц</label>

@@ -230,14 +230,14 @@ function readSpec() {
     elevenModel: S.vs.elevenModel || "eleven_multilingual_v2",
     title: $("name").value.trim(),
     visuals: {
-      own: $("ownMedia").checked, stock: $("stock").checked, themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked,
+      own: $("ownMedia").checked, stock: $("stock").checked, source: $("stockSource").value, themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked,
       motion: $("motion").value, transition: $("transition").value, shotSec: Number($("shot").value), shuffle: $("shuffle").checked,
     },
   };
 }
 // ---------- draft ----------
 /** Every field of the page, by id. Pictures are already on the project, so they are not part of the draft. */
-const DRAFT_VALUES = ["lang", "src", "final", "task", "query", "motion", "transition", "shot",
+const DRAFT_VALUES = ["lang", "src", "final", "task", "query", "stockSource", "motion", "transition", "shot",
   "preset", "color", "titleText", "track", "mStart", "mEnd", "mVol", "name"];
 const DRAFT_CHECKS = ["arabicApart", "ownMedia", "stock", "noPeople", "shuffle", "subsOn", "motionOn", "emojiOn", "useLogo", "musicOn"];
 
@@ -398,7 +398,7 @@ async function loadJob(id) {
     setVoice({ voice: s.voice, arabicVoice: s.arabicVoice, style: s.style, speed: s.speed, pauseSec: s.pauseSec, elevenModel: s.elevenModel });
     $("name").value = s.title || "";
     const v = s.visuals;
-    $("ownMedia").checked = v.own; $("stock").checked = v.stock; S.themes = new Set(v.themes); $("query").value = v.query; $("noPeople").checked = v.noPeople;
+    $("ownMedia").checked = v.own; $("stock").checked = v.stock; $("stockSource").value = v.source || "pixabay"; S.themes = new Set(v.themes); $("query").value = v.query; $("noPeople").checked = v.noPeople;
     $("motion").value = v.motion; $("transition").value = v.transition; $("shot").value = v.shotSec; $("shuffle").checked = v.shuffle;
     const b = r.brandbook;
     pickFormat(b.format || "9:16");
@@ -465,6 +465,7 @@ async function init() {
   fillSelect("motion", S.cfg.motions, "mix");
   fillSelect("transition", S.cfg.transitions, "mix");
   $("stockFx").classList.toggle("hidden", !S.cfg.stock);
+  $("stockSourceBox").classList.toggle("hidden", !(S.cfg.stockSources?.pixabay && S.cfg.stockSources?.pexels));
   renderThemes(); renderLens(); pickFormat("9:16");
   try {
     S.presets = await api("/presets");

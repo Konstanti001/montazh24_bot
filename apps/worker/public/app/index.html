@@ -245,7 +245,12 @@
 
       <div class="fx hidden" id="brollFx">
         <label class="fxhead"><span>🎞 Вставки видео по смыслу <small class="beta">проба</small></span><input id="broll" type="checkbox" class="switch" /></label>
-        <p class="muted">ИИ находит 1–4 места, где можно показать то, о чём вы говорите, и вставляет короткое стоковое видео с Pixabay.</p>
+        <p class="muted">ИИ находит 1–4 места, где можно показать то, о чём вы говорите, и вставляет короткое стоковое видео.</p>
+        <div class="opts hidden" data-for="broll">
+          <label id="brollSourceBox" class="hidden">Откуда брать видео
+            <select id="brollSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
+          </label>
+        </div>
       </div>
 
       <div class="fx">
