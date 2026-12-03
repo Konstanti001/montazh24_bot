@@ -263,6 +263,11 @@
 .fs-lay { justify-content: flex-start !important; gap: 8px; padding: 6px !important; border-radius: 14px; background: var(--fs-raised) !important; border: 1.5px solid var(--line) !important; text-align: left; }
 .fs-lay.on { border-color: var(--accent) !important; background: rgba(197,160,89,.08) !important; }
 .fs-lay .fs-cprev { flex: 0 0 92px; height: 46px; }
+.fs-lay { display: flex; align-items: center; cursor: pointer; }
+.fs-lay.off .fs-cprev, .fs-lay.off .fs-myname { opacity: .45; }
+.fs-eye { width: 42px !important; height: 42px; flex-shrink: 0; border-radius: 12px; background: var(--fs-in) !important; border: 1px solid var(--line) !important; color: var(--hint) !important; }
+.fs-eye.on { color: var(--accent-light) !important; border-color: rgba(197,160,89,.45) !important; }
+.fs-eye svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .fs-lay > i { font-style: normal; font-size: 11px; font-weight: 700; color: var(--hint); padding-right: 6px; }
 .fs-lay.on > i { color: var(--accent-light); }
 

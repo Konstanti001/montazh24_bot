@@ -147,8 +147,11 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     .join(" ");
 }
 
-export function buildAss(words: Word[], b: Brandbook, translation?: { to: string; lines: TranslationLine[] }): string {
+export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }): string {
   const s = b.subtitles;
+  // Layers switched off in the style editor are not drawn (and leave no room for themselves).
+  const translation = translationIn && s.translation.on ? translationIn : undefined;
+  const mainOn = s.enabled && s.mainOn;
   const { w: W, h: H } = frameSize(b);
   const marginV = Math.round((1 - s.positionY) * H);
   // Across the frame: the text is centred between the side margins, so uneven margins move its middle.
@@ -177,11 +180,11 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
   const avail = Math.max(200, W - ml - mr - 40);
   const linesOf = (text: string, l: Layer) => Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * l.sizePx * 0.5 * (l.fx.scaleX / 100)) / avail));
   const trLines = translation ? Math.min(6, Math.max(1, ...translation.lines.map((x) => linesOf(x.text, tr)))) : 1;
-  const mainLines = translation && s.enabled ? Math.min(4, Math.max(1, ...groupWords(words, s.wordsOnScreen).map((g) => linesOf(g.map((w) => w.w).join(" "), main)))) : 1;
+  const mainLines = translation && mainOn ? Math.min(4, Math.max(1, ...groupWords(words, s.wordsOnScreen).map((g) => linesOf(g.map((w) => w.w).join(" "), main)))) : 1;
   const trH = Math.round(tr.sizePx * 1.5 * trLines + (tr.fx.box ? tr.sizePx * 0.4 : 0));
   const mainH = Math.round(s.sizePx * 1.3 * mainLines + (main.fx.box ? s.sizePx * 0.4 : 0));
   const subMarginV = translation && place === "below" ? marginV + trH : marginV;
-  const trMarginV = place === "below" ? marginV : place === "above" ? marginV + mainH : Math.round((1 - (place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place])) * H);
+  const trMarginV = place === "below" ? marginV : place === "above" ? marginV + (mainOn ? mainH : 0) : Math.round((1 - (place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place])) * H);
   // A free translation is a layer of its own: its middle across the frame is its own too.
   const trCx = place === "free" ? Math.round(t.positionX * W) : cx;
   const trHalf = Math.max(160, Math.min(trCx, W - trCx) - 80);
@@ -233,7 +236,7 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
     lines.push(`Dialogue: ${glow ? 5 : 1},${assTime(0)},${assTime(b.overlay.titleCard.durationSec)},Title,,0,0,0,,{\\fad(150,200)${fx}}${markWords(tw, tl, s.arabicFont, fx)}`);
   }
 
-  if (s.enabled) {
+  if (mainOn) {
     const clean = words
       .map((w) => ({ ...w, w: assText(s.uppercase ? w.w.toUpperCase() : w.w) }))
       .filter((w) => w.w.length > 0 && w.end > w.start);
