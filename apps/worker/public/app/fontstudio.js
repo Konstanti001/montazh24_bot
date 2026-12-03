@@ -47,6 +47,8 @@ const ICONS = {
   my: '<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8Z"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4.5 18 5.2-5.2 3.4 3.4 2.5-2.5 3.9 4.3"/>',
 };
+const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16"/><path d="M10.5 5.1c.5-.1 1-.1 1.5-.1 6.4 0 10 7 10 7a17 17 0 0 1-3.2 4"/><path d="M6.5 6.6C3.6 8.500 2 12 2 12s3.6 7 10 7c1.5 0 2.900-.4 4.100-1"/><path d="M9.900 9.900a3 3 0 0 0 4.200 4.200"/></svg>';
 const LOOK_GROUPS = [["base", "Базовые"], ["known", "Известные"], ["color", "Цветные"]];
 const LOOK_TABS = [["outline", "Обводка"], ["box", "Подложка"], ["shadow", "Тень"]];
 /** Exact sliders of the «Форма» panel (the handles on the plate do the same by hand): key, label, min, max, step, unit. */
@@ -194,10 +196,9 @@ const HTML = `
     </div>
     <div data-pane="layers" class="hidden">
       <div class="fs-laylist" data-fs="layList"></div>
-      ${toggle("v.showTr", "Показывать перевод в примере")}
       <div class="fs-row"><span class="fs-lbl">Язык перевода в примере</span><div class="fs-seg" data-fs="trLangSeg"></div></div>
       <label class="fs-row"><span class="fs-lbl">Где перевод</span><select data-fs="trPlace">${TR_PLACES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
-      <p class="fs-note">Нажмите на слой здесь или прямо на текст в кадре: все панели внизу станут настраивать его. Перевод можно перетащить в любое место кадра.</p>
+      <p class="fs-note">Нажмите на слой здесь или прямо на текст в кадре: все панели внизу станут настраивать его. Глаз справа выключает слой: в роликах останется только включённый текст. Перевод появляется в ролике, если в сценарии включён перевод.</p>
     </div>
     <div data-pane="my" class="hidden">
       <div data-fs="myList" class="fs-mylist"></div>
@@ -248,7 +249,6 @@ export async function openFontStudio(opts = {}) {
     group: null,
     tick: 0,
     trLang: null,
-    showTr: store.get("showTr", "1") === "1",
     scale: 0.3,
     renaming: null,
     photos: [],
@@ -293,8 +293,16 @@ export async function openFontStudio(opts = {}) {
     return t.place === "free" ? { x: t.positionX, y: t.positionY } : { x: s().positionX ?? 0.5, y: V.trY };
   };
   const setSize = (v) => { if (isTr()) s().translation.sizePx = Math.round(clamp(v, 24, 140)); else s().sizePx = Math.round(clamp(v, 36, 140)); };
+  /** A layer can be switched off: then it is not drawn in the example nor in the videos. One of the two always stays. */
+  const layerOn = (id) => (id === "tr" ? s().translation.on !== false : s().mainOn !== false);
+  function setLayerOn(id, on) {
+    if (id === "tr") s().translation.on = on; else s().mainOn = on;
+    const other = id === "tr" ? "main" : "tr";
+    if (!on && !layerOn(other)) setLayerOn(other, true);
+  }
   function setLayer(layer, { quiet = false } = {}) {
-    if (layer === "tr" && !V.showTr) { V.showTr = true; store.set("showTr", "1"); }
+    // Choosing a layer that is switched off switches it on.
+    if (!layerOn(layer)) { setLayerOn(layer, true); saved(); }
     if (V.layer === layer && V.picked && !quiet) return;
     V.picked = true;
     V.layer = layer;
@@ -542,9 +550,10 @@ export async function openFontStudio(opts = {}) {
     };
     span(q("mainLine"), st.positionX ?? 0.5);
     span(q("trLine"), free ? t.positionX : st.positionX ?? 0.5);
-    const showTr = V.showTr;
+    const showTr = layerOn("tr"), showMain = layerOn("main");
     q("trLine").classList.toggle("hidden", !showTr);
-    const mh = q("mainLine").offsetHeight, th = showTr ? q("trLine").offsetHeight : 0;
+    q("mainLine").classList.toggle("hidden", !showMain);
+    const mh = showMain ? q("mainLine").offsetHeight : 0, th = showTr ? q("trLine").offsetHeight : 0;
     const bottomOf = (y) => (1 - y) * H * k;
     const place = t.place;
     const mainB = bottomOf(st.positionY) + (showTr && place === "below" ? th : 0);
@@ -553,7 +562,7 @@ export async function openFontStudio(opts = {}) {
     q("trLine").style.bottom = `${trB}px`;
     V.trY = 1 - trB / (H * k);
     // The glass plate with its handles goes to the chosen layer; the two mode buttons sit under it.
-    const act = isTr() && !showTr ? "main" : V.layer;
+    const act = isTr() && !showTr ? "main" : !isTr() && !showMain ? "tr" : V.layer;
     if (act !== V.layer) V.layer = act;
     q("sel").classList.toggle("act", V.picked && act === "main");
     q("trSel").classList.toggle("act", V.picked && act === "tr");
@@ -565,8 +574,8 @@ export async function openFontStudio(opts = {}) {
     q("modes").classList.toggle("up", y > 0.84);
     q("modes").classList.toggle("far", y < 0.3 || V.mode === "sf");
     // The buttons step over the other layer when it lies right under (or, near the bottom, right over) the plate.
-    const up = y > 0.84, other = showTr ? (act === "main" ? th : mh) : 0;
-    const blocked = showTr && ((act === "main" && place === (up ? "above" : "below")) || (act === "tr" && place === (up ? "below" : "above")));
+    const up = y > 0.84, other = act === "main" ? th : mh;
+    const blocked = showTr && showMain && ((act === "main" && place === (up ? "above" : "below")) || (act === "tr" && place === (up ? "below" : "above")));
     q("modes").style.setProperty("--skip", `${blocked ? other : 0}px`);
     const v = view();
     q("fontName").textContent = fontOf(v.font).label;
@@ -738,15 +747,24 @@ export async function openFontStudio(opts = {}) {
   function renderLayers() {
     const st = s(), T = trLang();
     const rows = [["main", st, lang()], ["tr", trLayer(st, T), T]];
-    q("layList").innerHTML = rows.map(([id, l, L]) => `<button type="button" class="fs-lay${V.layer === id ? " on" : ""}" data-lay="${id}">
+    q("layList").innerHTML = rows.map(([id, l, L]) => `<div class="fs-lay${V.layer === id && layerOn(id) ? " on" : ""}${layerOn(id) ? "" : " off"}" data-lay="${id}" role="button">
         <span class="fs-cprev"><span class="fs-cm"></span></span>
-        <span class="fs-myname"><b>${LAYERS[id]}</b><small>${esc(fontOf(l.font).label)} · размер ${l.sizePx}${id === "tr" && !V.showTr ? " · скрыт в примере" : ""}</small></span>
-        <i>${V.layer === id ? "настраивается" : "выбрать"}</i></button>`).join("");
+        <span class="fs-myname"><b>${LAYERS[id]}</b><small>${layerOn(id) ? `${esc(fontOf(l.font).label)} · размер ${l.sizePx}${V.layer === id ? " · настраивается" : ""}` : "Выключен: в роликах его не будет"}</small></span>
+        <button type="button" class="fs-eye${layerOn(id) ? " on" : ""}" data-eye="${id}" aria-label="${layerOn(id) ? "Выключить слой" : "Включить слой"}">${layerOn(id) ? EYE : EYE_OFF}</button></div>`).join("");
     q("layList").querySelectorAll("[data-lay]").forEach((el, i) => {
       const [id, , L] = rows[i];
       const asMain = id === "main" ? st : { ...st, ...trLayer(st, T), uppercase: st.translation.uppercase };
       paint(el.querySelector(".fs-cm"), null, asMain, 0.2, CARD_TEXT[L], "", L, L, -1);
-      el.onclick = () => { setLayer(id, { quiet: true }); renderLayers(); };
+      el.onclick = (e) => {
+        const eye = e.target.closest("[data-eye]");
+        if (!eye) { setLayer(id, { quiet: true }); renderLayers(); return; }
+        // the eye: the layer on or off, saved with the style and kept in every video
+        setLayerOn(id, !layerOn(id));
+        haptic();
+        changed({ refill: true, look: false });
+        renderLayers();
+        head();
+      };
     });
   }
 
@@ -889,7 +907,7 @@ export async function openFontStudio(opts = {}) {
       own.parentElement.classList.toggle("on", !SWATCHES.some((x) => x.toUpperCase() === c.toUpperCase()));
       own.parentElement.style.setProperty("--c", c);
     }
-    const toggles = { "L.uppercase": raw().uppercase, "m.shadow": st.shadow, "m.popActiveWord": st.popActiveWord, "v.showTr": V.showTr, "fx.box": f.box };
+    const toggles = { "L.uppercase": raw().uppercase, "m.shadow": st.shadow, "m.popActiveWord": st.popActiveWord, "fx.box": f.box };
     for (const [key, on] of Object.entries(toggles)) root.querySelector(`[data-t="${key}"]`).checked = Boolean(on);
     q("activeBox").classList.toggle("hidden", tr);
     q("shadowBox").classList.toggle("hidden", tr);
@@ -953,14 +971,6 @@ export async function openFontStudio(opts = {}) {
   });
   all("[data-t]").forEach((inp) => inp.addEventListener("change", () => {
     const [g, k] = inp.dataset.t.split(".");
-    if (g === "v") {
-      V.showTr = inp.checked;
-      store.set("showTr", inp.checked ? "1" : "0");
-      if (!inp.checked && isTr()) return setLayer("main");
-      draw();
-      renderLayers();
-      return;
-    }
     target[g]()[k] = inp.checked;
     changed({ refill: k === "box" });
   }));
@@ -982,7 +992,7 @@ export async function openFontStudio(opts = {}) {
   q("trPlace").onchange = () => {
     const t = s().translation, place = q("trPlace").value;
     if (place === "free") trFree(); else t.place = place;
-    if (!V.showTr) { V.showTr = true; store.set("showTr", "1"); }
+    setLayerOn("tr", true);
     changed({ refill: true, look: false });
   };
   q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); haptic("medium"); changed({ refill: true, look: false }); };

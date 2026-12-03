@@ -247,6 +247,24 @@ test("ass: a free translation is a layer of its own (own place across and down t
   assert.match(sq, /^Style: Tr,.*,2,80,512,810,-1$/m);
 });
 
+test("ass: a layer switched off in the style is not drawn and leaves no room for itself", () => {
+  const words = [{ w: "раз", start: 0, end: 0.4 }];
+  const tl = { to: "ru", lines: [{ start: 0, end: 1, text: "один" }] };
+  const count = (ass: string, st: string) => ass.split("\n").filter((l) => l.startsWith("Dialogue:") && l.includes(`,${st},`)).length;
+  const mv = (ass: string, st: string) => Number(new RegExp(`^Style: ${st},.*,(\\d+),-1$`, "m").exec(ass)![1]);
+  const both = buildAss(words, parseBrandbook({}), tl);
+  assert.deepEqual([count(both, "Sub"), count(both, "Tr")], [1, 1]);
+  // only the main line: no translation, and the main line stays at its own height
+  const onlyMain = buildAss(words, parseBrandbook({ subtitles: { translation: { on: false } } }), tl);
+  assert.deepEqual([count(onlyMain, "Sub"), count(onlyMain, "Tr")], [1, 0]);
+  assert.equal(mv(onlyMain, "Sub"), 538);
+  assert.ok(mv(both, "Sub") > 538);
+  // only the translation
+  const onlyTr = buildAss(words, parseBrandbook({ subtitles: { mainOn: false, translation: { place: "above" } } }), tl);
+  assert.deepEqual([count(onlyTr, "Sub"), count(onlyTr, "Tr")], [0, 1]);
+  assert.equal(mv(onlyTr, "Tr"), 538);
+});
+
 test("ass: text moved across the frame, height, vertical slant and 3D turn", () => {
   const b = parseBrandbook({ subtitles: { positionX: 0.3, wordsOnScreen: 1, popActiveWord: true, fx: { scaleX: 90, scaleY: 120, skewY: 10, turn: -30 } } });
   const ass = buildAss([{ w: "раз", start: 0, end: 0.4 }], b);

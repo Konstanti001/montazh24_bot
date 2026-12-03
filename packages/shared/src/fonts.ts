@@ -139,6 +139,8 @@ export const TranslationStyleSchema = z.object({
   /** Where the translation sits when place is "free": its baseline (0 = top) and its middle across the frame. */
   positionY: z.number().min(0.1).max(0.95).default(0.86),
   positionX: z.number().min(0.1).max(0.9).default(0.5),
+  /** The layer is switched on. Off: the translation is not drawn, even when the video has one. */
+  on: z.boolean().default(true),
   /** Which ready-made look this line took in the editor ("" = by hand or the automatic one). */
   styleId: z.string().max(40).default(""),
 });
@@ -154,6 +156,8 @@ export const TextStyleSchema = z.object({
   styleId: z.string().max(40).default(""),
   /** The user's main language: picks the main font of ready-made looks (Arabic font for Arabic). */
   mainLang: z.enum(["ru", "en", "ar"]).default("ru"),
+  /** The main line (the words of the speech) is switched on. Off: only the translation is drawn. */
+  mainOn: z.boolean().default(true),
   /** Where the main line sits: its baseline, 0 = top, 1 = bottom. */
   positionY: z.number().min(0.1).max(0.95).default(0.72),
   /** Where the middle of the text sits across the frame: 0 = left edge, 1 = right edge. */
@@ -190,7 +194,7 @@ export function parseTextStyle(input: unknown): TextStyle | null {
   return r.success ? r.data : null;
 }
 
-type Look = Partial<Omit<TextStyle, "fx" | "translation" | "styleId" | "mainLang" | "positionY" | "positionX">> & { fx?: Partial<TextFx>; translation?: Partial<Omit<TranslationStyle, "fx" | "place" | "positionX" | "positionY" | "styleId">> & { fx?: Partial<TextFx> } };
+type Look = Partial<Omit<TextStyle, "fx" | "translation" | "styleId" | "mainLang" | "positionY" | "positionX" | "mainOn">> & { fx?: Partial<TextFx>; translation?: Partial<Omit<TranslationStyle, "fx" | "place" | "positionX" | "positionY" | "styleId" | "on">> & { fx?: Partial<TextFx> } };
 export interface SubtitleLook {
   id: string;
   title: string;

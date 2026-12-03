@@ -45,6 +45,8 @@ export const CutsSchema = z.object({
 
 export const SubtitlesSchema = z.object({
   enabled: z.boolean().default(true),
+  /** The main line (the words of the speech) is drawn. Off with `enabled` on: only the translation shows. */
+  mainOn: z.boolean().default(true),
   /** Which ready-made text look it started from ("" = by hand). */
   styleId: z.string().max(40).default(""),
   font: FontIdSchema.default("Montserrat ExtraBold"),
