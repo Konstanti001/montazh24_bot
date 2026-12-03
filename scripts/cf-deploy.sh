@@ -63,7 +63,7 @@ export ADMIN_IDS
 # Only the count goes to the log: the repository is public, so ids stay out of it.
 echo "admins: $(printf '%s' "${ADMIN_IDS:-}" | tr ',' '\n' | grep -c . || true)"
 node -e '
-  const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_WEBHOOK_SECRET","INTERNAL_SECRET","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","STT_API_KEY","ANTHROPIC_API_KEY","ADMIN_IDS","PIXABAY_API_KEY","OPENAI_API_KEY","ELEVENLABS_API_KEY","GEMINI_API_KEY","GEMINI_TTS_MODEL","TEXT_REELS"];
+  const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_WEBHOOK_SECRET","INTERNAL_SECRET","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","STT_API_KEY","ANTHROPIC_API_KEY","ADMIN_IDS","PIXABAY_API_KEY","PEXELS_API_KEY","OPENAI_API_KEY","ELEVENLABS_API_KEY","GEMINI_API_KEY","GEMINI_TTS_MODEL","TEXT_REELS"];
   const out = {}; for (const n of names) if (process.env[n]) out[n] = process.env[n];
   require("fs").writeFileSync("/tmp/secrets.json", JSON.stringify(out), { mode: 0o600 });'
 $WR secret bulk /tmp/secrets.json

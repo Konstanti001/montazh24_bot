@@ -21,7 +21,8 @@ export const keys = {
   transcript: (userId: number, projectId: string) => `users/${userId}/transcripts/${projectId}.json`,
   emoji: (userId: number, projectId: string) => `users/${userId}/emoji/${projectId}.json`,
   translation: (userId: number, projectId: string, to: string) => `users/${userId}/translations/${projectId}.${to}.json`,
-  broll: (userId: number, projectId: string) => `users/${userId}/broll/${projectId}.json`,
+  /** Stock inserts picked for a source video, per stock source (Pixabay keeps its first, plain name). */
+  broll: (userId: number, projectId: string, source = "pixabay") => `users/${userId}/broll/${projectId}${source === "pixabay" ? "" : `.${source}`}.json`,
   /** Voice-over lines already made for a source, per speech language, target and voice: {text: base64 mp3}. */
   dubs: (userId: number, projectId: string, pair: string, voice: string) => `users/${userId}/dubs/${projectId}.${pair}.${voice}.json`,
   output: (userId: number, jobId: string) => `users/${userId}/outputs/${jobId}.mp4`,

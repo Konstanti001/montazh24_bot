@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MotionSettingsSchema } from "./motion.ts";
+import { STOCK_SOURCE_IDS } from "./stock.ts";
 import { FONT_IDS, FontIdSchema, NEUTRAL_FX, TEXT_ANIMS, TextFxSchema, TranslationStyleSchema } from "./fonts.ts";
 
 /**
@@ -135,6 +136,8 @@ export const ExtrasSchema = z.object({
   sfx: z.boolean().default(false),
   /** Short stock video inserts that match what is said. */
   broll: z.boolean().default(false),
+  /** Where the inserts come from: Pixabay, Pexels or both in turn. */
+  brollSource: z.enum(STOCK_SOURCE_IDS).default("pixabay"),
 });
 
 /** Ready-made voices (OpenAI text-to-speech), as in Firdaws. */

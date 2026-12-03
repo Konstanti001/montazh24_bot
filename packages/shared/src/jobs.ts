@@ -10,7 +10,7 @@ export interface Word {
   end: number; // seconds
 }
 
-/** A stock clip shown from `start` (seconds, source timeline). The url is a Pixabay CDN mp4. */
+/** A stock clip shown from `start` (seconds, source timeline). The url is a Pixabay or Pexels CDN mp4. */
 export interface BrollClip {
   start: number;
   url: string;

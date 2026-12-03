@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanTimeline, isEmojiKey, parseBrandbook, type MotionTimeline, type BrollClip, type EmojiPick, type Phrase, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
+import { cleanTimeline, isEmojiKey, isStockUrl, parseBrandbook, type MotionTimeline, type BrollClip, type EmojiPick, type Phrase, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
 import { computeKeep, drawEmoji, extractSpeechAudio, makeWorkingCopy, needsWords, render, segment } from "./pipeline.ts";
 import { placeScenes, renderMotion, type MotionClip } from "./motion.ts";
 import { totalLength } from "./cuts.ts";
@@ -226,7 +226,7 @@ const isEmojiPick = (p: unknown): p is EmojiPick => isEmojiKey((p as EmojiPick)?
 const isBrollClip = (c: unknown): c is BrollClip => {
   const u = (c as BrollClip)?.url;
   if (!Number.isFinite((c as BrollClip)?.start) || typeof u !== "string") return false;
-  try { const h = new URL(u); return h.protocol === "https:" && (h.hostname === "cdn.pixabay.com" || h.hostname.endsWith(".pixabay.com")); } catch { return false; }
+  return isStockUrl(u);
 };
 
 /** Ask the Worker for the motion graphics plan (it calls the AI director once and keeps the plan on the job). */
