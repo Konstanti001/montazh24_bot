@@ -1,23 +1,42 @@
-.qrows { display: grid; gap: 10px; }
-.qrow { display: grid; grid-template-columns: 1fr 64px 64px 32px; gap: 6px; align-items: end; }
-.qrow label { margin: 0; font-size: 12px; }
-.qrow select, .qrow input { font-size: 16px; margin-top: 4px; }
-.qrow .x { margin: 0; padding: 0; width: 32px; height: 40px; background: var(--card); color: var(--muted, #8a8d96); }
+.qmain { padding-top: 10px; }
+.qtop { display: flex; align-items: center; gap: 12px; margin: 4px 0 6px; }
+.qback { width: 38px; height: 38px; flex-shrink: 0; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); color: var(--accent); text-decoration: none; font-size: 26px; line-height: 1; background: rgba(255,255,255,.03); }
+.qtt { flex: 1; min-width: 0; }
+.qtitle { font-size: 22px; font-weight: 800; letter-spacing: -.01em; background: linear-gradient(100deg, #F6E3AE 0%, #E2C27A 30%, #C5A059 55%, #F0D79A 80%, #B8924A 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: var(--accent-light); }
+.qsub { font-size: 12.5px; color: var(--hint); line-height: 1.35; margin-top: 2px; }
+.qtop .badge { flex-shrink: 0; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); border: 1px solid rgba(197,160,89,.4); border-radius: 12px; padding: 3px 9px; }
+.qrows { display: grid; gap: 8px; }
+.qrow { display: grid; grid-template-columns: 1fr 62px 62px 30px; gap: 6px; align-items: end; }
+.qrow label { margin: 0; font-size: 11.5px; color: var(--hint); }
+.qrow select { font-size: 16px; margin-top: 4px; padding: 10px 8px !important; }
+.qrow .x { margin: 0; padding: 0; width: 30px; height: 42px; background: transparent; color: var(--hint); }
+.qadd { display: block; width: 100%; margin: 10px 0 4px; padding: 10px; border-radius: 14px; background: transparent; color: var(--accent); border: 1px dashed rgba(197,160,89,.45); font-weight: 600; }
 .qayahs { display: grid; gap: 10px; margin-top: 10px; }
-.qayah { background: var(--card); border-radius: 12px; padding: 12px; }
+.qayah { background: rgba(0,0,0,.22); border-radius: 14px; padding: 12px; }
 .qayah .k { font-size: 12px; color: var(--accent); }
-.qayah .ar { direction: rtl; text-align: right; font-family: "Amiri", "Scheherazade New", serif; font-size: 22px; line-height: 1.9; margin: 6px 0; }
+.qayah .ar { direction: rtl; text-align: right; font-family: "Amiri", "Scheherazade New", serif; font-size: 22px; line-height: 1.9; margin: 6px 0; color: #F0D79A; }
 .qayah .tr { font-size: 14px; line-height: 1.5; }
-.qtafsir { background: var(--card); border-radius: 12px; padding: 12px; margin-top: 10px; white-space: pre-wrap; font-size: 14px; line-height: 1.55; max-height: 60vh; overflow-y: auto; }
+.qtafsir { background: rgba(0,0,0,.22); border-radius: 14px; padding: 12px; margin-top: 10px; white-space: pre-wrap; font-size: 14px; line-height: 1.55; max-height: 60vh; overflow-y: auto; }
 .qtafsir.ar { direction: rtl; text-align: right; font-size: 18px; line-height: 1.9; }
 .qh { display: flex; align-items: center; justify-content: space-between; }
-.qgear { font-size: 17px; padding: 2px 6px; line-height: 1; opacity: .85; }
-.qsum { margin: 8px 0 12px; font-size: 14px; }
+.qgear { font-size: 16px; padding: 2px 6px; line-height: 1; opacity: .85; margin: 0; width: auto; background: none; }
+.formats.f4 { grid-template-columns: repeat(4, 1fr); margin: 0 0 6px; }
+.step .formats button { background: rgba(0,0,0,.22); border-radius: 14px; }
+.step .seg { margin-top: 0; }
+.step .seg button { background: rgba(0,0,0,.22); border-radius: 14px; }
+.step #name { margin-top: 10px; }
+.qdone { margin-top: 14px; padding: 12px; border-radius: 16px; background: rgba(0,0,0,.2); border: 1px solid var(--line); }
+.qdone-h { font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--hint); margin-bottom: 8px; }
+.qchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.qchips span { font-size: 12.5px; padding: 5px 10px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid var(--line); color: #E3C886; }
+.qgo { margin-top: 14px; padding: 16px; border-radius: 18px; font-size: 16px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); box-shadow: 0 12px 30px rgba(197,160,89,.25); }
+#adminSec { margin-top: 18px; }
 .thumb.pick { cursor: pointer; border: 3px solid transparent; }
 .thumb.pick.on { border-color: var(--accent); }
 .thumb .num { position: absolute; top: 4px; left: 4px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--accent); color: #111; font-size: 12px; font-weight: 700; display: grid; place-items: center; padding: 0 5px; }
 .thumb .kind { position: absolute; right: 4px; bottom: 4px; font-size: 12px; background: rgba(0,0,0,.6); color: #fff; border-radius: 6px; padding: 1px 5px; }
 .thumb .sv { position: absolute; left: 3px; bottom: 3px; width: 26px; height: 26px; margin: 0; padding: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 13px; line-height: 1; }
-.qpicked { background: var(--card); border-radius: 12px; padding: 10px; margin: 8px 0 12px; }
+.qpicked { background: rgba(0,0,0,.2); border-radius: 14px; padding: 10px; margin: 8px 0 4px; }
 .qpicked .qh button { width: auto; margin: 0; padding: 4px 10px; font-size: 13px; }
 .qstrip { grid-template-columns: repeat(6, 1fr); }
+#stockList, #photoList { margin-bottom: 4px; }

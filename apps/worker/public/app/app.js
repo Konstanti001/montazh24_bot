@@ -722,8 +722,9 @@ function renderProjects() {
   } else state.pFilter = "all";
   const shown = state.projects.filter((p) => state.pFilter === "all" || p.kind === state.pFilter);
   fillList($("projects"), shown, "Пока нет проектов. Начните с плитки «Видео → Reels» на главной.");
-  fillList($("recent"), state.projects.slice(0, 3), "Здесь появятся ваши ролики.");
-  $("allProjects").classList.toggle("hidden", state.projects.length <= 3);
+  // Home: only a small «Мои проекты» line, once there is something to open.
+  $("allProjects").classList.toggle("hidden", state.projects.length === 0);
+  $("projCount").textContent = state.projects.length ? String(state.projects.length) : "";
 }
 
 function fillList(ul, list, empty) {
