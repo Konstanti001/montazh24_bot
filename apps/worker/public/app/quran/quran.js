@@ -363,6 +363,66 @@ function fillLooks() {
   fillSelect("look", items, quranLook?.id ?? "");
 }
 
+// ---------- the page remembers the user's choice ----------
+function setIf(id, v, ok = true) {
+  if (v === undefined || !ok) return;
+  const x = $(id);
+  if (x.type === "checkbox") x.checked = Boolean(v);
+  else if (x.tagName === "SELECT") { if ([...x.options].some((o) => o.value === String(v))) x.value = String(v); }
+  else x.value = String(v);
+}
+/** The last choice comes back; a link with ayahs (?s=…) keeps its ayahs. */
+function applyPrefs(p, fromLink) {
+  if (!fromLink && Array.isArray(p.rows) && p.rows.length) {
+    S.rows = p.rows.map((r) => {
+      const n = maxOf(r.surah);
+      const from = Math.min(Math.max(1, r.from), n);
+      return { surah: r.surah, from, to: Math.min(Math.max(from, r.to), n) };
+    });
+  }
+  setIf("basmala", p.basmala);
+  setIf("reciter", p.reciter);
+  setIf("translation", p.translation);
+  setIf("tafsir", p.tafsir);
+  if (p.output) S.output = p.output;
+  if (p.format) S.format = p.format;
+  setIf("myOn", p.myOn);
+  setIf("stock", p.stock);
+  setIf("stockSource", p.source, !$("stockSourceBox").classList.contains("hidden"));
+  if (Array.isArray(p.themes)) S.themes = new Set(p.themes);
+  setIf("query", p.query);
+  setIf("noPeople", p.noPeople);
+  setIf("shuffle", p.shuffle);
+  setIf("transition", p.transition);
+  setIf("autoShot", p.autoShot);
+  setIf("shot", p.shotSec);
+  setIf("color", p.color);
+  setIf("subsOn", p.subsOn);
+  setIf("subPlace", p.subPlace);
+  setIf("look", p.look);
+}
+function collectPrefs() {
+  return {
+    rows: ranges(), basmala: $("basmala").checked, reciter: $("reciter").value, translation: $("translation").value,
+    tafsir: $("tafsir").value || undefined, tafsirAyah: $("tafsirAyah").value || undefined,
+    output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
+    themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
+    transition: $("transition").value, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
+    subsOn: $("subsOn").checked, subPlace: Number($("subPlace").value), look: $("look").value,
+  };
+}
+let saveTimer = null;
+function savePrefsSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(() => savePrefs(false), 1200); }
+function savePrefs(leaving) {
+  if (!S.cfg) return;
+  clearTimeout(saveTimer);
+  const body = JSON.stringify(collectPrefs());
+  if (body === S.savedPrefs) return;
+  S.savedPrefs = body;
+  fetch("/api/quran/prefs", { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } })
+    .catch(() => { S.savedPrefs = null; });
+}
+
 async function go() {
   if (count() > S.cfg.maxAyahs) return toast(`Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`);
   if (S.photos.some((m) => m.pct != null && m.pct < 1)) return toast("Дождитесь загрузки фото и видео.");
@@ -447,7 +507,13 @@ async function init() {
   else $("stockSource").value = S.cfg.stockSources?.pexels ? "pexels" : "pixabay";
   $("noStock").classList.toggle("hidden", S.cfg.stock);
   $("adminSec").classList.toggle("hidden", !S.cfg.isAdmin);
-  renderRows(); renderThemes(); pickFormat("9:16"); changed();
+  const p = S.cfg.prefs || {};
+  applyPrefs(p, s >= 1 && s <= 114);
+  renderRows(); renderThemes(); pickFormat(S.format); changed();
+  if (p.tafsirAyah && [...$("tafsirAyah").options].some((o) => o.value === p.tafsirAyah)) $("tafsirAyah").value = p.tafsirAyah;
+  $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.output));
+  setOutput(S.output);
+  $("shotV").textContent = $("shot").value;
 
   $("addRow").onclick = () => {
     if (S.rows.length >= 6) return toast("Можно до 6 фрагментов.");
@@ -478,6 +544,9 @@ async function init() {
     catch (e) { $("qfResult").textContent = e.message; }
   };
   syncOpts();
+  // Every change on the page is remembered (on the server), the title and the reel name are not.
+  for (const ev of ["change", "click"]) document.querySelector("main").addEventListener(ev, () => savePrefsSoon());
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") savePrefs(true); });
 
   // Fonts and look: the same editor as everywhere opens over this page and closes back to it, nothing here is lost.
   // A saved look named «Коран» is picked above; the editor opens with the look chosen here.

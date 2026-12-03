@@ -1,0 +1,46 @@
+import { z } from "zod";
+import { COLOR_LOOKS } from "./brandbook.ts";
+import { QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
+import { STOCK_SOURCE_IDS } from "./stock.ts";
+import { SHOT_TRANSITIONS, STOCK_THEMES } from "./textreel.ts";
+
+const keys = <T extends Record<string, unknown>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
+/** A field that is wrong (an old reciter, a broken value) is dropped on its own, the rest is kept. */
+const opt = <T extends z.ZodType>(s: T) => s.optional().catch(undefined);
+
+/**
+ * «Коран → Reels»: what the user last chose on the page (ayahs, reciter, translation, tafsir, background, format, text),
+ * kept on the server so the page opens the same way the next day. The title and the reel name are not kept.
+ */
+export const QuranPrefsSchema = z.object({
+  rows: opt(z.array(QuranRangeSchema).min(1).max(6)),
+  basmala: opt(z.boolean()),
+  reciter: opt(z.enum(keys(QURAN_RECITERS))),
+  translation: opt(z.enum(keys(QURAN_TRANSLATIONS))),
+  tafsir: opt(z.enum(keys(QURAN_TAFSIRS))),
+  tafsirAyah: opt(z.string().regex(/^\d{1,3}:\d{1,3}$/)),
+  output: opt(z.enum(["reel", "mp3"])),
+  format: opt(z.enum(["9:16", "4:5", "1:1", "16:9"])),
+  myOn: opt(z.boolean()),
+  stock: opt(z.boolean()),
+  source: opt(z.enum(STOCK_SOURCE_IDS)),
+  themes: opt(z.array(z.enum(keys(STOCK_THEMES))).max(12)),
+  query: opt(z.string().max(80)),
+  noPeople: opt(z.boolean()),
+  shuffle: opt(z.boolean()),
+  transition: opt(z.enum(keys(SHOT_TRANSITIONS))),
+  autoShot: opt(z.boolean()),
+  shotSec: opt(z.number().min(1.5).max(10)),
+  color: opt(z.enum(COLOR_LOOKS)),
+  subsOn: opt(z.boolean()),
+  subPlace: opt(z.number().min(0).max(1)),
+  look: opt(z.string().max(64)),
+});
+export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;
+
+/** Never throws: anything that is not an object gives empty prefs. */
+export function parseQuranPrefs(x: unknown): QuranPrefs {
+  const r = QuranPrefsSchema.safeParse(x && typeof x === "object" && !Array.isArray(x) ? x : {});
+  if (!r.success) return {};
+  return Object.fromEntries(Object.entries(r.data).filter(([, v]) => v !== undefined)) as QuranPrefs;
+}
