@@ -146,3 +146,44 @@ test("ветку видят только админы, пока её не отк
     globalThis.fetch = realFetch;
   }
 });
+
+test("предпросмотр стоков: кадры с картинкой для превью; свои фото привязаны к проекту и идут в ролик", async () => {
+  const source = fakeSource();
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    const s = String(u);
+    if (s.includes("api.telegram.org")) return Response.json({ ok: true, result: { message_id: 7 } });
+    if (s.includes("alquran.cloud")) return source(u, init);
+    if (s.startsWith("https://pixabay.com/api/videos/")) { asked.push(s); return Response.json({ hits: [{ tags: "sky", duration: 10, videos: { medium: { url: "https://cdn.pixabay.com/video/v1.mp4", width: 1080, size: 1e6, thumbnail: "https://cdn.pixabay.com/video/v1.jpg" } } }] }); }
+    if (s.startsWith("https://pixabay.com/api/")) { asked.push(s); return Response.json({ hits: [{ tags: "sky clouds", largeImageURL: "https://pixabay.com/get/p1.jpg", webformatURL: "https://pixabay.com/get/p1_640.jpg" }, { tags: "woman", largeImageURL: "https://pixabay.com/get/p2.jpg" }] }); }
+    return realFetch(u, init);
+  }) as typeof fetch;
+  try {
+    const { call, db } = setup({ PIXABAY_API_KEY: "k" });
+    const r = (await (await call("/quran/stock", OWNER, { themes: ["sky"], noPeople: true, source: "pixabay" })).json()) as any;
+    assert.deepEqual(r.shots, [
+      { url: "https://cdn.pixabay.com/video/v1.mp4", type: "video", thumb: "https://cdn.pixabay.com/video/v1.jpg" },
+      { url: "https://pixabay.com/get/p1.jpg", type: "image", thumb: "https://pixabay.com/get/p1_640.jpg" },
+    ]);
+    assert.ok(asked.length === 2);
+
+    const up = (await (await call("/quran/media", OWNER, { size: 1000, type: "image", name: "a.jpg" })).json()) as any;
+    assert.ok(up.projectId && up.uploadUrl);
+    assert.equal((await call("/quran/media", USER, { projectId: up.projectId, size: 1000, type: "image" })).status, 403); // not admin
+    const res = await call("/quran/render", OWNER, {
+      projectId: up.projectId, ranges: [{ surah: 112, from: 1, to: 1 }], translation: "none",
+      visuals: { own: true, picked: [{ url: "https://cdn.pixabay.com/video/v1.mp4", type: "video" }] },
+    });
+    assert.equal(res.status, 200);
+    const { jobId, projectId } = (await res.json()) as any;
+    assert.equal(projectId, up.projectId);
+    const spec = JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(jobId) as any).text_spec);
+    assert.equal(spec.visuals.own, true);
+    assert.deepEqual(spec.visuals.picked, [{ url: "https://cdn.pixabay.com/video/v1.mp4", type: "video" }]);
+    const bad = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], visuals: { picked: [{ url: "https://evil.example/x.mp4", type: "video" }] } });
+    assert.equal(bad.status, 400);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

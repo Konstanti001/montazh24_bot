@@ -7,7 +7,8 @@ tg?.expand();
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
-const S = { cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null };
+const S = { cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
+  projectId: null, media: [], shots: [], picked: [] };
 const STATUS = {
   queued: "⏳ В очереди…", starting: "🚀 Запускаю…", voicing: "🎧 Собираю чтение…", transcribing: "🎧 Готовлю…",
   rendering: "🎬 Собираю ролик…", uploading: "📤 Почти готово…", done: "Готово ✅", error: "Ошибка 😔",
@@ -17,6 +18,9 @@ const ERRORS = {
   no_quota: "Закончились бесплатные ролики.",
   source_failed: "Источник текста Корана сейчас не ответил. Попробуйте ещё раз через минуту.",
   unauthorized: "Откройте страницу из Telegram-бота.",
+  bad_size: "Файл слишком большой (фото до 40 МБ, видео до 400 МБ).",
+  too_many_media: "Можно добавить до 40 файлов.",
+  no_stock: "Стоки не подключены.",
 };
 
 async function api(path, opts = {}) {
@@ -137,6 +141,93 @@ async function showTafsir() {
   } catch (e) { toast(e.message); } finally { hideBusy(); }
 }
 
+// ---------- own photos and videos ----------
+function thumbEl(url, type) {
+  const v = type === "video" && !/\.(jpe?g|png|webp)(\?|$)/i.test(url) ? el("video") : el("img");
+  v.src = url;
+  if (v.tagName === "VIDEO") { v.muted = true; v.preload = "metadata"; v.playsInline = true; }
+  else v.loading = "lazy";
+  return v;
+}
+function renderMedia() {
+  const box = $("mediaList"); box.innerHTML = "";
+  for (const m of S.media) {
+    const t = el("div", "thumb");
+    if (m.url) t.append(thumbEl(m.url, m.type));
+    if (m.pct != null && m.pct < 1) t.append(el("div", "pct", `${Math.round(m.pct * 100)}%`));
+    const x = el("button", "x", "✕"); x.type = "button";
+    x.onclick = async () => {
+      if (m.id) await api(`/quran/media/${m.id}`, { method: "DELETE" }).catch(() => {});
+      S.media = S.media.filter((y) => y !== m); renderMedia();
+    };
+    t.append(x); box.append(t);
+  }
+}
+function putFile(url, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onload = () => (xhr.status < 300 ? resolve() : reject(new Error(`Загрузка не удалась (${xhr.status})`)));
+    xhr.onerror = () => reject(new Error("Нет связи"));
+    xhr.send(file);
+  });
+}
+async function addFiles(files) {
+  for (const f of files) {
+    const type = f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm)$/i.test(f.name) ? "video" : "image";
+    const m = { type, pct: 0, url: URL.createObjectURL(f) };
+    S.media.push(m); renderMedia();
+    try {
+      const r = await api("/quran/media", { method: "POST", body: JSON.stringify({ projectId: S.projectId, size: f.size, type, name: f.name }) });
+      S.projectId = r.projectId; m.id = r.id;
+      await putFile(r.uploadUrl, f, (p) => { m.pct = p; renderMedia(); });
+      m.pct = 1; renderMedia();
+    } catch (e) {
+      S.media = S.media.filter((y) => y !== m); renderMedia(); toast(`${f.name}: ${e.message}`);
+    }
+  }
+}
+
+// ---------- stock preview: the user picks the shots ----------
+async function findStock() {
+  if (!S.themes.size && !$("query").value.trim()) return toast("Выберите тему или напишите свой запрос.");
+  showBusy("Ищу кадры…");
+  try {
+    const r = await api("/quran/stock", { method: "POST", body: JSON.stringify({
+      themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, source: $("stockSource").value, format: S.format, count: 24,
+    }) });
+    S.shots = r.shots || [];
+    renderStock();
+    if (!S.shots.length) toast("Ничего не нашлось. Попробуйте другую тему или запрос по-английски.");
+  } catch (e) { toast(e.message); } finally { hideBusy(); }
+}
+function renderStock() {
+  const box = $("stockList"); box.innerHTML = "";
+  // Picked shots stay on top even after a new search.
+  const all = [...S.picked, ...S.shots.filter((x) => !S.picked.some((p) => p.url === x.url))];
+  for (const s of all) {
+    const k = S.picked.findIndex((p) => p.url === s.url);
+    const t = el("div", `thumb pick${k >= 0 ? " on" : ""}`);
+    t.append(thumbEl(s.thumb || s.url, s.thumb ? "image" : s.type));
+    if (s.type === "video") t.append(el("span", "kind", "▶ видео"));
+    if (k >= 0) t.append(el("span", "num", String(k + 1)));
+    t.onclick = () => {
+      haptic();
+      if (k >= 0) S.picked.splice(k, 1);
+      else if (S.picked.length >= 40) return toast("Можно выбрать до 40 кадров.");
+      else S.picked.push({ url: s.url, type: s.type, thumb: s.thumb });
+      renderStock();
+    };
+    box.append(t);
+  }
+  $("stockNote").textContent = all.length
+    ? (S.picked.length ? `Выбрано кадров: ${S.picked.length}. В ролик пойдут только они, по порядку номеров.` : "Нажмите на кадры, чтобы выбрать. Если ничего не выбрать, кадры подберутся сами.")
+    : "";
+  $("clearPicked").classList.toggle("hidden", !S.picked.length);
+}
+
 // ---------- the rest of the form ----------
 function seg(id, onPick) {
   $(id).querySelectorAll("button").forEach((b) => (b.onclick = () => {
@@ -187,16 +278,25 @@ function fillLooks() {
 
 async function go() {
   if (count() > S.cfg.maxAyahs) return toast(`Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`);
+  if (S.media.some((m) => m.pct != null && m.pct < 1)) return toast("Дождитесь загрузки фото и видео.");
   $("go").disabled = true;
   try {
     const r = await api("/quran/render", { method: "POST", body: JSON.stringify({
       ranges: ranges(), translation: $("translation").value, basmala: $("basmala").checked, reciter: $("reciter").value,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
-      visuals: { stock: $("stock").checked && S.cfg.stock, themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, transition: $("transition").value, shotSec: Number($("shot").value) },
+      projectId: S.projectId || undefined,
+      visuals: {
+        own: $("ownMedia").checked && S.media.some((m) => m.id), stock: $("stock").checked && S.cfg.stock, source: $("stockSource").value,
+        picked: $("stock").checked ? S.picked.map((p) => ({ url: p.url, type: p.type })) : [],
+        themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
+        transition: $("transition").value, shotSec: Number($("shot").value),
+      },
       color: $("color").value, titleText: $("titleText").value, useLogo: $("useLogo").checked, lookId: $("look").value || undefined,
       subtitles: { enabled: $("subsOn").checked, positionY: Number($("subPlace").value) },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
+    // The next reel is a new project (with its own photos).
+    S.projectId = null; S.media = []; renderMedia();
     $("result").classList.add("hidden");
     $("progress").classList.remove("hidden");
     poll(r.jobId);
@@ -252,6 +352,10 @@ async function init() {
   fillSelect("transition", S.cfg.transitions, "fade");
   fillLooks();
   $("stockFx").classList.toggle("hidden", !S.cfg.stock);
+  const both = S.cfg.stockSources?.pixabay && S.cfg.stockSources?.pexels;
+  $("stockSourceBox").classList.toggle("hidden", !both);
+  if (both) $("stockSource").value = "both";
+  else $("stockSource").value = S.cfg.stockSources?.pexels ? "pexels" : "pixabay";
   $("noStock").classList.toggle("hidden", S.cfg.stock);
   $("adminSec").classList.toggle("hidden", !S.cfg.isAdmin);
   renderRows(); renderThemes(); pickFormat("9:16"); changed();
@@ -273,6 +377,9 @@ async function init() {
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
   $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
   $("go").onclick = go;
+  $("mediaFiles").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
+  $("findStock").onclick = findStock;
+  $("clearPicked").onclick = () => { S.picked = []; renderStock(); };
   $("qfCheck").onclick = async () => {
     $("qfResult").textContent = "Проверяю…";
     try { const r = await api("/quran/qf-check"); $("qfResult").textContent = `${r.ok ? "✅ Ключ работает" : "❌ Не работает"}: ${r.detail}`; }
