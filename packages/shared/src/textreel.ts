@@ -166,6 +166,30 @@ export const TextReelSpecSchema = z.object({
 });
 export type TextReelSpec = z.infer<typeof TextReelSpecSchema>;
 
+/**
+ * «Настройки → Голос»: the voice a user set once. Every new text reel starts with it; a draft or an earlier
+ * version may still use its own voice. Same limits as the spec, so a saved choice always passes it.
+ */
+export const VoicePrefsSchema = z.object({
+  voice: VoiceRefSchema.nullable().default(null),
+  arabicVoice: VoiceRefSchema.nullable().default(null),
+  style: z.enum(READING_STYLE_IDS).default("calm"),
+  speed: z.number().min(0.7).max(1.3).default(1),
+  pauseSec: z.number().min(0).max(2).default(0.35),
+  elevenModel: z.enum(ELEVEN_MODEL_IDS).default("eleven_multilingual_v2"),
+  /** The phrase voices read when listened to; empty means the standard phrase for the language. */
+  previewText: z.string().max(220).default(""),
+});
+export type VoicePrefs = z.infer<typeof VoicePrefsSchema>;
+
+/** Saved voice settings, or the defaults when nothing (or something broken) is saved. Throws only with `strict`. */
+export function parseVoicePrefs(input: unknown, strict = false): VoicePrefs {
+  const r = VoicePrefsSchema.safeParse(input ?? {});
+  if (r.success) return { ...r.data, previewText: r.data.previewText.trim() };
+  if (strict) throw new Error(r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+  return VoicePrefsSchema.parse({});
+}
+
 export function parseTextReelSpec(input: unknown): TextReelSpec {
   const r = TextReelSpecSchema.safeParse(input);
   if (!r.success) throw new Error(r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));

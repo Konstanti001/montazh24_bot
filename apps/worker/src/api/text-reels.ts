@@ -2,7 +2,7 @@ import { listMusic, useTrack } from "../lib/music.ts";
 import { Hono } from "hono";
 import {
   ELEVEN_MODELS, estimateSeconds, FREE_MP3_SEC, FREE_REEL_SEC, getPreset, MAX_MP3_SEC, parseBrandbook, parseTextReelSpec, patchBrandbook, PHOTO_MOTIONS,
-  READING_STYLES, REEL_SECONDS, SHOT_TRANSITIONS, STOCK_THEMES, ttsErrorText, ttsPiece, VoiceRefSchema, type Brandbook, type TextReelSpec, type TextStyle,
+  READING_STYLES, REEL_SECONDS, SHOT_TRANSITIONS, STOCK_THEMES, ttsErrorText, ttsPiece, VoiceRefSchema, parseVoicePrefs, type VoicePrefs, type Brandbook, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
@@ -50,7 +50,33 @@ textReels.get("/config", async (c) => {
     stock: Boolean(c.env.PIXABAY_API_KEY),
     canShorten: Boolean(c.env.ANTHROPIC_API_KEY),
     music: music ? { id: music.id, name: music.name, url: music.url } : null,
+    prefs: await getVoicePrefs(c.env, user.id),
   });
+});
+
+/** «Настройки → Голос»: the voice settings the user set once. */
+async function getVoicePrefs(env: Env, userId: number): Promise<VoicePrefs & { saved: boolean }> {
+  const row = await env.DB.prepare(`SELECT voice_prefs FROM users WHERE id = ?`).bind(userId).first<{ voice_prefs: string | null }>();
+  if (!row?.voice_prefs) return { ...parseVoicePrefs(null), saved: false };
+  try { return { ...parseVoicePrefs(JSON.parse(row.voice_prefs)), saved: true }; } catch { return { ...parseVoicePrefs(null), saved: false }; }
+}
+
+textReels.get("/voice-prefs", async (c) => c.json(await getVoicePrefs(c.env, c.get("user").id)));
+
+textReels.put("/voice-prefs", async (c) => {
+  const user = c.get("user");
+  const body = await c.req.json().catch(() => null);
+  let prefs: VoicePrefs;
+  try { prefs = parseVoicePrefs(body, true); } catch (e) { return c.json({ error: "bad_prefs", detail: String((e as Error).message).slice(0, 200) }, 400); }
+  // An own voice must be one of this user's voices.
+  for (const v of [prefs.voice, prefs.arabicVoice]) {
+    if (v?.provider !== "own") continue;
+    const mine = await c.env.DB.prepare(`SELECT id FROM voices WHERE id = ? AND user_id = ? AND status != 'deleted'`).bind(v.id, user.id).first();
+    if (!mine) return c.json({ error: "bad_prefs", detail: "voice" }, 400);
+  }
+  await c.env.DB.prepare(`UPDATE users SET voice_prefs = ? WHERE id = ?`).bind(JSON.stringify(prefs), user.id).run();
+  await logEvent(c.env, user.id, "voice_prefs", { detail: { provider: prefs.voice?.provider ?? null } });
+  return c.json({ ...prefs, saved: true });
 });
 
 function safeName(v?: string) {
