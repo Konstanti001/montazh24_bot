@@ -1,6 +1,6 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
-import { initSubStyle, onSubStyle, openSubSettings, subStyleName } from "../subsettings.js";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle } from "../subsettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -269,6 +269,15 @@ function summary() {
   if (S.estSec) bits.push(`≈ ${fmt(S.estSec)}`);
   $("summary").textContent = bits.join(" · ");
 }
+/** Back from the editor: the list of «Мои стили» may have changed; the look shown there is the one used. */
+function afterEditor() {
+  const looks = myStyles().map((m) => ({ id: m.id, name: m.name }));
+  S.cfg.looks = looks;
+  const items = [{ id: "", title: "Мой обычный стиль" }, ...looks.map((l) => ({ id: l.id, title: `⭐ ${l.name}` }))];
+  fillSelect("look", items, currentMyStyle() || "");
+  S.fromStudio = true;
+  $("subName").textContent = subStyleName();
+}
 function fillLooks() {
   const looks = S.cfg.looks || [];
   const items = [{ id: "", title: "Мой обычный стиль" }, ...looks.map((l) => ({ id: l.id, title: `⭐ ${l.name}` }))];
@@ -291,7 +300,8 @@ async function go() {
         themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
         transition: $("transition").value, shotSec: Number($("shot").value),
       },
-      color: $("color").value, titleText: $("titleText").value, useLogo: $("useLogo").checked, lookId: $("look").value || undefined,
+      // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
+      color: $("color").value, titleText: $("titleText").value, useLogo: $("useLogo").checked, lookId: S.fromStudio ? undefined : $("look").value || undefined,
       subtitles: { enabled: $("subsOn").checked, positionY: Number($("subPlace").value) },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
@@ -387,8 +397,17 @@ async function init() {
   };
   syncOpts();
 
-  // Fonts and look: the same editor as everywhere; a saved look named «Коран» is picked above.
-  $("subLink").onclick = () => openSubSettings({ tab: "fonts", translationLang: () => "ru" });
+  // Fonts and look: the same editor as everywhere opens over this page and closes back to it, nothing here is lost.
+  // A saved look named «Коран» is picked above; the editor opens with the look chosen here.
+  const openEditor = async () => {
+    haptic();
+    const id = $("look").value;
+    if (id && id !== currentMyStyle()) useMyStyle(id);
+    await openSubSettings({ tab: "fonts", translationLang: () => (S.cfg.translations.find((t) => t.id === $("translation").value)?.lang || "ru"), onClose: afterEditor });
+  };
+  $("textGear").onclick = openEditor;
+  $("subLink").onclick = openEditor;
+  $("look").onchange = () => { S.fromStudio = false; };
   try {
     await initSubStyle(api);
     const sync = () => { $("subName").textContent = subStyleName(); };
