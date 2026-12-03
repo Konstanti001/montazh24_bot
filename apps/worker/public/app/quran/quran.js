@@ -9,7 +9,7 @@ tg?.expand();
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
 const S = { cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
-  projectId: null, media: [], shots: [], picked: [] };
+  projectId: null, photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set() };
 const STATUS = {
   queued: "⏳ В очереди…", starting: "🚀 Запускаю…", voicing: "🎧 Собираю чтение…", transcribing: "🎧 Готовлю…",
   rendering: "🎬 Собираю ролик…", uploading: "📤 Почти готово…", done: "Готово ✅", error: "Ошибка 😔",
@@ -142,7 +142,7 @@ async function showTafsir() {
   } catch (e) { toast(e.message); } finally { hideBusy(); }
 }
 
-// ---------- own photos and videos ----------
+// ---------- frames: «Мои фото», uploads and the stock gallery share one ordered choice ----------
 function thumbEl(url, type) {
   const v = type === "video" && !/\.(jpe?g|png|webp)(\?|$)/i.test(url) ? el("video") : el("img");
   v.src = url;
@@ -150,19 +150,76 @@ function thumbEl(url, type) {
   else v.loading = "lazy";
   return v;
 }
-function renderMedia() {
-  const box = $("mediaList"); box.innerHTML = "";
-  for (const m of S.media) {
-    const t = el("div", "thumb");
-    if (m.url) t.append(thumbEl(m.url, m.type));
-    if (m.pct != null && m.pct < 1) t.append(el("div", "pct", `${Math.round(m.pct * 100)}%`));
-    const x = el("button", "x", "✕"); x.type = "button";
-    x.onclick = async () => {
-      if (m.id) await api(`/quran/media/${m.id}`, { method: "DELETE" }).catch(() => {});
-      S.media = S.media.filter((y) => y !== m); renderMedia();
-    };
-    t.append(x); box.append(t);
+const keyOf = (x) => (x.photo ? `p:${x.photo}` : x.url);
+const pickedAt = (key) => S.picked.findIndex((p) => keyOf(p) === key);
+/** Tap a frame: it joins the reel with the next number, or leaves it. */
+function togglePick(item) {
+  haptic();
+  const k = pickedAt(keyOf(item));
+  if (k >= 0) S.picked.splice(k, 1);
+  else if (S.picked.length >= 40) return toast("Можно выбрать до 40 кадров.");
+  else S.picked.push(item);
+  renderFrames();
+}
+function tile(item, view, buttons) {
+  const k = pickedAt(keyOf(item));
+  const t = el("div", `thumb pick${k >= 0 ? " on" : ""}`);
+  t.append(thumbEl(view.thumb || view.url, view.thumb ? "image" : item.type));
+  if (item.type === "video") t.append(el("span", "kind", "▶"));
+  if (k >= 0) t.append(el("span", "num", String(k + 1)));
+  if (view.pct != null && view.pct < 1) t.append(el("div", "pct", `${Math.round(view.pct * 100)}%`));
+  for (const [cls, label, fn] of buttons) {
+    const bt = el("button", cls, label); bt.type = "button";
+    bt.onclick = (e) => { e.stopPropagation(); fn(); };
+    t.append(bt);
   }
+  t.onclick = () => { if (view.pct == null || view.pct >= 1) togglePick(item); };
+  return t;
+}
+function renderFrames() { renderPicked(); renderPhotos(); renderStock(); }
+
+function renderPicked() {
+  const box = $("pickedList"); box.innerHTML = "";
+  S.picked.forEach((p, i) => {
+    const t = el("div", "thumb pick on");
+    t.append(thumbEl(p.thumb || p.url, p.thumb ? "image" : p.type), el("span", "num", String(i + 1)));
+    t.onclick = () => togglePick(p);
+    box.append(t);
+  });
+  $("pickedBox").classList.toggle("hidden", !S.picked.length);
+  $("pickedNote").textContent = `Выбрано кадров: ${S.picked.length}`;
+  autoHint();
+}
+
+// «Мои фото»: kept in the profile, like «Моя музыка».
+async function loadPhotos() {
+  try { S.photos = (await api("/photos")).photos || []; } catch { S.photos = []; }
+  // A link from the collection lasts an hour: refresh the picked ones too.
+  for (const p of S.picked) { const m = p.photo && S.photos.find((x) => x.id === p.photo); if (m) { p.url = m.url; p.thumb = m.thumb; } }
+  renderFrames();
+}
+const photoItem = (m) => ({ photo: m.id, type: m.type, url: m.url, thumb: m.thumb });
+function renderPhotos() {
+  const box = $("photoList"); box.innerHTML = "";
+  for (const m of S.photos) {
+    if (!m.id) { box.append(tile({ url: m.url, type: m.type }, m, [])); continue; }
+    box.append(tile(photoItem(m), m, [["x", "✕", () => removePhoto(m)]]));
+  }
+  $("photoNote").textContent = S.photos.length
+    ? "Нажмите на фото, чтобы взять его в ролик. ✕ удаляет из «Мои фото»."
+    : "Здесь пока пусто. Загрузите свои фото или сохраните кадры со стоков кнопкой 💾.";
+}
+function ask(text) {
+  return new Promise((resolve) => (tg?.showConfirm ? tg.showConfirm(text, resolve) : resolve(confirm(text))));
+}
+async function removePhoto(m) {
+  if (!(await ask("Удалить этот кадр из «Мои фото»?"))) return;
+  try {
+    await api(`/photos/${m.id}`, { method: "DELETE" });
+    S.photos = S.photos.filter((x) => x !== m);
+    S.picked = S.picked.filter((p) => p.photo !== m.id);
+    renderFrames();
+  } catch (e) { toast(e.message); }
 }
 function putFile(url, file, onProgress) {
   return new Promise((resolve, reject) => {
@@ -175,58 +232,77 @@ function putFile(url, file, onProgress) {
     xhr.send(file);
   });
 }
+/** From the phone or computer: straight into «Мои фото», and picked for this reel. */
 async function addFiles(files) {
   for (const f of files) {
     const type = f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm)$/i.test(f.name) ? "video" : "image";
     const m = { type, pct: 0, url: URL.createObjectURL(f) };
-    S.media.push(m); renderMedia();
+    S.photos.unshift(m); renderPhotos();
     try {
-      const r = await api("/quran/media", { method: "POST", body: JSON.stringify({ projectId: S.projectId, size: f.size, type, name: f.name }) });
-      S.projectId = r.projectId; m.id = r.id;
-      await putFile(r.uploadUrl, f, (p) => { m.pct = p; renderMedia(); });
-      m.pct = 1; renderMedia();
+      const r = await api("/photos", { method: "POST", body: JSON.stringify({ size: f.size, type, name: f.name }) });
+      await putFile(r.uploadUrl, f, (p) => { m.pct = p; renderPhotos(); });
+      const done = await api(`/photos/${r.id}/done`, { method: "POST" });
+      Object.assign(m, done, { pct: 1, url: m.url });
+      if (S.picked.length < 40) S.picked.push(photoItem(m));
+      renderFrames();
     } catch (e) {
-      S.media = S.media.filter((y) => y !== m); renderMedia(); toast(`${f.name}: ${e.message}`);
+      S.photos = S.photos.filter((y) => y !== m); renderPhotos(); toast(`${f.name}: ${e.message}`);
     }
   }
 }
 
-// ---------- stock preview: the user picks the shots ----------
-async function findStock() {
+// ---------- stock gallery: pick, drop from the results, keep in «Мои фото» ----------
+async function findStock(more) {
   if (!S.themes.size && !$("query").value.trim()) return toast("Выберите тему или напишите свой запрос.");
   showBusy("Ищу кадры…");
   try {
     const r = await api("/quran/stock", { method: "POST", body: JSON.stringify({
-      themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, source: $("stockSource").value, format: S.format, count: 24,
+      themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, source: $("stockSource").value, format: S.format,
+      count: more ? Math.min(60, S.shots.length + S.dropped.size + 24) : 24,
     }) });
-    S.shots = r.shots || [];
+    const fresh = (r.shots || []).filter((x) => !S.dropped.has(x.url));
+    S.shots = more ? [...S.shots, ...fresh.filter((x) => !S.shots.some((y) => y.url === x.url))] : fresh;
     renderStock();
     if (!S.shots.length) toast("Ничего не нашлось. Попробуйте другую тему или запрос по-английски.");
   } catch (e) { toast(e.message); } finally { hideBusy(); }
 }
+const savedId = (url) => S.photos.find((p) => p.originUrl === url)?.id;
+async function saveShot(s) {
+  if (savedId(s.url) || S.saving.has(s.url)) return;
+  haptic();
+  S.saving.add(s.url); renderStock();
+  try {
+    await api("/photos/save-stock", { method: "POST", body: JSON.stringify({ url: s.url, type: s.type, thumb: s.thumb }) });
+    await loadPhotos();
+  } catch (e) { toast(e.message); } finally { S.saving.delete(s.url); renderStock(); }
+}
 function renderStock() {
   const box = $("stockList"); box.innerHTML = "";
-  // Picked shots stay on top even after a new search.
-  const all = [...S.picked, ...S.shots.filter((x) => !S.picked.some((p) => p.url === x.url))];
-  for (const s of all) {
-    const k = S.picked.findIndex((p) => p.url === s.url);
-    const t = el("div", `thumb pick${k >= 0 ? " on" : ""}`);
-    t.append(thumbEl(s.thumb || s.url, s.thumb ? "image" : s.type));
-    if (s.type === "video") t.append(el("span", "kind", "▶ видео"));
-    if (k >= 0) t.append(el("span", "num", String(k + 1)));
-    t.onclick = () => {
-      haptic();
-      if (k >= 0) S.picked.splice(k, 1);
-      else if (S.picked.length >= 40) return toast("Можно выбрать до 40 кадров.");
-      else S.picked.push({ url: s.url, type: s.type, thumb: s.thumb });
-      renderStock();
-    };
-    box.append(t);
+  for (const s of S.shots) {
+    const item = { url: s.url, type: s.type, thumb: s.thumb };
+    const kept = savedId(s.url);
+    box.append(tile(item, s, [
+      ["x", "✕", () => { S.dropped.add(s.url); S.shots = S.shots.filter((y) => y !== s); const k = pickedAt(s.url); if (k >= 0) S.picked.splice(k, 1); renderFrames(); }],
+      ["sv", kept ? "⭐" : S.saving.has(s.url) ? "…" : "💾", () => saveShot(s)],
+    ]));
   }
-  $("stockNote").textContent = all.length
-    ? (S.picked.length ? `Выбрано кадров: ${S.picked.length}. В ролик пойдут только они, по порядку номеров.` : "Нажмите на кадры, чтобы выбрать. Если ничего не выбрать, кадры подберутся сами.")
+  $("stockNote").textContent = S.shots.length
+    ? "Нажмите на кадр, чтобы взять его в ролик. 💾 сохраняет в «Мои фото», ✕ убирает из списка."
     : "";
-  $("clearPicked").classList.toggle("hidden", !S.picked.length);
+  $("moreStock").classList.toggle("hidden", !S.shots.length || S.shots.length >= 60);
+}
+/** How long each frame stays when the change is automatic. */
+function autoHint() {
+  const auto = $("autoShot").checked;
+  $("shotBox").classList.toggle("hidden", auto);
+  const n = S.picked.length;
+  let hint = "";
+  if (auto && n && S.estSec) {
+    const sec = Math.min(10, Math.max(1.5, S.estSec / n));
+    hint = S.estSec / n > 10 ? `≈ ${Math.round(sec)} с на кадр, кадры повторятся` : `≈ ${sec.toFixed(1)} с на кадр, каждый кадр покажется один раз`;
+  } else if (auto && n) hint = "Каждый выбранный кадр покажется один раз, длина кадра считается по длине чтения.";
+  else if (auto) hint = "Длина кадра считается по длине чтения.";
+  $("autoHint").textContent = hint;
 }
 
 // ---------- the rest of the form ----------
@@ -269,6 +345,7 @@ function summary() {
   const bits = [`${count()} ${count() === 1 ? "аят" : "аятов"}`, rec, tr && tr.id !== "none" ? `перевод: ${tr.title}` : "без перевода", S.output === "mp3" ? "MP3" : `Reels ${S.format}`];
   if (S.estSec) bits.push(`≈ ${fmt(S.estSec)}`);
   $("summary").textContent = bits.join(" · ");
+  autoHint();
 }
 /** Back from the editor: the list of «Мои стили» may have changed; the look shown there is the one used. */
 function afterEditor() {
@@ -288,7 +365,7 @@ function fillLooks() {
 
 async function go() {
   if (count() > S.cfg.maxAyahs) return toast(`Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`);
-  if (S.media.some((m) => m.pct != null && m.pct < 1)) return toast("Дождитесь загрузки фото и видео.");
+  if (S.photos.some((m) => m.pct != null && m.pct < 1)) return toast("Дождитесь загрузки фото и видео.");
   $("go").disabled = true;
   try {
     const r = await api("/quran/render", { method: "POST", body: JSON.stringify({
@@ -296,10 +373,11 @@ async function go() {
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
       visuals: {
-        own: $("ownMedia").checked && S.media.some((m) => m.id), stock: $("stock").checked && S.cfg.stock, source: $("stockSource").value,
-        picked: $("stock").checked ? S.picked.map((p) => ({ url: p.url, type: p.type })) : [],
+        // Picked frames go in this order; with none picked the stock frames are chosen automatically.
+        own: false, stock: $("stock").checked && S.cfg.stock, source: $("stockSource").value,
+        picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type })),
         themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
-        transition: $("transition").value, shotSec: Number($("shot").value),
+        transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       color: $("color").value, titleText: $("titleText").value, lookId: S.fromStudio ? undefined : $("look").value || undefined,
@@ -307,7 +385,7 @@ async function go() {
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The next reel is a new project (with its own photos).
-    S.projectId = null; S.media = []; renderMedia();
+    S.projectId = null;
     $("result").classList.add("hidden");
     $("progress").classList.remove("hidden");
     poll(r.jobId);
@@ -388,9 +466,12 @@ async function init() {
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
   $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
   $("go").onclick = go;
-  $("mediaFiles").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
-  $("findStock").onclick = findStock;
-  $("clearPicked").onclick = () => { S.picked = []; renderStock(); };
+  $("photoFiles").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
+  $("findStock").onclick = () => findStock(false);
+  $("moreStock").onclick = () => findStock(true);
+  $("clearPicked").onclick = () => { S.picked = []; renderFrames(); };
+  $("autoShot").onchange = autoHint;
+  loadPhotos();
   $("qfCheck").onclick = async () => {
     $("qfResult").textContent = "Проверяю…";
     try { const r = await api("/quran/qf-check"); $("qfResult").textContent = `${r.ok ? "✅ Ключ работает" : "❌ Не работает"}: ${r.detail}`; }

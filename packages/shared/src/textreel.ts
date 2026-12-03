@@ -165,8 +165,14 @@ export const TextReelSpecSchema = z.object({
     /** Shots in the order uploaded, or shuffled. */
     shuffle: z.boolean().default(false),
     /** Stock shots the user picked from a preview: only these are used (Pixabay or Pexels CDN files). */
-    picked: z.array(z.object({ url: z.string().max(600).refine(isStockUrl, "not a stock url"), type: z.enum(["image", "video"]) })).max(40).default([]),
-  }).default({ picked: [], own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false }),
+    /** Or a photo from «Мои фото» by its id (the Worker checks the owner). */
+    picked: z.array(z.union([
+      z.object({ url: z.string().max(600).refine(isStockUrl, "not a stock url"), type: z.enum(["image", "video"]) }),
+      z.object({ photo: z.string().uuid(), type: z.enum(["image", "video"]) }),
+    ])).max(40).default([]),
+    /** Pick the shot length from the reel length and the number of shots, so every shot is seen once. */
+    autoShot: z.boolean().default(false),
+  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false }),
   /** MP3: title written into the file. */
   title: z.string().max(80).default(""),
   /** «Коран → Reels»: ayahs and a reciter instead of a voiced text (the voice above is then not used). */

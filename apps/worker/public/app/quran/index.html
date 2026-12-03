@@ -67,15 +67,20 @@
     <!-- 5. Фон -->
     <section id="visualSec">
       <h2>5. Фон</h2>
+      <p class="muted">Выберите кадры для ролика: из «Мои фото», с телефона или со стоков. Номер на кадре — его место в ролике.</p>
+      <div id="pickedBox" class="qpicked hidden">
+        <div class="qh"><b id="pickedNote"></b><button type="button" id="clearPicked" class="secondary small">✖️ Снять выбор</button></div>
+        <div id="pickedList" class="thumbs qstrip"></div>
+      </div>
       <div class="fx">
-        <label class="fxhead"><span>📷 Свои фото и видео</span><input id="ownMedia" type="checkbox" class="switch" /></label>
-        <div class="opts" data-for="ownMedia">
+        <label class="fxhead"><span>⭐ Мои фото</span><input id="myOn" type="checkbox" class="switch" checked /></label>
+        <div class="opts" data-for="myOn">
           <label class="file small">
-            <input id="mediaFiles" type="file" accept="image/*,video/*" multiple />
-            <span>➕ Добавить фото и видео (до 40)</span>
+            <input id="photoFiles" type="file" accept="image/*,video/*" multiple />
+            <span>➕ Загрузить с телефона или компьютера</span>
           </label>
-          <div id="mediaList" class="thumbs"></div>
-          <p class="muted">Свои кадры идут первыми. Если их не хватает на весь ролик, они повторяются или добавляются кадры со стоков.</p>
+          <div id="photoList" class="thumbs"></div>
+          <p id="photoNote" class="muted"></p>
         </div>
       </div>
       <div class="fx" id="stockFx">
@@ -90,7 +95,7 @@
           <button type="button" id="findStock" class="secondary">🔍 Показать кадры</button>
           <div id="stockNote" class="muted"></div>
           <div id="stockList" class="thumbs"></div>
-          <button type="button" id="clearPicked" class="secondary hidden">✖️ Снять выбор (кадры подберутся сами)</button>
+          <button type="button" id="moreStock" class="secondary hidden">🔍 Ещё кадры</button>
         </div>
       </div>
       <label class="check"><input id="shuffle" type="checkbox" /> Перемешать порядок кадров</label>
@@ -98,8 +103,10 @@
       <label>Переходы между кадрами
         <select id="transition"></select>
       </label>
-      <label>Смена кадра каждые: <b id="shotV">5</b> с
-        <input id="shot" type="range" min="3" max="10" step="0.5" value="5" />
+      <label class="check"><input id="autoShot" type="checkbox" checked /> Смена кадра сама, под длину ролика</label>
+      <p id="autoHint" class="muted"></p>
+      <label id="shotBox" class="hidden">Смена кадра каждые: <b id="shotV">5</b> с
+        <input id="shot" type="range" min="2" max="10" step="0.5" value="5" />
       </label>
       <label>Цвет картинки
         <select id="color"><option value="none">Как есть</option><option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema" selected>Кино</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option></select>
