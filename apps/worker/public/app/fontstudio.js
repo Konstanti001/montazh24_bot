@@ -10,7 +10,7 @@ import {
   S, clone, esc, fillStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, saved, trLayer,
 } from "./subsettings.js";
 
-const FORMATS = { "9:16": [1080, 1920], "1:1": [1080, 1080], "16:9": [1920, 1080] };
+const FORMATS = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
 const SNAP_Y = [0.22, 0.5, 0.72, 0.86];
 const SWATCHES = ["#FFFFFF", "#000000", "#FFE600", "#F0D79A", "#C5A059", "#FF4D4D", "#FF7AB6", "#2BF0A0", "#00B7FF", "#7C5CFF", "#111111", "#F3E9D2"];
 const ANIMS = [
@@ -210,7 +210,8 @@ export async function openFontStudio(opts = {}) {
   const lang = () => s().mainLang || "ru";
   const V = {
     tab: store.get("tab", "presets"),
-    fmt: store.get("fmt", "9:16"),
+    // A page that knows its frame (the Quran page) opens the editor in that frame.
+    fmt: FORMATS[opts.format] ? opts.format : store.get("fmt", "9:16"),
     group: null,
     tick: 0,
     trLang: null,
