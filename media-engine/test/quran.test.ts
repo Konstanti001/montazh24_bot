@@ -1,0 +1,64 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { parseBrandbook, type QuranPart } from "@montazher/shared";
+import { buildAss } from "../src/ass.ts";
+import { probe } from "../src/ffmpeg.ts";
+import { render } from "../src/pipeline.ts";
+import { reciteAyahs } from "../src/quran.ts";
+
+const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
+const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
+const FONTS = new URL("../fonts", import.meta.url).pathname;
+
+const Q: QuranPart = {
+  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, ranges: [{ surah: 112, from: 1, to: 2 }],
+  ayahs: [
+    { key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." },
+    { key: "112:2", n: 6223, ar: "ٱللَّهُ ٱلصَّمَدُ", tr: "Аллах Самодостаточный." },
+  ],
+};
+
+test("чтение аятов: файлы склеиваются с паузами, у каждого аята своя строка и перевод", { skip: !hasFfmpeg, timeout: 120_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "quran-test-"));
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  try {
+    // A reciter file: silence, 1.5 s of sound, silence (as real files start and end quietly).
+    ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.4", "-f", "lavfi", "-i", "sine=f=220:d=1.5", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.5",
+      "-filter_complex", "[0][1][2]concat=n=3:v=0:a=1", "-c:a", "libmp3lame", join(dir, "ayah.mp3"));
+    const mp3 = await readFile(join(dir, "ayah.mp3"));
+    globalThis.fetch = (async (u: string | URL) => {
+      asked.push(String(u));
+      // This reciter has no 128 kbps files: the next bitrate is used.
+      return String(u).includes("/128/") ? new Response("no", { status: 404 }) : new Response(mp3);
+    }) as typeof fetch;
+    const r = await reciteAyahs(dir, Q, 0.25);
+    assert.ok(asked.every((u) => u.startsWith("https://cdn.islamic.network/quran/audio/")));
+    assert.ok(asked.some((u) => u.endsWith("/ar.alafasy/6223.mp3")));
+    assert.equal(asked.filter((u) => u.includes("/128/")).length, 1, "после первого аята битрейт уже известен");
+    assert.ok(r.duration > 0.25 + 1.4 * 2 + 0.6 && r.duration < 0.25 + 1.7 * 2 + 0.8, `длина ${r.duration}`);
+    assert.deepEqual(r.words.map((w) => w.w), Q.ayahs.map((a) => a.ar));
+    assert.deepEqual(r.phrases.map((p) => p.text), Q.ayahs.map((a) => a.tr));
+
+    // Subtitles: the Arabic part and the translation, text exactly as given.
+    const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: false }, cuts: { removePauses: false, zoom: { mode: "none" } } });
+    const ass = buildAss(r.words, b, { to: "ru", lines: r.phrases.map((p) => ({ start: r.words[p.i0]!.start, end: r.words[p.i1]!.end, text: p.text })) });
+    assert.match(ass, /قُلْ هُوَ ٱللَّهُ أَحَدٌ/);
+    assert.match(ass, /,Tr,.*Аллах Самодостаточный\./);
+
+    // A real render with the recitation under a plain background.
+    const src = join(dir, "src.mp4");
+    ff("-f", "lavfi", "-i", `color=c=0x203040:s=540x960:r=30:d=${r.duration.toFixed(2)}`, "-i", r.path, "-shortest", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", src);
+    const out = join(dir, "out.mp4");
+    await render({ workDir: dir, sourcePath: src, words: r.words, brandbook: b, translation: { to: "ru", phrases: r.phrases }, fontsDir: FONTS, outputPath: out });
+    const info = await probe(out);
+    assert.ok(info.hasVideo && info.hasAudio && Math.abs(info.duration - r.duration) < 0.5);
+  } finally {
+    globalThis.fetch = realFetch;
+    await rm(dir, { recursive: true, force: true });
+  }
+});

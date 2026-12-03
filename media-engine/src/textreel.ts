@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
-  type Brandbook, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type TtsKeys, type VoiceRef, type Word,
+  QURAN_TRANSLATIONS, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type TtsKeys, type VoiceRef, type Word,
   ttsErrorText,
 } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
+import { reciteAyahs } from "./quran.ts";
 
 /** Seconds of silence before the first word and after the last one. */
 export const LEAD_SEC = 0.25;
@@ -299,8 +300,19 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
   try {
     const spec = job.spec;
     const b = parseBrandbook(job.brandbook);
-    await cb({ status: "voicing" });
-    const voice = await voiceText(dir, spec, job.ownVoices ?? {});
+    // «Коран → Reels»: the reciter's ayahs take the place of a voiced text; the translation comes from the source.
+    let translation: { to: string; phrases: Phrase[] } | undefined;
+    let voice: { path: string; words: Word[]; duration: number };
+    if (spec.quran) {
+      await cb({ status: "rendering" });
+      const r = await reciteAyahs(dir, spec.quran, LEAD_SEC);
+      voice = r;
+      const to = QURAN_TRANSLATIONS[spec.quran.translation].lang;
+      if (to && r.phrases.length) translation = { to, phrases: r.phrases };
+    } else {
+      await cb({ status: "voicing" });
+      voice = await voiceText(dir, spec, job.ownVoices ?? {});
+    }
     const total = voice.duration + TAIL_SEC;
     console.log(`text job ${job.jobId}: voice ${voice.duration.toFixed(1)} s, ${voice.words.length} words`);
 
@@ -347,7 +359,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     // The usual render adds subtitles, music, logo and graphics, exactly as for a filmed video.
     await renderJob({
       jobId: job.jobId, sourceUrl: "https://local/source", outputUploadUrl: job.outputUploadUrl, musicUrl: job.musicUrl, logoUrl: job.logoUrl,
-      words: voice.words, language: spec.language, brandbook: b, callbackUrl: job.callbackUrl, callbackToken: job.callbackToken,
+      words: voice.words, language: spec.language, brandbook: b, translation, callbackUrl: job.callbackUrl, callbackToken: job.callbackToken,
     }, { localSource: source, saveWords: true });
   } catch (e) {
     console.error(job.jobId, e);

@@ -1,0 +1,80 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  AYAH_GAP_SEC, ayahAudioUrl, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
+  SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS,
+} from "./index.ts";
+
+test("114 сур, 6236 аятов", () => {
+  assert.equal(SURAH_AYAHS.length, 114);
+  assert.equal(SURAH_NAMES.length, 114);
+  assert.equal(SURAH_AYAHS.reduce((a, b) => a + b, 0), 6236);
+});
+
+test("сквозной номер аята", () => {
+  assert.equal(globalAyah(1, 1), 1);
+  assert.equal(globalAyah(2, 1), 8);
+  assert.equal(globalAyah(2, 255), 262); // аят аль-Курси, как в адресе аудио у alquran.cloud
+  assert.equal(globalAyah(114, 6), 6236);
+});
+
+test("проверка диапазонов", () => {
+  assert.deepEqual(checkRanges([{ surah: 2, from: 255, to: 257 }]), { ok: true, ranges: [{ surah: 2, from: 255, to: 257 }], count: 3 });
+  assert.equal(checkRanges([{ surah: 1, from: 1, to: 8 }]).ok, false);
+  assert.equal(checkRanges([{ surah: 2, from: 5, to: 3 }]).ok, false);
+  assert.equal(checkRanges([{ surah: 2, from: 1, to: MAX_QURAN_AYAHS + 1 }]).ok, false);
+  assert.equal(checkRanges([]).ok, false);
+  assert.equal(checkRanges("1:1").ok, false);
+});
+
+test("басмала снимается только с начала первого аята суры (кроме аль-Фатихи)", () => {
+  const withB = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ الٓمٓ";
+  assert.equal(stripBasmala(withB, 2, 1), "الٓمٓ");
+  assert.equal(stripBasmala("بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ", 1, 1), "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ");
+  assert.equal(stripBasmala(withB, 2, 2), withB);
+  const other = "ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ";
+  assert.equal(stripBasmala(other, 3, 1), other);
+  assert.equal(bareArabic("ٱللَّهِ"), "الله");
+});
+
+test("длинный аят делится на почти равные части, текст не меняется", () => {
+  const ws = Array.from({ length: 16 }, (_, i) => `w${i}`);
+  const parts = chunkAyah(ws.join(" "), 7);
+  assert.deepEqual(parts.map((p) => p.split(" ").length), [6, 6, 4]);
+  assert.equal(parts.join(" "), ws.join(" "));
+  assert.deepEqual(chunkAyah("قُلْ هُوَ ٱللَّهُ أَحَدٌ"), ["قُلْ هُوَ ٱللَّهُ أَحَدٌ"]);
+  // Знак паузы остаётся при слове перед ним и не считается словом.
+  const withMark = "a b c d e f ۚ g h i j k l m";
+  const p2 = chunkAyah(withMark, 7);
+  assert.equal(p2.join(" "), withMark);
+  assert.ok(p2.every((x) => /^\p{L}/u.test(x)));
+});
+
+test("тайминг: части аята внутри его звука, перевод на весь аят, между аятами пауза", () => {
+  const ayahs = [
+    { ar: "a1 a2 a3 a4 a5 a6 a7 a8 a9 a10", tr: "Перевод первого" },
+    { ar: "b1 b2", tr: "" },
+    { ar: "c1", tr: "Третий" },
+  ];
+  const { words, phrases } = quranTimeline(ayahs, [6, 2, 1.5], 0.25);
+  assert.equal(words.length, 2 + 1 + 1);
+  assert.ok(words[0]!.start >= 0.25 && words[1]!.end <= 0.25 + 6);
+  assert.ok(words[2]!.start - words[1]!.end > 0.6, "новый аят начинает новую строку субтитров");
+  assert.ok(Math.abs(words[2]!.start - (0.25 + 6 + AYAH_GAP_SEC + 0.05)) < 0.01);
+  assert.deepEqual(phrases, [{ i0: 0, i1: 1, text: "Перевод первого" }, { i0: 3, i1: 3, text: "Третий" }]);
+});
+
+test("адрес аудио только из списка чтецов", () => {
+  assert.equal(ayahAudioUrl("ar.alafasy", 262, 128), "https://cdn.islamic.network/quran/audio/128/ar.alafasy/262.mp3");
+  assert.throws(() => ayahAudioUrl("../x" as never, 1, 128));
+  assert.throws(() => ayahAudioUrl("ar.alafasy", 7000, 128));
+});
+
+test("спецификация ролика принимает часть «Коран»", () => {
+  const spec = parseTextReelSpec({
+    text: "x", voice: { provider: "openai", id: "alloy" },
+    quran: { reciter: "ar.husary", translation: "ru.kuliev", ranges: [{ surah: 112, from: 1, to: 4 }], ayahs: [{ key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»" }] },
+  });
+  assert.equal(spec.quran?.reciter, "ar.husary");
+  assert.throws(() => parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, quran: { reciter: "evil", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [] } }));
+});

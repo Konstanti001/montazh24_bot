@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Word } from "./jobs.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
+import { QuranPartSchema } from "./quran.ts";
 
 /**
  * «Текст в Reels»: a text is voiced, and either a vertical video is built around the voice
@@ -166,6 +167,8 @@ export const TextReelSpecSchema = z.object({
   }).default({ own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false }),
   /** MP3: title written into the file. */
   title: z.string().max(80).default(""),
+  /** «Коран → Reels»: ayahs and a reciter instead of a voiced text (the voice above is then not used). */
+  quran: QuranPartSchema.optional(),
 });
 export type TextReelSpec = z.infer<typeof TextReelSpecSchema>;
 
