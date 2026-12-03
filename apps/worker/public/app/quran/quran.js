@@ -115,9 +115,13 @@ function listen() {
   const p = $("player");
   const rates = [128, 64, 192, 48, 32];
   let k = 0;
+  const folder = S.cfg.reciters.find((x) => x.id === $("reciter").value)?.folder;
   const tryNext = () => {
-    if (k >= rates.length) return toast("Не получилось загрузить чтение.");
-    p.src = `https://cdn.islamic.network/quran/audio/${rates[k++]}/${$("reciter").value}/${n}.mp3`;
+    if (k >= rates.length || (folder && k >= 1)) return toast("Не получилось загрузить чтение.");
+    p.src = folder
+      ? `https://everyayah.com/data/${folder}/${String(r.surah).padStart(3, "0")}${String(r.from).padStart(3, "0")}.mp3`
+      : `https://cdn.islamic.network/quran/audio/${rates[k]}/${$("reciter").value}/${n}.mp3`;
+    k++;
     p.play().catch(() => {});
   };
   p.onerror = tryNext;

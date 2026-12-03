@@ -68,6 +68,9 @@ test("адрес аудио только из списка чтецов", () => 
   assert.equal(ayahAudioUrl("ar.alafasy", 262, 128), "https://cdn.islamic.network/quran/audio/128/ar.alafasy/262.mp3");
   assert.throws(() => ayahAudioUrl("../x" as never, 1, 128));
   assert.throws(() => ayahAudioUrl("ar.alafasy", 7000, 128));
+  assert.equal(ayahAudioUrl("ea.dussary", 262, 128), "https://everyayah.com/data/Yasser_Ad-Dussary_128kbps/002255.mp3");
+  assert.equal(ayahAudioUrl("ea.minshawy", 6236, 64), "https://everyayah.com/data/Minshawy_Murattal_128kbps/114006.mp3");
+  assert.equal(ayahAudioUrl("ea.qatami", 1, 64), "https://everyayah.com/data/Nasser_Alqatami_128kbps/001001.mp3");
 });
 
 test("спецификация ролика принимает часть «Коран»", () => {
