@@ -256,5 +256,15 @@ test("проверка ключа Quran.Foundation: лишние права не
   const bad = (async () => Response.json({ error: "invalid_client" }, { status: 401 })) as unknown as typeof fetch;
   const r = await qfCheck({ QF_CLIENT_ID: "other", QF_CLIENT_SECRET: "x" } as any, bad);
   assert.equal(r.ok, false);
-  assert.match(r.detail, /401 invalid_client/);
+  assert.match(r.detail, /не подходят друг к другу/);
+  // Ключ Pre-live вместо Production: Pre-live его принимает.
+  const pre = (async (u: string | URL) => String(u).includes("prelive") ? Response.json({ access_token: "p" }) : Response.json({ error: "invalid_client" }, { status: 401 })) as typeof fetch;
+  assert.match((await qfCheck({ QF_CLIENT_ID: "pre", QF_CLIENT_SECRET: "x" } as any, pre)).detail, /Pre-live/);
+  // Ключ, который принимают только в теле формы (client_secret_post), и пробел в конце секрета.
+  const post = (async (u: string | URL, init?: RequestInit) => {
+    if (!String(u).includes("oauth2")) return Response.json({ chapters: Array.from({ length: 114 }, () => ({})) });
+    const form = new URLSearchParams(String(init?.body));
+    return form.get("client_secret") === "x" ? Response.json({ access_token: "t2" }) : Response.json({ error: "invalid_client" }, { status: 401 });
+  }) as typeof fetch;
+  assert.equal((await qfCheck({ QF_CLIENT_ID: "postid", QF_CLIENT_SECRET: "x \n" } as any, post)).ok, true);
 });
