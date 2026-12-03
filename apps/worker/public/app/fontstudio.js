@@ -133,7 +133,7 @@ const HTML = `
       <button type="button" data-fs="aa" title="Простой режим: размер и поворот">Aa <i>✦</i></button>
       <button type="button" data-fs="sf" title="Эффекты формы: ширина, наклоны, 3D">SF <i>◆</i></button>
     </div>
-    <span class="fs-hint" data-fs="hint">Нажмите на текст · тяните · щипок — размер</span>
+    <span class="fs-hint" data-fs="hint">Нажмите на текст, чтобы выбрать · мимо текста, чтобы снять</span>
   </div>
 </div>
 <div class="fs-pop hidden" data-fs="panel" role="dialog">
@@ -241,6 +241,8 @@ export async function openFontStudio(opts = {}) {
     // A page that knows its frame (the Quran page) opens the editor in that frame.
     fmt: FORMATS[opts.format] ? opts.format : store.get("fmt", "9:16"),
     layer: "main",
+    // Is the chosen layer shown on its glass plate? A tap on the empty frame takes the plate away.
+    picked: true,
     mode: store.get("mode", "aa") === "sf" ? "sf" : "aa",
     lookTab: "outline",
     group: null,
@@ -293,7 +295,8 @@ export async function openFontStudio(opts = {}) {
   const setSize = (v) => { if (isTr()) s().translation.sizePx = Math.round(clamp(v, 24, 140)); else s().sizePx = Math.round(clamp(v, 36, 140)); };
   function setLayer(layer, { quiet = false } = {}) {
     if (layer === "tr" && !V.showTr) { V.showTr = true; store.set("showTr", "1"); }
-    if (V.layer === layer && !quiet) return;
+    if (V.layer === layer && V.picked && !quiet) return;
+    V.picked = true;
     V.layer = layer;
     V.group = null;
     tg?.HapticFeedback?.selectionChanged?.();
@@ -403,7 +406,7 @@ export async function openFontStudio(opts = {}) {
     V.open = t;
     if (t !== "bg") { V.tab = t; store.set("tab", t); }
     // The «Форма» panel works with the handles of the «SF» mode.
-    if (t === "tf") setMode("sf");
+    if (t === "tf") { setMode("sf"); V.picked = true; draw(); }
     q("panel").classList.remove("hidden");
     q("popTitle").textContent = TITLES[t] || "";
     q("layChip").classList.toggle("hidden", ["layers", "my", "bg", "anim"].includes(t));
@@ -552,8 +555,9 @@ export async function openFontStudio(opts = {}) {
     // The glass plate with its handles goes to the chosen layer; the two mode buttons sit under it.
     const act = isTr() && !showTr ? "main" : V.layer;
     if (act !== V.layer) V.layer = act;
-    q("sel").classList.toggle("act", act === "main");
-    q("trSel").classList.toggle("act", act === "tr");
+    q("sel").classList.toggle("act", V.picked && act === "main");
+    q("trSel").classList.toggle("act", V.picked && act === "tr");
+    q("modes").classList.toggle("hidden", !V.picked);
     const line = q(act === "tr" ? "trLine" : "mainLine"), y = 1 - (act === "tr" ? trB : mainB) / (H * k);
     if (q("modes").parentElement !== line) line.append(q("modes"));
     // Near the top of the frame the turning handle goes under the text; near the bottom the buttons go over it.
@@ -647,11 +651,15 @@ export async function openFontStudio(opts = {}) {
   stage.addEventListener("pointerdown", (e) => {
     if (e.target.closest("[data-fs=modes]")) return;
     const on = e.target.closest("[data-layer]");
-    if (!on && ptrs.size === 0) return;
+    if (!on && ptrs.size === 0) {
+      // A tap on the empty frame: the plate, its handles and the mode buttons go away, the clean frame stays.
+      if (V.picked) { V.picked = false; draw(); }
+      return;
+    }
     e.preventDefault();
     stage.setPointerCapture?.(e.pointerId);
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (on && ptrs.size === 1 && on.dataset.layer !== V.layer) setLayer(on.dataset.layer);
+    if (on && ptrs.size === 1 && (on.dataset.layer !== V.layer || !V.picked)) setLayer(on.dataset.layer);
     tip("");
     selEl().classList.add("on");
     startGesture(ptrs.size === 1 ? e.target.dataset.h || null : null);
@@ -683,7 +691,7 @@ export async function openFontStudio(opts = {}) {
     const on = e.target.closest("[data-layer]");
     if (!on) return;
     e.preventDefault();
-    if (on.dataset.layer !== V.layer) setLayer(on.dataset.layer);
+    if (on.dataset.layer !== V.layer || !V.picked) setLayer(on.dataset.layer);
     setSize(view().sizePx - Math.sign(e.deltaY) * 2);
     changed({ refill: true, look: false });
   }, { passive: false });
