@@ -111,8 +111,10 @@ export async function shortenText(env: Env, text: string, task: string, targetSe
 const PEOPLE = /\b(people|person|man|men|woman|women|girl|boy|child|children|kid|baby|face|portrait|model|couple|family|lady|guy|human|muslim woman|hijab|selfie|crowd|bride)\b/i;
 
 interface PixImage { largeImageURL?: string; webformatURL?: string; tags?: string; imageWidth?: number; imageHeight?: number }
-interface PixVideo { tags?: string; duration?: number; videos?: Record<string, { url?: string; width?: number; size?: number }> }
-interface PexPhoto { alt?: string | null; url?: string; src?: { large2x?: string; large?: string; portrait?: string; landscape?: string } }
+interface PixVideo { tags?: string; duration?: number; videos?: Record<string, { url?: string; width?: number; size?: number; thumbnail?: string }> }
+interface PexPhoto { alt?: string | null; url?: string; src?: { large2x?: string; large?: string; medium?: string; portrait?: string; landscape?: string } }
+/** A preview picture only when it comes from the same service. */
+const thumbOf = (u: unknown, ok: (x: unknown) => x is string) => (ok(u) ? { thumb: u } : {});
 
 const okPixabay = (u: unknown): u is string => stockHost(u) === "pixabay";
 const okPexels = (u: unknown): u is string => stockHost(u) === "pexels";
@@ -131,14 +133,17 @@ async function pixabayShots(env: Env, q: { q: string; category: string }, per: n
   for (const h of ir?.hits ?? []) {
     if (noPeople && PEOPLE.test(h.tags ?? "")) continue;
     const url = h.largeImageURL ?? h.webformatURL;
-    if (okPixabay(url)) out.photos.push({ url, type: "image" });
+    if (okPixabay(url)) out.photos.push({ url, type: "image", ...thumbOf(h.webformatURL, okPixabay) });
   }
   for (const h of vr?.hits ?? []) {
     if (noPeople && PEOPLE.test(h.tags ?? "")) continue;
     if ((h.duration ?? 0) < 3) continue;
     for (const size of ["medium", "small"]) {
       const c = h.videos?.[size];
-      if (c && okPixabay(c.url) && (c.width ?? 0) >= 540 && (c.size ?? 0) < 40e6) { out.clips.push({ url: c.url!, type: "video" }); break; }
+      if (c && okPixabay(c.url) && (c.width ?? 0) >= 540 && (c.size ?? 0) < 40e6) {
+        out.clips.push({ url: c.url!, type: "video", ...thumbOf(h.videos?.tiny?.thumbnail ?? h.videos?.small?.thumbnail ?? c.thumbnail, okPixabay) });
+        break;
+      }
     }
   }
   return out;
@@ -158,13 +163,13 @@ async function pexelsShots(env: Env, q: { q: string }, per: number, vertical: bo
   for (const p of pr?.photos ?? []) {
     if (noPeople && PEOPLE.test(`${p.alt ?? ""} ${slug(p.url)}`)) continue;
     const url = p.src?.large2x ?? p.src?.large ?? (vertical ? p.src?.portrait : p.src?.landscape);
-    if (okPexels(url)) out.photos.push({ url, type: "image" });
+    if (okPexels(url)) out.photos.push({ url, type: "image", ...thumbOf(p.src?.medium, okPexels) });
   }
   for (const v of videos) {
     if (noPeople && PEOPLE.test(slug(v.url))) continue;
     if ((v.duration ?? 0) < 3) continue;
     const url = choosePexelsFile(v, 40e6);
-    if (url) out.clips.push({ url, type: "video" });
+    if (url) out.clips.push({ url, type: "video", ...thumbOf(v.image, okPexels) });
   }
   return out;
 }

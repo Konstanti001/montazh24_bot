@@ -8,7 +8,8 @@ import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
 import { fetchAyahs, fetchTafsir, qfCheck, qfConfigured, QuranError, quranEnabled } from "../lib/quran.ts";
-import { keys } from "../lib/r2.ts";
+import { keys, presign } from "../lib/r2.ts";
+import { stockMedia } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks } from "../lib/textstyle.ts";
 import { textBrandbook } from "./text-reels.ts";
@@ -46,6 +47,7 @@ quran.get("/config", async (c) => {
     looks: looks.map((l) => ({ id: l.id, name: l.name })),
     maxAyahs: MAX_QURAN_AYAHS,
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
+    stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
     isAdmin: isAdmin(c.env, user.id),
     qf: qfConfigured(c.env),
   });
@@ -77,6 +79,73 @@ quran.get("/tafsir", async (c) => {
   return c.json({ key: `${s}:${a}`, slug, title: QURAN_TAFSIRS[slug as QuranTafsir].title, lang: QURAN_TAFSIRS[slug as QuranTafsir].lang, text });
 });
 
+/**
+ * «Показать кадры»: stock photos and clips for the chosen themes or the user's own words, to pick from.
+ * Each press is one search per theme and service (Pixabay allows 100 a minute, Pexels 200 an hour).
+ */
+quran.post("/stock", async (c) => {
+  const b = await c.req.json<{ themes?: unknown; query?: unknown; noPeople?: boolean; source?: unknown; format?: unknown; count?: unknown }>().catch(() => ({} as never));
+  if (!c.env.PIXABAY_API_KEY && !c.env.PEXELS_API_KEY) return c.json({ error: "no_stock" }, 409);
+  let spec: TextReelSpec;
+  try {
+    spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, visuals: {
+      own: false, stock: true, themes: Array.isArray(b.themes) ? b.themes.slice(0, 6) : [], query: typeof b.query === "string" ? b.query.slice(0, 80) : "",
+      noPeople: b.noPeople !== false, source: typeof b.source === "string" ? b.source : "pixabay",
+    } });
+  } catch (e) {
+    return c.json({ error: "bad_request", detail: String((e as Error).message).slice(0, 200) }, 400);
+  }
+  const vertical = b.format !== "16:9";
+  const count = Math.min(40, Math.max(6, Number(b.count) || 24));
+  const shots = await stockMedia(c.env, spec, count, vertical);
+  return c.json({ shots });
+});
+
+/** Own photos and videos: the page sends each file straight to storage. The project is made at the first file. */
+quran.post("/media", async (c) => {
+  const user = c.get("user");
+  const b = await c.req.json<{ projectId?: string; size?: number; type?: string; name?: string }>().catch(() => ({} as never));
+  const type = b.type === "video" ? "video" : b.type === "image" ? "image" : null;
+  if (!type) return c.json({ error: "bad_type" }, 400);
+  const size = Number(b.size);
+  if (!(size > 0) || size > MAX_MEDIA_BYTES[type]) return c.json({ error: "bad_size", maxBytes: MAX_MEDIA_BYTES[type] }, 400);
+  const projectId = await ensureQuranProject(c.env, user.id, b.projectId);
+  const n = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM text_media WHERE project_id = ?`).bind(projectId).first<{ n: number }>();
+  if ((n?.n ?? 0) >= MAX_MEDIA_PER_PROJECT) return c.json({ error: "too_many_media" }, 400);
+  const id = crypto.randomUUID();
+  const key = keys.textMedia(user.id, projectId, id);
+  await c.env.DB.prepare(`INSERT INTO text_media (id, project_id, user_id, key, type, name, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id, projectId, user.id, key, type, String(b.name ?? "").slice(0, 80) || null, Math.round(size), Date.now()).run();
+  return c.json({ projectId, id, uploadUrl: await presign(c.env, key, "PUT", 3600) });
+});
+
+quran.delete("/media/:id", async (c) => {
+  const row = await c.env.DB.prepare(`SELECT key FROM text_media WHERE id = ? AND user_id = ?`).bind(c.req.param("id"), c.get("user").id).first<{ key: string }>();
+  if (row) {
+    await c.env.BUCKET.delete(row.key);
+    await c.env.DB.prepare(`DELETE FROM text_media WHERE id = ?`).bind(c.req.param("id")).run();
+  }
+  return c.json({ ok: true });
+});
+
+const MAX_MEDIA_BYTES = { image: 40 * 1024 * 1024, video: 400 * 1024 * 1024 } as const;
+const MAX_MEDIA_PER_PROJECT = 40;
+
+/** This user's Quran project (an id from the page), or a new one. */
+async function ensureQuranProject(env: Env, userId: number, projectId: string | undefined, title?: string): Promise<string> {
+  if (projectId) {
+    const p = await env.DB.prepare(`SELECT id FROM projects WHERE id = ? AND user_id = ? AND kind = 'quran'`).bind(projectId, userId).first();
+    if (!p) throw new QuranError("not_found", 404);
+    if (title) await env.DB.prepare(`UPDATE projects SET title = ? WHERE id = ?`).bind(title, projectId).run();
+    return projectId;
+  }
+  const id = crypto.randomUUID();
+  // The made video (recitation + pictures) is small and already a working copy, so it is never replaced.
+  await env.DB.prepare(`INSERT INTO projects (id, user_id, source_key, title, kind, source_compact, created_at) VALUES (?, ?, ?, ?, 'quran', 1, ?)`)
+    .bind(id, userId, keys.source(userId, id), title ?? "Коран", Date.now()).run();
+  return id;
+}
+
 /** Admin: does the Quran.Foundation key work? */
 quran.get("/qf-check", async (c) => {
   if (!isAdmin(c.env, c.get("user").id)) return c.json({ error: "forbidden" }, 403);
@@ -88,8 +157,8 @@ quran.get("/qf-check", async (c) => {
 quran.post("/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
-    ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown;
-    visuals?: { stock?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown };
+    ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string;
+    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown };
     format?: string; titleText?: string; useLogo?: boolean; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; positionY?: number };
   }>().catch(() => ({} as never));
@@ -108,9 +177,10 @@ quran.post("/render", async (c) => {
       voice: { provider: "openai", id: "alloy" }, // not used: the reciter is the voice
       title: name.slice(0, 80),
       visuals: {
-        own: false, stock: v.stock !== false, themes: Array.isArray(v.themes) ? v.themes.slice(0, 6) : ["nature", "sky"],
+        own: v.own === true, stock: v.stock !== false, source: typeof v.source === "string" ? v.source : "pixabay",
+        picked: Array.isArray(v.picked) ? v.picked.slice(0, 40).map((p: { url?: unknown; type?: unknown }) => ({ url: p?.url, type: p?.type })) : [], themes: Array.isArray(v.themes) ? v.themes.slice(0, 6) : ["nature", "sky"],
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
-        motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, shuffle: false,
+        motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, shuffle: v.shuffle === true,
       },
       quran: { reciter, translation: ch.translation, basmala: ch.basmala, ranges: ch.ranges, ayahs },
     });
@@ -120,15 +190,13 @@ quran.post("/render", async (c) => {
   const style = await lookFor(c.env, user.id, body.lookId);
   const brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: body.titleText, useLogo: body.useLogo, color: body.color, subtitles: body.subtitles }, spec, style), ch.translation);
 
+  // The project already exists when own photos were added; one project is one reel.
+  const projectId = await ensureQuranProject(c.env, user.id, typeof body.projectId === "string" && body.projectId ? body.projectId : undefined, name);
   const paidWith = await consumeRender(c.env, user.id);
   if (!paidWith) {
     await logEvent(c.env, user.id, "no_quota", { ok: false, detail: { via: "quran" } });
     return c.json({ error: "no_quota" }, 402);
   }
-  // The made video (recitation + pictures) is small and already a working copy, so it is never replaced.
-  const projectId = crypto.randomUUID();
-  await c.env.DB.prepare(`INSERT INTO projects (id, user_id, source_key, title, kind, source_compact, created_at) VALUES (?, ?, ?, ?, 'quran', 1, ?)`)
-    .bind(projectId, user.id, keys.source(user.id, projectId), name, Date.now()).run();
   const jobId = crypto.randomUUID();
   const now = Date.now();
   const m = await Telegram.from(c.env).sendMessage(user.id, "⏳ В очереди: собираю чтение аятов…").catch(() => null);

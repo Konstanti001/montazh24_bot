@@ -11,6 +11,8 @@ export interface PexelsVideo {
   duration?: number;
   /** Page link, e.g. https://www.pexels.com/video/a-man-walking-123/ : the only place the subject is named. */
   url?: string;
+  /** Still frame of the clip (images.pexels.com), for a preview. */
+  image?: string;
   video_files?: { quality?: string | null; file_type?: string; width?: number | null; height?: number | null; link?: string; size?: number | null }[];
 }
 
