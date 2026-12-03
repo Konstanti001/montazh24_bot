@@ -1,0 +1,137 @@
+// Pure helpers of the visual style editor (no page, no network): layers, ready looks for one layer,
+// shape presets and the maths of the round handles. Kept apart from fontstudio.js so tests can run them.
+
+/** Shape fields of a layer's fx and their neutral values. */
+export const TF_NEUTRAL = { scaleX: 100, scaleY: 100, slant: 0, skewY: 0, tilt: 0, turn: 0, rotate: 0 };
+export const TF_KEYS = Object.keys(TF_NEUTRAL);
+/** Allowed range of every shape field (the same as the schema in packages/shared/src/fonts.ts). */
+export const TF_RANGE = { scaleX: [60, 150], scaleY: [60, 150], slant: [-25, 25], skewY: [-25, 25], tilt: [-70, 70], turn: [-70, 70], rotate: [-180, 180] };
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const r1 = (n) => Math.round(n * 10) / 10;
+
+/** Does this fx bend, turn or stretch the text? */
+export const hasTransform = (fx) => TF_KEYS.some((k) => fx?.[k] !== undefined && fx[k] !== TF_NEUTRAL[k]);
+
+/** Shape presets (after the «SF» presets of the Style Builder reference). They never touch the size. */
+export const TRANSFORM_PRESETS = [
+  { id: "neutral", title: "Ровно", fx: {} },
+  { id: "cinematic", title: "Cinematic", fx: { scaleX: 108, scaleY: 96, tilt: 10, turn: -6 } },
+  { id: "starwars", title: "Звёздные войны", fx: { scaleX: 82, scaleY: 118, tilt: 60 } },
+  { id: "matrix", title: "Matrix", fx: { scaleX: 94, scaleY: 112, slant: -7, tilt: 18, turn: -10 } },
+  { id: "hollywood", title: "Hollywood", fx: { scaleX: 135, scaleY: 82 } },
+  { id: "cyberpunk", title: "Cyberpunk", fx: { slant: 9, skewY: 2, rotate: -7 } },
+  { id: "sticker", title: "Наклейка", fx: { rotate: -4, scaleX: 104 } },
+  { id: "wall", title: "Стена", fx: { turn: 32, scaleY: 108 } },
+];
+
+/** The shape of a preset as a full set of shape fields. */
+export const transformOf = (preset) => ({ ...TF_NEUTRAL, ...preset.fx });
+/** Which shape preset the fx matches now, or "" when it was bent by hand. */
+export function transformIdOf(fx) {
+  const hit = TRANSFORM_PRESETS.find((p) => { const t = transformOf(p); return TF_KEYS.every((k) => (fx?.[k] ?? TF_NEUTRAL[k]) === t[k]); });
+  return hit ? hit.id : "";
+}
+
+/** Ready outlines (after the reference): colour, thickness and softness together. */
+export const OUTLINE_PRESETS = [
+  { id: "black", title: "Чёрная", color: "#000000", px: 6, blur: 0 },
+  { id: "blue-haze", title: "Синяя дымка", color: "#294CFF", px: 6, blur: 3 },
+  { id: "emerald-mist", title: "Изумрудный туман", color: "#17B978", px: 4.5, blur: 2 },
+  { id: "night-forest", title: "Ночной лес", color: "#1B1B20", px: 5, blur: 0.5 },
+  { id: "olive-glow", title: "Оливковое свечение", color: "#7F9341", px: 3.5, blur: 2.5 },
+  { id: "soft-graphite", title: "Лёгкий графит", color: "#1B1B20", px: 3, blur: 1 },
+];
+
+/**
+ * Put a ready look on ONE layer of the style and return the new style.
+ *  · `full` is the look as a whole style in that layer's language (lookStyle()).
+ *  · The size the user set, the place in the frame, the entrance and the other layer stay as they are.
+ *  · The shape set by hand stays too, unless the look brings a shape of its own.
+ * opts.trSize: the translation's size on screen now; opts.fontOk: the look's font has the translation's letters.
+ */
+export function applyLookToLayer(style, full, layer, opts = {}) {
+  const st = JSON.parse(JSON.stringify(style));
+  const keepShape = (oldFx, newFx) => {
+    const fx = { ...newFx };
+    if (!hasTransform(newFx)) for (const k of TF_KEYS) fx[k] = oldFx?.[k] ?? TF_NEUTRAL[k];
+    return fx;
+  };
+  if (layer === "tr") {
+    const t = st.translation;
+    const size = opts.trSize || t.sizePx || full.sizePx;
+    t.font = opts.fontOk === false ? "auto" : full.font;
+    t.color = full.color;
+    t.outlineColor = full.outlineColor;
+    // The look's outline was drawn for the look's own size: keep it in proportion on a smaller line.
+    t.outlinePx = full.outlinePx > 0 ? clamp(Math.max(1, r1((full.outlinePx * size) / full.sizePx)), 0, 12) : 0;
+    t.uppercase = full.uppercase;
+    t.fx = keepShape(t.fx, full.fx);
+    t.styleId = full.styleId || "";
+    return st;
+  }
+  for (const k of ["font", "arabicFont", "color", "activeWordColor", "outlineColor", "outlinePx", "shadow", "uppercase", "popActiveWord"]) {
+    if (full[k] !== undefined) st[k] = full[k];
+  }
+  st.fx = keepShape(st.fx, full.fx);
+  st.styleId = full.styleId || "";
+  return st;
+}
+
+/** Rotation by hand: whole degrees, sticks to 0, ±90 and 180 when close. */
+export function snapAngle(v) {
+  let a = Math.round(v);
+  while (a > 180) a -= 360;
+  while (a < -180) a += 360;
+  for (const s of [0, 90, -90, 180, -180]) if (Math.abs(a - s) < 3) return s;
+  return a;
+}
+
+const snap0 = (v, near = 2) => (Math.abs(v) < near ? 0 : v);
+
+/**
+ * A round handle dragged by (dx, dy) screen pixels from where the finger went down.
+ * `start` holds the shape fields at that moment; returns the fields that change.
+ *  · scale (green, top-left): away from the text makes the letters wider / taller.
+ *  · skew (pink, top-right): sideways leans the text, up and down lowers one side; the first move picks the axis.
+ *  · turn (blue, left edge): sideways turns the text in 3D like a door.
+ *  · tilt (purple, bottom edge): up and down lays the text back.
+ */
+export function dragHandle(kind, start, dx, dy, axis) {
+  const R = TF_RANGE;
+  if (kind === "scale") {
+    return {
+      scaleX: Math.round(clamp(start.scaleX - dx * 0.55, ...R.scaleX)),
+      scaleY: Math.round(clamp(start.scaleY - dy * 0.55, ...R.scaleY)),
+    };
+  }
+  if (kind === "skew") {
+    const out = {};
+    if (axis !== "y") out.slant = Math.round(snap0(clamp(start.slant + dx / 4, ...R.slant)));
+    if (axis !== "x") out.skewY = Math.round(snap0(clamp(start.skewY + dy / 4, ...R.skewY)));
+    return out;
+  }
+  if (kind === "turn") return { turn: Math.round(snap0(clamp(start.turn + dx / 2.5, ...R.turn), 3)) };
+  if (kind === "tilt") return { tilt: Math.round(snap0(clamp(start.tilt - dy / 2.5, ...R.tilt), 3)) };
+  return {};
+}
+
+/** Which way a skew drag goes, decided once the finger has moved a little: "x", "y", "xy" or null (not yet). */
+export function skewAxis(dx, dy) {
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  if (Math.max(ax, ay) < 6) return null;
+  if (ax > ay * 1.4) return "x";
+  if (ay > ax * 1.4) return "y";
+  return "xy";
+}
+
+/** What a handle shows while it is dragged, in plain words. */
+export function handleLabel(kind, fx, sizePx) {
+  if (kind === "scale") return `Ширина ${fx.scaleX}% · высота ${fx.scaleY}%`;
+  if (kind === "skew") return `Наклон ↔ ${fx.slant}° · ↕ ${fx.skewY}°`;
+  if (kind === "turn") return `3D влево/вправо ${fx.turn}°`;
+  if (kind === "tilt") return `3D вверх/вниз ${fx.tilt}°`;
+  if (kind === "rot") return `Поворот ${fx.rotate}°`;
+  if (kind === "size") return `Размер ${sizePx}`;
+  return "";
+}

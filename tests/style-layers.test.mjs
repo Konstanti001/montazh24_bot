@@ -1,0 +1,100 @@
+// The visual style editor: looks for one layer keep the size, shape presets, the maths of the plate's handles.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  TF_KEYS, TF_NEUTRAL, TF_RANGE, TRANSFORM_PRESETS, OUTLINE_PRESETS,
+  applyLookToLayer, dragHandle, hasTransform, skewAxis, snapAngle, transformIdOf, transformOf,
+} from "../apps/worker/public/app/stylelayers.js";
+import { TextStyleSchema, TextFxSchema, lookStyle } from "../packages/shared/src/index.ts";
+
+const base = () => TextStyleSchema.parse({});
+
+test("a ready look on the main layer keeps the size, the place, the shape set by hand and the translation", () => {
+  const mine = { ...base(), sizePx: 120, positionX: 0.3, positionY: 0.4, anim: "zoom", fx: { ...base().fx, rotate: 12, tilt: 20 } };
+  mine.translation = { ...mine.translation, font: "Rubik Bold", sizePx: 60, color: "#FF4D4D", place: "free", positionY: 0.2 };
+  const full = lookStyle("cinema", "ru", mine);
+  const out = applyLookToLayer(mine, full, "main");
+  assert.equal(out.font, "Playfair Display Bold");
+  assert.equal(out.color, full.color);
+  assert.equal(out.styleId, "cinema");
+  assert.equal(out.sizePx, 120, "the size the user set is kept");
+  assert.deepEqual([out.positionX, out.positionY, out.anim], [0.3, 0.4, "zoom"]);
+  assert.deepEqual([out.fx.rotate, out.fx.tilt], [12, 20], "the shape set by hand is kept");
+  assert.equal(out.fx.shadowBlur, full.fx.shadowBlur, "the look's own effects come in");
+  assert.deepEqual(out.translation, mine.translation, "the other layer is not touched");
+  assert.equal(mine.font, "Montserrat ExtraBold", "the given style is not changed in place");
+  assert.ok(TextStyleSchema.safeParse(out).success);
+});
+
+test("a ready look on the translation changes only the translation and keeps its size", () => {
+  const mine = { ...base(), font: "Oswald SemiBold", styleId: "poster" };
+  mine.translation = { ...mine.translation, sizePx: 50, place: "above" };
+  const full = lookStyle("neon", "en", mine);
+  const out = applyLookToLayer(mine, full, "tr", { trSize: 50, fontOk: true });
+  assert.equal(out.translation.font, "Rubik Bold");
+  assert.equal(out.translation.color, full.color);
+  assert.equal(out.translation.outlineColor, full.outlineColor);
+  assert.equal(out.translation.fx.glow, 7);
+  assert.equal(out.translation.styleId, "neon");
+  assert.equal(out.translation.sizePx, 50);
+  assert.equal(out.translation.place, "above");
+  // the outline is kept in proportion to the smaller line: 2 px at size 80 → about 1.3 px at size 50
+  assert.equal(out.translation.outlinePx, 1.3);
+  assert.deepEqual([out.font, out.styleId, out.sizePx], ["Oswald SemiBold", "poster", mine.sizePx], "the main layer is not touched");
+  assert.ok(TextStyleSchema.safeParse(out).success);
+  // a font without the translation's letters: the automatic font stays
+  assert.equal(applyLookToLayer(mine, full, "tr", { trSize: 50, fontOk: false }).translation.font, "auto");
+});
+
+test("a look with its own shape brings that shape", () => {
+  const mine = { ...base(), fx: { ...base().fx, rotate: 12 } };
+  const full = { ...lookStyle("youtube", "ru"), fx: { ...base().fx, slant: 10 } };
+  const out = applyLookToLayer(mine, full, "main");
+  assert.deepEqual([out.fx.slant, out.fx.rotate], [10, 0]);
+});
+
+test("shape presets fit the schema, never carry a size and are recognised", () => {
+  for (const p of TRANSFORM_PRESETS) {
+    const t = transformOf(p);
+    assert.deepEqual(Object.keys(t).sort(), [...TF_KEYS].sort(), p.id);
+    assert.ok(TextFxSchema.safeParse(t).success, p.id);
+    assert.equal(transformIdOf({ ...TextFxSchema.parse({}), ...t }), p.id);
+  }
+  assert.equal(TRANSFORM_PRESETS[0].id, "neutral");
+  assert.equal(hasTransform(transformOf(TRANSFORM_PRESETS[0])), false);
+  assert.equal(transformIdOf({ ...TF_NEUTRAL, rotate: 33 }), "");
+  for (const p of OUTLINE_PRESETS) assert.ok(TextStyleSchema.safeParse({ outlineColor: p.color, outlinePx: p.px, fx: { shadowBlur: p.blur } }).success, p.id);
+});
+
+test("the ranges of the handles are the ranges of the schema", () => {
+  for (const [k, [a, b]] of Object.entries(TF_RANGE)) {
+    assert.ok(TextFxSchema.safeParse({ [k]: a }).success && TextFxSchema.safeParse({ [k]: b }).success, k);
+    assert.ok(!TextFxSchema.safeParse({ [k]: a - 1 }).success && !TextFxSchema.safeParse({ [k]: b + 1 }).success, k);
+  }
+});
+
+test("handles: each changes its own fields, in whole steps and within the limits", () => {
+  const start = { ...TF_NEUTRAL };
+  assert.deepEqual(dragHandle("scale", start, -40, -20), { scaleX: 122, scaleY: 111 });
+  assert.deepEqual(dragHandle("scale", start, 900, 900), { scaleX: 60, scaleY: 60 });
+  assert.deepEqual(dragHandle("skew", start, 40, 30, "x"), { slant: 10 });
+  assert.deepEqual(dragHandle("skew", start, 40, 30, "y"), { skewY: 8 });
+  assert.deepEqual(dragHandle("skew", start, 4, 900, "xy"), { slant: 0, skewY: 25 });
+  assert.deepEqual(dragHandle("turn", start, 50, 0), { turn: 20 });
+  assert.deepEqual(dragHandle("turn", start, 5, 0), { turn: 0 }, "sticks to straight");
+  assert.deepEqual(dragHandle("tilt", start, 0, -1000), { tilt: 70 });
+  assert.deepEqual(dragHandle("nope", start, 5, 5), {});
+  assert.equal(skewAxis(2, 3), null);
+  assert.equal(skewAxis(30, 4), "x");
+  assert.equal(skewAxis(3, -30), "y");
+  assert.equal(skewAxis(20, 20), "xy");
+});
+
+test("rotation by hand goes all the way round and sticks to straight angles", () => {
+  assert.equal(snapAngle(1.6), 0);
+  assert.equal(snapAngle(88.2), 90);
+  assert.equal(snapAngle(47.4), 47);
+  assert.equal(snapAngle(200), -160);
+  assert.equal(snapAngle(-179), -180);
+  assert.ok(TextFxSchema.safeParse({ rotate: snapAngle(539) }).success);
+});
