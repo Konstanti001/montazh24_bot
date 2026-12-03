@@ -408,7 +408,7 @@ function collectPrefs() {
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
-    subsOn: $("subsOn").checked, subPlace: Number($("subPlace").value), look: $("look").value,
+    subsOn: $("subsOn").checked, subPlace: $("subPlace").value ? Number($("subPlace").value) : undefined, look: $("look").value,
   };
 }
 let saveTimer = null;
@@ -441,7 +441,7 @@ async function go() {
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       color: $("color").value, titleText: $("titleText").value, lookId: S.fromStudio ? undefined : $("look").value || undefined,
-      subtitles: { enabled: $("subsOn").checked, positionY: Number($("subPlace").value) },
+      subtitles: { enabled: $("subsOn").checked, positionY: $("subPlace").value ? Number($("subPlace").value) : undefined },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The next reel is a new project (with its own photos).
@@ -554,7 +554,7 @@ async function init() {
     haptic();
     const id = $("look").value;
     if (id && id !== currentMyStyle()) useMyStyle(id);
-    await openSubSettings({ tab: "fonts", translationLang: () => (S.cfg.translations.find((t) => t.id === $("translation").value)?.lang || "ru"), onClose: afterEditor });
+    await openSubSettings({ tab: "fonts", format: S.format, translationLang: () => (S.cfg.translations.find((t) => t.id === $("translation").value)?.lang || "ru"), onClose: afterEditor });
   };
   $("textGear").onclick = openEditor;
   $("subLink").onclick = openEditor;

@@ -201,7 +201,12 @@ quran.post("/render", async (c) => {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
   }
   const style = await lookFor(c.env, user.id, body.lookId);
-  const brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: body.titleText, color: body.color, subtitles: body.subtitles }, spec, style), ch.translation);
+  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: body.titleText, color: body.color, subtitles: body.subtitles }, spec, style), ch.translation);
+  // «Где текст» chosen on the page moves the ayah; a translation at its own place in the style would stay behind
+  // (and could end up over the ayah), so it goes right under the ayah. Without a choice the style's places are kept.
+  if (typeof body.subtitles?.positionY === "number" && !["below", "above"].includes(brandbook.subtitles.translation.place)) {
+    brandbook = patchBrandbook(brandbook, { subtitles: { translation: { place: "below" } } });
+  }
 
   // The project already exists when own photos were added; one project is one reel.
   const projectId = await ensureQuranProject(c.env, user.id, typeof body.projectId === "string" && body.projectId ? body.projectId : undefined, name);
@@ -235,11 +240,14 @@ export function quranTitle(ayahs: QuranAyah[]): string {
 
 /** A saved look of «Мои стили» (for example one named «Коран»), or the user's usual look. Nothing is saved here. */
 async function lookFor(env: Env, userId: number, lookId: unknown): Promise<TextStyle | null> {
+  const current = await getTextStyle(env, userId);
   if (typeof lookId === "string" && lookId) {
+    // The look in use now (as the editor shows it, with tweaks not yet saved into «Мои стили») wins over its saved copy.
+    if (current?.styleId === `my:${lookId}`) return current;
     const look = (await listMyLooks(env, userId)).find((l) => l.id === lookId);
     if (look) return look.style;
   }
-  return getTextStyle(env, userId);
+  return current;
 }
 
 /**

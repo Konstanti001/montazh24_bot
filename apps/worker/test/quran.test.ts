@@ -206,3 +206,32 @@ test("выбор на странице Корана сохраняется у п
   assert.deepEqual(cfg.prefs, { reciter: "ar.abdulsamad", rows: [{ surah: 112, from: 1, to: 4 }], color: "warm" });
   assert.deepEqual(((await (await call("/quran/config", USER)).json()) as any).prefs ?? {}, {}, "у другого пользователя своё");
 });
+
+test("ролик берёт стиль ровно как в редакторе: текущий вид стиля и его места на экране", async () => {
+  const source = fakeSource();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    if (String(u).includes("alquran.cloud")) return source(u, init);
+    return realFetch(u, init);
+  }) as typeof fetch;
+  try {
+    const { call, db } = setup();
+    const saved = { styleId: "", font: "Amiri Quran", color: "#E8C878", positionY: 0.2, translation: { place: "top" } };
+    const now = { ...saved, styleId: "my:L1", activeWordColor: "#FF66AA", fx: { rotate: -8 } };
+    db.prepare(`UPDATE users SET text_presets = ?, text_style = ? WHERE id = ?`).run(JSON.stringify([{ id: "L1", name: "Коран 1", style: saved }]), JSON.stringify(now), OWNER);
+    const bbOf = async (body: object) => {
+      const r = await call("/quran/render", OWNER, { ranges: [{ surah: 2, from: 1, to: 1 }], translation: "ru.kuliev", lookId: "L1", ...body });
+      assert.equal(r.status, 200);
+      return JSON.parse((db.prepare(`SELECT brandbook FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).brandbook).subtitles;
+    };
+    const s1 = await bbOf({ subtitles: { enabled: true } });
+    assert.equal(s1.fx.rotate, -8, "правка в редакторе, ещё не сохранённая в «Мои стили», не теряется");
+    assert.equal(s1.positionY, 0.2, "без выбора «Где текст» место берётся из стиля");
+    assert.equal(s1.translation.place, "top");
+    const s2 = await bbOf({ subtitles: { enabled: true, positionY: 0.62 } });
+    assert.equal(s2.positionY, 0.62);
+    assert.equal(s2.translation.place, "below", "перевод идёт за аятом, а не остаётся наверху над ним");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
