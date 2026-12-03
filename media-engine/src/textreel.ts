@@ -123,6 +123,12 @@ export function shotPlan(total: number, shotSec: number, overlap: number): { n: 
   return { n, d: (total + (n - 1) * overlap) / n };
 }
 
+/** «Авто»: each of the `count` shots is seen once over `total` seconds (1.5–10 s a shot, then shots repeat). */
+export function autoShotSec(total: number, count: number, overlap: number): number {
+  if (count < 1) return 4;
+  return Math.min(10, Math.max(1.5, (total - overlap) / count + overlap));
+}
+
 /** Offset of each xfade: where clip k starts on the joined timeline. */
 export function xfadeOffsets(durs: number[], overlap: number): number[] {
   const out: number[] = [];
@@ -182,7 +188,7 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
   const { w: W, h: H } = frameSize(b);
   const v = spec.visuals;
   const overlap = v.transition === "cut" ? 0 : XFADE_SEC;
-  const { n, d } = shotPlan(total, v.shotSec, overlap);
+  const { n, d } = shotPlan(total, v.autoShot ? autoShotSec(total, media.length, overlap) : v.shotSec, overlap);
   const items = v.shuffle ? shuffled(media, spec.text.length) : media;
   const clips: string[] = [];
   const used = new Map<string, number>();

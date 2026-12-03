@@ -96,7 +96,7 @@ quran.post("/stock", async (c) => {
     return c.json({ error: "bad_request", detail: String((e as Error).message).slice(0, 200) }, 400);
   }
   const vertical = b.format !== "16:9";
-  const count = Math.min(40, Math.max(6, Number(b.count) || 24));
+  const count = Math.min(60, Math.max(6, Number(b.count) || 24));
   const shots = await stockMedia(c.env, spec, count, vertical);
   return c.json({ shots });
 });
@@ -158,7 +158,7 @@ quran.post("/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
     ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string;
-    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown };
+    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; positionY?: number };
   }>().catch(() => ({} as never));
@@ -178,9 +178,9 @@ quran.post("/render", async (c) => {
       title: name.slice(0, 80),
       visuals: {
         own: v.own === true, stock: v.stock !== false, source: typeof v.source === "string" ? v.source : "pixabay",
-        picked: Array.isArray(v.picked) ? v.picked.slice(0, 40).map((p: { url?: unknown; type?: unknown }) => ({ url: p?.url, type: p?.type })) : [], themes: Array.isArray(v.themes) ? v.themes.slice(0, 6) : ["nature", "sky"],
+        picked: Array.isArray(v.picked) ? v.picked.slice(0, 40).map((p: { url?: unknown; photo?: unknown; type?: unknown }) => (p?.photo ? { photo: p.photo, type: p.type } : { url: p?.url, type: p?.type })) : [], themes: Array.isArray(v.themes) ? v.themes.slice(0, 6) : ["nature", "sky"],
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
-        motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, shuffle: v.shuffle === true,
+        motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
       },
       quran: { reciter, translation: ch.translation, basmala: ch.basmala, ranges: ch.ranges, ayahs },
     });

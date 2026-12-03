@@ -181,6 +181,13 @@ test("предпросмотр стоков: кадры с картинкой д
     const spec = JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(jobId) as any).text_spec);
     assert.equal(spec.visuals.own, true);
     assert.deepEqual(spec.visuals.picked, [{ url: "https://cdn.pixabay.com/video/v1.mp4", type: "video" }]);
+    assert.equal(spec.visuals.autoShot, true, "в Коране смена кадра по умолчанию сама");
+    const pid = crypto.randomUUID();
+    const withPhoto = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], visuals: { autoShot: false, picked: [{ photo: pid, type: "image" }] } });
+    assert.equal(withPhoto.status, 200);
+    const s2 = JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(((await withPhoto.json()) as any).jobId) as any).text_spec);
+    assert.deepEqual(s2.visuals.picked, [{ photo: pid, type: "image" }]);
+    assert.equal(s2.visuals.autoShot, false);
     const bad = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], visuals: { picked: [{ url: "https://evil.example/x.mp4", type: "video" }] } });
     assert.equal(bad.status, 400);
   } finally {

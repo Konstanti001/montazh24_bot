@@ -7,6 +7,7 @@ import { callbackToken } from "./crypto.ts";
 import type { JobRow, ProjectRow } from "./db.ts";
 import { keys, presign } from "./r2.ts";
 import { ownVoiceIds, stockMedia } from "./textreels.ts";
+import { photoMedia } from "./photos.ts";
 
 // ---------- jobs ----------
 
@@ -22,7 +23,12 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
     }
     if (spec.visuals.picked.length) {
       // Shots the user chose from the preview: exactly these, in that order.
-      media.push(...spec.visuals.picked.map((p) => ({ url: p.url, type: p.type })));
+      const ids = spec.visuals.picked.flatMap((p) => ("photo" in p ? [p.photo] : []));
+      const mine = await photoMedia(env, job.user_id, ids);
+      for (const p of spec.visuals.picked) {
+        if ("url" in p) media.push({ url: p.url, type: p.type });
+        else { const m = mine.get(p.photo); if (m) media.push(m); }
+      }
     } else if (spec.visuals.stock) {
       const est = spec.quran ? quranEstimateSec(spec.quran.ayahs) : estimateSeconds(spec.text, spec.speed, spec.pauseSec);
       const need = Math.min(30, Math.max(3, Math.ceil(est / spec.visuals.shotSec) - media.length));

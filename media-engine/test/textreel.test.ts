@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseBrandbook, parseTextReelSpec } from "@montazher/shared";
 import { probe } from "../src/ffmpeg.ts";
-import { buildMp3, buildSource, photoFilter, shotPlan, voiceText, xfadeOffsets } from "../src/textreel.ts";
+import { autoShotSec, buildMp3, buildSource, photoFilter, shotPlan, voiceText, xfadeOffsets } from "../src/textreel.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -75,4 +75,12 @@ test("text is voiced piece by piece and turned into a video and an MP3", { skip:
     globalThis.fetch = realFetch;
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("авто-смена кадра: каждый выбранный кадр виден один раз, от 1,5 до 10 с", () => {
+  assert.equal(shotPlan(30, autoShotSec(30, 6, 0.6), 0.6).n, 6);
+  assert.equal(shotPlan(47.3, autoShotSec(47.3, 11, 0.6), 0.6).n, 11);
+  assert.equal(autoShotSec(100, 2, 0.6), 10, "мало кадров: не дольше 10 с, кадры повторятся");
+  assert.equal(autoShotSec(10, 40, 0.6), 1.5);
+  assert.equal(autoShotSec(10, 0, 0.6), 4);
 });

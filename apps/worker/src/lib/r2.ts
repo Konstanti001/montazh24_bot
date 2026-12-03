@@ -38,4 +38,7 @@ export const keys = {
   voiceSamplesPrefix: (userId: number, voiceId: string) => `users/${userId}/voice-samples/${voiceId}/`,
   voiceSample: (userId: number, voiceId: string, n: number, ext: string) => `users/${userId}/voice-samples/${voiceId}/${String(n).padStart(3, "0")}.${ext.replace(/[^\w]/g, "").slice(0, 4) || "ogg"}`,
   voicePreview: (hash: string) => `voice-previews/${hash}.mp3`,
+  /** «Мои фото»: a kept photo or clip, and the still picture of a clip. */
+  photo: (userId: number, photoId: string) => `users/${userId}/photos/${photoId}`,
+  photoThumb: (userId: number, photoId: string) => `users/${userId}/photos/${photoId}.thumb`,
 };
