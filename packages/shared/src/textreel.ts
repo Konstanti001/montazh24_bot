@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Word } from "./jobs.ts";
-import { STOCK_SOURCE_IDS } from "./stock.ts";
+import { isStockUrl, STOCK_SOURCE_IDS } from "./stock.ts";
 import { QuranPartSchema } from "./quran.ts";
 
 /**
@@ -164,7 +164,9 @@ export const TextReelSpecSchema = z.object({
     shotSec: z.number().min(1.5).max(10).default(4),
     /** Shots in the order uploaded, or shuffled. */
     shuffle: z.boolean().default(false),
-  }).default({ own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false }),
+    /** Stock shots the user picked from a preview: only these are used (Pixabay or Pexels CDN files). */
+    picked: z.array(z.object({ url: z.string().max(600).refine(isStockUrl, "not a stock url"), type: z.enum(["image", "video"]) })).max(40).default([]),
+  }).default({ picked: [], own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false }),
   /** MP3: title written into the file. */
   title: z.string().max(80).default(""),
   /** «Коран → Reels»: ayahs and a reciter instead of a voiced text (the voice above is then not used). */
@@ -206,6 +208,8 @@ export function parseTextReelSpec(input: unknown): TextReelSpec {
 export interface TextReelMedia {
   url: string;
   type: "image" | "video";
+  /** A small picture of it, for a preview on the page (never sent to the container). */
+  thumb?: string;
 }
 
 /** What the Worker sends to the container for a text job. */

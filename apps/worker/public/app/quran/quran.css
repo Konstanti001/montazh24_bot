@@ -10,4 +10,10 @@
 .qayah .tr { font-size: 14px; line-height: 1.5; }
 .qtafsir { background: var(--card); border-radius: 12px; padding: 12px; margin-top: 10px; white-space: pre-wrap; font-size: 14px; line-height: 1.55; max-height: 60vh; overflow-y: auto; }
 .qtafsir.ar { direction: rtl; text-align: right; font-size: 18px; line-height: 1.9; }
+.qh { display: flex; align-items: center; justify-content: space-between; }
+.qgear { font-size: 17px; padding: 2px 6px; line-height: 1; opacity: .85; }
 .qsum { margin: 8px 0 12px; font-size: 14px; }
+.thumb.pick { cursor: pointer; border: 3px solid transparent; }
+.thumb.pick.on { border-color: var(--accent); }
+.thumb .num { position: absolute; top: 4px; left: 4px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--accent); color: #111; font-size: 12px; font-weight: 700; display: grid; place-items: center; padding: 0 5px; }
+.thumb .kind { position: absolute; right: 4px; bottom: 4px; font-size: 12px; background: rgba(0,0,0,.6); color: #fff; border-radius: 6px; padding: 1px 5px; }

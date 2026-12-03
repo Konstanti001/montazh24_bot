@@ -78,3 +78,11 @@ test("спецификация ролика принимает часть «Ко
   assert.equal(spec.quran?.reciter, "ar.husary");
   assert.throws(() => parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, quran: { reciter: "evil", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [] } }));
 });
+
+test("выбранные кадры принимаются только с CDN Pixabay и Pexels", () => {
+  const base = { text: "x", voice: { provider: "openai", id: "alloy" } };
+  const ok = parseTextReelSpec({ ...base, visuals: { picked: [{ url: "https://cdn.pixabay.com/video/a.mp4", type: "video" }, { url: "https://images.pexels.com/photos/1/a.jpeg", type: "image" }] } });
+  assert.equal(ok.visuals.picked.length, 2);
+  assert.throws(() => parseTextReelSpec({ ...base, visuals: { picked: [{ url: "https://evil.example/a.mp4", type: "video" }] } }));
+  assert.throws(() => parseTextReelSpec({ ...base, visuals: { picked: [{ url: "http://cdn.pixabay.com/a.mp4", type: "video" }] } }));
+});

@@ -67,14 +67,33 @@
     <!-- 5. Фон -->
     <section id="visualSec">
       <h2>5. Фон</h2>
+      <div class="fx">
+        <label class="fxhead"><span>📷 Свои фото и видео</span><input id="ownMedia" type="checkbox" class="switch" /></label>
+        <div class="opts" data-for="ownMedia">
+          <label class="file small">
+            <input id="mediaFiles" type="file" accept="image/*,video/*" multiple />
+            <span>➕ Добавить фото и видео (до 40)</span>
+          </label>
+          <div id="mediaList" class="thumbs"></div>
+          <p class="muted">Свои кадры идут первыми. Если их не хватает на весь ролик, они повторяются или добавляются кадры со стоков.</p>
+        </div>
+      </div>
       <div class="fx" id="stockFx">
-        <label class="fxhead"><span>🏞 Красивые кадры со стоков</span><input id="stock" type="checkbox" class="switch" checked /></label>
+        <label class="fxhead"><span>🏞 Кадры со стоков</span><input id="stock" type="checkbox" class="switch" checked /></label>
         <div class="opts" data-for="stock">
+          <label id="stockSourceBox" class="hidden">Откуда брать кадры
+            <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
+          </label>
           <div class="chips" id="themes"></div>
           <label>Свой запрос <small class="muted">(лучше по-английски)</small> <input id="query" type="text" maxlength="80" placeholder="Например: kaaba, desert night, sunrise" /></label>
           <label class="check"><input id="noPeople" type="checkbox" checked /> Без людей и лиц</label>
+          <button type="button" id="findStock" class="secondary">🔍 Показать кадры</button>
+          <div id="stockNote" class="muted"></div>
+          <div id="stockList" class="thumbs"></div>
+          <button type="button" id="clearPicked" class="secondary hidden">✖️ Снять выбор (кадры подберутся сами)</button>
         </div>
       </div>
+      <label class="check"><input id="shuffle" type="checkbox" /> Перемешать порядок кадров</label>
       <p id="noStock" class="muted hidden">Стоки не подключены: ролик будет на тёмном спокойном фоне.</p>
       <label>Переходы между кадрами
         <select id="transition"></select>
@@ -96,7 +115,7 @@
 
     <!-- 6. Текст на экране -->
     <section id="looksSec">
-      <h2>6. Текст на экране</h2>
+      <h2 class="qh">6. Текст на экране <button id="textGear" class="gear qgear" type="button" title="Шрифты и вид текста" aria-label="Шрифты и вид текста">⚙️</button></h2>
       <div class="fx">
         <label class="fxhead"><span>💬 Аят и перевод на экране</span><input id="subsOn" type="checkbox" class="switch" checked /></label>
         <div class="opts" data-for="subsOn">

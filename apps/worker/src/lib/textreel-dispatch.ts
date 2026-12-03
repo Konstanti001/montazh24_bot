@@ -20,11 +20,14 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
       const rows = await env.DB.prepare(`SELECT key, type FROM text_media WHERE project_id = ? AND user_id = ? ORDER BY created_at LIMIT 40`).bind(project.id, job.user_id).all<{ key: string; type: string }>();
       for (const r of rows.results ?? []) media.push({ url: await presign(env, r.key, "GET", 6 * 3600), type: r.type === "video" ? "video" : "image" });
     }
-    if (spec.visuals.stock) {
+    if (spec.visuals.picked.length) {
+      // Shots the user chose from the preview: exactly these, in that order.
+      media.push(...spec.visuals.picked.map((p) => ({ url: p.url, type: p.type })));
+    } else if (spec.visuals.stock) {
       const est = spec.quran ? quranEstimateSec(spec.quran.ayahs) : estimateSeconds(spec.text, spec.speed, spec.pauseSec);
       const need = Math.min(30, Math.max(3, Math.ceil(est / spec.visuals.shotSec) - media.length));
       const [w, h] = brandbook.format === "16:9" ? [16, 9] : [9, 16];
-      media.push(...(await stockMedia(env, spec, need, h > w).catch((e) => { console.error("stock failed", e); return []; })));
+      media.push(...(await stockMedia(env, spec, need, h > w).catch((e) => { console.error("stock failed", e); return []; })).map((m) => ({ url: m.url, type: m.type })));
     }
   }
   const musicKey = await musicKeyFor(env, job.user_id, brandbook.audio.music);
