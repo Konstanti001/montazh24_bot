@@ -75,7 +75,7 @@ function changed() {
   const n = count();
   const over = n > S.cfg.maxAyahs;
   $("count").innerHTML = "";
-  $("count").append(`Выбрано аятов: ${n}`);
+  $("count").append(`${n} / ${S.cfg.maxAyahs}`);
   if (over) $("count").append(el("div", "warn", `Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`));
   fillTafsirAyahs();
   summary();
@@ -85,7 +85,7 @@ function ranges() { return S.rows.map((r) => ({ surah: r.surah, from: r.from, to
 // ---------- text, audio, tafsir ----------
 async function loadAyahs() {
   if (S.ayahs) return S.ayahs;
-  const r = await api("/quran/ayahs", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: $("translation").value, basmala: $("basmala").checked }) });
+  const r = await api("/quran/ayahs", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: trValue(), basmala: $("basmala").checked }) });
   S.ayahs = r.ayahs; S.estSec = r.estSec;
   summary();
   return S.ayahs;
@@ -176,7 +176,7 @@ function tile(item, view, buttons) {
   t.onclick = () => { if (view.pct == null || view.pct >= 1) togglePick(item); };
   return t;
 }
-function renderFrames() { renderPicked(); renderPhotos(); renderStock(); }
+function renderFrames() { renderPicked(); renderPhotos(); renderStock(); summary(); }
 
 function renderPicked() {
   const box = $("pickedList"); box.innerHTML = "";
@@ -330,21 +330,34 @@ function pickFormat(f) {
   document.querySelectorAll("#formats button").forEach((b) => b.classList.toggle("selected", b.dataset.f === f));
 }
 function syncOpts() {
-  document.querySelectorAll(".opts[data-for]").forEach((o) => o.classList.toggle("hidden", !$(o.dataset.for).checked));
+  // A switch opens its settings smoothly; off hides them.
+  document.querySelectorAll(".reveal[data-for]").forEach((o) => o.classList.toggle("open", $(o.dataset.for).checked));
 }
 function setOutput(v) {
   S.output = v;
   $("visualSec").classList.toggle("hidden", v === "mp3");
   $("looksSec").classList.toggle("hidden", v === "mp3");
+  $("reelOnly").classList.toggle("hidden", v === "mp3");
+  $("go").textContent = v === "mp3" ? "Собрать MP3" : "Собрать ролик";
   summary();
 }
+/** The translation line: off means none. */
+function trValue() { return $("subsOn").checked && $("trOn").checked ? $("translation").value || "none" : "none"; }
 function summary() {
   if (!S.cfg) return;
   const rec = S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title ?? "";
-  const tr = S.cfg.translations.find((t) => t.id === $("translation").value);
-  const bits = [`${count()} ${count() === 1 ? "аят" : "аятов"}`, rec, tr && tr.id !== "none" ? `перевод: ${tr.title}` : "без перевода", S.output === "mp3" ? "MP3" : `Reels ${S.format}`];
-  if (S.estSec) bits.push(`≈ ${fmt(S.estSec)}`);
-  $("summary").textContent = bits.join(" · ");
+  const tr = S.cfg.translations.find((t) => t.id === trValue());
+  const n = count();
+  const bits = [`📖 ${n} ${n % 10 === 1 && n % 100 !== 11 ? "аят" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "аята" : "аятов"}`, `🎙 ${rec}`];
+  if (S.output === "mp3") bits.push("🎧 MP3");
+  else {
+    bits.push($("subsOn").checked ? (tr && tr.id !== "none" ? `💬 Аят + ${tr.title}` : "💬 Аят на экране") : "Без текста");
+    bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : $("stock").checked && S.cfg.stock ? "🏞 Кадры подберутся сами" : "🌙 Спокойный фон");
+    bits.push(`🎬 Reels ${S.format}`);
+  }
+  if (S.estSec) bits.push(`⏱ ≈ ${fmt(S.estSec)}`);
+  const box = $("summary"); box.innerHTML = "";
+  for (const b of bits) box.append(el("span", null, b));
   autoHint();
 }
 /** Back from the editor: the list of «Мои стили» may have changed; the look shown there is the one used. */
@@ -382,7 +395,8 @@ function applyPrefs(p, fromLink) {
   }
   setIf("basmala", p.basmala);
   setIf("reciter", p.reciter);
-  setIf("translation", p.translation);
+  if (p.translation === "none") $("trOn").checked = false;
+  else setIf("translation", p.translation);
   setIf("tafsir", p.tafsir);
   if (p.output) S.output = p.output;
   if (p.format) S.format = p.format;
@@ -403,7 +417,7 @@ function applyPrefs(p, fromLink) {
 }
 function collectPrefs() {
   return {
-    rows: ranges(), basmala: $("basmala").checked, reciter: $("reciter").value, translation: $("translation").value,
+    rows: ranges(), basmala: $("basmala").checked, reciter: $("reciter").value, translation: $("trOn").checked ? $("translation").value : "none",
     tafsir: $("tafsir").value || undefined, tafsirAyah: $("tafsirAyah").value || undefined,
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
@@ -429,7 +443,7 @@ async function go() {
   $("go").disabled = true;
   try {
     const r = await api("/quran/render", { method: "POST", body: JSON.stringify({
-      ranges: ranges(), translation: $("translation").value, basmala: $("basmala").checked, reciter: $("reciter").value,
+      ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, reciter: $("reciter").value,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
       visuals: {
@@ -440,7 +454,7 @@ async function go() {
         transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
-      color: $("color").value, titleText: $("titleText").value, lookId: S.fromStudio ? undefined : $("look").value || undefined,
+      color: $("color").value, titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.fromStudio ? undefined : $("look").value || undefined,
       subtitles: { enabled: $("subsOn").checked, positionY: $("subPlace").value ? Number($("subPlace").value) : undefined },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
@@ -496,7 +510,7 @@ async function init() {
     S.rows = [{ surah: s, from, to: Math.min(Math.max(from, b || from), maxOf(s)) }];
   }
   fillSelect("reciter", S.cfg.reciters, "ar.alafasy");
-  fillSelect("translation", S.cfg.translations, "ru.kuliev");
+  fillSelect("translation", S.cfg.translations.filter((t) => t.id !== "none"), "ru.kuliev");
   fillSelect("tafsir", S.cfg.tafsirs.map((t) => ({ id: t.id, title: `${t.title}${t.lang === "ar" ? " · араб." : ""}` })), S.cfg.tafsirs[0]?.id);
   fillSelect("transition", S.cfg.transitions, "fade");
   fillLooks();
@@ -523,6 +537,8 @@ async function init() {
   };
   $("basmala").onchange = changed;
   $("translation").onchange = () => { S.ayahs = null; $("ayahs").classList.add("hidden"); summary(); };
+  for (const id of ["trOn", "subsOn"]) $(id).addEventListener("change", () => { S.ayahs = null; $("ayahs").classList.add("hidden"); });
+  for (const id of ["subsOn", "trOn", "stock", "myOn"]) $(id).addEventListener("change", summary);
   $("reciter").onchange = () => { $("player").pause(); $("player").classList.add("hidden"); summary(); };
   $("listen").onclick = listen;
   $("showAyahs").onclick = showAyahs;
@@ -554,7 +570,7 @@ async function init() {
     haptic();
     const id = $("look").value;
     if (id && id !== currentMyStyle()) useMyStyle(id);
-    await openSubSettings({ tab: "fonts", format: S.format, translationLang: () => (S.cfg.translations.find((t) => t.id === $("translation").value)?.lang || "ru"), onClose: afterEditor });
+    await openSubSettings({ tab: "fonts", format: S.format, translationLang: () => (S.cfg.translations.find((t) => t.id === trValue())?.lang || "ru"), onClose: afterEditor });
   };
   $("textGear").onclick = openEditor;
   $("subLink").onclick = openEditor;
