@@ -98,11 +98,11 @@ export const TextFxSchema = z.object({
   /** Vertical slant (fay), degrees; positive lowers the right side. */
   skewY: z.number().min(-25).max(25).default(0),
   /** Rotation, degrees; positive turns clockwise (as in CSS). */
-  rotate: z.number().min(-45).max(45).default(0),
+  rotate: z.number().min(-180).max(180).default(0),
   /** 3D tilt (frx), degrees; positive leans the top back. */
-  tilt: z.number().min(-50).max(50).default(0),
+  tilt: z.number().min(-70).max(70).default(0),
   /** 3D turn left/right (fry), degrees. */
-  turn: z.number().min(-60).max(60).default(0),
+  turn: z.number().min(-70).max(70).default(0),
   /** Extra space between letters, pixels. */
   spacing: z.number().min(-4).max(20).default(0),
   /** Letter width, percent. */
@@ -117,7 +117,8 @@ export const NEUTRAL_FX: TextFx = TextFxSchema.parse({});
 export const TEXT_ANIMS = ["none", "fade", "zoom", "bounce", "blur"] as const;
 export type TextAnim = (typeof TEXT_ANIMS)[number];
 
-export const TRANSLATION_PLACES = ["below", "above", "top", "center", "bottom"] as const;
+/** "free": the translation is a layer of its own, put where the user dragged it (translation.positionX/Y). */
+export const TRANSLATION_PLACES = ["below", "above", "top", "center", "bottom", "free"] as const;
 /** Height of the translation line (baseline, 0 = top) for the places of its own. */
 export const TRANSLATION_PLACE_Y = { top: 0.22, center: 0.5, bottom: 0.86 } as const;
 
@@ -135,6 +136,11 @@ export const TranslationStyleSchema = z.object({
   fx: TextFxSchema.default(NEUTRAL_FX),
   /** Where the translation sits: right under or over the main line, or at its own place in the frame. */
   place: z.enum(TRANSLATION_PLACES).default("below"),
+  /** Where the translation sits when place is "free": its baseline (0 = top) and its middle across the frame. */
+  positionY: z.number().min(0.1).max(0.95).default(0.86),
+  positionX: z.number().min(0.1).max(0.9).default(0.5),
+  /** Which ready-made look this line took in the editor ("" = by hand or the automatic one). */
+  styleId: z.string().max(40).default(""),
 });
 export type TranslationStyle = z.infer<typeof TranslationStyleSchema>;
 
@@ -184,7 +190,7 @@ export function parseTextStyle(input: unknown): TextStyle | null {
   return r.success ? r.data : null;
 }
 
-type Look = Partial<Omit<TextStyle, "fx" | "translation" | "styleId" | "mainLang" | "positionY" | "positionX">> & { fx?: Partial<TextFx>; translation?: Partial<Omit<TranslationStyle, "fx" | "place">> & { fx?: Partial<TextFx> } };
+type Look = Partial<Omit<TextStyle, "fx" | "translation" | "styleId" | "mainLang" | "positionY" | "positionX">> & { fx?: Partial<TextFx>; translation?: Partial<Omit<TranslationStyle, "fx" | "place" | "positionX" | "positionY" | "styleId">> & { fx?: Partial<TextFx> } };
 export interface SubtitleLook {
   id: string;
   title: string;

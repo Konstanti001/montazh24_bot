@@ -1,18 +1,25 @@
 // «⚙ Настройки → Шрифты и субтитры»: a visual editor of the subtitle look (after the ASS Style Builder reference).
-//  · A frame (9:16, 1:1 or 16:9) with the example text: drag it, pinch to resize, twist two fingers to turn it,
-//    or use the round handles; it snaps to the middle and to the usual heights.
-//  · Tabs: Пресеты (ready looks), Текст (font, size, colours, outline), Эффекты (shadow, glow, plate),
-//    Трансформация (width, height, slants, 3D, rotation, place), Анимация (how words appear), Перевод, ⭐ Мои.
+//  · A frame (9:16, 4:5, 1:1 or 16:9) with the example text over the user's own photo. The text has two layers,
+//    the main line and the translation: tap one and every panel works on it.
+//  · The chosen layer lies on a glass plate with round handles. «Aa» mode: size and rotation. «SF» mode adds
+//    width/height, slants and the two 3D turns. Drag the plate to move the layer, pinch to resize, twist to turn.
+//  · Dock: Пресеты (ready looks for the chosen layer; the size stays), Текст, Эффекты (outline, plate, shadow),
+//    Форма (shape presets), Анимация, Слои, ⭐ Мои.
 //  · Every change is saved by itself as the last look (it goes into every new video). «Сохранить как» keeps it
 //    under a name («Коран», «YouTube»); a named style can be picked, changed and saved again, renamed or deleted.
 import {
-  AYAH, CARD_TEXT, CARD_TR, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
-  S, clone, esc, fillStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, saved, trLayer,
+  AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
+  S, esc, fillStyle, fontOf, has, lineTransform, lookStyle, paint, saved, trLayer,
 } from "./subsettings.js";
+import {
+  OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
+  applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, transformIdOf, transformOf,
+} from "./stylelayers.js";
 
 const FORMATS = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
 const SNAP_Y = [0.22, 0.5, 0.72, 0.86];
 const SWATCHES = ["#FFFFFF", "#000000", "#FFE600", "#F0D79A", "#C5A059", "#FF4D4D", "#FF7AB6", "#2BF0A0", "#00B7FF", "#7C5CFF", "#111111", "#F3E9D2"];
+const LAYERS = { main: "Основной текст", tr: "Перевод" };
 const ANIMS = [
   ["none", "Без анимации", "Слова просто появляются"],
   ["fade", "Появление", "Мягко проявляются"],
@@ -22,45 +29,45 @@ const ANIMS = [
 ];
 /** Buttons of the bottom dock: each opens its pop-up panel over the frame (as in the ASS Style Builder reference). */
 const TABS = [
-  ["presets", "Стили", "Готовые стили"],
+  ["presets", "Пресеты", "Готовые стили"],
   ["text", "Текст", "Шрифт, размер и цвет"],
-  ["box", "Подложка", "Подложка под текстом"],
-  ["fx", "Тень", "Тень, свечение, буквы"],
-  ["tf", "Форма", "Наклон, 3D, поворот, место"],
+  ["look", "Эффекты", "Обводка, подложка, тень"],
+  ["tf", "Форма", "Форма текста"],
   ["anim", "Анимация", "Как появляются слова"],
-  ["tr", "Перевод", "Строка перевода"],
+  ["layers", "Слои", "Слои текста"],
   ["my", "Мои", "⭐ Мои стили"],
 ];
 const ICONS = {
   presets: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   text: '<path d="M4 20 10 4h1l6 16"/><path d="M6.5 14h8"/><path d="M17 8h4M19 6v4"/>',
-  box: '<rect x="3" y="7" width="18" height="10" rx="3"/><path d="M7 12h10"/>',
-  fx: '<circle cx="10" cy="10" r="6"/><path d="M15.5 15.5 20 20"/><path d="M10 7v6M7 10h6" opacity=".6"/>',
+  look: '<circle cx="10" cy="10" r="6"/><path d="M15.5 15.5 20 20"/><path d="M10 7v6M7 10h6" opacity=".6"/>',
   tf: '<path d="M4 17 17 4"/><path d="M12 4h5v5"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
   anim: '<path d="m12 3-1.7 4.3L6 9l4.3 1.7L12 15l1.7-4.3L18 9l-4.3-1.7L12 3Z"/><path d="m19 15-.8 2.2L16 18l2.2.8L19 21l.8-2.2L22 18l-2.2-.8L19 15Z"/>',
-  tr: '<path d="M4 5h8M8 3v2M5.5 5c1 3.5 3.5 6 6.5 7"/><path d="M10.5 5c-1 3.5-3 6.5-6.5 8"/><path d="m13 21 4-10 4 10M14.5 17.5h5"/>',
+  layers: '<path d="m12 3 9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
   my: '<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8Z"/>',
+  photo: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4.5 18 5.2-5.2 3.4 3.4 2.5-2.5 3.9 4.3"/>',
 };
 const LOOK_GROUPS = [["base", "Базовые"], ["known", "Известные"], ["color", "Цветные"]];
-/** Sliders of the «Трансформация» tab: key, label, min, max, step, unit. */
+const LOOK_TABS = [["outline", "Обводка"], ["box", "Подложка"], ["shadow", "Тень"]];
+/** Exact sliders of the «Форма» panel (the handles on the plate do the same by hand): key, label, min, max, step, unit. */
 const TF = [
   ["scaleX", "Ширина", 60, 150, 1, "%"],
   ["scaleY", "Высота", 60, 150, 1, "%"],
   ["slant", "Наклон ↔", -25, 25, 1, "°"],
   ["skewY", "Наклон ↕", -25, 25, 1, "°"],
-  ["tilt", "3D вверх/вниз", -50, 50, 1, "°"],
-  ["turn", "3D влево/вправо", -60, 60, 1, "°"],
-  ["rotate", "Поворот", -45, 45, 1, "°"],
+  ["tilt", "3D вверх/вниз", -70, 70, 1, "°"],
+  ["turn", "3D влево/вправо", -70, 70, 1, "°"],
+  ["rotate", "Поворот", -180, 180, 1, "°"],
 ];
-const FX = [
+const SHADOW = [
   ["shadowX", "Тень ←→", -16, 16, 1, ""],
   ["shadowY", "Тень ↑↓", -16, 16, 1, ""],
-  ["shadowBlur", "Мягкость тени", 0, 12, 0.5, ""],
+  ["shadowBlur", "Мягкость краёв", 0, 12, 0.5, ""],
   ["glow", "Свечение", 0, 12, 0.5, ""],
-  ["spacing", "Между буквами", -4, 20, 0.5, ""],
 ];
-const TF_KEYS = TF.map((x) => x[0]);
+const UNITS = Object.fromEntries([...TF, ...SHADOW].map((x) => [x[0], x[5]]));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const r3 = (v) => Math.round(v * 1000) / 1000;
 const store = {
   get(k, d) { try { return localStorage.getItem(`fs.${k}`) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(`fs.${k}`, v); } catch { /* private mode */ } },
@@ -85,6 +92,10 @@ const slider = (group, [k, label, a, b, st]) =>
 const swatches = (key) =>
   `<div class="fs-sw" data-sw="${key}">${SWATCHES.map((c) => `<button type="button" data-c="${c}" style="--c:${c}" aria-label="${c}"></button>`).join("")}<label class="fs-swc" title="Свой цвет"><input type="color" data-cc="${key}" /></label></div>`;
 const toggle = (key, label) => `<label class="fs-tg"><span>${label}</span><input type="checkbox" data-t="${key}" class="switch" /></label>`;
+const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
+/** The round handles of the glass plate. The last four show in «SF» mode only. */
+const HANDLES = `<i class="fs-h rot" data-h="rot"></i><i class="fs-h size" data-h="size"></i>
+  <i class="fs-h sf scale" data-h="scale"></i><i class="fs-h sf skew" data-h="skew"></i><i class="fs-h sf turn" data-h="turn"></i><i class="fs-h sf tilt" data-h="tilt"></i>`;
 
 const HTML = `
 <div class="fs-top">
@@ -102,90 +113,107 @@ const HTML = `
     <button type="button" data-fs="boxQuick" title="Подложка под текстом">▭</button>
     <button type="button" data-fs="lang" title="Основной язык">RU</button>
   </div>
-  <button type="button" class="fs-fmtbtn" data-fs="fmt" title="Формат кадра">9:16</button>
 </div>
 <div class="fs-stagewrap" data-fs="wrap">
+  <div class="fs-float">
+    <button type="button" data-fs="bgBtn" title="Фото на фон">${svg("photo")}</button>
+    <button type="button" class="fs-fmtbtn" data-fs="fmt" title="Формат кадра">9:16</button>
+  </div>
   <div class="fs-stage" data-fs="stage">
+    <img class="fs-bg hidden" data-fs="bg" alt="" />
+    <i class="fs-island" aria-hidden="true"></i>
     <i class="fs-guide v" data-fs="gv"></i><i class="fs-guide h" data-fs="gh"></i>
     <div class="fs-line" data-fs="mainLine">
-      <div class="fs-sel" data-fs="sel">
-        <div class="fs-anim" data-fs="anim"><div class="fs-txt" data-fs="txt"></div></div>
-        <i class="fs-h rot" data-h="rot"></i><i class="fs-h size" data-h="size"></i>
+      <div class="fs-sel" data-layer="main" data-fs="sel">
+        <div class="fs-anim" data-fs="anim"><div class="fs-txt" data-fs="txt"></div></div>${HANDLES}
       </div>
     </div>
-    <div class="fs-line tr" data-fs="trLine"><div class="fs-trsel" data-fs="trSel"><div class="fs-txt" data-fs="trTxt"></div></div></div>
-    <span class="fs-hint" data-fs="hint">Тяните текст · щипок — размер · два пальца — поворот</span>
+    <div class="fs-line tr" data-fs="trLine"><div class="fs-sel" data-layer="tr" data-fs="trSel"><div class="fs-txt" data-fs="trTxt"></div>${HANDLES}</div></div>
+    <div class="fs-modes" data-fs="modes">
+      <button type="button" data-fs="aa" title="Простой режим: размер и поворот">Aa <i>✦</i></button>
+      <button type="button" data-fs="sf" title="Эффекты формы: ширина, наклоны, 3D">SF <i>◆</i></button>
+    </div>
+    <span class="fs-hint" data-fs="hint">Нажмите на текст · тяните · щипок — размер</span>
   </div>
 </div>
 <div class="fs-pop hidden" data-fs="panel" role="dialog">
-  <div class="fs-pophead"><b data-fs="popTitle"></b><button type="button" class="fs-x" data-fs="popClose" aria-label="Скрыть">✕</button></div>
+  <div class="fs-pophead"><b data-fs="popTitle"></b><span class="fs-laychip" data-fs="layChip"></span><button type="button" class="fs-x" data-fs="popClose" aria-label="Скрыть">✕</button></div>
   <div class="fs-body">
     <div data-pane="presets">
-      <div class="fs-row"><span class="fs-lbl">Язык речи</span><div class="fs-seg" data-fs="langSeg">${Object.entries(LANG_NAMES).map(([k, v]) => `<button type="button" data-l="${k}">${v}</button>`).join("")}</div></div>
+      <div class="fs-row" data-fs="langRow"><span class="fs-lbl">Язык речи</span><div class="fs-seg" data-fs="langSeg">${Object.entries(LANG_NAMES).map(([k, v]) => `<button type="button" data-l="${k}">${v}</button>`).join("")}</div></div>
       <div class="fs-chips" data-fs="groups"></div>
       <div class="fs-cards" data-fs="cards"></div>
-      <p class="fs-note">Нажмите на стиль, чтобы взять его. Место текста в кадре останется вашим. Понравилось — «Сохранить как» вверху.</p>
+      <p class="fs-note" data-fs="presetNote"></p>
     </div>
     <div data-pane="text" class="hidden">
       <div class="fs-lbl">Шрифт</div>
       <div class="fs-fonts" data-fs="fonts"></div>
       <label class="fs-row fs-arrow hidden" data-fs="arBox"><span class="fs-lbl">Арабские слова</span><select data-fs="arFont"></select></label>
-      ${slider("m", ["sizePx", "Размер", 36, 140, 1])}
-      <div class="fs-lbl">Цвет текста</div>${swatches("m.color")}
-      <div class="fs-lbl">Активное слово</div>${swatches("m.activeWordColor")}
-      <div class="fs-lbl">Обводка</div>${swatches("m.outlineColor")}
-      ${slider("m", ["outlinePx", "Толщина обводки", 0, 12, 0.5])}
-      <div class="fs-2">${toggle("m.uppercase", "ЗАГЛАВНЫЕ")}${toggle("m.shadow", "Тень")}</div>
+      ${slider("L", ["sizePx", "Размер", 36, 140, 1])}
+      <div class="fs-lbl">Цвет текста</div>${swatches("L.color")}
+      <div data-fs="activeBox"><div class="fs-lbl">Активное слово</div>${swatches("m.activeWordColor")}</div>
+      ${slider("fx", ["spacing", "Между буквами", -4, 20, 0.5])}
+      ${toggle("L.uppercase", "ЗАГЛАВНЫЕ")}
     </div>
-    <div data-pane="fx" class="hidden">
-      <div class="fs-grid">${FX.map((x) => slider("fx", x)).join("")}</div>
-      <button type="button" class="fs-reset" data-fs="fxReset">Сбросить тень и свечение</button>
-    </div>
-    <div data-pane="box" class="hidden">
-      ${toggle("bx.box", "Подложка под основным текстом")}
-      <div data-fs="boxOpts">
-        <div class="fs-lbl">Цвет подложки</div>${swatches("fx.boxColor")}
-        ${slider("fx", ["boxOpacity", "Плотность", 0.1, 1, 0.05])}
+    <div data-pane="look" class="hidden">
+      <div class="fs-seg fs-wide" data-fs="lookSeg">${LOOK_TABS.map(([k, t]) => `<button type="button" data-lt="${k}">${t}</button>`).join("")}</div>
+      <div data-look="outline">
+        <div class="fs-lbl">Цвет обводки</div>${swatches("L.outlineColor")}
+        ${slider("L", ["outlinePx", "Толщина", 0, 12, 0.5])}
+        <div class="fs-lbl">Готовые обводки</div>
+        <div class="fs-ochips">${OUTLINE_PRESETS.map((p) => `<button type="button" data-op="${p.id}"><i style="--c:${p.color}"></i>${p.title}</button>`).join("")}</div>
+        <p class="fs-note hidden" data-fs="outlineNote">Сейчас включена подложка: с ней обводка не рисуется. Выключить её можно на вкладке «Подложка».</p>
       </div>
-      ${toggle("tbx.box", "Подложка под переводом")}
-      <div data-fs="trBoxOpts">
-        <div class="fs-lbl">Цвет подложки перевода</div>${swatches("tfx.boxColor")}
-        ${slider("tfx", ["boxOpacity", "Плотность", 0.1, 1, 0.05])}
+      <div data-look="box" class="hidden">
+        ${toggle("fx.box", "Подложка под текстом")}
+        <div data-fs="boxOpts">
+          <div class="fs-lbl">Цвет подложки</div>${swatches("fx.boxColor")}
+          ${slider("fx", ["boxOpacity", "Плотность", 0.1, 1, 0.05])}
+        </div>
+        <p class="fs-note">Подложка попадает в ролик. Без неё текст держится на обводке и тени. Кнопка ▭ вверху включает и выключает подложку сразу у обоих слоёв.</p>
       </div>
-      <p class="fs-note">Без подложки текст держится на обводке и тени. Быстро включить и выключить подложку можно кнопкой ▭ вверху.</p>
+      <div data-look="shadow" class="hidden">
+        <div data-fs="shadowBox">${toggle("m.shadow", "Простая тень")}</div>
+        <div class="fs-grid">${SHADOW.map((x) => slider("fx", x)).join("")}</div>
+        <button type="button" class="fs-reset" data-fs="fxReset">Убрать тень и свечение</button>
+      </div>
     </div>
     <div data-pane="tf" class="hidden">
-      <div class="fs-grid">${TF.map((x) => slider("tf", x)).join("")}
-        ${slider("pos", ["positionX", "Место ←→", 0.1, 0.9, 0.01])}${slider("pos", ["positionY", "Место ↑↓", 0.1, 0.95, 0.01])}</div>
-      <button type="button" class="fs-reset" data-fs="tfReset">Сбросить трансформацию</button>
+      <div class="fs-tfp" data-fs="tfPresets">${TRANSFORM_PRESETS.map((p) => `<button type="button" data-tp="${p.id}"><span><b>Аа</b></span><small>${p.title}</small></button>`).join("")}</div>
+      <p class="fs-note">Шарики на стеклянной плашке: <b class="c-g">зелёный</b> — ширина и высота, <b class="c-p">розовый</b> — наклоны, <b class="c-b">синяя</b> и <b class="c-v">фиолетовая</b> полоски — 3D, <b class="c-y">жёлтый</b> — поворот, <b class="c-c">бирюзовый</b> — размер.</p>
+      <button type="button" class="fs-reset" data-fs="tfReset">Сбросить форму</button>
+      <details class="fs-more"><summary>Точные значения</summary>
+        <div class="fs-grid">${TF.map((x) => slider("tf", x)).join("")}
+          ${slider("pos", ["positionX", "Место ←→", 0.1, 0.9, 0.01])}${slider("pos", ["positionY", "Место ↑↓", 0.1, 0.95, 0.01])}</div>
+      </details>
     </div>
     <div data-pane="anim" class="hidden">
       <div class="fs-anims" data-fs="anims">${ANIMS.map(([k, t, d]) => `<button type="button" data-a="${k}"><span class="fs-ademo"><b class="a-${k}">Аа</b></span><b>${t}</b><small>${d}</small></button>`).join("")}</div>
       ${toggle("m.popActiveWord", "Увеличивать активное слово")}
-      <p class="fs-note">Анимация играет, когда на экране появляется новая пара слов. Пример в кадре показывает её.</p>
+      <p class="fs-note">Анимация играет, когда на экране появляется новая пара слов, у обоих слоёв сразу. Пример в кадре показывает её.</p>
     </div>
-    <div data-pane="tr" class="hidden">
+    <div data-pane="layers" class="hidden">
+      <div class="fs-laylist" data-fs="layList"></div>
       ${toggle("v.showTr", "Показывать перевод в примере")}
-      <div class="fs-row"><span class="fs-lbl">Язык примера</span><div class="fs-seg" data-fs="trLangSeg"></div></div>
+      <div class="fs-row"><span class="fs-lbl">Язык перевода в примере</span><div class="fs-seg" data-fs="trLangSeg"></div></div>
       <label class="fs-row"><span class="fs-lbl">Где перевод</span><select data-fs="trPlace">${TR_PLACES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
-      <label class="fs-row"><span class="fs-lbl">Шрифт</span><select data-fs="trFont"></select></label>
-      ${slider("t", ["sizePx", "Размер (0 = сам)", 0, 120, 1])}
-      <div class="fs-lbl">Цвет</div>${swatches("t.color")}
-      <div class="fs-lbl">Обводка</div>${swatches("t.outlineColor")}
-      ${slider("t", ["outlinePx", "Толщина обводки", 0, 12, 0.5])}
-      ${toggle("t.uppercase", "ЗАГЛАВНЫЕ")}
+      <p class="fs-note">Нажмите на слой здесь или прямо на текст в кадре: все панели внизу станут настраивать его. Перевод можно перетащить в любое место кадра.</p>
     </div>
     <div data-pane="my" class="hidden">
       <div data-fs="myList" class="fs-mylist"></div>
       <p class="fs-note">Нажмите на стиль, чтобы работать с ним: он станет стилем всех новых роликов, а изменения сохраните кнопкой «Сохранить». ✎ переименовать, ✕ удалить.</p>
     </div>
+    <div data-pane="bg" class="hidden">
+      <div class="fs-bgs" data-fs="bgList"></div>
+      <p class="fs-note" data-fs="bgNote">Фон нужен только для примера: так видно, как текст ляжет на ваши кадры. В ролик он не попадает.</p>
+    </div>
   </div>
 </div>
-<nav class="fs-dock" data-fs="dock">${TABS.map(([k, t]) => `<button type="button" data-tab="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span>${t}</span></button>`).join("")}</nav>
+<nav class="fs-dock" data-fs="dock">${TABS.map(([k, t]) => `<button type="button" data-tab="${k}">${svg(k)}<span>${t}</span></button>`).join("")}</nav>
 <div class="fs-dlg hidden" data-fs="saveDlg" role="dialog" aria-modal="true">
   <div class="fs-dlgbox">
     <b>Сохранить как мой стиль</b>
-    <small>Дайте имя, например «Коран» или «YouTube». Стиль появится в «Мои» и в списке стилей в сценариях.</small>
+    <small>Дайте имя, например «Коран» или «YouTube». Сохранятся оба слоя и их места в кадре. Стиль появится в «Мои» и в списке стилей в сценариях.</small>
     <input type="text" maxlength="40" data-fs="saveName" placeholder="Название стиля" />
     <div class="fs-dlgbtns"><button type="button" class="fs-pbtn" data-fs="saveCancel">Отмена</button><button type="button" class="fs-pbtn primary" data-fs="saveOk">Сохранить</button></div>
   </div>
@@ -212,12 +240,18 @@ export async function openFontStudio(opts = {}) {
     tab: store.get("tab", "presets"),
     // A page that knows its frame (the Quran page) opens the editor in that frame.
     fmt: FORMATS[opts.format] ? opts.format : store.get("fmt", "9:16"),
+    layer: "main",
+    mode: store.get("mode", "aa") === "sf" ? "sf" : "aa",
+    lookTab: "outline",
     group: null,
     tick: 0,
     trLang: null,
     showTr: store.get("showTr", "1") === "1",
     scale: 0.3,
     renaming: null,
+    photos: [],
+    bg: null,
+    trY: 0.86,
   };
   if (!FORMATS[V.fmt]) V.fmt = "9:16";
   if (!TABS.some(([k]) => k === V.tab)) V.tab = "presets";
@@ -229,7 +263,46 @@ export async function openFontStudio(opts = {}) {
   const lookOf = (id) => S.cat.looks.find((l) => l.id === id);
   const myOf = (styleId) => (styleId?.startsWith("my:") ? S.my.find((m) => `my:${m.id}` === styleId) : null);
   // What a style looks like without the bookkeeping, to tell whether a named style has unsaved changes.
-  const sig = (st) => JSON.stringify({ ...st, styleId: "" });
+  const sig = (st) => JSON.stringify({ ...st, styleId: "", translation: { ...st.translation, styleId: "" } });
+
+  /* ---------- layers: the main line and the translation ---------- */
+  const isTr = () => V.layer === "tr";
+  /** Where the chosen layer's values are kept. */
+  const raw = () => (isTr() ? s().translation : s());
+  /** The chosen layer as it is drawn ("auto" values of the translation worked out). */
+  const view = () => (isTr() ? trLayer(s(), trLang()) : s());
+  const fx = () => raw().fx;
+  const layerLang = () => (isTr() ? trLang() : lang());
+  const selEl = () => q(isTr() ? "trSel" : "sel");
+  /** The translation becomes a layer of its own, starting from where it is drawn now. */
+  function trFree() {
+    const t = s().translation;
+    if (t.place !== "free") {
+      t.positionX = s().positionX ?? 0.5;
+      t.positionY = r3(clamp(V.trY, 0.1, 0.95));
+      t.place = "free";
+    }
+    return t;
+  }
+  /** Where the chosen layer sits now (for the translation: where it is drawn, whatever its place). */
+  const posView = () => {
+    if (!isTr()) return { x: s().positionX ?? 0.5, y: s().positionY };
+    const t = s().translation;
+    return t.place === "free" ? { x: t.positionX, y: t.positionY } : { x: s().positionX ?? 0.5, y: V.trY };
+  };
+  const setSize = (v) => { if (isTr()) s().translation.sizePx = Math.round(clamp(v, 24, 140)); else s().sizePx = Math.round(clamp(v, 36, 140)); };
+  function setLayer(layer, { quiet = false } = {}) {
+    if (layer === "tr" && !V.showTr) { V.showTr = true; store.set("showTr", "1"); }
+    if (V.layer === layer && !quiet) return;
+    V.layer = layer;
+    V.group = null;
+    tg?.HapticFeedback?.selectionChanged?.();
+    fillPanes();
+    draw();
+    head();
+    if (V.open === "presets") renderCards();
+    fitStage();
+  }
 
   /* ---------- open / close ---------- */
   function close() {
@@ -246,26 +319,36 @@ export async function openFontStudio(opts = {}) {
   tg?.BackButton?.show?.();
   tg?.BackButton?.onClick?.(close);
 
-  /** A change by hand: a ready look stops being that look; a named style stays named but shows «есть изменения». */
-  function changed({ refill = false, cards = false } = {}) {
-    if (!s().styleId.startsWith("my:")) s().styleId = "";
+  /**
+   * A change by hand. A change of the look (font, colours, effects) means the layer is no longer its ready look;
+   * moving, resizing and bending keep the look chosen. A named style stays named but shows «есть изменения».
+   */
+  function changed({ refill = false, cards = false, look = true } = {}) {
+    if (look) {
+      if (isTr()) s().translation.styleId = "";
+      else if (!s().styleId.startsWith("my:")) s().styleId = "";
+    }
     saved();
     if (refill) fillPanes();
     if (cards) renderCards();
     draw();
     head();
+    fitStage();
   }
 
-  /* ---------- header of the panel: which style, saved or not ---------- */
+  /* ---------- header: which style, which layer, saved or not ---------- */
   function head() {
     const st = s();
     const my = myOf(st.styleId);
     const look = lookOf(st.styleId);
     q("name").textContent = my ? `⭐ ${my.name}` : look ? look.title : "Последний вариант";
     const dirty = Boolean(my) && sig(fillStyle(my.style)) !== sig(st);
-    q("sub").textContent = my ? (dirty ? "Есть изменения · нажмите «Сохранить»" : "Мой стиль · в каждом новом ролике") : `${fontOf(st.font).label} · сохраняется само`;
+    q("sub").textContent = dirty ? "Есть изменения · нажмите «Сохранить»" : `${isTr() ? "Перевод" : "Основной"} · ${fontOf(view().font).label}${my ? "" : " · сохраняется само"}`;
     q("update").classList.toggle("hidden", !dirty);
+    q("layChip").textContent = isTr() ? "Перевод" : "Основной";
+    q("layChip").classList.toggle("tr", isTr());
   }
+  q("layChip").onclick = () => setLayer(isTr() ? "main" : "tr");
   q("update").onclick = async () => {
     const my = myOf(s().styleId);
     if (!my) return;
@@ -306,34 +389,65 @@ export async function openFontStudio(opts = {}) {
   function alertMsg(t) { if (tg?.showAlert) tg.showAlert(t); else console.warn(t); }
 
   /* ---------- pop-up panels over the frame, opened from the dock ---------- */
+  const TITLES = { ...Object.fromEntries(TABS.map(([k, , t]) => [k, t])), bg: "Фото на фон" };
   all("[data-tab]").forEach((b) => (b.onclick = () => (V.open === b.dataset.tab ? hidePop() : showTab(b.dataset.tab))));
   q("popClose").onclick = () => hidePop();
   function hidePop() {
     V.open = null;
     q("panel").classList.add("hidden");
     all("[data-tab]").forEach((b) => b.classList.remove("on"));
+    modes();
     fitStage();
   }
   function showTab(t) {
-    V.tab = t;
     V.open = t;
-    store.set("tab", t);
+    if (t !== "bg") { V.tab = t; store.set("tab", t); }
+    // The «Форма» panel works with the handles of the «SF» mode.
+    if (t === "tf") setMode("sf");
     q("panel").classList.remove("hidden");
-    q("popTitle").textContent = TABS.find(([k]) => k === t)?.[2] || "";
+    q("popTitle").textContent = TITLES[t] || "";
+    q("layChip").classList.toggle("hidden", ["layers", "my", "bg", "anim"].includes(t));
     all("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
     all("[data-pane]").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== t));
     root.querySelector(".fs-body").scrollTop = 0;
     root.querySelector(`.fs-dock [data-tab="${t}"]`)?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
-    fitStage();
+    modes();
     if (t === "presets") renderCards();
     if (t === "my") renderMy();
+    if (t === "bg") renderBg();
+    fitStage();
   }
+
+  /* ---------- «Aa» and «SF»: the two modes of the glass plate ---------- */
+  function setMode(m) {
+    V.mode = m;
+    store.set("mode", m);
+    modes();
+  }
+  function modes() {
+    root.classList.toggle("sf", V.mode === "sf");
+    q("aa").classList.toggle("on", V.mode === "aa" && V.open === "look");
+    q("sf").classList.toggle("on", V.mode === "sf");
+  }
+  // «Aa»: the simple plate (size, rotation) and the look of the letters.
+  q("aa").onclick = () => {
+    haptic();
+    if (V.mode === "aa" && V.open === "look") return hidePop();
+    setMode("aa");
+    showTab("look");
+  };
+  // «SF»: the plate grows its shape handles; the panel offers ready shapes.
+  q("sf").onclick = () => {
+    haptic();
+    if (V.mode === "sf") { setMode("aa"); if (V.open === "tf") hidePop(); else draw(); return; }
+    showTab("tf");
+  };
 
   /* ---------- toolbar ---------- */
   q("fontBtn").onclick = () => { showTab("text"); root.querySelector(".fs-fonts .on")?.scrollIntoView({ block: "nearest", inline: "center" }); };
   q("colBtn").onclick = () => showTab("text");
-  q("italic").onclick = () => { s().fx.slant = s().fx.slant ? 0 : 12; haptic(); changed({ refill: true }); };
-  q("caps").onclick = () => { s().uppercase = !s().uppercase; haptic(); changed({ refill: true }); };
+  q("italic").onclick = () => { fx().slant = fx().slant ? 0 : 12; haptic(); changed({ refill: true, look: false }); };
+  q("caps").onclick = () => { raw().uppercase = !raw().uppercase; haptic(); changed({ refill: true }); };
   q("lang").onclick = () => { const order = ["ru", "en", "ar"]; setLang(order[(order.indexOf(lang()) + 1) % 3]); };
   q("fmt").onclick = () => {
     const order = Object.keys(FORMATS);
@@ -342,23 +456,23 @@ export async function openFontStudio(opts = {}) {
     haptic();
     layout();
   };
+  q("bgBtn").onclick = () => (V.open === "bg" ? hidePop() : showTab("bg"));
   /** ▭: the plate on or off for both lines at once. */
   q("boxQuick").onclick = () => {
     const on = !(s().fx.box || s().translation.fx.box);
     s().fx.box = on;
     s().translation.fx.box = on;
     haptic();
-    changed({ refill: true });
+    changed({ refill: true, look: false });
   };
 
   function setLang(L) {
     const st = s();
     const look = lookOf(st.styleId);
-    if (look && look.langs.includes(L)) S.style = lookStyle(look, L, st);
-    else {
-      st.mainLang = L;
-      if (!has(fontOf(st.font), SCRIPT[L])) st.font = L === "ar" ? st.arabicFont : "Montserrat ExtraBold";
-    }
+    st.mainLang = L;
+    // The ready look of the main line follows the language (an Arabic font for Arabic); size and place stay.
+    if (look && look.langs.includes(L)) S.style = applyLookToLayer(st, lookStyle(look, L, st), "main");
+    else if (!has(fontOf(st.font), SCRIPT[L])) st.font = L === "ar" ? st.arabicFont : "Montserrat ExtraBold";
     V.trLang = null;
     saved();
     fillPanes();
@@ -376,62 +490,87 @@ export async function openFontStudio(opts = {}) {
     const k = Math.min(aw / W, ah / H);
     stage.style.width = `${Math.round(W * k)}px`;
     stage.style.height = `${Math.round(H * k)}px`;
+    stage.dataset.fmt = V.fmt;
     V.scale = k;
     q("fmt").textContent = V.fmt;
     draw();
     fitStage();
   }
   /**
-   * The pop-up panel lies over the bottom of the frame. If the text would hide under it,
-   * the frame slides up just enough to keep the text in sight.
+   * The pop-up panel lies over the bottom of the frame. If the chosen layer would hide under it,
+   * the frame slides up just enough to keep it in sight.
    */
   function fitStage() {
     const stage = q("stage");
     let lift = 0;
     if (V.open) {
       // positions as if the frame were not lifted (it may still be sliding)
-      const was = V.lift || 0;
-      const pop = q("panel").getBoundingClientRect(), sel = q("sel").getBoundingClientRect(), wrap = q("wrap").getBoundingClientRect();
-      const need = sel.bottom + was + 14 - pop.top;
+      const was = -new DOMMatrix(getComputedStyle(stage).transform).m42;
+      const pop = q("panel").getBoundingClientRect(), sel = selEl().getBoundingClientRect(), wrap = q("wrap").getBoundingClientRect();
+      // the two mode buttons under the plate stay in sight too
+      const low = q("modes").classList.contains("up") ? sel.bottom : Math.max(sel.bottom, q("modes").getBoundingClientRect().bottom);
+      const need = low + was + 10 - pop.top;
       if (need > 0) lift = Math.max(0, Math.min(need, sel.top + was - wrap.top - 6));
     }
     V.lift = lift;
     stage.style.transform = lift ? `translateY(${-lift}px)` : "";
   }
 
-  /** Draw the example where the render puts it: baseline at positionY, middle at positionX, the translation in its place. */
+  /**
+   * Draw the example where the render puts it. Places are parts of the frame (0…1), so the text keeps its place
+   * in any format: the main line's baseline at positionY and its middle at positionX, the translation under or
+   * over it, at a fixed height, or (as a layer of its own) at its own place.
+   */
   function draw() {
     if (!root) return;
-    const st = s(), L = lang(), T = trLang();
+    const st = s(), L = lang(), T = trLang(), t = st.translation;
     const [W, H] = FORMATS[V.fmt];
     const k = V.scale;
     const words = AYAH[L].split(" ");
     const active = V.tick % words.length;
-    const txt = q("txt"), trTxt = q("trTxt");
-    paint(txt, trTxt, st, k, AYAH[L], AYAH[T], L, T, active, false);
+    paint(q("txt"), q("trTxt"), st, k, AYAH[L], AYAH[T], L, T, active, false);
     q("sel").style.transform = lineTransform(st.fx, k);
-    q("trSel").style.transform = lineTransform(st.translation.fx, k);
-    const cx = (st.positionX ?? 0.5) * W;
-    const half = Math.max(160, Math.min(cx, W - cx) - 80);
-    for (const el of [q("mainLine"), q("trLine")]) {
+    q("trSel").style.transform = lineTransform(t.fx, k);
+    const free = t.place === "free";
+    const span = (el, x) => {
+      const cx = x * W, half = Math.max(160, Math.min(cx, W - cx) - 80);
       el.style.left = `${(cx - half) * k}px`;
       el.style.width = `${half * 2 * k}px`;
-    }
+    };
+    span(q("mainLine"), st.positionX ?? 0.5);
+    span(q("trLine"), free ? t.positionX : st.positionX ?? 0.5);
     const showTr = V.showTr;
     q("trLine").classList.toggle("hidden", !showTr);
     const mh = q("mainLine").offsetHeight, th = showTr ? q("trLine").offsetHeight : 0;
     const bottomOf = (y) => (1 - y) * H * k;
-    const place = st.translation.place;
-    q("mainLine").style.bottom = `${bottomOf(st.positionY) + (showTr && place === "below" ? th : 0)}px`;
-    q("trLine").style.bottom = `${place === "below" ? bottomOf(st.positionY) : place === "above" ? bottomOf(st.positionY) + mh : bottomOf(TR_PLACE_Y[place])}px`;
-    // Near the top of the frame the turning handle goes under the text, so it stays reachable.
-    q("sel").classList.toggle("flip", st.positionY < 0.3);
-    q("fontName").textContent = fontOf(st.font).label;
-    q("colDot").style.background = st.color;
-    q("colDot").style.borderColor = st.outlineColor;
-    q("italic").classList.toggle("on", Boolean(st.fx.slant));
-    q("caps").classList.toggle("on", Boolean(st.uppercase));
-    q("boxQuick").classList.toggle("on", Boolean(st.fx.box || st.translation.fx.box));
+    const place = t.place;
+    const mainB = bottomOf(st.positionY) + (showTr && place === "below" ? th : 0);
+    const trB = place === "below" ? bottomOf(st.positionY) : place === "above" ? bottomOf(st.positionY) + mh : bottomOf(free ? t.positionY : TR_PLACE_Y[place]);
+    q("mainLine").style.bottom = `${mainB}px`;
+    q("trLine").style.bottom = `${trB}px`;
+    V.trY = 1 - trB / (H * k);
+    // The glass plate with its handles goes to the chosen layer; the two mode buttons sit under it.
+    const act = isTr() && !showTr ? "main" : V.layer;
+    if (act !== V.layer) V.layer = act;
+    q("sel").classList.toggle("act", act === "main");
+    q("trSel").classList.toggle("act", act === "tr");
+    const line = q(act === "tr" ? "trLine" : "mainLine"), y = 1 - (act === "tr" ? trB : mainB) / (H * k);
+    if (q("modes").parentElement !== line) line.append(q("modes"));
+    // Near the top of the frame the turning handle goes under the text; near the bottom the buttons go over it.
+    selEl().classList.toggle("flip", y < 0.3);
+    q("modes").classList.toggle("up", y > 0.84);
+    q("modes").classList.toggle("far", y < 0.3 || V.mode === "sf");
+    // The buttons step over the other layer when it lies right under (or, near the bottom, right over) the plate.
+    const up = y > 0.84, other = showTr ? (act === "main" ? th : mh) : 0;
+    const blocked = showTr && ((act === "main" && place === (up ? "above" : "below")) || (act === "tr" && place === (up ? "below" : "above")));
+    q("modes").style.setProperty("--skip", `${blocked ? other : 0}px`);
+    const v = view();
+    q("fontName").textContent = fontOf(v.font).label;
+    q("colDot").style.background = v.color;
+    q("colDot").style.borderColor = v.outlineColor;
+    q("italic").classList.toggle("on", Boolean(fx().slant));
+    q("caps").classList.toggle("on", Boolean(raw().uppercase));
+    q("boxQuick").classList.toggle("on", Boolean(st.fx.box || t.fx.box));
     q("lang").textContent = L.toUpperCase();
   }
   /** Play the entrance on the example when a new group of words starts. */
@@ -443,19 +582,19 @@ export async function openFontStudio(opts = {}) {
     a.classList.add(`a-${kind}`);
   }
 
-  /* ---------- gestures: drag, pinch, twist, handles ---------- */
+  /* ---------- gestures: drag, pinch, twist and the handles of the plate ---------- */
   const stage = q("stage");
   const ptrs = new Map();
   let G = null;
   const guides = (v, h) => { q("gv").classList.toggle("on", v); q("gh").classList.toggle("on", h); };
+  const tip = (t) => { q("hint").textContent = t; q("hint").classList.toggle("gone", !t); };
   function centre() {
-    const r = q("sel").getBoundingClientRect();
+    const r = selEl().getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }
   function startGesture(handle) {
-    const st = s();
-    const p = [...ptrs.values()];
-    G = { handle, x: st.positionX ?? 0.5, y: st.positionY, size: st.sizePx, rot: st.fx.rotate, p0: p.map((x) => ({ ...x })), c: centre() };
+    const p = [...ptrs.values()], pv = posView();
+    G = { handle, x: pv.x, y: pv.y, size: view().sizePx, fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
     if (p.length === 2) {
       G.d = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) || 1;
       G.a = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x);
@@ -466,45 +605,55 @@ export async function openFontStudio(opts = {}) {
   }
   function moveGesture() {
     if (!G) return;
-    const st = s(), p = [...ptrs.values()], r = stage.getBoundingClientRect();
+    const p = [...ptrs.values()], r = stage.getBoundingClientRect(), f = fx();
+    const dx = p[0].x - G.p0[0].x, dy = p[0].y - G.p0[0].y;
     if (p.length >= 2 && G.p0.length >= 2) {
       const d = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y);
       const a = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x);
-      st.sizePx = Math.round(clamp(G.size * (d / G.d), 36, 140));
-      st.fx.rotate = snapAngle(G.rot + ((a - G.a) * 180) / Math.PI);
+      setSize(G.size * (d / G.d));
+      f.rotate = snapAngle(G.fx.rotate + ((a - G.a) * 180) / Math.PI);
+      tip(`${handleLabel("size", f, view().sizePx)} · ${handleLabel("rot", f)}`);
     } else if (G.handle === "size") {
-      const d = Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y);
-      st.sizePx = Math.round(clamp(G.size * (d / G.d), 36, 140));
+      setSize(G.size * (Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) / G.d));
+      tip(handleLabel("size", f, view().sizePx));
     } else if (G.handle === "rot") {
       const a = Math.atan2(p[0].y - G.c.y, p[0].x - G.c.x);
-      st.fx.rotate = snapAngle(G.rot + ((a - G.a) * 180) / Math.PI);
+      f.rotate = snapAngle(G.fx.rotate + ((a - G.a) * 180) / Math.PI);
+      tip(handleLabel("rot", f));
+    } else if (G.handle) {
+      if (G.handle === "skew" && !G.axis) { G.axis = skewAxis(dx, dy); if (!G.axis) return; }
+      Object.assign(f, dragHandle(G.handle, G.fx, dx, dy, G.axis));
+      tip(handleLabel(G.handle, { ...TF_NEUTRAL, ...f }));
     } else if (p.length === 1) {
-      let x = clamp(G.x + (p[0].x - G.p0[0].x) / r.width, 0.1, 0.9);
-      let y = clamp(G.y + (p[0].y - G.p0[0].y) / r.height, 0.1, 0.95);
+      // A tap only chooses the layer: the text moves once the finger has really moved.
+      if (!G.moved && Math.hypot(dx, dy) < 5) return;
+      G.moved = true;
+      let x = clamp(G.x + dx / r.width, 0.1, 0.9);
+      let y = clamp(G.y + dy / r.height, 0.1, 0.95);
       const sv = Math.abs(x - 0.5) < 0.025;
       if (sv) x = 0.5;
       const sy = SNAP_Y.find((v) => Math.abs(y - v) < 0.015);
       if (sy !== undefined) y = sy;
-      if ((sv && st.positionX !== 0.5) || (sy !== undefined && st.positionY !== sy)) tg?.HapticFeedback?.selectionChanged?.();
+      const o = isTr() ? trFree() : s();
+      if ((sv && o.positionX !== 0.5) || (sy !== undefined && o.positionY !== sy)) tg?.HapticFeedback?.selectionChanged?.();
       guides(sv, sy !== undefined);
       if (sy !== undefined) q("gh").style.top = `${sy * 100}%`;
-      st.positionX = Math.round(x * 1000) / 1000;
-      st.positionY = Math.round(y * 1000) / 1000;
+      o.positionX = r3(x);
+      o.positionY = r3(y);
     }
+    G.moved = true;
     draw();
   }
-  function snapAngle(v) {
-    const a = clamp(Math.round(v), -45, 45);
-    return Math.abs(a) < 3 ? 0 : a;
-  }
   stage.addEventListener("pointerdown", (e) => {
-    const onText = e.target.closest("[data-fs=sel]");
-    if (!onText && ptrs.size === 0) return;
+    if (e.target.closest("[data-fs=modes]")) return;
+    const on = e.target.closest("[data-layer]");
+    if (!on && ptrs.size === 0) return;
     e.preventDefault();
     stage.setPointerCapture?.(e.pointerId);
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    q("hint").classList.add("gone");
-    q("sel").classList.add("on");
+    if (on && ptrs.size === 1 && on.dataset.layer !== V.layer) setLayer(on.dataset.layer);
+    tip("");
+    selEl().classList.add("on");
     startGesture(ptrs.size === 1 ? e.target.dataset.h || null : null);
   });
   stage.addEventListener("pointermove", (e) => {
@@ -515,44 +664,56 @@ export async function openFontStudio(opts = {}) {
   const up = (e) => {
     if (!ptrs.delete(e.pointerId)) return;
     if (ptrs.size) return startGesture(null);
+    const moved = G?.moved;
     G = null;
     guides(false, false);
-    q("sel").classList.remove("on");
+    tip("");
+    all(".fs-sel").forEach((el) => el.classList.remove("on"));
+    if (!moved) return;
     haptic("soft");
-    changed({ refill: true });
+    // Moving, resizing and bending keep the chosen ready look.
+    changed({ refill: true, look: false });
+    if (V.open === "layers") renderLayers();
+    fitStage();
   };
   stage.addEventListener("pointerup", up);
   stage.addEventListener("pointercancel", up);
   // Desktop: the wheel resizes.
   stage.addEventListener("wheel", (e) => {
-    if (!e.target.closest("[data-fs=sel]")) return;
+    const on = e.target.closest("[data-layer]");
+    if (!on) return;
     e.preventDefault();
-    s().sizePx = Math.round(clamp(s().sizePx - Math.sign(e.deltaY) * 2, 36, 140));
-    changed({ refill: true });
+    if (on.dataset.layer !== V.layer) setLayer(on.dataset.layer);
+    setSize(view().sizePx - Math.sign(e.deltaY) * 2);
+    changed({ refill: true, look: false });
   }, { passive: false });
 
-  /* ---------- Пресеты ---------- */
+  /* ---------- Пресеты: ready looks for the chosen layer ---------- */
   function looksIn(group) {
-    return S.cat.looks.filter((l) => (l.group || "base") === group && l.langs.includes(lang()));
+    return S.cat.looks.filter((l) => (l.group || "base") === group && l.langs.includes(layerLang()));
   }
+  const lookIdNow = () => (isTr() ? s().translation.styleId : s().styleId);
   function renderCards() {
-    if (!V.group || !looksIn(V.group).length) V.group = lookOf(s().styleId)?.group || "base";
+    if (!V.group || !looksIn(V.group).length) V.group = lookOf(lookIdNow())?.group || "base";
+    q("langRow").classList.toggle("hidden", isTr());
     q("langSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.l === lang()));
+    q("presetNote").textContent = isTr()
+      ? "Стиль берёт только строка перевода. Её размер и место в кадре остаются вашими."
+      : "Стиль берёт только основной текст. Размер и место в кадре остаются вашими. Для перевода нажмите на него в кадре и выберите его стиль.";
     q("groups").innerHTML = LOOK_GROUPS.map(([g, t]) => {
       const n = looksIn(g).length;
       return n ? `<button type="button" class="${V.group === g ? "on" : ""}" data-g="${g}">${t} <small>${n}</small></button>` : "";
     }).join("");
     q("groups").querySelectorAll("button").forEach((b) => (b.onclick = () => { V.group = b.dataset.g; renderCards(); q("cards").scrollLeft = 0; }));
-    const list = looksIn(V.group), L = lang(), T = trLang();
-    q("cards").innerHTML = list.map((it) => `<button type="button" class="fs-card${s().styleId === it.id ? " on" : ""}" data-id="${esc(it.id)}">
-        <span class="fs-cprev"><span class="fs-cm"></span><span class="fs-ct"></span></span><b>${esc(it.title)}</b></button>`).join("");
+    const list = looksIn(V.group), L = layerLang(), cur = lookIdNow();
+    q("cards").innerHTML = list.map((it) => `<button type="button" class="fs-card${cur === it.id ? " on" : ""}" data-id="${esc(it.id)}">
+        <span class="fs-cprev"><span class="fs-cm"></span></span><b>${esc(it.title)}</b></button>`).join("");
     q("cards").querySelectorAll(".fs-card").forEach((el, i) => {
-      const st = lookStyle(list[i], L, s());
-      paint(el.querySelector(".fs-cm"), el.querySelector(".fs-ct"), st, 0.24, CARD_TEXT[L], CARD_TR[T], L, T, 0);
+      const full = lookStyle(list[i], L, s());
+      paint(el.querySelector(".fs-cm"), null, full, 0.24, CARD_TEXT[L], "", L, L, isTr() ? -1 : 0);
       el.onclick = () => {
-        const keep = s();
-        S.style = lookStyle(list[i], L, keep);
-        S.style.anim = keep.anim || "none";
+        // Only the chosen layer takes the look; its size, its place and the other layer stay.
+        S.style = applyLookToLayer(s(), full, V.layer, { trSize: view().sizePx, fontOk: has(fontOf(full.font), SCRIPT[L]) });
         tg?.HapticFeedback?.selectionChanged?.();
         saved();
         fillPanes();
@@ -563,6 +724,22 @@ export async function openFontStudio(opts = {}) {
     });
     const sel = q("cards").querySelector(".fs-card.on");
     if (sel) q("cards").scrollLeft = sel.offsetLeft - (q("cards").clientWidth - sel.offsetWidth) / 2;
+  }
+
+  /* ---------- Слои ---------- */
+  function renderLayers() {
+    const st = s(), T = trLang();
+    const rows = [["main", st, lang()], ["tr", trLayer(st, T), T]];
+    q("layList").innerHTML = rows.map(([id, l, L]) => `<button type="button" class="fs-lay${V.layer === id ? " on" : ""}" data-lay="${id}">
+        <span class="fs-cprev"><span class="fs-cm"></span></span>
+        <span class="fs-myname"><b>${LAYERS[id]}</b><small>${esc(fontOf(l.font).label)} · размер ${l.sizePx}${id === "tr" && !V.showTr ? " · скрыт в примере" : ""}</small></span>
+        <i>${V.layer === id ? "настраивается" : "выбрать"}</i></button>`).join("");
+    q("layList").querySelectorAll("[data-lay]").forEach((el, i) => {
+      const [id, , L] = rows[i];
+      const asMain = id === "main" ? st : { ...st, ...trLayer(st, T), uppercase: st.translation.uppercase };
+      paint(el.querySelector(".fs-cm"), null, asMain, 0.2, CARD_TEXT[L], "", L, L, -1);
+      el.onclick = () => { setLayer(id, { quiet: true }); renderLayers(); };
+    });
   }
 
   /* ---------- ⭐ Мои ---------- */
@@ -603,7 +780,7 @@ export async function openFontStudio(opts = {}) {
           renderMy(); head();
           return;
         }
-        // pick it: it becomes the look of every new video, and can be changed right here
+        // pick it: it becomes the look of every new video (both layers and their places), and can be changed right here
         S.style = { ...fillStyle(m.style), styleId: `my:${m.id}` };
         tg?.HapticFeedback?.selectionChanged?.();
         saved();
@@ -624,28 +801,78 @@ export async function openFontStudio(opts = {}) {
     });
   }
 
-  /* ---------- controls of the tabs ---------- */
-  const R = (key) => root.querySelector(`[data-r="${key}"]`);
+  /* ---------- the photo behind the example: from «Мои фото» ---------- */
+  const picOf = (p) => (p.type === "image" ? p.thumb || p.url : p.thumb);
+  function setBg(p, remember = true) {
+    V.bg = p || null;
+    const img = q("bg");
+    img.classList.toggle("hidden", !p);
+    root.classList.toggle("has-bg", Boolean(p));
+    if (p) img.src = p.type === "image" ? p.url : p.thumb;
+    else img.removeAttribute("src");
+    if (remember) store.set("bg", p ? p.id || "" : "none");
+    q("bgBtn").classList.toggle("on", Boolean(p));
+  }
+  /** By default the newest of the user's own photos lies behind the text (the last choice is remembered). */
+  async function loadBg() {
+    try { V.photos = ((await S.api("/photos")).photos || []).filter((p) => picOf(p)).slice(0, 30); } catch { V.photos = []; }
+    if (!root) return;
+    const want = store.get("bg", "");
+    if (want !== "none") setBg(V.photos.find((p) => p.id === want) || V.photos[0] || null, false);
+    if (V.open === "bg") renderBg();
+  }
+  function renderBg() {
+    const box = q("bgList");
+    box.innerHTML = `<button type="button" class="fs-bgi none${V.bg ? "" : " on"}" data-bg="">Без фото</button>
+      <label class="fs-bgi add"><input type="file" accept="image/*" data-fs="bgFile" />＋<small>С телефона</small></label>`
+      + V.photos.map((p, i) => `<button type="button" class="fs-bgi${V.bg === p ? " on" : ""}" data-bg="${i}"><img loading="lazy" alt="" src="${esc(picOf(p))}" /></button>`).join("");
+    q("bgNote").textContent = V.photos.length
+      ? "Здесь ваши «Мои фото». Фон нужен только для примера: так видно, как текст ляжет на ваши кадры. В ролик он не попадает."
+      : "В «Моих фото» пока пусто. Добавьте фото с телефона: оно сохранится в «Мои фото» и ляжет под пример. В ролик фон не попадает.";
+    box.querySelectorAll("[data-bg]").forEach((b) => (b.onclick = () => { setBg(b.dataset.bg === "" ? null : V.photos[Number(b.dataset.bg)]); haptic(); renderBg(); }));
+    q("bgFile").onchange = (e) => { const f = e.target.files?.[0]; if (f) addBg(f); };
+  }
+  /** A photo from the phone: shown at once, and kept in «Мои фото» for the next time. */
+  async function addBg(file) {
+    const p = { type: "image", url: URL.createObjectURL(file), thumb: null };
+    V.photos.unshift(p);
+    setBg(p, false);
+    renderBg();
+    try {
+      const r = await S.api("/photos", { method: "POST", body: JSON.stringify({ size: file.size, type: "image", name: file.name }) });
+      const put = await fetch(r.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+      if (!put.ok) throw new Error(`загрузка не удалась (${put.status})`);
+      await S.api(`/photos/${r.id}/done`, { method: "POST" });
+      p.id = r.id;
+      if (V.bg === p) store.set("bg", r.id);
+    } catch (e) {
+      // The photo still lies behind the example now; it just was not kept.
+      if (root) q("bgNote").textContent = `Фото показано, но в «Мои фото» не сохранилось: ${e.message}`;
+    }
+  }
+
+  /* ---------- controls of the panels (they work on the chosen layer) ---------- */
   const show = (key, v) => { const b = root.querySelector(`[data-val="${key}"]`); if (b) b.textContent = v; };
-  const unitOf = (key) => [...TF, ...FX].find((x) => key.endsWith(`.${x[0]}`))?.[5] ?? "";
-  /** Where each slider's value lives. */
-  const target = {
-    m: () => s(), fx: () => s().fx, tf: () => s().fx, pos: () => s(), t: () => s().translation,
-    bx: () => s().fx, tfx: () => s().translation.fx, tbx: () => s().translation.fx,
+  /** Where each control's value is kept: L and fx belong to the chosen layer, m to the whole style. */
+  const target = { L: () => raw(), m: () => s(), fx: () => fx(), tf: () => fx() };
+  const readVal = (g, k) => {
+    if (g === "pos") return k === "positionX" ? posView().x : posView().y;
+    if (g === "L") return view()[k];
+    const v = target[g]()[k];
+    return v === undefined ? (g === "tf" ? TF_NEUTRAL[k] : 0) : v;
   };
+  const labelOf = (g, k, v) => (g === "pos" || k === "boxOpacity" ? `${Math.round(v * 100)}%` : `${v}${UNITS[k] ?? ""}`);
   function fillPanes() {
-    const st = s(), t = st.translation, tl = trLayer(st, trLang());
+    const st = s(), v = view(), f = fx(), tr = isTr();
+    const size = root.querySelector('[data-r="L.sizePx"]');
+    size.min = tr ? 24 : 36;
     all("[data-r]").forEach((inp) => {
       const [g, k] = inp.dataset.r.split(".");
-      let v = target[g]()[k];
-      if (g === "t" && k === "outlinePx") v = tl.outlinePx;
-      if (v === undefined) v = g === "pos" ? 0.5 : g === "tf" ? (k.startsWith("scale") ? 100 : 0) : 0;
-      inp.value = v;
-      const label = g === "pos" ? `${Math.round(v * 100)}%` : g === "fx" && k === "boxOpacity" ? `${Math.round(v * 100)}%`
-        : g === "t" && k === "sizePx" && !v ? `авто (${tl.sizePx})` : `${v}${unitOf(inp.dataset.r)}`;
-      show(inp.dataset.r, label);
+      const val = readVal(g, k);
+      inp.value = val;
+      show(inp.dataset.r, labelOf(g, k, val));
     });
-    const colours = { "m.color": st.color, "m.activeWordColor": st.activeWordColor, "m.outlineColor": st.outlineColor, "fx.boxColor": st.fx.boxColor, "tfx.boxColor": t.fx.boxColor, "t.color": t.color, "t.outlineColor": tl.outlineColor };
+    const colours = { "L.color": v.color, "L.outlineColor": v.outlineColor, "m.activeWordColor": st.activeWordColor, "fx.boxColor": f.boxColor };
     for (const [key, c] of Object.entries(colours)) {
       const sw = root.querySelector(`[data-sw="${key}"]`);
       sw.querySelectorAll("[data-c]").forEach((b) => b.classList.toggle("on", b.dataset.c.toUpperCase() === c.toUpperCase()));
@@ -654,43 +881,61 @@ export async function openFontStudio(opts = {}) {
       own.parentElement.classList.toggle("on", !SWATCHES.some((x) => x.toUpperCase() === c.toUpperCase()));
       own.parentElement.style.setProperty("--c", c);
     }
-    const toggles = { "m.uppercase": st.uppercase, "m.shadow": st.shadow, "m.popActiveWord": st.popActiveWord, "t.uppercase": t.uppercase, "v.showTr": V.showTr, "bx.box": st.fx.box, "tbx.box": t.fx.box };
-    for (const [key, v] of Object.entries(toggles)) root.querySelector(`[data-t="${key}"]`).checked = Boolean(v);
-    q("boxOpts").classList.toggle("hidden", !st.fx.box);
-    q("trBoxOpts").classList.toggle("hidden", !t.fx.box);
+    const toggles = { "L.uppercase": raw().uppercase, "m.shadow": st.shadow, "m.popActiveWord": st.popActiveWord, "v.showTr": V.showTr, "fx.box": f.box };
+    for (const [key, on] of Object.entries(toggles)) root.querySelector(`[data-t="${key}"]`).checked = Boolean(on);
+    q("activeBox").classList.toggle("hidden", tr);
+    q("shadowBox").classList.toggle("hidden", tr);
+    q("boxOpts").classList.toggle("hidden", !f.box);
+    q("outlineNote").classList.toggle("hidden", !f.box);
+    all("[data-lt]").forEach((b) => b.classList.toggle("on", b.dataset.lt === V.lookTab));
+    all("[data-look]").forEach((p) => p.classList.toggle("hidden", p.dataset.look !== V.lookTab));
+    all("[data-op]").forEach((b) => {
+      const p = OUTLINE_PRESETS.find((x) => x.id === b.dataset.op);
+      b.classList.toggle("on", !f.box && v.outlineColor.toUpperCase() === p.color && v.outlinePx === p.px && f.shadowBlur === p.blur);
+    });
+    const tfId = transformIdOf(f);
+    all("[data-tp]").forEach((b) => b.classList.toggle("on", b.dataset.tp === tfId));
     all("[data-a]").forEach((b) => b.classList.toggle("on", b.dataset.a === (st.anim || "none")));
     renderFonts();
-    q("arBox").classList.toggle("hidden", has(fontOf(st.font), "ar"));
-    fontSelect(q("arFont"), st.arabicFont, "ar", false);
-    fontSelect(q("trFont"), t.font, SCRIPT[trLang()], true);
-    q("trPlace").value = t.place;
-    q("trLangSeg").innerHTML = Object.entries(LANG_NAMES).filter(([k]) => k !== lang()).map(([k, v]) => `<button type="button" data-tl="${k}" class="${k === trLang() ? "on" : ""}">${v}</button>`).join("");
-    q("trLangSeg").querySelectorAll("button").forEach((b) => (b.onclick = () => { V.trLang = b.dataset.tl; fillPanes(); draw(); }));
+    q("arBox").classList.toggle("hidden", tr || has(fontOf(st.font), "ar"));
+    fontSelect(q("arFont"), st.arabicFont, "ar");
+    q("trPlace").value = st.translation.place;
+    q("trLangSeg").innerHTML = Object.entries(LANG_NAMES).filter(([k]) => k !== lang()).map(([k, t]) => `<button type="button" data-tl="${k}" class="${k === trLang() ? "on" : ""}">${t}</button>`).join("");
+    q("trLangSeg").querySelectorAll("button").forEach((b) => (b.onclick = () => { V.trLang = b.dataset.tl; fillPanes(); draw(); if (V.open === "presets") renderCards(); }));
+    renderLayers();
   }
   function renderFonts() {
-    const st = s(), sc = SCRIPT[lang()];
+    const tr = isTr(), sc = SCRIPT[layerLang()], cur = raw().font;
     const good = S.cat.fonts.filter((f) => has(f, sc));
     const sample = { cyr: "Аа", lat: "Aa", ar: "بسم" }[sc];
-    q("fonts").innerHTML = good.map((f) => `<button type="button" class="${f.id === st.font ? "on" : ""}" data-font="${esc(f.id)}">
+    q("fonts").innerHTML = (tr ? `<button type="button" class="${cur === "auto" ? "on" : ""}" data-font="auto"><span>✦</span><b>Сам подберу</b><small>Под основной текст</small></button>` : "")
+      + good.map((f) => `<button type="button" class="${f.id === cur ? "on" : ""}" data-font="${esc(f.id)}">
       <span style="font-family:'${esc(f.family)}',sans-serif;font-weight:${f.weight}">${sample}</span><b>${esc(f.label)}</b><small>${esc(f.note)}</small></button>`).join("");
-    q("fonts").querySelectorAll("button").forEach((b) => (b.onclick = () => { s().font = b.dataset.font; haptic(); changed({ refill: true }); }));
+    q("fonts").querySelectorAll("button").forEach((b) => (b.onclick = () => { raw().font = b.dataset.font; haptic(); changed({ refill: true }); }));
   }
-  function fontSelect(sel, current, script, withAuto) {
+  function fontSelect(sel, current, script) {
     const good = S.cat.fonts.filter((f) => has(f, script));
-    const opt = (f) => `<option value="${esc(f.id)}"${f.id === current ? " selected" : ""}>${esc(f.label)}</option>`;
-    sel.innerHTML = (withAuto ? `<option value="auto"${current === "auto" ? " selected" : ""}>Сам подберу</option>` : "") + good.map(opt).join("");
+    sel.innerHTML = good.map((f) => `<option value="${esc(f.id)}"${f.id === current ? " selected" : ""}>${esc(f.label)}</option>`).join("");
     if (![...sel.options].some((o) => o.value === current)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(current)}" selected>${esc(fontOf(current).label)}</option>`);
   }
 
   all("[data-r]").forEach((inp) => inp.addEventListener("input", () => {
     const [g, k] = inp.dataset.r.split(".");
-    target[g]()[k] = Number(inp.value);
     const v = Number(inp.value);
-    show(inp.dataset.r, g === "pos" || k === "boxOpacity" ? `${Math.round(v * 100)}%` : `${v}${unitOf(inp.dataset.r)}`);
-    if (!s().styleId.startsWith("my:")) s().styleId = "";
+    if (g === "pos") (isTr() ? trFree() : s())[k] = v;
+    else if (g === "L" && k === "sizePx") setSize(v);
+    else target[g]()[k] = v;
+    show(inp.dataset.r, labelOf(g, k, v));
+    // Size, shape and place keep the chosen ready look; the look of the letters does not.
+    const geometry = g === "pos" || g === "tf" || k === "sizePx";
+    if (!geometry) {
+      if (isTr()) s().translation.styleId = "";
+      else if (!s().styleId.startsWith("my:")) s().styleId = "";
+    }
     saved();
     draw();
     head();
+    if (g === "tf") { const id = transformIdOf(fx()); all("[data-tp]").forEach((b) => b.classList.toggle("on", b.dataset.tp === id)); }
   }));
   all("[data-sw]").forEach((sw) => {
     const [g, k] = sw.dataset.sw.split(".");
@@ -700,24 +945,42 @@ export async function openFontStudio(opts = {}) {
   });
   all("[data-t]").forEach((inp) => inp.addEventListener("change", () => {
     const [g, k] = inp.dataset.t.split(".");
-    if (g === "v") { V.showTr = inp.checked; store.set("showTr", inp.checked ? "1" : "0"); draw(); return; }
+    if (g === "v") {
+      V.showTr = inp.checked;
+      store.set("showTr", inp.checked ? "1" : "0");
+      if (!inp.checked && isTr()) return setLayer("main");
+      draw();
+      renderLayers();
+      return;
+    }
     target[g]()[k] = inp.checked;
-    changed({ refill: g === "bx" || g === "tbx" });
+    changed({ refill: k === "box" });
   }));
-  all("[data-a]").forEach((b) => (b.onclick = () => { s().anim = b.dataset.a; haptic(); changed({ refill: true }); playAnim(); }));
-  q("arFont").onchange = () => { s().arabicFont = q("arFont").value; changed(); };
-  q("trFont").onchange = () => { s().translation.font = q("trFont").value; changed({ refill: true }); };
-  q("trPlace").onchange = () => { s().translation.place = q("trPlace").value; if (!V.showTr) { V.showTr = true; store.set("showTr", "1"); } changed({ refill: true }); };
-  q("tfReset").onclick = () => {
-    for (const k of TF_KEYS) s().fx[k] = k.startsWith("scale") ? 100 : 0;
-    s().positionX = 0.5;
-    haptic("medium");
+  all("[data-lt]").forEach((b) => (b.onclick = () => { V.lookTab = b.dataset.lt; fillPanes(); fitStage(); }));
+  all("[data-op]").forEach((b) => (b.onclick = () => {
+    const p = OUTLINE_PRESETS.find((x) => x.id === b.dataset.op);
+    Object.assign(raw(), { outlineColor: p.color, outlinePx: p.px });
+    Object.assign(fx(), { shadowBlur: p.blur, box: false });
+    haptic();
     changed({ refill: true });
+  }));
+  all("[data-tp]").forEach((b) => {
+    const p = TRANSFORM_PRESETS.find((x) => x.id === b.dataset.tp);
+    b.querySelector("b").style.transform = lineTransform(transformOf(p), 0.12);
+    b.onclick = () => { Object.assign(fx(), transformOf(p)); haptic(); changed({ refill: true, look: false }); fitStage(); };
+  });
+  all("[data-a]").forEach((b) => (b.onclick = () => { s().anim = b.dataset.a; haptic(); changed({ refill: true, look: false }); playAnim(); }));
+  q("arFont").onchange = () => { s().arabicFont = q("arFont").value; changed(); };
+  q("trPlace").onchange = () => {
+    const t = s().translation, place = q("trPlace").value;
+    if (place === "free") trFree(); else t.place = place;
+    if (!V.showTr) { V.showTr = true; store.set("showTr", "1"); }
+    changed({ refill: true, look: false });
   };
+  q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); haptic("medium"); changed({ refill: true, look: false }); };
   q("fxReset").onclick = () => {
-    const look = lookOf(s().styleId);
-    const from = look ? lookStyle(look, lang(), s()).fx : S.cat.base.fx;
-    for (const [k] of FX) s().fx[k] = from[k];
+    Object.assign(fx(), { shadowX: 0, shadowY: 0, shadowBlur: 0, glow: 0 });
+    if (!isTr()) s().shadow = false;
     haptic("medium");
     changed({ refill: true });
   };
@@ -725,12 +988,15 @@ export async function openFontStudio(opts = {}) {
   /* ---------- start ---------- */
   if (s().positionX === undefined) s().positionX = 0.5;
   if (!s().anim) s().anim = "none";
+  for (const f of [s().fx, s().translation.fx]) for (const k of TF_KEYS) if (f[k] === undefined) f[k] = TF_NEUTRAL[k];
   fillPanes();
+  modes();
   // Ready styles open first, so they are easy to find; the cross or the same dock button hides the panel.
   showTab(store.get("seen", "") ? V.tab : "presets");
   store.set("seen", "1");
   head();
-  setTimeout(() => root && q("hint").classList.add("gone"), 5000);
+  loadBg();
+  setTimeout(() => root && !G && tip(""), 5000);
   // The frame takes the room left between the tools and the panel, whatever the screen.
   const ro = window.ResizeObserver ? new ResizeObserver(() => layout()) : null;
   if (ro) ro.observe(q("wrap")); else addEventListener("resize", layout);

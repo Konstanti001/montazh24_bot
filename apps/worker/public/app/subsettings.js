@@ -10,7 +10,7 @@ export const LANG_NAMES = { ru: "Русский", en: "English", ar: "العرب
 export const SCRIPT = { ru: "cyr", en: "lat", ar: "ar" };
 export const GROUPS = [["my", "⭐ Мои"], ["base", "Базовые"], ["known", "Известные"], ["color", "Цветные"]];
 export const MAIN_PLACES = [["0.22", "Вверху"], ["0.5", "По центру"], ["0.72", "Ниже центра"], ["0.86", "Внизу"]];
-export const TR_PLACES = [["below", "Под основным текстом"], ["above", "Над основным текстом"], ["top", "Вверху кадра"], ["center", "По центру кадра"], ["bottom", "Внизу кадра"]];
+export const TR_PLACES = [["below", "Под основным текстом"], ["above", "Над основным текстом"], ["top", "Вверху кадра"], ["center", "По центру кадра"], ["bottom", "Внизу кадра"], ["free", "Своё место (как в редакторе)"]];
 export const TR_PLACE_Y = { top: 0.22, center: 0.5, bottom: 0.86 };
 const AR = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/;
 const CYR = /[Ѐ-ӿ]/;
@@ -49,7 +49,8 @@ export function lookStyle(look, lang, keep) {
     ...base, ...L, font, styleId: look.id, mainLang: lang,
     positionY: keep?.positionY ?? base.positionY, positionX: keep?.positionX ?? base.positionX ?? 0.5,
     fx: { ...base.fx, ...L.fx },
-    translation: { ...base.translation, ...L.translation, fx: { ...base.fx, ...(L.translation?.fx || {}) }, place: keep?.translation?.place ?? base.translation.place },
+    translation: { ...base.translation, ...L.translation, fx: { ...base.fx, ...(L.translation?.fx || {}) }, place: keep?.translation?.place ?? base.translation.place,
+      positionX: keep?.translation?.positionX ?? base.translation.positionX, positionY: keep?.translation?.positionY ?? base.translation.positionY },
   };
 }
 

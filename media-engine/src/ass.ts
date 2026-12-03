@@ -181,7 +181,11 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
   const trH = Math.round(tr.sizePx * 1.5 * trLines + (tr.fx.box ? tr.sizePx * 0.4 : 0));
   const mainH = Math.round(s.sizePx * 1.3 * mainLines + (main.fx.box ? s.sizePx * 0.4 : 0));
   const subMarginV = translation && place === "below" ? marginV + trH : marginV;
-  const trMarginV = place === "below" ? marginV : place === "above" ? marginV + mainH : Math.round((1 - TRANSLATION_PLACE_Y[place]) * H);
+  const trMarginV = place === "below" ? marginV : place === "above" ? marginV + mainH : Math.round((1 - (place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place])) * H);
+  // A free translation is a layer of its own: its middle across the frame is its own too.
+  const trCx = place === "free" ? Math.round(t.positionX * W) : cx;
+  const trHalf = Math.max(160, Math.min(trCx, W - trCx) - 80);
+  const trMl = place === "free" ? Math.max(0, trCx - trHalf) : ml, trMr = place === "free" ? Math.max(0, W - trCx - trHalf) : mr;
 
   const head = [
     "[Script Info]",
@@ -196,7 +200,7 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
     // active word splits an Arabic line into runs that libass lays out in the wrong order.
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
     styleLine("Sub", main, 2, subMarginV, active, ml, mr),
-    styleLine("Tr", tr, 2, trMarginV, active, ml, mr),
+    styleLine("Tr", tr, 2, trMarginV, active, trMl, trMr),
     styleLine("Title", title, 8, 260, active),
     "",
     "[Events]",
@@ -207,7 +211,7 @@ export function buildAss(words: Word[], b: Brandbook, translation?: { to: string
   /** A line on layer 1, with its glow copy on layer 0 when the layer glows. */
   const push = (start: number, end: number, style: string, l: Layer, text: (after: string) => string, extra = "", enter = false) => {
     const glow = glowTags(l);
-    const org = { x: cx, y: H - (style === "Sub" ? subMarginV : trMarginV) - l.sizePx * 0.5 };
+    const org = style === "Sub" ? { x: cx, y: H - subMarginV - l.sizePx * 0.5 } : { x: trCx, y: H - trMarginV - l.sizePx * 0.5 };
     const base0 = fxTags(l, org);
     const fx = base0 + (enter ? animTags(s.anim, l) : "");
     // The glow copy keeps its own blur: a blurring entrance only fades it in.
