@@ -93,15 +93,25 @@ export const AudioSchema = z.object({
     .default({ trackId: "none", mode: "ducking", levelLufs: -26, startSec: 0, endSec: 0 }),
 });
 
+/** The user's logo over the video. Also the saved «Настройки → Логотип» (users.logo_prefs). */
+export const LogoSchema = z.object({
+  enabled: z.boolean().default(false),
+  corner: z.enum(["topLeft", "topRight", "bottomLeft", "bottomRight"]).default("topRight"),
+  opacity: z.number().min(0.1).max(1).default(0.85),
+  widthPx: z.number().int().min(60).max(400).default(180),
+});
+export type LogoPrefs = z.infer<typeof LogoSchema>;
+
+/** Saved logo settings; anything broken or missing falls back to «off, top right». `strict` throws instead. */
+export function parseLogoPrefs(raw: unknown, strict = false): LogoPrefs {
+  const r = LogoSchema.safeParse(raw ?? {});
+  if (r.success) return r.data;
+  if (strict) throw new BrandbookError(r.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+  return LogoSchema.parse({});
+}
+
 export const OverlaySchema = z.object({
-  logo: z
-    .object({
-      enabled: z.boolean().default(false),
-      corner: z.enum(["topLeft", "topRight", "bottomLeft", "bottomRight"]).default("topRight"),
-      opacity: z.number().min(0.1).max(1).default(0.85),
-      widthPx: z.number().int().min(60).max(400).default(180),
-    })
-    .default({ enabled: false, corner: "topRight", opacity: 0.85, widthPx: 180 }),
+  logo: LogoSchema.default({ enabled: false, corner: "topRight", opacity: 0.85, widthPx: 180 }),
   titleCard: z
     .object({
       text: z.string().max(80).default(""),

@@ -1,6 +1,7 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { initSubStyle, onSubStyle, openSubSettings, subStyleName } from "../subsettings.js";
+import { logoSummary, openLogoSettings } from "../logosettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -193,7 +194,7 @@ async function go() {
       ranges: ranges(), translation: $("translation").value, basmala: $("basmala").checked, reciter: $("reciter").value,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       visuals: { stock: $("stock").checked && S.cfg.stock, themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, transition: $("transition").value, shotSec: Number($("shot").value) },
-      color: $("color").value, titleText: $("titleText").value, useLogo: $("useLogo").checked, lookId: $("look").value || undefined,
+      color: $("color").value, titleText: $("titleText").value, lookId: $("look").value || undefined,
       subtitles: { enabled: $("subsOn").checked, positionY: Number($("subPlace").value) },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
@@ -290,3 +291,11 @@ async function init() {
 }
 
 init();
+
+// The logo is set once in «Настройки → Логотип» (logosettings.js); here only its state and a way there.
+function initLogo() {
+  const show = (info) => { $("logoName").textContent = logoSummary(info); };
+  $("logoLink").onclick = () => openLogoSettings({ api, toast, onChange: show }).catch((e) => toast(e.message));
+  api("/logo").then(show).catch(() => { $("logoName").textContent = "Настраивается в «Настройки → Логотип»"; });
+}
+initLogo();

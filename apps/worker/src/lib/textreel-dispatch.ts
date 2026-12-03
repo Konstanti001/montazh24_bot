@@ -1,3 +1,4 @@
+import { applyLogo } from "./logo.ts";
 import { musicKeyFor } from "./music.ts";
 import { getContainer } from "@cloudflare/containers";
 import { estimateSeconds, quranEstimateSec, parseBrandbook, parseTextReelSpec, type TextReelMedia, type TextReelRequest } from "@montazher/shared";
@@ -28,8 +29,8 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
   }
   const musicKey = await musicKeyFor(env, job.user_id, brandbook.audio.music);
   const hasMusic = musicKey ? Boolean(await env.BUCKET.head(musicKey)) : false;
-  const logoKey = keys.logo(job.user_id);
-  const hasLogo = brandbook.overlay.logo.enabled ? Boolean(await env.BUCKET.head(logoKey)) : false;
+  // The logo follows «Настройки → Логотип» as it is now, whatever the job was started with.
+  const logoUrl = await applyLogo(env, job.user_id, brandbook);
 
   const req: TextReelRequest = {
     jobId: job.id,
@@ -40,7 +41,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
     outputUploadUrl: await presign(env, job.output_key ?? keys.output(job.user_id, job.id), "PUT", 6 * 3600),
     sourceUploadUrl: spec.output === "reel" ? await presign(env, project.source_key, "PUT", 6 * 3600) : undefined,
     musicUrl: hasMusic ? await presign(env, musicKey!, "GET", 6 * 3600) : undefined,
-    logoUrl: hasLogo ? await presign(env, logoKey, "GET", 6 * 3600) : undefined,
+    logoUrl,
     callbackUrl: `${env.PUBLIC_URL}/internal/jobs/${job.id}/callback`,
     callbackToken: await callbackToken(env.INTERNAL_SECRET, job.id),
   };

@@ -9,6 +9,7 @@ import { createJob, QuotaError, SourceGoneError, stockKeys } from "../lib/jobs.t
 import { brandbookFromDescription } from "../lib/llm.ts";
 import { deleteTrack, finishUpload as finishMusicUpload, listMusic, MusicError, startUpload as startMusicUpload, useTrack } from "../lib/music.ts";
 import { deleteProject, getProject, listProjects, ProjectError, renameProject } from "../lib/projects.ts";
+import { deleteLogo, logoInfo, saveLogoPrefs } from "../lib/logo.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 import { textReelsEnabled } from "../lib/textreels.ts";
@@ -165,13 +166,30 @@ api.delete("/music/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+// «Настройки → Логотип»: one logo per user, uploaded once, switched on or off for every new video.
+api.get("/logo", async (c) => c.json(await logoInfo(c.env, c.get("user").id)));
 api.post("/logo", async (c) => c.json({ uploadUrl: await presign(c.env, keys.logo(c.get("user").id), "PUT", 600) }));
+api.put("/logo", async (c) => {
+  const user = c.get("user");
+  try {
+    const prefs = await saveLogoPrefs(c.env, user.id, await c.req.json().catch(() => null));
+    await logEvent(c.env, user.id, "logo_prefs", { detail: { enabled: prefs.enabled, corner: prefs.corner } });
+    return c.json(await logoInfo(c.env, user.id));
+  } catch (e) {
+    if (e instanceof BrandbookError) return c.json({ error: "bad_logo", detail: e.message.slice(0, 200) }, 400);
+    throw e;
+  }
+});
+api.delete("/logo", async (c) => {
+  await deleteLogo(c.env, c.get("user").id);
+  return c.json(await logoInfo(c.env, c.get("user").id));
+});
 
 /** Step 2: start the render with a preset, a saved brandbook, or a custom one. */
 api.post("/projects/:id/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
-    presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; useLogo?: boolean; format?: string; loop?: boolean; rerender?: boolean;
+    presetId?: string; brandbookId?: string; brandbook?: unknown; titleText?: string; format?: string; loop?: boolean; rerender?: boolean;
     myMusic?: { trackId?: string; startSec?: number; endSec?: number } | null; cleanVoice?: boolean;
     extras?: { emoji?: boolean; sfx?: boolean; broll?: boolean; brollSource?: string };
     speech?: { language?: string; translate?: boolean; translateTo?: string; voice?: string };
@@ -212,7 +230,7 @@ api.post("/projects/:id/render", async (c) => {
   b = patchBrandbook(b, {
     ...(body.format ? { format: body.format } : {}),
     ...(body.loop !== undefined ? { loop: Boolean(body.loop) } : {}),
-    overlay: { titleCard: { text: (body.titleText ?? "").slice(0, 80) }, logo: { enabled: Boolean(body.useLogo) } },
+    overlay: { titleCard: { text: (body.titleText ?? "").slice(0, 80) } }, // the logo comes from «Настройки → Логотип»
     audio: {
       cleanVoice: Boolean(body.cleanVoice),
       // Music off: a style that came from an older video must not bring its track back.

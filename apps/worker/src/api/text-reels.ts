@@ -224,7 +224,7 @@ textReels.delete("/media/:id", async (c) => {
 textReels.post("/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
-    projectId?: string; title?: string; spec?: unknown; presetId?: string; format?: string; titleText?: string; useLogo?: boolean;
+    projectId?: string; title?: string; spec?: unknown; presetId?: string; format?: string; titleText?: string;
     subtitles?: { enabled?: boolean; positionY?: number; sizePx?: number };
     music?: { on?: boolean; trackId?: string; startSec?: number; endSec?: number; levelLufs?: number };
     motion?: boolean; emoji?: boolean; color?: string;
@@ -267,7 +267,7 @@ textReels.post("/render", async (c) => {
 
 /** The style of a text reel: a preset's subtitles, with what the page chose. No pause cutting, no camera zoom: the pictures move by themselves. */
 export function textBrandbook(body: {
-  presetId?: string; format?: string; titleText?: string; useLogo?: boolean;
+  presetId?: string; format?: string; titleText?: string;
   subtitles?: { enabled?: boolean; positionY?: number; sizePx?: number };
   music?: { on?: boolean; trackId?: string; startSec?: number; endSec?: number; levelLufs?: number }; motion?: boolean; emoji?: boolean; color?: string;
 }, spec: TextReelSpec, style?: TextStyle | null): Brandbook {
@@ -290,7 +290,7 @@ export function textBrandbook(body: {
       // Arabic has no capital letters, and uppercase Russian next to Arabic reads badly.
       ...(spec.language === "ar" ? { uppercase: false } : {}) },
     audio: { music, cleanVoice: false },
-    overlay: { titleCard: { text: String(body.titleText ?? "").slice(0, 80) }, logo: { enabled: Boolean(body.useLogo) } },
+    overlay: { titleCard: { text: String(body.titleText ?? "").slice(0, 80) } }, // the logo comes from «Настройки → Логотип»
     extras: { emoji: Boolean(body.emoji), sfx: false, broll: false },
     motion: { enabled: Boolean(body.motion) },
     look: { color: ["none", "warm", "cool", "cinema", "vivid", "bw", "vintage"].includes(String(body.color)) ? body.color : "none", background: "none", face: false, transitions: "none" },

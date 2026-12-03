@@ -90,7 +90,7 @@ quran.post("/render", async (c) => {
   const body = await c.req.json<{
     ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown;
     visuals?: { stock?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown };
-    format?: string; titleText?: string; useLogo?: boolean; color?: string; lookId?: unknown;
+    format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; positionY?: number };
   }>().catch(() => ({} as never));
   const ch = readChoice(body);
@@ -118,7 +118,7 @@ quran.post("/render", async (c) => {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
   }
   const style = await lookFor(c.env, user.id, body.lookId);
-  const brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: body.titleText, useLogo: body.useLogo, color: body.color, subtitles: body.subtitles }, spec, style), ch.translation);
+  const brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: body.titleText, color: body.color, subtitles: body.subtitles }, spec, style), ch.translation);
 
   const paidWith = await consumeRender(c.env, user.id);
   if (!paidWith) {
