@@ -121,3 +121,34 @@ test("a draft is saved without building, shows in «Мои проекты» and 
   assert.equal((await call("/text-reels/draft", OWNER, { form: "x" }, "PUT")).status, 400);
 });
 
+
+test("«Настройки → Голос» is saved per user, checked, and comes with the page settings", async () => {
+  const { call, db } = setup();
+  const empty = (await (await call("/text-reels/config", OWNER)).json()) as any;
+  assert.equal(empty.prefs.saved, false);
+  assert.equal(empty.prefs.voice, null);
+  assert.equal(empty.prefs.style, "calm");
+
+  const prefs = { voice: { provider: "openai", id: "marin" }, arabicVoice: { provider: "gemini", id: "Charon" }, style: "solemn", speed: 0.9, pauseSec: 0.6, elevenModel: "eleven_v3", previewText: "  Ассаляму алейкум  " };
+  const put = await call("/text-reels/voice-prefs", OWNER, prefs, "PUT");
+  assert.equal(put.status, 200);
+  const got = (await (await call("/text-reels/voice-prefs", OWNER)).json()) as any;
+  assert.equal(got.saved, true);
+  assert.deepEqual(got.voice, prefs.voice);
+  assert.equal(got.previewText, "Ассаляму алейкум");
+  assert.equal(((await (await call("/text-reels/config", OWNER)).json()) as any).prefs.speed, 0.9);
+
+  // Out of range or unknown values are refused, and nothing changes.
+  assert.equal((await call("/text-reels/voice-prefs", OWNER, { ...prefs, speed: 5 }, "PUT")).status, 400);
+  assert.equal((await call("/text-reels/voice-prefs", OWNER, { ...prefs, voice: { provider: "openai", id: "../x" } }, "PUT")).status, 400);
+  assert.equal(((await (await call("/text-reels/voice-prefs", OWNER)).json()) as any).speed, 0.9);
+
+  // Someone else's own voice cannot be picked; one's own can.
+  db.prepare(`INSERT INTO voices (id, user_id, name, kind, status, created_at, updated_at) VALUES ('v-user', ?, 'Чужой', 'quick', 'ready', 1, 1)`).run(USER);
+  db.prepare(`INSERT INTO voices (id, user_id, name, kind, status, created_at, updated_at) VALUES ('v-own', ?, 'Мой', 'quick', 'ready', 1, 1)`).run(OWNER);
+  assert.equal((await call("/text-reels/voice-prefs", OWNER, { ...prefs, voice: { provider: "own", id: "v-user" } }, "PUT")).status, 400);
+  assert.equal((await call("/text-reels/voice-prefs", OWNER, { ...prefs, voice: { provider: "own", id: "v-own" } }, "PUT")).status, 200);
+
+  // Other users keep their own (empty) settings.
+  assert.equal(((await (await setup({ TEXT_REELS: "all" }).call("/text-reels/voice-prefs", USER)).json()) as any).saved, false);
+});

@@ -5,6 +5,7 @@ paths:
   - "apps/worker/public/app/app.js"
   - "apps/worker/public/app/subsettings.js"
   - "apps/worker/public/app/fontstudio.js"
+  - "apps/worker/public/app/voicesettings.js"
   - "apps/worker/public/app/text/index.html"
   - "apps/worker/public/app/text/text.css"
 ---
@@ -44,6 +45,8 @@ paths:
 
 - 2026-12-02: нижняя вкладка «⚙️ Настройки» встала на место «Медиатеки» (`#vLibrary`): пункты
   «Шрифты и субтитры» (визуальный редактор) и «Моушн-дизайн» (пока «Скоро»), ниже «🎵 Моя музыка».
+- 2026-12-03: пункт «🎙 Голос» в «Настройках» (голоса и фраза для прослушивания настраиваются один раз);
+  для тех, кому ветка «Текст или аудио» закрыта, он стоит как «Скоро». Подробно в `text-reels.md`.
 
 ## Технически
 

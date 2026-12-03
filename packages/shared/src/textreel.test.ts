@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateSeconds, findAudioData, parseTextReelSpec, splitSentences, spreadWords, textPieces, ttsErrorText, ttsPiece, wordsFromAlignment } from "./textreel.ts";
+import { estimateSeconds, findAudioData, parseTextReelSpec, parseVoicePrefs, splitSentences, spreadWords, textPieces, ttsErrorText, ttsPiece, wordsFromAlignment } from "./textreel.ts";
 
 test("sentences are split and long ones cut at commas", () => {
   assert.deepEqual(splitSentences("Первое. Второе! Третье?\nЧетвёртое"), ["Первое.", "Второе!", "Третье?", "Четвёртое"]);
@@ -75,4 +75,15 @@ test("a timeout is explained in Russian with the service name", () => {
   const e = new DOMException("The operation was aborted due to timeout", "TimeoutError");
   assert.match(ttsErrorText("gemini", e), /Gemini не ответил вовремя/);
   assert.equal(ttsErrorText("openai", new Error("OpenAI TTS 401: bad key")), "OpenAI TTS 401: bad key");
+});
+
+test("saved voice settings always fit a text reel; broken ones fall back to the defaults", () => {
+  const d = parseVoicePrefs(null);
+  assert.deepEqual(d, { voice: null, arabicVoice: null, style: "calm", speed: 1, pauseSec: 0.35, elevenModel: "eleven_multilingual_v2", previewText: "" });
+  assert.deepEqual(parseVoicePrefs({ speed: 9 }), d);
+  assert.throws(() => parseVoicePrefs({ speed: 9 }, true));
+  assert.throws(() => parseVoicePrefs({ previewText: "x".repeat(300) }, true));
+  const p = parseVoicePrefs({ voice: { provider: "gemini", id: "Kore" }, style: "story", speed: 1.2, pauseSec: 0 });
+  const spec = parseTextReelSpec({ text: "Тест.", voice: p.voice, arabicVoice: p.arabicVoice, style: p.style, speed: p.speed, pauseSec: p.pauseSec, elevenModel: p.elevenModel });
+  assert.equal(spec.style, "story");
 });

@@ -244,3 +244,20 @@ body { background: radial-gradient(60% 34% at var(--light-x) var(--light-y), rgb
 .setitem .si-go { color: var(--accent); font-size: 22px; }
 .setitem.soon { opacity: .6; }
 .setitem.soon .si-ic { background: var(--bg); color: var(--accent); border: 1px solid var(--line); }
+
+/* «Настройки → Голос» (voicesettings.js), shared by the main app and the text page */
+.vs .vs-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.vs .vs-chips button { width: auto; margin: 0; padding: 6px 12px; border-radius: 16px; background: var(--card); color: var(--text); border: 2px solid transparent; font-weight: 500; font-size: 13px; }
+.vs .vs-chips button.on { border-color: var(--accent); font-weight: 600; }
+.vs .vs-chips:empty { display: none; }
+.vs-voices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; max-height: 300px; overflow-y: auto; }
+.vs-voice { display: flex; align-items: center; gap: 6px; background: var(--card); border: 2px solid transparent; border-radius: 10px; padding: 8px; cursor: pointer; min-width: 0; }
+.vs-voice.on { border-color: var(--accent); }
+.vs-voice .vt { flex: 1; min-width: 0; }
+.vs-voice .vn { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-voice .vd { font-size: 11px; color: var(--hint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-voice .play { width: 32px; height: 32px; margin: 0; padding: 0; border-radius: 50%; flex-shrink: 0; font-size: 13px; }
+.vs [data-player] { width: 100%; margin-top: 10px; }
+.vs-own { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.vs-own button { width: auto; margin: 0; padding: 4px 10px; font-size: 12px; }
+.vs input[type="text"], .vs select { font-size: 16px; }

@@ -1,0 +1,262 @@
+// «Настройки → Голос»: the voice, reading manner, speed, pause, voice for Arabic inserts, preview phrase and own voices.
+// Set once and saved for the user (PUT /api/text-reels/voice-prefs); every new text reel starts with it.
+// Opened from the main app's «Настройки» and from the «Текст или аудио → Reels» page («Изменить» on the voice line).
+
+const tg = window.Telegram?.WebApp;
+
+export const PROV = { openai: "OpenAI", elevenlabs: "ElevenLabs", gemini: "Gemini", own: "Мой голос" };
+const GENDER = { male: "муж.", female: "жен.", neutral: "нейтр." };
+const LANGS = [["ru", "Русский"], ["ar", "Арабский"], ["en", "Английский"]];
+export const DEFAULT_PREFS = { voice: null, arabicVoice: null, style: "calm", speed: 1, pauseSec: 0.35, elevenModel: "eleven_multilingual_v2", previewText: "" };
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const same = (a, b) => Boolean(a && b && a.provider === b.provider && a.id === b.id);
+
+/** Ready voices: own ones first, then the services' voices. */
+export function allVoices(cfg) {
+  const own = (cfg?.own || []).filter((v) => v.status === "ready").map((v) => ({ provider: "own", id: v.id, name: v.name, gender: "neutral", note: v.kind === "pro" ? "профессиональный клон" : "быстрый клон", paid: true }));
+  return [...own, ...(cfg?.voices || [])];
+}
+
+/** The first voice a new user gets: ElevenLabs if connected, else whatever is there. */
+export function defaultVoice(cfg) {
+  const v = allVoices(cfg).find((x) => x.provider === "elevenlabs") || allVoices(cfg)[0];
+  return v ? { provider: v.provider, id: v.id } : null;
+}
+
+/** Saved settings with every field filled; a voice that is gone is replaced by the default one. */
+export function fillPrefs(cfg, prefs) {
+  const p = { ...DEFAULT_PREFS, ...(prefs || {}) };
+  const list = allVoices(cfg);
+  if (!p.voice || !list.some((v) => same(v, p.voice))) p.voice = defaultVoice(cfg);
+  if (p.arabicVoice && !list.some((v) => same(v, p.arabicVoice))) p.arabicVoice = null;
+  return { voice: p.voice, arabicVoice: p.arabicVoice, style: p.style, speed: Number(p.speed), pauseSec: Number(p.pauseSec), elevenModel: p.elevenModel, previewText: p.previewText || "" };
+}
+
+/** «Марин» and «OpenAI · Спокойно · 1.00× · пауза 0.35 с»: the short line shown in a branch and in «Настройки». */
+export function voiceSummary(cfg, prefs) {
+  const v = prefs?.voice && allVoices(cfg).find((x) => same(x, prefs.voice));
+  if (!v) return { name: "Голос не выбран", info: "Нажмите, чтобы выбрать" };
+  const style = cfg?.styles?.find((s) => s.id === prefs.style)?.title;
+  const ar = prefs.arabicVoice && allVoices(cfg).find((x) => same(x, prefs.arabicVoice));
+  return {
+    name: `${v.name}${v.paid ? " 💎" : ""}`,
+    info: [PROV[v.provider], style, `${Number(prefs.speed).toFixed(2)}×`, `пауза ${Number(prefs.pauseSec).toFixed(2)} с`, ar ? `арабский: ${ar.name}` : null].filter(Boolean).join(" · "),
+  };
+}
+
+let current = null; // the open sheet, so the Telegram back arrow can close it
+
+export function voiceSettingsOpen() { return Boolean(current); }
+export function closeVoiceSettings() { if (!current) return false; current.close(); return true; }
+
+/**
+ * Open the sheet. `api(path, opts)` and `toast(msg)` come from the page; `prefs` is the page's current choice
+ * (defaults to the saved one); `language` is the language of the preview phrase. `onSave(prefs, cfg)` gets the saved settings.
+ */
+export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru", onSave, onClose } = {}) {
+  if (current) return;
+  if (!cfg) cfg = await api("/text-reels/config");
+  const st = { ...fillPrefs(cfg, prefs || cfg.prefs), vFilter: "all", vProv: "all", lang: language };
+
+  const sheet = el("div", "sheet vs");
+  sheet.setAttribute("role", "dialog");
+  sheet.setAttribute("aria-label", "Голос");
+  sheet.innerHTML = `
+    <div class="sheetbox">
+      <div class="sheethead"><button type="button" class="secondary" data-close>← Назад</button><b>🎙 Голос</b></div>
+      <p class="muted">Выберите голос один раз. Он будет сразу стоять в каждом новом ролике «Текст или аудио → Reels».</p>
+      <div class="vs-chips" data-filter>
+        <button type="button" data-v="all" class="on">Все</button>
+        <button type="button" data-v="male">Мужские</button>
+        <button type="button" data-v="female">Женские</button>
+        <button type="button" data-v="own">Мои голоса</button>
+      </div>
+      <div class="vs-chips" data-prov></div>
+      <div class="vs-voices" data-voices></div>
+      <p class="muted hidden" data-none>Нет подключённых голосов. Нужен ключ OpenAI, ElevenLabs или Gemini.</p>
+      <label>Фраза для прослушивания
+        <input data-k="previewText" type="text" maxlength="220" placeholder="Оставьте пустым для стандартной фразы" />
+      </label>
+      <label>Язык стандартной фразы
+        <select data-k="lang">${LANGS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>
+      </label>
+      <audio data-player class="hidden" controls preload="auto"></audio>
+      <label>Манера чтения
+        <select data-k="style">${(cfg.styles || []).map((s) => `<option value="${s.id}"></option>`).join("")}</select>
+      </label>
+      <label>Скорость: <b data-out="speed"></b>
+        <input data-k="speed" type="range" min="0.7" max="1.3" step="0.05" />
+      </label>
+      <label>Пауза после предложения: <b data-out="pauseSec"></b> с
+        <input data-k="pauseSec" type="range" min="0" max="1.5" step="0.05" />
+      </label>
+      <label data-model class="hidden">Модель ElevenLabs
+        <select data-k="elevenModel">${(cfg.elevenModels || []).map((m) => `<option value="${m.id}"></option>`).join("")}</select>
+      </label>
+      <label>Голос для арабских вставок
+        <select data-k="arabicVoice"></select>
+      </label>
+      <p class="muted">Арабские слова внутри русского или английского текста читаются по-арабски этим голосом.</p>
+      <details data-own>
+        <summary>🎤 Свой голос <small class="beta">💎 в будущем платно</small></summary>
+        <p class="muted">Голос клонируется в ElevenLabs. Запись делается прямо в боте голосовыми сообщениями.</p>
+        <label>Название голоса <input data-k="ownName" type="text" maxlength="60" placeholder="Например: Мой голос" /></label>
+        <button type="button" class="secondary" data-clone="quick">⚡ Быстрый клон: 1–3 минуты записи</button>
+        <button type="button" class="secondary" data-clone="pro">🎓 Профессиональный: 30–60 минут записи</button>
+        <p class="muted">После нажатия бот пришлёт инструкцию. Закройте приложение, запишите голосовые в чате с ботом и нажмите «Создать голос». Профессиональный клон обучается несколько часов и требует тарифа ElevenLabs Creator или выше.</p>
+        <div data-ownlist></div>
+      </details>
+      <div class="sheetbtns"><button type="button" class="primary" data-save>✓ Сохранить голос</button></div>
+    </div>`;
+  const q = (s) => sheet.querySelector(s);
+  const k = (name) => q(`[data-k="${name}"]`);
+  // Titles are set as text, never as HTML.
+  (cfg.styles || []).forEach((s, i) => { k("style").options[i].textContent = s.title; });
+  (cfg.elevenModels || []).forEach((m, i) => { k("elevenModel").options[i].textContent = m.title; });
+
+  k("previewText").value = st.previewText;
+  k("lang").value = st.lang;
+  k("style").value = st.style;
+  k("speed").value = st.speed;
+  k("pauseSec").value = st.pauseSec;
+  k("elevenModel").value = st.elevenModel;
+
+  const syncLabels = () => {
+    q('[data-out="speed"]').textContent = Number(k("speed").value).toFixed(2);
+    q('[data-out="pauseSec"]').textContent = Number(k("pauseSec").value).toFixed(2);
+  };
+  const syncModel = () => {
+    const eleven = (v) => v && (v.provider === "elevenlabs" || v.provider === "own");
+    q("[data-model]").classList.toggle("hidden", !(eleven(st.voice) || eleven(st.arabicVoice)));
+  };
+  const fillArabic = () => {
+    const sel = k("arabicVoice");
+    sel.innerHTML = "";
+    const none = el("option", null, "Тот же голос"); none.value = ""; sel.append(none);
+    for (const v of allVoices(cfg)) {
+      const o = el("option", null, `${v.name} · ${PROV[v.provider]}${v.gender !== "neutral" ? " · " + GENDER[v.gender] : ""}`);
+      o.value = `${v.provider}:${v.id}`;
+      sel.append(o);
+    }
+    sel.value = st.arabicVoice ? `${st.arabicVoice.provider}:${st.arabicVoice.id}` : "";
+  };
+  const renderProviders = () => {
+    const box = q("[data-prov]"); box.innerHTML = "";
+    const provs = ["all", ...Object.keys(cfg.providers || {}).filter((p) => cfg.providers[p])];
+    if (provs.length <= 2) return;
+    for (const p of provs) {
+      const b = el("button", st.vProv === p ? "on" : "", p === "all" ? "Все сервисы" : PROV[p]);
+      b.type = "button";
+      b.onclick = () => { st.vProv = p; renderProviders(); renderVoices(); };
+      box.append(b);
+    }
+  };
+  const renderVoices = () => {
+    const box = q("[data-voices]"); box.innerHTML = "";
+    const list = allVoices(cfg).filter((v) =>
+      (st.vFilter === "all" || (st.vFilter === "own" ? v.provider === "own" : v.gender === st.vFilter)) &&
+      (st.vProv === "all" || v.provider === st.vProv || st.vFilter === "own"));
+    q("[data-none]").classList.toggle("hidden", allVoices(cfg).length > 0);
+    if (!list.length && st.vFilter === "own") box.append(el("div", "muted", "Своих голосов пока нет. Запишите ниже в «Свой голос»."));
+    for (const v of list) {
+      const card = el("div", "vs-voice" + (same(st.voice, v) ? " on" : ""));
+      const t = el("div", "vt");
+      t.append(el("div", "vn", `${v.name}${v.paid ? " 💎" : ""}`), el("div", "vd", [PROV[v.provider], GENDER[v.gender], v.note].filter(Boolean).join(" · ")));
+      const play = el("button", "secondary play", "▶");
+      play.type = "button";
+      play.setAttribute("aria-label", `Прослушать: ${v.name}`);
+      play.onclick = (e) => { e.stopPropagation(); preview(v, play); };
+      card.append(t, play);
+      card.onclick = () => { st.voice = { provider: v.provider, id: v.id }; renderVoices(); syncModel(); };
+      box.append(card);
+    }
+  };
+  const preview = async (v, btn) => {
+    btn.textContent = "…"; btn.disabled = true;
+    try {
+      const r = await api("/text-reels/preview", { method: "POST", body: JSON.stringify({
+        voice: { provider: v.provider, id: v.id }, style: k("style").value, elevenModel: k("elevenModel").value, language: k("lang").value, text: k("previewText").value,
+      }) });
+      const p = q("[data-player]"); p.src = r.url; p.classList.remove("hidden");
+      p.play().catch(() => {});
+    } catch (e) { toast(e.message); }
+    finally { btn.textContent = "▶"; btn.disabled = false; }
+  };
+  const renderOwn = () => {
+    const box = q("[data-ownlist]"); box.innerHTML = "";
+    const ST = { recording: "🎙 идёт запись в боте", creating: "⏳ создаётся", training: "🎓 обучается (несколько часов)", ready: "✅ готов" };
+    for (const v of cfg.own || []) {
+      const row = el("div", "vs-own");
+      row.append(el("div", null, `${v.name} · ${v.kind === "pro" ? "проф." : "быстрый"} · ${ST[v.status] || v.status}`));
+      const del = el("button", "secondary", "Удалить"); del.type = "button";
+      del.onclick = async () => {
+        if (!confirm(`Удалить голос «${v.name}»?`)) return;
+        try {
+          await api(`/text-reels/voices/${encodeURIComponent(v.id)}`, { method: "DELETE" });
+          cfg = await api("/text-reels/config");
+          if (same(st.voice, { provider: "own", id: v.id })) st.voice = defaultVoice(cfg);
+          if (same(st.arabicVoice, { provider: "own", id: v.id })) st.arabicVoice = null;
+          renderOwn(); renderVoices(); fillArabic(); syncModel();
+        } catch (e) { toast(e.message); }
+      };
+      row.append(del); box.append(row);
+    }
+  };
+
+  q("[data-filter]").querySelectorAll("button").forEach((b) => (b.onclick = () => {
+    q("[data-filter]").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    st.vFilter = b.dataset.v; renderVoices();
+  }));
+  ["speed", "pauseSec"].forEach((n) => k(n).addEventListener("input", syncLabels));
+  k("arabicVoice").onchange = () => {
+    const v = k("arabicVoice").value;
+    st.arabicVoice = v ? { provider: v.split(":")[0], id: v.split(":").slice(1).join(":") } : null;
+    syncModel();
+  };
+  sheet.querySelectorAll("[data-clone]").forEach((b) => (b.onclick = async () => {
+    try {
+      await api("/text-reels/voices", { method: "POST", body: JSON.stringify({ kind: b.dataset.clone, name: k("ownName").value }) });
+      toast("Бот прислал инструкцию в чат. Закройте приложение и запишите голосовое сообщение.");
+      tg?.close?.();
+    } catch (e) { toast(e.message); }
+  }));
+
+  const onTgBack = () => close();
+  function close() {
+    if (current !== handle) return;
+    current = null;
+    q("[data-player]").pause();
+    sheet.remove();
+    document.body.classList.remove("noscroll");
+    tg?.BackButton?.offClick?.(onTgBack);
+    tg?.BackButton?.hide?.();
+    onClose?.();
+  }
+  const handle = { close };
+  q("[data-close]").onclick = close;
+  q("[data-save]").onclick = async () => {
+    if (!st.voice) return toast("Выберите голос.");
+    const body = {
+      voice: st.voice, arabicVoice: st.arabicVoice, style: k("style").value, speed: Number(k("speed").value),
+      pauseSec: Number(k("pauseSec").value), elevenModel: k("elevenModel").value || "eleven_multilingual_v2", previewText: k("previewText").value.trim(),
+    };
+    const btn = q("[data-save]"); btn.disabled = true; btn.textContent = "Сохраняю…";
+    try {
+      const saved = await api("/text-reels/voice-prefs", { method: "PUT", body: JSON.stringify(body) });
+      cfg.prefs = saved;
+      onSave?.(fillPrefs(cfg, saved), cfg);
+      tg?.HapticFeedback?.notificationOccurred?.("success");
+      close();
+    } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = "✓ Сохранить голос"; }
+  };
+
+  syncLabels(); renderProviders(); renderVoices(); fillArabic(); renderOwn(); syncModel();
+  current = handle;
+  document.body.append(sheet);
+  document.body.classList.add("noscroll");
+  tg?.BackButton?.onClick?.(onTgBack);
+  tg?.BackButton?.show?.();
+  // Show the chosen voice right away.
+  q(".vs-voice.on")?.scrollIntoView?.({ block: "nearest" });
+}

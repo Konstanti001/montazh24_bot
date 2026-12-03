@@ -1,4 +1,5 @@
 // Telegram Mini App: pick a style, upload a video, start a render, follow its status.
+import { openVoiceSettings, voiceSummary } from "./voicesettings.js";
 import { TR_PLACES, bindStylePicker, initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "./subsettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
@@ -27,6 +28,8 @@ const ERRORS = {
   stale: "Текст уже поменялся (новый монтаж или сохранение с другого устройства). Откройте его заново.",
   translate_failed: "Перевод не получился, попробуйте ещё раз через минуту.",
   empty: "Нельзя удалить весь текст ролика.",
+  bad_prefs: "Не получилось сохранить голос: проверьте выбор.",
+  preview_failed: "Не получилось озвучить пример.",
 };
 
 async function api(path, opts = {}) {
@@ -380,6 +383,7 @@ function bindEffects() {
   $("subLink").onclick = () => openSubs("fonts");
   $("subGear").onclick = () => showView("vLibrary");
   $("setFonts").onclick = () => openSubs("fonts");
+  $("setVoice").onclick = openVoice;
   $("setMotion").onclick = () => toast("Стили моушн-дизайна появятся здесь следующим шагом.");
   $("cutLevel").onchange = () => {
     const l = CUT_LEVELS[$("cutLevel").value];
@@ -508,6 +512,8 @@ async function loadMe() {
     state.textReels = Boolean(me.textReels);
     $("tileText").classList.toggle("soon", !me.textReels);
     $("tileText").querySelector(".tsub").textContent = me.textReels ? "Озвучим ваш текст или возьмём готовое аудио · проба" : "Озвучим ваш текст или возьмём готовое аудио · скоро";
+    $("setVoice").classList.toggle("soon", !me.textReels);
+    if (!me.textReels) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
     $("brollFx").classList.toggle("hidden", !me.broll);
     $("voiceBox").classList.toggle("hidden", !me.voices);
     if (!me.voices) { $("voice").value = "none"; syncVoice(); }
@@ -901,7 +907,29 @@ function bindLibrary() {
   };
 }
 
+// «Настройки → Голос»: voices for «Текст или аудио → Reels», set once (voicesettings.js).
+async function voiceCfg() {
+  if (!state.voiceCfg) state.voiceCfg = await api("/text-reels/config");
+  return state.voiceCfg;
+}
+function showVoiceName() {
+  if (!state.voiceCfg) return;
+  const v = voiceSummary(state.voiceCfg, state.voiceCfg.prefs?.saved ? state.voiceCfg.prefs : null);
+  $("setVoiceName").textContent = state.voiceCfg.prefs?.saved ? `${v.name} · ${v.info}` : "Не выбран: нажмите, чтобы выбрать голос";
+}
+async function openVoice() {
+  if (!state.textReels) return toast("Голоса появятся вместе с веткой «Текст или аудио → Reels».");
+  try {
+    await openVoiceSettings({
+      api, toast, cfg: await voiceCfg(),
+      onSave: (prefs, cfg) => { state.voiceCfg = cfg; showVoiceName(); },
+      onClose: syncBack,
+    });
+  } catch (e) { toast(e.message); }
+}
+
 function renderLibrary() {
+  if (state.textReels) voiceCfg().then(showVoiceName).catch(() => {});
   const ul = $("libList"); ul.innerHTML = "";
   $("libCount").textContent = state.tracks.length ? `${state.tracks.length} из 30` : "";
   if (!state.tracks.length) { ul.append(el("li", "muted", "Пока пусто. Загрузите трек здесь или при сборке ролика, или просто отправьте MP3 боту в чат.")); return; }

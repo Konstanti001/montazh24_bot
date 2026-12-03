@@ -15,6 +15,7 @@ export type Step =
   | "blocked" // a blocked user tried to use the bot
   | "text_prepare" // «Текст в Reels»: the model shortened a text
   | "voice_clone_start" // «Текст в Reels»: started recording an own voice
+  | "voice_prefs" // «Настройки → Голос»: saved the voice settings
   | "project_delete"; // deleted a project in «Мои проекты»
 
 /** Steps a Mini App page may report about itself. Everything else is logged by the server only. */
@@ -44,6 +45,7 @@ export const STEP_LABELS: Record<Step, string> = {
   blocked: "Заблокирован, получил отказ",
   text_prepare: "Текст в Reels: сократил текст",
   voice_clone_start: "Текст в Reels: начал запись своего голоса",
+  voice_prefs: "Настройки: сохранил голос",
   project_delete: "Удалил проект",
 };
 

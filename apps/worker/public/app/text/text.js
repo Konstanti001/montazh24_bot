@@ -1,4 +1,5 @@
 // «Текст в Reels» (trial page): a text becomes a voiced Reels or an MP3. Separate from the main app on purpose.
+import { DEFAULT_PREFS, fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "../subsettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
@@ -7,7 +8,7 @@ tg?.expand();
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
 const S = {
-  cfg: null, mode: "asis", output: "reel", targetSec: 60, voice: null, vFilter: "all", vProv: "all",
+  cfg: null, mode: "asis", output: "reel", targetSec: 60, vs: { ...DEFAULT_PREFS },
   format: "9:16", projectId: null, media: [], themes: new Set(["nature"]), presets: [], polling: null, tracks: [],
 };
 const STATUS = {
@@ -22,6 +23,7 @@ const ERRORS = {
   no_ai: "Нет ключа ИИ для сокращения текста.",
   voice_not_ready: "Ваш голос ещё не готов.",
   preview_failed: "Не получилось озвучить пример.",
+  bad_prefs: "Не получилось сохранить голос: проверьте выбор.",
   bad_size: "Файл слишком большой (фото до 40 МБ, видео до 400 МБ).",
   too_many_media: "Можно добавить до 40 файлов.",
   unauthorized: "Откройте страницу из Telegram-бота.",
@@ -51,8 +53,8 @@ function finalText() {
   return (S.mode === "shorten" ? $("final").value : $("src").value).trim();
 }
 function estSec(text) {
-  const speed = Number($("speed").value) || 1;
-  const pause = Number($("pause").value) || 0;
+  const speed = Number(S.vs.speed) || 1;
+  const pause = Number(S.vs.pauseSec) || 0;
   let sec = 0;
   for (const s of text.split(/(?<=[.!?…؟])\s+|\n+/).filter((x) => x.trim())) {
     const ar = (s.match(/[؀-ۿ]/g) || []).length;
@@ -79,7 +81,7 @@ async function prepare() {
   if (!text) return toast(ERRORS.empty);
   showBusy("ИИ готовит текст…");
   try {
-    const r = await api("/text-reels/prepare", { method: "POST", body: JSON.stringify({ text, mode: "shorten", task: $("task").value, targetSec: S.targetSec, language: $("lang").value, speed: Number($("speed").value) }) });
+    const r = await api("/text-reels/prepare", { method: "POST", body: JSON.stringify({ text, mode: "shorten", task: $("task").value, targetSec: S.targetSec, language: $("lang").value, speed: Number(S.vs.speed) }) });
     $("final").value = r.text;
     $("finalBox").classList.remove("hidden");
     updateEst();
@@ -111,90 +113,23 @@ function setOutput(v) {
   renderLens(); updateEst();
 }
 
-// ---------- voices ----------
-const PROV = { openai: "OpenAI", elevenlabs: "ElevenLabs", gemini: "Gemini", own: "Мой голос" };
-const GENDER = { male: "муж.", female: "жен.", neutral: "нейтр." };
-function allVoices() {
-  const own = (S.cfg.own || []).filter((v) => v.status === "ready").map((v) => ({ provider: "own", id: v.id, name: v.name, gender: "neutral", note: v.kind === "pro" ? "профессиональный клон" : "быстрый клон", paid: true }));
-  return [...own, ...S.cfg.voices];
+// ---------- voice ----------
+// The voice is set once in «Настройки → Голос» (voicesettings.js). A draft or an earlier version brings its own.
+function renderVoiceCard() {
+  const v = voiceSummary(S.cfg, S.vs);
+  $("voiceName").textContent = v.name;
+  $("voiceInfo").textContent = v.info;
 }
-function renderProviders() {
-  const box = $("vProv"); box.innerHTML = "";
-  const provs = ["all", ...Object.keys(S.cfg.providers).filter((p) => S.cfg.providers[p])];
-  if (provs.length <= 2) return;
-  for (const p of provs) {
-    const b = el("button", S.vProv === p ? "on" : "", p === "all" ? "Все сервисы" : PROV[p]);
-    b.type = "button";
-    b.onclick = () => { S.vProv = p; renderProviders(); renderVoices(); };
-    box.append(b);
-  }
+function openVoice() {
+  openVoiceSettings({
+    api, toast, cfg: S.cfg, prefs: S.vs, language: $("lang").value,
+    onSave: (prefs, cfg) => { S.cfg = cfg; S.vs = prefs; renderVoiceCard(); updateEst(); },
+  }).catch((e) => toast(e.message));
 }
-function renderVoices() {
-  const box = $("voices"); box.innerHTML = "";
-  const list = allVoices().filter((v) =>
-    (S.vFilter === "all" || (S.vFilter === "own" ? v.provider === "own" : v.gender === S.vFilter)) &&
-    (S.vProv === "all" || v.provider === S.vProv || (S.vFilter === "own")));
-  $("noVoices").classList.toggle("hidden", allVoices().length > 0);
-  if (!list.length && S.vFilter === "own") box.append(el("div", "muted", "Своих голосов пока нет. Запишите ниже в «Свой голос»."));
-  for (const v of list) {
-    const on = S.voice && S.voice.provider === v.provider && S.voice.id === v.id;
-    const card = el("div", "voice" + (on ? " on" : ""));
-    const t = el("div", "vt");
-    t.append(el("div", "vn", `${v.name}${v.paid ? " 💎" : ""}`), el("div", "vd", [PROV[v.provider], GENDER[v.gender], v.note].filter(Boolean).join(" · ")));
-    const play = el("button", "secondary play", "▶");
-    play.type = "button";
-    play.onclick = (e) => { e.stopPropagation(); preview(v); };
-    card.append(t, play);
-    card.onclick = () => { S.voice = { provider: v.provider, id: v.id }; renderVoices(); syncModel(); };
-    box.append(card);
-  }
-  fillArVoices();
-}
-function fillArVoices() {
-  const sel = $("arVoice"); const cur = sel.value;
-  sel.innerHTML = '<option value="">Тот же голос</option>';
-  for (const v of allVoices()) {
-    const o = el("option", null, `${v.name} · ${PROV[v.provider]}${v.gender !== "neutral" ? " · " + GENDER[v.gender] : ""}`);
-    o.value = `${v.provider}:${v.id}`;
-    sel.append(o);
-  }
-  sel.value = cur;
-}
-function syncModel() {
-  const usesEleven = (S.voice && (S.voice.provider === "elevenlabs" || S.voice.provider === "own")) || /^(elevenlabs|own):/.test($("arVoice").value);
-  $("modelBox").classList.toggle("hidden", !usesEleven);
-}
-async function preview(v) {
-  showBusy(`Озвучиваю пример: ${v.name}…`);
-  try {
-    const r = await api("/text-reels/preview", { method: "POST", body: JSON.stringify({ voice: { provider: v.provider, id: v.id }, style: $("style").value, elevenModel: $("elevenModel").value, language: $("lang").value, text: $("previewText").value }) });
-    const p = $("player"); p.src = r.url; p.classList.remove("hidden");
-    hideBusy();
-    p.play().catch(() => {});
-  } catch (e) { hideBusy(); toast(e.message); }
-}
-
-// ---------- own voice ----------
-function renderOwn() {
-  const box = $("ownList"); box.innerHTML = "";
-  const ST = { recording: "🎙 идёт запись в боте", creating: "⏳ создаётся", training: "🎓 обучается (несколько часов)", ready: "✅ готов" };
-  for (const v of S.cfg.own || []) {
-    const row = el("div", "ownv");
-    row.append(el("div", null, `${v.name} · ${v.kind === "pro" ? "проф." : "быстрый"} · ${ST[v.status] || v.status}${v.sampleSec ? ` · записано ${fmt(v.sampleSec)}` : ""}`));
-    const del = el("button", "secondary", "Удалить"); del.type = "button";
-    del.onclick = async () => {
-      if (!confirm(`Удалить голос «${v.name}»?`)) return;
-      try { await api(`/text-reels/voices/${v.id}`, { method: "DELETE" }); await loadConfig(); } catch (e) { toast(e.message); }
-    };
-    row.append(del); box.append(row);
-  }
-}
-async function startClone(kind) {
-  try {
-    await api("/text-reels/voices", { method: "POST", body: JSON.stringify({ kind, name: $("ownName").value }) });
-    toast("Бот прислал инструкцию в чат. Закройте приложение и запишите голосовое сообщение.");
-    tg?.close?.();
-  } catch (e) { toast(e.message); }
+/** Voice settings from a draft or a job, on top of the saved ones. */
+function setVoice(x) {
+  S.vs = fillPrefs(S.cfg, { ...S.vs, ...x });
+  renderVoiceCard();
 }
 
 // ---------- pictures ----------
@@ -281,19 +216,18 @@ function syncTrack() {
 
 // ---------- build ----------
 function readSpec() {
-  const ar = $("arVoice").value;
   return {
     text: finalText(),
     output: S.output,
     targetSec: S.targetSec,
     language: $("lang").value,
     arabicApart: $("arabicApart").checked,
-    voice: S.voice,
-    arabicVoice: ar ? { provider: ar.split(":")[0], id: ar.split(":").slice(1).join(":") } : null,
-    style: $("style").value,
-    speed: Number($("speed").value),
-    pauseSec: Number($("pause").value),
-    elevenModel: $("elevenModel").value || "eleven_multilingual_v2",
+    voice: S.vs.voice,
+    arabicVoice: S.vs.arabicVoice,
+    style: S.vs.style,
+    speed: Number(S.vs.speed),
+    pauseSec: Number(S.vs.pauseSec),
+    elevenModel: S.vs.elevenModel || "eleven_multilingual_v2",
     title: $("name").value.trim(),
     visuals: {
       own: $("ownMedia").checked, stock: $("stock").checked, themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked,
@@ -303,12 +237,12 @@ function readSpec() {
 }
 // ---------- draft ----------
 /** Every field of the page, by id. Pictures are already on the project, so they are not part of the draft. */
-const DRAFT_VALUES = ["lang", "src", "final", "task", "style", "speed", "pause", "elevenModel", "arVoice", "previewText", "query", "motion", "transition", "shot",
+const DRAFT_VALUES = ["lang", "src", "final", "task", "query", "motion", "transition", "shot",
   "preset", "color", "titleText", "track", "mStart", "mEnd", "mVol", "name"];
 const DRAFT_CHECKS = ["arabicApart", "ownMedia", "stock", "noPeople", "shuffle", "subsOn", "motionOn", "emojiOn", "useLogo", "musicOn"];
 
 function readForm() {
-  const f = { v: 1, mode: S.mode, output: S.output, targetSec: S.targetSec, voice: S.voice, format: S.format, themes: [...S.themes], values: {}, checks: {} };
+  const f = { v: 2, mode: S.mode, output: S.output, targetSec: S.targetSec, voice: S.vs.voice, vs: S.vs, format: S.format, themes: [...S.themes], values: {}, checks: {} };
   for (const id of DRAFT_VALUES) f.values[id] = $(id).value;
   for (const id of DRAFT_CHECKS) f.checks[id] = $(id).checked;
   return f;
@@ -323,12 +257,20 @@ function applyForm(f) {
   $("outSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === out));
   if (Number(f.targetSec) > 0) S.targetSec = Number(f.targetSec);
   setOutput(out);
-  if (f.voice?.provider && f.voice?.id) S.voice = { provider: f.voice.provider, id: f.voice.id };
+  // v2 drafts keep the voice settings together; v1 kept them as page fields.
+  const old = f.values || {};
+  const ar = typeof old.arVoice === "string" && old.arVoice ? { provider: old.arVoice.split(":")[0], id: old.arVoice.split(":").slice(1).join(":") } : undefined;
+  const legacy = f.vs ? {} : {
+    ...(old.style ? { style: old.style } : {}), ...(old.speed ? { speed: Number(old.speed) } : {}), ...(old.pause ? { pauseSec: Number(old.pause) } : {}),
+    ...(old.elevenModel ? { elevenModel: old.elevenModel } : {}), ...(ar ? { arabicVoice: ar } : {}),
+  };
+  const voice = f.voice?.provider && f.voice?.id ? { voice: { provider: f.voice.provider, id: f.voice.id } } : {};
+  setVoice({ ...legacy, ...(f.vs || {}), ...voice });
   if (Array.isArray(f.themes)) S.themes = new Set(f.themes);
   pickFormat(f.format || "9:16");
   const track = f.values?.track;
   if (track) { showMusic(track); $("mStart").value = f.values.mStart ?? 0; $("mEnd").value = f.values.mEnd ?? 0; }
-  syncMode(); renderThemes(); renderVoices(); syncModel(); syncOpts(); syncLabels(); updateEst();
+  syncMode(); renderThemes(); syncOpts(); syncLabels(); updateEst();
 }
 
 async function saveDraft(quiet = false) {
@@ -365,7 +307,7 @@ async function loadProject(id) {
 async function go() {
   const spec = readSpec();
   if (!spec.text) return toast(S.mode === "shorten" ? "Сначала нажмите «Подготовить текст»." : ERRORS.empty);
-  if (!spec.voice) return toast("Выберите голос.");
+  if (!spec.voice) { toast("Выберите голос."); return openVoice(); }
   if (S.media.some((m) => m.pct != null && m.pct < 1)) return toast("Дождитесь загрузки фото и видео.");
   if (S.output === "reel" && !(spec.visuals.own && S.media.length) && !spec.visuals.stock) {
     if (!confirm("Нет ни своих фото и видео, ни стоков. Собрать на однотонном фоне?")) return;
@@ -453,8 +395,7 @@ async function loadJob(id) {
     syncMode();
     $("outSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === s.output));
     S.targetSec = s.targetSec; setOutput(s.output);
-    S.voice = s.voice; $("style").value = s.style; $("speed").value = s.speed; $("pause").value = s.pauseSec; $("elevenModel").value = s.elevenModel;
-    $("arVoice").value = s.arabicVoice ? `${s.arabicVoice.provider}:${s.arabicVoice.id}` : "";
+    setVoice({ voice: s.voice, arabicVoice: s.arabicVoice, style: s.style, speed: s.speed, pauseSec: s.pauseSec, elevenModel: s.elevenModel });
     $("name").value = s.title || "";
     const v = s.visuals;
     $("ownMedia").checked = v.own; $("stock").checked = v.stock; S.themes = new Set(v.themes); $("query").value = v.query; $("noPeople").checked = v.noPeople;
@@ -467,7 +408,7 @@ async function loadJob(id) {
     $("titleText").value = b.overlay?.titleCard?.text || ""; $("motionOn").checked = Boolean(b.motion?.enabled); $("emojiOn").checked = Boolean(b.extras?.emoji);
     $("color").value = b.look?.color || "none";
     S.media = (await api(`/text-reels/projects/${r.projectId}/media`)).map((m) => ({ ...m, pct: 1 }));
-    renderMedia(); renderThemes(); renderVoices(); syncOpts(); syncLabels(); updateEst();
+    renderMedia(); renderThemes(); syncOpts(); syncLabels(); updateEst();
     window.scrollTo({ top: 0, behavior: "smooth" });
   } catch (e) { toast(e.message); }
   finally { hideBusy(); }
@@ -490,8 +431,6 @@ function syncOpts() {
   document.querySelectorAll(".opts[data-for]").forEach((o) => o.classList.toggle("hidden", !$(o.dataset.for).checked));
 }
 function syncLabels() {
-  $("speedV").textContent = Number($("speed").value).toFixed(2);
-  $("pauseV").textContent = Number($("pause").value).toFixed(2);
   $("shotV").textContent = $("shot").value;
 }
 function syncMode() {
@@ -509,12 +448,9 @@ function fillSelect(id, items, value) {
 async function loadConfig() {
   S.cfg = await api("/text-reels/config");
   await loadTracks();
-  renderProviders(); renderVoices(); renderOwn(); showMusic($("track").value || S.cfg.music?.id);
-  if (!S.voice) {
-    const first = allVoices().find((v) => v.provider === "elevenlabs") || allVoices()[0];
-    if (first) { S.voice = { provider: first.provider, id: first.id }; renderVoices(); }
-  }
-  syncModel();
+  showMusic($("track").value || S.cfg.music?.id);
+  S.vs = fillPrefs(S.cfg, S.cfg.prefs);
+  renderVoiceCard();
 }
 
 async function init() {
@@ -526,8 +462,6 @@ async function init() {
     document.querySelector("main").append(el("p", null, e.message), Object.assign(el("a", "back", "← Назад к монтажу"), { href: "/app/" }));
     return;
   }
-  fillSelect("style", S.cfg.styles, "calm");
-  fillSelect("elevenModel", S.cfg.elevenModels, "eleven_multilingual_v2");
   fillSelect("motion", S.cfg.motions, "mix");
   fillSelect("transition", S.cfg.transitions, "mix");
   $("stockFx").classList.toggle("hidden", !S.cfg.stock);
@@ -539,19 +473,16 @@ async function init() {
 
   seg("modeSeg", (v) => { S.mode = v; syncMode(); });
   seg("outSeg", setOutput);
-  seg("vFilter", (v) => { S.vFilter = v; renderVoices(); });
   $("prepare").onclick = prepare;
   ["src", "final"].forEach((id) => $(id).addEventListener("input", updateEst));
-  ["speed", "pause", "shot"].forEach((id) => $(id).addEventListener("input", () => { syncLabels(); updateEst(); }));
-  $("arVoice").onchange = syncModel;
-  $("lang").onchange = () => { $("arVoiceBox").classList.toggle("hidden", $("lang").value === "ar"); updateEst(); };
+  ["shot"].forEach((id) => $(id).addEventListener("input", () => { syncLabels(); updateEst(); }));
+  $("lang").onchange = updateEst;
+  $("voiceCard").onclick = openVoice;
   document.querySelectorAll(".switch").forEach((s) => s.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => pickFormat(b.dataset.f)));
   $("mediaFiles").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
   $("track").onchange = syncTrack;
   $("musicFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) uploadMusic(f); };
-  $("ownQuick").onclick = () => startClone("quick");
-  $("ownPro").onclick = () => startClone("pro");
   $("go").onclick = go;
   syncOpts(); syncLabels(); setOutput("reel"); loadJobs();
   // Opened from «Мои проекты»: fill the page with that version's settings.
