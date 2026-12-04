@@ -4,9 +4,9 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { parseBrandbook, parseTextReelSpec } from "@montazher/shared";
+import { parseBrandbook, parseTextReelSpec, TAFSIR_GAP_SEC } from "@montazher/shared";
 import { probe } from "../src/ffmpeg.ts";
-import { autoShotSec, buildMp3, buildSource, photoFilter, shotPlan, voiceText, xfadeOffsets } from "../src/textreel.ts";
+import { autoShotSec, buildMp3, buildSource, joinTafsir, photoFilter, shotPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -83,4 +83,44 @@ test("авто-смена кадра: каждый выбранный кадр �
   assert.equal(autoShotSec(100, 2, 0.6), 10, "мало кадров: не дольше 10 с, кадры повторятся");
   assert.equal(autoShotSec(10, 40, 0.6), 1.5);
   assert.equal(autoShotSec(10, 0, 0.6), 4);
+});
+
+test("тафсир после аята: прослушанные куски не озвучиваются заново, своя запись тоже идёт, пауза перед тафсиром", { skip: !hasFfmpeg, timeout: 120_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "tafsir-test-"));
+  const realFetch = globalThis.fetch;
+  try {
+    ff("-f", "lavfi", "-i", "sine=f=300:d=1.0", "-c:a", "libmp3lame", join(dir, "tone.mp3"));
+    ff("-f", "lavfi", "-i", "sine=f=200:d=2", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", join(dir, "recitation.wav"));
+    ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-f", "lavfi", "-i", "sine=f=400:d=2", "-filter_complex", "[0]atrim=0:0.5[s];[s][1]concat=n=2:v=0:a=1", "-c:a", "aac", join(dir, "own.m4a"));
+    const tone = await readFile(join(dir, "tone.mp3"));
+    const own = await readFile(join(dir, "own.m4a"));
+    const asked: string[] = [];
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      asked.push(u.split("?")[0]!);
+      if (u.startsWith("https://r2/cached-0")) return new Response(tone);
+      if (u.startsWith("https://r2/own")) return new Response(own);
+      if (u.includes("api.openai.com")) return new Response(tone);
+      return realFetch(url, init);
+    }) as typeof fetch;
+    const tafsir = { slug: "tafsir-as-saadi-russian", text: "Первое предложение толкования. Второе, последнее.", voice: "tts" };
+    const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "onyx" }, quran: { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [{ key: "1:1", n: 1, ar: "x" }], tafsir } });
+    const t = await voiceTafsir(dir, spec, { tafsirCache: [{ audio: "https://r2/cached-0" }, null] }, { openai: "k" });
+    assert.deepEqual(asked.filter((u) => u.includes("openai")).length, 1, "только второй кусок озвучен заново");
+    assert.ok(asked.includes("https://r2/cached-0"));
+    assert.equal(t.words.map((w) => w.w).join(" "), tafsir.text);
+    assert.ok(t.duration > 2, String(t.duration));
+
+    const joined = await joinTafsir(dir, join(dir, "recitation.wav"), 2, t.path);
+    assert.ok(Math.abs(joined.offset - 2 - TAFSIR_GAP_SEC) < 1e-9);
+    assert.ok(Math.abs(joined.duration - (2 + TAFSIR_GAP_SEC + t.duration)) < 0.1, String(joined.duration));
+
+    const mine = await voiceTafsir(dir, parseTextReelSpec({ ...spec, quran: { ...spec.quran, tafsir: { ...tafsir, voice: "own", ownId: "00000000-0000-4000-8000-000000000000" } } }), { tafsirAudioUrl: "https://r2/own" });
+    // Silence at the start is cut off, the text is spread over the speech.
+    assert.ok(mine.duration > 1.9 && mine.duration < 2.6, String(mine.duration));
+    assert.equal(mine.words.map((w) => w.w).join(" "), tafsir.text);
+  } finally {
+    globalThis.fetch = realFetch;
+    await rm(dir, { recursive: true, force: true });
+  }
 });

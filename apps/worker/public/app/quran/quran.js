@@ -2,6 +2,7 @@
 // The Quran text and translations are shown exactly as the source gives them.
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle } from "../subsettings.js";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
+import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -9,9 +10,11 @@ tg?.expand();
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
 const S = { cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
-  projectId: null, photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set() };
+  projectId: null, photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
+  // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
+  tf: { full: "", for: "", mode: "full", sec: 60, voice: "tts", ownId: null, ownUrl: null, vcfg: null, vp: null, loading: null } };
 const STATUS = {
-  queued: "⏳ В очереди…", starting: "🚀 Запускаю…", voicing: "🎧 Собираю чтение…", transcribing: "🎧 Готовлю…",
+  queued: "⏳ В очереди…", starting: "🚀 Запускаю…", voicing: "🎙 Озвучиваю тафсир…", transcribing: "🎧 Готовлю…",
   rendering: "🎬 Собираю ролик…", uploading: "📤 Почти готово…", done: "Готово ✅", error: "Ошибка 😔",
 };
 const ERRORS = {
@@ -22,6 +25,10 @@ const ERRORS = {
   bad_size: "Файл слишком большой (фото до 40 МБ, видео до 400 МБ).",
   too_many_media: "Можно добавить до 40 файлов.",
   no_stock: "Стоки не подключены.",
+  no_ai: "Выжимка недоступна: не подключён ИИ. Сократите текст вручную.",
+  no_tafsir: "В этом тафсире нет текста к выбранным аятам. Выберите другой тафсир.",
+  tafsir_too_long: "Текст тафсира слишком длинный: сократите его или сделайте выжимку.",
+  voice_not_ready: "Свой голос диктора ещё не готов. Выберите другой голос.",
 };
 
 async function api(path, opts = {}) {
@@ -71,13 +78,12 @@ function changed() {
   haptic();
   S.ayahs = null;
   $("ayahs").classList.add("hidden");
-  $("tafsirText").classList.add("hidden");
   const n = count();
   const over = n > S.cfg.maxAyahs;
   $("count").textContent = `${n} / ${S.cfg.maxAyahs}`;
   $("countWarn").textContent = over ? `Не больше ${S.cfg.maxAyahs} аятов в одном ролике.` : "";
   $("countWarn").classList.toggle("hidden", !over);
-  fillTafsirAyahs();
+  tafsirStale();
   summary();
 }
 function ranges() { return S.rows.map((r) => ({ surah: r.surah, from: r.from, to: r.to })); }
@@ -128,22 +134,249 @@ function listen() {
   p.classList.remove("hidden");
   tryNext();
 }
-function fillTafsirAyahs() {
-  const s = $("tafsirAyah"); s.innerHTML = "";
-  for (const r of S.rows) for (let a = r.from; a <= r.to && s.options.length < 60; a++) {
-    const o = el("option", null, `${r.surah}:${a}`); o.value = `${r.surah}:${a}`; s.append(o);
-  }
+// ---------- tafsir: after the ayahs, read by the narrator or the user, its text on screen ----------
+const tfSlug = () => $("tafsir").value;
+const tfLang = () => S.cfg.tafsirs.find((t) => t.id === tfSlug())?.lang || "ru";
+/** Which tafsir and ayahs the text in the box belongs to. */
+const tfSig = () => `${tfSlug()}|${ranges().map((r) => `${r.surah}:${r.from}-${r.to}`).join(",")}`;
+const tfText = () => $("tafsirEdit").value.trim();
+const tfMax = () => S.cfg.maxTafsirChars || 6000;
+function tfRef() {
+  return S.rows.map((r) => `${r.surah}:${r.from}${r.to > r.from ? `–${r.to}` : ""}`).join(", ");
 }
-async function showTafsir() {
-  const slug = $("tafsir").value, key = $("tafsirAyah").value;
-  if (!key) return;
-  showBusy("Загружаю тафсир…");
+/** Seconds of reading: about 14 letters a second (11 in Arabic), slower or faster with the voice. */
+function tfSec(text = tfText()) {
+  if (!text) return 0;
+  const ar = (text.match(/[؀-ۿ]/g) || []).length;
+  const sentences = (text.match(/[.!?…؟]+/g) || []).length;
+  const speed = S.tf.voice === "tts" ? Number(S.tf.vp?.speed) || 1 : 1;
+  return (ar / 11 + (text.length - ar) / 14 + sentences * (Number(S.tf.vp?.pauseSec) || 0.35)) / speed;
+}
+function tfMeta() {
+  const t = tfText();
+  const over = t.length > tfMax();
+  const m = $("tafsirMeta");
+  m.textContent = !t ? (S.tf.loading ? "Загружаю тафсир…" : "Текста пока нет")
+    : over ? `${t.length.toLocaleString("ru")} из ${tfMax().toLocaleString("ru")} знаков: сократите или сделайте выжимку`
+    : `${t.length.toLocaleString("ru")} знаков · ≈ ${fmt(tfSec(t))}`;
+  m.classList.toggle("over", over);
+  $("tafsirReload").classList.toggle("hidden", !S.tf.full || t === S.tf.full);
+  $("tafsirEdit").classList.toggle("ar", tfLang() === "ar");
+}
+/** The ayahs or the tafsir changed: the text in the box no longer fits them. */
+function tafsirStale() {
+  if (!S.cfg || !$("tafsirOn").checked || S.tf.for === tfSig()) return;
+  clearTimeout(S.tf.staleTimer);
+  // Loaded again a moment later, so going through the ayah lists does not load each one.
+  S.tf.staleTimer = setTimeout(() => { if ($("tafsirSec").classList.contains("open")) ensureTafsir().catch((e) => toast(e.message)); }, 900);
+  tfMeta();
+}
+/** The text for the chosen tafsir and ayahs: loaded from the source, and summarised again in «Выжимка» mode. */
+async function ensureTafsir(force = false) {
+  const sig = tfSig();
+  if (!force && S.tf.for === sig && tfText()) return tfText();
+  if (S.tf.loading && S.tf.loadingSig === sig && !force) return S.tf.loading;
+  S.tf.loadingSig = sig;
+  S.tf.loading = (async () => {
+    tfMeta();
+    const r = await api("/quran/tafsir/text", { method: "POST", body: JSON.stringify({ slug: tfSlug(), ranges: ranges() }) });
+    S.tf.full = String(r.text || "");
+    let text = r.text;
+    if (S.tf.mode === "summary" && S.cfg.canSummarize) text = await summarize(r.text);
+    if (tfSig() !== sig) return tfText(); // the choice changed meanwhile: a newer load follows
+    $("tafsirEdit").value = text;
+    S.tf.for = sig;
+    stopListen();
+    tfMeta(); summary(); savePrefsSoon();
+    return text;
+  })();
+  try { return await S.tf.loading; } finally { if (S.tf.loadingSig === sig) S.tf.loading = null; tfMeta(); }
+}
+async function summarize(source) {
+  const r = await api("/quran/tafsir/summary", { method: "POST", body: JSON.stringify({ text: source, targetSec: S.tf.sec, slug: tfSlug(), ref: tfRef() }) });
+  if (typeof r.text !== "string" || !r.text.trim()) throw new Error("Выжимка не получилась. Попробуйте ещё раз.");
+  return r.text;
+}
+async function remakeSummary() {
+  if (!S.cfg.canSummarize) return toast(ERRORS.no_ai);
+  showBusy("Делаю выжимку…");
   try {
-    const t = await api(`/quran/tafsir?slug=${encodeURIComponent(slug)}&key=${encodeURIComponent(key)}`);
-    const box = $("tafsirText");
-    box.className = `qtafsir${t.lang === "ar" ? " ar" : ""}`;
-    box.textContent = t.text || "К этому аяту в этом тафсире нет отдельного текста (он может быть объяснён вместе с соседними аятами).";
+    if (!S.tf.full || S.tf.for !== tfSig()) { S.tf.mode = "full"; await ensureTafsir(true); S.tf.mode = "summary"; }
+    $("tafsirEdit").value = await summarize(S.tf.full || tfText());
+    S.tf.for = tfSig();
+    stopListen(); tfMeta(); summary(); savePrefsSoon();
   } catch (e) { toast(e.message); } finally { hideBusy(); }
+}
+function setTfMode(v) {
+  S.tf.mode = v;
+  $("tfModeSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
+  $("tfSumBox").classList.toggle("hidden", v !== "summary");
+}
+function setTfVoice(v) {
+  S.tf.voice = v;
+  $("tfVoiceSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
+  $("tfTts").classList.toggle("hidden", v !== "tts");
+  $("tfOwn").classList.toggle("hidden", v !== "own");
+  stopListen(); tfMeta(); summary();
+}
+
+// The narrator: the voice of «Настройки → Голос», changed here in the same sheet.
+async function loadNarrator() {
+  if (S.tf.vcfg) return S.tf.vcfg;
+  try {
+    S.tf.vcfg = await api("/text-reels/config");
+    S.tf.vp = fillPrefs(S.tf.vcfg, S.tf.vcfg.prefs);
+  } catch (e) { $("tfVoiceName").textContent = e.message; throw e; }
+  showNarrator();
+  return S.tf.vcfg;
+}
+function showNarrator() {
+  const v = voiceSummary(S.tf.vcfg, S.tf.vp);
+  $("tfVoiceName").textContent = `${v.name} · ${v.info}`;
+  summary();
+}
+async function pickNarrator() {
+  haptic();
+  try {
+    const cfg = await loadNarrator();
+    await openVoiceSettings({ api, toast, cfg, prefs: S.tf.vp, language: tfLang(), onSave: (p, c) => { S.tf.vcfg = c; S.tf.vp = p; stopListen(); showNarrator(); tfMeta(); } });
+  } catch (e) { toast(e.message); }
+}
+
+// «Прослушать»: the narrator reads the text piece by piece (the reel uses the same pieces), or the user's recording plays.
+function stopListen() {
+  S.tf.play = null;
+  const a = $("tfAudio");
+  a.pause(); a.onended = null;
+  $("tfPlayer").classList.add("hidden");
+  $("tfListen").textContent = "▶︎ Прослушать тафсир";
+}
+function playParts(parts, rate) {
+  const run = { parts, i: 0 };
+  S.tf.play = run;
+  const a = $("tfAudio");
+  $("tfPlayer").classList.remove("hidden");
+  $("tfListen").textContent = "↻ Прослушать сначала";
+  const step = () => {
+    if (S.tf.play !== run) return;
+    if (run.i >= parts.length) { $("tfBar").style.width = "100%"; $("tfPart").textContent = "Прослушано"; return; }
+    $("tfPart").textContent = parts.length > 1 ? `Часть ${run.i + 1} из ${parts.length}` : "Звучит тафсир";
+    $("tfBar").style.width = `${Math.round((run.i / parts.length) * 100)}%`;
+    a.src = parts[run.i].url;
+    a.playbackRate = rate;
+    a.onended = () => { const pause = parts[run.i]?.pause || 0; run.i++; setTimeout(step, pause * 1000); };
+    a.play().catch(() => toast("Нажмите «Прослушать» ещё раз."));
+  };
+  step();
+}
+async function listenTafsir() {
+  haptic();
+  if (S.tf.voice === "own") {
+    if (!S.tf.ownUrl) return toast("Сначала запишите тафсир или выберите файл.");
+    return playParts([{ url: S.tf.ownUrl, pause: 0 }], 1);
+  }
+  try {
+    await ensureTafsir();
+    const text = tfText();
+    if (!text) return toast("Текста тафсира нет.");
+    if (text.length > tfMax()) return toast(ERRORS.tafsir_too_long);
+    await loadNarrator();
+    if (!S.tf.vp?.voice) return pickNarrator();
+    showBusy(`Озвучиваю тафсир (≈ ${fmt(tfSec(text))})…`);
+    const r = await api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfSlug(), text, voice: S.tf.vp }) });
+    hideBusy();
+    playParts(r.parts, r.rate || 1);
+  } catch (e) { hideBusy(); toast(e.message); }
+}
+
+// Own voice: recorded on the page (or a file), kept in storage, read in the reel instead of the narrator.
+async function uploadOwn(blob, name) {
+  $("tfRecState").textContent = "Сохраняю запись…";
+  try {
+    const r = await api("/quran/tafsir/own", { method: "POST", body: JSON.stringify({ size: blob.size, type: blob.type || "audio/mpeg" }) });
+    await putFile(r.uploadUrl, blob, (p) => { $("tfRecState").textContent = `Сохраняю запись… ${Math.round(p * 100)}%`; });
+    S.tf.ownId = r.id;
+    if (S.tf.ownUrl?.startsWith("blob:")) URL.revokeObjectURL(S.tf.ownUrl);
+    S.tf.ownUrl = URL.createObjectURL(blob);
+    $("tfRecState").textContent = `✅ ${name} сохранена. Нажмите «Прослушать», чтобы проверить.`;
+    savePrefsSoon(); summary();
+  } catch (e) { $("tfRecState").textContent = ""; toast(e.message); }
+}
+async function toggleRecord() {
+  haptic();
+  const btn = $("tfRec");
+  if (S.tf.rec) { S.tf.rec.stop(); return; }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return toast("Запись здесь недоступна. Запишите на телефоне и выберите файл.");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { return toast("Нет доступа к микрофону. Разрешите его или выберите готовый файл."); }
+  stopListen();
+  const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported?.(t)) || "";
+  const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  const chunks = [];
+  const t0 = Date.now();
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    clearInterval(S.tf.recTimer);
+    stream.getTracks().forEach((t) => t.stop());
+    S.tf.rec = null;
+    btn.classList.remove("rec"); btn.querySelector("span").textContent = "Записать заново";
+    const blob = new Blob(chunks, { type: rec.mimeType || type || "audio/webm" });
+    if (blob.size < 2000 || Date.now() - t0 < 1500) { $("tfRecState").textContent = "Запись слишком короткая."; return; }
+    uploadOwn(blob, "Запись");
+  };
+  rec.start(1000);
+  S.tf.rec = rec;
+  btn.classList.add("rec"); btn.querySelector("span").textContent = "Стоп";
+  const tick = () => { $("tfRecState").textContent = `● Идёт запись ${fmt((Date.now() - t0) / 1000)}. Читайте текст выше.`; };
+  tick(); S.tf.recTimer = setInterval(tick, 500);
+}
+async function ownFromPrefs(id) {
+  try { const r = await api(`/quran/tafsir/own/${id}`); S.tf.ownId = r.id; S.tf.ownUrl = r.url; $("tfRecState").textContent = "✅ Ваша прошлая запись сохранена."; }
+  catch { S.tf.ownId = null; }
+}
+/** What goes into the reel, or a reason it cannot be built yet. */
+async function tafsirForBuild() {
+  if (!$("tafsirOn").checked) return undefined;
+  const text = await ensureTafsir();
+  if (!text) throw new Error("Текст тафсира пустой.");
+  if (text.length > tfMax()) { openStep($("tafsirSec"), true); throw new Error(ERRORS.tafsir_too_long); }
+  if (S.tf.voice === "own" && !S.tf.ownId) { openStep($("tafsirSec"), true); throw new Error("Запишите тафсир своим голосом или выберите «Диктор»."); }
+  if (S.tf.voice === "tts") {
+    await loadNarrator();
+    if (!S.tf.vp?.voice) { pickNarrator(); throw new Error("Выберите голос диктора."); }
+  }
+  return { slug: tfSlug(), text, voice: S.tf.voice, ownId: S.tf.ownId || undefined, showText: $("tafsirShow").checked, narrator: S.tf.voice === "tts" ? S.tf.vp : undefined };
+}
+function initTafsir() {
+  seg("tfModeSeg", (v) => {
+    setTfMode(v);
+    if (v === "summary" && S.tf.full && tfText() === S.tf.full) remakeSummary();
+    else if (v === "full" && S.tf.full && S.tf.for === tfSig()) { $("tafsirEdit").value = S.tf.full; stopListen(); tfMeta(); }
+    summary();
+  });
+  $("tfLen").querySelectorAll("button").forEach((b) => (b.onclick = () => {
+    haptic();
+    S.tf.sec = Number(b.dataset.s);
+    $("tfLen").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    remakeSummary();
+  }));
+  $("tfSummarize").onclick = remakeSummary;
+  $("tafsirEdit").addEventListener("input", () => { stopListen(); tfMeta(); summary(); savePrefsSoon(); });
+  $("tafsirReload").onclick = () => { if (!S.tf.full) return; $("tafsirEdit").value = S.tf.full; setTfMode("full"); stopListen(); tfMeta(); summary(); savePrefsSoon(); };
+  seg("tfVoiceSeg", setTfVoice);
+  $("tfVoiceLink").onclick = pickNarrator;
+  $("tfListen").onclick = listenTafsir;
+  $("tfStop").onclick = stopListen;
+  $("tfRec").onclick = toggleRecord;
+  $("tfFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) uploadOwn(f, `Файл «${f.name.slice(0, 40)}»`); };
+  $("tafsir").addEventListener("change", () => { S.tf.full = ""; tafsirStale(); });
+  $("tafsirOn").addEventListener("change", () => { if ($("tafsirOn").checked) { loadNarrator().catch(() => {}); ensureTafsir().catch((e) => toast(e.message)); } });
+  // Opening the step brings the text up to date.
+  $("tafsirSec").querySelector(".acc-h").addEventListener("click", () => {
+    if ($("tafsirSec").classList.contains("open") && $("tafsirOn").checked) ensureTafsir().catch((e) => toast(e.message));
+  });
+  tfMeta();
 }
 
 // ---------- frames: «Мои фото», uploads and the stock gallery share one ordered choice ----------
@@ -359,7 +592,9 @@ function summary() {
     bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : $("stock").checked && S.cfg.stock ? "🏞 Кадры подберутся сами" : "🌙 Спокойный фон");
     bits.push(`🎬 Reels ${S.format}`);
   }
-  if (S.estSec) bits.push(`⏱ ≈ ${fmt(S.estSec)}`);
+  const tfOn = $("tafsirOn").checked;
+  if (tfOn) bits.push(`📚 Тафсир после аята${S.tf.voice === "own" ? ", мой голос" : ""}`);
+  if (S.estSec) bits.push(`⏱ ≈ ${fmt(S.estSec + (tfOn ? tfSec() + 1 : 0))}`);
   const box = $("summary"); box.innerHTML = "";
   for (const b of bits) box.append(el("span", null, b));
   autoHint();
@@ -382,7 +617,9 @@ function stepSums(rec, tr) {
   const t = $("tafsirOn").checked;
   $("tafsirState").textContent = t ? "вкл" : "выкл";
   $("tafsirState").classList.toggle("on", t);
-  setSum("sumTafsir", t ? [$("tafsir").selectedOptions[0]?.textContent ?? "", "пока только чтение"] : ["Выключен"]);
+  const who = S.tf.voice === "own" ? "мой голос" : S.tf.vp?.voice ? `диктор: ${voiceSummary(S.tf.vcfg, S.tf.vp).name}` : "диктор";
+  const sec = tfSec();
+  setSum("sumTafsir", t ? [$("tafsir").selectedOptions[0]?.textContent.replace(/ · араб\.$/, "") ?? "", S.tf.mode === "summary" ? "выжимка" : null, who, sec ? `≈ ${fmt(sec)}` : null] : ["Выключен"]);
 }
 function setSum(id, parts) { $(id).textContent = parts.filter(Boolean).join(" · "); }
 
@@ -419,7 +656,10 @@ function clearRail() {
   for (const st of steps()) { st.classList.remove("run", "fin"); fillRail(st, 0, 0); }
   summary();
 }
-/** Which step the build is at, by the job status. The tafsir step is not part of the reel yet. */
+/**
+ * Which step the build is at, by the job status. The tafsir is voiced first on the server (status «voicing»),
+ * but its step stays last on the page: it lights up on its own and does not move the rail of the others.
+ */
 const BUILD = {
   ayahs: { run: "Получаю аяты и чтение…", fin: "Аяты и чтение получены" },
   text: { run: "Готовлю текст и перевод…", fin: "Текст готов" },
@@ -428,7 +668,7 @@ const BUILD = {
 };
 const BUILD_AT = { queued: 0, starting: 0, voicing: 0, transcribing: 0, rendering: 1, uploading: 3, done: 4 };
 function startBuild() {
-  S.building = true; S.railDone = false; S.buildAt = -1;
+  S.building = true; S.railDone = false; S.buildAt = -1; S.tfVoiced = null;
   document.querySelector("main").classList.add("building");
   openStep(null, false);
   for (const st of steps()) { st.classList.remove("run", "fin"); fillRail(st, 0, 0); }
@@ -452,6 +692,16 @@ function showBuild(status) {
     if (!run) delete st.dataset.filling;
     if (fin || run) $(st.querySelector(".sum").id).textContent = fin ? b.fin : b.run;
   });
+  const tf = $("tafsirSec");
+  if (!$("tafsirOn").checked) return;
+  if (status === "voicing") S.tfVoiced = false;
+  const tfRun = status === "voicing", tfFin = !tfRun && (S.tfVoiced === false || status === "done") && !["queued", "starting"].includes(status);
+  if (tfFin) S.tfVoiced = true;
+  tf.classList.toggle("run", tfRun);
+  tf.classList.toggle("fin", tfFin || S.tfVoiced === true);
+  if (tfRun && !tf.dataset.filling) { tf.dataset.filling = "1"; requestAnimationFrame(() => requestAnimationFrame(() => fillRail(tf, 85, 20))); }
+  if (tfFin || S.tfVoiced) fillRail(tf, 100, .4);
+  if (tfRun || tfFin || S.tfVoiced) $("sumTafsir").textContent = tfRun ? "Озвучиваю тафсир…" : "Тафсир озвучен";
 }
 function endBuild(ok) {
   S.building = false;
@@ -500,6 +750,12 @@ function applyPrefs(p, fromLink) {
   else setIf("translation", p.translation);
   setIf("tafsirOn", p.tafsirOn);
   setIf("tafsir", p.tafsir);
+  setIf("tafsirShow", p.tafsirShow);
+  if (p.tafsirMode) setTfMode(p.tafsirMode);
+  if (p.tafsirSec) { S.tf.sec = p.tafsirSec; $("tfLen").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.s) === p.tafsirSec)); }
+  if (p.tafsirVoice) setTfVoice(p.tafsirVoice);
+  if (p.tafsirOwn) ownFromPrefs(p.tafsirOwn);
+  if (typeof p.tafsirText === "string" && p.tafsirFor) { $("tafsirEdit").value = p.tafsirText; S.tf.for = p.tafsirFor; }
   if (p.output) S.output = p.output;
   if (p.format) S.format = p.format;
   setIf("myOn", p.myOn);
@@ -521,7 +777,10 @@ function applyPrefs(p, fromLink) {
 function collectPrefs() {
   return {
     rows: ranges(), basmala: $("basmala").checked, reciter: $("reciter").value, translation: $("trOn").checked ? $("translation").value : "none",
-    tafsirOn: $("tafsirOn").checked, tafsir: $("tafsir").value || undefined, tafsirAyah: $("tafsirAyah").value || undefined,
+    tafsirOn: $("tafsirOn").checked, tafsir: $("tafsir").value || undefined,
+    // The text is kept with the ayahs it is for; a text longer than the limit is loaded again next time.
+    ...(tfText() && tfText().length <= tfMax() && S.tf.for ? { tafsirText: tfText(), tafsirFor: S.tf.for } : {}),
+    tafsirMode: S.tf.mode, tafsirSec: S.tf.sec, tafsirVoice: S.tf.voice, tafsirOwn: S.tf.ownId || undefined, tafsirShow: $("tafsirShow").checked,
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
@@ -545,7 +804,11 @@ async function go() {
   if (S.photos.some((m) => m.pct != null && m.pct < 1)) return toast("Дождитесь загрузки фото и видео.");
   $("go").disabled = true;
   try {
+    // The tafsir follows the ayahs chosen now: a text for other ayahs is loaded (and summarised) again first.
+    if ($("tafsirOn").checked && S.tf.for !== tfSig()) showBusy("Готовлю тафсир к новым аятам…");
+    const tafsir = await tafsirForBuild().finally(hideBusy);
     const r = await api("/quran/render", { method: "POST", body: JSON.stringify({
+      tafsir,
       ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, reciter: $("reciter").value, show: $("show").value,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
@@ -627,7 +890,6 @@ async function init() {
   const p = S.cfg.prefs || {};
   applyPrefs(p, s >= 1 && s <= 114);
   renderRows(); renderThemes(); pickFormat(S.format); changed();
-  if (p.tafsirAyah && [...$("tafsirAyah").options].some((o) => o.value === p.tafsirAyah)) $("tafsirAyah").value = p.tafsirAyah;
   $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.output));
   setOutput(S.output);
   $("shotV").textContent = $("shot").value;
@@ -644,10 +906,11 @@ async function init() {
   for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn"]) $(id).addEventListener("change", summary);
   $("titleText").addEventListener("input", summary);
   initAccordion();
+  initTafsir();
+  if ($("tafsirOn").checked) loadNarrator().catch(() => {});
   $("reciter").onchange = () => { $("player").pause(); $("player").classList.add("hidden"); summary(); };
   $("listen").onclick = listen;
   $("showAyahs").onclick = showAyahs;
-  $("showTafsir").onclick = showTafsir;
   seg("outSeg", setOutput);
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));

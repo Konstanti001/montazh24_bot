@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { COLOR_LOOKS } from "./brandbook.ts";
-import { QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
+import { MAX_TAFSIR_CHARS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
 import { SHOT_TRANSITIONS, STOCK_THEMES } from "./textreel.ts";
 
@@ -20,6 +20,15 @@ export const QuranPrefsSchema = z.object({
   tafsirOn: opt(z.boolean()),
   tafsir: opt(z.enum(keys(QURAN_TAFSIRS))),
   tafsirAyah: opt(z.string().regex(/^\d{1,3}:\d{1,3}$/)),
+  /** The tafsir text as the user left it (loaded, cut or summarised), and which ayahs and tafsir it is for. */
+  tafsirText: opt(z.string().max(MAX_TAFSIR_CHARS)),
+  tafsirFor: opt(z.string().max(200)),
+  /** "full": the source's text; "summary": a summary of about `tafsirSec` seconds, made again for new ayahs. */
+  tafsirMode: opt(z.enum(["full", "summary"])),
+  tafsirSec: opt(z.number().int().min(10).max(300)),
+  tafsirVoice: opt(z.enum(["tts", "own"])),
+  tafsirOwn: opt(z.string().uuid()),
+  tafsirShow: opt(z.boolean()),
   output: opt(z.enum(["reel", "mp3"])),
   format: opt(z.enum(["9:16", "4:5", "1:1", "16:9"])),
   myOn: opt(z.boolean()),

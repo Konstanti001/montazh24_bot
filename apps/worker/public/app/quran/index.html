@@ -134,26 +134,56 @@
         </div></div></div>
       </section>
 
-      <!-- Тафсир: отдельный шаг в конце. Пока его можно читать; озвучка в ролике после аята — следующий шаг. -->
-      <section class="step" data-step="tafsir">
+      <!-- Тафсир: отдельный шаг в конце. Звучит после аята голосом диктора или своим, текст строками на экране. -->
+      <section class="step" data-step="tafsir" id="tafsirSec">
         <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
         <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Тафсир</b><span class="sum" id="sumTafsir"></span></span><span id="tafsirState" class="state">выкл</span><span class="chev" aria-hidden="true"></span></div>
         <div class="acc-b"><div><div class="acc-in">
-          <label class="q"><span class="qt"><b>Тафсир к аятам</b><small>Толкование идёт после аята. Сейчас его можно выбрать и почитать здесь, в ролик он пока не попадает.</small></span><input id="tafsirOn" type="checkbox" class="switch" /></label>
+          <label class="q"><span class="qt"><b>Тафсир после аята</b><small>Сначала звучит аят, затем толкование голосом и текстом на экране</small></span><input id="tafsirOn" type="checkbox" class="switch" /></label>
           <div class="reveal" data-for="tafsirOn"><div>
-            <div class="row2">
-              <label>Чей тафсир <select id="tafsir"></select></label>
-              <label>Аят <select id="tafsirAyah"></select></label>
+            <label>Чей тафсир <select id="tafsir"></select></label>
+
+            <div class="qsec">Текст</div>
+            <div class="seg" id="tfModeSeg">
+              <button type="button" data-v="full" class="on">Полный текст</button>
+              <button type="button" data-v="summary">✨ Выжимка</button>
             </div>
-            <button type="button" id="showTafsir" class="secondary">📖 Почитать тафсир</button>
-            <div id="tafsirText" class="qtafsir hidden"></div>
-            <div class="qsec">Появится дальше</div>
-            <ul class="qsoon">
-              <li>Озвучка тафсира в ролике после аята <em>скоро</em></li>
-              <li>Сократить до выжимки <em>скоро</em></li>
-              <li>Голос диктора или своя запись <em>скоро</em></li>
-              <li>Прослушать перед сборкой <em>скоро</em></li>
-            </ul>
+            <div id="tfSumBox" class="tfsum hidden">
+              <div class="tflen" id="tfLen">
+                <button type="button" data-s="30">30 с</button><button type="button" data-s="45">45 с</button><button type="button" data-s="60" class="on">1 мин</button><button type="button" data-s="90">1,5 мин</button>
+              </div>
+              <button type="button" id="tfSummarize" class="secondary">✨ Сделать выжимку заново</button>
+              <p class="muted tfnote">Выжимку делает ИИ только из текста тафсира. Аят и перевод смыслов не меняются. Прочитайте выжимку перед сборкой.</p>
+            </div>
+            <div class="tfedit">
+              <textarea id="tafsirEdit" rows="9" spellcheck="false" placeholder="Текст тафсира появится здесь. Его можно поправить и сократить."></textarea>
+              <div class="tfmeta"><span id="tafsirMeta"></span><button type="button" id="tafsirReload" class="tflink">↺ Исходный текст</button></div>
+            </div>
+
+            <div class="qsec">Кто читает</div>
+            <div class="seg" id="tfVoiceSeg">
+              <button type="button" data-v="tts" class="on">🎙 Диктор</button>
+              <button type="button" data-v="own">🎤 Мой голос</button>
+            </div>
+            <div id="tfTts">
+              <button type="button" id="tfVoiceLink" class="subset-link"><span>Голос диктора<small id="tfVoiceName">…</small></span><span>›</span></button>
+            </div>
+            <div id="tfOwn" class="hidden">
+              <p class="muted tfnote">Прочитайте текст выше своим голосом. На экране будет этот же текст.</p>
+              <div class="tfrec">
+                <button type="button" id="tfRec" class="secondary"><i class="dot"></i><span>Записать</span></button>
+                <label class="file small tffile"><input id="tfFile" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus" /><span>📁 Из файла</span></label>
+              </div>
+              <div id="tfRecState" class="muted tfnote"></div>
+            </div>
+            <button type="button" id="tfListen" class="secondary">▶︎ Прослушать тафсир</button>
+            <div id="tfPlayer" class="tfplayer hidden">
+              <div class="tfbar"><i id="tfBar"></i></div>
+              <div class="tfpl"><span id="tfPart"></span><button type="button" id="tfStop" class="tflink">■ Стоп</button></div>
+              <audio id="tfAudio" preload="auto"></audio>
+            </div>
+
+            <label class="q sm"><span class="qt"><b>Текст тафсира на экране</b><small>Строками на месте перевода, пока звучит толкование</small></span><input id="tafsirShow" type="checkbox" class="switch" checked /></label>
           </div></div>
         </div></div></div>
       </section>

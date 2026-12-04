@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { parseBrandbook, parseTextReelSpec } from "@montazher/shared";
 import { quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
-import { fetchAyahs, fetchTafsir } from "../src/lib/quran.ts";
+import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirPlan } from "../src/lib/quran.ts";
 import { quranCaption } from "../src/lib/quran.ts";
 
 const OWNER = 100;
@@ -279,4 +279,95 @@ test("тафсир берётся с GitHub напрямую, jsDelivr толь�
   const rawDown = (async (u: string) => { asked.push(u); return u.includes("raw.githubusercontent") ? new Response("x", { status: 404 }) : Response.json({ text: "Запасной" }); }) as unknown as typeof fetch;
   assert.equal(await fetchTafsir("russian-mokhtasar", 1, 1, rawDown), "Запасной");
   assert.ok(asked.at(-1)!.startsWith("https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/russian-mokhtasar/1/1.json"));
+});
+
+test("тафсир к нескольким аятам: один текст, одинаковые куски не повторяются", async () => {
+  const texts: Record<string, string> = { "2/1": "Первое толкование.", "2/2": "Общее толкование 2–3.", "2/3": "Общее толкование 2–3.", "2/4": "" };
+  const f = (async (u: string) => {
+    const k = u.match(/\/(\d+\/\d+)\.json$/)![1]!;
+    return Response.json({ text: texts[k] ?? "" });
+  }) as unknown as typeof fetch;
+  const r = await fetchTafsirText("ru-tafsir-ibne-kahtir", [{ surah: 2, from: 1, to: 4 }], f);
+  assert.equal(r.text, "Первое толкование.\n\nОбщее толкование 2–3.");
+  assert.equal(r.empty, 1);
+  await assert.rejects(fetchTafsirText("ru-tafsir-ibne-kahtir", [{ surah: 2, from: 4, to: 4 }], f), /no_tafsir/);
+});
+
+test("тафсир в ролике: голос диктора и текст в spec, своя запись проверяется, текст Корана не меняется", async () => {
+  const source = fakeSource();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    if (String(u).includes("api.telegram.org")) return Response.json({ ok: true, result: { message_id: 7 } });
+    if (String(u).includes("alquran.cloud")) return source(u, init);
+    return realFetch(u, init);
+  }) as typeof fetch;
+  try {
+    const { call, db } = setup();
+    const base = { ranges: [{ surah: 2, from: 1, to: 2 }], reciter: "ar.husary", translation: "ru.kuliev", output: "reel" };
+    const narrator = { voice: { provider: "openai", id: "onyx" }, style: "calm", speed: 1.1, pauseSec: 0.4 };
+    // Without a narrator voice the reel is not started.
+    let res = await call("/quran/render", OWNER, { ...base, tafsir: { slug: "tafsir-as-saadi-russian", text: "Толкование.", voice: "tts" } });
+    assert.equal(res.status, 400);
+    assert.equal(((await res.json()) as any).error, "no_voice");
+    // Too long a text.
+    res = await call("/quran/render", OWNER, { ...base, tafsir: { slug: "tafsir-as-saadi-russian", text: "а".repeat(6001), voice: "tts", narrator } });
+    assert.equal(((await res.json()) as any).error, "tafsir_too_long");
+    // Own recording that is not in storage.
+    res = await call("/quran/render", OWNER, { ...base, tafsir: { slug: "tafsir-as-saadi-russian", text: "Толкование.", voice: "own", ownId: crypto.randomUUID() } });
+    assert.equal(((await res.json()) as any).error, "tafsir_no_recording");
+
+    res = await call("/quran/render", OWNER, { ...base, tafsir: { slug: "tafsir-as-saadi-russian", text: " Толкование аята. ", voice: "tts", narrator, showText: true } });
+    assert.equal(res.status, 200);
+    const { jobId, estSec } = (await res.json()) as any;
+    assert.ok(estSec > 1);
+    const job = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(jobId) as any;
+    const spec = JSON.parse(job.text_spec);
+    assert.deepEqual(spec.quran.tafsir, { slug: "tafsir-as-saadi-russian", text: "Толкование аята.", voice: "tts", showText: true });
+    assert.deepEqual(spec.voice, { provider: "openai", id: "onyx" });
+    assert.equal(spec.speed, 1.1);
+    assert.equal(spec.quran.ayahs[1].ar, "ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ");
+
+    // The ayah off the screen, the tafsir text on: only the second line is drawn.
+    res = await call("/quran/render", OWNER, { ...base, subtitles: { enabled: false }, tafsir: { slug: "russian-mokhtasar", text: "Кратко.", voice: "tts", narrator } });
+    const b2 = JSON.parse((db.prepare(`SELECT brandbook FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any).brandbook);
+    assert.equal(b2.subtitles.enabled, true);
+    assert.equal(b2.subtitles.mainOn, false);
+    assert.equal(b2.subtitles.translation.on, true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("прослушать тафсир: куски озвучиваются один раз и хранятся; ролик берёт те же куски", async () => {
+  const stored = new Map<string, Uint8Array | string>();
+  const realFetch = globalThis.fetch;
+  let tts = 0;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    if (String(u).includes("api.openai.com")) { tts++; return new Response(new Uint8Array([1, 2, 3, 4]), { headers: { "Content-Type": "audio/mpeg" } }); }
+    return realFetch(u, init);
+  }) as typeof fetch;
+  try {
+    const bucket = {
+      head: async (k: string) => (stored.has(k) ? {} : null),
+      put: async (k: string, v: Uint8Array | string) => void stored.set(k, v),
+      delete: async () => undefined,
+    };
+    const { call } = setup({ BUCKET: bucket as never, OPENAI_API_KEY: "sk" } as never);
+    const body = { slug: "tafsir-as-saadi-russian", text: "Первое предложение. Второе предложение.", voice: { voice: { provider: "openai", id: "onyx" }, speed: 1.2 } };
+    let res = await call("/quran/tafsir/voice", OWNER, body);
+    assert.equal(res.status, 200);
+    const r = (await res.json()) as any;
+    assert.equal(r.parts.length, 2);
+    assert.equal(r.rate, 1.2, "OpenAI не ускоряет сам: страница ускоряет плеером");
+    assert.equal(tts, 2);
+    res = await call("/quran/tafsir/voice", OWNER, body);
+    assert.equal(tts, 2, "второй раз не платим");
+
+    // The container gets the same pieces (and voices only what is missing).
+    const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "onyx" }, speed: 1.2, quran: { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [{ key: "1:1", n: 1, ar: "x" }], tafsir: { slug: "tafsir-as-saadi-russian", text: body.text } } });
+    const plan = await tafsirPlan({} as never, OWNER, spec);
+    assert.deepEqual(plan.map((p) => stored.has(p.key)), [true, true]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

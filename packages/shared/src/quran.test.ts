@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   AYAH_GAP_SEC, ayahAudioUrl, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
-  SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS,
+  SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
 } from "./index.ts";
 
 test("114 сур, 6236 аятов", () => {
@@ -111,4 +111,28 @@ test("настройки страницы Корана: неверное пол�
   assert.deepEqual(bad, { translation: "ru.kuliev" });
   assert.deepEqual(parseQuranPrefs("x"), {});
   assert.deepEqual(parseQuranPrefs(null), {});
+});
+
+test("тафсир на экране: строки по предложениям или до 12 слов, у каждой пустое слово-время", () => {
+  const text = "Аллах Един. Он Живой, Поддерживающий жизнь, Его не охватывает ни дремота, ни сон, Ему принадлежит всё на небесах и на земле и всё между ними.";
+  const ws = text.split(" ").map((w, i) => ({ w, start: 10 + i * 0.4, end: 10 + i * 0.4 + 0.3 }));
+  const r = tafsirLines(ws, 5);
+  assert.equal(r.phrases[0]!.text, "Аллах Един.");
+  assert.ok(r.phrases.every((p) => p.text.split(" ").length <= TAFSIR_LINE_WORDS));
+  assert.equal(r.phrases.map((p) => p.text).join(" "), text, "весь текст, по порядку, без изменений");
+  assert.equal(r.words.length, r.phrases.length);
+  assert.ok(r.words.every((w) => w.w === ""));
+  assert.deepEqual(r.phrases.map((p) => [p.i0, p.i1]), r.words.map((_, i) => [5 + i, 5 + i]));
+  assert.equal(r.words[0]!.start, 10);
+  assert.equal(r.words[0]!.end, ws[1]!.end);
+});
+
+test("тафсир в spec и в сохранённом выборе: границы проверяются", () => {
+  const base = { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [{ key: "1:1", n: 1, ar: "x" }] };
+  const ok = QuranPartSchema.parse({ ...base, tafsir: { slug: "russian-mokhtasar", text: " Кратко. " } });
+  assert.deepEqual(ok.tafsir, { slug: "russian-mokhtasar", text: "Кратко.", voice: "tts", showText: true });
+  assert.equal(QuranPartSchema.safeParse({ ...base, tafsir: { slug: "russian-mokhtasar", text: "а".repeat(MAX_TAFSIR_CHARS + 1) } }).success, false);
+  assert.equal(QuranPartSchema.safeParse({ ...base, tafsir: { slug: "nope", text: "x" } }).success, false);
+  const p = parseQuranPrefs({ tafsirOn: true, tafsirText: "Текст", tafsirFor: "russian-mokhtasar|2:255-255", tafsirMode: "summary", tafsirSec: 60, tafsirVoice: "own", tafsirOwn: "bad", tafsirShow: false });
+  assert.deepEqual(p, { tafsirOn: true, tafsirText: "Текст", tafsirFor: "russian-mokhtasar|2:255-255", tafsirMode: "summary", tafsirSec: 60, tafsirVoice: "own", tafsirShow: false });
 });

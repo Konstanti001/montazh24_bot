@@ -9,6 +9,7 @@ import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { Telegram } from "../lib/telegram.ts";
+import { quranEnabled } from "../lib/quran.ts";
 import { textStyleFor } from "../lib/textstyle.ts";
 import { cloneHelp, ownVoiceIds, refreshTraining, shortenText, textReelsEnabled, TextReelError, ttsKeys, voiceCatalog } from "../lib/textreels.ts";
 
@@ -20,8 +21,12 @@ export const textReels = new Hono<Ctx>();
 const MAX_MEDIA_BYTES = { image: 40 * 1024 * 1024, video: 400 * 1024 * 1024 } as const;
 const MAX_MEDIA_PER_PROJECT = 40;
 
+/** The voice settings also serve «Коран → Reels» (the narrator of the tafsir). */
+const VOICE_PATHS = /\/text-reels\/(config|preview|voice-prefs|voices)(\/|$)/;
+
 textReels.use("*", async (c, next) => {
-  if (!textReelsEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
+  const id = c.get("user").id;
+  if (!textReelsEnabled(c.env, id) && !(quranEnabled(c.env, id) && VOICE_PATHS.test(c.req.path))) return c.json({ error: "not_enabled" }, 403);
   await next();
 });
 

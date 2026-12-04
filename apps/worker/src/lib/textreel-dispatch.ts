@@ -8,6 +8,7 @@ import type { JobRow, ProjectRow } from "./db.ts";
 import { keys, presign } from "./r2.ts";
 import { ownVoiceIds, stockMedia } from "./textreels.ts";
 import { photoMedia } from "./photos.ts";
+import { tafsirOwnKey, tafsirPlan } from "./quran.ts";
 
 // ---------- jobs ----------
 
@@ -30,7 +31,9 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
         else { const m = mine.get(p.photo); if (m) media.push(m); }
       }
     } else if (spec.visuals.stock) {
-      const est = spec.quran ? quranEstimateSec(spec.quran.ayahs) : estimateSeconds(spec.text, spec.speed, spec.pauseSec);
+      const est = spec.quran
+        ? quranEstimateSec(spec.quran.ayahs) + (spec.quran.tafsir ? estimateSeconds(spec.quran.tafsir.text, spec.speed, spec.pauseSec) : 0)
+        : estimateSeconds(spec.text, spec.speed, spec.pauseSec);
       const need = Math.min(30, Math.max(3, Math.ceil(est / spec.visuals.shotSec) - media.length));
       const [w, h] = brandbook.format === "16:9" ? [16, 9] : [9, 16];
       media.push(...(await stockMedia(env, spec, need, h > w).catch((e) => { console.error("stock failed", e); return []; })).map((m) => ({ url: m.url, type: m.type })));
@@ -41,11 +44,27 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
   // The logo follows «Настройки → Логотип» as it is now, whatever the job was started with.
   const logoUrl = await applyLogo(env, job.user_id, brandbook);
 
+  // The Quran tafsir: the user's recording, or the pieces already voiced when the user listened on the page.
+  const t = spec.quran?.tafsir;
+  let tafsirAudioUrl: string | undefined;
+  let tafsirCache: TextReelRequest["tafsirCache"];
+  if (t?.voice === "own" && t.ownId) tafsirAudioUrl = await presign(env, tafsirOwnKey(job.user_id, t.ownId), "GET", 6 * 3600);
+  else if (t) {
+    const plan = await tafsirPlan(env, job.user_id, spec);
+    tafsirCache = await Promise.all(plan.map(async (p) => {
+      if (!(await env.BUCKET.head(p.key))) return null;
+      const align = await env.BUCKET.head(`${p.key}.json`);
+      return { audio: await presign(env, p.key, "GET", 6 * 3600), ...(align ? { align: await presign(env, `${p.key}.json`, "GET", 6 * 3600) } : {}) };
+    }));
+  }
+
   const req: TextReelRequest = {
     jobId: job.id,
     spec,
     brandbook,
     ownVoices: await ownVoiceIds(env, job.user_id, spec),
+    tafsirAudioUrl,
+    tafsirCache,
     media,
     outputUploadUrl: await presign(env, job.output_key ?? keys.output(job.user_id, job.id), "PUT", 6 * 3600),
     sourceUploadUrl: spec.output === "reel" ? await presign(env, project.source_key, "PUT", 6 * 3600) : undefined,

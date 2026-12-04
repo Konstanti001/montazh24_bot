@@ -16,6 +16,8 @@ export type Step =
   | "text_prepare" // «Текст в Reels»: the model shortened a text
   | "voice_clone_start" // «Текст в Reels»: started recording an own voice
   | "voice_prefs" // «Настройки → Голос»: saved the voice settings
+  | "quran_tafsir_summary" // «Коран → Reels»: the model made a tafsir summary
+  | "quran_tafsir_voice" // «Коран → Reels»: listened to the voiced tafsir
   | "logo_prefs" // «Настройки → Логотип»: switched or moved the logo
   | "project_delete"; // deleted a project in «Мои проекты»
 
@@ -47,6 +49,8 @@ export const STEP_LABELS: Record<Step, string> = {
   text_prepare: "Текст в Reels: сократил текст",
   voice_clone_start: "Текст в Reels: начал запись своего голоса",
   voice_prefs: "Настройки: сохранил голос",
+  quran_tafsir_summary: "Коран: выжимка тафсира",
+  quran_tafsir_voice: "Коран: прослушал тафсир",
   logo_prefs: "Настройки: логотип",
   project_delete: "Удалил проект",
 };

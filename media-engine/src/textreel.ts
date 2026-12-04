@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
-  QURAN_TRANSLATIONS, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type TtsKeys, type VoiceRef, type Word,
+  QURAN_TAFSIRS, QURAN_TRANSLATIONS, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText,
 } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
@@ -40,8 +40,13 @@ function resolveVoice(v: VoiceRef, own: Record<string, string>): { provider: "op
  * Voice the whole text piece by piece and join the pieces with pauses.
  * Returns one 48 kHz mono WAV and the words with their times in it.
  */
-export async function voiceText(dir: string, spec: TextReelSpec, own: Record<string, string> = {}, keys = keysFromEnv()): Promise<{ path: string; words: Word[]; duration: number }> {
-  const pieces = textPieces(spec.text, { arabicApart: spec.arabicApart, pauseSec: spec.pauseSec, language: spec.language }).slice(0, MAX_PIECES);
+export async function voiceText(
+  dir: string, spec: TextReelSpec, own: Record<string, string> = {}, keys = keysFromEnv(),
+  /** Quran tafsir: the pieces split the same way as the page preview, and the ones already voiced there. */
+  o: { pieces?: Piece[]; cached?: TextReelRequest["tafsirCache"]; prefix?: string } = {},
+): Promise<{ path: string; words: Word[]; duration: number }> {
+  const pieces = (o.pieces ?? textPieces(spec.text, { arabicApart: spec.arabicApart, pauseSec: spec.pauseSec, language: spec.language })).slice(0, MAX_PIECES);
+  const px = o.prefix ?? "";
   if (!pieces.length) throw new Error("Пустой текст");
   const main = resolveVoice(spec.voice, own);
   const arabicVoice = spec.arabicVoice ? resolveVoice(spec.arabicVoice, own) : main;
@@ -56,16 +61,19 @@ export async function voiceText(dir: string, spec: TextReelSpec, own: Record<str
       let lastErr: unknown;
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          const out = await ttsPiece(v.provider, v.id, p.text, { style: spec.style, speed: spec.speed, elevenModel: spec.elevenModel, arabic: p.arabic, keys, signal: AbortSignal.timeout(120_000) });
-          const raw = join(dir, `piece-${i}.${out.format}`);
-          await writeFile(raw, out.audio);
-          const wav = join(dir, `piece-${i}.wav`);
+          const hit = o.cached?.[i];
+          const out = hit ? await cachedPiece(hit).catch((e) => { console.error(`cached piece ${i} not used:`, e); return null; }) : null;
+          if (!out && hit) o.cached![i] = null;
+          const fresh = out ?? await ttsPiece(v.provider, v.id, p.text, { style: spec.style, speed: spec.speed, elevenModel: spec.elevenModel, arabic: p.arabic, keys, signal: AbortSignal.timeout(120_000) });
+          const raw = join(dir, `${px}piece-${i}.${fresh.format}`);
+          await writeFile(raw, fresh.audio);
+          const wav = join(dir, `${px}piece-${i}.wav`);
           // ElevenLabs speeds up by itself; other voices are sped up or slowed down here.
           const tempo = v.provider === "elevenlabs" || Math.abs(spec.speed - 1) < 0.01 ? "" : `atempo=${spec.speed.toFixed(3)},`;
           await toWav(raw, wav, `${tempo}apad=pad_dur=${(i === pieces.length - 1 ? 0 : p.pause).toFixed(3)}`);
           const dur = (await probe(wav)).duration;
           const speechDur = Math.max(0.1, dur - (i === pieces.length - 1 ? 0 : p.pause));
-          const words = out.alignment?.characters?.length ? wordsFromAlignment(out.alignment) : spreadWords(p.text, 0.05, Math.max(0.1, speechDur - 0.1));
+          const words = fresh.alignment?.characters?.length ? wordsFromAlignment(fresh.alignment) : spreadWords(p.text, 0.05, Math.max(0.1, speechDur - 0.1));
           done[i] = { path: wav, dur, words };
           lastErr = undefined;
           break;
@@ -80,12 +88,12 @@ export async function voiceText(dir: string, spec: TextReelSpec, own: Record<str
   await Promise.all(Array.from({ length: Math.min(TTS_CONCURRENCY, pieces.length) }, worker));
 
   // Silence at the start, then all pieces one after another.
-  const lead = join(dir, "lead.wav");
+  const lead = join(dir, `${px}lead.wav`);
   await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "lavfi", "-t", String(LEAD_SEC), "-i", "anullsrc=r=48000:cl=mono", "-c:a", "pcm_s16le", lead], "lead silence");
   const list = [lead, ...done.map((d) => d!.path)];
-  const listPath = join(dir, "voice-list.txt");
+  const listPath = join(dir, `${px}voice-list.txt`);
   await writeFile(listPath, list.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"), "utf8");
-  const path = join(dir, "voice.wav");
+  const path = join(dir, `${px}voice.wav`);
   await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", path], "join voice");
 
   const words: Word[] = [];
@@ -96,6 +104,21 @@ export async function voiceText(dir: string, spec: TextReelSpec, own: Record<str
   }
   const duration = (await probe(path)).duration;
   return { path, words, duration };
+}
+
+/** A piece the user already listened to on the page (kept in storage by the Worker). */
+async function cachedPiece(c: { audio: string; align?: string }): Promise<TtsOut> {
+  const res = await fetch(c.audio, { signal: AbortSignal.timeout(60_000) });
+  if (!res.ok) throw new Error(`cached audio ${res.status}`);
+  const audio = new Uint8Array(await res.arrayBuffer());
+  if (audio.length < 200) throw new Error("cached audio too small");
+  const wav = audio[0] === 0x52 && audio[1] === 0x49 && audio[2] === 0x46 && audio[3] === 0x46;
+  let alignment: TtsOut["alignment"];
+  if (c.align) {
+    const a = (await fetch(c.align, { signal: AbortSignal.timeout(30_000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as { characters?: unknown } | null;
+    if (a && Array.isArray(a.characters)) alignment = a as TtsOut["alignment"];
+  }
+  return { audio, format: wav ? "wav" : "mp3", alignment };
 }
 
 /** Any voice file (mp3, or WAV that may come as bare 24 kHz PCM) to 48 kHz mono 16-bit WAV with extra filters. */
@@ -279,6 +302,43 @@ export async function buildMp3(voicePath: string, words: Word[], total: number, 
     "-metadata", `title=${title.replace(/[\u0000-\u001f]/g, " ").slice(0, 80) || "Озвучка"}`, "-metadata", "artist=ИИ-монтажёр", out], "mp3");
 }
 
+// ---------- Quran tafsir ----------
+
+/**
+ * The tafsir after the ayahs: read by the narrator voice (pieces the user listened to on the page are reused)
+ * or the user's own recording. Words are timed from the voice, or spread over the recording.
+ */
+export async function voiceTafsir(dir: string, spec: TextReelSpec, job: Pick<TextReelRequest, "tafsirAudioUrl" | "tafsirCache" | "ownVoices">, keys = keysFromEnv()): Promise<{ path: string; words: Word[]; duration: number }> {
+  const t = spec.quran!.tafsir!;
+  const language = QURAN_TAFSIRS[t.slug].lang;
+  if (t.voice === "own") {
+    if (!job.tafsirAudioUrl) throw new Error("Запись тафсира не найдена");
+    const raw = join(dir, "tafsir-own");
+    await download(job.tafsirAudioUrl, raw, 60 * 1024 * 1024);
+    const path = join(dir, "tafsir-own.wav");
+    // Silence at the ends is trimmed, a short lead is kept, like a voiced text.
+    await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", raw, "-af",
+      `aresample=48000,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.15,areverse,adelay=delays=${Math.round(LEAD_SEC * 1000)}:all=1,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000`,
+      "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", path], "tafsir recording");
+    const duration = (await probe(path)).duration;
+    if (!(duration > 0.5)) throw new Error("Запись тафсира пустая");
+    return { path, words: spreadWords(t.text, LEAD_SEC + 0.05, Math.max(0.3, duration - LEAD_SEC - 0.15)), duration };
+  }
+  const tspec: TextReelSpec = { ...spec, text: t.text, language: language as TextReelSpec["language"], arabicApart: language !== "ar" };
+  return voiceText(dir, tspec, job.ownVoices ?? {}, keys, { pieces: tafsirPieces(t.text, language, spec.pauseSec), cached: job.tafsirCache, prefix: "tafsir-" });
+}
+
+/** Recitation, a pause, then the tafsir: one WAV, and where the tafsir starts in it. */
+export async function joinTafsir(dir: string, recitation: string, recitationSec: number, tafsir: string): Promise<{ path: string; offset: number; duration: number }> {
+  const gap = join(dir, "tafsir-gap.wav");
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "lavfi", "-t", String(TAFSIR_GAP_SEC), "-i", "anullsrc=r=48000:cl=mono", "-c:a", "pcm_s16le", gap], "tafsir gap");
+  const list = join(dir, "with-tafsir.txt");
+  await writeFile(list, [recitation, gap, tafsir].map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"), "utf8");
+  const path = join(dir, "with-tafsir.wav");
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", path], "join tafsir");
+  return { path, offset: recitationSec + TAFSIR_GAP_SEC, duration: (await probe(path)).duration };
+}
+
 // ---------- the job ----------
 
 async function download(url: string, path: string, maxBytes: number): Promise<void> {
@@ -305,16 +365,33 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
   const cb = (c: Omit<RenderCallback, "jobId">) => callback(job, { jobId: job.jobId, ...c });
   try {
     const spec = job.spec;
-    const b = parseBrandbook(job.brandbook);
     // «Коран → Reels»: the reciter's ayahs take the place of a voiced text; the translation comes from the source.
     let translation: { to: string; phrases: Phrase[] } | undefined;
     let voice: { path: string; words: Word[]; duration: number };
+    let b = parseBrandbook(job.brandbook);
     if (spec.quran) {
+      // The tafsir is voiced first (the page shows it as its own stage), then the ayahs; it is heard after them.
+      const tafsir = spec.quran.tafsir ? (await cb({ status: "voicing" }), await voiceTafsir(dir, spec, job)) : null;
       await cb({ status: "rendering" });
       const r = await reciteAyahs(dir, spec.quran, LEAD_SEC);
+      const tr = QURAN_TRANSLATIONS[spec.quran.translation].lang;
+      // The ayah translation shows only when the style has its line on; the tafsir text has its own switch.
+      const phrases = tr && b.subtitles.translation.on ? [...r.phrases] : [];
       voice = r;
-      const to = QURAN_TRANSLATIONS[spec.quran.translation].lang;
-      if (to && r.phrases.length) translation = { to, phrases: r.phrases };
+      if (tafsir) {
+        const joined = await joinTafsir(dir, r.path, r.duration, tafsir.path);
+        const placed = tafsir.words.map((w) => ({ ...w, start: round3(w.start + joined.offset), end: round3(w.end + joined.offset) }));
+        const words = [...r.words];
+        if (spec.quran.tafsir!.showText) {
+          const t = tafsirLines(placed, words.length);
+          words.push(...t.words);
+          phrases.push(...t.phrases);
+          if (!b.subtitles.translation.on) b = { ...b, subtitles: { ...b.subtitles, translation: { ...b.subtitles.translation, on: true } } };
+        }
+        voice = { path: joined.path, words, duration: joined.duration };
+      }
+      const to = tr || (spec.quran.tafsir ? QURAN_TAFSIRS[spec.quran.tafsir.slug].lang : "");
+      if (to && phrases.length) translation = { to, phrases };
     } else {
       await cb({ status: "voicing" });
       voice = await voiceText(dir, spec, job.ownVoices ?? {});
