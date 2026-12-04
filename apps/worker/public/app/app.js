@@ -515,7 +515,7 @@ async function loadMe() {
     $("setVoice").classList.toggle("soon", !me.textReels);
     state.quran = Boolean(me.quran);
     $("tileQuran").classList.toggle("soon", !me.quran);
-    $("quranBadge").textContent = me.quran ? "Проба" : "Скоро";
+    $("quranBadge").hidden = !!me.quran; // метку «Проба» владелец попросил убрать; «Скоро» видят те, кому ветка ещё закрыта
     if (!me.textReels) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
     $("brollFx").classList.toggle("hidden", !me.broll);
     // Both stock keys set: the user can compare Pixabay and Pexels. With one key that one is used.
