@@ -15,7 +15,7 @@ const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", 
 const FONTS = new URL("../fonts", import.meta.url).pathname;
 
 const Q: QuranPart = {
-  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, ranges: [{ surah: 112, from: 1, to: 2 }],
+  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", ranges: [{ surah: 112, from: 1, to: 2 }],
   ayahs: [
     { key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." },
     { key: "112:2", n: 6223, ar: "ٱللَّهُ ٱلصَّمَدُ", tr: "Аллах Самодостаточный." },
@@ -61,4 +61,23 @@ test("чтение аятов: файлы склеиваются с паузам
     globalThis.fetch = realFetch;
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("аят целиком: длинный арабский и перевод уменьшаются и помещаются в кадр, не налезая друг на друга", () => {
+  const ar = Array.from({ length: 50 }, (_, i) => (i % 2 ? "ٱللَّهُ" : "لَآ إِلَٰهَ")).join(" ");
+  const tr = "Аллах — нет божества, кроме Него, Живого, Поддерживающего жизнь. ".repeat(5).trim();
+  const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: false, positionY: 0.86, translation: { on: true, place: "top" } } });
+  const words = [{ w: ar, start: 0.2, end: 20 }];
+  const lines = [{ start: 0.2, end: 20, text: tr }];
+  const sizeOf = (ass: string, style: string) => Number(new RegExp(`^Style: ${style},[^,]*,(\\d+),`, "m").exec(ass)![1]);
+  const marginOf = (ass: string, style: string) => Number(new RegExp(`^Style: ${style},.*,(\\d+),-?\\d+$`, "m").exec(ass)![1]);
+  const plain = buildAss(words, b, { to: "ru", lines });
+  const fit = buildAss(words, b, { to: "ru", lines }, { fit: true });
+  assert.ok(sizeOf(fit, "Sub") < sizeOf(plain, "Sub"), "шрифт аята стал меньше");
+  // The translation moved right next to the ayah (above it, as "top" is above the ayah), and the whole block is inside the frame.
+  const H = 1920;
+  const sub = marginOf(fit, "Sub"), trm = marginOf(fit, "Tr");
+  assert.ok(trm > sub, "перевод над аятом");
+  assert.ok(sub >= H * 0.05 - 1);
+  assert.ok(trm <= H * 0.95, `перевод внутри кадра (${trm})`);
 });

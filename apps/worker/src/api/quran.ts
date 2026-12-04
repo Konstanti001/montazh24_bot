@@ -170,7 +170,7 @@ quran.get("/qf-check", async (c) => {
 quran.post("/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
-    ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string;
+    ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; positionY?: number };
@@ -195,7 +195,7 @@ quran.post("/render", async (c) => {
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
         motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
       },
-      quran: { reciter, translation: ch.translation, basmala: ch.basmala, ranges: ch.ranges, ayahs },
+      quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", ranges: ch.ranges, ayahs },
     });
   } catch (e) {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);

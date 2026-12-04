@@ -64,6 +64,15 @@ test("тайминг: части аята внутри его звука, пер
   assert.deepEqual(phrases, [{ i0: 0, i1: 1, text: "Перевод первого" }, { i0: 3, i1: 3, text: "Третий" }]);
 });
 
+test("аят целиком: одна строка на аят, без разрывов по времени", () => {
+  const ayahs = [{ ar: "a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15", tr: "Перевод" }, { ar: "b1", tr: "Второй" }];
+  const { words, phrases } = quranTimeline(ayahs, [9, 2], 0.25, AYAH_GAP_SEC, Infinity);
+  assert.equal(words.length, 2);
+  assert.equal(words[0]!.w, ayahs[0]!.ar);
+  assert.ok(Math.abs(words[0]!.start - 0.25) < 0.1 && words[0]!.end <= 0.25 + 9);
+  assert.deepEqual(phrases.map((p) => [p.i0, p.i1]), [[0, 0], [1, 1]]);
+});
+
 test("адрес аудио только из списка чтецов", () => {
   assert.equal(ayahAudioUrl("ar.alafasy", 262, 128), "https://cdn.islamic.network/quran/audio/128/ar.alafasy/262.mp3");
   assert.throws(() => ayahAudioUrl("../x" as never, 1, 128));

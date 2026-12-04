@@ -138,6 +138,7 @@ test("ветку видят только админы, пока её не отк
     const job = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(jobId) as any;
     const spec = JSON.parse(job.text_spec);
     assert.equal(spec.quran.reciter, "ar.husary");
+    assert.equal(spec.quran.show, "ayah", "по умолчанию аят целиком");
     assert.deepEqual(spec.quran.ayahs.map((a: any) => a.key), ["2:1", "2:2", "2:3"]);
     assert.equal(spec.visuals.own, false);
     assert.equal(JSON.parse(job.brandbook).subtitles.wordsOnScreen, 1);

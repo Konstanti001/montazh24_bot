@@ -142,6 +142,8 @@ export const QuranPartSchema = z.object({
   reciter: z.enum(Object.keys(QURAN_RECITERS) as [QuranReciter, ...QuranReciter[]]),
   translation: z.enum(Object.keys(QURAN_TRANSLATIONS) as [QuranTranslation, ...QuranTranslation[]]).default("ru.kuliev"),
   basmala: z.boolean().default(false),
+  /** How the ayah is shown: whole (wrapped onto lines, never split in time) or in parts of up to 7 words. */
+  show: z.enum(["ayah", "parts"]).default("ayah"),
   ranges: z.array(QuranRangeSchema).min(1).max(MAX_QURAN_RANGES),
   /** Filled by the Worker from the source; the page never sends them. */
   ayahs: z.array(QuranAyahSchema).min(1).max(MAX_QURAN_AYAHS + 1),
@@ -210,13 +212,13 @@ const round3 = (x: number) => Math.round(x * 1000) / 1000;
  * timed by its share of letters; the translation of the ayah is one phrase over all its parts.
  * `durs[i]` is the length of ayah i's audio; the audio has `gap` seconds of silence after each ayah but the last.
  */
-export function quranTimeline(ayahs: { ar: string; tr: string }[], durs: number[], lead: number, gap = AYAH_GAP_SEC): { words: Word[]; phrases: Phrase[] } {
+export function quranTimeline(ayahs: { ar: string; tr: string }[], durs: number[], lead: number, gap = AYAH_GAP_SEC, maxWords = AYAH_CHUNK_WORDS): { words: Word[]; phrases: Phrase[] } {
   const words: Word[] = [];
   const phrases: Phrase[] = [];
   let t = lead;
   ayahs.forEach((a, i) => {
     const dur = Math.max(0.3, durs[i] ?? 0);
-    const chunks = chunkAyah(a.ar);
+    const chunks = chunkAyah(a.ar, maxWords);
     const weight = chunks.map((c) => Math.max(1, bareArabic(c).replace(/\s/g, "").length));
     const total = weight.reduce((x, y) => x + y, 0);
     const i0 = words.length;

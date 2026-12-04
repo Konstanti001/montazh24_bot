@@ -40,6 +40,8 @@ export interface RenderRequest {
   language?: string; // e.g. "ru"
   /** A ready second line (for example a Quran translation from the source): used as is, never asked of the model. */
   translation?: { to: string; phrases: Phrase[] };
+  /** Long text (a whole ayah with its translation): shrink both lines and keep them inside the frame, never overlapping. */
+  fitText?: boolean;
   brandbook: Brandbook;
   callbackUrl: string;
   callbackToken: string;

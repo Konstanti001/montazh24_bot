@@ -355,7 +355,7 @@ function summary() {
   const bits = [`📖 ${n} ${n % 10 === 1 && n % 100 !== 11 ? "аят" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "аята" : "аятов"}`, `🎙 ${rec}`];
   if (S.output === "mp3") bits.push("🎧 MP3");
   else {
-    bits.push($("subsOn").checked ? (tr && tr.id !== "none" ? `💬 Аят + ${tr.title}` : "💬 Аят на экране") : "Без текста");
+    bits.push($("subsOn").checked ? (tr && tr.id !== "none" ? `💬 Аят + ${tr.title}` : "💬 Аят на экране") + ($("show").value === "parts" ? ", частями" : ", целиком") : "Без текста");
     bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : $("stock").checked && S.cfg.stock ? "🏞 Кадры подберутся сами" : "🌙 Спокойный фон");
     bits.push(`🎬 Reels ${S.format}`);
   }
@@ -417,6 +417,7 @@ function applyPrefs(p, fromLink) {
   setIf("color", p.color);
   setIf("subsOn", p.subsOn);
   setIf("subPlace", p.subPlace);
+  setIf("show", p.show);
   setIf("look", p.look);
 }
 function collectPrefs() {
@@ -426,7 +427,7 @@ function collectPrefs() {
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
-    subsOn: $("subsOn").checked, subPlace: $("subPlace").value ? Number($("subPlace").value) : undefined, look: $("look").value,
+    subsOn: $("subsOn").checked, subPlace: $("subPlace").value ? Number($("subPlace").value) : undefined, look: $("look").value, show: $("show").value,
   };
 }
 let saveTimer = null;
@@ -447,7 +448,7 @@ async function go() {
   $("go").disabled = true;
   try {
     const r = await api("/quran/render", { method: "POST", body: JSON.stringify({
-      ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, reciter: $("reciter").value,
+      ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, reciter: $("reciter").value, show: $("show").value,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
       visuals: {
@@ -542,7 +543,7 @@ async function init() {
   $("basmala").onchange = changed;
   $("translation").onchange = () => { S.ayahs = null; $("ayahs").classList.add("hidden"); summary(); };
   for (const id of ["trOn", "subsOn"]) $(id).addEventListener("change", () => { S.ayahs = null; $("ayahs").classList.add("hidden"); });
-  for (const id of ["subsOn", "trOn", "stock", "myOn"]) $(id).addEventListener("change", summary);
+  for (const id of ["subsOn", "trOn", "stock", "myOn", "show"]) $(id).addEventListener("change", summary);
   $("reciter").onchange = () => { $("player").pause(); $("player").classList.add("hidden"); summary(); };
   $("listen").onclick = listen;
   $("showAyahs").onclick = showAyahs;
