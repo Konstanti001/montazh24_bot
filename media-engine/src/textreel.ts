@@ -365,7 +365,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     // The usual render adds subtitles, music, logo and graphics, exactly as for a filmed video.
     await renderJob({
       jobId: job.jobId, sourceUrl: "https://local/source", outputUploadUrl: job.outputUploadUrl, musicUrl: job.musicUrl, logoUrl: job.logoUrl,
-      words: voice.words, language: spec.language, brandbook: b, translation, callbackUrl: job.callbackUrl, callbackToken: job.callbackToken,
+      words: voice.words, language: spec.language, brandbook: b, translation, fitText: Boolean(spec.quran), callbackUrl: job.callbackUrl, callbackToken: job.callbackToken,
     }, { localSource: source, saveWords: true });
   } catch (e) {
     console.error(job.jobId, e);

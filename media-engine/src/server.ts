@@ -195,7 +195,7 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
       }
     }
     const out = join(dir, "out.mp4");
-    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, emoji, broll, translation, dubPaths, keep, motion, fontsDir: FONTS_DIR, outputPath: out });
+    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, emoji, broll, translation, fitText: job.fitText, dubPaths, keep, motion, fontsDir: FONTS_DIR, outputPath: out });
 
     await cb({ status: "uploading" });
     const bytes = (await stat(out)).size;

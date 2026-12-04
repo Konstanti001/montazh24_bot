@@ -21,6 +21,8 @@ export interface RenderInput {
   emoji?: { key: string; start: number; path: string }[];
   /** Translated phrases (word index ranges of `words`) for a second subtitle line. */
   translation?: { to: string; phrases: Phrase[] };
+  /** Keep long text inside the frame (Quran: a whole ayah and its translation). */
+  fitText?: boolean;
   /** Voice-over files, one per translated phrase (same order as `translation.phrases`); missing ones are skipped. */
   dubPaths?: (string | undefined)[];
   /** Stock video inserts: source-timeline start and a downloaded clip. */
@@ -345,7 +347,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   const translation = input.translation?.phrases.length
     ? { to: input.translation.to, lines: phraseTimes(input.words, input.translation.phrases, keep) }
     : undefined;
-  await writeFile(assPath, buildAss(words, b, translation), "utf8");
+  await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText }), "utf8");
   const { w: VIDEO_W, h: VIDEO_H } = frameSize(b);
 
   const args: string[] = ["-hide_banner", "-nostats", "-y", "-i", input.sourcePath];

@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AYAH_AUDIO_BITRATES, AYAH_GAP_SEC, ayahAudioUrl, quranTimeline, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { AYAH_AUDIO_BITRATES, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, ayahAudioUrl, quranTimeline, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -66,6 +66,6 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number): Prom
   const path = join(dir, "recitation.wav");
   await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", path], "join ayahs");
 
-  const { words, phrases } = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC);
+  const { words, phrases } = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, q.show === "parts" ? AYAH_CHUNK_WORDS : Infinity);
   return { path, words, phrases, duration: (await probe(path)).duration };
 }

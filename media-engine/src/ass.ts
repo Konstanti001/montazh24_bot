@@ -147,22 +147,22 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     .join(" ");
 }
 
-export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }): string {
+export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean } = {}): string {
   const s = b.subtitles;
   // Layers switched off in the style editor are not drawn (and leave no room for themselves).
   const translation = translationIn && s.translation.on ? translationIn : undefined;
   const mainOn = s.enabled && s.mainOn;
   const { w: W, h: H } = frameSize(b);
-  const marginV = Math.round((1 - s.positionY) * H);
+  let marginV = Math.round((1 - s.positionY) * H);
   // Across the frame: the text is centred between the side margins, so uneven margins move its middle.
   const cx = Math.round(s.positionX * W);
   const half = Math.max(160, Math.min(cx, W - cx) - 80);
   const ml = Math.max(0, cx - half), mr = Math.max(0, W - cx - half);
   const active = assColor(s.activeWordColor);
-  const main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: s.fx };
+  let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: s.fx };
   const t = s.translation;
   const toAr = translation?.to === "ar";
-  const tr: Layer = {
+  let tr: Layer = {
     font: t.font !== "auto" ? t.font : toAr ? (fontInfo(s.arabicFont).scripts.includes("ar") ? s.arabicFont : ARABIC_FONT) : s.font,
     sizePx: t.sizePx || Math.max(32, Math.round(s.sizePx * (toAr ? 0.8 : 0.7))),
     color: t.color,
@@ -174,15 +174,41 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const title: Layer = { ...main, sizePx: Math.round(s.sizePx * 0.9), fx: { ...main.fx, rotate: 0, tilt: 0 } };
   // Where the translation goes: under the main line (the main line moves up to make room), over it,
   // or at a place of its own in the frame.
-  const place = t.place;
+  let place = t.place;
+  // Long text (a whole ayah): a translation at a place of its own would run into the ayah, so it keeps its side
+  // (over or under the ayah, as in the style) but moves right next to it.
+  if (opts.fit && translation && mainOn && place !== "below" && place !== "above") {
+    const trY = place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place];
+    place = trY < s.positionY ? "above" : "below";
+  }
   // A long translation (or a long Arabic part of an ayah) wraps onto more lines: the other line moves further
   // away, so the two never overlap. Rough width: half the font size per letter, vowel marks not counted.
   const avail = Math.max(200, W - ml - mr - 40);
-  const linesOf = (text: string, l: Layer) => Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * l.sizePx * 0.5 * (l.fx.scaleX / 100)) / avail));
-  const trLines = translation ? Math.min(6, Math.max(1, ...translation.lines.map((x) => linesOf(x.text, tr)))) : 1;
-  const mainLines = translation && mainOn ? Math.min(4, Math.max(1, ...groupWords(words, s.wordsOnScreen).map((g) => linesOf(g.map((w) => w.w).join(" "), main)))) : 1;
-  const trH = Math.round(tr.sizePx * 1.5 * trLines + (tr.fx.box ? tr.sizePx * 0.4 : 0));
-  const mainH = Math.round(s.sizePx * 1.3 * mainLines + (main.fx.box ? s.sizePx * 0.4 : 0));
+  // Long text is measured closer to the real width (measured on Ayat al-Kursi: Arabic letters are narrow), with a small reserve.
+  const per = (text: string) => (!opts.fit ? 0.5 : /[\u0600-\u06FF]/.test(text) ? 0.34 : 0.44);
+  const linesOf = (text: string, l: Layer) => Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * l.sizePx * per(text) * (l.fx.scaleX / 100)) / avail));
+  const groups0 = groupWords(words, s.wordsOnScreen).map((g) => g.map((w) => w.w).join(" "));
+  // Arabic with vowel marks needs taller lines.
+  const mainLead = opts.fit ? 1.65 : 1.3;
+  let trLines = 1, mainLines = 1, trH = 0, mainH = 0;
+  const measure = () => {
+    trLines = translation ? Math.min(opts.fit ? 14 : 6, Math.max(1, ...translation.lines.map((x) => linesOf(x.text, tr)))) : 1;
+    mainLines = (translation || opts.fit) && mainOn ? Math.min(opts.fit ? 10 : 4, Math.max(1, ...groups0.map((g) => linesOf(g, main)))) : 1;
+    trH = Math.round(tr.sizePx * 1.5 * trLines + (tr.fx.box ? tr.sizePx * 0.4 : 0));
+    mainH = Math.round(main.sizePx * mainLead * mainLines + (main.fx.box ? main.sizePx * 0.4 : 0));
+  };
+  measure();
+  if (opts.fit) {
+    // Both lines must fit into the frame: make them smaller together (not below 45%), then keep the block inside.
+    const total = () => (mainOn ? mainH : 0) + (translation ? trH : 0);
+    const main0 = main.sizePx, tr0 = tr.sizePx;
+    for (let k = 0.95; total() > H * 0.86 && k >= 0.45; k -= 0.05) {
+      main = { ...main, sizePx: Math.round(main0 * k) };
+      tr = { ...tr, sizePx: Math.max(24, Math.round(tr0 * k)) };
+      measure();
+    }
+    marginV = Math.round(Math.max(H * 0.05, Math.min(marginV, H * 0.94 - total())));
+  }
   const subMarginV = translation && place === "below" ? marginV + trH : marginV;
   const trMarginV = place === "below" ? marginV : place === "above" ? marginV + (mainOn ? mainH : 0) : Math.round((1 - (place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place])) * H);
   // A free translation is a layer of its own: its middle across the frame is its own too.
