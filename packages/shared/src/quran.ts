@@ -138,6 +138,29 @@ export const QuranAyahSchema = z.object({
 });
 export type QuranAyah = z.infer<typeof QuranAyahSchema>;
 
+/** Longest tafsir text voiced after the ayahs (about 7 minutes of reading). */
+export const MAX_TAFSIR_CHARS = 6000;
+/** Silence between the last ayah and the tafsir, seconds. */
+export const TAFSIR_GAP_SEC = 1.2;
+/** Most words of the tafsir on screen at once. */
+export const TAFSIR_LINE_WORDS = 12;
+
+/**
+ * The tafsir voiced after the ayahs. Its text is the one the user saw and checked on the page (the source's text,
+ * cut by hand or a summary the user asked for); the Quran text and translation are never touched.
+ */
+export const QuranTafsirPartSchema = z.object({
+  slug: z.enum(Object.keys(QURAN_TAFSIRS) as [QuranTafsir, ...QuranTafsir[]]),
+  text: z.string().trim().min(1).max(MAX_TAFSIR_CHARS),
+  /** "tts": read by the narrator voice of «Настройки → Голос»; "own": the user's own recording. */
+  voice: z.enum(["tts", "own"]).default("tts"),
+  /** The user's recording (R2 key checked by the Worker). */
+  ownId: z.string().uuid().optional(),
+  /** Show the tafsir text on screen while it is read. */
+  showText: z.boolean().default(true),
+});
+export type QuranTafsirPart = z.infer<typeof QuranTafsirPartSchema>;
+
 export const QuranPartSchema = z.object({
   reciter: z.enum(Object.keys(QURAN_RECITERS) as [QuranReciter, ...QuranReciter[]]),
   translation: z.enum(Object.keys(QURAN_TRANSLATIONS) as [QuranTranslation, ...QuranTranslation[]]).default("ru.kuliev"),
@@ -147,6 +170,8 @@ export const QuranPartSchema = z.object({
   ranges: z.array(QuranRangeSchema).min(1).max(MAX_QURAN_RANGES),
   /** Filled by the Worker from the source; the page never sends them. */
   ayahs: z.array(QuranAyahSchema).min(1).max(MAX_QURAN_AYAHS + 1),
+  /** The tafsir read after the ayahs, or none. */
+  tafsir: QuranTafsirPartSchema.optional(),
 });
 export type QuranPart = z.infer<typeof QuranPartSchema>;
 
@@ -233,6 +258,32 @@ export function quranTimeline(ayahs: { ar: string; tr: string }[], durs: number[
     t += dur + (i < ayahs.length - 1 ? gap : 0);
   });
   return { words, phrases };
+}
+
+/**
+ * The tafsir on screen: its voiced words are cut into lines (a sentence, or up to `max` words), and each line is
+ * one phrase of the second subtitle line. The first line (the ayah) is empty while the tafsir is read, so each
+ * tafsir line gets one placeholder word with no text that only carries its time.
+ * `i0` is the index the placeholders start at in the full word list.
+ */
+export function tafsirLines(words: Word[], i0: number, max = TAFSIR_LINE_WORDS): { words: Word[]; phrases: Phrase[] } {
+  const lines: Word[][] = [];
+  let cur: Word[] = [];
+  for (const w of words) {
+    if (!w.w.trim()) continue;
+    cur.push(w);
+    const end = /[.!?…؟»"]$/.test(w.w) && /[.!?…؟]/.test(w.w);
+    // A long sentence breaks at a comma once the line has a few words, or at the word limit.
+    if (end || cur.length >= max || (cur.length >= Math.ceil(max * 0.6) && /[,;:،؛—]$/.test(w.w))) { lines.push(cur); cur = []; }
+  }
+  if (cur.length) lines.push(cur);
+  const out: Word[] = [];
+  const phrases: Phrase[] = [];
+  for (const l of lines) {
+    out.push({ w: "", start: l[0]!.start, end: l.at(-1)!.end });
+    phrases.push({ i0: i0 + out.length - 1, i1: i0 + out.length - 1, text: l.map((w) => w.w).join(" ") });
+  }
+  return { words: out, phrases };
 }
 
 /** A rough length before the audio is known: about 5 letters a second plus the pauses. */

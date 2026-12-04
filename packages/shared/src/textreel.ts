@@ -226,6 +226,13 @@ export interface TextReelRequest {
   brandbook: unknown;
   /** ElevenLabs voice_id for each "own" voice in the spec (looked up by the Worker). */
   ownVoices?: Record<string, string>;
+  /** Quran tafsir read by the user: their recording. */
+  tafsirAudioUrl?: string;
+  /**
+   * Quran tafsir by the narrator voice: pieces the user already listened to on the page, by piece number
+   * (same split as `tafsirPieces`); the container voices only the rest, so the reel says what was heard.
+   */
+  tafsirCache?: ({ audio: string; align?: string } | null)[];
   media: TextReelMedia[];
   outputUploadUrl: string;
   /** Where the made video (voice + pictures, before subtitles) is kept, so the normal "Пересобрать" works on it. */
@@ -288,6 +295,11 @@ export function textPieces(text: string, opts: { arabicApart: boolean; pauseSec:
     runs.forEach((r, i) => out.push({ text: r.text, arabic: r.arabic, pause: i === runs.length - 1 ? opts.pauseSec : 0.15 }));
   }
   return out;
+}
+
+/** The pieces a Quran tafsir is voiced in: the same split on the page preview (Worker) and in the container. */
+export function tafsirPieces(text: string, language: string, pauseSec: number): Piece[] {
+  return textPieces(text, { arabicApart: language !== "ar", pauseSec, language });
 }
 
 /** Rough reading time, seconds: about 14 characters a second in Russian/English, 11 in Arabic. */

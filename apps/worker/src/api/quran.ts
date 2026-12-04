@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import {
+  estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec,
   SHOT_TRANSITIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS,
   type Brandbook, type QuranAyah, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
@@ -7,9 +8,9 @@ import {
 import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
-import { fetchAyahs, fetchTafsir, qfCheck, qfConfigured, QuranError, quranEnabled } from "../lib/quran.ts";
+import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirOwnKey, tafsirPlan, qfCheck, qfConfigured, QuranError, quranEnabled } from "../lib/quran.ts";
 import { keys, presign } from "../lib/r2.ts";
-import { stockMedia } from "../lib/textreels.ts";
+import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks } from "../lib/textstyle.ts";
 import { textBrandbook } from "./text-reels.ts";
@@ -56,6 +57,8 @@ quran.get("/config", async (c) => {
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
     isAdmin: isAdmin(c.env, user.id),
     qf: qfConfigured(c.env),
+    canSummarize: Boolean(c.env.ANTHROPIC_API_KEY),
+    maxTafsirChars: MAX_TAFSIR_CHARS,
   });
 });
 
@@ -91,6 +94,116 @@ quran.get("/tafsir", async (c) => {
   const text = await fetchTafsir(slug as QuranTafsir, s, a);
   return c.json({ key: `${s}:${a}`, slug, title: QURAN_TAFSIRS[slug as QuranTafsir].title, lang: QURAN_TAFSIRS[slug as QuranTafsir].lang, text });
 });
+
+// ---------- tafsir in the reel ----------
+
+/** The tafsir of all chosen ayahs as one text to check and edit before it is voiced. */
+quran.post("/tafsir/text", async (c) => {
+  const b = await c.req.json<{ slug?: unknown; ranges?: unknown }>().catch(() => ({} as never));
+  if (typeof b.slug !== "string" || !(b.slug in QURAN_TAFSIRS)) return c.json({ error: "bad_request" }, 400);
+  const r = checkRanges(b.ranges);
+  if (!r.ok) throw new QuranError("bad_ranges", 400, r.error);
+  const slug = b.slug as QuranTafsir;
+  const t = await fetchTafsirText(slug, r.ranges);
+  return c.json({ slug, lang: QURAN_TAFSIRS[slug].lang, text: t.text, chars: t.text.length, maxChars: MAX_TAFSIR_CHARS, estSec: Math.round(estimateSeconds(t.text)), ayahs: t.ayahs, empty: t.empty });
+});
+
+/** «Сделать выжимку»: the main meaning of the tafsir in about `targetSec` seconds of reading (the user checks it). */
+quran.post("/tafsir/summary", async (c) => {
+  const b = await c.req.json<{ text?: unknown; targetSec?: unknown; slug?: unknown; ref?: unknown }>().catch(() => ({} as never));
+  if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "no_ai" }, 409);
+  const text = String(b.text ?? "").trim();
+  if (!text) return c.json({ error: "empty" }, 400);
+  const targetSec = Math.min(300, Math.max(15, Number(b.targetSec) || 60));
+  const slug = (typeof b.slug === "string" && b.slug in QURAN_TAFSIRS ? b.slug : "tafsir-as-saadi-russian") as QuranTafsir;
+  const lang = QURAN_TAFSIRS[slug].lang;
+  const ref = typeof b.ref === "string" ? b.ref.slice(0, 80) : "";
+  const task = `This is the tafsir «${QURAN_TAFSIRS[slug].title}»${ref ? ` of the ayahs ${ref}` : ""}. It is read aloud in a reel right after the recitation of the ayahs. ` +
+    "Make a short summary of its main meaning: only what the tafsir says, in its own wording where possible, without your own opinions or new facts. " +
+    "Do not quote the Arabic text of the ayah and do not retell the translation of the ayah at length. " +
+    "Keep the names of Allah and the honorifics as in the source. Start right with the meaning, without phrases like «В этом аяте…» repeated.";
+  const out = await shortenText(c.env, text, task, targetSec, lang);
+  await logEvent(c.env, c.get("user").id, "quran_tafsir_summary", { detail: { slug, chars: text.length, out: out.length, targetSec } });
+  return c.json({ text: out.slice(0, MAX_TAFSIR_CHARS), estSec: Math.round(estimateSeconds(out)) });
+});
+
+/** The voice the page sends (the one of «Настройки → Голос»), checked as saved settings are. */
+function tafsirVoice(x: unknown) {
+  const r = VoicePrefsSchema.safeParse(x ?? {});
+  if (!r.success || !r.data.voice) throw new QuranError("no_voice", 400, "Выберите голос диктора.");
+  return r.data;
+}
+
+/** A spec carrying only what voicing the tafsir needs. */
+function tafsirOnlySpec(slug: QuranTafsir, text: string, vp: ReturnType<typeof tafsirVoice>): TextReelSpec {
+  return parseTextReelSpec({
+    text: "x", voice: vp.voice, arabicVoice: vp.arabicVoice, style: vp.style, speed: vp.speed, elevenModel: vp.elevenModel, pauseSec: vp.pauseSec,
+    quran: { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [{ key: "1:1", n: 1, ar: "x", tr: "" }], tafsir: { slug, text } },
+  });
+}
+
+/**
+ * «Прослушать тафсир»: the narrator reads the text piece by piece. Each piece is kept, so listening again is free
+ * and the reel uses exactly what was heard.
+ */
+quran.post("/tafsir/voice", async (c) => {
+  const user = c.get("user");
+  const b = await c.req.json<{ slug?: unknown; text?: unknown; voice?: unknown }>().catch(() => ({} as never));
+  if (typeof b.slug !== "string" || !(b.slug in QURAN_TAFSIRS)) return c.json({ error: "bad_request" }, 400);
+  const text = String(b.text ?? "").trim();
+  if (!text) return c.json({ error: "empty" }, 400);
+  if (text.length > MAX_TAFSIR_CHARS) return c.json({ error: "tafsir_too_long" }, 400);
+  const vp = tafsirVoice(b.voice);
+  let spec: TextReelSpec;
+  try { spec = tafsirOnlySpec(b.slug as QuranTafsir, text, vp); } catch (e) { return c.json({ error: "bad_request", detail: String((e as Error).message).slice(0, 200) }, 400); }
+  let plan: Awaited<ReturnType<typeof tafsirPlan>>;
+  try { plan = await tafsirPlan(c.env, user.id, spec); } catch { return c.json({ error: "voice_not_ready" }, 409); }
+  let next = 0, failed: string | null = null;
+  const worker = async () => {
+    for (let i = next++; i < plan.length && !failed; i = next++) {
+      const p = plan[i]!;
+      if (await c.env.BUCKET.head(p.key)) continue;
+      try {
+        const out = await ttsPiece(p.provider, p.id, p.piece.text, { style: spec.style, speed: spec.speed, elevenModel: spec.elevenModel, arabic: p.piece.arabic, keys: ttsKeys(c.env), signal: AbortSignal.timeout(90_000) });
+        await c.env.BUCKET.put(p.key, out.audio, { httpMetadata: { contentType: out.format === "wav" ? "audio/wav" : "audio/mpeg" } });
+        if (out.alignment?.characters?.length) await c.env.BUCKET.put(`${p.key}.json`, JSON.stringify(out.alignment), { httpMetadata: { contentType: "application/json" } });
+      } catch (e) {
+        console.error("tafsir voice failed", e);
+        failed = ttsErrorText(p.provider, e).slice(0, 200);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, plan.length) }, worker));
+  if (failed) return c.json({ error: "voice_failed", detail: failed }, 502);
+  await logEvent(c.env, user.id, "quran_tafsir_voice", { detail: { pieces: plan.length, chars: text.length, provider: vp.voice!.provider } });
+  return c.json({
+    parts: await Promise.all(plan.map(async (p) => ({ url: await presign(c.env, p.key, "GET", 3600), pause: p.piece.pause }))),
+    // ElevenLabs reads at the chosen speed itself; the others are sped up in the reel, and on the page by the player.
+    rate: plan[0]?.provider === "elevenlabs" ? 1 : spec.speed,
+    estSec: Math.round(estimateSeconds(text, spec.speed, spec.pauseSec)),
+  });
+});
+
+/** «Записать свой голос»: the page sends the recording straight to storage. */
+quran.post("/tafsir/own", async (c) => {
+  const b = await c.req.json<{ size?: unknown; type?: unknown }>().catch(() => ({} as never));
+  const size = Number(b.size);
+  if (!(size > 0) || size > MAX_TAFSIR_REC_BYTES) return c.json({ error: "bad_size", maxBytes: MAX_TAFSIR_REC_BYTES }, 400);
+  const id = crypto.randomUUID();
+  const key = tafsirOwnKey(c.get("user").id, id);
+  return c.json({ id, uploadUrl: await presign(c.env, key, "PUT", 3600) });
+});
+
+/** The recording to listen to again (a link for an hour). */
+quran.get("/tafsir/own/:id", async (c) => {
+  const id = c.req.param("id");
+  if (!/^[0-9a-f-]{36}$/.test(id)) return c.json({ error: "bad_request" }, 400);
+  const key = tafsirOwnKey(c.get("user").id, id);
+  if (!(await c.env.BUCKET.head(key))) return c.json({ error: "not_found" }, 404);
+  return c.json({ id, url: await presign(c.env, key, "GET", 3600) });
+});
+
+const MAX_TAFSIR_REC_BYTES = 50 * 1024 * 1024;
 
 /**
  * «Показать кадры»: stock photos and clips for the chosen themes or the user's own words, to pick from.
@@ -174,8 +287,26 @@ quran.post("/render", async (c) => {
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; positionY?: number };
+    tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
   }>().catch(() => ({} as never));
   const ch = readChoice(body);
+  const user0 = c.get("user");
+  // The tafsir after the ayahs: its text as the user left it, and who reads it.
+  const tb = body.tafsir;
+  let tafsir: { slug: QuranTafsir; text: string; voice: "tts" | "own"; ownId?: string; showText: boolean } | undefined;
+  let narrator: ReturnType<typeof tafsirVoice> | undefined;
+  if (tb && typeof tb.slug === "string" && tb.slug in QURAN_TAFSIRS) {
+    const text = String(tb.text ?? "").trim();
+    if (!text) throw new QuranError("tafsir_empty", 400, "Текст тафсира пустой: загрузите его в шаге «Тафсир».");
+    if (text.length > MAX_TAFSIR_CHARS) throw new QuranError("tafsir_too_long", 400, `Тафсир длиннее ${MAX_TAFSIR_CHARS} знаков: сократите его или сделайте выжимку.`);
+    const own = tb.voice === "own";
+    if (own) {
+      if (typeof tb.ownId !== "string" || !/^[0-9a-f-]{36}$/.test(tb.ownId) || !(await c.env.BUCKET.head(tafsirOwnKey(user0.id, tb.ownId)))) {
+        throw new QuranError("tafsir_no_recording", 400, "Запишите тафсир своим голосом или выберите диктора.");
+      }
+    } else narrator = tafsirVoice(tb.narrator);
+    tafsir = { slug: tb.slug as QuranTafsir, text, voice: own ? "own" : "tts", ...(own ? { ownId: tb.ownId as string } : {}), showText: tb.showText !== false };
+  }
   const reciter = typeof body.reciter === "string" && body.reciter in QURAN_RECITERS ? body.reciter : "ar.alafasy";
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala);
   const output = body.output === "mp3" ? "mp3" : "reel";
@@ -187,7 +318,10 @@ quran.post("/render", async (c) => {
       // The text is kept for the job list and the title; the reciter's audio is what is heard.
       text: ayahs.map((a) => a.ar).join("\n").slice(0, 60_000),
       output, language: "ar", arabicApart: false,
-      voice: { provider: "openai", id: "alloy" }, // not used: the reciter is the voice
+      // The reciter reads the ayahs; the narrator voice (if any) reads only the tafsir.
+      ...(narrator
+        ? { voice: narrator.voice, arabicVoice: narrator.arabicVoice, style: narrator.style, speed: narrator.speed, elevenModel: narrator.elevenModel, pauseSec: narrator.pauseSec }
+        : { voice: { provider: "openai", id: "alloy" } }),
       title: name.slice(0, 80),
       visuals: {
         own: v.own === true, stock: v.stock !== false, source: typeof v.source === "string" ? v.source : "pixabay",
@@ -195,13 +329,17 @@ quran.post("/render", async (c) => {
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
         motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
       },
-      quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", ranges: ch.ranges, ayahs },
+      quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
     });
   } catch (e) {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
   }
   const style = await lookFor(c.env, user.id, body.lookId);
   let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: body.titleText, color: body.color, subtitles: body.subtitles }, spec, style), ch.translation);
+  // Without the ayah on screen the tafsir text still shows when asked: the first line is off, the second on.
+  if (tafsir?.showText && output === "reel" && !brandbook.subtitles.enabled) {
+    brandbook = patchBrandbook(brandbook, { subtitles: { enabled: true, mainOn: false, translation: { on: true } } });
+  }
   // «Где текст» chosen on the page moves the ayah; a translation at its own place in the style would stay behind
   // (and could end up over the ayah), so it goes right under the ayah. Without a choice the style's places are kept.
   if (typeof body.subtitles?.positionY === "number" && !["below", "above"].includes(brandbook.subtitles.translation.place)) {
@@ -224,8 +362,8 @@ quran.post("/render", async (c) => {
   ).bind(jobId, projectId, user.id, user.id, JSON.stringify(brandbook), paidWith, m?.message_id ?? null,
     output === "mp3" ? keys.outputMp3(user.id, jobId) : null, JSON.stringify(spec), now, now).run();
   await c.env.RENDER_QUEUE.send({ jobId });
-  await logEvent(c.env, user.id, "render_start", { projectId, jobId, detail: { via: "quran", output, reciter, ayahs: ayahs.length, translation: ch.translation } });
-  return c.json({ jobId, projectId, estSec: Math.round(quranEstimateSec(ayahs)) });
+  await logEvent(c.env, user.id, "render_start", { projectId, jobId, detail: { via: "quran", output, reciter, ayahs: ayahs.length, translation: ch.translation, tafsir: tafsir ? `${tafsir.slug}:${tafsir.voice}` : null } });
+  return c.json({ jobId, projectId, estSec: Math.round(quranEstimateSec(ayahs) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
 });
 
 /** «2:255» or «2:1–5» or «2:1–5 +1» for several fragments. */

@@ -1,7 +1,8 @@
 import {
-  globalAyah, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala,
-  type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation,
+  globalAyah, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, tafsirPieces,
+  type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
 } from "@montazher/shared";
+import { ownVoiceIds } from "./textreels.ts";
 import type { Env } from "../env.ts";
 import { isAdmin, type JobRow } from "./db.ts";
 
@@ -168,7 +169,7 @@ export async function qfCheck(env: Env, f: Fetcher = fetch): Promise<{ ok: boole
 export function quranCaption(job: Pick<JobRow, "text_spec">): string | null {
   if (!job.text_spec) return null;
   try {
-    const q = (JSON.parse(job.text_spec) as { quran?: { reciter?: string; translation?: string; ayahs?: { key: string }[] } }).quran;
+    const q = (JSON.parse(job.text_spec) as { quran?: { reciter?: string; translation?: string; ayahs?: { key: string }[]; tafsir?: { slug?: string; voice?: string } } }).quran;
     if (!q?.ayahs?.length) return null;
     const keys = q.ayahs.map((a) => a.key);
     const reciter = QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? "";
@@ -176,7 +177,68 @@ export function quranCaption(job: Pick<JobRow, "text_spec">): string | null {
     const lines = [`📖 Коран ${keys[0] === keys[keys.length - 1] ? keys[0] : `${keys[0]} – ${keys[keys.length - 1]}`}`];
     if (reciter) lines.push(`Чтец: ${reciter}`);
     if (tr && q.translation !== "none") lines.push(`Перевод смыслов: ${tr.title}`);
+    const tf = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir] : undefined;
+    if (tf) lines.push(`Тафсир: ${tf.title}${q.tafsir!.voice === "own" ? " (свой голос)" : ""}`);
     lines.push("Изменить и собрать заново: Mini App → «Коран → Reels».");
     return lines.join("\n");
   } catch { return null; }
+}
+
+// ---------- tafsir in the reel ----------
+
+/** At most this many ayahs' tafsir are put together into one text. */
+export const MAX_TAFSIR_AYAHS = 30;
+
+/**
+ * The tafsir of all chosen ayahs as one text, as the source gives it. Ayahs explained together share one text
+ * in some tafsirs (Ibn Kathir): a text equal to the one before is not repeated.
+ */
+export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f: Fetcher = fetch): Promise<{ text: string; ayahs: number; empty: number }> {
+  const list: [number, number][] = [];
+  for (const r of ranges) for (let a = r.from; a <= r.to && list.length < MAX_TAFSIR_AYAHS; a++) list.push([r.surah, a]);
+  const texts: string[] = new Array(list.length).fill("");
+  let next = 0;
+  const worker = async () => {
+    for (let i = next++; i < list.length; i = next++) texts[i] = await fetchTafsir(slug, list[i]![0], list[i]![1], f).catch(() => "");
+  };
+  await Promise.all(Array.from({ length: Math.min(6, list.length) }, worker));
+  const out: string[] = [];
+  let empty = 0;
+  for (const t of texts) {
+    const clean = t.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
+    if (!clean) { empty++; continue; }
+    if (out.at(-1) === clean) continue;
+    out.push(clean);
+  }
+  if (!out.length && empty) throw new QuranError("no_tafsir", 404);
+  return { text: out.join("\n\n"), ayahs: list.length, empty };
+}
+
+/** Where a voiced tafsir piece is kept: one file per voice, manner, speed and text, so it is paid for once. */
+export async function tafsirPieceKey(v: { provider: string; id: string }, o: { style: string; elevenModel: string; speed: number; arabic: boolean }, text: string): Promise<string> {
+  const s = `${v.provider}|${v.id}|${o.style}|${o.elevenModel}|${o.speed.toFixed(2)}|${o.arabic ? 1 : 0}|${text}`;
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return `voice-previews/tafsir/${[...new Uint8Array(d)].slice(0, 16).map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The user's recording of a tafsir. */
+export const tafsirOwnKey = (userId: number, id: string) => `users/${userId}/quran-tafsir/${id}`;
+
+export interface TafsirPiece { piece: Piece; provider: "openai" | "elevenlabs" | "gemini"; id: string; key: string }
+
+/**
+ * How the tafsir of a spec is voiced: the pieces (split as in the container), the voice of each
+ * (own voices as their ElevenLabs id) and where each one is kept once voiced.
+ */
+export async function tafsirPlan(env: Env, userId: number, spec: TextReelSpec): Promise<TafsirPiece[]> {
+  const t = spec.quran?.tafsir;
+  if (!t) return [];
+  const own = await ownVoiceIds(env, userId, spec);
+  const res = (v: VoiceRef) => (v.provider === "own" ? { provider: "elevenlabs" as const, id: own[v.id]! } : { provider: v.provider, id: v.id });
+  const main = res(spec.voice);
+  const ar = spec.arabicVoice ? res(spec.arabicVoice) : main;
+  return Promise.all(tafsirPieces(t.text, QURAN_TAFSIRS[t.slug].lang, spec.pauseSec).map(async (piece) => {
+    const v = piece.arabic ? ar : main;
+    return { piece, ...v, key: await tafsirPieceKey(v, { style: spec.style, elevenModel: spec.elevenModel, speed: spec.speed, arabic: piece.arabic }, piece.text) };
+  }));
 }
