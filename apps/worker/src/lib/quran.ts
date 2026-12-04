@@ -72,11 +72,21 @@ export async function fetchAyahs(ranges: QuranRange[], translation: QuranTransla
   return out;
 }
 
+const TAFSIR_BASES = ["https://raw.githubusercontent.com/spa5k/tafsir_api/main", "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main"];
+
 /** One tafsir for one ayah, as the source gives it (plain text). */
 export async function fetchTafsir(slug: QuranTafsir, surah: number, ayah: number, f: Fetcher = fetch): Promise<string> {
   if (!(slug in QURAN_TAFSIRS)) throw new QuranError("bad_tafsir");
-  const r = await getJson<{ text?: string; surah?: number; ayah?: number }>(f, `https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/${slug}/${surah}/${ayah}.json`);
-  return String(r.text ?? "").trim();
+  // jsDelivr refuses this repository (larger than its 50 MB limit for GitHub repos), so the files come straight
+  // from GitHub; jsDelivr stays as the spare.
+  let last: unknown;
+  for (const base of TAFSIR_BASES) {
+    try {
+      const r = await getJson<{ text?: string; surah?: number; ayah?: number }>(f, `${base}/tafsir/${slug}/${surah}/${ayah}.json`);
+      return String(r.text ?? "").trim();
+    } catch (e) { last = e; }
+  }
+  throw last;
 }
 
 // ---------- Quran.Foundation (official API of quran.com; the key is optional for now) ----------
