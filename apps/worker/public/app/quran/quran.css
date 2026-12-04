@@ -40,3 +40,7 @@
 .qpicked .qh button { width: auto; margin: 0; padding: 4px 10px; font-size: 13px; }
 .qstrip { grid-template-columns: repeat(6, 1fr); }
 #stockList, #photoList { margin-bottom: 4px; }
+
+/* «Послушать первый аят»: the player sits under the button with a gap, as wide as the button. */
+#player { display: block; width: 100%; margin-top: 12px; }
+#player.hidden { display: none; }
