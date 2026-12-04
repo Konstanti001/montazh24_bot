@@ -13,7 +13,7 @@
   <main class="qmain">
     <header class="qtop">
       <a href="/app/" class="qback" aria-label="На главную">‹</a>
-      <div class="qtt"><div class="qtitle">Коран → Reels</div><div class="qsub">Настроили один раз, дальше меняете только аят. Текст и чтение берутся из источника как есть.</div></div>
+      <div class="qtt"><div class="qtitle">Коран → Reels</div><div class="qsub">Текст и чтение берутся из источника как есть.</div></div>
       <span class="badge">проба</span>
     </header>
 
@@ -28,10 +28,10 @@
           <div id="rows" class="qrows"></div>
           <div id="countWarn" class="warn hidden"></div>
           <button type="button" id="addRow" class="qadd">＋ Добавить фрагмент</button>
-          <label class="q"><span class="qt"><b>Начать с басмалы</b><small>«Бисмилляхи ррахмани ррахим» перед первым аятом</small></span><input id="basmala" type="checkbox" class="switch" /></label>
+          <label class="q"><span class="qt"><b>Начать с басмалы</b></span><input id="basmala" type="checkbox" class="switch" /></label>
           <div class="qsec">Кто читает</div>
           <select id="reciter"></select>
-          <button type="button" id="listen" class="secondary">▶︎ Послушать первый аят</button>
+          <button type="button" id="listen" class="secondary">▶︎ Послушать</button>
           <audio id="player" class="hidden" controls preload="none"></audio>
         </div></div></div>
       </section>
@@ -41,15 +41,15 @@
         <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
         <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Текст на экране</b><span class="sum" id="sumText"></span></span><span class="chev" aria-hidden="true"></span></div>
         <div class="acc-b"><div><div class="acc-in">
-          <label class="q"><span class="qt"><b>Показать аят на экране?</b><small>Арабский текст в такт чтению</small></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
+          <label class="q"><span class="qt"><b>Аят на экране</b></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
           <div class="reveal" data-for="subsOn"><div>
-            <label class="q"><span class="qt"><b>Перевод смыслов</b><small>Строка под аятом</small></span><input id="trOn" type="checkbox" class="switch" checked /></label>
+            <label class="q"><span class="qt"><b>Перевод смыслов</b></span><input id="trOn" type="checkbox" class="switch" checked /></label>
             <div class="reveal" data-for="trOn"><div>
               <select id="translation"></select>
-              <button type="button" id="showAyahs" class="secondary">📜 Показать текст аятов</button>
+              <button type="button" id="showAyahs" class="secondary">📜 Текст аятов</button>
               <div id="ayahs" class="qayahs hidden"></div>
             </div></div>
-            <label>Как показывать аят <select id="show"><option value="ayah" selected>Целиком, с переносами строк</option><option value="parts">Частями, до 7 слов</option></select></label>
+            <label>Показывать аят <select id="show"><option value="ayah" selected>Целиком</option><option value="parts">Частями</option></select></label>
             <div class="row2">
               <label>Стиль текста <select id="look"></select></label>
               <label>Где текст <select id="subPlace"><option value="" selected>Как в стиле</option><option value="0.3">Выше центра</option><option value="0.5">По центру</option><option value="0.62">Ниже центра</option><option value="0.8">Внизу</option></select></label>
@@ -68,22 +68,22 @@
             <div class="qh"><b id="pickedNote"></b><button type="button" id="clearPicked" class="secondary small">✖️ Снять выбор</button></div>
             <div id="pickedList" class="thumbs qstrip"></div>
           </div>
-          <label class="q"><span class="qt"><b>⭐ Мои фото и видео</b><small>Ваша коллекция и загрузка с телефона</small></span><input id="myOn" type="checkbox" class="switch" checked /></label>
+          <label class="q"><span class="qt"><b>⭐ Мои фото и видео</b></span><input id="myOn" type="checkbox" class="switch" checked /></label>
           <div class="reveal" data-for="myOn"><div>
             <label class="file small">
               <input id="photoFiles" type="file" accept="image/*,video/*" multiple />
-              <span>➕ Загрузить с телефона или компьютера</span>
+              <span>➕ Загрузить</span>
             </label>
             <div id="photoList" class="thumbs"></div>
             <p id="photoNote" class="muted"></p>
           </div></div>
           <div id="stockFx">
-            <label class="q"><span class="qt"><b>🏞 Красивые кадры со стоков</b><small>Природа, небо, мечети: выберите сами или доверьтесь подбору</small></span><input id="stock" type="checkbox" class="switch" checked /></label>
+            <label class="q"><span class="qt"><b>🏞 Кадры со стоков</b></span><input id="stock" type="checkbox" class="switch" checked /></label>
             <div class="reveal" data-for="stock"><div>
               <div class="chips" id="themes"></div>
-              <input id="query" type="text" maxlength="80" placeholder="Свой запрос, лучше по-английски: kaaba, desert night" />
+              <input id="query" type="text" maxlength="80" placeholder="Свой запрос: kaaba, desert night" />
               <label class="q sm"><span class="qt"><b>Без людей и лиц</b></span><input id="noPeople" type="checkbox" class="switch" checked /></label>
-              <label id="stockSourceBox" class="hidden">Откуда брать кадры
+              <label id="stockSourceBox" class="hidden">Источник
                 <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
               </label>
               <button type="button" id="findStock" class="secondary">🔍 Показать кадры</button>
@@ -92,11 +92,11 @@
               <button type="button" id="moreStock" class="secondary hidden">🔍 Ещё кадры</button>
             </div></div>
           </div>
-          <p id="noStock" class="muted hidden">Стоки не подключены: без своих кадров ролик будет на тёмном спокойном фоне.</p>
-          <label class="q"><span class="qt"><b>Тонкая настройка</b><small>Цвет, переходы, длина кадра</small></span><input id="fineOn" type="checkbox" class="switch" /></label>
+          <p id="noStock" class="muted hidden">Без своих кадров фон будет тёмным.</p>
+          <label class="q"><span class="qt"><b>Тонкая настройка</b></span><input id="fineOn" type="checkbox" class="switch" /></label>
           <div class="reveal" data-for="fineOn"><div>
             <div class="row2">
-              <label>Цвет картинки <select id="color"><option value="none">Как есть</option><option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema" selected>Кино</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option></select></label>
+              <label>Цвет <select id="color"><option value="none">Как есть</option><option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema" selected>Кино</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option></select></label>
               <label>Переходы <select id="transition"></select></label>
             </div>
             <label class="q sm"><span class="qt"><b>Смена кадра сама</b><small id="autoHint"></small></span><input id="autoShot" type="checkbox" class="switch" checked /></label>
@@ -124,13 +124,13 @@
               <button type="button" data-f="1:1"><i style="width:22px;height:22px"></i><b>1:1</b><span>Квадрат</span></button>
               <button type="button" data-f="16:9"><i style="width:30px;height:17px"></i><b>16:9</b><span>YouTube</span></button>
             </div>
-            <label class="q"><span class="qt"><b>Заголовок в начале</b><small>Например: «Аят аль-Курси»</small></span><input id="titleOn" type="checkbox" class="switch" /></label>
+            <label class="q"><span class="qt"><b>Заголовок в начале</b></span><input id="titleOn" type="checkbox" class="switch" /></label>
             <div class="reveal" data-for="titleOn"><div>
-              <input id="titleText" type="text" maxlength="80" placeholder="Текст заголовка" />
+              <input id="titleText" type="text" maxlength="80" placeholder="Например: Аят аль-Курси" />
             </div></div>
             <button type="button" id="logoLink" class="subset-link"><span>🖼 Мой логотип<small id="logoName">…</small></span><span>›</span></button>
           </div>
-          <input id="name" type="text" maxlength="60" placeholder="Название в «Мои проекты»: по умолчанию номера аятов" />
+          <input id="name" type="text" maxlength="60" placeholder="Название проекта" />
         </div></div></div>
       </section>
 
@@ -139,7 +139,7 @@
         <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
         <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Тафсир</b><span class="sum" id="sumTafsir"></span></span><span id="tafsirState" class="state">выкл</span><span class="chev" aria-hidden="true"></span></div>
         <div class="acc-b"><div><div class="acc-in">
-          <label class="q"><span class="qt"><b>Тафсир после аята</b><small>Сначала звучит аят, затем толкование голосом и текстом на экране</small></span><input id="tafsirOn" type="checkbox" class="switch" /></label>
+          <label class="q"><span class="qt"><b>Тафсир после аята</b></span><input id="tafsirOn" type="checkbox" class="switch" /></label>
           <div class="reveal" data-for="tafsirOn"><div>
             <label>Чей тафсир <select id="tafsir"></select></label>
 
@@ -152,11 +152,11 @@
               <div class="tflen" id="tfLen">
                 <button type="button" data-s="30">30 с</button><button type="button" data-s="45">45 с</button><button type="button" data-s="60" class="on">1 мин</button><button type="button" data-s="90">1,5 мин</button>
               </div>
-              <button type="button" id="tfSummarize" class="secondary">✨ Сделать выжимку заново</button>
-              <p class="muted tfnote">Выжимку делает ИИ только из текста тафсира. Аят и перевод смыслов не меняются. Прочитайте выжимку перед сборкой.</p>
+              <button type="button" id="tfSummarize" class="secondary">✨ Заново</button>
+              <p class="muted tfnote">Выжимку делает ИИ из текста тафсира. Аят и перевод не меняются. Прочитайте её перед сборкой.</p>
             </div>
             <div class="tfedit">
-              <textarea id="tafsirEdit" rows="9" spellcheck="false" placeholder="Текст тафсира появится здесь. Его можно поправить и сократить."></textarea>
+              <textarea id="tafsirEdit" rows="9" spellcheck="false" placeholder="Текст тафсира. Его можно поправить."></textarea>
               <div class="tfmeta"><span id="tafsirMeta"></span><button type="button" id="tafsirReload" class="tflink">↺ Исходный текст</button></div>
             </div>
 
@@ -169,21 +169,21 @@
               <button type="button" id="tfVoiceLink" class="subset-link"><span>Голос диктора<small id="tfVoiceName">…</small></span><span>›</span></button>
             </div>
             <div id="tfOwn" class="hidden">
-              <p class="muted tfnote">Прочитайте текст выше своим голосом. На экране будет этот же текст.</p>
+              <p class="muted tfnote">Прочитайте текст выше своим голосом.</p>
               <div class="tfrec">
                 <button type="button" id="tfRec" class="secondary"><i class="dot"></i><span>Записать</span></button>
                 <label class="file small tffile"><input id="tfFile" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus" /><span>📁 Из файла</span></label>
               </div>
               <div id="tfRecState" class="muted tfnote"></div>
             </div>
-            <button type="button" id="tfListen" class="secondary">▶︎ Прослушать тафсир</button>
+            <button type="button" id="tfListen" class="secondary">▶︎ Прослушать</button>
             <div id="tfPlayer" class="tfplayer hidden">
               <div class="tfbar"><i id="tfBar"></i></div>
               <div class="tfpl"><span id="tfPart"></span><button type="button" id="tfStop" class="tflink">■ Стоп</button></div>
               <audio id="tfAudio" preload="auto"></audio>
             </div>
 
-            <label class="q sm"><span class="qt"><b>Текст тафсира на экране</b><small>Строками на месте перевода, пока звучит толкование</small></span><input id="tafsirShow" type="checkbox" class="switch" checked /></label>
+            <label class="q sm"><span class="qt"><b>Текст тафсира на экране</b></span><input id="tafsirShow" type="checkbox" class="switch" checked /></label>
           </div></div>
         </div></div></div>
       </section>

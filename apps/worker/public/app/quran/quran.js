@@ -249,7 +249,7 @@ function stopListen() {
   const a = $("tfAudio");
   a.pause(); a.onended = null;
   $("tfPlayer").classList.add("hidden");
-  $("tfListen").textContent = "▶︎ Прослушать тафсир";
+  $("tfListen").textContent = "▶︎ Прослушать";
 }
 function playParts(parts, rate) {
   const run = { parts, i: 0 };
@@ -443,8 +443,8 @@ function renderPhotos() {
     box.append(tile(photoItem(m), m, [["x", "✕", () => removePhoto(m)]]));
   }
   $("photoNote").textContent = S.photos.length
-    ? "Нажмите на фото, чтобы взять его в ролик. ✕ удаляет из «Мои фото»."
-    : "Здесь пока пусто. Загрузите свои фото или сохраните кадры со стоков кнопкой 💾.";
+    ? "Нажмите на фото, чтобы взять в ролик."
+    : "Пока пусто. Загрузите фото или сохраните кадр со стоков кнопкой 💾.";
 }
 function ask(text) {
   return new Promise((resolve) => (tg?.showConfirm ? tg.showConfirm(text, resolve) : resolve(confirm(text))));
@@ -524,7 +524,7 @@ function renderStock() {
     ]));
   }
   $("stockNote").textContent = S.shots.length
-    ? "Нажмите на кадр, чтобы взять его в ролик. 💾 сохраняет в «Мои фото», ✕ убирает из списка."
+    ? "Нажмите на кадр, чтобы взять в ролик. 💾 сохраняет в «Мои фото»."
     : "";
   $("moreStock").classList.toggle("hidden", !S.shots.length || S.shots.length >= 60);
 }
@@ -536,9 +536,9 @@ function autoHint() {
   let hint = "";
   if (auto && n && S.estSec) {
     const sec = Math.min(10, Math.max(1.5, S.estSec / n));
-    hint = S.estSec / n > 10 ? `≈ ${Math.round(sec)} с на кадр, кадры повторятся` : `≈ ${sec.toFixed(1)} с на кадр, каждый кадр покажется один раз`;
-  } else if (auto && n) hint = "Каждый выбранный кадр покажется один раз, длина кадра считается по длине чтения.";
-  else if (auto) hint = "Длина кадра считается по длине чтения.";
+    hint = S.estSec / n > 10 ? `≈ ${Math.round(sec)} с на кадр, кадры повторятся` : `≈ ${sec.toFixed(1)} с на кадр`;
+  } else if (auto && n) hint = "По длине чтения";
+  else if (auto) hint = "По длине чтения";
   $("autoHint").textContent = hint;
 }
 
