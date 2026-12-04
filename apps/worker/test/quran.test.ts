@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { parseBrandbook, parseTextReelSpec } from "@montazher/shared";
 import { quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
-import { fetchAyahs } from "../src/lib/quran.ts";
+import { fetchAyahs, fetchTafsir } from "../src/lib/quran.ts";
 import { quranCaption } from "../src/lib/quran.ts";
 
 const OWNER = 100;
@@ -268,4 +268,15 @@ test("проверка ключа Quran.Foundation: лишние права не
     return form.get("client_secret") === "x" ? Response.json({ access_token: "t2" }) : Response.json({ error: "invalid_client" }, { status: 401 });
   }) as typeof fetch;
   assert.equal((await qfCheck({ QF_CLIENT_ID: "postid", QF_CLIENT_SECRET: "x \n" } as any, post)).ok, true);
+});
+
+test("тафсир берётся с GitHub напрямую, jsDelivr только запасной", async () => {
+  const asked: string[] = [];
+  const ok = (async (u: string) => { asked.push(u); return Response.json({ text: " Толкование " }); }) as unknown as typeof fetch;
+  assert.equal(await fetchTafsir("tafsir-as-saadi-russian", 2, 255, ok), "Толкование");
+  assert.deepEqual(asked, ["https://raw.githubusercontent.com/spa5k/tafsir_api/main/tafsir/tafsir-as-saadi-russian/2/255.json"]);
+  asked.length = 0;
+  const rawDown = (async (u: string) => { asked.push(u); return u.includes("raw.githubusercontent") ? new Response("x", { status: 404 }) : Response.json({ text: "Запасной" }); }) as unknown as typeof fetch;
+  assert.equal(await fetchTafsir("russian-mokhtasar", 1, 1, rawDown), "Запасной");
+  assert.ok(asked.at(-1)!.startsWith("https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main/tafsir/russian-mokhtasar/1/1.json"));
 });
