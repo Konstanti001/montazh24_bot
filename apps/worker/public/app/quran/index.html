@@ -13,125 +13,157 @@
   <main class="qmain">
     <header class="qtop">
       <a href="/app/" class="qback" aria-label="На главную">‹</a>
-      <div class="qtt"><div class="qtitle">Коран → Reels</div><div class="qsub">Аят, чтец, перевод и фон. Текст и чтение берутся из источника как есть.</div></div>
+      <div class="qtt"><div class="qtitle">Коран → Reels</div><div class="qsub">Настроили один раз, дальше меняете только аят. Текст и чтение берутся из источника как есть.</div></div>
       <span class="badge">проба</span>
     </header>
 
-    <!-- Аяты -->
-    <section class="step">
-      <div class="step-h"><span class="n"></span><b>Аяты</b><span id="count" class="cnt"></span></div>
-      <div id="rows" class="qrows"></div>
-      <button type="button" id="addRow" class="qadd">＋ Добавить фрагмент</button>
-      <label class="q"><span class="qt"><b>Начать с басмалы</b><small>«Бисмилляхи ррахмани ррахим» перед первым аятом</small></span><input id="basmala" type="checkbox" class="switch" /></label>
-      <label class="q"><span class="qt"><b>Почитать тафсир</b><small>Толкование выбранных аятов, в ролик не попадает</small></span><input id="tafsirOn" type="checkbox" class="switch" /></label>
-      <div class="reveal" data-for="tafsirOn"><div>
-        <div class="row2">
-          <label>Тафсир <select id="tafsir"></select></label>
-          <label>Аят <select id="tafsirAyah"></select></label>
-        </div>
-        <button type="button" id="showTafsir" class="secondary">📖 Показать тафсир</button>
-        <div id="tafsirText" class="qtafsir hidden"></div>
-      </div></div>
-    </section>
+    <!-- Шаги сложены гармошкой: повторное нажатие закрывает шаг, на сложенном видно, что в нём выбрано.
+         Лента слева во время сборки заполняется сверху вниз. -->
+    <div class="acc" id="acc">
+      <!-- Аяты и чтец -->
+      <section class="step open" data-step="ayahs">
+        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Аяты и чтец</b><span class="sum" id="sumAyahs"></span></span><span id="count" class="cnt"></span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-b"><div><div class="acc-in">
+          <div id="rows" class="qrows"></div>
+          <div id="countWarn" class="warn hidden"></div>
+          <button type="button" id="addRow" class="qadd">＋ Добавить фрагмент</button>
+          <label class="q"><span class="qt"><b>Начать с басмалы</b><small>«Бисмилляхи ррахмани ррахим» перед первым аятом</small></span><input id="basmala" type="checkbox" class="switch" /></label>
+          <div class="qsec">Кто читает</div>
+          <select id="reciter"></select>
+          <button type="button" id="listen" class="secondary">▶︎ Послушать первый аят</button>
+          <audio id="player" class="hidden" controls preload="none"></audio>
+        </div></div></div>
+      </section>
 
-    <!-- Чтец -->
-    <section class="step">
-      <div class="step-h"><span class="n"></span><b>Чтец</b></div>
-      <select id="reciter"></select>
-      <button type="button" id="listen" class="secondary">▶︎ Послушать первый аят</button>
-      <audio id="player" class="hidden" controls preload="none"></audio>
-    </section>
+      <!-- Текст на экране -->
+      <section class="step" id="looksSec" data-step="text">
+        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Текст на экране</b><span class="sum" id="sumText"></span></span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-b"><div><div class="acc-in">
+          <label class="q"><span class="qt"><b>Показать аят на экране?</b><small>Арабский текст в такт чтению</small></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
+          <div class="reveal" data-for="subsOn"><div>
+            <label class="q"><span class="qt"><b>Перевод смыслов</b><small>Строка под аятом</small></span><input id="trOn" type="checkbox" class="switch" checked /></label>
+            <div class="reveal" data-for="trOn"><div>
+              <select id="translation"></select>
+              <button type="button" id="showAyahs" class="secondary">📜 Показать текст аятов</button>
+              <div id="ayahs" class="qayahs hidden"></div>
+            </div></div>
+            <label>Как показывать аят <select id="show"><option value="ayah" selected>Целиком, с переносами строк</option><option value="parts">Частями, до 7 слов</option></select></label>
+            <div class="row2">
+              <label>Стиль текста <select id="look"></select></label>
+              <label>Где текст <select id="subPlace"><option value="" selected>Как в стиле</option><option value="0.3">Выше центра</option><option value="0.5">По центру</option><option value="0.62">Ниже центра</option><option value="0.8">Внизу</option></select></label>
+            </div>
+            <button type="button" id="subLink" class="subset-link"><span>✍️ Шрифты и вид текста<small id="subName">…</small></span><span>›</span></button>
+          </div></div>
+        </div></div></div>
+      </section>
 
-    <!-- Текст на экране -->
-    <section class="step" id="looksSec">
-      <div class="step-h"><span class="n"></span><b>Текст на экране</b><button id="textGear" class="gear qgear" type="button" title="Шрифты и вид текста" aria-label="Шрифты и вид текста">⚙️</button></div>
-      <label class="q"><span class="qt"><b>Показать аят на экране?</b><small>Арабский текст в такт чтению</small></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
-      <div class="reveal" data-for="subsOn"><div>
-        <label class="q"><span class="qt"><b>Перевод смыслов</b><small>Строка под аятом</small></span><input id="trOn" type="checkbox" class="switch" checked /></label>
-        <div class="reveal" data-for="trOn"><div>
-          <select id="translation"></select>
-          <button type="button" id="showAyahs" class="secondary">📜 Показать текст аятов</button>
-          <div id="ayahs" class="qayahs hidden"></div>
-        </div></div>
-        <label>Как показывать аят <select id="show"><option value="ayah" selected>Целиком, с переносами строк</option><option value="parts">Частями, до 7 слов</option></select></label>
-        <div class="row2">
-          <label>Стиль текста <select id="look"></select></label>
-          <label>Где текст <select id="subPlace"><option value="" selected>Как в стиле</option><option value="0.3">Выше центра</option><option value="0.5">По центру</option><option value="0.62">Ниже центра</option><option value="0.8">Внизу</option></select></label>
-        </div>
-        <button type="button" id="subLink" class="subset-link"><span>✍️ Шрифты и вид текста<small id="subName">…</small></span><span>›</span></button>
-      </div></div>
-    </section>
+      <!-- Фон -->
+      <section class="step" id="visualSec" data-step="bg">
+        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Фон</b><span class="sum" id="sumBg"></span></span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-b"><div><div class="acc-in">
+          <div id="pickedBox" class="qpicked hidden">
+            <div class="qh"><b id="pickedNote"></b><button type="button" id="clearPicked" class="secondary small">✖️ Снять выбор</button></div>
+            <div id="pickedList" class="thumbs qstrip"></div>
+          </div>
+          <label class="q"><span class="qt"><b>⭐ Мои фото и видео</b><small>Ваша коллекция и загрузка с телефона</small></span><input id="myOn" type="checkbox" class="switch" checked /></label>
+          <div class="reveal" data-for="myOn"><div>
+            <label class="file small">
+              <input id="photoFiles" type="file" accept="image/*,video/*" multiple />
+              <span>➕ Загрузить с телефона или компьютера</span>
+            </label>
+            <div id="photoList" class="thumbs"></div>
+            <p id="photoNote" class="muted"></p>
+          </div></div>
+          <div id="stockFx">
+            <label class="q"><span class="qt"><b>🏞 Красивые кадры со стоков</b><small>Природа, небо, мечети: выберите сами или доверьтесь подбору</small></span><input id="stock" type="checkbox" class="switch" checked /></label>
+            <div class="reveal" data-for="stock"><div>
+              <div class="chips" id="themes"></div>
+              <input id="query" type="text" maxlength="80" placeholder="Свой запрос, лучше по-английски: kaaba, desert night" />
+              <label class="q sm"><span class="qt"><b>Без людей и лиц</b></span><input id="noPeople" type="checkbox" class="switch" checked /></label>
+              <label id="stockSourceBox" class="hidden">Откуда брать кадры
+                <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
+              </label>
+              <button type="button" id="findStock" class="secondary">🔍 Показать кадры</button>
+              <div id="stockNote" class="muted"></div>
+              <div id="stockList" class="thumbs"></div>
+              <button type="button" id="moreStock" class="secondary hidden">🔍 Ещё кадры</button>
+            </div></div>
+          </div>
+          <p id="noStock" class="muted hidden">Стоки не подключены: без своих кадров ролик будет на тёмном спокойном фоне.</p>
+          <label class="q"><span class="qt"><b>Тонкая настройка</b><small>Цвет, переходы, длина кадра</small></span><input id="fineOn" type="checkbox" class="switch" /></label>
+          <div class="reveal" data-for="fineOn"><div>
+            <div class="row2">
+              <label>Цвет картинки <select id="color"><option value="none">Как есть</option><option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema" selected>Кино</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option></select></label>
+              <label>Переходы <select id="transition"></select></label>
+            </div>
+            <label class="q sm"><span class="qt"><b>Смена кадра сама</b><small id="autoHint"></small></span><input id="autoShot" type="checkbox" class="switch" checked /></label>
+            <label id="shotBox" class="hidden">Смена кадра каждые: <b id="shotV">5</b> с
+              <input id="shot" type="range" min="2" max="10" step="0.5" value="5" />
+            </label>
+            <label class="q sm"><span class="qt"><b>Перемешать кадры</b></span><input id="shuffle" type="checkbox" class="switch" /></label>
+          </div></div>
+        </div></div></div>
+      </section>
 
-    <!-- Фон -->
-    <section class="step" id="visualSec">
-      <div class="step-h"><span class="n"></span><b>Фон</b></div>
-      <div id="formats" class="formats f4">
-        <button type="button" data-f="9:16"><i style="width:14px;height:25px"></i><b>9:16</b><span>Reels</span></button>
-        <button type="button" data-f="4:5"><i style="width:18px;height:23px"></i><b>4:5</b><span>Лента</span></button>
-        <button type="button" data-f="1:1"><i style="width:22px;height:22px"></i><b>1:1</b><span>Квадрат</span></button>
-        <button type="button" data-f="16:9"><i style="width:30px;height:17px"></i><b>16:9</b><span>YouTube</span></button>
-      </div>
-      <div id="pickedBox" class="qpicked hidden">
-        <div class="qh"><b id="pickedNote"></b><button type="button" id="clearPicked" class="secondary small">✖️ Снять выбор</button></div>
-        <div id="pickedList" class="thumbs qstrip"></div>
-      </div>
-      <label class="q"><span class="qt"><b>⭐ Мои фото и видео</b><small>Ваша коллекция и загрузка с телефона</small></span><input id="myOn" type="checkbox" class="switch" checked /></label>
-      <div class="reveal" data-for="myOn"><div>
-        <label class="file small">
-          <input id="photoFiles" type="file" accept="image/*,video/*" multiple />
-          <span>➕ Загрузить с телефона или компьютера</span>
-        </label>
-        <div id="photoList" class="thumbs"></div>
-        <p id="photoNote" class="muted"></p>
-      </div></div>
-      <div id="stockFx">
-        <label class="q"><span class="qt"><b>🏞 Красивые кадры со стоков</b><small>Природа, небо, мечети: выберите сами или доверьтесь подбору</small></span><input id="stock" type="checkbox" class="switch" checked /></label>
-        <div class="reveal" data-for="stock"><div>
-          <div class="chips" id="themes"></div>
-          <input id="query" type="text" maxlength="80" placeholder="Свой запрос, лучше по-английски: kaaba, desert night" />
-          <label class="q sm"><span class="qt"><b>Без людей и лиц</b></span><input id="noPeople" type="checkbox" class="switch" checked /></label>
-          <label id="stockSourceBox" class="hidden">Откуда брать кадры
-            <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
-          </label>
-          <button type="button" id="findStock" class="secondary">🔍 Показать кадры</button>
-          <div id="stockNote" class="muted"></div>
-          <div id="stockList" class="thumbs"></div>
-          <button type="button" id="moreStock" class="secondary hidden">🔍 Ещё кадры</button>
-        </div></div>
-      </div>
-      <p id="noStock" class="muted hidden">Стоки не подключены: без своих кадров ролик будет на тёмном спокойном фоне.</p>
-      <label class="q"><span class="qt"><b>Тонкая настройка</b><small>Цвет, переходы, длина кадра</small></span><input id="fineOn" type="checkbox" class="switch" /></label>
-      <div class="reveal" data-for="fineOn"><div>
-        <div class="row2">
-          <label>Цвет картинки <select id="color"><option value="none">Как есть</option><option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema" selected>Кино</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option></select></label>
-          <label>Переходы <select id="transition"></select></label>
-        </div>
-        <label class="q sm"><span class="qt"><b>Смена кадра сама</b><small id="autoHint"></small></span><input id="autoShot" type="checkbox" class="switch" checked /></label>
-        <label id="shotBox" class="hidden">Смена кадра каждые: <b id="shotV">5</b> с
-          <input id="shot" type="range" min="2" max="10" step="0.5" value="5" />
-        </label>
-        <label class="q sm"><span class="qt"><b>Перемешать кадры</b></span><input id="shuffle" type="checkbox" class="switch" /></label>
-      </div></div>
-    </section>
+      <!-- Ролик -->
+      <section class="step" data-step="reel">
+        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Ролик</b><span class="sum" id="sumReel"></span></span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-b"><div><div class="acc-in">
+          <div class="seg" id="outSeg">
+            <button type="button" data-v="reel" class="on">🎬 Reels</button>
+            <button type="button" data-v="mp3">🎧 Только MP3</button>
+          </div>
+          <div id="reelOnly">
+            <div id="formats" class="formats f4">
+              <button type="button" data-f="9:16"><i style="width:14px;height:25px"></i><b>9:16</b><span>Reels</span></button>
+              <button type="button" data-f="4:5"><i style="width:18px;height:23px"></i><b>4:5</b><span>Лента</span></button>
+              <button type="button" data-f="1:1"><i style="width:22px;height:22px"></i><b>1:1</b><span>Квадрат</span></button>
+              <button type="button" data-f="16:9"><i style="width:30px;height:17px"></i><b>16:9</b><span>YouTube</span></button>
+            </div>
+            <label class="q"><span class="qt"><b>Заголовок в начале</b><small>Например: «Аят аль-Курси»</small></span><input id="titleOn" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="titleOn"><div>
+              <input id="titleText" type="text" maxlength="80" placeholder="Текст заголовка" />
+            </div></div>
+            <button type="button" id="logoLink" class="subset-link"><span>🖼 Мой логотип<small id="logoName">…</small></span><span>›</span></button>
+          </div>
+          <input id="name" type="text" maxlength="60" placeholder="Название в «Мои проекты»: по умолчанию номера аятов" />
+        </div></div></div>
+      </section>
 
-    <!-- Готово -->
-    <section class="step">
-      <div class="step-h"><span class="n"></span><b>Готово</b></div>
-      <div class="seg" id="outSeg">
-        <button type="button" data-v="reel" class="on">🎬 Reels</button>
-        <button type="button" data-v="mp3">🎧 Только MP3</button>
-      </div>
-      <div id="reelOnly">
-      <label class="q"><span class="qt"><b>Заголовок в начале</b><small>Например: «Аят аль-Курси»</small></span><input id="titleOn" type="checkbox" class="switch" /></label>
-      <div class="reveal" data-for="titleOn"><div>
-        <input id="titleText" type="text" maxlength="80" placeholder="Текст заголовка" />
-      </div></div>
-      <button type="button" id="logoLink" class="subset-link"><span>🖼 Мой логотип<small id="logoName">…</small></span><span>›</span></button>
-      </div>
-      <input id="name" type="text" maxlength="60" placeholder="Название в «Мои проекты»: по умолчанию номера аятов" />
+      <!-- Тафсир: отдельный шаг в конце. Пока его можно читать; озвучка в ролике после аята — следующий шаг. -->
+      <section class="step" data-step="tafsir">
+        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Тафсир</b><span class="sum" id="sumTafsir"></span></span><span id="tafsirState" class="state">выкл</span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-b"><div><div class="acc-in">
+          <label class="q"><span class="qt"><b>Тафсир к аятам</b><small>Толкование идёт после аята. Сейчас его можно выбрать и почитать здесь, в ролик он пока не попадает.</small></span><input id="tafsirOn" type="checkbox" class="switch" /></label>
+          <div class="reveal" data-for="tafsirOn"><div>
+            <div class="row2">
+              <label>Чей тафсир <select id="tafsir"></select></label>
+              <label>Аят <select id="tafsirAyah"></select></label>
+            </div>
+            <button type="button" id="showTafsir" class="secondary">📖 Почитать тафсир</button>
+            <div id="tafsirText" class="qtafsir hidden"></div>
+            <div class="qsec">Появится дальше</div>
+            <ul class="qsoon">
+              <li>Озвучка тафсира в ролике после аята <em>скоро</em></li>
+              <li>Сократить до выжимки <em>скоро</em></li>
+              <li>Голос диктора или своя запись <em>скоро</em></li>
+              <li>Прослушать перед сборкой <em>скоро</em></li>
+            </ul>
+          </div></div>
+        </div></div></div>
+      </section>
+    </div>
+
+    <!-- Всегда на виду: что будет сделано и кнопка -->
+    <section class="qfoot">
       <div class="qdone"><div class="qdone-h">Что будет сделано</div><div id="summary" class="qchips"></div></div>
       <button id="go" class="primary qgo" type="button">Собрать ролик</button>
-      <div id="progress" class="hidden"><div class="bar"><div id="bar"></div></div><div id="status" class="muted"></div></div>
+      <div id="progress" class="hidden"><div id="status" class="muted"></div></div>
       <div id="result" class="hidden">
         <video id="resVideo" class="hidden" controls playsinline></video>
         <audio id="resAudio" class="hidden" controls></audio>

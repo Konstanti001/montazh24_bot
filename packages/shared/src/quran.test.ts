@@ -101,12 +101,13 @@ test("выбранные кадры принимаются только с CDN P
 
 test("настройки страницы Корана: неверное поле отбрасывается, остальное сохраняется", async () => {
   const { parseQuranPrefs } = await import("./index.ts");
-  const p = parseQuranPrefs({ reciter: "ar.abdulsamad", translation: "ru.kuliev", rows: [{ surah: 2, from: 255, to: 257 }], format: "4:5", color: "warm", themes: ["nature"], titleText: "не храним", look: "x" });
+  const p = parseQuranPrefs({ reciter: "ar.abdulsamad", translation: "ru.kuliev", rows: [{ surah: 2, from: 255, to: 257 }], format: "4:5", color: "warm", themes: ["nature"], titleText: "не храним", look: "x", tafsirOn: true });
+  assert.equal(p.tafsirOn, true);
   assert.equal(p.reciter, "ar.abdulsamad");
   assert.deepEqual(p.rows, [{ surah: 2, from: 255, to: 257 }]);
   assert.equal(p.format, "4:5");
   assert.equal((p as Record<string, unknown>).titleText, undefined);
-  const bad = parseQuranPrefs({ reciter: "evil", format: "3:1", shotSec: 99, translation: "ru.kuliev" });
+  const bad = parseQuranPrefs({ reciter: "evil", format: "3:1", shotSec: 99, translation: "ru.kuliev", tafsirOn: "yes" });
   assert.deepEqual(bad, { translation: "ru.kuliev" });
   assert.deepEqual(parseQuranPrefs("x"), {});
   assert.deepEqual(parseQuranPrefs(null), {});

@@ -17,6 +17,7 @@ export const QuranPrefsSchema = z.object({
   basmala: opt(z.boolean()),
   reciter: opt(z.enum(keys(QURAN_RECITERS))),
   translation: opt(z.enum(keys(QURAN_TRANSLATIONS))),
+  tafsirOn: opt(z.boolean()),
   tafsir: opt(z.enum(keys(QURAN_TAFSIRS))),
   tafsirAyah: opt(z.string().regex(/^\d{1,3}:\d{1,3}$/)),
   output: opt(z.enum(["reel", "mp3"])),

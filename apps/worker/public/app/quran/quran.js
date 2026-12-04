@@ -74,9 +74,9 @@ function changed() {
   $("tafsirText").classList.add("hidden");
   const n = count();
   const over = n > S.cfg.maxAyahs;
-  $("count").innerHTML = "";
-  $("count").append(`${n} / ${S.cfg.maxAyahs}`);
-  if (over) $("count").append(el("div", "warn", `Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`));
+  $("count").textContent = `${n} / ${S.cfg.maxAyahs}`;
+  $("countWarn").textContent = over ? `Не больше ${S.cfg.maxAyahs} аятов в одном ролике.` : "";
+  $("countWarn").classList.toggle("hidden", !over);
   fillTafsirAyahs();
   summary();
 }
@@ -325,7 +325,7 @@ function renderThemes() {
   const box = $("themes"); box.innerHTML = "";
   for (const t of S.cfg.themes) {
     const b = el("button", S.themes.has(t.id) ? "on" : "", t.title); b.type = "button";
-    b.onclick = () => { S.themes.has(t.id) ? S.themes.delete(t.id) : S.themes.add(t.id); haptic(); renderThemes(); };
+    b.onclick = () => { S.themes.has(t.id) ? S.themes.delete(t.id) : S.themes.add(t.id); haptic(); renderThemes(); summary(); };
     box.append(b);
   }
 }
@@ -363,6 +363,102 @@ function summary() {
   const box = $("summary"); box.innerHTML = "";
   for (const b of bits) box.append(el("span", null, b));
   autoHint();
+  if (!S.building) stepSums(rec, tr);
+}
+/** What a folded step shows under its name: the current choice in a few words. */
+function stepSums(rec, tr) {
+  const r0 = S.rows[0];
+  const ref = `${S.cfg.surahs[r0.surah - 1]?.name ?? ""} ${r0.surah}:${r0.from}${r0.to > r0.from ? `–${r0.to}` : ""}${S.rows.length > 1 ? ` и ещё ${S.rows.length - 1}` : ""}`;
+  setSum("sumAyahs", [ref, rec]);
+  const lookName = $("look").selectedOptions[0]?.textContent.replace(/^⭐\s*/, "") ?? "";
+  setSum("sumText", $("subsOn").checked
+    ? [$("show").value === "parts" ? "Аят частями" : "Аят целиком", tr && tr.id !== "none" ? `перевод: ${tr.title}` : "без перевода", lookName]
+    : ["Без текста на экране"]);
+  const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
+  const bg = S.picked.length ? `Выбрано кадров: ${S.picked.length}`
+    : $("stock").checked && S.cfg.stock ? `Стоки${themes.length ? `: ${themes.slice(0, 2).join(", ")}` : ""}` : "Спокойный тёмный фон";
+  setSum("sumBg", [bg, `цвет: ${$("color").selectedOptions[0]?.textContent.toLowerCase() ?? ""}`]);
+  setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? "с заголовком" : "без заголовка"]);
+  const t = $("tafsirOn").checked;
+  $("tafsirState").textContent = t ? "вкл" : "выкл";
+  $("tafsirState").classList.toggle("on", t);
+  setSum("sumTafsir", t ? [$("tafsir").selectedOptions[0]?.textContent ?? "", "пока только чтение"] : ["Выключен"]);
+}
+function setSum(id, parts) { $(id).textContent = parts.filter(Boolean).join(" · "); }
+
+// ---------- the accordion: a tap opens a step, a second tap folds it; the rail shows the build going down ----------
+const steps = () => [...document.querySelectorAll("#acc .step")];
+function openStep(step, open) {
+  for (const o of steps()) {
+    const on = o === step && open;
+    o.classList.toggle("open", on);
+    o.querySelector(".acc-h").setAttribute("aria-expanded", on ? "true" : "false");
+  }
+  if (open) setTimeout(() => step.scrollIntoView({ block: "nearest", behavior: "smooth" }), 430);
+}
+function initAccordion() {
+  for (const step of steps()) {
+    const h = step.querySelector(".acc-h");
+    const tap = () => {
+      if (S.building) return;
+      if (S.railDone) clearRail();
+      haptic();
+      openStep(step, !step.classList.contains("open"));
+    };
+    h.onclick = tap;
+    h.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tap(); } };
+  }
+}
+function fillRail(step, pct, sec) {
+  const f = step.querySelector(".rail .fl");
+  f.style.setProperty("--d", `${sec}s`);
+  f.style.setProperty("--f", `${pct}%`);
+}
+function clearRail() {
+  S.railDone = false;
+  for (const st of steps()) { st.classList.remove("run", "fin"); fillRail(st, 0, 0); }
+  summary();
+}
+/** Which step the build is at, by the job status. The tafsir step is not part of the reel yet. */
+const BUILD = {
+  ayahs: { run: "Получаю аяты и чтение…", fin: "Аяты и чтение получены" },
+  text: { run: "Готовлю текст и перевод…", fin: "Текст готов" },
+  bg: { run: "Готовлю кадры…", fin: "Кадры готовы" },
+  reel: { run: "Собираю ролик…", fin: "Готово" },
+};
+const BUILD_AT = { queued: 0, starting: 0, voicing: 0, transcribing: 0, rendering: 1, uploading: 3, done: 4 };
+function startBuild() {
+  S.building = true; S.railDone = false; S.buildAt = -1;
+  document.querySelector("main").classList.add("building");
+  openStep(null, false);
+  for (const st of steps()) { st.classList.remove("run", "fin"); fillRail(st, 0, 0); }
+  showBuild("queued");
+}
+function showBuild(status) {
+  const list = steps().filter((st) => !st.classList.contains("hidden") && BUILD[st.dataset.step]);
+  let at = BUILD_AT[status] ?? S.buildAt;
+  // While rendering, text and frames are one stage on the server: walk through them, then stay on «Собираю ролик».
+  if (status === "rendering") at = Math.min(Math.max(S.buildAt + 1, 1), 3);
+  at = Math.min(Math.max(at, S.buildAt), list.length);
+  if (status !== "done") at = Math.min(at, list.length - 1);
+  S.buildAt = at;
+  list.forEach((st, i) => {
+    const b = BUILD[st.dataset.step];
+    const fin = i < at, run = i === at;
+    st.classList.toggle("fin", fin);
+    st.classList.toggle("run", run);
+    if (fin) fillRail(st, 100, .4);
+    else if (run && !st.dataset.filling) { st.dataset.filling = "1"; requestAnimationFrame(() => requestAnimationFrame(() => fillRail(st, 85, 12))); }
+    if (!run) delete st.dataset.filling;
+    if (fin || run) $(st.querySelector(".sum").id).textContent = fin ? b.fin : b.run;
+  });
+}
+function endBuild(ok) {
+  S.building = false;
+  document.querySelector("main").classList.remove("building");
+  for (const st of steps()) delete st.dataset.filling;
+  if (ok) S.railDone = true; // the filled rail stays until the next tap on a step
+  else clearRail();
 }
 /** Back from the editor: the list of «Мои стили» may have changed; the look shown there is the one used. */
 function afterEditor() {
@@ -372,6 +468,7 @@ function afterEditor() {
   fillSelect("look", items, currentMyStyle() || "");
   S.fromStudio = true;
   $("subName").textContent = subStyleName();
+  summary();
 }
 function fillLooks() {
   const looks = S.cfg.looks || [];
@@ -401,6 +498,7 @@ function applyPrefs(p, fromLink) {
   setIf("reciter", p.reciter);
   if (p.translation === "none") $("trOn").checked = false;
   else setIf("translation", p.translation);
+  setIf("tafsirOn", p.tafsirOn);
   setIf("tafsir", p.tafsir);
   if (p.output) S.output = p.output;
   if (p.format) S.format = p.format;
@@ -423,7 +521,7 @@ function applyPrefs(p, fromLink) {
 function collectPrefs() {
   return {
     rows: ranges(), basmala: $("basmala").checked, reciter: $("reciter").value, translation: $("trOn").checked ? $("translation").value : "none",
-    tafsir: $("tafsir").value || undefined, tafsirAyah: $("tafsirAyah").value || undefined,
+    tafsirOn: $("tafsirOn").checked, tafsir: $("tafsir").value || undefined, tafsirAyah: $("tafsirAyah").value || undefined,
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
@@ -467,6 +565,8 @@ async function go() {
     S.projectId = null;
     $("result").classList.add("hidden");
     $("progress").classList.remove("hidden");
+    $("status").textContent = "";
+    startBuild();
     poll(r.jobId);
   } catch (e) { toast(e.message); $("go").disabled = false; }
 }
@@ -476,12 +576,10 @@ function poll(jobId) {
     try {
       const j = await api(`/jobs/${jobId}`);
       $("status").textContent = STATUS[j.status] || j.status;
-      const order = ["queued", "starting", "rendering", "uploading", "done"];
-      const k = Math.max(0, order.indexOf(j.status));
-      $("bar").style.width = `${Math.round(((k + 1) / order.length) * 100)}%`;
-      $("bar").className = j.status === "done" ? "st-done" : j.status === "error" ? "st-error" : "st-work";
+      if (j.status !== "error") showBuild(j.status);
       if (j.status === "done" || j.status === "error") {
         clearInterval(S.polling); $("go").disabled = false;
+        endBuild(j.status === "done");
         if (j.status === "done" && j.downloadUrl) showResult(j.downloadUrl, S.output);
       }
     } catch {}
@@ -543,7 +641,9 @@ async function init() {
   $("basmala").onchange = changed;
   $("translation").onchange = () => { S.ayahs = null; $("ayahs").classList.add("hidden"); summary(); };
   for (const id of ["trOn", "subsOn"]) $(id).addEventListener("change", () => { S.ayahs = null; $("ayahs").classList.add("hidden"); });
-  for (const id of ["subsOn", "trOn", "stock", "myOn", "show"]) $(id).addEventListener("change", summary);
+  for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn"]) $(id).addEventListener("change", summary);
+  $("titleText").addEventListener("input", summary);
+  initAccordion();
   $("reciter").onchange = () => { $("player").pause(); $("player").classList.add("hidden"); summary(); };
   $("listen").onclick = listen;
   $("showAyahs").onclick = showAyahs;
@@ -577,7 +677,6 @@ async function init() {
     if (id && id !== currentMyStyle()) useMyStyle(id);
     await openSubSettings({ tab: "fonts", format: S.format, translationLang: () => (S.cfg.translations.find((t) => t.id === trValue())?.lang || "ru"), onClose: afterEditor });
   };
-  $("textGear").onclick = openEditor;
   $("subLink").onclick = openEditor;
   $("look").onchange = () => { S.fromStudio = false; };
   try {
