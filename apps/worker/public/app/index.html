@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&family=Playfair+Display:wght@700&family=Oswald:wght@600&family=Comfortaa:wght@700&family=Marck+Script&family=Yeseva+One&family=Cormorant+Garamond:wght@700&text=Firdaws%20Studio&display=swap" />
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./acc.css" />
 </head>
 <body>
   <main>
@@ -37,254 +38,196 @@
     </div>
 
     <div id="vCreate" class="view hidden">
-      <div class="topbar"><button class="link back" data-back>← Назад</button><b id="createTitle">🎬 Видео → Reels</b></div>
-    <section>
-      <h2>1. Стиль монтажа</h2>
-      <div id="presets" class="cards"></div>
-      <details id="describe">
-        <summary>✨ Описать стиль своими словами</summary>
-        <textarea id="describeText" rows="3" placeholder="Например: крупные красные субтитры по одному слову, спокойная музыка, без наездов"></textarea>
-        <button id="describeBtn" class="secondary">Создать стиль</button>
-      </details>
-      <details id="tune">
-        <summary>⚙️ Тонкие настройки</summary>
-        <label>Слов на экране
-          <select id="t_words"><option>1</option><option>2</option><option>3</option><option>4</option></select>
-        </label>
-        <p class="muted small">Шрифт, цвета и обводка субтитров: ⚙️ «Настройки субтитров» (шестерёнка на главной или кнопка в «3. Эффекты» → «💬 Субтитры»).</p>
-        <label>Наезды камеры
-          <select id="t_zoom"><option value="none">Без наездов</option><option value="punch">Резкие</option><option value="push">Плавные</option></select>
-        </label>
-        <label>Музыка
-          <select id="t_music"><option value="none">Без музыки</option><option value="lofi-01">Lo-fi</option><option value="upbeat-01">Бодрая</option><option value="cinematic-01">Кино</option><option value="corporate-01">Деловая</option></select>
-        </label>
-        <label>Громкость музыки <input id="t_mvol" type="range" min="-40" max="-14" /></label>
-        <details>
-          <summary>JSON для опытных</summary>
-          <textarea id="t_json" rows="10" spellcheck="false"></textarea>
-          <button id="jsonApply" class="secondary">Применить JSON</button>
-        </details>
-        <label>Название стиля <input id="t_name" type="text" maxlength="60" /></label>
-        <button id="saveStyle" class="secondary">💾 Сохранить как мой стиль</button>
-      </details>
-    </section>
+      <header class="btop">
+        <button class="bback" type="button" data-back aria-label="Назад">‹</button>
+        <div class="btt"><div class="btitle" id="createTitle">Видео → Reels</div><div class="bsub">Настроили один раз, дальше только загружаете видео.</div></div>
+      </header>
 
-    <section>
-      <h2>2. Видео</h2>
-      <label class="file">
-        <input id="file" type="file" accept="video/*" />
-        <span id="fileLabel">📁 Выбрать видео</span>
-      </label>
-      <label>Название ролика <small class="muted">(видно только вам, в «Моих проектах»)</small> <input id="vname" type="text" maxlength="60" placeholder="Например: Отзыв клиента" /></label>
-      <div class="flabel">Формат кадра</div>
-      <div id="formats" class="formats">
-        <button type="button" data-f="9:16"><i style="width:14px;height:25px"></i><b>9:16</b><span>Reels, Shorts, TikTok</span></button>
-        <button type="button" data-f="4:5"><i style="width:18px;height:23px"></i><b>4:5</b><span>Лента Instagram</span></button>
-        <button type="button" data-f="3:4"><i style="width:18px;height:24px"></i><b>3:4</b><span>Instagram, VK</span></button>
-        <button type="button" data-f="1:1"><i style="width:22px;height:22px"></i><b>1:1</b><span>Квадрат</span></button>
-        <button type="button" data-f="16:9"><i style="width:30px;height:17px"></i><b>16:9</b><span>YouTube</span></button>
-      </div>
-      <p class="muted small">Видео обрезается по центру, чтобы заполнить кадр. Готовый ролик: MP4 (H.264), 30 кадров/с, сжат под соцсети без заметной потери качества. HDR с iPhone переводится в обычные цвета.</p>
-      <label>Заголовок в начале (необязательно) <input id="title" type="text" maxlength="80" /></label>
-      <button type="button" id="logoLink" class="subset-link"><span>🖼 Мой логотип<small class="logoName">…</small></span><span>›</span></button>
-    </section>
+      <!-- Шаги сложены гармошкой, как в ветке Коран: на сложенном шаге видно, что в нём выбрано.
+           Нить слева во время сборки заполняется сверху вниз. Выбор на странице запоминается (ui_prefs). -->
+      <div class="acc" id="vAcc">
+        <section class="step open" data-step="file">
+          <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+          <div class="acc-h" role="button" tabindex="0" aria-expanded="true"><span class="n"></span><span class="ht"><b>Видео</b><span class="sum" id="sumFile"></span></span><span class="chev" aria-hidden="true"></span></div>
+          <div class="acc-b"><div><div class="acc-in">
+            <label class="file">
+              <input id="file" type="file" accept="video/*" />
+              <span id="fileLabel">📁 Выбрать видео</span>
+            </label>
+            <label>На каком языке говорите
+              <select id="speechLang"><option value="ru">Русский</option><option value="ar">Арабский</option><option value="en">Английский</option><option value="auto">Определить сам</option></select>
+            </label>
+          </div></div></div>
+        </section>
 
-    <section>
-      <h2>3. Эффекты</h2>
-      <p class="muted">Стиль сразу включает подходящие эффекты. Любой можно выключить или настроить.</p>
+        <section class="step" data-step="style">
+          <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+          <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Стиль монтажа</b><span class="sum" id="sumStyle"></span></span><span class="chev" aria-hidden="true"></span></div>
+          <div class="acc-b"><div><div class="acc-in">
+            <div id="presets" class="cards"></div>
+            <p class="muted">Набор сам включает подходящие эффекты в шагах ниже. Любой можно поменять.</p>
+            <button type="button" class="secondary" id="describeOpen">✨ Описать стиль своими словами</button>
+            <div class="reveal" id="describeBox"><div>
+              <textarea id="describeText" rows="3" placeholder="Например: спокойный темп, тёплый цвет, без наездов, тихая музыка"></textarea>
+              <button id="describeBtn" class="secondary" type="button">Создать стиль</button>
+            </div></div>
+            <button type="button" class="secondary" id="saveOpen">💾 Сохранить настройки как мой набор</button>
+            <div class="reveal" id="saveBox"><div>
+              <input id="t_name" type="text" maxlength="60" placeholder="Название набора" />
+              <button id="saveStyle" class="secondary" type="button">Сохранить</button>
+            </div></div>
+          </div></div></div>
+        </section>
 
-      <div class="fx">
-        <label class="fxhead"><span>💬 Субтитры</span><input id="subsOn" type="checkbox" class="switch" /></label>
-        <p class="muted">Текст речи в кадре. Можно выключить и оставить только моушн-графику, эмодзи и музыку.</p>
-        <div class="opts hidden" data-for="subsOn">
-          <label>Где субтитры
-            <select id="subPlace">
-              <option value="0.22">Вверху</option>
-              <option value="0.5">По центру</option>
-              <option value="0.72">Ниже центра</option>
-              <option value="0.86">Внизу</option>
-              <option value="custom">Своё место</option>
-            </select>
-          </label>
-          <label>Точнее: выше ← → ниже <input id="subPos" type="range" min="0.1" max="0.95" step="0.01" /></label>
-          <p class="muted">Если моушн-карточка закрывает субтитры, сдвиньте их в другую часть кадра.</p>
-          <label id="trPlaceBox" class="hidden">Где перевод
-            <select id="trPlace"></select>
-          </label>
-          <button type="button" id="subLink" class="subset-link"><span>⚙️ Шрифты и вид субтитров<small id="subName">YouTube</small></span><span>›</span></button>
-          <label class="hidden">Стиль субтитров <select id="subMy"></select></label>
-        </div>
-      </div>
+        <section class="step" data-step="text">
+          <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+          <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Текст на экране</b><span class="sum" id="sumText"></span></span><span class="chev" aria-hidden="true"></span></div>
+          <div class="acc-b"><div><div class="acc-in">
+            <label class="q"><span class="qt"><b>💬 Субтитры</b><small>Текст речи в кадре</small></span><input id="subsOn" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="subsOn"><div>
+              <label>Слов на экране
+                <select id="t_words"><option value="1">По одному</option><option value="2">По два</option><option value="3">По три</option><option value="4">По четыре</option></select>
+              </label>
+              <button type="button" id="subLink" class="subset-link"><span>Шрифты и вид субтитров<small id="subName">…</small></span><span>›</span></button>
+              <label class="hidden">Стиль субтитров <select id="subMy"></select></label>
+            </div></div>
+            <label class="q"><span class="qt"><b>🌐 Перевод</b><small>Вторая строка под субтитрами</small></span><input id="translate" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="translate"><div>
+              <label>Перевести на
+                <select id="translateTo"><option value="auto">Как обычно: русский → арабский, остальные → русский</option><option value="ru">Русский</option><option value="ar">Арабский</option><option value="en">Английский</option></select>
+              </label>
+              <label class="q sm" id="dubBox"><span class="qt"><b>Озвучить перевод голосом</b><small id="dubName">Голос выбирается в «Настройки → Голос перевода»</small></span><input id="dub" type="checkbox" class="switch" /></label>
+            </div></div>
+            <label class="q"><span class="qt"><b>🔤 Заголовок</b><small>Надпись в начале ролика</small></span><input id="titleOn" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="titleOn"><div>
+              <input id="title" type="text" maxlength="80" placeholder="Текст заголовка" />
+            </div></div>
+            <label class="q"><span class="qt"><b>😀 Эмодзи</b><small>Над ключевыми словами</small></span><input id="emoji" type="checkbox" class="switch" /></label>
+          </div></div></div>
+        </section>
 
-      <div class="fx">
-        <label class="fxhead"><span>✂️ Вырезать паузы</span><input id="cutOn" type="checkbox" class="switch" /></label>
-        <p class="muted">Убирает места, где никто не говорит: начало, конец и паузы между фразами.</p>
-        <div class="opts hidden" data-for="cutOn">
-          <label>Насколько резать
-            <select id="cutLevel">
-              <option value="soft">Мягко: только паузы дольше секунды</option>
-              <option value="mid">Обычно: паузы дольше полсекунды</option>
-              <option value="hard">Сильно: почти без пауз, динамично</option>
-              <option value="custom">Своё</option>
-            </select>
-          </label>
-          <div class="row">
-            <label>Резать паузы длиннее, сек <input id="cutMin" type="number" min="0.15" max="3" step="0.05" /></label>
-            <label>Запас у слов, сек <input id="cutPad" type="number" min="0" max="0.5" step="0.02" /></label>
-          </div>
-          <label>Как искать паузы
-            <select id="cutMethod">
-              <option value="words">По словам (улица, шум, ветер)</option>
-              <option value="volume">По тишине (тихая комната)</option>
-            </select>
-          </label>
-          <label id="cutDbBox" class="hidden">Что считать тишиной (левее = только полная тишина) <input id="cutDb" type="range" min="-60" max="-20" step="1" /></label>
-          <p class="muted">Запас у слов: сколько оставить до и после речи, чтобы не срезать начало и конец слова. Куски без речи тоже вырезаются, поэтому если в ролике важна картинка без слов, выберите «Мягко» или выключите.</p>
-        </div>
-      </div>
+        <section class="step" data-step="pic">
+          <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+          <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Картинка</b><span class="sum" id="sumPic"></span></span><span class="chev" aria-hidden="true"></span></div>
+          <div class="acc-b"><div><div class="acc-in">
+            <label class="q"><span class="qt"><b>✨ Улучшить лицо</b><small>Гладкая кожа и немного света</small></span><input id="face" type="checkbox" class="switch" /></label>
+            <label class="q"><span class="qt"><b>💡 Выровнять свет</b><small>Тёмное видео станет светлее</small></span><input id="autoLight" type="checkbox" class="switch" /></label>
+            <label class="q"><span class="qt"><b>🎨 Цветокоррекция</b><small>Фильтр на всё видео</small></span><input id="onColor" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="onColor"><div>
+              <select id="lookColor" aria-label="Фильтр">
+                <option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema">Кино</option>
+                <option value="vivid">Яркий</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option>
+              </select>
+            </div></div>
+            <label class="q"><span class="qt"><b>🖼 Фон за человеком</b><small>Размыть или закрасить, когда в кадре человек</small></span><input id="onBg" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="onBg"><div>
+              <div class="row2">
+                <label>Что сделать <select id="background"><option value="blur">Размыть</option><option value="color">Один цвет</option></select></label>
+                <label id="bgColorBox" class="hidden">Цвет <input id="bgColor" type="color" value="#1E1E1E" /></label>
+              </div>
+            </div></div>
+            <label class="q"><span class="qt"><b>🔍 Наезды камеры</b><small>Камера время от времени приближает кадр</small></span><input id="onZoom" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="onZoom"><div>
+              <select id="t_zoom" aria-label="Наезды"><option value="push">Плавные</option><option value="punch">Резкие</option></select>
+            </div></div>
+            <label class="q"><span class="qt"><b>🔀 Переходы</b><small>На склейках</small></span><input id="onTrans" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="onTrans"><div>
+              <select id="transitions" aria-label="Переход"><option value="zoom">Короткий наезд</option><option value="flash">Вспышка</option></select>
+            </div></div>
+            <label class="q hidden" id="brollFx"><span class="qt"><b>🎞 Вставки по смыслу</b><small>1–4 коротких стоковых видео о том, что вы говорите</small></span><input id="broll" type="checkbox" class="switch" /></label>
+            <label class="q"><span class="qt"><b>📊 Моушн-графика</b><small>Анимированные заголовки, цифры и графики. Монтаж дольше на минуту</small></span><input id="motion" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="motion"><div>
+              <label>Сколько графики
+                <select id="mDensity"><option value="min">Минимум: только главное</option><option value="mid" selected>Средне: каждые 5–7 секунд</option><option value="max">Максимум: динамично</option></select>
+              </label>
+              <label>Тезисы и цифры, необязательно
+                <textarea id="mBrief" rows="3" maxlength="2000" placeholder="Например: продажи выросли на 150%, три шага: найти боль, показать решение, дать простой шаг"></textarea>
+              </label>
+              <button type="button" id="motionLink" class="subset-link"><span>Цвета графики<small id="motionName">…</small></span><span>›</span></button>
+            </div></div>
+          </div></div></div>
+        </section>
 
-      <div class="fx">
-        <label class="fxhead"><span>✨ Улучшить лицо</span><input id="face" type="checkbox" class="switch" /></label>
-        <p class="muted">Мягко сглаживает кожу и добавляет немного света.</p>
-      </div>
+        <section class="step" data-step="sound">
+          <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+          <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Звук</b><span class="sum" id="sumSound"></span></span><span class="chev" aria-hidden="true"></span></div>
+          <div class="acc-b"><div><div class="acc-in">
+            <label class="q"><span class="qt"><b>✂️ Вырезать паузы</b><small>Убирает тишину в начале, в конце и между фразами</small></span><input id="cutOn" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="cutOn"><div>
+              <select id="cutLevel" aria-label="Насколько резать">
+                <option value="soft">Мягко: только паузы дольше секунды</option>
+                <option value="mid">Обычно: паузы дольше полсекунды</option>
+                <option value="hard">Сильно: почти без пауз</option>
+                <option value="custom">Своё</option>
+              </select>
+              <div class="reveal" data-for="cutLevel" data-is="custom"><div>
+                <div class="row2">
+                  <label>Паузы длиннее, сек <input id="cutMin" type="number" min="0.15" max="3" step="0.05" /></label>
+                  <label>Запас у слов, сек <input id="cutPad" type="number" min="0" max="0.5" step="0.02" /></label>
+                </div>
+                <label>Как искать паузы
+                  <select id="cutMethod">
+                    <option value="words">По словам (улица, шум, ветер)</option>
+                    <option value="volume">По тишине (тихая комната)</option>
+                  </select>
+                </label>
+                <label id="cutDbBox" class="hidden">Что считать тишиной (левее = только полная тишина) <input id="cutDb" type="range" min="-60" max="-20" step="1" /></label>
+              </div></div>
+            </div></div>
+            <label class="q"><span class="qt"><b>🎙 Чистый голос</b><small>Без гула, шипения и фонового шума</small></span><input id="cleanVoice" type="checkbox" class="switch" /></label>
+            <label class="q"><span class="qt"><b>🎵 Музыка</b><small>Сама становится тише под голосом</small></span><input id="useMusic" type="checkbox" class="switch" /></label>
+            <div class="reveal" id="musicBox" data-for="useMusic"><div>
+              <label>Трек из вашей подборки
+                <select id="myTrack"></select>
+              </label>
+              <p id="musicEmpty" class="muted hidden">В подборке пока нет треков. Загрузите свой, он сохранится и будет в этом списке.</p>
+              <label class="file small">
+                <input id="music" type="file" />
+                <span id="musicLabel">＋ Загрузить новый трек (MP3, M4A, WAV)</span>
+              </label>
+              <audio id="musicPlayer" class="hidden" controls preload="metadata"></audio>
+              <div class="row2">
+                <label>Начало, сек <input id="mStart" type="number" min="0" max="1200" step="0.5" value="0" /></label>
+                <label>Конец, сек <input id="mEnd" type="number" min="0" max="1200" step="0.5" value="0" /></label>
+              </div>
+              <div class="row2">
+                <button id="mSetStart" class="secondary" type="button">⏮ Начало отсюда</button>
+                <button id="mSetEnd" class="secondary" type="button">⏭ Конец здесь</button>
+              </div>
+              <p class="muted">Поставьте трек на паузу в нужном месте и нажмите кнопку. Конец 0 значит до конца трека по кругу.</p>
+              <label>Громкость музыки <input id="t_mvol" type="range" min="-40" max="-14" /></label>
+              <button id="mDelete" class="secondary danger hidden" type="button">🗑 Убрать этот трек из подборки</button>
+            </div></div>
+            <label class="q"><span class="qt"><b>🔊 Звуковые эффекты</b><small>«Вжух» на переходах, щелчок у эмодзи</small></span><input id="sfx" type="checkbox" class="switch" /></label>
+          </div></div></div>
+        </section>
 
-      <div class="fx">
-        <label class="fxhead"><span>🖼 Фон за человеком <small class="beta">проба</small></span><input id="onBg" type="checkbox" class="switch" /></label>
-        <div class="opts hidden" data-for="onBg">
-          <label>Что сделать с фоном
-            <select id="background"><option value="blur">Размыть</option><option value="color">Один цвет</option></select>
-          </label>
-          <label id="bgColorBox" class="hidden">Цвет фона <input id="bgColor" type="color" value="#1E1E1E" /></label>
-          <p class="muted">Работает, когда в кадре человек. Предметы в руках иногда уходят в фон.</p>
-        </div>
-      </div>
-
-      <div class="fx">
-        <label class="fxhead"><span>🎨 Цветокоррекция</span><input id="onColor" type="checkbox" class="switch" /></label>
-        <div class="opts hidden" data-for="onColor">
-          <label>Фильтр
-            <select id="lookColor">
-              <option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema">Кино</option>
-              <option value="vivid">Яркий</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option>
-            </select>
-          </label>
-        </div>
-      </div>
-
-      <div class="fx">
-        <label class="fxhead"><span>💡 Выровнять свет</span><input id="autoLight" type="checkbox" class="switch" /></label>
-        <p class="muted">Делает тёмное видео светлее и выравнивает контраст.</p>
-      </div>
-
-      <div class="fx">
-        <label class="fxhead"><span>🔀 Переходы на склейках</span><input id="onTrans" type="checkbox" class="switch" /></label>
-        <div class="opts hidden" data-for="onTrans">
-          <label>Какой переход
-            <select id="transitions"><option value="zoom">Короткий наезд</option><option value="flash">Вспышка</option></select>
-          </label>
-        </div>
-      </div>
-
-      <div class="fx">
-        <label class="fxhead"><span>🌐 Перевод субтитров</span><input id="translate" type="checkbox" class="switch" /></label>
-        <p class="muted">Под субтитрами появляется вторая строка с переводом.</p>
-        <label>На каком языке вы говорите
-          <select id="speechLang"><option value="ru">Русский</option><option value="ar">Арабский</option><option value="en">Английский</option><option value="auto">Определить сам</option></select>
-        </label>
-        <div class="opts hidden" data-for="translate">
-          <label>Перевести на
-            <select id="translateTo"><option value="auto">Как обычно: русский → арабский, арабский и английский → русский</option><option value="ru">Русский</option><option value="ar">Арабский</option><option value="en">Английский</option></select>
-          </label>
-          <label id="voiceBox" class="hidden">🎙 Озвучить перевод голосом <small class="beta">проба</small>
-            <select id="voice"><option value="none">Нет, только субтитры</option><option value="onyx">Мужской, низкий</option><option value="echo">Мужской, спокойный</option><option value="fable">Мужской, живой</option><option value="nova">Женский, бодрый</option><option value="coral">Женский, тёплый</option><option value="shimmer">Женский, мягкий</option></select>
-          </label>
-          <p id="voiceHint" class="muted hidden">Ваш голос останется тихим фоном, поверх звучит перевод.</p>
-        </div>
-      </div>
-
-      <div class="fx">
-        <label class="fxhead"><span>🔁 Зациклить ролик</span><input id="loop" type="checkbox" class="switch" /></label>
-        <p class="muted">Конец плавно переходит в первый кадр, поэтому в Reels, Shorts и TikTok повтор не заметен.</p>
-      </div>
-
-      <div class="fx">
-        <label class="fxhead"><span>📊 Моушн-графика <small class="beta">проба</small></span><input id="motion" type="checkbox" class="switch" /></label>
-        <p class="muted">ИИ находит ключевые моменты речи и добавляет анимированные заголовки, цифры, графики, списки и сравнения «до / после».</p>
-        <div class="opts hidden" data-for="motion">
-          <label>Сколько графики
-            <select id="mDensity"><option value="min">Минимум: только главные акценты</option><option value="mid" selected>Средне: примерно каждые 5–7 секунд</option><option value="max">Максимум: динамичный сторителлинг</option></select>
-          </label>
-          <label>Готовые цвета
-            <select id="mPalette"><option value="">Свои цвета</option></select>
-          </label>
-          <div class="row">
-            <label>Основной <input id="mPrimary" type="color" value="#6c4dff" /></label>
-            <label>Акцент <input id="mAccent" type="color" value="#ffd23f" /></label>
-            <label>Фон <input id="mBg" type="color" value="#101018" /></label>
-          </div>
-          <label>Тезисы и цифры <small class="muted">(необязательно)</small>
-            <textarea id="mBrief" rows="3" maxlength="2000" placeholder="Вставьте пост, тезисы или цифры, которые нужно показать. Например: продажи выросли на 150%, 3 шага: найти боль, показать решение, дать простой шаг"></textarea>
-          </label>
-          <p class="muted">Монтаж станет дольше примерно на минуту. После готового ролика в боте появятся кнопки «Изменить цвета», «Поправить текст в графике» и «Больше динамики».</p>
-        </div>
+        <section class="step" data-step="reel">
+          <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+          <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Ролик</b><span class="sum" id="sumReel"></span></span><span class="chev" aria-hidden="true"></span></div>
+          <div class="acc-b"><div><div class="acc-in">
+            <div id="formats" class="formats">
+              <button type="button" data-f="9:16"><i style="width:14px;height:25px"></i><b>9:16</b><span>Reels</span></button>
+              <button type="button" data-f="4:5"><i style="width:18px;height:23px"></i><b>4:5</b><span>Лента</span></button>
+              <button type="button" data-f="3:4"><i style="width:18px;height:24px"></i><b>3:4</b><span>VK</span></button>
+              <button type="button" data-f="1:1"><i style="width:22px;height:22px"></i><b>1:1</b><span>Квадрат</span></button>
+              <button type="button" data-f="16:9"><i style="width:30px;height:17px"></i><b>16:9</b><span>YouTube</span></button>
+            </div>
+            <p class="muted">Видео обрезается по центру под выбранный кадр.</p>
+            <label class="q"><span class="qt"><b>🔁 Зациклить</b><small>Конец плавно переходит в начало, повтор не заметен</small></span><input id="loop" type="checkbox" class="switch" /></label>
+            <button type="button" id="logoLink" class="subset-link"><span>🖼 Мой логотип<small class="logoName">…</small></span><span>›</span></button>
+            <label>Название в «Мои проекты» <input id="vname" type="text" maxlength="60" placeholder="Например: Отзыв клиента" /></label>
+          </div></div></div>
+        </section>
       </div>
 
-      <div class="fx">
-        <label class="fxhead"><span>😀 Эмодзи к словам <small class="beta">проба</small></span><input id="emoji" type="checkbox" class="switch" /></label>
-        <p class="muted">ИИ находит ключевые слова и ставит над субтитрами подходящий эмодзи.</p>
-      </div>
-
-      <div class="fx">
-        <label class="fxhead"><span>🔊 Звуковые эффекты <small class="beta">проба</small></span><input id="sfx" type="checkbox" class="switch" /></label>
-        <p class="muted">«Вжух» на переходах и щелчок, когда появляется эмодзи.</p>
-      </div>
-
-      <div class="fx hidden" id="brollFx">
-        <label class="fxhead"><span>🎞 Вставки видео по смыслу <small class="beta">проба</small></span><input id="broll" type="checkbox" class="switch" /></label>
-        <p class="muted">ИИ находит 1–4 места, где можно показать то, о чём вы говорите, и вставляет короткое стоковое видео.</p>
-        <div class="opts hidden" data-for="broll">
-          <label id="brollSourceBox" class="hidden">Откуда брать видео
-            <select id="brollSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
-          </label>
-        </div>
-      </div>
-
-      <div class="fx">
-        <label class="fxhead"><span>🎙 Улучшить звук голоса</span><input id="cleanVoice" type="checkbox" class="switch" /></label>
-        <p class="muted">Убирает гул, шипение и фоновый шум.</p>
-      </div>
-
-      <div class="fx">
-        <label class="fxhead"><span>🎵 Фоновая музыка</span><input id="useMusic" type="checkbox" class="switch" /></label>
-        <div id="musicBox" class="opts hidden" data-for="useMusic">
-          <label>Трек из вашей подборки
-            <select id="myTrack"></select>
-          </label>
-          <p id="musicEmpty" class="muted hidden">В подборке пока нет треков. Загрузите свой, он сохранится и в следующий раз будет в этом списке.</p>
-          <label class="file small">
-            <input id="music" type="file" />
-            <span id="musicLabel">＋ Загрузить новый трек (MP3, M4A, WAV)</span>
-          </label>
-          <audio id="musicPlayer" class="hidden" controls preload="metadata"></audio>
-          <div class="row">
-            <label>Начало, сек <input id="mStart" type="number" min="0" max="1200" step="0.5" value="0" /></label>
-            <label>Конец, сек <input id="mEnd" type="number" min="0" max="1200" step="0.5" value="0" /></label>
-          </div>
-          <div class="row">
-            <button id="mSetStart" class="secondary" type="button">⏮ Начало отсюда</button>
-            <button id="mSetEnd" class="secondary" type="button">⏭ Конец здесь</button>
-          </div>
-          <p class="muted">Включите трек, поставьте на паузу в нужном месте и нажмите кнопку. Конец 0 значит до конца трека по кругу. Под голосом музыка сама становится тише. Отрезок запоминается для каждого трека.</p>
-          <button id="mDelete" class="secondary danger hidden" type="button">🗑 Убрать этот трек из подборки</button>
-        </div>
-      </div>
-    </section>
-
-    <section>
-      <button id="go" class="primary">🎬 Собрать ролик</button>
-      <div id="progress" class="hidden"><div class="bar"><div id="bar"></div></div><div id="status" class="muted"></div></div>
-      <a id="download" class="primary hidden" target="_blank">⬇️ Скачать ролик</a>
-    </section>
+      <!-- Всегда на виду: что будет сделано и кнопка -->
+      <section class="bfoot">
+        <div class="bdone"><div class="bdone-h">Что будет сделано</div><div id="vSummary" class="bchips"></div></div>
+        <button id="go" class="primary bgo" type="button">Собрать ролик</button>
+        <div id="progress" class="hidden"><div class="bar"><div id="bar"></div></div><div id="status" class="muted"></div></div>
+        <a id="download" class="primary hidden" target="_blank">⬇️ Скачать ролик</a>
+      </section>
     </div>
 
     <div id="vProjects" class="view hidden">
@@ -305,10 +248,12 @@
         <button type="button" class="setitem" id="setFonts"><span class="si-ic">Aa</span><span class="si-t"><b>Шрифты и субтитры</b><small id="setFontsName">Вид, место, анимация, мои стили</small></span><span class="si-go">›</span></button>
         <button type="button" class="setitem" id="setVoice"><span class="si-ic">🎙</span><span class="si-t"><b>Голос</b><small id="setVoiceName">Голос, скорость, паузы, фраза для прослушивания</small></span><span class="si-go">›</span></button>
         <button type="button" class="setitem" id="setLogo"><span class="si-ic">🖼</span><span class="si-t"><b>Логотип</b><small class="logoName">Загрузить, включить или выключить</small></span><span class="si-go">›</span></button>
-        <button type="button" class="setitem soon" id="setMotion"><span class="si-ic">✦</span><span class="si-t"><b>Моушн-дизайн</b><small>Скоро</small></span><span class="si-go">›</span></button>
+        <button type="button" class="setitem" id="setDub"><span class="si-ic">🌐</span><span class="si-t"><b>Голос перевода</b><small id="setDubName">Кто озвучивает перевод видео</small></span><span class="si-go">›</span></button>
+        <button type="button" class="setitem" id="setMotion"><span class="si-ic">✦</span><span class="si-t"><b>Моушн-дизайн</b><small id="setMotionName">Цвета графики</small></span><span class="si-go">›</span></button>
+        <button type="button" class="setitem" id="setStock"><span class="si-ic">🏞</span><span class="si-t"><b>Стоки</b><small id="setStockName">Откуда брать кадры</small></span><span class="si-go">›</span></button>
       </div>
       <div class="rowhead"><h2>🎵 Моя музыка</h2><span id="libCount" class="muted"></span></div>
-      <p class="muted">Музыка выбирается в «Фоновой музыке» при сборке.</p>
+      <p class="muted">Музыка выбирается в шаге «Звук» при сборке.</p>
       <label class="file small">
         <input id="libFile" type="file" />
         <span>＋ Загрузить трек (MP3, M4A, WAV)</span>
