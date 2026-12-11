@@ -55,27 +55,22 @@
                между тем, что на экране, и голосом перевода. Перевод всегда Эльмира Кулиева, списка переводчиков нет. -->
           <div id="screenPart">
             <div class="tx-cap">На экране</div>
-            <label class="q"><span class="qt"><b>Аят на арабском</b></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
-            <label class="q"><span class="qt"><b>Перевод смыслов</b></span><input id="trOn" type="checkbox" class="switch" checked /></label>
+            <label class="q"><span class="qt"><b>Аят на арабском</b><small>Текст под голос чтеца</small></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
+            <label class="q"><span class="qt"><b>Перевод смыслов</b><small>Русские субтитры под аятом, Э. Кулиев</small></span><input id="trOn" type="checkbox" class="switch" checked /></label>
             <!-- Основа (аят и перевод) — тумблеры; то, что работает над основой, — галочки (решение Mi 2026-12-11). -->
             <div class="reveal" data-for="anyText"><div>
               <label class="tx-ck"><input id="splitOn" type="checkbox" /><i aria-hidden="true"></i><span>Разбить на предложения</span></label>
               <select id="show" class="hidden" aria-hidden="true" tabindex="-1"><option value="ayah" selected>Целиком</option><option value="parts">Частями</option></select>
-              <!-- Место текста задаётся в редакторе (просьба владельца 2026-12-11): здесь только стиль и шестерёнка. -->
-              <div class="tx-row qlook">
-                <label for="look" class="tx-l">Стиль текста</label>
-                <span class="tx-pick"><select id="look"></select></span>
-                <button type="button" id="subLink" class="qgear2" title="Шрифты и вид текста" aria-label="Шрифты и вид текста"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg></button>
-              </div>
             </div></div>
-            <!-- Слой поверх всего ролика: аят, перевод и тафсир. -->
-            <label class="q"><span class="qt"><b>Название суры и аята</b></span><input id="labelOn" type="checkbox" class="switch" /></label>
+            <!-- «Название суры и аята» убрано со страницы (решение Mi 2026-12-11): название ролика теперь задаёт
+                 «Заголовок» в шаге «Ролик». Скрытая галочка всегда выключена, сервер слой по-прежнему умеет. -->
+            <input id="labelOn" type="checkbox" class="hidden" aria-hidden="true" tabindex="-1" />
           </div>
           <button type="button" id="showAyahs" class="tx-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10.2 5 7.6 4.5 4 4.8v13c3.6-.3 6.2.2 8 1.7 1.8-1.5 4.4-2 8-1.7v-13c-3.6-.3-6.2.2-8 1.7zM12 6.5v13"/></svg><span>Текст аятов</span></button>
           <div id="ayahs" class="qfold hidden"><div><div id="ayahsIn" class="qayahs"></div></div></div>
           <div id="screenPart2" class="tx-line" aria-hidden="true"></div>
           <div class="tx-cap">Голос перевода</div>
-          <label class="q"><span class="qt"><b>Читать перевод после аята</b></span><input id="readOn" type="checkbox" class="switch" /></label>
+          <label class="q"><span class="qt"><b>Читать перевод после аята</b><small>Голосом диктора, когда чтец закончит</small></span><input id="readOn" type="checkbox" class="switch" /></label>
           <div class="reveal" data-for="readOn"><div>
             <label class="tx-ck"><input id="trText" type="checkbox" checked /><i aria-hidden="true"></i><span>Текст перевода на экране</span></label>
           </div></div>
@@ -84,6 +79,14 @@
           <div id="trNote" class="listen-note"></div>
           <audio id="trAudio" preload="auto"></audio>
           <select id="translation" class="hidden" aria-hidden="true" tabindex="-1"></select>
+          <div class="reveal" data-for="anyText"><div>
+            <!-- «Стиль текста» в самом низу шага (решение Mi 2026-12-11): вид и место текста настраиваются в редакторе (шестерёнка). -->
+            <div class="tx-row qlook">
+              <label for="look" class="tx-l tx-lw">Стиль текста<small>Шрифт, цвет и место в редакторе</small></label>
+              <span class="tx-pick"><select id="look"></select></span>
+              <button type="button" id="subLink" class="qgear2" title="Шрифты и вид текста" aria-label="Шрифты и вид текста"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg></button>
+            </div>
+          </div></div>
         </div></div></div>
       </section>
 

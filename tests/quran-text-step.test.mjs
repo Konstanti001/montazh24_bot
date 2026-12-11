@@ -30,10 +30,18 @@ test("аят по умолчанию целиком; галочка «Разби
   assert.equal(step.includes('id="showSeg"'), false);
 });
 
-test("перевод голосом по умолчанию выключен, внутри галочка текста; название суры и аята выключено", () => {
+test("перевод голосом по умолчанию выключен, внутри галочка текста; тумблера «Название суры и аята» на странице нет", () => {
   assert.match(step, /<input id="readOn" type="checkbox" class="switch" \/>/);
   assert.match(step, /data-for="readOn"[\s\S]*<input id="trText" type="checkbox" checked \/>/);
-  assert.match(step, /<input id="labelOn" type="checkbox" class="switch" \/>/);
+  assert.match(step, /<input id="labelOn" type="checkbox" class="hidden"/);
+  assert.equal(step.includes("Название суры и аята</b>"), false);
+});
+
+test("«Стиль текста» стоит в самом низу шага, у строк серые пояснения", () => {
+  const look = step.indexOf('id="look"');
+  for (const id of ["trListen", "readVoiceLink", "readOn", "subsOn", "trOn"]) assert.ok(step.indexOf(`id="${id}"`) < look, id);
+  assert.match(step, /<b>Аят на арабском<\/b><small>/);
+  assert.match(step, /<b>Читать перевод после аята<\/b><small>/);
 });
 
 test("код не обращается к элементам, которых нет в разметке шага", () => {
