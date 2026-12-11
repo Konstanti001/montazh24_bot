@@ -2,13 +2,17 @@ import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, splitAyah,
-  SHOT_TRANSITIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS,
-  type Brandbook, type QuranAyah, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
+  SHOT_TRANSITIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
+  type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
-import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirOwnKey, tafsirPlan, qfCheck, qfConfigured, QuranError, quranEnabled } from "../lib/quran.ts";
+import {
+  countAyahs, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
+  qfCheck, qfConfigured, QuranError, quranEnabled, type TafsirPiece,
+} from "../lib/quran.ts";
+import { addTrace, draftProject, findProject, numberProject, projectNo, updateState, type ProjectRef } from "../lib/drafts.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
@@ -39,11 +43,40 @@ async function readPrefs(env: Env, userId: number) {
   try { return parseQuranPrefs(row?.quran_prefs ? JSON.parse(row.quran_prefs) : null); } catch { return {}; }
 }
 
+/**
+ * The project the page works in: the one asked for (`?project=`, from «Мои проекты»), or the section's draft.
+ * A new draft starts with the user's last choice; an old project without a saved choice takes it from its last version.
+ */
+async function pageProject(env: Env, userId: number, asked: string | undefined): Promise<ProjectRef> {
+  const p = asked ? await findProject(env, userId, "quran", asked) : null;
+  if (p) {
+    if (!p.state.prefs) p.state.prefs = await prefsFromLastJob(env, p.id);
+    return p;
+  }
+  const d = await draftProject(env, userId, "quran", "Коран");
+  if (!d.state.prefs) d.state.prefs = await readPrefs(env, userId);
+  return d;
+}
+
+/** The choice of a project built before projects kept it: what its last version was made with. */
+async function prefsFromLastJob(env: Env, projectId: string) {
+  const j = await env.DB.prepare(`SELECT text_spec FROM jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1`).bind(projectId).first<{ text_spec: string | null }>();
+  try {
+    const q = (JSON.parse(j?.text_spec ?? "null") as { quran?: { ranges?: unknown; reciter?: unknown; translation?: unknown; basmala?: unknown; show?: unknown; read?: unknown } } | null)?.quran;
+    if (!q) return undefined;
+    return parseQuranPrefs({ rows: q.ranges, reciter: q.reciter, translation: q.translation, basmala: q.basmala, show: q.show, read: q.read });
+  } catch { return undefined; }
+}
+
+const projectOut = (p: ProjectRef) => ({ id: p.id, no: projectNo(p.num), title: p.title, built: p.built, heard: p.state.heard ?? [], voices: p.state.voices ?? [] });
+
 quran.get("/config", async (c) => {
   const user = c.get("user");
   const looks = await listMyLooks(c.env, user.id);
+  const project = await pageProject(c.env, user.id, c.req.query("project") || undefined);
   return c.json({
-    prefs: await readPrefs(c.env, user.id),
+    prefs: parseQuranPrefs(project.state.prefs),
+    project: projectOut(project),
     surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
     reciters: Object.entries(QURAN_RECITERS).map(([id, title]) => ({ id, title, ...(EVERYAYAH_FOLDERS[id] ? { folder: EVERYAYAH_FOLDERS[id] } : {}) })),
     translations: Object.entries(QURAN_TRANSLATIONS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
@@ -62,11 +95,47 @@ quran.get("/config", async (c) => {
   });
 });
 
-/** The page saves what the user chose (not the title), so it opens the same way the next time. */
+/**
+ * The page saves what the user chose (not the title): in the project it works in (`?project=`), and as the user's
+ * last choice, which a new project starts with.
+ */
 quran.put("/prefs", async (c) => {
+  const user = c.get("user");
   const prefs = parseQuranPrefs(await c.req.json().catch(() => null));
-  await c.env.DB.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).bind(JSON.stringify(prefs), c.get("user").id).run();
+  await c.env.DB.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).bind(JSON.stringify(prefs), user.id).run();
+  const pid = c.req.query("project");
+  if (pid) await updateState(c.env, user.id, "quran", pid, (s) => ({ ...s, prefs }));
   return c.json({ ok: true, prefs });
+});
+
+/** A trace in the project: a reciter or a narrator voice the user listened to (shown as listened next time). */
+quran.post("/trail", async (c) => {
+  const b = await c.req.json<{ projectId?: unknown; reciter?: unknown; voice?: unknown }>().catch(() => ({} as never));
+  if (typeof b.projectId !== "string") return c.json({ error: "bad_request" }, 400);
+  const reciter = typeof b.reciter === "string" && b.reciter in QURAN_RECITERS ? b.reciter : null;
+  const voice = typeof b.voice === "string" && /^[\w.:|-]{3,120}$/.test(b.voice) ? b.voice : null;
+  if (!reciter && !voice) return c.json({ error: "bad_request" }, 400);
+  const st = await updateState(c.env, c.get("user").id, "quran", b.projectId, (s) => ({
+    ...s, ...(reciter ? { heard: addTrace(s.heard, reciter) } : {}), ...(voice ? { voices: addTrace(s.voices, voice) } : {}),
+  }));
+  if (!st) return c.json({ error: "not_found" }, 404);
+  return c.json({ heard: st.heard ?? [], voices: st.voices ?? [] });
+});
+
+/**
+ * «Послушать»: one ayah read by one reciter, from the shared base (fetched from the source the first time).
+ * Listening again, to this reciter or any other one heard before, downloads nothing new.
+ */
+quran.get("/recitation", async (c) => {
+  const reciter = c.req.query("reciter") ?? "";
+  const m = (c.req.query("key") ?? "").match(/^(\d{1,3}):(\d{1,3})$/);
+  if (!(reciter in QURAN_RECITERS) || !m) return c.json({ error: "bad_request" }, 400);
+  const s = Number(m[1]), a = Number(m[2]);
+  if (s < 1 || s > 114 || a < 1 || a > SURAH_AYAHS[s - 1]!) return c.json({ error: "bad_request" }, 400);
+  const key = await recitationKey(c.env, reciter as QuranReciter, globalAyah(s, a));
+  if (!key) return c.json({ error: "source_failed", detail: "Не получилось загрузить чтение." }, 502);
+  await countAyahs(c.env, [`${s}:${a}`], "listened");
+  return c.json({ key: `${s}:${a}`, url: await presign(c.env, key, "GET", 3600) });
 });
 
 function readChoice(b: { ranges?: unknown; translation?: unknown; basmala?: unknown }) {
@@ -83,7 +152,8 @@ const readOf = (x: unknown): "ar" | "tr" | "both" => (x === "tr" || x === "both"
 quran.post("/ayahs", async (c) => {
   const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; show?: unknown; read?: unknown }>().catch(() => ({} as { ranges?: unknown; show?: unknown; read?: unknown }));
   const ch = readChoice(b);
-  const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala);
+  const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
+  await countAyahs(c.env, rangeKeys(ch.ranges), "opened");
   // «Частями»: the same parts as in the reel, so the page can show how each ayah and its translation are cut.
   const out = b.show === "parts" ? ayahs.map((a) => ({ ...a, parts: splitAyah(a.ar, a.tr) })) : ayahs;
   return c.json({ ayahs: out, estSec: Math.round(quranEstimateSec(ayahs, readOf(b.read))) });
@@ -96,7 +166,7 @@ quran.get("/tafsir", async (c) => {
   if (!(slug in QURAN_TAFSIRS) || !m) return c.json({ error: "bad_request" }, 400);
   const s = Number(m[1]), a = Number(m[2]);
   if (s < 1 || s > 114 || a < 1 || a > SURAH_AYAHS[s - 1]!) return c.json({ error: "bad_request" }, 400);
-  const text = await fetchTafsir(slug as QuranTafsir, s, a);
+  const text = await fetchTafsir(slug as QuranTafsir, s, a, fetch, c.env.BUCKET);
   return c.json({ key: `${s}:${a}`, slug, title: QURAN_TAFSIRS[slug as QuranTafsir].title, lang: QURAN_TAFSIRS[slug as QuranTafsir].lang, text });
 });
 
@@ -109,13 +179,13 @@ quran.post("/tafsir/text", async (c) => {
   const r = checkRanges(b.ranges);
   if (!r.ok) throw new QuranError("bad_ranges", 400, r.error);
   const slug = b.slug as QuranTafsir;
-  const t = await fetchTafsirText(slug, r.ranges);
+  const t = await fetchTafsirText(slug, r.ranges, fetch, c.env.BUCKET);
   return c.json({ slug, lang: QURAN_TAFSIRS[slug].lang, text: t.text, chars: t.text.length, maxChars: MAX_TAFSIR_CHARS, estSec: Math.round(estimateSeconds(t.text)), ayahs: t.ayahs, empty: t.empty });
 });
 
 /** «Сделать выжимку»: the main meaning of the tafsir in about `targetSec` seconds of reading (the user checks it). */
 quran.post("/tafsir/summary", async (c) => {
-  const b = await c.req.json<{ text?: unknown; targetSec?: unknown; slug?: unknown; ref?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ text?: unknown; targetSec?: unknown; slug?: unknown; ref?: unknown; ranges?: unknown }>().catch(() => ({} as never));
   if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "no_ai" }, 409);
   const text = String(b.text ?? "").trim();
   if (!text) return c.json({ error: "empty" }, 400);
@@ -127,7 +197,15 @@ quran.post("/tafsir/summary", async (c) => {
     "Make a short summary of its main meaning: only what the tafsir says, in its own wording where possible, without your own opinions or new facts. " +
     "Do not quote the Arabic text of the ayah and do not retell the translation of the ayah at length. " +
     "Keep the names of Allah and the honorifics as in the source. Start right with the meaning, without phrases like «В этом аяте…» repeated.";
+  // A summary of the tafsir exactly as the source gives it is made once for everyone; of a changed text, for this user.
+  const rr = checkRanges(b.ranges);
+  const source = rr.ok ? await fetchTafsirText(slug, rr.ranges, fetch, c.env.BUCKET).then((t) => t.text).catch(() => null) : null;
+  const hash = await sha16(`${slug}|${targetSec}|${ref}|${text}`);
+  const key = source === text ? qcache.summary(hash) : `users/${c.get("user").id}/ai-cache/${hash}.json`;
+  const hit = await c.env.BUCKET.get(key).then((o) => o?.json<{ text?: string }>()).catch(() => null);
+  if (hit?.text) return c.json({ text: hit.text.slice(0, MAX_TAFSIR_CHARS), estSec: Math.round(estimateSeconds(hit.text)), cached: true });
   const out = await shortenText(c.env, text, task, targetSec, lang);
+  await c.env.BUCKET.put(key, JSON.stringify({ text: out }), { httpMetadata: { contentType: "application/json" } }).catch((e) => console.error("summary keep failed", e));
   await logEvent(c.env, c.get("user").id, "quran_tafsir_summary", { detail: { slug, chars: text.length, out: out.length, targetSec } });
   return c.json({ text: out.slice(0, MAX_TAFSIR_CHARS), estSec: Math.round(estimateSeconds(out)) });
 });
@@ -140,11 +218,42 @@ function tafsirVoice(x: unknown) {
 }
 
 /** A spec carrying only what voicing the tafsir needs. */
-function tafsirOnlySpec(slug: QuranTafsir, text: string, vp: ReturnType<typeof tafsirVoice>): TextReelSpec {
+function tafsirOnlySpec(slug: QuranTafsir, text: string, vp: ReturnType<typeof tafsirVoice>, ranges: { surah: number; from: number; to: number }[] | null): TextReelSpec {
   return parseTextReelSpec({
     text: "x", voice: vp.voice, arabicVoice: vp.arabicVoice, style: vp.style, speed: vp.speed, elevenModel: vp.elevenModel, pauseSec: vp.pauseSec,
-    quran: { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [{ key: "1:1", n: 1, ar: "x", tr: "" }], tafsir: { slug, text } },
+    // Without the ayahs (an old page) nothing is compared with the source, and the pieces are kept for the user only.
+    quran: { reciter: "ar.alafasy", ranges: ranges ?? [{ surah: 1, from: 1, to: 1 }], ayahs: [{ key: "1:1", n: 1, ar: "x", tr: "" }], tafsir: { slug, text } },
   });
+}
+
+/** Voices the pieces not kept yet (four at a time); an error text, or null when all are there. */
+async function voicePieces(env: Env, plan: TafsirPiece[], spec: TextReelSpec): Promise<string | null> {
+  let next = 0, failed: string | null = null;
+  const worker = async () => {
+    for (let i = next++; i < plan.length && !failed; i = next++) {
+      const p = plan[i]!;
+      if (await env.BUCKET.head(p.key)) continue;
+      try {
+        const out = await ttsPiece(p.provider, p.id, p.piece.text, { style: spec.style, speed: spec.speed, elevenModel: spec.elevenModel, arabic: p.piece.arabic, keys: ttsKeys(env), signal: AbortSignal.timeout(90_000) });
+        await env.BUCKET.put(p.key, out.audio, { httpMetadata: { contentType: out.format === "wav" ? "audio/wav" : "audio/mpeg" } });
+        if (out.alignment?.characters?.length) await env.BUCKET.put(`${p.key}.json`, JSON.stringify(out.alignment), { httpMetadata: { contentType: "application/json" } });
+      } catch (e) {
+        console.error("piece voice failed", e);
+        failed = ttsErrorText(p.provider, e).slice(0, 200);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, plan.length) }, worker));
+  return failed;
+}
+
+/** «провайдер:голос|манера|скорость» — how a tried narrator voice is remembered in the project. */
+const voiceTrace = (vp: ReturnType<typeof tafsirVoice>) => `${vp.voice!.provider}:${vp.voice!.id}|${vp.style}|${vp.speed.toFixed(2)}`.slice(0, 120);
+async function traceVoice(env: Env, userId: number, projectId: unknown, vp: ReturnType<typeof tafsirVoice>) {
+  if (typeof projectId !== "string" || !/^[\w-]{36}$/.test(projectId)) return;
+  const v = voiceTrace(vp);
+  if (!/^[\w.:|-]{3,120}$/.test(v)) return;
+  await updateState(env, userId, "quran", projectId, (s) => ({ ...s, voices: addTrace(s.voices, v) })).catch(() => null);
 }
 
 /**
@@ -153,33 +262,20 @@ function tafsirOnlySpec(slug: QuranTafsir, text: string, vp: ReturnType<typeof t
  */
 quran.post("/tafsir/voice", async (c) => {
   const user = c.get("user");
-  const b = await c.req.json<{ slug?: unknown; text?: unknown; voice?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ slug?: unknown; text?: unknown; voice?: unknown; ranges?: unknown; projectId?: unknown }>().catch(() => ({} as never));
   if (typeof b.slug !== "string" || !(b.slug in QURAN_TAFSIRS)) return c.json({ error: "bad_request" }, 400);
   const text = String(b.text ?? "").trim();
   if (!text) return c.json({ error: "empty" }, 400);
   if (text.length > MAX_TAFSIR_CHARS) return c.json({ error: "tafsir_too_long" }, 400);
   const vp = tafsirVoice(b.voice);
+  const rr = checkRanges(b.ranges);
   let spec: TextReelSpec;
-  try { spec = tafsirOnlySpec(b.slug as QuranTafsir, text, vp); } catch (e) { return c.json({ error: "bad_request", detail: String((e as Error).message).slice(0, 200) }, 400); }
-  let plan: Awaited<ReturnType<typeof tafsirPlan>>;
-  try { plan = await tafsirPlan(c.env, user.id, spec); } catch { return c.json({ error: "voice_not_ready" }, 409); }
-  let next = 0, failed: string | null = null;
-  const worker = async () => {
-    for (let i = next++; i < plan.length && !failed; i = next++) {
-      const p = plan[i]!;
-      if (await c.env.BUCKET.head(p.key)) continue;
-      try {
-        const out = await ttsPiece(p.provider, p.id, p.piece.text, { style: spec.style, speed: spec.speed, elevenModel: spec.elevenModel, arabic: p.piece.arabic, keys: ttsKeys(c.env), signal: AbortSignal.timeout(90_000) });
-        await c.env.BUCKET.put(p.key, out.audio, { httpMetadata: { contentType: out.format === "wav" ? "audio/wav" : "audio/mpeg" } });
-        if (out.alignment?.characters?.length) await c.env.BUCKET.put(`${p.key}.json`, JSON.stringify(out.alignment), { httpMetadata: { contentType: "application/json" } });
-      } catch (e) {
-        console.error("tafsir voice failed", e);
-        failed = ttsErrorText(p.provider, e).slice(0, 200);
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(4, plan.length) }, worker));
+  try { spec = tafsirOnlySpec(b.slug as QuranTafsir, text, vp, rr.ok ? rr.ranges : null); } catch (e) { return c.json({ error: "bad_request", detail: String((e as Error).message).slice(0, 200) }, 400); }
+  let plan: TafsirPiece[];
+  try { plan = await tafsirPlan(c.env, user.id, rr.ok ? spec : { ...spec, quran: { ...spec.quran!, ranges: [] } }); } catch { return c.json({ error: "voice_not_ready" }, 409); }
+  const failed = await voicePieces(c.env, plan, spec);
   if (failed) return c.json({ error: "voice_failed", detail: failed }, 502);
+  await traceVoice(c.env, user.id, b.projectId, vp);
   await logEvent(c.env, user.id, "quran_tafsir_voice", { detail: { pieces: plan.length, chars: text.length, provider: vp.voice!.provider } });
   return c.json({
     parts: await Promise.all(plan.map(async (p) => ({ url: await presign(c.env, p.key, "GET", 3600), pause: p.piece.pause }))),
@@ -188,6 +284,41 @@ quran.post("/tafsir/voice", async (c) => {
     estSec: Math.round(estimateSeconds(text, spec.speed, spec.pauseSec)),
   });
 });
+
+/**
+ * «Прослушать перевод»: the narrator reads the translation of the chosen ayahs, exactly as the source gives it.
+ * Each piece is kept in the shared base: the same translation in the same voice is voiced once for everyone,
+ * coming back to a voice tried before is instant, and the reel uses exactly what was heard.
+ */
+quran.post("/translation/voice", async (c) => {
+  const user = c.get("user");
+  const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; voice?: unknown; projectId?: unknown }>().catch(() => ({} as never));
+  const ch = readChoice(b);
+  if (ch.translation === "none") return c.json({ error: "read_no_translation" }, 400);
+  const vp = tafsirVoice(b.voice);
+  const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
+  let spec: TextReelSpec;
+  try {
+    spec = parseTextReelSpec({
+      text: "x", voice: vp.voice, arabicVoice: vp.arabicVoice, style: vp.style, speed: vp.speed, elevenModel: vp.elevenModel, pauseSec: vp.pauseSec,
+      quran: { reciter: "ar.alafasy", translation: ch.translation, read: "tr", ranges: ch.ranges, ayahs },
+    });
+  } catch (e) { return c.json({ error: "bad_request", detail: String((e as Error).message).slice(0, 200) }, 400); }
+  let plans: TafsirPiece[][];
+  try { plans = await translationPlan(c.env, user.id, spec); } catch { return c.json({ error: "voice_not_ready" }, 409); }
+  const failed = await voicePieces(c.env, plans.flat(), spec);
+  if (failed) return c.json({ error: "voice_failed", detail: failed }, 502);
+  await traceVoice(c.env, user.id, b.projectId, vp);
+  await logEvent(c.env, user.id, "quran_translation_voice", { detail: { ayahs: ayahs.length, provider: vp.voice!.provider } });
+  // One list to play: the pieces of each ayah, with the pause between ayahs after its last piece.
+  const parts = await Promise.all(plans.flatMap((plan, i) => plan.map(async (p, k) => ({
+    url: await presign(c.env, p.key, "GET", 3600), pause: k < plan.length - 1 ? p.piece.pause : i < plans.length - 1 ? AYAH_PAUSE_SEC : 0, key: ayahs[i]!.key,
+  }))));
+  return c.json({ parts, rate: plans[0]?.[0]?.provider === "elevenlabs" ? 1 : spec.speed });
+});
+
+/** Pause between ayahs when the page plays the translation (as AYAH_GAP_SEC in the reel). */
+const AYAH_PAUSE_SEC = 0.6;
 
 /** «Записать свой голос»: the page sends the recording straight to storage. */
 quran.post("/tafsir/own", async (c) => {
@@ -320,7 +451,7 @@ quran.post("/render", async (c) => {
     narrator ??= tafsirVoice(body.narrator);
   }
   const reciter = typeof body.reciter === "string" && body.reciter in QURAN_RECITERS ? body.reciter : "ar.alafasy";
-  const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala);
+  const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
   const output = body.output === "mp3" ? "mp3" : "reel";
   const name = cleanTitle(body.title) ?? quranTitle(ayahs);
   const v = body.visuals ?? {};
@@ -369,6 +500,7 @@ quran.post("/render", async (c) => {
 
   // The project already exists when own photos were added; one project is one reel.
   const projectId = await ensureQuranProject(c.env, user.id, typeof body.projectId === "string" && body.projectId ? body.projectId : undefined, name);
+  const num = await numberProject(c.env, user.id, "quran", projectId);
   const paidWith = await consumeRender(c.env, user.id);
   if (!paidWith) {
     await logEvent(c.env, user.id, "no_quota", { ok: false, detail: { via: "quran" } });
@@ -384,7 +516,8 @@ quran.post("/render", async (c) => {
     output === "mp3" ? keys.outputMp3(user.id, jobId) : null, JSON.stringify(spec), now, now).run();
   await c.env.RENDER_QUEUE.send({ jobId });
   await logEvent(c.env, user.id, "render_start", { projectId, jobId, detail: { via: "quran", output, reciter, ayahs: ayahs.length, translation: ch.translation, tafsir: tafsir ? `${tafsir.slug}:${tafsir.voice}` : null } });
-  return c.json({ jobId, projectId, estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
+  await countAyahs(c.env, rangeKeys(ch.ranges), "built");
+  return c.json({ jobId, projectId, no: projectNo(num), estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
 });
 
 /** «2:255» or «2:1–5» or «2:1–5 +1» for several fragments. */

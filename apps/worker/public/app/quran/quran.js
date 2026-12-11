@@ -11,7 +11,8 @@ tg?.expand();
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
 const S = { cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
-  projectId: null, photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
+  // The project the page works in (the section's draft until the first build); `heard`: reciters listened to in it.
+  projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
   // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
   read: "ar",
   tf: { full: "", for: "", mode: "full", sec: 60, voice: "tts", ownId: null, ownUrl: null, vcfg: null, vp: null, loading: null } };
@@ -103,24 +104,89 @@ function globalAyah(surah, ayah) {
   for (let i = 0; i < surah - 1; i++) n += S.cfg.surahs[i].ayahs;
   return n + ayah;
 }
+/** The chosen ayahs as «2:255» keys, in order (the basmala line is not read by the reciter here). */
+function ayahKeys() { return S.rows.flatMap((r) => Array.from({ length: r.to - r.from + 1 }, (_, i) => `${r.surah}:${r.from + i}`)); }
+
+/**
+ * «Послушать»: the reciter reads the chosen ayahs one after another. Each file comes from the shared base
+ * (the first listen fetches it there once), so coming back to a reciter heard before downloads nothing new.
+ */
 function listen() {
-  const r = S.rows[0];
-  const n = globalAyah(r.surah, r.from);
+  haptic();
+  const reciter = $("reciter").value;
+  const list = ayahKeys();
   const p = $("player");
-  const rates = [128, 64, 192, 48, 32];
-  let k = 0;
-  const folder = S.cfg.reciters.find((x) => x.id === $("reciter").value)?.folder;
-  const tryNext = () => {
-    if (k >= rates.length || (folder && k >= 1)) return toast("Не получилось загрузить чтение.");
-    p.src = folder
-      ? `https://everyayah.com/data/${folder}/${String(r.surah).padStart(3, "0")}${String(r.from).padStart(3, "0")}.mp3`
-      : `https://cdn.islamic.network/quran/audio/${rates[k]}/${$("reciter").value}/${n}.mp3`;
-    k++;
-    p.play().catch(() => {});
+  const run = { reciter, i: 0 };
+  S.listening = run;
+  const url = (k) => api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(k)}`).then((r) => r.url);
+  let ahead = null;
+  const step = async () => {
+    if (S.listening !== run) return;
+    if (run.i >= list.length) { $("listenNote").textContent = ""; return; }
+    $("listenNote").textContent = list.length > 1 ? `Аят ${list[run.i]} · ${run.i + 1} из ${list.length}` : `Аят ${list[run.i]}`;
+    try {
+      const u = await (ahead?.k === run.i ? ahead.u : url(list[run.i]));
+      if (S.listening !== run) return;
+      p.src = u;
+      p.play().catch(() => {});
+      // The next ayah is asked for while this one plays.
+      if (run.i + 1 < list.length) { const k = run.i + 1; ahead = { k, u: url(list[k]) }; ahead.u.catch(() => {}); }
+    } catch (e) { toast(e.message || "Не получилось загрузить чтение."); }
   };
-  p.onerror = tryNext;
+  p.onended = () => { if (S.listening === run) { run.i++; step(); } };
+  p.onerror = null;
   p.classList.remove("hidden");
-  tryNext();
+  step();
+  markHeard(reciter);
+}
+function stopReciter() { S.listening = null; $("player").pause(); $("player").classList.add("hidden"); $("listenNote").textContent = ""; }
+
+// ---------- the project: the choice and the traces of work are kept in it ----------
+/** Reciters listened to in this project get a dot in the list; the chosen one is the list's own value. */
+function paintReciters() {
+  for (const o of $("reciter").options) {
+    const title = S.cfg.reciters.find((r) => r.id === o.value)?.title ?? o.value;
+    o.textContent = S.heard.has(o.value) ? `• ${title}` : title;
+  }
+  $("heardNote").classList.toggle("hidden", !S.heard.size);
+}
+function markHeard(reciter) {
+  if (!S.heard.has(reciter)) { S.heard.add(reciter); paintReciters(); }
+  if (S.projectId) api("/quran/trail", { method: "POST", body: JSON.stringify({ projectId: S.projectId, reciter }) }).catch(() => {});
+}
+function showProject() {
+  const t = $("projNo");
+  t.textContent = S.projectNo ? `Проект ${S.projectNo}` : "";
+  t.classList.toggle("hidden", !S.projectNo);
+}
+
+// «Прослушать перевод»: the narrator reads the translation of the chosen ayahs (kept, so a voice tried before is instant).
+function stopTrListen() { S.trPlay = null; const a = $("trAudio"); a.pause(); a.onended = null; $("trNote").textContent = ""; $("trListen").textContent = "▶︎ Прослушать перевод"; }
+async function listenTranslation() {
+  haptic();
+  if (trValue() === "none") return toast("Выберите перевод смыслов.");
+  try {
+    await loadNarrator();
+    if (!S.tf.vp?.voice) return pickNarrator();
+    stopTrListen();
+    showBusy(`Озвучиваю перевод (${narratorName()})…`);
+    const r = await api("/quran/translation/voice", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, voice: S.tf.vp, projectId: S.projectId || undefined }) });
+    hideBusy();
+    const run = { i: 0 };
+    S.trPlay = run;
+    const a = $("trAudio");
+    $("trListen").textContent = "↻ Прослушать сначала";
+    const step = () => {
+      if (S.trPlay !== run) return;
+      if (run.i >= r.parts.length) { $("trNote").textContent = "Прослушано"; return; }
+      $("trNote").textContent = `Аят ${r.parts[run.i].key}`;
+      a.src = r.parts[run.i].url;
+      a.playbackRate = r.rate || 1;
+      a.onended = () => { const pause = r.parts[run.i]?.pause || 0; run.i++; setTimeout(step, pause * 1000); };
+      a.play().catch(() => toast("Нажмите «Прослушать перевод» ещё раз."));
+    };
+    step();
+  } catch (e) { hideBusy(); toast(e.message); }
 }
 // ---------- tafsir: after the ayahs, read by the narrator or the user, its text on screen ----------
 const tfSlug = () => $("tafsir").value;
@@ -181,7 +247,7 @@ async function ensureTafsir(force = false) {
   try { return await S.tf.loading; } finally { if (S.tf.loadingSig === sig) S.tf.loading = null; tfMeta(); }
 }
 async function summarize(source) {
-  const r = await api("/quran/tafsir/summary", { method: "POST", body: JSON.stringify({ text: source, targetSec: S.tf.sec, slug: tfSlug(), ref: tfRef() }) });
+  const r = await api("/quran/tafsir/summary", { method: "POST", body: JSON.stringify({ text: source, targetSec: S.tf.sec, slug: tfSlug(), ref: tfRef(), ranges: ranges() }) });
   if (typeof r.text !== "string" || !r.text.trim()) throw new Error("Выжимка не получилась. Попробуйте ещё раз.");
   return r.text;
 }
@@ -230,7 +296,7 @@ async function pickNarrator() {
   haptic();
   try {
     const cfg = await loadNarrator();
-    await openVoiceSettings({ api, toast, cfg, prefs: S.tf.vp, language: tfLang(), onSave: (p, c) => { S.tf.vcfg = c; S.tf.vp = p; stopListen(); showNarrator(); tfMeta(); } });
+    await openVoiceSettings({ api, toast, cfg, prefs: S.tf.vp, language: tfLang(), onSave: (p, c) => { S.tf.vcfg = c; S.tf.vp = p; stopListen(); stopTrListen(); showNarrator(); tfMeta(); } });
   } catch (e) { toast(e.message); }
 }
 
@@ -274,7 +340,7 @@ async function listenTafsir() {
     await loadNarrator();
     if (!S.tf.vp?.voice) return pickNarrator();
     showBusy(`Озвучиваю тафсир (≈ ${fmt(tfSec(text))})…`);
-    const r = await api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfSlug(), text, voice: S.tf.vp }) });
+    const r = await api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfSlug(), text, voice: S.tf.vp, ranges: ranges(), projectId: S.projectId || undefined }) });
     hideBusy();
     playParts(r.parts, r.rate || 1);
   } catch (e) { hideBusy(); toast(e.message); }
@@ -814,7 +880,7 @@ function savePrefs(leaving) {
   const body = JSON.stringify(collectPrefs());
   if (body === S.savedPrefs) return;
   S.savedPrefs = body;
-  fetch("/api/quran/prefs", { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } })
+  fetch(`/api/quran/prefs${S.projectId ? `?project=${encodeURIComponent(S.projectId)}` : ""}`, { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } })
     .catch(() => { S.savedPrefs = null; });
 }
 
@@ -849,8 +915,10 @@ async function go() {
       subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, positionY: $("subPlace").value ? Number($("subPlace").value) : undefined },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
-    // The next reel is a new project (with its own photos).
-    S.projectId = null;
+    // The project is now numbered and saved in «Мои проекты»; building again here adds a version to it.
+    // The next visit to the section starts a new project.
+    S.projectId = r.projectId || S.projectId;
+    if (r.no) { S.projectNo = r.no; showProject(); }
     $("result").classList.add("hidden");
     $("progress").classList.remove("hidden");
     $("status").textContent = "";
@@ -886,7 +954,13 @@ function showResult(url, output) {
 
 async function init() {
   try {
-    S.cfg = await api("/quran/config");
+    // «Открыть и изменить» in «Мои проекты» opens that project; otherwise the section's draft.
+    const pid = new URLSearchParams(location.search).get("project");
+    S.cfg = await api(`/quran/config${pid ? `?project=${encodeURIComponent(pid)}` : ""}`);
+    if (S.cfg.project) {
+      S.projectId = S.cfg.project.id; S.projectNo = S.cfg.project.no;
+      S.heard = new Set(S.cfg.project.heard || []);
+    }
   } catch (e) {
     document.querySelector("main").innerHTML = "";
     document.querySelector("main").append(el("p", null, e.message), Object.assign(el("a", "back", "← На главную"), { href: "/app/" }));
@@ -901,6 +975,7 @@ async function init() {
     S.rows = [{ surah: s, from, to: Math.min(Math.max(from, b || from), maxOf(s)) }];
   }
   fillSelect("reciter", S.cfg.reciters, "ar.alafasy");
+  showProject();
   fillSelect("translation", S.cfg.translations.filter((t) => t.id !== "none"), "ru.kuliev");
   fillSelect("tafsir", S.cfg.tafsirs.map((t) => ({ id: t.id, title: `${t.title}${t.lang === "ar" ? " · араб." : ""}` })), S.cfg.tafsirs[0]?.id);
   fillSelect("transition", S.cfg.transitions, "fade");
@@ -914,6 +989,7 @@ async function init() {
   $("adminSec").classList.toggle("hidden", !S.cfg.isAdmin);
   const p = S.cfg.prefs || {};
   applyPrefs(p, s >= 1 && s <= 114);
+  paintReciters();
   renderRows(); renderThemes(); pickFormat(S.format); changed();
   $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.output));
   setOutput(S.output);
@@ -928,7 +1004,8 @@ async function init() {
   initAccordion();
   initTafsir();
   if ($("tafsirOn").checked) loadNarrator().catch(() => {});
-  $("reciter").onchange = () => { $("player").pause(); $("player").classList.add("hidden"); summary(); };
+  $("reciter").onchange = () => { stopReciter(); summary(); };
+  $("trListen").onclick = listenTranslation;
   $("listen").onclick = listen;
   $("showAyahs").onclick = showAyahs;
   seg("outSeg", setOutput);

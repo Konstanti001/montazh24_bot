@@ -216,3 +216,9 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 #readSeg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 #readSeg button { margin: 0; padding: 10px 4px; font-size: 14px; white-space: nowrap; }
 #readSeg + .reveal .tfvoice { margin-top: 8px; }
+
+/* Следы работы в проекте: подпись о прослушанных чтецах и строка «что звучит сейчас». */
+.heard { margin: 6px 2px 0; font-size: 13px; color: var(--hint); }
+.listen-note { min-height: 0; margin: 6px 2px 0; font-size: 13px; color: var(--hint); }
+.listen-note:empty { display: none; }
+#trListen { margin-top: 10px; }

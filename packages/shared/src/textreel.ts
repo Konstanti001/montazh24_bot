@@ -233,6 +233,10 @@ export interface TextReelRequest {
    * (same split as `tafsirPieces`); the container voices only the rest, so the reel says what was heard.
    */
   tafsirCache?: ({ audio: string; align?: string } | null)[];
+  /** Quran: the reciter's file of each ayah from the shared base (null: the container fetches it from the source). */
+  ayahAudio?: (string | null)[];
+  /** Quran translation read by the narrator: per ayah, the pieces already voiced (same split as `tafsirPieces`). */
+  trCache?: ({ audio: string; align?: string } | null)[][];
   media: TextReelMedia[];
   outputUploadUrl: string;
   /** Where the made video (voice + pictures, before subtitles) is kept, so the normal "Пересобрать" works on it. */

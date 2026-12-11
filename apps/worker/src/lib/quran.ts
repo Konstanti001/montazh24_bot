@@ -1,5 +1,6 @@
 import {
-  globalAyah, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, tafsirPieces,
+  AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, SURAH_AYAHS, tafsirPieces,
+  type QuranReciter,
   type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
 } from "@montazher/shared";
 import { ownVoiceIds } from "./textreels.ts";
@@ -23,7 +24,6 @@ const ALQURAN = "https://api.alquran.cloud/v1";
 const CACHE = { cf: { cacheTtl: 86400, cacheEverything: true } } as RequestInit;
 
 interface SourceAyah { number: number; numberInSurah: number; text: string }
-interface SourceSurah { number: number; ayahs: SourceAyah[]; edition: { identifier: string } }
 
 async function getJson<T>(f: Fetcher, url: string): Promise<T> {
   let last: unknown;
@@ -39,52 +39,148 @@ async function getJson<T>(f: Fetcher, url: string): Promise<T> {
   throw new QuranError("source_failed", 502, String((last as Error)?.message ?? last));
 }
 
+// ---------- the shared base: what a source gave once is given again from here ----------
+
+/**
+ * The shared base in R2. The Quran text, translations, tafsirs and the reciters' audio never change, so they are
+ * fetched from the source once for everyone and kept: faster, and the page works even when a source is down.
+ */
+export type Store = Pick<R2Bucket, "get" | "put" | "head">;
+export const qcache = {
+  /** A whole surah of one edition (the Arabic text or a translation), as the source gives it. */
+  text: (edition: string, surah: number) => `quran-cache/text/${edition}/${surah}.json`,
+  tafsir: (slug: string, surah: number, ayah: number) => `quran-cache/tafsir/${slug}/${surah}/${ayah}.json`,
+  /** One ayah read by one reciter (by the global ayah number). */
+  audio: (reciter: string, n: number) => `quran-cache/audio/${reciter}/${n}.mp3`,
+  /** An AI summary of a tafsir text exactly as the source gives it. */
+  summary: (hash: string) => `quran-cache/summary/${hash}.json`,
+};
+
+async function readJson<T>(store: Store, key: string): Promise<T | null> {
+  try {
+    const o = await store.get(key);
+    return o ? (JSON.parse(await o.text()) as T) : null;
+  } catch { return null; }
+}
+async function keep(store: Store, key: string, value: string | ArrayBuffer, type: string): Promise<void> {
+  await store.put(key, value, { httpMetadata: { contentType: type } }).catch((e) => console.error("cache put failed", key, e));
+}
+
+export async function sha16(s: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].slice(0, 16).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** One whole surah of one edition: from the shared base, or from the source once (then kept). */
+async function surahText(f: Fetcher, store: Store | undefined, edition: string, surah: number): Promise<SourceAyah[]> {
+  const want = SURAH_AYAHS[surah - 1]!;
+  const key = qcache.text(edition, surah);
+  if (store) {
+    const hit = await readJson<SourceAyah[]>(store, key);
+    if (Array.isArray(hit) && hit.length === want) return hit;
+  }
+  const r = await getJson<{ data?: { ayahs?: SourceAyah[] } }>(f, `${ALQURAN}/surah/${surah}/${edition}`);
+  const ayahs = (Array.isArray(r.data?.ayahs) ? r.data!.ayahs! : []).map((a) => ({ number: a.number, numberInSurah: a.numberInSurah, text: String(a.text ?? "") }));
+  if (ayahs.length !== want) throw new QuranError("source_failed", 502, `surah ${surah}`);
+  // The audio file is found by the global number; it must agree with surah:ayah.
+  for (const [i, a] of ayahs.entries()) {
+    if (a.numberInSurah !== i + 1 || a.number !== globalAyah(surah, i + 1)) throw new QuranError("source_failed", 502, `ayah ${surah}:${i + 1}`);
+  }
+  if (store) await keep(store, key, JSON.stringify(ayahs), "application/json");
+  return ayahs;
+}
+
 /**
  * The chosen ayahs from the source, exactly as it gives them: the Arabic (Uthmani) text and the translation.
  * Only the basmala the source puts in front of ayah 1 is taken off (it is a separate line, see stripBasmala).
  * With `basmala`, the basmala (1:1) goes first, unless the reel starts with al-Fatiha or at-Tawba.
+ * Whole surahs are fetched and kept in the shared base (`store`), so changing the ayahs asks the source nothing.
  */
-export async function fetchAyahs(ranges: QuranRange[], translation: QuranTranslation, basmala: boolean, f: Fetcher = fetch): Promise<QuranAyah[]> {
+export async function fetchAyahs(ranges: QuranRange[], translation: QuranTranslation, basmala: boolean, f: Fetcher = fetch, store?: Store): Promise<QuranAyah[]> {
   if (!(translation in QURAN_TRANSLATIONS)) throw new QuranError("bad_translation");
-  const eds = translation === "none" ? "quran-uthmani" : `quran-uthmani,${translation}`;
+  const memo = new Map<string, Promise<SourceAyah[]>>();
+  const get = (ed: string, s: number) => {
+    const k = `${ed}/${s}`;
+    if (!memo.has(k)) memo.set(k, surahText(f, store, ed, s));
+    return memo.get(k)!;
+  };
+  const one = async (s: number, n: number) => {
+    const ar = (await get("quran-uthmani", s))[n - 1]!;
+    const tr = translation === "none" ? null : (await get(translation, s))[n - 1];
+    return { ar: ar.text.trim(), tr: tr?.text?.trim() ?? "" };
+  };
   const out: QuranAyah[] = [];
   const first = ranges[0]!;
   if (basmala && first.surah !== 1 && first.surah !== 9) {
-    const r = await getJson<{ data: (SourceAyah & { edition: { identifier: string } })[] }>(f, `${ALQURAN}/ayah/1/editions/${eds}`);
-    const ar = r.data.find((a) => a.edition.identifier === "quran-uthmani");
-    const tr = r.data.find((a) => a.edition.identifier === translation);
-    if (!ar?.text) throw new QuranError("source_failed", 502, "basmala");
-    out.push({ key: "1:1", n: 1, ar: ar.text.trim(), tr: tr?.text?.trim() ?? "" });
+    const b = await one(1, 1);
+    if (!b.ar) throw new QuranError("source_failed", 502, "basmala");
+    out.push({ key: "1:1", n: 1, ar: b.ar, tr: b.tr });
   }
   for (const rg of ranges) {
-    const limit = rg.to - rg.from + 1;
-    const r = await getJson<{ data: SourceSurah[] }>(f, `${ALQURAN}/surah/${rg.surah}/editions/${eds}?offset=${rg.from - 1}&limit=${limit}`);
-    const ar = r.data.find((d) => d.edition.identifier === "quran-uthmani");
-    const tr = r.data.find((d) => d.edition.identifier === translation);
-    if (!ar || ar.ayahs.length !== limit) throw new QuranError("source_failed", 502, `surah ${rg.surah}`);
-    for (const [i, a] of ar.ayahs.entries()) {
-      const n = a.numberInSurah;
-      // The audio file is found by the global number; it must agree with surah:ayah.
-      if (n !== rg.from + i || a.number !== globalAyah(rg.surah, n)) throw new QuranError("source_failed", 502, `ayah ${rg.surah}:${n}`);
-      const t = tr?.ayahs[i];
-      out.push({ key: `${rg.surah}:${n}`, n: a.number, ar: stripBasmala(a.text.trim(), rg.surah, n), tr: t && t.numberInSurah === n ? t.text.trim() : "" });
+    for (let n = rg.from; n <= rg.to; n++) {
+      const a = await one(rg.surah, n);
+      out.push({ key: `${rg.surah}:${n}`, n: globalAyah(rg.surah, n), ar: stripBasmala(a.ar, rg.surah, n), tr: a.tr });
     }
   }
   return out;
 }
 
+/** The reciter's file for one ayah: from the shared base, or from the source once (then kept). Its key, or null. */
+export async function recitationKey(env: Pick<Env, "BUCKET">, reciter: QuranReciter, n: number, f: Fetcher = fetch): Promise<string | null> {
+  const key = qcache.audio(reciter, n);
+  if (await env.BUCKET.head(key)) return key;
+  const urls = [...new Set(AYAH_AUDIO_BITRATES.map((br) => ayahAudioUrl(reciter, n, br)))];
+  for (const url of urls) {
+    try {
+      const res = await f(url, { signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) continue;
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength < 500 || buf.byteLength > 30 * 1024 * 1024) continue;
+      await env.BUCKET.put(key, buf, { httpMetadata: { contentType: "audio/mpeg" } });
+      return key;
+    } catch (e) { console.error("recitation fetch failed", url, e); }
+  }
+  return null;
+}
+
+// ---------- popularity of ayahs ----------
+
+export type AyahStat = "opened" | "listened" | "built";
+
+/** Counts how often ayahs are opened, listened to and built (for statistics later). Never throws. */
+export async function countAyahs(env: Pick<Env, "DB">, ayahKeys: string[], what: AyahStat): Promise<void> {
+  const list = [...new Set(ayahKeys.filter((k) => /^\d{1,3}:\d{1,3}$/.test(k)))].slice(0, 60);
+  if (!list.length) return;
+  const now = Date.now();
+  try {
+    await Promise.all(list.map((k) => env.DB.prepare(
+      `INSERT INTO quran_ayah_stats (ayah, ${what}, updated_at) VALUES (?, 1, ?) ON CONFLICT(ayah) DO UPDATE SET ${what} = ${what} + 1, updated_at = excluded.updated_at`,
+    ).bind(k, now).run()));
+  } catch (e) { console.error("ayah stats failed", e); }
+}
+
+/** Keys like "2:255" for ranges. */
+export const rangeKeys = (ranges: QuranRange[]) => ranges.flatMap((r) => Array.from({ length: r.to - r.from + 1 }, (_, i) => `${r.surah}:${r.from + i}`));
+
 const TAFSIR_BASES = ["https://raw.githubusercontent.com/spa5k/tafsir_api/main", "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main"];
 
 /** One tafsir for one ayah, as the source gives it (plain text). */
-export async function fetchTafsir(slug: QuranTafsir, surah: number, ayah: number, f: Fetcher = fetch): Promise<string> {
+export async function fetchTafsir(slug: QuranTafsir, surah: number, ayah: number, f: Fetcher = fetch, store?: Store): Promise<string> {
   if (!(slug in QURAN_TAFSIRS)) throw new QuranError("bad_tafsir");
+  const key = qcache.tafsir(slug, surah, ayah);
+  if (store) {
+    const hit = await readJson<{ text?: unknown }>(store, key);
+    if (hit && typeof hit.text === "string") return hit.text;
+  }
   // jsDelivr refuses this repository (larger than its 50 MB limit for GitHub repos), so the files come straight
   // from GitHub; jsDelivr stays as the spare.
   let last: unknown;
   for (const base of TAFSIR_BASES) {
     try {
       const r = await getJson<{ text?: string; surah?: number; ayah?: number }>(f, `${base}/tafsir/${slug}/${surah}/${ayah}.json`);
-      return String(r.text ?? "").trim();
+      const text = String(r.text ?? "").trim();
+      if (store) await keep(store, key, JSON.stringify({ text }), "application/json");
+      return text;
     } catch (e) { last = e; }
   }
   throw last;
@@ -193,13 +289,13 @@ export const MAX_TAFSIR_AYAHS = 30;
  * The tafsir of all chosen ayahs as one text, as the source gives it. Ayahs explained together share one text
  * in some tafsirs (Ibn Kathir): a text equal to the one before is not repeated.
  */
-export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f: Fetcher = fetch): Promise<{ text: string; ayahs: number; empty: number }> {
+export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f: Fetcher = fetch, store?: Store): Promise<{ text: string; ayahs: number; empty: number }> {
   const list: [number, number][] = [];
   for (const r of ranges) for (let a = r.from; a <= r.to && list.length < MAX_TAFSIR_AYAHS; a++) list.push([r.surah, a]);
   const texts: string[] = new Array(list.length).fill("");
   let next = 0;
   const worker = async () => {
-    for (let i = next++; i < list.length; i = next++) texts[i] = await fetchTafsir(slug, list[i]![0], list[i]![1], f).catch(() => "");
+    for (let i = next++; i < list.length; i = next++) texts[i] = await fetchTafsir(slug, list[i]![0], list[i]![1], f, store).catch(() => "");
   };
   await Promise.all(Array.from({ length: Math.min(6, list.length) }, worker));
   const out: string[] = [];
@@ -214,11 +310,14 @@ export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f
   return { text: out.join("\n\n"), ayahs: list.length, empty };
 }
 
-/** Where a voiced tafsir piece is kept: one file per voice, manner, speed and text, so it is paid for once. */
-export async function tafsirPieceKey(v: { provider: string; id: string }, o: { style: string; elevenModel: string; speed: number; arabic: boolean }, text: string): Promise<string> {
-  const s = `${v.provider}|${v.id}|${o.style}|${o.elevenModel}|${o.speed.toFixed(2)}|${o.arabic ? 1 : 0}|${text}`;
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
-  return `voice-previews/tafsir/${[...new Uint8Array(d)].slice(0, 16).map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+/**
+ * Where a voiced piece (of a tafsir or of a translation) is kept: one file per voice, manner, speed and text, so it
+ * is paid for once. A text exactly as the source gives it goes to the shared base for everyone; a text the user
+ * changed (`owner`) is kept in that user's own folder.
+ */
+export async function tafsirPieceKey(v: { provider: string; id: string }, o: { style: string; elevenModel: string; speed: number; arabic: boolean }, text: string, owner?: number): Promise<string> {
+  const hash = await sha16(`${v.provider}|${v.id}|${o.style}|${o.elevenModel}|${o.speed.toFixed(2)}|${o.arabic ? 1 : 0}|${text}`);
+  return owner ? `users/${owner}/voice-cache/${hash}` : `voice-previews/tafsir/${hash}`;
 }
 
 /** The user's recording of a tafsir. */
@@ -226,19 +325,46 @@ export const tafsirOwnKey = (userId: number, id: string) => `users/${userId}/qur
 
 export interface TafsirPiece { piece: Piece; provider: "openai" | "elevenlabs" | "gemini"; id: string; key: string }
 
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
 /**
- * How the tafsir of a spec is voiced: the pieces (split as in the container), the voice of each
- * (own voices as their ElevenLabs id) and where each one is kept once voiced.
+ * How a text is voiced by the narrator of a spec: the pieces (split as in the container), the voice of each
+ * (own voices as their ElevenLabs id) and where each one is kept once voiced. A piece found word for word in
+ * `source` (the text as the source gives it) is shared; any other piece is the user's own.
  */
-export async function tafsirPlan(env: Env, userId: number, spec: TextReelSpec): Promise<TafsirPiece[]> {
-  const t = spec.quran?.tafsir;
-  if (!t) return [];
-  const own = await ownVoiceIds(env, userId, spec);
+async function piecePlan(env: Env, userId: number, spec: TextReelSpec, text: string, lang: string, source: string | null, own: Record<string, string>): Promise<TafsirPiece[]> {
   const res = (v: VoiceRef) => (v.provider === "own" ? { provider: "elevenlabs" as const, id: own[v.id]! } : { provider: v.provider, id: v.id });
   const main = res(spec.voice);
   const ar = spec.arabicVoice ? res(spec.arabicVoice) : main;
-  return Promise.all(tafsirPieces(t.text, QURAN_TAFSIRS[t.slug].lang, spec.pauseSec).map(async (piece) => {
+  const src = source == null ? null : squash(source);
+  return Promise.all(tafsirPieces(text, lang, spec.pauseSec).map(async (piece) => {
     const v = piece.arabic ? ar : main;
-    return { piece, ...v, key: await tafsirPieceKey(v, { style: spec.style, elevenModel: spec.elevenModel, speed: spec.speed, arabic: piece.arabic }, piece.text) };
+    // An own (cloned) voice is the user's: its pieces are never shared.
+    const shared = src != null && !(spec.voice.provider === "own" || spec.arabicVoice?.provider === "own") && src.includes(squash(piece.text));
+    return { piece, ...v, key: await tafsirPieceKey(v, { style: spec.style, elevenModel: spec.elevenModel, speed: spec.speed, arabic: piece.arabic }, piece.text, shared ? undefined : userId) };
   }));
+}
+
+/**
+ * How the tafsir of a spec is voiced. The source's text of the tafsir for the spec's ayahs tells which pieces
+ * the user left as they are (shared) and which ones they changed or summarised (kept for them only).
+ */
+export async function tafsirPlan(env: Env, userId: number, spec: TextReelSpec, f: Fetcher = fetch): Promise<TafsirPiece[]> {
+  const t = spec.quran?.tafsir;
+  if (!t) return [];
+  const own = await ownVoiceIds(env, userId, spec);
+  const source = await fetchTafsirText(t.slug, spec.quran!.ranges, f, env.BUCKET).then((r) => r.text).catch(() => null);
+  return piecePlan(env, userId, spec, t.text, QURAN_TAFSIRS[t.slug].lang, source, own);
+}
+
+/**
+ * How the translation of each ayah is read by the narrator (`quran.read` = tr or both), split as in the container:
+ * one list of pieces per ayah. The translation comes from the source as it is, so the pieces are shared.
+ */
+export async function translationPlan(env: Env, userId: number, spec: TextReelSpec): Promise<TafsirPiece[][]> {
+  const q = spec.quran;
+  if (!q) return [];
+  const own = await ownVoiceIds(env, userId, spec);
+  const lang = QURAN_TRANSLATIONS[q.translation].lang || "ru";
+  return Promise.all(q.ayahs.map((a) => piecePlan(env, userId, spec, a.tr.trim(), lang, a.tr, own)));
 }

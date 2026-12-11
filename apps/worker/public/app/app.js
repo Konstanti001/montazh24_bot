@@ -826,7 +826,7 @@ function projectCard(p) {
   const dur = fmtDur(p.last.durationSec || p.sourceDuration);
   if (dur) { const i = document.createElement("i"); i.textContent = dur; cover.append(i); }
   const info = document.createElement("div"); info.className = "pinfo";
-  const t = document.createElement("div"); t.className = "jt"; t.textContent = p.title || `Ролик от ${fmtDate(p.createdAt)}`;
+  const t = document.createElement("div"); t.className = "jt"; t.textContent = `${p.no ? `${p.no} · ` : ""}${p.title || `Ролик от ${fmtDate(p.createdAt)}`}`;
   const m = document.createElement("div"); m.className = "jm";
   m.textContent = joinInfo(fmtDate(p.last.at), p.kind === "video" ? p.last.format : "", p.versions > 1 ? `${p.versions} ${plural(p.versions, "версия", "версии", "версий")}` : "",
     p.last.translateTo ? `перевод ${p.last.translateTo.toUpperCase()}` : "");
@@ -925,7 +925,9 @@ function renderProject() {
   const last = p.versions[0];
   const job = (v) => ({ id: v.jobId, project_id: p.id, title: name, source_ok: p.sourceOk ? 1 : 0 });
   if (p.kind === "quran") {
-    acts.append(btn("📖 Собрать новый ролик из Корана", "primary", () => { location.href = "/app/quran/"; }));
+    // The project opens on the Quran page with its choice and traces; building there adds a version to it.
+    acts.append(btn("✏️ Открыть и изменить", "primary", () => { location.href = `/app/quran/?project=${encodeURIComponent(p.id)}`; }));
+    acts.append(btn("📖 Новый проект из Корана", "secondary", () => { location.href = "/app/quran/"; }));
   } else if (p.kind === "text") {
     // The page opens the saved draft, or else the newest version's settings.
     const open = () => { location.href = `/app/text/?project=${encodeURIComponent(p.id)}`; };

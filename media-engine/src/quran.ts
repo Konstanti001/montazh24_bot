@@ -7,8 +7,19 @@ const MAX_AYAH_BYTES = 30 * 1024 * 1024;
 const CONCURRENCY = 4;
 
 /** Download one ayah file. The bitrate that worked for the first ayah is tried first for the rest. */
-async function fetchAyah(reciter: QuranPart["reciter"], n: number, path: string, order: number[]): Promise<number> {
+async function fetchAyah(reciter: QuranPart["reciter"], n: number, path: string, order: number[], cached?: string | null): Promise<number> {
   let last = "";
+  // The shared base first (the Worker keeps every file once fetched); the source is the spare.
+  if (cached) {
+    try {
+      const res = await fetch(cached, { signal: AbortSignal.timeout(60_000) });
+      if (!res.ok) throw new Error(`cached audio ${res.status}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length < 500 || buf.length > MAX_AYAH_BYTES) throw new Error("cached audio size");
+      await writeFile(path, buf);
+      return order[0]!;
+    } catch (e) { last = String((e as Error).message ?? e); }
+  }
   for (const br of order) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -32,16 +43,16 @@ async function fetchAyah(reciter: QuranPart["reciter"], n: number, path: string,
 export type VoiceTranslation = (texts: string[]) => Promise<{ path: string; duration: number }[]>;
 
 /** Download the reciter's files and trim the near-silence they start and end with. */
-async function recitation(dir: string, q: QuranPart): Promise<{ path: string; duration: number }[]> {
+async function recitation(dir: string, q: QuranPart, cached: (string | null)[] = []): Promise<{ path: string; duration: number }[]> {
   const ayahs = q.ayahs;
   let order: number[] = [...AYAH_AUDIO_BITRATES];
   // The first ayah finds the bitrate this reciter has, the rest go in parallel.
   const raw = ayahs.map((_, i) => join(dir, `ayah-${i}.mp3`));
-  const br = await fetchAyah(q.reciter, ayahs[0]!.n, raw[0]!, order);
+  const br = await fetchAyah(q.reciter, ayahs[0]!.n, raw[0]!, order, cached[0]);
   order = [br, ...order.filter((b) => b !== br)];
   let next = 1;
   const worker = async () => {
-    for (let i = next++; i < ayahs.length; i = next++) await fetchAyah(q.reciter, ayahs[i]!.n, raw[i]!, order);
+    for (let i = next++; i < ayahs.length; i = next++) await fetchAyah(q.reciter, ayahs[i]!.n, raw[i]!, order, cached[i]);
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, ayahs.length - 1) }, worker));
   const out: { path: string; duration: number }[] = [];
@@ -69,14 +80,14 @@ export const AYAH_TR_GAP_SEC = 0.4;
  * and the subtitle timing: the ayah (whole or in parts) and its translation as the second line.
  * `read`: the reciter ("ar"), the translation read by the narrator ("tr"), or each ayah and then its translation.
  */
-export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number }> {
+export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[]): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number }> {
   const ayahs = q.ayahs;
   const read = q.read ?? "ar";
   if (read !== "ar") {
     if (!voiceTr) throw new Error("Нет голоса для перевода");
     if (ayahs.some((a) => !a.tr.trim())) throw new Error("Чтобы прочитать перевод, выберите перевод смыслов.");
   }
-  const rec = read !== "tr" ? await recitation(dir, q) : [];
+  const rec = read !== "tr" ? await recitation(dir, q, ayahAudio) : [];
   const trs = read !== "ar" ? await voiceTr!(ayahs.map((a) => a.tr.trim())) : [];
   if (read !== "ar" && trs.length !== ayahs.length) throw new Error("Перевод озвучен не полностью");
   const gap = await silence(join(dir, "gap.wav"), AYAH_GAP_SEC);

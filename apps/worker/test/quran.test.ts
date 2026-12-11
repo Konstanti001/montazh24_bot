@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { parseBrandbook, parseTextReelSpec } from "@montazher/shared";
+import { globalAyah, parseBrandbook, parseTextReelSpec, SURAH_AYAHS } from "@montazher/shared";
 import { quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
 import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirPlan } from "../src/lib/quran.ts";
 import { quranCaption } from "../src/lib/quran.ts";
@@ -12,31 +12,42 @@ const OWNER = 100;
 const USER = 200;
 const BASMALA = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";
 
-/** A stand-in for alquran.cloud: surah 2 ayahs 1..3, surah 112, and ayah 1:1. */
+/** A stand-in for alquran.cloud: whole surahs of one edition (/surah/{n}/{edition}); a few ayahs have real text. */
 function fakeSource(calls: string[] = []) {
-  const ayah = (surah: number, n: number, global: number, ar: string, ru: string) => ({ ar: { number: global, numberInSurah: n, text: ar }, ru: { number: global, numberInSurah: n, text: ru }, surah });
-  const all = [
-    ayah(2, 1, 8, `${BASMALA} الٓمٓ`, "Алиф. Лам. Мим."),
-    ayah(2, 2, 9, "ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ", "Это Писание, в котором нет сомнения..."),
-    ayah(2, 3, 10, "ٱلَّذِينَ يُؤْمِنُونَ بِٱلْغَيْبِ", "которые веруют в сокровенное..."),
-    ayah(112, 1, 6222, `${BASMALA} قُلْ هُوَ ٱللَّهُ أَحَدٌ`, "Скажи: «Он — Аллах Единый»."),
-  ];
+  const known: Record<string, [string, string]> = {
+    "1:1": [BASMALA, "Во имя Аллаха, Милостивого, Милосердного!"],
+    "2:1": [`${BASMALA} الٓمٓ`, "Алиф. Лам. Мим."],
+    "2:2": ["ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ", "Это Писание, в котором нет сомнения..."],
+    "2:3": ["ٱلَّذِينَ يُؤْمِنُونَ بِٱلْغَيْبِ", "которые веруют в сокровенное..."],
+    "112:1": [`${BASMALA} قُلْ هُوَ ٱللَّهُ أَحَدٌ`, "Скажи: «Он — Аллах Единый»."],
+  };
   return (async (u: string | URL) => {
     const url = new URL(String(u));
     calls.push(url.pathname + url.search);
-    const eds = url.pathname.split("/").pop()!.split(",");
-    const ed = (id: string) => ({ identifier: id });
-    const m = url.pathname.match(/\/surah\/(\d+)\/editions\//);
-    if (m) {
-      const off = Number(url.searchParams.get("offset")), lim = Number(url.searchParams.get("limit"));
-      const list = all.filter((a) => a.surah === Number(m[1])).slice(off, off + lim);
-      return Response.json({ code: 200, data: eds.map((id) => ({ number: Number(m[1]), edition: ed(id), ayahs: list.map((a) => (id === "quran-uthmani" ? a.ar : a.ru)) })) });
-    }
-    if (url.pathname.endsWith("/ayah/1/editions/" + eds.join(","))) {
-      return Response.json({ code: 200, data: eds.map((id) => ({ number: 1, numberInSurah: 1, text: id === "quran-uthmani" ? BASMALA : "Во имя Аллаха, Милостивого, Милосердного!", edition: ed(id) })) });
-    }
-    return new Response("not found", { status: 404 });
+    const m = url.pathname.match(/^\/v1\/surah\/(\d+)\/([\w.-]+)$/);
+    if (!m) return new Response("not found", { status: 404 });
+    const n = Number(m[1]), ed = m[2]!;
+    const ayahs = Array.from({ length: SURAH_AYAHS[n - 1]! }, (_, i) => {
+      const k = known[`${n}:${i + 1}`];
+      return { number: globalAyah(n, i + 1), numberInSurah: i + 1, text: ed === "quran-uthmani" ? (k?.[0] ?? `آية ${i + 1}`) : (k?.[1] ?? `Аят ${n}:${i + 1}`) };
+    });
+    return Response.json({ code: 200, data: { number: n, edition: { identifier: ed }, ayahs } });
   }) as typeof fetch;
+}
+
+/** R2 in memory. */
+function memBucket(stored = new Map<string, string | Uint8Array | ArrayBuffer>()) {
+  const body = (v: string | Uint8Array | ArrayBuffer) => ({
+    text: async () => (typeof v === "string" ? v : new TextDecoder().decode(v)),
+    json: async () => JSON.parse(typeof v === "string" ? v : new TextDecoder().decode(v)),
+  });
+  return {
+    stored,
+    head: async (k: string) => (stored.has(k) ? {} : null),
+    get: async (k: string) => (stored.has(k) ? body(stored.get(k)!) : null),
+    put: async (k: string, v: string | Uint8Array | ArrayBuffer) => void stored.set(k, v),
+    delete: async (k: string) => void stored.delete(k),
+  };
 }
 
 test("аяты берутся из источника как есть; снимается только приставленная басмала", async () => {
@@ -47,7 +58,7 @@ test("аяты берутся из источника как есть; сним�
   assert.equal(ayahs[0]!.ar, "الٓمٓ");
   assert.equal(ayahs[1]!.ar, "ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ");
   assert.equal(ayahs[0]!.tr, "Алиф. Лам. Мим.");
-  assert.deepEqual(calls, ["/v1/surah/2/editions/quran-uthmani,ru.kuliev?offset=0&limit=3"]);
+  assert.deepEqual(calls, ["/v1/surah/2/quran-uthmani", "/v1/surah/2/ru.kuliev"]);
 });
 
 test("басмала по выбору идёт первой строкой, без перевода второй строки нет", async () => {
@@ -101,7 +112,7 @@ function setup(extra: Record<string, string> = {}) {
   const env = {
     DB: { prepare: (sql: string) => stmt(sql) }, ADMIN_IDS: String(OWNER), TELEGRAM_BOT_TOKEN: "1:x",
     R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
-    BUCKET: { head: async () => null, delete: async () => undefined },
+    BUCKET: memBucket(),
     RENDER_QUEUE: { send: async (m: unknown) => void queue.push(m) },
     ...extra,
   };
@@ -112,7 +123,7 @@ function setup(extra: Record<string, string> = {}) {
     app.request(path, { method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
   const put = (path: string, user: number, body: unknown) =>
     app.request(path, { method: "PUT", body: JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
-  return { db, call, put, queue };
+  return { db, call, put, queue, env };
 }
 
 test("ветку видят только админы, пока её не открыли всем; ролик ставится в очередь", async () => {
@@ -390,9 +401,173 @@ test("прослушать тафсир: куски озвучиваются о�
 
     // The container gets the same pieces (and voices only what is missing).
     const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "onyx" }, speed: 1.2, quran: { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [{ key: "1:1", n: 1, ar: "x" }], tafsir: { slug: "tafsir-as-saadi-russian", text: body.text } } });
-    const plan = await tafsirPlan({} as never, OWNER, spec);
+    const plan = await tafsirPlan({ BUCKET: bucket } as never, OWNER, spec, (async () => new Response("", { status: 404 })) as never);
     assert.deepEqual(plan.map((p) => stored.has(p.key)), [true, true]);
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+// ---------- общая база, проекты-черновики, следы ----------
+
+test("общая база: сура скачивается один раз целиком, дальше аяты берутся из базы", async () => {
+  const calls: string[] = [];
+  const bucket = memBucket();
+  const a = await fetchAyahs([{ surah: 2, from: 1, to: 3 }], "ru.kuliev", false, fakeSource(calls), bucket as never);
+  assert.equal(calls.length, 2, "арабский текст и перевод");
+  assert.ok(bucket.stored.has("quran-cache/text/quran-uthmani/2.json"));
+  assert.ok(bucket.stored.has("quran-cache/text/ru.kuliev/2.json"));
+  // Other ayahs of the same surah (as when some are switched off and others on) ask the source nothing.
+  const b = await fetchAyahs([{ surah: 2, from: 2, to: 7 }], "ru.kuliev", false, fakeSource(calls), bucket as never);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(b[0], a[1]);
+  assert.equal(b.length, 6);
+});
+
+test("тафсир к аяту хранится в общей базе", async () => {
+  const bucket = memBucket();
+  let asked = 0;
+  const f = (async () => { asked++; return Response.json({ text: " Толкование " }); }) as unknown as typeof fetch;
+  assert.equal(await fetchTafsir("tafsir-as-saadi-russian", 2, 255, f, bucket as never), "Толкование");
+  assert.equal(await fetchTafsir("tafsir-as-saadi-russian", 2, 255, f, bucket as never), "Толкование");
+  assert.equal(asked, 1);
+});
+
+function withFetch(extra: (u: string) => Response | null) {
+  const source = fakeSource();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    const s = String(u);
+    if (s.includes("api.telegram.org")) return Response.json({ ok: true, result: { message_id: 7 } });
+    if (s.includes("alquran.cloud")) return source(u, init);
+    const r = extra(s);
+    if (r) return r;
+    return new Response("blocked in test", { status: 404 });
+  }) as typeof fetch;
+  return () => { globalThis.fetch = realFetch; };
+}
+
+test("черновик раздела: один невидимый проект, номер при первой сборке, следующий заход — новый черновик", async () => {
+  const restore = withFetch(() => null);
+  try {
+    const { call, put, db, env } = setup({ QURAN_REELS: "all" });
+    const c1 = (await (await call("/quran/config", OWNER)).json()) as any;
+    const c2 = (await (await call("/quran/config", OWNER)).json()) as any;
+    assert.equal(c1.project.id, c2.project.id, "заходы и выходы не плодят проекты");
+    assert.equal(c1.project.no, null);
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM projects WHERE user_id = ?`).get(OWNER) as any).n, 1);
+    // The choice is kept in the project.
+    await put(`/quran/prefs?project=${c1.project.id}`, OWNER, { reciter: "ar.husary", rows: [{ surah: 2, from: 1, to: 7 }] });
+    // The trace of a reciter listened to.
+    let r = await call("/quran/trail", OWNER, { projectId: c1.project.id, reciter: "ar.husary" });
+    assert.deepEqual(((await r.json()) as any).heard, ["ar.husary"]);
+    r = await call("/quran/trail", USER, { projectId: c1.project.id, reciter: "ar.alafasy" });
+    assert.equal(r.status, 404, "чужой проект не меняется");
+    const c3 = (await (await call("/quran/config", OWNER)).json()) as any;
+    assert.deepEqual(c3.project.heard, ["ar.husary"]);
+    assert.equal(c3.prefs.reciter, "ar.husary");
+    // A draft is not in «Мои проекты».
+    const { listProjects } = await import("../src/lib/projects.ts");
+    assert.deepEqual(await listProjects(env as never, OWNER), []);
+
+    // The first build numbers the project.
+    r = await call("/quran/render", OWNER, { ranges: [{ surah: 2, from: 6, to: 7 }], projectId: c1.project.id, output: "mp3" });
+    const b1 = (await r.json()) as any;
+    assert.equal(b1.projectId, c1.project.id);
+    assert.equal(b1.no, "001");
+    // Building again in it is a new version of the same project.
+    r = await call("/quran/render", OWNER, { ranges: [{ surah: 2, from: 6, to: 7 }], reciter: "ar.alafasy", projectId: c1.project.id, output: "mp3" });
+    assert.equal(((await r.json()) as any).no, "001");
+    // The next visit starts a new draft, which becomes 002.
+    const c4 = (await (await call("/quran/config", OWNER)).json()) as any;
+    assert.notEqual(c4.project.id, c1.project.id);
+    assert.equal(c4.prefs.reciter, "ar.husary", "новый проект начинается с последнего выбора");
+    assert.deepEqual(c4.project.heard, [], "следы у каждого проекта свои");
+    r = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], projectId: c4.project.id, output: "mp3" });
+    assert.equal(((await r.json()) as any).no, "002");
+    assert.deepEqual((await listProjects(env as never, OWNER)).map((p) => p.no).sort(), ["001", "002"]);
+    // An old project opens with its choice and traces.
+    const c5 = (await (await call(`/quran/config?project=${c1.project.id}`, OWNER)).json()) as any;
+    assert.equal(c5.project.id, c1.project.id);
+    assert.equal(c5.project.no, "001");
+    assert.deepEqual(c5.project.heard, ["ar.husary"]);
+    // Popularity of ayahs.
+    const st = db.prepare(`SELECT ayah, built FROM quran_ayah_stats ORDER BY ayah`).all() as any[];
+    assert.deepEqual(st.map((x) => [x.ayah, x.built]), [["112:1", 1], ["2:6", 2], ["2:7", 2]]);
+  } finally { restore(); }
+});
+
+test("чтец: запись аята скачивается в общую базу один раз, повторное прослушивание её не качает", async () => {
+  let downloads = 0;
+  const restore = withFetch((u) => (u.startsWith("https://cdn.islamic.network/") ? (downloads++, new Response(new Uint8Array(1000), { headers: { "Content-Type": "audio/mpeg" } })) : null));
+  try {
+    const bucket = memBucket();
+    const { call } = setup({ BUCKET: bucket as never } as never);
+    let r = await call("/quran/recitation?reciter=ar.alafasy&key=2:255", OWNER);
+    assert.equal(r.status, 200);
+    assert.match(((await r.json()) as any).url, /quran-cache\/audio\/ar\.alafasy\/262\.mp3/);
+    r = await call("/quran/recitation?reciter=ar.alafasy&key=2:255", OWNER);
+    assert.equal(r.status, 200);
+    assert.equal(downloads, 1);
+    assert.equal((await call("/quran/recitation?reciter=evil&key=2:255", OWNER)).status, 400);
+    assert.equal((await call("/quran/recitation?reciter=ar.alafasy&key=2:300", OWNER)).status, 400);
+  } finally { restore(); }
+});
+
+test("озвучка перевода и тафсира: текст из источника — в общую базу, изменённый — лично пользователю", async () => {
+  let tts = 0;
+  const restore = withFetch((u) => {
+    if (u.includes("api.openai.com")) { tts++; return new Response(new Uint8Array([1, 2, 3, 4]), { headers: { "Content-Type": "audio/mpeg" } }); }
+    if (u.includes("tafsir_api")) return Response.json({ text: "Первое предложение. Второе предложение." });
+    return null;
+  });
+  try {
+    const bucket = memBucket();
+    const { call } = setup({ BUCKET: bucket as never, OPENAI_API_KEY: "sk" } as never);
+    const cfg = (await (await call("/quran/config", OWNER)).json()) as any;
+    const voice = { voice: { provider: "openai", id: "onyx" }, style: "calm", speed: 1 };
+    // The translation of 2:1–2 read by the narrator: voiced once for everyone.
+    let r = await call("/quran/translation/voice", OWNER, { ranges: [{ surah: 2, from: 1, to: 2 }], translation: "ru.kuliev", voice, projectId: cfg.project.id });
+    assert.equal(r.status, 200);
+    const tr = (await r.json()) as any;
+    assert.deepEqual([...new Set(tr.parts.map((p: any) => p.key))], ["2:1", "2:2"]);
+    const after1 = tts;
+    assert.ok(after1 >= 2);
+    r = await call("/quran/translation/voice", OWNER, { ranges: [{ surah: 2, from: 1, to: 2 }], translation: "ru.kuliev", voice });
+    assert.equal(tts, after1, "тот же перевод тем же голосом второй раз не озвучивается");
+    assert.ok([...bucket.stored.keys()].some((k) => k.startsWith("voice-previews/tafsir/")));
+    // The tried voice is a trace in the project.
+    const c2 = (await (await call("/quran/config", OWNER)).json()) as any;
+    assert.deepEqual(c2.project.voices, ["openai:onyx|calm|1.00"]);
+
+    // The tafsir as the source gives it: shared; changed by the user: in the user's folder.
+    const ranges = [{ surah: 2, from: 255, to: 255 }];
+    const before = new Set(bucket.stored.keys());
+    r = await call("/quran/tafsir/voice", OWNER, { slug: "tafsir-as-saadi-russian", text: "Первое предложение. Второе предложение.", voice, ranges });
+    assert.equal(r.status, 200);
+    let added = [...bucket.stored.keys()].filter((k) => !before.has(k) && !k.startsWith("quran-cache/"));
+    assert.ok(added.length && added.every((k) => k.startsWith("voice-previews/tafsir/")), added.join());
+    const before2 = new Set(bucket.stored.keys());
+    r = await call("/quran/tafsir/voice", OWNER, { slug: "tafsir-as-saadi-russian", text: "Первое предложение. Моё пояснение.", voice, ranges });
+    added = [...bucket.stored.keys()].filter((k) => !before2.has(k));
+    assert.deepEqual(added.map((k) => k.split("/").slice(0, 3).join("/")), [`users/${OWNER}/voice-cache`], "только изменённый кусок озвучен заново и лежит лично");
+  } finally { restore(); }
+});
+
+test("выжимка тафсира: по тексту из источника делается один раз для всех", async () => {
+  let ai = 0;
+  const restore = withFetch((u) => {
+    if (u.includes("api.anthropic.com")) { ai++; return Response.json({ content: [{ type: "text", text: "Коротко о главном." }], stop_reason: "end_turn" }); }
+    if (u.includes("tafsir_api")) return Response.json({ text: "Длинное толкование." });
+    return null;
+  });
+  try {
+    const { call } = setup({ ANTHROPIC_API_KEY: "sk" } as never);
+    const body = { text: "Длинное толкование.", targetSec: 30, slug: "tafsir-as-saadi-russian", ranges: [{ surah: 2, from: 255, to: 255 }] };
+    let r = await call("/quran/tafsir/summary", OWNER, body);
+    assert.equal(r.status, 200, await r.clone().text());
+    r = await call("/quran/tafsir/summary", OWNER, body);
+    assert.equal(((await r.json()) as any).text, "Коротко о главном.");
+    assert.equal(ai, 1);
+  } finally { restore(); }
 });

@@ -8,7 +8,7 @@ import type { JobRow, ProjectRow } from "./db.ts";
 import { keys, presign } from "./r2.ts";
 import { ownVoiceIds, stockMedia } from "./textreels.ts";
 import { photoMedia } from "./photos.ts";
-import { tafsirOwnKey, tafsirPlan } from "./quran.ts";
+import { recitationKey, tafsirOwnKey, tafsirPlan, translationPlan, type TafsirPiece } from "./quran.ts";
 
 // ---------- jobs ----------
 
@@ -49,13 +49,28 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
   let tafsirAudioUrl: string | undefined;
   let tafsirCache: TextReelRequest["tafsirCache"];
   if (t?.voice === "own" && t.ownId) tafsirAudioUrl = await presign(env, tafsirOwnKey(job.user_id, t.ownId), "GET", 6 * 3600);
-  else if (t) {
-    const plan = await tafsirPlan(env, job.user_id, spec);
-    tafsirCache = await Promise.all(plan.map(async (p) => {
-      if (!(await env.BUCKET.head(p.key))) return null;
-      const align = await env.BUCKET.head(`${p.key}.json`);
-      return { audio: await presign(env, p.key, "GET", 6 * 3600), ...(align ? { align: await presign(env, `${p.key}.json`, "GET", 6 * 3600) } : {}) };
-    }));
+  else if (t) tafsirCache = await cachedPieces(env, await tafsirPlan(env, job.user_id, spec));
+
+  // The reciter's files from the shared base (fetched from the source into it now, if they are not there yet),
+  // and the translation pieces the user already listened to.
+  let ayahAudio: TextReelRequest["ayahAudio"];
+  let trCache: TextReelRequest["trCache"];
+  const q = spec.quran;
+  if (q) {
+    if (q.read !== "tr") {
+      ayahAudio = new Array(q.ayahs.length).fill(null);
+      let next = 0;
+      const worker = async () => {
+        for (let i = next++; i < q.ayahs.length; i = next++) {
+          const key = await recitationKey(env, q.reciter, q.ayahs[i]!.n).catch(() => null);
+          if (key) ayahAudio![i] = await presign(env, key, "GET", 6 * 3600);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, q.ayahs.length) }, worker));
+    }
+    if (q.read === "tr" || q.read === "both") {
+      trCache = await Promise.all((await translationPlan(env, job.user_id, spec).catch(() => [] as TafsirPiece[][])).map((plan) => cachedPieces(env, plan)));
+    }
   }
 
   const req: TextReelRequest = {
@@ -65,6 +80,8 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
     ownVoices: await ownVoiceIds(env, job.user_id, spec),
     tafsirAudioUrl,
     tafsirCache,
+    ayahAudio,
+    trCache,
     media,
     outputUploadUrl: await presign(env, job.output_key ?? keys.output(job.user_id, job.id), "PUT", 6 * 3600),
     sourceUploadUrl: spec.output === "reel" ? await presign(env, project.source_key, "PUT", 6 * 3600) : undefined,
@@ -82,3 +99,12 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
   await env.DB.prepare(`UPDATE jobs SET status = 'starting', updated_at = ? WHERE id = ?`).bind(Date.now(), job.id).run();
 }
 
+
+/** For each piece: links to its kept voice (and timing), or null when it was never voiced. */
+async function cachedPieces(env: Env, plan: TafsirPiece[]): Promise<({ audio: string; align?: string } | null)[]> {
+  return Promise.all(plan.map(async (p) => {
+    if (!(await env.BUCKET.head(p.key))) return null;
+    const align = await env.BUCKET.head(`${p.key}.json`);
+    return { audio: await presign(env, p.key, "GET", 6 * 3600), ...(align ? { align: await presign(env, `${p.key}.json`, "GET", 6 * 3600) } : {}) };
+  }));
+}
