@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseBrandbook } from "@montazher/shared";
+import { fontForWord, parseBrandbook } from "@montazher/shared";
 import { assColor, assText, assTime, buildAss, groupWords } from "../src/ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, wordGaps } from "../src/cuts.ts";
 import { needsWords, dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, musicDuckVolume, zoomExpr } from "../src/pipeline.ts";
@@ -197,9 +197,24 @@ test("ass: fonts get their size factor, Arabic words in a Latin font fall back t
   const b = parseBrandbook({ subtitles: { font: "Manrope Bold", sizePx: 80, uppercase: false, arabicFont: "Cairo ExtraBold", wordsOnScreen: 3 } });
   const ass = buildAss([{ w: "сказал", start: 0, end: 0.4 }, { w: "الله", start: 0.45, end: 0.9 }], b);
   assert.match(ass, /^Style: Sub,Manrope Bold,68,/m);
-  assert.match(ass, /\{\\fnCairo ExtraBold\\fs88\}الله\{\\r\}/);
+  // Inside Russian text an Arabic word is drawn 15% larger.
+  assert.match(ass, /\{\\fnCairo ExtraBold\\fs101\}الله\{\\r\}/);
   // Old saved name of the Arabic font still works.
   assert.equal(parseBrandbook({ subtitles: { arabicFont: "Amiri" } }).subtitles.arabicFont, "Amiri Bold");
+});
+
+test("ass: Arabic signs a font lacks (﵁, Quran words in a tafsir) never show as squares", () => {
+  const b = parseBrandbook({ subtitles: { font: "Amiri Quran Regular", sizePx: 60, uppercase: false, wordsOnScreen: 3 } });
+  // The ayah layer keeps its own font for ordinary words; a blessing ligature it lacks takes Noto Naskh.
+  const ass = buildAss([{ w: "ٱللَّهِ", start: 0, end: 0.4 }, { w: "﵁", start: 0.45, end: 0.9 }], b);
+  assert.match(ass, /\{\\fnNoto Naskh Arabic Bold\\fs74\}﵁\{\\r\}/);
+  assert.doesNotMatch(ass, /\\fn[^\\}]*\}?ٱللَّهِ/);
+  // Tafsir under the ayah: Arabic inside Russian text in bold Noto Naskh (not the thin Amiri), neighbours in one run.
+  const tr = buildAss([], parseBrandbook({ subtitles: { uppercase: false } }), { to: "ru", lines: [{ start: 0, end: 1, text: "Ибн Аббас сказал: شُهَدَآءَكُمُ своих, (رضي الله عنهم) ﷺ" }] });
+  assert.match(tr, /сказал: \{\\fnNoto Naskh Arabic Bold\\fs\d+\}شُهَدَآءَكُمُ\{\\r[^}]*\} своих, \{\\fnNoto Naskh Arabic Bold\\fs\d+\}\(رضي الله عنهم\) ﷺ\{/);
+  // A blocky Arabic font falls back to the blocky Noto Kufi.
+  assert.equal(fontForWord("﵁", "Montserrat ExtraBold", "Cairo ExtraBold").id, "Noto Kufi Arabic ExtraBold");
+  assert.equal(fontForWord("الله", "Montserrat ExtraBold", "Cairo ExtraBold").id, "Cairo ExtraBold");
 });
 
 test("ass: effects of the fine settings become tags, glow is drawn under the text", () => {
