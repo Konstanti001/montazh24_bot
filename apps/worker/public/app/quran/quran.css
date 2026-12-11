@@ -6,6 +6,14 @@
 .qsub { font-size: 12.5px; color: var(--hint); line-height: 1.35; margin-top: 2px; }
 .qtop .badge { flex-shrink: 0; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); border: 1px solid rgba(197,160,89,.4); border-radius: 12px; padding: 3px 9px; }
 .qayahs { display: grid; gap: 10px; margin-top: 10px; }
+/* «Текст аятов»: the block and its lines fold and unfold softly (height + fade), as the other folding settings do. */
+.qfold, .qln { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .3s cubic-bezier(.2,.8,.2,1), opacity .24s ease, transform .3s cubic-bezier(.2,.8,.2,1); }
+.qfold > div, .qln > div { overflow: hidden; min-height: 0; }
+.qfold { transform: translateY(-4px); }
+.qfold.open { grid-template-rows: 1fr; opacity: 1; transform: none; }
+.qln { grid-template-rows: 1fr; opacity: 1; }
+.qfold.no-ar .ar-ln, .qfold.no-tr .tr-ln { grid-template-rows: 0fr; opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .qfold, .qln { transition: none; transform: none; } }
 .qayah { background: rgba(0,0,0,.22); border-radius: 14px; padding: 12px; }
 .qayah .k { font-size: 12px; color: var(--accent); }
 .qayah .ar { direction: rtl; text-align: right; font-family: "Amiri", "Scheherazade New", serif; font-size: 22px; line-height: 1.9; margin: 6px 0; color: #F0D79A; }
@@ -266,3 +274,6 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 .tx-nav .tx-go { flex-shrink: 0; width: 8px; height: 8px; margin-right: 3px; border-right: 1.6px solid var(--accent); border-bottom: 1.6px solid var(--accent); transform: rotate(-45deg); }
 #looksSec .qayahs { margin-top: 12px; }
 #looksSec .listen-note { text-align: center; margin-top: 8px; }
+.qayah .qln > .ar { margin: 0; padding: 6px 0; }
+.qpart .qln > .ar { padding: 0; }
+.qpart .tr-ln { grid-column: 2; }

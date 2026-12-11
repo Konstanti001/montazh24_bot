@@ -1,6 +1,7 @@
 // The user's subtitle look: loading, saving and drawing it close to what libass draws.
 // The look is saved for the user (PUT /text-style) and goes with every new video and text reel.
 // The editor itself («⚙ Настройки → Шрифты и субтитры») lives in fontstudio.js.
+import { recall, remember } from "./quick.js";
 
 /** Preview text: Quran 2:152 (chosen by the owner). */
 export const AYAH = { ref: "2:152", ar: "فَاذْكُرُونِي أَذْكُرْكُمْ", ru: "Поминайте Меня, и Я буду помнить о вас", en: "Remember Me, and I will remember you" };
@@ -59,12 +60,18 @@ export function initSubStyle(api) {
   if (S.ready) return S.ready;
   S.api = api;
   S.ready = (async () => {
-    S.cat = await api("/fonts");
-    loadFontsCss();
-    const [saved, my] = await Promise.all([
+    // All three at once; the font list (the same for everyone, changes only with a new release) opens from the copy
+    // kept on this phone and is refreshed quietly for next time.
+    const kept = recall("fonts");
+    const cat = api("/fonts").then((c) => { remember("fonts", c); return c; });
+    const [c, saved, my] = await Promise.all([
+      kept ? Promise.resolve(kept) : cat,
       api("/text-style").then((r) => r.style).catch(() => null),
       api("/text-presets").catch(() => []),
     ]);
+    if (kept) cat.catch(() => {});
+    S.cat = c;
+    loadFontsCss();
     S.my = Array.isArray(my) ? my : [];
     S.style = saved ? fillStyle(saved) : lookStyle(S.cat.looks.find((l) => l.id === "youtube"), "ru");
     return clone(S.style);

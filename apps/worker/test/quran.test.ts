@@ -110,7 +110,7 @@ function setup(extra: Record<string, string> = {}) {
   for (const id of [OWNER, USER]) db.prepare(`INSERT INTO users (id, period_start, credits, created_at) VALUES (?, ?, 3, ?)`).run(id, now, now);
   const queue: unknown[] = [];
   const env = {
-    DB: { prepare: (sql: string) => stmt(sql) }, ADMIN_IDS: String(OWNER), TELEGRAM_BOT_TOKEN: "1:x",
+    DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } }, ADMIN_IDS: String(OWNER), TELEGRAM_BOT_TOKEN: "1:x",
     R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
     BUCKET: memBucket(),
     RENDER_QUEUE: { send: async (m: unknown) => void queue.push(m) },
@@ -569,5 +569,22 @@ test("выжимка тафсира: по тексту из источника �
     r = await call("/quran/tafsir/summary", OWNER, body);
     assert.equal(((await r.json()) as any).text, "Коротко о главном.");
     assert.equal(ai, 1);
+  } finally { restore(); }
+});
+
+test("текст аятов заранее (peek) не считается открытым; открытие считается через /opened", async () => {
+  const restore = withFetch(fakeSource());
+  try {
+    const { call, db } = setup({ QURAN_REELS: "all" });
+    const ranges = [{ surah: 2, from: 1, to: 3 }];
+    const r = await call("/quran/ayahs", OWNER, { ranges, translation: "ru.kuliev", basmala: true, peek: true });
+    assert.equal(r.status, 200);
+    assert.deepEqual(((await r.json()) as any).ayahs.map((a: any) => a.key), ["1:1", "2:1", "2:2", "2:3"]);
+    const opened = () => (db.prepare(`SELECT ayah, opened FROM quran_ayah_stats WHERE opened > 0 ORDER BY ayah`).all() as any[]).map((x) => [x.ayah, x.opened]);
+    assert.deepEqual(opened(), []);
+    assert.equal((await call("/quran/opened", OWNER, { ranges })).status, 200);
+    assert.deepEqual(opened(), [["2:1", 1], ["2:2", 1], ["2:3", 1]]);
+    await call("/quran/ayahs", OWNER, { ranges, translation: "ru.kuliev" });
+    assert.deepEqual(opened(), [["2:1", 2], ["2:2", 2], ["2:3", 2]]);
   } finally { restore(); }
 });

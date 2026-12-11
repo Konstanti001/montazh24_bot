@@ -1,0 +1,33 @@
+// What a page got from the server last time, kept on this phone for this Telegram user.
+// The page draws itself from it at once and then quietly takes the fresh answer, so entering a section does not wait.
+const VERSION = 1;
+const MAX_AGE_MS = 14 * 24 * 3600_000;
+
+function key(name) {
+  const id = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
+  return id ? `quick${VERSION}:${id}:${name}` : null;
+}
+
+/** The kept answer, or null when there is none (first visit, another user, too old). */
+export function recall(name, now = Date.now()) {
+  const k = key(name);
+  if (!k) return null;
+  try {
+    const v = JSON.parse(localStorage.getItem(k) || "null");
+    return v && now - v.at < MAX_AGE_MS ? v.data : null;
+  } catch { return null; }
+}
+
+export function remember(name, data, now = Date.now()) {
+  const k = key(name);
+  if (!k) return;
+  try { localStorage.setItem(k, JSON.stringify({ at: now, data })); } catch {}
+}
+
+/** Changes the kept answer in place (for example, after the page saved the user's choice). */
+export function patchKept(name, change) {
+  const v = recall(name);
+  if (v) remember(name, change(v));
+}
+
+export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

@@ -4,6 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
+  <!-- The page's scripts load at once, not one after another. -->
+  <link rel="modulepreload" href="./quran.js" />
+  <link rel="modulepreload" href="../subsettings.js" />
+  <link rel="modulepreload" href="../logosettings.js" />
+  <link rel="modulepreload" href="../voicesettings.js" />
+  <link rel="modulepreload" href="./drum.js" />
+  <link rel="modulepreload" href="../mediaviewer.js" />
+  <link rel="modulepreload" href="../quick.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
@@ -64,7 +72,7 @@
             </div></div>
           </div>
           <button type="button" id="showAyahs" class="tx-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10.2 5 7.6 4.5 4 4.8v13c3.6-.3 6.2.2 8 1.7 1.8-1.5 4.4-2 8-1.7v-13c-3.6-.3-6.2.2-8 1.7zM12 6.5v13"/></svg><span>Текст аятов</span></button>
-          <div id="ayahs" class="qayahs hidden"></div>
+          <div id="ayahs" class="qfold hidden"><div><div id="ayahsIn" class="qayahs"></div></div></div>
           <div id="screenPart2" class="tx-line" aria-hidden="true"></div>
           <div class="tx-cap">Голос перевода</div>
           <label class="q"><span class="qt"><b>Читать перевод после аята</b></span><input id="readOn" type="checkbox" class="switch" /></label>

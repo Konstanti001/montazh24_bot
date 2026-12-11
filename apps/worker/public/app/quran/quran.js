@@ -4,7 +4,9 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
+import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
+const KEPT = "quran-config";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -67,16 +69,37 @@ function changed() {
 function ranges() { return S.rows.map((r) => ({ surah: r.surah, from: r.from, to: r.to })); }
 
 // ---------- text, audio, tafsir ----------
+// The text of the chosen ayahs is loaded ahead, as soon as they are chosen, so «Текст аятов» opens at once.
+// One request at a time for one choice: a click while it is on its way waits for that same request.
+let ayahsReq = null;
+function ayahsBody() {
+  return JSON.stringify({ ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, show: $("show").value, read: S.read, peek: true });
+}
 async function loadAyahs() {
   if (S.ayahs) return S.ayahs;
-  const r = await api("/quran/ayahs", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, show: $("show").value, read: S.read }) });
-  S.ayahs = r.ayahs; S.estSec = r.estSec;
-  summary();
-  return S.ayahs;
+  const body = ayahsBody();
+  if (ayahsReq?.body !== body) {
+    const req = { body, p: null };
+    req.p = api("/quran/ayahs", { method: "POST", body }).then((r) => {
+      // The choice may have changed while the text was on its way: then it is not this choice's text.
+      if (ayahsReq === req && ayahsBody() === body) { S.ayahs = r.ayahs; S.estSec = r.estSec; summary(); }
+      return r.ayahs;
+    }).finally(() => { if (ayahsReq === req) ayahsReq = null; });
+    ayahsReq = req;
+  }
+  return ayahsReq.p;
+}
+let aheadTimer = null;
+function loadAyahsAhead() {
+  clearTimeout(aheadTimer);
+  aheadTimer = setTimeout(() => { if (!S.ayahs && S.cfg) loadAyahs().catch(() => {}); }, 400);
 }
 async function showAyahs() {
   // Nothing on screen: there is nothing to preview.
   if (!$("subsOn").checked && !$("trOn").checked) return toast("Включите аят или перевод на экране.");
+  // The popularity of ayahs counts the text opened, not the text loaded ahead.
+  api("/quran/opened", { method: "POST", body: JSON.stringify({ ranges: ranges() }) }).catch(() => {});
+  if (S.ayahs) { S.preview = true; drawAyahs(); return; }
   showBusy("Загружаю аяты…");
   try { await loadAyahs(); S.preview = true; drawAyahs(); } catch (e) { toast(e.message); } finally { hideBusy(); }
 }
@@ -85,35 +108,64 @@ async function showAyahs() {
  * translation or both (просьба владельца 2026-12-11); with both off it closes. `reload`: the text itself changed.
  */
 async function refreshAyahs(reload) {
-  if (reload) S.ayahs = null;
+  if (reload) { S.ayahs = null; if (ayahsReq?.body !== ayahsBody()) ayahsReq = null; loadAyahsAhead(); }
   if (!S.preview) return;
-  if (!$("subsOn").checked && !$("trOn").checked) { $("ayahs").classList.add("hidden"); return; }
+  if (!$("subsOn").checked && !$("trOn").checked) { foldAyahs(false); return; }
   if (!S.ayahs) { try { await loadAyahs(); } catch (e) { toast(e.message); return; } }
   drawAyahs();
 }
+/**
+ * «Текст аятов»: the Arabic and the translation lines are always drawn; the switches fold and unfold them softly
+ * (height and fade, like the other folding settings), and the whole block opens and closes the same way.
+ */
+let drawn = null;
+function line(cls, text) {
+  const w = el("div", `qln ${cls}-ln`);
+  w.append(el("div", cls, text));
+  return w;
+}
 function drawAyahs() {
   const ar = $("subsOn").checked, tr = $("trOn").checked;
-  const box = $("ayahs"); box.innerHTML = "";
-  if (!ar && !tr) { box.classList.add("hidden"); return; }
-  for (const a of S.ayahs ?? []) {
-    const card = el("div", "qayah");
-    card.append(el("div", "k", a.key));
-    // «Частями»: the same parts as in the reel, numbered, each Arabic part with its piece of the translation.
-    if (a.parts && a.parts.ar.length > 1) {
-      a.parts.ar.forEach((p, i) => {
-        const row = el("div", "qpart");
-        row.append(el("span", "pn", String(i + 1)));
-        if (ar) row.append(el("div", "ar", p));
-        if (tr && a.parts.tr[i]) row.append(el("div", "tr", a.parts.tr[i]));
-        card.append(row);
-      });
-    } else {
-      if (ar) card.append(el("div", "ar", a.ar));
-      if (tr && a.tr) card.append(el("div", "tr", a.tr));
+  const box = $("ayahs");
+  box.classList.toggle("no-ar", !ar);
+  box.classList.toggle("no-tr", !tr);
+  if (drawn !== S.ayahs) {
+    drawn = S.ayahs;
+    const list = $("ayahsIn"); list.innerHTML = "";
+    for (const a of S.ayahs ?? []) {
+      const card = el("div", "qayah");
+      card.append(el("div", "k", a.key));
+      // «Частями»: the same parts as in the reel, numbered, each Arabic part with its piece of the translation.
+      if (a.parts && a.parts.ar.length > 1) {
+        a.parts.ar.forEach((p, i) => {
+          const row = el("div", "qpart");
+          row.append(el("span", "pn", String(i + 1)), line("ar", p));
+          if (a.parts.tr[i]) row.append(line("tr", a.parts.tr[i]));
+          card.append(row);
+        });
+      } else {
+        card.append(line("ar", a.ar));
+        if (a.tr) card.append(line("tr", a.tr));
+      }
+      list.append(card);
     }
-    box.append(card);
+    if (!box.classList.contains("hidden") && box.classList.contains("open")) list.animate?.([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: reduceMotion() ? 0 : 260, easing: "cubic-bezier(.2,.8,.2,1)" });
   }
-  box.classList.remove("hidden");
+  foldAyahs(ar || tr);
+}
+const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+/** Opens or closes the block softly; `hidden` only after it has folded, so nothing jumps. */
+function foldAyahs(open) {
+  const box = $("ayahs");
+  clearTimeout(box._t);
+  if (open) {
+    box.classList.remove("hidden");
+    void box.offsetHeight; // the folded state is drawn first, so the opening is seen
+    box.classList.add("open");
+  } else {
+    box.classList.remove("open");
+    box._t = setTimeout(() => box.classList.add("hidden"), reduceMotion() ? 0 : 320);
+  }
 }
 function globalAyah(surah, ayah) {
   let n = 0;
@@ -917,9 +969,13 @@ function savePrefsSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(() =>
 function savePrefs(leaving) {
   if (!S.cfg) return;
   clearTimeout(saveTimer);
-  const body = JSON.stringify(collectPrefs());
+  // Opened from the kept copy: the project to save into is known once the server has answered.
+  if (S.waiting && !leaving) { S.waiting.then(() => { S.waiting = null; savePrefs(false); }); return; }
+  const prefs = collectPrefs();
+  const body = JSON.stringify(prefs);
   if (body === S.savedPrefs) return;
   S.savedPrefs = body;
+  if (S.keep) patchKept(KEPT, (c) => ({ ...c, prefs }));
   fetch(`/api/quran/prefs${S.projectId ? `?project=${encodeURIComponent(S.projectId)}` : ""}`, { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } })
     .catch(() => { S.savedPrefs = null; });
 }
@@ -992,22 +1048,62 @@ function showResult(url, output) {
   $("download").onclick = (e) => { if (tg?.openLink) { e.preventDefault(); tg.openLink(url); } };
 }
 
+/** Switches that follow what is connected on the server (stock keys, admin). */
+function applyFlags() {
+  $("stockFx").classList.toggle("hidden", !S.cfg.stock);
+  const both = S.cfg.stockSources?.pixabay && S.cfg.stockSources?.pexels;
+  $("stockSourceBox").classList.toggle("hidden", !both);
+  if (both) $("stockSource").value = "both";
+  else $("stockSource").value = S.cfg.stockSources?.pexels ? "pexels" : "pixabay";
+  $("noStock").classList.toggle("hidden", S.cfg.stock);
+  $("adminSec").classList.toggle("hidden", !S.cfg.isAdmin);
+}
+/** The saved choice on the page. */
+function showPrefs(p, fromLink) {
+  applyPrefs(p || {}, fromLink);
+  paintReciters();
+  renderRows(); renderThemes(); pickFormat(S.format); changed();
+  $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.output));
+  setOutput(S.output);
+  $("shotV").textContent = $("shot").value;
+}
+function takeProject(cfg) {
+  S.projectId = cfg.project?.id ?? null; S.projectNo = cfg.project?.no ?? null;
+  S.heard = new Set(cfg.project?.heard || []);
+  showProject();
+}
+/**
+ * The page opened from the copy kept on the phone; now the server's answer has come. The project always comes from
+ * the server; the choice too, unless the user has already started changing the page.
+ */
+function takeFresh(cfg, kept, fromLink) {
+  S.cfg = cfg;
+  takeProject(cfg);
+  if (!same(cfg.looks, kept.looks)) { const v = $("look").value; fillLooks(); setIf("look", v); }
+  applyFlags();
+  if (!S.touched && !same(cfg.prefs, kept.prefs)) { showPrefs(cfg.prefs, fromLink); drum?.refresh(); syncOpts(); summary(); }
+  else paintReciters();
+}
+
 async function init() {
+  const q = new URLSearchParams(location.search);
+  // «Открыть и изменить» in «Мои проекты» opens that project; otherwise the section's draft.
+  const pid = q.get("project");
+  const fresh = api(`/quran/config${pid ? `?project=${encodeURIComponent(pid)}` : ""}`);
+  // The draft opens at once from the copy kept on this phone; a project from «Мои проекты» waits for its own data.
+  const kept = pid ? null : recall(KEPT);
+  S.keep = !pid;
   try {
-    // «Открыть и изменить» in «Мои проекты» opens that project; otherwise the section's draft.
-    const pid = new URLSearchParams(location.search).get("project");
-    S.cfg = await api(`/quran/config${pid ? `?project=${encodeURIComponent(pid)}` : ""}`);
-    if (S.cfg.project) {
-      S.projectId = S.cfg.project.id; S.projectNo = S.cfg.project.no;
-      S.heard = new Set(S.cfg.project.heard || []);
-    }
+    S.cfg = kept || await fresh;
   } catch (e) {
     document.querySelector("main").innerHTML = "";
     document.querySelector("main").append(el("p", null, e.message), Object.assign(el("a", "back", "← На главную"), { href: "/app/" }));
     return;
   }
+  if (S.keep) fresh.then((c) => remember(KEPT, c)).catch(() => {});
+  takeProject(S.cfg);
+  if (kept) { S.projectId = null; S.waiting = fresh.then(() => undefined, () => undefined); }
   // A shared link like /app/quran/?s=2&a=255-257 opens with those ayahs.
-  const q = new URLSearchParams(location.search);
   const s = Number(q.get("s"));
   if (s >= 1 && s <= 114) {
     const [a, b] = String(q.get("a") || "1").split("-").map(Number);
@@ -1020,22 +1116,11 @@ async function init() {
   fillSelect("tafsir", S.cfg.tafsirs.map((t) => ({ id: t.id, title: `${t.title}${t.lang === "ar" ? " · араб." : ""}` })), S.cfg.tafsirs[0]?.id);
   fillSelect("transition", S.cfg.transitions, "fade");
   fillLooks();
-  $("stockFx").classList.toggle("hidden", !S.cfg.stock);
-  const both = S.cfg.stockSources?.pixabay && S.cfg.stockSources?.pexels;
-  $("stockSourceBox").classList.toggle("hidden", !both);
-  if (both) $("stockSource").value = "both";
-  else $("stockSource").value = S.cfg.stockSources?.pexels ? "pexels" : "pixabay";
-  $("noStock").classList.toggle("hidden", S.cfg.stock);
-  $("adminSec").classList.toggle("hidden", !S.cfg.isAdmin);
-  const p = S.cfg.prefs || {};
-  applyPrefs(p, s >= 1 && s <= 114);
-  paintReciters();
-  renderRows(); renderThemes(); pickFormat(S.format); changed();
-  $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.output));
-  setOutput(S.output);
-  $("shotV").textContent = $("shot").value;
+  applyFlags();
+  showPrefs(S.cfg.prefs, s >= 1 && s <= 114);
 
   drum = mountDrum({ field: $("ayahField"), surahs: S.cfg.surahs, rows: () => S.rows, maxAyahs: S.cfg.maxAyahs, onChange: () => { changed(); savePrefsSoon(); } });
+  if (kept) fresh.then((c) => takeFresh(c, kept, s >= 1 && s <= 114)).catch((e) => toast(e.message));
   $("basmala").onchange = changed;
   $("translation").onchange = () => { refreshAyahs(true); summary(); };
   for (const id of ["trOn", "subsOn"]) $(id).addEventListener("change", () => refreshAyahs(false));
@@ -1070,7 +1155,7 @@ async function init() {
   };
   syncOpts();
   // Every change on the page is remembered (on the server), the title and the reel name are not.
-  for (const ev of ["change", "click"]) document.querySelector("main").addEventListener(ev, () => savePrefsSoon());
+  for (const ev of ["change", "click"]) document.querySelector("main").addEventListener(ev, () => { S.touched = true; savePrefsSoon(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") savePrefs(true); });
 
   // Fonts and look: the same editor as everywhere opens over this page and closes back to it, nothing here is lost.

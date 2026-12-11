@@ -3,6 +3,8 @@ import { DEFAULT_PREFS, fillPrefs, openVoiceSettings, voiceSummary } from "../vo
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "../subsettings.js";
 import { mountAccordion, sumLine, syncReveals } from "../accordion.js";
+import { patchKept, recall, remember, same } from "../quick.js";
+const KEPT = "text-page";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -202,9 +204,6 @@ async function uploadMusic(file) {
     S.tracks.unshift(r); showMusic(r.id);
   } catch (e) { toast(e.message); }
   finally { hideBusy(); }
-}
-async function loadTracks() {
-  try { S.tracks = await api("/music"); } catch { S.tracks = []; }
 }
 /** The track list from «Моя музыка»; picking a track fills its saved start and end. */
 function showMusic(selectId) {
@@ -482,6 +481,8 @@ function savePrefs(leaving) {
   const body = JSON.stringify({ text: collectPrefs() });
   if (body === S.savedPrefs) return;
   S.savedPrefs = body;
+  const text = JSON.parse(body).text;
+  patchKept(KEPT, (d) => ({ ...d, ui: { ...d.ui, text } }));
   fetch("/api/ui-prefs", { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } })
     .catch(() => { S.savedPrefs = null; });
 }
@@ -500,33 +501,58 @@ function fillSelect(id, items, value) {
   if (value) s.value = value;
 }
 
-async function loadConfig() {
-  S.cfg = await api("/text-reels/config");
-  await loadTracks();
+/** Everything the page is drawn from; one round of requests at the same time, not one after another. */
+function loadPage() {
+  return Promise.all([
+    api("/text-reels/config"), api("/music").catch(() => []), api("/ui-prefs").catch(() => ({})), api("/presets").catch(() => []),
+  ]).then(([cfg, tracks, ui, presets]) => ({ cfg, tracks: Array.isArray(tracks) ? tracks : [], ui: ui && typeof ui === "object" ? ui : {}, presets: Array.isArray(presets) ? presets : [] }));
+}
+function showConfig(d) {
+  S.cfg = d.cfg; S.tracks = d.tracks;
   showMusic($("track").value || S.cfg.music?.id);
   S.vs = fillPrefs(S.cfg, S.cfg.prefs);
   renderVoiceCard();
+  $("stockFx").classList.toggle("hidden", !S.cfg.stock);
+}
+/**
+ * The page opened from the copy kept on this phone; now the server's answer has come. Voices, music and switches
+ * come from the server; the usual choice too, unless the user has already started changing the page.
+ */
+function takeFresh(d, kept) {
+  showConfig(d);
+  if (!same(d.presets, kept.presets)) { const v = $("preset").value; fillPreset(d.presets); if (v) $("preset").value = v; }
+  const ui = S.ui; S.ui = d.ui;
+  if (S.prefsReady && !S.touched && !same(d.ui.text, ui.text)) { applyPrefs(S.ui.text); S.savedPrefs = JSON.stringify({ text: collectPrefs() }); }
+  updateEst(); sums();
+}
+function fillPreset(presets) {
+  S.presets = presets;
+  if (presets.length) fillSelect("preset", presets.map((p) => ({ id: p.id, title: `${p.emoji} ${p.title}` })), presets[0]?.id);
 }
 
 async function init() {
   if (!initData) { $("est").textContent = ERRORS.unauthorized; }
+  const q = new URLSearchParams(location.search);
+  const own = q.get("project") || q.get("job");
+  const fresh = loadPage();
+  // The usual page opens at once from the copy kept on this phone; a draft or a version from «Мои проекты» waits for the server.
+  const kept = own ? null : recall(KEPT);
+  let d;
   try {
-    await loadConfig();
+    d = kept || await fresh;
   } catch (e) {
     document.querySelector("main").innerHTML = "";
     document.querySelector("main").append(el("p", null, e.message), Object.assign(el("a", "back", "← Назад к монтажу"), { href: "/app/" }));
     return;
   }
+  fresh.then((x) => remember(KEPT, x)).catch(() => {});
+  S.ui = d.ui;
+  showConfig(d);
   fillSelect("motion", S.cfg.motions, "mix");
   fillSelect("transition", S.cfg.transitions, "mix");
   acc = mountAccordion($("acc"), { build: BUILD, onClear: sums, haptic: () => tg?.HapticFeedback?.selectionChanged?.() });
-  $("stockFx").classList.toggle("hidden", !S.cfg.stock);
-  S.ui = await api("/ui-prefs").catch(() => ({}));
   renderThemes(); renderLens(); pickFormat("9:16");
-  try {
-    S.presets = await api("/presets");
-    fillSelect("preset", S.presets.map((p) => ({ id: p.id, title: `${p.emoji} ${p.title}` })), S.presets[0]?.id);
-  } catch {}
+  fillPreset(d.presets);
 
   seg("modeSeg", (v) => { S.mode = v; syncMode(); });
   seg("outSeg", setOutput);
@@ -546,17 +572,17 @@ async function init() {
   $("go").onclick = go;
   syncOpts(); syncLabels(); setOutput("reel");
   // Opened from «Мои проекты»: fill the page with that version's settings.
-  const q = new URLSearchParams(location.search);
   if (q.get("project")) loadProject(q.get("project"));
   else if (q.get("job")) loadJob(q.get("job"));
   else {
     applyPrefs(S.ui.text);
     S.savedPrefs = JSON.stringify({ text: collectPrefs() });
     S.prefsReady = true;
-    for (const ev of ["change", "click"]) document.querySelector("main").addEventListener(ev, savePrefsSoon);
+    for (const ev of ["change", "click"]) document.querySelector("main").addEventListener(ev, () => { S.touched = true; savePrefsSoon(); });
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") savePrefs(true); });
   }
   $("saveDraft").onclick = () => saveDraft(false);
+  if (kept) fresh.then((x) => takeFresh(x, kept)).catch((e) => toast(e.message));
 }
 
 /** «Шрифты и субтитры»: the user's own subtitle look and place, the same as in videos. */
