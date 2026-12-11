@@ -24,9 +24,9 @@
         <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
         <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Аяты и чтец</b><span class="sum" id="sumAyahs"></span></span><span id="count" class="cnt"></span><span class="chev" aria-hidden="true"></span></div>
         <div class="acc-b"><div><div class="acc-in">
-          <div id="rows" class="qrows"></div>
+          <!-- Одна строка вместо полей Сура/От/До: нажатие открывает барабан выбора (drum.js). -->
+          <button type="button" id="ayahField" class="ayf" aria-haspopup="dialog"></button>
           <div id="countWarn" class="warn hidden"></div>
-          <button type="button" id="addRow" class="qadd">＋ Добавить фрагмент</button>
           <label class="q"><span class="qt"><b>Начать с басмалы</b></span><input id="basmala" type="checkbox" class="switch" /></label>
           <div class="qsec">Кто читает</div>
           <select id="reciter"></select>

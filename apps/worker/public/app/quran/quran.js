@@ -3,6 +3,7 @@
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle } from "../subsettings.js";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
+import { mountDrum } from "./drum.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -46,33 +47,8 @@ function fmt(sec) { const s = Math.round(sec); return s >= 60 ? `${Math.floor(s 
 
 // ---------- ayah rows ----------
 const maxOf = (surah) => S.cfg.surahs[surah - 1]?.ayahs ?? 1;
-function numSelect(n, value) {
-  const s = el("select");
-  for (let i = 1; i <= n; i++) { const o = el("option", null, String(i)); o.value = String(i); s.append(o); }
-  s.value = String(Math.min(value, n));
-  return s;
-}
-function renderRows() {
-  const box = $("rows"); box.innerHTML = "";
-  S.rows.forEach((r, i) => {
-    const row = el("div", "qrow");
-    const ls = el("label", null, i === 0 ? "Сура" : `Сура (${i + 1})`);
-    const ss = el("select");
-    for (const s of S.cfg.surahs) { const o = el("option", null, `${s.n}. ${s.name} (${s.ayahs})`); o.value = String(s.n); ss.append(o); }
-    ss.value = String(r.surah);
-    ss.onchange = () => { r.surah = Number(ss.value); r.from = 1; r.to = Math.min(maxOf(r.surah), 7); changed(); renderRows(); };
-    ls.append(ss);
-    const lf = el("label", null, "От"); const fs = numSelect(maxOf(r.surah), r.from); lf.append(fs);
-    const lt = el("label", null, "До"); const ts = numSelect(maxOf(r.surah), r.to); lt.append(ts);
-    fs.onchange = () => { r.from = Number(fs.value); if (r.to < r.from) { r.to = r.from; ts.value = fs.value; } changed(); };
-    ts.onchange = () => { r.to = Number(ts.value); if (r.from > r.to) { r.from = r.to; fs.value = ts.value; } changed(); };
-    const x = el("button", "x", "✕"); x.type = "button"; x.title = "Убрать";
-    x.disabled = S.rows.length === 1;
-    x.onclick = () => { S.rows.splice(i, 1); changed(); renderRows(); };
-    row.append(ls, lf, lt, x);
-    box.append(row);
-  });
-}
+let drum = null;
+const renderRows = () => drum?.refresh();
 const count = () => S.rows.reduce((s, r) => s + (r.to - r.from + 1), 0);
 function changed() {
   haptic();
@@ -894,12 +870,7 @@ async function init() {
   setOutput(S.output);
   $("shotV").textContent = $("shot").value;
 
-  $("addRow").onclick = () => {
-    if (S.rows.length >= 6) return toast("Можно до 6 фрагментов.");
-    const last = S.rows[S.rows.length - 1];
-    const next = last.to < maxOf(last.surah) ? { surah: last.surah, from: last.to + 1, to: last.to + 1 } : { surah: Math.min(114, last.surah + 1), from: 1, to: 1 };
-    S.rows.push(next); changed(); renderRows();
-  };
+  drum = mountDrum({ field: $("ayahField"), surahs: S.cfg.surahs, rows: () => S.rows, maxAyahs: S.cfg.maxAyahs, onChange: () => { changed(); savePrefsSoon(); } });
   $("basmala").onchange = changed;
   $("translation").onchange = () => { S.ayahs = null; $("ayahs").classList.add("hidden"); summary(); };
   for (const id of ["trOn", "subsOn"]) $(id).addEventListener("change", () => { S.ayahs = null; $("ayahs").classList.add("hidden"); });
