@@ -156,7 +156,8 @@ quran.post("/ayahs", async (c) => {
   // `peek`: the page loads the text ahead, while the ayahs are being chosen; it is counted as opened by /opened.
   if (b.peek !== true) await countAyahs(c.env, rangeKeys(ch.ranges), "opened");
   // «Частями»: the same parts as in the reel, so the page can show how each ayah and its translation are cut.
-  const out = b.show === "parts" ? ayahs.map((a) => ({ ...a, parts: splitAyah(a.ar, a.tr) })) : ayahs;
+  // Always sent (Mi 2026-12-11): «Разбить на предложения» then splits the open text at once, with no new request.
+  const out = ayahs.map((a) => ({ ...a, parts: splitAyah(a.ar, a.tr) }));
   return c.json({ ayahs: out, estSec: Math.round(quranEstimateSec(ayahs, readOf(b.read))) });
 });
 
@@ -432,7 +433,7 @@ quran.post("/render", async (c) => {
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; positionY?: number };
-    read?: unknown; narrator?: unknown;
+    read?: unknown; trWhen?: unknown; narrator?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
   }>().catch(() => ({} as never));
   const ch = readChoice(body);
@@ -483,6 +484,7 @@ quran.post("/render", async (c) => {
         slowmo: v.slowmo ?? "blend",
       },
       quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", read,
+        trWhen: body.trWhen === "end" || body.trWhen === "part" ? body.trWhen : "ayah",
         subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true,
         heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80), ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
     });

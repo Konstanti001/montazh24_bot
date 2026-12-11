@@ -70,13 +70,18 @@
           </div></div>
           <div id="screenPart2" class="tx-line" aria-hidden="true"></div>
           <div class="tx-cap">Голос перевода</div>
-          <label class="q"><span class="qt"><b>Читать перевод после аята</b></span><input id="readOn" type="checkbox" class="switch" /></label>
+          <label class="q"><span class="qt"><b>Озвучить перевод</b></span><input id="readOn" type="checkbox" class="switch" /></label>
+          <!-- Когда диктор читает перевод: одна строка, нажатие переворачивает плашку «в конце → после аята → после
+               предложения» (Mi 2026-12-11). Если на экране ни аята, ни перевода, строки нет: читается только перевод. -->
           <div class="reveal" data-for="readOn"><div>
-            <label class="tx-ck"><input id="trText" type="checkbox" checked /><i aria-hidden="true"></i><span>Текст перевода на экране</span></label>
+            <div class="reveal" data-for="anyText"><div>
+              <div class="tx-row"><span class="tx-l">Читать перевод</span><button type="button" id="trWhen" class="tx-flip" data-v="end"><span>в конце</span></button></div>
+            </div></div>
+            <label class="tx-ck tx-ck-sm"><input id="trText" type="checkbox" checked /><i aria-hidden="true"></i><span>Текст перевода на экране</span></label>
+            <button type="button" id="readVoiceLink" class="tx-row tx-nav"><span class="tx-l">Диктор</span><span class="tx-v" id="readVoiceName">…</span><span class="tx-go" aria-hidden="true"></span></button>
+            <button type="button" id="trListen" class="tx-btn tx-play"><span class="tx-pl" aria-hidden="true"></span><span id="trListenT">Прослушать перевод</span></button>
+            <div id="trNote" class="listen-note"></div>
           </div></div>
-          <button type="button" id="readVoiceLink" class="tx-row tx-nav"><span class="tx-l">Диктор</span><span class="tx-v" id="readVoiceName">…</span><span class="tx-go" aria-hidden="true"></span></button>
-          <button type="button" id="trListen" class="tx-btn tx-play"><span class="tx-pl" aria-hidden="true"></span><span id="trListenT">Прослушать перевод</span></button>
-          <div id="trNote" class="listen-note"></div>
           <audio id="trAudio" preload="auto"></audio>
           <select id="translation" class="hidden" aria-hidden="true" tabindex="-1"></select>
           <div class="reveal" data-for="anyText"><div>

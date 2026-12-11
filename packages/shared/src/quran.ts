@@ -169,6 +169,11 @@ export const QuranPartSchema = z.object({
   show: z.enum(["ayah", "parts"]).default("ayah"),
   /** What is heard: the reciter, the translation read by the narrator voice, or both (each ayah, then its translation). */
   read: z.enum(["ar", "tr", "both"]).default("ar"),
+  /**
+   * With both read («Озвучить перевод», Mi 2026-12-11): when the narrator reads the translation. "end": all ayahs, then
+   * all their translations; "ayah": after each ayah; "part": after each sentence (part at the pause signs) of the ayah.
+   */
+  trWhen: z.enum(["end", "ayah", "part"]).default("ayah"),
   /** Russian subtitles under the ayah while the reciter reads (the page's «Перевод смыслов»). */
   subs: z.boolean().default(true),
   /** The translation's text on screen while the narrator reads it («Текст перевода на экране»). */

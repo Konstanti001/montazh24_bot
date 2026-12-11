@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AYAH_AUDIO_BITRATES, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, quranTimeline, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { AYAH_AUDIO_BITRATES, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, partBorders, quranTimeline, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -90,44 +90,117 @@ async function silence(path: string, sec: number): Promise<string> {
 /** Pause between an ayah and its translation when both are read. */
 export const AYAH_TR_GAP_SEC = 0.4;
 
+/** Pause between the last ayah and the first translation when all translations are read at the end. */
+export const END_TR_GAP_SEC = 0.8;
+
+/** A piece of the recitation, from `from` to `to` seconds, as its own WAV. */
+async function cut(src: string, path: string, from: number, to: number): Promise<{ path: string; duration: number }> {
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, "-ss", from.toFixed(3), "-to", to.toFixed(3), "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", path], "cut ayah part");
+  return { path, duration: (await probe(path)).duration };
+}
+
+type Timed = { words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[] };
+
 /**
  * What is heard for all chosen ayahs as one 48 kHz mono WAV, with a short silence before and between the ayahs,
  * and the subtitle timing: the ayah (whole or in parts) and its translation as the second line.
- * `read`: the reciter ("ar"), the translation read by the narrator ("tr"), or each ayah and then its translation.
+ * `read`: the reciter ("ar"), the translation read by the narrator ("tr"), or both; with both, `trWhen` says when
+ * the translation is read: after each ayah ("ayah"), after each sentence of it ("part") or all at the end ("end").
  */
 export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[]): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number; labels: { text: string; start: number; end: number }[] }> {
   const ayahs = q.ayahs;
   const read = q.read ?? "ar";
+  const when = read === "both" ? q.trWhen ?? "ayah" : "ayah";
   if (read !== "ar") {
     if (!voiceTr) throw new Error("Нет голоса для перевода");
     if (ayahs.some((a) => !a.tr.trim())) throw new Error("Чтобы прочитать перевод, выберите перевод смыслов.");
   }
-  const rec = read !== "tr" ? await recitation(dir, q, ayahAudio) : [];
-  const trs = read !== "ar" ? await voiceTr!(ayahs.map((a) => a.tr.trim())) : [];
-  if (read !== "ar" && trs.length !== ayahs.length) throw new Error("Перевод озвучен не полностью");
+  // After each sentence: the reciter's pauses find where to cut the recitation, whatever is shown.
+  const rec = read !== "tr" ? await recitation(dir, when === "part" ? { ...q, show: "parts" } : q, ayahAudio) : [];
   const gap = await silence(join(dir, "gap.wav"), AYAH_GAP_SEC);
   const mid = read === "both" ? await silence(join(dir, "gap-tr.wav"), AYAH_TR_GAP_SEC) : "";
   const leadPath = await silence(join(dir, "lead.wav"), lead);
   const files = [leadPath];
-  const durs: number[] = [];
-  ayahs.forEach((_, i) => {
-    const parts = read === "ar" ? [rec[i]!] : read === "tr" ? [trs[i]!] : [rec[i]!, trs[i]!];
-    files.push(...parts.flatMap((p, k) => (k ? [mid, p.path] : [p.path])));
-    durs.push(parts.reduce((x, p) => x + p.duration, 0) + (parts.length - 1) * AYAH_TR_GAP_SEC);
-    if (i < ayahs.length - 1) files.push(gap);
-  });
+  const shown = { subs: q.subs !== false, trText: q.trText !== false };
+  const maxWords = q.show === "parts" ? AYAH_CHUNK_WORDS : Infinity;
+  let timed: Timed;
+
+  if (when === "part") {
+    // Each sentence (part at the pause signs) of the ayah, then its piece of the translation, then the next one.
+    const units: { ayah: number; ar: string; tr: string; arPath: string; arDur: number; pauses: number[] }[] = [];
+    for (const [i, a] of ayahs.entries()) {
+      const r = rec[i]!;
+      const sp = splitAyah(a.ar, a.tr, AYAH_CHUNK_WORDS);
+      const ok = sp.ar.length > 1 && sp.tr.length === sp.ar.length && sp.tr.every((t) => t.trim());
+      if (!ok) { units.push({ ayah: i, ar: a.ar, tr: a.tr.trim(), arPath: r.path, arDur: r.duration, pauses: [] }); continue; }
+      const cuts = partBorders(sp.ar, Math.max(0.2, r.duration - 0.1), r.pauses);
+      for (let k = 0; k < sp.ar.length; k++) {
+        const from = k ? cuts[k - 1]! : 0, to = k < sp.ar.length - 1 ? cuts[k]! : r.duration;
+        const c = await cut(r.path, join(dir, `ayah-${i}-p${k}.wav`), from, to);
+        units.push({ ayah: i, ar: sp.ar[k]!, tr: sp.tr[k]!.trim(), arPath: c.path, arDur: c.duration, pauses: [] });
+      }
+    }
+    const trs = await voiceTr!(units.map((u) => u.tr));
+    if (trs.length !== units.length) throw new Error("Перевод озвучен не полностью");
+    const durs: number[] = [];
+    units.forEach((u, k) => {
+      files.push(u.arPath, mid, trs[k]!.path);
+      durs.push(u.arDur + AYAH_TR_GAP_SEC + trs[k]!.duration);
+      if (k < units.length - 1) files.push(gap);
+    });
+    const t = quranTimeline(units, durs, lead, AYAH_GAP_SEC, Infinity, { arDurs: units.map((u) => u.arDur), trGap: AYAH_TR_GAP_SEC, ...shown });
+    // The ayah's span: from its first sentence to its last.
+    const spans = ayahs.map((_, i) => {
+      const own = t.spans.filter((_, k) => units[k]!.ayah === i);
+      return { start: own[0]!.start, end: own[own.length - 1]!.end };
+    });
+    timed = { words: t.words, phrases: t.phrases, spans };
+  } else if (when === "end") {
+    // All the ayahs as the reciter reads them, a pause, then all their translations read by the narrator.
+    const trs = await voiceTr!(ayahs.map((a) => a.tr.trim()));
+    if (trs.length !== ayahs.length) throw new Error("Перевод озвучен не полностью");
+    const recDurs = rec.map((r) => r.duration);
+    rec.forEach((r, i) => { files.push(r.path); if (i < rec.length - 1) files.push(gap); });
+    files.push(await silence(join(dir, "gap-end.wav"), END_TR_GAP_SEC));
+    trs.forEach((r, i) => { files.push(r.path); if (i < trs.length - 1) files.push(gap); });
+    const t = quranTimeline(ayahs, recDurs, lead, AYAH_GAP_SEC, maxWords, { arDurs: recDurs, pauses: rec.map((r) => r.pauses), ...shown });
+    let at = lead + recDurs.reduce((x, y) => x + y, 0) + AYAH_GAP_SEC * (ayahs.length - 1) + END_TR_GAP_SEC;
+    trs.forEach((r, i) => {
+      const tr = ayahs[i]!.tr.trim();
+      // Only the translation's text while it is read: an empty first-line word carries the time.
+      if (shown.trText && tr) {
+        t.words.push({ w: "", start: round3(at + 0.05), end: round3(at + Math.max(0.35, r.duration - 0.05)) });
+        t.phrases.push({ i0: t.words.length - 1, i1: t.words.length - 1, text: tr });
+      }
+      t.spans[i] = { start: t.spans[i]!.start, end: round3(at + r.duration) };
+      at += r.duration + AYAH_GAP_SEC;
+    });
+    timed = t;
+  } else {
+    const trs = read !== "ar" ? await voiceTr!(ayahs.map((a) => a.tr.trim())) : [];
+    if (read !== "ar" && trs.length !== ayahs.length) throw new Error("Перевод озвучен не полностью");
+    const durs: number[] = [];
+    ayahs.forEach((_, i) => {
+      const parts = read === "ar" ? [rec[i]!] : read === "tr" ? [trs[i]!] : [rec[i]!, trs[i]!];
+      files.push(...parts.flatMap((p, k) => (k ? [mid, p.path] : [p.path])));
+      durs.push(parts.reduce((x, p) => x + p.duration, 0) + (parts.length - 1) * AYAH_TR_GAP_SEC);
+      if (i < ayahs.length - 1) files.push(gap);
+    });
+    // The Arabic parts follow the reciter: only over the recitation (not the translation read after it), changing at its pauses.
+    // With the translation read after each ayah, the ayah leaves the screen as the narrator starts: then only the translation's text.
+    timed = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, maxWords,
+      read === "tr" ? shown : { arDurs: rec.map((r) => r.duration), pauses: rec.map((r) => r.pauses), ...(read === "both" ? { trGap: AYAH_TR_GAP_SEC } : {}), ...shown });
+  }
+
   const list = join(dir, "ayah-list.txt");
   await writeFile(list, files.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"), "utf8");
   const path = join(dir, "recitation.wav");
   await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", path], "join ayahs");
-
-  // The Arabic parts follow the reciter: only over the recitation (not the translation read after it), changing at its pauses.
-  // With the translation read after each ayah, the ayah leaves the screen as the narrator starts: then only the translation's text.
-  const shown = { subs: q.subs !== false, trText: q.trText !== false };
-  const { words, phrases, spans } = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, q.show === "parts" ? AYAH_CHUNK_WORDS : Infinity,
-    read === "tr" ? shown : { arDurs: rec.map((r) => r.duration), pauses: rec.map((r) => r.pauses), ...(read === "both" ? { trGap: AYAH_TR_GAP_SEC } : {}), ...shown });
+  const { words, phrases, spans } = timed;
   const duration = (await probe(path)).duration;
   // The surah and ayah name: each ayah's from its start to the next one's, the first from the very start.
   const labels = q.label ? spans.map((s, i) => ({ text: ayahLabel(ayahs[i]!.key), start: i ? s.start : 0, end: spans[i + 1]?.start ?? duration })) : [];
   return { path, words, phrases, duration, labels };
 }
+
+const round3 = (x: number) => Math.round(x * 1000) / 1000;

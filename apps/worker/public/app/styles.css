@@ -97,6 +97,8 @@ body.noscroll { overflow: hidden; }
 .sheetbtns { position: sticky; bottom: -12px; background: var(--bg); padding: 10px 0 4px; display: grid; gap: 6px; }
 .sheetbtns button { margin: 0; }
 .vs-saved { position: sticky; bottom: -12px; background: var(--bg); padding: 12px 0 6px; text-align: center; font-size: 13px; color: var(--hint); }
+.vs-saved button { width: 100%; margin: 0 0 4px; }
+.vs-saved small { display: block; min-height: 16px; }
 .secondary.danger { color: #d92d20; border-color: #d92d20; }
 
 /* «Текст в Reels» link and page */
