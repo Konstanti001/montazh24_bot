@@ -46,6 +46,8 @@ export const QuranPrefsSchema = z.object({
   subPlace: opt(z.number().min(0).max(1)),
   look: opt(z.string().max(64)),
   show: opt(z.enum(["ayah", "parts"])),
+  read: opt(z.enum(["ar", "tr", "both"])),
+  trOn: opt(z.boolean()),
 });
 export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;
 

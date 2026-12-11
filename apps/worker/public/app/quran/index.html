@@ -38,25 +38,42 @@
       <!-- Текст на экране -->
       <section class="step" id="looksSec" data-step="text">
         <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
-        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Текст на экране</b><span class="sum" id="sumText"></span></span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Текст и аудио</b><span class="sum" id="sumText"></span></span><span class="chev" aria-hidden="true"></span></div>
         <div class="acc-b"><div><div class="acc-in">
-          <label class="q"><span class="qt"><b>Аят на экране</b><small>Арабский текст</small></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
-          <div class="reveal" data-for="subsOn"><div>
-            <label>Показывать аят <select id="show"><option value="ayah" selected>Целиком</option><option value="parts">Частями</option></select></label>
+          <!-- «Текст и аудио» (просьба владельца 2026-12-11): что на экране и что звучит выбираются отдельно. -->
+          <div class="qsec">Вслух</div>
+          <div class="seg" id="readSeg">
+            <button type="button" data-v="ar" class="on">Чтец</button>
+            <button type="button" data-v="tr">Перевод</button>
+            <button type="button" data-v="both">Аят + перевод</button>
+          </div>
+          <div class="reveal" data-for="readTr"><div>
+            <button type="button" id="readVoiceLink" class="tfvoice"><span class="tfv-ic">🎙</span><span class="tfv-t"><b id="readVoiceName">…</b><small>Настройки → Настройка голоса</small></span><span class="tfv-go">›</span></button>
           </div></div>
-          <label class="q"><span class="qt"><b>Перевод смыслов</b><small>Строка перевода, можно и без аята</small></span><input id="trOn" type="checkbox" class="switch" checked /></label>
-          <div class="reveal" data-for="trOn"><div>
-            <select id="translation"></select>
-            <button type="button" id="showAyahs" class="secondary">📜 Текст аятов</button>
-            <div id="ayahs" class="qayahs hidden"></div>
+          <div id="screenPart">
+            <div class="qsec">На экране</div>
+            <label class="q"><span class="qt"><b>Аят на арабском</b></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
+            <label class="q"><span class="qt"><b>Перевод смыслов</b></span><input id="trOn" type="checkbox" class="switch" checked /></label>
+          </div>
+          <div class="reveal" data-for="needTr"><div>
+            <label>Перевод <select id="translation"></select></label>
           </div></div>
-          <div class="reveal" data-for="anyText"><div>
-            <div class="row2">
-              <label>Стиль текста <select id="look"></select></label>
-              <label>Где текст <select id="subPlace"><option value="" selected>Как в стиле</option><option value="0.3">Выше центра</option><option value="0.5">По центру</option><option value="0.62">Ниже центра</option><option value="0.8">Внизу</option></select></label>
-            </div>
-            <button type="button" id="subLink" class="subset-link"><span>✍️ Шрифты и вид текста<small id="subName">…</small></span><span>›</span></button>
-          </div></div>
+          <div id="screenPart2">
+            <div class="reveal" data-for="anyText"><div>
+              <label>Показывать <select id="show"><option value="ayah" selected>Целиком</option><option value="parts">Частями</option></select></label>
+            </div></div>
+          </div>
+          <button type="button" id="showAyahs" class="secondary">📜 Текст аятов</button>
+          <div id="ayahs" class="qayahs hidden"></div>
+          <div id="screenPart3">
+            <div class="reveal" data-for="anyText"><div>
+              <div class="row2">
+                <label>Стиль текста <select id="look"></select></label>
+                <label>Где текст <select id="subPlace"><option value="" selected>Как в стиле</option><option value="0.3">Выше центра</option><option value="0.5">По центру</option><option value="0.62">Ниже центра</option><option value="0.8">Внизу</option></select></label>
+              </div>
+              <button type="button" id="subLink" class="subset-link"><span>✍️ Шрифты и вид текста<small id="subName">…</small></span><span>›</span></button>
+            </div></div>
+          </div>
         </div></div></div>
       </section>
 

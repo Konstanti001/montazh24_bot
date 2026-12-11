@@ -167,6 +167,8 @@ export const QuranPartSchema = z.object({
   basmala: z.boolean().default(false),
   /** How the ayah is shown: whole (wrapped onto lines, never split in time) or in parts of up to 7 words. */
   show: z.enum(["ayah", "parts"]).default("ayah"),
+  /** What is heard: the reciter, the translation read by the narrator voice, or both (each ayah, then its translation). */
+  read: z.enum(["ar", "tr", "both"]).default("ar"),
   ranges: z.array(QuranRangeSchema).min(1).max(MAX_QURAN_RANGES),
   /** Filled by the Worker from the source; the page never sends them. */
   ayahs: z.array(QuranAyahSchema).min(1).max(MAX_QURAN_AYAHS + 1),
@@ -230,6 +232,87 @@ export function chunkAyah(text: string, max = AYAH_CHUNK_WORDS): string[] {
   return out;
 }
 
+/** Pause signs where a reciter stops or may stop: a part ends after them. */
+const WAQF_STOP = /[\u06D6\u06D7\u06D8\u06DA]/;
+
+/**
+ * «Частями»: the ayah split into parts at its pause signs (a part over `max` words is split evenly, a very short
+ * one joins its neighbour), and the translation split into as many parts at its punctuation, near the same share
+ * of the text. Both texts are kept exactly as given: only cut, never changed. The page preview shows the same parts.
+ */
+export function splitAyah(ar: string, tr: string, max = AYAH_CHUNK_WORDS): { ar: string[]; tr: string[] } {
+  const ws: string[] = [];
+  for (const t of ar.trim().split(/\s+/).filter(Boolean)) {
+    if (ws.length && !/\p{L}/u.test(t)) ws[ws.length - 1] += ` ${t}`;
+    else ws.push(t);
+  }
+  if (!ws.length) return { ar: [], tr: [] };
+  // Parts at the pause signs.
+  let segs: string[][] = [[]];
+  for (const w of ws) {
+    segs[segs.length - 1]!.push(w);
+    if (WAQF_STOP.test(w)) segs.push([]);
+  }
+  segs = segs.filter((x) => x.length);
+  // A part of one or two words joins the next one (or the one before, at the end) while that stays short enough.
+  for (let i = 0; i < segs.length; i++) {
+    if (segs.length < 2 || segs[i]!.length > 2) continue;
+    const j = i < segs.length - 1 ? i + 1 : i - 1;
+    if (segs[i]!.length + segs[j]!.length > max) continue;
+    segs[Math.min(i, j)] = [...segs[Math.min(i, j)]!, ...segs[Math.max(i, j)]!];
+    segs.splice(Math.max(i, j), 1);
+    i = -1;
+  }
+  const parts = segs.flatMap((g) => chunkAyah(g.join(" "), max));
+  if (parts.length < 2) return { ar: [parts.join(" ")], tr: [tr.trim()] };
+  return { ar: parts, tr: splitTranslation(tr, parts.map((p) => Math.max(1, bareArabic(p).replace(/\s/g, "").length))) };
+}
+
+/** Cut a translation into `weights.length` parts of about those shares, at punctuation where there is any near. */
+export function splitTranslation(tr: string, weights: number[]): string[] {
+  const words = tr.trim().split(/\s+/).filter(Boolean);
+  const n = weights.length;
+  if (words.length < n) return [words.join(" "), ...Array<string>(n - 1).fill("")];
+  const len = words.map((w) => w.length + 1);
+  const total = len.reduce((a, b) => a + b, 0);
+  const wsum = weights.reduce((a, b) => a + b, 0);
+  // at[i]: the text length before word i.
+  const at: number[] = [0];
+  for (const l of len) at.push(at[at.length - 1]! + l);
+  // Targets: where each cut would fall by the shares; the cuts are chosen together (not one by one), so one early
+  // miss doesn't push all the later pieces off. A cut at punctuation is preferred, at a sentence end more.
+  const targets: number[] = [];
+  let share = 0;
+  for (let k = 0; k < n - 1; k++) { share += weights[k]!; targets.push((total * share) / wsum); }
+  const costAt = (k: number, i: number) => {
+    const w = words[i - 1]!;
+    const punct = /[.,;:!?…»)]$/.test(w), stop = /[.!?…]$/.test(w);
+    return Math.abs(at[i]! - targets[k]!) / total + (punct ? 0 : 0.12) - (stop ? 0.06 : 0);
+  };
+  // best[k][i]: the least cost of cuts 0..k with cut k before word i; from[k][i]: where cut k-1 was.
+  const W = words.length;
+  const best: number[][] = [], back: number[][] = [];
+  for (let k = 0; k < n - 1; k++) {
+    best.push(new Array(W + 1).fill(Infinity)); back.push(new Array(W + 1).fill(-1));
+    for (let i = k + 1; i <= W - (n - 1 - k); i++) {
+      const c = costAt(k, i);
+      if (k === 0) { best[0]![i] = c; continue; }
+      for (let p = k; p < i; p++) {
+        const v = best[k - 1]![p]! + c;
+        if (v < best[k]![i]!) { best[k]![i] = v; back[k]![i] = p; }
+      }
+    }
+  }
+  let last = -1, lastCost = Infinity;
+  for (let i = 1; i <= W; i++) if (best[n - 2]![i]! < lastCost) { lastCost = best[n - 2]![i]!; last = i; }
+  const cuts: number[] = [];
+  for (let k = n - 2, i = last; k >= 0; i = back[k]![i]!, k--) cuts.unshift(i);
+  const out: string[] = [];
+  let from = 0;
+  for (const c of [...cuts, words.length]) { out.push(words.slice(from, c).join(" ")); from = c; }
+  return out;
+}
+
 const round3 = (x: number) => Math.round(x * 1000) / 1000;
 
 /**
@@ -243,7 +326,9 @@ export function quranTimeline(ayahs: { ar: string; tr: string }[], durs: number[
   let t = lead;
   ayahs.forEach((a, i) => {
     const dur = Math.max(0.3, durs[i] ?? 0);
-    const chunks = chunkAyah(a.ar, maxWords);
+    // Whole: one line for the ayah and one for its translation. In parts: each part with its own piece of translation.
+    const split = Number.isFinite(maxWords) ? splitAyah(a.ar, a.tr, maxWords) : { ar: chunkAyah(a.ar, maxWords), tr: [a.tr.trim()] };
+    const chunks = split.ar;
     const weight = chunks.map((c) => Math.max(1, bareArabic(c).replace(/\s/g, "").length));
     const total = weight.reduce((x, y) => x + y, 0);
     const i0 = words.length;
@@ -254,7 +339,9 @@ export function quranTimeline(ayahs: { ar: string; tr: string }[], durs: number[
       words.push({ w: c, start: round3(s), end: round3(s + d) });
       s += d;
     });
-    if (a.tr.trim() && words.length > i0) phrases.push({ i0, i1: words.length - 1, text: a.tr.trim() });
+    if (split.tr.length === chunks.length && chunks.length > 1) {
+      split.tr.forEach((t, k) => { if (t) phrases.push({ i0: i0 + k, i1: i0 + k, text: t }); });
+    } else if (a.tr.trim() && words.length > i0) phrases.push({ i0, i1: words.length - 1, text: a.tr.trim() });
     t += dur + (i < ayahs.length - 1 ? gap : 0);
   });
   return { words, phrases };
@@ -287,8 +374,11 @@ export function tafsirLines(words: Word[], i0: number, max = TAFSIR_LINE_WORDS):
 }
 
 /** A rough length before the audio is known: about 5 letters a second plus the pauses. */
-export function quranEstimateSec(ayahs: { ar: string }[]): number {
-  return ayahs.reduce((s, a) => s + bareArabic(a.ar).replace(/\s/g, "").length / 5 + AYAH_GAP_SEC, 0);
+export function quranEstimateSec(ayahs: { ar: string; tr?: string }[], read: "ar" | "tr" | "both" = "ar", speed = 1): number {
+  // The reciter: about 5 letters a second; the narrator reads the translation at about 14 characters a second.
+  const rec = (a: { ar: string }) => bareArabic(a.ar).replace(/\s/g, "").length / 5;
+  const tr = (a: { tr?: string }) => (a.tr ?? "").length / 14 / (speed || 1) + 0.25;
+  return ayahs.reduce((s, a) => s + (read === "tr" ? tr(a) : read === "both" ? rec(a) + 0.4 + tr(a) : rec(a)) + AYAH_GAP_SEC, 0);
 }
 
 /** Ayah audio on the CDN. Bitrates differ by reciter, so the container tries them in turn. */

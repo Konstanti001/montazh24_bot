@@ -28,11 +28,11 @@ async function fetchAyah(reciter: QuranPart["reciter"], n: number, path: string,
   throw new Error(`Не удалось скачать аят ${n} у чтеца (${last})`);
 }
 
-/**
- * The recitation of all chosen ayahs as one 48 kHz mono WAV, with a short silence before, between and after,
- * and the subtitle timing: parts of each ayah, and its translation as the second line.
- */
-export async function reciteAyahs(dir: string, q: QuranPart, lead: number): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number }> {
+/** One ayah's audio voiced elsewhere (the translation read by the narrator), 48 kHz mono WAV. */
+export type VoiceTranslation = (texts: string[]) => Promise<{ path: string; duration: number }[]>;
+
+/** Download the reciter's files and trim the near-silence they start and end with. */
+async function recitation(dir: string, q: QuranPart): Promise<{ path: string; duration: number }[]> {
   const ayahs = q.ayahs;
   let order: number[] = [...AYAH_AUDIO_BITRATES];
   // The first ayah finds the bitrate this reciter has, the rest go in parallel.
@@ -44,25 +44,54 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number): Prom
     for (let i = next++; i < ayahs.length; i = next++) await fetchAyah(q.reciter, ayahs[i]!.n, raw[i]!, order);
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, ayahs.length - 1) }, worker));
-
-  const wavs: string[] = [];
-  const durs: number[] = [];
+  const out: { path: string; duration: number }[] = [];
   for (const [i, src] of raw.entries()) {
     const wav = join(dir, `ayah-${i}.wav`);
-    const pad = i < raw.length - 1 ? AYAH_GAP_SEC : 0;
     // Trim the near-silence the files start and end with, so the pause between ayahs is the same everywhere.
     await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, "-af",
       `aresample=48000,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.1,areverse`,
-      "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", wav + ".t.wav"], "ayah audio");
-    const d = (await probe(wav + ".t.wav")).duration;
-    durs.push(d);
-    await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", wav + ".t.wav", "-af", `apad=pad_dur=${pad.toFixed(3)}`, "-c:a", "pcm_s16le", wav], "ayah pause");
-    wavs.push(wav);
+      "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", wav], "ayah audio");
+    out.push({ path: wav, duration: (await probe(wav)).duration });
   }
-  const leadPath = join(dir, "lead.wav");
-  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "lavfi", "-t", String(lead), "-i", "anullsrc=r=48000:cl=mono", "-c:a", "pcm_s16le", leadPath], "lead silence");
+  return out;
+}
+
+async function silence(path: string, sec: number): Promise<string> {
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "lavfi", "-t", sec.toFixed(3), "-i", "anullsrc=r=48000:cl=mono", "-c:a", "pcm_s16le", path], "silence");
+  return path;
+}
+
+/** Pause between an ayah and its translation when both are read. */
+export const AYAH_TR_GAP_SEC = 0.4;
+
+/**
+ * What is heard for all chosen ayahs as one 48 kHz mono WAV, with a short silence before and between the ayahs,
+ * and the subtitle timing: the ayah (whole or in parts) and its translation as the second line.
+ * `read`: the reciter ("ar"), the translation read by the narrator ("tr"), or each ayah and then its translation.
+ */
+export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number }> {
+  const ayahs = q.ayahs;
+  const read = q.read ?? "ar";
+  if (read !== "ar") {
+    if (!voiceTr) throw new Error("Нет голоса для перевода");
+    if (ayahs.some((a) => !a.tr.trim())) throw new Error("Чтобы прочитать перевод, выберите перевод смыслов.");
+  }
+  const rec = read !== "tr" ? await recitation(dir, q) : [];
+  const trs = read !== "ar" ? await voiceTr!(ayahs.map((a) => a.tr.trim())) : [];
+  if (read !== "ar" && trs.length !== ayahs.length) throw new Error("Перевод озвучен не полностью");
+  const gap = await silence(join(dir, "gap.wav"), AYAH_GAP_SEC);
+  const mid = read === "both" ? await silence(join(dir, "gap-tr.wav"), AYAH_TR_GAP_SEC) : "";
+  const leadPath = await silence(join(dir, "lead.wav"), lead);
+  const files = [leadPath];
+  const durs: number[] = [];
+  ayahs.forEach((_, i) => {
+    const parts = read === "ar" ? [rec[i]!] : read === "tr" ? [trs[i]!] : [rec[i]!, trs[i]!];
+    files.push(...parts.flatMap((p, k) => (k ? [mid, p.path] : [p.path])));
+    durs.push(parts.reduce((x, p) => x + p.duration, 0) + (parts.length - 1) * AYAH_TR_GAP_SEC);
+    if (i < ayahs.length - 1) files.push(gap);
+  });
   const list = join(dir, "ayah-list.txt");
-  await writeFile(list, [leadPath, ...wavs].map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"), "utf8");
+  await writeFile(list, files.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"), "utf8");
   const path = join(dir, "recitation.wav");
   await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", path], "join ayahs");
 

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  splitAyah, splitTranslation,
   AYAH_GAP_SEC, ayahAudioUrl, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
   SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
 } from "./index.ts";
@@ -61,7 +62,8 @@ test("тайминг: части аята внутри его звука, пер
   assert.ok(words[0]!.start >= 0.25 && words[1]!.end <= 0.25 + 6);
   assert.ok(words[2]!.start - words[1]!.end > 0.6, "новый аят начинает новую строку субтитров");
   assert.ok(Math.abs(words[2]!.start - (0.25 + 6 + AYAH_GAP_SEC + 0.05)) < 0.01);
-  assert.deepEqual(phrases, [{ i0: 0, i1: 1, text: "Перевод первого" }, { i0: 3, i1: 3, text: "Третий" }]);
+  // In parts each part has its own piece of the translation.
+  assert.deepEqual(phrases, [{ i0: 0, i1: 0, text: "Перевод" }, { i0: 1, i1: 1, text: "первого" }, { i0: 3, i1: 3, text: "Третий" }]);
 });
 
 test("аят целиком: одна строка на аят, без разрывов по времени", () => {
@@ -135,4 +137,20 @@ test("тафсир в spec и в сохранённом выборе: грани
   assert.equal(QuranPartSchema.safeParse({ ...base, tafsir: { slug: "nope", text: "x" } }).success, false);
   const p = parseQuranPrefs({ tafsirOn: true, tafsirText: "Текст", tafsirFor: "russian-mokhtasar|2:255-255", tafsirMode: "summary", tafsirSec: 60, tafsirVoice: "own", tafsirOwn: "bad", tafsirShow: false });
   assert.deepEqual(p, { tafsirOn: true, tafsirText: "Текст", tafsirFor: "russian-mokhtasar|2:255-255", tafsirMode: "summary", tafsirSec: 60, tafsirVoice: "own", tafsirShow: false });
+});
+
+test("частями: аят делится по знакам остановки, перевод на столько же частей, текст не меняется", () => {
+  const ar = "ٱللَّهُ لَآ إِلَٰهَ إِلَّا هُوَ ٱلْحَىُّ ٱلْقَيُّومُ ۚ لَا تَأْخُذُهُۥ سِنَةٌ وَلَا نَوْمٌ ۚ لَّهُۥ مَا فِى ٱلسَّمَٰوَٰتِ وَمَا فِى ٱلْأَرْضِ ۗ";
+  const tr = "Аллах - нет божества, кроме Него, Живого, Вседержителя. Им не овладевают ни дремота, ни сон. Ему принадлежит то, что на небесах, и то, что на земле.";
+  const r = splitAyah(ar, tr, 7);
+  assert.equal(r.ar.length, 3);
+  assert.ok(r.ar.every((p) => p.endsWith("ۚ") || p.endsWith("ۗ")));
+  assert.deepEqual(r.tr, ["Аллах - нет божества, кроме Него, Живого, Вседержителя.", "Им не овладевают ни дремота, ни сон.", "Ему принадлежит то, что на небесах, и то, что на земле."]);
+  // Nothing is lost or changed: the parts joined give the texts back.
+  assert.equal(r.ar.join(" ").replace(/\s+/g, " "), ar.replace(/\s+/g, " "));
+  assert.equal(r.tr.join(" "), tr);
+  // A short ayah stays whole.
+  assert.deepEqual(splitAyah("قُلْ هُوَ ٱللَّهُ أَحَدٌ", "Скажи: «Он — Аллах Единый».", 7), { ar: ["قُلْ هُوَ ٱللَّهُ أَحَدٌ"], tr: ["Скажи: «Он — Аллах Единый»."] });
+  // Fewer translation words than parts: the rest of the parts get no line.
+  assert.deepEqual(splitTranslation("Одно", [1, 1]), ["Одно", ""]);
 });

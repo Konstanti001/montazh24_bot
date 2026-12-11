@@ -15,7 +15,7 @@ const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", 
 const FONTS = new URL("../fonts", import.meta.url).pathname;
 
 const Q: QuranPart = {
-  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", ranges: [{ surah: 112, from: 1, to: 2 }],
+  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", ranges: [{ surah: 112, from: 1, to: 2 }],
   ayahs: [
     { key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." },
     { key: "112:2", n: 6223, ar: "ٱللَّهُ ٱلصَّمَدُ", tr: "Аллах Самодостаточный." },
@@ -80,4 +80,33 @@ test("аят целиком: длинный арабский и перевод �
   assert.ok(trm > sub, "перевод над аятом");
   assert.ok(sub >= H * 0.05 - 1);
   assert.ok(trm <= H * 0.95, `перевод внутри кадра (${trm})`);
+});
+
+test("что читать: перевод голосом диктора, или аят и потом его перевод", { skip: !hasFfmpeg, timeout: 120_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "quran-read-"));
+  const realFetch = globalThis.fetch;
+  try {
+    const tone = (name: string, d: number) => { const p = join(dir, name); ff("-f", "lavfi", "-i", `sine=f=300:d=${d}`, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", p); return p; };
+    ff("-f", "lavfi", "-i", "sine=f=220:d=1.5", "-c:a", "libmp3lame", join(dir, "ayah.mp3"));
+    const mp3 = await readFile(join(dir, "ayah.mp3"));
+    globalThis.fetch = (async () => new Response(mp3)) as typeof fetch;
+    const asked: string[][] = [];
+    const voiceTr = async (texts: string[]) => { asked.push(texts); return texts.map((_, i) => ({ path: tone(`tr-${asked.length}-${i}.wav`, 2), duration: 2 })); };
+
+    // Only the translation: no reciter files, each ayah lasts as long as its reading.
+    const onlyTr = await reciteAyahs(dir, { ...Q, read: "tr" }, 0.25, voiceTr);
+    assert.deepEqual(asked[0], Q.ayahs.map((a) => a.tr), "перевод читается ровно как в источнике");
+    assert.ok(Math.abs(onlyTr.duration - (0.25 + 2 * 2 + 0.7)) < 0.15, `длина ${onlyTr.duration}`);
+
+    // Both: the ayah, a short pause, its translation; the text of the ayah stays on screen for both.
+    const both = await reciteAyahs(dir, { ...Q, read: "both" }, 0.25, voiceTr);
+    assert.ok(both.duration > 0.25 + 2 * (1.4 + 0.4 + 2) + 0.6, `длина ${both.duration}`);
+    assert.ok(both.words[1]!.start > 0.25 + 1.4 + 0.4 + 2, "второй аят начинается после перевода первого");
+
+    await assert.rejects(reciteAyahs(dir, { ...Q, read: "tr" }, 0.25), /голоса/);
+    await assert.rejects(reciteAyahs(dir, { ...Q, read: "tr", ayahs: Q.ayahs.map((a) => ({ ...a, tr: "" })) }, 0.25, voiceTr), /перевод/);
+  } finally {
+    globalThis.fetch = realFetch;
+    await rm(dir, { recursive: true, force: true });
+  }
 });
