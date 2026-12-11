@@ -12,7 +12,7 @@ const CSS = `
   touch-action: none; user-select: none; -webkit-user-select: none; animation: mvIn .18s ease-out; }
 @keyframes mvIn { from { opacity: 0; } to { opacity: 1; } }
 .mv-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between;
-  padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 10px; z-index: 2; background: linear-gradient(rgba(0,0,0,.6), transparent); }
+  padding: calc(max(env(safe-area-inset-top, 0px), var(--tg-top, 0px)) + 10px) 12px 10px; z-index: 2; background: linear-gradient(rgba(0,0,0,.6), transparent); }
 .mv-top .mv-n { color: #fff; font-size: 14px; opacity: .8; }
 .mv-x { width: 40px; height: 40px; margin: 0; padding: 0; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; font-size: 20px; line-height: 1; border: 0; }
 .mv-stage { flex: 1; position: relative; overflow: hidden; display: grid; place-items: center; }
@@ -100,7 +100,7 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
   function close() {
     root.remove();
     document.body.style.cssText = body; window.scrollTo(0, y);
-    try { tg?.enableVerticalSwipes?.(); tg?.BackButton?.offClick?.(onBack); tg?.BackButton?.hide?.(); } catch { /* old Telegram */ }
+    try { tg?.BackButton?.offClick?.(onBack); tg?.BackButton?.hide?.(); } catch { /* old Telegram */ }
     document.removeEventListener("keydown", onKey);
   }
   const onKey = (e) => { if (e.key === "Escape") close(); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); };

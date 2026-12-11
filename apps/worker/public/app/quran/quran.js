@@ -7,10 +7,10 @@ import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js"
 import { mountDrum } from "./drum.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
+import { initTelegramWindow } from "../tgwindow.js";
 const KEPT = "quran-config";
 const tg = window.Telegram?.WebApp;
-tg?.ready();
-tg?.expand();
+initTelegramWindow(tg);
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";

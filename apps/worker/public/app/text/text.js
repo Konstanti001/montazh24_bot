@@ -5,10 +5,10 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "../subsettings.js";
 import { mountAccordion, sumLine, syncReveals } from "../accordion.js";
 import { patchKept, recall, remember, same } from "../quick.js";
+import { initTelegramWindow } from "../tgwindow.js";
 const KEPT = "text-page";
 const tg = window.Telegram?.WebApp;
-tg?.ready();
-tg?.expand();
+initTelegramWindow(tg);
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";

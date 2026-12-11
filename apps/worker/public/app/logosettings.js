@@ -174,17 +174,15 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
 
   // A real modal: the page under it neither scrolls nor takes taps, and a swipe does not pull the Mini App down.
   const scrollY = window.scrollY;
-  const swipes = tg?.isVerticalSwipesEnabled;
   function lock() {
     Object.assign(document.body.style, { position: "fixed", top: `-${scrollY}px`, left: "0", right: "0" });
     document.body.classList.add("noscroll");
-    if (swipes) tg?.disableVerticalSwipes?.();
+    tg?.disableVerticalSwipes?.();
   }
   function unlock() {
     Object.assign(document.body.style, { position: "", top: "", left: "", right: "" });
     document.body.classList.remove("noscroll");
     window.scrollTo(0, scrollY);
-    if (swipes) tg?.enableVerticalSwipes?.();
   }
 
   current = handle;
