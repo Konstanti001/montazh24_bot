@@ -276,9 +276,29 @@ export function splitAyah(ar: string, tr: string, max = AYAH_CHUNK_WORDS): { ar:
     segs.splice(Math.max(i, j), 1);
     i = -1;
   }
-  const parts = segs.flatMap((g) => (g.length > max ? clauseSplit(g, max) : [g.join(" ")]));
+  // Where the translation has its breaks (share of its text before each one): a cut of the Arabic with no particle to
+  // go by is better near one of them, at a sentence end more than at a comma, so the two texts can be cut alike.
+  const trWords = tr.trim().split(/\s+/).filter(Boolean);
+  const trTotal = trWords.reduce((a, w) => a + w.length + 1, 0) || 1;
+  const breaks: { at: number; strong: boolean }[] = [];
+  let acc = 0;
+  for (const w of trWords.slice(0, -1)) {
+    acc += w.length + 1;
+    if (/[.,;:!?…»)]$/.test(w)) breaks.push({ at: acc / trTotal, strong: /[.;:!?…]$/.test(w) });
+  }
+  const arLen = ws.map((w) => Math.max(1, bareArabic(w).length) + 1);
+  const arTotal = arLen.reduce((a, b) => a + b, 0);
+  // A light hint only: the particles and the word order of the Arabic decide first.
+  const near = (share: number) => breaks.reduce((m, b) => Math.min(m, 2 * Math.abs(b.at - share) + (b.strong ? 0 : 0.15)), 0.6);
+  let start = 0;
+  const parts = segs.flatMap((g) => {
+    const from = start; start += g.length;
+    if (g.length <= max) return [g.join(" ")];
+    const before = (j: number) => arLen.slice(0, from + j).reduce((a, b) => a + b, 0) / arTotal;
+    return clauseSplit(g, max, (j) => near(before(j)));
+  });
   if (parts.length < 2) return { ar: [parts.join(" ")], tr: [tr.trim()] };
-  return { ar: parts, tr: splitTranslation(tr, parts.map((p) => Math.max(1, bareArabic(p).replace(/\s/g, "").length)), parts.slice(1).map(trOpener)) };
+  return { ar: parts, tr: splitTranslation(tr, parts.map((p) => Math.max(1, bareArabic(p).replace(/\s/g, "").length)), parts.slice(1).map(trOpener), anchorsIn(parts), parts.slice(0, -1).map((p) => WAQF_STOP.test(p))) };
 }
 
 /**
@@ -288,9 +308,19 @@ export function splitAyah(ar: string, tr: string, max = AYAH_CHUNK_WORDS): { ar:
  */
 const CLAUSE_WORDS = new Set(["ثم", "ان", "إن", "إذا", "اذا", "إذ", "حتى", "لعل", "لكن", "بل", "كلا", "قل", "ألا", "الا", "إنما", "انما", "إنا", "إنه", "إنهم", "أولئك", "اولئك", "ذلك", "يا", "يايها", "كي", "لكيلا", "لئن", "لو", "لولا", "أم", "ام", "أو", "او", "إلا", "كما", "ليس", "فإن", "فان", "فإذا", "فاذا", "فلما", "ولما", "وإذا", "واذا", "وإن", "وان", "ولكن", "ولو", "ولئن"]);
 const NOT_FA = new Set(["في", "فيه", "فيها", "فيهم", "فيهن", "فيما", "فوق", "فرعون", "فريق", "فريقا", "فضل", "فضلا", "فتنة", "فساد", "فسادا"]);
-function clauseCost(word: string): number {
+/** Words that hold on to the next one («مِنۡ فَضۡلِ», «عِندَ ٱللَّهِ»): never cut right after them. */
+const HOLD = /^(من|في|فى|عند|على|علي|الى|إلى|عن|مع|بين|لدى|لدي|حتى|كل|بعض|ذوي|ذو|ابن|مثل|دون|قبل|بعد|فوق|تحت|سبيل|يا|لا|لم|لن|ما|قد|ان|أن|إن|الذي|الذين|التي|من)$/;
+function clauseCost(word: string, prev = ""): number {
+  const pw = bareArabic(prev).replace(/[^\p{L}]/gu, "").replace(/[أإآ]/g, "ا");
+  if (HOLD.test(pw) || /^(ان|لان|بان|كان)(ك|كم|ه|هم|ها|نا|ي)$/.test(pw)) return 6;
   const w = bareArabic(word).replace(/[^\p{L}]/gu, "").replace(/ـ/g, "");
+  // «فَضۡلِ ٱللَّهِ», «سَبِيلِ ٱللَّهِ»: a word with «ٱل» right after a noun without tanween is mostly «X of Y», one piece.
+  if (/^ال/.test(w) && !/[\u064B-\u064D\u08F0-\u08F2]/.test(prev)) return 4;
   if (CLAUSE_WORDS.has(w) || /^يا/.test(w)) return 0;
+  // «قَالُوا», «قَالَ», «يَقُولُونَ»: what someone says starts a new piece of the sentence.
+  if (/^(و|ف)?(قال|قالوا|قالت|قلنا|يقول|يقولون|تقولوا|قيل)$/.test(w)) return 0.3;
+  // A word with tanween (ـًا ـٌ ـٍ) is a noun or an adjective, not «فَ» or «وَ» before a verb: «فِرَٰشًا» is not «then…».
+  if (/[\u064B-\u064D\u08F0-\u08F2]/.test(word)) return 2.5;
   if (/^ف/.test(w) && w.length > 2 && !NOT_FA.has(w)) return 0.2;
   if (/^و/.test(w) && w.length > 2) return 0.6;
   return 2.5;
@@ -301,14 +331,14 @@ function clauseCost(word: string): number {
  * the pieces stay near `max` words or less, a piece of one or two words is avoided, and fewer pieces are preferred.
  * The words are only grouped, never changed.
  */
-export function clauseSplit(ws: string[], max = AYAH_CHUNK_WORDS): string[] {
+export function clauseSplit(ws: string[], max = AYAH_CHUNK_WORDS, nearBreak: (j: number) => number = () => 0): string[] {
   const W = ws.length;
   const pieceCost = (len: number) => 1 + (len > max ? 2 * (len - max) : 0) + (len < 3 ? 4 : 0);
   const best = new Array<number>(W + 1).fill(Infinity), back = new Array<number>(W + 1).fill(0);
   best[0] = 0;
   for (let i = 1; i <= W; i++) {
     for (let j = 0; j < i; j++) {
-      const v = best[j]! + pieceCost(i - j) + (j > 0 ? clauseCost(ws[j]!) : 0);
+      const v = best[j]! + pieceCost(i - j) + (j > 0 ? clauseCost(ws[j]!, ws[j - 1]!) + nearBreak(j) : 0);
       if (v < best[i]!) { best[i] = v; back[i] = j; }
     }
   }
@@ -329,12 +359,89 @@ function trOpener(part: string): RegExp | null {
   return null;
 }
 
+/**
+ * Words that are in both texts (Mi 2026-12-11, test of 12 long ayahs: Kuliev often reorders a long ayah, so cutting the
+ * translation by length alone drifts): «ٱللَّه» is «Аллах», «ٱلۡأَرۡض» is «земля»… Each one keeps the translation's cut on the
+ * same side of it as the Arabic one. The Arabic is matched without its marks and with or without «وَ/فَ/بِ/لِ/كَ» and «ٱل».
+ */
+const ANCHORS: [RegExp, RegExp][] = [
+  [/^(و|ف)?(ب|ت)?الله$|^(و|ف)?لله$/, /^Аллах/],
+  [/^(و|ف)?(ب|ل)?(ال)?رب(ك|كم|نا|هم|ه|ي|كما|هما)?$/, /^Господ/],
+  [/^(و|ف)?(ب|ل|ك)?(ال)?سم(اء|اوات|وات|ا)$/, /^неб/i],
+  [/^(و|ف)?(ب|ل|ك)?الارض$/, /^зем/i],
+  [/^(و|ف)?(ب|ل|ك)?اليل$|^(و|ف)?(ب|ل)?الليل$/, /^ноч/i],
+  [/^(و|ف)?(ب|ل)?النهار$/, /^(день|дня|днем|днём|дню)$/i],
+  [/^(و|ف)?(ب|ل)?(ال)?(جنه|جنات|جنت)$/, /^(Ра[йяюе]|сад)/i],
+  [/^(و|ف)?(ب|ل)?النار$/, /^(Огон|Огн|Ад)/],
+  [/^(و|ف)?(ب|ل)?الكتب?اب?$|^(و|ف)?(ب|ل)?الكتاب$/, /^Писан/],
+  [/^(و|ف)?(ب|ل)?الصلوه$|^(و|ف)?(ب|ل)?الصلاه$/, /^намаз/i],
+  [/^(و|ف)?(ب|ل)?الزكوه$|^(و|ف)?(ب|ل)?الزكاه$/, /^закят/i],
+  [/^(و|ف)?(ب|ل)?القر(ء)?ان$/, /^Коран/],
+  [/^(و|ف)?اولئك$|^(و|ف)?اولىك$/, /^Таков/],
+  [/^(و|ف)?(ب|ل|ك)?(ال)?(ظلمت|ظلمات|ظلمه)$/, /^(мрак|тьм|мрач)/i],
+  [/^(و|ف)?(ب|ل)?(ال)?رعد$/, /^гром/i],
+  [/^(و|ف)?(ب|ل)?(ال)?(برق|صوعق|صواعق)$/, /^молни/i],
+  [/^(و|ف)?(ب|ل|ف)?(ال)?(قلوب|قلوبهم|قلوبكم|قلبه|قلب)$/, /^сердц/i],
+  [/^(و|ف)?(ال)?(مسلمين|مسلمت|مسلمات|مسلمون)$/, /^мусульман/i],
+  [/^(و|ف)?(ال)?(مومنين|مومنت|مومنات|مومنون)$/, /^верующ/i],
+  [/^(و|ف)?(ال)?(صدقين|صدقت|صادقين|صادقات)$/, /^правдив/i],
+  [/^(و|ف)?(ال)?(صبرين|صبرت|صابرين|صابرات)$/, /^терпелив/i],
+  [/^(و|ف)?(ال)?(خشعين|خشعت|خاشعين|خاشعات)$/, /^смирен/i],
+  [/^(و|ف)?(ال)?(متصدقين|متصدقت|متصدقات)$/, /^милостын/i],
+  [/^(و|ف)?(ال)?(صىمين|صىمت|صايمين|صايمات|صئمين|صئمت)$/, /^постящ/i],
+  [/^(و|ف)?(تاب|يتوب|توبوا|توبه|التوبه)$/, /^(покаян|раская)/i],
+  [/^(و|ف)?(ال)?(مرضى|مريض|مريضا)$/, /^больн/i],
+  [/^(و|ف)?(ب|ل)?التورىه$|^(و|ف)?(ب|ل)?التوراه$/, /^Таурат/],
+  [/^(و|ف)?(ب|ل)?الانجيل$/, /^Инджил/],
+  [/^(و|ف)?(ب|ل|ك)?(ال)?نور(ه)?$/, /^свет/i],
+  [/^(و|ف)?(ب|ل)?الناس$/, /^люд/i],
+  [/^(و|ف)?(ب|ل)?الموت$/, /^смерт/i],
+  [/^(و|ف)?(ب|ل|ك)?(ال)?ماء$/, /^вод/i],
+  [/^(و|ف)?(ب|ل)?الشمس$/, /^солнц/i],
+  [/^(و|ف)?(ب|ل)?القمر$/, /^лун/i],
+  [/^(و|ف)?(ب|ل)?البحر$/, /^мор[еяюь]/i],
+  [/^(و|ف)?(ب|ل)?المشرق$/, /^восток/i],
+  [/^(و|ف)?(ب|ل)?المغرب$/, /^запад/i],
+  [/^(و|ف)?(ب|ل)?اليتمى$|^(و|ف)?(ب|ل)?اليتامى$/, /^сирот/i],
+  [/^(و|ف)?(ب|ل)?المسكين$|^(و|ف)?(ب|ل)?المساكين$/, /^бедн/i],
+  [/^(و|ف)?(ب|ل)?الملئكه$|^(و|ف)?(ب|ل)?الملائكه$/, /^ангел/i],
+  [/^(و|ف)?(ب|ل)?الرياح$|^(و|ف)?(ب|ل)?الريح$/, /^вет[ер]/i],
+  [/^(و|ف)?(ب|ل)?(ال)?موسى$|^(و|ف)?(ب|ل)?(ال)?موسي$/, /^Мус/],
+  [/^(و|ف)?(ب|ل)?(ال)?ابرهيم$|^(و|ف)?(ب|ل)?(ال)?ابراهيم$/, /^Ибрахим/],
+  [/^(و|ف)?عليم$/, /^(Знающ|знает)/i],
+  [/^(و|ف)?غفور$/, /^Прощающ/i],
+  [/^(و|ف)?رحيم$/, /^Милосерд/i],
+];
+const normAr = (w: string) => bareArabic(w).replace(/[^\p{L}]/gu, "").replace(/[أإآ]/g, "ا").replace(/ؤ/g, "و").replace(/ئ/g, "ى").replace(/ة/g, "ه");
+const normRu = (w: string) => w.replace(/[^\p{L}-]/gu, "");
+/** For each part of the ayah, the kinds of shared words in it, in order (index into `ANCHORS`). */
+function anchorsIn(parts: string[]): { kind: number; part: number }[] {
+  const out: { kind: number; part: number }[] = [];
+  parts.forEach((p, part) => {
+    for (const w of p.split(/\s+/)) {
+      const n = normAr(w);
+      const kind = ANCHORS.findIndex(([a]) => a.test(n));
+      if (kind >= 0) out.push({ kind, part });
+    }
+  });
+  return out;
+}
+
 /** Russian words that open a clause: a cut before them is as good as one after a comma. */
 const TR_CLAUSE = /^(и|то|если|а|но|затем|потом|чтобы|или|когда|ведь|поистине|воистину|скажи|однако|пока|лишь|тогда|так|вот|если же|о)$/i;
 
 /** Cut a translation into `weights.length` parts of about those shares, at punctuation where there is any near. */
-export function splitTranslation(tr: string, weights: number[], openers: (RegExp | null)[] = []): string[] {
+export function splitTranslation(tr: string, weights: number[], openers: (RegExp | null)[] = [], anchors: { kind: number; part: number }[] = [], stops: boolean[] = []): string[] {
   const words = tr.trim().split(/\s+/).filter(Boolean);
+  // Shared words: the j-th «Аллах» of the translation goes with the j-th «ٱللَّه» of the ayah (only when both texts have
+  // the same number of them, otherwise the pairing is a guess and is left out).
+  const pairs: { part: number; word: number }[] = [];
+  const kinds = new Set(anchors.map((a) => a.kind));
+  for (const kind of kinds) {
+    const arIdx = anchors.filter((a) => a.kind === kind);
+    const ruIdx = words.flatMap((w, i) => (ANCHORS[kind]![1].test(normRu(w)) ? [i] : []));
+    if (arIdx.length === ruIdx.length) arIdx.forEach((a, j) => pairs.push({ part: a.part, word: ruIdx[j]! }));
+  }
   const n = weights.length;
   if (words.length < n) return [words.join(" "), ...Array<string>(n - 1).fill("")];
   const len = words.map((w) => w.length + 1);
@@ -356,7 +463,11 @@ export function splitTranslation(tr: string, weights: number[], openers: (RegExp
     const opens = TR_CLAUSE.test(next);
     // The Arabic part after this cut starts with «وَ», «فَ», «إِن»…: a Russian piece starting with «и», «то», «если» fits it.
     const fits = openers[k]?.test(next) ?? false;
-    return Math.abs(at[i]! - targets[k]!) / total + (punct || opens ? 0 : 0.12) - (stop ? 0.06 : 0) - (punct && opens ? 0.03 : 0) - (fits ? 0.08 : 0);
+    // A shared word left on the wrong side of this cut (its Arabic is in part ≤ k, its Russian after the cut, or the other way).
+    const wrong = pairs.reduce((x, p) => x + ((p.part <= k) !== (p.word < i) ? 1 : 0), 0);
+    // The Arabic part ends at a pause sign: the translation's piece should end at its punctuation too, best at a full stop.
+    const atStop = stops[k] ?? false;
+    return 0.25 * wrong + Math.abs(at[i]! - targets[k]!) / total + (punct || opens ? 0 : atStop ? 0.25 : 0.12) - (stop ? (atStop ? 0.12 : 0.06) : 0) - (punct && opens ? 0.03 : 0) - (fits ? 0.08 : 0);
   };
   // best[k][i]: the least cost of cuts 0..k with cut k before word i; from[k][i]: where cut k-1 was.
   const W = words.length;
@@ -365,15 +476,19 @@ export function splitTranslation(tr: string, weights: number[], openers: (RegExp
     best.push(new Array(W + 1).fill(Infinity)); back.push(new Array(W + 1).fill(-1));
     for (let i = k + 1; i <= W - (n - 1 - k); i++) {
       const c = costAt(k, i);
-      if (k === 0) { best[0]![i] = c; continue; }
+      if (k === 0) { best[0]![i] = c + (i < 3 ? 0.15 : 0); continue; }
       for (let p = k; p < i; p++) {
-        const v = best[k - 1]![p]! + c;
+        // A piece of one or two words («Воистину,», «Это») reads as a slip: only when nothing else fits.
+        const v = best[k - 1]![p]! + c + (i - p < 3 ? 0.15 : 0);
         if (v < best[k]![i]!) { best[k]![i] = v; back[k]![i] = p; }
       }
     }
   }
   let last = -1, lastCost = Infinity;
-  for (let i = 1; i <= W; i++) if (best[n - 2]![i]! < lastCost) { lastCost = best[n - 2]![i]!; last = i; }
+  for (let i = 1; i <= W; i++) {
+    const v = best[n - 2]![i]! + (W - i < 3 ? 0.15 : 0);
+    if (v < lastCost) { lastCost = v; last = i; }
+  }
   const cuts: number[] = [];
   for (let k = n - 2, i = last; k >= 0; i = back[k]![i]!, k--) cuts.unshift(i);
   const out: string[] = [];
