@@ -54,8 +54,7 @@ const renderRows = () => drum?.refresh();
 const count = () => S.rows.reduce((s, r) => s + (r.to - r.from + 1), 0);
 function changed() {
   haptic();
-  S.ayahs = null;
-  $("ayahs").classList.add("hidden");
+  refreshAyahs(true);
   const n = count();
   const over = n > S.cfg.maxAyahs;
   $("count").textContent = `${n} / ${S.cfg.maxAyahs}`;
@@ -69,35 +68,51 @@ function ranges() { return S.rows.map((r) => ({ surah: r.surah, from: r.from, to
 // ---------- text, audio, tafsir ----------
 async function loadAyahs() {
   if (S.ayahs) return S.ayahs;
-  const r = await api("/quran/ayahs", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, show: $("show").value, read: S.read }) });
+  const r = await api("/quran/ayahs", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, show: $("show").value, read: S.read }) });
   S.ayahs = r.ayahs; S.estSec = r.estSec;
   summary();
   return S.ayahs;
 }
 async function showAyahs() {
+  // Nothing on screen: there is nothing to preview.
+  if (!$("subsOn").checked && !$("trOn").checked) return toast("Включите аят или перевод на экране.");
   showBusy("Загружаю аяты…");
-  try {
-    const list = await loadAyahs();
-    const box = $("ayahs"); box.innerHTML = "";
-    for (const a of list) {
-      const card = el("div", "qayah");
-      card.append(el("div", "k", a.key));
-      // «Частями»: the same parts as in the reel, numbered, each Arabic part with its piece of the translation.
-      if (a.parts && a.parts.ar.length > 1) {
-        a.parts.ar.forEach((p, i) => {
-          const row = el("div", "qpart");
-          row.append(el("span", "pn", String(i + 1)), el("div", "ar", p));
-          if (a.parts.tr[i]) row.append(el("div", "tr", a.parts.tr[i]));
-          card.append(row);
-        });
-      } else {
-        card.append(el("div", "ar", a.ar));
-        if (a.tr) card.append(el("div", "tr", a.tr));
-      }
-      box.append(card);
+  try { await loadAyahs(); S.preview = true; drawAyahs(); } catch (e) { toast(e.message); } finally { hideBusy(); }
+}
+/**
+ * «Текст аятов» stays open while the switches change and shows what will be on screen: the Arabic, the
+ * translation or both (просьба владельца 2026-12-11); with both off it closes. `reload`: the text itself changed.
+ */
+async function refreshAyahs(reload) {
+  if (reload) S.ayahs = null;
+  if (!S.preview) return;
+  if (!$("subsOn").checked && !$("trOn").checked) { $("ayahs").classList.add("hidden"); return; }
+  if (!S.ayahs) { try { await loadAyahs(); } catch (e) { toast(e.message); return; } }
+  drawAyahs();
+}
+function drawAyahs() {
+  const ar = $("subsOn").checked, tr = $("trOn").checked;
+  const box = $("ayahs"); box.innerHTML = "";
+  if (!ar && !tr) { box.classList.add("hidden"); return; }
+  for (const a of S.ayahs ?? []) {
+    const card = el("div", "qayah");
+    card.append(el("div", "k", a.key));
+    // «Частями»: the same parts as in the reel, numbered, each Arabic part with its piece of the translation.
+    if (a.parts && a.parts.ar.length > 1) {
+      a.parts.ar.forEach((p, i) => {
+        const row = el("div", "qpart");
+        row.append(el("span", "pn", String(i + 1)));
+        if (ar) row.append(el("div", "ar", p));
+        if (tr && a.parts.tr[i]) row.append(el("div", "tr", a.parts.tr[i]));
+        card.append(row);
+      });
+    } else {
+      if (ar) card.append(el("div", "ar", a.ar));
+      if (tr && a.tr) card.append(el("div", "tr", a.tr));
     }
-    box.classList.remove("hidden");
-  } catch (e) { toast(e.message); } finally { hideBusy(); }
+    box.append(card);
+  }
+  box.classList.remove("hidden");
 }
 function globalAyah(surah, ayah) {
   let n = 0;
@@ -628,7 +643,7 @@ function setRead(v) {
   S.read = ["ar", "tr", "both"].includes(v) ? v : "ar";
   $("readSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.read));
   if (S.read !== "ar") loadNarrator().catch(() => {});
-  S.ayahs = null;
+  refreshAyahs(true);
   syncOpts(); summary();
 }
 function syncOpts() {
@@ -997,8 +1012,8 @@ async function init() {
 
   drum = mountDrum({ field: $("ayahField"), surahs: S.cfg.surahs, rows: () => S.rows, maxAyahs: S.cfg.maxAyahs, onChange: () => { changed(); savePrefsSoon(); } });
   $("basmala").onchange = changed;
-  $("translation").onchange = () => { S.ayahs = null; $("ayahs").classList.add("hidden"); summary(); };
-  for (const id of ["trOn", "subsOn"]) $(id).addEventListener("change", () => { S.ayahs = null; $("ayahs").classList.add("hidden"); });
+  $("translation").onchange = () => { refreshAyahs(true); summary(); };
+  for (const id of ["trOn", "subsOn"]) $(id).addEventListener("change", () => refreshAyahs(false));
   for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn"]) $(id).addEventListener("change", summary);
   $("titleText").addEventListener("input", summary);
   initAccordion();
@@ -1011,7 +1026,7 @@ async function init() {
   seg("outSeg", setOutput);
   seg("readSeg", (v) => { setRead(v); savePrefsSoon(); });
   $("readVoiceLink").onclick = pickNarrator;
-  $("show").addEventListener("change", () => { S.ayahs = null; if (!$("ayahs").classList.contains("hidden")) showAyahs(); });
+  $("show").addEventListener("change", () => refreshAyahs(true));
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
   $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
