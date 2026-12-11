@@ -6,10 +6,10 @@ import { logoSettingsOpen, logoSummary, openLogoSettings } from "./logosettings.
 import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "./subsettings.js";
 import { patchKept, recall, remember, same } from "./quick.js";
 import { bindSaveButtons, saveJobFile, sendJobToChat } from "./save.js";
+import { initTelegramWindow } from "./tgwindow.js";
 const KEPT = "video-page";
 const tg = window.Telegram?.WebApp;
-tg?.ready();
-tg?.expand();
+initTelegramWindow(tg);
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";

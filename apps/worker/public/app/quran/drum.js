@@ -196,7 +196,8 @@ export function mountDrum(o) {
   // выключаем жест «потянуть вниз, чтобы свернуть» и не отдаём движение пальца странице.
   function lockWindow(on) {
     const tg = window.Telegram?.WebApp;
-    try { if (on) { tg?.expand?.(); tg?.disableVerticalSwipes?.(); } else tg?.enableVerticalSwipes?.(); } catch { /* старый Telegram */ }
+    try { if (on) { tg?.expand?.(); tg?.disableVerticalSwipes?.(); } } catch { /* старый Telegram */ }
+    // Свайп вниз выключен и после закрытия барабана: окно Mini App не сворачивается никогда (tgwindow.js).
   }
   root.addEventListener("touchmove", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   o.field.onclick = show; done.onclick = hide; veil.onclick = hide;
