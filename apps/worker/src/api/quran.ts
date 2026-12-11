@@ -188,7 +188,7 @@ quran.post("/ayahs", async (c) => {
   if (b.peek !== true) await countAyahs(c.env, rangeKeys(ch.ranges), "opened");
   // «Частями»: the same parts as in the reel, so the page can show how each ayah and its translation are cut.
   // Always sent (Mi 2026-12-11): «Разбить на предложения» then splits the open text at once, with no new request.
-  const out = ayahs.map((a) => ({ ...a, parts: splitAyah(a.ar, a.tr) }));
+  const out = ayahs.map((a) => ({ ...a, parts: splitAyah(a.ar, a.tr, undefined, a.key) }));
   return c.json({ ayahs: out, estSec: Math.round(quranEstimateSec(ayahs, readOf(b.read))) });
 });
 

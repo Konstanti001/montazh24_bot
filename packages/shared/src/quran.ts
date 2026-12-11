@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Word } from "./jobs.ts";
 import type { Phrase } from "./translate.ts";
+import { CHECKED_SPLITS } from "./quran-checked.ts";
 
 /**
  * Ветка «Коран → Reels». Текст аятов, переводы и аудио чтецов берутся из источника как есть:
@@ -248,17 +249,50 @@ export function chunkAyah(text: string, max = AYAH_CHUNK_WORDS): string[] {
 /** Pause signs where a reciter stops or may stop: a part ends after them. */
 const WAQF_STOP = /[\u06D6\u06D7\u06D8\u06DA]/;
 
-/**
- * «Частями»: the ayah split into parts at its pause signs (a part over `max` words is split evenly, a very short
- * one joins its neighbour), and the translation split into as many parts at its punctuation, near the same share
- * of the text. Both texts are kept exactly as given: only cut, never changed. The page preview shows the same parts.
- */
-export function splitAyah(ar: string, tr: string, max = AYAH_CHUNK_WORDS): { ar: string[]; tr: string[] } {
+/** The words of an ayah; a pause sign standing alone stays with the word before it. */
+export function arabicWords(ar: string): string[] {
   const ws: string[] = [];
   for (const t of ar.trim().split(/\s+/).filter(Boolean)) {
     if (ws.length && !/\p{L}/u.test(t)) ws[ws.length - 1] += ` ${t}`;
     else ws.push(t);
   }
+  return ws;
+}
+
+/** A short fingerprint of an ayah and its translation exactly as the source gives them (FNV-1a, hex). */
+export function ayahTextSum(ar: string, tr: string): string {
+  const s = `${ar.trim().split(/\s+/).join(" ")}|${tr.trim().split(/\s+/).join(" ")}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, "0");
+}
+
+/**
+ * The split checked by hand (Mi 2026-12-11: «своя проверенная база»), from `quran-checked.ts`: used only when the text
+ * is exactly the one that was checked (same fingerprint), so another translation or a changed source falls back to the
+ * automatic split. Only cuts the text, never changes it.
+ */
+export function checkedSplit(key: string, ar: string, tr: string): { ar: string[]; tr: string[] } | null {
+  const c = CHECKED_SPLITS[key];
+  if (!c || c[0] !== ayahTextSum(ar, tr)) return null;
+  const aw = arabicWords(ar);
+  const rw = tr.trim().split(/\s+/).filter(Boolean);
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  if (c[1].length !== c[2].length || sum(c[1]) !== aw.length || sum(c[2]) !== rw.length) return null;
+  const cut = (ws: string[], ns: number[]) => { let i = 0; return ns.map((n) => ws.slice(i, (i += n)).join(" ")); };
+  return { ar: cut(aw, c[1]), tr: cut(rw, c[2]) };
+}
+
+/**
+ * «Частями»: the ayah split into parts at its pause signs (a part over `max` words is split evenly, a very short
+ * one joins its neighbour), and the translation split into as many parts at its punctuation, near the same share
+ * of the text. Both texts are kept exactly as given: only cut, never changed. The page preview shows the same parts.
+ * An ayah checked by hand (`key`, see `checkedSplit`) is cut as checked.
+ */
+export function splitAyah(ar: string, tr: string, max = AYAH_CHUNK_WORDS, key?: string): { ar: string[]; tr: string[] } {
+  const checked = key ? checkedSplit(key, ar, tr) : null;
+  if (checked) return checked;
+  const ws = arabicWords(ar);
   if (!ws.length) return { ar: [], tr: [] };
   // Parts at the pause signs.
   let segs: string[][] = [[]];
@@ -505,7 +539,7 @@ const round3 = (x: number) => Math.round(x * 1000) / 1000;
  * `durs[i]` is the length of ayah i's audio; the audio has `gap` seconds of silence after each ayah but the last.
  */
 export function quranTimeline(
-  ayahs: { ar: string; tr: string }[], durs: number[], lead: number, gap = AYAH_GAP_SEC, maxWords = AYAH_CHUNK_WORDS,
+  ayahs: { ar: string; tr: string; key?: string }[], durs: number[], lead: number, gap = AYAH_GAP_SEC, maxWords = AYAH_CHUNK_WORDS,
   /**
    * `arDurs[i]`: how long the reciter reads ayah i (less than `durs[i]` when its translation is read after it);
    * `pauses[i]`: the reciter's pauses inside ayah i (middle of each silence, seconds from the ayah's start).
@@ -525,7 +559,7 @@ export function quranTimeline(
   ayahs.forEach((a, i) => {
     const dur = Math.max(0.3, durs[i] ?? 0);
     // Whole: one line for the ayah and one for its translation. In parts: each part with its own piece of translation.
-    const split = Number.isFinite(maxWords) ? splitAyah(a.ar, a.tr, maxWords) : { ar: chunkAyah(a.ar, maxWords), tr: [a.tr.trim()] };
+    const split = Number.isFinite(maxWords) ? splitAyah(a.ar, a.tr, maxWords, a.key) : { ar: chunkAyah(a.ar, maxWords), tr: [a.tr.trim()] };
     const chunks = split.ar;
     const i0 = words.length;
     const s0 = t + 0.05;

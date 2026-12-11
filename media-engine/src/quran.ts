@@ -130,7 +130,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
     const units: { ayah: number; ar: string; tr: string; arPath: string; arDur: number; pauses: number[] }[] = [];
     for (const [i, a] of ayahs.entries()) {
       const r = rec[i]!;
-      const sp = splitAyah(a.ar, a.tr, AYAH_CHUNK_WORDS);
+      const sp = splitAyah(a.ar, a.tr, AYAH_CHUNK_WORDS, a.key);
       const ok = sp.ar.length > 1 && sp.tr.length === sp.ar.length && sp.tr.every((t) => t.trim());
       if (!ok) { units.push({ ayah: i, ar: a.ar, tr: a.tr.trim(), arPath: r.path, arDur: r.duration, pauses: [] }); continue; }
       const cuts = partBorders(sp.ar, Math.max(0.2, r.duration - 0.1), r.pauses);
