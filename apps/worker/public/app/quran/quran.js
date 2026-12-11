@@ -975,7 +975,7 @@ function applyPrefs(p, fromLink) {
   setIf("subsOn", p.subsOn);
   setIf("show", p.show);
   setIf("trText", p.trText);
-  setIf("labelOn", p.labelOn);
+  // «Название суры и аята» убрано со страницы (2026-12-11): старый выбор не поднимаем, слой выключен.
   setIf("look", p.look);
 }
 function collectPrefs() {
