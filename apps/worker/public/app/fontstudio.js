@@ -407,6 +407,11 @@ export async function openFontStudio(opts = {}) {
   const TITLES = { ...Object.fromEntries(TABS.map(([k, , t]) => [k, t])), bg: "Фото на фон" };
   all("[data-tab]").forEach((b) => (b.onclick = () => (V.open === b.dataset.tab ? hidePop() : showTab(b.dataset.tab))));
   q("popClose").onclick = () => hidePop();
+  // A tap beside the panel closes it too, so there is no need to aim at the cross. The text and its handles,
+  // the dock and the tools around the frame keep working with the panel open.
+  q("wrap").addEventListener("pointerdown", (e) => {
+    if (V.open && !e.target.closest("[data-layer], [data-fs=modes], [data-fs=rail], [data-fs=layMenu]")) hidePop();
+  });
   function hidePop() {
     V.open = null;
     q("panel").classList.add("hidden");
@@ -692,7 +697,9 @@ export async function openFontStudio(opts = {}) {
     if (e.target.closest("[data-fs=modes]")) return;
     const on = e.target.closest("[data-layer]");
     if (!on && ptrs.size === 0) {
-      // A tap on the empty frame: the plate, its handles and the mode buttons go away, the clean frame stays.
+      // An open panel is closed first (by the listener on the frame's surroundings); the next tap on the
+      // empty frame takes away the plate, its handles and the mode buttons, and the clean frame stays.
+      if (V.open) return;
       if (V.picked) { V.picked = false; draw(); }
       return;
     }
