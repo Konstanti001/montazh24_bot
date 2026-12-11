@@ -1,3 +1,4 @@
+import { numberProject } from "./drafts.ts";
 import { applyLogo } from "./logo.ts";
 import { getContainer } from "@cloudflare/containers";
 import { cleanTimeline, defaultTarget, guessLang, MOTION_EDITS, phraseRanges, QUICK_EDITS, frameSize, parseBrandbook, timelineFits, type MotionTimeline, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word, isStockUrl, resolveStockSource } from "@montazher/shared";
@@ -71,6 +72,8 @@ export async function createJob(
   )
     .bind(jobId, project.id, opts.userId, opts.chatId ?? null, JSON.stringify(opts.brandbook), paidWith, statusMessageId, motion ? JSON.stringify(motion) : null, now, now)
     .run();
+  // The first build gives the project its number (М001…); later builds keep it.
+  await numberProject(env, opts.userId, project.kind || "video", project.id);
   await env.RENDER_QUEUE.send({ jobId });
   await logEvent(env, opts.userId, opts.edit ? "edit" : "render_start", {
     projectId: project.id,

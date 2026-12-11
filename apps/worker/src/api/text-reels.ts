@@ -1,3 +1,4 @@
+import { numberProject, projectNo } from "../lib/drafts.ts";
 import { listMusic, useTrack } from "../lib/music.ts";
 import { Hono } from "hono";
 import {
@@ -263,11 +264,12 @@ textReels.post("/render", async (c) => {
      VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(jobId, projectId, user.id, user.id, JSON.stringify(brandbook), paidWith, m?.message_id ?? null,
     spec.output === "mp3" ? keys.outputMp3(user.id, jobId) : null, JSON.stringify(spec), now, now).run();
+  const num = await numberProject(c.env, user.id, "text", projectId);
   // The built version now holds these settings, so the draft is done.
   await c.env.DB.prepare(`UPDATE projects SET draft = NULL, draft_at = NULL WHERE id = ?`).bind(projectId).run();
   await c.env.RENDER_QUEUE.send({ jobId });
   await logEvent(c.env, user.id, "render_start", { projectId, jobId, detail: { via: "text_reels", output: spec.output, voice: `${spec.voice.provider}:${spec.voice.id}`, estSec: est } });
-  return c.json({ jobId, projectId, estSec: est });
+  return c.json({ jobId, projectId, no: projectNo(num, "text"), estSec: est });
 });
 
 /** The style of a text reel: a preset's subtitles, with what the page chose. No pause cutting, no camera zoom: the pictures move by themselves. */
