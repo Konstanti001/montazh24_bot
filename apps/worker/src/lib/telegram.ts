@@ -44,10 +44,10 @@ export class Telegram {
   }
 
   /** Size and length let Telegram show the video in its real shape instead of a square with black bars. */
-  async sendVideo(chatId: number, video: Blob, caption: string, keyboard?: InlineKeyboard, meta: { width?: number; height?: number; duration?: number } = {}) {
+  async sendVideo(chatId: number, video: Blob, caption: string, keyboard?: InlineKeyboard, meta: { width?: number; height?: number; duration?: number; fileName?: string } = {}) {
     const form = new FormData();
     form.set("chat_id", String(chatId));
-    form.set("video", video, "video.mp4");
+    form.set("video", video, meta.fileName ?? "video.mp4");
     form.set("caption", caption);
     form.set("parse_mode", "HTML");
     form.set("supports_streaming", "true");

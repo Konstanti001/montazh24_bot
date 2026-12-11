@@ -5,7 +5,8 @@ import { createProject, getJob, isAdmin, quota, SOURCE_KEEP_MS, upsertUser, type
 import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
 import { admin } from "./admin.ts";
 import { validateInitData } from "../lib/initData.ts";
-import { createJob, QuotaError, SourceGoneError, stockKeys } from "../lib/jobs.ts";
+import { createJob, QuotaError, SourceGoneError, sendResultCopy, stockKeys } from "../lib/jobs.ts";
+import { jobFileName } from "../lib/download.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
 import { deleteTrack, finishUpload as finishMusicUpload, listMusic, MusicError, startUpload as startMusicUpload, useTrack } from "../lib/music.ts";
 import { deleteProject, getProject, listProjects, ProjectError, renameProject } from "../lib/projects.ts";
@@ -339,6 +340,26 @@ api.get("/jobs", async (c) => {
       WHERE j.user_id = ? AND (j.output_key IS NULL OR j.output_key NOT LIKE '%.mp3') ORDER BY j.created_at DESC LIMIT 20`,
   ).bind(Date.now() - SOURCE_KEEP_MS, c.get("user").id).all();
   return c.json(rows.results);
+});
+
+/** A link that saves the finished file on the phone (Telegram's «Скачать файл» dialog), under a readable name. */
+api.get("/jobs/:id/download", async (c) => {
+  const job = await getJob(c.env, c.req.param("id"));
+  if (!job || job.user_id !== c.get("user").id || job.status !== "done" || !job.output_key) return c.json({ error: "not_found" }, 404);
+  const fileName = await jobFileName(c.env, job);
+  return c.json({ url: await presign(c.env, job.output_key, "GET", 3600, { download: fileName }), fileName });
+});
+
+/** «Отправить в чат»: the bot sends the finished file again, to save it from the chat into the gallery. */
+api.post("/jobs/:id/send", async (c) => {
+  const user = c.get("user");
+  const job = await getJob(c.env, c.req.param("id"));
+  if (!job || job.user_id !== user.id || job.status !== "done" || !job.output_key) return c.json({ error: "not_found" }, 404);
+  try {
+    return c.json({ ok: true, asFile: await sendResultCopy(c.env, job, user.id) });
+  } catch {
+    return c.json({ error: "send_failed" }, 502);
+  }
 });
 
 /** Only the settings of a video, for "Пересобрать": one quick database read, no storage calls. */

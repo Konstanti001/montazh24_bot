@@ -5,6 +5,7 @@ import { PALETTES, dubName, openPrefSheet, paletteName, prefSheetOpen, stockName
 import { logoSettingsOpen, logoSummary, openLogoSettings } from "./logosettings.js";
 import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "./subsettings.js";
 import { patchKept, recall, remember, same } from "./quick.js";
+import { bindSaveButtons, saveJobFile, sendJobToChat } from "./save.js";
 const KEPT = "video-page";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
@@ -178,7 +179,7 @@ async function go() {
   const music = musicChoice();
   if (typeof music === "string") return toast(music);
   $("go").disabled = true;
-  $("download").classList.add("hidden");
+  $("saveRow").classList.add("hidden");
   savePrefs(false);
   acc.start(); acc.show(0);
   let ok = false;
@@ -233,7 +234,7 @@ async function poll(jobId) {
     else if (j.status === "uploading") acc.show(4);
     else if (j.status === "done") acc.show(0, true);
     if (j.status === "done") {
-      const a = $("download"); a.dataset.url = j.downloadUrl; a.classList.remove("hidden");
+      state.doneJob = jobId; $("saveRow").classList.remove("hidden");
       $("status").textContent = "🎉 Готово! Ролик также отправлен вам в чат с ботом.";
       return;
     }
@@ -926,7 +927,11 @@ function renderProject() {
       v.music ? `музыка: ${v.music.name || "трек удалён"}` : "", fmtDur(v.durationSec));
     if (bits) info.append(el("div", "jm", bits));
     row.append(info);
-    if (v.status === "done") row.append(btn("▶", "primary small", () => openJobFile(v.jobId, "after")));
+    if (v.status === "done") {
+      const bs = el("div", "vbtns");
+      bs.append(btn("▶", "primary small", () => openJobFile(v.jobId, "after")), btn("⬇️", "secondary small", () => saveJobFile(api, v.jobId)));
+      row.append(bs);
+    }
     else row.append(statusPill(v.status));
     vb.append(row);
   });
@@ -934,6 +939,12 @@ function renderProject() {
 
   const acts = el("div", "pacts");
   const last = p.versions[0];
+  if (done) {
+    // The newest finished version: saved on the phone, or sent again to the chat (from there into the gallery).
+    acts.append(btn("⬇️ Скачать на телефон", "primary", () => saveJobFile(api, done.jobId)));
+    const send = btn("📩 Прислать в чат с ботом", "secondary", () => sendJobToChat(api, done.jobId, send));
+    acts.append(send);
+  }
   const job = (v) => ({ id: v.jobId, project_id: p.id, title: name, source_ok: p.sourceOk ? 1 : 0 });
   if (p.kind === "quran") {
     // The project opens on the Quran page with its choice and traces; building there adds a version to it.
@@ -1240,7 +1251,7 @@ function showStyles(d) {
 }
 
 async function init() {
-  $("download").onclick = (e) => { e.preventDefault(); if (e.currentTarget.dataset.url) openOutside(e.currentTarget.dataset.url); };
+  bindSaveButtons(api, () => state.doneJob);
   $("file").onclick = () => { $("file").value = ""; };
   acc = mountAccordion($("vAcc"), { build: BUILD, onClear: sums, haptic: () => tg?.HapticFeedback?.selectionChanged?.() });
   pickFormat("9:16");

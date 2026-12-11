@@ -2,7 +2,7 @@ import { AwsClient } from "aws4fetch";
 import type { Env } from "../env.ts";
 
 /** Presigned S3-API URL for R2, so browsers and the container move files directly. */
-export async function presign(env: Env, key: string, method: "GET" | "PUT", expiresSec = 3600): Promise<string> {
+export async function presign(env: Env, key: string, method: "GET" | "PUT", expiresSec = 3600, opts: { download?: string } = {}): Promise<string> {
   const client = new AwsClient({
     accessKeyId: env.R2_ACCESS_KEY_ID,
     secretAccessKey: env.R2_SECRET_ACCESS_KEY,
@@ -11,6 +11,8 @@ export async function presign(env: Env, key: string, method: "GET" | "PUT", expi
   });
   const url = new URL(`https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET_NAME}/${key.split("/").map(encodeURIComponent).join("/")}`);
   url.searchParams.set("X-Amz-Expires", String(expiresSec));
+  // A link for saving: the phone gets "attachment" with a readable name instead of opening a player.
+  if (opts.download) url.searchParams.set("response-content-disposition", attachment(opts.download));
   const signed = await client.sign(new Request(url, { method }), { aws: { signQuery: true } });
   return signed.url;
 }
@@ -42,3 +44,11 @@ export const keys = {
   photo: (userId: number, photoId: string) => `users/${userId}/photos/${photoId}`,
   photoThumb: (userId: number, photoId: string) => `users/${userId}/photos/${photoId}.thumb`,
 };
+
+/** Content-Disposition for saving a file: an ASCII fallback name plus the real (Russian, Arabic) name in UTF-8. */
+export function attachment(name: string): string {
+  const ext = name.match(/\.[a-z0-9]{2,4}$/i)?.[0] ?? "";
+  const base = name.slice(0, name.length - ext.length).replace(/[^\x20-\x7e]/g, " ").replace(/["\\]/g, " ").replace(/\s+/g, " ").trim();
+  const ascii = `${/[a-z0-9]/i.test(base) ? base : "montazh24"}${ext}`;
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`)}`;
+}

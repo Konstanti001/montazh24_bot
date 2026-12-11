@@ -1,4 +1,5 @@
 // «Текст в Reels» (trial page): a text becomes a voiced Reels or an MP3. Separate from the main app on purpose.
+import { bindSaveButtons } from "../save.js";
 import { DEFAULT_PREFS, fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "../subsettings.js";
@@ -357,7 +358,7 @@ function poll(jobId) {
       else if (j.status === "done") acc.show(0, true);
       if (j.status === "done" || j.status === "error") {
         clearInterval(S.polling); $("go").disabled = false; acc.end(j.status === "done");
-        if (j.status === "done" && j.downloadUrl) showResult(j.downloadUrl, S.output);
+        if (j.status === "done" && j.downloadUrl) { S.doneJob = jobId; showResult(j.downloadUrl, S.output); }
       }
     } catch {}
   };
@@ -369,8 +370,8 @@ function showResult(url, output) {
   $("resVideo").classList.toggle("hidden", isMp3);
   $("resAudio").classList.toggle("hidden", !isMp3);
   (isMp3 ? $("resAudio") : $("resVideo")).src = url;
-  $("download").href = url;
-  $("download").onclick = (e) => { if (tg?.openLink) { e.preventDefault(); tg.openLink(url); } };
+  $("download").textContent = isMp3 ? "⬇️ Скачать MP3 на телефон" : "⬇️ Скачать на телефон";
+  bindSaveButtons(api, () => S.doneJob);
 }
 
 /** Fill the page with the settings of an earlier job, to change and build again. */
