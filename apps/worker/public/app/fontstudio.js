@@ -117,10 +117,13 @@ const HTML = `
   </div>
 </div>
 <div class="fs-stagewrap" data-fs="wrap">
-  <div class="fs-float">
+  <div class="fs-rail" data-fs="rail">
+    <button type="button" data-fs="layBtn" title="Слои: включить и выключить" aria-haspopup="true">${svg("layers")}</button>
     <button type="button" data-fs="bgBtn" title="Фото на фон">${svg("photo")}</button>
     <button type="button" class="fs-fmtbtn" data-fs="fmt" title="Формат кадра">9:16</button>
   </div>
+  <div class="fs-laymenu hidden" data-fs="layMenu" role="menu"></div>
+  <div class="fs-hold" data-fs="hold">
   <div class="fs-stage" data-fs="stage">
     <img class="fs-bg hidden" data-fs="bg" alt="" />
     <i class="fs-island" aria-hidden="true"></i>
@@ -136,6 +139,7 @@ const HTML = `
       <button type="button" data-fs="sf" title="Эффекты формы: ширина, наклоны, 3D">SF <i>◆</i></button>
     </div>
     <span class="fs-hint" data-fs="hint">Нажмите на текст, чтобы выбрать · мимо текста, чтобы снять</span>
+  </div>
   </div>
 </div>
 <div class="fs-pop hidden" data-fs="panel" role="dialog">
@@ -467,6 +471,33 @@ export async function openFontStudio(opts = {}) {
     haptic();
     layout();
   };
+  /* ---------- the layers drop-down beside the frame: a tick switches a layer on or off ---------- */
+  function renderLayMenu() {
+    const rows = [["main", lang()], ["tr", trLang()]];
+    q("layMenu").innerHTML = `<b>Слои</b>` + rows.map(([id, L]) => `<div class="fs-lm${V.layer === id && layerOn(id) ? " cur" : ""}" data-lm="${id}" role="menuitemcheckbox" aria-checked="${layerOn(id)}">
+        <i class="fs-chk${layerOn(id) ? " on" : ""}" data-chk="${id}"></i>
+        <span><b>${LAYERS[id]}</b><small>${esc(LANG_NAMES[L] || "")}${layerOn(id) ? "" : " · выключен"}</small></span></div>`).join("")
+      + `<small>Галочка включает слой. Выключенного слоя не будет и в роликах.</small>`;
+    q("layMenu").querySelectorAll("[data-lm]").forEach((el) => (el.onclick = (e) => {
+      const id = el.dataset.lm;
+      haptic();
+      if (e.target.closest("[data-chk]")) {
+        setLayerOn(id, !layerOn(id));
+        changed({ refill: true, look: false });
+      } else setLayer(id, { quiet: true });
+      renderLayMenu();
+    }));
+  }
+  function layMenu(on) {
+    q("layMenu").classList.toggle("hidden", !on);
+    q("layBtn").classList.toggle("on", on);
+    if (on) renderLayMenu();
+  }
+  q("layBtn").onclick = () => layMenu(q("layMenu").classList.contains("hidden"));
+  // a tap anywhere else closes the drop-down
+  root.addEventListener("pointerdown", (e) => {
+    if (!q("layMenu").classList.contains("hidden") && !e.target.closest("[data-fs=layMenu], [data-fs=layBtn]")) layMenu(false);
+  }, true);
   q("bgBtn").onclick = () => (V.open === "bg" ? hidePop() : showTab("bg"));
   /** ▭: the plate on or off for both lines at once. */
   q("boxQuick").onclick = () => {
@@ -495,7 +526,7 @@ export async function openFontStudio(opts = {}) {
 
   /* ---------- the frame ---------- */
   function layout() {
-    const wrap = q("wrap"), stage = q("stage");
+    const wrap = q("hold"), stage = q("stage");
     const [W, H] = FORMATS[V.fmt];
     const aw = wrap.clientWidth - 8, ah = wrap.clientHeight - 8;
     const k = Math.min(aw / W, ah / H);
@@ -764,6 +795,7 @@ export async function openFontStudio(opts = {}) {
         changed({ refill: true, look: false });
         renderLayers();
         head();
+        if (!q("layMenu").classList.contains("hidden")) renderLayMenu();
       };
     });
   }
