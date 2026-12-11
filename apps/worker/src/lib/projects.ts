@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import { cleanTitle, SOURCE_KEEP_MS } from "./db.ts";
 import { keys } from "./r2.ts";
+import { projectNo } from "./drafts.ts";
 
 /**
  * «Мои проекты»: a project is one video (or one text) of the user: its source, its name,
@@ -36,7 +37,7 @@ export async function listProjects(env: Env, userId: number) {
       ORDER BY MAX(COALESCE(j.created_at, 0), COALESCE(p.draft_at, 0)) DESC LIMIT 100`,
   ).bind(Date.now() - SOURCE_KEEP_MS, userId).all<ListRow>();
   return rows.results.map((r) => ({
-    id: r.id, title: r.title, kind: r.kind || "video", no: r.num ? String(r.num).padStart(3, "0") : null, createdAt: r.created_at, sourceBytes: r.source_bytes, sourceDuration: r.source_duration,
+    id: r.id, title: r.title, kind: r.kind || "video", no: projectNo(r.num, r.kind || "video"), createdAt: r.created_at, sourceBytes: r.source_bytes, sourceDuration: r.source_duration,
     sourceOk: Boolean(r.source_ok), keepUntil: r.created_at + SOURCE_KEEP_MS, versions: r.versions, doneJobId: r.done_job_id, hasDraft: Boolean(r.has_draft),
     // A draft that was never built has no version: it shows as «Черновик».
     last: { jobId: r.job_id, status: r.job_id ? r.status : "draft", format: r.format || "9:16", durationSec: r.duration_sec, outputBytes: r.output_bytes, at: Math.max(r.job_at ?? 0, r.draft_at ?? 0) || r.created_at,
@@ -78,7 +79,7 @@ export async function getProject(env: Env, userId: number, id: string) {
   }
   const sourceOk = !p.source_deleted && p.created_at > Date.now() - SOURCE_KEEP_MS;
   return {
-    id: p.id, title: p.title, kind: p.kind || "video", no: p.num ? String(p.num).padStart(3, "0") : null, createdAt: p.created_at, sourceBytes: p.source_bytes, sourceDuration: p.source_duration,
+    id: p.id, title: p.title, kind: p.kind || "video", no: projectNo(p.num, p.kind || "video"), createdAt: p.created_at, sourceBytes: p.source_bytes, sourceDuration: p.source_duration,
     sourceOk, keepUntil: p.created_at + SOURCE_KEEP_MS, versions, hasDraft: Boolean(p.has_draft), draftAt: p.draft_at,
   };
 }

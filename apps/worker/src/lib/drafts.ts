@@ -8,7 +8,10 @@ import { keys } from "./r2.ts";
  * и становится обычным проектом в «Мои проекты»; следующий заход в раздел начинает новый черновик.
  */
 
-export type ProjectKind = "quran";
+export type ProjectKind = "quran" | "video" | "text";
+
+/** Номер проекта пишется с буквой раздела: Коран 001, монтаж видео М001, текст Т001. */
+const NO_PREFIX: Record<string, string> = { quran: "", video: "М", text: "Т" };
 
 /** What is kept in a project besides its versions: the page's choice and the traces of work. */
 export interface ProjectState {
@@ -70,7 +73,7 @@ export async function updateState(env: Env, userId: number, kind: ProjectKind, i
 export const addTrace = (list: string[] | undefined, item: string) => [...(list ?? []).filter((x) => x !== item), item].slice(-MAX_TRACES);
 
 /** At the first build the project gets the next number of its section; later builds keep it. */
-export async function numberProject(env: Env, userId: number, kind: ProjectKind, id: string): Promise<number> {
+export async function numberProject(env: Env, userId: number, kind: string, id: string): Promise<number> {
   const p = await env.DB.prepare(`SELECT num FROM projects WHERE id = ? AND user_id = ?`).bind(id, userId).first<{ num: number | null }>();
   if (p?.num) return p.num;
   await env.DB.prepare(
@@ -80,5 +83,5 @@ export async function numberProject(env: Env, userId: number, kind: ProjectKind,
   return r?.num ?? 1;
 }
 
-/** «001» */
-export const projectNo = (num: number | null) => (num ? String(num).padStart(3, "0") : null);
+/** «001», «М001», «Т001» */
+export const projectNo = (num: number | null, kind: string = "quran") => (num ? `${NO_PREFIX[kind] ?? ""}${String(num).padStart(3, "0")}` : null);

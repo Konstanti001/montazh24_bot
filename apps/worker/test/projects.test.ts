@@ -70,3 +70,11 @@ test("rename and delete only your own project; delete removes its files and vers
   assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM jobs`).get()!.n, 0);
   assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM projects`).get()!.n, 1);
 });
+
+test("номер проекта пишется с буквой раздела", async () => {
+  const { projectNo } = await import("../src/lib/drafts.ts");
+  assert.equal(projectNo(1, "quran"), "001");
+  assert.equal(projectNo(12, "video"), "М012");
+  assert.equal(projectNo(3, "text"), "Т003");
+  assert.equal(projectNo(null, "video"), null);
+});

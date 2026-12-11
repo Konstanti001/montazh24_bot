@@ -68,7 +68,7 @@ async function prefsFromLastJob(env: Env, projectId: string) {
   } catch { return undefined; }
 }
 
-const projectOut = (p: ProjectRef) => ({ id: p.id, no: projectNo(p.num), title: p.title, built: p.built, heard: p.state.heard ?? [], voices: p.state.voices ?? [] });
+const projectOut = (p: ProjectRef) => ({ id: p.id, no: projectNo(p.num, "quran"), title: p.title, built: p.built, heard: p.state.heard ?? [], voices: p.state.voices ?? [] });
 
 quran.get("/config", async (c) => {
   const user = c.get("user");
@@ -517,7 +517,7 @@ quran.post("/render", async (c) => {
   await c.env.RENDER_QUEUE.send({ jobId });
   await logEvent(c.env, user.id, "render_start", { projectId, jobId, detail: { via: "quran", output, reciter, ayahs: ayahs.length, translation: ch.translation, tafsir: tafsir ? `${tafsir.slug}:${tafsir.voice}` : null } });
   await countAyahs(c.env, rangeKeys(ch.ranges), "built");
-  return c.json({ jobId, projectId, no: projectNo(num), estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
+  return c.json({ jobId, projectId, no: projectNo(num, "quran"), estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
 });
 
 /** «2:255» or «2:1–5» or «2:1–5 +1» for several fragments. */
