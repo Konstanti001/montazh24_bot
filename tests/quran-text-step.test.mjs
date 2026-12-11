@@ -37,12 +37,12 @@ test("перевод голосом по умолчанию выключен, в
   assert.equal(step.includes("Название суры и аята</b>"), false);
 });
 
-test("«Стиль текста» стоит в самом низу шага, у строк серые пояснения", () => {
+test("«Стиль текста» стоит в самом низу шага, у строк нет лишних пояснений", () => {
   const look = step.indexOf('id="look"');
   for (const id of ["trListen", "readVoiceLink", "readOn", "subsOn", "trOn"]) assert.ok(step.indexOf(`id="${id}"`) < look, id);
-  assert.match(step, /<b>Аят на арабском<\/b><small>/);
+  assert.match(step, /<b>Аят на арабском<\/b><\/span>/);
+  assert.equal(step.includes("heardNote"), false, "без подписи про прослушанных чтецов");
   assert.ok(step.indexOf('id="ayahs"') < step.indexOf('id="splitOn"'), "«Разбить на предложения» под текстом аятов");
-  assert.match(step, /<b>Читать перевод после аята<\/b><small>/);
 });
 
 test("код не обращается к элементам, которых нет в разметке шага", () => {

@@ -21,7 +21,7 @@
   <main class="qmain">
     <header class="qtop">
       <a href="/app/" class="qback" aria-label="На главную">‹</a>
-      <div class="qtt"><div class="qtitle">Коран → Reels</div><div class="qsub">Текст и чтение берутся из источника как есть.</div></div>
+      <div class="qtt"><div class="qtitle">Коран → Reels</div></div>
       <span id="projNo" class="badge hidden"></span>
     </header>
 
@@ -39,8 +39,7 @@
           <label class="q"><span class="qt"><b>Начать с басмалы</b></span><input id="basmala" type="checkbox" class="switch" /></label>
           <div class="qsec">Кто читает</div>
           <select id="reciter"></select>
-          <div id="heardNote" class="heard hidden">• — чтецы, которых вы уже слушали в этом проекте</div>
-          <button type="button" id="listen" class="secondary">▶︎ Послушать</button>
+          <button type="button" id="listen" class="secondary">Послушать</button>
           <div id="listenNote" class="listen-note"></div>
           <audio id="player" class="hidden" controls preload="none"></audio>
         </div></div></div>
@@ -55,8 +54,8 @@
                между тем, что на экране, и голосом перевода. Перевод всегда Эльмира Кулиева, списка переводчиков нет. -->
           <div id="screenPart">
             <div class="tx-cap">На экране</div>
-            <label class="q"><span class="qt"><b>Аят на арабском</b><small>Текст под голос чтеца</small></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
-            <label class="q"><span class="qt"><b>Перевод смыслов</b><small>Русские субтитры под аятом, Э. Кулиев</small></span><input id="trOn" type="checkbox" class="switch" checked /></label>
+            <label class="q"><span class="qt"><b>Аят на арабском</b></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
+            <label class="q"><span class="qt"><b>Перевод смыслов</b></span><input id="trOn" type="checkbox" class="switch" checked /></label>
             <!-- «Название суры и аята» убрано со страницы (решение Mi 2026-12-11): название ролика теперь задаёт
                  «Заголовок» в шаге «Ролик». Скрытая галочка всегда выключена, сервер слой по-прежнему умеет. -->
             <input id="labelOn" type="checkbox" class="hidden" aria-hidden="true" tabindex="-1" />
@@ -71,7 +70,7 @@
           </div></div>
           <div id="screenPart2" class="tx-line" aria-hidden="true"></div>
           <div class="tx-cap">Голос перевода</div>
-          <label class="q"><span class="qt"><b>Читать перевод после аята</b><small>Голосом диктора, когда чтец закончит</small></span><input id="readOn" type="checkbox" class="switch" /></label>
+          <label class="q"><span class="qt"><b>Читать перевод после аята</b></span><input id="readOn" type="checkbox" class="switch" /></label>
           <div class="reveal" data-for="readOn"><div>
             <label class="tx-ck"><input id="trText" type="checkbox" checked /><i aria-hidden="true"></i><span>Текст перевода на экране</span></label>
           </div></div>
@@ -83,7 +82,7 @@
           <div class="reveal" data-for="anyText"><div>
             <!-- «Стиль текста» в самом низу шага (решение Mi 2026-12-11): вид и место текста настраиваются в редакторе (шестерёнка). -->
             <div class="tx-row qlook">
-              <label for="look" class="tx-l tx-lw">Стиль текста<small>Шрифт, цвет и место в редакторе</small></label>
+              <label for="look" class="tx-l tx-lw">Стиль текста</label>
               <span class="tx-pick"><select id="look"></select></span>
               <button type="button" id="subLink" class="qgear2" title="Шрифты и вид текста" aria-label="Шрифты и вид текста"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg></button>
             </div>
@@ -97,36 +96,37 @@
         <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Фон</b><span class="sum" id="sumBg"></span></span><span class="chev" aria-hidden="true"></span></div>
         <div class="acc-b"><div><div class="acc-in">
           <div id="pickedBox" class="qpicked hidden">
-            <div class="qh"><b id="pickedNote"></b><button type="button" id="clearPicked" class="secondary small">✖️ Снять выбор</button></div>
+            <div class="qh"><b id="pickedNote"></b><button type="button" id="clearPicked" class="secondary small">Снять выбор</button></div>
             <div id="pickedList" class="thumbs qstrip"></div>
           </div>
-          <label class="q"><span class="qt"><b>⭐ Мои фото и видео</b></span><input id="myOn" type="checkbox" class="switch" checked /></label>
+          <label class="q"><span class="qt"><b>Мои фото и видео</b></span><input id="myOn" type="checkbox" class="switch" checked /></label>
           <div class="reveal" data-for="myOn"><div>
             <label class="file small">
               <input id="photoFiles" type="file" accept="image/*,video/*" multiple />
-              <span>➕ Загрузить</span>
+              <span>Загрузить</span>
             </label>
             <div id="photoList" class="thumbs"></div>
             <p id="photoNote" class="muted"></p>
           </div></div>
           <div id="stockFx">
-            <label class="q"><span class="qt"><b>🏞 Кадры со стоков</b></span><input id="stock" type="checkbox" class="switch" checked /></label>
+            <label class="q"><span class="qt"><b>Кадры со стоков</b></span><input id="stock" type="checkbox" class="switch" checked /></label>
             <div class="reveal" data-for="stock"><div>
               <div class="chips" id="themes"></div>
               <input id="query" type="text" maxlength="80" placeholder="Свой запрос: kaaba, desert night" />
-              <label class="q sm"><span class="qt"><b>Без людей и лиц</b></span><input id="noPeople" type="checkbox" class="switch" checked /></label>
-              <label id="stockSourceBox" class="hidden">Источник
-                <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
-              </label>
-              <button type="button" id="findStock" class="secondary">🔍 Показать кадры</button>
+              <button type="button" id="findStock" class="secondary">Показать кадры</button>
               <div id="stockNote" class="muted"></div>
               <div id="stockList" class="thumbs"></div>
-              <button type="button" id="moreStock" class="secondary hidden">🔍 Ещё кадры</button>
+              <button type="button" id="moreStock" class="secondary hidden">Ещё кадры</button>
             </div></div>
           </div>
           <p id="noStock" class="muted hidden">Без своих кадров фон будет тёмным.</p>
-          <label class="q"><span class="qt"><b>Тонкая настройка</b></span><input id="fineOn" type="checkbox" class="switch" /></label>
+          <label class="q"><span class="qt"><b>Ещё настройки</b></span><input id="fineOn" type="checkbox" class="switch" /></label>
           <div class="reveal" data-for="fineOn"><div>
+            <!-- Второстепенное (минимализм в духе iOS, просьба Mi 2026-12-11): люди в кадре и источник стоков здесь. -->
+            <label class="q sm"><span class="qt"><b>Без людей и лиц</b></span><input id="noPeople" type="checkbox" class="switch" checked /></label>
+            <label id="stockSourceBox" class="hidden">Источник
+              <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
+            </label>
             <div class="row2">
               <label>Цвет <select id="color"><option value="none">Как есть</option><option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema" selected>Кино</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option></select></label>
               <label>Переходы <select id="transition"></select></label>
@@ -147,8 +147,8 @@
         <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Ролик</b><span class="sum" id="sumReel"></span></span><span class="chev" aria-hidden="true"></span></div>
         <div class="acc-b"><div><div class="acc-in">
           <div class="seg" id="outSeg">
-            <button type="button" data-v="reel" class="on">🎬 Reels</button>
-            <button type="button" data-v="mp3">🎧 Только MP3</button>
+            <button type="button" data-v="reel" class="on">Reels</button>
+            <button type="button" data-v="mp3">Только MP3</button>
           </div>
           <div id="reelOnly">
             <div id="formats" class="formats f4">
@@ -162,7 +162,7 @@
             <div class="reveal" data-for="titleOn"><div>
               <input id="titleText" type="text" maxlength="80" placeholder="Например: Аят аль-Курси" enterkeyhint="done" />
             </div></div>
-            <button type="button" id="logoLink" class="subset-link"><span>🖼 Мой логотип<small id="logoName">…</small></span><span>›</span></button>
+            <button type="button" id="logoLink" class="tx-row tx-nav"><span class="tx-l">Логотип</span><span class="tx-v" id="logoName">…</span><span class="tx-go" aria-hidden="true"></span></button>
           </div>
           <input id="name" type="text" maxlength="60" placeholder="Название проекта" />
         </div></div></div>
@@ -180,32 +180,32 @@
             <div class="qsec">Текст</div>
             <div class="seg" id="tfModeSeg">
               <button type="button" data-v="full" class="on">Полный текст</button>
-              <button type="button" data-v="summary">✨ Выжимка</button>
+              <button type="button" data-v="summary">Выжимка</button>
             </div>
             <div id="tfSumBox" class="tfsum hidden">
               <div class="tflen" id="tfLen">
                 <button type="button" data-s="30">30 с</button><button type="button" data-s="45">45 с</button><button type="button" data-s="60" class="on">1 мин</button><button type="button" data-s="90">1,5 мин</button>
               </div>
-              <button type="button" id="tfSummarize" class="secondary">✨ Заново</button>
-              <p class="muted tfnote">Выжимку делает ИИ из текста тафсира. Аят и перевод не меняются. Прочитайте её перед сборкой.</p>
+              <button type="button" id="tfSummarize" class="secondary">Заново</button>
+              <p class="muted tfnote">Выжимку делает ИИ из тафсира. Прочитайте её перед сборкой.</p>
             </div>
             <div class="tfedit">
               <textarea id="tafsirEdit" rows="9" spellcheck="false" placeholder="Текст тафсира. Его можно поправить."></textarea>
-              <div class="tfmeta"><span id="tafsirMeta"></span><button type="button" id="tafsirReload" class="tflink">↺ Исходный текст</button></div>
+              <div class="tfmeta"><span id="tafsirMeta"></span><button type="button" id="tafsirReload" class="tflink">Исходный текст</button></div>
             </div>
 
             <div class="qsec">Голос</div>
             <!-- Голос диктора настраивается в «Настройки → Настройка голоса» (просьба владельца 2026-12-11); здесь только строка с ним. -->
-            <button type="button" id="tfVoiceLink" class="tfvoice"><span class="tfv-ic">🎙</span><span class="tfv-t"><b id="tfVoiceName">…</b><small>Настройки → Настройка голоса</small></span><span class="tfv-go">›</span></button>
+            <button type="button" id="tfVoiceLink" class="tx-row tx-nav"><span class="tx-l">Диктор</span><span class="tx-v" id="tfVoiceName">…</span><span class="tx-go" aria-hidden="true"></span></button>
             <label class="q sm"><span class="qt"><b>Прочитаю сам</b></span><input id="tfSelf" type="checkbox" class="switch" /></label>
             <div class="reveal" data-for="tfSelf"><div id="tfOwn">
               <div class="tfrec">
                 <button type="button" id="tfRec" class="secondary"><i class="dot"></i><span>Записать</span></button>
-                <label class="file small tffile"><input id="tfFile" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus" /><span>📁 Из файла</span></label>
+                <label class="file small tffile"><input id="tfFile" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus" /><span>Из файла</span></label>
               </div>
               <div id="tfRecState" class="muted tfnote"></div>
             </div></div>
-            <button type="button" id="tfListen" class="secondary">▶︎ Прослушать</button>
+            <button type="button" id="tfListen" class="secondary">Прослушать</button>
             <div id="tfPlayer" class="tfplayer hidden">
               <div class="tfbar"><i id="tfBar"></i></div>
               <div class="tfpl"><span id="tfPart"></span><button type="button" id="tfStop" class="tflink">■ Стоп</button></div>
@@ -220,15 +220,15 @@
 
     <!-- Всегда на виду: что будет сделано и кнопка -->
     <section class="qfoot">
-      <div class="qdone"><div class="qdone-h">Что будет сделано</div><div id="summary" class="qchips"></div></div>
+      <div id="summary" class="qline"></div>
       <button id="go" class="primary qgo" type="button">Собрать ролик</button>
       <div id="progress" class="hidden"><div id="status" class="muted"></div></div>
       <div id="result" class="hidden">
         <video id="resVideo" class="hidden" controls playsinline></video>
         <audio id="resAudio" class="hidden" controls></audio>
-        <button id="download" class="primary" type="button">⬇️ Скачать на телефон</button>
-        <button id="sendChat" class="secondary" type="button">📩 Прислать в чат с ботом</button>
-        <p class="muted">Готовый файл также пришёл в чат с ботом: оттуда его можно сохранить в галерею (⋯ → «Сохранить видео»).</p>
+        <button id="download" class="primary" type="button">Скачать на телефон</button>
+        <button id="sendChat" class="secondary" type="button">Прислать в чат с ботом</button>
+        <p class="muted">Файл также пришёл в чат с ботом.</p>
       </div>
     </section>
 

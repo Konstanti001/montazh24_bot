@@ -293,3 +293,19 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 #looksSec .tx-ck-sm { min-height: 36px; margin-top: 4px; gap: 8px; font-size: 13px; color: var(--hint); }
 #looksSec .tx-ck-sm i { width: 17px; height: 17px; border-radius: 5px; border-width: 1.5px; }
 #looksSec .tx-ck-sm input:checked + i::after { width: 4px; height: 8px; border-width: 0 2px 2px 0; }
+
+/* Вся страница в духе настроек iPhone (просьба Mi 2026-12-11): строки без рамок и линий, названия белым обычным
+   начертанием, без эмодзи, второстепенное спрятано в «Ещё настройки», серым только значения справа. */
+.qmain .acc .acc-in { padding: 12px 16px 18px; }
+.qmain .acc .q, .qmain .acc .q.sm { min-height: 52px; padding: 0; border-top: 0; }
+.qmain .acc .q .qt b, .qmain .acc .q.sm .qt b { font-size: 16px; font-weight: 500; letter-spacing: -.01em; color: var(--text); }
+.qmain .tx-nav .tx-l { font-weight: 500 !important; }
+.qmain .acc .reveal.open > div { padding-bottom: 0; }
+.qmain .qsec { margin: 14px 0 4px; font-size: 12px; font-weight: 600; letter-spacing: .1em; color: #A39779; }
+.qmain .qsec::after { display: none; }
+.qmain .tx-nav { width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: left; color: inherit; font-weight: 400; -webkit-tap-highlight-color: transparent; }
+.qmain .tx-nav .tx-l { font-size: 16px; font-weight: 500; color: var(--text); flex-shrink: 0; }
+.qmain .tx-nav.off { opacity: .45; }
+.qmain .acc .secondary { font-weight: 600; }
+.qline { margin: 0 0 10px; text-align: center; font-size: 13px; color: var(--hint); font-variant-numeric: tabular-nums; }
+.qline:empty { display: none; }
