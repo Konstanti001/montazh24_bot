@@ -1059,9 +1059,7 @@ export async function openFontStudio(opts = {}) {
   for (const f of [s().fx, s().translation.fx]) for (const k of TF_KEYS) if (f[k] === undefined) f[k] = TF_NEUTRAL[k];
   fillPanes();
   modes();
-  // Ready styles open first, so they are easy to find; the cross or the same dock button hides the panel.
-  showTab(store.get("seen", "") ? V.tab : "presets");
-  store.set("seen", "1");
+  // The editor opens with every panel closed (the owner's choice): the clean frame first, panels from the dock.
   head();
   loadBg();
   setTimeout(() => root && !G && tip(""), 5000);
@@ -1077,5 +1075,5 @@ export async function openFontStudio(opts = {}) {
     if (V.tick % 2 === 0 || V.tick % n === 0) playAnim();
     draw();
   }, 800);
-  document.fonts?.ready?.then(() => { if (root) { draw(); if (V.tab === "presets") renderCards(); } });
+  document.fonts?.ready?.then(() => { if (root) { draw(); if (V.open === "presets") renderCards(); } });
 }
