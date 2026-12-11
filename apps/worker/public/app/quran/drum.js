@@ -182,14 +182,23 @@ export function mountDrum(o) {
     live.style.transform = toField(); void live.offsetWidth;
     live.style.transition = ""; live.style.transform = "";
     document.body.classList.add("picking");
+    lockWindow(true);
   }
   function hide() {
     if (!open) return; open = false; render();
     const to = toField(); void live.offsetWidth;
     live.style.transition = "transform .5s cubic-bezier(.2,.8,.2,1), opacity .22s ease .26s"; live.style.transform = to;
     document.body.classList.remove("picking");
+    lockWindow(false);
     setTimeout(() => { if (!open) { live.style.transition = ""; live.style.transform = ""; } }, 620);
   }
+  // Пока барабан открыт, окно Telegram не должно опускаться от движения пальца по колесу (жалоба владельца 2026-12-11):
+  // выключаем жест «потянуть вниз, чтобы свернуть» и не отдаём движение пальца странице.
+  function lockWindow(on) {
+    const tg = window.Telegram?.WebApp;
+    try { if (on) { tg?.expand?.(); tg?.disableVerticalSwipes?.(); } else tg?.enableVerticalSwipes?.(); } catch { /* старый Telegram */ }
+  }
+  root.addEventListener("touchmove", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   o.field.onclick = show; done.onclick = hide; veil.onclick = hide;
   root.addEventListener("click", (e) => { if (e.target === root || e.target === box) hide(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
