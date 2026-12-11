@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AYAH_AUDIO_BITRATES, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, ayahAudioUrl, quranTimeline, type Phrase, type QuranPart, type Word } from "@montazher/shared";
-import { probe, runOk } from "./ffmpeg.ts";
+import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
 const CONCURRENCY = 4;
@@ -43,7 +43,7 @@ async function fetchAyah(reciter: QuranPart["reciter"], n: number, path: string,
 export type VoiceTranslation = (texts: string[]) => Promise<{ path: string; duration: number }[]>;
 
 /** Download the reciter's files and trim the near-silence they start and end with. */
-async function recitation(dir: string, q: QuranPart, cached: (string | null)[] = []): Promise<{ path: string; duration: number }[]> {
+async function recitation(dir: string, q: QuranPart, cached: (string | null)[] = []): Promise<{ path: string; duration: number; pauses: number[] }[]> {
   const ayahs = q.ayahs;
   let order: number[] = [...AYAH_AUDIO_BITRATES];
   // The first ayah finds the bitrate this reciter has, the rest go in parallel.
@@ -55,14 +55,29 @@ async function recitation(dir: string, q: QuranPart, cached: (string | null)[] =
     for (let i = next++; i < ayahs.length; i = next++) await fetchAyah(q.reciter, ayahs[i]!.n, raw[i]!, order, cached[i]);
   };
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, ayahs.length - 1) }, worker));
-  const out: { path: string; duration: number }[] = [];
+  const out: { path: string; duration: number; pauses: number[] }[] = [];
   for (const [i, src] of raw.entries()) {
     const wav = join(dir, `ayah-${i}.wav`);
     // Trim the near-silence the files start and end with, so the pause between ayahs is the same everywhere.
     await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, "-af",
       `aresample=48000,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.1,areverse`,
       "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", wav], "ayah audio");
-    out.push({ path: wav, duration: (await probe(wav)).duration });
+    out.push({ path: wav, duration: (await probe(wav)).duration, pauses: q.show === "parts" ? await pausesIn(wav) : [] });
+  }
+  return out;
+}
+
+/** The reciter's pauses inside one ayah: the middle of each quiet stretch of 0.2 s or more, seconds from its start. */
+export async function pausesIn(wav: string): Promise<number[]> {
+  const r = await run("ffmpeg", ["-hide_banner", "-nostats", "-i", wav, "-af", "silencedetect=n=-35dB:d=0.2", "-f", "null", "-"]);
+  return silenceMiddles(r.stderr);
+}
+export function silenceMiddles(log: string): number[] {
+  const out: number[] = [];
+  let start: number | null = null;
+  for (const m of log.matchAll(/silence_(start|end): (-?[\d.]+)/g)) {
+    if (m[1] === "start") start = Math.max(0, Number(m[2]));
+    else if (start !== null) { out.push(Math.round(((start + Number(m[2])) / 2) * 1000) / 1000); start = null; }
   }
   return out;
 }
@@ -106,6 +121,8 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
   const path = join(dir, "recitation.wav");
   await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", path], "join ayahs");
 
-  const { words, phrases } = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, q.show === "parts" ? AYAH_CHUNK_WORDS : Infinity);
+  // The Arabic parts follow the reciter: only over the recitation (not the translation read after it), changing at its pauses.
+  const { words, phrases } = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, q.show === "parts" ? AYAH_CHUNK_WORDS : Infinity,
+    read === "tr" ? {} : { arDurs: rec.map((r) => r.duration), pauses: rec.map((r) => r.pauses) });
   return { path, words, phrases, duration: (await probe(path)).duration };
 }

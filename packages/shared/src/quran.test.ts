@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   splitAyah, splitTranslation,
   AYAH_GAP_SEC, ayahAudioUrl, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
-  SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
+  SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
 } from "./index.ts";
 
 test("114 сур, 6236 аятов", () => {
@@ -153,4 +153,22 @@ test("частями: аят делится по знакам остановки
   assert.deepEqual(splitAyah("قُلْ هُوَ ٱللَّهُ أَحَدٌ", "Скажи: «Он — Аллах Единый».", 7), { ar: ["قُلْ هُوَ ٱللَّهُ أَحَدٌ"], tr: ["Скажи: «Он — Аллах Единый»."] });
   // Fewer translation words than parts: the rest of the parts get no line.
   assert.deepEqual(splitTranslation("Одно", [1, 1]), ["Одно", ""]);
+});
+
+test("части аята меняются на паузах чтеца и только во время чтения, не во время озвученного перевода", () => {
+  // Three parts of about equal letters; the reciter pauses at 2.6 s and 7.9 s (not at the even thirds 3.3 / 6.6).
+  const chunks = ["قُلْ هُوَ ٱللَّهُ", "أَحَدٌ ٱللَّهُ ٱلصَّمَدُ", "لَمْ يَلِدْ وَلَمْ"];
+  const even = partBorders(chunks, 10, []);
+  assert.equal(even.length, 2);
+  const snapped = partBorders(chunks, 10, [0.1, 2.6, 7.9, 9.9]);
+  assert.deepEqual(snapped, [2.6, 7.9]);
+  // A pause far from every border is not used.
+  assert.deepEqual(partBorders(chunks, 30, [29]), partBorders(chunks, 30, []));
+
+  // Ayah read for 4 s, then its translation for 3 s: the parts stay within the 4 s, the last one stays to the end.
+  const ar = "ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ ٱلَّذِينَ يُؤْمِنُونَ بِٱلْغَيْبِ وَيُقِيمُونَ ٱلصَّلَوٰةَ";
+  const { words } = quranTimeline([{ ar, tr: "Это Писание, в котором нет сомнения, верный путь для богобоязненных." }], [7.4], 0.25, AYAH_GAP_SEC, 7, { arDurs: [4], pauses: [[2]] });
+  assert.ok(words.length >= 2);
+  assert.ok(words.slice(0, -1).every((w) => w.end <= 0.25 + 4.01), JSON.stringify(words));
+  assert.ok(Math.abs(words.at(-1)!.end - (0.25 + 7.4 - 0.05)) < 0.01);
 });

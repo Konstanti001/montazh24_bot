@@ -320,7 +320,14 @@ const round3 = (x: number) => Math.round(x * 1000) / 1000;
  * timed by its share of letters; the translation of the ayah is one phrase over all its parts.
  * `durs[i]` is the length of ayah i's audio; the audio has `gap` seconds of silence after each ayah but the last.
  */
-export function quranTimeline(ayahs: { ar: string; tr: string }[], durs: number[], lead: number, gap = AYAH_GAP_SEC, maxWords = AYAH_CHUNK_WORDS): { words: Word[]; phrases: Phrase[] } {
+export function quranTimeline(
+  ayahs: { ar: string; tr: string }[], durs: number[], lead: number, gap = AYAH_GAP_SEC, maxWords = AYAH_CHUNK_WORDS,
+  /**
+   * `arDurs[i]`: how long the reciter reads ayah i (less than `durs[i]` when its translation is read after it);
+   * `pauses[i]`: the reciter's pauses inside ayah i (middle of each silence, seconds from the ayah's start).
+   */
+  o: { arDurs?: number[]; pauses?: number[][] } = {},
+): { words: Word[]; phrases: Phrase[] } {
   const words: Word[] = [];
   const phrases: Phrase[] = [];
   let t = lead;
@@ -329,15 +336,16 @@ export function quranTimeline(ayahs: { ar: string; tr: string }[], durs: number[
     // Whole: one line for the ayah and one for its translation. In parts: each part with its own piece of translation.
     const split = Number.isFinite(maxWords) ? splitAyah(a.ar, a.tr, maxWords) : { ar: chunkAyah(a.ar, maxWords), tr: [a.tr.trim()] };
     const chunks = split.ar;
-    const weight = chunks.map((c) => Math.max(1, bareArabic(c).replace(/\s/g, "").length));
-    const total = weight.reduce((x, y) => x + y, 0);
     const i0 = words.length;
-    let s = t + 0.05;
-    const span = Math.max(0.2, dur - 0.1);
+    const s0 = t + 0.05;
+    // The parts follow the recitation only (not the translation read after it), with their borders at the reciter's real pauses.
+    const arDur = Math.min(dur, Math.max(0.3, o.arDurs?.[i] ?? dur));
+    const cuts = partBorders(chunks, Math.max(0.2, arDur - 0.1), o.pauses?.[i] ?? []);
     chunks.forEach((c, k) => {
-      const d = (span * weight[k]!) / total;
-      words.push({ w: c, start: round3(s), end: round3(s + d) });
-      s += d;
+      const start = s0 + (k ? cuts[k - 1]! : 0);
+      // The last part stays on screen to the end of the ayah's block (while its translation is read too).
+      const end = k < chunks.length - 1 ? s0 + cuts[k]! : t + dur - 0.05;
+      words.push({ w: c, start: round3(start), end: round3(Math.max(start + 0.1, end)) });
     });
     if (split.tr.length === chunks.length && chunks.length > 1) {
       split.tr.forEach((t, k) => { if (t) phrases.push({ i0: i0 + k, i1: i0 + k, text: t }); });
@@ -345,6 +353,32 @@ export function quranTimeline(ayahs: { ar: string; tr: string }[], durs: number[
     t += dur + (i < ayahs.length - 1 ? gap : 0);
   });
   return { words, phrases };
+}
+
+/**
+ * Where each part of an ayah ends, seconds from the start of its recitation (`span` long): first by the share of
+ * letters, then each border moves to the nearest pause of the reciter, if one is close enough. Reciters stop at
+ * the pause signs the parts are cut at, so the text changes when the voice does.
+ */
+export function partBorders(chunks: string[], span: number, pauses: number[]): number[] {
+  const weight = chunks.map((c) => Math.max(1, bareArabic(c).replace(/\s/g, "").length));
+  const total = weight.reduce((x, y) => x + y, 0);
+  const out: number[] = [];
+  let acc = 0;
+  for (let k = 0; k < chunks.length - 1; k++) {
+    acc += weight[k]!;
+    const guess = (span * acc) / total;
+    const prev = out[k - 1] ?? 0;
+    const partLen = (span * weight[k]!) / total;
+    const reach = Math.max(1.2, partLen * 0.45);
+    let best: number | undefined;
+    for (const p of pauses) {
+      if (p <= prev + 0.4 || p >= span - 0.3) continue;
+      if (Math.abs(p - guess) <= reach && (best === undefined || Math.abs(p - guess) < Math.abs(best - guess))) best = p;
+    }
+    out.push(round3(Math.max(prev + 0.2, best ?? guess)));
+  }
+  return out;
 }
 
 /**
