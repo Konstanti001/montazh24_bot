@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
-  EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec,
+  EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, splitAyah,
   SHOT_TRANSITIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS,
   type Brandbook, type QuranAyah, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
@@ -76,12 +76,17 @@ function readChoice(b: { ranges?: unknown; translation?: unknown; basmala?: unkn
   return { ranges: r.ranges, translation, basmala: b.basmala === true };
 }
 
+/** What is heard: the reciter, the translation read by the narrator, or both. */
+const readOf = (x: unknown): "ar" | "tr" | "both" => (x === "tr" || x === "both" ? x : "ar");
+
 /** The chosen ayahs with their translation, to read before building. */
 quran.post("/ayahs", async (c) => {
-  const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown }>().catch(() => ({}));
+  const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; show?: unknown; read?: unknown }>().catch(() => ({} as { ranges?: unknown; show?: unknown; read?: unknown }));
   const ch = readChoice(b);
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala);
-  return c.json({ ayahs, estSec: Math.round(quranEstimateSec(ayahs)) });
+  // «Частями»: the same parts as in the reel, so the page can show how each ayah and its translation are cut.
+  const out = b.show === "parts" ? ayahs.map((a) => ({ ...a, parts: splitAyah(a.ar, a.tr) })) : ayahs;
+  return c.json({ ayahs: out, estSec: Math.round(quranEstimateSec(ayahs, readOf(b.read))) });
 });
 
 /** One tafsir for one ayah. */
@@ -286,7 +291,8 @@ quran.post("/render", async (c) => {
     ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
-    subtitles?: { enabled?: boolean; ayahOn?: boolean; positionY?: number };
+    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; positionY?: number };
+    read?: unknown; narrator?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
   }>().catch(() => ({} as never));
   const ch = readChoice(body);
@@ -307,6 +313,12 @@ quran.post("/render", async (c) => {
     } else narrator = tafsirVoice(tb.narrator);
     tafsir = { slug: tb.slug as QuranTafsir, text, voice: own ? "own" : "tts", ...(own ? { ownId: tb.ownId as string } : {}), showText: tb.showText !== false };
   }
+  // The translation read aloud needs a translation and the narrator voice (the same one as for the tafsir).
+  const read = readOf(body.read);
+  if (read !== "ar") {
+    if (ch.translation === "none") throw new QuranError("read_no_translation", 400, "Чтобы прочитать перевод вслух, выберите перевод смыслов.");
+    narrator ??= tafsirVoice(body.narrator);
+  }
   const reciter = typeof body.reciter === "string" && body.reciter in QURAN_RECITERS ? body.reciter : "ar.alafasy";
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala);
   const output = body.output === "mp3" ? "mp3" : "reel";
@@ -318,7 +330,7 @@ quran.post("/render", async (c) => {
       // The text is kept for the job list and the title; the reciter's audio is what is heard.
       text: ayahs.map((a) => a.ar).join("\n").slice(0, 60_000),
       output, language: "ar", arabicApart: false,
-      // The reciter reads the ayahs; the narrator voice (if any) reads only the tafsir.
+      // The reciter reads the ayahs; the narrator voice (if any) reads the tafsir and, when asked, the translation.
       ...(narrator
         ? { voice: narrator.voice, arabicVoice: narrator.arabicVoice, style: narrator.style, speed: narrator.speed, elevenModel: narrator.elevenModel, pauseSec: narrator.pauseSec }
         : { voice: { provider: "openai", id: "alloy" } }),
@@ -329,7 +341,7 @@ quran.post("/render", async (c) => {
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
         motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
       },
-      quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
+      quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", read, ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
     });
   } catch (e) {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
@@ -341,7 +353,8 @@ quran.post("/render", async (c) => {
   // An old page sends no ayahOn: the ayah then follows «enabled» as before.
   {
     const ayahOn = body.subtitles?.enabled !== false && body.subtitles?.ayahOn !== false;
-    const trOn = ch.translation !== "none";
+    // The translation may be fetched only to be read aloud: on screen it shows when its switch is on.
+    const trOn = ch.translation !== "none" && body.subtitles?.trOn !== false;
     brandbook = patchBrandbook(brandbook, { subtitles: { enabled: ayahOn || trOn, mainOn: ayahOn, translation: { on: trOn } } });
   }
   // Without the ayah on screen the tafsir text still shows when asked: the first line is off, the second on.
@@ -371,7 +384,7 @@ quran.post("/render", async (c) => {
     output === "mp3" ? keys.outputMp3(user.id, jobId) : null, JSON.stringify(spec), now, now).run();
   await c.env.RENDER_QUEUE.send({ jobId });
   await logEvent(c.env, user.id, "render_start", { projectId, jobId, detail: { via: "quran", output, reciter, ayahs: ayahs.length, translation: ch.translation, tafsir: tafsir ? `${tafsir.slug}:${tafsir.voice}` : null } });
-  return c.json({ jobId, projectId, estSec: Math.round(quranEstimateSec(ayahs) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
+  return c.json({ jobId, projectId, estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
 });
 
 /** «2:255» or «2:1–5» or «2:1–5 +1» for several fragments. */

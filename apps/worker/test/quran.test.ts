@@ -338,6 +338,20 @@ test("тафсир в ролике: голос диктора и текст в s
     assert.equal(spec.speed, 1.1);
     assert.equal(spec.quran.ayahs[1].ar, "ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ");
 
+    // The translation read aloud by the narrator: it needs a translation and a voice; shown on screen or not.
+    res = await call("/quran/render", OWNER, { ...base, read: "tr" });
+    assert.equal(((await res.json()) as any).error, "no_voice");
+    res = await call("/quran/render", OWNER, { ...base, translation: "none", read: "both", narrator });
+    assert.equal(((await res.json()) as any).error, "read_no_translation");
+    res = await call("/quran/render", OWNER, { ...base, read: "both", narrator, subtitles: { enabled: true, ayahOn: true, trOn: false } });
+    assert.equal(res.status, 200);
+    const rj = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any;
+    const rs = JSON.parse(rj.text_spec);
+    assert.equal(rs.quran.read, "both");
+    assert.deepEqual(rs.voice, { provider: "openai", id: "onyx" });
+    assert.ok(rs.quran.ayahs.every((a: any) => a.tr), "перевод взят из источника, чтобы его прочитать");
+    assert.equal(JSON.parse(rj.brandbook).subtitles.translation.on, false, "на экране перевода нет");
+
     // The ayah off the screen, the tafsir text on: only the second line is drawn.
     res = await call("/quran/render", OWNER, { ...base, subtitles: { enabled: false }, tafsir: { slug: "russian-mokhtasar", text: "Кратко.", voice: "tts", narrator } });
     const b2 = JSON.parse((db.prepare(`SELECT brandbook FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any).brandbook);

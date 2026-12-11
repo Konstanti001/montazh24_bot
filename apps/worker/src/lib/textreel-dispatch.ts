@@ -32,7 +32,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
       }
     } else if (spec.visuals.stock) {
       const est = spec.quran
-        ? quranEstimateSec(spec.quran.ayahs) + (spec.quran.tafsir ? estimateSeconds(spec.quran.tafsir.text, spec.speed, spec.pauseSec) : 0)
+        ? quranEstimateSec(spec.quran.ayahs, spec.quran.read, spec.speed) + (spec.quran.tafsir ? estimateSeconds(spec.quran.tafsir.text, spec.speed, spec.pauseSec) : 0)
         : estimateSeconds(spec.text, spec.speed, spec.pauseSec);
       const need = Math.min(30, Math.max(3, Math.ceil(est / spec.visuals.shotSec) - media.length));
       const [w, h] = brandbook.format === "16:9" ? [16, 9] : [9, 16];

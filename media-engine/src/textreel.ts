@@ -328,6 +328,28 @@ export async function voiceTafsir(dir: string, spec: TextReelSpec, job: Pick<Tex
   return voiceText(dir, tspec, job.ownVoices ?? {}, keys, { pieces: tafsirPieces(t.text, language, spec.pauseSec), cached: job.tafsirCache, prefix: "tafsir-" });
 }
 
+/**
+ * The translation of each ayah read by the narrator voice (the one of «Настройки → Настройка голоса»), exactly as
+ * the source gives it. One file per ayah, so each ayah's text on screen goes with its own reading.
+ */
+export function translationVoicer(dir: string, spec: TextReelSpec, own: Record<string, string>, keys = keysFromEnv()) {
+  const language = (QURAN_TRANSLATIONS[spec.quran!.translation].lang || "ru") as TextReelSpec["language"];
+  return async (texts: string[]) => {
+    const out: { path: string; duration: number }[] = new Array(texts.length);
+    let next = 0;
+    // Each ayah is voiced in pieces in parallel already; two ayahs at a time keep the voice service calm.
+    const worker = async () => {
+      for (let i = next++; i < texts.length; i = next++) {
+        const tspec: TextReelSpec = { ...spec, text: texts[i]!, language, arabicApart: true };
+        const r = await voiceText(dir, tspec, own, keys, { pieces: tafsirPieces(texts[i]!, language, spec.pauseSec), prefix: `tr${i}-` });
+        out[i] = { path: r.path, duration: r.duration };
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(2, texts.length) }, worker));
+    return out;
+  };
+}
+
 /** Recitation, a pause, then the tafsir: one WAV, and where the tafsir starts in it. */
 export async function joinTafsir(dir: string, recitation: string, recitationSec: number, tafsir: string): Promise<{ path: string; offset: number; duration: number }> {
   const gap = join(dir, "tafsir-gap.wav");
@@ -372,8 +394,10 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     if (spec.quran) {
       // The tafsir is voiced first (the page shows it as its own stage), then the ayahs; it is heard after them.
       const tafsir = spec.quran.tafsir ? (await cb({ status: "voicing" }), await voiceTafsir(dir, spec, job)) : null;
+      const readsTr = spec.quran.read !== undefined && spec.quran.read !== "ar";
+      if (readsTr && !tafsir) await cb({ status: "voicing" });
+      const r = await reciteAyahs(dir, spec.quran, LEAD_SEC, readsTr ? translationVoicer(dir, spec, job.ownVoices ?? {}) : undefined);
       await cb({ status: "rendering" });
-      const r = await reciteAyahs(dir, spec.quran, LEAD_SEC);
       const tr = QURAN_TRANSLATIONS[spec.quran.translation].lang;
       // The ayah translation shows only when the style has its line on; the tafsir text has its own switch.
       const phrases = tr && b.subtitles.translation.on ? [...r.phrases] : [];
