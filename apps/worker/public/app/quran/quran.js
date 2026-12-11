@@ -188,11 +188,12 @@ function setTfMode(v) {
   $("tfModeSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
   $("tfSumBox").classList.toggle("hidden", v !== "summary");
 }
+/** «Прочитаю сам» on: the user's recording reads the tafsir; off: the narrator of «Настройки → Настройка голоса». */
 function setTfVoice(v) {
   S.tf.voice = v;
-  $("tfVoiceSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
-  $("tfTts").classList.toggle("hidden", v !== "tts");
-  $("tfOwn").classList.toggle("hidden", v !== "own");
+  $("tfSelf").checked = v === "own";
+  $("tfVoiceLink").classList.toggle("off", v === "own");
+  syncOpts();
   stopListen(); tfMeta(); summary();
 }
 
@@ -208,7 +209,7 @@ async function loadNarrator() {
 }
 function showNarrator() {
   const v = voiceSummary(S.tf.vcfg, S.tf.vp);
-  $("tfVoiceName").textContent = `${v.name} · ${v.info}`;
+  $("tfVoiceName").textContent = S.tf.vp?.voice ? `${v.name} · ${Number(S.tf.vp.speed).toFixed(2)}×` : "Голос не выбран";
   summary();
 }
 async function pickNarrator() {
@@ -317,7 +318,7 @@ async function tafsirForBuild() {
   const text = await ensureTafsir();
   if (!text) throw new Error("Текст тафсира пустой.");
   if (text.length > tfMax()) { openStep($("tafsirSec"), true); throw new Error(ERRORS.tafsir_too_long); }
-  if (S.tf.voice === "own" && !S.tf.ownId) { openStep($("tafsirSec"), true); throw new Error("Запишите тафсир своим голосом или выберите «Диктор»."); }
+  if (S.tf.voice === "own" && !S.tf.ownId) { openStep($("tafsirSec"), true); throw new Error("Запишите тафсир своим голосом или выключите «Прочитаю сам»."); }
   if (S.tf.voice === "tts") {
     await loadNarrator();
     if (!S.tf.vp?.voice) { pickNarrator(); throw new Error("Выберите голос диктора."); }
@@ -340,7 +341,7 @@ function initTafsir() {
   $("tfSummarize").onclick = remakeSummary;
   $("tafsirEdit").addEventListener("input", () => { stopListen(); tfMeta(); summary(); savePrefsSoon(); });
   $("tafsirReload").onclick = () => { if (!S.tf.full) return; $("tafsirEdit").value = S.tf.full; setTfMode("full"); stopListen(); tfMeta(); summary(); savePrefsSoon(); };
-  seg("tfVoiceSeg", setTfVoice);
+  $("tfSelf").addEventListener("change", () => setTfVoice($("tfSelf").checked ? "own" : "tts"));
   $("tfVoiceLink").onclick = pickNarrator;
   $("tfListen").onclick = listenTafsir;
   $("tfStop").onclick = stopListen;

@@ -127,6 +127,15 @@
 .tfbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent-light)); transition: width .3s linear; }
 .tfpl { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 13px; color: var(--hint); }
 #tafsirSec .q.sm { margin-top: 10px; }
+.tfvoice { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0; padding: 12px 14px; border-radius: 14px; text-align: left;
+  background: rgba(0,0,0,.22); border: 1px solid var(--line); color: var(--text); font-weight: 500; }
+.tfvoice .tfv-ic { font-size: 18px; }
+.tfvoice .tfv-t { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.tfvoice b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tfvoice small { font-size: 13px; color: var(--hint); }
+.tfvoice .tfv-go { color: var(--accent); font-size: 20px; }
+.tfvoice.off b { color: var(--hint); }
+#tfOwn .tfrec { margin-top: 4px; }
 
 .qsoon { list-style: none; margin: 0; padding: 0; }
 .qsoon li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); color: #B9B6AE; font-size: 14px; }
