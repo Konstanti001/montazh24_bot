@@ -229,7 +229,6 @@ function paintReciters() {
     const title = S.cfg.reciters.find((r) => r.id === o.value)?.title ?? o.value;
     o.textContent = S.heard.has(o.value) ? `• ${title}` : title;
   }
-  $("heardNote").classList.toggle("hidden", !S.heard.size);
 }
 function markHeard(reciter) {
   if (!S.heard.has(reciter)) { S.heard.add(reciter); paintReciters(); }
@@ -386,14 +385,14 @@ function stopListen() {
   const a = $("tfAudio");
   a.pause(); a.onended = null;
   $("tfPlayer").classList.add("hidden");
-  $("tfListen").textContent = "▶︎ Прослушать";
+  $("tfListen").textContent = "Прослушать";
 }
 function playParts(parts, rate) {
   const run = { parts, i: 0 };
   S.tf.play = run;
   const a = $("tfAudio");
   $("tfPlayer").classList.remove("hidden");
-  $("tfListen").textContent = "↻ Прослушать сначала";
+  $("tfListen").textContent = "Прослушать сначала";
   const step = () => {
     if (S.tf.play !== run) return;
     if (run.i >= parts.length) { $("tfBar").style.width = "100%"; $("tfPart").textContent = "Прослушано"; return; }
@@ -605,8 +604,8 @@ function renderPhotos() {
     })));
   }
   $("photoNote").textContent = S.photos.length
-    ? "Кружок в углу берёт кадр в ролик, нажатие на кадр открывает его крупно."
-    : "Пока пусто. Загрузите фото или сохраните кадр со стоков кнопкой 💾.";
+    ? ""
+    : "Пока пусто.";
 }
 function ask(text) {
   return new Promise((resolve) => (tg?.showConfirm ? tg.showConfirm(text, resolve) : resolve(confirm(text))));
@@ -794,8 +793,8 @@ function summary() {
   const tfOn = $("tafsirOn").checked;
   if (tfOn) bits.push(`📚 Тафсир после аята${S.tf.voice === "own" ? ", мой голос" : ""}`);
   if (S.estSec) bits.push(`⏱ ≈ ${fmt(S.estSec + (tfOn ? tfSec() + 1 : 0))}`);
-  const box = $("summary"); box.innerHTML = "";
-  for (const b of bits) box.append(el("span", null, b));
+  // Одна спокойная строка над кнопкой (минимализм, Mi 2026-12-11): подробности видны в шагах.
+  $("summary").textContent = [bits[0], S.estSec ? bits[bits.length - 1] : null].filter(Boolean).map((b) => b.replace(/^\S+\s/, "")).join(" · ");
   autoHint();
   if (!S.building) stepSums(rec, tr);
 }
@@ -1226,7 +1225,7 @@ init();
 
 // The logo is set once in «Настройки → Логотип» (logosettings.js); here only its state and a way there.
 function initLogo() {
-  const show = (info) => { $("logoName").textContent = logoSummary(info); };
+  const show = (info) => { $("logoName").textContent = logoSummary(info).split(":")[0]; };
   $("logoLink").onclick = () => openLogoSettings({ api, toast, onChange: show }).catch((e) => toast(e.message));
   api("/logo").then(show).catch(() => { $("logoName").textContent = "Настраивается в «Настройки → Логотип»"; });
 }
