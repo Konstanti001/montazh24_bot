@@ -96,7 +96,7 @@
               <label>Перевести на
                 <select id="translateTo"><option value="auto">Как обычно: русский → арабский, остальные → русский</option><option value="ru">Русский</option><option value="ar">Арабский</option><option value="en">Английский</option></select>
               </label>
-              <label class="q sm" id="dubBox"><span class="qt"><b>Озвучить перевод голосом</b><small id="dubName">Голос выбирается в «Настройки → Голос перевода»</small></span><input id="dub" type="checkbox" class="switch" /></label>
+              <label class="q sm" id="dubBox"><span class="qt"><b>Озвучить перевод голосом</b><small id="dubName">Голос выбирается в «Настройки → Голос перевода видео»</small></span><input id="dub" type="checkbox" class="switch" /></label>
             </div></div>
             <label class="q"><span class="qt"><b>🔤 Заголовок</b><small>Надпись в начале ролика</small></span><input id="titleOn" type="checkbox" class="switch" /></label>
             <div class="reveal" data-for="titleOn"><div>
@@ -242,24 +242,35 @@
     </div>
 
     <div id="vLibrary" class="view hidden">
-      <h1>⚙️ Настройки</h1>
-      <p class="muted">Настройте один раз под себя. Дальше всё это само попадает в каждый новый ролик.</p>
+      <!-- «Настройки» как в iPhone (решение владельца 2026-12-11): крупный заголовок, группы-карточки со строками,
+           значки тонкой линией в золотой плитке, подпись группы над карточкой, пояснение под ней. -->
+      <h1 class="set-h">Настройки</h1>
+      <p class="set-sub">Настройте один раз. Дальше всё само попадает в каждый новый ролик.</p>
+      <div class="set-cap">Текст</div>
       <div class="setlist">
-        <button type="button" class="setitem" id="setFonts"><span class="si-ic">Aa</span><span class="si-t"><b>Шрифты и субтитры</b><small id="setFontsName">Вид, место, анимация, мои стили</small></span><span class="si-go">›</span></button>
-        <button type="button" class="setitem" id="setVoice"><span class="si-ic">🎙</span><span class="si-t"><b>Настройка голоса</b><small id="setVoiceName">Диктор для текста и тафсира: голос, скорость, паузы</small></span><span class="si-go">›</span></button>
-        <button type="button" class="setitem" id="setLogo"><span class="si-ic">🖼</span><span class="si-t"><b>Логотип</b><small class="logoName">Загрузить, включить или выключить</small></span><span class="si-go">›</span></button>
-        <button type="button" class="setitem" id="setDub"><span class="si-ic">🌐</span><span class="si-t"><b>Голос перевода</b><small id="setDubName">Кто озвучивает перевод видео</small></span><span class="si-go">›</span></button>
-        <button type="button" class="setitem" id="setMotion"><span class="si-ic">✦</span><span class="si-t"><b>Моушн-дизайн</b><small id="setMotionName">Цвета графики</small></span><span class="si-go">›</span></button>
-        <button type="button" class="setitem" id="setStock"><span class="si-ic">🏞</span><span class="si-t"><b>Стоки</b><small id="setStockName">Откуда брать кадры</small></span><span class="si-go">›</span></button>
+          <button type="button" class="setitem" id="setFonts"><span class="si-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19l5.2-14h1.6L16 19M6.2 14h7.6M17.5 19v-5.2a2.4 2.4 0 0 1 4.5 0V19M17.5 16.4h4.5"/></svg></span><span class="si-t"><b>Шрифты и субтитры</b><small id="setFontsName">Вид, место, анимация, мои стили</small></span><span class="si-go" aria-hidden="true"></span></button>
       </div>
-      <div class="rowhead"><h2>🎵 Моя музыка</h2><span id="libCount" class="muted"></span></div>
-      <p class="muted">Музыка выбирается в шаге «Звук» при сборке.</p>
-      <label class="file small">
-        <input id="libFile" type="file" />
-        <span>＋ Загрузить трек (MP3, M4A, WAV)</span>
-      </label>
+      <div class="set-cap">Голос</div>
+      <div class="setlist">
+          <button type="button" class="setitem" id="setVoice"><span class="si-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/></svg></span><span class="si-t"><b>Настройка голоса</b><small id="setVoiceName">Диктор для текста и тафсира: голос, скорость, паузы</small></span><span class="si-go" aria-hidden="true"></span></button>
+          <button type="button" class="setitem" id="setDub"><span class="si-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 3.8 5.5 3.8 9s-1.2 6.500-3.800 9c-2.600-2.500-3.800-5.500-3.800-9S9.400 5.500 12 3z"/></svg></span><span class="si-t"><b>Голос перевода видео</b><small id="setDubName">Кто озвучивает перевод видео</small></span><span class="si-go" aria-hidden="true"></span></button>
+      </div>
+      <div class="set-cap">Картинка</div>
+      <div class="setlist">
+          <button type="button" class="setitem" id="setLogo"><span class="si-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 7.500l1.400 3.100 3.100 1.400-3.100 1.400L12 16.500l-1.400-3.100-3.100-1.400 3.100-1.400z"/></svg></span><span class="si-t"><b>Логотип</b><small class="logoName">Загрузить, включить или выключить</small></span><span class="si-go" aria-hidden="true"></span></button>
+          <button type="button" class="setitem" id="setStock"><span class="si-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.500" cy="10" r="1.500"/><path d="M3.500 17l5-4.500 3.500 3 3-2.500 5.500 4.500"/></svg></span><span class="si-t"><b>Стоки</b><small id="setStockName">Откуда брать кадры</small></span><span class="si-go" aria-hidden="true"></span></button>
+          <button type="button" class="setitem" id="setMotion"><span class="si-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.900 5.100L19 10l-5.100 1.900L12 17l-1.900-5.100L5 10l5.100-1.900zM18.500 15.500l.8 2.200 2.200.8-2.200.8-.8 2.200-.8-2.200-2.200-.8 2.200-.8z"/></svg></span><span class="si-t"><b>Моушн-дизайн</b><small id="setMotionName">Цвета графики</small></span><span class="si-go" aria-hidden="true"></span></button>
+      </div>
+      <div class="set-cap"><span>Моя музыка</span><span id="libCount"></span></div>
+      <div class="setlist">
+        <ul id="libList" class="set-tracks"></ul>
+        <label class="set-add">
+          <input id="libFile" type="file" />
+          <span>Загрузить трек</span>
+        </label>
+      </div>
+      <p class="set-foot">MP3, M4A или WAV. Музыка выбирается в шаге «Звук» при сборке.</p>
       <audio id="libPlayer" class="hidden" controls preload="none"></audio>
-      <ul id="libList" class="plist"></ul>
     </div>
   </main>
   <nav id="tabbar"><button data-tab="vHome" class="on"><span>🏠</span>Главная</button><button data-tab="vProjects"><span>📁</span>Проекты</button></nav>
