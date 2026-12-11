@@ -43,7 +43,7 @@ globalThis.fetch = (async (u: string | URL, init?: RequestInit) =>
   String(u).includes("api.telegram.org") ? Response.json({ ok: true, result: { message_id: 7 } }) : realFetch(u, init)) as typeof fetch;
 
 test("the trial is seen only by admins until it is opened for all", async () => {
-  assert.equal((await setup().call("/text-reels/config", USER)).status, 403);
+  assert.equal((await setup({ QURAN_REELS: "admins" }).call("/text-reels/config", USER)).status, 403);
   const cfg = (await (await setup().call("/text-reels/config", OWNER)).json()) as any;
   assert.deepEqual(cfg.voices, []); // no keys in tests
   assert.ok(cfg.styles.length >= 5 && cfg.transitions.some((t: any) => t.id === "slideleft"));

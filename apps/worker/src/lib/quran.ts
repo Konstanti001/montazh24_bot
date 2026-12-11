@@ -7,9 +7,9 @@ import { ownVoiceIds } from "./textreels.ts";
 import type { Env } from "../env.ts";
 import { isAdmin, type JobRow } from "./db.ts";
 
-/** «Коран → Reels» is a trial: admins see it; the secret QURAN_REELS=all opens it to everyone. */
+/** «Коран → Reels» is open to everyone (Mi 2026-12-11); the secret QURAN_REELS=admins closes it back to admins only. */
 export function quranEnabled(env: Env, userId: number): boolean {
-  return env.QURAN_REELS === "all" || isAdmin(env, userId);
+  return env.QURAN_REELS !== "admins" || isAdmin(env, userId);
 }
 
 export class QuranError extends Error {

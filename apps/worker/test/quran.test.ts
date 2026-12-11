@@ -135,8 +135,8 @@ test("ветку видят только админы, пока её не отк
     return realFetch(u, init);
   }) as typeof fetch;
   try {
-    assert.equal((await setup().call("/quran/config", USER)).status, 403);
-    assert.equal((await setup({ QURAN_REELS: "all" }).call("/quran/config", USER)).status, 200);
+    assert.equal((await setup({ QURAN_REELS: "admins" }).call("/quran/config", USER)).status, 403);
+    assert.equal((await setup().call("/quran/config", USER)).status, 200);
     const cfg = (await (await setup().call("/quran/config", OWNER)).json()) as any;
     assert.equal(cfg.surahs.length, 114);
     assert.ok(cfg.reciters.some((r: any) => r.id === "ar.alafasy"));
@@ -195,7 +195,7 @@ test("предпросмотр стоков: кадры с картинкой д
 
     const up = (await (await call("/quran/media", OWNER, { size: 1000, type: "image", name: "a.jpg" })).json()) as any;
     assert.ok(up.projectId && up.uploadUrl);
-    assert.equal((await call("/quran/media", USER, { projectId: up.projectId, size: 1000, type: "image" })).status, 403); // not admin
+    assert.equal((await call("/quran/media", USER, { projectId: up.projectId, size: 1000, type: "image" })).status, 404); // not their project
     const res = await call("/quran/render", OWNER, {
       projectId: up.projectId, ranges: [{ surah: 112, from: 1, to: 1 }], translation: "none",
       visuals: { own: true, picked: [{ url: "https://cdn.pixabay.com/video/v1.mp4", type: "video" }] },

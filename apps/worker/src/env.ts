@@ -37,7 +37,7 @@ export interface Env {
   GEMINI_TTS_MODEL?: string;
   /** "all" opens «Текст в Reels» to everyone; otherwise only admins see it (trial). */
   TEXT_REELS?: string;
-  /** "all" opens «Коран → Reels» to everyone; otherwise only admins see it (trial). */
+  /** «Коран → Reels» is open to everyone; "admins" closes it back to admins only. */
   QURAN_REELS?: string;
   /** Quran.Foundation Content API (optional): client credentials from dev-console.quran.foundation. */
   QF_CLIENT_ID?: string;
