@@ -43,43 +43,36 @@
         <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
         <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Текст и аудио</b><span class="sum" id="sumText"></span></span><span class="chev" aria-hidden="true"></span></div>
         <div class="acc-b"><div><div class="acc-in">
-          <!-- «Текст и аудио» (просьба владельца 2026-12-11): что на экране и что звучит выбираются отдельно. -->
-          <div class="qsec">Вслух</div>
-          <div class="seg" id="readSeg">
-            <button type="button" data-v="ar" class="on">Чтец</button>
-            <button type="button" data-v="tr">Перевод</button>
-            <button type="button" data-v="both">Аят + перевод</button>
-          </div>
-          <div class="reveal" data-for="readTr"><div>
-            <button type="button" id="readVoiceLink" class="tfvoice"><span class="tfv-ic">🎙</span><span class="tfv-t"><b id="readVoiceName">…</b><small>Настройки → Настройка голоса</small></span><span class="tfv-go">›</span></button>
-            <button type="button" id="trListen" class="secondary">▶︎ Прослушать перевод</button>
-            <div id="trNote" class="listen-note"></div>
-            <audio id="trAudio" preload="auto"></audio>
-          </div></div>
+          <!-- «Текст и аудио» (решение владельца 2026-12-11): строки «название слева, выбор справа», одна тонкая линия
+               между тем, что на экране, и голосом перевода. Перевод всегда Эльмира Кулиева, списка переводчиков нет. -->
           <div id="screenPart">
-            <div class="qsec">На экране</div>
+            <div class="tx-cap">На экране</div>
             <label class="q"><span class="qt"><b>Аят на арабском</b></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
             <label class="q"><span class="qt"><b>Перевод смыслов</b></span><input id="trOn" type="checkbox" class="switch" checked /></label>
-          </div>
-          <div class="reveal" data-for="needTr"><div>
-            <label>Перевод <select id="translation"></select></label>
-          </div></div>
-          <div id="screenPart2">
             <div class="reveal" data-for="anyText"><div>
-              <label>Показывать <select id="show"><option value="ayah" selected>Целиком</option><option value="parts">Частями</option></select></label>
-            </div></div>
-          </div>
-          <button type="button" id="showAyahs" class="secondary">📜 Текст аятов</button>
-          <div id="ayahs" class="qayahs hidden"></div>
-          <div id="screenPart3">
-            <div class="reveal" data-for="anyText"><div>
+              <div class="tx-row">
+                <span class="tx-l">Показывать</span>
+                <div class="tx-seg" id="showSeg" role="group" aria-label="Показывать"><button type="button" data-v="ayah" class="on">Целиком</button><button type="button" data-v="parts">Частями</button></div>
+                <select id="show" class="hidden" aria-hidden="true" tabindex="-1"><option value="ayah" selected>Целиком</option><option value="parts">Частями</option></select>
+              </div>
               <!-- Место текста задаётся в редакторе (просьба владельца 2026-12-11): здесь только стиль и шестерёнка. -->
-              <div class="qlook">
-                <label>Стиль текста <select id="look"></select></label>
-                <button type="button" id="subLink" class="qgear2" title="Шрифты и вид текста" aria-label="Шрифты и вид текста">⚙️</button>
+              <div class="tx-row qlook">
+                <label for="look" class="tx-l">Стиль текста</label>
+                <span class="tx-pick"><select id="look"></select></span>
+                <button type="button" id="subLink" class="qgear2" title="Шрифты и вид текста" aria-label="Шрифты и вид текста"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg></button>
               </div>
             </div></div>
           </div>
+          <button type="button" id="showAyahs" class="tx-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10.2 5 7.6 4.5 4 4.8v13c3.6-.3 6.2.2 8 1.7 1.8-1.5 4.4-2 8-1.7v-13c-3.6-.3-6.2.2-8 1.7zM12 6.5v13"/></svg><span>Текст аятов</span></button>
+          <div id="ayahs" class="qayahs hidden"></div>
+          <div id="screenPart2" class="tx-line" aria-hidden="true"></div>
+          <div class="tx-cap">Голос перевода</div>
+          <label class="q"><span class="qt"><b>Читать перевод после аята</b></span><input id="readOn" type="checkbox" class="switch" /></label>
+          <button type="button" id="readVoiceLink" class="tx-row tx-nav"><span class="tx-l">Диктор</span><span class="tx-v" id="readVoiceName">…</span><span class="tx-go" aria-hidden="true"></span></button>
+          <button type="button" id="trListen" class="tx-btn tx-play"><span class="tx-pl" aria-hidden="true"></span><span id="trListenT">Прослушать перевод</span></button>
+          <div id="trNote" class="listen-note"></div>
+          <audio id="trAudio" preload="auto"></audio>
+          <select id="translation" class="hidden" aria-hidden="true" tabindex="-1"></select>
         </div></div></div>
       </section>
 

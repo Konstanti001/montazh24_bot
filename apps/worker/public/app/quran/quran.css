@@ -212,23 +212,57 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 .qpart .pn { grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; color: #1a1408; background: var(--accent); margin-top: 8px; }
 .qpart .ar { margin: 0; font-size: 20px; }
 .qpart .tr { grid-column: 2; }
-/* «Вслух»: три варианта в одну строку. */
-#readSeg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-#readSeg button { margin: 0; padding: 10px 4px; font-size: 14px; white-space: nowrap; }
-#readSeg + .reveal .tfvoice { margin-top: 8px; }
 
 /* Следы работы в проекте: подпись о прослушанных чтецах и строка «что звучит сейчас». */
 .heard { margin: 6px 2px 0; font-size: 13px; color: var(--hint); }
 .listen-note { min-height: 0; margin: 6px 2px 0; font-size: 13px; color: var(--hint); }
 .listen-note:empty { display: none; }
-#trListen { margin-top: 10px; }
 
-/* «Стиль текста» и шестерёнка редактора рядом (просьба владельца 2026-12-11). */
-.qlook { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
-.qlook label { margin: 0; }
-.qgear2 { width: 52px; height: 52px; margin: 0; padding: 0; border-radius: 14px; font-size: 22px; background: rgba(0,0,0,.22); border: 1px solid var(--line); display: grid; place-items: center; }
 /* Pick ring in the frame's corner: empty ring to take it, golden number once it is in the reel. */
 .thumb .pk { position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; margin: 0; padding: 0; border-radius: 50%;
   background: rgba(0,0,0,.45); border: 2px solid rgba(255,255,255,.9); color: #111; font-size: 13px; font-weight: 800; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
 .thumb.on .pk { background: var(--accent); border-color: var(--accent); }
 .thumb .pk::before { content: ""; position: absolute; inset: -8px; }
+
+/* ——— Шаг «Текст и аудио» (решение владельца 2026-12-11): спокойный список, как в настройках iPhone ———
+   Строка = название слева, выбор справа, высота 52. Внутри групп линий нет; одна тонкая золотая линия
+   отделяет «На экране» от «Голос перевода». Золото только там, где что-то включено или нажимается. */
+#looksSec .acc-in { padding: 0 16px 18px; }
+.tx-cap { margin: 12px 0 2px; font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #A39779; }
+#screenPart > .tx-cap { margin-top: 4px; }
+#looksSec .q { min-height: 52px; padding: 0; border-top: 0; }
+#looksSec .q .qt b, .tx-l { font-size: 16px; font-weight: 500; letter-spacing: -.01em; color: var(--text); }
+#looksSec .acc-in label.tx-l { margin: 0; font-size: 16px; color: var(--text); flex-shrink: 0; }
+.tx-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; }
+#looksSec .reveal.open > div { padding-bottom: 0; }
+/* Тумблер: золотой металл, белая кнопка с тенью, плавный ход. */
+.qmain .switch { width: 51px; height: 31px; border-radius: 16px; background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); transition: background .3s cubic-bezier(.2,.8,.2,1), box-shadow .3s; }
+.qmain .switch::after { top: 2px; left: 2px; width: 27px; height: 27px; background: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.3), 0 1px 1px rgba(0,0,0,.16); transition: left .3s cubic-bezier(.2,.8,.2,1); }
+.qmain .switch:checked { background: linear-gradient(135deg, #E9CD8C, #C5A059 60%, #AE8B4A); box-shadow: inset 0 0 0 1px rgba(255,236,190,.35), 0 0 14px rgba(197,160,89,.22); }
+.qmain .switch:checked::after { left: 22px; }
+/* «Целиком | Частями»: переключатель из двух половинок вместо списка. */
+.tx-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; border-radius: 12px; background: rgba(0,0,0,.32); box-shadow: inset 0 0 0 1px var(--line); }
+.tx-seg button { width: auto; margin: 0; min-height: 34px; padding: 0 14px; border-radius: 9px; font-size: 14px; font-weight: 600; background: none; color: #B9B3A4; transition: background .25s, color .25s, box-shadow .25s; -webkit-tap-highlight-color: transparent; }
+.tx-seg button.on { color: var(--accent-text); background: linear-gradient(135deg, #F0D79A, #C5A059); box-shadow: 0 2px 8px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.4); }
+/* «Стиль текста»: название, выбранный стиль пилюлей, шестерёнка редактора. */
+.qlook .tx-pick { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
+.qlook select { display: block; width: auto; max-width: 100%; height: 40px; margin: 0; padding: 0 30px 0 12px; border-radius: 12px; border: 0; color: var(--text); font-size: 15px !important; text-overflow: ellipsis;
+  appearance: none; -webkit-appearance: none; box-shadow: inset 0 0 0 1px var(--line);
+  background: rgba(0,0,0,.32) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' fill='none' stroke='%23C5A059' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3'/%3E%3C/svg%3E") right 11px center no-repeat; }
+.qgear2 { flex-shrink: 0; width: 40px; height: 40px; margin: 0; padding: 0; border-radius: 12px; display: grid; place-items: center; background: rgba(0,0,0,.32); box-shadow: inset 0 0 0 1px var(--line); }
+.qgear2 svg, .tx-btn svg { width: 20px; height: 20px; fill: none; stroke: var(--accent-light); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* Кнопки шага: тонкая золотая обводка, значок линией, без заливки. */
+#looksSec .tx-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 50px; margin: 8px 0 0; padding: 0 16px; border-radius: 15px; font-size: 16px; font-weight: 600; letter-spacing: -.01em; color: var(--accent-light);
+  background: linear-gradient(180deg, rgba(240,215,154,.07), rgba(240,215,154,.02)); box-shadow: inset 0 0 0 1px rgba(197,160,89,.45), inset 0 1px 0 rgba(255,236,190,.1); transition: transform .15s, background .25s; -webkit-tap-highlight-color: transparent; }
+#looksSec .tx-btn:active { transform: scale(.985); background: rgba(240,215,154,.1); }
+.tx-pl { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, #F0D79A, #C5A059); box-shadow: 0 2px 8px rgba(197,160,89,.3); }
+.tx-pl::before { content: ""; margin-left: 2px; border-style: solid; border-width: 5px 0 5px 8px; border-color: transparent transparent transparent var(--accent-text); }
+.tx-play.again .tx-pl::before { margin: 0; width: 10px; height: 10px; border: 2px solid var(--accent-text); border-left-color: transparent; border-radius: 50%; }
+/* Одна линия шага: тает к краям. */
+.tx-line { height: 1px; margin: 18px 0 4px; background: linear-gradient(90deg, rgba(240,215,154,0), rgba(240,215,154,.34) 18%, rgba(240,215,154,.34) 82%, rgba(240,215,154,0)); }
+/* «Диктор»: строка-переход в «Настройки → Настройка голоса». */
+#looksSec .tx-nav { width: 100%; margin: 0; padding: 0; border-radius: 0; background: none; text-align: left; color: inherit; font-weight: 400; -webkit-tap-highlight-color: transparent; }
+.tx-nav .tx-v { flex: 1; min-width: 0; text-align: right; font-size: 16px; color: #B9B3A4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.tx-nav .tx-go { flex-shrink: 0; width: 8px; height: 8px; margin-right: 3px; border-right: 1.6px solid var(--accent); border-bottom: 1.6px solid var(--accent); transform: rotate(-45deg); }
+#looksSec .qayahs { margin-top: 12px; }
+#looksSec .listen-note { text-align: center; margin-top: 8px; }
