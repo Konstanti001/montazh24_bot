@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseBrandbook, parseTextReelSpec, TAFSIR_GAP_SEC } from "@montazher/shared";
-import { probe } from "../src/ffmpeg.ts";
-import { autoShotSec, buildMp3, buildSource, joinTafsir, photoFilter, shotPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
+import { parseRate, probe } from "../src/ffmpeg.ts";
+import { autoShotSec, buildMp3, buildSource, joinTafsir, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -121,6 +121,46 @@ test("тафсир после аята: прослушанные куски не
     assert.equal(mine.words.map((w) => w.w).join(" "), tafsir.text);
   } finally {
     globalThis.fetch = realFetch;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("короткое видео растягивается: 60 к/с вдвое своими кадрами, дальше смешивание или дорисовка, потом вперёд-назад", () => {
+  assert.equal(stretchPlan(12, 30, 10, "blend"), null, "клип длиннее кадра не трогаем");
+  assert.equal(stretchPlan(5, 30, 10, "off"), null);
+  assert.deepEqual(stretchPlan(5, 60, 10, "blend"), { speed: 2, frames: "own", forward: 10, pingpong: false });
+  assert.deepEqual(stretchPlan(5, 30, 10, "blend"), { speed: 2, frames: "blend", forward: 10, pingpong: false });
+  assert.equal(stretchPlan(5, 30, 10, "flow")!.frames, "flow");
+  assert.equal(stretchPlan(5, 0, 6, "blend")!.frames, "blend", "неизвестная частота считается 30");
+  // Пример Mi: 10 секунд на минуту ролика — втрое медленнее (30 с), остальное обратным ходом.
+  const mi = stretchPlan(10, 30, 60, "blend")!;
+  assert.deepEqual(mi, { speed: 3, frames: "blend", forward: 30, pingpong: true });
+  assert.deepEqual(pingpongParts(mi.forward, 60), ["fwd", "rev"]);
+  assert.deepEqual(pingpongParts(4, 9), ["fwd", "rev", "fwd"]);
+  for (const s of [stretchPlan(5, 60, 10, "blend")!, mi, stretchPlan(5, 30, 10, "flow")!]) assert.match(slowFilter(s, 1080, 1920), /^[a-zA-Z0-9=:,.*_]+$/);
+  assert.equal(parseRate("60000/1001").toFixed(2), "59.94");
+  assert.equal(parseRate("0/0"), 0);
+});
+
+test("авто-смена кадра: если выбраны только видео, кадр не ограничен 10 с", () => {
+  assert.equal(autoShotSec(60, 1, 0.6, true), 60);
+  assert.equal(autoShotSec(60, 1, 0.6, false), 10);
+});
+
+test("клип 2 с растягивается на 7 с и склеивается вперёд-назад", { skip: !hasFfmpeg, timeout: 300_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "slow-test-"));
+  try {
+    ff("-f", "lavfi", "-i", "testsrc=s=640x360:d=2:r=25", "-pix_fmt", "yuv420p", join(dir, "c.mp4"));
+    ff("-f", "lavfi", "-i", "sine=f=300:d=7", join(dir, "v.wav"));
+    const b = parseBrandbook({ format: "1:1" });
+    for (const slowmo of ["blend", "off"] as const) {
+      const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, visuals: { transition: "cut", autoShot: true, slowmo } });
+      const out = await buildSource(dir, [{ path: join(dir, "c.mp4"), type: "video", duration: 2, fps: 25 }], join(dir, "v.wav"), 7, spec, b);
+      const info = await probe(out);
+      assert.ok(Math.abs(info.duration - 7) < 0.15, `${slowmo}: ${info.duration}`);
+      assert.equal(info.fps, 30);
+    }
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

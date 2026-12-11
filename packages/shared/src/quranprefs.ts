@@ -2,7 +2,7 @@ import { z } from "zod";
 import { COLOR_LOOKS } from "./brandbook.ts";
 import { MAX_TAFSIR_CHARS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
-import { SHOT_TRANSITIONS, STOCK_THEMES } from "./textreel.ts";
+import { SHOT_TRANSITIONS, SLOW_MOTIONS, STOCK_THEMES } from "./textreel.ts";
 
 const keys = <T extends Record<string, unknown>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
 /** A field that is wrong (an old reciter, a broken value) is dropped on its own, the rest is kept. */
@@ -39,6 +39,7 @@ export const QuranPrefsSchema = z.object({
   noPeople: opt(z.boolean()),
   shuffle: opt(z.boolean()),
   transition: opt(z.enum(keys(SHOT_TRANSITIONS))),
+  slowmo: opt(z.enum(keys(SLOW_MOTIONS))),
   autoShot: opt(z.boolean()),
   shotSec: opt(z.number().min(1.5).max(10)),
   color: opt(z.enum(COLOR_LOOKS)),

@@ -188,7 +188,7 @@ test("предпросмотр стоков: кадры с картинкой д
     const { call, db } = setup({ PIXABAY_API_KEY: "k" });
     const r = (await (await call("/quran/stock", OWNER, { themes: ["sky"], noPeople: true, source: "pixabay" })).json()) as any;
     assert.deepEqual(r.shots, [
-      { url: "https://cdn.pixabay.com/video/v1.mp4", type: "video", thumb: "https://cdn.pixabay.com/video/v1.jpg" },
+      { url: "https://cdn.pixabay.com/video/v1.mp4", type: "video", dur: 10, thumb: "https://cdn.pixabay.com/video/v1.jpg" },
       { url: "https://pixabay.com/get/p1.jpg", type: "image", thumb: "https://pixabay.com/get/p1_640.jpg" },
     ]);
     assert.ok(asked.length === 2);
@@ -207,6 +207,7 @@ test("предпросмотр стоков: кадры с картинкой д
     assert.equal(spec.visuals.own, true);
     assert.deepEqual(spec.visuals.picked, [{ url: "https://cdn.pixabay.com/video/v1.mp4", type: "video" }]);
     assert.equal(spec.visuals.autoShot, true, "в Коране смена кадра по умолчанию сама");
+    assert.equal(spec.visuals.slowmo, "blend", "короткое видео по умолчанию плавно замедляется");
     const pid = crypto.randomUUID();
     const withPhoto = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], visuals: { autoShot: false, picked: [{ photo: pid, type: "image" }] } });
     assert.equal(withPhoto.status, 200);

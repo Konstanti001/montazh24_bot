@@ -6,7 +6,7 @@ import type { Env } from "../env.ts";
 import { isAdmin } from "./db.ts";
 import { keys, presign } from "./r2.ts";
 import { Telegram, type InlineKeyboard } from "./telegram.ts";
-import { choosePexelsFile, pexelsVideos, type PexelsVideo } from "./broll.ts";
+import { bestPexelsFile, pexelsVideos, type PexelsVideo } from "./broll.ts";
 
 /** «Текст в Reels» is a trial: admins only, until TEXT_REELS=all opens it for everyone. */
 export function textReelsEnabled(env: Env, userId: number): boolean {
@@ -131,6 +131,15 @@ interface PexPhoto { alt?: string | null; url?: string; src?: { large2x?: string
 /** A preview picture only when it comes from the same service. */
 const thumbOf = (u: unknown, ok: (x: unknown) => x is string) => (ok(u) ? { thumb: u } : {});
 
+/** Length and frames a second for the gallery label, when the service reports them (Pixabay gives no fps). */
+export function clipInfo(dur: unknown, fps?: unknown): { dur?: number; fps?: number } {
+  const d = Number(dur), f = Number(fps);
+  return {
+    ...(Number.isFinite(d) && d > 0 && d < 3600 ? { dur: Math.round(d) } : {}),
+    ...(Number.isFinite(f) && f > 0 && f < 300 ? { fps: Math.round(f) } : {}),
+  };
+}
+
 const okPixabay = (u: unknown): u is string => stockHost(u) === "pixabay";
 const okPexels = (u: unknown): u is string => stockHost(u) === "pexels";
 
@@ -156,7 +165,7 @@ async function pixabayShots(env: Env, q: { q: string; category: string }, per: n
     for (const size of ["medium", "small"]) {
       const c = h.videos?.[size];
       if (c && okPixabay(c.url) && (c.width ?? 0) >= 540 && (c.size ?? 0) < 40e6) {
-        out.clips.push({ url: c.url!, type: "video", ...thumbOf(h.videos?.tiny?.thumbnail ?? h.videos?.small?.thumbnail ?? c.thumbnail, okPixabay) });
+        out.clips.push({ url: c.url!, type: "video", ...clipInfo(h.duration), ...thumbOf(h.videos?.tiny?.thumbnail ?? h.videos?.small?.thumbnail ?? c.thumbnail, okPixabay) });
         break;
       }
     }
@@ -183,8 +192,8 @@ async function pexelsShots(env: Env, q: { q: string }, per: number, vertical: bo
   for (const v of videos) {
     if (noPeople && PEOPLE.test(slug(v.url))) continue;
     if ((v.duration ?? 0) < 3) continue;
-    const url = choosePexelsFile(v, 40e6);
-    if (url) out.clips.push({ url, type: "video", ...thumbOf(v.image, okPexels) });
+    const f = bestPexelsFile(v, 40e6);
+    if (f) out.clips.push({ url: f.link, type: "video", ...clipInfo(v.duration, f.fps), ...thumbOf(v.image, okPexels) });
   }
   return out;
 }

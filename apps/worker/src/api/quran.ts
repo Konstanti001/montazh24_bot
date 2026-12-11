@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, splitAyah,
-  SHOT_TRANSITIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
+  SHOT_TRANSITIONS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -83,6 +83,7 @@ quran.get("/config", async (c) => {
     themes: Object.entries(STOCK_THEMES).map(([id, t]) => ({ id, title: t.title })),
     motions: Object.entries(PHOTO_MOTIONS).map(([id, title]) => ({ id, title })),
     transitions: Object.entries(SHOT_TRANSITIONS).map(([id, title]) => ({ id, title })),
+    slowmos: Object.entries(SLOW_MOTIONS).map(([id, title]) => ({ id, title })),
     looks: looks.map((l) => ({ id: l.id, name: l.name })),
     maxAyahs: MAX_QURAN_AYAHS,
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
@@ -428,7 +429,7 @@ quran.post("/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
     ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
-    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean };
+    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; positionY?: number };
     read?: unknown; narrator?: unknown;
@@ -479,6 +480,7 @@ quran.post("/render", async (c) => {
         picked: Array.isArray(v.picked) ? v.picked.slice(0, 40).map((p: { url?: unknown; photo?: unknown; type?: unknown }) => (p?.photo ? { photo: p.photo, type: p.type } : { url: p?.url, type: p?.type })) : [], themes: Array.isArray(v.themes) ? v.themes.slice(0, 6) : ["nature", "sky"],
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
         motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
+        slowmo: v.slowmo ?? "blend",
       },
       quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", read, ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
     });

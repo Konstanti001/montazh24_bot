@@ -6,7 +6,8 @@ import { Hono } from "hono";
 import { admin, describe, pickPhotoSize } from "../src/api/admin.ts";
 import { logEvent } from "../src/lib/events.ts";
 import { cleanBrollMoments, cleanEmojiPicks, cleanTranslation } from "../src/lib/llm.ts";
-import { chooseClip, choosePexelsClip, isPixabayVideoUrl } from "../src/lib/broll.ts";
+import { bestPexelsFile, chooseClip, choosePexelsClip, isPixabayVideoUrl } from "../src/lib/broll.ts";
+import { clipInfo } from "../src/lib/textreels.ts";
 import { mixShots } from "../src/lib/textreels.ts";
 import { keys } from "../src/lib/r2.ts";
 
@@ -243,4 +244,13 @@ test("avatar photo: picks a small sharp size, proxies the picture, 404 without a
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("Pexels: из подходящих файлов берём 50–60 кадров в секунду, длину и частоту подписываем в галерее", () => {
+  const f = (w: number, h: number, fps: number) => ({ link: `https://videos.pexels.com/${w}-${fps}.mp4`, file_type: "video/mp4", width: w, height: h, fps, size: 1e6 });
+  const v = { duration: 9, video_files: [f(1920, 1080, 30), f(1280, 720, 60), f(3840, 2160, 60), f(640, 360, 60)] };
+  assert.equal(bestPexelsFile(v)?.link, "https://videos.pexels.com/1280-60.mp4");
+  assert.equal(bestPexelsFile({ video_files: [f(1920, 1080, 25), f(1280, 720, 30)] })?.link, "https://videos.pexels.com/1920-25.mp4");
+  assert.deepEqual(clipInfo(9.4, 59.94), { dur: 9, fps: 60 });
+  assert.deepEqual(clipInfo(undefined, "x"), {});
 });

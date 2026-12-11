@@ -13,7 +13,13 @@ export interface PexelsVideo {
   url?: string;
   /** Still frame of the clip (images.pexels.com), for a preview. */
   image?: string;
-  video_files?: { quality?: string | null; file_type?: string; width?: number | null; height?: number | null; link?: string; size?: number | null }[];
+  video_files?: PexelsFile[];
+}
+
+export interface PexelsFile {
+  quality?: string | null; file_type?: string; width?: number | null; height?: number | null; link?: string; size?: number | null;
+  /** Frames a second of this rendition (Pexels reports it; often 25, 30, 50 or 60). */
+  fps?: number | null;
 }
 
 /** The clip the container downloads must come from Pixabay's CDN over https. */
@@ -35,16 +41,23 @@ export function chooseClip(hits: PixabayHit[]): string | null {
 
 /**
  * The best mp4 of one Pexels video: short side at least 540 px, long side up to 1920 px (no 4K downloads),
- * under the size limit when Pexels reports a size. Prefers the biggest that fits.
+ * under the size limit when Pexels reports a size. Prefers 50–60 frames a second (it slows down twice without
+ * made-up frames), then the biggest that fits.
  */
 export function choosePexelsFile(v: PexelsVideo, maxBytes = 30e6): string | null {
+  return bestPexelsFile(v, maxBytes)?.link ?? null;
+}
+
+export function bestPexelsFile(v: PexelsVideo, maxBytes = 30e6): (PexelsFile & { link: string }) | null {
   const files = (v.video_files ?? []).filter((f) => {
     const w = f.width ?? 0, h = f.height ?? 0;
     return stockHost(f.link) === "pexels" && (f.file_type ?? "video/mp4") === "video/mp4"
       && Math.min(w, h) >= 540 && Math.max(w, h) <= 1920 && (f.size ?? 0) < maxBytes;
   });
-  files.sort((a, b) => (b.width ?? 0) * (b.height ?? 0) - (a.width ?? 0) * (a.height ?? 0));
-  return files[0]?.link ?? null;
+  const smooth = (f: PexelsFile) => ((f.fps ?? 0) >= 49 ? 1 : 0);
+  files.sort((a, b) => smooth(b) - smooth(a) || (b.width ?? 0) * (b.height ?? 0) - (a.width ?? 0) * (a.height ?? 0));
+  const f = files[0];
+  return f?.link ? (f as PexelsFile & { link: string }) : null;
 }
 
 /** First suitable Pexels video for a query: at least 3 s long, see choosePexelsFile. */

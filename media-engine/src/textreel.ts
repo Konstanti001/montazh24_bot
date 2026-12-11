@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
-  QURAN_TAFSIRS, QURAN_TRANSLATIONS, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
+  QURAN_TAFSIRS, QURAN_TRANSLATIONS, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText,
 } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
@@ -133,7 +133,7 @@ const round3 = (x: number) => Math.round(x * 1000) / 1000;
 
 // ---------- pictures ----------
 
-export interface MediaFile { path: string; type: "image" | "video"; duration?: number }
+export interface MediaFile { path: string; type: "image" | "video"; duration?: number; fps?: number }
 
 const MIX_MOTIONS = ["zoomin", "pan", "flyin", "zoomout", "fall", "pan", "zoomin", "flyin"] as const;
 const MIX_TRANSITIONS = ["fade", "slideleft", "wipeleft", "hblur", "zoomin", "circleopen", "fade", "slideleft"] as const;
@@ -146,10 +146,51 @@ export function shotPlan(total: number, shotSec: number, overlap: number): { n: 
   return { n, d: (total + (n - 1) * overlap) / n };
 }
 
-/** «Авто»: each of the `count` shots is seen once over `total` seconds (1.5–10 s a shot, then shots repeat). */
-export function autoShotSec(total: number, count: number, overlap: number): number {
+/**
+ * «Авто»: each of the `count` shots is seen once over `total` seconds (1.5–10 s a shot, then shots repeat).
+ * When every shot is a video that may slow down, there is no 10 s limit: a clip stretches over its time instead.
+ */
+export function autoShotSec(total: number, count: number, overlap: number, stretch = false): number {
   if (count < 1) return 4;
-  return Math.min(10, Math.max(1.5, (total - overlap) / count + overlap));
+  return Math.min(stretch ? Infinity : 10, Math.max(1.5, (total - overlap) / count + overlap));
+}
+
+export interface Stretch {
+  /** How many times slower the clip plays (1–SLOW_MAX). */
+  speed: number;
+  /** How the missing frames are made: none (the clip has enough own frames), blended or drawn from the motion. */
+  frames: "own" | "blend" | "flow";
+  /** Seconds of the slowed clip; when shorter than the shot, the rest plays it back and forth. */
+  forward: number;
+  pingpong: boolean;
+}
+
+/**
+ * How a clip of `len` seconds at `fps` frames a second fills a shot of `d` seconds, or null when it is long enough
+ * (or slowing is off). A 60 fps clip slows down twice with its own frames, so only past that are frames made up.
+ */
+export function stretchPlan(len: number, fps: number, d: number, mode: SlowMotion): Stretch | null {
+  if (mode === "off" || !(len > 0.3) || len >= d - 0.05) return null;
+  const speed = Math.min(SLOW_MAX, d / len);
+  const own = (fps > 0 ? fps : 30) * 1.02 >= speed * FPS;
+  const forward = Math.min(d, len * speed);
+  return { speed: round3(speed), frames: own ? "own" : mode === "flow" ? "flow" : "blend", forward: round3(forward), pingpong: forward < d - 0.05 };
+}
+
+/** Filter that slows a picture already scaled to W×H by `s.speed` and makes the missing frames. */
+export function slowFilter(s: Stretch, W: number, H: number): string {
+  const pts = `setpts=${s.speed}*PTS`;
+  if (s.frames === "own") return `${pts},fps=${FPS}`;
+  if (s.frames === "blend") return `${pts},minterpolate=fps=${FPS}:mi_mode=blend`;
+  // Motion search at two thirds of the size: about 4 s of work for each second of the shot instead of 16.
+  const w = Math.round((W * 2) / 3 / 2) * 2, h = Math.round((H * 2) / 3 / 2) * 2;
+  return `scale=${w}:${h},${pts},minterpolate=fps=${FPS}:mi_mode=mci:mc_mode=obmc:me=epzs:search_param=16,scale=${W}:${H}:flags=lanczos`;
+}
+
+/** Forward, back, forward…: the order of parts that fill `d` seconds with a clip of `f` seconds. */
+export function pingpongParts(f: number, d: number): ("fwd" | "rev")[] {
+  const n = Math.max(1, Math.ceil(d / Math.max(0.1, f) - 1e-6));
+  return Array.from({ length: Math.min(n, 200) }, (_, i) => (i % 2 ? "rev" : "fwd"));
 }
 
 /** Offset of each xfade: where clip k starts on the joined timeline. */
@@ -211,7 +252,8 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
   const { w: W, h: H } = frameSize(b);
   const v = spec.visuals;
   const overlap = v.transition === "cut" ? 0 : XFADE_SEC;
-  const { n, d } = shotPlan(total, v.autoShot ? autoShotSec(total, media.length, overlap) : v.shotSec, overlap);
+  const stretchAll = v.slowmo !== "off" && media.length > 0 && media.every((m) => m.type === "video");
+  const { n, d } = shotPlan(total, v.autoShot ? autoShotSec(total, media.length, overlap, stretchAll) : v.shotSec, overlap);
   const items = v.shuffle ? shuffled(media, spec.text.length) : media;
   const clips: string[] = [];
   const used = new Map<string, number>();
@@ -228,6 +270,16 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
       used.set(m.path, k + 1);
       const len = m.duration ?? 0;
       const ss = len > d + 0.5 ? ((k * d) % (len - d)).toFixed(3) : "0";
+      const st = stretchPlan(len, m.fps ?? 0, d, v.slowmo);
+      if (st) {
+        try {
+          await stretchedShot(dir, i, m.path, st, d, W, H, enc);
+          clips.push(out);
+          continue;
+        } catch (e) {
+          console.error(`slow motion failed for shot ${i}, looping instead:`, e);
+        }
+      }
       await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-ss", ss, "-stream_loop", "-1", "-t", d.toFixed(3), "-i", m.path,
         "-vf", `fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=yuv420p`, ...enc], "video shot", 10 * 60_000);
     } else {
@@ -250,6 +302,38 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
     await joinShots(clips, d, overlap, "fade", voicePath, total, path);
   }
   return path;
+}
+
+/**
+ * A clip shorter than its shot: slowed down, then (if still short) played back and forth. The reversed copy is
+ * made in 2 s pieces, because FFmpeg keeps every frame of what it reverses in memory.
+ */
+async function stretchedShot(dir: string, i: number, src: string, st: Stretch, d: number, W: number, H: number, enc: string[]): Promise<void> {
+  const fit = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`;
+  const fast = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", String(FPS), "-an"];
+  const vf = `${fit},${slowFilter(st, W, H)},format=yuv420p`;
+  // The flow mode does about 4 s of work for each second; give it time.
+  const limit = (st.frames === "flow" ? 6 : 1) * 10 * 60_000;
+  if (!st.pingpong) {
+    await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, "-vf", vf, ...enc], "slow shot", limit);
+    return;
+  }
+  const fwd = join(dir, `shot-${i}-fwd.mp4`);
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, "-vf", vf, ...fast, "-t", st.forward.toFixed(3), fwd], "slow shot", limit);
+  const f = (await probe(fwd)).duration || st.forward;
+  const pieces: string[] = [];
+  for (let k = 0; k * 2 < f - 0.02; k++) {
+    const p = join(dir, `shot-${i}-rev${k}.mp4`);
+    await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-ss", String(k * 2), "-t", "2", "-i", fwd, "-vf", "reverse", ...fast, p], "reverse piece");
+    pieces.unshift(p);
+  }
+  const rev = join(dir, `shot-${i}-rev.mp4`);
+  const revList = join(dir, `shot-${i}-rev.txt`);
+  await writeFile(revList, pieces.map((p) => `file '${p}'`).join("\n"), "utf8");
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", revList, "-c", "copy", rev], "reverse join");
+  const list = join(dir, `shot-${i}-pp.txt`);
+  await writeFile(list, pingpongParts(f, d).map((x) => `file '${x === "fwd" ? fwd : rev}'`).join("\n"), "utf8");
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", list, ...enc], "back and forth");
 }
 
 async function joinShots(clips: string[], d: number, overlap: number, transition: string, voicePath: string, total: number, out: string): Promise<void> {
@@ -448,7 +532,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
         await download(m.url, path, m.type === "video" ? 400 * 1024 * 1024 : 40 * 1024 * 1024);
         const info = await probe(path);
         if (!info.hasVideo) continue;
-        media.push({ path, type: m.type, duration: m.type === "video" ? info.duration : undefined });
+        media.push({ path, type: m.type, ...(m.type === "video" ? { duration: info.duration, fps: info.fps } : {}) });
       } catch (e) {
         console.error(`media ${i} skipped for ${job.jobId}:`, e); // one bad file does not stop the video
       }
