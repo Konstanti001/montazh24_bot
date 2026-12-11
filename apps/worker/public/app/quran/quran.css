@@ -222,3 +222,8 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 .listen-note { min-height: 0; margin: 6px 2px 0; font-size: 13px; color: var(--hint); }
 .listen-note:empty { display: none; }
 #trListen { margin-top: 10px; }
+
+/* «Стиль текста» и шестерёнка редактора рядом (просьба владельца 2026-12-11). */
+.qlook { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.qlook label { margin: 0; }
+.qgear2 { width: 52px; height: 52px; margin: 0; padding: 0; border-radius: 14px; font-size: 22px; background: rgba(0,0,0,.22); border: 1px solid var(--line); display: grid; place-items: center; }
