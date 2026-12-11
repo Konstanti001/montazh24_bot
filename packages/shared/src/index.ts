@@ -11,3 +11,4 @@ export * from "./stock.ts";
 export * from "./quran.ts";
 export * from "./quranprefs.ts";
 export * from "./uiprefs.ts";
+export * from "./quran-checked.ts";

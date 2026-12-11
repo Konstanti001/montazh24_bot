@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  splitAyah, splitTranslation,
+  splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS,
   AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
   SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
 } from "./index.ts";
@@ -206,4 +206,34 @@ test("общие слова держат перевод на месте: «Ко�
   assert.ok(r.tr[i]!.endsWith("и Коране."), r.tr[i]);
   assert.ok(r.tr[r.tr.length - 1]!.startsWith("Это"), "«Это» не отрывается от конца фразы");
   assert.equal(r.tr.join(" "), tr);
+});
+
+test("проверенная вручную разбивка берётся из базы, только если текст тот же (1:7)", () => {
+  const ar = "صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ";
+  const tr = "путем тех, кого Ты облагодетельствовал, не тех, на кого пал гнев, и не заблудших.";
+  const p = splitAyah(ar, tr, undefined, "1:7");
+  assert.equal(p.ar.length, 3);
+  assert.equal(p.ar.join(" "), ar);
+  assert.equal(p.tr.join(" "), tr);
+  assert.deepEqual(p.tr, ["путем тех, кого Ты облагодетельствовал,", "не тех, на кого пал гнев,", "и не заблудших."]);
+  // Другой перевод или изменённый текст: проверенная разбивка не применяется, режет автоматика.
+  assert.deepEqual(checkedSplit("1:7", ar, tr + " "), checkedSplit("1:7", ar, tr));
+  assert.equal(checkedSplit("1:7", ar, "Путь тех, кого Ты одарил благами"), null);
+  assert.equal(checkedSplit("2:999", ar, tr), null);
+});
+
+test("файлы проверенной разбивки совпадают с базой в коде", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const dir = new URL("../../../data/quran-splits/", import.meta.url);
+  const { parseSplits } = await import("../../../scripts/quran-splits.ts");
+  const keys = new Set<string>();
+  for (const f of readdirSync(dir).filter((f) => /^\d{3}\.txt$/.test(f))) {
+    for (const l of parseSplits(readFileSync(new URL(f, dir), "utf8"))) {
+      keys.add(l.key);
+      const c = CHECKED_SPLITS[l.key];
+      assert.ok(c, l.key);
+      assert.deepEqual([c[1], c[2]], [l.ar, l.tr], l.key);
+    }
+  }
+  assert.equal(keys.size, Object.keys(CHECKED_SPLITS).length);
 });
