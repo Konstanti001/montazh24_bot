@@ -227,3 +227,8 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 .qlook { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
 .qlook label { margin: 0; }
 .qgear2 { width: 52px; height: 52px; margin: 0; padding: 0; border-radius: 14px; font-size: 22px; background: rgba(0,0,0,.22); border: 1px solid var(--line); display: grid; place-items: center; }
+/* Pick ring in the frame's corner: empty ring to take it, golden number once it is in the reel. */
+.thumb .pk { position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; margin: 0; padding: 0; border-radius: 50%;
+  background: rgba(0,0,0,.45); border: 2px solid rgba(255,255,255,.9); color: #111; font-size: 13px; font-weight: 800; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.thumb.on .pk { background: var(--accent); border-color: var(--accent); }
+.thumb .pk::before { content: ""; position: absolute; inset: -8px; }
