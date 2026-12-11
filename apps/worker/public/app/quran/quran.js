@@ -4,6 +4,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
+import { openViewer } from "../mediaviewer.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -470,21 +471,32 @@ function togglePick(item) {
   else S.picked.push(item);
   renderFrames();
 }
-function tile(item, view, buttons) {
+/** Frame tile: the round mark in the corner picks it for the reel, a tap anywhere else opens it big. */
+function tile(item, view, buttons, open) {
   const k = pickedAt(keyOf(item));
+  const ready = view.pct == null || view.pct >= 1;
   const t = el("div", `thumb pick${k >= 0 ? " on" : ""}`);
   t.append(thumbEl(view.thumb || view.url, view.thumb ? "image" : item.type));
   if (item.type === "video") t.append(el("span", "kind", "▶"));
-  if (k >= 0) t.append(el("span", "num", String(k + 1)));
   if (view.pct != null && view.pct < 1) t.append(el("div", "pct", `${Math.round(view.pct * 100)}%`));
-  for (const [cls, label, fn] of buttons) {
+  const all = ready ? [["pk", k >= 0 ? String(k + 1) : "", () => togglePick(item)], ...buttons] : buttons;
+  for (const [cls, label, fn] of all) {
     const bt = el("button", cls, label); bt.type = "button";
+    if (cls === "pk") bt.setAttribute("aria-label", k >= 0 ? "Убрать из ролика" : "Взять в ролик");
     bt.onclick = (e) => { e.stopPropagation(); fn(); };
     t.append(bt);
   }
-  t.onclick = () => { if (view.pct == null || view.pct >= 1) togglePick(item); };
+  t.onclick = () => { if (ready) (open ? open() : togglePick(item)); };
   return t;
 }
+/** The pick button inside the big viewer: shows the frame's number once it is in the reel. */
+function pickAction(item) {
+  const k = pickedAt(keyOf(item));
+  return k >= 0
+    ? { label: `✓ В ролике · ${k + 1}`, cls: "on", run: () => togglePick(item) }
+    : { label: "＋ В ролик", cls: "main", run: () => togglePick(item) };
+}
+const viewItem = (x) => ({ url: x.url, type: x.type, thumb: x.thumb || null });
 function renderFrames() { renderPicked(); renderPhotos(); renderStock(); summary(); }
 
 function renderPicked() {
@@ -492,7 +504,10 @@ function renderPicked() {
   S.picked.forEach((p, i) => {
     const t = el("div", "thumb pick on");
     t.append(thumbEl(p.thumb || p.url, p.thumb ? "image" : p.type), el("span", "num", String(i + 1)));
-    t.onclick = () => togglePick(p);
+    t.onclick = () => openViewer({
+      list: () => S.picked.map((x) => ({ ...viewItem(x), k: keyOf(x), src: x })), index: i, key: (x) => x.k,
+      actions: (x) => [pickAction(x.src)],
+    });
     box.append(t);
   });
   $("pickedBox").classList.toggle("hidden", !S.picked.length);
@@ -510,12 +525,16 @@ async function loadPhotos() {
 const photoItem = (m) => ({ photo: m.id, type: m.type, url: m.url, thumb: m.thumb });
 function renderPhotos() {
   const box = $("photoList"); box.innerHTML = "";
+  const ready = () => S.photos.filter((m) => m.id && (m.pct == null || m.pct >= 1));
   for (const m of S.photos) {
     if (!m.id) { box.append(tile({ url: m.url, type: m.type }, m, [])); continue; }
-    box.append(tile(photoItem(m), m, [["x", "✕", () => removePhoto(m)]]));
+    box.append(tile(photoItem(m), m, [["x", "✕", () => removePhoto(m)]], () => openViewer({
+      list: () => ready().map((x) => ({ ...viewItem(x), k: `p:${x.id}`, src: x })), index: ready().indexOf(m), key: (x) => x.k,
+      actions: (x) => [pickAction(photoItem(x.src)), { label: "🗑 Удалить", run: () => removePhoto(x.src) }],
+    })));
   }
   $("photoNote").textContent = S.photos.length
-    ? "Нажмите на фото, чтобы взять в ролик."
+    ? "Кружок в углу берёт кадр в ролик, нажатие на кадр открывает его крупно."
     : "Пока пусто. Загрузите фото или сохраните кадр со стоков кнопкой 💾.";
 }
 function ask(text) {
@@ -585,18 +604,30 @@ async function saveShot(s) {
     await loadPhotos();
   } catch (e) { toast(e.message); } finally { S.saving.delete(s.url); renderStock(); }
 }
+function dropShot(s) {
+  S.dropped.add(s.url); S.shots = S.shots.filter((y) => y !== s);
+  const k = pickedAt(s.url); if (k >= 0) S.picked.splice(k, 1);
+  renderFrames();
+}
 function renderStock() {
   const box = $("stockList"); box.innerHTML = "";
   for (const s of S.shots) {
     const item = { url: s.url, type: s.type, thumb: s.thumb };
     const kept = savedId(s.url);
     box.append(tile(item, s, [
-      ["x", "✕", () => { S.dropped.add(s.url); S.shots = S.shots.filter((y) => y !== s); const k = pickedAt(s.url); if (k >= 0) S.picked.splice(k, 1); renderFrames(); }],
+      ["x", "✕", () => dropShot(s)],
       ["sv", kept ? "⭐" : S.saving.has(s.url) ? "…" : "💾", () => saveShot(s)],
-    ]));
+    ], () => openViewer({
+      list: () => S.shots.map((x) => ({ ...viewItem(x), src: x })), index: S.shots.indexOf(s),
+      actions: (x) => [
+        pickAction(viewItem(x.src)),
+        { label: savedId(x.src.url) ? "⭐ В Мои фото" : S.saving.has(x.src.url) ? "Сохраняю…" : "💾 Сохранить", run: () => saveShot(x.src) },
+        { label: "✕ Убрать", run: () => dropShot(x.src) },
+      ],
+    })));
   }
   $("stockNote").textContent = S.shots.length
-    ? "Нажмите на кадр, чтобы взять в ролик. 💾 сохраняет в «Мои фото»."
+    ? "Кружок в углу берёт кадр в ролик, нажатие открывает его крупно. 💾 сохраняет в «Мои фото»."
     : "";
   $("moreStock").classList.toggle("hidden", !S.shots.length || S.shots.length >= 60);
 }
