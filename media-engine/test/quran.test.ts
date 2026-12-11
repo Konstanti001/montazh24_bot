@@ -8,7 +8,7 @@ import { parseBrandbook, type QuranPart } from "@montazher/shared";
 import { buildAss } from "../src/ass.ts";
 import { probe } from "../src/ffmpeg.ts";
 import { render } from "../src/pipeline.ts";
-import { reciteAyahs } from "../src/quran.ts";
+import { reciteAyahs, silenceMiddles } from "../src/quran.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -109,4 +109,9 @@ test("что читать: перевод голосом диктора, или 
     globalThis.fetch = realFetch;
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("паузы чтеца берутся из silencedetect: середина каждой тишины", () => {
+  const log = "[silencedetect @ 0x1] silence_start: 1.2\n[silencedetect @ 0x1] silence_end: 1.6 | silence_duration: 0.4\nx silence_start: 3\nx silence_end: 3.5 | silence_duration: 0.5\nx silence_start: 5.1";
+  assert.deepEqual(silenceMiddles(log), [1.4, 3.25]);
 });
