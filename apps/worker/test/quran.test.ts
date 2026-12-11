@@ -605,3 +605,19 @@ test("текст аятов заранее (peek) не считается отк
     assert.deepEqual(opened(), [["2:1", 2], ["2:2", 2], ["2:3", 2]]);
   } finally { restore(); }
 });
+
+test("стандартный стиль Корана: админ задаёт, новый пользователь получает копию «Коран» один раз", async () => {
+  const { call, put, env, db } = setup({ QURAN_REELS: "all" });
+  const { addMyLook } = await import("../src/lib/textstyle.ts");
+  const { TextStyleSchema } = await import("@montazher/shared");
+  const style = TextStyleSchema.parse({ font: "Amiri" });
+  const looks = await addMyLook(env as never, OWNER, "1", style);
+  assert.equal((await put("/quran/default-look", USER, { lookId: looks[0]!.id })).status, 403, "только админ");
+  assert.equal((await put("/quran/default-look", OWNER, { lookId: looks[0]!.id })).status, 200);
+  const names = async () => ((await (await call("/quran/config", USER)).json()) as any).looks.map((l: any) => l.name);
+  assert.deepEqual(await names(), ["Коран"]);
+  assert.deepEqual(await names(), ["Коран"], "второй раз не добавляется");
+  // Someone who already used the page keeps their own choice.
+  db.prepare(`UPDATE users SET quran_prefs = '{}', text_presets = NULL WHERE id = ?`).run(USER);
+  assert.deepEqual(await names(), []);
+});

@@ -1214,6 +1214,12 @@ async function init() {
     try { const r = await api("/quran/qf-check"); $("qfResult").textContent = `${r.ok ? "✅ Ключ работает" : "❌ Не работает"}: ${r.detail}`; }
     catch (e) { $("qfResult").textContent = e.message; }
   };
+  $("setDefaultLook").onclick = async () => {
+    const name = $("look").selectedOptions[0]?.textContent ?? "";
+    $("defaultLookNote").textContent = "Сохраняю…";
+    try { await api("/quran/default-look", { method: "PUT", body: JSON.stringify({ lookId: $("look").value }) }); $("defaultLookNote").textContent = `Готово: новые пользователи получат «${name.replace(/^⭐\s*/, "")}» как стиль «Коран».`; }
+    catch (e) { $("defaultLookNote").textContent = e.message; }
+  };
   syncOpts();
   // Every change on the page is remembered (on the server), the title and the reel name are not.
   for (const ev of ["change", "click"]) document.querySelector("main").addEventListener(ev, () => { S.touched = true; savePrefsSoon(); });

@@ -16,7 +16,8 @@ import { addTrace, draftProject, findProject, numberProject, projectNo, updateSt
 import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
-import { getTextStyle, listMyLooks } from "../lib/textstyle.ts";
+import { addMyLook, getTextStyle, listMyLooks } from "../lib/textstyle.ts";
+import { parseTextStyle } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -70,9 +71,39 @@ async function prefsFromLastJob(env: Env, projectId: string) {
 
 const projectOut = (p: ProjectRef) => ({ id: p.id, no: projectNo(p.num, "quran"), title: p.title, built: p.built, heard: p.state.heard ?? [], voices: p.state.voices ?? [] });
 
+/**
+ * «Стандартный стиль Корана» (Mi 2026-12-11: «такие стандартные настройки должны стоять изначально»): an admin makes
+ * one of their styles the standard one; a user opening the Quran page for the first time gets a copy of it in
+ * «Мои стили» named «Коран», which the page picks by itself. Kept once for everybody in the shared base.
+ */
+const DEFAULT_LOOK_KEY = "quran-cache/default-look.json";
+async function defaultLook(env: Env) {
+  const o = await env.BUCKET.get(DEFAULT_LOOK_KEY).catch(() => null);
+  if (!o) return null;
+  try { return parseTextStyle(JSON.parse(await o.text())); } catch { return null; }
+}
+async function firstVisitLook(env: Env, userId: number) {
+  const looks = await listMyLooks(env, userId);
+  if (looks.some((l) => /коран|quran|قرآن/i.test(l.name))) return looks;
+  const row = await env.DB.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).bind(userId).first<{ quran_prefs: string | null }>();
+  if (row?.quran_prefs) return looks; // not the first visit: the user's own choice stays
+  const style = await defaultLook(env);
+  return style ? addMyLook(env, userId, "Коран", style) : looks;
+}
+
+quran.put("/default-look", async (c) => {
+  const user = c.get("user");
+  if (!isAdmin(c.env, user.id)) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ lookId?: unknown }>().catch(() => ({} as { lookId?: unknown }));
+  const style = await lookFor(c.env, user.id, b.lookId);
+  if (!style) return c.json({ error: "no_style", message: "Стиль не найден" }, 400);
+  await c.env.BUCKET.put(DEFAULT_LOOK_KEY, JSON.stringify({ ...style, styleId: "" }), { httpMetadata: { contentType: "application/json" } });
+  return c.json({ ok: true });
+});
+
 quran.get("/config", async (c) => {
   const user = c.get("user");
-  const [looks, project] = await Promise.all([listMyLooks(c.env, user.id), pageProject(c.env, user.id, c.req.query("project") || undefined)]);
+  const [looks, project] = await Promise.all([firstVisitLook(c.env, user.id), pageProject(c.env, user.id, c.req.query("project") || undefined)]);
   return c.json({
     prefs: parseQuranPrefs(project.state.prefs),
     project: projectOut(project),
