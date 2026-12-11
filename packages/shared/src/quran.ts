@@ -276,13 +276,64 @@ export function splitAyah(ar: string, tr: string, max = AYAH_CHUNK_WORDS): { ar:
     segs.splice(Math.max(i, j), 1);
     i = -1;
   }
-  const parts = segs.flatMap((g) => chunkAyah(g.join(" "), max));
+  const parts = segs.flatMap((g) => (g.length > max ? clauseSplit(g, max) : [g.join(" ")]));
   if (parts.length < 2) return { ar: [parts.join(" ")], tr: [tr.trim()] };
-  return { ar: parts, tr: splitTranslation(tr, parts.map((p) => Math.max(1, bareArabic(p).replace(/\s/g, "").length))) };
+  return { ar: parts, tr: splitTranslation(tr, parts.map((p) => Math.max(1, bareArabic(p).replace(/\s/g, "").length)), parts.slice(1).map(trOpener)) };
 }
 
+/**
+ * How likely a new clause starts at this Arabic word (0 = surely, higher = less), when an ayah has no pause sign to cut
+ * at (Mi 2026-12-11, 2:23 was cut «…عَلَىٰ | عَبْدِنَا»): particles that open a clause — «ثُمَّ», «إِن», «إِذَا», «حَتَّىٰ»,
+ * «لَعَلَّ», «بَلْ», «قُلْ», «يَـٰٓأَيُّهَا»…, then «فَ» before a word («then»), then «وَ» («and»). Any other word costs most.
+ */
+const CLAUSE_WORDS = new Set(["ثم", "ان", "إن", "إذا", "اذا", "إذ", "حتى", "لعل", "لكن", "بل", "كلا", "قل", "ألا", "الا", "إنما", "انما", "إنا", "إنه", "إنهم", "أولئك", "اولئك", "ذلك", "يا", "يايها", "كي", "لكيلا", "لئن", "لو", "لولا", "أم", "ام", "أو", "او", "إلا", "كما", "ليس", "فإن", "فان", "فإذا", "فاذا", "فلما", "ولما", "وإذا", "واذا", "وإن", "وان", "ولكن", "ولو", "ولئن"]);
+const NOT_FA = new Set(["في", "فيه", "فيها", "فيهم", "فيهن", "فيما", "فوق", "فرعون", "فريق", "فريقا", "فضل", "فضلا", "فتنة", "فساد", "فسادا"]);
+function clauseCost(word: string): number {
+  const w = bareArabic(word).replace(/[^\p{L}]/gu, "").replace(/ـ/g, "");
+  if (CLAUSE_WORDS.has(w) || /^يا/.test(w)) return 0;
+  if (/^ف/.test(w) && w.length > 2 && !NOT_FA.has(w)) return 0.2;
+  if (/^و/.test(w) && w.length > 2) return 0.6;
+  return 2.5;
+}
+
+/**
+ * A long stretch of an ayah with no pause sign, cut where a new clause starts rather than into equal word counts:
+ * the pieces stay near `max` words or less, a piece of one or two words is avoided, and fewer pieces are preferred.
+ * The words are only grouped, never changed.
+ */
+export function clauseSplit(ws: string[], max = AYAH_CHUNK_WORDS): string[] {
+  const W = ws.length;
+  const pieceCost = (len: number) => 1 + (len > max ? 2 * (len - max) : 0) + (len < 3 ? 4 : 0);
+  const best = new Array<number>(W + 1).fill(Infinity), back = new Array<number>(W + 1).fill(0);
+  best[0] = 0;
+  for (let i = 1; i <= W; i++) {
+    for (let j = 0; j < i; j++) {
+      const v = best[j]! + pieceCost(i - j) + (j > 0 ? clauseCost(ws[j]!) : 0);
+      if (v < best[i]!) { best[i] = v; back[i] = j; }
+    }
+  }
+  const out: string[] = [];
+  for (let i = W; i > 0; i = back[i]!) out.unshift(ws.slice(back[i]!, i).join(" "));
+  return out;
+}
+
+/** The Russian words a translation piece is likely to start with, when its Arabic part starts with this particle. */
+function trOpener(part: string): RegExp | null {
+  const w = bareArabic(part.split(/\s+/)[0] ?? "").replace(/[^\p{L}]/gu, "");
+  if (/^(ان|إن|لئن|ولئن|وان|وإن|فان|فإن)$/.test(w)) return /^(если|поистине|воистину|ведь)$/i;
+  if (/^(اذا|إذا|وإذا|واذا|فإذا|فاذا|إذ|ولما|فلما)$/.test(w)) return /^(когда|если|вот)$/i;
+  if (/^لعل/.test(w)) return /^(быть|может|дабы|чтобы)$/i;
+  if (/^ثم$/.test(w)) return /^(затем|потом|а|и)$/i;
+  if (/^ف/.test(w) && w.length > 2) return /^(то|и|а|так|тогда)$/i;
+  if (/^و/.test(w) && w.length > 2) return /^(и|а|но)$/i;
+  return null;
+}
+
+/** Russian words that open a clause: a cut before them is as good as one after a comma. */
+const TR_CLAUSE = /^(и|то|если|а|но|затем|потом|чтобы|или|когда|ведь|поистине|воистину|скажи|однако|пока|лишь|тогда|так|вот|если же|о)$/i;
+
 /** Cut a translation into `weights.length` parts of about those shares, at punctuation where there is any near. */
-export function splitTranslation(tr: string, weights: number[]): string[] {
+export function splitTranslation(tr: string, weights: number[], openers: (RegExp | null)[] = []): string[] {
   const words = tr.trim().split(/\s+/).filter(Boolean);
   const n = weights.length;
   if (words.length < n) return [words.join(" "), ...Array<string>(n - 1).fill("")];
@@ -300,7 +351,12 @@ export function splitTranslation(tr: string, weights: number[]): string[] {
   const costAt = (k: number, i: number) => {
     const w = words[i - 1]!;
     const punct = /[.,;:!?…»)]$/.test(w), stop = /[.!?…]$/.test(w);
-    return Math.abs(at[i]! - targets[k]!) / total + (punct ? 0 : 0.12) - (stop ? 0.06 : 0);
+    // Before «и», «то», «если»…: a new clause starts there too, as in the Arabic it goes with.
+    const next = (words[i] ?? "").replace(/[«"(—–-]/g, "");
+    const opens = TR_CLAUSE.test(next);
+    // The Arabic part after this cut starts with «وَ», «فَ», «إِن»…: a Russian piece starting with «и», «то», «если» fits it.
+    const fits = openers[k]?.test(next) ?? false;
+    return Math.abs(at[i]! - targets[k]!) / total + (punct || opens ? 0 : 0.12) - (stop ? 0.06 : 0) - (punct && opens ? 0.03 : 0) - (fits ? 0.08 : 0);
   };
   // best[k][i]: the least cost of cuts 0..k with cut k before word i; from[k][i]: where cut k-1 was.
   const W = words.length;
