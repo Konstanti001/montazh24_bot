@@ -286,7 +286,7 @@ quran.post("/render", async (c) => {
     ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
-    subtitles?: { enabled?: boolean; positionY?: number };
+    subtitles?: { enabled?: boolean; ayahOn?: boolean; positionY?: number };
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
   }>().catch(() => ({} as never));
   const ch = readChoice(body);
@@ -336,6 +336,14 @@ quran.post("/render", async (c) => {
   }
   const style = await lookFor(c.env, user.id, body.lookId);
   let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: body.titleText, color: body.color, subtitles: body.subtitles }, spec, style), ch.translation);
+  // «Аят на экране» and «Перевод смыслов» on the page are independent and decide what this reel shows
+  // (only the ayah, only the translation, both or nothing); the layer eyes in the style editor don't override them.
+  // An old page sends no ayahOn: the ayah then follows «enabled» as before.
+  {
+    const ayahOn = body.subtitles?.enabled !== false && body.subtitles?.ayahOn !== false;
+    const trOn = ch.translation !== "none";
+    brandbook = patchBrandbook(brandbook, { subtitles: { enabled: ayahOn || trOn, mainOn: ayahOn, translation: { on: trOn } } });
+  }
   // Without the ayah on screen the tafsir text still shows when asked: the first line is off, the second on.
   if (tafsir?.showText && output === "reel" && !brandbook.subtitles.enabled) {
     brandbook = patchBrandbook(brandbook, { subtitles: { enabled: true, mainOn: false, translation: { on: true } } });

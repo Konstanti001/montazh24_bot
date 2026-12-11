@@ -544,7 +544,9 @@ function pickFormat(f) {
 }
 function syncOpts() {
   // A switch opens its settings smoothly; off hides them.
-  document.querySelectorAll(".reveal[data-for]").forEach((o) => o.classList.toggle("open", $(o.dataset.for).checked));
+  // «anyText»: the text look shows while the ayah or the translation is on screen.
+  const on = (id) => (id === "anyText" ? $("subsOn").checked || $("trOn").checked : $(id).checked);
+  document.querySelectorAll(".reveal[data-for]").forEach((o) => o.classList.toggle("open", on(o.dataset.for)));
 }
 function setOutput(v) {
   S.output = v;
@@ -555,7 +557,12 @@ function setOutput(v) {
   summary();
 }
 /** The translation line: off means none. */
-function trValue() { return $("subsOn").checked && $("trOn").checked ? $("translation").value || "none" : "none"; }
+function trValue() { return $("trOn").checked ? $("translation").value || "none" : "none"; }
+/** What is on screen: the ayah, its translation, both or nothing (the two switches are independent). */
+function textMode() {
+  const a = $("subsOn").checked, t = trValue() !== "none";
+  return a && t ? "both" : a ? "ayah" : t ? "tr" : "none";
+}
 function summary() {
   if (!S.cfg) return;
   const rec = S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title ?? "";
@@ -564,7 +571,8 @@ function summary() {
   const bits = [`📖 ${n} ${n % 10 === 1 && n % 100 !== 11 ? "аят" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "аята" : "аятов"}`, `🎙 ${rec}`];
   if (S.output === "mp3") bits.push("🎧 MP3");
   else {
-    bits.push($("subsOn").checked ? (tr && tr.id !== "none" ? `💬 Аят + ${tr.title}` : "💬 Аят на экране") + ($("show").value === "parts" ? ", частями" : ", целиком") : "Без текста");
+    const m = textMode(), how = $("show").value === "parts" ? ", частями" : ", целиком";
+    bits.push(m === "both" ? `💬 Аят + ${tr.title}${how}` : m === "ayah" ? `💬 Аят на экране${how}` : m === "tr" ? `💬 Только перевод: ${tr.title}` : "Без текста");
     bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : $("stock").checked && S.cfg.stock ? "🏞 Кадры подберутся сами" : "🌙 Спокойный фон");
     bits.push(`🎬 Reels ${S.format}`);
   }
@@ -582,9 +590,10 @@ function stepSums(rec, tr) {
   const ref = `${S.cfg.surahs[r0.surah - 1]?.name ?? ""} ${r0.surah}:${r0.from}${r0.to > r0.from ? `–${r0.to}` : ""}${S.rows.length > 1 ? ` и ещё ${S.rows.length - 1}` : ""}`;
   setSum("sumAyahs", [ref, rec]);
   const lookName = $("look").selectedOptions[0]?.textContent.replace(/^⭐\s*/, "") ?? "";
-  setSum("sumText", $("subsOn").checked
-    ? [$("show").value === "parts" ? "Аят частями" : "Аят целиком", tr && tr.id !== "none" ? `перевод: ${tr.title}` : "без перевода", lookName]
-    : ["Без текста на экране"]);
+  const m = textMode();
+  setSum("sumText", m === "none" ? ["Без текста на экране"]
+    : m === "tr" ? ["Только перевод", tr.title, lookName]
+    : [$("show").value === "parts" ? "Аят частями" : "Аят целиком", m === "both" ? `перевод: ${tr.title}` : "без перевода", lookName]);
   const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
   const bg = S.picked.length ? `Выбрано кадров: ${S.picked.length}`
     : $("stock").checked && S.cfg.stock ? `Стоки${themes.length ? `: ${themes.slice(0, 2).join(", ")}` : ""}` : "Спокойный тёмный фон";
@@ -797,7 +806,7 @@ async function go() {
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       color: $("color").value, titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.fromStudio ? undefined : $("look").value || undefined,
-      subtitles: { enabled: $("subsOn").checked, positionY: $("subPlace").value ? Number($("subPlace").value) : undefined },
+      subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, positionY: $("subPlace").value ? Number($("subPlace").value) : undefined },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The next reel is a new project (with its own photos).

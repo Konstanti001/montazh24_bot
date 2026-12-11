@@ -145,6 +145,17 @@ test("ветку видят только админы, пока её не отк
     const p = db.prepare(`SELECT kind, title FROM projects WHERE id = ?`).get(projectId) as any;
     assert.deepEqual({ ...p }, { kind: "quran", title: "Коран 2:1–3" });
     assert.deepEqual(queue, [{ jobId }]);
+    // The two switches are independent: only the translation, only the ayah, both.
+    const subsOf = async (body: object) => {
+      const r = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], output: "reel", ...body });
+      assert.equal(r.status, 200);
+      const s = JSON.parse((db.prepare(`SELECT brandbook FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).brandbook).subtitles;
+      return { enabled: s.enabled, mainOn: s.mainOn, tr: s.translation.on };
+    };
+    assert.deepEqual(await subsOf({ translation: "ru.kuliev", subtitles: { enabled: true, ayahOn: false } }), { enabled: true, mainOn: false, tr: true });
+    assert.deepEqual(await subsOf({ translation: "none", subtitles: { enabled: true, ayahOn: true } }), { enabled: true, mainOn: true, tr: false });
+    assert.deepEqual(await subsOf({ translation: "ru.kuliev", subtitles: { enabled: true, ayahOn: true } }), { enabled: true, mainOn: true, tr: true });
+    assert.deepEqual(await subsOf({ translation: "none", subtitles: { enabled: false, ayahOn: false } }), { enabled: false, mainOn: false, tr: false });
   } finally {
     globalThis.fetch = realFetch;
   }
