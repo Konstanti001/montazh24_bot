@@ -5,6 +5,7 @@ import { cleanTimeline, defaultTarget, guessLang, MOTION_EDITS, phraseRanges, QU
 import { quranCaption } from "./quran.ts";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
+import { jobFileName } from "./download.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
 import { logEvent } from "./events.ts";
 import { findBroll } from "./broll.ts";
@@ -333,6 +334,32 @@ export function quickEditKeyboard(jobId: string, withMotion = false): InlineKeyb
   return rows;
 }
 
+/**
+ * «Отправить в чат» from the Mini App: the finished file once more as a bot message, where the phone's
+ * «Сохранить в галерею» works. Returns false when the file is too big for Telegram (a link is sent instead).
+ */
+export async function sendResultCopy(env: Env, job: JobRow, chatId: number): Promise<boolean> {
+  if (!job.output_key) return false;
+  const tg = Telegram.from(env);
+  const fileName = await jobFileName(env, job);
+  const isMp3 = job.output_key.endsWith(".mp3");
+  const obj = (job.output_bytes ?? 0) < TG_UPLOAD_LIMIT ? await env.BUCKET.get(job.output_key) : null;
+  if (!obj || obj.size >= TG_UPLOAD_LIMIT) {
+    const url = await presign(env, job.output_key, "GET", 7 * 24 * 3600, { download: fileName });
+    await tg.sendMessage(chatId, `Файл больше 50 МБ, Telegram не принимает его сообщением. Вот ссылка для скачивания (7 дней):\n<a href="${escapeHtml(url)}">${escapeHtml(fileName)}</a>`);
+    return false;
+  }
+  const blob = new Blob([await obj.arrayBuffer()], { type: isMp3 ? "audio/mpeg" : "video/mp4" });
+  if (isMp3) {
+    await tg.sendAudio(chatId, blob, "🎧 Ваша озвучка.", { title: fileName.replace(/\.mp3$/, ""), performer: "ИИ-монтажёр", duration: job.duration_sec ?? undefined });
+  } else {
+    const { w, h } = frameSize(parseBrandbook(JSON.parse(job.brandbook)));
+    await tg.sendVideo(chatId, blob, "🎬 Ваш ролик. Чтобы сохранить в галерею: нажмите на видео, затем ⋯ → «Сохранить видео».", undefined,
+      { width: w, height: h, duration: job.duration_sec ?? undefined, fileName });
+  }
+  return true;
+}
+
 async function deliverResult(env: Env, job: JobRow): Promise<void> {
   if (!job.chat_id || !job.output_key) return;
   const tg = Telegram.from(env);
@@ -361,7 +388,7 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
   if (obj) {
     const blob = new Blob([await obj.arrayBuffer()], { type: "video/mp4" });
     const { w, h } = frameSize(brandbook);
-    await tg.sendVideo(job.chat_id, blob, caption, keyboard, { width: w, height: h, duration: job.duration_sec ?? undefined });
+    await tg.sendVideo(job.chat_id, blob, caption, keyboard, { width: w, height: h, duration: job.duration_sec ?? undefined, fileName: await jobFileName(env, job) });
   } else {
     const url = await presign(env, job.output_key, "GET", 7 * 24 * 3600);
     await tg.sendMessage(job.chat_id, `${caption}\n\nФайл больше 50 МБ, поэтому вот ссылка (действует 7 дней):\n<a href="${escapeHtml(url)}">Скачать ролик</a>`, keyboard);

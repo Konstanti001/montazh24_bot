@@ -1,5 +1,6 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
+import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle } from "../subsettings.js";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
@@ -1045,7 +1046,7 @@ function poll(jobId) {
       if (j.status === "done" || j.status === "error") {
         clearInterval(S.polling); $("go").disabled = false;
         endBuild(j.status === "done");
-        if (j.status === "done" && j.downloadUrl) showResult(j.downloadUrl, S.output);
+        if (j.status === "done" && j.downloadUrl) { S.doneJob = jobId; showResult(j.downloadUrl, S.output); }
       }
     } catch {}
   };
@@ -1057,8 +1058,8 @@ function showResult(url, output) {
   $("resVideo").classList.toggle("hidden", isMp3);
   $("resAudio").classList.toggle("hidden", !isMp3);
   (isMp3 ? $("resAudio") : $("resVideo")).src = url;
-  $("download").href = url;
-  $("download").onclick = (e) => { if (tg?.openLink) { e.preventDefault(); tg.openLink(url); } };
+  $("download").textContent = isMp3 ? "⬇️ Скачать MP3 на телефон" : "⬇️ Скачать на телефон";
+  bindSaveButtons(api, () => S.doneJob);
 }
 
 /** Switches that follow what is connected on the server (stock keys, admin). */

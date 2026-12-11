@@ -2,10 +2,31 @@
   "rules": [
     {
       "allowed": {
-        "origins": ["https://REPLACE.workers.dev"],
-        "methods": ["PUT", "GET"],
-        "headers": ["content-type"]
+        "origins": [
+          "https://REPLACE.workers.dev"
+        ],
+        "methods": [
+          "PUT",
+          "GET"
+        ],
+        "headers": [
+          "content-type"
+        ]
       },
+      "maxAgeSeconds": 3600
+    },
+    {
+      "allowed": {
+        "origins": [
+          "https://web.telegram.org"
+        ],
+        "methods": [
+          "GET"
+        ]
+      },
+      "exposeHeaders": [
+        "Content-Disposition"
+      ],
       "maxAgeSeconds": 3600
     }
   ]
