@@ -43,11 +43,20 @@ export interface Probe {
   height: number;
   /** Video transfer function, e.g. "arib-std-b67" (HLG, iPhone HDR) or "smpte2084" (PQ). */
   transfer: string;
+  /** Frames per second of the video stream (0 when unknown). */
+  fps: number;
+}
+
+/** "60000/1001" or "30" as a number; 0 for anything odd. */
+export function parseRate(r: unknown): number {
+  const [a, b] = String(r ?? "").split("/").map(Number);
+  const v = b ? a! / b : a!;
+  return Number.isFinite(v) && v > 0 && v < 1000 ? v : 0;
 }
 
 export async function probe(path: string): Promise<Probe> {
   const r = await runOk("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", path], "ffprobe");
-  const j = JSON.parse(r.stdout) as { format?: { duration?: string }; streams?: { codec_type?: string; width?: number; height?: number; color_transfer?: string }[] };
+  const j = JSON.parse(r.stdout) as { format?: { duration?: string }; streams?: { codec_type?: string; width?: number; height?: number; color_transfer?: string; avg_frame_rate?: string; r_frame_rate?: string }[] };
   const streams = j.streams ?? [];
   const v = streams.find((s) => s.codec_type === "video");
   return {
@@ -57,5 +66,6 @@ export async function probe(path: string): Promise<Probe> {
     width: v?.width ?? 0,
     height: v?.height ?? 0,
     transfer: v?.color_transfer ?? "",
+    fps: parseRate(v?.avg_frame_rate) || parseRate(v?.r_frame_rate),
   };
 }

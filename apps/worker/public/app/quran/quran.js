@@ -522,13 +522,20 @@ function togglePick(item) {
   else S.picked.push(item);
   renderFrames();
 }
+/** «▶ 0:12 · 60 к/с»: the clip's length and, when it is smooth (50–60 frames a second), that too. */
+function clipLabel(x) {
+  const bits = ["▶"];
+  if (x.dur > 0) bits.push(`${Math.floor(x.dur / 60)}:${String(Math.round(x.dur % 60)).padStart(2, "0")}`);
+  if (x.fps >= 49) bits.push(`${x.fps} к/с`);
+  return bits.join(" ");
+}
 /** Frame tile: the round mark in the corner picks it for the reel, a tap anywhere else opens it big. */
 function tile(item, view, buttons, open) {
   const k = pickedAt(keyOf(item));
   const ready = view.pct == null || view.pct >= 1;
   const t = el("div", `thumb pick${k >= 0 ? " on" : ""}`);
   t.append(thumbEl(view.thumb || view.url, view.thumb ? "image" : item.type));
-  if (item.type === "video") t.append(el("span", "kind", "▶"));
+  if (item.type === "video") t.append(el("span", "kind", clipLabel(view)));
   if (view.pct != null && view.pct < 1) t.append(el("div", "pct", `${Math.round(view.pct * 100)}%`));
   const all = ready ? [["pk", k >= 0 ? String(k + 1) : "", () => togglePick(item)], ...buttons] : buttons;
   for (const [cls, label, fn] of all) {
@@ -663,7 +670,7 @@ function dropShot(s) {
 function renderStock() {
   const box = $("stockList"); box.innerHTML = "";
   for (const s of S.shots) {
-    const item = { url: s.url, type: s.type, thumb: s.thumb };
+    const item = { url: s.url, type: s.type, thumb: s.thumb, dur: s.dur, fps: s.fps };
     const kept = savedId(s.url);
     box.append(tile(item, s, [
       ["x", "✕", () => dropShot(s)],
@@ -689,8 +696,12 @@ function autoHint() {
   const n = S.picked.length;
   let hint = "";
   if (auto && n && S.estSec) {
-    const sec = Math.min(10, Math.max(1.5, S.estSec / n));
-    hint = S.estSec / n > 10 ? `≈ ${Math.round(sec)} с на кадр, кадры повторятся` : `≈ ${sec.toFixed(1)} с на кадр`;
+    // Only clips are picked and may slow down: each one stretches over its time instead of repeating.
+    const stretch = $("slowmo").value !== "off" && S.picked.every((p) => p.type === "video");
+    const sec = Math.min(stretch ? Infinity : 10, Math.max(1.5, S.estSec / n));
+    const slow = stretch && S.picked.some((p) => p.dur > 0 && p.dur < sec);
+    hint = !stretch && S.estSec / n > 10 ? `≈ ${Math.round(sec)} с на кадр, кадры повторятся`
+      : `≈ ${sec >= 10 ? Math.round(sec) : sec.toFixed(1)} с на кадр${slow ? ", видео замедлится" : ""}`;
   } else if (auto && n) hint = "По длине чтения";
   else if (auto) hint = "По длине чтения";
   $("autoHint").textContent = hint;
@@ -944,6 +955,7 @@ function applyPrefs(p, fromLink) {
   setIf("noPeople", p.noPeople);
   setIf("shuffle", p.shuffle);
   setIf("transition", p.transition);
+  setIf("slowmo", p.slowmo);
   setIf("autoShot", p.autoShot);
   setIf("shot", p.shotSec);
   setIf("color", p.color);
@@ -960,7 +972,7 @@ function collectPrefs() {
     tafsirMode: S.tf.mode, tafsirSec: S.tf.sec, tafsirVoice: S.tf.voice, tafsirOwn: S.tf.ownId || undefined, tafsirShow: $("tafsirShow").checked,
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
-    transition: $("transition").value, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
+    transition: $("transition").value, slowmo: $("slowmo").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
     subsOn: $("subsOn").checked, look: $("look").value, show: $("show").value,
   };
 }
@@ -1005,6 +1017,7 @@ async function go() {
         picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type })),
         themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
         transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
+        slowmo: $("slowmo").value || "blend",
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       color: $("color").value, titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.fromStudio ? undefined : $("look").value || undefined,
@@ -1115,6 +1128,7 @@ async function init() {
   fillSelect("translation", S.cfg.translations.filter((t) => t.id !== "none"), "ru.kuliev");
   fillSelect("tafsir", S.cfg.tafsirs.map((t) => ({ id: t.id, title: `${t.title}${t.lang === "ar" ? " · араб." : ""}` })), S.cfg.tafsirs[0]?.id);
   fillSelect("transition", S.cfg.transitions, "fade");
+  fillSelect("slowmo", S.cfg.slowmos || [], "blend");
   fillLooks();
   applyFlags();
   showPrefs(S.cfg.prefs, s >= 1 && s <= 114);
@@ -1124,7 +1138,7 @@ async function init() {
   $("basmala").onchange = changed;
   $("translation").onchange = () => { refreshAyahs(true); summary(); };
   for (const id of ["trOn", "subsOn"]) $(id).addEventListener("change", () => refreshAyahs(false));
-  for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn"]) $(id).addEventListener("change", summary);
+  for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn", "slowmo"]) $(id).addEventListener("change", summary);
   $("titleText").addEventListener("input", summary);
   initAccordion();
   initTafsir();

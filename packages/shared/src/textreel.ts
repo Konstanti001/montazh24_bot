@@ -114,6 +114,20 @@ export const SHOT_TRANSITIONS = {
 } as const;
 export type ShotTransition = keyof typeof SHOT_TRANSITIONS;
 
+/**
+ * A stock clip shorter than its shot is slowed down (up to SLOW_MAX times) instead of jumping back to the start.
+ * A clip filmed at 50–60 frames a second slows down twice with its own frames; beyond that the missing frames are
+ * made by FFmpeg: «Плавно» blends neighbours (fast), «Дорисовка» draws them from the motion (slow, see minterpolate).
+ * Whatever is still left after the slowest speed is filled by playing the clip back and forth.
+ */
+export const SLOW_MOTIONS = {
+  blend: "Плавно",
+  flow: "Дорисовка кадров (дольше)",
+  off: "Без замедления",
+} as const;
+export type SlowMotion = keyof typeof SLOW_MOTIONS;
+export const SLOW_MAX = 3;
+
 /** Stock themes. Queries go to Pixabay and Pexels; the category is Pixabay's own (Pexels has none). */
 export const STOCK_THEMES = {
   nature: { title: "Природа", q: "nature landscape", category: "nature" },
@@ -164,6 +178,8 @@ export const TextReelSpecSchema = z.object({
     shotSec: z.number().min(1.5).max(10).default(4),
     /** Shots in the order uploaded, or shuffled. */
     shuffle: z.boolean().default(false),
+    /** How a clip shorter than its shot fills the time, see SLOW_MOTIONS. */
+    slowmo: z.enum(Object.keys(SLOW_MOTIONS) as [SlowMotion, ...SlowMotion[]]).default("blend"),
     /** Stock shots the user picked from a preview: only these are used (Pixabay or Pexels CDN files). */
     /** Or a photo from «Мои фото» by its id (the Worker checks the owner). */
     picked: z.array(z.union([
@@ -172,7 +188,7 @@ export const TextReelSpecSchema = z.object({
     ])).max(40).default([]),
     /** Pick the shot length from the reel length and the number of shots, so every shot is seen once. */
     autoShot: z.boolean().default(false),
-  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false }),
+  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false, slowmo: "blend" }),
   /** MP3: title written into the file. */
   title: z.string().max(80).default(""),
   /** «Коран → Reels»: ayahs and a reciter instead of a voiced text (the voice above is then not used). */
@@ -216,6 +232,9 @@ export interface TextReelMedia {
   type: "image" | "video";
   /** A small picture of it, for a preview on the page (never sent to the container). */
   thumb?: string;
+  /** Clip length in seconds and frames a second, as the stock service reports them (for the gallery only). */
+  dur?: number;
+  fps?: number;
 }
 
 /** What the Worker sends to the container for a text job. */
