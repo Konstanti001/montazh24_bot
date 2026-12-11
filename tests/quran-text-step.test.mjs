@@ -41,6 +41,7 @@ test("«Стиль текста» стоит в самом низу шага, у
   const look = step.indexOf('id="look"');
   for (const id of ["trListen", "readVoiceLink", "readOn", "subsOn", "trOn"]) assert.ok(step.indexOf(`id="${id}"`) < look, id);
   assert.match(step, /<b>Аят на арабском<\/b><small>/);
+  assert.ok(step.indexOf('id="ayahs"') < step.indexOf('id="splitOn"'), "«Разбить на предложения» под текстом аятов");
   assert.match(step, /<b>Читать перевод после аята<\/b><small>/);
 });
 
