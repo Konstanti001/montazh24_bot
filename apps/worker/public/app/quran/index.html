@@ -161,22 +161,17 @@
               <div class="tfmeta"><span id="tafsirMeta"></span><button type="button" id="tafsirReload" class="tflink">↺ Исходный текст</button></div>
             </div>
 
-            <div class="qsec">Кто читает</div>
-            <div class="seg" id="tfVoiceSeg">
-              <button type="button" data-v="tts" class="on">🎙 Диктор</button>
-              <button type="button" data-v="own">🎤 Мой голос</button>
-            </div>
-            <div id="tfTts">
-              <button type="button" id="tfVoiceLink" class="subset-link"><span>Голос диктора<small id="tfVoiceName">…</small></span><span>›</span></button>
-            </div>
-            <div id="tfOwn" class="hidden">
-              <p class="muted tfnote">Прочитайте текст выше своим голосом.</p>
+            <div class="qsec">Голос</div>
+            <!-- Голос диктора настраивается в «Настройки → Настройка голоса» (просьба владельца 2026-12-11); здесь только строка с ним. -->
+            <button type="button" id="tfVoiceLink" class="tfvoice"><span class="tfv-ic">🎙</span><span class="tfv-t"><b id="tfVoiceName">…</b><small>Настройки → Настройка голоса</small></span><span class="tfv-go">›</span></button>
+            <label class="q sm"><span class="qt"><b>Прочитаю сам</b></span><input id="tfSelf" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="tfSelf"><div id="tfOwn">
               <div class="tfrec">
                 <button type="button" id="tfRec" class="secondary"><i class="dot"></i><span>Записать</span></button>
                 <label class="file small tffile"><input id="tfFile" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus" /><span>📁 Из файла</span></label>
               </div>
               <div id="tfRecState" class="muted tfnote"></div>
-            </div>
+            </div></div>
             <button type="button" id="tfListen" class="secondary">▶︎ Прослушать</button>
             <div id="tfPlayer" class="tfplayer hidden">
               <div class="tfbar"><i id="tfBar"></i></div>

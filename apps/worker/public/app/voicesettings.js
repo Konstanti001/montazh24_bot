@@ -61,11 +61,11 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
 
   const sheet = el("div", "sheet vs");
   sheet.setAttribute("role", "dialog");
-  sheet.setAttribute("aria-label", "Голос");
+  sheet.setAttribute("aria-label", "Настройка голоса");
   sheet.innerHTML = `
     <div class="sheetbox">
-      <div class="sheethead"><button type="button" class="secondary" data-close>← Назад</button><b>🎙 Голос</b></div>
-      <p class="muted">Выберите голос один раз. Он будет сразу стоять в каждом новом ролике «Текст или аудио → Reels».</p>
+      <div class="sheethead"><button type="button" class="secondary" data-close>← Назад</button><b>🎙 Настройка голоса</b></div>
+      <p class="muted">Выберите голос один раз. Он читает ролики «Текст или аудио → Reels» и тафсир в «Коран → Reels».</p>
       <div class="vs-chips" data-filter>
         <button type="button" data-v="all" class="on">Все</button>
         <button type="button" data-v="male">Мужские</button>

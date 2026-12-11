@@ -589,11 +589,12 @@ async function loadMe() {
     state.textReels = Boolean(me.textReels);
     $("tileText").classList.toggle("soon", !me.textReels);
     $("tileText").querySelector(".tsub").textContent = me.textReels ? "Озвучим ваш текст или возьмём готовое аудио · проба" : "Озвучим ваш текст или возьмём готовое аудио · скоро";
-    $("setVoice").classList.toggle("soon", !me.textReels);
+    // The voice is the narrator of «Текст или аудио → Reels» and of the tafsir in «Коран → Reels».
+    $("setVoice").classList.toggle("soon", !me.textReels && !me.quran);
     state.quran = Boolean(me.quran);
     $("tileQuran").classList.toggle("soon", !me.quran);
     $("quranBadge").hidden = !!me.quran; // метку «Проба» владелец попросил убрать; «Скоро» видят те, кому ветка ещё закрыта
-    if (!me.textReels) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
+    if (!me.textReels && !me.quran) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
     $("brollFx").classList.toggle("hidden", !me.broll);
     // The stock source (Pixabay, Pexels or both) is chosen once in «Настройки → Стоки».
     $("dubBox").classList.toggle("hidden", !me.voices);
@@ -990,7 +991,7 @@ function bindLibrary() {
   };
 }
 
-// «Настройки → Голос»: voices for «Текст или аудио → Reels», set once (voicesettings.js).
+// «Настройки → Настройка голоса»: the narrator for «Текст или аудио → Reels» and the Quran tafsir, set once (voicesettings.js).
 async function voiceCfg() {
   if (!state.voiceCfg) state.voiceCfg = await api("/text-reels/config");
   return state.voiceCfg;
@@ -1001,7 +1002,7 @@ function showVoiceName() {
   $("setVoiceName").textContent = state.voiceCfg.prefs?.saved ? `${v.name} · ${v.info}` : "Не выбран: нажмите, чтобы выбрать голос";
 }
 async function openVoice() {
-  if (!state.textReels) return toast("Голоса появятся вместе с веткой «Текст или аудио → Reels».");
+  if (!state.textReels && !state.quran) return toast("Голоса появятся вместе с веткой «Текст или аудио → Reels».");
   try {
     await openVoiceSettings({
       api, toast, cfg: await voiceCfg(),
@@ -1025,7 +1026,7 @@ function openLogo() {
 function renderLibrary() {
   loadLogo();
   showUiNames();
-  if (state.textReels) voiceCfg().then(showVoiceName).catch(() => {});
+  if (state.textReels || state.quran) voiceCfg().then(showVoiceName).catch(() => {});
   const ul = $("libList"); ul.innerHTML = "";
   $("libCount").textContent = state.tracks.length ? `${state.tracks.length} из 30` : "";
   if (!state.tracks.length) { ul.append(el("li", "muted", "Пока пусто. Загрузите трек здесь или при сборке ролика, или просто отправьте MP3 боту в чат.")); return; }
