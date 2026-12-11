@@ -77,7 +77,7 @@ export function openPrefSheet(kind, { prefs = {}, save, stockSources, toast = ()
       const v = cur.stockSource || "pixabay";
       for (const [id, name, hint] of STOCKS) opts.append(option(v === id, name, hint, () => put({ stockSource: id })));
     } else if (kind === "dub") {
-      title.textContent = "🌐 Голос перевода";
+      title.textContent = "Голос перевода видео";
       note.textContent = "Этим голосом озвучивается перевод в ветке «Видео», когда включено «Озвучить перевод». Ваш голос остаётся тихим фоном.";
       const v = cur.dubVoice || "onyx";
       for (const [id, name] of DUB_VOICES) opts.append(option(v === id, name, "", () => put({ dubVoice: id })));

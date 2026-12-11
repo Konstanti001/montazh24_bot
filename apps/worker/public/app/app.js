@@ -386,7 +386,7 @@ function sums() {
   const all = [...text, ...pic, ...sound, on("loop") && "повтор по кругу"].filter(Boolean);
   $("vSummary").replaceChildren(...(all.length ? all : ["только склейка"]).map((t) => { const s = document.createElement("span"); s.textContent = t; return s; }));
   $("motionName").textContent = paletteName(state.ui.motionPalette || (state.reuse ? state.brandbook?.motion?.palette : null));
-  $("dubName").textContent = `${dubName(state.ui.dubVoice)} · меняется в «Настройки → Голос перевода»`;
+  $("dubName").textContent = `${dubName(state.ui.dubVoice)} · меняется в «Настройки → Голос перевода видео»`;
 }
 
 // ---------- the page remembers the choice (users.ui_prefs), like «Коран → Reels» ----------
@@ -1042,13 +1042,15 @@ function renderLibrary() {
   if (state.textReels || state.quran) voiceCfg().then(showVoiceName).catch(() => {});
   const ul = $("libList"); ul.innerHTML = "";
   $("libCount").textContent = state.tracks.length ? `${state.tracks.length} из 30` : "";
-  if (!state.tracks.length) { ul.append(el("li", "muted", "Пока пусто. Загрузите трек здесь или при сборке ролика, или просто отправьте MP3 боту в чат.")); return; }
+  if (!state.tracks.length) { ul.append(el("li", "set-empty", "Пока пусто. Загрузите трек здесь или отправьте MP3 боту в чат.")); return; }
   for (const t of state.tracks) {
-    const li = el("li", "trow lrow");
+    const li = el("li", "set-track");
     const info = el("div", "pinfo");
     info.append(el("div", "jt", t.name), el("div", "jm", joinInfo(fmtDur(t.durationSec), fmtBytes(t.bytes), t.startSec || t.endSec ? `отрезок ${fmtDur(t.startSec) || "0:00"}–${t.endSec ? fmtDur(t.endSec) : "конец"}` : "")));
-    const play = btn("▶", "secondary small", () => { const a = $("libPlayer"); a.src = t.url; a.classList.remove("hidden"); a.play().catch(() => {}); });
-    const del = btn("🗑", "secondary small danger", () => removeTrack(t));
+    const play = btn("", "set-tb play", () => { const a = $("libPlayer"); a.src = t.url; a.classList.remove("hidden"); a.play().catch(() => {}); });
+    const del = btn("", "set-tb del", () => removeTrack(t));
+    play.setAttribute("aria-label", "Прослушать"); del.setAttribute("aria-label", "Убрать трек");
+    del.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.500 7V4.500h5V7M6.500 7l.9 12.500h9.200L17.500 7M10 10.500v5.500M14 10.500v5.500"/></svg>';
     li.append(info, play, del);
     ul.append(li);
   }

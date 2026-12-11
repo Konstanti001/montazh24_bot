@@ -235,15 +235,44 @@ body { background: radial-gradient(60% 34% at var(--light-x) var(--light-y), rgb
 @media (prefers-reduced-motion: reduce) { .tile, .logo { transition: none; transform: none; } .tile .sheen { display: none; } }
 
 /* ⚙️ Настройки: пункты раздела (шрифты и субтитры, моушн-дизайн…) */
-.setlist { display: grid; gap: 8px; margin: 12px 0 6px; }
-.setitem { display: flex !important; align-items: center; gap: 12px; margin: 0 !important; padding: 12px !important; text-align: left !important; background: var(--card) !important; color: var(--text) !important; border: 1px solid var(--line) !important; border-radius: 16px; }
-.setitem .si-ic { flex: 0 0 42px; height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 17px; color: var(--accent-text); background: linear-gradient(180deg, var(--accent-light), var(--accent)); }
-.setitem .si-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.setitem .si-t b { font-size: 15px; }
-.setitem .si-t small { color: var(--hint); font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.setitem .si-go { color: var(--accent); font-size: 22px; }
-.setitem.soon { opacity: .6; }
-.setitem.soon .si-ic { background: var(--bg); color: var(--accent); border: 1px solid var(--line); }
+/* ——— «Настройки» как в iPhone (решение владельца 2026-12-11) ———
+   Крупный заголовок, группы-карточки со строками; значок тонкой линией в золотой плитке; между строками
+   волосяная линия от текста до края; подпись группы над карточкой, пояснение под ней. */
+#vLibrary { padding-bottom: 8px; }
+.set-h { margin: 6px 4px 4px; font-size: 32px; line-height: 1.1; font-weight: 800; letter-spacing: -.025em; color: var(--text); }
+.set-sub { margin: 0 4px 6px; font-size: 14px; line-height: 1.4; color: var(--hint); }
+.set-cap { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 22px 16px 7px; font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #A39779; }
+.set-cap span + span { letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--hint); font-variant-numeric: tabular-nums; }
+.set-foot { margin: 8px 16px 0; font-size: 13px; line-height: 1.4; color: var(--hint); }
+.setlist { border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.022)); box-shadow: 0 14px 34px rgba(0,0,0,.26), inset 0 1px 0 rgba(255,255,255,.06); }
+.setitem { position: relative; display: flex; align-items: center; gap: 13px; width: 100%; min-height: 62px; margin: 0; padding: 9px 14px; text-align: left; background: none; color: var(--text); border: 0; border-radius: 0; font-weight: 400; -webkit-tap-highlight-color: transparent; transition: background .2s; }
+.setitem:active { background: rgba(240,215,154,.07); }
+.setitem + .setitem::before, .set-track + .set-track::before, .set-tracks:not(:empty) + .set-add::before { content: ""; position: absolute; top: 0; right: 0; left: 59px; height: 1px; background: var(--line); }
+.set-track + .set-track::before, .set-tracks:not(:empty) + .set-add::before { left: 16px; }
+.setitem .si-ic { flex: 0 0 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: linear-gradient(145deg, #F3DDA6, #C5A059 62%, #A98544); box-shadow: 0 3px 10px rgba(197,160,89,.22), inset 0 1px 0 rgba(255,255,255,.45); }
+.setitem .si-ic svg { width: 19px; height: 19px; fill: none; stroke: var(--accent-text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.setitem .si-t { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.setitem .si-t b { font-size: 16px; font-weight: 500; letter-spacing: -.01em; }
+.setitem .si-t small { color: var(--hint); font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.setitem .si-go, .set-add::after { flex-shrink: 0; width: 8px; height: 8px; margin-right: 4px; border-right: 1.6px solid rgba(197,160,89,.8); border-bottom: 1.6px solid rgba(197,160,89,.8); transform: rotate(-45deg); }
+.setitem.soon { opacity: .55; }
+.setitem.soon .si-ic { background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px var(--line); }
+.setitem.soon .si-ic svg { stroke: var(--accent); }
+/* «Моя музыка»: треки строками той же карточки, последней строкой «Загрузить трек». */
+.set-tracks { list-style: none; margin: 0; padding: 0; }
+.set-track { position: relative; display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 9px 10px 9px 16px; }
+.set-track .pinfo { flex: 1; min-width: 0; }
+.set-track .jt { font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-track .jm { font-size: 13px; color: var(--hint); margin-top: 2px; }
+.set-tb { flex-shrink: 0; width: 38px; height: 38px; margin: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px var(--line); }
+.set-tb.play::before { content: ""; margin-left: 3px; border-style: solid; border-width: 6px 0 6px 10px; border-color: transparent transparent transparent var(--accent-light); }
+.set-tb svg { width: 19px; height: 19px; fill: none; stroke: #E58A7C; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.set-empty { padding: 14px 16px 4px; font-size: 14px; line-height: 1.4; color: var(--hint); }
+.set-add { position: relative; display: flex; align-items: center; justify-content: space-between; min-height: 52px; margin: 0; padding: 0 14px 0 16px; font-size: 16px; font-weight: 500; color: var(--accent-light); cursor: pointer; }
+.set-add input { display: none; }
+.set-add::after { content: ""; transform: none; width: 14px; height: 14px; margin-right: 1px; border: 0;
+  background: linear-gradient(var(--accent), var(--accent)) center / 100% 1.6px no-repeat, linear-gradient(var(--accent), var(--accent)) center / 1.6px 100% no-repeat; }
+#vLibrary #libPlayer { margin-top: 12px; }
 
 /* «Настройки → Голос» (voicesettings.js), shared by the main app and the text page */
 .vs .vs-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

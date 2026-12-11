@@ -55,7 +55,8 @@
 .acc .step { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; transition: background .4s cubic-bezier(.2,.8,.2,1); }
 .acc .step + .step { border-top: 1px solid var(--line); }
 /* Раскрытый шаг заметно светлее и теплее сложенных: видно, где сейчас правят (просьба владельца 2026-12-04). */
-.acc .step.open { background: linear-gradient(180deg, #3A3222 0%, #2C2619 64px, #2A251A 100%); box-shadow: inset 3px 0 0 var(--accent), inset 0 1px 0 rgba(240,215,154,.38), inset 0 -1px 0 rgba(240,215,154,.22); }
+/* Заголовок открытого шага такой же, как у сложенных; цветом выделено только раскрывшееся содержимое (просьба владельца 2026-12-11). */
+.acc .step.open .acc-b { background: linear-gradient(180deg, #332C1E 0%, #2A251A 100%); box-shadow: inset 3px 0 0 var(--accent), inset 0 1px 0 rgba(240,215,154,.38), inset 0 -1px 0 rgba(240,215,154,.22); }
 .acc .step.open + .step { border-top-color: transparent; }
 .acc-h { position: relative; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 11px 14px; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .acc-h:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -63,14 +64,13 @@
   color: var(--accent); border: 1px solid rgba(197,160,89,.42); background: #1D1B17; transition: background .35s, color .35s, box-shadow .35s; }
 .acc-h .n::before { content: counter(step); }
 .acc-h .n::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid var(--accent-light); opacity: 0; }
-.acc .step.open .n, .acc .step.run .n, .acc .step.fin .n { color: var(--accent-text); border-color: transparent; background: linear-gradient(135deg, var(--accent-light), var(--accent)); }
-.acc .step.open .n { box-shadow: 0 0 0 4px rgba(197,160,89,.13); }
+.acc .step.run .n, .acc .step.fin .n { color: var(--accent-text); border-color: transparent; background: linear-gradient(135deg, var(--accent-light), var(--accent)); }
 .acc .step.fin .n::before { content: "✓"; font-size: 14px; }
 .acc .step.run .n::after { animation: qpulse 1.1s ease-out infinite; }
 @keyframes qpulse { 0% { opacity: .8; transform: scale(.85); } 100% { opacity: 0; transform: scale(1.35); } }
 .acc-h .ht { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .acc-h .ht b { font-size: 17px; font-weight: 600; letter-spacing: -.01em; color: var(--text); transition: color .3s; }
-.acc .step.open .ht b, .acc .step.run .ht b, .acc .step.fin .ht b { color: var(--accent-light); }
+.acc .step.run .ht b, .acc .step.fin .ht b { color: var(--accent-light); }
 .acc-h .sum { display: block; font-size: 14px; line-height: 1.3; color: var(--hint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 22px; opacity: 1; transition: max-height .35s cubic-bezier(.2,.8,.2,1), opacity .25s ease; }
 .acc .step.open .sum { max-height: 0; opacity: 0; }
 .acc .step.run .sum { color: #E3C886; }
@@ -78,11 +78,11 @@
 .acc-h .state { flex-shrink: 0; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: 3px 8px; border-radius: 10px; color: var(--hint); border: 1px solid var(--line); }
 .acc-h .state.on { color: var(--accent-text); background: linear-gradient(135deg, var(--accent-light), var(--accent)); border-color: transparent; }
 .acc-h .chev { flex-shrink: 0; width: 10px; height: 10px; margin-right: 4px; border-right: 2px solid var(--hint); border-bottom: 2px solid var(--hint); transform: rotate(-45deg); transition: transform .4s cubic-bezier(.2,.8,.2,1), border-color .3s, opacity .3s; }
-.acc .step.open .chev { transform: rotate(45deg) translate(-2px, -2px); border-color: var(--accent); }
+.acc .step.open .chev { transform: rotate(45deg) translate(-2px, -2px); }
 .acc-b { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .42s cubic-bezier(.2,.8,.2,1); }
 .acc .step.open .acc-b { grid-template-rows: 1fr; }
 .acc-b > div { overflow: hidden; min-height: 0; }
-.acc-in { padding: 0 14px 16px; opacity: 0; transform: translateY(-6px); transition: opacity .28s ease, transform .42s cubic-bezier(.2,.8,.2,1); }
+.acc-in { padding: 12px 14px 16px; opacity: 0; transform: translateY(-6px); transition: opacity .28s ease, transform .42s cubic-bezier(.2,.8,.2,1); }
 .acc .step.open .acc-in { opacity: 1; transform: none; transition-delay: .08s; }
 .acc-in > select, .acc-in > input[type=text] { display: block; width: 100%; margin-top: 4px; }
 .acc-in > .q:first-child { border-top: 0; padding-top: 2px; }
@@ -235,7 +235,7 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 /* ——— Шаг «Текст и аудио» (решение владельца 2026-12-11): спокойный список, как в настройках iPhone ———
    Строка = название слева, выбор справа, высота 52. Внутри групп линий нет; одна тонкая золотая линия
    отделяет «На экране» от «Голос перевода». Золото только там, где что-то включено или нажимается. */
-#looksSec .acc-in { padding: 0 16px 18px; }
+#looksSec .acc-in { padding: 12px 16px 18px; }
 .tx-cap { margin: 12px 0 2px; font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #A39779; }
 #screenPart > .tx-cap { margin-top: 4px; }
 #looksSec .q { min-height: 52px; padding: 0; border-top: 0; }

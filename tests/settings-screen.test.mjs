@@ -1,0 +1,28 @@
+// Экран «Настройки» в стиле iPhone (решение владельца 2026-12-11): группы-карточки, значки линией, без эмодзи.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const app = new URL("../apps/worker/public/app/", import.meta.url);
+const html = readFileSync(new URL("index.html", app), "utf8");
+const js = readFileSync(new URL("app.js", app), "utf8");
+const view = html.slice(html.indexOf('id="vLibrary"'), html.indexOf("</main>"));
+
+test("все пункты настроек на месте, у каждого значок линией и строка значения", () => {
+  for (const id of ["setFonts", "setVoice", "setDub", "setLogo", "setStock", "setMotion"]) {
+    const row = view.slice(view.indexOf(`id="${id}"`)).split("</button>")[0];
+    assert.ok(view.includes(`id="${id}"`), id);
+    assert.match(row, /class="si-ic"><svg /, id);
+    assert.match(row, /<small /, id);
+  }
+  for (const id of ["setFontsName", "setVoiceName", "setDubName", "setStockName", "setMotionName", "libCount", "libList", "libFile", "libPlayer"]) assert.ok(view.includes(`id="${id}"`), id);
+  assert.ok(view.includes('class="logoName"'));
+});
+
+test("на экране нет эмодзи, группы подписаны", () => {
+  assert.equal(/\p{Extended_Pictographic}/u.test(view), false);
+  for (const cap of ["Текст", "Голос", "Картинка", "Моя музыка"]) assert.ok(view.includes(cap), cap);
+  assert.ok(view.includes("Голос перевода видео"));
+  const lib = js.slice(js.indexOf("function renderLibrary"), js.indexOf("async function removeTrack"));
+  assert.equal(/\p{Extended_Pictographic}|▶/u.test(lib), false);
+});
