@@ -745,7 +745,7 @@ function syncOpts() {
   // A switch opens its settings smoothly; off hides them.
   // «anyText»: the text look shows while the ayah or the translation is on screen.
   const on = (id) => (id === "anyText" ? $("subsOn").checked || $("trOn").checked : $(id).checked);
-  $("showSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === $("show").value));
+  $("splitOn").checked = $("show").value === "parts";
   document.querySelectorAll(".reveal[data-for]").forEach((o) => o.classList.toggle("open", on(o.dataset.for)));
 }
 function setOutput(v) {
@@ -962,6 +962,8 @@ function applyPrefs(p, fromLink) {
   setIf("color", p.color);
   setIf("subsOn", p.subsOn);
   setIf("show", p.show);
+  setIf("trText", p.trText);
+  setIf("labelOn", p.labelOn);
   setIf("look", p.look);
 }
 function collectPrefs() {
@@ -974,7 +976,7 @@ function collectPrefs() {
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, slowmo: $("slowmo").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
-    subsOn: $("subsOn").checked, look: $("look").value, show: $("show").value,
+    subsOn: $("subsOn").checked, look: $("look").value, show: $("show").value, trText: $("trText").checked, labelOn: $("labelOn").checked,
   };
 }
 let saveTimer = null;
@@ -1022,7 +1024,7 @@ async function go() {
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       color: $("color").value, titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.fromStudio ? undefined : $("look").value || undefined,
-      subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked },
+      subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The project is now numbered and saved in «Мои проекты»; building again here adds a version to it.
@@ -1139,7 +1141,8 @@ async function init() {
   $("basmala").onchange = changed;
   $("translation").onchange = () => { refreshAyahs(true); summary(); };
   for (const id of ["trOn", "subsOn"]) $(id).addEventListener("change", () => refreshAyahs(false));
-  for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn", "slowmo"]) $(id).addEventListener("change", summary);
+  for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn", "slowmo", "trText", "labelOn"]) $(id).addEventListener("change", summary);
+  $("readOn").addEventListener("change", syncOpts);
   $("titleText").addEventListener("input", summary);
   initAccordion();
   initTafsir();
@@ -1150,7 +1153,7 @@ async function init() {
   $("showAyahs").onclick = showAyahs;
   seg("outSeg", setOutput);
   $("readOn").addEventListener("change", () => { haptic(); setRead($("readOn").checked ? "both" : "ar"); });
-  seg("showSeg", (v) => { $("show").value = v; $("show").dispatchEvent(new Event("change", { bubbles: true })); });
+  $("splitOn").addEventListener("change", () => { haptic(); $("show").value = $("splitOn").checked ? "parts" : "ayah"; $("show").dispatchEvent(new Event("change", { bubbles: true })); });
   $("readVoiceLink").onclick = pickNarrator;
   $("show").addEventListener("change", () => refreshAyahs(true));
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));

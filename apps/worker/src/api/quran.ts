@@ -431,7 +431,7 @@ quran.post("/render", async (c) => {
     ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
-    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; positionY?: number };
+    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; positionY?: number };
     read?: unknown; narrator?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
   }>().catch(() => ({} as never));
@@ -482,7 +482,8 @@ quran.post("/render", async (c) => {
         motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
         slowmo: v.slowmo ?? "blend",
       },
-      quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", read, ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
+      quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", read,
+        subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true, ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
     });
   } catch (e) {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
@@ -496,7 +497,9 @@ quran.post("/render", async (c) => {
     const ayahOn = body.subtitles?.enabled !== false && body.subtitles?.ayahOn !== false;
     // The translation may be fetched only to be read aloud: on screen it shows when its switch is on.
     const trOn = ch.translation !== "none" && body.subtitles?.trOn !== false;
-    brandbook = patchBrandbook(brandbook, { subtitles: { enabled: ayahOn || trOn, mainOn: ayahOn, translation: { on: trOn } } });
+    // The second line also carries the translation's text while the narrator reads it (Mi 2026-12-11).
+    const trLine = trOn || (read !== "ar" && spec.quran!.trText);
+    brandbook = patchBrandbook(brandbook, { subtitles: { enabled: ayahOn || trLine, mainOn: ayahOn, translation: { on: trLine } } });
   }
   // Without the ayah on screen the tafsir text still shows when asked: the first line is off, the second on.
   if (tafsir?.showText && output === "reel" && !brandbook.subtitles.enabled) {

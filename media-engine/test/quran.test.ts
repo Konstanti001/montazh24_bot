@@ -15,7 +15,7 @@ const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", 
 const FONTS = new URL("../fonts", import.meta.url).pathname;
 
 const Q: QuranPart = {
-  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", ranges: [{ surah: 112, from: 1, to: 2 }],
+  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", subs: true, trText: true, label: false, ranges: [{ surah: 112, from: 1, to: 2 }],
   ayahs: [
     { key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." },
     { key: "112:2", n: 6223, ar: "ٱللَّهُ ٱلصَّمَدُ", tr: "Аллах Самодостаточный." },
@@ -98,10 +98,17 @@ test("что читать: перевод голосом диктора, или 
     assert.deepEqual(asked[0], Q.ayahs.map((a) => a.tr), "перевод читается ровно как в источнике");
     assert.ok(Math.abs(onlyTr.duration - (0.25 + 2 * 2 + 0.7)) < 0.15, `длина ${onlyTr.duration}`);
 
-    // Both: the ayah, a short pause, its translation; the text of the ayah stays on screen for both.
-    const both = await reciteAyahs(dir, { ...Q, read: "both" }, 0.25, voiceTr);
+    // Both: the ayah, a short pause, its translation. The ayah leaves the screen while the translation is read:
+    // then an empty first-line word carries the translation's text (Mi 2026-12-11).
+    const both = await reciteAyahs(dir, { ...Q, read: "both", label: true }, 0.25, voiceTr);
     assert.ok(both.duration > 0.25 + 2 * (1.4 + 0.4 + 2) + 0.6, `длина ${both.duration}`);
-    assert.ok(both.words[1]!.start > 0.25 + 1.4 + 0.4 + 2, "второй аят начинается после перевода первого");
+    const arWords = both.words.filter((w) => w.w);
+    assert.equal(arWords.length, 2);
+    assert.ok(arWords[0]!.end < 0.25 + 1.6, "аят не держится, пока читают перевод");
+    assert.ok(arWords[1]!.start > 0.25 + 1.4 + 0.4 + 2, "второй аят начинается после перевода первого");
+    assert.equal(both.words[1]!.w, "", "во время перевода первая строка пустая");
+    assert.deepEqual(both.labels.map((l) => l.text), ["Аль-Ихлас · 1", "Аль-Ихлас · 2"]);
+    assert.equal(both.labels[0]!.start, 0);
 
     await assert.rejects(reciteAyahs(dir, { ...Q, read: "tr" }, 0.25), /голоса/);
     await assert.rejects(reciteAyahs(dir, { ...Q, read: "tr", ayahs: Q.ayahs.map((a) => ({ ...a, tr: "" })) }, 0.25, voiceTr), /перевод/);

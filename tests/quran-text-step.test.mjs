@@ -24,13 +24,20 @@ test("переводчика не выбирают: список скрыт, с�
   assert.match(js, /fillSelect\("translation", [^\n]*"ru\.kuliev"\)/);
 });
 
-test("«Показывать» — переключатель из двух половинок, значение хранит скрытый список", () => {
-  assert.match(step, /id="showSeg"[\s\S]*data-v="ayah"[\s\S]*data-v="parts"/);
+test("аят по умолчанию целиком; галочка «Разбить на предложения», значение хранит скрытый список", () => {
+  assert.match(step, /<input id="splitOn" type="checkbox" \/>[\s\S]*Разбить на предложения/);
   assert.match(step, /<select id="show" class="hidden"/);
+  assert.equal(step.includes('id="showSeg"'), false);
+});
+
+test("перевод голосом по умолчанию выключен, внутри галочка текста; название суры и аята выключено", () => {
+  assert.match(step, /<input id="readOn" type="checkbox" class="switch" \/>/);
+  assert.match(step, /data-for="readOn"[\s\S]*<input id="trText" type="checkbox" checked \/>/);
+  assert.match(step, /<input id="labelOn" type="checkbox" class="switch" \/>/);
 });
 
 test("код не обращается к элементам, которых нет в разметке шага", () => {
-  for (const id of ["readSeg", "screenPart3", "readVoiceName", "trListenT", "showSeg", "readOn", "screenPart", "screenPart2"]) {
+  for (const id of ["readSeg", "screenPart3", "readVoiceName", "trListenT", "showSeg", "splitOn", "trText", "labelOn", "readOn", "screenPart", "screenPart2"]) {
     if (js.includes(`$("${id}")`)) assert.ok(ids.has(id), id);
   }
   assert.equal(js.includes('$("readSeg")'), false);

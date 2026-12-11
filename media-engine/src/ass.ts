@@ -158,7 +158,7 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
   return runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" ");
 }
 
-export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean } = {}): string {
+export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: { text: string; start: number; end: number }[] } = {}): string {
   const s = b.subtitles;
   // Layers switched off in the style editor are not drawn (and leave no room for themselves).
   const translation = translationIn && s.translation.on ? translationIn : undefined;
@@ -183,6 +183,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     fx: t.fx,
   };
   const title: Layer = { ...main, sizePx: Math.round(s.sizePx * 0.9), fx: { ...main.fx, rotate: 0, tilt: 0 } };
+  // The surah and ayah name at the top: the second line's font, small, straight.
+  const label: Layer = { ...main, font: s.font, sizePx: Math.max(28, Math.round(s.sizePx * 0.55)), fx: { ...main.fx, rotate: 0, tilt: 0 } };
   // Where the translation goes: under the main line (the main line moves up to make room), over it,
   // or at a place of its own in the frame.
   let place = t.place;
@@ -242,6 +244,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     styleLine("Sub", main, 2, subMarginV, active, ml, mr),
     styleLine("Tr", tr, 2, trMarginV, active, trMl, trMr),
     styleLine("Title", title, 8, 260, active),
+    styleLine("Label", label, 8, Math.round(H * 0.05), active),
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -271,6 +274,12 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const fx = fxTags(tl, { x: W / 2, y: 260 });
     if (glow) lines.push(`Dialogue: 4,${assTime(0)},${assTime(b.overlay.titleCard.durationSec)},Title,,0,0,0,,{\\fad(150,200)${fx}${glow}}${markWords(tw, tl, s.arabicFont, fx + glow)}`);
     lines.push(`Dialogue: ${glow ? 5 : 1},${assTime(0)},${assTime(b.overlay.titleCard.durationSec)},Title,,0,0,0,,{\\fad(150,200)${fx}}${markWords(tw, tl, s.arabicFont, fx)}`);
+  }
+
+  for (const l of opts.labels ?? []) {
+    const text = assText(l.text);
+    if (!text || l.end <= l.start) continue;
+    lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Label,,0,0,0,,{${fxTags(label, { x: W / 2, y: H * 0.05 })}}${text}`);
   }
 
   if (mainOn) {
