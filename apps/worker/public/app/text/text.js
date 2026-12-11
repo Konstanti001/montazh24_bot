@@ -1,7 +1,8 @@
 // «Текст в Reels» (trial page): a text becomes a voiced Reels or an MP3. Separate from the main app on purpose.
 import { DEFAULT_PREFS, fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
-import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "../subsettings.js";
+import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "../subsettings.js";
+import { mountAccordion, sumLine, syncReveals } from "../accordion.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -11,7 +12,9 @@ const initData = tg?.initData ?? "";
 const S = {
   cfg: null, mode: "asis", output: "reel", targetSec: 60, vs: { ...DEFAULT_PREFS },
   format: "9:16", projectId: null, media: [], themes: new Set(["nature"]), presets: [], polling: null, tracks: [],
+  ui: {}, prefsReady: false, savedPrefs: null,
 };
+let acc = null;
 const STATUS = {
   queued: "⏳ В очереди…", starting: "🚀 Запускаю…", voicing: "🎙 Озвучиваю текст…", transcribing: "🎧 Готовлю…",
   rendering: "🎬 Собираю…", uploading: "📤 Почти готово…", done: "Готово ✅", error: "Ошибка 😔",
@@ -66,6 +69,9 @@ function estSec(text) {
 function fmt(sec) { const s = Math.round(sec); return s >= 60 ? `${Math.floor(s / 60)} мин ${s % 60} с` : `${s} с`; }
 function updateEst() {
   const t = finalText();
+  // The switch for Arabic inserts shows up only when the text has them.
+  $("arabicBox").classList.toggle("hidden", $("lang").value === "ar" || !/[؀-ۿ]/.test(t));
+  sums();
   if (!t) { $("est").textContent = ""; return; }
   const sec = estSec(t);
   const over = S.output === "reel" && sec > S.targetSec * 1.15;
@@ -99,6 +105,7 @@ function renderLens() {
     b.onclick = () => { S.targetSec = l.sec; renderLens(); updateEst(); };
     box.append(b);
   }
+  sums();
 }
 function setOutput(v) {
   S.output = v;
@@ -107,8 +114,9 @@ function setOutput(v) {
   $("mp3Hint").classList.toggle("hidden", reel);
   $("visualSec").classList.toggle("hidden", !reel);
   $("looksSec").classList.toggle("hidden", !reel);
-  $("musicNum").textContent = reel ? "6" : "4";
-  $("go").textContent = reel ? "🎬 Собрать Reels" : "🎧 Сделать MP3";
+  $("formatBox").classList.toggle("hidden", !reel);
+  $("go").textContent = reel ? "Собрать ролик" : "Сделать MP3";
+  acc?.mark();
   if (!reel && S.targetSec < 600) S.targetSec = 600;
   if (reel && S.targetSec > 180) S.targetSec = 60;
   renderLens(); updateEst();
@@ -120,6 +128,7 @@ function renderVoiceCard() {
   const v = voiceSummary(S.cfg, S.vs);
   $("voiceName").textContent = v.name;
   $("voiceInfo").textContent = v.info;
+  sums();
 }
 function openVoice() {
   openVoiceSettings({
@@ -151,6 +160,7 @@ function renderMedia() {
     };
     t.append(x); box.append(t);
   }
+  sums();
 }
 function putFile(url, file, onProgress) {
   return new Promise((resolve, reject) => {
@@ -231,16 +241,16 @@ function readSpec() {
     elevenModel: S.vs.elevenModel || "eleven_multilingual_v2",
     title: $("name").value.trim(),
     visuals: {
-      own: $("ownMedia").checked, stock: $("stock").checked, source: $("stockSource").value, themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked,
+      own: $("ownMedia").checked, stock: $("stock").checked, source: S.ui.stockSource || "pixabay", themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked,
       motion: $("motion").value, transition: $("transition").value, shotSec: Number($("shot").value), shuffle: $("shuffle").checked,
     },
   };
 }
 // ---------- draft ----------
 /** Every field of the page, by id. Pictures are already on the project, so they are not part of the draft. */
-const DRAFT_VALUES = ["lang", "src", "final", "task", "query", "stockSource", "motion", "transition", "shot",
+const DRAFT_VALUES = ["lang", "src", "final", "task", "query", "motion", "transition", "shot",
   "preset", "color", "titleText", "track", "mStart", "mEnd", "mVol", "name"];
-const DRAFT_CHECKS = ["arabicApart", "ownMedia", "stock", "noPeople", "shuffle", "subsOn", "motionOn", "emojiOn", "musicOn"];
+const DRAFT_CHECKS = ["arabicApart", "ownMedia", "stock", "noPeople", "shuffle", "subsOn", "motionOn", "emojiOn", "musicOn", "fineOn", "titleOn"];
 
 function readForm() {
   const f = { v: 2, mode: S.mode, output: S.output, targetSec: S.targetSec, voice: S.vs.voice, vs: S.vs, format: S.format, themes: [...S.themes], values: {}, checks: {} };
@@ -252,6 +262,7 @@ function readForm() {
 function applyForm(f) {
   for (const id of DRAFT_VALUES) if (typeof f.values?.[id] === "string" && $(id)) $(id).value = f.values[id];
   for (const id of DRAFT_CHECKS) if (typeof f.checks?.[id] === "boolean") $(id).checked = f.checks[id];
+  if (typeof f.checks?.titleOn !== "boolean") $("titleOn").checked = Boolean($("titleText").value); // drafts made before the switch
   S.mode = f.mode === "shorten" ? "shorten" : "asis";
   $("modeSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === S.mode));
   const out = f.output === "mp3" ? "mp3" : "reel";
@@ -316,15 +327,18 @@ async function go() {
   $("go").disabled = true;
   try {
     const r = await api("/text-reels/render", { method: "POST", body: JSON.stringify({
-      projectId: S.projectId, title: spec.title, spec, presetId: $("preset").value, format: S.format, titleText: $("titleText").value,
+      projectId: S.projectId, title: spec.title, spec, presetId: $("preset").value, format: S.format, titleText: $("titleOn").checked ? $("titleText").value : "",
       motion: $("motionOn").checked, emoji: $("emojiOn").checked, color: $("color").value,
-      subtitles: { enabled: $("subsOn").checked, positionY: Number($("subPlace").value) },
+      // Where the subtitles sit comes from «Настройки → Шрифты и субтитры».
+      subtitles: { enabled: $("subsOn").checked, positionY: subStyle()?.positionY ?? 0.72 },
       textStyle: subStyle(),
       music: { on: $("musicOn").checked && Boolean($("track").value), trackId: $("track").value || undefined, startSec: Number($("mStart").value) || 0, endSec: Number($("mEnd").value) || 0, levelLufs: Number($("mVol").value) },
     }) });
     S.projectId = r.projectId;
     $("result").classList.add("hidden");
     $("progress").classList.remove("hidden");
+    savePrefs(false);
+    acc.start(); acc.show(0);
     poll(r.jobId);
   } catch (e) { toast(e.message); $("go").disabled = false; }
 }
@@ -338,8 +352,12 @@ function poll(jobId) {
       const k = Math.max(0, order.indexOf(j.status));
       $("bar").style.width = `${Math.round(((k + 1) / order.length) * 100)}%`;
       $("bar").className = j.status === "done" ? "st-done" : j.status === "error" ? "st-error" : "st-work";
+      // Frames, subtitles and music are one stage on the server: the thread walks through them, then stays on the last step.
+      if (j.status === "rendering") acc.show(Math.max(acc.at + 1, 1));
+      else if (j.status === "uploading") acc.show(99);
+      else if (j.status === "done") acc.show(0, true);
       if (j.status === "done" || j.status === "error") {
-        clearInterval(S.polling); $("go").disabled = false; loadJobs();
+        clearInterval(S.polling); $("go").disabled = false; acc.end(j.status === "done");
         if (j.status === "done" && j.downloadUrl) showResult(j.downloadUrl, S.output);
       }
     } catch {}
@@ -354,33 +372,6 @@ function showResult(url, output) {
   (isMp3 ? $("resAudio") : $("resVideo")).src = url;
   $("download").href = url;
   $("download").onclick = (e) => { if (tg?.openLink) { e.preventDefault(); tg.openLink(url); } };
-}
-
-async function loadJobs() {
-  try {
-    const jobs = await api("/text-reels/jobs");
-    const ul = $("jobs"); ul.innerHTML = "";
-    if (!jobs.length) { ul.append(el("li", "muted", "Пока пусто")); return; }
-    for (const j of jobs) {
-      const li = el("li");
-      const info = el("div", "jinfo");
-      const date = new Date(j.created_at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
-      info.append(el("div", "jt", `${j.output === "mp3" ? "🎧" : "🎬"} ${j.title || "Без названия"}`), el("div", "jm", [date, j.duration_sec ? fmt(j.duration_sec) : ""].filter(Boolean).join(" · ")));
-      const side = el("div", "jside");
-      side.append(el("span", null, STATUS[j.status] || j.status));
-      const btns = el("div", "jbtns");
-      if (j.url) {
-        const o = el("button", "primary", "▶ Открыть"); o.type = "button";
-        o.onclick = () => showResult(j.url, j.output);
-        btns.append(o);
-      }
-      const again = el("button", "secondary", "✏️ Изменить"); again.type = "button";
-      again.onclick = () => loadJob(j.id);
-      btns.append(again);
-      side.append(btns);
-      li.append(info, side); ul.append(li);
-    }
-  } catch {}
 }
 
 /** Fill the page with the settings of an earlier job, to change and build again. */
@@ -399,14 +390,14 @@ async function loadJob(id) {
     setVoice({ voice: s.voice, arabicVoice: s.arabicVoice, style: s.style, speed: s.speed, pauseSec: s.pauseSec, elevenModel: s.elevenModel });
     $("name").value = s.title || "";
     const v = s.visuals;
-    $("ownMedia").checked = v.own; $("stock").checked = v.stock; $("stockSource").value = v.source || "pixabay"; S.themes = new Set(v.themes); $("query").value = v.query; $("noPeople").checked = v.noPeople;
+    $("ownMedia").checked = v.own; $("stock").checked = v.stock; S.themes = new Set(v.themes); $("query").value = v.query; $("noPeople").checked = v.noPeople;
     $("motion").value = v.motion; $("transition").value = v.transition; $("shot").value = v.shotSec; $("shuffle").checked = v.shuffle;
     const b = r.brandbook;
     pickFormat(b.format || "9:16");
     $("subsOn").checked = b.subtitles?.enabled !== false; $("musicOn").checked = b.audio?.music?.trackId !== "none";
     if (b.audio?.music?.myTrackId) showMusic(b.audio.music.myTrackId);
     $("mStart").value = b.audio?.music?.startSec || 0; $("mEnd").value = b.audio?.music?.endSec || 0;
-    $("titleText").value = b.overlay?.titleCard?.text || ""; $("motionOn").checked = Boolean(b.motion?.enabled); $("emojiOn").checked = Boolean(b.extras?.emoji);
+    $("titleText").value = b.overlay?.titleCard?.text || ""; $("titleOn").checked = Boolean($("titleText").value); $("motionOn").checked = Boolean(b.motion?.enabled); $("emojiOn").checked = Boolean(b.extras?.emoji);
     $("color").value = b.look?.color || "none";
     S.media = (await api(`/text-reels/projects/${r.projectId}/media`)).map((m) => ({ ...m, pct: 1 }));
     renderMedia(); renderThemes(); syncOpts(); syncLabels(); updateEst();
@@ -427,9 +418,72 @@ function renderThemes() {
 function pickFormat(f) {
   S.format = f;
   document.querySelectorAll("#formats button").forEach((b) => b.classList.toggle("selected", b.dataset.f === f));
+  sums();
 }
 function syncOpts() {
-  document.querySelectorAll(".opts[data-for]").forEach((o) => o.classList.toggle("hidden", !$(o.dataset.for).checked));
+  syncReveals(document);
+  sums();
+}
+
+// ---------- the steps: summaries, «Что будет сделано», the thread while the reel is made ----------
+const BUILD = {
+  src: { run: "Озвучиваю текст…", fin: "Голос готов" },
+  shots: { run: "Подбираю кадры…", fin: "Кадры готовы" },
+  ttext: { run: "Ставлю субтитры…", fin: "Текст готов" },
+  music: { run: "Свожу звук…", fin: "Звук готов" },
+  treel: { run: "Собираю…", fin: "Готово" },
+};
+const on = (id) => $(id).checked;
+function sums() {
+  if (!acc || acc.building || !S.cfg) return;
+  const reel = S.output === "reel";
+  const track = S.tracks.find((t) => t.id === $("track").value);
+  const music = on("musicOn") && track;
+  const shots = [on("ownMedia") && S.media.length && `свои кадры: ${S.media.length}`, on("stock") && S.cfg.stock && "стоки"];
+  const text = [on("subsOn") && "субтитры", on("titleOn") && $("titleText").value.trim() && "заголовок", on("emojiOn") && "эмодзи", on("motionOn") && "моушн"];
+  $("sumSrc").textContent = finalText() ? sumLine([S.mode === "shorten" ? "сокращённый текст" : "текст как есть", $("voiceName").textContent]) : "Текст не вставлен";
+  $("sumShots").textContent = sumLine(shots, "Однотонный фон");
+  $("sumText").textContent = sumLine(text, "Без текста");
+  $("sumMusic").textContent = music ? track.name : "Только голос";
+  $("musicState").textContent = music ? "вкл" : "выкл";
+  $("musicState").classList.toggle("on", Boolean(music));
+  $("sumReel").textContent = reel ? sumLine([`Reels ${S.targetSec} с`, S.format]) : "Только MP3";
+  const all = ["озвучка", ...(reel ? [...shots, ...text] : []), music && "музыка"].filter(Boolean);
+  $("summary").replaceChildren(...all.map((t) => el("span", null, t)));
+}
+
+// ---------- the page remembers the choice (users.ui_prefs), like «Коран → Reels»; texts and titles are not kept ----------
+const PREF_VALUES = ["lang", "query", "motion", "transition", "shot", "preset", "color", "track", "mVol"];
+function collectPrefs() {
+  const p = { output: S.output, targetSec: S.targetSec, format: S.format, themes: [...S.themes].join(",") };
+  for (const id of PREF_VALUES) p[id] = $(id).value;
+  for (const id of DRAFT_CHECKS) if (id !== "titleOn") p[id] = $(id).checked;
+  return p;
+}
+function applyPrefs(p) {
+  if (!p) return;
+  for (const id of PREF_VALUES) if (typeof p[id] === "string" && p[id] !== "" && id !== "track" && [...($(id).options || [{ value: p[id] }])].some((o) => o.value === p[id])) $(id).value = p[id];
+  for (const id of DRAFT_CHECKS) if (typeof p[id] === "boolean") $(id).checked = p[id];
+  if (typeof p.themes === "string") S.themes = new Set(p.themes.split(",").filter((t) => S.cfg.themes.some((x) => x.id === t)));
+  if (typeof p.track === "string" && S.tracks.some((t) => t.id === p.track)) showMusic(p.track);
+  if (["9:16", "4:5", "1:1", "16:9"].includes(p.format)) pickFormat(p.format);
+  const out = p.output === "mp3" ? "mp3" : "reel";
+  if (Number(p.targetSec) > 0) S.targetSec = Number(p.targetSec);
+  $("outSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === out));
+  setOutput(out);
+  renderThemes(); syncOpts(); syncLabels();
+}
+let saveTimer = null;
+function savePrefsSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(() => savePrefs(false), 1200); }
+function savePrefs(leaving) {
+  clearTimeout(saveTimer);
+  // A draft or an earlier reel opened from «Мои проекты» shows its own settings: they are not the usual choice.
+  if (!S.prefsReady) return;
+  const body = JSON.stringify({ text: collectPrefs() });
+  if (body === S.savedPrefs) return;
+  S.savedPrefs = body;
+  fetch("/api/ui-prefs", { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } })
+    .catch(() => { S.savedPrefs = null; });
 }
 function syncLabels() {
   $("shotV").textContent = $("shot").value;
@@ -465,8 +519,9 @@ async function init() {
   }
   fillSelect("motion", S.cfg.motions, "mix");
   fillSelect("transition", S.cfg.transitions, "mix");
+  acc = mountAccordion($("acc"), { build: BUILD, onClear: sums, haptic: () => tg?.HapticFeedback?.selectionChanged?.() });
   $("stockFx").classList.toggle("hidden", !S.cfg.stock);
-  $("stockSourceBox").classList.toggle("hidden", !(S.cfg.stockSources?.pixabay && S.cfg.stockSources?.pexels));
+  S.ui = await api("/ui-prefs").catch(() => ({}));
   renderThemes(); renderLens(); pickFormat("9:16");
   try {
     S.presets = await api("/presets");
@@ -475,8 +530,11 @@ async function init() {
 
   seg("modeSeg", (v) => { S.mode = v; syncMode(); });
   seg("outSeg", setOutput);
+  $("srcSeg").querySelector('[data-v="audio"]').onclick = () => toast("Своё аудио появится здесь следующим шагом. Пока можно вставить текст, и его прочитает выбранный голос.");
   $("prepare").onclick = prepare;
   ["src", "final"].forEach((id) => $(id).addEventListener("input", updateEst));
+  ["titleText"].forEach((id) => $(id).addEventListener("input", sums));
+  ["track", "color", "preset"].forEach((id) => $(id).addEventListener("change", sums));
   ["shot"].forEach((id) => $(id).addEventListener("input", () => { syncLabels(); updateEst(); }));
   $("lang").onchange = updateEst;
   $("voiceCard").onclick = openVoice;
@@ -486,36 +544,30 @@ async function init() {
   $("track").onchange = syncTrack;
   $("musicFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) uploadMusic(f); };
   $("go").onclick = go;
-  syncOpts(); syncLabels(); setOutput("reel"); loadJobs();
+  syncOpts(); syncLabels(); setOutput("reel");
   // Opened from «Мои проекты»: fill the page with that version's settings.
   const q = new URLSearchParams(location.search);
   if (q.get("project")) loadProject(q.get("project"));
   else if (q.get("job")) loadJob(q.get("job"));
+  else {
+    applyPrefs(S.ui.text);
+    S.savedPrefs = JSON.stringify({ text: collectPrefs() });
+    S.prefsReady = true;
+    for (const ev of ["change", "click"]) document.querySelector("main").addEventListener(ev, savePrefsSoon);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") savePrefs(true); });
+  }
   $("saveDraft").onclick = () => saveDraft(false);
 }
 
-/** «⚙️ Настройки субтитров»: the user's own subtitle look and place, the same as in videos. */
+/** «Шрифты и субтитры»: the user's own subtitle look and place, the same as in videos. */
 function syncSubFromStyle() {
-  const st = subStyle();
-  if (!st || !$("subPlace")) return;
-  const sel = $("subPlace");
-  sel.querySelector("[data-custom]")?.remove();
-  const hit = [...sel.options].find((o) => Math.abs(Number(o.value) - st.positionY) < 0.005);
-  if (hit) sel.value = hit.value;
-  else {
-    const o = document.createElement("option");
-    o.value = String(st.positionY); o.textContent = "Своё место (из настроек)"; o.dataset.custom = "1";
-    sel.append(o); sel.value = o.value;
-  }
+  if (!subStyle()) return;
   $("subName").textContent = subStyleName();
-  $("subName2").textContent = subStyleName();
 }
 
 async function initFontPanel() {
   const open = () => openSubSettings({ tab: "fonts", translationLang: () => ($("lang").value === "ar" ? "ru" : "ar") });
   $("subLink").onclick = open;
-  $("subLink2").onclick = open;
-  $("subPlace").addEventListener("change", () => setSubStyle({ positionY: Number($("subPlace").value) }));
   try {
     await initSubStyle(api);
     onSubStyle(syncSubFromStyle);

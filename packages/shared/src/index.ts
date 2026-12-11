@@ -10,3 +10,4 @@ export * from "./fonts.ts";
 export * from "./stock.ts";
 export * from "./quran.ts";
 export * from "./quranprefs.ts";
+export * from "./uiprefs.ts";

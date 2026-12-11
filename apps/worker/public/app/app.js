@@ -1,14 +1,17 @@
 // Telegram Mini App: pick a style, upload a video, start a render, follow its status.
 import { openVoiceSettings, voiceSummary } from "./voicesettings.js";
+import { mountAccordion, sumLine, syncReveals } from "./accordion.js";
+import { PALETTES, dubName, openPrefSheet, paletteName, prefSheetOpen, stockName, textOn } from "./prefsheet.js";
 import { logoSettingsOpen, logoSummary, openLogoSettings } from "./logosettings.js";
-import { TR_PLACES, bindStylePicker, initSubStyle, onSubStyle, openSubSettings, setSubStyle, subStyle, subStyleName } from "./subsettings.js";
+import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "./subsettings.js";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
-const state = { presets: [], saved: [], selected: null, brandbook: null, file: null, left: null, tracks: [], musicTouched: false, format: "9:16" };
+const state = { presets: [], saved: [], selected: null, brandbook: null, file: null, left: null, tracks: [], musicTouched: false, format: "9:16", ui: {}, me: null, baseStyle: "", cutCustom: false, prefsReady: false };
+let acc = null;
 const FORMATS = ["9:16", "4:5", "3:4", "1:1", "16:9"];
 
 const STATUS = {
@@ -63,58 +66,72 @@ function busyDone(text, ms = 1400) {
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
 // ---------- styles ----------
+function cardItems() {
+  return [
+    ...state.presets.map((p) => ({ key: `p:${p.id}`, title: `${p.emoji} ${p.title}`, desc: p.description, brandbook: p.brandbook })),
+    ...state.saved.map((s) => ({ key: `s:${s.id}`, title: `⭐ ${s.name}`, desc: "Мой набор", brandbook: s.brandbook })),
+  ];
+}
 function renderCards() {
   const box = $("presets");
   box.innerHTML = "";
-  const items = [
-    ...state.presets.map((p) => ({ key: `p:${p.id}`, title: `${p.emoji} ${p.title}`, desc: p.description, brandbook: p.brandbook })),
-    ...state.saved.map((s) => ({ key: `s:${s.id}`, title: `⭐ ${s.name}`, desc: "Мой стиль", brandbook: s.brandbook })),
-  ];
+  const items = cardItems();
   if (state.selected === "custom") items.push({ key: "custom", title: "✨ Свой стиль", desc: "Изменён вручную", brandbook: state.brandbook });
   for (const it of items) {
     const b = document.createElement("button");
+    b.type = "button";
     b.className = "card" + (state.selected === it.key ? " selected" : "");
     const t = document.createElement("div"); t.className = "t"; t.textContent = it.title;
     const d = document.createElement("div"); d.className = "d"; d.textContent = it.desc;
     b.append(t, d);
-    b.onclick = () => { state.selected = it.key; state.brandbook = clone(it.brandbook); renderCards(); fillTune(); fillEffects(state.brandbook); };
+    b.onclick = () => {
+      state.selected = it.key; state.brandbook = clone(it.brandbook);
+      if (it.key !== "custom") state.baseStyle = it.key;
+      renderCards(); fillTune(); fillEffects(state.brandbook);
+    };
     box.append(b);
   }
 }
 
+/** Words on screen, camera zoom and music volume live in the style itself. */
 function fillTune() {
   const b = state.brandbook;
   if (!b) return;
   $("t_words").value = String(b.subtitles.wordsOnScreen);
-  $("t_zoom").value = b.cuts.zoom.mode;
-  $("t_music").value = b.audio.music.trackId;
+  $("onZoom").checked = b.cuts.zoom.mode !== "none";
+  if (b.cuts.zoom.mode !== "none") $("t_zoom").value = b.cuts.zoom.mode;
   $("t_mvol").value = b.audio.music.levelLufs;
-  $("t_name").value = b.name;
-  $("t_json").value = JSON.stringify(b, null, 2);
+  $("t_name").value = state.selected?.startsWith("s:") ? b.name : "";
 }
 
 function markCustom() {
-  if (state.selected !== "custom") { state.selected = "custom"; renderCards(); }
-  $("t_json").value = JSON.stringify(state.brandbook, null, 2);
+  if (state.selected !== "custom") { state.selected = "custom"; renderCards(); sums(); }
+}
+
+/** Take those three from the page into the style; a change makes the style «свой». */
+function tuneFromPage(mark = true) {
+  const b = state.brandbook;
+  if (!b) return;
+  const words = Number($("t_words").value) || b.subtitles.wordsOnScreen;
+  const zoom = $("onZoom").checked ? $("t_zoom").value : "none";
+  const vol = Number($("t_mvol").value);
+  if (words === b.subtitles.wordsOnScreen && zoom === b.cuts.zoom.mode && vol === b.audio.music.levelLufs) return;
+  b.subtitles.wordsOnScreen = words; b.cuts.zoom.mode = zoom; b.audio.music.levelLufs = vol;
+  if (mark || state.selected !== "custom") markCustom();
 }
 
 function bindTune() {
-  const on = (id, fn, ev = "input") => $(id).addEventListener(ev, () => { fn($(id).value); markCustom(); });
-  on("t_words", (v) => (state.brandbook.subtitles.wordsOnScreen = Number(v)), "change");
-  on("t_zoom", (v) => (state.brandbook.cuts.zoom.mode = v), "change");
-  on("t_music", (v) => (state.brandbook.audio.music.trackId = v), "change");
-  on("t_mvol", (v) => (state.brandbook.audio.music.levelLufs = Number(v)));
-  $("jsonApply").onclick = () => {
-    try { state.brandbook = JSON.parse($("t_json").value); markCustom(); fillTune(); toast("Применено"); }
-    catch { toast("В JSON ошибка"); }
-  };
+  for (const id of ["t_words", "t_zoom", "onZoom", "t_mvol"]) $(id).addEventListener("change", () => tuneFromPage());
+  const toggle = (btn, box) => { $(btn).onclick = () => $(box).classList.toggle("open"); };
+  toggle("describeOpen", "describeBox");
+  toggle("saveOpen", "saveBox");
   $("saveStyle").onclick = async () => {
-    const name = $("t_name").value.trim() || "Мой стиль";
+    const name = $("t_name").value.trim() || "Мой набор";
     try {
-      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked, brollSource: $("brollSource").value }, speech: readSpeech(), motion: { ...readMotion(), brief: "" }, subtitles: { ...state.brandbook.subtitles, ...readSubs() }, cuts: { ...state.brandbook.cuts, ...readCuts() }, loop: $("loop").checked, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
+      const r = await api("/brandbooks", { method: "POST", body: JSON.stringify({ brandbook: { ...state.brandbook, name, look: readLook(), extras: readExtras(), speech: readSpeech(), motion: { ...readMotion(), brief: "" }, subtitles: { ...state.brandbook.subtitles, ...readSubs() }, cuts: { ...state.brandbook.cuts, ...readCuts() }, loop: $("loop").checked, audio: { ...state.brandbook.audio, cleanVoice: $("cleanVoice").checked } } }) });
       state.saved.unshift({ id: r.id, name, brandbook: r.brandbook });
-      state.selected = `s:${r.id}`; state.brandbook = r.brandbook;
-      renderCards(); toast("Стиль сохранён");
+      state.selected = `s:${r.id}`; state.baseStyle = state.selected; state.brandbook = r.brandbook;
+      renderCards(); sums(); $("saveBox").classList.remove("open"); toast("Набор сохранён");
     } catch (e) { toast(e.message); }
   };
   $("describeBtn").onclick = async () => {
@@ -124,7 +141,8 @@ function bindTune() {
     try {
       const r = await api("/brandbooks/generate", { method: "POST", body: JSON.stringify({ description: text }) });
       state.brandbook = r.brandbook; state.selected = "custom"; renderCards(); fillTune(); fillEffects(state.brandbook);
-      toast("Стиль готов. Можно поправить в тонких настройках.");
+      $("describeBox").classList.remove("open");
+      toast("Стиль готов. Эффекты в шагах ниже уже включены по описанию, любой можно поменять.");
     } catch (e) { toast(e.message); }
     finally { $("describeBtn").disabled = false; $("describeBtn").textContent = "Создать стиль"; }
   };
@@ -159,6 +177,9 @@ async function go() {
   if (typeof music === "string") return toast(music);
   $("go").disabled = true;
   $("download").classList.add("hidden");
+  savePrefs(false);
+  acc.start(); acc.show(0);
+  let ok = false;
   try {
     let projectId;
     if (state.reuse) {
@@ -177,19 +198,22 @@ async function go() {
       clearFile();
       $("vname").value = "";
     }
-    const body = { titleText: $("title").value, format: state.format, loop: $("loop").checked, rerender: Boolean(state.reuse), myMusic: music, cleanVoice: $("cleanVoice").checked,
-      look: readLook(), extras: { emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked, brollSource: $("brollSource").value },
+    const body = { titleText: $("titleOn").checked ? $("title").value : "", format: state.format, loop: $("loop").checked, rerender: Boolean(state.reuse), myMusic: music, cleanVoice: $("cleanVoice").checked,
+      look: readLook(), extras: readExtras(),
       speech: readSpeech(), motion: readMotion(), subtitles: readSubs(), cuts: readCuts(), textStyle: subStyle() };
     if (state.selected?.startsWith("p:")) body.presetId = state.selected.slice(2);
     else if (state.selected?.startsWith("s:")) body.brandbookId = state.selected.slice(2);
     else body.brandbook = state.brandbook;
     const { jobId } = await api(`/projects/${projectId}/render`, { method: "POST", body: JSON.stringify(body) });
     setProgress(0.55, STATUS.queued, "uploaded");
+    acc.show(1);
     await poll(jobId);
+    ok = true;
   } catch (e) {
     toast(e.message);
     setProgress(1, `😔 ${e.message}`, "error");
   } finally {
+    acc.end(ok);
     $("go").disabled = false;
     loadProjects();
     loadMe();
@@ -202,6 +226,10 @@ async function poll(jobId) {
     const j = await api(`/jobs/${jobId}`);
     const stage = j.status === "done" ? "done" : j.status === "queued" ? "uploaded" : "work";
     setProgress(steps[j.status] ?? 0.6, STATUS[j.status] || j.status, stage);
+    // Text, picture and sound are one stage on the server: the thread walks through them, then stays on the last step.
+    if (j.status === "rendering") acc.show(Math.min(Math.max(acc.at + 1, 2), 4));
+    else if (j.status === "uploading") acc.show(4);
+    else if (j.status === "done") acc.show(0, true);
     if (j.status === "done") {
       const a = $("download"); a.dataset.url = j.downloadUrl; a.classList.remove("hidden");
       $("status").textContent = "🎉 Готово! Ролик также отправлен вам в чат с ботом.";
@@ -229,39 +257,32 @@ function fillEffects(b) {
   $("emoji").checked = Boolean(b.extras?.emoji);
   $("sfx").checked = Boolean(b.extras?.sfx);
   $("broll").checked = Boolean(b.extras?.broll);
-  $("brollSource").value = b.extras?.brollSource || "pixabay";
   $("loop").checked = Boolean(b.loop);
   $("subsOn").checked = b.subtitles?.enabled !== false;
   syncSubFromStyle();
+  state.cutCustom = false;
   fillCuts(b.cuts || {});
   const m = b.motion || {};
   $("motion").checked = Boolean(m.enabled);
   $("mDensity").value = m.density || "mid";
-  if (m.palette) { $("mPrimary").value = m.palette.primary.toLowerCase(); $("mAccent").value = m.palette.accent.toLowerCase(); $("mBg").value = m.palette.background.toLowerCase(); }
   $("mBrief").value = m.brief || "";
-  syncPalettePick();
   $("translate").checked = Boolean(b.speech?.translate);
   $("speechLang").value = b.speech?.language || "ru";
   $("translateTo").value = b.speech?.translateTo || "auto";
-  $("voice").value = b.speech?.voice || "none";
-  syncVoice();
+  $("dub").checked = Boolean(b.speech?.voice && b.speech.voice !== "none");
   syncOpts();
 }
 
-/** Subtitles: on/off, where in the frame (baseline, 0 = top, 1 = bottom) and text size. */
+/** Subtitles: on/off; where they sit comes from «Настройки → Шрифты и субтитры» (the same in every branch). */
 function readSubs() {
-  return { enabled: $("subsOn").checked, positionY: Number($("subPos").value) };
+  const y = subStyle()?.positionY ?? state.brandbook?.subtitles?.positionY;
+  return { enabled: $("subsOn").checked, ...(typeof y === "number" ? { positionY: y } : {}) };
 }
 
-/** Where the text sits comes from the user's saved subtitle settings (the same in every scenario). */
 function syncSubFromStyle() {
-  const st = subStyle();
-  if (!st) return;
-  $("subPos").value = st.positionY;
-  $("trPlace").value = st.translation.place;
+  if (!subStyle()) return;
   $("subName").textContent = subStyleName();
   $("setFontsName").textContent = subStyleName();
-  syncSubPlace();
 }
 
 function openSubs(tab) {
@@ -270,13 +291,6 @@ function openSubs(tab) {
     return to !== "auto" ? to : from === "ru" ? "ar" : "ru";
   };
   openSubSettings({ tab, translationLang: trLang });
-}
-
-/** The place list shows the ready place that matches the slider, or "Своё место". */
-function syncSubPlace() {
-  const v = Number($("subPos").value);
-  const hit = [...$("subPlace").options].find((o) => o.value !== "custom" && Math.abs(Number(o.value) - v) < 0.005);
-  $("subPlace").value = hit ? hit.value : "custom";
 }
 
 /** Ready levels of pause cutting: shortest pause that is cut and silence kept next to the words. */
@@ -297,12 +311,13 @@ function readCuts() {
     keepPaddingMs: ms("cutPad", 0, 500, 80), silenceThresholdDb: Number($("cutDb").value) };
 }
 
-/** The level list shows the ready level that matches the numbers, or "Своё". */
+/** The level list shows the ready level that matches the numbers, or «Своё» (also when the user asked for the numbers). */
 function syncCutLevel() {
   const c = readCuts();
-  const hit = Object.entries(CUT_LEVELS).find(([, l]) => l.minPauseMs === c.minPauseMs && l.keepPaddingMs === c.keepPaddingMs);
-  $("cutLevel").value = hit ? hit[0] : "custom";
+  const hit = c.method === "words" && Object.entries(CUT_LEVELS).find(([, l]) => l.minPauseMs === c.minPauseMs && l.keepPaddingMs === c.keepPaddingMs);
+  $("cutLevel").value = hit && !state.cutCustom ? hit[0] : "custom";
   $("cutDbBox").classList.toggle("hidden", $("cutMethod").value !== "volume");
+  syncReveals($("vCreate"));
 }
 
 function readLook() {
@@ -316,80 +331,140 @@ function readLook() {
   };
 }
 
-/** Ready palettes for motion graphics (same as on the server). */
-const PALETTES = [
-  { id: "violet", title: "Фиолетовая", p: { primary: "#6C4DFF", accent: "#FFD23F", background: "#101018", text: "#FFFFFF" } },
-  { id: "blue", title: "Синяя деловая", p: { primary: "#1E5BFF", accent: "#4FC3F7", background: "#0B1530", text: "#FFFFFF" } },
-  { id: "red", title: "Красная", p: { primary: "#E53935", accent: "#FFE600", background: "#140808", text: "#FFFFFF" } },
-  { id: "green", title: "Зелёная", p: { primary: "#00A86B", accent: "#C6FF00", background: "#06140E", text: "#FFFFFF" } },
-  { id: "light", title: "Светлая", p: { primary: "#111111", accent: "#FF6B00", background: "#F5F3EE", text: "#111111" } },
-];
-
-/** Text is dark on a light background and white otherwise. */
-function textOn(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150 ? "#111111" : "#FFFFFF";
+/** Colours of motion graphics come from «Настройки → Моушн-дизайн»; a rebuilt video keeps its own until they are changed there. */
+function motionPalette() {
+  return state.ui.motionPalette || state.brandbook?.motion?.palette || PALETTES[0].p;
 }
-
 function readMotion() {
-  const background = $("mBg").value.toUpperCase();
+  const p = motionPalette();
+  const background = p.background.toUpperCase();
   return {
     enabled: $("motion").checked, density: $("mDensity").value, brief: $("mBrief").value.trim().slice(0, 2000),
-    palette: { primary: $("mPrimary").value.toUpperCase(), accent: $("mAccent").value.toUpperCase(), background, text: textOn(background) },
+    palette: { primary: p.primary.toUpperCase(), accent: p.accent.toUpperCase(), background, text: textOn(background) },
   };
-}
-
-function syncPalettePick() {
-  const cur = readMotion().palette;
-  const hit = PALETTES.find((x) => x.p.primary === cur.primary && x.p.accent === cur.accent && x.p.background === cur.background);
-  $("mPalette").value = hit ? hit.id : "";
 }
 
 /** Speech language matters even without translation: Arabic speech needs "ar" or "auto" to be recognised. */
 function readSpeech() {
-  return { language: $("speechLang").value, translate: $("translate").checked, translateTo: $("translateTo").value, voice: $("voice").value };
+  return { language: $("speechLang").value, translate: $("translate").checked, translateTo: $("translateTo").value,
+    voice: $("dub").checked && state.me?.voices ? state.ui.dubVoice || "onyx" : "none" };
 }
+const stockSource = () => state.ui.stockSource || "pixabay";
+const readExtras = () => ({ emoji: $("emoji").checked, sfx: $("sfx").checked, broll: $("broll").checked, brollSource: stockSource() });
 
-function syncVoice() {
-  $("voiceHint").classList.toggle("hidden", $("voice").value === "none");
-}
-
-/** A switch that is on shows its settings; off hides them. */
+/** A switch that is on shows its settings; off folds them. The folded steps say what is chosen. */
 function syncOpts() {
-  for (const o of document.querySelectorAll(".opts[data-for]")) o.classList.toggle("hidden", !$(o.dataset.for).checked);
-  $("trPlaceBox").classList.toggle("hidden", !$("translate").checked);
+  syncReveals($("vCreate"));
   $("bgColorBox").classList.toggle("hidden", $("background").value !== "color");
+  sums();
+}
+
+// ---------- the steps: summaries, «Что будет сделано», the thread while the reel is made ----------
+const BUILD = {
+  file: { run: "Загружаю видео…", fin: "Видео загружено" },
+  text: { run: "Распознаю речь, ставлю субтитры…", fin: "Текст готов" },
+  pic: { run: "Свет, цвет, эффекты…", fin: "Картинка готова" },
+  sound: { run: "Свожу звук…", fin: "Звук готов" },
+  reel: { run: "Собираю ролик…", fin: "Готово" },
+};
+const on = (id) => $(id).checked;
+function sums() {
+  if (!acc || acc.building) return;
+  const text = [on("subsOn") && "субтитры", on("translate") && (on("dub") && state.me?.voices ? "перевод с озвучкой" : "перевод"), on("titleOn") && $("title").value.trim() && "заголовок", on("emoji") && "эмодзи"];
+  const pic = [on("face") && "лицо", on("autoLight") && "свет", on("onColor") && "цвет", on("onBg") && "фон", on("onZoom") && "наезды", on("onTrans") && "переходы",
+    on("broll") && !$("brollFx").classList.contains("hidden") && "вставки", on("motion") && "моушн"];
+  const sound = [on("cutOn") && "без пауз", on("cleanVoice") && "чистый голос", on("useMusic") && $("myTrack").value && "музыка", on("sfx") && "звуки"];
+  const card = $("presets").querySelector(".card.selected .t");
+  $("sumFile").textContent = state.reuse ? `Пересборка «${state.reuse.title}»` : state.file ? state.file.name : "Файл не выбран";
+  $("sumStyle").textContent = card ? card.textContent.replace(/^\S+\s/, "") : "…";
+  $("sumText").textContent = sumLine(text, "Без текста");
+  $("sumPic").textContent = sumLine(pic, "Как снято");
+  $("sumSound").textContent = sumLine(sound, "Как записано");
+  $("sumReel").textContent = sumLine([state.format, on("loop") && "по кругу", state.logo?.has && state.logo.enabled && "логотип"]);
+  const all = [...text, ...pic, ...sound, on("loop") && "повтор по кругу"].filter(Boolean);
+  $("vSummary").replaceChildren(...(all.length ? all : ["только склейка"]).map((t) => { const s = document.createElement("span"); s.textContent = t; return s; }));
+  $("motionName").textContent = paletteName(state.ui.motionPalette || (state.reuse ? state.brandbook?.motion?.palette : null));
+  $("dubName").textContent = `${dubName(state.ui.dubVoice)} · меняется в «Настройки → Голос перевода»`;
+}
+
+// ---------- the page remembers the choice (users.ui_prefs), like «Коран → Reels» ----------
+const PREF_CHECKS = ["subsOn", "translate", "dub", "emoji", "face", "autoLight", "onColor", "onBg", "onZoom", "onTrans", "broll", "motion", "cutOn", "cleanVoice", "useMusic", "sfx", "loop"];
+const PREF_VALUES = ["speechLang", "translateTo", "t_words", "lookColor", "background", "bgColor", "t_zoom", "transitions", "mDensity", "cutMin", "cutPad", "cutMethod", "cutDb", "t_mvol", "myTrack"];
+function collectPrefs() {
+  const p = { style: state.baseStyle || "", format: state.format, cutCustom: Boolean(state.cutCustom) };
+  for (const id of PREF_CHECKS) p[id] = $(id).checked;
+  for (const id of PREF_VALUES) p[id] = $(id).value;
+  return p;
+}
+/** Put the saved choice back: the style first (it sets its effects), then every control the user changed. */
+function applyPrefs() {
+  const p = state.ui.video;
+  if (!p || !state.presets.length) return;
+  const base = cardItems().find((it) => it.key === p.style);
+  if (base) { state.selected = base.key; state.baseStyle = base.key; state.brandbook = clone(base.brandbook); renderCards(); fillTune(); fillEffects(state.brandbook); }
+  for (const id of PREF_CHECKS) if (typeof p[id] === "boolean") $(id).checked = p[id];
+  for (const id of PREF_VALUES) if (typeof p[id] === "string" && p[id] !== "" && id !== "myTrack") $(id).value = p[id];
+  if (typeof p.useMusic === "boolean") state.musicTouched = true;
+  if (typeof p.myTrack === "string" && trackById(p.myTrack)) renderTracks(p.myTrack);
+  state.cutCustom = Boolean(p.cutCustom);
+  syncCutLevel();
+  if (typeof p.format === "string") pickFormat(p.format);
+  tuneFromPage(false);
+  syncOpts();
+}
+let saveTimer = null;
+function savePrefsSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(() => savePrefs(false), 1200); }
+function savePrefs(leaving) {
+  clearTimeout(saveTimer);
+  // A rebuild shows the settings of that video: they are not the user's usual choice.
+  if (!state.prefsReady || state.reuse || nav.view !== "vCreate") return;
+  const video = collectPrefs();
+  const body = JSON.stringify({ video });
+  if (body === state.savedPrefs) return;
+  state.savedPrefs = body; state.ui.video = video;
+  fetch("/api/ui-prefs", { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } })
+    .catch(() => { state.savedPrefs = null; });
+}
+/** Settings kept in «⚙ Настройки»: stock source, voice of the translation, colours of motion graphics. */
+async function saveUi(patch) {
+  const r = await api("/ui-prefs", { method: "PUT", body: JSON.stringify(patch) });
+  state.ui = { ...r, video: state.ui.video };
+  return state.ui;
+}
+function showUiNames() {
+  $("setStockName").textContent = state.me?.stockSources?.pixabay && state.me?.stockSources?.pexels ? stockName(state.ui.stockSource) : state.me?.broll ? "Подключён один сток" : "Не подключены";
+  $("setDubName").textContent = dubName(state.ui.dubVoice);
+  $("setMotionName").textContent = `Цвета графики: ${paletteName(state.ui.motionPalette).toLowerCase()}`;
+  sums();
+}
+function openPref(kind) {
+  openPrefSheet(kind, { prefs: state.ui, save: saveUi, stockSources: state.me?.stockSources, toast, onChange: showUiNames, onClose: () => { showUiNames(); syncBack(); } });
 }
 
 function bindEffects() {
-  for (const x of PALETTES) { const o = document.createElement("option"); o.value = x.id; o.textContent = x.title; $("mPalette").append(o); }
-  $("mPalette").onchange = () => {
-    const x = PALETTES.find((p) => p.id === $("mPalette").value);
-    if (x) { $("mPrimary").value = x.p.primary.toLowerCase(); $("mAccent").value = x.p.accent.toLowerCase(); $("mBg").value = x.p.background.toLowerCase(); }
-  };
-  for (const id of ["mPrimary", "mAccent", "mBg"]) $(id).addEventListener("input", syncPalettePick);
-  syncPalettePick();
-  for (const id of ["motion", "translate", "face", "onBg", "onColor", "autoLight", "onTrans", "cleanVoice", "useMusic"]) $(id).addEventListener("change", syncOpts);
-  $("background").onchange = syncOpts;
-  $("voice").onchange = syncVoice;
-  $("cutOn").addEventListener("change", syncOpts);
-  $("subsOn").addEventListener("change", syncOpts);
-  $("subPlace").onchange = () => { if ($("subPlace").value !== "custom") { $("subPos").value = $("subPlace").value; setSubStyle({ positionY: Number($("subPos").value) }); } };
-  $("subPos").addEventListener("input", () => { syncSubPlace(); setSubStyle({ positionY: Number($("subPos").value) }); });
-  $("trPlace").innerHTML = TR_PLACES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
-  $("trPlace").onchange = () => setSubStyle({ translation: { place: $("trPlace").value } });
+  for (const id of [...PREF_CHECKS, "titleOn"]) $(id).addEventListener("change", syncOpts);
+  for (const id of ["background", "lookColor", "transitions", "translateTo", "speechLang", "mDensity", "myTrack"]) $(id).addEventListener("change", syncOpts);
+  $("title").addEventListener("input", sums);
   $("subLink").onclick = () => openSubs("fonts");
   $("subGear").onclick = () => showView("vLibrary");
   $("setFonts").onclick = () => openSubs("fonts");
   $("setVoice").onclick = openVoice;
   $("setLogo").onclick = openLogo;
   $("logoLink").onclick = openLogo;
-  $("setMotion").onclick = () => toast("Стили моушн-дизайна появятся здесь следующим шагом.");
+  $("setMotion").onclick = () => openPref("motion");
+  $("motionLink").onclick = () => openPref("motion");
+  $("setStock").onclick = () => openPref("stock");
+  $("setDub").onclick = () => (state.me?.voices ? openPref("dub") : toast("Озвучка перевода пока не подключена."));
   $("cutLevel").onchange = () => {
     const l = CUT_LEVELS[$("cutLevel").value];
-    if (l) { $("cutMin").value = (l.minPauseMs / 1000).toFixed(2); $("cutPad").value = (l.keepPaddingMs / 1000).toFixed(2); }
+    state.cutCustom = !l;
+    if (l) { $("cutMin").value = (l.minPauseMs / 1000).toFixed(2); $("cutPad").value = (l.keepPaddingMs / 1000).toFixed(2); $("cutMethod").value = "words"; }
+    syncCutLevel();
   };
   for (const id of ["cutMin", "cutPad", "cutMethod"]) $(id).addEventListener("change", syncCutLevel);
+  // Every change on the page is remembered for the next time.
+  for (const ev of ["change", "click"]) $("vCreate").addEventListener(ev, savePrefsSoon);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") savePrefs(true); });
 }
 
 // ---------- my music (collection) ----------
@@ -397,7 +472,7 @@ function bindEffects() {
 function musicChoice() {
   if (!$("useMusic").checked) return null;
   const trackId = $("myTrack").value;
-  if (!trackId) return "Загрузите трек или выключите «Фоновая музыка»";
+  if (!trackId) return "Загрузите трек или выключите «Музыка» в шаге «Звук»";
   const startSec = Math.max(0, Number($("mStart").value) || 0);
   const endSec = Math.max(0, Number($("mEnd").value) || 0);
   if (startSec > 1200 || endSec > 1200) return "Отрезок музыки должен быть в первых 20 минутах трека";
@@ -439,9 +514,10 @@ function showTrack(segment) {
 
 async function loadTracks() {
   try { const t = await api("/music"); state.tracks = Array.isArray(t) ? t : []; } catch { state.tracks = []; }
-  renderTracks();
+  renderTracks(state.ui.video?.myTrack);
   // Music is on by default when the user has tracks (a rebuild sets it from its video instead).
-  if (!state.musicTouched && !state.reuse) { $("useMusic").checked = state.tracks.length > 0; syncOpts(); }
+  if (!state.musicTouched && !state.reuse) $("useMusic").checked = state.tracks.length > 0;
+  syncOpts();
 }
 
 /** Length of an audio file, read by the browser (0 if it can't tell). */
@@ -464,7 +540,7 @@ async function uploadTrack(file) {
     const name = file.name.replace(/\.[^.]+$/, "");
     const t = await api(`/music/${start.id}/done`, { method: "POST", body: JSON.stringify({ name, durationSec }) });
     state.tracks = [t, ...state.tracks.filter((x) => x.id !== t.id)];
-    renderTracks(t.id);
+    renderTracks(t.id); sums();
     busyDone("✅ Трек сохранён в подборку");
   } catch (e) { hideBusy(); toast(e.message); }
 }
@@ -507,6 +583,7 @@ function fillMusic(m) {
 async function loadMe() {
   try {
     const me = await api("/me");
+    state.me = me;
     state.left = me.quota.unlimited ? Infinity : me.quota.total;
     state.isAdmin = Boolean(me.isAdmin);
     state.textReels = Boolean(me.textReels);
@@ -518,12 +595,12 @@ async function loadMe() {
     $("quranBadge").hidden = !!me.quran; // метку «Проба» владелец попросил убрать; «Скоро» видят те, кому ветка ещё закрыта
     if (!me.textReels) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
     $("brollFx").classList.toggle("hidden", !me.broll);
-    // Both stock keys set: the user can compare Pixabay and Pexels. With one key that one is used.
-    $("brollSourceBox").classList.toggle("hidden", !(me.stockSources?.pixabay && me.stockSources?.pexels));
-    $("voiceBox").classList.toggle("hidden", !me.voices);
-    if (!me.voices) { $("voice").value = "none"; syncVoice(); }
+    // The stock source (Pixabay, Pexels or both) is chosen once in «Настройки → Стоки».
+    $("dubBox").classList.toggle("hidden", !me.voices);
+    $("setDub").classList.toggle("soon", !me.voices);
+    showUiNames();
     $("quota").textContent = me.quota.unlimited ? "Роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;
-    $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "🎬 Собрать ролик";
+    $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "Собрать ролик";
     $("go").classList.toggle("muted-btn", state.left === 0);
   } catch (e) { $("quota").textContent = e.message; }
 }
@@ -562,16 +639,18 @@ function syncBack() {
 
 /** Telegram's "back" arrow and the "← Назад" buttons: the text editor first, then the previous screen. */
 function onBack() {
-  if (logoSettingsOpen()) return; // the logo sheet closes itself
+  if (logoSettingsOpen() || prefSheetOpen()) return; // these sheets close themselves
   if (!$("texts").classList.contains("hidden")) return backFromTexts();
   if (TABS.includes(nav.view)) return;
   showView(nav.stack.pop() || nav.tab, { push: false });
 }
 
 /** The video form, opened from a tile (fresh) or from a project (with that video's settings). */
-function openCreate(title = "🎬 Видео → Reels") {
+function openCreate(title = "Видео → Reels") {
   $("createTitle").textContent = title;
   loadLogo();
+  acc.clear();
+  acc.open(acc.steps()[0], true);
   showView("vCreate");
 }
 
@@ -586,16 +665,9 @@ function bindViews() {
 
 function openTile(go) {
   if (go === "video") {
-    if (state.reuse) clearFile();
-    $("translate").checked = false; syncOpts();
+    // After a rebuild the page goes back to the user's usual choice.
+    if (state.reuse) { clearFile(); applyPrefs(); }
     return openCreate();
-  }
-  if (go === "translate") {
-    if (state.reuse) clearFile();
-    $("translate").checked = true; syncOpts();
-    openCreate("🌐 Перевод видео");
-    setTimeout(() => $("translate").closest(".fx")?.scrollIntoView({ behavior: "smooth", block: "center" }), 200);
-    return toast("Загрузите видео и выберите язык перевода в «Субтитры с переводом». Озвучку перевода можно включить там же.");
   }
   if (go === "text" && state.textReels) return void (location.href = "/app/text/");
   if (go === "quran" && state.quran) return void (location.href = "/app/quran/");
@@ -943,6 +1015,7 @@ async function openVoice() {
 function showLogoName(info) {
   if (info) state.logo = info;
   for (const e of document.querySelectorAll(".logoName")) e.textContent = logoSummary(state.logo);
+  sums();
 }
 function loadLogo() { api("/logo").then(showLogoName).catch(() => {}); }
 function openLogo() {
@@ -951,6 +1024,7 @@ function openLogo() {
 
 function renderLibrary() {
   loadLogo();
+  showUiNames();
   if (state.textReels) voiceCfg().then(showVoiceName).catch(() => {});
   const ul = $("libList"); ul.innerHTML = "";
   $("libCount").textContent = state.tracks.length ? `${state.tracks.length} из 30` : "";
@@ -992,10 +1066,13 @@ async function startRebuild(j) {
       pickFormat(d.brandbook.format || "9:16");
       fillMusic(d.brandbook.audio?.music);
       $("title").value = d.brandbook.overlay?.titleCard?.text || "";
+      $("titleOn").checked = Boolean($("title").value);
+      syncOpts();
     }
     $("fileLabel").textContent = `♻️ Пересобрать «${state.reuse.title}» без загрузки. Нажмите, чтобы выбрать другое видео`;
     $("vname").closest("label").classList.add("hidden");
     openCreate(`♻️ ${state.reuse.title}`);
+    sums();
     busyDone("✅ Настройки загружены. Поменяйте что нужно и нажмите «Собрать ролик», видео загружать не нужно.", 2200);
   } catch (e) { hideBusy(); toast(e.message); }
 }
@@ -1118,7 +1195,7 @@ function pickFormat(f) {
   if (!FORMATS.includes(f)) f = "9:16";
   state.format = f;
   for (const b of document.querySelectorAll("#formats button")) b.classList.toggle("selected", b.dataset.f === f);
-  try { localStorage.setItem("format", f); } catch {}
+  sums();
 }
 
 // Results open outside the Mini App (in the browser), so a playing video never keeps sounding behind the app.
@@ -1132,16 +1209,16 @@ function clearFile() {
   $("vname").closest("label").classList.remove("hidden");
   $("file").value = "";
   $("fileLabel").textContent = "📁 Выбрать видео";
+  sums();
 }
 
 async function init() {
   $("download").onclick = (e) => { e.preventDefault(); if (e.currentTarget.dataset.url) openOutside(e.currentTarget.dataset.url); };
   $("file").onclick = () => { $("file").value = ""; };
-  let savedFormat = "9:16";
-  try { savedFormat = localStorage.getItem("format") || "9:16"; } catch {}
-  pickFormat(savedFormat);
+  acc = mountAccordion($("vAcc"), { build: BUILD, onClear: sums, haptic: () => tg?.HapticFeedback?.selectionChanged?.() });
+  pickFormat("9:16");
   for (const b of document.querySelectorAll("#formats button")) b.onclick = () => pickFormat(b.dataset.f);
-  $("file").onchange = () => { state.file = $("file").files[0] || null; if (state.file) { state.reuse = null; $("vname").closest("label").classList.remove("hidden"); } $("fileLabel").textContent = state.file ? `🎞 ${state.file.name} (${(state.file.size / 1048576).toFixed(1)} МБ)` : "📁 Выбрать видео"; };
+  $("file").onchange = () => { state.file = $("file").files[0] || null; if (state.file) { state.reuse = null; $("vname").closest("label").classList.remove("hidden"); } $("fileLabel").textContent = state.file ? `🎞 ${state.file.name} (${(state.file.size / 1048576).toFixed(1)} МБ)` : "📁 Выбрать видео"; sums(); };
   $("go").onclick = go;
   bindTune();
   bindMusic();
@@ -1151,11 +1228,17 @@ async function init() {
   bindLibrary();
   api("/track", { method: "POST", body: JSON.stringify({ step: "open_app" }) }).catch(() => {});
   try {
-    [state.presets, state.saved] = await Promise.all([api("/presets"), api("/brandbooks")]);
-    state.selected = `p:${state.presets[0].id}`;
+    let ui;
+    [state.presets, state.saved, ui] = await Promise.all([api("/presets"), api("/brandbooks"), api("/ui-prefs").catch(() => ({}))]);
+    state.ui = ui && typeof ui === "object" ? ui : {};
+    state.selected = `p:${state.presets[0].id}`; state.baseStyle = state.selected;
     state.brandbook = clone(state.presets[0].brandbook);
     renderCards(); fillTune(); fillEffects(state.brandbook);
+    applyPrefs();
+    state.savedPrefs = JSON.stringify({ video: collectPrefs() });
+    state.prefsReady = true;
   } catch (e) { toast(e.message); }
+  showUiNames();
   loadMe();
   loadProjects();
   loadTracks();

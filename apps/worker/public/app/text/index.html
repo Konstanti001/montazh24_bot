@@ -3,169 +3,176 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>Текст в Reels</title>
+  <title>Текст или аудио → Reels</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="./text.css" />
+  <link rel="stylesheet" href="../acc.css" />
 </head>
 <body>
   <main>
-    <header class="thead">
-      <a href="/app/" class="back">← Монтаж видео</a>
-      <h1>🎙 Текст в Reels <small class="beta">проба</small></h1>
-      <p class="muted">Озвучка текста и готовый ролик, или только MP3. Сейчас раздел видите только вы как администратор.</p>
+    <header class="btop">
+      <a href="/app/" class="bback" aria-label="На главную">‹</a>
+      <div class="btt"><div class="btitle">Текст или аудио → Reels</div><div class="bsub">Настроили один раз, дальше только вставляете текст.</div></div>
     </header>
 
-    <!-- 1. Текст -->
-    <section>
-      <h2>1. Текст</h2>
-      <label>Язык текста
-        <select id="lang"><option value="ru">Русский</option><option value="ar">Арабский</option><option value="en">Английский</option></select>
-      </label>
-      <label class="check"><input id="arabicApart" type="checkbox" checked /> Арабские вставки (аяты, хадисы) читать по-арабски</label>
-      <button type="button" id="subLink" class="subset-link"><span>⚙️ Шрифты и вид субтитров<small id="subName">YouTube</small></span><span>›</span></button>
-      <label>Исходный текст
-        <textarea id="src" rows="7" class="plain" placeholder="Вставьте хадис, аят с переводом, тафсир или свой текст"></textarea>
-      </label>
-      <div class="seg" id="modeSeg">
-        <button type="button" data-v="asis" class="on">📜 Читать как есть</button>
-        <button type="button" data-v="shorten">✂️ Сократить по заданию</button>
-      </div>
-      <p id="asisHint" class="muted">Текст будет прочитан слово в слово, без изменений.</p>
-      <div id="shortenBox" class="hidden">
-        <label>Задание для ИИ
-          <textarea id="task" rows="3" class="plain" placeholder="Например: возьми только языковое значение слова «такуа» / только историю из тафсира / разбор словосочетания"></textarea>
-        </label>
-        <p class="muted">ИИ выберет нужное под длину ролика. Цитаты Корана и хадисов он не пересказывает: оставляет дословно или убирает. Результат появится ниже, его можно поправить до озвучки.</p>
-        <button id="prepare" class="secondary" type="button">✨ Подготовить текст</button>
-      </div>
-      <label id="finalBox" class="hidden">Текст для озвучки <small class="muted">(можно править)</small>
-        <textarea id="final" rows="7" class="plain"></textarea>
-      </label>
-      <div id="est" class="muted"></div>
-    </section>
-
-    <!-- 2. Что делаем -->
-    <section>
-      <h2>2. Что получить</h2>
-      <div class="seg" id="outSeg">
-        <button type="button" data-v="reel" class="on">🎬 Reels (видео)</button>
-        <button type="button" data-v="mp3">🎧 Только MP3</button>
-      </div>
-      <div id="lenBox">
-        <div class="flabel">Длина Reels</div>
-        <div class="chips" id="lens"></div>
-        <p class="muted">Длина нужна, чтобы ИИ сократил текст под неё, и чтобы предупредить, если текст «как есть» не помещается. 💎 — в будущем платно.</p>
-      </div>
-      <p id="mp3Hint" class="muted hidden">MP3 может быть длинным: до 10 минут бесплатно, длиннее 💎 в будущем платно. Фоновая музыка смешивается с голосом и затихает, пока звучат слова.</p>
-    </section>
-
-    <!-- 3. Голос: set once in «Настройки → Голос»; here only the chosen voice and a way to change it -->
-    <section>
-      <h2>3. Голос</h2>
-      <button type="button" class="setitem" id="voiceCard"><span class="si-ic">🎙</span><span class="si-t"><b id="voiceName">Загружаю…</b><small id="voiceInfo"></small></span><span class="si-go">›</span></button>
-      <p class="muted" id="voiceHint">Настраивается один раз в «Настройки → Голос». Нажмите, чтобы поменять.</p>
-    </section>
-
-    <!-- 4. Видеоряд -->
-    <section id="visualSec">
-      <h2>4. Видеоряд</h2>
-      <div class="fx">
-        <label class="fxhead"><span>📷 Свои фото и видео</span><input id="ownMedia" type="checkbox" class="switch" checked /></label>
-        <div class="opts" data-for="ownMedia">
-          <label class="file small">
-            <input id="mediaFiles" type="file" accept="image/*,video/*" multiple />
-            <span>➕ Добавить фото и видео (до 40)</span>
-          </label>
-          <div id="mediaList" class="thumbs"></div>
-          <label class="check"><input id="shuffle" type="checkbox" /> Перемешать порядок</label>
-        </div>
-      </div>
-      <div class="fx" id="stockFx">
-        <label class="fxhead"><span>🏞 Стоковые кадры</span><input id="stock" type="checkbox" class="switch" /></label>
-        <div class="opts hidden" data-for="stock">
-          <label id="stockSourceBox" class="hidden">Откуда брать кадры
-            <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
-          </label>
-          <div class="chips" id="themes"></div>
-          <label>Свой запрос <small class="muted">(лучше по-английски)</small> <input id="query" type="text" maxlength="80" placeholder="Например: kaaba, old library, sunrise" /></label>
-          <label class="check"><input id="noPeople" type="checkbox" checked /> Без людей и лиц</label>
-          <p class="muted">Стоки добавляются к вашим фото, если своих не хватает на весь ролик.</p>
-        </div>
-      </div>
-      <label>Движение фото
-        <select id="motion"></select>
-      </label>
-      <label>Переходы между кадрами
-        <select id="transition"></select>
-      </label>
-      <label>Смена кадра каждые: <b id="shotV">4</b> с
-        <input id="shot" type="range" min="2" max="8" step="0.5" value="4" />
-      </label>
-      <div class="flabel">Формат кадра</div>
-      <div id="formats" class="formats">
-        <button type="button" data-f="9:16"><i style="width:14px;height:25px"></i><b>9:16</b><span>Reels</span></button>
-        <button type="button" data-f="4:5"><i style="width:18px;height:23px"></i><b>4:5</b><span>Лента</span></button>
-        <button type="button" data-f="1:1"><i style="width:22px;height:22px"></i><b>1:1</b><span>Квадрат</span></button>
-        <button type="button" data-f="16:9"><i style="width:30px;height:17px"></i><b>16:9</b><span>YouTube</span></button>
-      </div>
-    </section>
-
-    <!-- 5. Оформление -->
-    <section id="looksSec">
-      <h2>5. Оформление</h2>
-      <label>Стиль субтитров
-        <select id="preset"></select>
-      </label>
-      <div class="fx">
-        <label class="fxhead"><span>💬 Субтитры по словам</span><input id="subsOn" type="checkbox" class="switch" checked /></label>
-        <div class="opts" data-for="subsOn">
-          <label>Где субтитры
-            <select id="subPlace"><option value="0.22">Вверху</option><option value="0.5">По центру</option><option value="0.72" selected>Ниже центра</option><option value="0.86">Внизу</option></select>
-          </label>
-          <button type="button" id="subLink2" class="subset-link"><span>⚙️ Шрифты и вид субтитров<small id="subName2">YouTube</small></span><span>›</span></button>
-          <label class="hidden">Стиль субтитров <select id="subMy"></select></label>
-        </div>
-      </div>
-      <label>Цвет картинки
-        <select id="color"><option value="none">Как есть</option><option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema">Кино</option><option value="vivid">Яркий</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option></select>
-      </label>
-      <label>Заголовок в начале (необязательно) <input id="titleText" type="text" maxlength="80" /></label>
-      <label class="check"><input id="motionOn" type="checkbox" /> 📊 Моушн-графика по смыслу текста</label>
-      <label class="check"><input id="emojiOn" type="checkbox" /> 😀 Эмодзи к ключевым словам</label>
-      <button type="button" id="logoLink" class="subset-link"><span>🖼 Мой логотип<small id="logoName">…</small></span><span>›</span></button>
-    </section>
-
-    <!-- 6. Музыка -->
-    <section>
-      <h2><span id="musicNum">6</span>. Фоновая музыка</h2>
-      <div class="fx">
-        <label class="fxhead"><span>🎵 Своя музыка</span><input id="musicOn" type="checkbox" class="switch" checked /></label>
-        <div class="opts" data-for="musicOn">
-          <label>Трек из моей подборки
-            <select id="track"></select>
-          </label>
-          <div id="musicName" class="muted"></div>
-          <audio id="trackPlayer" class="hidden" controls preload="none"></audio>
-          <label class="file small">
-            <input id="musicFile" type="file" />
-            <span id="musicLabel">➕ Добавить трек в подборку (MP3, M4A, WAV)</span>
-          </label>
-          <div class="row">
-            <label>Начало, сек <input id="mStart" type="number" min="0" max="1200" step="0.5" value="0" /></label>
-            <label>Конец, сек <input id="mEnd" type="number" min="0" max="1200" step="0.5" value="0" /></label>
+    <!-- Шаги сложены гармошкой, как в ветке Коран: на сложенном шаге видно, что в нём выбрано.
+         Нить слева во время сборки заполняется сверху вниз. Выбор на странице запоминается (ui_prefs). -->
+    <div class="acc" id="acc">
+      <section class="step open" data-step="src">
+        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="true"><span class="n"></span><span class="ht"><b>Текст и голос</b><span class="sum" id="sumSrc"></span></span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-b"><div><div class="acc-in">
+          <div class="seg" id="srcSeg">
+            <button type="button" data-v="text" class="on">📝 Текст</button>
+            <button type="button" data-v="audio" class="soon">🎧 Своё аудио · скоро</button>
           </div>
-          <label>Громкость музыки <input id="mVol" type="range" min="-36" max="-16" value="-24" /></label>
-          <p class="muted">Все загруженные треки сохраняются в «Моя музыка» и доступны во всём боте. Начало и конец запоминаются для каждого трека.</p>
-        </div>
-      </div>
-    </section>
+          <label>Текст
+            <textarea id="src" rows="7" class="plain" placeholder="Вставьте хадис, аят с переводом, тафсир или свой текст"></textarea>
+          </label>
+          <div class="seg" id="modeSeg" style="margin-top:10px">
+            <button type="button" data-v="asis" class="on">📜 Читать как есть</button>
+            <button type="button" data-v="shorten">✂️ Сократить по заданию</button>
+          </div>
+          <p id="asisHint" class="muted hidden"></p>
+          <div id="shortenBox" class="hidden">
+            <label>Задание для ИИ
+              <textarea id="task" rows="3" class="plain" placeholder="Например: возьми только языковое значение слова «такуа» / только историю из тафсира"></textarea>
+            </label>
+            <p class="muted">Цитаты Корана и хадисов ИИ не пересказывает: оставляет дословно или убирает. Результат можно поправить до озвучки.</p>
+            <button id="prepare" class="secondary" type="button">✨ Подготовить текст</button>
+          </div>
+          <label id="finalBox" class="hidden">Текст для озвучки, можно править
+            <textarea id="final" rows="7" class="plain"></textarea>
+          </label>
+          <div id="est" class="muted"></div>
+          <div class="row2">
+            <label>Язык текста
+              <select id="lang"><option value="ru">Русский</option><option value="ar">Арабский</option><option value="en">Английский</option></select>
+            </label>
+            <div></div>
+          </div>
+          <label class="q sm hidden" id="arabicBox"><span class="qt"><b>Арабские вставки читать по-арабски</b><small>Аяты и хадисы внутри текста</small></span><input id="arabicApart" type="checkbox" class="switch" checked /></label>
+          <button type="button" class="subset-link" id="voiceCard"><span>🎙 <span id="voiceName">Загружаю…</span><small id="voiceInfo"></small></span><span>›</span></button>
+        </div></div></div>
+      </section>
 
-    <section>
-      <label>Название <small class="muted">(видно только вам)</small> <input id="name" type="text" maxlength="60" placeholder="Например: Хадис о знании" /></label>
-      <button id="saveDraft" class="secondary" type="button">💾 Сохранить черновик</button>
+      <section class="step" id="visualSec" data-step="shots">
+        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Кадры</b><span class="sum" id="sumShots"></span></span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-b"><div><div class="acc-in">
+          <label class="q"><span class="qt"><b>📷 Мои фото и видео</b><small>Загрузка с телефона, до 40 штук</small></span><input id="ownMedia" type="checkbox" class="switch" checked /></label>
+          <div class="reveal" data-for="ownMedia"><div>
+            <label class="file small">
+              <input id="mediaFiles" type="file" accept="image/*,video/*" multiple />
+              <span>➕ Добавить фото и видео</span>
+            </label>
+            <div id="mediaList" class="thumbs"></div>
+          </div></div>
+          <div id="stockFx">
+            <label class="q"><span class="qt"><b>🏞 Стоковые кадры</b><small>Добавятся, если своих не хватит на весь ролик</small></span><input id="stock" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="stock"><div>
+              <div class="chips" id="themes"></div>
+              <input id="query" type="text" maxlength="80" placeholder="Свой запрос, лучше по-английски: old library, sunrise" />
+              <label class="q sm"><span class="qt"><b>Без людей и лиц</b></span><input id="noPeople" type="checkbox" class="switch" checked /></label>
+            </div></div>
+          </div>
+          <label class="q"><span class="qt"><b>🎚 Тонкая настройка</b><small>Движение, переходы, длина кадра, цвет</small></span><input id="fineOn" type="checkbox" class="switch" /></label>
+          <div class="reveal" data-for="fineOn"><div>
+            <div class="row2">
+              <label>Движение фото <select id="motion"></select></label>
+              <label>Переходы <select id="transition"></select></label>
+            </div>
+            <div class="row2">
+              <label>Цвет картинки
+                <select id="color"><option value="none">Как есть</option><option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema">Кино</option><option value="vivid">Яркий</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option></select>
+              </label>
+              <label>Набор монтажа <select id="preset"></select></label>
+            </div>
+            <label>Смена кадра каждые: <b id="shotV">4</b> с
+              <input id="shot" type="range" min="2" max="8" step="0.5" value="4" />
+            </label>
+            <label class="q sm"><span class="qt"><b>Перемешать кадры</b></span><input id="shuffle" type="checkbox" class="switch" /></label>
+          </div></div>
+        </div></div></div>
+      </section>
+
+      <section class="step" id="looksSec" data-step="ttext">
+        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Текст на экране</b><span class="sum" id="sumText"></span></span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-b"><div><div class="acc-in">
+          <label class="q"><span class="qt"><b>💬 Субтитры</b><small>Слова в такт голосу</small></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
+          <div class="reveal" data-for="subsOn"><div>
+            <button type="button" id="subLink" class="subset-link"><span>Шрифты и вид субтитров<small id="subName">…</small></span><span>›</span></button>
+            <label class="hidden">Стиль субтитров <select id="subMy"></select></label>
+          </div></div>
+          <label class="q"><span class="qt"><b>🔤 Заголовок</b><small>Надпись в начале ролика</small></span><input id="titleOn" type="checkbox" class="switch" /></label>
+          <div class="reveal" data-for="titleOn"><div>
+            <input id="titleText" type="text" maxlength="80" placeholder="Текст заголовка" />
+          </div></div>
+          <label class="q"><span class="qt"><b>😀 Эмодзи</b><small>Над ключевыми словами</small></span><input id="emojiOn" type="checkbox" class="switch" /></label>
+          <label class="q"><span class="qt"><b>📊 Моушн-графика</b><small>Анимированные заголовки и цифры по смыслу текста</small></span><input id="motionOn" type="checkbox" class="switch" /></label>
+        </div></div></div>
+      </section>
+
+      <section class="step" data-step="music">
+        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Музыка</b><span class="sum" id="sumMusic"></span></span><span id="musicState" class="state">выкл</span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-b"><div><div class="acc-in">
+          <label class="q"><span class="qt"><b>🎵 Фоновая музыка</b><small>Сама стихает, пока звучат слова</small></span><input id="musicOn" type="checkbox" class="switch" checked /></label>
+          <div class="reveal" data-for="musicOn"><div>
+            <label>Трек из моей подборки
+              <select id="track"></select>
+            </label>
+            <div id="musicName" class="muted"></div>
+            <audio id="trackPlayer" class="hidden" controls preload="none"></audio>
+            <label class="file small">
+              <input id="musicFile" type="file" />
+              <span id="musicLabel">➕ Добавить трек в подборку (MP3, M4A, WAV)</span>
+            </label>
+            <div class="row2">
+              <label>Начало, сек <input id="mStart" type="number" min="0" max="1200" step="0.5" value="0" /></label>
+              <label>Конец, сек <input id="mEnd" type="number" min="0" max="1200" step="0.5" value="0" /></label>
+            </div>
+            <label>Громкость музыки <input id="mVol" type="range" min="-36" max="-16" value="-24" /></label>
+          </div></div>
+        </div></div></div>
+      </section>
+
+      <section class="step" data-step="treel">
+        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Ролик</b><span class="sum" id="sumReel"></span></span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-b"><div><div class="acc-in">
+          <div class="seg" id="outSeg">
+            <button type="button" data-v="reel" class="on">🎬 Reels</button>
+            <button type="button" data-v="mp3">🎧 Только MP3</button>
+          </div>
+          <div id="lenBox">
+            <div class="bsec">Длина</div>
+            <div class="chips" id="lens"></div>
+          </div>
+          <p id="mp3Hint" class="muted hidden">MP3 до 10 минут бесплатно, длиннее 💎 в будущем платно.</p>
+          <div id="formatBox">
+            <div class="bsec">Формат кадра</div>
+            <div id="formats" class="formats">
+              <button type="button" data-f="9:16"><i style="width:14px;height:25px"></i><b>9:16</b><span>Reels</span></button>
+              <button type="button" data-f="4:5"><i style="width:18px;height:23px"></i><b>4:5</b><span>Лента</span></button>
+              <button type="button" data-f="1:1"><i style="width:22px;height:22px"></i><b>1:1</b><span>Квадрат</span></button>
+              <button type="button" data-f="16:9"><i style="width:30px;height:17px"></i><b>16:9</b><span>YouTube</span></button>
+            </div>
+            <button type="button" id="logoLink" class="subset-link"><span>🖼 Мой логотип<small id="logoName">…</small></span><span>›</span></button>
+          </div>
+          <label>Название в «Мои проекты» <input id="name" type="text" maxlength="60" placeholder="Например: Хадис о знании" /></label>
+        </div></div></div>
+      </section>
+    </div>
+
+    <!-- Всегда на виду: что будет сделано и кнопка -->
+    <section class="bfoot">
+      <div class="bdone"><div class="bdone-h">Что будет сделано</div><div id="summary" class="bchips"></div></div>
+      <button id="saveDraft" class="secondary bdraft" type="button">💾 Сохранить черновик</button>
       <div id="draftNote" class="muted"></div>
-      <button id="go" class="primary" type="button">🎬 Собрать</button>
+      <button id="go" class="primary bgo" type="button">Собрать ролик</button>
       <div id="progress" class="hidden"><div class="bar"><div id="bar"></div></div><div id="status" class="muted"></div></div>
       <div id="result" class="hidden">
         <video id="resVideo" class="hidden" controls playsinline></video>
@@ -173,11 +180,6 @@
         <a id="download" class="primary" target="_blank">⬇️ Скачать</a>
         <p class="muted">Готовый файл также пришёл в чат с ботом.</p>
       </div>
-    </section>
-
-    <section>
-      <h2>Мои тексты</h2>
-      <ul id="jobs" class="jobs"></ul>
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
