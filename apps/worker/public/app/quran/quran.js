@@ -56,8 +56,20 @@ const maxOf = (surah) => S.cfg.surahs[surah - 1]?.ayahs ?? 1;
 let drum = null;
 const renderRows = () => drum?.refresh();
 const count = () => S.rows.reduce((s, r) => s + (r.to - r.from + 1), 0);
+/** «Аль-Бакара 1» or «Аль-Бакара 1–5»: the first chosen fragment, put into the title until the user writes their own. */
+function autoTitle() {
+  const r = S.rows[0];
+  if (!r) return "";
+  return `${S.cfg.surahs[r.surah - 1]?.name ?? ""} ${r.from}${r.to > r.from ? `–${r.to}` : ""}`.trim();
+}
+function fillTitle(force) {
+  const v = $("titleText").value.trim();
+  // Only our own text follows the ayahs; once the user changes it, it stays theirs.
+  if (force ? !v : v === S.titleAuto) { S.titleAuto = autoTitle(); $("titleText").value = S.titleAuto; }
+}
 function changed() {
   haptic();
+  if ($("titleOn").checked) fillTitle(false);
   refreshAyahs(true);
   const n = count();
   const over = n > S.cfg.maxAyahs;
@@ -802,7 +814,7 @@ function stepSums(rec, tr) {
   const bg = S.picked.length ? `Выбрано кадров: ${S.picked.length}`
     : $("stock").checked && S.cfg.stock ? `Стоки${themes.length ? `: ${themes.slice(0, 2).join(", ")}` : ""}` : "Спокойный тёмный фон";
   setSum("sumBg", [bg, `цвет: ${$("color").selectedOptions[0]?.textContent.toLowerCase() ?? ""}`]);
-  setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? "с заголовком" : "без заголовка"]);
+  setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? `заголовок: ${$("titleText").value.trim()}` : "без заголовка"]);
   const t = $("tafsirOn").checked;
   $("tafsirState").textContent = t ? "вкл" : "выкл";
   $("tafsirState").classList.toggle("on", t);
@@ -1144,6 +1156,7 @@ async function init() {
   for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn", "slowmo", "trText", "labelOn"]) $(id).addEventListener("change", summary);
   $("readOn").addEventListener("change", syncOpts);
   $("titleText").addEventListener("input", summary);
+  $("titleOn").addEventListener("change", () => { if ($("titleOn").checked) { fillTitle(true); summary(); } });
   initAccordion();
   initTafsir();
   if ($("tafsirOn").checked) loadNarrator().catch(() => {});

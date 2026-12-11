@@ -153,9 +153,10 @@
               <button type="button" data-f="1:1"><i style="width:22px;height:22px"></i><b>1:1</b><span>Квадрат</span></button>
               <button type="button" data-f="16:9"><i style="width:30px;height:17px"></i><b>16:9</b><span>YouTube</span></button>
             </div>
-            <label class="q"><span class="qt"><b>Заголовок в начале</b></span><input id="titleOn" type="checkbox" class="switch" /></label>
+            <label class="q"><span class="qt"><b>Заголовок</b></span><input id="titleOn" type="checkbox" class="switch" /></label>
+            <!-- Заголовок держится весь ролик; при включении подставляется первый выбранный аят, его можно стереть и написать своё (Mi 2026-12-11). -->
             <div class="reveal" data-for="titleOn"><div>
-              <input id="titleText" type="text" maxlength="80" placeholder="Например: Аят аль-Курси" />
+              <input id="titleText" type="text" maxlength="80" placeholder="Например: Аят аль-Курси" enterkeyhint="done" />
             </div></div>
             <button type="button" id="logoLink" class="subset-link"><span>🖼 Мой логотип<small id="logoName">…</small></span><span>›</span></button>
           </div>

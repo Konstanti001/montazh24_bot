@@ -370,6 +370,11 @@ test("тафсир в ролике: голос диктора и текст в s
     const rj2 = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any;
     assert.equal(JSON.parse(rj2.brandbook).subtitles.translation.on, false, "на экране перевода нет");
     assert.equal(JSON.parse(rj2.text_spec).quran.label, true);
+    // «Заголовок» holds over the whole reel: it goes to the Quran part, not to the short title card.
+    res = await call("/quran/render", OWNER, { ...base, titleText: "Аль-Ихлас 1–4" });
+    const rj3 = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any;
+    assert.equal(JSON.parse(rj3.text_spec).quran.heading, "Аль-Ихлас 1–4");
+    assert.equal(JSON.parse(rj3.brandbook).overlay.titleCard.text, "");
 
     // The ayah off the screen, the tafsir text on: only the second line is drawn.
     res = await call("/quran/render", OWNER, { ...base, subtitles: { enabled: false }, tafsir: { slug: "russian-mokhtasar", text: "Кратко.", voice: "tts", narrator } });
