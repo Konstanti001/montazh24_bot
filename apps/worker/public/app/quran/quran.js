@@ -815,7 +815,6 @@ function afterEditor() {
   const items = [{ id: "", title: "Мой обычный стиль" }, ...looks.map((l) => ({ id: l.id, title: `⭐ ${l.name}` }))];
   fillSelect("look", items, currentMyStyle() || "");
   S.fromStudio = true;
-  $("subName").textContent = subStyleName();
   summary();
 }
 function fillLooks() {
@@ -870,7 +869,6 @@ function applyPrefs(p, fromLink) {
   setIf("shot", p.shotSec);
   setIf("color", p.color);
   setIf("subsOn", p.subsOn);
-  setIf("subPlace", p.subPlace);
   setIf("show", p.show);
   setIf("look", p.look);
 }
@@ -884,7 +882,7 @@ function collectPrefs() {
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
-    subsOn: $("subsOn").checked, subPlace: $("subPlace").value ? Number($("subPlace").value) : undefined, look: $("look").value, show: $("show").value,
+    subsOn: $("subsOn").checked, look: $("look").value, show: $("show").value,
   };
 }
 let saveTimer = null;
@@ -927,7 +925,7 @@ async function go() {
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       color: $("color").value, titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.fromStudio ? undefined : $("look").value || undefined,
-      subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, positionY: $("subPlace").value ? Number($("subPlace").value) : undefined },
+      subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The project is now numbered and saved in «Мои проекты»; building again here adds a version to it.
@@ -1053,15 +1051,31 @@ async function init() {
     haptic();
     const id = $("look").value;
     if (id && id !== currentMyStyle()) useMyStyle(id);
-    await openSubSettings({ tab: "fonts", format: S.format, translationLang: () => (S.cfg.translations.find((t) => t.id === trValue())?.lang || "ru"), onClose: afterEditor });
+    const trLang = S.cfg.translations.find((t) => t.id === $("translation").value)?.lang || "ru";
+    // The example is the first chosen ayah (its first part, when shown in parts) with the chosen translation.
+    let sample;
+    try {
+      const a = (await loadAyahs())[0];
+      if (a) {
+        const part = a.parts && a.parts.ar.length > 1 ? 0 : -1;
+        sample = { ar: part < 0 ? a.ar : a.parts.ar[0], [trLang]: part < 0 ? a.tr : a.parts.tr[0] || a.tr };
+      }
+    } catch {}
+    await openSubSettings({
+      tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample,
+      // The two line switches here and the layer ticks in the editor are one choice.
+      layers: { main: $("subsOn").checked, tr: $("trOn").checked },
+      onLayers: (l) => {
+        $("subsOn").checked = l.main; $("trOn").checked = l.tr;
+        syncOpts(); refreshAyahs(false); summary(); savePrefsSoon();
+      },
+    });
   };
   $("subLink").onclick = openEditor;
   $("look").onchange = () => { S.fromStudio = false; };
   try {
     await initSubStyle(api);
-    const sync = () => { $("subName").textContent = subStyleName(); };
-    onSubStyle(sync); sync();
-  } catch (e) { $("subName").textContent = `Не загрузились шрифты: ${e.message}`; }
+  } catch (e) { toast(`Не загрузились шрифты: ${e.message}`); }
 }
 
 init();

@@ -226,7 +226,10 @@ const HTML = `
 
 let root = null;
 
-/** Open the editor over the page. opts.translationLang(): language of the translation on the page; opts.onClose(). */
+/**
+ * Open the editor over the page. opts.translationLang(): language of the translation on the page; opts.onClose().
+ * opts.sample: {ar, ru, …} text of the example; opts.layers {main, tr} + opts.onLayers(): the page's own line switches.
+ */
 export async function openFontStudio(opts = {}) {
   await loadCss();
   if (root) root.remove();
@@ -298,12 +301,20 @@ export async function openFontStudio(opts = {}) {
   };
   const setSize = (v) => { if (isTr()) s().translation.sizePx = Math.round(clamp(v, 24, 140)); else s().sizePx = Math.round(clamp(v, 36, 140)); };
   /** A layer can be switched off: then it is not drawn in the example nor in the videos. One of the two always stays. */
-  const layerOn = (id) => (id === "tr" ? s().translation.on !== false : s().mainOn !== false);
+  // A page with its own switches for the two lines (the Quran page: «Аят на арабском», «Перевод смыслов») owns them:
+  // the editor opens with them and a tick here moves the switch there. The saved style keeps its own layers, so the
+  // other pages (Видео, Текст) are not changed by it.
+  const P = opts.layers ? { main: opts.layers.main !== false, tr: opts.layers.tr !== false } : null;
+  const layerOn = (id) => (P ? P[id] : id === "tr" ? s().translation.on !== false : s().mainOn !== false);
   function setLayerOn(id, on) {
-    if (id === "tr") s().translation.on = on; else s().mainOn = on;
+    if (P) P[id] = on;
+    else if (id === "tr") s().translation.on = on; else s().mainOn = on;
     const other = id === "tr" ? "main" : "tr";
     if (!on && !layerOn(other)) setLayerOn(other, true);
+    if (P) opts.onLayers?.({ ...P });
   }
+  /** The example: the page's own text (the chosen ayah and its translation) or the ayah 2:152. */
+  const sample = (L) => opts.sample?.[L] || AYAH[L];
   function setLayer(layer, { quiet = false } = {}) {
     // Choosing a layer that is switched off switches it on.
     if (!layerOn(layer)) { setLayerOn(layer, true); saved(); }
@@ -573,9 +584,9 @@ export async function openFontStudio(opts = {}) {
     const st = s(), L = lang(), T = trLang(), t = st.translation;
     const [W, H] = FORMATS[V.fmt];
     const k = V.scale;
-    const words = AYAH[L].split(" ");
+    const words = sample(L).split(" ");
     const active = V.tick % words.length;
-    paint(q("txt"), q("trTxt"), st, k, AYAH[L], AYAH[T], L, T, active, false);
+    paint(q("txt"), q("trTxt"), st, k, sample(L), sample(T), L, T, active, false);
     q("sel").style.transform = lineTransform(st.fx, k);
     q("trSel").style.transform = lineTransform(t.fx, k);
     const free = t.place === "free";
@@ -1061,7 +1072,7 @@ export async function openFontStudio(opts = {}) {
   const timer = setInterval(() => {
     if (G) return;
     V.tick++;
-    const n = AYAH[lang()].split(" ").length;
+    const n = sample(lang()).split(" ").length;
     // two words per group on screen, like the render: a new group starts every second word
     if (V.tick % 2 === 0 || V.tick % n === 0) playAnim();
     draw();
