@@ -177,21 +177,20 @@ function showProject() {
 }
 
 // «Прослушать перевод»: the narrator reads the translation of the chosen ayahs (kept, so a voice tried before is instant).
-function stopTrListen() { S.trPlay = null; const a = $("trAudio"); a.pause(); a.onended = null; $("trNote").textContent = ""; $("trListen").textContent = "▶︎ Прослушать перевод"; }
+function stopTrListen() { S.trPlay = null; const a = $("trAudio"); a.pause(); a.onended = null; $("trNote").textContent = ""; $("trListenT").textContent = "Прослушать перевод"; $("trListen").classList.remove("again"); }
 async function listenTranslation() {
   haptic();
-  if (trValue() === "none") return toast("Выберите перевод смыслов.");
   try {
     await loadNarrator();
     if (!S.tf.vp?.voice) return pickNarrator();
     stopTrListen();
     showBusy(`Озвучиваю перевод (${narratorName()})…`);
-    const r = await api("/quran/translation/voice", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, voice: S.tf.vp, projectId: S.projectId || undefined }) });
+    const r = await api("/quran/translation/voice", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: $("translation").value, basmala: $("basmala").checked, voice: S.tf.vp, projectId: S.projectId || undefined }) });
     hideBusy();
     const run = { i: 0 };
     S.trPlay = run;
     const a = $("trAudio");
-    $("trListen").textContent = "↻ Прослушать сначала";
+    $("trListenT").textContent = "Прослушать сначала"; $("trListen").classList.add("again");
     const step = () => {
       if (S.trPlay !== run) return;
       if (run.i >= r.parts.length) { $("trNote").textContent = "Прослушано"; return; }
@@ -669,10 +668,11 @@ function pickFormat(f) {
   S.format = f;
   document.querySelectorAll("#formats button").forEach((b) => b.classList.toggle("selected", b.dataset.f === f));
 }
-/** What is heard: the reciter, the translation read by the narrator, or each ayah and then its translation. */
+/** What is heard: the reciter alone, or each ayah and then its translation read by the narrator (one switch,
+ *  решение владельца 2026-12-11). A choice saved earlier as «only the translation» comes back as «ayah, then translation». */
 function setRead(v) {
-  S.read = ["ar", "tr", "both"].includes(v) ? v : "ar";
-  $("readSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.read));
+  S.read = v === "tr" || v === "both" ? "both" : "ar";
+  $("readOn").checked = S.read === "both";
   if (S.read !== "ar") loadNarrator().catch(() => {});
   refreshAyahs(true);
   syncOpts(); summary();
@@ -680,19 +680,15 @@ function setRead(v) {
 function syncOpts() {
   // A switch opens its settings smoothly; off hides them.
   // «anyText»: the text look shows while the ayah or the translation is on screen.
-  // «readTr»: the narrator line shows while the translation is read aloud; «needTr»: the translator list shows while
-  // the translation is on screen or read aloud.
-  const on = (id) => (id === "anyText" ? $("subsOn").checked || $("trOn").checked
-    : id === "readTr" ? S.read !== "ar"
-    : id === "needTr" ? $("trOn").checked || S.read !== "ar"
-    : $(id).checked);
+  const on = (id) => (id === "anyText" ? $("subsOn").checked || $("trOn").checked : $(id).checked);
+  $("showSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === $("show").value));
   document.querySelectorAll(".reveal[data-for]").forEach((o) => o.classList.toggle("open", on(o.dataset.for)));
 }
 function setOutput(v) {
   S.output = v;
   $("visualSec").classList.toggle("hidden", v === "mp3");
   // MP3: only what is heard is chosen in «Текст и аудио»; what is on screen is hidden.
-  for (const id of ["screenPart", "screenPart2", "screenPart3"]) $(id).classList.toggle("hidden", v === "mp3");
+  for (const id of ["screenPart", "screenPart2"]) $(id).classList.toggle("hidden", v === "mp3");
   $("reelOnly").classList.toggle("hidden", v === "mp3");
   $("go").textContent = v === "mp3" ? "Собрать MP3" : "Собрать ролик";
   summary();
@@ -876,8 +872,8 @@ function applyPrefs(p, fromLink) {
   setIf("reciter", p.reciter);
   if (p.translation === "none") $("trOn").checked = false;
   setIf("trOn", p.trOn);
+  // The translation is always Elmir Kuliev's (решение владельца 2026-12-11): a translator saved earlier is not restored.
   if (p.read) setRead(p.read);
-  else setIf("translation", p.translation);
   setIf("tafsirOn", p.tafsirOn);
   setIf("tafsir", p.tafsir);
   setIf("tafsirShow", p.tafsirShow);
@@ -1053,7 +1049,8 @@ async function init() {
   $("listen").onclick = listen;
   $("showAyahs").onclick = showAyahs;
   seg("outSeg", setOutput);
-  seg("readSeg", (v) => { setRead(v); savePrefsSoon(); });
+  $("readOn").addEventListener("change", () => { haptic(); setRead($("readOn").checked ? "both" : "ar"); });
+  seg("showSeg", (v) => { $("show").value = v; $("show").dispatchEvent(new Event("change", { bubbles: true })); });
   $("readVoiceLink").onclick = pickNarrator;
   $("show").addEventListener("change", () => refreshAyahs(true));
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
