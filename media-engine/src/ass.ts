@@ -158,7 +158,7 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
   return runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" ");
 }
 
-export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: { text: string; start: number; end: number }[] } = {}): string {
+export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: { text: string; start: number; end: number; big?: boolean }[] } = {}): string {
   const s = b.subtitles;
   // Layers switched off in the style editor are not drawn (and leave no room for themselves).
   const translation = translationIn && s.translation.on ? translationIn : undefined;
@@ -279,7 +279,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   for (const l of opts.labels ?? []) {
     const text = assText(l.text);
     if (!text || l.end <= l.start) continue;
-    lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Label,,0,0,0,,{${fxTags(label, { x: W / 2, y: H * 0.05 })}}${text}`);
+    // A big one is the reel's title (Quran «Заголовок»): the title look, held over the whole reel.
+    if (l.big) lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{\\fad(150,0)${fxTags(title, { x: W / 2, y: 260 })}}${markWords((s.uppercase ? text.toUpperCase() : text).split(/\s+/), title, s.arabicFont, fxTags(title, { x: W / 2, y: 260 }))}`);
+    else lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Label,,0,0,0,,{${fxTags(label, { x: W / 2, y: H * 0.05 })}}${text}`);
   }
 
   if (mainOn) {

@@ -15,7 +15,7 @@ const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", 
 const FONTS = new URL("../fonts", import.meta.url).pathname;
 
 const Q: QuranPart = {
-  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", subs: true, trText: true, label: false, ranges: [{ surah: 112, from: 1, to: 2 }],
+  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", subs: true, trText: true, label: false, heading: "", ranges: [{ surah: 112, from: 1, to: 2 }],
   ayahs: [
     { key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." },
     { key: "112:2", n: 6223, ar: "ٱللَّهُ ٱلصَّمَدُ", tr: "Аллах Самодостаточный." },

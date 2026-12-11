@@ -175,6 +175,8 @@ export const QuranPartSchema = z.object({
   trText: z.boolean().default(true),
   /** The surah and ayah name over the whole reel: ayah, translation and tafsir. */
   label: z.boolean().default(false),
+  /** «Заголовок»: one text over the whole reel (the page puts the first chosen ayah there; the user may rewrite it). */
+  heading: z.string().max(80).default(""),
   ranges: z.array(QuranRangeSchema).min(1).max(MAX_QURAN_RANGES),
   /** Filled by the Worker from the source; the page never sends them. */
   ayahs: z.array(QuranAyahSchema).min(1).max(MAX_QURAN_AYAHS + 1),

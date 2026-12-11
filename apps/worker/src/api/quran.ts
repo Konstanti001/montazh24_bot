@@ -483,13 +483,14 @@ quran.post("/render", async (c) => {
         slowmo: v.slowmo ?? "blend",
       },
       quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", read,
-        subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true, ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
+        subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true,
+        heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80), ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
     });
   } catch (e) {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
   }
   const style = await lookFor(c.env, user.id, body.lookId);
-  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: body.titleText, color: body.color, subtitles: body.subtitles }, spec, style), ch.translation);
+  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: body.color, subtitles: body.subtitles }, spec, style), ch.translation);
   // «Аят на экране» and «Перевод смыслов» on the page are independent and decide what this reel shows
   // (only the ayah, only the translation, both or nothing); the layer eyes in the style editor don't override them.
   // An old page sends no ayahOn: the ayah then follows «enabled» as before.

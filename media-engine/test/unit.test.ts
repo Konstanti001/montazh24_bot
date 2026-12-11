@@ -306,3 +306,9 @@ test("ass: entrance of a word group plays on its first line only", () => {
   assert.match(fade, /,Sub,,0,0,0,,\{\\fad\(160,0\)\}/);
   assert.doesNotMatch(buildAss(words, parseBrandbook({})), /\\fad|\\t\(/);
 });
+
+test("ass: название над роликом — маленькое вверху, заголовок — во весь ролик стилем заголовка", () => {
+  const ass = buildAss([{ w: "قُلْ", start: 0, end: 1 }], parseBrandbook({}), undefined, { labels: [{ text: "Аль-Ихлас · 1", start: 0, end: 9 }, { text: "Аль-Ихлас 1–4", start: 0, end: 9, big: true }] });
+  assert.match(ass, /Dialogue: 6,0:00:00\.00,0:00:09\.00,Label,.*Аль-Ихлас · 1/);
+  assert.match(ass, /Dialogue: 6,0:00:00\.00,0:00:09\.00,Title,.*Аль-Ихлас/i);
+});

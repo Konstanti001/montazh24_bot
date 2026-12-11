@@ -473,7 +473,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     const spec = job.spec;
     // «Коран → Reels»: the reciter's ayahs take the place of a voiced text; the translation comes from the source.
     let translation: { to: string; phrases: Phrase[] } | undefined;
-    let labels: { text: string; start: number; end: number }[] | undefined;
+    let labels: { text: string; start: number; end: number; big?: boolean }[] | undefined;
     let voice: { path: string; words: Word[]; duration: number };
     let b = parseBrandbook(job.brandbook);
     if (spec.quran) {
@@ -502,6 +502,8 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       }
       // The name stays to the very end, over the tafsir too.
       if (labels) labels[labels.length - 1]!.end = voice.duration + TAIL_SEC;
+      const heading = spec.quran.heading.trim();
+      if (heading) (labels ??= []).push({ text: heading, start: 0, end: voice.duration + TAIL_SEC, big: true });
       const to = tr || (spec.quran.tafsir ? QURAN_TAFSIRS[spec.quran.tafsir.slug].lang : "");
       if (to && phrases.length) translation = { to, phrases };
     } else {
