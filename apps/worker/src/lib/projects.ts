@@ -17,13 +17,13 @@ interface ListRow {
   id: string; title: string | null; kind: string | null; created_at: number; source_bytes: number | null; source_duration: number | null;
   source_ok: number; versions: number; job_id: string; status: string; format: string | null; duration_sec: number | null;
   output_bytes: number | null; job_at: number | null; translate_to: string | null; translate: number | null; done_job_id: string | null;
-  has_draft: number; draft_at: number | null;
+  has_draft: number; draft_at: number | null; num: number | null;
 }
 
 /** Projects with at least one render or a saved draft («Текст в Reels»), the most recently changed first. */
 export async function listProjects(env: Env, userId: number) {
   const rows = await env.DB.prepare(
-    `SELECT p.id, p.title, p.kind, p.created_at, p.source_bytes, p.source_duration, p.draft IS NOT NULL AS has_draft, p.draft_at,
+    `SELECT p.id, p.title, p.kind, p.num, p.created_at, p.source_bytes, p.source_duration, p.draft IS NOT NULL AS has_draft, p.draft_at,
             CASE WHEN p.source_deleted = 0 AND p.created_at > ? THEN 1 ELSE 0 END AS source_ok,
             (SELECT COUNT(*) FROM jobs v WHERE v.project_id = p.id) AS versions,
             (SELECT d.id FROM jobs d WHERE d.project_id = p.id AND d.status = 'done' ORDER BY d.created_at DESC LIMIT 1) AS done_job_id,
@@ -36,7 +36,7 @@ export async function listProjects(env: Env, userId: number) {
       ORDER BY MAX(COALESCE(j.created_at, 0), COALESCE(p.draft_at, 0)) DESC LIMIT 100`,
   ).bind(Date.now() - SOURCE_KEEP_MS, userId).all<ListRow>();
   return rows.results.map((r) => ({
-    id: r.id, title: r.title, kind: r.kind || "video", createdAt: r.created_at, sourceBytes: r.source_bytes, sourceDuration: r.source_duration,
+    id: r.id, title: r.title, kind: r.kind || "video", no: r.num ? String(r.num).padStart(3, "0") : null, createdAt: r.created_at, sourceBytes: r.source_bytes, sourceDuration: r.source_duration,
     sourceOk: Boolean(r.source_ok), keepUntil: r.created_at + SOURCE_KEEP_MS, versions: r.versions, doneJobId: r.done_job_id, hasDraft: Boolean(r.has_draft),
     // A draft that was never built has no version: it shows as «Черновик».
     last: { jobId: r.job_id, status: r.job_id ? r.status : "draft", format: r.format || "9:16", durationSec: r.duration_sec, outputBytes: r.output_bytes, at: Math.max(r.job_at ?? 0, r.draft_at ?? 0) || r.created_at,
@@ -51,8 +51,8 @@ interface JobVersion {
 /** One project with all its versions, newest first. */
 export async function getProject(env: Env, userId: number, id: string) {
   const p = await env.DB.prepare(
-    `SELECT id, title, kind, created_at, source_bytes, source_duration, source_key, source_deleted, draft IS NOT NULL AS has_draft, draft_at FROM projects WHERE id = ? AND user_id = ?`,
-  ).bind(id, userId).first<{ id: string; title: string | null; kind: string | null; created_at: number; source_bytes: number | null; source_duration: number | null; source_key: string; source_deleted: number; has_draft: number; draft_at: number | null }>();
+    `SELECT id, title, kind, num, created_at, source_bytes, source_duration, source_key, source_deleted, draft IS NOT NULL AS has_draft, draft_at FROM projects WHERE id = ? AND user_id = ?`,
+  ).bind(id, userId).first<{ id: string; title: string | null; kind: string | null; num: number | null; created_at: number; source_bytes: number | null; source_duration: number | null; source_key: string; source_deleted: number; has_draft: number; draft_at: number | null }>();
   if (!p) throw new ProjectError("not_found", 404);
   const jobs = await env.DB.prepare(
     `SELECT id, status, created_at, duration_sec, output_bytes, output_key, brandbook, text_spec FROM jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT 50`,
@@ -78,7 +78,7 @@ export async function getProject(env: Env, userId: number, id: string) {
   }
   const sourceOk = !p.source_deleted && p.created_at > Date.now() - SOURCE_KEEP_MS;
   return {
-    id: p.id, title: p.title, kind: p.kind || "video", createdAt: p.created_at, sourceBytes: p.source_bytes, sourceDuration: p.source_duration,
+    id: p.id, title: p.title, kind: p.kind || "video", no: p.num ? String(p.num).padStart(3, "0") : null, createdAt: p.created_at, sourceBytes: p.source_bytes, sourceDuration: p.source_duration,
     sourceOk, keepUntil: p.created_at + SOURCE_KEEP_MS, versions, hasDraft: Boolean(p.has_draft), draftAt: p.draft_at,
   };
 }

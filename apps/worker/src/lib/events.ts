@@ -18,6 +18,7 @@ export type Step =
   | "voice_prefs" // «Настройки → Голос»: saved the voice settings
   | "quran_tafsir_summary" // «Коран → Reels»: the model made a tafsir summary
   | "quran_tafsir_voice" // «Коран → Reels»: listened to the voiced tafsir
+  | "quran_translation_voice" // «Коран → Reels»: listened to the translation read by the narrator
   | "logo_prefs" // «Настройки → Логотип»: switched or moved the logo
   | "project_delete"; // deleted a project in «Мои проекты»
 
@@ -51,6 +52,7 @@ export const STEP_LABELS: Record<Step, string> = {
   voice_prefs: "Настройки: сохранил голос",
   quran_tafsir_summary: "Коран: выжимка тафсира",
   quran_tafsir_voice: "Коран: прослушал тафсир",
+  quran_translation_voice: "Коран: прослушал перевод голосом",
   logo_prefs: "Настройки: логотип",
   project_delete: "Удалил проект",
 };
