@@ -107,7 +107,8 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
         <p class="muted">После нажатия бот пришлёт инструкцию. Закройте приложение, запишите голосовые в чате с ботом и нажмите «Создать голос». Профессиональный клон обучается несколько часов и требует тарифа ElevenLabs Creator или выше.</p>
         <div data-ownlist></div>
       </details>
-      <div class="vs-saved" data-saved aria-live="polite">Изменения сохраняются сами</div>
+      <!-- Mi 2026-12-11: явная кнопка «Сохранить» (изменения и так сохраняются сами, кнопка дожидается сохранения и закрывает). -->
+      <div class="vs-saved"><button type="button" class="primary" data-done>Сохранить для всех роликов</button><small data-saved aria-live="polite"></small></div>
     </div>`;
   const q = (s) => sheet.querySelector(s);
   const k = (name) => q(`[data-k="${name}"]`);
@@ -236,6 +237,16 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
   }
   const handle = { close };
   q("[data-close]").onclick = close;
+  q("[data-done]").onclick = async () => {
+    const btn = q("[data-done]");
+    btn.disabled = true;
+    await flush();
+    btn.disabled = false;
+    if (sent === null) return; // not saved: the line says why, the sheet stays open
+    mark("✓ Сохранено");
+    toast("Голос сохранён: он читает все ролики");
+    close();
+  };
   // Like the subtitle style: every change is saved by itself a moment later (and when the sheet closes).
   const body = () => ({
     voice: st.voice, arabicVoice: st.arabicVoice, style: k("style").value, speed: Number(k("speed").value),

@@ -52,3 +52,12 @@ test("код не обращается к элементам, которых н�
   assert.equal(js.includes('$("readSeg")'), false);
   assert.equal(js.includes('$("screenPart3")'), false);
 });
+
+test("«Озвучить перевод»: внутри строка «Читать перевод» с плашкой (в конце по умолчанию), галочка текста и диктор", () => {
+  assert.match(step, /<b>Озвучить перевод<\/b>/);
+  const inside = step.slice(step.indexOf('data-for="readOn"'));
+  for (const id of ["trWhen", "trText", "readVoiceLink", "trListen"]) assert.ok(inside.includes(`id="${id}"`), id);
+  assert.match(step, /id="trWhen"[^>]*data-v="end"><span>в конце<\/span>/);
+  assert.match(js, /trWhen: "end"/);
+  assert.equal(js.includes('show: $("show").value, read'), false, "разбивка не перезапрашивает текст");
+});

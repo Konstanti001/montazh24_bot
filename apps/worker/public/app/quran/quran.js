@@ -14,7 +14,7 @@ initTelegramWindow(tg);
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
-const S = { cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
+const S = { trWhen: "end", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
   // The project the page works in (the section's draft until the first build); `heard`: reciters listened to in it.
   projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
   // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
@@ -86,7 +86,7 @@ function ranges() { return S.rows.map((r) => ({ surah: r.surah, from: r.from, to
 // One request at a time for one choice: a click while it is on its way waits for that same request.
 let ayahsReq = null;
 function ayahsBody() {
-  return JSON.stringify({ ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, show: $("show").value, read: S.read, peek: true });
+  return JSON.stringify({ ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, read: readEff(), peek: true });
 }
 async function loadAyahs() {
   if (S.ayahs) return S.ayahs;
@@ -137,19 +137,23 @@ function line(cls, text) {
   w.append(el("div", cls, text));
   return w;
 }
+let drawnSplit = null;
 function drawAyahs() {
   const ar = $("subsOn").checked, tr = $("trOn").checked;
   const box = $("ayahs");
   box.classList.toggle("no-ar", !ar);
   box.classList.toggle("no-tr", !tr);
-  if (drawn !== S.ayahs) {
-    drawn = S.ayahs;
+  const split = $("show").value === "parts";
+  if (drawn !== S.ayahs || drawnSplit !== split) {
+    // Only «Разбить на предложения» changed: the same text is cut at once (no request) and the parts slide in one by one.
+    const resplit = drawn === S.ayahs && drawnSplit !== null;
+    drawn = S.ayahs; drawnSplit = split;
     const list = $("ayahsIn"); list.innerHTML = "";
     for (const a of S.ayahs ?? []) {
       const card = el("div", "qayah");
       card.append(el("div", "k", a.key));
       // «Частями»: the same parts as in the reel, numbered, each Arabic part with its piece of the translation.
-      if (a.parts && a.parts.ar.length > 1) {
+      if (split && a.parts && a.parts.ar.length > 1) {
         a.parts.ar.forEach((p, i) => {
           const row = el("div", "qpart");
           row.append(el("span", "pn", String(i + 1)), line("ar", p));
@@ -162,7 +166,11 @@ function drawAyahs() {
       }
       list.append(card);
     }
-    if (!box.classList.contains("hidden") && box.classList.contains("open")) list.animate?.([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: reduceMotion() ? 0 : 260, easing: "cubic-bezier(.2,.8,.2,1)" });
+    if (resplit && !reduceMotion()) {
+      list.querySelectorAll(split ? ".qpart" : ".qayah > .qln").forEach((r, i) => r.animate?.(
+        [{ opacity: 0, transform: "translateY(14px)", filter: "blur(3px)" }, { opacity: 1, transform: "none", filter: "none" }],
+        { duration: 420, delay: Math.min(i, 8) * 70, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }));
+    } else if (!box.classList.contains("hidden") && box.classList.contains("open")) list.animate?.([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: reduceMotion() ? 0 : 260, easing: "cubic-bezier(.2,.8,.2,1)" });
   }
   foldAyahs(ar || tr);
 }
@@ -745,6 +753,25 @@ function pickFormat(f) {
 }
 /** What is heard: the reciter alone, or each ayah and then its translation read by the narrator (one switch,
  *  решение владельца 2026-12-11). A choice saved earlier as «only the translation» comes back as «ayah, then translation». */
+/**
+ * «Озвучить перевод» (Mi 2026-12-11): when the narrator reads it — at the end (by default), after each ayah or after each
+ * sentence; one row that flips through the three on a tap. With nothing on screen there is no «when»: only the translation is read.
+ */
+const TR_WHEN = { end: "в конце", ayah: "после аята", part: "после предложения" };
+const TR_NEXT = { end: "ayah", ayah: "part", part: "end" };
+function readEff() {
+  if (S.read === "ar") return "ar";
+  return S.output !== "mp3" && !$("subsOn").checked && !$("trOn").checked ? "tr" : "both";
+}
+function showTrWhen(flip) {
+  const b = $("trWhen"), t = b.querySelector("span");
+  const set = () => { t.textContent = TR_WHEN[S.trWhen]; b.dataset.v = S.trWhen; };
+  if (!flip || reduceMotion() || !b.animate) return set();
+  b.animate([{ transform: "rotateX(0)" }, { transform: "rotateX(90deg)" }], { duration: 130, easing: "ease-in" }).onfinish = () => {
+    set();
+    b.animate([{ transform: "rotateX(-90deg)" }, { transform: "rotateX(0)" }], { duration: 170, easing: "cubic-bezier(.2,.8,.2,1)" });
+  };
+}
 function setRead(v) {
   S.read = v === "tr" || v === "both" ? "both" : "ar";
   $("readOn").checked = S.read === "both";
@@ -782,7 +809,7 @@ function summary() {
   const tr = S.cfg.translations.find((t) => t.id === trValue());
   const n = count();
   const bits = [`📖 ${n} ${n % 10 === 1 && n % 100 !== 11 ? "аят" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "аята" : "аятов"}`, `🎙 ${rec}`];
-  bits.push(S.read === "tr" ? `🔊 Перевод голосом ${narratorName()}` : S.read === "both" ? `🔊 Аят, затем перевод голосом ${narratorName()}` : "🔊 Чтец");
+  bits.push(readEff() === "tr" ? `🔊 Перевод голосом ${narratorName()}` : readEff() === "both" ? `🔊 Аят, перевод ${TR_WHEN[S.trWhen]}` : "🔊 Чтец");
   if (S.output === "mp3") bits.push("🎧 MP3");
   else {
     const m = textMode(), how = $("show").value === "parts" ? ", частями" : ", целиком";
@@ -805,7 +832,7 @@ function stepSums(rec, tr) {
   setSum("sumAyahs", [ref, rec]);
   const lookName = $("look").selectedOptions[0]?.textContent.replace(/^⭐\s*/, "") ?? "";
   const m = textMode();
-  const heard = S.read === "tr" ? "вслух перевод" : S.read === "both" ? "вслух аят и перевод" : "";
+  const heard = readEff() === "tr" ? "вслух перевод" : readEff() === "both" ? `перевод вслух ${TR_WHEN[S.trWhen]}` : "";
   setSum("sumText", m === "none" ? ["Без текста на экране", heard].filter(Boolean) : heard ? [heard, m === "tr" ? "на экране перевод" : m === "ayah" ? "на экране аят" : "на экране аят и перевод", lookName]
     : m === "tr" ? ["Только перевод", tr.title, lookName]
     : [$("show").value === "parts" ? "Аят частями" : "Аят целиком", m === "both" ? `перевод: ${tr.title}` : "без перевода", lookName]);
@@ -948,6 +975,7 @@ function applyPrefs(p, fromLink) {
   if (p.translation === "none") $("trOn").checked = false;
   setIf("trOn", p.trOn);
   // The translation is always Elmir Kuliev's (решение владельца 2026-12-11): a translator saved earlier is not restored.
+  if (p.trWhen in TR_WHEN) { S.trWhen = p.trWhen; showTrWhen(false); }
   if (p.read) setRead(p.read);
   setIf("tafsirOn", p.tafsirOn);
   setIf("tafsir", p.tafsir);
@@ -979,7 +1007,7 @@ function applyPrefs(p, fromLink) {
 }
 function collectPrefs() {
   return {
-    rows: ranges(), basmala: $("basmala").checked, reciter: $("reciter").value, translation: $("translation").value, trOn: $("trOn").checked, read: S.read,
+    rows: ranges(), basmala: $("basmala").checked, reciter: $("reciter").value, translation: $("translation").value, trOn: $("trOn").checked, read: S.read, trWhen: S.trWhen,
     tafsirOn: $("tafsirOn").checked, tafsir: $("tafsir").value || undefined,
     // The text is kept with the ayahs it is for; a text longer than the limit is loaded again next time.
     ...(tfText() && tfText().length <= tfMax() && S.tf.for ? { tafsirText: tfText(), tafsirFor: S.tf.for } : {}),
@@ -1022,7 +1050,7 @@ async function go() {
     const r = await api("/quran/render", { method: "POST", body: JSON.stringify({
       tafsir,
       ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, reciter: $("reciter").value, show: $("show").value,
-      read: S.read, narrator: S.read !== "ar" ? S.tf.vp : undefined,
+      read: readEff(), trWhen: S.trWhen, narrator: S.read !== "ar" ? S.tf.vp : undefined,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
       visuals: {
@@ -1158,16 +1186,19 @@ async function init() {
   $("titleOn").addEventListener("change", () => { if ($("titleOn").checked) { fillTitle(true); summary(); } });
   initAccordion();
   initTafsir();
-  if ($("tafsirOn").checked) loadNarrator().catch(() => {});
+  // The narrator line shows the voice at once (not «…»), whatever is switched on.
+  loadNarrator().catch(() => {});
   $("reciter").onchange = () => { stopReciter(); summary(); };
   $("trListen").onclick = listenTranslation;
   $("listen").onclick = listen;
   $("showAyahs").onclick = showAyahs;
   seg("outSeg", setOutput);
   $("readOn").addEventListener("change", () => { haptic(); setRead($("readOn").checked ? "both" : "ar"); });
+  $("trWhen").onclick = () => { haptic(); S.trWhen = TR_NEXT[S.trWhen] ?? "end"; showTrWhen(true); stopTrListen(); summary(); savePrefsSoon(); };
+  showTrWhen(false);
   $("splitOn").addEventListener("change", () => { haptic(); $("show").value = $("splitOn").checked ? "parts" : "ayah"; $("show").dispatchEvent(new Event("change", { bubbles: true })); });
   $("readVoiceLink").onclick = pickNarrator;
-  $("show").addEventListener("change", () => refreshAyahs(true));
+  $("show").addEventListener("change", () => refreshAyahs(false));
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
   $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });

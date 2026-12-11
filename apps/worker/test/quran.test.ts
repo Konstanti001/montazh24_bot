@@ -360,16 +360,18 @@ test("тафсир в ролике: голос диктора и текст в s
     const rj = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any;
     const rs = JSON.parse(rj.text_spec);
     assert.equal(rs.quran.read, "both");
+    assert.equal(rs.quran.trWhen, "ayah", "без выбора — после аята, как раньше");
     assert.deepEqual(rs.voice, { provider: "openai", id: "onyx" });
     assert.ok(rs.quran.ayahs.every((a: any) => a.tr), "перевод взят из источника, чтобы его прочитать");
     // Subtitles under the ayah are off; the translation's text still shows while the narrator reads it (on by default).
     assert.equal(rs.quran.subs, false);
     assert.equal(rs.quran.trText, true);
     assert.equal(JSON.parse(rj.brandbook).subtitles.translation.on, true, "строка перевода нужна на время его чтения");
-    res = await call("/quran/render", OWNER, { ...base, read: "both", narrator, subtitles: { enabled: true, ayahOn: true, trOn: false, trText: false, label: true } });
+    res = await call("/quran/render", OWNER, { ...base, read: "both", trWhen: "end", narrator, subtitles: { enabled: true, ayahOn: true, trOn: false, trText: false, label: true } });
     const rj2 = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any;
     assert.equal(JSON.parse(rj2.brandbook).subtitles.translation.on, false, "на экране перевода нет");
     assert.equal(JSON.parse(rj2.text_spec).quran.label, true);
+    assert.equal(JSON.parse(rj2.text_spec).quran.trWhen, "end", "«Озвучить перевод в конце»");
     // «Заголовок» holds over the whole reel: it goes to the Quran part, not to the short title card.
     res = await call("/quran/render", OWNER, { ...base, titleText: "Аль-Ихлас 1–4" });
     const rj3 = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any;
@@ -592,7 +594,9 @@ test("текст аятов заранее (peek) не считается отк
     const ranges = [{ surah: 2, from: 1, to: 3 }];
     const r = await call("/quran/ayahs", OWNER, { ranges, translation: "ru.kuliev", basmala: true, peek: true });
     assert.equal(r.status, 200);
-    assert.deepEqual(((await r.json()) as any).ayahs.map((a: any) => a.key), ["1:1", "2:1", "2:2", "2:3"]);
+    const got = ((await r.json()) as any).ayahs;
+    assert.deepEqual(got.map((a: any) => a.key), ["1:1", "2:1", "2:2", "2:3"]);
+    assert.ok(got.every((a: any) => Array.isArray(a.parts?.ar)), "части приходят всегда: «Разбить на предложения» без нового запроса");
     const opened = () => (db.prepare(`SELECT ayah, opened FROM quran_ayah_stats WHERE opened > 0 ORDER BY ayah`).all() as any[]).map((x) => [x.ayah, x.opened]);
     assert.deepEqual(opened(), []);
     assert.equal((await call("/quran/opened", OWNER, { ranges })).status, 200);

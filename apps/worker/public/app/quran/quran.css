@@ -309,3 +309,8 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 .qmain .acc .secondary { font-weight: 600; }
 .qline { margin: 0 0 10px; text-align: center; font-size: 13px; color: var(--hint); font-variant-numeric: tabular-nums; }
 .qline:empty { display: none; }
+/* «Читать перевод»: плашка справа, нажатие переворачивает её на следующий вариант (Mi 2026-12-11). */
+.qmain .tx-flip { width: auto; margin: 0; min-height: 34px; padding: 0 14px; border: 0; border-radius: 10px; font-size: 15px; font-weight: 600;
+  color: var(--accent-text); background: linear-gradient(135deg, #F0D79A, #C5A059); box-shadow: 0 2px 8px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.4);
+  transform-origin: 50% 50%; backface-visibility: hidden; -webkit-tap-highlight-color: transparent; }
+.qmain .tx-flip:active { filter: brightness(.95); }

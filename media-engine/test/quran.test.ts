@@ -15,7 +15,7 @@ const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", 
 const FONTS = new URL("../fonts", import.meta.url).pathname;
 
 const Q: QuranPart = {
-  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", subs: true, trText: true, label: false, heading: "", ranges: [{ surah: 112, from: 1, to: 2 }],
+  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", trWhen: "ayah", subs: true, trText: true, label: false, heading: "", ranges: [{ surah: 112, from: 1, to: 2 }],
   ayahs: [
     { key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." },
     { key: "112:2", n: 6223, ar: "ٱللَّهُ ٱلصَّمَدُ", tr: "Аллах Самодостаточный." },
@@ -109,6 +109,28 @@ test("что читать: перевод голосом диктора, или 
     assert.equal(both.words[1]!.w, "", "во время перевода первая строка пустая");
     assert.deepEqual(both.labels.map((l) => l.text), ["Аль-Ихлас · 1", "Аль-Ихлас · 2"]);
     assert.equal(both.labels[0]!.start, 0);
+
+    // At the end: both ayahs as the reciter reads them, then both translations; no ayah on screen while they are read.
+    const end = await reciteAyahs(dir, { ...Q, read: "both", trWhen: "end" }, 0.25, voiceTr);
+    const endAr = end.words.filter((w) => w.w);
+    assert.equal(endAr.length, 2);
+    assert.ok(endAr[1]!.end < 0.25 + 1.6 * 2 + 0.8, "оба аята идут подряд, перевод после них");
+    const endTr = end.words.filter((w) => !w.w);
+    assert.equal(endTr.length, 2);
+    assert.ok(endTr[0]!.start > endAr[1]!.end, "переводы в конце");
+    assert.deepEqual(end.phrases.slice(-2).map((p) => p.text), Q.ayahs.map((a) => a.tr));
+    assert.ok(end.duration > 0.25 + 1.4 * 2 + 2 * 2 + 0.8, `длина ${end.duration}`);
+
+    // After each sentence: the ayah is cut at its pause signs, each piece of the translation is read after its part.
+    const long = { key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ ۚ ٱللَّهُ ٱلصَّمَدُ ۚ لَمْ يَلِدْ وَلَمْ يُولَدْ", tr: "Скажи: «Он — Аллах Единый, Аллах Самодостаточный. Он не родил и не был рождён»." };
+    const n0 = asked.length;
+    const part = await reciteAyahs(dir, { ...Q, read: "both", trWhen: "part", ayahs: [long] }, 0.25, voiceTr);
+    const pieces = asked[n0]!;
+    assert.ok(pieces.length >= 2, `перевод читается частями (${pieces.length})`);
+    assert.equal(pieces.join(" ").replace(/\s+/g, " "), long.tr, "куски перевода — это ровно текст источника");
+    const partAr = part.words.filter((w) => w.w);
+    assert.equal(partAr.length, pieces.length, "у каждой части аята своё время");
+    assert.ok(partAr[1]!.start > partAr[0]!.end + 2, "вторая часть после перевода первой");
 
     await assert.rejects(reciteAyahs(dir, { ...Q, read: "tr" }, 0.25), /голоса/);
     await assert.rejects(reciteAyahs(dir, { ...Q, read: "tr", ayahs: Q.ayahs.map((a) => ({ ...a, tr: "" })) }, 0.25, voiceTr), /перевод/);
