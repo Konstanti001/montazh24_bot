@@ -31,7 +31,20 @@ export interface OwnVoiceRow {
 }
 
 /** ElevenLabs voices in the account (ready-made and the owner's own), shortened for the app. Empty without a key. */
-export async function elevenVoices(env: Env): Promise<VoiceInfo[]> {
+/** The ElevenLabs list changes rarely: it is asked again after 10 minutes, so opening a page does not wait for it. */
+const ELEVEN_TTL_MS = 10 * 60_000;
+let elevenCache: { key: string; at: number; list: Promise<VoiceInfo[]> } | null = null;
+export function elevenVoices(env: Env, now = Date.now()): Promise<VoiceInfo[]> {
+  if (!env.ELEVENLABS_API_KEY) return Promise.resolve([]);
+  if (elevenCache && elevenCache.key === env.ELEVENLABS_API_KEY && now - elevenCache.at < ELEVEN_TTL_MS) return elevenCache.list;
+  const entry = { key: env.ELEVENLABS_API_KEY, at: now, list: fetchElevenVoices(env) };
+  elevenCache = entry;
+  entry.list.catch(() => { if (elevenCache === entry) elevenCache = null; });
+  return entry.list;
+}
+export function forgetElevenVoices() { elevenCache = null; }
+
+async function fetchElevenVoices(env: Env): Promise<VoiceInfo[]> {
   if (!env.ELEVENLABS_API_KEY) return [];
   const res = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": env.ELEVENLABS_API_KEY }, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`ElevenLabs voices ${res.status}`);
@@ -48,8 +61,10 @@ export async function elevenVoices(env: Env): Promise<VoiceInfo[]> {
 
 /** Every voice the user can pick, ready-made ones first by provider, then the user's own. */
 export async function voiceCatalog(env: Env, userId: number) {
-  const eleven = await elevenVoices(env).catch((e) => { console.error("eleven voices", e); return [] as VoiceInfo[]; });
-  const own = await env.DB.prepare(`SELECT * FROM voices WHERE user_id = ? AND status != 'deleted' ORDER BY created_at DESC`).bind(userId).all<OwnVoiceRow>();
+  const [eleven, own] = await Promise.all([
+    elevenVoices(env).catch((e) => { console.error("eleven voices", e); return [] as VoiceInfo[]; }),
+    env.DB.prepare(`SELECT * FROM voices WHERE user_id = ? AND status != 'deleted' ORDER BY created_at DESC`).bind(userId).all<OwnVoiceRow>(),
+  ]);
   return {
     providers: { openai: Boolean(env.OPENAI_API_KEY), elevenlabs: Boolean(env.ELEVENLABS_API_KEY), gemini: Boolean(env.GEMINI_API_KEY) },
     voices: [...(env.OPENAI_API_KEY ? OPENAI_VOICES : []), ...(env.GEMINI_API_KEY ? GEMINI_VOICES : []), ...eleven],

@@ -41,8 +41,7 @@ textReels.onError((e, c) => {
 textReels.get("/config", async (c) => {
   const user = c.get("user");
   await refreshTraining(c.env, user.id).catch(() => undefined);
-  const catalog = await voiceCatalog(c.env, user.id);
-  const [music] = await listMusic(c.env, user.id);
+  const [catalog, [music], prefs] = await Promise.all([voiceCatalog(c.env, user.id), listMusic(c.env, user.id), getVoicePrefs(c.env, user.id)]);
   return c.json({
     ...catalog,
     isAdmin: isAdmin(c.env, user.id),
@@ -57,7 +56,7 @@ textReels.get("/config", async (c) => {
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
     canShorten: Boolean(c.env.ANTHROPIC_API_KEY),
     music: music ? { id: music.id, name: music.name, url: music.url } : null,
-    prefs: await getVoicePrefs(c.env, user.id),
+    prefs,
   });
 });
 

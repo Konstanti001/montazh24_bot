@@ -109,8 +109,12 @@ export async function fetchAyahs(ranges: QuranRange[], translation: QuranTransla
     const tr = translation === "none" ? null : (await get(translation, s))[n - 1];
     return { ar: ar.text.trim(), tr: tr?.text?.trim() ?? "" };
   };
-  const out: QuranAyah[] = [];
+  // Every surah text needed is read at the same time (from the shared base), not one after another.
   const first = ranges[0]!;
+  const surahs = new Set(ranges.map((r) => r.surah));
+  if (basmala && first.surah !== 1 && first.surah !== 9) surahs.add(1);
+  await Promise.all([...surahs].flatMap((s) => [get("quran-uthmani", s), ...(translation === "none" ? [] : [get(translation, s)])]));
+  const out: QuranAyah[] = [];
   if (basmala && first.surah !== 1 && first.surah !== 9) {
     const b = await one(1, 1);
     if (!b.ar) throw new QuranError("source_failed", 502, "basmala");
@@ -153,9 +157,10 @@ export async function countAyahs(env: Pick<Env, "DB">, ayahKeys: string[], what:
   if (!list.length) return;
   const now = Date.now();
   try {
-    await Promise.all(list.map((k) => env.DB.prepare(
+    // One batch: one trip to the database for all the ayahs.
+    await env.DB.batch(list.map((k) => env.DB.prepare(
       `INSERT INTO quran_ayah_stats (ayah, ${what}, updated_at) VALUES (?, 1, ?) ON CONFLICT(ayah) DO UPDATE SET ${what} = ${what} + 1, updated_at = excluded.updated_at`,
-    ).bind(k, now).run()));
+    ).bind(k, now)));
   } catch (e) { console.error("ayah stats failed", e); }
 }
 

@@ -4,6 +4,13 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Текст или аудио → Reels</title>
+  <!-- The page's scripts load at once, not one after another. -->
+  <link rel="modulepreload" href="./text.js" />
+  <link rel="modulepreload" href="../voicesettings.js" />
+  <link rel="modulepreload" href="../logosettings.js" />
+  <link rel="modulepreload" href="../subsettings.js" />
+  <link rel="modulepreload" href="../accordion.js" />
+  <link rel="modulepreload" href="../quick.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="./text.css" />

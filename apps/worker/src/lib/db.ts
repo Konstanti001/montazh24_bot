@@ -56,6 +56,9 @@ export interface ProjectRow {
 export const SOURCE_KEEP_MS = 30 * 24 * 3600 * 1000;
 
 export async function upsertUser(env: Env, u: { id: number; username?: string; first_name?: string; language_code?: string }): Promise<UserRow> {
+  // Every Mini App request passes here: a known user whose name has not changed costs one read, not a write and a read.
+  const known = await getUser(env, u.id);
+  if (known && known.username === (u.username ?? null) && known.first_name === (u.first_name ?? null) && known.language === (u.language_code ?? null)) return known;
   const now = Date.now();
   await env.DB.prepare(
     `INSERT INTO users (id, username, first_name, language, period_start, credits, created_at)

@@ -72,8 +72,7 @@ const projectOut = (p: ProjectRef) => ({ id: p.id, no: projectNo(p.num, "quran")
 
 quran.get("/config", async (c) => {
   const user = c.get("user");
-  const looks = await listMyLooks(c.env, user.id);
-  const project = await pageProject(c.env, user.id, c.req.query("project") || undefined);
+  const [looks, project] = await Promise.all([listMyLooks(c.env, user.id), pageProject(c.env, user.id, c.req.query("project") || undefined)]);
   return c.json({
     prefs: parseQuranPrefs(project.state.prefs),
     project: projectOut(project),
@@ -150,13 +149,22 @@ const readOf = (x: unknown): "ar" | "tr" | "both" => (x === "tr" || x === "both"
 
 /** The chosen ayahs with their translation, to read before building. */
 quran.post("/ayahs", async (c) => {
-  const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; show?: unknown; read?: unknown }>().catch(() => ({} as { ranges?: unknown; show?: unknown; read?: unknown }));
+  const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; show?: unknown; read?: unknown; peek?: unknown }>().catch(() => ({} as { ranges?: unknown; show?: unknown; read?: unknown; peek?: unknown }));
   const ch = readChoice(b);
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
-  await countAyahs(c.env, rangeKeys(ch.ranges), "opened");
+  // `peek`: the page loads the text ahead, while the ayahs are being chosen; it is counted as opened by /opened.
+  if (b.peek !== true) await countAyahs(c.env, rangeKeys(ch.ranges), "opened");
   // «Частями»: the same parts as in the reel, so the page can show how each ayah and its translation are cut.
   const out = b.show === "parts" ? ayahs.map((a) => ({ ...a, parts: splitAyah(a.ar, a.tr) })) : ayahs;
   return c.json({ ayahs: out, estSec: Math.round(quranEstimateSec(ayahs, readOf(b.read))) });
+});
+
+/** «Текст аятов» opened with a text loaded ahead: the ayahs count as opened (popularity of ayahs). */
+quran.post("/opened", async (c) => {
+  const r = checkRanges((await c.req.json<{ ranges?: unknown }>().catch(() => ({} as { ranges?: unknown }))).ranges);
+  if (!r.ok) throw new QuranError("bad_ranges", 400, r.error);
+  await countAyahs(c.env, rangeKeys(r.ranges), "opened");
+  return c.json({ ok: true });
 });
 
 /** One tafsir for one ayah. */

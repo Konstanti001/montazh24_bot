@@ -4,6 +4,8 @@ import { mountAccordion, sumLine, syncReveals } from "./accordion.js";
 import { PALETTES, dubName, openPrefSheet, paletteName, prefSheetOpen, stockName, textOn } from "./prefsheet.js";
 import { logoSettingsOpen, logoSummary, openLogoSettings } from "./logosettings.js";
 import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "./subsettings.js";
+import { patchKept, recall, remember, same } from "./quick.js";
+const KEPT = "video-page";
 const tg = window.Telegram?.WebApp;
 tg?.ready();
 tg?.expand();
@@ -422,6 +424,7 @@ function savePrefs(leaving) {
   const body = JSON.stringify({ video });
   if (body === state.savedPrefs) return;
   state.savedPrefs = body; state.ui.video = video;
+  patchKept(KEPT, (d) => ({ ...d, ui: { ...d.ui, video } }));
   fetch("/api/ui-prefs", { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } })
     .catch(() => { state.savedPrefs = null; });
 }
@@ -429,6 +432,7 @@ function savePrefs(leaving) {
 async function saveUi(patch) {
   const r = await api("/ui-prefs", { method: "PUT", body: JSON.stringify(patch) });
   state.ui = { ...r, video: state.ui.video };
+  patchKept(KEPT, (d) => ({ ...d, ui: state.ui }));
   return state.ui;
 }
 function showUiNames() {
@@ -581,29 +585,36 @@ function fillMusic(m) {
 
 // ---------- data ----------
 async function loadMe() {
+  // The profile and the open sections show at once from the copy kept on this phone, then the server's answer.
+  const kept = recall("me");
+  if (kept) showMe(kept);
   try {
     const me = await api("/me");
-    state.me = me;
-    state.left = me.quota.unlimited ? Infinity : me.quota.total;
-    state.isAdmin = Boolean(me.isAdmin);
-    state.textReels = Boolean(me.textReels);
-    $("tileText").classList.toggle("soon", !me.textReels);
-    $("tileText").querySelector(".tsub").textContent = me.textReels ? "Озвучим ваш текст или возьмём готовое аудио · проба" : "Озвучим ваш текст или возьмём готовое аудио · скоро";
-    // The voice is the narrator of «Текст или аудио → Reels» and of the tafsir in «Коран → Reels».
-    $("setVoice").classList.toggle("soon", !me.textReels && !me.quran);
-    state.quran = Boolean(me.quran);
-    $("tileQuran").classList.toggle("soon", !me.quran);
-    $("quranBadge").hidden = !!me.quran; // метку «Проба» владелец попросил убрать; «Скоро» видят те, кому ветка ещё закрыта
-    if (!me.textReels && !me.quran) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
-    $("brollFx").classList.toggle("hidden", !me.broll);
-    // The stock source (Pixabay, Pexels or both) is chosen once in «Настройки → Стоки».
-    $("dubBox").classList.toggle("hidden", !me.voices);
-    $("setDub").classList.toggle("soon", !me.voices);
-    showUiNames();
-    $("quota").textContent = me.quota.unlimited ? "Роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;
-    $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "Собрать ролик";
-    $("go").classList.toggle("muted-btn", state.left === 0);
+    remember("me", me);
+    if (!kept || !same(me, kept)) showMe(me);
   } catch (e) { $("quota").textContent = e.message; }
+}
+function showMe(me) {
+  state.me = me;
+  state.left = me.quota.unlimited ? Infinity : me.quota.total;
+  state.isAdmin = Boolean(me.isAdmin);
+  state.textReels = Boolean(me.textReels);
+  $("tileText").classList.toggle("soon", !me.textReels);
+  $("tileText").querySelector(".tsub").textContent = me.textReels ? "Озвучим ваш текст или возьмём готовое аудио · проба" : "Озвучим ваш текст или возьмём готовое аудио · скоро";
+  // The voice is the narrator of «Текст или аудио → Reels» and of the tafsir in «Коран → Reels».
+  $("setVoice").classList.toggle("soon", !me.textReels && !me.quran);
+  state.quran = Boolean(me.quran);
+  $("tileQuran").classList.toggle("soon", !me.quran);
+  $("quranBadge").hidden = !!me.quran; // метку «Проба» владелец попросил убрать; «Скоро» видят те, кому ветка ещё закрыта
+  if (!me.textReels && !me.quran) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
+  $("brollFx").classList.toggle("hidden", !me.broll);
+  // The stock source (Pixabay, Pexels or both) is chosen once in «Настройки → Стоки».
+  $("dubBox").classList.toggle("hidden", !me.voices);
+  $("setDub").classList.toggle("soon", !me.voices);
+  showUiNames();
+  $("quota").textContent = me.quota.unlimited ? "Роликов: без ограничений ♾" : `Доступно роликов: ${me.quota.total}`;
+  $("go").textContent = state.left === 0 ? "Бесплатные ролики закончились" : "Собрать ролик";
+  $("go").classList.toggle("muted-btn", state.left === 0);
 }
 
 function fmtDur(sec) {
@@ -1217,6 +1228,17 @@ function clearFile() {
   sums();
 }
 
+/** The style cards and the usual choice on the «Видео» page. */
+function showStyles(d) {
+  state.presets = d.presets; state.saved = d.saved; state.ui = d.ui;
+  state.selected = `p:${state.presets[0].id}`; state.baseStyle = state.selected;
+  state.brandbook = clone(state.presets[0].brandbook);
+  renderCards(); fillTune(); fillEffects(state.brandbook);
+  applyPrefs();
+  state.savedPrefs = JSON.stringify({ video: collectPrefs() });
+  state.prefsReady = true;
+}
+
 async function init() {
   $("download").onclick = (e) => { e.preventDefault(); if (e.currentTarget.dataset.url) openOutside(e.currentTarget.dataset.url); };
   $("file").onclick = () => { $("file").value = ""; };
@@ -1232,19 +1254,23 @@ async function init() {
   bindViews();
   bindLibrary();
   api("/track", { method: "POST", body: JSON.stringify({ step: "open_app" }) }).catch(() => {});
-  try {
-    let ui;
-    [state.presets, state.saved, ui] = await Promise.all([api("/presets"), api("/brandbooks"), api("/ui-prefs").catch(() => ({}))]);
-    state.ui = ui && typeof ui === "object" ? ui : {};
-    state.selected = `p:${state.presets[0].id}`; state.baseStyle = state.selected;
-    state.brandbook = clone(state.presets[0].brandbook);
-    renderCards(); fillTune(); fillEffects(state.brandbook);
-    applyPrefs();
-    state.savedPrefs = JSON.stringify({ video: collectPrefs() });
-    state.prefsReady = true;
-  } catch (e) { toast(e.message); }
-  showUiNames();
+  // Styles and the usual choice open at once from the copy kept on this phone; the server's answer follows quietly.
   loadMe();
+  const fresh = Promise.all([api("/presets"), api("/brandbooks"), api("/ui-prefs").catch(() => ({}))])
+    .then(([presets, saved, ui]) => ({ presets, saved, ui: ui && typeof ui === "object" ? ui : {} }));
+  const kept = recall(KEPT);
+  try {
+    showStyles(kept || await fresh);
+  } catch (e) { toast(e.message); }
+  fresh.then((d) => {
+    remember(KEPT, d);
+    if (!kept || same(d, kept)) return;
+    // Nothing changed on the page yet: it shows the server's answer; otherwise the user's changes stay.
+    if (!state.reuse && JSON.stringify({ video: collectPrefs() }) === state.savedPrefs) showStyles(d);
+    else { state.saved = d.saved; state.ui = { ...d.ui, video: state.ui.video }; }
+    showUiNames();
+  }).catch((e) => { if (kept) toast(e.message); });
+  showUiNames();
   loadProjects();
   loadTracks();
   initFontPanel();
