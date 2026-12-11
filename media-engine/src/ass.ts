@@ -137,14 +137,25 @@ function glowTags(l: Layer): string {
  * the layer's font lacks (Arabic in Montserrat, Russian in Amiri Quran) drawn with a fallback font.
  */
 function markWords(words: string[], l: Layer, arabicFont: string, after: string, active?: { i: number; color: string; pop: boolean }): string {
-  return words
-    .map((w, i) => {
-      const f = fontForWord(w, l.font, arabicFont);
-      let open = f.id === fontInfo(l.font).id ? "" : `\\fn${f.id}\\fs${fontSize(f.id, l.sizePx)}`;
-      if (active && i === active.i) open += `\\c${active.color}&${active.pop ? `\\fscx${Math.round(l.fx.scaleX * 1.12)}\\fscy${Math.round(l.fx.scaleY * 1.12)}` : ""}`;
-      return open ? `{${open}}${w}{\\r${after}}` : w;
-    })
-    .join(" ");
+  const own = fontInfo(l.font);
+  // Amiri's thin strokes and stacked vowel marks turn into a smudge among bold Cyrillic letters on a phone:
+  // inside Russian or English text Arabic words take the bolder Noto Naskh instead.
+  const arFont = !own.scripts.includes("ar") && /^Amiri/.test(arabicFont) ? "Noto Naskh Arabic Bold" : arabicFont;
+  // Neighbouring words with the same markup share one run: «(رضي الله عنهم)» keeps its right-to-left order.
+  const runs: { open: string; text: string; solo: boolean }[] = [];
+  words.forEach((w, i) => {
+    const f = fontForWord(w, l.font, arFont);
+    // An Arabic word inside Russian or English text (a Quran word in a tafsir, ﷺ after a name) is drawn a bit
+    // larger: Arabic letters with vowel marks look smaller than bold Cyrillic at the same size.
+    const inline = f.scripts.includes("ar") && !own.scripts.includes("ar") ? 1.15 : 1;
+    let open = f.id === own.id ? "" : `\\fn${f.id}\\fs${fontSize(f.id, l.sizePx * inline)}`;
+    const solo = !!active && i === active.i;
+    if (solo) open += `\\c${active!.color}&${active!.pop ? `\\fscx${Math.round(l.fx.scaleX * 1.12)}\\fscy${Math.round(l.fx.scaleY * 1.12)}` : ""}`;
+    const last = runs.at(-1);
+    if (last && !solo && !last.solo && last.open === open) last.text += ` ${w}`;
+    else runs.push({ open, text: w, solo });
+  });
+  return runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" ");
 }
 
 export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean } = {}): string {

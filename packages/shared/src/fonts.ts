@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ARABIC_GAPS } from "./font-gaps.ts";
 import { FIRDAWS_LOOKS } from "./looks-firdaws.ts";
 
 /**
@@ -72,9 +73,28 @@ export function scriptOf(word: string): Script {
 export function fontForWord(word: string, font: string, arabicFont: string): FontInfo {
   const sc = scriptOf(word);
   const f = fontInfo(font);
+  if (sc === "ar") return arabicCover(f.scripts.includes("ar" as never) ? f : fontInfo(arabicFont), word);
   if (f.scripts.includes(sc as never)) return f;
-  if (sc === "ar") return fontInfo(arabicFont);
   return fontInfo("Montserrat ExtraBold");
+}
+
+const GAP_RE = new Map<string, RegExp>();
+/** Does the font lack a sign of the word (a blessing ligature like ﵁ or ﷺ, a Quran mark)? */
+export function fontLacks(font: FontInfo, word: string): boolean {
+  if (!font.scripts.includes("ar" as never)) return true;
+  const cls = ARABIC_GAPS[font.id];
+  if (!cls) return false;
+  let re = GAP_RE.get(font.id);
+  if (!re) GAP_RE.set(font.id, (re = new RegExp(`[${cls}]`)));
+  return re.test(word);
+}
+/**
+ * The Arabic font itself, or, when it lacks a sign of the word (it would show as squares), a Noto font of
+ * the same kind that has every Arabic sign: Kufi for blocky fonts, Naskh for the rest.
+ */
+function arabicCover(f: FontInfo, word: string): FontInfo {
+  if (!fontLacks(f, word)) return f;
+  return fontInfo(/Kufi|Cairo|Tajawal|Lalezar|Rubik/.test(f.id) ? "Noto Kufi Arabic ExtraBold" : "Noto Naskh Arabic Bold");
 }
 
 const hexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "color must look like #RRGGBB");
