@@ -362,7 +362,14 @@ test("тафсир в ролике: голос диктора и текст в s
     assert.equal(rs.quran.read, "both");
     assert.deepEqual(rs.voice, { provider: "openai", id: "onyx" });
     assert.ok(rs.quran.ayahs.every((a: any) => a.tr), "перевод взят из источника, чтобы его прочитать");
-    assert.equal(JSON.parse(rj.brandbook).subtitles.translation.on, false, "на экране перевода нет");
+    // Subtitles under the ayah are off; the translation's text still shows while the narrator reads it (on by default).
+    assert.equal(rs.quran.subs, false);
+    assert.equal(rs.quran.trText, true);
+    assert.equal(JSON.parse(rj.brandbook).subtitles.translation.on, true, "строка перевода нужна на время его чтения");
+    res = await call("/quran/render", OWNER, { ...base, read: "both", narrator, subtitles: { enabled: true, ayahOn: true, trOn: false, trText: false, label: true } });
+    const rj2 = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any;
+    assert.equal(JSON.parse(rj2.brandbook).subtitles.translation.on, false, "на экране перевода нет");
+    assert.equal(JSON.parse(rj2.text_spec).quran.label, true);
 
     // The ayah off the screen, the tafsir text on: only the second line is drawn.
     res = await call("/quran/render", OWNER, { ...base, subtitles: { enabled: false }, tafsir: { slug: "russian-mokhtasar", text: "Кратко.", voice: "tts", narrator } });

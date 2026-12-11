@@ -473,6 +473,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     const spec = job.spec;
     // «Коран → Reels»: the reciter's ayahs take the place of a voiced text; the translation comes from the source.
     let translation: { to: string; phrases: Phrase[] } | undefined;
+    let labels: { text: string; start: number; end: number }[] | undefined;
     let voice: { path: string; words: Word[]; duration: number };
     let b = parseBrandbook(job.brandbook);
     if (spec.quran) {
@@ -486,6 +487,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       // The ayah translation shows only when the style has its line on; the tafsir text has its own switch.
       const phrases = tr && b.subtitles.translation.on ? [...r.phrases] : [];
       voice = r;
+      labels = r.labels.length ? r.labels : undefined;
       if (tafsir) {
         const joined = await joinTafsir(dir, r.path, r.duration, tafsir.path);
         const placed = tafsir.words.map((w) => ({ ...w, start: round3(w.start + joined.offset), end: round3(w.end + joined.offset) }));
@@ -498,6 +500,8 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
         }
         voice = { path: joined.path, words, duration: joined.duration };
       }
+      // The name stays to the very end, over the tafsir too.
+      if (labels) labels[labels.length - 1]!.end = voice.duration + TAIL_SEC;
       const to = tr || (spec.quran.tafsir ? QURAN_TAFSIRS[spec.quran.tafsir.slug].lang : "");
       if (to && phrases.length) translation = { to, phrases };
     } else {
@@ -550,7 +554,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     // The usual render adds subtitles, music, logo and graphics, exactly as for a filmed video.
     await renderJob({
       jobId: job.jobId, sourceUrl: "https://local/source", outputUploadUrl: job.outputUploadUrl, musicUrl: job.musicUrl, logoUrl: job.logoUrl,
-      words: voice.words, language: spec.language, brandbook: b, translation, fitText: Boolean(spec.quran), callbackUrl: job.callbackUrl, callbackToken: job.callbackToken,
+      words: voice.words, language: spec.language, brandbook: b, translation, fitText: Boolean(spec.quran), labels, callbackUrl: job.callbackUrl, callbackToken: job.callbackToken,
     }, { localSource: source, saveWords: true });
   } catch (e) {
     console.error(job.jobId, e);

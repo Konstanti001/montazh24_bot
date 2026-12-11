@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AYAH_AUDIO_BITRATES, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, ayahAudioUrl, quranTimeline, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { AYAH_AUDIO_BITRATES, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, quranTimeline, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -95,7 +95,7 @@ export const AYAH_TR_GAP_SEC = 0.4;
  * and the subtitle timing: the ayah (whole or in parts) and its translation as the second line.
  * `read`: the reciter ("ar"), the translation read by the narrator ("tr"), or each ayah and then its translation.
  */
-export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[]): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number }> {
+export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[]): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number; labels: { text: string; start: number; end: number }[] }> {
   const ayahs = q.ayahs;
   const read = q.read ?? "ar";
   if (read !== "ar") {
@@ -122,7 +122,12 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
   await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", path], "join ayahs");
 
   // The Arabic parts follow the reciter: only over the recitation (not the translation read after it), changing at its pauses.
-  const { words, phrases } = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, q.show === "parts" ? AYAH_CHUNK_WORDS : Infinity,
-    read === "tr" ? {} : { arDurs: rec.map((r) => r.duration), pauses: rec.map((r) => r.pauses) });
-  return { path, words, phrases, duration: (await probe(path)).duration };
+  // With the translation read after each ayah, the ayah leaves the screen as the narrator starts: then only the translation's text.
+  const shown = { subs: q.subs !== false, trText: q.trText !== false };
+  const { words, phrases, spans } = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, q.show === "parts" ? AYAH_CHUNK_WORDS : Infinity,
+    read === "tr" ? shown : { arDurs: rec.map((r) => r.duration), pauses: rec.map((r) => r.pauses), ...(read === "both" ? { trGap: AYAH_TR_GAP_SEC } : {}), ...shown });
+  const duration = (await probe(path)).duration;
+  // The surah and ayah name: each ayah's from its start to the next one's, the first from the very start.
+  const labels = q.label ? spans.map((s, i) => ({ text: ayahLabel(ayahs[i]!.key), start: i ? s.start : 0, end: spans[i + 1]?.start ?? duration })) : [];
+  return { path, words, phrases, duration, labels };
 }

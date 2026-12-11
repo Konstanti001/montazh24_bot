@@ -169,6 +169,12 @@ export const QuranPartSchema = z.object({
   show: z.enum(["ayah", "parts"]).default("ayah"),
   /** What is heard: the reciter, the translation read by the narrator voice, or both (each ayah, then its translation). */
   read: z.enum(["ar", "tr", "both"]).default("ar"),
+  /** Russian subtitles under the ayah while the reciter reads (the page's «Перевод смыслов»). */
+  subs: z.boolean().default(true),
+  /** The translation's text on screen while the narrator reads it («Текст перевода на экране»). */
+  trText: z.boolean().default(true),
+  /** The surah and ayah name over the whole reel: ayah, translation and tafsir. */
+  label: z.boolean().default(false),
   ranges: z.array(QuranRangeSchema).min(1).max(MAX_QURAN_RANGES),
   /** Filled by the Worker from the source; the page never sends them. */
   ayahs: z.array(QuranAyahSchema).min(1).max(MAX_QURAN_AYAHS + 1),
@@ -326,10 +332,17 @@ export function quranTimeline(
    * `arDurs[i]`: how long the reciter reads ayah i (less than `durs[i]` when its translation is read after it);
    * `pauses[i]`: the reciter's pauses inside ayah i (middle of each silence, seconds from the ayah's start).
    */
-  o: { arDurs?: number[]; pauses?: number[][] } = {},
-): { words: Word[]; phrases: Phrase[] } {
+  o: {
+    arDurs?: number[]; pauses?: number[][];
+    /** The translation is read after each ayah, this long after the recitation ends (seconds). */
+    trGap?: number;
+    /** Russian subtitles under the ayah (default on) and the translation text while it is read (default on). */
+    subs?: boolean; trText?: boolean;
+  } = {},
+): { words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[] } {
   const words: Word[] = [];
   const phrases: Phrase[] = [];
+  const spans: { start: number; end: number }[] = [];
   let t = lead;
   ayahs.forEach((a, i) => {
     const dur = Math.max(0.3, durs[i] ?? 0);
@@ -341,18 +354,37 @@ export function quranTimeline(
     // The parts follow the recitation only (not the translation read after it), with their borders at the reciter's real pauses.
     const arDur = Math.min(dur, Math.max(0.3, o.arDurs?.[i] ?? dur));
     const cuts = partBorders(chunks, Math.max(0.2, arDur - 0.1), o.pauses?.[i] ?? []);
+    // When the translation is read after the ayah, the ayah leaves the screen as the reciter stops (Mi 2026-12-11:
+    // it must not freeze while the narrator reads); otherwise the last part stays to the end of the ayah's block.
+    const trAfter = o.trGap !== undefined && arDur < dur - 0.05;
     chunks.forEach((c, k) => {
       const start = s0 + (k ? cuts[k - 1]! : 0);
-      // The last part stays on screen to the end of the ayah's block (while its translation is read too).
-      const end = k < chunks.length - 1 ? s0 + cuts[k]! : t + dur - 0.05;
+      const end = k < chunks.length - 1 ? s0 + cuts[k]! : trAfter ? s0 + arDur - 0.05 : t + dur - 0.05;
       words.push({ w: c, start: round3(start), end: round3(Math.max(start + 0.1, end)) });
     });
-    if (split.tr.length === chunks.length && chunks.length > 1) {
-      split.tr.forEach((t, k) => { if (t) phrases.push({ i0: i0 + k, i1: i0 + k, text: t }); });
-    } else if (a.tr.trim() && words.length > i0) phrases.push({ i0, i1: words.length - 1, text: a.tr.trim() });
+    const tr = a.tr.trim();
+    if (o.subs !== false) {
+      if (split.tr.length === chunks.length && chunks.length > 1) {
+        split.tr.forEach((t, k) => { if (t) phrases.push({ i0: i0 + k, i1: i0 + k, text: t }); });
+      } else if (tr && words.length > i0) phrases.push({ i0, i1: words.length - 1, text: tr });
+    }
+    // While the narrator reads the translation: only its text, as the second line; an empty first-line word carries the time.
+    if (trAfter && tr && o.trText !== false) {
+      const ts = t + arDur + o.trGap!;
+      words.push({ w: "", start: round3(ts), end: round3(Math.max(ts + 0.3, t + dur - 0.05)) });
+      phrases.push({ i0: words.length - 1, i1: words.length - 1, text: tr });
+    }
+    spans.push({ start: round3(t), end: round3(t + dur) });
     t += dur + (i < ayahs.length - 1 ? gap : 0);
   });
-  return { words, phrases };
+  return { words, phrases, spans };
+}
+
+/** «Аль-Бакара · 23» for the ayah key "2:23" (the name over the reel). */
+export function ayahLabel(key: string): string {
+  const [s, a] = key.split(":").map(Number);
+  const name = SURAH_NAMES[(s ?? 0) - 1];
+  return name && a ? `${name} · ${a}` : key;
 }
 
 /**

@@ -23,6 +23,8 @@ export interface RenderInput {
   translation?: { to: string; phrases: Phrase[] };
   /** Keep long text inside the frame (Quran: a whole ayah and its translation). */
   fitText?: boolean;
+  /** Text over the whole reel at the top, each with its own time on the source. */
+  labels?: { text: string; start: number; end: number }[];
   /** Voice-over files, one per translated phrase (same order as `translation.phrases`); missing ones are skipped. */
   dubPaths?: (string | undefined)[];
   /** Stock video inserts: source-timeline start and a downloaded clip. */
@@ -347,7 +349,11 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   const translation = input.translation?.phrases.length
     ? { to: input.translation.to, lines: phraseTimes(input.words, input.translation.phrases, keep) }
     : undefined;
-  await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText }), "utf8");
+  const labels = (input.labels ?? []).map((l) => {
+    const m = remapWords([{ w: l.text, start: l.start, end: l.end }], keep)[0];
+    return m ? { text: l.text, start: m.start, end: m.end } : null;
+  }).filter((l): l is { text: string; start: number; end: number } => Boolean(l));
+  await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText, labels }), "utf8");
   const { w: VIDEO_W, h: VIDEO_H } = frameSize(b);
 
   const args: string[] = ["-hide_banner", "-nostats", "-y", "-i", input.sourcePath];

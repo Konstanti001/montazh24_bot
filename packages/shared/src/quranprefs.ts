@@ -49,6 +49,10 @@ export const QuranPrefsSchema = z.object({
   show: opt(z.enum(["ayah", "parts"])),
   read: opt(z.enum(["ar", "tr", "both"])),
   trOn: opt(z.boolean()),
+  /** The translation's text on screen while the narrator reads it. */
+  trText: opt(z.boolean()),
+  /** The surah and ayah name over the whole reel. */
+  labelOn: opt(z.boolean()),
 });
 export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;
 

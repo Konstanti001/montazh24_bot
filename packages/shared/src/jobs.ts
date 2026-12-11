@@ -42,6 +42,8 @@ export interface RenderRequest {
   translation?: { to: string; phrases: Phrase[] };
   /** Long text (a whole ayah with its translation): shrink both lines and keep them inside the frame, never overlapping. */
   fitText?: boolean;
+  /** Text over the whole reel at the top (Quran: «Аль-Бакара · 23»), each with its own time. */
+  labels?: { text: string; start: number; end: number }[];
   brandbook: Brandbook;
   callbackUrl: string;
   callbackToken: string;
