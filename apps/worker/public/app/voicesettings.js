@@ -65,7 +65,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
   sheet.innerHTML = `
     <div class="sheetbox">
       <div class="sheethead"><button type="button" class="secondary" data-close>← Назад</button><b>🎙 Настройка голоса</b></div>
-      <p class="muted">Выберите голос один раз. Он читает ролики «Текст или аудио → Reels» и тафсир в «Коран → Reels».</p>
+      <p class="muted">Выберите голос один раз. Он читает ролики «Текст или аудио → Reels» и тафсир в «Коран → Reels». Всё сохраняется само.</p>
       <div class="vs-chips" data-filter>
         <button type="button" data-v="all" class="on">Все</button>
         <button type="button" data-v="male">Мужские</button>
@@ -107,7 +107,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
         <p class="muted">После нажатия бот пришлёт инструкцию. Закройте приложение, запишите голосовые в чате с ботом и нажмите «Создать голос». Профессиональный клон обучается несколько часов и требует тарифа ElevenLabs Creator или выше.</p>
         <div data-ownlist></div>
       </details>
-      <div class="sheetbtns"><button type="button" class="primary" data-save>✓ Сохранить голос</button></div>
+      <div class="vs-saved" data-saved aria-live="polite">Изменения сохраняются сами</div>
     </div>`;
   const q = (s) => sheet.querySelector(s);
   const k = (name) => q(`[data-k="${name}"]`);
@@ -168,7 +168,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
       play.setAttribute("aria-label", `Прослушать: ${v.name}`);
       play.onclick = (e) => { e.stopPropagation(); preview(v, play); };
       card.append(t, play);
-      card.onclick = () => { st.voice = { provider: v.provider, id: v.id }; renderVoices(); syncModel(); };
+      card.onclick = () => { st.voice = { provider: v.provider, id: v.id }; renderVoices(); syncModel(); saveSoon(); };
       box.append(card);
     }
   };
@@ -197,7 +197,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
           cfg = await api("/text-reels/config");
           if (same(st.voice, { provider: "own", id: v.id })) st.voice = defaultVoice(cfg);
           if (same(st.arabicVoice, { provider: "own", id: v.id })) st.arabicVoice = null;
-          renderOwn(); renderVoices(); fillArabic(); syncModel();
+          renderOwn(); renderVoices(); fillArabic(); syncModel(); saveSoon();
         } catch (e) { toast(e.message); }
       };
       row.append(del); box.append(row);
@@ -212,7 +212,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
   k("arabicVoice").onchange = () => {
     const v = k("arabicVoice").value;
     st.arabicVoice = v ? { provider: v.split(":")[0], id: v.split(":").slice(1).join(":") } : null;
-    syncModel();
+    syncModel(); saveSoon();
   };
   sheet.querySelectorAll("[data-clone]").forEach((b) => (b.onclick = async () => {
     try {
@@ -226,6 +226,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
   function close() {
     if (current !== handle) return;
     current = null;
+    flush();
     q("[data-player]").pause();
     sheet.remove();
     document.body.classList.remove("noscroll");
@@ -235,21 +236,31 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
   }
   const handle = { close };
   q("[data-close]").onclick = close;
-  q("[data-save]").onclick = async () => {
-    if (!st.voice) return toast("Выберите голос.");
-    const body = {
-      voice: st.voice, arabicVoice: st.arabicVoice, style: k("style").value, speed: Number(k("speed").value),
-      pauseSec: Number(k("pauseSec").value), elevenModel: k("elevenModel").value || "eleven_multilingual_v2", previewText: k("previewText").value.trim(),
-    };
-    const btn = q("[data-save]"); btn.disabled = true; btn.textContent = "Сохраняю…";
+  // Like the subtitle style: every change is saved by itself a moment later (and when the sheet closes).
+  const body = () => ({
+    voice: st.voice, arabicVoice: st.arabicVoice, style: k("style").value, speed: Number(k("speed").value),
+    pauseSec: Number(k("pauseSec").value), elevenModel: k("elevenModel").value || "eleven_multilingual_v2", previewText: k("previewText").value.trim(),
+  });
+  let sent = JSON.stringify(body()), timer = null;
+  const mark = (t) => { q("[data-saved]").textContent = t; };
+  async function flush() {
+    clearTimeout(timer); timer = null;
+    const b = body();
+    if (!b.voice) return;
+    const json = JSON.stringify(b);
+    if (json === sent) return;
+    sent = json;
+    mark("Сохраняю…");
     try {
-      const saved = await api("/text-reels/voice-prefs", { method: "PUT", body: JSON.stringify(body) });
+      const saved = await api("/text-reels/voice-prefs", { method: "PUT", body: json });
       cfg.prefs = saved;
       onSave?.(fillPrefs(cfg, saved), cfg);
-      tg?.HapticFeedback?.notificationOccurred?.("success");
-      close();
-    } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = "✓ Сохранить голос"; }
-  };
+      mark("✓ Сохранено");
+    } catch (e) { sent = null; mark("Не сохранилось, попробую при следующем изменении"); toast(e.message); }
+  }
+  function saveSoon() { clearTimeout(timer); timer = setTimeout(flush, 700); }
+  ["style", "elevenModel", "speed", "pauseSec"].forEach((n) => k(n).addEventListener("change", saveSoon));
+  k("previewText").addEventListener("input", saveSoon);
 
   syncLabels(); renderProviders(); renderVoices(); fillArabic(); renderOwn(); syncModel();
   current = handle;
