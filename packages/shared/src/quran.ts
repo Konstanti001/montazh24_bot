@@ -179,6 +179,8 @@ export const QuranPartSchema = z.object({
   subs: z.boolean().default(true),
   /** The translation's text on screen while the narrator reads it («Текст перевода на экране»). */
   trText: z.boolean().default(true),
+  /** The ayah's number in a round mark «۝٤» after its last part (Mi 2026-12-12, as in a mushaf). */
+  num: z.boolean().default(false),
   /** The surah and ayah name over the whole reel: ayah, translation and tafsir. */
   label: z.boolean().default(false),
   /** «Заголовок»: one text over the whole reel (the page puts the first chosen ayah there; the user may rewrite it). */
@@ -550,6 +552,8 @@ export function quranTimeline(
     trGap?: number;
     /** Russian subtitles under the ayah (default on) and the translation text while it is read (default on). */
     subs?: boolean; trText?: boolean;
+    /** The ayah's number «۝٤» after the last part of each ayah (`key` gives the number). */
+    num?: boolean;
   } = {},
 ): { words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[] } {
   const words: Word[] = [];
@@ -560,7 +564,10 @@ export function quranTimeline(
     const dur = Math.max(0.3, durs[i] ?? 0);
     // Whole: one line for the ayah and one for its translation. In parts: each part with its own piece of translation.
     const split = Number.isFinite(maxWords) ? splitAyah(a.ar, a.tr, maxWords, a.key) : { ar: chunkAyah(a.ar, maxWords), tr: [a.tr.trim()] };
-    const chunks = split.ar;
+    const chunks = [...split.ar];
+    // The number goes after the ayah's last part; a basmala put before another surah is not that surah's ayah.
+    const basmalaOnly = a.key === "1:1" && ayahs.some((x) => x.key && !x.key.startsWith("1:"));
+    if (o.num && a.key && !basmalaOnly && chunks.length) chunks[chunks.length - 1] += ` ${ayahNumberMark(a.key)}`;
     const i0 = words.length;
     const s0 = t + 0.05;
     // The parts follow the recitation only (not the translation read after it), with their borders at the reciter's real pauses.
@@ -591,6 +598,14 @@ export function quranTimeline(
   });
   return { words, phrases, spans };
 }
+
+/** The end-of-ayah mark with the ayah's number in Arabic-Indic digits: "2:4" → «۝٤» (drawn as a round medallion). */
+export function ayahNumberMark(key: string): string {
+  const n = key.split(":")[1] ?? "";
+  return `\u06DD${n.replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)))}`;
+}
+/** A trailing ayah number mark in a line of text («… يُوقِنُونَ ۝٤»). */
+export const AYAH_NUMBER_RE = /\s*(\u06DD[\u0660-\u0669]+)$/;
 
 /** «Аль-Бакара · 23» for the ayah key "2:23" (the name over the reel). */
 export function ayahLabel(key: string): string {

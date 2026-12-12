@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS,
+  splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS, ayahNumberMark,
   AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
   SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
 } from "./index.ts";
@@ -236,4 +236,13 @@ test("файлы проверенной разбивки совпадают с �
     }
   }
   assert.equal(keys.size, Object.keys(CHECKED_SPLITS).length);
+});
+
+test("номер аята ставится после последней части аята, но не у басмалы перед другой сурой", () => {
+  assert.equal(ayahNumberMark("2:286"), "۝٢٨٦");
+  const ayahs = [{ key: "1:1", ar: "بسم الله الرحمن الرحيم", tr: "Во имя Аллаха" }, { key: "112:1", ar: "قل هو الله أحد", tr: "Скажи: «Он — Аллах Единый»" }];
+  const t = quranTimeline(ayahs, [2, 2], 0, 0.5, Infinity, { num: true });
+  assert.equal(t.words[0]!.w, "بسم الله الرحمن الرحيم");
+  assert.equal(t.words[1]!.w, "قل هو الله أحد ۝١");
+  assert.equal(quranTimeline(ayahs, [2, 2], 0).words[1]!.w, "قل هو الله أحد");
 });

@@ -121,23 +121,24 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
   const mid = read === "both" ? await silence(join(dir, "gap-tr.wav"), AYAH_TR_GAP_SEC) : "";
   const leadPath = await silence(join(dir, "lead.wav"), lead);
   const files = [leadPath];
-  const shown = { subs: q.subs !== false, trText: q.trText !== false };
+  const shown = { subs: q.subs !== false, trText: q.trText !== false, num: q.num === true };
   const maxWords = q.show === "parts" ? AYAH_CHUNK_WORDS : Infinity;
   let timed: Timed;
 
   if (when === "part") {
     // Each sentence (part at the pause signs) of the ayah, then its piece of the translation, then the next one.
-    const units: { ayah: number; ar: string; tr: string; arPath: string; arDur: number; pauses: number[] }[] = [];
+    // `key` only on the ayah's last sentence: the ayah's number goes after it.
+    const units: { ayah: number; ar: string; tr: string; arPath: string; arDur: number; pauses: number[]; key?: string }[] = [];
     for (const [i, a] of ayahs.entries()) {
       const r = rec[i]!;
       const sp = splitAyah(a.ar, a.tr, AYAH_CHUNK_WORDS, a.key);
       const ok = sp.ar.length > 1 && sp.tr.length === sp.ar.length && sp.tr.every((t) => t.trim());
-      if (!ok) { units.push({ ayah: i, ar: a.ar, tr: a.tr.trim(), arPath: r.path, arDur: r.duration, pauses: [] }); continue; }
+      if (!ok) { units.push({ ayah: i, ar: a.ar, tr: a.tr.trim(), arPath: r.path, arDur: r.duration, pauses: [], key: a.key }); continue; }
       const cuts = partBorders(sp.ar, Math.max(0.2, r.duration - 0.1), r.pauses);
       for (let k = 0; k < sp.ar.length; k++) {
         const from = k ? cuts[k - 1]! : 0, to = k < sp.ar.length - 1 ? cuts[k]! : r.duration;
         const c = await cut(r.path, join(dir, `ayah-${i}-p${k}.wav`), from, to);
-        units.push({ ayah: i, ar: sp.ar[k]!, tr: sp.tr[k]!.trim(), arPath: c.path, arDur: c.duration, pauses: [] });
+        units.push({ ayah: i, ar: sp.ar[k]!, tr: sp.tr[k]!.trim(), arPath: c.path, arDur: c.duration, pauses: [], ...(k === sp.ar.length - 1 ? { key: a.key } : {}) });
       }
     }
     const trs = await voiceTr!(units.map((u) => u.tr));
