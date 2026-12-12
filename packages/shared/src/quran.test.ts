@@ -283,3 +283,32 @@ test("подсветка слова: время слов Quran.Foundation лож
   const old = quranTimeline([{ ar, tr: "x", key: "2:2" }], [4], 0.25, AYAH_GAP_SEC, Infinity, { wordTimes: [null] });
   assert.equal(old.words.length, 1);
 });
+
+test("шкала времени редактора: те же части и время, что в ролике", async () => {
+  const { previewTimeline, timelineAt, pausesFromWordTimes, quranTimeline: qt } = await import("./index.ts");
+  const ayahs = [
+    { key: "2:2", ar: "ذَٰلِكَ ٱلْكِتَٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ", tr: "Это Писание, в котором нет сомнения, верный путь для богобоязненных." },
+    { key: "2:3", ar: "ٱلَّذِينَ يُؤْمِنُونَ بِٱلْغَيْبِ وَيُقِيمُونَ ٱلصَّلَوٰةَ وَمِمَّا رَزَقْنَٰهُمْ يُنفِقُونَ", tr: "которые веруют в сокровенное, совершают намаз и расходуют из того, чем Мы их наделили," },
+  ];
+  // Only the reciter: exactly what the render counts with the same lengths.
+  const p = previewTimeline(ayahs, [7, 8], { show: "lines" });
+  const r = qt(ayahs, [7, 8], 0.25, AYAH_GAP_SEC, 7, { arDurs: [7, 8], pauses: [[], []], subs: true, trText: true, num: false, mode: "lines" });
+  assert.deepEqual(p.words, r.words);
+  assert.equal(p.duration, 0.25 + 7 + AYAH_GAP_SEC + 8);
+  // What is on screen at a moment: the part being read and its piece of translation; before the start, the first part.
+  assert.equal(timelineAt(p, 0).main, p.words[0]!.w);
+  const late = timelineAt(p, 14);
+  assert.equal(late.main, p.words.at(-1)!.w);
+  assert.ok(late.tr.length > 0);
+  // The translation read at the end: the ayahs leave, then only the translation's text, and the reel is longer.
+  const end = previewTimeline(ayahs, [7, 8], { read: "both", trWhen: "end", trSec: () => 5 });
+  assert.equal(end.words.at(-1)!.w, "");
+  assert.equal(timelineAt(end, end.duration - 1).tr, ayahs[1]!.tr);
+  assert.ok(end.duration > p.duration + 10);
+  // After each sentence: every sentence is followed by its translation.
+  const part = previewTimeline(ayahs, [7, 8], { read: "both", trWhen: "part", show: "sentences" as never, trSec: () => 2 });
+  assert.ok(part.words.some((w) => w.w === ""));
+  assert.equal(part.spans.length, 2);
+  // Exact word timings (ms) turn into the reciter's pauses between words.
+  assert.deepEqual(pausesFromWordTimes([[0, 400], [400, 900], [1200, 1800]]), [1.05]);
+});

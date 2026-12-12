@@ -18,6 +18,6 @@ const api = async (path, o) => {
 };
 await initSubStyle(api);
 window.S = S;
-await openSubSettings({ ...(Q.opts||{}), ...(Q.opts?.trLang ? { translationLang: () => Q.opts.trLang } : {}), onTitle: Q.opts?.onTitle ? (t) => { window.titleOut = t; } : undefined, ...(Q.opts?.layers ? { onLayers: (l) => { window.layersOut = l; } } : {}) });
+await openSubSettings({ ...(Q.opts||{}), ...(Q.opts?.trLang ? { translationLang: () => Q.opts.trLang } : {}), ...(Q.opts?.timeline ? { timeline: async () => Q.opts.timeline } : {}), onTitle: Q.opts?.onTitle ? (t) => { window.titleOut = t; } : undefined, ...(Q.opts?.layers ? { onLayers: (l) => { window.layersOut = l; } } : {}) });
 window.ready = true;
 </script></body></html>

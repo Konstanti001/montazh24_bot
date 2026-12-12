@@ -55,6 +55,10 @@ const ICONS = {
   layers: '<path d="m12 3 9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
   my: '<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8Z"/>',
   spark: '<path d="M11 3.5 12.9 9l5.6 2-5.6 2L11 18.5 9.1 13l-5.6-2 5.6-2Z"/><path d="m18.5 15.5.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z"/>',
+  // the Shorts mask: a phone with the column of buttons on the right and the channel line at the bottom
+  phone: '<rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M15 11.5v.01M15 14.5v.01M8.8 17.6h3.6"/>',
+  play: '<path d="M8.5 5.8v12.4a.6.6 0 0 0 .9.5l9.9-6.2a.6.6 0 0 0 0-1L9.4 5.3a.6.6 0 0 0-.9.5Z"/>',
+  pause: '<path d="M9 5.5v13M15 5.5v13"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4.5 18 5.2-5.2 3.4 3.4 2.5-2.5 3.9 4.3"/>',
 };
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -134,6 +138,8 @@ const HTML = `
     <button type="button" data-fs="bgBtn" title="Фото на фон">${svg("photo")}</button>
     <button type="button" class="fs-fmtbtn" data-fs="fmt" title="Формат кадра">9:16</button>
     <button type="button" class="fs-sfbtn fs-fmtbtn" data-fs="sfBtn" title="SF, спецэффекты: студия, 3D и готовые формы" aria-label="SF, спецэффекты" aria-pressed="false">SF</button>
+    <button type="button" class="hidden" data-fs="maskBtn" title="Интерфейс Shorts поверх кадра" aria-label="Интерфейс Shorts поверх кадра" aria-pressed="false">${svg("phone")}</button>
+    <button type="button" class="hidden" data-fs="playBtn" title="Проиграть" aria-label="Проиграть">${svg("play")}</button>
   </div>
   <div class="fs-laymenu hidden" data-fs="layMenu" role="menu"></div>
   <div class="fs-anmenu hidden" data-fs="anMenu" aria-label="Место в кадре и длина строки">
@@ -158,6 +164,8 @@ const HTML = `
       <button type="button" class="hidden" data-fs="aa" tabindex="-1">Aa</button><button type="button" class="hidden" data-fs="sf" tabindex="-1">SF</button>
       <button type="button" data-al="left" title="Прижать к левому полю"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h13"/></svg></button><button type="button" data-al="center" title="По центру"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7.5 12h9M5.5 18h13"/></svg></button><button type="button" data-al="right" title="Прижать к правому полю"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M11 12h9M7 18h13"/></svg></button>
     </div>
+    <div class="fs-mask hidden" data-fs="mask" aria-hidden="true"></div>
+    <div class="fs-tl hidden" data-fs="tl" role="slider" aria-label="Время в ролике" tabindex="0"><i class="fs-tlbar"><i data-fs="tlFill"></i></i><i class="fs-tlknob" data-fs="tlKnob"></i></div>
     <i class="fs-mz l" data-fs="mzL"></i><i class="fs-mz r" data-fs="mzR"></i>
     <span class="fs-studio" aria-hidden="true"><i></i>СТУДИЯ ЭФФЕКТОВ</span>
     <span class="fs-hint" data-fs="hint">Нажмите на текст, чтобы выбрать · мимо текста, чтобы снять</span>
@@ -306,7 +314,11 @@ export async function openFontStudio(opts = {}) {
     photos: [],
     bg: null,
     trY: 0.86,
+    // the see-through Shorts interface over the 9:16 frame: off whenever the editor opens
+    mask: false,
   };
+  /** The reel's timeline (Quran page): {data: {duration, words, phrases}, at: seconds, cur: {ar, tr, i}}. */
+  const TL = { data: null, at: 0, cur: null, playing: false, raf: 0, last: { ar: "", tr: "" } };
   if (!FORMATS[V.fmt]) V.fmt = "9:16";
   if (V.tab === "look") V.tab = "text"; // «Эффекты» became a part of «Текст»
   if (!TABS.some(([k]) => k === V.tab)) V.tab = "presets";
@@ -479,9 +491,20 @@ export async function openFontStudio(opts = {}) {
     if (P) opts.onLayers?.({ ...P });
   }
   /** The example: the page's own text (the chosen ayah and its translation) or the ayah 2:152. */
-  const sample = (L) => opts.sample?.[L] || AYAH[L];
+  // On the timeline (the Quran page) the example is what the reel shows at that moment: the part of the ayah and
+  // its translation; an empty line is hidden then (the ayah leaves while the narrator reads, Mi 2026-12-11).
+  const now = () => (TL.data ? TL.cur : null);
+  const sample = (L) => {
+    const n = now();
+    if (n && (L === "ar" || L === opts.translationLang?.())) return L === "ar" ? n.ar : n.tr;
+    return opts.sample?.[L] || AYAH[L];
+  };
   /** Text of the main layer: on the Quran page with a non-Arabic main language it is the chosen translation. */
-  const mainText = () => (flip() && opts.sample?.[opts.translationLang?.()]) || sample(mainL());
+  const mainText = () => {
+    const n = now();
+    if (n) return flip() ? n.tr : n.ar;
+    return (flip() && opts.sample?.[opts.translationLang?.()]) || sample(mainL());
+  };
   function setLayer(layer, { quiet = false } = {}) {
     logoPick(false);
     // Choosing a layer that is switched off switches it on.
@@ -757,6 +780,7 @@ export async function openFontStudio(opts = {}) {
     V.scale = k;
     q("fmt").textContent = V.fmt;
     draw();
+    drawMask();
     fitStage();
   }
   /**
@@ -794,7 +818,14 @@ export async function openFontStudio(opts = {}) {
     const words = mainText().split(" ");
     // A Quran reel has no highlighted word, so the example has none either.
     const active = opts.ayah ? -1 : V.tick % words.length;
-    paint(q("txt"), q("trTxt"), st, k, mainText(), sample(T), L, T, active, false);
+    const mt = mainText(), tt = sample(T);
+    if (TL.data) {
+      // an empty line keeps the last text for its size and place, unseen
+      if (mt) TL.last.m = mt; if (tt) TL.last.t = tt;
+      q("anim").style.visibility = mt ? "" : "hidden";
+      q("trAnim").style.visibility = tt ? "" : "hidden";
+    }
+    paint(q("txt"), q("trTxt"), st, k, mt || TL.last.m || " ", tt || TL.last.t || " ", L, T, active, false);
     const ti = st.title, tiL = titleLayer(st);
     paintTitle(q("tiTxt"), st, k, titleText(), titleLang());
     q("sel").style.transform = lineTransform(st.fx, k, q("txt").offsetHeight);
@@ -1466,6 +1497,7 @@ export async function openFontStudio(opts = {}) {
     try { LG = await S.api("/logo"); } catch { LG = null; }
     if (!root || !LG) return;
     drawLogo();
+    drawMask();
     if (!q("layMenu").classList.contains("hidden")) renderLayMenu();
     if (V.open === "layers") renderLayers();
     if (V.open === "logo") renderLogoPane();
@@ -1697,6 +1729,165 @@ export async function openFontStudio(opts = {}) {
     haptic("medium");
     changed({ refill: true });
   };
+
+
+  /* ---------- the reel's timeline and the Shorts mask (Mi 2026-12-12) ---------- */
+  // The timeline: the page counts the reel as the render does (`previewTimeline`), the editor shows what is on screen at
+  // the moment the bar stands on. It lies at the bottom of the frame, where a Shorts player has its progress bar.
+  const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  function timedAt(t) {
+    const d = TL.data, ws = d.words;
+    let i = 0;
+    for (let k = 0; k < ws.length; k++) { if (ws[k].start <= t) i = k; else break; }
+    const ph = d.phrases.find((p) => p.i0 <= i && i <= p.i1);
+    return { ar: ws[i]?.w ?? "", tr: ph?.text ?? "", i };
+  }
+  function setAt(t, { show = false } = {}) {
+    const d = TL.data;
+    TL.at = clamp(t, 0, d.duration);
+    const was = TL.cur;
+    TL.cur = timedAt(TL.at);
+    const pc = `${(TL.at / d.duration) * 100}%`;
+    q("tlFill").style.width = pc;
+    q("tlKnob").style.left = pc;
+    q("tl").setAttribute("aria-valuenow", String(Math.round(TL.at)));
+    q("tl").setAttribute("aria-valuetext", `${mmss(TL.at)} из ${mmss(d.duration)}`);
+    if (show) tip(`${mmss(TL.at)} / ${mmss(d.duration)}`);
+    if (!was || was.i !== TL.cur.i) {
+      draw();
+      // while it plays, each new part comes in with the layer's own entrance, as in the reel
+      if (TL.playing && was) {
+        if (TL.cur.ar && was.ar !== TL.cur.ar) playIn(flip() ? "tr" : "main");
+        if (TL.cur.tr && was.tr !== TL.cur.tr) playIn(flip() ? "main" : "tr");
+      }
+    }
+  }
+  function playTl(on) {
+    if (!TL.data) return;
+    TL.playing = on;
+    q("playBtn").innerHTML = svg(on ? "pause" : "play");
+    q("playBtn").title = on ? "Пауза" : "Проиграть";
+    q("playBtn").setAttribute("aria-label", q("playBtn").title);
+    q("playBtn").classList.toggle("on", on);
+    cancelAnimationFrame(TL.raf);
+    if (!on) return;
+    if (TL.at >= TL.data.duration - 0.05) setAt(0);
+    let t0 = performance.now(), a0 = TL.at;
+    const step = (ts) => {
+      if (!root || !TL.playing) return;
+      const t = a0 + (ts - t0) / 1000;
+      if (t >= TL.data.duration) { setAt(TL.data.duration); playTl(false); return; }
+      setAt(t);
+      TL.raf = requestAnimationFrame(step);
+    };
+    TL.raf = requestAnimationFrame(step);
+  }
+  q("playBtn").onclick = () => { haptic(); playTl(!TL.playing); };
+  {
+    const bar = q("tl");
+    let id = null, tipOff = 0;
+    const at = (e) => { const r = bar.getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * TL.data.duration; };
+    bar.addEventListener("pointerdown", (e) => {
+      if (!TL.data) return;
+      // the bar is its own control: no text gesture, no closing of the panel under it
+      e.stopPropagation();
+      e.preventDefault();
+      id = e.pointerId;
+      try { bar.setPointerCapture?.(id); } catch { /* a synthetic pointer */ }
+      bar.classList.add("on");
+      playTl(false);
+      clearTimeout(tipOff);
+      setAt(at(e), { show: true });
+      tg?.HapticFeedback?.selectionChanged?.();
+    });
+    bar.addEventListener("pointermove", (e) => { if (e.pointerId === id) setAt(at(e), { show: true }); });
+    const end = (e) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      bar.classList.remove("on");
+      tipOff = setTimeout(() => root && !G && tip(""), 900);
+    };
+    bar.addEventListener("pointerup", end);
+    bar.addEventListener("pointercancel", end);
+    bar.addEventListener("keydown", (e) => {
+      if (!TL.data || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      e.preventDefault();
+      setAt(TL.at + (e.key === "ArrowRight" ? 1 : -1), { show: true });
+    });
+  }
+  if (opts.timeline) {
+    Promise.resolve().then(() => opts.timeline()).then((d) => {
+      if (!root || !d?.words?.length || !(d.duration > 0)) return;
+      TL.data = d;
+      q("tl").classList.remove("hidden");
+      q("tl").setAttribute("aria-valuemin", "0");
+      q("tl").setAttribute("aria-valuemax", String(Math.round(d.duration)));
+      q("playBtn").classList.remove("hidden");
+      setAt(0);
+      draw();
+    }).catch((e) => console.warn("timeline", e));
+  }
+
+  // The mask: the Shorts player's interface drawn thin and see-through over the 9:16 frame, to see whether the
+  // buttons and the caption cover the text. Laid out after Mi's screenshots of a Shorts player (iPhone, 1320 px wide):
+  // sizes follow the width, the top row from the top, the rest from the bottom, where the progress bar is. Our own
+  // line icons and our data: the user's logo as the channel's picture, their name, the reel's title; no brand marks.
+  function maskSvg() {
+    const u = tg?.initDataUnsafe?.user;
+    const name = opts.reelInfo?.channel || (u?.username ? `@${u.username}` : u?.first_name) || "@канал";
+    const cut = (t, n) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+    const caption = cut(opts.reelInfo?.caption || titleSub(), 46);
+    const sound = cut(opts.reelInfo?.sound || "Оригинальный звук", 40);
+    const logo = LG?.url ? esc(LG.url) : "";
+    // the subscribe button stands right after the name, as in the player
+    const nameW = Math.min(300, [...name].length * 16.5);
+    const sx = 132 + nameW + 22;
+    const t = (x, y, size, txt, more = "") => `<text x="${x}" y="${y}" font-size="${size}" ${more}>${esc(txt)}</text>`;
+    return `<svg viewBox="0 0 921 1637" preserveAspectRatio="none" font-family="-apple-system, 'SF Pro Text', Roboto, sans-serif">
+  <defs>
+    <linearGradient id="fsMg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".5"/></linearGradient>
+    <linearGradient id="fsMt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient>
+    <clipPath id="fsMa"><circle cx="75" cy="1439" r="36"/></clipPath><clipPath id="fsMs"><rect x="822" y="1534" width="64" height="64" rx="12"/></clipPath>
+  </defs>
+  <rect width="921" height="260" fill="url(#fsMt)"/><rect y="1240" width="921" height="397" fill="url(#fsMg)"/>
+  <g fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M66 164 45 185l21 21"/>
+    <circle cx="758" cy="181" r="19"/><path d="m772 195 15 15"/>
+    <path d="M851 1047v32h-17v-32Z"/><path d="M851 1047l13-22c7 0 10 5 9 11l-3 11h15c5 0 8 4 7 9l-5 21c-1 4-4 6-8 6h-28"/>
+    <path d="M837 1155h33a8 8 0 0 1 8 8v21a8 8 0 0 1-8 8h-18l-12 10v-10h-3a8 8 0 0 1-8-8v-21a8 8 0 0 1 8-8Z"/>
+    <path d="M858 1284l22 19-22 19v-11c-15 0-26 4-34 14 3-18 13-29 34-31Z"/>
+    <path d="M831 1430a23 23 0 0 1 40-16"/><path d="M875 1424a23 23 0 0 1-40 16"/><path d="M872 1402v12h-12"/><path d="M834 1452v-12h12"/>
+    <circle cx="75" cy="1439" r="38"/>
+    <rect x="822" y="1534" width="64" height="64" rx="12"/>
+  </g>
+  <g fill="#fff"><circle cx="848" cy="184" r="4.5"/><circle cx="866" cy="184" r="4.5"/><circle cx="884" cy="184" r="4.5"/></g>
+  ${logo ? `<image href="${logo}" x="37" y="1401" width="76" height="76" preserveAspectRatio="xMidYMid slice" clip-path="url(#fsMa)"/><image href="${logo}" x="822" y="1534" width="64" height="64" preserveAspectRatio="xMidYMid slice" clip-path="url(#fsMs)"/>` : ""}
+  <g fill="#fff" font-weight="600" text-anchor="middle">
+    ${t(853, 1100, 22, "12 тыс.")}${t(853, 1225, 22, "348")}${t(853, 1351, 20, "Поделиться")}${t(853, 1476, 22, "57")}
+  </g>
+  <g fill="#fff">
+    ${t(132, 1450, 29, name, 'font-weight="700"')}
+    <rect x="${sx}" y="1407" width="190" height="64" rx="32" fill-opacity=".92"/>
+    ${t(sx + 95, 1447, 21, "Подписаться", 'font-weight="700" fill="#111" text-anchor="middle"')}
+    ${t(35, 1522, 23, caption)}
+    <rect x="35" y="1552" width="745" height="50" rx="25" fill-opacity=".16"/>
+    <path d="M60 1565l17 12-17 12Z"/>
+    ${t(92, 1585, 21, sound)}
+    ${TL.data ? "" : '<rect y="1631" width="921" height="6" fill-opacity=".35"/>'}
+  </g>
+</svg>`;
+  }
+  function drawMask() {
+    const tall = V.fmt === "9:16";
+    q("maskBtn").classList.toggle("hidden", !tall);
+    const on = tall && V.mask;
+    q("maskBtn").classList.toggle("on", on);
+    q("maskBtn").setAttribute("aria-pressed", String(on));
+    q("stage").classList.toggle("masked", on);
+    q("mask").classList.toggle("hidden", !on);
+    if (on) q("mask").innerHTML = maskSvg();
+  }
+  q("maskBtn").onclick = () => { V.mask = !V.mask; haptic(); drawMask(); };
 
   /* ---------- start ---------- */
   if (s().positionX === undefined) s().positionX = 0.5;

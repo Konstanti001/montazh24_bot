@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import { globalAyah, parseBrandbook, parseTextReelSpec, SURAH_AYAHS } from "@montazher/shared";
 import { quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
 import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirPlan } from "../src/lib/quran.ts";
-import { quranCaption } from "../src/lib/quran.ts";
+import { quranCaption, mp3Seconds } from "../src/lib/quran.ts";
 
 const OWNER = 100;
 const USER = 200;
@@ -764,4 +764,17 @@ test("подсветка слова: второй цвет стиля и чут�
   assert.deepEqual(r[0], { audio: "https://verses.quran.com/Alafasy/mp3/112001.mp3", segs: [[1, 0, 300]] });
   assert.equal(r[1], null, "без времени слов — без подсветки");
   assert.deepEqual(await qfAyahWords(env, "ea.qatami", ["1:1"], f), [null], "чтеца нет у Quran.Foundation");
+});
+
+test("длина MP3 по заголовку: CBR по битрейту, VBR по кадрам Xing", () => {
+  // MPEG-1 Layer III, 128 kbps, 44.1 kHz, stereo: FF FB 90 00; 160 000 bytes after it = 10 s.
+  const cbr = new Uint8Array(64); cbr.set([0xff, 0xfb, 0x90, 0x00]);
+  assert.ok(Math.abs(mp3Seconds(cbr, 160_000)! - 10) < 0.01);
+  // With an ID3 tag of 100 bytes before the first frame.
+  const id3 = new Uint8Array(300); id3.set([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 100]); id3.set([0xff, 0xfb, 0x90, 0x00], 110);
+  assert.ok(Math.abs(mp3Seconds(id3, 160_110)! - 10) < 0.01);
+  // Xing header (stereo MPEG-1: at 4 + 32) with 383 frames = 383 × 1152 / 44100 ≈ 10.005 s, whatever the size.
+  const vbr = new Uint8Array(200); vbr.set([0xff, 0xfb, 0x90, 0x00]); vbr.set([88, 105, 110, 103, 0, 0, 0, 1, 0, 0, 1, 127], 36);
+  assert.ok(Math.abs(mp3Seconds(vbr, 999_999)! - (383 * 1152) / 44100) < 0.001);
+  assert.equal(mp3Seconds(new Uint8Array(64), 1000), null);
 });

@@ -220,6 +220,13 @@ paths:
 - Кеш JS в Telegram (2026-12-12: новая кнопка была на странице, а старый quran.js её не знал): у `quran.js` в
   `index.html` метка `?v=…` (и в `modulepreload`); новую кнопку или обработчик выпускаем вместе с новой меткой.
 
+- Шкала времени в редакторе стиля (2026-12-12): `POST /api/quran/timeline` считает ролик функцией `previewTimeline`
+  (`packages/shared/src/quran.ts`): те же ветки, что `reciteAyahs` в media-engine, ответ в формате сборки
+  `{duration, words, phrases, spans}`. Длина чтения чтеца: первые 16 КБ MP3 из общей базы (`ayahSeconds`, `mp3Seconds`),
+  первые 30 аятов, остальные по темпу этого чтеца; перевод по `estimateSeconds`. Пословные тайминги QF (когда будут)
+  передаются как `wordTimes[i]: [start, end][]` в мс от начала аята и сдвигают границы частей. Паузы перевода
+  `AYAH_TR_GAP_SEC`, `END_TR_GAP_SEC` теперь в shared. Тафсир в шкалу пока не входит.
+
 ## Как устроено
 
 - Задача — это «текстовый» ролик: `jobs.text_spec` с полем `quran` (`QuranPartSchema`), проект

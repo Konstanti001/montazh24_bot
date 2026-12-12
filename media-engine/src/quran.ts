@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { arabicWords, AYAH_AUDIO_BITRATES, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { arabicWords, AYAH_AUDIO_BITRATES, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -125,11 +125,8 @@ async function silence(path: string, sec: number): Promise<string> {
   return path;
 }
 
-/** Pause between an ayah and its translation when both are read. */
-export const AYAH_TR_GAP_SEC = 0.4;
-
-/** Pause between the last ayah and the first translation when all translations are read at the end. */
-export const END_TR_GAP_SEC = 0.8;
+// The pauses between an ayah and its translation live in shared (the editor's preview counts the same way).
+export { AYAH_TR_GAP_SEC, END_TR_GAP_SEC };
 
 /** A piece of the recitation, from `from` to `to` seconds, as its own WAV. */
 async function cut(src: string, path: string, from: number, to: number): Promise<{ path: string; duration: number }> {

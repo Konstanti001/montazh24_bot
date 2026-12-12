@@ -1338,6 +1338,15 @@ async function init() {
     if (title) sample = { ...sample, title };
     await openSubSettings({
       tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
+      // The timeline of this reel (Mi 2026-12-12): counted as the render counts it, with the reciter's real lengths.
+      // The translation is always asked for: its line on and off is the layer's tick, not a new count.
+      timeline: () => api("/quran/timeline", { method: "POST", body: JSON.stringify({
+        ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, reciter: $("reciter").value,
+        read: readEff(), show: $("show").value, trWhen: S.trWhen, narrator: S.read !== "ar" ? S.tf.vp : undefined,
+        subtitles: { trOn: true, trText: $("trText").checked, num: $("numOn").checked },
+      }) }),
+      // The Shorts mask shows this reel's name and its reciter where a player puts the caption and the sound.
+      reelInfo: { caption: $("name").value.trim() || title || "", sound: S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title || "" },
       // The two line switches here and the layer ticks in the editor are one choice.
       // The title typed in the editor (the pencil in «Слои») is the title of this reel.
       onTitle: (t) => { $("titleText").value = t; $("titleOn").checked = Boolean(t.trim()); S.titleAuto = ""; syncOpts(); summary(); savePrefsSoon(); },

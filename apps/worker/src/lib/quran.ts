@@ -519,3 +519,57 @@ export async function translationPlan(env: Env, userId: number, spec: TextReelSp
   const lang = QURAN_TRANSLATIONS[q.translation].lang || "ru";
   return Promise.all(q.ayahs.map((a) => piecePlan(env, userId, spec, a.tr.trim(), lang, a.tr, own)));
 }
+
+// ---------- length of an ayah's audio, for the editor's timeline ----------
+
+const MP3_KBPS = [
+  [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], // MPEG-1 Layer III
+  [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160], // MPEG-2 / 2.5 Layer III
+];
+const MP3_RATES = [44100, 48000, 32000];
+
+/**
+ * Seconds of an MP3 from its first bytes and its size: the frame count of a Xing/Info or VBRI header when there is
+ * one (VBR), else size by bitrate (CBR, as everyayah and the CDN serve). Null when it is not an MP3 we know.
+ */
+export function mp3Seconds(head: Uint8Array, size: number): number | null {
+  let p = 0;
+  if (head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33 && head.length > 10) {
+    p = 10 + (((head[6]! & 0x7f) << 21) | ((head[7]! & 0x7f) << 14) | ((head[8]! & 0x7f) << 7) | (head[9]! & 0x7f)) + (head[5]! & 0x10 ? 10 : 0);
+  }
+  for (; p + 4 < head.length; p++) {
+    if (head[p] !== 0xff || (head[p + 1]! & 0xe0) !== 0xe0) continue;
+    const b1 = head[p + 1]!, b2 = head[p + 2]!, b3 = head[p + 3]!;
+    const ver = (b1 >> 3) & 3, layer = (b1 >> 1) & 3, bi = b2 >> 4, si = (b2 >> 2) & 3;
+    if (ver === 1 || layer !== 1 || bi === 0 || bi === 15 || si === 3) continue;
+    const mpeg1 = ver === 3;
+    const kbps = MP3_KBPS[mpeg1 ? 0 : 1]![bi]!;
+    const rate = MP3_RATES[si]! / (mpeg1 ? 1 : ver === 2 ? 2 : 4);
+    const spf = mpeg1 ? 1152 : 576;
+    const mono = b3 >> 6 === 3;
+    const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+    const tag = (at: number) => (at + 4 <= head.length ? String.fromCharCode(head[at]!, head[at + 1]!, head[at + 2]!, head[at + 3]!) : "");
+    const xing = p + 4 + (mpeg1 ? (mono ? 17 : 32) : (mono ? 9 : 17));
+    if ((tag(xing) === "Xing" || tag(xing) === "Info") && xing + 12 <= head.length && view.getUint32(xing + 4) & 1) {
+      const frames = view.getUint32(xing + 8);
+      if (frames) return (frames * spf) / rate;
+    }
+    const vbri = p + 4 + 32;
+    if (tag(vbri) === "VBRI" && vbri + 18 <= head.length) {
+      const frames = view.getUint32(vbri + 14);
+      if (frames) return (frames * spf) / rate;
+    }
+    return ((size - p) * 8) / (kbps * 1000);
+  }
+  return null;
+}
+
+/** How long the reciter reads ayah `n` (global number), from the file in the shared base (fetched there once). */
+export async function ayahSeconds(env: Pick<Env, "BUCKET">, reciter: QuranReciter, n: number, f: Fetcher = fetch): Promise<number | null> {
+  const key = await recitationKey(env, reciter, n, f);
+  if (!key) return null;
+  const obj = await env.BUCKET.get(key, { range: { offset: 0, length: 16384 } });
+  if (!obj) return null;
+  const sec = mp3Seconds(new Uint8Array(await obj.arrayBuffer()), obj.size);
+  return sec && Number.isFinite(sec) && sec > 0.2 && sec < 1200 ? sec : null;
+}
