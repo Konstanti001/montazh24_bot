@@ -515,7 +515,7 @@ quran.post("/render", async (c) => {
         motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
         slowmo: v.slowmo ?? "blend",
         // In the Quran each clip keeps its own length by default: nothing to slow down or speed up.
-        fit: v.fit ?? "length",
+        fit: v.fit ?? "ayah",
       },
       quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", read,
         trWhen: body.trWhen === "end" || body.trWhen === "part" ? body.trWhen : "ayah",

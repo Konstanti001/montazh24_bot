@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseBrandbook, parseTextReelSpec, TAFSIR_GAP_SEC } from "@montazher/shared";
 import { parseRate, probe } from "../src/ffmpeg.ts";
-import { autoShotSec, buildMp3, buildSource, joinTafsir, naturalDurations, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
+import { autoShotSec, beatDurations, buildMp3, buildSource, joinTafsir, lastDurations, naturalDurations, tafsirSentenceStarts, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -193,6 +193,47 @@ test("клипы «по длине видео» склеиваются в рол
     const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, visuals: { transition: "fade", fit: "length" } });
     const out = await buildSource(dir, [{ path: join(dir, "a.mp4"), type: "video", duration: 4, fps: 25 }, { path: join(dir, "b.mp4"), type: "video", duration: 9, fps: 25 }], join(dir, "v.wav"), 8, spec, parseBrandbook({ format: "1:1" }));
     assert.ok(Math.abs((await probe(out)).duration - 8) < 0.15);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("«Обрезать последний»: клипы своей длиной, у последнего срезается хвост, дальше не берутся", () => {
+  const sum = (a: number[], ov: number) => a.reduce((x, y) => x + y, 0) - (a.length - 1) * ov;
+  assert.deepEqual(lastDurations([20, 13, 11], 33, 0), [20, 13]);
+  assert.deepEqual(lastDurations([20, 4, 30], 33, 0), [20, 4, 9]);
+  assert.deepEqual(lastDurations([10], 10, 0), [10]);
+  // Видео 20 с и фото (4 с) на 10 с ролика: видео обрезается, фото не попадает.
+  assert.deepEqual(lastDurations([20, 4], 10, 0), [10]);
+  // Остаток меньше 1,5 с не делается отдельным кадром: добавляется к предыдущему.
+  assert.deepEqual(lastDurations([10, 10], 11, 0), [11]);
+  const d = lastDurations([5, 5, 30], 12, 0.6);
+  assert.ok(Math.abs(sum(d, 0.6) - 12) < 1e-6, String(d));
+  assert.deepEqual(lastDurations([3, 3], 12, 0), [6, 6], "не хватает: растягиваются");
+});
+
+test("«По аятам»: кадр меняется на начале аята, длинный аят делится по словам, короткие куски склеиваются", () => {
+  // Аяты с 0, 5, 6 (слишком близко — склеивается), 20; ролик 30 с, без переходов.
+  const d = beatDurations([0, 5, 6, 20], 30, 0, [], 12);
+  assert.deepEqual(d, [5, 7.5, 7.5, 10]);
+  assert.equal(d.reduce((a, b) => a + b, 0), 30);
+  assert.equal(d[0], 5);
+  // Длинный кусок 5–20 (15 с) делится на 2 у начала слова рядом с серединой.
+  assert.deepEqual(beatDurations([0, 5, 20], 30, 0, [12.1, 13], 12), [5, 7.1, 7.9, 10]);
+  // С переходом каждый кадр, кроме последнего, длиннее на переход: итог совпадает с роликом.
+  const ov = beatDurations([0, 8, 16], 24, 0.6);
+  assert.ok(Math.abs(ov.reduce((a, b) => a + b, 0) - (ov.length - 1) * 0.6 - 24) < 1e-6);
+  assert.deepEqual(tafsirSentenceStarts([{ w: "Аллах", start: 30, end: 30.5 }, { w: "велик.", start: 30.5, end: 31 }, { w: "Он", start: 31.2, end: 31.4 }], 29.8), [29.8, 31.2]);
+});
+
+test("ролик «по аятам» собирается точной длины", { skip: !hasFfmpeg, timeout: 300_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "beat-test-"));
+  try {
+    ff("-f", "lavfi", "-i", "testsrc=s=640x360:d=4:r=25", "-pix_fmt", "yuv420p", join(dir, "a.mp4"));
+    ff("-f", "lavfi", "-i", "sine=f=300:d=9", join(dir, "v.wav"));
+    const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, visuals: { transition: "fade", fit: "ayah" } });
+    const out = await buildSource(dir, [{ path: join(dir, "a.mp4"), type: "video", duration: 4, fps: 25 }], join(dir, "v.wav"), 9, spec, parseBrandbook({ format: "1:1" }), { beats: [0, 3, 6.5], words: [] });
+    assert.ok(Math.abs((await probe(out)).duration - 9) < 0.15);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

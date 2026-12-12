@@ -131,10 +131,14 @@ export const SLOW_MAX = 3;
 /**
  * «По длине видео» (просьба Mi 2026-12-12): each clip plays at normal speed for its own length; extra time is
  * cut from the longest clips, so nothing is sped up or slowed down when the clips are long enough.
+ * «По аятам» (Коран): a new shot at each ayah, long ayahs and the tafsir split by sentences; outside the Quran
+ * it works as «По длине видео». «Обрезать последний»: own lengths in order, the last clip that fits loses its tail.
  * «Поровну»: every shot gets the same share of the reel (long clips are cut to it, short ones slow down).
  */
 export const SHOT_FITS = {
+  ayah: "По аятам, в такт чтению",
   length: "По длине видео",
+  last: "Обрезать последний",
   equal: "Поровну",
 } as const;
 export type ShotFit = keyof typeof SHOT_FITS;

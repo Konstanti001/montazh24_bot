@@ -177,9 +177,59 @@ export function stretchPlan(len: number, fps: number, d: number, mode: SlowMotio
   return { speed: round3(speed), frames: own ? "own" : mode === "flow" ? "flow" : "blend", forward: round3(forward), pingpong: forward < d - 0.05 };
 }
 
-/** A photo among clips in «По длине видео»: the automatic share (1.5–10 s) or the chosen length. */
-function photoSecFor(total: number, count: number, overlap: number, v: TextReelSpec["visuals"]): number {
-  return v.autoShot ? autoShotSec(total, count, overlap) : v.shotSec;
+/**
+ * A photo among clips («По длине видео», «Обрезать последний»): PHOTO_SEC, like the 3–5 s a photo gets in CapCut,
+ * or the length chosen with «Смена кадра каждые».
+ */
+export const PHOTO_SEC = 4;
+function photoSecFor(v: TextReelSpec["visuals"]): number {
+  return v.autoShot ? PHOTO_SEC : v.shotSec;
+}
+
+/**
+ * «Обрезать последний»: shots in order at their own length; the one that crosses the end of the reel loses its tail,
+ * the ones after it are left out. Shorter than the reel: all grow by the same factor, as in naturalDurations.
+ */
+export function lastDurations(lens: number[], total: number, overlap: number): number[] {
+  const L = lens.map((x) => Math.max(MIN_SHOT, x));
+  if (!L.length) return [];
+  const out: number[] = [];
+  let len = 0;
+  for (const x of L) {
+    const left = total - len + (out.length ? overlap : 0);
+    if (left < MIN_SHOT && out.length) { out[out.length - 1] = round3(out[out.length - 1]! + left - overlap); return out; }
+    if (x >= left) { out.push(round3(left)); return out; }
+    out.push(round3(x));
+    len += x - (out.length > 1 ? overlap : 0);
+  }
+  return naturalDurations(L, total, overlap);
+}
+
+/**
+ * «По аятам»: a new shot where each ayah (and the tafsir) begins, so the picture changes in time with the reading.
+ * Pieces under MIN_SHOT join the one before; pieces over `max` are split at a word start near the middle, so a long
+ * ayah gets a few shots. Each shot but the last is longer by the transition, which then sits over the change.
+ */
+export function beatDurations(beats: number[], total: number, overlap: number, wordStarts: number[] = [], max = 12): number[] {
+  const pts = [...new Set([0, ...beats.filter((t) => t > 0 && t < total).map(round3)])].sort((a, b) => a - b);
+  // Join pieces that are too short.
+  const kept: number[] = [];
+  for (const t of pts) if (!kept.length || t - kept[kept.length - 1]! >= MIN_SHOT) kept.push(t);
+  while (kept.length > 1 && total - kept[kept.length - 1]! < MIN_SHOT) kept.pop();
+  // Split pieces that are too long at word starts.
+  const cuts: number[] = [];
+  kept.forEach((a, i) => {
+    const b = kept[i + 1] ?? total;
+    cuts.push(a);
+    const parts = Math.ceil((b - a) / max - 1e-9);
+    for (let k = 1; k < parts; k++) {
+      const ideal = a + ((b - a) * k) / parts;
+      const near = wordStarts.filter((w) => w > a + MIN_SHOT && w < b - MIN_SHOT).sort((x, y) => Math.abs(x - ideal) - Math.abs(y - ideal))[0];
+      cuts.push(round3(near !== undefined && Math.abs(near - ideal) < (b - a) / parts / 2 ? near : ideal));
+    }
+  });
+  cuts.sort((a, b) => a - b);
+  return cuts.map((t, i) => round3((cuts[i + 1] ?? total) - t + (i < cuts.length - 1 ? overlap : 0)));
 }
 
 /**
@@ -293,7 +343,8 @@ function shuffled<T>(a: T[], seed: number): T[] {
  * Picture track of `total` seconds from photos and videos with movement and transitions, with the voice under it.
  * Without any picture a dark animated background is used, so the video is still made.
  */
-export async function buildSource(dir: string, media: MediaFile[], voicePath: string, total: number, spec: TextReelSpec, b: Brandbook): Promise<string> {
+export async function buildSource(dir: string, media: MediaFile[], voicePath: string, total: number, spec: TextReelSpec, b: Brandbook,
+  timing?: { beats: number[]; words: number[] }): Promise<string> {
   const { w: W, h: H } = frameSize(b);
   const v = spec.visuals;
   const overlap = v.transition === "cut" ? 0 : XFADE_SEC;
@@ -301,10 +352,16 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
   const items = v.shuffle ? shuffled(media, spec.text.length) : media;
   let durs: number[];
   let pickAt: (i: number) => MediaFile | null;
-  const natural = v.fit === "length" && items.some((m) => m.type === "video" && (m.duration ?? 0) > 0.3)
-    ? naturalDurations(items.map((m) => (m.type === "video" && (m.duration ?? 0) > 0.3 ? m.duration! : photoSecFor(total, items.length, overlap, v))), total, overlap)
+  const lens = () => items.map((m) => (m.type === "video" && (m.duration ?? 0) > 0.3 ? m.duration! : photoSecFor(v)));
+  const hasClip = items.some((m) => m.type === "video" && (m.duration ?? 0) > 0.3);
+  const byLength = v.fit === "length" || (v.fit === "ayah" && !timing?.beats.length);
+  const natural = byLength && hasClip ? naturalDurations(lens(), total, overlap)
+    : v.fit === "last" && hasClip ? lastDurations(lens(), total, overlap)
     : null;
-  if (natural) {
+  if (v.fit === "ayah" && timing?.beats.length) {
+    durs = beatDurations(timing.beats.map((t) => (t > 0 ? t - overlap / 2 : t)), total, overlap, timing.words);
+    pickAt = (i) => (items.length ? items[i % items.length]! : null);
+  } else if (natural) {
     durs = natural;
     pickAt = (i) => items[i] ?? null;
   } else {
@@ -423,6 +480,13 @@ async function joinShots(clips: string[], durs: number[], overlap: number, trans
     "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", out], "join shots", 20 * 60_000);
 }
 
+/** The tafsir begins a shot, and so does each of its sentences (a word after . ! ? or the Arabic ؟). */
+export function tafsirSentenceStarts(words: Word[], offset: number): number[] {
+  const out = [offset];
+  words.forEach((w, i) => { if (i && /[.!?؟…]["»)]*$/.test(words[i - 1]!.w)) out.push(w.start); });
+  return out;
+}
+
 /** The MP3: the voice, and the user's music under it (quieter while words are spoken). */
 export async function buildMp3(voicePath: string, words: Word[], total: number, b: Brandbook, musicPath: string | undefined, title: string, out: string): Promise<void> {
   const args = ["-hide_banner", "-nostats", "-y", "-i", voicePath];
@@ -533,6 +597,8 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     let translation: { to: string; phrases: Phrase[] } | undefined;
     let labels: { text: string; start: number; end: number; big?: boolean }[] | undefined;
     let voice: { path: string; words: Word[]; duration: number };
+    // «По аятам»: where each ayah and the tafsir begin, and the word starts (to split a long ayah).
+    let timing: { beats: number[]; words: number[] } | undefined;
     let b = parseBrandbook(job.brandbook);
     if (spec.quran) {
       // The tafsir is voiced first (the page shows it as its own stage), then the ayahs; it is heard after them.
@@ -547,10 +613,13 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       // The ayah translation shows only when the style has its line on; the tafsir text has its own switch.
       const phrases = tr && b.subtitles.translation.on ? [...r.phrases] : [];
       voice = r;
+      timing = { beats: r.spans.map((s, i) => (i ? s.start : 0)), words: r.words.map((w) => w.start) };
       labels = r.labels.length ? r.labels : undefined;
       if (tafsir) {
         const joined = await joinTafsir(dir, r.path, r.duration, tafsir.path);
         const placed = tafsir.words.map((w) => ({ ...w, start: round3(w.start + joined.offset), end: round3(w.end + joined.offset) }));
+        timing.beats.push(...tafsirSentenceStarts(placed, joined.offset));
+        timing.words.push(...placed.map((w) => w.start));
         const words = [...r.words];
         if (spec.quran.tafsir!.showText) {
           const t = tafsirLines(placed, words.length);
@@ -603,7 +672,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
         console.error(`media ${i} skipped for ${job.jobId}:`, e); // one bad file does not stop the video
       }
     }
-    const source = await buildSource(dir, media, voice.path, total, spec, b);
+    const source = await buildSource(dir, media, voice.path, total, spec, b, timing);
     if (job.sourceUploadUrl) {
       try {
         const buf = await readFile(source);
