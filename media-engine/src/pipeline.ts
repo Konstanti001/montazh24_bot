@@ -263,6 +263,12 @@ const LOGO_POS: Record<Brandbook["overlay"]["logo"]["corner"], string> = {
   bottomRight: "x=W-w-48:y=H-h-160",
 };
 
+/** Where the logo goes: its corner, or the place set by hand (its middle, kept inside the frame). */
+export function logoPos(l: Brandbook["overlay"]["logo"]): string {
+  if (l.x === undefined || l.y === undefined) return LOGO_POS[l.corner];
+  return `x='max(0,min(W-w,W*${l.x.toFixed(4)}-w/2))':y='max(0,min(H-h,H*${l.y.toFixed(4)}-h/2))'`;
+}
+
 /** Voice cleanup: cut low rumble and very high hiss, then reduce steady background noise. */
 export const CLEAN_VOICE = "highpass=f=80,lowpass=f=14000,afftdn=nr=12:nf=-30:tn=1";
 
@@ -478,7 +484,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   if (useLogo) {
     const l = b.overlay.logo;
     g.push(`[${logoIdx}:v]scale=${l.widthPx}:-1,format=rgba,colorchannelmixer=aa=${l.opacity.toFixed(2)}[lg]`);
-    g.push(`[v2][lg]overlay=${LOGO_POS[l.corner]}:shortest=0,format=yuv420p[vfin]`);
+    g.push(`[v2][lg]overlay=${logoPos(l)}:shortest=0,format=yuv420p[vfin]`);
   } else {
     g.push(`[v2]format=yuv420p[vfin]`);
   }

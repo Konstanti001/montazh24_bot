@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fontForWord, parseBrandbook } from "@montazher/shared";
 import { assColor, assText, assTime, buildAss, cameraFx, groupWords } from "../src/ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, wordGaps } from "../src/cuts.ts";
-import { needsWords, dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, musicDuckVolume, zoomExpr } from "../src/pipeline.ts";
+import { needsWords, logoPos, dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, musicDuckVolume, zoomExpr } from "../src/pipeline.ts";
 import { spawnSync } from "node:child_process";
 
 test("ass helpers", () => {
@@ -365,4 +365,12 @@ test("ass: the title is a layer of its own: place, look, on/off; left alone it f
   // Switched off in the style: no title at all.
   const off = buildAss([], parseBrandbook({ overlay: { titleCard: { text: "в начале" } }, subtitles: { title: { on: false } } }), undefined, heading);
   assert.equal(off.split("\n").filter((l) => l.includes(",Title,,")).length, 0);
+});
+
+test("logo: its corner, or the place set by hand in the style editor", () => {
+  const logo = (o: object) => parseBrandbook({ overlay: { logo: { enabled: true, ...o } } }).overlay.logo;
+  assert.equal(logoPos(logo({ corner: "bottomLeft" })), "x=48:y=H-h-160");
+  assert.equal(logoPos(logo({ x: 0.5, y: 0.25 })), "x='max(0,min(W-w,W*0.5000-w/2))':y='max(0,min(H-h,H*0.2500-h/2))'");
+  // one of the two alone is not a place
+  assert.equal(logoPos(logo({ x: 0.5 })), "x=W-w-48:y=120");
 });

@@ -105,6 +105,9 @@ export const LogoSchema = z.object({
   corner: z.enum(["topLeft", "topRight", "bottomLeft", "bottomRight"]).default("topRight"),
   opacity: z.number().min(0.1).max(1).default(0.85),
   widthPx: z.number().int().min(60).max(400).default(180),
+  /** A place set by hand in the style editor: the logo's middle as parts of the frame. Absent = the corner. */
+  x: z.number().min(0).max(1).optional(),
+  y: z.number().min(0).max(1).optional(),
 });
 export type LogoPrefs = z.infer<typeof LogoSchema>;
 

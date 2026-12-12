@@ -15,7 +15,7 @@ export function logoSummary(info) {
   if (!info) return "…";
   if (!info.has) return "Не загружен: нажмите, чтобы загрузить";
   if (!info.enabled) return "Выключен";
-  return `Включён · ${CORNERS[info.corner].toLowerCase()}`;
+  return `Включён · ${info.x !== undefined && info.y !== undefined ? "своё место" : CORNERS[info.corner].toLowerCase()}`;
 }
 
 /** Any picture → PNG no wider or taller than MAX_SIDE, keeping transparency. */
@@ -40,7 +40,9 @@ export function closeLogoSettings() { if (!current) return false; current.close(
 export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
   if (current) return;
   let info = await api("/logo");
-  const st = { enabled: info.enabled, corner: info.corner, widthPx: info.widthPx, opacity: info.opacity };
+  // x, y: a place set by hand in the style editor; it is kept until a corner is chosen here.
+  const st = { enabled: info.enabled, corner: info.corner, widthPx: info.widthPx, opacity: info.opacity, x: info.x, y: info.y };
+  const free = () => st.x !== undefined && st.y !== undefined;
 
   const sheet = el("div", "sheet lg");
   sheet.setAttribute("role", "dialog");
@@ -84,9 +86,14 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
     const s = fw / 1080;
     img.style.width = `${Math.round(st.widthPx * s)}px`;
     img.style.opacity = String(st.opacity);
-    img.style.left = img.style.right = img.style.top = img.style.bottom = "";
-    img.style[st.corner.endsWith("Left") ? "left" : "right"] = `${Math.round(48 * s)}px`;
-    img.style[st.corner.startsWith("top") ? "top" : "bottom"] = `${Math.round((st.corner.startsWith("top") ? 120 : 160) * s)}px`;
+    img.style.left = img.style.right = img.style.top = img.style.bottom = img.style.transform = "";
+    if (free()) {
+      // its own place from the style editor: the logo's middle as parts of the frame
+      img.style.left = `${st.x * 100}%`; img.style.top = `${st.y * 100}%`; img.style.transform = "translate(-50%, -50%)";
+    } else {
+      img.style[st.corner.endsWith("Left") ? "left" : "right"] = `${Math.round(48 * s)}px`;
+      img.style[st.corner.startsWith("top") ? "top" : "bottom"] = `${Math.round((st.corner.startsWith("top") ? 120 : 160) * s)}px`;
+    }
     q("[data-uplabel]").textContent = info.has ? "🔄 Заменить логотип" : "＋ Загрузить логотип";
     q("[data-del]").classList.toggle("hidden", !info.has);
     q("[data-opts]").classList.toggle("lg-off", !info.has);
@@ -96,14 +103,14 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
     k("opacity").value = st.opacity;
     q('[data-out="widthPx"]').textContent = String(st.widthPx);
     q('[data-out="opacity"]').textContent = `${Math.round(st.opacity * 100)}%`;
-    q("[data-corners]").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === st.corner));
+    q("[data-corners]").querySelectorAll("button").forEach((b) => b.classList.toggle("on", !free() && b.dataset.v === st.corner));
     q("[data-sizes]").querySelectorAll("button").forEach((b) => b.classList.toggle("on", Number(b.dataset.v) === st.widthPx));
   };
   // Every change is saved by itself a moment later; «Готово» only waits for the last save. A save that does not
   // answer in 20 s shows an error here in the sheet (a Telegram alert can fail to open), and the buttons never stay stuck.
   const msg = (text, bad = false) => { const m = q("[data-msg]"); m.textContent = text; m.classList.toggle("bad", bad); };
   const timeout = (p, what) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(`${what} не ответило. Проверьте интернет и попробуйте ещё раз.`)), 20000))]);
-  const put = () => timeout(api("/logo", { method: "PUT", body: JSON.stringify({ enabled: info.has && st.enabled, corner: st.corner, widthPx: st.widthPx, opacity: st.opacity }) }), "Сохранение");
+  const put = () => timeout(api("/logo", { method: "PUT", body: JSON.stringify({ enabled: info.has && st.enabled, corner: st.corner, widthPx: st.widthPx, opacity: st.opacity, ...(free() ? { x: st.x, y: st.y } : {}) }) }), "Сохранение");
   let timer = 0, seq = 0, dirty = false, last = Promise.resolve(true);
   const persist = () => {
     clearTimeout(timer); timer = 0;
@@ -146,7 +153,7 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
     } catch (err) { msg(err.message, true); }
   };
   k("enabled").onchange = () => { st.enabled = k("enabled").checked; changed(); };
-  q("[data-corners]").querySelectorAll("button").forEach((b) => (b.onclick = () => { st.corner = b.dataset.v; tg?.HapticFeedback?.selectionChanged?.(); changed(); }));
+  q("[data-corners]").querySelectorAll("button").forEach((b) => (b.onclick = () => { st.corner = b.dataset.v; st.x = st.y = undefined; tg?.HapticFeedback?.selectionChanged?.(); changed(); }));
   q("[data-sizes]").querySelectorAll("button").forEach((b) => (b.onclick = () => { st.widthPx = Number(b.dataset.v); tg?.HapticFeedback?.selectionChanged?.(); changed(); }));
   k("widthPx").addEventListener("input", () => { st.widthPx = Number(k("widthPx").value); changed(); });
   k("opacity").addEventListener("input", () => { st.opacity = Math.round(Number(k("opacity").value) * 100) / 100; changed(); });
