@@ -183,10 +183,9 @@ const HTML = `
       <div class="fs-lbl">Цвет текста</div>${swatches("L.color")}
       <div data-fs="activeBox"><div class="fs-lbl">Активное слово</div>${swatches("m.activeWordColor")}</div>
       ${slider("fx", ["spacing", "Между буквами", -4, 20, 0.5])}
-      ${toggle("L.uppercase", "ЗАГЛАВНЫЕ")}
       <div class="fs-row"><span class="fs-lbl">Выравнивание</span><div class="fs-seg" data-fs="alignSeg"><button type="button" data-al="left">⇤ Слева</button><button type="button" data-al="center">По центру</button><button type="button" data-al="right">Справа ⇥</button></div></div>
       <label class="fs-sl"><span>Ширина строки<b data-fs="lineWVal"></b></span><input type="range" data-fs="lineW" min="20" max="100" step="1" /></label>
-      <p class="fs-note">Длину строки можно менять и в кадре: потяните за маленький шарик на правом боку рамки выбранного текста. Текст переносится внутри полей слева и справа.</p>
+      <p class="fs-note">Длину строки можно менять и в кадре: потяните за маленький шарик на боку рамки выбранного текста. Текст переносится внутри полей слева и справа.</p>
       </div>
       <div data-look="outline" class="hidden">
         <div class="fs-lbl">Цвет обводки</div>${swatches("L.outlineColor")}
@@ -1522,7 +1521,7 @@ export async function openFontStudio(opts = {}) {
       own.parentElement.classList.toggle("on", !SWATCHES.some((x) => x.toUpperCase() === c.toUpperCase()));
       own.parentElement.style.setProperty("--c", c);
     }
-    const toggles = { "L.uppercase": isTitle() ? v.uppercase : raw().uppercase, "sh.shadow": raw().shadow ?? st.shadow, "m.popActiveWord": st.popActiveWord, "fx.box": f.box };
+    const toggles = { "sh.shadow": raw().shadow ?? st.shadow, "m.popActiveWord": st.popActiveWord, "fx.box": f.box };
     for (const [key, on] of Object.entries(toggles)) root.querySelector(`[data-t="${key}"]`).checked = Boolean(on);
     q("activeBox").classList.toggle("hidden", tr);
     all("[data-al]").forEach((b) => b.classList.toggle("on", b.dataset.al === (raw().align || "center")));
