@@ -47,7 +47,7 @@ export const QuranPrefsSchema = z.object({
   subsOn: opt(z.boolean()),
   subPlace: opt(z.number().min(0).max(1)),
   look: opt(z.string().max(64)),
-  show: opt(z.enum(["ayah", "parts"])),
+  show: opt(z.enum(["ayah", "parts", "lines"])),
   read: opt(z.enum(["ar", "tr", "both"])),
   /** When the translation is read: at the end, after each ayah or after each sentence. */
   trWhen: opt(z.enum(["end", "ayah", "part"])),

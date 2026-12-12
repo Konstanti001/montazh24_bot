@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS, ayahNumberMark,
+  splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS, ayahNumberMark, ayahTextSum,
   AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
   SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
 } from "./index.ts";
@@ -211,11 +211,13 @@ test("общие слова держат перевод на месте: «Ко�
 test("проверенная вручную разбивка берётся из базы, только если текст тот же (1:7)", () => {
   const ar = "صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ";
   const tr = "путем тех, кого Ты облагодетельствовал, не тех, на кого пал гнев, и не заблудших.";
-  const p = splitAyah(ar, tr, undefined, "1:7");
+  const p = checkedSplit("1:7", ar, tr, "phrases")!;
   assert.equal(p.ar.length, 3);
   assert.equal(p.ar.join(" "), ar);
   assert.equal(p.tr.join(" "), tr);
   assert.deepEqual(p.tr, ["путем тех, кого Ты облагодетельствовал,", "не тех, на кого пал гнев,", "и не заблудших."]);
+  // «В одну строку»: две последние фразы короткие и вместе помещаются в строку.
+  assert.deepEqual(splitAyah(ar, tr, undefined, "1:7").tr, ["путем тех, кого Ты облагодетельствовал,", "не тех, на кого пал гнев, и не заблудших."]);
   // Другой перевод или изменённый текст: проверенная разбивка не применяется, режет автоматика.
   assert.deepEqual(checkedSplit("1:7", ar, tr + " "), checkedSplit("1:7", ar, tr));
   assert.equal(checkedSplit("1:7", ar, "Путь тех, кого Ты одарил благами"), null);
@@ -245,4 +247,16 @@ test("номер аята ставится после последней час�
   assert.equal(t.words[0]!.w, "بسم الله الرحمن الرحيم");
   assert.equal(t.words[1]!.w, "قل هو الله أحد ۝١");
   assert.equal(quranTimeline(ayahs, [2, 2], 0).words[1]!.w, "قل هو الله أحد");
+});
+
+test("режимы разбивки собирают проверенные фразы: по предложениям, в одну строку", () => {
+  const ar = "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ";
+  // Без настоящего отпечатка база не применяется; режимы проверяем на записи, собранной здесь же.
+  const key = "test:1";
+  const tr = "Тебе одному мы поклоняемся. И Тебя одного молим о помощи.";
+  CHECKED_SPLITS[key] = [ayahTextSum(ar, tr), [1, 1, 1, 1], [2, 2, 3, 3], "+|+"];
+  assert.deepEqual(checkedSplit(key, ar, tr, "phrases")!.ar.length, 4);
+  assert.deepEqual(checkedSplit(key, ar, tr, "sentences")!.tr, ["Тебе одному мы поклоняемся.", "И Тебя одного молим о помощи."]);
+  assert.deepEqual(checkedSplit(key, ar, tr, "lines")!.ar, [ar]);
+  delete CHECKED_SPLITS[key];
 });

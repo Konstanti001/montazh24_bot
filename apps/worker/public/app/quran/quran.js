@@ -149,7 +149,7 @@ function drawAyahs() {
   const box = $("ayahs");
   box.classList.toggle("no-ar", !ar);
   box.classList.toggle("no-tr", !tr);
-  const split = $("show").value === "parts";
+  const split = $("show").value !== "ayah" ? $("show").value : false;
   if (drawn !== S.ayahs || drawnSplit !== split) {
     // Only «Разбить на предложения» changed: the same text is cut at once (no request) and the parts slide in one by one.
     const resplit = drawn === S.ayahs && drawnSplit !== null;
@@ -159,11 +159,12 @@ function drawAyahs() {
       const card = el("div", "qayah");
       card.append(el("div", "k", a.key));
       // «Частями»: the same parts as in the reel, numbered, each Arabic part with its piece of the translation.
-      if (split && a.parts && a.parts.ar.length > 1) {
-        a.parts.ar.forEach((p, i) => {
+      const cut = split === "parts" ? a.sents ?? a.parts : a.parts;
+      if (split && cut && cut.ar.length > 1) {
+        cut.ar.forEach((p, i) => {
           const row = el("div", "qpart");
           row.append(el("span", "pn", String(i + 1)), line("ar", p));
-          if (a.parts.tr[i]) row.append(line("tr", a.parts.tr[i]));
+          if (cut.tr[i]) row.append(line("tr", cut.tr[i]));
           card.append(row);
         });
       } else {
@@ -793,6 +794,17 @@ function pickFormat(f) {
  */
 const TR_WHEN = { end: "в конце", ayah: "после аята", part: "после предложения" };
 const TR_NEXT = { end: "ayah", ayah: "part", part: "end" };
+const SPLIT_NAME = { ayah: "целиком", parts: "по предложениям", lines: "в одну строку" };
+const SPLIT_NEXT = { ayah: "parts", parts: "lines", lines: "ayah" };
+function showSplit(flip) {
+  const b = $("splitWhen"), t = b.querySelector("span"), v = $("show").value in SPLIT_NAME ? $("show").value : "ayah";
+  const set = () => { t.textContent = SPLIT_NAME[v]; b.dataset.v = v; };
+  if (!flip || reduceMotion() || !b.animate) return set();
+  b.animate([{ transform: "rotateX(0)" }, { transform: "rotateX(90deg)" }], { duration: 130, easing: "ease-in" }).onfinish = () => {
+    set();
+    b.animate([{ transform: "rotateX(-90deg)" }, { transform: "rotateX(0)" }], { duration: 170, easing: "cubic-bezier(.2,.8,.2,1)" });
+  };
+}
 function readEff() {
   if (S.read === "ar") return "ar";
   return S.output !== "mp3" && !$("subsOn").checked && !$("trOn").checked ? "tr" : "both";
@@ -817,7 +829,7 @@ function syncOpts() {
   // A switch opens its settings smoothly; off hides them.
   // «anyText»: the text look shows while the ayah or the translation is on screen.
   const on = (id) => (id === "anyText" ? $("subsOn").checked || $("trOn").checked : $(id).checked);
-  $("splitOn").checked = $("show").value === "parts";
+  showSplit(false);
   document.querySelectorAll(".reveal[data-for]").forEach((o) => o.classList.toggle("open", on(o.dataset.for)));
 }
 function setOutput(v) {
@@ -846,7 +858,7 @@ function summary() {
   bits.push(readEff() === "tr" ? `🔊 Перевод голосом ${narratorName()}` : readEff() === "both" ? `🔊 Аят, перевод ${TR_WHEN[S.trWhen]}` : "🔊 Чтец");
   if (S.output === "mp3") bits.push("🎧 MP3");
   else {
-    const m = textMode(), how = $("show").value === "parts" ? ", частями" : ", целиком";
+    const m = textMode(), how = `, ${SPLIT_NAME[$("show").value] ?? "целиком"}`;
     bits.push(m === "both" ? `💬 Аят + ${tr.title}${how}` : m === "ayah" ? `💬 Аят на экране${how}` : m === "tr" ? `💬 Только перевод: ${tr.title}` : "Без текста");
     bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : $("stock").checked && S.cfg.stock ? "🏞 Кадры подберутся сами" : "🌙 Спокойный фон");
     bits.push(`🎬 Reels ${S.format}`);
@@ -871,7 +883,7 @@ function stepSums(rec, tr) {
   const heard = readEff() === "tr" ? "вслух перевод" : readEff() === "both" ? `перевод вслух ${TR_WHEN[S.trWhen]}` : "";
   setSum("sumText", m === "none" ? ["Без текста на экране", heard].filter(Boolean) : heard ? [heard, m === "tr" ? "на экране перевод" : m === "ayah" ? "на экране аят" : "на экране аят и перевод", lookName]
     : m === "tr" ? ["Только перевод", tr.title, lookName]
-    : [$("show").value === "parts" ? "Аят частями" : "Аят целиком", m === "both" ? `перевод: ${tr.title}` : "без перевода", lookName]);
+    : [`Аят ${SPLIT_NAME[$("show").value] ?? "целиком"}`, m === "both" ? `перевод: ${tr.title}` : "без перевода", lookName]);
   const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
   const bg = S.picked.length ? `Выбрано кадров: ${S.picked.length}`
     : $("stock").checked && S.cfg.stock ? `Стоки${themes.length ? `: ${themes.slice(0, 2).join(", ")}` : ""}` : "Спокойный тёмный фон";
@@ -1244,7 +1256,7 @@ async function init() {
   $("readOn").addEventListener("change", () => { haptic(); setRead($("readOn").checked ? "both" : "ar"); });
   $("trWhen").onclick = () => { haptic(); S.trWhen = TR_NEXT[S.trWhen] ?? "end"; showTrWhen(true); stopTrListen(); summary(); savePrefsSoon(); };
   showTrWhen(false);
-  $("splitOn").addEventListener("change", () => { haptic(); $("show").value = $("splitOn").checked ? "parts" : "ayah"; $("show").dispatchEvent(new Event("change", { bubbles: true })); });
+  $("splitWhen").onclick = () => { haptic(); $("show").value = SPLIT_NEXT[$("show").value] ?? "ayah"; showSplit(true); $("show").dispatchEvent(new Event("change", { bubbles: true })); };
   $("readVoiceLink").onclick = pickNarrator;
   $("show").addEventListener("change", () => refreshAyahs(false));
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
