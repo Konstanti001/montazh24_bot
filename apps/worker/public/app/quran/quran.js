@@ -144,13 +144,12 @@ function line(cls, text) {
   return w;
 }
 /**
- * The ayah's number after its last part, as in the mushaf and the reel: the end-of-ayah ornament «۝» of Noto Naskh
- * Arabic (the reel's font, `fonts/ayah-mark.woff2`) with Arabic digits laid over its middle. The digits are put on
- * top by CSS, not by the font, because phone browsers do not all place them inside the sign.
+ * The ayah's number after its last part, as in the mushaf and the reel: the end-of-ayah ornament of Noto Naskh Arabic
+ * (the reel's font, drawn as a picture `fonts/ayah-mark.svg`) with Arabic digits in its middle.
  */
 function numMark(key) {
   const n = String(key).split(":")[1] ?? "";
-  const m = el("span", "anum");
+  const m = el("span", n.length > 2 ? "anum n3" : "anum");
   m.append(el("span", "anum-d", n.replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)))));
   return m;
 }
