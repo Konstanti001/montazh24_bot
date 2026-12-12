@@ -325,6 +325,12 @@ test("ass: a longer entrance goes on over the next lines of the group, a fade-ou
   assert.match(sub({ animOutMs: 300 })[1]!, /\\fade\(0,0,255,/); // works without an entrance too
   // «Кино»: slow, from a little larger and soft
   assert.match(sub({ anim: "cinema" })[0]!, /\\fscx112\\fscy112\\t\(0,700,\\fscx100\\fscy100\)\\blur4\\t\(0,700,\\blur0\)\\fad\(420,0\)/);
+  // «Шихаб»: falls from the sky, lands, bounces, lands again
+  assert.match(sub({ anim: "shihab" })[0]!, /\\fscx400\\fscy400\\t\(0,198,\\fscx95\\fscy95\)\\t\(198,333,\\fscx105\\fscy105\)\\t\(333,520,\\fscx100\\fscy100\)/);
+  // «Вдаль»: from close to the viewer to its place, slowing down; it goes on over the second line (400 ms later)
+  const away = sub({ anim: "away" });
+  assert.match(away[0]!, /\\fscx190\\fscy190\\t\(0,900,0\.55,\\fscx100\\fscy100\)\\fad\(180,0\)/);
+  assert.match(away[1]!, /\\fscx190\\fscy190\\t\(-400,500,0\.55,\\fscx100\\fscy100\)/);
   // out of range is refused
   assert.throws(() => parseBrandbook({ subtitles: { animMs: 5000 } }));
 });

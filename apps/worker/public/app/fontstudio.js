@@ -14,7 +14,7 @@ import {
 } from "./subsettings.js";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
-  applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, transformIdOf, transformOf,
+  applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, presetAnim, transformIdOf, transformOf,
 } from "./stylelayers.js";
 
 const FORMATS = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
@@ -30,9 +30,11 @@ const ANIMS = [
   ["bounce", "Отскок", "Bounce: пружинят"],
   ["blur", "Из размытия", "Blur in: из дымки"],
   ["cinema", "Кино", "Cinematic: медленно, мягко"],
+  ["shihab", "Шихаб", "Падает с неба и отскакивает"],
+  ["away", "Вдаль", "Star Wars: улетает от зрителя"],
 ];
 /** How long each entrance takes by itself, ms (shared ANIM_MS); the slider replaces it. */
-const ANIM_MS = { none: 0, fade: 160, zoom: 180, bounce: 260, blur: 220, cinema: 700 };
+const ANIM_MS = { none: 0, fade: 160, zoom: 180, bounce: 260, blur: 220, cinema: 700, shihab: 520, away: 900 };
 /** Buttons of the bottom dock: each opens its pop-up panel over the frame (as in the ASS Style Builder reference). */
 const TABS = [
   ["presets", "Пресеты", "Готовые стили"],
@@ -784,6 +786,15 @@ export async function openFontStudio(opts = {}) {
     else if (o.anim === undefined) Object.assign(o, animOf(V.layer));
     return o;
   }
+  /** A ready shape may bring its entrance («Звёздные войны» flies away, «Шихаб» falls); a plain one takes such an entrance off. */
+  function setShapeAnim(p) {
+    const now = animOf(V.layer).anim, next = presetAnim(p, now);
+    if (next === now) return;
+    const o = animEdit();
+    o.anim = next;
+    delete o.animMs;
+    setTimeout(() => root && playAnim(V.layer), 60);
+  }
   const ANIM_EL = { main: "anim", tr: "trAnim", title: "tiAnim" };
   const outTimers = {};
   const GROUP_MS = 1600; // the example shows a new group of words every two ticks
@@ -1393,7 +1404,7 @@ export async function openFontStudio(opts = {}) {
       const p = OUTLINE_PRESETS.find((x) => x.id === b.dataset.op);
       b.classList.toggle("on", !f.box && v.outlineColor.toUpperCase() === p.color && v.outlinePx === p.px && f.shadowBlur === p.blur);
     });
-    const tfId = transformIdOf(f);
+    const tfId = transformIdOf(f, animOf(V.layer).anim);
     all("[data-tp]").forEach((b) => b.classList.toggle("on", b.dataset.tp === tfId));
     fillAnim();
     renderFonts();
@@ -1432,7 +1443,7 @@ export async function openFontStudio(opts = {}) {
     saved();
     draw();
     head();
-    if (g === "tf") { const id = transformIdOf(fx()); all("[data-tp]").forEach((b) => b.classList.toggle("on", b.dataset.tp === id)); }
+    if (g === "tf") { const id = transformIdOf(fx(), animOf(V.layer).anim); all("[data-tp]").forEach((b) => b.classList.toggle("on", b.dataset.tp === id)); }
   }));
   all("[data-sw]").forEach((sw) => {
     const [g, k] = sw.dataset.sw.split(".");
@@ -1456,7 +1467,7 @@ export async function openFontStudio(opts = {}) {
   all("[data-tp]").forEach((b) => {
     const p = TRANSFORM_PRESETS.find((x) => x.id === b.dataset.tp);
     b.querySelector("b").style.transform = lineTransform(transformOf(p), 0.12);
-    b.onclick = () => { Object.assign(fx(), transformOf(p)); haptic(); changed({ refill: true, look: false }); fitStage(); };
+    b.onclick = () => { Object.assign(fx(), transformOf(p)); setShapeAnim(p); haptic(); changed({ refill: true, look: false }); fitStage(); };
   });
   all("[data-a]").forEach((b) => (b.onclick = () => { const o = animEdit(); o.anim = b.dataset.a; delete o.animMs; /* a new effect starts with its own length */ haptic(); changed({ refill: true, look: false }); playAnim(V.layer); }));
   q("arFont").onchange = () => { s().arabicFont = q("arFont").value; changed(); };
@@ -1466,7 +1477,7 @@ export async function openFontStudio(opts = {}) {
     setLayerOn("tr", true);
     changed({ refill: true, look: false });
   };
-  q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); haptic("medium"); changed({ refill: true, look: false }); };
+  q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); setShapeAnim({}); haptic("medium"); changed({ refill: true, look: false }); };
   q("fxReset").onclick = () => {
     Object.assign(fx(), { shadowX: 0, shadowY: 0, shadowBlur: 0, glow: 0 });
     if (!sub()) s().shadow = false;

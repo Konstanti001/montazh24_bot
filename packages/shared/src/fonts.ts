@@ -134,10 +134,10 @@ export type TextFx = z.infer<typeof TextFxSchema>;
 export const NEUTRAL_FX: TextFx = TextFxSchema.parse({});
 
 /** How a new group of words appears on screen. */
-export const TEXT_ANIMS = ["none", "fade", "zoom", "bounce", "blur", "cinema"] as const;
+export const TEXT_ANIMS = ["none", "fade", "zoom", "bounce", "blur", "cinema", "shihab", "away"] as const;
 export type TextAnim = (typeof TEXT_ANIMS)[number];
 /** How long each entrance takes by itself, ms; the user's slider (`animMs`) replaces it. The same numbers in fontstudio.js. */
-export const ANIM_MS: Record<TextAnim, number> = { none: 0, fade: 160, zoom: 180, bounce: 260, blur: 220, cinema: 700 };
+export const ANIM_MS: Record<TextAnim, number> = { none: 0, fade: 160, zoom: 180, bounce: 260, blur: 220, cinema: 700, shihab: 520, away: 900 };
 export const ANIM_MS_MAX = 1500;
 export const ANIM_OUT_MS_MAX = 1000;
 /** Length of the entrance in ms: the slider, or the effect's own. */
