@@ -9,7 +9,7 @@ import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
 import {
-  ayahSeconds, countAyahs, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
+  ayahSeconds, countAyahs, mp3Seconds, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
   qfAyahWords, qfCheck, qfConfigured, qfWordsCheck, QuranError, quranEnabled, type TafsirPiece,
 } from "../lib/quran.ts";
 import { addTrace, draftProject, findProject, numberProject, parsePicked, projectNo, updateState, type PickedFrame, type ProjectRef } from "../lib/drafts.ts";
@@ -255,14 +255,15 @@ quran.post("/timeline", async (c) => {
     : [];
   const wordTimes: ([number, number][] | undefined)[] = [];
   const qfFrom: number[] = [];
+  // The QF file plays whole, from its first second to its last (Mi 2026-12-12), as in the reel: its length is the
+  // ayah's length, the word times sit inside it.
+  const qfLens = await Promise.all(qf.map((w) => (w ? qfFileSeconds(w.audio).catch(() => null) : Promise.resolve(null))));
   qf.forEach((w, i) => {
     const t = w ? qfWordTimes(w.segs, arabicWords(ayahs[i]!.ar).length) : null;
     if (!t) return;
-    // From the file's start: cutting at QF's first word swallowed words (Mi 2026-12-12); the reel cuts only the silence.
-    const from = 0;
-    qfFrom[i] = from;
-    wordTimes[i] = t.map(([s0, e0]) => [Math.max(0, s0 - from * 1000), Math.max(0, e0 - from * 1000)]);
-    measured[i] = Math.max(0.3, t[t.length - 1]![1] / 1000 - from + 0.15);
+    qfFrom[i] = 0;
+    wordTimes[i] = t;
+    measured[i] = Math.max(0.3, qfLens[i] ?? t[t.length - 1]![1] / 1000 + 0.3);
   });
   // The rest by letters, at this reciter's own pace where something was measured (about 5 letters a second otherwise).
   const letters = (a: { ar: string }) => Math.max(1, bareArabic(a.ar).replace(/\s/g, "").length);
@@ -290,6 +291,15 @@ quran.post("/timeline", async (c) => {
   }))).filter(Boolean);
   return c.json({ ...t, audio, measured: measured.filter(Boolean).length, ayahs: ayahs.length, labels: ayahs.map((a, i) => ({ key: a.key, start: t.spans[i]?.start ?? 0 })) });
 });
+
+/** Length of a Quran.Foundation ayah file from its first bytes and its size (not kept: its times live in the shared base). */
+async function qfFileSeconds(url: string): Promise<number | null> {
+  const r = await fetch(url, { headers: { range: "bytes=0-16383" } });
+  if (!r.ok) return null;
+  const total = Number(r.headers.get("content-range")?.split("/")[1] ?? r.headers.get("content-length"));
+  const sec = mp3Seconds(new Uint8Array(await r.arrayBuffer()), total);
+  return sec && Number.isFinite(sec) && sec > 0.2 && sec < 1200 ? sec : null;
+}
 
 /** «Текст аятов» opened with a text loaded ahead: the ayahs count as opened (popularity of ayahs). */
 quran.post("/opened", async (c) => {
