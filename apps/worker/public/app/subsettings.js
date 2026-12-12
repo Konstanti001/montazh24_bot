@@ -82,7 +82,8 @@ export function initSubStyle(api) {
 /** Missing keys of an older saved look get their defaults. */
 export function fillStyle(s) {
   const base = clone(S.cat.base);
-  return { ...base, ...s, fx: { ...base.fx, ...s.fx }, translation: { ...base.translation, ...s.translation, fx: { ...base.fx, ...(s.translation?.fx || {}) } } };
+  return { ...base, ...s, fx: { ...base.fx, ...s.fx }, translation: { ...base.translation, ...s.translation, fx: { ...base.fx, ...(s.translation?.fx || {}) } },
+    title: { ...TITLE_BASE, ...base.title, ...s.title } };
 }
 
 /** The look to send with a render. */
@@ -175,6 +176,30 @@ export function trLayer(s, toLang) {
     outlinePx: t.outlinePx >= 0 ? t.outlinePx : Math.max(2, Math.round(s.outlinePx * 0.7)),
     shadow: s.shadow, fx: t.fx,
   };
+}
+
+/** The title layer when the style says nothing about it: it follows the main line (same defaults as TitleStyleSchema). */
+export const TITLE_BASE = { font: "auto", sizePx: 0, color: "", outlineColor: "", outlinePx: -1, positionY: 0.18, positionX: 0.5, on: true, styleId: "" };
+/** The title as it is drawn: its own values or the main line's (same as titleLook in shared/fonts.ts). */
+export function titleLayer(s) {
+  const t = { ...TITLE_BASE, ...s.title };
+  return {
+    font: t.font !== "auto" ? t.font : s.font,
+    sizePx: t.sizePx || Math.round(s.sizePx * 0.9),
+    color: t.color || s.color,
+    outlineColor: t.outlineColor || s.outlineColor,
+    outlinePx: t.outlinePx >= 0 ? t.outlinePx : s.outlinePx,
+    uppercase: t.uppercase ?? s.uppercase,
+    shadow: s.shadow,
+    fx: t.fx ?? { ...s.fx, rotate: 0, tilt: 0 },
+  };
+}
+/** Fill the title element. */
+export function paintTitle(el, s, scale, text, lang) {
+  const tl = titleLayer(s);
+  el.setAttribute("style", lineCss(tl, scale, false));
+  el.dir = lang === "ar" ? "rtl" : "ltr";
+  el.innerHTML = (tl.uppercase ? text.toUpperCase() : text).split(" ").map((w) => wordHtml(w, tl, s, scale)).join(" ");
 }
 
 /** Fill a main line element and a translation element. `active` = index of the highlighted word or -1. */

@@ -1272,6 +1272,9 @@ async function init() {
         sample = { ar: part < 0 ? a.ar : a.parts.ar[0], [trLang]: part < 0 ? a.tr : a.parts.tr[0] || a.tr };
       }
     } catch {}
+    // The title of the reel is a layer in the editor too: the page's own text, or what it would suggest.
+    const title = ($("titleOn").checked && $("titleText").value.trim()) || autoTitle();
+    if (title) sample = { ...sample, title };
     await openSubSettings({
       tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
       // The two line switches here and the layer ticks in the editor are one choice.

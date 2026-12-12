@@ -1,4 +1,4 @@
-import { fontForWord, fontInfo, frameSize, PERSPECTIVE_PX, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { fontForWord, fontInfo, frameSize, PERSPECTIVE_PX, titleLook, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -200,7 +200,15 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   };
   // The title and the label take the look of one of the layers (in a Quran reel made from a non-Arabic style: the second).
   const head_ = s.headLook === "translation" ? tr : main;
-  const title: Layer = { ...head_, sizePx: Math.round(head_.sizePx * 0.9), fx: { ...head_.fx, rotate: 0, tilt: 0 } };
+  // The title is a layer of its own: what the style leaves to "auto" follows that layer.
+  const headRaw = s.headLook === "translation" ? { uppercase: t.uppercase, fx: t.fx } : { uppercase: s.uppercase, fx: s.fx };
+  const tt = titleLook(s.title, { ...head_, ...headRaw });
+  const title: Layer = { font: tt.font, sizePx: tt.sizePx, color: tt.color, outlineColor: tt.outlineColor, outlinePx: tt.outlinePx, shadow: s.shadow, fx: cameraFx(tt.fx) };
+  const titleMv = Math.round((1 - s.title.positionY) * H);
+  const titleCx = Math.round(s.title.positionX * W);
+  const titleHalf = Math.max(160, Math.min(titleCx, W - titleCx) - 80);
+  const titleOrg = { x: titleCx, y: H - titleMv - title.sizePx * 0.5 };
+  const titleText = (text: string) => (tt.uppercase ? text.toUpperCase() : text).split(/\s+/);
   // The surah and ayah name at the top: small, straight.
   const label: Layer = { ...head_, sizePx: Math.max(28, Math.round(head_.sizePx * 0.55)), fx: { ...head_.fx, rotate: 0, tilt: 0 } };
   // Where the translation goes: under the main line (the main line moves up to make room), over it,
@@ -275,7 +283,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
     styleLine("Sub", main, 2, subMarginV, active, ml, mr),
     styleLine("Tr", tr, 2, trMarginV, active, trMl, trMr),
-    styleLine("Title", title, 8, 260, active),
+    styleLine("Title", title, 2, titleMv, active, Math.max(0, titleCx - titleHalf), Math.max(0, W - titleCx - titleHalf)),
     styleLine("Label", label, 8, Math.round(H * 0.05), active),
     "",
     "[Events]",
@@ -299,11 +307,11 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   };
 
   const title_ = assText(b.overlay.titleCard.text);
-  if (title_) {
-    const tw = (s.uppercase ? title_.toUpperCase() : title_).split(/\s+/);
+  if (title_ && s.title.on) {
+    const tw = titleText(title_);
     const tl: Layer = title;
     const glow = glowTags(tl);
-    const fx = fxTags(tl, { x: W / 2, y: 260 });
+    const fx = fxTags(tl, titleOrg);
     if (glow) lines.push(`Dialogue: 4,${assTime(0)},${assTime(b.overlay.titleCard.durationSec)},Title,,0,0,0,,{\\fad(150,200)${fx}${glow}}${markWords(tw, tl, s.arabicFont, fx + glow)}`);
     lines.push(`Dialogue: ${glow ? 5 : 1},${assTime(0)},${assTime(b.overlay.titleCard.durationSec)},Title,,0,0,0,,{\\fad(150,200)${fx}}${markWords(tw, tl, s.arabicFont, fx)}`);
   }
@@ -311,8 +319,13 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   for (const l of opts.labels ?? []) {
     const text = assText(l.text);
     if (!text || l.end <= l.start) continue;
-    // A big one is the reel's title (Quran «Заголовок»): the title look, held over the whole reel.
-    if (l.big) lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{\\fad(150,0)${fxTags(title, { x: W / 2, y: 260 })}}${markWords((s.uppercase ? text.toUpperCase() : text).split(/\s+/), title, s.arabicFont, fxTags(title, { x: W / 2, y: 260 }))}`);
+    // A big one is the reel's title (Quran «Заголовок»): the title layer, held over the whole reel.
+    if (l.big) {
+      if (!s.title.on) continue;
+      const fx = fxTags(title, titleOrg), glow = glowTags(title);
+      if (glow) lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{\\fad(150,0)${fx}${glow}}${markWords(titleText(text), title, s.arabicFont, fx + glow)}`);
+      lines.push(`Dialogue: ${glow ? 7 : 6},${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{\\fad(150,0)${fx}}${markWords(titleText(text), title, s.arabicFont, fx)}`);
+    }
     else lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Label,,0,0,0,,{${fxTags(label, { x: W / 2, y: H * 0.05 })}}${text}`);
   }
 

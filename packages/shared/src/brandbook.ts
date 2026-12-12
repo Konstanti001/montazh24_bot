@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MotionSettingsSchema } from "./motion.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
-import { FONT_IDS, FontIdSchema, NEUTRAL_FX, TEXT_ANIMS, TextFxSchema, TranslationStyleSchema } from "./fonts.ts";
+import { FONT_IDS, FontIdSchema, NEUTRAL_FX, TEXT_ANIMS, TextFxSchema, TitleStyleSchema, TranslationStyleSchema } from "./fonts.ts";
 
 /**
  * Brandbook = the editing style of a video, as strict JSON.
@@ -72,6 +72,8 @@ export const SubtitlesSchema = z.object({
   fx: TextFxSchema.default(NEUTRAL_FX),
   /** Look of the translation line. */
   translation: TranslationStyleSchema.default(TranslationStyleSchema.parse({})),
+  /** The title layer: its own look and place, or (by default) the look of the main line. */
+  title: TitleStyleSchema.default(TitleStyleSchema.parse({})),
   /** Which layer's look the title and the small label take (a Quran reel whose first line took the Arabic look: "translation"). */
   headLook: z.enum(["main", "translation"]).default("main"),
 });

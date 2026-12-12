@@ -347,3 +347,22 @@ test("ass: the title can take the second layer's look (Quran reel from a non-Ara
   assert.match(line(buildAss([], b("main"))), /^Style: Title,Amiri Bold,/);
   assert.match(line(buildAss([], b("translation"))), /^Style: Title,Montserrat ExtraBold,\d+,&H0000FF00,/);
 });
+
+test("ass: the title is a layer of its own: place, look, on/off; left alone it follows the main line", () => {
+  const style = (ass: string) => ass.split("\n").find((l) => l.startsWith("Style: Title,"))!;
+  const heading = { labels: [{ text: "Заголовок", start: 0, end: 5, big: true }] };
+  // Left alone: the main line's font and colour, 90% of its size, baseline at 0.18 of the frame, in the middle.
+  const auto = buildAss([], parseBrandbook({ subtitles: { font: "Amiri Bold", color: "#FFD700", sizePx: 80, uppercase: false, fx: { rotate: 10 } } }), undefined, heading);
+  assert.match(style(auto), /^Style: Title,Amiri Bold,\d+,&H0000D7FF,.*,2,80,80,1574,-1$/);
+  assert.doesNotMatch(auto.split("\n").find((l) => l.includes(",Title,,"))!, /\\frz/);
+  // Its own look and place.
+  const own = buildAss([], parseBrandbook({ format: "4:5", overlay: { titleCard: { text: "в начале" } }, subtitles: { title: { font: "Bebas Neue Regular", sizePx: 70, color: "#00FF00", uppercase: true, positionX: 0.35, positionY: 0.25, fx: { rotate: -8 } } } }), undefined, heading);
+  assert.match(style(own), /^Style: Title,Bebas Neue Regular,\d+,&H0000FF00,.*,2,80,404,1013,-1$/);
+  const lines = own.split("\n").filter((l) => l.includes(",Title,,"));
+  assert.equal(lines.length, 2, "the short title at the start and the heading over the whole reel");
+  assert.match(lines[0]!, /\\org\(378,\d+\)\\frz8\}.*В НАЧАЛЕ/);
+  assert.match(lines[1]!, /ЗАГОЛОВОК/);
+  // Switched off in the style: no title at all.
+  const off = buildAss([], parseBrandbook({ overlay: { titleCard: { text: "в начале" } }, subtitles: { title: { on: false } } }), undefined, heading);
+  assert.equal(off.split("\n").filter((l) => l.includes(",Title,,")).length, 0);
+});
