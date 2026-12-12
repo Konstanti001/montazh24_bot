@@ -35,6 +35,8 @@ export interface Env {
   /** Google Gemini key: Gemini voices in «Текст в Reels». Optional. */
   GEMINI_API_KEY?: string;
   GEMINI_TTS_MODEL?: string;
+  /** Google Cloud Text-to-Speech key (Chirp 3 HD voices, free up to 1M characters a month). Optional. */
+  GOOGLE_TTS_API_KEY?: string;
   /** "all" opens «Текст в Reels» to everyone; otherwise only admins see it (trial). */
   TEXT_REELS?: string;
   /** «Коран → Reels» is open to everyone; "admins" closes it back to admins only. */

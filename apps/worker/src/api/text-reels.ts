@@ -3,7 +3,7 @@ import { listMusic, useTrack } from "../lib/music.ts";
 import { Hono } from "hono";
 import {
   ELEVEN_MODELS, estimateSeconds, FREE_MP3_SEC, FREE_REEL_SEC, getPreset, MAX_MP3_SEC, parseBrandbook, parseTextReelSpec, patchBrandbook, PHOTO_MOTIONS,
-  READING_STYLES, REEL_SECONDS, SHOT_TRANSITIONS, STOCK_THEMES, ttsErrorText, ttsPiece, VoiceRefSchema, parseVoicePrefs, type VoicePrefs, type Brandbook, type TextReelSpec, type TextStyle,
+  READING_STYLES, REEL_SECONDS, SHOT_TRANSITIONS, STOCK_THEMES, ttsErrorText, ttsPiece, VoiceRefSchema, parseVoicePrefs, type VoicePrefs, type ApiTtsProvider, type Brandbook, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
@@ -120,7 +120,7 @@ textReels.post("/preview", async (c) => {
   const hash = await sha(`${voice.provider}|${voice.id}|${style}|${model}|${sample}`);
   const key = keys.voicePreview(hash);
   if (!(await c.env.BUCKET.head(key))) {
-    let provider = voice.provider as "openai" | "elevenlabs" | "gemini";
+    let provider = voice.provider as ApiTtsProvider;
     let id = voice.id;
     if (voice.provider === "own") {
       const spec = { voice, arabicVoice: null } as unknown as TextReelSpec;

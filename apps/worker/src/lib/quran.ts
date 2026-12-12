@@ -1,7 +1,7 @@
 import {
   AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, SURAH_AYAHS, tafsirPieces,
   type QuranReciter,
-  type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
+  type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
 } from "@montazher/shared";
 import { ownVoiceIds } from "./textreels.ts";
 import type { Env } from "../env.ts";
@@ -481,7 +481,7 @@ export async function tafsirPieceKey(v: { provider: string; id: string }, o: { s
 /** The user's recording of a tafsir. */
 export const tafsirOwnKey = (userId: number, id: string) => `users/${userId}/quran-tafsir/${id}`;
 
-export interface TafsirPiece { piece: Piece; provider: "openai" | "elevenlabs" | "gemini"; id: string; key: string }
+export interface TafsirPiece { piece: Piece; provider: ApiTtsProvider; id: string; key: string }
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
