@@ -17,7 +17,8 @@ export const hasTransform = (fx) => TF_KEYS.some((k) => fx?.[k] !== undefined &&
 export const TRANSFORM_PRESETS = [
   { id: "neutral", title: "Ровно", fx: {} },
   { id: "cinematic", title: "Cinematic", fx: { scaleX: 108, scaleY: 96, tilt: 10, turn: -6 } },
-  { id: "starwars", title: "Звёздные войны", fx: { scaleX: 82, scaleY: 118, tilt: 60 } },
+  { id: "starwars", title: "Звёздные войны", fx: { scaleX: 82, scaleY: 118, tilt: 60 }, anim: "away" },
+  { id: "shihab", title: "Шихаб", fx: {}, anim: "shihab" },
   { id: "matrix", title: "Matrix", fx: { scaleX: 94, scaleY: 112, slant: -7, tilt: 18, turn: -10 } },
   { id: "hollywood", title: "Hollywood", fx: { scaleX: 135, scaleY: 82 } },
   { id: "cyberpunk", title: "Cyberpunk", fx: { slant: 9, skewY: 2, rotate: -7 } },
@@ -25,11 +26,18 @@ export const TRANSFORM_PRESETS = [
   { id: "wall", title: "Стена", fx: { turn: 32, scaleY: 108 } },
 ];
 
+/** Entrances that come with a ready shape. A shape without its own entrance takes these off and leaves the others alone. */
+export const PRESET_ANIMS = ["shihab", "away"];
+/** The entrance a layer has after a ready shape is put on it. */
+export const presetAnim = (preset, anim = "none") => preset.anim || (PRESET_ANIMS.includes(anim) ? "none" : anim);
 /** The shape of a preset as a full set of shape fields. */
 export const transformOf = (preset) => ({ ...TF_NEUTRAL, ...preset.fx });
 /** Which shape preset the fx matches now, or "" when it was bent by hand. */
-export function transformIdOf(fx) {
-  const hit = TRANSFORM_PRESETS.find((p) => { const t = transformOf(p); return TF_KEYS.every((k) => (fx?.[k] ?? TF_NEUTRAL[k]) === t[k]); });
+export function transformIdOf(fx, anim = "none") {
+  const hit = TRANSFORM_PRESETS.find((p) => {
+    const t = transformOf(p);
+    return (p.anim ? anim === p.anim : !PRESET_ANIMS.includes(anim)) && TF_KEYS.every((k) => (fx?.[k] ?? TF_NEUTRAL[k]) === t[k]);
+  });
   return hit ? hit.id : "";
 }
 

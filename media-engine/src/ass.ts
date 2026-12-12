@@ -149,6 +149,10 @@ function animTags(s: { anim: TextAnim; animMs?: number }, l: Layer, at: AnimAt, 
     if (s.anim === "zoom") t = `${sc(0.6)}${T(0, ms, sc(1))}`;
     if (s.anim === "bounce") t = `${sc(0.5)}${T(0, ms * 0.54, sc(1.15))}${T(ms * 0.54, ms, sc(1))}`;
     if (s.anim === "blur") { t = blur(10); fadeIn = Math.round((ms * 6) / 11); }
+    // «Шихаб» (a falling star, from the Style Builder reference): the text drops from the sky, lands, bounces, lands again.
+    if (s.anim === "shihab") t = `${sc(4)}${T(0, ms * 0.38, sc(0.95))}${T(ms * 0.38, ms * 0.64, sc(1.05))}${T(ms * 0.64, ms, sc(1))}`;
+    // «Вдаль» (the Star Wars title): the text starts close to the viewer and flies away to its place, slowing down.
+    if (s.anim === "away") { t = `${sc(1.9)}\\t(${-off},${Math.round(ms) - off},0.55,${sc(1)})`; fadeIn = Math.round(ms * 0.2); }
     if (s.anim === "cinema") { t = `${sc(1.12)}${T(0, ms, sc(1))}${blur(4)}`; fadeIn = Math.round(ms * 0.6); }
   }
   if (!fadeIn && !at.out) return t;
@@ -384,7 +388,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
         const off = (start - g[0]!.start) * 1000, live = off < animMs;
         const out = outAt(s, g[0]!.start, groupEnd, start, end);
         const at = live || out ? { off, out } : undefined;
-        const pop = s.popActiveWord && !(live && (s.anim === "zoom" || s.anim === "bounce" || s.anim === "cinema"));
+        const pop = s.popActiveWord && !(live && (s.anim === "zoom" || s.anim === "bounce" || s.anim === "cinema" || s.anim === "shihab" || s.anim === "away"));
         push(start, end, "Sub", main, (after) => markWords(g.map((x) => x.w), main, s.arabicFont, after, { i, color: active, pop }), "", at);
       });
     });

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   TF_KEYS, TF_NEUTRAL, TF_RANGE, TRANSFORM_PRESETS, OUTLINE_PRESETS,
-  applyLookToLayer, dragHandle, hasTransform, skewAxis, snapAngle, transformIdOf, transformOf,
+  applyLookToLayer, dragHandle, hasTransform, presetAnim, skewAxis, snapAngle, transformIdOf, transformOf,
 } from "../apps/worker/public/app/stylelayers.js";
 import { TextStyleSchema, TextFxSchema, lookStyle } from "../packages/shared/src/index.ts";
 
@@ -58,11 +58,20 @@ test("shape presets fit the schema, never carry a size and are recognised", () =
     const t = transformOf(p);
     assert.deepEqual(Object.keys(t).sort(), [...TF_KEYS].sort(), p.id);
     assert.ok(TextFxSchema.safeParse(t).success, p.id);
-    assert.equal(transformIdOf({ ...TextFxSchema.parse({}), ...t }), p.id);
+    assert.equal(transformIdOf({ ...TextFxSchema.parse({}), ...t }, p.anim), p.id);
+    if (p.anim) assert.ok(TextStyleSchema.safeParse({ anim: p.anim }).success, p.id);
   }
   assert.equal(TRANSFORM_PRESETS[0].id, "neutral");
   assert.equal(hasTransform(transformOf(TRANSFORM_PRESETS[0])), false);
   assert.equal(transformIdOf({ ...TF_NEUTRAL, rotate: 33 }), "");
+  // a ready shape may bring its entrance; a plain shape takes such an entrance off and leaves the user's own alone
+  const by = (id) => TRANSFORM_PRESETS.find((p) => p.id === id);
+  assert.equal(presetAnim(by("starwars"), "fade"), "away");
+  assert.equal(presetAnim(by("shihab")), "shihab");
+  assert.equal(presetAnim(by("neutral"), "shihab"), "none");
+  assert.equal(presetAnim(by("wall"), "fade"), "fade");
+  assert.equal(transformIdOf(TF_NEUTRAL, "shihab"), "shihab");
+  assert.equal(transformIdOf(TF_NEUTRAL, "fade"), "neutral");
   for (const p of OUTLINE_PRESETS) assert.ok(TextStyleSchema.safeParse({ outlineColor: p.color, outlinePx: p.px, fx: { shadowBlur: p.blur } }).success, p.id);
 });
 

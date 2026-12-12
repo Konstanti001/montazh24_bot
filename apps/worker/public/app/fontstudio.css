@@ -165,6 +165,11 @@
 @keyframes fs-bounce { 0% { transform: scale(.5); } 54% { transform: scale(1.15); } 100% { transform: scale(1); } }
 @keyframes fs-blur { 0% { filter: blur(6px); opacity: 0; } 55% { opacity: 1; } 100% { filter: blur(0); } }
 @keyframes fs-cinema { 0% { transform: scale(1.12); filter: blur(3px); opacity: 0; } 60% { opacity: 1; } 100% { transform: scale(1); filter: blur(0); } }
+.fs-anim.a-shihab { animation: fs-shihab var(--am, .52s) linear; }
+.fs-anim.a-away { animation: fs-away var(--am, .9s) linear; }
+@keyframes fs-shihab { 0% { transform: scale(4); } 38% { transform: scale(.95); } 64% { transform: scale(1.05); } 100% { transform: scale(1); } }
+/* the same slowing down as \t(…,0.55,…) in the video */
+@keyframes fs-away { 0% { transform: scale(1.9); opacity: 0; } 10% { transform: scale(1.65); } 20% { opacity: 1; } 25% { transform: scale(1.48); } 50% { transform: scale(1.29); } 75% { transform: scale(1.13); } 100% { transform: scale(1); } }
 @keyframes fs-out { to { opacity: 0; } }
 
 /* pop-up panel over the bottom of the frame, opened from the dock (as in the reference) */
@@ -259,7 +264,7 @@
 
 /* animations */
 .fs-anims { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
-.fs-anims button { flex-direction: column; gap: 2px; padding: 8px 6px !important; border-radius: 12px; background: var(--fs-raised) !important; border: 1.5px solid var(--line) !important; }
+.fs-anims button { overflow: hidden; flex-direction: column; gap: 2px; padding: 8px 6px !important; border-radius: 12px; background: var(--fs-raised) !important; border: 1.5px solid var(--line) !important; }
 .fs-anims button.on { border-color: var(--accent) !important; background: rgba(197,160,89,.1) !important; }
 .fs-anims button > b { font-size: 12px; }
 .fs-anims small { font-size: 10px; color: var(--hint); line-height: 1.2; text-align: center; }
@@ -271,6 +276,10 @@
 .fs-ademo .a-blur { animation: fs-demo-blur 1.6s ease-out infinite; }
 .fs-ademo .a-cinema { animation: fs-demo-cinema 2.2s ease-out infinite; }
 @keyframes fs-demo-cinema { 0% { transform: scale(1.25); filter: blur(3px); opacity: 0; } 45%, 100% { transform: scale(1); filter: blur(0); opacity: 1; } }
+.fs-ademo .a-shihab { animation: fs-demo-shihab 1.8s linear infinite; }
+.fs-ademo .a-away { animation: fs-demo-away 2.2s ease-out infinite; }
+@keyframes fs-demo-shihab { 0% { transform: scale(3.2); opacity: 0; } 4% { opacity: 1; } 11% { transform: scale(.9); } 19% { transform: scale(1.12); } 28%, 100% { transform: scale(1); } }
+@keyframes fs-demo-away { 0% { transform: scale(2.1); opacity: 0; } 10% { opacity: 1; } 40%, 100% { transform: scale(1); opacity: 1; } }
 @keyframes fs-demo-fade { 0% { opacity: 0; } 20%, 100% { opacity: 1; } }
 @keyframes fs-demo-zoom { 0% { transform: scale(.5); } 18%, 100% { transform: scale(1); } }
 @keyframes fs-demo-bounce { 0% { transform: scale(.4); } 12% { transform: scale(1.2); } 22%, 100% { transform: scale(1); } }
