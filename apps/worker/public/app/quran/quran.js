@@ -1,7 +1,7 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle } from "../subsettings.js?v=20261212k";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle } from "../subsettings.js?v=20261212l";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
@@ -1188,7 +1188,7 @@ function poll(jobId) {
   const tick = async () => {
     try {
       const j = await api(`/jobs/${jobId}`);
-      $("status").textContent = STATUS[j.status] || j.status;
+      $("status").textContent = (STATUS[j.status] || j.status) + (j.errorDetail ? ` ${j.errorDetail}` : "");
       if (j.status !== "error") showBuild(j.status);
       if (j.status === "done" || j.status === "error") {
         clearInterval(S.polling); $("go").disabled = false;
