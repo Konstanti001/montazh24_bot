@@ -329,6 +329,27 @@ test("ass: a longer entrance goes on over the next lines of the group, a fade-ou
   assert.throws(() => parseBrandbook({ subtitles: { animMs: 5000 } }));
 });
 
+test("ass: every layer has its own entrance: main text, translation, title", () => {
+  const words = [{ w: "раз", start: 0, end: 0.4 }];
+  const tr = { lang: "ar", lines: [{ text: "واحد", start: 0, end: 1 }] } as never;
+  const lines = (o: object, kind: string) => buildAss(words, parseBrandbook({ subtitles: o, overlay: { titleCard: { text: "Привет" } } }), tr).split("\n").filter((l) => l.includes(`,${kind},`) && l.startsWith("Dialogue"));
+  // a style saved before layers had their own: the translation follows the main text
+  assert.match(lines({ anim: "zoom" }, "Tr")[0]!, /\\t\(0,180,/);
+  // its own: the main text zooms, the translation only fades, and the other way round
+  const own = { anim: "zoom", translation: { anim: "fade", animMs: 400 } };
+  assert.match(lines(own, "Sub")[0]!, /\\fscx60/);
+  assert.match(lines(own, "Tr")[0]!, /\\fad\(400,0\)/);
+  assert.doesNotMatch(lines(own, "Tr")[0]!, /\\t\(/);
+  assert.doesNotMatch(lines({ anim: "zoom", translation: { anim: "none" } }, "Tr")[0]!, /\\t\(|\\fad/);
+  assert.doesNotMatch(lines({ translation: { anim: "zoom" } }, "Sub")[0]!, /\\t\(/);
+  // the title: the usual soft fade, or its own entrance and fade-out
+  assert.match(lines({}, "Title")[0]!, /\{\\fad\(150,200\)/);
+  const ti = lines({ title: { anim: "cinema", animOutMs: 500 } }, "Title")[0]!;
+  assert.doesNotMatch(ti, /\\fad\(150,200\)/);
+  assert.match(ti, /\\fscx\d+\\fscy\d+\\t\(0,700,.*\\fade\(255,0,255,0,420,1500,2000\)/);
+  assert.doesNotMatch(lines({ title: { anim: "none" } }, "Title")[0]!, /\\fad|\\t\(/);
+});
+
 test("ass: название над роликом — маленькое вверху, заголовок — во весь ролик стилем заголовка", () => {
   const ass = buildAss([{ w: "قُلْ", start: 0, end: 1 }], parseBrandbook({}), undefined, { labels: [{ text: "Аль-Ихлас · 1", start: 0, end: 9 }, { text: "Аль-Ихлас 1–4", start: 0, end: 9, big: true }] });
   assert.match(ass, /Dialogue: 6,0:00:00\.00,0:00:09\.00,Label,.*Аль-Ихлас · 1/);

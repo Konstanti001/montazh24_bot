@@ -1,4 +1,4 @@
-import { animMsOf, fontForWord, fontInfo, frameSize, PERSPECTIVE_PX, titleLook, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { animMsOf, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, frameSize, PERSPECTIVE_PX, titleLook, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -308,23 +308,25 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
 
   const lines: string[] = [];
   const animMs = animMsOf(s);
+  // every layer has its own entrance: the main text, the translation, the title
+  const trAnim = trAnimOf(s), titleAnim = titleAnimOf(s.title);
   /**
    * The fade-out window of a line (ms from its start), when the group it belongs to fades out and the line reaches
    * that time. The fade-out never eats the entrance: a short group fades for what is left after it.
    */
-  const outAt = (groupStart: number, groupEnd: number, start: number, end: number): [number, number] | undefined => {
-    const outMs = Math.min(s.animOutMs ?? 0, Math.max(0, (groupEnd - groupStart) * 1000 - animMs));
+  const outAt = (a: AnimSet, groupStart: number, groupEnd: number, start: number, end: number): [number, number] | undefined => {
+    const outMs = Math.min(a.animOutMs ?? 0, Math.max(0, (groupEnd - groupStart) * 1000 - animMsOf(a)));
     if (outMs < 40) return undefined;
     const from = groupEnd * 1000 - outMs;
     return end * 1000 > from ? [from - start * 1000, (groupEnd - start) * 1000] : undefined;
   };
   /** A line on layer 1, with its glow copy on layer 0 when the layer glows. */
-  const push = (start: number, end: number, style: string, l: Layer, text: (after: string) => string, extra = "", at?: AnimAt) => {
+  const push = (start: number, end: number, style: string, l: Layer, text: (after: string) => string, extra = "", at?: AnimAt, a: AnimSet = s) => {
     const glow = glowTags(l);
     const org = style === "Sub" ? { x: cx, y: H - subMarginV - l.sizePx * 0.5 } : { x: trCx, y: H - trMarginV - l.sizePx * 0.5 };
     const base0 = fxTags(l, org);
-    const fx = base0 + (at ? animTags(s, l, at) : "");
-    const gfx = base0 + (at ? animTags(s, l, at, true) : "");
+    const fx = base0 + (at ? animTags(a, l, at) : "");
+    const gfx = base0 + (at ? animTags(a, l, at, true) : "");
     // Each line kind has its own layers: libass moves lines that overlap on one layer out of each other's way,
     // and a glow copy would push the translation off its place.
     const base = style === "Tr" ? 2 : 0;
@@ -332,14 +334,23 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     lines.push(`Dialogue: ${base + (glow ? 1 : 0)},${assTime(start)},${assTime(end)},${style},,0,0,0,,${extra || fx ? `{${extra}${fx}}` : ""}${text(fx)}`);
   };
 
+  /** The title's own entrance tags, for the text and for its glow copy; without one it keeps the usual soft fade. */
+  const titleFade = (usual: string) => (titleAnim ? "" : usual);
+  const titleIn = (start: number, end: number): [string, string] => {
+    if (!titleAnim) return ["", ""];
+    const at = { off: 0, out: outAt(titleAnim, start, end, start, end) };
+    return [animTags(titleAnim, title, at), animTags(titleAnim, title, at, true)];
+  };
   const title_ = assText(b.overlay.titleCard.text);
   if (title_ && s.title.on) {
     const tw = titleText(title_);
     const tl: Layer = title;
     const glow = glowTags(tl);
     const fx = fxTags(tl, titleOrg);
-    if (glow) lines.push(`Dialogue: 4,${assTime(0)},${assTime(b.overlay.titleCard.durationSec)},Title,,0,0,0,,{\\fad(150,200)${fx}${glow}}${markWords(tw, tl, s.arabicFont, fx + glow)}`);
-    lines.push(`Dialogue: ${glow ? 5 : 1},${assTime(0)},${assTime(b.overlay.titleCard.durationSec)},Title,,0,0,0,,{\\fad(150,200)${fx}}${markWords(tw, tl, s.arabicFont, fx)}`);
+    const dur = b.overlay.titleCard.durationSec;
+    const [a, ag] = titleIn(0, dur), f0 = titleFade("\\fad(150,200)");
+    if (glow) lines.push(`Dialogue: 4,${assTime(0)},${assTime(dur)},Title,,0,0,0,,{${f0}${fx}${ag}${glow}}${markWords(tw, tl, s.arabicFont, fx + ag + glow)}`);
+    lines.push(`Dialogue: ${glow ? 5 : 1},${assTime(0)},${assTime(dur)},Title,,0,0,0,,{${f0}${fx}${a}}${markWords(tw, tl, s.arabicFont, fx + a)}`);
   }
 
   for (const l of opts.labels ?? []) {
@@ -349,8 +360,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     if (l.big) {
       if (!s.title.on) continue;
       const fx = fxTags(title, titleOrg), glow = glowTags(title);
-      if (glow) lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{\\fad(150,0)${fx}${glow}}${markWords(titleText(text), title, s.arabicFont, fx + glow)}`);
-      lines.push(`Dialogue: ${glow ? 7 : 6},${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{\\fad(150,0)${fx}}${markWords(titleText(text), title, s.arabicFont, fx)}`);
+      const [a, ag] = titleIn(l.start, l.end), f0 = titleFade("\\fad(150,0)");
+      if (glow) lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{${f0}${fx}${ag}${glow}}${markWords(titleText(text), title, s.arabicFont, fx + ag + glow)}`);
+      lines.push(`Dialogue: ${glow ? 7 : 6},${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{${f0}${fx}${a}}${markWords(titleText(text), title, s.arabicFont, fx + a)}`);
     }
     else lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Label,,0,0,0,,{${fxTags(label, { x: W / 2, y: H * 0.05 })}}${text}`);
   }
@@ -370,7 +382,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
         // The entrance starts on the first line of a group and goes on over the next ones while it lasts;
         // the fade-out takes the end of the group. A growing entrance takes the place of the active word's pop.
         const off = (start - g[0]!.start) * 1000, live = off < animMs;
-        const out = outAt(g[0]!.start, groupEnd, start, end);
+        const out = outAt(s, g[0]!.start, groupEnd, start, end);
         const at = live || out ? { off, out } : undefined;
         const pop = s.popActiveWord && !(live && (s.anim === "zoom" || s.anim === "bounce" || s.anim === "cinema"));
         push(start, end, "Sub", main, (after) => markWords(g.map((x) => x.w), main, s.arabicFont, after, { i, color: active, pop }), "", at);
@@ -383,8 +395,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     tl.forEach((l, i) => {
       const end = Math.min(l.end + 0.3, tl[i + 1]?.start ?? Infinity);
       const text = assText(t.uppercase ? l.text.toUpperCase() : l.text);
-      const out = outAt(l.start, end, l.start, end);
-      if (end > l.start) push(l.start, end, "Tr", tr, (after) => markWords(text.split(/\s+/), tr, s.arabicFont, after), "", s.anim !== "none" || out ? { off: 0, out } : undefined);
+      const out = outAt(trAnim, l.start, end, l.start, end);
+      if (end > l.start) push(l.start, end, "Tr", tr, (after) => markWords(text.split(/\s+/), tr, s.arabicFont, after), "", trAnim.anim !== "none" || out ? { off: 0, out } : undefined, trAnim);
     });
   }
 

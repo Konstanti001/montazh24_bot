@@ -77,3 +77,15 @@ test("Quran reel from a style with a non-Arabic main layer: the two layers chang
   const ar = TextStyleSchema.parse({ mainLang: "ar", font: "Amiri Bold" });
   assert.equal(ayahFirstStyle(ar), ar);
 });
+
+test("ayahFirstStyle: each layer keeps its own entrance when the two change places", async () => {
+  const { ayahFirstStyle, TextStyleSchema } = await import("./fonts.ts");
+  const parseTextStyle = (o: object) => TextStyleSchema.parse(o);
+  const st = parseTextStyle({ mainLang: "ru", anim: "zoom", animMs: 500, translation: { anim: "fade", animOutMs: 300 } });
+  const sw = ayahFirstStyle(st);
+  assert.deepEqual([sw.anim, sw.animMs, sw.animOutMs], ["fade", undefined, 300]);
+  assert.deepEqual([sw.translation.anim, sw.translation.animMs], ["zoom", 500]);
+  // a style without the translation's own entrance: both had the main one
+  const old = ayahFirstStyle(parseTextStyle({ mainLang: "ru", anim: "blur" }));
+  assert.deepEqual([old.anim, old.translation.anim], ["blur", "blur"]);
+});

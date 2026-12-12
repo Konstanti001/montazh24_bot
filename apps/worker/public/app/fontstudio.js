@@ -139,8 +139,8 @@ const HTML = `
         <div class="fs-anim" data-fs="anim"><div class="fs-txt" data-fs="txt"></div></div>${HANDLES}
       </div>
     </div>
-    <div class="fs-line tr" data-fs="trLine"><div class="fs-sel" data-layer="tr" data-fs="trSel"><div class="fs-txt" data-fs="trTxt"></div>${HANDLES}</div></div>
-    <div class="fs-line ti" data-fs="tiLine"><div class="fs-sel" data-layer="title" data-fs="tiSel"><div class="fs-txt" data-fs="tiTxt"></div>${HANDLES}</div></div>
+    <div class="fs-line tr" data-fs="trLine"><div class="fs-sel" data-layer="tr" data-fs="trSel"><div class="fs-anim" data-fs="trAnim"><div class="fs-txt" data-fs="trTxt"></div></div>${HANDLES}</div></div>
+    <div class="fs-line ti" data-fs="tiLine"><div class="fs-sel" data-layer="title" data-fs="tiSel"><div class="fs-anim" data-fs="tiAnim"><div class="fs-txt" data-fs="tiTxt"></div></div>${HANDLES}</div></div>
     <div class="fs-logo hidden" data-fs="logo"><img alt="" draggable="false" data-fs="logoImg" /><i class="fs-lh" data-lh></i></div>
     <div class="fs-modes" data-fs="modes">
       <button type="button" data-fs="aa" title="Простой режим: размер и поворот">Aa <i>✦</i></button>
@@ -206,7 +206,7 @@ const HTML = `
       <label class="fs-sl" data-fs="animMsBox"><span>Плавность появления<b data-fs="animMsVal"></b></span><input type="range" data-fs="animMs" min="100" max="1500" step="50" /></label>
       <label class="fs-sl"><span>Плавное затухание в конце (Fade out)<b data-fs="animOutVal"></b></span><input type="range" data-fs="animOut" min="0" max="1000" step="50" /></label>
       ${toggle("m.popActiveWord", "Увеличивать активное слово")}
-      <p class="fs-note">Анимация играет, когда на экране появляется новая группа слов, у обоих слоёв сразу. Чем больше миллисекунд, тем плавнее. Пример в кадре показывает её, в ролике будет так же.</p>
+      <p class="fs-note" data-fs="animNote"></p>
     </div>
     <div data-pane="layers" class="hidden">
       <div class="fs-laylist" data-fs="layList"></div>
@@ -546,7 +546,7 @@ export async function openFontStudio(opts = {}) {
     q("panel").classList.remove("hidden");
     q("panel").classList.toggle("tall", t === "logo"); // every setting of the logo in sight at once
     q("popTitle").textContent = TITLES[t] || "";
-    q("layChip").classList.toggle("hidden", ["layers", "my", "bg", "anim", "logo"].includes(t));
+    q("layChip").classList.toggle("hidden", ["layers", "my", "bg", "logo"].includes(t));
     all("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
     all("[data-pane]").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== t));
     root.querySelector(".fs-body").scrollTop = 0;
@@ -761,32 +761,56 @@ export async function openFontStudio(opts = {}) {
     drawLogo();
   }
   /** Play the entrance on the example when a new group of words starts. */
-  const animMs = () => (s().anim && s().anim !== "none" ? s().animMs || ANIM_MS[s().anim] : 0);
-  let outTimer = 0;
+  // Every layer has its own entrance (the owner's rule: only the chosen layer is edited). A translation saved
+  // before that follows the main text, a title left alone fades in and out the usual way (as the video does).
+  const TITLE_USUAL = { anim: "fade", animMs: 150, animOutMs: 200 };
+  const animStore = (id) => (id === "tr" ? s().translation : id === "title" ? s().title : s());
+  const animOf = (id) => {
+    const o = animStore(id);
+    if (id === "main" || o.anim !== undefined) return { anim: o.anim || "none", animMs: o.animMs, animOutMs: o.animOutMs };
+    return id === "title" ? TITLE_USUAL : { anim: s().anim || "none", animMs: s().animMs, animOutMs: s().animOutMs };
+  };
+  const msOf = (a) => (a.anim !== "none" ? a.animMs || ANIM_MS[a.anim] : 0);
+  /** The chosen layer's entrance, ready to change: it gets its own copy, and the translation keeps what it had. */
+  function animEdit() {
+    const o = animStore(V.layer);
+    if (V.layer === "main") { if (s().translation.anim === undefined) Object.assign(s().translation, animOf("tr")); }
+    else if (o.anim === undefined) Object.assign(o, animOf(V.layer));
+    return o;
+  }
+  const ANIM_EL = { main: "anim", tr: "trAnim", title: "tiAnim" };
+  const outTimers = {};
   const GROUP_MS = 1600; // the example shows a new group of words every two ticks
-  function playAnim() {
-    const a = q("anim"), kind = s().anim || "none", ms = animMs(), out = Math.min(s().animOutMs || 0, GROUP_MS - ms);
-    clearTimeout(outTimer);
-    a.className = "fs-anim";
-    a.style.setProperty("--am", `${ms}ms`);
-    if (kind !== "none") { void a.offsetWidth; a.classList.add(`a-${kind}`); }
-    // the fade-out takes the end of the group, as in the video
-    if (out >= 40) outTimer = setTimeout(() => {
-      if (!root) return;
-      a.style.setProperty("--ao", `${out}ms`);
-      a.className = "fs-anim a-out";
-    }, GROUP_MS - out);
+  /** Play the entrance of one layer (or of all three) on the example, then its fade-out at the end of the group. */
+  function playAnim(only) {
+    for (const id of only ? [only] : Object.keys(ANIM_EL)) {
+      const a = q(ANIM_EL[id]), set = animOf(id), ms = msOf(set), out = Math.min(set.animOutMs || 0, GROUP_MS - ms);
+      clearTimeout(outTimers[id]);
+      a.className = "fs-anim";
+      a.style.setProperty("--am", `${ms}ms`);
+      if (set.anim !== "none") { void a.offsetWidth; a.classList.add(`a-${set.anim}`); }
+      // the fade-out takes the end of the group, as in the video
+      if (out >= 40) outTimers[id] = setTimeout(() => {
+        if (!root) return;
+        a.style.setProperty("--ao", `${out}ms`);
+        a.className = "fs-anim a-out";
+      }, GROUP_MS - out);
+    }
   }
   function fillAnim() {
-    const st = s(), on = (st.anim || "none") !== "none";
+    const set = animOf(V.layer), on = set.anim !== "none";
+    all("[data-a]").forEach((b) => b.classList.toggle("on", b.dataset.a === set.anim));
     q("animMsBox").classList.toggle("fs-dim", !on);
-    q("animMs").value = on ? animMs() : 100;
-    q("animMsVal").textContent = on ? `${animMs()} мс` : "нет";
-    q("animOut").value = st.animOutMs || 0;
-    q("animOutVal").textContent = st.animOutMs ? `${st.animOutMs} мс` : "нет";
+    q("animMs").value = on ? msOf(set) : 100;
+    q("animMsVal").textContent = on ? `${msOf(set)} мс` : "нет";
+    q("animOut").value = set.animOutMs || 0;
+    q("animOutVal").textContent = set.animOutMs ? `${set.animOutMs} мс` : "нет";
+    // the pop of the active word belongs to the main text only
+    root.querySelector('[data-t="m.popActiveWord"]').closest("label").classList.toggle("hidden", sub());
+    q("animNote").textContent = `Меняется только выбранный слой: сейчас это «${LAYER_SHORT[role(V.layer)]}». Нажмите на другой текст в кадре, чтобы настроить его анимацию. Чем больше миллисекунд, тем плавнее. В ролике будет так же.`;
   }
-  q("animMs").oninput = () => { s().animMs = Number(q("animMs").value); fillAnim(); changed({ look: false }); playAnim(); };
-  q("animOut").oninput = () => { const v = Number(q("animOut").value); if (v) s().animOutMs = v; else delete s().animOutMs; fillAnim(); changed({ look: false }); playAnim(); };
+  q("animMs").oninput = () => { animEdit().animMs = Number(q("animMs").value); fillAnim(); changed({ look: false }); playAnim(V.layer); };
+  q("animOut").oninput = () => { const v = Number(q("animOut").value), o = animEdit(); if (v) o.animOutMs = v; else delete o.animOutMs; fillAnim(); changed({ look: false }); playAnim(V.layer); };
 
   /* ---------- gestures: drag, pinch, twist and the handles of the plate ---------- */
   const stage = q("stage");
@@ -1357,7 +1381,6 @@ export async function openFontStudio(opts = {}) {
     });
     const tfId = transformIdOf(f);
     all("[data-tp]").forEach((b) => b.classList.toggle("on", b.dataset.tp === tfId));
-    all("[data-a]").forEach((b) => b.classList.toggle("on", b.dataset.a === (st.anim || "none")));
     fillAnim();
     renderFonts();
     q("arBox").classList.toggle("hidden", tr || has(fontOf(st.font), "ar"));
@@ -1421,7 +1444,7 @@ export async function openFontStudio(opts = {}) {
     b.querySelector("b").style.transform = lineTransform(transformOf(p), 0.12);
     b.onclick = () => { Object.assign(fx(), transformOf(p)); haptic(); changed({ refill: true, look: false }); fitStage(); };
   });
-  all("[data-a]").forEach((b) => (b.onclick = () => { s().anim = b.dataset.a; delete s().animMs; /* a new effect starts with its own length */ haptic(); changed({ refill: true, look: false }); playAnim(); }));
+  all("[data-a]").forEach((b) => (b.onclick = () => { const o = animEdit(); o.anim = b.dataset.a; delete o.animMs; /* a new effect starts with its own length */ haptic(); changed({ refill: true, look: false }); playAnim(V.layer); }));
   q("arFont").onchange = () => { s().arabicFont = q("arFont").value; changed(); };
   q("trPlace").onchange = () => {
     const t = s().translation, place = q("trPlace").value;
