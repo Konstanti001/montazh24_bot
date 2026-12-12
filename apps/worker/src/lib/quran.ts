@@ -1,5 +1,5 @@
 import {
-  AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, SURAH_AYAHS, tafsirPieces,
+  AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, SURAH_AYAHS, tafsirPieces,
   type QuranReciter,
   type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
 } from "@montazher/shared";
@@ -132,10 +132,17 @@ export async function fetchAyahs(ranges: QuranRange[], translation: QuranTransla
 }
 
 /** The reciter's file for one ayah: from the shared base, or from the source once (then kept). Its key, or null. */
-export async function recitationKey(env: Pick<Env, "BUCKET">, reciter: QuranReciter, n: number, f: Fetcher = fetch): Promise<string | null> {
+export async function recitationKey(env: Pick<Env, "BUCKET"> & Partial<Env>, reciter: QuranReciter, n: number, f: Fetcher = fetch): Promise<string | null> {
   const key = qcache.audio(reciter, n);
   if (await env.BUCKET.head(key)) return key;
-  const urls = [...new Set(AYAH_AUDIO_BITRATES.map((br) => ayahAudioUrl(reciter, n, br)))];
+  let urls: string[];
+  if (isQfOnlyReciter(reciter)) {
+    // A Quran.Foundation reciter: its file's address comes from the API (the answer is kept in the shared base too).
+    let s = 0, a = n;
+    while (a > SURAH_AYAHS[s]!) a -= SURAH_AYAHS[s++]!;
+    const w = await qfAyahWords(env as Env, reciter, [`${s + 1}:${a}`], f, env.BUCKET).catch(() => [null]);
+    urls = w[0] ? [w[0].audio] : [];
+  } else urls = [...new Set(AYAH_AUDIO_BITRATES.map((br) => ayahAudioUrl(reciter, n, br)))];
   for (const url of urls) {
     try {
       const res = await f(url, { signal: AbortSignal.timeout(30_000) });
@@ -565,7 +572,7 @@ export function mp3Seconds(head: Uint8Array, size: number): number | null {
 }
 
 /** How long the reciter reads ayah `n` (global number), from the file in the shared base (fetched there once). */
-export async function ayahSeconds(env: Pick<Env, "BUCKET">, reciter: QuranReciter, n: number, f: Fetcher = fetch): Promise<number | null> {
+export async function ayahSeconds(env: Pick<Env, "BUCKET"> & Partial<Env>, reciter: QuranReciter, n: number, f: Fetcher = fetch): Promise<number | null> {
   const key = await recitationKey(env, reciter, n, f);
   if (!key) return null;
   const obj = await env.BUCKET.get(key, { range: { offset: 0, length: 16384 } });

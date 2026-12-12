@@ -5,6 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
+import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
@@ -256,15 +257,12 @@ function listen() {
 function stopReciter() { S.listening = null; $("player").pause(); $("player").classList.add("hidden"); $("listenNote").textContent = ""; }
 
 // ---------- the project: the choice and the traces of work are kept in it ----------
-/** Reciters listened to in this project get a dot in the list; the chosen one is the list's own value. */
-function paintReciters() {
-  for (const o of $("reciter").options) {
-    const title = S.cfg.reciters.find((r) => r.id === o.value)?.title ?? o.value;
-    o.textContent = S.heard.has(o.value) ? `• ${title}` : title;
-  }
-}
+/** The «Кто читает» row: the chosen reciter with his marks (word times, heard in the last 10 hours). */
+function paintReciters() { paintReciterField($("reciterField"), S.cfg.reciters, $("reciter").value); }
 function markHeard(reciter) {
-  if (!S.heard.has(reciter)) { S.heard.add(reciter); paintReciters(); }
+  rememberHeard(reciter);
+  paintReciters();
+  S.heard.add(reciter);
   if (S.projectId) api("/quran/trail", { method: "POST", body: JSON.stringify({ projectId: S.projectId, reciter }) }).catch(() => {});
 }
 function showProject() {
@@ -1215,6 +1213,8 @@ function takeFresh(cfg, kept, fromLink) {
   takeProject(cfg);
   renderFrames();
   if (!same(cfg.looks, kept.looks)) { const v = $("look").value; fillLooks(); setIf("look", v); }
+  // New reciters (or their marks) came with the server's answer.
+  if (!same(cfg.reciters, kept.reciters)) { const v = $("reciter").value; fillSelect("reciter", cfg.reciters, "ar.alafasy"); setIf("reciter", v); hlRow(); }
   applyFlags();
   if (!S.touched && !same(cfg.prefs, kept.prefs)) { showPrefs(cfg.prefs, fromLink); drum?.refresh(); syncOpts(); summary(); }
   else paintReciters();
@@ -1269,7 +1269,8 @@ async function init() {
   initTafsir();
   // The narrator line shows the voice at once (not «…»), whatever is switched on.
   loadNarrator().catch(() => {});
-  $("reciter").onchange = () => { stopReciter(); hlRow(); summary(); };
+  $("reciter").onchange = () => { stopReciter(); hlRow(); paintReciters(); summary(); };
+  $("reciterField").onclick = () => openReciters({ list: S.cfg.reciters, value: $("reciter").value, onPick: (id) => { $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); } });
   hlRow();
   $("trListen").onclick = listenTranslation;
   $("listen").onclick = listen;

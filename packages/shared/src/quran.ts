@@ -68,6 +68,11 @@ export const QURAN_RECITERS = {
   "ea.mustafaismail": "Мустафа Исмаил",
   "ea.tunaiji": "Халифа ат-Тунайджи",
   "ea.yasersalamah": "Ясир Салама",
+  // cdn.islamic.network, добавлен 2026-12-12 (Mi: «добавь всех чтецов, которых можем использовать»).
+  "ar.parhizgar": "Шахрияр Пархизгар",
+  // Только у Quran.Foundation (файл каждого аята и время слов берутся оттуда, см. QF_WORD_RECITERS).
+  "qf.tablawi": "Мухаммад ат-Таблави",
+  "qf.husarymuallim": "аль-Хусари (обучающее чтение)",
 } as const;
 /** Folders on everyayah.com for the «ea.» reciters (one file per ayah: SSSAAA.mp3). */
 export const EVERYAYAH_FOLDERS: Record<string, string> = {
@@ -106,7 +111,11 @@ export const QF_WORD_RECITERS: Partial<Record<QuranReciter, number>> = {
   "ea.minshawymujawwad": 8,
   "ea.minshawy": 9,
   "ar.saoodshuraym": 10,
+  "qf.tablawi": 11,
+  "qf.husarymuallim": 12,
 };
+/** Reciters heard only through Quran.Foundation: their files have no fixed address, the Worker asks QF for each. */
+export const isQfOnlyReciter = (r: string) => r.startsWith("qf.");
 
 /**
  * Word times of one ayah from Quran.Foundation segments, ms from the start of its file: one [start, end] per word
@@ -865,6 +874,7 @@ export const AYAH_AUDIO_BITRATES = [128, 192, 64, 48, 40, 32] as const;
 export function ayahAudioUrl(reciter: QuranReciter, n: number, bitrate: number): string {
   if (!(reciter in QURAN_RECITERS)) throw new Error("bad reciter");
   if (!Number.isInteger(n) || n < 1 || n > 6236) throw new Error("bad ayah");
+  if (isQfOnlyReciter(reciter)) throw new Error("этот чтец только через Quran.Foundation");
   const folder = EVERYAYAH_FOLDERS[reciter];
   if (folder) {
     // everyayah names files by surah and ayah: 002255.mp3; the bitrate is part of the folder.
