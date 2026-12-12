@@ -156,7 +156,22 @@
 .fs.sf .fs-h.turn:active::before { width: 8px; height: 52px; box-shadow: 0 0 18px #4d9df7; }
 .fs.sf .fs-h.tilt:active::before { width: 52px; height: 8px; box-shadow: 0 0 18px #9b62e8; }
 /* The old «Aa» / «SF» buttons under the plate are gone: «Текст» is in the dock, special effects in the left column. */
-.fs-modes { display: none !important; }
+.fs-modes { position: absolute; z-index: 3; left: 0; top: 100%; margin-top: calc(10px + var(--skip, 0px)); display: flex; gap: 2px; padding: 2px; border-radius: 11px; pointer-events: auto; line-height: 1;
+  background: rgba(17,18,24,.78); border: 1px solid rgba(255,255,255,.16); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.fs.sf .fs-modes { margin-top: calc(30px + var(--skip, 0px)); }
+/* alignment of the chosen layer, right at its plate: to the left margin, the middle, the right margin */
+.fs-modes button { width: 30px !important; height: 26px; border-radius: 8px; color: #cfd3dc !important; }
+.fs-modes button.on { color: #17140b !important; background: linear-gradient(180deg, var(--accent-light), var(--accent)) !important; }
+.fs-modes svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+/* the sides of the plate can be pulled too: the line gets shorter or longer */
+.fs-side { display: none; position: absolute; z-index: 4; top: 0; bottom: 0; width: 22px; pointer-events: auto; touch-action: none; cursor: ew-resize; }
+.fs-sel.act .fs-side { display: block; }
+.fs-side.l { left: -8px; } .fs-side.r { right: -8px; }
+/* while a margin is held, both margins are shaded over the whole frame; the held one is brighter */
+.fs-mz { position: absolute; z-index: 0; top: 0; bottom: 0; width: 0; opacity: 0; transition: opacity .12s; pointer-events: none; background: repeating-linear-gradient(135deg, rgba(8,10,18,.5) 0 6px, rgba(8,10,18,.34) 6px 12px); }
+.fs-mz.l { left: 0; border-right: 1.5px solid rgba(255,255,255,.55); } .fs-mz.r { right: 0; border-left: 1.5px solid rgba(255,255,255,.55); }
+.fs-mz.on { opacity: 1; }
+.fs-mz.hot { border-color: #38bdf8; box-shadow: 0 0 14px rgba(56,189,248,.55); }
 .fs-rail .fs-sfbtn svg { width: 22px; height: 22px; }
 .fs-rail .fs-sfbtn.on { color: #17140b !important; background: linear-gradient(180deg, #f7cf5c, #e5a017) !important; border-color: transparent !important; box-shadow: 0 0 18px rgba(239,189,60,.5), 0 4px 14px rgba(0,0,0,.35); }
 .fs-hint { position: absolute; z-index: 3; left: 8px; right: 8px; top: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; font-size: 11.5px; font-weight: 700; color: #fff; background: rgba(0,0,0,.5); border-radius: 10px; padding: 5px 8px; pointer-events: none; transition: opacity .3s; }

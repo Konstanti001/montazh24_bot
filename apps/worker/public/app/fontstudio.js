@@ -107,7 +107,7 @@ const toggle = (key, label) => `<label class="fs-tg"><span>${label}</span><input
 const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
 /** The round handles of the glass plate. The last four show in «SF» mode only. */
 const HANDLES = `<i class="fs-h rot" data-h="rot"><b>&#8634;</b></i><i class="fs-h size" data-h="size"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M29.52,22.52,18,10.6,6.48,22.52a1.7,1.7,0,0,0,2.45,2.36L18,15.49l9.08,9.39a1.7,1.7,0,0,0,2.45-2.36Z"/></svg></i>
-  <i class="fs-h sf scale" data-h="scale"></i><i class="fs-h sf skew" data-h="skew"></i><i class="fs-h sf turn" data-h="turn"></i><i class="fs-h sf tilt" data-h="tilt"></i>`;
+  <i class="fs-h sf scale" data-h="scale"></i><i class="fs-h sf skew" data-h="skew"></i><i class="fs-h sf turn" data-h="turn"></i><i class="fs-h sf tilt" data-h="tilt"></i><i class="fs-side l" data-h="sideL"></i><i class="fs-side r" data-h="sideR"></i>`;
 
 const HTML = `
 <div class="fs-top">
@@ -148,9 +148,10 @@ const HTML = `
     <div class="fs-line ti" data-fs="tiLine"><div class="fs-sel" data-layer="title" data-fs="tiSel"><div class="fs-anim" data-fs="tiAnim"><div class="fs-txt" data-fs="tiTxt"></div></div>${HANDLES}</div><i class="fs-edge l" data-h="edgeL" data-layer="title"></i><i class="fs-edge r" data-h="edgeR" data-layer="title"></i></div>
     <div class="fs-logo hidden" data-fs="logo"><img alt="" draggable="false" data-fs="logoImg" /><i class="fs-lh" data-lh></i></div>
     <div class="fs-modes" data-fs="modes">
-      <button type="button" data-fs="aa" title="Простой режим: размер и поворот">Aa <i>✦</i></button>
-      <button type="button" data-fs="sf" title="Эффекты формы: ширина, наклоны, 3D">SF <i>◆</i></button>
+      <button type="button" class="hidden" data-fs="aa" tabindex="-1">Aa</button><button type="button" class="hidden" data-fs="sf" tabindex="-1">SF</button>
+      <button type="button" data-al="left" title="Прижать к левому полю"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h13"/></svg></button><button type="button" data-al="center" title="По центру"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7.5 12h9M5.5 18h13"/></svg></button><button type="button" data-al="right" title="Прижать к правому полю"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M11 12h9M7 18h13"/></svg></button>
     </div>
+    <i class="fs-mz l" data-fs="mzL"></i><i class="fs-mz r" data-fs="mzR"></i>
     <span class="fs-studio" aria-hidden="true"><i></i>СТУДИЯ ЭФФЕКТОВ</span>
     <span class="fs-hint" data-fs="hint">Нажмите на текст, чтобы выбрать · мимо текста, чтобы снять</span>
   </div>
@@ -767,7 +768,8 @@ export async function openFontStudio(opts = {}) {
     // The handles and the two buttons never change sides (the owner's rule, as in the reference): the buttons sit
     // under the left corner of the plate, the handles keep their corners.
     const plate = selEl();
-    q("modes").style.left = `${plate.offsetLeft}px`;
+    // (in special effects they step right, clear of the grip of the left margin)
+    q("modes").style.left = `${plate.offsetLeft + (V.mode === "sf" ? 36 : 0)}px`;
     plate.classList.toggle("compact", plate.offsetHeight < 32);
     // The buttons step over the other layer when it lies right under the plate.
     const other = act === "main" ? th : mh;
@@ -865,6 +867,16 @@ export async function openFontStudio(opts = {}) {
     const W = FORMATS[V.fmt][0], need = ((q(ANIM_EL[V.layer]).offsetWidth / V.scale / 2) * 1.03 + 8) / W;
     const lo = Math.max(0.1, Math.min(pv.x, need)), hi = Math.min(0.9, Math.max(pv.x, 1 - need));
     const room = roomOf(V.layer), box = lineBox(room.x, room.w, W);
+    // A side of the plate itself is taken: the room first closes around the text (the text stays where it is,
+    // whatever its alignment), then that side is pulled like a margin.
+    if (handle === "sideL" || handle === "sideR") {
+      const k = V.scale, a = q(ANIM_EL[V.layer]), sel = selEl();
+      const tl = (box.left * k + sel.offsetLeft + a.offsetLeft) / k / W, tw = a.offsetWidth / k / W;
+      const w = clamp(tw, 0.2, 1), c = clamp(tl + tw / 2, w / 2, 1 - w / 2);
+      box.left = (c - w / 2) * W;
+      box.width = w * W;
+      handle = handle === "sideL" ? "edgeL" : "edgeR";
+    }
     G = { lo, hi, lw0: box.width / W, L: box.left / W, R: (box.left + box.width) / W, handle, x: pv.x, y: pv.y, size: view().sizePx, fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
     if (p.length === 2) {
       G.d = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) || 1;
@@ -892,7 +904,13 @@ export async function openFontStudio(opts = {}) {
       const o = own();
       o.positionX = r3(clamp((L + R) / 2, 0.1, 0.9));
       o.lineW = r3(clamp(R - L, 0.2, 1));
-      tip(`Поля: слева ${Math.round(L * W)} · справа ${Math.round((1 - R) * W)}`);
+      tip(`Длина строки: ${Math.round((R - L) * W)} px · поля ${Math.round(L * W)} и ${Math.round((1 - R) * W)}`);
+      // the margins are shaded over the whole height of the frame while a side is held
+      q("mzL").style.width = `${L * 100}%`;
+      q("mzR").style.width = `${(1 - R) * 100}%`;
+      q("mzL").classList.add("on");
+      q("mzR").classList.add("on");
+      q(G.handle === "edgeL" ? "mzL" : "mzR").classList.add("hot");
     } else if (G.handle === "size") {
       setSize(G.size * (Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) / G.d));
       tip(handleLabel("size", f, view().sizePx));
@@ -957,6 +975,7 @@ export async function openFontStudio(opts = {}) {
     guides(false, false);
     tip("");
     all(".fs-sel").forEach((el) => el.classList.remove("on"));
+    for (const z of [q("mzL"), q("mzR")]) z.classList.remove("on", "hot");
     if (!moved) return;
     haptic("soft");
     // Moving, resizing and bending keep the chosen ready look.
