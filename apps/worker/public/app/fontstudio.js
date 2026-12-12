@@ -183,9 +183,7 @@ const HTML = `
       <div class="fs-lbl">Цвет текста</div>${swatches("L.color")}
       <div data-fs="activeBox"><div class="fs-lbl">Активное слово</div>${swatches("m.activeWordColor")}</div>
       ${slider("fx", ["spacing", "Между буквами", -4, 20, 0.5])}
-      <div class="fs-row"><span class="fs-lbl">Выравнивание</span><div class="fs-seg" data-fs="alignSeg"><button type="button" data-al="left">⇤ Слева</button><button type="button" data-al="center">По центру</button><button type="button" data-al="right">Справа ⇥</button></div></div>
-      <label class="fs-sl"><span>Ширина строки<b data-fs="lineWVal"></b></span><input type="range" data-fs="lineW" min="20" max="100" step="1" /></label>
-      <p class="fs-note">Длину строки можно менять и в кадре: потяните за маленький шарик на боку рамки выбранного текста. Текст переносится внутри полей слева и справа.</p>
+      <div class="fs-row"><span class="fs-lbl">Выравнивание текста</span><div class="fs-seg" data-fs="alignSeg"><button type="button" data-al="left">⇤ Слева</button><button type="button" data-al="center">По центру</button><button type="button" data-al="right">Справа ⇥</button></div></div>
       </div>
       <div data-look="outline" class="hidden">
         <div class="fs-lbl">Цвет обводки</div>${swatches("L.outlineColor")}
@@ -1526,8 +1524,6 @@ export async function openFontStudio(opts = {}) {
     q("activeBox").classList.toggle("hidden", tr);
     all("[data-al]").forEach((b) => b.classList.toggle("on", b.dataset.al === (raw().align || "center")));
     const room = roomOf(V.layer), lw = Math.round((lineBox(room.x, room.w, FORMATS[V.fmt][0]).width / FORMATS[V.fmt][0]) * 100);
-    q("lineW").value = lw;
-    q("lineWVal").textContent = `${lw}%`;
     q("anLen").value = lw;
     q("anLenVal").textContent = `${Math.round(lineBox(room.x, room.w, FORMATS[V.fmt][0]).width)} px · ${lw}%`;
     q("anTitle").textContent = `Место: ${{ main: "Основной", tr: "Перевод", title: "Заголовок" }[role(V.layer)]}`;
@@ -1623,8 +1619,8 @@ export async function openFontStudio(opts = {}) {
     haptic();
     changed({ refill: true, look: false });
   }));
-  // (two sliders of the same thing: in «Текст» and under the 3×3 grid; the side the text is pinned to stays put)
-  for (const name of ["lineW", "anLen"]) q(name).oninput = () => {
+  // (the slider under the 3×3 grid; the side the text is pinned to stays put)
+  for (const name of ["anLen"]) q(name).oninput = () => {
     const o = own(), w = Math.max(Number(q(name).value) / 100, minLine()), al = raw().align || "center";
     const box = lineBox(o.positionX ?? 0.5, o.lineW, 1000), L = box.left / 1000, R = (box.left + box.width) / 1000;
     o.lineW = w;
