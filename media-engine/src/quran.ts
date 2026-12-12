@@ -107,7 +107,7 @@ type Timed = { words: Word[]; phrases: Phrase[]; spans: { start: number; end: nu
  * `read`: the reciter ("ar"), the translation read by the narrator ("tr"), or both; with both, `trWhen` says when
  * the translation is read: after each ayah ("ayah"), after each sentence of it ("part") or all at the end ("end").
  */
-export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[]): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number; labels: { text: string; start: number; end: number }[] }> {
+export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[]): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number; labels: { text: string; start: number; end: number }[]; spans: { start: number; end: number }[] }> {
   const ayahs = q.ayahs;
   const read = q.read ?? "ar";
   const when = read === "both" ? q.trWhen ?? "ayah" : "ayah";
@@ -200,7 +200,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
   const duration = (await probe(path)).duration;
   // The surah and ayah name: each ayah's from its start to the next one's, the first from the very start.
   const labels = q.label ? spans.map((s, i) => ({ text: ayahLabel(ayahs[i]!.key), start: i ? s.start : 0, end: spans[i + 1]?.start ?? duration })) : [];
-  return { path, words, phrases, duration, labels };
+  return { path, words, phrases, duration, labels, spans };
 }
 
 const round3 = (x: number) => Math.round(x * 1000) / 1000;

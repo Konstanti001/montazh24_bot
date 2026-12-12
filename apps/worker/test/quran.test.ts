@@ -208,7 +208,7 @@ test("предпросмотр стоков: кадры с картинкой д
     assert.deepEqual(spec.visuals.picked, [{ url: "https://cdn.pixabay.com/video/v1.mp4", type: "video" }]);
     assert.equal(spec.visuals.autoShot, true, "в Коране смена кадра по умолчанию сама");
     assert.equal(spec.visuals.slowmo, "blend", "короткое видео по умолчанию плавно замедляется");
-    assert.equal(spec.visuals.fit, "length", "в Коране видео по умолчанию идут своей длиной");
+    assert.equal(spec.visuals.fit, "ayah", "в Коране кадр по умолчанию меняется по аятам");
     const pid = crypto.randomUUID();
     const withPhoto = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], visuals: { autoShot: false, picked: [{ photo: pid, type: "image" }] } });
     assert.equal(withPhoto.status, 200);

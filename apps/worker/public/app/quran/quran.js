@@ -735,10 +735,13 @@ function autoHint() {
   $("shotBox").classList.toggle("hidden", auto);
   const n = S.picked.length;
   let hint = "";
-  const byLength = $("fit").value === "length" && S.picked.some((p) => p.type === "video");
-  if (byLength && S.estSec) {
+  const fit = $("fit").value;
+  const byLength = (fit === "length" || fit === "last") && S.picked.some((p) => p.type === "video");
+  if (fit === "ayah") {
+    hint = n > 1 || !n ? "Кадр меняется с каждым аятом" : "Один кадр на все аяты";
+  } else if (byLength && S.estSec) {
     const vs = videoSec(), reel = S.estSec + ($("tafsirOn").checked ? tfSec() + 1 : 0);
-    hint = !vs ? "Видео по своей длине" : vs >= reel ? "Видео по своей длине, лишнее срежется с длинных"
+    hint = !vs ? "Видео по своей длине" : vs >= reel ? (fit === "last" ? "Видео по своей длине, у последнего срежется хвост" : "Видео по своей длине, лишнее срежется с длинных")
       : $("slowmo").value === "off" ? "Видео короче ролика, они повторятся" : "Видео короче ролика, они замедлятся";
   } else if (auto && n && S.estSec) {
     // Only clips are picked and may slow down: each one stretches over its time instead of repeating.
@@ -1087,7 +1090,7 @@ async function go() {
         picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type })),
         themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
         transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
-        slowmo: $("slowmo").value || "blend", fit: $("fit").value || "length",
+        slowmo: $("slowmo").value || "blend", fit: $("fit").value || "ayah",
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       color: $("color").value, titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.fromStudio ? undefined : $("look").value || undefined,
@@ -1199,7 +1202,7 @@ async function init() {
   fillSelect("tafsir", S.cfg.tafsirs.map((t) => ({ id: t.id, title: `${t.title}${t.lang === "ar" ? " · араб." : ""}` })), S.cfg.tafsirs[0]?.id);
   fillSelect("transition", S.cfg.transitions, "fade");
   fillSelect("slowmo", S.cfg.slowmos || [], "blend");
-  fillSelect("fit", S.cfg.fits || [], "length");
+  fillSelect("fit", S.cfg.fits || [], "ayah");
   fillLooks();
   applyFlags();
   showPrefs(S.cfg.prefs, s >= 1 && s <= 114);
