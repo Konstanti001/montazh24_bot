@@ -449,3 +449,13 @@ test("ass: side margins and alignment of each layer (lineW, align)", () => {
   assert.match(buildAss(words, parseBrandbook({})), /^Style: Sub,.*,2,80,80,\d+,-1$/m);
   assert.throws(() => parseBrandbook({ subtitles: { lineW: 0.05 } }));
 });
+
+test("ass: no letter spacing inside Arabic words, as in the editor, so a spaced ayah keeps its one line", () => {
+  const b = parseBrandbook({ subtitles: { font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", mainLang: "ar", fx: { spacing: 8 } } });
+  const ass = buildAss([{ w: "بِسْمِ", start: 0, end: 0.4 }, { w: "ٱللَّهِ", start: 0.45, end: 0.9 }], b, { to: "ru", lines: [{ start: 0, end: 1, text: "Во имя Аллаха" }] });
+  const sub = ass.split("\n").filter((l) => /,Sub,/.test(l));
+  assert.ok(sub.length > 0);
+  for (const l of sub) assert.match(l, /\\fsp0/);
+  // Cyrillic keeps its spacing: no \fsp0 on the translation line
+  assert.doesNotMatch(ass.split("\n").find((l) => /,Tr,/.test(l))!, /\\fsp0/);
+});
