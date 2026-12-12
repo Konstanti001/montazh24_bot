@@ -1,5 +1,5 @@
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
-ayah-mark.woff2 is a subset of Noto Naskh Arabic Bold (U+06DD and Arabic-Indic digits).
+ayah-mark.svg is the outline of the end-of-ayah sign U+06DD from Noto Naskh Arabic Bold.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
