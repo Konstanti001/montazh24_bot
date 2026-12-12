@@ -244,7 +244,7 @@ export function paint(mainEl, trEl, s, scale, text, trText, mainLang, trLang, ac
   mainEl.dir = mainLang === "ar" ? "rtl" : "ltr";
   mainEl.innerHTML = text.split(" ").map((w0, i) => {
     const w = s.uppercase ? w0.toUpperCase() : w0;
-    return wordHtml(w, s, s, scale, i === active ? `color:${s.activeWordColor};${s.popActiveWord ? "font-size:1.12em;" : ""}` : "");
+    return wordHtml(w, s, s, scale, (Array.isArray(active) ? i >= active[0] && i <= active[1] : i === active) ? `color:${s.activeWordColor};${s.popActiveWord ? "font-size:1.12em;" : ""}` : "");
   }).join(" ");
   if (!trEl) return;
   const tl = trLayer(s, trLang);

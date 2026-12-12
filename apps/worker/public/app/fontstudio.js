@@ -524,6 +524,8 @@ export async function openFontStudio(opts = {}) {
   /* ---------- open / close ---------- */
   function close() {
     clearInterval(timer);
+    TL.playing = false;
+    voiceStop();
     ro?.disconnect();
     releaseBack();
     root.remove();
@@ -817,7 +819,9 @@ export async function openFontStudio(opts = {}) {
     const k = V.scale;
     const words = mainText().split(" ");
     // A Quran reel has no highlighted word, so the example has none either.
-    const active = opts.ayah ? -1 : V.tick % words.length;
+    // On the timeline with the word highlight on, the word the reciter reads is lit as in the reel.
+    const lit = TL.data && TL.cur?.act && !flip() ? TL.cur.act : null;
+    const active = lit || (opts.ayah ? -1 : V.tick % words.length);
     const mt = mainText(), tt = sample(T);
     if (TL.data) {
       // an empty line keeps the last text for its size and place, unseen
@@ -825,7 +829,8 @@ export async function openFontStudio(opts = {}) {
       q("anim").style.visibility = mt ? "" : "hidden";
       q("trAnim").style.visibility = tt ? "" : "hidden";
     }
-    paint(q("txt"), q("trTxt"), st, k, mt || TL.last.m || " ", tt || TL.last.t || " ", L, T, active, false);
+    const hlSt = lit ? { ...st, popActiveWord: true, activeWordColor: (st.activeWordColor || "").toUpperCase() === (st.color || "").toUpperCase() ? "#F5C451" : st.activeWordColor || "#F5C451" } : st;
+    paint(q("txt"), q("trTxt"), hlSt, k, mt || TL.last.m || " ", tt || TL.last.t || " ", L, T, active, false);
     const ti = st.title, tiL = titleLayer(st);
     paintTitle(q("tiTxt"), st, k, titleText(), titleLang());
     q("sel").style.transform = lineTransform(st.fx, k, q("txt").offsetHeight);
@@ -1740,6 +1745,17 @@ export async function openFontStudio(opts = {}) {
     let i = 0;
     for (let k = 0; k < ws.length; k++) { if (ws[k].start <= t) i = k; else break; }
     const ph = d.phrases.find((p) => p.i0 <= i && i <= p.i1);
+    // «Подсветка слова» and «Обучающий режим»: the timeline has a word (or a word group) per entry, `brk` on the first of
+    // each on-screen part. The frame shows the whole part with the word being read highlighted, as the reel does.
+    if (ws[i]?.w && ws.some((w) => w.brk)) {
+      let gs = i, ge = i;
+      while (gs > 0 && !ws[gs].brk && ws[gs - 1].w) gs--;
+      while (ge + 1 < ws.length && !ws[ge + 1].brk && ws[ge + 1].w) ge++;
+      const parts = ws.slice(gs, ge + 1).map((w) => w.w);
+      const from = parts.slice(0, i - gs).join(" ").split(" ").filter(Boolean).length;
+      const n = parts[i - gs].split(" ").filter(Boolean).length;
+      return { ar: parts.join(" "), tr: ph?.text ?? "", i, act: [from, from + n - 1] };
+    }
     return { ar: ws[i]?.w ?? "", tr: ph?.text ?? "", i };
   }
   function setAt(t, { show = false } = {}) {
@@ -1754,6 +1770,7 @@ export async function openFontStudio(opts = {}) {
     q("tl").setAttribute("aria-valuetext", `${mmss(TL.at)} из ${mmss(d.duration)}`);
     if (show) tip(`${mmss(TL.at)} / ${mmss(d.duration)}`);
     if (!was || was.i !== TL.cur.i) {
+      if (TL.playing) voiceAt(TL.at);
       draw();
       // while it plays, each new part comes in with the layer's own entrance, as in the reel
       if (TL.playing && was) {
@@ -1762,9 +1779,32 @@ export async function openFontStudio(opts = {}) {
       }
     }
   }
+  // The reciter's voice under the timeline (Mi 2026-12-12): the page's answer carries a file per ayah with the moment it
+  // starts in the reel (`at`) and where in the file the reading begins (`from`). One audio element follows the bar.
+  const voice = { el: null, seg: -1 };
+  function voiceAt(t) {
+    const list = TL.data?.audio;
+    if (!list?.length) return;
+    let k = -1;
+    for (let j = 0; j < list.length; j++) if (list[j].at <= t + 0.02) k = j;
+    const a = voice.el || (voice.el = new Audio());
+    if (k < 0) { a.pause(); voice.seg = -1; return; }
+    const sg = list[k], pos = (sg.from || 0) + (t - sg.at);
+    if (voice.seg !== k) {
+      voice.seg = k;
+      a.src = sg.url;
+      a.currentTime = Math.max(0, pos);
+      a.play().catch(() => {});
+    } else if (a.paused && !a.ended) {
+      a.currentTime = Math.max(0, pos);
+      a.play().catch(() => {});
+    }
+  }
+  function voiceStop() { voice.el?.pause(); voice.seg = -1; }
   function playTl(on) {
     if (!TL.data) return;
     TL.playing = on;
+    if (on) { voice.seg = -1; voiceAt(TL.at >= TL.data.duration - 0.05 ? 0 : TL.at); } else voiceStop();
     q("playBtn").innerHTML = svg(on ? "pause" : "play");
     q("playBtn").title = on ? "Пауза" : "Проиграть";
     q("playBtn").setAttribute("aria-label", q("playBtn").title);
