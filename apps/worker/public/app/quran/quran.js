@@ -223,13 +223,14 @@ function globalAyah(surah, ayah) {
 function ayahKeys() { return S.rows.flatMap((r) => Array.from({ length: r.to - r.from + 1 }, (_, i) => `${r.surah}:${r.from + i}`)); }
 
 /**
- * «Послушать»: the reciter reads the chosen ayahs one after another. Each file comes from the shared base
- * (the first listen fetches it there once), so coming back to a reciter heard before downloads nothing new.
+ * «Послушать»: the reciter reads only the first chosen ayah, enough to hear his voice (Mi 2026-12-12: «не нужно все их
+ * прослушивать, просто первый»). The file comes from the shared base (the first listen fetches it there once), so
+ * coming back to a reciter heard before downloads nothing new.
  */
 function listen() {
   haptic();
   const reciter = $("reciter").value;
-  const list = ayahKeys();
+  const list = ayahKeys().slice(0, 1);
   const p = $("player");
   const run = { reciter, i: 0 };
   S.listening = run;
