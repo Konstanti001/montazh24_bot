@@ -92,30 +92,15 @@ async function recitation(dir: string, q: QuranPart, cached: (string | null)[] =
     const wav = join(dir, `ayah-${i}.wav`);
     const times = fromQf[i] ? words[i]! : null;
     // Trim the near-silence the files start and end with, so the pause between ayahs is the same everywhere.
-    // A file with word times is cut where its sound really starts, measured here, and the times move with it: cutting
-    // at the first word of Quran.Foundation's times swallowed the first word or two (Mi 2026-12-12), their times
-    // run later than the sound in some files.
-    const from = times ? await soundStart(src) : 0;
-    const head = times ? `atrim=start=${from.toFixed(3)},asetpts=PTS-STARTPTS,aresample=48000` : "aresample=48000,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05";
-    await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, "-af",
-      `${head},areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.1,areverse`,
-      "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", wav], "ayah audio");
+    // A file with word times plays whole, from its first second to its last (Mi 2026-12-12): the times are counted
+    // from its start, and cutting by them or by its silence swallowed the reciter's first and last words.
+    const filter = times ? "aresample=48000" : "aresample=48000,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.1,areverse";
+    await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, "-af", filter, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", wav], "ayah audio");
     const duration = (await probe(wav)).duration;
-    const shifted = times ? times.map(([s, e]) => [Math.max(0, s - from * 1000), Math.min(duration * 1000, Math.max(0, e - from * 1000))] as [number, number]) : null;
+    const shifted = times ? times.map(([s, e]) => [Math.min(duration * 1000, s), Math.min(duration * 1000, e)] as [number, number]) : null;
     out.push({ path: wav, duration, pauses: q.show !== "ayah" && !shifted ? await pausesIn(wav) : [], times: shifted });
   }
   return out;
-}
-
-/** Where the sound of a file starts (seconds), a little before it: the end of the near-silence it opens with. */
-export async function soundStart(src: string): Promise<number> {
-  const r = await run("ffmpeg", ["-hide_banner", "-nostats", "-t", "8", "-i", src, "-af", "silencedetect=n=-50dB:d=0.05", "-f", "null", "-"]);
-  return leadSilence(r.stderr);
-}
-export function leadSilence(log: string): number {
-  const st = log.match(/silence_start: (-?[\d.]+)/), en = log.match(/silence_end: (-?[\d.]+)/);
-  if (!st || !en || Number(st[1]) > 0.05) return 0;
-  return Math.max(0, Math.round((Number(en[1]) - 0.05) * 1000) / 1000);
 }
 
 /** The reciter's pauses inside one ayah: the middle of each quiet stretch of 0.2 s or more, seconds from its start. */

@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseBrandbook, type QuranPart } from "@montazher/shared";
 import { buildAss } from "../src/ass.ts";
-import { probe, runOk } from "../src/ffmpeg.ts";
+import { probe } from "../src/ffmpeg.ts";
 import { render } from "../src/pipeline.ts";
-import { leadSilence, reciteAyahs, silenceMiddles, soundStart } from "../src/quran.ts";
+import { reciteAyahs, silenceMiddles } from "../src/quran.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -82,9 +82,8 @@ test("подсветка слова: файл и время слов Quran.Found
     assert.deepEqual(r.words.slice(0, 4).map((w) => w.w), ["قُلْ", "هُوَ", "ٱللَّهُ", "أَحَدٌ ۝١"]);
     assert.equal(r.words[0]!.brk, true);
     assert.equal(r.words[1]!.brk, undefined);
-    // The file is cut where its sound starts (0.6 s, minus 50 ms), not at QF's first word: the second word (1.0 s in
-    // the file) starts 0.45 s after the ayah does.
-    assert.ok(Math.abs(r.words[1]!.start - (0.25 + 0.45)) < 0.03, `слово 2: ${r.words[1]!.start}`);
+    // The file plays whole, from its first second (Mi 2026-12-12): the second word starts where QF puts it, 1.0 s in.
+    assert.ok(Math.abs(r.words[1]!.start - (0.25 + 1.0)) < 0.02, `слово 2: ${r.words[1]!.start}`);
     assert.equal(r.phrases[0]!.i0, 0);
     assert.equal(r.phrases[0]!.i1, 3);
     assert.equal(r.words[4]!.brk, true);
@@ -181,23 +180,6 @@ test("что читать: перевод голосом диктора, или 
 test("паузы чтеца берутся из silencedetect: середина каждой тишины", () => {
   const log = "[silencedetect @ 0x1] silence_start: 1.2\n[silencedetect @ 0x1] silence_end: 1.6 | silence_duration: 0.4\nx silence_start: 3\nx silence_end: 3.5 | silence_duration: 0.5\nx silence_start: 5.1";
   assert.deepEqual(silenceMiddles(log), [1.4, 3.25]);
-});
-
-test("файл QF режется там, где начинается звук, а не по первому слову QF (слова не проглатываются)", () => {
-  assert.equal(leadSilence("x silence_start: 0\nx silence_end: 1.2 | silence_duration: 1.2\n"), 1.15);
-  assert.equal(leadSilence("x silence_start: 2.5\nx silence_end: 3 | silence_duration: 0.5\n"), 0, "звук с самого начала");
-  assert.equal(leadSilence(""), 0);
-});
-
-test("начало звука находится в настоящем файле", { skip: !hasFfmpeg }, async () => {
-  const dir = await mkdtemp(join(tmpdir(), "lead-"));
-  try {
-    const f = join(dir, "a.wav");
-    await runOk("ffmpeg", ["-hide_banner", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-f", "lavfi", "-i", "sine=f=440:d=1:r=48000",
-      "-filter_complex", "[0]atrim=0:0.7[s];[s][1]concat=n=2:v=0:a=1", f], "test audio");
-    const at = await soundStart(f);
-    assert.ok(at > 0.55 && at < 0.7, `начало звука ${at}`);
-  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test("номер аята «۝٤» рисуется своим куском шрифтом Noto Naskh (круглая рамка с цифрами внутри)", () => {
