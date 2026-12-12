@@ -26,6 +26,15 @@ export const TRANSFORM_PRESETS = [
   { id: "wall", title: "Стена", fx: { turn: 32, scaleY: 108 } },
 ];
 
+/**
+ * The room of a layer's lines across the frame, in frame pixels (shared lineBox in fonts.ts, the same maths):
+ * `x` the middle (0…1), `lineW` the width as a part of the frame (absent = the old rule), `W` the frame width.
+ */
+export function lineBox(x, lineW, W) {
+  const cx = Math.round(x * W), side = Math.min(cx, W - cx);
+  const half = lineW === undefined ? Math.max(160, side - 80) : Math.max(40, Math.min(Math.round((lineW * W) / 2), side));
+  return { left: Math.max(0, cx - half), width: Math.min(W, cx + half) - Math.max(0, cx - half), half, cx };
+}
 /** Entrances that come with a ready shape. A shape without its own entrance takes these off and leaves the others alone. */
 export const PRESET_ANIMS = ["shihab", "away"];
 /** The entrance a layer has after a ready shape is put on it. */

@@ -15,7 +15,7 @@ import {
 } from "./subsettings.js";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
-  applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, presetAnim, transformIdOf, transformOf,
+  applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
 } from "./stylelayers.js";
 
 const FORMATS = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
@@ -142,10 +142,10 @@ const HTML = `
     <div class="fs-line" data-fs="mainLine">
       <div class="fs-sel" data-layer="main" data-fs="sel">
         <div class="fs-anim" data-fs="anim"><div class="fs-txt" data-fs="txt"></div></div>${HANDLES}
-      </div>
+      </div><i class="fs-edge l" data-h="edgeL" data-layer="main"></i><i class="fs-edge r" data-h="edgeR" data-layer="main"></i>
     </div>
-    <div class="fs-line tr" data-fs="trLine"><div class="fs-sel" data-layer="tr" data-fs="trSel"><div class="fs-anim" data-fs="trAnim"><div class="fs-txt" data-fs="trTxt"></div></div>${HANDLES}</div></div>
-    <div class="fs-line ti" data-fs="tiLine"><div class="fs-sel" data-layer="title" data-fs="tiSel"><div class="fs-anim" data-fs="tiAnim"><div class="fs-txt" data-fs="tiTxt"></div></div>${HANDLES}</div></div>
+    <div class="fs-line tr" data-fs="trLine"><div class="fs-sel" data-layer="tr" data-fs="trSel"><div class="fs-anim" data-fs="trAnim"><div class="fs-txt" data-fs="trTxt"></div></div>${HANDLES}</div><i class="fs-edge l" data-h="edgeL" data-layer="tr"></i><i class="fs-edge r" data-h="edgeR" data-layer="tr"></i></div>
+    <div class="fs-line ti" data-fs="tiLine"><div class="fs-sel" data-layer="title" data-fs="tiSel"><div class="fs-anim" data-fs="tiAnim"><div class="fs-txt" data-fs="tiTxt"></div></div>${HANDLES}</div><i class="fs-edge l" data-h="edgeL" data-layer="title"></i><i class="fs-edge r" data-h="edgeR" data-layer="title"></i></div>
     <div class="fs-logo hidden" data-fs="logo"><img alt="" draggable="false" data-fs="logoImg" /><i class="fs-lh" data-lh></i></div>
     <div class="fs-modes" data-fs="modes">
       <button type="button" data-fs="aa" title="Простой режим: размер и поворот">Aa <i>✦</i></button>
@@ -176,6 +176,9 @@ const HTML = `
       <div data-fs="activeBox"><div class="fs-lbl">Активное слово</div>${swatches("m.activeWordColor")}</div>
       ${slider("fx", ["spacing", "Между буквами", -4, 20, 0.5])}
       ${toggle("L.uppercase", "ЗАГЛАВНЫЕ")}
+      <div class="fs-row"><span class="fs-lbl">Выравнивание</span><div class="fs-seg" data-fs="alignSeg"><button type="button" data-al="left">⇤ Слева</button><button type="button" data-al="center">По центру</button><button type="button" data-al="right">Справа ⇥</button></div></div>
+      <label class="fs-sl"><span>Ширина строки<b data-fs="lineWVal"></b></span><input type="range" data-fs="lineW" min="20" max="100" step="1" /></label>
+      <p class="fs-note">Поля слева и справа показаны в кадре пунктиром у выбранного текста. Потяните за пунктир, чтобы сузить или расширить строку: текст переносится внутри этих полей.</p>
       </div>
       <div data-look="outline" class="hidden">
         <div class="fs-lbl">Цвет обводки</div>${swatches("L.outlineColor")}
@@ -382,6 +385,7 @@ export async function openFontStudio(opts = {}) {
     if (t.place !== "free") {
       t.positionX = s().positionX ?? 0.5;
       t.positionY = r3(clamp(V.trY, 0.1, 0.95));
+      if (s().lineW !== undefined) t.lineW = s().lineW; // it leaves with the room it had
       t.place = "free";
     }
     return t;
@@ -392,6 +396,13 @@ export async function openFontStudio(opts = {}) {
     if (!isTr()) return { x: s().positionX ?? 0.5, y: s().positionY };
     const t = s().translation;
     return t.place === "free" ? { x: t.positionX, y: t.positionY } : { x: s().positionX ?? 0.5, y: V.trY };
+  };
+  /** The room of a layer's lines as it is drawn: its middle and width (parts of the frame; width absent = the old rule). */
+  const roomOf = (id) => {
+    const st = s(), t = st.translation;
+    if (id === "title") return { x: st.title.positionX, w: st.title.lineW };
+    if (id === "tr" && t.place === "free") return { x: t.positionX, w: t.lineW };
+    return { x: st.positionX ?? 0.5, w: st.lineW };
   };
   /** Where the chosen layer keeps its place. */
   const own = () => (isTitle() ? s().title : isTr() ? trFree() : s());
@@ -717,14 +728,18 @@ export async function openFontStudio(opts = {}) {
     q("trSel").style.transform = lineTransform(t.fx, k);
     q("tiSel").style.transform = lineTransform(tiL.fx, k);
     const free = t.place === "free";
-    const span = (el, x) => {
-      const cx = x * W, half = Math.max(160, Math.min(cx, W - cx) - 80);
-      el.style.left = `${(cx - half) * k}px`;
-      el.style.width = `${half * 2 * k}px`;
+    // Each line div is the room of its layer between the side margins; the text stands in it by its alignment,
+    // and turns around the middle of the room, as in the video.
+    const span = (id, el, sel, align) => {
+      const room = roomOf(id), box = lineBox(room.x, room.w, W);
+      el.style.left = `${box.left * k}px`;
+      el.style.width = `${box.width * k}px`;
+      el.style.textAlign = align || "center";
+      sel.style.transformOrigin = `${(box.width * k) / 2 - sel.offsetLeft}px 50%`;
     };
-    span(q("mainLine"), st.positionX ?? 0.5);
-    span(q("trLine"), free ? t.positionX : st.positionX ?? 0.5);
-    span(q("tiLine"), ti.positionX);
+    span("main", q("mainLine"), q("sel"), st.align);
+    span("tr", q("trLine"), q("trSel"), t.align);
+    span("title", q("tiLine"), q("tiSel"), ti.align);
     const showTr = layerOn("tr"), showMain = layerOn("main"), showTi = layerOn("title");
     q("tiLine").classList.toggle("hidden", !showTi);
     q("trLine").classList.toggle("hidden", !showTr);
@@ -746,6 +761,7 @@ export async function openFontStudio(opts = {}) {
     q("trSel").classList.toggle("act", V.picked && act === "tr");
     q("tiSel").classList.toggle("act", V.picked && act === "title");
     q("modes").classList.toggle("hidden", !V.picked);
+    for (const [id, el] of [["main", "mainLine"], ["tr", "trLine"], ["title", "tiLine"]]) q(el).classList.toggle("act", V.picked && act === id);
     const line = q({ main: "mainLine", tr: "trLine", title: "tiLine" }[act]), y = 1 - { main: mainB, tr: trB, title: tiB }[act] / (H * k);
     if (q("modes").parentElement !== line) line.append(q("modes"));
     // The handles and the two buttons never change sides (the owner's rule, as in the reference): the buttons sit
@@ -844,9 +860,12 @@ export async function openFontStudio(opts = {}) {
     for (const id of Object.keys(ANIM_EL)) { clearTimeout(outTimers[id]); q(ANIM_EL[id]).className = "fs-anim"; }
     // A dragged plate keeps its shape (the owner's rule): the text may go sideways only as far as its lines fit
     // as they are. Further than that the video would have to break the lines anew.
-    const need = q(ANIM_EL[V.layer]).offsetWidth / V.scale / 2 + 2, W = FORMATS[V.fmt][0];
-    const lo = need > 160 ? Math.min(pv.x, (need + 80) / W) : 0.1, hi = need > 160 ? Math.max(pv.x, 1 - (need + 80) / W) : 0.9;
-    G = { lo, hi, handle, x: pv.x, y: pv.y, size: view().sizePx, fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
+    // The room of the lines moves with the text and keeps its width; near a side of the frame it gets narrower, but
+    // never narrower than the text itself.
+    const W = FORMATS[V.fmt][0], need = ((q(ANIM_EL[V.layer]).offsetWidth / V.scale / 2) * 1.03 + 8) / W;
+    const lo = Math.max(0.1, Math.min(pv.x, need)), hi = Math.min(0.9, Math.max(pv.x, 1 - need));
+    const room = roomOf(V.layer), box = lineBox(room.x, room.w, W);
+    G = { lo, hi, lw0: box.width / W, L: box.left / W, R: (box.left + box.width) / W, handle, x: pv.x, y: pv.y, size: view().sizePx, fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
     if (p.length === 2) {
       G.d = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) || 1;
       G.a = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x);
@@ -865,6 +884,15 @@ export async function openFontStudio(opts = {}) {
       setSize(G.size * (d / G.d));
       f.rotate = snapAngle(G.fx.rotate + ((a - G.a) * 180) / Math.PI);
       tip(`${handleLabel("size", f, view().sizePx)} · ${handleLabel("rot", f)}`);
+    } else if (G.handle === "edgeL" || G.handle === "edgeR") {
+      // A side margin is pulled: the room of the lines gets wider or narrower, the other side stays.
+      if (!G.moved && Math.abs(dx) < 4) return;
+      const d = dx / r.width, W = FORMATS[V.fmt][0];
+      const L = G.handle === "edgeL" ? clamp(G.L + d, 0, G.R - 0.2) : G.L, R = G.handle === "edgeR" ? clamp(G.R + d, G.L + 0.2, 1) : G.R;
+      const o = own();
+      o.positionX = r3(clamp((L + R) / 2, 0.1, 0.9));
+      o.lineW = r3(clamp(R - L, 0.2, 1));
+      tip(`Поля: слева ${Math.round(L * W)} · справа ${Math.round((1 - R) * W)}`);
     } else if (G.handle === "size") {
       setSize(G.size * (Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) / G.d));
       tip(handleLabel("size", f, view().sizePx));
@@ -880,7 +908,7 @@ export async function openFontStudio(opts = {}) {
       // A tap only chooses the layer: the text moves once the finger has really moved.
       if (!G.moved && Math.hypot(dx, dy) < 5) return;
       G.moved = true;
-      let x = clamp(G.x + dx / r.width, Math.max(0.1, G.lo), Math.min(0.9, G.hi));
+      let x = clamp(G.x + dx / r.width, G.lo, G.hi);
       let y = clamp(G.y + dy / r.height, isTitle() ? 0.05 : 0.1, 0.95);
       const sv = Math.abs(x - 0.5) < 0.025;
       if (sv) x = 0.5;
@@ -892,6 +920,7 @@ export async function openFontStudio(opts = {}) {
       if (sy !== undefined) q("gh").style.top = `${sy * 100}%`;
       o.positionX = r3(x);
       o.positionY = r3(y);
+      if (o.positionX !== G.x || o.lineW !== undefined) o.lineW = r3(clamp(Math.min(G.lw0, 2 * x, 2 * (1 - x)), 0.2, 1));
     }
     G.moved = true;
     draw();
@@ -1399,6 +1428,10 @@ export async function openFontStudio(opts = {}) {
     const toggles = { "L.uppercase": isTitle() ? v.uppercase : raw().uppercase, "sh.shadow": raw().shadow ?? st.shadow, "m.popActiveWord": st.popActiveWord, "fx.box": f.box };
     for (const [key, on] of Object.entries(toggles)) root.querySelector(`[data-t="${key}"]`).checked = Boolean(on);
     q("activeBox").classList.toggle("hidden", tr);
+    all("[data-al]").forEach((b) => b.classList.toggle("on", b.dataset.al === (raw().align || "center")));
+    const room = roomOf(V.layer), lw = Math.round((lineBox(room.x, room.w, FORMATS[V.fmt][0]).width / FORMATS[V.fmt][0]) * 100);
+    q("lineW").value = lw;
+    q("lineWVal").textContent = `${lw}%`;
     // a Quran reel has no word highlighted in turn
     if (opts.ayah) q("activeBox").classList.add("hidden");
     q("boxOpts").classList.toggle("hidden", !f.box);
@@ -1481,6 +1514,20 @@ export async function openFontStudio(opts = {}) {
     if (place === "free") trFree(); else t.place = place;
     setLayerOn("tr", true);
     changed({ refill: true, look: false });
+  };
+  // Alignment and the width of the room of the lines: only the chosen layer.
+  all("[data-al]").forEach((b) => (b.onclick = () => {
+    const o = raw();
+    if (b.dataset.al === "center") delete o.align; else o.align = b.dataset.al;
+    haptic();
+    changed({ refill: true, look: false });
+  }));
+  q("lineW").oninput = () => {
+    const o = own(), w = Number(q("lineW").value) / 100;
+    o.lineW = w;
+    o.positionX = r3(clamp(o.positionX ?? 0.5, Math.max(0.1, w / 2), Math.min(0.9, 1 - w / 2)));
+    q("lineWVal").textContent = `${Math.round(w * 100)}%`;
+    changed({ look: false });
   };
   q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); setShapeAnim({}); haptic("medium"); changed({ refill: true, look: false }); };
   q("fxReset").onclick = () => {

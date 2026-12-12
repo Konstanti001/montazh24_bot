@@ -153,6 +153,22 @@ export const AnimTimes = animTimes;
 const layerAnim = { anim: z.enum(TEXT_ANIMS).optional(), ...animTimes };
 /** A layer's own simple shadow. Absent = as the main text (styles saved before layers had their own). */
 const layerShadow = { shadow: z.boolean().optional() };
+/**
+ * The room of a layer's lines across the frame (ASS MarginL / MarginR and Alignment).
+ * `lineW`: width of the room as a part of the frame, its middle is positionX. Absent = the old rule (80 px from the
+ * nearer side of the frame). `align`: where the lines stand in the room. Absent = the middle.
+ */
+export const TEXT_ALIGNS = ["left", "center", "right"] as const;
+export type TextAlign = (typeof TEXT_ALIGNS)[number];
+export const LineBox = { align: z.enum(TEXT_ALIGNS).optional(), lineW: z.number().min(0.2).max(1).optional() };
+/** Side margins of a layer in frame pixels: `x` is the middle (0…1), `W` the frame width. The same maths in stylelayers.js. */
+export function lineBox(x: number, lineW: number | undefined, W: number): { ml: number; mr: number; half: number; cx: number } {
+  const cx = Math.round(x * W), side = Math.min(cx, W - cx);
+  const half = lineW === undefined ? Math.max(160, side - 80) : Math.max(40, Math.min(Math.round((lineW * W) / 2), side));
+  return { ml: Math.max(0, cx - half), mr: Math.max(0, W - cx - half), half, cx };
+}
+/** ASS Alignment of a line that stands on its bottom edge: 1 left, 2 middle, 3 right. */
+export const assAlign = (align?: TextAlign): number => (align === "left" ? 1 : align === "right" ? 3 : 2);
 export type AnimSet = { anim: TextAnim; animMs?: number; animOutMs?: number };
 const animSet = (o: { anim?: TextAnim; animMs?: number; animOutMs?: number }): AnimSet => ({ anim: o.anim ?? "none", animMs: o.animMs, animOutMs: o.animOutMs });
 /** The translation's entrance: its own, or (styles saved before layers had their own) the main text's. */
@@ -188,6 +204,7 @@ export const TranslationStyleSchema = z.object({
   /** Which ready-made look this line took in the editor ("" = by hand or the automatic one). */
   ...layerAnim,
   ...layerShadow,
+  ...LineBox,
   styleId: z.string().max(40).default(""),
 });
 export type TranslationStyle = z.infer<typeof TranslationStyleSchema>;
@@ -216,6 +233,7 @@ export const TitleStyleSchema = z.object({
   on: z.boolean().default(true),
   ...layerAnim,
   ...layerShadow,
+  ...LineBox,
   styleId: z.string().max(40).default(""),
 });
 export type TitleStyle = z.infer<typeof TitleStyleSchema>;
@@ -263,6 +281,7 @@ export const TextStyleSchema = z.object({
   /** How each new group of words appears. */
   anim: z.enum(TEXT_ANIMS).default("none"),
   ...animTimes,
+  ...LineBox,
   fx: TextFxSchema.default(NEUTRAL_FX),
   translation: TranslationStyleSchema.default(TranslationStyleSchema.parse({})),
   title: TitleStyleSchema.default(TitleStyleSchema.parse({})),
@@ -310,6 +329,8 @@ export function ayahFirstStyle(style: TextStyle): TextStyle {
     ...trAnimOf(style),
     shadow: t.shadow ?? style.shadow,
     fx: t.fx,
+    align: t.align,
+    lineW: t.place === "free" ? t.lineW : style.lineW,
     ...(own ? { positionX: own.x, positionY: own.y } : {}),
     translation: {
       font: style.font,
@@ -323,6 +344,7 @@ export function ayahFirstStyle(style: TextStyle): TextStyle {
       styleId: style.styleId,
       anim: style.anim, animMs: style.animMs, animOutMs: style.animOutMs,
       shadow: style.shadow,
+      align: style.align, lineW: style.lineW,
       // Next to each other the two keep their order; apart, each keeps its own place.
       ...(own ? { place: "free", positionX: style.positionX, positionY: style.positionY } : { place: t.place === "below" ? "above" : "below" }),
     },
