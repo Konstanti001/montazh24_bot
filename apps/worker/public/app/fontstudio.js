@@ -15,7 +15,7 @@ import {
 } from "./subsettings.js";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
-  anchorOf, anchorPlace, applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
+  anchorOf, anchorPlace, pullRoom, applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
 } from "./stylelayers.js";
 
 const FORMATS = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
@@ -939,14 +939,13 @@ export async function openFontStudio(opts = {}) {
       f.rotate = snapAngle(G.fx.rotate + ((a - G.a) * 180) / Math.PI);
       tip(`${handleLabel("size", f, view().sizePx)} · ${handleLabel("rot", f)}`);
     } else if (G.handle === "edgeL" || G.handle === "edgeR") {
-      // A side margin is pulled: the room of the lines gets wider or narrower, the other side stays.
+      // A side is pulled: the line gets longer or shorter and the anchor point stays (centre: both sides move).
       if (!G.moved && Math.abs(dx) < 4) return;
       const d = dx / r.width, W = FORMATS[V.fmt][0];
-      const L = G.handle === "edgeL" ? clamp(G.L + d, 0, G.R - 0.2) : G.L, R = G.handle === "edgeR" ? clamp(G.R + d, G.L + 0.2, 1) : G.R;
-      const o = own();
+      const o = own(), { L, R } = pullRoom(raw().align, G.L, G.R, d, G.handle === "edgeL" ? "L" : "R");
       o.positionX = r3(clamp((L + R) / 2, 0.1, 0.9));
       o.lineW = r3(clamp(R - L, 0.2, 1));
-      roomTip(G.handle === "edgeL" ? "mzL" : "mzR");
+      roomTip();
     } else if (G.handle === "size") {
       setSize(G.size * (Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) / G.d));
       tip(handleLabel("size", f, view().sizePx));
