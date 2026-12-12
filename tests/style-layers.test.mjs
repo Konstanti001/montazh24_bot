@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   TF_KEYS, TF_NEUTRAL, TF_RANGE, TRANSFORM_PRESETS, OUTLINE_PRESETS,
-  applyLookToLayer, dragHandle, hasTransform, lineBox, presetAnim, skewAxis, snapAngle, transformIdOf, transformOf,
+  anchorOf, anchorPlace, applyLookToLayer, dragHandle, hasTransform, lineBox, presetAnim, skewAxis, snapAngle, transformIdOf, transformOf,
 } from "../apps/worker/public/app/stylelayers.js";
 import { TextStyleSchema, TextFxSchema, lookStyle, lineBox as sharedBox } from "../packages/shared/src/index.ts";
 
@@ -132,4 +132,23 @@ test("the room of the lines: the editor and the video count the side margins the
   // the old rule: 80 px from the nearer side
   assert.deepEqual([lineBox(0.5, undefined, 1080).left, lineBox(0.5, undefined, 1080).width], [80, 920]);
   assert.ok(TextStyleSchema.safeParse({ align: "left", lineW: 0.4, translation: { align: "right", lineW: 1 }, title: { align: "center" } }).success);
+});
+
+test("nine places of the frame: column = alignment and pinned side, row = height", () => {
+  // 3 = bottom right: right alignment, the right side of the room 5% from the frame, the bottom of the text 5% up
+  assert.deepEqual(anchorPlace(3, 0.68, 0.1), { align: "right", x: 0.61, lineW: 0.68, y: 0.95 });
+  // 7 = top left: the top of the block 5% down
+  assert.deepEqual(anchorPlace(7, 0.68, 0.1), { align: "left", x: 0.39, lineW: 0.68, y: 0.15 });
+  // 5 = the very middle, the width is kept even when it is the whole frame
+  assert.deepEqual(anchorPlace(5, 1, 0.1), { align: "center", x: 0.5, lineW: 1, y: 0.55 });
+  // at the sides the room cannot be wider than the frame without both insets
+  assert.equal(anchorPlace(1, 1, 0.1).lineW, 0.9);
+  for (let an = 1; an <= 9; an++) {
+    const p = anchorPlace(an, 0.6, 0.08);
+    assert.equal(anchorOf(p.align, p.x, p.lineW, p.y, 0.08), an);
+    const box = lineBox(p.x, p.lineW, 1080);
+    assert.ok(box.left >= 0 && box.left + box.width <= 1080);
+    assert.equal(box.width, 648); // the room keeps its width in every place
+  }
+  assert.equal(anchorOf("center", 0.5, 0.6, 0.72, 0.08), 0);
 });

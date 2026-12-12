@@ -15,7 +15,7 @@ import {
 } from "./subsettings.js";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
-  applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
+  anchorOf, anchorPlace, applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
 } from "./stylelayers.js";
 
 const FORMATS = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
@@ -51,6 +51,7 @@ const ICONS = {
   look: '<circle cx="10" cy="10" r="6"/><path d="M15.5 15.5 20 20"/><path d="M10 7v6M7 10h6" opacity=".6"/>',
   tf: '<path d="M4 17 17 4"/><path d="M12 4h5v5"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
   anim: '<path d="m12 3-1.7 4.3L6 9l4.3 1.7L12 15l1.7-4.3L18 9l-4.3-1.7L12 3Z"/><path d="m19 15-.8 2.2L16 18l2.2.8L19 21l.8-2.2L22 18l-2.2-.8L19 15Z"/>',
+  grid: '<rect x="3" y="3" width="4" height="4" rx="1"/><rect x="10" y="3" width="4" height="4" rx="1"/><rect x="17" y="3" width="4" height="4" rx="1"/><rect x="3" y="10" width="4" height="4" rx="1"/><rect x="10" y="10" width="4" height="4" rx="1"/><rect x="17" y="10" width="4" height="4" rx="1"/><path d="M5 20h14M5 18v4M19 18v4"/>',
   layers: '<path d="m12 3 9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
   my: '<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8Z"/>',
   spark: '<path d="M11 3.5 12.9 9l5.6 2-5.6 2L11 18.5 9.1 13l-5.6-2 5.6-2Z"/><path d="m18.5 15.5.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z"/>',
@@ -129,11 +130,17 @@ const HTML = `
 <div class="fs-stagewrap" data-fs="wrap">
   <div class="fs-rail" data-fs="rail">
     <button type="button" data-fs="layBtn" title="Слои: включить и выключить" aria-haspopup="true">${svg("layers")}</button>
+    <button type="button" data-fs="anBtn" title="Место в кадре и длина строки" aria-haspopup="true">${svg("grid")}</button>
     <button type="button" data-fs="bgBtn" title="Фото на фон">${svg("photo")}</button>
     <button type="button" class="fs-fmtbtn" data-fs="fmt" title="Формат кадра">9:16</button>
     <button type="button" class="fs-sfbtn" data-fs="sfBtn" title="Спецэффекты: студия, 3D и готовые формы" aria-pressed="false">${svg("spark")}</button>
   </div>
   <div class="fs-laymenu hidden" data-fs="layMenu" role="menu"></div>
+  <div class="fs-anmenu hidden" data-fs="anMenu" aria-label="Место в кадре и длина строки">
+    <b data-fs="anTitle">Место в кадре</b>
+    <div class="fs-angrid" role="group" aria-label="Девять мест в кадре">${[7, 8, 9, 4, 5, 6, 1, 2, 3].map((n) => `<button type="button" data-an="${n}">${n}</button>`).join("")}</div>
+    <label class="fs-sl fs-anlen"><span>Длина строки</span><input type="range" data-fs="anLen" min="20" max="100" step="1" /><b data-fs="anLenVal"></b></label>
+  </div>
   <div class="fs-hold" data-fs="hold">
   <div class="fs-stage" data-fs="stage">
     <img class="fs-bg hidden" data-fs="bg" alt="" />
@@ -546,7 +553,7 @@ export async function openFontStudio(opts = {}) {
   // A tap beside the panel closes it too, so there is no need to aim at the cross. The text and its handles,
   // the dock and the tools around the frame keep working with the panel open.
   q("wrap").addEventListener("pointerdown", (e) => {
-    if (V.open && !e.target.closest("[data-layer], [data-fs=modes], [data-fs=rail], [data-fs=layMenu], [data-fs=logo]")) hidePop();
+    if (V.open && !e.target.closest("[data-layer], [data-fs=modes], [data-fs=rail], [data-fs=layMenu], [data-fs=anMenu], [data-fs=logo]")) hidePop();
   });
   function hidePop() {
     V.open = null;
@@ -649,6 +656,29 @@ export async function openFontStudio(opts = {}) {
   root.addEventListener("pointerdown", (e) => {
     if (!q("layMenu").classList.contains("hidden") && !e.target.closest("[data-fs=layMenu], [data-fs=layBtn]")) layMenu(false);
   }, true);
+  // The 3×3 grid as in the reference: nine places of the frame for the chosen layer and the length of its line.
+  function anMenu(on) {
+    q("anMenu").classList.toggle("hidden", !on);
+    q("anBtn").classList.toggle("on", on);
+    if (on) { layMenu(false); if (!V.picked) { V.picked = true; draw(); } fillPanes(); }
+  }
+  q("anBtn").onclick = () => anMenu(q("anMenu").classList.contains("hidden"));
+  root.addEventListener("pointerdown", (e) => {
+    if (!q("anMenu").classList.contains("hidden") && !e.target.closest("[data-fs=anMenu], [data-fs=anBtn], [data-layer], [data-h]")) anMenu(false);
+  }, true);
+  /** The width of the room and the height of the text block of the chosen layer, as parts of the frame. */
+  const blockOf = () => {
+    const [W, H] = FORMATS[V.fmt], room = roomOf(V.layer);
+    const line = q({ main: "mainLine", tr: "trLine", title: "tiLine" }[V.layer]);
+    return { w: lineBox(room.x, room.w, W).width / W, h: line.offsetHeight / (H * V.scale) };
+  };
+  all("[data-an]").forEach((b) => (b.onclick = () => {
+    const { w, h } = blockOf(), p = anchorPlace(Number(b.dataset.an), w, h), o = own(), a = raw();
+    if (p.align === "center") delete a.align; else a.align = p.align;
+    o.positionX = p.x; o.lineW = p.lineW; o.positionY = p.y;
+    haptic();
+    changed({ refill: true, look: false });
+  }));
   q("bgBtn").onclick = () => (V.open === "bg" ? hidePop() : showTab("bg"));
   /** ▭: the plate on or off for both lines at once. */
   q("boxQuick").onclick = () => {
@@ -1458,6 +1488,11 @@ export async function openFontStudio(opts = {}) {
     const room = roomOf(V.layer), lw = Math.round((lineBox(room.x, room.w, FORMATS[V.fmt][0]).width / FORMATS[V.fmt][0]) * 100);
     q("lineW").value = lw;
     q("lineWVal").textContent = `${lw}%`;
+    q("anLen").value = lw;
+    q("anLenVal").textContent = `${Math.round(lineBox(room.x, room.w, FORMATS[V.fmt][0]).width)} px · ${lw}%`;
+    q("anTitle").textContent = `Место: ${{ main: "Основной", tr: "Перевод", title: "Заголовок" }[role(V.layer)]}`;
+    const pv = posView(), blk = blockOf(), cur = anchorOf(raw().align, pv.x, blk.w, pv.y, blk.h);
+    all("[data-an]").forEach((b) => b.classList.toggle("on", Number(b.dataset.an) === cur));
     // a Quran reel has no word highlighted in turn
     if (opts.ayah) q("activeBox").classList.add("hidden");
     q("boxOpts").classList.toggle("hidden", !f.box);
@@ -1548,12 +1583,14 @@ export async function openFontStudio(opts = {}) {
     haptic();
     changed({ refill: true, look: false });
   }));
-  q("lineW").oninput = () => {
-    const o = own(), w = Number(q("lineW").value) / 100;
+  // (two sliders of the same thing: in «Текст» and under the 3×3 grid; the side the text is pinned to stays put)
+  for (const name of ["lineW", "anLen"]) q(name).oninput = () => {
+    const o = own(), w = Number(q(name).value) / 100, al = raw().align || "center";
+    const box = lineBox(o.positionX ?? 0.5, o.lineW, 1000), L = box.left / 1000, R = (box.left + box.width) / 1000;
     o.lineW = w;
-    o.positionX = r3(clamp(o.positionX ?? 0.5, Math.max(0.1, w / 2), Math.min(0.9, 1 - w / 2)));
-    q("lineWVal").textContent = `${Math.round(w * 100)}%`;
-    changed({ look: false });
+    const x = al === "left" ? L + w / 2 : al === "right" ? R - w / 2 : o.positionX ?? 0.5;
+    o.positionX = r3(clamp(x, Math.max(0.1, w / 2), Math.min(0.9, 1 - w / 2)));
+    changed({ refill: true, look: false });
   };
   q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); setShapeAnim({}); haptic("medium"); changed({ refill: true, look: false }); };
   q("fxReset").onclick = () => {
