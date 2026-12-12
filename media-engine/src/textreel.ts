@@ -177,6 +177,51 @@ export function stretchPlan(len: number, fps: number, d: number, mode: SlowMotio
   return { speed: round3(speed), frames: own ? "own" : mode === "flow" ? "flow" : "blend", forward: round3(forward), pingpong: forward < d - 0.05 };
 }
 
+/** A photo among clips in «По длине видео»: the automatic share (1.5–10 s) or the chosen length. */
+function photoSecFor(total: number, count: number, overlap: number, v: TextReelSpec["visuals"]): number {
+  return v.autoShot ? autoShotSec(total, count, overlap) : v.shotSec;
+}
+
+/**
+ * «По длине видео»: each shot keeps its own length at normal speed, in order. When together they are longer than
+ * the reel, the longest are cut to one common length (short clips stay whole); with very many shots the last ones
+ * are left out instead of going under MIN_SHOT. When they are shorter, every shot grows by the same factor
+ * (clips then slow down, see stretchPlan). The joined video, transitions overlapping, lasts `total`.
+ */
+export const MIN_SHOT = 1.5;
+export function naturalDurations(lens: number[], total: number, overlap: number): number[] {
+  const L = lens.map((x) => Math.max(MIN_SHOT, x));
+  if (!L.length) return [];
+  const need = (n: number) => total + (n - 1) * overlap;
+  const sum = L.reduce((a, b) => a + b, 0);
+  if (sum <= need(L.length)) {
+    const k = need(L.length) / sum;
+    return L.map((x) => round3(x * k));
+  }
+  // Fewest shots whose full lengths (cut no lower than MIN_SHOT) can still fill the reel.
+  let n = L.length;
+  while (n > 1 && n * MIN_SHOT > need(n)) n--;
+  const use = L.slice(0, n);
+  const target = need(n);
+  if (use.reduce((a, b) => a + b, 0) <= target) {
+    const k = target / use.reduce((a, b) => a + b, 0);
+    return use.map((x) => round3(x * k));
+  }
+  // Common cap c: sum(min(len, c)) = target.
+  const sorted = [...use].sort((a, b) => a - b);
+  let rest = target, left = sorted.length, cap = 0;
+  for (const x of sorted) {
+    if (x * left <= rest) { rest -= x; left--; continue; }
+    cap = rest / left;
+    break;
+  }
+  const out = use.map((x) => Math.min(x, cap || x));
+  // Rounding: the last shot takes the remainder so the total is exact.
+  const fixed = out.map(round3);
+  fixed[fixed.length - 1] = round3(target - fixed.slice(0, -1).reduce((a, b) => a + b, 0));
+  return fixed;
+}
+
 /** Filter that slows a picture already scaled to W×H by `s.speed` and makes the missing frames. */
 export function slowFilter(s: Stretch, W: number, H: number): string {
   const pts = `setpts=${s.speed}*PTS`;
@@ -253,13 +298,26 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
   const v = spec.visuals;
   const overlap = v.transition === "cut" ? 0 : XFADE_SEC;
   const stretchAll = v.slowmo !== "off" && media.length > 0 && media.every((m) => m.type === "video");
-  const { n, d } = shotPlan(total, v.autoShot ? autoShotSec(total, media.length, overlap, stretchAll) : v.shotSec, overlap);
   const items = v.shuffle ? shuffled(media, spec.text.length) : media;
+  let durs: number[];
+  let pickAt: (i: number) => MediaFile | null;
+  const natural = v.fit === "length" && items.some((m) => m.type === "video" && (m.duration ?? 0) > 0.3)
+    ? naturalDurations(items.map((m) => (m.type === "video" && (m.duration ?? 0) > 0.3 ? m.duration! : photoSecFor(total, items.length, overlap, v))), total, overlap)
+    : null;
+  if (natural) {
+    durs = natural;
+    pickAt = (i) => items[i] ?? null;
+  } else {
+    const { n, d } = shotPlan(total, v.autoShot ? autoShotSec(total, media.length, overlap, stretchAll) : v.shotSec, overlap);
+    durs = Array.from({ length: n }, () => d);
+    pickAt = (i) => (items.length ? items[i % items.length]! : null);
+  }
   const clips: string[] = [];
   const used = new Map<string, number>();
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < durs.length; i++) {
+    const d = durs[i]!;
     const out = join(dir, `shot-${i}.mp4`);
-    const m = items.length ? items[i % items.length]! : null;
+    const m = pickAt(i);
     const motion = v.motion === "mix" ? MIX_MOTIONS[i % MIX_MOTIONS.length]! : v.motion;
     const enc = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", String(FPS), "-an", "-t", d.toFixed(3), out];
     if (!m) {
@@ -295,11 +353,11 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
   }
   const path = join(dir, "composed.mp4");
   try {
-    await joinShots(clips, d, overlap, v.transition, voicePath, total, path);
+    await joinShots(clips, durs, overlap, v.transition, voicePath, total, path);
   } catch (e) {
     if (overlap === 0) throw e;
     console.error("transitions failed, joining with a simple fade:", e);
-    await joinShots(clips, d, overlap, "fade", voicePath, total, path);
+    await joinShots(clips, durs, overlap, "fade", voicePath, total, path);
   }
   return path;
 }
@@ -336,7 +394,7 @@ async function stretchedShot(dir: string, i: number, src: string, st: Stretch, d
   await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", list, ...enc], "back and forth");
 }
 
-async function joinShots(clips: string[], d: number, overlap: number, transition: string, voicePath: string, total: number, out: string): Promise<void> {
+async function joinShots(clips: string[], durs: number[], overlap: number, transition: string, voicePath: string, total: number, out: string): Promise<void> {
   const args = ["-hide_banner", "-nostats", "-y"];
   const g: string[] = [];
   if (overlap === 0 || clips.length === 1) {
@@ -347,7 +405,7 @@ async function joinShots(clips: string[], d: number, overlap: number, transition
   } else {
     for (const c of clips) args.push("-i", c);
     args.push("-i", voicePath);
-    const offs = xfadeOffsets(clips.map(() => d), overlap);
+    const offs = xfadeOffsets(durs, overlap);
     let last = "0:v";
     offs.forEach((o, k) => {
       const tr = transition === "mix" ? MIX_TRANSITIONS[k % MIX_TRANSITIONS.length]! : transition;

@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, splitAyah,
-  SHOT_TRANSITIONS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
+  SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -115,6 +115,7 @@ quran.get("/config", async (c) => {
     motions: Object.entries(PHOTO_MOTIONS).map(([id, title]) => ({ id, title })),
     transitions: Object.entries(SHOT_TRANSITIONS).map(([id, title]) => ({ id, title })),
     slowmos: Object.entries(SLOW_MOTIONS).map(([id, title]) => ({ id, title })),
+    fits: Object.entries(SHOT_FITS).map(([id, title]) => ({ id, title })),
     looks: looks.map((l) => ({ id: l.id, name: l.name })),
     maxAyahs: MAX_QURAN_AYAHS,
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
@@ -461,7 +462,7 @@ quran.post("/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
     ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
-    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown };
+    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; positionY?: number };
     read?: unknown; trWhen?: unknown; narrator?: unknown;
@@ -513,6 +514,8 @@ quran.post("/render", async (c) => {
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
         motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
         slowmo: v.slowmo ?? "blend",
+        // In the Quran each clip keeps its own length by default: nothing to slow down or speed up.
+        fit: v.fit ?? "length",
       },
       quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", read,
         trWhen: body.trWhen === "end" || body.trWhen === "part" ? body.trWhen : "ayah",

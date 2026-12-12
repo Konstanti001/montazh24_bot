@@ -128,6 +128,17 @@ export const SLOW_MOTIONS = {
 export type SlowMotion = keyof typeof SLOW_MOTIONS;
 export const SLOW_MAX = 3;
 
+/**
+ * «По длине видео» (просьба Mi 2026-12-12): each clip plays at normal speed for its own length; extra time is
+ * cut from the longest clips, so nothing is sped up or slowed down when the clips are long enough.
+ * «Поровну»: every shot gets the same share of the reel (long clips are cut to it, short ones slow down).
+ */
+export const SHOT_FITS = {
+  length: "По длине видео",
+  equal: "Поровну",
+} as const;
+export type ShotFit = keyof typeof SHOT_FITS;
+
 /** Stock themes. Queries go to Pixabay and Pexels; the category is Pixabay's own (Pexels has none). */
 export const STOCK_THEMES = {
   nature: { title: "Природа", q: "nature landscape", category: "nature" },
@@ -180,6 +191,8 @@ export const TextReelSpecSchema = z.object({
     shuffle: z.boolean().default(false),
     /** How a clip shorter than its shot fills the time, see SLOW_MOTIONS. */
     slowmo: z.enum(Object.keys(SLOW_MOTIONS) as [SlowMotion, ...SlowMotion[]]).default("blend"),
+    /** How long each shot is: equal parts of the reel, or each clip its own length (see SHOT_FITS). */
+    fit: z.enum(Object.keys(SHOT_FITS) as [ShotFit, ...ShotFit[]]).default("equal"),
     /** Stock shots the user picked from a preview: only these are used (Pixabay or Pexels CDN files). */
     /** Or a photo from «Мои фото» by its id (the Worker checks the owner). */
     picked: z.array(z.union([
@@ -188,7 +201,7 @@ export const TextReelSpecSchema = z.object({
     ])).max(40).default([]),
     /** Pick the shot length from the reel length and the number of shots, so every shot is seen once. */
     autoShot: z.boolean().default(false),
-  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false, slowmo: "blend" }),
+  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false, slowmo: "blend", fit: "equal" }),
   /** MP3: title written into the file. */
   title: z.string().max(80).default(""),
   /** «Коран → Reels»: ayahs and a reciter instead of a voiced text (the voice above is then not used). */

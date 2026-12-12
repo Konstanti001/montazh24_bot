@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseBrandbook, parseTextReelSpec, TAFSIR_GAP_SEC } from "@montazher/shared";
 import { parseRate, probe } from "../src/ffmpeg.ts";
-import { autoShotSec, buildMp3, buildSource, joinTafsir, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
+import { autoShotSec, buildMp3, buildSource, joinTafsir, naturalDurations, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -160,6 +160,39 @@ test("клип 2 с растягивается на 7 с и склеиваетс
       assert.ok(Math.abs(info.duration - 7) < 0.15, `${slowmo}: ${info.duration}`);
       assert.equal(info.fps, 30);
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("«По длине видео»: клипы идут своей длиной, лишнее срезается с самых длинных, нехватка растягивается", () => {
+  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+  // Пример Mi: 33 с ролика, клипы 59, 13, 11, 40, 19 с, без переходов.
+  const d = naturalDurations([59, 13, 11, 40, 19], 33, 0);
+  assert.ok(Math.abs(sum(d) - 33) < 1e-6);
+  assert.equal(d[1], d[0], "длинные режутся до общей длины");
+  assert.ok(d[2]! <= 11, "короткий остаётся целым, если влезает");
+  // Хватает с запасом короткими: 3 + 4 + 20 на 15 с → короткие целиком, длинный срезан.
+  assert.deepEqual(naturalDurations([3, 4, 20], 15, 0), [3, 4, 8]);
+  // С переходами 0,6 с общая длина больше на перекрытия.
+  assert.ok(Math.abs(sum(naturalDurations([10, 10], 12, 0.6)) - 12.6) < 1e-6);
+  // Видео меньше ролика: все растягиваются одинаково.
+  assert.deepEqual(naturalDurations([5, 10], 30, 0), [10, 20]);
+  // Очень много кадров на короткий ролик: лишние в конце не берутся, кадр не короче 1,5 с.
+  const many = naturalDurations(Array(20).fill(10), 6, 0);
+  assert.equal(many.length, 4);
+  assert.ok(many.every((x) => x >= 1.5));
+});
+
+test("клипы «по длине видео» склеиваются в ролик точной длины", { skip: !hasFfmpeg, timeout: 300_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fit-test-"));
+  try {
+    ff("-f", "lavfi", "-i", "testsrc=s=640x360:d=4:r=25", "-pix_fmt", "yuv420p", join(dir, "a.mp4"));
+    ff("-f", "lavfi", "-i", "testsrc=s=640x360:d=9:r=25", "-pix_fmt", "yuv420p", join(dir, "b.mp4"));
+    ff("-f", "lavfi", "-i", "sine=f=300:d=8", join(dir, "v.wav"));
+    const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, visuals: { transition: "fade", fit: "length" } });
+    const out = await buildSource(dir, [{ path: join(dir, "a.mp4"), type: "video", duration: 4, fps: 25 }, { path: join(dir, "b.mp4"), type: "video", duration: 9, fps: 25 }], join(dir, "v.wav"), 8, spec, parseBrandbook({ format: "1:1" }));
+    assert.ok(Math.abs((await probe(out)).duration - 8) < 0.15);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
