@@ -10,6 +10,9 @@ textarea.plain { font: inherit; font-size: 15px; }
 .chips button.on { border-color: var(--accent); font-weight: 600; }
 #resAudio, #resVideo { width: 100%; margin-top: 10px; }
 #resVideo { max-height: 70vh; background: #000; border-radius: 10px; }
+/* In the player wrapper the gap moves to the wrapper, so the file line sits flush in the video's corner. */
+.vwrap:has(> #resVideo) { margin-top: 10px; }
+.vwrap > #resVideo { margin-top: 0; }
 .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
 .thumb { position: relative; aspect-ratio: 9 / 16; background: var(--card); border-radius: 8px; overflow: hidden; }
 .thumb img, .thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }

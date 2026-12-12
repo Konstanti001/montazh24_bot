@@ -26,8 +26,18 @@ export function fileLine(f) {
     t ? `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : "", fmtMb(f.bytes)].filter(Boolean).join(" · ");
 }
 
-/** The file's line over the player's top-left corner; a tap opens the video full screen, like the arrows it covers. */
-function mountVideoBadge(video, file) {
+/** «собрано за 47 с» / «собрано за 2:05»: how long the build took (only admins get `buildSec`). */
+export function buildLine(sec) {
+  if (typeof sec !== "number" || !(sec >= 0)) return "";
+  const s = Math.round(sec);
+  return `собрано за ${s < 60 ? `${s} с` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`}`;
+}
+
+/**
+ * The file's line in the player's top-left corner. It covers the player's own «full screen» arrows
+ * (iPhone draws them there and a page cannot remove them), and a tap on the line opens full screen instead.
+ */
+function mountVideoBadge(video, file, extra) {
   let wrap = video.parentElement;
   if (!wrap.classList.contains("vwrap")) {
     wrap = document.createElement("div"); wrap.className = "vwrap";
@@ -43,7 +53,7 @@ function mountVideoBadge(video, file) {
     };
     wrap.append(b);
   }
-  b.textContent = fileLine({ ...file, ext: "" }).replace(/^ · /, "");
+  b.textContent = [fileLine({ ...file, ext: "" }).replace(/^ · /, ""), extra].filter(Boolean).join(" · ");
   b.classList.remove("hidden");
   return b;
 }
@@ -130,7 +140,7 @@ export async function sendJobToChat(api, jobId, button) {
  * The buttons under a finished result: `#download` and `#sendChat` on the page; the file's line and
  * «📲 Сохранить в галерею» are added here. `file` is the server's file info (from /jobs/:id), when known.
  */
-export function bindSaveButtons(api, getJobId, file) {
+export function bindSaveButtons(api, getJobId, file, buildSec) {
   const dl = document.getElementById("download");
   const send = document.getElementById("sendChat");
   if (!dl) return;
@@ -138,10 +148,10 @@ export function bindSaveButtons(api, getJobId, file) {
   // The file's line sits in the player's top-left corner (over the «full screen» arrows, and does their job);
   // without a player on the page it is a quiet line above the buttons.
   const video = document.getElementById("resVideo");
-  const badge = isVideo && video && !video.classList.contains("hidden") && file ? mountVideoBadge(video, file) : null;
+  const badge = isVideo && video && !video.classList.contains("hidden") && file ? mountVideoBadge(video, file, buildLine(buildSec)) : null;
   let info = document.getElementById("fileInfo");
   if (!info) { info = document.createElement("div"); info.id = "fileInfo"; info.className = "fileinfo"; dl.before(info); }
-  info.textContent = fileLine(file);
+  info.textContent = [fileLine(file), buildLine(buildSec)].filter(Boolean).join(" · ");
   info.classList.toggle("hidden", !file || Boolean(badge));
   if (!badge) document.getElementById("vBadge")?.classList.add("hidden");
   let gal = document.getElementById("saveGallery");
