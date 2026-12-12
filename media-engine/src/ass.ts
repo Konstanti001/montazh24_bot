@@ -1,4 +1,4 @@
-import { animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, frameSize, PERSPECTIVE_PX, titleLook, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, scriptOf, frameSize, PERSPECTIVE_PX, titleLook, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -185,6 +185,9 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     // larger: Arabic letters with vowel marks look smaller than bold Cyrillic at the same size.
     const inline = f.scripts.includes("ar") && !own.scripts.includes("ar") ? 1.15 : 1;
     let open = f.id === own.id ? "" : `\\fn${f.id}\\fs${fontSize(f.id, l.sizePx * inline)}`;
+    // Arabic letters are joined: the editor (a browser) puts no letter spacing inside an Arabic word, libass would
+    // put it after every letter and vowel mark, and the ayah grew wider and broke onto two lines (Mi 2026-12-12).
+    if (l.fx.spacing !== 0 && scriptOf(w) === "ar") open += "\\fsp0";
     const solo = !!active && i === active.i;
     if (solo) open += `\\c${active!.color}&${active!.pop ? `\\fscx${Math.round(l.fx.scaleX * 1.12)}\\fscy${Math.round(l.fx.scaleY * 1.12)}` : ""}`;
     const last = runs.at(-1);
