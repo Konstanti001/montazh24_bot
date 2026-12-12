@@ -20,6 +20,8 @@ import {
 
 const FORMATS = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
 const SNAP_Y = [0.22, 0.5, 0.72, 0.86];
+// top of the phone's own colour window, share of the screen height (iOS colour picker, Mi's screenshot 2026-12-12: 38%)
+const PICKER_TOP = 0.36;
 const SWATCHES = ["#FFFFFF", "#000000", "#FFE600", "#F0D79A", "#C5A059", "#FF4D4D", "#FF7AB6", "#2BF0A0", "#00B7FF", "#7C5CFF", "#111111", "#F3E9D2"];
 const LAYERS = { main: "Основной текст", tr: "Перевод", title: "Заголовок" };
 const LAYER_SHORT = { main: "Основной", tr: "Перевод", title: "Заголовок" };
@@ -810,12 +812,13 @@ export async function openFontStudio(opts = {}) {
   function fitStage() {
     const stage = q("stage");
     let lift = 0;
-    if (V.open) {
+    if (V.open || V.picking) {
       // positions as if the frame were not lifted (it may still be sliding)
       const was = -new DOMMatrix(getComputedStyle(stage).transform).m42;
       // with the logo panel open it is the logo that stays in sight above the panel, not the text
       const logo = V.open === "logo" && !q("logo").classList.contains("hidden");
-      const pop = q("panel").getBoundingClientRect(), sel = (logo ? q("logo") : selEl()).getBoundingClientRect(), wrap = q("wrap").getBoundingClientRect();
+      // the phone's own colour window covers the lower ~62% of the screen (iOS, Mi's screenshot 2026-12-12)
+      const pop = V.picking ? { top: Math.min(q("panel").getBoundingClientRect().top, innerHeight * PICKER_TOP) } : q("panel").getBoundingClientRect(), sel = (logo ? q("logo") : selEl()).getBoundingClientRect(), wrap = q("wrap").getBoundingClientRect();
       // the two mode buttons under the plate stay in sight too
       const low = logo ? sel.bottom : Math.max(sel.bottom, q("modes").getBoundingClientRect().bottom);
       const need = low + was + 10 - pop.top;
@@ -1728,6 +1731,20 @@ export async function openFontStudio(opts = {}) {
     sw.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => set(b.dataset.c)));
     sw.querySelector("[data-cc]").addEventListener("input", (e) => set(e.target.value));
   });
+  /**
+   * The phone's colour window lies over the frame. While it is open, the frame slides up so the text being coloured
+   * stays in sight above it, and comes back when the window closes (Mi 2026-12-12). The page is not told exactly
+   * when the window closes, so any of change, blur, focus back or the next touch brings the frame back.
+   */
+  let pickAt = 0;
+  const endPick = () => { if (!V.picking || Date.now() - pickAt < 400) return; V.picking = false; fitStage(); };
+  all("[data-cc]").forEach((inp) => {
+    inp.addEventListener("click", () => { V.picking = true; pickAt = Date.now(); fitStage(); });
+    inp.addEventListener("change", () => { pickAt = 0; endPick(); });
+    inp.addEventListener("blur", () => { pickAt = 0; endPick(); });
+  });
+  addEventListener("focus", endPick);
+  root.addEventListener("pointerdown", endPick, true);
   all("[data-t]").forEach((inp) => inp.addEventListener("change", () => {
     const [g, k] = inp.dataset.t.split(".");
     target[g]()[k] = inp.checked;
