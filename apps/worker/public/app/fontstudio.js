@@ -698,9 +698,18 @@ export async function openFontStudio(opts = {}) {
         <i class="fs-chk${layerOn(id) ? " on" : ""}" data-chk="${id}"></i>
         <span><b>${LAYERS[role(id)]}</b><small${id === "title" ? " data-tisub" : ""}>${esc(LANG_NAMES[L] || titleSub())}</small>${layerOn(id) ? "" : "<small>выключен</small>"}</span>${id === "title" ? PEN("title", "Вписать заголовок") : ""}</div>${id === "title" ? titleInput() : ""}`).join("")
       + logoRow("lm")
-      + `<small>Галочка включает слой. Выключенного слоя не будет и в роликах.</small>`;
+      + `<small>Галочка включает слой. Выключенного слоя не будет и в роликах.</small>`
+      + modeRows();
     bindLogoRow(q("layMenu"), renderLayMenu);
     bindTitleEdit(q("layMenu"), renderLayMenu);
+    q("layMenu").querySelectorAll("[data-mode]").forEach((el) => (el.onclick = () => {
+      const m = opts.modes(), k = el.dataset.mode;
+      if (k === "hl" && !m.hlCan) return;
+      haptic();
+      opts.onModes?.({ hl: m.hl, learn: m.learn, [k]: !m[k] });
+      renderLayMenu();
+      loadTimeline();
+    }));
     q("layMenu").querySelectorAll("[data-lm]:not([data-lg])").forEach((el) => (el.onclick = (e) => {
       const id = el.dataset.lm;
       haptic();
@@ -710,6 +719,15 @@ export async function openFontStudio(opts = {}) {
       } else setLayer(id, { quiet: true });
       renderLayMenu();
     }));
+  }
+  // «Подсветка слова» and «Обучающий режим» of the Quran page live here too (Mi 2026-12-12): the same ticks as on the
+  // page, and the frame shows them at once on the timeline.
+  function modeRows() {
+    if (!opts.modes) return "";
+    const m = opts.modes();
+    const row = (k, name, sub, off) => `<div class="fs-lm fs-mode${off ? " none" : ""}" data-mode="${k}" role="menuitemcheckbox" aria-checked="${Boolean(m[k])}"${off ? ' aria-disabled="true"' : ""}>
+        <i class="fs-chk${m[k] && !off ? " on" : ""}"></i><span><b>${name}</b>${sub ? `<small>${sub}</small>` : ""}</span></div>`;
+    return `<b class="fs-lmh">Режим</b>` + row("hl", "Подсветка слова", m.hlCan ? "" : "нет у этого чтеца", !m.hlCan) + row("learn", "Обучающий режим", "", false);
   }
   function layMenu(on) {
     q("layMenu").classList.toggle("hidden", !on);
@@ -1855,18 +1873,24 @@ export async function openFontStudio(opts = {}) {
       setAt(TL.at + (e.key === "ArrowRight" ? 1 : -1), { show: true });
     });
   }
-  if (opts.timeline) {
+  function loadTimeline() {
+    if (!opts.timeline) return;
+    const ask = (TL.ask = (TL.ask || 0) + 1);
     Promise.resolve().then(() => opts.timeline()).then((d) => {
-      if (!root || !d?.words?.length || !(d.duration > 0)) return;
+      if (!root || ask !== TL.ask || !d?.words?.length || !(d.duration > 0)) return;
+      const at = TL.data ? TL.at : 0;
+      playTl(false);
       TL.data = d;
+      TL.cur = null;
       q("tl").classList.remove("hidden");
       q("tl").setAttribute("aria-valuemin", "0");
       q("tl").setAttribute("aria-valuemax", String(Math.round(d.duration)));
       q("playBtn").classList.remove("hidden");
-      setAt(0);
+      setAt(Math.min(at, d.duration));
       draw();
     }).catch((e) => console.warn("timeline", e));
   }
+  loadTimeline();
 
   // The mask: the Shorts player's interface drawn thin and see-through over the 9:16 frame, to see whether the
   // buttons and the caption cover the text. Laid out after Mi's screenshots of a Shorts player (iPhone, 1320 px wide):
