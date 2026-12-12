@@ -541,7 +541,7 @@ quran.post("/render", async (c) => {
     ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
-    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; num?: boolean; hl?: boolean; positionY?: number };
+    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; num?: boolean; hl?: boolean; learn?: boolean; positionY?: number };
     read?: unknown; trWhen?: unknown; narrator?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
   }>().catch(() => ({} as never));
@@ -598,13 +598,14 @@ quran.post("/render", async (c) => {
         trWhen: body.trWhen === "end" || body.trWhen === "part" ? body.trWhen : "ayah",
         subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true, num: body.subtitles?.num === true,
         hl: body.subtitles?.hl === true && QF_WORD_RECITERS[reciter as QuranReciter] !== undefined && qfConfigured(c.env),
+        learn: body.subtitles?.learn === true,
         heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80), ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
     });
   } catch (e) {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
   }
   const style = await lookFor(c.env, user.id, body.lookId);
-  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: body.color, subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style || ayahIsMain(style), spec.quran!.hl);
+  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: body.color, subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style || ayahIsMain(style), spec.quran!.hl || spec.quran!.learn);
   // «Аят на экране» and «Перевод смыслов» on the page are independent and decide what this reel shows
   // (only the ayah, only the translation, both or nothing); the layer eyes in the style editor don't override them.
   // An old page sends no ayahOn: the ayah then follows «enabled» as before.

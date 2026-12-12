@@ -58,6 +58,8 @@ export const QuranPrefsSchema = z.object({
   numOn: opt(z.boolean()),
   /** «Подсветка слова»: the word being read is coloured (reciters with Quran.Foundation word times). */
   hlOn: opt(z.boolean()),
+  /** «Обучающий режим»: word groups with their short translation. */
+  learnOn: opt(z.boolean()),
   /** The surah and ayah name over the whole reel. */
   labelOn: opt(z.boolean()),
 });

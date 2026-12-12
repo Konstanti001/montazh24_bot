@@ -69,7 +69,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
       };
       await Promise.all(Array.from({ length: Math.min(4, q.ayahs.length) }, worker));
       // «Подсветка слова»: Quran.Foundation's file and word times for each ayah (kept in the shared base).
-      if (q.hl) ayahWords = await qfAyahWords(env, q.reciter, q.ayahs.map((a) => a.key), fetch, env.BUCKET).catch((e) => { console.error("qf words", e); return undefined; });
+      if (q.hl || q.learn) ayahWords = await qfAyahWords(env, q.reciter, q.ayahs.map((a) => a.key), fetch, env.BUCKET).catch((e) => { console.error("qf words", e); return undefined; });
     }
     if (q.read === "tr" || q.read === "both") {
       trCache = await Promise.all((await translationPlan(env, job.user_id, spec).catch(() => [] as TafsirPiece[][])).map((plan) => cachedPieces(env, plan)));

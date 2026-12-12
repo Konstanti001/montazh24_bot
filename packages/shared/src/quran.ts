@@ -235,6 +235,8 @@ export const QuranPartSchema = z.object({
   num: z.boolean().default(false),
   /** «Подсветка слова» (Mi 2026-12-12): the word the reciter reads now is coloured and a bit larger (QF word times). */
   hl: z.boolean().default(false),
+  /** «Обучающий режим» (Mi 2026-12-12): word groups highlighted in turn, each with its own short translation under it. */
+  learn: z.boolean().default(false),
   /** The surah and ayah name over the whole reel: ayah, translation and tafsir. */
   label: z.boolean().default(false),
   /** «Заголовок»: one text over the whole reel (the page puts the first chosen ayah there; the user may rewrite it). */
@@ -355,6 +357,28 @@ export function checkedSplit(key: string, ar: string, tr: string, mode: SplitMod
   const group = (ns: number[]) => { const out: number[] = []; ns.forEach((x, k) => { if (starts.has(k)) out.push(x); else out[out.length - 1]! += x; }); return out; };
   const cut = (ws: string[], ns: number[]) => { let i = 0; return ns.map((m) => ws.slice(i, (i += m)).join(" ")); };
   return { ar: cut(aw, group(c[1])), tr: cut(rw, group(c[2])) };
+}
+
+/**
+ * Word groups (словосочетания, Mi 2026-12-12): the finest checked level, 1–3 Arabic words each with the words of
+ * Kuliev that translate them («ذَٰلِكَ ٱلْكِتَٰبُ» = «Это Писание»). Both only cut from the source: the Arabic keeps
+ * every pause sign, the translation every punctuation mark. Null when the ayah has no checked groups or its text changed.
+ */
+export function wordGroups(key: string, ar: string, tr: string): { ar: string[]; tr: string[]; counts: number[] } | null {
+  const c = CHECKED_SPLITS[key];
+  const g = c?.[4];
+  if (!c || !g?.length || c[0] !== ayahTextSum(ar, tr)) return null;
+  const aw = arabicWords(ar);
+  const rw = tr.trim().split(/\s+/).filter(Boolean);
+  if (g.reduce((x, y) => x + y[0], 0) !== aw.length) return null;
+  let at = 0;
+  const out = { ar: [] as string[], tr: [] as string[], counts: [] as number[] };
+  for (const [n, ranges] of g) {
+    out.ar.push(aw.slice(at, (at += n)).join(" "));
+    out.counts.push(n);
+    out.tr.push(ranges.map(([a, b]) => rw.slice(a - 1, b).join(" ")).join(" … "));
+  }
+  return out;
 }
 
 /** How the ayah is cut on screen: «по предложениям» or «в одну строку» (Mi 2026-12-12). */
@@ -643,6 +667,13 @@ export function quranTimeline(
      * starting a new on-screen group (`brk`), and the parts change exactly between words.
      */
     wordTimes?: ([number, number][] | null)[];
+    /**
+     * «Обучающий режим» (Mi 2026-12-12): the ayah goes by word groups (`wordGroups`), the group being read is
+     * highlighted and its own piece of Kuliev is the line under it. An ayah without checked groups goes as usual.
+     */
+    learn?: boolean;
+    /** Word by word with `wordTimes` (default on); off: the times serve only the word groups of «Обучающий режим». */
+    hl?: boolean;
   } = {},
 ): { words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[] } {
   const words: Word[] = [];
@@ -671,7 +702,32 @@ export function quranTimeline(
     const wt = o.wordTimes?.[i];
     const per = split.ar.map((c) => arabicWords(c));
     const firsts: number[] = [];
-    if (wt && per.reduce((x, p) => x + p.length, 0) === wt.length && wt.length) {
+    const groups = o.learn && a.key ? wordGroups(a.key, a.ar, a.tr) : null;
+    // Each chunk's groups: they nest inside the checked phrases, so a chunk is always whole groups.
+    const learnRows = groups ? groupsByChunk(groups, per.map((p) => p.length)) : null;
+    const learnTr: { i: number; text: string }[] = [];
+    if (learnRows) {
+      const total = per.reduce((x, p) => x + p.length, 0);
+      const timed = wt && wt.length === total ? wt : null;
+      // Without word times: each group gets its share of the letters inside the ayah's reading, borders at the pauses.
+      const flat = learnRows.flat();
+      const cuts = timed ? [] : partBorders(flat.map((g) => groups!.ar[g]!), Math.max(0.2, arDur - 0.1), o.pauses?.[i] ?? []);
+      let w = 0, gi = 0;
+      learnRows.forEach((row, k) => {
+        firsts.push(words.length);
+        row.forEach((g, m) => {
+          const at = gi === 0 ? s0 : timed ? t + timed[w]![0] / 1000 : s0 + cuts[gi - 1]!;
+          w += groups!.counts[g]!;
+          const isLast = gi === flat.length - 1;
+          const end = isLast ? lastEnd : timed ? t + timed[w]![0] / 1000 : s0 + cuts[gi]!;
+          let text = groups!.ar[g]!;
+          if (isLast && chunks[k] !== split.ar[k]) text += chunks[k]!.slice(split.ar[k]!.length);
+          words.push({ w: text, start: round3(at), end: round3(Math.max(at + 0.1, end)), ...(m === 0 ? { brk: true } : {}) });
+          learnTr.push({ i: words.length - 1, text: groups!.tr[g]! });
+          gi++;
+        });
+      });
+    } else if (o.hl !== false && wt && per.reduce((x, p) => x + p.length, 0) === wt.length && wt.length) {
       let j = 0;
       per.forEach((ws, k) => {
         firsts.push(words.length);
@@ -690,12 +746,15 @@ export function quranTimeline(
         const start = s0 + (k ? cuts[k - 1]! : 0);
         const end = k < chunks.length - 1 ? s0 + cuts[k]! : lastEnd;
         firsts.push(words.length);
-        words.push({ w: c, start: round3(start), end: round3(Math.max(start + 0.1, end)), ...(o.wordTimes ? { brk: true } : {}) });
+        words.push({ w: c, start: round3(start), end: round3(Math.max(start + 0.1, end)), ...((o.wordTimes && o.hl !== false) || o.learn ? { brk: true } : {}) });
       });
     }
     const lastOf = (k: number) => (k < firsts.length - 1 ? firsts[k + 1]! - 1 : words.length - 1);
     const tr = a.tr.trim();
-    if (o.subs !== false) {
+    if (o.subs !== false && learnTr.length) {
+      // «Обучающий режим»: under each group only its own translation, «Это Писание».
+      for (const x of learnTr) if (x.text) phrases.push({ i0: x.i, i1: x.i, text: x.text });
+    } else if (o.subs !== false) {
       if (split.tr.length === chunks.length && chunks.length > 1) {
         split.tr.forEach((t, k) => { if (t) phrases.push({ i0: firsts[k]!, i1: lastOf(k), text: t }); });
       } else if (tr && words.length > i0) phrases.push({ i0, i1: words.length - 1, text: tr });
@@ -710,6 +769,20 @@ export function quranTimeline(
     t += dur + (i < ayahs.length - 1 ? gap : 0);
   });
   return { words, phrases, spans };
+}
+
+/** Which word groups make each chunk (chunks of `chunkWords` words each); null when a chunk would cut a group. */
+export function groupsByChunk(g: { counts: number[] }, chunkWords: number[]): number[][] | null {
+  const rows: number[][] = [];
+  let gi = 0;
+  for (const n of chunkWords) {
+    const row: number[] = [];
+    let w = 0;
+    while (w < n && gi < g.counts.length) { w += g.counts[gi]!; row.push(gi++); }
+    if (w !== n) return null;
+    rows.push(row);
+  }
+  return gi === g.counts.length ? rows : null;
 }
 
 /** The end-of-ayah mark with the ayah's number in Arabic-Indic digits: "2:4" → «۝٤» (drawn as a round medallion). */
