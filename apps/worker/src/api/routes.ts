@@ -398,7 +398,9 @@ api.get("/jobs/:id", async (c) => {
   const downloadUrl = job.status === "done" && job.output_key ? await presign(c.env, job.output_key, "GET", 24 * 3600) : null;
   const project = await c.env.DB.prepare(`SELECT source_key FROM projects WHERE id = ?`).bind(job.project_id).first<{ source_key: string }>();
   const sourceUrl = project && (await c.env.BUCKET.head(project.source_key)) ? await presign(c.env, project.source_key, "GET", 24 * 3600) : null;
-  return c.json({ id: job.id, status: job.status, error: job.status === "error" ? "render_failed" : null, durationSec: job.duration_sec, downloadUrl, sourceUrl,
+  return c.json({ id: job.id, status: job.status, error: job.status === "error" ? "render_failed" : null,
+    // Why it failed: only admins see it on the page (Mi 2026-12-12, «Ошибка 😔» without a reason).
+    errorDetail: job.status === "error" && isAdmin(c.env, c.get("user").id) ? job.error ?? null : null, durationSec: job.duration_sec, downloadUrl, sourceUrl,
     file: await jobFileInfo(c.env, job), brandbook: JSON.parse(job.brandbook),
     // How long the build took, from «Собрать» to the finished file: only admins see it (Mi's statistics).
     buildSec: job.status === "done" && isAdmin(c.env, c.get("user").id) ? Math.max(0, Math.round((job.updated_at - job.created_at) / 1000)) : null });

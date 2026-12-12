@@ -2,7 +2,7 @@
 import { bindSaveButtons } from "../save.js";
 import { DEFAULT_PREFS, fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
-import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "../subsettings.js?v=20261212k";
+import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "../subsettings.js?v=20261212l";
 import { mountAccordion, sumLine, syncReveals } from "../accordion.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { initTelegramWindow } from "../tgwindow.js";
