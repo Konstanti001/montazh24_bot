@@ -7,6 +7,7 @@ import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, s
 import { patchKept, recall, remember, same } from "./quick.js";
 import { bindSaveButtons, saveJobFile, sendJobToChat } from "./save.js";
 import { initTelegramWindow } from "./tgwindow.js";
+import { LOGO_EFFECTS, pickLogoEffect, shuffleLogoFonts } from "./logofonts.js";
 const KEPT = "video-page";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -706,21 +707,32 @@ function renderMe() {
   $("me").onclick = () => { $("meCard").classList.toggle("hidden"); tg?.HapticFeedback?.selectionChanged?.(); };
 }
 
-/** Логотип «прокручивает» шрифты, как барабан, и садится на основной. */
+/** Логотип «прокручивает» шрифты, как барабан: в случайном порядке и садится на случайный шрифт.
+ *  Касание логотипа запускает перелистывание заново. "" значит основной шрифт приложения. */
 const LOGO_FONTS = ['"Playfair Display", serif', '"Oswald", sans-serif', '"Comfortaa", sans-serif', '"Marck Script", cursive', '"Yeseva One", serif', '"Cormorant Garamond", serif', ""];
+/** Паузы между сменами шрифта, мс: барабан плавно замедляется к остановке. */
+const LOGO_DELAYS = [150, 170, 195, 225, 265, 320, 400];
+let logoSpinTimers = [];
+
+let logoFx = "";
 function playLogoIntro() {
-  if (reduceMotion) return;
   const logo = $("logo");
-  const delays = [70, 85, 100, 120, 145, 175, 220];
+  logoSpinTimers.forEach(clearTimeout);
+  logoSpinTimers = [];
+  const order = shuffleLogoFonts(LOGO_FONTS, logo.style.fontFamily || "");
+  if (reduceMotion) { logo.style.fontFamily = order[order.length - 1]; return; }
   let t = 0;
-  LOGO_FONTS.forEach((f, i) => {
-    t += delays[i];
-    setTimeout(() => {
-      logo.classList.add("switching");
+  order.forEach((f, i) => {
+    t += LOGO_DELAYS[i] ?? LOGO_DELAYS[LOGO_DELAYS.length - 1];
+    logoSpinTimers.push(setTimeout(() => {
+      logo.classList.remove(...LOGO_EFFECTS);
+      void logo.offsetWidth; // перезапуск анимации появления
+      logoFx = pickLogoEffect(logoFx);
       logo.style.fontFamily = f;
-      setTimeout(() => logo.classList.remove("switching"), 60);
-      if (i === LOGO_FONTS.length - 1) tg?.HapticFeedback?.impactOccurred?.("light");
-    }, t);
+      logo.classList.add(logoFx);
+      if (i === order.length - 1) tg?.HapticFeedback?.impactOccurred?.("light");
+      else tg?.HapticFeedback?.selectionChanged?.();
+    }, t));
   });
 }
 
@@ -730,6 +742,7 @@ const LOGO_TAP_WINDOW_MS = 1000;
 let logoTaps = 0;
 let logoTimer = 0;
 function onLogoTap() {
+  playLogoIntro();
   logoTaps++;
   clearTimeout(logoTimer);
   logoTimer = setTimeout(() => { logoTaps = 0; }, LOGO_TAP_WINDOW_MS);
