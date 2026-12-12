@@ -312,3 +312,32 @@ test("шкала времени редактора: те же части и вр
   // Exact word timings (ms) turn into the reciter's pauses between words.
   assert.deepEqual(pausesFromWordTimes([[0, 400], [400, 900], [1200, 1800]]), [1.05]);
 });
+
+test("обучающий режим: словосочетания с кусочком Кулиева, знаки остаются, подсвечивается словосочетание", async () => {
+  const { wordGroups, quranTimeline: qt, ayahTextSum: sum } = await import("./quran.ts");
+  const { parseSplits } = await import("../../../scripts/quran-splits.ts");
+  const ar = "صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ";
+  const tr = "путем тех, кого Ты облагодетельствовал, не тех, на кого пал гнев, и не заблудших.";
+  const key = "test:7";
+  CHECKED_SPLITS[key] = [sum(ar, tr), [4, 3, 2], [5, 6, 3], "++", [[2, [[1, 2]]], [2, [[3, 5]]], [3, [[6, 11]]], [2, [[12, 14]]]]];
+  try {
+    const g = wordGroups(key, ar, tr)!;
+    assert.deepEqual(g.tr, ["путем тех,", "кого Ты облагодетельствовал,", "не тех, на кого пал гнев,", "и не заблудших."]);
+    assert.equal(g.ar.join(" "), ar, "арабский только режется");
+    assert.equal(wordGroups(key, ar, tr + "!"), null, "текст изменился — без словосочетаний");
+    // В ролике (аят целиком): четыре куска по словосочетаниям в одной части, под каждым свой перевод.
+    const t = qt([{ ar, tr, key }], [8], 0.25, AYAH_GAP_SEC, Infinity, { learn: true, num: true });
+    assert.deepEqual(t.words.map((w) => w.w.replace(/ ۝.*/, "")), g.ar);
+    assert.equal(t.words.filter((w) => w.brk).length, 1);
+    assert.deepEqual(t.phrases.map((p) => p.text), g.tr);
+    assert.ok(t.words.every((w, i) => !i || w.start >= t.words[i - 1]!.start));
+    // С временем слов чтеца словосочетание начинается со своего первого слова.
+    const wt = Array.from({ length: 9 }, (_, i) => [i * 600, i * 600 + 500] as [number, number]);
+    const t2 = qt([{ ar, tr, key }], [8], 0.25, AYAH_GAP_SEC, Infinity, { learn: true, wordTimes: [wt], hl: false });
+    assert.equal(t2.words[2]!.start, 0.25 + 2.4);
+  } finally { delete CHECKED_SPLITS[key]; }
+  // Каждое слово перевода ровно в одном словосочетании, словосочетание не пересекает фразу.
+  assert.throws(() => parseSplits("1:1  2+2  2+2  1=1 2=2-3 1=4"), /пересекает/);
+  assert.throws(() => parseSplits("1:1  2  3  1=1 1=3"), /ровно в одном/);
+  assert.equal(parseSplits("1:1  2  3  1=1,3 1=2")[0]!.groups!.length, 2);
+});

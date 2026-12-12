@@ -73,7 +73,7 @@ async function recitation(dir: string, q: QuranPart, cached: (string | null)[] =
   const raw = ayahs.map((_, i) => join(dir, `ayah-${i}.mp3`));
   // Word highlight: the ayahs whose words have times read from the Quran.Foundation file (the times fit only it).
   const words = ayahs.map((a, i) => {
-    const w = q.hl ? qf[i] : null;
+    const w = q.hl || q.learn ? qf[i] : null;
     return w ? qfWordTimes(w.segs, arabicWords(a.ar).length) : null;
   });
   const fromQf = await Promise.all(ayahs.map((_, i) => (words[i] ? fetchQfAyah(qf[i]!.audio, raw[i]!) : Promise.resolve(false))));
@@ -152,12 +152,12 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
   }
   // After each sentence: the reciter's pauses find where to cut the recitation, whatever is shown.
   const rec = read !== "tr" ? await recitation(dir, when === "part" ? { ...q, show: "parts" } : q, ayahAudio, ayahWords) : [];
-  const wordTimes = q.hl ? rec.map((r) => r.times ?? null) : undefined;
+  const wordTimes = q.hl || q.learn ? rec.map((r) => r.times ?? null) : undefined;
   const gap = await silence(join(dir, "gap.wav"), AYAH_GAP_SEC);
   const mid = read === "both" ? await silence(join(dir, "gap-tr.wav"), AYAH_TR_GAP_SEC) : "";
   const leadPath = await silence(join(dir, "lead.wav"), lead);
   const files = [leadPath];
-  const shown = { subs: q.subs !== false, trText: q.trText !== false, num: q.num === true, mode: q.show === "lines" ? "lines" as const : "sentences" as const };
+  const shown = { subs: q.subs !== false, trText: q.trText !== false, num: q.num === true, mode: q.show === "lines" ? "lines" as const : "sentences" as const, learn: q.learn === true, hl: q.hl === true };
   const maxWords = q.show !== "ayah" ? AYAH_CHUNK_WORDS : Infinity;
   // «После предложения» with the ayah shown whole still cuts the recitation, by sentences.
   const mode = q.show === "lines" ? "lines" as const : "sentences" as const;
@@ -193,7 +193,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
       durs.push(u.arDur + AYAH_TR_GAP_SEC + trs[k]!.duration);
       if (k < units.length - 1) files.push(gap);
     });
-    const t = quranTimeline(units, durs, lead, AYAH_GAP_SEC, Infinity, { arDurs: units.map((u) => u.arDur), trGap: AYAH_TR_GAP_SEC, ...shown, ...(q.hl ? { wordTimes: units.map((u) => u.times ?? null) } : {}) });
+    const t = quranTimeline(units, durs, lead, AYAH_GAP_SEC, Infinity, { arDurs: units.map((u) => u.arDur), trGap: AYAH_TR_GAP_SEC, ...shown, ...(q.hl || q.learn ? { wordTimes: units.map((u) => u.times ?? null) } : {}) });
     // The ayah's span: from its first sentence to its last.
     const spans = ayahs.map((_, i) => {
       const own = t.spans.filter((_, k) => units[k]!.ayah === i);
