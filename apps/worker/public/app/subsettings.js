@@ -191,7 +191,19 @@ export function lineCss(l, scale, withTransform = true) {
     + (fx.box ? `background:${rgba(fx.boxColor, fx.boxOpacity ?? 1)};padding:.1em .4em;border-radius:.12em;-webkit-box-decoration-break:clone;box-decoration-break:clone;` : "");
 }
 
+/** The ayah number «۝٤» as its own word (ayahNumberMark in shared/quran.ts). */
+const AYAH_MARK = /^\u06DD([\u0660-\u0669]+)$/;
+
 export function wordHtml(w, l, style, scale, extra = "") {
+  const mark = AYAH_MARK.exec(w);
+  if (mark) {
+    // The same sign as in «Текст аятов» and the reel: the Noto Naskh «۝» outline as a picture (`.anum`, fontstudio.css)
+    // with the digits in Noto Naskh Arabic Bold in its middle. The layer's own font (Amiri Quran) has another ornament and
+    // puts the digits beside it (Mi 2026-12-12).
+    const nf = fontOf("Noto Naskh Arabic Bold");
+    const d = `font-family:'${nf.family}',serif;font-weight:${nf.weight};`;
+    return `<span class="anum${mark[1].length > 2 ? " n3" : ""}"${extra ? ` style="${extra}"` : ""}><span class="anum-d" style="${d}">${esc(mark[1])}</span></span>`;
+  }
   const f = fontOf(l.font);
   const sc = scriptOf(w);
   let css = extra;
