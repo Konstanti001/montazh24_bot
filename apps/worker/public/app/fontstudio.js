@@ -867,16 +867,8 @@ export async function openFontStudio(opts = {}) {
     const W = FORMATS[V.fmt][0], need = ((q(ANIM_EL[V.layer]).offsetWidth / V.scale / 2) * 1.03 + 8) / W;
     const lo = Math.max(0.1, Math.min(pv.x, need)), hi = Math.min(0.9, Math.max(pv.x, 1 - need));
     const room = roomOf(V.layer), box = lineBox(room.x, room.w, W);
-    // A side of the plate itself is taken: the room first closes around the text (the text stays where it is,
-    // whatever its alignment), then that side is pulled like a margin.
-    if (handle === "sideL" || handle === "sideR") {
-      const k = V.scale, a = q(ANIM_EL[V.layer]), sel = selEl();
-      const tl = (box.left * k + sel.offsetLeft + a.offsetLeft) / k / W, tw = a.offsetWidth / k / W;
-      const w = clamp(tw, 0.2, 1), c = clamp(tl + tw / 2, w / 2, 1 - w / 2);
-      box.left = (c - w / 2) * W;
-      box.width = w * W;
-      handle = handle === "sideL" ? "edgeL" : "edgeR";
-    }
+    // The plate is the room of the lines, so its side is the margin itself.
+    if (handle === "sideL" || handle === "sideR") handle = handle === "sideL" ? "edgeL" : "edgeR";
     G = { lo, hi, lw0: box.width / W, L: box.left / W, R: (box.left + box.width) / W, handle, x: pv.x, y: pv.y, size: view().sizePx, fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
     if (p.length === 2) {
       G.d = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) || 1;
@@ -885,6 +877,21 @@ export async function openFontStudio(opts = {}) {
       G.d = Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) || 1;
       G.a = Math.atan2(p[0].y - G.c.y, p[0].x - G.c.x);
     }
+  }
+  /**
+   * While a layer is moved or its side is pulled: both margins are shaded over the whole height of the frame, and
+   * the line at the top says what is held: the length of the line and the margins, the font, the anchor point
+   * (the middle of the room across the frame, the bottom of the text: what the video turns the text around).
+   */
+  function roomTip(hot) {
+    const [W, H] = FORMATS[V.fmt], room = roomOf(V.layer), box = lineBox(room.x, room.w, W), pv = posView(), v = view();
+    const L = box.left / W, R = (box.left + box.width) / W;
+    tip(`Длина строки: ${Math.round(box.width)} px · поля ${Math.round(box.left)} и ${Math.round(W - box.left - box.width)}\n${fontOf(v.font).label} ${Math.round(v.sizePx)} px · точка привязки x ${Math.round(pv.x * W)}, y ${Math.round(pv.y * H)}`);
+    q("mzL").style.width = `${L * 100}%`;
+    q("mzR").style.width = `${(1 - R) * 100}%`;
+    q("mzL").classList.add("on");
+    q("mzR").classList.add("on");
+    if (hot) q(hot).classList.add("hot");
   }
   function moveGesture() {
     if (!G) return;
@@ -904,13 +911,7 @@ export async function openFontStudio(opts = {}) {
       const o = own();
       o.positionX = r3(clamp((L + R) / 2, 0.1, 0.9));
       o.lineW = r3(clamp(R - L, 0.2, 1));
-      tip(`Длина строки: ${Math.round((R - L) * W)} px · поля ${Math.round(L * W)} и ${Math.round((1 - R) * W)}`);
-      // the margins are shaded over the whole height of the frame while a side is held
-      q("mzL").style.width = `${L * 100}%`;
-      q("mzR").style.width = `${(1 - R) * 100}%`;
-      q("mzL").classList.add("on");
-      q("mzR").classList.add("on");
-      q(G.handle === "edgeL" ? "mzL" : "mzR").classList.add("hot");
+      roomTip(G.handle === "edgeL" ? "mzL" : "mzR");
     } else if (G.handle === "size") {
       setSize(G.size * (Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) / G.d));
       tip(handleLabel("size", f, view().sizePx));
@@ -939,6 +940,7 @@ export async function openFontStudio(opts = {}) {
       o.positionX = r3(x);
       o.positionY = r3(y);
       if (o.positionX !== G.x || o.lineW !== undefined) o.lineW = r3(clamp(Math.min(G.lw0, 2 * x, 2 * (1 - x)), 0.2, 1));
+      roomTip();
     }
     G.moved = true;
     draw();

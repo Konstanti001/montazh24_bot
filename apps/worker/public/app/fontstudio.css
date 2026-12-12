@@ -91,8 +91,9 @@
 .fs-rail svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* a layer of text; the chosen one lies on a glass plate with round handles */
-.fs-sel { display: inline-block; position: relative; transform-origin: 50% 50%; pointer-events: auto; cursor: pointer;
-  padding: 8px 14px; margin: -8px -14px; border-radius: 16px; border: 1px solid transparent; transition: background-color .16s, border-color .16s, box-shadow .16s; }
+/* the plate is the whole room of the lines (between the side margins), as in the reference: it shows the margins */
+.fs-sel { display: block; position: relative; transform-origin: 50% 50%; pointer-events: auto; cursor: pointer;
+  padding: 8px 0; margin: -8px 0; border-radius: 16px; border: 1px solid transparent; transition: background-color .16s, border-color .16s, box-shadow .16s; }
 .fs-sel.act { cursor: grab; border-color: rgba(255,255,255,.34);
   background: linear-gradient(145deg, rgba(255,255,255,.2), rgba(255,255,255,.05) 55%, rgba(255,255,255,.1));
   -webkit-backdrop-filter: blur(7px) saturate(1.25); backdrop-filter: blur(7px) saturate(1.25);
@@ -187,7 +188,7 @@
 .fs-mz.hot { border-color: #38bdf8; box-shadow: 0 0 14px rgba(56,189,248,.55); }
 .fs-rail .fs-sfbtn svg { width: 22px; height: 22px; }
 .fs-rail .fs-sfbtn.on { color: #17140b !important; background: linear-gradient(180deg, #f7cf5c, #e5a017) !important; border-color: transparent !important; box-shadow: 0 0 18px rgba(239,189,60,.5), 0 4px 14px rgba(0,0,0,.35); }
-.fs-hint { position: absolute; z-index: 3; left: 8px; right: 8px; top: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; font-size: 11.5px; font-weight: 700; color: #fff; background: rgba(0,0,0,.5); border-radius: 10px; padding: 5px 8px; pointer-events: none; transition: opacity .3s; }
+.fs-hint { position: absolute; z-index: 3; left: 8px; right: 8px; top: 32px; white-space: pre-line; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; text-align: center; font-size: 11.5px; font-weight: 700; color: #fff; background: rgba(0,0,0,.5); border-radius: 10px; padding: 5px 8px; pointer-events: none; transition: opacity .3s; }
 .fs-hint.gone { opacity: 0; }
 
 /* entrance animations, the same idea as the render */
