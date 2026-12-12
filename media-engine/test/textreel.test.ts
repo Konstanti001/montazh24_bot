@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseBrandbook, parseTextReelSpec, TAFSIR_GAP_SEC } from "@montazher/shared";
 import { parseRate, probe } from "../src/ffmpeg.ts";
-import { autoShotSec, beatDurations, buildMp3, buildSource, joinTafsir, lastDurations, naturalDurations, tafsirSentenceStarts, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
+import { autoMotion, autoShotSec, glowFilter, gradeFilter, lookChain, overlapFor, beatDurations, buildMp3, buildSource, joinTafsir, lastDurations, naturalDurations, tafsirSentenceStarts, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -20,7 +20,37 @@ test("shot plan fills the voice exactly, transitions included", () => {
 });
 
 test("photo filters only hold numbers and fixed names", () => {
-  for (const m of ["zoomin", "zoomout", "pan", "flyin", "fall", "none"]) assert.match(photoFilter(m, 1080, 1920, 4, 3), /\[v\]$/);
+  for (const m of ["zoomin", "zoomout", "pan", "panwide", "flyin", "fall", "none"]) assert.match(photoFilter(m, 1080, 1920, 4, 3), /\[v\]$/);
+  // Smooth camera: the picture is enlarged once (3×), not scaled again for every frame.
+  assert.match(photoFilter("zoomin", 1080, 1920, 4, 0), /trim=end_frame=1,scale=3240:5760.*loop=loop=-1/);
+  assert.match(photoFilter("panwide", 1080, 1920, 4, 0), /crop=w=3240:h=5760:x='\(iw-ow\)\*min\(t\/4\.000,1\)'/);
+});
+
+test("«Авто»: wide photos pan, the others zoom in and out in turn", () => {
+  assert.equal(autoMotion(1920, 1080, 1080, 1920, 0), "panwide");
+  assert.equal(autoMotion(1080, 1350, 1080, 1920, 0), "zoomin");
+  assert.equal(autoMotion(1080, 1350, 1080, 1920, 1), "zoomout");
+  assert.equal(autoMotion(0, 0, 1080, 1920, 2), "zoomin");
+  // A square frame: a 16:9 photo is only 1.78 times wider, still a pan; a 4:3 one is not.
+  assert.equal(autoMotion(1600, 900, 1080, 1080, 0), "panwide");
+  assert.equal(autoMotion(1200, 900, 1080, 1080, 0), "zoomin");
+});
+
+test("«Вид кадра»: grade by strength, vignette, grain; nothing when all off", () => {
+  assert.equal(lookChain({ vignette: 0, grain: false }, "a", "b"), null);
+  const edges = lookChain({ vignette: 40, grain: true }, "vraw", "vout")!;
+  assert.match(edges, /^\[vraw\]vignette=angle=0\.450,noise=c0s=5:c0f=t\+u,format=yuv420p\[vout\]$/);
+  assert.equal(gradeFilter("none", 60), null);
+  assert.equal(gradeFilter("cinema", 0), null);
+  assert.match(gradeFilter("cinema", 50)!, /^eq=contrast=1\.06:saturation=0\.925,colorbalance=rs=-0\.04:/);
+  assert.equal(gradeFilter("bw", 100), "hue=s=0,eq=contrast=1.15");
+  // A photo is graded once, before it is enlarged and starts moving.
+  assert.match(photoFilter("zoomin", 1080, 1920, 4, 0, "hue=s=0"), /^\[0:v\]trim=end_frame=1,hue=s=0,scale=/);
+  assert.equal(overlapFor("cut"), 0);
+  assert.equal(overlapFor("fade"), 0.8);
+  assert.equal(overlapFor("fadeblack"), 1);
+  assert.equal(glowFilter("fade", [1], 0.8), null);
+  assert.match(glowFilter("flash", [2.5, 7], 0.6)!, /^eq=eval=frame:brightness='0\.42\*\(max\(0,1-abs\(t-2\.500\)/);
 });
 
 test("text is voiced piece by piece and turned into a video and an MP3", { skip: !hasFfmpeg, timeout: 300_000 }, async () => {

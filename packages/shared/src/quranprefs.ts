@@ -2,7 +2,7 @@ import { z } from "zod";
 import { COLOR_LOOKS } from "./brandbook.ts";
 import { MAX_TAFSIR_CHARS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
-import { SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES } from "./textreel.ts";
+import { PHOTO_MOTIONS, PICTURE_GRADES, SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES } from "./textreel.ts";
 
 const keys = <T extends Record<string, unknown>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
 /** A field that is wrong (an old reciter, a broken value) is dropped on its own, the rest is kept. */
@@ -39,6 +39,13 @@ export const QuranPrefsSchema = z.object({
   noPeople: opt(z.boolean()),
   shuffle: opt(z.boolean()),
   transition: opt(z.enum(keys(SHOT_TRANSITIONS))),
+  /** «Вид кадра» (Mi 2026-12-12): preset id on the page, then its parts, which «Ещё настройки» can change. */
+  bgLook: opt(z.enum(["cinema", "clean", "warm", "night", "bw"])),
+  grade: opt(z.enum(keys(PICTURE_GRADES))),
+  gradeAmt: opt(z.number().int().min(0).max(100)),
+  vignette: opt(z.number().int().min(0).max(100)),
+  grain: opt(z.boolean()),
+  motion: opt(z.enum(keys(PHOTO_MOTIONS))),
   slowmo: opt(z.enum(keys(SLOW_MOTIONS))),
   fit: opt(z.enum(keys(SHOT_FITS))),
   autoShot: opt(z.boolean()),

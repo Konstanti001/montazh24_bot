@@ -199,6 +199,17 @@ export function sfxFilters(events: { t: number; kind: "whoosh" | "pop" }[]): str
   return g;
 }
 
+/**
+ * Video bitrate cap for the final file: up to 12 Mbit/s (YouTube asks about 8 for 1080p), less for long reels so the
+ * file stays under ~46 MB (Telegram takes 50 MB from a bot), never under 2.5 Mbit/s.
+ */
+export function rateCap(durSec: number): string[] {
+  const fit = (46 * 8) / Math.max(1, durSec) - 0.2;
+  const mbit = Math.max(2.5, Math.min(12, fit));
+  const m = mbit.toFixed(1);
+  return ["-maxrate", `${m}M`, "-bufsize", `${(mbit * 2).toFixed(1)}M`];
+}
+
 /** Colour grades: fixed filter chains with numbers only. */
 export const COLOR_FILTERS: Record<Brandbook["look"]["color"], string | null> = {
   none: null,
@@ -541,11 +552,13 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     "-filter_complex_script", graphPath,
     "-map", "[vout]", "-map", "[aout]",
     "-t", outDur.toFixed(3),
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-maxrate", "6M", "-bufsize", "12M",
-    "-pix_fmt", "yuv420p", "-r", String(FPS), "-profile:v", "high", "-level:v", "4.1", "-g", String(FPS * 2),
+    // Gentler compression (Mi 2026-12-12): every platform compresses again, and a thin file shows steps and blocks
+    // in dark skies after that. The peak is capped so the reel still fits Telegram's 50 MB for bots.
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", ...rateCap(outDur),
+    "-pix_fmt", "yuv420p", "-r", String(FPS), "-profile:v", "high", "-level:v", "4.1", "-g", String(FPS),
     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
     // Always stereo AAC-LC: iPhone files can carry 4-channel or odd layouts that some players play silently.
-    "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+    "-c:a", "aac", "-profile:a", "aac_low", "-b:a", "192k", "-ar", "48000", "-ac", "2",
     "-movflags", "+faststart",
     input.outputPath,
   );

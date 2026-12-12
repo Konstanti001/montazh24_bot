@@ -133,6 +133,17 @@
             </div></div>
           </div>
           <p id="noStock" class="muted hidden">Без своих кадров фон будет тёмным.</p>
+          <!-- «Вид кадра» (Mi 2026-12-12): один выбор ставит цвет, виньетку, зерно, движение камеры и переход. -->
+          <div class="qbglook">
+            <b class="qbglook-t">Вид кадра</b>
+            <div id="bgLooks" class="formats looks">
+              <button type="button" data-l="cinema"><i></i><b>Кино</b></button>
+              <button type="button" data-l="clean"><i></i><b>Чисто</b></button>
+              <button type="button" data-l="warm"><i></i><b>Тёплый</b></button>
+              <button type="button" data-l="night"><i></i><b>Ночь</b></button>
+              <button type="button" data-l="bw"><i></i><b>Ч/Б</b></button>
+            </div>
+          </div>
           <label class="q"><span class="qt"><b>Ещё настройки</b></span><input id="fineOn" type="checkbox" class="switch" /></label>
           <div class="reveal" data-for="fineOn"><div>
             <!-- Второстепенное (минимализм в духе iOS, просьба Mi 2026-12-11): люди в кадре и источник стоков здесь. -->
@@ -140,8 +151,15 @@
             <label id="stockSourceBox" class="hidden">Источник
               <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
             </label>
+            <label id="gradeBox">Сила цвета: <b id="gradeAmtV">60</b>%
+              <input id="gradeAmt" type="range" min="0" max="100" step="5" value="60" />
+            </label>
+            <label>Виньетка (затемнение краёв): <b id="vignetteV">40</b>%
+              <input id="vignette" type="range" min="0" max="100" step="5" value="40" />
+            </label>
+            <label class="q sm"><span class="qt"><b>Зерно плёнки</b></span><input id="grain" type="checkbox" class="switch" checked /></label>
             <div class="row2">
-              <label>Цвет <select id="color"><option value="none">Как есть</option><option value="warm">Тёплый</option><option value="cool">Холодный</option><option value="cinema" selected>Кино</option><option value="bw">Чёрно-белый</option><option value="vintage">Винтаж</option></select></label>
+              <label>Движение камеры <select id="motion"></select></label>
               <label>Переходы <select id="transition"></select></label>
             </div>
             <label>Длина кадров <select id="fit"></select></label>
