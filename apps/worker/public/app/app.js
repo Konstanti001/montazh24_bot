@@ -236,7 +236,7 @@ async function poll(jobId) {
     else if (j.status === "uploading") acc.show(4);
     else if (j.status === "done") acc.show(0, true);
     if (j.status === "done") {
-      state.doneJob = jobId; bindSaveButtons(api, () => state.doneJob, j.file); $("saveRow").classList.remove("hidden");
+      state.doneJob = jobId; bindSaveButtons(api, () => state.doneJob, j.file, j.buildSec); $("saveRow").classList.remove("hidden");
       $("status").textContent = "🎉 Готово! Ролик также отправлен вам в чат с ботом.";
       return;
     }
