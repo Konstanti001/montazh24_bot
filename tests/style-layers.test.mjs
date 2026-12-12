@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   TF_KEYS, TF_NEUTRAL, TF_RANGE, TRANSFORM_PRESETS, OUTLINE_PRESETS,
-  anchorOf, anchorPlace, applyLookToLayer, dragHandle, hasTransform, lineBox, presetAnim, skewAxis, snapAngle, transformIdOf, transformOf,
+  anchorOf, anchorPlace, pullRoom, applyLookToLayer, dragHandle, hasTransform, lineBox, presetAnim, skewAxis, snapAngle, transformIdOf, transformOf,
 } from "../apps/worker/public/app/stylelayers.js";
 import { TextStyleSchema, TextFxSchema, lookStyle, lineBox as sharedBox } from "../packages/shared/src/index.ts";
 
@@ -151,4 +151,18 @@ test("nine places of the frame: column = alignment and pinned side, row = height
     assert.equal(box.width, 648); // the room keeps its width in every place
   }
   assert.equal(anchorOf("center", 0.5, 0.6, 0.72, 0.08), 0);
+});
+
+test("pulling a side of the line: the anchor point stays put", () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+  // centre: both sides move alike, whichever side is held
+  let r = pullRoom("center", 0.2, 0.8, 0.1, "R"); near(r.L, 0.1); near(r.R, 0.9);
+  r = pullRoom(undefined, 0.2, 0.8, 0.1, "L"); near(r.L, 0.3); near(r.R, 0.7);
+  r = pullRoom("center", 0.2, 0.8, 0.5, "R"); near(r.L, 0); near(r.R, 1);
+  r = pullRoom("center", 0.3, 0.9, 0.5, "R"); near((r.L + r.R) / 2, 0.6); near(r.R, 1); // an off-centre room stops at the frame
+  // left: only the right side moves; right: only the left side
+  r = pullRoom("left", 0.05, 0.6, 0.2, "R"); near(r.L, 0.05); near(r.R, 0.8);
+  r = pullRoom("left", 0.05, 0.6, -0.1, "L"); near(r.L, 0.05); near(r.R, 0.7);
+  r = pullRoom("right", 0.4, 0.95, -0.2, "L"); near(r.L, 0.2); near(r.R, 0.95);
+  r = pullRoom("right", 0.4, 0.95, -0.9, "R"); near(r.R, 0.95); near(r.L, 0.75); // never shorter than a fifth of the frame
 });
