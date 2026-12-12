@@ -143,10 +143,16 @@ function line(cls, text) {
   w.append(el("div", cls, text));
   return w;
 }
+/** The ayah's number in a round frame after its last part, as in the reel (shown while «Номер аята» is on). */
+function numMark(key) {
+  const n = String(key).split(":")[1] ?? "";
+  return el("span", "anum", n.replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d))));
+}
 let drawnSplit = null;
 function drawAyahs() {
   const ar = $("subsOn").checked, tr = $("trOn").checked;
   const box = $("ayahs");
+  box.classList.toggle("no-num", !$("numOn").checked);
   box.classList.toggle("no-ar", !ar);
   box.classList.toggle("no-tr", !tr);
   const split = $("show").value !== "ayah" ? $("show").value : false;
@@ -163,12 +169,16 @@ function drawAyahs() {
       if (split && cut && cut.ar.length > 1) {
         cut.ar.forEach((p, i) => {
           const row = el("div", "qpart");
-          row.append(el("span", "pn", String(i + 1)), line("ar", p));
+          const ln = line("ar", p);
+          if (i === cut.ar.length - 1) ln.firstChild.append(" ", numMark(a.key));
+          row.append(el("span", "pn", String(i + 1)), ln);
           if (cut.tr[i]) row.append(line("tr", cut.tr[i]));
           card.append(row);
         });
       } else {
-        card.append(line("ar", a.ar));
+        const ln = line("ar", a.ar);
+        ln.firstChild.append(" ", numMark(a.key));
+        card.append(ln);
         if (a.tr) card.append(line("tr", a.tr));
       }
       list.append(card);
@@ -1239,7 +1249,7 @@ async function init() {
   if (kept) fresh.then((c) => takeFresh(c, kept, s >= 1 && s <= 114)).catch((e) => toast(e.message));
   $("basmala").onchange = changed;
   $("translation").onchange = () => { refreshAyahs(true); summary(); };
-  for (const id of ["trOn", "subsOn"]) $(id).addEventListener("change", () => refreshAyahs(false));
+  for (const id of ["trOn", "subsOn", "numOn"]) $(id).addEventListener("change", () => refreshAyahs(false));
   for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn", "slowmo", "fit", "trText", "numOn", "labelOn"]) $(id).addEventListener("change", summary);
   $("readOn").addEventListener("change", syncOpts);
   $("titleText").addEventListener("input", summary);

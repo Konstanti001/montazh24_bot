@@ -85,6 +85,33 @@ export function cameraFx(fx: TextFx): TextFx {
   return { ...fx, turn: y.deg, tilt: x.deg, scaleX: r1(fx.scaleX * y.k), scaleY: r1(fx.scaleY * x.k) };
 }
 
+/**
+ * A vertical slant (`skewY`, ASS \fay) drawn as a turn plus a horizontal slant and a stretch: the same picture.
+ * libass shears \fay glyph by glyph along the line in its own order, and in Arabic the letters of one word fell
+ * apart (Mi 2026-12-12: «بِ» of «بِسْمِ» dropped a whole line, the digit left the ayah's medallion).
+ * [[1, a], [k, 1]] = R(θ) · [[√(1+k²), c(a+k)], [0, c(1−ka)]] with tan θ = k, c = cos θ.
+ */
+export function shearFx(fx: TextFx): TextFx {
+  if (!fx.skewY) return fx;
+  const deg = (r: number) => (r * 180) / Math.PI;
+  const a = -Math.tan((fx.slant * Math.PI) / 180), k = Math.tan((fx.skewY * Math.PI) / 180);
+  const n = Math.hypot(1, k);
+  return { ...fx, skewY: 0, slant: -deg(Math.atan((a + k) / (1 - k * a))), scaleX: r1(fx.scaleX * n), scaleY: r1((fx.scaleY * (1 - k * a)) / n),
+    rotate: fx.rotate + deg(Math.atan(k)) };
+}
+
+/**
+ * libass slants (\fax) around the top of the line box, the editor around the middle of the text, so a slanted
+ * line stood ~2% of the frame aside (Mi: «у меня по центру, а здесь съезжает вправо»). The middle of the text is
+ * about 0.53 of the font size under that top (from the fonts' ascent and descent), plus half a line per extra line.
+ * Returns how far to move the line across (px, + = right) to put it back.
+ */
+export function slantShift(l: { font: string; sizePx: number; fx: TextFx }, lines = 1): number {
+  if (!l.fx.slant) return 0;
+  const f = fontSize(l.font, l.sizePx) * (l.fx.scaleY / 100);
+  return Math.round(Math.tan((l.fx.slant * Math.PI) / 180) * f * (0.53 + (Math.max(1, lines) - 1) * 0.5));
+}
+
 /** ASS size for a font: sizes look alike whatever the font. */
 function fontSize(font: string, sizePx: number): number {
   return Math.round(sizePx * fontInfo(font).k);
@@ -214,7 +241,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   // Across the frame: the text is centred between the side margins, so uneven margins move its middle.
   const { cx, ml, mr } = lineBox(s.positionX, s.lineW, W);
   const active = assColor(s.activeWordColor);
-  let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: cameraFx(s.fx) };
+  let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: shearFx(cameraFx(s.fx)) };
   const t = s.translation;
   const toAr = translation?.to === "ar";
   let tr: Layer = {
@@ -224,20 +251,20 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     outlineColor: t.outlineColor || s.outlineColor,
     outlinePx: t.outlinePx >= 0 ? t.outlinePx : Math.max(2, Math.round(s.outlinePx * 0.7)),
     shadow: t.shadow ?? s.shadow,
-    fx: cameraFx(t.fx),
+    fx: shearFx(cameraFx(t.fx)),
   };
   // The title and the label take the look of one of the layers (in a Quran reel made from a non-Arabic style: the second).
   const head_ = s.headLook === "translation" ? tr : main;
   // The title is a layer of its own: what the style leaves to "auto" follows that layer.
   const headRaw = s.headLook === "translation" ? { uppercase: t.uppercase, fx: t.fx } : { uppercase: s.uppercase, fx: s.fx };
   const tt = titleLook(s.title, { ...head_, ...headRaw });
-  const title: Layer = { font: tt.font, sizePx: tt.sizePx, color: tt.color, outlineColor: tt.outlineColor, outlinePx: tt.outlinePx, shadow: s.title.shadow ?? s.shadow, fx: cameraFx(tt.fx) };
+  const title: Layer = { font: tt.font, sizePx: tt.sizePx, color: tt.color, outlineColor: tt.outlineColor, outlinePx: tt.outlinePx, shadow: s.title.shadow ?? s.shadow, fx: shearFx(cameraFx(tt.fx)) };
   const titleMv = Math.round((1 - s.title.positionY) * H);
   const { cx: titleCx, ml: titleMl, mr: titleMr } = lineBox(s.title.positionX, s.title.lineW, W);
   const titleOrg = { x: titleCx, y: H - titleMv - title.sizePx * 0.5 };
   const titleText = (text: string) => (tt.uppercase ? text.toUpperCase() : text).split(/\s+/);
   // The surah and ayah name at the top: small, straight.
-  const label: Layer = { ...head_, sizePx: Math.max(28, Math.round(head_.sizePx * 0.55)), fx: { ...head_.fx, rotate: 0, tilt: 0 } };
+  const label: Layer = { ...head_, sizePx: Math.max(28, Math.round(head_.sizePx * 0.55)), fx: { ...cameraFx(s.headLook === "translation" ? t.fx : s.fx), rotate: 0, tilt: 0, skewY: 0 } };
   // Where the translation goes: under the main line (the main line moves up to make room), over it,
   // or at a place of its own in the frame.
   let place = t.place;
@@ -295,6 +322,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const trCx = place === "free" ? ownBox.cx : cx;
   const trMl = place === "free" ? ownBox.ml : ml, trMr = place === "free" ? ownBox.mr : mr;
 
+  const subShift = slantShift(main, mainLines), trShift = slantShift(tr, trLines), titleShift = slantShift(title);
   const head = [
     "[Script Info]",
     "ScriptType: v4.00+",
@@ -307,9 +335,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     // Encoding -1 = libass picks the text direction itself. With a fixed encoding, a colour tag on the
     // active word splits an Arabic line into runs that libass lays out in the wrong order.
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    styleLine("Sub", main, assAlign(s.align), subMarginV, active, ml, mr),
-    styleLine("Tr", tr, assAlign(t.align), trMarginV, active, trMl, trMr),
-    styleLine("Title", title, assAlign(s.title.align), titleMv, active, titleMl, titleMr),
+    styleLine("Sub", main, assAlign(s.align), subMarginV, active, Math.max(0, ml + subShift), Math.max(0, mr - subShift)),
+    styleLine("Tr", tr, assAlign(t.align), trMarginV, active, Math.max(0, trMl + trShift), Math.max(0, trMr - trShift)),
+    styleLine("Title", title, assAlign(s.title.align), titleMv, active, Math.max(0, titleMl + titleShift), Math.max(0, titleMr - titleShift)),
     styleLine("Label", label, 8, Math.round(H * 0.05), active),
     "",
     "[Events]",
