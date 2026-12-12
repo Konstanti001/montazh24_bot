@@ -6,7 +6,7 @@ import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
 import { admin } from "./admin.ts";
 import { validateInitData } from "../lib/initData.ts";
 import { createJob, QuotaError, SourceGoneError, sendResultCopy, stockKeys } from "../lib/jobs.ts";
-import { jobFileName } from "../lib/download.ts";
+import { jobFileInfo, jobFileName } from "../lib/download.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
 import { deleteTrack, finishUpload as finishMusicUpload, listMusic, MusicError, startUpload as startMusicUpload, useTrack } from "../lib/music.ts";
 import { deleteProject, getProject, listProjects, ProjectError, renameProject } from "../lib/projects.ts";
@@ -347,7 +347,7 @@ api.get("/jobs/:id/download", async (c) => {
   const job = await getJob(c.env, c.req.param("id"));
   if (!job || job.user_id !== c.get("user").id || job.status !== "done" || !job.output_key) return c.json({ error: "not_found" }, 404);
   const fileName = await jobFileName(c.env, job);
-  return c.json({ url: await presign(c.env, job.output_key, "GET", 3600, { download: fileName }), fileName });
+  return c.json({ url: await presign(c.env, job.output_key, "GET", 3600, { download: fileName }), fileName, file: await jobFileInfo(c.env, job) });
 });
 
 /** «Отправить в чат»: the bot sends the finished file again, to save it from the chat into the gallery. */
@@ -376,5 +376,5 @@ api.get("/jobs/:id", async (c) => {
   const project = await c.env.DB.prepare(`SELECT source_key FROM projects WHERE id = ?`).bind(job.project_id).first<{ source_key: string }>();
   const sourceUrl = project && (await c.env.BUCKET.head(project.source_key)) ? await presign(c.env, project.source_key, "GET", 24 * 3600) : null;
   return c.json({ id: job.id, status: job.status, error: job.status === "error" ? "render_failed" : null, durationSec: job.duration_sec, downloadUrl, sourceUrl,
-    brandbook: JSON.parse(job.brandbook) });
+    file: await jobFileInfo(c.env, job), brandbook: JSON.parse(job.brandbook) });
 });

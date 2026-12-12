@@ -5,7 +5,7 @@ import { PALETTES, dubName, openPrefSheet, paletteName, prefSheetOpen, stockName
 import { logoSettingsOpen, logoSummary, openLogoSettings } from "./logosettings.js";
 import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "./subsettings.js";
 import { patchKept, recall, remember, same } from "./quick.js";
-import { bindSaveButtons, saveJobFile, sendJobToChat } from "./save.js";
+import { bindSaveButtons, canShareVideo, saveJobFile, saveToGallery, sendJobToChat } from "./save.js";
 import { initTelegramWindow } from "./tgwindow.js";
 import { LOGO_EFFECTS, pickLogoEffect, shuffleLogoFonts } from "./logofonts.js";
 const KEPT = "video-page";
@@ -235,7 +235,7 @@ async function poll(jobId) {
     else if (j.status === "uploading") acc.show(4);
     else if (j.status === "done") acc.show(0, true);
     if (j.status === "done") {
-      state.doneJob = jobId; $("saveRow").classList.remove("hidden");
+      state.doneJob = jobId; bindSaveButtons(api, () => state.doneJob, j.file); $("saveRow").classList.remove("hidden");
       $("status").textContent = "🎉 Готово! Ролик также отправлен вам в чат с ботом.";
       return;
     }
@@ -954,7 +954,14 @@ function renderProject() {
   const last = p.versions[0];
   if (done) {
     // The newest finished version: saved on the phone, or sent again to the chat (from there into the gallery).
-    acts.append(btn("⬇️ Скачать на телефон", "primary", () => saveJobFile(api, done.jobId)));
+    // On a phone that can share files, «В галерею» (straight into «Фото») comes first; «Скачать» puts it into «Файлы».
+    const isVideo = !done.mp3;
+    if (isVideo && canShareVideo()) {
+      const gal = btn("📲 Сохранить в галерею", "primary", () => saveToGallery(api, done.jobId, gal));
+      acts.append(gal);
+    }
+    const mb = done.outputBytes ? ` · ${fmtBytes(done.outputBytes)}` : "";
+    acts.append(btn(isVideo && canShareVideo() ? `⬇️ Скачать в «Файлы»${mb}` : `⬇️ Скачать на телефон${mb}`, isVideo && canShareVideo() ? "secondary" : "primary", () => saveJobFile(api, done.jobId)));
     const send = btn("📩 Прислать в чат с ботом", "secondary", () => sendJobToChat(api, done.jobId, send));
     acts.append(send);
   }

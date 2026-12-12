@@ -22,3 +22,15 @@ test("download link: attachment with an ASCII fallback and the real name in UTF-
   const plain = new URL(await presign(env, "users/1/outputs/j.mp4", "GET"));
   assert.equal(plain.searchParams.get("response-content-disposition"), null);
 });
+
+test("file info: size, frame, 30 fps for a video; none for an unfinished job", async () => {
+  const { jobFileInfo } = await import("../src/lib/download.ts");
+  const { getPreset } = await import("@montazher/shared");
+  const env = { BUCKET: { head: async () => ({ size: 777 }) } } as never;
+  const job = { status: "done", output_key: "users/1/outputs/j.mp4", output_bytes: null, duration_sec: 41, brandbook: JSON.stringify(getPreset("minimal")!.brandbook) } as never;
+  const f = await jobFileInfo(env, job);
+  assert.equal(f?.bytes, 777); assert.equal(f?.fps, 30); assert.equal(f?.ext, "mp4"); assert.ok(f?.width && f?.height);
+  assert.equal(await jobFileInfo(env, { ...(job as object), status: "rendering" } as never), null);
+  const mp3 = await jobFileInfo(env, { ...(job as object), output_key: "users/1/outputs/j.mp3", output_bytes: 5 } as never);
+  assert.deepEqual([mp3?.bytes, mp3?.fps, mp3?.width], [5, null, null]);
+});

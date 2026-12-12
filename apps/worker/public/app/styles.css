@@ -23,6 +23,13 @@ header { display: flex; justify-content: space-between; align-items: baseline; }
 h1 { font-size: 20px; margin: 0 0 8px; }
 h2 { font-size: 16px; margin: 20px 0 10px; }
 .muted { color: var(--hint); font-size: 13px; }
+.vwrap { position: relative; }
+.vwrap > video { display: block; }
+/* Covers the player's own «full screen» arrows in the top-left corner and opens full screen itself. */
+.vwrap > .vbadge { position: absolute; top: 18px; left: 8px; z-index: 2; width: auto; margin: 0; padding: 5px 9px; border-radius: 9px;
+  background: rgba(0,0,0,.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #fff; font-size: 11px; font-weight: 600;
+  letter-spacing: .01em; font-variant-numeric: tabular-nums; line-height: 1.25; text-align: left; }
+.fileinfo { color: var(--hint); font-size: 13px; text-align: center; margin-top: 10px; font-variant-numeric: tabular-nums; }
 .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .card { background: var(--card); border: 2px solid transparent; border-radius: 12px; padding: 10px; cursor: pointer; text-align: left; color: var(--text); font: inherit; }
 .card.selected { border-color: var(--accent); }

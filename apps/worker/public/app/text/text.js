@@ -358,7 +358,7 @@ function poll(jobId) {
       else if (j.status === "done") acc.show(0, true);
       if (j.status === "done" || j.status === "error") {
         clearInterval(S.polling); $("go").disabled = false; acc.end(j.status === "done");
-        if (j.status === "done" && j.downloadUrl) { S.doneJob = jobId; showResult(j.downloadUrl, S.output); }
+        if (j.status === "done" && j.downloadUrl) { S.doneJob = jobId; S.doneFile = j.file; showResult(j.downloadUrl, S.output); }
       }
     } catch {}
   };
@@ -370,8 +370,7 @@ function showResult(url, output) {
   $("resVideo").classList.toggle("hidden", isMp3);
   $("resAudio").classList.toggle("hidden", !isMp3);
   (isMp3 ? $("resAudio") : $("resVideo")).src = url;
-  $("download").textContent = isMp3 ? "⬇️ Скачать MP3 на телефон" : "⬇️ Скачать на телефон";
-  bindSaveButtons(api, () => S.doneJob);
+  bindSaveButtons(api, () => S.doneJob, S.doneFile);
 }
 
 /** Fill the page with the settings of an earlier job, to change and build again. */
