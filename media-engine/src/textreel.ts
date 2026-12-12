@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
-  QURAN_TAFSIRS, QURAN_TRANSLATIONS, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
+  QURAN_TAFSIRS, QURAN_TRANSLATIONS, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText,
 } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
@@ -25,11 +25,12 @@ function keysFromEnv(): TtsKeys {
     elevenlabs: process.env.ELEVENLABS_API_KEY,
     gemini: process.env.GEMINI_API_KEY,
     geminiModel: process.env.GEMINI_TTS_MODEL,
+    google: process.env.GOOGLE_TTS_API_KEY,
   };
 }
 
 /** Own voices are ElevenLabs clones: their id in the spec is ours, the Worker gives the ElevenLabs voice_id. */
-function resolveVoice(v: VoiceRef, own: Record<string, string>): { provider: "openai" | "elevenlabs" | "gemini"; id: string } {
+function resolveVoice(v: VoiceRef, own: Record<string, string>): { provider: ApiTtsProvider; id: string } {
   if (v.provider !== "own") return { provider: v.provider, id: v.id };
   const id = own[v.id];
   if (!id) throw new Error("Свой голос не найден или ещё не готов");

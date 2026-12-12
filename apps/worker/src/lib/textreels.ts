@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  GEMINI_VOICES, LANG_NAMES, OPENAI_VOICES, STANDARD_VOICE, STANDARD_VOICE_NAME, STOCK_THEMES, parseVoicePrefs, resolveStockSource, stockHost, type TextReelMedia, type TextReelSpec, type VoiceInfo, type VoicePrefs,
+  GEMINI_VOICES, GOOGLE_VOICES, LANG_NAMES, OPENAI_VOICES, STANDARD_VOICE, STANDARD_VOICE_NAME, STOCK_THEMES, parseVoicePrefs, resolveStockSource, stockHost, type TextReelMedia, type TextReelSpec, type VoiceInfo, type VoicePrefs,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { isAdmin } from "./db.ts";
@@ -13,7 +13,7 @@ export function textReelsEnabled(env: Env, userId: number): boolean {
   return env.TEXT_REELS === "all" || isAdmin(env, userId);
 }
 
-export const ttsKeys = (env: Env) => ({ openai: env.OPENAI_API_KEY, elevenlabs: env.ELEVENLABS_API_KEY, gemini: env.GEMINI_API_KEY, geminiModel: env.GEMINI_TTS_MODEL });
+export const ttsKeys = (env: Env) => ({ openai: env.OPENAI_API_KEY, elevenlabs: env.ELEVENLABS_API_KEY, gemini: env.GEMINI_API_KEY, geminiModel: env.GEMINI_TTS_MODEL, google: env.GOOGLE_TTS_API_KEY });
 
 // ---------- voices ----------
 
@@ -66,8 +66,8 @@ export async function voiceCatalog(env: Env, userId: number) {
     env.DB.prepare(`SELECT * FROM voices WHERE user_id = ? AND status != 'deleted' ORDER BY created_at DESC`).bind(userId).all<OwnVoiceRow>(),
   ]);
   return {
-    providers: { openai: Boolean(env.OPENAI_API_KEY), elevenlabs: Boolean(env.ELEVENLABS_API_KEY), gemini: Boolean(env.GEMINI_API_KEY) },
-    voices: [...(env.OPENAI_API_KEY ? OPENAI_VOICES : []), ...(env.GEMINI_API_KEY ? GEMINI_VOICES : []), ...eleven],
+    providers: { openai: Boolean(env.OPENAI_API_KEY), elevenlabs: Boolean(env.ELEVENLABS_API_KEY), gemini: Boolean(env.GEMINI_API_KEY), google: Boolean(env.GOOGLE_TTS_API_KEY) },
+    voices: [...(env.OPENAI_API_KEY ? OPENAI_VOICES : []), ...(env.GEMINI_API_KEY ? GEMINI_VOICES : []), ...(env.GOOGLE_TTS_API_KEY ? GOOGLE_VOICES : []), ...eleven],
     own: (own.results ?? []).map((v) => ({ id: v.id, name: v.name, kind: v.kind, status: v.status, error: v.error, sampleSec: Math.round(v.sample_sec), samples: v.samples })),
   };
 }

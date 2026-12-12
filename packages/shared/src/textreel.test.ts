@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateSeconds, findAudioData, parseTextReelSpec, parseVoicePrefs, splitSentences, spreadWords, textPieces, ttsErrorText, ttsPiece, wordsFromAlignment } from "./textreel.ts";
+import { estimateSeconds, findAudioData, GOOGLE_VOICES, googleVoiceName, parseTextReelSpec, parseVoicePrefs, splitSentences, spreadWords, textPieces, ttsErrorText, ttsPiece, wordsFromAlignment } from "./textreel.ts";
 
 test("sentences are split and long ones cut at commas", () => {
   assert.deepEqual(splitSentences("Первое. Второе! Третье?\nЧетвёртое"), ["Первое.", "Второе!", "Третье?", "Четвёртое"]);
@@ -69,6 +69,30 @@ test("Gemini: when the first way fails, the second way is used and raw PCM becom
     assert.equal(new TextDecoder().decode(out.audio.slice(0, 4)), "RIFF");
     assert.equal(out.audio.length, 444);
   } finally { globalThis.fetch = real; }
+});
+
+test("Google Chirp 3 HD: language from the text, speed passed on, MP3 decoded", async () => {
+  assert.deepEqual(googleVoiceName("Charon", "Во имя Аллаха", false), { languageCode: "ru-RU", name: "ru-RU-Chirp3-HD-Charon" });
+  assert.equal(googleVoiceName("Charon", "بسم الله", false).languageCode, "ar-XA");
+  assert.equal(googleVoiceName("Kore", "In the name", false).languageCode, "en-US");
+  assert.equal(GOOGLE_VOICES.length, 30);
+  assert.ok(GOOGLE_VOICES.every((v) => v.provider === "google" && !v.paid));
+  const real = globalThis.fetch;
+  let sent: { url: string; key: string | null; body: { voice: { name: string }; audioConfig: { speakingRate: number } } } | undefined;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    sent = { url: String(url), key: new Headers(init.headers).get("x-goog-api-key"), body: JSON.parse(String(init.body)) };
+    return new Response(JSON.stringify({ audioContent: btoa("ID3abc") }));
+  }) as typeof fetch;
+  try {
+    const out = await ttsPiece("google", "Charon", "Привет", { style: "calm", speed: 1.3, elevenModel: "eleven_multilingual_v2", arabic: false, keys: { google: "g" } });
+    assert.equal(sent!.url, "https://texttospeech.googleapis.com/v1/text:synthesize");
+    assert.equal(sent!.key, "g");
+    assert.equal(sent!.body.voice.name, "ru-RU-Chirp3-HD-Charon");
+    assert.equal(sent!.body.audioConfig.speakingRate, 1.3);
+    assert.equal(out.format, "mp3");
+    assert.equal(new TextDecoder().decode(out.audio), "ID3abc");
+  } finally { globalThis.fetch = real; }
+  await assert.rejects(ttsPiece("google", "Charon", "x", { style: "calm", speed: 1, elevenModel: "eleven_multilingual_v2", arabic: false, keys: {} }), /GOOGLE_TTS_API_KEY/);
 });
 
 test("a timeout is explained in Russian with the service name", () => {

@@ -54,6 +54,7 @@ jobs:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_TTS_MODEL: ${{ secrets.GEMINI_TTS_MODEL }}
+          GOOGLE_TTS_API_KEY: ${{ secrets.GOOGLE_TTS_API_KEY }}
           TEXT_REELS: ${{ secrets.TEXT_REELS }}
           QURAN_REELS: ${{ secrets.QURAN_REELS }}
           QF_CLIENT_ID: ${{ secrets.QF_CLIENT_ID }}

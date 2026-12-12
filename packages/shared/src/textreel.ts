@@ -9,8 +9,10 @@ import { QuranPartSchema } from "./quran.ts";
  * Everything here is a closed list or a clamped number, so nothing typed by a user reaches FFmpeg as a command.
  */
 
-export const TTS_PROVIDERS = ["openai", "elevenlabs", "gemini", "own"] as const;
+export const TTS_PROVIDERS = ["openai", "elevenlabs", "gemini", "google", "own"] as const;
 export type TtsProvider = (typeof TTS_PROVIDERS)[number];
+/** A service that voices the text itself (own voices are ElevenLabs clones). */
+export type ApiTtsProvider = Exclude<TtsProvider, "own">;
 
 /** How the text is read. Each provider gets its own way of saying it (prompt, settings or style line). */
 export const READING_STYLES = {
@@ -75,6 +77,19 @@ export const GEMINI_VOICES: VoiceInfo[] = [
   ["Alnilam", "male", "твёрдый"], ["Schedar", "male", "ровный"], ["Achird", "male", "дружелюбный"],
   ["Zubenelgenubi", "male", "простой"], ["Sadachbia", "male", "живой"], ["Sadaltager", "male", "знающий"],
 ].map(([id, gender, note]) => ({ provider: "gemini", id: id!, name: id!, gender: gender as VoiceInfo["gender"], note, paid: false }));
+
+/**
+ * Google Cloud Text-to-Speech, Chirp 3 HD (выбор Mi 2026-12-12: бесплатный диктор). The same 30 voices as Gemini,
+ * each speaks Russian, Arabic and English; the first 1 million characters a month are free, then $30 per million.
+ * The id is the bare voice name; the language part of Google's name is chosen by the text (see googleVoiceName).
+ */
+export const GOOGLE_VOICES: VoiceInfo[] = GEMINI_VOICES.map((v) => ({ ...v, provider: "google", note: v.note ? `${v.note}, бесплатно` : "бесплатно" }));
+
+/** Google's full voice name and language for a piece of text: Arabic, Russian (any Cyrillic) or English. */
+export function googleVoiceName(id: string, text: string, arabic: boolean): { languageCode: string; name: string } {
+  const languageCode = arabic || /[\u0600-\u06FF]/.test(text) ? "ar-XA" : /[\u0400-\u04FF]/.test(text) ? "ru-RU" : "en-US";
+  return { languageCode, name: `${languageCode}-Chirp3-HD-${id}` };
+}
 
 export const VoiceRefSchema = z.object({
   provider: z.enum(TTS_PROVIDERS),
@@ -403,7 +418,7 @@ const round3 = (x: number) => Math.round(x * 1000) / 1000;
 
 // ---------- provider calls (used by the Worker for previews and by the container) ----------
 
-export interface TtsKeys { openai?: string; elevenlabs?: string; gemini?: string; geminiModel?: string }
+export interface TtsKeys { openai?: string; elevenlabs?: string; gemini?: string; geminiModel?: string; google?: string }
 
 export interface TtsOut {
   audio: Uint8Array;
@@ -415,7 +430,7 @@ export interface TtsOut {
 
 /** Voice one piece of text. `voiceId` is the provider's own id (own voices are ElevenLabs ids by now). */
 export async function ttsPiece(
-  provider: Exclude<TtsProvider, "own">,
+  provider: ApiTtsProvider,
   voiceId: string,
   text: string,
   o: { style: ReadingStyle; speed: number; elevenModel: ElevenModel; arabic: boolean; keys: TtsKeys; signal?: AbortSignal },
@@ -449,6 +464,26 @@ export async function ttsPiece(
     const j = (await res.json()) as { audio_base64?: string; alignment?: TtsOut["alignment"] | null };
     if (!j.audio_base64) throw new Error("ElevenLabs: no audio");
     return { audio: b64(j.audio_base64), format: "mp3", alignment: j.alignment ?? undefined };
+  }
+  if (provider === "google") {
+    if (!o.keys.google) throw new Error("GOOGLE_TTS_API_KEY is not set");
+    // Chirp 3 HD takes no reading-style prompt: the style comes from the voice itself, the speed from speakingRate.
+    // One request holds at most 5000 bytes; Cyrillic and Arabic letters are 2 bytes each.
+    const voice = googleVoiceName(voiceId, text, o.arabic);
+    const res = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
+      method: "POST",
+      headers: { "x-goog-api-key": o.keys.google, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        input: { text: text.slice(0, 2400) },
+        voice,
+        audioConfig: { audioEncoding: "MP3", sampleRateHertz: 44100, speakingRate: Math.min(2, Math.max(0.5, o.speed)) },
+      }),
+      signal: o.signal,
+    });
+    if (!res.ok) throw new Error(`Google TTS ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const j = (await res.json()) as { audioContent?: string };
+    if (!j.audioContent) throw new Error("Google TTS: no audio");
+    return { audio: b64(j.audioContent), format: "mp3" };
   }
   if (!o.keys.gemini) throw new Error("GEMINI_API_KEY is not set");
   const model = o.keys.geminiModel || "gemini-3.8-flash-tts";
@@ -536,7 +571,7 @@ function findAudio(x: unknown, depth = 0): { data: string; mime: string } | null
 
 /** A readable reason when a voice call fails: which service, and «no answer» instead of an English abort message. */
 export function ttsErrorText(provider: string, e: unknown): string {
-  const name = provider === "openai" ? "OpenAI" : provider === "elevenlabs" ? "ElevenLabs" : provider === "gemini" ? "Gemini" : provider;
+  const name = provider === "openai" ? "OpenAI" : provider === "elevenlabs" ? "ElevenLabs" : provider === "gemini" ? "Gemini" : provider === "google" ? "Google" : provider;
   const err = e as { name?: string; message?: string } | undefined;
   if (err?.name === "TimeoutError" || err?.name === "AbortError" || /aborted due to timeout/i.test(String(err?.message)))
     return `Голос ${name} не ответил вовремя. Попробуйте ещё раз или выберите голос другого сервиса`;

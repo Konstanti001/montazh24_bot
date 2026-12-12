@@ -5,7 +5,7 @@ import { pushBack } from "./backstack.js";
 
 const tg = window.Telegram?.WebApp;
 
-export const PROV = { openai: "OpenAI", elevenlabs: "ElevenLabs", gemini: "Gemini", own: "Мой голос" };
+export const PROV = { openai: "OpenAI", elevenlabs: "ElevenLabs", gemini: "Gemini", google: "Google", own: "Мой голос" };
 const GENDER = { male: "муж.", female: "жен.", neutral: "нейтр." };
 const LANGS = [["ru", "Русский"], ["ar", "Арабский"], ["en", "Английский"]];
 export const DEFAULT_PREFS = { voice: null, arabicVoice: null, style: "calm", speed: 1, pauseSec: 0.35, elevenModel: "eleven_multilingual_v2", previewText: "" };
