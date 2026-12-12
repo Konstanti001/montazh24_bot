@@ -179,7 +179,7 @@ const HTML = `
       ${toggle("L.uppercase", "ЗАГЛАВНЫЕ")}
       <div class="fs-row"><span class="fs-lbl">Выравнивание</span><div class="fs-seg" data-fs="alignSeg"><button type="button" data-al="left">⇤ Слева</button><button type="button" data-al="center">По центру</button><button type="button" data-al="right">Справа ⇥</button></div></div>
       <label class="fs-sl"><span>Ширина строки<b data-fs="lineWVal"></b></span><input type="range" data-fs="lineW" min="20" max="100" step="1" /></label>
-      <p class="fs-note">Длину строки можно менять и в кадре: потяните за точку на боку рамки выбранного текста. Текст переносится внутри полей слева и справа.</p>
+      <p class="fs-note">Длину строки можно менять и в кадре: потяните за маленький шарик на правом боку рамки выбранного текста. Текст переносится внутри полей слева и справа.</p>
       </div>
       <div data-look="outline" class="hidden">
         <div class="fs-lbl">Цвет обводки</div>${swatches("L.outlineColor")}
