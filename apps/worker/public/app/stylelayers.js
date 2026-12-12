@@ -64,10 +64,11 @@ export function anchorOf(align, x, w, y, h) {
  * A side of the room of the lines is pulled by `d` (a part of the frame; a pull outwards makes the line longer).
  * The anchor point stays where it is (the owner's rule): with the text in the centre the room grows and shrinks to
  * both sides alike, with the text at the left only the right side moves, at the right only the left side.
- * `L`, `R` the sides of the room before the pull, `side` which one is held ("L" or "R"). Returns the new sides.
+ * `L`, `R` the sides of the room before the pull, `side` which one is held ("L" or "R"), `min` the shortest line
+ * allowed (the longest word must fit). Returns the new sides.
  */
-export function pullRoom(align, L, R, d, side) {
-  const grow = side === "L" ? -d : d, min = 0.2, cl = (v, a, b) => Math.max(a, Math.min(b, v));
+export function pullRoom(align, L, R, d, side, min = 0.2) {
+  const grow = side === "L" ? -d : d, cl = (v, a, b) => Math.max(a, Math.min(b, v));
   if (align === "left") return { L, R: cl(R + grow, Math.min(1, L + min), 1) };
   if (align === "right") return { L: cl(L - grow, 0, Math.max(0, R - min)), R };
   const c = (L + R) / 2, half = cl((R - L) / 2 + grow, min / 2, Math.min(c, 1 - c));

@@ -412,6 +412,29 @@ export async function openFontStudio(opts = {}) {
     if (id === "tr" && t.place === "free") return { x: t.positionX, w: t.lineW };
     return { x: st.positionX ?? 0.5, w: st.lineW };
   };
+  /** The shortest line the chosen layer may have, as a part of the frame: its longest word has to fit. */
+  const minLine = () => {
+    const el = q(ANIM_EL[V.layer]), keep = el.style.width;
+    el.style.width = "min-content";
+    const w = el.offsetWidth;
+    el.style.width = keep;
+    return clamp((w / V.scale) * 1.02 / FORMATS[V.fmt][0] + 0.01, 0.2, 1);
+  };
+  /** Which row of the 3×3 places the chosen layer stands in, and where its top and middle are (parts of the frame). */
+  const rowNow = () => {
+    const pv = posView(), b = blockOf(), an = anchorOf(raw().align, pv.x, b.w, pv.y, b.h);
+    return { row: an >= 7 ? "top" : an >= 4 ? "mid" : "bot", top0: pv.y - b.h, mid0: pv.y - b.h / 2 };
+  };
+  /**
+   * After the height of the block changed: a block put at the top keeps its top, one in the middle its middle
+   * (the anchor point stays), any other grows upwards from its bottom as before; none leaves the frame at the top.
+   */
+  function holdRow(row, top0, mid0) {
+    const o = own(), h = blockOf().h, lo = isTitle() ? 0.05 : 0.1;
+    let y = row === "top" ? top0 + h : row === "mid" ? mid0 + h / 2 : o.positionY;
+    y = r3(clamp(Math.max(y, h + 0.01), lo, 0.95));
+    if (y !== o.positionY) { o.positionY = y; draw(); }
+  }
   /** Where the chosen layer keeps its place. */
   const own = () => (isTitle() ? s().title : isTr() ? trFree() : s());
   /** The chosen layer is no longer its ready look. */
@@ -688,7 +711,7 @@ export async function openFontStudio(opts = {}) {
     return { w: lineBox(room.x, room.w, W).width / W, h: line.offsetHeight / (H * V.scale) };
   };
   all("[data-an]").forEach((b) => (b.onclick = () => {
-    const { w, h } = blockOf(), p = anchorPlace(Number(b.dataset.an), w, h), o = own(), a = raw();
+    const { w, h } = blockOf(), p = anchorPlace(Number(b.dataset.an), Math.max(w, minLine()), h), o = own(), a = raw();
     if (p.align === "center") delete a.align; else a.align = p.align;
     o.positionX = p.x; o.lineW = p.lineW; o.positionY = p.y;
     haptic();
@@ -781,6 +804,8 @@ export async function openFontStudio(opts = {}) {
       el.style.left = `${box.left * k}px`;
       el.style.width = `${box.width * k}px`;
       el.style.textAlign = align || "center";
+      // a word longer than the room sticks out away from the side the text is pinned to, never past that side
+      sel.style.justifyContent = align || "center";
       sel.style.transformOrigin = `${(box.width * k) / 2 - sel.offsetLeft}px 50%`;
     };
     span("main", q("mainLine"), q("sel"), st.align);
@@ -919,7 +944,7 @@ export async function openFontStudio(opts = {}) {
     const room = roomOf(V.layer), box = lineBox(room.x, room.w, W);
     // The plate is the room of the lines, so its side is the margin itself.
     if (handle === "sideL" || handle === "sideR") handle = handle === "sideL" ? "edgeL" : "edgeR";
-    G = { lo, hi, lw0: box.width / W, L: box.left / W, R: (box.left + box.width) / W, handle, x: pv.x, y: pv.y, size: view().sizePx, fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
+    G = { ...rowNow(), minW: handle === "edgeL" || handle === "edgeR" ? minLine() : 0.2, lo, hi, lw0: box.width / W, L: box.left / W, R: (box.left + box.width) / W, handle, x: pv.x, y: pv.y, size: view().sizePx, fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
     if (p.length === 2) {
       G.d = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) || 1;
       G.a = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x);
@@ -957,9 +982,9 @@ export async function openFontStudio(opts = {}) {
       // A side is pulled: the line gets longer or shorter and the anchor point stays (centre: both sides move).
       if (!G.moved && Math.abs(dx) < 4) return;
       const d = dx / r.width, W = FORMATS[V.fmt][0];
-      const o = own(), { L, R } = pullRoom(raw().align, G.L, G.R, d, G.handle === "edgeL" ? "L" : "R");
+      const o = own(), { L, R } = pullRoom(raw().align, G.L, G.R, d, G.handle === "edgeL" ? "L" : "R", G.minW);
       o.positionX = r3(clamp((L + R) / 2, 0.1, 0.9));
-      o.lineW = r3(clamp(R - L, 0.2, 1));
+      o.lineW = Math.ceil(clamp(R - L, 0.2, 1) * 1000) / 1000;
       roomTip();
     } else if (G.handle === "size") {
       setSize(G.size * (Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) / G.d), G);
@@ -993,6 +1018,8 @@ export async function openFontStudio(opts = {}) {
     }
     G.moved = true;
     draw();
+    // The line got longer, shorter or its letters changed size: the block may have another number of lines now.
+    if (G.handle === "edgeL" || G.handle === "edgeR" || G.handle === "size" || p.length >= 2) holdRow(G.row, G.top0, G.mid0);
   }
   stage.addEventListener("pointerdown", (e) => {
     if (e.target.closest("[data-fs=modes]")) return;
@@ -1599,11 +1626,14 @@ export async function openFontStudio(opts = {}) {
   }));
   // (two sliders of the same thing: in «Текст» and under the 3×3 grid; the side the text is pinned to stays put)
   for (const name of ["lineW", "anLen"]) q(name).oninput = () => {
-    const o = own(), w = Number(q(name).value) / 100, al = raw().align || "center";
+    const o = own(), w = Math.max(Number(q(name).value) / 100, minLine()), al = raw().align || "center";
     const box = lineBox(o.positionX ?? 0.5, o.lineW, 1000), L = box.left / 1000, R = (box.left + box.width) / 1000;
     o.lineW = w;
     const x = al === "left" ? L + w / 2 : al === "right" ? R - w / 2 : o.positionX ?? 0.5;
+    const at = rowNow();
     o.positionX = r3(clamp(x, Math.max(0.1, w / 2), Math.min(0.9, 1 - w / 2)));
+    draw();
+    holdRow(at.row, at.top0, at.mid0);
     changed({ refill: true, look: false });
   };
   q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); setShapeAnim({}); haptic("medium"); changed({ refill: true, look: false }); };
