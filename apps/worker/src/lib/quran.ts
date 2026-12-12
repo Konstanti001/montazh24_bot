@@ -207,9 +207,15 @@ let qfToken: { token: string; until: number; id: string } | null = null;
 export const qfConfigured = (env: Env) => Boolean(env.QF_CLIENT_ID && env.QF_CLIENT_SECRET);
 
 /** An access token (client credentials, kept for its hour minus a margin). */
+let qfTokenAsk: Promise<string> | null = null;
 export async function qfAccessToken(env: Env, f: Fetcher = fetch): Promise<string> {
   if (!qfConfigured(env)) throw new QuranError("qf_not_configured", 409);
   if (qfToken && qfToken.id === env.QF_CLIENT_ID && qfToken.until > Date.now()) return qfToken.token;
+  // Many parallel requests share one token request (each would otherwise ask the token server by itself).
+  if (!qfTokenAsk) qfTokenAsk = qfNewToken(env, f).finally(() => { qfTokenAsk = null; });
+  return qfTokenAsk;
+}
+async function qfNewToken(env: Env, f: Fetcher): Promise<string> {
   // New apps get granular scopes; older keys have the single "content" scope.
   // A key pasted with a space or a line break would not match.
   const id = env.QF_CLIENT_ID!.trim(), secret = env.QF_CLIENT_SECRET!.trim();
@@ -279,7 +285,7 @@ export async function qfGet<T>(env: Env, path: string, f: Fetcher = fetch, store
     if (hit) return { status: 200, body: hit, cached: true };
   }
   const token = await qfAccessToken(env, f);
-  const res = await f(`${QF_API}${path}`, { headers: { "x-auth-token": token, "x-client-id": env.QF_CLIENT_ID!.trim(), "User-Agent": QF_UA, Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+  const res = await f(`${QF_API}${path}`, { headers: { "x-auth-token": token, "x-client-id": env.QF_CLIENT_ID!.trim(), "User-Agent": QF_UA, Accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) {
     if (res.status === 401) qfToken = null;
     return { status: res.status, body: null, cached: false };
@@ -305,12 +311,26 @@ export function qfSegCount(files: QfAudioFile[] | undefined): number {
   return n;
 }
 
+/** Runs jobs at most `n` at a time (a Worker keeps only 6 connections open at once) and stops starting new ones after `until`. */
+async function pool<T>(items: T[], n: number, until: number, job: (x: T) => Promise<void>): Promise<number> {
+  let next = 0, skipped = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) {
+      const x = items[next++]!;
+      if (Date.now() > until) { skipped++; continue; }
+      await job(x).catch(() => undefined);
+    }
+  }));
+  return skipped;
+}
+
 /**
  * Admin check before the word highlight: which Quran.Foundation reciters give word timings,
  * and whether there is a Russian word-by-word translation. Every answer goes into the shared base.
  */
 export async function qfWordsCheck(env: Env, f: Fetcher = fetch, store?: Store): Promise<{ ok: boolean; lines: string[] }> {
   const lines: string[] = [];
+  const until = Date.now() + 40_000;
   try {
     // Word-by-word translation: Russian first, then English to compare.
     for (const lang of ["ru", "en"]) {
@@ -326,28 +346,30 @@ export async function qfWordsCheck(env: Env, f: Fetcher = fetch, store?: Store):
     const recs = rl.body?.recitations ?? [];
     lines.push(`Чтецы по аятам: ${recs.length || `HTTP ${rl.status}`}`);
     const withSeg: string[] = [], without: string[] = [];
-    await Promise.all(recs.slice(0, 40).map(async (r) => {
+    const skip1 = await pool(recs.slice(0, 40), 6, until, async (r) => {
       const name = `${r.id} ${r.translated_name?.name || r.reciter_name || ""}${r.style ? ` (${r.style})` : ""}`;
       const a = await qfGet<{ audio_files?: QfAudioFile[] }>(env, `/recitations/${r.id}/by_ayah/1:2?fields=segments`, f, store).catch(() => ({ status: 0, body: null }));
       const n = qfSegCount(a.body?.audio_files);
       (n ? withSeg : without).push(n ? `${name}: ${n}` : `${name}${a.status !== 200 ? ` HTTP ${a.status}` : ""}`);
-    }));
+    });
     lines.push(`  со временем слов: ${withSeg.length ? withSeg.sort((x, y) => parseInt(x) - parseInt(y)).join("; ") : "нет"}`);
     if (without.length) lines.push(`  без: ${without.sort((x, y) => parseInt(x) - parseInt(y)).join("; ")}`);
+    if (skip1) lines.push(`  не успел проверить: ${skip1} (нажмите ещё раз, проверенное уже сохранено)`);
     // Reciters by surah: the whole surah file with per-ayah word timings.
     const cl = await qfGet<{ reciters?: { id: number; name?: string; style?: { name?: string } | string; translated_name?: { name?: string } }[] }>(env, "/resources/chapter_reciters?language=ru", f, store);
     const crs = cl.body?.reciters ?? [];
     lines.push(`Чтецы по сурам: ${crs.length || `HTTP ${cl.status}`}`);
     const cWith: string[] = [];
     let cWithout = 0;
-    await Promise.all(crs.slice(0, 60).map(async (r) => {
+    const skip2 = await pool(crs.slice(0, 60), 6, until, async (r) => {
       const style = typeof r.style === "string" ? r.style : r.style?.name;
       const name = `${r.id} ${r.translated_name?.name || r.name || ""}${style ? ` (${style})` : ""}`;
       const a = await qfGet<{ audio_file?: QfAudioFile }>(env, `/chapter_recitations/${r.id}/1?segments=true`, f, store).catch(() => ({ status: 0, body: null }));
       const n = qfSegCount(a.body?.audio_file ? [a.body.audio_file] : []);
       if (n) cWith.push(`${name}: ${n}`); else cWithout++;
-    }));
+    });
     lines.push(`  со временем слов: ${cWith.length ? cWith.sort((x, y) => parseInt(x) - parseInt(y)).join("; ") : "нет"}${cWithout ? `; без: ${cWithout}` : ""}`);
+    if (skip2) lines.push(`  не успел проверить: ${skip2} (нажмите ещё раз, проверенное уже сохранено)`);
     return { ok: withSeg.length + cWith.length > 0, lines };
   } catch (e) {
     lines.push(String((e as Error).message ?? e).slice(0, 200));
