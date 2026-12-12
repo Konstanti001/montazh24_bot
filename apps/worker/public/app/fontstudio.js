@@ -841,7 +841,13 @@ export async function openFontStudio(opts = {}) {
   }
   function startGesture(handle) {
     const p = [...ptrs.values()], pv = posView();
-    G = { handle, x: pv.x, y: pv.y, size: view().sizePx, fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
+    // The example stops playing while the text is held: a line that had faded out comes back and stays in sight.
+    for (const id of Object.keys(ANIM_EL)) { clearTimeout(outTimers[id]); q(ANIM_EL[id]).className = "fs-anim"; }
+    // A dragged plate keeps its shape (the owner's rule): the text may go sideways only as far as its lines fit
+    // as they are. Further than that the video would have to break the lines anew.
+    const need = q(ANIM_EL[V.layer]).offsetWidth / V.scale / 2 + 2, W = FORMATS[V.fmt][0];
+    const lo = need > 160 ? Math.min(pv.x, (need + 80) / W) : 0.1, hi = need > 160 ? Math.max(pv.x, 1 - (need + 80) / W) : 0.9;
+    G = { lo, hi, handle, x: pv.x, y: pv.y, size: view().sizePx, fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
     if (p.length === 2) {
       G.d = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) || 1;
       G.a = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x);
@@ -875,7 +881,7 @@ export async function openFontStudio(opts = {}) {
       // A tap only chooses the layer: the text moves once the finger has really moved.
       if (!G.moved && Math.hypot(dx, dy) < 5) return;
       G.moved = true;
-      let x = clamp(G.x + dx / r.width, 0.1, 0.9);
+      let x = clamp(G.x + dx / r.width, Math.max(0.1, G.lo), Math.min(0.9, G.hi));
       let y = clamp(G.y + dy / r.height, isTitle() ? 0.05 : 0.1, 0.95);
       const sv = Math.abs(x - 0.5) < 0.025;
       if (sv) x = 0.5;
