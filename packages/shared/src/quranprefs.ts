@@ -56,6 +56,8 @@ export const QuranPrefsSchema = z.object({
   trText: opt(z.boolean()),
   /** The ayah's number «۝٤» after the ayah. */
   numOn: opt(z.boolean()),
+  /** «Подсветка слова»: the word being read is coloured (reciters with Quran.Foundation word times). */
+  hlOn: opt(z.boolean()),
   /** The surah and ayah name over the whole reel. */
   labelOn: opt(z.boolean()),
 });

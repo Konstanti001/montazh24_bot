@@ -90,6 +90,55 @@ export const EVERYAYAH_FOLDERS: Record<string, string> = {
 };
 export type QuranReciter = keyof typeof QURAN_RECITERS;
 
+/**
+ * Our reciters that Quran.Foundation gives with the time of every word (recitation id there, by ayah).
+ * Checked by the admin button «Проверить чтецов и пословный перевод» on 2026-12-12 (12 reciters by ayah).
+ * With «Подсветка слова» the reel takes these reciters' files from Quran.Foundation, so the times fit the sound.
+ */
+export const QF_WORD_RECITERS: Partial<Record<QuranReciter, number>> = {
+  "ea.basitmujawwad": 1,
+  "ar.abdulsamad": 2,
+  "ar.abdurrahmaansudais": 3,
+  "ar.shaatree": 4,
+  "ar.hanirifai": 5,
+  "ar.husary": 6,
+  "ar.alafasy": 7,
+  "ea.minshawymujawwad": 8,
+  "ea.minshawy": 9,
+  "ar.saoodshuraym": 10,
+};
+
+/**
+ * Word times of one ayah from Quran.Foundation segments, ms from the start of its file: one [start, end] per word
+ * of `words` (the ayah's words, pause signs kept with the word before). Segments come as [word, start, end] or
+ * [word0, word1, start, end] (word numbers from 1); the last two numbers are always the time. Null when they
+ * don't fit the words (another text edition): then the ayah is shown without the highlight.
+ */
+export function qfWordTimes(segs: unknown, words: number): [number, number][] | null {
+  if (!Array.isArray(segs) || !words) return null;
+  const rows = segs.filter((x): x is number[] => Array.isArray(x) && x.length >= 3 && x.every((n) => typeof n === "number" && Number.isFinite(n)));
+  if (!rows.length) return null;
+  const at = new Map<number, [number, number]>();
+  for (const r of rows) {
+    const idx = r.length >= 4 ? r[r.length - 3]! : r[0]!;
+    const s = r[r.length - 2]!, e = r[r.length - 1]!;
+    if (e < s) continue;
+    const prev = at.get(idx);
+    at.set(idx, prev ? [Math.min(prev[0], s), Math.max(prev[1], e)] : [s, e]);
+  }
+  // Numbers from 1 (or from 0 in some answers): one for each word.
+  const keys = [...at.keys()].sort((a, b) => a - b);
+  const base = keys[0] === 0 ? 0 : 1;
+  const out: [number, number][] = [];
+  for (let w = 0; w < words; w++) {
+    const t = at.get(w + base);
+    if (!t) return null;
+    out.push(t);
+  }
+  for (let w = 1; w < out.length; w++) if (out[w]![0] < out[w - 1]![0]) return null;
+  return keys.length === words || keys.length === words + 1 ? out : null;
+}
+
 /** Translations (alquran.cloud editions). "none" = only the Arabic text. */
 export const QURAN_TRANSLATIONS = {
   none: { title: "Без перевода", lang: "" },
@@ -184,6 +233,8 @@ export const QuranPartSchema = z.object({
   trText: z.boolean().default(true),
   /** The ayah's number in a round mark «۝٤» after its last part (Mi 2026-12-12, as in a mushaf). */
   num: z.boolean().default(false),
+  /** «Подсветка слова» (Mi 2026-12-12): the word the reciter reads now is coloured and a bit larger (QF word times). */
+  hl: z.boolean().default(false),
   /** The surah and ayah name over the whole reel: ayah, translation and tafsir. */
   label: z.boolean().default(false),
   /** «Заголовок»: one text over the whole reel (the page puts the first chosen ayah there; the user may rewrite it). */
@@ -586,6 +637,12 @@ export function quranTimeline(
     num?: boolean;
     /** Split ayahs (finite `maxWords`): «по предложениям» or «в одну строку» (default). */
     mode?: SplitMode;
+    /**
+     * Word highlight: each ayah's word times, ms from the start of its recitation, one [start, end] per word of
+     * `arabicWords(ar)` (null: that ayah without the highlight). The ayah then goes word by word, each part of it
+     * starting a new on-screen group (`brk`), and the parts change exactly between words.
+     */
+    wordTimes?: ([number, number][] | null)[];
   } = {},
 ): { words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[] } {
   const words: Word[] = [];
@@ -606,19 +663,41 @@ export function quranTimeline(
     const s0 = t + 0.05;
     // The parts follow the recitation only (not the translation read after it), with their borders at the reciter's real pauses.
     const arDur = Math.min(dur, Math.max(0.3, o.arDurs?.[i] ?? dur));
-    const cuts = partBorders(chunks, Math.max(0.2, arDur - 0.1), o.pauses?.[i] ?? []);
     // When the translation is read after the ayah, the ayah leaves the screen as the reciter stops (Mi 2026-12-11:
     // it must not freeze while the narrator reads); otherwise the last part stays to the end of the ayah's block.
     const trAfter = o.trGap !== undefined && arDur < dur - 0.05;
-    chunks.forEach((c, k) => {
-      const start = s0 + (k ? cuts[k - 1]! : 0);
-      const end = k < chunks.length - 1 ? s0 + cuts[k]! : trAfter ? s0 + arDur - 0.05 : t + dur - 0.05;
-      words.push({ w: c, start: round3(start), end: round3(Math.max(start + 0.1, end)) });
-    });
+    const lastEnd = trAfter ? s0 + arDur - 0.05 : t + dur - 0.05;
+    // Word highlight: the chunks word by word, in the reciter's own time.
+    const wt = o.wordTimes?.[i];
+    const per = split.ar.map((c) => arabicWords(c));
+    const firsts: number[] = [];
+    if (wt && per.reduce((x, p) => x + p.length, 0) === wt.length && wt.length) {
+      let j = 0;
+      per.forEach((ws, k) => {
+        firsts.push(words.length);
+        ws.forEach((w, m) => {
+          const at = j === 0 ? s0 : t + wt[j]![0] / 1000;
+          const isLast = j === wt.length - 1;
+          const end = isLast ? lastEnd : t + wt[j + 1]![0] / 1000;
+          const text = isLast && chunks[k] !== split.ar[k] ? `${w}${chunks[k]!.slice(split.ar[k]!.length)}` : w;
+          words.push({ w: text, start: round3(at), end: round3(Math.max(at + 0.05, end)), ...(m === 0 ? { brk: true } : {}) });
+          j++;
+        });
+      });
+    } else {
+      const cuts = partBorders(chunks, Math.max(0.2, arDur - 0.1), o.pauses?.[i] ?? []);
+      chunks.forEach((c, k) => {
+        const start = s0 + (k ? cuts[k - 1]! : 0);
+        const end = k < chunks.length - 1 ? s0 + cuts[k]! : lastEnd;
+        firsts.push(words.length);
+        words.push({ w: c, start: round3(start), end: round3(Math.max(start + 0.1, end)), ...(o.wordTimes ? { brk: true } : {}) });
+      });
+    }
+    const lastOf = (k: number) => (k < firsts.length - 1 ? firsts[k + 1]! - 1 : words.length - 1);
     const tr = a.tr.trim();
     if (o.subs !== false) {
       if (split.tr.length === chunks.length && chunks.length > 1) {
-        split.tr.forEach((t, k) => { if (t) phrases.push({ i0: i0 + k, i1: i0 + k, text: t }); });
+        split.tr.forEach((t, k) => { if (t) phrases.push({ i0: firsts[k]!, i1: lastOf(k), text: t }); });
       } else if (tr && words.length > i0) phrases.push({ i0, i1: words.length - 1, text: tr });
     }
     // While the narrator reads the translation: only its text, as the second line; an empty first-line word carries the time.

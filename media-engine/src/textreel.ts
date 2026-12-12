@@ -607,7 +607,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       if (readsTr && !tafsir) await cb({ status: "voicing" });
       const r = await reciteAyahs(dir, spec.quran, LEAD_SEC, readsTr ? translationVoicer(dir, spec, job.ownVoices ?? {}, keysFromEnv(),
         // After each sentence the narrator reads pieces of the translation, not whole ayahs: the per-ayah cache does not fit.
-        spec.quran.read === "both" && spec.quran.trWhen === "part" ? [] : job.trCache) : undefined, job.ayahAudio);
+        spec.quran.read === "both" && spec.quran.trWhen === "part" ? [] : job.trCache) : undefined, job.ayahAudio, job.ayahWords);
       await cb({ status: "rendering" });
       const tr = QURAN_TRANSLATIONS[spec.quran.translation].lang;
       // The ayah translation shows only when the style has its line on; the tafsir text has its own switch.

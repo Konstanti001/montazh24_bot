@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
-  EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, previewTimeline, bareArabic,
+  EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, previewTimeline, bareArabic,
   SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
@@ -140,7 +140,8 @@ quran.get("/config", async (c) => {
     prefs: parseQuranPrefs(project.state.prefs),
     project: await projectOut(c.env, user.id, project),
     surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
-    reciters: Object.entries(QURAN_RECITERS).map(([id, title]) => ({ id, title, ...(EVERYAYAH_FOLDERS[id] ? { folder: EVERYAYAH_FOLDERS[id] } : {}) })),
+    // `hl`: the reciter's words have times at Quran.Foundation («Подсветка слова» is offered for him).
+    reciters: Object.entries(QURAN_RECITERS).map(([id, title]) => ({ id, title, ...(EVERYAYAH_FOLDERS[id] ? { folder: EVERYAYAH_FOLDERS[id] } : {}), ...(QF_WORD_RECITERS[id as QuranReciter] && qfConfigured(c.env) ? { hl: true } : {}) })),
     translations: Object.entries(QURAN_TRANSLATIONS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
     tafsirs: Object.entries(QURAN_TAFSIRS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
     themes: Object.entries(STOCK_THEMES).map(([id, t]) => ({ id, title: t.title })),
@@ -540,7 +541,7 @@ quran.post("/render", async (c) => {
     ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
-    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; num?: boolean; positionY?: number };
+    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; num?: boolean; hl?: boolean; positionY?: number };
     read?: unknown; trWhen?: unknown; narrator?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
   }>().catch(() => ({} as never));
@@ -596,13 +597,14 @@ quran.post("/render", async (c) => {
       quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" || body.show === "lines" ? body.show : "ayah", read,
         trWhen: body.trWhen === "end" || body.trWhen === "part" ? body.trWhen : "ayah",
         subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true, num: body.subtitles?.num === true,
+        hl: body.subtitles?.hl === true && QF_WORD_RECITERS[reciter as QuranReciter] !== undefined && qfConfigured(c.env),
         heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80), ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
     });
   } catch (e) {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
   }
   const style = await lookFor(c.env, user.id, body.lookId);
-  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: body.color, subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style || ayahIsMain(style));
+  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: body.color, subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style || ayahIsMain(style), spec.quran!.hl);
   // «Аят на экране» and «Перевод смыслов» on the page are independent and decide what this reel shows
   // (only the ayah, only the translation, both or nothing); the layer eyes in the style editor don't override them.
   // An old page sends no ayahOn: the ayah then follows «enabled» as before.
@@ -672,17 +674,24 @@ async function lookFor(env: Env, userId: number, lookId: unknown): Promise<TextS
   return current;
 }
 
+/** The highlight colour when the style has none of its own (the gold of the app). */
+const HL_GOLD = "#F5C451";
+
 /**
  * The style of a Quran reel on top of the text reel style: the ayah is shown in parts (one part at a time,
  * no word highlight, since the timing is per ayah), no capitals, no AI extras; the translation comes ready.
  */
-export function quranBrandbook(b: Brandbook, translation: QuranTranslation, ayahMain = true): Brandbook {
+export function quranBrandbook(b: Brandbook, translation: QuranTranslation, ayahMain = true, hl = false): Brandbook {
+  // «Подсветка слова» (Mi 2026-12-12): the word being read in the style's second colour and a bit larger, as in «Видео».
+  // A style whose second colour is the text colour gets gold, or the word would only grow.
+  const same = b.subtitles.activeWordColor.toLowerCase() === b.subtitles.color.toLowerCase();
+  const active = hl ? (same ? HL_GOLD : b.subtitles.activeWordColor) : b.subtitles.color;
   return patchBrandbook(b, {
     name: "Коран → Reels",
     speech: { language: "ar", translate: false, voice: "none", ...(QURAN_TRANSLATIONS[translation].lang ? { translateTo: QURAN_TRANSLATIONS[translation].lang } : {}) },
     // A style whose main layer is not Arabic came here with its layers changed over (ayahFirstStyle):
     // the title and the label keep the look of that main layer, which is now the second line.
-    subtitles: { wordsOnScreen: 1, popActiveWord: false, activeWordColor: b.subtitles.color, uppercase: false, headLook: ayahMain ? "main" : "translation" },
+    subtitles: { wordsOnScreen: 1, popActiveWord: hl, activeWordColor: active, uppercase: false, headLook: ayahMain ? "main" : "translation" },
     extras: { emoji: false, sfx: false, broll: false },
     motion: { enabled: false },
     audio: { music: { trackId: "none" }, cleanVoice: false },
