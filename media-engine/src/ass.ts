@@ -1,4 +1,4 @@
-import { fontForWord, fontInfo, frameSize, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { fontForWord, fontInfo, frameSize, PERSPECTIVE_PX, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -69,6 +69,22 @@ interface Layer {
   fx: TextFx;
 }
 
+/**
+ * libass looks at 3D text from 312.5 px away, the editor from PERSPECTIVE_PX: with the same angle the video would
+ * be bent about twice as hard (and wide lines would fly out of the frame). A smaller angle with narrower letters
+ * gives the editor's picture: exactly for one turn or one tilt, closely for both together.
+ */
+const CAMERA = 312.5 / PERSPECTIVE_PX;
+export function cameraFx(fx: TextFx): TextFx {
+  if (!fx.turn && !fx.tilt) return fx;
+  const one = (deg: number) => {
+    const a = (deg * Math.PI) / 180;
+    return { deg: (Math.atan(CAMERA * Math.tan(a)) * 180) / Math.PI, k: Math.hypot(Math.cos(a), CAMERA * Math.sin(a)) };
+  };
+  const y = one(fx.turn), x = one(fx.tilt);
+  return { ...fx, turn: y.deg, tilt: x.deg, scaleX: r1(fx.scaleX * y.k), scaleY: r1(fx.scaleY * x.k) };
+}
+
 /** ASS size for a font: sizes look alike whatever the font. */
 function fontSize(font: string, sizePx: number): number {
   return Math.round(sizePx * fontInfo(font).k);
@@ -85,7 +101,7 @@ function styleLine(name: string, l: Layer, align: number, marginV: number, activ
     const alpha = Math.round((1 - l.fx.boxOpacity) * 255).toString(16).padStart(2, "0").toUpperCase();
     const back = assColor(l.fx.boxColor).replace(/^&H00/, `&H${alpha}`);
     const pad = Math.max(6, Math.round(l.sizePx * 0.22));
-    return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},&HFF000000,${back},0,0,0,0,${l.fx.scaleX},${l.fx.scaleY},${r1(l.fx.spacing)},0,4,${pad},0,${align},${ml},${mr},${marginV},-1`;
+    return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},&HFF000000,${back},0,0,0,0,${r1(l.fx.scaleX)},${r1(l.fx.scaleY)},${r1(l.fx.spacing)},0,4,${pad},0,${align},${ml},${mr},${marginV},-1`;
   }
   return `Style: ${name},${l.font},${fontSize(l.font, l.sizePx)},${assColor(l.color)},${active},${assColor(l.outlineColor)},&H80000000,0,0,0,0,${l.fx.scaleX},${l.fx.scaleY},${r1(l.fx.spacing)},0,1,${l.outlinePx},${shadow},${align},${ml},${mr},${marginV},-1`;
 }
@@ -170,7 +186,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const half = Math.max(160, Math.min(cx, W - cx) - 80);
   const ml = Math.max(0, cx - half), mr = Math.max(0, W - cx - half);
   const active = assColor(s.activeWordColor);
-  let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: s.fx };
+  let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: cameraFx(s.fx) };
   const t = s.translation;
   const toAr = translation?.to === "ar";
   let tr: Layer = {
@@ -180,32 +196,34 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     outlineColor: t.outlineColor || s.outlineColor,
     outlinePx: t.outlinePx >= 0 ? t.outlinePx : Math.max(2, Math.round(s.outlinePx * 0.7)),
     shadow: s.shadow,
-    fx: t.fx,
+    fx: cameraFx(t.fx),
   };
-  const title: Layer = { ...main, sizePx: Math.round(s.sizePx * 0.9), fx: { ...main.fx, rotate: 0, tilt: 0 } };
-  // The surah and ayah name at the top: the second line's font, small, straight.
-  const label: Layer = { ...main, font: s.font, sizePx: Math.max(28, Math.round(s.sizePx * 0.55)), fx: { ...main.fx, rotate: 0, tilt: 0 } };
+  // The title and the label take the look of one of the layers (in a Quran reel made from a non-Arabic style: the second).
+  const head_ = s.headLook === "translation" ? tr : main;
+  const title: Layer = { ...head_, sizePx: Math.round(head_.sizePx * 0.9), fx: { ...head_.fx, rotate: 0, tilt: 0 } };
+  // The surah and ayah name at the top: small, straight.
+  const label: Layer = { ...head_, sizePx: Math.max(28, Math.round(head_.sizePx * 0.55)), fx: { ...head_.fx, rotate: 0, tilt: 0 } };
   // Where the translation goes: under the main line (the main line moves up to make room), over it,
   // or at a place of its own in the frame.
   let place = t.place;
-  // Long text (a whole ayah): a translation at a place of its own would run into the ayah, so it keeps its side
-  // (over or under the ayah, as in the style) but moves right next to it.
-  if (opts.fit && translation && mainOn && place !== "below" && place !== "above") {
-    const trY = place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place];
-    place = trY < s.positionY ? "above" : "below";
-  }
+  // Its own height in the frame, when it has one.
+  const ownY = place === "free" ? t.positionY : place === "below" || place === "above" ? null : TRANSLATION_PLACE_Y[place];
   // A long translation (or a long Arabic part of an ayah) wraps onto more lines: the other line moves further
   // away, so the two never overlap. Rough width: half the font size per letter, vowel marks not counted.
   const avail = Math.max(200, W - ml - mr - 40);
+  // A free translation has its own middle across the frame, so its own room for a line.
+  const ownCx = Math.round(t.positionX * W);
+  const ownAvail = Math.max(200, 2 * Math.max(160, Math.min(ownCx, W - ownCx) - 80) - 40);
+  const trAvail = () => (place === "free" ? ownAvail : avail);
   // Long text is measured closer to the real width (measured on Ayat al-Kursi: Arabic letters are narrow), with a small reserve.
   const per = (text: string) => (!opts.fit ? 0.5 : /[\u0600-\u06FF]/.test(text) ? 0.34 : 0.44);
-  const linesOf = (text: string, l: Layer) => Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * l.sizePx * per(text) * (l.fx.scaleX / 100)) / avail));
+  const linesOf = (text: string, l: Layer, room = avail) => Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * l.sizePx * per(text) * (l.fx.scaleX / 100)) / room));
   const groups0 = groupWords(words, s.wordsOnScreen).map((g) => g.map((w) => w.w).join(" "));
   // Arabic with vowel marks needs taller lines.
   const mainLead = opts.fit ? 1.65 : 1.3;
   let trLines = 1, mainLines = 1, trH = 0, mainH = 0;
   const measure = () => {
-    trLines = translation ? Math.min(opts.fit ? 14 : 6, Math.max(1, ...translation.lines.map((x) => linesOf(x.text, tr)))) : 1;
+    trLines = translation ? Math.min(opts.fit ? 14 : 6, Math.max(1, ...translation.lines.map((x) => linesOf(x.text, tr, trAvail())))) : 1;
     mainLines = (translation || opts.fit) && mainOn ? Math.min(opts.fit ? 10 : 4, Math.max(1, ...groups0.map((g) => linesOf(g, main)))) : 1;
     trH = Math.round(tr.sizePx * 1.5 * trLines + (tr.fx.box ? tr.sizePx * 0.4 : 0));
     mainH = Math.round(main.sizePx * mainLead * mainLines + (main.fx.box ? main.sizePx * 0.4 : 0));
@@ -220,7 +238,21 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       tr = { ...tr, sizePx: Math.max(24, Math.round(tr0 * k)) };
       measure();
     }
-    marginV = Math.round(Math.max(H * 0.05, Math.min(marginV, H * 0.94 - total())));
+    // Long text (a whole ayah). A translation with a place of its own keeps it while the two blocks stay apart and
+    // inside the frame, as the editor shows; when they would run into each other it keeps its side (over or under
+    // the ayah) but moves right next to it.
+    if (translation && mainOn && ownY !== null) {
+      const mv = Math.round(Math.max(H * 0.05, Math.min(marginV, H * 0.94 - mainH)));
+      const mainTop = H - mv - mainH, mainBottom = H - mv;
+      const trBottom = Math.round(ownY * H), trTop = trBottom - trH;
+      const apart = (trBottom <= mainTop || trTop >= mainBottom) && trTop >= H * 0.03;
+      if (apart) marginV = mv;
+      else {
+        place = ownY < s.positionY ? "above" : "below";
+        measure();
+      }
+    }
+    if (ownY === null || place === "below" || place === "above" || !translation || !mainOn) marginV = Math.round(Math.max(H * 0.05, Math.min(marginV, H * 0.94 - total())));
   }
   const subMarginV = translation && place === "below" ? marginV + trH : marginV;
   const trMarginV = place === "below" ? marginV : place === "above" ? marginV + (mainOn ? mainH : 0) : Math.round((1 - (place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place])) * H);

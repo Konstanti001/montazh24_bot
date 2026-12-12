@@ -72,6 +72,8 @@ export const SubtitlesSchema = z.object({
   fx: TextFxSchema.default(NEUTRAL_FX),
   /** Look of the translation line. */
   translation: TranslationStyleSchema.default(TranslationStyleSchema.parse({})),
+  /** Which layer's look the title and the small label take (a Quran reel whose first line took the Arabic look: "translation"). */
+  headLook: z.enum(["main", "translation"]).default("main"),
 });
 
 export const AudioSchema = z.object({

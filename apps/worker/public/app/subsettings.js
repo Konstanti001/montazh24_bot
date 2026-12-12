@@ -123,9 +123,11 @@ export function rgba(hex, a) {
 /** CSS of the 2D/3D transform of a line (rotation, slants, tilt, turn, width and height of the letters). */
 export function lineTransform(fx, scale) {
   const tr = [];
+  // The video is drawn from the same distance (PERSPECTIVE_PX in shared/fonts.ts) and in the same order:
+  // the rotation in the plane first, then the tilt, then the turn.
   if (fx.tilt || fx.turn) tr.push(`perspective(${Math.round(600 * scale)}px)`);
-  if (fx.tilt) tr.push(`rotateX(${fx.tilt}deg)`);
   if (fx.turn) tr.push(`rotateY(${fx.turn}deg)`);
+  if (fx.tilt) tr.push(`rotateX(${fx.tilt}deg)`);
   if (fx.rotate) tr.push(`rotate(${fx.rotate}deg)`);
   if (fx.slant) tr.push(`skewX(${-fx.slant}deg)`);
   if (fx.skewY) tr.push(`skewY(${fx.skewY}deg)`);

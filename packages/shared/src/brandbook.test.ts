@@ -46,3 +46,34 @@ test("phrases for translation and the default language pair", async () => {
   assert.equal(defaultTarget("ru"), "ar");
   assert.equal(defaultTarget("en"), "ru");
 });
+
+test("Quran reel from a style with a non-Arabic main layer: the two layers change looks and places", async () => {
+  const { ayahFirstStyle, TextStyleSchema } = await import("./fonts.ts");
+  const style = TextStyleSchema.parse({
+    mainLang: "ru", font: "Montserrat ExtraBold", sizePx: 60, color: "#FFFFFF", uppercase: true, positionX: 0.6, positionY: 0.82,
+    fx: { turn: 35, slant: 12 },
+    translation: { place: "free", positionX: 0.4, positionY: 0.3, color: "#FFD700", sizePx: 0, fx: { rotate: -14 } },
+  });
+  const q = ayahFirstStyle(style);
+  // The ayah (first line of the reel) takes what the editor showed for Arabic: the second layer.
+  assert.equal(q.font, "Amiri Bold");
+  assert.equal(q.sizePx, 48);
+  assert.equal(q.color, "#FFD700");
+  assert.equal(q.fx.rotate, -14);
+  assert.deepEqual([q.positionX, q.positionY], [0.4, 0.3]);
+  assert.equal(q.uppercase, false);
+  // The translation takes the main layer: font, size, capitals, 3D and its place.
+  assert.equal(q.translation.font, "Montserrat ExtraBold");
+  assert.equal(q.translation.sizePx, 60);
+  assert.equal(q.translation.uppercase, true);
+  assert.equal(q.translation.fx.turn, 35);
+  assert.deepEqual([q.translation.place, q.translation.positionX, q.translation.positionY], ["free", 0.6, 0.82]);
+  // Next to each other they keep their order: Arabic under the main line stays under it.
+  assert.equal(ayahFirstStyle(TextStyleSchema.parse({ mainLang: "ru" })).translation.place, "above");
+  // A main layer in an Arabic-only font is made for the ayah, whatever the language says.
+  const amiri = TextStyleSchema.parse({ mainLang: "ru", font: "Amiri Quran" });
+  assert.equal(ayahFirstStyle(amiri), amiri);
+  // An Arabic main layer is already the ayah: nothing changes.
+  const ar = TextStyleSchema.parse({ mainLang: "ar", font: "Amiri Bold" });
+  assert.equal(ayahFirstStyle(ar), ar);
+});

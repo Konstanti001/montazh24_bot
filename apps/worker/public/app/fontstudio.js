@@ -264,7 +264,16 @@ export async function openFontStudio(opts = {}) {
   };
   if (!FORMATS[V.fmt]) V.fmt = "9:16";
   if (!TABS.some(([k]) => k === V.tab)) V.tab = "presets";
+  // The Quran page (opts.ayah): its reel always shows the ayah and its translation. With a main language other than
+  // Arabic the main layer is the translation's text and the second layer is the ayah, and the reel is drawn the same.
+  // A main layer in an Arabic font is made for the ayah too (same rule as ayahIsMain in shared/fonts.ts).
+  const ayahMain = () => lang() === "ar" || (has(fontOf(s().font), "ar") && !has(fontOf(s().font), "cyr"));
+  const flip = () => Boolean(opts.ayah) && !ayahMain();
+  /** Language of the main layer's example. */
+  const mainL = () => (opts.ayah && !flip() ? "ar" : lang());
   const trLang = () => {
+    if (flip()) return "ar";
+    if (opts.ayah) return opts.translationLang?.() || "ru";
     let t = V.trLang || opts.translationLang?.() || (lang() === "ar" ? "ru" : "ar");
     if (!LANG_NAMES[t] || t === lang()) t = lang() === "ar" ? "ru" : "ar";
     return t;
@@ -281,7 +290,7 @@ export async function openFontStudio(opts = {}) {
   /** The chosen layer as it is drawn ("auto" values of the translation worked out). */
   const view = () => (isTr() ? trLayer(s(), trLang()) : s());
   const fx = () => raw().fx;
-  const layerLang = () => (isTr() ? trLang() : lang());
+  const layerLang = () => (isTr() ? trLang() : mainL());
   const selEl = () => q(isTr() ? "trSel" : "sel");
   /** The translation becomes a layer of its own, starting from where it is drawn now. */
   function trFree() {
@@ -305,9 +314,11 @@ export async function openFontStudio(opts = {}) {
   // the editor opens with them and a tick here moves the switch there. The saved style keeps its own layers, so the
   // other pages (Видео, Текст) are not changed by it.
   const P = opts.layers ? { main: opts.layers.main !== false, tr: opts.layers.tr !== false } : null;
-  const layerOn = (id) => (P ? P[id] : id === "tr" ? s().translation.on !== false : s().mainOn !== false);
+  // The page's switches are for the ayah (main) and the translation (tr), whichever layer shows them here.
+  const pk = (id) => (flip() ? (id === "tr" ? "main" : "tr") : id);
+  const layerOn = (id) => (P ? P[pk(id)] : id === "tr" ? s().translation.on !== false : s().mainOn !== false);
   function setLayerOn(id, on) {
-    if (P) P[id] = on;
+    if (P) P[pk(id)] = on;
     else if (id === "tr") s().translation.on = on; else s().mainOn = on;
     const other = id === "tr" ? "main" : "tr";
     if (!on && !layerOn(other)) setLayerOn(other, true);
@@ -315,6 +326,8 @@ export async function openFontStudio(opts = {}) {
   }
   /** The example: the page's own text (the chosen ayah and its translation) or the ayah 2:152. */
   const sample = (L) => opts.sample?.[L] || AYAH[L];
+  /** Text of the main layer: on the Quran page with a non-Arabic main language it is the chosen translation. */
+  const mainText = () => (flip() && opts.sample?.[opts.translationLang?.()]) || sample(mainL());
   function setLayer(layer, { quiet = false } = {}) {
     // Choosing a layer that is switched off switches it on.
     if (!layerOn(layer)) { setLayerOn(layer, true); saved(); }
@@ -489,7 +502,7 @@ export async function openFontStudio(opts = {}) {
   };
   /* ---------- the layers drop-down beside the frame: a tick switches a layer on or off ---------- */
   function renderLayMenu() {
-    const rows = [["main", lang()], ["tr", trLang()]];
+    const rows = [["main", mainL()], ["tr", trLang()]];
     q("layMenu").innerHTML = `<b>Слои</b>` + rows.map(([id, L]) => `<div class="fs-lm${V.layer === id && layerOn(id) ? " cur" : ""}" data-lm="${id}" role="menuitemcheckbox" aria-checked="${layerOn(id)}">
         <i class="fs-chk${layerOn(id) ? " on" : ""}" data-chk="${id}"></i>
         <span><b>${LAYERS[id]}</b><small>${esc(LANG_NAMES[L] || "")}${layerOn(id) ? "" : " · выключен"}</small></span></div>`).join("")
@@ -581,12 +594,13 @@ export async function openFontStudio(opts = {}) {
    */
   function draw() {
     if (!root) return;
-    const st = s(), L = lang(), T = trLang(), t = st.translation;
+    const st = s(), L = mainL(), T = trLang(), t = st.translation;
     const [W, H] = FORMATS[V.fmt];
     const k = V.scale;
-    const words = sample(L).split(" ");
-    const active = V.tick % words.length;
-    paint(q("txt"), q("trTxt"), st, k, sample(L), sample(T), L, T, active, false);
+    const words = mainText().split(" ");
+    // A Quran reel has no highlighted word, so the example has none either.
+    const active = opts.ayah ? -1 : V.tick % words.length;
+    paint(q("txt"), q("trTxt"), st, k, mainText(), sample(T), L, T, active, false);
     q("sel").style.transform = lineTransform(st.fx, k);
     q("trSel").style.transform = lineTransform(t.fx, k);
     const free = t.place === "free";
@@ -795,7 +809,7 @@ export async function openFontStudio(opts = {}) {
   /* ---------- Слои ---------- */
   function renderLayers() {
     const st = s(), T = trLang();
-    const rows = [["main", st, lang()], ["tr", trLayer(st, T), T]];
+    const rows = [["main", st, mainL()], ["tr", trLayer(st, T), T]];
     q("layList").innerHTML = rows.map(([id, l, L]) => `<div class="fs-lay${V.layer === id && layerOn(id) ? " on" : ""}${layerOn(id) ? "" : " off"}" data-lay="${id}" role="button">
         <span class="fs-cprev"><span class="fs-cm"></span></span>
         <span class="fs-myname"><b>${LAYERS[id]}</b><small>${layerOn(id) ? `${esc(fontOf(l.font).label)} · размер ${l.sizePx}${V.layer === id ? " · настраивается" : ""}` : "Выключен: в роликах его не будет"}</small></span>
