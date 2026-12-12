@@ -465,3 +465,24 @@
 [data-pane="logo"] .fs-tg { margin-top: 6px !important; padding: 6px 10px; }
 .fs-lgprev { flex-basis: 84px; min-height: 84px; }
 .fs-lgprev img { max-height: 68px; }
+
+/* The Shorts mask (Mi 2026-12-12): the player's interface over the 9:16 frame, barely seen, never in the way of a
+   finger (the text under it is still dragged). Opacity .36: the text stays the main thing, the buttons read as a
+   stencil (HIG: secondary content recedes; the layout, not the look of the player, is what is checked). */
+.fs-mask { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: .36; transition: opacity .2s ease; }
+.fs-mask.hidden { display: none; }
+.fs-mask svg { width: 100%; height: 100%; display: block; }
+.fs-stage.masked .fs-island { opacity: .5; }
+
+/* The reel's timeline at the bottom of the frame, where a player has its progress bar: a 2 px line that grows to
+   4 px with a 12 px knob while it is held (the hit area is 26 px tall; HIG asks 44 pt, the frame's edge gives the rest
+   room: nothing else is grabbed there). Gold, as everything that can be pressed. */
+.fs-tl { position: absolute; left: 0; right: 0; bottom: 0; height: 26px; z-index: 3; touch-action: none; cursor: pointer; outline: none; }
+.fs-tl.hidden { display: none; }
+.fs-tlbar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,.28); transition: height .15s ease; }
+.fs-tlbar > i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--accent, #C5A059); }
+.fs-tlknob { position: absolute; bottom: -5px; left: 0; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--accent, #C5A059);
+  box-shadow: 0 1px 4px rgba(0,0,0,.45); transform: scale(0); transition: transform .15s ease; pointer-events: none; }
+.fs-tl.on .fs-tlbar, .fs-tl:focus-visible .fs-tlbar { height: 4px; }
+.fs-tl.on .fs-tlknob, .fs-tl:focus-visible .fs-tlknob { transform: scale(1); bottom: -4px; }
+.fs-rail button.hidden { display: none; }

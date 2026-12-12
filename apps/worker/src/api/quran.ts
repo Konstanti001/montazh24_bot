@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
-  EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah,
+  EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, previewTimeline, bareArabic,
   SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
@@ -9,7 +9,7 @@ import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
 import {
-  countAyahs, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
+  ayahSeconds, countAyahs, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
   qfCheck, qfConfigured, qfWordsCheck, QuranError, quranEnabled, type TafsirPiece,
 } from "../lib/quran.ts";
 import { addTrace, draftProject, findProject, numberProject, parsePicked, projectNo, updateState, type PickedFrame, type ProjectRef } from "../lib/drafts.ts";
@@ -227,6 +227,39 @@ quran.post("/ayahs", async (c) => {
   // Both ways of cutting are sent: «в одну строку» (`parts`) and «по предложениям» (`sents`), so the page switches at once.
   const out = ayahs.map((a) => ({ ...a, parts: splitAyah(a.ar, a.tr, undefined, a.key, "lines"), sents: splitAyah(a.ar, a.tr, SENTENCE_WORDS, a.key, "sentences") }));
   return c.json({ ayahs: out, estSec: Math.round(quranEstimateSec(ayahs, readOf(b.read))) });
+});
+
+/** Ayahs measured for the editor's timeline; the rest are estimated from them (a long range stays fast). */
+const TIMELINE_MEASURED = 30;
+
+/**
+ * The editor's timeline (Mi 2026-12-12): when each part of the ayahs and its translation will be on screen, counted
+ * as the render counts it (`previewTimeline`). The reciter's lengths come from the files in the shared base
+ * (only their first bytes are read); the narrator's from the length of the text.
+ */
+quran.post("/timeline", async (c) => {
+  type Body = { ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; show?: unknown; read?: unknown; trWhen?: unknown; subtitles?: { trOn?: boolean; trText?: boolean; num?: boolean }; narrator?: { speed?: unknown; pauseSec?: unknown } };
+  const b = await c.req.json<Body>().catch((): Body => ({}));
+  const ch = readChoice(b);
+  const reciter = (typeof b.reciter === "string" && b.reciter in QURAN_RECITERS ? b.reciter : "ar.alafasy") as QuranReciter;
+  const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
+  const read = ch.translation === "none" ? "ar" : readOf(b.read);
+  const measured = await Promise.all(ayahs.slice(0, TIMELINE_MEASURED).map((a) => ayahSeconds(c.env, reciter, a.n).catch(() => null)));
+  // The rest by letters, at this reciter's own pace where something was measured (about 5 letters a second otherwise).
+  const letters = (a: { ar: string }) => Math.max(1, bareArabic(a.ar).replace(/\s/g, "").length);
+  let secs = 0, lets = 0;
+  measured.forEach((d, i) => { if (d) { secs += d; lets += letters(ayahs[i]!); } });
+  const pace = secs && lets ? secs / lets : 1 / 5;
+  const recDurs = ayahs.map((a, i) => measured[i] ?? letters(a) * pace);
+  const speed = Math.min(2, Math.max(0.5, Number(b.narrator?.speed) || 1));
+  const pauseSec = Math.min(2, Math.max(0, Number(b.narrator?.pauseSec ?? 0.35) || 0));
+  const show = b.show === "parts" || b.show === "lines" ? b.show : "ayah";
+  const t = previewTimeline(ayahs, recDurs, {
+    read, trWhen: b.trWhen === "end" || b.trWhen === "part" ? b.trWhen : "ayah", show,
+    subs: ch.translation !== "none" && b.subtitles?.trOn !== false, trText: b.subtitles?.trText !== false, num: b.subtitles?.num === true,
+    trSec: (text) => estimateSeconds(text, speed, pauseSec),
+  });
+  return c.json({ ...t, measured: measured.filter(Boolean).length, ayahs: ayahs.length, labels: ayahs.map((a, i) => ({ key: a.key, start: t.spans[i]?.start ?? 0 })) });
 });
 
 /** «Текст аятов» opened with a text loaded ahead: the ayahs count as opened (popularity of ayahs). */
