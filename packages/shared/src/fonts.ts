@@ -151,6 +151,8 @@ const animTimes = {
 export const AnimTimes = animTimes;
 /** A layer's own entrance (translation, title). Absent `anim` = the layer has none of its own yet. */
 const layerAnim = { anim: z.enum(TEXT_ANIMS).optional(), ...animTimes };
+/** A layer's own simple shadow. Absent = as the main text (styles saved before layers had their own). */
+const layerShadow = { shadow: z.boolean().optional() };
 export type AnimSet = { anim: TextAnim; animMs?: number; animOutMs?: number };
 const animSet = (o: { anim?: TextAnim; animMs?: number; animOutMs?: number }): AnimSet => ({ anim: o.anim ?? "none", animMs: o.animMs, animOutMs: o.animOutMs });
 /** The translation's entrance: its own, or (styles saved before layers had their own) the main text's. */
@@ -185,6 +187,7 @@ export const TranslationStyleSchema = z.object({
   on: z.boolean().default(true),
   /** Which ready-made look this line took in the editor ("" = by hand or the automatic one). */
   ...layerAnim,
+  ...layerShadow,
   styleId: z.string().max(40).default(""),
 });
 export type TranslationStyle = z.infer<typeof TranslationStyleSchema>;
@@ -212,6 +215,7 @@ export const TitleStyleSchema = z.object({
   /** The layer is switched on. Off: no title is drawn, even when the video has one. */
   on: z.boolean().default(true),
   ...layerAnim,
+  ...layerShadow,
   styleId: z.string().max(40).default(""),
 });
 export type TitleStyle = z.infer<typeof TitleStyleSchema>;
@@ -304,6 +308,7 @@ export function ayahFirstStyle(style: TextStyle): TextStyle {
     popActiveWord: false,
     // each layer keeps its own entrance
     ...trAnimOf(style),
+    shadow: t.shadow ?? style.shadow,
     fx: t.fx,
     ...(own ? { positionX: own.x, positionY: own.y } : {}),
     translation: {
@@ -317,6 +322,7 @@ export function ayahFirstStyle(style: TextStyle): TextStyle {
       on: style.mainOn,
       styleId: style.styleId,
       anim: style.anim, animMs: style.animMs, animOutMs: style.animOutMs,
+      shadow: style.shadow,
       // Next to each other the two keep their order; apart, each keeps its own place.
       ...(own ? { place: "free", positionX: style.positionX, positionY: style.positionY } : { place: t.place === "below" ? "above" : "below" }),
     },

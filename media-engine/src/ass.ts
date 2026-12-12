@@ -211,7 +211,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     color: t.color,
     outlineColor: t.outlineColor || s.outlineColor,
     outlinePx: t.outlinePx >= 0 ? t.outlinePx : Math.max(2, Math.round(s.outlinePx * 0.7)),
-    shadow: s.shadow,
+    shadow: t.shadow ?? s.shadow,
     fx: cameraFx(t.fx),
   };
   // The title and the label take the look of one of the layers (in a Quran reel made from a non-Arabic style: the second).
@@ -219,7 +219,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   // The title is a layer of its own: what the style leaves to "auto" follows that layer.
   const headRaw = s.headLook === "translation" ? { uppercase: t.uppercase, fx: t.fx } : { uppercase: s.uppercase, fx: s.fx };
   const tt = titleLook(s.title, { ...head_, ...headRaw });
-  const title: Layer = { font: tt.font, sizePx: tt.sizePx, color: tt.color, outlineColor: tt.outlineColor, outlinePx: tt.outlinePx, shadow: s.shadow, fx: cameraFx(tt.fx) };
+  const title: Layer = { font: tt.font, sizePx: tt.sizePx, color: tt.color, outlineColor: tt.outlineColor, outlinePx: tt.outlinePx, shadow: s.title.shadow ?? s.shadow, fx: cameraFx(tt.fx) };
   const titleMv = Math.round((1 - s.title.positionY) * H);
   const titleCx = Math.round(s.title.positionX * W);
   const titleHalf = Math.max(160, Math.min(titleCx, W - titleCx) - 80);

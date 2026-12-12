@@ -36,8 +36,7 @@ const ANIM_MS = { none: 0, fade: 160, zoom: 180, bounce: 260, blur: 220, cinema:
 /** Buttons of the bottom dock: each opens its pop-up panel over the frame (as in the ASS Style Builder reference). */
 const TABS = [
   ["presets", "Пресеты", "Готовые стили"],
-  ["text", "Текст", "Шрифт, размер и цвет"],
-  ["look", "Эффекты", "Обводка, подложка, тень"],
+  ["text", "Текст", "Шрифт, цвет, обводка, тень"],
   ["tf", "Форма", "Форма текста"],
   ["anim", "Анимация", "Как появляются слова"],
   ["layers", "Слои", "Слои текста"],
@@ -56,7 +55,8 @@ const ICONS = {
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16"/><path d="M10.5 5.1c.5-.1 1-.1 1.5-.1 6.4 0 10 7 10 7a17 17 0 0 1-3.2 4"/><path d="M6.5 6.6C3.6 8.500 2 12 2 12s3.6 7 10 7c1.5 0 2.900-.4 4.100-1"/><path d="M9.900 9.900a3 3 0 0 0 4.200 4.200"/></svg>';
 const LOOK_GROUPS = [["base", "Базовые"], ["known", "Известные"], ["color", "Цветные"]];
-const LOOK_TABS = [["outline", "Обводка"], ["box", "Подложка"], ["shadow", "Тень"]];
+// «Текст» holds everything about the letters (the owner's choice, 2026-12-12): one tab, four sections.
+const LOOK_TABS = [["text", "Текст"], ["outline", "Обводка"], ["box", "Подложка"], ["shadow", "Тень"]];
 /** Exact sliders of the «Форма» panel (the handles on the plate do the same by hand): key, label, min, max, step, unit. */
 const TF = [
   ["scaleX", "Ширина", 60, 150, 1, "%"],
@@ -160,6 +160,8 @@ const HTML = `
       <p class="fs-note" data-fs="presetNote"></p>
     </div>
     <div data-pane="text" class="hidden">
+      <div class="fs-seg fs-wide" data-fs="lookSeg">${LOOK_TABS.map(([k, t]) => `<button type="button" data-lt="${k}">${t}</button>`).join("")}</div>
+      <div data-look="text">
       <div class="fs-lbl">Шрифт</div>
       <div class="fs-fonts" data-fs="fonts"></div>
       <label class="fs-row fs-arrow hidden" data-fs="arBox"><span class="fs-lbl">Арабские слова</span><select data-fs="arFont"></select></label>
@@ -168,10 +170,8 @@ const HTML = `
       <div data-fs="activeBox"><div class="fs-lbl">Активное слово</div>${swatches("m.activeWordColor")}</div>
       ${slider("fx", ["spacing", "Между буквами", -4, 20, 0.5])}
       ${toggle("L.uppercase", "ЗАГЛАВНЫЕ")}
-    </div>
-    <div data-pane="look" class="hidden">
-      <div class="fs-seg fs-wide" data-fs="lookSeg">${LOOK_TABS.map(([k, t]) => `<button type="button" data-lt="${k}">${t}</button>`).join("")}</div>
-      <div data-look="outline">
+      </div>
+      <div data-look="outline" class="hidden">
         <div class="fs-lbl">Цвет обводки</div>${swatches("L.outlineColor")}
         ${slider("L", ["outlinePx", "Толщина", 0, 12, 0.5])}
         <div class="fs-lbl">Готовые обводки</div>
@@ -184,10 +184,10 @@ const HTML = `
           <div class="fs-lbl">Цвет подложки</div>${swatches("fx.boxColor")}
           ${slider("fx", ["boxOpacity", "Плотность", 0.1, 1, 0.05])}
         </div>
-        <p class="fs-note">Подложка попадает в ролик. Без неё текст держится на обводке и тени. Кнопка ▭ вверху включает и выключает подложку сразу у обоих слоёв.</p>
+        <p class="fs-note">Подложка попадает в ролик. Без неё текст держится на обводке и тени. Кнопка ▭ вверху включает и выключает подложку у выбранного слоя.</p>
       </div>
       <div data-look="shadow" class="hidden">
-        <div data-fs="shadowBox">${toggle("m.shadow", "Простая тень")}</div>
+        <div data-fs="shadowBox">${toggle("sh.shadow", "Простая тень")}</div>
         <div class="fs-grid">${SHADOW.map((x) => slider("fx", x)).join("")}</div>
         <button type="button" class="fs-reset" data-fs="fxReset">Убрать тень и свечение</button>
       </div>
@@ -283,7 +283,7 @@ export async function openFontStudio(opts = {}) {
     // Is the chosen layer shown on its glass plate? A tap on the empty frame takes the plate away.
     picked: true,
     mode: store.get("mode", "aa") === "sf" ? "sf" : "aa",
-    lookTab: "outline",
+    lookTab: "text",
     group: null,
     tick: 0,
     trLang: null,
@@ -294,6 +294,7 @@ export async function openFontStudio(opts = {}) {
     trY: 0.86,
   };
   if (!FORMATS[V.fmt]) V.fmt = "9:16";
+  if (V.tab === "look") V.tab = "text"; // «Эффекты» became a part of «Текст»
   if (!TABS.some(([k]) => k === V.tab)) V.tab = "presets";
   // The Quran page (opts.ayah): its reel always shows the ayah and its translation. With a main language other than
   // Arabic the main layer is the translation's text and the second layer is the ayah, and the reel is drawn the same.
@@ -567,15 +568,15 @@ export async function openFontStudio(opts = {}) {
   }
   function modes() {
     root.classList.toggle("sf", V.mode === "sf");
-    q("aa").classList.toggle("on", V.mode === "aa" && V.open === "look");
+    q("aa").classList.toggle("on", V.mode === "aa" && V.open === "text");
     q("sf").classList.toggle("on", V.mode === "sf");
   }
   // «Aa»: the simple plate (size, rotation) and the look of the letters.
   q("aa").onclick = () => {
     haptic();
-    if (V.mode === "aa" && V.open === "look") return hidePop();
+    if (V.mode === "aa" && V.open === "text") return hidePop();
     setMode("aa");
-    showTab("look");
+    showTab("text");
   };
   // «SF»: the plate grows its shape handles; the panel offers ready shapes.
   q("sf").onclick = () => {
@@ -585,8 +586,8 @@ export async function openFontStudio(opts = {}) {
   };
 
   /* ---------- toolbar ---------- */
-  q("fontBtn").onclick = () => { showTab("text"); root.querySelector(".fs-fonts .on")?.scrollIntoView({ block: "nearest", inline: "center" }); };
-  q("colBtn").onclick = () => showTab("text");
+  q("fontBtn").onclick = () => { V.lookTab = "text"; fillPanes(); showTab("text"); root.querySelector(".fs-fonts .on")?.scrollIntoView({ block: "nearest", inline: "center" }); };
+  q("colBtn").onclick = () => { V.lookTab = "text"; fillPanes(); showTab("text"); };
   q("italic").onclick = () => { fx().slant = fx().slant ? 0 : 12; haptic(); changed({ refill: true, look: false }); };
   q("caps").onclick = () => { fx(); raw().uppercase = !raw().uppercase; haptic(); changed({ refill: true }); };
   q("lang").onclick = () => { const order = ["ru", "en", "ar"]; setLang(order[(order.indexOf(lang()) + 1) % 3]); };
@@ -631,9 +632,7 @@ export async function openFontStudio(opts = {}) {
   q("bgBtn").onclick = () => (V.open === "bg" ? hidePop() : showTab("bg"));
   /** ▭: the plate on or off for both lines at once. */
   q("boxQuick").onclick = () => {
-    const on = !(s().fx.box || s().translation.fx.box);
-    s().fx.box = on;
-    s().translation.fx.box = on;
+    fx().box = !fx().box; // the chosen layer only
     haptic();
     changed({ refill: true, look: false });
   };
@@ -756,7 +755,7 @@ export async function openFontStudio(opts = {}) {
     q("colDot").style.borderColor = v.outlineColor;
     q("italic").classList.toggle("on", Boolean(fx().slant));
     q("caps").classList.toggle("on", Boolean(isTitle() ? v.uppercase : raw().uppercase));
-    q("boxQuick").classList.toggle("on", Boolean(st.fx.box || t.fx.box));
+    q("boxQuick").classList.toggle("on", Boolean(view().fx?.box));
     q("lang").textContent = L.toUpperCase();
     drawLogo();
   }
@@ -1340,7 +1339,14 @@ export async function openFontStudio(opts = {}) {
   /* ---------- controls of the panels (they work on the chosen layer) ---------- */
   const show = (key, v) => { const b = root.querySelector(`[data-val="${key}"]`); if (b) b.textContent = v; };
   /** Where each control's value is kept: L and fx belong to the chosen layer, m to the whole style. */
-  const target = { L: () => raw(), m: () => s(), fx: () => fx(), tf: () => fx() };
+  // "sh": the simple shadow. Each layer has its own; before the main text's one changes, the translation and the
+  // title (which followed it in older styles) keep what they had.
+  const shadowStore = () => {
+    const st = s();
+    if (V.layer === "main") { for (const o of [st.translation, st.title]) if (o.shadow === undefined) o.shadow = st.shadow; return st; }
+    return raw();
+  };
+  const target = { L: () => raw(), m: () => s(), fx: () => fx(), tf: () => fx(), sh: shadowStore };
   const readVal = (g, k) => {
     if (g === "pos") return k === "positionX" ? posView().x : posView().y;
     if (g === "L") return view()[k];
@@ -1367,10 +1373,11 @@ export async function openFontStudio(opts = {}) {
       own.parentElement.classList.toggle("on", !SWATCHES.some((x) => x.toUpperCase() === c.toUpperCase()));
       own.parentElement.style.setProperty("--c", c);
     }
-    const toggles = { "L.uppercase": isTitle() ? v.uppercase : raw().uppercase, "m.shadow": st.shadow, "m.popActiveWord": st.popActiveWord, "fx.box": f.box };
+    const toggles = { "L.uppercase": isTitle() ? v.uppercase : raw().uppercase, "sh.shadow": raw().shadow ?? st.shadow, "m.popActiveWord": st.popActiveWord, "fx.box": f.box };
     for (const [key, on] of Object.entries(toggles)) root.querySelector(`[data-t="${key}"]`).checked = Boolean(on);
     q("activeBox").classList.toggle("hidden", tr);
-    q("shadowBox").classList.toggle("hidden", tr);
+    // a Quran reel has no word highlighted in turn
+    if (opts.ayah) q("activeBox").classList.add("hidden");
     q("boxOpts").classList.toggle("hidden", !f.box);
     q("outlineNote").classList.toggle("hidden", !f.box);
     all("[data-lt]").forEach((b) => b.classList.toggle("on", b.dataset.lt === V.lookTab));

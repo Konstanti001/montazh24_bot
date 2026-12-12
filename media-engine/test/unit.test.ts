@@ -348,6 +348,12 @@ test("ass: every layer has its own entrance: main text, translation, title", () 
   assert.doesNotMatch(ti, /\\fad\(150,200\)/);
   assert.match(ti, /\\fscx\d+\\fscy\d+\\t\(0,700,.*\\fade\(255,0,255,0,420,1500,2000\)/);
   assert.doesNotMatch(lines({ title: { anim: "none" } }, "Title")[0]!, /\\fad|\\t\(/);
+  // the simple shadow is each layer's own too (the Shadow column of the style line)
+  const shadowOf = (o: object, name: string) => buildAss(words, parseBrandbook({ subtitles: o }), tr).split("\n").find((l) => l.startsWith(`Style: ${name},`))!.split(",")[17];
+  assert.equal(shadowOf({ shadow: true }, "Tr"), "3");
+  assert.equal(shadowOf({ shadow: true, translation: { shadow: false } }, "Tr"), "0");
+  assert.equal(shadowOf({ shadow: false, translation: { shadow: true } }, "Sub"), "0");
+  assert.equal(shadowOf({ shadow: false, title: { shadow: true } }, "Title"), "3");
 });
 
 test("ass: название над роликом — маленькое вверху, заголовок — во весь ролик стилем заголовка", () => {
