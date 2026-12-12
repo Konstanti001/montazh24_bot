@@ -34,7 +34,12 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
       const est = spec.quran
         ? quranEstimateSec(spec.quran.ayahs, spec.quran.read, spec.speed) + (spec.quran.tafsir ? estimateSeconds(spec.quran.tafsir.text, spec.speed, spec.pauseSec) : 0)
         : estimateSeconds(spec.text, spec.speed, spec.pauseSec);
-      const need = Math.min(30, Math.max(3, Math.ceil(est / spec.visuals.shotSec) - media.length));
+      // The Quran in step with the reading (fit "ayah", the default): one frame for each ayah, so each ayah ends with a
+      // transition to a new picture (Mi 2026-12-12: «7 аятов, значит 7 фотографий, 6 переходов»); the tafsir adds its own.
+      const q0 = spec.quran;
+      const need = q0 && spec.visuals.fit === "ayah"
+        ? Math.min(30, Math.max(1, q0.ayahs.length + (q0.tafsir ? Math.ceil(estimateSeconds(q0.tafsir.text, spec.speed, spec.pauseSec) / spec.visuals.shotSec) : 0)))
+        : Math.min(30, Math.max(3, Math.ceil(est / spec.visuals.shotSec) - media.length));
       const [w, h] = brandbook.format === "16:9" ? [16, 9] : [9, 16];
       media.push(...(await stockMedia(env, spec, need, h > w).catch((e) => { console.error("stock failed", e); return []; })).map((m) => ({ url: m.url, type: m.type })));
     }

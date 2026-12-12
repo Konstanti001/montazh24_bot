@@ -624,7 +624,9 @@ quran.post("/render", async (c) => {
         : { voice: { provider: "openai", id: "alloy" } }),
       title: name.slice(0, 80),
       visuals: {
-        own: v.own === true, stock: v.stock !== false, source: typeof v.source === "string" ? v.source : "pixabay",
+        // Nothing picked means frames from the stocks, never a bare dark background (Mi 2026-12-12: «если нету фона, брать
+        // фотографии, сколько отрезков»): the «Кадры со стоков» switch only shows or hides the gallery on the page.
+        own: v.own === true, stock: true, source: typeof v.source === "string" ? v.source : "pixabay",
         picked: Array.isArray(v.picked) ? v.picked.slice(0, 40).map((p: { url?: unknown; photo?: unknown; type?: unknown }) => (p?.photo ? { photo: p.photo, type: p.type } : { url: p?.url, type: p?.type })) : [], themes: Array.isArray(v.themes) ? v.themes.slice(0, 6) : ["nature", "sky"],
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
         motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,

@@ -877,7 +877,7 @@ function summary() {
   else {
     const m = textMode(), how = `, ${SPLIT_NAME[$("show").value] ?? "целиком"}`;
     bits.push(m === "both" ? `💬 Аят + ${tr.title}${how}` : m === "ayah" ? `💬 Аят на экране${how}` : m === "tr" ? `💬 Только перевод: ${tr.title}` : "Без текста");
-    bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : $("stock").checked && S.cfg.stock ? "🏞 Кадры подберутся сами" : "🌙 Спокойный фон");
+    bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : S.cfg.stock ? "🏞 Кадры подберутся сами" : "🌙 Спокойный фон");
     bits.push(`🎬 Reels ${S.format}`);
   }
   const tfOn = $("tafsirOn").checked;
@@ -903,7 +903,7 @@ function stepSums(rec, tr) {
     : [`Аят ${SPLIT_NAME[$("show").value] ?? "целиком"}`, m === "both" ? `перевод: ${tr.title}` : "без перевода", lookName]);
   const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
   const bg = S.picked.length ? `Выбрано кадров: ${S.picked.length}`
-    : $("stock").checked && S.cfg.stock ? `Стоки${themes.length ? `: ${themes.slice(0, 2).join(", ")}` : ""}` : "Спокойный тёмный фон";
+    : S.cfg.stock ? (themes.length ? `Стоки: ${themes.slice(0, 2).join(", ")}` : "Кадры подберутся сами") : "Спокойный тёмный фон";
   setSum("sumBg", [bg, `цвет: ${$("color").selectedOptions[0]?.textContent.toLowerCase() ?? ""}`]);
   setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? `заголовок: ${$("titleText").value.trim()}` : "без заголовка"]);
   const t = $("tafsirOn").checked;
