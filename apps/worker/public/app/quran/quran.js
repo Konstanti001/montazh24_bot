@@ -1047,6 +1047,8 @@ function collectPrefs() {
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
     subsOn: $("subsOn").checked, look: $("look").value, show: $("show").value, trText: $("trText").checked, labelOn: $("labelOn").checked,
+    // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
+    picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
   };
 }
 let saveTimer = null;
@@ -1155,6 +1157,10 @@ function showPrefs(p, fromLink) {
 function takeProject(cfg) {
   S.projectId = cfg.project?.id ?? null; S.projectNo = cfg.project?.no ?? null;
   S.heard = new Set(cfg.project?.heard || []);
+  // The frames picked in this project come back in the same order (until the user changes the page).
+  if (!S.touched && Array.isArray(cfg.project?.picked)) {
+    S.picked = cfg.project.picked.filter((p) => p && p.url).map((p) => ({ ...p }));
+  }
   showProject();
 }
 /**
@@ -1164,6 +1170,7 @@ function takeProject(cfg) {
 function takeFresh(cfg, kept, fromLink) {
   S.cfg = cfg;
   takeProject(cfg);
+  renderFrames();
   if (!same(cfg.looks, kept.looks)) { const v = $("look").value; fillLooks(); setIf("look", v); }
   applyFlags();
   if (!S.touched && !same(cfg.prefs, kept.prefs)) { showPrefs(cfg.prefs, fromLink); drum?.refresh(); syncOpts(); summary(); }

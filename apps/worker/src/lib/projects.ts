@@ -120,12 +120,16 @@ export async function deleteProject(env: Env, userId: number, id: string) {
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
   }
+  // Frames kept for this project (copies of stock photos whose links expire).
+  const frames = await env.DB.prepare(`SELECT key, thumb_key FROM photos WHERE project_id = ? AND user_id = ?`).bind(id, userId).all<{ key: string; thumb_key: string | null }>();
+  for (const f of frames.results ?? []) { files.add(f.key); if (f.thumb_key) files.add(f.thumb_key); }
   const all = [...files];
   for (let i = 0; i < all.length; i += 500) await env.BUCKET.delete(all.slice(i, i + 500));
 
   await env.DB.batch([
     env.DB.prepare(`DELETE FROM jobs WHERE project_id = ?`).bind(id),
     env.DB.prepare(`DELETE FROM text_media WHERE project_id = ?`).bind(id),
+    env.DB.prepare(`DELETE FROM photos WHERE project_id = ? AND user_id = ?`).bind(id, userId),
     env.DB.prepare(`DELETE FROM projects WHERE id = ? AND user_id = ?`).bind(id, userId),
   ]);
   return { ok: true, files: all.length };

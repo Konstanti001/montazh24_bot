@@ -20,13 +20,13 @@ export interface PhotoRow {
 }
 
 async function count(env: Env, userId: number): Promise<number> {
-  const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM photos WHERE user_id = ?`).bind(userId).first<{ n: number }>();
+  const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM photos WHERE user_id = ? AND project_id IS NULL`).bind(userId).first<{ n: number }>();
   return r?.n ?? 0;
 }
 
 /** The user's photos, newest first, with links to show them. */
 export async function listPhotos(env: Env, userId: number) {
-  const rows = await env.DB.prepare(`SELECT * FROM photos WHERE user_id = ? AND status = 'ready' ORDER BY created_at DESC LIMIT ${MAX_PHOTOS}`).bind(userId).all<PhotoRow>();
+  const rows = await env.DB.prepare(`SELECT * FROM photos WHERE user_id = ? AND status = 'ready' AND project_id IS NULL ORDER BY created_at DESC LIMIT ${MAX_PHOTOS}`).bind(userId).all<PhotoRow>();
   return Promise.all((rows.results ?? []).map(async (r) => ({
     id: r.id, type: r.type, source: r.source, name: r.name, bytes: r.bytes, originUrl: r.origin_url,
     url: await presign(env, r.key, "GET", 3600),
@@ -61,14 +61,15 @@ export async function finishPhotoUpload(env: Env, userId: number, id: string) {
  * Keep a stock photo or clip in «Мои фото»: the Worker copies the file (and the clip's still picture) from the
  * Pixabay or Pexels CDN, so it stays even when the service's link expires. The same file is kept once.
  */
-export async function saveStockPhoto(env: Env, userId: number, b: { url?: unknown; type?: unknown; thumb?: unknown }, f: typeof fetch = fetch) {
+export async function saveStockPhoto(env: Env, userId: number, b: { url?: unknown; type?: unknown; thumb?: unknown }, f: typeof fetch = fetch, projectId?: string) {
   const host = stockHost(b.url);
   const type = b.type === "video" ? "video" : b.type === "image" ? "image" : null;
   if (!host || !type) throw new PhotoError("bad_url");
   const url = String(b.url);
   const known = await env.DB.prepare(`SELECT id FROM photos WHERE user_id = ? AND origin_url = ?`).bind(userId, url).first<{ id: string }>();
   if (known) return { id: known.id, already: true };
-  if ((await count(env, userId)) >= MAX_PHOTOS) throw new PhotoError("too_many_photos", 409);
+  // A copy kept for a project does not count in «Мои фото».
+  if (!projectId && (await count(env, userId)) >= MAX_PHOTOS) throw new PhotoError("too_many_photos", 409);
   const res = await f(url, { signal: AbortSignal.timeout(60_000) });
   if (!res.ok || !res.body) throw new PhotoError("download_failed", 502);
   const max = type === "video" ? MAX_SAVED_CLIP : MAX_PHOTO_BYTES.image;
@@ -91,8 +92,8 @@ export async function saveStockPhoto(env: Env, userId: number, b: { url?: unknow
       }
     }
   }
-  await env.DB.prepare(`INSERT INTO photos (id, user_id, key, thumb_key, type, source, origin_url, bytes, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?)`)
-    .bind(id, userId, key, thumbKey, type, host, url, buf.byteLength, Date.now()).run();
+  await env.DB.prepare(`INSERT INTO photos (id, user_id, key, thumb_key, type, source, origin_url, bytes, status, created_at, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?)`)
+    .bind(id, userId, key, thumbKey, type, host, url, buf.byteLength, Date.now(), projectId ?? null).run();
   return { id, already: false };
 }
 
@@ -112,5 +113,24 @@ export async function photoMedia(env: Env, userId: number, ids: string[]): Promi
   const rows = await env.DB.prepare(`SELECT id, key, type FROM photos WHERE user_id = ? AND status = 'ready' AND id IN (${uniq.map(() => "?").join(",")})`)
     .bind(userId, ...uniq).all<{ id: string; key: string; type: "image" | "video" }>();
   for (const r of rows.results ?? []) out.set(r.id, { url: await presign(env, r.key, "GET", 6 * 3600), type: r.type === "video" ? "video" : "image" });
+  return out;
+}
+
+/** A stock link that stops working after a while (Pixabay photos, /get/…); clips and Pexels files stay. */
+export function stockLinkExpires(u: unknown): boolean {
+  if (stockHost(u) !== "pixabay") return false;
+  try { return new URL(String(u)).pathname.startsWith("/get/"); } catch { return false; }
+}
+
+/** Links to show the user's photos with these ids (their own, kept for a project too). */
+export async function photoViews(env: Env, userId: number, ids: string[]): Promise<Map<string, { url: string; thumb: string | null; type: "image" | "video" }>> {
+  const out = new Map<string, { url: string; thumb: string | null; type: "image" | "video" }>();
+  const uniq = [...new Set(ids)].slice(0, 40);
+  if (!uniq.length) return out;
+  const rows = await env.DB.prepare(`SELECT id, key, thumb_key, type FROM photos WHERE user_id = ? AND status = 'ready' AND id IN (${uniq.map(() => "?").join(",")})`)
+    .bind(userId, ...uniq).all<{ id: string; key: string; thumb_key: string | null; type: "image" | "video" }>();
+  for (const r of rows.results ?? []) {
+    out.set(r.id, { url: await presign(env, r.key, "GET", 3600), thumb: r.thumb_key ? await presign(env, r.thumb_key, "GET", 3600) : null, type: r.type === "video" ? "video" : "image" });
+  }
   return out;
 }

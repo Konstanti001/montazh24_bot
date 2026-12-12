@@ -12,7 +12,8 @@ import {
   countAyahs, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
   qfCheck, qfConfigured, QuranError, quranEnabled, type TafsirPiece,
 } from "../lib/quran.ts";
-import { addTrace, draftProject, findProject, numberProject, projectNo, updateState, type ProjectRef } from "../lib/drafts.ts";
+import { addTrace, draftProject, findProject, numberProject, parsePicked, projectNo, updateState, type PickedFrame, type ProjectRef } from "../lib/drafts.ts";
+import { photoViews, saveStockPhoto, stockLinkExpires } from "../lib/photos.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
@@ -52,6 +53,7 @@ async function pageProject(env: Env, userId: number, asked: string | undefined):
   const p = asked ? await findProject(env, userId, "quran", asked) : null;
   if (p) {
     if (!p.state.prefs) p.state.prefs = await prefsFromLastJob(env, p.id);
+    if (!p.state.picked) p.state.picked = await pickedFromLastJob(env, p.id);
     return p;
   }
   const d = await draftProject(env, userId, "quran", "Коран");
@@ -69,7 +71,49 @@ async function prefsFromLastJob(env: Env, projectId: string) {
   } catch { return undefined; }
 }
 
-const projectOut = (p: ProjectRef) => ({ id: p.id, no: projectNo(p.num, "quran"), title: p.title, built: p.built, heard: p.state.heard ?? [], voices: p.state.voices ?? [] });
+/** The frames a project built before frames were kept was made with: those of its last version. */
+async function pickedFromLastJob(env: Env, projectId: string): Promise<PickedFrame[] | undefined> {
+  const j = await env.DB.prepare(`SELECT text_spec FROM jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1`).bind(projectId).first<{ text_spec: string | null }>();
+  try { return parsePicked((JSON.parse(j?.text_spec ?? "null") as { visuals?: { picked?: unknown } } | null)?.visuals?.picked); } catch { return undefined; }
+}
+
+/**
+ * The project for the page. Its picked frames come with links to show them: a photo (the user's, or a copy kept
+ * for the project) gets a fresh link; one that is gone is left out.
+ */
+async function projectOut(env: Env, userId: number, p: ProjectRef) {
+  const picked = p.state.picked ?? [];
+  const views = await photoViews(env, userId, picked.flatMap((x) => ("photo" in x ? [x.photo] : [])));
+  return {
+    id: p.id, no: projectNo(p.num, "quran"), title: p.title, built: p.built, heard: p.state.heard ?? [], voices: p.state.voices ?? [],
+    picked: picked.flatMap((x): Record<string, unknown>[] => {
+      if (!("photo" in x)) return [x];
+      const v = views.get(x.photo);
+      return v ? [{ photo: x.photo, type: v.type, url: v.url, thumb: v.thumb }] : [];
+    }),
+  };
+}
+
+/**
+ * After a build: the project keeps the frames it was made with, so «Открыть и изменить» opens with the same
+ * background. A stock photo whose link expires (Pixabay) is copied into storage for the project once.
+ */
+async function keepFrames(env: Env, userId: number, projectId: string, sent: PickedFrame[]): Promise<void> {
+  const p = await findProject(env, userId, "quran", projectId);
+  if (!p) return;
+  // The page's own list has the previews; the one sent to build is the order that counts.
+  const known = new Map((p.state.picked ?? []).map((x) => ["photo" in x ? `p:${x.photo}` : x.url, x] as const));
+  const out: PickedFrame[] = [];
+  for (const x of sent) {
+    const k = "photo" in x ? `p:${x.photo}` : x.url;
+    const full = known.get(k) ?? x;
+    if (!("photo" in full) && stockLinkExpires(full.url)) {
+      const saved = await saveStockPhoto(env, userId, { url: full.url, type: full.type, thumb: full.thumb }, fetch, projectId).catch((e) => { console.error("keep frame failed", e); return null; });
+      out.push(saved ? { photo: saved.id, type: full.type } : full);
+    } else out.push(full);
+  }
+  await updateState(env, userId, "quran", projectId, (s) => ({ ...s, picked: out }));
+}
 
 /**
  * «Стандартный стиль Корана» (Mi 2026-12-11: «такие стандартные настройки должны стоять изначально»): an admin makes
@@ -106,7 +150,7 @@ quran.get("/config", async (c) => {
   const [looks, project] = await Promise.all([firstVisitLook(c.env, user.id), pageProject(c.env, user.id, c.req.query("project") || undefined)]);
   return c.json({
     prefs: parseQuranPrefs(project.state.prefs),
-    project: projectOut(project),
+    project: await projectOut(c.env, user.id, project),
     surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
     reciters: Object.entries(QURAN_RECITERS).map(([id, title]) => ({ id, title, ...(EVERYAYAH_FOLDERS[id] ? { folder: EVERYAYAH_FOLDERS[id] } : {}) })),
     translations: Object.entries(QURAN_TRANSLATIONS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
@@ -133,10 +177,13 @@ quran.get("/config", async (c) => {
  */
 quran.put("/prefs", async (c) => {
   const user = c.get("user");
-  const prefs = parseQuranPrefs(await c.req.json().catch(() => null));
+  const raw = await c.req.json().catch(() => null);
+  const prefs = parseQuranPrefs(raw);
+  // The picked frames belong to the project (not to the user's usual choice).
+  const picked = parsePicked((raw as { picked?: unknown } | null)?.picked);
   await c.env.DB.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).bind(JSON.stringify(prefs), user.id).run();
   const pid = c.req.query("project");
-  if (pid) await updateState(c.env, user.id, "quran", pid, (s) => ({ ...s, prefs }));
+  if (pid) await updateState(c.env, user.id, "quran", pid, (s) => ({ ...s, prefs, ...(picked ? { picked } : {}) }));
   return c.json({ ok: true, prefs });
 });
 
@@ -567,6 +614,9 @@ quran.post("/render", async (c) => {
   await c.env.RENDER_QUEUE.send({ jobId });
   await logEvent(c.env, user.id, "render_start", { projectId, jobId, detail: { via: "quran", output, reciter, ayahs: ayahs.length, translation: ch.translation, tafsir: tafsir ? `${tafsir.slug}:${tafsir.voice}` : null } });
   await countAyahs(c.env, rangeKeys(ch.ranges), "built");
+  // Copying a frame can take a moment: the answer does not wait for it.
+  const kept = keepFrames(c.env, user.id, projectId, parsePicked(spec.visuals.picked) ?? []).catch((e) => console.error("keep frames failed", e));
+  try { c.executionCtx.waitUntil(kept); } catch { await kept; }
   return c.json({ jobId, projectId, no: projectNo(num, "quran"), estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
 });
 
