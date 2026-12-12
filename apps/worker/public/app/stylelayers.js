@@ -196,6 +196,15 @@ export function skewAxis(dx, dy) {
 }
 
 /** What a handle shows while it is dragged, in plain words. */
+/**
+ * The whole shape of a layer in two short lines, shown at the top of the frame during any gesture (Mi 2026-12-12):
+ * a slant you see may come from a turn while the text itself has none, so every number is in sight.
+ */
+export function formLabel(fx) {
+  const f = { ...TF_NEUTRAL, ...fx }, r = Math.round;
+  return `Поворот ${r(f.rotate)}° · наклон ↔ ${r(f.slant)}° ↕ ${r(f.skewY)}°\n3D ↕ ${r(f.tilt)}° ↔ ${r(f.turn)}° · ширина ${r(f.scaleX)}% · высота ${r(f.scaleY)}%`;
+}
+
 export function handleLabel(kind, fx, sizePx) {
   if (kind === "scale") return `Ширина ${fx.scaleX}% · высота ${fx.scaleY}%`;
   if (kind === "skew") return `Наклон ↔ ${fx.slant}° · ↕ ${fx.skewY}°`;
