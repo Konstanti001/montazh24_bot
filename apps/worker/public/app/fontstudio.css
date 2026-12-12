@@ -142,14 +142,19 @@
 
 /* entrance animations, the same idea as the render */
 .fs-anim { display: inline-block; }
-.fs-anim.a-fade { animation: fs-fade .16s ease-out; }
-.fs-anim.a-zoom { animation: fs-zoom .18s ease-out; }
-.fs-anim.a-bounce { animation: fs-bounce .26s ease-out; }
-.fs-anim.a-blur { animation: fs-blur .22s ease-out; }
+/* --am: length of the entrance, --ao: of the fade-out (the sliders in «Анимация»); linear, as libass plays them */
+.fs-anim.a-fade { animation: fs-fade var(--am, .16s) linear; }
+.fs-anim.a-zoom { animation: fs-zoom var(--am, .18s) linear; }
+.fs-anim.a-bounce { animation: fs-bounce var(--am, .26s) linear; }
+.fs-anim.a-blur { animation: fs-blur var(--am, .22s) linear; }
+.fs-anim.a-cinema { animation: fs-cinema var(--am, .7s) linear; }
+.fs-anim.a-out { animation: fs-out var(--ao, .3s) linear forwards; }
 @keyframes fs-fade { from { opacity: 0; } }
 @keyframes fs-zoom { from { transform: scale(.6); } }
 @keyframes fs-bounce { 0% { transform: scale(.5); } 54% { transform: scale(1.15); } 100% { transform: scale(1); } }
-@keyframes fs-blur { from { filter: blur(6px); opacity: 0; } }
+@keyframes fs-blur { 0% { filter: blur(6px); opacity: 0; } 55% { opacity: 1; } 100% { filter: blur(0); } }
+@keyframes fs-cinema { 0% { transform: scale(1.12); filter: blur(3px); opacity: 0; } 60% { opacity: 1; } 100% { transform: scale(1); filter: blur(0); } }
+@keyframes fs-out { to { opacity: 0; } }
 
 /* pop-up panel over the bottom of the frame, opened from the dock (as in the reference) */
 .fs-pop { position: absolute; left: 8px; right: 8px; bottom: calc(var(--fs-dock-h) + 8px + env(safe-area-inset-bottom)); z-index: 5;
@@ -253,6 +258,8 @@
 .fs-ademo .a-zoom { animation: fs-demo-zoom 1.6s ease-out infinite; }
 .fs-ademo .a-bounce { animation: fs-demo-bounce 1.6s ease-out infinite; }
 .fs-ademo .a-blur { animation: fs-demo-blur 1.6s ease-out infinite; }
+.fs-ademo .a-cinema { animation: fs-demo-cinema 2.2s ease-out infinite; }
+@keyframes fs-demo-cinema { 0% { transform: scale(1.25); filter: blur(3px); opacity: 0; } 45%, 100% { transform: scale(1); filter: blur(0); opacity: 1; } }
 @keyframes fs-demo-fade { 0% { opacity: 0; } 20%, 100% { opacity: 1; } }
 @keyframes fs-demo-zoom { 0% { transform: scale(.5); } 18%, 100% { transform: scale(1); } }
 @keyframes fs-demo-bounce { 0% { transform: scale(.4); } 12% { transform: scale(1.2); } 22%, 100% { transform: scale(1); } }

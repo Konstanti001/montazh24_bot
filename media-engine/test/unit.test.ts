@@ -307,6 +307,28 @@ test("ass: entrance of a word group plays on its first line only", () => {
   assert.doesNotMatch(buildAss(words, parseBrandbook({})), /\\fad|\\t\(/);
 });
 
+test("ass: a longer entrance goes on over the next lines of the group, a fade-out takes its end", () => {
+  const words = [{ w: "раз", start: 0, end: 0.4 }, { w: "два", start: 0.4, end: 0.8 }];
+  const sub = (o: object) => buildAss(words, parseBrandbook({ subtitles: { wordsOnScreen: 2, ...o } })).split("\n").filter((l) => l.includes(",Sub,"));
+  // the slider: 600 ms instead of the zoom's own 180; the second line starts 400 ms into it
+  const zoom = sub({ anim: "zoom", animMs: 600 });
+  assert.match(zoom[0]!, /\\fscx60\\fscy60\\t\(0,600,\\fscx100\\fscy100\)/);
+  assert.match(zoom[1]!, /\\fscx60\\fscy60\\t\(-400,200,\\fscx100\\fscy100\)/);
+  assert.doesNotMatch(zoom[1]!, /\\fscx112/); // no pop of the active word while the group still grows
+  const fade = sub({ anim: "fade", animMs: 600 });
+  assert.match(fade[0]!, /\\fad\(600,0\)/);
+  assert.match(fade[1]!, /\\fade\(255,0,0,-400,200,90000000,90000000\)/);
+  // fade-out: the group ends at 1.05 s, so 300 ms of it start at 0.75 s, on the second line (350 ms after its start)
+  const out = sub({ anim: "fade", animOutMs: 300 });
+  assert.match(out[0]!, /\\fad\(160,0\)/);
+  assert.match(out[1]!, /\\fade\(0,0,255,-400,-400,350,650\)/);
+  assert.match(sub({ animOutMs: 300 })[1]!, /\\fade\(0,0,255,/); // works without an entrance too
+  // «Кино»: slow, from a little larger and soft
+  assert.match(sub({ anim: "cinema" })[0]!, /\\fscx112\\fscy112\\t\(0,700,\\fscx100\\fscy100\)\\blur4\\t\(0,700,\\blur0\)\\fad\(420,0\)/);
+  // out of range is refused
+  assert.throws(() => parseBrandbook({ subtitles: { animMs: 5000 } }));
+});
+
 test("ass: название над роликом — маленькое вверху, заголовок — во весь ролик стилем заголовка", () => {
   const ass = buildAss([{ w: "قُلْ", start: 0, end: 1 }], parseBrandbook({}), undefined, { labels: [{ text: "Аль-Ихлас · 1", start: 0, end: 9 }, { text: "Аль-Ихлас 1–4", start: 0, end: 9, big: true }] });
   assert.match(ass, /Dialogue: 6,0:00:00\.00,0:00:09\.00,Label,.*Аль-Ихлас · 1/);
