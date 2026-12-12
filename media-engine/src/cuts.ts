@@ -72,7 +72,8 @@ export function remapWords(words: Word[], keep: Span[]): Word[] {
       if (mid >= k.start && mid <= k.end) {
         const s = Math.max(w.start, k.start) - k.start + offset;
         const e = Math.min(w.end, k.end) - k.start + offset;
-        out.push({ w: w.w, start: round(s), end: round(e) });
+        // keep the rest of the word (`brk` of the Quran parts: without it the reel showed one word at a time)
+        out.push({ ...w, start: round(s), end: round(e) });
         break;
       }
       offset += k.end - k.start;
