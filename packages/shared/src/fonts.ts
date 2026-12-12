@@ -134,8 +134,21 @@ export type TextFx = z.infer<typeof TextFxSchema>;
 export const NEUTRAL_FX: TextFx = TextFxSchema.parse({});
 
 /** How a new group of words appears on screen. */
-export const TEXT_ANIMS = ["none", "fade", "zoom", "bounce", "blur"] as const;
+export const TEXT_ANIMS = ["none", "fade", "zoom", "bounce", "blur", "cinema"] as const;
 export type TextAnim = (typeof TEXT_ANIMS)[number];
+/** How long each entrance takes by itself, ms; the user's slider (`animMs`) replaces it. The same numbers in fontstudio.js. */
+export const ANIM_MS: Record<TextAnim, number> = { none: 0, fade: 160, zoom: 180, bounce: 260, blur: 220, cinema: 700 };
+export const ANIM_MS_MAX = 1500;
+export const ANIM_OUT_MS_MAX = 1000;
+/** Length of the entrance in ms: the slider, or the effect's own. */
+export const animMsOf = (s: { anim: TextAnim; animMs?: number }): number => (s.anim === "none" ? 0 : s.animMs || ANIM_MS[s.anim]);
+const animTimes = {
+  /** Length of the entrance, ms. Absent or 0 = the effect's own length. */
+  animMs: z.number().int().min(0).max(ANIM_MS_MAX).optional(),
+  /** Soft fade-out before the words leave the screen, ms. Absent or 0 = they just go. */
+  animOutMs: z.number().int().min(0).max(ANIM_OUT_MS_MAX).optional(),
+};
+export const AnimTimes = animTimes;
 
 /** "free": the translation is a layer of its own, put where the user dragged it (translation.positionX/Y). */
 export const TRANSLATION_PLACES = ["below", "above", "top", "center", "bottom", "free"] as const;
@@ -234,6 +247,7 @@ export const TextStyleSchema = z.object({
   popActiveWord: z.boolean().default(true),
   /** How each new group of words appears. */
   anim: z.enum(TEXT_ANIMS).default("none"),
+  ...animTimes,
   fx: TextFxSchema.default(NEUTRAL_FX),
   translation: TranslationStyleSchema.default(TranslationStyleSchema.parse({})),
   title: TitleStyleSchema.default(TitleStyleSchema.parse({})),

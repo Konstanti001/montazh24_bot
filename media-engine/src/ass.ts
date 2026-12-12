@@ -1,4 +1,4 @@
-import { fontForWord, fontInfo, frameSize, PERSPECTIVE_PX, titleLook, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { animMsOf, fontForWord, fontInfo, frameSize, PERSPECTIVE_PX, titleLook, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -128,18 +128,34 @@ function fxTags(l: Layer, org: { x: number; y: number }): string {
   return t;
 }
 
+/** Where a line stands in the life of its group of words: ms since the group came, and the fade-out window (ms from the line start). */
+type AnimAt = { off: number; out?: [number, number] };
+
 /**
- * Entrance of a new group of words, put on its first line (times are from the line start).
- * Repeated after every reset, so words after the active one move with the rest.
+ * Entrance and fade-out of a group of words, as tags for one of its lines. A group is several lines (one per
+ * active word), so a long entrance goes on from line to line: the times are counted from the group's start and
+ * may be negative here (libass carries the animation on). Repeated after every reset, so words after the active
+ * one move with the rest. `glow`: the glow copy keeps its own blur.
  */
-function animTags(anim: TextAnim, l: Layer): string {
+function animTags(s: { anim: TextAnim; animMs?: number }, l: Layer, at: AnimAt, glow = false): string {
+  const ms = animMsOf(s), off = Math.round(at.off);
   const sx = l.fx.scaleX, sy = l.fx.scaleY;
   const sc = (k: number) => `\\fscx${Math.round(sx * k)}\\fscy${Math.round(sy * k)}`;
-  if (anim === "fade") return "\\fad(160,0)";
-  if (anim === "zoom") return `${sc(0.6)}\\t(0,180,${sc(1)})`;
-  if (anim === "bounce") return `${sc(0.5)}\\t(0,140,${sc(1.15)})\\t(140,260,${sc(1)})`;
-  if (anim === "blur") return `\\blur10\\t(0,220,\\blur${r1(l.fx.shadowBlur)})\\fad(120,0)`;
-  return "";
+  const T = (a: number, b: number, tags: string) => `\\t(${Math.round(a) - off},${Math.round(b) - off},${tags})`;
+  const blur = (from: number) => (glow ? "" : `\\blur${from}${T(0, ms, `\\blur${r1(l.fx.shadowBlur)}`)}`);
+  let t = "", fadeIn = 0;
+  if (off < ms) {
+    if (s.anim === "fade") fadeIn = ms;
+    if (s.anim === "zoom") t = `${sc(0.6)}${T(0, ms, sc(1))}`;
+    if (s.anim === "bounce") t = `${sc(0.5)}${T(0, ms * 0.54, sc(1.15))}${T(ms * 0.54, ms, sc(1))}`;
+    if (s.anim === "blur") { t = blur(10); fadeIn = Math.round((ms * 6) / 11); }
+    if (s.anim === "cinema") { t = `${sc(1.12)}${T(0, ms, sc(1))}${blur(4)}`; fadeIn = Math.round(ms * 0.6); }
+  }
+  if (!fadeIn && !at.out) return t;
+  if (!at.out && off === 0) return `${t}\\fad(${fadeIn},0)`;
+  const far = 90000000; // "never" for the half that is not used
+  const [o1, o2] = at.out ? at.out.map(Math.round) : [far, far];
+  return `${t}\\fade(${fadeIn ? 255 : 0},0,${at.out ? 255 : 0},${-off},${fadeIn - off},${o1},${o2})`;
 }
 
 /** Tags of the glow copy drawn under the text: a wide soft outline, no letters, no shadow. */
@@ -291,14 +307,24 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   ];
 
   const lines: string[] = [];
+  const animMs = animMsOf(s);
+  /**
+   * The fade-out window of a line (ms from its start), when the group it belongs to fades out and the line reaches
+   * that time. The fade-out never eats the entrance: a short group fades for what is left after it.
+   */
+  const outAt = (groupStart: number, groupEnd: number, start: number, end: number): [number, number] | undefined => {
+    const outMs = Math.min(s.animOutMs ?? 0, Math.max(0, (groupEnd - groupStart) * 1000 - animMs));
+    if (outMs < 40) return undefined;
+    const from = groupEnd * 1000 - outMs;
+    return end * 1000 > from ? [from - start * 1000, (groupEnd - start) * 1000] : undefined;
+  };
   /** A line on layer 1, with its glow copy on layer 0 when the layer glows. */
-  const push = (start: number, end: number, style: string, l: Layer, text: (after: string) => string, extra = "", enter = false) => {
+  const push = (start: number, end: number, style: string, l: Layer, text: (after: string) => string, extra = "", at?: AnimAt) => {
     const glow = glowTags(l);
     const org = style === "Sub" ? { x: cx, y: H - subMarginV - l.sizePx * 0.5 } : { x: trCx, y: H - trMarginV - l.sizePx * 0.5 };
     const base0 = fxTags(l, org);
-    const fx = base0 + (enter ? animTags(s.anim, l) : "");
-    // The glow copy keeps its own blur: a blurring entrance only fades it in.
-    const gfx = base0 + (enter ? (s.anim === "blur" ? "\\fad(120,0)" : animTags(s.anim, l)) : "");
+    const fx = base0 + (at ? animTags(s, l, at) : "");
+    const gfx = base0 + (at ? animTags(s, l, at, true) : "");
     // Each line kind has its own layers: libass moves lines that overlap on one layer out of each other's way,
     // and a glow copy would push the translation off its place.
     const base = style === "Tr" ? 2 : 0;
@@ -341,10 +367,13 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
         const start = w.start;
         const end = i < g.length - 1 ? g[i + 1]!.start : groupEnd;
         if (end <= start) return;
-        // The first line of a group plays the entrance; a growing entrance takes the place of the active word's pop.
-        const enter = i === 0 && s.anim !== "none";
-        const pop = s.popActiveWord && !(enter && (s.anim === "zoom" || s.anim === "bounce"));
-        push(start, end, "Sub", main, (after) => markWords(g.map((x) => x.w), main, s.arabicFont, after, { i, color: active, pop }), "", enter);
+        // The entrance starts on the first line of a group and goes on over the next ones while it lasts;
+        // the fade-out takes the end of the group. A growing entrance takes the place of the active word's pop.
+        const off = (start - g[0]!.start) * 1000, live = off < animMs;
+        const out = outAt(g[0]!.start, groupEnd, start, end);
+        const at = live || out ? { off, out } : undefined;
+        const pop = s.popActiveWord && !(live && (s.anim === "zoom" || s.anim === "bounce" || s.anim === "cinema"));
+        push(start, end, "Sub", main, (after) => markWords(g.map((x) => x.w), main, s.arabicFont, after, { i, color: active, pop }), "", at);
       });
     });
   }
@@ -354,7 +383,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     tl.forEach((l, i) => {
       const end = Math.min(l.end + 0.3, tl[i + 1]?.start ?? Infinity);
       const text = assText(t.uppercase ? l.text.toUpperCase() : l.text);
-      if (end > l.start) push(l.start, end, "Tr", tr, (after) => markWords(text.split(/\s+/), tr, s.arabicFont, after), "", s.anim !== "none");
+      const out = outAt(l.start, end, l.start, end);
+      if (end > l.start) push(l.start, end, "Tr", tr, (after) => markWords(text.split(/\s+/), tr, s.arabicFont, after), "", s.anim !== "none" || out ? { off: 0, out } : undefined);
     });
   }
 
