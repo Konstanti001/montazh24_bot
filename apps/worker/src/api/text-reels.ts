@@ -110,14 +110,19 @@ textReels.post("/prepare", async (c) => {
   return c.json({ text: out, estSec: estimateSeconds(out, Number(b.speed) || 1) });
 });
 
-/** Listen to a voice before choosing it: a short phrase, kept in storage so the same preview is paid for once. */
+/**
+ * Listen to a voice before choosing it: a short phrase, kept in storage so the same preview is paid for once.
+ * The store is shared by all users (просьба Mi 2026-12-12: образец, раз прослушанный, больше не заказываем у сервиса);
+ * the key holds only what changes the sound (see previewKeyParts).
+ */
 textReels.post("/preview", async (c) => {
-  const b = await c.req.json<{ voice?: unknown; style?: string; elevenModel?: string; language?: string; text?: string }>().catch(() => ({} as never));
+  const b = await c.req.json<{ voice?: unknown; style?: string; elevenModel?: string; language?: string; text?: string; speed?: number }>().catch(() => ({} as never));
   const voice = VoiceRefSchema.parse(b.voice);
   const style = (b.style && b.style in READING_STYLES ? b.style : "calm") as keyof typeof READING_STYLES;
   const model = (b.elevenModel && b.elevenModel in ELEVEN_MODELS ? b.elevenModel : "eleven_multilingual_v2") as keyof typeof ELEVEN_MODELS;
   const sample = String(b.text ?? "").trim().slice(0, 220) || SAMPLE[(b.language as keyof typeof SAMPLE) ?? "ru"] || SAMPLE.ru;
-  const hash = await sha(`${voice.provider}|${voice.id}|${style}|${model}|${sample}`);
+  const speed = previewSpeed(b.speed);
+  const hash = await sha(previewKeyParts(voice.provider, voice.id, style, model, speed, sample));
   const key = keys.voicePreview(hash);
   if (!(await c.env.BUCKET.head(key))) {
     let provider = voice.provider as ApiTtsProvider;
@@ -128,7 +133,7 @@ textReels.post("/preview", async (c) => {
       provider = "elevenlabs";
     }
     try {
-      const out = await ttsPiece(provider, id, sample, { style, speed: 1, elevenModel: model, arabic: /[؀-ۿ]/.test(sample), keys: ttsKeys(c.env), signal: AbortSignal.timeout(60_000) });
+      const out = await ttsPiece(provider, id, sample, { style, speed, elevenModel: model, arabic: /[؀-ۿ]/.test(sample), keys: ttsKeys(c.env), signal: AbortSignal.timeout(60_000) });
       await c.env.BUCKET.put(key, out.audio, { httpMetadata: { contentType: out.format === "wav" ? "audio/wav" : "audio/mpeg" } });
     } catch (e) {
       console.error("preview failed", e);
@@ -137,6 +142,21 @@ textReels.post("/preview", async (c) => {
   }
   return c.json({ url: await presign(c.env, key, "GET", 3600) });
 });
+
+/** Preview speed: the settings slider (0.7–1.3, step 0.05); anything else is 1. */
+export function previewSpeed(x: unknown): number {
+  const n = Number(x);
+  return Number.isFinite(n) && n > 0 ? Math.round(Math.min(1.3, Math.max(0.7, n)) * 20) / 20 : 1;
+}
+
+/**
+ * What makes two previews sound the same: the ElevenLabs model only matters for ElevenLabs and own voices,
+ * the reading manner not for Google (Chirp 3 HD takes no style). So switching the model does not re-order a Gemini sample.
+ */
+export function previewKeyParts(provider: string, id: string, style: string, model: string, speed: number, sample: string): string {
+  const eleven = provider === "elevenlabs" || provider === "own";
+  return `${provider}|${id}|${provider === "google" ? "-" : style}|${eleven ? model : "-"}|${speed.toFixed(2)}|${sample}`;
+}
 
 const SAMPLE = {
   ru: "Пророк, мир ему и благословение, сказал: «Лучший из вас тот, кто изучает Коран и обучает ему других».",
