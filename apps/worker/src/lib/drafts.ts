@@ -21,6 +21,30 @@ export interface ProjectState {
   heard?: string[];
   /** Voices tried for the narrator in this project («провайдер:голос|манера|скорость»), the most recent last. */
   voices?: string[];
+  /** The background frames picked in this project, in the order of the reel (see `parsePicked`). */
+  picked?: PickedFrame[];
+}
+
+/** A picked frame: a stock file (its link and preview) or a photo of the user (also one kept for the project). */
+export type PickedFrame = { photo: string; type: "image" | "video" } | { url: string; type: "image" | "video"; thumb?: string; dur?: number };
+
+const https = (v: unknown): v is string => typeof v === "string" && v.length <= 600 && /^https:\/\/[^\s]+$/.test(v);
+
+/** Frames from the page or from storage: only known shapes, at most 40. */
+export function parsePicked(v: unknown): PickedFrame[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: PickedFrame[] = [];
+  for (const x of v.slice(0, 40)) {
+    if (!x || typeof x !== "object") continue;
+    const type = x.type === "video" ? "video" : x.type === "image" ? "image" : null;
+    if (!type) continue;
+    if (typeof x.photo === "string" && /^[0-9a-f-]{36}$/.test(x.photo)) out.push({ photo: x.photo, type });
+    else if (https(x.url)) {
+      const dur = Number(x.dur);
+      out.push({ url: x.url, type, ...(https(x.thumb) ? { thumb: x.thumb } : {}), ...(dur > 0 && dur < 3600 ? { dur } : {}) });
+    }
+  }
+  return out;
 }
 
 export interface ProjectRef { id: string; num: number | null; title: string | null; state: ProjectState; built: boolean }
@@ -32,7 +56,7 @@ function parseState(s: string | null): ProjectState {
     const x = s ? JSON.parse(s) : null;
     if (!x || typeof x !== "object" || Array.isArray(x)) return {};
     const list = (v: unknown) => (Array.isArray(v) ? v.filter((i): i is string => typeof i === "string" && i.length <= 160).slice(-MAX_TRACES) : undefined);
-    return { prefs: x.prefs, heard: list(x.heard), voices: list(x.voices) };
+    return { prefs: x.prefs, heard: list(x.heard), voices: list(x.voices), picked: parsePicked(x.picked) };
   } catch { return {}; }
 }
 

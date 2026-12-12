@@ -625,3 +625,34 @@ test("стандартный стиль Корана: админ задаёт, �
   db.prepare(`UPDATE users SET quran_prefs = '{}', text_presets = NULL WHERE id = ?`).run(USER);
   assert.deepEqual(await names(), []);
 });
+
+test("кадры фона хранятся в проекте: «Открыть и изменить» открывает тот же видеоряд; фото Pixabay копируется", async () => {
+  const restore = withFetch((u) => (u.startsWith("https://pixabay.com/get/") ? new Response(new Uint8Array(1000), { headers: { "Content-Type": "image/jpeg" } }) : null));
+  try {
+    const bucket = memBucket();
+    const { call, put, db, env } = setup({ BUCKET: bucket as never } as never);
+    const c1 = (await (await call("/quran/config", OWNER)).json()) as any;
+    const picked = [
+      { url: "https://cdn.pixabay.com/video/v1.mp4", type: "video", thumb: "https://cdn.pixabay.com/video/v1.jpg", dur: 12 },
+      { url: "https://pixabay.com/get/p1.jpg", type: "image", thumb: "https://pixabay.com/get/p1_640.jpg" },
+    ];
+    await put(`/quran/prefs?project=${c1.project.id}`, OWNER, { reciter: "ar.husary", picked });
+    let c = (await (await call("/quran/config", OWNER)).json()) as any;
+    assert.deepEqual(c.project.picked, picked, "черновик помнит кадры в том же порядке");
+    const r = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], projectId: c1.project.id, output: "reel",
+      visuals: { picked: picked.map(({ url, type }) => ({ url, type })) } });
+    assert.equal(r.status, 200);
+    // A new visit is a new draft without these frames; the built project keeps them.
+    c = (await (await call("/quran/config", OWNER)).json()) as any;
+    assert.deepEqual(c.project.picked, []);
+    c = (await (await call(`/quran/config?project=${c1.project.id}`, OWNER)).json()) as any;
+    assert.equal(c.project.picked.length, 2);
+    assert.deepEqual(c.project.picked[0], picked[0], "клип со стока остаётся ссылкой");
+    assert.ok(c.project.picked[1].photo, "фото Pixabay скопировано");
+    assert.match(c.project.picked[1].url, /\/photos\//);
+    const row = db.prepare(`SELECT project_id FROM photos WHERE id = ?`).get(c.project.picked[1].photo) as any;
+    assert.equal(row.project_id, c1.project.id);
+    const { listPhotos } = await import("../src/lib/photos.ts");
+    assert.deepEqual(await listPhotos(env as never, OWNER), [], "копия для проекта не видна в «Мои фото»");
+  } finally { restore(); }
+});
