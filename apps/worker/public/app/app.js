@@ -1094,14 +1094,18 @@ function loadLogo() { api("/logo").then(showLogoName).catch(() => {}); }
 
 /** «Настройки → Сбросить настройки»: the standard look of the text and the standard place of the logo are back. */
 async function resetSettings() {
-  const yes = await confirmBox("Вернуть стандартный вид текста: шрифты, места аята, перевода и заголовка, плавное появление, место логотипа?\n\nГолос, музыка, сам логотип и ваши сохранённые стили останутся.");
+  const yes = await confirmBox("Сбросить все настройки по умолчанию?\n\nТекст: стандартный стиль, места аята, перевода, заголовка и логотипа, плавное появление.\nГолос: Сидор, самая быстрая скорость, темп «Спокойно», пауза 0,25 с.\n\nВаша музыка, логотип, свои голоса и сохранённые стили останутся.");
   if (!yes) return;
   const bt = $("setReset");
   bt.disabled = true;
   try {
-    showLogoName(await resetSubStyle());
+    const r = await resetSubStyle();
+    showLogoName(r.logo);
+    if (r.ui) { state.ui = { ...r.ui, video: state.ui.video }; showUiNames(); }
+    state.voiceCfg = null;
+    voiceCfg().then(showVoiceName).catch(() => {});
     tg?.HapticFeedback?.notificationOccurred?.("success");
-    toast("Готово: стандартные настройки возвращены");
+    toast("Готово: настройки по умолчанию возвращены");
   } catch (e) { toast(e.message); }
   bt.disabled = false;
 }

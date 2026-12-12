@@ -12,7 +12,7 @@ import { keys, presign } from "../lib/r2.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { quranEnabled } from "../lib/quran.ts";
 import { textStyleFor } from "../lib/textstyle.ts";
-import { cloneHelp, ownVoiceIds, refreshTraining, shortenText, textReelsEnabled, TextReelError, ttsKeys, voiceCatalog } from "../lib/textreels.ts";
+import { cloneHelp, ownVoiceIds, refreshTraining, shortenText, standardVoicePrefs, textReelsEnabled, TextReelError, ttsKeys, voiceCatalog } from "../lib/textreels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 
@@ -63,7 +63,11 @@ textReels.get("/config", async (c) => {
 /** «Настройки → Голос»: the voice settings the user set once. */
 async function getVoicePrefs(env: Env, userId: number): Promise<VoicePrefs & { saved: boolean }> {
   const row = await env.DB.prepare(`SELECT voice_prefs FROM users WHERE id = ?`).bind(userId).first<{ voice_prefs: string | null }>();
-  if (!row?.voice_prefs) return { ...parseVoicePrefs(null), saved: false };
+  // Never set: the standard narrator, as if chosen (when the bot has that voice).
+  if (!row?.voice_prefs) {
+    const std = await standardVoicePrefs(env, userId).catch(() => parseVoicePrefs(null));
+    return { ...std, saved: std.voice !== null };
+  }
   try { return { ...parseVoicePrefs(JSON.parse(row.voice_prefs)), saved: true }; } catch { return { ...parseVoicePrefs(null), saved: false }; }
 }
 

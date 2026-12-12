@@ -973,20 +973,23 @@ function endBuild(ok) {
   if (ok) S.railDone = true; // the filled rail stays until the next tap on a step
   else clearRail();
 }
+/**
+ * «Стиль текста»: «Стандартный» first (built in, always there: Mi 2026-12-12), then «Последний вариант» (what was last
+ * set in the editor without saving it under a name; it used to be called «Мой обычный стиль»), then «Мои стили».
+ */
+function lookItems(looks) {
+  return [{ id: "std", title: "Стандартный" }, { id: "", title: "Последний вариант" }, ...looks.map((l) => ({ id: l.id, title: `⭐ ${l.name}` }))];
+}
 /** Back from the editor: the list of «Мои стили» may have changed; the look shown there is the one used. */
 function afterEditor() {
   const looks = myStyles().map((m) => ({ id: m.id, name: m.name }));
   S.cfg.looks = looks;
-  const items = [{ id: "", title: "Мой обычный стиль" }, ...looks.map((l) => ({ id: l.id, title: `⭐ ${l.name}` }))];
-  fillSelect("look", items, currentMyStyle() || "");
+  fillSelect("look", lookItems(looks), currentMyStyle() || "");
   S.fromStudio = true;
   summary();
 }
 function fillLooks() {
-  const looks = S.cfg.looks || [];
-  const items = [{ id: "", title: "Мой обычный стиль" }, ...looks.map((l) => ({ id: l.id, title: `⭐ ${l.name}` }))];
-  const quranLook = looks.find((l) => /коран|quran|قرآن/i.test(l.name));
-  fillSelect("look", items, quranLook?.id ?? "");
+  fillSelect("look", lookItems(S.cfg.looks || []), "std");
 }
 
 // ---------- the page remembers the user's choice ----------
@@ -1274,7 +1277,7 @@ async function init() {
   const openEditor = async () => {
     haptic();
     const id = $("look").value;
-    if (id && id !== currentMyStyle()) useMyStyle(id);
+    if (id && id !== currentMyStyle()) useMyStyle(id, { quran: true });
     const trLang = S.cfg.translations.find((t) => t.id === $("translation").value)?.lang || "ru";
     // The example is the first chosen ayah (its first part, when shown in parts) with the chosen translation.
     let sample;

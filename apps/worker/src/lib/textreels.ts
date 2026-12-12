@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  GEMINI_VOICES, LANG_NAMES, OPENAI_VOICES, STOCK_THEMES, resolveStockSource, stockHost, type TextReelMedia, type TextReelSpec, type VoiceInfo,
+  GEMINI_VOICES, LANG_NAMES, OPENAI_VOICES, STANDARD_VOICE, STANDARD_VOICE_NAME, STOCK_THEMES, parseVoicePrefs, resolveStockSource, stockHost, type TextReelMedia, type TextReelSpec, type VoiceInfo, type VoicePrefs,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { isAdmin } from "./db.ts";
@@ -70,6 +70,18 @@ export async function voiceCatalog(env: Env, userId: number) {
     voices: [...(env.OPENAI_API_KEY ? OPENAI_VOICES : []), ...(env.GEMINI_API_KEY ? GEMINI_VOICES : []), ...eleven],
     own: (own.results ?? []).map((v) => ({ id: v.id, name: v.name, kind: v.kind, status: v.status, error: v.error, sampleSec: Math.round(v.sample_sec), samples: v.samples })),
   };
+}
+
+/**
+ * The standard narrator (STANDARD_VOICE): «Сидор» from the common voices, else the user's own ready voice of that
+ * name, else no voice chosen (the settings then ask to pick one); speed, reading style and pause always as standard.
+ */
+export async function standardVoicePrefs(env: Env, userId: number): Promise<VoicePrefs> {
+  const { voices, own } = await voiceCatalog(env, userId);
+  const common = voices.find((v) => STANDARD_VOICE_NAME.test(v.name));
+  const mine = own.find((v) => v.status === "ready" && STANDARD_VOICE_NAME.test(v.name));
+  const voice = common ? { provider: common.provider, id: common.id } : mine ? { provider: "own" as const, id: mine.id } : null;
+  return parseVoicePrefs({ ...STANDARD_VOICE, voice });
 }
 
 /** ElevenLabs voice_id for each of the user's ready own voices used in a spec. */
