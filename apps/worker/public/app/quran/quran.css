@@ -219,10 +219,12 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 .qpart:first-of-type { border-top: 0; }
 .qpart .pn { grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; color: #1a1408; background: var(--accent); margin-top: 8px; }
 .qpart .ar { margin: 0; font-size: 20px; }
-/* The ayah's number after its last part: Arabic digits in a thin gold ring, like the medallion in the reel and the mushaf.
-   Drawn with CSS: phone fonts do not put the digits inside the «۝» sign. */
-.anum { display: inline-flex; align-items: center; justify-content: center; min-width: 1.35em; height: 1.35em; padding: 0 .18em;
-  border: 1.5px solid currentColor; border-radius: 999px; font-size: .72em; line-height: 1; vertical-align: .12em; opacity: .9; }
+/* The ayah's number after its last part: the mushaf's end-of-ayah ornament (Noto Naskh Arabic «۝», the same as in the
+   reel) with the digits laid over its middle. */
+@font-face { font-family: "AyahMark"; src: url("../fonts/ayah-mark.woff2") format("woff2"); font-display: block; }
+.anum { position: relative; display: inline-block; font-family: "AyahMark", serif; font-size: 1.15em; line-height: 1; vertical-align: -.05em; }
+.anum::before { content: "\06DD"; }
+.anum-d { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: .5em; padding-top: .04em; }
 .no-num .anum { display: none; }
 .qpart .tr { grid-column: 2; }
 
