@@ -722,3 +722,97 @@ export function ayahAudioUrl(reciter: QuranReciter, n: number, bitrate: number):
   }
   return `https://cdn.islamic.network/quran/audio/${bitrate}/${reciter}/${n}.mp3`;
 }
+
+/** Pause between an ayah and its translation when both are read. */
+export const AYAH_TR_GAP_SEC = 0.4;
+/** Pause between the last ayah and the first translation when all translations are read at the end. */
+export const END_TR_GAP_SEC = 0.8;
+
+/**
+ * Word timings of one ayah (`[start, end]` ms from the ayah's start, in the source's order) as the reciter's pauses:
+ * the middle of each gap between two words. Lets exact timings (Quran.Foundation) move the part borders.
+ */
+export function pausesFromWordTimes(times: [number, number][] | undefined): number[] {
+  const out: number[] = [];
+  for (let k = 1; k < (times?.length ?? 0); k++) {
+    const a = times![k - 1]![1], b = times![k]![0];
+    if (b - a >= 80) out.push(round3((a + b) / 2000));
+  }
+  return out;
+}
+
+/**
+ * The timeline of a Quran reel before it is built, for the preview in the style editor (Mi 2026-12-12: «пролистать
+ * и посмотреть, как будут сменяться аяты»). The same branches and the same `quranTimeline` as the render
+ * (media-engine `reciteAyahs`), only the lengths are given instead of measured: `recDurs[i]` the reciter's ayah i,
+ * `trSec(text)` the narrator reading a piece of the translation. `pauses[i]` / `wordTimes[i]` the reciter's
+ * pauses or exact word timings inside ayah i, when known.
+ */
+export function previewTimeline(
+  ayahs: { ar: string; tr: string; key?: string }[], recDurs: number[],
+  o: {
+    read?: "ar" | "tr" | "both"; trWhen?: "ayah" | "part" | "end"; show?: "ayah" | "parts" | "lines";
+    subs?: boolean; trText?: boolean; num?: boolean; lead?: number;
+    trSec?: (text: string) => number; pauses?: number[][]; wordTimes?: ([number, number][] | undefined)[];
+  } = {},
+): { duration: number; words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[] } {
+  const lead = o.lead ?? 0.25;
+  const read = o.read ?? "ar";
+  const when = read === "both" ? o.trWhen ?? "ayah" : "ayah";
+  const trSec = o.trSec ?? ((t: string) => t.length / 14 + 0.35);
+  const rec = ayahs.map((_, i) => Math.max(0.3, recDurs[i] ?? 0));
+  const pauses = ayahs.map((_, i) => o.pauses?.[i] ?? pausesFromWordTimes(o.wordTimes?.[i]));
+  const shown = { subs: o.subs !== false, trText: o.trText !== false, num: o.num === true, mode: o.show === "lines" ? "lines" as const : "sentences" as const };
+  const maxWords = o.show && o.show !== "ayah" ? AYAH_CHUNK_WORDS : Infinity;
+  const mode = shown.mode;
+  const end = (t: { spans: { end: number }[] }) => t.spans.at(-1)?.end ?? lead;
+  if (when === "part") {
+    const units: { ayah: number; ar: string; tr: string; arDur: number; key?: string }[] = [];
+    ayahs.forEach((a, i) => {
+      const d = rec[i]!;
+      const sp = mode === "lines" ? splitAyah(a.ar, a.tr, AYAH_CHUNK_WORDS, a.key, "lines") : splitAyah(a.ar, a.tr, SENTENCE_WORDS, a.key, "sentences");
+      const ok = sp.ar.length > 1 && sp.tr.length === sp.ar.length && sp.tr.every((t) => t.trim());
+      if (!ok) { units.push({ ayah: i, ar: a.ar, tr: a.tr.trim(), arDur: d, key: a.key }); return; }
+      const cuts = partBorders(sp.ar, Math.max(0.2, d - 0.1), pauses[i]!);
+      sp.ar.forEach((ar, k) => {
+        const from = k ? cuts[k - 1]! : 0, to = k < sp.ar.length - 1 ? cuts[k]! : d;
+        units.push({ ayah: i, ar, tr: sp.tr[k]!.trim(), arDur: Math.max(0.1, to - from), ...(k === sp.ar.length - 1 ? { key: a.key } : {}) });
+      });
+    });
+    const durs = units.map((u) => u.arDur + AYAH_TR_GAP_SEC + trSec(u.tr));
+    const t = quranTimeline(units, durs, lead, AYAH_GAP_SEC, Infinity, { arDurs: units.map((u) => u.arDur), trGap: AYAH_TR_GAP_SEC, ...shown });
+    const spans = ayahs.map((_, i) => {
+      const own = t.spans.filter((_, k) => units[k]!.ayah === i);
+      return { start: own[0]!.start, end: own[own.length - 1]!.end };
+    });
+    return { duration: end(t), words: t.words, phrases: t.phrases, spans };
+  }
+  if (when === "end") {
+    const t = quranTimeline(ayahs, rec, lead, AYAH_GAP_SEC, maxWords, { arDurs: rec, pauses, ...shown });
+    let at = lead + rec.reduce((x, y) => x + y, 0) + AYAH_GAP_SEC * (ayahs.length - 1) + END_TR_GAP_SEC;
+    ayahs.forEach((a, i) => {
+      const tr = a.tr.trim(), d = trSec(tr);
+      if (shown.trText && tr) {
+        t.words.push({ w: "", start: round3(at + 0.05), end: round3(at + Math.max(0.35, d - 0.05)) });
+        t.phrases.push({ i0: t.words.length - 1, i1: t.words.length - 1, text: tr });
+      }
+      t.spans[i] = { start: t.spans[i]!.start, end: round3(at + d) };
+      at += d + AYAH_GAP_SEC;
+    });
+    return { duration: end(t), ...t };
+  }
+  const durs = ayahs.map((a, i) => (read === "ar" ? rec[i]! : read === "tr" ? trSec(a.tr.trim()) : rec[i]! + AYAH_TR_GAP_SEC + trSec(a.tr.trim())));
+  const t = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, maxWords,
+    read === "tr" ? shown : { arDurs: rec, pauses, ...(read === "both" ? { trGap: AYAH_TR_GAP_SEC } : {}), ...shown });
+  return { duration: end(t), ...t };
+}
+
+/** What is on screen at `t` seconds: the first line (`ar`, the word or part shown) and the second (`tr`). */
+export function timelineAt(tl: { words: Word[]; phrases: Phrase[] }, t: number): { main: string; tr: string; i: number } {
+  let i = -1;
+  for (let k = 0; k < tl.words.length; k++) { if (tl.words[k]!.start <= t) i = k; else break; }
+  if (i < 0) i = tl.words.length ? 0 : -1;
+  if (i < 0) return { main: "", tr: "", i };
+  const ph = tl.phrases.find((p) => p.i0 <= i && i <= p.i1);
+  return { main: tl.words[i]!.w, tr: ph?.text ?? "", i };
+}
