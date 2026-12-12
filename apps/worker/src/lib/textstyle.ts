@@ -1,4 +1,4 @@
-import { parseTextStyle, patchBrandbook, type Brandbook, type TextStyle } from "@montazher/shared";
+import { FACTORY_QURAN_STYLE, parseTextStyle, patchBrandbook, type Brandbook, type TextStyle } from "@montazher/shared";
 import type { Env } from "../env.ts";
 
 /** The user's saved subtitle look, or null if they never changed it. */
@@ -29,6 +29,11 @@ export async function textStyleFor(env: Env, userId: number, sent?: unknown): Pr
     return style;
   }
   return getTextStyle(env, userId);
+}
+
+/** «Сбросить настройки»: forget the last look, so the standard one is used again. «Мои стили» stay. */
+export async function clearTextStyle(env: Env, userId: number): Promise<void> {
+  await env.DB.prepare(`UPDATE users SET text_style = NULL WHERE id = ?`).bind(userId).run();
 }
 
 export interface MyLook { id: string; name: string; style: TextStyle }
@@ -68,4 +73,37 @@ export async function deleteMyLook(env: Env, userId: number, id: string): Promis
   const next = (await listMyLooks(env, userId)).filter((x) => x.id !== id);
   await env.DB.prepare(`UPDATE users SET text_presets = ? WHERE id = ?`).bind(JSON.stringify(next), userId).run();
   return next;
+}
+
+/**
+ * «Стандартный стиль Корана»: the look a user gets in «Мои стили» as «Коран» on the first visit of the Quran page,
+ * and gets back with «Сбросить настройки». It is the built-in one (FACTORY_QURAN_STYLE) until an admin makes one of
+ * their own styles the standard (kept once for everybody in the shared base). The key got a new name when the
+ * built-in look appeared (2026-12-12), so a standard chosen before that no longer applies.
+ */
+export const QURAN_LOOK_KEY = "quran-cache/default-look-v2.json";
+export const QURAN_LOOK_NAME = /коран|quran|قرآن/i;
+export async function quranStandardLook(env: Env): Promise<TextStyle> {
+  const o = await env.BUCKET.get(QURAN_LOOK_KEY).catch(() => null);
+  if (o) {
+    try { const style = parseTextStyle(JSON.parse(await o.text())); if (style) return style; } catch { /* broken: the built-in one */ }
+  }
+  return FACTORY_QURAN_STYLE;
+}
+
+/** «Сбросить настройки»: the user's «Коран» style becomes the standard one again (made anew when it was deleted). */
+export async function resetQuranLook(env: Env, userId: number): Promise<MyLook[]> {
+  const style = await quranStandardLook(env);
+  const mine = (await listMyLooks(env, userId)).find((l) => QURAN_LOOK_NAME.test(l.name));
+  const looks = mine ? await updateMyLook(env, userId, mine.id, { style }) : await addMyLook(env, userId, "Коран", style);
+  // The Quran page remembers which style was chosen: it is «Коран» again.
+  const id = looks.find((l) => QURAN_LOOK_NAME.test(l.name))?.id;
+  const row = await env.DB.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).bind(userId).first<{ quran_prefs: string | null }>();
+  if (id && row?.quran_prefs) {
+    try {
+      const prefs = JSON.parse(row.quran_prefs) as Record<string, unknown>;
+      await env.DB.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).bind(JSON.stringify({ ...prefs, look: id }), userId).run();
+    } catch { /* broken prefs: the page starts anew by itself */ }
+  }
+  return looks;
 }

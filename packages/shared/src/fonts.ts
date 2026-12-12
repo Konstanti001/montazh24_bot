@@ -432,3 +432,42 @@ export function lookStyle(id: string, lang: "ru" | "en" | "ar" = "ru", keep?: Pi
     fx: { ...NEUTRAL_FX, ...l.look.fx },
     translation: { ...base.translation, ...l.look.translation, fx: { ...NEUTRAL_FX, ...l.look.translation?.fx }, place: keep?.place ?? base.translation.place } });
 }
+
+/**
+ * The looks a new user starts with (Mi 2026-12-12: «настройки по умолчанию … и кнопка сбросить настройки»).
+ * «Сбросить настройки» brings them back. Kept apart from the schema defaults, so styles saved earlier read as before.
+ *
+ * Soft entrance and soft leaving of every phrase: 400 ms in, 300 ms out for the calm Quran reel, the fade's own
+ * 160 ms for fast speech (Material 3 motion: leaving is shorter than entering; film subtitles fade 200–500 ms).
+ */
+export const FACTORY_STYLE: TextStyle = TextStyleSchema.parse({
+  ...lookStyle("youtube", "ru")!,
+  anim: "fade", animOutMs: 160,
+  translation: { ...lookStyle("youtube", "ru")!.translation, anim: "fade", animOutMs: 160 },
+});
+/**
+ * The standard look of a Quran reel, top to bottom in a 9:16 frame: the title (surah and ayahs) as a small spaced
+ * line of capitals at 20% of the height, the ayah in Amiri Quran standing on the middle line, the translation as
+ * a layer of its own a little lower (its block ends at 61%; a long one moves right under the ayah by itself), and
+ * the lower third left empty for the buttons and the caption of Instagram and YouTube. The logo's own place
+ * (FACTORY_LOGO) is over the title.
+ */
+export const FACTORY_QURAN_STYLE: TextStyle = TextStyleSchema.parse({
+  styleId: "", mainLang: "ar",
+  font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", sizePx: 84,
+  color: "#FFFFFF", activeWordColor: "#FFFFFF", outlineColor: "#141414", outlinePx: 2, shadow: false, uppercase: false, popActiveWord: false,
+  positionX: 0.5, positionY: 0.5,
+  anim: "fade", animMs: 400, animOutMs: 300,
+  fx: { shadowX: 0, shadowY: 3, shadowBlur: 4 },
+  translation: {
+    font: "Manrope Bold", sizePx: 40, color: "#F2F2F2", outlineColor: "#141414", outlinePx: 2, place: "free", positionX: 0.5, positionY: 0.61,
+    anim: "fade", animMs: 400, animOutMs: 300, shadow: false, fx: { shadowX: 0, shadowY: 2, shadowBlur: 3 },
+  },
+  title: {
+    font: "Manrope Bold", sizePx: 30, color: "#E8C36A", outlineColor: "#141414", outlinePx: 1, uppercase: true,
+    positionX: 0.5, positionY: 0.2, anim: "fade", animMs: 400, animOutMs: 300, shadow: false,
+    fx: { shadowX: 0, shadowY: 2, shadowBlur: 3, spacing: 4 },
+  },
+});
+/** Where a logo stands until the user moves it: the middle of the top, over the title; small and a little see-through. */
+export const FACTORY_LOGO = { corner: "topRight", x: 0.5, y: 0.11, widthPx: 120, opacity: 0.9 } as const;

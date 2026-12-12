@@ -23,7 +23,8 @@ function makeEnv() {
 
 test("logo settings: off by default, saved, checked against the limits", async () => {
   const { env } = makeEnv();
-  assert.deepEqual(await getLogoPrefs(env, 1), { enabled: false, corner: "topRight", opacity: 0.85, widthPx: 180 });
+  // never set: off, at the standard place (the middle of the top, small)
+  assert.deepEqual(await getLogoPrefs(env, 1), { enabled: false, corner: "topRight", opacity: 0.9, widthPx: 120, x: 0.5, y: 0.11 });
   await saveLogoPrefs(env, 1, { enabled: true, corner: "bottomLeft", widthPx: 260, opacity: 0.6 });
   assert.deepEqual(await getLogoPrefs(env, 1), { enabled: true, corner: "bottomLeft", opacity: 0.6, widthPx: 260 });
   await assert.rejects(saveLogoPrefs(env, 1, { widthPx: 5000 }), BrandbookError);
@@ -81,4 +82,14 @@ test("the look of the logo: saved with the settings; the original is kept beside
   store.add("users/1/logo-src");
   await deleteLogo(env, 1);
   assert.equal(store.has("users/1/logo-src"), false);
+});
+
+test("«Сбросить настройки»: логотип возвращается на стандартное место, картинка, вид и выключатель остаются", async () => {
+  const { env } = makeEnv();
+  const { resetLogoPlace } = await import("../src/lib/logo.ts");
+  // nothing saved yet: nothing to write, the standard place as it is
+  assert.equal((await resetLogoPlace(env, 1)).y, 0.11);
+  await saveLogoPrefs(env, 1, { enabled: true, corner: "bottomLeft", widthPx: 260, opacity: 0.6, cut: "bg", shadow: true });
+  assert.deepEqual(await resetLogoPlace(env, 1), { enabled: true, corner: "topRight", opacity: 0.9, widthPx: 120, x: 0.5, y: 0.11, cut: "bg", shadow: true });
+  assert.deepEqual(await getLogoPrefs(env, 1), { enabled: true, corner: "topRight", opacity: 0.9, widthPx: 120, x: 0.5, y: 0.11, cut: "bg", shadow: true });
 });

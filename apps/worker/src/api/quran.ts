@@ -17,7 +17,7 @@ import { photoViews, saveStockPhoto, stockLinkExpires } from "../lib/photos.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
-import { addMyLook, getTextStyle, listMyLooks } from "../lib/textstyle.ts";
+import { addMyLook, getTextStyle, listMyLooks, QURAN_LOOK_KEY, QURAN_LOOK_NAME, quranStandardLook } from "../lib/textstyle.ts";
 import { ayahFirstStyle, ayahIsMain, parseTextStyle } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -120,19 +120,12 @@ async function keepFrames(env: Env, userId: number, projectId: string, sent: Pic
  * one of their styles the standard one; a user opening the Quran page for the first time gets a copy of it in
  * «Мои стили» named «Коран», which the page picks by itself. Kept once for everybody in the shared base.
  */
-const DEFAULT_LOOK_KEY = "quran-cache/default-look.json";
-async function defaultLook(env: Env) {
-  const o = await env.BUCKET.get(DEFAULT_LOOK_KEY).catch(() => null);
-  if (!o) return null;
-  try { return parseTextStyle(JSON.parse(await o.text())); } catch { return null; }
-}
 async function firstVisitLook(env: Env, userId: number) {
   const looks = await listMyLooks(env, userId);
-  if (looks.some((l) => /коран|quran|قرآن/i.test(l.name))) return looks;
+  if (looks.some((l) => QURAN_LOOK_NAME.test(l.name))) return looks;
   const row = await env.DB.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).bind(userId).first<{ quran_prefs: string | null }>();
   if (row?.quran_prefs) return looks; // not the first visit: the user's own choice stays
-  const style = await defaultLook(env);
-  return style ? addMyLook(env, userId, "Коран", style) : looks;
+  return addMyLook(env, userId, "Коран", await quranStandardLook(env));
 }
 
 quran.put("/default-look", async (c) => {
@@ -141,7 +134,7 @@ quran.put("/default-look", async (c) => {
   const b = await c.req.json<{ lookId?: unknown }>().catch(() => ({} as { lookId?: unknown }));
   const style = await lookFor(c.env, user.id, b.lookId);
   if (!style) return c.json({ error: "no_style", message: "Стиль не найден" }, 400);
-  await c.env.BUCKET.put(DEFAULT_LOOK_KEY, JSON.stringify({ ...style, styleId: "" }), { httpMetadata: { contentType: "application/json" } });
+  await c.env.BUCKET.put(QURAN_LOOK_KEY, JSON.stringify({ ...style, styleId: "" }), { httpMetadata: { contentType: "application/json" } });
   return c.json({ ok: true });
 });
 

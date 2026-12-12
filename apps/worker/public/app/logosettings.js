@@ -17,7 +17,9 @@ export function logoSummary(info) {
   if (!info) return "…";
   if (!info.has) return "Не загружен: нажмите, чтобы загрузить";
   if (!info.enabled) return "Выключен";
-  return `Включён · ${info.x !== undefined && info.y !== undefined ? "своё место" : CORNERS[info.corner].toLowerCase()}`;
+  // the standard place (FACTORY_LOGO in shared/fonts.ts): the middle of the top
+  const std = info.x === 0.5 && info.y === 0.11;
+  return `Включён · ${std ? "вверху по центру" : info.x !== undefined && info.y !== undefined ? "своё место" : CORNERS[info.corner].toLowerCase()}`;
 }
 
 let current = null;

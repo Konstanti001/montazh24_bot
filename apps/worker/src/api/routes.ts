@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { ALL_LOOKS, FONT_CATALOG, PRESETS, mergeUiPrefs, parseUiPrefs, TextStyleSchema, getPreset, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, STOCK_SOURCES, type Brandbook } from "@montazher/shared";
+import { ALL_LOOKS, FACTORY_STYLE, FONT_CATALOG, PRESETS, mergeUiPrefs, parseUiPrefs, TextStyleSchema, getPreset, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, STOCK_SOURCES, type Brandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { createProject, getJob, isAdmin, quota, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
 import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
@@ -10,12 +10,12 @@ import { jobFileInfo, jobFileName } from "../lib/download.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
 import { deleteTrack, finishUpload as finishMusicUpload, listMusic, MusicError, startUpload as startMusicUpload, useTrack } from "../lib/music.ts";
 import { deleteProject, getProject, listProjects, ProjectError, renameProject } from "../lib/projects.ts";
-import { deleteLogo, logoInfo, logoSource, logoUpload, saveLogoPrefs } from "../lib/logo.ts";
+import { deleteLogo, logoInfo, logoSource, logoUpload, resetLogoPlace, saveLogoPrefs } from "../lib/logo.ts";
 import { deletePhoto, finishPhotoUpload, listPhotos, PhotoError, saveStockPhoto, startPhotoUpload } from "../lib/photos.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 import { textReelsEnabled } from "../lib/textreels.ts";
-import { addMyLook, deleteMyLook, getTextStyle, listMyLooks, saveTextStyle, updateMyLook, withTextStyle } from "../lib/textstyle.ts";
+import { addMyLook, clearTextStyle, deleteMyLook, getTextStyle, listMyLooks, resetQuranLook, saveTextStyle, updateMyLook, withTextStyle } from "../lib/textstyle.ts";
 import { textReels } from "./text-reels.ts";
 import { quran } from "./quran.ts";
 import { quranEnabled } from "../lib/quran.ts";
@@ -88,7 +88,7 @@ api.post("/track", async (c) => {
 api.get("/presets", (c) => c.json(PRESETS.map(({ id, title, description, emoji, brandbook }) => ({ id, title, description, emoji, brandbook }))));
 
 /** Subtitle fonts and ready-made text looks, for the subtitle settings. The app turns a look into a style like lookStyle(). */
-api.get("/fonts", (c) => c.json({ fonts: FONT_CATALOG, base: TextStyleSchema.parse({}), looks: ALL_LOOKS }));
+api.get("/fonts", (c) => c.json({ fonts: FONT_CATALOG, base: TextStyleSchema.parse({}), looks: ALL_LOOKS, factory: FACTORY_STYLE }));
 
 /** «Мои стили»: the user's own named looks. */
 api.get("/text-presets", async (c) => c.json(await listMyLooks(c.env, c.get("user").id)));
@@ -114,6 +114,20 @@ api.put("/text-style", async (c) => {
   if (!style) return c.json({ error: "bad_style" }, 400);
   await saveTextStyle(c.env, c.get("user").id, style);
   return c.json({ style });
+});
+
+/**
+ * «Настройки → Сбросить настройки» (Mi 2026-12-12): the look of the text goes back to the standard one, the «Коран»
+ * style becomes the standard Quran look again, the logo returns to its standard place. The voice, the music, the
+ * logo picture and the other saved styles are not touched.
+ */
+api.post("/reset-style", async (c) => {
+  const user = c.get("user");
+  await clearTextStyle(c.env, user.id);
+  const looks = await resetQuranLook(c.env, user.id);
+  await resetLogoPlace(c.env, user.id);
+  await logEvent(c.env, user.id, "reset_style", {});
+  return c.json({ style: null, looks, logo: await logoInfo(c.env, user.id) });
 });
 
 api.get("/brandbooks", async (c) => {

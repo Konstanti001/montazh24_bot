@@ -4,7 +4,7 @@ import { mountAccordion, sumLine, syncReveals } from "./accordion.js";
 import { PALETTES, dubName, openPrefSheet, paletteName, stockName, textOn } from "./prefsheet.js";
 import { goPage, setPageBack } from "./backstack.js";
 import { logoSummary, openLogoSettings } from "./logosettings.js";
-import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "./subsettings.js";
+import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, resetSubStyle, subStyle, subStyleName } from "./subsettings.js";
 import { patchKept, recall, remember, same } from "./quick.js";
 import { bindSaveButtons, canShareVideo, saveJobFile, saveToGallery, sendJobToChat } from "./save.js";
 import { initTelegramWindow } from "./tgwindow.js";
@@ -462,6 +462,7 @@ function bindEffects() {
   $("setFonts").onclick = () => openSubs("fonts");
   $("setVoice").onclick = openVoice;
   $("setLogo").onclick = openLogo;
+  $("setReset").onclick = resetSettings;
   $("logoLink").onclick = openLogo;
   $("setMotion").onclick = () => openPref("motion");
   $("motionLink").onclick = () => openPref("motion");
@@ -1090,6 +1091,20 @@ function showLogoName(info) {
   sums();
 }
 function loadLogo() { api("/logo").then(showLogoName).catch(() => {}); }
+
+/** «Настройки → Сбросить настройки»: the standard look of the text and the standard place of the logo are back. */
+async function resetSettings() {
+  const yes = await confirmBox("Вернуть стандартный вид текста: шрифты, места аята, перевода и заголовка, плавное появление, место логотипа?\n\nГолос, музыка, сам логотип и ваши сохранённые стили останутся.");
+  if (!yes) return;
+  const bt = $("setReset");
+  bt.disabled = true;
+  try {
+    showLogoName(await resetSubStyle());
+    tg?.HapticFeedback?.notificationOccurred?.("success");
+    toast("Готово: стандартные настройки возвращены");
+  } catch (e) { toast(e.message); }
+  bt.disabled = false;
+}
 function openLogo() {
   openLogoSettings({ api, toast, onChange: showLogoName, onClose: syncBack }).catch((e) => toast(e.message));
 }
