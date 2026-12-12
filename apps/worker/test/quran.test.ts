@@ -82,6 +82,9 @@ test("стиль ролика: по одной части аята, без по�
   assert.equal(b.extras.emoji, false);
   assert.equal(b.speech.translate, false);
   assert.equal(b.speech.translateTo, "ru");
+  assert.equal(b.subtitles.headLook, "main");
+  // A style with a non-Arabic main layer: the title keeps that layer's look, which is now the second line.
+  assert.equal(quranBrandbook(parseBrandbook({}), "ru.kuliev", false).subtitles.headLook, "translation");
 });
 
 test("название и подпись к ролику", () => {

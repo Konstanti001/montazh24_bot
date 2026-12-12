@@ -201,6 +201,60 @@ export const TextStyleSchema = z.object({
 export type TextStyle = z.infer<typeof TextStyleSchema>;
 export const TEXT_STYLE_KEYS = Object.keys(TextStyleSchema.shape) as (keyof TextStyle)[];
 
+/** How far the editor looks at 3D text from (pixels of the frame). The render gives the same picture, see ass.ts. */
+export const PERSPECTIVE_PX = 600;
+
+/** The main layer of the style is made for the ayah: its language is Arabic, or its font is an Arabic one (no Cyrillic). */
+export function ayahIsMain(style: Pick<TextStyle, "mainLang" | "font">): boolean {
+  const sc = fontInfo(style.font).scripts as readonly string[];
+  return style.mainLang === "ar" || (sc.includes("ar") && !sc.includes("cyr"));
+}
+
+/**
+ * A Quran reel always has the ayah (Arabic) as its first line and the translation as its second. A style made with
+ * another main language shows them the other way round in the editor (the main layer in that language, Arabic as
+ * the second layer), so the looks and the places of the two layers change places: the reel then looks like the editor.
+ */
+export function ayahFirstStyle(style: TextStyle): TextStyle {
+  if (ayahIsMain(style)) return style;
+  const t = style.translation;
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  // The second layer as the editor draws it for Arabic ("auto" values worked out).
+  const font = t.font !== "auto" ? t.font : fontInfo(style.arabicFont).scripts.includes("ar") ? style.arabicFont : "Amiri Bold";
+  const own = t.place === "free" ? { x: t.positionX, y: t.positionY }
+    : t.place === "below" || t.place === "above" ? null
+    : { x: style.positionX, y: TRANSLATION_PLACE_Y[t.place] };
+  return TextStyleSchema.parse({
+    ...style,
+    mainLang: "ar",
+    styleId: t.styleId,
+    mainOn: t.on,
+    font,
+    sizePx: clamp(t.sizePx || Math.max(32, Math.round(style.sizePx * 0.8)), 36, 140),
+    color: t.color,
+    activeWordColor: t.color,
+    outlineColor: t.outlineColor || style.outlineColor,
+    outlinePx: t.outlinePx >= 0 ? t.outlinePx : Math.max(2, Math.round(style.outlinePx * 0.7)),
+    uppercase: false,
+    popActiveWord: false,
+    fx: t.fx,
+    ...(own ? { positionX: own.x, positionY: own.y } : {}),
+    translation: {
+      font: style.font,
+      sizePx: style.sizePx,
+      color: style.color,
+      outlineColor: style.outlineColor,
+      outlinePx: style.outlinePx,
+      uppercase: style.uppercase,
+      fx: style.fx,
+      on: style.mainOn,
+      styleId: style.styleId,
+      // Next to each other the two keep their order; apart, each keeps its own place.
+      ...(own ? { place: "free", positionX: style.positionX, positionY: style.positionY } : { place: t.place === "below" ? "above" : "below" }),
+    },
+  });
+}
+
 /** The text look part of the subtitle settings. */
 export function pickTextStyle(subtitles: Record<string, unknown>): TextStyle {
   const out: Record<string, unknown> = {};

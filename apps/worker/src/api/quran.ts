@@ -17,7 +17,7 @@ import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { addMyLook, getTextStyle, listMyLooks } from "../lib/textstyle.ts";
-import { parseTextStyle } from "@montazher/shared";
+import { ayahFirstStyle, ayahIsMain, parseTextStyle } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -526,7 +526,7 @@ quran.post("/render", async (c) => {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
   }
   const style = await lookFor(c.env, user.id, body.lookId);
-  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: body.color, subtitles: body.subtitles }, spec, style), ch.translation);
+  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: body.color, subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style || ayahIsMain(style));
   // «Аят на экране» and «Перевод смыслов» on the page are independent and decide what this reel shows
   // (only the ayah, only the translation, both or nothing); the layer eyes in the style editor don't override them.
   // An old page sends no ayahOn: the ayah then follows «enabled» as before.
@@ -596,11 +596,13 @@ async function lookFor(env: Env, userId: number, lookId: unknown): Promise<TextS
  * The style of a Quran reel on top of the text reel style: the ayah is shown in parts (one part at a time,
  * no word highlight, since the timing is per ayah), no capitals, no AI extras; the translation comes ready.
  */
-export function quranBrandbook(b: Brandbook, translation: QuranTranslation): Brandbook {
+export function quranBrandbook(b: Brandbook, translation: QuranTranslation, ayahMain = true): Brandbook {
   return patchBrandbook(b, {
     name: "Коран → Reels",
     speech: { language: "ar", translate: false, voice: "none", ...(QURAN_TRANSLATIONS[translation].lang ? { translateTo: QURAN_TRANSLATIONS[translation].lang } : {}) },
-    subtitles: { wordsOnScreen: 1, popActiveWord: false, activeWordColor: b.subtitles.color, uppercase: false },
+    // A style whose main layer is not Arabic came here with its layers changed over (ayahFirstStyle):
+    // the title and the label keep the look of that main layer, which is now the second line.
+    subtitles: { wordsOnScreen: 1, popActiveWord: false, activeWordColor: b.subtitles.color, uppercase: false, headLook: ayahMain ? "main" : "translation" },
     extras: { emoji: false, sfx: false, broll: false },
     motion: { enabled: false },
     audio: { music: { trackId: "none" }, cleanVoice: false },

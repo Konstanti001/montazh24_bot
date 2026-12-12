@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fontForWord, parseBrandbook } from "@montazher/shared";
-import { assColor, assText, assTime, buildAss, groupWords } from "../src/ass.ts";
+import { assColor, assText, assTime, buildAss, cameraFx, groupWords } from "../src/ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, wordGaps } from "../src/cuts.ts";
 import { needsWords, dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, musicDuckVolume, zoomExpr } from "../src/pipeline.ts";
 import { spawnSync } from "node:child_process";
@@ -220,9 +220,9 @@ test("ass: Arabic signs a font lacks (﵁, Quran words in a tafsir) never show a
 test("ass: effects of the fine settings become tags, glow is drawn under the text", () => {
   const b = parseBrandbook({ subtitles: { outlinePx: 2, wordsOnScreen: 1, popActiveWord: false, fx: { shadowX: 4, shadowY: 5, slant: 10, rotate: 5, tilt: 20, glow: 6, spacing: 3, scaleX: 90 } } });
   const ass = buildAss([{ w: "раз", start: 0, end: 0.4 }], b);
-  assert.match(ass, /^Style: Sub,Montserrat ExtraBold,76,[^,]+,[^,]+,[^,]+,[^,]+,0,0,0,0,90,100,3,0,1,2,0,2,/m);
-  assert.match(ass, /^Dialogue: 0,[^,]+,[^,]+,Sub,,0,0,0,,\{\\xshad4\\yshad5\\fax-0\.176\\org\(540,\d+\)\\frz-5\\frx20\\bord11\.6\\blur12\\3c&H00000000&\\1a&HFF&/m);
-  assert.match(ass, /^Dialogue: 1,[^,]+,[^,]+,Sub,,0,0,0,,\{\\xshad4\\yshad5\\fax-0\.176\\org\(540,\d+\)\\frz-5\\frx20\}\{\\c&H0000E6FF&\}РАЗ/m);
+  assert.match(ass, /^Style: Sub,Montserrat ExtraBold,76,[^,]+,[^,]+,[^,]+,[^,]+,0,0,0,0,90,95\.6,3,0,1,2,0,2,/m); // tilt 20° is drawn as 10.7° with lower letters, see cameraFx
+  assert.match(ass, /^Dialogue: 0,[^,]+,[^,]+,Sub,,0,0,0,,\{\\xshad4\\yshad5\\fax-0\.176\\org\(540,\d+\)\\frz-5\\frx10\.7\\bord11\.6\\blur12\\3c&H00000000&\\1a&HFF&/m);
+  assert.match(ass, /^Dialogue: 1,[^,]+,[^,]+,Sub,,0,0,0,,\{\\xshad4\\yshad5\\fax-0\.176\\org\(540,\d+\)\\frz-5\\frx10\.7\}\{\\c&H0000E6FF&\}РАЗ/m);
 });
 
 test("ass: a plate is a box outline, a soft shadow without outline does not blur the letters", () => {
@@ -284,10 +284,10 @@ test("ass: text moved across the frame, height, vertical slant and 3D turn", () 
   const b = parseBrandbook({ subtitles: { positionX: 0.3, wordsOnScreen: 1, popActiveWord: true, fx: { scaleX: 90, scaleY: 120, skewY: 10, turn: -30 } } });
   const ass = buildAss([{ w: "раз", start: 0, end: 0.4 }], b);
   // centre at 324 px: equal room on both sides of it (324 - 80 = 244), the rest is the right margin
-  assert.match(ass, /^Style: Sub,Montserrat ExtraBold,76,(?:[^,]+,){8}90,120,0,0,1,6,3,2,80,512,\d+,-1$/m);
-  assert.match(ass, /\\fay0\.176\\org\(324,\d+\)\\fry-30/);
+  assert.match(ass, /^Style: Sub,Montserrat ExtraBold,76,(?:[^,]+,){8}81\.4,120,0,0,1,6,3,2,80,512,\d+,-1$/m);
+  assert.match(ass, /\\fay0\.176\\org\(324,\d+\)\\fry-16\.7/);
   // the active word grows from its own width and height
-  assert.match(ass, /\\fscx101\\fscy134/);
+  assert.match(ass, /\\fscx91\\fscy134/);
   // the middle stays as before
   assert.match(buildAss([{ w: "раз", start: 0, end: 0.4 }], parseBrandbook({})), /^Style: Sub,(?:[^,]+,){18}80,80,/m);
 });
@@ -311,4 +311,39 @@ test("ass: название над роликом — маленькое вве�
   const ass = buildAss([{ w: "قُلْ", start: 0, end: 1 }], parseBrandbook({}), undefined, { labels: [{ text: "Аль-Ихлас · 1", start: 0, end: 9 }, { text: "Аль-Ихлас 1–4", start: 0, end: 9, big: true }] });
   assert.match(ass, /Dialogue: 6,0:00:00\.00,0:00:09\.00,Label,.*Аль-Ихлас · 1/);
   assert.match(ass, /Dialogue: 6,0:00:00\.00,0:00:09\.00,Title,.*Аль-Ихлас/i);
+});
+
+test("ass: 3D is drawn as the editor shows it (a smaller angle and narrower letters for libass's closer camera)", () => {
+  const fx = parseBrandbook({ subtitles: { fx: { turn: 40 } } }).subtitles.fx;
+  const c = cameraFx(fx);
+  // tan(turn') = 312.5/600 · tan(40°); width = hypot(cos 40°, 312.5/600 · sin 40°)
+  assert.ok(Math.abs(c.turn - 23.6) < 0.1, String(c.turn));
+  assert.ok(Math.abs(c.scaleX - 83.6) < 0.2, String(c.scaleX));
+  assert.equal(c.scaleY, 100);
+  assert.equal(cameraFx({ ...fx, turn: 0 }).scaleX, 100);
+  const ass = buildAss([{ w: "раз", start: 0, end: 1 }], parseBrandbook({ subtitles: { fx: { turn: 40 } } }));
+  assert.match(ass, /\\fry23\.6/);
+});
+
+test("ass: a whole ayah keeps the translation at its own place while the two stay apart, else puts it next to the ayah", () => {
+  const words = [{ w: "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ", start: 0, end: 4 }];
+  const tr = { to: "ru", lines: [{ text: "Во имя Аллаха, Милостивого, Милосердного!", start: 0, end: 4 }] };
+  const margin = (ass: string, name: string) => Number(ass.split("\n").find((l) => l.startsWith(`Style: ${name},`))!.split(",")[21]);
+  const sub = (o: object) => parseBrandbook({ format: "4:5", subtitles: { wordsOnScreen: 1, positionY: 0.3, positionX: 0.4, translation: { place: "free", positionX: 0.6, ...o } } });
+  const apart = buildAss(words, sub({ positionY: 0.82 }), tr, { fit: true });
+  assert.equal(margin(apart, "Sub"), Math.round(0.7 * 1350));
+  assert.equal(margin(apart, "Tr"), Math.round(0.18 * 1350));
+  // Its own middle across the frame is kept too.
+  assert.match(apart.split("\n").find((l) => l.startsWith("Style: Tr,"))!, /,296,80,243,-1$/);
+  // Almost at the ayah's height: the two would overlap, so the translation goes right under the ayah.
+  const close = buildAss(words, sub({ positionY: 0.32 }), tr, { fit: true });
+  assert.ok(margin(close, "Sub") > margin(close, "Tr"));
+  assert.match(close.split("\n").find((l) => l.startsWith("Style: Tr,"))!, /,80,296,\d+,-1$/);
+});
+
+test("ass: the title can take the second layer's look (Quran reel from a non-Arabic style)", () => {
+  const b = (headLook: string) => parseBrandbook({ overlay: { titleCard: { text: "Заголовок" } }, subtitles: { headLook, font: "Amiri Bold", color: "#FFD700", translation: { font: "Montserrat ExtraBold", color: "#00FF00", sizePx: 60 } } });
+  const line = (ass: string) => ass.split("\n").find((l) => l.startsWith("Style: Title,"))!;
+  assert.match(line(buildAss([], b("main"))), /^Style: Title,Amiri Bold,/);
+  assert.match(line(buildAss([], b("translation"))), /^Style: Title,Montserrat ExtraBold,\d+,&H0000FF00,/);
 });

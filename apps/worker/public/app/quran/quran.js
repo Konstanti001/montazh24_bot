@@ -1273,7 +1273,7 @@ async function init() {
       }
     } catch {}
     await openSubSettings({
-      tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample,
+      tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
       // The two line switches here and the layer ticks in the editor are one choice.
       layers: { main: $("subsOn").checked, tr: $("trOn").checked },
       onLayers: (l) => {
