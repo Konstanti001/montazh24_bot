@@ -26,3 +26,12 @@ test("на экране нет эмодзи, группы подписаны", (
   const lib = js.slice(js.indexOf("function renderLibrary"), js.indexOf("async function removeTrack"));
   assert.equal(/\p{Extended_Pictographic}|▶/u.test(lib), false);
 });
+
+test("«Сбросить настройки»: отдельная строка в самом низу, спрашивает подтверждение", () => {
+  assert.ok(view.indexOf('id="setReset"') > view.indexOf('id="libPlayer"'), "ниже музыки");
+  assert.match(view, /class="setlist set-reset"><button type="button" class="setitem" id="setReset">Сбросить настройки<\/button>/);
+  const fn = js.slice(js.indexOf("async function resetSettings"), js.indexOf("async function resetSettings") + 900);
+  assert.match(fn, /confirmBox\(/);
+  assert.match(fn, /resetSubStyle\(\)/);
+  assert.ok(fn.indexOf("confirmBox(") < fn.indexOf("resetSubStyle()"), "сначала вопрос, потом сброс");
+});

@@ -626,6 +626,30 @@ test("стандартный стиль Корана: админ задаёт, �
   assert.deepEqual(await names(), []);
 });
 
+test("стандартный стиль Корана встроен: новый пользователь получает «Коран» и без выбора админа; сброс возвращает его", async () => {
+  const { call, env, db } = setup({ QURAN_REELS: "all" });
+  const { FACTORY_QURAN_STYLE, TextStyleSchema } = await import("@montazher/shared");
+  const { clearTextStyle, getTextStyle, listMyLooks, resetQuranLook, saveTextStyle, updateMyLook } = await import("../src/lib/textstyle.ts");
+  const looks = ((await (await call("/quran/config", USER)).json()) as any).looks;
+  assert.deepEqual(looks.map((l: any) => l.name), ["Коран"]);
+  assert.deepEqual((await listMyLooks(env as never, USER))[0]!.style, FACTORY_QURAN_STYLE);
+  // The user changes the style and the page remembers another choice; the reset brings the standard back under the same id.
+  const mine = TextStyleSchema.parse({ font: "Rubik Bold", positionY: 0.3 });
+  await updateMyLook(env as never, USER, looks[0].id, { style: mine });
+  await saveTextStyle(env as never, USER, mine);
+  db.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).run(JSON.stringify({ reciter: "ar.husary", look: "" }), USER);
+  await clearTextStyle(env as never, USER);
+  const after = await resetQuranLook(env as never, USER);
+  assert.equal(await getTextStyle(env as never, USER), null, "последний вид забыт: дальше стандартный");
+  assert.deepEqual(after.map((l) => [l.id, l.name]), [[looks[0].id, "Коран"]]);
+  assert.deepEqual(after[0]!.style, FACTORY_QURAN_STYLE);
+  const prefs = JSON.parse((db.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).get(USER) as any).quran_prefs);
+  assert.deepEqual(prefs, { reciter: "ar.husary", look: looks[0].id }, "страница Корана снова берёт «Коран», остальной выбор цел");
+  // The style was deleted: the reset makes it anew.
+  db.prepare(`UPDATE users SET text_presets = NULL WHERE id = ?`).run(USER);
+  assert.deepEqual((await resetQuranLook(env as never, USER)).map((l) => l.name), ["Коран"]);
+});
+
 test("кадры фона хранятся в проекте: «Открыть и изменить» открывает тот же видеоряд; фото Pixabay копируется", async () => {
   const restore = withFetch((u) => (u.startsWith("https://pixabay.com/get/") ? new Response(new Uint8Array(1000), { headers: { "Content-Type": "image/jpeg" } }) : null));
   try {

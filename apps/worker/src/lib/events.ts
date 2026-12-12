@@ -20,6 +20,7 @@ export type Step =
   | "quran_tafsir_voice" // «Коран → Reels»: listened to the voiced tafsir
   | "quran_translation_voice" // «Коран → Reels»: listened to the translation read by the narrator
   | "logo_prefs" // «Настройки → Логотип»: switched or moved the logo
+  | "reset_style" // «Настройки → Сбросить настройки»: the standard look of the text and the logo place are back
   | "project_delete"; // deleted a project in «Мои проекты»
 
 /** Steps a Mini App page may report about itself. Everything else is logged by the server only. */
@@ -54,6 +55,7 @@ export const STEP_LABELS: Record<Step, string> = {
   quran_tafsir_voice: "Коран: прослушал тафсир",
   quran_translation_voice: "Коран: прослушал перевод голосом",
   logo_prefs: "Настройки: логотип",
+  reset_style: "Настройки: сброс вида текста",
   project_delete: "Удалил проект",
 };
 

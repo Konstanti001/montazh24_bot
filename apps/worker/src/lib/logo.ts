@@ -1,4 +1,4 @@
-import { parseLogoPrefs, type Brandbook, type LogoPrefs } from "@montazher/shared";
+import { FACTORY_LOGO, parseLogoPrefs, type Brandbook, type LogoPrefs } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { keys, presign } from "./r2.ts";
 
@@ -8,8 +8,16 @@ import { keys, presign } from "./r2.ts";
 
 export async function getLogoPrefs(env: Env, userId: number): Promise<LogoPrefs> {
   const row = await env.DB.prepare(`SELECT logo_prefs FROM users WHERE id = ?`).bind(userId).first<{ logo_prefs: string | null }>();
-  if (!row?.logo_prefs) return parseLogoPrefs(null);
-  try { return parseLogoPrefs(JSON.parse(row.logo_prefs)); } catch { return parseLogoPrefs(null); }
+  // Never set: the standard place (the middle of the top), switched off until a logo is uploaded.
+  if (!row?.logo_prefs) return parseLogoPrefs({ ...FACTORY_LOGO });
+  try { return parseLogoPrefs(JSON.parse(row.logo_prefs)); } catch { return parseLogoPrefs({ ...FACTORY_LOGO }); }
+}
+
+/** «Сбросить настройки»: the logo goes back to its standard place, size and transparency; the picture, its look and the switch stay. */
+export async function resetLogoPlace(env: Env, userId: number): Promise<LogoPrefs> {
+  const row = await env.DB.prepare(`SELECT logo_prefs FROM users WHERE id = ?`).bind(userId).first<{ logo_prefs: string | null }>();
+  if (!row?.logo_prefs) return getLogoPrefs(env, userId);
+  return saveLogoPrefs(env, userId, { ...(await getLogoPrefs(env, userId)), ...FACTORY_LOGO });
 }
 
 /** Throws BrandbookError on values out of range. */

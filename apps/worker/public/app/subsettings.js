@@ -55,7 +55,7 @@ export function lookStyle(look, lang, keep) {
   };
 }
 
-/** Load the catalog and the user's look once per page. Without a saved look: YouTube, main line low, translation under it. */
+/** Load the catalog and the user's look once per page. Without a saved look: the standard one (factoryStyle). */
 export function initSubStyle(api) {
   if (S.ready) return S.ready;
   S.api = api;
@@ -73,10 +73,31 @@ export function initSubStyle(api) {
     S.cat = c;
     loadFontsCss();
     S.my = Array.isArray(my) ? my : [];
-    S.style = saved ? fillStyle(saved) : lookStyle(S.cat.looks.find((l) => l.id === "youtube"), "ru");
+    S.style = saved ? fillStyle(saved) : factoryStyle();
     return clone(S.style);
   })();
   return S.ready;
+}
+
+/** The look of a new user (FACTORY_STYLE in shared/fonts.ts): YouTube, main line low, each phrase comes and goes softly. */
+function factoryStyle() {
+  return S.cat.factory ? fillStyle(S.cat.factory) : lookStyle(S.cat.looks.find((l) => l.id === "youtube"), "ru");
+}
+
+/**
+ * «Настройки → Сбросить настройки»: the standard look of the text is back (also the «Коран» style and the place of
+ * the logo, on the server). Returns what the server says about the logo.
+ */
+export async function resetSubStyle() {
+  await S.ready;
+  clearTimeout(S.timer);
+  const r = await S.api("/reset-style", { method: "POST" });
+  // the font list kept on the phone may be older than the standard look: take it afresh
+  S.cat = await S.api("/fonts").then((c) => { remember("fonts", c); return c; }).catch(() => S.cat);
+  S.my = Array.isArray(r.looks) ? r.looks : S.my;
+  S.style = factoryStyle();
+  for (const cb of S.listeners) cb(clone(S.style));
+  return r.logo;
 }
 
 /** Missing keys of an older saved look get their defaults. */
