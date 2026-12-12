@@ -149,6 +149,15 @@ const animTimes = {
   animOutMs: z.number().int().min(0).max(ANIM_OUT_MS_MAX).optional(),
 };
 export const AnimTimes = animTimes;
+/** A layer's own entrance (translation, title). Absent `anim` = the layer has none of its own yet. */
+const layerAnim = { anim: z.enum(TEXT_ANIMS).optional(), ...animTimes };
+export type AnimSet = { anim: TextAnim; animMs?: number; animOutMs?: number };
+const animSet = (o: { anim?: TextAnim; animMs?: number; animOutMs?: number }): AnimSet => ({ anim: o.anim ?? "none", animMs: o.animMs, animOutMs: o.animOutMs });
+/** The translation's entrance: its own, or (styles saved before layers had their own) the main text's. */
+export const trAnimOf = (s: { anim: TextAnim; animMs?: number; animOutMs?: number; translation: { anim?: TextAnim; animMs?: number; animOutMs?: number } }): AnimSet =>
+  animSet(s.translation.anim !== undefined ? s.translation : s);
+/** The title's own entrance, or null: then it fades in and out the usual way. */
+export const titleAnimOf = (t: { anim?: TextAnim; animMs?: number; animOutMs?: number }): AnimSet | null => (t.anim !== undefined ? animSet(t) : null);
 
 /** "free": the translation is a layer of its own, put where the user dragged it (translation.positionX/Y). */
 export const TRANSLATION_PLACES = ["below", "above", "top", "center", "bottom", "free"] as const;
@@ -175,6 +184,7 @@ export const TranslationStyleSchema = z.object({
   /** The layer is switched on. Off: the translation is not drawn, even when the video has one. */
   on: z.boolean().default(true),
   /** Which ready-made look this line took in the editor ("" = by hand or the automatic one). */
+  ...layerAnim,
   styleId: z.string().max(40).default(""),
 });
 export type TranslationStyle = z.infer<typeof TranslationStyleSchema>;
@@ -201,6 +211,7 @@ export const TitleStyleSchema = z.object({
   positionX: z.number().min(0.1).max(0.9).default(0.5),
   /** The layer is switched on. Off: no title is drawn, even when the video has one. */
   on: z.boolean().default(true),
+  ...layerAnim,
   styleId: z.string().max(40).default(""),
 });
 export type TitleStyle = z.infer<typeof TitleStyleSchema>;
@@ -291,6 +302,8 @@ export function ayahFirstStyle(style: TextStyle): TextStyle {
     outlinePx: t.outlinePx >= 0 ? t.outlinePx : Math.max(2, Math.round(style.outlinePx * 0.7)),
     uppercase: false,
     popActiveWord: false,
+    // each layer keeps its own entrance
+    ...trAnimOf(style),
     fx: t.fx,
     ...(own ? { positionX: own.x, positionY: own.y } : {}),
     translation: {
@@ -303,6 +316,7 @@ export function ayahFirstStyle(style: TextStyle): TextStyle {
       fx: style.fx,
       on: style.mainOn,
       styleId: style.styleId,
+      anim: style.anim, animMs: style.animMs, animOutMs: style.animOutMs,
       // Next to each other the two keep their order; apart, each keeps its own place.
       ...(own ? { place: "free", positionX: style.positionX, positionY: style.positionY } : { place: t.place === "below" ? "above" : "below" }),
     },
