@@ -246,8 +246,8 @@ quran.post("/timeline", async (c) => {
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
   const read = ch.translation === "none" ? "ar" : readOf(b.read);
   const measured = await Promise.all(ayahs.slice(0, TIMELINE_MEASURED).map((a) => ayahSeconds(c.env, reciter, a.n).catch(() => null)));
-  // «Подсветка слова» / «Обучающий режим» with a Quran.Foundation reciter: the reel plays QF's files, cut 80 ms before
-  // the first word, so the editor counts and plays the same (Mi 2026-12-12: the reciter's voice and the highlight in the editor).
+  // «Подсветка слова» / «Обучающий режим» with a Quran.Foundation reciter: the reel plays QF's files, so the editor
+  // counts and plays the same (Mi 2026-12-12: the reciter's voice and the highlight in the editor).
   const hl = b.subtitles?.hl === true && QF_WORD_RECITERS[reciter] !== undefined;
   const learn = b.subtitles?.learn === true;
   const qf = (hl || learn) && QF_WORD_RECITERS[reciter] !== undefined && qfConfigured(c.env)
@@ -258,7 +258,8 @@ quran.post("/timeline", async (c) => {
   qf.forEach((w, i) => {
     const t = w ? qfWordTimes(w.segs, arabicWords(ayahs[i]!.ar).length) : null;
     if (!t) return;
-    const from = Math.max(0, t[0]![0] / 1000 - 0.08);
+    // From the file's start: cutting at QF's first word swallowed words (Mi 2026-12-12); the reel cuts only the silence.
+    const from = 0;
     qfFrom[i] = from;
     wordTimes[i] = t.map(([s0, e0]) => [Math.max(0, s0 - from * 1000), Math.max(0, e0 - from * 1000)]);
     measured[i] = Math.max(0.3, t[t.length - 1]![1] / 1000 - from + 0.15);
