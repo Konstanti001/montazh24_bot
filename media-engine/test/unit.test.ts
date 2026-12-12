@@ -36,6 +36,8 @@ test("silences become keep segments with padding", () => {
   assert.equal(selectExpr(keep), "between(t,0.000,2.100)+between(t,2.900,8.600)");
   const words = remapWords([{ w: "a", start: 1, end: 1.5 }, { w: "cut", start: 2.3, end: 2.6 }, { w: "b", start: 3, end: 3.4 }], keep);
   assert.deepEqual(words, [{ w: "a", start: 1, end: 1.5 }, { w: "b", start: 2.2, end: 2.6 }]);
+  // The start of a Quran part (`brk`) survives the cut timeline: without it the reel showed one word at a time.
+  assert.deepEqual(remapWords([{ w: "a", start: 1, end: 1.5, brk: true }], keep), [{ w: "a", start: 1, end: 1.5, brk: true }]);
 });
 
 test("pauses between words are cut even when the background is noisy", () => {
