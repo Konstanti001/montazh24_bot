@@ -487,3 +487,12 @@
 .fs-tl.on .fs-tlbar, .fs-tl:focus-visible .fs-tlbar { height: 4px; }
 .fs-tl.on .fs-tlknob, .fs-tl:focus-visible .fs-tlknob { transform: scale(1); bottom: -4px; }
 .fs-rail button.hidden { display: none; }
+
+/* The ayah number in the editor's example: the same sign as «Текст аятов» on the Quran page (quran.css `.anum`) and the
+   reel (Noto Naskh Arabic «۝» outline, fonts/ayah-mark.svg) in the text colour, the digits in its middle (Mi 2026-12-12). */
+.anum { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.1em; height: 1.3em;
+  margin: 0 .1em; vertical-align: -.18em; line-height: 1; }
+.anum::before { content: ""; position: absolute; inset: 0; background: currentColor;
+  -webkit-mask: url("./fonts/ayah-mark.svg") center / contain no-repeat; mask: url("./fonts/ayah-mark.svg") center / contain no-repeat; }
+.anum-d { position: relative; font-size: .5em; }
+.anum.n3 .anum-d { font-size: .4em; }
