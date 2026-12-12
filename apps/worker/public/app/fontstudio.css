@@ -157,13 +157,15 @@
 .fs.sf .fs-h.turn:active::before { width: 8px; height: 52px; box-shadow: 0 0 18px #4d9df7; }
 .fs.sf .fs-h.tilt:active::before { width: 52px; height: 8px; box-shadow: 0 0 18px #9b62e8; }
 /* The old «Aa» / «SF» buttons under the plate are gone: «Текст» is in the dock, special effects in the left column. */
-.fs-modes { position: absolute; z-index: 3; left: 0; top: 100%; margin-top: calc(10px + var(--skip, 0px)); display: flex; gap: 2px; padding: 2px; border-radius: 11px; pointer-events: auto; line-height: 1;
-  background: rgba(17,18,24,.78); border: 1px solid rgba(255,255,255,.16); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+/* (the plate reaches 8 px below its line, so 11 px leaves 3 px of air) */
+.fs-modes { position: absolute; z-index: 3; left: 0; top: 100%; margin-top: calc(11px + var(--skip, 0px)); display: flex; gap: 1px; padding: 1px; border-radius: 8px; pointer-events: auto; line-height: 1; opacity: .85;
+  background: rgba(17,18,24,.5); border: 1px solid rgba(255,255,255,.12); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+/* in special effects the violet 3D bar lies along the bottom of the plate: the block stays just under it */
 .fs.sf .fs-modes { margin-top: calc(30px + var(--skip, 0px)); }
-/* alignment of the chosen layer, right at its plate: to the left margin, the middle, the right margin */
-.fs-modes button { width: 30px !important; height: 26px; border-radius: 8px; color: #cfd3dc !important; }
+/* alignment of the chosen layer, close under its plate, small and light: to the left margin, the middle, the right margin */
+.fs-modes button { width: 24px !important; height: 19px; border-radius: 6px; color: rgba(235,238,245,.82) !important; }
 .fs-modes button.on { color: #17140b !important; background: linear-gradient(180deg, var(--accent-light), var(--accent)) !important; }
-.fs-modes svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.fs-modes svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 /* the sides of the plate can be pulled too: the line gets shorter or longer */
 .fs-side { display: none; position: absolute; z-index: 4; top: 0; bottom: 0; width: 22px; pointer-events: auto; touch-action: none; cursor: ew-resize; }
 .fs-sel.act .fs-side { display: block; }
