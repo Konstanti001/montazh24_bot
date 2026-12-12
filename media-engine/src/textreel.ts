@@ -139,6 +139,55 @@ const MIX_MOTIONS = ["zoomin", "pan", "flyin", "zoomout", "fall", "pan", "zoomin
 const MIX_TRANSITIONS = ["fade", "slideleft", "wipeleft", "hblur", "zoomin", "circleopen", "fade", "slideleft"] as const;
 export const XFADE_SEC = 0.6;
 
+/** How long one transition lasts: calm ones are a bit longer (Mi 2026-12-12). */
+export function overlapFor(transition: string): number {
+  if (transition === "cut") return 0;
+  if (transition === "fadeblack" || transition === "fog") return 1;
+  if (transition === "fade") return 0.8;
+  return XFADE_SEC;
+}
+
+/** «Авто»: a photo at least 1.5 times wider than the frame (by shape) is panned across, others zoom in and out in turn. */
+export function autoMotion(imgW: number, imgH: number, W: number, H: number, i: number): string {
+  if (imgW > 0 && imgH > 0 && imgW / imgH >= (W / H) * 1.5) return "panwide";
+  return i % 2 ? "zoomout" : "zoomin";
+}
+
+/**
+ * Colour grade of the pictures at `amt` % (0–100): a plain chain of numbers only. A photo is graded once, before it
+ * starts moving (cheap); a video clip frame by frame.
+ */
+export function gradeFilter(grade: string | undefined, amt: number | undefined): string | null {
+  const k = Math.min(100, Math.max(0, Math.round(amt ?? 60))) / 100;
+  if (!grade || grade === "none" || k === 0) return null;
+  const n = (x: number) => (Math.round(x * 1000) / 1000).toString();
+  if (grade === "cinema") return `eq=contrast=${n(1 + 0.12 * k)}:saturation=${n(1 - 0.15 * k)},colorbalance=rs=${n(-0.08 * k)}:gs=${n(-0.02 * k)}:bs=${n(0.1 * k)}:rh=${n(0.1 * k)}:gh=${n(0.03 * k)}:bh=${n(-0.08 * k)}`;
+  if (grade === "warm") return `colorbalance=rs=${n(0.1 * k)}:gs=${n(0.03 * k)}:bs=${n(-0.1 * k)}:rm=${n(0.07 * k)}:bm=${n(-0.06 * k)}:rh=${n(0.05 * k)},eq=saturation=${n(1 + 0.12 * k)}:gamma=${n(1 + 0.03 * k)}`;
+  if (grade === "night") return `colorbalance=rs=${n(-0.06 * k)}:bs=${n(0.1 * k)}:rm=${n(-0.04 * k)}:bm=${n(0.08 * k)},eq=brightness=${n(-0.07 * k)}:saturation=${n(1 - 0.3 * k)}:contrast=${n(1 + 0.08 * k)}`;
+  if (grade === "bw") return `hue=s=${n(1 - k)},eq=contrast=${n(1 + 0.15 * k)}`;
+  return null;
+}
+
+/** Dark edges and film grain on the joined pictures, [inp] → [out]; null when both are off. */
+export function lookChain(v: { vignette?: number; grain?: boolean }, inp: string, out: string): string | null {
+  const vig = Math.min(100, Math.max(0, Math.round(v.vignette ?? 0)));
+  const tail: string[] = [];
+  // 0 % → no vignette, 100 % → a strong one (the filter's angle, π/5 ≈ 0.63 is its usual look).
+  if (vig > 0) tail.push(`vignette=angle=${(0.15 + (vig / 100) * 0.75).toFixed(3)}`);
+  // Light moving grain: reads as film and hides the steps in dark smooth skies after the platforms recompress.
+  if (v.grain) tail.push("noise=c0s=5:c0f=t+u");
+  return tail.length ? `[${inp}]${tail.join(",")},format=yuv420p[${out}]` : null;
+}
+
+/** Haze or flash over the dissolves: the picture brightens around the middle of each transition (centres in seconds). */
+export function glowFilter(kind: string, centres: number[], overlap: number): string | null {
+  if ((kind !== "fog" && kind !== "flash") || !centres.length) return null;
+  const half = Math.max(0.2, overlap / 2 + (kind === "fog" ? 0.15 : 0));
+  const bump = centres.map((c) => `max(0,1-abs(t-${c.toFixed(3)})/${half.toFixed(3)})`).join("+");
+  if (kind === "flash") return `eq=eval=frame:brightness='0.42*(${bump})':gamma_r='1+0.08*(${bump})'`;
+  return `eq=eval=frame:brightness='0.28*(${bump})':contrast='1-0.4*(${bump})':saturation='1-0.5*(${bump})'`;
+}
+
 /** How many shots and how long each is, so that the joined video (with transitions overlapping) lasts `total`. */
 export function shotPlan(total: number, shotSec: number, overlap: number): { n: number; d: number } {
   const step = Math.max(0.8, shotSec - overlap);
@@ -299,14 +348,27 @@ export function xfadeOffsets(durs: number[], overlap: number): number[] {
   return out;
 }
 
-/** Filter for one photo shot of `d` seconds; input is the looped picture, output label [v]. */
-export function photoFilter(motion: string, W: number, H: number, d: number, i: number): string {
+/** The picture is enlarged this many times once, so a slow zoom or pan moves by a third of a pixel, not a whole one (no shaking). */
+const SMOOTH = 3;
+
+/**
+ * Filter for one photo shot of `d` seconds; input is the looped picture, output label [v].
+ * `panwide`: a wide photo seen in full height, the camera going over its whole width from left to right.
+ */
+export function photoFilter(motion: string, W: number, H: number, d: number, i: number, grade: string | null = null): string {
   const N = Math.max(1, Math.round(d * FPS));
-  const big = `scale=${Math.round(W * 1.5)}:${Math.round(H * 1.5)}:force_original_aspect_ratio=increase,crop=${Math.round(W * 1.5)}:${Math.round(H * 1.5)},setsar=1`;
-  const zp = (z: string, x: string, y: string) => `[0:v]${big},zoompan=z='${z}':x='${x}':y='${y}':d=1:s=${W}x${H}:fps=${FPS},format=yuv420p[v]`;
+  const BW = W * SMOOTH, BH = H * SMOOTH;
+  // The first frame only, graded and enlarged once and repeated: doing it for every frame would be slow.
+  const g = grade ? `${grade},` : "";
+  const once = (scale: string) => `[0:v]trim=end_frame=1,${g}${scale},setsar=1,loop=loop=-1:size=1,setpts=N/(${FPS}*TB),fps=${FPS}`;
+  const fill = `scale=${BW}:${BH}:force_original_aspect_ratio=increase,crop=${BW}:${BH}`;
+  const zp = (z: string, x: string, y: string) => `${once(fill)},zoompan=z='${z}':x='${x}':y='${y}':d=1:s=${W}x${H}:fps=${FPS},format=yuv420p[v]`;
   const cx = "iw/2-(iw/zoom/2)", cy = "ih/2-(ih/zoom/2)";
-  if (motion === "zoomin") return zp(`1+0.18*on/${N}`, cx, cy);
-  if (motion === "zoomout") return zp(`1.18-0.18*on/${N}`, cx, cy);
+  if (motion === "zoomin") return zp(`1+0.15*on/${N}`, cx, cy);
+  if (motion === "zoomout") return zp(`1.15-0.15*on/${N}`, cx, cy);
+  if (motion === "panwide") {
+    return `${once(`scale=-2:${BH}`)},crop=w=${BW}:h=${BH}:x='(iw-ow)*min(t/${d.toFixed(3)},1)':y=0,scale=${W}:${H},format=yuv420p[v]`;
+  }
   if (motion === "pan") return zp("1.15", i % 2 ? `(iw-iw/zoom)*(1-on/${N})` : `(iw-iw/zoom)*on/${N}`, cy);
   if (motion === "flyin" || motion === "fall") {
     // A card over a blurred copy of the same picture.
@@ -318,13 +380,13 @@ export function photoFilter(motion: string, W: number, H: number, d: number, i: 
       const e = "pow(1-min(t/0.6,1),3)";
       const x = side === 0 ? `(W-w)/2-W*${e}` : side === 1 ? `(W-w)/2+W*${e}` : "(W-w)/2";
       const y = side === 2 ? `(H-h)/2-H*${e}` : side === 3 ? `(H-h)/2+H*${e}` : "(H-h)/2";
-      return `[0:v]fps=${FPS},split[b][f];${bg};${card}[fc];[bg][fc]overlay=x='${x}':y='${y}':shortest=1,format=yuv420p[v]`;
+      return `[0:v]${g}fps=${FPS},split[b][f];${bg};${card}[fc];[bg][fc]overlay=x='${x}':y='${y}':shortest=1,format=yuv420p[v]`;
     }
     const rest = i % 2 ? 0.05 : -0.05;
-    return `[0:v]fps=${FPS},split[b][f];${bg};${card},rotate=a='${rest}+${(i % 2 ? 0.3 : -0.3)}*pow(1-min(t/0.7,1),2)':c=none:ow=rotw(0.4):oh=roth(0.4)[fc];` +
+    return `[0:v]${g}fps=${FPS},split[b][f];${bg};${card},rotate=a='${rest}+${(i % 2 ? 0.3 : -0.3)}*pow(1-min(t/0.7,1),2)':c=none:ow=rotw(0.4):oh=roth(0.4)[fc];` +
       `[bg][fc]overlay=x='(W-w)/2':y='(H-h)/2-H*pow(1-min(t/0.7,1),3)':shortest=1,format=yuv420p[v]`;
   }
-  return `[0:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=${FPS},format=yuv420p[v]`;
+  return `[0:v]${g}scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,fps=${FPS},format=yuv420p[v]`;
 }
 
 /** Deterministic shuffle, so the same project gives the same order. */
@@ -347,7 +409,8 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
   timing?: { beats: number[]; words: number[] }): Promise<string> {
   const { w: W, h: H } = frameSize(b);
   const v = spec.visuals;
-  const overlap = v.transition === "cut" ? 0 : XFADE_SEC;
+  const overlap = overlapFor(v.transition);
+  const grade = gradeFilter(v.grade, v.gradeAmt);
   const stretchAll = v.slowmo !== "off" && media.length > 0 && media.every((m) => m.type === "video");
   const items = v.shuffle ? shuffled(media, spec.text.length) : media;
   let durs: number[];
@@ -375,7 +438,12 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
     const d = durs[i]!;
     const out = join(dir, `shot-${i}.mp4`);
     const m = pickAt(i);
-    const motion = v.motion === "mix" ? MIX_MOTIONS[i % MIX_MOTIONS.length]! : v.motion;
+    let motion: string = v.motion === "mix" ? MIX_MOTIONS[i % MIX_MOTIONS.length]! : v.motion;
+    if (m?.type === "image" && (motion === "auto" || motion === "pan")) {
+      const pic = await probe(m.path).catch(() => null);
+      const auto = autoMotion(pic?.width ?? 0, pic?.height ?? 0, W, H, i);
+      motion = motion === "auto" ? auto : auto === "panwide" ? "panwide" : "pan";
+    }
     const enc = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", String(FPS), "-an", "-t", d.toFixed(3), out];
     if (!m) {
       await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "lavfi", "-t", d.toFixed(3), "-i", `gradients=s=${W}x${H}:c0=0x101018:c1=0x2a2140:speed=0.01:r=${FPS}`, ...enc], "background shot");
@@ -388,7 +456,7 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
       const st = stretchPlan(len, m.fps ?? 0, d, v.slowmo);
       if (st) {
         try {
-          await stretchedShot(dir, i, m.path, st, d, W, H, enc);
+          await stretchedShot(dir, i, m.path, st, d, W, H, enc, grade);
           clips.push(out);
           continue;
         } catch (e) {
@@ -396,25 +464,25 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
         }
       }
       await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-ss", ss, "-stream_loop", "-1", "-t", d.toFixed(3), "-i", m.path,
-        "-vf", `fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=yuv420p`, ...enc], "video shot", 10 * 60_000);
+        "-vf", `fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,${grade ? `${grade},` : ""}format=yuv420p`, ...enc], "video shot", 10 * 60_000);
     } else {
       const r = await run("ffmpeg", ["-hide_banner", "-nostats", "-y", "-loop", "1", "-framerate", String(FPS), "-t", d.toFixed(3), "-i", m.path,
-        "-filter_complex", photoFilter(motion, W, H, d, i), "-map", "[v]", ...enc], { timeoutMs: 10 * 60_000 });
+        "-filter_complex", photoFilter(motion, W, H, d, i, grade), "-map", "[v]", ...enc], { timeoutMs: 10 * 60_000 });
       if (r.code !== 0) {
         // An unusual picture or effect: the plain zoom is the safe way.
         await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-loop", "1", "-framerate", String(FPS), "-t", d.toFixed(3), "-i", m.path,
-          "-filter_complex", photoFilter("zoomin", W, H, d, i), "-map", "[v]", ...enc], "photo shot", 10 * 60_000);
+          "-filter_complex", photoFilter("zoomin", W, H, d, i, grade), "-map", "[v]", ...enc], "photo shot", 10 * 60_000);
       }
     }
     clips.push(out);
   }
   const path = join(dir, "composed.mp4");
   try {
-    await joinShots(clips, durs, overlap, v.transition, voicePath, total, path);
+    await joinShots(clips, durs, overlap, v.transition, voicePath, total, path, v);
   } catch (e) {
     if (overlap === 0) throw e;
     console.error("transitions failed, joining with a simple fade:", e);
-    await joinShots(clips, durs, overlap, "fade", voicePath, total, path);
+    await joinShots(clips, durs, overlap, "fade", voicePath, total, path, v);
   }
   return path;
 }
@@ -423,10 +491,10 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
  * A clip shorter than its shot: slowed down, then (if still short) played back and forth. The reversed copy is
  * made in 2 s pieces, because FFmpeg keeps every frame of what it reverses in memory.
  */
-async function stretchedShot(dir: string, i: number, src: string, st: Stretch, d: number, W: number, H: number, enc: string[]): Promise<void> {
+async function stretchedShot(dir: string, i: number, src: string, st: Stretch, d: number, W: number, H: number, enc: string[], grade: string | null = null): Promise<void> {
   const fit = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`;
   const fast = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", String(FPS), "-an"];
-  const vf = `${fit},${slowFilter(st, W, H)},format=yuv420p`;
+  const vf = `${fit},${slowFilter(st, W, H)},${grade ? `${grade},` : ""}format=yuv420p`;
   // The flow mode does about 4 s of work for each second; give it time.
   const limit = (st.frames === "flow" ? 6 : 1) * 10 * 60_000;
   if (!st.pingpong) {
@@ -451,26 +519,30 @@ async function stretchedShot(dir: string, i: number, src: string, st: Stretch, d
   await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-f", "concat", "-safe", "0", "-i", list, ...enc], "back and forth");
 }
 
-async function joinShots(clips: string[], durs: number[], overlap: number, transition: string, voicePath: string, total: number, out: string): Promise<void> {
+async function joinShots(clips: string[], durs: number[], overlap: number, transition: string, voicePath: string, total: number, out: string,
+  look: Parameters<typeof lookChain>[0] = {}): Promise<void> {
   const args = ["-hide_banner", "-nostats", "-y"];
   const g: string[] = [];
   if (overlap === 0 || clips.length === 1) {
     const list = join(out + ".list.txt");
     await writeFile(list, clips.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"), "utf8");
     args.push("-f", "concat", "-safe", "0", "-i", list, "-i", voicePath);
-    g.push(`[0:v]null[vout]`);
+    g.push(`[0:v]null[vraw]`);
   } else {
     for (const c of clips) args.push("-i", c);
     args.push("-i", voicePath);
     const offs = xfadeOffsets(durs, overlap);
     let last = "0:v";
     offs.forEach((o, k) => {
-      const tr = transition === "mix" ? MIX_TRANSITIONS[k % MIX_TRANSITIONS.length]! : transition;
-      const lbl = k === offs.length - 1 ? "vout" : `x${k}`;
+      const tr = transition === "mix" ? MIX_TRANSITIONS[k % MIX_TRANSITIONS.length]! : transition === "fog" || transition === "flash" ? "fade" : transition;
+      const lbl = k === offs.length - 1 ? "vglow" : `x${k}`;
       g.push(`[${last}][${k + 1}:v]xfade=transition=${tr}:duration=${overlap}:offset=${o}[${lbl}]`);
       last = lbl;
     });
+    const glow = glowFilter(transition, offs.map((o) => o + overlap / 2), overlap);
+    g.push(`[vglow]${glow ?? "null"}[vraw]`);
   }
+  g.push(lookChain(look, "vraw", "vout") ?? "[vraw]null[vout]");
   const voiceIdx = overlap === 0 || clips.length === 1 ? 1 : clips.length;
   g.push(`[${voiceIdx}:a]aresample=48000,apad,atrim=0:${total.toFixed(3)}[aout]`);
   const graph = out + ".graph.txt";

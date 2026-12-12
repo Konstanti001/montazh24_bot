@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, previewTimeline, bareArabic,
-  SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
+  SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -145,8 +145,9 @@ quran.get("/config", async (c) => {
     translations: Object.entries(QURAN_TRANSLATIONS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
     tafsirs: Object.entries(QURAN_TAFSIRS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
     themes: Object.entries(STOCK_THEMES).map(([id, t]) => ({ id, title: t.title })),
-    motions: Object.entries(PHOTO_MOTIONS).map(([id, title]) => ({ id, title })),
-    transitions: Object.entries(SHOT_TRANSITIONS).map(([id, title]) => ({ id, title })),
+    // Calm camera moves only: no flying or falling cards over the ayahs (Mi 2026-12-12).
+    motions: QURAN_MOTIONS.map((id) => ({ id, title: id === "pan" ? "Панорама" : id === "auto" ? "Авто" : PHOTO_MOTIONS[id] })),
+    transitions: QURAN_TRANSITIONS.map((id) => ({ id, title: SHOT_TRANSITIONS[id] })),
     slowmos: Object.entries(SLOW_MOTIONS).map(([id, title]) => ({ id, title })),
     fits: Object.entries(SHOT_FITS).map(([id, title]) => ({ id, title })),
     looks: looks.map((l) => ({ id: l.id, name: l.name })),
@@ -577,7 +578,8 @@ quran.post("/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
     ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
-    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
+    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown;
+      grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; num?: boolean; hl?: boolean; learn?: boolean; positionY?: number };
     read?: unknown; trWhen?: unknown; narrator?: unknown;
@@ -629,7 +631,10 @@ quran.post("/render", async (c) => {
         own: v.own === true, stock: true, source: typeof v.source === "string" ? v.source : "pixabay",
         picked: Array.isArray(v.picked) ? v.picked.slice(0, 40).map((p: { url?: unknown; photo?: unknown; type?: unknown }) => (p?.photo ? { photo: p.photo, type: p.type } : { url: p?.url, type: p?.type })) : [], themes: Array.isArray(v.themes) ? v.themes.slice(0, 6) : ["nature", "sky"],
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
-        motion: v.motion ?? "mix", transition: v.transition ?? "fade", shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
+        // «Вид кадра» (Mi 2026-12-12): Кино by default; an old page without it keeps the old mix of motions.
+        motion: v.motion ?? (v.grade === undefined ? "mix" : "auto"), transition: v.transition ?? "fade",
+        grade: typeof v.grade === "string" && v.grade in PICTURE_GRADES ? v.grade : "none",
+        gradeAmt: clampInt(v.gradeAmt, 0, 100, 60), vignette: clampInt(v.vignette, 0, 100, 0), grain: v.grain === true, shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
         slowmo: v.slowmo ?? "blend",
         // In the Quran each clip keeps its own length by default: nothing to slow down or speed up.
         fit: v.fit ?? "ayah",
@@ -645,7 +650,7 @@ quran.post("/render", async (c) => {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
   }
   const style = await lookFor(c.env, user.id, body.lookId);
-  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: body.color, subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style || ayahIsMain(style), spec.quran!.hl || spec.quran!.learn);
+  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: v.grade === undefined ? body.color : "none", subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style || ayahIsMain(style), spec.quran!.hl || spec.quran!.learn);
   // «Аят на экране» and «Перевод смыслов» on the page are independent and decide what this reel shows
   // (only the ayah, only the translation, both or nothing); the layer eyes in the style editor don't override them.
   // An old page sends no ayahOn: the ayah then follows «enabled» as before.
@@ -722,6 +727,13 @@ const HL_GOLD = "#F5C451";
  * The style of a Quran reel on top of the text reel style: the ayah is shown in parts (one part at a time,
  * no word highlight, since the timing is per ayah), no capitals, no AI extras; the translation comes ready.
  */
+const QURAN_MOTIONS = ["auto", "zoomin", "zoomout", "pan", "none"] as const;
+
+function clampInt(x: unknown, lo: number, hi: number, dflt: number): number {
+  const n = Number(x);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : dflt;
+}
+
 export function quranBrandbook(b: Brandbook, translation: QuranTranslation, ayahMain = true, hl = false): Brandbook {
   // «Подсветка слова» (Mi 2026-12-12): the word being read in the style's second colour and a bit larger, as in «Видео».
   // A style whose second colour is the text colour gets gold, or the word would only grow.

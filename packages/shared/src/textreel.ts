@@ -90,6 +90,8 @@ export const FREE_MP3_SEC = 600;
 export const MAX_MP3_SEC = 3600;
 
 export const PHOTO_MOTIONS = {
+  /** Wide photo: the camera pans across its whole width, left to right; other photos zoom in and out in turn. */
+  auto: "Авто: панорама или наезд",
   mix: "Микс: разные движения",
   zoomin: "Плавное приближение",
   zoomout: "Плавное отдаление",
@@ -110,9 +112,27 @@ export const SHOT_TRANSITIONS = {
   zoomin: "Наезд",
   circleopen: "Круг",
   fadeblack: "Через чёрный",
+  /** Not xfade names: a dissolve with a light haze (fog) or a short warm flash (flash) over it. */
+  fog: "Из тумана",
+  flash: "Вспышка света",
   cut: "Без перехода",
 } as const;
 export type ShotTransition = keyof typeof SHOT_TRANSITIONS;
+/** The calm ones offered in «Коран → Reels» (Mi 2026-12-12), in this order. */
+export const QURAN_TRANSITIONS = ["fade", "fadeblack", "fog", "flash", "hblur", "cut"] as const satisfies readonly ShotTransition[];
+
+/**
+ * «Вид кадра»: a colour grade of the pictures only (the text keeps its colours), mixed in by `gradeAmt` %.
+ * With a vignette (dark edges) and film grain, see the media engine's lookChain.
+ */
+export const PICTURE_GRADES = {
+  none: "Как есть",
+  cinema: "Кино",
+  warm: "Тёплый вечер",
+  night: "Ночь",
+  bw: "Чёрно-белое",
+} as const;
+export type PictureGrade = keyof typeof PICTURE_GRADES;
 
 /**
  * A stock clip shorter than its shot is slowed down (up to SLOW_MAX times) instead of jumping back to the start.
@@ -189,6 +209,11 @@ export const TextReelSpecSchema = z.object({
     noPeople: z.boolean().default(true),
     motion: z.enum(Object.keys(PHOTO_MOTIONS) as [PhotoMotion, ...PhotoMotion[]]).default("mix"),
     transition: z.enum(Object.keys(SHOT_TRANSITIONS) as [ShotTransition, ...ShotTransition[]]).default("mix"),
+    /** «Вид кадра»: colour grade of the pictures, its strength, dark edges and film grain. */
+    grade: z.enum(Object.keys(PICTURE_GRADES) as [PictureGrade, ...PictureGrade[]]).default("none"),
+    gradeAmt: z.number().int().min(0).max(100).default(60),
+    vignette: z.number().int().min(0).max(100).default(0),
+    grain: z.boolean().default(false),
     /** A new shot every N seconds. */
     shotSec: z.number().min(1.5).max(10).default(4),
     /** Shots in the order uploaded, or shuffled. */
@@ -205,7 +230,7 @@ export const TextReelSpecSchema = z.object({
     ])).max(40).default([]),
     /** Pick the shot length from the reel length and the number of shots, so every shot is seen once. */
     autoShot: z.boolean().default(false),
-  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", shotSec: 4, shuffle: false, slowmo: "blend", fit: "equal" }),
+  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", grade: "none", gradeAmt: 60, vignette: 0, grain: false, shotSec: 4, shuffle: false, slowmo: "blend", fit: "equal" }),
   /** MP3: title written into the file. */
   title: z.string().max(80).default(""),
   /** «Коран → Reels»: ayahs and a reciter instead of a voiced text (the voice above is then not used). */

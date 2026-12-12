@@ -21,7 +21,7 @@ for (const a of document.querySelectorAll('a[href="/app/"]')) a.addEventListener
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
-const S = { durs: new Map(), trWhen: "end", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
+const S = { durs: new Map(), trWhen: "end", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", bgLook: "cinema", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
   // The project the page works in (the section's draft until the first build); `heard`: reciters listened to in it.
   projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
   // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
@@ -821,6 +821,33 @@ function fillSelect(id, items, value) {
   for (const it of items) { const o = el("option", null, it.title); o.value = it.id; s.append(o); }
   if (value) s.value = value;
 }
+/** «Вид кадра» (Mi 2026-12-12): each one sets the colour, its strength, dark edges, grain, camera and transition. */
+const BG_LOOKS = {
+  cinema: { grade: "cinema", amt: 60, vig: 40, grain: true, motion: "auto", tr: "fade", name: "кино" },
+  clean: { grade: "none", amt: 0, vig: 15, grain: false, motion: "zoomin", tr: "fade", name: "чисто" },
+  warm: { grade: "warm", amt: 70, vig: 35, grain: true, motion: "auto", tr: "fog", name: "тёплый" },
+  night: { grade: "night", amt: 65, vig: 60, grain: true, motion: "zoomout", tr: "fadeblack", name: "ночь" },
+  bw: { grade: "bw", amt: 100, vig: 50, grain: true, motion: "auto", tr: "fadeblack", name: "ч/б" },
+};
+function pickBgLook(id, apply = true) {
+  const L = BG_LOOKS[id] ? id : "cinema";
+  S.bgLook = L;
+  const p = BG_LOOKS[L];
+  if (apply) {
+    $("gradeAmt").value = String(p.amt); $("vignette").value = String(p.vig); $("grain").checked = p.grain;
+    setIf("motion", p.motion); setIf("transition", p.tr);
+  }
+  document.querySelectorAll("#bgLooks button").forEach((b) => b.classList.toggle("selected", b.dataset.l === L));
+  bgLookLabels();
+}
+function bgLookLabels() {
+  $("gradeAmtV").textContent = $("gradeAmt").value;
+  $("vignetteV").textContent = $("vignette").value;
+  $("gradeBox").classList.toggle("hidden", BG_LOOKS[S.bgLook]?.grade === "none");
+}
+function bgLookParts() {
+  return { grade: BG_LOOKS[S.bgLook]?.grade ?? "cinema", gradeAmt: Number($("gradeAmt").value), vignette: Number($("vignette").value), grain: $("grain").checked, motion: $("motion").value || "auto" };
+}
 function renderThemes() {
   const box = $("themes"); box.innerHTML = "";
   for (const t of S.cfg.themes) {
@@ -935,7 +962,7 @@ function stepSums(rec, tr) {
   const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
   const bg = S.picked.length ? `Выбрано кадров: ${S.picked.length}`
     : S.cfg.stock ? (themes.length ? `Стоки: ${themes.slice(0, 2).join(", ")}` : "Кадры подберутся сами") : "Спокойный тёмный фон";
-  setSum("sumBg", [bg, `цвет: ${$("color").selectedOptions[0]?.textContent.toLowerCase() ?? ""}`]);
+  setSum("sumBg", [bg, `вид: ${BG_LOOKS[S.bgLook]?.name ?? "кино"}`]);
   setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? `заголовок: ${$("titleText").value.trim()}` : "без заголовка"]);
   const t = $("tafsirOn").checked;
   $("tafsirState").textContent = t ? "вкл" : "выкл";
@@ -1098,7 +1125,12 @@ function applyPrefs(p, fromLink) {
   setIf("fit", p.fit);
   setIf("autoShot", p.autoShot);
   setIf("shot", p.shotSec);
-  setIf("color", p.color);
+  // «Вид кадра»: a saved choice comes back with its parts; an older one starts from «Кино».
+  pickBgLook(p.bgLook || "cinema", true);
+  if (p.bgLook) {
+    setIf("gradeAmt", p.gradeAmt); setIf("vignette", p.vignette); setIf("grain", p.grain); setIf("motion", p.motion); setIf("transition", p.transition);
+    bgLookLabels();
+  }
   setIf("subsOn", p.subsOn);
   setIf("show", p.show);
   setIf("trText", p.trText);
@@ -1118,7 +1150,8 @@ function collectPrefs() {
     tafsirMode: S.tf.mode, tafsirSec: S.tf.sec, tafsirVoice: S.tf.voice, tafsirOwn: S.tf.ownId || undefined, tafsirShow: $("tafsirShow").checked,
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
-    transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
+    transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value),
+    bgLook: S.bgLook, ...bgLookParts(),
     subsOn: $("subsOn").checked, look: $("look").value, show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked,
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
@@ -1166,9 +1199,10 @@ async function go() {
         themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
         transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
         slowmo: $("slowmo").value || "blend", fit: $("fit").value || "ayah",
+        ...bgLookParts(),
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
-      color: $("color").value, titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.fromStudio ? undefined : $("look").value || undefined,
+      titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.fromStudio ? undefined : $("look").value || undefined,
       subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked, num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
@@ -1282,6 +1316,7 @@ async function init() {
   fillSelect("translation", S.cfg.translations.filter((t) => t.id !== "none"), "ru.kuliev");
   fillSelect("tafsir", S.cfg.tafsirs.map((t) => ({ id: t.id, title: `${t.title}${t.lang === "ar" ? " · араб." : ""}` })), S.cfg.tafsirs[0]?.id);
   fillSelect("transition", S.cfg.transitions, "fade");
+  fillSelect("motion", S.cfg.motions || [], "auto");
   fillSelect("slowmo", S.cfg.slowmos || [], "blend");
   fillSelect("fit", S.cfg.fits || [], "ayah");
   fillLooks();
@@ -1293,7 +1328,7 @@ async function init() {
   $("basmala").onchange = changed;
   $("translation").onchange = () => { refreshAyahs(true); summary(); };
   for (const id of ["trOn", "subsOn", "numOn"]) $(id).addEventListener("change", () => refreshAyahs(false));
-  for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn", "slowmo", "fit", "trText", "numOn", "hlOn", "learnOn", "labelOn"]) $(id).addEventListener("change", summary);
+  for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "titleOn", "slowmo", "fit", "trText", "numOn", "hlOn", "learnOn", "labelOn"]) $(id).addEventListener("change", summary);
   $("readOn").addEventListener("change", syncOpts);
   $("titleText").addEventListener("input", summary);
   $("titleOn").addEventListener("change", () => { if ($("titleOn").checked) { fillTitle(true); summary(); } });
@@ -1317,6 +1352,8 @@ async function init() {
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
   $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
+  document.querySelectorAll("#bgLooks button").forEach((b) => { b.onclick = () => { haptic(); pickBgLook(b.dataset.l); summary(); savePrefsSoon(); }; });
+  for (const id of ["gradeAmt", "vignette"]) $(id).addEventListener("input", bgLookLabels);
   $("go").onclick = go;
   $("photoFiles").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
   $("findStock").onclick = () => findStock(false);
