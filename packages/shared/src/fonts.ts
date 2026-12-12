@@ -461,11 +461,13 @@ export const FACTORY_QURAN_STYLE: TextStyle = TextStyleSchema.parse({
   // себе, вытянутый»; a slant is the user's own choice with «Наклон»).
   font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", sizePx: 108,
   color: "#FFFFFF", activeWordColor: "#FFFFFF", outlineColor: "#141414", outlinePx: 2, shadow: false, uppercase: false, popActiveWord: false,
-  positionX: 0.5, positionY: 0.5,
+  // The ayah of one line stands in the very middle of the frame (Mi 2026-12-12: «аят по центру кадра»): positionY is the
+  // line's bottom, its letters' middle is ~7% higher (measured on the editor stand with its plate, as in the video).
+  positionX: 0.5, positionY: 0.57,
   anim: "fade", animMs: 400, animOutMs: 300,
   fx: { shadowX: 0, shadowY: 3, shadowBlur: 4, scaleX: 125, scaleY: 150 },
   translation: {
-    font: "Manrope Bold", sizePx: 40, color: "#F2F2F2", outlineColor: "#141414", outlinePx: 2, place: "free", positionX: 0.5, positionY: 0.61,
+    font: "Manrope Bold", sizePx: 40, color: "#F2F2F2", outlineColor: "#141414", outlinePx: 2, place: "free", positionX: 0.5, positionY: 0.645,
     anim: "fade", animMs: 400, animOutMs: 300, shadow: false, fx: { shadowX: 0, shadowY: 2, shadowBlur: 3 },
   },
   title: {
