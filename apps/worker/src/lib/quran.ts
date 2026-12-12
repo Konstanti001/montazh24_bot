@@ -54,6 +54,8 @@ export const qcache = {
   audio: (reciter: string, n: number) => `quran-cache/audio/${reciter}/${n}.mp3`,
   /** An AI summary of a tafsir text exactly as the source gives it. */
   summary: (hash: string) => `quran-cache/summary/${hash}.json`,
+  /** One Quran.Foundation answer (a path with its query), kept as the API gave it. */
+  qf: (path: string) => `quran-cache/qf/${path.replace(/^\/+/, "").replace(/[^A-Za-z0-9/_.:=&,-]+/g, "_")}.json`,
 };
 
 async function readJson<T>(store: Store, key: string): Promise<T | null> {
@@ -263,6 +265,93 @@ export async function qfCheck(env: Env, f: Fetcher = fetch): Promise<{ ok: boole
     return { ok: (body.chapters?.length ?? 0) === 114, detail: `${body.chapters?.length ?? 0} сур` };
   } catch (e) {
     return { ok: false, detail: String((e as Error).message ?? e).slice(0, 200) };
+  }
+}
+
+/**
+ * One Quran.Foundation answer: from the shared base, or from the API once (then kept for everyone).
+ * Only a good answer is kept; an error is returned with its HTTP status and never kept.
+ */
+export async function qfGet<T>(env: Env, path: string, f: Fetcher = fetch, store?: Store): Promise<{ status: number; body: T | null; cached: boolean }> {
+  const key = qcache.qf(path);
+  if (store) {
+    const hit = await readJson<T>(store, key);
+    if (hit) return { status: 200, body: hit, cached: true };
+  }
+  const token = await qfAccessToken(env, f);
+  const res = await f(`${QF_API}${path}`, { headers: { "x-auth-token": token, "x-client-id": env.QF_CLIENT_ID!.trim(), "User-Agent": QF_UA, Accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) {
+    if (res.status === 401) qfToken = null;
+    return { status: res.status, body: null, cached: false };
+  }
+  const text = await res.text();
+  let body: T | null = null;
+  try { body = JSON.parse(text) as T; } catch { return { status: 502, body: null, cached: false }; }
+  if (store) await keep(store, key, text, "application/json");
+  return { status: 200, body, cached: false };
+}
+
+type QfSeg = number[];
+type QfAudioFile = { verse_key?: string; url?: string; segments?: QfSeg[]; timestamps?: { verse_key?: string; segments?: QfSeg[] }[] };
+type QfWord = { char_type_name?: string; text_uthmani?: string; text?: string; translation?: { text?: string; language_name?: string } };
+
+/** How many word timings an answer carries (ayah files or a chapter file with per-ayah timestamps). */
+export function qfSegCount(files: QfAudioFile[] | undefined): number {
+  let n = 0;
+  for (const a of files ?? []) {
+    n += a.segments?.length ?? 0;
+    for (const t of a.timestamps ?? []) n += t.segments?.length ?? 0;
+  }
+  return n;
+}
+
+/**
+ * Admin check before the word highlight: which Quran.Foundation reciters give word timings,
+ * and whether there is a Russian word-by-word translation. Every answer goes into the shared base.
+ */
+export async function qfWordsCheck(env: Env, f: Fetcher = fetch, store?: Store): Promise<{ ok: boolean; lines: string[] }> {
+  const lines: string[] = [];
+  try {
+    // Word-by-word translation: Russian first, then English to compare.
+    for (const lang of ["ru", "en"]) {
+      const v = await qfGet<{ verse?: { words?: QfWord[] } }>(env, `/verses/by_key/1:2?words=true&word_translation_language=${lang}&word_fields=text_uthmani`, f, store);
+      const words = (v.body?.verse?.words ?? []).filter((w) => w.char_type_name !== "end");
+      if (!words.length) { lines.push(`Пословный перевод (${lang}): HTTP ${v.status}, слов нет`); continue; }
+      const langs = [...new Set(words.map((w) => w.translation?.language_name ?? "?"))].join(", ");
+      lines.push(`Пословный перевод (${lang}) → язык: ${langs}`);
+      lines.push("  " + words.map((w) => `${w.text_uthmani ?? w.text ?? ""} = ${w.translation?.text ?? "—"}`).join(" · "));
+    }
+    // Reciters by ayah: does 1:2 come with word timings?
+    const rl = await qfGet<{ recitations?: { id: number; reciter_name?: string; style?: string | null; translated_name?: { name?: string } }[] }>(env, "/resources/recitations?language=ru", f, store);
+    const recs = rl.body?.recitations ?? [];
+    lines.push(`Чтецы по аятам: ${recs.length || `HTTP ${rl.status}`}`);
+    const withSeg: string[] = [], without: string[] = [];
+    await Promise.all(recs.slice(0, 40).map(async (r) => {
+      const name = `${r.id} ${r.translated_name?.name || r.reciter_name || ""}${r.style ? ` (${r.style})` : ""}`;
+      const a = await qfGet<{ audio_files?: QfAudioFile[] }>(env, `/recitations/${r.id}/by_ayah/1:2?fields=segments`, f, store).catch(() => ({ status: 0, body: null }));
+      const n = qfSegCount(a.body?.audio_files);
+      (n ? withSeg : without).push(n ? `${name}: ${n}` : `${name}${a.status !== 200 ? ` HTTP ${a.status}` : ""}`);
+    }));
+    lines.push(`  со временем слов: ${withSeg.length ? withSeg.sort((x, y) => parseInt(x) - parseInt(y)).join("; ") : "нет"}`);
+    if (without.length) lines.push(`  без: ${without.sort((x, y) => parseInt(x) - parseInt(y)).join("; ")}`);
+    // Reciters by surah: the whole surah file with per-ayah word timings.
+    const cl = await qfGet<{ reciters?: { id: number; name?: string; style?: { name?: string } | string; translated_name?: { name?: string } }[] }>(env, "/resources/chapter_reciters?language=ru", f, store);
+    const crs = cl.body?.reciters ?? [];
+    lines.push(`Чтецы по сурам: ${crs.length || `HTTP ${cl.status}`}`);
+    const cWith: string[] = [];
+    let cWithout = 0;
+    await Promise.all(crs.slice(0, 60).map(async (r) => {
+      const style = typeof r.style === "string" ? r.style : r.style?.name;
+      const name = `${r.id} ${r.translated_name?.name || r.name || ""}${style ? ` (${style})` : ""}`;
+      const a = await qfGet<{ audio_file?: QfAudioFile }>(env, `/chapter_recitations/${r.id}/1?segments=true`, f, store).catch(() => ({ status: 0, body: null }));
+      const n = qfSegCount(a.body?.audio_file ? [a.body.audio_file] : []);
+      if (n) cWith.push(`${name}: ${n}`); else cWithout++;
+    }));
+    lines.push(`  со временем слов: ${cWith.length ? cWith.sort((x, y) => parseInt(x) - parseInt(y)).join("; ") : "нет"}${cWithout ? `; без: ${cWithout}` : ""}`);
+    return { ok: withSeg.length + cWith.length > 0, lines };
+  } catch (e) {
+    lines.push(String((e as Error).message ?? e).slice(0, 200));
+    return { ok: false, lines };
   }
 }
 
