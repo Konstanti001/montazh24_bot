@@ -15,8 +15,13 @@ paths:
 
 ## Где брать готовое (сначала смотрим, потом пишем)
 
-1. **Наборы компонентов в стиле iOS с живыми демо и описанием, как они устроены.** Mi уже примерял их
-   в проекте Ankihu (`D:\Projects\Ankihu_znakomstva\docs\design\admin-kits-lab`, сайт
+1. **Библиотеки готовых компонентов с кодом и описанием:** https://21st.dev (каталог готовых
+   элементов интерфейса: меню, галереи, шторки, анимации; у каждого живое демо, код и описание) и
+   https://uiverse.io (готовые HTML/CSS-элементы). Mi помнит сайт «с 24 в названии», скорее всего это
+   21st.dev (2026-12-12, точно не подтверждено). Код оттуда часто на React/Tailwind: берём устройство
+   и CSS, переписываем на наш HTML/JS без сборки, проверяем лицензию у конкретного элемента.
+2. **Наборы компонентов в стиле iOS с живыми демо и описанием, как они устроены.** Mi уже примерял их
+   в проекте Ankihu (это не тот «сайт с 24», но оставить) (`D:\Projects\Ankihu_znakomstva\docs\design\admin-kits-lab`, сайт
    ankihu-admin-lab.myrsaljat.workers.dev): **Framework7** (тема `ios`) и **Ionic** (режим `ios`), оба MIT.
    - Framework7: https://framework7.io/docs/ (Photo Browser, Sheet Modal, Swipeout, Popover,
      Picker, Smart Select, Swiper). Демо: https://framework7.io/kitchen-sink/core/?theme=ios
@@ -24,13 +29,13 @@ paths:
      Picker, Popover, Reorder, Refresher).
    Библиотеку целиком в Mini App не подключаем (у нас HTML/JS без сборки): смотрим демо и исходник
    нужного компонента, берём его устройство (состояния, пороги, кривые, длительности) и пишем у себя.
-2. **Правила платформ:** Apple HIG https://developer.apple.com/design/human-interface-guidelines/ ,
+3. **Правила платформ:** Apple HIG https://developer.apple.com/design/human-interface-guidelines/ ,
    Material 3 https://m3.material.io/ (движение и токены расписаны числами), Telegram Mini Apps
    https://core.telegram.org/bots/webapps (цвета темы, безопасные отступы, haptic).
-3. **Исследования:** Nielsen Norman Group https://www.nngroup.com/ , доступность WCAG 2.2
+4. **Исследования:** Nielsen Norman Group https://www.nngroup.com/ , доступность WCAG 2.2
    https://www.w3.org/TR/WCAG22/ , производительность анимации web.dev
    https://web.dev/articles/animations-guide .
-4. Наши референсы Firdaws: `/mnt/project-files/ai-montazher/references/README.md` (папка проекта).
+5. Наши референсы Firdaws: `/mnt/project-files/ai-montazher/references/README.md` (папка проекта).
 
 ## Метод: разобрать компонент по частям до кода
 
