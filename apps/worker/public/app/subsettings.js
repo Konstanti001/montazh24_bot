@@ -174,7 +174,7 @@ export function trLayer(s, toLang) {
     sizePx: t.sizePx || Math.max(32, Math.round(s.sizePx * (toAr ? 0.8 : 0.7))),
     color: t.color, outlineColor: t.outlineColor || s.outlineColor,
     outlinePx: t.outlinePx >= 0 ? t.outlinePx : Math.max(2, Math.round(s.outlinePx * 0.7)),
-    shadow: s.shadow, fx: t.fx,
+    shadow: t.shadow ?? s.shadow, fx: t.fx,
   };
 }
 
@@ -190,7 +190,7 @@ export function titleLayer(s) {
     outlineColor: t.outlineColor || s.outlineColor,
     outlinePx: t.outlinePx >= 0 ? t.outlinePx : s.outlinePx,
     uppercase: t.uppercase ?? s.uppercase,
-    shadow: s.shadow,
+    shadow: t.shadow ?? s.shadow,
     fx: t.fx ?? { ...s.fx, rotate: 0, tilt: 0 },
   };
 }
