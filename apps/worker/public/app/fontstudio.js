@@ -1747,6 +1747,27 @@ export async function openFontStudio(opts = {}) {
     b.onclick = () => { Object.assign(fx(), transformOf(p)); setShapeAnim(p); haptic(); changed({ refill: true, look: false }); fitStage(); flashTip(p.title); };
   });
   all("[data-a]").forEach((b) => (b.onclick = () => { const o = animEdit(); o.anim = b.dataset.a; delete o.animMs; /* a new effect starts with its own length */ haptic(); changed({ refill: true, look: false }); playAnim(V.layer); }));
+  /**
+   * Strips that scroll sideways (fonts, colours, outlines, shapes): a tap on a card at the edge, cut off or the last one
+   * in sight, turns the strip by one card, so that card comes out whole and the next one stands under the finger
+   * (Mi 2026-12-12: «тапнул, он на один пролистнулся; следующий тап ещё на один»). Measured before the tap rebuilds
+   * the strip, turned on the next frame, smoothly, like a carousel.
+   */
+  for (const id of ["fonts", "tfPresets"]) nudgeStrip(q(id));
+  all(".fs-sw, .fs-ochips").forEach(nudgeStrip);
+  function nudgeStrip(strip) {
+    strip.addEventListener("click", (e) => {
+      const card = e.target.closest("button, label");
+      if (!card || card.parentElement !== strip) return;
+      const r = card.getBoundingClientRect(), box = strip.getBoundingClientRect();
+      const gap = parseFloat(getComputedStyle(strip).columnGap) || 0, step = r.width + gap;
+      let dx = 0;
+      if (r.right + step / 2 > box.right) dx = Math.max(step, r.right - box.right + 1);
+      else if (r.left - step / 2 < box.left) dx = -Math.max(step, box.left - r.left + 1);
+      if (!dx) return;
+      requestAnimationFrame(() => strip.scrollBy({ left: dx, behavior: "smooth" }));
+    }, true);
+  }
   q("arFont").onchange = () => { s().arabicFont = q("arFont").value; changed(); };
   q("trPlace").onchange = () => {
     const t = s().translation, place = q("trPlace").value;
