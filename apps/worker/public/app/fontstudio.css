@@ -315,3 +315,14 @@
 .fs-bgi.add input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 
 @media (max-width: 360px) { .fs-grid { grid-template-columns: 1fr; } .fs-seg button { padding: 6px 7px !important; } }
+
+/* The logo in the frame: a layer kept in «Настройки → Логотип»; dragged by hand, the round handle changes its width. */
+.fs-logo { position: absolute; z-index: 2; touch-action: none; cursor: grab; border: 1px solid transparent; border-radius: 6px; }
+.fs-logo.hidden { display: none; }
+.fs-logo img { display: block; width: 100%; height: auto; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+.fs-logo.act { border-color: rgba(255,255,255,.55); box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 6px 18px rgba(0,0,0,.35); }
+.fs-lh { display: none; position: absolute; right: -13px; bottom: -13px; width: 22px; height: 22px; border-radius: 50%; cursor: nwse-resize; touch-action: none;
+  background: radial-gradient(circle at 35% 30%, #fff, #45d4cf 55%, #1c8f8b); box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+.fs-logo.act .fs-lh { display: block; }
+.fs-lm.none { opacity: .6; }
+.fs-lay .fs-cprev img { max-width: 100%; max-height: 100%; object-fit: contain; }

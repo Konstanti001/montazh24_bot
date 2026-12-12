@@ -136,6 +136,7 @@ const HTML = `
     </div>
     <div class="fs-line tr" data-fs="trLine"><div class="fs-sel" data-layer="tr" data-fs="trSel"><div class="fs-txt" data-fs="trTxt"></div>${HANDLES}</div></div>
     <div class="fs-line ti" data-fs="tiLine"><div class="fs-sel" data-layer="title" data-fs="tiSel"><div class="fs-txt" data-fs="tiTxt"></div>${HANDLES}</div></div>
+    <div class="fs-logo hidden" data-fs="logo"><img alt="" draggable="false" data-fs="logoImg" /><i class="fs-lh" data-lh></i></div>
     <div class="fs-modes" data-fs="modes">
       <button type="button" data-fs="aa" title="Простой режим: размер и поворот">Aa <i>✦</i></button>
       <button type="button" data-fs="sf" title="Эффекты формы: ширина, наклоны, 3D">SF <i>◆</i></button>
@@ -357,6 +358,7 @@ export async function openFontStudio(opts = {}) {
   /** Text of the main layer: on the Quran page with a non-Arabic main language it is the chosen translation. */
   const mainText = () => (flip() && opts.sample?.[opts.translationLang?.()]) || sample(mainL());
   function setLayer(layer, { quiet = false } = {}) {
+    logoPick(false);
     // Choosing a layer that is switched off switches it on.
     if (!layerOn(layer)) { setLayerOn(layer, true); saved(); }
     if (V.layer === layer && V.picked && !quiet) return;
@@ -536,8 +538,10 @@ export async function openFontStudio(opts = {}) {
     q("layMenu").innerHTML = `<b>Слои</b>` + rows.map(([id, L]) => `<div class="fs-lm${V.layer === id && layerOn(id) ? " cur" : ""}" data-lm="${id}" role="menuitemcheckbox" aria-checked="${layerOn(id)}">
         <i class="fs-chk${layerOn(id) ? " on" : ""}" data-chk="${id}"></i>
         <span><b>${LAYERS[id]}</b><small>${esc(LANG_NAMES[L] || "Название ролика")}${layerOn(id) ? "" : " · выключен"}</small></span></div>`).join("")
+      + logoRow("lm")
       + `<small>Галочка включает слой. Выключенного слоя не будет и в роликах.</small>`;
-    q("layMenu").querySelectorAll("[data-lm]").forEach((el) => (el.onclick = (e) => {
+    bindLogoRow(q("layMenu"), renderLayMenu);
+    q("layMenu").querySelectorAll("[data-lm]:not([data-lg])").forEach((el) => (el.onclick = (e) => {
       const id = el.dataset.lm;
       haptic();
       if (e.target.closest("[data-chk]")) {
@@ -684,6 +688,7 @@ export async function openFontStudio(opts = {}) {
     q("caps").classList.toggle("on", Boolean(isTitle() ? v.uppercase : raw().uppercase));
     q("boxQuick").classList.toggle("on", Boolean(st.fx.box || t.fx.box));
     q("lang").textContent = L.toUpperCase();
+    drawLogo();
   }
   /** Play the entrance on the example when a new group of words starts. */
   function playAnim() {
@@ -758,6 +763,7 @@ export async function openFontStudio(opts = {}) {
   }
   stage.addEventListener("pointerdown", (e) => {
     if (e.target.closest("[data-fs=modes]")) return;
+    logoPick(false);
     const on = e.target.closest("[data-layer]");
     if (!on && ptrs.size === 0) {
       // An open panel is closed first (by the listener on the frame's surroundings); the next tap on the
@@ -854,7 +860,9 @@ export async function openFontStudio(opts = {}) {
         <span class="fs-cprev"><span class="fs-cm"></span></span>
         <span class="fs-myname"><b>${LAYERS[id]}</b><small>${layerOn(id) ? `${esc(fontOf(l.font).label)} · размер ${l.sizePx}${V.layer === id ? " · настраивается" : ""}` : "Выключен: в роликах его не будет"}</small></span>
         <button type="button" class="fs-eye${layerOn(id) ? " on" : ""}" data-eye="${id}" aria-label="${layerOn(id) ? "Выключить слой" : "Включить слой"}">${layerOn(id) ? EYE : EYE_OFF}</button></div>`).join("");
-    q("layList").querySelectorAll("[data-lay]").forEach((el, i) => {
+    q("layList").insertAdjacentHTML("beforeend", logoRow("lay"));
+    bindLogoRow(q("layList"), renderLayers);
+    q("layList").querySelectorAll("[data-lay]:not([data-lg])").forEach((el, i) => {
       const [id, , L] = rows[i];
       const asMain = id === "main" ? st : id === "title" ? { ...st, ...titleLayer(st) } : { ...st, ...trLayer(st, T), uppercase: st.translation.uppercase };
       paint(el.querySelector(".fs-cm"), null, asMain, 0.2, CARD_TEXT[L], "", L, L, -1);
@@ -979,6 +987,140 @@ export async function openFontStudio(opts = {}) {
       // The photo still lies behind the example now; it just was not kept.
       if (root) q("bgNote").textContent = `Фото показано, но в «Мои фото» не сохранилось: ${e.message}`;
     }
+  }
+
+  /* ---------- the logo: a layer of the frame, kept in «Настройки → Логотип» (not in the text style) ---------- */
+  // It is drawn where the video will have it. Dragging gives it a place of its own (parts of the frame), the
+  // round handle and a pinch change its width; the tick in «Слои» is the same switch as in «Настройки → Логотип».
+  let LG = null, lgTimer = 0;
+  const lgOn = () => Boolean(LG?.has && LG.enabled);
+  const logoPicked = () => q("logo").classList.contains("act");
+  function logoPick(on) {
+    if (!root || logoPicked() === on) return;
+    q("logo").classList.toggle("act", on);
+    if (on && V.picked) { V.picked = false; draw(); }
+  }
+  /** Left top corner and size of the logo in frame pixels, as the render puts it. */
+  function logoBox() {
+    const [W, H] = FORMATS[V.fmt], img = q("logoImg");
+    const w = LG.widthPx, h = img.naturalWidth ? (w * img.naturalHeight) / img.naturalWidth : w * 0.4;
+    if (LG.x !== undefined && LG.y !== undefined) return { x: clamp(LG.x * W - w / 2, 0, Math.max(0, W - w)), y: clamp(LG.y * H - h / 2, 0, Math.max(0, H - h)), w, h };
+    return { x: LG.corner.endsWith("Left") ? 48 : W - w - 48, y: LG.corner.startsWith("top") ? 120 : H - h - 160, w, h };
+  }
+  function drawLogo() {
+    const box = q("logo");
+    box.classList.toggle("hidden", !lgOn());
+    if (!lgOn()) return;
+    const img = q("logoImg"), k = V.scale, b = logoBox();
+    if (img.dataset.src !== LG.url) { img.dataset.src = LG.url; img.src = LG.url; img.onload = () => root && drawLogo(); }
+    img.style.opacity = String(LG.opacity);
+    Object.assign(box.style, { left: `${b.x * k}px`, top: `${b.y * k}px`, width: `${b.w * k}px` });
+  }
+  function saveLogo(now = false) {
+    clearTimeout(lgTimer);
+    const put = () => S.api("/logo", { method: "PUT", body: JSON.stringify({ enabled: LG.enabled, corner: LG.corner, widthPx: LG.widthPx, opacity: LG.opacity, ...(LG.x !== undefined && LG.y !== undefined ? { x: LG.x, y: LG.y } : {}) }) })
+      .then((x) => { if (x?.url) LG.url = x.url; opts.onLogo?.(x); })
+      .catch((e) => alertMsg(`Логотип не сохранился: ${e.message}`));
+    if (now) put(); else lgTimer = setTimeout(put, 500);
+  }
+  const lgText = () => (!LG ? "…" : !LG.has ? "Не загружен: Настройки → Логотип" : LG.enabled ? `Ширина ${LG.widthPx}${LG.x !== undefined ? " · своё место" : ""}` : "Выключен");
+  /** The logo's row for the drop-down beside the frame ("lm") and for the «Слои» panel ("lay"). */
+  function logoRow(kind) {
+    const on = lgOn(), cur = on && logoPicked();
+    return kind === "lm"
+      ? `<div class="fs-lm${cur ? " cur" : ""}${LG?.has ? "" : " none"}" data-lm="logo" data-lg role="menuitemcheckbox" aria-checked="${on}">
+        <i class="fs-chk${on ? " on" : ""}" data-lgt></i><span><b>Логотип</b><small>${esc(lgText())}</small></span></div>`
+      : `<div class="fs-lay${cur ? " on" : ""}${on ? "" : " off"}" data-lay="logo" data-lg role="button">
+        <span class="fs-cprev">${LG?.has ? `<img alt="" src="${esc(LG.url)}" />` : ""}</span>
+        <span class="fs-myname"><b>Логотип</b><small>${esc(lgText())}</small></span>
+        <button type="button" class="fs-eye${on ? " on" : ""}" data-lgt aria-label="${on ? "Выключить логотип" : "Включить логотип"}">${on ? EYE : EYE_OFF}</button></div>`;
+  }
+  function bindLogoRow(box, again) {
+    const el = box.querySelector("[data-lg]");
+    if (!el) return;
+    el.onclick = (e) => {
+      if (!LG?.has) return alertMsg("Сначала загрузите логотип: Настройки → Логотип. После этого он появится здесь, и его можно будет двигать.");
+      haptic();
+      if (e.target.closest("[data-lgt]")) { LG.enabled = !LG.enabled; if (!LG.enabled) logoPick(false); saveLogo(true); }
+      else { if (!LG.enabled) { LG.enabled = true; saveLogo(true); } logoPick(true); }
+      drawLogo();
+      again();
+    };
+  }
+  async function loadLogo() {
+    try { LG = await S.api("/logo"); } catch { LG = null; }
+    if (!root || !LG) return;
+    drawLogo();
+    if (!q("layMenu").classList.contains("hidden")) renderLayMenu();
+    if (V.open === "layers") renderLayers();
+  }
+  {
+    const box = q("logo"), lp = new Map();
+    let g = null;
+    const start = (handle) => {
+      const p = [...lp.values()], b = logoBox(), r = box.getBoundingClientRect();
+      g = { handle, b, w: LG.widthPx, p0: p.map((x) => ({ ...x })), c: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, moved: false };
+      g.d = p.length === 2 ? Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) || 1 : Math.hypot(p[0].x - g.c.x, p[0].y - g.c.y) || 1;
+    };
+    box.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try { box.setPointerCapture?.(e.pointerId); } catch { /* a pointer that is already gone */ }
+      lp.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      logoPick(true);
+      start(lp.size === 1 && e.target.closest("[data-lh]") ? "size" : null);
+    });
+    box.addEventListener("pointermove", (e) => {
+      if (!lp.has(e.pointerId) || !g) return;
+      lp.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const p = [...lp.values()], [W, H] = FORMATS[V.fmt], k = V.scale;
+      const size = (ratio) => {
+        // it grows and shrinks around its middle
+        const cx = (g.b.x + g.b.w / 2) / W, cy = (g.b.y + g.b.h / 2) / H;
+        LG.widthPx = Math.round(clamp(g.w * ratio, 60, 400));
+        LG.x = r3(cx); LG.y = r3(cy);
+        tip(`Логотип: ширина ${LG.widthPx}`);
+      };
+      if (p.length >= 2 && g.p0.length >= 2) size(Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) / g.d);
+      else if (g.handle === "size") size(Math.hypot(p[0].x - g.c.x, p[0].y - g.c.y) / g.d);
+      else {
+        const dx = p[0].x - g.p0[0].x, dy = p[0].y - g.p0[0].y;
+        if (!g.moved && Math.hypot(dx, dy) < 5) return;
+        let x = clamp((g.b.x + g.b.w / 2 + dx / k) / W, 0, 1), y = clamp((g.b.y + g.b.h / 2 + dy / k) / H, 0, 1);
+        const sv = Math.abs(x - 0.5) < 0.025;
+        if (sv) x = 0.5;
+        guides(sv, false);
+        LG.x = r3(x); LG.y = r3(y);
+      }
+      g.moved = true;
+      drawLogo();
+    });
+    const end = (e) => {
+      if (!lp.delete(e.pointerId)) return;
+      if (lp.size) return start(null);
+      const moved = g?.moved;
+      g = null;
+      guides(false, false);
+      tip("");
+      if (!moved) return;
+      haptic("soft");
+      // the place is kept as the render will clamp it, so the numbers and the picture agree
+      const [W, H] = FORMATS[V.fmt], b = logoBox();
+      LG.x = r3((b.x + b.w / 2) / W); LG.y = r3((b.y + b.h / 2) / H);
+      saveLogo();
+      if (V.open === "layers") renderLayers();
+    };
+    box.addEventListener("pointerup", end);
+    box.addEventListener("pointercancel", end);
+    box.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      logoPick(true);
+      const [W, H] = FORMATS[V.fmt], b = logoBox();
+      LG.x = r3((b.x + b.w / 2) / W); LG.y = r3((b.y + b.h / 2) / H);
+      LG.widthPx = Math.round(clamp(LG.widthPx - Math.sign(e.deltaY) * 10, 60, 400));
+      drawLogo();
+      saveLogo();
+    }, { passive: false });
   }
 
   /* ---------- controls of the panels (they work on the chosen layer) ---------- */
@@ -1114,6 +1256,7 @@ export async function openFontStudio(opts = {}) {
   // The editor opens with every panel closed (the owner's choice): the clean frame first, panels from the dock.
   head();
   loadBg();
+  loadLogo();
   setTimeout(() => root && !G && tip(""), 5000);
   // The frame takes the room left between the tools and the panel, whatever the screen.
   const ro = window.ResizeObserver ? new ResizeObserver(() => layout()) : null;
