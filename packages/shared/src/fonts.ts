@@ -167,6 +167,45 @@ export const TranslationStyleSchema = z.object({
 export type TranslationStyle = z.infer<typeof TranslationStyleSchema>;
 
 /**
+ * The title: a layer of its own (the short title at the start of a video, the Quran reel's «Заголовок» held over
+ * the whole reel). "auto"/0/""/-1/absent follow the main layer, as before the title had settings of its own.
+ */
+export const TitleStyleSchema = z.object({
+  font: z.union([z.literal("auto"), FontIdSchema]).default("auto"),
+  /** 0 = 90% of the main line. */
+  sizePx: z.number().int().min(0).max(140).default(0),
+  /** Empty = the main line's colour. */
+  color: z.union([z.literal(""), hexColor]).default(""),
+  outlineColor: z.union([z.literal(""), hexColor]).default(""),
+  /** -1 = the main line's outline. */
+  outlinePx: z.number().min(-1).max(12).default(-1),
+  /** Absent = as the main line. */
+  uppercase: z.boolean().optional(),
+  /** Absent = the main line's effects, straight (no rotation, no tilt). */
+  fx: TextFxSchema.optional(),
+  /** Where the title sits: its baseline (0 = top) and its middle across the frame. */
+  positionY: z.number().min(0.05).max(0.95).default(0.18),
+  positionX: z.number().min(0.1).max(0.9).default(0.5),
+  /** The layer is switched on. Off: no title is drawn, even when the video has one. */
+  on: z.boolean().default(true),
+  styleId: z.string().max(40).default(""),
+});
+export type TitleStyle = z.infer<typeof TitleStyleSchema>;
+
+/** The title as it is drawn: its own values, or those of the layer it follows (`from`: the main line's look). */
+export function titleLook(t: TitleStyle, from: { font: string; sizePx: number; color: string; outlineColor: string; outlinePx: number; uppercase: boolean; fx: TextFx }): { font: string; sizePx: number; color: string; outlineColor: string; outlinePx: number; uppercase: boolean; fx: TextFx } {
+  return {
+    font: t.font !== "auto" ? t.font : from.font,
+    sizePx: t.sizePx || Math.round(from.sizePx * 0.9),
+    color: t.color || from.color,
+    outlineColor: t.outlineColor || from.outlineColor,
+    outlinePx: t.outlinePx >= 0 ? t.outlinePx : from.outlinePx,
+    uppercase: t.uppercase ?? from.uppercase,
+    fx: t.fx ?? { ...from.fx, rotate: 0, tilt: 0 },
+  };
+}
+
+/**
  * The user's text look: fonts, colours, outline, effects of the main line and of the translation.
  * It is saved for the user and put on every new video and text reel, whatever style card or scenario is chosen.
  * Where the text sits and how many words are on screen stay with each video.
@@ -197,6 +236,7 @@ export const TextStyleSchema = z.object({
   anim: z.enum(TEXT_ANIMS).default("none"),
   fx: TextFxSchema.default(NEUTRAL_FX),
   translation: TranslationStyleSchema.default(TranslationStyleSchema.parse({})),
+  title: TitleStyleSchema.default(TitleStyleSchema.parse({})),
 });
 export type TextStyle = z.infer<typeof TextStyleSchema>;
 export const TEXT_STYLE_KEYS = Object.keys(TextStyleSchema.shape) as (keyof TextStyle)[];
@@ -268,7 +308,7 @@ export function parseTextStyle(input: unknown): TextStyle | null {
   return r.success ? r.data : null;
 }
 
-type Look = Partial<Omit<TextStyle, "fx" | "translation" | "styleId" | "mainLang" | "positionY" | "positionX" | "mainOn">> & { fx?: Partial<TextFx>; translation?: Partial<Omit<TranslationStyle, "fx" | "place" | "positionX" | "positionY" | "styleId" | "on">> & { fx?: Partial<TextFx> } };
+type Look = Partial<Omit<TextStyle, "fx" | "translation" | "title" | "styleId" | "mainLang" | "positionY" | "positionX" | "mainOn">> & { fx?: Partial<TextFx>; translation?: Partial<Omit<TranslationStyle, "fx" | "place" | "positionX" | "positionY" | "styleId" | "on">> & { fx?: Partial<TextFx> } };
 export interface SubtitleLook {
   id: string;
   title: string;

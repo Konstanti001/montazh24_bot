@@ -57,8 +57,9 @@ export function applyLookToLayer(style, full, layer, opts = {}) {
     if (!hasTransform(newFx)) for (const k of TF_KEYS) fx[k] = oldFx?.[k] ?? TF_NEUTRAL[k];
     return fx;
   };
-  if (layer === "tr") {
-    const t = st.translation;
+  if (layer === "tr" || layer === "title") {
+    // The translation and the title take the look the same way: letters only, their size and place stay.
+    const t = layer === "tr" ? st.translation : (st.title ??= {});
     const size = opts.trSize || t.sizePx || full.sizePx;
     t.font = opts.fontOk === false ? "auto" : full.font;
     t.color = full.color;

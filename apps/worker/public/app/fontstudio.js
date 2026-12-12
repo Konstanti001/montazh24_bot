@@ -9,7 +9,7 @@
 //    under a name («Коран», «YouTube»); a named style can be picked, changed and saved again, renamed or deleted.
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
-  S, esc, fillStyle, fontOf, has, lineTransform, lookStyle, paint, saved, trLayer,
+  S, esc, fillStyle, fontOf, has, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
 } from "./subsettings.js";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
@@ -19,7 +19,8 @@ import {
 const FORMATS = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
 const SNAP_Y = [0.22, 0.5, 0.72, 0.86];
 const SWATCHES = ["#FFFFFF", "#000000", "#FFE600", "#F0D79A", "#C5A059", "#FF4D4D", "#FF7AB6", "#2BF0A0", "#00B7FF", "#7C5CFF", "#111111", "#F3E9D2"];
-const LAYERS = { main: "Основной текст", tr: "Перевод" };
+const LAYERS = { main: "Основной текст", tr: "Перевод", title: "Заголовок" };
+const LAYER_SHORT = { main: "Основной", tr: "Перевод", title: "Заголовок" };
 const ANIMS = [
   ["none", "Без анимации", "Слова просто появляются"],
   ["fade", "Появление", "Мягко проявляются"],
@@ -134,6 +135,7 @@ const HTML = `
       </div>
     </div>
     <div class="fs-line tr" data-fs="trLine"><div class="fs-sel" data-layer="tr" data-fs="trSel"><div class="fs-txt" data-fs="trTxt"></div>${HANDLES}</div></div>
+    <div class="fs-line ti" data-fs="tiLine"><div class="fs-sel" data-layer="title" data-fs="tiSel"><div class="fs-txt" data-fs="tiTxt"></div>${HANDLES}</div></div>
     <div class="fs-modes" data-fs="modes">
       <button type="button" data-fs="aa" title="Простой режим: размер и поворот">Aa <i>✦</i></button>
       <button type="button" data-fs="sf" title="Эффекты формы: ширина, наклоны, 3D">SF <i>◆</i></button>
@@ -281,17 +283,32 @@ export async function openFontStudio(opts = {}) {
   const lookOf = (id) => S.cat.looks.find((l) => l.id === id);
   const myOf = (styleId) => (styleId?.startsWith("my:") ? S.my.find((m) => `my:${m.id}` === styleId) : null);
   // What a style looks like without the bookkeeping, to tell whether a named style has unsaved changes.
-  const sig = (st) => JSON.stringify({ ...st, styleId: "", translation: { ...st.translation, styleId: "" } });
+  const sig = (st) => JSON.stringify({ ...st, styleId: "", translation: { ...st.translation, styleId: "" }, title: { ...st.title, styleId: "" } });
 
   /* ---------- layers: the main line and the translation ---------- */
   const isTr = () => V.layer === "tr";
+  /** The title: a layer of its own (the short title of a video, the Quran reel's «Заголовок»). */
+  const isTitle = () => V.layer === "title";
+  const sub = () => isTr() || isTitle();
   /** Where the chosen layer's values are kept. */
-  const raw = () => (isTr() ? s().translation : s());
-  /** The chosen layer as it is drawn ("auto" values of the translation worked out). */
-  const view = () => (isTr() ? trLayer(s(), trLang()) : s());
-  const fx = () => raw().fx;
-  const layerLang = () => (isTr() ? trLang() : mainL());
-  const selEl = () => q(isTr() ? "trSel" : "sel");
+  const raw = () => (isTitle() ? s().title : isTr() ? s().translation : s());
+  /** The chosen layer as it is drawn ("auto" values of the translation and of the title worked out). */
+  const view = () => (isTitle() ? titleLayer(s()) : isTr() ? trLayer(s(), trLang()) : s());
+  /** Effects of the chosen layer. A title that still followed the main line gets its own copy once it is worked on. */
+  const fx = () => {
+    const r = raw();
+    if (!r.fx) {
+      const v = titleLayer(s());
+      r.fx = { ...TF_NEUTRAL, ...v.fx };
+      if (r.uppercase === undefined) r.uppercase = Boolean(v.uppercase);
+    }
+    return r.fx;
+  };
+  /** The example of the title: the page's own (the Quran page's «Заголовок») or a plain word. */
+  const titleText = () => opts.sample?.title || "Заголовок";
+  const titleLang = () => (/[\u0600-\u06FF]/.test(titleText()) ? "ar" : lang() === "ar" ? "ru" : lang());
+  const layerLang = () => (isTitle() ? titleLang() : isTr() ? trLang() : mainL());
+  const selEl = () => q(isTitle() ? "tiSel" : isTr() ? "trSel" : "sel");
   /** The translation becomes a layer of its own, starting from where it is drawn now. */
   function trFree() {
     const t = s().translation;
@@ -304,11 +321,20 @@ export async function openFontStudio(opts = {}) {
   }
   /** Where the chosen layer sits now (for the translation: where it is drawn, whatever its place). */
   const posView = () => {
+    if (isTitle()) return { x: s().title.positionX, y: s().title.positionY };
     if (!isTr()) return { x: s().positionX ?? 0.5, y: s().positionY };
     const t = s().translation;
     return t.place === "free" ? { x: t.positionX, y: t.positionY } : { x: s().positionX ?? 0.5, y: V.trY };
   };
-  const setSize = (v) => { if (isTr()) s().translation.sizePx = Math.round(clamp(v, 24, 140)); else s().sizePx = Math.round(clamp(v, 36, 140)); };
+  /** Where the chosen layer keeps its place. */
+  const own = () => (isTitle() ? s().title : isTr() ? trFree() : s());
+  /** The chosen layer is no longer its ready look. */
+  const unlook = () => {
+    if (isTitle()) s().title.styleId = "";
+    else if (isTr()) s().translation.styleId = "";
+    else if (!s().styleId.startsWith("my:")) s().styleId = "";
+  };
+  const setSize = (v) => { if (isTitle()) s().title.sizePx = Math.round(clamp(v, 24, 140)); else if (isTr()) s().translation.sizePx = Math.round(clamp(v, 24, 140)); else s().sizePx = Math.round(clamp(v, 36, 140)); };
   /** A layer can be switched off: then it is not drawn in the example nor in the videos. One of the two always stays. */
   // A page with its own switches for the two lines (the Quran page: «Аят на арабском», «Перевод смыслов») owns them:
   // the editor opens with them and a tick here moves the switch there. The saved style keeps its own layers, so the
@@ -316,8 +342,10 @@ export async function openFontStudio(opts = {}) {
   const P = opts.layers ? { main: opts.layers.main !== false, tr: opts.layers.tr !== false } : null;
   // The page's switches are for the ayah (main) and the translation (tr), whichever layer shows them here.
   const pk = (id) => (flip() ? (id === "tr" ? "main" : "tr") : id);
-  const layerOn = (id) => (P ? P[pk(id)] : id === "tr" ? s().translation.on !== false : s().mainOn !== false);
+  const layerOn = (id) => (id === "title" ? s().title.on !== false : P ? P[pk(id)] : id === "tr" ? s().translation.on !== false : s().mainOn !== false);
   function setLayerOn(id, on) {
+    // The title is an extra: it goes on and off by itself, the two lines of text keep at least one of them.
+    if (id === "title") { s().title.on = on; return; }
     if (P) P[pk(id)] = on;
     else if (id === "tr") s().translation.on = on; else s().mainOn = on;
     const other = id === "tr" ? "main" : "tr";
@@ -363,10 +391,7 @@ export async function openFontStudio(opts = {}) {
    * moving, resizing and bending keep the look chosen. A named style stays named but shows «есть изменения».
    */
   function changed({ refill = false, cards = false, look = true } = {}) {
-    if (look) {
-      if (isTr()) s().translation.styleId = "";
-      else if (!s().styleId.startsWith("my:")) s().styleId = "";
-    }
+    if (look) unlook();
     saved();
     if (refill) fillPanes();
     if (cards) renderCards();
@@ -382,12 +407,17 @@ export async function openFontStudio(opts = {}) {
     const look = lookOf(st.styleId);
     q("name").textContent = my ? `⭐ ${my.name}` : look ? look.title : "Последний вариант";
     const dirty = Boolean(my) && sig(fillStyle(my.style)) !== sig(st);
-    q("sub").textContent = dirty ? "Есть изменения · нажмите «Сохранить»" : `${isTr() ? "Перевод" : "Основной"} · ${fontOf(view().font).label}${my ? "" : " · сохраняется само"}`;
+    q("sub").textContent = dirty ? "Есть изменения · нажмите «Сохранить»" : `${LAYER_SHORT[V.layer]} · ${fontOf(view().font).label}${my ? "" : " · сохраняется само"}`;
     q("update").classList.toggle("hidden", !dirty);
-    q("layChip").textContent = isTr() ? "Перевод" : "Основной";
+    q("layChip").textContent = LAYER_SHORT[V.layer];
     q("layChip").classList.toggle("tr", isTr());
+    q("layChip").classList.toggle("ti", isTitle());
   }
-  q("layChip").onclick = () => setLayer(isTr() ? "main" : "tr");
+  // The chip in the panel's head goes round the layers that are switched on.
+  q("layChip").onclick = () => {
+    const order = ["main", "tr", "title"].filter((id) => layerOn(id) || id === V.layer);
+    setLayer(order[(order.indexOf(V.layer) + 1) % order.length]);
+  };
   q("update").onclick = async () => {
     const my = myOf(s().styleId);
     if (!my) return;
@@ -491,7 +521,7 @@ export async function openFontStudio(opts = {}) {
   q("fontBtn").onclick = () => { showTab("text"); root.querySelector(".fs-fonts .on")?.scrollIntoView({ block: "nearest", inline: "center" }); };
   q("colBtn").onclick = () => showTab("text");
   q("italic").onclick = () => { fx().slant = fx().slant ? 0 : 12; haptic(); changed({ refill: true, look: false }); };
-  q("caps").onclick = () => { raw().uppercase = !raw().uppercase; haptic(); changed({ refill: true }); };
+  q("caps").onclick = () => { fx(); raw().uppercase = !raw().uppercase; haptic(); changed({ refill: true }); };
   q("lang").onclick = () => { const order = ["ru", "en", "ar"]; setLang(order[(order.indexOf(lang()) + 1) % 3]); };
   q("fmt").onclick = () => {
     const order = Object.keys(FORMATS);
@@ -502,10 +532,10 @@ export async function openFontStudio(opts = {}) {
   };
   /* ---------- the layers drop-down beside the frame: a tick switches a layer on or off ---------- */
   function renderLayMenu() {
-    const rows = [["main", mainL()], ["tr", trLang()]];
+    const rows = [["main", mainL()], ["tr", trLang()], ["title", ""]];
     q("layMenu").innerHTML = `<b>Слои</b>` + rows.map(([id, L]) => `<div class="fs-lm${V.layer === id && layerOn(id) ? " cur" : ""}" data-lm="${id}" role="menuitemcheckbox" aria-checked="${layerOn(id)}">
         <i class="fs-chk${layerOn(id) ? " on" : ""}" data-chk="${id}"></i>
-        <span><b>${LAYERS[id]}</b><small>${esc(LANG_NAMES[L] || "")}${layerOn(id) ? "" : " · выключен"}</small></span></div>`).join("")
+        <span><b>${LAYERS[id]}</b><small>${esc(LANG_NAMES[L] || "Название ролика")}${layerOn(id) ? "" : " · выключен"}</small></span></div>`).join("")
       + `<small>Галочка включает слой. Выключенного слоя не будет и в роликах.</small>`;
     q("layMenu").querySelectorAll("[data-lm]").forEach((el) => (el.onclick = (e) => {
       const id = el.dataset.lm;
@@ -601,8 +631,11 @@ export async function openFontStudio(opts = {}) {
     // A Quran reel has no highlighted word, so the example has none either.
     const active = opts.ayah ? -1 : V.tick % words.length;
     paint(q("txt"), q("trTxt"), st, k, mainText(), sample(T), L, T, active, false);
+    const ti = st.title, tiL = titleLayer(st);
+    paintTitle(q("tiTxt"), st, k, titleText(), titleLang());
     q("sel").style.transform = lineTransform(st.fx, k);
     q("trSel").style.transform = lineTransform(t.fx, k);
+    q("tiSel").style.transform = lineTransform(tiL.fx, k);
     const free = t.place === "free";
     const span = (el, x) => {
       const cx = x * W, half = Math.max(160, Math.min(cx, W - cx) - 80);
@@ -611,7 +644,9 @@ export async function openFontStudio(opts = {}) {
     };
     span(q("mainLine"), st.positionX ?? 0.5);
     span(q("trLine"), free ? t.positionX : st.positionX ?? 0.5);
-    const showTr = layerOn("tr"), showMain = layerOn("main");
+    span(q("tiLine"), ti.positionX);
+    const showTr = layerOn("tr"), showMain = layerOn("main"), showTi = layerOn("title");
+    q("tiLine").classList.toggle("hidden", !showTi);
     q("trLine").classList.toggle("hidden", !showTr);
     q("mainLine").classList.toggle("hidden", !showMain);
     const mh = showMain ? q("mainLine").offsetHeight : 0, th = showTr ? q("trLine").offsetHeight : 0;
@@ -621,14 +656,17 @@ export async function openFontStudio(opts = {}) {
     const trB = place === "below" ? bottomOf(st.positionY) : place === "above" ? bottomOf(st.positionY) + mh : bottomOf(free ? t.positionY : TR_PLACE_Y[place]);
     q("mainLine").style.bottom = `${mainB}px`;
     q("trLine").style.bottom = `${trB}px`;
+    const tiB = bottomOf(ti.positionY);
+    q("tiLine").style.bottom = `${tiB}px`;
     V.trY = 1 - trB / (H * k);
     // The glass plate with its handles goes to the chosen layer; the two mode buttons sit under it.
-    const act = isTr() && !showTr ? "main" : !isTr() && !showMain ? "tr" : V.layer;
+    const act = isTitle() ? (showTi ? "title" : showMain ? "main" : "tr") : isTr() && !showTr ? "main" : !isTr() && !showMain ? "tr" : V.layer;
     if (act !== V.layer) V.layer = act;
     q("sel").classList.toggle("act", V.picked && act === "main");
     q("trSel").classList.toggle("act", V.picked && act === "tr");
+    q("tiSel").classList.toggle("act", V.picked && act === "title");
     q("modes").classList.toggle("hidden", !V.picked);
-    const line = q(act === "tr" ? "trLine" : "mainLine"), y = 1 - (act === "tr" ? trB : mainB) / (H * k);
+    const line = q({ main: "mainLine", tr: "trLine", title: "tiLine" }[act]), y = 1 - { main: mainB, tr: trB, title: tiB }[act] / (H * k);
     if (q("modes").parentElement !== line) line.append(q("modes"));
     // Near the top of the frame the turning handle goes under the text; near the bottom the buttons go over it.
     selEl().classList.toggle("flip", y < 0.3);
@@ -636,14 +674,14 @@ export async function openFontStudio(opts = {}) {
     q("modes").classList.toggle("far", y < 0.3 || V.mode === "sf");
     // The buttons step over the other layer when it lies right under (or, near the bottom, right over) the plate.
     const up = y > 0.84, other = act === "main" ? th : mh;
-    const blocked = showTr && showMain && ((act === "main" && place === (up ? "above" : "below")) || (act === "tr" && place === (up ? "below" : "above")));
+    const blocked = act !== "title" && showTr && showMain && ((act === "main" && place === (up ? "above" : "below")) || (act === "tr" && place === (up ? "below" : "above")));
     q("modes").style.setProperty("--skip", `${blocked ? other : 0}px`);
     const v = view();
     q("fontName").textContent = fontOf(v.font).label;
     q("colDot").style.background = v.color;
     q("colDot").style.borderColor = v.outlineColor;
     q("italic").classList.toggle("on", Boolean(fx().slant));
-    q("caps").classList.toggle("on", Boolean(raw().uppercase));
+    q("caps").classList.toggle("on", Boolean(isTitle() ? v.uppercase : raw().uppercase));
     q("boxQuick").classList.toggle("on", Boolean(st.fx.box || t.fx.box));
     q("lang").textContent = L.toUpperCase();
   }
@@ -703,12 +741,12 @@ export async function openFontStudio(opts = {}) {
       if (!G.moved && Math.hypot(dx, dy) < 5) return;
       G.moved = true;
       let x = clamp(G.x + dx / r.width, 0.1, 0.9);
-      let y = clamp(G.y + dy / r.height, 0.1, 0.95);
+      let y = clamp(G.y + dy / r.height, isTitle() ? 0.05 : 0.1, 0.95);
       const sv = Math.abs(x - 0.5) < 0.025;
       if (sv) x = 0.5;
       const sy = SNAP_Y.find((v) => Math.abs(y - v) < 0.015);
       if (sy !== undefined) y = sy;
-      const o = isTr() ? trFree() : s();
+      const o = own();
       if ((sv && o.positionX !== 0.5) || (sy !== undefined && o.positionY !== sy)) tg?.HapticFeedback?.selectionChanged?.();
       guides(sv, sy !== undefined);
       if (sy !== undefined) q("gh").style.top = `${sy * 100}%`;
@@ -772,12 +810,14 @@ export async function openFontStudio(opts = {}) {
   function looksIn(group) {
     return S.cat.looks.filter((l) => (l.group || "base") === group && l.langs.includes(layerLang()));
   }
-  const lookIdNow = () => (isTr() ? s().translation.styleId : s().styleId);
+  const lookIdNow = () => (isTitle() ? s().title.styleId : isTr() ? s().translation.styleId : s().styleId);
   function renderCards() {
     if (!V.group || !looksIn(V.group).length) V.group = lookOf(lookIdNow())?.group || "base";
-    q("langRow").classList.toggle("hidden", isTr());
+    q("langRow").classList.toggle("hidden", sub());
     q("langSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.l === lang()));
-    q("presetNote").textContent = isTr()
+    q("presetNote").textContent = isTitle()
+      ? "Стиль берёт только заголовок. Его размер и место в кадре остаются вашими."
+      : isTr()
       ? "Стиль берёт только строка перевода. Её размер и место в кадре остаются вашими."
       : "Стиль берёт только основной текст. Размер и место в кадре остаются вашими. Для перевода нажмите на него в кадре и выберите его стиль.";
     q("groups").innerHTML = LOOK_GROUPS.map(([g, t]) => {
@@ -790,7 +830,7 @@ export async function openFontStudio(opts = {}) {
         <span class="fs-cprev"><span class="fs-cm"></span></span><b>${esc(it.title)}</b></button>`).join("");
     q("cards").querySelectorAll(".fs-card").forEach((el, i) => {
       const full = lookStyle(list[i], L, s());
-      paint(el.querySelector(".fs-cm"), null, full, 0.24, CARD_TEXT[L], "", L, L, isTr() ? -1 : 0);
+      paint(el.querySelector(".fs-cm"), null, full, 0.24, CARD_TEXT[L], "", L, L, sub() ? -1 : 0);
       el.onclick = () => {
         // Only the chosen layer takes the look; its size, its place and the other layer stay.
         S.style = applyLookToLayer(s(), full, V.layer, { trSize: view().sizePx, fontOk: has(fontOf(full.font), SCRIPT[L]) });
@@ -809,14 +849,14 @@ export async function openFontStudio(opts = {}) {
   /* ---------- Слои ---------- */
   function renderLayers() {
     const st = s(), T = trLang();
-    const rows = [["main", st, mainL()], ["tr", trLayer(st, T), T]];
+    const rows = [["main", st, mainL()], ["tr", trLayer(st, T), T], ["title", titleLayer(st), titleLang()]];
     q("layList").innerHTML = rows.map(([id, l, L]) => `<div class="fs-lay${V.layer === id && layerOn(id) ? " on" : ""}${layerOn(id) ? "" : " off"}" data-lay="${id}" role="button">
         <span class="fs-cprev"><span class="fs-cm"></span></span>
         <span class="fs-myname"><b>${LAYERS[id]}</b><small>${layerOn(id) ? `${esc(fontOf(l.font).label)} · размер ${l.sizePx}${V.layer === id ? " · настраивается" : ""}` : "Выключен: в роликах его не будет"}</small></span>
         <button type="button" class="fs-eye${layerOn(id) ? " on" : ""}" data-eye="${id}" aria-label="${layerOn(id) ? "Выключить слой" : "Включить слой"}">${layerOn(id) ? EYE : EYE_OFF}</button></div>`).join("");
     q("layList").querySelectorAll("[data-lay]").forEach((el, i) => {
       const [id, , L] = rows[i];
-      const asMain = id === "main" ? st : { ...st, ...trLayer(st, T), uppercase: st.translation.uppercase };
+      const asMain = id === "main" ? st : id === "title" ? { ...st, ...titleLayer(st) } : { ...st, ...trLayer(st, T), uppercase: st.translation.uppercase };
       paint(el.querySelector(".fs-cm"), null, asMain, 0.2, CARD_TEXT[L], "", L, L, -1);
       el.onclick = (e) => {
         const eye = e.target.closest("[data-eye]");
@@ -953,7 +993,7 @@ export async function openFontStudio(opts = {}) {
   };
   const labelOf = (g, k, v) => (g === "pos" || k === "boxOpacity" ? `${Math.round(v * 100)}%` : `${v}${UNITS[k] ?? ""}`);
   function fillPanes() {
-    const st = s(), v = view(), f = fx(), tr = isTr();
+    const st = s(), v = view(), f = fx(), tr = sub();
     const size = root.querySelector('[data-r="L.sizePx"]');
     size.min = tr ? 24 : 36;
     all("[data-r]").forEach((inp) => {
@@ -971,7 +1011,7 @@ export async function openFontStudio(opts = {}) {
       own.parentElement.classList.toggle("on", !SWATCHES.some((x) => x.toUpperCase() === c.toUpperCase()));
       own.parentElement.style.setProperty("--c", c);
     }
-    const toggles = { "L.uppercase": raw().uppercase, "m.shadow": st.shadow, "m.popActiveWord": st.popActiveWord, "fx.box": f.box };
+    const toggles = { "L.uppercase": isTitle() ? v.uppercase : raw().uppercase, "m.shadow": st.shadow, "m.popActiveWord": st.popActiveWord, "fx.box": f.box };
     for (const [key, on] of Object.entries(toggles)) root.querySelector(`[data-t="${key}"]`).checked = Boolean(on);
     q("activeBox").classList.toggle("hidden", tr);
     q("shadowBox").classList.toggle("hidden", tr);
@@ -995,7 +1035,7 @@ export async function openFontStudio(opts = {}) {
     renderLayers();
   }
   function renderFonts() {
-    const tr = isTr(), sc = SCRIPT[layerLang()], cur = raw().font;
+    const tr = sub(), sc = SCRIPT[layerLang()], cur = raw().font;
     const good = S.cat.fonts.filter((f) => has(f, sc));
     const sample = { cyr: "Аа", lat: "Aa", ar: "بسم" }[sc];
     q("fonts").innerHTML = (tr ? `<button type="button" class="${cur === "auto" ? "on" : ""}" data-font="auto"><span>✦</span><b>Сам подберу</b><small>Под основной текст</small></button>` : "")
@@ -1012,16 +1052,13 @@ export async function openFontStudio(opts = {}) {
   all("[data-r]").forEach((inp) => inp.addEventListener("input", () => {
     const [g, k] = inp.dataset.r.split(".");
     const v = Number(inp.value);
-    if (g === "pos") (isTr() ? trFree() : s())[k] = v;
+    if (g === "pos") own()[k] = v;
     else if (g === "L" && k === "sizePx") setSize(v);
     else target[g]()[k] = v;
     show(inp.dataset.r, labelOf(g, k, v));
     // Size, shape and place keep the chosen ready look; the look of the letters does not.
     const geometry = g === "pos" || g === "tf" || k === "sizePx";
-    if (!geometry) {
-      if (isTr()) s().translation.styleId = "";
-      else if (!s().styleId.startsWith("my:")) s().styleId = "";
-    }
+    if (!geometry) unlook();
     saved();
     draw();
     head();
@@ -1062,7 +1099,7 @@ export async function openFontStudio(opts = {}) {
   q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); haptic("medium"); changed({ refill: true, look: false }); };
   q("fxReset").onclick = () => {
     Object.assign(fx(), { shadowX: 0, shadowY: 0, shadowBlur: 0, glow: 0 });
-    if (!isTr()) s().shadow = false;
+    if (!sub()) s().shadow = false;
     haptic("medium");
     changed({ refill: true });
   };
@@ -1070,6 +1107,7 @@ export async function openFontStudio(opts = {}) {
   /* ---------- start ---------- */
   if (s().positionX === undefined) s().positionX = 0.5;
   if (!s().anim) s().anim = "none";
+  s().title = fillStyle(s()).title;
   for (const f of [s().fx, s().translation.fx]) for (const k of TF_KEYS) if (f[k] === undefined) f[k] = TF_NEUTRAL[k];
   fillPanes();
   modes();

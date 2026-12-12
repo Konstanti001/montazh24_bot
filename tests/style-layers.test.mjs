@@ -98,3 +98,18 @@ test("rotation by hand goes all the way round and sticks to straight angles", ()
   assert.equal(snapAngle(-179), -180);
   assert.ok(TextFxSchema.safeParse({ rotate: snapAngle(539) }).success);
 });
+
+test("a ready look on the title changes only the title and keeps its size and place", () => {
+  const mine = { ...base(), font: "Oswald SemiBold", styleId: "poster" };
+  mine.title = { ...mine.title, positionX: 0.3, positionY: 0.25, fx: { ...base().fx, rotate: -8 } };
+  const full = lookStyle("cinema", "ru", mine);
+  const out = applyLookToLayer(mine, full, "title", { trSize: 68, fontOk: true });
+  assert.equal(out.title.font, "Playfair Display Bold");
+  assert.equal(out.title.color, full.color);
+  assert.equal(out.title.styleId, "cinema");
+  assert.equal(out.title.sizePx, 0, "the size stays (0 = follows the main line)");
+  assert.deepEqual([out.title.positionX, out.title.positionY, out.title.fx.rotate], [0.3, 0.25, -8]);
+  assert.deepEqual([out.font, out.styleId], ["Oswald SemiBold", "poster"], "the main layer is not touched");
+  assert.deepEqual(out.translation, mine.translation);
+  assert.ok(TextStyleSchema.safeParse(out).success);
+});
