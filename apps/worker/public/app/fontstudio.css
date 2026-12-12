@@ -104,7 +104,8 @@
 /* Side margins of the chosen layer (ASS MarginL / MarginR): dashed lines at the sides of the room of its lines,
    each can be pulled. */
 .fs-edge { display: none; position: absolute; z-index: 6; top: 0; bottom: 0; width: 30px; pointer-events: auto; touch-action: none; cursor: ew-resize; }
-.fs-line.act .fs-edge { display: block; }
+/* the dashed margins looked rough (the owner, 2026-12-12): the line is pulled by the sides of the plate instead */
+.fs-line.act .fs-edge { display: none; }
 /* special effects: the blue 3D bar stands at the left side of the plate, so the left margin is pulled by a grip
    that hangs under the plate's free corner; the plate and its levers stay above the dashed line */
 .fs.sf .fs-edge.l { z-index: -1; bottom: -58px; }
@@ -167,6 +168,11 @@
 .fs-side { display: none; position: absolute; z-index: 4; top: 0; bottom: 0; width: 22px; pointer-events: auto; touch-action: none; cursor: ew-resize; }
 .fs-sel.act .fs-side { display: block; }
 .fs-side.l { left: -8px; } .fs-side.r { right: -8px; }
+/* a small dot in the middle of each side shows where to take hold */
+.fs-side::after { content: ""; position: absolute; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgba(20,24,34,.55), 0 1px 4px rgba(0,0,0,.5); }
+.fs-side.l::after { left: 4.5px; } .fs-side.r::after { right: 4.5px; }
+.fs-sel.act.on .fs-side::after { background: #38bdf8; }
+.fs.sf .fs-side.l::after { display: none; }
 /* while a margin is held, both margins are shaded over the whole frame; the held one is brighter */
 .fs-mz { position: absolute; z-index: 0; top: 0; bottom: 0; width: 0; opacity: 0; transition: opacity .12s; pointer-events: none; background: repeating-linear-gradient(135deg, rgba(8,10,18,.5) 0 6px, rgba(8,10,18,.34) 6px 12px); }
 .fs-mz.l { left: 0; border-right: 1.5px solid rgba(255,255,255,.55); } .fs-mz.r { right: 0; border-left: 1.5px solid rgba(255,255,255,.55); }
