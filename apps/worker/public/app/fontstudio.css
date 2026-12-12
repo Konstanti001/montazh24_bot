@@ -92,7 +92,8 @@
 
 /* a layer of text; the chosen one lies on a glass plate with round handles */
 /* the plate is the whole room of the lines (between the side margins), as in the reference: it shows the margins */
-.fs-sel { display: block; position: relative; transform-origin: 50% 50%; pointer-events: auto; cursor: pointer;
+/* (font-size 0: no empty line of the parent's font inside the plate, so its height is the height of the text) */
+.fs-sel { display: block; font-size: 0; position: relative; transform-origin: 50% 50%; pointer-events: auto; cursor: pointer;
   padding: 8px 0; margin: -8px 0; border-radius: 16px; border: 1px solid transparent; transition: background-color .16s, border-color .16s, box-shadow .16s; }
 .fs-sel.act { cursor: grab; border-color: rgba(255,255,255,.34);
   background: linear-gradient(145deg, rgba(255,255,255,.2), rgba(255,255,255,.05) 55%, rgba(255,255,255,.1));

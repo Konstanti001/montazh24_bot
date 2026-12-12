@@ -15,7 +15,7 @@ import {
 } from "./subsettings.js";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
-  anchorOf, anchorPlace, pullRoom, applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
+  anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
 } from "./stylelayers.js";
 
 const FORMATS = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
@@ -420,7 +420,22 @@ export async function openFontStudio(opts = {}) {
     else if (isTr()) s().translation.styleId = "";
     else if (!s().styleId.startsWith("my:")) s().styleId = "";
   };
-  const setSize = (v) => { if (isTitle()) s().title.sizePx = Math.round(clamp(v, 24, 140)); else if (isTr()) s().translation.sizePx = Math.round(clamp(v, 24, 140)); else s().sizePx = Math.round(clamp(v, 36, 140)); };
+  /**
+   * The size of the letters of the chosen layer. The room of its lines grows and shrinks with them (the owner's rule:
+   * the plate follows the size of the font), around the anchor point. `from` = the size and the sides of the room
+   * when a gesture began, so a long pull does not add up rounding. A translation tied to the main text lives in the
+   * room of the main text, which is left alone.
+   */
+  const setSize = (v, from) => {
+    const W = FORMATS[V.fmt][0], room = roomOf(V.layer), box = lineBox(room.x, room.w, W);
+    const base = from ?? { size: view().sizePx, L: box.left / W, R: (box.left + box.width) / W };
+    const n = Math.round(clamp(v, isTitle() || isTr() ? 24 : 36, 140));
+    if (isTitle()) s().title.sizePx = n; else if (isTr()) s().translation.sizePx = n; else s().sizePx = n;
+    if (!(base.size > 0) || (isTr() && s().translation.place !== "free")) return;
+    const r = scaleRoom(raw().align, base.L, base.R, n / base.size), o = own();
+    o.positionX = r3(clamp((r.L + r.R) / 2, 0.1, 0.9));
+    o.lineW = r3(clamp(r.R - r.L, 0.2, 1));
+  };
   /** A layer can be switched off: then it is not drawn in the example nor in the videos. One of the two always stays. */
   // A page with its own switches for the two lines (the Quran page: «Аят на арабском», «Перевод смыслов») owns them:
   // the editor opens with them and a tick here moves the switch there. The saved style keeps its own layers, so the
@@ -935,7 +950,7 @@ export async function openFontStudio(opts = {}) {
     if (p.length >= 2 && G.p0.length >= 2) {
       const d = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y);
       const a = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x);
-      setSize(G.size * (d / G.d));
+      setSize(G.size * (d / G.d), G);
       f.rotate = snapAngle(G.fx.rotate + ((a - G.a) * 180) / Math.PI);
       tip(`${handleLabel("size", f, view().sizePx)} · ${handleLabel("rot", f)}`);
     } else if (G.handle === "edgeL" || G.handle === "edgeR") {
@@ -947,7 +962,7 @@ export async function openFontStudio(opts = {}) {
       o.lineW = r3(clamp(R - L, 0.2, 1));
       roomTip();
     } else if (G.handle === "size") {
-      setSize(G.size * (Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) / G.d));
+      setSize(G.size * (Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) / G.d), G);
       tip(handleLabel("size", f, view().sizePx));
     } else if (G.handle === "rot") {
       const a = Math.atan2(p[0].y - G.c.y, p[0].x - G.c.x);

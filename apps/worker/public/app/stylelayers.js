@@ -73,6 +73,19 @@ export function pullRoom(align, L, R, d, side) {
   const c = (L + R) / 2, half = cl((R - L) / 2 + grow, min / 2, Math.min(c, 1 - c));
   return { L: c - half, R: c + half };
 }
+/**
+ * The text gets `ratio` times bigger or smaller: the room of its lines grows with it, so the plate follows the size
+ * of the letters and the lines break where they did. The anchor point stays as in pullRoom. Returns the new sides.
+ */
+export function scaleRoom(align, L, R, ratio) {
+  // Growing stops at the safe inset from the sides of the frame (a room that already reaches further keeps its side).
+  const w = (R - L) * ratio, min = 0.2, lo = Math.min(L, ANCHOR_SAFE), hi = Math.max(R, 1 - ANCHOR_SAFE);
+  const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+  if (align === "left") return { L, R: cl(L + w, Math.min(hi, L + min), hi) };
+  if (align === "right") return { L: cl(R - w, lo, Math.max(lo, R - min)), R };
+  const c = (L + R) / 2, half = cl(w / 2, min / 2, Math.max((R - L) / 2, Math.min(c - lo, hi - c)));
+  return { L: c - half, R: c + half };
+}
 /** Entrances that come with a ready shape. A shape without its own entrance takes these off and leaves the others alone. */
 export const PRESET_ANIMS = ["shihab", "away"];
 /** The entrance a layer has after a ready shape is put on it. */
