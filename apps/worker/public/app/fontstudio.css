@@ -344,6 +344,17 @@
 /* the layers drop-down beside the frame */
 .fs-laymenu { position: absolute; z-index: 6; left: 60px; top: 4px; width: min(250px, calc(100% - 76px)); display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 16px;
   background: rgba(23,24,28,.94); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid rgba(197,160,89,.35); box-shadow: 0 14px 34px rgba(0,0,0,.5); animation: fs-pop-in .16s ease-out; }
+/* The 3×3 places (as the keypad in the reference): a small glass popover by its button in the left column.
+   Cells are 44 px (Apple HIG touch target), 6 px apart; the popover grows out of the button in 160 ms. */
+.fs-anmenu { position: absolute; z-index: 6; left: 60px; top: 54px; width: 184px; display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: 16px; transform-origin: 0 0;
+  background: rgba(24,27,36,.72); -webkit-backdrop-filter: blur(18px) saturate(1.1); backdrop-filter: blur(18px) saturate(1.1); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 8px 24px rgba(0,0,0,.35); animation: fs-pop-in .16s cubic-bezier(.2,0,0,1); }
+.fs-anmenu > b { font-size: 13px; color: var(--accent-light); padding: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-angrid { display: grid; grid-template-columns: repeat(3, 44px); justify-content: center; gap: 6px; }
+.fs-angrid button { width: 44px !important; height: 44px; padding: 0; border: 0 !important; border-radius: 10px; background: rgba(255,255,255,.08) !important; color: #fff !important; font-size: 15px; font-weight: 800; }
+.fs-angrid button:active { transform: scale(.97); }
+.fs-angrid button.on { background: linear-gradient(180deg, var(--accent-light), var(--accent)) !important; color: #17140b !important; }
+.fs-anlen > b { display: block; text-align: center; font-size: 12px; font-weight: 700; color: var(--accent-light); font-variant-numeric: tabular-nums; }
+.fs-anmenu .fs-sl { padding-top: 9px; border-top: 1px solid rgba(255,255,255,.12); }
 .fs-laymenu > b { font-size: 13px; color: var(--accent-light); padding: 0 2px 2px; }
 .fs-laymenu > small { font-size: 11px; color: var(--hint); line-height: 1.3; padding: 2px; }
 .fs-lm { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 12px; background: var(--fs-raised); border: 1.5px solid var(--line); cursor: pointer; }

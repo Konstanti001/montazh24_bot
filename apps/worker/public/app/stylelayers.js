@@ -35,6 +35,31 @@ export function lineBox(x, lineW, W) {
   const half = lineW === undefined ? Math.max(160, side - 80) : Math.max(40, Math.min(Math.round((lineW * W) / 2), side));
   return { left: Math.max(0, cx - half), width: Math.min(W, cx + half) - Math.max(0, cx - half), half, cx };
 }
+/** The safe inset of the 3×3 places: 5% of the frame from each side (as in the reference Style Builder). */
+export const ANCHOR_SAFE = 0.05;
+/**
+ * One of nine places in the frame, numbered as on a keypad and as ASS \an: 7 8 9 on top, 4 5 6 in the middle,
+ * 1 2 3 at the bottom. The column gives the alignment and pins that side of the room of the lines at the safe inset
+ * (the width of the room is kept); the row gives the height. `w` the width of the room and `h` the height of the
+ * text block, both as parts of the frame. Returns the alignment, the middle of the room, its width and where the
+ * bottom of the block goes.
+ */
+export function anchorPlace(an, w, h) {
+  const col = (an - 1) % 3, row = Math.floor((an - 1) / 3); // col 0 left, 1 centre, 2 right; row 0 bottom, 1 middle, 2 top
+  const lineW = Math.round(Math.max(0.2, Math.min(w, col === 1 ? 1 : 1 - 2 * ANCHOR_SAFE)) * 1000) / 1000;
+  const x = col === 0 ? ANCHOR_SAFE + lineW / 2 : col === 2 ? 1 - ANCHOR_SAFE - lineW / 2 : 0.5;
+  const y = row === 0 ? 1 - ANCHOR_SAFE : row === 1 ? 0.5 + h / 2 : ANCHOR_SAFE + h;
+  const r3 = (n) => Math.round(n * 1000) / 1000;
+  return { align: ["left", "center", "right"][col], x: r3(x), lineW, y: r3(Math.max(0.1, Math.min(0.95, y))) };
+}
+/** Which of the nine places the layer stands in now (0 when it was moved by hand). */
+export function anchorOf(align, x, w, y, h) {
+  for (let an = 1; an <= 9; an++) {
+    const p = anchorPlace(an, w, h);
+    if (p.align === (align || "center") && Math.abs(p.x - x) < 0.006 && Math.abs(p.y - y) < 0.006) return an;
+  }
+  return 0;
+}
 /** Entrances that come with a ready shape. A shape without its own entrance takes these off and leaves the others alone. */
 export const PRESET_ANIMS = ["shihab", "away"];
 /** The entrance a layer has after a ready shape is put on it. */
