@@ -1,0 +1,23 @@
+<!doctype html><html><head><meta charset="utf8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/app/styles.css"></head><body>
+<script type="module">
+import { initSubStyle, openSubSettings, S } from "/app/subsettings.js";
+const cat = await (await fetch("/fonts.json")).json();
+window.calls = [];
+const Q = JSON.parse(new URLSearchParams(location.search).get("o") || "{}");
+const api = async (path, o) => {
+  window.calls.push([path, o?.method || "GET", o?.body]);
+  if (path === "/fonts") return cat;
+  if (path === "/text-style") return o ? {} : { style: Q.style || null };
+  if (path === "/text-presets") return [];
+  if (path === "/photos") return { photos: location.hash.includes("nophoto") ? [] : [{ id: "p1", type: "image", url: "/mount.svg", thumb: null }] };
+  if (path === "/logo/src") { const c = document.createElement("canvas"); c.width = c.height = 400; const x = c.getContext("2d"); x.fillStyle = "#efe9d6"; x.fillRect(0,0,400,400); x.fillStyle = "#d9cfae"; x.beginPath(); x.arc(200,200,180,0,7); x.fill(); x.strokeStyle = "#1d4a38"; x.lineWidth = 5; x.beginPath(); x.arc(200,200,170,0,7); x.stroke(); x.fillStyle = "#1d4a38"; x.font = "bold 150px serif"; x.textAlign = "center"; x.fillText("أب", 200, 215); x.font = "bold 70px serif"; x.fillText("السنة", 200, 300); return { dataUrl: c.toDataURL() }; }
+  if (path === "/logo" && o?.method === "POST") return { uploadUrl: "/upload" };
+  if (path === "/logo") { if (o?.method === "PUT") { window.logoPut = JSON.parse(o.body); return { ...window.logoPut, has: true, hasSrc: true, url: "/logo.png" }; } return Q.logo || { enabled: false, corner: "topRight", widthPx: 180, opacity: 0.85, has: false, url: null }; }
+  return {};
+};
+await initSubStyle(api);
+window.S = S;
+await openSubSettings({ ...(Q.opts||{}), ...(Q.opts?.trLang ? { translationLang: () => Q.opts.trLang } : {}), onTitle: Q.opts?.onTitle ? (t) => { window.titleOut = t; } : undefined, ...(Q.opts?.layers ? { onLayers: (l) => { window.layersOut = l; } } : {}) });
+window.ready = true;
+</script></body></html>
