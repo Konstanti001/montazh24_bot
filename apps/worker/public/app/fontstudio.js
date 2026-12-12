@@ -771,6 +771,11 @@ export async function openFontStudio(opts = {}) {
     // (in special effects they step right, clear of the grip of the left margin)
     q("modes").style.left = `${plate.offsetLeft + (V.mode === "sf" ? 36 : 0)}px`;
     plate.classList.toggle("compact", plate.offsetHeight < 32);
+    // The levers stick out of the corners on a slant, as in the reference. Near the side of the frame they step
+    // inwards, so the frame does not cut them off.
+    const pl = line.offsetLeft + plate.offsetLeft, pr = q("stage").clientWidth - pl - plate.offsetWidth;
+    plate.style.setProperty("--inL", `${Math.max(0, Math.min(30, 30 - pl))}px`);
+    plate.style.setProperty("--inR", `${Math.max(0, Math.min(30, 30 - pr))}px`);
     // The buttons step over the other layer when it lies right under the plate.
     const other = act === "main" ? th : mh;
     const blocked = act !== "title" && showTr && showMain && ((act === "main" && place === "below") || (act === "tr" && place === "above"));

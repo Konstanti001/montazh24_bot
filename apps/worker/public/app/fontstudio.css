@@ -129,26 +129,28 @@
   box-shadow: 0 5px 11px rgba(5,8,18,.58), 0 0 11px color-mix(in srgb, var(--hc) 76%, transparent), inset -2px -3px 5px rgba(0,0,0,.38), inset 2px 2px 4px rgba(255,255,255,.62);
   transition: width .14s ease, height .14s ease, box-shadow .14s ease; }
 .fs-h:active::before { width: 23px; height: 23px; box-shadow: 0 6px 13px rgba(5,8,18,.62), 0 0 16px var(--hc), inset -2px -3px 5px rgba(0,0,0,.38), inset 2px 2px 4px rgba(255,255,255,.68); }
-/* the stem: one stroke of a brush (the shape is a mask, the paint is the colour of the ball) */
-.fs-h::after { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: var(--len); height: 10px; transform-origin: 0 50%; transform: translateY(-50%) rotate(var(--leg)); pointer-events: none;
-  background: linear-gradient(90deg, var(--hc), color-mix(in srgb, var(--hc) 62%, white) 70%, #fff);
-  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--hc) 80%, transparent)) drop-shadow(0 2px 2px rgba(5,8,18,.45));
-  -webkit-mask: var(--brush) center / 100% 100% no-repeat; mask: var(--brush) center / 100% 100% no-repeat; }
-.fs { --brush: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 12' preserveAspectRatio='none'%3E%3Cpath d='M0 6C1 2.6 6 1.2 12 1.9c9 1 18 2.6 27.6 3.9.5.1.5.6 0 .7C30 7.6 21 9.6 12 10.3 6 10.8 1 9.4 0 6Z'/%3E%3Cpath d='M14 .9c7 .5 13 1.6 19 3.1-6-.9-12-1.7-19-2.2Z' opacity='.55'/%3E%3Cpath d='M15 11.3c6-.5 11-1.6 16-2.9-5 .8-10 1.6-16 2.2Z' opacity='.5'/%3E%3C/svg%3E"); }
+/* the stem: thin and straight as in the reference, sharpened towards the corner of the plate */
+.fs-h::after { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: var(--len); height: 3px; transform-origin: 0 50%; transform: translateY(-50%) rotate(var(--leg)); pointer-events: none;
+  background: linear-gradient(90deg, var(--hc), color-mix(in srgb, var(--hc) 70%, white)); opacity: .9;
+  clip-path: polygon(0 0, 100% 38%, 100% 62%, 0 100%); }
 .fs-h.rot b { font-size: 11px; font-weight: 700; line-height: 1; color: #fff; text-shadow: 0 1px 2px rgba(60,35,0,.7); }
 .fs-h.size svg { width: 10px; height: 10px; fill: #fff; stroke: none; transform: rotate(135deg); filter: drop-shadow(0 1px 1px rgba(0,40,40,.7)); }
-/* the levers lean a little outwards and stand over and under the corners, so a wide plate keeps them inside the frame */
-.fs-h.rot { --leg: 76deg; right: -12px; top: -52px; }
-.fs-h.size { --hc: #45d4cf; --leg: 284deg; right: -12px; bottom: -52px; z-index: 8; }
-/* special effects: the turn lever stands over the middle, the others take the corners */
+/* The levers stick out of the corners on a slant (45°), the ball at the far end, as in the reference.
+   --inL / --inR (set in draw) move them inwards when the plate comes close to the side of the frame. */
+.fs-h { --len: 25px; }
+.fs-h.rot { --leg: 135deg; right: -38px; top: -38px; transform: translateX(calc(-1 * var(--inR, 0px))); }
+.fs-h.size { --hc: #45d4cf; --leg: 225deg; right: -38px; bottom: -38px; z-index: 8; transform: translateX(calc(-1 * var(--inR, 0px))); }
+/* special effects: the turn lever stands over the middle, the size ball sits on its corner, the others stick out of the top corners */
 .fs.sf .fs-h::before { width: 17px; height: 17px; }
 .fs.sf .fs-h:active::before { width: 21px; height: 21px; }
-.fs.sf .fs-h.rot { --leg: 90deg; --len: 36px; left: calc(50% - 20px); right: auto; top: -56px; z-index: 9; }
+.fs.sf .fs-h.rot { --leg: 90deg; --len: 36px; left: calc(50% - 20px); right: auto; top: -56px; z-index: 9; transform: none; }
 .fs.sf .fs-h.rot::before { width: 24px; height: 24px; }
 .fs.sf .fs-h.rot:active::before { width: 27px; height: 27px; }
 .fs.sf .fs-h.rot b, .fs.sf .fs-h.size svg { display: none; }
-.fs-h.scale { --hc: #55d67a; --leg: 104deg; left: -12px; top: -52px; z-index: 8; }
-.fs-h.skew { --hc: #ef5c9d; --leg: 76deg; right: -12px; top: -52px; z-index: 8; }
+.fs.sf .fs-h.size { right: -25px; bottom: -25px; transform: translateX(calc(-1 * var(--inR, 0px) / 3)); }
+.fs.sf .fs-h.size::after { display: none; }
+.fs-h.scale { --hc: #55d67a; --leg: 45deg; left: -38px; top: -38px; z-index: 8; transform: translateX(var(--inL, 0px)); }
+.fs-h.skew { --hc: #ef5c9d; --leg: 135deg; right: -38px; top: -38px; z-index: 8; transform: translateX(calc(-1 * var(--inR, 0px))); }
 /* the two 3D turns are glowing bars on the left and the bottom edge of the plate */
 .fs-h.turn { --hc: #4d9df7; width: 40px; height: 64px; left: -20px; top: calc(50% - 32px); z-index: 6; }
 .fs-h.tilt { --hc: #9b62e8; width: 64px; height: 40px; left: calc(50% - 32px); bottom: -20px; z-index: 6; }
@@ -173,14 +175,15 @@
 .fs-side.l { left: -8px; } .fs-side.r { right: -8px; }
 /* a small dot in the middle of each side shows where to take hold */
 /* (a small glossy ball, the same make as the balls of the levers) */
-.fs-side { --hc: #ff9a3d; }
-.fs-side::after { content: ""; position: absolute; top: 50%; width: 11px; height: 11px; margin-top: -5.5px; border-radius: 50%; border: 1px solid rgba(255,255,255,.9); background: var(--hc);
-  background-image: radial-gradient(circle at 31% 27%, rgba(255,255,255,.98) 0 8%, transparent 30%), radial-gradient(circle at 34% 32%, color-mix(in srgb, var(--hc) 68%, white) 0 18%, var(--hc) 52%, rgba(7,10,18,.92) 100%);
-  box-shadow: 0 3px 7px rgba(5,8,18,.55), 0 0 8px color-mix(in srgb, var(--hc) 70%, transparent), inset -1px -2px 3px rgba(0,0,0,.38), inset 1px 1px 2px rgba(255,255,255,.62); transition: transform .14s ease; }
-.fs-side.l::after { left: 2.5px; } .fs-side.r::after { right: 2.5px; }
+/* (smaller than the lever balls, a soft pearl-lilac colour, its middle exactly on the side line of the plate) */
+.fs-side { --hc: #cfc8f4; }
+.fs-side::after { content: ""; position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; border: 1px solid rgba(255,255,255,.85); background: var(--hc);
+  background-image: radial-gradient(circle at 31% 27%, rgba(255,255,255,.98) 0 8%, transparent 30%), radial-gradient(circle at 34% 32%, color-mix(in srgb, var(--hc) 68%, white) 0 18%, var(--hc) 56%, rgba(60,56,92,.9) 100%);
+  box-shadow: 0 2px 5px rgba(5,8,18,.45), 0 0 6px color-mix(in srgb, var(--hc) 55%, transparent), inset -1px -1px 2px rgba(0,0,0,.25), inset 1px 1px 2px rgba(255,255,255,.6); transition: transform .14s ease; }
+.fs-side.l::after { left: 3.5px; } .fs-side.r::after { right: 3.5px; }
 .fs-side:active::after { transform: scale(1.3); }
-/* only the right side: on the left of the plate stands another control (the blue 3D bar) */
-.fs-sel.act .fs-side.l { display: none; }
+/* normal mode: a ball on each side; special effects: only on the right (on the left stands the blue 3D bar) */
+.fs.sf .fs-sel.act .fs-side.l { display: none; }
 /* while a margin is held, both margins are shaded over the whole frame; the held one is brighter */
 .fs-mz { position: absolute; z-index: 0; top: 0; bottom: 0; width: 0; opacity: 0; transition: opacity .12s; pointer-events: none; background: repeating-linear-gradient(135deg, rgba(8,10,18,.5) 0 6px, rgba(8,10,18,.34) 6px 12px); }
 .fs-mz.l { left: 0; border-right: 1.5px solid rgba(255,255,255,.55); } .fs-mz.r { right: 0; border-left: 1.5px solid rgba(255,255,255,.55); }
