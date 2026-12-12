@@ -883,22 +883,52 @@ export async function openFontStudio(opts = {}) {
     setTimeout(() => root && playAnim(V.layer), 60);
   }
   const ANIM_EL = { main: "anim", tr: "trAnim", title: "tiAnim" };
-  const outTimers = {};
-  const GROUP_MS = 1600; // the example shows a new group of words every two ticks
-  /** Play the entrance of one layer (or of all three) on the example, then its fade-out at the end of the group. */
+  const TICK_MS = 800; // the example lights up a new word this often
+  const animTimers = {};
+  const later = (id, fn, ms) => (animTimers[id] ||= []).push(setTimeout(() => root && fn(), ms));
+  /** Stop what the example of a layer is playing; the text stands plain and in sight. */
+  function stopAnim(id) {
+    (animTimers[id] || []).forEach(clearTimeout);
+    animTimers[id] = [];
+    q(ANIM_EL[id]).className = "fs-anim";
+  }
+  /** The entrance of one layer on the example, once. Returns its length. */
+  function playIn(id) {
+    stopAnim(id);
+    const a = q(ANIM_EL[id]), set = animOf(id), ms = msOf(set);
+    a.style.setProperty("--am", `${ms}ms`);
+    if (set.anim !== "none") { void a.offsetWidth; a.classList.add(`a-${set.anim}`); }
+    return ms;
+  }
+  /** The fade-out of one layer, once; `back` brings the text back afterwards, `max` cuts a fade longer than the room for it. */
+  function playOut(id, back, max = 1e9) {
+    const a = q(ANIM_EL[id]), out = Math.min(animOf(id).animOutMs || 0, max);
+    if (out < 40) return;
+    a.style.setProperty("--ao", `${out}ms`);
+    a.className = "fs-anim a-out";
+    if (back) later(id, () => (a.className = "fs-anim"), out + 500);
+  }
+  /**
+   * The owner's rule: the example plays once, when a card or a slider is touched, and does not go round and round:
+   * the entrance, a pause to read, the fade-out, and the text is back.
+   */
   function playAnim(only) {
     for (const id of only ? [only] : Object.keys(ANIM_EL)) {
-      const a = q(ANIM_EL[id]), set = animOf(id), ms = msOf(set), out = Math.min(set.animOutMs || 0, GROUP_MS - ms);
-      clearTimeout(outTimers[id]);
-      a.className = "fs-anim";
-      a.style.setProperty("--am", `${ms}ms`);
-      if (set.anim !== "none") { void a.offsetWidth; a.classList.add(`a-${set.anim}`); }
-      // the fade-out takes the end of the group, as in the video
-      if (out >= 40) outTimers[id] = setTimeout(() => {
-        if (!root) return;
-        a.style.setProperty("--ao", `${out}ms`);
-        a.className = "fs-anim a-out";
-      }, GROUP_MS - out);
+      const ms = playIn(id);
+      later(id, () => playOut(id, true), ms + 900);
+    }
+  }
+  /**
+   * With words lit up in turn the example lives like a phrase in the video: it comes in when the first word lights
+   * up and fades out after the last one has been lit.
+   */
+  function phraseAnim(i, n) {
+    for (const id of Object.keys(ANIM_EL)) {
+      if (i === 0) playIn(id);
+      else if (i === n - 1) {
+        const out = Math.min(animOf(id).animOutMs || 0, TICK_MS - 40);
+        later(id, () => playOut(id, false, TICK_MS - 40), TICK_MS - out);
+      }
     }
   }
   function fillAnim() {
@@ -929,7 +959,7 @@ export async function openFontStudio(opts = {}) {
   function startGesture(handle) {
     const p = [...ptrs.values()], pv = posView();
     // The example stops playing while the text is held: a line that had faded out comes back and stays in sight.
-    for (const id of Object.keys(ANIM_EL)) { clearTimeout(outTimers[id]); q(ANIM_EL[id]).className = "fs-anim"; }
+    for (const id of Object.keys(ANIM_EL)) stopAnim(id);
     // A dragged plate keeps its shape (the owner's rule): the text may go sideways only as far as its lines fit
     // as they are. Further than that the video would have to break the lines anew.
     // The room of the lines moves with the text and keeps its width; near a side of the frame it gets narrower, but
@@ -1657,10 +1687,10 @@ export async function openFontStudio(opts = {}) {
   const timer = setInterval(() => {
     if (G) return;
     V.tick++;
-    const n = sample(lang()).split(" ").length;
-    // two words per group on screen, like the render: a new group starts every second word
-    if (V.tick % 2 === 0 || V.tick % n === 0) playAnim();
+    const n = mainText().split(" ").length;
+    // Words are lit up in turn (not in a Quran reel): the entrance with the first word, the fade-out after the last.
+    if (!opts.ayah) phraseAnim(V.tick % n, n);
     draw();
-  }, 800);
+  }, TICK_MS);
   document.fonts?.ready?.then(() => { if (root) { draw(); if (V.open === "presets") renderCards(); } });
 }
