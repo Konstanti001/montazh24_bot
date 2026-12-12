@@ -7,7 +7,7 @@ import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, s
 import { patchKept, recall, remember, same } from "./quick.js";
 import { bindSaveButtons, canShareVideo, saveJobFile, saveToGallery, sendJobToChat } from "./save.js";
 import { initTelegramWindow } from "./tgwindow.js";
-import { LOGO_EFFECTS, pickLogoEffect, shuffleLogoFonts } from "./logofonts.js";
+import { LOGO_EFFECTS, LOGO_TEXT, logoRoulette, nextLogoFont, pickLogoEffect } from "./logofonts.js";
 const KEPT = "video-page";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -712,33 +712,52 @@ function renderMe() {
   $("me").onclick = () => { $("meCard").classList.toggle("hidden"); tg?.HapticFeedback?.selectionChanged?.(); };
 }
 
-/** Логотип «прокручивает» шрифты, как барабан: в случайном порядке и садится на случайный шрифт.
- *  Касание логотипа запускает перелистывание заново. "" значит основной шрифт приложения. */
-const LOGO_FONTS = ['"Playfair Display", serif', '"Oswald", sans-serif', '"Comfortaa", sans-serif', '"Marck Script", cursive', '"Yeseva One", serif', '"Cormorant Garamond", serif', ""];
-/** Паузы между сменами шрифта, мс: барабан плавно замедляется к остановке. */
-const LOGO_DELAYS = [150, 170, 195, 225, 265, 320, 400];
+/** Логотип: при каждом открытии приложения «рулетка» (шрифты мелькают и садятся на случайный),
+ *  по касанию одна смена на случайный шрифт. Каждая смена появляется со случайным эффектом. */
+const LOGO_DELAYS = [90, 95, 100, 110, 120, 135, 155, 180, 215, 260, 320, 400];
 let logoSpinTimers = [];
-
 let logoFx = "";
-function playLogoIntro() {
+let logoFont = "";
+
+function showLogoFont(x, last) {
   const logo = $("logo");
+  logo.classList.remove(...LOGO_EFFECTS);
+  void logo.offsetWidth; // перезапуск анимации появления
+  logoFx = pickLogoEffect(logoFx);
+  logoFont = x.f;
+  logo.textContent = LOGO_TEXT[x.lang];
+  logo.dir = x.lang === "ar" ? "rtl" : "ltr";
+  logo.lang = x.lang;
+  logo.style.fontFamily = `"${x.f}", "Space Grotesk", sans-serif`;
+  logo.style.fontWeight = "400";
+  logo.style.fontSize = `${(27 * x.s).toFixed(1)}px`;
+  logo.classList.add(logoFx);
+  if (last) tg?.HapticFeedback?.impactOccurred?.("light");
+  else tg?.HapticFeedback?.selectionChanged?.();
+}
+
+async function playLogoIntro() {
+  const order = logoRoulette(logoFont, LOGO_DELAYS.length);
+  // Ждём шрифты (только буквы названия, это быстро), но не дольше 1,5 с.
+  try {
+    await Promise.race([
+      Promise.all(order.map((x) => document.fonts?.load(`27px "${x.f}"`, LOGO_TEXT[x.lang]))),
+      new Promise((r) => setTimeout(r, 1500)),
+    ]);
+  } catch { /* без шрифта покажется запасной */ }
+  if (reduceMotion) { showLogoFont(order[order.length - 1], true); return; }
+  let t = 0;
+  order.forEach((x, i) => {
+    t += LOGO_DELAYS[i];
+    logoSpinTimers.push(setTimeout(() => showLogoFont(x, i === order.length - 1), t));
+  });
+}
+
+/** Касание: рулетку не запускаем, просто одна смена шрифта (если рулетка ещё идёт, она останавливается). */
+function swapLogoFont() {
   logoSpinTimers.forEach(clearTimeout);
   logoSpinTimers = [];
-  const order = shuffleLogoFonts(LOGO_FONTS, logo.style.fontFamily || "");
-  if (reduceMotion) { logo.style.fontFamily = order[order.length - 1]; return; }
-  let t = 0;
-  order.forEach((f, i) => {
-    t += LOGO_DELAYS[i] ?? LOGO_DELAYS[LOGO_DELAYS.length - 1];
-    logoSpinTimers.push(setTimeout(() => {
-      logo.classList.remove(...LOGO_EFFECTS);
-      void logo.offsetWidth; // перезапуск анимации появления
-      logoFx = pickLogoEffect(logoFx);
-      logo.style.fontFamily = f;
-      logo.classList.add(logoFx);
-      if (i === order.length - 1) tg?.HapticFeedback?.impactOccurred?.("light");
-      else tg?.HapticFeedback?.selectionChanged?.();
-    }, t));
-  });
+  showLogoFont(nextLogoFont(logoFont), true);
 }
 
 /** Секретный вход в админку: 10 быстрых касаний логотипа (каждое не позже секунды после прошлого). Только для админов. */
@@ -747,7 +766,7 @@ const LOGO_TAP_WINDOW_MS = 1000;
 let logoTaps = 0;
 let logoTimer = 0;
 function onLogoTap() {
-  playLogoIntro();
+  swapLogoFont();
   logoTaps++;
   clearTimeout(logoTimer);
   logoTimer = setTimeout(() => { logoTaps = 0; }, LOGO_TAP_WINDOW_MS);
