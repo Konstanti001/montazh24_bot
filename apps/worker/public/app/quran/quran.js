@@ -95,6 +95,36 @@ function ranges() { return S.rows.map((r) => ({ surah: r.surah, from: r.from, to
 // The text of the chosen ayahs is loaded ahead, as soon as they are chosen, so «Текст аятов» opens at once.
 // One request at a time for one choice: a click while it is on its way waits for that same request.
 let ayahsReq = null;
+/** What the reel's timeline is counted from: the same body for the editor's timeline and the length under the steps. */
+function timelineBody() {
+  return JSON.stringify({
+    ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, reciter: $("reciter").value,
+    read: readEff(), show: $("show").value, trWhen: S.trWhen, narrator: S.read !== "ar" ? S.tf.vp : undefined,
+    subtitles: { trOn: true, trText: $("trText").checked, num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
+  });
+}
+/**
+ * The reel's length as the render will have it (Mi 2026-12-12: «7 аятов 33 секунды, хотя разные настройки с басмалой, разные
+ * чтецы»): the server counts it from the chosen reciter's real files (the timeline), with the basmala and the read
+ * translation. Until it answers, the estimate by the letters stands.
+ */
+let lenTimer = 0, lenAsked = "";
+function refreshLength() {
+  let body;
+  try { body = timelineBody(); } catch { return; } // the page is not ready yet
+  if (!S.cfg) return;
+  if (body === lenAsked || S.real?.body === body || !S.rows?.length) return;
+  clearTimeout(lenTimer);
+  lenTimer = setTimeout(() => {
+    lenAsked = body;
+    api("/quran/timeline", { method: "POST", body }).then((r) => {
+      if (r?.duration > 0) { S.real = { body, sec: Math.round(r.duration) }; if (timelineBody() === body) summary(); }
+    }).catch(() => {}).finally(() => { if (lenAsked === body) lenAsked = ""; });
+  }, 700);
+}
+/** Seconds of the reel without the tafsir: the counted length when it is for the choice on screen, else the estimate. */
+const lenSec = () => { try { return S.real?.body === timelineBody() ? S.real.sec : S.estSec; } catch { return S.estSec; } };
+
 function ayahsBody() {
   return JSON.stringify({ ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, read: readEff(), peek: true });
 }
@@ -763,16 +793,16 @@ function autoHint() {
   const byLength = (fit === "length" || fit === "last") && S.picked.some((p) => p.type === "video");
   if (fit === "ayah") {
     hint = n > 1 || !n ? "Кадр меняется с каждым аятом" : "Один кадр на все аяты";
-  } else if (byLength && S.estSec) {
-    const vs = videoSec(), reel = S.estSec + ($("tafsirOn").checked ? tfSec() + 1 : 0);
+  } else if (byLength && lenSec()) {
+    const vs = videoSec(), reel = lenSec() + ($("tafsirOn").checked ? tfSec() + 1 : 0);
     hint = !vs ? "Видео по своей длине" : vs >= reel ? (fit === "last" ? "Видео по своей длине, у последнего срежется хвост" : "Видео по своей длине, лишнее срежется с длинных")
       : $("slowmo").value === "off" ? "Видео короче ролика, они повторятся" : "Видео короче ролика, они замедлятся";
-  } else if (auto && n && S.estSec) {
+  } else if (auto && n && lenSec()) {
     // Only clips are picked and may slow down: each one stretches over its time instead of repeating.
     const stretch = $("slowmo").value !== "off" && S.picked.every((p) => p.type === "video");
-    const sec = Math.min(stretch ? Infinity : 10, Math.max(1.5, S.estSec / n));
+    const sec = Math.min(stretch ? Infinity : 10, Math.max(1.5, lenSec() / n));
     const slow = stretch && S.picked.some((p) => p.dur > 0 && p.dur < sec);
-    hint = !stretch && S.estSec / n > 10 ? `≈ ${Math.round(sec)} с на кадр, кадры повторятся`
+    hint = !stretch && lenSec() / n > 10 ? `≈ ${Math.round(sec)} с на кадр, кадры повторятся`
       : `≈ ${sec >= 10 ? Math.round(sec) : sec.toFixed(1)} с на кадр${slow ? ", видео замедлится" : ""}`;
   } else if (auto && n) hint = "По длине чтения";
   else if (auto) hint = "По длине чтения";
@@ -882,10 +912,11 @@ function summary() {
   }
   const tfOn = $("tafsirOn").checked;
   if (tfOn) bits.push(`📚 Тафсир после аята${S.tf.voice === "own" ? ", мой голос" : ""}`);
-  if (S.estSec) bits.push(`⏱ ≈ ${fmt(S.estSec + (tfOn ? tfSec() + 1 : 0))}`);
+  refreshLength();
+  if (lenSec()) bits.push(`⏱ ≈ ${fmt(lenSec() + (tfOn ? tfSec() + 1 : 0))}`);
   // Одна спокойная строка над кнопкой (минимализм, Mi 2026-12-11): подробности видны в шагах.
   const vids = S.output === "reel" ? videoSec() : null;
-  $("summary").textContent = [...[bits[0], S.estSec ? bits[bits.length - 1] : null].filter(Boolean).map((b) => b.replace(/^\S+\s/, "")),
+  $("summary").textContent = [...[bits[0], lenSec() ? bits[bits.length - 1] : null].filter(Boolean).map((b) => b.replace(/^\S+\s/, "")),
     vids ? `видео ${fmtDur(vids)}` : null].filter(Boolean).join(" · ");
   autoHint();
   if (!S.building) stepSums(rec, tr);
@@ -1343,11 +1374,7 @@ async function init() {
       tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
       // The timeline of this reel (Mi 2026-12-12): counted as the render counts it, with the reciter's real lengths.
       // The translation is always asked for: its line on and off is the layer's tick, not a new count.
-      timeline: () => api("/quran/timeline", { method: "POST", body: JSON.stringify({
-        ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, reciter: $("reciter").value,
-        read: readEff(), show: $("show").value, trWhen: S.trWhen, narrator: S.read !== "ar" ? S.tf.vp : undefined,
-        subtitles: { trOn: true, trText: $("trText").checked, num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
-      }) }),
+      timeline: () => api("/quran/timeline", { method: "POST", body: timelineBody() }),
       // The Shorts mask shows this reel's name and its reciter where a player puts the caption and the sound.
       reelInfo: { caption: $("name").value.trim() || title || "", sound: S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title || "" },
       // The two line switches here and the layer ticks in the editor are one choice.
