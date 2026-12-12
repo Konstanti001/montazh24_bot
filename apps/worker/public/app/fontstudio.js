@@ -841,8 +841,8 @@ export async function openFontStudio(opts = {}) {
     fitCtx.font = `${cs.fontWeight} ${E}px ${cs.fontFamily}`;
     const m = fitCtx.measureText(txt.textContent.trim() || "Ag");
     const b = (L - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent; // baseline from the line's top
-    const mark = txt.querySelector(".anum"); // the ayah number sign: 1.3 em tall, .18 em under the baseline
-    const inkA = Math.max(m.actualBoundingBoxAscent, mark ? E * 1.12 : 0), inkD = Math.max(m.actualBoundingBoxDescent, mark ? E * 0.18 : 0);
+    const mark = txt.querySelector(".anum"); // the ayah number sign: 1.17 em tall, .245 em under the baseline
+    const inkA = Math.max(m.actualBoundingBoxAscent, mark ? E * 0.93 : 0), inkD = Math.max(m.actualBoundingBoxDescent, mark ? E * 0.25 : 0);
     const g = E * 0.12;
     txt.style.marginTop = `${(inkA + g - b).toFixed(1)}px`;
     txt.style.marginBottom = `${(inkD + g - (L - b)).toFixed(1)}px`;

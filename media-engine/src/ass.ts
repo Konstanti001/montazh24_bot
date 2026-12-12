@@ -204,6 +204,16 @@ function glowTags(l: Layer): string {
  * the layer's font lacks (Arabic in Montserrat, Russian in Amiri Quran) drawn with a fallback font.
  */
 const NUMBER_FONT = "Noto Naskh Arabic Bold";
+/**
+ * The ayah number sign has a look of its own whatever the line has (Mi 2026-12-12: «на него не должны влиять обводка,
+ * цвет шрифта, свечение … своя обводочка, видна и на белом, и на чёрном»): paper colour with a thin dark edge, sharp,
+ * no shadow. The same colours in the editor (subsettings.js AYAH_MARK_PAPER / AYAH_MARK_INK).
+ */
+const AYAH_MARK_PAPER = "#F1E4C3", AYAH_MARK_INK = "#2A1F14";
+/** Tags of the ayah number sign's own look; also in the glow copy, so the sign never glows. */
+function markLook(l: Layer): string {
+  return `\\c${assColor(AYAH_MARK_PAPER)}&\\3c${assColor(AYAH_MARK_INK)}&\\1a&H00&\\3a&H00&\\bord${r1(Math.max(1.2, l.sizePx * 0.014))}\\shad0\\blur0\\be0`;
+}
 function markWords(words: string[], l: Layer, arabicFont: string, after: string, active?: { i: number; color: string; pop: boolean }): string {
   const own = fontInfo(l.font);
   // Amiri's thin strokes and stacked vowel marks turn into a smudge among bold Cyrillic letters on a phone:
@@ -230,7 +240,10 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
       if (last && !solo && !last.solo && last.open === open) last.text += ` ${w}`;
       else runs.push({ open, text: w, solo });
     }
-    if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${fontSize(NUMBER_FONT, l.sizePx * 0.85)}\\fsp0`, text: num[1]!, solo: true });
+    // The sign stays round (Mi 2026-12-12): scaled evenly by the line's height stretch, so it stands level with the
+    // stretched letters, and without the slant; the editor undoes the same on it (`wordHtml`).
+    const even = Math.round(l.fx.scaleY);
+    if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${fontSize(NUMBER_FONT, l.sizePx * 0.85)}\\fsp0\\fscx${even}\\fscy${even}\\fax0${markLook(l)}`, text: num[1]!, solo: true });
   });
   return runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" ");
 }

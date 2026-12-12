@@ -490,9 +490,15 @@
 
 /* The ayah number in the editor's example: the same sign as «Текст аятов» on the Quran page (quran.css `.anum`) and the
    reel (Noto Naskh Arabic «۝» outline, fonts/ayah-mark.svg) in the text colour, the digits in its middle (Mi 2026-12-12). */
-.anum { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.1em; height: 1.3em;
-  margin: 0 .1em; vertical-align: -.18em; line-height: 1; }
-.anum::before { content: ""; position: absolute; inset: 0; background: currentColor;
-  -webkit-mask: url("./fonts/ayah-mark.svg") center / contain no-repeat; mask: url("./fonts/ayah-mark.svg") center / contain no-repeat; }
-.anum-d { position: relative; font-size: .5em; }
+/* Its size and height are the reel's: libass draws Noto's «۝» (1.33 Noto em tall, its middle 0.39 em over the baseline)
+   at 0.85 of the line's size, which with Amiri Quran is 1.17 em of the line tall, its middle 0.34 em over the baseline.
+   The digits are taken out of the flow, so the box's baseline is its bottom and vertical-align puts it exactly. */
+.anum { position: relative; display: inline-block; width: .99em; height: 1.17em;
+  margin: 0 .1em; vertical-align: -.245em; line-height: 1;
+  /* its own look, whatever the line has (outline, glow, colour): paper with a thin dark edge (subsettings.js AYAH_MARK_*) */
+  color: #F1E4C3; text-shadow: none; -webkit-text-stroke: 0; background: none; }
+.anum svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.anum svg path { fill: #F1E4C3; stroke: #2A1F14; stroke-width: 34; stroke-linejoin: round; paint-order: stroke fill; }
+.anum-d { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: .5em;
+  color: #F1E4C3; -webkit-text-stroke: .07em #2A1F14; paint-order: stroke fill; }
 .anum.n3 .anum-d { font-size: .4em; }
