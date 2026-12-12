@@ -11,7 +11,7 @@ import { LOGO_CUTS, LOGO_FRAMES, LOGO_PLATES, LOGO_SHAPES, LOGO_TINTS, bakeLogo,
 import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
-  S, esc, fillStyle, fontOf, has, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
+  S, STD_ID, STD_NAME, esc, fillStyle, standardStyle, fontOf, has, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
 } from "./subsettings.js";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
@@ -514,8 +514,11 @@ export async function openFontStudio(opts = {}) {
    * A change by hand. A change of the look (font, colours, effects) means the layer is no longer its ready look;
    * moving, resizing and bending keep the look chosen. A named style stays named but shows «есть изменения».
    */
+  /** Any change by hand turns «Стандартный» into the last look; the standard itself stays as it is. */
+  function leaveStd() { if (s().styleId === STD_ID) s().styleId = ""; }
   function changed({ refill = false, cards = false, look = true } = {}) {
     if (look) unlook();
+    leaveStd();
     saved();
     if (refill) fillPanes();
     if (cards) renderCards();
@@ -529,7 +532,8 @@ export async function openFontStudio(opts = {}) {
     const st = s();
     const my = myOf(st.styleId);
     const look = lookOf(st.styleId);
-    q("name").textContent = my ? `⭐ ${my.name}` : look ? look.title : "Последний вариант";
+    const std = st.styleId === STD_ID;
+    q("name").textContent = std ? STD_NAME : my ? `⭐ ${my.name}` : look ? look.title : "Последний вариант";
     const dirty = Boolean(my) && sig(fillStyle(my.style)) !== sig(st);
     q("sub").textContent = dirty ? "Есть изменения · нажмите «Сохранить»" : `${LAYER_SHORT[role(V.layer)]} · ${fontOf(view().font).label}${my ? "" : " · сохраняется само"}`;
     q("update").classList.toggle("hidden", !dirty);
@@ -730,6 +734,7 @@ export async function openFontStudio(opts = {}) {
     if (look && look.langs.includes(L)) S.style = applyLookToLayer(st, lookStyle(look, L, st), "main");
     else if (!has(fontOf(st.font), SCRIPT[L])) st.font = L === "ar" ? st.arabicFont : "Montserrat ExtraBold";
     V.trLang = null;
+    leaveStd();
     saved();
     fillPanes();
     renderCards();
@@ -1130,6 +1135,7 @@ export async function openFontStudio(opts = {}) {
         // Only the chosen layer takes the look; its size, its place and the other layer stay.
         S.style = applyLookToLayer(s(), full, V.layer, { trSize: view().sizePx, fontOk: has(fontOf(full.font), SCRIPT[L]) });
         tg?.HapticFeedback?.selectionChanged?.();
+        leaveStd();
         saved();
         fillPanes();
         q("cards").querySelectorAll(".fs-card").forEach((c) => c.classList.toggle("on", c === el));
@@ -1174,19 +1180,31 @@ export async function openFontStudio(opts = {}) {
   /* ---------- ⭐ Мои ---------- */
   function renderMy() {
     const box = q("myList");
-    if (!S.my.length) {
-      box.innerHTML = `<p class="fs-empty">Пока нет своих стилей. Настройте вид текста и нажмите «Сохранить как…», например «Коран» или «YouTube».</p>`;
-      return;
-    }
     const cur = s().styleId;
-    box.innerHTML = S.my.map((m) => `<div class="fs-my${cur === `my:${m.id}` ? " on" : ""}" data-id="${esc(m.id)}">
+    // «Стандартный» is always first (Mi 2026-12-12): built in, picked like any style, not renamed or deleted.
+    const std = `<div class="fs-my fs-std${cur === STD_ID ? " on" : ""}" data-std="1">
+        <span class="fs-cprev"><span class="fs-cm"></span></span>
+        <span class="fs-myname"><b>${STD_NAME}</b><small>${opts.ayah ? "Аят, перевод и заголовок на своих местах" : "Вид текста по умолчанию"}${cur === STD_ID ? " · сейчас выбран" : ""}</small></span>
+      </div>`;
+    const empty = S.my.length ? "" : `<p class="fs-empty">Своих стилей пока нет. Настройте вид текста и нажмите «Сохранить как…».</p>`;
+    box.innerHTML = std + empty + S.my.map((m) => `<div class="fs-my${cur === `my:${m.id}` ? " on" : ""}" data-id="${esc(m.id)}">
         <span class="fs-cprev"><span class="fs-cm"></span></span>
         ${V.renaming === m.id
           ? `<span class="fs-myname"><input type="text" maxlength="40" value="${esc(m.name)}" data-rn /></span><button type="button" class="fs-mb ok" data-act="rnok">OK</button>`
           : `<span class="fs-myname"><b>${esc(m.name)}</b><small>${esc(fontOf(m.style.font).label)}${cur === `my:${m.id}` ? " · сейчас выбран" : ""}</small></span>
              <button type="button" class="fs-mb" data-act="rn" aria-label="Переименовать">✎</button><button type="button" class="fs-mb" data-act="del" aria-label="Удалить">✕</button>`}
       </div>`).join("");
-    box.querySelectorAll(".fs-my").forEach((el) => {
+    const stdEl = box.querySelector(".fs-std");
+    {
+      const st = standardStyle(Boolean(opts.ayah)), L = st.mainLang || "ru";
+      paint(stdEl.querySelector(".fs-cm"), null, st, 0.22, CARD_TEXT[L], "", L, L, 0);
+      stdEl.onclick = () => {
+        S.style = standardStyle(Boolean(opts.ayah));
+        tg?.HapticFeedback?.selectionChanged?.();
+        saved(); fillPanes(); draw(); head(); renderMy();
+      };
+    }
+    box.querySelectorAll(".fs-my:not(.fs-std)").forEach((el) => {
       const m = S.my.find((x) => x.id === el.dataset.id);
       const st = fillStyle(m.style), L = st.mainLang || "ru";
       paint(el.querySelector(".fs-cm"), null, st, 0.22, CARD_TEXT[L], "", L, L, 0);
@@ -1604,6 +1622,7 @@ export async function openFontStudio(opts = {}) {
     // Size, shape and place keep the chosen ready look; the look of the letters does not.
     const geometry = g === "pos" || g === "tf" || k === "sizePx";
     if (!geometry) unlook();
+    leaveStd();
     saved();
     draw();
     head();

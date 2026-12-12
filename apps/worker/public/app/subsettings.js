@@ -73,7 +73,7 @@ export function initSubStyle(api) {
     S.cat = c;
     loadFontsCss();
     S.my = Array.isArray(my) ? my : [];
-    S.style = saved ? fillStyle(saved) : factoryStyle();
+    S.style = saved ? fillStyle(saved) : standardStyle();
     return clone(S.style);
   })();
   return S.ready;
@@ -85,8 +85,20 @@ function factoryStyle() {
 }
 
 /**
- * «Настройки → Сбросить настройки»: the standard look of the text is back (also the «Коран» style and the place of
- * the logo, on the server). Returns what the server says about the logo.
+ * «Стандартный» (Mi 2026-12-12): the built-in style that is always first in «Мои стили» and in the style lists of the
+ * pages, can be picked any time and cannot be renamed or deleted. For the Quran it is the standard Quran look
+ * (ayah, translation, title, logo places), elsewhere the standard look of a new user. Its styleId is "std".
+ */
+export const STD_ID = "std";
+export const STD_NAME = "Стандартный";
+export function standardStyle(quran = false) {
+  const st = quran && S.cat.factoryQuran ? fillStyle(S.cat.factoryQuran) : factoryStyle();
+  return { ...st, styleId: STD_ID };
+}
+
+/**
+ * «Настройки → Сбросить настройки»: the standard look of the text is back; the server also resets the Quran page's
+ * style, the place of the logo, the narrator and the other settings. Returns the server's answer ({ logo, ui }).
  */
 export async function resetSubStyle() {
   await S.ready;
@@ -94,10 +106,10 @@ export async function resetSubStyle() {
   const r = await S.api("/reset-style", { method: "POST" });
   // the font list kept on the phone may be older than the standard look: take it afresh
   S.cat = await S.api("/fonts").then((c) => { remember("fonts", c); return c; }).catch(() => S.cat);
-  S.my = Array.isArray(r.looks) ? r.looks : S.my;
-  S.style = factoryStyle();
+  if (Array.isArray(r.looks)) S.my = r.looks;
+  S.style = standardStyle();
   for (const cb of S.listeners) cb(clone(S.style));
-  return r.logo;
+  return r;
 }
 
 /** Missing keys of an older saved look get their defaults. */
@@ -115,7 +127,7 @@ export function subStyleName() {
   if (!s) return "";
   const look = S.cat.looks.find((l) => l.id === s.styleId);
   const my = s.styleId.startsWith("my:") ? S.my.find((m) => `my:${m.id}` === s.styleId) : null;
-  const name = look ? look.title : my ? my.name : "свой";
+  const name = s.styleId === STD_ID ? STD_NAME : look ? look.title : my ? my.name : "свой";
   return `${name} · ${fontOf(s.font).label}`;
 }
 /** Change a part of the look from a scenario page (where the text sits). */
@@ -250,10 +262,11 @@ export async function openSubSettings(opts = {}) {
 
 /** «Мои стили» for a quick pick in the scenarios. */
 export const myStyles = () => S.my.map((m) => ({ id: m.id, name: m.name }));
-/** The saved style that is in use now, or "" when it is the last look the user left. */
-export const currentMyStyle = () => (S.style?.styleId?.startsWith("my:") ? S.style.styleId.slice(3) : "");
-/** Take one of «Мои стили» as the look of every new video (with its place in the frame). */
-export function useMyStyle(id) {
+/** The style in use now: "std" (Стандартный), a saved style's id, or "" when it is the last look the user left. */
+export const currentMyStyle = () => (S.style?.styleId === STD_ID ? STD_ID : S.style?.styleId?.startsWith("my:") ? S.style.styleId.slice(3) : "");
+/** Take «Стандартный» ("std") or one of «Мои стили» as the look of every new video (with its place in the frame). */
+export function useMyStyle(id, o = {}) {
+  if (id === STD_ID) { S.style = standardStyle(o.quran); saved(); return; }
   const m = S.my.find((x) => x.id === id);
   if (!m) return;
   S.style = { ...fillStyle(m.style), styleId: `my:${m.id}` };
@@ -261,18 +274,17 @@ export function useMyStyle(id) {
 }
 
 /**
- * A short «Стиль» list for a scenario page: the last look or one of «Мои стили».
- * It hides itself while the user has no saved styles.
+ * A short «Стиль» list for a scenario page: «Стандартный», the last look or one of «Мои стили».
  */
 export function bindStylePicker(sel) {
   if (!sel) return;
   const box = sel.closest("label") || sel;
   const fill = () => {
     const my = myStyles();
-    box.classList.toggle("hidden", my.length === 0);
+    box.classList.remove("hidden");
     const cur = currentMyStyle();
-    sel.innerHTML = `<option value="">Последний вариант</option>` + my.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("");
-    sel.value = my.some((m) => m.id === cur) ? cur : "";
+    sel.innerHTML = `<option value="${STD_ID}">${STD_NAME}</option><option value="">Последний вариант</option>` + my.map((m) => `<option value="${esc(m.id)}">⭐ ${esc(m.name)}</option>`).join("");
+    sel.value = cur === STD_ID || my.some((m) => m.id === cur) ? cur : "";
   };
   sel.addEventListener("change", () => { if (sel.value) useMyStyle(sel.value); });
   onSubStyle(fill);

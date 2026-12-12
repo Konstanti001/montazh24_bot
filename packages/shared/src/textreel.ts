@@ -229,6 +229,13 @@ export const VoicePrefsSchema = z.object({
 });
 export type VoicePrefs = z.infer<typeof VoicePrefsSchema>;
 
+/**
+ * The narrator a new user starts with and gets back with «Сбросить настройки» (Mi 2026-12-12: «Сидор, скорость
+ * максимальная, темп спокойно, пауза 0.25»). The voice is looked up by its name among the voices the bot can use.
+ */
+export const STANDARD_VOICE = { style: "calm", speed: 1.3, pauseSec: 0.25 } as const;
+export const STANDARD_VOICE_NAME = /^(сидор|sidor)\b/i;
+
 /** Saved voice settings, or the defaults when nothing (or something broken) is saved. Throws only with `strict`. */
 export function parseVoicePrefs(input: unknown, strict = false): VoicePrefs {
   const r = VoicePrefsSchema.safeParse(input ?? {});

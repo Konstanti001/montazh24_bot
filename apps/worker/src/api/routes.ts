@@ -15,7 +15,7 @@ import { deletePhoto, finishPhotoUpload, listPhotos, PhotoError, saveStockPhoto,
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 import { textReelsEnabled } from "../lib/textreels.ts";
-import { addMyLook, clearTextStyle, deleteMyLook, getTextStyle, listMyLooks, resetQuranLook, saveTextStyle, updateMyLook, withTextStyle } from "../lib/textstyle.ts";
+import { addMyLook, clearTextStyle, deleteMyLook, getTextStyle, listMyLooks, quranStandardLook, resetQuranLook, resetVoiceAndPrefs, saveTextStyle, updateMyLook, withTextStyle } from "../lib/textstyle.ts";
 import { textReels } from "./text-reels.ts";
 import { quran } from "./quran.ts";
 import { quranEnabled } from "../lib/quran.ts";
@@ -88,7 +88,8 @@ api.post("/track", async (c) => {
 api.get("/presets", (c) => c.json(PRESETS.map(({ id, title, description, emoji, brandbook }) => ({ id, title, description, emoji, brandbook }))));
 
 /** Subtitle fonts and ready-made text looks, for the subtitle settings. The app turns a look into a style like lookStyle(). */
-api.get("/fonts", (c) => c.json({ fonts: FONT_CATALOG, base: TextStyleSchema.parse({}), looks: ALL_LOOKS, factory: FACTORY_STYLE }));
+// factory / factoryQuran: «Стандартный» outside and inside the Quran (an admin may have chosen the Quran one).
+api.get("/fonts", async (c) => c.json({ fonts: FONT_CATALOG, base: TextStyleSchema.parse({}), looks: ALL_LOOKS, factory: FACTORY_STYLE, factoryQuran: await quranStandardLook(c.env) }));
 
 /** «Мои стили»: the user's own named looks. */
 api.get("/text-presets", async (c) => c.json(await listMyLooks(c.env, c.get("user").id)));
@@ -117,17 +118,18 @@ api.put("/text-style", async (c) => {
 });
 
 /**
- * «Настройки → Сбросить настройки» (Mi 2026-12-12): the look of the text goes back to the standard one, the «Коран»
- * style becomes the standard Quran look again, the logo returns to its standard place. The voice, the music, the
- * logo picture and the other saved styles are not touched.
+ * «Настройки → Сбросить настройки» (Mi 2026-12-12: «сбрасывалось всё, и голос, и текст»): the look of the text is
+ * «Стандартный» again (also on the Quran page), the logo returns to its standard place, the narrator's voice and the
+ * other settings of «Настройки» go back to their defaults. The user's music, logo picture, own voices and saved styles stay.
  */
 api.post("/reset-style", async (c) => {
   const user = c.get("user");
   await clearTextStyle(c.env, user.id);
-  const looks = await resetQuranLook(c.env, user.id);
+  await resetQuranLook(c.env, user.id);
   await resetLogoPlace(c.env, user.id);
+  await resetVoiceAndPrefs(c.env, user.id);
   await logEvent(c.env, user.id, "reset_style", {});
-  return c.json({ style: null, looks, logo: await logoInfo(c.env, user.id) });
+  return c.json({ style: null, looks: await listMyLooks(c.env, user.id), logo: await logoInfo(c.env, user.id), ui: await readUiPrefs(c.env, user.id) });
 });
 
 api.get("/brandbooks", async (c) => {

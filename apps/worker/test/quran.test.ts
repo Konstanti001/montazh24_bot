@@ -610,44 +610,57 @@ test("текст аятов заранее (peek) не считается отк
   } finally { restore(); }
 });
 
-test("стандартный стиль Корана: админ задаёт, новый пользователь получает копию «Коран» один раз", async () => {
-  const { call, put, env, db } = setup({ QURAN_REELS: "all" });
+test("«Стандартный» встроен: копий «Коран» больше нет, ролик с lookId std берёт стандартный стиль, админ может его заменить", async () => {
+  const { call, put, env, db, queue } = setup({ QURAN_REELS: "all" });
   const { addMyLook } = await import("../src/lib/textstyle.ts");
-  const { TextStyleSchema } = await import("@montazher/shared");
-  const style = TextStyleSchema.parse({ font: "Amiri" });
-  const looks = await addMyLook(env as never, OWNER, "1", style);
-  assert.equal((await put("/quran/default-look", USER, { lookId: looks[0]!.id })).status, 403, "только админ");
-  assert.equal((await put("/quran/default-look", OWNER, { lookId: looks[0]!.id })).status, 200);
+  const { FACTORY_QURAN_STYLE, TextStyleSchema } = await import("@montazher/shared");
   const names = async () => ((await (await call("/quran/config", USER)).json()) as any).looks.map((l: any) => l.name);
-  assert.deepEqual(await names(), ["Коран"]);
-  assert.deepEqual(await names(), ["Коран"], "второй раз не добавляется");
-  // Someone who already used the page keeps their own choice.
-  db.prepare(`UPDATE users SET quran_prefs = '{}', text_presets = NULL WHERE id = ?`).run(USER);
-  assert.deepEqual(await names(), []);
+  assert.deepEqual(await names(), [], "в «Мои стили» ничего не добавляется");
+  const lookFor = async (lookId: string) => {
+    const before = queue.length;
+    const r = await call("/quran/render", USER, { ranges: [{ surah: 112, from: 1, to: 1 }], output: "reel", lookId });
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.equal(queue.length, before + 1);
+    const row = db.prepare(`SELECT brandbook FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT 1`).get() as any;
+    return JSON.parse(row.brandbook).subtitles;
+  };
+  const restore = withFetch(() => null);
+  try {
+    let sub = await lookFor("std");
+    assert.equal(sub.font, FACTORY_QURAN_STYLE.font);
+    assert.equal(sub.positionY, FACTORY_QURAN_STYLE.positionY);
+    // An admin makes one of their styles the standard: «Стандартный» is that one now.
+    const looks = await addMyLook(env as never, OWNER, "1", TextStyleSchema.parse({ font: "Amiri Bold", mainLang: "ar", positionY: 0.4 }));
+    assert.equal((await put("/quran/default-look", USER, { lookId: looks[0]!.id })).status, 403, "только админ");
+    assert.equal((await put("/quran/default-look", OWNER, { lookId: looks[0]!.id })).status, 200);
+    sub = await lookFor("std");
+    assert.equal(sub.font, "Amiri Bold");
+    assert.equal(sub.positionY, 0.4);
+  } finally { restore(); }
 });
 
-test("стандартный стиль Корана встроен: новый пользователь получает «Коран» и без выбора админа; сброс возвращает его", async () => {
-  const { call, env, db } = setup({ QURAN_REELS: "all" });
-  const { FACTORY_QURAN_STYLE, TextStyleSchema } = await import("@montazher/shared");
-  const { clearTextStyle, getTextStyle, listMyLooks, resetQuranLook, saveTextStyle, updateMyLook } = await import("../src/lib/textstyle.ts");
-  const looks = ((await (await call("/quran/config", USER)).json()) as any).looks;
-  assert.deepEqual(looks.map((l: any) => l.name), ["Коран"]);
-  assert.deepEqual((await listMyLooks(env as never, USER))[0]!.style, FACTORY_QURAN_STYLE);
-  // The user changes the style and the page remembers another choice; the reset brings the standard back under the same id.
+test("сброс: страница Корана снова на «Стандартном», свои стили не трогаются, голос и настройки по умолчанию", async () => {
+  const { env, db } = setup({ QURAN_REELS: "all" });
+  const { addMyLook, clearTextStyle, getTextStyle, listMyLooks, resetQuranLook, resetVoiceAndPrefs, saveTextStyle } = await import("../src/lib/textstyle.ts");
+  const { TextStyleSchema } = await import("@montazher/shared");
   const mine = TextStyleSchema.parse({ font: "Rubik Bold", positionY: 0.3 });
-  await updateMyLook(env as never, USER, looks[0].id, { style: mine });
+  await addMyLook(env as never, USER, "Коран", mine);
   await saveTextStyle(env as never, USER, mine);
-  db.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).run(JSON.stringify({ reciter: "ar.husary", look: "" }), USER);
+  db.prepare(`UPDATE users SET quran_prefs = ?, voice_prefs = ?, ui_prefs = ? WHERE id = ?`).run(
+    JSON.stringify({ reciter: "ar.husary", look: "abc" }), JSON.stringify({ speed: 0.8, style: "lively" }),
+    JSON.stringify({ stockSource: "pexels", dubVoice: "nova", motionPalette: { bg: "#000000" }, video: { subsOn: true } }), USER);
   await clearTextStyle(env as never, USER);
-  const after = await resetQuranLook(env as never, USER);
+  await resetQuranLook(env as never, USER);
+  await resetVoiceAndPrefs(env as never, USER);
   assert.equal(await getTextStyle(env as never, USER), null, "последний вид забыт: дальше стандартный");
-  assert.deepEqual(after.map((l) => [l.id, l.name]), [[looks[0].id, "Коран"]]);
-  assert.deepEqual(after[0]!.style, FACTORY_QURAN_STYLE);
-  const prefs = JSON.parse((db.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).get(USER) as any).quran_prefs);
-  assert.deepEqual(prefs, { reciter: "ar.husary", look: looks[0].id }, "страница Корана снова берёт «Коран», остальной выбор цел");
-  // The style was deleted: the reset makes it anew.
-  db.prepare(`UPDATE users SET text_presets = NULL WHERE id = ?`).run(USER);
-  assert.deepEqual((await resetQuranLook(env as never, USER)).map((l) => l.name), ["Коран"]);
+  assert.deepEqual((await listMyLooks(env as never, USER)).map((l) => [l.name, l.style.font]), [["Коран", "Rubik Bold"]], "свой стиль цел");
+  const row = db.prepare(`SELECT quran_prefs, voice_prefs, ui_prefs FROM users WHERE id = ?`).get(USER) as any;
+  assert.deepEqual(JSON.parse(row.quran_prefs), { reciter: "ar.husary", look: "std" });
+  assert.deepEqual(JSON.parse(row.ui_prefs), { video: { subsOn: true } }, "выбор на страницах остаётся");
+  const voice = JSON.parse(row.voice_prefs);
+  assert.equal(voice.speed, 1.3);
+  assert.equal(voice.style, "calm");
+  assert.equal(voice.pauseSec, 0.25);
 });
 
 test("кадры фона хранятся в проекте: «Открыть и изменить» открывает тот же видеоряд; фото Pixabay копируется", async () => {

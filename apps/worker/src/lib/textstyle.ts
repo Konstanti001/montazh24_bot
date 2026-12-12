@@ -1,5 +1,6 @@
 import { FACTORY_QURAN_STYLE, parseTextStyle, patchBrandbook, type Brandbook, type TextStyle } from "@montazher/shared";
 import type { Env } from "../env.ts";
+import { standardVoicePrefs } from "./textreels.ts";
 
 /** The user's saved subtitle look, or null if they never changed it. */
 export async function getTextStyle(env: Env, userId: number): Promise<TextStyle | null> {
@@ -83,6 +84,8 @@ export async function deleteMyLook(env: Env, userId: number, id: string): Promis
  */
 export const QURAN_LOOK_KEY = "quran-cache/default-look-v2.json";
 export const QURAN_LOOK_NAME = /коран|quran|قرآن/i;
+/** «Стандартный» in the style lists: the built-in style, not one of «Мои стили». */
+export const STD_LOOK_ID = "std";
 export async function quranStandardLook(env: Env): Promise<TextStyle> {
   const o = await env.BUCKET.get(QURAN_LOOK_KEY).catch(() => null);
   if (o) {
@@ -91,19 +94,30 @@ export async function quranStandardLook(env: Env): Promise<TextStyle> {
   return FACTORY_QURAN_STYLE;
 }
 
-/** «Сбросить настройки»: the user's «Коран» style becomes the standard one again (made anew when it was deleted). */
-export async function resetQuranLook(env: Env, userId: number): Promise<MyLook[]> {
-  const style = await quranStandardLook(env);
-  const mine = (await listMyLooks(env, userId)).find((l) => QURAN_LOOK_NAME.test(l.name));
-  const looks = mine ? await updateMyLook(env, userId, mine.id, { style }) : await addMyLook(env, userId, "Коран", style);
-  // The Quran page remembers which style was chosen: it is «Коран» again.
-  const id = looks.find((l) => QURAN_LOOK_NAME.test(l.name))?.id;
+/**
+ * «Сбросить настройки» for the Quran page: its «Стиль текста» is «Стандартный» again ("std", built in). The user's own
+ * saved styles, a «Коран» one too, are not touched.
+ */
+export async function resetQuranLook(env: Env, userId: number): Promise<void> {
   const row = await env.DB.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).bind(userId).first<{ quran_prefs: string | null }>();
-  if (id && row?.quran_prefs) {
-    try {
-      const prefs = JSON.parse(row.quran_prefs) as Record<string, unknown>;
-      await env.DB.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).bind(JSON.stringify({ ...prefs, look: id }), userId).run();
-    } catch { /* broken prefs: the page starts anew by itself */ }
-  }
-  return looks;
+  if (!row?.quran_prefs) return; // never opened: the page starts with «Стандартный» anyway
+  let prefs: Record<string, unknown> = {};
+  try { prefs = JSON.parse(row.quran_prefs) as Record<string, unknown>; } catch { /* broken: only the choice of style is kept */ }
+  await env.DB.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).bind(JSON.stringify({ ...prefs, look: STD_LOOK_ID }), userId).run();
+}
+
+/**
+ * «Сбросить настройки» (Mi 2026-12-12: «сбрасывалось всё, и голос, и текст»): the narrator becomes the standard one
+ * and the settings kept in «Настройки» (stock source, voice of video translation, colours of motion graphics) go back
+ * to their defaults.
+ * The choices left on the branch pages, the user's own voices, music, logo picture and saved styles stay.
+ */
+export async function resetVoiceAndPrefs(env: Env, userId: number): Promise<void> {
+  const row = await env.DB.prepare(`SELECT ui_prefs FROM users WHERE id = ?`).bind(userId).first<{ ui_prefs: string | null }>();
+  let ui: Record<string, unknown> = {};
+  try { ui = row?.ui_prefs ? (JSON.parse(row.ui_prefs) as Record<string, unknown>) : {}; } catch { ui = {}; }
+  const { stockSource: _s, dubVoice: _d, motionPalette: _m, ...rest } = ui;
+  // The narrator: the standard one (Сидор, fastest, calm, pause 0.25), written as chosen.
+  const voice = await standardVoicePrefs(env, userId).catch(() => null);
+  await env.DB.prepare(`UPDATE users SET voice_prefs = ?, ui_prefs = ? WHERE id = ?`).bind(voice ? JSON.stringify(voice) : null, JSON.stringify(rest), userId).run();
 }

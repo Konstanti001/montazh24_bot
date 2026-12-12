@@ -17,7 +17,7 @@ import { photoViews, saveStockPhoto, stockLinkExpires } from "../lib/photos.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
-import { addMyLook, getTextStyle, listMyLooks, QURAN_LOOK_KEY, QURAN_LOOK_NAME, quranStandardLook } from "../lib/textstyle.ts";
+import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
 import { ayahFirstStyle, ayahIsMain, parseTextStyle } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -116,16 +116,11 @@ async function keepFrames(env: Env, userId: number, projectId: string, sent: Pic
 }
 
 /**
- * «Стандартный стиль Корана» (Mi 2026-12-11: «такие стандартные настройки должны стоять изначально»): an admin makes
- * one of their styles the standard one; a user opening the Quran page for the first time gets a copy of it in
- * «Мои стили» named «Коран», which the page picks by itself. Kept once for everybody in the shared base.
+ * The styles of the page's «Стиль текста». «Стандартный» is built into the list itself (Mi 2026-12-12), so a new user
+ * no longer gets a copy named «Коран» in «Мои стили» (copies made before stay theirs).
  */
 async function firstVisitLook(env: Env, userId: number) {
-  const looks = await listMyLooks(env, userId);
-  if (looks.some((l) => QURAN_LOOK_NAME.test(l.name))) return looks;
-  const row = await env.DB.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).bind(userId).first<{ quran_prefs: string | null }>();
-  if (row?.quran_prefs) return looks; // not the first visit: the user's own choice stays
-  return addMyLook(env, userId, "Коран", await quranStandardLook(env));
+  return listMyLooks(env, userId);
 }
 
 quran.put("/default-look", async (c) => {
@@ -625,6 +620,7 @@ export function quranTitle(ayahs: QuranAyah[]): string {
 
 /** A saved look of «Мои стили» (for example one named «Коран»), or the user's usual look. Nothing is saved here. */
 async function lookFor(env: Env, userId: number, lookId: unknown): Promise<TextStyle | null> {
+  if (lookId === STD_LOOK_ID) return quranStandardLook(env);
   const current = await getTextStyle(env, userId);
   if (typeof lookId === "string" && lookId) {
     // The look in use now (as the editor shows it, with tweaks not yet saved into «Мои стили») wins over its saved copy.
