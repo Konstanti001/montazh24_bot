@@ -221,8 +221,8 @@ test("ass: effects of the fine settings become tags, glow is drawn under the tex
   const b = parseBrandbook({ subtitles: { outlinePx: 2, wordsOnScreen: 1, popActiveWord: false, fx: { shadowX: 4, shadowY: 5, slant: 10, rotate: 5, tilt: 20, glow: 6, spacing: 3, scaleX: 90 } } });
   const ass = buildAss([{ w: "раз", start: 0, end: 0.4 }], b);
   assert.match(ass, /^Style: Sub,Montserrat ExtraBold,76,[^,]+,[^,]+,[^,]+,[^,]+,0,0,0,0,90,95\.6,3,0,1,2,0,2,/m); // tilt 20° is drawn as 10.7° with lower letters, see cameraFx
-  assert.match(ass, /^Dialogue: 0,[^,]+,[^,]+,Sub,,0,0,0,,\{\\xshad4\\yshad5\\fax-0\.176\\org\(540,\d+\)\\frz-5\\frx10\.7\\bord11\.6\\blur12\\3c&H00000000&\\1a&HFF&/m);
-  assert.match(ass, /^Dialogue: 1,[^,]+,[^,]+,Sub,,0,0,0,,\{\\xshad4\\yshad5\\fax-0\.176\\org\(540,\d+\)\\frz-5\\frx10\.7\}\{\\c&H0000E6FF&\}РАЗ/m);
+  assert.match(ass, /^Dialogue: 0,[^,]+,[^,]+,Sub,,0,0,0,,\{\\xshad4\\yshad5\\fax-0\.187\\org\(540,\d+\)\\frz-5\\frx10\.7\\bord11\.6\\blur12\\3c&H00000000&\\1a&HFF&/m);
+  assert.match(ass, /^Dialogue: 1,[^,]+,[^,]+,Sub,,0,0,0,,\{\\xshad4\\yshad5\\fax-0\.187\\org\(540,\d+\)\\frz-5\\frx10\.7\}\{\\c&H0000E6FF&\}РАЗ/m);
 });
 
 test("ass: a plate is a box outline, a soft shadow without outline does not blur the letters", () => {
@@ -286,7 +286,7 @@ test("ass: text moved across the frame, height, vertical slant and 3D turn", () 
   // centre at 324 px: equal room on both sides of it (324 - 80 = 244), the rest is the right margin; the vertical
   // slant is a turn + slant + stretch (shearFx), and the slanted line is moved back by 8 px (slantShift)
   assert.match(ass, /^Style: Sub,Montserrat ExtraBold,76,(?:[^,]+,){8}82\.7,118\.2,0,0,1,6,3,2,72,520,\d+,-1$/m);
-  assert.match(ass, /\\fax0\.176\\org\(324,\d+\)\\frz-10\\fry-16\.7/);
+  assert.match(ass, /\\fax0\.252\\org\(324,\d+\)\\frz-10\\fry-16\.7/);
   assert.doesNotMatch(ass, /\\fay/);
   // the active word grows from its own width and height
   assert.match(ass, /\\fscx93\\fscy132/);
@@ -487,4 +487,11 @@ test("slanted line is moved back to the middle (libass slants around the top of 
   const one = slantShift({ font: "Manrope Bold", sizePx: 100, fx });
   assert.ok(one > 0, "a right lean moves the line right to make up for libass moving it left");
   assert.ok(slantShift({ font: "Manrope Bold", sizePx: 100, fx }, 3) > one * 2);
+});
+
+test("slant with stretched letters: libass slants before it stretches, so \\fax carries scaleY / scaleX (Mi 2026-12-12)", () => {
+  const b = parseBrandbook({ subtitles: { fx: { slant: 10, scaleX: 125, scaleY: 150 } } });
+  const ass = buildAss([{ w: "тест", start: 0, end: 1 }], b);
+  // tan(10°) = 0.176 on screen → 0.176 · 150 / 125 = 0.212 before the stretch
+  assert.match(ass, /\\fax-0\.212/);
 });

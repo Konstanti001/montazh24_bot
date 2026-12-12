@@ -415,7 +415,8 @@ export async function openFontStudio(opts = {}) {
     el.style.width = "min-content";
     const w = el.offsetWidth;
     el.style.width = keep;
-    return clamp((w / V.scale) * 1.02 / FORMATS[V.fmt][0] + 0.01, 0.2, 1);
+    // the letters are drawn stretched (scaleX), and so is the longest word
+    return clamp((w / V.scale) * ((fx().scaleX ?? 100) / 100) * 1.02 / FORMATS[V.fmt][0] + 0.01, 0.2, 1);
   };
   /** Which row of the 3×3 places the chosen layer stands in, and where its top and middle are (parts of the frame). */
   const rowNow = () => {
@@ -709,7 +710,8 @@ export async function openFontStudio(opts = {}) {
   const blockOf = () => {
     const [W, H] = FORMATS[V.fmt], room = roomOf(V.layer);
     const line = q({ main: "mainLine", tr: "trLine", title: "tiLine" }[V.layer]);
-    return { w: lineBox(room.x, room.w, W).width / W, h: line.offsetHeight / (H * V.scale) };
+    // a tall text (scaleY) grows up from its bottom, as in the video
+    return { w: lineBox(room.x, room.w, W).width / W, h: (line.offsetHeight * ((fx().scaleY ?? 100) / 100)) / (H * V.scale) };
   };
   all("[data-an]").forEach((b) => (b.onclick = () => {
     const { w, h } = blockOf(), p = anchorPlace(Number(b.dataset.an), Math.max(w, minLine()), h), o = own(), a = raw();
@@ -795,24 +797,27 @@ export async function openFontStudio(opts = {}) {
     paint(q("txt"), q("trTxt"), st, k, mainText(), sample(T), L, T, active, false);
     const ti = st.title, tiL = titleLayer(st);
     paintTitle(q("tiTxt"), st, k, titleText(), titleLang());
-    q("sel").style.transform = lineTransform(st.fx, k);
-    q("trSel").style.transform = lineTransform(t.fx, k);
-    q("tiSel").style.transform = lineTransform(tiL.fx, k);
+    q("sel").style.transform = lineTransform(st.fx, k, q("txt").offsetHeight);
+    q("trSel").style.transform = lineTransform(t.fx, k, q("trTxt").offsetHeight);
+    q("tiSel").style.transform = lineTransform(tiL.fx, k, q("tiTxt").offsetHeight);
     const free = t.place === "free";
     // Each line div is the room of its layer between the side margins; the text stands in it by its alignment,
     // and turns around the middle of the room, as in the video.
-    const span = (id, el, sel, align) => {
-      const room = roomOf(id), box = lineBox(room.x, room.w, W);
-      el.style.left = `${box.left * k}px`;
-      el.style.width = `${box.width * k}px`;
+    // The room is drawn stretched with the letters (scaleX), so the text breaks its lines inside room / scaleX: as
+    // libass does, which breaks lines after stretching (Mi's «Высокий» stood on one line past the frame here and on
+    // two lines in the video). Stretched around its middle, the room again covers exactly its margins.
+    const span = (id, el, sel, align, fx) => {
+      const room = roomOf(id), box = lineBox(room.x, room.w, W), sx = (fx?.scaleX ?? 100) / 100 || 1, w = (box.width * k) / sx;
+      el.style.left = `${box.left * k + (box.width * k - w) / 2}px`;
+      el.style.width = `${w}px`;
       el.style.textAlign = align || "center";
       // a word longer than the room sticks out away from the side the text is pinned to, never past that side
       sel.style.justifyContent = align || "center";
-      sel.style.transformOrigin = `${(box.width * k) / 2 - sel.offsetLeft}px 50%`;
+      sel.style.transformOrigin = `${w / 2 - sel.offsetLeft}px 50%`;
     };
-    span("main", q("mainLine"), q("sel"), st.align);
-    span("tr", q("trLine"), q("trSel"), t.align);
-    span("title", q("tiLine"), q("tiSel"), ti.align);
+    span("main", q("mainLine"), q("sel"), st.align, st.fx);
+    span("tr", q("trLine"), q("trSel"), t.align, t.fx);
+    span("title", q("tiLine"), q("tiSel"), ti.align, tiL.fx);
     const showTr = layerOn("tr"), showMain = layerOn("main"), showTi = layerOn("title");
     q("tiLine").classList.toggle("hidden", !showTi);
     q("trLine").classList.toggle("hidden", !showTr);

@@ -146,7 +146,9 @@ function fxTags(l: Layer, org: { x: number; y: number }): string {
     if (!fx.box && l.outlinePx === 0) t += "\\bord1\\3a&HFF&";
     t += `\\blur${r1(fx.shadowBlur)}`;
   }
-  if (fx.slant) t += `\\fax${(-Math.tan((fx.slant * Math.PI) / 180)).toFixed(3)}`;
+  // libass slants a letter before it stretches it (\fscx, \fscy), the editor after: a lean of tan(slant) on screen
+  // needs tan(slant) · scaleY / scaleX in \fax (Mi's tall «Высокий» leaned twice as much in the video as in the editor).
+  if (fx.slant) t += `\\fax${((-Math.tan((fx.slant * Math.PI) / 180) * fx.scaleY) / fx.scaleX).toFixed(3)}`;
   if (fx.skewY) t += `\\fay${Math.tan((fx.skewY * Math.PI) / 180).toFixed(3)}`;
   if (fx.rotate || fx.tilt || fx.turn) t += `\\org(${Math.round(org.x)},${Math.round(org.y)})`;
   if (fx.rotate) t += `\\frz${r1(-fx.rotate)}`;

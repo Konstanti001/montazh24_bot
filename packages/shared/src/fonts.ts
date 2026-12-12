@@ -454,11 +454,13 @@ export const FACTORY_STYLE: TextStyle = TextStyleSchema.parse({
  */
 export const FACTORY_QURAN_STYLE: TextStyle = TextStyleSchema.parse({
   styleId: "", mainLang: "ar",
-  font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", sizePx: 84,
+  // Mi's own look «Высокий» (2026-12-12: «высокий, вытянутый и немножко наклонённый … наш стандарт»): letters drawn taller
+  // and a little wider, with a slight vertical slant; measured from his editor screenshot (width, height, slope).
+  font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", sizePx: 108,
   color: "#FFFFFF", activeWordColor: "#FFFFFF", outlineColor: "#141414", outlinePx: 2, shadow: false, uppercase: false, popActiveWord: false,
   positionX: 0.5, positionY: 0.5,
   anim: "fade", animMs: 400, animOutMs: 300,
-  fx: { shadowX: 0, shadowY: 3, shadowBlur: 4 },
+  fx: { shadowX: 0, shadowY: 3, shadowBlur: 4, scaleX: 125, scaleY: 150, skewY: -5 },
   translation: {
     font: "Manrope Bold", sizePx: 40, color: "#F2F2F2", outlineColor: "#141414", outlinePx: 2, place: "free", positionX: 0.5, positionY: 0.61,
     anim: "fade", animMs: 400, animOutMs: 300, shadow: false, fx: { shadowX: 0, shadowY: 2, shadowBlur: 3 },

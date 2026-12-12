@@ -155,7 +155,7 @@ export function rgba(hex, a) {
 }
 
 /** CSS of the 2D/3D transform of a line (rotation, slants, tilt, turn, width and height of the letters). */
-export function lineTransform(fx, scale) {
+export function lineTransform(fx, scale, h = 0) {
   const tr = [];
   // The video is drawn from the same distance (PERSPECTIVE_PX in shared/fonts.ts) and in the same order:
   // the rotation in the plane first, then the tilt, then the turn.
@@ -166,6 +166,9 @@ export function lineTransform(fx, scale) {
   if (fx.slant) tr.push(`skewX(${-fx.slant}deg)`);
   if (fx.skewY) tr.push(`skewY(${fx.skewY}deg)`);
   const sx = (fx.scaleX ?? 100) / 100, sy = (fx.scaleY ?? 100) / 100;
+  // libass stretches the letters up from the line's bottom, not around its middle: h (the height of the text box)
+  // keeps the bottom where it is, so a tall text grows upwards in the editor too.
+  if (h && sy !== 1) tr.push(`translateY(${(-(sy - 1) * h) / 2}px)`);
   if (sx !== 1 || sy !== 1) tr.push(`scale(${sx},${sy})`);
   return tr.join(" ");
 }
