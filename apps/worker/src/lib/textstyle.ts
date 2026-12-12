@@ -82,7 +82,7 @@ export async function deleteMyLook(env: Env, userId: number, id: string): Promis
  * their own styles the standard (kept once for everybody in the shared base). The key got a new name when the
  * built-in look appeared (2026-12-12), so a standard chosen before that no longer applies.
  */
-export const QURAN_LOOK_KEY = "quran-cache/default-look-v2.json";
+export const QURAN_LOOK_KEY = "quran-cache/default-look-v3.json";
 export const QURAN_LOOK_NAME = /коран|quran|قرآن/i;
 /** «Стандартный» in the style lists: the built-in style, not one of «Мои стили». */
 export const STD_LOOK_ID = "std";
