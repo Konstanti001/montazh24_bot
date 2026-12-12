@@ -1290,9 +1290,15 @@ async function init() {
     catch (e) { $("qfResult").textContent = e.message; }
   };
   $("qfWords").onclick = async () => {
-    $("qfWordsResult").textContent = "Проверяю, это до минуты…";
-    try { const r = await api("/quran/qf-words"); $("qfWordsResult").textContent = (r.lines ?? []).join("\n"); }
-    catch (e) { $("qfWordsResult").textContent = e.message; }
+    const out = $("qfWordsResult"), t0 = Date.now();
+    const tick = setInterval(() => { out.textContent = `Проверяю… ${Math.round((Date.now() - t0) / 1000)} с`; }, 1000);
+    out.textContent = "Проверяю…";
+    try {
+      const r = await api("/quran/qf-words", { signal: AbortSignal.timeout(75_000) });
+      out.textContent = (r.lines ?? []).join("\n") || "Пустой ответ";
+    } catch (e) {
+      out.textContent = e.name === "TimeoutError" ? "Сервер не ответил за 75 с. Нажмите ещё раз: проверенное уже сохранено." : `Ошибка: ${e.message}`;
+    } finally { clearInterval(tick); }
   };
   $("setDefaultLook").onclick = async () => {
     const name = $("look").selectedOptions[0]?.textContent ?? "";
