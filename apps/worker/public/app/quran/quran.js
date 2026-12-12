@@ -1345,7 +1345,7 @@ async function init() {
       timeline: () => api("/quran/timeline", { method: "POST", body: JSON.stringify({
         ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, reciter: $("reciter").value,
         read: readEff(), show: $("show").value, trWhen: S.trWhen, narrator: S.read !== "ar" ? S.tf.vp : undefined,
-        subtitles: { trOn: true, trText: $("trText").checked, num: $("numOn").checked },
+        subtitles: { trOn: true, trText: $("trText").checked, num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
       }) }),
       // The Shorts mask shows this reel's name and its reciter where a player puts the caption and the sound.
       reelInfo: { caption: $("name").value.trim() || title || "", sound: S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title || "" },

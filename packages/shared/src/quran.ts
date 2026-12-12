@@ -916,6 +916,8 @@ export function previewTimeline(
     read?: "ar" | "tr" | "both"; trWhen?: "ayah" | "part" | "end"; show?: "ayah" | "parts" | "lines";
     subs?: boolean; trText?: boolean; num?: boolean; lead?: number;
     trSec?: (text: string) => number; pauses?: number[][]; wordTimes?: ([number, number][] | undefined)[];
+    /** «Подсветка слова» and «Обучающий режим»: the ayah word by word or group by group, as the render does with these times. */
+    hl?: boolean; learn?: boolean;
   } = {},
 ): { duration: number; words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[] } {
   const lead = o.lead ?? 0.25;
@@ -925,6 +927,8 @@ export function previewTimeline(
   const rec = ayahs.map((_, i) => Math.max(0.3, recDurs[i] ?? 0));
   const pauses = ayahs.map((_, i) => o.pauses?.[i] ?? pausesFromWordTimes(o.wordTimes?.[i]));
   const shown = { subs: o.subs !== false, trText: o.trText !== false, num: o.num === true, mode: o.show === "lines" ? "lines" as const : "sentences" as const };
+  // Word times go into the count itself only where the render uses them (not after each sentence: there it cuts the reading).
+  const timed = (o.hl || o.learn) && when !== "part" ? { wordTimes: ayahs.map((_, i) => o.wordTimes?.[i] ?? null), hl: o.hl === true, learn: o.learn === true } : {};
   const maxWords = o.show && o.show !== "ayah" ? AYAH_CHUNK_WORDS : Infinity;
   const mode = shown.mode;
   const end = (t: { spans: { end: number }[] }) => t.spans.at(-1)?.end ?? lead;
@@ -950,7 +954,7 @@ export function previewTimeline(
     return { duration: end(t), words: t.words, phrases: t.phrases, spans };
   }
   if (when === "end") {
-    const t = quranTimeline(ayahs, rec, lead, AYAH_GAP_SEC, maxWords, { arDurs: rec, pauses, ...shown });
+    const t = quranTimeline(ayahs, rec, lead, AYAH_GAP_SEC, maxWords, { arDurs: rec, pauses, ...shown, ...timed });
     let at = lead + rec.reduce((x, y) => x + y, 0) + AYAH_GAP_SEC * (ayahs.length - 1) + END_TR_GAP_SEC;
     ayahs.forEach((a, i) => {
       const tr = a.tr.trim(), d = trSec(tr);
@@ -965,7 +969,7 @@ export function previewTimeline(
   }
   const durs = ayahs.map((a, i) => (read === "ar" ? rec[i]! : read === "tr" ? trSec(a.tr.trim()) : rec[i]! + AYAH_TR_GAP_SEC + trSec(a.tr.trim())));
   const t = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, maxWords,
-    read === "tr" ? shown : { arDurs: rec, pauses, ...(read === "both" ? { trGap: AYAH_TR_GAP_SEC } : {}), ...shown });
+    read === "tr" ? shown : { arDurs: rec, pauses, ...(read === "both" ? { trGap: AYAH_TR_GAP_SEC } : {}), ...shown, ...timed });
   return { duration: end(t), ...t };
 }
 
