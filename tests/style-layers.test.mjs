@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   TF_KEYS, TF_NEUTRAL, TF_RANGE, TRANSFORM_PRESETS, OUTLINE_PRESETS,
-  anchorOf, anchorPlace, pullRoom, applyLookToLayer, dragHandle, hasTransform, lineBox, presetAnim, skewAxis, snapAngle, transformIdOf, transformOf,
+  anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, hasTransform, lineBox, presetAnim, skewAxis, snapAngle, transformIdOf, transformOf,
 } from "../apps/worker/public/app/stylelayers.js";
 import { TextStyleSchema, TextFxSchema, lookStyle, lineBox as sharedBox } from "../packages/shared/src/index.ts";
 
@@ -165,4 +165,15 @@ test("pulling a side of the line: the anchor point stays put", () => {
   r = pullRoom("left", 0.05, 0.6, -0.1, "L"); near(r.L, 0.05); near(r.R, 0.7);
   r = pullRoom("right", 0.4, 0.95, -0.2, "L"); near(r.L, 0.2); near(r.R, 0.95);
   r = pullRoom("right", 0.4, 0.95, -0.9, "R"); near(r.R, 0.95); near(r.L, 0.75); // never shorter than a fifth of the frame
+});
+
+test("a bigger or smaller font takes the room of its lines along, the anchor point stays", () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+  let r = scaleRoom("center", 0.3, 0.7, 1.5); near(r.L, 0.2); near(r.R, 0.8);
+  r = scaleRoom(undefined, 0.3, 0.7, 0.5); near(r.L, 0.4); near(r.R, 0.6);
+  r = scaleRoom("center", 0.3, 0.7, 10); near(r.L, 0.05); near(r.R, 0.95); // growing stops at the safe inset
+  r = scaleRoom("center", 0, 1, 2); near(r.L, 0); near(r.R, 1); // a room as wide as the frame stays so
+  r = scaleRoom("left", 0.05, 0.45, 2); near(r.L, 0.05); near(r.R, 0.85);
+  r = scaleRoom("right", 0.55, 0.95, 2); near(r.L, 0.15); near(r.R, 0.95);
+  r = scaleRoom("left", 0.05, 0.45, 0.1); near(r.R, 0.25); // not narrower than a fifth of the frame
 });
