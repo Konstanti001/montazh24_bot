@@ -219,6 +219,11 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 .qpart:first-of-type { border-top: 0; }
 .qpart .pn { grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; color: #1a1408; background: var(--accent); margin-top: 8px; }
 .qpart .ar { margin: 0; font-size: 20px; }
+/* The ayah's number after its last part: Arabic digits in a thin gold ring, like the medallion in the reel and the mushaf.
+   Drawn with CSS: phone fonts do not put the digits inside the «۝» sign. */
+.anum { display: inline-flex; align-items: center; justify-content: center; min-width: 1.35em; height: 1.35em; padding: 0 .18em;
+  border: 1.5px solid currentColor; border-radius: 999px; font-size: .72em; line-height: 1; vertical-align: .12em; opacity: .9; }
+.no-num .anum { display: none; }
 .qpart .tr { grid-column: 2; }
 
 /* Следы работы в проекте: подпись о прослушанных чтецах и строка «что звучит сейчас». */

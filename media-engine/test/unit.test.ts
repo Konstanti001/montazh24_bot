@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fontForWord, parseBrandbook } from "@montazher/shared";
-import { assColor, assText, assTime, buildAss, cameraFx, groupWords } from "../src/ass.ts";
+import { assColor, assText, assTime, buildAss, cameraFx, groupWords, shearFx, slantShift } from "../src/ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, wordGaps } from "../src/cuts.ts";
 import { needsWords, logoPos, logoWidth, dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, musicDuckVolume, zoomExpr } from "../src/pipeline.ts";
 import { spawnSync } from "node:child_process";
@@ -283,11 +283,13 @@ test("ass: a layer switched off in the style is not drawn and leaves no room for
 test("ass: text moved across the frame, height, vertical slant and 3D turn", () => {
   const b = parseBrandbook({ subtitles: { positionX: 0.3, wordsOnScreen: 1, popActiveWord: true, fx: { scaleX: 90, scaleY: 120, skewY: 10, turn: -30 } } });
   const ass = buildAss([{ w: "раз", start: 0, end: 0.4 }], b);
-  // centre at 324 px: equal room on both sides of it (324 - 80 = 244), the rest is the right margin
-  assert.match(ass, /^Style: Sub,Montserrat ExtraBold,76,(?:[^,]+,){8}81\.4,120,0,0,1,6,3,2,80,512,\d+,-1$/m);
-  assert.match(ass, /\\fay0\.176\\org\(324,\d+\)\\fry-16\.7/);
+  // centre at 324 px: equal room on both sides of it (324 - 80 = 244), the rest is the right margin; the vertical
+  // slant is a turn + slant + stretch (shearFx), and the slanted line is moved back by 8 px (slantShift)
+  assert.match(ass, /^Style: Sub,Montserrat ExtraBold,76,(?:[^,]+,){8}82\.7,118\.2,0,0,1,6,3,2,72,520,\d+,-1$/m);
+  assert.match(ass, /\\fax0\.176\\org\(324,\d+\)\\frz-10\\fry-16\.7/);
+  assert.doesNotMatch(ass, /\\fay/);
   // the active word grows from its own width and height
-  assert.match(ass, /\\fscx91\\fscy134/);
+  assert.match(ass, /\\fscx93\\fscy132/);
   // the middle stays as before
   assert.match(buildAss([{ w: "раз", start: 0, end: 0.4 }], parseBrandbook({})), /^Style: Sub,(?:[^,]+,){18}80,80,/m);
 });
@@ -458,4 +460,31 @@ test("ass: no letter spacing inside Arabic words, as in the editor, so a spaced 
   for (const l of sub) assert.match(l, /\\fsp0/);
   // Cyrillic keeps its spacing: no \fsp0 on the translation line
   assert.doesNotMatch(ass.split("\n").find((l) => /,Tr,/.test(l))!, /\\fsp0/);
+});
+
+test("vertical slant: drawn as a turn, a slant and a stretch (no \\fay that breaks Arabic words), same picture", () => {
+  const fx = parseBrandbook({ subtitles: { fx: { slant: -12, skewY: 9, rotate: 4, scaleX: 100, scaleY: 140 } } }).subtitles.fx;
+  const o = shearFx(fx);
+  assert.equal(o.skewY, 0);
+  // the 2×2 picture of the line: R(rotate) · [[1, fax], [fay, 1]] · scale must stay the same
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const pic = (f: typeof fx) => {
+    const a = -Math.tan(rad(f.slant)), k = Math.tan(rad(f.skewY)), c = Math.cos(rad(f.rotate)), s = Math.sin(rad(f.rotate));
+    const sh = [[f.scaleX, a * f.scaleY], [k * f.scaleX, f.scaleY]];
+    return [[c * sh[0]![0]! - s * sh[1]![0]!, c * sh[0]![1]! - s * sh[1]![1]!], [s * sh[0]![0]! + c * sh[1]![0]!, s * sh[0]![1]! + c * sh[1]![1]!]];
+  };
+  const p0 = pic(fx), p1 = pic(o);
+  for (const i of [0, 1]) for (const j of [0, 1]) assert.ok(Math.abs(p0[i]![j]! - p1[i]![j]!) < 0.2, `${i}${j}: ${p0[i]![j]} vs ${p1[i]![j]}`);
+  const b = parseBrandbook({ subtitles: { fx: { skewY: 10 } } });
+  const ass = buildAss([{ w: "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ", start: 0, end: 2 }], b);
+  assert.doesNotMatch(ass, /\\fay/);
+  assert.match(ass, /\\frz-10/);
+});
+
+test("slanted line is moved back to the middle (libass slants around the top of the line box)", () => {
+  assert.equal(slantShift({ font: "Manrope Bold", sizePx: 100, fx: { ...parseBrandbook({}).subtitles.fx, slant: 0 } }), 0);
+  const fx = { ...parseBrandbook({}).subtitles.fx, slant: 20 };
+  const one = slantShift({ font: "Manrope Bold", sizePx: 100, fx });
+  assert.ok(one > 0, "a right lean moves the line right to make up for libass moving it left");
+  assert.ok(slantShift({ font: "Manrope Bold", sizePx: 100, fx }, 3) > one * 2);
 });
