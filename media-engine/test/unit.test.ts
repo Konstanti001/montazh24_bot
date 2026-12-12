@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fontForWord, parseBrandbook } from "@montazher/shared";
 import { assColor, assText, assTime, buildAss, cameraFx, groupWords } from "../src/ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, wordGaps } from "../src/cuts.ts";
-import { needsWords, logoPos, dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, musicDuckVolume, zoomExpr } from "../src/pipeline.ts";
+import { needsWords, logoPos, logoWidth, dubFilter, DUB_MAX_TEMPO, phraseTimes, emojiTimes, sfxFilters, backgroundFilter, COLOR_FILTERS, cutTimes, lookFilters, musicFades, musicInputArgs, musicDuckVolume, zoomExpr } from "../src/pipeline.ts";
 import { spawnSync } from "node:child_process";
 
 test("ass helpers", () => {
@@ -373,4 +373,9 @@ test("logo: its corner, or the place set by hand in the style editor", () => {
   assert.equal(logoPos(logo({ x: 0.5, y: 0.25 })), "x='max(0,min(W-w,W*0.5000-w/2))':y='max(0,min(H-h,H*0.2500-h/2))'");
   // one of the two alone is not a place
   assert.equal(logoPos(logo({ x: 0.5 })), "x=W-w-48:y=120");
+  // a shadow needs room around the logo: the picture is wider, the logo itself stays where it was
+  assert.equal(logoWidth(logo({ widthPx: 200 })), 200);
+  assert.equal(logoWidth(logo({ widthPx: 200, shadow: true })), 248);
+  assert.equal(logoPos(logo({ widthPx: 200, shadow: true, corner: "bottomRight" })), "x=W-w-24:y=H-h-136");
+  assert.equal(logoPos(logo({ widthPx: 400, shadow: true, corner: "topLeft" })), "x=0:y=72");
 });

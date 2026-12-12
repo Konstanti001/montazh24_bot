@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EMOJI, frameSize, isEmojiKey, type Brandbook, type Phrase, type Word } from "@montazher/shared";
+import { EMOJI, frameSize, isEmojiKey, logoPad, type Brandbook, type Phrase, type Word } from "@montazher/shared";
 import { buildAss, type TranslationLine } from "./ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, wordGaps, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
@@ -256,17 +256,18 @@ export function lookFilters(b: Brandbook, cuts: number[]): string[] {
   return f;
 }
 
-const LOGO_POS: Record<Brandbook["overlay"]["logo"]["corner"], string> = {
-  topLeft: "x=48:y=120",
-  topRight: "x=W-w-48:y=120",
-  bottomLeft: "x=48:y=H-h-160",
-  bottomRight: "x=W-w-48:y=H-h-160",
-};
+/** Width of the logo picture in the frame: with a shadow the picture is wider than the logo itself. */
+export function logoWidth(l: Brandbook["overlay"]["logo"]): number {
+  return Math.round(l.widthPx * (1 + 2 * logoPad(l)));
+}
 
 /** Where the logo goes: its corner, or the place set by hand (its middle, kept inside the frame). */
 export function logoPos(l: Brandbook["overlay"]["logo"]): string {
-  if (l.x === undefined || l.y === undefined) return LOGO_POS[l.corner];
-  return `x='max(0,min(W-w,W*${l.x.toFixed(4)}-w/2))':y='max(0,min(H-h,H*${l.y.toFixed(4)}-h/2))'`;
+  if (l.x !== undefined && l.y !== undefined) return `x='max(0,min(W-w,W*${l.x.toFixed(4)}-w/2))':y='max(0,min(H-h,H*${l.y.toFixed(4)}-h/2))'`;
+  // the margins are counted to the logo itself, not to the room left for its shadow
+  const p = Math.round(l.widthPx * logoPad(l));
+  const mx = Math.max(0, 48 - p), top = Math.max(0, 120 - p), bottom = Math.max(0, 160 - p);
+  return `x=${l.corner.endsWith("Left") ? mx : `W-w-${mx}`}:y=${l.corner.startsWith("top") ? top : `H-h-${bottom}`}`;
 }
 
 /** Voice cleanup: cut low rumble and very high hiss, then reduce steady background noise. */
@@ -483,7 +484,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   g.push(`[${vlast}]null[v2]`);
   if (useLogo) {
     const l = b.overlay.logo;
-    g.push(`[${logoIdx}:v]scale=${l.widthPx}:-1,format=rgba,colorchannelmixer=aa=${l.opacity.toFixed(2)}[lg]`);
+    g.push(`[${logoIdx}:v]scale=${logoWidth(l)}:-1,format=rgba,colorchannelmixer=aa=${l.opacity.toFixed(2)}[lg]`);
     g.push(`[v2][lg]overlay=${logoPos(l)}:shortest=0,format=yuv420p[vfin]`);
   } else {
     g.push(`[v2]format=yuv420p[vfin]`);

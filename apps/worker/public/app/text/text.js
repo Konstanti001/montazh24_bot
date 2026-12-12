@@ -592,7 +592,14 @@ function syncSubFromStyle() {
 }
 
 async function initFontPanel() {
-  const open = () => openSubSettings({ tab: "fonts", translationLang: () => ($("lang").value === "ar" ? "ru" : "ar") });
+  // The title of the reel is a layer in the editor: shown there and typed there (the pencil in «Слои»).
+  const open = () => {
+    const title = $("titleOn").checked ? $("titleText").value.trim() : "";
+    openSubSettings({
+      tab: "fonts", translationLang: () => ($("lang").value === "ar" ? "ru" : "ar"), sample: title ? { title } : undefined,
+      onTitle: (t) => { $("titleText").value = t; $("titleOn").checked = Boolean(t.trim()); $("titleText").dispatchEvent(new Event("input", { bubbles: true })); $("titleOn").dispatchEvent(new Event("change", { bubbles: true })); },
+    });
+  };
   $("subLink").onclick = open;
   try {
     await initSubStyle(api);

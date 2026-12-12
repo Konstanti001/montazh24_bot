@@ -10,7 +10,7 @@ import { jobFileInfo, jobFileName } from "../lib/download.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
 import { deleteTrack, finishUpload as finishMusicUpload, listMusic, MusicError, startUpload as startMusicUpload, useTrack } from "../lib/music.ts";
 import { deleteProject, getProject, listProjects, ProjectError, renameProject } from "../lib/projects.ts";
-import { deleteLogo, logoInfo, saveLogoPrefs } from "../lib/logo.ts";
+import { deleteLogo, logoInfo, logoSource, logoUpload, saveLogoPrefs } from "../lib/logo.ts";
 import { deletePhoto, finishPhotoUpload, listPhotos, PhotoError, saveStockPhoto, startPhotoUpload } from "../lib/photos.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
@@ -192,7 +192,14 @@ api.delete("/photos/:id", async (c) => c.json(await deletePhoto(c.env, c.get("us
 
 // «Настройки → Логотип»: one logo per user, uploaded once, switched on or off for every new video.
 api.get("/logo", async (c) => c.json(await logoInfo(c.env, c.get("user").id)));
-api.post("/logo", async (c) => c.json({ uploadUrl: await presign(c.env, keys.logo(c.get("user").id), "PUT", 600) }));
+api.get("/logo/src", async (c) => {
+  const src = await logoSource(c.env, c.get("user").id);
+  return src ? c.json(src) : c.json({ error: "no_logo" }, 404);
+});
+api.post("/logo", async (c) => {
+  const body = await c.req.json<{ kind?: string }>().catch(() => null);
+  return c.json({ uploadUrl: await logoUpload(c.env, c.get("user").id, body?.kind) });
+});
 api.put("/logo", async (c) => {
   const user = c.get("user");
   try {
