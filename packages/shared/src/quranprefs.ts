@@ -54,6 +54,8 @@ export const QuranPrefsSchema = z.object({
   trOn: opt(z.boolean()),
   /** The translation's text on screen while the narrator reads it. */
   trText: opt(z.boolean()),
+  /** The ayah's number «۝٤» after the ayah. */
+  numOn: opt(z.boolean()),
   /** The surah and ayah name over the whole reel. */
   labelOn: opt(z.boolean()),
 });
