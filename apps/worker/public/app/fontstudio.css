@@ -169,10 +169,15 @@
 .fs-sel.act .fs-side { display: block; }
 .fs-side.l { left: -8px; } .fs-side.r { right: -8px; }
 /* a small dot in the middle of each side shows where to take hold */
-.fs-side::after { content: ""; position: absolute; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgba(20,24,34,.55), 0 1px 4px rgba(0,0,0,.5); }
-.fs-side.l::after { left: 4.5px; } .fs-side.r::after { right: 4.5px; }
-.fs-sel.act.on .fs-side::after { background: #38bdf8; }
-.fs.sf .fs-side.l::after { display: none; }
+/* (a small glossy ball, the same make as the balls of the levers) */
+.fs-side { --hc: #ff9a3d; }
+.fs-side::after { content: ""; position: absolute; top: 50%; width: 11px; height: 11px; margin-top: -5.5px; border-radius: 50%; border: 1px solid rgba(255,255,255,.9); background: var(--hc);
+  background-image: radial-gradient(circle at 31% 27%, rgba(255,255,255,.98) 0 8%, transparent 30%), radial-gradient(circle at 34% 32%, color-mix(in srgb, var(--hc) 68%, white) 0 18%, var(--hc) 52%, rgba(7,10,18,.92) 100%);
+  box-shadow: 0 3px 7px rgba(5,8,18,.55), 0 0 8px color-mix(in srgb, var(--hc) 70%, transparent), inset -1px -2px 3px rgba(0,0,0,.38), inset 1px 1px 2px rgba(255,255,255,.62); transition: transform .14s ease; }
+.fs-side.l::after { left: 2.5px; } .fs-side.r::after { right: 2.5px; }
+.fs-side:active::after { transform: scale(1.3); }
+/* only the right side: on the left of the plate stands another control (the blue 3D bar) */
+.fs-sel.act .fs-side.l { display: none; }
 /* while a margin is held, both margins are shaded over the whole frame; the held one is brighter */
 .fs-mz { position: absolute; z-index: 0; top: 0; bottom: 0; width: 0; opacity: 0; transition: opacity .12s; pointer-events: none; background: repeating-linear-gradient(135deg, rgba(8,10,18,.5) 0 6px, rgba(8,10,18,.34) 6px 12px); }
 .fs-mz.l { left: 0; border-right: 1.5px solid rgba(255,255,255,.55); } .fs-mz.r { right: 0; border-left: 1.5px solid rgba(255,255,255,.55); }
