@@ -133,7 +133,7 @@ const HTML = `
     <button type="button" data-fs="anBtn" title="Место в кадре и длина строки" aria-haspopup="true">${svg("grid")}</button>
     <button type="button" data-fs="bgBtn" title="Фото на фон">${svg("photo")}</button>
     <button type="button" class="fs-fmtbtn" data-fs="fmt" title="Формат кадра">9:16</button>
-    <button type="button" class="fs-sfbtn" data-fs="sfBtn" title="Спецэффекты: студия, 3D и готовые формы" aria-pressed="false">${svg("spark")}</button>
+    <button type="button" class="fs-sfbtn fs-fmtbtn" data-fs="sfBtn" title="SF, спецэффекты: студия, 3D и готовые формы" aria-label="SF, спецэффекты" aria-pressed="false">SF</button>
   </div>
   <div class="fs-laymenu hidden" data-fs="layMenu" role="menu"></div>
   <div class="fs-anmenu hidden" data-fs="anMenu" aria-label="Место в кадре и длина строки">
