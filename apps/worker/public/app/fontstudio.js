@@ -97,7 +97,7 @@ const swatches = (key) =>
 const toggle = (key, label) => `<label class="fs-tg"><span>${label}</span><input type="checkbox" data-t="${key}" class="switch" /></label>`;
 const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
 /** The round handles of the glass plate. The last four show in «SF» mode only. */
-const HANDLES = `<i class="fs-h rot" data-h="rot"></i><i class="fs-h size" data-h="size"></i>
+const HANDLES = `<i class="fs-h rot" data-h="rot"><b>&#8634;</b></i><i class="fs-h size" data-h="size"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M29.52,22.52,18,10.6,6.48,22.52a1.7,1.7,0,0,0,2.45,2.36L18,15.49l9.08,9.39a1.7,1.7,0,0,0,2.45-2.36Z"/></svg></i>
   <i class="fs-h sf scale" data-h="scale"></i><i class="fs-h sf skew" data-h="skew"></i><i class="fs-h sf turn" data-h="turn"></i><i class="fs-h sf tilt" data-h="tilt"></i>`;
 
 const HTML = `
@@ -613,7 +613,7 @@ export async function openFontStudio(opts = {}) {
       const was = -new DOMMatrix(getComputedStyle(stage).transform).m42;
       const pop = q("panel").getBoundingClientRect(), sel = selEl().getBoundingClientRect(), wrap = q("wrap").getBoundingClientRect();
       // the two mode buttons under the plate stay in sight too
-      const low = q("modes").classList.contains("up") ? sel.bottom : Math.max(sel.bottom, q("modes").getBoundingClientRect().bottom);
+      const low = Math.max(sel.bottom, q("modes").getBoundingClientRect().bottom);
       const need = low + was + 10 - pop.top;
       if (need > 0) lift = Math.max(0, Math.min(need, sel.top + was - wrap.top - 6));
     }
@@ -672,13 +672,14 @@ export async function openFontStudio(opts = {}) {
     q("modes").classList.toggle("hidden", !V.picked);
     const line = q({ main: "mainLine", tr: "trLine", title: "tiLine" }[act]), y = 1 - { main: mainB, tr: trB, title: tiB }[act] / (H * k);
     if (q("modes").parentElement !== line) line.append(q("modes"));
-    // Near the top of the frame the turning handle goes under the text; near the bottom the buttons go over it.
-    selEl().classList.toggle("flip", y < 0.3);
-    q("modes").classList.toggle("up", y > 0.84);
-    q("modes").classList.toggle("far", y < 0.3 || V.mode === "sf");
-    // The buttons step over the other layer when it lies right under (or, near the bottom, right over) the plate.
-    const up = y > 0.84, other = act === "main" ? th : mh;
-    const blocked = act !== "title" && showTr && showMain && ((act === "main" && place === (up ? "above" : "below")) || (act === "tr" && place === (up ? "below" : "above")));
+    // The handles and the two buttons never change sides (the owner's rule, as in the reference): the buttons sit
+    // under the left corner of the plate, the handles keep their corners.
+    const plate = selEl();
+    q("modes").style.left = `${plate.offsetLeft}px`;
+    plate.classList.toggle("compact", plate.offsetHeight < 32);
+    // The buttons step over the other layer when it lies right under the plate.
+    const other = act === "main" ? th : mh;
+    const blocked = act !== "title" && showTr && showMain && ((act === "main" && place === "below") || (act === "tr" && place === "above"));
     q("modes").style.setProperty("--skip", `${blocked ? other : 0}px`);
     const v = view();
     q("fontName").textContent = fontOf(v.font).label;
@@ -773,7 +774,7 @@ export async function openFontStudio(opts = {}) {
       return;
     }
     e.preventDefault();
-    stage.setPointerCapture?.(e.pointerId);
+    try { stage.setPointerCapture?.(e.pointerId); } catch { /* a pointer that is already gone */ }
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (on && ptrs.size === 1 && (on.dataset.layer !== V.layer || !V.picked)) setLayer(on.dataset.layer);
     tip("");
