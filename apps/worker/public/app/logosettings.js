@@ -3,6 +3,7 @@
 // the video is built. Opened from the main app's «Настройки» and from the logo line in each branch.
 
 import { fileCanvas, logoBody, logoPad, sendLogo } from "./logostyle.js";
+import { pushBack } from "./backstack.js";
 
 const tg = window.Telegram?.WebApp;
 
@@ -146,14 +147,14 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
   k("opacity").addEventListener("input", () => { st.opacity = Math.round(Number(k("opacity").value) * 100) / 100; changed(); });
 
   const onTgBack = () => close();
+  let releaseBack = () => {};
   function close() {
     if (current !== handle) return;
     current = null;
     clearTimeout(timer);
     sheet.remove();
     unlock();
-    tg?.BackButton?.offClick?.(onTgBack);
-    tg?.BackButton?.hide?.();
+    releaseBack();
     onClose?.();
   }
   const handle = { close };
@@ -182,7 +183,6 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
   current = handle;
   document.body.append(sheet);
   lock();
-  tg?.BackButton?.onClick?.(onTgBack);
-  tg?.BackButton?.show?.();
+  releaseBack = pushBack(onTgBack);
   render();
 }

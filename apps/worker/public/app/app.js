@@ -1,8 +1,9 @@
 // Telegram Mini App: pick a style, upload a video, start a render, follow its status.
 import { openVoiceSettings, voiceSummary } from "./voicesettings.js";
 import { mountAccordion, sumLine, syncReveals } from "./accordion.js";
-import { PALETTES, dubName, openPrefSheet, paletteName, prefSheetOpen, stockName, textOn } from "./prefsheet.js";
-import { logoSettingsOpen, logoSummary, openLogoSettings } from "./logosettings.js";
+import { PALETTES, dubName, openPrefSheet, paletteName, stockName, textOn } from "./prefsheet.js";
+import { goPage, setPageBack } from "./backstack.js";
+import { logoSummary, openLogoSettings } from "./logosettings.js";
 import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "./subsettings.js";
 import { patchKept, recall, remember, same } from "./quick.js";
 import { bindSaveButtons, canShareVideo, saveJobFile, saveToGallery, sendJobToChat } from "./save.js";
@@ -636,7 +637,8 @@ function fmtBytes(b) {
 const joinInfo = (...xs) => xs.filter(Boolean).join(" · ");
 
 // ---------- views: Главная, Проекты, Медиатека, a project, the video form ----------
-const TABS = ["vHome", "vProjects", "vLibrary"];
+// «Настройки» (vLibrary) не вкладка: открываются шестерёнкой, и «Назад» возвращает туда, откуда пришли.
+const TABS = ["vHome", "vProjects"];
 const nav = { view: "vHome", tab: "vHome", stack: [] };
 
 function showView(id, { push = true } = {}) {
@@ -652,13 +654,14 @@ function showView(id, { push = true } = {}) {
 }
 
 function syncBack() {
+  // На главной и других вкладках снизу шага назад нет: Telegram показывает «Закрыть».
   const show = !$("texts").classList.contains("hidden") || !TABS.includes(nav.view);
-  if (show) tg?.BackButton?.show(); else tg?.BackButton?.hide();
+  setPageBack(show ? onBack : null);
 }
 
-/** Telegram's "back" arrow and the "← Назад" buttons: the text editor first, then the previous screen. */
+/** Telegram's "back" arrow and the "← Назад" buttons: the text editor first, then the previous screen.
+ *  Open panels (settings, logo, voice, style editor, viewer) close first by themselves (backstack.js). */
 function onBack() {
-  if (logoSettingsOpen() || prefSheetOpen()) return; // these sheets close themselves
   if (!$("texts").classList.contains("hidden")) return backFromTexts();
   if (TABS.includes(nav.view)) return;
   showView(nav.stack.pop() || nav.tab, { push: false });
@@ -679,7 +682,7 @@ function bindViews() {
   $("allProjects").onclick = () => showView("vProjects");
   for (const t of document.querySelectorAll(".tile")) t.onclick = () => openTile(t.dataset.go);
   bindHome();
-  tg?.BackButton?.onClick(onBack);
+  syncBack();
 }
 
 function openTile(go) {
@@ -688,8 +691,8 @@ function openTile(go) {
     if (state.reuse) { clearFile(); applyPrefs(); }
     return openCreate();
   }
-  if (go === "text" && state.textReels) return void (location.href = "/app/text/");
-  if (go === "quran" && state.quran) return void (location.href = "/app/quran/");
+  if (go === "text" && state.textReels) return void (goPage("/app/text/"));
+  if (go === "quran" && state.quran) return void (goPage("/app/quran/"));
   toast("Этот сценарий скоро появится. Мы сообщим в боте.");
 }
 
@@ -774,7 +777,7 @@ function onLogoTap() {
   logoTaps = 0;
   if (!state.isAdmin) return;
   tg?.HapticFeedback?.notificationOccurred?.("success");
-  location.href = "/admin/";
+  goPage("/admin/");
 }
 
 /** Плитка ловит свет под пальцем или мышью, чуть наклоняется и пружинит обратно. */
@@ -992,11 +995,11 @@ function renderProject() {
   const job = (v) => ({ id: v.jobId, project_id: p.id, title: name, source_ok: p.sourceOk ? 1 : 0 });
   if (p.kind === "quran") {
     // The project opens on the Quran page with its choice and traces; building there adds a version to it.
-    acts.append(btn("✏️ Открыть и изменить", "primary", () => { location.href = `/app/quran/?project=${encodeURIComponent(p.id)}`; }));
-    acts.append(btn("📖 Новый проект из Корана", "secondary", () => { location.href = "/app/quran/"; }));
+    acts.append(btn("✏️ Открыть и изменить", "primary", () => { goPage(`/app/quran/?project=${encodeURIComponent(p.id)}`); }));
+    acts.append(btn("📖 Новый проект из Корана", "secondary", () => { goPage("/app/quran/"); }));
   } else if (p.kind === "text") {
     // The page opens the saved draft, or else the newest version's settings.
-    const open = () => { location.href = `/app/text/?project=${encodeURIComponent(p.id)}`; };
+    const open = () => { goPage(`/app/text/?project=${encodeURIComponent(p.id)}`); };
     if (p.hasDraft) acts.append(btn(last ? "✏️ Продолжить черновик и собрать" : "✏️ Продолжить черновик", "primary", open));
     else if (last) acts.append(btn("🎛 Изменить и собрать заново", "primary", open));
   } else {

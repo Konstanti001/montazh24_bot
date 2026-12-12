@@ -89,7 +89,7 @@ function userName(u) { return u.firstName || (u.username ? "@" + u.username : "I
 
 // ---------- выход в приложение ----------
 const APP_URL = "/app/";
-function exitAdmin() { tg?.BackButton?.hide?.(); location.href = APP_URL; }
+function exitAdmin() { tg?.BackButton?.hide?.(); location.replace(APP_URL); } // без следа в истории: на главной будет «Закрыть»
 /** Системная кнопка «Назад» Telegram: из карточки человека к списку, иначе в приложение. */
 function onTgBack() { if (state.tab === "user") show("users"); else exitAdmin(); }
 
