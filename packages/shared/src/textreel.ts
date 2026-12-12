@@ -526,7 +526,7 @@ export async function ttsPiece(
       }),
       signal: anySignal(o.signal, GEMINI_FIRST_TRY_MS),
     });
-    if (!res.ok) throw new Error(`Gemini TTS ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) throw new Error(`Gemini TTS ${res.status}: ${(await res.text()).slice(0, 800)}`);
     const data = findAudioData(await res.json());
     if (!data) throw new Error("Gemini TTS: no audio in reply");
     return { audio: b64(data), format: "wav" };
@@ -543,7 +543,7 @@ export async function ttsPiece(
     }),
     signal: o.signal,
   });
-  if (!res.ok) throw new Error(`Gemini TTS ${res.status}: ${(await res.text()).slice(0, 200)} (до этого: ${errText(first)})`);
+  if (!res.ok) throw new Error(`Gemini TTS ${res.status}: ${(await res.text()).slice(0, 800)} (до этого: ${errText(first)})`);
   const found = findAudio(await res.json());
   if (!found) throw new Error(`Gemini TTS: no audio in reply (до этого: ${errText(first)})`);
   const bytes = b64(found.data);
@@ -600,6 +600,12 @@ export function ttsErrorText(provider: string, e: unknown): string {
   const err = e as { name?: string; message?: string } | undefined;
   if (err?.name === "TimeoutError" || err?.name === "AbortError" || /aborted due to timeout/i.test(String(err?.message)))
     return `Голос ${name} не ответил вовремя. Попробуйте ещё раз или выберите голос другого сервиса`;
+  // 429 / RESOURCE_EXHAUSTED: the service's limit (the free Gemini tier allows only a few voicings a minute and a day).
+  const msg = String(err?.message ?? e);
+  if (/\b429\b|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(msg)) {
+    if (/per.?day|daily|PerDay/i.test(msg)) return `Закончился дневной лимит ${name}. Попробуйте завтра или выберите голос другого сервиса`;
+    return `Лимит ${name}: слишком много озвучек подряд. Подождите минуту и попробуйте снова. Уже прослушанные образцы играют без лимита`;
+  }
   return String(err?.message ?? e).slice(0, 400);
 }
 

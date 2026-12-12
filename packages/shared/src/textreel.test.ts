@@ -99,6 +99,8 @@ test("a timeout is explained in Russian with the service name", () => {
   const e = new DOMException("The operation was aborted due to timeout", "TimeoutError");
   assert.match(ttsErrorText("gemini", e), /Gemini не ответил вовремя/);
   assert.equal(ttsErrorText("openai", new Error("OpenAI TTS 401: bad key")), "OpenAI TTS 401: bad key");
+  assert.match(ttsErrorText("gemini", new Error('Gemini TTS 429: {"status":"RESOURCE_EXHAUSTED","quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}')), /Лимит Gemini: .*Подождите минуту/);
+  assert.match(ttsErrorText("gemini", new Error('Gemini TTS 429: {"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}')), /дневной лимит Gemini/);
 });
 
 test("saved voice settings always fit a text reel; broken ones fall back to the defaults", () => {
