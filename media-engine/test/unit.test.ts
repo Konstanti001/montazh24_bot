@@ -434,3 +434,18 @@ test("logo: its corner, or the place set by hand in the style editor", () => {
   assert.equal(logoPos(logo({ widthPx: 200, shadow: true, corner: "bottomRight" })), "x=W-w-24:y=H-h-136");
   assert.equal(logoPos(logo({ widthPx: 400, shadow: true, corner: "topLeft" })), "x=0:y=72");
 });
+
+test("ass: side margins and alignment of each layer (lineW, align)", () => {
+  const words = [{ w: "раз", start: 0, end: 0.4 }];
+  // the room is 40% of 1080 = 432 px around 0.6 (648): margins 432 and 216; the lines stand at its left side
+  const ass = buildAss(words, parseBrandbook({ subtitles: { positionX: 0.6, lineW: 0.4, align: "left", translation: { place: "free", positionX: 0.5, lineW: 1, align: "right" }, title: { lineW: 0.5 } } }),
+    { to: "en", lines: [{ start: 0, end: 1, text: "one" }] });
+  assert.match(ass, /^Style: Sub,.*,1,432,216,\d+,-1$/m);
+  assert.match(ass, /^Style: Tr,.*,3,0,0,\d+,-1$/m);
+  assert.match(ass, /^Style: Title,.*,2,270,270,\d+,-1$/m);
+  // near a side of the frame the room cannot go out of it: it gets narrower around the same middle
+  assert.match(buildAss(words, parseBrandbook({ subtitles: { positionX: 0.2, lineW: 0.8 } })), /^Style: Sub,.*,2,0,648,\d+,-1$/m);
+  // styles saved before keep the old rule: 80 px from the nearer side
+  assert.match(buildAss(words, parseBrandbook({})), /^Style: Sub,.*,2,80,80,\d+,-1$/m);
+  assert.throws(() => parseBrandbook({ subtitles: { lineW: 0.05 } }));
+});

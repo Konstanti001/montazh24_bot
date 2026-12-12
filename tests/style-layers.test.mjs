@@ -3,9 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   TF_KEYS, TF_NEUTRAL, TF_RANGE, TRANSFORM_PRESETS, OUTLINE_PRESETS,
-  applyLookToLayer, dragHandle, hasTransform, presetAnim, skewAxis, snapAngle, transformIdOf, transformOf,
+  applyLookToLayer, dragHandle, hasTransform, lineBox, presetAnim, skewAxis, snapAngle, transformIdOf, transformOf,
 } from "../apps/worker/public/app/stylelayers.js";
-import { TextStyleSchema, TextFxSchema, lookStyle } from "../packages/shared/src/index.ts";
+import { TextStyleSchema, TextFxSchema, lookStyle, lineBox as sharedBox } from "../packages/shared/src/index.ts";
 
 const base = () => TextStyleSchema.parse({});
 
@@ -121,4 +121,15 @@ test("a ready look on the title changes only the title and keeps its size and pl
   assert.deepEqual([out.font, out.styleId], ["Oswald SemiBold", "poster"], "the main layer is not touched");
   assert.deepEqual(out.translation, mine.translation);
   assert.ok(TextStyleSchema.safeParse(out).success);
+});
+
+test("the room of the lines: the editor and the video count the side margins the same way", () => {
+  for (const W of [1080, 1920]) for (const x of [0.1, 0.2, 0.35, 0.5, 0.74, 0.9]) for (const lw of [undefined, 0.2, 0.45, 0.852, 1]) {
+    const e = lineBox(x, lw, W), v = sharedBox(x, lw, W);
+    assert.equal(e.left, v.ml, `${W} ${x} ${lw}`);
+    assert.equal(W - e.left - e.width, v.mr, `${W} ${x} ${lw}`);
+  }
+  // the old rule: 80 px from the nearer side
+  assert.deepEqual([lineBox(0.5, undefined, 1080).left, lineBox(0.5, undefined, 1080).width], [80, 920]);
+  assert.ok(TextStyleSchema.safeParse({ align: "left", lineW: 0.4, translation: { align: "right", lineW: 1 }, title: { align: "center" } }).success);
 });

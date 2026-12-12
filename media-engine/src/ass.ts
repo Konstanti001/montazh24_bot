@@ -1,4 +1,4 @@
-import { animMsOf, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, frameSize, PERSPECTIVE_PX, titleLook, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, frameSize, PERSPECTIVE_PX, titleLook, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -202,9 +202,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const { w: W, h: H } = frameSize(b);
   let marginV = Math.round((1 - s.positionY) * H);
   // Across the frame: the text is centred between the side margins, so uneven margins move its middle.
-  const cx = Math.round(s.positionX * W);
-  const half = Math.max(160, Math.min(cx, W - cx) - 80);
-  const ml = Math.max(0, cx - half), mr = Math.max(0, W - cx - half);
+  const { cx, ml, mr } = lineBox(s.positionX, s.lineW, W);
   const active = assColor(s.activeWordColor);
   let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: cameraFx(s.fx) };
   const t = s.translation;
@@ -225,8 +223,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const tt = titleLook(s.title, { ...head_, ...headRaw });
   const title: Layer = { font: tt.font, sizePx: tt.sizePx, color: tt.color, outlineColor: tt.outlineColor, outlinePx: tt.outlinePx, shadow: s.title.shadow ?? s.shadow, fx: cameraFx(tt.fx) };
   const titleMv = Math.round((1 - s.title.positionY) * H);
-  const titleCx = Math.round(s.title.positionX * W);
-  const titleHalf = Math.max(160, Math.min(titleCx, W - titleCx) - 80);
+  const { cx: titleCx, ml: titleMl, mr: titleMr } = lineBox(s.title.positionX, s.title.lineW, W);
   const titleOrg = { x: titleCx, y: H - titleMv - title.sizePx * 0.5 };
   const titleText = (text: string) => (tt.uppercase ? text.toUpperCase() : text).split(/\s+/);
   // The surah and ayah name at the top: small, straight.
@@ -240,8 +237,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   // away, so the two never overlap. Rough width: half the font size per letter, vowel marks not counted.
   const avail = Math.max(200, W - ml - mr - 40);
   // A free translation has its own middle across the frame, so its own room for a line.
-  const ownCx = Math.round(t.positionX * W);
-  const ownAvail = Math.max(200, 2 * Math.max(160, Math.min(ownCx, W - ownCx) - 80) - 40);
+  const ownBox = lineBox(t.positionX, t.lineW, W);
+  const ownAvail = Math.max(200, 2 * ownBox.half - 40);
   const trAvail = () => (place === "free" ? ownAvail : avail);
   // Long text is measured closer to the real width (measured on Ayat al-Kursi: Arabic letters are narrow), with a small reserve.
   const per = (text: string) => (!opts.fit ? 0.5 : /[\u0600-\u06FF]/.test(text) ? 0.34 : 0.44);
@@ -285,9 +282,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const subMarginV = translation && place === "below" ? marginV + trH : marginV;
   const trMarginV = place === "below" ? marginV : place === "above" ? marginV + (mainOn ? mainH : 0) : Math.round((1 - (place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place])) * H);
   // A free translation is a layer of its own: its middle across the frame is its own too.
-  const trCx = place === "free" ? Math.round(t.positionX * W) : cx;
-  const trHalf = Math.max(160, Math.min(trCx, W - trCx) - 80);
-  const trMl = place === "free" ? Math.max(0, trCx - trHalf) : ml, trMr = place === "free" ? Math.max(0, W - trCx - trHalf) : mr;
+  const trCx = place === "free" ? ownBox.cx : cx;
+  const trMl = place === "free" ? ownBox.ml : ml, trMr = place === "free" ? ownBox.mr : mr;
 
   const head = [
     "[Script Info]",
@@ -301,9 +297,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     // Encoding -1 = libass picks the text direction itself. With a fixed encoding, a colour tag on the
     // active word splits an Arabic line into runs that libass lays out in the wrong order.
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    styleLine("Sub", main, 2, subMarginV, active, ml, mr),
-    styleLine("Tr", tr, 2, trMarginV, active, trMl, trMr),
-    styleLine("Title", title, 2, titleMv, active, Math.max(0, titleCx - titleHalf), Math.max(0, W - titleCx - titleHalf)),
+    styleLine("Sub", main, assAlign(s.align), subMarginV, active, ml, mr),
+    styleLine("Tr", tr, assAlign(t.align), trMarginV, active, trMl, trMr),
+    styleLine("Title", title, assAlign(s.title.align), titleMv, active, titleMl, titleMr),
     styleLine("Label", label, 8, Math.round(H * 0.05), active),
     "",
     "[Events]",

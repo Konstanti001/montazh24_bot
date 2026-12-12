@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MotionSettingsSchema } from "./motion.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
-import { AnimTimes, FONT_IDS, FontIdSchema, NEUTRAL_FX, TEXT_ANIMS, TextFxSchema, TitleStyleSchema, TranslationStyleSchema } from "./fonts.ts";
+import { AnimTimes, LineBox, FONT_IDS, FontIdSchema, NEUTRAL_FX, TEXT_ANIMS, TextFxSchema, TitleStyleSchema, TranslationStyleSchema } from "./fonts.ts";
 
 /**
  * Brandbook = the editing style of a video, as strict JSON.
@@ -69,6 +69,7 @@ export const SubtitlesSchema = z.object({
   /** How each new group of words appears. */
   anim: z.enum(TEXT_ANIMS).default("none"),
   ...AnimTimes,
+  ...LineBox,
   /** Shadow offset, glow, plate, slant, rotation, 3D, letter spacing and width. */
   fx: TextFxSchema.default(NEUTRAL_FX),
   /** Look of the translation line. */
