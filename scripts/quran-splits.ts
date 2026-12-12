@@ -5,20 +5,23 @@
 //   node scripts/quran-splits.ts --show 2   — показать суру по частям (проверенные и черновик для остальных)
 // Сети нужен прокси: NODE_USE_ENV_PROXY=1 в облачной сессии.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { arabicWords, ayahTextSum, splitAyah, stripBasmala } from "../packages/shared/src/quran.ts";
+import { arabicWords, ayahTextSum, checkedSplit, splitAyah, stripBasmala } from "../packages/shared/src/quran.ts";
 
 const dir = new URL("../data/quran-splits/", import.meta.url);
 const norm = (s: string) => s.trim().split(/\s+/).join(" ");
-type Line = { key: string; ar: number[]; tr: number[]; note: string };
+/** `kinds[k]`: between phrase k and k+1 — "|" the sentence ends there, "+" a phrase inside the sentence. */
+type Line = { key: string; ar: number[]; tr: number[]; kinds: string; note: string };
 
 export function parseSplits(text: string): Line[] {
   return text.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => {
     const [body, ...note] = l.split("#");
-    const m = /^(\d+:\d+)\s+([\d+]+)\s+([\d+]+)$/.exec(body!.trim());
+    const m = /^(\d+:\d+)\s+([\d+|]+)\s+([\d+|]+)$/.exec(body!.trim());
     if (!m) throw new Error(`плохая строка: ${l}`);
-    const nums = (s: string) => s.split("+").map(Number);
-    const r = { key: m[1]!, ar: nums(m[2]!), tr: nums(m[3]!), note: note.join("#").trim() };
+    const nums = (s: string) => s.split(/[+|]/).map(Number);
+    const kinds = (s: string) => s.replace(/\d/g, "");
+    const r = { key: m[1]!, ar: nums(m[2]!), tr: nums(m[3]!), kinds: kinds(m[2]!), note: note.join("#").trim() };
     if (r.ar.length !== r.tr.length || [...r.ar, ...r.tr].some((n) => !(n > 0))) throw new Error(`${r.key}: части не совпадают`);
+    if (kinds(m[3]!) !== r.kinds) throw new Error(`${r.key}: «|» и «+» в арабском и переводе стоят по-разному`);
     return r;
   });
 }
@@ -44,8 +47,8 @@ if (import.meta.main) {
     const lines = new Map(read(surah).map((l) => [l.key, l]));
     for (const a of await surahText(surah)) {
       const l = lines.get(a.key);
-      const p = l ? splitAyah(a.ar, a.tr, undefined, a.key) : splitAyah(a.ar, a.tr);
-      const counts = `${p.ar.map((x) => arabicWords(x).length).join("+")}  ${p.tr.map((x) => x.split(" ").length).join("+")}`;
+      const p = l ? checkedSplit(a.key, a.ar, a.tr, "phrases")! : splitAyah(a.ar, a.tr);
+      const counts = l ? `${l.ar.join("+")}  ${l.tr.join("+")}  ${l.kinds}` : `${p.ar.map((x) => arabicWords(x).length).join("+")}  ${p.tr.map((x) => x.split(" ").length).join("+")}`;
       console.log(`=== ${a.key}  ${counts}  ${l ? "проверено" : "черновик"}${l?.note ? `  # ${l.note}` : ""}`);
       p.ar.forEach((x, i) => console.log(`${i + 1}. ${x}\n   ${p.tr[i]}`));
     }
@@ -61,12 +64,15 @@ if (import.meta.main) {
         const sum = (xs: number[]) => xs.reduce((x, y) => x + y, 0);
         if (sum(l.ar) !== aw) throw new Error(`${l.key}: в арабском ${aw} слов, а в строке ${sum(l.ar)}`);
         if (sum(l.tr) !== rw) throw new Error(`${l.key}: в переводе ${rw} слов, а в строке ${sum(l.tr)}`);
-        out.push(`  "${l.key}": ${JSON.stringify([ayahTextSum(a.ar, a.tr), l.ar, l.tr])},`);
+        out.push(`  "${l.key}": ${JSON.stringify([ayahTextSum(a.ar, a.tr), l.ar, l.tr, l.kinds])},`);
       }
     }
     writeFileSync(new URL("../packages/shared/src/quran-checked.ts", import.meta.url), `// Создано scripts/quran-splits.ts из data/quran-splits/*.txt, руками не править.
-/** Разбивка аятов, проверенная вручную: «сура:аят» → [отпечаток текста, слов в частях арабского, слов в частях перевода]. */
-export const CHECKED_SPLITS: Record<string, [string, number[], number[]]> = {
+/**
+ * Разбивка аятов, проверенная вручную: «сура:аят» → [отпечаток текста, слов во фразах арабского, слов во фразах
+ * перевода, между фразами: «|» конец предложения, «+» фраза внутри предложения].
+ */
+export const CHECKED_SPLITS: Record<string, [string, number[], number[], string]> = {
 ${out.join("\n")}
 };
 `);

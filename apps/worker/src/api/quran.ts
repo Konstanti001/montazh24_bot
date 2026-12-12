@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
-  EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, splitAyah,
+  EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah,
   SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
@@ -224,7 +224,8 @@ quran.post("/ayahs", async (c) => {
   if (b.peek !== true) await countAyahs(c.env, rangeKeys(ch.ranges), "opened");
   // «Частями»: the same parts as in the reel, so the page can show how each ayah and its translation are cut.
   // Always sent (Mi 2026-12-11): «Разбить на предложения» then splits the open text at once, with no new request.
-  const out = ayahs.map((a) => ({ ...a, parts: splitAyah(a.ar, a.tr, undefined, a.key) }));
+  // Both ways of cutting are sent: «в одну строку» (`parts`) and «по предложениям» (`sents`), so the page switches at once.
+  const out = ayahs.map((a) => ({ ...a, parts: splitAyah(a.ar, a.tr, undefined, a.key, "lines"), sents: splitAyah(a.ar, a.tr, SENTENCE_WORDS, a.key, "sentences") }));
   return c.json({ ayahs: out, estSec: Math.round(quranEstimateSec(ayahs, readOf(b.read))) });
 });
 
@@ -552,7 +553,7 @@ quran.post("/render", async (c) => {
         // In the Quran each clip keeps its own length by default: nothing to slow down or speed up.
         fit: v.fit ?? "ayah",
       },
-      quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" ? "parts" : "ayah", read,
+      quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" || body.show === "lines" ? body.show : "ayah", read,
         trWhen: body.trWhen === "end" || body.trWhen === "part" ? body.trWhen : "ayah",
         subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true, num: body.subtitles?.num === true,
         heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80), ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },

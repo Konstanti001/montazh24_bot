@@ -24,8 +24,9 @@ test("переводчика не выбирают: список скрыт, с�
   assert.match(js, /fillSelect\("translation", [^\n]*"ru\.kuliev"\)/);
 });
 
-test("аят по умолчанию целиком; галочка «Разбить на предложения», значение хранит скрытый список", () => {
-  assert.match(step, /<input id="splitOn" type="checkbox" \/>[\s\S]*Разбить на предложения/);
+test("аят по умолчанию целиком; плашка «целиком / по предложениям / в одну строку», значение хранит скрытый список", () => {
+  assert.match(step, /Показывать аят<\/span><button type="button" id="splitWhen" class="tx-flip" data-v="ayah"><span>целиком<\/span>/);
+  assert.match(step, /<option value="parts">По предложениям<\/option><option value="lines">В одну строку<\/option>/);
   assert.match(step, /<select id="show" class="hidden"/);
   assert.equal(step.includes('id="showSeg"'), false);
 });
@@ -42,11 +43,11 @@ test("«Стиль текста» стоит в самом низу шага, у
   for (const id of ["trListen", "readVoiceLink", "readOn", "subsOn", "trOn"]) assert.ok(step.indexOf(`id="${id}"`) < look, id);
   assert.match(step, /<b>Аят на арабском<\/b><\/span>/);
   assert.equal(step.includes("heardNote"), false, "без подписи про прослушанных чтецов");
-  assert.ok(step.indexOf('id="ayahs"') < step.indexOf('id="splitOn"'), "«Разбить на предложения» под текстом аятов");
+  assert.ok(step.indexOf('id="ayahs"') < step.indexOf('id="splitWhen"'), "«Показывать аят» под текстом аятов");
 });
 
 test("код не обращается к элементам, которых нет в разметке шага", () => {
-  for (const id of ["readSeg", "screenPart3", "readVoiceName", "trListenT", "showSeg", "splitOn", "trText", "labelOn", "readOn", "screenPart", "screenPart2"]) {
+  for (const id of ["readSeg", "screenPart3", "readVoiceName", "trListenT", "showSeg", "splitWhen", "numOn", "trText", "labelOn", "readOn", "screenPart", "screenPart2"]) {
     if (js.includes(`$("${id}")`)) assert.ok(ids.has(id), id);
   }
   assert.equal(js.includes('$("readSeg")'), false);

@@ -166,8 +166,11 @@ export const QuranPartSchema = z.object({
   reciter: z.enum(Object.keys(QURAN_RECITERS) as [QuranReciter, ...QuranReciter[]]),
   translation: z.enum(Object.keys(QURAN_TRANSLATIONS) as [QuranTranslation, ...QuranTranslation[]]).default("ru.kuliev"),
   basmala: z.boolean().default(false),
-  /** How the ayah is shown: whole (wrapped onto lines, never split in time) or in parts of up to 7 words. */
-  show: z.enum(["ayah", "parts"]).default("ayah"),
+  /**
+   * How the ayah is shown (Mi 2026-12-12): whole (wrapped onto lines, never split in time), «parts» = by sentences,
+   * «lines» = each piece within one line (checked phrases joined up to `LINE_WORDS`).
+   */
+  show: z.enum(["ayah", "parts", "lines"]).default("ayah"),
   /** What is heard: the reciter, the translation read by the narrator voice, or both (each ayah, then its translation). */
   read: z.enum(["ar", "tr", "both"]).default("ar"),
   /**
@@ -274,16 +277,43 @@ export function ayahTextSum(ar: string, tr: string): string {
  * is exactly the one that was checked (same fingerprint), so another translation or a changed source falls back to the
  * automatic split. Only cuts the text, never changes it.
  */
-export function checkedSplit(key: string, ar: string, tr: string): { ar: string[]; tr: string[] } | null {
+export function checkedSplit(key: string, ar: string, tr: string, mode: SplitMode | "phrases" = "lines"): { ar: string[]; tr: string[] } | null {
   const c = CHECKED_SPLITS[key];
   if (!c || c[0] !== ayahTextSum(ar, tr)) return null;
   const aw = arabicWords(ar);
   const rw = tr.trim().split(/\s+/).filter(Boolean);
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-  if (c[1].length !== c[2].length || sum(c[1]) !== aw.length || sum(c[2]) !== rw.length) return null;
-  const cut = (ws: string[], ns: number[]) => { let i = 0; return ns.map((n) => ws.slice(i, (i += n)).join(" ")); };
-  return { ar: cut(aw, c[1]), tr: cut(rw, c[2]) };
+  const kinds = c[3] ?? "|".repeat(c[1].length - 1);
+  if (c[1].length !== c[2].length || kinds.length !== c[1].length - 1 || sum(c[1]) !== aw.length || sum(c[2]) !== rw.length) return null;
+  // Phrases are joined into pieces: a new piece starts where `starts` says.
+  const n = c[1].length;
+  const starts = new Set<number>([0]);
+  if (mode === "phrases") for (let k = 1; k < n; k++) starts.add(k);
+  else if (mode === "sentences") for (let k = 1; k < n; k++) { if (kinds[k - 1] === "|") starts.add(k); }
+  else {
+    // «В одну строку»: phrases join while the Arabic stays within one line; a sentence end is a good place to stop.
+    // Letters count too: seven short words fit a line, seven long ones do not.
+    let words = 0, letters = 0, at = 0;
+    for (let k = 0; k < n; k++) {
+      const w = c[1][k]!;
+      const l = aw.slice(at, (at += w)).reduce((x, y) => x + bareArabic(y).replace(/[^\p{L}]/gu, "").length, 0);
+      if (k && (words + w > LINE_WORDS || letters + l > LINE_LETTERS || (kinds[k - 1] === "|" && words >= LINE_WORDS / 2))) { starts.add(k); words = 0; letters = 0; }
+      words += w; letters += l;
+    }
+  }
+  const group = (ns: number[]) => { const out: number[] = []; ns.forEach((x, k) => { if (starts.has(k)) out.push(x); else out[out.length - 1]! += x; }); return out; };
+  const cut = (ws: string[], ns: number[]) => { let i = 0; return ns.map((m) => ws.slice(i, (i += m)).join(" ")); };
+  return { ar: cut(aw, group(c[1])), tr: cut(rw, group(c[2])) };
 }
+
+/** How the ayah is cut on screen: «по предложениям» or «в одну строку» (Mi 2026-12-12). */
+export type SplitMode = "sentences" | "lines";
+/** Arabic words that fit one line of a reel at the usual size (Mi's sample: 4–7 words a line). */
+export const LINE_WORDS = 7;
+/** …and about this many Arabic letters (2:4 «وَمَآ أُنزِلَ مِن قَبْلِكَ وَبِٱلْءَاخِرَةِ هُمْ يُوقِنُونَ» has 29). */
+export const LINE_LETTERS = 30;
+/** Without a checked split, «по предложениям» cuts only parts longer than this. */
+export const SENTENCE_WORDS = 14;
 
 /**
  * «Частями»: the ayah split into parts at its pause signs (a part over `max` words is split evenly, a very short
@@ -291,8 +321,8 @@ export function checkedSplit(key: string, ar: string, tr: string): { ar: string[
  * of the text. Both texts are kept exactly as given: only cut, never changed. The page preview shows the same parts.
  * An ayah checked by hand (`key`, see `checkedSplit`) is cut as checked.
  */
-export function splitAyah(ar: string, tr: string, max = AYAH_CHUNK_WORDS, key?: string): { ar: string[]; tr: string[] } {
-  const checked = key ? checkedSplit(key, ar, tr) : null;
+export function splitAyah(ar: string, tr: string, max = AYAH_CHUNK_WORDS, key?: string, mode: SplitMode = "lines"): { ar: string[]; tr: string[] } {
+  const checked = key ? checkedSplit(key, ar, tr, mode) : null;
   if (checked) return checked;
   const ws = arabicWords(ar);
   if (!ws.length) return { ar: [], tr: [] };
@@ -554,6 +584,8 @@ export function quranTimeline(
     subs?: boolean; trText?: boolean;
     /** The ayah's number «۝٤» after the last part of each ayah (`key` gives the number). */
     num?: boolean;
+    /** Split ayahs (finite `maxWords`): «по предложениям» or «в одну строку» (default). */
+    mode?: SplitMode;
   } = {},
 ): { words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[] } {
   const words: Word[] = [];
@@ -563,7 +595,9 @@ export function quranTimeline(
   ayahs.forEach((a, i) => {
     const dur = Math.max(0.3, durs[i] ?? 0);
     // Whole: one line for the ayah and one for its translation. In parts: each part with its own piece of translation.
-    const split = Number.isFinite(maxWords) ? splitAyah(a.ar, a.tr, maxWords, a.key) : { ar: chunkAyah(a.ar, maxWords), tr: [a.tr.trim()] };
+    const split = Number.isFinite(maxWords)
+      ? (o.mode === "sentences" ? splitAyah(a.ar, a.tr, SENTENCE_WORDS, a.key, "sentences") : splitAyah(a.ar, a.tr, maxWords, a.key, "lines"))
+      : { ar: chunkAyah(a.ar, maxWords), tr: [a.tr.trim()] };
     const chunks = [...split.ar];
     // The number goes after the ayah's last part; a basmala put before another surah is not that surah's ayah.
     const basmalaOnly = a.key === "1:1" && ayahs.some((x) => x.key && !x.key.startsWith("1:"));

@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { AYAH_AUDIO_BITRATES, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, partBorders, quranTimeline, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { AYAH_AUDIO_BITRATES, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, partBorders, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -62,7 +62,7 @@ async function recitation(dir: string, q: QuranPart, cached: (string | null)[] =
     await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, "-af",
       `aresample=48000,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.1,areverse`,
       "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", wav], "ayah audio");
-    out.push({ path: wav, duration: (await probe(wav)).duration, pauses: q.show === "parts" ? await pausesIn(wav) : [] });
+    out.push({ path: wav, duration: (await probe(wav)).duration, pauses: q.show !== "ayah" ? await pausesIn(wav) : [] });
   }
   return out;
 }
@@ -121,8 +121,10 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
   const mid = read === "both" ? await silence(join(dir, "gap-tr.wav"), AYAH_TR_GAP_SEC) : "";
   const leadPath = await silence(join(dir, "lead.wav"), lead);
   const files = [leadPath];
-  const shown = { subs: q.subs !== false, trText: q.trText !== false, num: q.num === true };
-  const maxWords = q.show === "parts" ? AYAH_CHUNK_WORDS : Infinity;
+  const shown = { subs: q.subs !== false, trText: q.trText !== false, num: q.num === true, mode: q.show === "lines" ? "lines" as const : "sentences" as const };
+  const maxWords = q.show !== "ayah" ? AYAH_CHUNK_WORDS : Infinity;
+  // «После предложения» with the ayah shown whole still cuts the recitation, by sentences.
+  const mode = q.show === "lines" ? "lines" as const : "sentences" as const;
   let timed: Timed;
 
   if (when === "part") {
@@ -131,7 +133,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
     const units: { ayah: number; ar: string; tr: string; arPath: string; arDur: number; pauses: number[]; key?: string }[] = [];
     for (const [i, a] of ayahs.entries()) {
       const r = rec[i]!;
-      const sp = splitAyah(a.ar, a.tr, AYAH_CHUNK_WORDS, a.key);
+      const sp = mode === "lines" ? splitAyah(a.ar, a.tr, AYAH_CHUNK_WORDS, a.key, "lines") : splitAyah(a.ar, a.tr, SENTENCE_WORDS, a.key, "sentences");
       const ok = sp.ar.length > 1 && sp.tr.length === sp.ar.length && sp.tr.every((t) => t.trim());
       if (!ok) { units.push({ ayah: i, ar: a.ar, tr: a.tr.trim(), arPath: r.path, arDur: r.duration, pauses: [], key: a.key }); continue; }
       const cuts = partBorders(sp.ar, Math.max(0.2, r.duration - 0.1), r.pauses);
