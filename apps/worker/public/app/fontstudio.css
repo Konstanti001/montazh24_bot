@@ -83,42 +83,55 @@
   background: linear-gradient(145deg, rgba(56,189,248,.14), rgba(255,255,255,.05));
   box-shadow: 0 0 0 1px rgba(56,189,248,.2), 0 0 22px rgba(56,189,248,.36), 0 14px 36px rgba(2,5,12,.46), inset 0 0 26px rgba(255,255,255,.08); }
 .fs-txt { display: inline; white-space: normal; }
-/* handles: glossy balls on thin legs, each colour is one kind of change */
-.fs-h { --hc: #efbd3c; display: none; position: absolute; z-index: 2; width: 22px; height: 22px; border-radius: 50%; pointer-events: auto; touch-action: none; cursor: grab;
-  background: radial-gradient(circle at 31% 27%, #fff 0 9%, transparent 30%), radial-gradient(circle at 34% 32%, color-mix(in srgb, var(--hc) 62%, white) 0 18%, var(--hc) 55%, rgba(7,10,18,.9) 100%);
-  background-color: var(--hc); border: 1px solid rgba(255,255,255,.85);
-  box-shadow: 0 5px 11px rgba(5,8,18,.55), 0 0 11px color-mix(in srgb, var(--hc) 70%, transparent), inset -2px -3px 5px rgba(0,0,0,.35); }
-.fs-sel.act .fs-h { display: block; }
+/* Handles, as in the Style Builder reference: they never change sides, whatever the place of the text.
+   Each is a 36 px touch target; what is seen is the small circle (::before) and, in «SF», its leg (::after).
+   «Aa»: two small gold circles on the right corners (turn, size). «SF»: glossy balls, each colour one kind of change. */
+.fs-h { --hc: #efbd3c; display: none; position: absolute; z-index: 5; place-items: center; width: 36px; height: 36px; font-style: normal; pointer-events: auto; touch-action: none; cursor: grab; }
+.fs-sel.act .fs-h { display: grid; }
 .fs-sel.act .fs-h.sf { display: none; }
-.fs.sf .fs-sel.act .fs-h.sf { display: block; }
-.fs-h::after { content: ""; position: absolute; inset: -11px; }
-.fs-h::before { content: ""; position: absolute; z-index: -1; background: var(--hc); box-shadow: 0 0 7px var(--hc); opacity: .85; border-radius: 2px; }
-.fs-h.rot { width: 26px; height: 26px; top: -44px; left: calc(50% - 13px); }
-.fs-h.rot::before { left: 11px; top: 25px; width: 2px; height: 18px; }
-.fs-sel.flip .fs-h.rot { top: auto; bottom: -44px; }
-.fs-sel.flip .fs-h.rot::before { top: -18px; }
-.fs-h.size { --hc: #45d4cf; right: -13px; bottom: -13px; }
-.fs-sel.flip .fs-h.size { bottom: auto; top: -13px; }
-.fs-h.scale { --hc: #55d67a; left: -34px; top: -34px; }
-.fs-h.scale::before { left: 18px; top: 18px; width: 26px; height: 2px; transform-origin: 0 50%; transform: rotate(45deg); }
-.fs-h.skew { --hc: #ef5c9d; right: -34px; top: -34px; }
-.fs-h.skew::before { right: 18px; top: 18px; width: 26px; height: 2px; transform-origin: 100% 50%; transform: rotate(-45deg); }
-.fs-sel.flip .fs-h.scale, .fs-sel.flip .fs-h.skew { top: auto; bottom: -34px; }
-.fs-sel.flip .fs-h.scale::before { top: 2px; transform: rotate(-45deg); }
-.fs-sel.flip .fs-h.skew::before { top: 2px; transform: rotate(45deg); }
-/* the two 3D turns are glowing bars on the edges of the plate */
-.fs-h.turn, .fs-h.tilt { border: 0; border-radius: 4px; box-shadow: 0 0 12px var(--hc); }
-.fs-h.turn::before, .fs-h.tilt::before { display: none; }
-.fs-h.turn { --hc: #4d9df7; width: 6px; height: 60%; min-height: 22px; left: -4px; top: 20%; background: linear-gradient(to bottom, transparent, var(--hc) 30%, var(--hc) 70%, transparent); }
-.fs-h.tilt { --hc: #9b62e8; height: 6px; width: 36%; min-width: 30px; left: 32%; bottom: -4px; background: linear-gradient(to right, transparent, var(--hc) 30%, var(--hc) 70%, transparent); }
-.fs-sel.flip .fs-h.tilt { bottom: auto; top: -4px; }
-/* «Aa» and «SF» under the plate */
-.fs-modes { position: absolute; z-index: 3; left: 50%; top: 100%; margin-top: calc(16px + var(--skip, 0px)); transform: translateX(-50%); display: flex; gap: 6px; pointer-events: auto; white-space: nowrap; line-height: 1; }
-.fs-modes.far { margin-top: calc(30px + var(--skip, 0px)); }
-.fs-modes.up { top: auto; bottom: 100%; margin: 0 0 calc(54px + var(--skip, 0px)); }
+.fs.sf .fs-sel.act .fs-h.sf { display: grid; }
+.fs-h > * { position: relative; z-index: 1; pointer-events: none; }
+.fs-h::before { content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; transform: translate(-50%, -50%); border: 1px solid rgba(255,255,255,.98); border-radius: 50%;
+  background: linear-gradient(145deg, #f7c342, #e5a017); box-shadow: 0 3px 8px rgba(112,68,0,.22), inset 0 1px 0 rgba(255,255,255,.38); transition: width .14s ease, height .14s ease, box-shadow .14s ease; }
+.fs-h:active::before { width: 18px; height: 18px; }
+.fs-h.rot b { font-size: 10px; font-weight: 400; line-height: 1; color: #fff; }
+.fs-h.size svg { width: 9px; height: 9px; fill: #fff; stroke: none; transform: rotate(135deg); }
+.fs-h.rot { right: -18px; top: -18px; }
+.fs-h.size { right: -18px; bottom: -18px; }
+/* a very low plate (one small line): the two corner circles step apart so they do not touch */
+.fs-sel.compact .fs-h.rot { top: -25px; }
+.fs-sel.compact .fs-h.size { bottom: -25px; }
+.fs.sf .fs-h::before { width: 16px; height: 16px; border-color: rgba(255,255,255,.9); background: var(--hc);
+  background-image: radial-gradient(circle at 31% 27%, rgba(255,255,255,.98) 0 8%, transparent 30%), radial-gradient(circle at 34% 32%, color-mix(in srgb, var(--hc) 68%, white) 0 18%, var(--hc) 52%, rgba(7,10,18,.92) 100%);
+  box-shadow: 0 5px 11px rgba(5,8,18,.58), 0 0 11px color-mix(in srgb, var(--hc) 76%, transparent), inset -2px -3px 5px rgba(0,0,0,.38), inset 2px 2px 4px rgba(255,255,255,.62); }
+.fs.sf .fs-h:active::before { width: 19px; height: 19px; box-shadow: 0 6px 13px rgba(5,8,18,.62), 0 0 16px var(--hc), inset -2px -3px 5px rgba(0,0,0,.38), inset 2px 2px 4px rgba(255,255,255,.68); }
+.fs.sf .fs-h::after { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 18px; height: 2px; border-radius: 2px; background: var(--hc); box-shadow: 0 0 7px var(--hc); opacity: .82;
+  transform: translate(-50%, -50%) rotate(var(--leg, 0deg)); pointer-events: none; }
+.fs.sf .fs-h.rot { width: 40px; height: 40px; left: calc(50% - 20px); right: auto; top: -46px; z-index: 9; }
+.fs.sf .fs-h.rot::before { width: 24px; height: 24px; }
+.fs.sf .fs-h.rot:active::before { width: 27px; height: 27px; }
+.fs.sf .fs-h.rot::after { left: 50%; top: 31px; width: 2px; height: 19px; background: linear-gradient(to bottom, rgba(239,189,60,.92), rgba(255,255,255,.16)); transform: translateX(-50%); }
+.fs.sf .fs-h.rot b, .fs.sf .fs-h.size svg { display: none; }
+.fs.sf .fs-h.size { --hc: #45d4cf; --leg: 45deg; z-index: 8; bottom: -18px; }
+.fs-h.scale { --hc: #55d67a; left: -42px; top: -42px; z-index: 8; }
+.fs.sf .fs-h.scale::after { width: 34px; transform-origin: left center; transform: rotate(45deg); }
+.fs-h.skew { --hc: #ef5c9d; right: -42px; top: -42px; z-index: 8; }
+.fs.sf .fs-h.skew::after { width: 34px; transform-origin: left center; transform: rotate(135deg); }
+/* the two 3D turns are glowing bars on the left and the bottom edge of the plate */
+.fs-h.turn { --hc: #4d9df7; width: 40px; height: 64px; left: -20px; top: calc(50% - 32px); z-index: 6; }
+.fs-h.tilt { --hc: #9b62e8; width: 64px; height: 40px; left: calc(50% - 32px); bottom: -20px; z-index: 6; }
+.fs.sf .fs-h.turn::before { width: 6px; height: 48px; border: 0; border-radius: 4px; background: linear-gradient(to bottom, transparent, rgba(77,157,247,.34) 14%, #4d9df7 50%, rgba(77,157,247,.34) 86%, transparent); box-shadow: 0 0 12px rgba(77,157,247,.72); }
+.fs.sf .fs-h.tilt::before { width: 48px; height: 6px; border: 0; border-radius: 4px; background: linear-gradient(to right, transparent, rgba(155,98,232,.34) 14%, #9b62e8 50%, rgba(155,98,232,.34) 86%, transparent); box-shadow: 0 0 12px rgba(155,98,232,.72); }
+.fs.sf .fs-h.turn::after, .fs.sf .fs-h.tilt::after { display: none; }
+.fs.sf .fs-h.turn:active::before { width: 8px; height: 52px; box-shadow: 0 0 18px #4d9df7; }
+.fs.sf .fs-h.tilt:active::before { width: 52px; height: 8px; box-shadow: 0 0 18px #9b62e8; }
+/* «Aa» and «SF»: always under the left corner of the plate (its left edge comes from draw()) */
+.fs-modes { position: absolute; z-index: 3; left: 0; top: 100%; margin-top: calc(12px + var(--skip, 0px)); display: flex; gap: 6px; pointer-events: auto; white-space: nowrap; line-height: 1; }
+.fs.sf .fs-modes { margin-top: calc(30px + var(--skip, 0px)); }
 .fs-modes button { height: 30px; padding: 0 12px !important; border-radius: 99px; font-size: 12.5px !important; font-weight: 800 !important; gap: 4px;
-  color: #23201a !important; background: rgba(250,246,236,.94) !important; border: 1px solid rgba(255,255,255,.6) !important; box-shadow: 0 5px 16px rgba(0,0,0,.3); }
-.fs-modes button i { font-style: normal; color: #e0683c; }
+  color: #3d285c !important; background: rgba(255,250,235,.92) !important; border: 1px solid rgba(232,179,57,.55) !important; box-shadow: 0 4px 14px rgba(61,40,92,.16);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.fs-modes button i { font-style: normal; color: #a96c0b; }
 .fs-modes [data-fs=sf] { color: #e6ecf4 !important; background: rgba(23,26,34,.92) !important; border-color: rgba(255,255,255,.2) !important; }
 .fs-modes [data-fs=sf] i { color: #55d6a6; }
 .fs-modes [data-fs=aa].on { background: linear-gradient(180deg, var(--accent-light), var(--accent)) !important; border-color: transparent !important; }
