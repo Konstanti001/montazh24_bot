@@ -1,6 +1,7 @@
 // «Настройки → Голос»: the voice, reading manner, speed, pause, voice for Arabic inserts, preview phrase and own voices.
 // Set once and saved for the user (PUT /api/text-reels/voice-prefs); every new text reel starts with it.
 // Opened from the main app's «Настройки» and from the «Текст или аудио → Reels» page («Изменить» on the voice line).
+import { pushBack } from "./backstack.js";
 
 const tg = window.Telegram?.WebApp;
 
@@ -224,6 +225,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
   }));
 
   const onTgBack = () => close();
+  let releaseBack = () => {};
   function close() {
     if (current !== handle) return;
     current = null;
@@ -231,8 +233,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
     q("[data-player]").pause();
     sheet.remove();
     document.body.classList.remove("noscroll");
-    tg?.BackButton?.offClick?.(onTgBack);
-    tg?.BackButton?.hide?.();
+    releaseBack();
     onClose?.();
   }
   const handle = { close };
@@ -277,8 +278,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
   current = handle;
   document.body.append(sheet);
   document.body.classList.add("noscroll");
-  tg?.BackButton?.onClick?.(onTgBack);
-  tg?.BackButton?.show?.();
+  releaseBack = pushBack(onTgBack);
   // Show the chosen voice right away.
   q(".vs-voice.on")?.scrollIntoView?.({ block: "nearest" });
 }

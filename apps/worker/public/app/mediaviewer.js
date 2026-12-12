@@ -4,6 +4,7 @@
 //
 // openViewer({ list: () => items, index, key: (item) => string, actions: (item, i) => [{ label, cls?, run }] })
 // `list` is read again after each action, so an action may remove the item: the viewer moves on.
+import { pushBack } from "./backstack.js";
 
 const tg = window.Telegram?.WebApp;
 let CSS_DONE = false;
@@ -44,7 +45,7 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
   document.body.style.cssText += `;position:fixed;top:${-y}px;left:0;right:0;overflow:hidden`;
   try { tg?.disableVerticalSwipes?.(); } catch { /* old Telegram */ }
   const onBack = () => close();
-  try { tg?.BackButton?.show?.(); tg?.BackButton?.onClick?.(onBack); } catch { /* old Telegram */ }
+  const releaseBack = pushBack(onBack);
   document.body.append(root);
 
   let media = null, z = { s: 1, x: 0, y: 0 };
@@ -100,7 +101,7 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
   function close() {
     root.remove();
     document.body.style.cssText = body; window.scrollTo(0, y);
-    try { tg?.BackButton?.offClick?.(onBack); tg?.BackButton?.hide?.(); } catch { /* old Telegram */ }
+    releaseBack();
     document.removeEventListener("keydown", onKey);
   }
   const onKey = (e) => { if (e.key === "Escape") close(); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); };

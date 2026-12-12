@@ -8,6 +8,7 @@
 //  · Every change is saved by itself as the last look (it goes into every new video). «Сохранить как» keeps it
 //    under a name («Коран», «YouTube»); a named style can be picked, changed and saved again, renamed or deleted.
 import { LOGO_CUTS, LOGO_FRAMES, LOGO_PLATES, LOGO_SHAPES, LOGO_TINTS, bakeLogo, fileCanvas, logoBody, logoPlace, logoSource, sendLogo } from "./logostyle.js";
+import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, esc, fillStyle, fontOf, has, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
@@ -446,16 +447,14 @@ export async function openFontStudio(opts = {}) {
   function close() {
     clearInterval(timer);
     ro?.disconnect();
-    tg?.BackButton?.offClick?.(close);
-    tg?.BackButton?.hide?.();
+    releaseBack();
     root.remove();
     root = null;
     document.body.classList.remove("noscroll");
     opts.onClose?.();
   }
   q("close").onclick = close;
-  tg?.BackButton?.show?.();
-  tg?.BackButton?.onClick?.(close);
+  const releaseBack = pushBack(close);
 
   /**
    * A change by hand. A change of the look (font, colours, effects) means the layer is no longer its ready look;

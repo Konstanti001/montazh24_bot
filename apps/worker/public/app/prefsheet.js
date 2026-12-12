@@ -1,6 +1,7 @@
 // Маленькие настройки, которые задаются один раз в «⚙ Настройки» и берутся во всех ветках:
 // «Стоки» (откуда брать кадры), «Голос перевода» (озвучка перевода видео), «Моушн-дизайн» (цвета графики).
 // Хранятся у пользователя на сервере (GET/PUT /api/ui-prefs, см. packages/shared/src/uiprefs.ts).
+import { pushBack } from "./backstack.js";
 
 const tg = window.Telegram?.WebApp;
 
@@ -103,7 +104,7 @@ export function openPrefSheet(kind, { prefs = {}, save, stockSources, toast = ()
   const close = () => {
     if (!current) return;
     current = null;
-    tg?.BackButton?.offClick?.(close);
+    releaseBack();
     sheet.remove();
     document.body.classList.remove("noscroll");
     onClose(cur);
@@ -114,6 +115,5 @@ export function openPrefSheet(kind, { prefs = {}, save, stockSources, toast = ()
   draw();
   document.body.append(sheet);
   document.body.classList.add("noscroll");
-  tg?.BackButton?.show?.();
-  tg?.BackButton?.onClick?.(close);
+  const releaseBack = pushBack(close);
 }

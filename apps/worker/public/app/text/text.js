@@ -6,9 +6,15 @@ import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, s
 import { mountAccordion, sumLine, syncReveals } from "../accordion.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { initTelegramWindow } from "../tgwindow.js";
+import { goPage, setPageBack } from "../backstack.js";
 const KEPT = "text-page";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
+// Кнопка Telegram «Назад» и «‹» в шапке ведут на главную, не оставляя следа в истории окна
+// (иначе на главной вместо крестика «Закрыть» появилась бы «Назад»).
+const goHome = () => goPage("/app/");
+setPageBack(goHome);
+for (const a of document.querySelectorAll('a[href="/app/"]')) a.addEventListener("click", (e) => { e.preventDefault(); goHome(); });
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
@@ -542,7 +548,7 @@ async function init() {
     d = kept || await fresh;
   } catch (e) {
     document.querySelector("main").innerHTML = "";
-    document.querySelector("main").append(el("p", null, e.message), Object.assign(el("a", "back", "← Назад к монтажу"), { href: "/app/" }));
+    document.querySelector("main").append(el("p", null, e.message), Object.assign(el("a", "back", "← Назад к монтажу"), { href: "/app/", onclick: (e) => { e.preventDefault(); goHome(); } }));
     return;
   }
   fresh.then((x) => remember(KEPT, x)).catch(() => {});
