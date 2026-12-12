@@ -55,15 +55,33 @@
 .fs-stage[data-fmt="9:16"] { border-radius: 30px; }
 .fs-island { display: none; position: absolute; z-index: 1; left: 50%; top: 9px; width: 24%; height: 15px; margin-left: -12%; border-radius: 99px; background: rgba(255,255,255,.82); box-shadow: 0 1px 4px rgba(0,0,0,.35); pointer-events: none; }
 .fs-stage[data-fmt="9:16"] .fs-island { display: block; }
-/* «SF» mode without a photo: the studio surface of the reference */
-.fs.sf:not(.has-bg) .fs-stage {
+/* Special effects: the photo leaves and the text stands in a studio (the owner's idea, 2026-12-12):
+   a dark stage with a lamp from above, a soft violet and gold haze and a floor grid that fades away. */
+.fs-bg { transition: opacity .28s ease; }
+.fs.sf .fs-bg { opacity: 0; }
+.fs.sf .fs-stage::after { display: none; }
+.fs.sf .fs-stage {
   background:
-    linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px) 0 0 / 26px 26px,
-    linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px) 0 0 / 26px 26px,
-    radial-gradient(circle at 20% 16%, rgba(255,255,255,.16), transparent 32%),
-    radial-gradient(circle at 78% 76%, rgba(139,104,181,.3), transparent 42%),
-    linear-gradient(135deg, #7c828d 0%, #575d68 48%, #333843 100%);
+    radial-gradient(60% 34% at 50% 0%, rgba(255,244,214,.34), transparent 70%),
+    radial-gradient(circle at 16% 22%, rgba(255,255,255,.1), transparent 30%),
+    radial-gradient(circle at 82% 70%, rgba(139,104,181,.34), transparent 44%),
+    radial-gradient(90% 26% at 50% 104%, rgba(239,189,60,.26), transparent 70%),
+    linear-gradient(160deg, #666c79 0%, #454a57 42%, #23262f 100%);
+  box-shadow: inset 0 0 0 1px rgba(239,189,60,.32), inset 0 0 60px rgba(8,9,16,.5), 0 18px 44px rgba(0,0,0,.55), 0 0 34px rgba(139,104,181,.18);
 }
+.fs-stage::before { content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity .28s ease; pointer-events: none;
+  background:
+    linear-gradient(rgba(255,255,255,.07) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(255,255,255,.07) 1px, transparent 1px) 0 0 / 28px 28px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 4%, #000 46%, rgba(0,0,0,.25) 100%); mask-image: linear-gradient(to bottom, transparent 4%, #000 46%, rgba(0,0,0,.25) 100%); }
+.fs.sf .fs-stage::before { opacity: 1; }
+.fs.sf { background: radial-gradient(120% 60% at 50% 0%, #25212f 0%, #0d0e13 62%); }
+.fs-studio { display: none; position: absolute; z-index: 3; left: 50%; top: 32px; transform: translateX(-50%); align-items: center; gap: 6px; height: 24px; padding: 0 11px; border-radius: 99px; white-space: nowrap;
+  font-size: 11px; font-weight: 800; letter-spacing: .04em; color: #f3cf74; background: rgba(15,16,22,.62); border: 1px solid rgba(239,189,60,.4);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; }
+.fs-studio i { width: 6px; height: 6px; border-radius: 50%; background: #55d6a6; box-shadow: 0 0 8px #55d6a6; }
+.fs.sf .fs-studio { display: inline-flex; }
+.fs.sf .fs-hint { display: none; }
 
 /* buttons beside the frame: photo and format */
 .fs-rail { flex: 0 0 44px; z-index: 4; padding-top: 4px; display: flex; flex-direction: column; gap: 6px; }
@@ -83,60 +101,53 @@
   background: linear-gradient(145deg, rgba(56,189,248,.14), rgba(255,255,255,.05));
   box-shadow: 0 0 0 1px rgba(56,189,248,.2), 0 0 22px rgba(56,189,248,.36), 0 14px 36px rgba(2,5,12,.46), inset 0 0 26px rgba(255,255,255,.08); }
 .fs-txt { display: inline; white-space: normal; }
-/* Handles, as in the Style Builder reference: they never change sides, whatever the place of the text.
-   Each is a 36 px touch target; what is seen is the small circle (::before) and, in «SF», its leg (::after).
-   «Aa»: two small gold circles on the right corners (turn, size). «SF»: glossy balls, each colour one kind of change. */
-.fs-h { --hc: #efbd3c; display: none; position: absolute; z-index: 5; place-items: center; width: 36px; height: 36px; font-style: normal; pointer-events: auto; touch-action: none; cursor: grab; }
+/* Levers (the owner's wish, 2026-12-12): a glossy ball on a stem drawn like a brush stroke, thick at the ball and
+   thin where it touches the plate. They never change sides, whatever the place of the text.
+   Each is a 40 px touch target around the ball (::before); the stem is ::after, turned by --leg, long --len.
+   Simple mode: two levers on the right corners (gold: turn, teal: size). Special effects: six, each colour one change. */
+.fs-h { --hc: #efbd3c; --leg: 0deg; --len: 33px; display: none; position: absolute; z-index: 5; place-items: center; width: 40px; height: 40px; font-style: normal; pointer-events: auto; touch-action: none; cursor: grab; }
 .fs-sel.act .fs-h { display: grid; }
 .fs-sel.act .fs-h.sf { display: none; }
 .fs.sf .fs-sel.act .fs-h.sf { display: grid; }
 .fs-h > * { position: relative; z-index: 1; pointer-events: none; }
-.fs-h::before { content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; transform: translate(-50%, -50%); border: 1px solid rgba(255,255,255,.98); border-radius: 50%;
-  background: linear-gradient(145deg, #f7c342, #e5a017); box-shadow: 0 3px 8px rgba(112,68,0,.22), inset 0 1px 0 rgba(255,255,255,.38); transition: width .14s ease, height .14s ease, box-shadow .14s ease; }
-.fs-h:active::before { width: 18px; height: 18px; }
-.fs-h.rot b { font-size: 10px; font-weight: 400; line-height: 1; color: #fff; }
-.fs-h.size svg { width: 9px; height: 9px; fill: #fff; stroke: none; transform: rotate(135deg); }
-.fs-h.rot { right: -18px; top: -18px; }
-.fs-h.size { right: -18px; bottom: -18px; }
-/* a very low plate (one small line): the two corner circles step apart so they do not touch */
-.fs-sel.compact .fs-h.rot { top: -25px; }
-.fs-sel.compact .fs-h.size { bottom: -25px; }
-.fs.sf .fs-h::before { width: 16px; height: 16px; border-color: rgba(255,255,255,.9); background: var(--hc);
+.fs-h::before { content: ""; position: absolute; left: 50%; top: 50%; width: 19px; height: 19px; transform: translate(-50%, -50%); border: 1px solid rgba(255,255,255,.9); border-radius: 50%;
+  background: var(--hc);
   background-image: radial-gradient(circle at 31% 27%, rgba(255,255,255,.98) 0 8%, transparent 30%), radial-gradient(circle at 34% 32%, color-mix(in srgb, var(--hc) 68%, white) 0 18%, var(--hc) 52%, rgba(7,10,18,.92) 100%);
-  box-shadow: 0 5px 11px rgba(5,8,18,.58), 0 0 11px color-mix(in srgb, var(--hc) 76%, transparent), inset -2px -3px 5px rgba(0,0,0,.38), inset 2px 2px 4px rgba(255,255,255,.62); }
-.fs.sf .fs-h:active::before { width: 19px; height: 19px; box-shadow: 0 6px 13px rgba(5,8,18,.62), 0 0 16px var(--hc), inset -2px -3px 5px rgba(0,0,0,.38), inset 2px 2px 4px rgba(255,255,255,.68); }
-.fs.sf .fs-h::after { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 18px; height: 2px; border-radius: 2px; background: var(--hc); box-shadow: 0 0 7px var(--hc); opacity: .82;
-  transform: translate(-50%, -50%) rotate(var(--leg, 0deg)); pointer-events: none; }
-.fs.sf .fs-h.rot { width: 40px; height: 40px; left: calc(50% - 20px); right: auto; top: -46px; z-index: 9; }
+  box-shadow: 0 5px 11px rgba(5,8,18,.58), 0 0 11px color-mix(in srgb, var(--hc) 76%, transparent), inset -2px -3px 5px rgba(0,0,0,.38), inset 2px 2px 4px rgba(255,255,255,.62);
+  transition: width .14s ease, height .14s ease, box-shadow .14s ease; }
+.fs-h:active::before { width: 23px; height: 23px; box-shadow: 0 6px 13px rgba(5,8,18,.62), 0 0 16px var(--hc), inset -2px -3px 5px rgba(0,0,0,.38), inset 2px 2px 4px rgba(255,255,255,.68); }
+/* the stem: one stroke of a brush (the shape is a mask, the paint is the colour of the ball) */
+.fs-h::after { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: var(--len); height: 10px; transform-origin: 0 50%; transform: translateY(-50%) rotate(var(--leg)); pointer-events: none;
+  background: linear-gradient(90deg, var(--hc), color-mix(in srgb, var(--hc) 62%, white) 70%, #fff);
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--hc) 80%, transparent)) drop-shadow(0 2px 2px rgba(5,8,18,.45));
+  -webkit-mask: var(--brush) center / 100% 100% no-repeat; mask: var(--brush) center / 100% 100% no-repeat; }
+.fs { --brush: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 12' preserveAspectRatio='none'%3E%3Cpath d='M0 6C1 2.6 6 1.2 12 1.9c9 1 18 2.6 27.6 3.9.5.1.5.6 0 .7C30 7.6 21 9.6 12 10.3 6 10.8 1 9.4 0 6Z'/%3E%3Cpath d='M14 .9c7 .5 13 1.6 19 3.1-6-.9-12-1.7-19-2.2Z' opacity='.55'/%3E%3Cpath d='M15 11.3c6-.5 11-1.6 16-2.9-5 .8-10 1.6-16 2.2Z' opacity='.5'/%3E%3C/svg%3E"); }
+.fs-h.rot b { font-size: 11px; font-weight: 700; line-height: 1; color: #fff; text-shadow: 0 1px 2px rgba(60,35,0,.7); }
+.fs-h.size svg { width: 10px; height: 10px; fill: #fff; stroke: none; transform: rotate(135deg); filter: drop-shadow(0 1px 1px rgba(0,40,40,.7)); }
+/* the levers lean a little outwards and stand over and under the corners, so a wide plate keeps them inside the frame */
+.fs-h.rot { --leg: 76deg; right: -12px; top: -52px; }
+.fs-h.size { --hc: #45d4cf; --leg: 284deg; right: -12px; bottom: -52px; z-index: 8; }
+/* special effects: the turn lever stands over the middle, the others take the corners */
+.fs.sf .fs-h::before { width: 17px; height: 17px; }
+.fs.sf .fs-h:active::before { width: 21px; height: 21px; }
+.fs.sf .fs-h.rot { --leg: 90deg; --len: 36px; left: calc(50% - 20px); right: auto; top: -56px; z-index: 9; }
 .fs.sf .fs-h.rot::before { width: 24px; height: 24px; }
 .fs.sf .fs-h.rot:active::before { width: 27px; height: 27px; }
-.fs.sf .fs-h.rot::after { left: 50%; top: 31px; width: 2px; height: 19px; background: linear-gradient(to bottom, rgba(239,189,60,.92), rgba(255,255,255,.16)); transform: translateX(-50%); }
 .fs.sf .fs-h.rot b, .fs.sf .fs-h.size svg { display: none; }
-.fs.sf .fs-h.size { --hc: #45d4cf; --leg: 45deg; z-index: 8; bottom: -18px; }
-.fs-h.scale { --hc: #55d67a; left: -42px; top: -42px; z-index: 8; }
-.fs.sf .fs-h.scale::after { width: 34px; transform-origin: left center; transform: rotate(45deg); }
-.fs-h.skew { --hc: #ef5c9d; right: -42px; top: -42px; z-index: 8; }
-.fs.sf .fs-h.skew::after { width: 34px; transform-origin: left center; transform: rotate(135deg); }
+.fs-h.scale { --hc: #55d67a; --leg: 104deg; left: -12px; top: -52px; z-index: 8; }
+.fs-h.skew { --hc: #ef5c9d; --leg: 76deg; right: -12px; top: -52px; z-index: 8; }
 /* the two 3D turns are glowing bars on the left and the bottom edge of the plate */
 .fs-h.turn { --hc: #4d9df7; width: 40px; height: 64px; left: -20px; top: calc(50% - 32px); z-index: 6; }
 .fs-h.tilt { --hc: #9b62e8; width: 64px; height: 40px; left: calc(50% - 32px); bottom: -20px; z-index: 6; }
 .fs.sf .fs-h.turn::before { width: 6px; height: 48px; border: 0; border-radius: 4px; background: linear-gradient(to bottom, transparent, rgba(77,157,247,.34) 14%, #4d9df7 50%, rgba(77,157,247,.34) 86%, transparent); box-shadow: 0 0 12px rgba(77,157,247,.72); }
 .fs.sf .fs-h.tilt::before { width: 48px; height: 6px; border: 0; border-radius: 4px; background: linear-gradient(to right, transparent, rgba(155,98,232,.34) 14%, #9b62e8 50%, rgba(155,98,232,.34) 86%, transparent); box-shadow: 0 0 12px rgba(155,98,232,.72); }
-.fs.sf .fs-h.turn::after, .fs.sf .fs-h.tilt::after { display: none; }
+.fs-h.turn::after, .fs-h.tilt::after { display: none; }
 .fs.sf .fs-h.turn:active::before { width: 8px; height: 52px; box-shadow: 0 0 18px #4d9df7; }
 .fs.sf .fs-h.tilt:active::before { width: 52px; height: 8px; box-shadow: 0 0 18px #9b62e8; }
-/* «Aa» and «SF»: always under the left corner of the plate (its left edge comes from draw()) */
-.fs-modes { position: absolute; z-index: 3; left: 0; top: 100%; margin-top: calc(12px + var(--skip, 0px)); display: flex; gap: 6px; pointer-events: auto; white-space: nowrap; line-height: 1; }
-.fs.sf .fs-modes { margin-top: calc(30px + var(--skip, 0px)); }
-.fs-modes button { height: 30px; padding: 0 12px !important; border-radius: 99px; font-size: 12.5px !important; font-weight: 800 !important; gap: 4px;
-  color: #3d285c !important; background: rgba(255,250,235,.92) !important; border: 1px solid rgba(232,179,57,.55) !important; box-shadow: 0 4px 14px rgba(61,40,92,.16);
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
-.fs-modes button i { font-style: normal; color: #a96c0b; }
-.fs-modes [data-fs=sf] { color: #e6ecf4 !important; background: rgba(23,26,34,.92) !important; border-color: rgba(255,255,255,.2) !important; }
-.fs-modes [data-fs=sf] i { color: #55d6a6; }
-.fs-modes [data-fs=aa].on { background: linear-gradient(180deg, var(--accent-light), var(--accent)) !important; border-color: transparent !important; }
-.fs-modes [data-fs=sf].on { color: #17140b !important; background: #efbd3c !important; border-color: #efbd3c !important; }
-.fs-modes [data-fs=sf].on i { color: #6c2dc7; }
+/* The old «Aa» / «SF» buttons under the plate are gone: «Текст» is in the dock, special effects in the left column. */
+.fs-modes { display: none !important; }
+.fs-rail .fs-sfbtn svg { width: 22px; height: 22px; }
+.fs-rail .fs-sfbtn.on { color: #17140b !important; background: linear-gradient(180deg, #f7cf5c, #e5a017) !important; border-color: transparent !important; box-shadow: 0 0 18px rgba(239,189,60,.5), 0 4px 14px rgba(0,0,0,.35); }
 .fs-hint { position: absolute; z-index: 3; left: 8px; right: 8px; top: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; font-size: 11.5px; font-weight: 700; color: #fff; background: rgba(0,0,0,.5); border-radius: 10px; padding: 5px 8px; pointer-events: none; transition: opacity .3s; }
 .fs-hint.gone { opacity: 0; }
 
@@ -315,10 +326,13 @@
 .fs-ochips button { flex: 0 0 auto; gap: 6px; padding: 6px 11px !important; border-radius: 99px; font-size: 12px !important; font-weight: 600 !important; background: var(--fs-raised) !important; border: 1px solid var(--line) !important; white-space: nowrap; }
 .fs-ochips button i { width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c), 0 0 0 1px rgba(255,255,255,.3); }
 .fs-ochips button.on { border-color: var(--accent) !important; color: var(--accent-light) !important; }
-.fs-tfp { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 4px; }
+/* ready shapes: one ribbon that is swiped sideways */
+.fs-tfp { display: flex; gap: 8px; margin-top: 4px; padding: 2px 0 6px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.fs-tfp::-webkit-scrollbar { display: none; }
+.fs-tfp button { flex: 0 0 84px; scroll-snap-align: start; }
 .fs-tfp button { flex-direction: column; gap: 3px; padding: 6px 2px !important; border-radius: 12px; background: var(--fs-raised) !important; border: 1.5px solid var(--line) !important; min-width: 0; }
 .fs-tfp button.on { border-color: var(--accent) !important; background: rgba(197,160,89,.1) !important; }
-.fs-tfp span { height: 34px; display: flex; align-items: center; justify-content: center; }
+.fs-tfp span { height: 44px; perspective: 120px; display: flex; align-items: center; justify-content: center; }
 .fs-tfp span b { font-size: 20px; font-weight: 900; color: var(--accent-light); display: inline-block; }
 .fs-tfp small { font-size: 10px; color: var(--hint); line-height: 1.15; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .fs-note b.c-g { color: #55d67a; } .fs-note b.c-p { color: #ef5c9d; } .fs-note b.c-b { color: #4d9df7; } .fs-note b.c-v { color: #b88cf0; } .fs-note b.c-y { color: #efbd3c; } .fs-note b.c-c { color: #45d4cf; }
