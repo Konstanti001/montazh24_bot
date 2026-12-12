@@ -10,7 +10,7 @@ import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
 import {
   countAyahs, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
-  qfCheck, qfConfigured, QuranError, quranEnabled, type TafsirPiece,
+  qfCheck, qfConfigured, qfWordsCheck, QuranError, quranEnabled, type TafsirPiece,
 } from "../lib/quran.ts";
 import { addTrace, draftProject, findProject, numberProject, parsePicked, projectNo, updateState, type PickedFrame, type ProjectRef } from "../lib/drafts.ts";
 import { photoViews, saveStockPhoto, stockLinkExpires } from "../lib/photos.ts";
@@ -491,6 +491,13 @@ quran.get("/qf-check", async (c) => {
   if (!isAdmin(c.env, c.get("user").id)) return c.json({ error: "forbidden" }, 403);
   if (!qfConfigured(c.env)) return c.json({ ok: false, detail: "Ключ не добавлен (QF_CLIENT_ID, QF_CLIENT_SECRET)" });
   return c.json(await qfCheck(c.env));
+});
+
+/** Admin: which reciters give word timings and is there a Russian word-by-word translation (answers kept in R2). */
+quran.get("/qf-words", async (c) => {
+  if (!isAdmin(c.env, c.get("user").id)) return c.json({ error: "forbidden" }, 403);
+  if (!qfConfigured(c.env)) return c.json({ ok: false, lines: ["Ключ не добавлен (QF_CLIENT_ID, QF_CLIENT_SECRET)"] });
+  return c.json(await qfWordsCheck(c.env, fetch, c.env.BUCKET));
 });
 
 /** «Собрать»: one render is charged as for a video (admins: free); the job goes to the queue. */

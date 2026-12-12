@@ -1289,6 +1289,11 @@ async function init() {
     try { const r = await api("/quran/qf-check"); $("qfResult").textContent = `${r.ok ? "✅ Ключ работает" : "❌ Не работает"}: ${r.detail}`; }
     catch (e) { $("qfResult").textContent = e.message; }
   };
+  $("qfWords").onclick = async () => {
+    $("qfWordsResult").textContent = "Проверяю, это до минуты…";
+    try { const r = await api("/quran/qf-words"); $("qfWordsResult").textContent = (r.lines ?? []).join("\n"); }
+    catch (e) { $("qfWordsResult").textContent = e.message; }
+  };
   $("setDefaultLook").onclick = async () => {
     const name = $("look").selectedOptions[0]?.textContent ?? "";
     $("defaultLookNote").textContent = "Сохраняю…";

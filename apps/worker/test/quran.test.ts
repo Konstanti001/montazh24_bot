@@ -297,6 +297,50 @@ test("проверка ключа Quran.Foundation: лишние права не
   assert.equal((await qfCheck({ QF_CLIENT_ID: "postid", QF_CLIENT_SECRET: "x \n" } as any, post)).ok, true);
 });
 
+test("Quran.Foundation: проверка чтецов с временем слов и пословного перевода, ответы в общей базе", async () => {
+  const { qfWordsCheck, qcache } = await import("../src/lib/quran.ts");
+  const env = { QF_CLIENT_ID: "w-" + Math.random(), QF_CLIENT_SECRET: "s" } as any;
+  const mem = new Map<string, string>();
+  const store = {
+    get: async (k: string) => (mem.has(k) ? { text: async () => mem.get(k)! } : null),
+    put: async (k: string, v: string) => { mem.set(k, v); },
+    head: async () => null,
+  } as any;
+  let api = 0;
+  const f = (async (u: string | URL) => {
+    const url = String(u);
+    if (url.includes("oauth2")) return Response.json({ access_token: "t", expires_in: 3600 });
+    api++;
+    if (url.includes("/verses/by_key/1:2")) {
+      const ru = url.includes("language=ru");
+      return Response.json({ verse: { words: [
+        { char_type_name: "word", text_uthmani: "ٱلْحَمْدُ", translation: { text: ru ? "Хвала" : "All praise", language_name: ru ? "russian" : "english" } },
+        { char_type_name: "end", text_uthmani: "٢" },
+      ] } });
+    }
+    if (url.endsWith("/resources/recitations?language=ru")) return Response.json({ recitations: [{ id: 7, reciter_name: "Alafasy" }, { id: 9, reciter_name: "Other" }] });
+    if (url.includes("/recitations/7/by_ayah/1:2")) return Response.json({ audio_files: [{ verse_key: "1:2", segments: [[0, 1, 0, 500], [1, 2, 500, 900]] }] });
+    if (url.includes("/recitations/9/by_ayah/1:2")) return new Response("no", { status: 403 });
+    if (url.endsWith("/resources/chapter_reciters?language=ru")) return Response.json({ reciters: [{ id: 3, name: "Sudais" }] });
+    if (url.includes("/chapter_recitations/3/1")) return Response.json({ audio_file: { timestamps: [{ verse_key: "1:1", segments: [[1, 0, 300]] }] } });
+    return new Response("?", { status: 404 });
+  }) as typeof fetch;
+  const r = await qfWordsCheck(env, f, store);
+  assert.equal(r.ok, true);
+  const all = r.lines.join("\n");
+  assert.match(all, /Пословный перевод \(ru\) → язык: russian/);
+  assert.match(all, /ٱلْحَمْدُ = Хвала/);
+  assert.match(all, /со временем слов: 7 Alafasy: 2/);
+  assert.match(all, /9 Other HTTP 403/);
+  assert.match(all, /3 Sudais: 1/);
+  assert.ok(mem.has(qcache.qf("/resources/recitations?language=ru")), "список чтецов сохранён в базе");
+  assert.ok(![...mem.keys()].some((k) => k.includes("recitations/9/")), "ошибка не сохраняется");
+  // Второй раз хорошие ответы берутся из базы, к API идёт только то, что не удалось.
+  const before = api;
+  await qfWordsCheck(env, f, store);
+  assert.equal(api - before, 1);
+});
+
 test("тафсир берётся с GitHub напрямую, jsDelivr только запасной", async () => {
   const asked: string[] = [];
   const ok = (async (u: string) => { asked.push(u); return Response.json({ text: " Толкование " }); }) as unknown as typeof fetch;
