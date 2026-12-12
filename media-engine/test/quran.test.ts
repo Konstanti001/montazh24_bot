@@ -185,5 +185,5 @@ test("паузы чтеца берутся из silencedetect: середина 
 test("номер аята «۝٤» рисуется своим куском шрифтом Noto Naskh (круглая рамка с цифрами внутри)", () => {
   const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: false, font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular" } });
   const ass = buildAss([{ w: "وَبِٱلْءَاخِرَةِ هُمْ يُوقِنُونَ ۝٤", start: 0, end: 2 }], b);
-  assert.match(ass, /يُوقِنُونَ(\{\\r\})? \{\\fnNoto Naskh Arabic Bold\\fs\d+\\fsp0[^}]*\}۝٤\{\\r/);
+  assert.match(ass, /يُوقِنُونَ(\{\\r\})? \{\\fnFirdaws Ayah Number Bold\\fs\d+\\fsp0[^}]*\}۝٤\{\\r/);
 });

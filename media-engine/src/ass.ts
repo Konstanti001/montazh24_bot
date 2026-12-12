@@ -203,7 +203,9 @@ function glowTags(l: Layer): string {
  * Words of a line with markup: the active word coloured (and enlarged), and a word whose letters
  * the layer's font lacks (Arabic in Montserrat, Russian in Amiri Quran) drawn with a fallback font.
  */
-const NUMBER_FONT = "Noto Naskh Arabic Bold";
+/** Noto Naskh Arabic Bold's «۝» and digits with the digits made smaller (scripts/ayah-number-font.py), so three-digit
+ * numbers sit inside the ring (Mi 2026-12-12). Same metrics as Noto, so its size is Noto's. */
+const NUMBER_FONT = "Firdaws Ayah Number Bold", NUMBER_METRICS = "Noto Naskh Arabic Bold";
 /**
  * The ayah number sign has a look of its own whatever the line has (Mi 2026-12-12: «на него не должны влиять обводка,
  * цвет шрифта, свечение … своя обводочка, видна и на белом, и на чёрном»): paper colour with a thin dark edge, sharp,
@@ -211,8 +213,9 @@ const NUMBER_FONT = "Noto Naskh Arabic Bold";
  */
 const AYAH_MARK_PAPER = "#F1E4C3", AYAH_MARK_INK = "#2A1F14";
 /** Tags of the ayah number sign's own look; also in the glow copy, so the sign never glows. */
-function markLook(l: Layer): string {
-  return `\\c${assColor(AYAH_MARK_PAPER)}&\\3c${assColor(AYAH_MARK_INK)}&\\1a&H00&\\3a&H00&\\bord${r1(Math.max(1.2, l.sizePx * 0.014))}\\shad0\\blur0\\be0`;
+function markLook(fs: number, even: number): string {
+  // The dark edge: 2.2% of the sign's size outside the paper (the editor's SVG stroke 52 of 1327 units, half outside).
+  return `\\c${assColor(AYAH_MARK_PAPER)}&\\3c${assColor(AYAH_MARK_INK)}&\\1a&H00&\\3a&H00&\\bord${r1(Math.max(1.5, fs * even / 100 * 0.022))}\\shad0\\blur0\\be0`;
 }
 function markWords(words: string[], l: Layer, arabicFont: string, after: string, active?: { i: number; color: string; pop: boolean }): string {
   const own = fontInfo(l.font);
@@ -243,7 +246,8 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     // The sign stays round (Mi 2026-12-12): scaled evenly by the line's height stretch, so it stands level with the
     // stretched letters, and without the slant; the editor undoes the same on it (`wordHtml`).
     const even = Math.round(l.fx.scaleY);
-    if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${fontSize(NUMBER_FONT, l.sizePx * 0.85)}\\fsp0\\fscx${even}\\fscy${even}\\fax0${markLook(l)}`, text: num[1]!, solo: true });
+    const nfs = fontSize(NUMBER_METRICS, l.sizePx * 0.85);
+    if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${nfs}\\fsp0\\fscx${even}\\fscy${even}\\fax0${markLook(nfs, even)}`, text: num[1]!, solo: true });
   });
   return runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" ");
 }

@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/app/styles.css"></head><body>
 <script type="module">
-import { initSubStyle, openSubSettings, S } from "/app/subsettings.js";
+import { initSubStyle, openSubSettings, S } from "/app/subsettings.js?v=__V__";
 const cat = await (await fetch("/fonts.json")).json();
 window.calls = [];
 const Q = JSON.parse(new URLSearchParams(location.search).get("o") || "{}");
