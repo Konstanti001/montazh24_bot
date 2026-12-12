@@ -318,7 +318,7 @@ export async function openFontStudio(opts = {}) {
     mask: false,
   };
   /** The reel's timeline (Quran page): {data: {duration, words, phrases}, at: seconds, cur: {ar, tr, i}}. */
-  const TL = { data: null, at: 0, cur: null, playing: false, raf: 0, last: { ar: "", tr: "" } };
+  const TL = { data: null, at: 0, cur: null, playing: false, raf: 0, last: { ar: "", tr: "" }, out: { ar: false, tr: false, title: false } };
   if (!FORMATS[V.fmt]) V.fmt = "9:16";
   if (V.tab === "look") V.tab = "text"; // «Эффекты» became a part of «Текст»
   if (!TABS.some(([k]) => k === V.tab)) V.tab = "presets";
@@ -826,6 +826,31 @@ export async function openFontStudio(opts = {}) {
   }
 
   /**
+   * The plate hugs the letters with the same room above and below (Mi 2026-12-12: «сверху больше расстояние, снизу
+   * меньше, огласовки выходят и хвостики торчат»), and the text stands where libass puts it. The browser lays a line
+   * out by the font's own ascent and descent inside line-height 1.25, so a font with a tall ascent (Amiri Quran 1.8 em)
+   * sat at the very bottom of its box with the marks and tails below it. libass puts the baseline the font's Windows
+   * descent (`wd`) above the line's bottom (positionY). The letters' real top and bottom are measured on a canvas.
+   * Returns the height to stretch the text from (scaleY grows from the line's bottom, as in libass).
+   */
+  const fitCtx = document.createElement("canvas").getContext("2d");
+  function fitPlate(sel, txt, fontId) {
+    const wd = fontOf(fontId)?.wd;
+    if (wd === undefined) { sel.style.marginBottom = ""; return txt.offsetHeight; } // an old font list: as before
+    const cs = getComputedStyle(txt), E = parseFloat(cs.fontSize) || 1, L = parseFloat(cs.lineHeight) || E * 1.25;
+    fitCtx.font = `${cs.fontWeight} ${E}px ${cs.fontFamily}`;
+    const m = fitCtx.measureText(txt.textContent.trim() || "Ag");
+    const b = (L - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent; // baseline from the line's top
+    const mark = txt.querySelector(".anum"); // the ayah number sign: 1.3 em tall, .18 em under the baseline
+    const inkA = Math.max(m.actualBoundingBoxAscent, mark ? E * 1.12 : 0), inkD = Math.max(m.actualBoundingBoxDescent, mark ? E * 0.18 : 0);
+    const g = E * 0.12;
+    txt.style.marginTop = `${(inkA + g - b).toFixed(1)}px`;
+    txt.style.marginBottom = `${(inkD + g - (L - b)).toFixed(1)}px`;
+    const under = wd * E - inkD - g; // from the plate's bottom down to the line's bottom in the video
+    sel.style.marginBottom = `${under.toFixed(1)}px`;
+    return sel.offsetHeight + 2 * under;
+  }
+  /**
    * Draw the example where the render puts it. Places are parts of the frame (0…1), so the text keeps its place
    * in any format: the main line's baseline at positionY and its middle at positionX, the translation under or
    * over it, at a fixed height, or (as a layer of its own) at its own place.
@@ -851,9 +876,10 @@ export async function openFontStudio(opts = {}) {
     paint(q("txt"), q("trTxt"), hlSt, k, mt || TL.last.m || " ", tt || TL.last.t || " ", L, T, active, false);
     const ti = st.title, tiL = titleLayer(st);
     paintTitle(q("tiTxt"), st, k, titleText(), titleLang());
-    q("sel").style.transform = lineTransform(st.fx, k, q("txt").offsetHeight);
-    q("trSel").style.transform = lineTransform(t.fx, k, q("trTxt").offsetHeight);
-    q("tiSel").style.transform = lineTransform(tiL.fx, k, q("tiTxt").offsetHeight);
+    const hMain = fitPlate(q("sel"), q("txt"), st.font), hTr = fitPlate(q("trSel"), q("trTxt"), trLayer(st, T).font), hTi = fitPlate(q("tiSel"), q("tiTxt"), tiL.font);
+    q("sel").style.transform = lineTransform(st.fx, k, hMain);
+    q("trSel").style.transform = lineTransform(t.fx, k, hTr);
+    q("tiSel").style.transform = lineTransform(tiL.fx, k, hTi);
     const free = t.place === "free";
     // Each line div is the room of its layer between the side margins; the text stands in it by its alignment,
     // and turns around the middle of the room, as in the video.
@@ -896,6 +922,8 @@ export async function openFontStudio(opts = {}) {
     for (const [id, el] of [["main", "mainLine"], ["tr", "trLine"], ["title", "tiLine"]]) q(el).classList.toggle("act", V.picked && act === id);
     const line = q({ main: "mainLine", tr: "trLine", title: "tiLine" }[act]), y = 1 - { main: mainB, tr: trB, title: tiB }[act] / (H * k);
     if (q("modes").parentElement !== line) line.append(q("modes"));
+    // the block hangs 3 px under the plate itself, not under the line's bottom in the video (see fitPlate)
+    q("modes").style.marginTop = `${11 - (parseFloat(q({ main: "sel", tr: "trSel", title: "tiSel" }[act]).style.marginBottom) || 0)}px`;
     // The handles and the two buttons never change sides (the owner's rule, as in the reference): the buttons sit
     // under the left corner of the plate, the handles keep their corners.
     const plate = selEl();
@@ -1772,9 +1800,10 @@ export async function openFontStudio(opts = {}) {
       const parts = ws.slice(gs, ge + 1).map((w) => w.w);
       const from = parts.slice(0, i - gs).join(" ").split(" ").filter(Boolean).length;
       const n = parts[i - gs].split(" ").filter(Boolean).length;
-      return { ar: parts.join(" "), tr: ph?.text ?? "", i, act: [from, from + n - 1] };
+      return { ar: parts.join(" "), tr: ph?.text ?? "", i, act: [from, from + n - 1], arEnd: ws[ge].end, trEnd: ph ? ws[ph.i1]?.end : ws[ge].end };
     }
-    return { ar: ws[i]?.w ?? "", tr: ph?.text ?? "", i };
+    const arEnd = ws[i]?.end ?? d.duration;
+    return { ar: ws[i]?.w ?? "", tr: ph?.text ?? "", i, arEnd, trEnd: ph ? ws[ph.i1]?.end ?? arEnd : arEnd };
   }
   function setAt(t, { show = false } = {}) {
     const d = TL.data;
@@ -1792,10 +1821,33 @@ export async function openFontStudio(opts = {}) {
       draw();
       // while it plays, each new part comes in with the layer's own entrance, as in the reel
       if (TL.playing && was) {
-        if (TL.cur.ar && was.ar !== TL.cur.ar) playIn(flip() ? "tr" : "main");
-        if (TL.cur.tr && was.tr !== TL.cur.tr) playIn(flip() ? "main" : "tr");
+        if (TL.cur.ar && was.ar !== TL.cur.ar) { playIn(flip() ? "tr" : "main"); TL.out.ar = false; }
+        if (TL.cur.tr && was.tr !== TL.cur.tr) { playIn(flip() ? "main" : "tr"); TL.out.tr = false; }
       }
     }
+    if (TL.playing) fadeOuts();
+  }
+  /**
+   * While it plays, a part fades out at its end with the layer's own «Плавное затухание», as the reel does at the end
+   * of each group of words (Mi 2026-12-12: «плавное появление, в конце плавное затухание … и другие анимации»).
+   * The title comes in at the start of the reel and fades out at its very end.
+   */
+  function fadeOuts() {
+    const c = TL.cur, t = TL.at;
+    const outOf = (id) => (animOf(id).animOutMs || 0) / 1000;
+    for (const [k, id, end] of [["ar", flip() ? "tr" : "main", c.arEnd], ["tr", flip() ? "main" : "tr", c.trEnd]]) {
+      if (!c[k] || TL.out[k] || end == null) continue;
+      if (t >= end - outOf(id)) { TL.out[k] = true; playOut(id, false); }
+    }
+    if (!TL.out.title && t >= TL.data.duration - outOf("title")) { TL.out.title = true; playOut("title", false); }
+  }
+  /** The start of playing: whatever is on screen now comes in with its entrance, the title too when it starts at 0. */
+  function playInAll(fromStart) {
+    TL.out = { ar: false, tr: false, title: false };
+    const c = TL.cur;
+    if (c?.ar) playIn(flip() ? "tr" : "main");
+    if (c?.tr) playIn(flip() ? "main" : "tr");
+    if (fromStart) playIn("title");
   }
   // The reciter's voice under the timeline (Mi 2026-12-12): the page's answer carries a file per ayah with the moment it
   // starts in the reel (`at`) and where in the file the reading begins (`from`). One audio element follows the bar.
@@ -1828,8 +1880,9 @@ export async function openFontStudio(opts = {}) {
     q("playBtn").setAttribute("aria-label", q("playBtn").title);
     q("playBtn").classList.toggle("on", on);
     cancelAnimationFrame(TL.raf);
-    if (!on) return;
+    if (!on) { Object.keys(ANIM_EL).forEach(stopAnim); return; } // paused: the text stands in sight
     if (TL.at >= TL.data.duration - 0.05) setAt(0);
+    playInAll(TL.at < 0.05);
     let t0 = performance.now(), a0 = TL.at;
     const step = (ts) => {
       if (!root || !TL.playing) return;

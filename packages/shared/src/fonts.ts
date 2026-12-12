@@ -19,34 +19,36 @@ export interface FontInfo {
   scripts: ReadonlyArray<"cyr" | "lat" | "ar">;
   k: number;
   css: number;
+  /** The font's Windows descent in em (OS/2 usWinDescent): libass puts the baseline this far above the line's bottom. */
+  wd: number;
   /** What the font is good for, shown in the font list. */
   note: string;
 }
 
 export const FONT_CATALOG = [
-  { id: "Montserrat ExtraBold", label: "Montserrat", family: "Montserrat", weight: 800, scripts: ["cyr", "lat"], k: 1, css: 0.643, note: "Универсальный, YouTube" },
-  { id: "Montserrat Black", label: "Montserrat Black", family: "Montserrat", weight: 900, scripts: ["cyr", "lat"], k: 1, css: 0.643, note: "Самый жирный, TikTok" },
-  { id: "Manrope Bold", label: "Manrope", family: "Manrope", weight: 700, scripts: ["cyr", "lat"], k: 0.85, css: 0.736, note: "Спокойный, хорош для перевода" },
-  { id: "Rubik Bold", label: "Rubik", family: "Rubik", weight: 700, scripts: ["cyr", "lat", "ar"], k: 0.98, css: 0.657, note: "Дружелюбный, есть и арабский" },
-  { id: "Oswald SemiBold", label: "Oswald", family: "Oswald", weight: 600, scripts: ["cyr", "lat"], k: 0.94, css: 0.593, note: "Узкий, плакатный" },
-  { id: "Playfair Display Bold", label: "Playfair Display", family: "Playfair Display", weight: 700, scripts: ["cyr", "lat"], k: 0.9, css: 0.706, note: "С засечками, кино и цитаты" },
-  { id: "Unbounded ExtraBold", label: "Unbounded", family: "Unbounded", weight: 800, scripts: ["cyr", "lat"], k: 0.92, css: 0.653, note: "Широкий, модный" },
-  { id: "Russo One", label: "Russo One", family: "Russo One", weight: 400, scripts: ["cyr", "lat"], k: 1, css: 0.829, note: "Спорт, техника" },
-  { id: "Prosto One", label: "Prosto One", family: "Prosto One", weight: 400, scripts: ["cyr", "lat"], k: 0.8, css: 0.814, note: "Игровой, округлый" },
-  { id: "Comfortaa Bold", label: "Comfortaa", family: "Comfortaa", weight: 700, scripts: ["cyr", "lat"], k: 0.92, css: 0.627, note: "Мягкий, детский" },
-  { id: "Noto Sans ExtraBold", label: "Noto Sans", family: "Noto Sans", weight: 800, scripts: ["cyr", "lat"], k: 0.96, css: 0.658, note: "Простой и чёткий" },
-  { id: "DejaVu Sans", label: "DejaVu Sans", family: "DejaVu Sans", weight: 400, scripts: ["cyr", "lat"], k: 1, css: 0.82, note: "Простой системный" },
-  { id: "Bebas Neue Regular", label: "Bebas Neue", family: "Bebas Neue", weight: 400, scripts: ["lat"], k: 0.83, css: 0.771, note: "Кино-постер, только латиница" },
-  { id: "Amiri Quran Regular", label: "Amiri Quran", family: "Amiri Quran", weight: 400, scripts: ["ar", "lat"], k: 1.75, css: 0.345, note: "Аяты с огласовками, как в мусхафе" },
-  { id: "Amiri Bold", label: "Amiri", family: "Amiri", weight: 700, scripts: ["ar", "lat"], k: 1.68, css: 0.352, note: "Классический насх" },
-  { id: "Scheherazade New Bold", label: "Scheherazade New", family: "Scheherazade New", weight: 700, scripts: ["ar", "lat"], k: 1.5, css: 0.404, note: "Насх, хадисы, читается крупно" },
-  { id: "Noto Naskh Arabic Bold", label: "Noto Naskh Arabic", family: "Noto Naskh Arabic", weight: 700, scripts: ["ar", "lat"], k: 1.24, css: 0.507, note: "Нейтральный насх" },
-  { id: "Reem Kufi Bold", label: "Reem Kufi", family: "Reem Kufi", weight: 700, scripts: ["ar", "lat"], k: 0.93, css: 0.559, note: "Куфи, заголовки" },
-  { id: "Noto Kufi Arabic ExtraBold", label: "Noto Kufi Arabic", family: "Noto Kufi Arabic", weight: 800, scripts: ["ar", "lat"], k: 1.2, css: 0.461, note: "Современный куфи" },
-  { id: "Cairo ExtraBold", label: "Cairo", family: "Cairo", weight: 800, scripts: ["ar", "lat"], k: 1.1, css: 0.541, note: "TikTok по-арабски" },
-  { id: "Tajawal ExtraBold", label: "Tajawal", family: "Tajawal", weight: 800, scripts: ["ar", "lat"], k: 0.98, css: 0.667, note: "Простой, современный" },
-  { id: "Aref Ruqaa Bold", label: "Aref Ruqaa", family: "Aref Ruqaa", weight: 700, scripts: ["ar", "lat"], k: 1.27, css: 0.603, note: "Рукаа, каллиграфия" },
-  { id: "Lalezar Regular", label: "Lalezar", family: "Lalezar", weight: 400, scripts: ["ar", "lat"], k: 1.14, css: 0.65, note: "Плакатный, жирный" },
+  { id: "Montserrat ExtraBold", label: "Montserrat", family: "Montserrat", weight: 800, scripts: ["cyr", "lat"], k: 1, css: 0.643, wd: 0.453, note: "Универсальный, YouTube" },
+  { id: "Montserrat Black", label: "Montserrat Black", family: "Montserrat", weight: 900, scripts: ["cyr", "lat"], k: 1, css: 0.643, wd: 0.453, note: "Самый жирный, TikTok" },
+  { id: "Manrope Bold", label: "Manrope", family: "Manrope", weight: 700, scripts: ["cyr", "lat"], k: 0.85, css: 0.736, wd: 0.3, note: "Спокойный, хорош для перевода" },
+  { id: "Rubik Bold", label: "Rubik", family: "Rubik", weight: 700, scripts: ["cyr", "lat", "ar"], k: 0.98, css: 0.657, wd: 0.466, note: "Дружелюбный, есть и арабский" },
+  { id: "Oswald SemiBold", label: "Oswald", family: "Oswald", weight: 600, scripts: ["cyr", "lat"], k: 0.94, css: 0.593, wd: 0.377, note: "Узкий, плакатный" },
+  { id: "Playfair Display Bold", label: "Playfair Display", family: "Playfair Display", weight: 700, scripts: ["cyr", "lat"], k: 0.9, css: 0.706, wd: 0.251, note: "С засечками, кино и цитаты" },
+  { id: "Unbounded ExtraBold", label: "Unbounded", family: "Unbounded", weight: 800, scripts: ["cyr", "lat"], k: 0.92, css: 0.653, wd: 0.286, note: "Широкий, модный" },
+  { id: "Russo One", label: "Russo One", family: "Russo One", weight: 400, scripts: ["cyr", "lat"], k: 1, css: 0.829, wd: 0.279, note: "Спорт, техника" },
+  { id: "Prosto One", label: "Prosto One", family: "Prosto One", weight: 400, scripts: ["cyr", "lat"], k: 0.8, css: 0.814, wd: 0.295, note: "Игровой, округлый" },
+  { id: "Comfortaa Bold", label: "Comfortaa", family: "Comfortaa", weight: 700, scripts: ["cyr", "lat"], k: 0.92, css: 0.627, wd: 0.332, note: "Мягкий, детский" },
+  { id: "Noto Sans ExtraBold", label: "Noto Sans", family: "Noto Sans", weight: 800, scripts: ["cyr", "lat"], k: 0.96, css: 0.658, wd: 0.395, note: "Простой и чёткий" },
+  { id: "DejaVu Sans", label: "DejaVu Sans", family: "DejaVu Sans", weight: 400, scripts: ["cyr", "lat"], k: 1, css: 0.82, wd: 0.236, note: "Простой системный" },
+  { id: "Bebas Neue Regular", label: "Bebas Neue", family: "Bebas Neue", weight: 400, scripts: ["lat"], k: 0.83, css: 0.771, wd: 0.35, note: "Кино-постер, только латиница" },
+  { id: "Amiri Quran Regular", label: "Amiri Quran", family: "Amiri Quran", weight: 400, scripts: ["ar", "lat"], k: 1.75, css: 0.345, wd: 0.91, note: "Аяты с огласовками, как в мусхафе" },
+  { id: "Amiri Bold", label: "Amiri", family: "Amiri", weight: 700, scripts: ["ar", "lat"], k: 1.68, css: 0.352, wd: 0.91, note: "Классический насх" },
+  { id: "Scheherazade New Bold", label: "Scheherazade New", family: "Scheherazade New", weight: 700, scripts: ["ar", "lat"], k: 1.5, css: 0.404, wd: 1.025, note: "Насх, хадисы, читается крупно" },
+  { id: "Noto Naskh Arabic Bold", label: "Noto Naskh Arabic", family: "Noto Naskh Arabic", weight: 700, scripts: ["ar", "lat"], k: 1.24, css: 0.507, wd: 0.634, note: "Нейтральный насх" },
+  { id: "Reem Kufi Bold", label: "Reem Kufi", family: "Reem Kufi", weight: 700, scripts: ["ar", "lat"], k: 0.93, css: 0.559, wd: 0.4, note: "Куфи, заголовки" },
+  { id: "Noto Kufi Arabic ExtraBold", label: "Noto Kufi Arabic", family: "Noto Kufi Arabic", weight: 800, scripts: ["ar", "lat"], k: 1.2, css: 0.461, wd: 0.65, note: "Современный куфи" },
+  { id: "Cairo ExtraBold", label: "Cairo", family: "Cairo", weight: 800, scripts: ["ar", "lat"], k: 1.1, css: 0.541, wd: 0.571, note: "TikTok по-арабски" },
+  { id: "Tajawal ExtraBold", label: "Tajawal", family: "Tajawal", weight: 800, scripts: ["ar", "lat"], k: 0.98, css: 0.667, wd: 0.411, note: "Простой, современный" },
+  { id: "Aref Ruqaa Bold", label: "Aref Ruqaa", family: "Aref Ruqaa", weight: 700, scripts: ["ar", "lat"], k: 1.27, css: 0.603, wd: 0.439, note: "Рукаа, каллиграфия" },
+  { id: "Lalezar Regular", label: "Lalezar", family: "Lalezar", weight: 400, scripts: ["ar", "lat"], k: 1.14, css: 0.65, wd: 0.588, note: "Плакатный, жирный" },
 ] as const satisfies readonly FontInfo[];
 
 export type FontId = (typeof FONT_CATALOG)[number]["id"];
