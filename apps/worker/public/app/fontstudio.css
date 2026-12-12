@@ -369,3 +369,14 @@
 .fs-lgmsg.bad { color: #ff8a80; }
 .fs-dim { opacity: .4; pointer-events: none; }
 [data-pane="logo"] .fs-lbl { margin-top: 8px; }
+
+/* the logo panel is taller, its picture and buttons stay in place while the settings scroll, one line per setting */
+.fs-pop.tall { max-height: 60%; }
+.fs-lgtop { position: sticky; top: 0; z-index: 2; padding-bottom: 6px; background: #17181c; }
+.fs-lgrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+[data-pane="logo"] .fs-lgrow .fs-lbl { flex: 0 0 68px; margin: 0; font-size: 12px; }
+.fs-lgrow .fs-seg { flex: 1; min-width: 0; }
+.fs-lgrow .fs-seg button { padding: 7px 2px !important; font-size: 11.5px !important; min-width: 0; }
+[data-pane="logo"] .fs-tg { margin-top: 6px !important; padding: 6px 10px; }
+.fs-lgprev { flex-basis: 84px; min-height: 84px; }
+.fs-lgprev img { max-height: 68px; }

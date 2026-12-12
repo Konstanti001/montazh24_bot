@@ -225,11 +225,11 @@ const HTML = `
       </div>
       <p class="fs-note fs-lgmsg" data-fs="lgMsg"></p>
       <div data-fs="lgOpts">
-        <div class="fs-lbl">Фон</div><div class="fs-seg fs-wide" data-lgk="cut">${LOGO_CUTS.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div>
-        <div data-fs="lgTintBox"><div class="fs-lbl">Цвет знака</div><div class="fs-seg fs-wide" data-lgk="tint">${LOGO_TINTS.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div></div>
-        <div class="fs-lbl">Форма</div><div class="fs-seg fs-wide" data-lgk="shape">${LOGO_SHAPES.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div>
-        <div class="fs-lbl">Подложка</div><div class="fs-seg fs-wide" data-lgk="plate">${LOGO_PLATES.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div>
-        <div class="fs-lbl">Рамка</div><div class="fs-seg fs-wide" data-lgk="frame">${LOGO_FRAMES.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div>
+        <div class="fs-lgrow"><span class="fs-lbl">Фон</span><div class="fs-seg fs-wide" data-lgk="cut">${LOGO_CUTS.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div></div>
+        <div data-fs="lgTintBox"><div class="fs-lgrow"><span class="fs-lbl">Цвет знака</span><div class="fs-seg fs-wide" data-lgk="tint">${LOGO_TINTS.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div></div></div>
+        <div class="fs-lgrow"><span class="fs-lbl">Форма</span><div class="fs-seg fs-wide" data-lgk="shape">${LOGO_SHAPES.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div></div>
+        <div class="fs-lgrow"><span class="fs-lbl">Подложка</span><div class="fs-seg fs-wide" data-lgk="plate">${LOGO_PLATES.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div></div>
+        <div class="fs-lgrow"><span class="fs-lbl">Рамка</span><div class="fs-seg fs-wide" data-lgk="frame">${LOGO_FRAMES.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div></div>
         <label class="fs-tg"><span>Тень</span><input type="checkbox" data-fs="lgShadow" class="switch" /></label>
         <label class="fs-sl"><span>Прозрачность<b data-fs="lgOpVal"></b></span><input type="range" data-fs="lgOp" min="0.1" max="1" step="0.05" /></label>
       </div>
@@ -544,6 +544,7 @@ export async function openFontStudio(opts = {}) {
     // The «Форма» panel works with the handles of the «SF» mode.
     if (t === "tf") { setMode("sf"); V.picked = true; draw(); }
     q("panel").classList.remove("hidden");
+    q("panel").classList.toggle("tall", t === "logo"); // every setting of the logo in sight at once
     q("popTitle").textContent = TITLES[t] || "";
     q("layChip").classList.toggle("hidden", ["layers", "my", "bg", "anim", "logo"].includes(t));
     all("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
@@ -677,9 +678,11 @@ export async function openFontStudio(opts = {}) {
     if (V.open) {
       // positions as if the frame were not lifted (it may still be sliding)
       const was = -new DOMMatrix(getComputedStyle(stage).transform).m42;
-      const pop = q("panel").getBoundingClientRect(), sel = selEl().getBoundingClientRect(), wrap = q("wrap").getBoundingClientRect();
+      // with the logo panel open it is the logo that stays in sight above the panel, not the text
+      const logo = V.open === "logo" && !q("logo").classList.contains("hidden");
+      const pop = q("panel").getBoundingClientRect(), sel = (logo ? q("logo") : selEl()).getBoundingClientRect(), wrap = q("wrap").getBoundingClientRect();
       // the two mode buttons under the plate stay in sight too
-      const low = Math.max(sel.bottom, q("modes").getBoundingClientRect().bottom);
+      const low = logo ? sel.bottom : Math.max(sel.bottom, q("modes").getBoundingClientRect().bottom);
       const need = low + was + 10 - pop.top;
       if (need > 0) lift = Math.max(0, Math.min(need, sel.top + was - wrap.top - 6));
     }
@@ -1182,6 +1185,7 @@ export async function openFontStudio(opts = {}) {
       if (my !== lgSeq || !root) return;
       lgShown = bakeLogo(src, LG).toDataURL("image/png");
       drawLogo();
+      requestAnimationFrame(() => root && fitStage());
       renderLogoPane();
       if (V.open === "layers") renderLayers();
       lgMsg("Сохраняю…");

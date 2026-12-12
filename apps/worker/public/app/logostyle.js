@@ -134,7 +134,8 @@ export function bakeLogo(src, look = {}) {
   const plate = PLATE_FILL[look.plate], stroke = FRAME_STROKE[look.frame];
   if (shape !== "none" || plate || stroke) {
     // A cut-out sign is put inside the shape with air around it; a whole picture fills the shape.
-    const inside = cut !== "none";
+    // A plate is seen around the picture, so with a plate the picture gets that air too.
+    const inside = cut !== "none" || Boolean(plate);
     let W, H, dx, dy, dw = c.width, dh = c.height;
     if (shape === "circle") {
       W = H = inside ? Math.hypot(c.width, c.height) * 1.14 : Math.min(c.width, c.height);
