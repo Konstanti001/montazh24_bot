@@ -47,7 +47,7 @@ async function api(path, opts = {}) {
     headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...(opts.headers || {}) },
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(ERRORS[body.error] || body.detail || "Что-то пошло не так");
+  if (!res.ok) throw new Error(ERRORS[body.error] ? ERRORS[body.error] + (body.detail ? `\n${body.detail}` : "") : body.detail || "Что-то пошло не так");
   return body;
 }
 
