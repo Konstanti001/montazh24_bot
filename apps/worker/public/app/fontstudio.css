@@ -171,17 +171,20 @@
 .fs-modes button.on { color: #17140b !important; background: linear-gradient(180deg, var(--accent-light), var(--accent)) !important; }
 .fs-modes svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 /* the sides of the plate can be pulled too: the line gets shorter or longer */
-.fs-side { display: none; position: absolute; z-index: 4; top: 0; bottom: 0; width: 22px; pointer-events: auto; touch-action: none; cursor: ew-resize; }
+/* (the zone of the finger lies mostly outside the plate: 22 px out, 10 px in, so the ball is taken from its outer
+   side and the text inside is not in the way; never lower than 44 px, the touch target of Apple HIG) */
+.fs-side { display: none; position: absolute; z-index: 7; top: min(0px, calc(50% - 22px)); bottom: min(0px, calc(50% - 22px)); width: 32px; pointer-events: auto; touch-action: none; cursor: ew-resize; }
 .fs-sel.act .fs-side { display: block; }
-.fs-side.l { left: -8px; } .fs-side.r { right: -8px; }
+.fs-side.l { left: -22px; } .fs-side.r { right: -22px; }
 /* a small dot in the middle of each side shows where to take hold */
 /* (a small glossy ball, the same make as the balls of the levers) */
 /* (smaller than the lever balls, a soft pearl-lilac colour, its middle exactly on the side line of the plate) */
 .fs-side { --hc: #cfc8f4; }
-.fs-side::after { content: ""; position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; border: 1px solid rgba(255,255,255,.85); background: var(--hc);
+.fs-side::after { content: ""; position: absolute; top: 50%; box-sizing: border-box; width: 11px; height: 11px; margin-top: -5.5px; border-radius: 50%; border: 1px solid rgba(255,255,255,.85); background: var(--hc);
   background-image: radial-gradient(circle at 31% 27%, rgba(255,255,255,.98) 0 8%, transparent 30%), radial-gradient(circle at 34% 32%, color-mix(in srgb, var(--hc) 68%, white) 0 18%, var(--hc) 56%, rgba(60,56,92,.9) 100%);
   box-shadow: 0 2px 5px rgba(5,8,18,.45), 0 0 6px color-mix(in srgb, var(--hc) 55%, transparent), inset -1px -1px 2px rgba(0,0,0,.25), inset 1px 1px 2px rgba(255,255,255,.6); transition: transform .14s ease; }
-.fs-side.l::after { left: 3.5px; } .fs-side.r::after { right: 3.5px; }
+/* the middle of the ball is the middle of the 1 px side line of the plate */
+.fs-side.l::after { left: 16px; } .fs-side.r::after { right: 16px; }
 .fs-side:active::after { transform: scale(1.3); }
 /* normal mode: a ball on each side; special effects: only on the right (on the left stands the blue 3D bar) */
 .fs.sf .fs-sel.act .fs-side.l { display: none; }
