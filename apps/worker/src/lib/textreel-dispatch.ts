@@ -8,7 +8,7 @@ import type { JobRow, ProjectRow } from "./db.ts";
 import { keys, presign } from "./r2.ts";
 import { ownVoiceIds, stockMedia } from "./textreels.ts";
 import { photoMedia } from "./photos.ts";
-import { recitationKey, tafsirOwnKey, tafsirPlan, translationPlan, type TafsirPiece } from "./quran.ts";
+import { qfAyahWords, recitationKey, tafsirOwnKey, tafsirPlan, translationPlan, type TafsirPiece } from "./quran.ts";
 
 // ---------- jobs ----------
 
@@ -54,6 +54,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
   // The reciter's files from the shared base (fetched from the source into it now, if they are not there yet),
   // and the translation pieces the user already listened to.
   let ayahAudio: TextReelRequest["ayahAudio"];
+  let ayahWords: TextReelRequest["ayahWords"];
   let trCache: TextReelRequest["trCache"];
   const q = spec.quran;
   if (q) {
@@ -67,6 +68,8 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
         }
       };
       await Promise.all(Array.from({ length: Math.min(4, q.ayahs.length) }, worker));
+      // «Подсветка слова»: Quran.Foundation's file and word times for each ayah (kept in the shared base).
+      if (q.hl) ayahWords = await qfAyahWords(env, q.reciter, q.ayahs.map((a) => a.key), fetch, env.BUCKET).catch((e) => { console.error("qf words", e); return undefined; });
     }
     if (q.read === "tr" || q.read === "both") {
       trCache = await Promise.all((await translationPlan(env, job.user_id, spec).catch(() => [] as TafsirPiece[][])).map((plan) => cachedPieces(env, plan)));
@@ -81,6 +84,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
     tafsirAudioUrl,
     tafsirCache,
     ayahAudio,
+    ayahWords,
     trCache,
     media,
     outputUploadUrl: await presign(env, job.output_key ?? keys.output(job.user_id, job.id), "PUT", 6 * 3600),

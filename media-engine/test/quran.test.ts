@@ -15,7 +15,7 @@ const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", 
 const FONTS = new URL("../fonts", import.meta.url).pathname;
 
 const Q: QuranPart = {
-  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", trWhen: "ayah", subs: true, trText: true, num: false, label: false, heading: "", ranges: [{ surah: 112, from: 1, to: 2 }],
+  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", trWhen: "ayah", subs: true, trText: true, num: false, hl: false, label: false, heading: "", ranges: [{ surah: 112, from: 1, to: 2 }],
   ayahs: [
     { key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." },
     { key: "112:2", n: 6223, ar: "ٱللَّهُ ٱلصَّمَدُ", tr: "Аллах Самодостаточный." },
@@ -57,6 +57,43 @@ test("чтение аятов: файлы склеиваются с паузам
     await render({ workDir: dir, sourcePath: src, words: r.words, brandbook: b, translation: { to: "ru", phrases: r.phrases }, fontsDir: FONTS, outputPath: out });
     const info = await probe(out);
     assert.ok(info.hasVideo && info.hasAudio && Math.abs(info.duration - r.duration) < 0.5);
+  } finally {
+    globalThis.fetch = realFetch;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("подсветка слова: файл и время слов Quran.Foundation, аят идёт по словам, активное слово другим цветом", { skip: !hasFfmpeg, timeout: 120_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "quran-hl-"));
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  try {
+    // QF file: 0.6 s of silence, then the words.
+    ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.6", "-f", "lavfi", "-i", "sine=f=220:d=2", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.3",
+      "-filter_complex", "[0][1][2]concat=n=3:v=0:a=1", "-c:a", "libmp3lame", join(dir, "qf.mp3"));
+    const mp3 = await readFile(join(dir, "qf.mp3"));
+    globalThis.fetch = (async (u: string | URL) => { asked.push(String(u)); return new Response(mp3); }) as typeof fetch;
+    const q = { ...Q, hl: true, num: true };
+    const segs1 = [[1, 600, 1000], [2, 1000, 1500], [3, 1500, 2100], [4, 2100, 2600]];
+    const r = await reciteAyahs(dir, q, 0.25, undefined, [null, null], [{ audio: "https://qf.test/1.mp3", segs: segs1 }, null]);
+    assert.ok(asked.includes("https://qf.test/1.mp3"), "аят с таймингом берётся из файла Quran.Foundation");
+    assert.ok(asked.some((u) => u.includes("islamic.network")), "аят без тайминга — как раньше");
+    // Ayah 1: four words, the first starts the part; ayah 2: one whole part.
+    assert.deepEqual(r.words.slice(0, 4).map((w) => w.w), ["قُلْ", "هُوَ", "ٱللَّهُ", "أَحَدٌ ۝١"]);
+    assert.equal(r.words[0]!.brk, true);
+    assert.equal(r.words[1]!.brk, undefined);
+    // The file is cut 80 ms before the first word: the second word starts 0.4 + 0.08 s after the ayah does.
+    assert.ok(Math.abs(r.words[1]!.start - (0.25 + 0.48)) < 0.02, `слово 2: ${r.words[1]!.start}`);
+    assert.equal(r.phrases[0]!.i0, 0);
+    assert.equal(r.phrases[0]!.i1, 3);
+    assert.equal(r.words[4]!.brk, true);
+    const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: true, color: "#FFFFFF", activeWordColor: "#FFD400" } });
+    const ass = buildAss(r.words, b);
+    const subs = ass.split("\n").filter((l) => l.includes(",Sub,"));
+    // One event per word of ayah 1, each with the whole part and its own word coloured, then ayah 2.
+    assert.equal(subs.length, 5);
+    assert.match(subs[1]!, /\\c&H0000D4FF&[^}]*}هُوَ/);
+    assert.ok(subs.slice(0, 4).every((l) => l.includes("قُلْ") && l.includes("أَحَدٌ")));
   } finally {
     globalThis.fetch = realFetch;
     await rm(dir, { recursive: true, force: true });

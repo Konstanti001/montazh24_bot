@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261212b" />
+  <link rel="modulepreload" href="./quran.js?v=20261212c" />
   <link rel="modulepreload" href="../subsettings.js" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
@@ -68,6 +68,8 @@
             <!-- Режимы разбивки (Mi 2026-12-12): нажатие переворачивает плашку «целиком → по предложениям → в одну строку». -->
             <div class="tx-row"><span class="tx-l">Показывать аят</span><button type="button" id="splitWhen" class="tx-flip" data-v="ayah"><span>целиком</span></button></div>
             <label class="tx-ck tx-ck-sm"><input id="numOn" type="checkbox" checked /><i aria-hidden="true"></i><span>Номер аята</span></label>
+            <!-- Подсветка слова (Mi 2026-12-12): только у чтецов, у которых Quran.Foundation даёт время слов. -->
+            <label id="hlRow" class="tx-ck tx-ck-sm hidden"><input id="hlOn" type="checkbox" checked /><i aria-hidden="true"></i><span>Подсветка слова</span></label>
             <select id="show" class="hidden" aria-hidden="true" tabindex="-1"><option value="ayah" selected>Целиком</option><option value="parts">По предложениям</option><option value="lines">В одну строку</option></select>
           </div></div>
           <div id="screenPart2" class="tx-line" aria-hidden="true"></div>
@@ -251,6 +253,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261212b"></script>
+  <script type="module" src="./quran.js?v=20261212c"></script>
 </body>
 </html>

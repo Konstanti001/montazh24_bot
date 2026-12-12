@@ -260,3 +260,26 @@ test("режимы разбивки собирают проверенные фр
   assert.deepEqual(checkedSplit(key, ar, tr, "lines")!.ar, [ar]);
   delete CHECKED_SPLITS[key];
 });
+
+test("подсветка слова: время слов Quran.Foundation ложится на слова аята, части начинаются с brk", async () => {
+  const { qfWordTimes, arabicWords } = await import("./quran.ts");
+  assert.deepEqual(qfWordTimes([[1, 0, 400], [2, 400, 900]], 2), [[0, 400], [400, 900]]);
+  assert.deepEqual(qfWordTimes([[0, 1, 0, 400], [1, 2, 400, 900]], 2), [[0, 400], [400, 900]], "формат из четырёх чисел");
+  assert.equal(qfWordTimes([[1, 0, 400]], 2), null, "слов меньше, чем в тексте — без подсветки");
+  assert.equal(qfWordTimes("x", 2), null);
+  const ar = "ذَٰلِكَ ٱلْكِتَـٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ";
+  const n = arabicWords(ar).length;
+  assert.equal(n, 7, "знак остановки остаётся при слове");
+  const wt = Array.from({ length: n }, (_, i) => [i * 500, i * 500 + 450] as [number, number]);
+  const t = quranTimeline([{ ar, tr: "Это Писание, в котором нет сомнения, является верным руководством для богобоязненных", key: "2:2" }], [4], 0.25, AYAH_GAP_SEC, Infinity, { wordTimes: [wt], num: true });
+  assert.equal(t.words.length, 7);
+  assert.equal(t.words[0]!.brk, true);
+  assert.equal(t.words.filter((w) => w.brk).length, 1, "аят целиком — одна часть");
+  assert.equal(t.words[2]!.start, 0.25 + 1);
+  assert.match(t.words[6]!.w, /۝٢$/, "номер аята при последнем слове");
+  assert.equal(t.words.map((w) => w.w.replace(/ ۝.*/, "")).join(" "), ar, "текст аята не меняется");
+  assert.deepEqual([t.phrases[0]!.i0, t.phrases[0]!.i1], [0, 6]);
+  // Без времени слов (другое издание текста) аят идёт как раньше, одним куском.
+  const old = quranTimeline([{ ar, tr: "x", key: "2:2" }], [4], 0.25, AYAH_GAP_SEC, Infinity, { wordTimes: [null] });
+  assert.equal(old.words.length, 1);
+});

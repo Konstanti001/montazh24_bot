@@ -28,9 +28,11 @@ const SENTENCE_END = /[.!?…]$/;
 export function groupWords(words: Word[], n: number, maxGapSec = 0.6): Word[][] {
   const groups: Word[][] = [];
   let cur: Word[] = [];
+  // Quran with the word highlight: the parts are already decided (`brk` starts each one).
+  const marked = words.some((w) => w.brk);
   for (const w of words) {
     const prev = cur.at(-1);
-    if (cur.length >= n || (prev && (w.start - prev.end > maxGapSec || SENTENCE_END.test(prev.w)))) {
+    if (marked ? cur.length > 0 && w.brk : cur.length >= n || (prev && (w.start - prev.end > maxGapSec || SENTENCE_END.test(prev.w)))) {
       groups.push(cur);
       cur = [];
     }

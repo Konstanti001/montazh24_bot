@@ -9,6 +9,8 @@ export interface Word {
   w: string;
   start: number; // seconds
   end: number; // seconds
+  /** Quran with word highlight: this word starts a new on-screen part (the parts come from the ayah split, not from counting words). */
+  brk?: boolean;
 }
 
 /** A stock clip shown from `start` (seconds, source timeline). The url is a Pixabay or Pexels CDN mp4. */

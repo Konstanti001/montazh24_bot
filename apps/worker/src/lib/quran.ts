@@ -1,5 +1,5 @@
 import {
-  AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, SURAH_AYAHS, tafsirPieces,
+  AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, SURAH_AYAHS, tafsirPieces,
   type QuranReciter,
   type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
 } from "@montazher/shared";
@@ -295,6 +295,41 @@ export async function qfGet<T>(env: Env, path: string, f: Fetcher = fetch, store
   try { body = JSON.parse(text) as T; } catch { return { status: 502, body: null, cached: false }; }
   if (store) await keep(store, key, text, "application/json");
   return { status: 200, body, cached: false };
+}
+
+/** Where Quran.Foundation keeps the audio files its answers name by a relative path (tried in turn). */
+const QF_AUDIO_BASES = ["https://verses.quran.foundation/", "https://verses.quran.com/", "https://audio.qurancdn.com/"];
+let qfAudioBase: string | null = null;
+
+/** A full address of a Quran.Foundation audio file, checking once which host serves the relative paths. */
+export async function qfAudioUrl(rel: string, f: Fetcher = fetch): Promise<string | null> {
+  if (/^https?:\/\//.test(rel)) return rel;
+  if (rel.startsWith("//")) return `https:${rel}`;
+  const path = rel.replace(/^\/+/, "");
+  if (qfAudioBase) return qfAudioBase + path;
+  for (const base of QF_AUDIO_BASES) {
+    const ok = await f(base + path, { method: "HEAD", headers: { "User-Agent": QF_UA }, signal: AbortSignal.timeout(8_000) }).then((r) => r.ok).catch(() => false);
+    if (ok) { qfAudioBase = base; return base + path; }
+  }
+  return null;
+}
+
+/**
+ * Word highlight: for each ayah, the Quran.Foundation file of our reciter and its word segments (answers kept in
+ * the shared base). Null for an ayah Quran.Foundation can't give; the reel shows that one without the highlight.
+ */
+export async function qfAyahWords(env: Env, reciter: QuranReciter, keys: string[], f: Fetcher = fetch, store?: Store): Promise<({ audio: string; segs: number[][] } | null)[]> {
+  const id = QF_WORD_RECITERS[reciter];
+  if (!id || !qfConfigured(env)) return keys.map(() => null);
+  const out: ({ audio: string; segs: number[][] } | null)[] = keys.map(() => null);
+  await pool(keys.map((k, i) => ({ k, i })), 6, Date.now() + 30_000, async ({ k, i }) => {
+    const a = await qfGet<{ audio_files?: QfAudioFile[] }>(env, `/recitations/${id}/by_ayah/${k}?fields=segments`, f, store);
+    const file = a.body?.audio_files?.find((x) => !x.verse_key || x.verse_key === k);
+    if (!file?.url || !file.segments?.length) return;
+    const audio = await qfAudioUrl(file.url, f);
+    if (audio) out[i] = { audio, segs: file.segments };
+  });
+  return out;
 }
 
 type QfSeg = number[];

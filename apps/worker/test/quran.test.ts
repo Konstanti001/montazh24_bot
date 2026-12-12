@@ -737,3 +737,31 @@ test("кадры фона хранятся в проекте: «Открыть �
     assert.deepEqual(await listPhotos(env as never, OWNER), [], "копия для проекта не видна в «Мои фото»");
   } finally { restore(); }
 });
+
+test("подсветка слова: второй цвет стиля и чуть крупнее; файл и время слов берутся у Quran.Foundation", async () => {
+  const on = quranBrandbook(parseBrandbook({ subtitles: { color: "#FFFFFF", activeWordColor: "#00E5FF" } }), "ru.kuliev", true, true);
+  assert.equal(on.subtitles.activeWordColor, "#00E5FF");
+  assert.equal(on.subtitles.popActiveWord, true);
+  const same = quranBrandbook(parseBrandbook({ subtitles: { color: "#FFFFFF", activeWordColor: "#ffffff" } }), "ru.kuliev", true, true);
+  assert.notEqual(same.subtitles.activeWordColor.toLowerCase(), "#ffffff", "одинаковый цвет — подсвечиваем золотом");
+  const off = quranBrandbook(parseBrandbook({ subtitles: { color: "#FFFFFF", activeWordColor: "#00E5FF" } }), "ru.kuliev");
+  assert.equal(off.subtitles.popActiveWord, false);
+  assert.equal(off.subtitles.activeWordColor, "#FFFFFF");
+
+  const { qfAyahWords } = await import("../src/lib/quran.ts");
+  const env = { QF_CLIENT_ID: "hl-" + Math.random(), QF_CLIENT_SECRET: "s" } as any;
+  const asked: string[] = [];
+  const f = (async (u: string | URL, init?: RequestInit) => {
+    const url = String(u);
+    asked.push(`${init?.method ?? "GET"} ${url}`);
+    if (url.includes("oauth2")) return Response.json({ access_token: "t", expires_in: 3600 });
+    if (url.includes("/recitations/7/by_ayah/112:1")) return Response.json({ audio_files: [{ verse_key: "112:1", url: "Alafasy/mp3/112001.mp3", segments: [[1, 0, 300]] }] });
+    if (url.includes("/recitations/7/by_ayah/112:2")) return Response.json({ audio_files: [{ verse_key: "112:2", url: "Alafasy/mp3/112002.mp3", segments: [] }] });
+    if (init?.method === "HEAD") return new Response(null, { status: url.startsWith("https://verses.quran.foundation/") ? 404 : 200 });
+    return new Response("?", { status: 404 });
+  }) as typeof fetch;
+  const r = await qfAyahWords(env, "ar.alafasy", ["112:1", "112:2"], f);
+  assert.deepEqual(r[0], { audio: "https://verses.quran.com/Alafasy/mp3/112001.mp3", segs: [[1, 0, 300]] });
+  assert.equal(r[1], null, "без времени слов — без подсветки");
+  assert.deepEqual(await qfAyahWords(env, "ea.qatami", ["1:1"], f), [null], "чтеца нет у Quran.Foundation");
+});

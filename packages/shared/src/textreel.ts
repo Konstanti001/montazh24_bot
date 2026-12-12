@@ -278,6 +278,11 @@ export interface TextReelRequest {
   tafsirCache?: ({ audio: string; align?: string } | null)[];
   /** Quran: the reciter's file of each ayah from the shared base (null: the container fetches it from the source). */
   ayahAudio?: (string | null)[];
+  /**
+   * Quran word highlight: per ayah, the Quran.Foundation file of that ayah and its word segments (null: the ayah
+   * goes as before, without the highlight). The container plays this file, so the word times fit the sound.
+   */
+  ayahWords?: ({ audio: string; segs: number[][] } | null)[];
   /** Quran translation read by the narrator: per ayah, the pieces already voiced (same split as `tafsirPieces`). */
   trCache?: ({ audio: string; align?: string } | null)[][];
   media: TextReelMedia[];
