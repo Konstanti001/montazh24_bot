@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { parseTextReelSpec } from "@montazher/shared";
-import { textReels, textBrandbook } from "../src/api/text-reels.ts";
+import { previewKeyParts, previewSpeed, textReels, textBrandbook } from "../src/api/text-reels.ts";
 
 const OWNER = 100;
 const USER = 200;
@@ -151,4 +151,18 @@ test("«Настройки → Голос» is saved per user, checked, and come
 
   // Other users keep their own (empty) settings.
   assert.equal(((await (await setup({ TEXT_REELS: "all" }).call("/text-reels/voice-prefs", USER)).json()) as any).saved, false);
+});
+
+test("voice samples are shared and keyed only by what changes the sound", () => {
+  assert.equal(previewSpeed(1.3), 1.3);
+  assert.equal(previewSpeed("1.27"), 1.25);
+  assert.equal(previewSpeed(5), 1.3);
+  assert.equal(previewSpeed(undefined), 1);
+  // Gemini: the ElevenLabs model does not matter, speed and manner do.
+  assert.equal(previewKeyParts("gemini", "Charon", "calm", "eleven_v3", 1, "x"), previewKeyParts("gemini", "Charon", "calm", "eleven_multilingual_v2", 1, "x"));
+  assert.notEqual(previewKeyParts("gemini", "Charon", "calm", "eleven_v3", 1, "x"), previewKeyParts("gemini", "Charon", "calm", "eleven_v3", 1.3, "x"));
+  assert.notEqual(previewKeyParts("gemini", "Charon", "calm", "-", 1, "x"), previewKeyParts("gemini", "Charon", "story", "-", 1, "x"));
+  // ElevenLabs: the model matters; Google: the manner does not.
+  assert.notEqual(previewKeyParts("elevenlabs", "v1", "calm", "eleven_v3", 1, "x"), previewKeyParts("elevenlabs", "v1", "calm", "eleven_multilingual_v2", 1, "x"));
+  assert.equal(previewKeyParts("google", "Charon", "calm", "-", 1, "x"), previewKeyParts("google", "Charon", "story", "-", 1, "x"));
 });

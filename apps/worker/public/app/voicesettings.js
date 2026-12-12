@@ -174,13 +174,19 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
       box.append(card);
     }
   };
+  // The server keeps every sample once for all users; this page also remembers the link, so a replay asks nothing.
+  const heard = new Map();
   const preview = async (v, btn) => {
     btn.textContent = "…"; btn.disabled = true;
     try {
-      const r = await api("/text-reels/preview", { method: "POST", body: JSON.stringify({
-        voice: { provider: v.provider, id: v.id }, style: k("style").value, elevenModel: k("elevenModel").value, language: k("lang").value, text: k("previewText").value,
-      }) });
-      const p = q("[data-player]"); p.src = r.url; p.classList.remove("hidden");
+      const body = JSON.stringify({
+        voice: { provider: v.provider, id: v.id }, style: k("style").value, elevenModel: k("elevenModel").value, language: k("lang").value,
+        text: k("previewText").value, speed: Number(k("speed").value),
+      });
+      // Links live an hour on the server; after 50 minutes a fresh one is asked for (the sample itself is not made again).
+      let url = heard.get(body)?.at > Date.now() - 50 * 60_000 ? heard.get(body).url : null;
+      if (!url) { url = (await api("/text-reels/preview", { method: "POST", body })).url; heard.set(body, { url, at: Date.now() }); }
+      const p = q("[data-player]"); p.src = url; p.classList.remove("hidden");
       p.play().catch(() => {});
     } catch (e) { toast(e.message); }
     finally { btn.textContent = "▶"; btn.disabled = false; }
