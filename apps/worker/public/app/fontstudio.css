@@ -81,7 +81,10 @@
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; }
 .fs-studio i { width: 6px; height: 6px; border-radius: 50%; background: #55d6a6; box-shadow: 0 0 8px #55d6a6; }
 .fs.sf .fs-studio { display: inline-flex; }
-.fs.sf .fs-hint { display: none; }
+/* the info line shows in the studio too (Mi 2026-12-12); while it speaks, the studio label above it steps aside */
+.fs.sf.tipping .fs-studio { opacity: 0; }
+.fs-studio { transition: opacity .2s; }
+.fs.sf:not(.tipping) .fs-hint { opacity: 0; }
 
 /* buttons beside the frame: photo and format */
 .fs-rail { flex: 0 0 44px; z-index: 4; padding-top: 4px; display: flex; flex-direction: column; gap: 6px; }

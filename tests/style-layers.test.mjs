@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  formLabel,
   TF_KEYS, TF_NEUTRAL, TF_RANGE, TRANSFORM_PRESETS, OUTLINE_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, hasTransform, lineBox, presetAnim, skewAxis, snapAngle, transformIdOf, transformOf,
 } from "../apps/worker/public/app/stylelayers.js";
@@ -180,4 +181,9 @@ test("a bigger or smaller font takes the room of its lines along, the anchor poi
   r = scaleRoom("left", 0.05, 0.45, 2); near(r.L, 0.05); near(r.R, 0.85);
   r = scaleRoom("right", 0.55, 0.95, 2); near(r.L, 0.15); near(r.R, 0.95);
   r = scaleRoom("left", 0.05, 0.45, 0.1); near(r.R, 0.25); // not narrower than a fifth of the frame
+});
+
+test("formLabel: верхняя строка показывает всю форму слоя, и наклон тоже (Mi 2026-12-12)", () => {
+  assert.equal(formLabel({}), "Поворот 0° · наклон ↔ 0° ↕ 0°\n3D ↕ 0° ↔ 0° · ширина 100% · высота 100%");
+  assert.equal(formLabel({ rotate: 12.4, skewY: -3.6, tilt: 20, scaleX: 110 }), "Поворот 12° · наклон ↔ 0° ↕ -4°\n3D ↕ 20° ↔ 0° · ширина 110% · высота 100%");
 });

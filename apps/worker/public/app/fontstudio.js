@@ -15,7 +15,7 @@ import {
 } from "./subsettings.js";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
-  anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
+  anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
 } from "./stylelayers.js";
 
 const FORMATS = { "9:16": [1080, 1920], "4:5": [1080, 1350], "1:1": [1080, 1080], "16:9": [1920, 1080] };
@@ -956,7 +956,12 @@ export async function openFontStudio(opts = {}) {
   const ptrs = new Map();
   let G = null;
   const guides = (v, h) => { q("gv").classList.toggle("on", v); q("gh").classList.toggle("on", h); };
-  const tip = (t) => { q("hint").textContent = t; q("hint").classList.toggle("gone", !t); };
+  const tip = (t) => { q("hint").textContent = t; q("hint").classList.toggle("gone", !t); root.classList.toggle("tipping", Boolean(t)); };
+  /** What the gesture changes, and under it the whole shape of the layer (Mi: a slant must always be in sight). */
+  const shapeTip = (head) => tip(`${head ? `${head}\n` : ""}${formLabel(fx())}`);
+  /** The same after a slider or a ready shape: it stays for a moment and goes. */
+  let tipTimer = 0;
+  const flashTip = (head) => { shapeTip(head); clearTimeout(tipTimer); tipTimer = setTimeout(() => root && !G && tip(""), 1800); };
   function centre() {
     const r = selEl().getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -991,7 +996,7 @@ export async function openFontStudio(opts = {}) {
   function roomTip(shade) {
     const [W, H] = FORMATS[V.fmt], room = roomOf(V.layer), box = lineBox(room.x, room.w, W), pv = posView(), v = view();
     const L = box.left / W, R = (box.left + box.width) / W;
-    tip(`Длина строки: ${Math.round(box.width)} px · поля ${Math.round(box.left)} и ${Math.round(W - box.left - box.width)}\n${fontOf(v.font).label} ${Math.round(v.sizePx)} px · точка привязки x ${Math.round(pv.x * W)}, y ${Math.round(pv.y * H)}`);
+    shapeTip(`Длина строки: ${Math.round(box.width)} px · поля ${Math.round(box.left)} и ${Math.round(W - box.left - box.width)}\n${fontOf(v.font).label} ${Math.round(v.sizePx)} px · точка привязки x ${Math.round(pv.x * W)}, y ${Math.round(pv.y * H)}`);
     // The margins are shaded only while the length of the line is pulled, not while the text is simply moved.
     if (!shade) return;
     q("mzL").style.width = `${L * 100}%`;
@@ -1008,7 +1013,7 @@ export async function openFontStudio(opts = {}) {
       const a = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x);
       setSize(G.size * (d / G.d), G);
       f.rotate = snapAngle(G.fx.rotate + ((a - G.a) * 180) / Math.PI);
-      tip(`${handleLabel("size", f, view().sizePx)} · ${handleLabel("rot", f)}`);
+      shapeTip(handleLabel("size", f, view().sizePx));
     } else if (G.handle === "edgeL" || G.handle === "edgeR") {
       // A side is pulled: the line gets longer or shorter and the anchor point stays (centre: both sides move).
       if (!G.moved && Math.abs(dx) < 4) return;
@@ -1019,15 +1024,15 @@ export async function openFontStudio(opts = {}) {
       roomTip(true);
     } else if (G.handle === "size") {
       setSize(G.size * (Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) / G.d), G);
-      tip(handleLabel("size", f, view().sizePx));
+      shapeTip(handleLabel("size", f, view().sizePx));
     } else if (G.handle === "rot") {
       const a = Math.atan2(p[0].y - G.c.y, p[0].x - G.c.x);
       f.rotate = snapAngle(G.fx.rotate + ((a - G.a) * 180) / Math.PI);
-      tip(handleLabel("rot", f));
+      shapeTip("");
     } else if (G.handle) {
       if (G.handle === "skew" && !G.axis) { G.axis = skewAxis(dx, dy); if (!G.axis) return; }
       Object.assign(f, dragHandle(G.handle, G.fx, dx, dy, G.axis));
-      tip(handleLabel(G.handle, { ...TF_NEUTRAL, ...f }));
+      shapeTip("");
     } else if (p.length === 1) {
       // A tap only chooses the layer: the text moves once the finger has really moved.
       if (!G.moved && Math.hypot(dx, dy) < 5) return;
@@ -1626,6 +1631,7 @@ export async function openFontStudio(opts = {}) {
     saved();
     draw();
     head();
+    if (g === "tf" || k === "sizePx") flashTip(k === "sizePx" ? handleLabel("size", fx(), view().sizePx) : "");
     if (g === "tf") { const id = transformIdOf(fx(), animOf(V.layer).anim); all("[data-tp]").forEach((b) => b.classList.toggle("on", b.dataset.tp === id)); }
   }));
   all("[data-sw]").forEach((sw) => {
@@ -1650,7 +1656,7 @@ export async function openFontStudio(opts = {}) {
   all("[data-tp]").forEach((b) => {
     const p = TRANSFORM_PRESETS.find((x) => x.id === b.dataset.tp);
     b.querySelector("b").style.transform = lineTransform(transformOf(p), 0.12);
-    b.onclick = () => { Object.assign(fx(), transformOf(p)); setShapeAnim(p); haptic(); changed({ refill: true, look: false }); fitStage(); };
+    b.onclick = () => { Object.assign(fx(), transformOf(p)); setShapeAnim(p); haptic(); changed({ refill: true, look: false }); fitStage(); flashTip(p.title); };
   });
   all("[data-a]").forEach((b) => (b.onclick = () => { const o = animEdit(); o.anim = b.dataset.a; delete o.animMs; /* a new effect starts with its own length */ haptic(); changed({ refill: true, look: false }); playAnim(V.layer); }));
   q("arFont").onchange = () => { s().arabicFont = q("arFont").value; changed(); };
@@ -1679,7 +1685,7 @@ export async function openFontStudio(opts = {}) {
     holdRow(at.row, at.top0, at.mid0);
     changed({ refill: true, look: false });
   };
-  q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); setShapeAnim({}); haptic("medium"); changed({ refill: true, look: false }); };
+  q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); setShapeAnim({}); haptic("medium"); changed({ refill: true, look: false }); flashTip("Текст выровнен"); };
   q("fxReset").onclick = () => {
     Object.assign(fx(), { shadowX: 0, shadowY: 0, shadowBlur: 0, glow: 0 });
     if (!sub()) s().shadow = false;
