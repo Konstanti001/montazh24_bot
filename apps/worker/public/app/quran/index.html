@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261212d" />
+  <link rel="modulepreload" href="./quran.js?v=20261212e" />
   <link rel="modulepreload" href="../subsettings.js" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
@@ -38,7 +38,9 @@
           <div id="countWarn" class="warn hidden"></div>
           <label class="q"><span class="qt"><b>Начать с басмалы</b></span><input id="basmala" type="checkbox" class="switch" /></label>
           <div class="qsec">Кто читает</div>
-          <select id="reciter"></select>
+          <!-- Список чтецов шторкой (reciters.js); скрытый select держит значение для остального кода. -->
+          <button type="button" id="reciterField" class="rc-field" aria-haspopup="dialog"></button>
+          <select id="reciter" class="hidden" aria-hidden="true" tabindex="-1"></select>
           <button type="button" id="listen" class="secondary">Послушать</button>
           <div id="listenNote" class="listen-note"></div>
           <audio id="player" class="hidden" controls preload="none"></audio>
@@ -255,6 +257,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261212d"></script>
+  <script type="module" src="./quran.js?v=20261212e"></script>
 </body>
 </html>
