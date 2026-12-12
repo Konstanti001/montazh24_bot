@@ -165,6 +165,10 @@ test("pulling a side of the line: the anchor point stays put", () => {
   r = pullRoom("left", 0.05, 0.6, -0.1, "L"); near(r.L, 0.05); near(r.R, 0.7);
   r = pullRoom("right", 0.4, 0.95, -0.2, "L"); near(r.L, 0.2); near(r.R, 0.95);
   r = pullRoom("right", 0.4, 0.95, -0.9, "R"); near(r.R, 0.95); near(r.L, 0.75); // never shorter than a fifth of the frame
+  // nor shorter than the longest word
+  r = pullRoom("right", 0.4, 0.95, -0.9, "R", 0.45); near(r.R, 0.95); near(r.L, 0.5);
+  r = pullRoom("left", 0.05, 0.6, -0.9, "R", 0.45); near(r.L, 0.05); near(r.R, 0.5);
+  r = pullRoom("center", 0.2, 0.8, -0.9, "R", 0.45); near(r.L, 0.275); near(r.R, 0.725);
 });
 
 test("a bigger or smaller font takes the room of its lines along, the anchor point stays", () => {
