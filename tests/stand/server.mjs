@@ -8,5 +8,10 @@ http.createServer((req, res) => {
   const u = new URL(req.url, "http://x").pathname;
   if (req.method === "PUT") { let n = 0; req.on("data", (d) => (n += d.length)); req.on("end", () => { console.log("PUT", u, n); res.writeHead(200); res.end(); }); return; }
   const f = u.startsWith("/app/") ? path.join(app, u.slice(5)) : path.join(h, u === "/" ? "index.html" : u);
-  fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); res.end(); } else { res.writeHead(200, { "content-type": T[path.extname(f)] || "application/octet-stream" }); res.end(d); } });
+  fs.readFile(f, (e, d) => {
+    if (e) { res.writeHead(404); res.end(); return; }
+    // The page imports subsettings.js with the same ?v= stamp as the app (one module, one state): __V__ is taken from fontstudio.js.
+    if (!u.startsWith("/app/") && f.endsWith(".html")) d = String(d).replaceAll("__V__", /subsettings\.js\?v=(\w+)/.exec(fs.readFileSync(path.join(app, "fontstudio.js"), "utf8"))?.[1] ?? "");
+    res.writeHead(200, { "content-type": T[path.extname(f)] || "application/octet-stream" }); res.end(d);
+  });
 }).listen(8765);
