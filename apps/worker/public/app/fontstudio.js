@@ -836,7 +836,7 @@ export async function openFontStudio(opts = {}) {
     // under the left corner of the plate, the handles keep their corners.
     const plate = selEl();
     // (in special effects they step right, clear of the grip of the left margin)
-    q("modes").style.left = `${plate.offsetLeft + (V.mode === "sf" ? 36 : 0)}px`;
+    q("modes").style.left = `${plate.offsetLeft}px`;
     plate.classList.toggle("compact", plate.offsetHeight < 32);
     // The levers stick out of the corners on a slant, as in the reference. Near the side of the frame they step
     // inwards, so the frame does not cut them off.
@@ -844,9 +844,7 @@ export async function openFontStudio(opts = {}) {
     plate.style.setProperty("--inL", `${Math.max(0, Math.min(30, 30 - pl))}px`);
     plate.style.setProperty("--inR", `${Math.max(0, Math.min(30, 30 - pr))}px`);
     // The buttons step over the other layer when it lies right under the plate.
-    const other = act === "main" ? th : mh;
-    const blocked = act !== "title" && showTr && showMain && ((act === "main" && place === "below") || (act === "tr" && place === "above"));
-    q("modes").style.setProperty("--skip", `${blocked ? other : 0}px`);
+    // (the block hangs on the lower left corner of the plate in every mode and never steps away from it)
     const v = view();
     q("fontName").textContent = fontOf(v.font).label;
     q("colDot").style.background = v.color;
@@ -955,15 +953,16 @@ export async function openFontStudio(opts = {}) {
    * the line at the top says what is held: the length of the line and the margins, the font, the anchor point
    * (the middle of the room across the frame, the bottom of the text: what the video turns the text around).
    */
-  function roomTip(hot) {
+  function roomTip(shade) {
     const [W, H] = FORMATS[V.fmt], room = roomOf(V.layer), box = lineBox(room.x, room.w, W), pv = posView(), v = view();
     const L = box.left / W, R = (box.left + box.width) / W;
     tip(`Длина строки: ${Math.round(box.width)} px · поля ${Math.round(box.left)} и ${Math.round(W - box.left - box.width)}\n${fontOf(v.font).label} ${Math.round(v.sizePx)} px · точка привязки x ${Math.round(pv.x * W)}, y ${Math.round(pv.y * H)}`);
+    // The margins are shaded only while the length of the line is pulled, not while the text is simply moved.
+    if (!shade) return;
     q("mzL").style.width = `${L * 100}%`;
     q("mzR").style.width = `${(1 - R) * 100}%`;
     q("mzL").classList.add("on");
     q("mzR").classList.add("on");
-    if (hot) q(hot).classList.add("hot");
   }
   function moveGesture() {
     if (!G) return;
@@ -982,7 +981,7 @@ export async function openFontStudio(opts = {}) {
       const o = own(), { L, R } = pullRoom(raw().align, G.L, G.R, d, G.handle === "edgeL" ? "L" : "R", G.minW);
       o.positionX = r3(clamp((L + R) / 2, 0.1, 0.9));
       o.lineW = Math.ceil(clamp(R - L, 0.2, 1) * 1000) / 1000;
-      roomTip();
+      roomTip(true);
     } else if (G.handle === "size") {
       setSize(G.size * (Math.hypot(p[0].x - G.c.x, p[0].y - G.c.y) / G.d), G);
       tip(handleLabel("size", f, view().sizePx));
