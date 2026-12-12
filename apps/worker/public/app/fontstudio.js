@@ -50,6 +50,7 @@ const ICONS = {
   anim: '<path d="m12 3-1.7 4.3L6 9l4.3 1.7L12 15l1.7-4.3L18 9l-4.3-1.7L12 3Z"/><path d="m19 15-.8 2.2L16 18l2.2.8L19 21l.8-2.2L22 18l-2.2-.8L19 15Z"/>',
   layers: '<path d="m12 3 9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
   my: '<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8Z"/>',
+  spark: '<path d="M11 3.5 12.9 9l5.6 2-5.6 2L11 18.5 9.1 13l-5.6-2 5.6-2Z"/><path d="m18.5 15.5.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4.5 18 5.2-5.2 3.4 3.4 2.5-2.5 3.9 4.3"/>',
 };
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -127,6 +128,7 @@ const HTML = `
     <button type="button" data-fs="layBtn" title="Слои: включить и выключить" aria-haspopup="true">${svg("layers")}</button>
     <button type="button" data-fs="bgBtn" title="Фото на фон">${svg("photo")}</button>
     <button type="button" class="fs-fmtbtn" data-fs="fmt" title="Формат кадра">9:16</button>
+    <button type="button" class="fs-sfbtn" data-fs="sfBtn" title="Спецэффекты: студия, 3D и готовые формы" aria-pressed="false">${svg("spark")}</button>
   </div>
   <div class="fs-laymenu hidden" data-fs="layMenu" role="menu"></div>
   <div class="fs-hold" data-fs="hold">
@@ -146,6 +148,7 @@ const HTML = `
       <button type="button" data-fs="aa" title="Простой режим: размер и поворот">Aa <i>✦</i></button>
       <button type="button" data-fs="sf" title="Эффекты формы: ширина, наклоны, 3D">SF <i>◆</i></button>
     </div>
+    <span class="fs-studio" aria-hidden="true"><i></i>СТУДИЯ ЭФФЕКТОВ</span>
     <span class="fs-hint" data-fs="hint">Нажмите на текст, чтобы выбрать · мимо текста, чтобы снять</span>
   </div>
   </div>
@@ -194,9 +197,9 @@ const HTML = `
     </div>
     <div data-pane="tf" class="hidden">
       <div class="fs-tfp" data-fs="tfPresets">${TRANSFORM_PRESETS.map((p) => `<button type="button" data-tp="${p.id}"><span><b>Аа</b></span><small>${p.title}</small></button>`).join("")}</div>
-      <p class="fs-note">Шарики на стеклянной плашке: <b class="c-g">зелёный</b> — ширина и высота, <b class="c-p">розовый</b> — наклоны, <b class="c-b">синяя</b> и <b class="c-v">фиолетовая</b> полоски — 3D, <b class="c-y">жёлтый</b> — поворот, <b class="c-c">бирюзовый</b> — размер.</p>
-      <button type="button" class="fs-reset" data-fs="tfReset">Сбросить форму</button>
-      <details class="fs-more"><summary>Точные значения</summary>
+      <p class="fs-note">Рычажки на стеклянной плашке: <b class="c-g">зелёный</b> — ширина и высота, <b class="c-p">розовый</b> — наклоны, <b class="c-b">синяя</b> и <b class="c-v">фиолетовая</b> полоски — 3D, <b class="c-y">жёлтый</b> — поворот, <b class="c-c">бирюзовый</b> — размер.</p>
+      <button type="button" class="fs-reset" data-fs="tfReset">↺ Сбросить: выровнять текст</button>
+      <details class="fs-more"><summary>Тонкие настройки</summary>
         <div class="fs-grid">${TF.map((x) => slider("tf", x)).join("")}
           ${slider("pos", ["positionX", "Место ←→", 0.1, 0.9, 0.01])}${slider("pos", ["positionY", "Место ↑↓", 0.1, 0.95, 0.01])}</div>
       </details>
@@ -282,7 +285,7 @@ export async function openFontStudio(opts = {}) {
     layer: "main",
     // Is the chosen layer shown on its glass plate? A tap on the empty frame takes the plate away.
     picked: true,
-    mode: store.get("mode", "aa") === "sf" ? "sf" : "aa",
+    mode: "aa", // the editor always opens simple; the studio of special effects is entered by its button
     lookTab: "text",
     group: null,
     tick: 0,
@@ -570,6 +573,8 @@ export async function openFontStudio(opts = {}) {
     root.classList.toggle("sf", V.mode === "sf");
     q("aa").classList.toggle("on", V.mode === "aa" && V.open === "text");
     q("sf").classList.toggle("on", V.mode === "sf");
+    q("sfBtn").classList.toggle("on", V.mode === "sf");
+    q("sfBtn").setAttribute("aria-pressed", String(V.mode === "sf"));
   }
   // «Aa»: the simple plate (size, rotation) and the look of the letters.
   q("aa").onclick = () => {
@@ -584,6 +589,8 @@ export async function openFontStudio(opts = {}) {
     if (V.mode === "sf") { setMode("aa"); if (V.open === "tf") hidePop(); else draw(); return; }
     showTab("tf");
   };
+  // The same switch stands in the left column, under the format: into the studio and back.
+  q("sfBtn").onclick = q("sf").onclick;
 
   /* ---------- toolbar ---------- */
   q("fontBtn").onclick = () => { V.lookTab = "text"; fillPanes(); showTab("text"); root.querySelector(".fs-fonts .on")?.scrollIntoView({ block: "nearest", inline: "center" }); };
