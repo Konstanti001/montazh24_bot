@@ -294,7 +294,12 @@ function openSubs(tab) {
     const to = $("translateTo").value, from = $("speechLang").value;
     return to !== "auto" ? to : from === "ru" ? "ar" : "ru";
   };
-  openSubSettings({ tab, translationLang: trLang });
+  // The title of the video is a layer in the editor: shown there and typed there (the pencil in «Слои»).
+  const title = $("titleOn").checked ? $("title").value.trim() : "";
+  openSubSettings({
+    tab, translationLang: trLang, sample: title ? { title } : undefined,
+    onTitle: (t) => { $("title").value = t; $("titleOn").checked = Boolean(t.trim()); $("title").dispatchEvent(new Event("input", { bubbles: true })); $("titleOn").dispatchEvent(new Event("change", { bubbles: true })); },
+  });
 }
 
 /** Ready levels of pause cutting: shortest pause that is cut and silence kept next to the words. */

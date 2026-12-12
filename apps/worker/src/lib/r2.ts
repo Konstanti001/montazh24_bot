@@ -29,6 +29,8 @@ export const keys = {
   dubs: (userId: number, projectId: string, pair: string, voice: string) => `users/${userId}/dubs/${projectId}.${pair}.${voice}.json`,
   output: (userId: number, jobId: string) => `users/${userId}/outputs/${jobId}.mp4`,
   logo: (userId: number) => `users/${userId}/logo`,
+  /** The logo as uploaded; `logo` is the picture the video takes, drawn from it with the chosen look. */
+  logoSrc: (userId: number) => `users/${userId}/logo-src`,
   /** The single own track from before «Моя музыка»; it is now one of the collection's tracks. */
   userMusic: (userId: number) => `users/${userId}/music`,
   /** A track of the user's music collection. */

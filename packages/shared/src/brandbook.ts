@@ -99,6 +99,15 @@ export const AudioSchema = z.object({
     .default({ trackId: "none", mode: "ducking", levelLufs: -26, startSec: 0, endSec: 0 }),
 });
 
+export const LOGO_CUTS = ["none", "bg", "mark"] as const;
+export const LOGO_SHAPES = ["none", "rounded", "circle"] as const;
+export const LOGO_PLATES = ["none", "white", "dark", "glass"] as const;
+export const LOGO_FRAMES = ["none", "white", "gold", "dark"] as const;
+/** Room for the shadow on each side of the logo picture, as a part of the logo's width (the same number in logostyle.js). */
+export const LOGO_SHADOW_PAD = 0.12;
+/** How much wider than the logo its picture is: the shadow needs room around it. */
+export const logoPad = (l: { shadow?: boolean }): number => (l.shadow ? LOGO_SHADOW_PAD : 0);
+
 /** The user's logo over the video. Also the saved «Настройки → Логотип» (users.logo_prefs). */
 export const LogoSchema = z.object({
   enabled: z.boolean().default(false),
@@ -108,6 +117,16 @@ export const LogoSchema = z.object({
   /** A place set by hand in the style editor: the logo's middle as parts of the frame. Absent = the corner. */
   x: z.number().min(0).max(1).optional(),
   y: z.number().min(0).max(1).optional(),
+  // The look of the logo, chosen in the style editor. The Mini App draws it into the picture the video takes
+  // (the uploaded original is kept beside it), so these fields only remember the choice; `shadow` also widens the picture.
+  /** "bg": the background around the sign is removed; "mark": only the sign itself stays. */
+  cut: z.enum(LOGO_CUTS).optional(),
+  /** One colour for the sign («Только знак»); "" or absent = its own colours. */
+  tint: z.union([z.literal(""), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).optional(),
+  shape: z.enum(LOGO_SHAPES).optional(),
+  plate: z.enum(LOGO_PLATES).optional(),
+  frame: z.enum(LOGO_FRAMES).optional(),
+  shadow: z.boolean().optional(),
 });
 export type LogoPrefs = z.infer<typeof LogoSchema>;
 

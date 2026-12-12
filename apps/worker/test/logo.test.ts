@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { BrandbookError, parseBrandbook, parseLogoPrefs } from "@montazher/shared";
-import { applyLogo, deleteLogo, getLogoPrefs, logoInfo, saveLogoPrefs } from "../src/lib/logo.ts";
+import { applyLogo, deleteLogo, getLogoPrefs, logoInfo, logoUpload, saveLogoPrefs } from "../src/lib/logo.ts";
 
 function makeEnv() {
   const db = new DatabaseSync(":memory:");
@@ -56,4 +56,29 @@ test("every job takes the saved logo: on only when switched on and uploaded", as
   assert.equal(after.enabled, false);
   assert.equal(after.corner, "bottomRight");
   assert.equal((await logoInfo(env, 1)).has, false);
+});
+
+test("the look of the logo: saved with the settings; the original is kept beside the picture for the video", async () => {
+  const { env, store } = makeEnv();
+  const look = { cut: "mark", tint: "#ffffff", shape: "circle", plate: "glass", frame: "gold", shadow: true } as const;
+  await saveLogoPrefs(env, 1, { enabled: true, ...look });
+  assert.deepEqual(await getLogoPrefs(env, 1), { enabled: true, corner: "topRight", opacity: 0.85, widthPx: 180, ...look });
+  await assert.rejects(saveLogoPrefs(env, 1, { shape: "star" }), BrandbookError);
+  await assert.rejects(saveLogoPrefs(env, 1, { tint: "red" }), BrandbookError);
+
+  store.add("users/1/logo"); store.add("users/1/logo-src");
+  assert.equal((await logoInfo(env, 1)).hasSrc, true);
+  assert.match(await logoUpload(env, 1, "src"), /users\/1\/logo-src/);
+  assert.match(await logoUpload(env, 1, "styled"), /users\/1\/logo\?/);
+  assert.equal(store.has("users/1/logo-src"), true);
+  // a plain upload is a new logo from an older Mini App: the old original no longer fits it
+  assert.match(await logoUpload(env, 1, undefined), /users\/1\/logo\?/);
+  assert.equal(store.has("users/1/logo-src"), false);
+  // the job gets the look with the settings
+  const b = parseBrandbook({});
+  await applyLogo(env, 1, b);
+  assert.equal(b.overlay.logo.shadow, true);
+  store.add("users/1/logo-src");
+  await deleteLogo(env, 1);
+  assert.equal(store.has("users/1/logo-src"), false);
 });

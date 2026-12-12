@@ -20,14 +20,40 @@ export async function saveLogoPrefs(env: Env, userId: number, raw: unknown): Pro
 }
 
 /** What «Настройки → Логотип» shows: the settings, whether a logo is uploaded, and a short-lived link to see it. */
-export async function logoInfo(env: Env, userId: number): Promise<LogoPrefs & { has: boolean; url: string | null }> {
+export async function logoInfo(env: Env, userId: number): Promise<LogoPrefs & { has: boolean; hasSrc: boolean; url: string | null }> {
   const prefs = await getLogoPrefs(env, userId);
-  const has = Boolean(await env.BUCKET.head(keys.logo(userId)));
-  return { ...prefs, has, url: has ? await presign(env, keys.logo(userId), "GET", 3600) : null };
+  const [logo, src] = await Promise.all([env.BUCKET.head(keys.logo(userId)), env.BUCKET.head(keys.logoSrc(userId))]);
+  const has = Boolean(logo);
+  return { ...prefs, has, hasSrc: has && Boolean(src), url: has ? await presign(env, keys.logo(userId), "GET", 3600) : null };
+}
+
+const SRC_MAX = 6 * 1024 * 1024;
+/**
+ * The logo as it was uploaded, for the Mini App to draw the look from (a data URL: a canvas cannot read a picture
+ * from another address). Logos uploaded before looks existed have no original yet: then it is the logo itself.
+ */
+export async function logoSource(env: Env, userId: number): Promise<{ dataUrl: string } | null> {
+  const obj = (await env.BUCKET.get(keys.logoSrc(userId))) ?? (await env.BUCKET.get(keys.logo(userId)));
+  if (!obj || obj.size > SRC_MAX) return null;
+  const bytes = new Uint8Array(await obj.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { dataUrl: `data:image/png;base64,${btoa(bin)}` };
+}
+
+/**
+ * Where the Mini App uploads a logo. "src": the original; "styled": the picture drawn from it; anything else
+ * is a plain new logo (an older Mini App), so the original kept from the previous logo goes away.
+ */
+export async function logoUpload(env: Env, userId: number, kind: unknown): Promise<string> {
+  if (kind === "src") return presign(env, keys.logoSrc(userId), "PUT", 600);
+  if (kind !== "styled") await env.BUCKET.delete(keys.logoSrc(userId));
+  return presign(env, keys.logo(userId), "PUT", 600);
 }
 
 export async function deleteLogo(env: Env, userId: number): Promise<LogoPrefs> {
   await env.BUCKET.delete(keys.logo(userId));
+  await env.BUCKET.delete(keys.logoSrc(userId));
   return saveLogoPrefs(env, userId, { ...(await getLogoPrefs(env, userId)), enabled: false });
 }
 

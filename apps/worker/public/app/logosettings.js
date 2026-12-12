@@ -2,11 +2,12 @@
 // Saved on the server (GET/PUT/DELETE /api/logo); every branch (Видео, Текст или аудио, Коран) takes it when
 // the video is built. Opened from the main app's «Настройки» and from the logo line in each branch.
 
+import { fileCanvas, logoBody, logoPad, sendLogo } from "./logostyle.js";
+
 const tg = window.Telegram?.WebApp;
 
 export const CORNERS = { topLeft: "Вверху слева", topRight: "Вверху справа", bottomLeft: "Внизу слева", bottomRight: "Внизу справа" };
 const SIZES = [[120, "Маленький"], [180, "Средний"], [260, "Крупный"]];
-const MAX_SIDE = 800; // the logo is shrunk to this before upload: the video is 1080 px wide
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -16,20 +17,6 @@ export function logoSummary(info) {
   if (!info.has) return "Не загружен: нажмите, чтобы загрузить";
   if (!info.enabled) return "Выключен";
   return `Включён · ${info.x !== undefined && info.y !== undefined ? "своё место" : CORNERS[info.corner].toLowerCase()}`;
-}
-
-/** Any picture → PNG no wider or taller than MAX_SIDE, keeping transparency. */
-async function toPng(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error("Не получилось открыть картинку. Нужен PNG, JPG или WebP.")); i.src = url; });
-    const k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(img.naturalWidth * k));
-    c.height = Math.max(1, Math.round(img.naturalHeight * k));
-    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-    return await new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error("Не получилось подготовить картинку."))), "image/png"));
-  } finally { URL.revokeObjectURL(url); }
 }
 
 let current = null;
@@ -55,7 +42,7 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
         <div class="lg-frame" data-frame><span class="lg-sub">Ваш ролик</span><img data-img alt="Логотип" /></div>
         <div class="lg-side">
           <label class="file small lg-up"><input data-file type="file" accept="image/png,image/jpeg,image/webp" /><span data-uplabel>＋ Загрузить логотип</span></label>
-          <p class="muted small">Лучше PNG с прозрачным фоном.</p>
+          <p class="muted small">Убрать фон, сделать кружок, рамку или тень можно в редакторе стиля: «Шрифты и субтитры» → Слои → ✎ у логотипа.</p>
           <button type="button" class="secondary small danger hidden" data-del>🗑 Удалить логотип</button>
         </div>
       </div>
@@ -84,15 +71,17 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
     // The frame stands for a 1080 px wide video; margins as in the render (48 px from the side, 120 / 160 px from top / bottom).
     const fw = q("[data-frame]").clientWidth || 120;
     const s = fw / 1080;
-    img.style.width = `${Math.round(st.widthPx * s)}px`;
+    // with a shadow the picture is wider than the logo: the room around it is part of the picture
+    const pad = Math.round(st.widthPx * logoPad(info));
+    img.style.width = `${Math.round((st.widthPx + 2 * pad) * s)}px`;
     img.style.opacity = String(st.opacity);
     img.style.left = img.style.right = img.style.top = img.style.bottom = img.style.transform = "";
     if (free()) {
       // its own place from the style editor: the logo's middle as parts of the frame
       img.style.left = `${st.x * 100}%`; img.style.top = `${st.y * 100}%`; img.style.transform = "translate(-50%, -50%)";
     } else {
-      img.style[st.corner.endsWith("Left") ? "left" : "right"] = `${Math.round(48 * s)}px`;
-      img.style[st.corner.startsWith("top") ? "top" : "bottom"] = `${Math.round((st.corner.startsWith("top") ? 120 : 160) * s)}px`;
+      img.style[st.corner.endsWith("Left") ? "left" : "right"] = `${Math.round(Math.max(0, 48 - pad) * s)}px`;
+      img.style[st.corner.startsWith("top") ? "top" : "bottom"] = `${Math.round(Math.max(0, (st.corner.startsWith("top") ? 120 : 160) - pad) * s)}px`;
     }
     q("[data-uplabel]").textContent = info.has ? "🔄 Заменить логотип" : "＋ Загрузить логотип";
     q("[data-del]").classList.toggle("hidden", !info.has);
@@ -110,7 +99,7 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
   // answer in 20 s shows an error here in the sheet (a Telegram alert can fail to open), and the buttons never stay stuck.
   const msg = (text, bad = false) => { const m = q("[data-msg]"); m.textContent = text; m.classList.toggle("bad", bad); };
   const timeout = (p, what) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(`${what} не ответило. Проверьте интернет и попробуйте ещё раз.`)), 20000))]);
-  const put = () => timeout(api("/logo", { method: "PUT", body: JSON.stringify({ enabled: info.has && st.enabled, corner: st.corner, widthPx: st.widthPx, opacity: st.opacity, ...(free() ? { x: st.x, y: st.y } : {}) }) }), "Сохранение");
+  const put = () => timeout(api("/logo", { method: "PUT", body: JSON.stringify(logoBody({ ...info, ...st, enabled: info.has && st.enabled })) }), "Сохранение");
   let timer = 0, seq = 0, dirty = false, last = Promise.resolve(true);
   const persist = () => {
     clearTimeout(timer); timer = 0;
@@ -133,10 +122,8 @@ export async function openLogoSettings({ api, toast, onChange, onClose } = {}) {
     const lab = q("[data-uplabel]"); lab.textContent = "⏳ Загружаю…";
     try {
       msg("Загружаю логотип…");
-      const png = await toPng(f);
-      const { uploadUrl } = await timeout(api("/logo", { method: "POST", body: "{}" }), "Сервер");
-      const r = await timeout(fetch(uploadUrl, { method: "PUT", body: png, headers: { "Content-Type": "image/png" } }), "Загрузка");
-      if (!r.ok) throw new Error("Не получилось загрузить логотип. Попробуйте ещё раз.");
+      // the original is kept, and the video takes the picture drawn from it with the look chosen in the style editor
+      await timeout(sendLogo(api, await fileCanvas(f), info, true), "Загрузка");
       info.has = true;
       st.enabled = true; // a new logo is meant to be used
       render();

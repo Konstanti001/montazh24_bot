@@ -1285,6 +1285,8 @@ async function init() {
     await openSubSettings({
       tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
       // The two line switches here and the layer ticks in the editor are one choice.
+      // The title typed in the editor (the pencil in «Слои») is the title of this reel.
+      onTitle: (t) => { $("titleText").value = t; $("titleOn").checked = Boolean(t.trim()); S.titleAuto = ""; syncOpts(); summary(); savePrefsSoon(); },
       layers: { main: $("subsOn").checked, tr: $("trOn").checked },
       onLayers: (l) => {
         $("subsOn").checked = l.main; $("trOn").checked = l.tr;
