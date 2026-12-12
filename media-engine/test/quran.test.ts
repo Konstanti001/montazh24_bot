@@ -183,10 +183,13 @@ test("паузы чтеца берутся из silencedetect: середина 
   assert.deepEqual(silenceMiddles(log), [1.4, 3.25]);
 });
 
-test("файл QF режется там, где начинается звук, а не по первому слову QF (слова не проглатываются)", async () => {
+test("файл QF режется там, где начинается звук, а не по первому слову QF (слова не проглатываются)", () => {
   assert.equal(leadSilence("x silence_start: 0\nx silence_end: 1.2 | silence_duration: 1.2\n"), 1.15);
   assert.equal(leadSilence("x silence_start: 2.5\nx silence_end: 3 | silence_duration: 0.5\n"), 0, "звук с самого начала");
   assert.equal(leadSilence(""), 0);
+});
+
+test("начало звука находится в настоящем файле", { skip: !hasFfmpeg }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "lead-"));
   try {
     const f = join(dir, "a.wav");
