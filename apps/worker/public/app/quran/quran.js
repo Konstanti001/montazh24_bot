@@ -14,7 +14,7 @@ initTelegramWindow(tg);
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
-const S = { trWhen: "end", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
+const S = { durs: new Map(), trWhen: "end", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
   // The project the page works in (the section's draft until the first build); `heard`: reciters listened to in it.
   projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
   // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
@@ -542,6 +542,24 @@ function togglePick(item) {
   else S.picked.push(item);
   renderFrames();
 }
+// ---------- length of the picked clips: to see at once whether they cover the reel (просьба Mi 2026-12-12) ----------
+const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`.replace(/^(\d+):60$/, (_, m) => `${+m + 1}:00`);
+/** Seconds of video among the picked frames, or 0 when none is a clip (a clip whose length is not known yet counts 0). */
+function videoSec() {
+  return S.picked.reduce((a, p) => a + (p.type === "video" ? (p.dur || S.durs.get(keyOf(p)) || 0) : 0), 0);
+}
+/** «Мои фото» clips have no length from the server: the browser reads it from the file's header once. */
+function probeDurations() {
+  for (const p of S.picked) {
+    const k = keyOf(p);
+    if (p.type !== "video" || p.dur || S.durs.has(k) || !p.url) continue;
+    S.durs.set(k, 0);
+    const v = document.createElement("video");
+    v.preload = "metadata"; v.muted = true;
+    v.onloadedmetadata = () => { if (Number.isFinite(v.duration) && v.duration > 0) { S.durs.set(k, v.duration); renderPicked(); summary(); } v.removeAttribute("src"); v.load(); };
+    v.src = p.url;
+  }
+}
 /** «▶ 0:12 · 60 к/с»: the clip's length and, when it is smooth (50–60 frames a second), that too. */
 function clipLabel(x) {
   const bits = ["▶"];
@@ -589,7 +607,9 @@ function renderPicked() {
     box.append(t);
   });
   $("pickedBox").classList.toggle("hidden", !S.picked.length);
-  $("pickedNote").textContent = `Выбрано кадров: ${S.picked.length}`;
+  const vids = videoSec();
+  $("pickedNote").textContent = `Выбрано кадров: ${S.picked.length}${vids ? ` · видео ${fmtDur(vids)}` : ""}`;
+  probeDurations();
   autoHint();
 }
 
@@ -715,7 +735,12 @@ function autoHint() {
   $("shotBox").classList.toggle("hidden", auto);
   const n = S.picked.length;
   let hint = "";
-  if (auto && n && S.estSec) {
+  const byLength = $("fit").value === "length" && S.picked.some((p) => p.type === "video");
+  if (byLength && S.estSec) {
+    const vs = videoSec(), reel = S.estSec + ($("tafsirOn").checked ? tfSec() + 1 : 0);
+    hint = !vs ? "Видео по своей длине" : vs >= reel ? "Видео по своей длине, лишнее срежется с длинных"
+      : $("slowmo").value === "off" ? "Видео короче ролика, они повторятся" : "Видео короче ролика, они замедлятся";
+  } else if (auto && n && S.estSec) {
     // Only clips are picked and may slow down: each one stretches over its time instead of repeating.
     const stretch = $("slowmo").value !== "off" && S.picked.every((p) => p.type === "video");
     const sec = Math.min(stretch ? Infinity : 10, Math.max(1.5, S.estSec / n));
@@ -821,7 +846,9 @@ function summary() {
   if (tfOn) bits.push(`📚 Тафсир после аята${S.tf.voice === "own" ? ", мой голос" : ""}`);
   if (S.estSec) bits.push(`⏱ ≈ ${fmt(S.estSec + (tfOn ? tfSec() + 1 : 0))}`);
   // Одна спокойная строка над кнопкой (минимализм, Mi 2026-12-11): подробности видны в шагах.
-  $("summary").textContent = [bits[0], S.estSec ? bits[bits.length - 1] : null].filter(Boolean).map((b) => b.replace(/^\S+\s/, "")).join(" · ");
+  const vids = S.output === "reel" ? videoSec() : null;
+  $("summary").textContent = [...[bits[0], S.estSec ? bits[bits.length - 1] : null].filter(Boolean).map((b) => b.replace(/^\S+\s/, "")),
+    vids ? `видео ${fmtDur(vids)}` : null].filter(Boolean).join(" · ");
   autoHint();
   if (!S.building) stepSums(rec, tr);
 }
@@ -996,6 +1023,7 @@ function applyPrefs(p, fromLink) {
   setIf("shuffle", p.shuffle);
   setIf("transition", p.transition);
   setIf("slowmo", p.slowmo);
+  setIf("fit", p.fit);
   setIf("autoShot", p.autoShot);
   setIf("shot", p.shotSec);
   setIf("color", p.color);
@@ -1014,7 +1042,7 @@ function collectPrefs() {
     tafsirMode: S.tf.mode, tafsirSec: S.tf.sec, tafsirVoice: S.tf.voice, tafsirOwn: S.tf.ownId || undefined, tafsirShow: $("tafsirShow").checked,
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
-    transition: $("transition").value, slowmo: $("slowmo").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
+    transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value), color: $("color").value,
     subsOn: $("subsOn").checked, look: $("look").value, show: $("show").value, trText: $("trText").checked, labelOn: $("labelOn").checked,
   };
 }
@@ -1059,7 +1087,7 @@ async function go() {
         picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type })),
         themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
         transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
-        slowmo: $("slowmo").value || "blend",
+        slowmo: $("slowmo").value || "blend", fit: $("fit").value || "length",
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       color: $("color").value, titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.fromStudio ? undefined : $("look").value || undefined,
@@ -1171,6 +1199,7 @@ async function init() {
   fillSelect("tafsir", S.cfg.tafsirs.map((t) => ({ id: t.id, title: `${t.title}${t.lang === "ar" ? " · араб." : ""}` })), S.cfg.tafsirs[0]?.id);
   fillSelect("transition", S.cfg.transitions, "fade");
   fillSelect("slowmo", S.cfg.slowmos || [], "blend");
+  fillSelect("fit", S.cfg.fits || [], "length");
   fillLooks();
   applyFlags();
   showPrefs(S.cfg.prefs, s >= 1 && s <= 114);
@@ -1180,7 +1209,7 @@ async function init() {
   $("basmala").onchange = changed;
   $("translation").onchange = () => { refreshAyahs(true); summary(); };
   for (const id of ["trOn", "subsOn"]) $(id).addEventListener("change", () => refreshAyahs(false));
-  for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn", "slowmo", "trText", "labelOn"]) $(id).addEventListener("change", summary);
+  for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "color", "titleOn", "slowmo", "fit", "trText", "labelOn"]) $(id).addEventListener("change", summary);
   $("readOn").addEventListener("change", syncOpts);
   $("titleText").addEventListener("input", summary);
   $("titleOn").addEventListener("change", () => { if ($("titleOn").checked) { fillTitle(true); summary(); } });
