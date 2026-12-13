@@ -55,3 +55,14 @@ test("в окошке «Вид кадра» переходы играют тол
   assert.match(studio, /if \(step === 3\) timer = setTimeout\(next, 1500\)/);
   assert.match(studio, /if \(!root\.isConnected \|\| step !== 3\) return;/);
 });
+
+test("вид кадра без карандаша: второе нажатие на выбранную карточку разворачивает её; лента только вбок (Mi 2026-12-13)", () => {
+  const css = readFileSync(new URL("quran.css", dir), "utf8");
+  const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
+  assert.equal(js.includes("pk-edit"), false, "карандаша нет");
+  assert.match(js, /if \(b\.classList\.contains\("on"\) && !e\.target\.closest\("\.pk-i"\)\) \{ pinToFront\(b\.dataset\.id, false\); openFrameLook\(\); return; \}/);
+  assert.match(css, /\.pins \{[^}]*overflow-y: hidden;/);
+  assert.match(css, /\.pin \.pk-pv \{[^}]*height: calc\(60cqw \* 16 \/ 9\)/);
+  assert.match(studio, /class="ls-island"/, "вырез под камеру");
+  assert.match(css, /\.ls-pop \.ls-panel \{[^}]*background: none;/, "без коричневой панели");
+});

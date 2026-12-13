@@ -73,7 +73,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   root.innerHTML = `${lift ? `<div class="ls-panel">` : ""}
     <header class="ls-h"><button type="button" class="ls-x">Отмена</button><b>${esc(lift?.title || "Вид кадра")}</b><button type="button" class="ls-ok">Сохранить</button></header>
     <div class="ls-stage"><div class="ls-frame">
-      <div class="ls-pic"><div class="ls-shot"><img alt="" /></div><div class="ls-shot"><img alt="" /></div></div>
+      ${lift ? `<i class="ls-island" aria-hidden="true"></i>` : ""}<div class="ls-pic"><div class="ls-shot"><img alt="" /></div><div class="ls-shot"><img alt="" /></div></div>
       <div class="ls-glow"></div><div class="ls-vig"></div>
       <svg class="ls-grain" aria-hidden="true"><filter id="lsGr"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2"/></filter><rect width="100%" height="100%" filter="url(#lsGr)"/></svg>
       ${lift?.overlay ? `<div class="pk-pv ls-pin">${lift.overlay}</div>` : ayah ? `<div class="ls-text"><div class="ls-ar" dir="rtl">${esc(ayah.ar)}</div>${ayah.tr ? `<div class="ls-tr">${esc(ayah.tr)}</div>` : ""}</div>` : ""}
@@ -227,10 +227,12 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   const liftUp = () => {
     if (still) return;
     lift.from.style.visibility = "hidden";
-    $(".ls-frame").animate([{ ...flip(), borderRadius: "14px" }, { transform: "none", borderRadius: "16px" }], { duration: 420, easing: EASE });
-    root.animate([{ backgroundColor: "rgba(10,12,18,0)", backdropFilter: "blur(0)" }, { backgroundColor: "rgba(10,12,18,.55)", backdropFilter: "blur(16px)" }], { duration: 300, easing: "ease-out" });
-    $(".ls-panel")?.animate([{ backgroundColor: "rgba(36,31,23,0)", boxShadow: "0 0 0 0 rgba(0,0,0,0)" }, { backgroundColor: "rgba(36,31,23,1)", boxShadow: "0 0 0 1px rgba(255,255,255,.07), 0 24px 60px rgba(0,0,0,.6)" }], { duration: 300, easing: "ease-out" });
-    rest().forEach((x, i) => x?.animate([{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }], { duration: 320, delay: 140 + i * 30, easing: EASE, fill: "backwards" }));
+    // Сама карточка поднимается и вырастает в телефон (Mi 2026-12-13), подложка становится матовым стеклом, а настройки
+    // выезжают из-под кадра вниз; шапка проявляется сверху.
+    $(".ls-frame").animate([flip(), { transform: "none" }], { duration: 440, easing: EASE });
+    root.animate([{ backgroundColor: "rgba(16,14,12,0)", backdropFilter: "blur(0) saturate(100%)" }, { backgroundColor: "rgba(16,14,12,.38)", backdropFilter: "blur(24px) saturate(160%)" }], { duration: 320, easing: "ease-out" });
+    $(".ls-h")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 200, fill: "backwards" });
+    [$(".ls-steps"), $(".ls-body"), $(".ls-f")].forEach((x, i) => x?.animate([{ opacity: 0, transform: "translateY(-56px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: 220 + i * 40, easing: EASE, fill: "backwards" }));
   };
   let closing = false;
   const close = () => {
@@ -245,9 +247,8 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
     };
     if (still || !lift.from.isConnected) return done();
     rest().forEach((x) => x?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" }));
-    root.animate([{ backgroundColor: "rgba(10,12,18,.55)", backdropFilter: "blur(16px)" }, { backgroundColor: "rgba(10,12,18,0)", backdropFilter: "blur(0)" }], { duration: 340, easing: "ease-in", fill: "forwards" });
-    $(".ls-panel")?.animate([{ backgroundColor: "rgba(36,31,23,1)" }, { backgroundColor: "rgba(36,31,23,0)", boxShadow: "0 0 0 0 rgba(0,0,0,0)" }], { duration: 260, easing: "ease-in", fill: "forwards" });
-    $(".ls-frame").animate([{ transform: "none", borderRadius: "16px" }, { ...flip(), borderRadius: "14px" }], { duration: 360, easing: EASE, fill: "forwards" }).onfinish = done;
+    root.animate([{ backgroundColor: "rgba(16,14,12,.38)", backdropFilter: "blur(24px) saturate(160%)" }, { backgroundColor: "rgba(16,14,12,0)", backdropFilter: "blur(0) saturate(100%)" }], { duration: 340, easing: "ease-in", fill: "forwards" });
+    $(".ls-frame").animate([{ transform: "none" }, flip()], { duration: 360, easing: EASE, fill: "forwards" }).onfinish = done;
   };
   const save = () => { haptic(); onSave?.({ ...v }); close(); };
   // Предохранитель (Mi 2026-12-13): окно закрыли тапом мимо или «Назад», а выбор менялся — «Сохранить изменения?».
