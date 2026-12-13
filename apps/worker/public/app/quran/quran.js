@@ -884,8 +884,8 @@ function pinSample() {
   };
 }
 /** A card is small: its words are drawn larger than in the frame so they can be read (Mi 2026-12-13). */
-// One factor for all lines, so the card keeps the proportions of the reel (Mi 2026-12-13: «проверь по пропорциям»).
-const PIN_READ = { ar: 1.3, tr: 1.3, label: 1.3, rec: 1.3 };
+// Back to the factors Mi called ideal (2026-12-13: «первый раз идеально… верни назад, как было»).
+const PIN_READ = { ar: 1.3, tr: 1.7, label: 1.5, rec: 1.4 };
 function pinFrame(p, smp) {
   const pv = p.pv, page = p.page, d = pv.deco;
   const shot = S.picked.find((x) => x.thumb || x.type === "image");
@@ -902,7 +902,7 @@ function pinFrame(p, smp) {
   const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
   const block = [
     pv.label.place === "above" ? lab : "",
-    `<div class="pk-par" style="font-size:${cq(pv.ar.size * PIN_READ.ar * fitAr)};color:${pv.ar.color};${glow}">${esc(smp.ar)}${num}</div>`,
+    `<div class="pk-par" style="font-size:${cq(Math.min(pv.ar.size, 118) * PIN_READ.ar * fitAr)};color:${pv.ar.color};${glow}">${esc(smp.ar)}${num}</div>`,
     d.line === "between" ? line(d.width) : "",
     smp.tr ? `<div class="pk-ptr" style="${fontCss(pv.tr, (pv.tr.size || 40) * PIN_READ.tr * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${esc(smp.tr)}</div>` : "",
     pv.label.place === "below" ? lab : "",
