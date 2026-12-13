@@ -26,6 +26,7 @@ test("полоса: сначала первый шаг, при сборке по
   assert.deepEqual(walk(["rendering", "rendering", "rendering", "queued"], 5), [1, 2, 3, 3], "назад не возвращается");
 });
 
-test("для MP3 шаги «Вид», «Текст и аудио» и «Фон» скрыты", () => {
-  for (const id of ["pinSec", "looksSec", "visualSec"]) assert.match(js, new RegExp(`\\$\\("${id}"\\)\\.classList\\.toggle\\("hidden", v === "mp3"\\)`), id);
+test("для MP3 шаги «Вид и фон» и «Текст и аудио» скрыты, отдельного «Фон» нет", () => {
+  assert.equal(html.includes('id="visualSec"'), false);
+  for (const id of ["pinSec", "looksSec"]) assert.match(js, new RegExp(`\\$\\("${id}"\\)\\.classList\\.toggle\\("hidden", v === "mp3"\\)`), id);
 });

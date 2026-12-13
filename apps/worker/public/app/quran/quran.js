@@ -5,7 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261213w";
+import { openLookStudio } from "./lookstudio.js?v=20261214v";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -862,6 +862,21 @@ const PIN_BG = {
   bw: "linear-gradient(#9a9a9a 0%,#5c5c5c 55%,#1c1c1c 100%)",
 };
 const pinOf = (id) => (S.cfg.pins || []).find((p) => p.id === id);
+/**
+ * The free photo of each look (Mi 2026-12-13: горы, море, цветы, Мекка, Медина, лес): the card shows it while nothing
+ * is picked, and the reel takes its frames from the same theme. Comes once from the server's shared base.
+ */
+const lookBg = (id) => { const b = S.lookBgs?.[id]; return b ? { url: b.url, thumb: b.thumb, type: "image" } : null; };
+async function loadLookBgs() {
+  try { S.lookBgs = (await api("/quran/look-bgs")).bgs || {}; } catch { S.lookBgs = {}; }
+  paintPins(); summary();
+}
+/** The stock search of the reel: the look's theme while nothing is picked and no own query is typed. */
+function lookTheme() {
+  const pin = S.pin ? pinOf(S.pin) : null, q = $("query").value.trim();
+  if (!S.picked.length && pin?.bg && !q) return { themes: [], query: pin.bg.q };
+  return { themes: [...S.themes], query: q };
+}
 /** Frame pixels (of 1080) as container units of the small card. */
 const cq = (px) => `${(px / 10.8).toFixed(2)}cqw`;
 // The card is the reel in small (Mi 2026-12-13: «размеры не вернулись… такие же огромные»): sizes in the reel's own
@@ -887,7 +902,7 @@ function pinSample() {
 }
 function pinFrame(p, smp) {
   const pv = p.pv, page = p.page, d = pv.deco;
-  const shot = S.picked.find((x) => x.thumb || x.type === "image");
+  const shot = S.picked.find((x) => x.thumb || x.type === "image") ?? lookBg(p.id);
   const img = shot ? `url('${String(shot.thumb || shot.url).replace(/'/g, "%27")}') center/cover` : PIN_BG[page.bgLook] || PIN_BG.cinema;
   const gray = page.bgLook === "bw" && shot ? "filter:grayscale(1);" : "";
   const label = page.label ? (S.ayahs ? smp.label[page.label] : PIN_LABEL[page.label]) : "";
@@ -901,7 +916,7 @@ function pinFrame(p, smp) {
   const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
   const block = [
     pv.label.place === "above" ? lab : "",
-    `<div class="pk-par" style="font-size:${cq(pv.ar.size * (pv.ar.em || 0.603) * fitAr)};line-height:${(pv.ar.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}">${esc(smp.ar)}${num}</div>`,
+    `<div class="pk-par" style="font-family:'${pv.ar.family || "KFGQPC Uthmanic Script HAFS"}';font-weight:${pv.ar.weight || 400};font-size:${cq(pv.ar.size * (pv.ar.em || 0.603) * fitAr)};line-height:${(pv.ar.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}">${esc(smp.ar)}${num}</div>`,
     d.line === "between" ? line(d.width) : "",
     smp.tr ? `<div class="pk-ptr" style="${fontCss(pv.tr, (pv.tr.size || 40) * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${esc(smp.tr)}</div>` : "",
     pv.label.place === "below" ? lab : "",
@@ -947,7 +962,7 @@ function openPinFonts(p, smp) {
   const words = (t, n) => String(t || "").split(/\s+/).filter(Boolean).slice(0, n).join(" ");
   const sample = (f) => {
     const v = p.pv[f.layer] || {};
-    if (f.layer === "ar") return `<div class="pf-smp pf-ar" dir="rtl">${esc(words(smp.ar, 4))}</div>`;
+    if (f.layer === "ar") return `<div class="pf-smp pf-ar" dir="rtl" style="font-family:'${v.family || "KFGQPC Uthmanic Script HAFS"}';font-weight:${v.weight || 400}">${esc(words(smp.ar, 4))}</div>`;
     if (f.layer === "rec" && v.lang === "ar") return `<div class="pf-smp" dir="rtl" style="font-family:'${v.family}';font-weight:${v.weight}">${esc(smp.rec.ar)}</div>`;
     const t = f.layer === "rec" ? smp.rec.ru : f.layer === "label" ? smp.label[p.page.label] || smp.label.name : words(smp.tr, 4) || "Во имя Аллаха";
     return `<div class="pf-smp" style="font-family:'${v.family}';font-weight:${v.weight};${v.upper ? "text-transform:uppercase;letter-spacing:.06em;" : ""}">${esc(t)}</div>`;
@@ -993,11 +1008,11 @@ function openPinFonts(p, smp) {
   }
   pinFontsOpen = root;
 }
-/** The card of `id` slides to the start of the strip (where the snapping puts the first card). */
+/** The card of `id` slides to the middle of the strip (the big cards snap to the centre, neighbours peek at both edges). */
 function pinToFront(id, smooth) {
   const box = $("pins"), b = box?.querySelector(`.pin[data-id="${CSS.escape(id || "")}"]`);
   if (!b) return;
-  const left = b.offsetLeft - box.firstElementChild.offsetLeft;
+  const left = b.getBoundingClientRect().left - box.getBoundingClientRect().left + box.scrollLeft - (box.clientWidth - b.offsetWidth) / 2;
   box.scrollTo({ left, behavior: smooth && !reduceMotion() ? "smooth" : "auto" });
 }
 // The pencil (Mi 2026-12-13, corrected): the card rises and grows into the frame, and under it the four steps of
@@ -1011,6 +1026,17 @@ function editPin(id, card) {
   // The look's own lines over the frame; the frame's picture and colour come from the studio itself.
   const overlay = pinFrame(p, pinSample()).replace(/^<div class="pk-pbg"[^>]*><\/div>/, "");
   openStudio({ from: pv, title: p.title, overlay });
+}
+/**
+ * «Вид кадра» (Mi 2026-12-13): the selected card rises as a window (not the whole screen) with the ready looks and the
+ * four steps; a tap on the empty space folds it back (asking «Сохранить изменения?» when something was changed).
+ */
+function openFrameLook() {
+  const id = S.pin || "";
+  pinToFront(id, false);
+  const card = $("pins").querySelector(`.pin[data-id="${CSS.escape(id)}"]`);
+  if (id && pinOf(id)) return editPin(id, card);
+  openStudio({ from: card?.querySelector(".pk-pv"), title: "Вид кадра" });
 }
 // «Стиль текста» says which look the reel takes (Mi 2026-12-13 asked whether a card and his own style clash): while
 // a ready look is picked, the row shows «Вид «…»» on top of the list; another style there gives the card up.
@@ -1079,7 +1105,6 @@ function pickBgLook(id, apply = true) {
     $("gradeAmt").value = String(p.amt); $("vignette").value = String(p.vig); $("grain").checked = p.grain;
     setIf("motion", p.motion); setIf("transition", p.tr);
   }
-  document.querySelectorAll("#bgLooks button").forEach((b) => b.classList.toggle("selected", b.dataset.l === L));
   $("lookStudioName").textContent = { cinema: "Кино", clean: "Чисто", warm: "Тёплый", night: "Ночь", bw: "Ч/Б" }[L];
   bgLookLabels();
 }
@@ -1093,7 +1118,9 @@ function bgLookParts() {
 }
 /** «Вид кадра»: примерка на выбранных кадрах (просьба Mi 2026-12-13); «Сохранить» ставит выбор на страницу. */
 function openStudio(lift = null) {
-  const photos = S.picked.map((p) => (p.type === "image" ? p.url || p.thumb : p.thumb)).filter(Boolean);
+  const own = S.picked.map((p) => (p.type === "image" ? p.url || p.thumb : p.thumb)).filter(Boolean);
+  const bg = S.pin ? lookBg(S.pin) : null;
+  const photos = own.length ? own : bg ? [bg.thumb || bg.url] : [];
   const a = S.ayahs?.[0];
   openLookStudio({
     value: { look: S.bgLook, gradeAmt: Number($("gradeAmt").value), vignette: Number($("vignette").value), grain: $("grain").checked, motion: $("motion").value || "auto", transition: $("transition").value || "fade" },
@@ -1171,10 +1198,9 @@ function syncOpts() {
 }
 function setOutput(v) {
   S.output = v;
-  $("visualSec").classList.toggle("hidden", v === "mp3");
   // MP3: nothing is on screen, so the step «Текст и аудио» hides (the translation voice is in «Аяты и чтец»).
   $("looksSec").classList.toggle("hidden", v === "mp3");
-  // MP3 has no picture: «Вид» hides too (unused steps hide, Mi 2026-12-13).
+  // MP3 has no picture: «Вид и фон» hides too (unused steps hide, Mi 2026-12-13).
   $("pinSec").classList.toggle("hidden", v === "mp3");
   $("reelOnly").classList.toggle("hidden", v === "mp3");
   $("go").textContent = v === "mp3" ? "Собрать MP3" : "Собрать ролик";
@@ -1221,15 +1247,15 @@ function stepSums(rec, tr) {
   setSum("sumAyahs", [ref, rec, readEff() !== "ar" ? "перевод вслух" : null, tfOn() ? "тафсир" : null]);
   const pin = S.pin ? pinOf(S.pin) : null;
   const lookName = pin ? pin.title : ownLookName();
-  setSum("sumLook", [pin ? pin.title : `Свой стиль: ${lookName}`]);
+  // «Вид и фон» (Mi 2026-12-13): the look, what the frames are, and «Вид кадра».
+  const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
+  const bg = S.picked.length ? `кадров: ${S.picked.length}` : !S.cfg.stock ? "тёмный фон"
+    : pin?.bg ? `фон: ${pin.bg.title}` : themes.length ? `стоки: ${themes.slice(0, 2).join(", ")}` : "кадры подберутся сами";
+  setSum("sumLook", [pin ? pin.title : `Свой стиль: ${lookName}`, bg, `вид кадра: ${BG_LOOKS[S.bgLook]?.name ?? "кино"}`]);
   const m = textMode();
   setSum("sumText", m === "none" ? ["Без текста на экране"]
     : m === "tr" ? ["Только перевод", tr.title, lookName]
     : [`Аят ${SPLIT_NAME[$("show").value] ?? "целиком"}`, m === "both" ? `перевод: ${tr.title}` : "без перевода", lookName]);
-  const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
-  const bg = S.picked.length ? `Выбрано кадров: ${S.picked.length}`
-    : S.cfg.stock ? (themes.length ? `Стоки: ${themes.slice(0, 2).join(", ")}` : "Кадры подберутся сами") : "Спокойный тёмный фон";
-  setSum("sumBg", [bg, `вид: ${BG_LOOKS[S.bgLook]?.name ?? "кино"}`]);
   setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? `заголовок: ${$("titleText").value.trim()}` : "без заголовка"]);
   // Строка «Тафсир» в первом шаге: выключен — «выкл», включён — чей тафсир и примерная длина.
   const sec = tfSec();
@@ -1276,9 +1302,8 @@ function clearRail() {
  */
 const BUILD = {
   ayahs: { run: "Получаю аяты и чтение…", fin: "Аяты и чтение получены" },
-  look: { run: "Накладываю вид…", fin: "Вид готов" },
+  look: { run: "Готовлю вид и кадры…", fin: "Вид и кадры готовы" },
   text: { run: "Готовлю текст и перевод…", fin: "Текст готов" },
-  bg: { run: "Готовлю кадры…", fin: "Кадры готовы" },
   reel: { run: "Собираю ролик…", fin: "Готово" },
 };
 /**
@@ -1378,8 +1403,8 @@ function applyPrefs(p, fromLink) {
   if (typeof p.tafsirText === "string" && p.tafsirFor) { $("tafsirEdit").value = p.tafsirText; S.tf.for = p.tafsirFor; }
   if (p.output) S.output = p.output;
   if (p.format) S.format = p.format;
-  setIf("myOn", p.myOn);
-  setIf("stock", p.stock);
+  // «Мои фото и видео» и «Кадры со стоков» только раскрывают загрузку и галерею над лентой видов (Mi 2026-12-13):
+  // страница открывается с ними сложенными, чтобы карточки видов были сразу на виду. Ролик берёт стоки всегда.
   setIf("stockSource", p.source, !$("stockSourceBox").classList.contains("hidden"));
   if (Array.isArray(p.themes)) S.themes = new Set(p.themes);
   setIf("query", p.query);
@@ -1470,7 +1495,8 @@ async function go() {
         // Picked frames go in this order; with none picked the stock frames are chosen automatically.
         own: false, stock: $("stock").checked && S.cfg.stock, source: $("stockSource").value,
         picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type })),
-        themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
+        // Nothing picked under a ready look: the frames come from the look's own theme (its card shows the first of them).
+        ...lookTheme(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
         transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
         slowmo: $("slowmo").value || "blend", fit: $("fit").value || "ayah",
         ...bgLookParts(), dim: S.dim || 0,
@@ -1612,6 +1638,7 @@ async function init() {
   initTafsir();
   // The narrator line shows the voice at once (not «…»), whatever is switched on.
   loadNarrator().catch(() => {});
+  loadLookBgs();
   $("reciter").onchange = () => { stopReciter(); hlRow(); paintReciters(); paintPins(); summary(); };
   // «Вид» opened: the chosen ayah's text for the cards, and the picked card in the first place.
   $("pinSec").querySelector(".acc-h").addEventListener("click", () => {
@@ -1638,8 +1665,7 @@ async function init() {
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
   $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
-  $("lookStudio").onclick = () => { haptic(); openStudio(); };
-  document.querySelectorAll("#bgLooks button").forEach((b) => { b.onclick = () => { haptic(); pickBgLook(b.dataset.l); summary(); savePrefsSoon(); }; });
+  $("lookStudio").onclick = () => { haptic(); openFrameLook(); };
   for (const id of ["gradeAmt", "vignette"]) $(id).addEventListener("input", bgLookLabels);
   $("go").onclick = go;
   $("photoFiles").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };

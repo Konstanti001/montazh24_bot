@@ -544,14 +544,18 @@ test("Quran looks: cinema bars, a line between the ayah and the translation, a c
 });
 
 test("Quran looks: the ayah size fits a typical «в одну строку» piece in one line of the 1000 px row (Mi 2026-12-13)", async () => {
-  const { patchBrandbook, QURAN_PIN_LOOKS, QURAN_AYAH_PX, QURAN_ROOM_PX, QURAN_ROW_PX, LINE_LETTERS, lineBox } = await import("@montazher/shared");
+  const { patchBrandbook, QURAN_PIN_LOOKS, QURAN_AYAH_PX, QURAN_ROOM_PX, QURAN_ROW_PX, LINE_LETTERS, lineBox, fontInfo } = await import("@montazher/shared");
   // 2:4, 29 letters (LINE_LETTERS is 30): measured 904 px at 112 by libass, the room is 920.
   const words = [{ w: "وَمَآ أُنزِلَ مِن قَبْلِكَ وَبِٱلْءَاخِرَةِ هُمْ يُوقِنُونَ ۝٤", start: 0.1, end: 3.5 }];
   const tr = { to: "ru", lines: [{ text: "и в то, что ниспослано до тебя, и они убеждены в Последней жизни.", start: 0.1, end: 3.5 }] };
   assert.equal(LINE_LETTERS, 30);
   assert.equal(QURAN_ROW_PX - QURAN_ROOM_PX, 80, "the tolerance: 40 px of the row at each side");
   for (const l of QURAN_PIN_LOOKS) {
-    assert.ok(l.style.sizePx <= QURAN_AYAH_PX, `${l.id}: ayah ${l.style.sizePx} > ${QURAN_AYAH_PX}`);
+    // 112 is the mushaf font's size; each look's own Arabic font (2026-12-13) is sized to the same median line width,
+    // so a font with narrower letters may be a little larger (up to 6%), a wider one smaller.
+    const hafs = fontInfo("KFGQPC Uthmanic Script HAFS"), f = fontInfo(l.style.font);
+    if (f.id === hafs.id) assert.ok(l.style.sizePx <= QURAN_AYAH_PX, `${l.id}: ayah ${l.style.sizePx} > ${QURAN_AYAH_PX}`);
+    else assert.ok(l.style.sizePx <= QURAN_AYAH_PX * 1.06 && l.style.sizePx >= QURAN_AYAH_PX * 0.7, `${l.id}: ayah ${l.style.sizePx}`);
     const { ml, mr } = lineBox(l.style.positionX, l.style.lineW, 1080);
     assert.ok(1080 - ml - mr <= QURAN_ROOM_PX, `${l.id}: room ${1080 - ml - mr}`);
     const b = patchBrandbook(parseBrandbook({}), { subtitles: { ...l.style, wordsOnScreen: 1 } as never });
@@ -560,14 +564,16 @@ test("Quran looks: the ayah size fits a typical «в одну строку» pie
 });
 
 test("Quran looks: the block in the middle of the frame, the read Arabic word glows instead of growing, no dotted circles", async () => {
-  const { patchBrandbook, QURAN_PIN_LOOKS, mushafText, fontForWord } = await import("@montazher/shared");
+  const { patchBrandbook, QURAN_PIN_LOOKS, mushafText, fontForWord, fontInfo } = await import("@montazher/shared");
   const words = "أُو۟لَٰٓئِكَ عَلَىٰ هُدًۭى مِّن رَّبِّهِمْ".split(" ").map((w, i) => ({ w, start: i * 0.5, end: i * 0.5 + 0.5, ...(i ? {} : { brk: true }) }));
   const tr = { to: "ru", lines: [{ text: "Они следуют верному руководству от их Господа,", start: 0, end: 2.5 }] };
   const b = patchBrandbook(parseBrandbook({}), { subtitles: { ...QURAN_PIN_LOOKS.find((l) => l.id === "glass")!.style, popActiveWord: true, activeWordColor: "#F5C451" } as never });
   const ass = buildAss(words, b, tr, { fit: true });
   const sub = Number(/Sub,,0,0,(\d+),/.exec(ass)![1]), trMv = Number(/Tr,,0,0,(\d+),/.exec(ass)![1]);
-  // The ayah's top and the translation's bottom are as far from the frame's middle (one line of HAFS 112 = 119 px).
-  const lineH = Math.round((QURAN_PIN_LOOKS.find((l) => l.id === "glass")!.style.sizePx * 119) / 112);
+  // The ayah's top and the translation's bottom are as far from the frame's middle (a line is the font's size × k:
+  // HAFS 112 = 119 px).
+  const gs = QURAN_PIN_LOOKS.find((l) => l.id === "glass")!.style;
+  const lineH = Math.round(gs.sizePx * fontInfo(gs.font).k);
   const top = 1920 - sub - lineH, bottom = 1920 - trMv;
   assert.ok(Math.abs((top + bottom) / 2 - 960) < 4, `middle ${(top + bottom) / 2}`);
   // One measured line stays one line; the read word keeps its size.
@@ -577,6 +583,7 @@ test("Quran looks: the block in the middle of the frame, the read Arabic word gl
   // The mushaf font's dotted circles: U+06DF drawn as its own zero U+06E0, U+06ED left out; U+06E3 goes to another font.
   assert.equal(mushafText("أُو۟لَٰٓئِكَ"), "أُو۠لَٰٓئِكَ");
   assert.equal(mushafText("هُدًۭى"), "هُدًى");
-  assert.doesNotMatch(ass, /[\u06DF\u06ED]/);
+  const hafs = "KFGQPC Uthmanic Script HAFS";
+  assert.doesNotMatch(buildAss(words, patchBrandbook(b, { subtitles: { font: hafs, arabicFont: hafs, sizePx: 112 } as never }), tr, { fit: true }), /[\u06DF\u06ED]/);
   assert.notEqual(fontForWord("يَبْصُۣطُ", "KFGQPC Uthmanic Script HAFS", "KFGQPC Uthmanic Script HAFS").id, "KFGQPC Uthmanic Script HAFS");
 });

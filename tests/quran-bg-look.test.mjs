@@ -1,4 +1,4 @@
-// «Вид кадра» в шаге «Фон» Корана (решение Mi 2026-12-12 по макету): пять плиток на виду, остальное в «Ещё настройки».
+// «Вид кадра» в шаге «Вид и фон» Корана (Mi 2026-12-12, окошком с 2026-12-13), остальное в «Ещё настройки».
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -8,10 +8,11 @@ const html = readFileSync(new URL("index.html", dir), "utf8");
 const js = readFileSync(new URL("quran.js", dir), "utf8");
 const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
 
-test("пять плиток «Вид кадра» стоят над «Ещё настройки», Кино по умолчанию", () => {
-  const looks = [...html.matchAll(/<button type="button" data-l="(\w+)">/g)].map((m) => m[1]);
-  assert.deepEqual(looks, ["cinema", "clean", "warm", "night", "bw"]);
-  assert.ok(html.indexOf('id="bgLooks"') < html.indexOf('id="fineOn"'));
+test("пять видов кадра (Кино по умолчанию) живут в окошке «Вид кадра», плиток на странице нет (Mi 2026-12-13)", () => {
+  const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
+  assert.equal(ids.has("bgLooks"), false);
+  assert.ok(html.indexOf('id="lookStudio"') < html.indexOf('id="fineOn"'));
+  for (const id of ["cinema", "clean", "warm", "night", "bw"]) assert.match(studio, new RegExp(`${id}: \\{ title:`));
   assert.match(js, /bgLook: "cinema"/);
   assert.match(js, /cinema: \{ grade: "cinema", amt: 60, vig: 40, grain: true, motion: "auto", tr: "fade"/);
 });
@@ -30,13 +31,19 @@ test("ролик получает вид кадра, сохранённый вы
   assert.match(js, /pickBgLook\(p\.bgLook \|\| "cinema", true\)/);
 });
 
-test("строка «Вид кадра» открывает примерку по шагам 1–4, «Сохранить» ставит выбор на страницу", () => {
+test("строка «Вид кадра» (кинокамера, без стрелки) поднимает выбранную карточку окошком с шагами 1–4", () => {
   const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
-  assert.match(html, /<button type="button" id="lookStudio" class="tx-row tx-nav"><span class="tx-l">Вид кадра<\/span>/);
+  const row = html.slice(html.indexOf('id="lookStudio"'), html.indexOf("</button>", html.indexOf('id="lookStudio"')));
+  assert.match(row, /class="tx-row tx-nav tx-cam"/);
+  assert.match(row, /<svg class="tx-ic"/, "значок камеры");
+  assert.match(row, /<span class="tx-l">Вид кадра<\/span>/);
+  assert.equal(row.includes("tx-go"), false, "без стрелки вбок");
   assert.match(js, /import \{ openLookStudio \} from "\.\/lookstudio\.js\?v=/);
-  assert.match(js, /\$\("lookStudio"\)\.onclick = \(\) => \{ haptic\(\); openStudio\(\); \}/);
+  assert.match(js, /\$\("lookStudio"\)\.onclick = \(\) => \{ haptic\(\); openFrameLook\(\); \}/);
   for (const t of ["Цвет", "Края и зерно", "Камера", "Переход"]) assert.ok(studio.includes(`title: "${t}"`), t);
-  // Тот же набор видов, что у плиток на странице.
-  for (const id of ["cinema", "clean", "warm", "night", "bw"]) assert.match(studio, new RegExp(`${id}: \\{ title:`));
-  assert.match(studio, /pushBack\(close\)/, "кнопка Telegram «Назад» закрывает примерку");
+  // Окошко, не весь экран: тап мимо и «Назад» спрашивают «Сохранить изменения?», если выбор менялся.
+  assert.match(studio, /"ls ls-lift ls-pop"/);
+  assert.match(studio, /Сохранить изменения\?/);
+  assert.match(studio, /e\.target === root\) softClose\(\)/);
+  assert.match(studio, /pushBack\(lift \? softClose : close\)/, "кнопка Telegram «Назад» закрывает примерку");
 });

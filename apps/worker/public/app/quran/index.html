@@ -5,19 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261214b" />
+  <link rel="modulepreload" href="./quran.js?v=20261214v" />
   <link rel="modulepreload" href="../subsettings.js?v=20261213w" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
   <link rel="modulepreload" href="./drum.js" />
-  <link rel="modulepreload" href="./lookstudio.js?v=20261213w" />
+  <link rel="modulepreload" href="./lookstudio.js?v=20261214v" />
   <link rel="modulepreload" href="../mediaviewer.js" />
   <link rel="modulepreload" href="../quick.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Aref+Ruqaa:wght@700&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261214b" />
+  <link rel="stylesheet" href="./quran.css?v=20261214v" />
 </head>
 <body>
   <main class="qmain">
@@ -67,13 +67,70 @@
         </div></div></div>
       </section>
 
-      <!-- Вид ролика (решение Mi 2026-12-13): лента готовых видов. Выбрал чтеца, вид и «Собрать»; редактор стиля нужен
-           только для своего вида («Свой стиль» = «Стиль текста» в шаге «Текст и аудио»). -->
+      <!-- «Вид и фон» (Mi 2026-12-13): бывшие шаги «Вид» и «Фон» в одном. Сверху свои кадры и стоки, ниже лента видов
+           (карточки крупные, соседние видны по краям), у каждого вида свой шрифт аята и своё бесплатное фото,
+           затем «Вид кадра» и «Ещё настройки». -->
       <section class="step" id="pinSec" data-step="look">
         <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
-        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Вид</b><span class="sum" id="sumLook"></span></span><span class="chev" aria-hidden="true"></span></div>
+        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Вид и фон</b><span class="sum" id="sumLook"></span></span><span class="chev" aria-hidden="true"></span></div>
         <div class="acc-b"><div><div class="acc-in">
+          <label class="q"><span class="qt"><b>Мои фото и видео</b></span><input id="myOn" type="checkbox" class="switch" /></label>
+          <div class="reveal" data-for="myOn"><div>
+            <label class="file small">
+              <input id="photoFiles" type="file" accept="image/*,video/*" multiple />
+              <span>Загрузить</span>
+            </label>
+            <div id="photoList" class="thumbs"></div>
+            <p id="photoNote" class="muted"></p>
+          </div></div>
+          <div id="stockFx">
+            <label class="q"><span class="qt"><b>Кадры со стоков</b></span><input id="stock" type="checkbox" class="switch" /></label>
+            <div class="reveal" data-for="stock"><div>
+              <div class="chips" id="themes"></div>
+              <input id="query" type="text" maxlength="80" placeholder="Свой запрос: kaaba, desert night" />
+              <button type="button" id="findStock" class="secondary">Показать кадры</button>
+              <div id="stockNote" class="muted"></div>
+              <div id="stockList" class="thumbs"></div>
+              <button type="button" id="moreStock" class="secondary hidden">Ещё кадры</button>
+            </div></div>
+          </div>
+          <p id="noStock" class="muted hidden">Без своих кадров фон будет тёмным.</p>
+          <div id="pickedBox" class="qpicked hidden">
+            <div class="qh"><b id="pickedNote"></b><button type="button" id="clearPicked" class="secondary small">Снять выбор</button></div>
+            <div id="pickedList" class="thumbs qstrip"></div>
+          </div>
           <div id="pins" class="pins" role="radiogroup" aria-label="Вид ролика"></div>
+          <!-- «Вид кадра» (Mi 2026-12-13): значок кинокамеры, без стрелки; тап поднимает выбранную карточку окошком с готовыми
+               видами (Кино, Чисто, Тёплый, Ночь, Ч/Б) и четырьмя шагами. -->
+          <div class="qbglook">
+            <button type="button" id="lookStudio" class="tx-row tx-nav tx-cam"><svg class="tx-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="12" height="10" rx="2"/><path d="M15 11.5l5-3v9l-5-3"/><circle cx="6.5" cy="5" r="2"/><circle cx="11.5" cy="5" r="2"/></svg><span class="tx-l">Вид кадра</span><span class="tx-v" id="lookStudioName">Кино</span></button>
+          </div>
+          <label class="q"><span class="qt"><b>Ещё настройки</b></span><input id="fineOn" type="checkbox" class="switch" /></label>
+          <div class="reveal" data-for="fineOn"><div>
+            <!-- Второстепенное (минимализм в духе iOS, просьба Mi 2026-12-11): люди в кадре и источник стоков здесь. -->
+            <label class="q sm"><span class="qt"><b>Без людей и лиц</b></span><input id="noPeople" type="checkbox" class="switch" checked /></label>
+            <label id="stockSourceBox" class="hidden">Источник
+              <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
+            </label>
+            <label id="gradeBox">Сила цвета: <b id="gradeAmtV">60</b>%
+              <input id="gradeAmt" type="range" min="0" max="100" step="5" value="60" />
+            </label>
+            <label>Виньетка (затемнение краёв): <b id="vignetteV">40</b>%
+              <input id="vignette" type="range" min="0" max="100" step="5" value="40" />
+            </label>
+            <label class="q sm"><span class="qt"><b>Зерно плёнки</b></span><input id="grain" type="checkbox" class="switch" checked /></label>
+            <div class="row2">
+              <label>Движение камеры <select id="motion"></select></label>
+              <label>Переходы <select id="transition"></select></label>
+            </div>
+            <label>Длина кадров <select id="fit"></select></label>
+            <label class="q sm"><span class="qt"><b>Смена кадра сама</b><small id="autoHint"></small></span><input id="autoShot" type="checkbox" class="switch" checked /></label>
+            <label id="shotBox" class="hidden">Смена кадра каждые: <b id="shotV">5</b> с
+              <input id="shot" type="range" min="2" max="10" step="0.5" value="5" />
+            </label>
+            <label class="q sm"><span class="qt"><b>Перемешать кадры</b></span><input id="shuffle" type="checkbox" class="switch" /></label>
+            <label>Короткое видео растягивать <select id="slowmo"></select></label>
+          </div></div>
         </div></div></div>
       </section>
 
@@ -116,76 +173,6 @@
               <span class="tx-pick"><select id="look"></select></span>
               <button type="button" id="subLink" class="qgear2" title="Шрифты и вид текста" aria-label="Шрифты и вид текста"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg></button>
             </div>
-          </div></div>
-        </div></div></div>
-      </section>
-
-      <!-- Фон -->
-      <section class="step" id="visualSec" data-step="bg">
-        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
-        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Фон</b><span class="sum" id="sumBg"></span></span><span class="chev" aria-hidden="true"></span></div>
-        <div class="acc-b"><div><div class="acc-in">
-          <div id="pickedBox" class="qpicked hidden">
-            <div class="qh"><b id="pickedNote"></b><button type="button" id="clearPicked" class="secondary small">Снять выбор</button></div>
-            <div id="pickedList" class="thumbs qstrip"></div>
-          </div>
-          <label class="q"><span class="qt"><b>Мои фото и видео</b></span><input id="myOn" type="checkbox" class="switch" checked /></label>
-          <div class="reveal" data-for="myOn"><div>
-            <label class="file small">
-              <input id="photoFiles" type="file" accept="image/*,video/*" multiple />
-              <span>Загрузить</span>
-            </label>
-            <div id="photoList" class="thumbs"></div>
-            <p id="photoNote" class="muted"></p>
-          </div></div>
-          <div id="stockFx">
-            <label class="q"><span class="qt"><b>Кадры со стоков</b></span><input id="stock" type="checkbox" class="switch" checked /></label>
-            <div class="reveal" data-for="stock"><div>
-              <div class="chips" id="themes"></div>
-              <input id="query" type="text" maxlength="80" placeholder="Свой запрос: kaaba, desert night" />
-              <button type="button" id="findStock" class="secondary">Показать кадры</button>
-              <div id="stockNote" class="muted"></div>
-              <div id="stockList" class="thumbs"></div>
-              <button type="button" id="moreStock" class="secondary hidden">Ещё кадры</button>
-            </div></div>
-          </div>
-          <p id="noStock" class="muted hidden">Без своих кадров фон будет тёмным.</p>
-          <!-- «Вид кадра» (Mi 2026-12-12): один выбор ставит цвет, виньетку, зерно, движение камеры и переход. -->
-          <div class="qbglook">
-            <button type="button" id="lookStudio" class="tx-row tx-nav"><span class="tx-l">Вид кадра</span><span class="tx-v" id="lookStudioName">Кино</span><span class="tx-go" aria-hidden="true"></span></button>
-            <div id="bgLooks" class="formats looks">
-              <button type="button" data-l="cinema"><i></i><b>Кино</b></button>
-              <button type="button" data-l="clean"><i></i><b>Чисто</b></button>
-              <button type="button" data-l="warm"><i></i><b>Тёплый</b></button>
-              <button type="button" data-l="night"><i></i><b>Ночь</b></button>
-              <button type="button" data-l="bw"><i></i><b>Ч/Б</b></button>
-            </div>
-          </div>
-          <label class="q"><span class="qt"><b>Ещё настройки</b></span><input id="fineOn" type="checkbox" class="switch" /></label>
-          <div class="reveal" data-for="fineOn"><div>
-            <!-- Второстепенное (минимализм в духе iOS, просьба Mi 2026-12-11): люди в кадре и источник стоков здесь. -->
-            <label class="q sm"><span class="qt"><b>Без людей и лиц</b></span><input id="noPeople" type="checkbox" class="switch" checked /></label>
-            <label id="stockSourceBox" class="hidden">Источник
-              <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
-            </label>
-            <label id="gradeBox">Сила цвета: <b id="gradeAmtV">60</b>%
-              <input id="gradeAmt" type="range" min="0" max="100" step="5" value="60" />
-            </label>
-            <label>Виньетка (затемнение краёв): <b id="vignetteV">40</b>%
-              <input id="vignette" type="range" min="0" max="100" step="5" value="40" />
-            </label>
-            <label class="q sm"><span class="qt"><b>Зерно плёнки</b></span><input id="grain" type="checkbox" class="switch" checked /></label>
-            <div class="row2">
-              <label>Движение камеры <select id="motion"></select></label>
-              <label>Переходы <select id="transition"></select></label>
-            </div>
-            <label>Длина кадров <select id="fit"></select></label>
-            <label class="q sm"><span class="qt"><b>Смена кадра сама</b><small id="autoHint"></small></span><input id="autoShot" type="checkbox" class="switch" checked /></label>
-            <label id="shotBox" class="hidden">Смена кадра каждые: <b id="shotV">5</b> с
-              <input id="shot" type="range" min="2" max="10" step="0.5" value="5" />
-            </label>
-            <label class="q sm"><span class="qt"><b>Перемешать кадры</b></span><input id="shuffle" type="checkbox" class="switch" /></label>
-            <label>Короткое видео растягивать <select id="slowmo"></select></label>
           </div></div>
         </div></div></div>
       </section>
@@ -293,6 +280,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261214b"></script>
+  <script type="module" src="./quran.js?v=20261214v"></script>
 </body>
 </html>
