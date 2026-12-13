@@ -38,6 +38,8 @@ test("«Авто»: wide photos pan, the others zoom in and out in turn", () => 
 
 test("«Вид кадра»: grade by strength, vignette, grain; nothing when all off", () => {
   assert.equal(lookChain({ vignette: 0, grain: false }, "a", "b"), null);
+  // «Затемнить фон»: the picture under a black film
+  assert.match(lookChain({ dim: 40 }, "a", "b")!, /^\[a\]colorchannelmixer=rr=0\.60:gg=0\.60:bb=0\.60,format=yuv420p\[b\]$/);
   const edges = lookChain({ vignette: 40, grain: true }, "vraw", "vout")!;
   assert.match(edges, /^\[vraw\]vignette=angle=0\.450,noise=c0s=5:c0f=t\+u,format=yuv420p\[vout\]$/);
   assert.equal(gradeFilter("none", 60), null);

@@ -32,6 +32,7 @@ FILES = {
     "Lateef Bold": "Lateef-Bold.ttf",
     "Mirza Bold": "Mirza-Bold.ttf",
     "Vibes Regular": "Vibes-Regular.ttf",
+    "KFGQPC Uthmanic Script HAFS": "KFGQPC-Uthmanic-Script-HAFS.otf",
 }
 ref = set(TTFont(os.path.join(FONTS, "NotoNaskhArabic-Bold.ttf")).getBestCmap())
 cps = [c for a, b in RANGES for c in range(a, b) if c in ref]

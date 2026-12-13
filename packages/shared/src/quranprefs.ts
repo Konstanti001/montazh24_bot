@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { COLOR_LOOKS } from "./brandbook.ts";
-import { MAX_TAFSIR_CHARS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
+import { LABEL_FORMATS, MAX_TAFSIR_CHARS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
 import { PHOTO_MOTIONS, PICTURE_GRADES, SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES } from "./textreel.ts";
 
@@ -69,6 +69,16 @@ export const QuranPrefsSchema = z.object({
   learnOn: opt(z.boolean()),
   /** The surah and ayah name over the whole reel. */
   labelOn: opt(z.boolean()),
+  /** How it reads: «Аль-Бакара · 23», «2 | 23», «2:23», «| 2:23 |», «Аль-Бакара | 23». */
+  labelFmt: opt(z.enum(LABEL_FORMATS)),
+  /** The reciter's name in Arabic over the reel. */
+  reciterOn: opt(z.boolean()),
+  /** «Затемнить фон», %. */
+  dim: opt(z.number().int().min(0).max(80)),
+  /** Which ready-made look «как на образце» was picked last ("" = none). */
+  pin: opt(z.string().max(20)),
+  /** The ayah number's sign: the mushaf's ornament or our ring. */
+  numMark: opt(z.enum(["mushaf", "ring"])),
 });
 export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;
 

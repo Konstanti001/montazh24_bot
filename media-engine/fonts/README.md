@@ -12,3 +12,6 @@ Noto Kufi Arabic, Cairo, Tajawal, Aref Ruqaa, Lalezar.
 
 2026-12-12 (static instances from the Google Fonts API, fonts.gstatic.com; OFL 1.1, Permanent Marker Apache 2.0):
 Lobster, Marck Script, Bad Script, Caveat, Amatic SC, Pacifico, Yeseva One, Ruslan Display, Philosopher, Lora, Alice, Kelly Slab, Exo 2, Fira Sans, Raleway, Nunito, Jost, Golos Text, Onest, Inter, Roboto Condensed, PT Sans Narrow, Dela Gothic One, Rubik Mono One, Seymour One, Pattaya, Neucha, Press Start 2P, Rubik Wet Paint, Rubik Glitch, Rubik Moonrocks, Anton, Archivo Black, Bangers, Permanent Marker, Lilita One, Titan One, Black Ops One, Poppins, Abril Fatface, Righteous, Cinzel Decorative, Monoton, Bungee Shade, Fredericka the Great, Reem Kufi Fun, Rakkas, Jomhuria, Lemonada, Marhey, Blaka, Katibeh, Badeen Display, Changa, El Messiri, Mada, Harmattan, Almarai, Readex Pro, Baloo Bhaijaan 2, IBM Plex Sans Arabic, Alexandria, Kufam, Lateef, Mirza, Vibes.
+
+2026-12-13 (github.com/google/fonts, OFL 1.1; Cormorant Garamond cut to SemiBold 600 with varLib.instancer --update-name-table):
+Forum, Cormorant Garamond, Tenor Sans.

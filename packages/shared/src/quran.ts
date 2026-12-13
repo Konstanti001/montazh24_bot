@@ -34,6 +34,9 @@ export const SURAH_NAMES = [
 ] as const;
 
 /** Reciters with ayah-by-ayah audio: «ar.» on cdn.islamic.network (alquran.cloud editions), «ea.» on everyayah.com. */
+/** How the small label over a Quran reel reads, for the ayah 2:23 (Mi's Pinterest samples 2026-12-13). */
+export const LABEL_FORMATS = ["name", "pipe", "colon", "bars", "namepipe"] as const;
+export type LabelFormat = (typeof LABEL_FORMATS)[number];
 export const QURAN_RECITERS = {
   "ar.alafasy": "Мишари Рашид аль-Афаси",
   "ar.husary": "Махмуд Халиль аль-Хусари",
@@ -74,6 +77,47 @@ export const QURAN_RECITERS = {
   "qf.tablawi": "Мухаммад ат-Таблави",
   "qf.husarymuallim": "аль-Хусари (обучающее чтение)",
 } as const;
+/**
+ * The reciters' names in Arabic, for the name over the reel. The «ar.» ones as alquran.cloud gives them (its audio
+ * editions list), the rest written the same way.
+ */
+export const QURAN_RECITERS_AR: Record<keyof typeof QURAN_RECITERS, string> = {
+  "ar.alafasy": "مشاري العفاسي",
+  "ar.husary": "محمود خليل الحصري",
+  "ar.husarymujawwad": "محمود خليل الحصري",
+  "ar.abdurrahmaansudais": "عبدالرحمن السديس",
+  "ar.saoodshuraym": "سعود الشريم",
+  "ar.mahermuaiqly": "ماهر المعيقلي",
+  "ar.shaatree": "أبو بكر الشاطري",
+  "ar.ahmedajamy": "أحمد بن علي العجمي",
+  "ar.hudhaify": "علي بن عبدالرحمن الحذيفي",
+  "ar.muhammadayyoub": "محمد أيوب",
+  "ar.muhammadjibreel": "محمد جبريل",
+  "ar.abdullahbasfar": "عبد الله بصفر",
+  "ar.hanirifai": "هاني الرفاعي",
+  "ar.ibrahimakhbar": "إبراهيم الأخضر",
+  "ar.abdulsamad": "عبدالباسط عبدالصمد",
+  "ar.aymanswoaid": "أيمن سويد",
+  "ea.dussary": "ياسر الدوسري",
+  "ea.qatami": "ناصر القطامي",
+  "ea.ghamadi": "سعد الغامدي",
+  "ea.budair": "صلاح البدير",
+  "ea.basitmujawwad": "عبدالباسط عبدالصمد",
+  "ea.minshawy": "محمد صديق المنشاوي",
+  "ea.minshawymujawwad": "محمد صديق المنشاوي",
+  "ea.abbad": "فارس عباد",
+  "ea.qahtani": "خالد القحطاني",
+  "ea.juhany": "عبدالله الجهني",
+  "ea.alijaber": "علي جابر",
+  "ea.matroud": "عبدالله المطرود",
+  "ea.neana": "أحمد نعينع",
+  "ea.mustafaismail": "مصطفى إسماعيل",
+  "ea.tunaiji": "خليفة الطنيجي",
+  "ea.yasersalamah": "ياسر سلامة",
+  "ar.parhizgar": "شهریار پرهیزگار",
+  "qf.tablawi": "محمد محمود الطبلاوي",
+  "qf.husarymuallim": "محمود خليل الحصري",
+};
 /** Folders on everyayah.com for the «ea.» reciters (one file per ayah: SSSAAA.mp3). */
 export const EVERYAYAH_FOLDERS: Record<string, string> = {
   "ea.dussary": "Yasser_Ad-Dussary_128kbps",
@@ -248,6 +292,10 @@ export const QuranPartSchema = z.object({
   learn: z.boolean().default(false),
   /** The surah and ayah name over the whole reel: ayah, translation and tafsir. */
   label: z.boolean().default(false),
+  /** How the label reads (see `ayahLabel`): «Аль-Бакара · 23», «2 | 23», «2:23», «| 2:23 |», «Аль-Бакара | 23». */
+  labelFmt: z.enum(LABEL_FORMATS).default("name"),
+  /** The reciter's name in Arabic over the whole reel (Mi's Pinterest samples 2026-12-13). */
+  reciterName: z.boolean().default(false),
   /** «Заголовок»: one text over the whole reel (the page puts the first chosen ayah there; the user may rewrite it). */
   heading: z.string().max(80).default(""),
   ranges: z.array(QuranRangeSchema).min(1).max(MAX_QURAN_RANGES),
@@ -802,11 +850,16 @@ export function ayahNumberMark(key: string): string {
 /** A trailing ayah number mark in a line of text («… يُوقِنُونَ ۝٤»). */
 export const AYAH_NUMBER_RE = /\s*(\u06DD[\u0660-\u0669]+)$/;
 
-/** «Аль-Бакара · 23» for the ayah key "2:23" (the name over the reel). */
-export function ayahLabel(key: string): string {
+/** «Аль-Бакара · 23» / «2 | 23» / «2:23» / «| 2:23 |» / «Аль-Бакара | 23» for the ayah key "2:23". */
+export function ayahLabel(key: string, fmt: LabelFormat = "name"): string {
   const [s, a] = key.split(":").map(Number);
   const name = SURAH_NAMES[(s ?? 0) - 1];
-  return name && a ? `${name} · ${a}` : key;
+  if (!name || !a) return key;
+  if (fmt === "pipe") return `${s} | ${a}`;
+  if (fmt === "colon") return `${s}:${a}`;
+  if (fmt === "bars") return `| ${s}:${a} |`;
+  if (fmt === "namepipe") return `${name} | ${a}`;
+  return `${name} · ${a}`;
 }
 
 /**

@@ -18,7 +18,7 @@ import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
-import { ayahFirstStyle, ayahIsMain, parseTextStyle } from "@montazher/shared";
+import { ayahFirstStyle, ayahIsMain, fontInfo, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -151,6 +151,8 @@ quran.get("/config", async (c) => {
     slowmos: Object.entries(SLOW_MOTIONS).map(([id, title]) => ({ id, title })),
     fits: Object.entries(SHOT_FITS).map(([id, title]) => ({ id, title })),
     looks: looks.map((l) => ({ id: l.id, name: l.name })),
+    // The ready looks of the «Вид» feed (Mi 2026-12-13), with what the page needs to draw their small cards.
+    pins: QURAN_PIN_LOOKS.map((l) => ({ id: l.id, title: l.title, note: l.note, page: l.page, pv: pinPreview(l.style) })),
     maxAyahs: MAX_QURAN_AYAHS,
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
@@ -579,9 +581,9 @@ quran.post("/render", async (c) => {
   const body = await c.req.json<{
     ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown;
-      grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
+      grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; dim?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
-    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; num?: boolean; hl?: boolean; learn?: boolean; positionY?: number };
+    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number };
     read?: unknown; trWhen?: unknown; narrator?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
   }>().catch(() => ({} as never));
@@ -634,14 +636,16 @@ quran.post("/render", async (c) => {
         // «Вид кадра» (Mi 2026-12-12): Кино by default; an old page without it keeps the old mix of motions.
         motion: v.motion ?? (v.grade === undefined ? "mix" : "auto"), transition: v.transition ?? "fade",
         grade: typeof v.grade === "string" && v.grade in PICTURE_GRADES ? v.grade : "none",
-        gradeAmt: clampInt(v.gradeAmt, 0, 100, 60), vignette: clampInt(v.vignette, 0, 100, 0), grain: v.grain === true, shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
+        gradeAmt: clampInt(v.gradeAmt, 0, 100, 60), vignette: clampInt(v.vignette, 0, 100, 0), grain: v.grain === true, dim: clampInt(v.dim, 0, 80, 0), shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
         slowmo: v.slowmo ?? "blend",
         // In the Quran each clip keeps its own length by default: nothing to slow down or speed up.
         fit: v.fit ?? "ayah",
       },
       quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" || body.show === "lines" ? body.show : "ayah", read,
         trWhen: body.trWhen === "end" || body.trWhen === "part" ? body.trWhen : "ayah",
-        subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true, num: body.subtitles?.num === true,
+        subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true,
+        labelFmt: (LABEL_FORMATS as readonly unknown[]).includes(body.subtitles?.labelFmt) ? body.subtitles!.labelFmt as LabelFormat : "name",
+        reciterName: body.subtitles?.reciterName === true, num: body.subtitles?.num === true,
         hl: body.subtitles?.hl === true && QF_WORD_RECITERS[reciter as QuranReciter] !== undefined && qfConfigured(c.env),
         learn: body.subtitles?.learn === true,
         heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80), ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
@@ -662,6 +666,8 @@ quran.post("/render", async (c) => {
     const trLine = trOn || (read !== "ar" && spec.quran!.trText);
     brandbook = patchBrandbook(brandbook, { subtitles: { enabled: ayahOn || trLine, mainOn: ayahOn, translation: { on: trLine } } });
   }
+  // The ayah number's sign chosen on the page: the mushaf's ornament (default) or our ring.
+  brandbook = patchBrandbook(brandbook, { subtitles: { numMark: body.subtitles?.numMark === "ring" ? "ring" : "mushaf" } });
   // Without the ayah on screen the tafsir text still shows when asked: the first line is off, the second on.
   if (tafsir?.showText && output === "reel" && !brandbook.subtitles.enabled) {
     brandbook = patchBrandbook(brandbook, { subtitles: { enabled: true, mainOn: false, translation: { on: true } } });
@@ -697,6 +703,18 @@ quran.post("/render", async (c) => {
   return c.json({ jobId, projectId, no: projectNo(num, "quran"), estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
 });
 
+/** A ready look as its card on the page draws it: fonts as CSS families, colours, the label, the name and the decoration. */
+function pinPreview(st: TextStyle) {
+  const fam = (id: string) => { const f = fontInfo(id); return { family: f.family, weight: f.weight }; };
+  return {
+    ar: { color: st.color, glow: st.fx.glow ? st.outlineColor : "", size: st.sizePx, y: st.positionY },
+    tr: { ...fam(st.translation.font === "auto" ? st.font : st.translation.font), color: st.translation.color, upper: !!st.translation.uppercase, size: st.translation.sizePx },
+    label: { ...fam(st.label.font === "auto" ? st.font : st.label.font), color: st.label.color || st.color, upper: !!st.label.uppercase, spacing: st.label.spacing, place: st.label.place, y: st.label.positionY, size: st.label.sizePx },
+    rec: { ...fam(st.reciter.font), color: st.reciter.color || st.color, lang: st.reciter.lang, upper: st.reciter.uppercase, y: st.reciter.positionY, size: st.reciter.sizePx },
+    deco: st.deco,
+  };
+}
+
 /** «2:255» or «2:1–5» or «2:1–5 +1» for several fragments. */
 export function quranTitle(ayahs: QuranAyah[]): string {
   const real = ayahs.filter((a, i) => !(i === 0 && a.key === "1:1" && ayahs.length > 1 && ayahs[1]!.key !== "1:2"));
@@ -710,6 +728,9 @@ export function quranTitle(ayahs: QuranAyah[]): string {
 /** A saved look of «Мои стили» (for example one named «Коран»), or the user's usual look. Nothing is saved here. */
 async function lookFor(env: Env, userId: number, lookId: unknown): Promise<TextStyle | null> {
   if (lookId === STD_LOOK_ID) return quranStandardLook(env);
+  // A ready-made look «как на образце» (Mi 2026-12-13); the editor, once opened, makes it the user's own look.
+  const pin = pinLook(lookId);
+  if (pin) return pin.style;
   const current = await getTextStyle(env, userId);
   if (typeof lookId === "string" && lookId) {
     // The look in use now (as the editor shows it, with tweaks not yet saved into «Мои стили») wins over its saved copy.

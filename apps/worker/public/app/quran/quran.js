@@ -1,11 +1,11 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle } from "../subsettings.js?v=20261212l";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle } from "../subsettings.js?v=20261213p";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261213a";
+import { openLookStudio } from "./lookstudio.js?v=20261213p";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -648,7 +648,7 @@ function pickAction(item) {
     : { label: "＋ В ролик", cls: "main", run: () => togglePick(item) };
 }
 const viewItem = (x) => ({ url: x.url, type: x.type, thumb: x.thumb || null });
-function renderFrames() { renderPicked(); renderPhotos(); renderStock(); summary(); }
+function renderFrames() { renderPicked(); renderPhotos(); renderStock(); paintPins(); summary(); }
 
 function renderPicked() {
   const box = $("pickedList"); box.innerHTML = "";
@@ -822,6 +822,88 @@ function fillSelect(id, items, value) {
   for (const it of items) { const o = el("option", null, it.title); o.value = it.id; s.append(o); }
   if (value) s.value = value;
 }
+// ---------- «Вид»: ready looks (Mi 2026-12-13: «выбрал чтеца, выбрал пресет и нажал Сделать») ----------
+// A card draws the look over the user's first picked frame (or a calm picture of its own): the ayah 94:5 in the
+// mushaf's letters, Kuliev's translation, the label, the reciter's name, lines, bars and the card, as the reel has them.
+const PIN_AR = "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا", PIN_TR = "Воистину, за каждой тягостью наступает облегчение.";
+const PIN_LABEL = { name: "Аш-Шарх · 5", pipe: "94 | 5", colon: "94:5", bars: "| 94:5 |", namepipe: "Аш-Шарх | 5" };
+const PIN_BG = {
+  night: "radial-gradient(ellipse at 50% 30%,#1d2a44 0%,#0b1020 55%,#04060c 100%)",
+  cinema: "linear-gradient(#2c3e50 0%,#4b6378 45%,#7a6a58 70%,#2a221c 100%)",
+  clean: "linear-gradient(#7d8a99 0%,#b9c0c8 45%,#8c949c 70%,#3d4650 100%)",
+  warm: "linear-gradient(#f3c48a 0%,#e59a62 38%,#b8643f 60%,#5a2c22 100%)",
+  bw: "linear-gradient(#9a9a9a 0%,#5c5c5c 55%,#1c1c1c 100%)",
+};
+const pinOf = (id) => (S.cfg.pins || []).find((p) => p.id === id);
+/** Frame pixels (of 1080) as container units of the small card. */
+const cq = (px) => `${(px / 10.8).toFixed(2)}cqw`;
+const fontCss = (f, size, extra = "") => `font-family:'${f.family}';font-weight:${f.weight};font-size:${cq(size)};${extra}`;
+function pinFrame(p) {
+  const pv = p.pv, page = p.page, d = pv.deco;
+  const shot = S.picked.find((x) => x.thumb || x.type === "image");
+  const img = shot ? `url('${String(shot.thumb || shot.url).replace(/'/g, "%27")}') center/cover` : PIN_BG[page.bgLook] || PIN_BG.cinema;
+  const gray = page.bgLook === "bw" && shot ? "filter:grayscale(1);" : "";
+  const label = page.label ? PIN_LABEL[page.label] : "";
+  const lab = label ? `<div class="pk-pl" style="${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label)}</div>` : "";
+  const glow = pv.ar.glow ? `text-shadow:0 0 ${cq(10)} ${pv.ar.glow},0 0 ${cq(28)} ${pv.ar.glow};` : `text-shadow:0 ${cq(3)} ${cq(8)} rgba(0,0,0,.5);`;
+  const num = page.num ? ` <span class="pk-pnum">٥</span>` : "";
+  const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
+  const block = [
+    pv.label.place === "above" ? lab : "",
+    `<div class="pk-par" style="font-size:${cq(Math.min(pv.ar.size, 118) * 0.95)};color:${pv.ar.color};${glow}">${PIN_AR}${num}</div>`,
+    d.line === "between" ? line(d.width) : "",
+    `<div class="pk-ptr" style="${fontCss(pv.tr, pv.tr.size || 40, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${PIN_TR}</div>`,
+    pv.label.place === "below" ? lab : "",
+    d.line === "under" ? line(d.width) : "",
+  ].join("");
+  const plate = d.plate ? `background:${d.plateColor}${Math.round(d.plate * 2.55).toString(16).padStart(2, "0")};border:1px solid rgba(255,255,255,.35);border-radius:${cq(40)};padding:${cq(36)} ${cq(30)};left:5%;right:5%;` : "";
+  return `<div class="pk-pbg" style="background:${img};${gray}"></div><div class="pk-pdim" style="background:rgba(0,0,0,${page.dim / 100})"></div>`
+    + (d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")
+    + (pv.label.place === "top" && lab ? `<div class="pk-pabs" style="top:${pv.label.y * 100}%">${lab}</div>` : "")
+    + `<div class="pk-pblock" style="bottom:${(1 - pv.ar.y) * 100}%;${plate}">${block}</div>`
+    + (d.line === "fixed" ? `<div class="pk-pabs" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
+    + (page.reciter ? `<div class="pk-pabs pk-prec" style="bottom:${(1 - pv.rec.y) * 100}%;${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? "text-shadow:0 0 1.2cqw rgba(255,255,255,.55);" : ""}">${esc(pv.rec.lang === "ar" ? "مشاري العفاسي" : "Мишари Рашид аль-Афаси")}</div>` : "");
+}
+function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+function paintPins() {
+  const box = $("pins");
+  if (!box || !S.cfg?.pins) return;
+  const cur = S.pin || "";
+  const own = `<button type="button" class="pin${cur ? "" : " on"}" data-id="" role="radio" aria-checked="${!cur}"><span class="pk-pv pk-pown"><span class="pk-pbg" style="background:${PIN_BG.cinema}"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg><small>${esc($("look").selectedOptions[0]?.textContent.replace(/^⭐\s*/, "") || "Стандартный")}</small></span><span class="pk-pn">Свой стиль</span></button>`;
+  box.innerHTML = own + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p)}</span><span class="pk-pn">${esc(p.title)}</span></button>`).join("");
+  for (const b of box.querySelectorAll(".pin")) b.onclick = () => { haptic(); pickPin(b.dataset.id, true); };
+}
+/** A ready look sets the frame's look, how dark it is, the label, the reciter's name and the number with it. */
+function pickPin(id, fromUser) {
+  const p = id ? pinOf(id) : null;
+  S.pin = p ? p.id : "";
+  if (fromUser) {
+    S.touched = true;
+    S.fromStudio = false;
+    if (p) {
+      pickBgLook(p.page.bgLook);
+      $("labelOn").checked = !!p.page.label; S.labelFmt = p.page.label || "name";
+      S.reciterOn = p.page.reciter; S.dim = p.page.dim;
+      if ($("numOn").checked !== p.page.num) { $("numOn").checked = p.page.num; $("numOn").dispatchEvent(new Event("change")); }
+    } else { $("labelOn").checked = false; S.reciterOn = false; S.dim = 0; }
+    savePrefsSoon();
+  }
+  paintPins();
+  summary();
+}
+/** «Знак номера»: the mushaf's ornament (by default, Mi 2026-12-13) or our ring; the editor draws the same. */
+function showNumMark(flip) {
+  const b = $("numMark"), t = b.querySelector("span"), v = S.numMark === "ring" ? "ring" : "mushaf";
+  window.__ayahNumMark = v;
+  $("numMarkRow").classList.toggle("hidden", !$("numOn").checked);
+  const set = () => { t.textContent = v === "ring" ? "кольцо" : "мусхаф"; b.dataset.v = v; };
+  if (!flip || reduceMotion() || !b.animate) return set();
+  b.animate([{ transform: "rotateX(0)" }, { transform: "rotateX(90deg)" }], { duration: 130, easing: "ease-in" }).onfinish = () => {
+    set();
+    b.animate([{ transform: "rotateX(-90deg)" }, { transform: "rotateX(0)" }], { duration: 170, easing: "cubic-bezier(.2,.8,.2,1)" });
+  };
+}
+
 /** «Вид кадра» (Mi 2026-12-12): each one sets the colour, its strength, dark edges, grain, camera and transition. */
 const BG_LOOKS = {
   cinema: { grade: "cinema", amt: 60, vig: 40, grain: true, motion: "auto", tr: "fade", name: "кино" },
@@ -971,7 +1053,9 @@ function stepSums(rec, tr) {
   const r0 = S.rows[0];
   const ref = `${S.cfg.surahs[r0.surah - 1]?.name ?? ""} ${r0.surah}:${r0.from}${r0.to > r0.from ? `–${r0.to}` : ""}${S.rows.length > 1 ? ` и ещё ${S.rows.length - 1}` : ""}`;
   setSum("sumAyahs", [ref, rec]);
-  const lookName = $("look").selectedOptions[0]?.textContent.replace(/^⭐\s*/, "") ?? "";
+  const pin = S.pin ? pinOf(S.pin) : null;
+  const lookName = pin ? pin.title : $("look").selectedOptions[0]?.textContent.replace(/^⭐\s*/, "") ?? "";
+  setSum("sumLook", [pin ? pin.title : `Свой стиль: ${lookName}`]);
   const m = textMode();
   const heard = readEff() === "tr" ? "вслух перевод" : readEff() === "both" ? `перевод вслух ${TR_WHEN[S.trWhen]}` : "";
   setSum("sumText", m === "none" ? ["Без текста на экране", heard].filter(Boolean) : heard ? [heard, m === "tr" ? "на экране перевод" : m === "ayah" ? "на экране аят" : "на экране аят и перевод", lookName]
@@ -1091,6 +1175,8 @@ function afterEditor() {
   S.cfg.looks = looks;
   fillSelect("look", lookItems(looks), currentMyStyle() || "");
   S.fromStudio = true;
+  // The editor makes the user's own look: a ready one picked before gives way to it.
+  if (S.pin) pickPin("", true);
   summary();
 }
 function fillLooks() {
@@ -1158,6 +1244,13 @@ function applyPrefs(p, fromLink) {
   hlRow();
   // «Название суры и аята» убрано со страницы (2026-12-11): старый выбор не поднимаем, слой выключен.
   setIf("look", p.look);
+  // «Вид»: the ready look picked last, with its settings as they were saved.
+  S.pin = typeof p.pin === "string" && pinOf(p.pin) ? p.pin : "";
+  S.dim = Number(p.dim) || 0; S.labelFmt = p.labelFmt || "name"; S.reciterOn = p.reciterOn === true;
+  if (S.pin) setIf("labelOn", p.labelOn);
+  S.numMark = p.numMark === "ring" ? "ring" : "mushaf";
+  showNumMark(false);
+  paintPins();
 }
 function collectPrefs() {
   return {
@@ -1171,6 +1264,7 @@ function collectPrefs() {
     transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value),
     bgLook: S.bgLook, ...bgLookParts(),
     subsOn: $("subsOn").checked, look: $("look").value, show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked,
+    pin: S.pin || "", dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf",
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
   };
@@ -1217,11 +1311,12 @@ async function go() {
         themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
         transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
         slowmo: $("slowmo").value || "blend", fit: $("fit").value || "ayah",
-        ...bgLookParts(),
+        ...bgLookParts(), dim: S.pin ? S.dim || 0 : 0,
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
-      titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.fromStudio ? undefined : $("look").value || undefined,
-      subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked, num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
+      titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.pin ? `pin:${S.pin}` : S.fromStudio ? undefined : $("look").value || undefined,
+      subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked, labelFmt: S.labelFmt || "name",
+        reciterName: !!S.pin && !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The project is now numbered and saved in «Мои проекты»; building again here adds a version to it.
@@ -1366,6 +1461,10 @@ async function init() {
   showTrWhen(false);
   $("splitWhen").onclick = () => { haptic(); $("show").value = SPLIT_NEXT[$("show").value] ?? "ayah"; showSplit(true); $("show").dispatchEvent(new Event("change", { bubbles: true })); };
   $("readVoiceLink").onclick = pickNarrator;
+  $("numMark").onclick = () => { haptic(); S.numMark = S.numMark === "ring" ? "mushaf" : "ring"; showNumMark(true); refreshAyahs(false); savePrefsSoon(); };
+  $("numOn").addEventListener("change", () => showNumMark(false));
+  // Another «Стиль текста» is the user's own look: the feed shows «Свой стиль».
+  $("look").addEventListener("change", () => { if (S.pin) pickPin("", true); else paintPins(); });
   $("show").addEventListener("change", () => refreshAyahs(false));
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));

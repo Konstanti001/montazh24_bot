@@ -15,7 +15,7 @@ const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", 
 const FONTS = new URL("../fonts", import.meta.url).pathname;
 
 const Q: QuranPart = {
-  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", trWhen: "ayah", subs: true, trText: true, num: false, hl: false, learn: false, label: false, heading: "", ranges: [{ surah: 112, from: 1, to: 2 }],
+  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", trWhen: "ayah", subs: true, trText: true, num: false, hl: false, learn: false, label: false, labelFmt: "name", reciterName: false, heading: "", ranges: [{ surah: 112, from: 1, to: 2 }],
   ayahs: [
     { key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." },
     { key: "112:2", n: 6223, ar: "ٱللَّهُ ٱلصَّمَدُ", tr: "Аллах Самодостаточный." },
@@ -182,8 +182,8 @@ test("паузы чтеца берутся из silencedetect: середина 
   assert.deepEqual(silenceMiddles(log), [1.4, 3.25]);
 });
 
-test("номер аята «۝٤» рисуется своим куском шрифтом Noto Naskh (круглая рамка с цифрами внутри)", () => {
-  const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: false, font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular" } });
+test("номер аята «۝٤» со знаком «кольцо» рисуется своим куском шрифтом Noto Naskh (круглая рамка с цифрами внутри)", () => {
+  const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: false, font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", numMark: "ring" } });
   const ass = buildAss([{ w: "وَبِٱلْءَاخِرَةِ هُمْ يُوقِنُونَ ۝٤", start: 0, end: 2 }], b);
   assert.match(ass, /يُوقِنُونَ(\{\\r\})? \{\\fnFirdaws Ayah Number Bold\\fs\d+\\fsp0[^}]*\}۝٤\{\\r/);
 });

@@ -132,7 +132,7 @@ test("translation: phrases follow the cuts and sit under the main line", () => {
 test("ass: every style lets libass pick the text direction, so Arabic words keep their order when one is highlighted", () => {
   const ass = buildAss([{ w: "هذا", start: 0, end: 0.4 }, { w: "سيغير", start: 0.45, end: 0.9 }], parseBrandbook({}), { to: "ar", lines: [{ start: 0, end: 1, text: "x" }] });
   const styles = ass.split("\n").filter((l) => l.startsWith("Style: "));
-  assert.equal(styles.length, 4);
+  assert.equal(styles.length, 6);
   for (const s of styles) assert.match(s, /,-1$/);
 });
 
@@ -368,8 +368,25 @@ test("ass: every layer has its own entrance: main text, translation, title", () 
 
 test("ass: название над роликом — маленькое вверху, заголовок — во весь ролик стилем заголовка", () => {
   const ass = buildAss([{ w: "قُلْ", start: 0, end: 1 }], parseBrandbook({}), undefined, { labels: [{ text: "Аль-Ихлас · 1", start: 0, end: 9 }, { text: "Аль-Ихлас 1–4", start: 0, end: 9, big: true }] });
-  assert.match(ass, /Dialogue: 6,0:00:00\.00,0:00:09\.00,Label,.*Аль-Ихлас · 1/);
+  assert.match(ass, /Dialogue: 10,0:00:00\.00,0:00:09\.00,Label,.*Аль-Ихлас · 1/);
   assert.match(ass, /Dialogue: 6,0:00:00\.00,0:00:09\.00,Title,.*Аль-Ихлас/i);
+});
+
+test("ass: подпись «сура | аят» своим шрифтом над текстом или под ним, имя чтеца своим слоем (образцы Pinterest)", () => {
+  const words = [{ w: "قُلْ", start: 0, end: 1 }];
+  const tr = { to: "ru", lines: [{ start: 0, end: 1, text: "Скажи" }] };
+  const labels = [{ text: "112 | 1", start: 0, end: 1 }, { text: "مشاري العفاسي", start: 0, end: 1, kind: "reciter" as const }];
+  const top = buildAss(words, parseBrandbook({}), tr, { fit: true, labels });
+  assert.match(top, /Label,,0,0,96,,\{\\an8/);
+  const above = buildAss(words, parseBrandbook({ subtitles: { label: { place: "above", font: "Forum", spacing: 10 } } }), tr, { fit: true, labels });
+  assert.match(above, /Style: Label,Forum,/);
+  assert.match(above, /Label,,0,0,\d+,,\{\\an2/);
+  const below = buildAss(words, parseBrandbook({ subtitles: { label: { place: "below" } } }), tr, { fit: true, labels });
+  const mv = (a: string) => Number(/Label,,0,0,(\d+),/.exec(a)![1]);
+  // under the translation: lower in the frame than the label over the ayah
+  assert.ok(mv(below) > 1920 - mv(above), `${mv(below)} vs ${1920 - mv(above)}`);
+  assert.match(top, /Style: Reciter,Aref Ruqaa Bold,/);
+  assert.match(top, /Dialogue: 9,.*Reciter,.*مشاري/);
 });
 
 test("ass: 3D is drawn as the editor shows it (a smaller angle and narrower letters for libass's closer camera)", () => {
@@ -496,4 +513,31 @@ test("slant with stretched letters: libass slants before it stretches, so \\fax 
   const ass = buildAss([{ w: "тест", start: 0, end: 1 }], b);
   // tan(10°) = 0.176 on screen → 0.176 · 150 / 125 = 0.212 before the stretch
   assert.match(ass, /\\fax-0\.212/);
+});
+
+test("Quran looks: cinema bars, a line between the ayah and the translation, a card, the mushaf's number sign", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS } = await import("@montazher/shared");
+  const words = [{ w: "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا ۝٥", start: 0.1, end: 3.5 }];
+  const tr = { to: "ru", lines: [{ text: "Воистину, за каждой тягостью наступает облегчение.", start: 0.1, end: 3.5 }] };
+  const look = (id: string) => patchBrandbook(parseBrandbook({}), { subtitles: { ...QURAN_PIN_LOOKS.find((l) => l.id === id)!.style, wordsOnScreen: 1 } as never });
+  // Mi's seven looks (2026-12-13), in his order.
+  assert.deepEqual(QURAN_PIN_LOOKS.map((l) => l.id), ["night", "notebook", "letterbox", "diamond", "air", "glass", "band"]);
+  const bars = buildAss(words, look("letterbox"), tr, { fit: true });
+  assert.match(bars, /Style: Deco,/);
+  assert.match(bars, /Dialogue: 0,0:00:00\.00,[^,]+,Deco,.*\\p1\}m 0 0 l 1080 0 1080 230 0 230 m 0 1690/);
+  const line = buildAss(words, look("diamond"), tr, { fit: true });
+  const ys = [...line.matchAll(/Dialogue: 3,[^\n]*Deco,[^\n]*\\p1\}m \d+ (\d+)/g)].map((m) => Number(m[1]));
+  assert.ok(ys.length >= 5, "four pieces of the line and the diamond");
+  const mainBottom = 1920 - Number(/Style: Sub,(?:[^,]*,){20}(\d+)/.exec(line)![1]);
+  const trBottom = 1920 - Number(/Style: Tr,(?:[^,]*,){20}(\d+)/.exec(line)![1]);
+  assert.ok(ys[0]! > mainBottom - 60 && ys[0]! < trBottom, `line ${ys[0]} between ${mainBottom} and ${trBottom}`);
+  const card = buildAss(words, look("glass"), tr, { fit: true });
+  assert.match(card, /Dialogue: 0,[^\n]*Deco,[^\n]*\\bord2[^\n]*\\p1\}m \d+ \d+ l \d+ \d+ b /);
+  // The mushaf's ornament: the digits alone in KFGQPC HAFS when the ayah font is another one; our ring when asked.
+  const amiri = patchBrandbook(parseBrandbook({}), { subtitles: { font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", wordsOnScreen: 1 } });
+  assert.match(buildAss(words, patchBrandbook(amiri, { subtitles: { numMark: "mushaf" } })), /\\fnKFGQPC Uthmanic Script HAFS[^}]*\}٥/);
+  assert.match(buildAss(words, patchBrandbook(amiri, { subtitles: { numMark: "ring" } })), /\\fnFirdaws Ayah Number Bold[^}]*\}۝٥/);
+  // The reciter's name in Russian capitals with spaced letters («Кинотитры»).
+  const rec = buildAss(words, look("letterbox"), tr, { fit: true, labels: [{ text: "Мишари Рашид аль-Афаси", start: 0, end: 3.5, kind: "reciter" }] });
+  assert.match(rec, /Reciter,,0,0,0,,.*МИШАРИ РАШИД АЛЬ-АФАСИ/);
 });

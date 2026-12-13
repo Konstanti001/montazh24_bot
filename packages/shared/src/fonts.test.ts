@@ -30,3 +30,14 @@ test("стандартный стиль Корана: аят главный, п�
   assert.ok(s.title.sizePx < s.translation.sizePx && s.translation.sizePx < s.sizePx);
   assert.equal(LogoSchema.parse(FACTORY_LOGO).enabled, false, "логотип выключен, пока его не загрузили");
 });
+
+test("Коран: готовые виды «как на образце» — полные стили на открытых шрифтах, каждый со своими настройками страницы", async () => {
+  const { QURAN_PIN_LOOKS, pinLook, TextStyleSchema, fontInfo } = await import("./index.ts");
+  assert.ok(QURAN_PIN_LOOKS.length >= 6);
+  for (const l of QURAN_PIN_LOOKS) {
+    assert.ok(TextStyleSchema.safeParse(l.style).success, l.id);
+    for (const f of [l.style.font, l.style.translation.font, l.style.reciter.font]) if (f !== "auto") assert.ok(fontInfo(f), f);
+    assert.equal(pinLook(`pin:${l.id}`), l);
+  }
+  assert.equal(pinLook("std"), undefined);
+});

@@ -229,6 +229,8 @@ export const TextReelSpecSchema = z.object({
     gradeAmt: z.number().int().min(0).max(100).default(60),
     vignette: z.number().int().min(0).max(100).default(0),
     grain: z.boolean().default(false),
+    /** «Затемнить фон»: the pictures darker by this many %, so light text reads on any photo. */
+    dim: z.number().int().min(0).max(80).default(0),
     /** A new shot every N seconds. */
     shotSec: z.number().min(1.5).max(10).default(4),
     /** Shots in the order uploaded, or shuffled. */
@@ -245,7 +247,7 @@ export const TextReelSpecSchema = z.object({
     ])).max(40).default([]),
     /** Pick the shot length from the reel length and the number of shots, so every shot is seen once. */
     autoShot: z.boolean().default(false),
-  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", grade: "none", gradeAmt: 60, vignette: 0, grain: false, shotSec: 4, shuffle: false, slowmo: "blend", fit: "equal" }),
+  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", grade: "none", gradeAmt: 60, vignette: 0, grain: false, dim: 0, shotSec: 4, shuffle: false, slowmo: "blend", fit: "equal" }),
   /** MP3: title written into the file. */
   title: z.string().max(80).default(""),
   /** «Коран → Reels»: ayahs and a reciter instead of a voiced text (the voice above is then not used). */

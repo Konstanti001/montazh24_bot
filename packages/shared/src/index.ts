@@ -12,3 +12,4 @@ export * from "./quran.ts";
 export * from "./quranprefs.ts";
 export * from "./uiprefs.ts";
 export * from "./quran-checked.ts";
+export * from "./quran-looks.ts";

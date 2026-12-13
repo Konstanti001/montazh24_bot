@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
-  QURAN_TAFSIRS, QURAN_TRANSLATIONS, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
+  QURAN_RECITERS, QURAN_RECITERS_AR, QURAN_TAFSIRS, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText,
 } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
@@ -169,10 +169,13 @@ export function gradeFilter(grade: string | undefined, amt: number | undefined):
   return null;
 }
 
-/** Dark edges and film grain on the joined pictures, [inp] → [out]; null when both are off. */
-export function lookChain(v: { vignette?: number; grain?: boolean }, inp: string, out: string): string | null {
+/** Darkening, dark edges and film grain on the joined pictures, [inp] → [out]; null when all are off. */
+export function lookChain(v: { vignette?: number; grain?: boolean; dim?: number }, inp: string, out: string): string | null {
   const vig = Math.min(100, Math.max(0, Math.round(v.vignette ?? 0)));
+  const dim = Math.min(80, Math.max(0, Math.round(v.dim ?? 0)));
   const tail: string[] = [];
+  // «Затемнить фон» (Mi's Pinterest samples 2026-12-13): the whole picture darker, as under a black film of `dim` %.
+  if (dim > 0) tail.push(`colorchannelmixer=rr=${(1 - dim / 100).toFixed(2)}:gg=${(1 - dim / 100).toFixed(2)}:bb=${(1 - dim / 100).toFixed(2)}`);
   // 0 % → no vignette, 100 % → a strong one (the filter's angle, π/5 ≈ 0.63 is its usual look).
   if (vig > 0) tail.push(`vignette=angle=${(0.15 + (vig / 100) * 0.75).toFixed(3)}`);
   // Light moving grain: reads as film and hides the steps in dark smooth skies after the platforms recompress.
@@ -668,7 +671,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     const spec = job.spec;
     // «Коран → Reels»: the reciter's ayahs take the place of a voiced text; the translation comes from the source.
     let translation: { to: string; phrases: Phrase[] } | undefined;
-    let labels: { text: string; start: number; end: number; big?: boolean }[] | undefined;
+    let labels: ReelLabel[] | undefined;
     let voice: { path: string; words: Word[]; duration: number };
     // «По аятам»: where each ayah and the tafsir begin, and the word starts (to split a long ayah).
     let timing: { beats: number[]; words: number[] } | undefined;
@@ -706,6 +709,12 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       if (labels) labels[labels.length - 1]!.end = voice.duration + TAIL_SEC;
       const heading = spec.quran.heading.trim();
       if (heading) (labels ??= []).push({ text: heading, start: 0, end: voice.duration + TAIL_SEC, big: true });
+      // The reciter's name in Arabic, over the whole reel (Mi's Pinterest samples 2026-12-13).
+      // In Russian when the look writes it so («Кинотитры», «Золотая полоса»).
+      if (spec.quran.reciterName) {
+        const name = b.subtitles.reciter.lang === "ru" ? QURAN_RECITERS[spec.quran.reciter] : QURAN_RECITERS_AR[spec.quran.reciter];
+        (labels ??= []).push({ text: name, start: 0, end: voice.duration + TAIL_SEC, kind: "reciter" });
+      }
       const to = tr || (spec.quran.tafsir ? QURAN_TAFSIRS[spec.quran.tafsir.slug].lang : "");
       if (to && phrases.length) translation = { to, phrases };
     } else {
