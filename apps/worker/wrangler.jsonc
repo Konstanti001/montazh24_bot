@@ -25,8 +25,9 @@
       "class_name": "MediaEngine",
       "image": "../../media-engine/Dockerfile",
       "image_build_context": "../..",
-      // Custom sizes need at least 3 GiB per vCPU (4 vCPU -> 12 GiB); 4 vCPU with 4 GiB is refused by Cloudflare.
-      "instance_type": "standard-3",
+      // standard-4: 4 vCPU, 12 GiB, 20 GB (Mi 2026-12-13). Cloudflare wants at least 3 GiB per vCPU. A Quran reel
+      // builds 1.8x faster than on standard-3 and the memory paid while it runs costs ~15% less per reel.
+      "instance_type": "standard-4",
       "max_instances": 10
     }
   ],
