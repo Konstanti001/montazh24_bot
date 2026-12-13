@@ -722,9 +722,12 @@ quran.post("/render", async (c) => {
 
 /** A ready look as its card on the page draws it: fonts as CSS families, colours, the label, the name and the decoration. */
 function pinPreview(st: TextStyle) {
-  const fam = (id: string) => { const f = fontInfo(id); return { family: f.family, weight: f.weight }; };
+  // `em`: CSS pixels of 1 em per size unit, as the style editor and libass draw it (k × css), so the card is the reel
+  // in small (Mi 2026-12-13: the card's text was 2–2.7 times the reel's); `lh`: libass line height in em.
+  const fam = (id: string) => { const f = fontInfo(id); return { family: f.family, weight: f.weight, em: f.k * f.css, lh: 1 / f.css }; };
+  const arf = fontInfo(st.font);
   return {
-    ar: { color: st.color, glow: st.fx.glow ? st.outlineColor : "", size: st.sizePx, y: st.positionY },
+    ar: { color: st.color, glow: st.fx.glow ? st.outlineColor : "", size: st.sizePx, y: st.positionY, em: arf.k * arf.css, lh: 1 / arf.css },
     tr: { ...fam(st.translation.font === "auto" ? st.font : st.translation.font), color: st.translation.color, upper: !!st.translation.uppercase, size: st.translation.sizePx },
     label: { ...fam(st.label.font === "auto" ? st.font : st.label.font), color: st.label.color || st.color, upper: !!st.label.uppercase, spacing: st.label.spacing, place: st.label.place, y: st.label.positionY, size: st.label.sizePx },
     rec: { ...fam(st.reciter.font), color: st.reciter.color || st.color, lang: st.reciter.lang, upper: st.reciter.uppercase, y: st.reciter.positionY, size: st.reciter.sizePx },

@@ -429,10 +429,10 @@ html.ls-open, html.ls-open body { overflow: hidden; }
 .pk-pv .pk-pbg, .pk-pv .pk-pdim { inset: 0; }
 .pk-pv .pk-pbar { left: 0; right: 0; background: #000; }
 .pk-pv .pk-pabs { left: 4%; right: 4%; text-align: center; white-space: nowrap; line-height: 1.2; }
-.pk-pv .pk-pblock { left: 6%; right: 6%; display: flex; flex-direction: column; align-items: center; gap: 2.2cqw; text-align: center; }
-.pk-pv .pk-par { font-family: "KFGQPC Uthmanic Script HAFS", serif; direction: rtl; line-height: 1.6; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.pk-pv .pk-pblock { left: 7.4%; right: 7.4%; display: flex; flex-direction: column; align-items: center; gap: 2.2cqw; text-align: center; }
+.pk-pv .pk-par { font-family: "KFGQPC Uthmanic Script HAFS", serif; direction: rtl; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
 .pk-pv .pk-pnum { font-size: .9em; }
-.pk-pv .pk-ptr { line-height: 1.3; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.pk-pv .pk-ptr { text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
 .pk-pv .pk-pl { line-height: 1.2; white-space: nowrap; }
 .pk-pv .pk-pline { position: relative; display: block; height: max(1px, .3cqw); margin: 0 auto; background: linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); }
 .pk-pv .pk-pline b { position: absolute; left: 50%; top: 50%; width: 2.4cqw; height: 2.4cqw; background: var(--c); transform: translate(-50%, -50%) rotate(45deg); }
