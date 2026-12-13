@@ -29,3 +29,14 @@ test("ролик получает вид кадра, сохранённый вы
   assert.match(js, /bgLook: S\.bgLook, \.\.\.bgLookParts\(\)/);
   assert.match(js, /pickBgLook\(p\.bgLook \|\| "cinema", true\)/);
 });
+
+test("строка «Вид кадра» открывает примерку по шагам 1–4, «Сохранить» ставит выбор на страницу", () => {
+  const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
+  assert.match(html, /<button type="button" id="lookStudio" class="tx-row tx-nav"><span class="tx-l">Вид кадра<\/span>/);
+  assert.match(js, /import \{ openLookStudio \} from "\.\/lookstudio\.js\?v=/);
+  assert.match(js, /\$\("lookStudio"\)\.onclick = \(\) => \{ haptic\(\); openStudio\(\); \}/);
+  for (const t of ["Цвет", "Края и зерно", "Камера", "Переход"]) assert.ok(studio.includes(`title: "${t}"`), t);
+  // Тот же набор видов, что у плиток на странице.
+  for (const id of ["cinema", "clean", "warm", "night", "bw"]) assert.match(studio, new RegExp(`${id}: \\{ title:`));
+  assert.match(studio, /pushBack\(close\)/, "кнопка Telegram «Назад» закрывает примерку");
+});
