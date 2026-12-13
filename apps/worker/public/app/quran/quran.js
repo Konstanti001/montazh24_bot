@@ -1,11 +1,11 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261213r";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261213s";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261213r";
+import { openLookStudio } from "./lookstudio.js?v=20261213s";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -899,7 +899,7 @@ function paintPins() {
   const box = $("pins");
   if (!box || !S.cfg?.pins) return;
   const cur = S.pin || "";
-  const own = `<button type="button" class="pin${cur ? "" : " on"}" data-id="" role="radio" aria-checked="${!cur}"><span class="pk-pv pk-pown"><span class="pk-pbg" style="background:${PIN_BG.cinema}"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg><small>${esc($("look").selectedOptions[0]?.textContent.replace(/^⭐\s*/, "") || "Стандартный")}</small></span><span class="pk-pn">Свой стиль</span></button>`;
+  const own = `<button type="button" class="pin${cur ? "" : " on"}" data-id="" role="radio" aria-checked="${!cur}"><span class="pk-pv pk-pown"><span class="pk-pbg" style="background:${PIN_BG.cinema}"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg><small>${esc(ownLookName() || "Стандартный")}</small></span><span class="pk-pn">Свой стиль</span></button>`;
   const smp = pinSample();
   const keep = box.scrollLeft;
   box.innerHTML = own + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p, smp)}</span><span class="pk-pn">${esc(p.title)}<span class="pk-edit" role="button" tabindex="0" aria-label="Изменить вид в редакторе"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></span></span></button>`).join("");
@@ -924,10 +924,26 @@ function editPin(id) {
   const p = pinOf(id);
   if (!p?.style) return;
   pickPin(id, true);
-  useStyle(p.style);
-  $("look").value = "";
   $("subLink").click();
 }
+// «Стиль текста» says which look the reel takes (Mi 2026-12-13 asked whether a card and his own style clash): while
+// a ready look is picked, the row shows «Вид «…»» on top of the list; another style there gives the card up.
+const PIN_OPT = "pin:";
+function syncLookRow() {
+  const s = $("look");
+  const old = s.querySelector("option[data-pin]");
+  const wasOn = !!old && s.value === PIN_OPT;
+  old?.remove();
+  const p = S.pin ? pinOf(S.pin) : null;
+  if (p) {
+    if (!wasOn) S.ownLook = s.value;
+    const o = el("option", null, `Вид «${p.title}»`); o.value = PIN_OPT; o.dataset.pin = "1";
+    s.prepend(o); s.value = PIN_OPT;
+  } else if (wasOn) setIf("look", S.ownLook ?? "std");
+}
+/** The user's own «Стиль текста», even while a ready look stands in the row. */
+function lookVal() { return $("look").value === PIN_OPT ? S.ownLook ?? "std" : $("look").value; }
+function ownLookName() { return [...$("look").options].find((o) => o.value === lookVal())?.textContent.replace(/^⭐\s*/, "") ?? ""; }
 /** A ready look sets the frame's look, how dark it is, the label, the reciter's name and the number with it. */
 function pickPin(id, fromUser) {
   const p = id ? pinOf(id) : null;
@@ -943,6 +959,7 @@ function pickPin(id, fromUser) {
     } else { $("labelOn").checked = false; S.reciterOn = false; S.dim = 0; }
     savePrefsSoon();
   }
+  syncLookRow();
   paintPins();
   summary();
 }
@@ -1110,7 +1127,7 @@ function stepSums(rec, tr) {
   const ref = `${S.cfg.surahs[r0.surah - 1]?.name ?? ""} ${r0.surah}:${r0.from}${r0.to > r0.from ? `–${r0.to}` : ""}${S.rows.length > 1 ? ` и ещё ${S.rows.length - 1}` : ""}`;
   setSum("sumAyahs", [ref, rec]);
   const pin = S.pin ? pinOf(S.pin) : null;
-  const lookName = pin ? pin.title : $("look").selectedOptions[0]?.textContent.replace(/^⭐\s*/, "") ?? "";
+  const lookName = pin ? pin.title : ownLookName();
   setSum("sumLook", [pin ? pin.title : `Свой стиль: ${lookName}`]);
   const m = textMode();
   const heard = readEff() === "tr" ? "вслух перевод" : readEff() === "both" ? `перевод вслух ${TR_WHEN[S.trWhen]}` : "";
@@ -1233,6 +1250,7 @@ function afterEditor() {
   S.fromStudio = true;
   // The editor makes the user's own look: a ready one picked before gives way to it, its frame settings stay.
   if (S.pin) { S.pin = ""; paintPins(); savePrefsSoon(); }
+  syncLookRow();
   summary();
 }
 function fillLooks() {
@@ -1304,6 +1322,7 @@ function applyPrefs(p, fromLink) {
   S.pin = typeof p.pin === "string" && pinOf(p.pin) ? p.pin : "";
   S.dim = Number(p.dim) || 0; S.labelFmt = p.labelFmt || "name"; S.reciterOn = p.reciterOn === true;
   if (S.pin) setIf("labelOn", p.labelOn);
+  syncLookRow();
   S.numMark = p.numMark === "ring" ? "ring" : "mushaf";
   showNumMark(false);
   paintPins();
@@ -1319,7 +1338,7 @@ function collectPrefs() {
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value),
     bgLook: S.bgLook, ...bgLookParts(),
-    subsOn: $("subsOn").checked, look: $("look").value, show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked,
+    subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked,
     pin: S.pin || "", dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf",
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
@@ -1447,7 +1466,7 @@ function takeFresh(cfg, kept, fromLink) {
   S.cfg = cfg;
   takeProject(cfg);
   renderFrames();
-  if (!same(cfg.looks, kept.looks)) { const v = $("look").value; fillLooks(); setIf("look", v); }
+  if (!same(cfg.looks, kept.looks)) { const v = lookVal(); fillLooks(); setIf("look", v); syncLookRow(); }
   // New reciters (or their marks) came with the server's answer.
   if (!same(cfg.reciters, kept.reciters)) { const v = $("reciter").value; fillSelect("reciter", cfg.reciters, "ar.alafasy"); setIf("reciter", v); hlRow(); }
   applyFlags();
@@ -1526,7 +1545,7 @@ async function init() {
   $("numMark").onclick = () => { haptic(); S.numMark = S.numMark === "ring" ? "mushaf" : "ring"; showNumMark(true); refreshAyahs(false); savePrefsSoon(); };
   $("numOn").addEventListener("change", () => showNumMark(false));
   // Another «Стиль текста» is the user's own look: the feed shows «Свой стиль».
-  $("look").addEventListener("change", () => { if (S.pin) pickPin("", true); else paintPins(); });
+  $("look").addEventListener("change", () => { if (S.pin && $("look").value !== PIN_OPT) pickPin("", true); else paintPins(); });
   $("show").addEventListener("change", () => refreshAyahs(false));
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
@@ -1558,9 +1577,9 @@ async function init() {
     } finally { clearInterval(tick); }
   };
   $("setDefaultLook").onclick = async () => {
-    const name = $("look").selectedOptions[0]?.textContent ?? "";
+    const name = ownLookName();
     $("defaultLookNote").textContent = "Сохраняю…";
-    try { await api("/quran/default-look", { method: "PUT", body: JSON.stringify({ lookId: $("look").value }) }); $("defaultLookNote").textContent = `Готово: новые пользователи получат «${name.replace(/^⭐\s*/, "")}» как стиль «Коран».`; }
+    try { await api("/quran/default-look", { method: "PUT", body: JSON.stringify({ lookId: lookVal() }) }); $("defaultLookNote").textContent = `Готово: новые пользователи получат «${name.replace(/^⭐\s*/, "")}» как стиль «Коран».`; }
     catch (e) { $("defaultLookNote").textContent = e.message; }
   };
   syncOpts();
@@ -1572,8 +1591,10 @@ async function init() {
   // A saved look named «Коран» is picked above; the editor opens with the look chosen here.
   const openEditor = async () => {
     haptic();
-    const id = $("look").value;
-    if (id && id !== currentMyStyle()) useMyStyle(id, { quran: true });
+    const id = lookVal();
+    const pin = S.pin ? pinOf(S.pin) : null;
+    if (pin?.style) useStyle(pin.style);
+    else if (id && id !== currentMyStyle()) useMyStyle(id, { quran: true });
     const trLang = S.cfg.translations.find((t) => t.id === $("translation").value)?.lang || "ru";
     // The example is the first chosen ayah (its first part, when shown in parts) with the chosen translation.
     let sample;
