@@ -11,6 +11,7 @@ export type Step =
   | "edit_failed" // the edit in words was not understood
   | "done" // the finished video is ready
   | "error" // the render failed
+  | "restart" // a render cut off by a deploy was started again (once)
   | "no_quota" // tried to make a video with no renders left
   | "blocked" // a blocked user tried to use the bot
   | "text_prepare" // «Текст в Reels»: the model shortened a text
@@ -46,6 +47,7 @@ export const STEP_LABELS: Record<Step, string> = {
   edit_failed: "Правка словами не понята",
   done: "Получил ролик",
   error: "Ошибка монтажа",
+  restart: "Сборку оборвал выпуск, запущена заново",
   no_quota: "Закончились ролики",
   blocked: "Заблокирован, получил отказ",
   text_prepare: "Текст в Reels: сократил текст",

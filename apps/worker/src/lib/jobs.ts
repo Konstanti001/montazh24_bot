@@ -1,7 +1,7 @@
 import { numberProject } from "./drafts.ts";
 import { applyLogo } from "./logo.ts";
 import { getContainer } from "@cloudflare/containers";
-import { cleanTimeline, defaultTarget, guessLang, MOTION_EDITS, phraseRanges, QUICK_EDITS, frameSize, parseBrandbook, timelineFits, type MotionTimeline, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word, isStockUrl, resolveStockSource } from "@montazher/shared";
+import { cleanTimeline, defaultTarget, guessLang, MOTION_EDITS, phraseRanges, QUICK_EDITS, frameSize, parseBrandbook, timelineFits, type MotionTimeline, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word, isStockUrl, resolveStockSource, shouldRestartJob } from "@montazher/shared";
 import { quranCaption } from "./quran.ts";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
@@ -295,11 +295,26 @@ export async function handleCallback(env: Env, jobId: string, token: string, bod
       console.error("deliver failed", job.id, e); // the video stays available in the Mini App
     }
   } else if (body.status === "error") {
+    if (await restartInterrupted(env, job, body)) return new Response("ok");
     await failJob(env, job, body.error ?? "unknown error");
   } else {
     await setStatus(env, job, body.status);
   }
   return new Response("ok");
+}
+
+/**
+ * A render cut off by a deploy (the container restarts) goes back to the queue once, a minute later, when the new
+ * container is up. The counter is raised in the same UPDATE that checks it, so a second cut-off fails as usual.
+ */
+async function restartInterrupted(env: Env, job: JobRow, body: RenderCallback): Promise<boolean> {
+  if (!shouldRestartJob(body.interrupted, job.restarts)) return false;
+  const r = await env.DB.prepare(`UPDATE jobs SET status = 'queued', restarts = restarts + 1, updated_at = ? WHERE id = ? AND restarts < 1 AND status NOT IN ('done', 'error')`)
+    .bind(Date.now(), job.id).run();
+  if (!r.meta.changes) return false;
+  await env.RENDER_QUEUE.send({ jobId: job.id }, { delaySeconds: 60 });
+  await logEvent(env, job.user_id, "restart", { projectId: job.project_id, jobId: job.id, detail: { stage: job.status, error: (body.error ?? "").slice(0, 300) } });
+  return true;
 }
 
 async function setStatus(env: Env, job: JobRow, status: string) {

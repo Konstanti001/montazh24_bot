@@ -6,7 +6,7 @@ import {
   QURAN_RECITERS, QURAN_RECITERS_AR, QURAN_TAFSIRS, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText,
 } from "@montazher/shared";
-import { probe, run, runOk } from "./ffmpeg.ts";
+import { probe, run, runOk, wasInterrupted } from "./ffmpeg.ts";
 import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
 import { reciteAyahs } from "./quran.ts";
 
@@ -771,7 +771,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     }, { localSource: source, saveWords: true });
   } catch (e) {
     console.error(job.jobId, e);
-    await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 1000) });
+    await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 1000), interrupted: wasInterrupted(e) || undefined });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

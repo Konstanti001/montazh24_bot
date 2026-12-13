@@ -69,4 +69,21 @@ export interface RenderCallback {
   /** Size of the working copy that replaced the source (or of the source, when it was already small). */
   sourceCompactBytes?: number;
   words?: Word[];
+  /** The render was cut off from outside (a deploy restarts the container), not broken by the job itself. */
+  interrupted?: boolean;
+}
+
+/**
+ * FFmpeg ends with code 255 when it is stopped by a signal: a deploy restarts the container and the running
+ * render is cut off. Such an error says nothing about the job, so the job is worth one more try.
+ */
+export function isInterruptedError(message: string): boolean {
+  return /\bfailed \(code 255\)/.test(message);
+}
+
+/** A job cut off by a restart is started again only once, so it can never loop. */
+export const MAX_JOB_RESTARTS = 1;
+
+export function shouldRestartJob(interrupted: boolean | undefined, restarts: number | null | undefined): boolean {
+  return interrupted === true && (restarts ?? 0) < MAX_JOB_RESTARTS;
 }
