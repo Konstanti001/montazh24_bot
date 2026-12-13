@@ -59,6 +59,7 @@ jobs:
           QURAN_REELS: ${{ secrets.QURAN_REELS }}
           QF_CLIENT_ID: ${{ secrets.QF_CLIENT_ID }}
           QF_CLIENT_SECRET: ${{ secrets.QF_CLIENT_SECRET }}
+          FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
       # Every successful deploy gets a tag, so the "Rollback" workflow can go back one or more steps.
       - name: Tag this deploy
         run: |

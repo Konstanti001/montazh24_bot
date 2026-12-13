@@ -44,6 +44,8 @@ export interface Env {
   /** Quran.Foundation Content API (optional): client credentials from dev-console.quran.foundation. */
   QF_CLIENT_ID?: string;
   QF_CLIENT_SECRET?: string;
+  /** Freesound API key: trial sound search for admins (`/sounds`). The free key is non-commercial only. */
+  FREESOUND_API_KEY?: string;
 }
 
 export interface RenderMessage {
