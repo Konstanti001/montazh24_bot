@@ -1,4 +1,4 @@
-import { AYAH_NUMBER_RE, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, scriptOf, frameSize, PERSPECTIVE_PX, titleLook, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { AYAH_NUMBER_RE, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -252,7 +252,7 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
   return runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" ");
 }
 
-export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: { text: string; start: number; end: number; big?: boolean }[] } = {}): string {
+export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: ReelLabel[] } = {}): string {
   const s = b.subtitles;
   // Layers switched off in the style editor are not drawn (and leave no room for themselves).
   const translation = translationIn && s.translation.on ? translationIn : undefined;
@@ -284,8 +284,17 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const { cx: titleCx, ml: titleMl, mr: titleMr } = lineBox(s.title.positionX, s.title.lineW, W);
   const titleOrg = { x: titleCx, y: H - titleMv - title.sizePx * 0.5 };
   const titleText = (text: string) => (tt.uppercase ? text.toUpperCase() : text).split(/\s+/);
-  // The surah and ayah name at the top: small, straight.
-  const label: Layer = { ...head_, sizePx: Math.max(28, Math.round(head_.sizePx * 0.55)), fx: { ...cameraFx(s.headLook === "translation" ? t.fx : s.fx), rotate: 0, tilt: 0, skewY: 0 } };
+  // The surah and ayah name: small, straight; the style may give it its own font, size, colour and spaced letters.
+  const ls = s.label;
+  const labelFx0 = cameraFx(s.headLook === "translation" ? t.fx : s.fx);
+  const label: Layer = {
+    ...head_, font: ls.font !== "auto" ? ls.font : head_.font, sizePx: ls.sizePx || Math.max(28, Math.round(head_.sizePx * 0.55)), color: ls.color || head_.color,
+    fx: { ...labelFx0, rotate: 0, tilt: 0, turn: 0, skewY: 0, slant: 0, ...(ls.spacing ? { spacing: ls.spacing } : {}) },
+  };
+  const labelUpper = ls.uppercase ?? false;
+  // The reciter's name: its own small layer, in the main line's outline colour for its glow.
+  const rs = s.reciter;
+  const reciter: Layer = { font: rs.font, sizePx: rs.sizePx, color: rs.color || s.color, outlineColor: rs.glow ? rs.color || s.color : s.outlineColor, outlinePx: rs.glow ? 0 : Math.min(2, s.outlinePx), shadow: false, fx: { ...NEUTRAL_FX, glow: rs.glow } };
   // Where the translation goes: under the main line (the main line moves up to make room), over it,
   // or at a place of its own in the frame.
   let place = t.place;
@@ -343,6 +352,26 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const trCx = place === "free" ? ownBox.cx : cx;
   const trMl = place === "free" ? ownBox.ml : ml, trMr = place === "free" ? ownBox.mr : mr;
 
+  /** Where the label of [start, end) goes: ASS alignment, MarginV and the middle of its line (for its \\org). */
+  const timedGroups = groupWords(words, s.wordsOnScreen);
+  const labelAt = (start: number, end: number): { an: number; mv: number; y: number } => {
+    const gap = Math.round(label.sizePx * 0.7);
+    if (ls.place === "top") return { an: 8, mv: Math.round(ls.positionY * H), y: ls.positionY * H + label.sizePx * 0.5 };
+    const during = (a: number, b: number) => a < end && b > start;
+    const mainL = Math.max(1, ...timedGroups.filter((g) => during(g[0]!.start, g.at(-1)!.end)).map((g) => linesOf(g.map((w) => w.w).join(" "), main)));
+    const trL = translation ? Math.max(1, ...translation.lines.filter((x) => during(x.start, x.end)).map((x) => linesOf(x.text, tr, trAvail()))) : 0;
+    const mainBottom = H - subMarginV, trBottom = H - trMarginV;
+    const tops: number[] = [], bottoms: number[] = [];
+    if (mainOn) { tops.push(mainBottom - main.sizePx * mainLead * Math.min(mainL, mainLines)); bottoms.push(mainBottom); }
+    if (translation && trL) { tops.push(trBottom - tr.sizePx * 1.5 * Math.min(trL, trLines)); bottoms.push(trBottom); }
+    if (!tops.length) return { an: 8, mv: Math.round(ls.positionY * H), y: ls.positionY * H + label.sizePx * 0.5 };
+    if (ls.place === "above") {
+      const bottom = Math.max(label.sizePx * 1.3, Math.min(...tops) - gap * 0.4);
+      return { an: 2, mv: Math.round(H - bottom), y: bottom - label.sizePx * 0.5 };
+    }
+    const top = Math.min(H - label.sizePx * 1.5, Math.max(...bottoms) + gap);
+    return { an: 8, mv: Math.round(top), y: top + label.sizePx * 0.5 };
+  };
   const subShift = slantShift(main, mainLines), trShift = slantShift(tr, trLines), titleShift = slantShift(title);
   const head = [
     "[Script Info]",
@@ -359,7 +388,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     styleLine("Sub", main, assAlign(s.align), subMarginV, active, Math.max(0, ml + subShift), Math.max(0, mr - subShift)),
     styleLine("Tr", tr, assAlign(t.align), trMarginV, active, Math.max(0, trMl + trShift), Math.max(0, trMr - trShift)),
     styleLine("Title", title, assAlign(s.title.align), titleMv, active, Math.max(0, titleMl + titleShift), Math.max(0, titleMr - titleShift)),
-    styleLine("Label", label, 8, Math.round(H * 0.05), active),
+    styleLine("Label", label, 8, Math.round(ls.positionY * H), active),
+    styleLine("Reciter", reciter, 2, Math.round((1 - rs.positionY) * H), active),
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -423,7 +453,19 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       if (glow) lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{${f0}${fx}${ag}${glow}}${markWords(titleText(text), title, s.arabicFont, fx + ag + glow)}`);
       lines.push(`Dialogue: ${glow ? 7 : 6},${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{${f0}${fx}${a}}${markWords(titleText(text), title, s.arabicFont, fx + a)}`);
     }
-    else lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Label,,0,0,0,,{${fxTags(label, { x: W / 2, y: H * 0.05 })}}${text}`);
+    else if (l.kind === "reciter") {
+      const glow = glowTags(reciter), fx = fxTags(reciter, { x: W / 2, y: rs.positionY * H });
+      const words_ = text.split(/\s+/);
+      if (glow) lines.push(`Dialogue: 8,${assTime(l.start)},${assTime(l.end)},Reciter,,0,0,0,,{\\fad(400,0)${fx}${glow}}${markWords(words_, reciter, s.arabicFont, fx + glow)}`);
+      lines.push(`Dialogue: 9,${assTime(l.start)},${assTime(l.end)},Reciter,,0,0,0,,{\\fad(400,0)${fx}}${markWords(words_, reciter, s.arabicFont, fx)}`);
+    }
+    else {
+      // «Над текстом» / «Под текстом»: right over the ayah (or the translation over it) or right under the lowest line,
+      // measured on the text shown while this label is on screen, so a short ayah keeps its label close.
+      const at = labelAt(l.start, l.end);
+      const fx = fxTags(label, { x: W / 2, y: at.y });
+      lines.push(`Dialogue: 10,${assTime(l.start)},${assTime(l.end)},Label,,0,0,${at.mv},,{\\an${at.an}${fx}}${markWords((labelUpper ? text.toUpperCase() : text).split(/\s+/), label, s.arabicFont, `\\an${at.an}${fx}`)}`);
+    }
   }
 
   if (mainOn) {

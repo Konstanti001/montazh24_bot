@@ -20,6 +20,12 @@ export interface BrollClip {
 }
 
 /** What the Worker sends to the media container for one render. */
+/**
+ * A text over the reel with its own time: the small surah and ayah label, `big` = the reel's title (Quran «Заголовок»),
+ * kind "reciter" = the reciter's name.
+ */
+export interface ReelLabel { text: string; start: number; end: number; big?: boolean; kind?: "reciter" }
+
 export interface RenderRequest {
   jobId: string;
   sourceUrl: string; // presigned GET
@@ -45,7 +51,7 @@ export interface RenderRequest {
   /** Long text (a whole ayah with its translation): shrink both lines and keep them inside the frame, never overlapping. */
   fitText?: boolean;
   /** Text over the whole reel at the top (Quran: «Аль-Бакара · 23»), each with its own time. */
-  labels?: { text: string; start: number; end: number; big?: boolean }[];
+  labels?: ReelLabel[];
   brandbook: Brandbook;
   callbackUrl: string;
   callbackToken: string;

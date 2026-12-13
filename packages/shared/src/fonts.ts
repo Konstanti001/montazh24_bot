@@ -85,6 +85,10 @@ export const FONT_CATALOG = [
   { id: "Monoton", label: "Monoton", family: "Monoton", weight: 400, scripts: ["lat"], k: 0.87, css: 0.642, wd: 0.401, note: "Неоновые линии" },
   { id: "Bungee Shade Regular", label: "Bungee Shade", family: "Bungee Shade", weight: 400, scripts: ["lat"], k: 1.61, css: 0.389, wd: 0.927, note: "Объёмный, вывеска" },
   { id: "Fredericka the Great", label: "Fredericka the Great", family: "Fredericka the Great", weight: 400, scripts: ["lat"], k: 0.73, css: 0.816, wd: 0.248, note: "Гравюра, мел" },
+  // 2026-12-13, образцы Mi из Pinterest (Коран): ближайшие открытые аналоги (Google Fonts, OFL).
+  { id: "Forum", label: "Forum", family: "Forum", weight: 400, scripts: ["cyr", "lat"], k: 0.75, css: 0.906, wd: 0.248, note: "Тонкие заглавные, как на камне" },
+  { id: "Cormorant Garamond SemiBold", label: "Cormorant Garamond", family: "Cormorant Garamond", weight: 600, scripts: ["cyr", "lat"], k: 0.99, css: 0.725, wd: 0.283, note: "Книжные засечки, цитаты" },
+  { id: "Tenor Sans", label: "Tenor Sans", family: "Tenor Sans", weight: 400, scripts: ["cyr", "lat"], k: 0.75, css: 0.855, wd: 0.25, note: "Лёгкий, Л и Д домиком" },
   { id: "Amiri Quran Regular", label: "Amiri Quran", family: "Amiri Quran", weight: 400, scripts: ["ar", "lat"], k: 1.75, css: 0.345, wd: 0.91, note: "Аяты с огласовками, как в мусхафе" },
   { id: "Amiri Bold", label: "Amiri", family: "Amiri", weight: 700, scripts: ["ar", "lat"], k: 1.68, css: 0.352, wd: 0.91, note: "Классический насх" },
   { id: "Scheherazade New Bold", label: "Scheherazade New", family: "Scheherazade New", weight: 700, scripts: ["ar", "lat"], k: 1.5, css: 0.404, wd: 1.025, note: "Насх, хадисы, читается крупно" },
@@ -307,6 +311,40 @@ export const TitleStyleSchema = z.object({
 });
 export type TitleStyle = z.infer<typeof TitleStyleSchema>;
 
+/** Where the small surah and ayah label stands: at its own height, right over the text block or right under it. */
+export const LABEL_PLACES = ["top", "above", "below"] as const;
+/**
+ * The small surah and ayah label of a Quran reel («52 | 6», «20:46», «АЛЬ-БАКАРА | 67»; Mi's Pinterest samples 2026-12-13).
+ * Which text it shows is chosen on the page; its look and place are part of the style. "auto"/0/"" follow the layer the
+ * title follows, as before the label had settings of its own.
+ */
+export const LabelStyleSchema = z.object({
+  place: z.enum(LABEL_PLACES).default("top"),
+  /** With place "top": the label's top edge, 0 = top of the frame. */
+  positionY: z.number().min(0.02).max(0.95).default(0.05),
+  font: z.union([z.literal("auto"), FontIdSchema]).default("auto"),
+  /** 0 = 55% of the layer it follows. */
+  sizePx: z.number().int().min(0).max(140).default(0),
+  color: z.union([z.literal(""), hexColor]).default(""),
+  uppercase: z.boolean().optional(),
+  /** Extra space between letters, pixels (the spaced capitals of «А Л Ь - Б А К А Р А | 6 7»). */
+  spacing: z.number().min(0).max(30).default(0),
+});
+export type LabelStyle = z.infer<typeof LabelStyleSchema>;
+
+/** The reciter's name, written once over the whole reel (Mi's Pinterest samples 2026-12-13: the name in Arabic at the bottom). */
+export const ReciterStyleSchema = z.object({
+  font: FontIdSchema.default("Aref Ruqaa Bold"),
+  sizePx: z.number().int().min(24).max(120).default(46),
+  /** "" = the colour of the main line. */
+  color: z.union([z.literal(""), hexColor]).default(""),
+  /** The line's bottom edge, 0 = top of the frame. */
+  positionY: z.number().min(0.05).max(0.97).default(0.9),
+  /** Soft light around the letters (as the main line's glow). */
+  glow: z.number().min(0).max(12).default(0),
+});
+export type ReciterStyle = z.infer<typeof ReciterStyleSchema>;
+
 /** The title as it is drawn: its own values, or those of the layer it follows (`from`: the main line's look). */
 export function titleLook(t: TitleStyle, from: { font: string; sizePx: number; color: string; outlineColor: string; outlinePx: number; uppercase: boolean; fx: TextFx }): { font: string; sizePx: number; color: string; outlineColor: string; outlinePx: number; uppercase: boolean; fx: TextFx } {
   return {
@@ -354,6 +392,8 @@ export const TextStyleSchema = z.object({
   fx: TextFxSchema.default(NEUTRAL_FX),
   translation: TranslationStyleSchema.default(TranslationStyleSchema.parse({})),
   title: TitleStyleSchema.default(TitleStyleSchema.parse({})),
+  label: LabelStyleSchema.default(LabelStyleSchema.parse({})),
+  reciter: ReciterStyleSchema.default(ReciterStyleSchema.parse({})),
 });
 export type TextStyle = z.infer<typeof TextStyleSchema>;
 export const TEXT_STYLE_KEYS = Object.keys(TextStyleSchema.shape) as (keyof TextStyle)[];

@@ -242,7 +242,9 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
   const { words, phrases, spans } = timed;
   const duration = (await probe(path)).duration;
   // The surah and ayah name: each ayah's from its start to the next one's, the first from the very start.
-  const labels = q.label ? spans.map((s, i) => ({ text: ayahLabel(ayahs[i]!.key), start: i ? s.start : 0, end: spans[i + 1]?.start ?? duration })) : [];
+  // The basmala put before another surah carries the label of the ayah after it.
+  const keyAt = (i: number) => (ayahs[i]!.key === "1:1" && ayahs[i + 1] && ayahs[i + 1]!.key !== "1:2" ? ayahs[i + 1]!.key : ayahs[i]!.key);
+  const labels = q.label ? spans.map((s, i) => ({ text: ayahLabel(keyAt(i), q.labelFmt), start: i ? s.start : 0, end: spans[i + 1]?.start ?? duration })) : [];
   return { path, words, phrases, duration, labels, spans };
 }
 

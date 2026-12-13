@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EMOJI, frameSize, isEmojiKey, logoPad, type Brandbook, type Phrase, type Word } from "@montazher/shared";
+import { EMOJI, frameSize, isEmojiKey, logoPad, type Brandbook, type Phrase, type ReelLabel, type Word } from "@montazher/shared";
 import { buildAss, type TranslationLine } from "./ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, wordGaps, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
@@ -24,7 +24,7 @@ export interface RenderInput {
   /** Keep long text inside the frame (Quran: a whole ayah and its translation). */
   fitText?: boolean;
   /** Text over the whole reel at the top, each with its own time on the source. */
-  labels?: { text: string; start: number; end: number; big?: boolean }[];
+  labels?: ReelLabel[];
   /** Voice-over files, one per translated phrase (same order as `translation.phrases`); missing ones are skipped. */
   dubPaths?: (string | undefined)[];
   /** Stock video inserts: source-timeline start and a downloaded clip. */
@@ -369,8 +369,8 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     : undefined;
   const labels = (input.labels ?? []).map((l) => {
     const m = remapWords([{ w: l.text, start: l.start, end: l.end }], keep)[0];
-    return m ? { text: l.text, start: m.start, end: m.end, big: l.big } : null;
-  }).filter((l): l is { text: string; start: number; end: number; big: boolean | undefined } => Boolean(l));
+    return m ? { ...l, start: m.start, end: m.end } : null;
+  }).filter((l): l is ReelLabel => Boolean(l));
   await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText, labels }), "utf8");
   const { w: VIDEO_W, h: VIDEO_H } = frameSize(b);
 

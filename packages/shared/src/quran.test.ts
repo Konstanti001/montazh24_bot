@@ -186,6 +186,10 @@ test("перевод после аята: аят уходит, когда чте
   // Без русских субтитров под аятом и без текста перевода: строк перевода нет.
   assert.equal(quranTimeline(ayahs, [6], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [3], trGap: 0.4, subs: false, trText: false }).phrases.length, 0);
   assert.equal(ayahLabel("2:23"), "Аль-Бакара · 23");
+  assert.equal(ayahLabel("52:6", "pipe"), "52 | 6");
+  assert.equal(ayahLabel("20:46", "colon"), "20:46");
+  assert.equal(ayahLabel("19:95", "bars"), "| 19:95 |");
+  assert.equal(ayahLabel("2:67", "namepipe"), "Аль-Бакара | 67");
 });
 
 test("аят без знаков остановки режется там, где начинается новая часть фразы, и перевод совпадает (2:23)", () => {
