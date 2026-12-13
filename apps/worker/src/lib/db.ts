@@ -37,6 +37,8 @@ export interface JobRow {
   motion: string | null;
   /** «Текст в Reels»: the text and voice settings (JSON); null for a filmed video. */
   text_spec?: string | null;
+  /** How many times the job was started again after a deploy cut it off (at most 1). */
+  restarts?: number;
   created_at: number;
   updated_at: number;
 }

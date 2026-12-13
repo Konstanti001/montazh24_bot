@@ -9,6 +9,7 @@ import { totalLength } from "./cuts.ts";
 import { sttFromEnv } from "./stt.ts";
 import { synthesizeLines } from "./tts.ts";
 import { processTextJob } from "./textreel.ts";
+import { wasInterrupted } from "./ffmpeg.ts";
 import { parseTextReelSpec, type TextReelRequest } from "@montazher/shared";
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -206,7 +207,7 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
     await cb({ status: "done", durationSec: r.durationSec, sourceDurationSec: r.sourceDurationSec, outputBytes: bytes, words: freshWords, sourceCompactBytes });
   } catch (e) {
     console.error(job.jobId, e);
-    await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 1000) });
+    await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 1000), interrupted: wasInterrupted(e) || undefined });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -1,4 +1,15 @@
+import { isInterruptedError } from "@montazher/shared";
 import { spawn } from "node:child_process";
+
+let stopping = false;
+// Cloudflare sends SIGTERM before it stops the container (on a deploy). The server is PID 1, which ignores the
+// signal anyway; the flag only lets a job that breaks after it say it was cut off, so the Worker starts it again.
+process.on("SIGTERM", () => { stopping = true; });
+
+/** True when the error came from the container being stopped, not from the job. */
+export function wasInterrupted(e: unknown): boolean {
+  return stopping || isInterruptedError(String((e as Error)?.message ?? e));
+}
 
 export interface RunResult {
   code: number;
