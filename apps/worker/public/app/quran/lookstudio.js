@@ -263,7 +263,19 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   };
 
   // ---------- шаги ----------
+  // С карточки (Mi 2026-12-13, по образцу coverflow): пока листаешь виды, внизу только четыре слова; нажатие на слово
+  // плавно выдвигает плашку с его настройками, повторное нажатие (или тап по кадру) убирает её, кадр снова стоит.
+  const sheet = (i) => {
+    const open = i >= 0 && !(root.classList.contains("sheet") && step === i);
+    step = open ? i : -1;
+    root.classList.toggle("sheet", open);
+    root.querySelectorAll(".ls-steps button").forEach((b, k) => b.classList.toggle("on", k === step));
+    root.querySelectorAll(".ls-body section").forEach((x, k) => { x.hidden = k !== step; });
+    if (open && !still) $(".ls-body").animate([{ opacity: 0, transform: "translateY(18px) scale(.98)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
+    restart();
+  };
   const showStep = (i) => {
+    if (lift) return sheet(i);
     step = Math.max(0, Math.min(STEPS.length - 1, i));
     root.querySelectorAll(".ls-steps button").forEach((b, k) => { b.classList.toggle("on", k === step); b.classList.toggle("done", k < step); });
     root.querySelectorAll(".ls-body section").forEach((s, k) => { s.hidden = k !== step; });
@@ -355,18 +367,21 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   $(".ls-ok").onclick = save;
   $(".ls-next").onclick = () => (step === STEPS.length - 1 ? save() : showStep(step + 1));
   if (lift) root.addEventListener("click", (e) => { if (e.target === root || e.target === $(".ls-panel") || e.target === $(".ls-stage")) softClose(); });
+  // Тап по самому кадру при открытой плашке убирает её.
+  if (lift) $(".ls-frame").addEventListener("click", () => { if (!swiped && root.classList.contains("sheet")) sheet(step); });
   if (looks) {
     $(".ls-sprev").onclick = () => go(-1);
     $(".ls-snext").onclick = () => go(1);
     // Свайп по кадру: больше 40 px вбок (и больше, чем вверх-вниз) листает вид.
     let x0 = null, y0 = 0;
+    var swiped = false;
     const stage = $(".ls-stage");
     stage.addEventListener("pointerdown", (e) => { x0 = e.clientX; y0 = e.clientY; });
     stage.addEventListener("pointerup", (e) => {
       if (x0 === null) return;
       const dx = e.clientX - x0, dy = e.clientY - y0;
       x0 = null;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { swiped = true; setTimeout(() => { swiped = false; }, 50); go(dx < 0 ? 1 : -1); }
     });
     stage.addEventListener("pointercancel", () => { x0 = null; });
     stage.style.touchAction = "pan-y";
@@ -375,7 +390,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
 
   paint();
   paintSides();
-  showStep(0);
+  if (lift) { step = -1; restart(); } else showStep(0);
   liftUp();
   return { close };
 }
