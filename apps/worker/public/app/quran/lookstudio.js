@@ -54,8 +54,10 @@ export function shotMotion(motion, wide, i) {
 /**
  * Открывает примерку. `value`: { look, gradeAmt, vignette, grain, motion, transition };
  * `photos`: адреса картинок выбранных кадров; `ayah`: { ar, tr } для текста поверх; `onSave(value)`.
+ * `lift` (карандаш на карточке вида, Mi 2026-12-13): { from: карточка, title, overlay: текст вида поверх кадра }.
+ * Карточка поднимается и вырастает в кадр, под ней те же четыре шага; «Сохранить» опускает её на место.
  */
-export function openLookStudio({ value, photos = [], ayah = null, motions = [], transitions = [], onSave }) {
+export function openLookStudio({ value, photos = [], ayah = null, motions = [], transitions = [], onSave, lift = null }) {
   const v = { look: "cinema", gradeAmt: 60, vignette: 40, grain: true, motion: "auto", transition: "fade", ...value };
   if (!LOOK_PRESETS[v.look]) v.look = "cinema";
   let step = 0;
@@ -63,16 +65,16 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   if (shots.length === 1) shots.push(shots[0]);
 
   const root = document.createElement("div");
-  root.className = "ls";
+  root.className = lift ? "ls ls-lift" : "ls";
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-label", "Вид кадра");
   root.innerHTML = `
-    <header class="ls-h"><button type="button" class="ls-x">Отмена</button><b>Вид кадра</b><button type="button" class="ls-ok">Сохранить</button></header>
+    <header class="ls-h"><button type="button" class="ls-x">Отмена</button><b>${esc(lift?.title || "Вид кадра")}</b><button type="button" class="ls-ok">Сохранить</button></header>
     <div class="ls-stage"><div class="ls-frame">
       <div class="ls-pic"><div class="ls-shot"><img alt="" /></div><div class="ls-shot"><img alt="" /></div></div>
       <div class="ls-glow"></div><div class="ls-vig"></div>
       <svg class="ls-grain" aria-hidden="true"><filter id="lsGr"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2"/></filter><rect width="100%" height="100%" filter="url(#lsGr)"/></svg>
-      ${ayah ? `<div class="ls-text"><div class="ls-ar" dir="rtl">${esc(ayah.ar)}</div>${ayah.tr ? `<div class="ls-tr">${esc(ayah.tr)}</div>` : ""}</div>` : ""}
+      ${lift?.overlay ? `<div class="pk-pv ls-pin">${lift.overlay}</div>` : ayah ? `<div class="ls-text"><div class="ls-ar" dir="rtl">${esc(ayah.ar)}</div>${ayah.tr ? `<div class="ls-tr">${esc(ayah.tr)}</div>` : ""}</div>` : ""}
     </div></div>
     <nav class="ls-steps">${STEPS.map((s, i) => `<button type="button" data-i="${i}"><i>${i + 1}</i><span>${s.title}</span></button>`).join("")}</nav>
     <div class="ls-body">
@@ -208,11 +210,36 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   root.querySelectorAll(".ls-trans button").forEach((b) => { b.onclick = () => { haptic(); v.transition = b.dataset.v; paint(); clearTimeout(timer); timer = setTimeout(next, 400); }; });
 
   let unback = null;
+  // Карточка вида: кадр вылетает из неё и в неё же опускается (как поднимаются аяты на барабане).
+  const still = !lift?.from || !root.animate || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const flip = () => {
+    const a = lift.from.getBoundingClientRect(), b = frameBox();
+    return { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})` };
+  };
+  const EASE = "cubic-bezier(.2,.8,.2,1)";
+  const rest = () => [$(".ls-h"), $(".ls-steps"), $(".ls-body"), $(".ls-f")];
+  const liftUp = () => {
+    if (still) return;
+    lift.from.style.visibility = "hidden";
+    $(".ls-frame").animate([{ ...flip(), borderRadius: "14px" }, { transform: "none", borderRadius: "16px" }], { duration: 420, easing: EASE });
+    root.animate([{ backgroundColor: "rgba(10,12,18,0)" }, { backgroundColor: "rgba(10,12,18,.96)" }], { duration: 300, easing: "ease-out" });
+    rest().forEach((x, i) => x?.animate([{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }], { duration: 320, delay: 140 + i * 30, easing: EASE, fill: "backwards" }));
+  };
+  let closing = false;
   const close = () => {
+    if (closing) return;
+    closing = true;
     clearTimeout(timer);
-    root.remove();
-    document.documentElement.classList.remove("ls-open");
-    unback?.();
+    const done = () => {
+      root.remove();
+      if (lift?.from) lift.from.style.visibility = "";
+      document.documentElement.classList.remove("ls-open");
+      unback?.();
+    };
+    if (still || !lift.from.isConnected) return done();
+    rest().forEach((x) => x?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" }));
+    root.animate([{ backgroundColor: "rgba(10,12,18,.96)" }, { backgroundColor: "rgba(10,12,18,0)" }], { duration: 340, easing: "ease-in", fill: "forwards" });
+    $(".ls-frame").animate([{ transform: "none", borderRadius: "16px" }, { ...flip(), borderRadius: "14px" }], { duration: 360, easing: EASE, fill: "forwards" }).onfinish = done;
   };
   const save = () => { haptic(); onSave?.({ ...v }); close(); };
   $(".ls-x").onclick = close;
@@ -223,5 +250,6 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   paint();
   showStep(0);
   restart();
+  liftUp();
   return { close };
 }
