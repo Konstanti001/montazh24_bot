@@ -150,7 +150,7 @@ npx wrangler dev --enable-containers=false   # бот, API и Mini App без к
 | `CLAUDE_MODEL` | модель для правок словами, по умолчанию `claude-opus-5-5`. Можно поставить `claude-haiku-5-5`: так дешевле |
 | `DEFAULT_LANGUAGE` | язык речи для распознавания, по умолчанию `ru` |
 | `FREE_TRIAL_RENDERS` | сколько пробных роликов у нового пользователя |
-| `instance_type` в `wrangler.jsonc` | размер контейнера, по умолчанию `standard-3` (2 vCPU, 8 ГБ) |
+| `instance_type` в `wrangler.jsonc` | размер контейнера, сейчас своя: 4 vCPU, 4 ГБ, 16 ГБ диска (было `standard-3`: 2 vCPU, 8 ГБ) |
 
 ## Что ещё не сделано
 

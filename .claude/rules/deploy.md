@@ -13,7 +13,8 @@ paths:
 - Выпуск: GitHub Actions «Deploy to Cloudflare» (`deploy.yml` → `scripts/cf-deploy.sh`), запускается
   пушем в `main` и вручную. Скрипт сам создаёт D1, R2, очереди, таблицы, ставит секреты, CORS,
   вебхук и кнопку Mini App; запускать можно сколько угодно раз. Перед выпуском идёт `npm test`.
-- У владельца Cloudflare Workers Paid. Контейнер `standard-3` (2 vCPU, 8 ГБ).
+- У владельца Cloudflare Workers Paid. Контейнер своей конфигурации: 4 vCPU, 4 ГБ, 16 ГБ диска (решение Mi
+  2026-12-13, было `standard-3`: 2 vCPU, 8 ГБ). Память оплачивается всё время работы, процессор только за работу.
 - Секреты в GitHub: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
   `R2_SECRET_ACCESS_KEY`, `TELEGRAM_BOT_TOKEN`, `STT_API_KEY` (Deepgram), `ANTHROPIC_API_KEY`,
   `PIXABAY_API_KEY`, `PEXELS_API_KEY`, `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `GEMINI_API_KEY`, по желанию
