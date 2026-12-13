@@ -864,7 +864,9 @@ const PIN_BG = {
 const pinOf = (id) => (S.cfg.pins || []).find((p) => p.id === id);
 /** Frame pixels (of 1080) as container units of the small card. */
 const cq = (px) => `${(px / 10.8).toFixed(2)}cqw`;
-const fontCss = (f, size, extra = "") => `font-family:'${f.family}';font-weight:${f.weight};font-size:${cq(size)};${extra}`;
+// The card is the reel in small (Mi 2026-12-13: «размеры не вернулись… такие же огромные»): sizes in the reel's own
+// units (`em` = k × css, as the style editor), libass line height (`lh`), the line room of the reel (920 of 1080).
+const fontCss = (f, size, extra = "") => `font-family:'${f.family}';font-weight:${f.weight};font-size:${cq(size * (f.em || 1))};line-height:${(f.lh || 1.25).toFixed(3)};${extra}`;
 /**
  * What the cards show: the first ayah the user chose (Mi 2026-12-13: «текст должен совпадать с тем, что выбрал
  * пользователь»), its translation, its surah and number, and the chosen reciter; 94:5 until the text has come.
@@ -883,16 +885,13 @@ function pinSample() {
     rec: { ar: rec?.ar || "مشاري العفاسي", ru: rec?.title || "Мишари Рашид аль-Афаси" },
   };
 }
-/** A card is small: its words are drawn larger than in the frame so they can be read (Mi 2026-12-13). */
-// Back to the factors Mi called ideal (2026-12-13: «первый раз идеально… верни назад, как было»).
-const PIN_READ = { ar: 1.3, tr: 1.7, label: 1.5, rec: 1.4 };
 function pinFrame(p, smp) {
   const pv = p.pv, page = p.page, d = pv.deco;
   const shot = S.picked.find((x) => x.thumb || x.type === "image");
   const img = shot ? `url('${String(shot.thumb || shot.url).replace(/'/g, "%27")}') center/cover` : PIN_BG[page.bgLook] || PIN_BG.cinema;
   const gray = page.bgLook === "bw" && shot ? "filter:grayscale(1);" : "";
   const label = page.label ? (S.ayahs ? smp.label[page.label] : PIN_LABEL[page.label]) : "";
-  const lab = label ? `<div class="pk-pl" style="${fontCss(pv.label, (pv.label.size || 30) * PIN_READ.label, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label)}</div>` : "";
+  const lab = label ? `<div class="pk-pl" style="${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label)}</div>` : "";
   const glow = pv.ar.glow ? `text-shadow:0 0 ${cq(10)} ${pv.ar.glow},0 0 ${cq(28)} ${pv.ar.glow};` : `text-shadow:0 ${cq(3)} ${cq(8)} rgba(0,0,0,.5);`;
   const num = page.num ? ` <span class="pk-pnum">${smp.num}</span>` : "";
   // A long ayah is drawn smaller, as the reel makes a whole ayah fit (a short one keeps the look's size).
@@ -902,9 +901,9 @@ function pinFrame(p, smp) {
   const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
   const block = [
     pv.label.place === "above" ? lab : "",
-    `<div class="pk-par" style="font-size:${cq(Math.min(pv.ar.size, 118) * PIN_READ.ar * fitAr)};color:${pv.ar.color};${glow}">${esc(smp.ar)}${num}</div>`,
+    `<div class="pk-par" style="font-size:${cq(pv.ar.size * (pv.ar.em || 0.603) * fitAr)};line-height:${(pv.ar.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}">${esc(smp.ar)}${num}</div>`,
     d.line === "between" ? line(d.width) : "",
-    smp.tr ? `<div class="pk-ptr" style="${fontCss(pv.tr, (pv.tr.size || 40) * PIN_READ.tr * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${esc(smp.tr)}</div>` : "",
+    smp.tr ? `<div class="pk-ptr" style="${fontCss(pv.tr, (pv.tr.size || 40) * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${esc(smp.tr)}</div>` : "",
     pv.label.place === "below" ? lab : "",
     d.line === "under" ? line(d.width) : "",
   ].join("");
@@ -914,7 +913,7 @@ function pinFrame(p, smp) {
     + (pv.label.place === "top" && lab ? `<div class="pk-pabs" style="top:${pv.label.y * 100}%">${lab}</div>` : "")
     + `<div class="pk-pblock" style="${d.center ? "top:50%;transform:translateY(-50%)" : `bottom:${(1 - pv.ar.y) * 100}%`};${plate}">${block}</div>`
     + (d.line === "fixed" ? `<div class="pk-pabs" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
-    + (page.reciter ? `<div class="pk-pabs pk-prec" style="bottom:${(1 - pv.rec.y) * 100}%;${fontCss(pv.rec, pv.rec.size * PIN_READ.rec, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? "text-shadow:0 0 1.2cqw rgba(255,255,255,.55);" : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div>` : "");
+    + (page.reciter ? `<div class="pk-pabs pk-prec" style="bottom:${(1 - pv.rec.y) * 100}%;${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? "text-shadow:0 0 1.2cqw rgba(255,255,255,.55);" : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div>` : "");
 }
 function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 function paintPins() {
