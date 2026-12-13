@@ -528,8 +528,9 @@ test("Quran looks: cinema bars, a line between the ayah and the translation, a c
   const line = buildAss(words, look("diamond"), tr, { fit: true });
   const ys = [...line.matchAll(/Dialogue: 3,[^\n]*Deco,[^\n]*\\p1\}m \d+ (\d+)/g)].map((m) => Number(m[1]));
   assert.ok(ys.length >= 5, "four pieces of the line and the diamond");
-  const mainBottom = 1920 - Number(/Style: Sub,(?:[^,]*,){20}(\d+)/.exec(line)![1]);
-  const trBottom = 1920 - Number(/Style: Tr,(?:[^,]*,){20}(\d+)/.exec(line)![1]);
+  // The block stands in the middle of the frame (Mi 2026-12-13): each line carries its own MarginV.
+  const mainBottom = 1920 - Number(/Sub,,0,0,(\d+),/.exec(line)![1]);
+  const trBottom = 1920 - Number(/Tr,,0,0,(\d+),/.exec(line)![1]);
   assert.ok(ys[0]! > mainBottom - 60 && ys[0]! < trBottom, `line ${ys[0]} between ${mainBottom} and ${trBottom}`);
   const card = buildAss(words, look("glass"), tr, { fit: true });
   assert.match(card, /Dialogue: 0,[^\n]*Deco,[^\n]*\\bord2[^\n]*\\p1\}m \d+ \d+ l \d+ \d+ b /);
@@ -540,4 +541,25 @@ test("Quran looks: cinema bars, a line between the ayah and the translation, a c
   // The reciter's name in Russian capitals with spaced letters («Кинотитры»).
   const rec = buildAss(words, look("letterbox"), tr, { fit: true, labels: [{ text: "Мишари Рашид аль-Афаси", start: 0, end: 3.5, kind: "reciter" }] });
   assert.match(rec, /Reciter,,0,0,0,,.*МИШАРИ РАШИД АЛЬ-АФАСИ/);
+});
+
+test("Quran looks: the block in the middle of the frame, the read Arabic word glows instead of growing, no dotted circles", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS, mushafText, fontForWord } = await import("@montazher/shared");
+  const words = "أُو۟لَٰٓئِكَ عَلَىٰ هُدًۭى مِّن رَّبِّهِمْ".split(" ").map((w, i) => ({ w, start: i * 0.5, end: i * 0.5 + 0.5, ...(i ? {} : { brk: true }) }));
+  const tr = { to: "ru", lines: [{ text: "Они следуют верному руководству от их Господа,", start: 0, end: 2.5 }] };
+  const b = patchBrandbook(parseBrandbook({}), { subtitles: { ...QURAN_PIN_LOOKS.find((l) => l.id === "glass")!.style, popActiveWord: true, activeWordColor: "#F5C451" } as never });
+  const ass = buildAss(words, b, tr, { fit: true });
+  const sub = Number(/Sub,,0,0,(\d+),/.exec(ass)![1]), trMv = Number(/Tr,,0,0,(\d+),/.exec(ass)![1]);
+  // The ayah's top and the translation's bottom are as far from the frame's middle (one line of HAFS 112 = 119 px).
+  const top = 1920 - sub - 119, bottom = 1920 - trMv;
+  assert.ok(Math.abs((top + bottom) / 2 - 960) < 4, `middle ${(top + bottom) / 2}`);
+  // One measured line stays one line; the read word keeps its size.
+  assert.match(ass, /Sub,,0,0,\d+,,\{\\q2/);
+  assert.doesNotMatch(ass, /\\fscx1(1|2)\d/);
+  assert.match(ass, /\\c&H0051C4F5&\\3c&H0051C4F5&\\3a&H90&\\bord/);
+  // The mushaf font's dotted circles: U+06DF drawn as its own zero U+06E0, U+06ED left out; U+06E3 goes to another font.
+  assert.equal(mushafText("أُو۟لَٰٓئِكَ"), "أُو۠لَٰٓئِكَ");
+  assert.equal(mushafText("هُدًۭى"), "هُدًى");
+  assert.doesNotMatch(ass, /[\u06DF\u06ED]/);
+  assert.notEqual(fontForWord("يَبْصُۣطُ", "KFGQPC Uthmanic Script HAFS", "KFGQPC Uthmanic Script HAFS").id, "KFGQPC Uthmanic Script HAFS");
 });
