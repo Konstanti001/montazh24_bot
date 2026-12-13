@@ -4,6 +4,7 @@ import type { Env } from "./env.ts";
 /** Durable Object that owns one media-engine container (FFmpeg) per render job. */
 export class MediaEngine extends Container<Env> {
   defaultPort = 8080;
+  // Fallback only: the container stops itself 10 s after its job (media-engine/src/server.ts).
   sleepAfter = "5m";
 
   constructor(ctx: DurableObjectState<{}>, env: Env) {

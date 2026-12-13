@@ -18,6 +18,24 @@ const SECRET = process.env.CONTAINER_SECRET ?? "";
 const MAX_SOURCE_BYTES = 1024 * 1024 * 1024; // 1 GB
 
 let busy = 0;
+let exitTimer: NodeJS.Timeout | undefined;
+
+/**
+ * Memory is paid for as long as the container runs, so it stops itself once its job is done: each job has its own
+ * container, nothing else will come. A short pause lets the last callback and the temp clean-up finish.
+ */
+const IDLE_EXIT_MS = 10_000;
+function jobStarted(): void {
+  busy++;
+  if (exitTimer) { clearTimeout(exitTimer); exitTimer = undefined; }
+}
+function jobFinished(): void {
+  busy--;
+  if (busy > 0 || process.env.KEEP_ALIVE) return;
+  exitTimer = setTimeout(() => { if (busy === 0) { console.log("idle, stopping"); process.exit(0); } }, IDLE_EXIT_MS);
+}
+// A deploy or stop() sends SIGTERM: with nothing running there is no reason to wait for the hard kill.
+process.on("SIGTERM", () => { if (busy === 0) process.exit(0); });
 
 const server = createServer(async (req, res) => {
   try {
@@ -26,18 +44,18 @@ const server = createServer(async (req, res) => {
       if (SECRET && req.headers.authorization !== `Bearer ${SECRET}`) return json(res, 401, { error: "unauthorized" });
       const body = JSON.parse(await readBody(req, 2_000_000)) as RenderRequest;
       const job = validateRequest(body);
-      busy++;
+      jobStarted();
       json(res, 202, { accepted: true, jobId: job.jobId });
-      processJob(job).finally(() => busy--);
+      processJob(job).finally(jobFinished);
       return;
     }
     if (req.method === "POST" && req.url === "/textreel") {
       // «Текст в Reels» (trial): voice a text, build the picture, then the usual render. Separate from /render.
       if (SECRET && req.headers.authorization !== `Bearer ${SECRET}`) return json(res, 401, { error: "unauthorized" });
       const job = validateTextRequest(JSON.parse(await readBody(req, 2_000_000)) as TextReelRequest);
-      busy++;
+      jobStarted();
       json(res, 202, { accepted: true, jobId: job.jobId });
-      processTextJob(job, processJob).finally(() => busy--);
+      processTextJob(job, processJob).finally(jobFinished);
       return;
     }
     json(res, 404, { error: "not found" });
