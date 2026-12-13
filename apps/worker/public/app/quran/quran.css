@@ -416,10 +416,10 @@ html.ls-open, html.ls-open body { overflow: hidden; }
    читался — в ряд видно две с половиной карточки, тот же свайп с примагничиванием; нажатие на край ставит карточку первой.
    Выбранная — золотая рамка 2 px. Текст на карточках — первый выбранный аят. */
 @font-face { font-family: "KFGQPC Uthmanic Script HAFS"; src: url("/app/fonts/KFGQPC-Uthmanic-Script-HAFS.otf"); font-display: swap; }
-.pins { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 8px -16px 4px; padding: 4px 0 8px 20%; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.pins { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; overflow-y: hidden; container-type: inline-size; scroll-snap-type: x mandatory; margin: 8px -16px 4px; padding: 4px 0 8px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .pins::-webkit-scrollbar { display: none; }
-.pin { flex: 0 0 60%; display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); scroll-snap-align: center; scroll-snap-stop: always; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.pin .pk-pv { position: relative; display: block; width: 100%; aspect-ratio: 9 / 16; border-radius: 14px; overflow: hidden; container-type: inline-size; background: #0b1020;
+.pin { flex: 0 0 60cqw; width: 60cqw; display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); scroll-snap-align: center; scroll-snap-stop: always; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pin .pk-pv { position: relative; display: block; flex: 0 0 auto; width: 60cqw; height: calc(60cqw * 16 / 9); border-radius: 14px; overflow: hidden; container-type: inline-size; background: #0b1020;
   box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 6px 20px rgba(0,0,0,.4); transition: box-shadow .2s ease, transform .2s ease; }
 .pin.on .pk-pv { box-shadow: 0 0 0 2px #E8C36A, 0 6px 22px rgba(232,195,106,.25); }
 .pin:active .pk-pv { transform: scale(.98); }
@@ -443,14 +443,7 @@ html.ls-open, html.ls-open body { overflow: hidden; }
 .pk-pown svg { width: 34px; height: 34px; fill: none; stroke: rgba(255,255,255,.85); stroke-width: 1.5; }
 .pk-pown small { font-size: 12px; color: rgba(255,255,255,.8); max-width: 90%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qmain .tx-sub { padding-left: 30px; }
-/* Карандаш у названия вида (Mi 2026-12-13): открывает этот вид в редакторе стиля. Под карточкой, а не на кадре, чтобы
-   не закрывать подпись суры и полосы. Круг 26 px, зона нажатия 44 px по HIG за счёт невидимого края. */
-.pin .pk-pn { display: inline-flex; align-items: center; gap: 6px; }
-.pk-edit { position: relative; flex: 0 0 auto; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: rgba(255,255,255,.08); box-shadow: 0 0 0 1px rgba(255,255,255,.16); }
-.pk-edit::before { content: ""; position: absolute; inset: -9px; }
-.pk-edit svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.pin.on .pk-edit { background: rgba(232,195,106,.18); box-shadow: 0 0 0 1px rgba(232,195,106,.5); color: #E8C36A; }
-
+.pin.on 
 /* Первый шаг (решение Mi 2026-12-13): перевод голосом и строка «Тафсир» под «Послушать», только с доступом. */
 #qExtras .tx-line { margin-top: 14px; }
 #qExtras .q { min-height: 52px; padding: 0; border-top: 0; }
@@ -488,7 +481,7 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* «Вид и фон» (Mi 2026-12-13): карточки в 1,5 раза крупнее (60 % ширины вместо 40 %), выбранная по центру, соседние
    выглядывают с обеих сторон по 20 %. Подпись 15 px (iOS subheadline). */
 .pin .pk-pn { font-size: 15px; }
-.pins::after { content: ""; flex: 0 0 calc(20% - 12px); }
+.pins::before, .pins::after { content: ""; flex: 0 0 calc(20cqw - 12px); }
 /* Номер аята на карточке всегда знаком мусхафа, как в ролике (знак рисуется шрифтом HAFS при любом шрифте строки). */
 .pk-pv .pk-pnum { font-family: "KFGQPC Uthmanic Script HAFS", serif; font-weight: 400; }
 /* «Вид кадра»: значок кинокамеры слева 22 px (как значки строк настроек iOS), без стрелки справа. */
@@ -497,8 +490,16 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .tx-cam .tx-l { flex: 1; }
 /* Окошко «Вид кадра» (Mi 2026-12-13): не на весь экран, выбранная карточка вырастает в кадр, вокруг размытая подложка;
    тап по пустому месту складывает окно. Скругление 20 px и тень как у листов iOS. */
-.ls.ls-pop { background: rgba(10,12,18,.55); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); align-items: center; justify-content: center; padding: calc(var(--tg-top, 0px) + 12px) 12px calc(var(--tg-bottom, 0px) + 12px); }
-.ls-pop .ls-panel { width: min(100%, 420px); max-height: 100%; display: flex; flex-direction: column; border-radius: 20px; background: #241F17; box-shadow: 0 0 0 1px rgba(255,255,255,.07), 0 24px 60px rgba(0,0,0,.6); overflow: hidden; }
+.ls.ls-pop { background: rgba(16,14,12,.38); -webkit-backdrop-filter: blur(24px) saturate(160%); backdrop-filter: blur(24px) saturate(160%); align-items: center; justify-content: center; padding: calc(var(--tg-top, 0px) + 12px) 12px calc(var(--tg-bottom, 0px) + 12px); }
+/* Без коричневой панели (Mi 2026-12-13): всё стоит прямо на матовом стекле. */
+.ls-pop .ls-panel { width: min(100%, 420px); max-height: 100%; display: flex; flex-direction: column; background: none; }
+.ls-pop .ls-stage { position: relative; z-index: 2; }
+/* Кадр как телефон: скругление ~13 % ширины (как у iPhone), тонкая чёрная рамка, «остров» под камеру сверху. */
+.ls-pop .ls-frame { box-sizing: border-box; border: 4px solid #0b0b0d; border-radius: 13% / 7.3%; box-shadow: none; clip-path: inset(0 round 13% / 7.3%); }
+.ls-pop .ls-stage { filter: drop-shadow(0 0 1px rgba(255,255,255,.35)) drop-shadow(0 20px 28px rgba(0,0,0,.5)); }
+.ls-island { position: absolute; z-index: 6; top: 2.2%; left: 50%; width: 30%; height: 3.4%; border-radius: 999px; background: #000; transform: translateX(-50%); pointer-events: none; }
+.ls-pop .ls-steps, .ls-pop .ls-body, .ls-pop .ls-f { position: relative; z-index: 1; }
+.ls-pop .ls-h button, .ls-pop .ls-steps button, .ls-pop .ls-h b { text-shadow: 0 1px 2px rgba(0,0,0,.35); }
 .ls-pop .ls-stage { flex: 0 1 auto; min-height: 0; padding: 0 16px 8px; }
 .ls-pop .ls-frame { height: min(42vh, 380px); }
 .ls-pop .ls-h { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; }
