@@ -822,3 +822,33 @@ function setupWithUser(row: Record<string, unknown>) {
   const call = (path: string, user: number) => app.request(path, { headers: { "X-User": String(user) } }, s.env);
   return { ...s, call };
 }
+
+test("у каждого вида своё бесплатное фото: один поиск на вид, ответ хранится в общей базе (Mi 2026-12-13)", async () => {
+  let asked = 0;
+  const restore = withFetch((s) => {
+    if (s.startsWith("https://pixabay.com/api/videos/")) return Response.json({ hits: [] });
+    if (s.startsWith("https://pixabay.com/api/")) {
+      asked++;
+      const q = new URL(s).searchParams.get("q") ?? "";
+      return Response.json({ hits: [{ tags: q, largeImageURL: `https://pixabay.com/get/${encodeURIComponent(q)}.jpg`, webformatURL: `https://pixabay.com/get/${encodeURIComponent(q)}_640.jpg` }] });
+    }
+    return null;
+  });
+  try {
+    assert.deepEqual(((await (await setup().call("/quran/look-bgs", USER)).json()) as any).bgs, {}, "без ключа стоков фото нет");
+    const { call } = setup({ PIXABAY_API_KEY: "k" });
+    const cfg = (await (await call("/quran/config", USER)).json()) as any;
+    assert.ok(cfg.pins.every((p: any) => p.bg?.q && p.bg?.title && p.pv.ar.family), "у вида тема фона и шрифт аята");
+    assert.ok(new Set(cfg.pins.map((p: any) => p.pv.ar.family)).size === cfg.pins.length, "шрифты аята у видов разные");
+    const r = (await (await call("/quran/look-bgs", USER)).json()) as any;
+    for (const p of cfg.pins) {
+      assert.equal(r.bgs[p.id].title, p.bg.title);
+      assert.match(r.bgs[p.id].url, /^https:\/\/pixabay\.com\/get\//);
+    }
+    const n = asked;
+    await call("/quran/look-bgs", OWNER);
+    assert.equal(asked, n, "второй раз из общей базы");
+  } finally {
+    restore();
+  }
+});

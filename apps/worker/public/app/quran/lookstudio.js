@@ -61,14 +61,16 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   const v = { look: "cinema", gradeAmt: 60, vignette: 40, grain: true, motion: "auto", transition: "fade", ...value };
   if (!LOOK_PRESETS[v.look]) v.look = "cinema";
   let step = 0;
+  const start = JSON.stringify(v);
   const shots = (photos.length ? photos : SCENES).slice(0, 6);
   if (shots.length === 1) shots.push(shots[0]);
 
   const root = document.createElement("div");
-  root.className = lift ? "ls ls-lift" : "ls";
+  // С карточки (Mi 2026-12-13): окошко поверх страницы, не на весь экран; тап по пустому месту складывает его.
+  root.className = lift ? "ls ls-lift ls-pop" : "ls";
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-label", "Вид кадра");
-  root.innerHTML = `
+  root.innerHTML = `${lift ? `<div class="ls-panel">` : ""}
     <header class="ls-h"><button type="button" class="ls-x">Отмена</button><b>${esc(lift?.title || "Вид кадра")}</b><button type="button" class="ls-ok">Сохранить</button></header>
     <div class="ls-stage"><div class="ls-frame">
       <div class="ls-pic"><div class="ls-shot"><img alt="" /></div><div class="ls-shot"><img alt="" /></div></div>
@@ -89,7 +91,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
       <section data-step="camera"><div class="chips ls-chips ls-motion">${motions.map((m) => `<button type="button" class="chip" data-v="${esc(m.id)}">${esc(m.title)}</button>`).join("")}</div></section>
       <section data-step="trans"><div class="chips ls-chips ls-trans">${transitions.map((t) => `<button type="button" class="chip" data-v="${esc(t.id)}">${esc(t.title)}</button>`).join("")}</div></section>
     </div>
-    <footer class="ls-f"><button type="button" class="ls-next">Далее</button></footer>`;
+    <footer class="ls-f"><button type="button" class="ls-next">Далее</button></footer>${lift ? "</div>" : ""}`;
   document.body.append(root);
   document.documentElement.classList.add("ls-open");
   const $ = (s) => root.querySelector(s);
@@ -222,7 +224,8 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
     if (still) return;
     lift.from.style.visibility = "hidden";
     $(".ls-frame").animate([{ ...flip(), borderRadius: "14px" }, { transform: "none", borderRadius: "16px" }], { duration: 420, easing: EASE });
-    root.animate([{ backgroundColor: "rgba(10,12,18,0)" }, { backgroundColor: "rgba(10,12,18,.96)" }], { duration: 300, easing: "ease-out" });
+    root.animate([{ backgroundColor: "rgba(10,12,18,0)", backdropFilter: "blur(0)" }, { backgroundColor: "rgba(10,12,18,.55)", backdropFilter: "blur(16px)" }], { duration: 300, easing: "ease-out" });
+    $(".ls-panel")?.animate([{ backgroundColor: "rgba(36,31,23,0)", boxShadow: "0 0 0 0 rgba(0,0,0,0)" }, { backgroundColor: "rgba(36,31,23,1)", boxShadow: "0 0 0 1px rgba(255,255,255,.07), 0 24px 60px rgba(0,0,0,.6)" }], { duration: 300, easing: "ease-out" });
     rest().forEach((x, i) => x?.animate([{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }], { duration: 320, delay: 140 + i * 30, easing: EASE, fill: "backwards" }));
   };
   let closing = false;
@@ -238,14 +241,39 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
     };
     if (still || !lift.from.isConnected) return done();
     rest().forEach((x) => x?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" }));
-    root.animate([{ backgroundColor: "rgba(10,12,18,.96)" }, { backgroundColor: "rgba(10,12,18,0)" }], { duration: 340, easing: "ease-in", fill: "forwards" });
+    root.animate([{ backgroundColor: "rgba(10,12,18,.55)", backdropFilter: "blur(16px)" }, { backgroundColor: "rgba(10,12,18,0)", backdropFilter: "blur(0)" }], { duration: 340, easing: "ease-in", fill: "forwards" });
+    $(".ls-panel")?.animate([{ backgroundColor: "rgba(36,31,23,1)" }, { backgroundColor: "rgba(36,31,23,0)", boxShadow: "0 0 0 0 rgba(0,0,0,0)" }], { duration: 260, easing: "ease-in", fill: "forwards" });
     $(".ls-frame").animate([{ transform: "none", borderRadius: "16px" }, { ...flip(), borderRadius: "14px" }], { duration: 360, easing: EASE, fill: "forwards" }).onfinish = done;
   };
   const save = () => { haptic(); onSave?.({ ...v }); close(); };
+  // Предохранитель (Mi 2026-12-13): окно закрыли тапом мимо или «Назад», а выбор менялся — «Сохранить изменения?».
+  // Диалог как алерт iOS: 270 pt, две кнопки 44 pt, «Да» жирнее (Apple HIG, Alerts).
+  let asking = null;
+  const ask = () => {
+    if (asking) return;
+    asking = document.createElement("div");
+    asking.className = "ls-ask";
+    asking.setAttribute("role", "alertdialog");
+    asking.innerHTML = `<div><b>Сохранить изменения?</b><nav><button type="button" data-a="no">Нет</button><button type="button" data-a="yes">Да</button></nav></div>`;
+    root.append(asking);
+    haptic();
+    asking.onclick = (e) => {
+      const a = e.target.closest("button")?.dataset.a;
+      if (!a) return;
+      asking.remove(); asking = null;
+      a === "yes" ? save() : close();
+    };
+  };
+  const softClose = () => {
+    if (closing) return;
+    if (JSON.stringify(v) === start) return close();
+    ask();
+  };
   $(".ls-x").onclick = close;
   $(".ls-ok").onclick = save;
   $(".ls-next").onclick = () => (step === STEPS.length - 1 ? save() : showStep(step + 1));
-  unback = pushBack(close);
+  if (lift) root.addEventListener("click", (e) => { if (e.target === root) softClose(); });
+  unback = pushBack(lift ? softClose : close);
 
   paint();
   showStep(0);

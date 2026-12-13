@@ -165,7 +165,7 @@ quran.get("/config", async (c) => {
     fits: Object.entries(SHOT_FITS).map(([id, title]) => ({ id, title })),
     looks: looks.map((l) => ({ id: l.id, name: l.name })),
     // The ready looks of the «Вид» feed (Mi 2026-12-13), with what the page needs to draw their small cards.
-    pins: QURAN_PIN_LOOKS.map((l) => ({ id: l.id, title: l.title, note: l.note, fonts: l.fonts, page: l.page, pv: pinPreview(l.style), style: l.style })),
+    pins: QURAN_PIN_LOOKS.map((l) => ({ id: l.id, title: l.title, note: l.note, fonts: l.fonts, page: l.page, bg: l.bg, pv: pinPreview(l.style), style: l.style })),
     maxAyahs: MAX_QURAN_AYAHS,
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
@@ -531,6 +531,29 @@ quran.post("/stock", async (c) => {
   return c.json({ shots });
 });
 
+/**
+ * The free photo of each ready look (Mi 2026-12-13: «у каждого вида своё фото: горы, море, цветы, Мекка, Медина, лес»):
+ * the card shows it while nothing is picked, so a reel can be made without choosing anything. One search per look,
+ * kept in the shared base for 12 hours (a Pixabay link lives about a day); Pexels first, its links do not expire.
+ */
+const LOOK_BGS_KEY = "quran-cache/look-bgs.json";
+const LOOK_BGS_TTL = 12 * 3600_000;
+quran.get("/look-bgs", async (c) => {
+  type Bg = { url: string; thumb?: string; title: string; q: string };
+  const hit = await c.env.BUCKET.get(LOOK_BGS_KEY).then((o) => o?.json<{ at: number; bgs: Record<string, Bg> }>()).catch(() => null);
+  if (hit && Date.now() - hit.at < LOOK_BGS_TTL && Object.keys(hit.bgs).length) return c.json({ bgs: hit.bgs });
+  if (!c.env.PIXABAY_API_KEY && !c.env.PEXELS_API_KEY) return c.json({ bgs: {} });
+  const bgs: Record<string, Bg> = {};
+  await Promise.all(QURAN_PIN_LOOKS.map(async (l) => {
+    const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, visuals: { own: false, stock: true, themes: [], query: l.bg.q, noPeople: true, source: "pexels" } });
+    const shots = await stockMedia(c.env, spec, 8, true).catch(() => []);
+    const ph = shots.find((s) => s.type === "image");
+    if (ph) bgs[l.id] = { url: ph.url, thumb: ph.thumb, title: l.bg.title, q: l.bg.q };
+  }));
+  if (Object.keys(bgs).length) await c.env.BUCKET.put(LOOK_BGS_KEY, JSON.stringify({ at: Date.now(), bgs }), { httpMetadata: { contentType: "application/json" } });
+  return c.json({ bgs });
+});
+
 /** Own photos and videos: the page sends each file straight to storage. The project is made at the first file. */
 quran.post("/media", async (c) => {
   const user = c.get("user");
@@ -727,7 +750,7 @@ function pinPreview(st: TextStyle) {
   const fam = (id: string) => { const f = fontInfo(id); return { family: f.family, weight: f.weight, em: f.k * f.css, lh: 1 / f.css }; };
   const arf = fontInfo(st.font);
   return {
-    ar: { color: st.color, glow: st.fx.glow ? st.outlineColor : "", size: st.sizePx, y: st.positionY, em: arf.k * arf.css, lh: 1 / arf.css },
+    ar: { family: arf.family, weight: arf.weight, color: st.color, glow: st.fx.glow ? st.outlineColor : "", size: st.sizePx, y: st.positionY, em: arf.k * arf.css, lh: 1 / arf.css },
     tr: { ...fam(st.translation.font === "auto" ? st.font : st.translation.font), color: st.translation.color, upper: !!st.translation.uppercase, size: st.translation.sizePx },
     label: { ...fam(st.label.font === "auto" ? st.font : st.label.font), color: st.label.color || st.color, upper: !!st.label.uppercase, spacing: st.label.spacing, place: st.label.place, y: st.label.positionY, size: st.label.sizePx },
     rec: { ...fam(st.reciter.font), color: st.reciter.color || st.color, lang: st.reciter.lang, upper: st.reciter.uppercase, y: st.reciter.positionY, size: st.reciter.sizePx },

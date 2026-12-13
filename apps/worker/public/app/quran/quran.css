@@ -416,9 +416,9 @@ html.ls-open, html.ls-open body { overflow: hidden; }
    читался — в ряд видно две с половиной карточки, тот же свайп с примагничиванием; нажатие на край ставит карточку первой.
    Выбранная — золотая рамка 2 px. Текст на карточках — первый выбранный аят. */
 @font-face { font-family: "KFGQPC Uthmanic Script HAFS"; src: url("/app/fonts/KFGQPC-Uthmanic-Script-HAFS.otf"); font-display: swap; }
-.pins { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: 16px; margin: 0 -16px; padding: 4px 16px 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.pins { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 8px -16px 4px; padding: 4px 0 8px 20%; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .pins::-webkit-scrollbar { display: none; }
-.pin { flex: 0 0 40%; display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); scroll-snap-align: start; scroll-snap-stop: always; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pin { flex: 0 0 60%; display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); scroll-snap-align: center; scroll-snap-stop: always; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .pin .pk-pv { position: relative; display: block; width: 100%; aspect-ratio: 9 / 16; border-radius: 14px; overflow: hidden; container-type: inline-size; background: #0b1020;
   box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 6px 20px rgba(0,0,0,.4); transition: box-shadow .2s ease, transform .2s ease; }
 .pin.on .pk-pv { box-shadow: 0 0 0 2px #E8C36A, 0 6px 22px rgba(232,195,106,.25); }
@@ -485,3 +485,30 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .ls.ls-lift { background: rgba(10,12,18,.96); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .ls-lift .ls-frame { transform-origin: 0 0; will-change: transform; box-shadow: 0 18px 50px rgba(0,0,0,.55); }
 .ls-frame .ls-pin { position: absolute; inset: 0; container-type: inline-size; pointer-events: none; }
+/* «Вид и фон» (Mi 2026-12-13): карточки в 1,5 раза крупнее (60 % ширины вместо 40 %), выбранная по центру, соседние
+   выглядывают с обеих сторон по 20 %. Подпись 15 px (iOS subheadline). */
+.pin .pk-pn { font-size: 15px; }
+.pins::after { content: ""; flex: 0 0 calc(20% - 12px); }
+/* Номер аята на карточке всегда знаком мусхафа, как в ролике (знак рисуется шрифтом HAFS при любом шрифте строки). */
+.pk-pv .pk-pnum { font-family: "KFGQPC Uthmanic Script HAFS", serif; font-weight: 400; }
+/* «Вид кадра»: значок кинокамеры слева 22 px (как значки строк настроек iOS), без стрелки справа. */
+.qmain .tx-cam { gap: 12px; }
+.tx-cam .tx-ic { flex: 0 0 22px; width: 22px; height: 22px; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tx-cam .tx-l { flex: 1; }
+/* Окошко «Вид кадра» (Mi 2026-12-13): не на весь экран, выбранная карточка вырастает в кадр, вокруг размытая подложка;
+   тап по пустому месту складывает окно. Скругление 20 px и тень как у листов iOS. */
+.ls.ls-pop { background: rgba(10,12,18,.55); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); align-items: center; justify-content: center; padding: calc(var(--tg-top, 0px) + 12px) 12px calc(var(--tg-bottom, 0px) + 12px); }
+.ls-pop .ls-panel { width: min(100%, 420px); max-height: 100%; display: flex; flex-direction: column; border-radius: 20px; background: #241F17; box-shadow: 0 0 0 1px rgba(255,255,255,.07), 0 24px 60px rgba(0,0,0,.6); overflow: hidden; }
+.ls-pop .ls-stage { flex: 0 1 auto; min-height: 0; padding: 0 16px 8px; }
+.ls-pop .ls-frame { height: min(42vh, 380px); }
+.ls-pop .ls-h { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; }
+.ls-pop .ls-h b { font-size: 15px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ls-pop .ls-body { min-height: 112px; padding: 8px 16px 0; overflow-y: auto; }
+.ls-ask { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: rgba(0,0,0,.35); }
+.ls-ask > div { width: 270px; border-radius: 14px; background: rgba(44,40,32,.96); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); text-align: center; overflow: hidden; animation: lsAsk .2s cubic-bezier(.2,.8,.2,1); }
+.ls-ask b { display: block; padding: 20px 16px 18px; font-size: 17px; font-weight: 600; }
+.ls-ask nav { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid rgba(255,255,255,.12); }
+.ls-ask nav button { min-height: 44px; border-radius: 0; background: none; color: var(--accent); font-size: 17px; font-weight: 400; }
+.ls-ask nav button + button { border-left: 1px solid rgba(255,255,255,.12); font-weight: 600; }
+@keyframes lsAsk { from { opacity: 0; transform: scale(1.1); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ls-ask > div { animation: none; } }

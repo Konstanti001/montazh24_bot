@@ -17,6 +17,12 @@ export interface QuranPinLook {
    * подписаны», «всплывающее окошечко… читабельным шрифтом»).
    */
   fonts: LookFont[];
+  /**
+   * The look's own background photo (Mi 2026-12-13: «какое-то одно фото уже будет… горы, цветы, море, Мекка, Медина,
+   * лес»): a stock search (Pixabay/Pexels, free licence) whose first photo stands in the card and in the reel while the
+   * user picks no frames. `title` is said in the step's summary.
+   */
+  bg: { q: string; title: string };
   style: TextStyle;
   page: {
     bgLook: "cinema" | "clean" | "warm" | "night" | "bw";
@@ -39,6 +45,13 @@ export interface LookFont {
 }
 
 const F_MUSHAF: LookFont = { role: "Арабский шрифт", use: "Аят", name: "Мусхаф Медины", about: "Шрифт Комплекса короля Фахда (KFGQPC HAFS). Им печатают мединский мусхаф.", layer: "ar" };
+const arFont = (name: string, about: string): LookFont => ({ role: "Арабский шрифт", use: "Аят", name, about, layer: "ar" });
+const F_AMIRI_Q = arFont("Amiri Quran", "Насх, сделанный для текста Корана: все знаки огласовки и таджвида.");
+const F_NASKH = arFont("Noto Naskh Arabic", "Ровный современный насх, хорошо читается на телефоне.");
+const F_SCHEH = arFont("Scheherazade New", "Классический насх SIL с полными знаками Корана, читается крупно.");
+const F_LATEEF = arFont("Lateef", "Лёгкий насх SIL, буквы плотные и изящные.");
+const F_KUFI = arFont("Noto Kufi Arabic", "Современный куфи: прямые линии, как на мечетях и стекле.");
+const F_AMIRI = arFont("Amiri", "Книжный насх в духе старых каирских изданий Корана.");
 const F_RUQAA: LookFont = { role: "Арабский шрифт", use: "Имя чтеца", name: "Aref Ruqaa", about: "Каллиграфия почерком рукъа.", layer: "rec" };
 const ruFont = (use: string, name: string, about: string, layer: LookFont["layer"] = "tr"): LookFont => ({ role: "Русский шрифт", use, name, about, layer });
 const MANROPE = "Чистый современный шрифт без засечек, легко читается.";
@@ -84,6 +97,21 @@ export const QURAN_ROOM_PX = 920;
 
 /** The ayah in the mushaf of Medina's own letters (KFGQPC HAFS), as on the try-on page Mi chose from. */
 const MUSHAF = { font: "KFGQPC Uthmanic Script HAFS", arabicFont: "KFGQPC Uthmanic Script HAFS" } as const;
+/**
+ * Each look writes the ayah in its own Arabic font made for the Quran (Mi 2026-12-13: «шрифты должны быть все разные…
+ * для Корана, которые приспособлены»). All of them have every sign of the Tanzil Uthmani text (checked with HarfBuzz on
+ * Al-Baqara and Ya-Sin: no missing glyph). The size gives the same median line width as the mushaf font at 112
+ * (the «Строка 1000 px» rule): HarfBuzz advance × k × css on the same pieces of up to five words.
+ */
+const AYAH_FONT = {
+  night: { ...MUSHAF, sizePx: QURAN_AYAH_PX },
+  notebook: { font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", sizePx: 115 },
+  letterbox: { font: "Noto Naskh Arabic Bold", arabicFont: "Noto Naskh Arabic Bold", sizePx: 100 },
+  diamond: { font: "Scheherazade New Bold", arabicFont: "Scheherazade New Bold", sizePx: 101 },
+  air: { font: "Lateef Bold", arabicFont: "Lateef Bold", sizePx: 116 },
+  glass: { font: "Noto Kufi Arabic ExtraBold", arabicFont: "Noto Kufi Arabic ExtraBold", sizePx: 81 },
+  band: { font: "Amiri Bold", arabicFont: "Amiri Bold", sizePx: 117 },
+} as const;
 const GOLD = "#E8C36A";
 /** The translation right under the ayah: the block keeps together, and a line between them has its place. */
 const under = { place: "below" as const };
@@ -96,9 +124,10 @@ const under = { place: "below" as const };
 export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   {
     id: "night", title: "Тёмная ночь", note: "Белый аят светится на тёмном, имя чтеца вязью внизу",
+    bg: { q: "desert night stars", title: "пустыня ночью" },
     fonts: [F_MUSHAF, ruFont("Перевод", "Tenor Sans", "Лёгкий и изящный, буквы «Л» и «Д» домиком."), F_RUQAA],
     style: on({
-      ...MUSHAF, sizePx: QURAN_AYAH_PX, color: "#FFFFFF", outlineColor: "#6F8FC0", outlinePx: 0, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
+      ...AYAH_FONT.night, color: "#FFFFFF", outlineColor: "#6F8FC0", outlinePx: 0, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
       translation: { ...under, font: "Tenor Sans", sizePx: 48, color: "#E6E6E6", outlinePx: 0, fx: soft },
       reciter: { font: "Aref Ruqaa Bold", sizePx: 62, positionY: 0.86, glow: 1 },
       deco: { center: true },
@@ -107,9 +136,10 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "notebook", title: "Ночная тетрадь", note: "Золотой аят мягко светится, имя чтеца вязью внизу",
-    fonts: [F_MUSHAF, ruFont("Перевод и подпись", "Tenor Sans", "Лёгкий и изящный, буквы «Л» и «Д» домиком."), F_RUQAA],
+    bg: { q: "forest fog", title: "лес" },
+    fonts: [F_AMIRI_Q, ruFont("Перевод и подпись", "Tenor Sans", "Лёгкий и изящный, буквы «Л» и «Д» домиком."), F_RUQAA],
     style: on({
-      ...MUSHAF, sizePx: QURAN_AYAH_PX, color: "#F6DC97", activeWordColor: "#F6DC97", outlineColor: "#A87A22", outlinePx: 0, positionY: 0.66, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
+      ...AYAH_FONT.notebook, color: "#F6DC97", activeWordColor: "#F6DC97", outlineColor: "#A87A22", outlinePx: 0, positionY: 0.66, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
       translation: { ...under, font: "Tenor Sans", sizePx: 48, color: "#E8E2D2", outlinePx: 0, fx: soft },
       label: { place: "top", positionY: 0.2, font: "Tenor Sans", sizePx: 38, color: GOLD, spacing: 10 },
       reciter: { font: "Aref Ruqaa Bold", sizePx: 62, color: "#FFFFFF", positionY: 0.86, glow: 1 },
@@ -119,9 +149,10 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "letterbox", title: "Кинотитры", note: "Чёрные полосы как в кино: название суры сверху, чтец снизу",
-    fonts: [F_MUSHAF, ruFont("Перевод, сура и чтец", "Forum", "Тонкие заглавные буквы, как в титрах кино.")],
+    bg: { q: "sea sunset", title: "море" },
+    fonts: [F_NASKH, ruFont("Перевод, сура и чтец", "Forum", "Тонкие заглавные буквы, как в титрах кино.")],
     style: on({
-      ...MUSHAF, sizePx: QURAN_AYAH_PX, color: "#FFFFFF", outlinePx: 0, positionY: 0.7, fx: soft,
+      ...AYAH_FONT.letterbox, color: "#FFFFFF", outlinePx: 0, positionY: 0.7, fx: soft,
       translation: { ...under, font: "Forum", sizePx: 54, color: "#F0F0F0", outlinePx: 0, uppercase: true, fx: { ...soft, spacing: 1 } },
       label: { place: "top", positionY: 0.07, font: "Forum", sizePx: 42, color: "#D9D9D9", uppercase: true, spacing: 12 },
       reciter: { font: "Forum", sizePx: 40, color: "#EEEEEE", positionY: 0.95, lang: "ru", uppercase: true, spacing: 4 },
@@ -131,9 +162,10 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "diamond", title: "Ромб и линия", note: "Тонкая золотая линия с ромбом между аятом и переводом",
-    fonts: [F_MUSHAF, ruFont("Перевод и подпись", "Manrope", MANROPE)],
+    bg: { q: "medina mosque", title: "Медина" },
+    fonts: [F_SCHEH, ruFont("Перевод и подпись", "Manrope", MANROPE)],
     style: on({
-      ...MUSHAF, sizePx: QURAN_AYAH_PX, color: "#FFFFFF", outlinePx: 0, positionY: 0.72, fx: soft,
+      ...AYAH_FONT.diamond, color: "#FFFFFF", outlinePx: 0, positionY: 0.72, fx: soft,
       translation: { ...under, font: "Manrope Bold", sizePx: 48, color: "#FFFFFF", outlinePx: 0, fx: soft },
       label: { place: "below", font: "Manrope Bold", sizePx: 34, color: GOLD, spacing: 8 },
       deco: { line: "between", diamond: true, color: GOLD, width: 0.62, center: true },
@@ -142,9 +174,10 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "air", title: "Воздух", note: "Только аят и маленькая подпись, много пустоты",
-    fonts: [F_MUSHAF, ruFont("Перевод и подпись", "Manrope", MANROPE)],
+    bg: { q: "flowers field", title: "цветы" },
+    fonts: [F_LATEEF, ruFont("Перевод и подпись", "Manrope", MANROPE)],
     style: on({
-      ...MUSHAF, sizePx: QURAN_AYAH_PX, color: "#FFFFFF", outlinePx: 0, positionY: 0.66, fx: { shadowY: 3, shadowBlur: 6 },
+      ...AYAH_FONT.air, color: "#FFFFFF", outlinePx: 0, positionY: 0.66, fx: { shadowY: 3, shadowBlur: 6 },
       translation: { ...under, font: "Manrope Bold", sizePx: 40, color: "#D9D9D9", outlinePx: 0, fx: soft },
       label: { place: "top", positionY: 0.84, font: "Manrope Bold", sizePx: 36, color: "#B0B0B0", spacing: 10 },
       deco: { center: true },
@@ -153,9 +186,10 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "glass", title: "Стеклянная карточка", note: "Аят и перевод на дымчатом стекле со светлой кромкой",
-    fonts: [F_MUSHAF, ruFont("Перевод и подпись", "Manrope", MANROPE)],
+    bg: { q: "snowy mountains", title: "снежные горы" },
+    fonts: [F_KUFI, ruFont("Перевод и подпись", "Manrope", MANROPE)],
     style: on({
-      ...MUSHAF, sizePx: QURAN_AYAH_PX, color: "#FFFFFF", outlinePx: 0, positionY: 0.68, fx: soft,
+      ...AYAH_FONT.glass, color: "#FFFFFF", outlinePx: 0, positionY: 0.68, fx: soft,
       translation: { ...under, font: "Manrope Bold", sizePx: 46, color: "#FFFFFF", outlinePx: 0, fx: soft },
       label: { place: "top", positionY: 0.17, font: "Manrope Bold", sizePx: 36, color: "#FFFFFF", spacing: 4 },
       deco: { line: "between", color: "#FFFFFF", width: 0.3, plate: 42, plateColor: "#0E1520", center: true },
@@ -164,9 +198,10 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "band", title: "Золотая полоса", note: "Название суры сверху, золотая линия и имя чтеца внизу",
-    fonts: [F_MUSHAF, ruFont("Перевод", "Cormorant Garamond", "Книжный шрифт с засечками в духе XVI века."), ruFont("Сура и чтец", "Manrope", MANROPE, "label")],
+    bg: { q: "kaaba mecca", title: "Мекка" },
+    fonts: [F_AMIRI, ruFont("Перевод", "Cormorant Garamond", "Книжный шрифт с засечками в духе XVI века."), ruFont("Сура и чтец", "Manrope", MANROPE, "label")],
     style: on({
-      ...MUSHAF, sizePx: QURAN_AYAH_PX, color: "#FFFFFF", outlinePx: 0, positionY: 0.82, fx: soft,
+      ...AYAH_FONT.band, color: "#FFFFFF", outlinePx: 0, positionY: 0.82, fx: soft,
       translation: { ...under, font: "Cormorant Garamond SemiBold", sizePx: 58, color: "#F3EFE6", outlinePx: 0, fx: soft },
       label: { place: "top", positionY: 0.06, font: "Manrope Bold", sizePx: 34, color: GOLD, uppercase: true, spacing: 10 },
       reciter: { font: "Manrope Bold", sizePx: 36, color: "#EEEEEE", positionY: 0.925, lang: "ru" },

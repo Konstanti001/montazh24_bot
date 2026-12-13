@@ -219,7 +219,10 @@ const AYAH_MARK_PAPER = "#F1E4C3", AYAH_MARK_INK = "#2A1F14";
  * capitals; PIL + raqm on a Quran and a Kuliev sample), for the closer layout of a centred block.
  */
 const ADV: Record<string, [number, number]> = {
-  "KFGQPC Uthmanic Script HAFS": [0.358, 0.358], "Amiri Quran Regular": [0.371, 0.371], "Manrope Bold": [0.535, 0.607],
+  "KFGQPC Uthmanic Script HAFS": [0.358, 0.358], "Amiri Quran Regular": [0.347, 0.347], "Manrope Bold": [0.535, 0.607],
+  // The other Arabic fonts of the looks (2026-12-13, HarfBuzz on Al-Baqara and Ya-Sin, marks not counted).
+  "Amiri Bold": [0.347, 0.347], "Scheherazade New Bold": [0.393, 0.393], "Noto Naskh Arabic Bold": [0.384, 0.384],
+  "Lateef Bold": [0.262, 0.262], "Noto Kufi Arabic ExtraBold": [0.539, 0.539],
   "Tenor Sans": [0.544, 0.693], Forum: [0.447, 0.53], "Cormorant Garamond SemiBold": [0.435, 0.605],
 };
 /** The mushaf of Medina's font: digits typed after an ayah come out inside its own ornament (Mi 2026-12-13 default). */
