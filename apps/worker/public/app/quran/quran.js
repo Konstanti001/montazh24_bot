@@ -924,7 +924,7 @@ function paintPins() {
   const own = `<button type="button" class="pin${cur ? "" : " on"}" data-id="" role="radio" aria-checked="${!cur}"><span class="pk-pv pk-pown"><span class="pk-pbg" style="background:${PIN_BG.cinema}"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg><small>${esc(ownLookName() || "Стандартный")}</small></span><span class="pk-pn">Свой стиль</span></button>`;
   const smp = pinSample();
   const keep = box.scrollLeft;
-  box.innerHTML = own + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p, smp)}${p.fonts?.length ? `<span class="pk-i" role="button" tabindex="0" aria-label="Какие шрифты">i</span><span class="pk-info">${p.fonts.map((f) => `<span>${esc(f)}</span>`).join("")}</span>` : ""}</span><span class="pk-pn">${esc(p.title)}<span class="pk-edit" role="button" tabindex="0" aria-label="Настроить кадр"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></span></span></button>`).join("");
+  box.innerHTML = own + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p, smp)}${p.fonts?.length ? `<span class="pk-i" role="button" tabindex="0" aria-label="Какие шрифты">i</span>` : ""}</span><span class="pk-pn">${esc(p.title)}<span class="pk-edit" role="button" tabindex="0" aria-label="Настроить кадр"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></span></span></button>`).join("");
   box.scrollLeft = keep;
   // A tap on a card (the one peeking from the edge too) picks it and brings it to the first place; the next one rides in.
   for (const b of box.querySelectorAll(".pin")) b.onclick = (e) => {
@@ -932,10 +932,67 @@ function paintPins() {
     // The pencil (Mi 2026-12-13): this look opens in the style editor, where Play shows the ayahs; what is changed
     // there becomes the user's own look, the frame, darkness, label and reciter of the card stay on the page.
     if (e.target.closest(".pk-edit")) { haptic(); editPin(b.dataset.id, b); return; }
-    // The «i» (Mi 2026-12-13): the fonts of the look over its picture; a tap anywhere on it hides them again.
-    if (e.target.closest(".pk-i, .pk-info")) { haptic(); const open = !b.classList.contains("info"); box.querySelectorAll(".pin.info").forEach((x) => x.classList.remove("info")); b.classList.toggle("info", open); return; }
+    // The «i» (Mi 2026-12-13): the fonts of the look in a sheet from below, large enough to read.
+    if (e.target.closest(".pk-i")) { const p = S.cfg.pins.find((x) => x.id === b.dataset.id); if (p) openPinFonts(p, smp); return; }
     pickPin(b.dataset.id, true); pinToFront(b.dataset.id, true);
   };
+}
+/**
+ * The fonts of a look (Mi 2026-12-13: «всплывающее окошечко, красиво оформлено, читать удобно… как делает iPhone»):
+ * a sheet from below like the reciters' one. Each font is a group: what it writes, a sample in the font itself,
+ * its name (17 px) and a line about it (15 px), the sizes of iOS body and subheadline text.
+ */
+let pinFontsOpen = null;
+function openPinFonts(p, smp) {
+  if (pinFontsOpen) return;
+  const words = (t, n) => String(t || "").split(/\s+/).filter(Boolean).slice(0, n).join(" ");
+  const sample = (f) => {
+    const v = p.pv[f.layer] || {};
+    if (f.layer === "ar") return `<div class="pf-smp pf-ar" dir="rtl">${esc(words(smp.ar, 4))}</div>`;
+    if (f.layer === "rec" && v.lang === "ar") return `<div class="pf-smp" dir="rtl" style="font-family:'${v.family}';font-weight:${v.weight}">${esc(smp.rec.ar)}</div>`;
+    const t = f.layer === "rec" ? smp.rec.ru : f.layer === "label" ? smp.label[p.page.label] || smp.label.name : words(smp.tr, 4) || "Во имя Аллаха";
+    return `<div class="pf-smp" style="font-family:'${v.family}';font-weight:${v.weight};${v.upper ? "text-transform:uppercase;letter-spacing:.06em;" : ""}">${esc(t)}</div>`;
+  };
+  const root = document.createElement("div");
+  root.className = "rc-sheet pf-sheet";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-label", `Шрифты вида «${p.title}»`);
+  root.innerHTML = `<div class="rc-veil"></div><div class="rc-box"><div class="rc-grab"></div>`
+    + `<div class="rc-head pf-head"><span>Шрифты</span><small>${esc(p.title)}</small><button type="button" class="pf-done">Готово</button></div>`
+    + `<div class="rc-scroll">${p.fonts.map((f) => `<div class="rc-sec">${esc(f.role)} · ${esc(f.use)}</div>`
+      + `<div class="rc-grp pf-grp">${sample(f)}<div class="pf-name">${esc(f.name)}</div><div class="pf-about">${esc(f.about)}</div></div>`).join("")}</div></div>`;
+  document.body.append(root);
+  document.body.classList.add("noscroll");
+  haptic();
+  requestAnimationFrame(() => root.classList.add("in"));
+  const release = pushBack(() => close());
+  const box = root.querySelector(".rc-box");
+  // Pull down by the handle or the title to close (more than a quarter of the height or a flick), as the reciters' sheet.
+  let y0 = null, t0 = 0, dy = 0;
+  for (const h of root.querySelectorAll(".rc-grab, .pf-head")) h.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".pf-done")) return;
+    y0 = e.clientY; t0 = performance.now(); dy = 0; box.style.transition = "none"; box.setPointerCapture?.(e.pointerId);
+  });
+  box.addEventListener("pointermove", (e) => { if (y0 === null) return; dy = Math.max(0, e.clientY - y0); box.style.transform = `translateY(${dy}px)`; });
+  const up = () => {
+    if (y0 === null) return;
+    const v = dy / Math.max(1, performance.now() - t0);
+    y0 = null; box.style.transition = ""; box.style.transform = "";
+    if (dy > box.offsetHeight * 0.25 || v > 0.5) close();
+  };
+  box.addEventListener("pointerup", up);
+  box.addEventListener("pointercancel", up);
+  root.querySelector(".rc-veil").onclick = () => close();
+  root.querySelector(".pf-done").onclick = () => close();
+  function close() {
+    if (pinFontsOpen !== root) return;
+    pinFontsOpen = null;
+    release();
+    root.classList.remove("in");
+    document.body.classList.remove("noscroll");
+    setTimeout(() => root.remove(), 200);
+  }
+  pinFontsOpen = root;
 }
 /** The card of `id` slides to the start of the strip (where the snapping puts the first card). */
 function pinToFront(id, smooth) {
