@@ -13,7 +13,8 @@ paths:
 - Выпуск: GitHub Actions «Deploy to Cloudflare» (`deploy.yml` → `scripts/cf-deploy.sh`), запускается
   пушем в `main` и вручную. Скрипт сам создаёт D1, R2, очереди, таблицы, ставит секреты, CORS,
   вебхук и кнопку Mini App; запускать можно сколько угодно раз. Перед выпуском идёт `npm test`.
-- У владельца Cloudflare Workers Paid. Контейнер `standard-3` (2 vCPU, 8 ГБ). Своя конфигурация возможна
+- У владельца Cloudflare Workers Paid. Контейнер `standard-4` (4 vCPU, 12 ГБ, решение Mi 2026-12-13, раньше
+  `standard-3`: 2 vCPU, 8 ГБ). Своя конфигурация возможна
   (`instance_type: { vcpu, memory_mib, disk_mb }`), но Cloudflare требует не меньше 3 ГБ на каждое ядро:
   4 ядра и 4 ГБ выпуск отклонил (2026-12-13).
 - Секреты в GitHub: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
