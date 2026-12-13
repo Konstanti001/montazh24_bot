@@ -74,13 +74,20 @@ $WR r2 bucket cors set montazher-media --file r2-cors.json || echo "::warning::C
 
 echo "== Telegram: webhook and menu button"
 TG="https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}"
-curl -fsS "$TG/setWebhook" --data-urlencode "url=${PUBLIC_URL}/tg/webhook" \
+# Telegram sometimes answers 502 for a while. The code is already live at this point and the webhook from the
+# previous deploy keeps working, so a Telegram hiccup only warns: it must not mark the deploy failed (no rollback tag).
+tg() {
+  local what="$1"; shift
+  curl -fsS --retry 4 --retry-all-errors --retry-delay 5 --max-time 30 "$@" >/dev/null \
+    || echo "::warning::Telegram не ответил на $what. Бот работает по прежним настройкам; при необходимости перезапустите выпуск."
+}
+tg setWebhook "$TG/setWebhook" --data-urlencode "url=${PUBLIC_URL}/tg/webhook" \
   --data-urlencode "secret_token=${TELEGRAM_WEBHOOK_SECRET}" \
-  --data-urlencode 'allowed_updates=["message","callback_query"]' >/dev/null
-curl -fsS "$TG/setChatMenuButton" -H 'Content-Type: application/json' \
-  -d "{\"menu_button\":{\"type\":\"web_app\",\"text\":\"Монтажёр\",\"web_app\":{\"url\":\"${PUBLIC_URL}/app/\"}}}" >/dev/null
-curl -fsS "$TG/setMyCommands" -H 'Content-Type: application/json' \
-  -d '{"commands":[{"command":"start","description":"Начать"},{"command":"balance","description":"Сколько роликов осталось"}]}' >/dev/null
+  --data-urlencode 'allowed_updates=["message","callback_query"]'
+tg setChatMenuButton "$TG/setChatMenuButton" -H 'Content-Type: application/json' \
+  -d "{\"menu_button\":{\"type\":\"web_app\",\"text\":\"Монтажёр\",\"web_app\":{\"url\":\"${PUBLIC_URL}/app/\"}}}"
+tg setMyCommands "$TG/setMyCommands" -H 'Content-Type: application/json' \
+  -d '{"commands":[{"command":"start","description":"Начать"},{"command":"balance","description":"Сколько роликов осталось"}]}'
 
 echo "Готово: $PUBLIC_URL"
 echo "### ✅ Готово. Откройте бота в Telegram и нажмите /start. Адрес сервиса: $PUBLIC_URL" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
