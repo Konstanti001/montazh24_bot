@@ -25,7 +25,9 @@
       "class_name": "MediaEngine",
       "image": "../../media-engine/Dockerfile",
       "image_build_context": "../..",
-      "instance_type": "standard-3",
+      // 4 vCPU, 4 GiB, 16 GB (Mi 2026-12-13): a Quran reel needs under 1 GiB and builds 1.8x faster than on
+      // standard-3 (2 vCPU, 8 GiB), so the memory paid while it runs costs about 70% less per reel.
+      "instance_type": { "vcpu": 4, "memory_mib": 4096, "disk_mb": 16000 },
       "max_instances": 10
     }
   ],
