@@ -165,7 +165,7 @@ quran.get("/config", async (c) => {
     fits: Object.entries(SHOT_FITS).map(([id, title]) => ({ id, title })),
     looks: looks.map((l) => ({ id: l.id, name: l.name })),
     // The ready looks of the «Вид» feed (Mi 2026-12-13), with what the page needs to draw their small cards.
-    pins: QURAN_PIN_LOOKS.map((l) => ({ id: l.id, title: l.title, note: l.note, page: l.page, pv: pinPreview(l.style), style: l.style })),
+    pins: QURAN_PIN_LOOKS.map((l) => ({ id: l.id, title: l.title, note: l.note, fonts: l.fonts, page: l.page, pv: pinPreview(l.style), style: l.style })),
     maxAyahs: MAX_QURAN_AYAHS,
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },

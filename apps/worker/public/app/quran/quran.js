@@ -923,7 +923,7 @@ function paintPins() {
   const own = `<button type="button" class="pin${cur ? "" : " on"}" data-id="" role="radio" aria-checked="${!cur}"><span class="pk-pv pk-pown"><span class="pk-pbg" style="background:${PIN_BG.cinema}"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg><small>${esc(ownLookName() || "Стандартный")}</small></span><span class="pk-pn">Свой стиль</span></button>`;
   const smp = pinSample();
   const keep = box.scrollLeft;
-  box.innerHTML = own + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p, smp)}</span><span class="pk-pn">${esc(p.title)}<span class="pk-edit" role="button" tabindex="0" aria-label="Изменить вид в редакторе"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></span></span></button>`).join("");
+  box.innerHTML = own + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p, smp)}${p.fonts?.length ? `<span class="pk-i" role="button" tabindex="0" aria-label="Какие шрифты">i</span><span class="pk-info">${p.fonts.map((f) => `<span>${esc(f)}</span>`).join("")}</span>` : ""}</span><span class="pk-pn">${esc(p.title)}<span class="pk-edit" role="button" tabindex="0" aria-label="Изменить вид в редакторе"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></span></span></button>`).join("");
   box.scrollLeft = keep;
   // A tap on a card (the one peeking from the edge too) picks it and brings it to the first place; the next one rides in.
   for (const b of box.querySelectorAll(".pin")) b.onclick = (e) => {
@@ -931,6 +931,8 @@ function paintPins() {
     // The pencil (Mi 2026-12-13): this look opens in the style editor, where Play shows the ayahs; what is changed
     // there becomes the user's own look, the frame, darkness, label and reciter of the card stay on the page.
     if (e.target.closest(".pk-edit")) { editPin(b.dataset.id); return; }
+    // The «i» (Mi 2026-12-13): the fonts of the look over its picture; a tap anywhere on it hides them again.
+    if (e.target.closest(".pk-i, .pk-info")) { haptic(); const open = !b.classList.contains("info"); box.querySelectorAll(".pin.info").forEach((x) => x.classList.remove("info")); b.classList.toggle("info", open); return; }
     pickPin(b.dataset.id, true); pinToFront(b.dataset.id, true);
   };
 }

@@ -12,6 +12,8 @@ export interface QuranPinLook {
   title: string;
   /** One line for the list: what it looks like. */
   note: string;
+  /** What fonts the look is drawn with, a line each (the «i» on its card, Mi 2026-12-13: «все шрифты должны быть подписаны»). */
+  fonts: string[];
   style: TextStyle;
   page: {
     bgLook: "cinema" | "clean" | "warm" | "night" | "bw";
@@ -63,6 +65,7 @@ const under = { place: "below" as const };
 export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   {
     id: "night", title: "Тёмная ночь", note: "Белый аят светится на тёмном, имя чтеца вязью внизу",
+    fonts: ["Аят: «Мусхаф Медины», шрифт Комплекса короля Фахда, им печатают мединский мусхаф", "Перевод: Tenor Sans, лёгкий, «Л» и «Д» домиком", "Чтец: Aref Ruqaa, каллиграфия почерком рукъа"],
     style: on({
       ...MUSHAF, sizePx: 118, color: "#FFFFFF", outlineColor: "#6F8FC0", outlinePx: 0, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
       translation: { font: "Tenor Sans", sizePx: 48, color: "#E6E6E6", outlinePx: 0, fx: soft },
@@ -72,6 +75,7 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "notebook", title: "Ночная тетрадь", note: "Золотой аят мягко светится, имя чтеца вязью внизу",
+    fonts: ["Аят: «Мусхаф Медины», шрифт Комплекса короля Фахда, им печатают мединский мусхаф", "Перевод и подпись: Tenor Sans, лёгкий и изящный", "Чтец: Aref Ruqaa, каллиграфия почерком рукъа"],
     style: on({
       ...MUSHAF, sizePx: 120, color: "#F6DC97", activeWordColor: "#F6DC97", outlineColor: "#A87A22", outlinePx: 0, positionY: 0.66, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
       translation: { ...under, font: "Tenor Sans", sizePx: 48, color: "#E8E2D2", outlinePx: 0, fx: soft },
@@ -83,6 +87,7 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "letterbox", title: "Кинотитры", note: "Чёрные полосы как в кино: название суры сверху, чтец снизу",
+    fonts: ["Аят: «Мусхаф Медины», шрифт Комплекса короля Фахда, им печатают мединский мусхаф", "Перевод, сура и чтец: Forum, тонкие заглавные, как в титрах кино"],
     style: on({
       ...MUSHAF, sizePx: 112, color: "#FFFFFF", outlinePx: 0, positionY: 0.7, fx: soft,
       translation: { ...under, font: "Forum", sizePx: 54, color: "#F0F0F0", outlinePx: 0, uppercase: true, fx: { ...soft, spacing: 1 } },
@@ -94,6 +99,7 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "diamond", title: "Ромб и линия", note: "Тонкая золотая линия с ромбом между аятом и переводом",
+    fonts: ["Аят: «Мусхаф Медины», шрифт Комплекса короля Фахда, им печатают мединский мусхаф", "Перевод и подпись: Manrope, чистый современный гротеск"],
     style: on({
       ...MUSHAF, sizePx: 116, color: "#FFFFFF", outlinePx: 0, positionY: 0.72, fx: soft,
       translation: { ...under, font: "Manrope Bold", sizePx: 48, color: "#FFFFFF", outlinePx: 0, fx: soft },
@@ -104,6 +110,7 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "air", title: "Воздух", note: "Только крупный аят и маленькая подпись, много пустоты",
+    fonts: ["Аят: «Мусхаф Медины», шрифт Комплекса короля Фахда, им печатают мединский мусхаф", "Перевод и подпись: Manrope, чистый современный гротеск"],
     style: on({
       ...MUSHAF, sizePx: 140, color: "#FFFFFF", outlinePx: 0, positionY: 0.66, fx: { shadowY: 3, shadowBlur: 6 },
       translation: { ...under, font: "Manrope Bold", sizePx: 40, color: "#D9D9D9", outlinePx: 0, fx: soft },
@@ -114,6 +121,7 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "glass", title: "Стеклянная карточка", note: "Аят и перевод на дымчатом стекле со светлой кромкой",
+    fonts: ["Аят: «Мусхаф Медины», шрифт Комплекса короля Фахда, им печатают мединский мусхаф", "Перевод и подпись: Manrope, чистый современный гротеск"],
     style: on({
       ...MUSHAF, sizePx: 112, color: "#FFFFFF", outlinePx: 0, positionY: 0.68, fx: soft,
       translation: { ...under, font: "Manrope Bold", sizePx: 46, color: "#FFFFFF", outlinePx: 0, fx: soft },
@@ -124,6 +132,7 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   },
   {
     id: "band", title: "Золотая полоса", note: "Название суры сверху, золотая линия и имя чтеца внизу",
+    fonts: ["Аят: «Мусхаф Медины», шрифт Комплекса короля Фахда, им печатают мединский мусхаф", "Перевод: Cormorant Garamond, книжные засечки в духе XVI века", "Сура и чтец: Manrope, современный гротеск"],
     style: on({
       ...MUSHAF, sizePx: 112, color: "#FFFFFF", outlinePx: 0, positionY: 0.82, fx: soft,
       translation: { ...under, font: "Cormorant Garamond SemiBold", sizePx: 58, color: "#F3EFE6", outlinePx: 0, fx: soft },
