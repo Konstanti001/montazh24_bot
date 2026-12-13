@@ -543,6 +543,22 @@ test("Quran looks: cinema bars, a line between the ayah and the translation, a c
   assert.match(rec, /Reciter,,0,0,0,,.*МИШАРИ РАШИД АЛЬ-АФАСИ/);
 });
 
+test("Quran looks: the ayah size fits a typical «в одну строку» piece in one line of the 1000 px row (Mi 2026-12-13)", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS, QURAN_AYAH_PX, QURAN_ROOM_PX, QURAN_ROW_PX, LINE_LETTERS, lineBox } = await import("@montazher/shared");
+  // 2:4, 29 letters (LINE_LETTERS is 30): measured 904 px at 112 by libass, the room is 920.
+  const words = [{ w: "وَمَآ أُنزِلَ مِن قَبْلِكَ وَبِٱلْءَاخِرَةِ هُمْ يُوقِنُونَ ۝٤", start: 0.1, end: 3.5 }];
+  const tr = { to: "ru", lines: [{ text: "и в то, что ниспослано до тебя, и они убеждены в Последней жизни.", start: 0.1, end: 3.5 }] };
+  assert.equal(LINE_LETTERS, 30);
+  assert.equal(QURAN_ROW_PX - QURAN_ROOM_PX, 80, "the tolerance: 40 px of the row at each side");
+  for (const l of QURAN_PIN_LOOKS) {
+    assert.ok(l.style.sizePx <= QURAN_AYAH_PX, `${l.id}: ayah ${l.style.sizePx} > ${QURAN_AYAH_PX}`);
+    const { ml, mr } = lineBox(l.style.positionX, l.style.lineW, 1080);
+    assert.ok(1080 - ml - mr <= QURAN_ROOM_PX, `${l.id}: room ${1080 - ml - mr}`);
+    const b = patchBrandbook(parseBrandbook({}), { subtitles: { ...l.style, wordsOnScreen: 1 } as never });
+    assert.match(buildAss(words, b, tr, { fit: true }), /Sub,,0,0,\d+,,\{\\q2/, `${l.id}: the piece is one line`);
+  }
+});
+
 test("Quran looks: the block in the middle of the frame, the read Arabic word glows instead of growing, no dotted circles", async () => {
   const { patchBrandbook, QURAN_PIN_LOOKS, mushafText, fontForWord } = await import("@montazher/shared");
   const words = "أُو۟لَٰٓئِكَ عَلَىٰ هُدًۭى مِّن رَّبِّهِمْ".split(" ").map((w, i) => ({ w, start: i * 0.5, end: i * 0.5 + 0.5, ...(i ? {} : { brk: true }) }));
