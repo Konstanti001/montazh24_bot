@@ -184,15 +184,21 @@ function line(cls, text) {
  */
 function numMark(key) {
   const n = String(key).split(":")[1] ?? "";
+  const digits = n.replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)));
   const m = el("span", n.length > 2 ? "anum n3" : "anum");
-  m.append(el("span", "anum-d", n.replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)))));
-  return m;
+  m.append(el("span", "anum-d", digits));
+  // «Знак номера» (Mi 2026-12-13): both signs are drawn, the list shows the chosen one (`.mk-mushaf` on the box).
+  // The mushaf's sign is the digits in its font, which draws its own ornament around them, as in the reel.
+  const box = el("span", "anum-w");
+  box.append(m, el("span", "anum-m", digits));
+  return box;
 }
 let drawnSplit = null;
 function drawAyahs() {
   const ar = $("subsOn").checked, tr = $("trOn").checked;
   const box = $("ayahs");
   box.classList.toggle("no-num", !$("numOn").checked);
+  box.classList.toggle("mk-mushaf", S.numMark !== "ring");
   box.classList.toggle("no-ar", !ar);
   box.classList.toggle("no-tr", !tr);
   const split = $("show").value !== "ayah" ? $("show").value : false;
@@ -944,6 +950,7 @@ function pickPin(id, fromUser) {
 function showNumMark(flip) {
   const b = $("numMark"), t = b.querySelector("span"), v = S.numMark === "ring" ? "ring" : "mushaf";
   window.__ayahNumMark = v;
+  $("ayahs").classList.toggle("mk-mushaf", v === "mushaf");
   $("numMarkRow").classList.toggle("hidden", !$("numOn").checked);
   const set = () => { t.textContent = v === "ring" ? "кольцо" : "мусхаф"; b.dataset.v = v; };
   if (!flip || reduceMotion() || !b.animate) return set();
