@@ -1,11 +1,11 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261213s";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261213u";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261213s";
+import { openLookStudio } from "./lookstudio.js?v=20261213u";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -884,7 +884,8 @@ function pinSample() {
   };
 }
 /** A card is small: its words are drawn larger than in the frame so they can be read (Mi 2026-12-13). */
-const PIN_READ = { ar: 1.3, tr: 1.7, label: 1.5, rec: 1.4 };
+// One factor for all lines, so the card keeps the proportions of the reel (Mi 2026-12-13: «проверь по пропорциям»).
+const PIN_READ = { ar: 1.3, tr: 1.3, label: 1.3, rec: 1.3 };
 function pinFrame(p, smp) {
   const pv = p.pv, page = p.page, d = pv.deco;
   const shot = S.picked.find((x) => x.thumb || x.type === "image");
@@ -901,7 +902,7 @@ function pinFrame(p, smp) {
   const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
   const block = [
     pv.label.place === "above" ? lab : "",
-    `<div class="pk-par" style="font-size:${cq(Math.min(pv.ar.size, 118) * PIN_READ.ar * fitAr)};color:${pv.ar.color};${glow}">${esc(smp.ar)}${num}</div>`,
+    `<div class="pk-par" style="font-size:${cq(pv.ar.size * PIN_READ.ar * fitAr)};color:${pv.ar.color};${glow}">${esc(smp.ar)}${num}</div>`,
     d.line === "between" ? line(d.width) : "",
     smp.tr ? `<div class="pk-ptr" style="${fontCss(pv.tr, (pv.tr.size || 40) * PIN_READ.tr * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${esc(smp.tr)}</div>` : "",
     pv.label.place === "below" ? lab : "",
@@ -911,7 +912,7 @@ function pinFrame(p, smp) {
   return `<div class="pk-pbg" style="background:${img};${gray}"></div><div class="pk-pdim" style="background:rgba(0,0,0,${page.dim / 100})"></div>`
     + (d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")
     + (pv.label.place === "top" && lab ? `<div class="pk-pabs" style="top:${pv.label.y * 100}%">${lab}</div>` : "")
-    + `<div class="pk-pblock" style="bottom:${(1 - pv.ar.y) * 100}%;${plate}">${block}</div>`
+    + `<div class="pk-pblock" style="${d.center ? "top:50%;transform:translateY(-50%)" : `bottom:${(1 - pv.ar.y) * 100}%`};${plate}">${block}</div>`
     + (d.line === "fixed" ? `<div class="pk-pabs" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
     + (page.reciter ? `<div class="pk-pabs pk-prec" style="bottom:${(1 - pv.rec.y) * 100}%;${fontCss(pv.rec, pv.rec.size * PIN_READ.rec, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? "text-shadow:0 0 1.2cqw rgba(255,255,255,.55);" : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div>` : "");
 }
@@ -1620,6 +1621,7 @@ async function init() {
     } catch {}
     // The title of the reel is a layer in the editor too: the page's own text, or what it would suggest.
     const title = ($("titleOn").checked && $("titleText").value.trim()) || autoTitle();
+    const rec = S.cfg.reciters.find((r) => r.id === $("reciter").value);
     if (title) sample = { ...sample, title };
     await openSubSettings({
       tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
@@ -1627,6 +1629,11 @@ async function init() {
       // The translation is always asked for: its line on and off is the layer's tick, not a new count.
       timeline: () => api("/quran/timeline", { method: "POST", body: timelineBody() }),
       // The Shorts mask shows this reel's name and its reciter where a player puts the caption and the sound.
+      // «Чтец» in the editor's layers (Mi 2026-12-13) is the page's own reciter-name switch.
+      reciter: {
+        on: () => !!S.reciterOn, ar: rec?.ar || "", ru: rec?.title || "",
+        onToggle: (v) => { S.reciterOn = v; S.touched = true; summary(); savePrefsSoon(); },
+      },
       reelInfo: { caption: $("name").value.trim() || title || "", sound: S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title || "" },
       // The two line switches here and the layer ticks in the editor are one choice.
       // The title typed in the editor (the pencil in «Слои») is the title of this reel.
@@ -1637,9 +1644,10 @@ async function init() {
         $("hlOn").checked = m.hl; $("learnOn").checked = m.learn;
         summary(); savePrefsSoon();
       },
-      layers: { main: $("subsOn").checked, tr: $("trOn").checked },
+      layers: { main: $("subsOn").checked, tr: $("trOn").checked, title: $("titleOn").checked },
       onLayers: (l) => {
         $("subsOn").checked = l.main; $("trOn").checked = l.tr;
+        if (typeof l.title === "boolean" && l.title !== $("titleOn").checked) { $("titleOn").checked = l.title; if (l.title) fillTitle(true); }
         syncOpts(); refreshAyahs(false); summary(); savePrefsSoon();
       },
     });

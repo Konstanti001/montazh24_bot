@@ -11,8 +11,8 @@ import { LOGO_CUTS, LOGO_FRAMES, LOGO_PLATES, LOGO_SHAPES, LOGO_TINTS, bakeLogo,
 import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
-  S, STD_ID, STD_NAME, esc, fillStyle, standardStyle, fontOf, has, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261213s";
+  S, STD_ID, STD_NAME, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
+} from "./subsettings.js?v=20261213u";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -99,7 +99,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261213s", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261213u", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -161,6 +161,7 @@ const HTML = `
     </div>
     <div class="fs-line tr" data-fs="trLine"><div class="fs-sel" data-layer="tr" data-fs="trSel"><div class="fs-anim" data-fs="trAnim"><div class="fs-txt" data-fs="trTxt"></div></div>${HANDLES}</div><i class="fs-edge l" data-h="edgeL" data-layer="tr"></i><i class="fs-edge r" data-h="edgeR" data-layer="tr"></i></div>
     <div class="fs-line ti" data-fs="tiLine"><div class="fs-sel" data-layer="title" data-fs="tiSel"><div class="fs-anim" data-fs="tiAnim"><div class="fs-txt" data-fs="tiTxt"></div></div>${HANDLES}</div><i class="fs-edge l" data-h="edgeL" data-layer="title"></i><i class="fs-edge r" data-h="edgeR" data-layer="title"></i></div>
+    <div class="fs-rec hidden" data-fs="rec" aria-hidden="true"></div>
     <div class="fs-logo hidden" data-fs="logo"><img alt="" draggable="false" data-fs="logoImg" /><i class="fs-lh" data-lh></i></div>
     <div class="fs-modes" data-fs="modes">
       <button type="button" class="hidden" data-fs="aa" tabindex="-1">Aa</button><button type="button" class="hidden" data-fs="sf" tabindex="-1">SF</button>
@@ -475,17 +476,21 @@ export async function openFontStudio(opts = {}) {
   // A page with its own switches for the two lines (the Quran page: «Аят на арабском», «Перевод смыслов») owns them:
   // the editor opens with them and a tick here moves the switch there. The saved style keeps its own layers, so the
   // other pages (Видео, Текст) are not changed by it.
-  const P = opts.layers ? { main: opts.layers.main !== false, tr: opts.layers.tr !== false } : null;
+  const P = opts.layers ? { main: opts.layers.main !== false, tr: opts.layers.tr !== false, ...(typeof opts.layers.title === "boolean" ? { title: opts.layers.title } : {}) } : null;
   // The page's switches are for the ayah (main) and the translation (tr), whichever layer shows them here.
   const pk = (id) => (flip() ? (id === "tr" ? "main" : "tr") : id);
   // What a layer is for the reel: in a Quran reel the ayah is the main text and the other line its translation,
   // whichever of the two layers of the style holds it. Names, hints and the order of the rows follow that.
   const role = (id) => (id === "title" ? id : pk(id));
   const layOrder = () => (flip() ? ["tr", "main", "title"] : ["main", "tr", "title"]);
-  const layerOn = (id) => (id === "title" ? s().title.on !== false : P ? P[pk(id)] : id === "tr" ? s().translation.on !== false : s().mainOn !== false);
+  // The Quran page has its own «Заголовок» switch (Mi 2026-12-13: the editor showed a title the reel didn't have).
+  const layerOn = (id) => (id === "title" ? (P && "title" in P ? P.title : s().title.on !== false) : P ? P[pk(id)] : id === "tr" ? s().translation.on !== false : s().mainOn !== false);
   function setLayerOn(id, on) {
     // The title is an extra: it goes on and off by itself, the two lines of text keep at least one of them.
-    if (id === "title") { s().title.on = on; return; }
+    if (id === "title") {
+      if (P && "title" in P) { P.title = on; opts.onLayers?.({ ...P }); if (on) s().title.on = true; } else s().title.on = on;
+      return;
+    }
     if (P) P[pk(id)] = on;
     else if (id === "tr") s().translation.on = on; else s().mainOn = on;
     const other = id === "tr" ? "main" : "tr";
@@ -699,11 +704,13 @@ export async function openFontStudio(opts = {}) {
     q("layMenu").innerHTML = `<b>Слои</b>` + rows.map(([id, L]) => `<div class="fs-lm${V.layer === id && layerOn(id) ? " cur" : ""}" data-lm="${id}" role="menuitemcheckbox" aria-checked="${layerOn(id)}">
         <i class="fs-chk${layerOn(id) ? " on" : ""}" data-chk="${id}"></i>
         <span><b>${LAYERS[role(id)]}</b><small${id === "title" ? " data-tisub" : ""}>${esc(LANG_NAMES[L] || titleSub())}</small>${layerOn(id) ? "" : "<small>выключен</small>"}</span>${id === "title" ? PEN("title", "Вписать заголовок") : ""}</div>${id === "title" ? titleInput() : ""}`).join("")
+      + recRow()
       + logoRow("lm")
       + `<small>Галочка включает слой. Выключенного слоя не будет и в роликах.</small>`
       + modeRows();
     bindLogoRow(q("layMenu"), renderLayMenu);
     bindTitleEdit(q("layMenu"), renderLayMenu);
+    bindRecRow(q("layMenu"), renderLayMenu);
     q("layMenu").querySelectorAll("[data-mode]").forEach((el) => (el.onclick = () => {
       const m = opts.modes(), k = el.dataset.mode;
       if (k === "hl" && !m.hlCan) return;
@@ -721,6 +728,34 @@ export async function openFontStudio(opts = {}) {
       } else setLayer(id, { quiet: true });
       renderLayMenu();
     }));
+  }
+  // «Чтец» (Mi 2026-12-13): the reciter's name of a Quran reel is a layer with its tick, the page's own switch
+  // (opts.reciter: on(), ar, ru, onToggle). Its look and place come from the style (style.reciter); it is not dragged.
+  const recOn = () => Boolean(opts.reciter?.on());
+  const recName = () => (s().reciter.lang === "ru" ? opts.reciter.ru : opts.reciter.ar) || "";
+  function recRow(kind = "lm") {
+    if (!opts.reciter) return "";
+    const on = recOn();
+    return kind === "lm"
+      ? `<div class="fs-lm" data-rc role="menuitemcheckbox" aria-checked="${on}"><i class="fs-chk${on ? " on" : ""}"></i><span><b>Чтец</b><small>${esc(recName())}</small>${on ? "" : "<small>выключен</small>"}</span></div>`
+      : `<div class="fs-lay${on ? "" : " off"}" data-rc role="button"><span class="fs-cprev"></span><span class="fs-myname"><b>Чтец</b><small>${on ? esc(recName()) : "Выключен: в роликах его не будет"}</small></span><button type="button" class="fs-eye${on ? " on" : ""}" aria-label="${on ? "Выключить слой" : "Включить слой"}">${on ? EYE : EYE_OFF}</button></div>`;
+  }
+  function bindRecRow(box, again) {
+    const el = box.querySelector("[data-rc]");
+    if (!el) return;
+    el.onclick = () => { haptic(); opts.reciter.onToggle(!recOn()); draw(); again(); };
+  }
+  /** The reciter's name in the frame as the reel draws it: the line's bottom at style.reciter.positionY. */
+  function drawRec(st, W, H, k) {
+    const box = q("rec");
+    box.classList.toggle("hidden", !recOn());
+    if (!recOn()) return;
+    const r = st.reciter, c = r.color || st.color;
+    const l = { font: r.font, sizePx: r.sizePx, color: c, outlineColor: c, outlinePx: 0, shadow: false, fx: { shadowX: 0, shadowY: 0, shadowBlur: 0, glow: r.glow, box: false, spacing: r.spacing } };
+    box.setAttribute("style", `${lineCss(l, k, false)}bottom:${((1 - r.positionY) * H * k).toFixed(1)}px;`);
+    box.dir = r.lang === "ar" ? "rtl" : "ltr";
+    const t = recName();
+    box.textContent = r.uppercase ? t.toUpperCase() : t;
   }
   // «Подсветка слова» and «Обучающий режим» of the Quran page live here too (Mi 2026-12-12): the same ticks as on the
   // page, and the frame shows them at once on the timeline.
@@ -879,6 +914,7 @@ export async function openFontStudio(opts = {}) {
     paint(q("txt"), q("trTxt"), hlSt, k, mt || TL.last.m || " ", tt || TL.last.t || " ", L, T, active, false);
     const ti = st.title, tiL = titleLayer(st);
     paintTitle(q("tiTxt"), st, k, titleText(), titleLang());
+    drawRec(st, W, H, k);
     const hMain = fitPlate(q("sel"), q("txt"), st.font), hTr = fitPlate(q("trSel"), q("trTxt"), trLayer(st, T).font), hTi = fitPlate(q("tiSel"), q("tiTxt"), tiL.font);
     q("sel").style.transform = lineTransform(st.fx, k, hMain);
     q("trSel").style.transform = lineTransform(t.fx, k, hTr);
@@ -1251,8 +1287,9 @@ export async function openFontStudio(opts = {}) {
         <span class="fs-cprev"><span class="fs-cm"></span></span>
         <span class="fs-myname"><b>${LAYERS[role(id)]}</b><small>${layerOn(id) ? `${esc(fontOf(l.font).label)} · размер ${l.sizePx}${V.layer === id ? " · настраивается" : ""}` : "Выключен: в роликах его не будет"}</small></span>
         ${id === "title" ? PEN("title", "Вписать заголовок") : ""}<button type="button" class="fs-eye${layerOn(id) ? " on" : ""}" data-eye="${id}" aria-label="${layerOn(id) ? "Выключить слой" : "Включить слой"}">${layerOn(id) ? EYE : EYE_OFF}</button></div>${id === "title" ? titleInput() : ""}`).join("");
-    q("layList").insertAdjacentHTML("beforeend", logoRow("lay"));
+    q("layList").insertAdjacentHTML("beforeend", recRow("lay") + logoRow("lay"));
     bindLogoRow(q("layList"), renderLayers);
+    bindRecRow(q("layList"), renderLayers);
     bindTitleEdit(q("layList"), renderLayers);
     q("layList").querySelectorAll("[data-lay]:not([data-lg])").forEach((el, i) => {
       const [id, , L] = rows[i];
