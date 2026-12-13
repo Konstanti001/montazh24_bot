@@ -551,7 +551,8 @@ test("Quran looks: the block in the middle of the frame, the read Arabic word gl
   const ass = buildAss(words, b, tr, { fit: true });
   const sub = Number(/Sub,,0,0,(\d+),/.exec(ass)![1]), trMv = Number(/Tr,,0,0,(\d+),/.exec(ass)![1]);
   // The ayah's top and the translation's bottom are as far from the frame's middle (one line of HAFS 112 = 119 px).
-  const top = 1920 - sub - 119, bottom = 1920 - trMv;
+  const lineH = Math.round((QURAN_PIN_LOOKS.find((l) => l.id === "glass")!.style.sizePx * 119) / 112);
+  const top = 1920 - sub - lineH, bottom = 1920 - trMv;
   assert.ok(Math.abs((top + bottom) / 2 - 960) < 4, `middle ${(top + bottom) / 2}`);
   // One measured line stays one line; the read word keeps its size.
   assert.match(ass, /Sub,,0,0,\d+,,\{\\q2/);

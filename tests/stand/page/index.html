@@ -19,6 +19,6 @@ const api = async (path, o) => {
 await initSubStyle(api);
 window.S = S;
 window.modesState = Q.opts?.modes;
-await openSubSettings({ ...(Q.opts||{}), ...(Q.opts?.trLang ? { translationLang: () => Q.opts.trLang } : {}), ...(Q.opts?.timeline ? { timeline: async () => Q.opts.timeline } : {}), ...(Q.opts?.modes ? { modes: () => window.modesState, onModes: (m) => { window.modesState = { ...window.modesState, ...m }; window.modesOut = (window.modesOut || 0) + 1; } } : {}), onTitle: Q.opts?.onTitle ? (t) => { window.titleOut = t; } : undefined, ...(Q.opts?.layers ? { onLayers: (l) => { window.layersOut = l; } } : {}) });
+await openSubSettings({ ...(Q.opts||{}), ...(Q.opts?.trLang ? { translationLang: () => Q.opts.trLang } : {}), ...(Q.opts?.timeline ? { timeline: async () => Q.opts.timeline } : {}), ...(Q.opts?.modes ? { modes: () => window.modesState, onModes: (m) => { window.modesState = { ...window.modesState, ...m }; window.modesOut = (window.modesOut || 0) + 1; } } : {}), onTitle: Q.opts?.onTitle ? (t) => { window.titleOut = t; } : undefined, ...(Q.opts?.layers ? { onLayers: (l) => { window.layersOut = l; } } : {}), ...(Q.opts?.reciter ? { reciter: { ...Q.opts.reciter, on: () => (window.recOn ?? Q.opts.reciter.on), onToggle: (v) => { window.recOn = v; } } } : {}) });
 window.ready = true;
 </script></body></html>
