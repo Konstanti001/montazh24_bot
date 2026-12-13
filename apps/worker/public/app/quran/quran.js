@@ -5,6 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
+import { openLookStudio } from "./lookstudio.js?v=20261213a";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -838,6 +839,7 @@ function pickBgLook(id, apply = true) {
     setIf("motion", p.motion); setIf("transition", p.tr);
   }
   document.querySelectorAll("#bgLooks button").forEach((b) => b.classList.toggle("selected", b.dataset.l === L));
+  $("lookStudioName").textContent = { cinema: "Кино", clean: "Чисто", warm: "Тёплый", night: "Ночь", bw: "Ч/Б" }[L];
   bgLookLabels();
 }
 function bgLookLabels() {
@@ -847,6 +849,22 @@ function bgLookLabels() {
 }
 function bgLookParts() {
   return { grade: BG_LOOKS[S.bgLook]?.grade ?? "cinema", gradeAmt: Number($("gradeAmt").value), vignette: Number($("vignette").value), grain: $("grain").checked, motion: $("motion").value || "auto" };
+}
+/** «Вид кадра»: примерка на выбранных кадрах (просьба Mi 2026-12-13); «Сохранить» ставит выбор на страницу. */
+function openStudio() {
+  const photos = S.picked.map((p) => (p.type === "image" ? p.url || p.thumb : p.thumb)).filter(Boolean);
+  const a = S.ayahs?.[0];
+  openLookStudio({
+    value: { look: S.bgLook, gradeAmt: Number($("gradeAmt").value), vignette: Number($("vignette").value), grain: $("grain").checked, motion: $("motion").value || "auto", transition: $("transition").value || "fade" },
+    photos, ayah: a ? { ar: a.ar, tr: $("trOn").checked ? a.tr : "" } : null,
+    motions: S.cfg.motions || [], transitions: S.cfg.transitions || [],
+    onSave: (v) => {
+      pickBgLook(v.look, false);
+      $("gradeAmt").value = String(v.gradeAmt); $("vignette").value = String(v.vignette); $("grain").checked = v.grain;
+      setIf("motion", v.motion); setIf("transition", v.transition);
+      bgLookLabels(); summary(); S.touched = true; savePrefsSoon();
+    },
+  });
 }
 function renderThemes() {
   const box = $("themes"); box.innerHTML = "";
@@ -1352,6 +1370,7 @@ async function init() {
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
   $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
+  $("lookStudio").onclick = () => { haptic(); openStudio(); };
   document.querySelectorAll("#bgLooks button").forEach((b) => { b.onclick = () => { haptic(); pickBgLook(b.dataset.l); summary(); savePrefsSoon(); }; });
   for (const id of ["gradeAmt", "vignette"]) $(id).addEventListener("input", bgLookLabels);
   $("go").onclick = go;

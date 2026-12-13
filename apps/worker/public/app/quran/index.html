@@ -5,17 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261212l" />
+  <link rel="modulepreload" href="./quran.js?v=20261213a" />
   <link rel="modulepreload" href="../subsettings.js?v=20261212l" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
   <link rel="modulepreload" href="./drum.js" />
+  <link rel="modulepreload" href="./lookstudio.js?v=20261213a" />
   <link rel="modulepreload" href="../mediaviewer.js" />
   <link rel="modulepreload" href="../quick.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css" />
+  <link rel="stylesheet" href="./quran.css?v=20261213a" />
 </head>
 <body>
   <main class="qmain">
@@ -135,7 +136,7 @@
           <p id="noStock" class="muted hidden">Без своих кадров фон будет тёмным.</p>
           <!-- «Вид кадра» (Mi 2026-12-12): один выбор ставит цвет, виньетку, зерно, движение камеры и переход. -->
           <div class="qbglook">
-            <b class="qbglook-t">Вид кадра</b>
+            <button type="button" id="lookStudio" class="tx-row tx-nav"><span class="tx-l">Вид кадра</span><span class="tx-v" id="lookStudioName">Кино</span><span class="tx-go" aria-hidden="true"></span></button>
             <div id="bgLooks" class="formats looks">
               <button type="button" data-l="cinema"><i></i><b>Кино</b></button>
               <button type="button" data-l="clean"><i></i><b>Чисто</b></button>
@@ -275,6 +276,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261212l"></script>
+  <script type="module" src="./quran.js?v=20261213a"></script>
 </body>
 </html>
