@@ -51,7 +51,7 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   {
     id: "night", title: "Ночь и свет", note: "Белый аят светится на тёмном, имя чтеца вязью внизу",
     style: on({
-      sizePx: 100, color: "#FFFFFF", outlineColor: "#FFFFFF", outlinePx: 0, fx: { glow: 3, shadowY: 0, shadowBlur: 0 },
+      sizePx: 100, color: "#FFFFFF", outlineColor: "#FFFFFF", outlinePx: 0, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
       translation: { font: "Tenor Sans", sizePx: 40, color: "#E6E6E6", outlinePx: 0, fx: soft },
       reciter: { font: "Aref Ruqaa Bold", sizePx: 50, positionY: 0.86, glow: 3 },
     }),

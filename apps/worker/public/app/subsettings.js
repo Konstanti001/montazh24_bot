@@ -28,7 +28,7 @@ export const scriptOf = (w) => (AR.test(w) ? "ar" : CYR.test(w) ? "cyr" : "lat")
 function loadFontsCss() {
   const fams = new Map();
   for (const f of S.cat.fonts) {
-    if (f.family === "DejaVu Sans") continue;
+    if (f.family === "DejaVu Sans" || f.file) continue;
     const w = fams.get(f.family) || new Set();
     w.add(f.weight);
     fams.set(f.family, w);
@@ -38,6 +38,9 @@ function loadFontsCss() {
   link.rel = "stylesheet";
   link.href = `https://fonts.googleapis.com/css2?${q}&display=swap`;
   document.head.append(link);
+  // Fonts that are not on Google Fonts (the Madinah mushaf font) come from our own folder.
+  const own = S.cat.fonts.filter((f) => f.file).map((f) => `@font-face{font-family:'${f.family}';src:url('/app/fonts/${f.file}');font-display:swap}`).join("");
+  if (own) { const st = document.createElement("style"); st.textContent = own; document.head.append(st); }
 }
 
 /** A ready-made look as a full style in the user's main language; where the text sits is kept. */
@@ -200,6 +203,8 @@ export const AYAH_MARK_PAPER = "#F1E4C3", AYAH_MARK_INK = "#2A1F14";
 
 export function wordHtml(w, l, style, scale, extra = "") {
   const mark = AYAH_MARK.exec(w);
+  // A mushaf font that frames the digits itself (KFGQPC Uthmanic HAFS): the number in its own ornament, as the reel draws it.
+  if (mark && fontOf(l.font).ownMark) return esc(mark[1]);
   if (mark) {
     // The same sign as in «Текст аятов» and the reel: the Noto Naskh «۝» outline as a picture (`.anum`, fontstudio.css)
     // with the digits in Noto Naskh Arabic Bold in its middle. The layer's own font (Amiri Quran) has another ornament and

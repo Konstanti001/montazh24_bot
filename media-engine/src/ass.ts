@@ -247,7 +247,9 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     // stretched letters, and without the slant; the editor undoes the same on it (`wordHtml`).
     const even = Math.round(l.fx.scaleY);
     const nfs = fontSize(NUMBER_METRICS, l.sizePx * 0.85);
-    if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${nfs}\\fsp0\\fscx${even}\\fscy${even}\\fax0${markLook(nfs, even)}`, text: num[1]!, solo: true });
+    // A mushaf font that frames the digits itself (KFGQPC Uthmanic HAFS) draws the number in its own ornament, in the line's look.
+    if (num && own.ownMark) runs.push({ open: "", text: num[1]!.slice(1), solo: false });
+    else if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${nfs}\\fsp0\\fscx${even}\\fscy${even}\\fax0${markLook(nfs, even)}`, text: num[1]!, solo: true });
   });
   return runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" ");
 }
@@ -294,7 +296,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const labelUpper = ls.uppercase ?? false;
   // The reciter's name: its own small layer, in the main line's outline colour for its glow.
   const rs = s.reciter;
-  const reciter: Layer = { font: rs.font, sizePx: rs.sizePx, color: rs.color || s.color, outlineColor: rs.glow ? rs.color || s.color : s.outlineColor, outlinePx: rs.glow ? 0 : Math.min(2, s.outlinePx), shadow: false, fx: { ...NEUTRAL_FX, glow: rs.glow } };
+  const reciter: Layer = { font: rs.font, sizePx: rs.sizePx, color: rs.color || s.color, outlineColor: rs.glow ? rs.color || s.color : s.outlineColor, outlinePx: rs.glow ? 0 : Math.min(2, s.outlinePx), shadow: false, fx: { ...NEUTRAL_FX, glow: rs.glow * 0.5 } };
   // Where the translation goes: under the main line (the main line moves up to make room), over it,
   // or at a place of its own in the frame.
   let place = t.place;

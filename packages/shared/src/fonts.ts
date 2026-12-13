@@ -23,6 +23,10 @@ export interface FontInfo {
   wd: number;
   /** What the font is good for, shown in the font list. */
   note: string;
+  /** Not on Google Fonts: the app loads it from /app/fonts/<file>. */
+  file?: string;
+  /** The font frames Arabic digits by itself as the ayah's end sign (the Madinah mushaf's): the number goes without «۝». */
+  ownMark?: boolean;
 }
 
 export const FONT_CATALOG = [
@@ -89,6 +93,10 @@ export const FONT_CATALOG = [
   { id: "Forum", label: "Forum", family: "Forum", weight: 400, scripts: ["cyr", "lat"], k: 0.75, css: 0.906, wd: 0.248, note: "Тонкие заглавные, как на камне" },
   { id: "Cormorant Garamond SemiBold", label: "Cormorant Garamond", family: "Cormorant Garamond", weight: 600, scripts: ["cyr", "lat"], k: 0.99, css: 0.725, wd: 0.283, note: "Книжные засечки, цитаты" },
   { id: "Tenor Sans", label: "Tenor Sans", family: "Tenor Sans", weight: 400, scripts: ["cyr", "lat"], k: 0.75, css: 0.855, wd: 0.25, note: "Лёгкий, Л и Д домиком" },
+  // 2026-12-13 (Mi: «как на образцах Pinterest»): the Madinah mushaf font of King Fahd Complex. Its licence (inside the
+  // file, media-engine/fonts/KFGQPC-LICENSE.txt) lets anyone use, copy and distribute it free of charge; it must not be
+  // sold or changed, so the file is used as it came (not cut to a subset). It draws the ayah numbers in their frame itself.
+  { id: "KFGQPC Uthmanic Script HAFS", label: "Мусхаф Медины", family: "KFGQPC Uthmanic Script HAFS", weight: 400, scripts: ["ar"], k: 1.06, css: 0.569, wd: 0.586, note: "Как в мусхафе Медины, номер аята в узоре", file: "KFGQPC-Uthmanic-Script-HAFS.otf", ownMark: true },
   { id: "Amiri Quran Regular", label: "Amiri Quran", family: "Amiri Quran", weight: 400, scripts: ["ar", "lat"], k: 1.75, css: 0.345, wd: 0.91, note: "Аяты с огласовками, как в мусхафе" },
   { id: "Amiri Bold", label: "Amiri", family: "Amiri", weight: 700, scripts: ["ar", "lat"], k: 1.68, css: 0.352, wd: 0.91, note: "Классический насх" },
   { id: "Scheherazade New Bold", label: "Scheherazade New", family: "Scheherazade New", weight: 700, scripts: ["ar", "lat"], k: 1.5, css: 0.404, wd: 1.025, note: "Насх, хадисы, читается крупно" },
