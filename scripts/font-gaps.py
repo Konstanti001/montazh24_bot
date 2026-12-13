@@ -37,8 +37,10 @@ FILES = {
 ref = set(TTFont(os.path.join(FONTS, "NotoNaskhArabic-Bold.ttf")).getBestCmap())
 cps = [c for a, b in RANGES for c in range(a, b) if c in ref]
 lines = []
+# Signs a font has but draws as a dotted circle (KFGQPC HAFS keeps its own encoding): treated as missing.
+DOTTED = {"KFGQPC Uthmanic Script HAFS": {0x06E3}}
 for fid, f in FILES.items():
-    cm = set(TTFont(os.path.join(FONTS, f)).getBestCmap())
+    cm = set(TTFont(os.path.join(FONTS, f)).getBestCmap()) - DOTTED.get(fid, set())
     runs = []
     for c in cps:
         if c in cm:

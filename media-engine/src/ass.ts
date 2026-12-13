@@ -1,4 +1,4 @@
-import { AYAH_NUMBER_RE, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -214,6 +214,14 @@ const NUMBER_FONT = "Firdaws Ayah Number Bold", NUMBER_METRICS = "Noto Naskh Ara
  * no shadow. The same colours in the editor (subsettings.js AYAH_MARK_PAPER / AYAH_MARK_INK).
  */
 const AYAH_MARK_PAPER = "#F1E4C3", AYAH_MARK_INK = "#2A1F14";
+/**
+ * Letter widths measured on the fonts of the Quran looks (em per letter, vowel marks not counted; lower case and
+ * capitals; PIL + raqm on a Quran and a Kuliev sample), for the closer layout of a centred block.
+ */
+const ADV: Record<string, [number, number]> = {
+  "KFGQPC Uthmanic Script HAFS": [0.358, 0.358], "Amiri Quran Regular": [0.371, 0.371], "Manrope Bold": [0.535, 0.607],
+  "Tenor Sans": [0.544, 0.693], Forum: [0.447, 0.53], "Cormorant Garamond SemiBold": [0.435, 0.605],
+};
 /** The mushaf of Medina's font: digits typed after an ayah come out inside its own ornament (Mi 2026-12-13 default). */
 const MUSHAF_FONT = "KFGQPC Uthmanic Script HAFS";
 /** Tags of the ayah number sign's own look; also in the glow copy, so the sign never glows. */
@@ -231,8 +239,10 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
   words.forEach((w0, i) => {
     // The ayah's number «۝٤»: only Noto Naskh draws the round mark with the digits inside (Amiri puts them beside it).
     const num = AYAH_NUMBER_RE.exec(w0);
-    const w = num ? w0.slice(0, num.index) : w0;
-    const f = fontForWord(w, l.font, arFont);
+    const w1 = num ? w0.slice(0, num.index) : w0;
+    const f = fontForWord(w1, l.font, arFont);
+    // The mushaf's font draws two Tanzil signs as dotted circles: the same word in the signs it has.
+    const w = f.id === MUSHAF_FONT_ID ? mushafText(w1) : w1;
     // An Arabic word inside Russian or English text (a Quran word in a tafsir, ﷺ after a name) is drawn a bit
     // larger: Arabic letters with vowel marks look smaller than bold Cyrillic at the same size.
     const inline = f.scripts.includes("ar") && !own.scripts.includes("ar") ? 1.15 : 1;
@@ -241,7 +251,12 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     // put it after every letter and vowel mark, and the ayah grew wider and broke onto two lines (Mi 2026-12-12).
     if (l.fx.spacing !== 0 && scriptOf(w) === "ar") open += "\\fsp0";
     const solo = !!active && i === active.i;
-    if (solo) open += `\\c${active!.color}&${active!.pop ? `\\fscx${Math.round(l.fx.scaleX * 1.12)}\\fscy${Math.round(l.fx.scaleY * 1.12)}` : ""}`;
+    // An Arabic line is long and close to the frame's width: a word that grew would push the line onto two lines and
+    // back again from word to word (Mi 2026-12-13). The read Arabic word glows softly in its colour instead of growing.
+    const grow = scriptOf(w) === "ar"
+      ? `\\3c${active?.color}&\\3a&H90&\\bord${r1(Math.max(2, l.sizePx * 0.05))}\\blur${r1(Math.max(3, l.sizePx * 0.09))}`
+      : `\\fscx${Math.round(l.fx.scaleX * 1.12)}\\fscy${Math.round(l.fx.scaleY * 1.12)}`;
+    if (solo) open += `\\c${active!.color}&${active!.pop ? grow : ""}`;
     const last = runs.at(-1);
     if (w) {
       if (last && !solo && !last.solo && last.open === open) last.text += ` ${w}`;
@@ -362,8 +377,53 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
 
   /** Where the label of [start, end) goes: ASS alignment, MarginV and the middle of its line (for its \\org). */
   const timedGroups = groupWords(words, s.wordsOnScreen);
+  /**
+   * The block in the very middle of the frame (Quran looks, Mi 2026-12-13: «если 9/16, то 16 на 2 разделить и всё
+   * центрировать»). Each moment is measured on its own text with the letter widths measured on the fonts, and the
+   * ayah, the translation, the label, the line and the card all take their places from it.
+   */
+  const centered = !!s.deco?.center && (!translation || place === "below");
+  const visLines = (text: string, l: Layer, room: number, upper: boolean) => {
+    const f = fontInfo(l.font), a = ADV[f.id];
+    const px = a ? a[upper ? 1 : 0]! * f.k * f.css * l.sizePx : 0.5 * l.sizePx;
+    return Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * px * (l.fx.scaleX / 100)) / room));
+  };
+  /** libass gives every line of a layer the height of its font size. */
+  const lineH = (l: Layer) => fontSize(l.font, l.sizePx);
+  const geomAt = (a: number, b: number): { main: [number, number] | null; tr: [number, number] | null; subMV: number; trMV: number; oneMain: boolean; oneTr: boolean } => {
+    const t0 = (a + b) / 2;
+    const g = mainOn ? timedGroups.find((x, i) => x[0]!.start <= t0 && t0 < Math.min(x.at(-1)!.end + 0.25, timedGroups[i + 1]?.[0]?.start ?? Infinity)) : undefined;
+    const tl = translation?.lines.find((x) => x.start <= t0 && t0 < x.end + 0.3);
+    const mL = g ? visLines(g.map((w) => w.w).join(" "), main, W - ml - mr, s.uppercase) : 0;
+    const tL = tl ? visLines(tl.text, tr, W - trMl - trMr, !!t.uppercase) : 0;
+    const mh = lineH(main) * mL, th = lineH(tr) * tL;
+    const gap = mh && th ? tr.sizePx * (s.deco.line === "between" ? 1.1 : 0.45) : 0;
+    const top = (H - mh - gap - th) / 2;
+    return {
+      main: mh ? [top, top + mh] : null, tr: th ? [top + mh + gap, top + mh + gap + th] : null,
+      subMV: Math.round(H - top - mh), trMV: Math.round(H - top - mh - gap - th), oneMain: mL === 1, oneTr: tL === 1,
+    };
+  };
+  /** The moments the text on screen changes. */
+  const cutTimes = () => {
+    const cuts = new Set<number>();
+    for (const g of timedGroups) { cuts.add(g[0]!.start); cuts.add(g.at(-1)!.end + 0.25); }
+    for (const x of translation?.lines ?? []) { cuts.add(x.start); cuts.add(x.end + 0.3); }
+    return [...cuts].sort((a, b) => a - b);
+  };
   /** The ayah's and the translation's boxes (top and bottom, px) while [start, end) is on screen; null = not shown. */
   const blockAt = (start: number, end: number, loose = false): { main: [number, number] | null; tr: [number, number] | null } => {
+    if (centered && !loose) return geomAt(start, end);
+    if (centered) {
+      // A label over a whole ayah: the farthest edges of every moment it covers.
+      const times = cutTimes().filter((x) => x > start && x < end);
+      const gs = [start, ...times, end].slice(0, -1).map((x, i, arr) => geomAt(x, i + 1 < arr.length ? arr[i + 1]! : end)).filter((x) => x.main || x.tr);
+      if (gs.length) {
+        const tops = gs.flatMap((x) => [x.main?.[0], x.tr?.[0]]).filter((x): x is number => x !== undefined);
+        const bottoms = gs.flatMap((x) => [x.main?.[1], x.tr?.[1]]).filter((x): x is number => x !== undefined);
+        return { main: [Math.min(...tops), Math.max(...bottoms)], tr: null };
+      }
+    }
     const during = (a: number, b: number) => a < end && b > start;
     const mg = timedGroups.filter((g) => during(g[0]!.start, g.at(-1)!.end));
     const tl = translation ? translation.lines.filter((x) => during(x.start, x.end)) : [];
@@ -419,10 +479,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     if (d.line === "fixed") line(0, reelEnd, d.positionY * H, "\\fad(400,0)");
     if (d.plate === 0 && (d.line === "none" || d.line === "fixed")) return;
     // The text changes over time: the card and the line follow what is on screen, piece by piece.
-    const cuts = new Set<number>();
-    for (const g of timedGroups) { cuts.add(g[0]!.start); cuts.add(g.at(-1)!.end + 0.25); }
-    for (const x of translation?.lines ?? []) { cuts.add(x.start); cuts.add(x.end + 0.3); }
-    const times = [...cuts].sort((a, b) => a - b);
+    const times = cutTimes();
     type Piece = { start: number; end: number; key: string; top: number; bottom: number; lineY: number | null };
     const pieces: Piece[] = [];
     for (let i = 0; i + 1 < times.length; i++) {
@@ -433,7 +490,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       if (!boxes.length) continue;
       const top = Math.min(...boxes.map((x) => x[0])), bottom = Math.max(...boxes.map((x) => x[1]));
       let lineY: number | null = null;
-      if (d.line === "between" && bk.main && bk.tr) {
+      if (centered && d.line === "between" && bk.main && bk.tr) lineY = (bk.main[1] + bk.tr[0]) / 2;
+      else if (d.line === "between" && bk.main && bk.tr) {
         // Between the letters as they stand: the translation is laid from its bottom up, and the room left for
         // it is measured with a reserve, so its real top is found with a closer width (Manrope ≈ 0.36 em a letter).
         const shown = (translation?.lines ?? []).filter((x) => x.start < b && x.end > a);
@@ -453,7 +511,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       if (d.plate > 0) {
         // A smoky glass card with a thin light edge and round corners, a little wider than the text room.
         const pad = Math.round(main.sizePx * 0.32), x1 = Math.max(W * 0.04, ml - pad * 0.5), x2 = Math.min(W * 0.96, W - mr + pad * 0.5);
-        const y1 = p.top - pad, y2 = p.bottom + pad * 0.6, r = Math.round(Math.min(48, (y2 - y1) / 2));
+        // Centred text sits in the font's own line boxes (room above and below the letters): an even padding keeps it in the middle.
+        const y1 = p.top - (centered ? pad * 0.55 : pad), y2 = p.bottom + (centered ? pad * 0.55 : pad * 0.6), r = Math.round(Math.min(48, (y2 - y1) / 2));
         const k = Math.round(r * 0.45);
         const path = `m ${Math.round(x1 + r)} ${Math.round(y1)} l ${Math.round(x2 - r)} ${Math.round(y1)} b ${Math.round(x2 - k)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y1 + k)} ${Math.round(x2)} ${Math.round(y1 + r)} `
           + `l ${Math.round(x2)} ${Math.round(y2 - r)} b ${Math.round(x2)} ${Math.round(y2 - k)} ${Math.round(x2 - k)} ${Math.round(y2)} ${Math.round(x2 - r)} ${Math.round(y2)} `
@@ -507,15 +566,20 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   /** A line on layer 1, with its glow copy on layer 0 when the layer glows. */
   const push = (start: number, end: number, style: string, l: Layer, text: (after: string) => string, extra = "", at?: AnimAt, a: AnimSet = s) => {
     const glow = glowTags(l);
-    const org = style === "Sub" ? { x: cx, y: H - subMarginV - l.sizePx * 0.5 } : { x: trCx, y: H - trMarginV - l.sizePx * 0.5 };
+    const gm = centered ? geomAt(start, end) : null;
+    const mv = gm ? (style === "Sub" ? gm.subMV : gm.trMV) : 0;
+    // A line measured as one line stays one line (libass would otherwise break a line that is a little longer than
+    // measured, and the block would no longer be where the card, the line and the label are).
+    if (gm && (style === "Sub" ? gm.oneMain : gm.oneTr)) extra = `\\q2${extra}`;
+    const org = style === "Sub" ? { x: cx, y: H - (mv || subMarginV) - l.sizePx * 0.5 } : { x: trCx, y: H - (mv || trMarginV) - l.sizePx * 0.5 };
     const base0 = fxTags(l, org);
     const fx = base0 + (at ? animTags(a, l, at) : "");
     const gfx = base0 + (at ? animTags(a, l, at, true) : "");
     // Each line kind has its own layers: libass moves lines that overlap on one layer out of each other's way,
     // and a glow copy would push the translation off its place.
     const base = style === "Tr" ? 2 : 0;
-    if (glow) lines.push(`Dialogue: ${base},${assTime(start)},${assTime(end)},${style},,0,0,0,,{${extra}${gfx}${glow}}${text(gfx + glow)}`);
-    lines.push(`Dialogue: ${base + (glow ? 1 : 0)},${assTime(start)},${assTime(end)},${style},,0,0,0,,${extra || fx ? `{${extra}${fx}}` : ""}${text(fx)}`);
+    if (glow) lines.push(`Dialogue: ${base},${assTime(start)},${assTime(end)},${style},,0,0,${mv},,{${extra}${gfx}${glow}}${text(gfx + glow)}`);
+    lines.push(`Dialogue: ${base + (glow ? 1 : 0)},${assTime(start)},${assTime(end)},${style},,0,0,${mv},,${extra || fx ? `{${extra}${fx}}` : ""}${text(fx)}`);
   };
 
   /** The title's own entrance tags, for the text and for its glow copy; without one it keeps the usual soft fade. */

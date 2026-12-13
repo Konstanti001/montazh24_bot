@@ -238,6 +238,8 @@ export function wordHtml(w, l, style, scale, extra = "") {
     const fb = fontOf(sc === "ar" ? style.arabicFont : "Montserrat ExtraBold");
     css += `font-family:'${fb.family}',sans-serif;font-weight:${fb.weight};font-size:${(l.sizePx * fb.k * fb.css * scale).toFixed(1)}px;`;
   }
+  // The mushaf's font draws two Tanzil signs as dotted circles: drawn with the signs it has, as the reel does (shared mushafText).
+  if (f.ownMark && sc === "ar") w = w.replace(/\u06DF/g, "\u06E0").replace(/\u06ED/g, "");
   return css ? `<span style="${css}">${esc(w)}</span>` : esc(w);
 }
 
@@ -298,7 +300,7 @@ export function paint(mainEl, trEl, s, scale, text, trText, mainLang, trLang, ac
  */
 export async function openSubSettings(opts = {}) {
   await S.ready;
-  const m = await import("./fontstudio.js?v=20261213p");
+  const m = await import("./fontstudio.js?v=20261213q");
   return m.openFontStudio(opts);
 }
 

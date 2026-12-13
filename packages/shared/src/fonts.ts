@@ -159,6 +159,17 @@ export function fontForWord(word: string, font: string, arabicFont: string): Fon
   return fontInfo("Montserrat ExtraBold");
 }
 
+/**
+ * The Quran text from the source as the mushaf of Medina's font (KFGQPC HAFS) can draw it: that font keeps its own
+ * encoding and shows two signs of the Tanzil text as dotted circles (Mi 2026-12-13). Only how it is drawn changes, the
+ * text itself stays as the source gives it: the rounded zero over a silent letter (U+06DF) takes the font's own zero
+ * (U+06E0, the same round sign in it), and the small low meem after a tanween (U+06ED) is left out (the tanween stays).
+ */
+export const MUSHAF_FONT_ID = "KFGQPC Uthmanic Script HAFS";
+export function mushafText(word: string): string {
+  return word.replace(/\u06DF/g, "\u06E0").replace(/\u06ED/g, "");
+}
+
 const GAP_RE = new Map<string, RegExp>();
 /** Does the font lack a sign of the word (a blessing ligature like ﵁ or ﷺ, a Quran mark)? */
 export function fontLacks(font: FontInfo, word: string): boolean {
@@ -376,6 +387,8 @@ export const DecoStyleSchema = z.object({
   /** The card behind the text: how opaque, %; 0 = no card. */
   plate: z.number().int().min(0).max(80).default(0),
   plateColor: hexColor.default("#FFFFFF"),
+  /** The ayah and translation block stands in the very middle of the frame, whatever its height (Mi 2026-12-13). */
+  center: z.boolean().default(false),
 });
 export type DecoStyle = z.infer<typeof DecoStyleSchema>;
 
