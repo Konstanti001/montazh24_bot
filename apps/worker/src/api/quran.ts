@@ -6,7 +6,7 @@ import {
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
+import { cleanTitle, consumeRender, isAdmin, quranExtras, type UserRow } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
 import {
   ayahSeconds, countAyahs, mp3Seconds, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
@@ -31,6 +31,19 @@ export const quran = new Hono<Ctx>();
 
 quran.use("*", async (c, next) => {
   if (!quranEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
+  await next();
+});
+
+/**
+ * The translation read aloud and the tafsir are in trial (Mi 2026-12-13): only admins and the users an admin gave
+ * access to in the admin panel. Their paid parts (voicing, AI summary, own recording) are closed to the rest.
+ */
+quran.use("/tafsir/*", async (c, next) => {
+  if (!quranExtras(c.env, c.get("user"))) return c.json({ error: "no_extras" }, 403);
+  await next();
+});
+quran.use("/translation/voice", async (c, next) => {
+  if (!quranExtras(c.env, c.get("user"))) return c.json({ error: "no_extras" }, 403);
   await next();
 });
 
@@ -157,6 +170,8 @@ quran.get("/config", async (c) => {
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
     isAdmin: isAdmin(c.env, user.id),
+    // «Озвучить перевод» and «Тафсир» in the first step (admins and those given access).
+    extras: quranExtras(c.env, user),
     qf: qfConfigured(c.env),
     canSummarize: Boolean(c.env.ANTHROPIC_API_KEY),
     maxTafsirChars: MAX_TAFSIR_CHARS,
@@ -590,7 +605,9 @@ quran.post("/render", async (c) => {
   const ch = readChoice(body);
   const user0 = c.get("user");
   // The tafsir after the ayahs: its text as the user left it, and who reads it.
-  const tb = body.tafsir;
+  // Without access to the translation voice and the tafsir (Mi 2026-12-13) the reel is the recitation only.
+  const extras = quranExtras(c.env, user0);
+  const tb = extras ? body.tafsir : undefined;
   let tafsir: { slug: QuranTafsir; text: string; voice: "tts" | "own"; ownId?: string; showText: boolean } | undefined;
   let narrator: ReturnType<typeof tafsirVoice> | undefined;
   if (tb && typeof tb.slug === "string" && tb.slug in QURAN_TAFSIRS) {
@@ -606,7 +623,7 @@ quran.post("/render", async (c) => {
     tafsir = { slug: tb.slug as QuranTafsir, text, voice: own ? "own" : "tts", ...(own ? { ownId: tb.ownId as string } : {}), showText: tb.showText !== false };
   }
   // The translation read aloud needs a translation and the narrator voice (the same one as for the tafsir).
-  const read = readOf(body.read);
+  const read = extras ? readOf(body.read) : "ar";
   if (read !== "ar") {
     if (ch.translation === "none") throw new QuranError("read_no_translation", 400, "Чтобы прочитать перевод вслух, выберите перевод смыслов.");
     narrator ??= tafsirVoice(body.narrator);

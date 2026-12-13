@@ -15,6 +15,8 @@ export interface UserRow {
   period_used: number;
   credits: number;
   blocked: number;
+  /** 1: «Коран → Reels» shows this user the translation voice and the tafsir (given in the admin panel). */
+  quran_extras?: number;
   created_at: number;
 }
 
@@ -76,6 +78,14 @@ export function getUser(env: Env, id: number) {
 
 export function isAdmin(env: Pick<Env, "ADMIN_IDS">, userId: number): boolean {
   return (env.ADMIN_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean).includes(String(userId));
+}
+
+/**
+ * «Коран → Reels»: the translation read aloud and the tafsir are in trial (Mi 2026-12-13): admins always, others
+ * when an admin gave them access in the admin panel. It is not admin rights: no free renders, no admin panel.
+ */
+export function quranExtras(env: Pick<Env, "ADMIN_IDS">, u: Pick<UserRow, "id" | "quran_extras">): boolean {
+  return isAdmin(env, u.id) || u.quran_extras === 1;
 }
 
 const UNLIMITED = 999;

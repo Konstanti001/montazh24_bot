@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../env.ts";
-import { isAdmin, quota, type UserRow } from "../lib/db.ts";
+import { isAdmin, quota, quranExtras, type UserRow } from "../lib/db.ts";
 import { estimateCostUsd, FUNNEL, STAGE_LABELS, STEP_LABELS, type Step } from "../lib/events.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { Telegram } from "../lib/telegram.ts";
@@ -132,6 +132,7 @@ admin.get("/users/:id", async (c) => {
     user: {
       id: u.id, username: u.username, firstName: u.first_name, language: u.language, createdAt: u.created_at,
       blocked: Boolean(u.blocked), isAdmin: isAdmin(c.env, u.id), credits: u.credits, renderLeft: q.unlimited ? null : q.total,
+      quranExtras: quranExtras(c.env, u),
     },
     totals: {
       videos: jobs.results.filter((j) => j.status === "done").length,
@@ -224,6 +225,19 @@ admin.post("/users/:id/block", async (c) => {
   const r = await c.env.DB.prepare(`UPDATE users SET blocked = ? WHERE id = ?`).bind(blocked ? 1 : 0, id).run();
   if (!r.meta.changes) return c.json({ error: "not_found" }, 404);
   return c.json({ ok: true, blocked });
+});
+
+/**
+ * «Коран → Reels»: open or close the translation voice and the tafsir for one user (Mi 2026-12-13). Admins have them
+ * anyway; this never makes anyone an admin.
+ */
+admin.post("/users/:id/quran-extras", async (c) => {
+  const id = Number(c.req.param("id"));
+  const { on } = await c.req.json<{ on?: boolean }>().catch(() => ({ on: undefined }));
+  if (!Number.isSafeInteger(id) || typeof on !== "boolean") return c.json({ error: "bad_request" }, 400);
+  const r = await c.env.DB.prepare(`UPDATE users SET quran_extras = ? WHERE id = ?`).bind(on ? 1 : 0, id).run();
+  if (!r.meta.changes) return c.json({ error: "not_found" }, 404);
+  return c.json({ ok: true, quranExtras: on || isAdmin(c.env, id) });
 });
 
 function safeJson(s: string): Record<string, unknown> | null {

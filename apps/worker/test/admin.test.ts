@@ -254,3 +254,19 @@ test("Pexels: из подходящих файлов берём 50–60 кадр
   assert.deepEqual(clipInfo(9.4, 59.94), { dur: 9, fps: 60 });
   assert.deepEqual(clipInfo(undefined, "x"), {});
 });
+
+test("админ открывает и закрывает пользователю перевод и тафсир в Коране; админом он не становится", async () => {
+  const { raw, call } = setup();
+  let u = ((await (await call(`/admin/users/${USER}`, OWNER)).json()) as any).user;
+  assert.equal(u.quranExtras, false);
+  const on = await call(`/admin/users/${USER}/quran-extras`, OWNER, { method: "POST", body: JSON.stringify({ on: true }) });
+  assert.equal(((await on.json()) as any).quranExtras, true);
+  assert.equal((raw.prepare(`SELECT quran_extras FROM users WHERE id = ?`).get(USER) as any).quran_extras, 1);
+  u = ((await (await call(`/admin/users/${USER}`, OWNER)).json()) as any).user;
+  assert.equal(u.quranExtras, true);
+  assert.equal(u.isAdmin, false);
+  assert.equal((await call(`/admin/users/${USER}/quran-extras`, USER, { method: "POST", body: JSON.stringify({ on: true }) })).status, 403, "не админ не может");
+  await call(`/admin/users/${USER}/quran-extras`, OWNER, { method: "POST", body: JSON.stringify({ on: false }) });
+  assert.equal((raw.prepare(`SELECT quran_extras FROM users WHERE id = ?`).get(USER) as any).quran_extras, 0);
+  assert.equal(((await (await call(`/admin/users/${OWNER}`, OWNER)).json()) as any).user.quranExtras, true, "у админа всегда");
+});

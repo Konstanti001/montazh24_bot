@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261213s" />
+  <link rel="modulepreload" href="./quran.js?v=20261213t" />
   <link rel="modulepreload" href="../subsettings.js?v=20261213s" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Aref+Ruqaa:wght@700&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261213s" />
+  <link rel="stylesheet" href="./quran.css?v=20261213t" />
 </head>
 <body>
   <main class="qmain">
@@ -46,6 +46,24 @@
           <button type="button" id="listen" class="secondary">Послушать</button>
           <div id="listenNote" class="listen-note"></div>
           <audio id="player" class="hidden" controls preload="none"></audio>
+          <!-- Перевод голосом и тафсир (решение Mi 2026-12-13): только админам и тем, кому админ открыл доступ
+               в админке («Перевод и тафсир»). Тафсир — одна строка, сам он на отдельной странице. -->
+          <div id="qExtras" class="hidden">
+            <div class="tx-line" aria-hidden="true"></div>
+            <label class="q"><span class="qt"><b>Озвучить перевод</b></span><input id="readOn" type="checkbox" class="switch" /></label>
+            <!-- Когда диктор читает перевод: одна строка, нажатие переворачивает плашку «в конце → после аята → после
+                 предложения» (Mi 2026-12-11). Если на экране ни аята, ни перевода, строки нет: читается только перевод. -->
+            <div class="reveal" data-for="readOn"><div>
+              <div class="reveal" data-for="anyText"><div>
+                <div class="tx-row"><span class="tx-l">Читать перевод</span><button type="button" id="trWhen" class="tx-flip" data-v="end"><span>в конце</span></button></div>
+              </div></div>
+              <label class="tx-ck tx-ck-sm"><input id="trText" type="checkbox" checked /><i aria-hidden="true"></i><span>Текст перевода на экране</span></label>
+              <button type="button" id="readVoiceLink" class="tx-row tx-nav"><span class="tx-l">Диктор</span><span class="tx-v" id="readVoiceName">…</span><span class="tx-go" aria-hidden="true"></span></button>
+              <button type="button" id="trListen" class="tx-btn tx-play"><span class="tx-pl" aria-hidden="true"></span><span id="trListenT">Прослушать перевод</span></button>
+              <div id="trNote" class="listen-note"></div>
+            </div></div>
+            <button type="button" id="tafsirLink" class="tx-row tx-nav"><span class="tx-l">Тафсир</span><span class="tx-v" id="tafsirName">выкл</span><span class="tx-go" aria-hidden="true"></span></button>
+          </div>
         </div></div></div>
       </section>
 
@@ -88,20 +106,6 @@
             <!-- Обучающий режим (Mi 2026-12-12): словосочетание подсвечивается, под ним его кусочек перевода Кулиева. -->
             <label class="tx-ck tx-ck-sm"><input id="learnOn" type="checkbox" /><i aria-hidden="true"></i><span>Обучающий режим</span></label>
             <select id="show" class="hidden" aria-hidden="true" tabindex="-1"><option value="ayah" selected>Целиком</option><option value="parts">По предложениям</option><option value="lines">В одну строку</option></select>
-          </div></div>
-          <div id="screenPart2" class="tx-line" aria-hidden="true"></div>
-          <div class="tx-cap">Голос перевода</div>
-          <label class="q"><span class="qt"><b>Озвучить перевод</b></span><input id="readOn" type="checkbox" class="switch" /></label>
-          <!-- Когда диктор читает перевод: одна строка, нажатие переворачивает плашку «в конце → после аята → после
-               предложения» (Mi 2026-12-11). Если на экране ни аята, ни перевода, строки нет: читается только перевод. -->
-          <div class="reveal" data-for="readOn"><div>
-            <div class="reveal" data-for="anyText"><div>
-              <div class="tx-row"><span class="tx-l">Читать перевод</span><button type="button" id="trWhen" class="tx-flip" data-v="end"><span>в конце</span></button></div>
-            </div></div>
-            <label class="tx-ck tx-ck-sm"><input id="trText" type="checkbox" checked /><i aria-hidden="true"></i><span>Текст перевода на экране</span></label>
-            <button type="button" id="readVoiceLink" class="tx-row tx-nav"><span class="tx-l">Диктор</span><span class="tx-v" id="readVoiceName">…</span><span class="tx-go" aria-hidden="true"></span></button>
-            <button type="button" id="trListen" class="tx-btn tx-play"><span class="tx-pl" aria-hidden="true"></span><span id="trListenT">Прослушать перевод</span></button>
-            <div id="trNote" class="listen-note"></div>
           </div></div>
           <audio id="trAudio" preload="auto"></audio>
           <select id="translation" class="hidden" aria-hidden="true" tabindex="-1"></select>
@@ -213,11 +217,37 @@
         </div></div></div>
       </section>
 
-      <!-- Тафсир: отдельный шаг в конце. Звучит после аята голосом диктора или своим, текст строками на экране. -->
-      <section class="step" data-step="tafsir" id="tafsirSec">
-        <span class="rail" aria-hidden="true"><i class="tr"></i><i class="fl"></i></span>
-        <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Тафсир</b><span class="sum" id="sumTafsir"></span></span><span id="tafsirState" class="state">выкл</span><span class="chev" aria-hidden="true"></span></div>
-        <div class="acc-b"><div><div class="acc-in">
+    </div>
+
+    <!-- Всегда на виду: что будет сделано и кнопка -->
+    <section class="qfoot">
+      <div id="summary" class="qline"></div>
+      <button id="go" class="primary qgo" type="button">Собрать ролик</button>
+      <div id="progress" class="hidden"><div id="status" class="muted"></div></div>
+      <div id="result" class="hidden">
+        <video id="resVideo" class="hidden" controls playsinline></video>
+        <audio id="resAudio" class="hidden" controls></audio>
+        <button id="download" class="primary" type="button">Скачать на телефон</button>
+        <button id="sendChat" class="secondary" type="button">Прислать в чат с ботом</button>
+        <p class="muted">Файл также пришёл в чат с ботом.</p>
+      </div>
+    </section>
+
+    <section id="adminSec" class="hidden">
+      <button type="button" id="qfCheck" class="secondary">🔑 Проверить ключ Quran.Foundation</button>
+      <div id="qfResult" class="muted"></div>
+      <button type="button" id="qfWords" class="secondary">Проверить чтецов и пословный перевод</button>
+      <div id="qfWordsResult" class="muted" style="white-space:pre-wrap;user-select:text"></div>
+      <!-- Только админ: выбранный «Стиль текста» становится стандартным для новых пользователей (Mi 2026-12-11). -->
+      <button type="button" id="setDefaultLook" class="secondary">Сделать стиль текста стандартным для новых</button>
+      <div id="defaultLookNote" class="muted"></div>
+    </section>
+
+    <!-- Тафсир (решение Mi 2026-12-13): отдельная страница поверх Корана, как редактор стиля. Открывается строкой «Тафсир»
+         в шаге «Аяты и чтец». Звучит после аята голосом диктора или своим, текст строками на экране. -->
+    <section id="tafsirSec" class="tfp" role="dialog" aria-modal="true" aria-labelledby="tfpTitle">
+      <div class="tfp-h"><button type="button" id="tfBack" class="tfp-back" aria-label="Назад к Корану">Назад</button><b id="tfpTitle">Тафсир</b><span></span></div>
+      <div class="tfp-b">
           <label class="q"><span class="qt"><b>Тафсир после аята</b></span><input id="tafsirOn" type="checkbox" class="switch" /></label>
           <div class="reveal" data-for="tafsirOn"><div>
             <label>Чей тафсир <select id="tafsir"></select></label>
@@ -259,35 +289,10 @@
 
             <label class="q sm"><span class="qt"><b>Текст тафсира на экране</b></span><input id="tafsirShow" type="checkbox" class="switch" checked /></label>
           </div></div>
-        </div></div></div>
-      </section>
-    </div>
-
-    <!-- Всегда на виду: что будет сделано и кнопка -->
-    <section class="qfoot">
-      <div id="summary" class="qline"></div>
-      <button id="go" class="primary qgo" type="button">Собрать ролик</button>
-      <div id="progress" class="hidden"><div id="status" class="muted"></div></div>
-      <div id="result" class="hidden">
-        <video id="resVideo" class="hidden" controls playsinline></video>
-        <audio id="resAudio" class="hidden" controls></audio>
-        <button id="download" class="primary" type="button">Скачать на телефон</button>
-        <button id="sendChat" class="secondary" type="button">Прислать в чат с ботом</button>
-        <p class="muted">Файл также пришёл в чат с ботом.</p>
       </div>
-    </section>
-
-    <section id="adminSec" class="hidden">
-      <button type="button" id="qfCheck" class="secondary">🔑 Проверить ключ Quran.Foundation</button>
-      <div id="qfResult" class="muted"></div>
-      <button type="button" id="qfWords" class="secondary">Проверить чтецов и пословный перевод</button>
-      <div id="qfWordsResult" class="muted" style="white-space:pre-wrap;user-select:text"></div>
-      <!-- Только админ: выбранный «Стиль текста» становится стандартным для новых пользователей (Mi 2026-12-11). -->
-      <button type="button" id="setDefaultLook" class="secondary">Сделать стиль текста стандартным для новых</button>
-      <div id="defaultLookNote" class="muted"></div>
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261213s"></script>
+  <script type="module" src="./quran.js?v=20261213t"></script>
 </body>
 </html>
