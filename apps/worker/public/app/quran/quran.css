@@ -56,7 +56,9 @@
 .acc .step + .step { border-top: 1px solid var(--line); }
 /* Раскрытый шаг заметно светлее и теплее сложенных: видно, где сейчас правят (просьба владельца 2026-12-04). */
 /* Заголовок открытого шага такой же, как у сложенных; цветом выделено только раскрывшееся содержимое (просьба владельца 2026-12-11). */
-.acc .step.open .acc-b { background: linear-gradient(180deg, #332C1E 0%, #2A251A 100%); box-shadow: inset 3px 0 0 var(--accent), inset 0 1px 0 rgba(240,215,154,.38), inset 0 -1px 0 rgba(240,215,154,.22); }
+/* Раскрытый шаг как стеклянная панель (просьба Mi 2026-12-13): без золотой полосы слева, края одинаковые; тёплый цвет
+   мягко натекает сверху и тает книзу, тонкий блик по верхнему краю, как у стекла. */
+.acc .step.open .acc-b { background: linear-gradient(180deg, rgba(51,44,30,.35) 0, #332C1E 22px, #2D271B 60%, rgba(42,37,26,.55) calc(100% - 4px), rgba(42,37,26,.2) 100%); box-shadow: inset 0 1px 0 rgba(240,215,154,.16); }
 .acc .step.open + .step { border-top-color: transparent; }
 .acc-h { position: relative; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 11px 14px; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .acc-h:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
