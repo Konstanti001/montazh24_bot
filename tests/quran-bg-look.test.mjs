@@ -72,7 +72,7 @@ test("окошко «Вид кадра»: цвет примерки теми ж�
   const css = readFileSync(new URL("quran.css", dir), "utf8");
   assert.match(studio, /filter id="lsGrade"/);
   assert.match(studio, /ls-side ls-sprev/);
-  assert.match(studio, /if \(Math\.abs\(dx\) > 40 && Math\.abs\(dx\) > Math\.abs\(dy\)\) go\(dx < 0 \? 1 : -1\)/);
+  assert.match(studio, /if \(Math\.abs\(dx\) > 40 && Math\.abs\(dx\) > Math\.abs\(dy\)\) \{.*go\(dx < 0 \? 1 : -1\)/);
   assert.match(js, /looks, index: S\.cfg\.pins\.indexOf\(p\)/);
   assert.match(css, /\.pin \{ flex: 0 0 44cqw;/, "в ленте карточки меньше, чем кадр в окошке");
   // Те же числа, что gradeFilter: Ч/Б 100 % убирает цвет полностью, 5 % почти не трогает; Кино сдвигает тени в синий.
@@ -84,4 +84,14 @@ test("окошко «Вид кадра»: цвет примерки теми ж�
   assert.equal(cin.bs, 0.1); assert.equal(cin.rh, 0.1);
   assert.equal(m.gradeSvg("none", 1), "");
   assert.match(m.gradeSvg("bw", 1), /type="saturate" values="0\.0000"/);
+});
+
+test("окошко как coverflow: внизу четыре слова, нажатие выдвигает плашку шага, повторное убирает (Mi 2026-12-13)", () => {
+  const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
+  const css = readFileSync(new URL("quran.css", dir), "utf8");
+  assert.match(studio, /if \(lift\) return sheet\(i\);/);
+  assert.match(studio, /if \(lift\) \{ step = -1; restart\(\); \}/, "сначала плашки нет, кадр стоит");
+  assert.match(css, /\.ls-pop:not\(\.sheet\) \.ls-body \{ display: none; \}/);
+  assert.match(css, /\.ls-pop \.ls-f \{ display: none; \}/);
+  assert.match(css, /rotateY\(32deg\)/);
 });
