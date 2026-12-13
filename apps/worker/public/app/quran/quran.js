@@ -1112,6 +1112,8 @@ function setOutput(v) {
   $("visualSec").classList.toggle("hidden", v === "mp3");
   // MP3: nothing is on screen, so the step «Текст и аудио» hides (the translation voice is in «Аяты и чтец»).
   $("looksSec").classList.toggle("hidden", v === "mp3");
+  // MP3 has no picture: «Вид» hides too (unused steps hide, Mi 2026-12-13).
+  $("pinSec").classList.toggle("hidden", v === "mp3");
   $("reelOnly").classList.toggle("hidden", v === "mp3");
   $("go").textContent = v === "mp3" ? "Собрать MP3" : "Собрать ролик";
   summary();
@@ -1212,11 +1214,23 @@ function clearRail() {
  */
 const BUILD = {
   ayahs: { run: "Получаю аяты и чтение…", fin: "Аяты и чтение получены" },
+  look: { run: "Накладываю вид…", fin: "Вид готов" },
   text: { run: "Готовлю текст и перевод…", fin: "Текст готов" },
   bg: { run: "Готовлю кадры…", fin: "Кадры готовы" },
   reel: { run: "Собираю ролик…", fin: "Готово" },
 };
-const BUILD_AT = { queued: 0, starting: 0, voicing: 0, transcribing: 0, rendering: 1, uploading: 3, done: 4 };
+/**
+ * Where the rail stands among the visible steps (`n` of them, the last one is «Ролик»), by the job status. Every visible
+ * step has a text in BUILD, so the gold line has no gaps (Mi 2026-12-13: «Вид» stayed empty between filled steps).
+ * Before rendering: the first step. While rendering (text, look and frames are one stage on the server): one step
+ * further at each check, up to «Ролик». Uploading: «Ролик». Done: all filled. The rail never goes back.
+ */
+function buildIndex(status, prev, n) {
+  const last = n - 1;
+  let at = status === "done" ? n : status === "uploading" ? last : status === "rendering" ? Math.max(prev + 1, 1) : 0;
+  at = Math.max(at, prev);
+  return status === "done" ? n : Math.min(at, last);
+}
 function startBuild() {
   S.building = true; S.railDone = false; S.buildAt = -1;
   document.querySelector("main").classList.add("building");
@@ -1226,11 +1240,7 @@ function startBuild() {
 }
 function showBuild(status) {
   const list = steps().filter((st) => !st.classList.contains("hidden") && BUILD[st.dataset.step]);
-  let at = BUILD_AT[status] ?? S.buildAt;
-  // While rendering, text and frames are one stage on the server: walk through them, then stay on «Собираю ролик».
-  if (status === "rendering") at = Math.min(Math.max(S.buildAt + 1, 1), 3);
-  at = Math.min(Math.max(at, S.buildAt), list.length);
-  if (status !== "done") at = Math.min(at, list.length - 1);
+  const at = buildIndex(status, S.buildAt, list.length);
   S.buildAt = at;
   list.forEach((st, i) => {
     const b = BUILD[st.dataset.step];
