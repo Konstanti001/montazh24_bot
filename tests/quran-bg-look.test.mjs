@@ -47,3 +47,11 @@ test("строка «Вид кадра» (кинокамера, без стре�
   assert.match(studio, /e\.target === root\) softClose\(\)/);
   assert.match(studio, /pushBack\(lift \? softClose : close\)/, "кнопка Telegram «Назад» закрывает примерку");
 });
+
+test("в окошке «Вид кадра» переходы играют только на шаге «Переход», движение камеры только на «Камера» (Mi 2026-12-13)", () => {
+  const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
+  assert.match(studio, /if \(step !== 2\) \{ img\.className = ""; img\.style\.transform = "none"; return; \}/);
+  assert.match(studio, /timer = step === 3 \? setTimeout\(next, SHOT_MS\) : null/);
+  assert.match(studio, /if \(step === 3\) timer = setTimeout\(next, 1500\)/);
+  assert.match(studio, /if \(!root\.isConnected \|\| step !== 3\) return;/);
+});

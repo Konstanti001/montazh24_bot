@@ -119,20 +119,24 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   const anim = (layer, el, frames, opts) => { const a = el.animate(frames, { fill: "forwards", ...opts }); anims.push({ layer, a }); return a; };
 
   /** Движение камеры на кадре в слое `li`. */
+  // Жалоба Mi 2026-12-13: на «Цвет» шли переходы. Движение камеры только на шаге «Камера» (по кругу туда-обратно),
+  // смена кадров с переходом только на шаге «Переход»; на остальных шагах кадр стоит.
   const move = (li, i) => {
     const img = imgs[li];
     stopAnims(li);
+    if (step !== 2) { img.className = ""; img.style.transform = "none"; return; }
     const box = frameBox();
     const wide = img.naturalWidth && img.naturalHeight && img.naturalWidth / img.naturalHeight >= (box.width / box.height) * 1.5;
     const m = shotMotion(v.motion, wide, i);
     img.className = m === "panwide" ? "wide" : "";
     const dur = SHOT_MS + 1200;
-    if (m === "zoomin") anim(li, img, [{ transform: "scale(1)" }, { transform: "scale(1.15)" }], { duration: dur, easing: "linear" });
-    else if (m === "zoomout") anim(li, img, [{ transform: "scale(1.15)" }, { transform: "scale(1)" }], { duration: dur, easing: "linear" });
-    else if (m === "pan") anim(li, img, [{ transform: "scale(1.15) translateX(6%)" }, { transform: "scale(1.15) translateX(-6%)" }], { duration: dur, easing: "linear" });
+    const loop = (l, e, f, o) => anim(l, e, f, { ...o, iterations: Infinity, direction: "alternate" });
+    if (m === "zoomin") loop(li, img, [{ transform: "scale(1)" }, { transform: "scale(1.15)" }], { duration: dur, easing: "linear" });
+    else if (m === "zoomout") loop(li, img, [{ transform: "scale(1.15)" }, { transform: "scale(1)" }], { duration: dur, easing: "linear" });
+    else if (m === "pan") loop(li, img, [{ transform: "scale(1.15) translateX(6%)" }, { transform: "scale(1.15) translateX(-6%)" }], { duration: dur, easing: "linear" });
     else if (m === "panwide") {
       const w = box.height * img.naturalWidth / img.naturalHeight;
-      anim(li, img, [{ transform: "translateX(0)" }, { transform: `translateX(${-(w - box.width)}px)` }], { duration: dur, easing: "linear" });
+      loop(li, img, [{ transform: "translateX(0)" }, { transform: `translateX(${-(w - box.width)}px)` }], { duration: dur, easing: "linear" });
     } else img.style.transform = "none";
   };
   const load = (li, i) => new Promise((ok) => {
@@ -148,7 +152,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
     const inc = 1 - cur;
     shot += 1;
     await load(inc, shot);
-    if (!root.isConnected) return;
+    if (!root.isConnected || step !== 3) return;
     const tr = v.transition, ms = TRANSITION_MS[tr] ?? 800;
     const L = layers[inc], O = layers[cur], glow = $(".ls-glow");
     L.style.zIndex = "2"; O.style.zIndex = "1";
@@ -174,7 +178,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
       L.animate([{ opacity: 0, filter: "blur(18px)" }, { opacity: 1, filter: "blur(0)" }], { ...opt, fill: "forwards" });
     } else L.animate([{ opacity: 0 }, { opacity: 1 }], { ...opt, fill: "forwards" });
     cur = inc;
-    timer = setTimeout(next, SHOT_MS);
+    timer = step === 3 ? setTimeout(next, SHOT_MS) : null;
   };
   const restart = async () => {
     clearTimeout(timer);
@@ -184,7 +188,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
     layers[cur].animate([{ opacity: 1 }, { opacity: 1 }], { duration: 1, fill: "forwards" });
     move(cur, shot);
     // На шаге «Переход» смена кадра наступает быстрее, чтобы её было видно сразу.
-    timer = setTimeout(next, step === 3 ? 1500 : SHOT_MS);
+    if (step === 3) timer = setTimeout(next, 1500);
   };
 
   // ---------- шаги ----------
@@ -193,7 +197,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
     root.querySelectorAll(".ls-steps button").forEach((b, k) => { b.classList.toggle("on", k === step); b.classList.toggle("done", k < step); });
     root.querySelectorAll(".ls-body section").forEach((s, k) => { s.hidden = k !== step; });
     $(".ls-next").textContent = step === STEPS.length - 1 ? "Сохранить" : "Далее";
-    if (step === 3 || step === 2) restart();
+    restart();
   };
 
   root.querySelectorAll(".ls-steps button").forEach((b) => { b.onclick = () => { haptic(); showStep(Number(b.dataset.i)); }; });
@@ -209,7 +213,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   $(".ls-vigr").oninput = (e) => { v.vignette = Number(e.target.value); paint(); };
   $(".ls-grainr").onchange = (e) => { v.grain = e.target.checked; paint(); };
   root.querySelectorAll(".ls-motion button").forEach((b) => { b.onclick = () => { haptic(); v.motion = b.dataset.v; paint(); restart(); }; });
-  root.querySelectorAll(".ls-trans button").forEach((b) => { b.onclick = () => { haptic(); v.transition = b.dataset.v; paint(); clearTimeout(timer); timer = setTimeout(next, 400); }; });
+  root.querySelectorAll(".ls-trans button").forEach((b) => { b.onclick = () => { haptic(); v.transition = b.dataset.v; paint(); clearTimeout(timer); if (step === 3) timer = setTimeout(next, 400); }; });
 
   let unback = null;
   // Карточка вида: кадр вылетает из неё и в неё же опускается (как поднимаются аяты на барабане).
@@ -277,7 +281,6 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
 
   paint();
   showStep(0);
-  restart();
   liftUp();
   return { close };
 }
