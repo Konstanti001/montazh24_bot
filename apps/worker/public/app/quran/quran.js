@@ -1,11 +1,11 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle } from "../subsettings.js?v=20261213q";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261213r";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261213q";
+import { openLookStudio } from "./lookstudio.js?v=20261213r";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -136,7 +136,7 @@ async function loadAyahs() {
     const req = { body, p: null };
     req.p = api("/quran/ayahs", { method: "POST", body }).then((r) => {
       // The choice may have changed while the text was on its way: then it is not this choice's text.
-      if (ayahsReq === req && ayahsBody() === body) { S.ayahs = r.ayahs; S.estSec = r.estSec; summary(); }
+      if (ayahsReq === req && ayahsBody() === body) { S.ayahs = r.ayahs; S.estSec = r.estSec; paintPins(); summary(); }
       return r.ayahs;
     }).finally(() => { if (ayahsReq === req) ayahsReq = null; });
     ayahsReq = req;
@@ -184,15 +184,21 @@ function line(cls, text) {
  */
 function numMark(key) {
   const n = String(key).split(":")[1] ?? "";
+  const digits = n.replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)));
   const m = el("span", n.length > 2 ? "anum n3" : "anum");
-  m.append(el("span", "anum-d", n.replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)))));
-  return m;
+  m.append(el("span", "anum-d", digits));
+  // «Знак номера» (Mi 2026-12-13): both signs are drawn, the list shows the chosen one (`.mk-mushaf` on the box).
+  // The mushaf's sign is the digits in its font, which draws its own ornament around them, as in the reel.
+  const box = el("span", "anum-w");
+  box.append(m, el("span", "anum-m", digits));
+  return box;
 }
 let drawnSplit = null;
 function drawAyahs() {
   const ar = $("subsOn").checked, tr = $("trOn").checked;
   const box = $("ayahs");
   box.classList.toggle("no-num", !$("numOn").checked);
+  box.classList.toggle("mk-mushaf", S.numMark !== "ring");
   box.classList.toggle("no-ar", !ar);
   box.classList.toggle("no-tr", !tr);
   const split = $("show").value !== "ayah" ? $("show").value : false;
@@ -838,21 +844,45 @@ const pinOf = (id) => (S.cfg.pins || []).find((p) => p.id === id);
 /** Frame pixels (of 1080) as container units of the small card. */
 const cq = (px) => `${(px / 10.8).toFixed(2)}cqw`;
 const fontCss = (f, size, extra = "") => `font-family:'${f.family}';font-weight:${f.weight};font-size:${cq(size)};${extra}`;
-function pinFrame(p) {
+/**
+ * What the cards show: the first ayah the user chose (Mi 2026-12-13: «текст должен совпадать с тем, что выбрал
+ * пользователь»), its translation, its surah and number, and the chosen reciter; 94:5 until the text has come.
+ */
+function pinSample() {
+  const r0 = S.rows[0], key = `${r0.surah}:${r0.from}`;
+  const a = S.ayahs?.find((x) => x.key === key) ?? S.ayahs?.find((x) => x.key !== "1:1") ?? S.ayahs?.[0];
+  const [sn, an] = (a?.key ?? key).split(":").map(Number);
+  const name = S.cfg.surahs[sn - 1]?.name ?? "";
+  const rec = S.cfg.reciters.find((x) => x.id === $("reciter").value);
+  const digits = (n) => String(n).replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)));
+  return {
+    // The mushaf's font draws two Tanzil signs as dotted circles: the same signs as the reel draws them (shared mushafText).
+    ar: a ? a.ar.replace(/\s*\u06DD[\u0660-\u0669]+$/, "").replace(/\u06DF/g, "\u06E0").replace(/\u06ED/g, "") : PIN_AR, tr: a ? a.tr || "" : PIN_TR, num: digits(a ? an : 5),
+    label: { name: `${name} · ${an}`, pipe: `${sn} | ${an}`, colon: `${sn}:${an}`, bars: `| ${sn}:${an} |`, namepipe: `${name} | ${an}` },
+    rec: { ar: rec?.ar || "مشاري العفاسي", ru: rec?.title || "Мишари Рашид аль-Афаси" },
+  };
+}
+/** A card is small: its words are drawn larger than in the frame so they can be read (Mi 2026-12-13). */
+const PIN_READ = { ar: 1.3, tr: 1.7, label: 1.5, rec: 1.4 };
+function pinFrame(p, smp) {
   const pv = p.pv, page = p.page, d = pv.deco;
   const shot = S.picked.find((x) => x.thumb || x.type === "image");
   const img = shot ? `url('${String(shot.thumb || shot.url).replace(/'/g, "%27")}') center/cover` : PIN_BG[page.bgLook] || PIN_BG.cinema;
   const gray = page.bgLook === "bw" && shot ? "filter:grayscale(1);" : "";
-  const label = page.label ? PIN_LABEL[page.label] : "";
-  const lab = label ? `<div class="pk-pl" style="${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label)}</div>` : "";
+  const label = page.label ? (S.ayahs ? smp.label[page.label] : PIN_LABEL[page.label]) : "";
+  const lab = label ? `<div class="pk-pl" style="${fontCss(pv.label, (pv.label.size || 30) * PIN_READ.label, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label)}</div>` : "";
   const glow = pv.ar.glow ? `text-shadow:0 0 ${cq(10)} ${pv.ar.glow},0 0 ${cq(28)} ${pv.ar.glow};` : `text-shadow:0 ${cq(3)} ${cq(8)} rgba(0,0,0,.5);`;
-  const num = page.num ? ` <span class="pk-pnum">٥</span>` : "";
+  const num = page.num ? ` <span class="pk-pnum">${smp.num}</span>` : "";
+  // A long ayah is drawn smaller, as the reel makes a whole ayah fit (a short one keeps the look's size).
+  const letters = smp.ar.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\s]/g, "").length;
+  const fitAr = Math.max(0.42, Math.min(1, Math.sqrt(26 / Math.max(1, letters))));
+  const fitTr = Math.max(0.6, Math.min(1, Math.sqrt(70 / Math.max(1, smp.tr.length))));
   const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
   const block = [
     pv.label.place === "above" ? lab : "",
-    `<div class="pk-par" style="font-size:${cq(Math.min(pv.ar.size, 118) * 0.95)};color:${pv.ar.color};${glow}">${PIN_AR}${num}</div>`,
+    `<div class="pk-par" style="font-size:${cq(Math.min(pv.ar.size, 118) * PIN_READ.ar * fitAr)};color:${pv.ar.color};${glow}">${esc(smp.ar)}${num}</div>`,
     d.line === "between" ? line(d.width) : "",
-    `<div class="pk-ptr" style="${fontCss(pv.tr, pv.tr.size || 40, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${PIN_TR}</div>`,
+    smp.tr ? `<div class="pk-ptr" style="${fontCss(pv.tr, (pv.tr.size || 40) * PIN_READ.tr * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${esc(smp.tr)}</div>` : "",
     pv.label.place === "below" ? lab : "",
     d.line === "under" ? line(d.width) : "",
   ].join("");
@@ -862,7 +892,7 @@ function pinFrame(p) {
     + (pv.label.place === "top" && lab ? `<div class="pk-pabs" style="top:${pv.label.y * 100}%">${lab}</div>` : "")
     + `<div class="pk-pblock" style="bottom:${(1 - pv.ar.y) * 100}%;${plate}">${block}</div>`
     + (d.line === "fixed" ? `<div class="pk-pabs" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
-    + (page.reciter ? `<div class="pk-pabs pk-prec" style="bottom:${(1 - pv.rec.y) * 100}%;${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? "text-shadow:0 0 1.2cqw rgba(255,255,255,.55);" : ""}">${esc(pv.rec.lang === "ar" ? "مشاري العفاسي" : "Мишари Рашид аль-Афаси")}</div>` : "");
+    + (page.reciter ? `<div class="pk-pabs pk-prec" style="bottom:${(1 - pv.rec.y) * 100}%;${fontCss(pv.rec, pv.rec.size * PIN_READ.rec, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? "text-shadow:0 0 1.2cqw rgba(255,255,255,.55);" : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div>` : "");
 }
 function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 function paintPins() {
@@ -870,8 +900,33 @@ function paintPins() {
   if (!box || !S.cfg?.pins) return;
   const cur = S.pin || "";
   const own = `<button type="button" class="pin${cur ? "" : " on"}" data-id="" role="radio" aria-checked="${!cur}"><span class="pk-pv pk-pown"><span class="pk-pbg" style="background:${PIN_BG.cinema}"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg><small>${esc($("look").selectedOptions[0]?.textContent.replace(/^⭐\s*/, "") || "Стандартный")}</small></span><span class="pk-pn">Свой стиль</span></button>`;
-  box.innerHTML = own + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p)}</span><span class="pk-pn">${esc(p.title)}</span></button>`).join("");
-  for (const b of box.querySelectorAll(".pin")) b.onclick = () => { haptic(); pickPin(b.dataset.id, true); };
+  const smp = pinSample();
+  const keep = box.scrollLeft;
+  box.innerHTML = own + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p, smp)}</span><span class="pk-pn">${esc(p.title)}<span class="pk-edit" role="button" tabindex="0" aria-label="Изменить вид в редакторе"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></span></span></button>`).join("");
+  box.scrollLeft = keep;
+  // A tap on a card (the one peeking from the edge too) picks it and brings it to the first place; the next one rides in.
+  for (const b of box.querySelectorAll(".pin")) b.onclick = (e) => {
+    haptic();
+    // The pencil (Mi 2026-12-13): this look opens in the style editor, where Play shows the ayahs; what is changed
+    // there becomes the user's own look, the frame, darkness, label and reciter of the card stay on the page.
+    if (e.target.closest(".pk-edit")) { editPin(b.dataset.id); return; }
+    pickPin(b.dataset.id, true); pinToFront(b.dataset.id, true);
+  };
+}
+/** The card of `id` slides to the start of the strip (where the snapping puts the first card). */
+function pinToFront(id, smooth) {
+  const box = $("pins"), b = box?.querySelector(`.pin[data-id="${CSS.escape(id || "")}"]`);
+  if (!b) return;
+  const left = b.offsetLeft - box.firstElementChild.offsetLeft;
+  box.scrollTo({ left, behavior: smooth && !reduceMotion() ? "smooth" : "auto" });
+}
+function editPin(id) {
+  const p = pinOf(id);
+  if (!p?.style) return;
+  pickPin(id, true);
+  useStyle(p.style);
+  $("look").value = "";
+  $("subLink").click();
 }
 /** A ready look sets the frame's look, how dark it is, the label, the reciter's name and the number with it. */
 function pickPin(id, fromUser) {
@@ -895,6 +950,7 @@ function pickPin(id, fromUser) {
 function showNumMark(flip) {
   const b = $("numMark"), t = b.querySelector("span"), v = S.numMark === "ring" ? "ring" : "mushaf";
   window.__ayahNumMark = v;
+  $("ayahs").classList.toggle("mk-mushaf", v === "mushaf");
   $("numMarkRow").classList.toggle("hidden", !$("numOn").checked);
   const set = () => { t.textContent = v === "ring" ? "кольцо" : "мусхаф"; b.dataset.v = v; };
   if (!flip || reduceMotion() || !b.animate) return set();
@@ -1175,8 +1231,8 @@ function afterEditor() {
   S.cfg.looks = looks;
   fillSelect("look", lookItems(looks), currentMyStyle() || "");
   S.fromStudio = true;
-  // The editor makes the user's own look: a ready one picked before gives way to it.
-  if (S.pin) pickPin("", true);
+  // The editor makes the user's own look: a ready one picked before gives way to it, its frame settings stay.
+  if (S.pin) { S.pin = ""; paintPins(); savePrefsSoon(); }
   summary();
 }
 function fillLooks() {
@@ -1311,12 +1367,12 @@ async function go() {
         themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
         transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
         slowmo: $("slowmo").value || "blend", fit: $("fit").value || "ayah",
-        ...bgLookParts(), dim: S.pin ? S.dim || 0 : 0,
+        ...bgLookParts(), dim: S.dim || 0,
       },
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.pin ? `pin:${S.pin}` : S.fromStudio ? undefined : $("look").value || undefined,
       subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked, labelFmt: S.labelFmt || "name",
-        reciterName: !!S.pin && !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
+        reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The project is now numbered and saved in «Мои проекты»; building again here adds a version to it.
@@ -1449,7 +1505,13 @@ async function init() {
   initTafsir();
   // The narrator line shows the voice at once (not «…»), whatever is switched on.
   loadNarrator().catch(() => {});
-  $("reciter").onchange = () => { stopReciter(); hlRow(); paintReciters(); summary(); };
+  $("reciter").onchange = () => { stopReciter(); hlRow(); paintReciters(); paintPins(); summary(); };
+  // «Вид» opened: the chosen ayah's text for the cards, and the picked card in the first place.
+  $("pinSec").querySelector(".acc-h").addEventListener("click", () => {
+    if (!$("pinSec").classList.contains("open")) return;
+    loadAyahs().catch(() => {});
+    requestAnimationFrame(() => pinToFront(S.pin || "", false));
+  });
   $("reciterField").onclick = () => openReciters({ list: S.cfg.reciters, value: $("reciter").value, onPick: (id) => { $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); } });
   hlRow();
   $("trListen").onclick = listenTranslation;
