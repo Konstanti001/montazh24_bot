@@ -350,8 +350,34 @@ export const ReciterStyleSchema = z.object({
   positionY: z.number().min(0.05).max(0.97).default(0.9),
   /** Soft light around the letters (as the main line's glow). */
   glow: z.number().min(0).max(12).default(0),
+  /** The name in Arabic script (vyaz) or in Russian. */
+  lang: z.enum(["ar", "ru"]).default("ar"),
+  uppercase: z.boolean().default(false),
+  spacing: z.number().min(0).max(30).default(0),
 });
 export type ReciterStyle = z.infer<typeof ReciterStyleSchema>;
+
+/**
+ * Decoration of a Quran reel's frame (Mi 2026-12-13, own looks «Ромб и линия», «Золотая полоса», «Кинотитры»,
+ * «Стеклянная карточка»): a thin line (with a small diamond) between the ayah and the translation, under the text
+ * or at its own height; black cinema bars at the top and bottom; a see-through card behind the text.
+ */
+export const DECO_LINES = ["none", "between", "under", "fixed"] as const;
+export const DecoStyleSchema = z.object({
+  line: z.enum(DECO_LINES).default("none"),
+  diamond: z.boolean().default(false),
+  color: hexColor.default("#E8C36A"),
+  /** The line's length, part of the frame width. */
+  width: z.number().min(0.1).max(1).default(0.6),
+  /** With line "fixed": its height in the frame, 0 = top. */
+  positionY: z.number().min(0.05).max(0.97).default(0.85),
+  /** Black bars at the top and bottom, part of the frame height each. */
+  bars: z.number().min(0).max(0.2).default(0),
+  /** The card behind the text: how opaque, %; 0 = no card. */
+  plate: z.number().int().min(0).max(80).default(0),
+  plateColor: hexColor.default("#FFFFFF"),
+});
+export type DecoStyle = z.infer<typeof DecoStyleSchema>;
 
 /** The title as it is drawn: its own values, or those of the layer it follows (`from`: the main line's look). */
 export function titleLook(t: TitleStyle, from: { font: string; sizePx: number; color: string; outlineColor: string; outlinePx: number; uppercase: boolean; fx: TextFx }): { font: string; sizePx: number; color: string; outlineColor: string; outlinePx: number; uppercase: boolean; fx: TextFx } {
@@ -402,6 +428,7 @@ export const TextStyleSchema = z.object({
   title: TitleStyleSchema.default(TitleStyleSchema.parse({})),
   label: LabelStyleSchema.default(LabelStyleSchema.parse({})),
   reciter: ReciterStyleSchema.default(ReciterStyleSchema.parse({})),
+  deco: DecoStyleSchema.default(DecoStyleSchema.parse({})),
 });
 export type TextStyle = z.infer<typeof TextStyleSchema>;
 export const TEXT_STYLE_KEYS = Object.keys(TextStyleSchema.shape) as (keyof TextStyle)[];

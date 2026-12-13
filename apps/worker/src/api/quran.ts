@@ -18,7 +18,7 @@ import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
-import { ayahFirstStyle, ayahIsMain, LABEL_FORMATS, parseTextStyle, pinLook, type LabelFormat } from "@montazher/shared";
+import { ayahFirstStyle, ayahIsMain, fontInfo, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -151,6 +151,8 @@ quran.get("/config", async (c) => {
     slowmos: Object.entries(SLOW_MOTIONS).map(([id, title]) => ({ id, title })),
     fits: Object.entries(SHOT_FITS).map(([id, title]) => ({ id, title })),
     looks: looks.map((l) => ({ id: l.id, name: l.name })),
+    // The ready looks of the «Вид» feed (Mi 2026-12-13), with what the page needs to draw their small cards.
+    pins: QURAN_PIN_LOOKS.map((l) => ({ id: l.id, title: l.title, note: l.note, page: l.page, pv: pinPreview(l.style) })),
     maxAyahs: MAX_QURAN_AYAHS,
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
@@ -581,7 +583,7 @@ quran.post("/render", async (c) => {
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown;
       grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; dim?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
-    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; hl?: boolean; learn?: boolean; positionY?: number };
+    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number };
     read?: unknown; trWhen?: unknown; narrator?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
   }>().catch(() => ({} as never));
@@ -664,6 +666,8 @@ quran.post("/render", async (c) => {
     const trLine = trOn || (read !== "ar" && spec.quran!.trText);
     brandbook = patchBrandbook(brandbook, { subtitles: { enabled: ayahOn || trLine, mainOn: ayahOn, translation: { on: trLine } } });
   }
+  // The ayah number's sign chosen on the page: the mushaf's ornament (default) or our ring.
+  brandbook = patchBrandbook(brandbook, { subtitles: { numMark: body.subtitles?.numMark === "ring" ? "ring" : "mushaf" } });
   // Without the ayah on screen the tafsir text still shows when asked: the first line is off, the second on.
   if (tafsir?.showText && output === "reel" && !brandbook.subtitles.enabled) {
     brandbook = patchBrandbook(brandbook, { subtitles: { enabled: true, mainOn: false, translation: { on: true } } });
@@ -698,6 +702,18 @@ quran.post("/render", async (c) => {
   try { c.executionCtx.waitUntil(kept); } catch { await kept; }
   return c.json({ jobId, projectId, no: projectNo(num, "quran"), estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
 });
+
+/** A ready look as its card on the page draws it: fonts as CSS families, colours, the label, the name and the decoration. */
+function pinPreview(st: TextStyle) {
+  const fam = (id: string) => { const f = fontInfo(id); return { family: f.family, weight: f.weight }; };
+  return {
+    ar: { color: st.color, glow: st.fx.glow ? st.outlineColor : "", size: st.sizePx, y: st.positionY },
+    tr: { ...fam(st.translation.font === "auto" ? st.font : st.translation.font), color: st.translation.color, upper: !!st.translation.uppercase, size: st.translation.sizePx },
+    label: { ...fam(st.label.font === "auto" ? st.font : st.label.font), color: st.label.color || st.color, upper: !!st.label.uppercase, spacing: st.label.spacing, place: st.label.place, y: st.label.positionY, size: st.label.sizePx },
+    rec: { ...fam(st.reciter.font), color: st.reciter.color || st.color, lang: st.reciter.lang, upper: st.reciter.uppercase, y: st.reciter.positionY, size: st.reciter.sizePx },
+    deco: st.deco,
+  };
+}
 
 /** «2:255» or «2:1–5» or «2:1–5 +1» for several fragments. */
 export function quranTitle(ayahs: QuranAyah[]): string {

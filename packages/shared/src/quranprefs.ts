@@ -77,6 +77,8 @@ export const QuranPrefsSchema = z.object({
   dim: opt(z.number().int().min(0).max(80)),
   /** Which ready-made look «как на образце» was picked last ("" = none). */
   pin: opt(z.string().max(20)),
+  /** The ayah number's sign: the mushaf's ornament or our ring. */
+  numMark: opt(z.enum(["mushaf", "ring"])),
 });
 export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;
 

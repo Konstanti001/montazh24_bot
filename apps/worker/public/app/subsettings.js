@@ -205,6 +205,16 @@ export function wordHtml(w, l, style, scale, extra = "") {
   const mark = AYAH_MARK.exec(w);
   // A mushaf font that frames the digits itself (KFGQPC Uthmanic HAFS): the number in its own ornament, as the reel draws it.
   if (mark && fontOf(l.font).ownMark) return esc(mark[1]);
+  // The mushaf's sign in any other ayah font (the Quran page's «Знак номера», by default, Mi 2026-12-13): the digits in
+  // its font, round and level like the reel draws them (ass.ts MUSHAF_FONT, 0.9 of the line's size).
+  if (mark && globalThis.__ayahNumMark !== "ring" && S.cat?.fonts.some((f) => f.ownMark)) {
+    const mf = S.cat.fonts.find((f) => f.ownMark);
+    const fx = l.fx || {}, sx = (fx.scaleX ?? 100) / 100 || 1, sy = (fx.scaleY ?? 100) / 100 || 1;
+    const keep = sx !== 1 || sy !== 1 || fx.skewY || fx.slant
+      ? `display:inline-block;transform:scale(${(1 / sx).toFixed(4)},${(1 / sy).toFixed(4)})${fx.skewY ? ` skewY(${-fx.skewY}deg)` : ""}${fx.slant ? ` skewX(${fx.slant}deg)` : ""} scale(${sy});` : "";
+    const k = (mf.k * mf.css) / ((fontOf(l.font).k || 1) * (fontOf(l.font).css || 1));
+    return `<span style="font-family:'${mf.family}';font-weight:400;font-size:${(0.9 * k).toFixed(3)}em;${keep}">${esc(mark[1].slice(1))}</span>`;
+  }
   if (mark) {
     // The same sign as in «Текст аятов» and the reel: the Noto Naskh «۝» outline as a picture (`.anum`, fontstudio.css)
     // with the digits in Noto Naskh Arabic Bold in its middle. The layer's own font (Amiri Quran) has another ornament and
@@ -288,7 +298,7 @@ export function paint(mainEl, trEl, s, scale, text, trText, mainLang, trLang, ac
  */
 export async function openSubSettings(opts = {}) {
   await S.ready;
-  const m = await import("./fontstudio.js?v=20261212l");
+  const m = await import("./fontstudio.js?v=20261213p");
   return m.openFontStudio(opts);
 }
 

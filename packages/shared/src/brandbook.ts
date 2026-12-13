@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MotionSettingsSchema } from "./motion.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
-import { AnimTimes, LabelStyleSchema, LineBox, FONT_IDS, FontIdSchema, NEUTRAL_FX, ReciterStyleSchema, TEXT_ANIMS, TextFxSchema, TitleStyleSchema, TranslationStyleSchema } from "./fonts.ts";
+import { AnimTimes, LabelStyleSchema, LineBox, FONT_IDS, FontIdSchema, NEUTRAL_FX, ReciterStyleSchema, DecoStyleSchema, TEXT_ANIMS, TextFxSchema, TitleStyleSchema, TranslationStyleSchema } from "./fonts.ts";
 
 /**
  * Brandbook = the editing style of a video, as strict JSON.
@@ -80,6 +80,10 @@ export const SubtitlesSchema = z.object({
   label: LabelStyleSchema.default(LabelStyleSchema.parse({})),
   /** The reciter's name over a Quran reel. */
   reciter: ReciterStyleSchema.default(ReciterStyleSchema.parse({})),
+  /** Lines, cinema bars and a card behind the text (Quran looks). */
+  deco: DecoStyleSchema.default(DecoStyleSchema.parse({})),
+  /** The ayah number's sign: the mushaf's own ornament (KFGQPC HAFS, Mi 2026-12-13 default) or our round ring. */
+  numMark: z.enum(["mushaf", "ring"]).default("mushaf"),
   /** Which layer's look the title and the small label take (a Quran reel whose first line took the Arabic look: "translation"). */
   headLook: z.enum(["main", "translation"]).default("main"),
 });

@@ -24,12 +24,13 @@ export interface QuranPinLook {
   };
 }
 
-type Over = Omit<Partial<TextStyle>, "fx" | "translation" | "title" | "label" | "reciter"> & {
+type Over = Omit<Partial<TextStyle>, "fx" | "translation" | "title" | "label" | "reciter" | "deco"> & {
   fx?: Partial<TextStyle["fx"]>;
   translation?: Omit<Partial<TextStyle["translation"]>, "fx"> & { fx?: Partial<TextStyle["fx"]> };
   title?: Omit<Partial<TextStyle["title"]>, "fx"> & { fx?: Partial<TextStyle["fx"]> };
   label?: Partial<TextStyle["label"]>;
   reciter?: Partial<TextStyle["reciter"]>;
+  deco?: Partial<TextStyle["deco"]>;
 };
 
 /** The standard Quran look with these changes: the ayah upright and round (not «Высокий»), the layers as given. */
@@ -42,74 +43,93 @@ function on(o: Over): TextStyle {
     title: { ...f.title, ...o.title, fx: { ...NEUTRAL_FX, ...f.title.fx, ...o.title?.fx } },
     label: { ...f.label, ...o.label },
     reciter: { ...f.reciter, ...o.reciter },
+    deco: { ...f.deco, ...o.deco },
   });
 }
 
 const soft = { shadowX: 0, shadowY: 2, shadowBlur: 4 };
 
+/** The ayah in the mushaf of Medina's own letters (KFGQPC HAFS), as on the try-on page Mi chose from. */
+const MUSHAF = { font: "KFGQPC Uthmanic Script HAFS", arabicFont: "KFGQPC Uthmanic Script HAFS" } as const;
+const GOLD = "#E8C36A";
+/** The translation right under the ayah: the block keeps together, and a line between them has its place. */
+const under = { place: "below" as const };
+
+/**
+ * The looks of the feed, chosen by Mi on the try-on page (2026-12-13): «Тёмная ночь», «Ночная тетрадь», «Кинотитры»,
+ * «Ромб и линия», «Воздух», «Стеклянная карточка», «Золотая полоса» (the gold frame without the frame: the line at the
+ * bottom stays). positionY is the bottom of the ayah and translation block.
+ */
 export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   {
-    id: "night", title: "Ночь и свет", note: "Белый аят светится на тёмном, имя чтеца вязью внизу",
+    id: "night", title: "Тёмная ночь", note: "Белый аят светится на тёмном, имя чтеца вязью внизу",
     style: on({
-      sizePx: 100, color: "#FFFFFF", outlineColor: "#FFFFFF", outlinePx: 0, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
-      translation: { font: "Tenor Sans", sizePx: 40, color: "#E6E6E6", outlinePx: 0, fx: soft },
-      reciter: { font: "Aref Ruqaa Bold", sizePx: 50, positionY: 0.86, glow: 3 },
+      ...MUSHAF, sizePx: 118, color: "#FFFFFF", outlineColor: "#6F8FC0", outlinePx: 0, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
+      translation: { font: "Tenor Sans", sizePx: 48, color: "#E6E6E6", outlinePx: 0, fx: soft },
+      reciter: { font: "Aref Ruqaa Bold", sizePx: 62, positionY: 0.86, glow: 1 },
     }),
     page: { bgLook: "night", dim: 65, label: "", reciter: true, num: true },
   },
   {
-    id: "bw", title: "Кино Ч/Б", note: "Чёрно-белый кадр, перевод заглавными, буквы Л и Д домиком",
+    id: "notebook", title: "Ночная тетрадь", note: "Золотой аят мягко светится, имя чтеца вязью внизу",
     style: on({
-      sizePx: 92, color: "#F4F4F4", outlinePx: 0, fx: soft,
-      translation: { font: "Comfortaa Bold", sizePx: 44, color: "#EEEEEE", outlinePx: 0, uppercase: true, fx: { ...soft, spacing: 1 } },
+      ...MUSHAF, sizePx: 120, color: "#F6DC97", activeWordColor: "#F6DC97", outlineColor: "#A87A22", outlinePx: 0, positionY: 0.66, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
+      translation: { ...under, font: "Tenor Sans", sizePx: 48, color: "#E8E2D2", outlinePx: 0, fx: soft },
+      label: { place: "top", positionY: 0.2, font: "Tenor Sans", sizePx: 38, color: GOLD, spacing: 10 },
+      reciter: { font: "Aref Ruqaa Bold", sizePx: 62, color: "#FFFFFF", positionY: 0.86, glow: 1 },
     }),
-    page: { bgLook: "bw", dim: 35, label: "", reciter: false, num: true },
+    page: { bgLook: "night", dim: 55, label: "pipe", reciter: true, num: true },
   },
   {
-    id: "quiet", title: "Тихие буквы", note: "Тонкие заглавные Forum, над аятом «52 | 6»",
+    id: "letterbox", title: "Кинотитры", note: "Чёрные полосы как в кино: название суры сверху, чтец снизу",
     style: on({
-      sizePx: 84, color: "#EDEDED", outlinePx: 0, fx: soft,
-      translation: { font: "Forum", sizePx: 54, color: "#ECECEC", outlinePx: 0, uppercase: true, fx: { ...soft, spacing: 1 } },
-      label: { place: "above", font: "Cormorant Garamond SemiBold", sizePx: 40, color: "#CFCFCF" },
+      ...MUSHAF, sizePx: 112, color: "#FFFFFF", outlinePx: 0, positionY: 0.7, fx: soft,
+      translation: { ...under, font: "Forum", sizePx: 54, color: "#F0F0F0", outlinePx: 0, uppercase: true, fx: { ...soft, spacing: 1 } },
+      label: { place: "top", positionY: 0.07, font: "Forum", sizePx: 42, color: "#D9D9D9", uppercase: true, spacing: 12 },
+      reciter: { font: "Forum", sizePx: 40, color: "#EEEEEE", positionY: 0.95, lang: "ru", uppercase: true, spacing: 4 },
+      deco: { bars: 0.12 },
     }),
-    page: { bgLook: "night", dim: 45, label: "pipe", reciter: false, num: false },
+    page: { bgLook: "cinema", dim: 25, label: "name", reciter: true, num: true },
   },
   {
-    id: "sky", title: "Светлое небо", note: "Тёмный текст на светлом кадре, книжные засечки, «20:46» внизу",
+    id: "diamond", title: "Ромб и линия", note: "Тонкая золотая линия с ромбом между аятом и переводом",
     style: on({
-      sizePx: 88, color: "#161616", activeWordColor: "#161616", outlineColor: "#FFFFFF", outlinePx: 0, shadow: false, fx: { shadowY: 0, shadowBlur: 0 },
-      translation: { font: "Cormorant Garamond SemiBold", sizePx: 56, color: "#1A1A1A", outlineColor: "#FFFFFF", outlinePx: 0, fx: { shadowY: 0, shadowBlur: 0 } },
-      title: { color: "#1A1A1A", fx: { shadowY: 0, shadowBlur: 0 } },
-      label: { place: "below", font: "Cormorant Garamond SemiBold", sizePx: 52, color: "#1A1A1A" },
+      ...MUSHAF, sizePx: 116, color: "#FFFFFF", outlinePx: 0, positionY: 0.72, fx: soft,
+      translation: { ...under, font: "Manrope Bold", sizePx: 48, color: "#FFFFFF", outlinePx: 0, fx: soft },
+      label: { place: "below", font: "Manrope Bold", sizePx: 34, color: GOLD, spacing: 8 },
+      deco: { line: "between", diamond: true, color: GOLD, width: 0.62 },
     }),
-    page: { bgLook: "clean", dim: 0, label: "colon", reciter: false, num: true },
+    page: { bgLook: "cinema", dim: 35, label: "colon", reciter: false, num: true },
   },
   {
-    id: "poster", title: "Плакат", note: "Чёткие заглавные, подпись «| 19:95 |» под переводом",
+    id: "air", title: "Воздух", note: "Только крупный аят и маленькая подпись, много пустоты",
     style: on({
-      sizePx: 92, color: "#FFFFFF", outlinePx: 0, fx: soft,
-      translation: { font: "Manrope Bold", sizePx: 44, color: "#FFFFFF", outlinePx: 0, uppercase: true, fx: soft },
-      label: { place: "below", font: "Manrope Bold", sizePx: 34, color: "#FFFFFF" },
+      ...MUSHAF, sizePx: 140, color: "#FFFFFF", outlinePx: 0, positionY: 0.66, fx: { shadowY: 3, shadowBlur: 6 },
+      translation: { ...under, font: "Manrope Bold", sizePx: 40, color: "#D9D9D9", outlinePx: 0, fx: soft },
+      label: { place: "top", positionY: 0.84, font: "Manrope Bold", sizePx: 36, color: "#B0B0B0", spacing: 10 },
     }),
-    page: { bgLook: "cinema", dim: 30, label: "bars", reciter: false, num: true },
+    page: { bgLook: "clean", dim: 30, label: "pipe", reciter: false, num: false },
   },
   {
-    id: "journal", title: "Журнал", note: "Сверху «АЛЬ-БАКАРА | 67» разрядкой, жирный перевод",
+    id: "glass", title: "Стеклянная карточка", note: "Аят и перевод на дымчатом стекле со светлой кромкой",
     style: on({
-      sizePx: 88, color: "#1F2D3D", activeWordColor: "#1F2D3D", outlinePx: 0, shadow: false, fx: { shadowY: 0, shadowBlur: 0 },
-      translation: { font: "Montserrat Black", sizePx: 52, color: "#1F2D3D", outlinePx: 0, uppercase: true, fx: { shadowY: 0, shadowBlur: 0, spacing: 2 } },
-      title: { on: false },
-      label: { place: "top", positionY: 0.13, font: "Montserrat ExtraBold", sizePx: 34, color: "#1F2D3D", uppercase: true, spacing: 14 },
+      ...MUSHAF, sizePx: 112, color: "#FFFFFF", outlinePx: 0, positionY: 0.68, fx: soft,
+      translation: { ...under, font: "Manrope Bold", sizePx: 46, color: "#FFFFFF", outlinePx: 0, fx: soft },
+      label: { place: "top", positionY: 0.17, font: "Manrope Bold", sizePx: 36, color: "#FFFFFF", spacing: 4 },
+      deco: { line: "between", color: "#FFFFFF", width: 0.3, plate: 42, plateColor: "#0E1520" },
     }),
-    page: { bgLook: "clean", dim: 0, label: "namepipe", reciter: false, num: true },
+    page: { bgLook: "cinema", dim: 15, label: "name", reciter: false, num: true },
   },
   {
-    id: "sunset", title: "Мягкий закат", note: "Крупный аят, мягкие тени, тёплый кадр",
+    id: "band", title: "Золотая полоса", note: "Название суры сверху, золотая линия и имя чтеца внизу",
     style: on({
-      sizePx: 116, color: "#F6F6F6", outlinePx: 0, fx: { shadowY: 3, shadowBlur: 6 },
-      translation: { font: "Comfortaa Bold", sizePx: 46, color: "#EEEEEE", outlinePx: 0, uppercase: true, fx: { shadowY: 3, shadowBlur: 5, spacing: 3 } },
+      ...MUSHAF, sizePx: 112, color: "#FFFFFF", outlinePx: 0, positionY: 0.82, fx: soft,
+      translation: { ...under, font: "Cormorant Garamond SemiBold", sizePx: 58, color: "#F3EFE6", outlinePx: 0, fx: soft },
+      label: { place: "top", positionY: 0.06, font: "Manrope Bold", sizePx: 34, color: GOLD, uppercase: true, spacing: 10 },
+      reciter: { font: "Manrope Bold", sizePx: 36, color: "#EEEEEE", positionY: 0.925, lang: "ru" },
+      deco: { line: "fixed", positionY: 0.865, color: GOLD, width: 0.84 },
     }),
-    page: { bgLook: "warm", dim: 30, label: "", reciter: false, num: false },
+    page: { bgLook: "cinema", dim: 30, label: "name", reciter: true, num: true },
   },
 ];
 

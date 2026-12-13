@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
-  QURAN_RECITERS_AR, QURAN_TAFSIRS, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
+  QURAN_RECITERS, QURAN_RECITERS_AR, QURAN_TAFSIRS, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText,
 } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
@@ -710,7 +710,11 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       const heading = spec.quran.heading.trim();
       if (heading) (labels ??= []).push({ text: heading, start: 0, end: voice.duration + TAIL_SEC, big: true });
       // The reciter's name in Arabic, over the whole reel (Mi's Pinterest samples 2026-12-13).
-      if (spec.quran.reciterName) (labels ??= []).push({ text: QURAN_RECITERS_AR[spec.quran.reciter], start: 0, end: voice.duration + TAIL_SEC, kind: "reciter" });
+      // In Russian when the look writes it so («Кинотитры», «Золотая полоса»).
+      if (spec.quran.reciterName) {
+        const name = b.subtitles.reciter.lang === "ru" ? QURAN_RECITERS[spec.quran.reciter] : QURAN_RECITERS_AR[spec.quran.reciter];
+        (labels ??= []).push({ text: name, start: 0, end: voice.duration + TAIL_SEC, kind: "reciter" });
+      }
       const to = tr || (spec.quran.tafsir ? QURAN_TAFSIRS[spec.quran.tafsir.slug].lang : "");
       if (to && phrases.length) translation = { to, phrases };
     } else {

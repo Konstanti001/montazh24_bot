@@ -69,6 +69,8 @@ interface Layer {
   outlinePx: number;
   shadow: boolean;
   fx: TextFx;
+  /** How the ayah number «۝N» is drawn (only the ayah line has one): the mushaf's ornament or our ring. */
+  numMark?: "mushaf" | "ring";
 }
 
 /**
@@ -212,6 +214,8 @@ const NUMBER_FONT = "Firdaws Ayah Number Bold", NUMBER_METRICS = "Noto Naskh Ara
  * no shadow. The same colours in the editor (subsettings.js AYAH_MARK_PAPER / AYAH_MARK_INK).
  */
 const AYAH_MARK_PAPER = "#F1E4C3", AYAH_MARK_INK = "#2A1F14";
+/** The mushaf of Medina's font: digits typed after an ayah come out inside its own ornament (Mi 2026-12-13 default). */
+const MUSHAF_FONT = "KFGQPC Uthmanic Script HAFS";
 /** Tags of the ayah number sign's own look; also in the glow copy, so the sign never glows. */
 function markLook(fs: number, even: number): string {
   // The dark edge: 2.2% of the sign's size outside the paper (the editor's SVG stroke 52 of 1327 units, half outside).
@@ -249,6 +253,8 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     const nfs = fontSize(NUMBER_METRICS, l.sizePx * 0.85);
     // A mushaf font that frames the digits itself (KFGQPC Uthmanic HAFS) draws the number in its own ornament, in the line's look.
     if (num && own.ownMark) runs.push({ open: "", text: num[1]!.slice(1), solo: false });
+    // The mushaf's sign in any other ayah font: the digits alone in its font, in the line's colours, round as above.
+    else if (num && l.numMark === "mushaf") runs.push({ open: `\\fn${MUSHAF_FONT}\\fs${fontSize(MUSHAF_FONT, l.sizePx * 0.9)}\\fsp0\\fscx${even}\\fscy${even}\\fax0`, text: num[1]!.slice(1), solo: true });
     else if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${nfs}\\fsp0\\fscx${even}\\fscy${even}\\fax0${markLook(nfs, even)}`, text: num[1]!, solo: true });
   });
   return runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" ");
@@ -264,7 +270,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   // Across the frame: the text is centred between the side margins, so uneven margins move its middle.
   const { cx, ml, mr } = lineBox(s.positionX, s.lineW, W);
   const active = assColor(s.activeWordColor);
-  let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: shearFx(cameraFx(s.fx)) };
+  let main: Layer = { font: s.font, sizePx: s.sizePx, color: s.color, outlineColor: s.outlineColor, outlinePx: s.outlinePx, shadow: s.shadow, fx: shearFx(cameraFx(s.fx)), numMark: s.numMark };
   const t = s.translation;
   const toAr = translation?.to === "ar";
   let tr: Layer = {
@@ -296,7 +302,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const labelUpper = ls.uppercase ?? false;
   // The reciter's name: its own small layer, in the main line's outline colour for its glow.
   const rs = s.reciter;
-  const reciter: Layer = { font: rs.font, sizePx: rs.sizePx, color: rs.color || s.color, outlineColor: rs.glow ? rs.color || s.color : s.outlineColor, outlinePx: rs.glow ? 0 : Math.min(2, s.outlinePx), shadow: false, fx: { ...NEUTRAL_FX, glow: rs.glow * 0.5 } };
+  const reciter: Layer = { font: rs.font, sizePx: rs.sizePx, color: rs.color || s.color, outlineColor: rs.glow ? rs.color || s.color : s.outlineColor, outlinePx: rs.glow ? 0 : Math.min(2, s.outlinePx), shadow: false, fx: { ...NEUTRAL_FX, glow: rs.glow * 0.5, spacing: rs.spacing } };
   // Where the translation goes: under the main line (the main line moves up to make room), over it,
   // or at a place of its own in the frame.
   let place = t.place;
@@ -356,16 +362,25 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
 
   /** Where the label of [start, end) goes: ASS alignment, MarginV and the middle of its line (for its \\org). */
   const timedGroups = groupWords(words, s.wordsOnScreen);
+  /** The ayah's and the translation's boxes (top and bottom, px) while [start, end) is on screen; null = not shown. */
+  const blockAt = (start: number, end: number, loose = false): { main: [number, number] | null; tr: [number, number] | null } => {
+    const during = (a: number, b: number) => a < end && b > start;
+    const mg = timedGroups.filter((g) => during(g[0]!.start, g.at(-1)!.end));
+    const tl = translation ? translation.lines.filter((x) => during(x.start, x.end)) : [];
+    const mainL = Math.max(1, ...mg.map((g) => linesOf(g.map((w) => w.w).join(" "), main)));
+    const trL = Math.max(1, ...tl.map((x) => linesOf(x.text, tr, trAvail())));
+    const mainBottom = H - subMarginV, trBottom = H - trMarginV;
+    return {
+      main: mainOn && (loose || mg.length) ? [mainBottom - main.sizePx * mainLead * Math.min(mainL, mainLines), mainBottom] : null,
+      tr: translation && (loose || tl.length) ? [trBottom - tr.sizePx * 1.5 * Math.min(trL, trLines), trBottom] : null,
+    };
+  };
   const labelAt = (start: number, end: number): { an: number; mv: number; y: number } => {
     const gap = Math.round(label.sizePx * 0.7);
     if (ls.place === "top") return { an: 8, mv: Math.round(ls.positionY * H), y: ls.positionY * H + label.sizePx * 0.5 };
-    const during = (a: number, b: number) => a < end && b > start;
-    const mainL = Math.max(1, ...timedGroups.filter((g) => during(g[0]!.start, g.at(-1)!.end)).map((g) => linesOf(g.map((w) => w.w).join(" "), main)));
-    const trL = translation ? Math.max(1, ...translation.lines.filter((x) => during(x.start, x.end)).map((x) => linesOf(x.text, tr, trAvail()))) : 0;
-    const mainBottom = H - subMarginV, trBottom = H - trMarginV;
-    const tops: number[] = [], bottoms: number[] = [];
-    if (mainOn) { tops.push(mainBottom - main.sizePx * mainLead * Math.min(mainL, mainLines)); bottoms.push(mainBottom); }
-    if (translation && trL) { tops.push(trBottom - tr.sizePx * 1.5 * Math.min(trL, trLines)); bottoms.push(trBottom); }
+    const bk = blockAt(start, end, true);
+    const boxes = [bk.main, bk.tr].filter((x): x is [number, number] => !!x);
+    const tops = boxes.map((x) => x[0]), bottoms = boxes.map((x) => x[1]);
     if (!tops.length) return { an: 8, mv: Math.round(ls.positionY * H), y: ls.positionY * H + label.sizePx * 0.5 };
     if (ls.place === "above") {
       const bottom = Math.max(label.sizePx * 1.3, Math.min(...tops) - gap * 0.4);
@@ -374,6 +389,81 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const top = Math.min(H - label.sizePx * 1.5, Math.max(...bottoms) + gap);
     return { an: 8, mv: Math.round(top), y: top + label.sizePx * 0.5 };
   };
+  /** The frame's decoration (Quran looks): black bars, a card behind the text, a thin line with a diamond. */
+  function decoLines(out: string[]): void {
+    const d = s.deco;
+    const ends = [...words.map((w) => w.end), ...(translation?.lines.map((x) => x.end) ?? []), ...(opts.labels ?? []).map((l) => l.end)];
+    const reelEnd = Math.max(0, ...ends) + 0.3;
+    if (reelEnd <= 0.3) return;
+    const shape = (start: number, end: number, layer: number, look: string, path: string) =>
+      out.push(`Dialogue: ${layer},${assTime(start)},${assTime(end)},Deco,,0,0,0,,{\\an7\\pos(0,0)${look}\\p1}${path}{\\p0}`);
+    const fill = (hex: string, opacity: number) => `\\c${assColor(hex)}&\\1a&H${Math.round((1 - opacity) * 255).toString(16).padStart(2, "0").toUpperCase()}&\\bord0\\shad0`;
+    const rect = (x1: number, y1: number, x2: number, y2: number) => `m ${Math.round(x1)} ${Math.round(y1)} l ${Math.round(x2)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y2)} ${Math.round(x1)} ${Math.round(y2)}`;
+    // Cinema bars: over the picture for the whole reel, under all the text (the label and the name sit on them).
+    if (d.bars > 0) {
+      const bh = Math.round(d.bars * H);
+      shape(0, reelEnd, 0, fill("#000000", 1), `${rect(0, 0, W, bh)} ${rect(0, H - bh, W, H)}`);
+    }
+    // A line, brighter in the middle and fading to the ends, with a small diamond on it.
+    const line = (start: number, end: number, y: number, fade: string) => {
+      const half = (d.width * W) / 2, th = Math.max(2, Math.round(H * 0.0016));
+      const steps = [[0, 0.35, 1], [0.35, 0.6, 0.75], [0.6, 0.8, 0.45], [0.8, 1, 0.2]] as const;
+      for (const [a, b, op] of steps) {
+        shape(start, end, 3, fade + fill(d.color, op), `${rect(cx + a * half, y - th / 2, cx + b * half, y + th / 2)} ${rect(cx - b * half, y - th / 2, cx - a * half, y + th / 2)}`);
+      }
+      if (d.diamond) {
+        const r = Math.round(H * 0.0085);
+        shape(start, end, 3, fade + fill(d.color, 1), `m ${Math.round(cx)} ${Math.round(y - r)} l ${Math.round(cx + r)} ${Math.round(y)} ${Math.round(cx)} ${Math.round(y + r)} ${Math.round(cx - r)} ${Math.round(y)}`);
+      }
+    };
+    if (d.line === "fixed") line(0, reelEnd, d.positionY * H, "\\fad(400,0)");
+    if (d.plate === 0 && (d.line === "none" || d.line === "fixed")) return;
+    // The text changes over time: the card and the line follow what is on screen, piece by piece.
+    const cuts = new Set<number>();
+    for (const g of timedGroups) { cuts.add(g[0]!.start); cuts.add(g.at(-1)!.end + 0.25); }
+    for (const x of translation?.lines ?? []) { cuts.add(x.start); cuts.add(x.end + 0.3); }
+    const times = [...cuts].sort((a, b) => a - b);
+    type Piece = { start: number; end: number; key: string; top: number; bottom: number; lineY: number | null };
+    const pieces: Piece[] = [];
+    for (let i = 0; i + 1 < times.length; i++) {
+      const a = times[i]!, b = times[i + 1]!;
+      if (b - a < 0.05) continue;
+      const bk = blockAt(a, b);
+      const boxes = [bk.main, bk.tr].filter((x): x is [number, number] => !!x);
+      if (!boxes.length) continue;
+      const top = Math.min(...boxes.map((x) => x[0])), bottom = Math.max(...boxes.map((x) => x[1]));
+      let lineY: number | null = null;
+      if (d.line === "between" && bk.main && bk.tr) {
+        // Between the letters as they stand: the translation is laid from its bottom up, and the room left for
+        // it is measured with a reserve, so its real top is found with a closer width (Manrope ≈ 0.36 em a letter).
+        const shown = (translation?.lines ?? []).filter((x) => x.start < b && x.end > a);
+        const real = Math.max(1, ...shown.map((x) => Math.ceil((x.text.length * tr.sizePx * 0.36 * (tr.fx.scaleX / 100)) / trAvail())));
+        const trTop = bk.tr[1] - tr.sizePx * 1.25 * Math.min(real, trLines);
+        const mainLow = bk.main[1] - main.sizePx * 0.18;
+        lineY = bk.main[0] <= bk.tr[0] ? (mainLow + trTop) / 2 : (bk.tr[1] + bk.main[0] + main.sizePx * 0.25) / 2;
+      }
+      if (d.line === "under") lineY = bottom + tr.sizePx * 0.6;
+      const key = `${Math.round(top)}:${Math.round(bottom)}:${lineY === null ? "" : Math.round(lineY)}`;
+      const last = pieces.at(-1);
+      if (last && last.key === key && Math.abs(last.end - a) < 0.01) last.end = b;
+      else pieces.push({ start: a, end: b, key, top, bottom, lineY });
+    }
+    pieces.forEach((p, i) => {
+      const fade = `\\fad(${i && Math.abs(pieces[i - 1]!.end - p.start) < 0.01 ? 0 : 250},${pieces[i + 1] && Math.abs(pieces[i + 1]!.start - p.end) < 0.01 ? 0 : 200})`;
+      if (d.plate > 0) {
+        // A smoky glass card with a thin light edge and round corners, a little wider than the text room.
+        const pad = Math.round(main.sizePx * 0.32), x1 = Math.max(W * 0.04, ml - pad * 0.5), x2 = Math.min(W * 0.96, W - mr + pad * 0.5);
+        const y1 = p.top - pad, y2 = p.bottom + pad * 0.6, r = Math.round(Math.min(48, (y2 - y1) / 2));
+        const k = Math.round(r * 0.45);
+        const path = `m ${Math.round(x1 + r)} ${Math.round(y1)} l ${Math.round(x2 - r)} ${Math.round(y1)} b ${Math.round(x2 - k)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y1 + k)} ${Math.round(x2)} ${Math.round(y1 + r)} `
+          + `l ${Math.round(x2)} ${Math.round(y2 - r)} b ${Math.round(x2)} ${Math.round(y2 - k)} ${Math.round(x2 - k)} ${Math.round(y2)} ${Math.round(x2 - r)} ${Math.round(y2)} `
+          + `l ${Math.round(x1 + r)} ${Math.round(y2)} b ${Math.round(x1 + k)} ${Math.round(y2)} ${Math.round(x1)} ${Math.round(y2 - k)} ${Math.round(x1)} ${Math.round(y2 - r)} `
+          + `l ${Math.round(x1)} ${Math.round(y1 + r)} b ${Math.round(x1)} ${Math.round(y1 + k)} ${Math.round(x1 + k)} ${Math.round(y1)} ${Math.round(x1 + r)} ${Math.round(y1)}`;
+        shape(p.start, p.end, 0, `${fade}${fill(d.plateColor, d.plate / 100)}\\bord2\\3c&HFFFFFF&\\3a&HA0&\\blur0.8`, path);
+      }
+      if (p.lineY !== null) line(p.start, p.end, p.lineY, fade);
+    });
+  }
   const subShift = slantShift(main, mainLines), trShift = slantShift(tr, trLines), titleShift = slantShift(title);
   const head = [
     "[Script Info]",
@@ -392,12 +482,15 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     styleLine("Title", title, assAlign(s.title.align), titleMv, active, Math.max(0, titleMl + titleShift), Math.max(0, titleMr - titleShift)),
     styleLine("Label", label, 8, Math.round(ls.positionY * H), active),
     styleLine("Reciter", reciter, 2, Math.round((1 - rs.positionY) * H), active),
+    // Shapes (lines, bars, the card): drawn with \\p1 at their own place, no outline or shadow of their own.
+    "Style: Deco,Arial,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,-1",
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
   ];
 
   const lines: string[] = [];
+  decoLines(lines);
   const animMs = animMsOf(s);
   // every layer has its own entrance: the main text, the translation, the title
   const trAnim = trAnimOf(s), titleAnim = titleAnimOf(s.title);
@@ -457,7 +550,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     }
     else if (l.kind === "reciter") {
       const glow = glowTags(reciter), fx = fxTags(reciter, { x: W / 2, y: rs.positionY * H });
-      const words_ = text.split(/\s+/);
+      const words_ = (rs.uppercase ? text.toUpperCase() : text).split(/\s+/);
       if (glow) lines.push(`Dialogue: 8,${assTime(l.start)},${assTime(l.end)},Reciter,,0,0,0,,{\\fad(400,0)${fx}${glow}}${markWords(words_, reciter, s.arabicFont, fx + glow)}`);
       lines.push(`Dialogue: 9,${assTime(l.start)},${assTime(l.end)},Reciter,,0,0,0,,{\\fad(400,0)${fx}}${markWords(words_, reciter, s.arabicFont, fx)}`);
     }
