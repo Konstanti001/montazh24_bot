@@ -418,8 +418,8 @@ html.ls-open, html.ls-open body { overflow: hidden; }
 @font-face { font-family: "KFGQPC Uthmanic Script HAFS"; src: url("/app/fonts/KFGQPC-Uthmanic-Script-HAFS.otf"); font-display: swap; }
 .pins { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; overflow-y: hidden; container-type: inline-size; scroll-snap-type: x mandatory; margin: 8px -16px 4px; padding: 4px 0 8px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .pins::-webkit-scrollbar { display: none; }
-.pin { flex: 0 0 60cqw; width: 60cqw; display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); scroll-snap-align: center; scroll-snap-stop: always; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.pin .pk-pv { position: relative; display: block; flex: 0 0 auto; width: 60cqw; height: calc(60cqw * 16 / 9); border-radius: 14px; overflow: hidden; container-type: inline-size; background: #0b1020;
+.pin { flex: 0 0 44cqw; width: 44cqw; display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); scroll-snap-align: center; scroll-snap-stop: always; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pin .pk-pv { position: relative; display: block; flex: 0 0 auto; width: 44cqw; height: calc(44cqw * 16 / 9); border-radius: 14px; overflow: hidden; container-type: inline-size; background: #0b1020;
   box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 6px 20px rgba(0,0,0,.4); transition: box-shadow .2s ease, transform .2s ease; }
 .pin.on .pk-pv { box-shadow: 0 0 0 2px #E8C36A, 0 6px 22px rgba(232,195,106,.25); }
 .pin:active .pk-pv { transform: scale(.98); }
@@ -481,7 +481,7 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* «Вид и фон» (Mi 2026-12-13): карточки в 1,5 раза крупнее (60 % ширины вместо 40 %), выбранная по центру, соседние
    выглядывают с обеих сторон по 20 %. Подпись 15 px (iOS subheadline). */
 .pin .pk-pn { font-size: 15px; }
-.pins::before, .pins::after { content: ""; flex: 0 0 calc(20cqw - 12px); }
+.pins::before, .pins::after { content: ""; flex: 0 0 calc(28cqw - 12px); }
 /* Номер аята на карточке всегда знаком мусхафа, как в ролике (знак рисуется шрифтом HAFS при любом шрифте строки). */
 .pk-pv .pk-pnum { font-family: "KFGQPC Uthmanic Script HAFS", serif; font-weight: 400; }
 /* «Вид кадра»: значок кинокамеры слева 22 px (как значки строк настроек iOS), без стрелки справа. */
@@ -501,7 +501,8 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .ls-pop .ls-steps, .ls-pop .ls-body, .ls-pop .ls-f { position: relative; z-index: 1; }
 .ls-pop .ls-h button, .ls-pop .ls-steps button, .ls-pop .ls-h b { text-shadow: 0 1px 2px rgba(0,0,0,.35); }
 .ls-pop .ls-stage { flex: 0 1 auto; min-height: 0; padding: 0 16px 8px; }
-.ls-pop .ls-frame { height: min(42vh, 380px); }
+.ls-pop { --fh: min(50vh, 480px); }
+.ls-pop .ls-frame { height: var(--fh); width: calc(var(--fh) * 9 / 16); }
 .ls-pop .ls-h { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; }
 .ls-pop .ls-h b { font-size: 15px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ls-pop .ls-body { min-height: 112px; padding: 8px 16px 0; overflow-y: auto; }
@@ -513,3 +514,14 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .ls-ask nav button + button { border-left: 1px solid rgba(255,255,255,.12); font-weight: 600; }
 @keyframes lsAsk { from { opacity: 0; transform: scale(1.1); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .ls-ask > div { animation: none; } }
+/* Соседние виды в окошке (Mi 2026-12-13, образцы каруселей Dribbble): по бокам за кадром, меньше и темнее; тап или
+   свайп листает. Размер 80 % кадра, видна треть. */
+.ls-pop .ls-stage { position: relative; display: flex; justify-content: center; }
+.ls .ls-side { position: absolute; top: 50%; left: 50%; width: calc(var(--fh) * 9 / 16); height: var(--fh); margin: 0; padding: 0; border: 0; border-radius: 13% / 7.3%; clip-path: inset(0 round 13% / 7.3%); overflow: hidden; background: #000; opacity: .45; z-index: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ls .ls-side[hidden] { display: none; }
+.ls .ls-sprev { transform: translate(calc(-50% - var(--fh) * 9 / 16 * .72), -50%) scale(.8); }
+.ls .ls-snext { transform: translate(calc(-50% + var(--fh) * 9 / 16 * .72), -50%) scale(.8); }
+.ls-side .ls-sidepic { position: absolute; inset: 0; background: center / cover no-repeat; }
+.ls-side .ls-pin { position: absolute; inset: 0; container-type: inline-size; pointer-events: none; }
+.ls-pop .ls-frame { position: relative; z-index: 1; }
+.ls-svgdefs { position: absolute; width: 0; height: 0; }
