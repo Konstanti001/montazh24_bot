@@ -404,26 +404,27 @@ html.ls-open, html.ls-open body { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .ls { animation: none; } .ls-grain { animation: none; } }
 
 /* «Вид» (Mi 2026-12-13): лента готовых видов. Карточка 9:16 — маленький кадр ролика: фон, аят шрифтом мусхафа Медины,
-   перевод, подпись, имя чтеца, линии и полосы, как их рисует движок. Ширина 112 px: в ряд видно 2,5 карточки, видно,
-   что ленту можно листать (NN/g: видимый обрезанный край подсказывает прокрутку). Выбранная — золотая рамка 2 px. */
+   перевод, подпись, имя чтеца, линии и полосы, как их рисует движок. Mi (2026-12-13, вечер): чуть крупнее, чтобы текст
+   читался — в ряд видно две с половиной карточки, тот же свайп с примагничиванием; нажатие на край ставит карточку первой.
+   Выбранная — золотая рамка 2 px. Текст на карточках — первый выбранный аят. */
 @font-face { font-family: "KFGQPC Uthmanic Script HAFS"; src: url("/app/fonts/KFGQPC-Uthmanic-Script-HAFS.otf"); font-display: swap; }
-.pins { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 4px 16px 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.pins { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: 16px; margin: 0 -16px; padding: 4px 16px 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .pins::-webkit-scrollbar { display: none; }
-.pin { flex: 0 0 112px; display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); scroll-snap-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.pin .pk-pv { position: relative; display: block; width: 112px; aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden; container-type: inline-size; background: #0b1020;
-  box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 4px 14px rgba(0,0,0,.35); transition: box-shadow .2s ease, transform .2s ease; }
-.pin.on .pk-pv { box-shadow: 0 0 0 2px #E8C36A, 0 4px 16px rgba(232,195,106,.25); }
-.pin:active .pk-pv { transform: scale(.97); }
-.pin .pk-pn { font-size: 12px; line-height: 1.25; font-weight: 600; text-align: center; color: var(--hint); }
+.pin { flex: 0 0 40%; display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); scroll-snap-align: start; scroll-snap-stop: always; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pin .pk-pv { position: relative; display: block; width: 100%; aspect-ratio: 9 / 16; border-radius: 14px; overflow: hidden; container-type: inline-size; background: #0b1020;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 6px 20px rgba(0,0,0,.4); transition: box-shadow .2s ease, transform .2s ease; }
+.pin.on .pk-pv { box-shadow: 0 0 0 2px #E8C36A, 0 6px 22px rgba(232,195,106,.25); }
+.pin:active .pk-pv { transform: scale(.98); }
+.pin .pk-pn { font-size: 13px; line-height: 1.25; font-weight: 600; text-align: center; color: var(--hint); }
 .pin.on .pk-pn { color: var(--text); }
 .pk-pv > * { position: absolute; }
 .pk-pv .pk-pbg, .pk-pv .pk-pdim { inset: 0; }
 .pk-pv .pk-pbar { left: 0; right: 0; background: #000; }
 .pk-pv .pk-pabs { left: 4%; right: 4%; text-align: center; white-space: nowrap; line-height: 1.2; }
 .pk-pv .pk-pblock { left: 6%; right: 6%; display: flex; flex-direction: column; align-items: center; gap: 2.2cqw; text-align: center; }
-.pk-pv .pk-par { font-family: "KFGQPC Uthmanic Script HAFS", serif; direction: rtl; line-height: 1.5; white-space: nowrap; }
+.pk-pv .pk-par { font-family: "KFGQPC Uthmanic Script HAFS", serif; direction: rtl; line-height: 1.6; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
 .pk-pv .pk-pnum { font-size: .9em; }
-.pk-pv .pk-ptr { line-height: 1.3; }
+.pk-pv .pk-ptr { line-height: 1.3; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
 .pk-pv .pk-pl { line-height: 1.2; white-space: nowrap; }
 .pk-pv .pk-pline { position: relative; display: block; height: max(1px, .3cqw); margin: 0 auto; background: linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); }
 .pk-pv .pk-pline b { position: absolute; left: 50%; top: 50%; width: 2.4cqw; height: 2.4cqw; background: var(--c); transform: translate(-50%, -50%) rotate(45deg); }
@@ -431,6 +432,13 @@ html.ls-open, html.ls-open body { overflow: hidden; }
 .pk-pown { display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 .pk-pown > * { position: relative; }
 .pk-pown .pk-pbg { position: absolute; }
-.pk-pown svg { width: 30px; height: 30px; fill: none; stroke: rgba(255,255,255,.85); stroke-width: 1.5; }
-.pk-pown small { font-size: 11px; color: rgba(255,255,255,.8); max-width: 90%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-pown svg { width: 34px; height: 34px; fill: none; stroke: rgba(255,255,255,.85); stroke-width: 1.5; }
+.pk-pown small { font-size: 12px; color: rgba(255,255,255,.8); max-width: 90%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qmain .tx-sub { padding-left: 30px; }
+/* Карандаш у названия вида (Mi 2026-12-13): открывает этот вид в редакторе стиля. Под карточкой, а не на кадре, чтобы
+   не закрывать подпись суры и полосы. Круг 26 px, зона нажатия 44 px по HIG за счёт невидимого края. */
+.pin .pk-pn { display: inline-flex; align-items: center; gap: 6px; }
+.pk-edit { position: relative; flex: 0 0 auto; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: rgba(255,255,255,.08); box-shadow: 0 0 0 1px rgba(255,255,255,.16); }
+.pk-edit::before { content: ""; position: absolute; inset: -9px; }
+.pk-edit svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.pin.on .pk-edit { background: rgba(232,195,106,.18); box-shadow: 0 0 0 1px rgba(232,195,106,.5); color: #E8C36A; }

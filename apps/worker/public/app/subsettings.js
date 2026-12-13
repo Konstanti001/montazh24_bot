@@ -300,7 +300,7 @@ export function paint(mainEl, trEl, s, scale, text, trText, mainLang, trLang, ac
  */
 export async function openSubSettings(opts = {}) {
   await S.ready;
-  const m = await import("./fontstudio.js?v=20261213q");
+  const m = await import("./fontstudio.js?v=20261213r");
   return m.openFontStudio(opts);
 }
 
@@ -314,6 +314,12 @@ export function useMyStyle(id, o = {}) {
   const m = S.my.find((x) => x.id === id);
   if (!m) return;
   S.style = { ...fillStyle(m.style), styleId: `my:${m.id}` };
+  saved();
+}
+
+/** Take a ready look (a Quran look's card, Mi 2026-12-13) as the user's own last look, to change it in the editor. */
+export function useStyle(style) {
+  S.style = { ...fillStyle(clone(style)), styleId: "" };
   saved();
 }
 
