@@ -11,6 +11,7 @@ import { addTrack, musicName } from "../lib/music.ts";
 import { escapeHtml, Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "../lib/telegram.ts";
 import { quranEnabled } from "../lib/quran.ts";
 import { addVoiceSample, finishClone, recordingVoice, textReelsEnabled } from "../lib/textreels.ts";
+import { moreButtonData, pickRandomTheme, searchSounds, soundQuery, SOUND_THEMES } from "../lib/sounds.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
 interface TgMessage {
@@ -66,6 +67,11 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
   }
   if (msg.text?.startsWith("/text") && textReelsEnabled(env, user.id)) {
     await tg.sendMessage(msg.chat.id, "🎙 <b>Текст в Reels</b> (проба): озвучка текста и готовый ролик или MP3.", [[{ text: "🎙 Открыть «Текст в Reels»", web_app: { url: `${env.PUBLIC_URL}/app/text/` } }]]);
+    return;
+  }
+  if (/^\/sounds?(@\w+)?(\s|$)/.test(msg.text ?? "") && isAdmin(env, user.id)) {
+    const words = msg.text!.replace(/^\/sounds?(@\w+)?/, "").trim();
+    await sendSounds(env, msg.chat.id, words || null, 1);
     return;
   }
   if (msg.text?.startsWith("/balance")) {
@@ -163,6 +169,15 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
     return;
   }
   try {
+    if (kind === "sx") {
+      // «Ещё звуки» под пробным поиском Freesound (только админы).
+      await tg.answerCallback(cq.id);
+      if (!isAdmin(env, cq.from.id)) return;
+      const page = Number(arg) || 1;
+      if (id === "*") await sendSounds(env, chatId, null, 1);
+      else await sendSounds(env, chatId, id, page, true);
+      return;
+    }
     if (kind === "vc") {
       // «Текст в Reels»: create or cancel an own voice.
       await tg.answerCallback(cq.id);
@@ -209,6 +224,51 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
       await tg.sendMessage(chatId, SOURCE_GONE);
     } else throw e;
   }
+}
+
+/**
+ * Пробный поиск звуков (админы): `/sounds дождь` присылает 5 звуков CC0 с Freesound, `/sounds` без слов — случайная тема.
+ * `ready` = запрос уже переведён (пришёл из кнопки «Ещё»).
+ */
+async function sendSounds(env: Env, chatId: number, text: string | null, page: number, ready = false) {
+  const tg = Telegram.from(env);
+  if (!env.FREESOUND_API_KEY) {
+    await tg.sendMessage(chatId, "Поиск звуков ещё не подключён: нужен ключ Freesound в секрете <code>FREESOUND_API_KEY</code>.");
+    return;
+  }
+  const theme = text ? null : pickRandomTheme();
+  const query = theme ? theme.en : ready ? text! : soundQuery(text!);
+  if (!query) {
+    await tg.sendMessage(chatId, "Напишите, какой звук найти, например: <code>/sounds дождь</code>.");
+    return;
+  }
+  const label = theme ? theme.ru : SOUND_THEMES.find((t) => t.en === query)?.ru ?? query;
+  let found;
+  try {
+    found = await searchSounds(env, query, page);
+  } catch (e) {
+    console.error("freesound", e);
+    await tg.sendMessage(chatId, "Freesound сейчас не ответил. Попробуйте ещё раз через минуту.");
+    return;
+  }
+  if (!found.sounds.length) {
+    await tg.sendMessage(chatId, page > 1 ? `Больше звуков «${escapeHtml(label)}» нет.` : `По запросу «${escapeHtml(label)}» ничего не нашлось. Попробуйте другое слово, можно по-английски.`,
+      [[{ text: "🎲 Случайная тема", callback_data: "sx:*:1" }]]);
+    return;
+  }
+  await tg.sendMessage(chatId, `🔊 <b>${escapeHtml(label)}</b>${page > 1 ? `, страница ${page}` : ""}: звуки CC0 с Freesound (всего найдено ${found.total}).`);
+  for (const s of found.sounds) {
+    try {
+      const res = await fetch(s.mp3);
+      if (!res.ok) continue;
+      const mins = `${Math.floor(s.duration / 60)}:${String(Math.round(s.duration % 60)).padStart(2, "0")}`;
+      await tg.sendAudio(chatId, await res.blob(), `${escapeHtml(s.name)} · ${mins} · <a href="${escapeHtml(s.page)}">Freesound</a>`, { title: s.name, performer: s.user, duration: s.duration });
+    } catch (e) {
+      console.error("sound send", s.id, e);
+    }
+  }
+  const keyboard: InlineKeyboard = [[{ text: "➕ Ещё 5", callback_data: moreButtonData(query, page + 1) }, { text: "🎲 Случайная тема", callback_data: "sx:*:1" }]];
+  await tg.sendMessage(chatId, "Ещё звуки этой темы или другая тема? Можно написать свой запрос: <code>/sounds море</code>.", keyboard);
 }
 
 const SOURCE_GONE = "Исходное видео хранится 30 дней и уже удалено. Пришлите его заново, чтобы переделать ролик.";
