@@ -170,11 +170,12 @@ export const SLOW_MAX = 3;
  * it works as «По длине видео». «Обрезать последний»: own lengths in order, the last clip that fits loses its tail.
  * «Поровну»: every shot gets the same share of the reel (long clips are cut to it, short ones slow down).
  */
+// Названия говорят, что будет с видео (Mi 2026-12-13: «По длине видео» и «Обрезать последний» были непонятны).
 export const SHOT_FITS = {
-  ayah: "По аятам, в такт чтению",
-  length: "По длине видео",
-  last: "Обрезать последний",
-  equal: "Поровну",
+  ayah: "Новый кадр на каждом аяте",
+  last: "Видео целиком по порядку",
+  length: "Все видео, длинные короче",
+  equal: "Всем видео поровну",
 } as const;
 export type ShotFit = keyof typeof SHOT_FITS;
 
