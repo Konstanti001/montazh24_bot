@@ -25,6 +25,39 @@ export function cssGrade(grade, k) {
   return "none";
 }
 
+/**
+ * Цвет кадра в примерке теми же числами, что FFmpeg (gradeFilter в media-engine/src/textreel.ts), фильтром SVG:
+ * eq (контраст, насыщенность, яркость, гамма), colorbalance (тени, середина, света по каналам), hue=s (Ч/Б).
+ * Жалоба Mi 2026-12-13: на CSS-фильтрах «Кино 95 %» и «Ч/Б 5 %» выглядели одинаково.
+ */
+export function gradeSteps(grade, k) {
+  if (!grade || grade === "none" || !(k > 0)) return [];
+  const eq = (o) => ({ eq: o }), cb = (o) => ({ cb: o });
+  if (grade === "cinema") return [eq({ contrast: 1 + 0.12 * k, saturation: 1 - 0.15 * k }), cb({ rs: -0.08 * k, gs: -0.02 * k, bs: 0.1 * k, rh: 0.1 * k, gh: 0.03 * k, bh: -0.08 * k })];
+  if (grade === "warm") return [cb({ rs: 0.1 * k, gs: 0.03 * k, bs: -0.1 * k, rm: 0.07 * k, bm: -0.06 * k, rh: 0.05 * k }), eq({ saturation: 1 + 0.12 * k, gamma: 1 + 0.03 * k })];
+  if (grade === "night") return [cb({ rs: -0.06 * k, bs: 0.1 * k, rm: -0.04 * k, bm: 0.08 * k }), eq({ brightness: -0.07 * k, saturation: 1 - 0.3 * k, contrast: 1 + 0.08 * k })];
+  if (grade === "bw") return [eq({ saturation: 1 - k, contrast: 1 + 0.15 * k })];
+  return [];
+}
+const table = (f) => Array.from({ length: 17 }, (_, i) => Math.min(1, Math.max(0, f(i / 16))).toFixed(4)).join(" ");
+/** Узлы фильтра SVG для gradeSteps. */
+export function gradeSvg(grade, k) {
+  const out = [];
+  for (const st of gradeSteps(grade, k)) {
+    if (st.eq) {
+      const { contrast = 1, saturation = 1, brightness = 0, gamma = 1 } = st.eq;
+      if (saturation !== 1) out.push(`<feColorMatrix type="saturate" values="${Math.max(0, saturation).toFixed(4)}"/>`);
+      const f = (v) => ((v - 0.5) * contrast + 0.5 + brightness) ** (1 / gamma);
+      const t = table((v) => Math.max(0, f(v)));
+      out.push(`<feComponentTransfer><feFuncR type="table" tableValues="${t}"/><feFuncG type="table" tableValues="${t}"/><feFuncB type="table" tableValues="${t}"/></feComponentTransfer>`);
+    } else {
+      const c = st.cb, ch = (x) => (v) => v + (c[`${x}s`] || 0) * (1 - v) ** 2 + (c[`${x}m`] || 0) * 4 * v * (1 - v) + (c[`${x}h`] || 0) * v * v;
+      out.push(`<feComponentTransfer><feFuncR type="table" tableValues="${table(ch("r"))}"/><feFuncG type="table" tableValues="${table(ch("g"))}"/><feFuncB type="table" tableValues="${table(ch("b"))}"/></feComponentTransfer>`);
+    }
+  }
+  return out.join("");
+}
+
 /** Длина перехода в мс: как overlapFor в монтаже. */
 export const TRANSITION_MS = { fade: 800, fadeblack: 1000, fog: 1000, flash: 600, hblur: 600, cut: 0 };
 const SHOT_MS = 5200;
@@ -58,12 +91,23 @@ export function shotMotion(motion, wide, i) {
  * Карточка поднимается и вырастает в кадр, под ней те же четыре шага; «Сохранить» опускает её на место.
  */
 export function openLookStudio({ value, photos = [], ayah = null, motions = [], transitions = [], onSave, lift = null }) {
+  // Соседние виды по бокам (Mi 2026-12-13, по образцам каруселей): `lift.looks` = [{ id, title, overlay, photo }],
+  // `lift.index` — открытый; свайп по кадру листает виды, оставаясь в настройке. `lift.fromFor(id)` — карточка вида.
+  const looks = lift?.looks?.length ? lift.looks : null;
+  let li = looks ? Math.max(0, Math.min(looks.length - 1, lift.index ?? 0)) : 0;
+  const startLook = li;
+  const sidePic = (L) => (photos.length ? photos[0] : L?.photo || SCENES[0]);
   const v = { look: "cinema", gradeAmt: 60, vignette: 40, grain: true, motion: "auto", transition: "fade", ...value };
   if (!LOOK_PRESETS[v.look]) v.look = "cinema";
   let step = 0;
   const start = JSON.stringify(v);
-  const shots = (photos.length ? photos : SCENES).slice(0, 6);
-  if (shots.length === 1) shots.push(shots[0]);
+  let shots = [];
+  const setShots = () => {
+    const own = photos.length ? photos : looks?.[li]?.photo ? [looks[li].photo] : SCENES;
+    shots = own.slice(0, 6);
+    if (shots.length === 1) shots.push(shots[0]);
+  };
+  setShots();
 
   const root = document.createElement("div");
   // С карточки (Mi 2026-12-13): окошко поверх страницы, не на весь экран; тап по пустому месту складывает его.
@@ -72,9 +116,10 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   root.setAttribute("aria-label", "Вид кадра");
   root.innerHTML = `${lift ? `<div class="ls-panel">` : ""}
     <header class="ls-h"><button type="button" class="ls-x">Отмена</button><b>${esc(lift?.title || "Вид кадра")}</b><button type="button" class="ls-ok">Сохранить</button></header>
-    <div class="ls-stage"><div class="ls-frame">
+    <div class="ls-stage">${looks ? `<button type="button" class="ls-side ls-sprev" aria-label="Предыдущий вид"></button><button type="button" class="ls-side ls-snext" aria-label="Следующий вид"></button>` : ""}<div class="ls-frame">
       ${lift ? `<i class="ls-island" aria-hidden="true"></i>` : ""}<div class="ls-pic"><div class="ls-shot"><img alt="" /></div><div class="ls-shot"><img alt="" /></div></div>
       <div class="ls-glow"></div><div class="ls-vig"></div>
+      <svg class="ls-svgdefs" aria-hidden="true" width="0" height="0"><filter id="lsGrade" class="ls-gf" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"></filter></svg>
       <svg class="ls-grain" aria-hidden="true"><filter id="lsGr"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2"/></filter><rect width="100%" height="100%" filter="url(#lsGr)"/></svg>
       ${lift?.overlay ? `<div class="pk-pv ls-pin">${lift.overlay}</div>` : ayah ? `<div class="ls-text"><div class="ls-ar" dir="rtl">${esc(ayah.ar)}</div>${ayah.tr ? `<div class="ls-tr">${esc(ayah.tr)}</div>` : ""}</div>` : ""}
     </div></div>
@@ -101,7 +146,10 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   // ---------- кадр ----------
   const paint = () => {
     const p = LOOK_PRESETS[v.look];
-    $(".ls-pic").style.filter = cssGrade(p.grade, v.gradeAmt / 100);
+    const nodes = gradeSvg(p.grade, v.gradeAmt / 100);
+    $(".ls-gf").innerHTML = nodes;
+    const f = nodes ? "url(#lsGrade)" : "none";
+    root.querySelectorAll(".ls-pic, .ls-sidepic").forEach((x) => { x.style.filter = f; });
     $(".ls-vig").style.background = `radial-gradient(ellipse 75% 65% at 50% 50%, rgba(0,0,0,0) 40%, rgba(0,0,0,${(v.vignette / 100 * 0.85).toFixed(2)}) 100%)`;
     $(".ls-grain").style.display = v.grain ? "" : "none";
     root.querySelectorAll(".ls-looks button").forEach((b) => b.classList.toggle("selected", b.dataset.l === v.look));
@@ -111,6 +159,29 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
     $(".ls-grainr").checked = v.grain;
     root.querySelectorAll(".ls-motion button").forEach((b) => b.classList.toggle("on", b.dataset.v === v.motion));
     root.querySelectorAll(".ls-trans button").forEach((b) => b.classList.toggle("on", b.dataset.v === v.transition));
+  };
+
+  const sideHtml = (L) => L ? `<span class="ls-sidepic" style="background-image:url('${String(sidePic(L)).replace(/'/g, "%27")}')"></span><span class="pk-pv ls-pin">${L.overlay || ""}</span>` : "";
+  const paintSides = () => {
+    if (!looks) return;
+    const pv = $(".ls-sprev"), nx = $(".ls-snext");
+    pv.innerHTML = sideHtml(looks[li - 1]); pv.hidden = !looks[li - 1];
+    nx.innerHTML = sideHtml(looks[li + 1]); nx.hidden = !looks[li + 1];
+    $(".ls-h b").textContent = looks[li].title;
+    const pin = $(".ls-frame .ls-pin");
+    if (pin) pin.innerHTML = looks[li].overlay || "";
+    paint();
+  };
+  /** Следующий или прежний вид: кадр уезжает вбок, на его место въезжает соседний (как в образцах Mi). */
+  const go = (d) => {
+    if (!looks || !looks[li + d]) return;
+    haptic();
+    li += d;
+    paintSides();
+    setShots();
+    imgs.forEach((im) => { im.dataset.src = ""; });
+    restart();
+    if (!still) $(".ls-frame").animate([{ transform: `translateX(${d * 38}%) scale(.86)`, opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 300, easing: "cubic-bezier(.2,.8,.2,1)" });
   };
 
   let cur = 0, shot = 0, timer = null, anims = [];
@@ -235,7 +306,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
     [$(".ls-steps"), $(".ls-body"), $(".ls-f")].forEach((x, i) => x?.animate([{ opacity: 0, transform: "translateY(-56px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: 220 + i * 40, easing: EASE, fill: "backwards" }));
   };
   let closing = false;
-  const close = () => {
+  const close = (after) => {
     if (closing) return;
     closing = true;
     clearTimeout(timer);
@@ -244,13 +315,19 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
       if (lift?.from) lift.from.style.visibility = "";
       document.documentElement.classList.remove("ls-open");
       unback?.();
+      if (typeof after === "function") after();
     };
+    // Пролистали к другому виду: кадр опускается в его карточку.
+    if (looks && li !== startLook) {
+      const to = lift.fromFor?.(looks[li].id);
+      if (to?.isConnected) { lift.from.style.visibility = ""; lift.from = to; }
+    }
     if (still || !lift.from.isConnected) return done();
     rest().forEach((x) => x?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" }));
     root.animate([{ backgroundColor: "rgba(16,14,12,.38)", backdropFilter: "blur(24px) saturate(160%)" }, { backgroundColor: "rgba(16,14,12,0)", backdropFilter: "blur(0) saturate(100%)" }], { duration: 340, easing: "ease-in", fill: "forwards" });
     $(".ls-frame").animate([{ transform: "none" }, flip()], { duration: 360, easing: EASE, fill: "forwards" }).onfinish = done;
   };
-  const save = () => { haptic(); onSave?.({ ...v }); close(); };
+  const save = () => { haptic(); const out = { ...v }, id = looks?.[li]?.id; close(() => onSave?.(out, id)); };
   // Предохранитель (Mi 2026-12-13): окно закрыли тапом мимо или «Назад», а выбор менялся — «Сохранить изменения?».
   // Диалог как алерт iOS: 270 pt, две кнопки 44 pt, «Да» жирнее (Apple HIG, Alerts).
   let asking = null;
@@ -271,16 +348,33 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   };
   const softClose = () => {
     if (closing) return;
-    if (JSON.stringify(v) === start) return close();
+    if (JSON.stringify(v) === start && li === startLook) return close();
     ask();
   };
-  $(".ls-x").onclick = close;
+  $(".ls-x").onclick = () => close();
   $(".ls-ok").onclick = save;
   $(".ls-next").onclick = () => (step === STEPS.length - 1 ? save() : showStep(step + 1));
-  if (lift) root.addEventListener("click", (e) => { if (e.target === root) softClose(); });
-  unback = pushBack(lift ? softClose : close);
+  if (lift) root.addEventListener("click", (e) => { if (e.target === root || e.target === $(".ls-panel") || e.target === $(".ls-stage")) softClose(); });
+  if (looks) {
+    $(".ls-sprev").onclick = () => go(-1);
+    $(".ls-snext").onclick = () => go(1);
+    // Свайп по кадру: больше 40 px вбок (и больше, чем вверх-вниз) листает вид.
+    let x0 = null, y0 = 0;
+    const stage = $(".ls-stage");
+    stage.addEventListener("pointerdown", (e) => { x0 = e.clientX; y0 = e.clientY; });
+    stage.addEventListener("pointerup", (e) => {
+      if (x0 === null) return;
+      const dx = e.clientX - x0, dy = e.clientY - y0;
+      x0 = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+    });
+    stage.addEventListener("pointercancel", () => { x0 = null; });
+    stage.style.touchAction = "pan-y";
+  }
+  unback = pushBack(lift ? softClose : () => close());
 
   paint();
+  paintSides();
   showStep(0);
   liftUp();
   return { close };

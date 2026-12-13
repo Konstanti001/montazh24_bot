@@ -5,7 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261214x";
+import { openLookStudio } from "./lookstudio.js?v=20261214y";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -1024,8 +1024,11 @@ function editPin(id, card) {
   if (S.pin !== id) { pickPin(id, true); paintPins(); card = $("pins").querySelector(`.pin[data-id="${id}"]`); }
   const pv = card?.querySelector(".pk-pv");
   // The look's own lines over the frame; the frame's picture and colour come from the studio itself.
-  const overlay = pinFrame(p, pinSample()).replace(/^<div class="pk-pbg"[^>]*><\/div>/, "");
-  openStudio({ from: pv, title: p.title, overlay });
+  const smp = pinSample(), strip = (x) => pinFrame(x, smp).replace(/^<div class="pk-pbg"[^>]*><\/div>/, "");
+  // Соседние виды по бокам, свайп листает их прямо в настройке (Mi 2026-12-13, по образцам каруселей).
+  const looks = S.cfg.pins.map((x) => { const bg = lookBg(x.id); return { id: x.id, title: x.title, overlay: strip(x), photo: bg ? bg.thumb || bg.url : "" }; });
+  openStudio({ from: pv, title: p.title, overlay: strip(p), looks, index: S.cfg.pins.indexOf(p),
+    fromFor: (lid) => $("pins").querySelector(`.pin[data-id="${CSS.escape(lid)}"] .pk-pv`) });
 }
 /**
  * «Вид кадра» (Mi 2026-12-13): the selected card rises as a window (not the whole screen) with the ready looks and the
@@ -1126,7 +1129,9 @@ function openStudio(lift = null) {
     value: { look: S.bgLook, gradeAmt: Number($("gradeAmt").value), vignette: Number($("vignette").value), grain: $("grain").checked, motion: $("motion").value || "auto", transition: $("transition").value || "fade" },
     photos, ayah: a ? { ar: a.ar, tr: $("trOn").checked ? a.tr : "" } : null,
     motions: S.cfg.motions || [], transitions: S.cfg.transitions || [], lift,
-    onSave: (v) => {
+    onSave: (v, lookId) => {
+      // Пролистали к другому виду и сохранили: выбран он, а вид кадра — тот, что настроен в окошке.
+      if (lookId && lookId !== S.pin) { pickPin(lookId, true); requestAnimationFrame(() => pinToFront(lookId, true)); }
       pickBgLook(v.look, false);
       $("gradeAmt").value = String(v.gradeAmt); $("vignette").value = String(v.vignette); $("grain").checked = v.grain;
       setIf("motion", v.motion); setIf("transition", v.transition);

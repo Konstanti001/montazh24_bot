@@ -44,8 +44,8 @@ test("строка «Вид кадра» (кинокамера, без стре�
   // Окошко, не весь экран: тап мимо и «Назад» спрашивают «Сохранить изменения?», если выбор менялся.
   assert.match(studio, /"ls ls-lift ls-pop"/);
   assert.match(studio, /Сохранить изменения\?/);
-  assert.match(studio, /e\.target === root\) softClose\(\)/);
-  assert.match(studio, /pushBack\(lift \? softClose : close\)/, "кнопка Telegram «Назад» закрывает примерку");
+  assert.match(studio, /if \(e\.target === root \|\| .*\) softClose\(\);/);
+  assert.match(studio, /pushBack\(lift \? softClose : \(\) => close\(\)\)/, "кнопка Telegram «Назад» закрывает примерку");
 });
 
 test("в окошке «Вид кадра» переходы играют только на шаге «Переход», движение камеры только на «Камера» (Mi 2026-12-13)", () => {
@@ -62,7 +62,26 @@ test("вид кадра без карандаша: второе нажатие �
   assert.equal(js.includes("pk-edit"), false, "карандаша нет");
   assert.match(js, /if \(b\.classList\.contains\("on"\) && !e\.target\.closest\("\.pk-i"\)\) \{ pinToFront\(b\.dataset\.id, false\); openFrameLook\(\); return; \}/);
   assert.match(css, /\.pins \{[^}]*overflow-y: hidden;/);
-  assert.match(css, /\.pin \.pk-pv \{[^}]*height: calc\(60cqw \* 16 \/ 9\)/);
+  assert.match(css, /\.pin \.pk-pv \{[^}]*height: calc\(44cqw \* 16 \/ 9\)/);
   assert.match(studio, /class="ls-island"/, "вырез под камеру");
   assert.match(css, /\.ls-pop \.ls-panel \{[^}]*background: none;/, "без коричневой панели");
+});
+
+test("окошко «Вид кадра»: цвет примерки теми же числами, что FFmpeg; соседние виды по бокам, свайп листает (Mi 2026-12-13)", async () => {
+  const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
+  const css = readFileSync(new URL("quran.css", dir), "utf8");
+  assert.match(studio, /filter id="lsGrade"/);
+  assert.match(studio, /ls-side ls-sprev/);
+  assert.match(studio, /if \(Math\.abs\(dx\) > 40 && Math\.abs\(dx\) > Math\.abs\(dy\)\) go\(dx < 0 \? 1 : -1\)/);
+  assert.match(js, /looks, index: S\.cfg\.pins\.indexOf\(p\)/);
+  assert.match(css, /\.pin \{ flex: 0 0 44cqw;/, "в ленте карточки меньше, чем кадр в окошке");
+  // Те же числа, что gradeFilter: Ч/Б 100 % убирает цвет полностью, 5 % почти не трогает; Кино сдвигает тени в синий.
+  const m = await import(new URL("lookstudio.js", dir));
+  const [bw100] = m.gradeSteps("bw", 1), [bw5] = m.gradeSteps("bw", 0.05);
+  assert.equal(bw100.eq.saturation, 0);
+  assert.ok(bw5.eq.saturation > 0.9);
+  const cin = m.gradeSteps("cinema", 1)[1].cb;
+  assert.equal(cin.bs, 0.1); assert.equal(cin.rh, 0.1);
+  assert.equal(m.gradeSvg("none", 1), "");
+  assert.match(m.gradeSvg("bw", 1), /type="saturate" values="0\.0000"/);
 });
