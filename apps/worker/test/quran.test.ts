@@ -778,3 +778,47 @@ test("длина MP3 по заголовку: CBR по битрейту, VBR п�
   assert.ok(Math.abs(mp3Seconds(vbr, 999_999)! - (383 * 1152) / 44100) < 0.001);
   assert.equal(mp3Seconds(new Uint8Array(64), 1000), null);
 });
+
+test("перевод голосом и тафсир только админам и тем, кому админ открыл доступ (Mi 2026-12-13)", async () => {
+  const source = fakeSource();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    if (String(u).includes("api.telegram.org")) return Response.json({ ok: true, result: { message_id: 7 } });
+    if (String(u).includes("alquran.cloud")) return source(u, init);
+    return realFetch(u, init);
+  }) as typeof fetch;
+  try {
+    const { call, db } = setup();
+    assert.equal(((await (await call("/quran/config", OWNER)).json()) as any).extras, true, "админ — всегда");
+    assert.equal(((await (await call("/quran/config", USER)).json()) as any).extras, false);
+    // Платные части закрыты: озвучка тафсира и перевода, выжимка, своя запись.
+    for (const path of ["/quran/tafsir/voice", "/quran/tafsir/summary", "/quran/tafsir/own", "/quran/translation/voice", "/quran/tafsir/text"]) {
+      assert.equal((await call(path, USER, {})).status, 403, path);
+    }
+    // Ролик без доступа — только чтение: тафсир и перевод голосом отбрасываются.
+    const narrator = { voice: { provider: "openai", id: "onyx" }, style: "calm", speed: 1.1, pauseSec: 0.4 };
+    const res = await call("/quran/render", USER, {
+      ranges: [{ surah: 112, from: 1, to: 1 }], translation: "ru.kuliev", output: "reel", read: "both", narrator,
+      tafsir: { slug: "tafsir-as-saadi-russian", text: "Толкование.", voice: "tts", narrator },
+    });
+    assert.equal(res.status, 200);
+    const spec = JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any).text_spec);
+    assert.equal(spec.quran.tafsir, undefined);
+    assert.equal(spec.quran.read ?? "ar", "ar");
+    // Доступ из админки (колонка quran_extras) открывает их в /config.
+    const { call: call2 } = setupWithUser({ id: USER, quran_extras: 1 });
+    assert.equal(((await (await call2("/quran/config", USER)).json()) as any).extras, true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+/** Like setup(), but the signed-in user carries the given row fields (as the real /api middleware does). */
+function setupWithUser(row: Record<string, unknown>) {
+  const s = setup();
+  const app = new Hono<any>();
+  app.use("*", async (c, next) => { c.set("user", { ...row, id: Number(c.req.header("X-User")) }); await next(); });
+  app.route("/quran", quran);
+  const call = (path: string, user: number) => app.request(path, { headers: { "X-User": String(user) } }, s.env);
+  return { ...s, call };
+}

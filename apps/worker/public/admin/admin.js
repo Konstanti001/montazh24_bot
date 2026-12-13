@@ -206,6 +206,9 @@ async function openUser(id) {
   }
   $("block").textContent = u.blocked ? "Разблокировать" : "Заблокировать";
   $("block").classList.toggle("hidden", u.isAdmin);
+  $("qxOn").checked = Boolean(u.quranExtras);
+  $("qxOn").disabled = u.isAdmin;
+  $("qxNote").textContent = u.isAdmin ? "У админов всегда" : "";
 
   const tl = $("timeline");
   tl.replaceChildren();
@@ -268,6 +271,18 @@ async function toggleBlock() {
   } catch (e) { alertMsg("Не получилось: " + e.message); }
 }
 
+/** «Коран: перевод и тафсир»: открыть или закрыть пробные части ветки одному пользователю. */
+async function toggleQuranExtras() {
+  const box = $("qxOn"), on = box.checked;
+  box.disabled = true;
+  try {
+    const r = await api(`/users/${state.user.id}/quran-extras`, { method: "POST", body: JSON.stringify({ on }) });
+    state.user.quranExtras = r.quranExtras;
+    box.checked = r.quranExtras;
+  } catch (e) { box.checked = !on; alertMsg("Не получилось: " + e.message); }
+  finally { box.disabled = state.user.isAdmin; }
+}
+
 // ---------- start ----------
 async function init() {
   for (const b of document.querySelectorAll("#nav button")) b.onclick = () => show(b.dataset.tab);
@@ -278,6 +293,7 @@ async function init() {
   $("give").onclick = () => { $("giveBox").classList.toggle("hidden"); $("giveN").focus(); };
   $("giveOk").onclick = giveRenders;
   $("block").onclick = toggleBlock;
+  $("qxOn").onchange = toggleQuranExtras;
   $("q").oninput = () => { clearTimeout(state.timer); state.timer = setTimeout(() => { state.q = $("q").value.trim(); loadUsers(); }, 300); };
   for (const c of document.querySelectorAll("#filters .chip")) {
     c.onclick = () => {

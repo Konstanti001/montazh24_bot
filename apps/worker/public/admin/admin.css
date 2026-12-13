@@ -97,3 +97,13 @@ input, select, textarea { font-size: 16px !important; }
 .av.t3 { --av-bg: linear-gradient(135deg, #3a3f49, #262a31); --av-fg: #efd9a6; }
 .av.t4 { --av-bg: linear-gradient(135deg, #d8b878, #a9874d); --av-fg: #23262c; }
 .av.t5 { --av-bg: linear-gradient(135deg, #4a4232, #2a2620); --av-fg: #e8c477; }
+
+/* Строка доступа с тумблером, как в настройках iPhone (51×31, Apple HIG Toggles). */
+.access { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; margin-top: 8px; padding: 0 14px; background: var(--card); border-radius: 14px; cursor: pointer; }
+.access span { display: flex; flex-direction: column; font-size: 16px; }
+.access small { font-size: 13px; }
+.sw { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 51px; height: 31px; margin: 0; border-radius: 16px; background: rgba(255,255,255,.16); transition: background .25s; cursor: pointer; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.3); transition: left .25s cubic-bezier(.2,.8,.2,1); }
+.sw:checked { background: #34c759; }
+.sw:checked::after { left: 22px; }
+.sw:disabled { opacity: .55; cursor: default; }

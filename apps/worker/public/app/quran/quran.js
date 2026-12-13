@@ -10,7 +10,7 @@ import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
-import { goPage, setPageBack } from "../backstack.js";
+import { goPage, pushBack, setPageBack } from "../backstack.js";
 const KEPT = "quran-config";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -100,7 +100,7 @@ let ayahsReq = null;
 function timelineBody() {
   return JSON.stringify({
     ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, reciter: $("reciter").value,
-    read: readEff(), show: $("show").value, trWhen: S.trWhen, narrator: S.read !== "ar" ? S.tf.vp : undefined,
+    read: readEff(), show: $("show").value, trWhen: S.trWhen, narrator: readEff() !== "ar" ? S.tf.vp : undefined,
     subtitles: { trOn: true, trText: $("trText").checked, num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
   });
 }
@@ -542,11 +542,11 @@ async function ownFromPrefs(id) {
 }
 /** What goes into the reel, or a reason it cannot be built yet. */
 async function tafsirForBuild() {
-  if (!$("tafsirOn").checked) return undefined;
+  if (!tfOn()) return undefined;
   const text = await ensureTafsir();
   if (!text) throw new Error("Текст тафсира пустой.");
-  if (text.length > tfMax()) { openStep($("tafsirSec"), true); throw new Error(ERRORS.tafsir_too_long); }
-  if (S.tf.voice === "own" && !S.tf.ownId) { openStep($("tafsirSec"), true); throw new Error("Запишите тафсир своим голосом или выключите «Прочитаю сам»."); }
+  if (text.length > tfMax()) { openTafsir(); throw new Error(ERRORS.tafsir_too_long); }
+  if (S.tf.voice === "own" && !S.tf.ownId) { openTafsir(); throw new Error("Запишите тафсир своим голосом или выключите «Прочитаю сам»."); }
   if (S.tf.voice === "tts") {
     await loadNarrator();
     if (!S.tf.vp?.voice) { pickNarrator(); throw new Error("Выберите голос диктора."); }
@@ -577,11 +577,32 @@ function initTafsir() {
   $("tfFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) uploadOwn(f, `Файл «${f.name.slice(0, 40)}»`); };
   $("tafsir").addEventListener("change", () => { S.tf.full = ""; tafsirStale(); });
   $("tafsirOn").addEventListener("change", () => { if ($("tafsirOn").checked) { loadNarrator().catch(() => {}); ensureTafsir().catch((e) => toast(e.message)); } });
-  // Opening the step brings the text up to date.
-  $("tafsirSec").querySelector(".acc-h").addEventListener("click", () => {
-    if ($("tafsirSec").classList.contains("open") && $("tafsirOn").checked) ensureTafsir().catch((e) => toast(e.message));
-  });
+  $("tafsirLink").onclick = () => { haptic(); openTafsir(); };
+  $("tfBack").onclick = () => closeTafsir();
   tfMeta();
+}
+/**
+ * Тафсир на своей странице поверх Корана (решение Mi 2026-12-13), как редактор стиля: строка «Тафсир» в шаге
+ * «Аяты и чтец» открывает, «Назад» (или кнопка Telegram) возвращает. Открытие подтягивает текст к выбранным аятам.
+ */
+let tfUnback = null;
+function openTafsir() {
+  const page = $("tafsirSec");
+  if (page.classList.contains("open")) return;
+  page.classList.add("open");
+  page.querySelector(".tfp-b").scrollTop = 0;
+  document.documentElement.classList.add("tfp-open");
+  tfUnback = pushBack(closeTafsir);
+  if ($("tafsirOn").checked) ensureTafsir().catch((e) => toast(e.message));
+}
+function closeTafsir() {
+  const page = $("tafsirSec");
+  if (!page.classList.contains("open")) return;
+  stopListen();
+  page.classList.remove("open");
+  document.documentElement.classList.remove("tfp-open");
+  tfUnback?.(); tfUnback = null;
+  summary();
 }
 
 // ---------- frames: «Мои фото», uploads and the stock gallery share one ordered choice ----------
@@ -801,7 +822,7 @@ function autoHint() {
   if (fit === "ayah") {
     hint = n > 1 || !n ? "Кадр меняется с каждым аятом" : "Один кадр на все аяты";
   } else if (byLength && lenSec()) {
-    const vs = videoSec(), reel = lenSec() + ($("tafsirOn").checked ? tfSec() + 1 : 0);
+    const vs = videoSec(), reel = lenSec() + (tfOn() ? tfSec() + 1 : 0);
     hint = !vs ? "Видео по своей длине" : vs >= reel ? (fit === "last" ? "Видео по своей длине, у последнего срежется хвост" : "Видео по своей длине, лишнее срежется с длинных")
       : $("slowmo").value === "off" ? "Видео короче ролика, они повторятся" : "Видео короче ролика, они замедлятся";
   } else if (auto && n && lenSec()) {
@@ -1052,8 +1073,12 @@ function showSplit(flip) {
     b.animate([{ transform: "rotateX(-90deg)" }, { transform: "rotateX(0)" }], { duration: 170, easing: "cubic-bezier(.2,.8,.2,1)" });
   };
 }
+/** Перевод голосом и тафсир (Mi 2026-12-13): только админам и тем, кому админ открыл доступ в админке. */
+const extras = () => Boolean(S.cfg?.extras);
+/** The tafsir goes into the reel: switched on, and the user has access to it. */
+const tfOn = () => extras() && $("tafsirOn").checked;
 function readEff() {
-  if (S.read === "ar") return "ar";
+  if (S.read === "ar" || !extras()) return "ar";
   return S.output !== "mp3" && !$("subsOn").checked && !$("trOn").checked ? "tr" : "both";
 }
 function showTrWhen(flip) {
@@ -1082,14 +1107,14 @@ function syncOpts() {
 function setOutput(v) {
   S.output = v;
   $("visualSec").classList.toggle("hidden", v === "mp3");
-  // MP3: only what is heard is chosen in «Текст и аудио»; what is on screen is hidden.
-  for (const id of ["screenPart", "screenPart2"]) $(id).classList.toggle("hidden", v === "mp3");
+  // MP3: nothing is on screen, so the step «Текст и аудио» hides (the translation voice is in «Аяты и чтец»).
+  $("looksSec").classList.toggle("hidden", v === "mp3");
   $("reelOnly").classList.toggle("hidden", v === "mp3");
   $("go").textContent = v === "mp3" ? "Собрать MP3" : "Собрать ролик";
   summary();
 }
 /** The translation fetched from the source: needed when it is on screen or read aloud; otherwise none. */
-function trValue() { return $("trOn").checked || S.read !== "ar" ? $("translation").value || "none" : "none"; }
+function trValue() { return $("trOn").checked || readEff() !== "ar" ? $("translation").value || "none" : "none"; }
 /** What is on screen: the ayah, its translation, both or nothing (the two switches are independent). */
 function textMode() {
   if (S.output === "mp3") return "none";
@@ -1110,10 +1135,10 @@ function summary() {
     bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : S.cfg.stock ? "🏞 Кадры подберутся сами" : "🌙 Спокойный фон");
     bits.push(`🎬 Reels ${S.format}`);
   }
-  const tfOn = $("tafsirOn").checked;
-  if (tfOn) bits.push(`📚 Тафсир после аята${S.tf.voice === "own" ? ", мой голос" : ""}`);
+  const tfIn = tfOn();
+  if (tfIn) bits.push(`📚 Тафсир после аята${S.tf.voice === "own" ? ", мой голос" : ""}`);
   refreshLength();
-  if (lenSec()) bits.push(`⏱ ≈ ${fmt(lenSec() + (tfOn ? tfSec() + 1 : 0))}`);
+  if (lenSec()) bits.push(`⏱ ≈ ${fmt(lenSec() + (tfIn ? tfSec() + 1 : 0))}`);
   // Одна спокойная строка над кнопкой (минимализм, Mi 2026-12-11): подробности видны в шагах.
   const vids = S.output === "reel" ? videoSec() : null;
   $("summary").textContent = [...[bits[0], lenSec() ? bits[bits.length - 1] : null].filter(Boolean).map((b) => b.replace(/^\S+\s/, "")),
@@ -1125,13 +1150,13 @@ function summary() {
 function stepSums(rec, tr) {
   const r0 = S.rows[0];
   const ref = `${S.cfg.surahs[r0.surah - 1]?.name ?? ""} ${r0.surah}:${r0.from}${r0.to > r0.from ? `–${r0.to}` : ""}${S.rows.length > 1 ? ` и ещё ${S.rows.length - 1}` : ""}`;
-  setSum("sumAyahs", [ref, rec]);
+  // Перевод голосом и тафсир живут в первом шаге: на сложенном шаге видно, что они включены.
+  setSum("sumAyahs", [ref, rec, readEff() !== "ar" ? "перевод вслух" : null, tfOn() ? "тафсир" : null]);
   const pin = S.pin ? pinOf(S.pin) : null;
   const lookName = pin ? pin.title : ownLookName();
   setSum("sumLook", [pin ? pin.title : `Свой стиль: ${lookName}`]);
   const m = textMode();
-  const heard = readEff() === "tr" ? "вслух перевод" : readEff() === "both" ? `перевод вслух ${TR_WHEN[S.trWhen]}` : "";
-  setSum("sumText", m === "none" ? ["Без текста на экране", heard].filter(Boolean) : heard ? [heard, m === "tr" ? "на экране перевод" : m === "ayah" ? "на экране аят" : "на экране аят и перевод", lookName]
+  setSum("sumText", m === "none" ? ["Без текста на экране"]
     : m === "tr" ? ["Только перевод", tr.title, lookName]
     : [`Аят ${SPLIT_NAME[$("show").value] ?? "целиком"}`, m === "both" ? `перевод: ${tr.title}` : "без перевода", lookName]);
   const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
@@ -1139,12 +1164,9 @@ function stepSums(rec, tr) {
     : S.cfg.stock ? (themes.length ? `Стоки: ${themes.slice(0, 2).join(", ")}` : "Кадры подберутся сами") : "Спокойный тёмный фон";
   setSum("sumBg", [bg, `вид: ${BG_LOOKS[S.bgLook]?.name ?? "кино"}`]);
   setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? `заголовок: ${$("titleText").value.trim()}` : "без заголовка"]);
-  const t = $("tafsirOn").checked;
-  $("tafsirState").textContent = t ? "вкл" : "выкл";
-  $("tafsirState").classList.toggle("on", t);
-  const who = S.tf.voice === "own" ? "мой голос" : S.tf.vp?.voice ? `диктор: ${voiceSummary(S.tf.vcfg, S.tf.vp).name}` : "диктор";
+  // Строка «Тафсир» в первом шаге: выключен — «выкл», включён — чей тафсир и примерная длина.
   const sec = tfSec();
-  setSum("sumTafsir", t ? [$("tafsir").selectedOptions[0]?.textContent.replace(/ · араб\.$/, "") ?? "", S.tf.mode === "summary" ? "выжимка" : null, who, sec ? `≈ ${fmt(sec)}` : null] : ["Выключен"]);
+  setSum("tafsirName", $("tafsirOn").checked ? [$("tafsir").selectedOptions[0]?.textContent.replace(/ · араб\.$/, "") ?? "", S.tf.mode === "summary" ? "выжимка" : null, sec ? `≈ ${fmt(sec)}` : null] : ["выкл"]);
 }
 function setSum(id, parts) { $(id).textContent = parts.filter(Boolean).join(" · "); }
 
@@ -1182,8 +1204,8 @@ function clearRail() {
   summary();
 }
 /**
- * Which step the build is at, by the job status. The tafsir is voiced first on the server (status «voicing»),
- * but its step stays last on the page: it lights up on its own and does not move the rail of the others.
+ * Which step the build is at, by the job status. The tafsir (its own page since 2026-12-13) is voiced first on the
+ * server (status «voicing»): the rail waits on the first step meanwhile.
  */
 const BUILD = {
   ayahs: { run: "Получаю аяты и чтение…", fin: "Аяты и чтение получены" },
@@ -1193,7 +1215,7 @@ const BUILD = {
 };
 const BUILD_AT = { queued: 0, starting: 0, voicing: 0, transcribing: 0, rendering: 1, uploading: 3, done: 4 };
 function startBuild() {
-  S.building = true; S.railDone = false; S.buildAt = -1; S.tfVoiced = null;
+  S.building = true; S.railDone = false; S.buildAt = -1;
   document.querySelector("main").classList.add("building");
   openStep(null, false);
   for (const st of steps()) { st.classList.remove("run", "fin"); fillRail(st, 0, 0); }
@@ -1217,16 +1239,6 @@ function showBuild(status) {
     if (!run) delete st.dataset.filling;
     if (fin || run) $(st.querySelector(".sum").id).textContent = fin ? b.fin : b.run;
   });
-  const tf = $("tafsirSec");
-  if (!$("tafsirOn").checked) return;
-  if (status === "voicing") S.tfVoiced = false;
-  const tfRun = status === "voicing", tfFin = !tfRun && (S.tfVoiced === false || status === "done") && !["queued", "starting"].includes(status);
-  if (tfFin) S.tfVoiced = true;
-  tf.classList.toggle("run", tfRun);
-  tf.classList.toggle("fin", tfFin || S.tfVoiced === true);
-  if (tfRun && !tf.dataset.filling) { tf.dataset.filling = "1"; requestAnimationFrame(() => requestAnimationFrame(() => fillRail(tf, 85, 20))); }
-  if (tfFin || S.tfVoiced) fillRail(tf, 100, .4);
-  if (tfRun || tfFin || S.tfVoiced) $("sumTafsir").textContent = tfRun ? "Озвучиваю тафсир…" : "Тафсир озвучен";
 }
 function endBuild(ok) {
   S.building = false;
@@ -1366,17 +1378,17 @@ async function go() {
   $("go").disabled = true;
   try {
     // The tafsir follows the ayahs chosen now: a text for other ayahs is loaded (and summarised) again first.
-    if ($("tafsirOn").checked && S.tf.for !== tfSig()) showBusy("Готовлю тафсир к новым аятам…");
+    if (tfOn() && S.tf.for !== tfSig()) showBusy("Готовлю тафсир к новым аятам…");
     const tafsir = await tafsirForBuild().finally(hideBusy);
     // The translation read aloud takes the narrator of «Настройки → Настройка голоса».
-    if (S.read !== "ar") {
+    if (readEff() !== "ar") {
       await loadNarrator();
       if (!S.tf.vp?.voice) { pickNarrator(); throw new Error("Выберите голос диктора."); }
     }
     const r = await api("/quran/render", { method: "POST", body: JSON.stringify({
       tafsir,
       ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, reciter: $("reciter").value, show: $("show").value,
-      read: readEff(), trWhen: S.trWhen, narrator: S.read !== "ar" ? S.tf.vp : undefined,
+      read: readEff(), trWhen: S.trWhen, narrator: readEff() !== "ar" ? S.tf.vp : undefined,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
       visuals: {
@@ -1439,6 +1451,7 @@ function applyFlags() {
   else $("stockSource").value = S.cfg.stockSources?.pexels ? "pexels" : "pixabay";
   $("noStock").classList.toggle("hidden", S.cfg.stock);
   $("adminSec").classList.toggle("hidden", !S.cfg.isAdmin);
+  $("qExtras").classList.toggle("hidden", !extras());
 }
 /** The saved choice on the page. */
 function showPrefs(p, fromLink) {
