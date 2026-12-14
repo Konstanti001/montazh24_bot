@@ -565,3 +565,6 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .pin .pk-gear { position: absolute; z-index: 5; top: 7px; right: 7px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: rgba(20,18,14,.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); opacity: 0; transform: scale(.6); transition: opacity .2s ease, transform .25s cubic-bezier(.2,.8,.2,1); pointer-events: none; }
 .pin .pk-gear svg { width: 16px; height: 16px; fill: none; stroke: #F3EAD6; stroke-width: 1.6; }
 .pin.on .pk-gear { opacity: 1; transform: none; }
+
+/* Серая строка под меню «Как менять кадры» / «Если видео короче» (Mi 2026-12-14): 13 px, вторичный цвет (Apple HIG footnote). */
+.sel-hint { display: block; margin: 6px 0 12px; font-size: 13px; line-height: 1.35; font-weight: 400; color: var(--hint); }

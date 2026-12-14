@@ -147,3 +147,13 @@ test("карточки ленты формы телефона, на выбран
   assert.match(js, /\$\{GEAR\}<\/span><span class="pk-pn">/);
   assert.equal(/\.pin\.on \n/.test(css), false, "висячий селектор ломал правила первого шага");
 });
+
+test("понятные названия меню кадров и серая строка под ними (решение Mi 2026-12-14)", async () => {
+  const { SHOT_FITS, SLOW_MOTIONS } = await import("../packages/shared/src/textreel.ts");
+  assert.equal(SHOT_FITS.ayah, "С каждым аятом");
+  assert.equal(SHOT_FITS.last, "Видео целиком, друг за другом");
+  assert.equal(SLOW_MOTIONS.off, "Повторять с начала");
+  assert.match(html, /<label>Как менять кадры <select id="fit"><\/select><small class="sel-hint" id="fitHint"><\/small><\/label>/);
+  assert.match(html, /<label>Если видео короче <select id="slowmo"><\/select><small class="sel-hint" id="slowmoHint"><\/small><\/label>/);
+  assert.match(js, /function summary\(\) \{\n  selHints\(\);/);
+});

@@ -879,6 +879,22 @@ function seg(id, onPick) {
     haptic(); onPick(b.dataset.v);
   }));
 }
+// Одна серая строка под меню о выбранном пункте (решение Mi 2026-12-14: названия без подсказки были непонятны).
+const FIT_HINTS = {
+  ayah: "Каждый аят начинается с нового кадра",
+  last: "Видео идут целиком, одно за другим",
+  length: "Лишнее срежется с самых длинных видео",
+  equal: "Ролик делится на все видео поровну",
+};
+const SLOWMO_HINTS = {
+  blend: "Видео замедлится, сборка быстрая",
+  flow: "Замедлится чётче, сборка дольше",
+  off: "Видео начнётся сначала, без замедления",
+};
+function selHints() {
+  $("fitHint").textContent = FIT_HINTS[$("fit").value] || "";
+  $("slowmoHint").textContent = SLOWMO_HINTS[$("slowmo").value] || "";
+}
 function fillSelect(id, items, value) {
   const s = $(id); s.innerHTML = "";
   for (const it of items) { const o = el("option", null, it.title); o.value = it.id; s.append(o); }
@@ -1286,6 +1302,7 @@ function textMode() {
   return a && t ? "both" : a ? "ayah" : t ? "tr" : "none";
 }
 function summary() {
+  selHints();
   if (!S.cfg) return;
   const rec = S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title ?? "";
   const tr = S.cfg.translations.find((t) => t.id === trValue());
