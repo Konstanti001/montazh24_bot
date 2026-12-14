@@ -5,7 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261214za";
+import { openLookStudio } from "./lookstudio.js?v=20261214zb";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -935,6 +935,22 @@ function pinFrame(p, smp) {
     + (page.reciter ? `<div class="pk-pabs pk-prec" style="bottom:${(1 - pv.rec.y) * 100}%;${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? "text-shadow:0 0 1.2cqw rgba(255,255,255,.55);" : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div>` : "");
 }
 function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+/**
+ * Лента как карусель (Mi 2026-12-14: «перелистываются тяжело, без анимации»): карточка в центре в полный рост, соседние
+ * плавно уменьшаются и темнеют по мере удаления от центра, вслед за пальцем.
+ */
+function flowPins() {
+  const box = $("pins");
+  if (!box || reduceMotion()) return;
+  const mid = box.getBoundingClientRect().left + box.clientWidth / 2;
+  for (const b of box.querySelectorAll(".pin")) {
+    const r = b.getBoundingClientRect();
+    const d = Math.min(1, Math.abs(r.left + r.width / 2 - mid) / r.width);
+    b.style.transform = `scale(${(1 - 0.1 * d).toFixed(3)})`;
+    b.style.opacity = (1 - 0.35 * d).toFixed(3);
+  }
+}
+const hasOwnLook = () => (S.cfg.looks || []).length > 0;
 function paintPins() {
   const box = $("pins");
   if (!box || !S.cfg?.pins) return;
@@ -942,8 +958,15 @@ function paintPins() {
   const own = `<button type="button" class="pin${cur ? "" : " on"}" data-id="" role="radio" aria-checked="${!cur}"><span class="pk-pv pk-pown"><span class="pk-pbg" style="background:${PIN_BG.cinema}"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg><small>${esc(ownLookName() || "Стандартный")}</small></span><span class="pk-pn">Свой стиль</span></button>`;
   const smp = pinSample();
   const keep = box.scrollLeft;
-  box.innerHTML = own + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p, smp)}${p.fonts?.length ? `<span class="pk-i" role="button" tabindex="0" aria-label="Какие шрифты">i</span>` : ""}</span><span class="pk-pn">${esc(p.title)}</span></button>`).join("");
+  // «Свой стиль» только когда есть сохранённый свой стиль (Mi 2026-12-14: «пока нету никакого сохранённого»).
+  box.innerHTML = (hasOwnLook() ? own : "") + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p, smp)}${p.fonts?.length ? `<span class="pk-i" role="button" tabindex="0" aria-label="Какие шрифты">i</span>` : ""}</span><span class="pk-pn">${esc(p.title)}</span></button>`).join("");
   box.scrollLeft = keep;
+  flowPins();
+  if (!box.dataset.flow) {
+    box.dataset.flow = "1";
+    let raf = 0;
+    box.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; flowPins(); }); }, { passive: true });
+  }
   // A tap on a card (the one peeking from the edge too) picks it and brings it to the first place; the next one rides in.
   for (const b of box.querySelectorAll(".pin")) b.onclick = (e) => {
     haptic();
@@ -1030,9 +1053,8 @@ function editPin(id, card) {
   // The look's own lines over the frame; the frame's picture and colour come from the studio itself.
   const smp = pinSample(), strip = (x) => pinFrame(x, smp).replace(/^<div class="pk-pbg"[^>]*><\/div>/, "");
   // Соседние виды по бокам, свайп листает их прямо в настройке (Mi 2026-12-13, по образцам каруселей).
-  const looks = S.cfg.pins.map((x) => { const bg = lookBg(x.id); return { id: x.id, title: x.title, overlay: strip(x), photo: bg ? bg.thumb || bg.url : "" }; });
-  openStudio({ from: pv, title: p.title, overlay: strip(p), looks, index: S.cfg.pins.indexOf(p),
-    fromFor: (lid) => $("pins").querySelector(`.pin[data-id="${CSS.escape(lid)}"] .pk-pv`) });
+  // В настройке только эта карточка, без соседей и свайпов (Mi 2026-12-14): листают виды в ленте.
+  openStudio({ from: pv, title: p.title, overlay: strip(p) });
 }
 /**
  * «Вид кадра» (Mi 2026-12-13): the selected card rises as a window (not the whole screen) with the ready looks and the
@@ -1072,6 +1094,9 @@ function pickPin(id, fromUser) {
     S.fromStudio = false;
     if (p) {
       pickBgLook(p.page.bgLook);
+      // Вид кадра, настроенный на этой карточке раньше, возвращается вместе с ней (Mi 2026-12-14).
+      const f = S.pinFrames?.[p.id];
+      if (f) setFrame(f);
       $("labelOn").checked = !!p.page.label; S.labelFmt = p.page.label || "name";
       S.reciterOn = p.page.reciter; S.dim = p.page.dim;
       if ($("numOn").checked !== p.page.num) { $("numOn").checked = p.page.num; $("numOn").dispatchEvent(new Event("change")); }
@@ -1112,7 +1137,6 @@ function pickBgLook(id, apply = true) {
     $("gradeAmt").value = String(p.amt); $("vignette").value = String(p.vig); $("grain").checked = p.grain;
     setIf("motion", p.motion); setIf("transition", p.tr);
   }
-  $("lookStudioName").textContent = { cinema: "Кино", clean: "Чисто", warm: "Тёплый", night: "Ночь", bw: "Ч/Б" }[L];
   bgLookLabels();
 }
 function bgLookLabels() {
@@ -1122,6 +1146,13 @@ function bgLookLabels() {
 }
 function bgLookParts() {
   return { grade: BG_LOOKS[S.bgLook]?.grade ?? "cinema", gradeAmt: Number($("gradeAmt").value), vignette: Number($("vignette").value), grain: $("grain").checked, motion: $("motion").value || "auto" };
+}
+/** Ставит на страницу вид кадра из примерки или из памяти карточки. */
+function setFrame(v) {
+  pickBgLook(v.bgLook ?? v.look, false);
+  $("gradeAmt").value = String(v.gradeAmt); $("vignette").value = String(v.vignette); $("grain").checked = v.grain;
+  setIf("motion", v.motion); setIf("transition", v.transition);
+  bgLookLabels();
 }
 /** «Вид кадра»: примерка на выбранных кадрах (просьба Mi 2026-12-13); «Сохранить» ставит выбор на страницу. */
 function openStudio(lift = null) {
@@ -1133,13 +1164,11 @@ function openStudio(lift = null) {
     value: { look: S.bgLook, gradeAmt: Number($("gradeAmt").value), vignette: Number($("vignette").value), grain: $("grain").checked, motion: $("motion").value || "auto", transition: $("transition").value || "fade" },
     photos, ayah: a ? { ar: a.ar, tr: $("trOn").checked ? a.tr : "" } : null,
     motions: S.cfg.motions || [], transitions: S.cfg.transitions || [], lift,
-    onSave: (v, lookId) => {
-      // Пролистали к другому виду и сохранили: выбран он, а вид кадра — тот, что настроен в окошке.
-      if (lookId && lookId !== S.pin) { pickPin(lookId, true); requestAnimationFrame(() => pinToFront(lookId, true)); }
-      pickBgLook(v.look, false);
-      $("gradeAmt").value = String(v.gradeAmt); $("vignette").value = String(v.vignette); $("grain").checked = v.grain;
-      setIf("motion", v.motion); setIf("transition", v.transition);
-      bgLookLabels(); summary(); S.touched = true; savePrefsSoon();
+    onSave: (v) => {
+      setFrame(v);
+      // Настройка остаётся за этой карточкой: при следующем выборе карточки вид кадра вернётся (Mi 2026-12-14).
+      if (S.pin) S.pinFrames = { ...S.pinFrames, [S.pin]: { bgLook: S.bgLook, gradeAmt: v.gradeAmt, vignette: v.vignette, grain: v.grain, motion: v.motion, transition: v.transition } };
+      summary(); S.touched = true; savePrefsSoon();
     },
   });
 }
@@ -1256,11 +1285,11 @@ function stepSums(rec, tr) {
   setSum("sumAyahs", [ref, rec, readEff() !== "ar" ? "перевод вслух" : null, tfOn() ? "тафсир" : null]);
   const pin = S.pin ? pinOf(S.pin) : null;
   const lookName = pin ? pin.title : ownLookName();
-  // «Вид и фон» (Mi 2026-12-13): the look, what the frames are, and «Вид кадра».
+  // «Вид и фон»: the look and what the frames are (без «вид кадра: …», Mi 2026-12-14: путал с выбранным видом).
   const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
   const bg = S.picked.length ? `кадров: ${S.picked.length}` : !S.cfg.stock ? "тёмный фон"
     : pin?.bg ? `фон: ${pin.bg.title}` : themes.length ? `стоки: ${themes.slice(0, 2).join(", ")}` : "кадры подберутся сами";
-  setSum("sumLook", [pin ? pin.title : `Свой стиль: ${lookName}`, bg, `вид кадра: ${BG_LOOKS[S.bgLook]?.name ?? "кино"}`]);
+  setSum("sumLook", [pin ? pin.title : `Свой стиль: ${lookName}`, bg]);
   const m = textMode();
   setSum("sumText", m === "none" ? ["Без текста на экране"]
     : m === "tr" ? ["Только перевод", tr.title, lookName]
@@ -1424,6 +1453,7 @@ function applyPrefs(p, fromLink) {
   setIf("autoShot", p.autoShot);
   setIf("shot", p.shotSec);
   // «Вид кадра»: a saved choice comes back with its parts; an older one starts from «Кино».
+  if (p.pinFrames && typeof p.pinFrames === "object") S.pinFrames = { ...p.pinFrames };
   pickBgLook(p.bgLook || "cinema", true);
   if (p.bgLook) {
     setIf("gradeAmt", p.gradeAmt); setIf("vignette", p.vignette); setIf("grain", p.grain); setIf("motion", p.motion); setIf("transition", p.transition);
@@ -1459,7 +1489,7 @@ function collectPrefs() {
     transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value),
     bgLook: S.bgLook, ...bgLookParts(),
     subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked,
-    pin: S.pin || "", dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf",
+    pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf",
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
   };
@@ -1647,6 +1677,8 @@ async function init() {
   // The narrator line shows the voice at once (not «…»), whatever is switched on.
   loadNarrator().catch(() => {});
   loadLookBgs();
+  // Нет своего сохранённого стиля, а карточка вида не выбрана: выбрана первая готовая (карточки «Свой стиль» нет).
+  if (!S.pin && !hasOwnLook() && S.cfg.pins?.length) pickPin(S.cfg.pins[0].id, true);
   $("reciter").onchange = () => { stopReciter(); hlRow(); paintReciters(); paintPins(); summary(); };
   // «Вид» opened: the chosen ayah's text for the cards, and the picked card in the first place.
   $("pinSec").querySelector(".acc-h").addEventListener("click", () => {
@@ -1673,7 +1705,6 @@ async function init() {
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
   $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
-  $("lookStudio").onclick = () => { haptic(); openFrameLook(); };
   for (const id of ["gradeAmt", "vignette"]) $(id).addEventListener("input", bgLookLabels);
   $("go").onclick = go;
   $("photoFiles").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };

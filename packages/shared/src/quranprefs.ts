@@ -77,6 +77,17 @@ export const QuranPrefsSchema = z.object({
   dim: opt(z.number().int().min(0).max(80)),
   /** Which ready-made look «как на образце» was picked last ("" = none). */
   pin: opt(z.string().max(20)),
+  /**
+   * «Вид кадра» настроенный на карточке вида (Mi 2026-12-14): у каждой карточки свой, возвращается при её выборе.
+   */
+  pinFrames: opt(z.record(z.string().max(20), z.object({
+    bgLook: z.enum(["cinema", "clean", "warm", "night", "bw"]),
+    gradeAmt: z.number().int().min(0).max(100),
+    vignette: z.number().int().min(0).max(100),
+    grain: z.boolean(),
+    motion: z.enum(keys(PHOTO_MOTIONS)),
+    transition: z.enum(keys(SHOT_TRANSITIONS)),
+  })).refine((o) => Object.keys(o).length <= 16)),
   /** The ayah number's sign: the mushaf's ornament or our ring. */
   numMark: opt(z.enum(["mushaf", "ring"])),
 });

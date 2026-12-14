@@ -5,19 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261214zb" />
+  <link rel="modulepreload" href="./quran.js?v=20261214zc" />
   <link rel="modulepreload" href="../subsettings.js?v=20261213w" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
   <link rel="modulepreload" href="./drum.js" />
-  <link rel="modulepreload" href="./lookstudio.js?v=20261214za" />
+  <link rel="modulepreload" href="./lookstudio.js?v=20261214zb" />
   <link rel="modulepreload" href="../mediaviewer.js" />
   <link rel="modulepreload" href="../quick.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261214za" />
+  <link rel="stylesheet" href="./quran.css?v=20261214zb" />
 </head>
 <body>
   <main class="qmain">
@@ -100,11 +100,8 @@
             <div id="pickedList" class="thumbs qstrip"></div>
           </div>
           <div id="pins" class="pins" role="radiogroup" aria-label="Вид ролика"></div>
-          <!-- «Вид кадра» (Mi 2026-12-13): значок кинокамеры, без стрелки; тап поднимает выбранную карточку окошком с готовыми
-               видами (Кино, Чисто, Тёплый, Ночь, Ч/Б) и четырьмя шагами. -->
-          <div class="qbglook">
-            <button type="button" id="lookStudio" class="tx-row tx-nav tx-cam"><svg class="tx-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="12" height="10" rx="2"/><path d="M15 11.5l5-3v9l-5-3"/><circle cx="6.5" cy="5" r="2"/><circle cx="11.5" cy="5" r="2"/></svg><span class="tx-l">Вид кадра</span><span class="tx-v" id="lookStudioName">Кино</span></button>
-          </div>
+          <!-- Строка «Вид кадра» под лентой убрана (Mi 2026-12-14: показывала не тот вид, что выбран). Настройка кадра:
+               второе нажатие на выбранную карточку. -->
           <label class="q"><span class="qt"><b>Ещё настройки</b></span><input id="fineOn" type="checkbox" class="switch" /></label>
           <div class="reveal" data-for="fineOn"><div>
             <!-- «Ещё настройки» (Mi 2026-12-14): только то, чего нет в «Вид кадра». Цвет, виньетка, зерно, камера и переход
@@ -284,6 +281,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261214zb"></script>
+  <script type="module" src="./quran.js?v=20261214zc"></script>
 </body>
 </html>
