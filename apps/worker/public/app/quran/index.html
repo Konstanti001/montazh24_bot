@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261214zi" />
+  <link rel="modulepreload" href="./quran.js?v=20261214zj" />
   <link rel="modulepreload" href="../subsettings.js?v=20261213w" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261214zf" />
+  <link rel="stylesheet" href="./quran.css?v=20261214zg" />
 </head>
 <body>
   <main class="qmain">
@@ -25,6 +25,9 @@
       <a href="/app/" class="qback" aria-label="На главную">‹</a>
       <div class="qtt"><div class="qtitle">Коран → Reels</div></div>
       <span id="projNo" class="badge hidden"></span>
+      <!-- Технические кнопки для проверки (Mi 2026-12-14): меню «⋮» в правом верхнем углу, только админам.
+           Новые служебные кнопки добавляем сюда, а не вниз страницы. -->
+      <button type="button" id="adminMenuBtn" class="qmore hidden" aria-label="Служебное меню" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
     </header>
 
     <!-- Шаги сложены гармошкой: повторное нажатие закрывает шаг, на сложенном видно, что в нём выбрано.
@@ -224,8 +227,8 @@
       </div>
     </section>
 
-    <section id="adminSec" class="hidden">
-      <button type="button" id="qfCheck" class="secondary">🔑 Проверить ключ Quran.Foundation</button>
+    <section id="adminSec" class="qmenu hidden" role="menu" aria-label="Служебное меню">
+      <button type="button" id="qfCheck" class="secondary">Проверить ключ Quran.Foundation</button>
       <div id="qfResult" class="muted"></div>
       <button type="button" id="qfWords" class="secondary">Проверить чтецов и пословный перевод</button>
       <div id="qfWordsResult" class="muted" style="white-space:pre-wrap;user-select:text"></div>
@@ -284,6 +287,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261214zi"></script>
+  <script type="module" src="./quran.js?v=20261214zj"></script>
 </body>
 </html>
