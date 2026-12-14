@@ -8,7 +8,7 @@ import {
 } from "@montazher/shared";
 import { probe, run, runOk, wasInterrupted } from "./ffmpeg.ts";
 import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
-import { reciteAyahs } from "./quran.ts";
+import { kulievVoicer, reciteAyahs } from "./quran.ts";
 
 /** Seconds of silence before the first word and after the last one. */
 export const LEAD_SEC = 0.25;
@@ -683,7 +683,9 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       const tafsir = spec.quran.tafsir ? (await cb({ status: "voicing" }), await voiceTafsir(dir, spec, job)) : null;
       const readsTr = spec.quran.read !== undefined && spec.quran.read !== "ar";
       if (readsTr && !tafsir) await cb({ status: "voicing" });
-      const r = await reciteAyahs(dir, spec.quran, LEAD_SEC, readsTr ? translationVoicer(dir, spec, job.ownVoices ?? {}, keysFromEnv(),
+      // «Эльмир Кулиев (запись)»: the recorded reading of the same translation, not a synthetic voice (Mi 2026-12-14).
+      const recorded = spec.quran.trVoice === "kuliev" && spec.quran.translation === "ru.kuliev";
+      const r = await reciteAyahs(dir, spec.quran, LEAD_SEC, readsTr && recorded ? kulievVoicer(dir, spec.quran.ayahs) : readsTr ? translationVoicer(dir, spec, job.ownVoices ?? {}, keysFromEnv(),
         // After each sentence the narrator reads pieces of the translation, not whole ayahs: the per-ayah cache does not fit.
         spec.quran.read === "both" && spec.quran.trWhen === "part" ? [] : job.trCache) : undefined, job.ayahAudio, job.ayahWords);
       await cb({ status: "rendering" });

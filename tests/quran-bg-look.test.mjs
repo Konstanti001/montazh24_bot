@@ -161,3 +161,10 @@ test("«Тёплый» в ролике: цветовая температура 
   assert.equal(gradeFilter("warm", 100), "colortemperature=temperature=3800:mix=1:pl=1,eq=saturation=1.08:gamma=1.03");
   assert.match(gradeFilter("warm", 60), /mix=0\.6:/);
 });
+
+test("голос перевода: запись Кулиева первой, диктор вторым; сборка и примерка знают выбор (Mi 2026-12-14)", () => {
+  assert.match(html, /<button type="button" id="trVoice" class="tx-flip" data-v="kuliev"><span>Запись<\/span><\/button>/);
+  assert.match(js, /trVoice: "kuliev",/);
+  assert.match(js, /trVoice: S\.trVoice, narrator: readEff\(\) !== "ar" && S\.trVoice === "tts" \? S\.tf\.vp : undefined/);
+  assert.match(js, /ru\.kuliev-audio-2\/\$\{n\}\.mp3/);
+});

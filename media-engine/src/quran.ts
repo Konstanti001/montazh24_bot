@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { arabicWords, AYAH_AUDIO_BITRATES, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { arabicWords, AYAH_AUDIO_BITRATES, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -39,8 +39,58 @@ async function fetchAyah(reciter: QuranPart["reciter"], n: number, path: string,
   throw new Error(`Не удалось скачать аят ${n} у чтеца (${last})`);
 }
 
-/** One ayah's audio voiced elsewhere (the translation read by the narrator), 48 kHz mono WAV. */
-export type VoiceTranslation = (texts: string[]) => Promise<{ path: string; duration: number }[]>;
+/**
+ * One ayah's audio voiced elsewhere (the translation read by the narrator), 48 kHz mono WAV. `ayahOf[k]`: which ayah
+ * the text k belongs to (several texts of one ayah after each sentence), for a voice recorded per ayah.
+ */
+export type VoiceTranslation = (texts: string[], ayahOf: number[]) => Promise<{ path: string; duration: number }[]>;
+
+/**
+ * «Эльмир Кулиев (запись)» (Mi 2026-12-14): the recorded translation, one file per ayah, trimmed of its edge silence.
+ * When an ayah's translation is read in pieces (after each sentence), its file is cut at the reader's pauses nearest
+ * to where the pieces' letters put them (`partBorders`, as the reciter's file without word times).
+ */
+export function kulievVoicer(dir: string, ayahs: QuranPart["ayahs"]): VoiceTranslation {
+  return async (texts, ayahOf) => {
+    const need = [...new Set(ayahOf)];
+    const whole = new Map<number, { path: string; duration: number }>();
+    let next = 0;
+    const worker = async () => {
+      for (let k = next++; k < need.length; k = next++) {
+        const i = need[k]!;
+        const mp3 = join(dir, `kuliev-${i}.mp3`), wav = join(dir, `kuliev-${i}.wav`);
+        let last = "";
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const res = await fetch(kulievAudioUrl(ayahs[i]!.n), { signal: AbortSignal.timeout(60_000) });
+            if (!res.ok) throw new Error(`${res.status}`);
+            const buf = Buffer.from(await res.arrayBuffer());
+            if (buf.length < 500 || buf.length > MAX_AYAH_BYTES) throw new Error("size");
+            await writeFile(mp3, buf);
+            last = "";
+            break;
+          } catch (e) { last = String((e as Error).message ?? e); await new Promise((r) => setTimeout(r, 800 * (attempt + 1))); }
+        }
+        if (last) throw new Error(`Не удалось скачать запись перевода аята ${ayahs[i]!.key} (${last})`);
+        await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", mp3, "-af", "aresample=48000,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.1,areverse", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", wav], "kuliev audio");
+        whole.set(i, { path: wav, duration: (await probe(wav)).duration });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, need.length) }, worker));
+    const out: { path: string; duration: number }[] = new Array(texts.length);
+    for (const i of need) {
+      const ks = ayahOf.map((a, k) => (a === i ? k : -1)).filter((k) => k >= 0);
+      const w = whole.get(i)!;
+      if (ks.length === 1) { out[ks[0]!] = w; continue; }
+      const cuts = partBorders(ks.map((k) => texts[k]!), Math.max(0.2, w.duration - 0.1), await pausesIn(w.path));
+      for (const [j, k] of ks.entries()) {
+        const from = j ? cuts[j - 1]! : 0, to = j < ks.length - 1 ? cuts[j]! : w.duration;
+        out[k] = await cut(w.path, join(dir, `kuliev-${i}-p${j}.wav`), from, to);
+      }
+    }
+    return out;
+  };
+}
 
 /** Quran word highlight: the ayah's Quran.Foundation file and its word segments. */
 export type AyahWords = { audio: string; segs: number[][] } | null;
@@ -183,7 +233,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
         units.push({ ayah: i, ar: sp.ar[k]!, tr: sp.tr[k]!.trim(), arPath: c.path, arDur: c.duration, pauses: [], times, ...(k === sp.ar.length - 1 ? { key: a.key } : {}) });
       }
     }
-    const trs = await voiceTr!(units.map((u) => u.tr));
+    const trs = await voiceTr!(units.map((u) => u.tr), units.map((u) => u.ayah));
     if (trs.length !== units.length) throw new Error("Перевод озвучен не полностью");
     const durs: number[] = [];
     units.forEach((u, k) => {
@@ -200,7 +250,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
     timed = { words: t.words, phrases: t.phrases, spans };
   } else if (when === "end") {
     // All the ayahs as the reciter reads them, a pause, then all their translations read by the narrator.
-    const trs = await voiceTr!(ayahs.map((a) => a.tr.trim()));
+    const trs = await voiceTr!(ayahs.map((a) => a.tr.trim()), ayahs.map((_, i) => i));
     if (trs.length !== ayahs.length) throw new Error("Перевод озвучен не полностью");
     const recDurs = rec.map((r) => r.duration);
     rec.forEach((r, i) => { files.push(r.path); if (i < rec.length - 1) files.push(gap); });
@@ -220,7 +270,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
     });
     timed = t;
   } else {
-    const trs = read !== "ar" ? await voiceTr!(ayahs.map((a) => a.tr.trim())) : [];
+    const trs = read !== "ar" ? await voiceTr!(ayahs.map((a) => a.tr.trim()), ayahs.map((_, i) => i)) : [];
     if (read !== "ar" && trs.length !== ayahs.length) throw new Error("Перевод озвучен не полностью");
     const durs: number[] = [];
     ayahs.forEach((_, i) => {

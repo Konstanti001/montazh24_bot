@@ -15,7 +15,7 @@ const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", 
 const FONTS = new URL("../fonts", import.meta.url).pathname;
 
 const Q: QuranPart = {
-  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", trWhen: "ayah", subs: true, trText: true, num: false, hl: false, learn: false, label: false, labelFmt: "name", reciterName: false, heading: "", ranges: [{ surah: 112, from: 1, to: 2 }],
+  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", trWhen: "ayah", trVoice: "tts", subs: true, trText: true, num: false, hl: false, learn: false, label: false, labelFmt: "name", reciterName: false, heading: "", ranges: [{ surah: 112, from: 1, to: 2 }],
   ayahs: [
     { key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." },
     { key: "112:2", n: 6223, ar: "ٱللَّهُ ٱلصَّمَدُ", tr: "Аллах Самодостаточный." },
@@ -186,4 +186,29 @@ test("номер аята «۝٤» со знаком «кольцо» рисуе
   const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: false, font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", numMark: "ring" } });
   const ass = buildAss([{ w: "وَبِٱلْءَاخِرَةِ هُمْ يُوقِنُونَ ۝٤", start: 0, end: 2 }], b);
   assert.match(ass, /يُوقِنُونَ(\{\\r\})? \{\\fnFirdaws Ayah Number Bold\\fs\d+\\fsp0[^}]*\}۝٤\{\\r/);
+});
+
+test("«Эльмир Кулиев (запись)»: файл аята целиком, а после предложений режется на паузе чтеца (Mi 2026-12-14)", { skip: spawnSync("ffmpeg", ["-version"]).status !== 0 }, async () => {
+  const { kulievVoicer } = await import("../src/quran.ts");
+  const dir = await mkdtemp(join(tmpdir(), "kuliev-"));
+  const real = globalThis.fetch;
+  try {
+    // 1,2 s голоса, 0,6 с тишины, 1,2 с голоса: запись одного аята из двух предложений.
+    const mp3 = join(dir, "src.mp3");
+    ff("-f", "lavfi", "-i", "sine=f=300:d=1.2", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-f", "lavfi", "-i", "sine=f=300:d=1.2",
+      "-filter_complex", "[1]atrim=0:0.6[s];[0][s][2]concat=n=3:v=0:a=1", "-ac", "1", mp3);
+    const buf = await readFile(mp3);
+    const asked: string[] = [];
+    globalThis.fetch = (async (u: string) => { asked.push(String(u)); return new Response(buf); }) as typeof fetch;
+    const voice = kulievVoicer(dir, Q.ayahs);
+    const two = await voice(["Скажи:", "«Он — Аллах Единый»."], [0, 0]);
+    assert.equal(two.length, 2);
+    assert.ok(Math.abs(two[0]!.duration - 1.5) < 0.25 && Math.abs(two[1]!.duration - 1.5) < 0.25, JSON.stringify(two.map((x) => x.duration)));
+    const one = await voice([Q.ayahs[1]!.tr], [1]);
+    assert.ok(Math.abs(one[0]!.duration - 3) < 0.2);
+    assert.match(asked[0]!, /\/quran\/audio\/320\/ru\.kuliev-audio-2\/6222\.mp3$/);
+  } finally {
+    globalThis.fetch = real;
+    await rm(dir, { recursive: true, force: true });
+  }
 });
