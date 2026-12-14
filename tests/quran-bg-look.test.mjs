@@ -174,3 +174,11 @@ test("«Начать с басмалы» — мелкая галочка, как
   assert.match(html, /<label class="tx-ck tx-ck-sm"><input id="basmala" type="checkbox" \/><i aria-hidden="true"><\/i><span>Начать с басмалы<\/span><\/label>/);
   assert.match(css, /\.tx-ck\.tx-ck-sm, :is\(#looksSec, #qExtras, #tafsirSec\) \.tx-ck\.tx-ck-sm \{[^}]*font-size: 13px; color: var\(--hint\);/);
 });
+
+test("служебные кнопки в меню «⋮» в правом верхнем углу, только админам (Mi 2026-12-14)", () => {
+  const top = html.slice(html.indexOf('<header class="qtop">'), html.indexOf("</header>"));
+  assert.match(top, /id="projNo"[^]*id="adminMenuBtn" class="qmore hidden"/, "⋮ правее метки проекта");
+  assert.match(html, /<section id="adminSec" class="qmenu hidden" role="menu"/);
+  for (const id of ["qfCheck", "qfWords", "setDefaultLook"]) assert.ok(html.slice(html.indexOf('id="adminSec"')).includes(`id="${id}"`), id);
+  assert.match(js, /\$\("adminMenuBtn"\)\.classList\.toggle\("hidden", !S\.cfg\.isAdmin\);/);
+});

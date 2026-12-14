@@ -1674,7 +1674,12 @@ function applyFlags() {
   if (both) $("stockSource").value = "both";
   else $("stockSource").value = S.cfg.stockSources?.pexels ? "pexels" : "pixabay";
   $("noStock").classList.toggle("hidden", S.cfg.stock);
-  $("adminSec").classList.toggle("hidden", !S.cfg.isAdmin);
+  $("adminMenuBtn").classList.toggle("hidden", !S.cfg.isAdmin);
+  // «⋮»: служебные кнопки всплывающим меню (Mi 2026-12-14); тап мимо закрывает его.
+  const menu = $("adminSec"), mb = $("adminMenuBtn");
+  const setMenu = (on) => { menu.classList.toggle("hidden", !on); mb.setAttribute("aria-expanded", String(on)); };
+  mb.onclick = (e) => { e.stopPropagation(); haptic(); setMenu(menu.classList.contains("hidden")); };
+  document.addEventListener("click", (e) => { if (!menu.classList.contains("hidden") && !menu.contains(e.target)) setMenu(false); });
   $("qExtras").classList.toggle("hidden", !extras());
 }
 /** The saved choice on the page. */
