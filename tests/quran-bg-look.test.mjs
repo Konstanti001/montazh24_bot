@@ -95,3 +95,14 @@ test("окошко как coverflow: внизу четыре слова, наж�
   assert.match(css, /\.ls-pop \.ls-f \{ display: none; \}/);
   assert.match(css, /rotateY\(32deg\)/);
 });
+
+test("«Ещё настройки» без повторов «Вида кадра», источник стоков и «без людей» не выбираются (Mi 2026-12-14)", () => {
+  const css = readFileSync(new URL("quran.css", dir), "utf8");
+  const hidden = html.slice(html.indexOf('id="lookFields"'), html.indexOf('id="fit"'));
+  assert.match(html, /<div id="lookFields" class="hidden"/);
+  for (const id of ["noPeople", "stockSource", "gradeAmt", "vignette", "grain", "motion", "transition"]) assert.ok(hidden.includes(`id="${id}"`), id);
+  assert.equal(js.includes('setIf("stockSource"'), false);
+  assert.equal(js.includes('setIf("noPeople"'), false);
+  // Текст вида всегда над фото примерки: на iPhone без фильтра фото ложилось поверх.
+  assert.match(css, /\.ls-frame \.ls-pin, \.ls-frame \.ls-text \{ z-index: 4; \}/);
+});

@@ -5,7 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261214z";
+import { openLookStudio } from "./lookstudio.js?v=20261214za";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -1410,10 +1410,9 @@ function applyPrefs(p, fromLink) {
   if (p.format) S.format = p.format;
   // «Мои фото и видео» и «Кадры со стоков» только раскрывают загрузку и галерею над лентой видов (Mi 2026-12-13):
   // страница открывается с ними сложенными, чтобы карточки видов были сразу на виду. Ролик берёт стоки всегда.
-  setIf("stockSource", p.source, !$("stockSourceBox").classList.contains("hidden"));
   if (Array.isArray(p.themes)) S.themes = new Set(p.themes);
   setIf("query", p.query);
-  setIf("noPeople", p.noPeople);
+  // «Без людей и лиц» всегда включено (Mi 2026-12-14): переключателя на странице нет.
   setIf("shuffle", p.shuffle);
   setIf("transition", p.transition);
   setIf("slowmo", p.slowmo);
@@ -1552,7 +1551,7 @@ function showResult(url, output) {
 function applyFlags() {
   $("stockFx").classList.toggle("hidden", !S.cfg.stock);
   const both = S.cfg.stockSources?.pixabay && S.cfg.stockSources?.pexels;
-  $("stockSourceBox").classList.toggle("hidden", !both);
+  // Источник стоков не выбирается (Mi 2026-12-14): все подключённые идут по очереди, незаметно для пользователя.
   if (both) $("stockSource").value = "both";
   else $("stockSource").value = S.cfg.stockSources?.pexels ? "pexels" : "pixabay";
   $("noStock").classList.toggle("hidden", S.cfg.stock);
