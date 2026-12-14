@@ -156,9 +156,10 @@ export type PictureGrade = keyof typeof PICTURE_GRADES;
  * Whatever is still left after the slowest speed is filled by playing the clip back and forth.
  */
 export const SLOW_MOTIONS = {
-  blend: "Плавно",
-  flow: "Дорисовка кадров (дольше)",
-  off: "Без замедления",
+  // Названия Mi 2026-12-14 (старые «Плавно / Дорисовка кадров / Без замедления» были непонятны).
+  blend: "Замедлить",
+  flow: "Замедлить чётче (собирается дольше)",
+  off: "Повторять с начала",
 } as const;
 export type SlowMotion = keyof typeof SLOW_MOTIONS;
 export const SLOW_MAX = 3;
@@ -172,9 +173,10 @@ export const SLOW_MAX = 3;
  */
 // Названия говорят, что будет с видео (Mi 2026-12-13: «По длине видео» и «Обрезать последний» были непонятны).
 export const SHOT_FITS = {
-  ayah: "Новый кадр на каждом аяте",
-  last: "Видео целиком по порядку",
-  length: "Все видео, длинные короче",
+  // Названия Mi 2026-12-14, под меню серая строка о выбранном пункте (FIT_HINTS на странице Корана).
+  ayah: "С каждым аятом",
+  last: "Видео целиком, друг за другом",
+  length: "Друг за другом, длинные подрезать",
   equal: "Всем видео поровну",
 } as const;
 export type ShotFit = keyof typeof SHOT_FITS;
