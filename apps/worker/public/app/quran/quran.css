@@ -536,3 +536,6 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .ls-pop .ls-steps button.on span::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; transform: translateX(-50%); }
 .ls-pop:not(.sheet) .ls-body { display: none; }
 .ls-pop .ls-body { min-height: 0; margin: 8px 12px 0; padding: 14px 16px 6px; border-radius: 16px; background: rgba(40,36,30,.55); -webkit-backdrop-filter: blur(20px) saturate(150%); backdrop-filter: blur(20px) saturate(150%); box-shadow: 0 0 0 1px rgba(255,255,255,.08); }
+/* Слои кадра примерки по порядку (iPhone рисовал фото поверх текста вида, пока на фото не было фильтра). */
+.ls-frame .ls-pic { z-index: 0; } .ls-frame .ls-glow { z-index: 1; } .ls-frame .ls-vig { z-index: 2; }
+.ls-frame .ls-grain { z-index: 3; } .ls-frame .ls-pin, .ls-frame .ls-text { z-index: 4; }
