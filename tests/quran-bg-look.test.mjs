@@ -79,8 +79,6 @@ test("окошко «Вид кадра»: цвет примерки теми ж�
   assert.ok(bw5.eq.saturation > 0.9);
   const cin = m.gradeSteps("cinema", 1)[1].cb;
   assert.equal(cin.bs, 0.1); assert.equal(cin.rh, 0.1);
-  assert.equal(m.gradeSvg("none", 1), "");
-  assert.match(m.gradeSvg("bw", 1), /type="saturate" values="0\.0000"/);
   // Примерка на iPhone: CSS-фильтр и слои, Ч/Б 100 % — saturate(0), 10 % почти цветное; Кино синит тени.
   assert.match(m.gradeCss("bw", 1).filter, /saturate\(0\.000\)/);
   assert.match(m.gradeCss("bw", 0.1).filter, /saturate\(0\.900\)/);
@@ -156,4 +154,10 @@ test("понятные названия меню кадров и серая ст
   assert.match(html, /<label>Как менять кадры <select id="fit"><\/select><small class="sel-hint" id="fitHint"><\/small><\/label>/);
   assert.match(html, /<label>Если видео короче <select id="slowmo"><\/select><small class="sel-hint" id="slowmoHint"><\/small><\/label>/);
   assert.match(js, /function summary\(\) \{\n  selHints\(\);/);
+});
+
+test("«Тёплый» в ролике: цветовая температура 3800 K, сила = смешивание, без зелёных теней (Mi 2026-12-14)", async () => {
+  const { gradeFilter } = await import("../media-engine/src/textreel.ts");
+  assert.equal(gradeFilter("warm", 100), "colortemperature=temperature=3800:mix=1:pl=1,eq=saturation=1.08:gamma=1.03");
+  assert.match(gradeFilter("warm", 60), /mix=0\.6:/);
 });

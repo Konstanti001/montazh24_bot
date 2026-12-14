@@ -34,30 +34,11 @@ export function gradeSteps(grade, k) {
   if (!grade || grade === "none" || !(k > 0)) return [];
   const eq = (o) => ({ eq: o }), cb = (o) => ({ cb: o });
   if (grade === "cinema") return [eq({ contrast: 1 + 0.12 * k, saturation: 1 - 0.15 * k }), cb({ rs: -0.08 * k, gs: -0.02 * k, bs: 0.1 * k, rh: 0.1 * k, gh: 0.03 * k, bh: -0.08 * k })];
-  if (grade === "warm") return [cb({ rs: 0.1 * k, gs: 0.03 * k, bs: -0.1 * k, rm: 0.07 * k, bm: -0.06 * k, rh: 0.05 * k }), eq({ saturation: 1 + 0.12 * k, gamma: 1 + 0.03 * k })];
+  if (grade === "warm") return [{ temp: { kelvin: 3800, mix: k } }, eq({ saturation: 1 + 0.08 * k, gamma: 1 + 0.03 * k })];
   if (grade === "night") return [cb({ rs: -0.06 * k, bs: 0.1 * k, rm: -0.04 * k, bm: 0.08 * k }), eq({ brightness: -0.07 * k, saturation: 1 - 0.3 * k, contrast: 1 + 0.08 * k })];
   if (grade === "bw") return [eq({ saturation: 1 - k, contrast: 1 + 0.15 * k })];
   return [];
 }
-const table = (f) => Array.from({ length: 17 }, (_, i) => Math.min(1, Math.max(0, f(i / 16))).toFixed(4)).join(" ");
-/** Узлы фильтра SVG для gradeSteps. */
-export function gradeSvg(grade, k) {
-  const out = [];
-  for (const st of gradeSteps(grade, k)) {
-    if (st.eq) {
-      const { contrast = 1, saturation = 1, brightness = 0, gamma = 1 } = st.eq;
-      if (saturation !== 1) out.push(`<feColorMatrix type="saturate" values="${Math.max(0, saturation).toFixed(4)}"/>`);
-      const f = (v) => ((v - 0.5) * contrast + 0.5 + brightness) ** (1 / gamma);
-      const t = table((v) => Math.max(0, f(v)));
-      out.push(`<feComponentTransfer><feFuncR type="table" tableValues="${t}"/><feFuncG type="table" tableValues="${t}"/><feFuncB type="table" tableValues="${t}"/></feComponentTransfer>`);
-    } else {
-      const c = st.cb, ch = (x) => (v) => v + (c[`${x}s`] || 0) * (1 - v) ** 2 + (c[`${x}m`] || 0) * 4 * v * (1 - v) + (c[`${x}h`] || 0) * v * v;
-      out.push(`<feComponentTransfer><feFuncR type="table" tableValues="${table(ch("r"))}"/><feFuncG type="table" tableValues="${table(ch("g"))}"/><feFuncB type="table" tableValues="${table(ch("b"))}"/></feComponentTransfer>`);
-    }
-  }
-  return out.join("");
-}
-
 /**
  * Тот же цвет средствами CSS (Mi 2026-12-14: на iPhone ползунок и виды ничего не меняли). Safari не накладывает
  * SVG-фильтр `url(#…)` на слои, которые двигает видеокарта (фото с камерой), поэтому примерка берёт CSS-фильтр
@@ -67,7 +48,7 @@ export function gradeSvg(grade, k) {
  */
 const CSS_FIT = {
   cinema: { scr: [0.0, 0.027, 0.0], mul: [1.0, 0.95, 0.857], sat: 0.785, con: 1.092, bri: 1.074 },
-  warm: { scr: [0.029, 0.009, 0.0], mul: [1.0, 1.0, 0.99], sat: 1.044, con: 1.0, bri: 1.012 },
+  warm: { scr: [0.0, 0.013, 0.0], mul: [1.0, 0.985, 0.767], sat: 1.14, con: 0.97, bri: 1.015 },
   night: { scr: [0.0, 0.0, 0.033], mul: [0.936, 0.949, 0.926], sat: 0.709, con: 1.288, bri: 0.879 },
 };
 export function gradeCss(grade, k) {
