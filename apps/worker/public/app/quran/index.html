@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261214za" />
+  <link rel="modulepreload" href="./quran.js?v=20261214zb" />
   <link rel="modulepreload" href="../subsettings.js?v=20261213w" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
@@ -128,7 +128,7 @@
             </div>
             </div>
             <label>Длина кадров <select id="fit"></select></label>
-            <label class="q sm"><span class="qt"><b>Смена кадра сама</b><small id="autoHint"></small></span><input id="autoShot" type="checkbox" class="switch" checked /></label>
+            <label id="autoRow" class="q sm"><span class="qt"><b>Смена кадра сама</b><small id="autoHint"></small></span><input id="autoShot" type="checkbox" class="switch" checked /></label>
             <label id="shotBox" class="hidden">Смена кадра каждые: <b id="shotV">5</b> с
               <input id="shot" type="range" min="2" max="10" step="0.5" value="5" />
             </label>
@@ -284,6 +284,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261214za"></script>
+  <script type="module" src="./quran.js?v=20261214zb"></script>
 </body>
 </html>

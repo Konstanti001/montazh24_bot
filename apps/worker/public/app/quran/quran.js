@@ -814,7 +814,11 @@ function renderStock() {
 /** How long each frame stays when the change is automatic. */
 function autoHint() {
   const auto = $("autoShot").checked;
-  $("shotBox").classList.toggle("hidden", auto);
+  // «Новый кадр на каждом аяте» сам решает, когда менять кадр: «Смена кадра сама» тогда ничего не меняет и не видна
+  // (Mi 2026-12-14 спросил, чем они отличаются). Она нужна только для других режимов «Длины кадров».
+  const byAyah = $("fit").value === "ayah";
+  $("autoRow").classList.toggle("hidden", byAyah);
+  $("shotBox").classList.toggle("hidden", auto || byAyah);
   const n = S.picked.length;
   let hint = "";
   const fit = $("fit").value;

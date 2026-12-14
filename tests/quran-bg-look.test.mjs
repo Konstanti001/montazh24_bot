@@ -106,3 +106,9 @@ test("«Ещё настройки» без повторов «Вида кадр�
   // Текст вида всегда над фото примерки: на iPhone без фильтра фото ложилось поверх.
   assert.match(css, /\.ls-frame \.ls-pin, \.ls-frame \.ls-text \{ z-index: 4; \}/);
 });
+
+test("при «Новый кадр на каждом аяте» строка «Смена кадра сама» спрятана: она там ничего не решает (Mi 2026-12-14)", () => {
+  assert.match(html, /<label id="autoRow" class="q sm"><span class="qt"><b>Смена кадра сама<\/b>/);
+  assert.match(js, /\$\("autoRow"\)\.classList\.toggle\("hidden", byAyah\)/);
+  assert.match(js, /\$\("shotBox"\)\.classList\.toggle\("hidden", auto \|\| byAyah\)/);
+});
