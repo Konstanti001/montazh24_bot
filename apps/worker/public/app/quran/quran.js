@@ -5,7 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261214zb";
+import { openLookStudio } from "./lookstudio.js?v=20261214zc";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -630,6 +630,36 @@ const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padSta
 function videoSec() {
   return S.picked.reduce((a, p) => a + (p.type === "video" ? (p.dur || S.durs.get(keyOf(p)) || 0) : 0), 0);
 }
+/**
+ * «Видео целиком по порядку» (Mi 2026-12-14): when the picked videos (and photos, 4 s each, as the reel gives them)
+ * are shorter than the reading, «Собрать ролик» stops and says how much is missing instead of slowing them down.
+ */
+function shortOfVideo() {
+  if ($("fit").value !== "last" || !S.picked.some((p) => p.type === "video")) return false;
+  const reel = lenSec() + (tfOn() ? tfSec() + 1 : 0);
+  if (!reel) return false;
+  const photo = $("autoShot").checked ? 4 : Number($("shot").value) || 4;
+  const have = videoSec() + S.picked.filter((p) => p.type !== "video").length * photo;
+  const miss = Math.ceil(reel - have);
+  if (miss < 1) return false;
+  const box = document.createElement("div");
+  box.className = "ls-ask q-ask";
+  box.setAttribute("role", "alertdialog");
+  box.innerHTML = `<div><b>Видео не хватает</b><p>Длина видео ${Math.round(have)}&nbsp;с, длина аудио ${Math.round(reel)}&nbsp;с. Добавьте видео ещё примерно на ${miss}&nbsp;с или выберите другой режим.</p><nav><button type="button" data-a="add">Добавить видео</button><button type="button" data-a="mode">Выбрать другой режим</button></nav></div>`;
+  document.body.append(box);
+  haptic();
+  box.onclick = (e) => {
+    const a = e.target.closest("button")?.dataset.a;
+    if (!a && e.target !== box) return;
+    box.remove();
+    if (!a) return;
+    openStep($("pinSec"), true);
+    const sw = $(a === "add" ? "myOn" : "fineOn");
+    if (!sw.checked) { sw.checked = true; sw.dispatchEvent(new Event("change", { bubbles: true })); }
+    setTimeout(() => (a === "add" ? sw : $("fit")).scrollIntoView({ block: "center", behavior: "smooth" }), 480);
+  };
+  return true;
+}
 /** «Мои фото» clips have no length from the server: the browser reads it from the file's header once. */
 function probeDurations() {
   for (const p of S.picked) {
@@ -828,6 +858,7 @@ function autoHint() {
   } else if (byLength && lenSec()) {
     const vs = videoSec(), reel = lenSec() + (tfOn() ? tfSec() + 1 : 0);
     hint = !vs ? "Видео по своей длине" : vs >= reel ? (fit === "last" ? "Видео по своей длине, у последнего срежется хвост" : "Видео по своей длине, лишнее срежется с длинных")
+      : fit === "last" ? `Видео короче ролика на ${Math.ceil(reel - vs)} с, добавьте ещё`
       : $("slowmo").value === "off" ? "Видео короче ролика, они повторятся" : "Видео короче ролика, они замедлятся";
   } else if (auto && n && lenSec()) {
     // Only clips are picked and may slow down: each one stretches over its time instead of repeating.
@@ -951,6 +982,8 @@ function flowPins() {
   }
 }
 const hasOwnLook = () => (S.cfg.looks || []).length > 0;
+// Шестерёнка на выбранной карточке (Mi 2026-12-14): только подсказка, нажатие работает по всей карточке.
+const GEAR = `<span class="pk-gear" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg></span>`;
 function paintPins() {
   const box = $("pins");
   if (!box || !S.cfg?.pins) return;
@@ -959,7 +992,7 @@ function paintPins() {
   const smp = pinSample();
   const keep = box.scrollLeft;
   // «Свой стиль» только когда есть сохранённый свой стиль (Mi 2026-12-14: «пока нету никакого сохранённого»).
-  box.innerHTML = (hasOwnLook() ? own : "") + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p, smp)}${p.fonts?.length ? `<span class="pk-i" role="button" tabindex="0" aria-label="Какие шрифты">i</span>` : ""}</span><span class="pk-pn">${esc(p.title)}</span></button>`).join("");
+  box.innerHTML = (hasOwnLook() ? own : "") + S.cfg.pins.map((p) => `<button type="button" class="pin${p.id === cur ? " on" : ""}" data-id="${esc(p.id)}" role="radio" aria-checked="${p.id === cur}" title="${esc(p.note)}"><span class="pk-pv">${pinFrame(p, smp)}${p.fonts?.length ? `<span class="pk-i" role="button" tabindex="0" aria-label="Какие шрифты">i</span>` : ""}${GEAR}</span><span class="pk-pn">${esc(p.title)}</span></button>`).join("");
   box.scrollLeft = keep;
   flowPins();
   if (!box.dataset.flow) {
@@ -1513,6 +1546,7 @@ function savePrefs(leaving) {
 async function go() {
   if (count() > S.cfg.maxAyahs) return toast(`Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`);
   if (S.photos.some((m) => m.pct != null && m.pct < 1)) return toast("Дождитесь загрузки фото и видео.");
+  if (shortOfVideo()) return;
   $("go").disabled = true;
   try {
     // The tafsir follows the ayahs chosen now: a text for other ayahs is loaded (and summarised) again first.

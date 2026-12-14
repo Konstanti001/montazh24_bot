@@ -58,6 +58,32 @@ export function gradeSvg(grade, k) {
   return out.join("");
 }
 
+/**
+ * Тот же цвет средствами CSS (Mi 2026-12-14: на iPhone ползунок и виды ничего не меняли). Safari не накладывает
+ * SVG-фильтр `url(#…)` на слои, которые двигает видеокарта (фото с камерой), поэтому примерка берёт CSS-фильтр
+ * (насыщенность, контраст, яркость) и два цветных слоя поверх фото: «screen» поднимает тени в своих каналах,
+ * «multiply» убирает канал в светах. Числа из gradeSteps, как в FFmpeg; это приближение, но видно то же направление.
+ */
+export function gradeCss(grade, k) {
+  let sat = 1, con = 1, bri = 1;
+  const scr = [0, 0, 0], mul = [1, 1, 1];
+  for (const st of gradeSteps(grade, k)) {
+    if (st.eq) {
+      const { contrast = 1, saturation = 1, brightness = 0, gamma = 1 } = st.eq;
+      sat *= Math.max(0, saturation); con *= contrast; bri *= 1 + brightness + (gamma - 1);
+    } else {
+      ["r", "g", "b"].forEach((x, i) => {
+        const sh = st.cb[`${x}s`] || 0, mi = st.cb[`${x}m`] || 0, hi = st.cb[`${x}h`] || 0;
+        scr[i] += Math.max(0, sh) + Math.max(0, mi) / 2 + Math.max(0, hi) / 2;
+        mul[i] += Math.min(0, hi) + Math.min(0, sh) / 2 + Math.min(0, mi) / 2;
+      });
+    }
+  }
+  const c255 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
+  const parts = [sat !== 1 && `saturate(${sat.toFixed(3)})`, con !== 1 && `contrast(${con.toFixed(3)})`, bri !== 1 && `brightness(${bri.toFixed(3)})`].filter(Boolean);
+  return { filter: parts.join(" ") || "none", screen: `rgb(${scr.map(c255).join(",")})`, multiply: `rgb(${mul.map(c255).join(",")})` };
+}
+
 /** Длина перехода в мс: как overlapFor в монтаже. */
 export const TRANSITION_MS = { fade: 800, fadeblack: 1000, fog: 1000, flash: 600, hblur: 600, cut: 0 };
 const SHOT_MS = 5200;
@@ -117,9 +143,8 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   root.innerHTML = `${lift ? `<div class="ls-panel">` : ""}
     <header class="ls-h"><button type="button" class="ls-x">Отмена</button><b>${esc(lift?.title || "Вид кадра")}</b><button type="button" class="ls-ok">Сохранить</button></header>
     <div class="ls-stage">${looks ? `<button type="button" class="ls-side ls-sprev" aria-label="Предыдущий вид"></button><button type="button" class="ls-side ls-snext" aria-label="Следующий вид"></button>` : ""}${lift ? `<div class="ls-phone">` : ""}<div class="ls-frame">
-      ${lift ? `<i class="ls-island" aria-hidden="true"></i>` : ""}<div class="ls-pic"><div class="ls-shot"><img alt="" /></div><div class="ls-shot"><img alt="" /></div></div>
+      ${lift ? `<i class="ls-island" aria-hidden="true"></i>` : ""}<div class="ls-pic"><div class="ls-shot"><img alt="" /></div><div class="ls-shot"><img alt="" /></div><i class="ls-tint ls-scr"></i><i class="ls-tint ls-mul"></i></div>
       <div class="ls-glow"></div><div class="ls-vig"></div>
-      <svg class="ls-svgdefs" aria-hidden="true" width="0" height="0"><filter id="lsGrade" class="ls-gf" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"></filter></svg>
       <svg class="ls-grain" aria-hidden="true"><filter id="lsGr"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2"/></filter><rect width="100%" height="100%" filter="url(#lsGr)"/></svg>
       ${lift?.overlay ? `<div class="pk-pv ls-pin">${lift.overlay}</div>` : ayah ? `<div class="ls-text"><div class="ls-ar" dir="rtl">${esc(ayah.ar)}</div>${ayah.tr ? `<div class="ls-tr">${esc(ayah.tr)}</div>` : ""}</div>` : ""}
     </div>${lift ? `</div>` : ""}</div>
@@ -146,10 +171,10 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   // ---------- кадр ----------
   const paint = () => {
     const p = LOOK_PRESETS[v.look];
-    const nodes = gradeSvg(p.grade, v.gradeAmt / 100);
-    $(".ls-gf").innerHTML = nodes;
-    const f = nodes ? "url(#lsGrade)" : "none";
-    root.querySelectorAll(".ls-pic, .ls-sidepic").forEach((x) => { x.style.filter = f; });
+    const g = gradeCss(p.grade, v.gradeAmt / 100);
+    root.querySelectorAll(".ls-pic, .ls-sidepic").forEach((x) => { x.style.filter = g.filter; });
+    $(".ls-scr").style.backgroundColor = g.screen;
+    $(".ls-mul").style.backgroundColor = g.multiply;
     $(".ls-vig").style.background = `radial-gradient(ellipse 75% 65% at 50% 50%, rgba(0,0,0,0) 40%, rgba(0,0,0,${(v.vignette / 100 * 0.85).toFixed(2)}) 100%)`;
     $(".ls-grain").style.display = v.grain ? "" : "none";
     root.querySelectorAll(".ls-looks button").forEach((b) => b.classList.toggle("selected", b.dataset.l === v.look));
