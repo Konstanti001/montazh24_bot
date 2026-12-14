@@ -11,7 +11,7 @@ const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
 test("пять видов кадра (Кино по умолчанию) живут в окошке «Вид кадра», плиток на странице нет (Mi 2026-12-13)", () => {
   const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
   assert.equal(ids.has("bgLooks"), false);
-  assert.ok(html.indexOf('id="lookStudio"') < html.indexOf('id="fineOn"'));
+  assert.equal(ids.has("lookStudio"), false, "строки «Вид кадра» под лентой нет (Mi 2026-12-14)");
   for (const id of ["cinema", "clean", "warm", "night", "bw"]) assert.match(studio, new RegExp(`${id}: \\{ title:`));
   assert.match(js, /bgLook: "cinema"/);
   assert.match(js, /cinema: \{ grade: "cinema", amt: 60, vig: 40, grain: true, motion: "auto", tr: "fade"/);
@@ -31,15 +31,11 @@ test("ролик получает вид кадра, сохранённый вы
   assert.match(js, /pickBgLook\(p\.bgLook \|\| "cinema", true\)/);
 });
 
-test("строка «Вид кадра» (кинокамера, без стрелки) поднимает выбранную карточку окошком с шагами 1–4", () => {
+test("«Вид кадра» открывается вторым нажатием на карточку окошком с шагами 1–4; строки под лентой нет (Mi 2026-12-14)", () => {
   const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
-  const row = html.slice(html.indexOf('id="lookStudio"'), html.indexOf("</button>", html.indexOf('id="lookStudio"')));
-  assert.match(row, /class="tx-row tx-nav tx-cam"/);
-  assert.match(row, /<svg class="tx-ic"/, "значок камеры");
-  assert.match(row, /<span class="tx-l">Вид кадра<\/span>/);
-  assert.equal(row.includes("tx-go"), false, "без стрелки вбок");
+  assert.equal(js.includes('$("lookStudio")'), false);
+  assert.equal(/вид кадра: \$\{/.test(js), false, "в сводке шага нет «вид кадра: …»");
   assert.match(js, /import \{ openLookStudio \} from "\.\/lookstudio\.js\?v=/);
-  assert.match(js, /\$\("lookStudio"\)\.onclick = \(\) => \{ haptic\(\); openFrameLook\(\); \}/);
   for (const t of ["Цвет", "Края и зерно", "Камера", "Переход"]) assert.ok(studio.includes(`title: "${t}"`), t);
   // Окошко, не весь экран: тап мимо и «Назад» спрашивают «Сохранить изменения?», если выбор менялся.
   assert.match(studio, /"ls ls-lift ls-pop"/);
@@ -67,13 +63,13 @@ test("вид кадра без карандаша: второе нажатие �
   assert.match(css, /\.ls-pop \.ls-panel \{[^}]*background: none;/, "без коричневой панели");
 });
 
-test("окошко «Вид кадра»: цвет примерки теми же числами, что FFmpeg; соседние виды по бокам, свайп листает (Mi 2026-12-13)", async () => {
+test("окошко «Вид кадра»: цвет примерки теми же числами, что FFmpeg; соседи по бокам умеет, но страница их не передаёт (Mi 2026-12-14)", async () => {
   const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
   const css = readFileSync(new URL("quran.css", dir), "utf8");
   assert.match(studio, /filter id="lsGrade"/);
   assert.match(studio, /ls-side ls-sprev/);
   assert.match(studio, /if \(Math\.abs\(dx\) > 40 && Math\.abs\(dx\) > Math\.abs\(dy\)\) \{.*go\(dx < 0 \? 1 : -1\)/);
-  assert.match(js, /looks, index: S\.cfg\.pins\.indexOf\(p\)/);
+  assert.equal(/looks, index:/.test(js), false, "в настройке карточки свайпов нет (Mi 2026-12-14)");
   assert.match(css, /\.pin \{ flex: 0 0 44cqw;/, "в ленте карточки меньше, чем кадр в окошке");
   // Те же числа, что gradeFilter: Ч/Б 100 % убирает цвет полностью, 5 % почти не трогает; Кино сдвигает тени в синий.
   const m = await import(new URL("lookstudio.js", dir));
@@ -111,4 +107,20 @@ test("при «Новый кадр на каждом аяте» строка «�
   assert.match(html, /<label id="autoRow" class="q sm"><span class="qt"><b>Смена кадра сама<\/b>/);
   assert.match(js, /\$\("autoRow"\)\.classList\.toggle\("hidden", byAyah\)/);
   assert.match(js, /\$\("shotBox"\)\.classList\.toggle\("hidden", auto \|\| byAyah\)/);
+});
+
+test("настройка карточки: без свайпов, кадр в корпусе телефона, ползунки по кадрам экрана, выбор помнится за карточкой (Mi 2026-12-14)", () => {
+  const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
+  const css = readFileSync(new URL("quran.css", dir), "utf8");
+  assert.match(js, /openStudio\(\{ from: pv, title: p\.title, overlay: strip\(p\) \}\)/);
+  assert.match(studio, /\$\{lift \? `<div class="ls-phone">` : ""\}<div class="ls-frame">/);
+  assert.match(studio, /const body = \(\) => \$\("\.ls-phone"\) \|\| \$\("\.ls-frame"\);/);
+  assert.match(css, /\.ls-pop \.ls-phone \{[^}]*padding: 5px;/, "кромка корпуса не обрезается по углам");
+  assert.match(studio, /requestAnimationFrame\(\(\) => \{ painting = 0; paint\(\); \}\)/);
+  assert.match(studio, /\.ls-amt"\)\.oninput = \(e\) => \{ v\.gradeAmt = Number\(e\.target\.value\); paintSoon\(\); \}/);
+  assert.match(css, /\.ls-pop \.ls-h button, \.ls-pop \.ls-steps button\.on \{ color: #F3EAD6; \}/, "надписи цвета бумаги, не золотые");
+  assert.match(js, /S\.pinFrames = \{ \.\.\.S\.pinFrames, \[S\.pin\]:/);
+  assert.match(js, /const f = S\.pinFrames\?\.\[p\.id\];\s*if \(f\) setFrame\(f\);/);
+  assert.match(js, /if \(!S\.pin && !hasOwnLook\(\) && S\.cfg\.pins\?\.length\) pickPin\(S\.cfg\.pins\[0\]\.id, true\);/, "без своего стиля выбрана первая карточка");
+  assert.match(js, /function flowPins\(\)/, "лента: карточки у краёв меньше и бледнее");
 });

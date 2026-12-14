@@ -355,3 +355,10 @@ test("обучающий режим: словосочетания с кусоч�
   assert.throws(() => parseSplits("1:1  2  3  1=1 1=3"), /ровно в одном/);
   assert.equal(parseSplits("1:1  2  3  1=1,3 1=2")[0]!.groups!.length, 2);
 });
+
+test("вид кадра карточки запоминается за ней; чужое значение отбрасывается (Mi 2026-12-14)", async () => {
+  const { parseQuranPrefs } = await import("./index.ts");
+  const f = { bgLook: "night", gradeAmt: 40, vignette: 20, grain: false, motion: "zoomin", transition: "fade" };
+  assert.deepEqual(parseQuranPrefs({ pinFrames: { band: f } }).pinFrames, { band: f });
+  assert.equal(parseQuranPrefs({ pinFrames: { band: { ...f, gradeAmt: 400 } } }).pinFrames, undefined);
+});

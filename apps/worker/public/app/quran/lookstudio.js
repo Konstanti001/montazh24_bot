@@ -116,13 +116,13 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   root.setAttribute("aria-label", "Вид кадра");
   root.innerHTML = `${lift ? `<div class="ls-panel">` : ""}
     <header class="ls-h"><button type="button" class="ls-x">Отмена</button><b>${esc(lift?.title || "Вид кадра")}</b><button type="button" class="ls-ok">Сохранить</button></header>
-    <div class="ls-stage">${looks ? `<button type="button" class="ls-side ls-sprev" aria-label="Предыдущий вид"></button><button type="button" class="ls-side ls-snext" aria-label="Следующий вид"></button>` : ""}<div class="ls-frame">
+    <div class="ls-stage">${looks ? `<button type="button" class="ls-side ls-sprev" aria-label="Предыдущий вид"></button><button type="button" class="ls-side ls-snext" aria-label="Следующий вид"></button>` : ""}${lift ? `<div class="ls-phone">` : ""}<div class="ls-frame">
       ${lift ? `<i class="ls-island" aria-hidden="true"></i>` : ""}<div class="ls-pic"><div class="ls-shot"><img alt="" /></div><div class="ls-shot"><img alt="" /></div></div>
       <div class="ls-glow"></div><div class="ls-vig"></div>
       <svg class="ls-svgdefs" aria-hidden="true" width="0" height="0"><filter id="lsGrade" class="ls-gf" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"></filter></svg>
       <svg class="ls-grain" aria-hidden="true"><filter id="lsGr"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2"/></filter><rect width="100%" height="100%" filter="url(#lsGr)"/></svg>
       ${lift?.overlay ? `<div class="pk-pv ls-pin">${lift.overlay}</div>` : ayah ? `<div class="ls-text"><div class="ls-ar" dir="rtl">${esc(ayah.ar)}</div>${ayah.tr ? `<div class="ls-tr">${esc(ayah.tr)}</div>` : ""}</div>` : ""}
-    </div></div>
+    </div>${lift ? `</div>` : ""}</div>
     <nav class="ls-steps">${STEPS.map((s, i) => `<button type="button" data-i="${i}"><i>${i + 1}</i><span>${s.title}</span></button>`).join("")}</nav>
     <div class="ls-body">
       <section data-step="color">
@@ -181,11 +181,13 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
     setShots();
     imgs.forEach((im) => { im.dataset.src = ""; });
     restart();
-    if (!still) $(".ls-frame").animate([{ transform: `translateX(${d * 38}%) scale(.86)`, opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 300, easing: "cubic-bezier(.2,.8,.2,1)" });
+    if (!still) body().animate([{ transform: `translateX(${d * 38}%) scale(.86)`, opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 300, easing: "cubic-bezier(.2,.8,.2,1)" });
   };
 
   let cur = 0, shot = 0, timer = null, anims = [];
   const frameBox = () => $(".ls-frame").getBoundingClientRect();
+  // Корпус телефона с кромкой (Mi 2026-12-14: углы обрезались) летает вместе с кадром.
+  const body = () => $(".ls-phone") || $(".ls-frame");
   const stopAnims = (layer) => { anims = anims.filter((a) => { if (a.layer === layer) { a.a.cancel(); return false; } return true; }); };
   const anim = (layer, el, frames, opts) => { const a = el.animate(frames, { fill: "forwards", ...opts }); anims.push({ layer, a }); return a; };
 
@@ -292,8 +294,11 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
       paint();
     };
   });
-  $(".ls-amt").oninput = (e) => { v.gradeAmt = Number(e.target.value); paint(); };
-  $(".ls-vigr").oninput = (e) => { v.vignette = Number(e.target.value); paint(); };
+  // Ползунок: перерисовка не чаще кадра экрана (Mi 2026-12-14: ползунки дёргались, фильтр пересобирался на каждое событие).
+  let painting = 0;
+  const paintSoon = () => { if (!painting) painting = requestAnimationFrame(() => { painting = 0; paint(); }); };
+  $(".ls-amt").oninput = (e) => { v.gradeAmt = Number(e.target.value); paintSoon(); };
+  $(".ls-vigr").oninput = (e) => { v.vignette = Number(e.target.value); paintSoon(); };
   $(".ls-grainr").onchange = (e) => { v.grain = e.target.checked; paint(); };
   root.querySelectorAll(".ls-motion button").forEach((b) => { b.onclick = () => { haptic(); v.motion = b.dataset.v; paint(); restart(); }; });
   root.querySelectorAll(".ls-trans button").forEach((b) => { b.onclick = () => { haptic(); v.transition = b.dataset.v; paint(); clearTimeout(timer); if (step === 3) timer = setTimeout(next, 400); }; });
@@ -302,7 +307,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
   // Карточка вида: кадр вылетает из неё и в неё же опускается (как поднимаются аяты на барабане).
   const still = !lift?.from || !root.animate || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const flip = () => {
-    const a = lift.from.getBoundingClientRect(), b = frameBox();
+    const a = lift.from.getBoundingClientRect(), b = body().getBoundingClientRect();
     return { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})` };
   };
   const EASE = "cubic-bezier(.2,.8,.2,1)";
@@ -312,7 +317,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
     lift.from.style.visibility = "hidden";
     // Сама карточка поднимается и вырастает в телефон (Mi 2026-12-13), подложка становится матовым стеклом, а настройки
     // выезжают из-под кадра вниз; шапка проявляется сверху.
-    $(".ls-frame").animate([flip(), { transform: "none" }], { duration: 440, easing: EASE });
+    body().animate([flip(), { transform: "none" }], { duration: 440, easing: EASE });
     root.animate([{ backgroundColor: "rgba(16,14,12,0)", backdropFilter: "blur(0) saturate(100%)" }, { backgroundColor: "rgba(16,14,12,.38)", backdropFilter: "blur(24px) saturate(160%)" }], { duration: 320, easing: "ease-out" });
     $(".ls-h")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 200, fill: "backwards" });
     [$(".ls-steps"), $(".ls-body"), $(".ls-f")].forEach((x, i) => x?.animate([{ opacity: 0, transform: "translateY(-56px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: 220 + i * 40, easing: EASE, fill: "backwards" }));
@@ -337,7 +342,7 @@ export function openLookStudio({ value, photos = [], ayah = null, motions = [], 
     if (still || !lift.from.isConnected) return done();
     rest().forEach((x) => x?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: "forwards" }));
     root.animate([{ backgroundColor: "rgba(16,14,12,.38)", backdropFilter: "blur(24px) saturate(160%)" }, { backgroundColor: "rgba(16,14,12,0)", backdropFilter: "blur(0) saturate(100%)" }], { duration: 340, easing: "ease-in", fill: "forwards" });
-    $(".ls-frame").animate([{ transform: "none" }, flip()], { duration: 360, easing: EASE, fill: "forwards" }).onfinish = done;
+    body().animate([{ transform: "none" }, flip()], { duration: 360, easing: EASE, fill: "forwards" }).onfinish = done;
   };
   const save = () => { haptic(); const out = { ...v }, id = looks?.[li]?.id; close(() => onSave?.(out, id)); };
   // Предохранитель (Mi 2026-12-13): окно закрыли тапом мимо или «Назад», а выбор менялся — «Сохранить изменения?».
