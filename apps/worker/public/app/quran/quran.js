@@ -22,7 +22,7 @@ for (const a of document.querySelectorAll('a[href="/app/"]')) a.addEventListener
 
 const $ = (id) => document.getElementById(id);
 const initData = tg?.initData ?? "";
-const S = { durs: new Map(), trWhen: "end", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", bgLook: "cinema", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
+const S = { durs: new Map(), trWhen: "end", trVoice: "kuliev", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", bgLook: "cinema", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
   // The project the page works in (the section's draft until the first build); `heard`: reciters listened to in it.
   projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
   // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
@@ -100,7 +100,7 @@ let ayahsReq = null;
 function timelineBody() {
   return JSON.stringify({
     ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, reciter: $("reciter").value,
-    read: readEff(), show: $("show").value, trWhen: S.trWhen, narrator: readEff() !== "ar" ? S.tf.vp : undefined,
+    read: readEff(), show: $("show").value, trWhen: S.trWhen, trVoice: S.trVoice, narrator: readEff() !== "ar" && S.trVoice === "tts" ? S.tf.vp : undefined,
     subtitles: { trOn: true, trText: $("trText").checked, num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
   });
 }
@@ -311,8 +311,41 @@ function showProject() {
 
 // «Прослушать перевод»: the narrator reads the translation of the chosen ayahs (kept, so a voice tried before is instant).
 function stopTrListen() { S.trPlay = null; const a = $("trAudio"); a.pause(); a.onended = null; $("trNote").textContent = ""; $("trListenT").textContent = "Прослушать перевод"; $("trListen").classList.remove("again"); }
+// «Эльмир Кулиев (запись)»: the recorded files of the chosen ayahs play one after another, nothing is voiced.
+const kulievUrl = (n) => `https://cdn.islamic.network/quran/audio/320/ru.kuliev-audio-2/${n}.mp3`;
+const TR_VOICES = { kuliev: "Запись", tts: "Диктор" };
+function showTrVoice(flip) {
+  const b = $("trVoice"), t = b.querySelector("span");
+  const set = () => { t.textContent = TR_VOICES[S.trVoice]; b.dataset.v = S.trVoice; $("readVoiceLink").classList.toggle("hidden", S.trVoice !== "tts"); };
+  if (!flip || reduceMotion() || !b.animate) return set();
+  b.animate([{ transform: "rotateX(0)" }, { transform: "rotateX(90deg)" }], { duration: 130, easing: "ease-in" }).onfinish = () => {
+    set();
+    b.animate([{ transform: "rotateX(-90deg)" }, { transform: "rotateX(0)" }], { duration: 170, easing: "cubic-bezier(.2,.8,.2,1)" });
+  };
+}
 async function listenTranslation() {
   haptic();
+  if (S.trVoice === "kuliev") {
+    try {
+      const ayahs = await loadAyahs();
+      stopTrListen();
+      const parts = ayahs.map((a) => ({ key: a.key, url: kulievUrl(a.n) }));
+      const run = { i: 0 };
+      S.trPlay = run;
+      const a = $("trAudio");
+      $("trListenT").textContent = "Прослушать сначала"; $("trListen").classList.add("again");
+      const step = () => {
+        if (S.trPlay !== run) return;
+        if (run.i >= parts.length) { $("trNote").textContent = "Прослушано"; return; }
+        $("trNote").textContent = `Аят ${parts[run.i].key}`;
+        a.src = parts[run.i].url; a.playbackRate = 1;
+        a.onended = () => { run.i++; setTimeout(step, 400); };
+        a.play().catch(() => toast("Нажмите «Прослушать перевод» ещё раз."));
+      };
+      step();
+    } catch (e) { toast(e.message); }
+    return;
+  }
   try {
     await loadNarrator();
     if (!S.tf.vp?.voice) return pickNarrator();
@@ -433,7 +466,7 @@ async function loadNarrator() {
   showNarrator();
   return S.tf.vcfg;
 }
-function narratorName() { return S.tf.vp?.voice && S.tf.vcfg ? voiceSummary(S.tf.vcfg, S.tf.vp).name : "диктора"; }
+function narratorName() { if (S.trVoice === "kuliev") return "из записи"; return S.tf.vp?.voice && S.tf.vcfg ? voiceSummary(S.tf.vcfg, S.tf.vp).name : "диктора"; }
 function showNarrator() {
   const v = voiceSummary(S.tf.vcfg, S.tf.vp);
   $("tfVoiceName").textContent = S.tf.vp?.voice ? `${v.name} · ${Number(S.tf.vp.speed).toFixed(2)}×` : "Голос не выбран";
@@ -1480,6 +1513,7 @@ function applyPrefs(p, fromLink) {
   setIf("trOn", p.trOn);
   // The translation is always Elmir Kuliev's (решение владельца 2026-12-11): a translator saved earlier is not restored.
   if (p.trWhen in TR_WHEN) { S.trWhen = p.trWhen; showTrWhen(false); }
+  if (p.trVoice in TR_VOICES) { S.trVoice = p.trVoice; showTrVoice(false); }
   if (p.read) setRead(p.read);
   setIf("tafsirOn", p.tafsirOn);
   setIf("tafsir", p.tafsir);
@@ -1529,7 +1563,7 @@ function applyPrefs(p, fromLink) {
 }
 function collectPrefs() {
   return {
-    rows: ranges(), basmala: $("basmala").checked, reciter: $("reciter").value, translation: $("translation").value, trOn: $("trOn").checked, read: S.read, trWhen: S.trWhen,
+    rows: ranges(), basmala: $("basmala").checked, reciter: $("reciter").value, translation: $("translation").value, trOn: $("trOn").checked, read: S.read, trWhen: S.trWhen, trVoice: S.trVoice,
     tafsirOn: $("tafsirOn").checked, tafsir: $("tafsir").value || undefined,
     // The text is kept with the ayahs it is for; a text longer than the limit is loaded again next time.
     ...(tfText() && tfText().length <= tfMax() && S.tf.for ? { tafsirText: tfText(), tafsirFor: S.tf.for } : {}),
@@ -1577,7 +1611,7 @@ async function go() {
     const r = await api("/quran/render", { method: "POST", body: JSON.stringify({
       tafsir,
       ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, reciter: $("reciter").value, show: $("show").value,
-      read: readEff(), trWhen: S.trWhen, narrator: readEff() !== "ar" ? S.tf.vp : undefined,
+      read: readEff(), trWhen: S.trWhen, trVoice: S.trVoice, narrator: readEff() !== "ar" && S.trVoice === "tts" ? S.tf.vp : undefined,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
       visuals: {
@@ -1748,6 +1782,7 @@ async function init() {
   showTrWhen(false);
   $("splitWhen").onclick = () => { haptic(); $("show").value = SPLIT_NEXT[$("show").value] ?? "ayah"; showSplit(true); $("show").dispatchEvent(new Event("change", { bubbles: true })); };
   $("readVoiceLink").onclick = pickNarrator;
+  $("trVoice").onclick = () => { haptic(); S.trVoice = S.trVoice === "kuliev" ? "tts" : "kuliev"; showTrVoice(true); stopTrListen(); summary(); savePrefsSoon(); };
   $("numMark").onclick = () => { haptic(); S.numMark = S.numMark === "ring" ? "mushaf" : "ring"; showNumMark(true); refreshAyahs(false); savePrefsSoon(); };
   $("numOn").addEventListener("change", () => showNumMark(false));
   // Another «Стиль текста» is the user's own look: the feed shows «Свой стиль».
