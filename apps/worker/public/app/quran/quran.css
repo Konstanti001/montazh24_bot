@@ -308,9 +308,10 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 :is(#looksSec, #qExtras, #tafsirSec) .qlook { margin-top: 10px; }
 :is(#looksSec, #qExtras, #tafsirSec) .tx-ck { color: #CFC8B6; font-size: 15px; }
 /* Мелкая галочка «Разбить на предложения» под текстом аятов (просьба Mi 2026-12-11). */
-:is(#looksSec, #qExtras, #tafsirSec) .tx-ck-sm { min-height: 36px; margin-top: 4px; gap: 8px; font-size: 13px; color: var(--hint); }
-:is(#looksSec, #qExtras, #tafsirSec) .tx-ck-sm i { width: 17px; height: 17px; border-radius: 5px; border-width: 1.5px; }
-:is(#looksSec, #qExtras, #tafsirSec) .tx-ck-sm input:checked + i::after { width: 4px; height: 8px; border-width: 0 2px 2px 0; }
+/* Галочка-подпись (правило Mi 2026-12-14): все мелкие опции так, 13 px, приглушённый цвет, квадрат 17 px. */
+.tx-ck.tx-ck-sm, :is(#looksSec, #qExtras, #tafsirSec) .tx-ck.tx-ck-sm { min-height: 36px; margin-top: 4px; gap: 8px; font-size: 13px; color: var(--hint); }
+.tx-ck.tx-ck-sm i { width: 17px; height: 17px; border-radius: 5px; border-width: 1.5px; }
+.tx-ck.tx-ck-sm input:checked + i::after { width: 4px; height: 8px; border-width: 0 2px 2px 0; }
 
 /* Вся страница в духе настроек iPhone (просьба Mi 2026-12-11): строки без рамок и линий, названия белым обычным
    начертанием, без эмодзи, второстепенное спрятано в «Ещё настройки», серым только значения справа. */

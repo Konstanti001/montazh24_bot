@@ -168,3 +168,9 @@ test("голос перевода: запись Кулиева первой, д�
   assert.match(js, /trVoice: S\.trVoice, narrator: readEff\(\) !== "ar" && S\.trVoice === "tts" \? S\.tf\.vp : undefined/);
   assert.match(js, /ru\.kuliev-audio-2\/\$\{n\}\.mp3/);
 });
+
+test("«Начать с басмалы» — мелкая галочка, как «Текст перевода на экране» (правило Mi 2026-12-14)", () => {
+  const css = readFileSync(new URL("quran.css", dir), "utf8");
+  assert.match(html, /<label class="tx-ck tx-ck-sm"><input id="basmala" type="checkbox" \/><i aria-hidden="true"><\/i><span>Начать с басмалы<\/span><\/label>/);
+  assert.match(css, /\.tx-ck\.tx-ck-sm, :is\(#looksSec, #qExtras, #tafsirSec\) \.tx-ck\.tx-ck-sm \{[^}]*font-size: 13px; color: var\(--hint\);/);
+});
