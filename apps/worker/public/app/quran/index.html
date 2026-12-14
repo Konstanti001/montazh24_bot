@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261214ze" />
+  <link rel="stylesheet" href="./quran.css?v=20261214zf" />
 </head>
 <body>
   <main class="qmain">
@@ -38,7 +38,8 @@
           <!-- Одна строка вместо полей Сура/От/До: нажатие открывает барабан выбора (drum.js). -->
           <button type="button" id="ayahField" class="ayf" aria-haspopup="dialog"></button>
           <div id="countWarn" class="warn hidden"></div>
-          <label class="q"><span class="qt"><b>Начать с басмалы</b></span><input id="basmala" type="checkbox" class="switch" /></label>
+          <!-- Галочка-подпись, как «Текст перевода на экране» (Mi 2026-12-14): мелкий приглушённый шрифт вместо тумблера. -->
+          <label class="tx-ck tx-ck-sm"><input id="basmala" type="checkbox" /><i aria-hidden="true"></i><span>Начать с басмалы</span></label>
           <div class="qsec">Кто читает</div>
           <!-- Список чтецов шторкой (reciters.js); скрытый select держит значение для остального кода. -->
           <button type="button" id="reciterField" class="rc-field" aria-haspopup="dialog"></button>
