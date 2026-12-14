@@ -61,27 +61,27 @@ export function gradeSvg(grade, k) {
 /**
  * Тот же цвет средствами CSS (Mi 2026-12-14: на iPhone ползунок и виды ничего не меняли). Safari не накладывает
  * SVG-фильтр `url(#…)` на слои, которые двигает видеокарта (фото с камерой), поэтому примерка берёт CSS-фильтр
- * (насыщенность, контраст, яркость) и два цветных слоя поверх фото: «screen» поднимает тени в своих каналах,
- * «multiply» убирает канал в светах. Числа из gradeSteps, как в FFmpeg; это приближение, но видно то же направление.
+ * (насыщенность, контраст, яркость) и два цветных слоя поверх фото: «screen» поднимает тени, «multiply» гасит канал.
+ * Числа подобраны по настоящим кадрам FFmpeg gradeFilter на 100 % (подбор: scipy по тестовой картинке, средняя
+ * ошибка 2–3 уровня из 255), между 0 и 100 % — по прямой. Ч/Б считается напрямую: hue=s и контраст.
  */
+const CSS_FIT = {
+  cinema: { scr: [0.0, 0.027, 0.0], mul: [1.0, 0.95, 0.857], sat: 0.785, con: 1.092, bri: 1.074 },
+  warm: { scr: [0.029, 0.009, 0.0], mul: [1.0, 1.0, 0.99], sat: 1.044, con: 1.0, bri: 1.012 },
+  night: { scr: [0.0, 0.0, 0.033], mul: [0.936, 0.949, 0.926], sat: 0.709, con: 1.288, bri: 0.879 },
+};
 export function gradeCss(grade, k) {
-  let sat = 1, con = 1, bri = 1;
-  const scr = [0, 0, 0], mul = [1, 1, 1];
-  for (const st of gradeSteps(grade, k)) {
-    if (st.eq) {
-      const { contrast = 1, saturation = 1, brightness = 0, gamma = 1 } = st.eq;
-      sat *= Math.max(0, saturation); con *= contrast; bri *= 1 + brightness + (gamma - 1);
-    } else {
-      ["r", "g", "b"].forEach((x, i) => {
-        const sh = st.cb[`${x}s`] || 0, mi = st.cb[`${x}m`] || 0, hi = st.cb[`${x}h`] || 0;
-        scr[i] += Math.max(0, sh) + Math.max(0, mi) / 2 + Math.max(0, hi) / 2;
-        mul[i] += Math.min(0, hi) + Math.min(0, sh) / 2 + Math.min(0, mi) / 2;
-      });
-    }
-  }
   const c255 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
-  const parts = [sat !== 1 && `saturate(${sat.toFixed(3)})`, con !== 1 && `contrast(${con.toFixed(3)})`, bri !== 1 && `brightness(${bri.toFixed(3)})`].filter(Boolean);
-  return { filter: parts.join(" ") || "none", screen: `rgb(${scr.map(c255).join(",")})`, multiply: `rgb(${mul.map(c255).join(",")})` };
+  const none = { filter: "none", screen: "rgb(0,0,0)", multiply: "rgb(255,255,255)" };
+  if (!(k > 0)) return none;
+  let f = null;
+  if (grade === "bw") f = { scr: [0, 0, 0], mul: [1, 1, 1], sat: 0, con: 1.15, bri: 1 };
+  else f = CSS_FIT[grade];
+  if (!f) return none;
+  const lerp = (a, b) => a + (b - a) * k;
+  const sat = lerp(1, f.sat), con = lerp(1, f.con), bri = lerp(1, f.bri);
+  const parts = [Math.abs(sat - 1) > 1e-3 && `saturate(${sat.toFixed(3)})`, Math.abs(con - 1) > 1e-3 && `contrast(${con.toFixed(3)})`, Math.abs(bri - 1) > 1e-3 && `brightness(${bri.toFixed(3)})`].filter(Boolean);
+  return { filter: parts.join(" ") || "none", screen: `rgb(${f.scr.map((x) => c255(x * k)).join(",")})`, multiply: `rgb(${f.mul.map((x) => c255(lerp(1, x))).join(",")})` };
 }
 
 /** Длина перехода в мс: как overlapFor в монтаже. */
