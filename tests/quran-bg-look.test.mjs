@@ -66,7 +66,8 @@ test("вид кадра без карандаша: второе нажатие �
 test("окошко «Вид кадра»: цвет примерки теми же числами, что FFmpeg; соседи по бокам умеет, но страница их не передаёт (Mi 2026-12-14)", async () => {
   const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
   const css = readFileSync(new URL("quran.css", dir), "utf8");
-  assert.match(studio, /filter id="lsGrade"/);
+  assert.equal(studio.includes('filter id="lsGrade"'), false, "SVG-фильтр на iPhone не работал (Mi 2026-12-14)");
+  assert.match(studio, /<i class="ls-tint ls-scr"><\/i><i class="ls-tint ls-mul"><\/i>/);
   assert.match(studio, /ls-side ls-sprev/);
   assert.match(studio, /if \(Math\.abs\(dx\) > 40 && Math\.abs\(dx\) > Math\.abs\(dy\)\) \{.*go\(dx < 0 \? 1 : -1\)/);
   assert.equal(/looks, index:/.test(js), false, "в настройке карточки свайпов нет (Mi 2026-12-14)");
@@ -80,6 +81,13 @@ test("окошко «Вид кадра»: цвет примерки теми ж�
   assert.equal(cin.bs, 0.1); assert.equal(cin.rh, 0.1);
   assert.equal(m.gradeSvg("none", 1), "");
   assert.match(m.gradeSvg("bw", 1), /type="saturate" values="0\.0000"/);
+  // Примерка на iPhone: CSS-фильтр и слои, Ч/Б 100 % — saturate(0), 10 % почти цветное; Кино синит тени.
+  assert.match(m.gradeCss("bw", 1).filter, /saturate\(0\.000\)/);
+  assert.match(m.gradeCss("bw", 0.1).filter, /saturate\(0\.900\)/);
+  assert.equal(m.gradeCss("none", 1).filter, "none");
+  const c = m.gradeCss("cinema", 1);
+  assert.notEqual(c.screen, "rgb(0,0,0)"); assert.notEqual(c.multiply, "rgb(255,255,255)");
+  assert.notEqual(m.gradeCss("night", 1).screen, c.screen);
 });
 
 test("окошко как coverflow: внизу четыре слова, нажатие выдвигает плашку шага, повторное убирает (Mi 2026-12-13)", () => {
@@ -123,4 +131,19 @@ test("настройка карточки: без свайпов, кадр в к
   assert.match(js, /const f = S\.pinFrames\?\.\[p\.id\];\s*if \(f\) setFrame\(f\);/);
   assert.match(js, /if \(!S\.pin && !hasOwnLook\(\) && S\.cfg\.pins\?\.length\) pickPin\(S\.cfg\.pins\[0\]\.id, true\);/, "без своего стиля выбрана первая карточка");
   assert.match(js, /function flowPins\(\)/, "лента: карточки у краёв меньше и бледнее");
+});
+
+test("«Видео целиком по порядку»: если видео короче аудио, «Собрать ролик» показывает, сколько добавить (Mi 2026-12-14)", () => {
+  assert.match(js, /if \(shortOfVideo\(\)\) return;/);
+  assert.match(js, /if \(\$\("fit"\)\.value !== "last" \|\| !S\.picked\.some\(\(p\) => p\.type === "video"\)\) return false;/);
+  assert.match(js, /Длина видео \$\{Math\.round\(have\)\}&nbsp;с, длина аудио \$\{Math\.round\(reel\)\}&nbsp;с\. Добавьте видео ещё примерно на \$\{miss\}&nbsp;с или выберите другой режим\./);
+});
+
+test("карточки ленты формы телефона, на выбранной шестерёнка-подсказка (Mi 2026-12-14)", () => {
+  const css = readFileSync(new URL("quran.css", dir), "utf8");
+  assert.match(css, /\.pin \.pk-pv \{ border-radius: calc\(44cqw \* \.14\); box-shadow: 0 0 0 3px #0b0b0d/);
+  assert.match(css, /\.pin\.on \.pk-gear \{ opacity: 1;/);
+  assert.match(css, /\.pin \.pk-gear \{[^}]*pointer-events: none;/, "нажатие по всей карточке");
+  assert.match(js, /\$\{GEAR\}<\/span><span class="pk-pn">/);
+  assert.equal(/\.pin\.on \n/.test(css), false, "висячий селектор ломал правила первого шага");
 });

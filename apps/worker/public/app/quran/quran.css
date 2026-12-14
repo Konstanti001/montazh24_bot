@@ -441,7 +441,6 @@ html.ls-open, html.ls-open body { overflow: hidden; }
 .pk-pown svg { width: 34px; height: 34px; fill: none; stroke: rgba(255,255,255,.85); stroke-width: 1.5; }
 .pk-pown small { font-size: 12px; color: rgba(255,255,255,.8); max-width: 90%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qmain .tx-sub { padding-left: 30px; }
-.pin.on 
 /* Первый шаг (решение Mi 2026-12-13): перевод голосом и строка «Тафсир» под «Послушать», только с доступом. */
 #qExtras .tx-line { margin-top: 14px; }
 #qExtras .q { min-height: 52px; padding: 0; border-top: 0; }
@@ -524,7 +523,6 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .ls-side .ls-sidepic { position: absolute; inset: 0; background: center / cover no-repeat; }
 .ls-side .ls-pin { position: absolute; inset: 0; container-type: inline-size; pointer-events: none; }
 .ls-pop .ls-frame { position: relative; z-index: 1; }
-.ls-svgdefs { position: absolute; width: 0; height: 0; }
 /* Coverflow (Mi 2026-12-13, образец unlimited-elements «coverflow carousel»): соседи повёрнуты к центру. Внизу только четыре
    слова шагов (без номеров и без «Далее»); нажатие выдвигает плашку со стеклом, повторное убирает. Слово 15 px, зона 44 px. */
 .ls-pop .ls-f { display: none; }
@@ -542,3 +540,28 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* Надписи окошка не жёлтые, а цвета бумаги, чуть теплее белого (Mi 2026-12-14). */
 .ls-pop .ls-h button, .ls-pop .ls-steps button.on { color: #F3EAD6; }
 .ls-pop .ls-h .ls-ok { font-weight: 600; }
+
+/* «Видео не хватает» (Mi 2026-12-14): алерт iOS поверх страницы; длинные кнопки друг под другом (Apple HIG, Alerts). */
+.q-ask { position: fixed; z-index: 60; }
+.q-ask b { padding: 20px 16px 4px; }
+.q-ask nav { grid-template-columns: 1fr; }
+.q-ask nav button + button { border-left: 0; border-top: 1px solid rgba(255,255,255,.12); font-weight: 400; }
+.q-ask nav button:first-child { font-weight: 600; }
+.q-ask p { margin: 0; padding: 0 16px 18px; font-size: 13px; line-height: 1.38; color: rgba(255,255,255,.78); }
+
+/* Цвет примерки слоями (Mi 2026-12-14: SVG-фильтр на iPhone не работал), см. gradeCss в lookstudio.js. */
+.ls-tint { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.ls-scr { mix-blend-mode: screen; background: #000; }
+.ls-mul { mix-blend-mode: multiply; background: #fff; }
+.ls-pic { isolation: isolate; }
+
+/* Карточки ленты той же формы, что большой телефон в окошке (Mi 2026-12-14): скругление 14 % ширины, тёмная кромка
+   с тонким светлым краем, «остров» сверху. Кромка нарисована тенью, поэтому углы не режутся. На выбранной в правом
+   верхнем углу шестерёнка: подсказка, что карточку можно открыть (нажатие по всей карточке). */
+.pins { padding-top: 9px; padding-bottom: 12px; }
+.pin .pk-pv { border-radius: calc(44cqw * .14); box-shadow: 0 0 0 3px #0b0b0d, 0 0 0 4px rgba(255,255,255,.2), 0 8px 22px rgba(0,0,0,.45); }
+.pin.on .pk-pv { box-shadow: 0 0 0 3px #0b0b0d, 0 0 0 5px #E8C36A, 0 8px 24px rgba(232,195,106,.25); }
+.pin .pk-pv::after { content: ""; position: absolute; z-index: 4; top: 2.2%; left: 50%; width: 30%; height: 3.4%; border-radius: 999px; background: #000; transform: translateX(-50%); pointer-events: none; }
+.pin .pk-gear { position: absolute; z-index: 5; top: 7px; right: 7px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: rgba(20,18,14,.55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); opacity: 0; transform: scale(.6); transition: opacity .2s ease, transform .25s cubic-bezier(.2,.8,.2,1); pointer-events: none; }
+.pin .pk-gear svg { width: 16px; height: 16px; fill: none; stroke: #F3EAD6; stroke-width: 1.6; }
+.pin.on .pk-gear { opacity: 1; transform: none; }
