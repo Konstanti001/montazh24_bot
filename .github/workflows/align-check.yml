@@ -1,0 +1,41 @@
+name: Align check
+
+# Проверка нарезки своих чтецов на аяты: настоящие чтения с разметкой quran.com против нашей.
+# Запускается сам на PR с изменениями в media-engine/align, или вручную: Actions → Align check → Run workflow.
+on:
+  pull_request:
+    paths: ["media-engine/align/**", ".github/workflows/align-check.yml"]
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: "Чтец:сура через пробел (id чтеца quran.com)"
+        required: false
+        default: "7:1 7:67 3:36 1:93"
+      star_pen:
+        description: "Штраф «звезды»"
+        required: false
+        default: "1.5"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install the aligner like the container does
+        run: |
+          pip install --no-cache-dir -r media-engine/align/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+          python media-engine/align/fetch_model.py /tmp/align-model
+      - run: python media-engine/align/test_align.py
+      - name: Real recitations
+        env:
+          ALIGN_MODEL: /tmp/align-model
+          ALIGN_STAR_PEN: ${{ inputs.star_pen || '1.5' }}
+        run: python media-engine/align/check_real.py ${{ inputs.pairs || '7:1 7:67 3:36 1:93' }}
