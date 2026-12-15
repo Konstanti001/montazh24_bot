@@ -149,3 +149,18 @@ test("the container's news: only with its token; done makes the surah ready and 
   assert.deepEqual(await ownMissingSurahs(env as never, "own.aaa", [67, 1]), [1]);
   assert.deepEqual(await ownMissingSurahs(env as never, "ar.alafasy", [1]), []);
 });
+
+test("a run cut short goes back in line; the same error three times stays an error", async () => {
+  const { raw, env } = setup();
+  row(raw, "own.aaa", 6, "aligning", Date.now(), 1);
+  row(raw, "own.aaa", 7, "aligning", Date.now(), 3);
+  const noop = () => {};
+  for (const s of [6, 7]) {
+    const id = alignJobId("own.aaa", s);
+    // Only the row that is being cut takes the news: make the other one wait for its turn.
+    raw.prepare(`UPDATE own_reciter_surahs SET status = CASE WHEN surah = ? THEN 'aligning' ELSE status END`).run(s);
+    await handleAlignCallback(env as never, id, await callbackToken("sec", id), { status: "error", error: "Нарезка прервана" }, noop);
+  }
+  const rows = raw.prepare(`SELECT surah, status FROM own_reciter_surahs ORDER BY surah`).all() as any[];
+  assert.deepEqual(rows.map((r) => [r.surah, r.status]), [[6, "waiting"], [7, "error"]]);
+});

@@ -151,6 +151,7 @@ function runAligner(spec: string, onProgress: (x: number) => void): Promise<Alig
     p.on("error", reject);
     p.on("close", (code) => {
       clearTimeout(timer);
+      if (code === null) return reject(new Error("Нарезка прервана: сервер перезапустился. Сура встанет в очередь снова"));
       if (code !== 0) return reject(new Error(`разметка упала (code ${code}): ${err.slice(-800)}`));
       try { resolve(JSON.parse(out) as AlignResult); } catch { reject(new Error(`разметка вернула не то: ${out.slice(0, 200)}`)); }
     });
