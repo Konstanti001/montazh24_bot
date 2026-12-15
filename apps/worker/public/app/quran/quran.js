@@ -29,8 +29,9 @@ const S = { durs: new Map(), trWhen: "end", trVoice: "kuliev", cfg: null, rows: 
   read: "ar",
   tf: { full: "", for: "", mode: "full", sec: 60, voice: "tts", ownId: null, ownUrl: null, vcfg: null, vp: null, loading: null } };
 const STATUS = {
-  queued: "⏳ В очереди…", starting: "🚀 Запускаю…", voicing: "🎙 Озвучиваю тафсир…", transcribing: "🎧 Готовлю…",
-  rendering: "🎬 Собираю ролик…", uploading: "📤 Почти готово…", done: "Готово ✅", error: "Ошибка 😔",
+  // Рядом идут часики, поэтому без многоточий и эмодзи (Mi 2026-12-15).
+  queued: "В очереди", starting: "Запускаю", voicing: "Озвучиваю тафсир", transcribing: "Готовлю",
+  rendering: "Собираю ролик", uploading: "Почти готово", done: "Готово", error: "Ошибка",
 };
 const ERRORS = {
   not_enabled: "Раздел пока доступен только администратору.",
@@ -119,7 +120,7 @@ function refreshLength() {
   lenTimer = setTimeout(() => {
     lenAsked = body;
     api("/quran/timeline", { method: "POST", body }).then((r) => {
-      if (r?.duration > 0) { S.real = { body, sec: Math.round(r.duration) }; if (timelineBody() === body) summary(); }
+      if (r?.duration > 0) { S.real = { body, sec: Math.round(r.duration), rec: Number(r.recSec) || 0, tr: Number(r.trSec) || 0 }; if (timelineBody() === body) summary(); }
     }).catch(() => {}).finally(() => { if (lenAsked === body) lenAsked = ""; });
   }, 700);
 }
@@ -1356,13 +1357,72 @@ function summary() {
   if (tfIn) bits.push(`📚 Тафсир после аята${S.tf.voice === "own" ? ", мой голос" : ""}`);
   refreshLength();
   if (lenSec()) bits.push(`⏱ ≈ ${fmt(lenSec() + (tfIn ? tfSec() + 1 : 0))}`);
-  // Одна спокойная строка над кнопкой (минимализм, Mi 2026-12-11): подробности видны в шагах.
-  const vids = S.output === "reel" ? videoSec() : null;
-  $("summary").textContent = [...[bits[0], lenSec() ? bits[bits.length - 1] : null].filter(Boolean).map((b) => b.replace(/^\S+\s/, "")),
-    vids ? `видео ${fmtDur(vids)}` : null].filter(Boolean).join(" · ");
+  reelData(n, tfIn);
   autoHint();
   if (!S.building) stepSums(rec, tr);
 }
+/**
+ * «Данные ролика» над кнопкой (Mi 2026-12-15): сколько идёт чтение Корана, чтение перевода, тафсир, паузы и общая длина.
+ * Части приходят с сервера вместе с длиной (`/quran/timeline`); пока их нет, видна только примерная общая длина.
+ */
+function reelData(n, tfIn) {
+  const box = $("summary");
+  const total = lenSec();
+  if (!total) { box.replaceChildren(); return; }
+  const real = (() => { try { return S.real?.body === timelineBody() ? S.real : null; } catch { return null; } })();
+  const tf = tfIn ? tfSec() + 1 : 0;
+  const rows = [];
+  if (real) {
+    if (real.rec) rows.push(["Чтение Корана", real.rec]);
+    if (real.tr) rows.push(["Чтение перевода", real.tr]);
+  }
+  if (tf) rows.push(["Тафсир", tf]);
+  const all = total + tf;
+  const pause = real ? all - rows.reduce((x, [, v]) => x + v, 0) : 0;
+  if (pause >= 1) rows.push(["Паузы", pause]);
+  const word = n % 10 === 1 && n % 100 !== 11 ? "аят" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "аята" : "аятов";
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const head = el("div", "qd-h");
+  head.append(el("span", "", "Ролик"), el("span", "", `${n} ${word}`));
+  const list = el("dl", "qd-l");
+  for (const [k, v] of rows) list.append(el("dt", "", k), el("dd", "", fmt(v)));
+  const sum = el("div", "qd-t");
+  sum.append(el("span", "", "Общая длина"), el("b", "", `${real ? "" : "≈ "}${fmt(all)}`));
+  box.replaceChildren(head, ...(rows.length ? [list] : []), sum, ...(S.output === "reel" ? framesData(n, all, el) : []));
+}
+
+const plural = (k, one, few, many) => (k % 10 === 1 && k % 100 !== 11 ? one : k % 10 >= 2 && k % 10 <= 4 && (k % 100 < 10 || k % 100 >= 20) ? few : many);
+/**
+ * «Кадры» in the data block (Mi 2026-12-15): what is picked (2 фото, 3 видео), how long the videos are, the mode of
+ * «Как менять кадры» and, in one grey line, how the frames will go under it, counted as the render counts them.
+ */
+function framesData(n, total, el) {
+  const head = el("div", "qd-h qd-sec");
+  const picked = S.picked;
+  if (!picked.length) {
+    head.append(el("span", "", "Кадры"), el("span", "", S.cfg.stock ? "подберутся со стоков" : "спокойный фон"));
+    return [head];
+  }
+  const vids = picked.filter((p) => p.type === "video").length, photos = picked.length - vids;
+  const kinds = [photos ? `${photos} ${plural(photos, "фото", "фото", "фото")}` : null, vids ? `${vids} ${plural(vids, "видео", "видео", "видео")}` : null].filter(Boolean).join(", ");
+  head.append(el("span", "", "Кадры"), el("span", "", kinds));
+  const list = el("dl", "qd-l");
+  const vsec = videoSec();
+  if (vids) list.append(el("dt", "", "Длина видео"), el("dd", "", fmt(vsec)));
+  const fit = $("fit").value;
+  list.append(el("dt", "", "Как менять кадры"), el("dd", "qd-v", $("fit").selectedOptions[0]?.textContent || ""));
+  const m = picked.length;
+  const photo = $("autoShot").checked ? 4 : Number($("shot").value) || 4;
+  const have = vsec + photos * photo;
+  let how = "";
+  if (fit === "ayah") how = m >= n ? `По кадру на аят, ≈ ${fmt(total / n)} каждый` : `${m} ${plural(m, "кадр", "кадра", "кадров")} на ${n} ${plural(n, "аят", "аята", "аятов")}: пойдут по кругу`;
+  else if (fit === "equal") how = `Каждому кадру ≈ ${fmt(total / m)}${m < total / 15 ? ", кадры повторятся" : ""}`;
+  else if (fit === "last") how = have >= total - 0.5 ? `Видео целиком, хватит на весь ролик` : `Не хватает ≈ ${fmt(total - have)} видео`;
+  else if (fit === "length") how = have > total + 0.5 ? `Срежется ≈ ${fmt(have - total)} с самых длинных видео` : have < total - 0.5 ? `Видео короче ролика на ${fmt(total - have)}: замедлятся` : "Видео ровно по длине ролика";
+  const note = el("p", "qd-n" + (fit === "last" && have < total - 0.5 ? " bad" : ""), how);
+  return [head, list, ...(how ? [note] : [])];
+}
+
 /** What a folded step shows under its name: the current choice in a few words. */
 function stepSums(rec, tr) {
   const r0 = S.rows[0];
@@ -1442,8 +1502,34 @@ function buildIndex(status, prev, n) {
   at = Math.max(at, prev);
   return status === "done" ? n : Math.min(at, last);
 }
+/**
+ * Часики сборки (Mi 2026-12-15): вместо «Собираю ролик…» с точками идёт время с начала сборки, 0:01, 0:02…
+ * Стрелка часов делает оборот за минуту. После сборки видно, сколько она заняла.
+ */
+const CLOCK = '<svg class="qclock" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path class="qc-h" d="M12 12V7.6"/><path class="qc-m" d="M12 12V5"/></svg>';
+function buildClock(text) {
+  const box = $("status");
+  if (!box.querySelector(".qclock")) box.innerHTML = `${CLOCK}<span class="qc-s"></span><b class="qc-t" aria-live="off"></b>`;
+  box.classList.add("qtimer");
+  box.querySelector(".qc-s").textContent = text;
+  box.querySelector(".qc-t").textContent = fmtDur((Date.now() - S.buildT0) / 1000);
+}
+function stopClock(done) {
+  clearInterval(S.clockTimer);
+  const box = $("status");
+  box.classList.remove("qtimer");
+  const took = fmtDur((Date.now() - S.buildT0) / 1000);
+  if (!done) return;
+  box.innerHTML = `${CLOCK}<span class="qc-s">Собрано за</span><b class="qc-t">${took}</b>`;
+  box.classList.add("qtimer", "qdone-t");
+}
 function startBuild() {
   S.building = true; S.railDone = false; S.buildAt = -1;
+  S.buildT0 = Date.now(); S.buildText = STATUS.queued;
+  $("status").classList.remove("qdone-t");
+  clearInterval(S.clockTimer);
+  buildClock(S.buildText);
+  S.clockTimer = setInterval(() => buildClock(S.buildText), 1000);
   document.querySelector("main").classList.add("building");
   openStep(null, false);
   for (const st of steps()) { st.classList.remove("run", "fin"); fillRail(st, 0, 0); }
@@ -1649,7 +1735,9 @@ function poll(jobId) {
   const tick = async () => {
     try {
       const j = await api(`/jobs/${jobId}`);
-      $("status").textContent = (STATUS[j.status] || j.status) + (j.errorDetail ? ` ${j.errorDetail}` : "");
+      if (j.status === "done") stopClock(true);
+      else if (j.status === "error") { stopClock(false); $("status").textContent = j.errorDetail ? `Ошибка: ${j.errorDetail}` : "Не получилось собрать ролик"; }
+      else { S.buildText = STATUS[j.status] || j.status; buildClock(S.buildText); }
       if (j.status !== "error") showBuild(j.status);
       if (j.status === "done" || j.status === "error") {
         clearInterval(S.polling); $("go").disabled = false;
