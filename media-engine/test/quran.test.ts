@@ -212,3 +212,11 @@ test("«Эльмир Кулиев (запись)»: файл аята целик
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("«после предложения»: a piece cut inside the ayah dies away, the next starts with a tiny fade", async () => {
+  const { partFades } = await import("../src/quran.ts");
+  assert.equal(partFades(3, false, false), null);
+  assert.equal(partFades(3, false, true), "afade=t=out:st=2.700:d=0.300:curve=qsin");
+  assert.equal(partFades(3, true, true), "afade=t=in:st=0:d=0.040,afade=t=out:st=2.700:d=0.300:curve=qsin");
+  assert.equal(partFades(0.6, false, true), "afade=t=out:st=0.400:d=0.200:curve=qsin"); // a third of a short piece
+});
