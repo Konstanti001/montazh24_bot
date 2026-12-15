@@ -184,3 +184,10 @@ test("служебные кнопки в меню «⋮» в правом вер
   for (const id of ["qfCheck", "qfWords", "setDefaultLook"]) assert.ok(html.slice(html.indexOf('id="adminSec"')).includes(`id="${id}"`), id);
   assert.match(js, /\$\("adminMenuBtn"\)\.classList\.toggle\("hidden", !S\.cfg\.isAdmin\);/);
 });
+
+test("«после предложения» режет чтение по времени слов Quran.Foundation (Mi 2026-12-15)", () => {
+  const disp = readFileSync(new URL("../apps/worker/src/lib/textreel-dispatch.ts", import.meta.url), "utf8");
+  const eng = readFileSync(new URL("../media-engine/src/quran.ts", import.meta.url), "utf8");
+  assert.match(disp, /const cutByWords = q\.read === "both" && q\.trWhen === "part";\s*if \(q\.hl \|\| q\.learn \|\| cutByWords\) ayahWords =/);
+  assert.match(eng, /const w = q\.hl \|\| q\.learn \|\| cutByWords \? qf\[i\] : null;/);
+});
