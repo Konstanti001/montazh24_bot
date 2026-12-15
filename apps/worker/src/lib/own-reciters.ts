@@ -127,7 +127,7 @@ export async function partLinks(env: Env, key: string, uploadId: string, parts: 
  * Starts the next surah waiting in line, when none is being aligned. A surah whose container went quiet (a deploy
  * stopped it) goes back in line, up to three tries. Safe to call often: a second call while one runs does nothing.
  */
-export async function kickAlign(env: Env, now = Date.now()): Promise<void> {
+export async function kickAlign(env: Env, now = Date.now(), dispatch: (env: Env, row: OwnSurahRow) => Promise<void> = dispatchAlign): Promise<void> {
   const db = env.DB;
   const busy = await db.prepare(`SELECT reciter_id, surah, updated_at, attempts FROM own_reciter_surahs WHERE status = 'aligning' LIMIT 1`).first<OwnSurahRow>();
   if (busy) {
@@ -145,7 +145,7 @@ export async function kickAlign(env: Env, now = Date.now()): Promise<void> {
   ).bind(now, next.reciter_id, next.surah).run();
   if (!took.meta.changes) return;
   try {
-    await dispatchAlign(env, next);
+    await dispatch(env, next);
   } catch (e) {
     console.error("align dispatch failed", next.reciter_id, next.surah, e);
     await db.prepare(`UPDATE own_reciter_surahs SET status = 'error', error = ?, updated_at = ? WHERE reciter_id = ? AND surah = ?`)

@@ -60,7 +60,7 @@ function latinKey(s: string): string {
     .replace(/[hх]$/u, "");
   return t;
 }
-const arabicKey = (s: string) => s.replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g, "").replace(/[أإآٱ]/g, "ا").replace(/^سورة\s*/, "").replace(/^ال/, "").replace(/[^ء-ي]/g, "");
+const arabicKey = (s: string) => s.replace(/[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/^سورة\s*/, "").replace(/^ال/, "").replace(/[^ء-ي]/g, "");
 
 let nameIndex: Map<string, number> | null = null;
 function names(): Map<string, number> {
@@ -81,11 +81,11 @@ function names(): Map<string, number> {
 export function surahFromFileName(fileName: string): number | null {
   const base = fileName.replace(/^.*[\\/]/, "").replace(/\.[a-z0-9]{2,5}$/i, "").trim();
   const nums = [...base.matchAll(/(?<!\d)(\d{1,6})(?!\d)/g)].map((m) => m[1]!);
-  if (nums.some((n) => n.length >= 4)) return null;
+  if (nums.some((n) => n.length === 6)) return null;
   // A zero-padded number is meant as the surah («002»); otherwise the first number from 1 to 114.
   const padded = nums.find((n) => n.length === 3 && Number(n) >= 1 && Number(n) <= 114);
   if (padded) return Number(padded);
-  const plain = nums.map(Number).find((n) => n >= 1 && n <= 114);
+  const plain = nums.filter((n) => n.length <= 3).map(Number).find((n) => n >= 1 && n <= 114);
   if (plain) return plain;
   const idx = names();
   const ar = arabicKey(base);
