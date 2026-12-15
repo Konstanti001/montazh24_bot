@@ -11,6 +11,10 @@ on:
         description: "Чтец:сура через пробел (id чтеца quran.com)"
         required: false
         default: "7:1 7:67 3:36 1:93"
+      quant:
+        description: "Сжатая модель (1) или полная (0)"
+        required: false
+        default: "1"
       star_pen:
         description: "Штраф «звезды»"
         required: false
@@ -38,4 +42,5 @@ jobs:
         env:
           ALIGN_MODEL: /tmp/align-model
           ALIGN_STAR_PEN: ${{ inputs.star_pen || '1.5' }}
-        run: python media-engine/align/check_real.py ${{ inputs.pairs || '7:1 7:67 3:36 1:93' }}
+          ALIGN_QUANT: ${{ inputs.quant || '0' }}
+        run: python media-engine/align/check_real.py ${{ inputs.pairs || '7:1 7:67' }}

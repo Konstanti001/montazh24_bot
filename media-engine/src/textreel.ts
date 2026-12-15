@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
-  QURAN_RECITERS, QURAN_RECITERS_AR, QURAN_TAFSIRS, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
+  QURAN_RECITERS, QURAN_RECITERS_AR, type BuiltinReciter, QURAN_TAFSIRS, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText,
 } from "@montazher/shared";
 import { probe, run, runOk, wasInterrupted } from "./ffmpeg.ts";
@@ -724,7 +724,9 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       // The reciter's name in Arabic, over the whole reel (Mi's Pinterest samples 2026-12-13).
       // In Russian when the look writes it so («Кинотитры», «Золотая полоса»).
       if (spec.quran.reciterName) {
-        const name = b.subtitles.reciter.lang === "ru" ? QURAN_RECITERS[spec.quran.reciter] : QURAN_RECITERS_AR[spec.quran.reciter];
+        // An own reciter («Свои чтецы») brings its name in the spec; ours are in the lists.
+        const r = spec.quran.reciter as BuiltinReciter, own = spec.quran.reciterTitle;
+        const name = b.subtitles.reciter.lang === "ru" ? (own?.ru ?? QURAN_RECITERS[r]) : (own?.ar || own?.ru || QURAN_RECITERS_AR[r]);
         (labels ??= []).push({ text: name, start: 0, end: voice.duration + TAIL_SEC, kind: "reciter" });
       }
       const to = tr || (spec.quran.tafsir ? QURAN_TAFSIRS[spec.quran.tafsir.slug].lang : "");

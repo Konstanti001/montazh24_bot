@@ -2,7 +2,7 @@ import { AwsClient } from "aws4fetch";
 import type { Env } from "../env.ts";
 
 /** Presigned S3-API URL for R2, so browsers and the container move files directly. */
-export async function presign(env: Env, key: string, method: "GET" | "PUT", expiresSec = 3600, opts: { download?: string } = {}): Promise<string> {
+export async function presign(env: Env, key: string, method: "GET" | "PUT", expiresSec = 3600, opts: { download?: string; query?: Record<string, string> } = {}): Promise<string> {
   const client = new AwsClient({
     accessKeyId: env.R2_ACCESS_KEY_ID,
     secretAccessKey: env.R2_SECRET_ACCESS_KEY,
@@ -11,10 +11,20 @@ export async function presign(env: Env, key: string, method: "GET" | "PUT", expi
   });
   const url = new URL(`https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET_NAME}/${key.split("/").map(encodeURIComponent).join("/")}`);
   url.searchParams.set("X-Amz-Expires", String(expiresSec));
+  // A part of a multipart upload («Свои чтецы»): partNumber and uploadId are signed with the rest.
+  for (const [k, v] of Object.entries(opts.query ?? {})) url.searchParams.set(k, v);
   // A link for saving: the phone gets "attachment" with a readable name instead of opening a player.
   if (opts.download) url.searchParams.set("response-content-disposition", attachment(opts.download));
   const signed = await client.sign(new Request(url, { method }), { aws: { signQuery: true } });
   return signed.url;
+}
+
+/** A signed S3-API call to R2 from the Worker (multipart uploads: start, list parts, finish, drop). */
+export async function s3(env: Env, method: string, key: string, query: Record<string, string>, body?: string): Promise<Response> {
+  const client = new AwsClient({ accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY, service: "s3", region: "auto" });
+  const url = new URL(`https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET_NAME}/${key.split("/").map(encodeURIComponent).join("/")}`);
+  for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  return client.fetch(url.toString(), { method, ...(body !== undefined ? { body, headers: { "Content-Type": "application/xml" } } : {}) });
 }
 
 /** All of a user's files live under their own prefix. */
