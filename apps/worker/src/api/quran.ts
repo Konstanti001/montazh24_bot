@@ -10,7 +10,7 @@ import { cleanTitle, consumeRender, isAdmin, quranExtras, type UserRow } from ".
 import { logEvent } from "../lib/events.ts";
 import {
   ayahSeconds, countAyahs, mp3Seconds, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
-  qfAyahWords, qfCheck, qfConfigured, qfWordsCheck, QuranError, quranEnabled, type TafsirPiece,
+  hasWordTimes, qfAyahWords, qfCheck, qfConfigured, qfWordsCheck, QuranError, quranEnabled, type TafsirPiece,
 } from "../lib/quran.ts";
 import { addTrace, draftProject, findProject, numberProject, parsePicked, projectNo, updateState, type PickedFrame, type ProjectRef } from "../lib/drafts.ts";
 import { photoViews, saveStockPhoto, stockLinkExpires } from "../lib/photos.ts";
@@ -18,7 +18,8 @@ import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
-import { ayahFirstStyle, ayahIsMain, fontInfo, QURAN_RECITERS_AR, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
+import { ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
+import { ayahFirstStyle, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -184,7 +185,11 @@ quran.get("/config", async (c) => {
     project: await projectOut(c.env, user.id, project),
     surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
     // `hl`: the reciter's words have times at Quran.Foundation («Подсветка слова» is offered for him).
-    reciters: Object.entries(QURAN_RECITERS).filter(([id]) => !isQfOnlyReciter(id) || qfConfigured(c.env)).map(([id, title]) => ({ id, title, ar: QURAN_RECITERS_AR[id as QuranReciter], ...(EVERYAYAH_FOLDERS[id] ? { folder: EVERYAYAH_FOLDERS[id] } : {}), ...(QF_WORD_RECITERS[id as QuranReciter] && qfConfigured(c.env) ? { hl: true } : {}) })),
+    // Own reciters («Свои чтецы», uploaded by an admin) come first with the surahs they have; admins see all of them.
+    reciters: [
+      ...(await ownRecitersFor(c.env, isAdmin(c.env, user.id))),
+      ...Object.entries(QURAN_RECITERS).filter(([id]) => !isQfOnlyReciter(id) || qfConfigured(c.env)).map(([id, title]) => ({ id, title, ar: QURAN_RECITERS_AR[id as BuiltinReciter], ...(EVERYAYAH_FOLDERS[id] ? { folder: EVERYAYAH_FOLDERS[id] } : {}), ...(QF_WORD_RECITERS[id] && qfConfigured(c.env) ? { hl: true } : {}) })),
+    ],
     translations: Object.entries(QURAN_TRANSLATIONS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
     tafsirs: Object.entries(QURAN_TAFSIRS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
     themes: Object.entries(STOCK_THEMES).map(([id, t]) => ({ id, title: t.title })),
@@ -228,7 +233,7 @@ quran.put("/prefs", async (c) => {
 quran.post("/trail", async (c) => {
   const b = await c.req.json<{ projectId?: unknown; reciter?: unknown; voice?: unknown }>().catch(() => ({} as never));
   if (typeof b.projectId !== "string") return c.json({ error: "bad_request" }, 400);
-  const reciter = typeof b.reciter === "string" && b.reciter in QURAN_RECITERS ? b.reciter : null;
+  const reciter = isReciterId(b.reciter) ? b.reciter : null;
   const voice = typeof b.voice === "string" && /^[\w.:|-]{3,120}$/.test(b.voice) ? b.voice : null;
   if (!reciter && !voice) return c.json({ error: "bad_request" }, 400);
   const st = await updateState(c.env, c.get("user").id, "quran", b.projectId, (s) => ({
@@ -245,7 +250,7 @@ quran.post("/trail", async (c) => {
 quran.get("/recitation", async (c) => {
   const reciter = c.req.query("reciter") ?? "";
   const m = (c.req.query("key") ?? "").match(/^(\d{1,3}):(\d{1,3})$/);
-  if (!(reciter in QURAN_RECITERS) || !m) return c.json({ error: "bad_request" }, 400);
+  if (!isReciterId(reciter) || !m) return c.json({ error: "bad_request" }, 400);
   const s = Number(m[1]), a = Number(m[2]);
   if (s < 1 || s > 114 || a < 1 || a > SURAH_AYAHS[s - 1]!) return c.json({ error: "bad_request" }, 400);
   const key = await recitationKey(c.env, reciter as QuranReciter, globalAyah(s, a));
@@ -290,15 +295,15 @@ quran.post("/timeline", async (c) => {
   type Body = { ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; show?: unknown; read?: unknown; trWhen?: unknown; trVoice?: unknown; subtitles?: { trOn?: boolean; trText?: boolean; num?: boolean; hl?: boolean; learn?: boolean }; narrator?: { speed?: unknown; pauseSec?: unknown } };
   const b = await c.req.json<Body>().catch((): Body => ({}));
   const ch = readChoice(b);
-  const reciter = (typeof b.reciter === "string" && b.reciter in QURAN_RECITERS ? b.reciter : "ar.alafasy") as QuranReciter;
+  const reciter: QuranReciter = isReciterId(b.reciter) ? b.reciter : "ar.alafasy";
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
   const read = ch.translation === "none" ? "ar" : readOf(b.read);
   const measured = await Promise.all(ayahs.slice(0, TIMELINE_MEASURED).map((a) => ayahSeconds(c.env, reciter, a.n).catch(() => null)));
   // «Подсветка слова» / «Обучающий режим» with a Quran.Foundation reciter: the reel plays QF's files, so the editor
   // counts and plays the same (Mi 2026-12-12: the reciter's voice and the highlight in the editor).
-  const hl = b.subtitles?.hl === true && QF_WORD_RECITERS[reciter] !== undefined;
+  const hl = b.subtitles?.hl === true && hasWordTimes(c.env, reciter);
   const learn = b.subtitles?.learn === true;
-  const qf = (hl || learn) && QF_WORD_RECITERS[reciter] !== undefined && qfConfigured(c.env)
+  const qf = (hl || learn) && hasWordTimes(c.env, reciter)
     ? await qfAyahWords(c.env, reciter, ayahs.slice(0, TIMELINE_MEASURED).map((a) => a.key), fetch, c.env.BUCKET).catch(() => [])
     : [];
   const wordTimes: ([number, number][] | undefined)[] = [];
@@ -714,7 +719,15 @@ quran.post("/render", async (c) => {
     // «Эльмир Кулиев (запись)» needs no narrator (Mi 2026-12-14); the tafsir may still bring its own.
     if (!((body.trVoice === "kuliev" || body.trVoice === "kuliev1") && ch.translation === "ru.kuliev")) narrator ??= tafsirVoice(body.narrator);
   }
-  const reciter = typeof body.reciter === "string" && body.reciter in QURAN_RECITERS ? body.reciter : "ar.alafasy";
+  const reciter: QuranReciter = isReciterId(body.reciter) ? body.reciter : "ar.alafasy";
+  // An own reciter («Свои чтецы») reads only the surahs already uploaded and cut into ayahs.
+  const reciterTitle = await ownReciterTitle(c.env, reciter);
+  if (isOwnReciter(reciter)) {
+    if (!reciterTitle) return c.json({ error: "bad_reciter", detail: "Этого чтеца больше нет." }, 400);
+    const need = ch.ranges.map((r) => r.surah).concat(ch.basmala && ch.ranges[0]!.surah !== 1 && ch.ranges[0]!.surah !== 9 ? [1] : []);
+    const missing = await ownMissingSurahs(c.env, reciter, need);
+    if (missing.length) return c.json({ error: "reciter_no_surah", detail: `У чтеца ${reciterTitle.ru} пока нет: ${missing.map((n) => SURAH_NAMES[n - 1]).join(", ")}.` }, 400);
+  }
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
   const output = body.output === "mp3" ? "mp3" : "reel";
   const name = cleanTitle(body.title) ?? quranTitle(ayahs);
@@ -744,13 +757,13 @@ quran.post("/render", async (c) => {
         // In the Quran each clip keeps its own length by default: nothing to slow down or speed up.
         fit: v.fit ?? "ayah",
       },
-      quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" || body.show === "lines" ? body.show : "ayah", read,
+      quran: { reciter, ...(reciterTitle ? { reciterTitle } : {}), translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" || body.show === "lines" ? body.show : "ayah", read,
         trWhen: body.trWhen === "end" || body.trWhen === "part" ? body.trWhen : "ayah",
         trVoice: body.trVoice === "kuliev" || body.trVoice === "kuliev1" ? body.trVoice : "tts",
         subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true,
         labelFmt: (LABEL_FORMATS as readonly unknown[]).includes(body.subtitles?.labelFmt) ? body.subtitles!.labelFmt as LabelFormat : "name",
         reciterName: body.subtitles?.reciterName === true, num: body.subtitles?.num === true,
-        hl: body.subtitles?.hl === true && QF_WORD_RECITERS[reciter as QuranReciter] !== undefined && qfConfigured(c.env),
+        hl: body.subtitles?.hl === true && hasWordTimes(c.env, reciter),
         learn: body.subtitles?.learn === true,
         heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80), ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
     });

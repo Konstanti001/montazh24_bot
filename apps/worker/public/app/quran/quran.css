@@ -354,6 +354,10 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 .rc-row + .rc-row::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
 .rc-row:active { background: rgba(255, 255, 255, .05); }
 .rc-row.on .rc-name { color: var(--accent-light); }
+/* Свой чтец без суры выбранных аятов: тусклый, не выбирается. */
+.rc-row.off { cursor: default; }
+.rc-row.off .rc-name { color: var(--hint, rgba(255, 255, 255, .45)); }
+.rc-miss { flex: none; font-size: 13px; color: var(--hint, rgba(255, 255, 255, .45)); }
 .rc-ck { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .rc-box, .rc-sheet.in .rc-box { transition: opacity .15s; transform: none; } }
 

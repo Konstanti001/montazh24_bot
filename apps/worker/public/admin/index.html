@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>Админка · ИИ-монтажёр</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./admin.css?v=20261215a" />
+  <link rel="stylesheet" href="./admin.css?v=20261215b" />
 </head>
 <body>
   <main id="app">
@@ -48,6 +48,38 @@
       <div class="tiles" id="bmed"></div>
       <p class="muted small">Середина (медиана) по готовым сборкам за период из «Статистики». Шаги пишутся с 15 декабря 2026 года.</p>
       <ul id="builds" class="builds"></ul>
+    </section>
+
+    <!-- «Чтецы» (решение Mi 2026-12-15): свои чтецы целыми сурами, файлы прямо в хранилище, нарезка на аяты. -->
+    <section id="tab-reciters" class="tab hidden">
+      <div id="rcList">
+        <header class="top"><div class="title"><button class="exit" aria-label="Выйти из админки в приложение">‹</button><h1>Чтецы</h1></div></header>
+        <ul id="reciters" class="list"></ul>
+        <div class="panel">
+          <h2>Новый чтец</h2>
+          <input id="rcNewName" class="field" type="text" maxlength="60" placeholder="Имя по-русски" aria-label="Имя чтеца по-русски" />
+          <input id="rcNewAr" class="field" type="text" maxlength="60" dir="auto" placeholder="Имя по-арабски (для кадра)" aria-label="Имя чтеца по-арабски" />
+          <button id="rcAdd" class="primary wide">Добавить</button>
+        </div>
+      </div>
+      <div id="rcOne" class="hidden">
+        <button id="rcBack" class="link">← Чтецы</button>
+        <input id="rcName" class="field big" type="text" maxlength="60" aria-label="Имя чтеца по-русски" />
+        <input id="rcAr" class="field" type="text" maxlength="60" dir="auto" placeholder="Имя по-арабски (для кадра)" aria-label="Имя чтеца по-арабски" />
+        <label class="access" for="rcPublic"><span>Показывать всем<small class="muted">Выключено: чтеца видят только админы</small></span><input id="rcPublic" type="checkbox" class="sw" /></label>
+        <input id="rcFiles" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac" class="hidden" />
+        <button id="rcPick" class="primary wide">Выбрать файлы сур</button>
+        <div id="rcPickBox" class="panel hidden">
+          <div class="row"><h2 id="rcPickSum"></h2><button id="rcClear" class="link">Очистить</button></div>
+          <p class="muted small">Сура узнаётся по имени файла (002.mp3, Al-Baqarah.mp3). Не закрывайте страницу, пока идёт загрузка.</p>
+          <ul id="rcPicked" class="list plain"></ul>
+          <button id="rcUpload" class="primary wide"></button>
+        </div>
+        <div class="panel">
+          <h2 id="rcSum"></h2>
+          <ul id="rcSurahs" class="list plain"></ul>
+        </div>
+      </div>
     </section>
 
     <section id="tab-users" class="tab hidden">
@@ -95,8 +127,10 @@
     <button data-tab="stats" class="on">Статистика</button>
     <button data-tab="users">Пользователи</button>
     <button data-tab="builds">Сборки</button>
+    <button data-tab="reciters">Чтецы</button>
     <button data-tab="errors">Ошибки</button>
   </nav>
-  <script src="./admin.js?v=20261215a"></script>
+  <script src="./admin.js?v=20261215b"></script>
+  <script src="./reciters.js?v=20261215b"></script>
 </body>
 </html>

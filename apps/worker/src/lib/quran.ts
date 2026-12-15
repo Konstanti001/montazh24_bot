@@ -1,9 +1,10 @@
 import {
-  AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, SURAH_AYAHS, tafsirPieces,
+  arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, SURAH_AYAHS, tafsirPieces,
   type QuranReciter,
   type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
 } from "@montazher/shared";
 import { ownVoiceIds } from "./textreels.ts";
+import { ownAyahWords } from "./own-reciters.ts";
 import type { Env } from "../env.ts";
 import { isAdmin, type JobRow } from "./db.ts";
 
@@ -131,10 +132,28 @@ export async function fetchAyahs(ranges: QuranRange[], translation: QuranTransla
   return out;
 }
 
+/**
+ * A whole surah's words for aligning an own reciter's recording («Свои чтецы»): each ayah as `arabicWords` splits it
+ * (the reel's words), and the basmala the source puts in front of ayah 1 apart (the recording may or may not have it).
+ */
+export async function surahWords(env: Pick<Env, "BUCKET">, surah: number, f: Fetcher = fetch): Promise<{ basmala: string[] | null; ayahs: string[][] }> {
+  const src = await surahText(f, env.BUCKET, "quran-uthmani", surah);
+  let basmala: string[] | null = null;
+  const ayahs = src.map((a, i) => {
+    const text = a.text.trim();
+    const rest = stripBasmala(text, surah, i + 1);
+    if (i === 0 && rest !== text) basmala = arabicWords(text).slice(0, arabicWords(text).length - arabicWords(rest).length);
+    return arabicWords(rest);
+  });
+  return { basmala, ayahs };
+}
+
 /** The reciter's file for one ayah: from the shared base, or from the source once (then kept). Its key, or null. */
 export async function recitationKey(env: Pick<Env, "BUCKET"> & Partial<Env>, reciter: QuranReciter, n: number, f: Fetcher = fetch): Promise<string | null> {
   const key = qcache.audio(reciter, n);
   if (await env.BUCKET.head(key)) return key;
+  // An own reciter's ayahs are cut from his surahs: there is no other source to fetch them from.
+  if (isOwnReciter(reciter)) return null;
   let urls: string[];
   if (isQfOnlyReciter(reciter)) {
     // A Quran.Foundation reciter: its file's address comes from the API (the answer is kept in the shared base too).
@@ -212,6 +231,8 @@ const QF_UA = "montazh24-bot/1.0 (+https://t.me/montazh24_bot)";
 let qfToken: { token: string; until: number; id: string } | null = null;
 
 export const qfConfigured = (env: Env) => Boolean(env.QF_CLIENT_ID && env.QF_CLIENT_SECRET);
+/** The reciter's words have times: a Quran.Foundation reciter (with the key), or an own one (our aligner found them). */
+export const hasWordTimes = (env: Env, reciter: string) => isOwnReciter(reciter) || (QF_WORD_RECITERS[reciter] !== undefined && qfConfigured(env));
 
 /** An access token (client credentials, kept for its hour minus a margin). */
 let qfTokenAsk: Promise<string> | null = null;
@@ -326,6 +347,8 @@ export async function qfAudioUrl(rel: string, f: Fetcher = fetch): Promise<strin
  * the shared base). Null for an ayah Quran.Foundation can't give; the reel shows that one without the highlight.
  */
 export async function qfAyahWords(env: Env, reciter: QuranReciter, keys: string[], f: Fetcher = fetch, store?: Store): Promise<({ audio: string; segs: number[][] } | null)[]> {
+  // An own reciter: the word times our aligner found when it cut his surahs («Свои чтецы»).
+  if (isOwnReciter(reciter)) return ownAyahWords(env, reciter, keys);
   const id = QF_WORD_RECITERS[reciter];
   if (!id || !qfConfigured(env)) return keys.map(() => null);
   const out: ({ audio: string; segs: number[][] } | null)[] = keys.map(() => null);

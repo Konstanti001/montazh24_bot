@@ -81,7 +81,7 @@ export const QURAN_RECITERS = {
  * The reciters' names in Arabic, for the name over the reel. The «ar.» ones as alquran.cloud gives them (its audio
  * editions list), the rest written the same way.
  */
-export const QURAN_RECITERS_AR: Record<keyof typeof QURAN_RECITERS, string> = {
+export const QURAN_RECITERS_AR: Record<BuiltinReciter, string> = {
   "ar.alafasy": "مشاري العفاسي",
   "ar.husary": "محمود خليل الحصري",
   "ar.husarymujawwad": "محمود خليل الحصري",
@@ -137,14 +137,19 @@ export const EVERYAYAH_FOLDERS: Record<string, string> = {
   "ea.tunaiji": "khalefa_al_tunaiji_64kbps",
   "ea.yasersalamah": "Yaser_Salamah_128kbps",
 };
-export type QuranReciter = keyof typeof QURAN_RECITERS;
+export type BuiltinReciter = keyof typeof QURAN_RECITERS;
+/** A reciter: one of ours above, or one the admin uploaded («Свои чтецы», `own.<slug>`, see own-reciters.ts). */
+export type QuranReciter = BuiltinReciter | `own.${string}`;
+export const OWN_RECITER_RE = /^own\.[a-z0-9]{3,20}$/;
+export const isOwnReciter = (r: unknown): r is `own.${string}` => typeof r === "string" && OWN_RECITER_RE.test(r);
+export const isReciterId = (r: unknown): r is QuranReciter => typeof r === "string" && (Object.hasOwn(QURAN_RECITERS, r) || isOwnReciter(r));
 
 /**
  * Our reciters that Quran.Foundation gives with the time of every word (recitation id there, by ayah).
  * Checked by the admin button «Проверить чтецов и пословный перевод» on 2026-12-12 (12 reciters by ayah).
  * With «Подсветка слова» the reel takes these reciters' files from Quran.Foundation, so the times fit the sound.
  */
-export const QF_WORD_RECITERS: Partial<Record<QuranReciter, number>> = {
+export const QF_WORD_RECITERS: Partial<Record<string, number>> = {
   "ea.basitmujawwad": 1,
   "ar.abdulsamad": 2,
   "ar.abdurrahmaansudais": 3,
@@ -265,7 +270,9 @@ export const QuranTafsirPartSchema = z.object({
 export type QuranTafsirPart = z.infer<typeof QuranTafsirPartSchema>;
 
 export const QuranPartSchema = z.object({
-  reciter: z.enum(Object.keys(QURAN_RECITERS) as [QuranReciter, ...QuranReciter[]]),
+  reciter: z.custom<QuranReciter>(isReciterId, { message: "bad reciter" }),
+  /** An own reciter's name (the Worker puts it in from the database): «Чтец» in the frame shows it. */
+  reciterTitle: z.object({ ru: z.string().max(80), ar: z.string().max(80) }).optional(),
   translation: z.enum(Object.keys(QURAN_TRANSLATIONS) as [QuranTranslation, ...QuranTranslation[]]).default("ru.kuliev"),
   basmala: z.boolean().default(false),
   /**
@@ -938,7 +945,7 @@ export function quranEstimateSec(ayahs: { ar: string; tr?: string }[], read: "ar
 /** Ayah audio on the CDN. Bitrates differ by reciter, so the container tries them in turn. */
 export const AYAH_AUDIO_BITRATES = [128, 192, 64, 48, 40, 32] as const;
 export function ayahAudioUrl(reciter: QuranReciter, n: number, bitrate: number): string {
-  if (!(reciter in QURAN_RECITERS)) throw new Error("bad reciter");
+  if (!Object.hasOwn(QURAN_RECITERS, reciter)) throw new Error("bad reciter");
   if (!Number.isInteger(n) || n < 1 || n > 6236) throw new Error("bad ayah");
   if (isQfOnlyReciter(reciter)) throw new Error("этот чтец только через Quran.Foundation");
   const folder = EVERYAYAH_FOLDERS[reciter];

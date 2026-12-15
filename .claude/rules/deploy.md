@@ -36,3 +36,6 @@ paths:
   контейнер), потому что память оплачивается всё время работы. `sleepAfter = "5m"` остаётся запасным.
   Замер времени и памяти на 2 и 4 ядрах: `taskset -c 0-1 node media-engine/test/bench-cores.ts` (2026-12-13:
   ролик Корана 30 с берёт до 0,8 ГБ, на 4 ядрах в 1,8 раза быстрее).
+- В образе контейнера есть разметка своих чтецов (2026-12-15): отдельный venv `/opt/align` (torch только CPU с
+  download.pytorch.org, transformers) и модель с Hugging Face (`media-engine/align/fetch_model.py`), около 2 ГБ слоя.
+  У Worker второй cron `*/10 * * * *`: двигает очередь нарезки сур.

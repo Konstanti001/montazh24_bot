@@ -55,8 +55,18 @@ export function paintReciterField(btn, list, value) {
 }
 
 let open = null;
-/** Шторка со списком. `onPick(id)` — выбран чтец (шторка закрывается сама). */
-export function openReciters({ list, value, onPick }) {
+/**
+ * Свой чтец (загружен админом целыми сурами, «Свои чтецы») читает только загруженные суры.
+ * Суры выбранных аятов, которых у него нет (пусто — читает всё).
+ */
+export function missingSurahs(r, need = []) {
+  if (!r?.own || !Array.isArray(r.surahs)) return [];
+  const have = new Set(r.surahs);
+  return [...new Set(need)].filter((s) => !have.has(s));
+}
+
+/** Шторка со списком. `onPick(id)` — выбран чтец (шторка закрывается сама). `need` — суры выбранных аятов. */
+export function openReciters({ list, value, onPick, need = [] }) {
   if (open) return;
   const heard = heardRecently();
   const root = el("div", "rc-sheet");
@@ -71,9 +81,12 @@ export function openReciters({ list, value, onPick }) {
     if (g.title) scroll.append(el("div", "rc-sec", g.title));
     const grp = el("div", "rc-grp");
     for (const r of g.items) {
-      const b = el("button", `rc-row${r.id === value ? " on" : ""}`);
+      const miss = missingSurahs(r, need).length > 0;
+      const b = el("button", `rc-row${r.id === value ? " on" : ""}${miss ? " off" : ""}`);
       b.type = "button";
       b.append(el("span", "rc-name", r.title));
+      // Своего чтеца без нужной суры не выбрать: тусклая строка и короткая причина справа.
+      if (miss) { b.disabled = true; b.append(el("span", "rc-miss", "нет этой суры")); }
       const icons = el("span", "rc-icons");
       if (r.hl) icons.insertAdjacentHTML("beforeend", ICON_WORDS);
       if (heard.has(r.id)) icons.insertAdjacentHTML("beforeend", ICON_HEARD);

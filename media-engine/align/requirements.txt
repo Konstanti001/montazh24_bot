@@ -1,0 +1,5 @@
+# Разметка своих чтецов (align.py). torch ставится в CPU-сборке: --extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.5.1+cpu
+transformers==4.46.3
+huggingface_hub==0.26.5
+numpy<3

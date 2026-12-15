@@ -4,6 +4,7 @@ import { isAdmin, quota, quranExtras, type UserRow } from "../lib/db.ts";
 import { estimateCostUsd, FUNNEL, STAGE_LABELS, STEP_LABELS, type Step } from "../lib/events.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { Telegram } from "../lib/telegram.ts";
+import { reciters } from "./admin-reciters.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 const DAY_MS = 24 * 3600 * 1000;
@@ -20,6 +21,9 @@ admin.use("*", async (c, next) => {
   if (!isAdmin(c.env, c.get("user").id)) return c.json({ error: "forbidden" }, 403);
   await next();
 });
+
+// «Чтецы»: свои чтецы целыми сурами (Mi 2026-12-15).
+admin.route("/reciters", reciters);
 
 function periodStart(raw: string | undefined, now = Date.now()): { days: number; since: number } {
   const days = Math.min(365, Math.max(1, Math.round(Number(raw) || 7)));

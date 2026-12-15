@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { COLOR_LOOKS } from "./brandbook.ts";
-import { LABEL_FORMATS, MAX_TAFSIR_CHARS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
+import { isReciterId, LABEL_FORMATS, MAX_TAFSIR_CHARS, type QuranReciter, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
 import { PHOTO_MOTIONS, PICTURE_GRADES, SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES } from "./textreel.ts";
 
@@ -15,7 +15,7 @@ const opt = <T extends z.ZodType>(s: T) => s.optional().catch(undefined);
 export const QuranPrefsSchema = z.object({
   rows: opt(z.array(QuranRangeSchema).min(1).max(6)),
   basmala: opt(z.boolean()),
-  reciter: opt(z.enum(keys(QURAN_RECITERS))),
+  reciter: opt(z.custom<QuranReciter>(isReciterId)),
   translation: opt(z.enum(keys(QURAN_TRANSLATIONS))),
   tafsirOn: opt(z.boolean()),
   tafsir: opt(z.enum(keys(QURAN_TAFSIRS))),
