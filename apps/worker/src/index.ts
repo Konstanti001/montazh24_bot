@@ -5,6 +5,7 @@ import { api } from "./api/routes.ts";
 import { handleUpdate } from "./bot/handlers.ts";
 import { safeEqual } from "./lib/crypto.ts";
 import { deleteOldSources, getJob } from "./lib/db.ts";
+import { finishOAuth, oauthPage, platformFromCode, runPublication } from "./lib/publish.ts";
 import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest, handleMotionRequest } from "./lib/jobs.ts";
 
 export { MediaEngine } from "./container.ts";
@@ -46,6 +47,14 @@ app.post("/internal/jobs/:id/translate", async (c) =>
   handleTranslateRequest(c.env, c.req.param("id"), c.req.header("X-Callback-Token") ?? "", await c.req.json<{ words?: Word[]; to?: string }>()),
 );
 
+// The sign-in to YouTube / Pinterest comes back here (see lib/publish.ts).
+app.get("/oauth/:platform/callback", async (c) => {
+  const p = platformFromCode(c.req.param("platform"));
+  if (!p) return c.text("not found", 404);
+  const r = await finishOAuth(c.env, p, { code: c.req.query("code"), state: c.req.query("state"), error: c.req.query("error") });
+  return c.html(oauthPage(r.ok, r.text), r.ok ? 200 : 400);
+});
+
 app.route("/api", api);
 
 export default {
@@ -59,6 +68,12 @@ export default {
 
   async queue(batch: MessageBatch<RenderMessage>, env: Env) {
     for (const msg of batch.messages) {
+      if (msg.body.publishId !== undefined) {
+        // An upload is tried once: a retry could post the same video twice. The outcome goes to the chat.
+        await runPublication(env, msg.body.publishId).catch((e) => console.error("publish crashed", e));
+        msg.ack();
+        continue;
+      }
       try {
         await dispatchJob(env, msg.body.jobId);
         msg.ack();

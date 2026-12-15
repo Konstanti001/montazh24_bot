@@ -46,8 +46,17 @@ export interface Env {
   QF_CLIENT_SECRET?: string;
   /** Freesound API key: trial sound search for admins (`/sounds`). The free key is non-commercial only. */
   FREESOUND_API_KEY?: string;
+  /** Публикация в соцсети: "all" открывает всем; иначе только админам (проба). */
+  PUBLISH?: string;
+  /** Google Cloud OAuth client (YouTube Data API v3): publishing finished videos to YouTube Shorts. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /** Pinterest developer app: publishing video Pins. */
+  PINTEREST_APP_ID?: string;
+  PINTEREST_APP_SECRET?: string;
+  /** "1" while the Pinterest app has only Trial access: Pins go to the sandbox (visible only to you). */
+  PINTEREST_SANDBOX?: string;
 }
 
-export interface RenderMessage {
-  jobId: string;
-}
+/** The queue carries render jobs and, since 2026-12-15, uploads to YouTube / Pinterest. */
+export type RenderMessage = { jobId: string; publishId?: undefined } | { publishId: string; jobId?: undefined };

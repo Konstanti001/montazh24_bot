@@ -6,6 +6,7 @@ import { quranCaption } from "./quran.ts";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { jobFileName } from "./download.ts";
+import { publishRow } from "./publish.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
 import { logEvent } from "./events.ts";
 import { findBroll } from "./broll.ts";
@@ -374,7 +375,8 @@ export async function sendResultCopy(env: Env, job: JobRow, chatId: number): Pro
     await tg.sendAudio(chatId, blob, "🎧 Ваша озвучка.", { title: fileName.replace(/\.mp3$/, ""), performer: "ИИ-монтажёр", duration: job.duration_sec ?? undefined });
   } else {
     const { w, h } = frameSize(parseBrandbook(JSON.parse(job.brandbook)));
-    await tg.sendVideo(chatId, blob, "🎬 Ваш ролик. Чтобы сохранить в галерею: нажмите на видео, затем ⋯ → «Сохранить видео».", undefined,
+    const pubRow = publishRow(env, job.user_id, job.id);
+    await tg.sendVideo(chatId, blob, "🎬 Ваш ролик. Чтобы сохранить в галерею: нажмите на видео, затем ⋯ → «Сохранить видео».", pubRow ? [pubRow] : undefined,
       { width: w, height: h, duration: job.duration_sec ?? undefined, fileName });
   }
   return true;
@@ -403,7 +405,8 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
     ? "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами, например: «поменяй цифру на графике на 150% и сделай фон синим»."
     : "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами.");
   // A Quran reel is changed on its page (the quick edits would rebuild it without the translation line).
-  const keyboard = quran ? undefined : quickEditKeyboard(job.id, withMotion);
+  const pubRow = publishRow(env, job.user_id, job.id);
+  const keyboard = quran ? (pubRow ? [pubRow] : undefined) : [...(pubRow ? [pubRow] : []), ...quickEditKeyboard(job.id, withMotion)];
   const obj = (job.output_bytes ?? 0) < TG_UPLOAD_LIMIT ? await env.BUCKET.get(job.output_key) : null;
   if (obj) {
     const blob = new Blob([await obj.arrayBuffer()], { type: "video/mp4" });
