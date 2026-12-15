@@ -261,14 +261,16 @@ function globalAyah(surah, ayah) {
 function ayahKeys() { return S.rows.flatMap((r) => Array.from({ length: r.to - r.from + 1 }, (_, i) => `${r.surah}:${r.from + i}`)); }
 
 /**
- * «Послушать»: the reciter reads only the first chosen ayah, enough to hear his voice (Mi 2026-12-12: «не нужно все их
- * прослушивать, просто первый»). The file comes from the shared base (the first listen fetches it there once), so
- * coming back to a reciter heard before downloads nothing new.
+ * «Послушать»: the reciter reads every chosen ayah, one after another, in the order they were chosen (Mi 2026-12-15:
+ * Фатиха 1–7 plays 1…7; separate fragments 1, 3, 7 play 1, 3, 7). The note under the button says which one is heard.
+ * An ayah that cannot be loaded (an own reciter without that surah cut yet) is skipped, the rest still play.
+ * The files come from the shared base (the first listen fetches them there once), so coming back to a reciter heard
+ * before downloads nothing new.
  */
 function listen() {
   haptic();
   const reciter = $("reciter").value;
-  const list = ayahKeys().slice(0, 1);
+  const list = ayahKeys();
   const p = $("player");
   const run = { reciter, i: 0 };
   S.listening = run;
@@ -285,10 +287,17 @@ function listen() {
       p.play().catch(() => {});
       // The next ayah is asked for while this one plays.
       if (run.i + 1 < list.length) { const k = run.i + 1; ahead = { k, u: url(list[k]) }; ahead.u.catch(() => {}); }
-    } catch (e) { toast(e.message || "Не получилось загрузить чтение."); }
+    } catch (e) {
+      if (S.listening !== run) return;
+      if (!run.failed) toast(e.message || "Не получилось загрузить чтение.");
+      run.failed = true;
+      next();
+    }
   };
-  p.onended = () => { if (S.listening === run) { run.i++; step(); } };
-  p.onerror = null;
+  const next = () => { if (S.listening === run) { run.i++; step(); } };
+  p.onended = next;
+  // A file that does not play is skipped, so one broken ayah does not stop the rest.
+  p.onerror = () => { if (S.listening === run && p.getAttribute("src")) next(); };
   p.classList.remove("hidden");
   step();
   markHeard(reciter);
