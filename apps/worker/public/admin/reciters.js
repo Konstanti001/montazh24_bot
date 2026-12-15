@@ -230,7 +230,9 @@
     catch (e) { alertMsg(`Не сохранилось: ${e.message}`); }
   }
 
-  window.initReciters = function initReciters() {
+  // Buttons are wired here, when this file has loaded: admin.js runs its init() before this file exists
+  // (2026-12-15: «Добавить» did nothing because init() called window.initReciters too early).
+  function initReciters() {
     $("rcAdd").onclick = addReciter;
     $("rcBack").onclick = () => { if (R.uploading) return alertMsg("Дождитесь конца загрузки"); R.id = null; R.picked = []; loadReciters(); };
     $("rcFiles").onchange = (e) => { pickFiles(e.target.files); e.target.value = ""; };
@@ -240,7 +242,8 @@
     $("rcName").onchange = () => saveReciter({ name: $("rcName").value });
     $("rcAr").onchange = () => saveReciter({ nameAr: $("rcAr").value });
     $("rcPublic").onchange = () => saveReciter({ public: $("rcPublic").checked });
-  };
+  }
+  initReciters();
   window.recitersBack = function recitersBack() {
     if (R.id && !R.uploading) { R.id = null; R.picked = []; loadReciters(); return true; }
     return R.uploading;
