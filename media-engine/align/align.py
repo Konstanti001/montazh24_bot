@@ -272,7 +272,7 @@ def emissions(wave, model_dir, progress=None, chunk_s=30, ctx_s=1):
 
     torch.set_num_threads(max(1, os.cpu_count() or 1))
     model = Wav2Vec2ForCTC.from_pretrained(model_dir).eval()
-    if os.environ.get("ALIGN_QUANT", "1") == "1":
+    if os.environ.get("ALIGN_QUANT", "0") == "1":
         model = torch.quantization.quantize_dynamic(model, {torch.nn.Linear}, dtype=torch.qint8)
     chunk, ctx = chunk_s * SR, ctx_s * SR
     T = len(wave) // HOP

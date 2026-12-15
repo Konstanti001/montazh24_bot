@@ -5,8 +5,8 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261215c";
-import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
+import { openLookStudio } from "./lookstudio.js?v=20261215d";
+import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261215d";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
@@ -1883,7 +1883,7 @@ async function init() {
     loadAyahs().catch(() => {});
     requestAnimationFrame(() => pinToFront(S.pin || "", false));
   });
-  $("reciterField").onclick = () => openReciters({ list: S.cfg.reciters, value: $("reciter").value, onPick: (id) => { $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); } });
+  $("reciterField").onclick = () => openReciters({ list: S.cfg.reciters, value: $("reciter").value, need: S.rows.map((r) => r.surah), onPick: (id) => { $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); } });
   hlRow();
   $("trListen").onclick = listenTranslation;
   $("listen").onclick = listen;

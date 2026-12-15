@@ -1,4 +1,3 @@
-import { getContainer } from "@cloudflare/containers";
 import { globalAyah, isOwnReciter, OWN_PART_BYTES, ownKeys, SURAH_AYAHS, type QuranReciter } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
@@ -185,6 +184,8 @@ async function dispatchAlign(env: Env, row: OwnSurahRow): Promise<void> {
     callbackUrl: `${env.PUBLIC_URL}/internal/align/${jobId}/callback`,
     callbackToken: await callbackToken(env.INTERNAL_SECRET, jobId),
   };
+  // Loaded here, not on top: the Worker's tests import this file and run outside Cloudflare.
+  const { getContainer } = await import("@cloudflare/containers");
   const res = await getContainer(env.MEDIA_ENGINE, "align").fetch(new Request("http://media-engine/align", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.INTERNAL_SECRET}` },

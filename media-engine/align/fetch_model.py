@@ -11,3 +11,8 @@ path = snapshot_download(REPO, revision=REVISION, local_dir=sys.argv[1],
                          allow_patterns=["config.json", "vocab.json", "preprocessor_config.json", "special_tokens_map.json",
                                          "tokenizer_config.json", "pytorch_model.bin"])
 print("model in", path)
+try:
+    from huggingface_hub import HfApi
+    print(f"::notice title=model revision::{REPO} {HfApi().model_info(REPO, revision=REVISION).sha}")
+except Exception as e:  # noqa: BLE001
+    print("revision unknown", e)

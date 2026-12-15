@@ -3,7 +3,7 @@
 // Цвет кадра считает сама страница теми же формулами, что FFmpeg в ролике (lookmath.js), и рисует на холсте:
 // фильтры и слои CSS на iPhone от ползунка не менялись (Mi 2026-12-15). Движение и смену кадров показывает браузер.
 import { pushBack } from "../backstack.js";
-import { GRADE_MAX, gradeSteps, makeGrade, vignetteMap } from "./lookmath.js?v=20261215c";
+import { GRADE_MAX, gradeSteps, makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 
 export { gradeSteps };
 
