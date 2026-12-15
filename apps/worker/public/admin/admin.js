@@ -357,7 +357,6 @@ async function init() {
   $("giveOk").onclick = giveRenders;
   $("block").onclick = toggleBlock;
   $("qxOn").onchange = toggleQuranExtras;
-  window.initReciters?.();
   $("q").oninput = () => { clearTimeout(state.timer); state.timer = setTimeout(() => { state.q = $("q").value.trim(); loadUsers(); }, 300); };
   for (const c of document.querySelectorAll("#filters .chip")) {
     c.onclick = () => {
