@@ -42,7 +42,7 @@ export const QuranPrefsSchema = z.object({
   /** «Вид кадра» (Mi 2026-12-12): preset id on the page, then its parts, which «Ещё настройки» can change. */
   bgLook: opt(z.enum(["cinema", "clean", "warm", "night", "bw"])),
   grade: opt(z.enum(keys(PICTURE_GRADES))),
-  gradeAmt: opt(z.number().int().min(0).max(100)),
+  gradeAmt: opt(z.number().int().min(0).max(200)),
   vignette: opt(z.number().int().min(0).max(100)),
   grain: opt(z.boolean()),
   motion: opt(z.enum(keys(PHOTO_MOTIONS))),
@@ -83,7 +83,7 @@ export const QuranPrefsSchema = z.object({
    */
   pinFrames: opt(z.record(z.string().max(20), z.object({
     bgLook: z.enum(["cinema", "clean", "warm", "night", "bw"]),
-    gradeAmt: z.number().int().min(0).max(100),
+    gradeAmt: z.number().int().min(0).max(200),
     vignette: z.number().int().min(0).max(100),
     grain: z.boolean(),
     motion: z.enum(keys(PHOTO_MOTIONS)),

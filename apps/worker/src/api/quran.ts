@@ -18,7 +18,7 @@ import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
-import { ayahFirstStyle, ayahIsMain, fontInfo, QURAN_RECITERS_AR, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, type LabelFormat } from "@montazher/shared";
+import { ayahFirstStyle, ayahIsMain, fontInfo, QURAN_RECITERS_AR, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -554,6 +554,22 @@ quran.post("/stock", async (c) => {
  */
 const LOOK_BGS_KEY = "quran-cache/look-bgs.json";
 const LOOK_BGS_TTL = 12 * 3600_000;
+/**
+ * A stock picture through our own address, for the preview of «Вид кадра» (Mi 2026-12-15): the page colours the frame
+ * itself, pixel by pixel, and a browser gives the pixels only of a picture that came with a permission (CORS). When a
+ * stock CDN sends none, the page asks for the same picture here. Only pictures of the stock CDNs (stockHost).
+ */
+const PIC_MAX_BYTES = 30 * 1024 * 1024;
+quran.get("/pic", async (c) => {
+  const u = c.req.query("u") ?? "";
+  if (!stockHost(u)) return c.json({ error: "bad_url" }, 400);
+  const r = await fetch(u, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  const type = r?.headers.get("content-type") ?? "";
+  // Только картинка и только обычного размера: адрес не должен служить воротами для больших файлов.
+  if (!r?.ok || !r.body || !type.startsWith("image/") || Number(r.headers.get("content-length") ?? 0) > PIC_MAX_BYTES) return c.json({ error: "no_picture" }, 502);
+  return new Response(r.body, { headers: { "content-type": type, "cache-control": "private, max-age=3600" } });
+});
+
 quran.get("/look-bgs", async (c) => {
   type Bg = { url: string; thumb?: string; title: string; q: string };
   const hit = await c.env.BUCKET.get(LOOK_BGS_KEY).then((o) => o?.json<{ at: number; bgs: Record<string, Bg> }>()).catch(() => null);
@@ -693,7 +709,7 @@ quran.post("/render", async (c) => {
         // «Вид кадра» (Mi 2026-12-12): Кино by default; an old page without it keeps the old mix of motions.
         motion: v.motion ?? (v.grade === undefined ? "mix" : "auto"), transition: v.transition ?? "fade",
         grade: typeof v.grade === "string" && v.grade in PICTURE_GRADES ? v.grade : "none",
-        gradeAmt: clampInt(v.gradeAmt, 0, 100, 60), vignette: clampInt(v.vignette, 0, 100, 0), grain: v.grain === true, dim: clampInt(v.dim, 0, 80, 0), shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
+        gradeAmt: clampInt(v.gradeAmt, 0, 200, 60), vignette: clampInt(v.vignette, 0, 100, 0), grain: v.grain === true, dim: clampInt(v.dim, 0, 80, 0), shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
         slowmo: v.slowmo ?? "blend",
         // In the Quran each clip keeps its own length by default: nothing to slow down or speed up.
         fit: v.fit ?? "ayah",

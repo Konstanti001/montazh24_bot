@@ -156,19 +156,22 @@ export function autoMotion(imgW: number, imgH: number, W: number, H: number, i: 
 }
 
 /**
- * Colour grade of the pictures at `amt` % (0–100): a plain chain of numbers only. A photo is graded once, before it
- * starts moving (cheap); a video clip frame by frame.
+ * Colour grade of the pictures at `amt` % (0–200): a plain chain of numbers only. A photo is graded once, before it
+ * starts moving (cheap); a video clip frame by frame. Up to 100 % the looks are as they were; above it they get
+ * stronger (Mi 2026-12-15: «Кино» and «Ночь» were hardly seen even at 100 %). The preview of «Вид кадра» does the same
+ * maths in the page (apps/worker/public/app/quran/lookmath.js gradeSteps): change both together.
  */
 export function gradeFilter(grade: string | undefined, amt: number | undefined): string | null {
-  const k = Math.min(100, Math.max(0, Math.round(amt ?? 60))) / 100;
+  const k = Math.min(200, Math.max(0, Math.round(amt ?? 60))) / 100;
   if (!grade || grade === "none" || k === 0) return null;
   const n = (x: number) => (Math.round(x * 1000) / 1000).toString();
   if (grade === "cinema") return `eq=contrast=${n(1 + 0.12 * k)}:saturation=${n(1 - 0.15 * k)},colorbalance=rs=${n(-0.08 * k)}:gs=${n(-0.02 * k)}:bs=${n(0.1 * k)}:rh=${n(0.1 * k)}:gh=${n(0.03 * k)}:bh=${n(-0.08 * k)}`;
   // «Тёплый» (Mi 2026-12-14: был слабым, тени зеленели): свет как на закате, colortemperature 3800 K с сохранением
   // яркости, сила = доля смешивания; тени остаются своими.
-  if (grade === "warm") return `colortemperature=temperature=3800:mix=${n(k)}:pl=1,eq=saturation=${n(1 + 0.08 * k)}:gamma=${n(1 + 0.03 * k)}`;
+  // Above 100 % the light gets warmer still: from 3800 K down to 2500 K at 200 % (the mix cannot go over 1).
+  if (grade === "warm") return `colortemperature=temperature=${n(3800 - 1300 * Math.max(0, k - 1))}:mix=${n(Math.min(1, k))}:pl=1,eq=saturation=${n(1 + 0.08 * k)}:gamma=${n(1 + 0.03 * k)}`;
   if (grade === "night") return `colorbalance=rs=${n(-0.06 * k)}:bs=${n(0.1 * k)}:rm=${n(-0.04 * k)}:bm=${n(0.08 * k)},eq=brightness=${n(-0.07 * k)}:saturation=${n(1 - 0.3 * k)}:contrast=${n(1 + 0.08 * k)}`;
-  if (grade === "bw") return `hue=s=${n(1 - k)},eq=contrast=${n(1 + 0.15 * k)}`;
+  if (grade === "bw") return `hue=s=${n(Math.max(0, 1 - k))},eq=contrast=${n(1 + 0.15 * k)}`;
   return null;
 }
 
