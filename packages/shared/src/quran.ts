@@ -284,7 +284,7 @@ export const QuranPartSchema = z.object({
    * Who reads the translation (Mi 2026-12-14): «kuliev» = the recorded reading of Kuliev's translation (alquran.cloud
    * ru.kuliev-audio-2, one file per ayah; cut at its pauses for «после предложения»), «tts» = the narrator voice.
    */
-  trVoice: z.enum(["kuliev", "tts"]).default("tts"),
+  trVoice: z.enum(["kuliev", "kuliev1", "tts"]).default("tts"),
   /** Russian subtitles under the ayah while the reciter reads (the page's «Перевод смыслов»). */
   subs: z.boolean().default(true),
   /** The translation's text on screen while the narrator reads it («Текст перевода на экране»). */
@@ -327,8 +327,13 @@ export function checkRanges(input: unknown): { ok: true; ranges: QuranRange[]; c
 }
 
 /** Global ayah number (1..6236) of surah:ayah. */
-/** The recorded reading of Kuliev's translation, one MP3 per ayah by its number in the whole Quran (320 kbit/s only). */
-export const kulievAudioUrl = (n: number) => `https://cdn.islamic.network/quran/audio/320/ru.kuliev-audio-2/${n}.mp3`;
+/**
+ * The recorded readings of Kuliev's translation (alquran.cloud, both «by 1MuslimApp»), one MP3 per ayah by its number
+ * in the whole Quran: «kuliev» = ru.kuliev-audio-2 (320 kbit/s only, «Запись 2», the default), «kuliev1» =
+ * ru.kuliev-audio (128 kbit/s, «Запись 1»; Mi 2026-12-15 compares which one cuts better).
+ */
+export const kulievAudioUrl = (n: number, rec: "kuliev" | "kuliev1" = "kuliev") =>
+  rec === "kuliev1" ? `https://cdn.islamic.network/quran/audio/128/ru.kuliev-audio/${n}.mp3` : `https://cdn.islamic.network/quran/audio/320/ru.kuliev-audio-2/${n}.mp3`;
 
 export function globalAyah(surah: number, ayah: number): number {
   let n = 0;
