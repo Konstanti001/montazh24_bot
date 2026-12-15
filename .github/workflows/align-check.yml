@@ -15,10 +15,10 @@ on:
         description: "Сжатая модель (1) или полная (0)"
         required: false
         default: "1"
-      star_pen:
+      gap_pen:
         description: "Штраф «звезды»"
         required: false
-        default: "1.5"
+        default: "-0.05"
 
 permissions:
   contents: read
@@ -41,6 +41,6 @@ jobs:
       - name: Real recitations
         env:
           ALIGN_MODEL: /tmp/align-model
-          ALIGN_STAR_PEN: ${{ inputs.star_pen || '1.5' }}
+          ALIGN_GAP_PEN: ${{ inputs.gap_pen || '0.05' }}
           ALIGN_QUANT: ${{ inputs.quant || '0' }}
         run: python media-engine/align/check_real.py ${{ inputs.pairs || '7:67 3:36 1:93 7:18' }}

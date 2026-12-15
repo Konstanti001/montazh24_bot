@@ -7,3 +7,4 @@ media-engine/test/out/
 media-engine/seg/*.tflite
 media-engine/test/out-motion-*/
 media-engine/motion-templates/build/
+__pycache__/

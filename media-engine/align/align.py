@@ -50,10 +50,13 @@ def letters(word, vocab):
     return dedup
 
 
-def viterbi(logp, toks, blank, star_pen, entries=()):
+def viterbi(logp, toks, blank, gap_pen, entries=()):
     """
-    Best CTC path of `toks` through `logp` [T, V] with a «star» before and after (any sound, at max - star_pen).
-    `entries`: token indices the path may jump to straight from the leading star (an optional prefix is skipped).
+    Best CTC path of `toks` through `logp` [T, V] with a «star» before and after (any sound, scored as the frame's best).
+    Inside the text a blank frame costs `gap_pen` more and a letter frame LETTER_BONUS less (see GAP_PEN).
+    `entries`: token indices the path may jump to straight from the leading star (an optional prefix is skipped), at
+    SKIP_PEN per skipped token. Blanks inside the optional prefix pay no gap_pen: a prefix that really sounds must
+    beat the skip, and its blanks only tie the star (spans count letters, so they cannot stretch it).
     Returns the state of each frame (-1 star, -2 blank, k >= 0 token k) and the path's score (about NEG: no path fits).
     """
     T = logp.shape[0]
@@ -69,14 +72,19 @@ def viterbi(logp, toks, blank, star_pen, entries=()):
         skip_ok[s] = j == 0 or toks[j] != toks[j - 1]
     skip_ok[S - 1] = True  # last token straight into the trailing star
     entry = np.zeros(S, dtype=bool)
+    skip = np.zeros(S)
     for j in entries:
         entry[1 + 2 * j] = entry[2 + 2 * j] = True
+        skip[1 + 2 * j] = skip[2 + 2 * j] = SKIP_PEN * j
     best = logp.max(axis=1)
+    shift = np.where(np.arange(S) % 2 == 1, -gap_pen, LETTER_BONUS)
+    if entries:
+        shift[1:2 + 2 * min(entries):2] = 0.0
     bp = np.zeros((T, S), dtype=np.int8)  # 0 stay, 1 from s-1, 2 from s-2, 3 from lead star
     score = np.full(S, NEG)
-    em0 = np.where(is_star, best[0] - star_pen, logp[0, ids])
+    em0 = np.where(is_star, best[0], logp[0, ids] + shift)
     score[0], score[1], score[2] = em0[0], em0[1], em0[2]
-    score[entry] = em0[entry]
+    score[entry] = em0[entry] - skip[entry]
     neg1 = np.array([NEG])
     neg2 = np.array([NEG, NEG])
     for t in range(1, T):
@@ -87,12 +95,12 @@ def viterbi(logp, toks, blank, star_pen, entries=()):
         ch = cand.argmax(axis=0)
         new = cand[ch, np.arange(S)]
         if entries:
-            jump = np.where(entry, score[0], NEG)
+            jump = np.where(entry, score[0] - skip, NEG)
             take = jump > new
             new = np.where(take, jump, new)
             ch = np.where(take, 3, ch)
         bp[t] = ch
-        em = np.where(is_star, best[t] - star_pen, logp[t, ids])
+        em = np.where(is_star, best[t], logp[t, ids] + shift)
         score = new + em
     ends = [2 * n, 2 * n + 1, 2 * n + 2] if n else [0, S - 1]
     s = max(ends, key=lambda k: score[k])
@@ -147,6 +155,16 @@ def confidence(logp, states, toks, t0, t1):
     return float(np.mean(gaps)) if gaps else -99.0
 
 
+# The «star» (sound that is not the text) scores exactly the best of each frame, so the text never wins by being
+# somewhere it does not sound. CTC says «blank» most of the time even in speech: a blank inside the text pays GAP_PEN
+# more than the star, so the text does not stretch over pauses and other speech (Al-Mulk 2026-12-15: with the star
+# below the blank, ayah 2 spread over a minute). A letter the model hears best earns LETTER_BONUS, so a held letter
+# keeps all its frames (otherwise the star would take them and the text would start late).
+GAP_PEN = 0.05
+LETTER_BONUS = 0.01
+# Skipping the basmala (not recorded) costs this per token: a basmala that sounds is nearly free, one that does not
+# costs several points per letter forced into other sound.
+SKIP_PEN = 1.0
 # Marks the model may write between letters (it learnt from text with harakat): they count as a pause between letters,
 # never as a letter of their own, so a model that writes them and one that doesn't are aligned the same way.
 BLANK_LIKE = "ًٌٍَُِّْـ-"
@@ -159,7 +177,7 @@ def with_soft_blank(logp, vocab, blank):
     return np.concatenate([logp, soft], axis=1), logp.shape[1]
 
 
-def align(logp, basmala, ayahs, vocab, blank, delim, star_pen=1.5, lookahead=4, progress=None):
+def align(logp, basmala, ayahs, vocab, blank, delim, gap_pen=GAP_PEN, lookahead=4, progress=None):
     """Ayah by ayah through the whole recitation. Frames in, frame spans out."""
     logp, blank = with_soft_blank(logp, vocab, blank)
     T = logp.shape[0]
@@ -183,7 +201,7 @@ def align(logp, basmala, ayahs, vocab, blank, delim, star_pen=1.5, lookahead=4, 
             npre = len(pre)
             # The basmala may be missing from the recording: the path may skip it.
             first_tok = next((k for k, w in enumerate(tok_word) if w == npre), 0)
-            states, score = viterbi(logp[t0:t1], np.array(toks, dtype=np.int64), blank, star_pen, entries=(first_tok,) if npre else ())
+            states, score = viterbi(logp[t0:t1], np.array(toks, dtype=np.int64), blank, gap_pen, entries=(first_tok,) if npre else ())
             spans = word_spans(states, tok_word, npre + len(words) + len(nxt), t0)
             last = next((s for s in reversed(spans) if s), None)
             # No path fits (the window is shorter than the text: the ayah before was put too late), or the text ran into
@@ -332,7 +350,7 @@ def main():
     blank = int(model.config.pad_token_id)
     delim = vocab.get("|")
     ayahs, bas = align(logp, spec.get("basmala") or [], spec["ayahs"], vocab, blank, delim,
-                       star_pen=float(os.environ.get("ALIGN_STAR_PEN", "1.5")), progress=say("align", 0.85, 0.14))
+                       gap_pen=float(os.environ.get("ALIGN_GAP_PEN", GAP_PEN)), progress=say("align", 0.85, 0.14))
     cut_points(wave, ayahs, bas, duration)
     res = {
         "duration": duration,

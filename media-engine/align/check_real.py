@@ -82,7 +82,7 @@ def one(pair, model_dir, vocab, blank):
         print(f"heard {rid}:{sura} first 25s: {heard[:600]}", flush=True)
         exp = "|".join("".join(inv.get(t, "") for t in A.letters(w, vocab)) for w in (basmala or []) + ayahs[0] + (ayahs[1] if len(ayahs) > 1 else []))
         print(f"expected {rid}:{sura}: {exp[:600]}", flush=True)
-        res, bas = A.align(logp, basmala or [], ayahs, vocab, blank, vocab.get("|"), star_pen=float(os.environ.get("ALIGN_STAR_PEN", "1.5")))
+        res, bas = A.align(logp, basmala or [], ayahs, vocab, blank, vocab.get("|"), gap_pen=float(os.environ.get("ALIGN_GAP_PEN", A.GAP_PEN)))
         A.cut_points(wave, res, bas, dur)
         t2 = time.time()
         es = np.array([abs(r["start"] * A.FRAME - t[0]) for r, t in zip(res, truth)])
