@@ -5,6 +5,7 @@ import { estimateSeconds, quranEstimateSec, parseBrandbook, parseTextReelSpec, t
 import type { Env } from "../env.ts";
 import { callbackToken } from "./crypto.ts";
 import type { JobRow, ProjectRow } from "./db.ts";
+import { markAccepted } from "./job-steps.ts";
 import { keys, presign } from "./r2.ts";
 import { ownVoiceIds, stockMedia } from "./textreels.ts";
 import { photoMedia } from "./photos.ts";
@@ -13,7 +14,7 @@ import { qfAyahWords, recitationKey, tafsirOwnKey, tafsirPlan, translationPlan, 
 // ---------- jobs ----------
 
 /** Queue consumer for a «Текст в Reels» job: collect the pictures and hand the job to a container. */
-export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow): Promise<void> {
+export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow, startedAt = Date.now()): Promise<void> {
   const spec = parseTextReelSpec(JSON.parse(job.text_spec!));
   const brandbook = parseBrandbook(JSON.parse(job.brandbook));
   const media: TextReelMedia[] = [];
@@ -101,12 +102,14 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
     callbackUrl: `${env.PUBLIC_URL}/internal/jobs/${job.id}/callback`,
     callbackToken: await callbackToken(env.INTERNAL_SECRET, job.id),
   };
+  const sentAt = Date.now();
   const res = await getContainer(env.MEDIA_ENGINE, job.id).fetch(new Request("http://media-engine/textreel", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.INTERNAL_SECRET}` },
     body: JSON.stringify(req),
   }));
   if (res.status !== 202) throw new Error(`container refused text job: ${res.status} ${await res.text()}`);
+  await markAccepted(env, job.id, startedAt, sentAt).catch((e) => console.error("start times not saved", job.id, e));
   await env.DB.prepare(`UPDATE jobs SET status = 'starting', updated_at = ? WHERE id = ?`).bind(Date.now(), job.id).run();
 }
 

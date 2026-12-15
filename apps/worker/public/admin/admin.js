@@ -103,6 +103,7 @@ function show(tab) {
   tg?.BackButton?.show?.();
   if (tab === "stats" || tab === "errors") loadStats();
   if (tab === "users") loadUsers();
+  if (tab === "builds") loadBuilds();
 }
 
 // ---------- stats ----------
@@ -163,6 +164,63 @@ async function loadStats() {
     errors.append(row);
   }
   if (!s.errors.length) errors.append(el("p", "muted", "Ошибок за период нет"));
+}
+
+// ---------- builds ----------
+// Цвета шагов по кругу: соседние шаги различимы, самый долгий видно по длине.
+const STEP_COLORS = ["#f5b544", "#7bc79a", "#6fa8f0", "#d68ae6", "#f08a6b", "#5fd0c8", "#c9c27a", "#9aa3b2"];
+const fmtSec = (s) => s == null ? "—" : s < 60 ? `${s.toFixed(s < 10 ? 1 : 0)} с` : `${Math.floor(s / 60)} мин ${Math.round(s % 60)} с`;
+const STATUS_RU = { queued: "в очереди", starting: "запуск", transcribing: "распознаёт", voicing: "озвучка", rendering: "монтаж", uploading: "отправка", done: "готово", error: "ошибка" };
+
+async function loadBuilds() {
+  const r = await api(`/builds?days=${$("days").value}`);
+  const med = $("bmed");
+  med.replaceChildren();
+  for (const m of r.medians) {
+    const d = el("div", "tile");
+    d.append(el("div", "k", `${m.kind} · ${m.count}`), el("div", "v", fmtSec(m.totalSec)));
+    med.append(d);
+  }
+  if (!r.medians.length) med.append(el("p", "muted", "Готовых сборок за период нет"));
+  const list = $("builds");
+  list.replaceChildren();
+  for (const b of r.builds) {
+    const li = el("li", "build");
+    const head = el("div", "row");
+    head.append(el("span", "", `${b.kind}${b.edit ? " (правка)" : ""} · ${b.user}`), el("span", "sum" + (b.status === "error" ? " bad" : ""), b.totalSec != null ? fmtSec(b.totalSec) : STATUS_RU[b.status] || b.status));
+    const sub = [fmtDate(b.at)];
+    if (b.videoSec) sub.push(`ролик ${fmtSec(b.videoSec)}`);
+    if (b.queueSec != null) sub.push(`очередь ${fmtSec(b.queueSec)}`);
+    if (b.restarts) sub.push("оборвал выпуск");
+    li.append(head, el("div", "muted", sub.join(" · ")));
+    if (b.steps.length) {
+      const total = b.steps.reduce((a, x) => a + x.sec, 0) || 1;
+      const bar = el("div", "bar");
+      const ol = el("ol");
+      let k = 0;
+      for (const st of b.steps) {
+        if (st.name === "Заново после выпуска") { ol.append(el("li", "sep", "— заново после выпуска —")); continue; }
+        const color = STEP_COLORS[k++ % STEP_COLORS.length];
+        const seg = el("i");
+        seg.style.width = `${(st.sec / total) * 100}%`;
+        seg.style.background = color;
+        bar.append(seg);
+        const row = el("li");
+        const name = el("span");
+        const sw = el("span", "swatch");
+        sw.style.background = color;
+        name.append(sw, st.name);
+        row.append(name, el("b", "", fmtSec(st.sec)));
+        ol.append(row);
+      }
+      const det = el("details");
+      det.append(el("summary", "", "Шаги"), ol);
+      li.append(bar, det);
+    }
+    if (b.error) li.append(el("div", "drop", b.error));
+    list.append(li);
+  }
+  if (!r.builds.length) list.append(el("p", "muted", "Сборок за период нет"));
 }
 
 // ---------- users ----------
@@ -286,7 +344,7 @@ async function toggleQuranExtras() {
 // ---------- start ----------
 async function init() {
   for (const b of document.querySelectorAll("#nav button")) b.onclick = () => show(b.dataset.tab);
-  $("days").onchange = () => loadStats();
+  $("days").onchange = () => (state.tab === "builds" ? loadBuilds() : loadStats());
   $("back").onclick = () => show("users");
   for (const b of document.querySelectorAll(".exit")) b.onclick = exitAdmin;
   tg?.BackButton?.onClick?.(onTgBack);

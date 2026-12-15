@@ -9,6 +9,7 @@ import {
 import { probe, run, runOk, wasInterrupted } from "./ffmpeg.ts";
 import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
 import { kulievVoicer, reciteAyahs } from "./quran.ts";
+import { Steps } from "./steps.ts";
 
 /** Seconds of silence before the first word and after the last one. */
 export const LEAD_SEC = 0.25;
@@ -17,7 +18,7 @@ const TTS_CONCURRENCY = 4;
 const MAX_PIECES = 500;
 const MAX_MEDIA = 40;
 
-export type RenderJob = (job: RenderRequest, opts: { localSource: string; saveWords: boolean }) => Promise<void>;
+export type RenderJob = (job: RenderRequest, opts: { localSource: string; saveWords: boolean; steps: Steps }) => Promise<void>;
 
 function keysFromEnv(): TtsKeys {
   return {
@@ -668,7 +669,8 @@ async function callback(job: TextReelRequest, body: RenderCallback): Promise<voi
 
 export async function processTextJob(job: TextReelRequest, renderJob: RenderJob): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "text-"));
-  const cb = (c: Omit<RenderCallback, "jobId">) => callback(job, { jobId: job.jobId, ...c });
+  const steps = new Steps();
+  const cb = (c: Omit<RenderCallback, "jobId">) => callback(job, { jobId: job.jobId, ...c, ...(c.status === "done" || c.status === "error" ? { steps: steps.list } : {}) });
   try {
     const spec = job.spec;
     // «Коран → Reels»: the reciter's ayahs take the place of a voiced text; the translation comes from the source.
@@ -681,13 +683,16 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     if (spec.quran) {
       // The tafsir is voiced first (the page shows it as its own stage), then the ayahs; it is heard after them.
       const tafsir = spec.quran.tafsir ? (await cb({ status: "voicing" }), await voiceTafsir(dir, spec, job)) : null;
+      if (tafsir) steps.mark("Тафсир голосом");
       const readsTr = spec.quran.read !== undefined && spec.quran.read !== "ar";
       if (readsTr && !tafsir) await cb({ status: "voicing" });
       // «Эльмир Кулиев (запись)»: the recorded reading of the same translation, not a synthetic voice (Mi 2026-12-14).
       const recorded = (spec.quran.trVoice === "kuliev" || spec.quran.trVoice === "kuliev1") && spec.quran.translation === "ru.kuliev";
-      const r = await reciteAyahs(dir, spec.quran, LEAD_SEC, readsTr && recorded ? kulievVoicer(dir, spec.quran.ayahs, spec.quran.trVoice as "kuliev" | "kuliev1") : readsTr ? translationVoicer(dir, spec, job.ownVoices ?? {}, keysFromEnv(),
+      const voicer = readsTr && recorded ? kulievVoicer(dir, spec.quran.ayahs, spec.quran.trVoice as "kuliev" | "kuliev1") : readsTr ? translationVoicer(dir, spec, job.ownVoices ?? {}, keysFromEnv(),
         // After each sentence the narrator reads pieces of the translation, not whole ayahs: the per-ayah cache does not fit.
-        spec.quran.read === "both" && spec.quran.trWhen === "part" ? [] : job.trCache) : undefined, job.ayahAudio, job.ayahWords);
+        spec.quran.read === "both" && spec.quran.trWhen === "part" ? [] : job.trCache) : undefined;
+      const r = await reciteAyahs(dir, spec.quran, LEAD_SEC, voicer && steps.timed(recorded ? "Перевод: запись (скачать, нарезать)" : "Перевод: диктор", voicer), job.ayahAudio, job.ayahWords);
+      steps.mark("Чтение аятов (скачать, нарезать, склеить)");
       await cb({ status: "rendering" });
       const tr = QURAN_TRANSLATIONS[spec.quran.translation].lang;
       // The ayah translation shows only when the style has its line on; the tafsir text has its own switch.
@@ -724,6 +729,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     } else {
       await cb({ status: "voicing" });
       voice = await voiceText(dir, spec, job.ownVoices ?? {});
+      steps.mark("Озвучка текста");
     }
     const total = voice.duration + TAIL_SEC;
     console.log(`text job ${job.jobId}: voice ${voice.duration.toFixed(1)} s, ${voice.words.length} words`);
@@ -737,10 +743,12 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       }
       const out = join(dir, "out.mp3");
       await buildMp3(voice.path, voice.words, total, b, musicPath, spec.title, out);
+      steps.mark("Собрать MP3");
       await cb({ status: "uploading" });
       const bytes = (await stat(out)).size;
       const up = await fetch(job.outputUploadUrl, { method: "PUT", headers: { "Content-Type": "audio/mpeg", "Content-Length": String(bytes) }, body: await readFile(out) });
       if (!up.ok) throw new Error(`upload failed ${up.status}`);
+      steps.mark("Отправить MP3");
       await cb({ status: "done", durationSec: total, sourceDurationSec: total, outputBytes: bytes, words: voice.words });
       return;
     }
@@ -758,7 +766,9 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
         console.error(`media ${i} skipped for ${job.jobId}:`, e); // one bad file does not stop the video
       }
     }
+    steps.mark(`Скачать фото и видео (${media.length})`);
     const source = await buildSource(dir, media, voice.path, total, spec, b, timing);
+    steps.mark("Склеить кадры (цвет, камера, переходы)");
     if (job.sourceUploadUrl) {
       try {
         const buf = await readFile(source);
@@ -767,14 +777,16 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       } catch (e) {
         console.error("composed source not kept:", e);
       }
+      steps.mark("Сохранить заготовку");
     }
     // The usual render adds subtitles, music, logo and graphics, exactly as for a filmed video.
     await renderJob({
       jobId: job.jobId, sourceUrl: "https://local/source", outputUploadUrl: job.outputUploadUrl, musicUrl: job.musicUrl, logoUrl: job.logoUrl,
       words: voice.words, language: spec.language, brandbook: b, translation, fitText: Boolean(spec.quran), labels, callbackUrl: job.callbackUrl, callbackToken: job.callbackToken,
-    }, { localSource: source, saveWords: true });
+    }, { localSource: source, saveWords: true, steps });
   } catch (e) {
     console.error(job.jobId, e);
+    steps.mark("Оборвалось здесь");
     await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 1000), interrupted: wasInterrupted(e) || undefined });
   } finally {
     await rm(dir, { recursive: true, force: true });

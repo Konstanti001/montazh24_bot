@@ -270,3 +270,29 @@ test("админ открывает и закрывает пользовател
   assert.equal((raw.prepare(`SELECT quran_extras FROM users WHERE id = ?`).get(USER) as any).quran_extras, 0);
   assert.equal(((await (await call(`/admin/users/${OWNER}`, OWNER)).json()) as any).user.quranExtras, true, "у админа всегда");
 });
+
+test("«Сборки»: stages are kept in order, a deploy restart keeps the first run, medians per branch", async () => {
+  const { raw, env, call } = setup();
+  const { appendSteps, markAccepted, cleanSteps } = await import("../src/lib/job-steps.ts");
+  const t0 = Date.now() - 300_000;
+  raw.prepare(`UPDATE jobs SET created_at = ?, updated_at = ?, text_spec = '{"quran":{}}' WHERE id = 'j1'`).run(t0, t0 + 240_000);
+  await markAccepted(env as never, "j1", t0 + 2000, t0 + 3000);
+  await appendSteps(env as never, "j1", [["Чтение аятов", 30_000], ["Оборвалось здесь", 1000]]);
+  raw.prepare(`UPDATE jobs SET restarts = 1 WHERE id = 'j1'`).run();
+  await markAccepted(env as never, "j1", t0 + 90_000, t0 + 91_000);
+  await appendSteps(env as never, "j1", cleanSteps([["Финальный монтаж", 60_000.4], ["bad", -5], "junk", ["Отправить ролик", 2000]]));
+
+  const r = (await (await call("/admin/builds?days=1", OWNER)).json()) as any;
+  const j1 = r.builds.find((b: any) => b.id === "j1");
+  assert.equal(j1.kind, "Коран");
+  assert.equal(j1.totalSec, 240);
+  assert.equal(j1.queueSec, 2); // the first hand-over counts, not the restart
+  assert.deepEqual(j1.steps.map((s: any) => s.name), [
+    "Подготовка на сервере", "Запуск контейнера", "Чтение аятов", "Оборвалось здесь",
+    "Заново после выпуска", "Подготовка на сервере", "Запуск контейнера", "Финальный монтаж", "Отправить ролик",
+  ]);
+  assert.equal(j1.steps[7].sec, 60);
+  assert.deepEqual(r.medians, [{ kind: "Коран", count: 1, totalSec: 240 }]);
+  assert.equal(r.builds.find((b: any) => b.id === "j2").kind, "Видео");
+  assert.equal((await call("/admin/builds", USER)).status, 403);
+});

@@ -39,6 +39,11 @@ export interface JobRow {
   text_spec?: string | null;
   /** How many times the job was started again after a deploy cut it off (at most 1). */
   restarts?: number;
+  /** When the queue handed the job to a container, and when the container took it (its start-up in between). */
+  started_at?: number | null;
+  accepted_at?: number | null;
+  /** How long each stage of the build took: JSON [name, ms][] (admin page «Сборки»). */
+  steps?: string | null;
   created_at: number;
   updated_at: number;
 }
