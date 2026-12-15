@@ -54,7 +54,7 @@ def viterbi(logp, toks, blank, star_pen, entries=()):
     """
     Best CTC path of `toks` through `logp` [T, V] with a «star» before and after (any sound, at max - star_pen).
     `entries`: token indices the path may jump to straight from the leading star (an optional prefix is skipped).
-    Returns the state of each frame: -1 star, -2 blank, k >= 0 token k.
+    Returns the state of each frame (-1 star, -2 blank, k >= 0 token k) and the path's score (about NEG: no path fits).
     """
     T = logp.shape[0]
     n = len(toks)
@@ -102,7 +102,7 @@ def viterbi(logp, toks, blank, star_pen, entries=()):
         c = bp[t, s]
         s = s if c == 0 else s - 1 if c == 1 else s - 2 if c == 2 else 0
     out = np.where(path == 0, -1, np.where(path == S - 1, -1, np.where(path % 2 == 1, -2, (path - 2) // 2)))
-    return out
+    return out, float(score[ends].max())
 
 
 def word_spans(states, tok_word, nwords, t0):
@@ -175,25 +175,31 @@ def align(logp, basmala, ayahs, vocab, blank, delim, star_pen=1.5, lookahead=4, 
         pre = basmala if (i == 0 and basmala) else []
         want = (lens[i] + len(build([nxt], vocab, delim)[0]) + len(build([pre], vocab, delim)[0])) * fpt
         size = int(want * 2 + 15 / FRAME)
-        while True:
-            t0 = max(0, cursor - int(0.5 / FRAME))
+        back = 0.5
+        for _try in range(6):
+            t0 = max(0, cursor - int(back / FRAME))
             t1 = min(T, t0 + size)
             toks, tok_word = build([pre, words, nxt], vocab, delim)
             npre = len(pre)
             # The basmala may be missing from the recording: the path may skip it.
             first_tok = next((k for k, w in enumerate(tok_word) if w == npre), 0)
-            states = viterbi(logp[t0:t1], np.array(toks, dtype=np.int64), blank, star_pen, entries=(first_tok,) if npre else ())
+            states, score = viterbi(logp[t0:t1], np.array(toks, dtype=np.int64), blank, star_pen, entries=(first_tok,) if npre else ())
             spans = word_spans(states, tok_word, npre + len(words) + len(nxt), t0)
             last = next((s for s in reversed(spans) if s), None)
-            # The text ran into the window's end: the window was too short, try a longer one.
-            if t1 < T and last and last[1] > t1 - int(1.0 / FRAME) and size < T:
+            # No path fits (the window is shorter than the text: the ayah before was put too late), or the text ran into
+            # the window's end: look again in a longer window that starts a bit earlier.
+            stuck = score < NEG / 2 or not last
+            if (stuck or (t1 < T and last[1] > t1 - int(1.0 / FRAME))) and (t1 < T or t0 > 0):
                 size *= 2
+                if stuck:
+                    back = min(back * 4, 60.0)
                 continue
             break
         mine = spans[npre:npre + len(words)]
         got = [s for s in mine if s]
         if not got:
-            raise RuntimeError(f"ayah {i + 1}: no sound found")
+            tail = "; ".join(f"{k + 1}:{o['start'] * FRAME:.1f}-{o['end'] * FRAME:.1f} c{o['conf']:.1f}" for k, o in list(enumerate(out))[-4:])
+            raise RuntimeError(f"ayah {i + 1}: no sound found (window {t0 * FRAME:.1f}-{t1 * FRAME:.1f} of {T * FRAME:.1f} s, score {score:.0f}; before: {tail})")
         start, end = got[0][0], got[-1][1]
         if npre:
             ps = [s for s in spans[:npre] if s]

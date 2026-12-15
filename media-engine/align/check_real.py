@@ -46,7 +46,7 @@ def main():
     vocab = A.load_vocab(model_dir)
     from transformers import AutoConfig
     blank = int(AutoConfig.from_pretrained(model_dir).pad_token_id)
-    print(f"::notice title=vocab::{json.dumps(vocab, ensure_ascii=False)[:1500]} blank {blank}", flush=True)
+    print(f"vocab {json.dumps(vocab, ensure_ascii=False)} blank {blank}", flush=True)
     for pair in sys.argv[1:]:
         try:
             one(pair, model_dir, vocab, blank)
@@ -79,9 +79,9 @@ def one(pair, model_dir, vocab, blank):
         inv = {v: k for k, v in vocab.items()}
         g = logp[: int(25 / A.FRAME)].argmax(axis=1)
         heard = "".join(inv.get(int(x), "?") for k, x in enumerate(g) if x != blank and (k == 0 or x != g[k - 1]))
-        print(f"::notice title=heard {rid}:{sura} first 25s::{heard[:600]}", flush=True)
+        print(f"heard {rid}:{sura} first 25s: {heard[:600]}", flush=True)
         exp = "|".join("".join(inv.get(t, "") for t in A.letters(w, vocab)) for w in (basmala or []) + ayahs[0] + (ayahs[1] if len(ayahs) > 1 else []))
-        print(f"::notice title=expected {rid}:{sura}::{exp[:600]}", flush=True)
+        print(f"expected {rid}:{sura}: {exp[:600]}", flush=True)
         res, bas = A.align(logp, basmala or [], ayahs, vocab, blank, vocab.get("|"), star_pen=float(os.environ.get("ALIGN_STAR_PEN", "1.5")))
         A.cut_points(wave, res, bas, dur)
         t2 = time.time()
