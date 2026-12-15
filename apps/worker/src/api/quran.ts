@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
-  EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, previewTimeline, bareArabic, kulievAudioUrl,
+  EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
@@ -55,8 +55,38 @@ quran.onError((e, c) => {
 
 async function readPrefs(env: Env, userId: number) {
   const row = await env.DB.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).bind(userId).first<{ quran_prefs: string | null }>();
-  try { return parseQuranPrefs(row?.quran_prefs ? JSON.parse(row.quran_prefs) : null); } catch { return {}; }
+  // Новый человек (ничего ещё не выбирал) начинает со стандарта, который задал админ (Mi 2026-12-15).
+  if (!row?.quran_prefs) return newcomerPrefs(env);
+  try { return parseQuranPrefs(JSON.parse(row.quran_prefs)); } catch { return {}; }
 }
+
+/** Where the admin's standard for newcomers is kept: one small JSON in R2, read for a user's first visit only. */
+const DEFAULTS_KEY = "config/quran-defaults.json";
+async function newcomerPrefs(env: Env) {
+  try {
+    const obj = await env.BUCKET.get(DEFAULTS_KEY);
+    return obj ? parseQuranPrefs(await obj.json()) : {};
+  } catch { return {}; }
+}
+
+/**
+ * «Мои настройки — стандарт для новых» (admins, menu «⋮»): the admin's own saved choice, without the personal parts and
+ * with the translation as text only (`newcomerDefaults`), becomes what a new user's page opens with.
+ */
+quran.post("/defaults", async (c) => {
+  const user = c.get("user");
+  if (!isAdmin(c.env, user.id)) return c.json({ error: "forbidden" }, 403);
+  // What the page shows now (sent by it), else the admin's last saved choice.
+  const sent = await c.req.json().catch(() => null);
+  let mine = sent ? parseQuranPrefs(sent) : {};
+  if (!Object.keys(mine).length) {
+    const own = await c.env.DB.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).bind(user.id).first<{ quran_prefs: string | null }>();
+    try { mine = parseQuranPrefs(own?.quran_prefs ? JSON.parse(own.quran_prefs) : null); } catch { mine = {}; }
+  }
+  const defaults = newcomerDefaults(mine);
+  await c.env.BUCKET.put(DEFAULTS_KEY, JSON.stringify({ ...defaults }), { httpMetadata: { contentType: "application/json" }, customMetadata: { by: String(user.id), at: new Date().toISOString() } });
+  return c.json({ ok: true, defaults });
+});
 
 /**
  * The project the page works in: the one asked for (`?project=`, from «Мои проекты»), or the section's draft.
