@@ -10,7 +10,8 @@
 
 Вход: JSON-файл (аргумент 1) {audio: путь к float32 16 кГц моно, basmala: [слова] | null, ayahs: [[слова], ...]}.
 Выход (stdout): JSON {duration, basmala, ayahs: [{start, end, from, to, conf, words: [[s, e], ...]}]}.
-`start`/`end` — где звучит текст аята, `from`/`to` — где резать файл аята (по тишине между аятами). Секунды.
+`start`/`end` — где звучит текст аята, `from`/`to` — где резать файл аята (по тишине между аятами), `segments` —
+куски от `from` до `to`, которые остаются, если чтец что-то перечитал (повтор вырезается). Секунды.
 Ход работы печатается в stderr строками «progress <0..1>».
 """
 import json
@@ -59,13 +60,15 @@ def letters(word, vocab):
     return dedup
 
 
-def viterbi(logp, toks, blank, gap_pen, entries=()):
+def viterbi(logp, toks, blank, gap_pen, entries=(), words=()):
     """
     Best CTC path of `toks` through `logp` [T, V] with a «star» before and after (any sound, scored as the frame's best).
     Inside the text a blank frame costs `gap_pen` more and a letter frame LETTER_BONUS less (see GAP_PEN).
     `entries`: token indices the path may jump to straight from the leading star (an optional prefix is skipped), at
     SKIP_PEN per skipped token. Blanks inside the optional prefix pay no gap_pen: a prefix that really sounds must
     beat the skip, and its blanks only tie the star (spans count letters, so they cannot stretch it).
+    `words`: (first token, last token) of the words the reciter may go back to: from the end of a word the path may
+    jump to the start of the same or an earlier one of them, at JUMP_PEN (he stopped and read a part again).
     Returns the state of each frame (-1 star, -2 blank, k >= 0 token k) and the path's score (about NEG: no path fits).
     """
     T = logp.shape[0]
@@ -89,7 +92,14 @@ def viterbi(logp, toks, blank, gap_pen, entries=()):
     shift = np.where(np.arange(S) % 2 == 1, -gap_pen, LETTER_BONUS)
     if entries:
         shift[1:2 + 2 * min(entries):2] = 0.0
-    bp = np.zeros((T, S), dtype=np.int8)  # 0 stay, 1 from s-1, 2 from s-2, 3 from lead star
+    bp = np.zeros((T, S), dtype=np.int8)  # 0 stay, 1 from s-1, 2 from s-2, 3 from lead star, 4 jump back (src in jb)
+    nw = len(words)
+    if nw:
+        w_first = np.array([2 + 2 * a for a, _ in words])  # first letter of each word
+        w_blank = w_first - 1  # the pause before it
+        w_last = np.array([2 + 2 * b for _, b in words])
+        w_after = w_last + 1
+        jb = np.zeros((T, nw), dtype=np.int32)  # source state of the jump into word j at frame t
     score = np.full(S, NEG)
     em0 = np.where(is_star, best[0], logp[0, ids] + shift)
     score[0], score[1], score[2] = em0[0], em0[1], em0[2]
@@ -108,16 +118,32 @@ def viterbi(logp, toks, blank, gap_pen, entries=()):
             take = jump > new
             new = np.where(take, jump, new)
             ch = np.where(take, 3, ch)
+        if nw:
+            # Best word end at or after word j (suffix max): where the reciter stopped before going back to j.
+            src_sc = np.maximum(score[w_last], score[w_after])
+            src_st = np.where(score[w_last] >= score[w_after], w_last, w_after)
+            order = np.maximum.accumulate(src_sc[::-1])[::-1]
+            mark = np.where(src_sc == order, np.arange(nw), nw)
+            idx = np.minimum.accumulate(mark[::-1])[::-1]
+            val = order - JUMP_PEN
+            for tgt in (w_blank, w_first):
+                take = val > new[tgt]
+                if take.any():
+                    new[tgt] = np.where(take, val, new[tgt])
+                    ch[tgt] = np.where(take, 4, ch[tgt])
+            jb[t] = src_st[idx]
         bp[t] = ch
         em = np.where(is_star, best[t], logp[t, ids] + shift)
         score = new + em
     ends = [2 * n, 2 * n + 1, 2 * n + 2] if n else [0, S - 1]
     s = max(ends, key=lambda k: score[k])
     path = np.empty(T, dtype=np.int64)
+    first_of = {int(x): j for j, x in enumerate(w_first)} if nw else {}
+    first_of.update({int(x): j for j, x in enumerate(w_blank)} if nw else {})
     for t in range(T - 1, -1, -1):
         path[t] = s
         c = bp[t, s]
-        s = s if c == 0 else s - 1 if c == 1 else s - 2 if c == 2 else 0
+        s = s if c == 0 else s - 1 if c == 1 else s - 2 if c == 2 else 0 if c == 3 else int(jb[t, first_of[s]])
     out = np.where(path == 0, -1, np.where(path == S - 1, -1, np.where(path % 2 == 1, -2, (path - 2) // 2)))
     return out, float(score[ends].max())
 
@@ -136,6 +162,36 @@ def word_spans(states, tok_word, nwords, t0):
         else:
             spans[w][1] = t + t0 + 1
     return spans
+
+
+def readings(states, tok_word, lo, hi, t0):
+    """
+    What the reciter read of words lo..hi-1, in order: [word, first frame, end frame] for each stretch. Going back
+    (a word again, or an earlier one) starts a new stretch. Then each word keeps its last reading: the stretch read
+    before going back is dropped from the start of the first word read again. Returns (kept stretches, dropped
+    [from, to] frames: from where the dropped reading starts to where the reading again starts).
+    """
+    occ = []
+    prev = -1
+    for t, k in enumerate(states):
+        if k < 0:
+            continue
+        w = tok_word[k]
+        if w < lo or w >= hi:
+            continue
+        if occ and occ[-1][0] == w and k >= prev:
+            occ[-1][2] = t + t0 + 1
+        else:
+            occ.append([w, t + t0, t + t0 + 1])
+        prev = k
+    kept, dropped = [], []
+    for o in occ:
+        if kept and o[0] <= kept[-1][0]:
+            m = next(i for i, x in enumerate(kept) if x[0] >= o[0])
+            dropped.append([kept[m][1], o[1]])
+            del kept[m:]
+        kept.append(o)
+    return kept, dropped
 
 
 def build(words_lists, vocab, delim):
@@ -174,6 +230,9 @@ LETTER_BONUS = 0.01
 # Skipping the basmala (not recorded) costs this per token: a basmala that sounds is nearly free, one that does not
 # costs several points per letter forced into other sound.
 SKIP_PEN = 1.0
+# Going back to read words again costs this once (less than one letter heard wrong): only a real repeat pays for it
+# (sound read twice otherwise has to pass as pauses inside the text, several points per letter).
+JUMP_PEN = 3.0
 # Marks the model may write between letters (it learnt from text with harakat): they count as a pause between letters,
 # never as a letter of their own, so a model that writes them and one that doesn't are aligned the same way.
 BLANK_LIKE = "ًٌٍَُِّْـ-"
@@ -186,7 +245,7 @@ def with_soft_blank(logp, vocab, blank):
     return np.concatenate([logp, soft], axis=1), logp.shape[1]
 
 
-def align(logp, basmala, ayahs, vocab, blank, delim, gap_pen=GAP_PEN, lookahead=4, progress=None):
+def align(logp, basmala, ayahs, vocab, blank, delim, gap_pen=GAP_PEN, lookahead=4, progress=None, repeats=True):
     """Ayah by ayah through the whole recitation. Frames in, frame spans out."""
     logp, blank = with_soft_blank(logp, vocab, blank)
     T = logp.shape[0]
@@ -210,7 +269,14 @@ def align(logp, basmala, ayahs, vocab, blank, delim, gap_pen=GAP_PEN, lookahead=
             npre = len(pre)
             # The basmala may be missing from the recording: the path may skip it.
             first_tok = next((k for k, w in enumerate(tok_word) if w == npre), 0)
-            states, score = viterbi(logp[t0:t1], np.array(toks, dtype=np.int64), blank, gap_pen, entries=(first_tok,) if npre else ())
+            # The reciter may stop and read some words of this ayah again: the path may go back to any of them.
+            wr = []
+            for w in range(npre, npre + len(words)):
+                ks = [k for k, x in enumerate(tok_word) if x == w]
+                if ks:
+                    wr.append((ks[0], ks[-1]))
+            states, score = viterbi(logp[t0:t1], np.array(toks, dtype=np.int64), blank, gap_pen,
+                                    entries=(first_tok,) if npre else (), words=wr if repeats else ())
             spans = word_spans(states, tok_word, npre + len(words) + len(nxt), t0)
             last = next((s for s in reversed(spans) if s), None)
             # No path fits (the window is shorter than the text: the ayah before was put too late), or the text ran into
@@ -222,7 +288,10 @@ def align(logp, basmala, ayahs, vocab, blank, delim, gap_pen=GAP_PEN, lookahead=
                     back = min(back * 4, 60.0)
                 continue
             break
-        mine = spans[npre:npre + len(words)]
+        kept, dropped = readings(states, tok_word, npre, npre + len(words), t0)
+        mine = [None] * len(words)
+        for w, a, b in kept:
+            mine[w - npre] = [a, b]
         got = [s for s in mine if s]
         if not got:
             tail = "; ".join(f"{k + 1}:{o['start'] * FRAME:.1f}-{o['end'] * FRAME:.1f} c{o['conf']:.1f}" for k, o in list(enumerate(out))[-4:])
@@ -237,7 +306,7 @@ def align(logp, basmala, ayahs, vocab, blank, delim, gap_pen=GAP_PEN, lookahead=
         filled = []
         for k, s in enumerate(mine):
             filled.append(s or (filled[-1] if filled else [start, start + 1]))
-        out.append({"start": start, "end": end, "conf": conf, "words": filled})
+        out.append({"start": start, "end": end, "conf": conf, "words": filled, "cuts": [d for d in dropped if d[1] > start]})
         cursor = end
         if progress:
             progress((i + 1) / len(ayahs))
@@ -285,17 +354,33 @@ def cut_points(wave, ayahs, bas, duration):
         if nxt is None:
             runs = silences(e, min(duration, e + 30))
             ay["to"] = min(duration, runs[0][0] + 0.4) if runs else min(duration, e + 3)
-            continue
-        runs = silences(e, nxt)
-        if runs:
-            a, b = max(runs, key=lambda r: r[1] - r[0])
-            ay["to"] = min(a + 0.4, b)
-            ayahs[i + 1]["from"] = max(b - 0.2, ay["to"])
         else:
-            # The reciter joined the two ayahs: cut just before the next one starts.
-            c = quietest(max(e, nxt - 0.5), nxt)
-            ay["to"] = c
-            ayahs[i + 1]["from"] = c
+            runs = silences(e, nxt)
+            if runs:
+                # The pause right after this ayah and the one right before the next: whatever the reciter read
+                # between them (a part read again) belongs to neither file.
+                a, b = runs[0]
+                ay["to"] = min(a + 0.4, b)
+                ayahs[i + 1]["from"] = max(runs[-1][1] - 0.2, ay["to"])
+            else:
+                # The reciter joined the two ayahs: cut just before the next one starts.
+                c = quietest(max(e, nxt - 0.5), nxt)
+                ay["to"] = c
+                ayahs[i + 1]["from"] = c
+        # Parts read again inside the ayah: cut out from just before the first word read again up to the pause
+        # before he reads it again (each word keeps its last reading).
+        seg = [[ay["from"], ay["to"]]]
+        for a, b in ay.pop("cuts", []):
+            a, b = a * FRAME, b * FRAME
+            runs = silences(a, b)
+            r = max(a, (runs[-1][1] if runs else b) - 0.15)
+            a = max(seg[-1][0], a - 0.06)
+            if r - a < 0.3 or a <= seg[-1][0]:
+                continue
+            end = seg[-1][1]
+            seg[-1][1] = a
+            seg.append([r, end])
+        ay["segments"] = [[round(x, 3), round(y, 3)] for x, y in seg if y - x > 0.05]
 
 
 def emissions(wave, model_dir, progress=None, chunk_s=30, ctx_s=1):
@@ -366,7 +451,7 @@ def main():
         "basmala": [bas[0] * FRAME, bas[1] * FRAME] if bas else None,
         "ayahs": [{
             "start": round(a["start"] * FRAME, 3), "end": round(a["end"] * FRAME, 3),
-            "from": round(a["from"], 3), "to": round(a["to"], 3), "conf": round(a["conf"], 3),
+            "from": round(a["from"], 3), "to": round(a["to"], 3), "conf": round(a["conf"], 3), "segments": a["segments"],
             "words": [[round(s * FRAME, 3), round(e * FRAME, 3)] for s, e in a["words"]],
         } for a in ayahs],
     }

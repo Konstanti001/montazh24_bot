@@ -67,3 +67,57 @@ for i, a in enumerate(out):
     if i:
         assert out[i - 1]["to"] <= a["from"]
 print("ok", [(a["from"], a["to"]) for a in out])
+
+# The reciter stops and reads part of an ayah again: each word keeps its last reading, the first one is cut out.
+def synth_seq(items):
+    """items: words, or None for a pause; returns logp and the first frame of each word item."""
+    rows, at = [], []
+    def frame(tok, sure=0.9):
+        p = np.full(V, (1 - sure) / (V - 1))
+        p[tok] = sure
+        rows.append(np.log(p))
+    for _ in range(30):
+        frame(0, 0.99)
+    for it in items:
+        if it is None:
+            for _ in range(40):
+                frame(0, 0.99)
+            continue
+        if rows and at:
+            frame(1)
+        at.append(len(rows))
+        for t in letters(it, vocab):
+            for _ in range(3):
+                frame(t)
+            frame(0)
+    for _ in range(30):
+        frame(0, 0.99)
+    return np.array(rows, dtype=np.float32), at
+
+
+a2 = ayahs[1]  # قل هو الله احد
+for items, again in (
+    ([a2[0], a2[1], None, a2[1], a2[2], a2[3]], (1, 2)),  # «… هو», back to هو
+    ([a2[0], a2[1], a2[2], None, a2[1], a2[2], a2[3]], (1, 3)),  # back two words
+):
+    lp, at = synth_seq(items)
+    res, _ = align(lp, [], [a2], vocab, 0, 1)
+    w = res[0]["words"]
+    second = at[again[1]]
+    assert abs(w[1][0] - second) <= 2, ("word read again keeps its last reading", w, at)
+    assert abs(res[0]["start"] - at[0]) <= 2, (res[0]["start"], at)
+    wave = np.zeros(int(lp.shape[0] * FRAME * 16000), dtype=np.float32)
+    for k, it in enumerate([x for x in items if x]):
+        a = int(at[k] * FRAME * 16000)
+        b = int((at[k] + 4 * len(letters(it, vocab))) * FRAME * 16000)
+        wave[a:b] = 0.3 * np.sin(np.arange(b - a) / 5)
+    cut_points(wave, res, None, len(wave) / 16000)
+    seg = res[0]["segments"]
+    assert len(seg) == 2, seg
+    assert abs(seg[0][1] - at[again[0]] * FRAME) <= 0.1, (seg, at[again[0]] * FRAME)  # cut before the first «هو»
+    assert seg[1][0] <= second * FRAME and seg[1][0] >= at[again[1] - 1] * FRAME, (seg, second * FRAME)
+# Read again from the very start: the first try is left out of the file.
+lp, at = synth_seq([a2[0], a2[1], None, a2[0], a2[1], a2[2], a2[3]])
+res, _ = align(lp, [], [a2], vocab, 0, 1)
+assert abs(res[0]["start"] - at[2]) <= 2, (res[0]["start"], at)
+print("repeats ok")
