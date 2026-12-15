@@ -178,9 +178,30 @@ async function silence(path: string, sec: number): Promise<string> {
 // The pauses between an ayah and its translation live in shared (the editor's preview counts the same way).
 export { AYAH_TR_GAP_SEC, END_TR_GAP_SEC };
 
+/**
+ * «После предложения»: where the ayah is cut inside, the reciter may still be sounding the next word, so the piece
+ * dies away instead of stopping dead (Mi 2026-12-15), and the next piece starts with a tiny fade against a click.
+ */
+export const PART_FADE_OUT_SEC = 0.3;
+export const PART_FADE_IN_SEC = 0.04;
+
+/** The ffmpeg fades for a piece `dur` seconds long; a fade takes at most a third of a short piece. */
+export function partFades(dur: number, fadeIn: boolean, fadeOut: boolean): string | null {
+  const f: string[] = [];
+  if (fadeIn) f.push(`afade=t=in:st=0:d=${Math.min(PART_FADE_IN_SEC, dur / 3).toFixed(3)}`);
+  if (fadeOut) {
+    const d = Math.min(PART_FADE_OUT_SEC, dur / 3);
+    f.push(`afade=t=out:st=${Math.max(0, dur - d).toFixed(3)}:d=${d.toFixed(3)}:curve=qsin`);
+  }
+  return f.length ? f.join(",") : null;
+}
+
 /** A piece of the recitation, from `from` to `to` seconds, as its own WAV. */
-async function cut(src: string, path: string, from: number, to: number): Promise<{ path: string; duration: number }> {
-  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, "-ss", from.toFixed(3), "-to", to.toFixed(3), "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", path], "cut ayah part");
+async function cut(src: string, path: string, from: number, to: number, fade: { in?: boolean; out?: boolean } = {}): Promise<{ path: string; duration: number }> {
+  const af = partFades(to - from, Boolean(fade.in), Boolean(fade.out));
+  // With fades the piece is cut inside the filter: after -i, -ss keeps the file's own times and the fade would miss.
+  const range = af ? ["-af", `atrim=start=${from.toFixed(3)}:end=${to.toFixed(3)},asetpts=PTS-STARTPTS,${af}`] : ["-ss", from.toFixed(3), "-to", to.toFixed(3)];
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, ...range, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", path], "cut ayah part");
   return { path, duration: (await probe(path)).duration };
 }
 
@@ -229,7 +250,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
       let w0 = 0;
       for (let k = 0; k < sp.ar.length; k++) {
         const from = k ? cuts[k - 1]! : 0, to = k < sp.ar.length - 1 ? cuts[k]! : r.duration;
-        const c = await cut(r.path, join(dir, `ayah-${i}-p${k}.wav`), from, to);
+        const c = await cut(r.path, join(dir, `ayah-${i}-p${k}.wav`), from, to, { in: k > 0, out: k < sp.ar.length - 1 });
         const times = byWords ? byWords.slice(w0, w0 + counts[k]!).map(([s, e]) => [Math.max(0, s - from * 1000), Math.max(0, e - from * 1000)] as [number, number]) : null;
         w0 += counts[k]!;
         units.push({ ayah: i, ar: sp.ar[k]!, tr: sp.tr[k]!.trim(), arPath: c.path, arDur: c.duration, pauses: [], times, ...(k === sp.ar.length - 1 ? { key: a.key } : {}) });
