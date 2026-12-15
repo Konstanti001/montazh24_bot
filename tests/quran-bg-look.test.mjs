@@ -163,10 +163,12 @@ test("«Тёплый» в ролике: цветовая температура 
 });
 
 test("голос перевода: запись Кулиева первой, диктор вторым; сборка и примерка знают выбор (Mi 2026-12-14)", () => {
-  assert.match(html, /<button type="button" id="trVoice" class="tx-flip" data-v="kuliev"><span>Запись<\/span><\/button>/);
+  assert.match(html, /<button type="button" id="trVoice" class="tx-flip" data-v="kuliev"><span>Запись 2<\/span><\/button>/);
   assert.match(js, /trVoice: "kuliev",/);
   assert.match(js, /trVoice: S\.trVoice, narrator: readEff\(\) !== "ar" && S\.trVoice === "tts" \? S\.tf\.vp : undefined/);
   assert.match(js, /ru\.kuliev-audio-2\/\$\{n\}\.mp3/);
+  assert.match(js, /quran\/audio\/128\/ru\.kuliev-audio\/\$\{n\}\.mp3/, "вторая запись на выбор (Mi 2026-12-15)");
+  assert.match(js, /TR_VOICE_NEXT = \{ kuliev: "kuliev1", kuliev1: "tts", tts: "kuliev" \}/);
 });
 
 test("«Начать с басмалы» — мелкая галочка, как «Текст перевода на экране» (правило Mi 2026-12-14)", () => {

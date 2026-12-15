@@ -50,7 +50,7 @@ export type VoiceTranslation = (texts: string[], ayahOf: number[]) => Promise<{ 
  * When an ayah's translation is read in pieces (after each sentence), its file is cut at the reader's pauses nearest
  * to where the pieces' letters put them (`partBorders`, as the reciter's file without word times).
  */
-export function kulievVoicer(dir: string, ayahs: QuranPart["ayahs"]): VoiceTranslation {
+export function kulievVoicer(dir: string, ayahs: QuranPart["ayahs"], rec: "kuliev" | "kuliev1" = "kuliev"): VoiceTranslation {
   return async (texts, ayahOf) => {
     const need = [...new Set(ayahOf)];
     const whole = new Map<number, { path: string; duration: number }>();
@@ -62,7 +62,7 @@ export function kulievVoicer(dir: string, ayahs: QuranPart["ayahs"]): VoiceTrans
         let last = "";
         for (let attempt = 0; attempt < 3; attempt++) {
           try {
-            const res = await fetch(kulievAudioUrl(ayahs[i]!.n), { signal: AbortSignal.timeout(60_000) });
+            const res = await fetch(kulievAudioUrl(ayahs[i]!.n, rec), { signal: AbortSignal.timeout(60_000) });
             if (!res.ok) throw new Error(`${res.status}`);
             const buf = Buffer.from(await res.arrayBuffer());
             if (buf.length < 500 || buf.length > MAX_AYAH_BYTES) throw new Error("size");

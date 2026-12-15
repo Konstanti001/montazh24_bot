@@ -650,7 +650,7 @@ quran.post("/render", async (c) => {
   if (read !== "ar") {
     if (ch.translation === "none") throw new QuranError("read_no_translation", 400, "Чтобы прочитать перевод вслух, выберите перевод смыслов.");
     // «Эльмир Кулиев (запись)» needs no narrator (Mi 2026-12-14); the tafsir may still bring its own.
-    if (!(body.trVoice === "kuliev" && ch.translation === "ru.kuliev")) narrator ??= tafsirVoice(body.narrator);
+    if (!((body.trVoice === "kuliev" || body.trVoice === "kuliev1") && ch.translation === "ru.kuliev")) narrator ??= tafsirVoice(body.narrator);
   }
   const reciter = typeof body.reciter === "string" && body.reciter in QURAN_RECITERS ? body.reciter : "ar.alafasy";
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
@@ -684,7 +684,7 @@ quran.post("/render", async (c) => {
       },
       quran: { reciter, translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" || body.show === "lines" ? body.show : "ayah", read,
         trWhen: body.trWhen === "end" || body.trWhen === "part" ? body.trWhen : "ayah",
-        trVoice: body.trVoice === "kuliev" ? "kuliev" : "tts",
+        trVoice: body.trVoice === "kuliev" || body.trVoice === "kuliev1" ? body.trVoice : "tts",
         subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true,
         labelFmt: (LABEL_FORMATS as readonly unknown[]).includes(body.subtitles?.labelFmt) ? body.subtitles!.labelFmt as LabelFormat : "name",
         reciterName: body.subtitles?.reciterName === true, num: body.subtitles?.num === true,

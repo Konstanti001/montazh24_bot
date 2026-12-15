@@ -58,7 +58,7 @@ export const QuranPrefsSchema = z.object({
   read: opt(z.enum(["ar", "tr", "both"])),
   /** When the translation is read: at the end, after each ayah or after each sentence. */
   trWhen: opt(z.enum(["end", "ayah", "part"])),
-  trVoice: opt(z.enum(["kuliev", "tts"])),
+  trVoice: opt(z.enum(["kuliev", "kuliev1", "tts"])),
   trOn: opt(z.boolean()),
   /** The translation's text on screen while the narrator reads it. */
   trText: opt(z.boolean()),
