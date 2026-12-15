@@ -1377,9 +1377,12 @@ function reelData(n, tfIn) {
   const real = (() => { try { return S.real?.body === timelineBody() ? S.real : null; } catch { return null; } })();
   const tf = tfIn ? tfSec() + 1 : 0;
   const rows = [];
+  // В скобках под названием (Mi 2026-12-15): кто читает и когда звучит перевод, чтобы перед сборкой всё перепроверить.
+  const reciter = S.cfg.reciters.find((x) => x.id === $("reciter").value)?.title ?? "";
+  const trHow = [recordedTr() ? "запись" : "диктор", readEff() === "tr" ? "вместо чтеца" : TR_WHEN_FULL[S.trWhen]].join(", ");
   if (real) {
-    if (real.rec) rows.push(["Чтение Корана", real.rec]);
-    if (real.tr) rows.push(["Чтение перевода", real.tr]);
+    if (real.rec) rows.push(["Чтение Корана", real.rec, reciter]);
+    if (real.tr) rows.push(["Чтение перевода", real.tr, trHow]);
   }
   if (tf) rows.push(["Тафсир", tf]);
   const all = total + tf;
@@ -1390,12 +1393,19 @@ function reelData(n, tfIn) {
   const head = el("div", "qd-h");
   head.append(el("span", "", "Ролик"), el("span", "", `${n} ${word}`));
   const list = el("dl", "qd-l");
-  for (const [k, v] of rows) list.append(el("dt", "", k), el("dd", "", fmt(v)));
+  for (const [k, v, note] of rows) {
+    const dt = el("dt", "", k);
+    if (note) dt.append(el("small", "", `(${note})`));
+    list.append(dt, el("dd", "", fmt(v)));
+  }
+  if (S.output === "reel") list.append(el("dt", "", "Текст на экране"), el("dd", "qd-v", SCREEN_TEXT[textMode()] ?? ""));
   const sum = el("div", "qd-t");
   sum.append(el("span", "", "Общая длина"), el("b", "", `${real ? "" : "≈ "}${fmt(all)}`));
   box.replaceChildren(head, ...(rows.length ? [list] : []), sum, ...(S.output === "reel" ? framesData(n, all, el) : []));
 }
 
+const TR_WHEN_FULL = { part: "после каждого предложения", ayah: "в конце каждого аята", end: "в конце ролика" };
+const SCREEN_TEXT = { both: "аят и перевод", ayah: "только аят", tr: "только перевод", none: "без текста" };
 const plural = (k, one, few, many) => (k % 10 === 1 && k % 100 !== 11 ? one : k % 10 >= 2 && k % 10 <= 4 && (k % 100 < 10 || k % 100 >= 20) ? few : many);
 /**
  * «Кадры» in the data block (Mi 2026-12-15): what is picked (2 фото, 3 видео), how long the videos are, the mode of
@@ -1409,11 +1419,12 @@ function framesData(n, total, el) {
     return [head];
   }
   const vids = picked.filter((p) => p.type === "video").length, photos = picked.length - vids;
-  const kinds = [photos ? `${photos} ${plural(photos, "фото", "фото", "фото")}` : null, vids ? `${vids} ${plural(vids, "видео", "видео", "видео")}` : null].filter(Boolean).join(", ");
-  head.append(el("span", "", "Кадры"), el("span", "", kinds));
+  head.append(el("span", "", "Кадры"), el("span", "", `${picked.length} всего`));
   const list = el("dl", "qd-l");
   const vsec = videoSec();
-  if (vids) list.append(el("dt", "", "Длина видео"), el("dd", "", fmt(vsec)));
+  // Фото и видео отдельными строками (Mi 2026-12-15), у видео их общая длина.
+  if (photos) list.append(el("dt", "", "Фото"), el("dd", "", String(photos)));
+  if (vids) list.append(el("dt", "", "Видео"), el("dd", "", `${vids} · ${fmt(vsec)}`));
   const fit = $("fit").value;
   list.append(el("dt", "", "Как менять кадры"), el("dd", "qd-v", $("fit").selectedOptions[0]?.textContent || ""));
   const m = picked.length;
@@ -1921,6 +1932,15 @@ async function init() {
     $("defaultLookNote").textContent = "Сохраняю…";
     try { await api("/quran/default-look", { method: "PUT", body: JSON.stringify({ lookId: lookVal() }) }); $("defaultLookNote").textContent = `Готово: новые пользователи получат «${name.replace(/^⭐\s*/, "")}» как стиль «Коран».`; }
     catch (e) { $("defaultLookNote").textContent = e.message; }
+  };
+  $("setDefaults").onclick = async () => {
+    $("defaultsNote").textContent = "Сохраняю…";
+    try {
+      const r = await api("/quran/defaults", { method: "POST", body: JSON.stringify(collectPrefs()) });
+      const d = r.defaults || {};
+      const look = d.pin ? pinOf(d.pin)?.title : null;
+      $("defaultsNote").textContent = `Готово. Новые начнут с этого${look ? `: вид «${look}»` : ""}, аят и перевод текстом, без озвучки перевода.`;
+    } catch (e) { $("defaultsNote").textContent = e.message; }
   };
   syncOpts();
   // Every change on the page is remembered (on the server), the title and the reel name are not.

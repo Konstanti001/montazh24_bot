@@ -100,3 +100,18 @@ export function parseQuranPrefs(x: unknown): QuranPrefs {
   if (!r.success) return {};
   return Object.fromEntries(Object.entries(r.data).filter(([, v]) => v !== undefined)) as QuranPrefs;
 }
+
+/**
+ * Настройки по умолчанию для новых (решение Mi 2026-12-15): новый человек выбирает аяты и сразу жмёт «Собрать ролик».
+ * Берутся из настроек админа (кнопка «Мои настройки — стандарт для новых» в меню «⋮»), без личного: аятов, тафсира,
+ * своих фото, поиска. Перевод только текстом на экране, без озвучки (Mi: «только русский перевод и аят»).
+ */
+export function newcomerDefaults(own: QuranPrefs): QuranPrefs {
+  const { rows: _r, tafsirOn: _t1, tafsir: _t2, tafsirAyah: _t3, tafsirText: _t4, tafsirFor: _t5, tafsirMode: _t6, tafsirSec: _t7,
+    tafsirVoice: _t8, tafsirOwn: _t9, tafsirShow: _t10, myOn: _m, query: _q, pinFrames, trVoice: _v, trWhen: _w, ...rest } = own;
+  const out: QuranPrefs = { ...rest, read: "ar", trOn: true, subsOn: true, myOn: false, stock: true, output: "reel" };
+  if (!out.translation || out.translation === "none") out.translation = "ru.kuliev";
+  // Only the chosen card's frame look goes along: the other cards keep their own.
+  if (own.pin && pinFrames?.[own.pin]) out.pinFrames = { [own.pin]: pinFrames[own.pin]! };
+  return parseQuranPrefs(out);
+}
