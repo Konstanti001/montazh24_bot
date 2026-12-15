@@ -11,6 +11,7 @@ import { addTrack, musicName } from "../lib/music.ts";
 import { escapeHtml, Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "../lib/telegram.ts";
 import { quranEnabled } from "../lib/quran.ts";
 import { addVoiceSample, finishClone, recordingVoice, textReelsEnabled } from "../lib/textreels.ts";
+import { disconnect, onPublishChoice, platformFromCode, PLATFORM_NAMES, sendAccounts, startPublish } from "../lib/publish.ts";
 import { moreButtonData, pickRandomTheme, searchSounds, soundQuery, SOUND_THEMES } from "../lib/sounds.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
@@ -72,6 +73,10 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
   if (/^\/sounds?(@\w+)?(\s|$)/.test(msg.text ?? "") && isAdmin(env, user.id)) {
     const words = msg.text!.replace(/^\/sounds?(@\w+)?/, "").trim();
     await sendSounds(env, msg.chat.id, words || null, 1);
+    return;
+  }
+  if (/^\/accounts(@\w+)?(\s|$)/.test(msg.text ?? "")) {
+    await sendAccounts(env, user.id, msg.chat.id);
     return;
   }
   if (msg.text?.startsWith("/balance")) {
@@ -169,6 +174,7 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
     return;
   }
   try {
+    if (kind === "pub" || kind === "pc" || kind === "ac") return void (await onPublishCallback(env, cq.id, cq.from.id, chatId, kind, id, arg));
     if (kind === "sx") {
       // «Ещё звуки» под пробным поиском Freesound (только админы).
       await tg.answerCallback(cq.id);
@@ -224,6 +230,27 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
       await tg.sendMessage(chatId, SOURCE_GONE);
     } else throw e;
   }
+}
+
+/** Публикация в YouTube / Pinterest: `pub:<job>:<yt|pin>` под роликом, `pc:<pub>:<выбор>`, `ac:<yt|pin>:off` в /accounts. */
+async function onPublishCallback(env: Env, cqId: string, userId: number, chatId: number, kind: string, id: string, arg: string) {
+  const tg = Telegram.from(env);
+  if (kind === "pub") {
+    const p = platformFromCode(arg);
+    const job = p ? await getJob(env, id) : null;
+    if (!p || !job) return void tg.answerCallback(cqId, "Ролик не найден");
+    await tg.answerCallback(cqId, await startPublish(env, userId, chatId, job, p));
+    return;
+  }
+  if (kind === "pc") {
+    await tg.answerCallback(cqId, await onPublishChoice(env, userId, id, arg));
+    return;
+  }
+  const p = platformFromCode(id);
+  if (!p || arg !== "off") return void tg.answerCallback(cqId);
+  const ok = await disconnect(env, userId, p);
+  await tg.answerCallback(cqId, ok ? `${PLATFORM_NAMES[p]} отключён` : "Уже отключён");
+  if (ok) await tg.sendMessage(chatId, `${PLATFORM_NAMES[p]} отключён: бот забыл доступ к аккаунту.`);
 }
 
 /**
