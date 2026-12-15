@@ -5,19 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261215b" />
+  <link rel="modulepreload" href="./quran.js?v=20261215c" />
   <link rel="modulepreload" href="../subsettings.js?v=20261213w" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
   <link rel="modulepreload" href="./drum.js" />
-  <link rel="modulepreload" href="./lookstudio.js?v=20261214ze" />
+  <link rel="modulepreload" href="./lookstudio.js?v=20261215c" />
+  <link rel="modulepreload" href="./lookmath.js?v=20261215c" />
   <link rel="modulepreload" href="../mediaviewer.js" />
   <link rel="modulepreload" href="../quick.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261215b" />
+  <link rel="stylesheet" href="./quran.css?v=20261215c" />
 </head>
 <body>
   <main class="qmain">
@@ -119,10 +120,10 @@
               <select id="stockSource"><option value="pixabay">Pixabay</option><option value="pexels">Pexels</option><option value="both">Оба по очереди</option></select>
             </label>
             <label id="gradeBox">Сила цвета: <b id="gradeAmtV">60</b>%
-              <input id="gradeAmt" type="range" min="0" max="100" step="5" value="60" />
+              <input id="gradeAmt" type="range" min="0" max="200" step="1" value="60" />
             </label>
             <label>Виньетка (затемнение краёв): <b id="vignetteV">40</b>%
-              <input id="vignette" type="range" min="0" max="100" step="5" value="40" />
+              <input id="vignette" type="range" min="0" max="100" step="1" value="40" />
             </label>
             <label class="q sm"><span class="qt"><b>Зерно плёнки</b></span><input id="grain" type="checkbox" class="switch" checked /></label>
             <div class="row2">
@@ -287,6 +288,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261215b"></script>
+  <script type="module" src="./quran.js?v=20261215c"></script>
 </body>
 </html>

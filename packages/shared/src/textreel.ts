@@ -229,7 +229,7 @@ export const TextReelSpecSchema = z.object({
     transition: z.enum(Object.keys(SHOT_TRANSITIONS) as [ShotTransition, ...ShotTransition[]]).default("mix"),
     /** «Вид кадра»: colour grade of the pictures, its strength, dark edges and film grain. */
     grade: z.enum(Object.keys(PICTURE_GRADES) as [PictureGrade, ...PictureGrade[]]).default("none"),
-    gradeAmt: z.number().int().min(0).max(100).default(60),
+    gradeAmt: z.number().int().min(0).max(200).default(60),
     vignette: z.number().int().min(0).max(100).default(0),
     grain: z.boolean().default(false),
     /** «Затемнить фон»: the pictures darker by this many %, so light text reads on any photo. */

@@ -5,7 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261214ze";
+import { openLookStudio } from "./lookstudio.js?v=20261215c";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -1246,10 +1246,15 @@ function openStudio(lift = null) {
   const bg = S.pin ? lookBg(S.pin) : null;
   const photos = own.length ? own : bg ? [bg.thumb || bg.url] : [];
   const a = S.ayahs?.[0];
+  // Второй кадр для шага «Переход», когда свой кадр один: фото следующих по ленте видов (Mi 2026-12-15).
+  const ids = (S.cfg.pins || []).map((p) => p.id), at = Math.max(0, ids.indexOf(S.pin));
+  const more = ids.map((_, i) => lookBg(ids[(at + 1 + i) % ids.length])).map((b) => b?.thumb || b?.url).filter(Boolean);
   openLookStudio({
     value: { look: S.bgLook, gradeAmt: Number($("gradeAmt").value), vignette: Number($("vignette").value), grain: $("grain").checked, motion: $("motion").value || "auto", transition: $("transition").value || "fade" },
     photos, ayah: a ? { ar: a.ar, tr: $("trOn").checked ? a.tr : "" } : null,
-    motions: S.cfg.motions || [], transitions: S.cfg.transitions || [], lift,
+    motions: S.cfg.motions || [], transitions: S.cfg.transitions || [], lift, more,
+    // Кадр стока, который не отдаёт пиксели странице напрямую, приходит через наш адрес: иначе цвет не посчитать.
+    fetchPic: (u) => fetch(`/api/quran/pic?u=${encodeURIComponent(u)}`, { headers: { "X-Telegram-Init-Data": initData } }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("pic")))),
     onSave: (v) => {
       setFrame(v);
       // Настройка остаётся за этой карточкой: при следующем выборе карточки вид кадра вернётся (Mi 2026-12-14).
