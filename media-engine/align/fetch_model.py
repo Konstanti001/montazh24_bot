@@ -5,7 +5,7 @@ import sys
 from huggingface_hub import snapshot_download
 
 REPO = "jonatasgrosman/wav2vec2-large-xlsr-53-arabic"
-REVISION = "main"
+REVISION = "af46c2d8531b8dcbb5e23b952f739b372c2e5d2d"  # проверено Align check 2026-12-15
 
 path = snapshot_download(REPO, revision=REVISION, local_dir=sys.argv[1],
                          allow_patterns=["config.json", "vocab.json", "preprocessor_config.json", "special_tokens_map.json",

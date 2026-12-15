@@ -59,4 +59,8 @@ export interface Env {
 }
 
 /** The queue carries render jobs and, since 2026-12-15, uploads to YouTube / Pinterest. */
-export type RenderMessage = { jobId: string; publishId?: undefined } | { publishId: string; jobId?: undefined };
+export type RenderMessage =
+  | { jobId: string; publishId?: undefined; align?: undefined }
+  | { publishId: string; jobId?: undefined; align?: undefined }
+  /** «Свои чтецы»: hand one surah to the container to be cut into ayahs (it is already marked «aligning»). */
+  | { align: { rid: string; surah: number }; jobId?: undefined; publishId?: undefined };

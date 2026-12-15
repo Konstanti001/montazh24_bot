@@ -127,7 +127,7 @@ export async function partLinks(env: Env, key: string, uploadId: string, parts: 
  * Starts the next surah waiting in line, when none is being aligned. A surah whose container went quiet (a deploy
  * stopped it) goes back in line, up to three tries. Safe to call often: a second call while one runs does nothing.
  */
-export async function kickAlign(env: Env, now = Date.now(), dispatch: (env: Env, row: OwnSurahRow) => Promise<void> = dispatchAlign): Promise<void> {
+export async function kickAlign(env: Env, now = Date.now(), dispatch: (env: Env, row: OwnSurahRow) => Promise<void> = enqueueAlign): Promise<void> {
   const db = env.DB;
   const busy = await db.prepare(`SELECT reciter_id, surah, updated_at, attempts FROM own_reciter_surahs WHERE status = 'aligning' LIMIT 1`).first<OwnSurahRow>();
   if (busy) {
@@ -150,6 +150,28 @@ export async function kickAlign(env: Env, now = Date.now(), dispatch: (env: Env,
     console.error("align dispatch failed", next.reciter_id, next.surah, e);
     await db.prepare(`UPDATE own_reciter_surahs SET status = 'error', error = ?, updated_at = ? WHERE reciter_id = ? AND surah = ?`)
       .bind(`Не запустилось: ${String((e as Error).message ?? e).slice(0, 300)}`, Date.now(), next.reciter_id, next.surah).run();
+  }
+}
+
+/**
+ * The container is started from the queue, not from here: the first start of the big image can take longer than a
+ * page request may wait. A message that never arrives leaves the surah quiet, and it goes back in line after 20 minutes.
+ */
+async function enqueueAlign(env: Env, row: OwnSurahRow): Promise<void> {
+  await env.RENDER_QUEUE.send({ align: { rid: row.reciter_id, surah: row.surah } });
+}
+
+/** Queue consumer: the surah taken off the line goes to the container. A failure shows on the admin page. */
+export async function runAlignMessage(env: Env, m: { rid: string; surah: number }): Promise<void> {
+  const row = await env.DB.prepare(`SELECT * FROM own_reciter_surahs WHERE reciter_id = ? AND surah = ?`).bind(m.rid, m.surah).first<OwnSurahRow>();
+  if (!row || row.status !== "aligning") return;
+  try {
+    await dispatchAlign(env, row);
+  } catch (e) {
+    console.error("align dispatch failed", m.rid, m.surah, e);
+    await env.DB.prepare(`UPDATE own_reciter_surahs SET status = 'error', error = ?, updated_at = ? WHERE reciter_id = ? AND surah = ? AND status = 'aligning'`)
+      .bind(`Не запустилось: ${String((e as Error).message ?? e).slice(0, 300)}`, Date.now(), m.rid, m.surah).run();
+    await kickAlign(env);
   }
 }
 

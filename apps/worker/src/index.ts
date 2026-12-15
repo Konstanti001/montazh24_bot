@@ -5,7 +5,7 @@ import { api } from "./api/routes.ts";
 import { handleUpdate } from "./bot/handlers.ts";
 import { safeEqual } from "./lib/crypto.ts";
 import { deleteOldSources, getJob } from "./lib/db.ts";
-import { handleAlignCallback, kickAlign, type AlignCallback } from "./lib/own-reciters.ts";
+import { handleAlignCallback, kickAlign, runAlignMessage, type AlignCallback } from "./lib/own-reciters.ts";
 import { finishOAuth, oauthPage, platformFromCode, runPublication } from "./lib/publish.ts";
 import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest, handleMotionRequest } from "./lib/jobs.ts";
 
@@ -79,6 +79,11 @@ export default {
 
   async queue(batch: MessageBatch<RenderMessage>, env: Env) {
     for (const msg of batch.messages) {
+      if (msg.body.align) {
+        await runAlignMessage(env, msg.body.align).catch((e) => console.error("align crashed", e));
+        msg.ack();
+        continue;
+      }
       if (msg.body.publishId !== undefined) {
         // An upload is tried once: a retry could post the same video twice. The outcome goes to the chat.
         await runPublication(env, msg.body.publishId).catch((e) => console.error("publish crashed", e));
