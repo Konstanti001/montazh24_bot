@@ -122,8 +122,10 @@ async function recitation(dir: string, q: QuranPart, cached: (string | null)[] =
   // The first ayah finds the bitrate this reciter has, the rest go in parallel.
   const raw = ayahs.map((_, i) => join(dir, `ayah-${i}.mp3`));
   // Word highlight: the ayahs whose words have times read from the Quran.Foundation file (the times fit only it).
+  // «После предложения» тоже берёт файл и время слов Quran.Foundation: чтение режется точно между словами (Mi 2026-12-15).
+  const cutByWords = q.read === "both" && q.trWhen === "part";
   const words = ayahs.map((a, i) => {
-    const w = q.hl || q.learn ? qf[i] : null;
+    const w = q.hl || q.learn || cutByWords ? qf[i] : null;
     return w ? qfWordTimes(w.segs, arabicWords(a.ar).length) : null;
   });
   const fromQf = await Promise.all(ayahs.map((_, i) => (words[i] ? fetchQfAyah(qf[i]!.audio, raw[i]!) : Promise.resolve(false))));
