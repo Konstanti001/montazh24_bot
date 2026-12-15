@@ -71,6 +71,8 @@ export interface RenderCallback {
   words?: Word[];
   /** The render was cut off from outside (a deploy restarts the container), not broken by the job itself. */
   interrupted?: boolean;
+  /** With «done» or «error»: how long each stage took, [name, ms], for the admin page «Сборки». */
+  steps?: [string, number][];
 }
 
 /**

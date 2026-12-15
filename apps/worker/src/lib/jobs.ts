@@ -15,6 +15,7 @@ import { musicKeyFor } from "./music.ts";
 import { keys, presign } from "./r2.ts";
 import { escapeHtml, Telegram, TG_UPLOAD_LIMIT, type InlineKeyboard } from "./telegram.ts";
 import { dispatchTextJob } from "./textreel-dispatch.ts";
+import { appendSteps, cleanSteps, markAccepted } from "./job-steps.ts";
 
 export class QuotaError extends Error {}
 
@@ -102,10 +103,11 @@ export function jobTimeline(json: string | null): MotionTimeline | null {
 export async function dispatchJob(env: Env, jobId: string): Promise<void> {
   const job = await getJob(env, jobId);
   if (!job || job.status !== "queued") return; // already handled
+  const startedAt = Date.now();
   const project = await getProject(env, job.project_id);
   if (!project) return failJob(env, job, "Исходное видео не найдено");
   // «Текст в Reels» jobs go their own way; nothing below changes for filmed videos.
-  if (job.text_spec) return dispatchTextJob(env, job, project);
+  if (job.text_spec) return dispatchTextJob(env, job, project, startedAt);
   const brandbook = parseBrandbook(JSON.parse(job.brandbook));
 
   let words: Word[] | undefined;
@@ -159,6 +161,7 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
   };
 
   const container = getContainer(env.MEDIA_ENGINE, job.id);
+  const sentAt = Date.now();
   const res = await container.fetch(
     new Request("http://media-engine/render", {
       method: "POST",
@@ -167,6 +170,7 @@ export async function dispatchJob(env: Env, jobId: string): Promise<void> {
     }),
   );
   if (res.status !== 202) throw new Error(`container refused job: ${res.status} ${await res.text()}`);
+  await markAccepted(env, job.id, startedAt, sentAt).catch((e) => console.error("start times not saved", job.id, e));
   await setStatus(env, job, "starting");
 }
 
@@ -279,6 +283,7 @@ export async function handleCallback(env: Env, jobId: string, token: string, bod
     await env.DB.prepare(`UPDATE projects SET transcript_key = ? WHERE id = ?`).bind(key, job.project_id).run();
   }
 
+  if (body.status === "done" || body.status === "error") await appendSteps(env, job.id, cleanSteps(body.steps)).catch((e) => console.error("steps not saved", job.id, e));
   if (body.status === "done") {
     // An MP3 from «Текст в Reels» already has its own output key.
     const outKey = job.output_key ?? keys.output(job.user_id, job.id);

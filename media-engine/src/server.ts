@@ -10,6 +10,7 @@ import { sttFromEnv } from "./stt.ts";
 import { synthesizeLines } from "./tts.ts";
 import { processTextJob } from "./textreel.ts";
 import { wasInterrupted } from "./ffmpeg.ts";
+import { Steps } from "./steps.ts";
 import { parseTextReelSpec, type TextReelRequest } from "@montazher/shared";
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -96,15 +97,18 @@ function validateTextRequest(r: TextReelRequest): TextReelRequest {
  * One render. `localSource`: the source is already here (made by «Текст в Reels»), so nothing is downloaded,
  * and with `saveWords` the given words are sent back to be kept as the transcript.
  */
-async function processJob(job: RenderRequest, opts: { localSource?: string; saveWords?: boolean } = {}): Promise<void> {
+async function processJob(job: RenderRequest, opts: { localSource?: string; saveWords?: boolean; steps?: Steps } = {}): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "job-"));
-  const cb = (c: Omit<RenderCallback, "jobId">) => callback(job, { jobId: job.jobId, ...c });
+  // «Текст в Reels» and «Коран» hand over their own stopwatch, so one build has one list of stages.
+  const steps = opts.steps ?? new Steps();
+  const cb = (c: Omit<RenderCallback, "jobId">) => callback(job, { jobId: job.jobId, ...c, ...(c.status === "done" || c.status === "error" ? { steps: steps.list } : {}) });
   try {
     let src = join(dir, "source");
     if (opts.localSource) src = opts.localSource;
     else {
       await cb({ status: "starting" });
       await download(job.sourceUrl, src, MAX_SOURCE_BYTES);
+      steps.mark("Скачать видео");
     }
 
     // First render of a project: keep a smaller working copy instead of the big upload, for re-renders.
@@ -123,6 +127,7 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
             return b.length;
           })().catch((e) => { console.error(`working copy not kept for ${job.jobId}:`, e); return undefined; });
         } else keepCopy = Promise.resolve(srcBytes);
+        steps.mark("Рабочая копия видео");
       } catch (e) {
         console.error(`working copy skipped for ${job.jobId}:`, e); // the render still uses the original
       }
@@ -136,6 +141,7 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
       await extractSpeechAudio(src, audio);
       words = await sttFromEnv().transcribe(audio, job.language);
       freshWords = words;
+      steps.mark("Распознать речь");
     }
 
     await cb({ status: "rendering" });
@@ -199,7 +205,9 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
       }
     }
     // Motion graphics (trial): planned by the Worker, drawn here. Any failure leaves the video without graphics.
+    steps.mark("Музыка, логотип, фон, эмодзи, перевод, вставки");
     const keep = await computeKeep(src, job.brandbook, words);
+    steps.mark("Найти паузы");
     let motion: MotionClip[] | undefined;
     if (job.brandbook.motion.enabled && words.length) {
       try {
@@ -214,17 +222,22 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
       }
     }
     const out = join(dir, "out.mp4");
+    if (motion) steps.mark("Моушн-графика");
     const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, maskPath, emoji, broll, translation, fitText: job.fitText, labels: job.labels, dubPaths, keep, motion, fontsDir: FONTS_DIR, outputPath: out });
 
+    steps.mark("Финальный монтаж (субтитры, звук)");
     await cb({ status: "uploading" });
     const bytes = (await stat(out)).size;
     const up = await fetch(job.outputUploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4", "Content-Length": String(bytes) }, body: await readFile(out) });
     if (!up.ok) throw new Error(`upload failed ${up.status}`);
+    await keepCopy;
+    steps.mark("Отправить ролик");
 
     const sourceCompactBytes = await keepCopy;
     await cb({ status: "done", durationSec: r.durationSec, sourceDurationSec: r.sourceDurationSec, outputBytes: bytes, words: freshWords, sourceCompactBytes });
   } catch (e) {
     console.error(job.jobId, e);
+    steps.mark("Оборвалось здесь");
     await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 1000), interrupted: wasInterrupted(e) || undefined });
   } finally {
     await rm(dir, { recursive: true, force: true });

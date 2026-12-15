@@ -74,6 +74,61 @@ admin.get("/stats", async (c) => {
   });
 });
 
+/**
+ * «Сборки» (Mi 2026-12-15): the latest builds with how long each part took: waiting in the queue, the server's
+ * preparation, the container start-up and every stage inside the container. Medians per branch on top.
+ */
+admin.get("/builds", async (c) => {
+  const { days, since } = periodStart(c.req.query("days"));
+  const rows = await c.env.DB.prepare(
+    `SELECT j.id, j.user_id, j.status, j.paid_with, j.duration_sec, j.error, j.created_at, j.updated_at, j.started_at, j.restarts, j.steps,
+            json_extract(j.text_spec, '$.quran') IS NOT NULL AS quran, json_extract(j.text_spec, '$.output') AS output, j.text_spec IS NOT NULL AS text,
+            u.first_name, u.username
+     FROM jobs j LEFT JOIN users u ON u.id = j.user_id WHERE j.created_at >= ? ORDER BY j.created_at DESC LIMIT 100`,
+  ).bind(since).all<BuildDbRow>();
+  const builds = rows.results.map(buildRow);
+  return c.json({ days, builds, medians: buildMedians(builds) });
+});
+
+export interface BuildDbRow {
+  id: string; user_id: number; status: string; paid_with: string; duration_sec: number | null; error: string | null;
+  created_at: number; updated_at: number; started_at: number | null; restarts: number | null; steps: string | null;
+  quran: number; output: string | null; text: number; first_name: string | null; username: string | null;
+}
+
+export function buildKind(r: Pick<BuildDbRow, "quran" | "output" | "text">): string {
+  if (r.quran) return "Коран";
+  if (r.text) return r.output === "mp3" ? "MP3" : "Текст в Reels";
+  return "Видео";
+}
+
+/** One build for the page: seconds, not milliseconds; the total counts only when it ended. */
+export function buildRow(r: BuildDbRow) {
+  let steps: [string, number][] = [];
+  try { steps = r.steps ? (JSON.parse(r.steps) as [string, number][]) : []; } catch { steps = []; }
+  const ended = r.status === "done" || r.status === "error";
+  return {
+    id: r.id, userId: r.user_id, user: r.first_name || (r.username ? "@" + r.username : "ID " + r.user_id),
+    kind: buildKind(r), status: r.status, edit: r.paid_with === "edit", at: r.created_at, restarts: r.restarts ?? 0,
+    error: r.error ? r.error.slice(0, 200) : null, videoSec: r.duration_sec,
+    totalSec: ended ? round1((r.updated_at - r.created_at) / 1000) : null,
+    queueSec: r.started_at ? round1((r.started_at - r.created_at) / 1000) : null,
+    steps: steps.map(([name, ms]) => ({ name, sec: round1(ms / 1000) })),
+  };
+}
+
+export function buildMedians(builds: ReturnType<typeof buildRow>[]): { kind: string; count: number; totalSec: number }[] {
+  const by = new Map<string, number[]>();
+  for (const b of builds) if (b.status === "done" && b.totalSec !== null) by.set(b.kind, [...(by.get(b.kind) ?? []), b.totalSec]);
+  return [...by].map(([kind, t]) => {
+    const s = [...t].sort((a, b) => a - b);
+    const m = s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2;
+    return { kind, count: s.length, totalSec: round1(m) };
+  });
+}
+
+const round1 = (x: number) => Math.round(x * 10) / 10;
+
 /** Where on the path a non-render failure happened. */
 const FAIL_STAGE: Record<string, string> = { upload_too_big: "Загрузка", no_quota: "Лимит роликов", edit_failed: "Правка словами", blocked: "Доступ" };
 

@@ -66,7 +66,7 @@ a { color: var(--accent); }
 .timeline .head .bad { color: var(--bad); }
 .timeline .note { font-size: 12px; color: var(--hint); word-break: break-word; }
 .timeline a, .list.plain a { font-size: 13px; margin-right: 12px; }
-.nav { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(3, 1fr); background: #15181d; border-top: 1px solid var(--line); padding: 6px 0 calc(10px + env(safe-area-inset-bottom)); }
+.nav { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr); background: #15181d; border-top: 1px solid var(--line); padding: 6px 0 calc(10px + env(safe-area-inset-bottom)); }
 .nav button { background: none; border: 0; color: var(--hint); min-height: 44px; font-size: 13px; }
 .nav button.on { color: var(--accent); font-weight: 600; }
 .give { background: var(--card); border-radius: 14px; padding: 12px; margin-top: 8px; }
@@ -107,3 +107,20 @@ input, select, textarea { font-size: 16px !important; }
 .sw:checked { background: #34c759; }
 .sw:checked::after { left: 22px; }
 .sw:disabled { opacity: .55; cursor: default; }
+
+/* «Сборки»: одна карточка на сборку, полоса из шагов, под ней шаги по порядку. */
+.builds { list-style: none; margin: 0; padding: 0; }
+#bmed .v { font-size: 17px; white-space: nowrap; }
+.build { background: var(--card); border-radius: 14px; padding: 12px; margin-top: 8px; }
+.build .row { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.build .sum { font-weight: 700; font-variant-numeric: tabular-nums; }
+.build .sum.bad { color: var(--bad); }
+.build .bar { display: flex; gap: 1px; }
+.build .bar > i { border-radius: 0; flex: none; }
+.build details { margin-top: 8px; }
+.build summary { font-size: 13px; color: var(--hint); cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.build ol { margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.build ol > li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.build ol > li b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.build ol > li.sep { color: var(--bad); }
+.build .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 1px; }
