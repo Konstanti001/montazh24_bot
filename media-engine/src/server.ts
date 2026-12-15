@@ -11,6 +11,7 @@ import { synthesizeLines } from "./tts.ts";
 import { processTextJob } from "./textreel.ts";
 import { wasInterrupted } from "./ffmpeg.ts";
 import { Steps } from "./steps.ts";
+import { processAlign, validateAlignJob, type AlignJob } from "./align.ts";
 import { parseTextReelSpec, type TextReelRequest } from "@montazher/shared";
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -57,6 +58,15 @@ const server = createServer(async (req, res) => {
       jobStarted();
       json(res, 202, { accepted: true, jobId: job.jobId });
       processTextJob(job, processJob).finally(jobFinished);
+      return;
+    }
+    if (req.method === "POST" && req.url === "/align") {
+      // «Свои чтецы»: one surah file cut into ayahs by its text (Mi 2026-12-15).
+      if (SECRET && req.headers.authorization !== `Bearer ${SECRET}`) return json(res, 401, { error: "unauthorized" });
+      const job = validateAlignJob(JSON.parse(await readBody(req, 4_000_000)) as AlignJob);
+      jobStarted();
+      json(res, 202, { accepted: true, jobId: job.jobId });
+      processAlign(job).finally(jobFinished);
       return;
     }
     json(res, 404, { error: "not found" });

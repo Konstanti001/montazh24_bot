@@ -147,8 +147,21 @@ def confidence(logp, states, toks, t0, t1):
     return float(np.mean(gaps)) if gaps else -99.0
 
 
+# Marks the model may write between letters (it learnt from text with harakat): they count as a pause between letters,
+# never as a letter of their own, so a model that writes them and one that doesn't are aligned the same way.
+BLANK_LIKE = "ًٌٍَُِّْـ-"
+
+
+def with_soft_blank(logp, vocab, blank):
+    """logp with one more column: the best of the blank and the marks. Its index is the new blank."""
+    ids = [blank] + [vocab[c] for c in BLANK_LIKE if c in vocab]
+    soft = logp[:, ids].max(axis=1, keepdims=True)
+    return np.concatenate([logp, soft], axis=1), logp.shape[1]
+
+
 def align(logp, basmala, ayahs, vocab, blank, delim, star_pen=1.5, lookahead=4, progress=None):
     """Ayah by ayah through the whole recitation. Frames in, frame spans out."""
+    logp, blank = with_soft_blank(logp, vocab, blank)
     T = logp.shape[0]
     lens = [len(build([a], vocab, delim)[0]) for a in ayahs]
     total = sum(lens) + (len(build([basmala], vocab, delim)[0]) if basmala else 0)
@@ -252,7 +265,7 @@ def cut_points(wave, ayahs, bas, duration):
             ayahs[i + 1]["from"] = c
 
 
-def emissions(wave, model_dir, progress=None, chunk_s=20, ctx_s=2):
+def emissions(wave, model_dir, progress=None, chunk_s=30, ctx_s=1):
     """Log-probabilities of the model letters for every 20 ms of the recording, in chunks with context."""
     import torch
     from transformers import Wav2Vec2ForCTC

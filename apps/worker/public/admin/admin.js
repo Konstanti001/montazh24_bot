@@ -91,7 +91,11 @@ function userName(u) { return u.firstName || (u.username ? "@" + u.username : "I
 const APP_URL = "/app/";
 function exitAdmin() { tg?.BackButton?.hide?.(); location.replace(APP_URL); } // без следа в истории: на главной будет «Закрыть»
 /** Системная кнопка «Назад» Telegram: из карточки человека к списку, иначе в приложение. */
-function onTgBack() { if (state.tab === "user") show("users"); else exitAdmin(); }
+function onTgBack() {
+  if (state.tab === "user") show("users");
+  else if (state.tab === "reciters" && window.recitersBack?.()) return;
+  else exitAdmin();
+}
 
 // ---------- tabs ----------
 function show(tab) {
@@ -104,6 +108,7 @@ function show(tab) {
   if (tab === "stats" || tab === "errors") loadStats();
   if (tab === "users") loadUsers();
   if (tab === "builds") loadBuilds();
+  if (tab === "reciters") window.loadReciters?.();
 }
 
 // ---------- stats ----------
@@ -352,6 +357,7 @@ async function init() {
   $("giveOk").onclick = giveRenders;
   $("block").onclick = toggleBlock;
   $("qxOn").onchange = toggleQuranExtras;
+  window.initReciters?.();
   $("q").oninput = () => { clearTimeout(state.timer); state.timer = setTimeout(() => { state.q = $("q").value.trim(); loadUsers(); }, 300); };
   for (const c of document.querySelectorAll("#filters .chip")) {
     c.onclick = () => {

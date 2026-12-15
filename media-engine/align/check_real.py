@@ -52,7 +52,7 @@ def main():
             one(pair, model_dir, vocab, blank)
         except Exception as e:  # noqa: BLE001
             import traceback
-            print(f"::error title=pair {pair}::{traceback.format_exc()[-1500:]}", flush=True)
+            print(f"::error title=pair {pair}::{traceback.format_exc()[-1500:].replace(chr(10), ' | ')}", flush=True)
 
 
 def one(pair, model_dir, vocab, blank):
