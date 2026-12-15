@@ -191,3 +191,10 @@ test("«после предложения» режет чтение по вре�
   assert.match(disp, /const cutByWords = q\.read === "both" && q\.trWhen === "part";\s*if \(q\.hl \|\| q\.learn \|\| cutByWords\) ayahWords =/);
   assert.match(eng, /const w = q\.hl \|\| q\.learn \|\| cutByWords \? qf\[i\] : null;/);
 });
+
+test("над кнопкой блок «Данные ролика», во время сборки часики (Mi 2026-12-15)", () => {
+  assert.match(html, /<div id="summary" class="qdata"/);
+  for (const k of ["Чтение Корана", "Чтение перевода", "Общая длина", "Длина видео", "Как менять кадры", "Собрано за"]) assert.ok(js.includes(k), k);
+  assert.match(js, /S\.clockTimer = setInterval\(\(\) => buildClock\(S\.buildText\), 1000\)/);
+  assert.doesNotMatch(js, /🎬 Собираю ролик…/, "статус без многоточия и эмодзи: рядом идут часики");
+});

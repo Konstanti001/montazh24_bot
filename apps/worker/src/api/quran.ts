@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
-  EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, previewTimeline, bareArabic,
+  EVERYAYAH_FOLDERS, parseQuranPrefs, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
@@ -257,7 +257,7 @@ const TIMELINE_MEASURED = 30;
  * (only their first bytes are read); the narrator's from the length of the text.
  */
 quran.post("/timeline", async (c) => {
-  type Body = { ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; show?: unknown; read?: unknown; trWhen?: unknown; subtitles?: { trOn?: boolean; trText?: boolean; num?: boolean; hl?: boolean; learn?: boolean }; narrator?: { speed?: unknown; pauseSec?: unknown } };
+  type Body = { ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; show?: unknown; read?: unknown; trWhen?: unknown; trVoice?: unknown; subtitles?: { trOn?: boolean; trText?: boolean; num?: boolean; hl?: boolean; learn?: boolean }; narrator?: { speed?: unknown; pauseSec?: unknown } };
   const b = await c.req.json<Body>().catch((): Body => ({}));
   const ch = readChoice(b);
   const reciter = (typeof b.reciter === "string" && b.reciter in QURAN_RECITERS ? b.reciter : "ar.alafasy") as QuranReciter;
@@ -291,11 +291,21 @@ quran.post("/timeline", async (c) => {
   const recDurs = ayahs.map((a, i) => measured[i] ?? letters(a) * pace);
   const speed = Math.min(2, Math.max(0.5, Number(b.narrator?.speed) || 1));
   const pauseSec = Math.min(2, Math.max(0, Number(b.narrator?.pauseSec ?? 0.35) || 0));
+  // «Запись» Кулиева: its own pace, measured from the files' first bytes; a piece of an ayah gets its share by letters.
+  const recorded = read !== "ar" && (b.trVoice === "kuliev" || b.trVoice === "kuliev1") && ch.translation === "ru.kuliev" ? b.trVoice : null;
+  let trPace = 1;
+  if (recorded) {
+    const lens = await Promise.all(ayahs.slice(0, TIMELINE_MEASURED).map((a) => (a.n > 0 && a.tr.trim() ? mp3UrlSeconds(kulievAudioUrl(a.n, recorded)).catch(() => null) : Promise.resolve(null))));
+    let real = 0, est = 0;
+    lens.forEach((d, i) => { if (d) { real += d; est += estimateSeconds(ayahs[i]!.tr.trim(), 1, 0.35); } });
+    if (real && est) trPace = Math.min(3, Math.max(0.33, real / est));
+  }
+  const narrate = (text: string) => (recorded ? estimateSeconds(text, 1, 0.35) * trPace : estimateSeconds(text, speed, pauseSec));
   const show = b.show === "parts" || b.show === "lines" ? b.show : "ayah";
   const t = previewTimeline(ayahs, recDurs, {
     read, trWhen: b.trWhen === "end" || b.trWhen === "part" ? b.trWhen : "ayah", show,
     subs: ch.translation !== "none" && b.subtitles?.trOn !== false, trText: b.subtitles?.trText !== false, num: b.subtitles?.num === true,
-    trSec: (text) => estimateSeconds(text, speed, pauseSec), wordTimes, hl, learn,
+    trSec: narrate, wordTimes, hl, learn,
   });
   // The reciter's voice for the editor's play button: each ayah's file and where it starts on the timeline
   // (after each sentence the reading is cut into pieces: no voice there yet).
@@ -307,8 +317,14 @@ quran.post("/timeline", async (c) => {
     const key = await recitationKey(c.env, reciter, a.n).catch(() => null);
     return key ? { url: await presign(c.env, key, "GET", 3600), at, from: 0 } : null;
   }))).filter(Boolean);
-  return c.json({ ...t, audio, measured: measured.filter(Boolean).length, ayahs: ayahs.length, labels: ayahs.map((a, i) => ({ key: a.key, start: t.spans[i]?.start ?? 0 })) });
+  // The reel's data block under the steps (Mi 2026-12-15): how long the reciter reads and how long the translation is read.
+  const recSec = read === "tr" ? 0 : round1(recDurs.reduce((x, y) => x + y, 0));
+  const trSec = read === "ar" ? 0 : round1(ayahs.reduce((x, a) => x + (a.tr.trim() ? narrate(a.tr.trim()) : 0), 0));
+  return c.json({ ...t, recSec, trSec, audio, measured: measured.filter(Boolean).length, ayahs: ayahs.length, labels: ayahs.map((a, i) => ({ key: a.key, start: t.spans[i]?.start ?? 0 })) });
 });
+
+/** Length of an MP3 on a CDN from its first bytes and its size (Quran.Foundation's ayah files, Кулиев's recordings). */
+const mp3UrlSeconds = (url: string) => qfFileSeconds(url);
 
 /** Length of a Quran.Foundation ayah file from its first bytes and its size (not kept: its times live in the shared base). */
 async function qfFileSeconds(url: string): Promise<number | null> {
@@ -816,3 +832,5 @@ export function quranBrandbook(b: Brandbook, translation: QuranTranslation, ayah
     audio: { music: { trackId: "none" }, cleanVoice: false },
   });
 }
+
+const round1 = (x: number) => Math.round(x * 10) / 10;
