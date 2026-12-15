@@ -43,4 +43,4 @@ jobs:
           ALIGN_MODEL: /tmp/align-model
           ALIGN_STAR_PEN: ${{ inputs.star_pen || '1.5' }}
           ALIGN_QUANT: ${{ inputs.quant || '0' }}
-        run: python media-engine/align/check_real.py ${{ inputs.pairs || '7:1 7:67' }}
+        run: python media-engine/align/check_real.py ${{ inputs.pairs || '7:67 3:36 1:93 7:18' }}
