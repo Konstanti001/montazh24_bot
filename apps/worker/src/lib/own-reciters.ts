@@ -244,8 +244,12 @@ export async function handleAlignCallback(env: Env, jobId: string, token: string
     ).bind(Number(body.duration) || null, Number(body.ayahs) || null, JSON.stringify(low), now, rid, surah).run();
     wait(kickAlign(env));
   } else if (body.status === "error") {
-    await db.prepare(`UPDATE own_reciter_surahs SET status = 'error', error = ?, updated_at = ? WHERE reciter_id = ? AND surah = ? AND status = 'aligning'`)
-      .bind(String(body.error ?? "ошибка").slice(0, 500), now, rid, surah).run();
+    // A run cut short (the container was restarted by a release) goes back in line; the same error three times stays.
+    const err = String(body.error ?? "ошибка").slice(0, 500);
+    await db.prepare(
+      `UPDATE own_reciter_surahs SET status = CASE WHEN attempts < ? THEN 'waiting' ELSE 'error' END, progress = 0, error = ?, updated_at = ?
+       WHERE reciter_id = ? AND surah = ? AND status = 'aligning'`,
+    ).bind(MAX_ATTEMPTS, err, now, rid, surah).run();
     wait(kickAlign(env));
   }
   return new Response("ok");
