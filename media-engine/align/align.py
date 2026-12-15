@@ -30,9 +30,18 @@ _MARKS = set(range(0x0610, 0x061B)) | set(range(0x064B, 0x0660)) | {0x0670} | se
 _FOLD = {"ٱ": "ا", "أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ؤ": "ء", "ئ": "ء", "ۥ": "", "ۦ": ""}
 
 
+# Disjoint letters at the start of 29 surahs are read by their names (يس = «я син»): align the names, not the spelling.
+MUQATTAAT = {
+    "الم": "الف لام ميم", "المص": "الف لام ميم صاد", "الر": "الف لام را", "المر": "الف لام ميم را",
+    "كهيعص": "كاف ها يا عين صاد", "طه": "طا ها", "طسم": "طا سين ميم", "طس": "طا سين", "يس": "يا سين",
+    "ص": "صاد", "حم": "حا ميم", "عسق": "عين سين قاف", "ق": "قاف", "ن": "نون",
+}
+
+
 def letters(word, vocab):
     """The word as model letters: marks dropped, letters the model has kept, others folded to a near letter."""
     out = []
+    word = MUQATTAAT.get("".join(ch for ch in word if ord(ch) not in _MARKS and not ch.isspace()), word)
     for ch in word:
         if ord(ch) in _MARKS or ch.isspace():
             continue

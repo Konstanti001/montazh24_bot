@@ -43,4 +43,4 @@ jobs:
           ALIGN_MODEL: /tmp/align-model
           ALIGN_GAP_PEN: ${{ inputs.gap_pen || '0.05' }}
           ALIGN_QUANT: ${{ inputs.quant || '0' }}
-        run: python media-engine/align/check_real.py ${{ inputs.pairs || '7:67 3:36 1:93 7:18' }}
+        run: python media-engine/align/check_real.py ${{ inputs.pairs || '3:36 7:19 7:67 1:93' }}

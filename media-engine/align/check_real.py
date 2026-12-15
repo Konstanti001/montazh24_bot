@@ -87,8 +87,9 @@ def one(pair, model_dir, vocab, blank):
         t2 = time.time()
         es = np.array([abs(r["start"] * A.FRAME - t[0]) for r, t in zip(res, truth)])
         ee = np.array([abs(r["end"] * A.FRAME - t[1]) for r, t in zip(res, truth)])
-        # A cut is good when the whole ayah (by the truth) lies inside our file, give or take 0.15 s.
-        inside = sum(1 for r, t in zip(res, truth) if r["from"] <= t[0] + 0.15 and r["to"] >= t[1] - 0.15)
+        # QDC times run end to end (an ayah's time includes the pause after it, and a mujawwad pause before it), so a
+        # cut is good when it starts no later than the truth and ends within 0.5 s of the truth's end.
+        inside = sum(1 for r, t in zip(res, truth) if r["from"] <= t[0] + 0.15 and r["to"] >= t[1] - 0.5)
         bad = [i + 1 for i, (a, b) in enumerate(zip(es, ee)) if a > 0.7 or b > 1.5]
         confs = [r["conf"] for r in res]
         msg = (f"reciter {rid} surah {sura}: {len(res)} ayahs, audio {dur/60:.1f} min, model {t1-t0:.0f}s "
