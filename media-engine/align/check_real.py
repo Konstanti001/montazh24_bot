@@ -91,11 +91,12 @@ def one(pair, model_dir, vocab, blank):
         # cut is good when it starts no later than the truth and ends within 0.5 s of the truth's end.
         inside = sum(1 for r, t in zip(res, truth) if r["from"] <= t[0] + 0.15 and r["to"] >= t[1] - 0.5)
         bad = [i + 1 for i, (a, b) in enumerate(zip(es, ee)) if a > 0.7 or b > 1.5]
+        rep = [f"{i + 1}:" + "+".join(f"{x:.1f}-{y:.1f}" for x, y in r["segments"]) for i, r in enumerate(res) if len(r["segments"]) > 1]
         confs = [r["conf"] for r in res]
         msg = (f"reciter {rid} surah {sura}: {len(res)} ayahs, audio {dur/60:.1f} min, model {t1-t0:.0f}s "
                f"(x{dur/max(1e-6, t1-t0):.1f} realtime), align {t2-t1:.1f}s | start err median {np.median(es):.2f} max {es.max():.2f} | "
                f"end err median {np.median(ee):.2f} max {ee.max():.2f} | cut holds ayah {inside}/{len(res)} | "
-               f"bad {bad[:15]} | conf min {min(confs):.2f} median {np.median(confs):.2f} | basmala {bas is not None}")
+               f"bad {bad[:15]} | read again {len(rep)}: {' '.join(rep[:12])} | conf min {min(confs):.2f} median {np.median(confs):.2f} | basmala {bas is not None}")
         print(f"::notice title=align {rid}:{sura}::{msg}", flush=True)
         detail = " ".join(f"{i+1}:{r['start']*A.FRAME:.1f}/{t[0]:.1f}-{r['end']*A.FRAME:.1f}/{t[1]:.1f}[{r['from']:.1f}-{r['to']:.1f}]c{r['conf']:.1f}"
                           for i, (r, t) in enumerate(zip(res, truth)) if i < 12 or i + 1 in bad)

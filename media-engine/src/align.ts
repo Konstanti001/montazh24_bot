@@ -25,7 +25,25 @@ export interface AlignJob {
   callbackToken: string;
 }
 
-export interface AlignedAyah { start: number; end: number; from: number; to: number; conf: number; words: [number, number][] }
+/** `segments`: the parts of [from, to] the file keeps, when the reciter read something again (the first reading is cut out). */
+export interface AlignedAyah { start: number; end: number; from: number; to: number; conf: number; words: [number, number][]; segments?: [number, number][] }
+
+/** The ayah's parts in the source file (one part from `from` to `to` when nothing was read again). */
+export function keptParts(a: AlignedAyah): [number, number][] {
+  const s = (a.segments ?? []).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y) && y > x);
+  return s.length ? s : [[a.from, a.to]];
+}
+
+/** A time in the source file → the same moment in the ayah's file (parts glued one after another). */
+export function fileTime(parts: [number, number][], t: number): number {
+  let acc = 0;
+  for (const [x, y] of parts) {
+    if (t < x) return acc;
+    if (t <= y) return acc + (t - x);
+    acc += y - x;
+  }
+  return acc;
+}
 export interface AlignResult { duration: number; basmala: [number, number] | null; ayahs: AlignedAyah[] }
 
 const MAX_SOURCE = 1024 * 1024 * 1024;
@@ -47,11 +65,26 @@ export function validateAlignJob(r: AlignJob): AlignJob {
 /** Word times of one ayah file in Quran.Foundation's shape: [word number from 1, start ms, end ms] from the file's start. */
 export function wordSegments(a: AlignedAyah): number[][] {
   // A word ends where the next begins (the held vowel belongs to it); the last one runs to the end of its sound.
+  const parts = keptParts(a);
   return a.words.map(([s], i) => {
     const e = i + 1 < a.words.length ? a.words[i + 1]![0] : Math.max(a.end, s + 0.05);
-    const ms = (t: number) => Math.max(0, Math.round((Math.min(Math.max(t, a.from), a.to) - a.from) * 1000));
+    const ms = (t: number) => Math.max(0, Math.round(fileTime(parts, t) * 1000));
     return [i + 1, ms(s), Math.max(ms(s), ms(e))];
   });
+}
+
+/** FFmpeg arguments for an ayah's MP3: one part as is; several glued, each with a short fade so the joins don't click. */
+export function cutArgs(src: string, parts: [number, number][], out: string): string[] {
+  const enc = ["-vn", "-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "128k", "-y", out];
+  const t0 = parts[0]![0], t1 = parts[parts.length - 1]![1];
+  const head = ["-v", "error", "-ss", t0.toFixed(3), "-to", t1.toFixed(3), "-i", src];
+  if (parts.length === 1) return [...head, ...enc];
+  const f = (x: number) => Math.max(0, x - t0).toFixed(3);
+  const chains = parts.map(([x, y], i) => {
+    return `[0:a]atrim=start=${f(x)}:end=${f(y)},asetpts=PTS-STARTPTS,afade=t=in:d=0.02,afade=t=out:st=${Math.max(0, y - x - 0.04).toFixed(3)}:d=0.04[p${i}];`;
+  });
+  const filter = chains.join("") + parts.map((_, i) => `[p${i}]`).join("") + `concat=n=${parts.length}:v=0:a=1[out]`;
+  return [...head, "-filter_complex", filter, "-map", "[out]", ...enc];
 }
 
 export async function processAlign(job: AlignJob): Promise<void> {
@@ -81,7 +114,7 @@ export async function processAlign(job: AlignJob): Promise<void> {
       for (let i = next++; i < res.ayahs.length; i = next++) {
         const a = res.ayahs[i]!;
         const out = join(dir, `a${i + 1}.mp3`);
-        await runOk("ffmpeg", ["-v", "error", "-ss", a.from.toFixed(3), "-to", a.to.toFixed(3), "-i", src, "-vn", "-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "128k", "-y", out], "cut ayah", 10 * 60_000);
+        await runOk("ffmpeg", cutArgs(src, keptParts(a), out), "cut ayah", 10 * 60_000);
         await put(job.ayahPut[i]!, await readFile(out), "audio/mpeg");
         await put(job.wordsPut[i]!, Buffer.from(JSON.stringify(wordSegments(a))), "application/json");
         await rm(out, { force: true });

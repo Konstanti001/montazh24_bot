@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validateAlignJob, wordSegments, type AlignJob } from "../src/align.ts";
+import { cutArgs, fileTime, validateAlignJob, wordSegments, type AlignJob } from "../src/align.ts";
 
 test("word times of an ayah file: from the file's start, each word up to the next one", () => {
   const segs = wordSegments({ start: 10.5, end: 12.4, from: 10.2, to: 13, conf: -0.3, words: [[10.5, 10.9], [11.0, 11.6], [11.8, 12.4]] });
@@ -17,4 +17,19 @@ test("an alignment job is checked before anything runs", () => {
   assert.throws(() => validateAlignJob({ ...ok, surah: 115 }));
   assert.throws(() => validateAlignJob({ ...ok, ayahPut: [] }));
   assert.throws(() => validateAlignJob({ ...ok, sourceUrl: "file:///etc/passwd" }));
+});
+
+test("a part read again is cut out: word times follow the glued file", () => {
+  // Words 1-2 read, the reciter goes back to word 2: the file keeps [10, 11.2] and [12.0, 14].
+  const a = { start: 10.3, end: 13.8, from: 10, to: 14, conf: -0.4, words: [[10.3, 10.8], [12.2, 12.7], [12.9, 13.8]] as [number, number][], segments: [[10, 11.2], [12.0, 14]] as [number, number][] };
+  assert.ok(Math.abs(fileTime(a.segments, 12.2) - 1.4) < 1e-9);
+  assert.ok(Math.abs(fileTime(a.segments, 11.5) - 1.2) < 1e-9);
+  assert.deepEqual(wordSegments(a), [[1, 300, 1400], [2, 1400, 2100], [3, 2100, 3000]]);
+  const one = cutArgs("/in", [[10, 14]], "/out.mp3");
+  assert.ok(!one.includes("-filter_complex"));
+  const two = cutArgs("/in", a.segments, "/out.mp3");
+  const f = two[two.indexOf("-filter_complex") + 1]!;
+  assert.match(f, /atrim=start=0\.000:end=1\.200/);
+  assert.match(f, /atrim=start=2\.000:end=4\.000/);
+  assert.match(f, /concat=n=2:v=0:a=1\[out\]/);
 });

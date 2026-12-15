@@ -87,7 +87,7 @@
       const acts = el("div", "acts");
       if (s.status === "ready" || s.status === "error") {
         const again = el("button", "link", "Нарезать заново");
-        again.onclick = async () => { try { await api(`/reciters/${encodeURIComponent(R.id)}/surahs/${s.surah}/realign`, { method: "POST" }); openReciter(R.id); } catch (e) { alertMsg(e.message); } };
+        again.onclick = async () => { if (!(await confirmMsg(`Нарезать «${s.name}» заново? Сура встанет в конец очереди.`))) return; try { await api(`/reciters/${encodeURIComponent(R.id)}/surahs/${s.surah}/realign`, { method: "POST" }); openReciter(R.id); } catch (e) { alertMsg(e.message); } };
         acts.append(again);
       }
       if (s.status !== "uploading") {
