@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ИИ-монтажёр: политика конфиденциальности</title>
+<style>
+  body { font: 17px/1.5 -apple-system, system-ui, sans-serif; margin: 0; background: #f2f2f7; color: #1c1c1e; }
+  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 28px; margin: 0 0 16px; } h2 { font-size: 20px; margin: 28px 0 8px; }
+  p, li { color: #3c3c43; }
+  @media (prefers-color-scheme: dark) { body { background: #000; color: #fff; } p, li { color: #ebebf5; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Политика конфиденциальности</h1>
+<p>«ИИ-монтажёр» — Telegram-бот @montazh24_bot и его мини-приложение. Сервис монтирует короткие вертикальные ролики
+и по вашей команде публикует готовые ролики в ваши аккаунты YouTube и Pinterest.</p>
+
+<h2>Какие данные мы получаем</h2>
+<ul>
+  <li>Ваш Telegram ID, имя и язык из Telegram, чтобы узнавать вас и считать ролики.</li>
+  <li>Видео, аудио, тексты и картинки, которые вы загружаете, и готовые ролики.</li>
+  <li>Если вы подключаете YouTube или Pinterest: ключи доступа (токены), которые выдаёт сама площадка после вашего входа.
+    Пароли от YouTube, Google и Pinterest мы не видим и не храним: вход происходит на сайте площадки.</li>
+</ul>
+
+<h2>Как мы используем доступ к YouTube и Pinterest</h2>
+<ul>
+  <li>YouTube: только право загружать видео (<code>youtube.upload</code>). Ролик загружается, только когда вы нажали
+    «В YouTube» и выбрали, как его опубликовать. Мы не читаем, не меняем и не удаляем ваши видео.</li>
+  <li>Pinterest: чтение списка ваших досок, создание доски и видео-пина по вашей команде, имя профиля для подсказки.</li>
+  <li>Токены хранятся в зашифрованном виде и не передаются третьим лицам. Данные, полученные через API Google,
+    используются в соответствии с <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+    включая требования Limited Use.</li>
+  <li>Использование YouTube через сервис также регулируется <a href="https://www.youtube.com/t/terms">Условиями использования YouTube</a>
+    и <a href="https://policies.google.com/privacy">Политикой конфиденциальности Google</a>.</li>
+</ul>
+
+<h2>Как отключить и удалить</h2>
+<p>Команда <b>/accounts</b> в боте отключает YouTube или Pinterest: бот удаляет токены и просит Google отозвать доступ.
+Доступ можно отозвать и самостоятельно: в Google — <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>,
+в Pinterest — в настройках профиля, раздел «Приложения». Исходные видео удаляются автоматически через 30 дней.
+Чтобы удалить все свои данные, напишите боту.</p>
+
+<h2>Privacy policy (English summary)</h2>
+<p>AI Montazher (Telegram bot @montazh24_bot) edits short vertical videos and, only when you ask, publishes a finished video
+to your YouTube or Pinterest account. We store the OAuth tokens that YouTube/Pinterest issue after you sign in on their own site,
+encrypted, and use them only to upload the video you chose (YouTube scope <code>youtube.upload</code>; Pinterest boards and pins).
+We never see your passwords and never share tokens with third parties. Use of information received from Google APIs adheres to the
+Google API Services User Data Policy, including the Limited Use requirements. You can disconnect at any time with the /accounts
+command or at myaccount.google.com/permissions.</p>
+</main>
+</body>
+</html>

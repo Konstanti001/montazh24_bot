@@ -90,6 +90,7 @@
 | Проекты и музыка | «Мои проекты», медиатека, своя музыка, пересборка | `.claude/rules/projects-music.md` |
 | Интерфейс Mini App | главный экран, ветки, раздел «Настройки», дизайн по референсам | `.claude/rules/miniapp-ui.md` |
 | Основы дизайна | любые размеры, обводки, тени, шрифты, анимации, новый элемент интерфейса; где брать готовые образцы | `.claude/rules/design-foundations.md` |
+| Публикация в соцсети | кнопки «В YouTube» / «В Pinterest» под роликом, вход OAuth, `/accounts`, ключи Google и Pinterest | `.claude/rules/publish.md` |
 | Админка и аналитика | админ-панель, журнал шагов, воронка, кто админ | `.claude/rules/admin.md` |
 | Лимиты и оплата | тарифы, пробные ролики, будущая оплата, что можно брать деньгами | `.claude/rules/billing.md` |
 | Выпуск и секреты | deploy.yml, cf-deploy.sh, wrangler, Dockerfile, секреты, откат | `.claude/rules/deploy.md` |
