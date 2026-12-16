@@ -37,7 +37,7 @@ export interface QuranPinLook {
 
 /** One font of a look: which script, what it writes, its name and a short line about it; `layer` gives the sample its face. */
 export interface LookFont {
-  role: "Арабский шрифт" | "Русский шрифт";
+  role: "Арабский шрифт" | "Русский шрифт" | "Шрифт номера";
   use: string;
   name: string;
   about: string;
@@ -55,6 +55,9 @@ const F_AMIRI = arFont("Amiri", "Книжный насх в духе стары�
 const F_RUQAA: LookFont = { role: "Арабский шрифт", use: "Имя чтеца", name: "Aref Ruqaa", about: "Каллиграфия почерком рукъа.", layer: "rec" };
 const ruFont = (use: string, name: string, about: string, layer: LookFont["layer"] = "tr"): LookFont => ({ role: "Русский шрифт", use, name, about, layer });
 const MANROPE = "Чистый современный шрифт без засечек, легко читается.";
+const PRATA = "Контрастный, буквы как на гравюре.";
+/** The font of the surah and ayah numbers (Mi 2026-12-16: у каждого вида своя нумерация). */
+const numFont = (name: string, about: string): LookFont => ({ role: "Шрифт номера", use: "Сура и аят", name, about, layer: "label" });
 
 type Over = Omit<Partial<TextStyle>, "fx" | "translation" | "title" | "label" | "reciter" | "deco"> & {
   fx?: Partial<TextStyle["fx"]>;
@@ -125,27 +128,28 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   {
     id: "night", title: "Тёмная ночь", note: "Белый аят светится на тёмном, имя чтеца вязью внизу",
     bg: { q: "desert night stars", title: "пустыня ночью" },
-    fonts: [F_MUSHAF, ruFont("Перевод", "Tenor Sans", "Лёгкий и изящный, буквы «Л» и «Д» домиком."), F_RUQAA],
+    fonts: [F_MUSHAF, ruFont("Перевод", "Prata", PRATA), F_RUQAA, numFont("Amiri", "Восточные цифры, как в мусхафе: ٢:٢٥٥.")],
     style: on({
       ...AYAH_FONT.night, color: "#FFFFFF", outlineColor: "#6F8FC0", outlinePx: 0, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
-      translation: { ...under, font: "Tenor Sans", sizePx: 48, color: "#E6E6E6", outlinePx: 0, fx: soft },
+      translation: { ...under, font: "Prata Regular", sizePx: 55, color: "#E6E6E6", outlinePx: 0, fx: soft },
+      label: { place: "below", font: "Amiri Bold", sizePx: 40, color: "#C8D3E6", spacing: 2 },
       reciter: { font: "Aref Ruqaa Bold", sizePx: 62, positionY: 0.86, glow: 1 },
       deco: { center: true },
     }),
-    page: { bgLook: "night", dim: 65, label: "", reciter: true, num: true },
+    page: { bgLook: "night", dim: 65, label: "arabic", reciter: true, num: true },
   },
   {
     id: "notebook", title: "Ночная тетрадь", note: "Золотой аят мягко светится, имя чтеца вязью внизу",
     bg: { q: "forest fog", title: "лес" },
-    fonts: [F_AMIRI_Q, ruFont("Перевод и подпись", "Tenor Sans", "Лёгкий и изящный, буквы «Л» и «Д» домиком."), F_RUQAA],
+    fonts: [F_AMIRI_Q, ruFont("Перевод и номер", "Old Standard", "Русская книжная классика XIX века, как в старых изданиях."), F_RUQAA],
     style: on({
       ...AYAH_FONT.notebook, color: "#F6DC97", activeWordColor: "#F6DC97", outlineColor: "#A87A22", outlinePx: 0, positionY: 0.66, fx: { glow: 2, shadowY: 0, shadowBlur: 0 },
-      translation: { ...under, font: "Tenor Sans", sizePx: 48, color: "#E8E2D2", outlinePx: 0, fx: soft },
-      label: { place: "top", positionY: 0.2, font: "Tenor Sans", sizePx: 38, color: GOLD, spacing: 10 },
+      translation: { ...under, font: "Old Standard TT Bold", sizePx: 54, color: "#E8E2D2", outlinePx: 0, fx: soft },
+      label: { place: "top", positionY: 0.2, font: "Old Standard TT Bold", sizePx: 37, color: GOLD, spacing: 4 },
       reciter: { font: "Aref Ruqaa Bold", sizePx: 62, color: "#FFFFFF", positionY: 0.86, glow: 1 },
       deco: { center: true },
     }),
-    page: { bgLook: "night", dim: 55, label: "pipe", reciter: true, num: true },
+    page: { bgLook: "night", dim: 55, label: "dash", reciter: true, num: true },
   },
   {
     id: "letterbox", title: "Кинотитры", note: "Чёрные полосы как в кино: название суры сверху, чтец снизу",
@@ -163,51 +167,51 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
   {
     id: "diamond", title: "Ромб и линия", note: "Тонкая золотая линия с ромбом между аятом и переводом",
     bg: { q: "medina mosque", title: "Медина" },
-    fonts: [F_SCHEH, ruFont("Перевод и подпись", "Manrope", MANROPE)],
+    fonts: [F_SCHEH, ruFont("Перевод", "El Messiri", "Нарисован в паре с арабским письмом: те же плавные концы."), numFont("Cinzel", "Римские надписи, между номерами ромб, как на линии.")],
     style: on({
       ...AYAH_FONT.diamond, color: "#FFFFFF", outlinePx: 0, positionY: 0.72, fx: soft,
-      translation: { ...under, font: "Manrope Bold", sizePx: 48, color: "#FFFFFF", outlinePx: 0, fx: soft },
-      label: { place: "below", font: "Manrope Bold", sizePx: 34, color: GOLD, spacing: 8 },
+      translation: { ...under, font: "El Messiri Bold", sizePx: 51, color: "#FFFFFF", outlinePx: 0, fx: soft },
+      label: { place: "below", font: "Cinzel SemiBold", sizePx: 34, color: GOLD, spacing: 3 },
       deco: { line: "between", diamond: true, color: GOLD, width: 0.62, center: true },
     }),
-    page: { bgLook: "cinema", dim: 35, label: "colon", reciter: false, num: true },
+    page: { bgLook: "cinema", dim: 35, label: "diamond", reciter: false, num: true },
   },
   {
     id: "air", title: "Воздух", note: "Только аят и маленькая подпись, много пустоты",
     bg: { q: "flowers field", title: "цветы" },
-    fonts: [F_LATEEF, ruFont("Перевод и подпись", "Manrope", MANROPE)],
+    fonts: [F_LATEEF, ruFont("Перевод", "Ysabeau", "Без засечек, буквы как от пера, лёгкий."), numFont("Marcellus", "Цифры как высеченные в камне.")],
     style: on({
       ...AYAH_FONT.air, color: "#FFFFFF", outlinePx: 0, positionY: 0.66, fx: { shadowY: 3, shadowBlur: 6 },
-      translation: { ...under, font: "Manrope Bold", sizePx: 40, color: "#D9D9D9", outlinePx: 0, fx: soft },
-      label: { place: "top", positionY: 0.84, font: "Manrope Bold", sizePx: 36, color: "#B0B0B0", spacing: 10 },
+      translation: { ...under, font: "Ysabeau SemiBold", sizePx: 42, color: "#D9D9D9", outlinePx: 0, fx: soft },
+      label: { place: "top", positionY: 0.84, font: "Marcellus", sizePx: 36, color: "#B0B0B0", spacing: 4 },
       deco: { center: true },
     }),
-    page: { bgLook: "clean", dim: 30, label: "pipe", reciter: false, num: false },
+    page: { bgLook: "clean", dim: 30, label: "dot", reciter: false, num: false },
   },
   {
     id: "glass", title: "Стеклянная карточка", note: "Аят и перевод на дымчатом стекле со светлой кромкой",
     bg: { q: "snowy mountains", title: "снежные горы" },
-    fonts: [F_KUFI, ruFont("Перевод и подпись", "Manrope", MANROPE)],
+    fonts: [F_KUFI, ruFont("Перевод и подпись", "Tenor Sans", "Лёгкий и изящный, буквы «Л» и «Д» домиком.")],
     style: on({
       ...AYAH_FONT.glass, color: "#FFFFFF", outlinePx: 0, positionY: 0.68, fx: soft,
-      translation: { ...under, font: "Manrope Bold", sizePx: 46, color: "#FFFFFF", outlinePx: 0, fx: soft },
-      label: { place: "top", positionY: 0.17, font: "Manrope Bold", sizePx: 36, color: "#FFFFFF", spacing: 4 },
+      translation: { ...under, font: "Tenor Sans", sizePx: 44, color: "#FFFFFF", outlinePx: 0, fx: soft },
+      label: { place: "top", positionY: 0.17, font: "Tenor Sans", sizePx: 36, color: "#FFFFFF", spacing: 4 },
       deco: { line: "between", color: "#FFFFFF", width: 0.3, plate: 42, plateColor: "#0E1520", center: true },
     }),
-    page: { bgLook: "cinema", dim: 15, label: "name", reciter: false, num: true },
+    page: { bgLook: "cinema", dim: 15, label: "namepipe", reciter: false, num: true },
   },
   {
     id: "band", title: "Золотая полоса", note: "Название суры сверху, золотая линия и имя чтеца внизу",
     bg: { q: "kaaba mecca", title: "Мекка" },
-    fonts: [F_AMIRI, ruFont("Перевод", "Cormorant Garamond", "Книжный шрифт с засечками в духе XVI века."), ruFont("Сура и чтец", "Manrope", MANROPE, "label")],
+    fonts: [F_AMIRI, ruFont("Перевод", "Cormorant Garamond", "Книжный шрифт с засечками в духе XVI века."), numFont("Prata", "Контрастные цифры между тонкими чертами."), ruFont("Чтец", "Manrope", MANROPE, "rec")],
     style: on({
       ...AYAH_FONT.band, color: "#FFFFFF", outlinePx: 0, positionY: 0.82, fx: soft,
       translation: { ...under, font: "Cormorant Garamond SemiBold", sizePx: 58, color: "#F3EFE6", outlinePx: 0, fx: soft },
-      label: { place: "top", positionY: 0.06, font: "Manrope Bold", sizePx: 34, color: GOLD, uppercase: true, spacing: 10 },
+      label: { place: "top", positionY: 0.06, font: "Prata Regular", sizePx: 34, color: GOLD, spacing: 6 },
       reciter: { font: "Manrope Bold", sizePx: 36, color: "#EEEEEE", positionY: 0.925, lang: "ru" },
       deco: { line: "fixed", positionY: 0.865, color: GOLD, width: 0.84, center: true },
     }),
-    page: { bgLook: "cinema", dim: 30, label: "name", reciter: true, num: true },
+    page: { bgLook: "cinema", dim: 30, label: "bars", reciter: true, num: true },
   },
 ];
 

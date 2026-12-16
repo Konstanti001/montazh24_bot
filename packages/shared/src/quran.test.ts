@@ -392,3 +392,28 @@ test("связанные аяты под одной подписью: «Аль-�
   assert.equal(ayahRangeLabel("2:1", "2:3", "namepipe"), "Аль-Бакара | 1–3");
   assert.equal(ayahRangeLabel("1:7", "2:1", "colon"), "1:7", "разные суры: подпись первого аята");
 });
+
+test("у каждого вида Корана свой русский шрифт и своя нумерация аятов (Mi 2026-12-16)", async () => {
+  const { QURAN_PIN_LOOKS } = await import("./quran-looks.ts");
+  const { fontInfo, fontForWord, LABEL_SYMBOLS } = await import("./fonts.ts");
+  const tr = QURAN_PIN_LOOKS.map((l) => l.style.translation.font);
+  const lab = QURAN_PIN_LOOKS.map((l) => l.page.label);
+  assert.equal(new Set(tr).size, QURAN_PIN_LOOKS.length, `шрифты перевода повторяются: ${tr.join(", ")}`);
+  assert.equal(new Set(lab).size, QURAN_PIN_LOOKS.length, `нумерация повторяется: ${lab.join(", ")}`);
+  assert.ok(lab.every(Boolean), "у каждого вида есть номер");
+  for (const l of QURAN_PIN_LOOKS) {
+    // Every font is a real catalog font (fontInfo falls back to Montserrat for an unknown id).
+    for (const id of [l.style.translation.font, l.style.label.font]) assert.equal(fontInfo(id).id, id, `${l.id}: ${id}`);
+    // A label with the surah's name needs Russian letters in its font.
+    if (l.page.label === "name" || l.page.label === "namepipe") assert.ok(fontInfo(l.style.label.font).scripts.includes("cyr"), l.id);
+  }
+  assert.equal(ayahLabel("2:255", "dash"), "2 — 255");
+  assert.equal(ayahLabel("2:255", "dot"), "2 · 255");
+  assert.equal(ayahLabel("2:255", "diamond"), "2 ◆ 255");
+  assert.equal(ayahLabel("2:255", "arabic"), "٢:٢٥٥");
+  // A range in Eastern digits keeps its order: left-to-right marks around the dash.
+  assert.equal(ayahRangeLabel("1:3", "1:4", "arabic"), "١:٣‎–‎٤");
+  assert.equal(ayahRangeLabel("1:3", "1:4", "diamond"), "1 ◆ 3–4");
+  // The diamond is always drawn by DejaVu Sans (most fonts lack it or draw a dot).
+  assert.equal(fontForWord("◆", "Cinzel SemiBold", "Amiri Bold").id, LABEL_SYMBOLS.font);
+});

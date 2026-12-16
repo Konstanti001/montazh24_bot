@@ -93,6 +93,13 @@ export const FONT_CATALOG = [
   { id: "Forum", label: "Forum", family: "Forum", weight: 400, scripts: ["cyr", "lat"], k: 0.75, css: 0.906, wd: 0.248, note: "Тонкие заглавные, как на камне" },
   { id: "Cormorant Garamond SemiBold", label: "Cormorant Garamond", family: "Cormorant Garamond", weight: 600, scripts: ["cyr", "lat"], k: 0.99, css: 0.725, wd: 0.283, note: "Книжные засечки, цитаты" },
   { id: "Tenor Sans", label: "Tenor Sans", family: "Tenor Sans", weight: 400, scripts: ["cyr", "lat"], k: 0.75, css: 0.855, wd: 0.25, note: "Лёгкий, Л и Д домиком" },
+  // 2026-12-16 (Mi: у каждого вида Корана свой русский шрифт и своя нумерация аятов). k by the same rule as the rest
+  // (k × css × cap height ≈ 0.45, as Montserrat ExtraBold's), css and wd from the files' OS/2 table.
+  { id: "Prata Regular", label: "Prata", family: "Prata", weight: 400, scripts: ["cyr", "lat"], k: 0.88, css: 0.64, wd: 0.362, note: "Контрастный, как гравюра" },
+  { id: "Old Standard TT Bold", label: "Old Standard", family: "Old Standard TT", weight: 700, scripts: ["cyr", "lat"], k: 0.78, css: 0.813, wd: 0.282, note: "Русская книжная классика" },
+  { id: "Ysabeau SemiBold", label: "Ysabeau", family: "Ysabeau", weight: 600, scripts: ["cyr", "lat"], k: 0.93, css: 0.732, wd: 0.311, note: "Без засечек, как от пера" },
+  { id: "Marcellus", label: "Marcellus", family: "Marcellus", weight: 400, scripts: ["lat"], k: 0.81, css: 0.798, wd: 0.28, note: "Как высеченный в камне" },
+  { id: "Cinzel SemiBold", label: "Cinzel", family: "Cinzel", weight: 600, scripts: ["lat"], k: 0.87, css: 0.742, wd: 0.372, note: "Римские надписи" },
   // 2026-12-13 (Mi: «как на образцах Pinterest»): the Madinah mushaf font of King Fahd Complex. Its licence (inside the
   // file, media-engine/fonts/KFGQPC-LICENSE.txt) lets anyone use, copy and distribute it free of charge; it must not be
   // sold or changed, so the file is used as it came (not cut to a subset). It draws the ayah numbers in their frame itself.
@@ -150,8 +157,15 @@ export function scriptOf(word: string): Script {
   if (CYR.test(word)) return "cyr";
   return "lat";
 }
+/**
+ * Signs between the numbers of a label (Mi 2026-12-16, «разделитель… какой-то знак, узор»): most fonts lack the
+ * diamond or draw it as a dot, so it is always drawn by DejaVu Sans (in the container's system fonts), at `scale`
+ * of the line's size, the same diamond as the gold line's.
+ */
+export const LABEL_SYMBOLS = { font: "DejaVu Sans", re: /^[\u25C6]+$/, scale: 0.7 } as const;
 /** The font a word is drawn with: the chosen one if it has the letters, else the fallback for that alphabet. */
 export function fontForWord(word: string, font: string, arabicFont: string): FontInfo {
+  if (LABEL_SYMBOLS.re.test(word)) return fontInfo(LABEL_SYMBOLS.font);
   const sc = scriptOf(word);
   const f = fontInfo(font);
   if (sc === "ar") return arabicCover(f.scripts.includes("ar" as never) ? f : fontInfo(arabicFont), word);
