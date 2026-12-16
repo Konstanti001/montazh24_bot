@@ -8,7 +8,7 @@ import { parseBrandbook, type QuranPart } from "@montazher/shared";
 import { buildAss } from "../src/ass.ts";
 import { probe } from "../src/ffmpeg.ts";
 import { render } from "../src/pipeline.ts";
-import { reciteAyahs, silenceMiddles } from "../src/quran.ts";
+import { edgeTrimFilter, reciteAyahs, silenceMiddles, trimmedWav } from "../src/quran.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -141,7 +141,8 @@ test("что читать: перевод голосом диктора, или 
     assert.ok(both.duration > 0.25 + 2 * (1.4 + 0.4 + 2) + 0.6, `длина ${both.duration}`);
     const arWords = both.words.filter((w) => w.w);
     assert.equal(arWords.length, 2);
-    assert.ok(arWords[0]!.end < 0.25 + 1.6, "аят не держится, пока читают перевод");
+    // A file loud to its very edges gets the bit of silence the trim keeps (0.05 s + 0.1 s), see edgeTrimFilter.
+    assert.ok(arWords[0]!.end < 0.25 + 1.75, "аят не держится, пока читают перевод");
     assert.ok(arWords[1]!.start > 0.25 + 1.4 + 0.4 + 2, "второй аят начинается после перевода первого");
     assert.equal(both.words[1]!.w, "", "во время перевода первая строка пустая");
     assert.deepEqual(both.labels.map((l) => l.text), ["Аль-Ихлас · 1", "Аль-Ихлас · 2"]);
@@ -219,4 +220,65 @@ test("«после предложения»: a piece cut inside the ayah dies aw
   assert.equal(partFades(3, false, true), "afade=t=out:st=2.700:d=0.300:curve=qsin");
   assert.equal(partFades(3, true, true), "afade=t=in:st=0:d=0.040,afade=t=out:st=2.700:d=0.300:curve=qsin");
   assert.equal(partFades(0.6, false, true), "afade=t=out:st=0.400:d=0.200:curve=qsin"); // a third of a short piece
+});
+
+test("обрезка тишины: аят, который кончается прямо на звуке, не пропадает (Фатиха 3, Mi 2026-12-16)", { skip: !hasFfmpeg, timeout: 60_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "quran-trim-"));
+  try {
+    // Чтец связал аят со следующим: файл начинается с короткой тишины и обрывается на звуке.
+    ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo:d=0.19", "-f", "lavfi", "-i", "sine=f=220:d=2.1:sample_rate=44100", "-filter_complex", "[1]aformat=channel_layouts=stereo[s];[0][s]concat=n=2:v=0:a=1", "-c:a", "libmp3lame", "-b:a", "128k", join(dir, "a3.mp3"));
+    const d = await trimmedWav(join(dir, "a3.mp3"), join(dir, "a3.wav"), "test");
+    assert.ok(d > 2 && d < 2.4, `длина ${d}`);
+    assert.match(edgeTrimFilter(), /^adelay=100:all=1,silenceremove=.*,areverse,adelay=100:all=1,silenceremove=.*,areverse$/);
+    // Обычный аят с тишиной по краям по-прежнему обрезается.
+    ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.6", "-f", "lavfi", "-i", "sine=f=220:d=1.5", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.8",
+      "-filter_complex", "[0][1][2]concat=n=3:v=0:a=1", "-c:a", "libmp3lame", join(dir, "a4.mp3"));
+    const d4 = await trimmedWav(join(dir, "a4.mp3"), join(dir, "a4.wav"), "test");
+    assert.ok(d4 > 1.5 && d4 < 1.8, `длина ${d4}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("связанные аяты своего чтеца: один блок и кадр, без паузы, перевод после обоих (Mi 2026-12-16)", { skip: !hasFfmpeg, timeout: 120_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "quran-join-"));
+  const realFetch = globalThis.fetch;
+  try {
+    // Файл аята: 0,4 с тишины, 1,5 с звука, 0,5 с тишины.
+    ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.4", "-f", "lavfi", "-i", "sine=f=220:d=1.5", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.5",
+      "-filter_complex", "[0][1][2]concat=n=3:v=0:a=1", "-c:a", "libmp3lame", join(dir, "ayah.mp3"));
+    const mp3 = await readFile(join(dir, "ayah.mp3"));
+    globalThis.fetch = (async () => new Response(mp3)) as typeof fetch;
+    const tone = (name: string, d: number) => { const p = join(dir, name); ff("-f", "lavfi", "-i", `sine=f=300:d=${d}`, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", p); return p; };
+    const asked: { texts: string[]; of: number[] }[] = [];
+    const voiceTr = async (texts: string[], of: number[]) => { asked.push({ texts, of }); return texts.map((_, i) => ({ path: tone(`tr-${asked.length}-${i}.wav`, 2), duration: 2 })); };
+    const q: QuranPart = { ...Q, reciter: "own.test", read: "both", trWhen: "ayah", num: true, label: true, labelFmt: "colon" };
+    const urls = ["https://r2.example/1.mp3", "https://r2.example/2.mp3"];
+
+    const r = await reciteAyahs(dir, q, 0.25, voiceTr, urls, undefined, [true]);
+    assert.equal(r.spans.length, 1, "один блок, один кадр");
+    assert.deepEqual(r.labels.map((l) => l.text), ["112:1–2"]);
+    const ar = r.words.filter((w) => w.w);
+    assert.equal(ar.length, 1);
+    assert.equal(ar[0]!.w, `${Q.ayahs[0]!.ar} ۝١ ${Q.ayahs[1]!.ar} ۝٢`, "оба аята вместе, номер первого между ними");
+    // Перевод читается по аятам (у записи свой файл на аят), один за другим, после обоих аятов.
+    assert.deepEqual(asked[0]!.texts, Q.ayahs.map((a) => a.tr));
+    assert.deepEqual(asked[0]!.of, [0, 1]);
+    assert.ok(r.phrases.length && r.phrases.every((p) => p.text === Q.ayahs.map((a) => a.tr).join(" ")), "перевод обоих аятов одной строкой");
+    // Чтение: края блока обрезаны, а стык нет (файлы резались в одном месте и идут друг в друга): 0,05+1,5+0,5 + 0,4+1,5+0,1.
+    const recEnd = ar[0]!.end - 0.25;
+    assert.ok(recEnd > 3.8 && recEnd < 4.3, `чтение ${recEnd}`);
+    assert.ok(r.duration > 0.25 + 3.9 + 0.4 + 2 + 0.4 + 2 - 0.2 && r.duration < 0.25 + 4.3 + 0.4 + 2 + 0.4 + 2 + 0.3, `длина ${r.duration}`);
+
+    // Без связки всё как раньше: два блока, две подписи.
+    const apart = await reciteAyahs(dir, q, 0.25, voiceTr, urls, undefined, [false]);
+    assert.equal(apart.spans.length, 2);
+    assert.deepEqual(apart.labels.map((l) => l.text), ["112:1", "112:2"]);
+    // «После предложения» режет аят и так: связка не применяется.
+    const part = await reciteAyahs(dir, { ...q, trWhen: "part" }, 0.25, voiceTr, urls, undefined, [true]);
+    assert.equal(part.spans.length, 2);
+  } finally {
+    globalThis.fetch = realFetch;
+    await rm(dir, { recursive: true, force: true });
+  }
 });

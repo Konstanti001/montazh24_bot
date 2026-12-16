@@ -26,7 +26,8 @@ export interface AlignJob {
 }
 
 /** `segments`: the parts of [from, to] the file keeps, when the reciter read something again (the first reading is cut out). */
-export interface AlignedAyah { start: number; end: number; from: number; to: number; conf: number; words: [number, number][]; segments?: [number, number][] }
+/** `joined`: the reciter read on into the next ayah without a stop (the reel keeps the two together). */
+export interface AlignedAyah { start: number; end: number; from: number; to: number; conf: number; words: [number, number][]; segments?: [number, number][]; joined?: boolean }
 
 /** The ayah's parts in the source file (one part from `from` to `to` when nothing was read again). */
 export function keptParts(a: AlignedAyah): [number, number][] {

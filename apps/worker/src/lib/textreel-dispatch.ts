@@ -10,6 +10,7 @@ import { keys, presign } from "./r2.ts";
 import { ownVoiceIds, stockMedia } from "./textreels.ts";
 import { photoMedia } from "./photos.ts";
 import { qfAyahWords, recitationKey, tafsirOwnKey, tafsirPlan, translationPlan, type TafsirPiece } from "./quran.ts";
+import { ownAyahJoins } from "./own-reciters.ts";
 
 // ---------- jobs ----------
 
@@ -61,6 +62,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
   // and the translation pieces the user already listened to.
   let ayahAudio: TextReelRequest["ayahAudio"];
   let ayahWords: TextReelRequest["ayahWords"];
+  let ayahJoin: TextReelRequest["ayahJoin"];
   let trCache: TextReelRequest["trCache"];
   const q = spec.quran;
   if (q) {
@@ -74,6 +76,8 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
         }
       };
       await Promise.all(Array.from({ length: Math.min(4, q.ayahs.length) }, worker));
+      // An own reciter's ayahs read on without a stop stay together in the reel (Mi 2026-12-16).
+      ayahJoin = await ownAyahJoins(env, q.reciter, q.ayahs.map((a) => a.key)).catch((e) => { console.error("own joins", e); return undefined; });
       // «Подсветка слова»: Quran.Foundation's file and word times for each ayah (kept in the shared base).
       // «После предложения» режет чтение по времени слов, а не по паузам (Mi 2026-12-15: аяты резались не там).
       const cutByWords = q.read === "both" && q.trWhen === "part";
@@ -93,6 +97,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
     tafsirCache,
     ayahAudio,
     ayahWords,
+    ayahJoin,
     trCache,
     media,
     outputUploadUrl: await presign(env, job.output_key ?? keys.output(job.user_id, job.id), "PUT", 6 * 3600),

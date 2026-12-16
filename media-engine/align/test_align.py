@@ -64,6 +64,7 @@ wave += 0.001 * rng.standard_normal(len(wave)).astype(np.float32)
 cut_points(wave, out, None, len(wave) / 16000)
 for i, a in enumerate(out):
     assert a["from"] <= a["start"] * FRAME + 0.01 and a["to"] >= a["end"] * FRAME - 0.01, a
+    assert not a.get("joined"), ("pauses between ayahs: nothing joined", a)
     if i:
         assert out[i - 1]["to"] <= a["from"]
 print("ok", [(a["from"], a["to"]) for a in out])
