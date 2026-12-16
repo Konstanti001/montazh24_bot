@@ -488,6 +488,8 @@ html.ls-open, html.ls-open body { overflow: hidden; }
 .pk-pv .pk-pnum { font-size: .9em; }
 .pk-pv .pk-ptr { text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
 .pk-pv .pk-pl { line-height: 1.2; white-space: nowrap; }
+/* The diamond between the numbers: drawn by DejaVu Sans at 70 % in the reel (LABEL_SYMBOLS), the same here. */
+.pk-pv .pk-dia { font: inherit; font-family: "DejaVu Sans", "Segoe UI Symbol", system-ui, sans-serif; font-size: .7em; font-weight: 400; }
 .pk-pv .pk-pline { position: relative; display: block; height: max(1px, .3cqw); margin: 0 auto; background: linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); }
 .pk-pv .pk-pline b { position: absolute; left: 50%; top: 50%; width: 2.4cqw; height: 2.4cqw; background: var(--c); transform: translate(-50%, -50%) rotate(45deg); }
 .pk-pv .pk-prec { line-height: 1.2; }
