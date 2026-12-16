@@ -367,6 +367,9 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 .rc-play:active { background: rgba(255, 255, 255, .06); }
 .rc-play:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* Опции под чтецом одной строкой: «Начать с ☐ аузу ☐ басмалы» мелким приглушённым шрифтом. */
+/* «На экране»: галочки «Арабский» и «Перевод» в одну строку (Mi 2026-12-16), обычный размер .tx-ck: квадрат 22 px,
+   текст 15 px, высота строки 44 px (Apple HIG, цель касания). */
+.q-show { display: flex; flex-wrap: wrap; align-items: center; column-gap: 28px; }
 .q-opts { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; margin-top: -4px; }
 .q-opts-t { font-size: 13px; color: var(--hint); margin-right: -4px; }
 .q-opts .tx-ck.tx-ck-sm { margin-top: 0; }

@@ -1675,9 +1675,10 @@ function stepSums(rec, tr) {
     : pin?.bg ? `фон: ${pin.bg.title}` : themes.length ? `стоки: ${themes.slice(0, 2).join(", ")}` : "кадры подберутся сами";
   setSum("sumLook", [pin ? pin.title : `Свой стиль: ${lookName}`, bg]);
   const m = textMode();
+  // Сложенный шаг сразу говорит, что на экране (Mi 2026-12-16 не нашёл, где выбрать арабский и перевод).
   setSum("sumText", m === "none" ? ["Без текста на экране"]
-    : m === "tr" ? ["Только перевод", tr.title, lookName]
-    : [`Аят ${SPLIT_NAME[$("show").value] ?? "целиком"}`, m === "both" ? `перевод: ${tr.title}` : "без перевода", lookName]);
+    : m === "tr" ? ["Только перевод", lookName]
+    : [m === "both" ? "Арабский и перевод" : "Только арабский", `аят ${SPLIT_NAME[$("show").value] ?? "целиком"}`, lookName]);
   setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? `заголовок: ${$("titleText").value.trim()}` : "без заголовка"]);
   // Строка «Тафсир» в первом шаге: выключен — «выкл», включён — чей тафсир и примерная длина.
   const sec = tfSec();
@@ -2088,6 +2089,8 @@ async function init() {
   $("basmala").onchange = changed;
   $("translation").onchange = () => { refreshAyahs(true); summary(); };
   for (const id of ["trOn", "subsOn", "numOn"]) $(id).addEventListener("change", () => refreshAyahs(false));
+  // «Арабский» и «Перевод» — галочки, а не тумблеры (Mi 2026-12-16): сами открывают и прячут настройки текста.
+  for (const id of ["subsOn", "trOn"]) $(id).addEventListener("change", () => { haptic(); syncOpts(); });
   for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "titleOn", "slowmo", "fit", "trText", "numOn", "hlOn", "learnOn", "labelOn"]) $(id).addEventListener("change", summary);
   $("readOn").addEventListener("change", syncOpts);
   $("titleText").addEventListener("input", summary);

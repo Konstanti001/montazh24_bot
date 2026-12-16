@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261216x" />
+  <link rel="modulepreload" href="./quran.js?v=20261216y" />
   <link rel="modulepreload" href="../subsettings.js?v=20261216r" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261216x" />
+  <link rel="stylesheet" href="./quran.css?v=20261216y" />
 </head>
 <body>
   <main class="qmain">
@@ -161,8 +161,12 @@
                между тем, что на экране, и голосом перевода. Перевод всегда Эльмира Кулиева, списка переводчиков нет. -->
           <div id="screenPart">
             <div class="tx-cap">На экране</div>
-            <label class="q"><span class="qt"><b>Аят на арабском</b></span><input id="subsOn" type="checkbox" class="switch" checked /></label>
-            <label class="q"><span class="qt"><b>Перевод смыслов</b></span><input id="trOn" type="checkbox" class="switch" checked /></label>
+            <!-- Что показывать в ролике (Mi 2026-12-16: «галочками: арабский, перевод или оба»): две галочки в одну
+                 строку вместо двух тумблеров. Обе сняты — ролик без текста. Те же галочки в «Слоях» редактора стиля. -->
+            <div class="q-show" role="group" aria-label="Что показывать на экране">
+              <label class="tx-ck"><input id="subsOn" type="checkbox" checked /><i aria-hidden="true"></i><span>Арабский</span></label>
+              <label class="tx-ck"><input id="trOn" type="checkbox" checked /><i aria-hidden="true"></i><span>Перевод</span></label>
+            </div>
             <!-- «Название суры и аята» убрано со страницы (решение Mi 2026-12-11): название ролика теперь задаёт
                  «Заголовок» в шаге «Ролик». Скрытая галочка всегда выключена, сервер слой по-прежнему умеет. -->
             <input id="labelOn" type="checkbox" class="hidden" aria-hidden="true" tabindex="-1" />
@@ -301,6 +305,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261216x"></script>
+  <script type="module" src="./quran.js?v=20261216y"></script>
 </body>
 </html>
