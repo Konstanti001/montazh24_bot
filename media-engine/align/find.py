@@ -344,6 +344,8 @@ def find(logp, vocab, blank, quran, corpus=None, min_hits=6):
                 continue
             r, ca = best_r
             c0, c1 = ca + r[1], ca + r[3]
+            # Times from this alignment: the place may differ from the window's first guess.
+            g = [(qa + r[0], qa + r[2], c0 - (qa + r[0]), hits, g[0][4])]
         else:
             _, c0 = edge(corpus, qf, qc, a0, a0 + off0, WIN, "start")
             _, c1 = edge(corpus, qf, qc, b1, b1 + off1, WIN, "end")

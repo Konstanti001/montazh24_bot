@@ -110,9 +110,12 @@ def main():
     ]
     bad = []
     for name, chunks, want in cases:
-        got = [(p["surah"], p["from"], p["to"]) for p in F.find(logp_of(chunks), vocab, 0, quran, corpus)]
-        print("ok " if got == want else "BAD", name, got)
-        if got != want:
+        res = F.find(logp_of(chunks), vocab, 0, quran, corpus)
+        got = [(p["surah"], p["from"], p["to"]) for p in res]
+        # Each passage sounds for a while, in the order heard (a time from the wrong place once gave 0.26–0.28 s).
+        times_ok = all(p["end"] - p["start"] > 1 for p in res) and all(a["end"] <= b["start"] + 0.5 for a, b in zip(res, res[1:]))
+        print("ok " if got == want and times_ok else "BAD", name, got, [(p["start"], p["end"]) for p in res])
+        if got != want or not times_ok:
             bad.append(name)
     # A refrain that stands many times (55:13 and 30 more): some ayah of Ar-Rahman, one ayah.
     got = F.find(logp_of([passage(55, 13, 13, 0.15)]), vocab, 0, quran, corpus)

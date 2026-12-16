@@ -15,5 +15,6 @@ jobs:
         run: |
           npx -y wrangler@4 d1 execute montazher --remote --command "SELECT status, COUNT(*) n, MAX(updated_at) last FROM own_reciter_surahs GROUP BY status"
           npx -y wrangler@4 d1 execute montazher --remote --command "SELECT reciter_id, surah, status, progress, updated_at FROM own_reciter_surahs WHERE status='aligning' ORDER BY updated_at DESC LIMIT 5"
+          npx -y wrangler@4 d1 execute montazher --remote --command "SELECT id, status, updated_at FROM jobs WHERE status NOT IN ('done','error') AND updated_at > (strftime('%s','now') - 3600) * 1000 ORDER BY updated_at DESC LIMIT 10"
           date -u
-          # stamp 1
+          # stamp 2
