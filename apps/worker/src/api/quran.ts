@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
-  EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, previewTimeline, bareArabic, kulievAudioUrl,
+  EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
@@ -282,7 +282,18 @@ quran.post("/ayahs", async (c) => {
   // «Частями»: the same parts as in the reel, so the page can show how each ayah and its translation are cut.
   // Always sent (Mi 2026-12-11): «Разбить на предложения» then splits the open text at once, with no new request.
   // Both ways of cutting are sent: «в одну строку» (`parts`) and «по предложениям» (`sents`), so the page switches at once.
-  const out = ayahs.map((a, i) => ({ ...a, parts: splitAyah(a.ar, a.tr, undefined, a.key, "lines"), sents: splitAyah(a.ar, a.tr, SENTENCE_WORDS, a.key, "sentences"), ...(joins?.[i] ? { joined: true } : {}) }));
+  const cuts = (a: { key: string; ar: string; tr: string }) => ({ parts: splitAyah(a.ar, a.tr, undefined, a.key, "lines"), sents: splitAyah(a.ar, a.tr, SENTENCE_WORDS, a.key, "sentences") });
+  const out = ayahs.map((a, i) => ({ ...a, ...cuts(a), ...(joins?.[i] ? { joined: true } : {}) }));
+  // Joined ayahs (Mi 2026-12-16: «на предпросмотре точно так же, как потом на картинке»): the first of them carries the
+  // block exactly as the reel builds it (`mergeJoinedAyahs`) and cuts it, with the inner numbers (`num`) and without.
+  out.forEach((a, i) => {
+    if (!joins?.[i] || (i && joins[i - 1])) return;
+    let j = i; while (j < out.length - 1 && joins[j]) j++;
+    const members = ayahs.slice(i, j + 1);
+    if (members.length < 2) return;
+    const block = (num: boolean) => { const m = mergeJoinedAyahs(members, num); return { ar: m.ar, tr: m.tr, ...cuts(m) }; };
+    Object.assign(a, { block: { num: block(true), plain: block(false) } });
+  });
   return c.json({ ayahs: out, estSec: Math.round(quranEstimateSec(ayahs, readOf(b.read))) });
 });
 

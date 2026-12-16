@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS, ayahNumberMark, ayahTextSum,
-  AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, ayahRangeLabel, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
+  AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, ayahRangeLabel, mergeJoinedAyahs, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
   SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
 } from "./index.ts";
 
@@ -391,4 +391,16 @@ test("связанные аяты под одной подписью: «Аль-�
   assert.equal(ayahRangeLabel("1:3", "1:4", "bars"), "| 1:3–4 |");
   assert.equal(ayahRangeLabel("2:1", "2:3", "namepipe"), "Аль-Бакара | 1–3");
   assert.equal(ayahRangeLabel("1:7", "2:1", "colon"), "1:7", "разные суры: подпись первого аята");
+});
+
+test("связанные аяты одним блоком: текст с внутренним номером, один перевод (ролик и предпросмотр)", () => {
+  const m = [{ key: "1:3", ar: "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ", tr: "Милостивому, Милосердному, " }, { key: "1:4", ar: "مَٰلِكِ يَوْمِ ٱلدِّينِ", tr: "Властелину Дня воздаяния!" }];
+  const a = mergeJoinedAyahs(m, true);
+  assert.equal(a.key, "1:4");
+  assert.equal(a.ar, "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ۝٣ مَٰلِكِ يَوْمِ ٱلدِّينِ");
+  assert.equal(a.tr, "Милостивому, Милосердному, Властелину Дня воздаяния!");
+  assert.equal(mergeJoinedAyahs(m, false).ar, "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ مَٰلِكِ يَوْمِ ٱلدِّينِ");
+  // Внутренний номер держится за словом перед ним: части режутся по словам, номер не уходит в начало строки.
+  const sp = splitAyah(a.ar, a.tr, 3, a.key, "lines");
+  assert.ok(sp.ar.every((p) => !p.startsWith("۝")));
 });
