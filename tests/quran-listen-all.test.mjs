@@ -8,7 +8,8 @@ const js = readFileSync(new URL("../apps/worker/public/app/quran/quran.js", impo
 const body = js.slice(js.indexOf("function listen()"), js.indexOf("function stopReciter()"));
 
 test("«Послушать» берёт все выбранные аяты, а не только первый", () => {
-  assert.match(body, /const list = ayahKeys\(\);/);
+  assert.match(body, /const list = listenList\(\);/);
+  assert.match(js, /function listenList\(\) \{\n  const list = ayahKeys\(\)\.map/);
   assert.equal(body.includes("slice(0, 1)"), false);
 });
 

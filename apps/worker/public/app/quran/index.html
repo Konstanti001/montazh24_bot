@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261216t" />
+  <link rel="modulepreload" href="./quran.js?v=20261216u" />
   <link rel="modulepreload" href="../subsettings.js?v=20261216r" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261216t" />
+  <link rel="stylesheet" href="./quran.css?v=20261216u" />
 </head>
 <body>
   <main class="qmain">
@@ -42,15 +42,23 @@
           <!-- Одна строка вместо полей Сура/От/До: нажатие открывает барабан выбора (drum.js). -->
           <button type="button" id="ayahField" class="ayf" aria-haspopup="dialog"></button>
           <div id="countWarn" class="warn hidden"></div>
-          <!-- Галочка-подпись, как «Текст перевода на экране» (Mi 2026-12-14): мелкий приглушённый шрифт вместо тумблера. -->
-          <label class="tx-ck tx-ck-sm"><input id="basmala" type="checkbox" /><i aria-hidden="true"></i><span>Начать с басмалы</span></label>
-          <div class="qsec">Кто читает</div>
-          <!-- Список чтецов шторкой (reciters.js); скрытый select держит значение для остального кода. -->
-          <button type="button" id="reciterField" class="rc-field" aria-haspopup="dialog"></button>
+          <!-- Шаг в три строки (Mi 2026-12-16): аяты; чтец с маленькой кнопкой ▶/❚❚ в начале строки (как магнитофон,
+               значок того же рисунка, что волна и наушники); под ним мелкие опции галочками. Подписи «Кто читает» и
+               кнопки «Послушать» больше нет. Узкий экран: имя чтеца обрезается многоточием. -->
+          <div class="rc-line">
+            <button type="button" id="listen" class="rc-play" aria-label="Послушать выбранные аяты" aria-pressed="false"></button>
+            <!-- Список чтецов шторкой (reciters.js); скрытый select держит значение для остального кода. -->
+            <button type="button" id="reciterField" class="rc-field" aria-haspopup="dialog" aria-label="Кто читает"></button>
+          </div>
           <select id="reciter" class="hidden" aria-hidden="true" tabindex="-1"></select>
-          <button type="button" id="listen" class="secondary">Послушать</button>
-          <div id="listenNote" class="listen-note"></div>
-          <audio id="player" class="hidden" controls preload="none"></audio>
+          <audio id="player" class="hidden" preload="none"></audio>
+          <!-- Галочки-подписи, как «Текст перевода на экране» (Mi 2026-12-14): мелкий приглушённый шрифт вместо тумблера.
+               Порядок как в чтении: сначала аузу, потом басмала. -->
+          <div class="q-opts">
+            <span class="q-opts-t">Начать с</span>
+            <label class="tx-ck tx-ck-sm" id="istiadhaRow"><input id="istiadha" type="checkbox" /><i aria-hidden="true"></i><span>аузу</span></label>
+            <label class="tx-ck tx-ck-sm"><input id="basmala" type="checkbox" /><i aria-hidden="true"></i><span>басмалы</span></label>
+          </div>
           <!-- Перевод голосом и тафсир (решение Mi 2026-12-13): только админам и тем, кому админ открыл доступ
                в админке («Перевод и тафсир»). Тафсир — одна строка, сам он на отдельной странице. -->
           <div id="qExtras" class="hidden">
@@ -291,6 +299,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261216t"></script>
+  <script type="module" src="./quran.js?v=20261216u"></script>
 </body>
 </html>

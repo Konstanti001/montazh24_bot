@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { globalAyah, parseBrandbook, parseTextReelSpec, SURAH_AYAHS } from "@montazher/shared";
+import { globalAyah, istiadhaUrls, parseBrandbook, parseTextReelSpec, SURAH_AYAHS } from "@montazher/shared";
 import { quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
 import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirPlan } from "../src/lib/quran.ts";
-import { quranCaption, mp3Seconds } from "../src/lib/quran.ts";
+import { quranCaption, mp3Seconds, istiadhaKey } from "../src/lib/quran.ts";
 
 const OWNER = 100;
 const USER = 200;
@@ -485,6 +485,35 @@ test("общая база: сура скачивается один раз це�
   assert.equal(calls.length, 2);
   assert.deepEqual(b[0], a[1]);
   assert.equal(b.length, 6);
+});
+
+test("аузу чтеца: берётся с everyayah один раз и хранится в общей базе; у кого нет файла — запоминаем «нет»", async () => {
+  assert.equal(istiadhaUrls("ar.alafasy")[0], "https://everyayah.com/data/Alafasy_128kbps/audhubillah.mp3");
+  assert.equal(istiadhaUrls("ea.ghamadi")[0], "https://everyayah.com/data/Ghamadi_40kbps/audhubillah.mp3");
+  assert.deepEqual(istiadhaUrls("own.neizvestnyy"), []);
+  const stored = new Map<string, unknown>();
+  const bucket = {
+    head: async (k: string) => (stored.has(k) ? { uploaded: new Date() } : null),
+    put: async (k: string, v: unknown) => void stored.set(k, v),
+  };
+  const asked: string[] = [];
+  const f = (async (u: string) => {
+    asked.push(u);
+    return u.includes("Alafasy_128kbps") ? new Response(new Uint8Array(2000)) : new Response("no", { status: 404 });
+  }) as unknown as typeof fetch;
+  assert.equal(await istiadhaKey({ BUCKET: bucket } as never, "ar.alafasy", f), "quran-cache/audio/ar.alafasy/istiadha.mp3");
+  assert.equal(await istiadhaKey({ BUCKET: bucket } as never, "ar.alafasy", f), "quran-cache/audio/ar.alafasy/istiadha.mp3");
+  assert.equal(asked.length, 1, "второй раз из общей базы");
+  // No file in any folder: «нет» is kept, the source is not asked again.
+  assert.equal(await istiadhaKey({ BUCKET: bucket } as never, "ar.abdullahbasfar", f), null);
+  const n = asked.length;
+  assert.equal(await istiadhaKey({ BUCKET: bucket } as never, "ar.abdullahbasfar", f), null);
+  assert.equal(asked.length, n);
+  // A source that is down is not remembered as «нет».
+  const down = (async () => new Response("err", { status: 503 })) as unknown as typeof fetch;
+  assert.equal(await istiadhaKey({ BUCKET: bucket } as never, "ar.husary", down), null);
+  assert.ok(!stored.has("quran-cache/audio/ar.husary/istiadha.none"));
+  assert.equal(await istiadhaKey({ BUCKET: bucket } as never, "own.neizvestnyy", f), null);
 });
 
 test("тафсир к аяту хранится в общей базе", async () => {
