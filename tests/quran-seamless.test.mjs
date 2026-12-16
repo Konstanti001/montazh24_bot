@@ -98,3 +98,14 @@ test("метка кеша seamless.js везде одна (Telegram держит
   const stamps = new Set(files.flatMap((f) => [...read(f).matchAll(/seamless\.js(\?v=\w+)/g)].map((m) => m[1])));
   assert.equal(stamps.size, 1, [...stamps].join(", "));
 });
+
+test("▶, пауза и стоп без писка: громкость плавно, один звуковой контекст на страницу (Mi 2026-12-16)", async () => {
+  const { FADE_MS } = await import("../apps/worker/public/app/quran/seamless.js");
+  assert.ok(FADE_MS >= 20 && FADE_MS <= 60, "фейд 20–60 мс: щелчка нет, а нажатие слышно сразу");
+  const js = read("apps/worker/public/app/quran/seamless.js");
+  assert.match(js, /src\.connect\(master\);/, "куски идут через общую громкость");
+  assert.equal(js.includes("src.connect(ctx.destination)"), false);
+  assert.equal(js.includes("ctx.close"), false, "контекст не закрывается и не создаётся заново на каждое нажатие");
+  assert.match(js, /pause\(\) \{\n      run\.paused = true;\n      fade\(ctx, master, 0\);/);
+  assert.match(js, /navigator\.audioSession\.type !== "playback"/, "режим звука ставится один раз");
+});

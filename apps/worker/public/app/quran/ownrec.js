@@ -5,7 +5,7 @@
 import { pushBack } from "../backstack.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261216th";
-import { playSeamless } from "./seamless.js?v=20261217a";
+import { playSeamless } from "./seamless.js?v=20261217b";
 
 const tg = () => globalThis.Telegram?.WebApp;
 const haptic = () => tg()?.HapticFeedback?.selectionChanged?.();
