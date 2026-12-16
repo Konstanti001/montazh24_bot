@@ -5,7 +5,9 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { admin } from "../src/api/admin.ts";
 import { callbackToken } from "../src/lib/crypto.ts";
-import { alignJobId, ayahJoined, handleAlignCallback, kickAlign, ownAyahJoins, ownMissingSurahs, ownRecitersFor, type OwnSurahRow } from "../src/lib/own-reciters.ts";
+import { alignJobId, alignRequest, ayahJoined, finishJuz, handleAlignCallback, juzFill, kickAlign, ownAyahJoins, ownMissingSurahs, ownRecitersFor, type OwnSurahRow } from "../src/lib/own-reciters.ts";
+import { qcache } from "../src/lib/quran.ts";
+import { globalAyah, SURAH_AYAHS } from "@montazher/shared";
 
 /** D1 over SQLite with the real migrations, as in admin.test.ts. */
 function makeD1() {
@@ -184,4 +186,83 @@ test("связанные аяты: чтец читает без остановк
   assert.equal(await ownAyahJoins(env as never, "own.test", ["1:3", "1:5"]), undefined);
   assert.equal(await ownAyahJoins(env as never, "ar.alafasy", ["1:3", "1:4"]), undefined);
   assert.equal(await ownAyahJoins(env as never, "own.other", ["1:3", "1:4"]), undefined);
+});
+
+test("сура из джузов (Mi 2026-12-16): джуз 18 даёт 25:1–20, джуз 19 остальное, тогда сура готова", async () => {
+  const { raw, env, call } = setup();
+  // R2 in memory: text, timing files.
+  const store = new Map<string, string>();
+  (env as any).BUCKET = {
+    head: async (k: string) => (store.has(k) ? { size: store.get(k)!.length } : null),
+    get: async (k: string) => (store.has(k) ? { text: async () => store.get(k)!, json: async () => JSON.parse(store.get(k)!) } : null),
+    put: async (k: string, v: string) => { store.set(k, String(v)); },
+  };
+  const BAS = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";
+  for (const s of [23, 24, 25, 26, 27]) {
+    store.set(qcache.text("quran-uthmani", s), JSON.stringify(Array.from({ length: SURAH_AYAHS[s - 1]! }, (_, i) => ({
+      number: globalAyah(s, i + 1), numberInSurah: i + 1, text: `${i === 0 ? `${BAS} ` : ""}كَلِمَة${s} آيَة${i + 1}`,
+    }))));
+  }
+  raw.prepare(`INSERT INTO own_reciters (id, name_ru, name_ar, public, created_by, created_at) VALUES ('own.aaa', 'Ааа', '', 1, 1, 1)`).run();
+  row(raw, "own.aaa", 23, "ready");
+  row(raw, "own.aaa", 24, "ready");
+  row(raw, "own.aaa", 26, "error"); // its own file failed: a juz may fill it
+
+  // File names: «Juz 18» is the juz, not surah 18.
+  const m = (await (await call("/admin/reciters/match", OWNER, { method: "POST", body: JSON.stringify({ names: ["Juz 18.mp3", "Джуз 19.mp3", "018.mp3"] }) })).json()) as any;
+  assert.deepEqual(m.surahs, [218, 219, 18]);
+
+  assert.deepEqual(await juzFill(env as never, "own.aaa", 18), [25]);
+  assert.deepEqual(await juzFill(env as never, "own.aaa", 19), [25, 26, 27]);
+
+  // Juz 18: all 202 ayahs aligned, only surah 25's 20 cut; the basmala of 24 and 25 marks where they start.
+  raw.prepare(`INSERT INTO own_reciter_surahs (reciter_id, surah, src_key, file_name, bytes, status, attempts, updated_at) VALUES ('own.aaa', 218, 'quran-own/own.aaa/juz/18.mp3', 'Juz 18.mp3', 9000, 'aligning', 1, ?)`).run(Date.now());
+  const req = (await alignRequest(env as never, raw.prepare(`SELECT * FROM own_reciter_surahs WHERE surah = 218`).get() as never))!;
+  assert.equal(req.jobId, "align-aaa-218");
+  assert.equal(req.ayahs.length, 202);
+  assert.equal(req.basmala, null);
+  assert.deepEqual(req.starts!.map(([i, b]) => [i, b?.length]), [[0, 4], [118, 4], [182, 4]]);
+  assert.equal(req.ayahs[182]!.join(" "), "كَلِمَة25 آيَة1");
+  assert.equal(req.ayahPut.filter(Boolean).length, 20);
+  assert.equal(req.ayahPut.findIndex(Boolean), 182);
+  assert.match(req.ayahPut[182]!, new RegExp(`quran-cache/audio/own.aaa/${globalAyah(25, 1)}\\.mp3`));
+  assert.match(req.timingPut, /timing\/juz-18\.json/);
+
+  // The container is done: juz timing has every ayah, `cut` the 20 of surah 25.
+  const span = (i: number) => ({ start: i * 10 + 1, end: i * 10 + 8, from: i * 10, to: i * 10 + 9, conf: i === 190 ? -3 : -0.5, words: [] });
+  store.set("quran-own/own.aaa/timing/juz-18.json", JSON.stringify({ surah: 218, ayahs: Array.from({ length: 202 }, (_, i) => span(i)), cut: Array.from({ length: 20 }, (_, i) => 182 + i) }));
+  const id18 = alignJobId("own.aaa", 218);
+  await handleAlignCallback(env as never, id18, await callbackToken("sec", id18), { status: "done", duration: 2020, ayahs: 20, lowConf: [191] }, () => {});
+  const j18 = raw.prepare(`SELECT status, low_conf FROM own_reciter_surahs WHERE surah = 218`).get() as any;
+  assert.deepEqual([j18.status, j18.low_conf], ["ready", JSON.stringify(["25:9"])]);
+  let s25 = raw.prepare(`SELECT status, ayahs, file_name, src_key, low_conf FROM own_reciter_surahs WHERE reciter_id = 'own.aaa' AND surah = 25`).get() as any;
+  assert.deepEqual([s25.status, s25.ayahs, s25.file_name, s25.src_key, s25.low_conf], ["partial", 20, "Джуз 18", "quran-own/own.aaa/juz/18.mp3", "[9]"]);
+  // Not ready yet: the reel can't take surah 25; the admin page says juz 19 brings the rest.
+  assert.deepEqual(await ownMissingSurahs(env as never, "own.aaa", [25]), [25]);
+  const page = (await (await call("/admin/reciters/own.aaa", OWNER)).json()) as any;
+  const p25 = page.surahs.find((x: any) => x.surah === 25);
+  assert.deepEqual([p25.status, p25.have, p25.needJuz, p25.fromJuz], ["partial", 20, [19], true]);
+  assert.equal(page.surahs.find((x: any) => x.surah === 218).name, "Джуз 18 · 23:1–25:20");
+  // A surah from a juz is cut again through its juz.
+  assert.equal((await call("/admin/reciters/own.aaa/surahs/25/realign", OWNER, { method: "POST" })).status, 400);
+
+  // Juz 19 fills 25:21–77, 26 and 27:1–55.
+  raw.prepare(`INSERT INTO own_reciter_surahs (reciter_id, surah, src_key, file_name, bytes, status, attempts, updated_at) VALUES ('own.aaa', 219, 'quran-own/own.aaa/juz/19.mp3', 'Juz 19.mp3', 9000, 'aligning', 1, ?)`).run(Date.now());
+  const n19 = 57 + 227 + 55;
+  store.set("quran-own/own.aaa/timing/juz-19.json", JSON.stringify({ surah: 219, ayahs: Array.from({ length: n19 }, (_, i) => ({ ...span(i), joined: i === 0 })) }));
+  const low = await finishJuz(env as never, "own.aaa", 219, [1, 58]);
+  assert.deepEqual(low, ["25:21", "26:1"]);
+  s25 = raw.prepare(`SELECT status, ayahs, file_name FROM own_reciter_surahs WHERE surah = 25`).get() as any;
+  assert.deepEqual([s25.status, s25.ayahs, s25.file_name], ["ready", 77, "Джузы 18 + 19"]);
+  assert.equal((raw.prepare(`SELECT status FROM own_reciter_surahs WHERE surah = 26`).get() as any).status, "ready");
+  assert.equal((raw.prepare(`SELECT status, ayahs FROM own_reciter_surahs WHERE surah = 27`).get() as any).status, "partial");
+  assert.deepEqual(await ownMissingSurahs(env as never, "own.aaa", [25, 26]), []);
+  // The two halves are two recordings: 25:20 and 25:21 never join; inside juz 19 the aligner's word stands.
+  const joins = await ownAyahJoins(env as never, "own.aaa", ["25:20", "25:21", "25:22"]);
+  assert.deepEqual(joins, [false, true, false]);
+  // The reciter list counts surahs only (juz rows are files, not surahs).
+  const list = (await (await call("/admin/reciters", OWNER)).json()) as any;
+  assert.equal(list.reciters[0].ready, 4);
+  // Juz 18 again, now that 25 is whole from juz files: it still fills 25 (its first half).
+  assert.deepEqual(await juzFill(env as never, "own.aaa", 18), [25]);
 });

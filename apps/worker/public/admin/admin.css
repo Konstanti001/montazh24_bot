@@ -137,6 +137,7 @@ input, select, textarea { font-size: 16px !important; }
 .rs .st { flex: none; font-size: 13px; color: var(--hint); }
 .rs .st.ready { color: var(--ok); }
 .rs .st.error { color: var(--bad); }
+.rs .st.partial { color: var(--bad); }
 .rs .st.aligning, .rs .st.waiting { color: var(--accent); }
 .rs .acts { display: flex; gap: 16px; }
 .rs .acts .link, .pk .link { min-height: 36px; padding: 4px 0; font-size: 14px; }

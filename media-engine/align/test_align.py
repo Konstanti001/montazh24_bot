@@ -122,3 +122,23 @@ lp, at = synth_seq([a2[0], a2[1], None, a2[0], a2[1], a2[2], a2[3]])
 res, _ = align(lp, [], [a2], vocab, 0, 1)
 assert abs(res[0]["start"] - at[2]) <= 2, (res[0]["start"], at)
 print("repeats ok")
+
+# A juz file (Mi 2026-12-16): the end of one surah, the next surah's basmala, the next surah. The basmala belongs to
+# neither ayah file, the last ayah of the first surah is never «joined» to the next surah.
+juz_text = [ayahs[2], ayahs[3], ayahs[0], ayahs[1], ayahs[2]]  # «…الصمد», «لم يلد…» | basmala | «قل هو…», «الله الصمد»
+lp, sp = synth(juz_text, pre_noise=40)
+res, b0 = align(lp, [], [ayahs[2], ayahs[3], ayahs[1], ayahs[2]], vocab, 0, 1, starts=[(2, ayahs[0])])
+assert b0 is None
+assert res[2]["boundary"] and not res[1]["boundary"] and res[2]["bas"], res[2]
+assert abs(res[2]["bas"][0] - sp[2][0]) <= 2, (res[2]["bas"], sp[2])
+for (s, e), a in zip([sp[0], sp[1], sp[3], sp[4]], res):
+    assert abs(a["start"] - s) <= 2 and abs(a["end"] - e) <= 2, ("juz", s, e, a["start"], a["end"])
+wave = np.zeros(int(lp.shape[0] * FRAME * 16000), dtype=np.float32)
+for s, e in sp:
+    a, b = int(s * FRAME * 16000), int(e * FRAME * 16000)
+    wave[a:b] = 0.3 * np.sin(np.arange(b - a) / 5)
+cut_points(wave, res, b0, len(wave) / 16000)
+assert res[1]["to"] <= sp[2][0] * FRAME + 0.01, ("first surah ends before the basmala", res[1]["to"], sp[2][0] * FRAME)
+assert res[2]["from"] >= sp[2][1] * FRAME - 0.01, ("next surah starts after its basmala", res[2]["from"], sp[2][1] * FRAME)
+assert not any(a.get("joined") for a in res), res
+print("juz ok", [(a["from"], a["to"]) for a in res])

@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>Админка · ИИ-монтажёр</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./admin.css?v=20261215b" />
+  <link rel="stylesheet" href="./admin.css?v=20261216a" />
 </head>
 <body>
   <main id="app">
@@ -68,10 +68,10 @@
         <input id="rcAr" class="field" type="text" maxlength="60" dir="auto" placeholder="Имя по-арабски (для кадра)" aria-label="Имя чтеца по-арабски" />
         <label class="access" for="rcPublic"><span>Показывать всем<small class="muted">Выключено: чтеца видят только админы</small></span><input id="rcPublic" type="checkbox" class="sw" /></label>
         <input id="rcFiles" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac" class="hidden" />
-        <button id="rcPick" class="primary wide">Выбрать файлы сур</button>
+        <button id="rcPick" class="primary wide">Выбрать файлы сур или джузов</button>
         <div id="rcPickBox" class="panel hidden">
           <div class="row"><h2 id="rcPickSum"></h2><button id="rcClear" class="link">Очистить</button></div>
-          <p class="muted small">Сура узнаётся по имени файла (002.mp3, Al-Baqarah.mp3). Не закрывайте страницу, пока идёт загрузка.</p>
+          <p class="muted small">Сура узнаётся по имени файла (002.mp3, Al-Baqarah.mp3), джуз тоже (Juz 18.mp3): из джуза возьмём суры, которых нет отдельными файлами. Не закрывайте страницу, пока идёт загрузка.</p>
           <ul id="rcPicked" class="list plain"></ul>
           <button id="rcUpload" class="primary wide"></button>
         </div>
@@ -131,6 +131,6 @@
     <button data-tab="errors">Ошибки</button>
   </nav>
   <script src="./admin.js?v=20261215c"></script>
-  <script src="./reciters.js?v=20261215d"></script>
+  <script src="./reciters.js?v=20261216a"></script>
 </body>
 </html>
