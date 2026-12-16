@@ -25,3 +25,9 @@ test("ключи аятов идут по фрагментам по порядк
   assert.deepEqual(ayahKeys(S), ["1:1", "1:3", "1:7"]);
   assert.deepEqual(ayahKeys({ rows: [{ surah: 1, from: 1, to: 7 }] }), ["1:1", "1:2", "1:3", "1:4", "1:5", "1:6", "1:7"]);
 });
+
+test("следующий аят скачивается целиком, пока играет этот: связанные аяты звучат без разрыва (Mi 2026-12-16)", () => {
+  assert.match(body, /const whole = \(u\) => fetch\(u\)[\s\S]*createObjectURL[\s\S]*\.catch\(\(\) => u\)/);
+  assert.match(body, /ahead = \{ k, u: url\(list\[k\]\)\.then\(whole\) \}/);
+  assert.match(body, /drop\(run\.src\)/, "старый файл освобождается");
+});

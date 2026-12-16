@@ -128,7 +128,8 @@ function refreshLength() {
 const lenSec = () => { try { return S.real?.body === timelineBody() ? S.real.sec : S.estSec; } catch { return S.estSec; } };
 
 function ayahsBody() {
-  return JSON.stringify({ ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, read: readEff(), peek: true });
+  // The reciter too: an own reciter's ayahs read on without a stop come marked (`joined`), «Текст аятов» shows them together.
+  return JSON.stringify({ ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, read: readEff(), reciter: $("reciter").value, peek: true });
 }
 async function loadAyahs() {
   if (S.ayahs) return S.ayahs;
@@ -195,6 +196,12 @@ function numMark(key) {
   return box;
 }
 let drawnSplit = null;
+/** The ayahs in runs: an ayah marked `joined` (the reciter read on into the next one) and the next go together. */
+function joinedRuns(ayahs) {
+  const out = [];
+  ayahs.forEach((a, i) => { if (i && ayahs[i - 1].joined) out[out.length - 1].push(a); else out.push([a]); });
+  return out;
+}
 function drawAyahs() {
   const ar = $("subsOn").checked, tr = $("trOn").checked;
   const box = $("ayahs");
@@ -208,26 +215,31 @@ function drawAyahs() {
     const resplit = drawn === S.ayahs && drawnSplit !== null;
     drawn = S.ayahs; drawnSplit = split;
     const list = $("ayahsIn"); list.innerHTML = "";
-    for (const a of S.ayahs ?? []) {
-      const card = el("div", "qayah");
-      card.append(el("div", "k", a.key));
-      // «Частями»: the same parts as in the reel, numbered, each Arabic part with its piece of the translation.
-      const cut = split === "parts" ? a.sents ?? a.parts : a.parts;
-      if (split && cut && cut.ar.length > 1) {
-        cut.ar.forEach((p, i) => {
-          const row = el("div", "qpart");
-          const ln = line("ar", p);
-          if (i === cut.ar.length - 1) ln.firstChild.append(" ", numMark(a.key));
-          row.append(el("span", "pn", String(i + 1)), ln);
-          if (cut.tr[i]) row.append(line("tr", cut.tr[i]));
-          card.append(row);
-        });
-      } else {
-        const ln = line("ar", a.ar);
-        ln.firstChild.append(" ", numMark(a.key));
-        card.append(ln);
-        if (a.tr) card.append(line("tr", a.tr));
+    for (const group of joinedRuns(S.ayahs ?? [])) {
+      const card = el("div", group.length > 1 ? "qayah joined" : "qayah");
+      // Ayahs the reciter read on without a stop: one card, as one block and one frame in the reel (Mi 2026-12-16).
+      const last = group[group.length - 1];
+      card.append(el("div", "k", group.length > 1 ? `${group[0].key}–${last.key.split(":")[1]} *` : group[0].key));
+      for (const a of group) {
+        // «Частями»: the same parts as in the reel, numbered, each Arabic part with its piece of the translation.
+        const cut = split === "parts" ? a.sents ?? a.parts : a.parts;
+        if (split && cut && cut.ar.length > 1) {
+          cut.ar.forEach((p, i) => {
+            const row = el("div", "qpart");
+            const ln = line("ar", p);
+            if (i === cut.ar.length - 1) ln.firstChild.append(" ", numMark(a.key));
+            row.append(el("span", "pn", String(i + 1)), ln);
+            if (cut.tr[i]) row.append(line("tr", cut.tr[i]));
+            card.append(row);
+          });
+        } else {
+          const ln = line("ar", a.ar);
+          ln.firstChild.append(" ", numMark(a.key));
+          card.append(ln);
+          if (a.tr) card.append(line("tr", a.tr));
+        }
       }
+      if (group.length > 1) card.append(el("div", "jnote", "* Чтец прочитал аяты вместе, без остановки"));
       list.append(card);
     }
     if (resplit && !reduceMotion()) {
@@ -275,6 +287,10 @@ function listen() {
   const run = { reciter, i: 0 };
   S.listening = run;
   const url = (k) => api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(k)}`).then((r) => r.url);
+  // The next ayah is downloaded whole while this one plays, so it starts the moment this one ends: ayahs the reciter
+  // read on without a stop sound together, as in the reel (Mi 2026-12-16). If the download fails, its link plays.
+  const whole = (u) => fetch(u).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status))))).then((b) => URL.createObjectURL(b)).catch(() => u);
+  const drop = (u) => { if (u?.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(u), 1000); };
   let ahead = null;
   const step = async () => {
     if (S.listening !== run) return;
@@ -282,11 +298,13 @@ function listen() {
     $("listenNote").textContent = list.length > 1 ? `Аят ${list[run.i]} · ${run.i + 1} из ${list.length}` : `Аят ${list[run.i]}`;
     try {
       const u = await (ahead?.k === run.i ? ahead.u : url(list[run.i]));
-      if (S.listening !== run) return;
+      if (S.listening !== run) { drop(u); return; }
+      drop(run.src);
+      run.src = u;
       p.src = u;
       p.play().catch(() => {});
-      // The next ayah is asked for while this one plays.
-      if (run.i + 1 < list.length) { const k = run.i + 1; ahead = { k, u: url(list[k]) }; ahead.u.catch(() => {}); }
+      // The next ayah is asked for and downloaded while this one plays.
+      if (run.i + 1 < list.length) { const k = run.i + 1; ahead = { k, u: url(list[k]).then(whole) }; ahead.u.catch(() => {}); }
     } catch (e) {
       if (S.listening !== run) return;
       if (!run.failed) toast(e.message || "Не получилось загрузить чтение.");
@@ -1885,7 +1903,11 @@ async function init() {
   loadLookBgs();
   // Нет своего сохранённого стиля, а карточка вида не выбрана: выбрана первая готовая (карточки «Свой стиль» нет).
   if (!S.pin && !hasOwnLook() && S.cfg.pins?.length) pickPin(S.cfg.pins[0].id, true);
-  $("reciter").onchange = () => { stopReciter(); hlRow(); paintReciters(); paintPins(); summary(); };
+  $("reciter").onchange = () => {
+    stopReciter(); hlRow(); paintReciters(); paintPins(); summary();
+    // An own reciter marks the ayahs he read together: the text is asked again (from the shared base, at once).
+    if (String($("reciter").value).startsWith("own.") || S.ayahs?.some((a) => a.joined)) refreshAyahs(true);
+  };
   // «Вид» opened: the chosen ayah's text for the cards, and the picked card in the first place.
   $("pinSec").querySelector(".acc-h").addEventListener("click", () => {
     if (!$("pinSec").classList.contains("open")) return;
