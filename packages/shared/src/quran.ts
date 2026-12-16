@@ -867,6 +867,19 @@ export function ayahNumberMark(key: string): string {
   const n = key.split(":")[1] ?? "";
   return `\u06DD${n.replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)))}`;
 }
+/**
+ * Ayahs the reciter read on without a stop, as one block (Mi 2026-12-16): the texts one after another, with the inner
+ * ayahs' numbers when numbers are shown, the translations one after another; key and the rest of the last ayah.
+ * The reel (media-engine `reciteAyahs`) and the page's «Текст аятов» both build the block with this, so they match.
+ */
+export function mergeJoinedAyahs<T extends { key: string; ar: string; tr: string }>(members: T[], num: boolean): T {
+  const last = members[members.length - 1]!;
+  return {
+    ...last,
+    ar: members.map((a, k) => (num && k < members.length - 1 ? `${a.ar} ${ayahNumberMark(a.key)}` : a.ar)).join(" "),
+    tr: members.map((a) => a.tr.trim()).filter(Boolean).join(" "),
+  };
+}
 /** A trailing ayah number mark in a line of text («… يُوقِنُونَ ۝٤»). */
 export const AYAH_NUMBER_RE = /\s*(\u06DD[\u0660-\u0669]+)$/;
 

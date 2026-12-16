@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { arabicWords, AYAH_AUDIO_BITRATES, ayahNumberMark, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { arabicWords, AYAH_AUDIO_BITRATES, ayahNumberMark, mergeJoinedAyahs, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -295,15 +295,8 @@ export function joinedGroups(n: number, join: boolean[]): number[][] {
   return out;
 }
 
-/** Joined ayahs as one block: the texts one after another (with the inner ayahs' numbers, when numbers are shown). */
-export function mergeAyahs(members: QuranPart["ayahs"], num: boolean): QuranPart["ayahs"][number] {
-  const last = members[members.length - 1]!;
-  return {
-    ...last,
-    ar: members.map((a, k) => (num && k < members.length - 1 ? `${a.ar} ${ayahNumberMark(a.key)}` : a.ar)).join(" "),
-    tr: members.map((a) => a.tr.trim()).filter(Boolean).join(" "),
-  };
-}
+/** Joined ayahs as one block: the shared `mergeJoinedAyahs`, the same the page's «Текст аятов» shows. */
+export const mergeAyahs = (members: QuranPart["ayahs"], num: boolean): QuranPart["ayahs"][number] => mergeJoinedAyahs(members, num);
 
 /** WAV files (48 kHz mono) one after another, with `gap` between them when given. */
 async function glueWavs(path: string, files: string[], gap?: string): Promise<{ path: string; duration: number }> {

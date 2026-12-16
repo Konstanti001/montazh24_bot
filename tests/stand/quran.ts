@@ -53,6 +53,9 @@ const photos = photosDir ? fs.readdirSync(photosDir).filter((n) => /\.(jpe?g|png
 const photoUrl = (i: number) => (photos.length ? `/photos/${encodeURIComponent(photos[i % photos.length]!)}` : "/stand/mount.svg");
 stored.set("quran-cache/look-bgs.json", JSON.stringify({ at: Date.now(), bgs: Object.fromEntries(QURAN_PIN_LOOKS.map((l, i) => [l.id, { url: photoUrl(i), thumb: photoUrl(i), title: l.bg.title, q: l.bg.q }])) }));
 
+// Свой чтец стенда `own.stand`: в Фатихе аяты 3 и 4 прочитаны без остановки (проверка карточки связанных аятов).
+stored.set("quran-own/own.stand/timing/001.json", JSON.stringify({ ayahs: Array.from({ length: 7 }, (_, i) => ({ from: i * 5, to: i * 5 + 5, start: i * 5 + 0.2, end: i * 5 + 4.8, joined: i === 2 })) }));
+
 const api = new Hono<any>();
 api.use("*", async (c, next) => { c.set("user", { id: USER }); await next(); });
 // Длину ролика страница считает сама, когда сервер не ответил: файлы чтецов со стенда недоступны.

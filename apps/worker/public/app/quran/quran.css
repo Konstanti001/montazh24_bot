@@ -19,7 +19,6 @@
 .qayah .ar { direction: rtl; text-align: right; font-family: "Amiri", "Scheherazade New", serif; font-size: 22px; line-height: 1.9; margin: 6px 0; color: #F0D79A; }
 .qayah .tr { font-size: 14px; line-height: 1.5; }
 /* Ayahs the reciter read together: one card, a note at its foot (Mi 2026-12-16). */
-.qayah.joined .qln + .qln.ar-ln { margin-top: 10px; }
 .qayah .jnote { margin-top: 10px; font-size: 12px; line-height: 1.4; color: var(--hint); }
 .qtafsir { background: rgba(0,0,0,.22); border-radius: 14px; padding: 12px; margin-top: 10px; white-space: pre-wrap; font-size: 14px; line-height: 1.55; max-height: 60vh; overflow-y: auto; }
 .qtafsir.ar { direction: rtl; text-align: right; font-size: 18px; line-height: 1.9; }

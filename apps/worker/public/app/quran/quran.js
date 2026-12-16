@@ -201,12 +201,50 @@ function rosetteChar(n) {
   const k = Number(n);
   return k >= 1 && k <= 286 ? String.fromCodePoint(0xE000 + k) : "";
 }
-let drawnSplit = null;
-/** The ayahs in runs: an ayah marked `joined` (the reciter read on into the next one) and the next go together. */
-function joinedRuns(ayahs) {
+let drawnSplit = null, drawnJoin = null;
+/**
+ * The ayahs in runs: an ayah marked `joined` (the reciter read on into the next one) and the next go together, as the
+ * reel puts them (`reciteAyahs`): not when only the translation is read, nor when it is read after each sentence.
+ */
+function joinedRuns(ayahs, together = true) {
   const out = [];
-  ayahs.forEach((a, i) => { if (i && ayahs[i - 1].joined) out[out.length - 1].push(a); else out.push([a]); });
+  ayahs.forEach((a, i) => { if (i && together && ayahs[i - 1].joined) out[out.length - 1].push(a); else out.push([a]); });
   return out;
+}
+/** Joined ayahs are one block in the reel now: the reciter is heard and the translation is not read after each sentence. */
+function joinTogether() {
+  const read = readEff();
+  return read !== "tr" && !(read === "both" && S.trWhen === "part");
+}
+/** An Arabic line; an inner ayah number of a joined block («۝٣» in the text) is drawn as the chosen sign, as in the reel. */
+function arLine(text) {
+  const w = line("ar", "");
+  const box = w.firstChild;
+  const bits = String(text).split(/\s*\u06DD([\u0660-\u0669]+)/);
+  bits.forEach((b, k) => {
+    if (k % 2 === 0) { if (b) box.append(b); return; }
+    box.append(" ", numMark(`0:${b.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))}`), " ");
+  });
+  return w;
+}
+/** One ayah (or a joined block) in a card: whole, or in the same parts as the reel, each with its piece of translation. */
+function drawAyah(card, a, split) {
+  const cut = split === "parts" ? a.sents ?? a.parts : a.parts;
+  if (split && cut && cut.ar.length > 1) {
+    cut.ar.forEach((p, i) => {
+      const row = el("div", "qpart");
+      const ln = arLine(p);
+      if (i === cut.ar.length - 1) ln.firstChild.append(" ", numMark(a.key));
+      row.append(el("span", "pn", String(i + 1)), ln);
+      if (cut.tr[i]) row.append(line("tr", cut.tr[i]));
+      card.append(row);
+    });
+  } else {
+    const ln = arLine(a.ar);
+    ln.firstChild.append(" ", numMark(a.key));
+    card.append(ln);
+    if (a.tr) card.append(line("tr", a.tr));
+  }
 }
 function drawAyahs() {
   const ar = $("subsOn").checked, tr = $("trOn").checked;
@@ -217,36 +255,26 @@ function drawAyahs() {
   box.classList.toggle("no-ar", !ar);
   box.classList.toggle("no-tr", !tr);
   const split = $("show").value !== "ayah" ? $("show").value : false;
-  if (drawn !== S.ayahs || drawnSplit !== split) {
+  // Joined ayahs are drawn as the reel builds them: with the inner number only when numbers are shown.
+  const join = `${joinTogether()}|${$("numOn").checked}`;
+  if (drawn !== S.ayahs || drawnSplit !== split || drawnJoin !== join) {
     // Only «Разбить на предложения» changed: the same text is cut at once (no request) and the parts slide in one by one.
-    const resplit = drawn === S.ayahs && drawnSplit !== null;
-    drawn = S.ayahs; drawnSplit = split;
+    const resplit = drawn === S.ayahs && drawnSplit !== null && drawnSplit !== split;
+    drawn = S.ayahs; drawnSplit = split; drawnJoin = join;
     const list = $("ayahsIn"); list.innerHTML = "";
-    for (const group of joinedRuns(S.ayahs ?? [])) {
-      const card = el("div", group.length > 1 ? "qayah joined" : "qayah");
-      // Ayahs the reciter read on without a stop: one card, as one block and one frame in the reel (Mi 2026-12-16).
-      const last = group[group.length - 1];
-      card.append(el("div", "k", group.length > 1 ? `${group[0].key}–${last.key.split(":")[1]} *` : group[0].key));
-      for (const a of group) {
-        // «Частями»: the same parts as in the reel, numbered, each Arabic part with its piece of the translation.
-        const cut = split === "parts" ? a.sents ?? a.parts : a.parts;
-        if (split && cut && cut.ar.length > 1) {
-          cut.ar.forEach((p, i) => {
-            const row = el("div", "qpart");
-            const ln = line("ar", p);
-            if (i === cut.ar.length - 1) ln.firstChild.append(" ", numMark(a.key));
-            row.append(el("span", "pn", String(i + 1)), ln);
-            if (cut.tr[i]) row.append(line("tr", cut.tr[i]));
-            card.append(row);
-          });
-        } else {
-          const ln = line("ar", a.ar);
-          ln.firstChild.append(" ", numMark(a.key));
-          card.append(ln);
-          if (a.tr) card.append(line("tr", a.tr));
-        }
+    for (const group of joinedRuns(S.ayahs ?? [], joinTogether())) {
+      const block = group.length > 1 ? group[0].block?.[$("numOn").checked ? "num" : "plain"] : null;
+      if (!block) {
+        for (const a of group) { const card = el("div", "qayah"); card.append(el("div", "k", a.key)); drawAyah(card, a, split); list.append(card); }
+        continue;
       }
-      if (group.length > 1) card.append(el("div", "jnote", "* Чтец прочитал аяты вместе, без остановки"));
+      // Ayahs the reciter read on without a stop (Mi 2026-12-16): one card exactly as the reel's frame, one Arabic text
+      // with the inner number and one translation, cut into the same parts (the server cuts the block as the reel does).
+      const card = el("div", "qayah joined");
+      const last = group[group.length - 1];
+      card.append(el("div", "k", `${group[0].key}–${last.key.split(":")[1]} *`));
+      drawAyah(card, { ...block, key: last.key }, split);
+      card.append(el("div", "jnote", "* Чтец прочитал аяты вместе, без остановки: в ролике они в одном кадре"));
       list.append(card);
     }
     if (resplit && !reduceMotion()) {
@@ -1955,7 +1983,7 @@ async function init() {
   $("showAyahs").onclick = showAyahs;
   seg("outSeg", setOutput);
   $("readOn").addEventListener("change", () => { haptic(); setRead($("readOn").checked ? "both" : "ar"); });
-  $("trWhen").onclick = () => { haptic(); S.trWhen = TR_NEXT[S.trWhen] ?? "end"; showTrWhen(true); stopTrListen(); summary(); savePrefsSoon(); };
+  $("trWhen").onclick = () => { haptic(); S.trWhen = TR_NEXT[S.trWhen] ?? "end"; showTrWhen(true); stopTrListen(); summary(); savePrefsSoon(); refreshAyahs(false); };
   showTrWhen(false);
   $("splitWhen").onclick = () => { haptic(); $("show").value = SPLIT_NEXT[$("show").value] ?? "ayah"; showSplit(true); $("show").dispatchEvent(new Event("change", { bubbles: true })); };
   $("readVoiceLink").onclick = pickNarrator;
