@@ -18,7 +18,7 @@ import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
-import { ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
+import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
 import { ayahFirstStyle, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -271,15 +271,18 @@ const readOf = (x: unknown): "ar" | "tr" | "both" => (x === "tr" || x === "both"
 
 /** The chosen ayahs with their translation, to read before building. */
 quran.post("/ayahs", async (c) => {
-  const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; show?: unknown; read?: unknown; peek?: unknown }>().catch(() => ({} as { ranges?: unknown; show?: unknown; read?: unknown; peek?: unknown }));
+  const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; show?: unknown; read?: unknown; peek?: unknown; reciter?: unknown }>().catch(() => ({} as { ranges?: unknown; show?: unknown; read?: unknown; peek?: unknown; reciter?: unknown }));
   const ch = readChoice(b);
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
+  // An own reciter: `joined` on an ayah he read on into the next one without a stop (the reel keeps them together).
+  const joins = typeof b.reciter === "string" && isOwnReciter(b.reciter)
+    ? await ownAyahJoins(c.env, b.reciter, ayahs.map((a) => a.key)).catch(() => undefined) : undefined;
   // `peek`: the page loads the text ahead, while the ayahs are being chosen; it is counted as opened by /opened.
   if (b.peek !== true) await countAyahs(c.env, rangeKeys(ch.ranges), "opened");
   // «Частями»: the same parts as in the reel, so the page can show how each ayah and its translation are cut.
   // Always sent (Mi 2026-12-11): «Разбить на предложения» then splits the open text at once, with no new request.
   // Both ways of cutting are sent: «в одну строку» (`parts`) and «по предложениям» (`sents`), so the page switches at once.
-  const out = ayahs.map((a) => ({ ...a, parts: splitAyah(a.ar, a.tr, undefined, a.key, "lines"), sents: splitAyah(a.ar, a.tr, SENTENCE_WORDS, a.key, "sentences") }));
+  const out = ayahs.map((a, i) => ({ ...a, parts: splitAyah(a.ar, a.tr, undefined, a.key, "lines"), sents: splitAyah(a.ar, a.tr, SENTENCE_WORDS, a.key, "sentences"), ...(joins?.[i] ? { joined: true } : {}) }));
   return c.json({ ayahs: out, estSec: Math.round(quranEstimateSec(ayahs, readOf(b.read))) });
 });
 
