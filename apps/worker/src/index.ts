@@ -6,6 +6,7 @@ import { handleUpdate } from "./bot/handlers.ts";
 import { safeEqual } from "./lib/crypto.ts";
 import { deleteOldSources, getJob } from "./lib/db.ts";
 import { handleAlignCallback, kickAlign, runAlignMessage, type AlignCallback } from "./lib/own-reciters.ts";
+import { handleRecCallback, kickRecordings, runRecMessage, type RecCallback } from "./lib/recordings.ts";
 import { finishOAuth, oauthPage, platformFromCode, runPublication } from "./lib/publish.ts";
 import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest, handleMotionRequest } from "./lib/jobs.ts";
 
@@ -55,6 +56,10 @@ app.post("/internal/jobs/:id/translate", async (c) =>
 app.post("/internal/align/:id/callback", async (c) =>
   handleAlignCallback(c.env, c.req.param("id"), c.req.header("X-Callback-Token") ?? "", await c.req.json<AlignCallback>(), (p) => c.executionCtx.waitUntil(p)),
 );
+// «Своя запись»: how the search and the cut of a user's recording go; the answer to «found» is what to cut.
+app.post("/internal/rec/:id/callback", async (c) =>
+  handleRecCallback(c.env, c.req.param("id"), c.req.header("X-Callback-Token") ?? "", await c.req.json<RecCallback>()),
+);
 // The sign-in to YouTube / Pinterest comes back here (see lib/publish.ts).
 app.get("/oauth/:platform/callback", async (c) => {
   const p = platformFromCode(c.req.param("platform"));
@@ -72,6 +77,7 @@ export default {
   async scheduled(event: ScheduledController, env: Env) {
     // Every 10 minutes: a surah whose alignment was cut off by a deploy goes back in line, and the line moves on.
     await kickAlign(env).catch((e) => console.error("align kick", e));
+    await kickRecordings(env).catch((e) => console.error("rec kick", e));
     if (event.cron === ALIGN_CRON) return;
     const n = await deleteOldSources(env);
     if (n) console.log(`old sources removed: ${n}`);
@@ -79,6 +85,11 @@ export default {
 
   async queue(batch: MessageBatch<RenderMessage>, env: Env) {
     for (const msg of batch.messages) {
+      if (msg.body.rec !== undefined) {
+        await runRecMessage(env, msg.body.rec).catch((e) => console.error("rec crashed", e));
+        msg.ack();
+        continue;
+      }
       if (msg.body.align) {
         await runAlignMessage(env, msg.body.align).catch((e) => console.error("align crashed", e));
         msg.ack();

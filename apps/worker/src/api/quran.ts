@@ -19,6 +19,8 @@ import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
+import { getRec, recEnabled, recOut, recReciter, recRecitersFor, runRec, startRec, uploadedRec, cleanName, type RecRow } from "../lib/recordings.ts";
+import { cleanRecRanges, isRecReciter, recMissing, recRangesLabel } from "@montazher/shared";
 import { ayahFirstStyle, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -187,9 +189,12 @@ quran.get("/config", async (c) => {
     // `hl`: the reciter's words have times at Quran.Foundation («Подсветка слова» is offered for him).
     // Own reciters («Свои чтецы», uploaded by an admin) come first with the surahs they have; admins see all of them.
     reciters: [
+      // «Своя запись» (Mi 2026-12-16): the user's own recordings first, each with the ayahs found in it.
+      ...(recEnabled(c.env, user.id) ? await recRecitersFor(c.env, user.id) : []),
       ...(await ownRecitersFor(c.env, isAdmin(c.env, user.id))),
       ...Object.entries(QURAN_RECITERS).filter(([id]) => !isQfOnlyReciter(id) || qfConfigured(c.env)).map(([id, title]) => ({ id, title, ar: QURAN_RECITERS_AR[id as BuiltinReciter], ...(EVERYAYAH_FOLDERS[id] ? { folder: EVERYAYAH_FOLDERS[id] } : {}), ...(QF_WORD_RECITERS[id] && qfConfigured(c.env) ? { hl: true } : {}) })),
     ],
+    ownRec: recEnabled(c.env, user.id),
     translations: Object.entries(QURAN_TRANSLATIONS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
     tafsirs: Object.entries(QURAN_TAFSIRS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
     themes: Object.entries(STOCK_THEMES).map(([id, t]) => ({ id, title: t.title })),
@@ -227,6 +232,87 @@ quran.put("/prefs", async (c) => {
   const pid = c.req.query("project");
   if (pid) await updateState(c.env, user.id, "quran", pid, (s) => ({ ...s, prefs, ...(picked ? { picked } : {}) }));
   return c.json({ ok: true, prefs });
+});
+
+// ---------- «Своя запись» (Mi 2026-12-16) ----------
+// The page sends the file straight to storage, then the container finds which ayahs it reads and cuts it; the page
+// asks how it goes every couple of seconds. Trial: admins (QURAN_OWN_REC=all opens it to everyone).
+
+quran.use("/rec/*", async (c, next) => {
+  if (!recEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
+  await next();
+});
+quran.use("/rec", async (c, next) => {
+  if (!recEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
+  await next();
+});
+
+quran.post("/rec", async (c) => {
+  const b = await c.req.json<{ fileName?: unknown; bytes?: unknown; name?: unknown; nameAr?: unknown }>().catch(() => ({} as never));
+  const r = await startRec(c.env, c.get("user").id, b);
+  if ("error" in r) return c.json({ error: r.error, detail: r.error === "too_many" ? "Записей слишком много: удалите старые." : "Файл слишком большой (до 200 МБ)." }, r.status);
+  return c.json({ ...recOut(r.row), uploadUrl: r.uploadUrl });
+});
+
+/** The user's recordings, newest first (the sheet «Своя запись» lists them, also those still being cut). */
+quran.get("/recs", async (c) => {
+  if (!recEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
+  const rows = await c.env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status != 'uploading' ORDER BY created_at DESC LIMIT 30`)
+    .bind(c.get("user").id).all<RecRow>();
+  return c.json({ recordings: (rows.results ?? []).map(recOut) });
+});
+
+quran.get("/rec/:id", async (c) => {
+  const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
+  return row ? c.json(recOut(row)) : c.json({ error: "not_found" }, 404);
+});
+
+/** The file is uploaded: look for its ayahs. Also «try again» after an error. */
+quran.post("/rec/:id/start", async (c) => {
+  const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
+  if (!row) return c.json({ error: "not_found" }, 404);
+  const r = await uploadedRec(c.env, row);
+  if ("fail" in r) return c.json({ error: r.fail, detail: "Файл не дошёл до сервера, загрузите его ещё раз." }, 409);
+  return c.json(recOut(r));
+});
+
+/**
+ * Name of the reciter, «вырезать повторы», or other ayahs than the search found (the user knows better): a new name
+ * only renames; other ayahs or the repeats choice cut the recording again.
+ */
+quran.put("/rec/:id", async (c) => {
+  const user = c.get("user");
+  let row = await getRec(c.env, user.id, c.req.param("id"));
+  if (!row) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ name?: unknown; nameAr?: unknown; keepRepeats?: unknown; ranges?: unknown; search?: unknown }>().catch(() => ({} as never));
+  if (b.name !== undefined || b.nameAr !== undefined) {
+    const ru = b.name !== undefined ? cleanName(b.name) : row.name_ru, ar = b.nameAr !== undefined ? cleanName(b.nameAr) : row.name_ar;
+    await c.env.DB.prepare(`UPDATE quran_recordings SET name_ru = ?, name_ar = ? WHERE id = ?`).bind(ru, ar, row.id).run();
+    row = { ...row, name_ru: ru, name_ar: ar };
+  }
+  const busy = row.status === "uploading";
+  let recut: ReturnType<typeof cleanRecRanges> | undefined;
+  if (typeof b.keepRepeats === "boolean" && Number(b.keepRepeats) !== row.keep_repeats) {
+    await c.env.DB.prepare(`UPDATE quran_recordings SET keep_repeats = ? WHERE id = ?`).bind(b.keepRepeats ? 1 : 0, row.id).run();
+    row = { ...row, keep_repeats: b.keepRepeats ? 1 : 0 };
+    recut = cleanRecRanges(JSON.parse(row.ranges ?? "null"));
+  }
+  if (b.ranges !== undefined) {
+    const r = cleanRecRanges(b.ranges);
+    if (!r) return c.json({ error: "bad_ranges", detail: "Укажите суру и аяты." }, 400);
+    recut = r;
+  }
+  if (!busy && b.search === true) row = await runRec(c.env, row, null);
+  else if (!busy && recut) row = await runRec(c.env, row, recut);
+  return c.json(recOut(row));
+});
+
+quran.delete("/rec/:id", async (c) => {
+  const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
+  if (!row) return c.json({ error: "not_found" }, 404);
+  await c.env.DB.prepare(`DELETE FROM quran_recordings WHERE id = ?`).bind(row.id).run();
+  await c.env.BUCKET.delete(row.src_key).catch(() => undefined);
+  return c.json({ ok: true });
 });
 
 /** A trace in the project: a reciter or a narrator voice the user listened to (shown as listened next time). */
@@ -735,8 +821,18 @@ quran.post("/render", async (c) => {
   }
   const reciter: QuranReciter = isReciterId(body.reciter) ? body.reciter : "ar.alafasy";
   // An own reciter («Свои чтецы») reads only the surahs already uploaded and cut into ayahs.
-  const reciterTitle = await ownReciterTitle(c.env, reciter);
-  if (isOwnReciter(reciter)) {
+  // «Своя запись» (Mi 2026-12-16): the user's recording reads only the ayahs found in it, and only for this user.
+  const rec = isRecReciter(reciter) ? await recReciter(c.env, reciter, user.id) : null;
+  const reciterTitle = rec ? { ru: rec.ru, ar: rec.ar } : await ownReciterTitle(c.env, reciter);
+  if (isRecReciter(reciter)) {
+    if (!rec) return c.json({ error: "bad_reciter", detail: "Этой записи больше нет." }, 400);
+    const need = rangeKeys(ch.ranges).concat(ch.basmala && ch.ranges[0]!.surah !== 1 && ch.ranges[0]!.surah !== 9 ? ["1:1"] : []);
+    const missing = recMissing(rec.ranges, need);
+    if (missing.length) {
+      const bas = missing.includes("1:1") && !rangeKeys(ch.ranges).includes("1:1");
+      return c.json({ error: "reciter_no_surah", detail: bas ? "В записи нет басмалы отдельным аятом: выключите «Басмала»." : `В записи нет аятов: ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? "…" : ""}. В ней есть: ${recRangesLabel(rec.ranges)}.` }, 400);
+    }
+  } else if (isOwnReciter(reciter)) {
     if (!reciterTitle) return c.json({ error: "bad_reciter", detail: "Этого чтеца больше нет." }, 400);
     const need = ch.ranges.map((r) => r.surah).concat(ch.basmala && ch.ranges[0]!.surah !== 1 && ch.ranges[0]!.surah !== 9 ? [1] : []);
     const missing = await ownMissingSurahs(c.env, reciter, need);

@@ -653,3 +653,31 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* Пояснение в скобках под названием строки: кто читает, когда звучит перевод (Mi 2026-12-15). */
 .qd-l dt small { display: block; margin-top: 1px; font-size: 12.5px; line-height: 1.3; white-space: normal; color: var(--hint); opacity: .75; }
 .qd-l dd { align-self: start; }
+
+/* «Своя запись» (Mi 2026-12-16): шторка как «Кто читает» (rc-*), свои части ниже.
+   Строки 48 px и поля 17 px (HIG: Body 17; Safari не увеличивает поле с шрифтом ≥ 16 px), тумблер 51×31 как в iOS,
+   золото только у включённого и у кнопки «Готово». */
+.or-ic { width: 22px; height: 22px; flex-shrink: 0; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.or-note { margin: 10px 4px 0; font-size: 13px; line-height: 1.4; color: var(--hint); }
+.or-note.or-strong { font-size: 17px; color: var(--text); margin: 6px 4px 4px; }
+.or-sheet .rc-row.or-rec .rc-name { color: #FF6B5E; font-variant-numeric: tabular-nums; }
+.or-sheet .rc-row.or-rec .or-ic { stroke: #FF6B5E; }
+.or-sheet .rc-row.or-found .rc-name { white-space: normal; color: var(--accent-light); }
+.or-sheet .rc-row.or-link .rc-name { color: var(--accent); }
+.or-sheet .rc-row .rc-miss { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.or-del { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-right: -12px; flex-shrink: 0; cursor: pointer; }
+.or-x { width: 16px; height: 16px; fill: none; stroke: var(--hint); stroke-width: 2; stroke-linecap: round; }
+.or-bar { height: 4px; margin: 0 14px 12px; border-radius: 2px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.or-bar i { display: block; height: 100%; width: 3%; border-radius: 2px; background: var(--accent); transition: width .3s cubic-bezier(.2, 0, 0, 1); }
+.or-input input { width: 100%; min-width: 0; border: 0; background: none; padding: 0; color: var(--text); font: 17px/1.3 -apple-system, system-ui, sans-serif; outline: none; }
+.or-input input::placeholder { color: var(--hint); }
+.or-pick select { flex: none; max-width: 60%; border: 0; background: none; padding: 0 2px; color: var(--hint); font: 17px/1.3 -apple-system, system-ui, sans-serif; text-align: right; direction: rtl; }
+.or-switch { cursor: pointer; }
+.or-sheet .switch { width: 51px; height: 31px; border-radius: 16px; background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); transition: background .3s cubic-bezier(.2,.8,.2,1); }
+.or-sheet .switch::after { top: 2px; left: 2px; width: 27px; height: 27px; box-shadow: 0 3px 8px rgba(0,0,0,.3), 0 1px 1px rgba(0,0,0,.16); transition: left .3s cubic-bezier(.2,.8,.2,1); }
+.or-sheet .switch:checked { background: linear-gradient(135deg, #E9CD8C, #C5A059 60%, #AE8B4A); }
+.or-sheet .switch:checked::after { left: 22px; }
+.or-done { margin-top: 20px; min-height: 50px; border-radius: 12px; background: linear-gradient(135deg, #E9CD8C, #C5A059 60%, #AE8B4A); color: var(--accent-text); font: 600 17px/1.3 -apple-system, system-ui, sans-serif; }
+.or-done:disabled { opacity: .5; }
+.or-plain { min-height: 44px; background: none; color: var(--hint); font: 17px/1.3 -apple-system, system-ui, sans-serif; margin-top: 4px; }
+.rc-row.or-add .rc-name { color: var(--accent); }

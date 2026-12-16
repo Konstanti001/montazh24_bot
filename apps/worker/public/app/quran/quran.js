@@ -6,7 +6,8 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
 import { openLookStudio } from "./lookstudio.js?v=20261215d";
-import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261215d";
+import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216s";
+import { openOwnRec } from "./ownrec.js?v=20261216s";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
@@ -92,6 +93,36 @@ function changed() {
   summary();
 }
 function ranges() { return S.rows.map((r) => ({ surah: r.surah, from: r.from, to: r.to })); }
+/** Fragments set from outside (the ayahs of an own recording): at most the reel's limits, then the usual refresh. */
+function setRows(rs) {
+  const out = [];
+  let left = S.cfg.maxAyahs;
+  for (const r of rs.slice(0, 6)) {
+    if (left <= 0) break;
+    const to = Math.min(r.to, r.from + left - 1);
+    out.push({ surah: r.surah, from: r.from, to });
+    left -= to - r.from + 1;
+  }
+  if (!out.length) return;
+  S.rows = out;
+  renderRows();
+  changed();
+  savePrefsSoon();
+}
+/**
+ * «Своя запись» готова (Mi 2026-12-16): она становится чтецом в списке (сверху, у этого пользователя), её аяты встают в
+ * шаг 1, перевод и остальное как обычно.
+ */
+function useRecording(rec) {
+  const ranges = rec.ranges || [];
+  const entry = { id: rec.reciter, title: rec.name || "Своя запись", ar: rec.nameAr || rec.name || "", own: true, hl: true, rec: true, recId: rec.id, ranges, surahs: [...new Set(ranges.map((r) => r.surah))] };
+  S.cfg.reciters = [entry, ...S.cfg.reciters.filter((r) => r.id !== entry.id)];
+  fillSelect("reciter", S.cfg.reciters, entry.id);
+  setRows(ranges);
+  $("reciter").value = entry.id;
+  $("reciter").dispatchEvent(new Event("change"));
+  savePrefsSoon();
+}
 
 // ---------- text, audio, tafsir ----------
 // The text of the chosen ayahs is loaded ahead, as soon as they are chosen, so «Текст аятов» opens at once.
@@ -1976,7 +2007,12 @@ async function init() {
     loadAyahs().catch(() => {});
     requestAnimationFrame(() => pinToFront(S.pin || "", false));
   });
-  $("reciterField").onclick = () => openReciters({ list: S.cfg.reciters, value: $("reciter").value, need: S.rows.map((r) => r.surah), onPick: (id) => { $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); } });
+  $("reciterField").onclick = () => openReciters({
+    list: S.cfg.reciters, value: $("reciter").value, need: S.rows.map((r) => r.surah), rows: S.rows,
+    // «Своя запись» (Mi 2026-12-16): а запись без выбранных аятов ставит свои аяты.
+    onPick: (id, recRanges) => { if (recRanges) setRows(recRanges); $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); },
+    onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording }) : null,
+  });
   hlRow();
   $("trListen").onclick = listenTranslation;
   $("listen").onclick = listen;
