@@ -1120,7 +1120,7 @@ function fillSelect(id, items, value) {
 // A card draws the look over the user's first picked frame (or a calm picture of its own): the ayah 94:5 in the
 // mushaf's letters, Kuliev's translation, the label, the reciter's name, lines, bars and the card, as the reel has them.
 const PIN_AR = "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا", PIN_TR = "Воистину, за каждой тягостью наступает облегчение.";
-const PIN_LABEL = { name: "Аш-Шарх · 5", pipe: "94 | 5", colon: "94:5", bars: "| 94:5 |", namepipe: "Аш-Шарх | 5" };
+const PIN_LABEL = { name: "Аш-Шарх · 5", pipe: "94 | 5", colon: "94:5", bars: "| 94:5 |", namepipe: "Аш-Шарх | 5", dash: "94 — 5", diamond: "94 ◆ 5", dot: "94 · 5", arabic: "٩٤:٥" };
 const PIN_BG = {
   night: "radial-gradient(ellipse at 50% 30%,#1d2a44 0%,#0b1020 55%,#04060c 100%)",
   cinema: "linear-gradient(#2c3e50 0%,#4b6378 45%,#7a6a58 70%,#2a221c 100%)",
@@ -1163,7 +1163,8 @@ function pinSample() {
   return {
     // The mushaf's font draws two Tanzil signs as dotted circles: the same signs as the reel draws them (shared mushafText).
     ar: a ? a.ar.replace(/\s*\u06DD[\u0660-\u0669]+$/, "").replace(/\u06DF/g, "\u06E0").replace(/\u06ED/g, "") : PIN_AR, tr: a ? a.tr || "" : PIN_TR, num: digits(a ? an : 5),
-    label: { name: `${name} · ${an}`, pipe: `${sn} | ${an}`, colon: `${sn}:${an}`, bars: `| ${sn}:${an} |`, namepipe: `${name} | ${an}` },
+    // The same texts as the reel's label (shared `ayahLabel`); a diamond and the mushaf's Eastern digits since 2026-12-16.
+    label: { name: `${name} · ${an}`, pipe: `${sn} | ${an}`, colon: `${sn}:${an}`, bars: `| ${sn}:${an} |`, namepipe: `${name} | ${an}`, dash: `${sn} — ${an}`, diamond: `${sn} ◆ ${an}`, dot: `${sn} · ${an}`, arabic: `${digits(sn)}:${digits(an)}` },
     rec: { ar: rec?.ar || "مشاري العفاسي", ru: rec?.title || "Мишари Рашид аль-Афаси" },
   };
 }
@@ -1207,7 +1208,7 @@ function pinBack(p) {
 function pinFrame(p, smp, bare = false) {
   const pv = p.pv, page = p.page, d = pv.deco;
   const label = page.label ? (S.ayahs ? smp.label[page.label] : PIN_LABEL[page.label]) : "";
-  const lab = label ? `<div class="pk-pl" style="${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label)}</div>` : "";
+  const lab = label ? `<div class="pk-pl" style="${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label).replace("◆", "<b class=\"pk-dia\">◆</b>")}</div>` : "";
   const glow = pv.ar.glow ? `text-shadow:0 0 ${cq(10)} ${pv.ar.glow},0 0 ${cq(28)} ${pv.ar.glow};` : `text-shadow:0 ${cq(3)} ${cq(8)} rgba(0,0,0,.5);`;
   const num = page.num ? ` <span class="pk-pnum">${smp.num}</span>` : "";
   // A long ayah is drawn smaller, as the reel makes a whole ayah fit (a short one keeps the look's size).

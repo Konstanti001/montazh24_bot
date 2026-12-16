@@ -409,6 +409,8 @@ const GOLD = "#E8C36A";
 /** The translation right under the ayah: the block keeps together, and a line between them has its place. */
 const under = { place: "below" as const };
 
+// 2026-12-16 (просьба Mi): русские шрифты перевода и нумерация аятов у каждого вида свои. Снимок ниже — одобренное
+// состояние 01d3fdc; актуальные шрифты и форматы номера смотрите в packages/shared/src/quran-looks.ts.
 /**
  * The looks of the feed, chosen by Mi on the try-on page (2026-12-13): «Тёмная ночь», «Ночная тетрадь», «Кинотитры»,
  * «Ромб и линия», «Воздух», «Стеклянная карточка», «Золотая полоса» (the gold frame without the frame: the line at the

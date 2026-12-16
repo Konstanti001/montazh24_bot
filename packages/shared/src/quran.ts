@@ -34,8 +34,12 @@ export const SURAH_NAMES = [
 ] as const;
 
 /** Reciters with ayah-by-ayah audio: «ar.» on cdn.islamic.network (alquran.cloud editions), «ea.» on everyayah.com. */
-/** How the small label over a Quran reel reads, for the ayah 2:23 (Mi's Pinterest samples 2026-12-13). */
-export const LABEL_FORMATS = ["name", "pipe", "colon", "bars", "namepipe"] as const;
+/**
+ * How the small label over a Quran reel reads, for the ayah 2:23 (Mi's Pinterest samples 2026-12-13). Mi 2026-12-16:
+ * every look its own numbering («где-то русские, где-то книжные, где-то из мусхафа»): a dash, a diamond, a middle dot,
+ * the mushaf's Eastern Arabic digits.
+ */
+export const LABEL_FORMATS = ["name", "pipe", "colon", "bars", "namepipe", "dash", "diamond", "dot", "arabic"] as const;
 export type LabelFormat = (typeof LABEL_FORMATS)[number];
 export const QURAN_RECITERS = {
   "ar.alafasy": "Мишари Рашид аль-Афаси",
@@ -888,7 +892,7 @@ export function mergeJoinedAyahs<T extends { key: string; ar: string; tr: string
 /** A trailing ayah number mark in a line of text («… يُوقِنُونَ ۝٤»). */
 export const AYAH_NUMBER_RE = /\s*(\u06DD[\u0660-\u0669]+)$/;
 
-/** «Аль-Бакара · 23» / «2 | 23» / «2:23» / «| 2:23 |» / «Аль-Бакара | 23» for the ayah key "2:23". */
+/** «Аль-Бакара · 23» / «2 | 23» / «2:23» / «| 2:23 |» / «Аль-Бакара | 23» / «2 — 23» / «2 ◆ 23» / «2 · 23» / «٢:٢٣» for "2:23". */
 export function ayahLabel(key: string, fmt: LabelFormat = "name"): string {
   const [s, a] = key.split(":").map(Number);
   const name = SURAH_NAMES[(s ?? 0) - 1];
@@ -897,14 +901,27 @@ export function ayahLabel(key: string, fmt: LabelFormat = "name"): string {
   if (fmt === "colon") return `${s}:${a}`;
   if (fmt === "bars") return `| ${s}:${a} |`;
   if (fmt === "namepipe") return `${name} | ${a}`;
+  if (fmt === "dash") return `${s} — ${a}`;
+  if (fmt === "diamond") return `${s} ${LABEL_DIAMOND} ${a}`;
+  if (fmt === "dot") return `${s} · ${a}`;
+  if (fmt === "arabic") return `${eastern(s!)}:${eastern(a)}`;
   return `${name} · ${a}`;
 }
+/** The diamond between the numbers: drawn by a font that has it big enough (`LABEL_SYMBOLS` in fonts.ts). */
+export const LABEL_DIAMOND = "\u25C6";
+const eastern = (n: number) => String(n).replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)));
+/**
+ * Eastern Arabic digits are «Arabic numbers» for the bidi rules: a dash between two of them turns the range around
+ * («٤–١:٣»). Left-to-right marks around the dash keep «١:٣–٤» in order (libass and browsers draw them as nothing).
+ */
+const LRM = "\u200E";
 
 /** Ayahs read on without a stop, shown as one block: «Аль-Фатиха · 3–4», «1:3–4» (same surah; otherwise the first). */
 export function ayahRangeLabel(from: string, to: string, fmt: LabelFormat = "name"): string {
   const first = ayahLabel(from, fmt);
   const [s1, a1] = from.split(":").map(Number), [s2, a2] = to.split(":").map(Number);
   if (s1 !== s2 || !a1 || !a2 || a2 <= a1) return first;
+  if (fmt === "arabic") return `${first}${LRM}–${LRM}${eastern(a2)}`;
   // The ayah number is the last number of the label (in «| 1:3 |» before the closing bar).
   return first.replace(new RegExp(`${a1}(\\D*)$`), `${a1}–${a2}$1`);
 }

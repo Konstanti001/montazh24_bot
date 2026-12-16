@@ -15,3 +15,6 @@ Lobster, Marck Script, Bad Script, Caveat, Amatic SC, Pacifico, Yeseva One, Rusl
 
 2026-12-13 (github.com/google/fonts, OFL 1.1; Cormorant Garamond cut to SemiBold 600 with varLib.instancer --update-name-table):
 Forum, Cormorant Garamond, Tenor Sans.
+
+2026-12-16 (github.com/google/fonts, OFL 1.1; Ysabeau and Cinzel cut to SemiBold 600 with varLib.instancer, names set to «Ysabeau SemiBold» / «Cinzel SemiBold»):
+Prata, Old Standard TT, Ysabeau, Marcellus, Cinzel.

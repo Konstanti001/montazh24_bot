@@ -1,4 +1,4 @@
-import { AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -257,7 +257,7 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     const w = f.id === MUSHAF_FONT_ID ? mushafText(w1) : w1;
     // An Arabic word inside Russian or English text (a Quran word in a tafsir, ﷺ after a name) is drawn a bit
     // larger: Arabic letters with vowel marks look smaller than bold Cyrillic at the same size.
-    const inline = f.scripts.includes("ar") && !own.scripts.includes("ar") ? 1.15 : 1;
+    const inline = LABEL_SYMBOLS.re.test(w) ? LABEL_SYMBOLS.scale : f.scripts.includes("ar") && !own.scripts.includes("ar") ? 1.15 : 1;
     let open = f.id === own.id ? "" : `\\fn${f.id}\\fs${fontSize(f.id, l.sizePx * inline)}`;
     // Arabic letters are joined: the editor (a browser) puts no letter spacing inside an Arabic word, libass would
     // put it after every letter and vowel mark, and the ayah grew wider and broke onto two lines (Mi 2026-12-12).
