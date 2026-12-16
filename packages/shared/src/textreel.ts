@@ -321,6 +321,8 @@ export interface TextReelRequest {
    * (same split as `tafsirPieces`); the container voices only the rest, so the reel says what was heard.
    */
   tafsirCache?: ({ audio: string; align?: string } | null)[];
+  /** Quran «Начать с аузу»: the reciter's isti'adha from the shared base (absent: the reel starts with the ayahs). */
+  istiadhaAudio?: string;
   /** Quran: the reciter's file of each ayah from the shared base (null: the container fetches it from the source). */
   ayahAudio?: (string | null)[];
   /**

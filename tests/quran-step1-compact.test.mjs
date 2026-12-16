@@ -1,0 +1,52 @@
+// Шаг 1 Корана в три строки (Mi 2026-12-16): аяты; чтец с маленькой кнопкой ▶/❚❚ в начале строки (тем же рисунком,
+// что волна и наушники); под ним галочки «Начать с ☐ аузу ☐ басмалы». Подписи «Кто читает» и кнопки «Послушать» нет.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const app = new URL("../apps/worker/public/app/quran/", import.meta.url);
+const html = readFileSync(new URL("index.html", app), "utf8");
+const js = readFileSync(new URL("quran.js", app), "utf8");
+const css = readFileSync(new URL("quran.css", app), "utf8");
+const step = html.slice(html.indexOf('data-step="ayahs"'), html.indexOf('id="qExtras"'));
+
+test("три строки: аяты, чтец с ▶ в начале, опции; без «Кто читает» и большой кнопки", () => {
+  const a = step.indexOf('id="ayahField"'), line = step.indexOf('class="rc-line"'), opts = step.indexOf('class="q-opts"');
+  assert.ok(a > 0 && a < line && line < opts);
+  assert.match(step, /<div class="rc-line">\s*<button type="button" id="listen" class="rc-play"[^]*id="reciterField" class="rc-field"/);
+  assert.equal(step.includes(">Кто читает<"), false);
+  assert.equal(step.includes(">Послушать<"), false);
+  assert.equal(step.includes("controls"), false, "плеера на странице нет");
+  assert.match(step, /<span class="q-opts-t">Начать с<\/span>[^]*id="istiadha"[^]*<span>аузу<\/span>[^]*id="basmala"[^]*<span>басмалы<\/span>/);
+});
+
+test("кнопка ▶/❚❚ тем же контуром, что значки чтеца, и поле касания 44 px; имя чтеца с многоточием", () => {
+  assert.match(css, /\.rc-play \{[^}]*width: 44px; height: 44px;/);
+  assert.match(css, /\.rc-play svg \{[^}]*fill: none; stroke: currentColor; stroke-width: 1\.6; stroke-linecap: round; stroke-linejoin: round;/);
+  assert.match(css, /\.rc-ic \{[^}]*stroke-width: 1\.6; stroke-linecap: round; stroke-linejoin: round;/);
+  assert.match(css, /\.rc-line \.rc-field \{ flex: 1; min-width: 0; \}/);
+  assert.match(css, /\.rc-field \.rc-name, \.rc-row \.rc-name \{[^}]*text-overflow: ellipsis; white-space: nowrap;/);
+});
+
+test("▶ как в магнитофоне: пауза и продолжение с того же места, в конце снова ▶; смена выбора останавливает", () => {
+  assert.match(js, /\$\("listen"\)\.onclick = listenToggle;/);
+  const t = js.slice(js.indexOf("function listenToggle()"), js.indexOf("function listenList()"));
+  assert.match(t, /if \(!run\) return listen\(\);/);
+  assert.match(t, /run\.paused = true; p\.pause\(\); paintListen\("paused"\);/);
+  assert.match(t, /run\.paused = false; p\.play\(\)/);
+  assert.match(js, /if \(run\.i >= list\.length\) \{ drop\(run\.src\); stopReciter\(\); return; \}/);
+  assert.match(js, /function stopReciter\(\) \{ S\.listening = null; \$\("player"\)\.pause\(\); paintListen\("idle"\); \}/);
+  assert.match(js, /function changed\(\) \{\n  haptic\(\);\n[^\n]*\n  if \(S\.listening\) stopReciter\(\);/);
+});
+
+test("аузу: свой файл чтеца первым, у кого нет — галочка серая, нажатие объясняет почему; выбор сохраняется и уходит в сборку", () => {
+  const l = js.slice(js.indexOf("function listenList()"), js.indexOf("function listen()"));
+  assert.match(l, /if \(istiadhaOn\(\)\) list\.unshift\(\{ k: "istiadha" \}\);/);
+  assert.match(l, /list\.unshift\(\{ k: "1:1" \}\)/, "басмала тоже звучит первой, как в ролике");
+  assert.match(js, /api\(`\/quran\/istiadha\?reciter=/);
+  assert.match(js, /const ISTIADHA_NONE = "У этого чтеца нет записи аузу/);
+  assert.match(js, /\$\("istiadhaRow"\)\.addEventListener\("click", \(\) => \{ if \(S\.istiadhaHas === false\) toast\(ISTIADHA_NONE\); \}\);/);
+  assert.match(js, /istiadha: \$\("istiadha"\)\.checked, reciter/);
+  assert.match(js, /istiadha: istiadhaOn\(\), reciter/);
+  assert.match(js, /setIf\("istiadha", p\.istiadha\);/);
+});

@@ -15,6 +15,8 @@ const opt = <T extends z.ZodType>(s: T) => s.optional().catch(undefined);
 export const QuranPrefsSchema = z.object({
   rows: opt(z.array(QuranRangeSchema).min(1).max(6)),
   basmala: opt(z.boolean()),
+  /** «Начать с аузу» (Mi 2026-12-16). */
+  istiadha: opt(z.boolean()),
   reciter: opt(z.custom<QuranReciter>(isReciterId)),
   translation: opt(z.enum(keys(QURAN_TRANSLATIONS))),
   tafsirOn: opt(z.boolean()),

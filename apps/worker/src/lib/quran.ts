@@ -1,5 +1,5 @@
 import {
-  arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, SURAH_AYAHS, tafsirPieces,
+  arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, istiadhaUrls, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, SURAH_AYAHS, tafsirPieces,
   type QuranReciter,
   type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
 } from "@montazher/shared";
@@ -53,6 +53,9 @@ export const qcache = {
   tafsir: (slug: string, surah: number, ayah: number) => `quran-cache/tafsir/${slug}/${surah}/${ayah}.json`,
   /** One ayah read by one reciter (by the global ayah number). */
   audio: (reciter: string, n: number) => `quran-cache/audio/${reciter}/${n}.mp3`,
+  /** The reciter's isti'adha («аузу»); `.none` marks a reciter checked to have none (checked again after a month). */
+  istiadha: (reciter: string) => `quran-cache/audio/${reciter}/istiadha.mp3`,
+  istiadhaNone: (reciter: string) => `quran-cache/audio/${reciter}/istiadha.none`,
   /** An AI summary of a tafsir text exactly as the source gives it. */
   summary: (hash: string) => `quran-cache/summary/${hash}.json`,
   /** One Quran.Foundation answer (a path with its query), kept as the API gave it. */
@@ -172,6 +175,37 @@ export async function recitationKey(env: Pick<Env, "BUCKET"> & Partial<Env>, rec
       return key;
     } catch (e) { console.error("recitation fetch failed", url, e); }
   }
+  return null;
+}
+
+/** How long «this reciter has no isti'adha» is believed before the source is asked again. */
+const ISTIADHA_NONE_MS = 30 * 86400 * 1000;
+
+/**
+ * «Начать с аузу» (Mi 2026-12-16): the reciter's isti'adha from the shared base, or from everyayah once (then kept).
+ * Its key, or null when this reciter has none (own reciters, recordings, folders without the file).
+ */
+export async function istiadhaKey(env: Pick<Env, "BUCKET">, reciter: QuranReciter, f: Fetcher = fetch): Promise<string | null> {
+  const urls = istiadhaUrls(reciter);
+  if (!urls.length) return null;
+  const key = qcache.istiadha(reciter);
+  if (await env.BUCKET.head(key)) return key;
+  const none = await env.BUCKET.head(qcache.istiadhaNone(reciter));
+  if (none && none.uploaded instanceof Date && Date.now() - none.uploaded.getTime() < ISTIADHA_NONE_MS) return null;
+  let failed = false;
+  for (const url of urls) {
+    try {
+      const res = await f(url, { signal: AbortSignal.timeout(30_000) });
+      if (res.status === 404 || res.status === 403) continue;
+      if (!res.ok) { failed = true; continue; }
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength < 500 || buf.byteLength > 5 * 1024 * 1024) continue;
+      await env.BUCKET.put(key, buf, { httpMetadata: { contentType: "audio/mpeg" } });
+      return key;
+    } catch (e) { failed = true; console.error("istiadha fetch failed", url, e); }
+  }
+  // Only a plain «not there» is remembered: a source that is down is asked again next time.
+  if (!failed) await env.BUCKET.put(qcache.istiadhaNone(reciter), "none");
   return null;
 }
 

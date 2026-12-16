@@ -9,7 +9,7 @@ import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, quranExtras, type UserRow } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
 import {
-  ayahSeconds, countAyahs, mp3Seconds, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
+  ayahSeconds, countAyahs, mp3Seconds, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, istiadhaKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
   hasWordTimes, qfAyahWords, qfCheck, qfConfigured, qfWordsCheck, QuranError, quranEnabled, type TafsirPiece,
 } from "../lib/quran.ts";
 import { addTrace, draftProject, findProject, numberProject, parsePicked, projectNo, updateState, type PickedFrame, type ProjectRef } from "../lib/drafts.ts";
@@ -111,9 +111,9 @@ async function pageProject(env: Env, userId: number, asked: string | undefined):
 async function prefsFromLastJob(env: Env, projectId: string) {
   const j = await env.DB.prepare(`SELECT text_spec FROM jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1`).bind(projectId).first<{ text_spec: string | null }>();
   try {
-    const q = (JSON.parse(j?.text_spec ?? "null") as { quran?: { ranges?: unknown; reciter?: unknown; translation?: unknown; basmala?: unknown; show?: unknown; read?: unknown } } | null)?.quran;
+    const q = (JSON.parse(j?.text_spec ?? "null") as { quran?: { ranges?: unknown; reciter?: unknown; translation?: unknown; basmala?: unknown; istiadha?: unknown; show?: unknown; read?: unknown } } | null)?.quran;
     if (!q) return undefined;
-    return parseQuranPrefs({ rows: q.ranges, reciter: q.reciter, translation: q.translation, basmala: q.basmala, show: q.show, read: q.read });
+    return parseQuranPrefs({ rows: q.ranges, reciter: q.reciter, translation: q.translation, basmala: q.basmala, istiadha: q.istiadha, show: q.show, read: q.read });
   } catch { return undefined; }
 }
 
@@ -343,6 +343,14 @@ quran.get("/recitation", async (c) => {
   if (!key) return c.json({ error: "source_failed", detail: "Не получилось загрузить чтение." }, 502);
   await countAyahs(c.env, [`${s}:${a}`], "listened");
   return c.json({ key: `${s}:${a}`, url: await presign(c.env, key, "GET", 3600) });
+});
+
+/** «Начать с аузу»: the reciter's isti'adha to listen to, or `url: null` when he has none (the checkbox greys out). */
+quran.get("/istiadha", async (c) => {
+  const reciter = c.req.query("reciter") ?? "";
+  if (!isReciterId(reciter)) return c.json({ error: "bad_request" }, 400);
+  const key = await istiadhaKey(c.env, reciter as QuranReciter).catch((e) => { console.error("istiadha", e); return null; });
+  return c.json({ url: key ? await presign(c.env, key, "GET", 3600) : null });
 });
 
 function readChoice(b: { ranges?: unknown; translation?: unknown; basmala?: unknown }) {
@@ -784,7 +792,7 @@ quran.get("/qf-words", async (c) => {
 quran.post("/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
-    ranges?: unknown; translation?: unknown; basmala?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
+    ranges?: unknown; translation?: unknown; basmala?: unknown; istiadha?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown;
       grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; dim?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
@@ -867,7 +875,9 @@ quran.post("/render", async (c) => {
         // In the Quran each clip keeps its own length by default: nothing to slow down or speed up.
         fit: v.fit ?? "ayah",
       },
-      quran: { reciter, ...(reciterTitle ? { reciterTitle } : {}), translation: ch.translation, basmala: ch.basmala, show: body.show === "parts" || body.show === "lines" ? body.show : "ayah", read,
+      quran: { reciter, ...(reciterTitle ? { reciterTitle } : {}), translation: ch.translation, basmala: ch.basmala,
+        // «Начать с аузу»: only with the reciter heard (the translation alone has no recitation to start).
+        istiadha: body.istiadha === true && read !== "tr", show: body.show === "parts" || body.show === "lines" ? body.show : "ayah", read,
         trWhen: body.trWhen === "end" || body.trWhen === "part" ? body.trWhen : "ayah",
         trVoice: body.trVoice === "kuliev" || body.trVoice === "kuliev1" ? body.trVoice : "tts",
         subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true,
@@ -928,7 +938,7 @@ quran.post("/render", async (c) => {
   // Copying a frame can take a moment: the answer does not wait for it.
   const kept = keepFrames(c.env, user.id, projectId, parsePicked(spec.visuals.picked) ?? []).catch((e) => console.error("keep frames failed", e));
   try { c.executionCtx.waitUntil(kept); } catch { await kept; }
-  return c.json({ jobId, projectId, no: projectNo(num, "quran"), estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
+  return c.json({ jobId, projectId, no: projectNo(num, "quran"), estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (spec.quran!.istiadha ? 5 : 0) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
 });
 
 /** A ready look as its card on the page draws it: fonts as CSS families, colours, the label, the name and the decoration. */

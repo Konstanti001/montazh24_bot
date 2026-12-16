@@ -276,6 +276,11 @@ export const QuranPartSchema = z.object({
   translation: z.enum(Object.keys(QURAN_TRANSLATIONS) as [QuranTranslation, ...QuranTranslation[]]).default("ru.kuliev"),
   basmala: z.boolean().default(false),
   /**
+   * «Начать с аузу» (Mi 2026-12-16): the reciter's isti'adha before everything (the Worker gives its file as
+   * `TextReelRequest.istiadhaAudio`; a reciter without one is heard without it). Its words show as the first block.
+   */
+  istiadha: z.boolean().default(false),
+  /**
    * How the ayah is shown (Mi 2026-12-12): whole (wrapped onto lines, never split in time), «parts» = by sentences,
    * «lines» = each piece within one line (checked phrases joined up to `LINE_WORDS`).
    */
@@ -978,6 +983,46 @@ export function ayahAudioUrl(reciter: QuranReciter, n: number, bitrate: number):
     return `https://everyayah.com/data/${folder}/${String(s + 1).padStart(3, "0")}${String(a).padStart(3, "0")}.mp3`;
   }
   return `https://cdn.islamic.network/quran/audio/${bitrate}/${reciter}/${n}.mp3`;
+}
+
+/**
+ * «Аузу» (isti'adha) before the recitation (Mi 2026-12-16). It is not an ayah of the Quran: the words are the usual
+ * formula, the Russian line is the common translation of it. Shown as its own block before the first ayah.
+ */
+export const ISTIADHA_AR = "أَعُوذُ بِاللَّهِ مِنَ الشَّيْطَانِ الرَّجِيمِ";
+export const ISTIADHA_RU = "Прибегаю к защите Аллаха от проклятого шайтана";
+/**
+ * everyayah.com folders that may hold the reciter's «audhubillah.mp3» (checked 2026-12-16: Alafasy_128kbps,
+ * Husary_128kbps, Ghamadi_40kbps have it; not every folder does). The Worker tries them in order and keeps the first
+ * that answers; none — this reciter has no isti'adha and the checkbox is greyed out.
+ */
+const ISTIADHA_FOLDERS: Partial<Record<BuiltinReciter, string[]>> = {
+  "ar.alafasy": ["Alafasy_128kbps", "Alafasy_64kbps"],
+  "ar.husary": ["Husary_128kbps", "Husary_64kbps"],
+  "ar.husarymujawwad": ["Husary_128kbps_Mujawwad", "Husary_Mujawwad_64kbps"],
+  "ar.abdurrahmaansudais": ["Abdurrahmaan_As-Sudais_192kbps", "Abdurrahmaan_As-Sudais_64kbps"],
+  "ar.saoodshuraym": ["Saood_ash-Shuraym_128kbps", "Saood_ash-Shuraym_64kbps"],
+  "ar.mahermuaiqly": ["MaherAlMuaiqly128kbps", "Maher_AlMuaiqly_64kbps"],
+  "ar.shaatree": ["Abu_Bakr_Ash-Shaatree_128kbps", "Abu_Bakr_Ash-Shaatree_64kbps"],
+  "ar.ahmedajamy": ["Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net", "Ahmed_ibn_Ali_al-Ajamy_64kbps_QuranExplorer.Com"],
+  "ar.hudhaify": ["Hudhaify_128kbps", "Hudhaify_64kbps"],
+  "ar.muhammadayyoub": ["Muhammad_Ayyoub_128kbps", "Muhammad_Ayyoub_64kbps"],
+  "ar.muhammadjibreel": ["Muhammad_Jibreel_128kbps", "Muhammad_Jibreel_64kbps"],
+  "ar.abdullahbasfar": ["Abdullah_Basfar_192kbps", "Abdullah_Basfar_64kbps"],
+  "ar.hanirifai": ["Hani_Rifai_192kbps", "Hani_Rifai_64kbps"],
+  "ar.ibrahimakhbar": ["Ibrahim_Akhdar_32kbps", "Ibrahim_Akhdar_64kbps"],
+  "ar.abdulsamad": ["Abdul_Basit_Murattal_192kbps", "Abdul_Basit_Murattal_64kbps"],
+  "ar.aymanswoaid": ["Ayman_Sowaid_64kbps"],
+  "ar.parhizgar": ["Parhizgar_48kbps"],
+  "qf.tablawi": ["Mohammad_al_Tablaway_128kbps", "Mohammad_al_Tablaway_64kbps"],
+  "qf.husarymuallim": ["Husary_Muallim_128kbps"],
+};
+/** Where the reciter's isti'adha may be (empty: own reciters and recordings have none). */
+export function istiadhaUrls(reciter: QuranReciter): string[] {
+  if (!Object.hasOwn(QURAN_RECITERS, reciter)) return [];
+  const own = EVERYAYAH_FOLDERS[reciter];
+  const folders = [...new Set([...(own ? [own] : []), ...(ISTIADHA_FOLDERS[reciter as BuiltinReciter] ?? [])])];
+  return folders.map((f) => `https://everyayah.com/data/${f}/audhubillah.mp3`);
 }
 
 /** Pause between an ayah and its translation when both are read. */

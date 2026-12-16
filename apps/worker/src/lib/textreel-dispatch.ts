@@ -9,7 +9,7 @@ import { markAccepted } from "./job-steps.ts";
 import { keys, presign } from "./r2.ts";
 import { ownVoiceIds, stockMedia } from "./textreels.ts";
 import { photoMedia } from "./photos.ts";
-import { qfAyahWords, recitationKey, tafsirOwnKey, tafsirPlan, translationPlan, type TafsirPiece } from "./quran.ts";
+import { istiadhaKey, qfAyahWords, recitationKey, tafsirOwnKey, tafsirPlan, translationPlan, type TafsirPiece } from "./quran.ts";
 import { ownAyahJoins } from "./own-reciters.ts";
 
 // ---------- jobs ----------
@@ -63,6 +63,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
   let ayahAudio: TextReelRequest["ayahAudio"];
   let ayahWords: TextReelRequest["ayahWords"];
   let ayahJoin: TextReelRequest["ayahJoin"];
+  let istiadhaAudio: string | undefined;
   let trCache: TextReelRequest["trCache"];
   const q = spec.quran;
   if (q) {
@@ -77,6 +78,11 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
       };
       await Promise.all(Array.from({ length: Math.min(4, q.ayahs.length) }, worker));
       // An own reciter's ayahs read on without a stop stay together in the reel (Mi 2026-12-16).
+      // «Начать с аузу»: the reciter's own isti'adha; a reciter without one is heard from the first ayah.
+      if (q.istiadha) {
+        const key = await istiadhaKey(env, q.reciter).catch((e) => { console.error("istiadha", e); return null; });
+        if (key) istiadhaAudio = await presign(env, key, "GET", 6 * 3600);
+      }
       ayahJoin = await ownAyahJoins(env, q.reciter, q.ayahs.map((a) => a.key)).catch((e) => { console.error("own joins", e); return undefined; });
       // «Подсветка слова»: Quran.Foundation's file and word times for each ayah (kept in the shared base).
       // «После предложения» режет чтение по времени слов, а не по паузам (Mi 2026-12-15: аяты резались не там).
@@ -98,6 +104,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
     ayahAudio,
     ayahWords,
     ayahJoin,
+    istiadhaAudio,
     trCache,
     media,
     outputUploadUrl: await presign(env, job.output_key ?? keys.output(job.user_id, job.id), "PUT", 6 * 3600),
