@@ -720,3 +720,14 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .or-thumbx { position: absolute; top: -7px; right: -7px; width: 22px; height: 22px; border-radius: 50%; background: #3a3a3c; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); }
 .or-thumbx::before { content: ""; position: absolute; inset: -11px; }
 .or-thumbx .or-x { width: 11px; height: 11px; stroke: var(--text); }
+
+/* «Ещё настройки» (Mi 2026-12-16): не тумблер, а стрелка-раскрывашка, как у развёртываемых панелей Material
+   (expand_more: вниз — закрыто, поворот на 180° — открыто). Тумблер путал: казалось, что выключение отменяет
+   настройки, а он только прятал их. Стрелка той же толщины и цвета, что у шагов гармошки (10 px, 2 px, --hint),
+   поворот вместе с раскрытием блока (.38 s, та же кривая, что у .reveal). Строка 52 px ≥ 44 px (Apple HIG). */
+.q.qmore { position: relative; }
+.q.qmore input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.q.qmore .more-chev { flex-shrink: 0; width: 10px; height: 10px; margin-right: 6px; border-right: 2px solid var(--hint); border-bottom: 2px solid var(--hint); transform: translateY(-3px) rotate(45deg); transition: transform .38s cubic-bezier(.2,.8,.2,1); }
+.q.qmore input:checked + .more-chev { transform: translateY(3px) rotate(225deg); }
+.q.qmore input:focus-visible + .more-chev { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
+@media (prefers-reduced-motion: reduce) { .q.qmore .more-chev { transition: none; } }
