@@ -89,8 +89,8 @@ export const QuranPrefsSchema = z.object({
     motion: z.enum(keys(PHOTO_MOTIONS)),
     transition: z.enum(keys(SHOT_TRANSITIONS)),
   })).refine((o) => Object.keys(o).length <= 16)),
-  /** The ayah number's sign: the mushaf's ornament or our ring. */
-  numMark: opt(z.enum(["mushaf", "ring"])),
+  /** The ayah number's sign: the mushaf's ornament, our ring or the «узор» (Scheherazade New's ornament). */
+  numMark: opt(z.enum(["mushaf", "ring", "rosette"])),
 });
 export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;
 

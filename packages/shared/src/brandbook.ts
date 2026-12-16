@@ -82,8 +82,11 @@ export const SubtitlesSchema = z.object({
   reciter: ReciterStyleSchema.default(ReciterStyleSchema.parse({})),
   /** Lines, cinema bars and a card behind the text (Quran looks). */
   deco: DecoStyleSchema.default(DecoStyleSchema.parse({})),
-  /** The ayah number's sign: the mushaf's own ornament (KFGQPC HAFS, Mi 2026-12-13 default) or our round ring. */
-  numMark: z.enum(["mushaf", "ring"]).default("mushaf"),
+  /**
+   * The ayah number's sign: the mushaf's own ornament (KFGQPC HAFS, Mi 2026-12-13 default), our round ring, or the
+   * ornament of Scheherazade New with the number inside («узор», Mi 2026-12-16).
+   */
+  numMark: z.enum(["mushaf", "ring", "rosette"]).default("mushaf"),
   /** Which layer's look the title and the small label take (a Quran reel whose first line took the Arabic look: "translation"). */
   headLook: z.enum(["main", "translation"]).default("main"),
 });

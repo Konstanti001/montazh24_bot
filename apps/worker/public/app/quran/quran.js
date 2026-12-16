@@ -1,7 +1,7 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261213w";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261216r";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
@@ -189,11 +189,17 @@ function numMark(key) {
   const digits = n.replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)));
   const m = el("span", n.length > 2 ? "anum n3" : "anum");
   m.append(el("span", "anum-d", digits));
-  // «Знак номера» (Mi 2026-12-13): both signs are drawn, the list shows the chosen one (`.mk-mushaf` on the box).
+  // «Знак номера» (Mi 2026-12-13): all signs are drawn, the list shows the chosen one (`.mk-mushaf` / `.mk-rosette` on the box).
   // The mushaf's sign is the digits in its font, which draws its own ornament around them, as in the reel.
+  // «Узор» (Mi 2026-12-16): the ready glyph of the number in our font (U+E000 + number), the same as the reel draws.
   const box = el("span", "anum-w");
-  box.append(m, el("span", "anum-m", digits));
+  box.append(m, el("span", "anum-m", digits), el("span", "anum-r", rosetteChar(n)));
   return box;
+}
+/** «Узор»: the character of number n in Firdaws Ayah Rosette (scripts/ayah-rosette-font.py), 1…286. */
+function rosetteChar(n) {
+  const k = Number(n);
+  return k >= 1 && k <= 286 ? String.fromCodePoint(0xE000 + k) : "";
 }
 let drawnSplit = null;
 /** The ayahs in runs: an ayah marked `joined` (the reciter read on into the next one) and the next go together. */
@@ -206,7 +212,8 @@ function drawAyahs() {
   const ar = $("subsOn").checked, tr = $("trOn").checked;
   const box = $("ayahs");
   box.classList.toggle("no-num", !$("numOn").checked);
-  box.classList.toggle("mk-mushaf", S.numMark !== "ring");
+  box.classList.toggle("mk-mushaf", S.numMark !== "ring" && S.numMark !== "rosette");
+  box.classList.toggle("mk-rosette", S.numMark === "rosette");
   box.classList.toggle("no-ar", !ar);
   box.classList.toggle("no-tr", !tr);
   const split = $("show").value !== "ayah" ? $("show").value : false;
@@ -1243,13 +1250,17 @@ function pickPin(id, fromUser) {
   paintPins();
   summary();
 }
-/** «Знак номера»: the mushaf's ornament (by default, Mi 2026-12-13) or our ring; the editor draws the same. */
+/** «Знак номера» by tap, in turn: the mushaf's ornament (default, Mi 2026-12-13), our ring, the «узор» (Mi 2026-12-16). */
+const NUM_MARKS = { mushaf: "мусхаф", ring: "кольцо", rosette: "узор" };
+const numMarkOf = (v) => (v in NUM_MARKS ? v : "mushaf");
+/** «Знак номера»: the chosen sign on the button and in «Текст аятов»; the editor draws the same. */
 function showNumMark(flip) {
-  const b = $("numMark"), t = b.querySelector("span"), v = S.numMark === "ring" ? "ring" : "mushaf";
+  const b = $("numMark"), t = b.querySelector("span"), v = numMarkOf(S.numMark);
   window.__ayahNumMark = v;
   $("ayahs").classList.toggle("mk-mushaf", v === "mushaf");
+  $("ayahs").classList.toggle("mk-rosette", v === "rosette");
   $("numMarkRow").classList.toggle("hidden", !$("numOn").checked);
-  const set = () => { t.textContent = v === "ring" ? "кольцо" : "мусхаф"; b.dataset.v = v; };
+  const set = () => { t.textContent = NUM_MARKS[v]; b.dataset.v = v; };
   if (!flip || reduceMotion() || !b.animate) return set();
   b.animate([{ transform: "rotateX(0)" }, { transform: "rotateX(90deg)" }], { duration: 130, easing: "ease-in" }).onfinish = () => {
     set();
@@ -1712,7 +1723,7 @@ function applyPrefs(p, fromLink) {
   S.dim = Number(p.dim) || 0; S.labelFmt = p.labelFmt || "name"; S.reciterOn = p.reciterOn === true;
   if (S.pin) setIf("labelOn", p.labelOn);
   syncLookRow();
-  S.numMark = p.numMark === "ring" ? "ring" : "mushaf";
+  S.numMark = numMarkOf(p.numMark);
   showNumMark(false);
   paintPins();
 }
@@ -1949,7 +1960,12 @@ async function init() {
   $("splitWhen").onclick = () => { haptic(); $("show").value = SPLIT_NEXT[$("show").value] ?? "ayah"; showSplit(true); $("show").dispatchEvent(new Event("change", { bubbles: true })); };
   $("readVoiceLink").onclick = pickNarrator;
   $("trVoice").onclick = () => { haptic(); S.trVoice = TR_VOICE_NEXT[S.trVoice] ?? "kuliev"; showTrVoice(true); stopTrListen(); summary(); savePrefsSoon(); };
-  $("numMark").onclick = () => { haptic(); S.numMark = S.numMark === "ring" ? "mushaf" : "ring"; showNumMark(true); refreshAyahs(false); savePrefsSoon(); };
+  $("numMark").onclick = () => {
+    haptic();
+    const keys = Object.keys(NUM_MARKS);
+    S.numMark = keys[(keys.indexOf(numMarkOf(S.numMark)) + 1) % keys.length];
+    showNumMark(true); refreshAyahs(false); savePrefsSoon();
+  };
   $("numOn").addEventListener("change", () => showNumMark(false));
   // Another «Стиль текста» is the user's own look: the feed shows «Свой стиль».
   $("look").addEventListener("change", () => { if (S.pin && $("look").value !== PIN_OPT) pickPin("", true); else paintPins(); });
