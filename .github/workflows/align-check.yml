@@ -19,6 +19,10 @@ on:
         description: "Штраф «звезды»"
         required: false
         default: "-0.05"
+      find:
+        description: "«Своя запись»: чтец:сура:от-до[+сура:от-до] через пробел"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -38,6 +42,11 @@ jobs:
           pip install --no-cache-dir -r media-engine/align/requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
           python media-engine/align/fetch_model.py /tmp/align-model
       - run: python media-engine/align/test_align.py
+      - run: python media-engine/align/test_find.py
+      - name: "«Своя запись»: find the ayahs of real recitation pieces"
+        env:
+          ALIGN_MODEL: /tmp/align-model
+        run: python media-engine/align/find_check.py ${{ inputs.find || '7:9:128-129 3:1:1-7+9:128-129 7:2:255-255 1:19:1-15 3:5:109-120 7:112:1-4+113:1-5+114:1-6 1:55:13-16 3:67:1-5 7:36:1-12 3:3:190-194' }}
       - name: Real recitations
         env:
           ALIGN_MODEL: /tmp/align-model
