@@ -60,6 +60,12 @@ async function fakeRecording(id: string) {
   const jobId = recJobId(r0);
   const token = await callbackToken("stand", jobId);
   const cb = (b: object) => handleRecCallback(env as never, jobId, token, b as never);
+  await wait(500);
+  // Название, чтец и обложка «из файла» (обложка стенда — logo.png вместо картинки из MP3).
+  if (r0.status === "finding" && r0.tags === null) {
+    stored.set(`quran-own/${r0.reciter_id}/cover-${r0.created_at.toString(36)}.jpg`, fs.readFileSync(path.join(here, "page/logo.png")));
+    await cb({ status: "tags", title: "الفاتحة وأواخر سورة التوبة", artist: "القارئ المجاهد فايح الحارثي", album: "", cover: true });
+  }
   for (const p of [0.2, 0.5, 0.8]) { await wait(900); await cb({ status: "progress", progress: p }); }
   const ranges = r0.status === "cutting" && r0.ranges ? JSON.parse(r0.ranges) : [{ surah: 9, from: 128, to: 129 }];
   const plan = (await (await cb({ status: "found", passages: ranges, duration: 40 })).json()) as { ayahs?: unknown[] };
@@ -115,11 +121,20 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { "access-control-allow-origin": "*" });
       return res.end();
     }
+    if (u.startsWith("/stand-r2/")) {
+      // Ссылки на хранилище (обложки записей) вместо R2.
+      const v = stored.get(u.slice("/stand-r2/".length));
+      if (!v) return send(res, 404, "text/plain", "not found");
+      return send(res, 200, u.endsWith(".png") ? "image/png" : "image/jpeg", typeof v === "string" ? Buffer.from(v) : Buffer.from(v as ArrayBuffer));
+    }
     if (u.startsWith("/api/")) {
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
       const r = await api.request(u.slice(4) + url.search, { method: req.method, headers: { "content-type": "application/json" }, body: chunks.length ? Buffer.concat(chunks) : undefined }, env);
       let out = Buffer.from(await r.arrayBuffer());
+      if ((r.headers.get("content-type") ?? "").includes("json")) {
+        out = Buffer.from(String(out).replace(/https:\/\/acc\.r2\.cloudflarestorage\.com\/b\/([^"?]+)\?[^"]*/g, (_, k: string) => `/stand-r2/${decodeURIComponent(k)}`));
+      }
       if (u === "/api/quran/rec" && req.method === "POST" && r.ok) {
         const j = JSON.parse(String(out));
         out = Buffer.from(JSON.stringify({ ...j, uploadUrl: `/stand-upload/${j.id}` }));

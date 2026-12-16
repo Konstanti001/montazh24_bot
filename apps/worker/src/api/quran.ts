@@ -19,7 +19,7 @@ import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
-import { getRec, recEnabled, recOut, recReciter, recRecitersFor, runRec, startRec, uploadedRec, cleanName, type RecRow } from "../lib/recordings.ts";
+import { cleanName, cleanTitle as cleanRecTitle, getRec, REC_COVER_MAX, recCoverKey, recEnabled, recReciter, recRecitersFor, recView, runRec, startRec, uploadedRec, type RecRow } from "../lib/recordings.ts";
 import { cleanRecRanges, isRecReciter, recMissing, recRangesLabel } from "@montazher/shared";
 import { ayahFirstStyle, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
@@ -251,7 +251,7 @@ quran.post("/rec", async (c) => {
   const b = await c.req.json<{ fileName?: unknown; bytes?: unknown; name?: unknown; nameAr?: unknown }>().catch(() => ({} as never));
   const r = await startRec(c.env, c.get("user").id, b);
   if ("error" in r) return c.json({ error: r.error, detail: r.error === "too_many" ? "Записей слишком много: удалите старые." : "Файл слишком большой (до 200 МБ)." }, r.status);
-  return c.json({ ...recOut(r.row), uploadUrl: r.uploadUrl });
+  return c.json({ ...(await recView(c.env, r.row)), uploadUrl: r.uploadUrl });
 });
 
 /** The user's recordings, newest first (the sheet «Своя запись» lists them, also those still being cut). */
@@ -259,12 +259,12 @@ quran.get("/recs", async (c) => {
   if (!recEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
   const rows = await c.env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status != 'uploading' ORDER BY created_at DESC LIMIT 30`)
     .bind(c.get("user").id).all<RecRow>();
-  return c.json({ recordings: (rows.results ?? []).map(recOut) });
+  return c.json({ recordings: await Promise.all((rows.results ?? []).map((r) => recView(c.env, r))) });
 });
 
 quran.get("/rec/:id", async (c) => {
   const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
-  return row ? c.json(recOut(row)) : c.json({ error: "not_found" }, 404);
+  return row ? c.json(await recView(c.env, row)) : c.json({ error: "not_found" }, 404);
 });
 
 /** The file is uploaded: look for its ayahs. Also «try again» after an error. */
@@ -273,7 +273,7 @@ quran.post("/rec/:id/start", async (c) => {
   if (!row) return c.json({ error: "not_found" }, 404);
   const r = await uploadedRec(c.env, row);
   if ("fail" in r) return c.json({ error: r.fail, detail: "Файл не дошёл до сервера, загрузите его ещё раз." }, 409);
-  return c.json(recOut(r));
+  return c.json(await recView(c.env, r));
 });
 
 /**
@@ -284,7 +284,12 @@ quran.put("/rec/:id", async (c) => {
   const user = c.get("user");
   let row = await getRec(c.env, user.id, c.req.param("id"));
   if (!row) return c.json({ error: "not_found" }, 404);
-  const b = await c.req.json<{ name?: unknown; nameAr?: unknown; keepRepeats?: unknown; ranges?: unknown; search?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ name?: unknown; nameAr?: unknown; title?: unknown; keepRepeats?: unknown; ranges?: unknown; search?: unknown }>().catch(() => ({} as never));
+  if (b.title !== undefined) {
+    const title = cleanRecTitle(b.title);
+    await c.env.DB.prepare(`UPDATE quran_recordings SET title = ? WHERE id = ?`).bind(title, row.id).run();
+    row = { ...row, title };
+  }
   if (b.name !== undefined || b.nameAr !== undefined) {
     const ru = b.name !== undefined ? cleanName(b.name) : row.name_ru, ar = b.nameAr !== undefined ? cleanName(b.nameAr) : row.name_ar;
     await c.env.DB.prepare(`UPDATE quran_recordings SET name_ru = ?, name_ar = ? WHERE id = ?`).bind(ru, ar, row.id).run();
@@ -304,7 +309,31 @@ quran.put("/rec/:id", async (c) => {
   }
   if (!busy && b.search === true) row = await runRec(c.env, row, null);
   else if (!busy && recut) row = await runRec(c.env, row, recut);
-  return c.json(recOut(row));
+  return c.json(await recView(c.env, row));
+});
+
+/** Another cover picture (the page sends a JPEG it made, up to 1 MB), or none (DELETE). */
+quran.put("/rec/:id/cover", async (c) => {
+  const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
+  if (!row) return c.json({ error: "not_found" }, 404);
+  const buf = await c.req.arrayBuffer();
+  const b = new Uint8Array(buf);
+  // A JPEG or PNG by its first bytes, not by what the request says it is.
+  const ok = b.length > 200 && b.length <= REC_COVER_MAX && ((b[0] === 0xff && b[1] === 0xd8) || (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47));
+  if (!ok) return c.json({ error: "bad_image", detail: "Нужна картинка JPEG или PNG до 1 МБ." }, 400);
+  const key = recCoverKey(row.reciter_id).replace(/\.jpg$/, b[0] === 0x89 ? ".png" : ".jpg");
+  await c.env.BUCKET.put(key, buf, { httpMetadata: { contentType: b[0] === 0x89 ? "image/png" : "image/jpeg" } });
+  if (row.cover_key) await c.env.BUCKET.delete(row.cover_key).catch(() => undefined);
+  await c.env.DB.prepare(`UPDATE quran_recordings SET cover_key = ? WHERE id = ?`).bind(key, row.id).run();
+  return c.json(await recView(c.env, { ...row, cover_key: key }));
+});
+
+quran.delete("/rec/:id/cover", async (c) => {
+  const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
+  if (!row) return c.json({ error: "not_found" }, 404);
+  if (row.cover_key) await c.env.BUCKET.delete(row.cover_key).catch(() => undefined);
+  await c.env.DB.prepare(`UPDATE quran_recordings SET cover_key = '' WHERE id = ?`).bind(row.id).run();
+  return c.json(await recView(c.env, { ...row, cover_key: "" }));
 });
 
 quran.delete("/rec/:id", async (c) => {
@@ -312,6 +341,7 @@ quran.delete("/rec/:id", async (c) => {
   if (!row) return c.json({ error: "not_found" }, 404);
   await c.env.DB.prepare(`DELETE FROM quran_recordings WHERE id = ?`).bind(row.id).run();
   await c.env.BUCKET.delete(row.src_key).catch(() => undefined);
+  if (row.cover_key) await c.env.BUCKET.delete(row.cover_key).catch(() => undefined);
   return c.json({ ok: true });
 });
 

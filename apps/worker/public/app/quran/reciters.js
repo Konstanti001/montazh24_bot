@@ -110,6 +110,8 @@ export function openReciters({ list, value, onPick, need = [], rows = [], onAddO
       const miss = (r.rec ? missingAyahs(r, rows) : missingSurahs(r, need)).length > 0;
       const b = el("button", `rc-row${r.id === value ? " on" : ""}${miss ? " off" : ""}`);
       b.type = "button";
+      // Своя запись — с обложкой из файла (или той, что поставил пользователь).
+      if (r.rec && r.cover) { const im = el("img", "rc-cover"); im.src = r.cover; im.alt = ""; b.append(im); }
       b.append(el("span", "rc-name", r.title));
       // Своего чтеца без нужной суры не выбрать: тусклая строка и короткая причина справа.
       // Своя запись выбирается и с другими аятами: «Готово» в её шторке ставит её аяты, здесь ставим их сами.
