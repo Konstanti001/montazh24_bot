@@ -32,10 +32,10 @@ test("▶ как в магнитофоне: пауза и продолжение
   assert.match(js, /\$\("listen"\)\.onclick = listenToggle;/);
   const t = js.slice(js.indexOf("function listenToggle()"), js.indexOf("function listenList()"));
   assert.match(t, /if \(!run\) return listen\(\);/);
-  assert.match(t, /run\.paused = true; p\.pause\(\); paintListen\("paused"\);/);
-  assert.match(t, /run\.paused = false; p\.play\(\)/);
-  assert.match(js, /if \(run\.i >= list\.length\) \{ drop\(run\.src\); stopReciter\(\); return; \}/);
-  assert.match(js, /function stopReciter\(\) \{ S\.listening = null; \$\("player"\)\.pause\(\); paintListen\("idle"\); \}/);
+  assert.match(t, /else \{ run\.pause\(\); paintListen\("paused"\); \}/);
+  assert.match(t, /if \(run\.paused\) \{ run\.resume\(\); paintListen\("playing"\); \}/);
+  assert.match(js, /onEnd: \(\) => \{ if \(S\.listening === run\) \{ S\.listening = null; paintListen\("idle"\); \} \}/);
+  assert.match(js, /function stopReciter\(\) \{ const run = S\.listening; S\.listening = null; run\?\.stop\(\); paintListen\("idle"\); \}/);
   assert.match(js, /function changed\(\) \{\n  haptic\(\);\n[^\n]*\n  if \(S\.listening\) stopReciter\(\);/);
 });
 

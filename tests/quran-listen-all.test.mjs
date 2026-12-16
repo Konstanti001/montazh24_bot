@@ -13,11 +13,10 @@ test("«Послушать» берёт все выбранные аяты, а �
   assert.equal(body.includes("slice(0, 1)"), false);
 });
 
-test("после аята играет следующий; ошибка загрузки или звука не останавливает остальные", () => {
-  assert.match(body, /p\.onended = next;/);
-  assert.match(body, /p\.onerror = /);
-  assert.match(body, /catch \(e\) \{[\s\S]*next\(\);/);
-});
+test("после аята играет следующий; аят, который не загрузился, пропускается, остальные играют", () => {
+  assert.match(body, /const run = playSeamless\(list\.length, \{/);
+  assert.match(body, /onSkip: \(e, i\) =>/);
+})
 
 test("ключи аятов идут по фрагментам по порядку (фрагменты вразбивку тоже)", () => {
   const src = js.match(/function ayahKeys\(\) \{([^\n]+)\}/)[1];
@@ -27,8 +26,9 @@ test("ключи аятов идут по фрагментам по порядк
   assert.deepEqual(ayahKeys({ rows: [{ surah: 1, from: 1, to: 7 }] }), ["1:1", "1:2", "1:3", "1:4", "1:5", "1:6", "1:7"]);
 });
 
-test("следующий аят скачивается целиком, пока играет этот: связанные аяты звучат без разрыва (Mi 2026-12-16)", () => {
-  assert.match(body, /const whole = \(u\) => fetch\(u\)[\s\S]*createObjectURL[\s\S]*\.catch\(\(\) => u\)/);
-  assert.match(body, /ahead = \{ k, u: url\(list\[k\]\)\.then\(whole\) \}/);
-  assert.match(body, /drop\(run\.src\)/, "старый файл освобождается");
+test("аяты звучат слитно, как дорожка ролика: связка только с соседним аятом и там, где ролик связывает (Mi 2026-12-16)", () => {
+  assert.match(js, /import \{ playSeamless \} from "\.\/seamless\.js\?v=\w+";/);
+  assert.match(body, /const together = joinTogether\(\);/);
+  assert.match(body, /joined: Boolean\(r\.joined\) && together && list\[i \+ 1\]\?\.k === `\$\{s\}:\$\{a \+ 1\}`/);
+  assert.match(body, /el: \$\("player"\)/, "тишина в <audio> не даёт переключателю «Бесшумно» заглушить звук на старых iPhone");
 });

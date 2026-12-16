@@ -606,6 +606,23 @@ test("чтец: запись аята скачивается в общую ба�
   } finally { restore(); }
 });
 
+test("прослушка: /quran/recitation говорит, что свой чтец связал аят со следующим (играем встык, Mi 2026-12-16)", async () => {
+  const bucket = memBucket();
+  const fatiha = [
+    { start: 7.82, end: 10.96, from: 7.54, to: 11.72 }, { start: 12.86, end: 17.46, from: 12.66, to: 18.25 },
+    { start: 18.44, end: 20.3, from: 18.25, to: 20.48 }, { start: 20.5, end: 23.72, from: 20.48, to: 24.63 },
+    { start: 24.68, end: 29.66, from: 24.63, to: 30.47 }, { start: 30.5, end: 34.5, from: 30.47, to: 34.8 },
+    { start: 35.2, end: 47.56, from: 34.8, to: 48.45 },
+  ];
+  await bucket.put("quran-own/own.test/timing/001.json", JSON.stringify({ ayahs: fatiha }));
+  for (let n = 1; n <= 7; n++) await bucket.put(`quran-cache/audio/own.test/${n}.mp3`, new Uint8Array(1000));
+  const { call } = setup({ BUCKET: bucket as never } as never);
+  const ask = async (key: string) => (await (await call(`/quran/recitation?reciter=own.test&key=${key}`, OWNER)).json()) as any;
+  assert.equal((await ask("1:3")).joined, true);
+  assert.equal((await ask("1:2")).joined, undefined);
+  assert.equal((await ask("1:7")).joined, undefined, "последний аят суры связывать не с чем");
+});
+
 test("озвучка перевода и тафсира: текст из источника — в общую базу, изменённый — лично пользователю", async () => {
   let tts = 0;
   const restore = withFetch((u) => {
