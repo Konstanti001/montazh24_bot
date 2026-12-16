@@ -882,8 +882,9 @@ quran.post("/render", async (c) => {
     const trLine = trOn || (read !== "ar" && spec.quran!.trText);
     brandbook = patchBrandbook(brandbook, { subtitles: { enabled: ayahOn || trLine, mainOn: ayahOn, translation: { on: trLine } } });
   }
-  // The ayah number's sign chosen on the page: the mushaf's ornament (default) or our ring.
-  brandbook = patchBrandbook(brandbook, { subtitles: { numMark: body.subtitles?.numMark === "ring" ? "ring" : "mushaf" } });
+  // The ayah number's sign chosen on the page: the mushaf's ornament (default), our ring or the «узор».
+  const mark = body.subtitles?.numMark;
+  brandbook = patchBrandbook(brandbook, { subtitles: { numMark: mark === "ring" || mark === "rosette" ? mark : "mushaf" } });
   // Without the ayah on screen the tafsir text still shows when asked: the first line is off, the second on.
   if (tafsir?.showText && output === "reel" && !brandbook.subtitles.enabled) {
     brandbook = patchBrandbook(brandbook, { subtitles: { enabled: true, mainOn: false, translation: { on: true } } });

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -187,6 +187,44 @@ test("номер аята «۝٤» со знаком «кольцо» рисуе
   const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: false, font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", numMark: "ring" } });
   const ass = buildAss([{ w: "وَبِٱلْءَاخِرَةِ هُمْ يُوقِنُونَ ۝٤", start: 0, end: 2 }], b);
   assert.match(ass, /يُوقِنُونَ(\{\\r\})? \{\\fnFirdaws Ayah Number Bold\\fs\d+\\fsp0[^}]*\}۝٤\{\\r/);
+});
+
+test("номер аята со знаком «узор» рисуется нашим шрифтом узора: «۝» с цифрами одним куском, ровно и цветом строки (Mi 2026-12-16)", () => {
+  for (const font of ["Scheherazade New Bold", "KFGQPC Uthmanic Script HAFS"]) {
+    const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: false, font, arabicFont: font, numMark: "rosette", fx: { scaleY: 110 } } });
+    const ass = buildAss([{ w: "مَٰلِكِ يَوْمِ ٱلدِّينِ ۝٤", start: 0, end: 2 }], b);
+    // Even the mushaf's font, which frames the digits itself, gives way to the chosen sign.
+    assert.match(ass, /\{\\fnFirdaws Ayah Rosette Bold\\fs\d+\\fsp0\\fscx110\\fscy110\\fax0\}۝٤\{\\r/, font);
+  }
+});
+
+test("шрифт узора: цифры номера ложатся внутрь узора в libass, у одно-, двух- и трёхзначных (Mi 2026-12-16)", { skip: spawnSync("ffmpeg", ["-version"]).status !== 0 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "rosette-"));
+  try {
+    // Ink box of one sign drawn alone in the middle of a black frame (white pixels).
+    const ink = async (text: string) => {
+      const ass = join(dir, "s.ass"), png = join(dir, "s.raw");
+      await writeFile(ass, "[Script Info]\nScriptType: v4.00+\nPlayResX: 600\nPlayResY: 400\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        + "Style: A,Firdaws Ayah Rosette Bold,200,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,-1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        + `Dialogue: 0,0:00:00.00,0:00:01.00,A,,0,0,0,,${text}\n`);
+      const r = spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=600x400:d=1", "-vf", `ass=${ass}:fontsdir=${FONTS}`, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", png]);
+      assert.equal(r.status, 0, String(r.stderr));
+      const px = await readFile(png);
+      let x0 = 600, x1 = -1, n = 0;
+      for (let i = 0; i < px.length; i++) if (px[i]! > 128) { const x = i % 600; x0 = Math.min(x0, x); x1 = Math.max(x1, x); n++; }
+      return { w: x1 - x0 + 1, n };
+    };
+    const bare = await ink("۝");
+    assert.ok(bare.w > 60, `the ornament is drawn: ${bare.w}`);
+    for (const num of ["۝٤", "۝٧٧", "۝٢٨٦"]) {
+      const s = await ink(num);
+      // Digits beside the ornament would make the sign wider; inside it, only its ink grows.
+      assert.ok(Math.abs(s.w - bare.w) <= 2, `${num}: ${s.w} px wide, the ornament ${bare.w}`);
+      assert.ok(s.n > bare.n * 1.05, `${num}: the digits are drawn`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("«Эльмир Кулиев (запись)»: файл аята целиком, а после предложений режется на паузе чтеца (Mi 2026-12-14)", { skip: spawnSync("ffmpeg", ["-version"]).status !== 0 }, async () => {

@@ -490,6 +490,9 @@
 .fs-tl.on .fs-tlknob, .fs-tl:focus-visible .fs-tlknob { transform: scale(1); bottom: -4px; }
 .fs-rail button.hidden { display: none; }
 
+/* «Узор» (Mi 2026-12-16), the ayah number sign of our font: subsettings.js wordHtml. */
+@font-face { font-family: "Firdaws Ayah Rosette"; font-weight: 700; src: url("/app/fonts/FirdawsAyahRosette-Bold.ttf"); font-display: swap; }
+
 /* The ayah number in the editor's example: the same sign as «Текст аятов» on the Quran page (quran.css `.anum`) and the
    reel (Noto Naskh Arabic «۝» outline, fonts/ayah-mark.svg) the digits in its middle, smaller like the reel's FirdawsAyahNumber font (0.72 of Noto's), so three digits fit (Mi 2026-12-12). */
 /* Its size and height are the reel's: libass draws Noto's «۝» (1.33 Noto em tall, its middle 0.39 em over the baseline)

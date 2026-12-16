@@ -203,11 +203,27 @@ export const AYAH_MARK_PAPER = "#F1E4C3", AYAH_MARK_INK = "#2A1F14";
 
 export function wordHtml(w, l, style, scale, extra = "") {
   const mark = AYAH_MARK.exec(w);
-  // A mushaf font that frames the digits itself (KFGQPC Uthmanic HAFS): the number in its own ornament, as the reel draws it.
-  if (mark && fontOf(l.font).ownMark) return esc(mark[1]);
+  const chosen = globalThis.__ayahNumMark;
+  // «Узор» (Mi 2026-12-16): Scheherazade New's ornament with the number inside, the ready glyph of our font
+  // (U+E000 + number, fonts/FirdawsAyahRosette-Bold.ttf), Scheherazade's size at the line's size, round and level
+  // like the reel draws it (ass.ts ROSETTE_FONT), in the line's colours.
+  if (mark && chosen === "rosette") {
+    const n = Number(mark[1].slice(1).replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)));
+    if (n >= 1 && n <= 286) {
+      const rf = fontOf("Scheherazade New Bold");
+      const fx = l.fx || {}, sx = (fx.scaleX ?? 100) / 100 || 1, sy = (fx.scaleY ?? 100) / 100 || 1;
+      const keep = sx !== 1 || sy !== 1 || fx.skewY || fx.slant
+        ? `display:inline-block;transform:scale(${(1 / sx).toFixed(4)},${(1 / sy).toFixed(4)})${fx.skewY ? ` skewY(${-fx.skewY}deg)` : ""}${fx.slant ? ` skewX(${fx.slant}deg)` : ""} scale(${sy});` : "";
+      const k = (rf.k * rf.css) / ((fontOf(l.font).k || 1) * (fontOf(l.font).css || 1));
+      return `<span style="font-family:'Firdaws Ayah Rosette';font-weight:700;unicode-bidi:isolate;font-size:${k.toFixed(3)}em;${keep}">${String.fromCodePoint(0xE000 + n)}</span>`;
+    }
+  }
+  // A mushaf font that frames the digits itself (KFGQPC Uthmanic HAFS): the number in its own ornament, as the reel draws
+  // it, unless the ring was chosen.
+  if (mark && fontOf(l.font).ownMark && chosen !== "ring") return esc(mark[1]);
   // The mushaf's sign in any other ayah font (the Quran page's «Знак номера», by default, Mi 2026-12-13): the digits in
   // its font, round and level like the reel draws them (ass.ts MUSHAF_FONT, 0.9 of the line's size).
-  if (mark && globalThis.__ayahNumMark !== "ring" && S.cat?.fonts.some((f) => f.ownMark)) {
+  if (mark && chosen !== "ring" && S.cat?.fonts.some((f) => f.ownMark)) {
     const mf = S.cat.fonts.find((f) => f.ownMark);
     const fx = l.fx || {}, sx = (fx.scaleX ?? 100) / 100 || 1, sy = (fx.scaleY ?? 100) / 100 || 1;
     const keep = sx !== 1 || sy !== 1 || fx.skewY || fx.slant
@@ -300,7 +316,7 @@ export function paint(mainEl, trEl, s, scale, text, trText, mainLang, trLang, ac
  */
 export async function openSubSettings(opts = {}) {
   await S.ready;
-  const m = await import("./fontstudio.js?v=20261213w");
+  const m = await import("./fontstudio.js?v=20261216r");
   return m.openFontStudio(opts);
 }
 

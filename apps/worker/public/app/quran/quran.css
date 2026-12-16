@@ -255,6 +255,11 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { op
 .mk-mushaf .anum { display: none; }
 .mk-mushaf .anum-m { display: inline; }
 .mk-mushaf.no-num .anum-m { display: none; }
+/* «Узор» (Mi 2026-12-16): узор Scheherazade New с номером внутри, готовый знак нашего шрифта, как в ролике. */
+.anum-r { display: none; font-family: "Firdaws Ayah Rosette", serif; font-weight: 700; font-size: 1em; margin: 0 .1em; unicode-bidi: isolate; }
+.mk-rosette .anum { display: none; }
+.mk-rosette .anum-r { display: inline; }
+.mk-rosette.no-num .anum-r { display: none; }
 .qpart .tr { grid-column: 2; }
 
 /* Следы работы в проекте: подпись о прослушанных чтецах и строка «что звучит сейчас». */
@@ -451,6 +456,7 @@ html.ls-open, html.ls-open body { overflow: hidden; }
    читался — в ряд видно две с половиной карточки, тот же свайп с примагничиванием; нажатие на край ставит карточку первой.
    Выбранная — золотая рамка 2 px. Текст на карточках — первый выбранный аят. */
 @font-face { font-family: "KFGQPC Uthmanic Script HAFS"; src: url("/app/fonts/KFGQPC-Uthmanic-Script-HAFS.otf"); font-display: swap; }
+@font-face { font-family: "Firdaws Ayah Rosette"; font-weight: 700; src: url("/app/fonts/FirdawsAyahRosette-Bold.ttf"); font-display: swap; }
 .pins { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; overflow-y: hidden; container-type: inline-size; scroll-snap-type: x mandatory; margin: 8px -16px 4px; padding: 4px 0 8px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .pins::-webkit-scrollbar { display: none; }
 .pin { flex: 0 0 44cqw; width: 44cqw; display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); scroll-snap-align: center; transform-origin: 50% 50%; will-change: transform; cursor: pointer; -webkit-tap-highlight-color: transparent; }
