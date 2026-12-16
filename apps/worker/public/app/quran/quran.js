@@ -7,8 +7,8 @@ import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js"
 import { mountDrum } from "./drum.js";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
-import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216th";
-import { openOwnRec } from "./ownrec.js?v=20261216thc";
+import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216tune";
+import { openOwnRec } from "./ownrec.js?v=20261216tune";
 import { ICON_THEMES, openThemes } from "./themes.js?v=20261216th";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -2128,6 +2128,7 @@ async function init() {
     // «Своя запись» (Mi 2026-12-16): а запись без выбранных аятов ставит свои аяты.
     onPick: (id, recRanges) => { if (recRanges) setRows(recRanges); $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); },
     onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, themes: Boolean(S.cfg.ayahThemes) }) : null,
+    onEditOwn: S.cfg.ownRec ? (recId) => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, themes: Boolean(S.cfg.ayahThemes), recId }) : null,
   });
   // «Аяты по темам» (Mi 2026-12-16): значок книги в конце строки аятов; тема выбирает аяты, запись коллекции — и чтеца.
   if (S.cfg.ayahThemes) {
