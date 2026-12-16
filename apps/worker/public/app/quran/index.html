@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261216cut" />
+  <link rel="modulepreload" href="./quran.js?v=20261216thc" />
   <link rel="modulepreload" href="../subsettings.js?v=20261216r" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261216cut" />
+  <link rel="stylesheet" href="./quran.css?v=20261216thc" />
 </head>
 <body>
   <main class="qmain">
@@ -40,7 +40,11 @@
         <div class="acc-h" role="button" tabindex="0" aria-expanded="false"><span class="n"></span><span class="ht"><b>Аяты и чтец</b><span class="sum" id="sumAyahs"></span></span><span id="count" class="cnt"></span><span class="chev" aria-hidden="true"></span></div>
         <div class="acc-b"><div><div class="acc-in">
           <!-- Одна строка вместо полей Сура/От/До: нажатие открывает барабан выбора (drum.js). -->
-          <button type="button" id="ayahField" class="ayf" aria-haspopup="dialog"></button>
+          <!-- «Аяты по темам» (Mi 2026-12-16, пока админам): значок книги в конце строки аятов открывает темы. -->
+          <div class="ay-line">
+            <button type="button" id="ayahField" class="ayf" aria-haspopup="dialog"></button>
+            <button type="button" id="themesBtn" class="ay-themes hidden" aria-haspopup="dialog" aria-label="Аяты по темам"></button>
+          </div>
           <div id="countWarn" class="warn hidden"></div>
           <!-- Шаг в три строки (Mi 2026-12-16): аяты; чтец с маленькой кнопкой ▶/❚❚ в начале строки (как магнитофон,
                значок того же рисунка, что волна и наушники); под ним мелкие опции галочками. Подписи «Кто читает» и
@@ -301,6 +305,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261216cut"></script>
+  <script type="module" src="./quran.js?v=20261216thc"></script>
 </body>
 </html>

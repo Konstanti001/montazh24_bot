@@ -1,0 +1,335 @@
+// «Аяты по темам» (просьба Mi 2026-12-16). Коран разбит на 556 тем (руку) с короткими русскими названиями; любые аяты
+// сами попадают в свою тему. Удачный вариант своей записи админ кладёт «В коллекцию» (копия, которую новые настройки
+// записи не трогают), и она появляется под своей темой. Шторка снизу, как «Кто читает»: поиск, темы по сурам, в теме
+// «Выбрать эти аяты» и записи коллекции. Сначала только админам (секрет QURAN_THEMES=all откроет всем).
+import { pushBack } from "../backstack.js";
+
+const tg = () => globalThis.Telegram?.WebApp;
+const haptic = () => tg()?.HapticFeedback?.selectionChanged?.();
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const svg = (path, cls) => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+const CHEV = svg('<path d="M9 6l6 6-6 6"/>', "rc-chev");
+const BACK = svg('<path d="M15 6l-6 6 6 6"/>', "or-ic");
+const ICON_X = svg('<path d="M7 7l10 10M17 7L7 17"/>', "or-x");
+const ICON_NOTE = svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', "or-noteic");
+/** Значок раздела у строки аятов: раскрытая книга с закладкой, контур 24×24, штрих 1.6 (как волна и наушники). */
+export const ICON_THEMES = svg('<path d="M12 6.5C10.2 5.2 7.6 4.6 4 4.8v13.4c3.6-.2 6.2.4 8 1.7 1.8-1.3 4.4-1.9 8-1.7V4.8c-3.6-.2-6.2.4-8 1.7z"/><path d="M12 6.5v13.4"/><path d="M15 4.9V10l1.5-1.1L18 10V4.8"/>', "th-ic");
+
+// ---------- темы без DOM (проверяются тестом tests/ayah-themes.test.mjs) ----------
+
+/** Ответ сервера [n, сура, от, до, название] → объекты. */
+export const unpackThemes = (rows) => (rows || []).map(([n, surah, from, to, name]) => ({ n, surah, from, to, name }));
+
+/**
+ * Темы, которых касаются аяты, по порядку; `main` — где больше всего аятов (её показываем первой).
+ * `themes` — все 556 по порядку (unpackThemes).
+ */
+export function themesOf(themes, ranges) {
+  const count = new Map();
+  for (const r of ranges || []) {
+    for (const t of themes) {
+      if (t.surah !== r.surah || t.to < r.from || t.from > r.to) continue;
+      count.set(t.n, (count.get(t.n) || 0) + Math.min(t.to, r.to) - Math.max(t.from, r.from) + 1);
+    }
+  }
+  const list = themes.filter((t) => count.has(t.n));
+  let main = 0, best = 0;
+  for (const t of list) if (count.get(t.n) > best) { best = count.get(t.n); main = t.n; }
+  return { list, main };
+}
+
+const fold = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[-‑–—'’`]/g, "").replace(/\s+/g, " ").trim();
+
+/** Поиск: по словам названия темы или по названию суры («бакара лицемеры», «юсуф», «2:255»). */
+export function searchThemes(themes, surahs, q) {
+  const s = fold(q);
+  if (!s) return themes;
+  const ref = s.match(/^(\d{1,3})(?::(\d{1,3}))?$/);
+  if (ref) {
+    const su = Number(ref[1]), a = ref[2] ? Number(ref[2]) : 0;
+    return themes.filter((t) => t.surah === su && (!a || (a >= t.from && a <= t.to)));
+  }
+  const words = s.split(" ");
+  return themes.filter((t) => { const hay = `${fold(t.name)} ${fold(surahs[t.surah - 1]?.name)}`; return words.every((w) => hay.includes(w)); });
+}
+
+const rangeText = (t, surahs) => `${surahs[t.surah - 1]?.name ?? t.surah} ${t.from}${t.to > t.from ? `–${t.to}` : ""}`;
+
+// ---------- данные ----------
+
+let cache = null;
+/** Темы и коллекция с сервера; один запрос на страницу, `fresh` — спросить заново (после «В коллекцию»). */
+export function loadThemes(api, fresh = false) {
+  if (!cache || fresh) {
+    cache = api("/quran/themes").then((r) => ({ themes: unpackThemes(r.themes), items: r.items || [], editor: Boolean(r.editor) }));
+    cache.catch(() => { cache = null; });
+  }
+  return cache;
+}
+
+// ---------- шторка ----------
+
+let open = null;
+
+/**
+ * Шторка «Аяты по темам». `onAyahs(ranges)` — выбрать аяты темы; `onUse(item)` — взять запись из коллекции чтецом
+ * (её аяты встают в шаг 1). `rows` — выбранные сейчас аяты: их тема открыта сверху.
+ */
+export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
+  if (open) return;
+  const root = el("div", "rc-sheet or-sheet th-sheet");
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-label", "Аяты по темам");
+  const veil = el("div", "rc-veil");
+  const box = el("div", "rc-box");
+  const grab = el("div", "rc-grab");
+  const head = el("div", "rc-head", "Аяты по темам");
+  const scroll = el("div", "rc-scroll");
+  box.append(grab, head, scroll);
+  root.append(veil, box);
+  document.body.append(root);
+  document.body.classList.add("noscroll");
+  requestAnimationFrame(() => root.classList.add("in"));
+  const release = pushBack(() => close());
+
+  let data = null;
+  let query = "";
+  let listTop = 0;
+
+  const section = (title, parent = scroll) => { if (title) parent.append(el("div", "rc-sec", title)); const g = el("div", "rc-grp"); parent.append(g); return g; };
+  const row = (grp, { text, hint = "", cls = "", onClick, chev = false, icon = "" }) => {
+    const b = el("button", `rc-row ${cls}`.trim());
+    b.type = "button";
+    if (icon) b.insertAdjacentHTML("beforeend", icon);
+    b.append(el("span", "rc-name", text));
+    if (hint) b.append(el("span", "rc-miss", hint));
+    if (chev) b.insertAdjacentHTML("beforeend", CHEV);
+    if (onClick) b.onclick = () => { haptic(); onClick(); };
+    grp.append(b);
+    return b;
+  };
+  const note = (text, cls = "") => scroll.append(el("p", `or-note ${cls}`.trim(), text));
+  const itemsOf = (n) => (data?.items || []).filter((x) => (x.themes || []).some((t) => t.n === n));
+  const thumb = (url) => { const t = el("span", "or-thumb or-thumb-s"); if (url) { const i = el("img"); i.src = url; i.alt = ""; t.append(i); } else t.innerHTML = ICON_NOTE; return t; };
+
+  async function start() {
+    scroll.innerHTML = "";
+    note("Загружаю темы…");
+    try { data = await loadThemes(api); } catch (e) { scroll.innerHTML = ""; note(e.message || "Не получилось загрузить темы.", "or-strong"); return; }
+    showList();
+  }
+
+  // ---------- список тем ----------
+  function showList() {
+    scroll.innerHTML = "";
+    const sg = section("");
+    const sw = el("div", "rc-row or-input th-search");
+    const inp = el("input");
+    inp.type = "search";
+    inp.placeholder = "Тема, сура или 2:255";
+    inp.value = query;
+    inp.enterKeyHint = "search";
+    sw.append(inp);
+    sg.append(sw);
+    const list = el("div", "th-list");
+    scroll.append(list);
+    inp.oninput = () => { query = inp.value; paintList(list); };
+    paintList(list);
+    requestAnimationFrame(() => { scroll.scrollTop = listTop; });
+  }
+
+  function paintList(list) {
+    list.innerHTML = "";
+    const found = searchThemes(data.themes, surahs, query);
+    if (!query) {
+      // Выбранные сейчас аяты: их тема первой.
+      const mine = themesOf(data.themes, rows());
+      if (mine.list.length) {
+        const g = section("Выбранные аяты", list);
+        for (const t of mine.list) themeRow(g, t, true);
+      }
+      // Темы, где уже есть записи коллекции.
+      const withItems = data.themes.filter((t) => itemsOf(t.n).length);
+      if (withItems.length) {
+        const g = section("В коллекции", list);
+        for (const t of withItems) themeRow(g, t, true);
+      }
+    }
+    if (!found.length) { list.append(el("p", "or-note", "Ничего не нашлось.")); return; }
+    let cur = 0, g = null;
+    for (const t of found) {
+      if (t.surah !== cur) { cur = t.surah; g = section(`${cur}. ${surahs[cur - 1]?.name ?? ""}`, list); }
+      themeRow(g, t);
+    }
+  }
+
+  /** `full` — с названием суры (в разделах сверху, где темы не под своей сурой). */
+  function themeRow(g, t, full = false) {
+    const n = itemsOf(t.n).length;
+    const b = row(g, { text: t.name, hint: full ? rangeText(t, surahs) : `${t.from}${t.to > t.from ? `–${t.to}` : ""}`, chev: true, onClick: () => { listTop = scroll.scrollTop; showTheme(t); } });
+    if (n) b.querySelector(".rc-name").append(el("span", "th-count", ` · ${n} зап.`));
+    return b;
+  }
+
+  // ---------- одна тема ----------
+  function showTheme(t) {
+    scroll.innerHTML = "";
+    scroll.scrollTop = 0;
+    const nav = section("");
+    row(nav, { text: "Все темы", icon: BACK, cls: "or-link th-back", onClick: showList });
+    const h = el("div", "th-title");
+    h.append(el("div", "th-name", t.name), el("div", "th-range", rangeText(t, surahs)));
+    scroll.append(h);
+    const pick = el("button", "or-done", "Выбрать эти аяты");
+    pick.type = "button";
+    pick.onclick = () => { haptic(); close(); onAyahs([{ surah: t.surah, from: t.from, to: t.to }]); };
+    scroll.append(pick);
+    const items = itemsOf(t.n);
+    if (items.length) {
+      const g = section("Записи в коллекции");
+      for (const x of items) {
+        const label = x.ranges.map((r) => rangeText(r, surahs)).join(" · ");
+        const b = row(g, { text: x.name || x.nameAr || x.title || "Запись", hint: label, chev: data.editor, onClick: () => (data.editor ? showItem(x, t) : use(x)) });
+        b.prepend(thumb(x.cover));
+        if (data.editor && !x.public) b.querySelector(".rc-name").append(el("span", "th-count", " · только админам"));
+      }
+    } else if (data.editor) note("Записей пока нет. Загрузите свою запись этих аятов и нажмите «В коллекцию».");
+    if (data.editor) {
+      const g = section("Название темы");
+      const w = el("div", "rc-row or-input");
+      const i = el("input");
+      i.type = "text";
+      i.value = t.name;
+      i.maxLength = 80;
+      i.placeholder = "Пусто — наше название";
+      w.append(i);
+      g.append(w);
+      const save = async () => {
+        if (i.value.trim() === t.name) return;
+        try {
+          const r = await api(`/quran/themes/${t.n}`, { method: "PUT", body: JSON.stringify({ name: i.value }) });
+          t.name = r.name;
+          i.value = r.name;
+          h.querySelector(".th-name").textContent = r.name;
+          for (const x of data.items) for (const y of x.themes || []) if (y.n === t.n) y.name = r.name;
+          toast("Название сохранено");
+        } catch (e) { toast(e.message); }
+      };
+      i.onchange = save;
+      i.onkeydown = (e) => { if (e.key === "Enter") i.blur(); };
+      note("Названия тем короткие подписи для поиска, их написали мы. Правка видна всем сразу.");
+    }
+  }
+
+  function use(x) { close(); onUse(x); }
+
+  // ---------- запись коллекции (админ) ----------
+  function showItem(x, t) {
+    scroll.innerHTML = "";
+    scroll.scrollTop = 0;
+    const nav = section("");
+    row(nav, { text: t.name, icon: BACK, cls: "or-link th-back", onClick: () => showTheme(t) });
+    const g0 = section("");
+    const m = el("div", "rc-row or-media");
+    const th = thumb(x.cover);
+    th.className = "or-thumb";
+    m.append(th, el("span", "rc-name", x.title || x.name || "Запись"));
+    g0.append(m);
+    note(`${x.ranges.map((r) => rangeText(r, surahs)).join(" · ")}${x.name ? ` · чтец ${x.name}` : ""}`);
+    const go = el("button", "or-done", "Взять в ролик");
+    go.type = "button";
+    go.onclick = () => { haptic(); use(x); };
+    scroll.append(go);
+    const g = section("");
+    const sw = el("label", "rc-row or-switch");
+    sw.append(el("span", "rc-name", "Показывать всем"));
+    const cb = el("input");
+    cb.type = "checkbox";
+    cb.className = "switch";
+    cb.checked = Boolean(x.public);
+    sw.append(cb);
+    g.append(sw);
+    cb.onchange = async () => {
+      haptic();
+      try { const r = await api(`/quran/col/${x.id}`, { method: "PUT", body: JSON.stringify({ public: cb.checked }) }); x.public = r.public; }
+      catch (e) { toast(e.message); cb.checked = !cb.checked; }
+    };
+    note("Пока раздел открыт только админам. Когда откроем всем, люди увидят записи с этой галочкой.");
+    const del = el("button", "or-plain th-del", "Убрать из коллекции");
+    del.type = "button";
+    del.onclick = async () => {
+      haptic();
+      if (del.dataset.sure !== "1") { del.dataset.sure = "1"; del.textContent = "Точно убрать? Нажмите ещё раз"; return; }
+      try {
+        await api(`/quran/col/${x.id}`, { method: "DELETE" });
+        data.items = data.items.filter((y) => y.id !== x.id);
+        showTheme(t);
+      } catch (e) { toast(e.message); }
+    };
+    scroll.append(del);
+  }
+
+  // Тянуть вниз за ручку или заголовок: закрыть (как шторка чтецов).
+  let y0 = null, t0 = 0, dy = 0;
+  const down = (e) => { y0 = e.clientY; t0 = performance.now(); dy = 0; box.style.transition = "none"; box.setPointerCapture?.(e.pointerId); };
+  const move = (e) => { if (y0 === null) return; dy = Math.max(0, e.clientY - y0); box.style.transform = `translateY(${dy}px)`; };
+  const up = () => {
+    if (y0 === null) return;
+    const v = dy / Math.max(1, performance.now() - t0);
+    y0 = null; box.style.transition = ""; box.style.transform = "";
+    if (dy > box.offsetHeight * 0.25 || v > 0.5) close();
+  };
+  for (const hh of [grab, head]) hh.addEventListener("pointerdown", down);
+  box.addEventListener("pointermove", move);
+  box.addEventListener("pointerup", up);
+  box.addEventListener("pointercancel", up);
+  veil.onclick = () => close();
+
+  function close() {
+    if (open !== root) return;
+    open = null;
+    release();
+    root.classList.remove("in");
+    document.body.classList.remove("noscroll");
+    setTimeout(() => root.remove(), 200);
+  }
+  open = root;
+  start();
+}
+
+/**
+ * В шторке «Своя запись»: строка «Тема» (сама по найденным аятам) и кнопка «В коллекцию» для админа.
+ * `place` — куда вставить блок темы, `after` — куда кнопку.
+ */
+export async function recThemeBlock({ api, rec, surahs, toast, themeHost, collectHost }) {
+  let data;
+  try { data = await loadThemes(api); } catch { return; }
+  if (!rec?.ranges?.length) return;
+  const { list, main } = themesOf(data.themes, rec.ranges);
+  if (list.length) {
+    themeHost.append(el("div", "rc-sec", list.length > 1 ? "Темы" : "Тема"));
+    const g = el("div", "rc-grp");
+    for (const t of [...list].sort((a, b) => (b.n === main) - (a.n === main))) {
+      const r = el("div", "rc-row th-recrow");
+      r.append(el("span", "rc-name", t.name), el("span", "rc-miss", rangeText(t, surahs)));
+      g.append(r);
+    }
+    themeHost.append(g);
+  }
+  if (!data.editor || !collectHost) return;
+  const saved = data.items.filter((x) => x.recId === rec.id).length;
+  const b = el("button", "or-plain th-collect", saved ? `В коллекции: ${saved}. Сохранить ещё вариант` : "＋ В коллекцию «Аяты по темам»");
+  b.type = "button";
+  b.onclick = async () => {
+    haptic();
+    b.disabled = true;
+    try {
+      const item = await api(`/quran/rec/${rec.id}/collect`, { method: "POST" });
+      await loadThemes(api, true);
+      const name = item.themes?.find((t) => t.n === item.main)?.name || item.themes?.[0]?.name || "";
+      b.textContent = `Сохранено${name ? ` в тему «${name}»` : ""}`;
+      toast("Запись в коллекции: этот вариант не изменится, даже если поменять настройки записи.");
+    } catch (e) { toast(e.message); b.disabled = false; }
+  };
+  collectHost.append(b);
+}

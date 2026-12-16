@@ -14,3 +14,4 @@ export * from "./uiprefs.ts";
 export * from "./quran-checked.ts";
 export * from "./quran-looks.ts";
 export * from "./own-reciters.ts";
+export * from "./quran-themes.ts";

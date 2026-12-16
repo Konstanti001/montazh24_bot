@@ -1,0 +1,28 @@
+// «Аяты по темам»: the page finds the themes of the chosen ayahs the same way the server does (quran-themes.ts).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { searchThemes, themesOf, unpackThemes } from "../apps/worker/public/app/quran/themes.js";
+import { RUKU_COUNT, SURAH_NAMES, themeOf, themesFor } from "../packages/shared/src/index.ts";
+
+const all = unpackThemes(Array.from({ length: RUKU_COUNT }, (_, i) => { const t = themeOf(i + 1); return [t.n, t.surah, t.from, t.to, t.name]; }));
+const surahs = SURAH_NAMES.map((name, i) => ({ n: i + 1, name }));
+
+test("the page and the server give the same themes and the same main one", () => {
+  const cases = [[{ surah: 2, from: 12, to: 20 }], [{ surah: 2, from: 5, to: 30 }], [{ surah: 1, from: 1, to: 7 }, { surah: 9, from: 128, to: 129 }], [{ surah: 112, from: 1, to: 4 }]];
+  for (const ranges of cases) {
+    const page = themesOf(all, ranges), server = themesFor(ranges);
+    assert.deepEqual(page.list.map((t) => t.n), server.themes.map((t) => t.n));
+    assert.equal(page.main, server.main);
+  }
+  assert.equal(themesOf(all, [{ surah: 2, from: 12, to: 20 }]).list[0].name, "Лицемеры");
+});
+
+test("search by words of the theme, by the surah name, by «2:255»", () => {
+  assert.ok(searchThemes(all, surahs, "лицемер").some((t) => t.surah === 2 && t.from === 8));
+  const kursi = searchThemes(all, surahs, "2:255");
+  assert.equal(kursi.length, 1);
+  assert.ok(kursi[0].from <= 255 && kursi[0].to >= 255);
+  assert.ok(searchThemes(all, surahs, "юсуф").length >= 10);
+  assert.equal(searchThemes(all, surahs, "").length, RUKU_COUNT);
+  assert.equal(searchThemes(all, surahs, "нет такой темы").length, 0);
+});

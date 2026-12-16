@@ -19,8 +19,9 @@ import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
+import { addToCollection, colOut, colReciter, colReciterEntry, deleteColItem, listCollection, renameTheme, themeNames, themesEditor, themesEnabled, type ColRow } from "../lib/themes.ts";
 import { cleanName, cleanTitle as cleanRecTitle, getRec, REC_COVER_MAX, recCoverKey, recLogpKey, recEnabled, recReciter, recRecitersFor, recView, runRec, startRec, uploadedRec, type RecRow } from "../lib/recordings.ts";
-import { cleanCutOpts, cleanRecRanges, isRecReciter, recMissing, recRangesLabel } from "@montazher/shared";
+import { cleanCutOpts, cleanRecRanges, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, themeOf } from "@montazher/shared";
 import { ayahFirstStyle, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -182,9 +183,12 @@ quran.put("/default-look", async (c) => {
 quran.get("/config", async (c) => {
   const user = c.get("user");
   const [looks, project, mine] = await Promise.all([firstVisitLook(c.env, user.id), pageProject(c.env, user.id, c.req.query("project") || undefined), readPrefs(c.env, user.id)]);
+  const prefs = withUserPinFrames(parseQuranPrefs(project.state.prefs), mine);
+  // «Аяты по темам»: a recording from the collection is in «Кто читает» only while it is the chosen reciter.
+  const colRow = typeof prefs.reciter === "string" ? await colReciter(c.env, prefs.reciter, user.id) : null;
   return c.json({
     // Вид кадра каждой карточки — последний выбор человека, в любом проекте (Mi 2026-12-16).
-    prefs: withUserPinFrames(parseQuranPrefs(project.state.prefs), mine),
+    prefs,
     project: await projectOut(c.env, user.id, project),
     surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
     // `hl`: the reciter's words have times at Quran.Foundation («Подсветка слова» is offered for him).
@@ -192,10 +196,14 @@ quran.get("/config", async (c) => {
     reciters: [
       // «Своя запись» (Mi 2026-12-16): the user's own recordings first, each with the ayahs found in it.
       ...(recEnabled(c.env, user.id) ? await recRecitersFor(c.env, user.id) : []),
+      ...(colRow ? [await colReciterEntry(c.env, colRow)] : []),
       ...(await ownRecitersFor(c.env, isAdmin(c.env, user.id))),
       ...Object.entries(QURAN_RECITERS).filter(([id]) => !isQfOnlyReciter(id) || qfConfigured(c.env)).map(([id, title]) => ({ id, title, ar: QURAN_RECITERS_AR[id as BuiltinReciter], ...(EVERYAYAH_FOLDERS[id] ? { folder: EVERYAYAH_FOLDERS[id] } : {}), ...(QF_WORD_RECITERS[id] && qfConfigured(c.env) ? { hl: true } : {}) })),
     ],
     ownRec: recEnabled(c.env, user.id),
+    // «Аяты по темам» (Mi 2026-12-16): the section, and who may fill the collection and rename themes.
+    ayahThemes: themesEnabled(c.env, user.id),
+    themesEditor: themesEditor(c.env, user.id),
     translations: Object.entries(QURAN_TRANSLATIONS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
     tafsirs: Object.entries(QURAN_TAFSIRS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
     themes: Object.entries(STOCK_THEMES).map(([id, t]) => ({ id, title: t.title })),
@@ -354,6 +362,76 @@ quran.delete("/rec/:id", async (c) => {
   await c.env.BUCKET.delete(row.src_key).catch(() => undefined);
   await c.env.BUCKET.delete(recLogpKey(row.reciter_id)).catch(() => undefined);
   if (row.cover_key) await c.env.BUCKET.delete(row.cover_key).catch(() => undefined);
+  return c.json({ ok: true });
+});
+
+// ---------- «Аяты по темам» (Mi 2026-12-16) ----------
+// 556 themes (ruku) with Russian names; the collection: frozen copies of good recordings, each under its themes.
+// Trial: admins; QURAN_THEMES=all opens the section to everyone (they see the items shown to everyone).
+
+const colAsRec = (row: ColRow | null) => {
+  if (!row) return null;
+  const ranges = cleanRecRanges(JSON.parse(row.ranges)) ?? [];
+  return { ru: row.name_ru || row.name_ar || "Запись из коллекции", ar: row.name_ar, ranges };
+};
+
+quran.get("/themes", async (c) => {
+  const user = c.get("user");
+  if (!themesEnabled(c.env, user.id)) return c.json({ error: "not_enabled" }, 403);
+  const names = await themeNames(c.env);
+  const rows = await listCollection(c.env, user.id);
+  return c.json({
+    // Compact: [n, surah, from, to, name] for all 556 themes.
+    themes: Array.from({ length: RUKU_COUNT }, (_, i) => { const t = themeOf(i + 1, names)!; return [t.n, t.surah, t.from, t.to, t.name]; }),
+    items: await Promise.all(rows.map((r) => colOut(c.env, r, names))),
+    editor: themesEditor(c.env, user.id),
+  });
+});
+
+/** An admin's own name for a theme (empty: back to ours). */
+quran.put("/themes/:n", async (c) => {
+  const user = c.get("user");
+  if (!themesEditor(c.env, user.id)) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ name?: unknown }>().catch(() => ({} as { name?: unknown }));
+  const n = Number(c.req.param("n"));
+  if (!(await renameTheme(c.env, n, b.name, user.id))) return c.json({ error: "bad_request" }, 400);
+  const t = themeOf(n, await themeNames(c.env))!;
+  return c.json({ n: t.n, name: t.name });
+});
+
+/** «В коллекцию»: a copy of the recording as it sounds now goes under its themes. */
+quran.post("/rec/:id/collect", async (c) => {
+  const user = c.get("user");
+  if (!themesEditor(c.env, user.id)) return c.json({ error: "forbidden" }, 403);
+  const row = await getRec(c.env, user.id, c.req.param("id"));
+  if (!row) return c.json({ error: "not_found" }, 404);
+  const names = await themeNames(c.env);
+  const r = await addToCollection(c.env, row, user.id, names);
+  if ("error" in r) {
+    const detail = r.error === "not_ready" ? "Запись ещё режется: дождитесь конца." : r.error === "too_many" ? "Коллекция полна (500 записей)." : "Не получилось сохранить.";
+    return c.json({ error: r.error, detail }, 409);
+  }
+  return c.json(await colOut(c.env, r, names));
+});
+
+/** «Показывать всем» or another name of the reciter on a collection item. */
+quran.put("/col/:id", async (c) => {
+  const user = c.get("user");
+  if (!themesEditor(c.env, user.id)) return c.json({ error: "forbidden" }, 403);
+  const row = await c.env.DB.prepare(`SELECT * FROM quran_collection WHERE id = ?`).bind(c.req.param("id")).first<ColRow>();
+  if (!row) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ public?: unknown; name?: unknown }>().catch(() => ({} as { public?: unknown; name?: unknown }));
+  if (typeof b.public === "boolean") { await c.env.DB.prepare(`UPDATE quran_collection SET public = ? WHERE id = ?`).bind(b.public ? 1 : 0, row.id).run(); row.public = b.public ? 1 : 0; }
+  if (b.name !== undefined) { const n = cleanName(b.name); await c.env.DB.prepare(`UPDATE quran_collection SET name_ru = ? WHERE id = ?`).bind(n, row.id).run(); row.name_ru = n; }
+  return c.json(await colOut(c.env, row, await themeNames(c.env)));
+});
+
+quran.delete("/col/:id", async (c) => {
+  const user = c.get("user");
+  if (!themesEditor(c.env, user.id)) return c.json({ error: "forbidden" }, 403);
+  const row = await c.env.DB.prepare(`SELECT * FROM quran_collection WHERE id = ?`).bind(c.req.param("id")).first<ColRow>();
+  if (!row) return c.json({ error: "not_found" }, 404);
+  await deleteColItem(c.env, row);
   return c.json({ ok: true });
 });
 
@@ -872,7 +950,8 @@ quran.post("/render", async (c) => {
   const reciter: QuranReciter = isReciterId(body.reciter) ? body.reciter : "ar.alafasy";
   // An own reciter («Свои чтецы») reads only the surahs already uploaded and cut into ayahs.
   // «Своя запись» (Mi 2026-12-16): the user's recording reads only the ayahs found in it, and only for this user.
-  const rec = isRecReciter(reciter) ? await recReciter(c.env, reciter, user.id) : null;
+  // «Аяты по темам»: a recording from the collection reads for everyone who may see it.
+  const rec = isRecReciter(reciter) ? (await recReciter(c.env, reciter, user.id)) ?? colAsRec(await colReciter(c.env, reciter, user.id)) : null;
   const reciterTitle = rec ? { ru: rec.ru, ar: rec.ar } : await ownReciterTitle(c.env, reciter);
   if (isRecReciter(reciter)) {
     if (!rec) return c.json({ error: "bad_reciter", detail: "Этой записи больше нет." }, 400);

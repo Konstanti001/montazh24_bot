@@ -34,6 +34,7 @@ const stmt = (sql: string, args: unknown[] = []) => ({
 });
 const stored = new Map<string, string | Uint8Array | ArrayBuffer>();
 const body = (v: string | Uint8Array | ArrayBuffer) => ({
+  body: v, httpMetadata: {}, customMetadata: {},
   text: async () => (typeof v === "string" ? v : new TextDecoder().decode(v)),
   json: async () => JSON.parse(typeof v === "string" ? v : new TextDecoder().decode(v)),
   arrayBuffer: async () => (typeof v === "string" ? new TextEncoder().encode(v).buffer : v),
@@ -42,8 +43,13 @@ const BUCKET = {
   head: async (k: string) => (stored.has(k) ? {} : null),
   get: async (k: string) => (stored.has(k) ? body(stored.get(k)!) : null),
   put: async (k: string, v: string | Uint8Array | ArrayBuffer) => void stored.set(k, v),
-  delete: async (k: string) => void stored.delete(k),
+  delete: async (k: string | string[]) => { for (const x of [k].flat()) stored.delete(x); },
+  list: async ({ prefix }: { prefix: string }) => ({ objects: [...stored.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }),
 };
+// «Аяты по темам»: готовая своя запись Аль-Бакары 12–20 (пример Mi), чтобы проверить тему и «В коллекцию».
+db.prepare(`INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, status, ranges, created_at, updated_at, title)
+  VALUES ('standrec', ?, 'own.recstandrec', 'Фаиз аль-Харис', '', 'users/100/quran-rec/standrec.mp3', 'ready', '[{"surah":2,"from":12,"to":20}]', ?, ?, 'Аль-Бакара о лицемерах')`)
+  .run(USER, Date.now() - 1000, Date.now() - 1000);
 const env = {
   DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
   ADMIN_IDS: String(USER), TELEGRAM_BOT_TOKEN: "1:x", R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
