@@ -44,16 +44,23 @@ jobs:
             done
           done
           ls -laR dbg
-      - name: Ayah audio as the reel reads it (container's Debian ffmpeg)
+      - name: Filter variants on the real files (container's Debian ffmpeg)
         run: |
           docker run --rm -v "$PWD/dbg:/dbg" debian:bookworm-slim bash -c '
             apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
             ffmpeg -version | head -1
-            for f in /dbg/*/*.mp3; do
-              d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f")
-              ffmpeg -hide_banner -nostats -y -i "$f" -af "aresample=48000,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.1,areverse" -ac 1 -ar 48000 -c:a pcm_s16le /tmp/x.wav 2>/dev/null
-              t=$(ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/x.wav)
-              v=$(ffmpeg -hide_banner -nostats -i "$f" -af volumedetect -f null - 2>&1 | grep -oE "(mean|max)_volume: [-0-9.]+ dB" | tr "\n" " ")
-              s=$(ffprobe -v error -show_entries stream=codec_name,sample_rate,channels,bit_rate -of csv=p=0 "$f")
-              echo "$f mp3 ${d}s -> trimmed ${t}s | $v | $s"
+            A="silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05"
+            B="silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.1"
+            for f in /dbg/*/3.mp3 /dbg/*/4.mp3; do
+              for v in "aresample=48000,$A,areverse,$B,areverse" "aresample=48000,$A" "aresample=48000,areverse,$B,areverse" \
+                       "aresample=48000,areverse,$B" "aresample=48000,adelay=100:all=1,$A,areverse,adelay=100:all=1,$B,areverse" \
+                       "aresample=48000,apad=pad_dur=0.2,areverse,$B,areverse"; do
+                ffmpeg -hide_banner -nostats -y -i "$f" -af "$v" -ac 1 -ar 48000 -c:a pcm_s16le /tmp/x.wav 2>/tmp/err || true
+                t=$(ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/x.wav 2>/dev/null)
+                echo "$(basename $f) [$v] -> ${t}s $(tail -c 200 /tmp/err | tr "\n" " ")"
+              done
+              echo "levels of the first and last 0.3 s:"
+              ffmpeg -hide_banner -nostats -i "$f" -af "atrim=0:0.3,volumedetect" -f null - 2>&1 | grep -oE "max_volume: [-0-9.]+ dB"
+              ffmpeg -hide_banner -nostats -i "$f" -af "areverse,atrim=0:0.3,volumedetect" -f null - 2>&1 | grep -oE "max_volume: [-0-9.]+ dB"
+              ffmpeg -hide_banner -nostats -i "$f" -af "astats=metadata=0:reset=0" -f null - 2>&1 | grep -E "DC offset|Min level|Max level|RMS level" | head -8
             done'
