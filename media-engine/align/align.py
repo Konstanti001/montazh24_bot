@@ -12,6 +12,7 @@
 Выход (stdout): JSON {duration, basmala, ayahs: [{start, end, from, to, conf, words: [[s, e], ...]}]}.
 `start`/`end` — где звучит текст аята, `from`/`to` — где резать файл аята (по тишине между аятами), `segments` —
 куски от `from` до `to`, которые остаются, если чтец что-то перечитал (повтор вырезается). Секунды.
+`joined` — чтец связал аят со следующим без остановки (в ролике они идут вместе).
 Ход работы печатается в stderr строками «progress <0..1>».
 """
 import json
@@ -363,7 +364,8 @@ def cut_points(wave, ayahs, bas, duration):
                 ay["to"] = min(a + 0.4, b)
                 ayahs[i + 1]["from"] = max(runs[-1][1] - 0.2, ay["to"])
             else:
-                # The reciter joined the two ayahs: cut just before the next one starts.
+                # The reciter joined the two ayahs: cut just before the next one starts. The reel keeps them together.
+                ay["joined"] = True
                 c = quietest(max(e, nxt - 0.5), nxt)
                 ay["to"] = c
                 ayahs[i + 1]["from"] = c
@@ -452,6 +454,7 @@ def main():
         "ayahs": [{
             "start": round(a["start"] * FRAME, 3), "end": round(a["end"] * FRAME, 3),
             "from": round(a["from"], 3), "to": round(a["to"], 3), "conf": round(a["conf"], 3), "segments": a["segments"],
+            "joined": bool(a.get("joined", False)),
             "words": [[round(s * FRAME, 3), round(e * FRAME, 3)] for s, e in a["words"]],
         } for a in ayahs],
     }

@@ -70,6 +70,40 @@ export async function ownAyahWords(env: Env, rid: string, keys: string[]): Promi
   }));
 }
 
+/** One ayah in the alignment of a surah (seconds in the surah file), as the container wrote it. */
+interface TimedAyah { start: number; end: number; from: number; to: number; joined?: boolean }
+
+/**
+ * Did the reciter read ayah i on into ayah i + 1 without a stop? The aligner says so (`joined`) since 2026-12-16;
+ * surahs cut before that: the two files were cut at one moment and the next ayah starts within 0.35 s of this one's end.
+ */
+export function ayahJoined(a: TimedAyah, b: TimedAyah | undefined): boolean {
+  if (!b) return false;
+  if (typeof a.joined === "boolean") return a.joined;
+  return Math.abs(a.to - b.from) < 0.001 && b.start - a.end < 0.35;
+}
+
+/**
+ * For the reel's ayahs (in order): `[i]` true when an own reciter read ayah i on into the next chosen one, which is
+ * the next ayah of the same surah. Undefined when there is nothing joined (or the reciter is not ours).
+ */
+export async function ownAyahJoins(env: Pick<Env, "BUCKET">, rid: string, keys: string[]): Promise<boolean[] | undefined> {
+  if (!isOwnReciter(rid)) return undefined;
+  const timing = new Map<number, Promise<TimedAyah[] | null>>();
+  const of = (s: number) => {
+    if (!timing.has(s)) timing.set(s, env.BUCKET.get(ownKeys.timing(rid, s)).then(async (o) => (o ? ((await o.json()) as { ayahs?: TimedAyah[] }).ayahs ?? null : null)).catch(() => null));
+    return timing.get(s)!;
+  };
+  const pos = keys.map((k) => k.split(":").map(Number) as [number, number]);
+  const out = await Promise.all(pos.map(async ([s, a], i) => {
+    const nx = pos[i + 1];
+    if (!nx || nx[0] !== s || nx[1] !== a + 1) return false;
+    const t = await of(s);
+    return t ? ayahJoined(t[a - 1]!, t[a]) : false;
+  }));
+  return out.some(Boolean) ? out : undefined;
+}
+
 // ---------- multipart upload straight to R2 ----------
 
 const tag = (xml: string, name: string) => [...xml.matchAll(new RegExp(`<${name}>([^<]*)</${name}>`, "g"))].map((m) => m[1]!);

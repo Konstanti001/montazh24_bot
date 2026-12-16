@@ -239,3 +239,46 @@ test("обрезка тишины: аят, который кончается п�
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("связанные аяты своего чтеца: один блок и кадр, без паузы, перевод после обоих (Mi 2026-12-16)", { skip: !hasFfmpeg, timeout: 120_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "quran-join-"));
+  const realFetch = globalThis.fetch;
+  try {
+    // Файл аята: 0,4 с тишины, 1,5 с звука, 0,5 с тишины.
+    ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.4", "-f", "lavfi", "-i", "sine=f=220:d=1.5", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.5",
+      "-filter_complex", "[0][1][2]concat=n=3:v=0:a=1", "-c:a", "libmp3lame", join(dir, "ayah.mp3"));
+    const mp3 = await readFile(join(dir, "ayah.mp3"));
+    globalThis.fetch = (async () => new Response(mp3)) as typeof fetch;
+    const tone = (name: string, d: number) => { const p = join(dir, name); ff("-f", "lavfi", "-i", `sine=f=300:d=${d}`, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", p); return p; };
+    const asked: { texts: string[]; of: number[] }[] = [];
+    const voiceTr = async (texts: string[], of: number[]) => { asked.push({ texts, of }); return texts.map((_, i) => ({ path: tone(`tr-${asked.length}-${i}.wav`, 2), duration: 2 })); };
+    const q: QuranPart = { ...Q, reciter: "own.test", read: "both", trWhen: "ayah", num: true, label: true, labelFmt: "colon" };
+    const urls = ["https://r2.example/1.mp3", "https://r2.example/2.mp3"];
+
+    const r = await reciteAyahs(dir, q, 0.25, voiceTr, urls, undefined, [true]);
+    assert.equal(r.spans.length, 1, "один блок, один кадр");
+    assert.deepEqual(r.labels.map((l) => l.text), ["112:1–2"]);
+    const ar = r.words.filter((w) => w.w);
+    assert.equal(ar.length, 1);
+    assert.equal(ar[0]!.w, `${Q.ayahs[0]!.ar} ۝١ ${Q.ayahs[1]!.ar} ۝٢`, "оба аята вместе, номер первого между ними");
+    // Перевод читается по аятам (у записи свой файл на аят), один за другим, после обоих аятов.
+    assert.deepEqual(asked[0]!.texts, Q.ayahs.map((a) => a.tr));
+    assert.deepEqual(asked[0]!.of, [0, 1]);
+    assert.ok(r.phrases.length && r.phrases.every((p) => p.text === Q.ayahs.map((a) => a.tr).join(" ")), "перевод обоих аятов одной строкой");
+    // Чтение: края блока обрезаны, а стык нет (файлы резались в одном месте и идут друг в друга): 0,05+1,5+0,5 + 0,4+1,5+0,1.
+    const recEnd = ar[0]!.end - 0.25;
+    assert.ok(recEnd > 3.8 && recEnd < 4.3, `чтение ${recEnd}`);
+    assert.ok(r.duration > 0.25 + 3.9 + 0.4 + 2 + 0.4 + 2 - 0.2 && r.duration < 0.25 + 4.3 + 0.4 + 2 + 0.4 + 2 + 0.3, `длина ${r.duration}`);
+
+    // Без связки всё как раньше: два блока, две подписи.
+    const apart = await reciteAyahs(dir, q, 0.25, voiceTr, urls, undefined, [false]);
+    assert.equal(apart.spans.length, 2);
+    assert.deepEqual(apart.labels.map((l) => l.text), ["112:1", "112:2"]);
+    // «После предложения» режет аят и так: связка не применяется.
+    const part = await reciteAyahs(dir, { ...q, trWhen: "part" }, 0.25, voiceTr, urls, undefined, [true]);
+    assert.equal(part.spans.length, 2);
+  } finally {
+    globalThis.fetch = realFetch;
+    await rm(dir, { recursive: true, force: true });
+  }
+});

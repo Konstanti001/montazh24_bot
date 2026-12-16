@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS, ayahNumberMark, ayahTextSum,
-  AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
+  AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, ayahRangeLabel, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
   SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
 } from "./index.ts";
 
@@ -382,4 +382,13 @@ test("стандарт для новых (Mi 2026-12-15): настройки а�
   assert.equal(d.numMark, "ring");
   assert.equal(d.reciter, "ar.alafasy");
   assert.equal(newcomerDefaults({ translation: "none" }).translation, "ru.kuliev");
+});
+
+test("связанные аяты под одной подписью: «Аль-Фатиха · 3–4», «1:3–4», «| 1:3–4 |»", () => {
+  assert.equal(ayahRangeLabel("1:3", "1:4"), "Аль-Фатиха · 3–4");
+  assert.equal(ayahRangeLabel("1:3", "1:4", "colon"), "1:3–4");
+  assert.equal(ayahRangeLabel("1:3", "1:4", "pipe"), "1 | 3–4");
+  assert.equal(ayahRangeLabel("1:3", "1:4", "bars"), "| 1:3–4 |");
+  assert.equal(ayahRangeLabel("2:1", "2:3", "namepipe"), "Аль-Бакара | 1–3");
+  assert.equal(ayahRangeLabel("1:7", "2:1", "colon"), "1:7", "разные суры: подпись первого аята");
 });

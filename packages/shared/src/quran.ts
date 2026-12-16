@@ -882,6 +882,15 @@ export function ayahLabel(key: string, fmt: LabelFormat = "name"): string {
   return `${name} · ${a}`;
 }
 
+/** Ayahs read on without a stop, shown as one block: «Аль-Фатиха · 3–4», «1:3–4» (same surah; otherwise the first). */
+export function ayahRangeLabel(from: string, to: string, fmt: LabelFormat = "name"): string {
+  const first = ayahLabel(from, fmt);
+  const [s1, a1] = from.split(":").map(Number), [s2, a2] = to.split(":").map(Number);
+  if (s1 !== s2 || !a1 || !a2 || a2 <= a1) return first;
+  // The ayah number is the last number of the label (in «| 1:3 |» before the closing bar).
+  return first.replace(new RegExp(`${a1}(\\D*)$`), `${a1}–${a2}$1`);
+}
+
 /**
  * Where each part of an ayah ends, seconds from the start of its recitation (`span` long): first by the share of
  * letters, then each border moves to the nearest pause of the reciter, if one is close enough. Reciters stop at

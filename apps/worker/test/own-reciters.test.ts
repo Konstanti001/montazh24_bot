@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { admin } from "../src/api/admin.ts";
 import { callbackToken } from "../src/lib/crypto.ts";
-import { alignJobId, handleAlignCallback, kickAlign, ownMissingSurahs, ownRecitersFor, type OwnSurahRow } from "../src/lib/own-reciters.ts";
+import { alignJobId, ayahJoined, handleAlignCallback, kickAlign, ownAyahJoins, ownMissingSurahs, ownRecitersFor, type OwnSurahRow } from "../src/lib/own-reciters.ts";
 
 /** D1 over SQLite with the real migrations, as in admin.test.ts. */
 function makeD1() {
@@ -163,4 +163,25 @@ test("a run cut short goes back in line; the same error three times stays an err
   }
   const rows = raw.prepare(`SELECT surah, status FROM own_reciter_surahs ORDER BY surah`).all() as any[];
   assert.deepEqual(rows.map((r) => [r.surah, r.status]), [[6, "waiting"], [7, "error"]]);
+});
+
+test("связанные аяты: чтец читает без остановки, ролик держит их вместе (Mi 2026-12-16)", async () => {
+  // Разметка Фатихи у «Неизвестный использовать» (до флага joined): 3-й аят связан с 4-м, остальные с паузой.
+  const fatiha = [
+    { start: 7.82, end: 10.96, from: 7.54, to: 11.72 }, { start: 12.86, end: 17.46, from: 12.66, to: 18.25 },
+    { start: 18.44, end: 20.3, from: 18.25, to: 20.48 }, { start: 20.5, end: 23.72, from: 20.48, to: 24.63 },
+    { start: 24.68, end: 29.66, from: 24.63, to: 30.47 }, { start: 30.5, end: 34.5, from: 30.47, to: 34.8 },
+    { start: 35.2, end: 47.56, from: 34.8, to: 48.45 },
+  ];
+  assert.deepEqual(fatiha.map((a, i) => ayahJoined(a, fatiha[i + 1])), [false, false, true, false, false, false, false]);
+  // Новая разметка говорит сама.
+  assert.equal(ayahJoined({ ...fatiha[1]!, joined: true }, fatiha[2]), true);
+  assert.equal(ayahJoined({ ...fatiha[2]!, joined: false }, fatiha[3]), false);
+
+  const env = { BUCKET: { get: async (k: string) => (k === "quran-own/own.test/timing/001.json" ? { json: async () => ({ ayahs: fatiha }) } : null) } };
+  assert.deepEqual(await ownAyahJoins(env as never, "own.test", ["1:1", "1:2", "1:3", "1:4", "1:5", "1:6", "1:7"]), [false, false, true, false, false, false, false]);
+  // Вразбивку (3, 5): не соседние, вместе не держим. Чужой чтец и нет разметки: ничего.
+  assert.equal(await ownAyahJoins(env as never, "own.test", ["1:3", "1:5"]), undefined);
+  assert.equal(await ownAyahJoins(env as never, "ar.alafasy", ["1:3", "1:4"]), undefined);
+  assert.equal(await ownAyahJoins(env as never, "own.other", ["1:3", "1:4"]), undefined);
 });

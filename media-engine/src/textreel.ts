@@ -694,7 +694,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       const voicer = readsTr && recorded ? kulievVoicer(dir, spec.quran.ayahs, spec.quran.trVoice as "kuliev" | "kuliev1") : readsTr ? translationVoicer(dir, spec, job.ownVoices ?? {}, keysFromEnv(),
         // After each sentence the narrator reads pieces of the translation, not whole ayahs: the per-ayah cache does not fit.
         spec.quran.read === "both" && spec.quran.trWhen === "part" ? [] : job.trCache) : undefined;
-      const r = await reciteAyahs(dir, spec.quran, LEAD_SEC, voicer && steps.timed(recorded ? "Перевод: запись (скачать, нарезать)" : "Перевод: диктор", voicer), job.ayahAudio, job.ayahWords);
+      const r = await reciteAyahs(dir, spec.quran, LEAD_SEC, voicer && steps.timed(recorded ? "Перевод: запись (скачать, нарезать)" : "Перевод: диктор", voicer), job.ayahAudio, job.ayahWords, job.ayahJoin);
       steps.mark("Чтение аятов (скачать, нарезать, склеить)");
       await cb({ status: "rendering" });
       const tr = QURAN_TRANSLATIONS[spec.quran.translation].lang;

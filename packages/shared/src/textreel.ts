@@ -328,6 +328,11 @@ export interface TextReelRequest {
    * goes as before, without the highlight). The container plays this file, so the word times fit the sound.
    */
   ayahWords?: ({ audio: string; segs: number[][] } | null)[];
+  /**
+   * Quran, own reciters: `ayahJoin[i]` when the reciter read ayah i on into ayah i + 1 without a stop (found when his
+   * surah was cut). The reel keeps them together: one block, one frame, no pause, the translations after both.
+   */
+  ayahJoin?: boolean[];
   /** Quran translation read by the narrator: per ayah, the pieces already voiced (same split as `tafsirPieces`). */
   trCache?: ({ audio: string; align?: string } | null)[][];
   media: TextReelMedia[];
