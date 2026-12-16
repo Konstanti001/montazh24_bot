@@ -94,7 +94,7 @@ async function loadPic(src, fetchPic, urls) {
 }
 
 /** Строка ползунка: подпись, число и дорожка 44 px под палец; `tick` — засечка на дорожке. */
-const sliderHtml = (cls, title, vcls, max, tick) => `<div class="ls-sl ${cls}"><div class="ls-sl-h"><span>${title}</span><b class="${vcls}"></b></div>`
+export const sliderHtml = (cls, title, vcls, max, tick) => `<div class="ls-sl ${cls}"><div class="ls-sl-h"><span>${title}</span><b class="${vcls}"></b></div>`
   + `<div class="ls-sl-t" role="slider" tabindex="0" aria-label="${title}" aria-valuemin="0" aria-valuemax="${max}"><i class="ls-sl-r"><i class="ls-sl-f"></i></i>`
   + `${tick ? `<i class="ls-sl-m" style="left:calc(14px + (100% - 28px) * ${tick / max})"></i>` : ""}<i class="ls-sl-k"></i></div></div>`;
 
@@ -104,7 +104,7 @@ const sliderHtml = (cls, title, vcls, max, tick) => `<div class="ls-sl ${cls}"><
  * `snap` — значение, к которому бегунок прилипает (±3), `done` зовётся, когда палец отпущен.
  * Возвращает функцию, которая ставит бегунок по значению.
  */
-function mountSlider(el, { max, snap = null, get, set, done = null }) {
+export function mountSlider(el, { max, snap = null, get, set, done = null }) {
   const track = el.querySelector(".ls-sl-t"), fill = el.querySelector(".ls-sl-f"), knob = el.querySelector(".ls-sl-k");
   const PAD = 14;
   const show = () => {

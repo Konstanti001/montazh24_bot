@@ -224,3 +224,31 @@ export function recMissing(have: RecRange[], keys: string[]): string[] {
 export function recRangesLabel(rs: RecRange[]): string {
   return rs.map((r) => `${SURAH_NAMES[r.surah - 1] ?? r.surah} ${r.from}${r.to > r.from ? `–${r.to}` : ""}`).join(" · ");
 }
+
+/**
+ * How a recording's cuts sound (Mi 2026-12-16: «щелчки и перепады на склейках, плавный подъём звука, вдох между
+ * аятами, 0,1 с тишины внутри аята»). Changing them cuts the recording again from the file kept in storage, nothing
+ * is uploaded again. `smooth`: ms of fade at every cut (a crossfade where a repeat was cut out, a fade at each end of an
+ * ayah's file); `gapIn`: seconds of silence where a repeat was cut out; `breath`: seconds of silence between two
+ * ayahs the reciter read on without a stop (the reel itself pauses between the others).
+ */
+export interface RecCutOpts { smooth: number; gapIn: number; breath: number }
+export const REC_CUT_DEFAULTS: RecCutOpts = { smooth: 80, gapIn: 0, breath: 0 };
+export const REC_CUT_LIMITS = {
+  smooth: { min: 0, max: 300, step: 10 },
+  gapIn: { min: 0, max: 0.5, step: 0.05 },
+  breath: { min: 0, max: 1.5, step: 0.1 },
+} as const;
+
+/** The settings made safe: each a number on its step inside its range; anything else takes the default. */
+export function cleanCutOpts(x: unknown): RecCutOpts {
+  const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+  const one = (k: keyof RecCutOpts) => {
+    const { min, max, step } = REC_CUT_LIMITS[k];
+    const v = Number(o[k]);
+    if (o[k] === undefined || o[k] === null || !Number.isFinite(v)) return REC_CUT_DEFAULTS[k];
+    const snapped = Math.round(Math.min(max, Math.max(min, v)) / step) * step;
+    return Math.round(snapped * 1000) / 1000;
+  };
+  return { smooth: one("smooth"), gapIn: one("gapIn"), breath: one("breath") };
+}

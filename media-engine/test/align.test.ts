@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cutArgs, fileTime, validateAlignJob, wordSegments, type AlignJob } from "../src/align.ts";
+import { spawnSync } from "node:child_process";
+import { cutArgs, cutPlan, fileTime, styledFilter, validateAlignJob, wordSegments, type AlignJob } from "../src/align.ts";
 
 test("word times of an ayah file: from the file's start, each word up to the next one", () => {
   const segs = wordSegments({ start: 10.5, end: 12.4, from: 10.2, to: 13, conf: -0.3, words: [[10.5, 10.9], [11.0, 11.6], [11.8, 12.4]] });
@@ -53,3 +54,73 @@ test("«Своя запись»: title and reader from the file's tags, any key 
   assert.throws(() => validateRecJob({ ...job, coverPut: "http://x" }), /coverPut/);
   assert.equal(validateRecJob({ ...job, coverPut: "https://r2/c" }).coverPut, "https://r2/c");
 });
+
+test("«Своя запись»: soft cuts — a crossfade where a repeat was cut out, fades at the ends, word times follow", async () => {
+  const { recStyles, validatePlan } = await import("../src/recording.ts");
+  const parts: [number, number][] = [[10, 11.2], [12.0, 14]];
+  const st = { smooth: 0.08, gap: 0, fadeIn: 0.08, fadeOut: 0.08, tail: 0 };
+  const p = cutPlan(parts, st);
+  assert.ok(Math.abs(p.xf - 0.08) < 1e-9);
+  assert.ok(Math.abs(p.shift + 0.08) < 1e-9, "a crossfade overlaps the parts");
+  const f = styledFilter(parts, st)!;
+  assert.match(f, /acrossfade=d=0\.080:c1=qsin:c2=qsin/);
+  assert.match(f, /afade=t=in:st=0:d=0\.080/);
+  assert.match(f, /afade=t=out:st=1\.920:d=0\.080/);
+  // The word read at 12.2 in the source: 1.2 s of the first part, less the overlap, plus 0.2.
+  const a = { start: 10.3, end: 13.8, from: 10, to: 14, conf: -0.4, words: [[10.3, 10.8], [12.2, 12.7], [12.9, 13.8]] as [number, number][], segments: parts };
+  assert.deepEqual(wordSegments(a, st), [[1, 300, 1320], [2, 1320, 2020], [3, 2020, 2920]]);
+  // Silence where the repeat was: fades around it, later words move later.
+  const gap = { ...st, gap: 0.2 };
+  const g = styledFilter(parts, gap)!;
+  assert.match(g, /apad=pad_dur=0\.200/);
+  assert.match(g, /concat=n=2/);
+  assert.ok(!g.includes("acrossfade"));
+  assert.equal(cutPlan(parts, gap).shift, 0.2);
+  assert.deepEqual(wordSegments(a, gap)[1], [2, 1600, 2300]);
+  // No fade longer than 45 % of its part; a single part with nothing to do is cut as is.
+  assert.ok(cutPlan([[0, 0.1], [1, 3]], { ...st, smooth: 0.3 }).xf <= 0.045 + 1e-9);
+  assert.equal(styledFilter([[0, 2]], { smooth: 0, gap: 0, fadeIn: 0, fadeOut: 0, tail: 0 }), null);
+  assert.ok(!cutArgs("/in", [[0, 2]], "/o.mp3", { smooth: 0, gap: 0, fadeIn: 0, fadeOut: 0, tail: 0 }).includes("-filter_complex"));
+  // A breath after an ayah joined to the next: both fade, the silence is at the end of the first file.
+  const res = { ayahs: [
+    { start: 0, end: 4, from: 0, to: 4.2, conf: -1, words: [], joined: true },
+    { start: 4.2, end: 8, from: 4.2, to: 8.5, conf: -1, words: [] },
+  ] };
+  const tight = recStyles(res, { smooth: 80, gapIn: 0, breath: 0 });
+  assert.equal(tight[0]!.fadeOut, 0, "joined ayahs play on into each other");
+  assert.equal(tight[1]!.fadeIn, 0);
+  assert.equal(tight[0]!.fadeIn, 0.08);
+  const breath = recStyles(res, { smooth: 80, gapIn: 0, breath: 0.5 });
+  assert.deepEqual([breath[0]!.fadeOut, breath[0]!.tail, breath[1]!.fadeIn, breath[1]!.tail], [0.08, 0.5, 0.08, 0]);
+  assert.match(styledFilter([[0, 4.2]], breath[0]!)!, /apad=pad_dur=0\.500\[out\]$/);
+  // The plan's settings are checked before anything is cut.
+  const plan = { ayahs: [["a"]], starts: [[0, null]], ayahPut: ["https://r2/a"], wordsPut: ["https://r2/w"], timingPut: "https://r2/t" };
+  assert.ok(validatePlan({ ...plan, cut: { smooth: 80, gapIn: 0.1, breath: 0.5 } }));
+  assert.throws(() => validatePlan({ ...plan, cut: { smooth: "80;x", gapIn: 0, breath: 0 } }), /cut/);
+  assert.throws(() => validatePlan({ ...plan, cut: { smooth: 80, gapIn: 9, breath: 0 } }), /cut/);
+});
+
+test("«Своя запись»: the styled cut runs in FFmpeg and is as long as planned", { skip: !hasFfmpeg() }, async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "cut-"));
+  const src = join(dir, "src.wav"), out = join(dir, "o.mp3");
+  assert.equal(spawnSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=10:a=0.3", src]).status, 0);
+  const parts: [number, number][] = [[1, 3], [4.5, 6], [7, 9.2]];
+  for (const st of [
+    { smooth: 0.08, gap: 0, fadeIn: 0.08, fadeOut: 0.08, tail: 0 },
+    { smooth: 0.08, gap: 0.2, fadeIn: 0.08, fadeOut: 0, tail: 0.5 },
+  ]) {
+    const r = spawnSync("ffmpeg", cutArgs(src, parts, out, st));
+    assert.equal(r.status, 0, r.stderr?.toString());
+    const d = Number(spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).stdout.toString());
+    const p = cutPlan(parts, st);
+    const want = p.lens.reduce((x, y) => x + y, 0) + p.shift * (parts.length - 1) + p.tail;
+    assert.ok(Math.abs(d - want) < 0.1, `${d} vs ${want}`);
+  }
+});
+
+function hasFfmpeg(): boolean {
+  try { return spawnSync("ffmpeg", ["-version"]).status === 0; } catch { return false; }
+}

@@ -3,6 +3,7 @@
 // находит суру и аяты и режет запись на аяты → «Нашли: Ат-Тауба 128–129», имя чтеца, «Вырезать повторы» → «Готово»
 // ставит эти аяты в шаг 1 и запись чтецом. Если сервер ошибся, аяты можно указать самому.
 import { pushBack } from "../backstack.js";
+import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261216th";
 
 const tg = () => globalThis.Telegram?.WebApp;
@@ -13,6 +14,8 @@ const ICON_FILE = svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 
 const ICON_MIC = svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>', "or-ic");
 const ICON_X = svg('<path d="M7 7l10 10M17 7L7 17"/>', "or-x");
 const CHEV = svg('<path d="M9 6l6 6-6 6"/>', "rc-chev");
+const ICON_PLAY = svg('<path d="M8 5.5v13l10.5-6.5z"/>', "or-ic");
+const ICON_PAUSE = svg('<rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/>', "or-ic");
 const ICON_NOTE = svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', "or-noteic");
 
 /** Обложка записи квадратиком; без неё — нота на сером. */
@@ -33,6 +36,20 @@ async function squareJpeg(file) {
   img.close?.();
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Не получилось прочитать картинку"))), "image/jpeg", 0.85));
 }
+
+/**
+ * Склейки записи (Mi 2026-12-16: «щелчки, перепады; плавный подъём звука; вдох между аятами; 0,1 с тишины внутри аята»).
+ * Пределы и шаги те же, что `REC_CUT_LIMITS` на сервере; ползунок ходит целыми шагами от 0 до `n`.
+ * smooth — мс плавности на каждой склейке, gapIn — с тишины там, где вырезан повтор, breath — с вдоха между аятами,
+ * которые чтец прочитал без остановки (между остальными ролик и так делает паузу).
+ */
+export const CUT_SLIDERS = [
+  { k: "smooth", title: "Сглаживание", step: 10, n: 30, fmt: (v) => (v ? `${v} мс` : "выкл") },
+  { k: "gapIn", title: "Тишина на месте повтора", step: 0.05, n: 10, fmt: (v) => (v ? `${String(v).replace(".", ",")} с` : "нет") },
+  { k: "breath", title: "Вдох между аятами", step: 0.1, n: 15, fmt: (v) => (v ? `${String(v).replace(".", ",")} с` : "нет") },
+];
+const CUT_DEFAULTS = { smooth: 80, gapIn: 0, breath: 0 };
+const sameCut = (a, b) => CUT_SLIDERS.every(({ k }) => Math.abs((a?.[k] ?? 0) - (b?.[k] ?? 0)) < 1e-6);
 
 /** Сколько ждать между вопросами «как идёт» (мс). */
 const POLL_MS = 2000;
@@ -268,6 +285,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   function stopPoll() { clearTimeout(timer); timer = null; }
 
   function show() {
+    stopListen();
     if (!rec) return showPick();
     scroll.innerHTML = "";
     if (rec.status === "finding" || rec.status === "cutting") {
@@ -305,20 +323,75 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     const who = section("Чтец");
     const nameRu = input(who, rec.name, "Как подписать чтеца");
     const nameAr = input(who, rec.nameAr, "Имя по-арабски, если нужно", "rtl");
-    const opt = section("");
+    // Склейки: повторы, сглаживание, тишина, вдох. Меняются здесь, «Нарезать заново» режет запись из файла на сервере
+    // (загружать снова не нужно), «Послушать» играет аяты записи подряд, как в ролике.
+    const opt = section("Склейки");
     const sw = el("label", "rc-row or-switch");
     sw.append(el("span", "rc-name", "Вырезать повторы"));
+    if (rec.repeats && !rec.keepRepeats) sw.append(el("span", "rc-miss", `вырезано ${rec.repeats}`));
     const cb = el("input");
     cb.type = "checkbox";
     cb.className = "switch";
     cb.checked = !rec.keepRepeats;
     sw.append(cb);
-    cb.onchange = async () => {
-      haptic();
-      try { rec = await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ keepRepeats: !cb.checked, name: nameRu.value, nameAr: nameAr.value, title: title.value }) }); show(); poll(); }
-      catch (e) { toast(e.message); cb.checked = !cb.checked; }
-    };
     opt.append(sw);
+    const cut = { ...CUT_DEFAULTS, ...(rec.cut || {}) };
+    const box = el("div", "or-cut");
+    opt.append(box);
+    const mounts = [];
+    for (const d of CUT_SLIDERS) {
+      const wrap = el("div");
+      wrap.innerHTML = sliderHtml(`or-sl or-sl-${d.k}`, d.title, "or-slv", d.n, d.k === "smooth" ? CUT_DEFAULTS.smooth / d.step : 0);
+      const sl = wrap.firstElementChild;
+      box.append(sl);
+      const val = sl.querySelector(".or-slv");
+      const paint = () => { val.textContent = d.fmt(cut[d.k]); };
+      // Вдох ставится только там, где чтец связал аяты; если он везде останавливался сам, ползунок спит.
+      if (d.k === "breath" && !rec.joins) {
+        sl.classList.add("off");
+        val.textContent = "чтец делал паузы сам";
+        continue;
+      }
+      paint();
+      mounts.push(mountSlider(sl, {
+        max: d.n,
+        get: () => Math.round(cut[d.k] / d.step),
+        set: (x) => { cut[d.k] = Math.round(x * d.step * 1000) / 1000; paint(); dirty(); },
+      }));
+    }
+    requestAnimationFrame(() => mounts.forEach((m) => m()));
+    const acts = el("div", "or-cutacts");
+    const apply = el("button", "or-apply", "Нарезать заново");
+    apply.type = "button";
+    const reset = el("button", "or-plain or-reset", "Как по умолчанию");
+    reset.type = "button";
+    acts.append(apply, reset);
+    opt.append(acts);
+    const dirty = () => {
+      const changed = cb.checked === Boolean(rec.keepRepeats) || !sameCut(cut, { ...CUT_DEFAULTS, ...(rec.cut || {}) });
+      apply.classList.toggle("hidden", !changed);
+      reset.classList.toggle("hidden", sameCut(cut, CUT_DEFAULTS));
+    };
+    cb.onchange = () => { haptic(); dirty(); };
+    reset.onclick = () => {
+      haptic();
+      Object.assign(cut, CUT_DEFAULTS);
+      box.querySelectorAll(".or-sl").forEach((sl, i) => { const v = sl.querySelector(".or-slv"); if (!sl.classList.contains("off")) v.textContent = CUT_SLIDERS[i].fmt(cut[CUT_SLIDERS[i].k]); });
+      mounts.forEach((m) => m());
+      dirty();
+    };
+    apply.onclick = async () => {
+      haptic();
+      apply.disabled = true;
+      stopListen();
+      try {
+        rec = await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ keepRepeats: !cb.checked, cut, name: nameRu.value, nameAr: nameAr.value, title: title.value }) });
+        show(); poll();
+      } catch (e) { toast(e.message); apply.disabled = false; }
+    };
+    dirty();
+    const lg = section("");
+    const lr = row(lg, { icon: ICON_PLAY, text: "Послушать нарезку", cls: "or-listen", onClick: () => toggleListen(lr) });
     const done = el("button", "or-done", "Готово");
     done.type = "button";
     done.onclick = async () => {
@@ -336,6 +409,49 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       scroll.append(collectHost);
       recThemeBlock({ api, rec, surahs, toast, themeHost, collectHost });
     }
+  }
+
+  // ---------- послушать нарезку: аяты записи подряд, следующий скачан заранее (связанные звучат без разрыва) ----------
+  let playing = null;
+  function stopListen() {
+    if (!playing) return;
+    playing.audio.pause();
+    playing.urls.forEach((u) => u.then((x) => x?.startsWith("blob:") && URL.revokeObjectURL(x)).catch(() => {}));
+    const r = playing.row;
+    playing = null;
+    paintListen(r, false);
+  }
+  function paintListen(r, on) {
+    if (!r?.isConnected) return;
+    const ic = r.querySelector(".or-ic");
+    if (ic) ic.outerHTML = on ? ICON_PAUSE : ICON_PLAY;
+    r.querySelector(".rc-name").textContent = on ? "Пауза" : "Послушать нарезку";
+  }
+  function toggleListen(r) {
+    if (playing) { stopListen(); return; }
+    const keys = (rec.ranges || []).flatMap((x) => Array.from({ length: x.to - x.from + 1 }, (_, k) => `${x.surah}:${x.from + k}`));
+    if (!keys.length) return;
+    const audio = new Audio();
+    const fetchOne = (k) => api(`/quran/recitation?reciter=${encodeURIComponent(rec.reciter)}&key=${encodeURIComponent(k)}`)
+      .then((x) => fetch(x.url).then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status))))).then((b) => URL.createObjectURL(b)).catch(() => x.url));
+    const run = { audio, row: r, urls: [], i: 0 };
+    playing = run;
+    paintListen(r, true);
+    const at = (i) => (run.urls[i] ??= fetchOne(keys[i]));
+    const step = async () => {
+      if (playing !== run) return;
+      if (run.i >= keys.length) { stopListen(); return; }
+      try {
+        const u = await at(run.i);
+        if (playing !== run) return;
+        audio.src = u;
+        audio.play().catch(() => {});
+        if (run.i + 1 < keys.length) at(run.i + 1).catch(() => {});
+      } catch (e) { toast(e.message || "Не получилось загрузить аят."); stopListen(); }
+    };
+    audio.onended = () => { if (playing === run) { run.i++; step(); } };
+    audio.onerror = () => { if (playing === run && audio.getAttribute("src")) { run.i++; step(); } };
+    step();
   }
 
   function input(grp, value, placeholder, dir = "") {
@@ -415,6 +531,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     if (open !== root) return;
     open = null;
     stopPoll();
+    stopListen();
     if (recorder) { try { recorder.onstop = null; recorder.stop(); recorder.stream?.getTracks().forEach((t) => t.stop()); } catch { /* уже остановлена */ } recorder = null; }
     release();
     root.classList.remove("in");
