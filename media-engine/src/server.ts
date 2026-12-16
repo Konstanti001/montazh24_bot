@@ -12,6 +12,7 @@ import { processTextJob } from "./textreel.ts";
 import { wasInterrupted } from "./ffmpeg.ts";
 import { Steps } from "./steps.ts";
 import { processAlign, validateAlignJob, type AlignJob } from "./align.ts";
+import { processRecording, validateRecJob, type RecJob } from "./recording.ts";
 import { parseTextReelSpec, type TextReelRequest } from "@montazher/shared";
 
 const PORT = Number(process.env.PORT ?? 8080);
@@ -67,6 +68,15 @@ const server = createServer(async (req, res) => {
       jobStarted();
       json(res, 202, { accepted: true, jobId: job.jobId });
       processAlign(job).finally(jobFinished);
+      return;
+    }
+    if (req.method === "POST" && req.url === "/recording") {
+      // «Своя запись»: a short recording, its surah and ayahs unknown (Mi 2026-12-16).
+      if (SECRET && req.headers.authorization !== `Bearer ${SECRET}`) return json(res, 401, { error: "unauthorized" });
+      const job = validateRecJob(JSON.parse(await readBody(req, 200_000)) as RecJob);
+      jobStarted();
+      json(res, 202, { accepted: true, jobId: job.jobId });
+      processRecording(job).finally(jobFinished);
       return;
     }
     json(res, 404, { error: "not found" });

@@ -171,6 +171,56 @@ export function ownReciterSlug(name: string, taken: (id: string) => boolean): st
   let s = [...name.toLowerCase()].map((ch) => tr[ch] ?? ch).join("").replace(/[^a-z0-9]/g, "").slice(0, 16);
   if (s.length < 3) s = `r${s}xx`.slice(0, 3);
   let id = `own.${s}`;
-  for (let i = 2; taken(id); i++) id = `own.${s.slice(0, 16)}${i}`;
+  // `own.rec` + 8 letters is a user's recording («Своя запись»): an admin's reciter never takes that shape.
+  for (let i = 2; taken(id) || isRecReciter(id); i++) id = `own.${s.slice(0, 16)}${i}`;
   return id;
+}
+
+// ---------- «Своя запись» (Mi 2026-12-16) ----------
+
+/**
+ * A user's own recording of an ayah or a passage, cut into ayahs like an own reciter's surah. It is a reciter only for
+ * that user, with the ayahs found in it (`ranges`).
+ */
+export const REC_RECITER_RE = /^own\.rec[a-z0-9]{8}$/;
+export const isRecReciter = (r: unknown): r is `own.${string}` => typeof r === "string" && REC_RECITER_RE.test(r);
+export const recReciterId = (id: string) => `own.rec${id}`;
+/** Biggest recording file (a quarter of an hour in WAV is about 160 MB). */
+export const REC_MAX_BYTES = 200 * 1024 * 1024;
+/** Most ayahs one recording is cut into. */
+export const REC_MAX_AYAHS = 120;
+
+export interface RecRange { surah: number; from: number; to: number }
+
+/**
+ * Passages as the search (or the user) gives them, made safe: whole numbers inside the surah, in the order heard,
+ * at most REC_MAX_AYAHS ayahs. Null when nothing is left.
+ */
+export function cleanRecRanges(x: unknown): RecRange[] | null {
+  if (!Array.isArray(x)) return null;
+  const out: RecRange[] = [];
+  let n = 0;
+  for (const r of x.slice(0, 12)) {
+    const s = Number((r as RecRange)?.surah), a = Number((r as RecRange)?.from), b = Number((r as RecRange)?.to);
+    if (![s, a, b].every(Number.isInteger) || s < 1 || s > 114) continue;
+    const max = SURAH_AYAHS[s - 1]!;
+    const from = Math.max(1, Math.min(a, max)), to = Math.max(from, Math.min(b, max, from + REC_MAX_AYAHS - n - 1));
+    if (n >= REC_MAX_AYAHS) break;
+    out.push({ surah: s, from, to });
+    n += to - from + 1;
+  }
+  return out.length ? out : null;
+}
+
+/** The chosen ayahs («2:255») the recording does not have. */
+export function recMissing(have: RecRange[], keys: string[]): string[] {
+  return keys.filter((k) => {
+    const [s, a] = k.split(":").map(Number);
+    return !have.some((r) => r.surah === s && a! >= r.from && a! <= r.to);
+  });
+}
+
+/** «Ат-Тауба 128–129 · Аль-Фатиха 1–7». */
+export function recRangesLabel(rs: RecRange[]): string {
+  return rs.map((r) => `${SURAH_NAMES[r.surah - 1] ?? r.surah} ${r.from}${r.to > r.from ? `–${r.to}` : ""}`).join(" · ");
 }

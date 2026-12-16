@@ -97,6 +97,21 @@ def one(case, model_dir, vocab, blank, quran, corpus):
         cut = " ".join(f"{r['from']:.1f}-{r['to']:.1f}c{r['conf']:.1f}" for r in res[:12])
     print(f"::{'notice' if good else 'warning'} title=find {case}::{'OK' if good else 'WRONG'} want {want} got {g} | "
           f"audio {dur:.0f}s model {t_model:.0f}s find {t_find:.1f}s | {json.dumps(got, ensure_ascii=False)[:600]} | cut {cut}", flush=True)
+    if not good:
+        # What the model heard and where each window of it points: to see why the search missed.
+        inv = {v: k for k, v in vocab.items()}
+        toks, frames = F.heard(logp, vocab, blank)
+        text = "".join(inv.get(int(t), "?") for t in toks)
+        fine, coarse, _ = F.classes(vocab)
+        ok = fine[toks] >= 0
+        qf, qc, _fr = F._collapse(fine[toks[ok]], coarse[toks[ok]], frames[ok])
+        keep, _ = F._mask_around(qf, qc, vocab, fine, coarse)
+        qc = qc[keep]
+        wins = []
+        for a in range(0, max(1, len(qc) - F.WIN // 2), F.STEP):
+            wins.append(f"{a}:" + ",".join(f"{corpus.keys[corpus.ayah[min(len(corpus.ayah) - 1, max(0, o))]]}x{h}" for o, h in F.place(corpus, qc[a: a + F.WIN])))
+        print(f"::notice title=heard {case}::n {len(qf)} kept {int(keep.sum())} | {text[:900]}", flush=True)
+        print(f"::notice title=windows {case}::{' '.join(wins)[:1500]}", flush=True)
     return int(good)
 
 

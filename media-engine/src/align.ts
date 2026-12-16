@@ -111,35 +111,15 @@ export async function processAlign(job: AlignJob): Promise<void> {
     const p = await probe(src);
     if (!p.hasAudio || p.duration < 1) throw new Error("В файле нет звука");
     const raw = join(dir, "audio.f32");
-    await runOk("ffmpeg", ["-v", "error", "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", raw], "decode", 30 * 60_000);
+    await decodeF32(src, raw);
     const spec = join(dir, "spec.json");
     await writeFile(spec, JSON.stringify({ audio: raw, basmala: job.basmala, ayahs: job.ayahs, ...(job.starts ? { starts: job.starts } : {}) }));
-    let last = 0;
-    const res = await runAligner(spec, (x) => {
-      // A short note at most every 20 s: the admin page shows how far it got, the Worker sees the container is alive.
-      if (Date.now() - last < 20_000) return;
-      last = Date.now();
-      void cb({ status: "progress", progress: Math.round(x * 0.9 * 1000) / 1000 });
-    });
+    const tick = throttle((x: number) => void cb({ status: "progress", progress: Math.round(x * 0.9 * 1000) / 1000 }));
+    const res = await runAligner<AlignResult>(spec, tick);
     if (res.ayahs.length !== job.ayahs.length) throw new Error(`разметка дала ${res.ayahs.length} аятов из ${job.ayahs.length}`);
-    // Each ayah: cut from the original file (not the 16 kHz copy) into an MP3 like the other reciters have. Of a juz,
-    // only the ayahs asked for.
+    // Of a juz, only the ayahs asked for.
     const want = res.ayahs.flatMap((_, i) => (job.ayahPut[i] ? [i] : []));
-    let next = 0, done = 0;
-    const worker = async () => {
-      for (let k = next++; k < want.length; k = next++) {
-        const i = want[k]!;
-        const a = res.ayahs[i]!;
-        const out = join(dir, `a${i + 1}.mp3`);
-        await runOk("ffmpeg", cutArgs(src, keptParts(a), out), "cut ayah", 10 * 60_000);
-        await put(job.ayahPut[i]!, await readFile(out), "audio/mpeg");
-        await put(job.wordsPut[i]!, Buffer.from(JSON.stringify(wordSegments(a))), "application/json");
-        await rm(out, { force: true });
-        done++;
-        if (Date.now() - last > 20_000) { last = Date.now(); void cb({ status: "progress", progress: 0.9 + 0.1 * (done / want.length) }); }
-      }
-    };
-    await Promise.all(Array.from({ length: 4 }, worker));
+    await cutAyahs(src, dir, res, want, job.ayahPut, job.wordsPut, (x) => tick(0.9 + 0.1 * x));
     // `cut`: the ayahs (index in the file) that got their files, when not all did (a juz).
     const cut = want.length < res.ayahs.length ? { cut: want } : {};
     await put(job.timingPut, Buffer.from(JSON.stringify({ surah: job.surah, ...res, ...cut })), "application/json");
@@ -153,7 +133,41 @@ export async function processAlign(job: AlignJob): Promise<void> {
   }
 }
 
-function runAligner(spec: string, onProgress: (x: number) => void): Promise<AlignResult> {
+/** The recording as the aligner reads it: 16 kHz mono float32. */
+export async function decodeF32(src: string, raw: string): Promise<void> {
+  await runOk("ffmpeg", ["-v", "error", "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", raw], "decode", 30 * 60_000);
+}
+
+/** A short note at most every 20 s: the page shows how far it got, the Worker sees the container is alive. */
+export function throttle(send: (x: number) => void): (x: number) => void {
+  let last = 0;
+  return (x) => {
+    if (Date.now() - last < 20_000) return;
+    last = Date.now();
+    send(x);
+  };
+}
+
+/** Each ayah cut from the original file (not the 16 kHz copy) into an MP3 like the other reciters have, with its word times. */
+export async function cutAyahs(src: string, dir: string, res: AlignResult, want: number[], ayahPut: (string | null)[], wordsPut: (string | null)[], onProgress: (x: number) => void): Promise<void> {
+  let next = 0, done = 0;
+  const worker = async () => {
+    for (let k = next++; k < want.length; k = next++) {
+      const i = want[k]!;
+      const a = res.ayahs[i]!;
+      const out = join(dir, `a${i + 1}.mp3`);
+      await runOk("ffmpeg", cutArgs(src, keptParts(a), out), "cut ayah", 10 * 60_000);
+      await put(ayahPut[i]!, await readFile(out), "audio/mpeg");
+      await put(wordsPut[i]!, Buffer.from(JSON.stringify(wordSegments(a))), "application/json");
+      await rm(out, { force: true });
+      done++;
+      onProgress(done / want.length);
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
+}
+
+export function runAligner<T = AlignResult>(spec: string, onProgress: (x: number) => void): Promise<T> {
   const py = process.env.ALIGN_PYTHON ?? "python3";
   const script = process.env.ALIGN_SCRIPT ?? new URL("../align/align.py", import.meta.url).pathname;
   return new Promise((resolve, reject) => {
@@ -172,20 +186,20 @@ function runAligner(spec: string, onProgress: (x: number) => void): Promise<Alig
       clearTimeout(timer);
       if (code === null) return reject(new Error("Нарезка прервана: сервер перезапустился. Сура встанет в очередь снова"));
       if (code !== 0) return reject(new Error(`разметка упала (code ${code}): ${err.slice(-800)}`));
-      try { resolve(JSON.parse(out) as AlignResult); } catch { reject(new Error(`разметка вернула не то: ${out.slice(0, 200)}`)); }
+      try { resolve(JSON.parse(out) as T); } catch { reject(new Error(`разметка вернула не то: ${out.slice(0, 200)}`)); }
     });
   });
 }
 
-async function downloadTo(url: string, path: string): Promise<void> {
+export async function downloadTo(url: string, path: string, max = MAX_SOURCE): Promise<void> {
   const res = await fetch(url);
   if (!res.ok || !res.body) throw new Error(`download failed ${res.status}`);
-  if (Number(res.headers.get("content-length") ?? 0) > MAX_SOURCE) throw new Error("file too large");
+  if (Number(res.headers.get("content-length") ?? 0) > max) throw new Error("file too large");
   await pipeline(Readable.fromWeb(res.body as import("node:stream/web").ReadableStream), createWriteStream(path));
-  if ((await stat(path)).size > MAX_SOURCE) throw new Error("file too large");
+  if ((await stat(path)).size > max) throw new Error("file too large");
 }
 
-async function put(url: string, body: Buffer, type: string): Promise<void> {
+export async function put(url: string, body: Buffer, type: string): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(url, { method: "PUT", headers: { "Content-Type": type, "Content-Length": String(body.length) }, body }).catch((e) => e as Error);
     if (!(res instanceof Error) && res.ok) return;
@@ -194,7 +208,8 @@ async function put(url: string, body: Buffer, type: string): Promise<void> {
   }
 }
 
-async function callback(job: AlignJob, body: Record<string, unknown>): Promise<void> {
+/** News for the Worker; the Worker's answer (JSON) or null when it could not be told. */
+export async function callback(job: { jobId: string; callbackUrl: string; callbackToken: string }, body: Record<string, unknown>): Promise<unknown> {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await fetch(job.callbackUrl, {
@@ -202,9 +217,11 @@ async function callback(job: AlignJob, body: Record<string, unknown>): Promise<v
         headers: { "Content-Type": "application/json", "X-Callback-Token": job.callbackToken },
         body: JSON.stringify(body),
       });
-      if (res.ok) return;
+      if (res.ok) return await res.json().catch(() => ({}));
+      if (res.status >= 400 && res.status < 500) break;
     } catch {}
     await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
   }
   console.error(`align callback failed for ${job.jobId} status ${body.status}`);
+  return null;
 }
