@@ -14,6 +14,7 @@ const svg = (path, cls) => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden=
 export const ICON_WORDS = svg('<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>', "rc-ic");
 /** Наушники: этого чтеца слушали. */
 export const ICON_HEARD = svg('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.6"/><rect x="16.5" y="14" width="4" height="6" rx="1.6"/>', "rc-ic");
+const ICON_TUNE = '<svg class="rc-tune" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>';
 const ICON_CHECK = svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', "rc-ck");
 
 /** Чтецы, которых слушали за последние 10 часов (на этом устройстве). */
@@ -83,9 +84,10 @@ export function missingSurahs(r, need = []) {
 
 /**
  * Шторка со списком. `onPick(id)` — выбран чтец (шторка закрывается сама). `need` — суры выбранных аятов, `rows` — сами
- * аяты (для своих записей). `onAddOwn` — есть «＋ Своя запись» (открывает свою шторку).
+ * аяты (для своих записей). `onAddOwn` — есть «＋ Своя запись» (открывает свою шторку). `onEditOwn(recId)` — кнопка
+ * настроек у своей записи: её шторка сразу на записи (имя, склейки, «Послушать нарезку»).
  */
-export function openReciters({ list, value, onPick, need = [], rows = [], onAddOwn = null }) {
+export function openReciters({ list, value, onPick, need = [], rows = [], onAddOwn = null, onEditOwn = null }) {
   if (open) return;
   const heard = heardRecently();
   const root = el("div", "rc-sheet");
@@ -124,6 +126,15 @@ export function openReciters({ list, value, onPick, need = [], rows = [], onAddO
       if (heard.has(r.id)) icons.insertAdjacentHTML("beforeend", ICON_HEARD);
       b.append(icons);
       b.insertAdjacentHTML("beforeend", r.id === value ? ICON_CHECK : '<span class="rc-ck"></span>');
+      // Настройки своей записи (Mi 2026-12-16 не нашёл «Склейки»): ползунки, справа от галочки, поле касания 44 px.
+      if (r.rec && r.recId && onEditOwn) {
+        const gear = el("span", "rc-edit");
+        gear.innerHTML = ICON_TUNE;
+        gear.setAttribute("role", "button");
+        gear.setAttribute("aria-label", "Настройки записи: имя, склейки");
+        gear.onclick = (e) => { e.stopPropagation(); tg()?.HapticFeedback?.selectionChanged?.(); close(); onEditOwn(r.recId); };
+        b.append(gear);
+      }
       b.onclick = () => { tg()?.HapticFeedback?.selectionChanged?.(); close(); if (r.id !== value || miss) onPick(r.id, miss && r.rec ? r.ranges : null); };
       grp.append(b);
     }

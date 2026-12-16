@@ -75,7 +75,7 @@ let open = null;
  * Шторка «Своя запись». `api(path, opts)` — запросы страницы; `surahs` — список сур из /config;
  * `onReady(rec)` — запись готова и выбрана (шторка закрывается сама).
  */
-export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = false }) {
+export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = false, recId = null }) {
   if (open) return;
   const root = el("div", "rc-sheet or-sheet");
   root.setAttribute("role", "dialog");
@@ -539,5 +539,9 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     setTimeout(() => root.remove(), 200);
   }
   open = root;
-  showPick();
+  // Открыта с кнопки ⚙ у записи в «Кто читает» (Mi 2026-12-16: «где тут эта шторка?»): сразу её склейки.
+  if (recId) {
+    api(`/quran/rec/${recId}`).then((r) => { if (open !== root) return; rec = r; show(); if (r.status === "finding" || r.status === "cutting") poll(); })
+      .catch((e) => { toast(e.message); showPick(); });
+  } else showPick();
 }

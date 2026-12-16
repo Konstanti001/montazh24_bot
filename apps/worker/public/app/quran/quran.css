@@ -769,3 +769,6 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .th-recrow { cursor: default; }
 .th-recrow:active { background: none; }
 .th-recrow .rc-name { white-space: normal; }
+/* Кнопка настроек своей записи в «Кто читает»: сразу её склейки (Mi 2026-12-16 не нашёл их). Поле касания 44 px. */
+.rc-edit { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 -12px 0 -4px; flex-shrink: 0; cursor: pointer; }
+.rc-tune { width: 22px; height: 22px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; }
