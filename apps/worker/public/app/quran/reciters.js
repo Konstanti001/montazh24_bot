@@ -34,10 +34,23 @@ export function rememberHeard(id, now = Date.now()) {
 
 /** Порядок в шторке: сначала чтецы со временем слов, внутри групп как в списке сервера. */
 export function reciterGroups(list) {
+  // «Своя запись» (Mi 2026-12-16): записи пользователя отдельной группой сверху.
+  const recs = list.filter((r) => r.rec), rest = list.filter((r) => !r.rec);
   return [
-    { title: "С подсветкой слова", items: list.filter((r) => r.hl) },
-    { title: list.some((r) => r.hl) ? "Остальные" : "", items: list.filter((r) => !r.hl) },
+    { title: "Свои записи", items: recs },
+    { title: "С подсветкой слова", items: rest.filter((r) => r.hl) },
+    { title: rest.some((r) => r.hl) ? "Остальные" : recs.length ? "Чтецы" : "", items: rest.filter((r) => !r.hl) },
   ].filter((g) => g.items.length);
+}
+
+/** Своя запись читает только найденные в ней аяты: выбранные аяты (rows), которых в ней нет. */
+export function missingAyahs(r, rows = []) {
+  if (!r?.rec || !Array.isArray(r.ranges)) return [];
+  const out = [];
+  for (const x of rows) for (let a = x.from; a <= x.to; a++) {
+    if (!r.ranges.some((g) => g.surah === x.surah && a >= g.from && a <= g.to)) out.push(`${x.surah}:${a}`);
+  }
+  return out;
 }
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -55,6 +68,7 @@ export function paintReciterField(btn, list, value) {
 }
 
 let open = null;
+const rangesShort = (rs) => (rs || []).map((g) => `${g.surah}:${g.from}${g.to > g.from ? `–${g.to}` : ""}`).join(", ");
 /**
  * Свой чтец (загружен админом целыми сурами, «Свои чтецы») читает только загруженные суры.
  * Суры выбранных аятов, которых у него нет (пусто — читает всё).
@@ -65,8 +79,11 @@ export function missingSurahs(r, need = []) {
   return [...new Set(need)].filter((s) => !have.has(s));
 }
 
-/** Шторка со списком. `onPick(id)` — выбран чтец (шторка закрывается сама). `need` — суры выбранных аятов. */
-export function openReciters({ list, value, onPick, need = [] }) {
+/**
+ * Шторка со списком. `onPick(id)` — выбран чтец (шторка закрывается сама). `need` — суры выбранных аятов, `rows` — сами
+ * аяты (для своих записей). `onAddOwn` — есть «＋ Своя запись» (открывает свою шторку).
+ */
+export function openReciters({ list, value, onPick, need = [], rows = [], onAddOwn = null }) {
   if (open) return;
   const heard = heardRecently();
   const root = el("div", "rc-sheet");
@@ -77,22 +94,35 @@ export function openReciters({ list, value, onPick, need = [] }) {
   const grab = el("div", "rc-grab");
   const head = el("div", "rc-head", "Кто читает");
   const scroll = el("div", "rc-scroll");
-  for (const g of reciterGroups(list)) {
+  const groups = reciterGroups(list);
+  if (onAddOwn && !groups.some((g) => g.title === "Свои записи")) groups.unshift({ title: "Свои записи", items: [] });
+  for (const g of groups) {
     if (g.title) scroll.append(el("div", "rc-sec", g.title));
     const grp = el("div", "rc-grp");
+    if (g.title === "Свои записи" && onAddOwn) {
+      const add = el("button", "rc-row or-add");
+      add.type = "button";
+      add.append(el("span", "rc-name", "＋ Своя запись"));
+      add.onclick = () => { tg()?.HapticFeedback?.selectionChanged?.(); close(); onAddOwn(); };
+      grp.append(add);
+    }
     for (const r of g.items) {
-      const miss = missingSurahs(r, need).length > 0;
+      const miss = (r.rec ? missingAyahs(r, rows) : missingSurahs(r, need)).length > 0;
       const b = el("button", `rc-row${r.id === value ? " on" : ""}${miss ? " off" : ""}`);
       b.type = "button";
+      // Своя запись — с обложкой из файла (или той, что поставил пользователь).
+      if (r.rec && r.cover) { const im = el("img", "rc-cover"); im.src = r.cover; im.alt = ""; b.append(im); }
       b.append(el("span", "rc-name", r.title));
       // Своего чтеца без нужной суры не выбрать: тусклая строка и короткая причина справа.
-      if (miss) { b.disabled = true; b.append(el("span", "rc-miss", "нет этой суры")); }
+      // Своя запись выбирается и с другими аятами: «Готово» в её шторке ставит её аяты, здесь ставим их сами.
+      if (miss && r.rec) b.append(el("span", "rc-miss", rangesShort(r.ranges)));
+      else if (miss) { b.disabled = true; b.append(el("span", "rc-miss", "нет этой суры")); }
       const icons = el("span", "rc-icons");
       if (r.hl) icons.insertAdjacentHTML("beforeend", ICON_WORDS);
       if (heard.has(r.id)) icons.insertAdjacentHTML("beforeend", ICON_HEARD);
       b.append(icons);
       b.insertAdjacentHTML("beforeend", r.id === value ? ICON_CHECK : '<span class="rc-ck"></span>');
-      b.onclick = () => { tg()?.HapticFeedback?.selectionChanged?.(); close(); if (r.id !== value) onPick(r.id); };
+      b.onclick = () => { tg()?.HapticFeedback?.selectionChanged?.(); close(); if (r.id !== value || miss) onPick(r.id, miss && r.rec ? r.ranges : null); };
       grp.append(b);
     }
     scroll.append(grp);

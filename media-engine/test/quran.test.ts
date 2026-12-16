@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { parseBrandbook, type QuranPart } from "@montazher/shared";
+import { AYAH_GAP_SEC, ISTIADHA_AR, ISTIADHA_RU, parseBrandbook, type QuranPart } from "@montazher/shared";
 import { buildAss } from "../src/ass.ts";
 import { probe } from "../src/ffmpeg.ts";
 import { render } from "../src/pipeline.ts";
@@ -15,7 +15,7 @@ const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", 
 const FONTS = new URL("../fonts", import.meta.url).pathname;
 
 const Q: QuranPart = {
-  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, show: "ayah", read: "ar", trWhen: "ayah", trVoice: "tts", subs: true, trText: true, num: false, hl: false, learn: false, label: false, labelFmt: "name", reciterName: false, heading: "", ranges: [{ surah: 112, from: 1, to: 2 }],
+  reciter: "ar.alafasy", translation: "ru.kuliev", basmala: false, istiadha: false, show: "ayah", read: "ar", trWhen: "ayah", trVoice: "tts", subs: true, trText: true, num: false, hl: false, learn: false, label: false, labelFmt: "name", reciterName: false, heading: "", ranges: [{ surah: 112, from: 1, to: 2 }],
   ayahs: [
     { key: "112:1", n: 6222, ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." },
     { key: "112:2", n: 6223, ar: "ٱللَّهُ ٱلصَّمَدُ", tr: "Аллах Самодостаточный." },
@@ -57,6 +57,38 @@ test("чтение аятов: файлы склеиваются с паузам
     await render({ workDir: dir, sourcePath: src, words: r.words, brandbook: b, translation: { to: "ru", phrases: r.phrases }, fontsDir: FONTS, outputPath: out });
     const info = await probe(out);
     assert.ok(info.hasVideo && info.hasAudio && Math.abs(info.duration - r.duration) < 0.5);
+  } finally {
+    globalThis.fetch = realFetch;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("«Начать с аузу»: файл аузу чтеца звучит первым, его строка и перевод идут первым блоком, аяты сдвигаются", { skip: !hasFfmpeg, timeout: 120_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "quran-istiadha-"));
+  const realFetch = globalThis.fetch;
+  try {
+    ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.3", "-f", "lavfi", "-i", "sine=f=220:d=1.5", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.3",
+      "-filter_complex", "[0][1][2]concat=n=3:v=0:a=1", "-c:a", "libmp3lame", join(dir, "ayah.mp3"));
+    ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.3", "-f", "lavfi", "-i", "sine=f=330:d=2", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.3",
+      "-filter_complex", "[0][1][2]concat=n=3:v=0:a=1", "-c:a", "libmp3lame", join(dir, "isti.mp3"));
+    const ayah = await readFile(join(dir, "ayah.mp3")), isti = await readFile(join(dir, "isti.mp3"));
+    const asked: string[] = [];
+    globalThis.fetch = (async (u: string | URL) => { asked.push(String(u)); return new Response(String(u).includes("istiadha") ? isti : ayah); }) as typeof fetch;
+    const plain = await reciteAyahs(dir, Q, 0.25);
+    const r = await reciteAyahs(dir, { ...Q, istiadha: true }, 0.25, undefined, undefined, undefined, undefined, "https://r2.example/istiadha.mp3");
+    assert.ok(asked.includes("https://r2.example/istiadha.mp3"));
+    assert.equal(r.words[0]!.w, ISTIADHA_AR);
+    assert.equal(r.phrases[0]!.text, ISTIADHA_RU);
+    assert.deepEqual(r.words.slice(1).map((w) => w.w), Q.ayahs.map((a) => a.ar));
+    assert.deepEqual(r.phrases.slice(1).map((p) => [p.i0, p.text]), Q.ayahs.map((a, i) => [i + 1, a.tr]));
+    // The ayahs start after the isti'adha (≈2 s) and the pause between ayahs.
+    const shift = r.words[1]!.start - plain.words[0]!.start;
+    assert.ok(shift > 1.9 + AYAH_GAP_SEC && shift < 2.2 + AYAH_GAP_SEC, `сдвиг ${shift}`);
+    assert.ok(Math.abs(r.duration - plain.duration - shift) < 0.1, `длина ${r.duration} против ${plain.duration}`);
+    assert.ok(r.words[0]!.end < r.words[1]!.start);
+    // Without its file (a reciter who has none) the reel is as before; the translation alone has no isti'adha.
+    const none = await reciteAyahs(dir, { ...Q, istiadha: true }, 0.25);
+    assert.equal(none.words.length, plain.words.length);
   } finally {
     globalThis.fetch = realFetch;
     await rm(dir, { recursive: true, force: true });

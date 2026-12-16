@@ -1,0 +1,183 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { callbackToken } from "../src/lib/crypto.ts";
+import { handleRecCallback, kickRecordings, recJobId, recRecitersFor, recReciter, startRec, uploadedRec, type RecRow } from "../src/lib/recordings.ts";
+import { ownAyahJoins } from "../src/lib/own-reciters.ts";
+import { qcache } from "../src/lib/quran.ts";
+import { cleanRecRanges, globalAyah, isOwnReciter, isRecReciter, ownKeys, ownReciterSlug, recMissing, SURAH_AYAHS } from "@montazher/shared";
+
+/** D1 over SQLite with the real migrations, as in own-reciters.test.ts. */
+function makeD1() {
+  const db = new DatabaseSync(":memory:");
+  const dir = new URL("../migrations/", import.meta.url);
+  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const stmt = (sql: string, args: unknown[] = []) => ({
+    bind: (...a: unknown[]) => stmt(sql, a),
+    async all() { return { results: db.prepare(sql).all(...(args as never[])) }; },
+    async first() { return db.prepare(sql).get(...(args as never[])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(args as never[])); return { meta: { changes: Number(r.changes) } }; },
+  });
+  return { raw: db, d1: { prepare: (sql: string) => stmt(sql) } };
+}
+
+const USER = 300, OTHER = 400;
+
+function setup() {
+  const { raw, d1 } = makeD1();
+  const objects = new Map<string, string>();
+  const sent: unknown[] = [];
+  const env = {
+    DB: d1, ADMIN_IDS: "1", INTERNAL_SECRET: "sec", PUBLIC_URL: "https://w.example",
+    R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
+    RENDER_QUEUE: { send: async (m: unknown) => { sent.push(m); } },
+    BUCKET: {
+      head: async (k: string) => (objects.has(k) ? { size: objects.get(k)!.length } : null),
+      get: async (k: string) => (objects.has(k) ? { text: async () => objects.get(k)!, json: async () => JSON.parse(objects.get(k)!) } : null),
+      put: async (k: string, v: string) => { objects.set(k, String(v)); },
+      delete: async (k: string) => { objects.delete(k); },
+    },
+  };
+  // Surah 9's text as the source gives it (only the last two ayahs matter here; the rest are short words).
+  const ayahs = Array.from({ length: SURAH_AYAHS[8]! }, (_, i) => ({ number: globalAyah(9, i + 1), numberInSurah: i + 1, text: `كَلِمَة${i + 1} ثَانِيَة` }));
+  objects.set(qcache.text("quran-uthmani", 9), JSON.stringify(ayahs));
+  return { raw, env: env as never, objects, sent };
+}
+
+test("recording ids never clash with an admin's reciter and pass as an own reciter", () => {
+  assert.ok(isRecReciter("own.recab12cd34"));
+  assert.ok(isOwnReciter("own.recab12cd34"));
+  assert.ok(!isRecReciter("own.abubakr"));
+  // An admin's reciter named «Rec …» gets a number rather than the recordings' shape.
+  assert.equal(ownReciterSlug("recitatorx", () => false), "own.recitatorx");
+  assert.notEqual(ownReciterSlug("recabcdefgh", () => false), "own.recabcdefgh");
+});
+
+test("ranges from the search are made safe", () => {
+  assert.deepEqual(cleanRecRanges([{ surah: 9, from: 128, to: 200 }]), [{ surah: 9, from: 128, to: 129 }]);
+  assert.deepEqual(cleanRecRanges([{ surah: 0, from: 1, to: 1 }, { surah: 1, from: 3, to: 2 }]), [{ surah: 1, from: 3, to: 3 }]);
+  assert.equal(cleanRecRanges([]), null);
+  assert.equal(cleanRecRanges("x"), null);
+  assert.equal(cleanRecRanges([{ surah: 2, from: 1, to: 286 }])!.reduce((n, r) => n + r.to - r.from + 1, 0), 120);
+  assert.deepEqual(recMissing([{ surah: 9, from: 128, to: 129 }], ["9:128", "9:129", "9:127", "1:1"]), ["9:127", "1:1"]);
+});
+
+test("recording: upload, search, found → plan, done → a reciter of this user only", async () => {
+  const { env, objects, sent, raw } = setup();
+  const r = await startRec(env, USER, { fileName: "ما تيسر.mp3", bytes: 5000, name: "Фаиз аль-Харис" });
+  assert.ok(!("error" in r));
+  const row = (r as { row: RecRow }).row;
+  assert.match(row.reciter_id, /^own\.rec[a-z0-9]{8}$/);
+  assert.match(row.src_key, new RegExp(`^users/${USER}/quran-rec/[a-z0-9]{8}\\.mp3$`));
+  // Not uploaded yet: nothing starts.
+  assert.deepEqual(await uploadedRec(env, row), { fail: "not_uploaded" });
+  objects.set(row.src_key, "x".repeat(5000));
+  const started = await uploadedRec(env, row);
+  assert.ok(!("fail" in started));
+  assert.equal((started as RecRow).status, "finding");
+  assert.deepEqual(sent, [{ rec: row.id }]);
+  const cur = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(row.id) as unknown as RecRow;
+  const jobId = recJobId(cur);
+  const token = await callbackToken("sec", jobId);
+  // A wrong token or an old run is refused.
+  assert.equal((await handleRecCallback(env, jobId, "bad", { status: "progress" })).status, 403);
+  const old = `rec-${row.id}-0`;
+  assert.deepEqual(await (await handleRecCallback(env, old, await callbackToken("sec", old), { status: "found", passages: [{ surah: 9, from: 128, to: 129 }] })).json(), { stop: true });
+  // Found: the answer is what to cut.
+  const plan = (await (await handleRecCallback(env, jobId, token, { status: "found", passages: [{ surah: 9, from: 128, to: 129 }], duration: 40 })).json()) as any;
+  assert.equal(plan.ayahs.length, 2);
+  assert.deepEqual(plan.starts, [[0, null]]);
+  assert.equal(plan.ayahPut.length, 2);
+  assert.ok(plan.ayahPut[0].includes(encodeURIComponent(qcache.audio(row.reciter_id, globalAyah(9, 128))).replace(/%2F/g, "/")) || plan.ayahPut[0].includes(`audio/${row.reciter_id}/${globalAyah(9, 128)}.mp3`));
+  assert.equal(plan.keepRepeats, false);
+  // Done: the container wrote the alignment of the recording; the surah gets its timing file in the reciters' shape.
+  objects.set(`quran-own/${row.reciter_id}/timing/rec.json`, JSON.stringify({ ayahs: [
+    { start: 0.5, end: 20, from: 0.2, to: 20.4, conf: -0.3, joined: true },
+    { start: 20.4, end: 38, from: 20.4, to: 39, conf: -3, joined: true },
+  ] }));
+  await handleRecCallback(env, jobId, token, { status: "done", ayahs: 2, lowConf: [1] });
+  const done = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(row.id) as unknown as RecRow;
+  assert.equal(done.status, "ready");
+  assert.deepEqual(JSON.parse(done.low_conf!), ["9:129"]);
+  const timing = JSON.parse(objects.get(ownKeys.timing(row.reciter_id, 9))!);
+  assert.equal(timing.ayahs.length, SURAH_AYAHS[8]);
+  assert.equal(timing.ayahs[126], null);
+  assert.equal(timing.ayahs[127].joined, true);
+  // The last ayah of the passage is never joined to what is not in the recording.
+  assert.equal(timing.ayahs[128].joined, false);
+  assert.deepEqual(await ownAyahJoins(env, row.reciter_id, ["9:128", "9:129"]), [true, false]);
+  // The user sees it in «Кто читает»; someone else does not, and cannot build with it.
+  const mine = await recRecitersFor(env, USER);
+  assert.deepEqual(mine.map((x) => [x.id, x.title, x.ranges]), [[row.reciter_id, "Фаиз аль-Харис", [{ surah: 9, from: 128, to: 129 }]]]);
+  assert.deepEqual(await recRecitersFor(env, OTHER), []);
+  assert.equal(await recReciter(env, row.reciter_id, OTHER), null);
+  assert.equal((await recReciter(env, row.reciter_id, USER))?.ru, "Фаиз аль-Харис");
+});
+
+test("recording: nothing found → empty; a stopped container goes again, three times at most", async () => {
+  const { env, objects, sent, raw } = setup();
+  const r = (await startRec(env, USER, { fileName: "a.m4a", bytes: 100 })) as { row: RecRow };
+  objects.set(r.row.src_key, "x".repeat(100));
+  await uploadedRec(env, r.row);
+  let cur = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  const jobId = recJobId(cur);
+  assert.deepEqual(await (await handleRecCallback(env, jobId, await callbackToken("sec", jobId), { status: "found", passages: [] })).json(), { stop: true });
+  cur = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  assert.equal(cur.status, "empty");
+  // Start again, then the container goes quiet.
+  await uploadedRec(env, cur);
+  raw.prepare(`UPDATE quran_recordings SET updated_at = 0`).run();
+  await kickRecordings(env);
+  cur = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  assert.equal(cur.status, "finding");
+  assert.equal(cur.attempts, 2);
+  assert.equal(sent.length, 3);
+  raw.prepare(`UPDATE quran_recordings SET updated_at = 0, attempts = 3`).run();
+  await kickRecordings(env);
+  cur = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  assert.equal(cur.status, "error");
+});
+
+test("the file's title, reader and cover fill in once, and never over what the user typed", async () => {
+  const { raw, env } = setup();
+  const r = (await startRec(env, USER, { fileName: "a.mp3", bytes: 100 })) as { row: RecRow };
+  (env as any).BUCKET.put(r.row.src_key, "x".repeat(100));
+  await uploadedRec(env, r.row);
+  const row = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  const jobId = recJobId(row), token = await callbackToken("sec", jobId);
+  await handleRecCallback(env, jobId, token, { status: "tags", title: "الفاتحة وأواخر سورة التوبة", artist: "القارئ المجاهد فايح الحارثي", cover: true });
+  let x = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  assert.equal(x.title, "الفاتحة وأواخر سورة التوبة");
+  assert.equal(x.name_ar, "القارئ المجاهد فايح الحارثي");
+  assert.equal(x.name_ru, "");
+  assert.match(x.cover_key!, new RegExp(`^quran-own/${r.row.reciter_id}/cover-\\w+\\.jpg$`));
+  // «Кто читает» shows the Arabic name when there is no Russian one, with the cover.
+  const [rc] = await recRecitersFor(env, USER).then((l) => l.length ? l : [null]);
+  assert.equal(rc, null); // not ready yet
+  // A second «tags» (the recording went again) changes nothing.
+  raw.prepare(`UPDATE quran_recordings SET title = 'Моё', cover_key = '' WHERE id = ?`).run(r.row.id);
+  await handleRecCallback(env, jobId, token, { status: "tags", title: "другое", artist: "Latin Name", cover: true });
+  x = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  assert.equal(x.title, "Моё");
+  assert.equal(x.cover_key, "");
+  raw.prepare(`UPDATE quran_recordings SET status = 'ready', ranges = '[{"surah":9,"from":128,"to":129}]' WHERE id = ?`).run(r.row.id);
+  const list = await recRecitersFor(env, USER);
+  assert.equal(list[0]!.title, "القارئ المجاهد فايح الحارثي");
+  assert.equal(list[0]!.cover, null);
+});
+
+test("a Latin reader's name from the file goes to the Russian name field", async () => {
+  const { raw, env } = setup();
+  const r = (await startRec(env, USER, { fileName: "a.mp3", bytes: 100 })) as { row: RecRow };
+  (env as any).BUCKET.put(r.row.src_key, "x".repeat(100));
+  await uploadedRec(env, r.row);
+  const row = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  const jobId = recJobId(row);
+  await handleRecCallback(env, jobId, await callbackToken("sec", jobId), { status: "tags", title: "", artist: "Mishary Alafasy", cover: false });
+  const x = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  assert.equal(x.name_ru, "Mishary Alafasy");
+  assert.equal(x.name_ar, "");
+  assert.equal(x.cover_key, null);
+  assert.ok(x.tags);
+});

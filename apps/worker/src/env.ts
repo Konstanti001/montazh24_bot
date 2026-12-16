@@ -56,11 +56,15 @@ export interface Env {
   PINTEREST_APP_SECRET?: string;
   /** "1" while the Pinterest app has only Trial access: Pins go to the sandbox (visible only to you). */
   PINTEREST_SANDBOX?: string;
+  /** «Своя запись» в Коране: "all" открывает всем; иначе только админам (проба, Mi 2026-12-16). */
+  QURAN_OWN_REC?: string;
 }
 
 /** The queue carries render jobs and, since 2026-12-15, uploads to YouTube / Pinterest. */
 export type RenderMessage =
-  | { jobId: string; publishId?: undefined; align?: undefined }
-  | { publishId: string; jobId?: undefined; align?: undefined }
+  | { jobId: string; publishId?: undefined; align?: undefined; rec?: undefined }
+  | { publishId: string; jobId?: undefined; align?: undefined; rec?: undefined }
   /** «Свои чтецы»: hand one surah to the container to be cut into ayahs (it is already marked «aligning»). */
-  | { align: { rid: string; surah: number }; jobId?: undefined; publishId?: undefined };
+  | { align: { rid: string; surah: number }; jobId?: undefined; publishId?: undefined; rec?: undefined }
+  /** «Своя запись»: hand a user's recording to the container (search for its ayahs, then cut). */
+  | { rec: string; jobId?: undefined; publishId?: undefined; align?: undefined };

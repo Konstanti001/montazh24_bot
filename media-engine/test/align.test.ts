@@ -42,3 +42,14 @@ test("a part read again is cut out: word times follow the glued file", () => {
   assert.match(f, /atrim=start=2\.000:end=4\.000/);
   assert.match(f, /concat=n=2:v=0:a=1\[out\]/);
 });
+
+test("«Своя запись»: title and reader from the file's tags, any key case, one clean line", async () => {
+  const { pickTags, validateRecJob } = await import("../src/recording.ts");
+  const t = pickTags({ format: { tags: { TITLE: "الفاتحة وأواخر\nسورة التوبة", Artist: "القارئ المجاهد <b>فايح</b> الحارثي" } } });
+  assert.equal(t.title, "الفاتحة وأواخر سورة التوبة");
+  assert.equal(t.artist, "القارئ المجاهد b فايح /b الحارثي");
+  assert.deepEqual(pickTags({ streams: [{ tags: { title: "Ogg" } }], format: {} }), { title: "Ogg", artist: "", album: "" });
+  const job = { jobId: "rec-abcdefgh-1", sourceUrl: "https://r2/s", quranUrl: "https://r2/q", callbackUrl: "https://w/cb", callbackToken: "t" };
+  assert.throws(() => validateRecJob({ ...job, coverPut: "http://x" }), /coverPut/);
+  assert.equal(validateRecJob({ ...job, coverPut: "https://r2/c" }).coverPut, "https://r2/c");
+});

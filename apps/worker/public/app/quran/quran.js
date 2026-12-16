@@ -6,7 +6,8 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
 import { openLookStudio } from "./lookstudio.js?v=20261215d";
-import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261215d";
+import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216t";
+import { openOwnRec } from "./ownrec.js?v=20261216t";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
@@ -81,6 +82,8 @@ function fillTitle(force) {
 }
 function changed() {
   haptic();
+  // Other ayahs (or the basmala switched): ▶ starts over with the new choice.
+  if (S.listening) stopReciter();
   if ($("titleOn").checked) fillTitle(false);
   refreshAyahs(true);
   const n = count();
@@ -92,6 +95,36 @@ function changed() {
   summary();
 }
 function ranges() { return S.rows.map((r) => ({ surah: r.surah, from: r.from, to: r.to })); }
+/** Fragments set from outside (the ayahs of an own recording): at most the reel's limits, then the usual refresh. */
+function setRows(rs) {
+  const out = [];
+  let left = S.cfg.maxAyahs;
+  for (const r of rs.slice(0, 6)) {
+    if (left <= 0) break;
+    const to = Math.min(r.to, r.from + left - 1);
+    out.push({ surah: r.surah, from: r.from, to });
+    left -= to - r.from + 1;
+  }
+  if (!out.length) return;
+  S.rows = out;
+  renderRows();
+  changed();
+  savePrefsSoon();
+}
+/**
+ * «Своя запись» готова (Mi 2026-12-16): она становится чтецом в списке (сверху, у этого пользователя), её аяты встают в
+ * шаг 1, перевод и остальное как обычно.
+ */
+function useRecording(rec) {
+  const ranges = rec.ranges || [];
+  const entry = { id: rec.reciter, title: rec.name || "Своя запись", ar: rec.nameAr || rec.name || "", own: true, hl: true, rec: true, recId: rec.id, ranges, surahs: [...new Set(ranges.map((r) => r.surah))] };
+  S.cfg.reciters = [entry, ...S.cfg.reciters.filter((r) => r.id !== entry.id)];
+  fillSelect("reciter", S.cfg.reciters, entry.id);
+  setRows(ranges);
+  $("reciter").value = entry.id;
+  $("reciter").dispatchEvent(new Event("change"));
+  savePrefsSoon();
+}
 
 // ---------- text, audio, tafsir ----------
 // The text of the chosen ayahs is loaded ahead, as soon as they are chosen, so «Текст аятов» opens at once.
@@ -201,12 +234,50 @@ function rosetteChar(n) {
   const k = Number(n);
   return k >= 1 && k <= 286 ? String.fromCodePoint(0xE000 + k) : "";
 }
-let drawnSplit = null;
-/** The ayahs in runs: an ayah marked `joined` (the reciter read on into the next one) and the next go together. */
-function joinedRuns(ayahs) {
+let drawnSplit = null, drawnJoin = null;
+/**
+ * The ayahs in runs: an ayah marked `joined` (the reciter read on into the next one) and the next go together, as the
+ * reel puts them (`reciteAyahs`): not when only the translation is read, nor when it is read after each sentence.
+ */
+function joinedRuns(ayahs, together = true) {
   const out = [];
-  ayahs.forEach((a, i) => { if (i && ayahs[i - 1].joined) out[out.length - 1].push(a); else out.push([a]); });
+  ayahs.forEach((a, i) => { if (i && together && ayahs[i - 1].joined) out[out.length - 1].push(a); else out.push([a]); });
   return out;
+}
+/** Joined ayahs are one block in the reel now: the reciter is heard and the translation is not read after each sentence. */
+function joinTogether() {
+  const read = readEff();
+  return read !== "tr" && !(read === "both" && S.trWhen === "part");
+}
+/** An Arabic line; an inner ayah number of a joined block («۝٣» in the text) is drawn as the chosen sign, as in the reel. */
+function arLine(text) {
+  const w = line("ar", "");
+  const box = w.firstChild;
+  const bits = String(text).split(/\s*\u06DD([\u0660-\u0669]+)/);
+  bits.forEach((b, k) => {
+    if (k % 2 === 0) { if (b) box.append(b); return; }
+    box.append(" ", numMark(`0:${b.replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))}`), " ");
+  });
+  return w;
+}
+/** One ayah (or a joined block) in a card: whole, or in the same parts as the reel, each with its piece of translation. */
+function drawAyah(card, a, split) {
+  const cut = split === "parts" ? a.sents ?? a.parts : a.parts;
+  if (split && cut && cut.ar.length > 1) {
+    cut.ar.forEach((p, i) => {
+      const row = el("div", "qpart");
+      const ln = arLine(p);
+      if (i === cut.ar.length - 1) ln.firstChild.append(" ", numMark(a.key));
+      row.append(el("span", "pn", String(i + 1)), ln);
+      if (cut.tr[i]) row.append(line("tr", cut.tr[i]));
+      card.append(row);
+    });
+  } else {
+    const ln = arLine(a.ar);
+    ln.firstChild.append(" ", numMark(a.key));
+    card.append(ln);
+    if (a.tr) card.append(line("tr", a.tr));
+  }
 }
 function drawAyahs() {
   const ar = $("subsOn").checked, tr = $("trOn").checked;
@@ -217,36 +288,26 @@ function drawAyahs() {
   box.classList.toggle("no-ar", !ar);
   box.classList.toggle("no-tr", !tr);
   const split = $("show").value !== "ayah" ? $("show").value : false;
-  if (drawn !== S.ayahs || drawnSplit !== split) {
+  // Joined ayahs are drawn as the reel builds them: with the inner number only when numbers are shown.
+  const join = `${joinTogether()}|${$("numOn").checked}`;
+  if (drawn !== S.ayahs || drawnSplit !== split || drawnJoin !== join) {
     // Only «Разбить на предложения» changed: the same text is cut at once (no request) and the parts slide in one by one.
-    const resplit = drawn === S.ayahs && drawnSplit !== null;
-    drawn = S.ayahs; drawnSplit = split;
+    const resplit = drawn === S.ayahs && drawnSplit !== null && drawnSplit !== split;
+    drawn = S.ayahs; drawnSplit = split; drawnJoin = join;
     const list = $("ayahsIn"); list.innerHTML = "";
-    for (const group of joinedRuns(S.ayahs ?? [])) {
-      const card = el("div", group.length > 1 ? "qayah joined" : "qayah");
-      // Ayahs the reciter read on without a stop: one card, as one block and one frame in the reel (Mi 2026-12-16).
-      const last = group[group.length - 1];
-      card.append(el("div", "k", group.length > 1 ? `${group[0].key}–${last.key.split(":")[1]} *` : group[0].key));
-      for (const a of group) {
-        // «Частями»: the same parts as in the reel, numbered, each Arabic part with its piece of the translation.
-        const cut = split === "parts" ? a.sents ?? a.parts : a.parts;
-        if (split && cut && cut.ar.length > 1) {
-          cut.ar.forEach((p, i) => {
-            const row = el("div", "qpart");
-            const ln = line("ar", p);
-            if (i === cut.ar.length - 1) ln.firstChild.append(" ", numMark(a.key));
-            row.append(el("span", "pn", String(i + 1)), ln);
-            if (cut.tr[i]) row.append(line("tr", cut.tr[i]));
-            card.append(row);
-          });
-        } else {
-          const ln = line("ar", a.ar);
-          ln.firstChild.append(" ", numMark(a.key));
-          card.append(ln);
-          if (a.tr) card.append(line("tr", a.tr));
-        }
+    for (const group of joinedRuns(S.ayahs ?? [], joinTogether())) {
+      const block = group.length > 1 ? group[0].block?.[$("numOn").checked ? "num" : "plain"] : null;
+      if (!block) {
+        for (const a of group) { const card = el("div", "qayah"); card.append(el("div", "k", a.key)); drawAyah(card, a, split); list.append(card); }
+        continue;
       }
-      if (group.length > 1) card.append(el("div", "jnote", "* Чтец прочитал аяты вместе, без остановки"));
+      // Ayahs the reciter read on without a stop (Mi 2026-12-16): one card exactly as the reel's frame, one Arabic text
+      // with the inner number and one translation, cut into the same parts (the server cuts the block as the reel does).
+      const card = el("div", "qayah joined");
+      const last = group[group.length - 1];
+      card.append(el("div", "k", `${group[0].key}–${last.key.split(":")[1]} *`));
+      drawAyah(card, { ...block, key: last.key }, split);
+      card.append(el("div", "jnote", "* Чтец прочитал аяты вместе, без остановки: в ролике они в одном кадре"));
       list.append(card);
     }
     if (resplit && !reduceMotion()) {
@@ -280,20 +341,51 @@ function globalAyah(surah, ayah) {
 function ayahKeys() { return S.rows.flatMap((r) => Array.from({ length: r.to - r.from + 1 }, (_, i) => `${r.surah}:${r.from + i}`)); }
 
 /**
- * «Послушать»: the reciter reads every chosen ayah, one after another, in the order they were chosen (Mi 2026-12-15:
- * Фатиха 1–7 plays 1…7; separate fragments 1, 3, 7 play 1, 3, 7). The note under the button says which one is heard.
+ * ▶ at the start of the reciter's row (Mi 2026-12-16, «как в магнитофоне»): the reciter reads every chosen ayah, one after
+ * another, in the order they were chosen (Mi 2026-12-15: Фатиха 1–7 plays 1…7; fragments 1, 3, 7 play 1, 3, 7), with
+ * the isti'adha and the basmala first when they are checked, as the reel starts. The button turns into ❚❚ (pause);
+ * pressed again it goes on from the same place; at the end it is ▶ again. No player is shown.
  * An ayah that cannot be loaded (an own reciter without that surah cut yet) is skipped, the rest still play.
  * The files come from the shared base (the first listen fetches them there once), so coming back to a reciter heard
  * before downloads nothing new.
  */
+const ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4.8v14.4a.8.8 0 0 0 1.2.7l11.3-7.2a.8.8 0 0 0 0-1.4L8.7 4.1a.8.8 0 0 0-1.2.7z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1.4"/><rect x="14" y="4.5" width="4" height="15" rx="1.4"/></svg>';
+/** The button's look: ▶ when nothing plays or it is paused, ❚❚ while the reciter reads. */
+function paintListen(state = "idle") {
+  const b = $("listen");
+  const playing = state === "playing";
+  b.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
+  b.classList.toggle("on", state !== "idle");
+  b.setAttribute("aria-pressed", String(playing));
+  b.setAttribute("aria-label", playing ? "Пауза" : state === "paused" ? "Продолжить" : "Послушать выбранные аяты");
+}
+function listenToggle() {
+  const run = S.listening, p = $("player");
+  if (!run) return listen();
+  haptic();
+  if (run.paused) { run.paused = false; p.play().catch(() => {}); paintListen("playing"); }
+  else { run.paused = true; p.pause(); paintListen("paused"); }
+}
+/** What ▶ plays: the isti'adha (its file) and the basmala (1:1) when checked, then the chosen ayahs. */
+function listenList() {
+  const list = ayahKeys().map((k) => ({ k }));
+  const r0 = S.rows[0];
+  if ($("basmala").checked && r0 && r0.surah !== 1 && r0.surah !== 9) list.unshift({ k: "1:1" });
+  if (istiadhaOn()) list.unshift({ k: "istiadha" });
+  return list;
+}
 function listen() {
   haptic();
   const reciter = $("reciter").value;
-  const list = ayahKeys();
+  const list = listenList();
   const p = $("player");
-  const run = { reciter, i: 0 };
+  const run = { reciter, i: 0, paused: false };
   S.listening = run;
-  const url = (k) => api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(k)}`).then((r) => r.url);
+  paintListen("playing");
+  const url = (x) => x.k === "istiadha"
+    ? istiadhaUrl(reciter).then((u) => u || Promise.reject(new Error("нет аузу")))
+    : api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(x.k)}`).then((r) => r.url);
   // The next ayah is downloaded whole while this one plays, so it starts the moment this one ends: ayahs the reciter
   // read on without a stop sound together, as in the reel (Mi 2026-12-16). If the download fails, its link plays.
   const whole = (u) => fetch(u).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status))))).then((b) => URL.createObjectURL(b)).catch(() => u);
@@ -301,21 +393,20 @@ function listen() {
   let ahead = null;
   const step = async () => {
     if (S.listening !== run) return;
-    if (run.i >= list.length) { $("listenNote").textContent = ""; return; }
-    $("listenNote").textContent = list.length > 1 ? `Аят ${list[run.i]} · ${run.i + 1} из ${list.length}` : `Аят ${list[run.i]}`;
+    if (run.i >= list.length) { drop(run.src); stopReciter(); return; }
     try {
       const u = await (ahead?.k === run.i ? ahead.u : url(list[run.i]));
       if (S.listening !== run) { drop(u); return; }
       drop(run.src);
       run.src = u;
       p.src = u;
-      p.play().catch(() => {});
+      if (!run.paused) p.play().catch(() => {});
       // The next ayah is asked for and downloaded while this one plays.
       if (run.i + 1 < list.length) { const k = run.i + 1; ahead = { k, u: url(list[k]).then(whole) }; ahead.u.catch(() => {}); }
     } catch (e) {
       if (S.listening !== run) return;
-      if (!run.failed) toast(e.message || "Не получилось загрузить чтение.");
-      run.failed = true;
+      if (!run.failed && list[run.i].k !== "istiadha") toast(e.message || "Не получилось загрузить чтение.");
+      if (list[run.i].k !== "istiadha") run.failed = true;
       next();
     }
   };
@@ -323,11 +414,41 @@ function listen() {
   p.onended = next;
   // A file that does not play is skipped, so one broken ayah does not stop the rest.
   p.onerror = () => { if (S.listening === run && p.getAttribute("src")) next(); };
-  p.classList.remove("hidden");
   step();
   markHeard(reciter);
 }
-function stopReciter() { S.listening = null; $("player").pause(); $("player").classList.add("hidden"); $("listenNote").textContent = ""; }
+function stopReciter() { S.listening = null; $("player").pause(); paintListen("idle"); }
+
+/**
+ * «Начать с аузу» (Mi 2026-12-16): the reciter's own isti'adha. Not every reciter has one (own reciters and recordings
+ * never): then the checkbox is greyed (a tap says why) and the reel starts with the ayahs.
+ */
+const istiadhaCache = new Map();
+function istiadhaUrl(reciter) {
+  if (!istiadhaCache.has(reciter)) {
+    const p = String(reciter).startsWith("own.") ? Promise.resolve(null)
+      : api(`/quran/istiadha?reciter=${encodeURIComponent(reciter)}`).then((r) => r.url || null).catch(() => { istiadhaCache.delete(reciter); return null; });
+    istiadhaCache.set(reciter, p);
+  }
+  return istiadhaCache.get(reciter);
+}
+/** Whether the reciter has an isti'adha: true / false, or undefined while it is being checked. */
+S.istiadhaHas = undefined;
+function istiadhaOn() { return $("istiadha").checked && S.istiadhaHas !== false; }
+function checkIstiadha() {
+  const reciter = $("reciter").value;
+  S.istiadhaHas = String(reciter).startsWith("own.") ? false : undefined;
+  paintIstiadha();
+  if (S.istiadhaHas === false) return;
+  istiadhaUrl(reciter).then((u) => { if ($("reciter").value === reciter) { S.istiadhaHas = Boolean(u); paintIstiadha(); } });
+}
+function paintIstiadha() {
+  const off = S.istiadhaHas === false;
+  $("istiadhaRow").classList.toggle("off", off);
+  $("istiadha").disabled = off;
+  $("istiadhaRow").title = off ? ISTIADHA_NONE : "";
+}
+const ISTIADHA_NONE = "У этого чтеца нет записи аузу: ролик начнётся с аятов.";
 
 // ---------- the project: the choice and the traces of work are kept in it ----------
 /** The «Кто читает» row: the chosen reciter with his marks (word times, heard in the last 10 hours). */
@@ -1675,6 +1796,7 @@ function applyPrefs(p, fromLink) {
     });
   }
   setIf("basmala", p.basmala);
+  setIf("istiadha", p.istiadha);
   setIf("reciter", p.reciter);
   if (p.translation === "none") $("trOn").checked = false;
   setIf("trOn", p.trOn);
@@ -1730,7 +1852,7 @@ function applyPrefs(p, fromLink) {
 }
 function collectPrefs() {
   return {
-    rows: ranges(), basmala: $("basmala").checked, reciter: $("reciter").value, translation: $("translation").value, trOn: $("trOn").checked, read: S.read, trWhen: S.trWhen, trVoice: S.trVoice,
+    rows: ranges(), basmala: $("basmala").checked, istiadha: $("istiadha").checked, reciter: $("reciter").value, translation: $("translation").value, trOn: $("trOn").checked, read: S.read, trWhen: S.trWhen, trVoice: S.trVoice,
     tafsirOn: $("tafsirOn").checked, tafsir: $("tafsir").value || undefined,
     // The text is kept with the ayahs it is for; a text longer than the limit is loaded again next time.
     ...(tfText() && tfText().length <= tfMax() && S.tf.for ? { tafsirText: tfText(), tafsirFor: S.tf.for } : {}),
@@ -1777,7 +1899,7 @@ async function go() {
     }
     const r = await api("/quran/render", { method: "POST", body: JSON.stringify({
       tafsir,
-      ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, reciter: $("reciter").value, show: $("show").value,
+      ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, istiadha: istiadhaOn(), reciter: $("reciter").value, show: $("show").value,
       read: readEff(), trWhen: S.trWhen, trVoice: S.trVoice, narrator: readEff() !== "ar" && S.trVoice === "tts" ? S.tf.vp : undefined,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
@@ -1939,7 +2061,7 @@ async function init() {
   // Нет своего сохранённого стиля, а карточка вида не выбрана: выбрана первая готовая (карточки «Свой стиль» нет).
   if (!S.pin && !hasOwnLook() && S.cfg.pins?.length) pickPin(S.cfg.pins[0].id, true);
   $("reciter").onchange = () => {
-    stopReciter(); hlRow(); paintReciters(); paintPins(); summary();
+    stopReciter(); checkIstiadha(); hlRow(); paintReciters(); paintPins(); summary();
     // An own reciter marks the ayahs he read together: the text is asked again (from the shared base, at once).
     if (String($("reciter").value).startsWith("own.") || S.ayahs?.some((a) => a.joined)) refreshAyahs(true);
   };
@@ -1949,14 +2071,24 @@ async function init() {
     loadAyahs().catch(() => {});
     requestAnimationFrame(() => pinToFront(S.pin || "", false));
   });
-  $("reciterField").onclick = () => openReciters({ list: S.cfg.reciters, value: $("reciter").value, need: S.rows.map((r) => r.surah), onPick: (id) => { $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); } });
+  $("reciterField").onclick = () => openReciters({
+    list: S.cfg.reciters, value: $("reciter").value, need: S.rows.map((r) => r.surah), rows: S.rows,
+    // «Своя запись» (Mi 2026-12-16): а запись без выбранных аятов ставит свои аяты.
+    onPick: (id, recRanges) => { if (recRanges) setRows(recRanges); $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); },
+    onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording }) : null,
+  });
   hlRow();
   $("trListen").onclick = listenTranslation;
-  $("listen").onclick = listen;
+  $("listen").onclick = listenToggle;
+  paintListen("idle");
+  checkIstiadha();
+  // Серая галочка не нажимается, но объясняет, почему (на узком экране подпись не влезла бы в строку).
+  $("istiadhaRow").addEventListener("click", () => { if (S.istiadhaHas === false) toast(ISTIADHA_NONE); });
+  $("istiadha").addEventListener("change", () => { haptic(); if (S.listening) stopReciter(); summary(); savePrefsSoon(); });
   $("showAyahs").onclick = showAyahs;
   seg("outSeg", setOutput);
   $("readOn").addEventListener("change", () => { haptic(); setRead($("readOn").checked ? "both" : "ar"); });
-  $("trWhen").onclick = () => { haptic(); S.trWhen = TR_NEXT[S.trWhen] ?? "end"; showTrWhen(true); stopTrListen(); summary(); savePrefsSoon(); };
+  $("trWhen").onclick = () => { haptic(); S.trWhen = TR_NEXT[S.trWhen] ?? "end"; showTrWhen(true); stopTrListen(); summary(); savePrefsSoon(); refreshAyahs(false); };
   showTrWhen(false);
   $("splitWhen").onclick = () => { haptic(); $("show").value = SPLIT_NEXT[$("show").value] ?? "ayah"; showSplit(true); $("show").dispatchEvent(new Event("change", { bubbles: true })); };
   $("readVoiceLink").onclick = pickNarrator;

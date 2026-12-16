@@ -457,19 +457,42 @@ def main():
     model_dir = os.environ.get("ALIGN_MODEL", "/opt/align/model")
     wave = np.fromfile(spec["audio"], dtype=np.float32)
     duration = len(wave) / SR
+    find_mode = spec.get("mode") == "find"
 
     def say(stage, base, part):
         def f(x):
             print(f"progress {base + part * x:.3f}", file=sys.stderr, flush=True)
         return f
 
-    logp, model = emissions(wave, model_dir, say("emit", 0.0, 0.85))
+    # «Своя запись» (Mi 2026-12-16): the letters heard in the recording are kept on disk after the search for its ayahs,
+    # so cutting it does not run the model a second time.
+    if spec.get("logp") and os.path.exists(spec["logp"]):
+        logp = np.load(spec["logp"])
+        say("emit", 0.0, 0.85)(1.0)
+    else:
+        logp, _model = emissions(wave, model_dir, say("emit", 0.0, 0.95 if find_mode else 0.85))
+    if spec.get("save_logp"):
+        np.save(spec["save_logp"], logp)
     vocab = load_vocab(model_dir)
-    blank = int(model.config.pad_token_id)
+    with open(os.path.join(model_dir, "config.json"), encoding="utf-8") as f:
+        blank = int(json.load(f)["pad_token_id"])
     delim = vocab.get("|")
+    if find_mode:
+        import find as F
+        with open(spec["quran"], encoding="utf-8") as f:
+            quran = json.load(f)
+        json.dump({"duration": duration, "passages": F.find(logp, vocab, blank, quran)}, sys.stdout, ensure_ascii=False)
+        return
     ayahs, bas = align(logp, spec.get("basmala") or [], spec["ayahs"], vocab, blank, delim,
                        gap_pen=float(os.environ.get("ALIGN_GAP_PEN", GAP_PEN)), progress=say("align", 0.85, 0.14),
                        starts=spec.get("starts"))
+    if spec.get("keepRepeats"):
+        # Mi 2026-12-16: the user may keep what the reciter read again; the words still take their last reading.
+        # The ayah's file then starts at the first reading.
+        for a in ayahs:
+            if a["cuts"]:
+                a["start"] = min(a["start"], min(c[0] for c in a["cuts"]))
+            a["cuts"] = []
     cut_points(wave, ayahs, bas, duration)
     res = {
         "duration": duration,
