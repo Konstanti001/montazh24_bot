@@ -69,8 +69,8 @@ interface Layer {
   outlinePx: number;
   shadow: boolean;
   fx: TextFx;
-  /** How the ayah number «۝N» is drawn (only the ayah line has one): the mushaf's ornament or our ring. */
-  numMark?: "mushaf" | "ring";
+  /** How the ayah number «۝N» is drawn (only the ayah line has one): the mushaf's ornament, our ring or the «узор». */
+  numMark?: "mushaf" | "ring" | "rosette";
 }
 
 /**
@@ -225,6 +225,12 @@ const ADV: Record<string, [number, number]> = {
   "Lateef Bold": [0.262, 0.262], "Noto Kufi Arabic ExtraBold": [0.539, 0.539],
   "Tenor Sans": [0.544, 0.693], Forum: [0.447, 0.53], "Cormorant Garamond SemiBold": [0.435, 0.605],
 };
+/**
+ * «Узор» (Mi 2026-12-16): the end-of-ayah ornament of Scheherazade New Bold with the number inside, a glyph per number
+ * (scripts/ayah-rosette-font.py). Its metrics are Scheherazade's, so its size is that font's; ROSETTE_SIZE of the line's
+ * size, as in the look «Ромб и линия» where Mi saw the sign (the line's own font drew it there at the line's size).
+ */
+const ROSETTE_FONT = "Firdaws Ayah Rosette Bold", ROSETTE_METRICS = "Scheherazade New Bold", ROSETTE_SIZE = 1;
 /** The mushaf of Medina's font: digits typed after an ayah come out inside its own ornament (Mi 2026-12-13 default). */
 const MUSHAF_FONT = "KFGQPC Uthmanic Script HAFS";
 /** Tags of the ayah number sign's own look; also in the glow copy, so the sign never glows. */
@@ -272,8 +278,12 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     // stretched letters, and without the slant; the editor undoes the same on it (`wordHtml`).
     const even = Math.round(l.fx.scaleY);
     const nfs = fontSize(NUMBER_METRICS, l.sizePx * 0.85);
-    // A mushaf font that frames the digits itself (KFGQPC Uthmanic HAFS) draws the number in its own ornament, in the line's look.
-    if (num && own.ownMark) runs.push({ open: "", text: num[1]!.slice(1), solo: false });
+    // «Узор» (Mi 2026-12-16): Scheherazade New's ornament with the number inside, one ready glyph of our font (its rule
+    // turns «۝» and the digits into it), in the line's colours like the mushaf's sign, round and level as below.
+    if (num && l.numMark === "rosette") runs.push({ open: `\\fn${ROSETTE_FONT}\\fs${fontSize(ROSETTE_METRICS, l.sizePx * ROSETTE_SIZE)}\\fsp0\\fscx${even}\\fscy${even}\\fax0`, text: num[1]!, solo: true });
+    // A mushaf font that frames the digits itself (KFGQPC Uthmanic HAFS) draws the number in its own ornament, in the line's
+    // look, unless the ring was chosen (the editor and the page show the ring then too).
+    else if (num && own.ownMark && l.numMark !== "ring") runs.push({ open: "", text: num[1]!.slice(1), solo: false });
     // The mushaf's sign in any other ayah font: the digits alone in its font, in the line's colours, round as above.
     else if (num && l.numMark === "mushaf") runs.push({ open: `\\fn${MUSHAF_FONT}\\fs${fontSize(MUSHAF_FONT, l.sizePx * 0.9)}\\fsp0\\fscx${even}\\fscy${even}\\fax0`, text: num[1]!.slice(1), solo: true });
     else if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${nfs}\\fsp0\\fscx${even}\\fscy${even}\\fax0${markLook(nfs, even)}`, text: num[1]!, solo: true });
