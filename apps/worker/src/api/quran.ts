@@ -19,8 +19,8 @@ import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
-import { cleanName, cleanTitle as cleanRecTitle, getRec, REC_COVER_MAX, recCoverKey, recEnabled, recReciter, recRecitersFor, recView, runRec, startRec, uploadedRec, type RecRow } from "../lib/recordings.ts";
-import { cleanRecRanges, isRecReciter, recMissing, recRangesLabel } from "@montazher/shared";
+import { cleanName, cleanTitle as cleanRecTitle, getRec, REC_COVER_MAX, recCoverKey, recLogpKey, recEnabled, recReciter, recRecitersFor, recView, runRec, startRec, uploadedRec, type RecRow } from "../lib/recordings.ts";
+import { cleanCutOpts, cleanRecRanges, isRecReciter, recMissing, recRangesLabel } from "@montazher/shared";
 import { ayahFirstStyle, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -285,7 +285,7 @@ quran.put("/rec/:id", async (c) => {
   const user = c.get("user");
   let row = await getRec(c.env, user.id, c.req.param("id"));
   if (!row) return c.json({ error: "not_found" }, 404);
-  const b = await c.req.json<{ name?: unknown; nameAr?: unknown; title?: unknown; keepRepeats?: unknown; ranges?: unknown; search?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ name?: unknown; nameAr?: unknown; title?: unknown; keepRepeats?: unknown; cut?: unknown; ranges?: unknown; search?: unknown }>().catch(() => ({} as never));
   if (b.title !== undefined) {
     const title = cleanRecTitle(b.title);
     await c.env.DB.prepare(`UPDATE quran_recordings SET title = ? WHERE id = ?`).bind(title, row.id).run();
@@ -302,6 +302,16 @@ quran.put("/rec/:id", async (c) => {
     await c.env.DB.prepare(`UPDATE quran_recordings SET keep_repeats = ? WHERE id = ?`).bind(b.keepRepeats ? 1 : 0, row.id).run();
     row = { ...row, keep_repeats: b.keepRepeats ? 1 : 0 };
     recut = cleanRecRanges(JSON.parse(row.ranges ?? "null"));
+  }
+  // How the cuts sound (Mi 2026-12-16): smoothing, silence where a repeat was cut out, a breath between joined ayahs.
+  // The recording is cut again from the file in storage, nothing is uploaded again.
+  if (b.cut !== undefined) {
+    const cut = JSON.stringify(cleanCutOpts(b.cut));
+    if (cut !== JSON.stringify(cleanCutOpts(JSON.parse(row.cut_opts ?? "null")))) {
+      await c.env.DB.prepare(`UPDATE quran_recordings SET cut_opts = ? WHERE id = ?`).bind(cut, row.id).run();
+      row = { ...row, cut_opts: cut };
+      recut ??= cleanRecRanges(JSON.parse(row.ranges ?? "null"));
+    }
   }
   if (b.ranges !== undefined) {
     const r = cleanRecRanges(b.ranges);
@@ -342,6 +352,7 @@ quran.delete("/rec/:id", async (c) => {
   if (!row) return c.json({ error: "not_found" }, 404);
   await c.env.DB.prepare(`DELETE FROM quran_recordings WHERE id = ?`).bind(row.id).run();
   await c.env.BUCKET.delete(row.src_key).catch(() => undefined);
+  await c.env.BUCKET.delete(recLogpKey(row.reciter_id)).catch(() => undefined);
   if (row.cover_key) await c.env.BUCKET.delete(row.cover_key).catch(() => undefined);
   return c.json({ ok: true });
 });

@@ -42,15 +42,45 @@ export function keptParts(a: AlignedAyah): [number, number][] {
   return s.length ? s : [[a.from, a.to]];
 }
 
-/** A time in the source file → the same moment in the ayah's file (parts glued one after another). */
-export function fileTime(parts: [number, number][], t: number): number {
+/**
+ * A time in the source file → the same moment in the ayah's file (parts glued one after another). `shift`: what each
+ * join adds (silence put in) or takes away (a crossfade overlaps the parts), seconds.
+ */
+export function fileTime(parts: [number, number][], t: number, shift = 0): number {
   let acc = 0;
   for (const [x, y] of parts) {
-    if (t < x) return acc;
-    if (t <= y) return acc + (t - x);
-    acc += y - x;
+    if (t < x) return Math.max(0, acc);
+    if (t <= y) return Math.max(0, acc + (t - x));
+    acc += y - x + shift;
   }
-  return acc;
+  return Math.max(0, acc - shift);
+}
+
+/**
+ * How one ayah's file of «Своя запись» is glued and faded (Mi 2026-12-16), seconds. `smooth`: a crossfade where a
+ * repeat was cut out (or, with `gap`, a fade out and in around the silence); `fadeIn`/`fadeOut`: the file's ends rise
+ * and fall softly instead of starting on the room's sound; `tail`: silence after the ayah (a breath before the next
+ * one the reciter joined it to). Without a style the old cut stays (own reciters' surahs).
+ */
+export interface CutStyle { smooth: number; gap: number; fadeIn: number; fadeOut: number; tail: number }
+
+/** The style made to fit the parts: no fade longer than 45 % of its part; how much each join moves the time. */
+export function cutPlan(parts: [number, number][], st: CutStyle) {
+  const lens = parts.map(([x, y]) => y - x);
+  const fit = (d: number, len: number) => Math.max(0, Math.min(d, len * 0.45));
+  const inner = parts.length > 1;
+  const xf = inner && st.gap <= 0 && st.smooth > 0 ? fit(st.smooth, Math.min(...lens)) : 0;
+  return {
+    lens,
+    xf,
+    gap: inner ? Math.max(0, st.gap) : 0,
+    // Fades around the silence put in at a join, each part's own.
+    joinFade: lens.map((l) => (inner && st.gap > 0 ? fit(st.smooth, l) : 0)),
+    fadeIn: fit(st.fadeIn, lens[0]!),
+    fadeOut: fit(st.fadeOut, lens[lens.length - 1]!),
+    tail: Math.max(0, st.tail),
+    shift: inner ? (st.gap > 0 ? st.gap : -xf) : 0,
+  };
 }
 export interface AlignResult { duration: number; basmala: [number, number] | null; ayahs: AlignedAyah[] }
 
@@ -77,21 +107,26 @@ export function validateAlignJob(r: AlignJob): AlignJob {
 }
 
 /** Word times of one ayah file in Quran.Foundation's shape: [word number from 1, start ms, end ms] from the file's start. */
-export function wordSegments(a: AlignedAyah): number[][] {
+export function wordSegments(a: AlignedAyah, style?: CutStyle): number[][] {
   // A word ends where the next begins (the held vowel belongs to it); the last one runs to the end of its sound.
   const parts = keptParts(a);
+  const shift = style ? cutPlan(parts, style).shift : 0;
   return a.words.map(([s], i) => {
     const e = i + 1 < a.words.length ? a.words[i + 1]![0] : Math.max(a.end, s + 0.05);
-    const ms = (t: number) => Math.max(0, Math.round(fileTime(parts, t) * 1000));
+    const ms = (t: number) => Math.max(0, Math.round(fileTime(parts, t, shift) * 1000));
     return [i + 1, ms(s), Math.max(ms(s), ms(e))];
   });
 }
 
 /** FFmpeg arguments for an ayah's MP3: one part as is; several glued, each with a short fade so the joins don't click. */
-export function cutArgs(src: string, parts: [number, number][], out: string): string[] {
+export function cutArgs(src: string, parts: [number, number][], out: string, style?: CutStyle): string[] {
   const enc = ["-vn", "-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "128k", "-y", out];
   const t0 = parts[0]![0], t1 = parts[parts.length - 1]![1];
   const head = ["-v", "error", "-ss", t0.toFixed(3), "-to", t1.toFixed(3), "-i", src];
+  if (style) {
+    const f = styledFilter(parts, style);
+    return f ? [...head, "-filter_complex", f, "-map", "[out]", ...enc] : [...head, ...enc];
+  }
   if (parts.length === 1) return [...head, ...enc];
   const f = (x: number) => Math.max(0, x - t0).toFixed(3);
   const chains = parts.map(([x, y], i) => {
@@ -99,6 +134,40 @@ export function cutArgs(src: string, parts: [number, number][], out: string): st
   });
   const filter = chains.join("") + parts.map((_, i) => `[p${i}]`).join("") + `concat=n=${parts.length}:v=0:a=1[out]`;
   return [...head, "-filter_complex", filter, "-map", "[out]", ...enc];
+}
+
+/**
+ * The filter for a styled cut (only numbers from `cutPlan` go in), or null when the file is cut as is. Each part is
+ * trimmed from the input; the file's first part rises over `fadeIn`, its last falls over `fadeOut`. Parts are glued
+ * with a crossfade (equal power: `qsin` both ways), or faded out and in around `gap` of silence, or as they are.
+ */
+export function styledFilter(parts: [number, number][], st: CutStyle): string | null {
+  const p = cutPlan(parts, st);
+  const n = parts.length;
+  if (n === 1 && !p.fadeIn && !p.fadeOut && !p.tail) return null;
+  const t0 = parts[0]![0];
+  const r = (x: number) => Math.max(0, x).toFixed(3);
+  const chains = parts.map(([x, y], i) => {
+    const len = p.lens[i]!;
+    const f = [`atrim=start=${r(x - t0)}:end=${r(y - t0)}`, "asetpts=PTS-STARTPTS"];
+    const fin = i === 0 ? p.fadeIn : p.joinFade[i]!;
+    const fout = i === n - 1 ? p.fadeOut : p.joinFade[i]!;
+    if (fin > 0) f.push(`afade=t=in:st=0:d=${r(fin)}`);
+    if (fout > 0) f.push(`afade=t=out:st=${r(len - fout)}:d=${r(fout)}`);
+    if (i < n - 1 && p.gap > 0) f.push(`apad=pad_dur=${r(p.gap)}`);
+    return `[0:a]${f.join(",")}[p${i}];`;
+  });
+  let glue: string, last: string;
+  if (n === 1) { glue = ""; last = "p0"; }
+  else if (p.xf > 0) {
+    glue = parts.slice(1).map((_, k) => `[${k ? `x${k}` : "p0"}][p${k + 1}]acrossfade=d=${r(p.xf)}:c1=qsin:c2=qsin[x${k + 1}];`).join("");
+    last = `x${n - 1}`;
+  } else {
+    glue = parts.map((_, i) => `[p${i}]`).join("") + `concat=n=${n}:v=0:a=1[cat];`;
+    last = "cat";
+  }
+  const tail = p.tail > 0 ? `apad=pad_dur=${r(p.tail)}` : "anull";
+  return chains.join("") + glue + `[${last}]${tail}[out]`;
 }
 
 export async function processAlign(job: AlignJob): Promise<void> {
@@ -149,16 +218,17 @@ export function throttle(send: (x: number) => void): (x: number) => void {
 }
 
 /** Each ayah cut from the original file (not the 16 kHz copy) into an MP3 like the other reciters have, with its word times. */
-export async function cutAyahs(src: string, dir: string, res: AlignResult, want: number[], ayahPut: (string | null)[], wordsPut: (string | null)[], onProgress: (x: number) => void): Promise<void> {
+export async function cutAyahs(src: string, dir: string, res: AlignResult, want: number[], ayahPut: (string | null)[], wordsPut: (string | null)[], onProgress: (x: number) => void, styleOf?: (i: number) => CutStyle): Promise<void> {
   let next = 0, done = 0;
   const worker = async () => {
     for (let k = next++; k < want.length; k = next++) {
       const i = want[k]!;
       const a = res.ayahs[i]!;
       const out = join(dir, `a${i + 1}.mp3`);
-      await runOk("ffmpeg", cutArgs(src, keptParts(a), out), "cut ayah", 10 * 60_000);
+      const style = styleOf?.(i);
+      await runOk("ffmpeg", cutArgs(src, keptParts(a), out, style), "cut ayah", 10 * 60_000);
       await put(ayahPut[i]!, await readFile(out), "audio/mpeg");
-      await put(wordsPut[i]!, Buffer.from(JSON.stringify(wordSegments(a))), "application/json");
+      await put(wordsPut[i]!, Buffer.from(JSON.stringify(wordSegments(a, style))), "application/json");
       await rm(out, { force: true });
       done++;
       onProgress(done / want.length);

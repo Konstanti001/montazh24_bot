@@ -1,5 +1,5 @@
 import {
-  cleanRecRanges, globalAyah, isRecReciter, ownKeys, recReciterId, REC_MAX_BYTES, SURAH_AYAHS, type RecRange,
+  cleanCutOpts, cleanRecRanges, globalAyah, isRecReciter, ownKeys, recReciterId, REC_MAX_BYTES, SURAH_AYAHS, type RecRange,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
@@ -26,6 +26,11 @@ export interface RecRow {
   tags: string | null;
   /** The cover picture in storage; null — none; "" — the user took it away. */
   cover_key: string | null;
+  /** How the cuts sound (`RecCutOpts` JSON); null — the defaults. */
+  cut_opts: string | null;
+  /** Ayahs the reciter joined to the next one, and repeats cut out, at the last cut. */
+  joins: number;
+  repeats: number;
 }
 
 /** Trial (Mi 2026-12-16): admins first; the secret QURAN_OWN_REC=all opens it to everyone. */
@@ -42,6 +47,8 @@ export const recJobId = (row: Pick<RecRow, "id" | "run">) => `rec-${row.id}-${ro
 const recKey = (userId: number, id: string, ext: string) => `users/${userId}/quran-rec/${id}.${ext}`;
 /** The alignment of the whole recording, as the container wrote it (seconds in the recording). */
 const recTimingKey = (rid: string) => `quran-own/${rid}/timing/rec.json`;
+/** The letters the model heard in the recording (numpy), kept so a new cut with other settings does not run it again. */
+export const recLogpKey = (rid: string) => `quran-own/${rid}/logp.npy`;
 /** The whole Quran's words for the search, built once from the shared base (the version is in the name). */
 const QURAN_WORDS_KEY = "quran-cache/words/all-v1.json";
 
@@ -68,7 +75,7 @@ export function recOut(row: RecRow) {
   return {
     id: row.id, reciter: row.reciter_id, name: row.name_ru, nameAr: row.name_ar, title: row.title ?? "", fileName: row.file_name, status: row.status,
     progress: Math.round((row.progress ?? 0) * 100) / 100, found: cleanRecRanges(parse(row.found)) ?? [], ranges: recRanges(row),
-    keepRepeats: Boolean(row.keep_repeats), duration: row.duration, lowConf: parse<string[]>(row.low_conf) ?? [], error: row.error,
+    keepRepeats: Boolean(row.keep_repeats), cut: cleanCutOpts(parse(row.cut_opts)), joins: row.joins ?? 0, repeats: row.repeats ?? 0, duration: row.duration, lowConf: parse<string[]>(row.low_conf) ?? [], error: row.error,
   };
 }
 
@@ -117,6 +124,7 @@ export async function startRec(env: Env, userId: number, b: { fileName?: unknown
     id, user_id: userId, reciter_id: recReciterId(id), name_ru: cleanName(b.name), name_ar: cleanName(b.nameAr), src_key: recKey(userId, id, ext),
     file_name: fileName, bytes, status: "uploading", progress: 0, attempts: 0, run: 0, found: null, ranges: null, keep_repeats: 0,
     duration: null, low_conf: null, error: null, created_at: now, updated_at: now, title: "", tags: null, cover_key: null,
+    cut_opts: null, joins: 0, repeats: 0,
   };
   await env.DB.prepare(
     `INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, file_name, bytes, status, created_at, updated_at)
@@ -174,6 +182,10 @@ export async function runRecMessage(env: Env, id: string): Promise<void> {
       ...(ranges?.length ? { ranges } : {}),
       // The file's cover only once: after that the user's choice (another picture, none) stands.
       ...(row.tags === null && row.cover_key === null ? { coverPut: await presign(env, recCoverKey(row.reciter_id, row.created_at), "PUT", LINK_SEC) } : {}),
+      // The letters heard at an earlier run: a new cut does not run the model (Mi 2026-12-16: try settings quickly).
+      ...((await env.BUCKET.head(recLogpKey(row.reciter_id)).catch(() => null))
+        ? { logpUrl: await presign(env, recLogpKey(row.reciter_id), "GET", LINK_SEC) }
+        : { logpPut: await presign(env, recLogpKey(row.reciter_id), "PUT", LINK_SEC) }),
       callbackUrl: `${env.PUBLIC_URL}/internal/rec/${jobId}/callback`,
       callbackToken: await callbackToken(env.INTERNAL_SECRET, jobId),
     };
@@ -216,6 +228,8 @@ export interface RecCallback {
   duration?: number;
   ayahs?: number;
   lowConf?: number[];
+  joins?: number;
+  repeats?: number;
   error?: string;
 }
 
@@ -223,7 +237,7 @@ export interface RecCallback {
 interface TimedAyah { start: number; end: number; from: number; to: number; conf?: number; joined?: boolean; words?: unknown }
 
 /** What the container cuts, for the ayahs found (or named): their words, where each passage starts, where files go. */
-export async function recPlan(env: Env, rid: string, ranges: RecRange[], keepRepeats: boolean) {
+export async function recPlan(env: Env, rid: string, ranges: RecRange[], keepRepeats: boolean, cutOpts: string | null = null) {
   const ayahs: string[][] = [], starts: [number, string[] | null][] = [], keys: number[] = [];
   for (const r of ranges) {
     const t = await surahWords(env, r.surah);
@@ -240,6 +254,7 @@ export async function recPlan(env: Env, rid: string, ranges: RecRange[], keepRep
     wordsPut: await Promise.all(keys.map((n) => presign(env, ownKeys.words(rid, n), "PUT", LINK_SEC))),
     timingPut: await presign(env, recTimingKey(rid), "PUT", LINK_SEC),
     keepRepeats,
+    cut: cleanCutOpts(parse(cutOpts)),
   };
 }
 
@@ -312,7 +327,7 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
       `UPDATE quran_recordings SET status = 'cutting', progress = 0, ranges = ?, found = CASE WHEN ? = 1 THEN ? ELSE found END, duration = ?, updated_at = ?
        WHERE id = ? AND run = ?`,
     ).bind(JSON.stringify(ranges), searched ? 1 : 0, JSON.stringify(ranges), dur, now, id, run).run();
-    return Response.json(await recPlan(env, row.reciter_id, ranges, Boolean(row.keep_repeats)));
+    return Response.json(await recPlan(env, row.reciter_id, ranges, Boolean(row.keep_repeats), row.cut_opts));
   }
   if (body.status === "done") {
     try {
@@ -325,8 +340,9 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
     // Doubtful ayahs as «surah:ayah» (the container counts them in the order cut).
     const order = recRanges(row).flatMap((r) => Array.from({ length: r.to - r.from + 1 }, (_, k) => `${r.surah}:${r.from + k}`));
     const low = (Array.isArray(body.lowConf) ? body.lowConf : []).filter((x) => Number.isInteger(x) && order[x]).map((x) => order[x]!);
-    await db.prepare(`UPDATE quran_recordings SET status = 'ready', progress = 1, low_conf = ?, error = NULL, updated_at = ? WHERE id = ? AND run = ?`)
-      .bind(JSON.stringify(low), now, id, run).run();
+    const count = (x: unknown) => (Number.isInteger(x) && (x as number) >= 0 ? Math.min(x as number, 10_000) : 0);
+    await db.prepare(`UPDATE quran_recordings SET status = 'ready', progress = 1, low_conf = ?, joins = ?, repeats = ?, error = NULL, updated_at = ? WHERE id = ? AND run = ?`)
+      .bind(JSON.stringify(low), count(body.joins), count(body.repeats), now, id, run).run();
     return Response.json({ ok: true });
   }
   if (body.status === "error") {
