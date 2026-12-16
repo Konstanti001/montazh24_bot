@@ -20,6 +20,12 @@ export interface RecRow {
   status: "uploading" | "finding" | "cutting" | "ready" | "empty" | "error"; progress: number; attempts: number; run: number;
   found: string | null; ranges: string | null; keep_repeats: number; duration: number | null; low_conf: string | null; error: string | null;
   created_at: number; updated_at: number;
+  /** From the file's tags or typed by the user: «الفاتحة وأواخر سورة التوبة». */
+  title: string;
+  /** What the file said ({title, artist, album}); null — not read yet. */
+  tags: string | null;
+  /** The cover picture in storage; null — none; "" — the user took it away. */
+  cover_key: string | null;
 }
 
 /** Trial (Mi 2026-12-16): admins first; the secret QURAN_OWN_REC=all opens it to everyone. */
@@ -42,10 +48,25 @@ const QURAN_WORDS_KEY = "quran-cache/words/all-v1.json";
 const parse = <T>(s: string | null): T | null => { try { return s ? (JSON.parse(s) as T) : null; } catch { return null; } };
 export const recRanges = (row: Pick<RecRow, "ranges">) => cleanRecRanges(parse(row.ranges)) ?? [];
 
+/** A cover picture's key: a new name for each picture, so the phone does not show the old one from its cache. */
+export const recCoverKey = (rid: string, stamp = Date.now()) => `quran-own/${rid}/cover-${stamp.toString(36)}.jpg`;
+export const REC_COVER_MAX = 1024 * 1024;
+
+/** A link to the cover picture (6 h), or null. */
+export async function recCover(env: Env, row: Pick<RecRow, "cover_key">): Promise<string | null> {
+  if (!row.cover_key) return null;
+  return presign(env, row.cover_key, "GET", LINK_SEC).catch(() => null);
+}
+
+/** What the page sees of a recording, with the link to its cover. */
+export async function recView(env: Env, row: RecRow) {
+  return { ...recOut(row), cover: await recCover(env, row) };
+}
+
 /** What the page sees of a recording. */
 export function recOut(row: RecRow) {
   return {
-    id: row.id, reciter: row.reciter_id, name: row.name_ru, nameAr: row.name_ar, fileName: row.file_name, status: row.status,
+    id: row.id, reciter: row.reciter_id, name: row.name_ru, nameAr: row.name_ar, title: row.title ?? "", fileName: row.file_name, status: row.status,
     progress: Math.round((row.progress ?? 0) * 100) / 100, found: cleanRecRanges(parse(row.found)) ?? [], ranges: recRanges(row),
     keepRepeats: Boolean(row.keep_repeats), duration: row.duration, lowConf: parse<string[]>(row.low_conf) ?? [], error: row.error,
   };
@@ -57,23 +78,23 @@ export async function getRec(env: Pick<Env, "DB">, userId: number, id: string): 
 }
 
 /** The user's ready recordings as reciters for «Кто читает» (with the ayahs each one has). */
-export async function recRecitersFor(env: Pick<Env, "DB">, userId: number) {
+export async function recRecitersFor(env: Env, userId: number) {
   const rows = await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status = 'ready' ORDER BY created_at DESC LIMIT 30`)
     .bind(userId).all<RecRow>().catch(() => ({ results: [] as RecRow[] }));
-  return (rows.results ?? []).map((r) => {
+  return Promise.all((rows.results ?? []).map(async (r) => {
     const ranges = recRanges(r);
     return {
-      id: r.reciter_id, title: r.name_ru || "Своя запись", ar: r.name_ar || r.name_ru || "", own: true as const, hl: true as const, rec: true as const,
-      recId: r.id, ranges, surahs: [...new Set(ranges.map((x) => x.surah))],
+      id: r.reciter_id, title: r.name_ru || r.name_ar || r.title || "Своя запись", ar: r.name_ar || r.name_ru || "", own: true as const, hl: true as const, rec: true as const,
+      recId: r.id, ranges, surahs: [...new Set(ranges.map((x) => x.surah))], cover: await recCover(env, r),
     };
-  });
+  }));
 }
 
 /** A recording used as the reciter of a reel: its name and the ayahs it has; null when it is not this user's. */
 export async function recReciter(env: Pick<Env, "DB">, rid: string, userId: number): Promise<{ ru: string; ar: string; ranges: RecRange[] } | null> {
   if (!isRecReciter(rid)) return null;
   const r = await env.DB.prepare(`SELECT * FROM quran_recordings WHERE reciter_id = ? AND user_id = ? AND status = 'ready'`).bind(rid, userId).first<RecRow>();
-  return r ? { ru: r.name_ru || "Своя запись", ar: r.name_ar, ranges: recRanges(r) } : null;
+  return r ? { ru: r.name_ru || r.name_ar || "Своя запись", ar: r.name_ar, ranges: recRanges(r) } : null;
 }
 
 // ---------- the page: start, uploaded, change ----------
@@ -95,7 +116,7 @@ export async function startRec(env: Env, userId: number, b: { fileName?: unknown
   const row: RecRow = {
     id, user_id: userId, reciter_id: recReciterId(id), name_ru: cleanName(b.name), name_ar: cleanName(b.nameAr), src_key: recKey(userId, id, ext),
     file_name: fileName, bytes, status: "uploading", progress: 0, attempts: 0, run: 0, found: null, ranges: null, keep_repeats: 0,
-    duration: null, low_conf: null, error: null, created_at: now, updated_at: now,
+    duration: null, low_conf: null, error: null, created_at: now, updated_at: now, title: "", tags: null, cover_key: null,
   };
   await env.DB.prepare(
     `INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, file_name, bytes, status, created_at, updated_at)
@@ -104,6 +125,7 @@ export async function startRec(env: Env, userId: number, b: { fileName?: unknown
   return { row, uploadUrl: await presign(env, row.src_key, "PUT", 3600) };
 }
 
+export const cleanTitle = (x: unknown) => String(x ?? "").replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 export const cleanName = (x: unknown) => String(x ?? "").replace(/[\u0000-\u001f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
 
 /** Starts a run: the search (no ranges) or cutting by the given ayahs. The container gets it from the queue. */
@@ -150,6 +172,8 @@ export async function runRecMessage(env: Env, id: string): Promise<void> {
       sourceUrl: await presign(env, row.src_key, "GET", LINK_SEC),
       quranUrl: await presign(env, await quranWordsKey(env), "GET", LINK_SEC),
       ...(ranges?.length ? { ranges } : {}),
+      // The file's cover only once: after that the user's choice (another picture, none) stands.
+      ...(row.tags === null && row.cover_key === null ? { coverPut: await presign(env, recCoverKey(row.reciter_id, row.created_at), "PUT", LINK_SEC) } : {}),
       callbackUrl: `${env.PUBLIC_URL}/internal/rec/${jobId}/callback`,
       callbackToken: await callbackToken(env.INTERNAL_SECRET, jobId),
     };
@@ -181,7 +205,11 @@ export async function kickRecordings(env: Env, now = Date.now()): Promise<void> 
 }
 
 export interface RecCallback {
-  status: "progress" | "found" | "done" | "error";
+  status: "progress" | "tags" | "found" | "done" | "error";
+  title?: string;
+  artist?: string;
+  album?: string;
+  cover?: boolean;
   stage?: "find" | "cut";
   progress?: number;
   passages?: unknown;
@@ -255,6 +283,20 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
   if (body.status === "progress") {
     const p = Math.min(1, Math.max(0, Number(body.progress) || 0));
     await db.prepare(`UPDATE quran_recordings SET progress = ?, updated_at = ? WHERE id = ? AND run = ?`).bind(p, now, id, run).run();
+    return Response.json({ ok: true });
+  }
+  if (body.status === "tags") {
+    // Once per recording: the file's title, reader and cover fill in only what the user has not typed.
+    if (row.tags !== null) return Response.json({ ok: true });
+    const title = cleanTitle(body.title), artist = cleanName(body.artist), album = cleanTitle(body.album);
+    const arabic = /[\u0600-\u06ff]/.test(artist);
+    const cover = body.cover === true && row.cover_key === null ? recCoverKey(row.reciter_id, row.created_at) : null;
+    await db.prepare(
+      `UPDATE quran_recordings SET tags = ?, title = CASE WHEN title = '' THEN ? ELSE title END,
+         name_ar = CASE WHEN name_ar = '' AND name_ru = '' AND ? = 1 THEN ? ELSE name_ar END,
+         name_ru = CASE WHEN name_ru = '' AND name_ar = '' AND ? = 0 THEN ? ELSE name_ru END,
+         cover_key = COALESCE(cover_key, ?), updated_at = ? WHERE id = ? AND run = ?`,
+    ).bind(JSON.stringify({ title, artist, album }), title, arabic ? 1 : 0, artist, arabic ? 1 : 0, artist, cover, now, id, run).run();
     return Response.json({ ok: true });
   }
   if (body.status === "found") {
