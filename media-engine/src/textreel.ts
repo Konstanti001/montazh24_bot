@@ -8,7 +8,7 @@ import {
 } from "@montazher/shared";
 import { probe, run, runOk, wasInterrupted } from "./ffmpeg.ts";
 import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
-import { kulievVoicer, reciteAyahs } from "./quran.ts";
+import { edgeTrimFilter, kulievVoicer, reciteAyahs } from "./quran.ts";
 import { Steps } from "./steps.ts";
 
 /** Seconds of silence before the first word and after the last one. */
@@ -606,7 +606,7 @@ export async function voiceTafsir(dir: string, spec: TextReelSpec, job: Pick<Tex
     const path = join(dir, "tafsir-own.wav");
     // Silence at the ends is trimmed, a short lead is kept, like a voiced text.
     await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", raw, "-af",
-      `aresample=48000,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.15,areverse,adelay=delays=${Math.round(LEAD_SEC * 1000)}:all=1,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000`,
+      `aresample=48000,${edgeTrimFilter(-45, 0.05, 0.15)},adelay=delays=${Math.round(LEAD_SEC * 1000)}:all=1,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000`,
       "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", path], "tafsir recording");
     const duration = (await probe(path)).duration;
     if (!(duration > 0.5)) throw new Error("Запись тафсира пустая");

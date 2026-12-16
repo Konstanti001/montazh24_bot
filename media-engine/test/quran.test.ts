@@ -8,7 +8,7 @@ import { parseBrandbook, type QuranPart } from "@montazher/shared";
 import { buildAss } from "../src/ass.ts";
 import { probe } from "../src/ffmpeg.ts";
 import { render } from "../src/pipeline.ts";
-import { reciteAyahs, silenceMiddles } from "../src/quran.ts";
+import { edgeTrimFilter, reciteAyahs, silenceMiddles, trimmedWav } from "../src/quran.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -141,7 +141,8 @@ test("что читать: перевод голосом диктора, или 
     assert.ok(both.duration > 0.25 + 2 * (1.4 + 0.4 + 2) + 0.6, `длина ${both.duration}`);
     const arWords = both.words.filter((w) => w.w);
     assert.equal(arWords.length, 2);
-    assert.ok(arWords[0]!.end < 0.25 + 1.6, "аят не держится, пока читают перевод");
+    // A file loud to its very edges gets the bit of silence the trim keeps (0.05 s + 0.1 s), see edgeTrimFilter.
+    assert.ok(arWords[0]!.end < 0.25 + 1.75, "аят не держится, пока читают перевод");
     assert.ok(arWords[1]!.start > 0.25 + 1.4 + 0.4 + 2, "второй аят начинается после перевода первого");
     assert.equal(both.words[1]!.w, "", "во время перевода первая строка пустая");
     assert.deepEqual(both.labels.map((l) => l.text), ["Аль-Ихлас · 1", "Аль-Ихлас · 2"]);
@@ -219,4 +220,22 @@ test("«после предложения»: a piece cut inside the ayah dies aw
   assert.equal(partFades(3, false, true), "afade=t=out:st=2.700:d=0.300:curve=qsin");
   assert.equal(partFades(3, true, true), "afade=t=in:st=0:d=0.040,afade=t=out:st=2.700:d=0.300:curve=qsin");
   assert.equal(partFades(0.6, false, true), "afade=t=out:st=0.400:d=0.200:curve=qsin"); // a third of a short piece
+});
+
+test("обрезка тишины: аят, который кончается прямо на звуке, не пропадает (Фатиха 3, Mi 2026-12-16)", { skip: !hasFfmpeg, timeout: 60_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "quran-trim-"));
+  try {
+    // Чтец связал аят со следующим: файл начинается с короткой тишины и обрывается на звуке.
+    ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo:d=0.19", "-f", "lavfi", "-i", "sine=f=220:d=2.1:sample_rate=44100", "-filter_complex", "[1]aformat=channel_layouts=stereo[s];[0][s]concat=n=2:v=0:a=1", "-c:a", "libmp3lame", "-b:a", "128k", join(dir, "a3.mp3"));
+    const d = await trimmedWav(join(dir, "a3.mp3"), join(dir, "a3.wav"), "test");
+    assert.ok(d > 2 && d < 2.4, `длина ${d}`);
+    assert.match(edgeTrimFilter(), /^adelay=100:all=1,silenceremove=.*,areverse,adelay=100:all=1,silenceremove=.*,areverse$/);
+    // Обычный аят с тишиной по краям по-прежнему обрезается.
+    ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.6", "-f", "lavfi", "-i", "sine=f=220:d=1.5", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.8",
+      "-filter_complex", "[0][1][2]concat=n=3:v=0:a=1", "-c:a", "libmp3lame", join(dir, "a4.mp3"));
+    const d4 = await trimmedWav(join(dir, "a4.mp3"), join(dir, "a4.wav"), "test");
+    assert.ok(d4 > 1.5 && d4 < 1.8, `длина ${d4}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

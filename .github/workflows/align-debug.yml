@@ -25,42 +25,7 @@ jobs:
           H="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
           DB=$(curl -s -H "$H" "$API/d1/database?name=montazher" | jq -r '.result[0].uuid')
           q() { curl -s -X POST -H "$H" -H "Content-Type: application/json" "$API/d1/database/$DB/query" -d "$(jq -n --arg s "$1" '{sql:$s}')"; }
-          echo "== surah 1 rows"
-          q "SELECT reciter_id, surah, file_name, bytes, status, attempts, duration, ayahs, low_conf, error, updated_at FROM own_reciter_surahs WHERE surah = 1" | jq -c '.result[0].results[]'
-          echo "== recent jobs with own reciters"
-          q "SELECT id, status, created_at, updated_at, error, text_spec FROM jobs WHERE text_spec LIKE '%\"reciter\":\"own.%' ORDER BY created_at DESC LIMIT 4" \
-            | jq -c '.result[0].results[] | {id, status, created_at, updated_at, error, quran: ((.text_spec | fromjson).quran | del(.ayahs) )}' || true
-          q "SELECT text_spec FROM jobs WHERE text_spec LIKE '%\"reciter\":\"own.%' ORDER BY created_at DESC LIMIT 1" \
-            | jq -c '.result[0].results[0].text_spec | fromjson | .quran.ayahs[] | {key, n, ar}' || true
-          mkdir -p dbg
-          for rid in $(q "SELECT reciter_id FROM own_reciter_surahs WHERE surah = 1" | jq -r '.result[0].results[].reciter_id'); do
-            mkdir -p "dbg/$rid"
-            npx -y wrangler@4 r2 object get "montazher-media/quran-own/$rid/timing/001.json" --remote --file "dbg/$rid/timing.json" >/dev/null 2>&1 || echo "no timing $rid"
-            echo "== $rid timing"; jq -c '.ayahs[] | {start, end, from, to, conf, segments, words}' "dbg/$rid/timing.json" || true
-            for n in 1 2 3 4 5 6 7; do
-              npx -y wrangler@4 r2 object get "montazher-media/quran-cache/audio/$rid/$n.mp3" --remote --file "dbg/$rid/$n.mp3" >/dev/null 2>&1 || echo "no ayah $n"
-              npx -y wrangler@4 r2 object get "montazher-media/quran-own/$rid/words/$n.json" --remote --file "dbg/$rid/w$n.json" >/dev/null 2>&1 || true
-              echo "words $n: $(cat dbg/$rid/w$n.json 2>/dev/null)"
-            done
-          done
-          ls -laR dbg
-      - name: Filter variants on the real files (container's Debian ffmpeg)
-        run: |
-          docker run --rm -v "$PWD/dbg:/dbg" debian:bookworm-slim bash -c '
-            apt-get update -qq >/dev/null && apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
-            ffmpeg -version | head -1
-            A="silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05"
-            B="silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.1"
-            for f in /dbg/*/3.mp3 /dbg/*/4.mp3; do
-              for v in "aresample=48000,$A,areverse,$B,areverse" "aresample=48000,$A" "aresample=48000,areverse,$B,areverse" \
-                       "aresample=48000,areverse,$B" "aresample=48000,adelay=100:all=1,$A,areverse,adelay=100:all=1,$B,areverse" \
-                       "aresample=48000,apad=pad_dur=0.2,areverse,$B,areverse"; do
-                ffmpeg -hide_banner -nostats -y -i "$f" -af "$v" -ac 1 -ar 48000 -c:a pcm_s16le /tmp/x.wav 2>/tmp/err || true
-                t=$(ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/x.wav 2>/dev/null)
-                echo "$(basename $f) [$v] -> ${t}s $(tail -c 200 /tmp/err | tr "\n" " ")"
-              done
-              echo "levels of the first and last 0.3 s:"
-              ffmpeg -hide_banner -nostats -i "$f" -af "atrim=0:0.3,volumedetect" -f null - 2>&1 | grep -oE "max_volume: [-0-9.]+ dB"
-              ffmpeg -hide_banner -nostats -i "$f" -af "areverse,atrim=0:0.3,volumedetect" -f null - 2>&1 | grep -oE "max_volume: [-0-9.]+ dB"
-              ffmpeg -hide_banner -nostats -i "$f" -af "astats=metadata=0:reset=0" -f null - 2>&1 | grep -E "DC offset|Min level|Max level|RMS level" | head -8
-            done'
+          echo "== aligning now"
+          q "SELECT reciter_id, surah, status, progress, updated_at FROM own_reciter_surahs WHERE status IN ('aligning', 'waiting')" | jq -c '.result[0].results'
+          echo "== jobs running"
+          q "SELECT id, status, updated_at FROM jobs WHERE status NOT IN ('done', 'error') AND updated_at > (strftime('%s','now') - 3600) * 1000" | jq -c '.result[0].results'

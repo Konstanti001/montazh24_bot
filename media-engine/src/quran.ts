@@ -40,6 +40,32 @@ async function fetchAyah(reciter: QuranPart["reciter"], n: number, path: string,
 }
 
 /**
+ * The filter that trims the near-silence at both ends of a recording, keeping `keepStart`/`keepEnd` seconds of it.
+ * Each silenceremove gets a tenth of a second of silence in front: FFmpeg 5.1 (the container's) dropped the whole file
+ * when it started loud, as an ayah does from the end when the reciter joined it to the next one (Mi 2026-12-16:
+ * al-Fatiha 3 of an own reciter was silent in the reel, its text flashed by).
+ */
+export function edgeTrimFilter(thresholdDb = -50, keepStart = 0.05, keepEnd = 0.1): string {
+  const cut = (keep: number) => `adelay=100:all=1,silenceremove=start_periods=1:start_threshold=${thresholdDb}dB:start_silence=${keep}`;
+  return `${cut(keepStart)},areverse,${cut(keepEnd)},areverse`;
+}
+
+/**
+ * The file as 48 kHz mono WAV, its quiet ends trimmed (unless `trim` is false). Should the trim still leave almost
+ * nothing, the file is taken whole: an ayah is never lost to the trim. Returns its length in seconds.
+ */
+export async function trimmedWav(src: string, wav: string, what: string, trim = true): Promise<number> {
+  const conv = (af: string) => runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, "-af", af, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", wav], what);
+  if (trim) {
+    const d = await conv(`aresample=48000,${edgeTrimFilter()}`).then(() => probe(wav)).then((p) => p.duration).catch(() => 0);
+    if (d > 0.3) return d;
+    console.warn(what, "trim left", d, "s: taken whole");
+  }
+  await conv("aresample=48000");
+  return (await probe(wav)).duration;
+}
+
+/**
  * One ayah's audio voiced elsewhere (the translation read by the narrator), 48 kHz mono WAV. `ayahOf[k]`: which ayah
  * the text k belongs to (several texts of one ayah after each sentence), for a voice recorded per ayah.
  */
@@ -72,8 +98,7 @@ export function kulievVoicer(dir: string, ayahs: QuranPart["ayahs"], rec: "kulie
           } catch (e) { last = String((e as Error).message ?? e); await new Promise((r) => setTimeout(r, 800 * (attempt + 1))); }
         }
         if (last) throw new Error(`Не удалось скачать запись перевода аята ${ayahs[i]!.key} (${last})`);
-        await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", mp3, "-af", "aresample=48000,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.1,areverse", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", wav], "kuliev audio");
-        whole.set(i, { path: wav, duration: (await probe(wav)).duration });
+        whole.set(i, { path: wav, duration: await trimmedWav(mp3, wav, "kuliev audio") });
       }
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, need.length) }, worker));
@@ -146,9 +171,7 @@ async function recitation(dir: string, q: QuranPart, cached: (string | null)[] =
     // Trim the near-silence the files start and end with, so the pause between ayahs is the same everywhere.
     // A file with word times plays whole, from its first second to its last (Mi 2026-12-12): the times are counted
     // from its start, and cutting by them or by its silence swallowed the reciter's first and last words.
-    const filter = times ? "aresample=48000" : "aresample=48000,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.1,areverse";
-    await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", src, "-af", filter, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", wav], "ayah audio");
-    const duration = (await probe(wav)).duration;
+    const duration = await trimmedWav(src, wav, "ayah audio", !times);
     const shifted = times ? times.map(([s, e]) => [Math.min(duration * 1000, s), Math.min(duration * 1000, e)] as [number, number]) : null;
     out.push({ path: wav, duration, pauses: q.show !== "ayah" && !shifted ? await pausesIn(wav) : [], times: shifted });
   }
