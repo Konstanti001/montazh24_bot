@@ -19,7 +19,7 @@ import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
-import { getRec, recEnabled, recOut, recReciter, recRecitersFor, runRec, startRec, uploadedRec, cleanName } from "../lib/recordings.ts";
+import { getRec, recEnabled, recOut, recReciter, recRecitersFor, runRec, startRec, uploadedRec, cleanName, type RecRow } from "../lib/recordings.ts";
 import { cleanRecRanges, isRecReciter, recMissing, recRangesLabel } from "@montazher/shared";
 import { ayahFirstStyle, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
@@ -254,6 +254,14 @@ quran.post("/rec", async (c) => {
   return c.json({ ...recOut(r.row), uploadUrl: r.uploadUrl });
 });
 
+/** The user's recordings, newest first (the sheet «Своя запись» lists them, also those still being cut). */
+quran.get("/recs", async (c) => {
+  if (!recEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
+  const rows = await c.env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status != 'uploading' ORDER BY created_at DESC LIMIT 30`)
+    .bind(c.get("user").id).all<RecRow>();
+  return c.json({ recordings: (rows.results ?? []).map(recOut) });
+});
+
 quran.get("/rec/:id", async (c) => {
   const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
   return row ? c.json(recOut(row)) : c.json({ error: "not_found" }, 404);
@@ -264,7 +272,7 @@ quran.post("/rec/:id/start", async (c) => {
   const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
   if (!row) return c.json({ error: "not_found" }, 404);
   const r = await uploadedRec(c.env, row);
-  if ("error" in r) return c.json({ error: r.error, detail: "Файл не дошёл до сервера, загрузите его ещё раз." }, 409);
+  if ("fail" in r) return c.json({ error: r.fail, detail: "Файл не дошёл до сервера, загрузите его ещё раз." }, 409);
   return c.json(recOut(r));
 });
 

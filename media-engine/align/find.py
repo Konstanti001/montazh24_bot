@@ -204,7 +204,7 @@ def edge(corpus, qf, qc, q_at, c_at, span, keep="start"):
 AROUND = {
     "istiadha": ["أعوذ بالله من الشيطان الرجيم", "أعوذ بالله السميع العليم من الشيطان الرجيم"],
     "basmala": ["بسم الله الرحمن الرحيم"],
-    "after": ["صدق الله العظيم", "الله أكبر"],
+    "after": ["صدق الله العظيم"],
 }
 
 
@@ -216,7 +216,8 @@ def _mask_around(qf, qc, vocab, fine, coarse):
         for text in texts:
             toks = [t for w in text.split() for t in A.letters(w, vocab) if fine[t] >= 0]
             pf, pc = _collapse(fine[np.array(toks, dtype=np.int64)], coarse[np.array(toks, dtype=np.int64)])
-            need = 0.6 * MATCH * len(pf)
+            # A short saying matches pieces of ayahs by chance more easily: it must agree better.
+            need = (0.6 if len(pf) >= 20 else 0.8) * MATCH * len(pf)
             for _ in range(40):
                 qi = np.nonzero(keep)[0]
                 if len(qi) < len(pf) // 2:
@@ -314,7 +315,7 @@ def find(logp, vocab, blank, quran, corpus=None, min_hits=6):
             cur = []
             continue
         a, b, cands = wins[st[0]]
-        cur.append((a, b, cands[st[1]][0], cands[st[1]][1]))
+        cur.append((a, b, cands[st[1]][0], cands[st[1]][1], st[0]))
     if cur:
         clean.append(cur)
     out = []
@@ -324,17 +325,24 @@ def find(logp, vocab, blank, quran, corpus=None, min_hits=6):
             continue  # one weak window: a phrase that happens to sound like the Quran
         if len(g) > 1 and hits / len(g) < 1.6 * need:
             continue  # weak windows in a row: chance seeds in talk or noise
-        a0, _, off0, _ = g[0]
-        _, b1, off1, _ = g[-1]
+        a0, _, off0, _, _ = g[0]
+        _, b1, off1, _, _ = g[-1]
         if b1 - a0 <= 2 * WIN:
             # A short passage: both ends from one alignment (a refrain that stands many times in a surah must not get
-            # its start from one place and its end from another).
+            # its start from one place and its end from another). One window may point to several places (the refrain
+            # of Ar-Rahman stands 31 times): the place where the most letters agree wins.
             qa, qb = max(0, a0 - WIN // 2), min(n, b1 + WIN // 2)
-            ca, cb = max(0, qa + off0 - WIN), min(len(corpus.fine), qb + off0 + WIN)
-            r = local(qf[qa:qb], corpus.fine[ca:cb], qc[qa:qb, None] == corpus.coarse_seq[None, ca:cb])
+            offs = [off0] + ([o for o, _ in wins[g[0][4]][2] if o != off0] if len(g) == 1 else [])
+            best_r = None
+            for off in offs:
+                ca, cb = max(0, qa + off - WIN), min(len(corpus.fine), qb + off + WIN)
+                r = local(qf[qa:qb], corpus.fine[ca:cb], qc[qa:qb, None] == corpus.coarse_seq[None, ca:cb])
+                if r and (best_r is None or r[4] > best_r[0][4]):
+                    best_r = (r, ca)
             # Most letters must agree (2 points a letter heard right): chance seeds in a short noise do not.
-            if not r or r[4] < 0.9 * (r[3] - r[1]):
+            if not best_r or best_r[0][4] < 0.9 * (best_r[0][3] - best_r[0][1]):
                 continue
+            r, ca = best_r
             c0, c1 = ca + r[1], ca + r[3]
         else:
             _, c0 = edge(corpus, qf, qc, a0, a0 + off0, WIN, "start")

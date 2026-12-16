@@ -11,6 +11,8 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { QURAN_PIN_LOOKS } from "@montazher/shared";
 import { quran } from "../../apps/worker/src/api/quran.ts";
+import { handleRecCallback, recJobId, type RecRow } from "../../apps/worker/src/lib/recordings.ts";
+import { callbackToken } from "../../apps/worker/src/lib/crypto.ts";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const root = path.join(here, "../..");
@@ -45,8 +47,27 @@ const BUCKET = {
 const env = {
   DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
   ADMIN_IDS: String(USER), TELEGRAM_BOT_TOKEN: "1:x", R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
-  BUCKET, RENDER_QUEUE: { send: async () => {} },
+  BUCKET, RENDER_QUEUE: { send: async (m: { rec?: string }) => { if (m.rec) void fakeRecording(m.rec); } },
+  INTERNAL_SECRET: "stand", PUBLIC_URL: "http://localhost", QURAN_OWN_REC: "all",
 };
+
+// «Своя запись» на стенде: контейнера нет, поэтому «слушает» и «режет» подделка: через пару секунд «находит»
+// Ат-Таубу 128–129 (или аяты, которые указали), потом пишет разметку и «готово». Файлы аятов не создаются.
+async function fakeRecording(id: string) {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const row = () => db.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(id) as unknown as RecRow;
+  const r0 = row();
+  const jobId = recJobId(r0);
+  const token = await callbackToken("stand", jobId);
+  const cb = (b: object) => handleRecCallback(env as never, jobId, token, b as never);
+  for (const p of [0.2, 0.5, 0.8]) { await wait(900); await cb({ status: "progress", progress: p }); }
+  const ranges = r0.status === "cutting" && r0.ranges ? JSON.parse(r0.ranges) : [{ surah: 9, from: 128, to: 129 }];
+  const plan = (await (await cb({ status: "found", passages: ranges, duration: 40 })).json()) as { ayahs?: unknown[] };
+  if (!plan.ayahs) return;
+  for (const p of [0.3, 0.7]) { await wait(900); await cb({ status: "progress", progress: p }); }
+  stored.set(`quran-own/${r0.reciter_id}/timing/rec.json`, JSON.stringify({ ayahs: plan.ayahs.map((_, i) => ({ start: i * 10, end: i * 10 + 9, from: i * 10, to: i * 10 + 9.5, conf: -0.5 })) }));
+  await cb({ status: "done", ayahs: plan.ayahs.length, lowConf: [] });
+}
 
 // Фото видов: как ответ стоков, только свои файлы.
 const photos = photosDir ? fs.readdirSync(photosDir).filter((n) => /\.(jpe?g|png|webp|svg)$/i.test(n) && !n.startsWith("_")).sort() : [];
@@ -82,11 +103,25 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://stand");
   const u = decodeURIComponent(url.pathname);
   try {
+    if (u.startsWith("/stand-upload/")) {
+      // Загрузка записи вместо хранилища R2: файл кладётся туда, где его ищет сервер.
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      const r = db.prepare(`SELECT src_key FROM quran_recordings WHERE id = ?`).get(path.basename(u)) as { src_key: string } | undefined;
+      if (r) stored.set(r.src_key, Buffer.concat(chunks));
+      res.writeHead(200, { "access-control-allow-origin": "*" });
+      return res.end();
+    }
     if (u.startsWith("/api/")) {
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
       const r = await api.request(u.slice(4) + url.search, { method: req.method, headers: { "content-type": "application/json" }, body: chunks.length ? Buffer.concat(chunks) : undefined }, env);
-      return send(res, r.status, r.headers.get("content-type") ?? "application/json", Buffer.from(await r.arrayBuffer()));
+      let out = Buffer.from(await r.arrayBuffer());
+      if (u === "/api/quran/rec" && req.method === "POST" && r.ok) {
+        const j = JSON.parse(String(out));
+        out = Buffer.from(JSON.stringify({ ...j, uploadUrl: `/stand-upload/${j.id}` }));
+      }
+      return send(res, r.status, r.headers.get("content-type") ?? "application/json", out);
     }
     if (u === "/stand/fonts.css") return send(res, 200, "text/css", fontsCss);
     const file = u.startsWith("/stand/fonts/") ? path.join(fontsDir, path.basename(u))

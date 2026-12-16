@@ -119,11 +119,11 @@ export async function runRec(env: Env, row: RecRow, ranges: RecRange[] | null): 
 }
 
 /** The file is in storage: the search starts. */
-export async function uploadedRec(env: Env, row: RecRow): Promise<RecRow | { error: string }> {
+export async function uploadedRec(env: Env, row: RecRow): Promise<RecRow | { fail: string }> {
   if (row.status !== "uploading" && row.status !== "error" && row.status !== "empty") return row;
   const head = await env.BUCKET.head(row.src_key);
-  if (!head) return { error: "not_uploaded" };
-  await env.DB.prepare(`UPDATE quran_recordings SET attempts = 0, bytes = ? WHERE id = ?`).bind(head.size, row.id).run();
+  if (!head) return { fail: "not_uploaded" };
+  await env.DB.prepare(`UPDATE quran_recordings SET attempts = 0, bytes = ? WHERE id = ?`).bind(Number(head.size) || row.bytes, row.id).run();
   return runRec(env, { ...row, attempts: 0 }, row.status === "uploading" ? null : (cleanRecRanges(parse(row.ranges)) ?? null));
 }
 
