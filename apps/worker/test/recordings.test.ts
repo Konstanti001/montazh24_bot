@@ -138,3 +138,46 @@ test("recording: nothing found → empty; a stopped container goes again, three 
   cur = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
   assert.equal(cur.status, "error");
 });
+
+test("the file's title, reader and cover fill in once, and never over what the user typed", async () => {
+  const { raw, env } = setup();
+  const r = (await startRec(env, USER, { fileName: "a.mp3", bytes: 100 })) as { row: RecRow };
+  (env as any).BUCKET.put(r.row.src_key, "x".repeat(100));
+  await uploadedRec(env, r.row);
+  const row = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  const jobId = recJobId(row), token = await callbackToken("sec", jobId);
+  await handleRecCallback(env, jobId, token, { status: "tags", title: "الفاتحة وأواخر سورة التوبة", artist: "القارئ المجاهد فايح الحارثي", cover: true });
+  let x = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  assert.equal(x.title, "الفاتحة وأواخر سورة التوبة");
+  assert.equal(x.name_ar, "القارئ المجاهد فايح الحارثي");
+  assert.equal(x.name_ru, "");
+  assert.match(x.cover_key!, new RegExp(`^quran-own/${r.row.reciter_id}/cover-\\w+\\.jpg$`));
+  // «Кто читает» shows the Arabic name when there is no Russian one, with the cover.
+  const [rc] = await recRecitersFor(env, USER).then((l) => l.length ? l : [null]);
+  assert.equal(rc, null); // not ready yet
+  // A second «tags» (the recording went again) changes nothing.
+  raw.prepare(`UPDATE quran_recordings SET title = 'Моё', cover_key = '' WHERE id = ?`).run(r.row.id);
+  await handleRecCallback(env, jobId, token, { status: "tags", title: "другое", artist: "Latin Name", cover: true });
+  x = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  assert.equal(x.title, "Моё");
+  assert.equal(x.cover_key, "");
+  raw.prepare(`UPDATE quran_recordings SET status = 'ready', ranges = '[{"surah":9,"from":128,"to":129}]' WHERE id = ?`).run(r.row.id);
+  const list = await recRecitersFor(env, USER);
+  assert.equal(list[0]!.title, "القارئ المجاهد فايح الحارثي");
+  assert.equal(list[0]!.cover, null);
+});
+
+test("a Latin reader's name from the file goes to the Russian name field", async () => {
+  const { raw, env } = setup();
+  const r = (await startRec(env, USER, { fileName: "a.mp3", bytes: 100 })) as { row: RecRow };
+  (env as any).BUCKET.put(r.row.src_key, "x".repeat(100));
+  await uploadedRec(env, r.row);
+  const row = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  const jobId = recJobId(row);
+  await handleRecCallback(env, jobId, await callbackToken("sec", jobId), { status: "tags", title: "", artist: "Mishary Alafasy", cover: false });
+  const x = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  assert.equal(x.name_ru, "Mishary Alafasy");
+  assert.equal(x.name_ar, "");
+  assert.equal(x.cover_key, null);
+  assert.ok(x.tags);
+});

@@ -12,6 +12,26 @@ const ICON_FILE = svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 
 const ICON_MIC = svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>', "or-ic");
 const ICON_X = svg('<path d="M7 7l10 10M17 7L7 17"/>', "or-x");
 const CHEV = svg('<path d="M9 6l6 6-6 6"/>', "rc-chev");
+const ICON_NOTE = svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', "or-noteic");
+
+/** Обложка записи квадратиком; без неё — нота на сером. */
+export function coverThumb(url, cls = "or-thumb") {
+  const t = el("span", cls);
+  if (url) { const i = el("img"); i.src = url; i.alt = ""; t.append(i); }
+  else t.innerHTML = ICON_NOTE;
+  return t;
+}
+
+/** Картинка с телефона → квадрат 512 px JPEG (обложка весит десятки КБ, а не мегабайты). */
+async function squareJpeg(file) {
+  const img = await createImageBitmap(file);
+  const side = Math.min(img.width, img.height), out = Math.min(512, side);
+  const c = document.createElement("canvas");
+  c.width = c.height = out;
+  c.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, out, out);
+  img.close?.();
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Не получилось прочитать картинку"))), "image/jpeg", 0.85));
+}
 
 /** Сколько ждать между вопросами «как идёт» (мс). */
 const POLL_MS = 2000;
@@ -58,6 +78,11 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast }) {
   file.accept = "audio/*,video/*,.mp3,.m4a,.wav,.ogg,.opus,.aac,.flac";
   file.hidden = true;
   root.append(file);
+  const pic = el("input");
+  pic.type = "file";
+  pic.accept = "image/*";
+  pic.hidden = true;
+  root.append(pic);
 
   let rec = null; // запись, с которой работаем
   let timer = null;
@@ -96,7 +121,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast }) {
     const lg = section("Мои записи");
     for (const x of list) {
       const label = x.status === "ready" ? rangesLabel(x.ranges, surahs) : x.status === "empty" ? "аяты не найдены" : x.status === "error" ? "ошибка" : "в работе";
-      const b = row(lg, { text: x.name || "Своя запись", hint: label, onClick: () => { rec = x; show(); if (x.status === "finding" || x.status === "cutting") poll(); } });
+      const b = row(lg, { text: x.title || x.name || x.nameAr || "Своя запись", hint: label, onClick: () => { rec = x; show(); if (x.status === "finding" || x.status === "cutting") poll(); } });
       const del = el("span", "or-del");
       del.innerHTML = ICON_X;
       del.setAttribute("role", "button");
@@ -106,11 +131,69 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast }) {
         haptic();
         try { await api(`/quran/rec/${x.id}`, { method: "DELETE" }); b.remove(); } catch (err) { toast(err.message); }
       };
+      b.prepend(coverThumb(x.cover, "or-thumb or-thumb-s"));
       b.append(del);
     }
   }
 
   file.onchange = () => { const f = file.files?.[0]; file.value = ""; if (f) upload(f, f.name); };
+  pic.onchange = async () => {
+    const f = pic.files?.[0];
+    pic.value = "";
+    if (!f || !rec) return;
+    try {
+      const blob = await squareJpeg(f);
+      const r = await api(`/quran/rec/${rec.id}/cover`, { method: "PUT", body: blob, headers: { "Content-Type": "image/jpeg" } });
+      rec = { ...rec, cover: r.cover };
+      const t = scroll.querySelector(".or-media .or-thumbbtn");
+      if (t) t.replaceWith(mediaThumb());
+    } catch (e) { toast(e.message); }
+  };
+
+  /** Обложка в шапке записи: тап — выбрать другую, крестик — убрать. */
+  function mediaThumb() {
+    const b = el("button", "or-thumbbtn");
+    b.type = "button";
+    b.setAttribute("aria-label", rec?.cover ? "Сменить обложку" : "Добавить обложку");
+    b.append(coverThumb(rec?.cover));
+    b.onclick = () => { haptic(); pic.click(); };
+    if (rec?.cover) {
+      const x = el("span", "or-thumbx");
+      x.innerHTML = ICON_X;
+      x.setAttribute("role", "button");
+      x.setAttribute("aria-label", "Убрать обложку");
+      x.onclick = async (e) => {
+        e.stopPropagation();
+        haptic();
+        try { const r = await api(`/quran/rec/${rec.id}/cover`, { method: "DELETE" }); rec = { ...rec, cover: r.cover }; b.replaceWith(mediaThumb()); }
+        catch (err) { toast(err.message); }
+      };
+      b.append(x);
+    }
+    return b;
+  }
+
+  /** Шапка записи: обложка и название (из самого файла, можно поменять). */
+  function mediaHead(editable) {
+    const g = section("");
+    const r = el("div", "rc-row or-media");
+    if (editable) {
+      r.append(mediaThumb());
+      const t = el("input");
+      t.type = "text";
+      t.value = rec.title || "";
+      t.placeholder = "Название записи";
+      t.maxLength = 120;
+      t.dir = "auto";
+      r.append(t);
+      g.append(r);
+      return t;
+    }
+    r.append(coverThumb(rec.cover));
+    r.append(el("span", "rc-name", rec.title || rec.fileName || "Своя запись"));
+    g.append(r);
+    return null;
+  }
 
   async function toggleRecord() {
     if (recorder) { recorder.stop(); return; }
@@ -187,6 +270,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast }) {
     if (!rec) return showPick();
     scroll.innerHTML = "";
     if (rec.status === "finding" || rec.status === "cutting") {
+      if (rec.title || rec.cover) mediaHead(false);
       const g = section("");
       row(g, { text: stageText(rec) });
       progressBar(g)(rec.progress || 0.02);
@@ -208,7 +292,8 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast }) {
       row(g, { text: "Другая запись", chev: true, onClick: showPick });
       return;
     }
-    // Готово: что нашли, имя чтеца, повторы.
+    // Готово: обложка и название, что нашли, имя чтеца, повторы.
+    const title = mediaHead(true);
     const found = section("Нашли");
     row(found, { text: rangesLabel(rec.ranges, surahs), cls: "or-found" });
     row(found, { text: "Не те аяты?", cls: "or-link", chev: true, onClick: () => showRanges(rec.ranges) });
@@ -226,7 +311,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast }) {
     sw.append(cb);
     cb.onchange = async () => {
       haptic();
-      try { rec = await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ keepRepeats: !cb.checked, name: nameRu.value, nameAr: nameAr.value }) }); show(); poll(); }
+      try { rec = await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ keepRepeats: !cb.checked, name: nameRu.value, nameAr: nameAr.value, title: title.value }) }); show(); poll(); }
       catch (e) { toast(e.message); cb.checked = !cb.checked; }
     };
     opt.append(sw);
@@ -236,7 +321,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast }) {
       haptic();
       done.disabled = true;
       try {
-        const r = await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ name: nameRu.value, nameAr: nameAr.value }) });
+        const r = await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ name: nameRu.value, nameAr: nameAr.value, title: title.value }) });
         close();
         onReady(r);
       } catch (e) { toast(e.message); done.disabled = false; }
