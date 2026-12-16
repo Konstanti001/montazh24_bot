@@ -282,3 +282,14 @@ test("связанные аяты своего чтеца: один блок и 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("связанные аяты в одной строке: номер между ними того же вида, что и в конце (Mi 2026-12-16)", () => {
+  const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: false, font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", numMark: "ring" } });
+  const ass = buildAss([{ w: "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ۝٣ مَٰلِكِ يَوْمِ ٱلدِّينِ ۝٤", start: 0, end: 2 }], b);
+  const marks = [...ass.matchAll(/\{\\fnFirdaws Ayah Number Bold[^}]*\}(۝[٠-٩]+)\{\\r/g)].map((m) => m[1]);
+  assert.deepEqual(marks, ["۝٣", "۝٤"]);
+  // В мусхафном виде цифры обоих номеров в своём орнаменте.
+  const m = buildAss([{ w: "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ۝٣ مَٰلِكِ يَوْمِ ٱلدِّينِ ۝٤", start: 0, end: 2 }], parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: false, font: "Amiri Quran Regular", arabicFont: "Amiri Quran Regular", numMark: "mushaf" } }));
+  assert.equal([...m.matchAll(/\\fnKFGQPC Uthmanic Script HAFS[^}]*\}[٠-٩]+\{\\r/g)].length, 2);
+  assert.equal(m.includes("۝٣"), false, "знак «۝» не рисуется шрифтом строки");
+});

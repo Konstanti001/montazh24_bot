@@ -239,7 +239,10 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
   const arFont = !own.scripts.includes("ar") && /^Amiri/.test(arabicFont) ? "Noto Naskh Arabic Bold" : arabicFont;
   // Neighbouring words with the same markup share one run: «(رضي الله عنهم)» keeps its right-to-left order.
   const runs: { open: string; text: string; solo: boolean }[] = [];
-  words.forEach((w0, i) => {
+  // Ayahs the reciter joined are one line with a number inside it too («… ۝٣ …», Mi 2026-12-16): each piece up to a
+  // number is a word of its own here, so every number gets the sign's own look, not only the last one.
+  const pieces = words.flatMap((w, i) => w.split(/(?<=\u06DD[\u0660-\u0669]+)\s+/).filter(Boolean).map((p) => [p, i] as const));
+  pieces.forEach(([w0, i]) => {
     // The ayah's number «۝٤»: only Noto Naskh draws the round mark with the digits inside (Amiri puts them beside it).
     const num = AYAH_NUMBER_RE.exec(w0);
     const w1 = num ? w0.slice(0, num.index) : w0;
