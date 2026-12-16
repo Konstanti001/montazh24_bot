@@ -771,11 +771,34 @@ function pickAction(item) {
 const viewItem = (x) => ({ url: x.url, type: x.type, thumb: x.thumb || null });
 function renderFrames() { renderPicked(); renderPhotos(); renderStock(); paintPins(); summary(); }
 
+// Thin-line marks of the chosen frame (Mi 2026-12-16): what it is, a photo or a video, without words on a small tile.
+const ICO_PHOTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-5 4 4 2.5-2.5L20 17"/></svg>';
+const ICO_VIDEO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="fill" d="M8 5.5v13l10.5-6.5z"/></svg>';
+const ICO_X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+/** «▶ 0:12» for a video (its length once known), «🖼 Фото» for a photo: the bottom corner of a chosen frame. */
+function pickedMeta(p) {
+  const m = el("span", "meta");
+  const sec = p.type === "video" ? p.dur || S.durs.get(keyOf(p)) || 0 : 0;
+  m.innerHTML = p.type === "video" ? ICO_VIDEO : ICO_PHOTO;
+  m.append(el("span", "", p.type === "video" ? (sec ? fmtDur(sec) : "Видео") : "Фото"));
+  return m;
+}
+/** Take a chosen frame out of the reel (Mi 2026-12-16: «нужно сделать возможность удаления»). It stays in «Мои фото». */
+function unpick(i) {
+  haptic();
+  S.picked.splice(i, 1);
+  renderFrames();
+}
+
 function renderPicked() {
   const box = $("pickedList"); box.innerHTML = "";
   S.picked.forEach((p, i) => {
     const t = el("div", "thumb pick on");
-    t.append(thumbEl(p.thumb || p.url, p.thumb ? "image" : p.type), el("span", "num", String(i + 1)));
+    t.append(thumbEl(p.thumb || p.url, p.thumb ? "image" : p.type), el("span", "num", String(i + 1)), pickedMeta(p));
+    const x = el("button", "del"); x.type = "button"; x.innerHTML = ICO_X;
+    x.setAttribute("aria-label", `Убрать кадр ${i + 1} из ролика`);
+    x.onclick = (e) => { e.stopPropagation(); unpick(i); };
+    t.append(x);
     t.onclick = () => openViewer({
       list: () => S.picked.map((x) => ({ ...viewItem(x), k: keyOf(x), src: x })), index: i, key: (x) => x.k,
       actions: (x) => [pickAction(x.src)],

@@ -43,7 +43,22 @@
 .thumb .sv { position: absolute; left: 3px; bottom: 3px; width: 26px; height: 26px; margin: 0; padding: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 13px; line-height: 1; }
 .qpicked { background: rgba(0,0,0,.2); border-radius: 14px; padding: 10px; margin: 8px 0 4px; }
 .qpicked .qh button { width: auto; margin: 0; padding: 4px 10px; font-size: 13px; }
-.qstrip { grid-template-columns: repeat(6, 1fr); }
+/* Выбранные кадры (Mi 2026-12-16): плитка шире (≈66 px вместо ≈54: столбцов столько, сколько влезает по 64 px), крестик
+   «убрать» справа сверху, внизу значок фото или видео и длина видео. Крестик виден 24 px, а ловит палец на 44 px
+   (Apple HIG: 44 pt). Подпись 11 px с цифрами одной ширины: бейдж (HIG Caption 2 = 11 pt), тёмная подложка даёт контраст
+   белого на любом кадре (WCAG 1.4.11). */
+.qstrip { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+.qstrip .thumb .del { position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; margin: 0; padding: 0; border: 0;
+  border-radius: 50%; background: rgba(0,0,0,.55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  display: grid; place-items: center; box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: transform .1s; }
+.qstrip .thumb .del::before { content: ""; position: absolute; inset: -10px; }
+.qstrip .thumb .del:active { transform: scale(.9); }
+.qstrip .thumb .del svg { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; }
+.qstrip .thumb .meta { position: absolute; left: 3px; bottom: 3px; display: inline-flex; align-items: center; gap: 3px;
+  max-width: calc(100% - 6px); padding: 2px 6px 2px 4px; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff;
+  font-size: 11px; font-weight: 600; line-height: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.qstrip .thumb .meta svg { flex: none; width: 12px; height: 12px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.qstrip .thumb .meta svg .fill { fill: #fff; stroke: none; }
 #stockList, #photoList { margin-bottom: 4px; }
 
 /* «Послушать первый аят»: the player sits under the button with a gap, as wide as the button. */
