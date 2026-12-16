@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { callbackToken } from "../src/lib/crypto.ts";
-import { handleRecCallback, kickRecordings, recJobId, recRecitersFor, recReciter, startRec, uploadedRec, type RecRow } from "../src/lib/recordings.ts";
+import { handleRecCallback, kickRecordings, recJobId, recLogpKey, recRanges, recRecitersFor, recReciter, runRec, startRec, uploadedRec, type RecRow } from "../src/lib/recordings.ts";
 import { ownAyahJoins } from "../src/lib/own-reciters.ts";
 import { qcache } from "../src/lib/quran.ts";
-import { cleanRecRanges, globalAyah, isOwnReciter, isRecReciter, ownKeys, ownReciterSlug, recMissing, SURAH_AYAHS } from "@montazher/shared";
+import { cleanCutOpts, cleanRecRanges, globalAyah, isOwnReciter, isRecReciter, ownKeys, ownReciterSlug, recMissing, SURAH_AYAHS } from "@montazher/shared";
 
 /** D1 over SQLite with the real migrations, as in own-reciters.test.ts. */
 function makeD1() {
@@ -91,14 +91,18 @@ test("recording: upload, search, found → plan, done → a reciter of this user
   assert.equal(plan.ayahPut.length, 2);
   assert.ok(plan.ayahPut[0].includes(encodeURIComponent(qcache.audio(row.reciter_id, globalAyah(9, 128))).replace(/%2F/g, "/")) || plan.ayahPut[0].includes(`audio/${row.reciter_id}/${globalAyah(9, 128)}.mp3`));
   assert.equal(plan.keepRepeats, false);
+  // How the cuts sound: the defaults until the user changes them (Mi 2026-12-16).
+  assert.deepEqual(plan.cut, { smooth: 80, gapIn: 0, breath: 0 });
   // Done: the container wrote the alignment of the recording; the surah gets its timing file in the reciters' shape.
   objects.set(`quran-own/${row.reciter_id}/timing/rec.json`, JSON.stringify({ ayahs: [
     { start: 0.5, end: 20, from: 0.2, to: 20.4, conf: -0.3, joined: true },
     { start: 20.4, end: 38, from: 20.4, to: 39, conf: -3, joined: true },
   ] }));
-  await handleRecCallback(env, jobId, token, { status: "done", ayahs: 2, lowConf: [1] });
+  await handleRecCallback(env, jobId, token, { status: "done", ayahs: 2, lowConf: [1], joins: 1, repeats: 3 });
   const done = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(row.id) as unknown as RecRow;
   assert.equal(done.status, "ready");
+  assert.equal(done.joins, 1);
+  assert.equal(done.repeats, 3);
   assert.deepEqual(JSON.parse(done.low_conf!), ["9:129"]);
   const timing = JSON.parse(objects.get(ownKeys.timing(row.reciter_id, 9))!);
   assert.equal(timing.ayahs.length, SURAH_AYAHS[8]);
@@ -180,4 +184,36 @@ test("a Latin reader's name from the file goes to the Russian name field", async
   assert.equal(x.name_ar, "");
   assert.equal(x.cover_key, null);
   assert.ok(x.tags);
+});
+
+test("«Своя запись»: other cut settings cut again from the stored file, the model's letters are reused", async () => {
+  const { env, objects, sent, raw } = setup();
+  const r = (await startRec(env, USER, { fileName: "a.mp3", bytes: 100 })) as { row: RecRow };
+  objects.set(r.row.src_key, "x".repeat(100));
+  await uploadedRec(env, r.row);
+  let cur = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  let jobId = recJobId(cur);
+  await handleRecCallback(env, jobId, await callbackToken("sec", jobId), { status: "found", passages: [{ surah: 9, from: 128, to: 129 }] });
+  objects.set(`quran-own/${r.row.reciter_id}/timing/rec.json`, JSON.stringify({ ayahs: [{ start: 0, end: 9, from: 0, to: 9.5, conf: -0.3 }, { start: 10, end: 19, from: 10, to: 19.5, conf: -0.3 }] }));
+  await handleRecCallback(env, jobId, await callbackToken("sec", jobId), { status: "done", ayahs: 2, lowConf: [] });
+  // The user moves the sliders and turns repeats back on: one new run with the same ayahs, no new search.
+  raw.prepare(`UPDATE quran_recordings SET cut_opts = ?, keep_repeats = 1 WHERE id = ?`).run(JSON.stringify(cleanCutOpts({ smooth: 200, gapIn: 0.1, breath: 0.5 })), r.row.id);
+  cur = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  await runRec(env, cur, recRanges(cur));
+  cur = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  assert.equal(cur.status, "cutting");
+  jobId = recJobId(cur);
+  const plan = (await (await handleRecCallback(env, jobId, await callbackToken("sec", jobId), { status: "found", passages: recRanges(cur) })).json()) as any;
+  assert.deepEqual(plan.cut, { smooth: 200, gapIn: 0.1, breath: 0.5 });
+  assert.equal(plan.keepRepeats, true);
+  assert.equal(cur.found, JSON.stringify([{ surah: 9, from: 128, to: 129 }]), "what the search found stays");
+  assert.equal(sent.length, 2);
+  assert.equal(recLogpKey(r.row.reciter_id), `quran-own/${r.row.reciter_id}/logp.npy`);
+});
+
+test("cut settings are made safe: on their step, inside their range", () => {
+  assert.deepEqual(cleanCutOpts(null), { smooth: 80, gapIn: 0, breath: 0 });
+  assert.deepEqual(cleanCutOpts({ smooth: 999, gapIn: 0.12, breath: -3 }), { smooth: 300, gapIn: 0.1, breath: 0 });
+  assert.deepEqual(cleanCutOpts({ smooth: "x", gapIn: 0.27, breath: 0.74 }), { smooth: 80, gapIn: 0.25, breath: 0.7 });
+  assert.deepEqual(cleanCutOpts({ smooth: 0 }), { smooth: 0, gapIn: 0, breath: 0 });
 });

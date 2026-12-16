@@ -72,7 +72,7 @@ async function fakeRecording(id: string) {
   if (!plan.ayahs) return;
   for (const p of [0.3, 0.7]) { await wait(900); await cb({ status: "progress", progress: p }); }
   stored.set(`quran-own/${r0.reciter_id}/timing/rec.json`, JSON.stringify({ ayahs: plan.ayahs.map((_, i) => ({ start: i * 10, end: i * 10 + 9, from: i * 10, to: i * 10 + 9.5, conf: -0.5 })) }));
-  await cb({ status: "done", ayahs: plan.ayahs.length, lowConf: [] });
+  await cb({ status: "done", ayahs: plan.ayahs.length, lowConf: [], joins: 1, repeats: 2 });
 }
 
 // Фото видов: как ответ стоков, только свои файлы.

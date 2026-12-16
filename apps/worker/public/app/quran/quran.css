@@ -728,3 +728,22 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .q.qmore input:checked + .more-chev { transform: translateY(3px) rotate(225deg); }
 .q.qmore input:focus-visible + .more-chev { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
 @media (prefers-reduced-motion: reduce) { .q.qmore .more-chev { transition: none; } }
+
+/* «Своя запись» → «Склейки» (Mi 2026-12-16): повторы, сглаживание, тишина, вдох. Ползунки те же, что в «Вид кадра»:
+   дорожка 44 px под палец, бегунок 28 px. Подпись 17 px как строки шторки, число серым 15 px. */
+.or-cut { position: relative; padding: 6px 14px 2px; }
+.or-cut::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
+.or-cut .ls-sl { margin: 0; }
+.or-cut .ls-sl-h { font-size: 17px; padding-top: 8px; }
+.or-cut .ls-sl-h b { font-size: 15px; }
+.or-cut .ls-sl.off .ls-sl-t { display: none; }
+.or-cut .ls-sl.off { padding-bottom: 12px; }
+.or-cut .ls-sl.off .ls-sl-h span { color: var(--hint); }
+.or-cutacts { display: flex; align-items: center; gap: 8px; padding: 0 14px 12px; }
+.or-cutacts .hidden { display: none; }
+.or-apply { min-height: 44px; padding: 0 18px; border-radius: 12px; border: 0; background: linear-gradient(135deg, #E9CD8C, #C5A059 60%, #AE8B4A); color: var(--accent-text); font: 600 15px/1.3 -apple-system, system-ui, sans-serif; width: auto; margin: 0; }
+.or-apply:disabled { opacity: .5; }
+.or-cutacts .or-reset { margin: 0 0 0 auto; padding: 0 4px; width: auto; font-size: 15px; }
+.or-sheet .rc-grp + .rc-grp { margin-top: 16px; }
+.or-sheet .rc-row.or-listen .rc-name { color: var(--accent); }
+.or-sheet .rc-row.or-listen .or-ic { fill: var(--accent); stroke: none; }

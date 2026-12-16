@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { probe, run } from "./ffmpeg.ts";
-import { callback, cutAyahs, decodeF32, downloadTo, LOW_CONF, put, runAligner, throttle, type AlignResult } from "./align.ts";
+import { callback, cutAyahs, decodeF32, downloadTo, LOW_CONF, put, runAligner, throttle, type AlignResult, type CutStyle } from "./align.ts";
 
 /**
  * «Своя запись» (Mi 2026-12-16): запись одного аята или отрывка неизвестного чтеца (или самого пользователя). Сура и
@@ -19,6 +19,12 @@ export interface RecJob {
   ranges?: { surah: number; from: number; to: number }[];
   /** Where the cover picture of the file goes (only on the first run: later the user's choice stands). */
   coverPut?: string;
+  /**
+   * The letters the model heard in this recording, kept from an earlier run (Mi 2026-12-16: settings change without
+   * uploading again): with them the model does not run, a new cut takes seconds. `logpPut`: where to keep them.
+   */
+  logpUrl?: string;
+  logpPut?: string;
   callbackUrl: string;
   callbackToken: string;
 }
@@ -32,6 +38,8 @@ export interface RecPlan {
   wordsPut: string[];
   timingPut: string;
   keepRepeats?: boolean;
+  /** How the cuts sound (`RecCutOpts`: smooth in ms, gapIn and breath in seconds); none: as cut before. */
+  cut?: { smooth: number; gapIn: number; breath: number };
 }
 
 /** A recording longer than this is not a short passage: the search is for clips (a juz goes to «Свои чтецы»). */
@@ -44,7 +52,7 @@ export function validateRecJob(r: RecJob): RecJob {
   if (!r || typeof r.jobId !== "string" || !/^rec-[a-z0-9]{6,24}-\d{1,3}$/.test(r.jobId)) throw new Error("bad jobId");
   for (const k of ["sourceUrl", "quranUrl", "callbackUrl"] as const) if (!https(r[k])) throw new Error(`bad ${k}`);
   if (typeof r.callbackToken !== "string") throw new Error("bad callbackToken");
-  if (r.coverPut !== undefined && !https(r.coverPut)) throw new Error("bad coverPut");
+  for (const k of ["coverPut", "logpUrl", "logpPut"] as const) if (r[k] !== undefined && !https(r[k])) throw new Error(`bad ${k}`);
   if (r.ranges !== undefined) {
     const ok = Array.isArray(r.ranges) && r.ranges.length > 0 && r.ranges.length <= 12
       && r.ranges.every((x) => [x?.surah, x?.from, x?.to].every(Number.isInteger) && x.surah >= 1 && x.surah <= 114 && x.from >= 1 && x.to >= x.from);
@@ -62,7 +70,33 @@ export function validatePlan(p: unknown): RecPlan | null {
     || !r.starts.every((x) => Array.isArray(x) && Number.isInteger(x[0]) && x[0] >= 0 && x[0] < n && (x[1] === null || (Array.isArray(x[1]) && x[1].every((w) => typeof w === "string"))))) throw new Error("bad plan starts");
   for (const k of ["ayahPut", "wordsPut"] as const) if (!Array.isArray(r[k]) || r[k].length !== n || !r[k].every(https)) throw new Error(`bad plan ${k}`);
   if (!https(r.timingPut)) throw new Error("bad plan timingPut");
+  if (r.cut !== undefined) {
+    const c = r.cut;
+    const ok = c && [c.smooth, c.gapIn, c.breath].every((x) => typeof x === "number" && Number.isFinite(x))
+      && c.smooth >= 0 && c.smooth <= 300 && c.gapIn >= 0 && c.gapIn <= 0.5 && c.breath >= 0 && c.breath <= 1.5;
+    if (!ok) throw new Error("bad plan cut");
+  }
   return r;
+}
+
+/**
+ * Each ayah's cut (Mi 2026-12-16): fades at the file's ends except where the reciter joined it to the next ayah
+ * (the two files play on into each other), unless a breath is put there: then the first falls, the silence, the
+ * next rises. Where a repeat was cut out: the crossfade or the silence.
+ */
+export function recStyles(res: Pick<AlignResult, "ayahs">, cut: NonNullable<RecPlan["cut"]>): CutStyle[] {
+  const s = cut.smooth / 1000;
+  return res.ayahs.map((a, i) => {
+    const joinedNext = Boolean(a.joined) && i + 1 < res.ayahs.length;
+    const joinedPrev = i > 0 && Boolean(res.ayahs[i - 1]!.joined);
+    const breath = cut.breath;
+    return {
+      smooth: s, gap: cut.gapIn,
+      fadeIn: joinedPrev && !breath ? 0 : s,
+      fadeOut: joinedNext && !breath ? 0 : s,
+      tail: joinedNext ? breath : 0,
+    };
+  });
 }
 
 /** What the file says about itself (ID3 in MP3, the «©nam/©ART» atoms in M4A, Vorbis comments): title and reader. */
@@ -126,11 +160,14 @@ export async function processRecording(job: RecJob): Promise<void> {
     const raw = join(dir, "audio.f32");
     await decodeF32(src, raw);
     const logp = join(dir, "logp.npy");
+    // The letters heard before (a new cut with other settings): the model does not run again.
+    let haveLogp = false;
+    if (job.logpUrl) haveLogp = await downloadTo(job.logpUrl, logp, 400 * 1024 * 1024).then(() => true).catch((e) => { console.warn(job.jobId, "logp", e); return false; });
     let passages: unknown = job.ranges;
     let duration = p.duration;
     if (!job.ranges) {
       const spec = join(dir, "find.json");
-      await writeFile(spec, JSON.stringify({ mode: "find", audio: raw, quran: await quranFile(job.quranUrl), save_logp: logp }));
+      await writeFile(spec, JSON.stringify({ mode: "find", audio: raw, quran: await quranFile(job.quranUrl), ...(haveLogp ? { logp } : { save_logp: logp }) }));
       const tick = throttle((x) => void cb({ status: "progress", stage: "find", progress: Math.round(x * 1000) / 1000 }));
       const found = await runAligner<{ duration: number; passages: unknown[] }>(spec, tick);
       passages = found.passages;
@@ -140,15 +177,22 @@ export async function processRecording(job: RecJob): Promise<void> {
     const plan = validatePlan(await cb({ status: "found", passages, duration }));
     if (!plan) return;
     const spec = join(dir, "align.json");
-    await writeFile(spec, JSON.stringify({ audio: raw, basmala: null, ayahs: plan.ayahs, starts: plan.starts, logp, keepRepeats: Boolean(plan.keepRepeats) }));
+    // After the search the letters are on disk; named ayahs without them: the model runs now and they are kept.
+    const known = haveLogp || !job.ranges;
+    await writeFile(spec, JSON.stringify({ audio: raw, basmala: null, ayahs: plan.ayahs, starts: plan.starts, ...(known ? { logp } : { save_logp: logp }), keepRepeats: Boolean(plan.keepRepeats) }));
     const tick = throttle((x) => void cb({ status: "progress", stage: "cut", progress: Math.round(x * 0.9 * 1000) / 1000 }));
     const res = await runAligner<AlignResult>(spec, tick);
     if (res.ayahs.length !== plan.ayahs.length) throw new Error(`разметка дала ${res.ayahs.length} аятов из ${plan.ayahs.length}`);
+    if (!haveLogp && job.logpPut) await readFile(logp).then((b) => put(job.logpPut!, b, "application/octet-stream")).catch((e) => console.warn(job.jobId, "keep logp", e));
     const all = res.ayahs.map((_, i) => i);
-    await cutAyahs(src, dir, res, all, plan.ayahPut, plan.wordsPut, (x) => tick(0.9 + 0.1 * x));
+    const styles = plan.cut ? recStyles(res, plan.cut) : null;
+    await cutAyahs(src, dir, res, all, plan.ayahPut, plan.wordsPut, (x) => tick(0.9 + 0.1 * x), styles ? (i) => styles[i]! : undefined);
     await put(plan.timingPut, Buffer.from(JSON.stringify({ passages, ...res })), "application/json");
     const lowConf = all.flatMap((i) => (res.ayahs[i]!.conf < LOW_CONF ? [i] : []));
-    await cb({ status: "done", duration: res.duration, ayahs: all.length, lowConf });
+    // How many ayahs the reciter joined to the next (the page offers a breath there) and where repeats were cut out.
+    const joins = res.ayahs.filter((a, i) => a.joined && i + 1 < res.ayahs.length).length;
+    const repeats = res.ayahs.reduce((n, a) => n + Math.max(0, (a.segments?.length ?? 1) - 1), 0);
+    await cb({ status: "done", duration: res.duration, ayahs: all.length, lowConf, joins, repeats });
   } catch (e) {
     console.error(job.jobId, e);
     await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 500) });
