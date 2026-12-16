@@ -481,6 +481,10 @@ html.ls-open, html.ls-open body { overflow: hidden; }
 .pin.on .pk-pn { color: var(--text); }
 .pk-pv > * { position: absolute; }
 .pk-pv .pk-pbg, .pk-pv .pk-pdim { inset: 0; }
+/* Вид кадра на карточке (Mi 2026-12-16): цвет, виньетка и зерно её настройки; смешение только внутри карточки. */
+.pin .pk-pv { isolation: isolate; }
+.pk-pv .pk-pfx { position: absolute; inset: 0; pointer-events: none; }
+.pk-pv .pk-pgrain { opacity: .16; mix-blend-mode: overlay; background-size: 80px 80px; }
 .pk-pv .pk-pbar { left: 0; right: 0; background: #000; }
 .pk-pv .pk-pabs { left: 4%; right: 4%; text-align: center; white-space: nowrap; line-height: 1.2; }
 .pk-pv .pk-pblock { left: 7.4%; right: 7.4%; display: flex; flex-direction: column; align-items: center; gap: 2.2cqw; text-align: center; }

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
-  EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
+  EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
@@ -181,9 +181,10 @@ quran.put("/default-look", async (c) => {
 
 quran.get("/config", async (c) => {
   const user = c.get("user");
-  const [looks, project] = await Promise.all([firstVisitLook(c.env, user.id), pageProject(c.env, user.id, c.req.query("project") || undefined)]);
+  const [looks, project, mine] = await Promise.all([firstVisitLook(c.env, user.id), pageProject(c.env, user.id, c.req.query("project") || undefined), readPrefs(c.env, user.id)]);
   return c.json({
-    prefs: parseQuranPrefs(project.state.prefs),
+    // Вид кадра каждой карточки — последний выбор человека, в любом проекте (Mi 2026-12-16).
+    prefs: withUserPinFrames(parseQuranPrefs(project.state.prefs), mine),
     project: await projectOut(c.env, user.id, project),
     surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
     // `hl`: the reciter's words have times at Quran.Foundation («Подсветка слова» is offered for him).

@@ -360,7 +360,25 @@ test("вид кадра карточки запоминается за ней; �
   const { parseQuranPrefs } = await import("./index.ts");
   const f = { bgLook: "night", gradeAmt: 40, vignette: 20, grain: false, motion: "zoomin", transition: "fade" };
   assert.deepEqual(parseQuranPrefs({ pinFrames: { band: f } }).pinFrames, { band: f });
-  assert.equal(parseQuranPrefs({ pinFrames: { band: { ...f, gradeAmt: 400 } } }).pinFrames, undefined);
+  // Сломанная карточка отбрасывается одна, остальные свои настройки держат (Mi 2026-12-16).
+  assert.deepEqual(parseQuranPrefs({ pinFrames: { band: { ...f, gradeAmt: 400 }, air: f } }).pinFrames, { air: f });
+  assert.deepEqual(parseQuranPrefs({ pinFrames: { band: { ...f, gradeAmt: 400 } } }).pinFrames, {});
+});
+
+test("виды держат свои настройки у человека, а не в проекте (Mi 2026-12-16)", async () => {
+  const { withUserPinFrames } = await import("./quranprefs.ts");
+  const f = (bgLook: "night" | "bw" | "warm") => ({ bgLook, gradeAmt: 40, vignette: 20, grain: false, motion: "auto" as const, transition: "fade" as const });
+  const mine = { pinFrames: { air: f("night"), band: f("bw") } };
+  // Проект без своих: берёт всё у человека.
+  assert.deepEqual(withUserPinFrames({ pin: "air" }, mine).pinFrames, mine.pinFrames);
+  // Выбранная в проекте карточка остаётся как в проекте, остальные — как у человека.
+  const p = withUserPinFrames({ pin: "band", pinFrames: { band: f("warm"), glass: f("warm") } }, mine).pinFrames!;
+  assert.equal(p.band!.bgLook, "warm");
+  assert.equal(p.air!.bgLook, "night");
+  assert.equal(p.glass!.bgLook, "warm");
+  // «Свой стиль» хранится под ключом own.
+  assert.equal(withUserPinFrames({ pin: "", pinFrames: { own: f("bw") } }, { pinFrames: { own: f("night") } }).pinFrames!.own!.bgLook, "bw");
+  assert.equal(withUserPinFrames({}, {}).pinFrames, undefined);
 });
 
 test("стандарт для новых (Mi 2026-12-15): настройки админа без личного, перевод только текстом", async () => {

@@ -5,7 +5,8 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { openLookStudio } from "./lookstudio.js?v=20261215d";
+import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261215d";
+import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216t";
 import { openOwnRec } from "./ownrec.js?v=20261216t";
 import { patchKept, recall, remember, same } from "../quick.js";
@@ -1167,11 +1168,45 @@ function pinSample() {
     rec: { ar: rec?.ar || "مشاري العفاسي", ru: rec?.title || "Мишари Рашид аль-Афаси" },
   };
 }
-function pinFrame(p, smp) {
-  const pv = p.pv, page = p.page, d = pv.deco;
+/**
+ * Вид кадра карточки (Mi 2026-12-16: «если он там поставил ночь, это должно быть и на экранчиках предпросмотра»):
+ * у выбранной — то, что стоит на странице сейчас, у остальных — что на ней настроили раньше, иначе её вид по умолчанию.
+ */
+function pinFrameOf(p) {
+  if ((p?.id ?? "") === (S.pin || "")) return { bgLook: S.bgLook, gradeAmt: Number($("gradeAmt").value), vignette: Number($("vignette").value), grain: $("grain").checked };
+  const f = S.pinFrames?.[p.id];
+  if (f) return f;
+  const L = BG_LOOKS[p.page.bgLook] ? p.page.bgLook : "cinema", b = BG_LOOKS[L];
+  return { bgLook: L, gradeAmt: b.amt, vignette: b.vig, grain: b.grain };
+}
+/** Виньетка карточки той же формулой, что в окошке «Вид кадра» и в FFmpeg (vignetteMap), маленькой картинкой. */
+const vigCache = new Map();
+function vigUrl(v) {
+  if (!(v > 0)) return "";
+  if (!vigCache.has(v)) {
+    const c = document.createElement("canvas"); c.width = 54; c.height = 96;
+    const x = c.getContext("2d"), d = x.createImageData(54, 96);
+    d.data.set(vignetteMap(v, 54, 96)); x.putImageData(d, 0, 0);
+    vigCache.set(v, c.toDataURL());
+  }
+  return vigCache.get(v);
+}
+const GRAIN_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>')}`;
+/** Фон карточки с её видом кадра: цвет (как запасной цвет окошка, gradeCss), виньетка и зерно. */
+function pinBack(p) {
+  const f = pinFrameOf(p);
   const shot = S.picked.find((x) => x.thumb || x.type === "image") ?? lookBg(p.id);
-  const img = shot ? `url('${String(shot.thumb || shot.url).replace(/'/g, "%27")}') center/cover` : PIN_BG[page.bgLook] || PIN_BG.cinema;
-  const gray = page.bgLook === "bw" && shot ? "filter:grayscale(1);" : "";
+  const vig = vigUrl(f.vignette);
+  const edges = (vig ? `<i class="pk-pfx" style="background:url('${vig}') center/100% 100%"></i>` : "")
+    + (f.grain ? `<i class="pk-pfx pk-pgrain" style="background-image:url('${GRAIN_URL}')"></i>` : "");
+  if (!shot) return `<div class="pk-pbg" style="background:${PIN_BG[f.bgLook] || PIN_BG.cinema}"></div>${edges}`;
+  const g = gradeCss(BG_LOOKS[f.bgLook]?.grade ?? "cinema", f.gradeAmt / 100);
+  const tint = g.filter === "none" && g.screen === "rgb(0,0,0)" ? "" : `<i class="pk-pfx" style="background:${g.screen};mix-blend-mode:screen"></i><i class="pk-pfx" style="background:${g.multiply};mix-blend-mode:multiply"></i>`;
+  return `<div class="pk-pbg pk-pgr" style="${g.filter !== "none" ? `filter:${g.filter};` : ""}"><i class="pk-pfx" style="background:url('${String(shot.thumb || shot.url).replace(/'/g, "%27")}') center/cover"></i>${tint}</div>${edges}`;
+}
+/** Карточка вида; `bare` — без фона (в окошке «Вид кадра» фон рисует само окошко). */
+function pinFrame(p, smp, bare = false) {
+  const pv = p.pv, page = p.page, d = pv.deco;
   const label = page.label ? (S.ayahs ? smp.label[page.label] : PIN_LABEL[page.label]) : "";
   const lab = label ? `<div class="pk-pl" style="${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label).replace("◆", "<b class=\"pk-dia\">◆</b>")}</div>` : "";
   const glow = pv.ar.glow ? `text-shadow:0 0 ${cq(10)} ${pv.ar.glow},0 0 ${cq(28)} ${pv.ar.glow};` : `text-shadow:0 ${cq(3)} ${cq(8)} rgba(0,0,0,.5);`;
@@ -1190,7 +1225,7 @@ function pinFrame(p, smp) {
     d.line === "under" ? line(d.width) : "",
   ].join("");
   const plate = d.plate ? `background:${d.plateColor}${Math.round(d.plate * 2.55).toString(16).padStart(2, "0")};border:1px solid rgba(255,255,255,.35);border-radius:${cq(40)};padding:${cq(36)} ${cq(30)};left:5%;right:5%;` : "";
-  return `<div class="pk-pbg" style="background:${img};${gray}"></div><div class="pk-pdim" style="background:rgba(0,0,0,${page.dim / 100})"></div>`
+  return `${bare ? "" : pinBack(p)}<div class="pk-pdim" style="background:rgba(0,0,0,${page.dim / 100})"></div>`
     + (d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")
     + (pv.label.place === "top" && lab ? `<div class="pk-pabs" style="top:${pv.label.y * 100}%">${lab}</div>` : "")
     + `<div class="pk-pblock" style="${d.center ? "top:50%;transform:translateY(-50%)" : `bottom:${(1 - pv.ar.y) * 100}%`};${plate}">${block}</div>`
@@ -1316,7 +1351,7 @@ function editPin(id, card) {
   if (S.pin !== id) { pickPin(id, true); paintPins(); card = $("pins").querySelector(`.pin[data-id="${id}"]`); }
   const pv = card?.querySelector(".pk-pv");
   // The look's own lines over the frame; the frame's picture and colour come from the studio itself.
-  const smp = pinSample(), strip = (x) => pinFrame(x, smp).replace(/^<div class="pk-pbg"[^>]*><\/div>/, "");
+  const smp = pinSample(), strip = (x) => pinFrame(x, smp, true);
   // Соседние виды по бокам, свайп листает их прямо в настройке (Mi 2026-12-13, по образцам каруселей).
   // В настройке только эта карточка, без соседей и свайпов (Mi 2026-12-14): листают виды в ленте.
   openStudio({ from: pv, title: p.title, overlay: strip(p) });
@@ -1365,7 +1400,11 @@ function pickPin(id, fromUser) {
       $("labelOn").checked = !!p.page.label; S.labelFmt = p.page.label || "name";
       S.reciterOn = p.page.reciter; S.dim = p.page.dim;
       if ($("numOn").checked !== p.page.num) { $("numOn").checked = p.page.num; $("numOn").dispatchEvent(new Event("change")); }
-    } else { $("labelOn").checked = false; S.reciterOn = false; S.dim = 0; }
+    } else {
+      // «Свой стиль» тоже держит свой вид кадра (ключ own, Mi 2026-12-16).
+      if (S.pinFrames?.own) setFrame(S.pinFrames.own);
+      $("labelOn").checked = false; S.reciterOn = false; S.dim = 0;
+    }
     savePrefsSoon();
   }
   syncLookRow();
@@ -1441,8 +1480,8 @@ function openStudio(lift = null) {
     onSave: (v) => {
       setFrame(v);
       // Настройка остаётся за этой карточкой: при следующем выборе карточки вид кадра вернётся (Mi 2026-12-14).
-      if (S.pin) S.pinFrames = { ...S.pinFrames, [S.pin]: { bgLook: S.bgLook, gradeAmt: v.gradeAmt, vignette: v.vignette, grain: v.grain, motion: v.motion, transition: v.transition } };
-      summary(); S.touched = true; savePrefsSoon();
+      S.pinFrames = { ...S.pinFrames, [S.pin || "own"]: { bgLook: S.bgLook, gradeAmt: v.gradeAmt, vignette: v.vignette, grain: v.grain, motion: v.motion, transition: v.transition } };
+      summary(); S.touched = true; paintPins(); savePrefsSoon();
     },
   });
 }
