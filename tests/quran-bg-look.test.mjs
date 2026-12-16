@@ -35,7 +35,7 @@ test("«Вид кадра» открывается вторым нажатием
   const studio = readFileSync(new URL("lookstudio.js", dir), "utf8");
   assert.equal(js.includes('$("lookStudio")'), false);
   assert.equal(/вид кадра: \$\{/.test(js), false, "в сводке шага нет «вид кадра: …»");
-  assert.match(js, /import \{ openLookStudio \} from "\.\/lookstudio\.js\?v=/);
+  assert.match(js, /import \{ (?:gradeCss, )?openLookStudio \} from "\.\/lookstudio\.js\?v=/);
   for (const t of ["Цвет", "Края и зерно", "Камера", "Переход"]) assert.ok(studio.includes(`title: "${t}"`), t);
   // Окошко, не весь экран: тап мимо и «Назад» спрашивают «Сохранить изменения?», если выбор менялся.
   assert.match(studio, /"ls ls-lift ls-pop"/);
@@ -126,10 +126,27 @@ test("настройка карточки: без свайпов, кадр в к
   assert.match(studio, /requestAnimationFrame\(run\); setTimeout\(run, 80\);/);
   assert.match(studio, /mountSlider\(\$\("\.ls-amt"\), \{ max: GRADE_MAX, snap: 100, done, get: \(\) => v\.gradeAmt, set: \(x\) => \{ v\.gradeAmt = x; .*picSoon\(\); \} \}\)/);
   assert.match(css, /\.ls-pop \.ls-h button, \.ls-pop \.ls-steps button\.on \{ color: #F3EAD6; \}/, "надписи цвета бумаги, не золотые");
-  assert.match(js, /S\.pinFrames = \{ \.\.\.S\.pinFrames, \[S\.pin\]:/);
+  assert.match(js, /S\.pinFrames = \{ \.\.\.S\.pinFrames, \[S\.pin \|\| "own"\]:/);
   assert.match(js, /const f = S\.pinFrames\?\.\[p\.id\];\s*if \(f\) setFrame\(f\);/);
   assert.match(js, /if \(!S\.pin && !hasOwnLook\(\) && S\.cfg\.pins\?\.length\) pickPin\(S\.cfg\.pins\[0\]\.id, true\);/, "без своего стиля выбрана первая карточка");
   assert.match(js, /function flowPins\(\)/, "лента: карточки у краёв меньше и бледнее");
+});
+
+test("карточки ленты показывают вид кадра своей настройки: цвет, виньетку, зерно (Mi 2026-12-16)", () => {
+  const css = readFileSync(new URL("quran.css", dir), "utf8");
+  // Выбранная — то, что стоит на странице; другая — её сохранённая настройка, иначе её вид по умолчанию.
+  assert.match(js, /function pinFrameOf\(p\) \{\s*if \(\(p\?\.id \?\? ""\) === \(S\.pin \|\| ""\)\)/);
+  assert.match(js, /const f = S\.pinFrames\?\.\[p\.id\];\s*if \(f\) return f;/);
+  // Цвет тем же запасным способом, что окошко «Вид кадра», виньетка той же формулой, что FFmpeg.
+  assert.match(js, /const g = gradeCss\(BG_LOOKS\[f\.bgLook\]\?\.grade \?\? "cinema", f\.gradeAmt \/ 100\);/);
+  assert.match(js, /d\.data\.set\(vignetteMap\(v, 54, 96\)\)/);
+  assert.match(js, /return `\$\{bare \? "" : pinBack\(p\)\}<div class="pk-pdim"/);
+  // В окошке фон рисует само окошко, карточка даёт только текст; после «Сохранить» лента перерисовывается.
+  assert.match(js, /strip = \(x\) => pinFrame\(x, smp, true\)/);
+  assert.match(js, /summary\(\); S\.touched = true; paintPins\(\); savePrefsSoon\(\);/);
+  // «Свой стиль» держит свой вид кадра под ключом own.
+  assert.match(js, /if \(S\.pinFrames\?\.own\) setFrame\(S\.pinFrames\.own\);/);
+  assert.match(css, /\.pin \.pk-pv \{ isolation: isolate; \}/, "смешение цвета не выходит за карточку");
 });
 
 test("«Видео целиком по порядку»: если видео короче аудио, «Собрать ролик» показывает, сколько добавить (Mi 2026-12-14)", () => {

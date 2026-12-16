@@ -9,6 +9,25 @@ const keys = <T extends Record<string, unknown>>(o: T) => Object.keys(o) as [key
 const opt = <T extends z.ZodType>(s: T) => s.optional().catch(undefined);
 
 /**
+ * «Вид кадра» одной карточки вида (Mi 2026-12-14): у каждой карточки свой, возвращается при её выборе и виден
+ * на её превью в ленте (Mi 2026-12-16). Ключ — id вида, а `own` — карточка «Свой стиль».
+ */
+const PinFrameSchema = z.object({
+  bgLook: z.enum(["cinema", "clean", "warm", "night", "bw"]),
+  gradeAmt: z.number().int().min(0).max(200),
+  vignette: z.number().int().min(0).max(100),
+  grain: z.boolean(),
+  motion: z.enum(keys(PHOTO_MOTIONS)),
+  transition: z.enum(keys(SHOT_TRANSITIONS)),
+});
+export type PinFrame = z.infer<typeof PinFrameSchema>;
+/** Одна сломанная карточка не стирает настройки остальных: отбрасывается только она. */
+function keepGoodFrames(x: unknown) {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return x;
+  return Object.fromEntries(Object.entries(x).filter(([, v]) => PinFrameSchema.safeParse(v).success));
+}
+
+/**
  * «Коран → Reels»: what the user last chose on the page (ayahs, reciter, translation, tafsir, background, format, text),
  * kept on the server so the page opens the same way the next day. The title and the reel name are not kept.
  */
@@ -83,14 +102,7 @@ export const QuranPrefsSchema = z.object({
   /**
    * «Вид кадра» настроенный на карточке вида (Mi 2026-12-14): у каждой карточки свой, возвращается при её выборе.
    */
-  pinFrames: opt(z.record(z.string().max(20), z.object({
-    bgLook: z.enum(["cinema", "clean", "warm", "night", "bw"]),
-    gradeAmt: z.number().int().min(0).max(200),
-    vignette: z.number().int().min(0).max(100),
-    grain: z.boolean(),
-    motion: z.enum(keys(PHOTO_MOTIONS)),
-    transition: z.enum(keys(SHOT_TRANSITIONS)),
-  })).refine((o) => Object.keys(o).length <= 16)),
+  pinFrames: opt(z.preprocess(keepGoodFrames, z.record(z.string().max(20), PinFrameSchema).refine((o) => Object.keys(o).length <= 16))),
   /** The ayah number's sign: the mushaf's ornament, our ring or the «узор» (Scheherazade New's ornament). */
   numMark: opt(z.enum(["mushaf", "ring", "rosette"])),
 });
@@ -116,4 +128,15 @@ export function newcomerDefaults(own: QuranPrefs): QuranPrefs {
   // Only the chosen card's frame look goes along: the other cards keep their own.
   if (own.pin && pinFrames?.[own.pin]) out.pinFrames = { [own.pin]: pinFrames[own.pin]! };
   return parseQuranPrefs(out);
+}
+
+/**
+ * Настройки видов принадлежат человеку, а не проекту (Mi 2026-12-16: «все 7 видов держат свои настройки», и после
+ * закрытия приложения тоже). Страница проекта получает вид кадра каждой карточки из последнего выбора человека;
+ * только выбранная в проекте карточка остаётся такой, с какой проект собран.
+ */
+export function withUserPinFrames(project: QuranPrefs, mine: QuranPrefs): QuranPrefs {
+  const own = project.pin !== undefined && project.pinFrames ? project.pinFrames[project.pin || "own"] : undefined;
+  const all = { ...project.pinFrames, ...mine.pinFrames, ...(own ? { [project.pin || "own"]: own } : {}) };
+  return Object.keys(all).length ? { ...project, pinFrames: all } : project;
 }
