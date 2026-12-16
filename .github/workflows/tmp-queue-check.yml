@@ -13,5 +13,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: apps/worker
         run: |
-          npx wrangler d1 execute montazher --remote --command "SELECT reciter_id, surah, status, updated_at FROM own_reciter_surahs WHERE status IN ('aligning','waiting')"
-          npx wrangler d1 execute montazher --remote --command "SELECT id, status, created_at FROM jobs WHERE status IN ('queued','running','processing') ORDER BY created_at DESC LIMIT 10"
+          DB_ID=$(npx wrangler d1 list --json | jq -r '.[] | select(.name=="montazher") | (.uuid // .id)')
+          sed -i "s#REPLACE_WITH_D1_ID#${DB_ID}#" wrangler.jsonc
+          npx wrangler d1 execute montazher --remote --command "SELECT reciter_id, surah, status, updated_at FROM own_reciter_surahs WHERE status IN ('aligning','waiting','uploading')"
+          npx wrangler d1 execute montazher --remote --command "SELECT id, status, created_at FROM jobs WHERE status NOT IN ('done','error') ORDER BY created_at DESC LIMIT 10"
