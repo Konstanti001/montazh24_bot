@@ -728,3 +728,25 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .q.qmore input:checked + .more-chev { transform: translateY(3px) rotate(225deg); }
 .q.qmore input:focus-visible + .more-chev { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
 @media (prefers-reduced-motion: reduce) { .q.qmore .more-chev { transition: none; } }
+
+/* «Аяты по темам» (Mi 2026-12-16): значок книги в конце строки аятов, шторка тем. */
+.ay-line { display: flex; align-items: center; gap: 4px; }
+.ay-line .ayf { flex: 1; min-width: 0; }
+/* Поле касания 44×44 (Apple HIG), значок 22 px тонкой линией, как волна и наушники у чтеца. */
+.ay-themes { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 -8px 0 0; padding: 0; border: 0; border-radius: 10px; background: none; box-shadow: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ay-themes:active { background: rgba(255, 255, 255, .06); }
+.th-ic { width: 22px; height: 22px; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.th-sheet .th-search input { font-size: 17px; }
+.th-sheet .th-search input::-webkit-search-cancel-button { filter: invert(.6); }
+.th-sheet .rc-row .rc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.th-count { color: var(--hint); font-size: 15px; }
+.th-sheet .th-back .or-ic { width: 20px; height: 20px; margin-left: -4px; }
+.th-title { padding: 16px 4px 4px; }
+.th-name { font: 600 22px/1.25 -apple-system, system-ui, sans-serif; color: var(--text); }
+.th-range { margin-top: 4px; font-size: 15px; color: var(--hint); }
+.th-del { color: #FF6B5E; }
+.th-collect { width: 100%; color: var(--accent); }
+.th-collect:disabled { color: var(--hint); opacity: 1; }
+.th-recrow { cursor: default; }
+.th-recrow:active { background: none; }
+.th-recrow .rc-name { white-space: normal; }

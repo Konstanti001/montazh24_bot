@@ -3,6 +3,7 @@
 // находит суру и аяты и режет запись на аяты → «Нашли: Ат-Тауба 128–129», имя чтеца, «Вырезать повторы» → «Готово»
 // ставит эти аяты в шаг 1 и запись чтецом. Если сервер ошибся, аяты можно указать самому.
 import { pushBack } from "../backstack.js";
+import { recThemeBlock } from "./themes.js?v=20261216th";
 
 const tg = () => globalThis.Telegram?.WebApp;
 const haptic = () => tg()?.HapticFeedback?.selectionChanged?.();
@@ -57,7 +58,7 @@ let open = null;
  * Шторка «Своя запись». `api(path, opts)` — запросы страницы; `surahs` — список сур из /config;
  * `onReady(rec)` — запись готова и выбрана (шторка закрывается сама).
  */
-export function openOwnRec({ api, putFile, surahs, onReady, toast }) {
+export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = false }) {
   if (open) return;
   const root = el("div", "rc-sheet or-sheet");
   root.setAttribute("role", "dialog");
@@ -298,6 +299,9 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast }) {
     row(found, { text: rangesLabel(rec.ranges, surahs), cls: "or-found" });
     row(found, { text: "Не те аяты?", cls: "or-link", chev: true, onClick: () => showRanges(rec.ranges) });
     if (rec.lowConf?.length) note(`Проверьте на слух: ${rec.lowConf.slice(0, 8).join(", ")}`);
+    // «Аяты по темам» (Mi 2026-12-16): тема находится сама по найденным аятам; кнопка «В коллекцию» под «Готово».
+    const themeHost = el("div", "th-host");
+    scroll.append(themeHost);
     const who = section("Чтец");
     const nameRu = input(who, rec.name, "Как подписать чтеца");
     const nameAr = input(who, rec.nameAr, "Имя по-арабски, если нужно", "rtl");
@@ -327,6 +331,11 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast }) {
       } catch (e) { toast(e.message); done.disabled = false; }
     };
     scroll.append(done);
+    if (themes) {
+      const collectHost = el("div", "th-host");
+      scroll.append(collectHost);
+      recThemeBlock({ api, rec, surahs, toast, themeHost, collectHost });
+    }
   }
 
   function input(grp, value, placeholder, dir = "") {

@@ -35,9 +35,11 @@ export function rememberHeard(id, now = Date.now()) {
 /** Порядок в шторке: сначала чтецы со временем слов, внутри групп как в списке сервера. */
 export function reciterGroups(list) {
   // «Своя запись» (Mi 2026-12-16): записи пользователя отдельной группой сверху.
-  const recs = list.filter((r) => r.rec), rest = list.filter((r) => !r.rec);
+  // Запись из коллекции «Аяты по темам» — своей группой (она в списке, только пока выбрана).
+  const recs = list.filter((r) => r.rec && !r.col), cols = list.filter((r) => r.col), rest = list.filter((r) => !r.rec);
   return [
     { title: "Свои записи", items: recs },
+    { title: "Из коллекции", items: cols },
     { title: "С подсветкой слова", items: rest.filter((r) => r.hl) },
     { title: rest.some((r) => r.hl) ? "Остальные" : recs.length ? "Чтецы" : "", items: rest.filter((r) => !r.hl) },
   ].filter((g) => g.items.length);

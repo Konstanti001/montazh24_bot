@@ -58,6 +58,8 @@ export interface Env {
   PINTEREST_SANDBOX?: string;
   /** «Своя запись» в Коране: "all" открывает всем; иначе только админам (проба, Mi 2026-12-16). */
   QURAN_OWN_REC?: string;
+  /** «Аяты по темам»: "all" открывает раздел всем (им видны записи коллекции с галочкой «Показывать всем»); иначе админам. */
+  QURAN_THEMES?: string;
 }
 
 /** The queue carries render jobs and, since 2026-12-15, uploads to YouTube / Pinterest. */
