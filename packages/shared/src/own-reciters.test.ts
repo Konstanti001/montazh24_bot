@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isOwnReciter, isReciterId, ownAudioExt, ownReciterSlug, parseQuranPrefs, QuranPartSchema, surahFromFileName } from "./index.ts";
+import {
+  globalAyah, isJuzUnit, isOwnReciter, isReciterId, juzAyahs, juzFromFileName, juzSurahs, ownAudioExt, ownKeys, ownReciterSlug, parseQuranPrefs,
+  QuranPartSchema, surahFromFileName,
+} from "./index.ts";
 
 test("surah from a file name: numbers first, then the name", () => {
   const cases: [string, number | null][] = [
@@ -32,4 +35,32 @@ test("slug from a Russian name, with a tail when taken", () => {
   assert.ok(isOwnReciter(ownReciterSlug("Я", () => false)));
   assert.equal(ownAudioExt("a.MP3"), "mp3");
   assert.equal(ownAudioExt("a.exe"), null);
+});
+
+test("juz (Mi 2026-12-16): what each holds, file names, keys", () => {
+  assert.deepEqual(juzSurahs(18), [{ surah: 23, from: 1, to: 118 }, { surah: 24, from: 1, to: 64 }, { surah: 25, from: 1, to: 20 }]);
+  assert.deepEqual(juzSurahs(19)[0], { surah: 25, from: 21, to: 77 });
+  assert.deepEqual(juzSurahs(1), [{ surah: 1, from: 1, to: 7 }, { surah: 2, from: 1, to: 141 }]);
+  assert.equal(juzSurahs(30).length, 37);
+  assert.deepEqual(juzSurahs(0), []);
+  // The 30 juz cover the Quran once, in order (global numbers as alquran.cloud: juz 18 starts at 2674).
+  let n = 1, total = 0;
+  for (let j = 1; j <= 30; j++) {
+    const p = juzSurahs(j);
+    assert.equal(globalAyah(p[0]!.surah, p[0]!.from), n, `juz ${j}`);
+    n = globalAyah(p[p.length - 1]!.surah, p[p.length - 1]!.to) + 1;
+    total += juzAyahs(j);
+  }
+  assert.equal(total, 6236);
+  assert.equal(globalAyah(23, 1), 2674);
+  const names: [string, number | null][] = [
+    ["Juz 18.mp3", 18], ["juz_18.mp3", 18], ["Alafasy-Juz-018.mp3", 18], ["Джуз 18.mp3", 18], ["الجزء ١٨.mp3", 18], ["Para18.m4a", 18],
+    ["018.mp3", null], ["Juz Amma.mp3", null], ["Surah 18.mp3", null], ["Juz 31.mp3", null],
+  ];
+  for (const [name, want] of names) assert.equal(juzFromFileName(name), want, name);
+  assert.ok(isJuzUnit(218) && !isJuzUnit(200) && !isJuzUnit(231) && !isJuzUnit(18));
+  assert.equal(ownKeys.source("own.a", 218, "mp3"), "quran-own/own.a/juz/18.mp3");
+  assert.equal(ownKeys.source("own.a", 25, "mp3"), "quran-own/own.a/surah/025.mp3");
+  assert.equal(ownKeys.timing("own.a", 218), "quran-own/own.a/timing/juz-18.json");
+  assert.equal(ownKeys.timing("own.a", 25), "quran-own/own.a/timing/025.json");
 });

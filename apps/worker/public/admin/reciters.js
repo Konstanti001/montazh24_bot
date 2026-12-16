@@ -2,13 +2,17 @@
 // Выбрать сразу много файлов (хоть все 114 сур), страница сама узнаёт суру по имени файла, неузнанные и повторы
 // подсвечены, суру можно поправить списком. Файлы уходят частями по 16 МБ прямо в хранилище (до 1 ГБ на файл);
 // оборванную загрузку можно продолжить тем же файлом. Потом сервер по одной режет суры на аяты, статус виден здесь.
+// Файл джуза (Mi 2026-12-16, «Juz 18.mp3»): сервер размечает весь джуз и берёт из него суры, которых у чтеца нет
+// отдельными файлами. Сура на стыке двух джузов (25 = джуз 18 + 19) готова, когда загружены оба.
 // Общие помощники (api, el, $, alertMsg, confirmMsg) приходят из admin.js.
 (function () {
   const R = { id: null, data: null, picked: [], uploading: false, timer: null };
   const MB = 1048576;
   const fmtMb = (b) => (b >= 1024 * MB ? `${(b / 1024 / MB).toFixed(1)} ГБ` : `${Math.max(0.1, b / MB).toFixed(b < 10 * MB ? 1 : 0)} МБ`);
   const fmtMin = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} ч ${Math.round((s % 3600) / 60)} мин` : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
-  const STATUS = { uploading: "Загружается", waiting: "В очереди", aligning: "Режется на аяты", ready: "Готово", error: "Ошибка" };
+  const STATUS = { uploading: "Загружается", waiting: "В очереди", aligning: "Режется на аяты", ready: "Готово", partial: "Не все аяты", error: "Ошибка" };
+  const isJuz = (n) => n > 200 && n <= 230;
+  const ayahWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "аят" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "аята" : "аятов");
 
   window.loadReciters = async function loadReciters() {
     clearTimeout(R.timer);
@@ -67,31 +71,36 @@
     const list = $("rcSurahs");
     list.replaceChildren();
     const rows = R.data.surahs;
-    const ready = rows.filter((s) => s.status === "ready");
+    const ready = rows.filter((s) => !s.juz && s.status === "ready");
     const sec = ready.reduce((a, s) => a + (s.duration || 0), 0);
     $("rcSum").textContent = rows.length ? `${ready.length} из 114 сур готово${sec ? ` · ${fmtMin(sec)} чтения` : ""}` : "Суры ещё не загружены";
+    let juzHead = false;
     for (const s of rows) {
+      if (s.juz && !juzHead) { juzHead = true; list.append(el("li", "rs muted", "Файлы джузов: из них взяты суры, которых нет отдельными файлами")); }
       const li = el("li", "rs");
       const head = el("div", "row");
       head.append(el("span", "name", `${s.surah}. ${s.name}`));
       const st = el("span", `st ${s.status}`, s.status === "aligning" ? `${STATUS.aligning} ${Math.round((s.progress || 0) * 100)} %` : STATUS[s.status] || s.status);
       head.append(st);
       li.append(head);
-      const note = [`${s.ayahs} аятов`, s.file ? `${s.file} · ${fmtMb(s.bytes)}` : "", s.duration ? fmtMin(s.duration) : ""].filter(Boolean).join(" · ");
+      const file = s.fromJuz ? `взята из: ${s.file}` : s.file ? `${s.file} · ${fmtMb(s.bytes)}` : "";
+      const note = [`${s.ayahs} ${ayahWord(s.ayahs)}`, file, s.duration ? fmtMin(s.duration) : ""].filter(Boolean).join(" · ");
       li.append(el("div", "muted", note));
+      if (s.status === "partial") li.append(el("div", "drop", `Есть ${s.have} из ${s.ayahs}. Остальные аяты в джузе ${(s.needJuz || []).join(", ")}: загрузите его файл`));
+      if (s.juz && s.status === "ready") li.append(el("div", "muted", s.error || (s.have ? `Взято ${s.have} ${ayahWord(s.have)} для сур, которых не было` : "")));
       if (s.status === "aligning" || s.status === "uploading") {
         const bar = el("div", "bar"); const i = el("i"); i.style.width = `${Math.round((s.progress || 0) * 100)}%`; bar.append(i); li.append(bar);
       }
       if (s.status === "error" && s.error) li.append(el("div", "drop", s.error));
       if (s.status === "ready" && s.lowConf?.length) li.append(el("div", "muted", `Послушать аяты: ${s.lowConf.slice(0, 20).join(", ")}${s.lowConf.length > 20 ? "…" : ""} (разметка не уверена)`));
       const acts = el("div", "acts");
-      if (s.status === "ready" || s.status === "error") {
+      if ((s.status === "ready" || s.status === "error") && !s.fromJuz) {
         const again = el("button", "link", "Нарезать заново");
         again.onclick = async () => { if (!(await confirmMsg(`Нарезать «${s.name}» заново? Сура встанет в конец очереди.`))) return; try { await api(`/reciters/${encodeURIComponent(R.id)}/surahs/${s.surah}/realign`, { method: "POST" }); openReciter(R.id); } catch (e) { alertMsg(e.message); } };
         acts.append(again);
       }
       if (s.status !== "uploading") {
-        const play = el("button", "link", "Файл суры");
+        const play = el("button", "link", s.juz || s.fromJuz ? "Файл джуза" : "Файл суры");
         play.onclick = async () => { try { const { url } = await api(`/reciters/${encodeURIComponent(R.id)}/surahs/${s.surah}/file`); openOutside(url); } catch (e) { alertMsg(e.message); } };
         acts.append(play);
       }
@@ -115,7 +124,19 @@
   function problems() {
     const seen = new Map();
     for (const p of R.picked) if (p.surah) seen.set(p.surah, (seen.get(p.surah) || 0) + 1);
-    return R.picked.map((p) => (!p.okType ? "Не звуковой файл" : !p.surah ? "Не узнал суру: выберите" : seen.get(p.surah) > 1 ? "Эта сура выбрана дважды" : ""));
+    return R.picked.map((p) => (!p.okType ? "Не звуковой файл" : !p.surah ? "Не узнал суру: выберите суру или джуз" : seen.get(p.surah) > 1 ? (isJuz(p.surah) ? "Этот джуз выбран дважды" : "Эта сура выбрана дважды") : ""));
+  }
+
+  /** What a juz file will give: its surahs the reciter has no file of their own for (as the server decides). */
+  function juzGives(unit) {
+    const j = (R.data.juz || []).find((x) => x.n === unit);
+    if (!j) return "";
+    const own = new Set((R.data.surahs || []).filter((s) => !s.juz && !s.fromJuz && s.status !== "error").map((s) => s.surah));
+    const picked = new Set(R.picked.filter((p) => p.surah && !isJuz(p.surah)).map((p) => p.surah));
+    const take = j.parts.filter((x) => !own.has(x.surah) && !picked.has(x.surah));
+    if (!take.length) return "Все суры этого джуза уже есть отдельными файлами: из него ничего не возьмём";
+    const names = new Map(R.data.names.map((n) => [n.n, n.name]));
+    return `Возьмём: ${take.map((x) => `${x.surah}. ${names.get(x.surah)}${x.from > 1 || x.to < x.all ? ` (аяты ${x.from}–${x.to})` : ""}`).join(", ")}`;
   }
 
   function paintPicked() {
@@ -133,8 +154,12 @@
       top.append(el("span", "fname", p.file.name), el("span", "muted", fmtMb(p.file.size)));
       li.append(top);
       const sel = el("select");
-      sel.append(new Option("Сура…", "0"));
-      for (const n of R.data.names) sel.append(new Option(`${n.n}. ${n.name}`, String(n.n)));
+      sel.append(new Option("Сура или джуз…", "0"));
+      const gs = el("optgroup"); gs.label = "Суры";
+      for (const n of R.data.names) gs.append(new Option(`${n.n}. ${n.name}`, String(n.n)));
+      const gj = el("optgroup"); gj.label = "Джузы";
+      for (const j of R.data.juz || []) gj.append(new Option(j.name, String(j.n)));
+      sel.append(gs, gj);
       sel.value = String(p.surah || 0);
       sel.disabled = R.uploading;
       sel.onchange = () => { p.surah = Number(sel.value); paintPicked(); };
@@ -142,7 +167,8 @@
       rm.disabled = R.uploading;
       rm.onclick = () => { R.picked.splice(i, 1); paintPicked(); };
       const line = el("div", "row"); line.append(sel, rm); li.append(line);
-      const note = p.state || probs[i] || (have.get(p.surah) && have.get(p.surah) !== "uploading" ? "Заменит уже загруженную суру" : "");
+      const was = have.get(p.surah) && have.get(p.surah) !== "uploading";
+      const note = p.state || probs[i] || (isJuz(p.surah) ? `${was ? "Заменит уже загруженный джуз. " : ""}${juzGives(p.surah)}` : was ? "Заменит уже загруженную суру" : "");
       if (note) li.append(el("div", probs[i] && !p.state ? "drop" : "muted", note));
       if (p.pct > 0 && p.pct < 1) { const bar = el("div", "bar"); const b = el("i"); b.style.width = `${Math.round(p.pct * 100)}%`; bar.append(b); li.append(bar); }
       box.append(li);
@@ -194,7 +220,7 @@
       await sendParts(p, start);
       try {
         await api(`${path}/${p.surah}/complete`, { method: "POST" });
-        p.pct = 1; p.state = "Загружено, сура в очереди на нарезку"; paintPicked();
+        p.pct = 1; p.state = isJuz(p.surah) ? "Загружено, джуз в очереди на нарезку" : "Загружено, сура в очереди на нарезку"; paintPicked();
         return;
       } catch (e) {
         if (e.status !== 409) throw e;

@@ -14,12 +14,19 @@ import { probe, runOk } from "./ffmpeg.ts";
  */
 export interface AlignJob {
   jobId: string;
+  /** The surah (1..114), or 200 + juz for a juz file. */
   surah: number;
   sourceUrl: string;
   basmala: string[] | null;
   ayahs: string[][];
-  ayahPut: string[];
-  wordsPut: string[];
+  /**
+   * A juz file (Mi 2026-12-16): where each surah in it begins, with its basmala ([ayah index, words | null]). The
+   * whole juz is aligned, but only the ayahs with links below are cut (the surahs the reciter has no file of).
+   */
+  starts?: [number, string[] | null][];
+  /** Where each ayah's MP3 and word times go; null: not wanted (aligned only, to follow the recitation). */
+  ayahPut: (string | null)[];
+  wordsPut: (string | null)[];
   timingPut: string;
   callbackUrl: string;
   callbackToken: string;
@@ -53,12 +60,18 @@ export const LOW_CONF = -2.5;
 
 export function validateAlignJob(r: AlignJob): AlignJob {
   if (!r || typeof r.jobId !== "string" || !/^align-[a-z0-9]{3,20}-\d{3}$/.test(r.jobId)) throw new Error("bad jobId");
-  if (!Number.isInteger(r.surah) || r.surah < 1 || r.surah > 114) throw new Error("bad surah");
+  if (!Number.isInteger(r.surah) || !((r.surah >= 1 && r.surah <= 114) || (r.surah > 200 && r.surah <= 230))) throw new Error("bad surah");
   for (const k of ["sourceUrl", "timingPut", "callbackUrl"] as const) if (typeof r[k] !== "string" || !r[k].startsWith("https://")) throw new Error(`bad ${k}`);
   if (!Array.isArray(r.ayahs) || !r.ayahs.length || !r.ayahs.every((a) => Array.isArray(a) && a.every((w) => typeof w === "string"))) throw new Error("bad ayahs");
   if (r.basmala !== null && !(Array.isArray(r.basmala) && r.basmala.every((w) => typeof w === "string"))) throw new Error("bad basmala");
   for (const k of ["ayahPut", "wordsPut"] as const) {
-    if (!Array.isArray(r[k]) || r[k].length !== r.ayahs.length || !r[k].every((u) => typeof u === "string" && u.startsWith("https://"))) throw new Error(`bad ${k}`);
+    if (!Array.isArray(r[k]) || r[k].length !== r.ayahs.length || !r[k].every((u) => u === null || (typeof u === "string" && u.startsWith("https://")))) throw new Error(`bad ${k}`);
+  }
+  if (!r.ayahPut.some(Boolean) || r.ayahPut.some((u, i) => !u !== !r.wordsPut[i])) throw new Error("bad ayahPut");
+  if (r.starts !== undefined) {
+    const ok = Array.isArray(r.starts) && r.starts.every((x) => Array.isArray(x) && Number.isInteger(x[0]) && x[0] >= 0 && x[0] < r.ayahs.length
+      && (x[1] === null || (Array.isArray(x[1]) && x[1].every((w) => typeof w === "string"))));
+    if (!ok) throw new Error("bad starts");
   }
   return r;
 }
@@ -100,7 +113,7 @@ export async function processAlign(job: AlignJob): Promise<void> {
     const raw = join(dir, "audio.f32");
     await runOk("ffmpeg", ["-v", "error", "-i", src, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", raw], "decode", 30 * 60_000);
     const spec = join(dir, "spec.json");
-    await writeFile(spec, JSON.stringify({ audio: raw, basmala: job.basmala, ayahs: job.ayahs }));
+    await writeFile(spec, JSON.stringify({ audio: raw, basmala: job.basmala, ayahs: job.ayahs, ...(job.starts ? { starts: job.starts } : {}) }));
     let last = 0;
     const res = await runAligner(spec, (x) => {
       // A short note at most every 20 s: the admin page shows how far it got, the Worker sees the container is alive.
@@ -109,10 +122,13 @@ export async function processAlign(job: AlignJob): Promise<void> {
       void cb({ status: "progress", progress: Math.round(x * 0.9 * 1000) / 1000 });
     });
     if (res.ayahs.length !== job.ayahs.length) throw new Error(`разметка дала ${res.ayahs.length} аятов из ${job.ayahs.length}`);
-    // Each ayah: cut from the original file (not the 16 kHz copy) into an MP3 like the other reciters have.
+    // Each ayah: cut from the original file (not the 16 kHz copy) into an MP3 like the other reciters have. Of a juz,
+    // only the ayahs asked for.
+    const want = res.ayahs.flatMap((_, i) => (job.ayahPut[i] ? [i] : []));
     let next = 0, done = 0;
     const worker = async () => {
-      for (let i = next++; i < res.ayahs.length; i = next++) {
+      for (let k = next++; k < want.length; k = next++) {
+        const i = want[k]!;
         const a = res.ayahs[i]!;
         const out = join(dir, `a${i + 1}.mp3`);
         await runOk("ffmpeg", cutArgs(src, keptParts(a), out), "cut ayah", 10 * 60_000);
@@ -120,13 +136,15 @@ export async function processAlign(job: AlignJob): Promise<void> {
         await put(job.wordsPut[i]!, Buffer.from(JSON.stringify(wordSegments(a))), "application/json");
         await rm(out, { force: true });
         done++;
-        if (Date.now() - last > 20_000) { last = Date.now(); void cb({ status: "progress", progress: 0.9 + 0.1 * (done / res.ayahs.length) }); }
+        if (Date.now() - last > 20_000) { last = Date.now(); void cb({ status: "progress", progress: 0.9 + 0.1 * (done / want.length) }); }
       }
     };
     await Promise.all(Array.from({ length: 4 }, worker));
-    await put(job.timingPut, Buffer.from(JSON.stringify({ surah: job.surah, ...res })), "application/json");
-    const lowConf = res.ayahs.flatMap((a, i) => (a.conf < LOW_CONF ? [i + 1] : []));
-    await cb({ status: "done", duration: res.duration, ayahs: res.ayahs.length, lowConf });
+    // `cut`: the ayahs (index in the file) that got their files, when not all did (a juz).
+    const cut = want.length < res.ayahs.length ? { cut: want } : {};
+    await put(job.timingPut, Buffer.from(JSON.stringify({ surah: job.surah, ...res, ...cut })), "application/json");
+    const lowConf = want.flatMap((i) => (res.ayahs[i]!.conf < LOW_CONF ? [i + 1] : []));
+    await cb({ status: "done", duration: res.duration, ayahs: want.length, lowConf });
   } catch (e) {
     console.error(job.jobId, e);
     await cb({ status: "error", error: String((e as Error).message ?? e).slice(0, 500) });
