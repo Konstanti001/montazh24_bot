@@ -1,0 +1,34 @@
+name: Own reciter queue (temporary)
+
+# Временная проверка (Mi разрешил чтение данных рабочего бота 2026-12-16): только ЧИТАЕТ очередь нарезки своих чтецов.
+on:
+  push:
+    branches: [claude/project-thread-0c1ppz]
+    paths: [".github/workflows/align-debug.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          H="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          DB=$(curl -s -H "$H" "$API/d1/database?name=montazher" | jq -r '.result[0].uuid')
+          q() { curl -s -X POST -H "$H" -H "Content-Type: application/json" "$API/d1/database/$DB/query" -d "$(jq -n --arg s "$1" '{sql:$s}')"; }
+          echo "== by status"
+          q "SELECT reciter_id, status, COUNT(*) AS n FROM own_reciter_surahs GROUP BY reciter_id, status" | jq -c '.result[0].results'
+          echo "== aligning"
+          q "SELECT reciter_id, surah, progress, attempts, updated_at, strftime('%s','now') * 1000 AS now FROM own_reciter_surahs WHERE status = 'aligning'" | jq -c '.result[0].results'
+          echo "== errors"
+          q "SELECT surah, error FROM own_reciter_surahs WHERE status = 'error'" | jq -c '.result[0].results'
+          echo "== waiting"
+          q "SELECT GROUP_CONCAT(surah) AS s FROM own_reciter_surahs WHERE status = 'waiting'" | jq -c '.result[0].results'
+          echo "== jobs running"
+          q "SELECT id, status FROM jobs WHERE status NOT IN ('done', 'error') AND updated_at > (strftime('%s','now') - 3600) * 1000" | jq -c '.result[0].results'
