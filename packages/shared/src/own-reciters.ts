@@ -15,8 +15,16 @@ export const OWN_AUDIO_EXT = ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac"]
 /** Where a reciter's files live in R2. The ayah files go to the shared base, like everyone else's. */
 export const ownKeys = {
   surah: (rid: string, surah: number, ext: string) => `quran-own/${rid}/surah/${String(surah).padStart(3, "0")}.${ext}`,
-  /** The alignment of a surah: ayah spans, cut points and word times (seconds in the surah file). */
-  timing: (rid: string, surah: number) => `quran-own/${rid}/timing/${String(surah).padStart(3, "0")}.json`,
+  /** A juz file (Mi 2026-12-16: a surah the reciter has only inside his juz files). */
+  juz: (rid: string, juz: number, ext: string) => `quran-own/${rid}/juz/${String(juz).padStart(2, "0")}.${ext}`,
+  /** The file of a source unit: a surah (1..114) or a juz (`juzUnit`). */
+  source: (rid: string, unit: number, ext: string) => (isJuzUnit(unit) ? ownKeys.juz(rid, unit - OWN_JUZ_BASE, ext) : ownKeys.surah(rid, unit, ext)),
+  /**
+   * The alignment of a surah: ayah spans, cut points and word times (seconds in the surah file). For a juz unit, the
+   * alignment of the juz file; a surah filled from juz files has its own one put together from theirs.
+   */
+  timing: (rid: string, unit: number) =>
+    isJuzUnit(unit) ? `quran-own/${rid}/timing/juz-${String(unit - OWN_JUZ_BASE).padStart(2, "0")}.json` : `quran-own/${rid}/timing/${String(unit).padStart(3, "0")}.json`,
   /** Word times of one ayah file, as Quran.Foundation gives them: [[word, startMs, endMs], ...]. */
   words: (rid: string, n: number) => `quran-own/${rid}/words/${n}.json`,
 };
@@ -95,6 +103,57 @@ export function surahFromFileName(fileName: string): number | null {
   }
   const k = latinKey(base.replace(/[_]+/g, " "));
   return idx.get(k) ?? null;
+}
+
+// ---------- juz files (Mi 2026-12-16) ----------
+
+/**
+ * Where each of the 30 juz starts: [surah, ayah] (Madani mushaf, checked against alquran.cloud /v1/juz). A reciter
+ * often has juz files, not surah files: a surah he lacks is cut out of the juz that hold it (surah 25 starts in juz 18
+ * and ends in juz 19, so it needs both).
+ */
+export const JUZ_STARTS: readonly (readonly [number, number])[] = [
+  [1, 1], [2, 142], [2, 253], [3, 93], [4, 24], [4, 148], [5, 82], [6, 111], [7, 88], [8, 41],
+  [9, 93], [11, 6], [12, 53], [15, 1], [17, 1], [18, 75], [21, 1], [23, 1], [25, 21], [27, 56],
+  [29, 46], [33, 31], [36, 28], [39, 32], [41, 47], [46, 1], [51, 31], [58, 1], [67, 1], [78, 1],
+];
+/**
+ * A juz file sits in the same list as the surah files (own_reciter_surahs), under the number 200 + juz: the upload,
+ * the line and the retries are the same for both. Numbers 1..114 stay surahs.
+ */
+export const OWN_JUZ_BASE = 200;
+export const isJuzUnit = (n: number) => Number.isInteger(n) && n > OWN_JUZ_BASE && n <= OWN_JUZ_BASE + 30;
+export const juzUnit = (juz: number) => OWN_JUZ_BASE + juz;
+
+/** The ayahs of a juz, surah by surah: [{ surah, from, to }] (ayah numbers in the surah). */
+export function juzSurahs(juz: number): { surah: number; from: number; to: number }[] {
+  if (!Number.isInteger(juz) || juz < 1 || juz > 30) return [];
+  const [s0, a0] = JUZ_STARTS[juz - 1]!;
+  const next = JUZ_STARTS[juz];
+  const out: { surah: number; from: number; to: number }[] = [];
+  for (let s = s0; s <= 114; s++) {
+    const from = s === s0 ? a0 : 1;
+    if (next && (s > next[0] || (s === next[0] && next[1] === 1))) break;
+    const to = next && s === next[0] ? next[1] - 1 : SURAH_AYAHS[s - 1]!;
+    out.push({ surah: s, from, to });
+    if (next && s === next[0]) break;
+  }
+  return out;
+}
+
+/** Ayahs in a juz. */
+export const juzAyahs = (juz: number) => juzSurahs(juz).reduce((n, p) => n + p.to - p.from + 1, 0);
+
+/**
+ * Which juz a file is, from its name: «Juz 18.mp3», «juz_18», «Juz' 18», «Para 18», «Part 18», «Джуз 18», «Пара 18»,
+ * «الجزء 18», «جزء ١٨». Null when the name does not say juz (then it may be a surah).
+ */
+export function juzFromFileName(fileName: string): number | null {
+  const base = fileName.replace(/^.*[\\/]/, "").replace(/\.[a-z0-9]{2,5}$/i, "").toLowerCase()
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660));
+  const m = base.match(/(?:^|[^a-zа-я])(?:juz|joz|para|part|джуз|пара|(?:ال)?جزء)[\s_'’ʼ.-]*0*(\d{1,2})(?!\d)/u);
+  const n = m ? Number(m[1]) : 0;
+  return n >= 1 && n <= 30 ? n : null;
 }
 
 /** How many ayahs a surah has (1..114), for checking a surah number. */

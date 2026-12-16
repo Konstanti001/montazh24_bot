@@ -17,6 +17,15 @@ test("an alignment job is checked before anything runs", () => {
   assert.throws(() => validateAlignJob({ ...ok, surah: 115 }));
   assert.throws(() => validateAlignJob({ ...ok, ayahPut: [] }));
   assert.throws(() => validateAlignJob({ ...ok, sourceUrl: "file:///etc/passwd" }));
+  // A juz file (Mi 2026-12-16): unit 218, only some ayahs cut, a surah start with its basmala.
+  const juz: AlignJob = { ...ok, jobId: "align-abc-218", surah: 218, ayahs: [["a"], ["b"], ["c"]], starts: [[2, ["بِسْمِ"]]],
+    ayahPut: [null, null, "https://r2/a3"], wordsPut: [null, null, "https://r2/w3"] };
+  assert.equal(validateAlignJob(juz).surah, 218);
+  assert.throws(() => validateAlignJob({ ...juz, surah: 231 }));
+  assert.throws(() => validateAlignJob({ ...juz, ayahPut: [null, null, null], wordsPut: [null, null, null] }), "nothing to cut");
+  assert.throws(() => validateAlignJob({ ...juz, wordsPut: [null, "https://r2/w2", "https://r2/w3"] }), "file and word times go together");
+  assert.throws(() => validateAlignJob({ ...juz, starts: [[3, null]] }), "start past the end");
+  assert.throws(() => validateAlignJob({ ...juz, ayahPut: [null, null, "http://evil/a3"] }));
 });
 
 test("a part read again is cut out: word times follow the glued file", () => {

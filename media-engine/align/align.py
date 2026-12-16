@@ -8,7 +8,9 @@
 с «хвостом» из первых слов следующего аята, чтобы конец аята не съезжал. Всё, чего нет в тексте (истиаза, такбир,
 «садака Ллаху», тишина), поглощает «звезда» в начале и в конце окна. Басмала перед аятом 1 необязательна.
 
-Вход: JSON-файл (аргумент 1) {audio: путь к float32 16 кГц моно, basmala: [слова] | null, ayahs: [[слова], ...]}.
+Вход: JSON-файл (аргумент 1) {audio: путь к float32 16 кГц моно, basmala: [слова] | null, ayahs: [[слова], ...],
+starts: [[номер аята, [слова басмалы] | null], ...]}. `starts` нужен файлу джуза (Mi 2026-12-16): в одном файле
+несколько сур, перед первым аятом каждой может звучать своя басмала. Без `starts` весь файл — одна сура.
 Выход (stdout): JSON {duration, basmala, ayahs: [{start, end, from, to, conf, words: [[s, e], ...]}]}.
 `start`/`end` — где звучит текст аята, `from`/`to` — где резать файл аята (по тишине между аятами), `segments` —
 куски от `from` до `to`, которые остаются, если чтец что-то перечитал (повтор вырезается). Секунды.
@@ -246,20 +248,26 @@ def with_soft_blank(logp, vocab, blank):
     return np.concatenate([logp, soft], axis=1), logp.shape[1]
 
 
-def align(logp, basmala, ayahs, vocab, blank, delim, gap_pen=GAP_PEN, lookahead=4, progress=None, repeats=True):
-    """Ayah by ayah through the whole recitation. Frames in, frame spans out."""
+def align(logp, basmala, ayahs, vocab, blank, delim, gap_pen=GAP_PEN, lookahead=4, progress=None, repeats=True, starts=None):
+    """
+    Ayah by ayah through the whole recitation. Frames in, frame spans out.
+    `starts`: [(ayah index, basmala words or None)] where a new surah begins (a juz file); without it, one surah with
+    `basmala` before ayah 0. Each ayah gets `boundary` (a surah starts here) and `bas` (its basmala's frames, if heard).
+    """
     logp, blank = with_soft_blank(logp, vocab, blank)
     T = logp.shape[0]
+    pres = {0: basmala or []} if starts is None else {int(i): (b or []) for i, b in starts}
     lens = [len(build([a], vocab, delim)[0]) for a in ayahs]
-    total = sum(lens) + (len(build([basmala], vocab, delim)[0]) if basmala else 0)
+    total = sum(lens) + sum(len(build([b], vocab, delim)[0]) for b in pres.values() if b)
     # Frames per token over the whole file: the window for each ayah is sized by it.
     fpt = max(1.0, T / max(1, total))
     cursor = 0
     out = []
     bas = None
     for i, words in enumerate(ayahs):
-        nxt = ayahs[i + 1][:lookahead] if i + 1 < len(ayahs) else []
-        pre = basmala if (i == 0 and basmala) else []
+        # No tail across a surah's end: the next surah's basmala (or istiaza) sounds before its first words.
+        nxt = ayahs[i + 1][:lookahead] if i + 1 < len(ayahs) and (i + 1) not in pres else []
+        pre = pres.get(i) or []
         want = (lens[i] + len(build([nxt], vocab, delim)[0]) + len(build([pre], vocab, delim)[0])) * fpt
         size = int(want * 2 + 15 / FRAME)
         back = 0.5
@@ -298,16 +306,20 @@ def align(logp, basmala, ayahs, vocab, blank, delim, gap_pen=GAP_PEN, lookahead=
             tail = "; ".join(f"{k + 1}:{o['start'] * FRAME:.1f}-{o['end'] * FRAME:.1f} c{o['conf']:.1f}" for k, o in list(enumerate(out))[-4:])
             raise RuntimeError(f"ayah {i + 1}: no sound found (window {t0 * FRAME:.1f}-{t1 * FRAME:.1f} of {T * FRAME:.1f} s, score {score:.0f}; before: {tail})")
         start, end = got[0][0], got[-1][1]
+        mine_bas = None
         if npre:
             ps = [s for s in spans[:npre] if s]
             if ps:
-                bas = [ps[0][0], ps[-1][1]]
+                mine_bas = [ps[0][0], ps[-1][1]]
+                if i == 0:
+                    bas = mine_bas
         conf = confidence(logp[t0:t1], states, toks, start - t0, end - t0)
         # Words not reached (no letters the model knows): they share their neighbour's time.
         filled = []
         for k, s in enumerate(mine):
             filled.append(s or (filled[-1] if filled else [start, start + 1]))
-        out.append({"start": start, "end": end, "conf": conf, "words": filled, "cuts": [d for d in dropped if d[1] > start]})
+        out.append({"start": start, "end": end, "conf": conf, "words": filled, "cuts": [d for d in dropped if d[1] > start],
+                    "boundary": i in pres, "bas": mine_bas})
         cursor = end
         if progress:
             progress((i + 1) / len(ayahs))
@@ -352,7 +364,17 @@ def cut_points(wave, ayahs, bas, duration):
             runs = silences(prev_end, s)
             ay["from"] = max(prev_end, runs[-1][1] - 0.2) if runs else max(prev_end, s - 0.15)
         nxt = ayahs[i + 1]["start"] * FRAME if i + 1 < len(ayahs) else None
-        if nxt is None:
+        if nxt is not None and ayahs[i + 1].get("boundary"):
+            # The next ayah starts another surah (a juz file): cut this one at the first pause after it, the next one
+            # after its basmala (and whatever else sounds before it, as for ayah 1 of a surah file). Never joined.
+            nb = ayahs[i + 1].get("bas")
+            stop = max(e, nb[0] * FRAME) if nb else nxt
+            runs = silences(e, stop)
+            ay["to"] = min(runs[0][0] + 0.4, runs[0][1]) if runs else quietest(max(e, stop - 0.5), stop)
+            lead2 = max(ay["to"], nb[1] * FRAME) if nb else ay["to"]
+            runs = silences(lead2, nxt)
+            ayahs[i + 1]["from"] = max(lead2, runs[-1][1] - 0.2) if runs else max(lead2, min(nxt, max(ay["to"], nxt - 0.15)))
+        elif nxt is None:
             runs = silences(e, min(duration, e + 30))
             ay["to"] = min(duration, runs[0][0] + 0.4) if runs else min(duration, e + 3)
         else:
@@ -446,7 +468,8 @@ def main():
     blank = int(model.config.pad_token_id)
     delim = vocab.get("|")
     ayahs, bas = align(logp, spec.get("basmala") or [], spec["ayahs"], vocab, blank, delim,
-                       gap_pen=float(os.environ.get("ALIGN_GAP_PEN", GAP_PEN)), progress=say("align", 0.85, 0.14))
+                       gap_pen=float(os.environ.get("ALIGN_GAP_PEN", GAP_PEN)), progress=say("align", 0.85, 0.14),
+                       starts=spec.get("starts"))
     cut_points(wave, ayahs, bas, duration)
     res = {
         "duration": duration,
