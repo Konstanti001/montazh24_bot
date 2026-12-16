@@ -462,7 +462,10 @@ quran.get("/recitation", async (c) => {
   const key = await recitationKey(c.env, reciter as QuranReciter, globalAyah(s, a));
   if (!key) return c.json({ error: "source_failed", detail: "Не получилось загрузить чтение." }, 502);
   await countAyahs(c.env, [`${s}:${a}`], "listened");
-  return c.json({ key: `${s}:${a}`, url: await presign(c.env, key, "GET", 3600) });
+  // Своему чтецу: связал ли он этот аят со следующим без остановки (прослушка играет их встык, как ролик).
+  const joined = isOwnReciter(reciter) && a < SURAH_AYAHS[s - 1]!
+    ? (await ownAyahJoins(c.env, reciter, [`${s}:${a}`, `${s}:${a + 1}`]).catch(() => undefined))?.[0] === true : false;
+  return c.json({ key: `${s}:${a}`, url: await presign(c.env, key, "GET", 3600), ...(joined ? { joined: true } : {}) });
 });
 
 /** «Начать с аузу»: the reciter's isti'adha to listen to, or `url: null` when he has none (the checkbox greys out). */

@@ -5,10 +5,11 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
+import { playSeamless } from "./seamless.js?v=20261217a";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216tune";
-import { openOwnRec } from "./ownrec.js?v=20261216tune";
+import { openOwnRec } from "./ownrec.js?v=20261217a";
 import { ICON_THEMES, openThemes } from "./themes.js?v=20261216th";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -375,11 +376,11 @@ function paintListen(state = "idle") {
   b.setAttribute("aria-label", playing ? "Пауза" : state === "paused" ? "Продолжить" : "Послушать выбранные аяты");
 }
 function listenToggle() {
-  const run = S.listening, p = $("player");
+  const run = S.listening;
   if (!run) return listen();
   haptic();
-  if (run.paused) { run.paused = false; p.play().catch(() => {}); paintListen("playing"); }
-  else { run.paused = true; p.pause(); paintListen("paused"); }
+  if (run.paused) { run.resume(); paintListen("playing"); }
+  else { run.pause(); paintListen("paused"); }
 }
 /** What ▶ plays: the isti'adha (its file) and the basmala (1:1) when checked, then the chosen ayahs. */
 function listenList() {
@@ -393,45 +394,35 @@ function listen() {
   haptic();
   const reciter = $("reciter").value;
   const list = listenList();
-  const p = $("player");
-  const run = { reciter, i: 0, paused: false };
+  const together = joinTogether();
+  // Все куски звучат как один файл, как дорожка ролика (Mi 2026-12-16): следующие скачиваются заранее и встают встык
+  // через Web Audio, тихие края обрезаны как при сборке, между аятами та же пауза, связанные аяты без шва.
+  // Не скачался аят (свой чтец без этой суры) — он пропускается, остальные играют.
+  const load = (i) => {
+    const x = list[i];
+    if (x.k === "istiadha") return istiadhaUrl(reciter).then((u) => u ? { url: u } : Promise.reject(new Error("нет аузу")));
+    return api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(x.k)}`).then((r) => {
+      const [s, a] = x.k.split(":").map(Number);
+      // Связка только с соседним аятом той же суры, и только там, где ролик тоже связывает.
+      return { url: r.url, joined: Boolean(r.joined) && together && list[i + 1]?.k === `${s}:${a + 1}` };
+    });
+  };
+  let failed = false;
+  const run = playSeamless(list.length, {
+    load,
+    el: $("player"),
+    onSkip: (e, i) => {
+      if (S.listening !== run || list[i].k === "istiadha" || failed) return;
+      failed = true;
+      toast(/[а-яё]/i.test(e?.message ?? "") ? e.message : "Не получилось загрузить чтение.");
+    },
+    onEnd: () => { if (S.listening === run) { S.listening = null; paintListen("idle"); } },
+  });
   S.listening = run;
   paintListen("playing");
-  const url = (x) => x.k === "istiadha"
-    ? istiadhaUrl(reciter).then((u) => u || Promise.reject(new Error("нет аузу")))
-    : api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(x.k)}`).then((r) => r.url);
-  // The next ayah is downloaded whole while this one plays, so it starts the moment this one ends: ayahs the reciter
-  // read on without a stop sound together, as in the reel (Mi 2026-12-16). If the download fails, its link plays.
-  const whole = (u) => fetch(u).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status))))).then((b) => URL.createObjectURL(b)).catch(() => u);
-  const drop = (u) => { if (u?.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(u), 1000); };
-  let ahead = null;
-  const step = async () => {
-    if (S.listening !== run) return;
-    if (run.i >= list.length) { drop(run.src); stopReciter(); return; }
-    try {
-      const u = await (ahead?.k === run.i ? ahead.u : url(list[run.i]));
-      if (S.listening !== run) { drop(u); return; }
-      drop(run.src);
-      run.src = u;
-      p.src = u;
-      if (!run.paused) p.play().catch(() => {});
-      // The next ayah is asked for and downloaded while this one plays.
-      if (run.i + 1 < list.length) { const k = run.i + 1; ahead = { k, u: url(list[k]).then(whole) }; ahead.u.catch(() => {}); }
-    } catch (e) {
-      if (S.listening !== run) return;
-      if (!run.failed && list[run.i].k !== "istiadha") toast(e.message || "Не получилось загрузить чтение.");
-      if (list[run.i].k !== "istiadha") run.failed = true;
-      next();
-    }
-  };
-  const next = () => { if (S.listening === run) { run.i++; step(); } };
-  p.onended = next;
-  // A file that does not play is skipped, so one broken ayah does not stop the rest.
-  p.onerror = () => { if (S.listening === run && p.getAttribute("src")) next(); };
-  step();
   markHeard(reciter);
 }
-function stopReciter() { S.listening = null; $("player").pause(); paintListen("idle"); }
+function stopReciter() { const run = S.listening; S.listening = null; run?.stop(); paintListen("idle"); }
 
 /**
  * «Начать с аузу» (Mi 2026-12-16): the reciter's own isti'adha. Not every reciter has one (own reciters and recordings

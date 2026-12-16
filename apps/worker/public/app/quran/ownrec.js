@@ -5,6 +5,7 @@
 import { pushBack } from "../backstack.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261216th";
+import { playSeamless } from "./seamless.js?v=20261217a";
 
 const tg = () => globalThis.Telegram?.WebApp;
 const haptic = () => tg()?.HapticFeedback?.selectionChanged?.();
@@ -411,12 +412,13 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     }
   }
 
-  // ---------- послушать нарезку: аяты записи подряд, следующий скачан заранее (связанные звучат без разрыва) ----------
+  // ---------- послушать нарезку: аяты записи подряд как один файл, как дорожка ролика (Mi 2026-12-16) ----------
+  // Следующие аяты скачиваются заранее и встают встык через Web Audio (seamless.js): связанные звучат без шва,
+  // между остальными та же пауза, что в ролике. Ни ролик, ни новый MP3 не собираются.
   let playing = null;
   function stopListen() {
     if (!playing) return;
-    playing.audio.pause();
-    playing.urls.forEach((u) => u.then((x) => x?.startsWith("blob:") && URL.revokeObjectURL(x)).catch(() => {}));
+    playing.player.stop();
     const r = playing.row;
     playing = null;
     paintListen(r, false);
@@ -431,27 +433,20 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     if (playing) { stopListen(); return; }
     const keys = (rec.ranges || []).flatMap((x) => Array.from({ length: x.to - x.from + 1 }, (_, k) => `${x.surah}:${x.from + k}`));
     if (!keys.length) return;
-    const audio = new Audio();
-    const fetchOne = (k) => api(`/quran/recitation?reciter=${encodeURIComponent(rec.reciter)}&key=${encodeURIComponent(k)}`)
-      .then((x) => fetch(x.url).then((res) => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status))))).then((b) => URL.createObjectURL(b)).catch(() => x.url));
-    const run = { audio, row: r, urls: [], i: 0 };
+    const load = (i) => api(`/quran/recitation?reciter=${encodeURIComponent(rec.reciter)}&key=${encodeURIComponent(keys[i])}`).then((x) => {
+      const [s, a] = keys[i].split(":").map(Number);
+      return { url: x.url, joined: Boolean(x.joined) && keys[i + 1] === `${s}:${a + 1}` };
+    });
+    let told = false;
+    const run = { row: r };
+    run.player = playSeamless(keys.length, {
+      load,
+      el: new Audio(),
+      onSkip: (e) => { if (playing === run && !told) { told = true; toast(/[а-яё]/i.test(e?.message ?? "") ? e.message : "Не получилось загрузить аят."); } },
+      onEnd: () => { if (playing === run) stopListen(); },
+    });
     playing = run;
     paintListen(r, true);
-    const at = (i) => (run.urls[i] ??= fetchOne(keys[i]));
-    const step = async () => {
-      if (playing !== run) return;
-      if (run.i >= keys.length) { stopListen(); return; }
-      try {
-        const u = await at(run.i);
-        if (playing !== run) return;
-        audio.src = u;
-        audio.play().catch(() => {});
-        if (run.i + 1 < keys.length) at(run.i + 1).catch(() => {});
-      } catch (e) { toast(e.message || "Не получилось загрузить аят."); stopListen(); }
-    };
-    audio.onended = () => { if (playing === run) { run.i++; step(); } };
-    audio.onerror = () => { if (playing === run && audio.getAttribute("src")) { run.i++; step(); } };
-    step();
   }
 
   function input(grp, value, placeholder, dir = "") {
