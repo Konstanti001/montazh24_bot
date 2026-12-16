@@ -44,7 +44,7 @@ test("перевод голосом по умолчанию выключен, в
 test("«Стиль текста» стоит в самом низу шага, у строк нет лишних пояснений", () => {
   const look = step.indexOf('id="look"');
   for (const id of ["subsOn", "trOn"]) assert.ok(step.indexOf(`id="${id}"`) < look, id);
-  assert.match(step, /<b>Аят на арабском<\/b><\/span>/);
+  assert.match(step, /class="q-show"[\s\S]*<span>Арабский<\/span>[\s\S]*<span>Перевод<\/span>/);
   assert.equal(step.includes("heardNote"), false, "без подписи про прослушанных чтецов");
   assert.ok(step.indexOf('id="ayahs"') < step.indexOf('id="splitWhen"'), "«Показывать аят» под текстом аятов");
 });
@@ -81,4 +81,16 @@ test("первый шаг: перевод голосом и строка «Та�
   assert.match(js, /const tfOn = \(\) => extras\(\) && \$\("tafsirOn"\)\.checked;/, "без доступа тафсира в ролике нет");
   assert.match(js, /tfUnback = pushBack\(closeTafsir\)/, "кнопка Telegram «Назад» закрывает страницу тафсира");
   for (const id of ["sumTafsir", "tafsirState"]) assert.equal(js.includes(`$("${id}")`) || js.includes(`"${id}"`), false, id);
+});
+
+test("«На экране»: галочки «Арабский» и «Перевод» в одну строку, а не тумблеры (Mi 2026-12-16)", () => {
+  const box = step.slice(step.indexOf('class="q-show"'), step.indexOf('id="showAyahs"'));
+  for (const id of ["subsOn", "trOn"]) {
+    assert.match(box, new RegExp(`<label class="tx-ck"><input id="${id}" type="checkbox" checked />`), id);
+  }
+  assert.equal(box.includes("switch"), false, "без тумблеров");
+  // Галочки без класса switch сами открывают и прячут настройки текста.
+  assert.match(js, /for \(const id of \["subsOn", "trOn"\]\) \$\(id\)\.addEventListener\("change", \(\) => \{ haptic\(\); syncOpts\(\); \}\)/);
+  // Сложенный шаг говорит, что на экране.
+  assert.match(js, /"Арабский и перевод" : "Только арабский"/);
 });
