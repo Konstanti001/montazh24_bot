@@ -34,6 +34,7 @@ STEP = 60
 BIN = 24  # diagonal tolerance of one window (letters inserted or lost)
 CAP = 400  # a seed found more often than this in the Quran says nothing about the place
 MATCH, NEAR, MISS, GAP = 2.0, 0.5, -1.0, -1.5
+EDGE_AYAH = 0.8  # share of a lone ayah over a surah's edge that must be heard
 BACK = 400  # how far back (letters) a reciter may go to read a part again inside a passage
 
 
@@ -426,17 +427,40 @@ def find(logp, vocab, blank, quran, corpus=None, min_hits=6, hints=None):
         if covered < 0.5 * sum(ln(k) for k in range(a_first, a_last + 1)):
             continue
         # A passage may run on from one surah into the next: one piece per surah.
+        spans = []
         k = a_first
         while k <= a_last:
             s = corpus.keys[k][0]
             e = k
             while e + 1 <= a_last and corpus.keys[e + 1][0] == s:
                 e += 1
+            spans.append((k, e))
+            k = e + 1
+        # Over a surah's edge one lone ayah must be heard almost whole (Mi 2026-12-17, prayer recordings): «آمين» after
+        # Al-Fatiha 7 sounds like «الم» (Al-Baqara 1), and the end of the surah before (86:17) leaks in front of Al-A'la 1.
+        if len(spans) > 1:
+            k, e = spans[-1]
+            if k == e and (c1 - corpus.first[k]) < EDGE_AYAH * ln(k):
+                spans.pop()
+            k, e = spans[0]
+            if len(spans) > 1 and k == e and (corpus.last[k] + 1 - c0) < EDGE_AYAH * ln(k):
+                spans.pop(0)
+        for k, e in spans:
+            s = corpus.keys[k][0]
             t0 = _time_at(g, max(c0, int(corpus.first[k])), frames, n)
             t1 = _time_at(g, min(c1, int(corpus.last[e]) + 1) - 1, frames, n) + A.FRAME
             out.append({"surah": s, "from": corpus.keys[k][1], "to": corpus.keys[e][1], "start": round(t0, 2), "end": round(t1, 2),
                         "score": round(hits / max(1, len(g)), 1)})
-            k = e + 1
+    # A short piece heard inside the time of a longer passage is that passage's edge read again from another place
+    # (the letters of «آمين» and of the next surah's start, aligned to Al-Baqara 1–2), not a passage of its own.
+    def size(p):
+        return p["to"] - p["from"]
+
+    def inside(p, q):
+        bigger = size(q) > size(p) or (size(p) == 0 and size(q) == 0)
+        return q is not p and bigger and q["start"] - 0.3 <= p["start"] and p["end"] <= q["end"] + 0.3
+
+    out = [p for p in out if not any(inside(p, q) for q in out)]
     # The basmala before a surah sounds like Al-Fatiha 1 on its own: not a passage of its own.
     res = []
     for i, p in enumerate(out):
