@@ -141,16 +141,22 @@ export async function startRec(env: Env, userId: number, b: { fileName?: unknown
   const now = Date.now();
   const row: RecRow = {
     id, user_id: userId, reciter_id: recReciterId(id), name_ru: cleanName(b.name), name_ar: cleanName(b.nameAr), src_key: recKey(userId, id, ext),
-    file_name: fileName, bytes, status: "uploading", progress: 0, attempts: 0, run: 0, found: null, ranges: null, keep_repeats: 0,
+    file_name: fileName, bytes, status: "uploading", progress: 0, attempts: 0, run: 0, found: null, ranges: null, keep_repeats: REC_KEEP_REPEATS,
     duration: null, low_conf: null, error: null, created_at: now, updated_at: now, title: "", tags: null, cover_key: null,
     cut_opts: null, joins: 0, repeats: 0, sha: null, fp: null, batch_id: null, review: 0, name_guess: "", folder: "", dup_of: null, reused_from: null,
   };
   await env.DB.prepare(
-    `INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, file_name, bytes, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?)`,
-  ).bind(row.id, userId, row.reciter_id, row.name_ru, row.name_ar, row.src_key, fileName, bytes, now, now).run();
+    `INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, file_name, bytes, status, created_at, updated_at, keep_repeats)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?, ?)`,
+  ).bind(row.id, userId, row.reciter_id, row.name_ru, row.name_ar, row.src_key, fileName, bytes, now, now, REC_KEEP_REPEATS).run();
   return { row, uploadUrl: await presign(env, row.src_key, "PUT", 3600) };
 }
+
+/**
+ * A new recording keeps what the reciter read again (Mi 2026-12-17: «сделай эти настройки по умолчанию» with
+ * «Вырезать повторы» off, «Сглаживание» 80 мс, no silence, pauses up to 2 s). The toggle in «Склейки» cuts them out.
+ */
+export const REC_KEEP_REPEATS = 1;
 
 export const cleanTitle = (x: unknown) => String(x ?? "").replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 export const cleanName = (x: unknown) => String(x ?? "").replace(/[\u0000-\u001f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
@@ -285,11 +291,11 @@ export async function createBatch(env: Env, userId: number, files: BatchFile[], 
     const donor = it.kind === "ready" ? donors.get(f.sha!)! : null;
     await env.DB.prepare(
       `INSERT INTO quran_recordings (id, user_id, reciter_id, src_key, file_name, bytes, status, ranges, found, duration, created_at, updated_at,
-         sha, fp, batch_id, review, name_guess, folder, reused_from)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         sha, fp, batch_id, review, name_guess, folder, reused_from, keep_repeats)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, userId, rid, donor ? donor.src_key : recKey(userId, id, ext), f.name, f.bytes, donor ? "queued" : "uploading",
       donor?.ranges ?? null, donor?.found ?? null, donor?.duration ?? null, at, at,
-      f.sha, donor?.fp ?? null, batchId, single ? 0 : 1, guess, f.folder, donor?.reciter_id ?? null).run();
+      f.sha, donor?.fp ?? null, batchId, single ? 0 : 1, guess, f.folder, donor?.reciter_id ?? null, REC_KEEP_REPEATS).run();
     if (donor) {
       if (single) {
         const row = (await env.DB.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).bind(id).first<RecRow>())!;

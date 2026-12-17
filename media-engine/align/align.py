@@ -335,6 +335,8 @@ def align(logp, basmala, ayahs, vocab, blank, delim, gap_pen=GAP_PEN, lookahead=
 PAUSE_HEAD = 0.5
 # What sounds between the silences of a pause and is still a breath, not a part read again (seconds).
 BREATH_SOUND = 0.8
+# The shortest ayah file a cut may give (seconds).
+MIN_FILE = 0.3
 
 
 def pause_cut(runs, keep):
@@ -346,6 +348,19 @@ def pause_cut(runs, keep):
     head = min(PAUSE_HEAD, runs[-1][1] - runs[-1][0], keep / 2)
     to = min(runs[0][1], a0 + max(0.4, keep - head))
     return to, max(b1 - head, to)
+
+
+def keep_repeats(ayahs):
+    """Mi 2026-12-16: the user may keep what the reciter read again; the words still take their last reading. The
+    ayah's file then starts at the first reading, but never before the ayah before it ends (a reading the aligner
+    found back there is that ayah's, Mi 2026-12-17: the cut failed with the repeats kept)."""
+    for i, a in enumerate(ayahs):
+        if a["cuts"]:
+            first = min(c[0] for c in a["cuts"])
+            if i and not a.get("boundary"):
+                first = max(first, ayahs[i - 1]["end"])
+            a["start"] = min(a["start"], first)
+        a["cuts"] = []
 
 
 def cut_points(wave, ayahs, bas, duration, keep_pause=0.0):
@@ -422,6 +437,12 @@ def cut_points(wave, ayahs, bas, duration, keep_pause=0.0):
                 c = quietest(max(e, nxt - 0.5), nxt)
                 ay["to"] = c
                 ayahs[i + 1]["from"] = c
+        # Never an empty or backwards file (Mi 2026-12-17: «cut ayah failed: -to value smaller than -ss»): when the
+        # aligner put this ayah over the one before (a refrain, a repeat kept), the cut of the ayah before can land
+        # past this one's end. The file then runs over the ayah's own sound, even if it shares some with its neighbour.
+        if ay["to"] - ay["from"] < MIN_FILE or ay["from"] >= e:
+            ay["from"] = max(0.0, min(ay["from"], s - 0.15))
+            ay["to"] = min(duration, max(ay["to"], e, ay["from"] + MIN_FILE))
         # Parts read again inside the ayah: cut out from just before the first word read again up to the pause
         # before he reads it again (each word keeps its last reading).
         seg = [[ay["from"], ay["to"]]]
@@ -522,12 +543,7 @@ def main():
                        gap_pen=float(os.environ.get("ALIGN_GAP_PEN", GAP_PEN)), progress=say("align", 0.85, 0.14),
                        starts=spec.get("starts"))
     if spec.get("keepRepeats"):
-        # Mi 2026-12-16: the user may keep what the reciter read again; the words still take their last reading.
-        # The ayah's file then starts at the first reading.
-        for a in ayahs:
-            if a["cuts"]:
-                a["start"] = min(a["start"], min(c[0] for c in a["cuts"]))
-            a["cuts"] = []
+        keep_repeats(ayahs)
     cut_points(wave, ayahs, bas, duration, keep_pause=float(spec.get("keepPause") or 0))
     res = {
         "duration": duration,

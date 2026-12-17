@@ -76,7 +76,10 @@ export const CUT_SLIDERS = [
   // Паузы чтеца между аятами (Mi 2026-12-17): до этой длины остаются целиком, длиннее подрезаются до неё.
   { k: "pause", title: "Паузы между аятами", min: 0.5, step: 0.25, n: 10, fmt: (v) => `до ${String(v).replace(".", ",")} с` },
 ];
+// Умолчания склеек (Mi 2026-12-17, скрин «сделай эти настройки по умолчанию»): повторы не вырезаем, сглаживание 80 мс,
+// тишины на месте повтора нет, паузы чтеца до 2 с. Сервер ставит то же новой записи (`REC_KEEP_REPEATS`).
 const CUT_DEFAULTS = { smooth: 80, gapIn: 0, breath: 0, pause: 2 };
+const CUT_REPEATS_DEFAULT = false;
 const sameCut = (a, b) => CUT_SLIDERS.every(({ k }) => Math.abs((a?.[k] ?? 0) - (b?.[k] ?? 0)) < 1e-6);
 
 /** Запись ещё в работе у сервера (ждёт очереди, слушается, режется). */
@@ -468,12 +471,13 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       // Нарезка до «Паузы между аятами» (Mi 2026-12-17): кнопка видна сразу, паузы станут как у чтеца.
       const changed = rec.oldCut || cb.checked === Boolean(rec.keepRepeats) || !sameCut(cut, { ...CUT_DEFAULTS, ...(rec.cut || {}) });
       apply.classList.toggle("hidden", !changed);
-      reset.classList.toggle("hidden", sameCut(cut, CUT_DEFAULTS));
+      reset.classList.toggle("hidden", sameCut(cut, CUT_DEFAULTS) && cb.checked === CUT_REPEATS_DEFAULT);
     };
     cb.onchange = () => { haptic(); dirty(); };
     reset.onclick = () => {
       haptic();
       Object.assign(cut, CUT_DEFAULTS);
+      cb.checked = CUT_REPEATS_DEFAULT;
       box.querySelectorAll(".or-sl").forEach((sl, i) => { const v = sl.querySelector(".or-slv"); if (!sl.classList.contains("off")) v.textContent = CUT_SLIDERS[i].fmt(cut[CUT_SLIDERS[i].k]); });
       mounts.forEach((m) => m());
       dirty();
