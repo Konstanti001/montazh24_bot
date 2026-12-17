@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { arabicWords, AYAH_AUDIO_BITRATES, ayahNumberMark, mergeJoinedAyahs, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, ISTIADHA_AR, ISTIADHA_RU, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { arabicWords, AYAH_AUDIO_BITRATES, ayahGapFor, ayahNumberMark, mergeJoinedAyahs, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, ISTIADHA_AR, ISTIADHA_RU, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -150,6 +150,7 @@ type Recited = { path: string; duration: number; pauses: number[]; times?: [numb
 /** Download the reciter's files and trim the near-silence they start and end with. */
 async function recitation(dir: string, q: QuranPart, cached: (string | null)[] = [], qf: AyahWords[] = [], joins: boolean[] = []): Promise<Recited[]> {
   const ayahs = q.ayahs;
+  const natural = ayahGapFor(q.reciter, q.read) === 0;
   let order: number[] = [...AYAH_AUDIO_BITRATES];
   // The first ayah finds the bitrate this reciter has, the rest go in parallel.
   const raw = ayahs.map((_, i) => join(dir, `ayah-${i}.mp3`));
@@ -180,7 +181,9 @@ async function recitation(dir: string, q: QuranPart, cached: (string | null)[] =
     // from its start, and cutting by them or by its silence swallowed the reciter's first and last words.
     // Where the reciter joined this ayah to the next one (or the one before to this), that end is not trimmed: the two
     // files were cut at the same moment and play on into each other.
-    const duration = await trimmedWav(src, wav, "ayah audio", times ? false : { start: !joins[i - 1], end: !joins[i] });
+    // «Своя запись» read alone keeps the reciter's own pauses (`ayahGapFor` 0): its files are cut inside them and play
+    // edge to edge, so nothing is trimmed (Mi 2026-12-17: a breath of 0.2 s became 0.7 s of dead silence).
+    const duration = await trimmedWav(src, wav, "ayah audio", times || natural ? false : { start: !joins[i - 1], end: !joins[i] });
     const shifted = times ? times.map(([s, e]) => [Math.min(duration * 1000, s), Math.min(duration * 1000, e)] as [number, number]) : null;
     out.push({ path: wav, duration, pauses: q.show !== "ayah" && !shifted ? await pausesIn(wav) : [], times: shifted });
   }
@@ -441,15 +444,17 @@ async function reciteUnits(dir: string, q: QuranPart, lead0: number, voiceTr: Vo
     const trs = read !== "ar" ? await voiceTr!(ayahs.map((a) => a.tr.trim()), ayahs.map((_, i) => i)) : [];
     if (read !== "ar" && trs.length !== ayahs.length) throw new Error("Перевод озвучен не полностью");
     const durs: number[] = [];
+    // «Своя запись» read alone: no silence of ours between the ayahs, the reciter's own pause is in the files.
+    const between = ayahGapFor(q.reciter, read);
     ayahs.forEach((_, i) => {
       const parts = read === "ar" ? [rec[i]!] : read === "tr" ? [trs[i]!] : [rec[i]!, trs[i]!];
       files.push(...parts.flatMap((p, k) => (k ? [mid, p.path] : [p.path])));
       durs.push(parts.reduce((x, p) => x + p.duration, 0) + (parts.length - 1) * AYAH_TR_GAP_SEC);
-      if (i < ayahs.length - 1) files.push(gap);
+      if (i < ayahs.length - 1 && between > 0) files.push(gap);
     });
     // The Arabic parts follow the reciter: only over the recitation (not the translation read after it), changing at its pauses.
     // With the translation read after each ayah, the ayah leaves the screen as the narrator starts: then only the translation's text.
-    timed = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, maxWords,
+    timed = quranTimeline(ayahs, durs, lead, between, maxWords,
       read === "tr" ? shown : { arDurs: rec.map((r) => r.duration), pauses: rec.map((r) => r.pauses), ...(read === "both" ? { trGap: AYAH_TR_GAP_SEC } : {}), ...shown, ...(wordTimes ? { wordTimes } : {}) });
   }
 

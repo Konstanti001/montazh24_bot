@@ -304,6 +304,15 @@ test("шкала времени редактора: те же части и вр
   const late = timelineAt(p, 14);
   assert.equal(late.main, p.words.at(-1)!.w);
   assert.ok(late.tr.length > 0);
+  // «Своя запись» read alone: the reciter's own pause is in the files, no 0.7 s of ours (Mi 2026-12-17).
+  const { ayahGapFor } = await import("./index.ts");
+  assert.equal(ayahGapFor("own.recab12cd34"), 0);
+  assert.equal(ayahGapFor("own.recab12cd34", "both"), AYAH_GAP_SEC);
+  assert.equal(ayahGapFor("own.husary"), AYAH_GAP_SEC);
+  assert.equal(ayahGapFor("alafasy"), AYAH_GAP_SEC);
+  const nat = previewTimeline(ayahs, [7, 8], { show: "lines", gap: 0 });
+  assert.equal(nat.duration, 0.25 + 7 + 8);
+  assert.equal(nat.spans[1]!.start, 0.25 + 7);
   // The translation read at the end: the ayahs leave, then only the translation's text, and the reel is longer.
   const end = previewTimeline(ayahs, [7, 8], { read: "both", trWhen: "end", trSec: () => 5 });
   assert.equal(end.words.at(-1)!.w, "");

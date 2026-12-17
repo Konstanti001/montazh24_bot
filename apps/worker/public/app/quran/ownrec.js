@@ -5,7 +5,7 @@
 import { pushBack } from "../backstack.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261216th";
-import { mountCutPlayer } from "./cutcompare.js?v=20261217e";
+import { mountCutPlayer } from "./cutcompare.js?v=20261217f";
 
 const tg = () => globalThis.Telegram?.WebApp;
 const haptic = () => tg()?.HapticFeedback?.selectionChanged?.();
@@ -65,8 +65,10 @@ export const CUT_SLIDERS = [
   { k: "smooth", title: "Сглаживание", step: 10, n: 30, fmt: (v) => (v ? `${v} мс` : "выкл") },
   { k: "gapIn", title: "Тишина на месте повтора", step: 0.05, n: 10, fmt: (v) => (v ? `${String(v).replace(".", ",")} с` : "нет") },
   { k: "breath", title: "Вдох между аятами", step: 0.1, n: 15, fmt: (v) => (v ? `${String(v).replace(".", ",")} с` : "нет") },
+  // Паузы чтеца между аятами (Mi 2026-12-17): до этой длины остаются целиком, длиннее подрезаются до неё.
+  { k: "pause", title: "Паузы между аятами", min: 0.5, step: 0.25, n: 10, fmt: (v) => `до ${String(v).replace(".", ",")} с` },
 ];
-const CUT_DEFAULTS = { smooth: 80, gapIn: 0, breath: 0 };
+const CUT_DEFAULTS = { smooth: 80, gapIn: 0, breath: 0, pause: 2 };
 const sameCut = (a, b) => CUT_SLIDERS.every(({ k }) => Math.abs((a?.[k] ?? 0) - (b?.[k] ?? 0)) < 1e-6);
 
 /** Сколько ждать между вопросами «как идёт» (мс). */
@@ -359,7 +361,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     const mounts = [];
     for (const d of CUT_SLIDERS) {
       const wrap = el("div");
-      wrap.innerHTML = sliderHtml(`or-sl or-sl-${d.k}`, d.title, "or-slv", d.n, d.k === "smooth" ? CUT_DEFAULTS.smooth / d.step : 0);
+      wrap.innerHTML = sliderHtml(`or-sl or-sl-${d.k}`, d.title, "or-slv", d.n, (CUT_DEFAULTS[d.k] - (d.min || 0)) / d.step);
       const sl = wrap.firstElementChild;
       box.append(sl);
       const val = sl.querySelector(".or-slv");
@@ -373,8 +375,8 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       paint();
       mounts.push(mountSlider(sl, {
         max: d.n,
-        get: () => Math.round(cut[d.k] / d.step),
-        set: (x) => { cut[d.k] = Math.round(x * d.step * 1000) / 1000; paint(); dirty(); },
+        get: () => Math.round((cut[d.k] - (d.min || 0)) / d.step),
+        set: (x) => { cut[d.k] = Math.round(((d.min || 0) + x * d.step) * 1000) / 1000; paint(); dirty(); },
       }));
     }
     requestAnimationFrame(() => mounts.forEach((m) => m()));
@@ -386,7 +388,8 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     acts.append(apply, reset);
     opt.append(acts);
     const dirty = () => {
-      const changed = cb.checked === Boolean(rec.keepRepeats) || !sameCut(cut, { ...CUT_DEFAULTS, ...(rec.cut || {}) });
+      // Нарезка до «Паузы между аятами» (Mi 2026-12-17): кнопка видна сразу, паузы станут как у чтеца.
+      const changed = rec.oldCut || cb.checked === Boolean(rec.keepRepeats) || !sameCut(cut, { ...CUT_DEFAULTS, ...(rec.cut || {}) });
       apply.classList.toggle("hidden", !changed);
       reset.classList.toggle("hidden", sameCut(cut, CUT_DEFAULTS));
     };

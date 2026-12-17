@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   GAP_SEC, TRIM_DB, KEEP_START, KEEP_END, MIN_KEEP_SEC, JOIN_FADE_SEC,
-  mp3Gapless, encoderTrim, edgeTrim, applyFades, nextStart,
+  mp3Gapless, encoderTrim, edgeTrim, applyFades, nextStart, isRecReciter,
 } from "../apps/worker/public/app/quran/seamless.js";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -82,13 +82,22 @@ test("мягкие края и расписание: пауза 0,7 с, связ
   assert.deepEqual(Array.from(c), [0, 0.25, 0.5, 0.75, 1, 1, 0.75, 0.5, 0.25, 0]);
   assert.equal(nextStart(10, false), 10 + GAP_SEC);
   assert.equal(nextStart(10, true), 10 - JOIN_FADE_SEC);
+  // Своя запись: пауза самого чтеца в файлах, своей тишины между аятами нет (Mi 2026-12-17).
+  assert.equal(nextStart(10, false, 0), 10);
+  assert.equal(nextStart(10, true, 0), 10 - JOIN_FADE_SEC);
+  // Узнаёт свою запись так же, как packages/shared REC_RECITER_RE; ▶ у чтеца тогда без обрезки и без паузы.
+  const re = read("packages/shared/src/own-reciters.ts").match(/export const REC_RECITER_RE = (\/.+\/);/)[1];
+  assert.ok(String(isRecReciter).includes(re), re);
+  assert.equal(isRecReciter("own.recab12cd34"), true);
+  assert.equal(isRecReciter("own.husary"), false);
+  assert.match(read("apps/worker/public/app/quran/quran.js"), /isRecReciter\(reciter\) \? \{ url: r\.url, joined, trim: false, gap: 0 \}/);
   assert.ok(JOIN_FADE_SEC <= 0.01, "нахлёст короче 10 мс: на слух шва нет, слова не съедаются");
 });
 
 test("«Послушать нарезку» своей записи тоже играет слитно (плеер со шкалой на тех же кусках)", () => {
   const cc = read("apps/worker/public/app/quran/cutcompare.js");
   assert.match(cc, /import \{[^}]*shapePiece[^}]*\} from "\.\/seamless\.js\?v=\w+";/);
-  assert.match(cc, /const s = shapePiece\(ctx, o\.audio, o\.g, \{ prevJoined, joined \}\);/);
+  assert.match(cc, /const s = shapePiece\(ctx, o\.audio, o\.g, \{ trim: false, prevJoined, joined \}\);/);
   assert.match(read("apps/worker/public/app/quran/ownrec.js"), /mountCutPlayer\(/);
 });
 

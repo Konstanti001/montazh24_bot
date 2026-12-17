@@ -1075,6 +1075,8 @@ export function previewTimeline(
     trSec?: (text: string) => number; pauses?: number[][]; wordTimes?: ([number, number][] | undefined)[];
     /** «Подсветка слова» and «Обучающий режим»: the ayah word by word or group by group, as the render does with these times. */
     hl?: boolean; learn?: boolean;
+    /** Silence between ayahs when only the reciter is heard (`ayahGapFor`: 0 for «Своя запись»), default 0.7 s. */
+    gap?: number;
   } = {},
 ): { duration: number; words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[] } {
   const lead = o.lead ?? 0.25;
@@ -1125,7 +1127,7 @@ export function previewTimeline(
     return { duration: end(t), ...t };
   }
   const durs = ayahs.map((a, i) => (read === "ar" ? rec[i]! : read === "tr" ? trSec(a.tr.trim()) : rec[i]! + AYAH_TR_GAP_SEC + trSec(a.tr.trim())));
-  const t = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, maxWords,
+  const t = quranTimeline(ayahs, durs, lead, read === "ar" ? o.gap ?? AYAH_GAP_SEC : AYAH_GAP_SEC, maxWords,
     read === "tr" ? shown : { arDurs: rec, pauses, ...(read === "both" ? { trGap: AYAH_TR_GAP_SEC } : {}), ...shown, ...timed });
   return { duration: end(t), ...t };
 }

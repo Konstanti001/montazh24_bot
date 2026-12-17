@@ -39,10 +39,18 @@ export interface RecPlan {
   timingPut: string;
   keepRepeats?: boolean;
   /** How the cuts sound (`RecCutOpts`: smooth in ms, gapIn and breath in seconds); none: as cut before. */
-  cut?: { smooth: number; gapIn: number; breath: number };
+  cut?: { smooth: number; gapIn: number; breath: number; pause?: number };
 }
 
 /** A recording longer than this is not a short passage: the search is for clips (a juz goes to «Свои чтецы»). */
+/**
+ * «Своя запись» (Mi 2026-12-17): by default the reciter's pause between ayahs stays whole up to this long (align.py
+ * `pause_cut`; «Склейки» → «Паузы между аятами» makes it shorter), a longer stop is shortened to it. Nothing of ours
+ * is put in its place (the reel adds no pause either, ayahGapFor). Without `cut` (old plans) the old cut stays.
+ */
+export const KEEP_PAUSE_SEC = 2;
+/** The fall and rise inside what is left of a shortened stop (never longer than 80 % of that silence). */
+export const PAUSE_FADE_SEC = 0.3;
 export const REC_MAX_SEC = 20 * 60;
 const REC_MAX_BYTES = 200 * 1024 * 1024;
 
@@ -73,7 +81,8 @@ export function validatePlan(p: unknown): RecPlan | null {
   if (r.cut !== undefined) {
     const c = r.cut;
     const ok = c && [c.smooth, c.gapIn, c.breath].every((x) => typeof x === "number" && Number.isFinite(x))
-      && c.smooth >= 0 && c.smooth <= 300 && c.gapIn >= 0 && c.gapIn <= 0.5 && c.breath >= 0 && c.breath <= 1.5;
+      && c.smooth >= 0 && c.smooth <= 300 && c.gapIn >= 0 && c.gapIn <= 0.5 && c.breath >= 0 && c.breath <= 1.5
+      && (c.pause === undefined || (typeof c.pause === "number" && c.pause >= 0.5 && c.pause <= 3));
     if (!ok) throw new Error("bad plan cut");
   }
   return r;
@@ -86,14 +95,21 @@ export function validatePlan(p: unknown): RecPlan | null {
  */
 export function recStyles(res: Pick<AlignResult, "ayahs">, cut: NonNullable<RecPlan["cut"]>): CutStyle[] {
   const s = cut.smooth / 1000;
+  const n = res.ayahs.length;
+  // The reciter's pause kept whole: the two files were cut at the same moment inside it and play on into each other,
+  // so neither end fades (Mi 2026-12-17: «нет смысла убирать вздох», a fade there is a dip in the room's sound).
+  const meets = (i: number) => i >= 0 && i + 1 < n && !res.ayahs[i]!.joined && Math.abs(res.ayahs[i + 1]!.from - res.ayahs[i]!.to) < 0.005;
+  // A long stop shortened: the end falls and the next file rises softly inside the silence that is left.
+  const soft = (room: number) => Math.max(s, Math.min(PAUSE_FADE_SEC, Math.max(0, room) * 0.8));
   return res.ayahs.map((a, i) => {
-    const joinedNext = Boolean(a.joined) && i + 1 < res.ayahs.length;
+    const joinedNext = Boolean(a.joined) && i + 1 < n;
     const joinedPrev = i > 0 && Boolean(res.ayahs[i - 1]!.joined);
     const breath = cut.breath;
+    const styled = cut.pause !== undefined;
     return {
       smooth: s, gap: cut.gapIn,
-      fadeIn: joinedPrev && !breath ? 0 : s,
-      fadeOut: joinedNext && !breath ? 0 : s,
+      fadeIn: joinedPrev ? (breath ? s : 0) : !styled || i === 0 ? s : meets(i - 1) ? 0 : soft(a.start - a.from),
+      fadeOut: joinedNext ? (breath ? s : 0) : !styled || i + 1 === n ? s : meets(i) ? 0 : soft(a.to - a.end),
       tail: joinedNext ? breath : 0,
     };
   });
@@ -179,7 +195,7 @@ export async function processRecording(job: RecJob): Promise<void> {
     const spec = join(dir, "align.json");
     // After the search the letters are on disk; named ayahs without them: the model runs now and they are kept.
     const known = haveLogp || !job.ranges;
-    await writeFile(spec, JSON.stringify({ audio: raw, basmala: null, ayahs: plan.ayahs, starts: plan.starts, ...(known ? { logp } : { save_logp: logp }), keepRepeats: Boolean(plan.keepRepeats) }));
+    await writeFile(spec, JSON.stringify({ audio: raw, basmala: null, ayahs: plan.ayahs, starts: plan.starts, ...(known ? { logp } : { save_logp: logp }), keepRepeats: Boolean(plan.keepRepeats), keepPause: plan.cut ? plan.cut.pause ?? KEEP_PAUSE_SEC : 0 }));
     const tick = throttle((x) => void cb({ status: "progress", stage: "cut", progress: Math.round(x * 0.9 * 1000) / 1000 }));
     const res = await runAligner<AlignResult>(spec, tick);
     if (res.ayahs.length !== plan.ayahs.length) throw new Error(`разметка дала ${res.ayahs.length} аятов из ${plan.ayahs.length}`);

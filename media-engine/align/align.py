@@ -326,8 +326,31 @@ def align(logp, basmala, ayahs, vocab, blank, delim, gap_pen=GAP_PEN, lookahead=
     return out, bas
 
 
-def cut_points(wave, ayahs, bas, duration):
-    """Where to cut each ayah's file: in the quietest stretch between two ayahs, with a little air at both ends."""
+# «Своя запись» (Mi 2026-12-17): the reciter's own pause between two ayahs stays whole up to `keepPause` seconds (a
+# breath, a measured reading; KEEP_PAUSE_SEC in recording.ts, «Паузы между аятами» in the page), the two files then
+# meet in its quietest moment; a longer stop (a cough, a turned page) is shortened to it, cut inside its silence.
+# Nothing of ours is put in its place.
+# Of a shortened stop, this much stays before the next ayah's voice (room for its file to rise softly), the rest after
+# the ayah before it.
+PAUSE_HEAD = 0.5
+# What sounds between the silences of a pause and is still a breath, not a part read again (seconds).
+BREATH_SOUND = 0.8
+
+
+def pause_cut(runs, keep):
+    """Where the two files of a pause meet: (to, from) of the ayahs before and after it. `runs`: its silences in order."""
+    a0, b1 = runs[0][0], runs[-1][1]
+    sound = (b1 - a0) - sum(y - x for x, y in runs)
+    if b1 - a0 <= keep and sound <= BREATH_SOUND:
+        return None  # whole: the caller cuts in its quietest moment
+    head = min(PAUSE_HEAD, runs[-1][1] - runs[-1][0], keep / 2)
+    to = min(runs[0][1], a0 + max(0.4, keep - head))
+    return to, max(b1 - head, to)
+
+
+def cut_points(wave, ayahs, bas, duration, keep_pause=0.0):
+    """Where to cut each ayah's file: in the quietest stretch between two ayahs, with a little air at both ends.
+    `keep_pause` > 0 («Своя запись»): the pause between two ayahs stays as the reciter made it (`pause_cut`)."""
     hop = SR // 100  # 10 ms
     n = len(wave) // hop
     if n == 0:
@@ -379,7 +402,15 @@ def cut_points(wave, ayahs, bas, duration):
             ay["to"] = min(duration, runs[0][0] + 0.4) if runs else min(duration, e + 3)
         else:
             runs = silences(e, nxt)
-            if runs:
+            pc = pause_cut(runs, keep_pause) if runs and keep_pause > 0 else None
+            if runs and keep_pause > 0 and pc is None:
+                # A natural pause (with the breath in it): whole, the files meet in its quietest moment.
+                c = quietest(runs[0][0], runs[-1][1])
+                ay["to"] = c
+                ayahs[i + 1]["from"] = c
+            elif pc:
+                ay["to"], ayahs[i + 1]["from"] = pc
+            elif runs:
                 # The pause right after this ayah and the one right before the next: whatever the reciter read
                 # between them (a part read again) belongs to neither file.
                 a, b = runs[0]
@@ -493,7 +524,7 @@ def main():
             if a["cuts"]:
                 a["start"] = min(a["start"], min(c[0] for c in a["cuts"]))
             a["cuts"] = []
-    cut_points(wave, ayahs, bas, duration)
+    cut_points(wave, ayahs, bas, duration, keep_pause=float(spec.get("keepPause") or 0))
     res = {
         "duration": duration,
         "basmala": [bas[0] * FRAME, bas[1] * FRAME] if bas else None,

@@ -22,7 +22,7 @@ import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from 
 import { addToCollection, colOut, colReciter, colReciterEntry, deleteColItem, listCollection, renameTheme, themeNames, themesEditor, themesEnabled, type ColRow } from "../lib/themes.ts";
 import { cleanName, cleanTitle as cleanRecTitle, getRec, REC_COVER_MAX, recCompare, recCoverKey, recLogpKey, recEnabled, recReciter, recRecitersFor, recView, runRec, startRec, uploadedRec, type RecRow } from "../lib/recordings.ts";
 import { cleanCutOpts, cleanRecRanges, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, themeOf } from "@montazher/shared";
-import { ayahFirstStyle, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
+import { ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -328,7 +328,9 @@ quran.put("/rec/:id", async (c) => {
   // The recording is cut again from the file in storage, nothing is uploaded again.
   if (b.cut !== undefined) {
     const cut = JSON.stringify(cleanCutOpts(b.cut));
-    if (cut !== JSON.stringify(cleanCutOpts(JSON.parse(row.cut_opts ?? "null")))) {
+    // A cut from before «Паузы между аятами» (no `pause` written down) is cut again even with the same settings.
+    const old = row.status === "ready" && (JSON.parse(row.cut_opts ?? "null") as { pause?: unknown } | null)?.pause === undefined;
+    if (old || cut !== JSON.stringify(cleanCutOpts(JSON.parse(row.cut_opts ?? "null")))) {
       await c.env.DB.prepare(`UPDATE quran_recordings SET cut_opts = ? WHERE id = ?`).bind(cut, row.id).run();
       row = { ...row, cut_opts: cut };
       recut ??= cleanRecRanges(JSON.parse(row.ranges ?? "null"));
@@ -584,7 +586,7 @@ quran.post("/timeline", async (c) => {
   const t = previewTimeline(ayahs, recDurs, {
     read, trWhen: b.trWhen === "end" || b.trWhen === "part" ? b.trWhen : "ayah", show,
     subs: ch.translation !== "none" && b.subtitles?.trOn !== false, trText: b.subtitles?.trText !== false, num: b.subtitles?.num === true,
-    trSec: narrate, wordTimes, hl, learn,
+    trSec: narrate, wordTimes, hl, learn, gap: ayahGapFor(reciter, read),
   });
   // The reciter's voice for the editor's play button: each ayah's file and where it starts on the timeline
   // (after each sentence the reading is cut into pieces: no voice there yet).

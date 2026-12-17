@@ -1,4 +1,4 @@
-import { SURAH_AYAHS, SURAH_NAMES } from "./quran.ts";
+import { AYAH_GAP_SEC, SURAH_AYAHS, SURAH_NAMES } from "./quran.ts";
 
 /**
  * «Свои чтецы» (Mi 2026-12-15): админ загружает файлы целых сур, сервер размечает каждую суру по тексту и режет на
@@ -185,6 +185,12 @@ export function ownReciterSlug(name: string, taken: (id: string) => boolean): st
 export const REC_RECITER_RE = /^own\.rec[a-z0-9]{8}$/;
 export const isRecReciter = (r: unknown): r is `own.${string}` => typeof r === "string" && REC_RECITER_RE.test(r);
 export const recReciterId = (id: string) => `own.rec${id}`;
+/**
+ * Silence between ayahs in the reel. «Своя запись» read alone keeps the reciter's own pause (Mi 2026-12-17: «в
+ * оригинале паузы нету, а в нарезке тишина»): its ayah files are cut in the middle of it (up to 0.4 s at the end of
+ * one, 0.2 s at the start of the next), so they play edge to edge, untrimmed. Everyone else: 0.7 s.
+ */
+export const ayahGapFor = (reciter: unknown, read: string | undefined = "ar"): number => (isRecReciter(reciter) && (read ?? "ar") === "ar" ? 0 : AYAH_GAP_SEC);
 /** Biggest recording file (a quarter of an hour in WAV is about 160 MB). */
 export const REC_MAX_BYTES = 200 * 1024 * 1024;
 /** Most ayahs one recording is cut into. */
@@ -232,12 +238,17 @@ export function recRangesLabel(rs: RecRange[]): string {
  * ayah's file); `gapIn`: seconds of silence where a repeat was cut out; `breath`: seconds of silence between two
  * ayahs the reciter read on without a stop (the reel itself pauses between the others).
  */
-export interface RecCutOpts { smooth: number; gapIn: number; breath: number }
-export const REC_CUT_DEFAULTS: RecCutOpts = { smooth: 80, gapIn: 0, breath: 0 };
+/**
+ * `pause` (Mi 2026-12-17): the reciter's pause between two ayahs stays whole up to this long, a longer stop is
+ * shortened to it (cut inside its silence, a soft fall and rise); nothing of ours is put in its place.
+ */
+export interface RecCutOpts { smooth: number; gapIn: number; breath: number; pause: number }
+export const REC_CUT_DEFAULTS: RecCutOpts = { smooth: 80, gapIn: 0, breath: 0, pause: 2 };
 export const REC_CUT_LIMITS = {
   smooth: { min: 0, max: 300, step: 10 },
   gapIn: { min: 0, max: 0.5, step: 0.05 },
   breath: { min: 0, max: 1.5, step: 0.1 },
+  pause: { min: 0.5, max: 3, step: 0.25 },
 } as const;
 
 /** The settings made safe: each a number on its step inside its range; anything else takes the default. */
@@ -247,8 +258,8 @@ export function cleanCutOpts(x: unknown): RecCutOpts {
     const { min, max, step } = REC_CUT_LIMITS[k];
     const v = Number(o[k]);
     if (o[k] === undefined || o[k] === null || !Number.isFinite(v)) return REC_CUT_DEFAULTS[k];
-    const snapped = Math.round(Math.min(max, Math.max(min, v)) / step) * step;
+    const snapped = min + Math.round((Math.min(max, Math.max(min, v)) - min) / step) * step;
     return Math.round(snapped * 1000) / 1000;
   };
-  return { smooth: one("smooth"), gapIn: one("gapIn"), breath: one("breath") };
+  return { smooth: one("smooth"), gapIn: one("gapIn"), breath: one("breath"), pause: one("pause") };
 }

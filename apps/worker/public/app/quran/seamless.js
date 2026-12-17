@@ -112,8 +112,13 @@ export function applyFades(chs, fin, fout) {
   }
 }
 
-/** Когда ставить следующий кусок: после паузы между аятами, а у связанных внахлёст на JOIN_FADE_SEC. */
-export const nextStart = (end, joined) => (joined ? end - JOIN_FADE_SEC : end + GAP_SEC);
+/**
+ * Когда ставить следующий кусок: после паузы между аятами, а у связанных внахлёст на JOIN_FADE_SEC. `gap` 0 у своей
+ * записи: её файлы разрезаны посреди родной паузы чтеца и встают встык без обрезки (Mi 2026-12-17, ayahGapFor).
+ */
+export const nextStart = (end, joined, gap = GAP_SEC) => (joined ? end - JOIN_FADE_SEC : end + gap);
+/** Своя запись (`own.rec` + 8 знаков, packages/shared REC_RECITER_RE): между аятами пауза самого чтеца. */
+export const isRecReciter = (r) => /^own\.rec[a-z0-9]{8}$/.test(String(r ?? ""));
 
 // ---------- проигрыватель ----------
 
@@ -199,8 +204,8 @@ export function shapePiece(ctx, audio, g, { trim = true, prevJoined = false, joi
 }
 
 /**
- * Играет `count` кусков подряд как один файл. `load(i)` даёт { url, joined } (joined: чтец связал этот кусок со
- * следующим) или отказ; `trim(i)` false — кусок без обрезки краёв. Вызывать прямо из нажатия (iPhone пускает звук только так).
+ * Играет `count` кусков подряд как один файл. `load(i)` даёт { url, joined, trim, gap } (joined: чтец связал этот кусок со
+ * следующим; trim false — без обрезки краёв; gap — пауза после куска, по умолчанию GAP_SEC) или отказ. Вызывать прямо из нажатия (iPhone пускает звук только так).
  * Кусок, который не скачался или не расшифровался, пропускается (`onSkip`), остальные играют. В конце `onEnd`.
  * Возвращает { pause(), resume(), stop(), paused }.
  */
@@ -223,7 +228,7 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
       const p = Promise.resolve().then(() => load(i)).then(async (x) => {
         const r = await fetch(x.url);
         if (!r.ok) throw new Error(String(r.status));
-        return { joined: Boolean(x.joined), trim: x.trim !== false, bytes: await r.arrayBuffer() };
+        return { joined: Boolean(x.joined), trim: x.trim !== false, gap: typeof x.gap === "number" ? x.gap : GAP_SEC, bytes: await r.arrayBuffer() };
       });
       p.catch(() => {});
       got.set(i, p);
@@ -266,7 +271,7 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
       src.start(when);
       run.sources.push(src);
       src.onended = () => { run.sources = run.sources.filter((s) => s !== src); };
-      cursor = nextStart(when + buf.duration, joined);
+      cursor = nextStart(when + buf.duration, joined, item.gap);
       prevJoined = joined;
       last = src;
     }

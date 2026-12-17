@@ -5,7 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { playSeamless } from "./seamless.js?v=20261217e";
+import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216tune";
@@ -404,7 +404,9 @@ function listen() {
     return api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(x.k)}`).then((r) => {
       const [s, a] = x.k.split(":").map(Number);
       // Связка только с соседним аятом той же суры, и только там, где ролик тоже связывает.
-      return { url: r.url, joined: Boolean(r.joined) && together && list[i + 1]?.k === `${s}:${a + 1}` };
+      const joined = Boolean(r.joined) && together && list[i + 1]?.k === `${s}:${a + 1}`;
+      // Своя запись: пауза самого чтеца из файлов, без нашей обрезки и 0,7 с (как ролик, Mi 2026-12-17).
+      return isRecReciter(reciter) ? { url: r.url, joined, trim: false, gap: 0 } : { url: r.url, joined };
     });
   };
   let failed = false;

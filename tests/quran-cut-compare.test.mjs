@@ -30,7 +30,7 @@ test("тишина на месте повтора и вдох в конце не
 });
 
 test("куски встают как в прослушке: пауза между аятами, связанные встык внахлёст", () => {
-  const ps = layoutPieces([{ dur: 3, joined: false }, { dur: 2, joined: true }, { dur: 4, joined: false }]);
+  const ps = layoutPieces([{ dur: 3, joined: false }, { dur: 2, joined: true }, { dur: 4, joined: false }], GAP_SEC);
   assert.equal(ps[0].at, 0);
   near(ps[1].at, 3 + GAP_SEC);
   near(ps[2].at, 3 + GAP_SEC + 2 - JOIN_FADE_SEC);
@@ -40,11 +40,20 @@ test("куски встают как в прослушке: пауза межд�
   near(totalOf(one), 1);
 });
 
+test("своя запись: между аятами пауза чтеца из файлов, своей тишины нет (Mi 2026-12-17)", () => {
+  const ps = layoutPieces([{ dur: 3, joined: false }, { dur: 2, joined: true }, { dur: 4, joined: false }]);
+  near(ps[1].at, 3);
+  near(ps[2].at, 5 - JOIN_FADE_SEC);
+  // Плеер шкал режет файлы без обрезки краёв, как ролик.
+  const SRC = readFileSync(new URL("../apps/worker/public/app/quran/cutcompare.js", import.meta.url), "utf8");
+  assert.match(SRC, /shapePiece\(ctx, o\.audio, o\.g, \{ trim: false/);
+});
+
 test("нарезка ↔ оригинал с обрезанным тихим краем; паузы между аятами не из оригинала", () => {
   const ps = layoutPieces([
     { dur: 3.5, fa: 0.4, parts: [[1, 5]], shift: 0, joined: false }, // тихое начало 0,4 с срезано
     { dur: 3, fa: 0, parts: [[6, 7.5], [9, 10.6]], shift: -0.1, joined: false },
-  ]);
+  ], GAP_SEC);
   near(resultToSrc(ps, 0), 1.4);
   near(resultToSrc(ps, 1), 2.4);
   assert.equal(resultToSrc(ps, 3.5 + GAP_SEC / 2), null);
