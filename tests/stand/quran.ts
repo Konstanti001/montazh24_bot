@@ -90,6 +90,14 @@ const env = {
   INTERNAL_SECRET: "stand", PUBLIC_URL: "http://localhost", QURAN_OWN_REC: "all",
 };
 
+// Пачка: у другого человека уже разобран файл «Аят аль-Курси» (содержимое «kursi-demo»): тот же файл у нас — готово сразу.
+{
+  const sha = (await import("node:crypto")).createHash("sha256").update("kursi-demo").digest("hex");
+  stored.set("users/200/quran-rec/standdnr.mp3", "kursi-demo");
+  db.prepare(`INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, src_key, status, ranges, found, created_at, updated_at, sha)
+    VALUES ('standdnr', 200, 'own.recstanddnr', 'Чужое имя', 'users/200/quran-rec/standdnr.mp3', 'ready', '[{"surah":2,"from":255,"to":255}]', '[{"surah":2,"from":255,"to":255}]', 1, 1, ?)`).run(sha);
+}
+
 // «Своя запись» на стенде: контейнера нет, поэтому «слушает» и «режет» подделка: через пару секунд «находит»
 // Ат-Таубу 128–129 (или аяты, которые указали), потом пишет разметку и «готово». Файлы аятов не создаются.
 async function fakeRecording(id: string) {
@@ -100,6 +108,25 @@ async function fakeRecording(id: string) {
   const token = await callbackToken("stand", jobId);
   const cb = (b: object) => handleRecCallback(env as never, jobId, token, b as never);
   await wait(500);
+  // Пачка (Mi 2026-12-17): аяты по имени файла, отпечаток по имени без «копия», тегов исполнителя нет (имя из имени файла).
+  if (r0.batch_id) {
+    const base = r0.file_name.replace(/\s*(копия|\(\d\))\s*/gi, "").replace(/\.\w+$/, "");
+    let h = 7;
+    for (const ch of base) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+    const fp = Buffer.from(new Uint32Array(Array.from({ length: 120 }, (_, i) => (Math.imul(h + i * 2654435761, 2246822519) ^ (h >>> 3)) >>> 0)).buffer).toString("base64");
+    if (r0.status === "finding" && r0.fp === null) await cb({ status: "fp", fp });
+    if (r0.status === "finding" && r0.tags === null) await cb({ status: "tags", title: "", artist: "", album: "" });
+    await wait(700);
+    if (/не узна/i.test(r0.file_name)) { await cb({ status: "found", passages: [] }); return; }
+    const pick = [[2, 255, 255], [1, 1, 7], [112, 1, 4], [36, 1, 12], [9, 128, 129], [2, 285, 286]][((h ^ (h >>> 11)) >>> 0) % 6]!;
+    const ranges = r0.status === "cutting" && r0.ranges ? JSON.parse(r0.ranges) : [{ surah: pick[0], from: pick[1], to: pick[2] }];
+    const plan = (await (await cb({ status: "found", passages: ranges, duration: 40 })).json()) as { ayahs?: unknown[] };
+    if (!plan.ayahs) return;
+    await wait(600);
+    stored.set(`quran-own/${r0.reciter_id}/timing/rec.json`, JSON.stringify({ ayahs: plan.ayahs.map((_, i) => ({ start: i * 10, end: i * 10 + 9, from: i * 10, to: i * 10 + 9.5, conf: -0.5 })) }));
+    await cb({ status: "done", ayahs: plan.ayahs.length, lowConf: /провер/i.test(r0.file_name) ? [0] : [], joins: 0, repeats: 0 });
+    return;
+  }
   // Название, чтец и обложка «из файла» (обложка стенда — logo.png вместо картинки из MP3).
   if (r0.status === "finding" && r0.tags === null) {
     stored.set(`quran-own/${r0.reciter_id}/cover-${r0.created_at.toString(36)}.jpg`, fs.readFileSync(path.join(here, "page/logo.png")));
@@ -190,6 +217,10 @@ http.createServer(async (req, res) => {
       if (u === "/api/quran/rec" && req.method === "POST" && r.ok) {
         const j = JSON.parse(String(out));
         out = Buffer.from(JSON.stringify({ ...j, uploadUrl: `/stand-upload/${j.id}` }));
+      }
+      if (u === "/api/quran/recs/batch" && r.ok) {
+        const j = JSON.parse(String(out));
+        out = Buffer.from(JSON.stringify({ ...j, items: j.items.map((x: { id?: string; uploadUrl?: string }) => (x.uploadUrl ? { ...x, uploadUrl: `/stand-upload/${x.id}` } : x)) }));
       }
       return send(res, r.status, r.headers.get("content-type") ?? "application/json", out);
     }

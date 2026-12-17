@@ -20,7 +20,10 @@ import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
 import { addToCollection, colOut, colReciter, colReciterEntry, deleteColItem, listCollection, renameTheme, themeNames, themesEditor, themesEnabled, type ColRow } from "../lib/themes.ts";
-import { cleanName, cleanTitle as cleanRecTitle, getRec, REC_COVER_MAX, recCompare, recCoverKey, recLogpKey, recEnabled, recReciter, recRecitersFor, recView, runRec, startRec, uploadedRec, type RecRow } from "../lib/recordings.ts";
+import {
+  acceptRecs, checkBatch, cleanBatchFiles, cleanName, cleanTitle as cleanRecTitle, createBatch, deleteRec, getRec, REC_COVER_MAX, recCompare, recCoverKey, recEnabled, recReciter,
+  recRecitersFor, recView, removeRecs, renameRecs, reviewList, runRec, startRec, uploadedRec, type RecRow,
+} from "../lib/recordings.ts";
 import { ayahTopics, cleanCutOpts, cleanRecRanges, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, themeOf } from "@montazher/shared";
 import { ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
@@ -255,6 +258,56 @@ quran.use("/rec", async (c, next) => {
   if (!recEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
   await next();
 });
+quran.use("/recs/*", async (c, next) => {
+  if (!recEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
+  await next();
+});
+
+// ---------- «Пачкой» (Mi 2026-12-17) ----------
+// The page counts each file's SHA-256 and asks first what becomes of the batch (the summary «выбрано 100, повторы 2,
+// в очередь 98»); on «Загрузить» the rows are made, the files go up one by one and wait in line; the ready ones wait in
+// «На проверку» until the user accepts them.
+
+/** The summary before anything goes up: same files, files the user already has, analyses already in the base. */
+quran.post("/recs/check", async (c) => {
+  const b = await c.req.json<{ files?: unknown }>().catch(() => ({} as { files?: unknown }));
+  const files = cleanBatchFiles(b.files);
+  if (!files) return c.json({ error: "bad_request", detail: "Выберите от 1 до 200 файлов." }, 400);
+  const { items, counts } = await checkBatch(c.env, c.get("user").id, files);
+  return c.json({ items, counts });
+});
+
+/** «Загрузить»: rows for the files and links to upload them; `single` — one file from «Выбрать файл» or the microphone. */
+quran.post("/recs/batch", async (c) => {
+  const b = await c.req.json<{ files?: unknown; single?: unknown }>().catch(() => ({} as { files?: unknown; single?: unknown }));
+  const files = cleanBatchFiles(b.files);
+  const single = b.single === true;
+  if (!files || (single && files.length !== 1)) return c.json({ error: "bad_request", detail: "Выберите от 1 до 200 файлов." }, 400);
+  const r = await createBatch(c.env, c.get("user").id, files, single);
+  if ("error" in r) return c.json({ error: r.error, detail: `Записей слишком много: можно добавить ещё ${r.room}. Удалите старые.` }, 409);
+  return c.json(r);
+});
+
+/** «На проверку»: the batch recordings waiting for the user, the counts, the last batch, the names already used. */
+quran.get("/recs/review", async (c) => c.json(await reviewList(c.env, c.get("user").id)));
+
+/** «Принять» some, or «Принять уверенные разом». */
+quran.post("/recs/accept", async (c) => {
+  const b = await c.req.json<{ ids?: unknown; confident?: unknown }>().catch(() => ({} as { ids?: unknown; confident?: unknown }));
+  return c.json({ accepted: await acceptRecs(c.env, c.get("user").id, b.ids, b.confident === true) });
+});
+
+/** One name for a group of recordings (one reciter, signed with one tap). */
+quran.put("/recs/names", async (c) => {
+  const b = await c.req.json<{ ids?: unknown; name?: unknown; nameAr?: unknown }>().catch(() => ({} as { ids?: unknown; name?: unknown; nameAr?: unknown }));
+  return c.json({ renamed: await renameRecs(c.env, c.get("user").id, b.ids, b.name, b.nameAr) });
+});
+
+/** Remove many at once (the repeats found, files that did not go up). */
+quran.post("/recs/remove", async (c) => {
+  const b = await c.req.json<{ ids?: unknown }>().catch(() => ({} as { ids?: unknown }));
+  return c.json({ removed: await removeRecs(c.env, c.get("user").id, b.ids) });
+});
 
 quran.post("/rec", async (c) => {
   const b = await c.req.json<{ fileName?: unknown; bytes?: unknown; name?: unknown; nameAr?: unknown }>().catch(() => ({} as never));
@@ -266,9 +319,13 @@ quran.post("/rec", async (c) => {
 /** The user's recordings, newest first (the sheet «Своя запись» lists them, also those still being cut). */
 quran.get("/recs", async (c) => {
   if (!recEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
-  const rows = await c.env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status != 'uploading' ORDER BY created_at DESC LIMIT 30`)
+  const rows = await c.env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status != 'uploading' AND review = 0 ORDER BY created_at DESC LIMIT 60`)
     .bind(c.get("user").id).all<RecRow>();
-  return c.json({ recordings: await Promise.all((rows.results ?? []).map((r) => recView(c.env, r))) });
+  // A batch still being analysed or waiting to be checked: one row «Пачка» above «Мои записи».
+  const wait = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS n, SUM(status IN ('queued', 'finding', 'cutting', 'uploading')) AS busy FROM quran_recordings WHERE user_id = ? AND review = 1`,
+  ).bind(c.get("user").id).first<{ n: number; busy: number | null }>();
+  return c.json({ recordings: await Promise.all((rows.results ?? []).map((r) => recView(c.env, r))), review: { total: wait?.n ?? 0, busy: wait?.busy ?? 0 } });
 });
 
 quran.get("/rec/:id", async (c) => {
@@ -373,10 +430,7 @@ quran.delete("/rec/:id/cover", async (c) => {
 quran.delete("/rec/:id", async (c) => {
   const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
   if (!row) return c.json({ error: "not_found" }, 404);
-  await c.env.DB.prepare(`DELETE FROM quran_recordings WHERE id = ?`).bind(row.id).run();
-  await c.env.BUCKET.delete(row.src_key).catch(() => undefined);
-  await c.env.BUCKET.delete(recLogpKey(row.reciter_id)).catch(() => undefined);
-  if (row.cover_key) await c.env.BUCKET.delete(row.cover_key).catch(() => undefined);
+  await deleteRec(c.env, row);
   return c.json({ ok: true });
 });
 

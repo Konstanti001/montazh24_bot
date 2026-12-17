@@ -1,5 +1,6 @@
 import {
-  cleanCutOpts, cleanRecRanges, globalAyah, type RecCutOpts, isRecReciter, ownKeys, recReciterId, REC_MAX_BYTES, SURAH_AYAHS, type RecRange,
+  cleanCutOpts, cleanRecRanges, FP_SAME, fpDecode, fpSimilarity, globalAyah, guessReciter, type RecCutOpts, isRecReciter, ownKeys, recRangesLabel,
+  recRangesOverlap, recReciterId, REC_MAX_BYTES, SURAH_AYAHS, type RecRange,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
@@ -17,7 +18,7 @@ import { qcache, surahWords } from "./quran.ts";
 
 export interface RecRow {
   id: string; user_id: number; reciter_id: string; name_ru: string; name_ar: string; src_key: string; file_name: string; bytes: number;
-  status: "uploading" | "finding" | "cutting" | "ready" | "empty" | "error"; progress: number; attempts: number; run: number;
+  status: "uploading" | "queued" | "finding" | "cutting" | "ready" | "empty" | "error"; progress: number; attempts: number; run: number;
   found: string | null; ranges: string | null; keep_repeats: number; duration: number | null; low_conf: string | null; error: string | null;
   created_at: number; updated_at: number;
   /** From the file's tags or typed by the user: «الفاتحة وأواخر سورة التوبة». */
@@ -31,6 +32,18 @@ export interface RecRow {
   /** Ayahs the reciter joined to the next one, and repeats cut out, at the last cut. */
   joins: number;
   repeats: number;
+  /** «Пачкой» (Mi 2026-12-17): SHA-256 of the file; its Chromaprint fingerprint; the batch; waits in «На проверку». */
+  sha: string | null;
+  fp: string | null;
+  batch_id: string | null;
+  review: number;
+  /** The reciter's name from the file's name or folder (when the file has no «artist» tag). */
+  name_guess: string;
+  folder: string;
+  /** The user's recording this one sounds the same as (same ayahs, same sound). */
+  dup_of: string | null;
+  /** The reciter whose heard letters (logp.npy) this same file reuses: the model does not run again. */
+  reused_from: string | null;
 }
 
 /** Trial (Mi 2026-12-16): admins first; the secret QURAN_OWN_REC=all opens it to everyone. */
@@ -40,8 +53,10 @@ export const recEnabled = (env: Env, userId: number) => env.QURAN_OWN_REC === "a
 const STALE_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
 const LINK_SEC = 6 * 3600;
-const MAX_RECORDINGS = 60;
+const MAX_RECORDINGS = 500;
 const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|webm|mp4|mov|amr|3gp|caf)$/i;
+/** A file of a batch that is surely not a recording (a picture, a document, an archive picked with the rest). */
+const NOT_AUDIO = /\.(jpe?g|png|gif|heic|webp|bmp|pdf|txt|rtf|docx?|xlsx?|pptx?|zip|rar|7z|json|html?|db|ini|lnk)$/i;
 
 export const recJobId = (row: Pick<RecRow, "id" | "run">) => `rec-${row.id}-${row.run}`;
 const recKey = (userId: number, id: string, ext: string) => `users/${userId}/quran-rec/${id}.${ext}`;
@@ -76,6 +91,7 @@ export function recOut(row: RecRow) {
     id: row.id, reciter: row.reciter_id, name: row.name_ru, nameAr: row.name_ar, title: row.title ?? "", fileName: row.file_name, status: row.status,
     progress: Math.round((row.progress ?? 0) * 100) / 100, found: cleanRecRanges(parse(row.found)) ?? [], ranges: recRanges(row),
     keepRepeats: Boolean(row.keep_repeats), cut: cleanCutOpts(parse(row.cut_opts)), oldCut: row.status === "ready" && parse<{ pause?: unknown }>(row.cut_opts)?.pause === undefined, joins: row.joins ?? 0, repeats: row.repeats ?? 0, duration: row.duration, lowConf: parse<string[]>(row.low_conf) ?? [], error: row.error,
+    batch: row.batch_id ?? null, review: Boolean(row.review), dupOf: row.dup_of ?? null, reused: Boolean(row.reused_from),
   };
 }
 
@@ -86,7 +102,8 @@ export async function getRec(env: Pick<Env, "DB">, userId: number, id: string): 
 
 /** The user's ready recordings as reciters for «Кто читает» (with the ayahs each one has). */
 export async function recRecitersFor(env: Env, userId: number) {
-  const rows = await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status = 'ready' ORDER BY created_at DESC LIMIT 30`)
+  // Recordings of a batch still waiting in «На проверку» stay out of «Кто читает» until the user accepts them.
+  const rows = await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status = 'ready' AND review = 0 ORDER BY created_at DESC LIMIT 30`)
     .bind(userId).all<RecRow>().catch(() => ({ results: [] as RecRow[] }));
   return Promise.all((rows.results ?? []).map(async (r) => {
     const ranges = recRanges(r);
@@ -124,7 +141,7 @@ export async function startRec(env: Env, userId: number, b: { fileName?: unknown
     id, user_id: userId, reciter_id: recReciterId(id), name_ru: cleanName(b.name), name_ar: cleanName(b.nameAr), src_key: recKey(userId, id, ext),
     file_name: fileName, bytes, status: "uploading", progress: 0, attempts: 0, run: 0, found: null, ranges: null, keep_repeats: 0,
     duration: null, low_conf: null, error: null, created_at: now, updated_at: now, title: "", tags: null, cover_key: null,
-    cut_opts: null, joins: 0, repeats: 0,
+    cut_opts: null, joins: 0, repeats: 0, sha: null, fp: null, batch_id: null, review: 0, name_guess: "", folder: "", dup_of: null, reused_from: null,
   };
   await env.DB.prepare(
     `INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, file_name, bytes, status, created_at, updated_at)
@@ -154,7 +171,251 @@ export async function uploadedRec(env: Env, row: RecRow): Promise<RecRow | { fai
   const head = await env.BUCKET.head(row.src_key);
   if (!head) return { fail: "not_uploaded" };
   await env.DB.prepare(`UPDATE quran_recordings SET attempts = 0, bytes = ? WHERE id = ?`).bind(Number(head.size) || row.bytes, row.id).run();
-  return runRec(env, { ...row, attempts: 0 }, row.status === "uploading" ? null : (cleanRecRanges(parse(row.ranges)) ?? null));
+  const ranges = row.status === "uploading" ? null : (cleanRecRanges(parse(row.ranges)) ?? null);
+  if (row.batch_id) {
+    // A batch goes through the line one recording at a time (Mi 2026-12-17), not all at once.
+    const now = Date.now();
+    await env.DB.prepare(`UPDATE quran_recordings SET status = 'queued', progress = 0, error = NULL, ranges = ?, updated_at = ? WHERE id = ?`)
+      .bind(ranges ? JSON.stringify(ranges) : null, now, row.id).run();
+    await pumpRecs(env, now);
+    return (await env.DB.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).bind(row.id).first<RecRow>()) ?? row;
+  }
+  return runRec(env, { ...row, attempts: 0 }, ranges);
+}
+
+// ---------- «Пачкой» (Mi 2026-12-17) ----------
+// Many files at once, of many reciters. The page counts each file's SHA-256: the same file twice in the batch, or one
+// the user already has, does not go up at all; a file someone else already had analysed gets that analysis (the
+// letters the model heard, the ayahs found) and is only cut again with this user's settings, in seconds. The rest go
+// up and wait in line: the container takes one recording of all batches at a time, apart from the line of surahs.
+// Ready ones wait in «На проверку» (review = 1) until the user accepts them; then they are in «Кто читает».
+
+export const BATCH_MAX = 200;
+const SHA_RE = /^[a-f0-9]{64}$/;
+
+/** `skip`: the page saw it is not sound (a picture picked with the rest). */
+export interface BatchFile { name: string; bytes: number; sha: string | null; folder: string; skip?: boolean }
+
+/** The list of files the page sends, made safe; null when it is not a list. */
+export function cleanBatchFiles(x: unknown): BatchFile[] | null {
+  if (!Array.isArray(x) || !x.length || x.length > BATCH_MAX) return null;
+  return x.map((f) => {
+    const o = (f && typeof f === "object" ? f : {}) as Record<string, unknown>;
+    const sha = typeof o.sha === "string" && SHA_RE.test(o.sha) ? o.sha : null;
+    return { name: String(o.name ?? "").slice(0, 200), bytes: Math.max(0, Math.floor(Number(o.bytes) || 0)), sha, folder: String(o.folder ?? "").slice(0, 200), skip: o.skip === true };
+  });
+}
+
+/** What becomes of a file: `skip` (not sound or too big), `same` as file `of` of this batch, `had` (the user's own
+ *  recording `recId`), `ready` (someone's analysis of the very same file), `upload`. */
+export interface BatchItem { i: number; kind: "skip" | "same" | "had" | "ready" | "upload"; of?: number; recId?: string; label?: string; name?: string }
+
+async function bySha(env: Pick<Env, "DB">, shas: string[], sql: string, args: unknown[]): Promise<RecRow[]> {
+  const out: RecRow[] = [];
+  for (let i = 0; i < shas.length; i += 50) {
+    const part = shas.slice(i, i + 50);
+    const r = await env.DB.prepare(`${sql} AND sha IN (${part.map(() => "?").join(",")}) ORDER BY updated_at DESC`).bind(...args, ...part).all<RecRow>();
+    out.push(...(r.results ?? []));
+  }
+  return out;
+}
+
+/** The summary before anything goes up: per file what happens to it, and the counts. Nothing is written. */
+export async function checkBatch(env: Pick<Env, "DB">, userId: number, files: BatchFile[]) {
+  const shas = [...new Set(files.flatMap((f) => (f.sha ? [f.sha] : [])))];
+  const mine = new Map<string, RecRow>(), theirs = new Map<string, RecRow>();
+  for (const r of await bySha(env, shas, `SELECT * FROM quran_recordings WHERE user_id = ? AND status != 'uploading'`, [userId])) if (!mine.has(r.sha!)) mine.set(r.sha!, r);
+  for (const r of await bySha(env, shas, `SELECT * FROM quran_recordings WHERE user_id != ? AND status = 'ready'`, [userId])) if (!theirs.has(r.sha!)) theirs.set(r.sha!, r);
+  const first = new Map<string, number>();
+  const items: BatchItem[] = files.map((f, i) => {
+    if (f.skip || !(f.bytes > 0) || f.bytes > REC_MAX_BYTES || NOT_AUDIO.test(f.name)) return { i, kind: "skip" };
+    if (f.sha) {
+      const at = first.get(f.sha);
+      if (at !== undefined) return { i, kind: "same", of: at };
+      first.set(f.sha, i);
+      const own = mine.get(f.sha);
+      if (own) return { i, kind: "had", recId: own.id, label: recRangesLabel(recRanges(own)), name: own.title || own.name_ru || own.name_ar || own.file_name };
+      const done = theirs.get(f.sha);
+      if (done) return { i, kind: "ready", label: recRangesLabel(recRanges(done)) };
+    }
+    return { i, kind: "upload" };
+  });
+  const n = (k: BatchItem["kind"]) => items.filter((x) => x.kind === k).length;
+  return { items, counts: { picked: files.length, skip: n("skip"), same: n("same"), had: n("had"), ready: n("ready"), upload: n("upload") }, donors: theirs };
+}
+
+const newRecId = async (env: Pick<Env, "DB">) => {
+  for (let i = 0; i < 5; i++) {
+    const x = [...crypto.getRandomValues(new Uint8Array(8))].map((v) => "abcdefghijklmnopqrstuvwxyz0123456789"[v % 36]).join("");
+    const clash = await env.DB.prepare(`SELECT 1 FROM own_reciters WHERE id = ? UNION ALL SELECT 1 FROM quran_recordings WHERE id = ?`).bind(recReciterId(x), x).first();
+    if (!clash) return x;
+  }
+  throw new Error("no id");
+};
+
+/**
+ * The batch is confirmed: rows for the files that go up (with links to upload them) and for those whose analysis is
+ * already in the base (they go in line at once, to be cut with this user's settings). `single`: one file from «Выбрать
+ * файл» or the microphone: no batch, no review, cut at once.
+ */
+export async function createBatch(env: Env, userId: number, files: BatchFile[], single = false) {
+  const { items, counts, donors } = await checkBatch(env, userId, files);
+  const adding = counts.upload + counts.ready;
+  const have = await env.DB.prepare(`SELECT COUNT(*) AS n FROM quran_recordings WHERE user_id = ?`).bind(userId).first<{ n: number }>();
+  if ((have?.n ?? 0) + adding > MAX_RECORDINGS) return { error: "too_many" as const, room: Math.max(0, MAX_RECORDINGS - (have?.n ?? 0)) };
+  const now = Date.now();
+  const batchId = single ? null : await newRecId(env);
+  if (batchId) {
+    await env.DB.prepare(`INSERT INTO quran_rec_batches (id, user_id, picked, same, had, reused, skipped, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(batchId, userId, counts.picked, counts.same, counts.had, counts.ready, counts.skip, now).run();
+  }
+  const out: (BatchItem & { id?: string; uploadUrl?: string })[] = [];
+  let k = 0;
+  for (const it of items) {
+    if (it.kind !== "upload" && it.kind !== "ready") { out.push(it); continue; }
+    const f = files[it.i]!;
+    const id = await newRecId(env);
+    const rid = recReciterId(id);
+    // Rows a moment apart keep the order the files were picked in (the line goes by created_at).
+    const at = now + k++;
+    const guess = guessReciter(f.name, f.folder);
+    const ext = (f.name.match(AUDIO_EXT)?.[1] ?? "m4a").toLowerCase();
+    const donor = it.kind === "ready" ? donors.get(f.sha!)! : null;
+    await env.DB.prepare(
+      `INSERT INTO quran_recordings (id, user_id, reciter_id, src_key, file_name, bytes, status, ranges, found, duration, created_at, updated_at,
+         sha, fp, batch_id, review, name_guess, folder, reused_from)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, userId, rid, donor ? donor.src_key : recKey(userId, id, ext), f.name, f.bytes, donor ? "queued" : "uploading",
+      donor?.ranges ?? null, donor?.found ?? null, donor?.duration ?? null, at, at,
+      f.sha, donor?.fp ?? null, batchId, single ? 0 : 1, guess, f.folder, donor?.reciter_id ?? null).run();
+    if (donor) {
+      if (single) {
+        const row = (await env.DB.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).bind(id).first<RecRow>())!;
+        await runRec(env, row, recRanges(row));
+      }
+      out.push({ ...it, id });
+    } else out.push({ ...it, id, uploadUrl: await presign(env, recKey(userId, id, ext), "PUT", 3600) });
+  }
+  if (!single && counts.ready) await pumpRecs(env, now);
+  return { batch: batchId, items: out, counts };
+}
+
+/**
+ * The line of batches (Mi 2026-12-17: «поставить в очередь на разбор»): the next waiting recording goes to the
+ * container when no batch recording is being worked on. One statement, so two callbacks at once cannot start two.
+ * Those whose ayahs are known (an analysis reused, a cut again) go first: they take seconds.
+ */
+export async function pumpRecs(env: Pick<Env, "DB" | "RENDER_QUEUE">, now = Date.now()): Promise<string | null> {
+  const r = await env.DB.prepare(
+    `UPDATE quran_recordings SET status = CASE WHEN ranges IS NULL THEN 'finding' ELSE 'cutting' END, progress = 0, run = run + 1,
+       attempts = attempts + 1, error = NULL, updated_at = ?
+     WHERE id = (SELECT id FROM quran_recordings WHERE status = 'queued' ORDER BY (ranges IS NULL), created_at LIMIT 1)
+       AND NOT EXISTS (SELECT 1 FROM quran_recordings WHERE batch_id IS NOT NULL AND status IN ('finding', 'cutting') AND updated_at > ?)
+     RETURNING id`,
+  ).bind(now, now - STALE_MS).first<{ id: string }>();
+  if (r?.id) await env.RENDER_QUEUE.send({ rec: r.id });
+  return r?.id ?? null;
+}
+
+/** The waiting list «На проверку» with the counts for the summary, the last batch and the names already used. */
+export async function reviewList(env: Env, userId: number) {
+  const rows = (await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND review = 1 ORDER BY created_at LIMIT 500`).bind(userId).all<RecRow>()).results ?? [];
+  const batch = await env.DB.prepare(`SELECT * FROM quran_rec_batches WHERE user_id = ? ORDER BY created_at DESC LIMIT 1`).bind(userId)
+    .first<{ id: string; picked: number; same: number; had: number; reused: number; skipped: number; created_at: number }>();
+  const names = (await env.DB.prepare(
+    `SELECT name_ru AS ru, name_ar AS ar, COUNT(*) AS n FROM quran_recordings WHERE user_id = ? AND (name_ru != '' OR name_ar != '')
+     GROUP BY name_ru, name_ar ORDER BY n DESC LIMIT 60`,
+  ).bind(userId).all<{ ru: string; ar: string; n: number }>()).results ?? [];
+  // «Свои чтецы» of the admin panel are reciters too: a batch file can be signed with one of their names.
+  const own = (await env.DB.prepare(`SELECT name_ru AS ru, name_ar AS ar FROM own_reciters ORDER BY name_ru LIMIT 60`).all<{ ru: string; ar: string }>()
+    .catch(() => ({ results: [] as { ru: string; ar: string }[] }))).results ?? [];
+  const seen = new Set<string>();
+  const known = [...names, ...own].filter((x) => { const k = `${x.ru}|${x.ar}`; if (seen.has(k)) return false; seen.add(k); return true; }).map(({ ru, ar }) => ({ ru, ar }));
+  return { items: await Promise.all(rows.map((r) => recView(env, r))), counts: reviewCounts(rows), batch: batch ?? null, names: known };
+}
+
+/** The summary after recognition: recognised, sounding like a repeat, not recognised, waiting, being worked on. */
+export function reviewCounts(rows: Pick<RecRow, "status" | "dup_of" | "low_conf">[]) {
+  const c = { total: rows.length, uploading: 0, queued: 0, working: 0, ready: 0, dup: 0, empty: 0, error: 0, confident: 0 };
+  for (const r of rows) {
+    if (r.status === "uploading") c.uploading++;
+    else if (r.status === "queued") c.queued++;
+    else if (r.status === "finding" || r.status === "cutting") c.working++;
+    else if (r.status === "empty") c.empty++;
+    else if (r.status === "error") c.error++;
+    else if (r.dup_of) c.dup++;
+    else { c.ready++; if (!(parse<string[]>(r.low_conf) ?? []).length) c.confident++; }
+  }
+  return c;
+}
+
+const idList = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string" && /^[a-z0-9]{8}$/.test(v)).slice(0, 500) : []);
+
+/**
+ * «Принять»: recordings leave «На проверку» and are in «Кто читает». `confident`: all those the search was sure of
+ * («принять уверенные разом»): ready, no doubtful ayah, not like another recording.
+ */
+export async function acceptRecs(env: Pick<Env, "DB">, userId: number, ids: unknown, confident = false): Promise<number> {
+  const list = idList(ids);
+  if (!confident && !list.length) return 0;
+  const r = await env.DB.prepare(
+    `UPDATE quran_recordings SET review = 0 WHERE user_id = ? AND review = 1 AND status = 'ready'
+       ${confident ? "AND (low_conf IS NULL OR low_conf = '[]') AND dup_of IS NULL" : ""}
+       ${list.length ? "AND id IN (SELECT value FROM json_each(?))" : ""}`,
+  ).bind(userId, ...(list.length ? [JSON.stringify(list)] : [])).run();
+  return Number(r.meta?.changes ?? 0);
+}
+
+/** One name for many recordings (a group of one reciter, signed with one tap). */
+export async function renameRecs(env: Pick<Env, "DB">, userId: number, ids: unknown, name: unknown, nameAr: unknown): Promise<number> {
+  const list = idList(ids);
+  if (!list.length) return 0;
+  const r = await env.DB.prepare(`UPDATE quran_recordings SET name_ru = ?, name_ar = ? WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`)
+    .bind(cleanName(name), cleanName(nameAr), userId, JSON.stringify(list)).run();
+  return Number(r.meta?.changes ?? 0);
+}
+
+/**
+ * A recording goes, with its files. The uploaded file is kept while another recording uses it (the same file of another
+ * user gets this one's analysis), and so are the heard letters while a recording reuses them.
+ */
+export async function deleteRec(env: Pick<Env, "DB" | "BUCKET" | "RENDER_QUEUE">, row: RecRow): Promise<void> {
+  await env.DB.prepare(`DELETE FROM quran_recordings WHERE id = ?`).bind(row.id).run();
+  await env.DB.prepare(`UPDATE quran_recordings SET dup_of = NULL WHERE dup_of = ?`).bind(row.id).run();
+  const shared = await env.DB.prepare(`SELECT 1 FROM quran_recordings WHERE src_key = ? LIMIT 1`).bind(row.src_key).first();
+  if (!shared) await env.BUCKET.delete(row.src_key).catch(() => undefined);
+  const reused = await env.DB.prepare(`SELECT 1 FROM quran_recordings WHERE reused_from = ? LIMIT 1`).bind(row.reciter_id).first();
+  if (!reused) await env.BUCKET.delete(recLogpKey(row.reciter_id)).catch(() => undefined);
+  if (row.cover_key) await env.BUCKET.delete(row.cover_key).catch(() => undefined);
+  if (row.batch_id && (row.status === "finding" || row.status === "cutting")) await pumpRecs(env);
+}
+
+export async function removeRecs(env: Pick<Env, "DB" | "BUCKET" | "RENDER_QUEUE">, userId: number, ids: unknown): Promise<number> {
+  const list = idList(ids);
+  if (!list.length) return 0;
+  const rows = (await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`).bind(userId, JSON.stringify(list)).all<RecRow>()).results ?? [];
+  for (const r of rows) await deleteRec(env, r);
+  return rows.length;
+}
+
+/**
+ * «Похоже на повтор» (Mi 2026-12-17: «2 одинаковых суры 2 одинаковых чтецов»): another recording of this user with
+ * some of the same ayahs and the same sound (a re-encoded or cut copy, Chromaprint). Another reading of the same ayahs
+ * sounds different and is a second version, not a repeat.
+ */
+export async function findDup(env: Pick<Env, "DB">, row: RecRow): Promise<string | null> {
+  const mine = fpDecode(row.fp);
+  const ranges = recRanges(row);
+  if (mine.length < 40 || !ranges.length) return null;
+  const rows = (await env.DB.prepare(`SELECT id, ranges, fp FROM quran_recordings WHERE user_id = ? AND id != ? AND status = 'ready' AND fp IS NOT NULL ORDER BY created_at LIMIT 500`)
+    .bind(row.user_id, row.id).all<Pick<RecRow, "id" | "ranges" | "fp">>()).results ?? [];
+  let best: { id: string; s: number } | null = null;
+  for (const r of rows) {
+    if (!recRangesOverlap(ranges, recRanges(r))) continue;
+    const s = fpSimilarity(mine, fpDecode(r.fp));
+    if (s >= FP_SAME && (!best || s > best.s)) best = { id: r.id, s };
+  }
+  return best?.id ?? null;
 }
 
 // ---------- the container ----------
@@ -166,6 +427,14 @@ export async function quranWordsKey(env: Pick<Env, "BUCKET">): Promise<string> {
   for (let s = 1; s <= 114; s++) surahs.push(await surahWords(env, s));
   await env.BUCKET.put(QURAN_WORDS_KEY, JSON.stringify({ surahs }), { httpMetadata: { contentType: "application/json" } });
   return QURAN_WORDS_KEY;
+}
+
+/** Where the heard letters come from: this recording's own, those of the same file analysed for someone else, or none yet. */
+async function logpSource(env: Env, row: RecRow): Promise<{ logpUrl: string } | { logpPut: string }> {
+  for (const rid of [row.reciter_id, row.reused_from]) {
+    if (rid && (await env.BUCKET.head(recLogpKey(rid)).catch(() => null))) return { logpUrl: await presign(env, recLogpKey(rid), "GET", LINK_SEC) };
+  }
+  return { logpPut: await presign(env, recLogpKey(row.reciter_id), "PUT", LINK_SEC) };
 }
 
 /** Queue consumer: the recording goes to the container (an instance of its own, the surah line is not held up). */
@@ -183,9 +452,9 @@ export async function runRecMessage(env: Env, id: string): Promise<void> {
       // The file's cover only once: after that the user's choice (another picture, none) stands.
       ...(row.tags === null && row.cover_key === null ? { coverPut: await presign(env, recCoverKey(row.reciter_id, row.created_at), "PUT", LINK_SEC) } : {}),
       // The letters heard at an earlier run: a new cut does not run the model (Mi 2026-12-16: try settings quickly).
-      ...((await env.BUCKET.head(recLogpKey(row.reciter_id)).catch(() => null))
-        ? { logpUrl: await presign(env, recLogpKey(row.reciter_id), "GET", LINK_SEC) }
-        : { logpPut: await presign(env, recLogpKey(row.reciter_id), "PUT", LINK_SEC) }),
+      // The very same file of another user (Mi 2026-12-17): its letters are taken, the model does not run at all.
+      ...(await logpSource(env, row)),
+      ...(row.fp === null ? { wantFp: true } : {}),
       callbackUrl: `${env.PUBLIC_URL}/internal/rec/${jobId}/callback`,
       callbackToken: await callbackToken(env.INTERNAL_SECRET, jobId),
     };
@@ -214,10 +483,14 @@ export async function kickRecordings(env: Env, now = Date.now()): Promise<void> 
         .bind("Сервер прерывал работу три раза. Попробуйте ещё раз", now, r.id, r.run).run();
     } else await runRec(env, r, r.status === "cutting" ? recRanges(r) : null);
   }
+  // The line of batches moves on even if a callback was lost.
+  await pumpRecs(env, now);
 }
 
 export interface RecCallback {
-  status: "progress" | "tags" | "found" | "done" | "error";
+  status: "progress" | "tags" | "fp" | "found" | "done" | "error";
+  /** Chromaprint of the first minutes (base64 of 32-bit numbers). */
+  fp?: string;
   title?: string;
   artist?: string;
   album?: string;
@@ -360,7 +633,9 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
   if (body.status === "tags") {
     // Once per recording: the file's title, reader and cover fill in only what the user has not typed.
     if (row.tags !== null) return Response.json({ ok: true });
-    const title = cleanTitle(body.title), artist = cleanName(body.artist), album = cleanTitle(body.album);
+    const title = cleanTitle(body.title), album = cleanTitle(body.album);
+    // No «artist» in the file: the name guessed from the file's name or folder (a batch, Mi 2026-12-17).
+    const artist = cleanName(body.artist) || row.name_guess || "";
     const arabic = /[\u0600-\u06ff]/.test(artist);
     const cover = body.cover === true && row.cover_key === null ? recCoverKey(row.reciter_id, row.created_at) : null;
     await db.prepare(
@@ -368,7 +643,12 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
          name_ar = CASE WHEN name_ar = '' AND name_ru = '' AND ? = 1 THEN ? ELSE name_ar END,
          name_ru = CASE WHEN name_ru = '' AND name_ar = '' AND ? = 0 THEN ? ELSE name_ru END,
          cover_key = COALESCE(cover_key, ?), updated_at = ? WHERE id = ? AND run = ?`,
-    ).bind(JSON.stringify({ title, artist, album }), title, arabic ? 1 : 0, artist, arabic ? 1 : 0, artist, cover, now, id, run).run();
+    ).bind(JSON.stringify({ title, artist: cleanName(body.artist), album }), title, arabic ? 1 : 0, artist, arabic ? 1 : 0, artist, cover, now, id, run).run();
+    return Response.json({ ok: true });
+  }
+  if (body.status === "fp") {
+    const fp = typeof body.fp === "string" && body.fp.length <= 40_000 && /^[A-Za-z0-9+/]*={0,2}$/.test(body.fp) ? body.fp : null;
+    if (fp) await db.prepare(`UPDATE quran_recordings SET fp = ? WHERE id = ?`).bind(fp, id).run();
     return Response.json({ ok: true });
   }
   if (body.status === "found") {
@@ -377,6 +657,7 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
     if (!ranges) {
       await db.prepare(`UPDATE quran_recordings SET status = 'empty', progress = 1, found = '[]', duration = ?, updated_at = ? WHERE id = ? AND run = ?`)
         .bind(dur, now, id, run).run();
+      if (row.batch_id) await pumpRecs(env);
       return Response.json({ stop: true });
     }
     const searched = row.status === "finding";
@@ -392,6 +673,7 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
     } catch (e) {
       await db.prepare(`UPDATE quran_recordings SET status = 'error', error = ?, updated_at = ? WHERE id = ? AND run = ?`)
         .bind(String((e as Error).message ?? e).slice(0, 300), now, id, run).run();
+      if (row.batch_id) await pumpRecs(env);
       return Response.json({ ok: true });
     }
     // Doubtful ayahs as «surah:ayah» (the container counts them in the order cut).
@@ -402,11 +684,21 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
     // 2026-12-17) has no `pause` in them, and the page offers to cut it again (`oldCut`).
     await db.prepare(`UPDATE quran_recordings SET status = 'ready', progress = 1, low_conf = ?, joins = ?, repeats = ?, cut_opts = ?, error = NULL, updated_at = ? WHERE id = ? AND run = ?`)
       .bind(JSON.stringify(low), count(body.joins), count(body.repeats), JSON.stringify(cleanCutOpts(parse(row.cut_opts))), now, id, run).run();
+    // A batch file without the «artist» tag (its tags were read before, or not at all): the name from its file name.
+    if (row.name_guess && !row.name_ru && !row.name_ar) {
+      const ar = /[\u0600-\u06ff]/.test(row.name_guess);
+      await db.prepare(`UPDATE quran_recordings SET name_ru = ?, name_ar = ? WHERE id = ? AND name_ru = '' AND name_ar = ''`).bind(ar ? "" : row.name_guess, ar ? row.name_guess : "", id).run();
+    }
+    // Sounds the same as another recording of this user with the same ayahs: offered to be removed.
+    const fresh = await db.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).bind(id).first<RecRow>();
+    if (fresh) await db.prepare(`UPDATE quran_recordings SET dup_of = ? WHERE id = ?`).bind(await findDup(env, fresh), id).run();
+    if (row.batch_id) await pumpRecs(env);
     return Response.json({ ok: true });
   }
   if (body.status === "error") {
     await db.prepare(`UPDATE quran_recordings SET status = 'error', error = ?, updated_at = ? WHERE id = ? AND run = ?`)
       .bind(String(body.error ?? "ошибка").slice(0, 500), now, id, run).run();
+    if (row.batch_id) await pumpRecs(env);
   }
   return Response.json({ ok: true });
 }

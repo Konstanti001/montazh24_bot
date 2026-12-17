@@ -819,3 +819,45 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 #topicRow .qt { flex: 1; }
 #topicHint { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #topicHint:empty { display: none; }
+
+/* «Своя запись» пачкой (Mi 2026-12-17): сводки, «На проверку», группы по чтецам.
+   Числа: строки 48 px и шрифт 17 как у списка чтецов (HIG Body 17), подписи 13 (HIG Footnote), касание ≥ 44 px (HIG),
+   скругления групп 12 и плиток 12 (HIG grouped lists), шаг отступов 4/8 (сетка Apple/Material). Красный — системный
+   iOS systemRed тёмной темы #FF6B5E, как у «Стоп» записи; золото только у нажимаемого. */
+.or-back { display: inline-flex; align-items: center; gap: 2px; width: auto; min-height: 44px; margin: 4px 0 0 -6px; padding: 0 8px 0 0;
+  border: 0; background: none; box-shadow: none; color: var(--accent); font: 17px/1.3 -apple-system, system-ui, sans-serif; cursor: pointer; }
+.or-backic { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.or-sheet .rc-row.or-danger .rc-name { color: #FF6B5E; }
+.or-note.or-warn { color: #F2B36B; }
+.or-sheet .rc-row.or-warnrow .rc-miss { color: #F2B36B; }
+.or-sheet .rc-row.or-stat { cursor: default; }
+.or-sheet .rc-row.or-stat:active { background: none; }
+.or-statn { flex: none; font-size: 17px; color: var(--text); font-variant-numeric: tabular-nums; }
+.or-stath { color: var(--hint); font-size: 15px; }
+.or-sheet .rc-row.or-stat:last-child .rc-name, .or-sheet .rc-row.or-stat:last-child .or-statn { color: var(--accent-light); font-weight: 600; }
+.or-details { margin: 8px 4px 0; font-size: 13px; color: var(--hint); }
+.or-details summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: 15px; cursor: pointer; list-style: none; }
+.or-details summary::-webkit-details-marker { display: none; }
+.or-details summary::after { content: "›"; margin-left: 6px; transition: transform .2s cubic-bezier(.2, 0, 0, 1); }
+.or-details[open] summary::after { transform: rotate(90deg); }
+.or-dline { display: flex; gap: 8px; padding: 4px 0; line-height: 1.35; }
+.or-dname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.or-dwhy { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.or-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.or-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--bg); min-width: 0; }
+.or-tile b { font-size: 22px; font-weight: 700; line-height: 1.15; color: var(--text); font-variant-numeric: tabular-nums; }
+.or-tile span { font-size: 13px; line-height: 1.25; color: var(--hint); }
+.or-tile.warn b { color: #F2B36B; }
+.or-acceptall { margin-top: 16px; }
+.or-namebox { padding: 4px 14px 12px; }
+.or-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 4px; }
+.or-chip { width: auto; min-height: 36px; margin: 0; padding: 0 14px; border-radius: 18px; border: 1px solid rgba(197, 160, 89, .45); background: none;
+  box-shadow: none; color: var(--accent-light); font: 15px/1.2 -apple-system, system-ui, sans-serif; cursor: pointer; position: relative; }
+.or-chip::before { content: ""; position: absolute; inset: -4px 0; }
+.or-chip:active { background: rgba(197, 160, 89, .12); }
+.or-nameline { display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+.or-nameline input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .12);
+  background: rgba(255, 255, 255, .04); color: var(--text); font: 17px/1.3 -apple-system, system-ui, sans-serif; outline: none; }
+.or-nameline input:focus { border-color: rgba(197, 160, 89, .7); }
+.or-sheet .rc-grp.or-bulk { margin-top: 12px; }
+.or-sheet .rc-sec bdi { text-transform: none; }

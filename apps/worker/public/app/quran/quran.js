@@ -9,7 +9,7 @@ import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216tune";
-import { openOwnRec } from "./ownrec.js?v=20261217topic";
+import { openOwnRec } from "./ownrec.js?v=20261217batch";
 import { ICON_THEMES, loadThemes, openThemes, rowTopics } from "./themes.js?v=20261217topic";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";

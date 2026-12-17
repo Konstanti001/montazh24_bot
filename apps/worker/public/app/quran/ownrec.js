@@ -6,6 +6,7 @@ import { pushBack } from "../backstack.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261217topic";
 import { mountCutPlayer } from "./cutcompare.js?v=20261217f";
+import { checkRows, fileFolder, fileSha, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261217b";
 
 const tg = () => globalThis.Telegram?.WebApp;
 const haptic = () => tg()?.HapticFeedback?.selectionChanged?.();
@@ -17,6 +18,10 @@ const ICON_X = svg('<path d="M7 7l10 10M17 7L7 17"/>', "or-x");
 const CHEV = svg('<path d="M9 6l6 6-6 6"/>', "rc-chev");
 const ICON_PLAY = svg('<path d="M8 5.5v13l10.5-6.5z"/>', "or-ic");
 const ICON_PAUSE = svg('<rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/>', "or-ic");
+const ICON_FILES = svg('<path d="M15 3H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7z"/><path d="M15 3v4h4"/><path d="M3 8v11a2 2 0 0 0 2 2h9"/>', "or-ic");
+const ICON_FOLDER = svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', "or-ic");
+const ICON_STACK = svg('<rect x="4" y="9" width="16" height="11" rx="2"/><path d="M6.5 6h11M9 3h6"/>', "or-ic");
+const BACK = svg('<path d="M15 6l-6 6 6 6"/>', "or-backic");
 const ICON_NOTE = svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', "or-noteic");
 
 /** Уже показанные обложки: путь файла без подписи → готовая картинка.
@@ -71,6 +76,9 @@ export const CUT_SLIDERS = [
 const CUT_DEFAULTS = { smooth: 80, gapIn: 0, breath: 0, pause: 2 };
 const sameCut = (a, b) => CUT_SLIDERS.every(({ k }) => Math.abs((a?.[k] ?? 0) - (b?.[k] ?? 0)) < 1e-6);
 
+/** Запись ещё в работе у сервера (ждёт очереди, слушается, режется). */
+const isBusy = (r) => Boolean(r) && (r.status === "queued" || r.status === "finding" || r.status === "cutting");
+
 /** Сколько ждать между вопросами «как идёт» (мс). */
 const POLL_MS = 2000;
 const MAX_BYTES = 200 * 1024 * 1024;
@@ -84,6 +92,7 @@ export function rangesLabel(ranges, surahs) {
 export function stageText(rec) {
   if (!rec) return "";
   const pct = rec.progress > 0.02 ? ` ${Math.round(rec.progress * 100)} %` : "";
+  if (rec.status === "queued") return "В очереди на разбор";
   if (rec.status === "finding") return `Слушаю запись…${pct}`;
   if (rec.status === "cutting") return `Режу на аяты…${pct}`;
   return "";
@@ -116,6 +125,19 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   file.accept = "audio/*,video/*,.mp3,.m4a,.wav,.ogg,.opus,.aac,.flac";
   file.hidden = true;
   root.append(file);
+  // Пачка (Mi 2026-12-17): много файлов разом; на компьютере ещё и папка целиком (имя папки подскажет чтеца).
+  const many = el("input");
+  many.type = "file";
+  many.multiple = true;
+  many.accept = file.accept;
+  many.hidden = true;
+  root.append(many);
+  const dir = el("input");
+  dir.type = "file";
+  dir.webkitdirectory = true;
+  dir.hidden = true;
+  root.append(dir);
+  const canDir = "webkitdirectory" in dir && matchMedia("(pointer: fine)").matches;
   const pic = el("input");
   pic.type = "file";
   pic.accept = "image/*";
@@ -126,6 +148,8 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   let timer = null;
   let recorder = null;
   let list = [];
+  let fromBatch = false; // запись открыта из списка «На проверку»: «Принять» возвращает к нему
+  let busyBatch = false; // идёт загрузка пачки: экран не перерисовывается опросом
 
   const section = (title) => { if (title) scroll.append(el("div", "rc-sec", title)); const g = el("div", "rc-grp"); scroll.append(g); return g; };
   const row = (grp, { icon = "", text, hint = "", cls = "", onClick, chev = false }) => {
@@ -145,21 +169,32 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   async function showPick() {
     stopPoll();
     rec = null;
+    fromBatch = false;
     scroll.innerHTML = "";
     const g = section("");
     row(g, { icon: ICON_FILE, text: "Выбрать файл", onClick: () => file.click() });
+    row(g, { icon: ICON_FILES, text: "Выбрать много файлов", onClick: () => many.click() });
+    if (canDir) row(g, { icon: ICON_FOLDER, text: "Папку целиком", onClick: () => dir.click() });
     const micRow = row(g, { icon: ICON_MIC, text: recorder ? "Стоп" : "Записать голосом", cls: recorder ? "or-rec" : "", onClick: toggleRecord });
     micRow.id = "orMic";
     note("Сервер сам узнает суру и аяты.");
+    let wait = null;
     try {
       const r = await api("/quran/recs");
       list = r.recordings || [];
+      wait = r.review;
     } catch { list = []; }
-    if (!list.length || rec) return;
+    if (rec || open !== root || scroll.querySelector(".or-batchrow")) return;
+    // Пачка ещё разбирается или ждёт проверки: одна строка над «Мои записи».
+    if (wait?.total) {
+      const bg = section("Пачка");
+      row(bg, { icon: ICON_STACK, text: "На проверку", hint: wait.busy ? `${wait.total} · в работе ${wait.busy}` : String(wait.total), cls: "or-batchrow", chev: true, onClick: showBatch });
+    }
+    if (!list.length) return;
     const lg = section("Мои записи");
     for (const x of list) {
       const label = x.status === "ready" ? rangesLabel(x.ranges, surahs) : x.status === "empty" ? "аяты не найдены" : x.status === "error" ? "ошибка" : "в работе";
-      const b = row(lg, { text: x.title || x.name || x.nameAr || "Своя запись", hint: label, onClick: () => { rec = x; show(); if (x.status === "finding" || x.status === "cutting") poll(); } });
+      const b = row(lg, { text: x.title || x.name || x.nameAr || "Своя запись", hint: label, onClick: () => { rec = x; show(); if (isBusy(x)) poll(); } });
       const del = el("span", "or-del");
       del.innerHTML = ICON_X;
       del.setAttribute("role", "button");
@@ -175,6 +210,8 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   }
 
   file.onchange = () => { const f = file.files?.[0]; file.value = ""; if (f) upload(f, f.name); };
+  many.onchange = () => { const fs = [...(many.files || [])]; many.value = ""; if (fs.length) pickMany(fs); };
+  dir.onchange = () => { const fs = [...(dir.files || [])]; dir.value = ""; if (fs.length) pickMany(fs); };
   pic.onchange = async () => {
     const f = pic.files?.[0];
     pic.value = "";
@@ -273,11 +310,21 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     const st = row(g, { text: "Загружаю…" });
     const bar = progressBar(g);
     try {
-      const r = await api("/quran/rec", { method: "POST", body: JSON.stringify({ fileName: name, bytes: blob.size }) });
-      await putFile(r.uploadUrl, blob, (p) => { st.querySelector(".rc-name").textContent = `Загружаю… ${Math.round(p * 100)} %`; bar(p); });
-      rec = await api(`/quran/rec/${r.id}/start`, { method: "POST" });
+      // Хэш файла (Mi 2026-12-17): тот же файл второй раз не грузим, готовый разбор того же файла приходит сразу.
+      const sha = await fileSha(blob);
+      const r = await api("/quran/recs/batch", { method: "POST", body: JSON.stringify({ single: true, files: [{ name, bytes: blob.size, sha }] }) });
+      const it = r.items?.[0] || {};
+      if (it.kind === "had") {
+        toast(`Этот файл уже загружен${it.label ? `: ${it.label}` : ""}.`);
+        rec = await api(`/quran/rec/${it.recId}`);
+      } else if (it.kind === "ready") {
+        rec = await api(`/quran/rec/${it.id}`);
+      } else if (it.uploadUrl) {
+        await putFile(it.uploadUrl, blob, (p) => { st.querySelector(".rc-name").textContent = `Загружаю… ${Math.round(p * 100)} %`; bar(p); });
+        rec = await api(`/quran/rec/${it.id}/start`, { method: "POST" });
+      } else throw new Error("Этот файл не похож на запись.");
       show();
-      poll();
+      if (isBusy(rec)) poll();
     } catch (e) {
       toast(e.message);
       showPick();
@@ -299,16 +346,33 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       if (!rec || open !== root) return;
       try { rec = await api(`/quran/rec/${rec.id}`); } catch { /* сеть мигнула: спросим ещё раз */ }
       show();
-      if (rec && (rec.status === "finding" || rec.status === "cutting")) poll();
+      if (isBusy(rec)) poll();
     }, POLL_MS);
   }
   function stopPoll() { clearTimeout(timer); timer = null; }
+
+  /** «‹ Вся пачка» сверху записи, открытой из «На проверку». */
+  function backToBatch() {
+    if (!fromBatch) return;
+    const b = el("button", "or-back");
+    b.type = "button";
+    b.innerHTML = `${BACK}<span>Вся пачка</span>`;
+    b.onclick = () => { haptic(); showBatch(); };
+    scroll.append(b);
+  }
+  /** Убрать эту запись пачки (повтор, не узнана) и вернуться к списку. */
+  function removeRow(g, text = "Убрать эту запись") {
+    row(g, { text, cls: "or-danger", onClick: async () => {
+      try { await api("/quran/recs/remove", { method: "POST", body: JSON.stringify({ ids: [rec.id] }) }); showBatch(); } catch (e) { toast(e.message); }
+    } });
+  }
 
   function show() {
     stopListen();
     if (!rec) return showPick();
     scroll.innerHTML = "";
-    if (rec.status === "finding" || rec.status === "cutting") {
+    backToBatch();
+    if (isBusy(rec)) {
       if (rec.title || rec.cover) mediaHead(false);
       const g = section("");
       row(g, { text: stageText(rec) });
@@ -321,14 +385,16 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       note("Аяты в записи не нашлись.", "or-strong");
       const g = section("");
       row(g, { text: "Указать аяты самому", chev: true, onClick: () => showRanges([{ surah: 1, from: 1, to: 7 }]) });
-      row(g, { text: "Другая запись", chev: true, onClick: showPick });
+      if (fromBatch) removeRow(g);
+      else row(g, { text: "Другая запись", chev: true, onClick: showPick });
       return;
     }
     if (rec.status === "error") {
       note(rec.error || "Не получилось.", "or-strong");
       const g = section("");
       row(g, { text: "Попробовать ещё раз", onClick: async () => { try { rec = await api(`/quran/rec/${rec.id}/start`, { method: "POST" }); show(); poll(); } catch (e) { toast(e.message); } } });
-      row(g, { text: "Другая запись", chev: true, onClick: showPick });
+      if (fromBatch) removeRow(g);
+      else row(g, { text: "Другая запись", chev: true, onClick: showPick });
       return;
     }
     // Готово: обложка и название, что нашли, имя чтеца, повторы.
@@ -337,6 +403,11 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     row(found, { text: rangesLabel(rec.ranges, surahs), cls: "or-found" });
     row(found, { text: "Не те аяты?", cls: "or-link", chev: true, onClick: () => showRanges(rec.ranges) });
     if (rec.lowConf?.length) note(`Проверьте на слух: ${rec.lowConf.slice(0, 8).join(", ")}`);
+    // Похожа на другую свою запись (те же аяты, тот же звук): предлагаем убрать, решает человек.
+    if (rec.dupOf) {
+      note("Похоже на повтор: те же аяты и тот же звук, что у другой вашей записи.", "or-warn");
+      removeRow(section(""), "Убрать повтор");
+    }
     // «Аяты по темам» (Mi 2026-12-16): тема находится сама по найденным аятам; кнопка «В коллекцию» под «Готово».
     const themeHost = el("div", "th-host");
     scroll.append(themeHost);
@@ -413,13 +484,21 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     dirty();
     const lg = section("");
     const lr = row(lg, { icon: ICON_PLAY, text: "Послушать нарезку", cls: "or-listen", onClick: () => toggleListen(lr) });
-    const done = el("button", "or-done", "Готово");
+    // Запись пачки ждёт проверки: «Принять» отправляет её в «Кто читает» и возвращает к списку пачки.
+    const waiting = Boolean(rec.review);
+    const done = el("button", "or-done", waiting ? "Принять" : "Готово");
     done.type = "button";
     done.onclick = async () => {
       haptic();
       done.disabled = true;
       try {
         const r = await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ name: nameRu.value, nameAr: nameAr.value, title: title.value }) });
+        if (waiting) {
+          await api("/quran/recs/accept", { method: "POST", body: JSON.stringify({ ids: [rec.id] }) });
+          if (fromBatch) return showBatch();
+          rec = { ...r, review: false };
+          return show();
+        }
         close();
         onReady(r);
       } catch (e) { toast(e.message); done.disabled = false; }
@@ -500,7 +579,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       scroll.append(go);
       const back = el("button", "or-plain", "Отмена");
       back.type = "button";
-      back.onclick = () => { show(); if (rec.status === "finding" || rec.status === "cutting") poll(); };
+      back.onclick = () => { show(); if (isBusy(rec)) poll(); };
       scroll.append(back);
     };
     draw();
@@ -522,6 +601,244 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   box.addEventListener("pointercancel", up);
   veil.onclick = () => close();
 
+  // ---------- пачка (Mi 2026-12-17): много файлов → сводка → загрузка → очередь → «На проверку» ----------
+  /** Файлы выбраны: считаем хэши, спрашиваем сервер, что с каждым будет, показываем сводку до загрузки. */
+  async function pickMany(files) {
+    stopPoll();
+    rec = null;
+    scroll.innerHTML = "";
+    const g = section("");
+    const st = row(g, { text: "Проверяю файлы…" });
+    const bar = progressBar(g);
+    note("Одинаковые файлы и те, что уже были у вас, не загружаются второй раз.");
+    const metas = [];
+    for (let i = 0; i < files.length && open === root; i++) {
+      const f = files[i];
+      st.querySelector(".rc-name").textContent = `Проверяю файлы… ${i + 1} из ${files.length}`;
+      bar((i + 1) / files.length);
+      metas.push({ name: f.name, bytes: f.size, sha: isAudioFile(f) ? await fileSha(f) : null, folder: fileFolder(f) });
+    }
+    if (open !== root) return;
+    // Не звук (картинка, документ, выбранные вместе с записями) сервер посчитает и пропустит.
+    metas.forEach((m, i) => { if (!isAudioFile(files[i])) m.skip = true; });
+    try {
+      const parts = [];
+      for (let i = 0; i < metas.length; i += 200) parts.push(metas.slice(i, i + 200));
+      if (parts.length > 1) { toast("За один раз — до 200 файлов. Возьму первые 200."); }
+      const fs = files.slice(0, 200), ms = parts[0];
+      const r = await api("/quran/recs/check", { method: "POST", body: JSON.stringify({ files: ms }) });
+      showCheck(fs, ms, r);
+    } catch (e) { toast(e.message); showPick(); }
+  }
+
+  /** Сводка до загрузки (Mi 2026-12-17: «загружено 100 файлов, 2 из них повтора, в итоге 98»). */
+  function showCheck(files, metas, r) {
+    scroll.innerHTML = "";
+    const g = section("Сводка");
+    for (const [label, n, hint] of checkRows(r.counts)) {
+      const b = row(g, { text: label, cls: "or-stat" });
+      b.append(el("span", "or-statn", String(n)));
+      if (hint) b.querySelector(".rc-name").append(el("span", "or-stath", ` · ${hint}`));
+    }
+    // Что убрано и почему: список под сводкой, сложен.
+    const off = r.items.filter((x) => x.kind !== "upload");
+    if (off.length) {
+      const d = el("details", "or-details");
+      d.append(el("summary", "", "Какие файлы"));
+      for (const x of off) {
+        const why = x.kind === "same" ? `как «${metas[x.of].name}»` : x.kind === "had" ? `уже есть${x.label ? `: ${x.label}` : ""}` : x.kind === "ready" ? `готово: ${x.label}` : "не звук";
+        const line = el("div", "or-dline");
+        line.append(el("span", "or-dname", metas[x.i].name), el("span", "or-dwhy", why));
+        d.append(line);
+      }
+      scroll.append(d);
+    }
+    const n = r.counts.upload + r.counts.ready;
+    if (!n) {
+      note("Загружать нечего: все эти файлы уже есть.", "or-strong");
+      const back = el("button", "or-plain", "Назад");
+      back.type = "button";
+      back.onclick = showPick;
+      scroll.append(back);
+      return;
+    }
+    const go = el("button", "or-done", `Загрузить ${n} ${plural(n, "запись", "записи", "записей")} в очередь`);
+    go.type = "button";
+    go.onclick = async () => {
+      haptic();
+      go.disabled = true;
+      try {
+        const b = await api("/quran/recs/batch", { method: "POST", body: JSON.stringify({ files: metas }) });
+        await uploadBatch(b.items.filter((x) => x.uploadUrl).map((x) => ({ ...x, file: files[x.i] })));
+      } catch (e) { toast(e.message); go.disabled = false; }
+    };
+    scroll.append(go);
+    const cancel = el("button", "or-plain", "Отмена");
+    cancel.type = "button";
+    cancel.onclick = showPick;
+    scroll.append(cancel);
+  }
+
+  /** Файлы по одному прямо в хранилище; каждый загруженный сразу встаёт в очередь разбора. */
+  async function uploadBatch(todo) {
+    busyBatch = true;
+    stopPoll();
+    const failed = [];
+    let doneBytes = 0;
+    const total = todo.reduce((s, x) => s + x.file.size, 0) || 1;
+    scroll.innerHTML = "";
+    const g = section("");
+    const st = row(g, { text: "Загружаю…" });
+    const bar = progressBar(g);
+    note("Не закрывайте приложение, пока идёт загрузка. Разбор пойдёт сам, по одной записи.");
+    for (let i = 0; i < todo.length && open === root; i++) {
+      const x = todo[i];
+      st.querySelector(".rc-name").textContent = `Загружаю ${i + 1} из ${todo.length}`;
+      try {
+        await putFile(x.uploadUrl, x.file, (p) => bar((doneBytes + p * x.file.size) / total));
+        await api(`/quran/rec/${x.id}/start`, { method: "POST" });
+      } catch { failed.push(x); }
+      doneBytes += x.file.size;
+      bar(doneBytes / total);
+    }
+    busyBatch = false;
+    if (open !== root) return;
+    if (failed.length) {
+      scroll.innerHTML = "";
+      note(`Не загрузились: ${failed.length} ${plural(failed.length, "файл", "файла", "файлов")}.`, "or-strong");
+      const fg = section("");
+      row(fg, { text: "Загрузить их ещё раз", onClick: () => uploadBatch(failed) });
+      row(fg, { text: "К пачке", chev: true, onClick: showBatch });
+      return;
+    }
+    showBatch();
+  }
+
+  /**
+   * «На проверку»: сводка после распознавания, «Принять уверенные разом», записи по чтецам (группа подписывается одним
+   * нажатием), каждая открывается той же шторкой записи. Пока пачка разбирается, список обновляется сам.
+   */
+  async function showBatch() {
+    stopPoll();
+    stopListen();
+    rec = null;
+    fromBatch = false;
+    let data;
+    try { data = await api("/quran/recs/review"); } catch (e) { toast(e.message); return showPick(); }
+    if (open !== root || rec || busyBatch) return;
+    // Не перерисовывать, пока человек пишет имя группы.
+    if (scroll.querySelector(".or-namebox input:focus")) { schedule(); return; }
+    const y = scroll.scrollTop;
+    scroll.innerHTML = "";
+    const top = el("button", "or-back");
+    top.type = "button";
+    top.innerHTML = `${BACK}<span>Своя запись</span>`;
+    top.onclick = () => { haptic(); showPick(); };
+    scroll.append(top);
+    const c = data.counts;
+    if (!c.total) {
+      note("Всё проверено: записи в «Кто читает».", "or-strong");
+      return;
+    }
+    if (data.batch) {
+      const b = data.batch;
+      const off = b.same + b.had + b.skipped;
+      note(`Последняя пачка: выбрано ${b.picked}${off ? `, убрано ${off} (${[b.same && `повторы ${b.same}`, b.had && `уже были ${b.had}`, b.skipped && `не звук ${b.skipped}`].filter(Boolean).join(", ")})` : ""}, в очередь ${b.picked - off}.`);
+    }
+    const stats = el("div", "or-stats");
+    for (const [label, n, tone] of reviewStats(c)) {
+      const t = el("div", `or-tile ${tone}`.trim());
+      t.append(el("b", "", String(n)), el("span", "", label));
+      stats.append(t);
+    }
+    scroll.append(stats);
+    const left = c.queued + c.uploading + c.working;
+    if (left) progressBar(section(""))(1 - left / c.total);
+    if (c.confident) {
+      const acc = el("button", "or-done or-acceptall", `Принять уверенные (${c.confident})`);
+      acc.type = "button";
+      acc.onclick = async () => {
+        haptic();
+        acc.disabled = true;
+        try { await api("/quran/recs/accept", { method: "POST", body: JSON.stringify({ confident: true }) }); showBatch(); }
+        catch (e) { toast(e.message); acc.disabled = false; }
+      };
+      scroll.append(acc);
+    }
+    const bulk = [];
+    if (c.dup) bulk.push(["Убрать похожие на повтор", data.items.filter((x) => x.status === "ready" && x.dupOf)]);
+    if (c.uploading && !busyBatch) bulk.push(["Убрать незагруженные", data.items.filter((x) => x.status === "uploading")]);
+    if (bulk.length) {
+      const bg = section("");
+      bg.classList.add("or-bulk");
+      for (const [text, items] of bulk) {
+        row(bg, { text: `${text} (${items.length})`, cls: "or-danger", onClick: async () => {
+          try { await api("/quran/recs/remove", { method: "POST", body: JSON.stringify({ ids: items.map((x) => x.id) }) }); showBatch(); } catch (e) { toast(e.message); }
+        } });
+      }
+    }
+    for (const grp of groupByName(data.items)) {
+      const title = grp.key ? (grp.name || grp.nameAr) : "Без имени";
+      // Имя отдельным куском (bdi): арабское имя не переворачивает «· 2» в начало строки.
+      const sec = el("div", "rc-sec");
+      sec.append(el("bdi", "", title), ` · ${grp.items.length}`);
+      scroll.append(sec);
+      const g = el("div", "rc-grp");
+      scroll.append(g);
+      const sign = row(g, { text: grp.key ? "Подписать иначе" : "Подписать всех", cls: "or-link", chev: true });
+      sign.onclick = () => { haptic(); nameBox(sign, grp, data.names); };
+      for (const x of grp.items) {
+        const b = row(g, { text: shortName(x, title), hint: reviewHint(x, (rs) => rangesLabel(rs, surahs)), cls: x.dupOf || x.status === "empty" || x.status === "error" ? "or-warnrow" : "" });
+        b.prepend(coverThumb(x.cover, "or-thumb or-thumb-s"));
+        b.onclick = () => { haptic(); rec = x; fromBatch = true; show(); scroll.scrollTop = 0; if (isBusy(x)) poll(); };
+      }
+    }
+    scroll.scrollTop = y;
+    if (left) schedule();
+  }
+  /** Пока пачка разбирается, список «На проверку» спрашивает сервер каждые 3 с. */
+  function schedule() {
+    stopPoll();
+    timer = setTimeout(() => { if (open === root && !rec && !busyBatch) showBatch(); }, 3000);
+  }
+
+  /** Подписать группу: имена, которые уже есть (свои записи, «Свои чтецы»), одним нажатием, или новое имя. */
+  function nameBox(anchor, grp, names) {
+    if (anchor.nextElementSibling?.classList.contains("or-namebox")) { anchor.nextElementSibling.remove(); return; }
+    const box = el("div", "or-namebox");
+    const ids = grp.items.map((x) => x.id);
+    const apply = async (name, nameAr) => {
+      try { await api("/quran/recs/names", { method: "PUT", body: JSON.stringify({ ids, name, nameAr }) }); showBatch(); } catch (e) { toast(e.message); }
+    };
+    const chips = el("div", "or-chips");
+    for (const n of (names || []).filter((n) => `${n.ru}|${n.ar}`.toLowerCase() !== grp.key).slice(0, 24)) {
+      const ch = el("button", "or-chip", n.ru || n.ar);
+      ch.type = "button";
+      if (!n.ru) ch.dir = "rtl";
+      ch.onclick = () => { haptic(); apply(n.ru, n.ar); };
+      chips.append(ch);
+    }
+    if (chips.childElementCount) box.append(chips);
+    const line = el("div", "or-nameline");
+    const inp = el("input");
+    inp.type = "text";
+    inp.maxLength = 60;
+    inp.dir = "auto";
+    inp.placeholder = "Новое имя";
+    inp.value = grp.name || grp.nameAr || "";
+    const ok = el("button", "or-apply", `Всем ${grp.items.length}`);
+    ok.type = "button";
+    ok.onclick = () => {
+      haptic();
+      const v = inp.value.trim();
+      const ar = /[\u0600-\u06ff]/.test(v);
+      apply(ar ? "" : v, ar ? v : "");
+    };
+    line.append(inp, ok);
+    box.append(line);
+    anchor.after(box);
+  }
+
   function close() {
     if (open !== root) return;
     open = null;
@@ -536,7 +853,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   open = root;
   // Открыта с кнопки ⚙ у записи в «Кто читает» (Mi 2026-12-16: «где тут эта шторка?»): сразу её склейки.
   if (recId) {
-    api(`/quran/rec/${recId}`).then((r) => { if (open !== root) return; rec = r; show(); if (r.status === "finding" || r.status === "cutting") poll(); })
+    api(`/quran/rec/${recId}`).then((r) => { if (open !== root) return; rec = r; show(); if (isBusy(r)) poll(); })
       .catch((e) => { toast(e.message); showPick(); });
   } else showPick();
 }
