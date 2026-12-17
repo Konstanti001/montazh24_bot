@@ -1,0 +1,100 @@
+// «Послушать нарезку» со шкалой и оригиналом (просьба Mi 2026-12-16): расчёты без браузера — где кусок нарезки лежит
+// в оригинале и обратно, что вырезано (повторы отдельно от пауз), где склейки, раскладка кусков как в прослушке.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  SKIP_SEC, fileToSrc, srcToFile, layoutPieces, totalOf, resultToSrc, srcToResult, keptSpans, cutSpans, repeatJoins, clock, addPeaks,
+} from "../apps/worker/public/app/quran/cutcompare.js";
+import { GAP_SEC, JOIN_FADE_SEC } from "../apps/worker/public/app/quran/seamless.js";
+
+const near = (a, b, eps = 1e-6) => assert.ok(a !== null && Math.abs(a - b) < eps, `${a} ≈ ${b}`);
+
+test("файл аята из двух кусков с кроссфейдом: секунды файла ↔ секунды оригинала", () => {
+  // Повтор вырезан: в файле [10, 14] и [16, 20] оригинала, кроссфейд 0,08 с (shift −0,08).
+  const parts = [[10, 14], [16, 20]], shift = -0.08;
+  near(fileToSrc(parts, shift, 0), 10);
+  near(fileToSrc(parts, shift, 3.9), 13.9);
+  near(fileToSrc(parts, shift, 4 - 0.08 + 1), 17); // второй кусок начинается на 3,92 с файла
+  near(srcToFile(parts, shift, 17), 4.92);
+  assert.equal(srcToFile(parts, shift, 15), null, "вырезанное в файл не попало");
+  assert.equal(fileToSrc(parts, shift, 9), null, "за концом файла");
+});
+
+test("тишина на месте повтора и вдох в конце не принадлежат оригиналу", () => {
+  const parts = [[0, 2], [3, 5]], shift = 0.25;
+  assert.equal(fileToSrc(parts, shift, 2.1), null);
+  near(fileToSrc(parts, shift, 2.25), 3);
+  near(srcToFile(parts, shift, 4), 3.25);
+  assert.equal(fileToSrc(parts, shift, 4.4), null, "вдох после последнего куска");
+});
+
+test("куски встают как в прослушке: пауза между аятами, связанные встык внахлёст", () => {
+  const ps = layoutPieces([{ dur: 3, joined: false }, { dur: 2, joined: true }, { dur: 4, joined: false }]);
+  assert.equal(ps[0].at, 0);
+  near(ps[1].at, 3 + GAP_SEC);
+  near(ps[2].at, 3 + GAP_SEC + 2 - JOIN_FADE_SEC);
+  near(totalOf(ps), ps[2].at + 4);
+  // У последнего куска «связан» не считается.
+  const one = layoutPieces([{ dur: 1, joined: true }]);
+  near(totalOf(one), 1);
+});
+
+test("нарезка ↔ оригинал с обрезанным тихим краем; паузы между аятами не из оригинала", () => {
+  const ps = layoutPieces([
+    { dur: 3.5, fa: 0.4, parts: [[1, 5]], shift: 0, joined: false }, // тихое начало 0,4 с срезано
+    { dur: 3, fa: 0, parts: [[6, 7.5], [9, 10.6]], shift: -0.1, joined: false },
+  ]);
+  near(resultToSrc(ps, 0), 1.4);
+  near(resultToSrc(ps, 1), 2.4);
+  assert.equal(resultToSrc(ps, 3.5 + GAP_SEC / 2), null);
+  near(srcToResult(ps, 2.4), 1);
+  assert.equal(srcToResult(ps, 1.2), null, "срезанный тихий край вырезан");
+  assert.equal(srcToResult(ps, 8), null, "вырезанный повтор");
+  const T = srcToResult(ps, 9.5);
+  near(T, ps[1].at + 1.5 - 0.1 + 0.5);
+  near(resultToSrc(ps, T), 9.5);
+});
+
+test("что вырезано: повтор внутри аята отдельно от пауз и краёв", () => {
+  const ps = layoutPieces([
+    { dur: 3.6, fa: 0, parts: [[1, 4.6]], shift: 0, joined: false },
+    { dur: 3, fa: 0, parts: [[6, 7.5], [9, 10.5]], shift: 0, joined: false },
+  ]);
+  const kept = keptSpans(ps);
+  assert.deepEqual(kept.map((s) => s.map((x) => Math.round(x * 100) / 100)), [[1, 4.6], [6, 7.5], [9, 10.5]]);
+  const holes = cutSpans(12, ps, kept);
+  assert.deepEqual(holes.map((h) => [Math.round(h.from * 10) / 10, Math.round(h.to * 10) / 10, h.kind]), [
+    [0, 1, "gap"], [4.6, 6, "gap"], [7.5, 9, "repeat"], [10.5, 12, "gap"],
+  ]);
+});
+
+test("склейка повтора отмечена посреди кроссфейда", () => {
+  const ps = layoutPieces([{ dur: 2.9, fa: 0, parts: [[0, 1.5], [3, 4.5]], shift: -0.1, joined: false }]);
+  const j = repeatJoins(ps);
+  assert.equal(j.length, 1);
+  near(j[0], 1.45);
+});
+
+test("время по-русски с десятыми, стрелки на 2 секунды", () => {
+  assert.equal(clock(0), "0:00,0");
+  assert.equal(clock(75.34), "1:15,3");
+  assert.equal(clock(59.96), "1:00,0");
+  assert.equal(SKIP_SEC, 2);
+});
+
+test("волна: самый громкий отсчёт в своей доле времени", () => {
+  const rate = 1000, ch = new Float32Array(2000);
+  ch[100] = 0.5; ch[1500] = -0.9;
+  const p = addPeaks(new Float32Array(4), 4, [ch], rate, 0);
+  near(p[0], 0.5); near(p[1], 0.9); near(p[2], 0); near(p[3], 0);
+});
+
+test("шторка играет нарезку новым плеером, метки кеша общие", () => {
+  const own = readFileSync(new URL("../apps/worker/public/app/quran/ownrec.js", import.meta.url), "utf8");
+  assert.match(own, /mountCutPlayer\(/);
+  const cc = readFileSync(new URL("../apps/worker/public/app/quran/cutcompare.js", import.meta.url), "utf8");
+  const q = readFileSync(new URL("../apps/worker/public/app/quran/quran.js", import.meta.url), "utf8");
+  const stamp = (src) => src.match(/seamless\.js\?v=(\w+)/)[1];
+  assert.equal(stamp(cc), stamp(q), "seamless.js с одной меткой в cutcompare.js и quran.js");
+});

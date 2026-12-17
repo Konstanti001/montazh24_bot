@@ -20,7 +20,7 @@ import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
 import { addToCollection, colOut, colReciter, colReciterEntry, deleteColItem, listCollection, renameTheme, themeNames, themesEditor, themesEnabled, type ColRow } from "../lib/themes.ts";
-import { cleanName, cleanTitle as cleanRecTitle, getRec, REC_COVER_MAX, recCoverKey, recLogpKey, recEnabled, recReciter, recRecitersFor, recView, runRec, startRec, uploadedRec, type RecRow } from "../lib/recordings.ts";
+import { cleanName, cleanTitle as cleanRecTitle, getRec, REC_COVER_MAX, recCompare, recCoverKey, recLogpKey, recEnabled, recReciter, recRecitersFor, recView, runRec, startRec, uploadedRec, type RecRow } from "../lib/recordings.ts";
 import { cleanCutOpts, cleanRecRanges, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, themeOf } from "@montazher/shared";
 import { ayahFirstStyle, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
@@ -274,6 +274,19 @@ quran.get("/recs", async (c) => {
 quran.get("/rec/:id", async (c) => {
   const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
   return row ? c.json(await recView(c.env, row)) : c.json({ error: "not_found" }, 404);
+});
+
+/**
+ * «Послушать нарезку» with the time bar (Mi 2026-12-16): the ayahs' files and where each lies in the original, so the
+ * page lays the cut over the original and shows what was cut out and how the joins went. The original: admins only.
+ */
+quran.get("/rec/:id/compare", async (c) => {
+  const user = c.get("user");
+  const row = await getRec(c.env, user.id, c.req.param("id"));
+  if (!row) return c.json({ error: "not_found" }, 404);
+  if (row.status !== "ready") return c.json({ error: "not_ready", detail: "Запись ещё режется." }, 409);
+  const r = await recCompare(c.env, row, isAdmin(c.env, user.id));
+  return r ? c.json(r) : c.json({ error: "no_timing", detail: "Нарежьте запись заново: разметки нет." }, 409);
 });
 
 /** The file is uploaded: look for its ayahs. Also «try again» after an error. */

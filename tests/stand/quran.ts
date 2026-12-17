@@ -9,7 +9,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { QURAN_PIN_LOOKS } from "@montazher/shared";
+import { globalAyah, QURAN_PIN_LOOKS } from "@montazher/shared";
+import { execFileSync } from "node:child_process";
+import { cutArgs, keptParts } from "../../media-engine/src/align.ts";
+import { recStyles } from "../../media-engine/src/recording.ts";
 import { quran } from "../../apps/worker/src/api/quran.ts";
 import { handleRecCallback, recJobId, type RecRow } from "../../apps/worker/src/lib/recordings.ts";
 import { callbackToken } from "../../apps/worker/src/lib/crypto.ts";
@@ -50,6 +53,36 @@ const BUCKET = {
 db.prepare(`INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, status, ranges, created_at, updated_at, title)
   VALUES ('standrec', ?, 'own.recstandrec', 'Фаиз аль-Харис', '', 'users/100/quran-rec/standrec.mp3', 'ready', '[{"surah":2,"from":12,"to":20}]', ?, ?, 'Аль-Бакара о лицемерах')`)
   .run(USER, Date.now() - 1000, Date.now() - 1000);
+// «Послушать нарезку» со шкалой и оригиналом (Mi 2026-12-16): запись Ат-Таубы 128–129 со звуком. «Оригинал» —
+// слоги-тоны 41,5 с с перечитанным куском в первом аяте (8–10 с) и паузами; файлы аятов режет настоящий код контейнера
+// (`cutArgs` + `recStyles`), поэтому шкала на стенде такая же, как у записи в боте. Нужен ffmpeg.
+const CMP_TIMING = { duration: 41.5, ayahs: [
+  { start: 0.6, end: 19.9, from: 0.4, to: 20.2, conf: -0.4, joined: true, words: [[0.6, 1]], segments: [[0.4, 7.9], [10.1, 20.2]] },
+  { start: 20.2, end: 38.4, from: 20.2, to: 38.9, conf: -0.6, joined: false, words: [[20.2, 21]] },
+] };
+const CMP_CUT = { smooth: 80, gapIn: 0, breath: 0 };
+function seedCompare() {
+  try {
+    const dir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? "/tmp", "stand-cmp-"));
+    const src = path.join(dir, "orig.mp3");
+    // Слоги по 0,25 с (как чтение), тишина: 0–0,4, 7,9–8,1 (перед повтором), 20,2… нет (аяты связаны), 38,9–41,5.
+    const speech = "(between(t,0.4,7.9)+between(t,8.1,20.2)+between(t,20.2,38.9))*(0.35+0.3*sin(2*PI*t*0.37))*abs(sin(2*PI*t*2))";
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `aevalsrc='${speech}*sin(2*PI*(180+40*sin(2*PI*t*0.5))*t)':s=44100:d=41.5`,
+      "-ac", "1", "-c:a", "libmp3lame", "-b:a", "96k", src]);
+    stored.set("users/100/quran-rec/standcmp.mp3", fs.readFileSync(src));
+    const styles = recStyles({ ayahs: CMP_TIMING.ayahs as never }, CMP_CUT);
+    CMP_TIMING.ayahs.forEach((a, i) => {
+      const out = path.join(dir, `a${i}.mp3`);
+      execFileSync("ffmpeg", cutArgs(src, keptParts(a as never), out, styles[i]));
+      stored.set(`quran-cache/audio/own.recstandcmp/${globalAyah(9, 128 + i)}.mp3`, fs.readFileSync(out));
+    });
+    stored.set("quran-own/own.recstandcmp/timing/rec.json", JSON.stringify(CMP_TIMING));
+    db.prepare(`INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, bytes, status, ranges, created_at, updated_at, title, duration, joins, repeats, cut_opts)
+      VALUES ('standcmp', ?, 'own.recstandcmp', 'Фаиз аль-Харис', '', 'users/100/quran-rec/standcmp.mp3', ?, 'ready', '[{"surah":9,"from":128,"to":129}]', ?, ?, 'Конец Ат-Таубы', 41.5, 1, 1, ?)`)
+      .run(USER, fs.statSync(src).size, Date.now() - 500, Date.now() - 500, JSON.stringify(CMP_CUT));
+  } catch (e) { console.warn("стенд: запись со шкалой не собрана (нет ffmpeg?)", e); }
+}
+seedCompare();
 const env = {
   DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
   ADMIN_IDS: String(USER), TELEGRAM_BOT_TOKEN: "1:x", R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
@@ -134,7 +167,17 @@ http.createServer(async (req, res) => {
       // Ссылки на хранилище (обложки записей) вместо R2.
       const v = stored.get(u.slice("/stand-r2/".length));
       if (!v) return send(res, 404, "text/plain", "not found");
-      return send(res, 200, u.endsWith(".png") ? "image/png" : "image/jpeg", typeof v === "string" ? Buffer.from(v) : Buffer.from(v as ArrayBuffer));
+      const type = u.endsWith(".png") ? "image/png" : u.endsWith(".mp3") ? "audio/mpeg" : u.endsWith(".json") ? "application/json" : "image/jpeg";
+      const buf = typeof v === "string" ? Buffer.from(v) : Buffer.from(v as ArrayBuffer);
+      // Куски файла по Range, как отдаёт R2: без них <audio> не перематывает.
+      const m = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ""));
+      if (m) {
+        const a = Number(m[1]), z = Math.min(buf.length - 1, m[2] ? Number(m[2]) : buf.length - 1);
+        res.writeHead(206, { "content-type": type, "content-range": `bytes ${a}-${z}/${buf.length}`, "accept-ranges": "bytes", "content-length": z - a + 1 });
+        return res.end(buf.subarray(a, z + 1));
+      }
+      res.writeHead(200, { "content-type": type, "accept-ranges": "bytes", "cache-control": "no-store" });
+      return res.end(buf);
     }
     if (u.startsWith("/api/")) {
       const chunks: Buffer[] = [];

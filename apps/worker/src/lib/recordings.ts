@@ -1,5 +1,5 @@
 import {
-  cleanCutOpts, cleanRecRanges, globalAyah, isRecReciter, ownKeys, recReciterId, REC_MAX_BYTES, SURAH_AYAHS, type RecRange,
+  cleanCutOpts, cleanRecRanges, globalAyah, type RecCutOpts, isRecReciter, ownKeys, recReciterId, REC_MAX_BYTES, SURAH_AYAHS, type RecRange,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
@@ -283,6 +283,63 @@ export async function finishRec(env: Pick<Env, "BUCKET">, rid: string, ranges: R
   for (const [s, list] of bySurah) {
     await env.BUCKET.put(ownKeys.timing(rid, s), JSON.stringify({ surah: s, recording: true, ayahs: list }), { httpMetadata: { contentType: "application/json" } });
   }
+}
+
+// ---------- «сравнить оригинал и нарезку» (Mi 2026-12-16) ----------
+
+/** The parts of the source an ayah's file keeps (as `keptParts` in media-engine/src/align.ts). */
+export function recKeptParts(a: Pick<TimedAyah, "from" | "to"> & { segments?: unknown }): [number, number][] {
+  const s = (Array.isArray(a.segments) ? a.segments : []).filter((x): x is [number, number] =>
+    Array.isArray(x) && Number.isFinite(x[0]) && Number.isFinite(x[1]) && x[1] > x[0]);
+  return s.length ? s : [[a.from, a.to]];
+}
+
+/**
+ * How an ayah's file lies over its parts of the source, seconds (the same numbers as `recStyles` + `cutPlan` in
+ * media-engine/src/align.ts; a test checks): each join moves the time by `shift` (silence put in where a repeat was
+ * cut out, or minus the crossfade), and `tail` of silence (a breath) ends the file.
+ */
+export function recFileShape(parts: [number, number][], cut: RecCutOpts, joinedNext: boolean): { shift: number; tail: number } {
+  const s = cut.smooth / 1000;
+  const inner = parts.length > 1;
+  const minLen = Math.min(...parts.map(([x, y]) => y - x));
+  const xf = inner && cut.gapIn <= 0 && s > 0 ? Math.max(0, Math.min(s, minLen * 0.45)) : 0;
+  const round = (x: number) => Math.round(x * 10000) / 10000;
+  return { shift: round(inner ? (cut.gapIn > 0 ? cut.gapIn : -xf) : 0), tail: joinedNext ? cut.breath : 0 };
+}
+
+/**
+ * What the page needs to lay the cut over the original: each ayah's file (link), the parts of the source it keeps and
+ * how the joins move its time; the original file itself only for admins (testers, Mi 2026-12-16).
+ */
+export async function recCompare(env: Env, row: RecRow, admin: boolean) {
+  const o = await env.BUCKET.get(recTimingKey(row.reciter_id));
+  if (!o) return null;
+  const t = (await o.json()) as { duration?: number; ayahs?: (TimedAyah & { segments?: unknown })[] };
+  const all = t.ayahs ?? [];
+  const cut = cleanCutOpts(parse(row.cut_opts));
+  const ayahs = [];
+  let i = 0;
+  for (const r of recRanges(row)) {
+    for (let a = r.from; a <= r.to; a++, i++) {
+      const x = all[i];
+      if (!x) continue;
+      const parts = recKeptParts(x);
+      // The container puts the breath after any ayah joined to the next one in the recording; the reel and the
+      // listening join only ayahs of one passage (as `finishRec`).
+      const shape = recFileShape(parts, cut, Boolean(x.joined) && i + 1 < all.length);
+      ayahs.push({
+        key: `${r.surah}:${a}`, parts, ...shape, joined: Boolean(x.joined) && a < r.to,
+        url: await presign(env, qcache.audio(row.reciter_id, globalAyah(r.surah, a)), "GET", LINK_SEC),
+      });
+    }
+  }
+  return {
+    duration: Number(t.duration) || row.duration || null,
+    src: admin ? await presign(env, row.src_key, "GET", LINK_SEC) : null,
+    bytes: row.bytes,
+    ayahs,
+  };
 }
 
 /** News from the container about one recording. The answer to «found» is the plan of the cut. */

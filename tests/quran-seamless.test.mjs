@@ -85,16 +85,15 @@ test("мягкие края и расписание: пауза 0,7 с, связ
   assert.ok(JOIN_FADE_SEC <= 0.01, "нахлёст короче 10 мс: на слух шва нет, слова не съедаются");
 });
 
-test("«Послушать нарезку» своей записи тоже играет слитно", () => {
-  const own = read("apps/worker/public/app/quran/ownrec.js");
-  assert.match(own, /import \{ playSeamless \} from "\.\/seamless\.js\?v=\w+";/);
-  assert.match(own, /run\.player = playSeamless\(keys\.length, \{/);
-  assert.match(own, /joined: Boolean\(x\.joined\) && keys\[i \+ 1\] === `\$\{s\}:\$\{a \+ 1\}`/);
-  assert.equal(own.includes("new Audio();\n    const fetchOne"), false, "старого проигрывания по одному файлу нет");
+test("«Послушать нарезку» своей записи тоже играет слитно (плеер со шкалой на тех же кусках)", () => {
+  const cc = read("apps/worker/public/app/quran/cutcompare.js");
+  assert.match(cc, /import \{[^}]*shapePiece[^}]*\} from "\.\/seamless\.js\?v=\w+";/);
+  assert.match(cc, /const s = shapePiece\(ctx, o\.audio, o\.g, \{ prevJoined, joined \}\);/);
+  assert.match(read("apps/worker/public/app/quran/ownrec.js"), /mountCutPlayer\(/);
 });
 
 test("метка кеша seamless.js везде одна (Telegram держит старый JS)", () => {
-  const files = ["apps/worker/public/app/quran/quran.js", "apps/worker/public/app/quran/ownrec.js", "apps/worker/public/app/quran/index.html"];
+  const files = ["apps/worker/public/app/quran/quran.js", "apps/worker/public/app/quran/cutcompare.js", "apps/worker/public/app/quran/index.html"];
   const stamps = new Set(files.flatMap((f) => [...read(f).matchAll(/seamless\.js(\?v=\w+)/g)].map((m) => m[1])));
   assert.equal(stamps.size, 1, [...stamps].join(", "));
 });

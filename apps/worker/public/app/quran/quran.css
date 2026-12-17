@@ -772,3 +772,45 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* Кнопка настроек своей записи в «Кто читает»: сразу её склейки (Mi 2026-12-16 не нашёл их). Поле касания 44 px. */
 .rc-edit { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 -12px 0 -4px; flex-shrink: 0; cursor: pointer; }
 .rc-tune { width: 22px; height: 22px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; }
+
+/* «Послушать нарезку» со шкалой (Mi 2026-12-16): шкала нарезки, у админов под ней шкала оригинала, ряд кнопок.
+   Волна столбиками 2 px через 1 px, как в «Диктофоне» iOS; дорожка ловит палец на высоте 44 px (Apple HIG), тянуть
+   можно в любом месте. Играет та шкала, на которой подпись золотом; линия-бегунок 2 px золотом, на второй шкале то же
+   место тонкой белой линией. Подписи 13 px (HIG Footnote), время цифрами одной ширины. Кнопки 44×44, ▶ 56 px золотом
+   (главное действие крупнее, как в «Подкастах»), значки линией 1,8 px, как остальные в шторке. Вырезанный повтор
+   на оригинале — бледно-красная полоса (тот же красный, что у записи голосом), паузы и края — просто бледнее. */
+.cc { padding: 6px 14px 10px; }
+.cc-wait { padding: 8px 0 2px; }
+.cc-wait-t { display: block; font-size: 15px; color: var(--hint); font-variant-numeric: tabular-nums; margin-bottom: 10px; }
+.cc-bar { margin: 0; }
+.cc-lane + .cc-lane { margin-top: 6px; }
+.cc-lh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; min-height: 32px; margin: 0; padding: 6px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--hint); font: 13px/1.3 -apple-system, system-ui, sans-serif; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cc-ln { letter-spacing: .04em; text-transform: uppercase; transition: color .2s; }
+.cc-lt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cc-lane.on .cc-ln { color: var(--accent); }
+.cc-lane.on .cc-lt { color: var(--text); }
+.cc.one .cc-ln { visibility: hidden; }
+.cc-track { position: relative; height: 44px; touch-action: none; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
+.cc-track:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 6px; }
+.cc-track canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cc-head, .cc-ghost { position: absolute; top: -3px; bottom: -3px; left: -1px; width: 2px; border-radius: 1px; pointer-events: none; will-change: transform; }
+.cc-head { background: var(--accent-light); box-shadow: 0 0 6px rgba(240, 215, 154, .55); }
+.cc-head::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent-light); transition: transform .15s cubic-bezier(.2, 0, 0, 1); }
+.cc-lane.drag .cc-head::before { transform: scale(1.4); }
+.cc-ghost { width: 1px; left: -.5px; background: rgba(255, 255, 255, .6); }
+.cc-marks { position: relative; height: 16px; }
+.cc-num { position: absolute; top: 2px; transform: translateX(1px); font-size: 11px; line-height: 1.2; color: var(--hint); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.cc-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #FF6B5E; vertical-align: 1px; margin-right: 5px; }
+.cc-jdot { position: absolute; top: 7px; margin: 0 0 0 -3px; }
+.cc-lane-src .cc-marks { height: 4px; }
+.cc-sum { margin: 6px 0 0; font-size: 13px; line-height: 1.35; color: var(--hint); font-variant-numeric: tabular-nums; }
+.cc-ctl { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding: 0 6px; }
+.cc-b { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .1s, background .1s; }
+.cc-b:active { background: rgba(255, 255, 255, .06); transform: scale(.94); }
+.cc-sp { pointer-events: none; }
+.cc-ic { width: 26px; height: 26px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cc-start .cc-ic { width: 22px; height: 22px; }
+.cc-b.cc-play { width: 56px; height: 56px; background: linear-gradient(135deg, #E9CD8C, #C5A059 60%, #AE8B4A); }
+.cc-b.cc-play:active { background: linear-gradient(135deg, #E9CD8C, #C5A059 60%, #AE8B4A); }
+.cc-play .cc-ic { width: 26px; height: 26px; stroke: none; fill: var(--accent-text); }
+.cc.still .cc-head::before, .cc.still .cc-b { transition: none; }

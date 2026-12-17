@@ -134,7 +134,7 @@ export const FADE_MS = 40;
 
 // Один звуковой контекст на страницу: новый на каждое нажатие заново настраивал звук iPhone (слышен писк).
 let shared = null, idleTimer = null, active = 0;
-function audioContext() {
+export function audioContext() {
   clearTimeout(idleTimer);
   active++;
   if (!shared || shared.state === "closed") {
@@ -145,24 +145,53 @@ function audioContext() {
   return shared;
 }
 /** Когда ничего не играет, контекст засыпает (батарея), следующий ▶ его будит. */
-function idle() {
+export function idle() {
   if (--active > 0) return;
   active = 0;
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => shared?.suspend?.().catch(() => {}), 1500);
 }
 /** Плавно к громкости `to` за FADE_MS от текущего значения. */
-function fade(ctx, gain, to) {
+export function fade(ctx, gain, to) {
   const t = ctx.currentTime, g = gain.gain;
   g.cancelScheduledValues(t);
   g.setValueAtTime(g.value, t);
   g.linearRampToValueAtTime(to, t + FADE_MS / 1000);
 }
 
-const decode = (ctx, ab) => new Promise((ok, no) => {
+/**
+ * Переключатель «Бесшумно» на iPhone глушит Web Audio, но не <audio>: просим режим «воспроизведение» (один раз:
+ * каждая смена режима перестраивает звук телефона), а где этого нельзя, держим в `el` (<audio>) тишину.
+ * Вызывать из нажатия. Возвращает `el`, если в нём крутится тишина (его pause()/play() вместе с Web Audio), иначе null.
+ */
+export function unmuteWebAudio(el) {
+  try { if (navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; } catch { /* старый WebKit */ }
+  const keep = !navigator.audioSession && el ? el : null;
+  if (keep) { silence ??= silentWav(); keep.loop = true; keep.src = silence; keep.play().catch(() => {}); }
+  return keep;
+}
+
+export const decode = (ctx, ab) => new Promise((ok, no) => {
   const p = ctx.decodeAudioData(ab, ok, no); // старый Safari знает только вариант с колбэками
   if (p?.then) p.then(ok, no);
 });
+
+/**
+ * Один расшифрованный кусок, как он звучит на дорожке: без служебной тишины MP3, с обрезанными тихими краями (кроме
+ * стороны связки) и мягкими краями. `g` — заголовок LAME (`mp3Gapless`). Возвращает буфер и где он лежит в файле:
+ * `e0` — первый отсчёт звука файла (после служебной тишины), `a` — первый отсчёт буфера, отсчёты расшифровки.
+ */
+export function shapePiece(ctx, audio, g, { trim = true, prevJoined = false, joined = false } = {}) {
+  const rate = audio.sampleRate;
+  const chs = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
+  const [e0, e1] = encoderTrim(g, audio.length, rate);
+  let a = e0, z = e1;
+  if (trim) [a, z] = edgeTrim(chs, rate, a, z, { start: !prevJoined, end: !joined });
+  const buf = ctx.createBuffer(chs.length, z - a, rate);
+  const out = chs.map((c, k) => { const d = c.slice(a, z); buf.copyToChannel ? buf.copyToChannel(d, k) : buf.getChannelData(k).set(d); return buf.getChannelData(k); });
+  applyFades(out, Math.round((prevJoined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate), Math.round((joined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate));
+  return { buf, e0, a, z, rate };
+}
 
 /**
  * Играет `count` кусков подряд как один файл. `load(i)` даёт { url, joined } (joined: чтец связал этот кусок со
@@ -172,11 +201,7 @@ const decode = (ctx, ab) => new Promise((ok, no) => {
  */
 export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {}, el = null }) {
   const ctx = audioContext();
-  // Переключатель «Бесшумно» на iPhone глушит Web Audio, но не <audio>: просим режим «воспроизведение» (один раз:
-  // каждая смена режима перестраивает звук телефона), а где этого нельзя, держим в <audio> тишину.
-  try { if (navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; } catch { /* старый WebKit */ }
-  const keep = !navigator.audioSession && el ? el : null;
-  if (keep) { silence ??= silentWav(); keep.loop = true; keep.src = silence; keep.play().catch(() => {}); }
+  const keep = unmuteWebAudio(el);
   // Общая громкость: ▶, пауза и стоп плавно поднимают и гасят звук, а не обрывают волну посреди (писк, Mi 2026-12-16).
   const master = ctx.createGain();
   master.gain.value = 0;
@@ -226,14 +251,8 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
       }
       got.delete(i);
       if (run.stopped) return;
-      const rate = audio.sampleRate;
-      const chs = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
       const joined = item.joined && i + 1 < count;
-      let [a, z] = encoderTrim(item.g, audio.length, rate);
-      if (item.trim) [a, z] = edgeTrim(chs, rate, a, z, { start: !prevJoined, end: !joined });
-      const buf = ctx.createBuffer(chs.length, z - a, rate);
-      const out = chs.map((c, k) => { const d = c.slice(a, z); buf.copyToChannel ? buf.copyToChannel(d, k) : buf.getChannelData(k).set(d); return buf.getChannelData(k); });
-      applyFades(out, Math.round((prevJoined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate), Math.round((joined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate));
+      const { buf } = shapePiece(ctx, audio, item.g, { trim: item.trim, prevJoined, joined });
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.connect(master);
