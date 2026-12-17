@@ -1,4 +1,4 @@
-import { AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -323,6 +323,16 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const { cx: titleCx, ml: titleMl, mr: titleMr } = lineBox(s.title.positionX, s.title.lineW, W);
   const titleOrg = { x: titleCx, y: H - titleMv - title.sizePx * 0.5 };
   const titleText = (text: string) => (tt.uppercase ? text.toUpperCase() : text).split(/\s+/);
+  // «Тема» (Mi 2026-12-17): the title's look. Alone it stands in the title's place at its size; with the title on
+  // screen, a smaller line right under the title's last line (the title grows upwards from its baseline, so under it
+  // there is always room it does not take). Numbers: `topicSizePx` and its note in @montazher/shared.
+  const headOn = s.title.on && (opts.labels ?? []).some((l) => l.big && assText(l.text));
+  const topicPx = topicSizePx(title.sizePx, headOn);
+  const topic: Layer = { ...title, sizePx: topicPx, outlinePx: headOn ? Math.round(title.outlinePx * (topicPx / title.sizePx) * 10) / 10 : title.outlinePx };
+  const topicGap = Math.round(topicPx * TOPIC_GAP_EM);
+  const topicAlign = headOn ? assAlign(s.title.align) + 6 : assAlign(s.title.align);
+  const topicMv = headOn ? H - titleMv + topicGap : titleMv;
+  const topicOrg = headOn ? { x: titleCx, y: H - titleMv + topicGap + topicPx * 0.5 } : titleOrg;
   // The surah and ayah name: small, straight; the style may give it its own font, size, colour and spaced letters.
   const ls = s.label;
   const labelFx0 = cameraFx(s.headLook === "translation" ? t.fx : s.fx);
@@ -555,6 +565,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     styleLine("Sub", main, assAlign(s.align), subMarginV, active, Math.max(0, ml + subShift), Math.max(0, mr - subShift)),
     styleLine("Tr", tr, assAlign(t.align), trMarginV, active, Math.max(0, trMl + trShift), Math.max(0, trMr - trShift)),
     styleLine("Title", title, assAlign(s.title.align), titleMv, active, Math.max(0, titleMl + titleShift), Math.max(0, titleMr - titleShift)),
+    styleLine("Topic", topic, topicAlign, topicMv, active, Math.max(0, titleMl + titleShift), Math.max(0, titleMr - titleShift)),
     styleLine("Label", label, 8, Math.round(ls.positionY * H), active),
     styleLine("Reciter", reciter, 2, Math.round((1 - rs.positionY) * H), active),
     // Shapes (lines, bars, the card): drawn with \\p1 at their own place, no outline or shadow of their own.
@@ -627,6 +638,16 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       const [a, ag] = titleIn(l.start, l.end), f0 = titleFade("\\fad(150,0)");
       if (glow) lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{${f0}${fx}${ag}${glow}}${markWords(titleText(text), title, s.arabicFont, fx + ag + glow)}`);
       lines.push(`Dialogue: ${glow ? 7 : 6},${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{${f0}${fx}${a}}${markWords(titleText(text), title, s.arabicFont, fx + a)}`);
+    }
+    else if (l.kind === "topic") {
+      // One theme after another: the old one fades out, the new one fades in («Fade through»); the first comes in
+      // with the reel, the last stays to the end.
+      const first = l.start <= 0.05, last = !(opts.labels ?? []).some((o) => o.kind === "topic" && o.start >= l.end - 0.01 && o !== l);
+      const f0 = `\\fad(${first ? 150 : TOPIC_FADE_IN_MS},${last ? 0 : TOPIC_FADE_OUT_MS})`;
+      const fx = fxTags(topic, topicOrg), glow = glowTags(topic);
+      const words_ = titleText(text);
+      if (glow) lines.push(`Dialogue: 11,${assTime(l.start)},${assTime(l.end)},Topic,,0,0,0,,{${f0}${fx}${glow}}${markWords(words_, topic, s.arabicFont, fx + glow)}`);
+      lines.push(`Dialogue: ${glow ? 12 : 11},${assTime(l.start)},${assTime(l.end)},Topic,,0,0,0,,{${f0}${fx}}${markWords(words_, topic, s.arabicFont, fx)}`);
     }
     else if (l.kind === "reciter") {
       const glow = glowTags(reciter), fx = fxTags(reciter, { x: W / 2, y: rs.positionY * H });

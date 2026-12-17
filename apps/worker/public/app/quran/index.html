@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261217g" />
-  <link rel="modulepreload" href="../subsettings.js?v=20261216r" />
+  <link rel="modulepreload" href="./quran.js?v=20261217topic" />
+  <link rel="modulepreload" href="../subsettings.js?v=20261217topic" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
   <link rel="modulepreload" href="./drum.js" />
@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261217cc" />
+  <link rel="stylesheet" href="./quran.css?v=20261217topic" />
 </head>
 <body>
   <main class="qmain">
@@ -221,6 +221,9 @@
             <div class="reveal" data-for="titleOn"><div>
               <input id="titleText" type="text" maxlength="80" placeholder="Например: Аят аль-Курси" enterkeyhint="done" />
             </div></div>
+            <!-- «Тема» (Mi 2026-12-17): тема аятов в кадре, в виде заголовка; меняется, когда начинаются аяты другой темы,
+                 как номер аята. Под тумблером — какие темы будут. Только там, где открыты «Аяты по темам». -->
+            <label class="q hidden" id="topicRow"><span class="qt"><b>Тема</b><small id="topicHint"></small></span><input id="topicOn" type="checkbox" class="switch" /></label>
             <button type="button" id="logoLink" class="tx-row tx-nav"><span class="tx-l">Логотип</span><span class="tx-v" id="logoName">…</span><span class="tx-go" aria-hidden="true"></span></button>
           </div>
           <input id="name" type="text" maxlength="60" placeholder="Название проекта" />
@@ -306,6 +309,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261217g"></script>
+  <script type="module" src="./quran.js?v=20261217topic"></script>
 </body>
 </html>

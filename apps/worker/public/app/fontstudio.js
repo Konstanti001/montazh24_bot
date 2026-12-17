@@ -12,7 +12,7 @@ import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, STD_ID, STD_NAME, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261216r";
+} from "./subsettings.js?v=20261217topic";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -99,7 +99,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261216r", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261217topic", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -161,6 +161,7 @@ const HTML = `
     </div>
     <div class="fs-line tr" data-fs="trLine"><div class="fs-sel" data-layer="tr" data-fs="trSel"><div class="fs-anim" data-fs="trAnim"><div class="fs-txt" data-fs="trTxt"></div></div>${HANDLES}</div><i class="fs-edge l" data-h="edgeL" data-layer="tr"></i><i class="fs-edge r" data-h="edgeR" data-layer="tr"></i></div>
     <div class="fs-line ti" data-fs="tiLine"><div class="fs-sel" data-layer="title" data-fs="tiSel"><div class="fs-anim" data-fs="tiAnim"><div class="fs-txt" data-fs="tiTxt"></div></div>${HANDLES}</div><i class="fs-edge l" data-h="edgeL" data-layer="title"></i><i class="fs-edge r" data-h="edgeR" data-layer="title"></i></div>
+    <div class="fs-line tp hidden" data-fs="tpLine"><div class="fs-txt" data-fs="tpTxt"></div></div>
     <div class="fs-rec hidden" data-fs="rec" aria-hidden="true"></div>
     <div class="fs-logo hidden" data-fs="logo"><img alt="" draggable="false" data-fs="logoImg" /><i class="fs-lh" data-lh></i></div>
     <div class="fs-modes" data-fs="modes">
@@ -368,6 +369,28 @@ export async function openFontStudio(opts = {}) {
   // editor takes the typed text into its title field (opts.onTitle); without a page it stays here as the example.
   let titleOwn = opts.onTitle ? null : store.get("title", "") || null, titleEdit = false;
   const titleText = () => (titleOwn ?? opts.sample?.title) || "Заголовок";
+  /**
+   * «Тема» Корана (Mi 2026-12-17): только образец, без ручек — она в виде заголовка. Те же числа, что в кадре
+   * (TOPIC_SCALE, TOPIC_GAP_EM в shared/quran-themes.ts): с заголовком строкой под ним в 0.6 его размера, без — на его месте.
+   */
+  const paintTopic = (st, k, H, tiB, withTitle) => {
+    const line = q("tpLine"), txt = q("tpTxt"), text = opts.sample?.topic;
+    line.classList.toggle("hidden", !text);
+    if (!text) return;
+    const tl = titleLayer(st), px = withTitle ? Math.max(30, Math.round(tl.sizePx * 0.6)) : tl.sizePx;
+    const outline = withTitle ? Math.round(tl.outlinePx * (px / tl.sizePx) * 10) / 10 : tl.outlinePx;
+    paintTitle(txt, { ...st, title: { ...st.title, sizePx: px, outlinePx: outline } }, k, text, /[\u0600-\u06FF]/.test(text) ? "ar" : "ru");
+    const ti = q("tiLine");
+    line.style.left = ti.style.left; line.style.width = ti.style.width; line.style.textAlign = ti.style.textAlign;
+    // Under the title's text as it stands (its plate and stretch moved it a little off its line's box), without the
+    // half-leading of both lines (line-height 1.25): libass puts the line boxes edge to edge, then the gap.
+    if (withTitle) {
+      const r = q("tiTxt").getBoundingClientRect(), top0 = line.offsetParent.getBoundingClientRect().top;
+      line.style.bottom = ""; line.style.top = `${r.bottom - top0 - 0.125 * tl.sizePx * k + (Math.round(px * 0.2) - 0.125 * px) * k}px`;
+    }
+    else { line.style.top = ""; line.style.bottom = `${tiB}px`; }
+    txt.style.transform = lineTransform(tl.fx, k, txt.offsetHeight);
+  };
   function setTitle(v) {
     titleOwn = v.slice(0, 80);
     if (opts.onTitle) opts.onTitle(titleOwn); else store.set("title", titleOwn);
@@ -950,6 +973,7 @@ export async function openFontStudio(opts = {}) {
     q("trLine").style.bottom = `${trB}px`;
     const tiB = bottomOf(ti.positionY);
     q("tiLine").style.bottom = `${tiB}px`;
+    paintTopic(st, k, H, tiB, showTi);
     V.trY = 1 - trB / (H * k);
     // The glass plate with its handles goes to the chosen layer; the two mode buttons sit under it.
     const act = isTitle() ? (showTi ? "title" : showMain ? "main" : "tr") : isTr() && !showTr ? "main" : !isTr() && !showMain ? "tr" : V.layer;

@@ -4,7 +4,7 @@
 // ставит эти аяты в шаг 1 и запись чтецом. Если сервер ошибся, аяты можно указать самому.
 import { pushBack } from "../backstack.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
-import { recThemeBlock } from "./themes.js?v=20261216th";
+import { recThemeBlock } from "./themes.js?v=20261217topic";
 import { mountCutPlayer } from "./cutcompare.js?v=20261217f";
 
 const tg = () => globalThis.Telegram?.WebApp;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanThemeName, RUKU_COUNT, RUKU_NAMES_RU, RUKU_STARTS, rukuOf, rukuRange, SURAH_AYAHS, themesFor } from "./index.ts";
+import { ayahTopics, cleanThemeName, RUKU_COUNT, topicSizePx, RUKU_NAMES_RU, RUKU_STARTS, rukuOf, rukuRange, SURAH_AYAHS, themesFor } from "./index.ts";
 
 test("556 ruku cover the whole Quran, each with a Russian name", () => {
   assert.equal(RUKU_COUNT, 556);
@@ -43,4 +43,15 @@ test("bad input finds nothing", () => {
   assert.deepEqual(themesFor([{ surah: 200, from: 1, to: 2 }]).themes, []);
   assert.equal(cleanThemeName("  <b>Лицемеры</b>\n "), "bЛицемеры/b");
   assert.equal(cleanThemeName(5), "");
+});
+
+test("«Тема» в кадре: тема у каждого аята, бисмилла перед чужой сурой — тема следующего аята", () => {
+  const names = new Map([[2, "Свои: богобоязненные"]]);
+  const t = ayahTopics([{ key: "1:1" }, { key: "2:5" }, { key: "2:6" }, { key: "2:8" }], names);
+  assert.deepEqual(t, ["Свои: богобоязненные", "Свои: богобоязненные", "Свои: богобоязненные", RUKU_NAMES_RU[2]]);
+  // Al-Fatiha itself keeps its own theme.
+  assert.deepEqual(ayahTopics([{ key: "1:1" }, { key: "1:2" }]), [RUKU_NAMES_RU[0], RUKU_NAMES_RU[0]]);
+  assert.equal(topicSizePx(100, false), 100, "одна — размером заголовка");
+  assert.equal(topicSizePx(100, true), 60, "под заголовком — 0.6 его размера");
+  assert.equal(topicSizePx(40, true), 30, "не мельче 30 px");
 });

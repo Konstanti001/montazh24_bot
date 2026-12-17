@@ -319,6 +319,11 @@ export const QuranPartSchema = z.object({
   reciterName: z.boolean().default(false),
   /** «Заголовок»: one text over the whole reel (the page puts the first chosen ayah there; the user may rewrite it). */
   heading: z.string().max(80).default(""),
+  /**
+   * «Тема» (Mi 2026-12-17): название темы (руку) у каждого аята, как `ayahs`; в кадре подпись меняется, когда начинаются
+   * аяты другой темы, как номер аята. Заполняет Worker (названия с правками админа); нет — подписи нет.
+   */
+  topics: z.array(z.string().max(80)).max(MAX_QURAN_AYAHS + 1).optional(),
   ranges: z.array(QuranRangeSchema).min(1).max(MAX_QURAN_RANGES),
   /** Filled by the Worker from the source; the page never sends them. */
   ayahs: z.array(QuranAyahSchema).min(1).max(MAX_QURAN_AYAHS + 1),

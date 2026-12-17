@@ -425,6 +425,13 @@ test("тафсир в ролике: голос диктора и текст в s
     const rj3 = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any;
     assert.equal(JSON.parse(rj3.text_spec).quran.heading, "Аль-Ихлас 1–4");
     assert.equal(JSON.parse(rj3.brandbook).overlay.titleCard.text, "");
+    // «Тема» (Mi 2026-12-17): each ayah's theme goes to the Quran part (an admin sees «Аяты по темам»); off — none.
+    res = await call("/quran/render", OWNER, { ...base, subtitles: { enabled: true, topic: true } });
+    const rjT = db.prepare(`SELECT * FROM jobs WHERE id = ?`).get(((await res.json()) as any).jobId) as any;
+    const qT = JSON.parse(rjT.text_spec).quran;
+    assert.equal(qT.topics.length, qT.ayahs.length);
+    assert.ok(qT.topics.every((t: string) => t.length > 2), "у каждого аята своя тема");
+    assert.equal(JSON.parse(rj3.text_spec).quran.topics, undefined, "без тумблера темы нет");
 
     // The ayah off the screen, the tafsir text on: only the second line is drawn.
     res = await call("/quran/render", OWNER, { ...base, subtitles: { enabled: false }, tafsir: { slug: "russian-mokhtasar", text: "Кратко.", voice: "tts", narrator } });

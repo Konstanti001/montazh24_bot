@@ -21,7 +21,7 @@ import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
 import { addToCollection, colOut, colReciter, colReciterEntry, deleteColItem, listCollection, renameTheme, themeNames, themesEditor, themesEnabled, type ColRow } from "../lib/themes.ts";
 import { cleanName, cleanTitle as cleanRecTitle, getRec, REC_COVER_MAX, recCompare, recCoverKey, recLogpKey, recEnabled, recReciter, recRecitersFor, recView, runRec, startRec, uploadedRec, type RecRow } from "../lib/recordings.ts";
-import { cleanCutOpts, cleanRecRanges, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, themeOf } from "@montazher/shared";
+import { ayahTopics, cleanCutOpts, cleanRecRanges, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, themeOf } from "@montazher/shared";
 import { ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -938,7 +938,7 @@ quran.post("/render", async (c) => {
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown;
       grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; dim?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
-    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number };
+    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean };
     read?: unknown; trWhen?: unknown; trVoice?: unknown; narrator?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
   }>().catch(() => ({} as never));
@@ -947,6 +947,8 @@ quran.post("/render", async (c) => {
   // The tafsir after the ayahs: its text as the user left it, and who reads it.
   // Without access to the translation voice and the tafsir (Mi 2026-12-13) the reel is the recitation only.
   const extras = quranExtras(c.env, user0);
+  // «Тема» in the frame: where «Аяты по темам» is open (admins; QURAN_THEMES=all opens it to everyone).
+  const topicOn = body.subtitles?.topic === true && themesEnabled(c.env, user0.id);
   const tb = extras ? body.tafsir : undefined;
   let tafsir: { slug: QuranTafsir; text: string; voice: "tts" | "own"; ownId?: string; showText: boolean } | undefined;
   let narrator: ReturnType<typeof tafsirVoice> | undefined;
@@ -1028,7 +1030,10 @@ quran.post("/render", async (c) => {
         reciterName: body.subtitles?.reciterName === true, num: body.subtitles?.num === true,
         hl: body.subtitles?.hl === true && hasWordTimes(c.env, reciter),
         learn: body.subtitles?.learn === true,
-        heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80), ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
+        heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80),
+        // «Тема» (Mi 2026-12-17): the theme of each ayah, with the admins' names; only where «Аяты по темам» is open.
+        ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env)) } : {}),
+        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
     });
   } catch (e) {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);

@@ -814,3 +814,8 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .cc-b.cc-play:active { background: linear-gradient(135deg, #E9CD8C, #C5A059 60%, #AE8B4A); }
 .cc-play .cc-ic { width: 26px; height: 26px; stroke: none; fill: var(--accent-text); }
 .cc.still .cc-head::before, .cc.still .cc-b { transition: none; }
+
+/* «Тема» в шаге «Ролик» (Mi 2026-12-17): под словом — темы выбранных аятов одной строкой, длинные с многоточием. */
+#topicRow .qt { flex: 1; }
+#topicHint { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#topicHint:empty { display: none; }
