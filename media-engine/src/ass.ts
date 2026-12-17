@@ -1,4 +1,4 @@
-import { AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -331,9 +331,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const headRaw = s.headLook === "translation" ? { uppercase: t.uppercase, fx: t.fx } : { uppercase: s.uppercase, fx: s.fx };
   const tt = titleLook(s.title, { ...head_, ...headRaw });
   const title: Layer = { font: tt.font, sizePx: tt.sizePx, color: tt.color, outlineColor: tt.outlineColor, outlinePx: tt.outlinePx, shadow: s.title.shadow ?? s.shadow, fx: shearFx(cameraFx(tt.fx)) };
-  const titleMv = Math.round((1 - s.title.positionY) * H);
+  let titleMv = Math.round((1 - s.title.positionY) * H);
   const { cx: titleCx, ml: titleMl, mr: titleMr } = lineBox(s.title.positionX, s.title.lineW, W);
-  const titleOrg = { x: titleCx, y: H - titleMv - title.sizePx * 0.5 };
+  let titleOrg = { x: titleCx, y: H - titleMv - title.sizePx * 0.5 };
   const titleText = (text: string) => (tt.uppercase ? text.toUpperCase() : text).split(/\s+/);
   // «Тема» (Mi 2026-12-17): the title's look. Alone it stands in the title's place at its size; with the title on
   // screen, a smaller line right under the title's last line (the title grows upwards from its baseline, so under it
@@ -343,8 +343,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const topic: Layer = { ...title, sizePx: topicPx, outlinePx: headOn ? Math.round(title.outlinePx * (topicPx / title.sizePx) * 10) / 10 : title.outlinePx };
   const topicGap = Math.round(topicPx * TOPIC_GAP_EM);
   const topicAlign = headOn ? assAlign(s.title.align) + 6 : assAlign(s.title.align);
-  const topicMv = headOn ? H - titleMv + topicGap : titleMv;
-  const topicOrg = headOn ? { x: titleCx, y: H - titleMv + topicGap + topicPx * 0.5 } : titleOrg;
+  let topicMv = headOn ? H - titleMv + topicGap : titleMv;
+  let topicOrg = headOn ? { x: titleCx, y: H - titleMv + topicGap + topicPx * 0.5 } : titleOrg;
   // The surah and ayah name: small, straight; the style may give it its own font, size, colour and spaced letters.
   const ls = s.label;
   const labelFx0 = cameraFx(s.headLook === "translation" ? t.fx : s.fx);
@@ -430,6 +430,36 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   };
   /** libass gives every line of a layer the height of its font size. */
   const lineH = (l: Layer) => fontSize(l.font, l.sizePx);
+  /**
+   * The title and «Тема» never run into the surah and ayah label standing at its own height (Mi 2026-12-17: «тема на
+   * заголовок налезла… тему вниз поставить»). The looks keep them apart in 9:16; a lower frame (4:5, 1:1, 16:9) has
+   * less height for the same letters, and then the title with its theme moves right under the label.
+   */
+  const headShift = (() => {
+    const all = opts.labels ?? [];
+    if (ls.place !== "top" || !all.some((l) => !l.big && !l.kind && assText(l.text))) return 0;
+    const room = Math.max(200, W - titleMl - titleMr);
+    const tall = (l: Layer) => lineH(l) * ((l.fx.scaleY || 100) / 100);
+    const heads = s.title.on ? [...all.filter((l) => l.big).map((l) => l.text), b.overlay.titleCard.text].map(assText).filter(Boolean) : [];
+    const topics = all.filter((l) => l.kind === "topic").map((l) => assText(l.text)).filter(Boolean);
+    if (!heads.length && !topics.length) return 0;
+    const linesOf_ = (texts: string[], l: Layer) => Math.max(0, ...texts.map((x) => visLines(x, l, room, !!tt.uppercase)));
+    const base = H - titleMv;
+    const headH = tall(title) * linesOf_(heads, title);
+    const topicH = tall(topic) * linesOf_(topics, topic);
+    // The head block: the title over its baseline and the theme right under it, or the theme alone in the title's place.
+    const top = headOn ? base - headH : base - topicH;
+    const bottom = headOn ? base + (topicH ? topicGap + topicH : 0) : base;
+    const labTop = ls.positionY * H, labBottom = labTop + tall(label), gap = Math.round(label.sizePx * LABEL_HEAD_GAP_EM);
+    if (bottom <= labTop - gap || top >= labBottom + gap) return 0;
+    return Math.round(labBottom + gap - top);
+  })();
+  if (headShift) {
+    titleMv -= headShift;
+    titleOrg = { ...titleOrg, y: titleOrg.y + headShift };
+    topicMv = headOn ? topicMv + headShift : titleMv;
+    topicOrg = headOn ? { ...topicOrg, y: topicOrg.y + headShift } : titleOrg;
+  }
   const geomAt = (a: number, b: number): { main: [number, number] | null; tr: [number, number] | null; subMV: number; trMV: number; oneMain: boolean; oneTr: boolean } => {
     const t0 = (a + b) / 2;
     const g = mainOn ? timedGroups.find((x, i) => x[0]!.start <= t0 && t0 < Math.min(x.at(-1)!.end + 0.25, timedGroups[i + 1]?.[0]?.start ?? Infinity)) : undefined;

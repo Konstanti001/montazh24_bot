@@ -712,6 +712,12 @@ export function ayahTopics(ayahs: readonly { key: string }[], names?: ReadonlyMa
  */
 export const TOPIC_SCALE = 0.6;
 export const TOPIC_GAP_EM = 0.2;
+/**
+ * The least room between the surah and ayah label standing at its own height and the title or «Тема», in the label's
+ * size (Mi 2026-12-17: «тема на заголовок налезла»): half a line, as between lines of one block (Apple HIG: related
+ * items closer than unrelated ones), so the two read as two lines, not one run into the other.
+ */
+export const LABEL_HEAD_GAP_EM = 0.5;
 export const TOPIC_FADE_IN_MS = 210;
 export const TOPIC_FADE_OUT_MS = 90;
 /** Размер «Темы» по размеру заголовка (px кадра 1080×1920), с заголовком в кадре и без него. */
