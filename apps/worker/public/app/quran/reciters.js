@@ -46,6 +46,19 @@ export function reciterGroups(list) {
   ].filter((g) => g.items.length);
 }
 
+/**
+ * Свои записи в списке чтецов — как на сервере (Mi 2026-12-17: убранная запись оставалась в «Кто читает» выбранной).
+ * `mine` — строки готовых записей, `cur` — выбранный чтец. Запись коллекции и остальные чтецы остаются. Если выбранной
+ * больше нет, `next` — Мишари (или первый обычный чтец), `gone` — его надо поставить.
+ */
+export function syncRecList(list, mine, cur) {
+  const rest = list.filter((r) => !r.rec || r.col);
+  const out = [...mine, ...rest];
+  const gone = !out.some((r) => r.id === cur);
+  const next = gone ? (rest.find((r) => r.id === "ar.alafasy") || rest.find((r) => !r.rec) || out[0])?.id ?? "" : cur;
+  return { list: out, next, gone };
+}
+
 /** Своя запись читает только найденные в ней аяты: выбранные аяты (rows), которых в ней нет. */
 export function missingAyahs(r, rows = []) {
   if (!r?.rec || !Array.isArray(r.ranges)) return [];

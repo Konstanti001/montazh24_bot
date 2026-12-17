@@ -8,8 +8,8 @@ import { mountDrum } from "./drum.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
-import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216tune";
-import { openOwnRec } from "./ownrec.js?v=20261217batch";
+import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217recsync";
+import { openOwnRec } from "./ownrec.js?v=20261217recsync";
 import { ICON_THEMES, loadThemes, openThemes, rowTopics } from "./themes.js?v=20261217topic";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -138,15 +138,39 @@ function setRows(rs) {
  * «Своя запись» готова (Mi 2026-12-16): она становится чтецом в списке (сверху, у этого пользователя), её аяты встают в
  * шаг 1, перевод и остальное как обычно.
  */
-function useRecording(rec) {
+/** Своя запись (как её отдаёт сервер) — строкой «Кто читает», тем же видом, что в /config (с обложкой). */
+function recEntry(rec) {
   const ranges = rec.ranges || [];
-  const entry = { id: rec.reciter, title: rec.name || "Своя запись", ar: rec.nameAr || rec.name || "", own: true, hl: true, rec: true, recId: rec.id, ranges, surahs: [...new Set(ranges.map((r) => r.surah))] };
+  return {
+    id: rec.reciter, title: rec.name || rec.nameAr || rec.title || "Своя запись", ar: rec.nameAr || rec.name || "", own: true, hl: true, rec: true,
+    recId: rec.id, ranges, surahs: [...new Set(ranges.map((r) => r.surah))], cover: rec.cover || null,
+  };
+}
+function useRecording(rec) {
+  const entry = recEntry(rec);
+  const ranges = entry.ranges;
   S.cfg.reciters = [entry, ...S.cfg.reciters.filter((r) => r.id !== entry.id)];
   fillSelect("reciter", S.cfg.reciters, entry.id);
   setRows(ranges);
   $("reciter").value = entry.id;
   $("reciter").dispatchEvent(new Event("change"));
   savePrefsSoon();
+}
+
+/**
+ * Шторка «Своя запись» закрыта: свои записи в «Кто читает» — как на сервере (Mi 2026-12-17: запись, убранную там
+ * крестиком или «Убрать повтор», страница держала в списке выбранной, без обложки, а её настройки давали «Что-то пошло
+ * не так»; принятые из «На проверку» появлялись только после перезахода). Выбранная и убранная — встаёт обычный чтец.
+ */
+async function syncRecs() {
+  let data;
+  try { data = await api("/quran/recs"); } catch { return; }
+  const mine = (data.recordings || []).filter((x) => x.status === "ready").slice(0, 30).map(recEntry);
+  const { list, next, gone } = syncRecList(S.cfg.reciters, mine, $("reciter").value);
+  S.cfg.reciters = list;
+  fillSelect("reciter", S.cfg.reciters, next);
+  if (gone && next) { $("reciter").value = next; $("reciter").dispatchEvent(new Event("change")); savePrefsSoon(); }
+  else paintReciters();
 }
 
 /** Запись из коллекции «Аяты по темам»: чтецом (в «Кто читает», пока выбрана) и её аяты в шаг 1. */
@@ -2191,8 +2215,8 @@ async function init() {
     list: S.cfg.reciters, value: $("reciter").value, need: S.rows.map((r) => r.surah), rows: S.rows,
     // «Своя запись» (Mi 2026-12-16): а запись без выбранных аятов ставит свои аяты.
     onPick: (id, recRanges) => { if (recRanges) setRows(recRanges); $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); },
-    onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, themes: Boolean(S.cfg.ayahThemes) }) : null,
-    onEditOwn: S.cfg.ownRec ? (recId) => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, themes: Boolean(S.cfg.ayahThemes), recId }) : null,
+    onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes) }) : null,
+    onEditOwn: S.cfg.ownRec ? (recId) => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), recId }) : null,
   });
   // «Аяты по темам» (Mi 2026-12-16): значок книги в конце строки аятов; тема выбирает аяты, запись коллекции — и чтеца.
   if (S.cfg.ayahThemes) {
