@@ -1,7 +1,7 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261217topic";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261217hold";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";

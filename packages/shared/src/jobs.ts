@@ -11,6 +11,11 @@ export interface Word {
   end: number; // seconds
   /** Quran with word highlight: this word starts a new on-screen part (the parts come from the ayah split, not from counting words). */
   brk?: boolean;
+  /**
+   * Quran, the translation read after the ayah while it is already under the ayah (Mi 2026-12-17): an empty word
+   * that keeps the part before it on screen, the same card and the same shot, with no word highlighted.
+   */
+  hold?: boolean;
 }
 
 /** A stock clip shown from `start` (seconds, source timeline). The url is a Pixabay or Pexels CDN mp4. */

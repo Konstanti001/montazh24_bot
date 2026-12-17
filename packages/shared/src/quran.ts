@@ -841,8 +841,13 @@ export function quranTimeline(
         words.push({ w: c, start: round3(start), end: round3(Math.max(start + 0.1, end)), ...((o.wordTimes && o.hl !== false) || o.learn ? { brk: true } : {}) });
       });
     }
-    const lastOf = (k: number) => (k < firsts.length - 1 ? firsts[k + 1]! - 1 : words.length - 1);
     const tr = a.tr.trim();
+    // The narrator reads the translation that is already on screen under the ayah (the whole of it, not a piece of a
+    // part): nothing changes, the ayah and its translation stay as they are, in the same card and shot (Mi 2026-12-17).
+    const wholeTr = !(split.tr.length === chunks.length && chunks.length > 1);
+    const hold = trAfter && !!tr && o.trText !== false && o.subs !== false && !learnTr.length && wholeTr && words.length > i0;
+    if (hold) words.push({ w: "", start: round3(lastEnd), end: round3(Math.max(lastEnd + 0.3, t + dur - 0.05)), hold: true });
+    const lastOf = (k: number) => (k < firsts.length - 1 ? firsts[k + 1]! - 1 : words.length - 1);
     if (o.subs !== false && learnTr.length) {
       // «Обучающий режим»: under each group only its own translation, «Это Писание».
       for (const x of learnTr) if (x.text) phrases.push({ i0: x.i, i1: x.i, text: x.text });
@@ -851,8 +856,9 @@ export function quranTimeline(
         split.tr.forEach((t, k) => { if (t) phrases.push({ i0: firsts[k]!, i1: lastOf(k), text: t }); });
       } else if (tr && words.length > i0) phrases.push({ i0, i1: words.length - 1, text: tr });
     }
-    // While the narrator reads the translation: only its text, as the second line; an empty first-line word carries the time.
-    if (trAfter && tr && o.trText !== false) {
+    // Otherwise, while the narrator reads the translation: only its text; an empty first-line word carries the time
+    // (the render then draws the translation alone, in the middle, in the ayah's card).
+    if (trAfter && tr && o.trText !== false && !hold) {
       const ts = t + arDur + o.trGap!;
       words.push({ w: "", start: round3(ts), end: round3(Math.max(ts + 0.3, t + dur - 0.05)) });
       phrases.push({ i0: words.length - 1, i1: words.length - 1, text: tr });
@@ -1147,5 +1153,8 @@ export function timelineAt(tl: { words: Word[]; phrases: Phrase[] }, t: number):
   if (i < 0) i = tl.words.length ? 0 : -1;
   if (i < 0) return { main: "", tr: "", i };
   const ph = tl.phrases.find((p) => p.i0 <= i && i <= p.i1);
-  return { main: tl.words[i]!.w, tr: ph?.text ?? "", i };
+  // A held part stays on screen while its translation is read.
+  let m = i;
+  while (m > 0 && tl.words[m]!.hold) m--;
+  return { main: tl.words[m]!.w, tr: ph?.text ?? "", i };
 }

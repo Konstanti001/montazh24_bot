@@ -12,7 +12,7 @@ import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, STD_ID, STD_NAME, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261217topic";
+} from "./subsettings.js?v=20261217hold";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -99,7 +99,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261217topic", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261217hold", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -1912,6 +1912,9 @@ export async function openFontStudio(opts = {}) {
     let i = 0;
     for (let k = 0; k < ws.length; k++) { if (ws[k].start <= t) i = k; else break; }
     const ph = d.phrases.find((p) => p.i0 <= i && i <= p.i1);
+    // The translation read after the ayah while it is already under it (`hold`): the part before stays, nothing lit.
+    const held = ws[i]?.hold ? ws[i] : null;
+    if (held) while (i > 0 && ws[i].hold) i--;
     // «Подсветка слова» and «Обучающий режим»: the timeline has a word (or a word group) per entry, `brk` on the first of
     // each on-screen part. The frame shows the whole part with the word being read highlighted, as the reel does.
     if (ws[i]?.w && ws.some((w) => w.brk)) {
@@ -1921,8 +1924,10 @@ export async function openFontStudio(opts = {}) {
       const parts = ws.slice(gs, ge + 1).map((w) => w.w);
       const from = parts.slice(0, i - gs).join(" ").split(" ").filter(Boolean).length;
       const n = parts[i - gs].split(" ").filter(Boolean).length;
-      return { ar: parts.join(" "), tr: ph?.text ?? "", i, act: [from, from + n - 1], arEnd: ws[ge].end, trEnd: ph ? ws[ph.i1]?.end : ws[ge].end };
+      const end = ws[ge + 1]?.hold ? ws[ge + 1].end : ws[ge].end;
+      return { ar: parts.join(" "), tr: ph?.text ?? "", i: held ? `${i}h` : i, act: held ? null : [from, from + n - 1], arEnd: end, trEnd: ph ? ws[ph.i1]?.end : end };
     }
+    if (held) return { ar: ws[i]?.w ?? "", tr: ph?.text ?? "", i: `${i}h`, arEnd: held.end, trEnd: ph ? ws[ph.i1]?.end ?? held.end : held.end };
     const arEnd = ws[i]?.end ?? d.duration;
     return { ar: ws[i]?.w ?? "", tr: ph?.text ?? "", i, arEnd, trEnd: ph ? ws[ph.i1]?.end ?? arEnd : arEnd };
   }
