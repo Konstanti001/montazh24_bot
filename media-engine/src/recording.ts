@@ -25,6 +25,8 @@ export interface RecJob {
    */
   logpUrl?: string;
   logpPut?: string;
+  /** Send the sound's fingerprint (a batch, Mi 2026-12-17: a re-encoded or cut copy is offered to be removed). */
+  wantFp?: boolean;
   callbackUrl: string;
   callbackToken: string;
 }
@@ -61,6 +63,7 @@ export function validateRecJob(r: RecJob): RecJob {
   for (const k of ["sourceUrl", "quranUrl", "callbackUrl"] as const) if (!https(r[k])) throw new Error(`bad ${k}`);
   if (typeof r.callbackToken !== "string") throw new Error("bad callbackToken");
   for (const k of ["coverPut", "logpUrl", "logpPut"] as const) if (r[k] !== undefined && !https(r[k])) throw new Error(`bad ${k}`);
+  if (r.wantFp !== undefined && typeof r.wantFp !== "boolean") throw new Error("bad wantFp");
   if (r.ranges !== undefined) {
     const ok = Array.isArray(r.ranges) && r.ranges.length > 0 && r.ranges.length <= 12
       && r.ranges.every((x) => [x?.surah, x?.from, x?.to].every(Number.isInteger) && x.surah >= 1 && x.surah <= 114 && x.from >= 1 && x.to >= x.from);
@@ -148,6 +151,21 @@ async function readTags(src: string, dir: string, coverPut?: string): Promise<Fi
   return { ...tags, cover };
 }
 
+/** How long a stretch the fingerprint covers: enough to know a copy, cheap to compare (~8 numbers a second). */
+export const FP_SECONDS = 180;
+
+/**
+ * The Chromaprint fingerprint of the first minutes (FFmpeg's own `chromaprint` muxer, LGPL; Debian's FFmpeg has it):
+ * raw 32-bit numbers, sent as base64. The Worker compares them with the user's other recordings of the same ayahs.
+ */
+export async function fingerprint(src: string, dir: string): Promise<string | null> {
+  const out = join(dir, "fp.raw");
+  const r = await run("ffmpeg", ["-v", "error", "-y", "-i", src, "-t", String(FP_SECONDS), "-vn", "-ac", "1", "-f", "chromaprint", "-fp_format", "raw", out], { timeoutMs: 120_000 });
+  if (r.code !== 0) return null;
+  const buf = await readFile(out).catch(() => null);
+  return buf && buf.length >= 16 ? buf.toString("base64") : null;
+}
+
 let quranCache: { url: string; path: string } | null = null;
 
 /** The Quran's words for the search, kept on the container's disk between recordings (the link names the version). */
@@ -173,6 +191,10 @@ export async function processRecording(job: RecJob): Promise<void> {
     // Title, reader and cover of the file (Mi 2026-12-16): the page fills them in, the user may change them.
     const tags = await readTags(src, dir, job.coverPut).catch((e) => { console.error(job.jobId, "tags", e); return null; });
     if (tags) await cb({ status: "tags", ...tags });
+    if (job.wantFp) {
+      const fp = await fingerprint(src, dir).catch((e) => { console.warn(job.jobId, "fp", e); return null; });
+      if (fp) await cb({ status: "fp", fp });
+    }
     const raw = join(dir, "audio.f32");
     await decodeF32(src, raw);
     const logp = join(dir, "logp.npy");

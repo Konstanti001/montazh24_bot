@@ -53,6 +53,34 @@ test("«Своя запись»: title and reader from the file's tags, any key 
   const job = { jobId: "rec-abcdefgh-1", sourceUrl: "https://r2/s", quranUrl: "https://r2/q", callbackUrl: "https://w/cb", callbackToken: "t" };
   assert.throws(() => validateRecJob({ ...job, coverPut: "http://x" }), /coverPut/);
   assert.equal(validateRecJob({ ...job, coverPut: "https://r2/c" }).coverPut, "https://r2/c");
+  // A batch (Mi 2026-12-17): the fingerprint is asked for with a plain yes/no.
+  assert.equal(validateRecJob({ ...job, wantFp: true }).wantFp, true);
+  assert.throws(() => validateRecJob({ ...job, wantFp: "yes" as never }), /wantFp/);
+});
+
+test("«Своя запись» пачкой: Chromaprint of a re-encoded copy matches, another sound does not", async (t) => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  try { if (!execFileSync("ffmpeg", ["-hide_banner", "-muxers"]).toString().includes("chromaprint")) return t.skip("ffmpeg without chromaprint"); }
+  catch { return t.skip("no ffmpeg"); }
+  const { fingerprint } = await import("../src/recording.ts");
+  const { fpDecode, fpSimilarity, FP_SAME } = await import("@montazher/shared");
+  const dir = mkdtempSync(join(tmpdir(), "fp-"));
+  // Two different «readings»: tones that change every 0.3 s along two different sequences, with noise.
+  const make = (seed: number, out: string, extra: string[] = []) => execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i",
+    `aevalsrc='0.4*sin(2*PI*t*(220+60*mod(floor(t*3.3)*${seed * 7 + 3},13)))+0.2*sin(2*PI*t*(523+40*mod(floor(t*2.1)*${seed * 11 + 5},7)))+0.05*(random(0)-0.5)':s=22050:d=40`,
+    ...extra, out]);
+  make(1, join(dir, "a.mp3"));
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", "3", "-i", join(dir, "a.mp3"), "-c:a", "aac", "-b:a", "48k", join(dir, "a.m4a")]);
+  make(2, join(dir, "b.mp3"));
+  const a = fpDecode(await fingerprint(join(dir, "a.mp3"), dir));
+  const copy = fpDecode(await fingerprint(join(dir, "a.m4a"), dir));
+  const b = fpDecode(await fingerprint(join(dir, "b.mp3"), dir));
+  assert.ok(a.length > 200, `fingerprint length ${a.length}`);
+  assert.ok(fpSimilarity(a, copy) >= FP_SAME, `copy ${fpSimilarity(a, copy)}`);
+  assert.ok(fpSimilarity(a, b) < FP_SAME, `other ${fpSimilarity(a, b)}`);
 });
 
 test("«Своя запись»: soft cuts — a crossfade where a repeat was cut out, fades at the ends, word times follow", async () => {
