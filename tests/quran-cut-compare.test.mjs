@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  SKIP_SEC, fileToSrc, srcToFile, layoutPieces, totalOf, resultToSrc, srcToResult, keptSpans, cutSpans, repeatJoins, clock, addPeaks,
+  SKIP_SEC, mixPieces, wavBytes, fileToSrc, srcToFile, layoutPieces, totalOf, resultToSrc, srcToResult, keptSpans, cutSpans, repeatJoins, clock, addPeaks,
 } from "../apps/worker/public/app/quran/cutcompare.js";
 import { GAP_SEC, JOIN_FADE_SEC } from "../apps/worker/public/app/quran/seamless.js";
 
@@ -97,6 +97,29 @@ test("шторка играет нарезку новым плеером, мет
   const q = readFileSync(new URL("../apps/worker/public/app/quran/quran.js", import.meta.url), "utf8");
   const stamp = (src) => src.match(/seamless\.js\?v=(\w+)/)[1];
   assert.equal(stamp(cc), stamp(q), "seamless.js с одной меткой в cutcompare.js и quran.js");
+});
+
+test("нарезка одним WAV: куски на своих местах, нахлёст связанных складывается, моно в оба канала", () => {
+  const rate = 10;
+  const ps = [{ at: 0, chs: [new Float32Array([0.1, 0.1, 0.1])] }, { at: 0.2, chs: [new Float32Array([0.5, 0.5]), new Float32Array([0.2, 0.2])] }];
+  const [l, r] = mixPieces(ps, 0.5, rate, 2);
+  assert.equal(l.length, 5);
+  assert.deepEqual(Array.from(l, (x) => Math.round(x * 10) / 10), [0.1, 0.1, 0.6, 0.5, 0]);
+  assert.deepEqual(Array.from(r, (x) => Math.round(x * 10) / 10), [0.1, 0.1, 0.3, 0.2, 0]);
+  const w = new DataView(wavBytes([l, r], rate));
+  assert.equal(String.fromCharCode(w.getUint8(0), w.getUint8(1), w.getUint8(2), w.getUint8(3)), "RIFF");
+  assert.equal(w.getUint16(22, true), 2);
+  assert.equal(w.getUint32(24, true), rate);
+  assert.equal(w.getUint32(40, true), 5 * 2 * 2);
+  assert.ok(Math.abs(w.getInt16(44 + 2 * 2 * 2, true) - 0.6 * 0x7fff) <= 1, "третий отсчёт левого канала 0,6");
+});
+
+test("на iPhone нарезка играет обычным <audio>, как оригинал (через Web Audio молчала, Mi 2026-12-17)", () => {
+  const cc = readFileSync(new URL("../apps/worker/public/app/quran/cutcompare.js", import.meta.url), "utf8");
+  assert.match(cc, /media\.cut\.src = S\.url;/);
+  assert.equal(/createBufferSource|ctx\.destination|audioContext\(\)/.test(cc), false, "звук нарезки не идёт через Web Audio");
+  assert.match(cc, /const media = \{ cut: wake\(new Audio\(\)\), src: wake\(new Audio\(\)\) \};/, "проигрыватели будятся в нажатии");
+
 });
 
 test("обложка своей записи не мигает при опросе: картинка берётся по пути файла, без новой подписи", () => {
