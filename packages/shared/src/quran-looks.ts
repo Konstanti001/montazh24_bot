@@ -32,16 +32,24 @@ export interface QuranPinLook {
     label: LabelFormat | "";
     reciter: boolean;
     num: boolean;
+    /**
+     * «Тема» (подпись темы аятов, PR #258) включается вместе с видом (Mi 2026-12-17: «виды с включёнными темами»).
+     * Подпись рисуется слоем заголовка (`style.title`): шрифт, размер, цвет и место темы — это заголовок вида.
+     * Нет поля — вид тумблер «Тема» не трогает.
+     */
+    topic?: boolean;
+    /** Знак номера аята вида (мусхаф, кольцо, узор; PR #237). Нет поля — остаётся выбор человека. */
+    numMark?: "mushaf" | "ring" | "rosette";
   };
 }
 
 /** One font of a look: which script, what it writes, its name and a short line about it; `layer` gives the sample its face. */
 export interface LookFont {
-  role: "Арабский шрифт" | "Русский шрифт" | "Шрифт номера";
+  role: "Арабский шрифт" | "Русский шрифт" | "Шрифт номера" | "Шрифт темы";
   use: string;
   name: string;
   about: string;
-  layer: "ar" | "tr" | "label" | "rec";
+  layer: "ar" | "tr" | "label" | "rec" | "title";
 }
 
 const F_MUSHAF: LookFont = { role: "Арабский шрифт", use: "Аят", name: "Мусхаф Медины", about: "Шрифт Комплекса короля Фахда (KFGQPC HAFS). Им печатают мединский мусхаф.", layer: "ar" };
@@ -58,6 +66,11 @@ const MANROPE = "Чистый современный шрифт без засе�
 const PRATA = "Контрастный, буквы как на гравюре.";
 /** The font of the surah and ayah numbers (Mi 2026-12-16: у каждого вида своя нумерация). */
 const numFont = (name: string, about: string): LookFont => ({ role: "Шрифт номера", use: "Сура и аят", name, about, layer: "label" });
+/** The font of the ayahs' theme («Тема», drawn by the title layer). */
+const topicFont = (name: string, about: string): LookFont => ({ role: "Шрифт темы", use: "Тема аятов", name, about, layer: "title" });
+const F_HARMATTAN = arFont("Harmattan", "Насх SIL с полными знаками Корана, мягкий и округлый.");
+const F_PLEX = arFont("IBM Plex Sans Arabic", "Строгий современный шрифт без засечек, все знаки огласовки на месте.");
+const F_NOTO_SANS = arFont("Noto Sans Arabic", "Чистый шрифт без засечек с полными знаками Корана.");
 
 type Over = Omit<Partial<TextStyle>, "fx" | "translation" | "title" | "label" | "reciter" | "deco"> & {
   fx?: Partial<TextStyle["fx"]>;
@@ -114,6 +127,12 @@ const AYAH_FONT = {
   air: { font: "Lateef Bold", arabicFont: "Lateef Bold", sizePx: 116 },
   glass: { font: "Noto Kufi Arabic ExtraBold", arabicFont: "Noto Kufi Arabic ExtraBold", sizePx: 81 },
   band: { font: "Amiri Bold", arabicFont: "Amiri Bold", sizePx: 117 },
+  // Виды с темой (2026-12-17): ещё три шрифта с полными знаками Tanzil (проверено HarfBuzz на Аль-Бакаре и Йа-Син;
+  // Noto Sans Arabic добавлен для этого), размеры тем же замером медианы на 15 228 кусках: Harmattan 84,
+  // IBM Plex Sans Arabic 97, Noto Sans Arabic 91 (90-й процентиль ~860 px, как у мусхафа при 112).
+  chapter: { font: "Harmattan Bold", arabicFont: "Harmattan Bold", sizePx: 84 },
+  mono: { font: "IBM Plex Sans Arabic Bold", arabicFont: "IBM Plex Sans Arabic Bold", sizePx: 97 },
+  caption: { font: "Noto Sans Arabic Bold", arabicFont: "Noto Sans Arabic Bold", sizePx: 91 },
 } as const;
 const GOLD = "#E8C36A";
 /** The translation right under the ayah: the block keeps together, and a line between them has its place. */
@@ -212,6 +231,49 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
       deco: { line: "fixed", positionY: 0.865, color: GOLD, width: 0.84, center: true },
     }),
     page: { bgLook: "cinema", dim: 30, label: "bars", reciter: true, num: true },
+  },
+  // ---------- Виды с темой (просьба Mi 2026-12-17: «ещё несколько стилей… с включёнными темами» и новыми функциями) ----------
+  // Тема — слой заголовка вида. Размер темы по замеру HarfBuzz на всех 556 названиях: при этом размере ≥97% названий
+  // встают в одну строку комнаты 920 px (правило «Строка 1000 px»); длинные переносятся вверх от своей линии, к краю
+  // кадра, и не наезжают на аят. Перевод — около 56 знаков в строке, как у «Тёмной ночи».
+  {
+    id: "chapter", title: "Глава", note: "Тема золотым заглавием главы, перевод книжным шрифтом, номер узором",
+    bg: { q: "desert dunes sunset", title: "барханы на закате" },
+    fonts: [F_HARMATTAN, ruFont("Перевод", "Alice", "Мягкие засечки, буквы как в старой книге."), topicFont("Prata", "Контрастный, как заглавие в старой книге."), numFont("Prata", "Номера через тонкую черту.")],
+    style: on({
+      ...AYAH_FONT.chapter, color: "#FFF4DE", outlinePx: 0, positionY: 0.7, fx: soft,
+      translation: { ...under, font: "Alice Regular", sizePx: 46, color: "#F3E9D6", outlinePx: 0, fx: soft },
+      title: { font: "Prata Regular", sizePx: 66, color: "#F6E3B4", outlinePx: 0, uppercase: false, positionY: 0.25, fx: { ...soft, spacing: 1 } },
+      label: { place: "below", font: "Prata Regular", sizePx: 34, color: "#F0D9A0", spacing: 3 },
+      deco: { line: "between", color: GOLD, width: 0.16, center: true },
+    }),
+    page: { bgLook: "warm", dim: 40, label: "pipe", reciter: false, num: true, topic: true, numMark: "rosette" },
+  },
+  {
+    id: "mono", title: "Монохром", note: "Чёрно-белый кадр, тема разреженными заглавными сверху",
+    bg: { q: "mosque arches", title: "арки мечети" },
+    fonts: [F_PLEX, ruFont("Перевод", "Manrope", MANROPE), topicFont("Forum", "Тонкие заглавные, как надпись на камне."), numFont("Forum", "Тонкие цифры через двоеточие.")],
+    style: on({
+      ...AYAH_FONT.mono, color: "#FFFFFF", outlinePx: 0, positionY: 0.7, fx: soft,
+      translation: { ...under, font: "Manrope Bold", sizePx: 46, color: "#E6E6E6", outlinePx: 0, fx: soft },
+      title: { font: "Forum", sizePx: 46, color: "#FFFFFF", outlinePx: 0, uppercase: true, positionY: 0.2, fx: { ...soft, spacing: 6 } },
+      label: { place: "below", font: "Forum", sizePx: 38, color: "#C8C8C8", spacing: 4 },
+      deco: { line: "between", color: "#FFFFFF", width: 0.1, center: true },
+    }),
+    page: { bgLook: "bw", dim: 35, label: "colon", reciter: false, num: true, topic: true, numMark: "ring" },
+  },
+  {
+    id: "caption", title: "Подпись внизу", note: "Тема подписью под золотой линией внизу, сура и аят словами сверху",
+    bg: { q: "mountain lake evening", title: "озеро в горах" },
+    fonts: [F_NOTO_SANS, ruFont("Перевод, тема и сура", "Lora", "Книжный шрифт с засечками, спокойный и чёткий.")],
+    style: on({
+      ...AYAH_FONT.caption, color: "#FFFFFF", outlinePx: 0, positionY: 0.7, fx: soft,
+      translation: { ...under, font: "Lora Bold", sizePx: 48, color: "#F2F2F2", outlinePx: 0, fx: soft },
+      title: { font: "Lora Bold", sizePx: 42, color: GOLD, outlinePx: 0, uppercase: false, positionY: 0.895, fx: { ...soft, spacing: 1 } },
+      label: { place: "top", positionY: 0.08, font: "Lora Bold", sizePx: 34, color: "#E0E0E0", uppercase: true, spacing: 4 },
+      deco: { line: "fixed", positionY: 0.835, color: GOLD, width: 0.3, center: true },
+    }),
+    page: { bgLook: "clean", dim: 35, label: "aya", reciter: false, num: true, topic: true, numMark: "mushaf" },
   },
 ];
 

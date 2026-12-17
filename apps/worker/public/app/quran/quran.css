@@ -497,6 +497,8 @@ html.ls-open, html.ls-open body { overflow: hidden; }
 .pk-pv .pk-pline { position: relative; display: block; height: max(1px, .3cqw); margin: 0 auto; background: linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); }
 .pk-pv .pk-pline b { position: absolute; left: 50%; top: 50%; width: 2.4cqw; height: 2.4cqw; background: var(--c); transform: translate(-50%, -50%) rotate(45deg); }
 .pk-pv .pk-prec { line-height: 1.2; }
+/* «Тема» на карточке (виды с темой, 2026-12-17): длинная переносится, как в ролике (комната 920 из 1080). */
+.pk-pv .pk-ptopic { white-space: normal; left: 7.4%; right: 7.4%; text-wrap: balance; }
 .pk-pown { display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 .pk-pown > * { position: relative; }
 .pk-pown .pk-pbg { position: absolute; }

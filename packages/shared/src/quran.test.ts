@@ -417,6 +417,8 @@ test("связанные аяты под одной подписью: «Аль-�
   assert.equal(ayahRangeLabel("1:3", "1:4", "pipe"), "1 | 3–4");
   assert.equal(ayahRangeLabel("1:3", "1:4", "bars"), "| 1:3–4 |");
   assert.equal(ayahRangeLabel("2:1", "2:3", "namepipe"), "Аль-Бакара | 1–3");
+  assert.equal(ayahLabel("2:153", "aya"), "Аль-Бакара, аят 153");
+  assert.equal(ayahRangeLabel("2:12", "2:20", "aya"), "Аль-Бакара, аяты 12–20");
   assert.equal(ayahRangeLabel("1:7", "2:1", "colon"), "1:7", "разные суры: подпись первого аята");
 });
 

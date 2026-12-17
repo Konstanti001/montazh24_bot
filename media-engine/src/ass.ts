@@ -224,6 +224,9 @@ const ADV: Record<string, [number, number]> = {
   "Amiri Bold": [0.347, 0.347], "Scheherazade New Bold": [0.393, 0.393], "Noto Naskh Arabic Bold": [0.384, 0.384],
   "Lateef Bold": [0.262, 0.262], "Noto Kufi Arabic ExtraBold": [0.539, 0.539],
   "Tenor Sans": [0.544, 0.693], Forum: [0.447, 0.53], "Cormorant Garamond SemiBold": [0.435, 0.605],
+  // Looks with the theme (2026-12-17), the same HarfBuzz count.
+  "Harmattan Bold": [0.355, 0.355], "IBM Plex Sans Arabic Bold": [0.415, 0.415], "Noto Sans Arabic Bold": [0.451, 0.451],
+  "Alice Regular": [0.5, 0.604], "Lora Bold": [0.54, 0.64],
 };
 /**
  * «Узор» (Mi 2026-12-16): the end-of-ayah ornament of Scheherazade New Bold with the number inside, a glyph per number

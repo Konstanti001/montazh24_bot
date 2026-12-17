@@ -1151,7 +1151,7 @@ function fillSelect(id, items, value) {
 // A card draws the look over the user's first picked frame (or a calm picture of its own): the ayah 94:5 in the
 // mushaf's letters, Kuliev's translation, the label, the reciter's name, lines, bars and the card, as the reel has them.
 const PIN_AR = "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا", PIN_TR = "Воистину, за каждой тягостью наступает облегчение.";
-const PIN_LABEL = { name: "Аш-Шарх · 5", pipe: "94 | 5", colon: "94:5", bars: "| 94:5 |", namepipe: "Аш-Шарх | 5", dash: "94 — 5", diamond: "94 ◆ 5", dot: "94 · 5", arabic: "٩٤:٥" };
+const PIN_LABEL = { name: "Аш-Шарх · 5", pipe: "94 | 5", colon: "94:5", bars: "| 94:5 |", namepipe: "Аш-Шарх | 5", dash: "94 — 5", diamond: "94 ◆ 5", dot: "94 · 5", arabic: "٩٤:٥", aya: "Аш-Шарх, аят 5" };
 const PIN_BG = {
   night: "radial-gradient(ellipse at 50% 30%,#1d2a44 0%,#0b1020 55%,#04060c 100%)",
   cinema: "linear-gradient(#2c3e50 0%,#4b6378 45%,#7a6a58 70%,#2a221c 100%)",
@@ -1195,7 +1195,7 @@ function pinSample() {
     // The mushaf's font draws two Tanzil signs as dotted circles: the same signs as the reel draws them (shared mushafText).
     ar: a ? a.ar.replace(/\s*\u06DD[\u0660-\u0669]+$/, "").replace(/\u06DF/g, "\u06E0").replace(/\u06ED/g, "") : PIN_AR, tr: a ? a.tr || "" : PIN_TR, num: digits(a ? an : 5),
     // The same texts as the reel's label (shared `ayahLabel`); a diamond and the mushaf's Eastern digits since 2026-12-16.
-    label: { name: `${name} · ${an}`, pipe: `${sn} | ${an}`, colon: `${sn}:${an}`, bars: `| ${sn}:${an} |`, namepipe: `${name} | ${an}`, dash: `${sn} — ${an}`, diamond: `${sn} ◆ ${an}`, dot: `${sn} · ${an}`, arabic: `${digits(sn)}:${digits(an)}` },
+    label: { name: `${name} · ${an}`, pipe: `${sn} | ${an}`, colon: `${sn}:${an}`, bars: `| ${sn}:${an} |`, namepipe: `${name} | ${an}`, dash: `${sn} — ${an}`, diamond: `${sn} ◆ ${an}`, dot: `${sn} · ${an}`, arabic: `${digits(sn)}:${digits(an)}`, aya: `${name}, аят ${an}` },
     rec: { ar: rec?.ar || "مشاري العفاسي", ru: rec?.title || "Мишари Рашид аль-Афаси" },
   };
 }
@@ -1261,7 +1261,35 @@ function pinFrame(p, smp, bare = false) {
     + (pv.label.place === "top" && lab ? `<div class="pk-pabs" style="top:${pv.label.y * 100}%">${lab}</div>` : "")
     + `<div class="pk-pblock" style="${d.center ? "top:50%;transform:translateY(-50%)" : `bottom:${(1 - pv.ar.y) * 100}%`};${plate}">${block}</div>`
     + (d.line === "fixed" ? `<div class="pk-pabs" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
+    + topicLine(p)
     + (page.reciter ? `<div class="pk-pabs pk-prec" style="bottom:${(1 - pv.rec.y) * 100}%;${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? "text-shadow:0 0 1.2cqw rgba(255,255,255,.55);" : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div>` : "");
+}
+/**
+ * «Тема» на карточке вида (Mi 2026-12-17: виды с включённой темой): слой заголовка вида, как в ролике — одна тема на месте
+ * заголовка его размером, с заголовком — строкой под ним (TOPIC_SCALE 0.6, не мельче 30, зазор 0.2), длинная растёт вверх.
+ * У выбранной карточки — как стоит тумблер «Тема», у остальных — включена ли тема у вида.
+ */
+function topicLine(p) {
+  const t = p.pv.title;
+  if (!t || !S.cfg.ayahThemes) return "";
+  const on = (p.id === (S.pin || "")) ? topicOn() : !!p.page.topic;
+  const text = on ? cardTopic() : "";
+  if (!text) return "";
+  const head = $("titleOn").checked ? $("titleText").value.trim() : "";
+  const glow = t.glow ? `text-shadow:0 0 ${cq(10)} ${t.glow};` : `text-shadow:0 ${cq(2)} ${cq(4)} rgba(0,0,0,.45);`;
+  const css = (size) => fontCss(t, size, `color:${t.color};letter-spacing:${cq(t.spacing || 0)};${t.upper ? "text-transform:uppercase;" : ""}${glow}`);
+  const small = Math.max(30, Math.round(t.size * 0.6));
+  return `<div class="pk-pabs pk-ptopic" style="bottom:${(1 - t.y) * 100}%;${css(t.size)}">${esc(head || text)}</div>`
+    + (head ? `<div class="pk-pabs pk-ptopic" style="top:calc(${t.y * 100}% + ${cq(small * 0.2)});${css(small)}">${esc(text)}</div>` : "");
+}
+/** Тема первых выбранных аятов для карточек; список тем грузится один раз (только где открыты «Аяты по темам»). */
+function cardTopic() {
+  if (S.themeList) return rowTopics(S.themeList, S.rows)[0] || "";
+  if (!S.themesLoading) {
+    S.themesLoading = true;
+    loadThemes(api).then((d) => { S.themeList = d.themes; paintPins(); }).catch(() => {});
+  }
+  return "";
 }
 function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 /**
@@ -1322,7 +1350,7 @@ function openPinFonts(p, smp) {
     const v = p.pv[f.layer] || {};
     if (f.layer === "ar") return `<div class="pf-smp pf-ar" dir="rtl" style="font-family:'${v.family || "KFGQPC Uthmanic Script HAFS"}';font-weight:${v.weight || 400}">${esc(words(smp.ar, 4))}</div>`;
     if (f.layer === "rec" && v.lang === "ar") return `<div class="pf-smp" dir="rtl" style="font-family:'${v.family}';font-weight:${v.weight}">${esc(smp.rec.ar)}</div>`;
-    const t = f.layer === "rec" ? smp.rec.ru : f.layer === "label" ? smp.label[p.page.label] || smp.label.name : words(smp.tr, 4) || "Во имя Аллаха";
+    const t = f.layer === "title" ? (S.themeList && rowTopics(S.themeList, S.rows)[0]) || "Облегчение после тягости" : f.layer === "rec" ? smp.rec.ru : f.layer === "label" ? smp.label[p.page.label] || smp.label.name : words(smp.tr, 4) || "Во имя Аллаха";
     return `<div class="pf-smp" style="font-family:'${v.family}';font-weight:${v.weight};${v.upper ? "text-transform:uppercase;letter-spacing:.06em;" : ""}">${esc(t)}</div>`;
   };
   const root = document.createElement("div");
@@ -1431,7 +1459,11 @@ function pickPin(id, fromUser) {
       $("labelOn").checked = !!p.page.label; S.labelFmt = p.page.label || "name";
       S.reciterOn = p.page.reciter; S.dim = p.page.dim;
       if ($("numOn").checked !== p.page.num) { $("numOn").checked = p.page.num; $("numOn").dispatchEvent(new Event("change")); }
+      // Виды с темой (Mi 2026-12-17): знак номера вида и тумблер «Тема». Тему, включённую видом, другой вид выключает.
+      if (p.page.numMark) { S.numMark = p.page.numMark; showNumMark(false); }
+      setPinTopic(!!p.page.topic);
     } else {
+      setPinTopic(false);
       // «Свой стиль» тоже держит свой вид кадра (ключ own, Mi 2026-12-16).
       if (S.pinFrames?.own) setFrame(S.pinFrames.own);
       $("labelOn").checked = false; S.reciterOn = false; S.dim = 0;
@@ -1441,6 +1473,15 @@ function pickPin(id, fromUser) {
   syncLookRow();
   paintPins();
   summary();
+}
+/** Тумблер «Тема» по виду: вид с темой включает её; вид без темы выключает только ту, что включил вид. */
+function setPinTopic(want) {
+  if (!S.cfg?.ayahThemes) return;
+  const box = $("topicOn");
+  if (want && !box.checked) { box.checked = true; S.topicByPin = true; }
+  else if (!want && S.topicByPin && box.checked) { box.checked = false; S.topicByPin = false; }
+  else if (!want) S.topicByPin = false;
+  paintTopics();
 }
 /** «Знак номера» by tap, in turn: the mushaf's ornament (default, Mi 2026-12-13), our ring, the «узор» (Mi 2026-12-16). */
 const NUM_MARKS = { mushaf: "мусхаф", ring: "кольцо", rosette: "узор" };
@@ -2125,7 +2166,9 @@ async function init() {
   $("readOn").addEventListener("change", syncOpts);
   $("titleText").addEventListener("input", summary);
   $("titleOn").addEventListener("change", () => { if ($("titleOn").checked) { fillTitle(true); summary(); } });
-  $("topicOn").addEventListener("change", () => { haptic(); paintTopics(); summary(); savePrefsSoon(); });
+  // Заголовок на карточках видов с темой: тема под ним меньшей строкой, как в ролике.
+  for (const [id, ev] of [["titleOn", "change"], ["titleText", "change"]]) $(id).addEventListener(ev, () => { if (S.cfg.ayahThemes) paintPins(); });
+  $("topicOn").addEventListener("change", () => { haptic(); S.topicByPin = false; paintTopics(); paintPins(); summary(); savePrefsSoon(); });
   initAccordion();
   initTafsir();
   // The narrator line shows the voice at once (not «…»), whatever is switched on.
@@ -2272,7 +2315,7 @@ async function init() {
       infoLayers: S.cfg.ayahThemes ? [{
         id: "topic", name: "Тема", on: topicOn, text: () => topics()[0] || "",
         sub: () => { const t = topics(); return t.length > 1 ? `${t[0]} → …` : t[0] || ""; },
-        onToggle: (v) => { $("topicOn").checked = v; paintTopics(); summary(); savePrefsSoon(); },
+        onToggle: (v) => { $("topicOn").checked = v; S.topicByPin = false; paintTopics(); paintPins(); summary(); savePrefsSoon(); },
       }] : undefined,
       reelInfo: { caption: $("name").value.trim() || title || "", sound: S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title || "" },
       // The two line switches here and the layer ticks in the editor are one choice.

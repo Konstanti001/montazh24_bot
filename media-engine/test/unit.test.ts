@@ -548,7 +548,7 @@ test("Quran looks: cinema bars, a line between the ayah and the translation, a c
   const tr = { to: "ru", lines: [{ text: "Воистину, за каждой тягостью наступает облегчение.", start: 0.1, end: 3.5 }] };
   const look = (id: string) => patchBrandbook(parseBrandbook({}), { subtitles: { ...QURAN_PIN_LOOKS.find((l) => l.id === id)!.style, wordsOnScreen: 1 } as never });
   // Mi's seven looks (2026-12-13), in his order.
-  assert.deepEqual(QURAN_PIN_LOOKS.map((l) => l.id), ["night", "notebook", "letterbox", "diamond", "air", "glass", "band"]);
+  assert.deepEqual(QURAN_PIN_LOOKS.map((l) => l.id), ["night", "notebook", "letterbox", "diamond", "air", "glass", "band", "chapter", "mono", "caption"]);
   const bars = buildAss(words, look("letterbox"), tr, { fit: true });
   assert.match(bars, /Style: Deco,/);
   assert.match(bars, /Dialogue: 0,0:00:00\.00,[^,]+,Deco,.*\\p1\}m 0 0 l 1080 0 1080 230 0 230 m 0 1690/);
@@ -568,6 +568,27 @@ test("Quran looks: cinema bars, a line between the ayah and the translation, a c
   // The reciter's name in Russian capitals with spaced letters («Кинотитры»).
   const rec = buildAss(words, look("letterbox"), tr, { fit: true, labels: [{ text: "Мишари Рашид аль-Афаси", start: 0, end: 3.5, kind: "reciter" }] });
   assert.match(rec, /Reciter,,0,0,0,,.*МИШАРИ РАШИД АЛЬ-АФАСИ/);
+});
+
+test("Quran looks with the theme (Mi 2026-12-17): the theme in the look's title layer, clear of the ayah block", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS, fontInfo } = await import("@montazher/shared");
+  const words = [{ w: "يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُوا۟ ٱسْتَعِينُوا۟ بِٱلصَّبْرِ وَٱلصَّلَوٰةِ", start: 0.1, end: 3.5 }];
+  const tr = { to: "ru", lines: [{ text: "О те, которые уверовали! Обратитесь за помощью к терпению и намазу.", start: 0.1, end: 3.5 }] };
+  const withTopic = QURAN_PIN_LOOKS.filter((l) => l.page.topic);
+  assert.deepEqual(withTopic.map((l) => l.id), ["chapter", "mono", "caption"]);
+  for (const l of withTopic) {
+    const b = patchBrandbook(parseBrandbook({}), { subtitles: { ...l.style, wordsOnScreen: 1, ...(l.page.numMark ? { numMark: l.page.numMark } : {}) } as never });
+    const ass = buildAss(words, b, tr, { fit: true, labels: [{ text: "Терпение и намаз в испытаниях", start: 0, end: 3.5, kind: "topic" }] });
+    const st = new RegExp(`Style: Topic,${fontInfo(l.style.title.font).id},(\\d+),`).exec(ass);
+    assert.ok(st, `${l.id}: the theme is drawn in the look's own title font`);
+    assert.equal(Number(st![1]), Math.round(l.style.title.sizePx * fontInfo(l.style.title.font).k), `${l.id}: at the title's size`);
+    assert.match(ass, /Dialogue: 1[12],[^\n]*Topic,/, `${l.id}: the theme line`);
+    assert.ok(fontInfo(l.style.title.font).scripts.includes("cyr"), `${l.id}: Russian letters for the theme`);
+    // The theme stands above the block (from 0.62 of the frame's height down to 0.38 is the ayah room of a long ayah)
+    // or under it at the bottom («Подпись внизу»: two lines of a long theme still end under the gold line at 0.835).
+    const y = l.style.title.positionY;
+    assert.ok(y <= 0.27 || y >= 0.85, `${l.id}: theme at ${y}`);
+  }
 });
 
 test("Quran looks: the ayah size fits a typical «в одну строку» piece in one line of the 1000 px row (Mi 2026-12-13)", async () => {

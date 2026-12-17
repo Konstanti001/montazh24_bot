@@ -912,7 +912,10 @@ quran.get("/pic", async (c) => {
 quran.get("/look-bgs", async (c) => {
   type Bg = { url: string; thumb?: string; title: string; q: string };
   const hit = await c.env.BUCKET.get(LOOK_BGS_KEY).then((o) => o?.json<{ at: number; bgs: Record<string, Bg> }>()).catch(() => null);
-  if (hit && Date.now() - hit.at < LOOK_BGS_TTL && Object.keys(hit.bgs).length) return c.json({ bgs: hit.bgs });
+  // A new look (2026-12-17: виды с темой) has no photo in the saved set yet: the set is gathered again, at most every
+  // half hour (a search that keeps finding nothing must not cost a stock request on every page open).
+  const full = !!hit && QURAN_PIN_LOOKS.every((l) => hit.bgs[l.id]);
+  if (hit && Date.now() - hit.at < (full ? LOOK_BGS_TTL : 30 * 60_000) && Object.keys(hit.bgs).length) return c.json({ bgs: hit.bgs });
   if (!c.env.PIXABAY_API_KEY && !c.env.PEXELS_API_KEY) return c.json({ bgs: {} });
   const bgs: Record<string, Bg> = {};
   await Promise.all(QURAN_PIN_LOOKS.map(async (l) => {
@@ -1154,6 +1157,11 @@ function pinPreview(st: TextStyle) {
     tr: { ...fam(st.translation.font === "auto" ? st.font : st.translation.font), color: st.translation.color, upper: !!st.translation.uppercase, size: st.translation.sizePx },
     label: { ...fam(st.label.font === "auto" ? st.font : st.label.font), color: st.label.color || st.color, upper: !!st.label.uppercase, spacing: st.label.spacing, place: st.label.place, y: st.label.positionY, size: st.label.sizePx },
     rec: { ...fam(st.reciter.font), color: st.reciter.color || st.color, lang: st.reciter.lang, upper: st.reciter.uppercase, y: st.reciter.positionY, size: st.reciter.sizePx },
+    // «Тема» рисуется слоем заголовка (виды с темой, Mi 2026-12-17): шрифт, цвет, размер, разрядка, свечение и линия.
+    title: (() => {
+      const t = st.title;
+      return { ...fam(t.font === "auto" ? st.font : t.font), color: t.color || st.color, upper: t.uppercase ?? st.uppercase, spacing: t.fx?.spacing ?? 0, glow: t.fx?.glow ? t.outlineColor || st.outlineColor : "", y: t.positionY, size: t.sizePx || Math.round(st.sizePx * 0.9) };
+    })(),
     deco: st.deco,
   };
 }
