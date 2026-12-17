@@ -6,6 +6,17 @@
 export const HASH_MAX = 100 * 1024 * 1024;
 const NOT_AUDIO = /\.(jpe?g|png|gif|heic|webp|bmp|pdf|txt|rtf|docx?|xlsx?|pptx?|zip|rar|7z|json|html?|db|ini|lnk)$/i;
 
+/**
+ * Длительность записи поверх обложки, как время на превью видео (просьба Mi 2026-12-17): «0:48», «3:05», «1:02:15».
+ * Нет длительности (запись ещё не разобрана) — пустая строка, метку не рисуем.
+ */
+export function fmtDur(sec) {
+  const n = Math.round(Number(sec));
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s = String(n % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
 /** Похож ли файл на запись (тип телефон даёт не всегда, поэтому и по имени). */
 export const isAudioFile = (f) => !NOT_AUDIO.test(f.name || "") && (!f.type || /^(audio|video)\//.test(f.type) || /\.\w{2,5}$/.test(f.name || ""));
 

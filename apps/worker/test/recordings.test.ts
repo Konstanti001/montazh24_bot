@@ -118,6 +118,8 @@ test("recording: upload, search, found → plan, done → a reciter of this user
   // The user sees it in «Кто читает»; someone else does not, and cannot build with it.
   const mine = await recRecitersFor(env, USER);
   assert.deepEqual(mine.map((x) => [x.id, x.title, x.ranges]), [[row.reciter_id, "Фаиз аль-Харис", [{ surah: 9, from: 128, to: 129 }]]]);
+  // The length of the recording, for the time on its cover (Mi 2026-12-17).
+  assert.equal(mine[0].duration, 40);
   assert.deepEqual(await recRecitersFor(env, OTHER), []);
   assert.equal(await recReciter(env, row.reciter_id, OTHER), null);
   assert.equal((await recReciter(env, row.reciter_id, USER))?.ru, "Фаиз аль-Харис");
