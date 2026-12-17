@@ -98,3 +98,13 @@ test("шторка играет нарезку новым плеером, мет
   const stamp = (src) => src.match(/seamless\.js\?v=(\w+)/)[1];
   assert.equal(stamp(cc), stamp(q), "seamless.js с одной меткой в cutcompare.js и quran.js");
 });
+
+test("обложка своей записи не мигает при опросе: картинка берётся по пути файла, без новой подписи", () => {
+  // Жалоба Mi 2026-12-17: пока режется запись, обложка то есть, то серый квадрат.
+  const own = readFileSync(new URL("../apps/worker/public/app/quran/ownrec.js", import.meta.url), "utf8");
+  assert.match(own, /const thumbs = new Map\(\)/);
+  assert.match(own, /coverPath = \(url\) => String\(url\)\.split\("\?"\)\[0\]/);
+  const body = own.slice(own.indexOf("export function coverThumb"), own.indexOf("export function coverThumb") + 300);
+  assert.match(body, /coverImg\(url\)/, "coverThumb берёт готовую картинку");
+  assert.doesNotMatch(body, /\.src = url/, "не ставит новую ссылку каждый раз");
+});

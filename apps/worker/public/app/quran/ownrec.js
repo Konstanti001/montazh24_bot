@@ -19,10 +19,27 @@ const ICON_PLAY = svg('<path d="M8 5.5v13l10.5-6.5z"/>', "or-ic");
 const ICON_PAUSE = svg('<rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/>', "or-ic");
 const ICON_NOTE = svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', "or-noteic");
 
+/** Уже показанные обложки: путь файла без подписи → готовая картинка.
+ *  Сервер каждый раз даёт новую подписанную ссылку на тот же файл, а шторка перерисовывается
+ *  при каждом опросе. С новой ссылкой телефон качал бы картинку заново, и квадрат мигал серым. */
+const thumbs = new Map();
+export const coverPath = (url) => String(url).split("?")[0];
+function coverImg(url) {
+  const key = coverPath(url);
+  const had = thumbs.get(key);
+  if (had) return had.isConnected ? had.cloneNode() : had;
+  const i = el("img");
+  i.alt = "";
+  i.decoding = "sync";
+  i.src = url;
+  thumbs.set(key, i);
+  return i;
+}
+
 /** Обложка записи квадратиком; без неё — нота на сером. */
 export function coverThumb(url, cls = "or-thumb") {
   const t = el("span", cls);
-  if (url) { const i = el("img"); i.src = url; i.alt = ""; t.append(i); }
+  if (url) t.append(coverImg(url));
   else t.innerHTML = ICON_NOTE;
   return t;
 }
