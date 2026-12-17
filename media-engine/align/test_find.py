@@ -127,6 +127,20 @@ def main():
     print("noise found as Quran:", fp)
     if fp:
         bad.append("noise")
+    # Heard so badly that nothing is found (Mi 2026-12-17): the weak windows still point to the place, and the words the
+    # model heard are given for reading. Each noisy word is one heard word.
+    for err in (0.45, 0.55, 0.65):
+        lp = logp_of([passage(12, 4, 8, err)])
+        hints = []
+        res = F.find(lp, vocab, 0, quran, corpus, hints=hints)
+        words = F.heard_words(lp, vocab, 0)
+        near = any(h["surah"] == 12 and 1 <= h["ayah"] <= 11 for h in hints)
+        print("weak", err, [(p["surah"], p["from"], p["to"]) for p in res], hints[:3], len(words), "words")
+        if not res and not near:
+            bad.append(f"hints {err}")
+        if not words or not all(isinstance(t, float) and w for t, w in words) or any(b[0] < a[0] for a, b in zip(words, words[1:])):
+            bad.append(f"heard {err}")
+    assert not F.heard_words(logp_of([[]]), vocab, 0)
     assert not bad, bad
     print("find ok")
 

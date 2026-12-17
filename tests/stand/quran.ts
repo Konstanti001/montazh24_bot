@@ -91,6 +91,17 @@ function seedCompare() {
   } catch (e) { console.warn("стенд: запись со шкалой не собрана (нет ffmpeg?)", e); }
 }
 seedCompare();
+// «Указать аяты самому» (Mi 2026-12-17): запись, где аяты не нашлись. Название как в канале («ما تيسر من سورة يوسف»), звук —
+// тоны записи со шкалой, услышанное нейросетью — буквы Юсуфа 4–5 с ошибками, подсказка «Юсуф 4–6 с 0:03».
+{
+  const words = ("اذ قال يوسف لابيه يابت اني رايت احد عشر كوكبا والشمس والقمر رايتهم لي سجدين قال يبني لا تقصص رءياك على اخوتك "
+    + "فيكيدوا لك كيدا ان الشيطن للانسن عدو مبين وكذلك يجتبيك ربك ويعلمك من تاويل الاحاديث").split(" ");
+  const heard = words.map((w, i) => [Math.round((3 + i * 0.75 + (i >= 16 ? 1.5 : 0)) * 100) / 100, w]);
+  stored.set("quran-own/own.recstandemp/heard.json", JSON.stringify({ words: heard, hints: [{ surah: 12, ayah: 4, to: 6, t: 3, hits: 25 }] }));
+  db.prepare(`INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, bytes, status, found, created_at, updated_at, title, duration, tags, file_name, folder)
+    VALUES ('standemp', ?, 'own.recstandemp', '', 'القارئ فايح الحارثي', 'users/100/quran-rec/standcmp.mp3', 1, 'empty', '[]', ?, ?, 'ما تيسر من سورة يوسف', 41.5, ?, 'yusuf_alharthi.mp3', 'Фаиз аль-Харис')`)
+    .run(USER, Date.now() - 300, Date.now() - 300, JSON.stringify({ title: "ما تيسر من سورة يوسف", artist: "القارئ فايح الحارثي", album: "تلاوات خاشعة" }));
+}
 const env = {
   DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
   ADMIN_IDS: String(USER), TELEGRAM_BOT_TOKEN: "1:x", R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
@@ -125,7 +136,7 @@ async function fakeRecording(id: string) {
     if (r0.status === "finding" && r0.fp === null) await cb({ status: "fp", fp });
     if (r0.status === "finding" && r0.tags === null) await cb({ status: "tags", title: "", artist: "", album: "" });
     await wait(700);
-    if (/не узна/i.test(r0.file_name)) { await cb({ status: "found", passages: [] }); return; }
+    if (/не узна/i.test(r0.file_name)) { await cb({ status: "found", passages: [], heard: [[1.5, "قال"], [2.1, "يبني"], [4, "لاتقصص"]], hints: [] }); return; }
     const pick = [[2, 255, 255], [1, 1, 7], [112, 1, 4], [36, 1, 12], [9, 128, 129], [2, 285, 286]][((h ^ (h >>> 11)) >>> 0) % 6]!;
     const ranges = r0.status === "cutting" && r0.ranges ? JSON.parse(r0.ranges) : [{ surah: pick[0], from: pick[1], to: pick[2] }];
     const plan = (await (await cb({ status: "found", passages: ranges, duration: 40 })).json()) as { ayahs?: unknown[] };

@@ -42,7 +42,7 @@ export function reciterGroups(list) {
   // Запись из коллекции «Аяты по темам» — своей группой (она в списке, только пока выбрана).
   const recs = list.filter((r) => r.rec && !r.col), cols = list.filter((r) => r.col), rest = list.filter((r) => !r.rec);
   return [
-    { title: "Свои записи", items: recs },
+    { title: "Мои записи", items: recs },
     { title: "Из коллекции", items: cols },
     { title: "С подсветкой слова", items: rest.filter((r) => r.hl) },
     { title: rest.some((r) => r.hl) ? "Остальные" : recs.length ? "Чтецы" : "", items: rest.filter((r) => !r.hl) },
@@ -125,14 +125,14 @@ export function openReciters({ list, value, onPick, need = [], rows = [], onAddO
   const head = el("div", "rc-head", "Кто читает");
   const scroll = el("div", "rc-scroll");
   const groups = reciterGroups(list);
-  if (onAddOwn && !groups.some((g) => g.title === "Свои записи")) groups.unshift({ title: "Свои записи", items: [] });
+  if (onAddOwn && !groups.some((g) => g.title === "Мои записи")) groups.unshift({ title: "Мои записи", items: [] });
   for (const g of groups) {
     if (g.title) scroll.append(el("div", "rc-sec", g.title));
     const grp = el("div", "rc-grp");
-    if (g.title === "Свои записи" && onAddOwn) {
+    if (g.title === "Мои записи" && onAddOwn) {
       const add = el("button", "rc-row or-add");
       add.type = "button";
-      add.append(el("span", "rc-name", "＋ Своя запись"));
+      add.append(el("span", "rc-name", "＋ Добавить запись"));
       add.onclick = () => { tg()?.HapticFeedback?.selectionChanged?.(); close(); onAddOwn(); };
       grp.append(add);
     }

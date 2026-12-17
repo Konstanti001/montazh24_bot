@@ -1,6 +1,6 @@
 import {
-  cleanCutOpts, cleanRecRanges, FP_SAME, fpDecode, fpSimilarity, globalAyah, guessReciter, type RecCutOpts, isRecReciter, ownKeys, recRangesLabel,
-  recRangesOverlap, recReciterId, REC_MAX_BYTES, SURAH_AYAHS, type RecRange,
+  cleanCutOpts, cleanHeard, cleanRecRanges, FP_SAME, fpDecode, fpSimilarity, globalAyah, guessReciter, type RecCutOpts, isRecReciter, ownKeys, recRangesLabel,
+  recRangesOverlap, recReciterId, REC_MAX_BYTES, SURAH_AYAHS, surahFromFileName, surahsInText, type RecRange,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
@@ -64,6 +64,8 @@ const recKey = (userId: number, id: string, ext: string) => `users/${userId}/qur
 const recTimingKey = (rid: string) => `quran-own/${rid}/timing/rec.json`;
 /** The letters the model heard in the recording (numpy), kept so a new cut with other settings does not run it again. */
 export const recLogpKey = (rid: string) => `quran-own/${rid}/logp.npy`;
+/** What the model heard at the search and where weak parts point (`cleanHeard`), for naming the ayahs by hand. */
+export const recHeardKey = (rid: string) => `quran-own/${rid}/heard.json`;
 /** The whole Quran's words for the search, built once from the shared base (the version is in the name). */
 const QURAN_WORDS_KEY = "quran-cache/words/all-v1.json";
 
@@ -498,6 +500,9 @@ export interface RecCallback {
   stage?: "find" | "cut";
   progress?: number;
   passages?: unknown;
+  /** At «found» after a search: the words the model heard ([seconds, letters]) and places weak parts point to. */
+  heard?: unknown;
+  hints?: unknown;
   duration?: number;
   ayahs?: number;
   lowConf?: number[];
@@ -636,6 +641,28 @@ export async function recCompare(env: Env, row: RecRow, admin: boolean) {
   };
 }
 
+/**
+ * Everything to name a recording's ayahs by hand (Mi 2026-12-17: «прослушать оригинал, взять текст, если он есть,
+ * посмотреть, что написано в описании — „Сура Юсуф“ — и найти это место»): the original file (the user's own), its
+ * name, title and tags, what the model heard, and the surahs the title or the file name names.
+ */
+export async function recLook(env: Env, row: RecRow) {
+  const tags = parse<{ title?: string; artist?: string; album?: string }>(row.tags) ?? {};
+  const o = await env.BUCKET.get(recHeardKey(row.reciter_id)).catch(() => null);
+  const kept = o ? ((await o.json().catch(() => null)) as { words?: unknown; hints?: unknown } | null) : null;
+  const heard = kept ? cleanHeard({ heard: kept.words, hints: kept.hints }) : null;
+  const fileGuess = surahFromFileName(row.file_name ?? "");
+  const named = [row.title, tags.title, tags.album, row.file_name, row.folder].flatMap((t) => surahsInText(t ?? ""));
+  const guess = [...new Set([...named, ...(fileGuess ? [fileGuess] : [])])].slice(0, 4);
+  return {
+    src: await presign(env, row.src_key, "GET", LINK_SEC),
+    duration: row.duration, fileName: row.file_name, folder: row.folder ?? "", title: row.title ?? "",
+    tags: { title: tags.title ?? "", artist: tags.artist ?? "", album: tags.album ?? "" },
+    // A search made before the words were kept (2026-12-17) has none: the page offers to run it again.
+    heard, guess,
+  };
+}
+
 /** News from the container about one recording. The answer to «found» is the plan of the cut. */
 export async function handleRecCallback(env: Env, jobId: string, token: string, body: RecCallback): Promise<Response> {
   const m = jobId.match(/^rec-([a-z0-9]{8})-(\d{1,3})$/);
@@ -675,6 +702,9 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
   if (body.status === "found") {
     const ranges = cleanRecRanges(body.passages);
     const dur = Number(body.duration) || null;
+    // Kept for «Указать аяты» (Mi 2026-12-17): the person reads what was heard while listening to the original.
+    const heard = row.status === "finding" ? cleanHeard(body) : null;
+    if (heard) await env.BUCKET.put(recHeardKey(row.reciter_id), JSON.stringify(heard), { httpMetadata: { contentType: "application/json" } }).catch((e) => console.warn("rec heard", id, e));
     if (!ranges) {
       await db.prepare(`UPDATE quran_recordings SET status = 'empty', progress = 1, found = '[]', duration = ?, updated_at = ? WHERE id = ? AND run = ?`)
         .bind(dur, now, id, run).run();
