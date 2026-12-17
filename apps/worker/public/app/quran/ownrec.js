@@ -5,7 +5,7 @@
 import { pushBack } from "../backstack.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261216th";
-import { playSeamless } from "./seamless.js?v=20261217a";
+import { mountCutPlayer } from "./cutcompare.js?v=20261217b";
 
 const tg = () => globalThis.Telegram?.WebApp;
 const haptic = () => tg()?.HapticFeedback?.selectionChanged?.();
@@ -413,40 +413,20 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   }
 
   // ---------- послушать нарезку: аяты записи подряд как один файл, как дорожка ролика (Mi 2026-12-16) ----------
-  // Следующие аяты скачиваются заранее и встают встык через Web Audio (seamless.js): связанные звучат без шва,
-  // между остальными та же пауза, что в ролике. Ни ролик, ни новый MP3 не собираются.
+  // Нажатие превращает строку в плеер со шкалой (cutcompare.js): пауза, «сначала», ползунок, ±2 с; у админов под
+  // нарезкой шкала оригинала — где вырезано и как легли склейки. Ни ролик, ни новый MP3 не собираются.
   let playing = null;
   function stopListen() {
     if (!playing) return;
-    playing.player.stop();
-    const r = playing.row;
+    const { player, row: r } = playing;
     playing = null;
-    paintListen(r, false);
-  }
-  function paintListen(r, on) {
-    if (!r?.isConnected) return;
-    const ic = r.querySelector(".or-ic");
-    if (ic) ic.outerHTML = on ? ICON_PAUSE : ICON_PLAY;
-    r.querySelector(".rc-name").textContent = on ? "Пауза" : "Послушать нарезку";
+    player.stop();
+    if (r) r.style.display = "";
   }
   function toggleListen(r) {
-    if (playing) { stopListen(); return; }
-    const keys = (rec.ranges || []).flatMap((x) => Array.from({ length: x.to - x.from + 1 }, (_, k) => `${x.surah}:${x.from + k}`));
-    if (!keys.length) return;
-    const load = (i) => api(`/quran/recitation?reciter=${encodeURIComponent(rec.reciter)}&key=${encodeURIComponent(keys[i])}`).then((x) => {
-      const [s, a] = keys[i].split(":").map(Number);
-      return { url: x.url, joined: Boolean(x.joined) && keys[i + 1] === `${s}:${a + 1}` };
-    });
-    let told = false;
-    const run = { row: r };
-    run.player = playSeamless(keys.length, {
-      load,
-      el: new Audio(),
-      onSkip: (e) => { if (playing === run && !told) { told = true; toast(/[а-яё]/i.test(e?.message ?? "") ? e.message : "Не получилось загрузить аят."); } },
-      onEnd: () => { if (playing === run) stopListen(); },
-    });
-    playing = run;
-    paintListen(r, true);
+    if (playing) return;
+    r.style.display = "none";
+    playing = { row: r, player: mountCutPlayer(r.parentElement, { api, rec, toast }) };
   }
 
   function input(grp, value, placeholder, dir = "") {

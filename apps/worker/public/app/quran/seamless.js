@@ -129,10 +129,39 @@ function silentWav() {
 }
 let silence = null;
 
-const decode = (ctx, ab) => new Promise((ok, no) => {
+/**
+ * Переключатель «Бесшумно» на iPhone глушит Web Audio, но не <audio>: просим режим «воспроизведение»,
+ * а где этого нельзя, держим в `el` (<audio>) тишину (её не слышно, а звук включается). Вызывать из нажатия.
+ * Возвращает `el`, если в нём крутится тишина (его pause()/play() вместе с Web Audio), иначе null.
+ */
+export function unmuteWebAudio(el) {
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* старый WebKit */ }
+  const keep = !navigator.audioSession && el ? el : null;
+  if (keep) { silence ??= silentWav(); keep.loop = true; keep.src = silence; keep.play().catch(() => {}); }
+  return keep;
+}
+
+export const decode = (ctx, ab) => new Promise((ok, no) => {
   const p = ctx.decodeAudioData(ab, ok, no); // старый Safari знает только вариант с колбэками
   if (p?.then) p.then(ok, no);
 });
+
+/**
+ * Один расшифрованный кусок, как он звучит на дорожке: без служебной тишины MP3, с обрезанными тихими краями (кроме
+ * стороны связки) и мягкими краями. `g` — заголовок LAME (`mp3Gapless`). Возвращает буфер и где он лежит в файле:
+ * `e0` — первый отсчёт звука файла (после служебной тишины), `a` — первый отсчёт буфера, отсчёты расшифровки.
+ */
+export function shapePiece(ctx, audio, g, { trim = true, prevJoined = false, joined = false } = {}) {
+  const rate = audio.sampleRate;
+  const chs = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
+  const [e0, e1] = encoderTrim(g, audio.length, rate);
+  let a = e0, z = e1;
+  if (trim) [a, z] = edgeTrim(chs, rate, a, z, { start: !prevJoined, end: !joined });
+  const buf = ctx.createBuffer(chs.length, z - a, rate);
+  const out = chs.map((c, k) => { const d = c.slice(a, z); buf.copyToChannel ? buf.copyToChannel(d, k) : buf.getChannelData(k).set(d); return buf.getChannelData(k); });
+  applyFades(out, Math.round((prevJoined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate), Math.round((joined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate));
+  return { buf, e0, a, z, rate };
+}
 
 /**
  * Играет `count` кусков подряд как один файл. `load(i)` даёт { url, joined } (joined: чтец связал этот кусок со
@@ -144,11 +173,7 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
   const AC = window.AudioContext || window.webkitAudioContext;
   const ctx = new AC();
   ctx.resume?.().catch(() => {});
-  // Переключатель «Бесшумно» на iPhone глушит Web Audio, но не <audio>: просим режим «воспроизведение»,
-  // а где этого нельзя, держим в <audio> тишину (её не слышно, а звук включается).
-  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* старый WebKit */ }
-  const keep = !navigator.audioSession && el ? el : null;
-  if (keep) { silence ??= silentWav(); keep.loop = true; keep.src = silence; keep.play().catch(() => {}); }
+  const keep = unmuteWebAudio(el);
 
   const run = { stopped: false, paused: false, sources: [] };
   // Качаем на два куска вперёд, пока расшифровывается текущий.
@@ -192,14 +217,8 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
       }
       got.delete(i);
       if (run.stopped) return;
-      const rate = audio.sampleRate;
-      const chs = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
       const joined = item.joined && i + 1 < count;
-      let [a, z] = encoderTrim(item.g, audio.length, rate);
-      if (item.trim) [a, z] = edgeTrim(chs, rate, a, z, { start: !prevJoined, end: !joined });
-      const buf = ctx.createBuffer(chs.length, z - a, rate);
-      const out = chs.map((c, k) => { const d = c.slice(a, z); buf.copyToChannel ? buf.copyToChannel(d, k) : buf.getChannelData(k).set(d); return buf.getChannelData(k); });
-      applyFades(out, Math.round((prevJoined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate), Math.round((joined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate));
+      const { buf } = shapePiece(ctx, audio, item.g, { trim: item.trim, prevJoined, joined });
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.connect(ctx.destination);

@@ -217,3 +217,50 @@ test("cut settings are made safe: on their step, inside their range", () => {
   assert.deepEqual(cleanCutOpts({ smooth: "x", gapIn: 0.27, breath: 0.74 }), { smooth: 80, gapIn: 0.25, breath: 0.7 });
   assert.deepEqual(cleanCutOpts({ smooth: 0 }), { smooth: 0, gapIn: 0, breath: 0 });
 });
+
+// «Послушать нарезку» со шкалой и оригиналом (Mi 2026-12-16): страница кладёт нарезку на оригинал теми же числами,
+// какими контейнер склеивает файл аята. Сверяем с media-engine (`recStyles` + `cutPlan`) на разных настройках.
+test("compare: each join moves the time exactly as the container glues the ayah's file", async () => {
+  const { cutPlan } = await import("../../../media-engine/src/align.ts");
+  const { recStyles } = await import("../../../media-engine/src/recording.ts");
+  const { recFileShape } = await import("../src/lib/recordings.ts");
+  const ayahs = [
+    { start: 0, end: 5, from: 0, to: 5.2, conf: -1, words: [], segments: [[0, 2], [3.1, 5.2]] as [number, number][], joined: true },
+    { start: 5.2, end: 9, from: 5.2, to: 9.4, conf: -1, words: [], segments: [[5.2, 5.25], [6, 9.4]] as [number, number][] },
+    { start: 10, end: 14, from: 9.9, to: 14.3, conf: -1, words: [] },
+  ];
+  for (const cut of [{ smooth: 80, gapIn: 0, breath: 0 }, { smooth: 300, gapIn: 0, breath: 0.6 }, { smooth: 120, gapIn: 0.25, breath: 1 }, { smooth: 0, gapIn: 0, breath: 0 }]) {
+    const styles = recStyles({ ayahs }, cut);
+    ayahs.forEach((a, i) => {
+      const parts = a.segments ?? [[a.from, a.to]] as [number, number][];
+      const want = cutPlan(parts, styles[i]!);
+      const got = recFileShape(parts, cut, Boolean(a.joined) && i + 1 < ayahs.length);
+      assert.ok(Math.abs(got.shift - want.shift) < 1e-3, `shift ${JSON.stringify(cut)} #${i}: ${got.shift} vs ${want.shift}`);
+      assert.equal(got.tail, want.tail);
+    });
+  }
+});
+
+test("compare: the ayahs' files and parts for the page; the original only for admins", async () => {
+  const { recCompare } = await import("../src/lib/recordings.ts");
+  const { env, objects, raw } = setup();
+  const r = (await startRec(env, USER, { fileName: "a.mp3", bytes: 900 })) as { row: RecRow };
+  raw.prepare(`UPDATE quran_recordings SET status = 'ready', ranges = ?, cut_opts = ? WHERE id = ?`)
+    .run(JSON.stringify([{ surah: 9, from: 128, to: 129 }]), JSON.stringify({ smooth: 100, gapIn: 0, breath: 0.5 }), r.row.id);
+  const row = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  assert.equal(await recCompare(env, row, true), null, "no alignment yet");
+  objects.set(`quran-own/${row.reciter_id}/timing/rec.json`, JSON.stringify({ duration: 41.5, ayahs: [
+    { start: 0.5, end: 20, from: 0.2, to: 20.4, conf: -0.3, joined: true, segments: [[0.2, 8], [10, 20.4]] },
+    { start: 20.4, end: 38, from: 20.4, to: 39, conf: -1, joined: true },
+  ] }));
+  const c = (await recCompare(env, row, true))!;
+  assert.equal(c.duration, 41.5);
+  assert.match(c.src!, /quran-rec/);
+  assert.deepEqual(c.ayahs.map((a) => [a.key, a.parts, a.shift, a.tail, a.joined]), [
+    ["9:128", [[0.2, 8], [10, 20.4]], -0.1, 0.5, true],
+    // The last ayah of the passage is never joined (as the reel), and has no breath after it.
+    ["9:129", [[20.4, 39]], 0, 0, false],
+  ]);
+  assert.ok(c.ayahs[0]!.url.includes(`audio/${row.reciter_id}/${globalAyah(9, 128)}.mp3`));
+  assert.equal((await recCompare(env, row, false))!.src, null, "not an admin: no original");
+});
