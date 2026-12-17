@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cutArgs, cutPlan, fileTime, styledFilter, validateAlignJob, wordSegments, type AlignJob } from "../src/align.ts";
+import { cutArgs, cutPlan, fileTime, keptParts, styledFilter, validateAlignJob, wordSegments, type AlignJob } from "../src/align.ts";
 
 test("word times of an ayah file: from the file's start, each word up to the next one", () => {
   const segs = wordSegments({ start: 10.5, end: 12.4, from: 10.2, to: 13, conf: -0.3, words: [[10.5, 10.9], [11.0, 11.6], [11.8, 12.4]] });
@@ -168,3 +168,12 @@ test("«Своя запись»: the styled cut runs in FFmpeg and is as long as
 function hasFfmpeg(): boolean {
   try { return spawnSync("ffmpeg", ["-version"]).status === 0; } catch { return false; }
 }
+
+test("an ayah cut that ends before it begins never reaches FFmpeg backwards (Mi 2026-12-17)", () => {
+  const a = { start: 3, end: 4.5, from: 5, to: 4.9, conf: -1, words: [] as [number, number][], segments: [] as [number, number][] };
+  const [[x, y]] = keptParts(a) as [[number, number]];
+  assert.ok(x <= 3 && y >= 4.5, `${x}-${y}`);
+  const args = cutArgs("in", keptParts(a), "out.mp3");
+  assert.ok(Number(args[args.indexOf("-to") + 1]) > Number(args[args.indexOf("-ss") + 1]));
+  assert.deepEqual(keptParts({ ...a, from: 2, to: 6 }), [[2, 6]]);
+});

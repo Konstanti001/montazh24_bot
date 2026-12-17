@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from align import FRAME, align, cut_points, letters, pause_cut  # noqa: E402
+from align import FRAME, align, cut_points, keep_repeats, letters, pause_cut  # noqa: E402
 
 LET = "ابتثجحخدذرزسشصضطظعغفقكلمنهوي"
 vocab = {"<pad>": 0, "|": 1, "ء": 2}
@@ -164,3 +164,21 @@ assert res[1]["to"] <= sp[2][0] * FRAME + 0.01, ("first surah ends before the ba
 assert res[2]["from"] >= sp[2][1] * FRAME - 0.01, ("next surah starts after its basmala", res[2]["from"], sp[2][1] * FRAME)
 assert not any(a.get("joined") for a in res), res
 print("juz ok", [(a["from"], a["to"]) for a in res])
+
+# The aligner put an ayah over the one before (Mi 2026-12-17, «-to value smaller than -ss»): every file still runs
+# forward over its own ayah's sound.
+wave = np.zeros(10 * 16000, dtype=np.float32)
+for s, e in ((1.0, 5.0), (3.0, 4.5), (6.0, 8.0)):
+    wave[int(s * 16000):int(e * 16000)] = 0.3 * np.sin(np.arange(int((e - s) * 16000)) / 5)
+wave += 0.001 * rng.standard_normal(len(wave)).astype(np.float32)
+for kp in (0.0, 2.0):
+    over = [{"start": s / FRAME, "end": e / FRAME, "cuts": []} for s, e in ((1.0, 5.0), (3.0, 4.5), (6.0, 8.0))]
+    cut_points(wave, over, None, 10.0, keep_pause=kp)
+    for a in over:
+        assert a["segments"] and all(y > x for x, y in a["segments"]), a
+        assert a["from"] <= a["start"] * FRAME and a["to"] >= a["end"] * FRAME - 0.01, a
+# A repeat kept never moves the ayah's start back over the ayah before it.
+kept = [{"start": 50, "end": 200, "cuts": []}, {"start": 260, "end": 400, "cuts": [(150, 270)]}]
+keep_repeats(kept)
+assert kept[1]["start"] == 200 and not kept[1]["cuts"], kept
+print("ok overlap")

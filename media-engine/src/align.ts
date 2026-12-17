@@ -39,7 +39,12 @@ export interface AlignedAyah { start: number; end: number; from: number; to: num
 /** The ayah's parts in the source file (one part from `from` to `to` when nothing was read again). */
 export function keptParts(a: AlignedAyah): [number, number][] {
   const s = (a.segments ?? []).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y) && y > x);
-  return s.length ? s : [[a.from, a.to]];
+  if (s.length) return s;
+  // Never backwards (Mi 2026-12-17: «-to value smaller than -ss»): a cut that ended before it began takes the ayah's
+  // own sound instead.
+  if (a.to > a.from) return [[a.from, a.to]];
+  const x = Math.max(0, Math.min(a.from, a.start));
+  return [[x, Math.max(a.to, a.end, x + 0.3)]];
 }
 
 /**

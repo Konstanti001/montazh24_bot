@@ -90,7 +90,8 @@ test("recording: upload, search, found → plan, done → a reciter of this user
   assert.deepEqual(plan.starts, [[0, null]]);
   assert.equal(plan.ayahPut.length, 2);
   assert.ok(plan.ayahPut[0].includes(encodeURIComponent(qcache.audio(row.reciter_id, globalAyah(9, 128))).replace(/%2F/g, "/")) || plan.ayahPut[0].includes(`audio/${row.reciter_id}/${globalAyah(9, 128)}.mp3`));
-  assert.equal(plan.keepRepeats, false);
+  // A new recording keeps what the reciter read again (Mi 2026-12-17: «Вырезать повторы» off by default).
+  assert.equal(plan.keepRepeats, true);
   // How the cuts sound: the defaults until the user changes them (Mi 2026-12-16).
   assert.deepEqual(plan.cut, { smooth: 80, gapIn: 0, breath: 0, pause: 2 });
   // Done: the container wrote the alignment of the recording; the surah gets its timing file in the reciters' shape.
