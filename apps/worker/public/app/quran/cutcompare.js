@@ -1,10 +1,11 @@
 // «Послушать нарезку» со шкалой времени (просьба Mi 2026-12-16): пауза, «сначала», ползунок, за который можно взяться и
 // оттянуть назад, стрелки на 2 секунды назад и вперёд. Для тестировщика (админы) под нарезкой вторая шкала — оригинал
 // загруженной записи: видно, где вырезаны повторы и паузы, где склейки, и оба места можно послушать.
-// Нарезка звучит так же, как в ролике и в прежней прослушке (seamless.js): аяты встык через Web Audio, пауза 0,7 с
-// между несвязанными, связанные без шва. Все аяты скачиваются и расшифровываются сразу: так известна длина нарезки,
-// её волна и куда перескакивать. Оригинал играет обычный <audio> (длинный файл не держим в памяти).
-import { FADE_MS, SOFT_FADE_MS, GAP_SEC, audioContext, decode, fade, idle, mp3Gapless, nextStart, shapePiece, unmuteWebAudio } from "./seamless.js?v=20261217d";
+// Нарезка звучит так же, как в ролике и в прежней прослушке (seamless.js): аяты встык, пауза 0,7 с между
+// несвязанными, связанные без шва. Все аяты скачиваются и расшифровываются сразу (так известна длина нарезки, её волна
+// и куда перескакивать) и складываются в один WAV, который играет обычный <audio>, как и оригинал. Через Web Audio
+// на iPhone нарезка молчала, а оригинал в <audio> звучал (Mi 2026-12-17): теперь обе шкалы играют одинаково.
+import { GAP_SEC, decode, mp3Gapless, nextStart, shapePiece } from "./seamless.js?v=20261217e";
 
 /** На сколько секунд прыгают стрелки (Mi: «2 секунды вперёд, 2 назад», без подписи на кнопке). */
 export const SKIP_SEC = 2;
@@ -145,6 +146,43 @@ export function addPeaks(peaks, total, chs, rate, at = 0) {
   return peaks;
 }
 
+/**
+ * Куски на дорожке → каналы одной записи длиной `total` с частотой `rate` (у связанных кусков нахлёст складывается,
+ * как в Web Audio). Одноканальный кусок в двухканальной записи звучит в обоих каналах.
+ */
+export function mixPieces(pieces, total, rate, channels) {
+  const n = Math.max(1, Math.ceil(total * rate));
+  const out = Array.from({ length: channels }, () => new Float32Array(n));
+  for (const p of pieces) {
+    const at = Math.round(p.at * rate);
+    const k = p.chs.length;
+    for (let c = 0; c < channels; c++) {
+      const src = p.chs[Math.min(c, k - 1)], dst = out[c];
+      const m = Math.min(src.length, n - at);
+      for (let i = 0; i < m; i++) dst[at + i] += src[i];
+    }
+  }
+  return out;
+}
+
+/** Каналы → WAV 16 бит (то, что iPhone играет в <audio> и перематывает без задержки). */
+export function wavBytes(chs, rate) {
+  const ch = chs.length, n = chs[0].length;
+  const buf = new ArrayBuffer(44 + n * ch * 2), v = new DataView(buf);
+  const s = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  s(0, "RIFF"); v.setUint32(4, 36 + n * ch * 2, true); s(8, "WAVE"); s(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, ch, true); v.setUint32(24, rate, true); v.setUint32(28, rate * ch * 2, true);
+  v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); s(36, "data"); v.setUint32(40, n * ch * 2, true);
+  const out = new Int16Array(buf, 44, n * ch);
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < ch; c++) {
+      const x = Math.max(-1, Math.min(1, chs[c][i]));
+      out[i * ch + c] = x < 0 ? x * 0x8000 : x * 0x7fff;
+    }
+  }
+  return buf;
+}
+
 // ---------- плеер ----------
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -164,9 +202,12 @@ const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)"
  * `api(path)` — запросы страницы; `rec` — запись; `toast(text)`. Возвращает { stop() }.
  */
 export function mountCutPlayer(host, { api, rec, toast }) {
-  // Общий звуковой контекст страницы (seamless.js): новый на каждое нажатие перестраивал звук iPhone (писк).
-  const ctx = audioContext();
-  const keep = unmuteWebAudio(new Audio());
+  // Расшифровка без звукового контекста страницы (OfflineAudioContext): звук телефона не перестраивается, писка нет.
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new OAC(2, 1, 44100);
+  // Оба проигрывателя создаются и «будятся» прямо в нажатии: iPhone даёт играть только элементу, который уже играл
+  // по нажатию, а нарезка начнётся сама через пару секунд, когда всё скачается.
+  const media = { cut: wake(new Audio()), src: wake(new Audio()) };
 
   const box = el("div", "cc");
   host.append(box);
@@ -182,8 +223,7 @@ export function mountCutPlayer(host, { api, rec, toast }) {
   const S = {
     pieces: [], total: 0, cut: null, src: null, srcDur: 0, kept: [], holes: [], joins: [],
     lane: "cut", playing: false, pos: { cut: 0, src: 0 },
-    sources: [], gain: null, ctxAt: 0, posAt: 0, // нарезка: когда (время контекста) и с какой секунды пошли куски
-    audio: null, dragging: null, raf: 0, playN: 0,
+    url: null, dragging: null, raf: 0, playN: 0,
   };
   const lanes = {};
 
@@ -221,14 +261,19 @@ export function mountCutPlayer(host, { api, rec, toast }) {
         const prevJoined = Boolean(items.length && items[items.length - 1].joined && list[i - 1] === items[items.length - 1].x);
         const joined = Boolean(o.x.joined) && i + 1 < list.length && Boolean(out[i + 1]);
         const s = shapePiece(ctx, o.audio, o.g, { prevJoined, joined });
-        items.push({ x: o.x, key: o.x.key, buf: s.buf, dur: s.buf.duration, fa: (s.a - s.e0) / s.rate, parts: o.x.parts, shift: o.x.shift || 0, joined });
+        const chs = Array.from({ length: s.buf.numberOfChannels }, (_, c) => s.buf.getChannelData(c));
+        items.push({ x: o.x, key: o.x.key, chs, rate: s.rate, dur: s.buf.duration, fa: (s.a - s.e0) / s.rate, parts: o.x.parts, shift: o.x.shift || 0, joined });
       });
       if (!items.length) throw new Error("Не получилось загрузить аяты.");
       if (items.length < list.length) toast("Часть аятов не загрузилась.");
       S.pieces = layoutPieces(items);
       S.total = totalOf(S.pieces);
       S.cut = new Float32Array(BINS);
-      for (const p of S.pieces) addPeaks(S.cut, S.total, Array.from({ length: p.buf.numberOfChannels }, (_, c) => p.buf.getChannelData(c)), p.buf.sampleRate, p.at);
+      for (const p of S.pieces) addPeaks(S.cut, S.total, p.chs, p.rate, p.at);
+      // Вся нарезка одним файлом в <audio>.
+      const rate = S.pieces[0].rate, channels = Math.max(...S.pieces.map((p) => p.chs.length));
+      S.url = URL.createObjectURL(new Blob([wavBytes(mixPieces(S.pieces, S.total, rate, channels), rate)], { type: "audio/wav" }));
+      for (const p of S.pieces) p.chs = null; // память телефона: дальше нужен только файл
       S.joins = repeatJoins(S.pieces);
       if (data.src) {
         S.srcDur = Number(data.duration) || 0;
@@ -274,16 +319,17 @@ export function mountCutPlayer(host, { api, rec, toast }) {
   function build(data) {
     wait.remove();
     lane("cut", "Нарезка");
+    media.cut.src = S.url;
+    for (const id of ["cut", "src"]) {
+      const a = media[id];
+      a.onended = () => { if (S.lane === id && S.playing) { S.pos[id] = id === "cut" ? S.total : S.srcDur; setPlaying(false); paint(true); } };
+      a.onerror = () => { if (S.lane === id && S.playing) { setPlaying(false); toast(id === "cut" ? "Нарезка не играет в этом браузере." : "Оригинал не играет в этом браузере."); } };
+    }
     if (data.src) {
       lane("src", "Оригинал");
-      const a = new Audio();
-      a.preload = "auto";
-      a.playsInline = true;
+      const a = media.src;
       a.src = data.src;
       a.onloadedmetadata = () => { if (Number.isFinite(a.duration) && a.duration > 0) { S.srcDur = a.duration; S.holes = cutSpans(S.srcDur, S.pieces, S.kept); paint(true); } };
-      a.onended = () => { if (S.lane === "src") { S.pos.src = S.srcDur; setPlaying(false); } };
-      a.onerror = () => { if (S.lane === "src") { setPlaying(false); toast("Оригинал не играет в этом браузере."); } };
-      S.audio = a;
       const sum = el("p", "cc-sum");
       const cutSec = (k) => S.holes.filter((x) => !k || x.kind === k).reduce((n, x) => n + x.to - x.from, 0);
       const rep = cutSec("repeat");
@@ -426,74 +472,39 @@ export function mountCutPlayer(host, { api, rec, toast }) {
     cancelAnimationFrame(S.raf);
     if (dead) return;
     paint();
-    if (S.lane === "cut" && S.playing && current() >= S.total) { S.pos.cut = S.total; setPlaying(false); paint(true); return; }
     if (S.playing || S.dragging) S.raf = requestAnimationFrame(loop);
   }
 
   // ---------- звук ----------
+  // Обе шкалы — обычные <audio>: нарезка из собранного WAV, оригинал по ссылке хранилища (R2 отдаёт Range).
+  function wake(a) {
+    a.preload = "auto";
+    a.playsInline = true;
+    a.src = SILENCE;
+    const p = a.play();
+    if (p?.then) p.then(() => a.pause(), () => {});
+    return a;
+  }
   function current() {
     if (S.dragging) return S.pos[S.lane];
-    if (S.lane === "cut") return S.playing ? Math.min(S.total, S.posAt + (ctx.currentTime - S.ctxAt)) : S.pos.cut;
-    return S.playing && S.audio ? S.audio.currentTime : S.pos.src;
-  }
-  // Пауза и перемотка не обрывают волну посреди (щелчок, писк): громкость запуска гаснет, потом его куски
-  // останавливаются; новый запуск поднимается из тишины со своей громкостью. ▶ и пауза плавно, за SOFT_FADE_MS (Mi
-  // 2026-12-17: «чтобы затухание было слышно»), перемотка и смена шкалы быстро, за FADE_MS (`S.quick`).
-  const fadeMs = () => (S.quick ? FADE_MS : SOFT_FADE_MS);
-  function stopSources() {
-    const { sources, gain } = S;
-    S.sources = [];
-    S.gain = null;
-    if (!gain) return;
-    const ms = fadeMs();
-    fade(ctx, gain, 0, ms);
-    setTimeout(() => {
-      for (const s of sources) { try { s.stop(); } catch { /* уже кончился */ } }
-      gain.disconnect();
-    }, ms + 30);
-  }
-  function startCut(T) {
-    stopSources();
-    ctx.resume?.().catch(() => {});
-    keep?.play().catch(() => {});
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    gain.connect(ctx.destination);
-    fade(ctx, gain, 1, fadeMs());
-    S.gain = gain;
-    const now = ctx.currentTime + 0.04;
-    for (const p of S.pieces) {
-      if (p.at + p.dur <= T) continue;
-      const src = ctx.createBufferSource();
-      src.buffer = p.buf;
-      src.connect(gain);
-      const off = Math.max(0, T - p.at);
-      src.start(now + Math.max(0, p.at - T), off);
-      S.sources.push(src);
-    }
-    S.ctxAt = now;
-    S.posAt = T;
+    return S.playing ? media[S.lane].currentTime : S.pos[S.lane];
   }
   function setPlaying(on) {
     S.playing = on;
-    if (!on) S.playN++;
+    if (!on) { S.playN++; media.cut.pause(); media.src.pause(); }
     if (S.playBtn) { S.playBtn.innerHTML = on ? ICON_PAUSE : ICON_PLAY; S.playBtn.setAttribute("aria-label", on ? "Пауза" : "Играть"); }
-    if (!on) { stopSources(); S.audio?.pause(); keep?.pause(); }
     loop();
   }
   function play() {
-    if (dead || !lanes.cut) return;
-    if (S.lane === "cut") {
-      if (S.pos.cut >= S.total - 0.05) S.pos.cut = 0; // дослушали до конца: ▶ начинает сначала
-      startCut(S.pos.cut);
-    } else {
-      if (S.pos.src >= S.srcDur - 0.05) S.pos.src = 0;
-      const a = S.audio;
-      try { a.currentTime = S.pos.src; } catch { /* ещё не знает длину: начнёт с нуля */ }
-      // Отказ прежнего play() (его прервала пауза или перемотка) приходит позже: не гасим им новое проигрывание.
-      const n = S.playN;
-      a.play().catch((e) => { if (n === S.playN && e?.name !== "AbortError") setPlaying(false); });
-    }
+    if (dead || !lanes.cut || !lanes[S.lane]) return;
+    const total = S.lane === "cut" ? S.total : S.srcDur;
+    if (S.pos[S.lane] >= total - 0.05) S.pos[S.lane] = 0; // дослушали до конца: ▶ начинает сначала
+    const a = media[S.lane];
+    try { a.currentTime = S.pos[S.lane]; } catch { /* ещё не знает длину: начнёт с нуля */ }
+    // Отказ прежнего play() (его прервала пауза или перемотка) приходит позже: не гасим им новое проигрывание.
+    const n = S.playN;
+    const p = a.play();
+    p?.catch?.((e) => { if (n === S.playN && e?.name !== "AbortError") setPlaying(false); });
     setPlaying(true);
   }
   function pause() {
@@ -504,18 +515,15 @@ export function mountCutPlayer(host, { api, rec, toast }) {
   function seek(t) {
     const total = S.lane === "cut" ? S.total : S.srcDur;
     const was = S.playing;
-    S.quick = true;
     if (was) { S.pos[S.lane] = current(); setPlaying(false); }
     S.pos[S.lane] = Math.min(total, Math.max(0, t));
     if (was && S.pos[S.lane] < total) play(); else paint(true);
-    S.quick = false;
   }
   /** Перейти на другую шкалу. `follow`: с того же места (если оно есть в другой записи). */
   function pickLane(id, follow) {
     if (!lanes[id] || S.lane === id) return;
     const was = S.playing;
     const pos = current();
-    S.quick = true;
     if (was) setPlaying(false);
     S.pos[S.lane] = pos;
     if (follow) {
@@ -524,7 +532,6 @@ export function mountCutPlayer(host, { api, rec, toast }) {
     }
     S.lane = id;
     if (was) play(); else paint(true);
-    S.quick = false;
   }
 
   // Палец на шкале: сразу туда, тянуть — двигать; пока тянем, звук молчит, отпустили — играет дальше с нового места.
@@ -537,10 +544,8 @@ export function mountCutPlayer(host, { api, rec, toast }) {
       id = e.pointerId;
       try { o.track.setPointerCapture(id); } catch { /* старый браузер */ }
       was = S.playing;
-      S.quick = true;
-      if (S.playing) { S.pos[S.lane] = current(); setPlaying(false); }
-      S.quick = false;
-      S.lane = o.id;
+        if (S.playing) { S.pos[S.lane] = current(); setPlaying(false); }
+        S.lane = o.id;
       S.dragging = o.id;
       o.L.classList.add("drag");
       S.pos[o.id] = at(e);
@@ -554,10 +559,8 @@ export function mountCutPlayer(host, { api, rec, toast }) {
       id = null;
       S.dragging = null;
       o.L.classList.remove("drag");
-      S.quick = true;
-      if (was && S.pos[o.id] < total()) play(); else paint(true);
-      S.quick = false;
-    };
+        if (was && S.pos[o.id] < total()) play(); else paint(true);
+      };
     o.track.addEventListener("pointerup", end);
     o.track.addEventListener("pointercancel", end);
     o.track.addEventListener("touchmove", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
@@ -576,13 +579,15 @@ export function mountCutPlayer(host, { api, rec, toast }) {
       if (dead) return;
       dead = true;
       cancelAnimationFrame(S.raf);
-      stopSources();
-      if (S.audio) { S.audio.pause(); S.audio.removeAttribute("src"); S.audio.load?.(); }
-      if (keep) { keep.pause(); keep.removeAttribute("src"); keep.load?.(); }
-      idle();
+      for (const a of [media.cut, media.src]) { a.pause(); a.removeAttribute("src"); a.load?.(); }
+      if (S.url) URL.revokeObjectURL(S.url);
       box.remove();
     },
   };
 }
 
 export { GAP_SEC };
+
+/** 0,1 с тишины WAV: ею проигрыватель «будится» в нажатии. */
+const SILENCE = typeof URL !== "undefined" && typeof Blob !== "undefined" && URL.createObjectURL
+  ? URL.createObjectURL(new Blob([wavBytes([new Float32Array(800)], 8000)], { type: "audio/wav" })) : "";

@@ -5,11 +5,11 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
-import { playSeamless } from "./seamless.js?v=20261217d";
+import { playSeamless } from "./seamless.js?v=20261217e";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216tune";
-import { openOwnRec } from "./ownrec.js?v=20261217d";
+import { openOwnRec } from "./ownrec.js?v=20261217e";
 import { ICON_THEMES, openThemes } from "./themes.js?v=20261216th";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
