@@ -99,12 +99,16 @@ test("метка кеша seamless.js везде одна (Telegram держит
 });
 
 test("▶, пауза и стоп без писка: громкость плавно, один звуковой контекст на страницу (Mi 2026-12-16)", async () => {
-  const { FADE_MS } = await import("../apps/worker/public/app/quran/seamless.js");
-  assert.ok(FADE_MS >= 20 && FADE_MS <= 60, "фейд 20–60 мс: щелчка нет, а нажатие слышно сразу");
+  const { FADE_MS, SOFT_FADE_MS } = await import("../apps/worker/public/app/quran/seamless.js");
+  assert.ok(FADE_MS >= 20 && FADE_MS <= 60, "быстрый фейд перемотки 20–60 мс: щелчка нет, перескок сразу");
+  assert.equal(SOFT_FADE_MS, 300, "пауза и ▶ гаснут и поднимаются за 0,3 с, это слышно (Mi 2026-12-17)");
   const js = read("apps/worker/public/app/quran/seamless.js");
   assert.match(js, /src\.connect\(master\);/, "куски идут через общую громкость");
   assert.equal(js.includes("src.connect(ctx.destination)"), false);
   assert.equal(js.includes("ctx.close"), false, "контекст не закрывается и не создаётся заново на каждое нажатие");
-  assert.match(js, /pause\(\) \{\n      run\.paused = true;\n      fade\(ctx, master, 0\);/);
+  assert.match(js, /pause\(\) \{\n      run\.paused = true;\n      fade\(ctx, master, 0, SOFT_FADE_MS\);/);
+  assert.match(js, /fade\(ctx, master, 1, SOFT_FADE_MS\)/, "▶ поднимает звук плавно");
+  const cc = read("apps/worker/public/app/quran/cutcompare.js");
+  assert.match(cc, /const fadeMs = \(\) => \(S\.quick \? FADE_MS : SOFT_FADE_MS\);/, "плеер со шкалой: пауза плавно, перемотка быстро");
   assert.match(js, /navigator\.audioSession\.type !== "playback"/, "режим звука ставится один раз");
 });

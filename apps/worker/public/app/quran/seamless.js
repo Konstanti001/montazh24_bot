@@ -131,6 +131,11 @@ let silence = null;
 
 /** Сколько длится подъём и затухание общей громкости на ▶, паузе и стопе (как короткий фейд, без щелчка). */
 export const FADE_MS = 40;
+/**
+ * Затухание на паузе и подъём на ▶ (Mi 2026-12-17: «сделать побольше, чтобы его было слышно»): 0,3 с, как пауза в
+ * плеерах iPhone (звук заметно уходит, но нажатие не кажется запоздалым). Перемотка остаётся быстрой (FADE_MS).
+ */
+export const SOFT_FADE_MS = 300;
 
 // Один звуковой контекст на страницу: новый на каждое нажатие заново настраивал звук iPhone (слышен писк).
 let shared = null, idleTimer = null, active = 0;
@@ -151,12 +156,12 @@ export function idle() {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => shared?.suspend?.().catch(() => {}), 1500);
 }
-/** Плавно к громкости `to` за FADE_MS от текущего значения. */
-export function fade(ctx, gain, to) {
+/** Плавно к громкости `to` за `ms` (по умолчанию FADE_MS) от текущего значения. */
+export function fade(ctx, gain, to, ms = FADE_MS) {
   const t = ctx.currentTime, g = gain.gain;
   g.cancelScheduledValues(t);
   g.setValueAtTime(g.value, t);
-  g.linearRampToValueAtTime(to, t + FADE_MS / 1000);
+  g.linearRampToValueAtTime(to, t + ms / 1000);
 }
 
 /**
@@ -206,7 +211,7 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
   const master = ctx.createGain();
   master.gain.value = 0;
   master.connect(ctx.destination);
-  fade(ctx, master, 1);
+  fade(ctx, master, 1, SOFT_FADE_MS);
   let pauseTimer = null;
 
   const run = { stopped: false, paused: false, sources: [] };
@@ -280,28 +285,28 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
     run.stopped = true;
     clearTimeout(pauseTimer);
     const sources = run.sources;
-    fade(ctx, master, 0);
+    fade(ctx, master, 0, SOFT_FADE_MS);
     // Звук сначала гаснет, потом источники останавливаются; контекст остаётся для следующего ▶.
     setTimeout(() => {
       for (const s of sources) { try { s.stop(); } catch { /* уже кончился */ } }
       master.disconnect();
       idle();
-    }, FADE_MS + 30);
+    }, SOFT_FADE_MS + 30);
     if (keep) { keep.pause(); keep.removeAttribute("src"); keep.load?.(); }
   }
   return {
     get paused() { return run.paused; },
     pause() {
       run.paused = true;
-      fade(ctx, master, 0);
+      fade(ctx, master, 0, SOFT_FADE_MS);
       clearTimeout(pauseTimer);
-      pauseTimer = setTimeout(() => { if (run.paused && !run.stopped) ctx.suspend?.().catch(() => {}); }, FADE_MS + 30);
+      pauseTimer = setTimeout(() => { if (run.paused && !run.stopped) ctx.suspend?.().catch(() => {}); }, SOFT_FADE_MS + 30);
       keep?.pause();
     },
     resume() {
       run.paused = false;
       clearTimeout(pauseTimer);
-      const up = () => { if (!run.paused && !run.stopped) fade(ctx, master, 1); };
+      const up = () => { if (!run.paused && !run.stopped) fade(ctx, master, 1, SOFT_FADE_MS); };
       const r = ctx.resume?.();
       if (r?.then) r.then(up, up); else up();
       keep?.play().catch(() => {});

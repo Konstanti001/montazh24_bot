@@ -4,7 +4,7 @@
 // Нарезка звучит так же, как в ролике и в прежней прослушке (seamless.js): аяты встык через Web Audio, пауза 0,7 с
 // между несвязанными, связанные без шва. Все аяты скачиваются и расшифровываются сразу: так известна длина нарезки,
 // её волна и куда перескакивать. Оригинал играет обычный <audio> (длинный файл не держим в памяти).
-import { FADE_MS, GAP_SEC, audioContext, decode, fade, idle, mp3Gapless, nextStart, shapePiece, unmuteWebAudio } from "./seamless.js?v=20261217c";
+import { FADE_MS, SOFT_FADE_MS, GAP_SEC, audioContext, decode, fade, idle, mp3Gapless, nextStart, shapePiece, unmuteWebAudio } from "./seamless.js?v=20261217d";
 
 /** На сколько секунд прыгают стрелки (Mi: «2 секунды вперёд, 2 назад», без подписи на кнопке). */
 export const SKIP_SEC = 2;
@@ -436,18 +436,21 @@ export function mountCutPlayer(host, { api, rec, toast }) {
     if (S.lane === "cut") return S.playing ? Math.min(S.total, S.posAt + (ctx.currentTime - S.ctxAt)) : S.pos.cut;
     return S.playing && S.audio ? S.audio.currentTime : S.pos.src;
   }
-  // Пауза и перемотка не обрывают волну посреди (щелчок, писк): громкость запуска гаснет за FADE_MS, потом его куски
-  // останавливаются; новый запуск поднимается из тишины со своей громкостью.
+  // Пауза и перемотка не обрывают волну посреди (щелчок, писк): громкость запуска гаснет, потом его куски
+  // останавливаются; новый запуск поднимается из тишины со своей громкостью. ▶ и пауза плавно, за SOFT_FADE_MS (Mi
+  // 2026-12-17: «чтобы затухание было слышно»), перемотка и смена шкалы быстро, за FADE_MS (`S.quick`).
+  const fadeMs = () => (S.quick ? FADE_MS : SOFT_FADE_MS);
   function stopSources() {
     const { sources, gain } = S;
     S.sources = [];
     S.gain = null;
     if (!gain) return;
-    fade(ctx, gain, 0);
+    const ms = fadeMs();
+    fade(ctx, gain, 0, ms);
     setTimeout(() => {
       for (const s of sources) { try { s.stop(); } catch { /* уже кончился */ } }
       gain.disconnect();
-    }, FADE_MS + 30);
+    }, ms + 30);
   }
   function startCut(T) {
     stopSources();
@@ -456,7 +459,7 @@ export function mountCutPlayer(host, { api, rec, toast }) {
     const gain = ctx.createGain();
     gain.gain.value = 0;
     gain.connect(ctx.destination);
-    fade(ctx, gain, 1);
+    fade(ctx, gain, 1, fadeMs());
     S.gain = gain;
     const now = ctx.currentTime + 0.04;
     for (const p of S.pieces) {
@@ -501,15 +504,18 @@ export function mountCutPlayer(host, { api, rec, toast }) {
   function seek(t) {
     const total = S.lane === "cut" ? S.total : S.srcDur;
     const was = S.playing;
+    S.quick = true;
     if (was) { S.pos[S.lane] = current(); setPlaying(false); }
     S.pos[S.lane] = Math.min(total, Math.max(0, t));
     if (was && S.pos[S.lane] < total) play(); else paint(true);
+    S.quick = false;
   }
   /** Перейти на другую шкалу. `follow`: с того же места (если оно есть в другой записи). */
   function pickLane(id, follow) {
     if (!lanes[id] || S.lane === id) return;
     const was = S.playing;
     const pos = current();
+    S.quick = true;
     if (was) setPlaying(false);
     S.pos[S.lane] = pos;
     if (follow) {
@@ -518,6 +524,7 @@ export function mountCutPlayer(host, { api, rec, toast }) {
     }
     S.lane = id;
     if (was) play(); else paint(true);
+    S.quick = false;
   }
 
   // Палец на шкале: сразу туда, тянуть — двигать; пока тянем, звук молчит, отпустили — играет дальше с нового места.
@@ -530,7 +537,9 @@ export function mountCutPlayer(host, { api, rec, toast }) {
       id = e.pointerId;
       try { o.track.setPointerCapture(id); } catch { /* старый браузер */ }
       was = S.playing;
+      S.quick = true;
       if (S.playing) { S.pos[S.lane] = current(); setPlaying(false); }
+      S.quick = false;
       S.lane = o.id;
       S.dragging = o.id;
       o.L.classList.add("drag");
@@ -545,7 +554,9 @@ export function mountCutPlayer(host, { api, rec, toast }) {
       id = null;
       S.dragging = null;
       o.L.classList.remove("drag");
+      S.quick = true;
       if (was && S.pos[o.id] < total()) play(); else paint(true);
+      S.quick = false;
     };
     o.track.addEventListener("pointerup", end);
     o.track.addEventListener("pointercancel", end);
