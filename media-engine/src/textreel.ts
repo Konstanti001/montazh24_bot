@@ -269,7 +269,9 @@ export function lastDurations(lens: number[], total: number, overlap: number): n
  * Pieces under MIN_SHOT join the one before; pieces over `max` are split at a word start near the middle, so a long
  * ayah gets a few shots. Each shot but the last is longer by the transition, which then sits over the change.
  */
-export function beatDurations(beats: number[], total: number, overlap: number, wordStarts: number[] = [], max = 12): number[] {
+export function beatDurations(beats: number[], total: number, overlap: number, wordStarts: number[] = [], max = 12, holds: [number, number][] = []): number[] {
+  // While a translation already on screen is read after its ayah, the shot does not change (Mi 2026-12-17).
+  const held = (x: number) => holds.some(([a, b]) => x > a - 0.05 && x < b + 0.05);
   const pts = [...new Set([0, ...beats.filter((t) => t > 0 && t < total).map(round3)])].sort((a, b) => a - b);
   // Join pieces that are too short.
   const kept: number[] = [];
@@ -283,8 +285,9 @@ export function beatDurations(beats: number[], total: number, overlap: number, w
     const parts = Math.ceil((b - a) / max - 1e-9);
     for (let k = 1; k < parts; k++) {
       const ideal = a + ((b - a) * k) / parts;
-      const near = wordStarts.filter((w) => w > a + MIN_SHOT && w < b - MIN_SHOT).sort((x, y) => Math.abs(x - ideal) - Math.abs(y - ideal))[0];
-      cuts.push(round3(near !== undefined && Math.abs(near - ideal) < (b - a) / parts / 2 ? near : ideal));
+      const near = wordStarts.filter((w) => w > a + MIN_SHOT && w < b - MIN_SHOT && !held(w)).sort((x, y) => Math.abs(x - ideal) - Math.abs(y - ideal))[0];
+      const at = round3(near !== undefined && Math.abs(near - ideal) < (b - a) / parts / 2 ? near : ideal);
+      if (!held(at)) cuts.push(at);
     }
   });
   cuts.sort((a, b) => a - b);
@@ -416,7 +419,7 @@ function shuffled<T>(a: T[], seed: number): T[] {
  * Without any picture a dark animated background is used, so the video is still made.
  */
 export async function buildSource(dir: string, media: MediaFile[], voicePath: string, total: number, spec: TextReelSpec, b: Brandbook,
-  timing?: { beats: number[]; words: number[] }): Promise<string> {
+  timing?: { beats: number[]; words: number[]; holds?: [number, number][] }): Promise<string> {
   const { w: W, h: H } = frameSize(b);
   const v = spec.visuals;
   const overlap = overlapFor(v.transition);
@@ -432,7 +435,7 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
     : v.fit === "last" && hasClip ? lastDurations(lens(), total, overlap)
     : null;
   if (v.fit === "ayah" && timing?.beats.length) {
-    durs = beatDurations(timing.beats.map((t) => (t > 0 ? t - overlap / 2 : t)), total, overlap, timing.words);
+    durs = beatDurations(timing.beats.map((t) => (t > 0 ? t - overlap / 2 : t)), total, overlap, timing.words, undefined, timing.holds);
     pickAt = (i) => (items.length ? items[i % items.length]! : null);
   } else if (natural) {
     durs = natural;
@@ -681,7 +684,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     let labels: ReelLabel[] | undefined;
     let voice: { path: string; words: Word[]; duration: number };
     // «По аятам»: where each ayah and the tafsir begin, and the word starts (to split a long ayah).
-    let timing: { beats: number[]; words: number[] } | undefined;
+    let timing: { beats: number[]; words: number[]; holds: [number, number][] } | undefined;
     let b = parseBrandbook(job.brandbook);
     if (spec.quran) {
       // The tafsir is voiced first (the page shows it as its own stage), then the ayahs; it is heard after them.
@@ -701,7 +704,11 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       // The ayah translation shows only when the style has its line on; the tafsir text has its own switch.
       const phrases = tr && b.subtitles.translation.on ? [...r.phrases] : [];
       voice = r;
-      timing = { beats: r.spans.map((s, i) => (i ? s.start : 0)), words: r.words.map((w) => w.start) };
+      timing = {
+        beats: r.spans.map((s, i) => (i ? s.start : 0)), words: r.words.filter((w) => !w.hold).map((w) => w.start),
+        // From a little before the reciter stops to the end of the translation's reading: no new shot (Mi 2026-12-17).
+        holds: r.words.filter((w) => w.hold).map((w) => [round3(w.start - MIN_SHOT), w.end] as [number, number]),
+      };
       labels = r.labels.length ? r.labels : undefined;
       if (tafsir) {
         const joined = await joinTafsir(dir, r.path, r.duration, tafsir.path);

@@ -363,3 +363,27 @@ test("связанные аяты в одной строке: номер меж�
   assert.equal([...m.matchAll(/\\fnKFGQPC Uthmanic Script HAFS[^}]*\}[٠-٩]+\{\\r/g)].length, 2);
   assert.equal(m.includes("۝٣"), false, "знак «۝» не рисуется шрифтом строки");
 });
+
+test("перевод после аята в карточке: под аятом — всё стоит; без него — та же карточка, арабский уходит, русский приходит", async () => {
+  const { quranTimeline } = await import("@montazher/shared");
+  const ayahs = [{ ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." }];
+  const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: true, activeWordColor: "#F5C542", translation: { on: true }, deco: { line: "between", plate: 42, plateColor: "#0E1520", center: true } }, cuts: { removePauses: false, zoom: { mode: "none" } } });
+  const ass = (subs: boolean) => {
+    const r = quranTimeline(ayahs, [6], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [3], trGap: 0.4, subs, wordTimes: [[[0, 600], [600, 1200], [1200, 2000], [2000, 2900]]] });
+    return buildAss(r.words, b, { to: "ru", lines: r.phrases.map((p) => ({ start: r.words[p.i0]!.start, end: r.words[p.i1]!.end, text: p.text })) }, { fit: true }).split("\n");
+  };
+  const plates = (l: string[]) => l.filter((x) => x.includes(",Deco,") && x.includes("\\3c&HFFFFFF&"));
+  // Перевод под аятом: одна карточка и аят до конца озвучки перевода, последнее слово уже не горит.
+  const held = ass(true);
+  assert.equal(plates(held).length, 1);
+  const subs = held.filter((x) => x.includes(",Sub,"));
+  assert.match(subs.at(-1)!, /,0:00:06\.\d\d,Sub,/, "аят остаётся, пока читают перевод");
+  assert.ok(!subs.at(-1)!.includes("\\c&H0042C5F5&"), "во время перевода ни одно слово не подсвечено");
+  // Без русских субтитров: та же одна карточка, арабский тает, перевод появляется, места под арабский нет.
+  const solo = ass(false);
+  assert.equal(plates(solo).length, 1);
+  assert.match(solo.filter((x) => x.includes(",Sub,")).at(-1)!, /\\fade\(/);
+  const tr = solo.filter((x) => x.includes(",Tr,"));
+  assert.equal(tr.length, 1);
+  assert.match(tr[0]!, /\\fad\(250,0\)/);
+});

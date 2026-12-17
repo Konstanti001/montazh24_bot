@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS, ayahNumberMark, ayahTextSum,
-  AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, ayahRangeLabel, mergeJoinedAyahs, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
+  AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, ayahRangeLabel, mergeJoinedAyahs, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, timelineAt, stripBasmala,
   SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
 } from "./index.ts";
 
@@ -173,16 +173,32 @@ test("части аята меняются на паузах чтеца и то�
   assert.ok(Math.abs(words.at(-1)!.end - (0.25 + 7.4 - 0.05)) < 0.01);
 });
 
-test("перевод после аята: аят уходит, когда чтец закончил, а пока читают перевод — только его текст", () => {
+test("перевод после аята: если перевод уже под аятом, кадр не меняется; без него перевод один, вместо аята", () => {
   const ayahs = [{ ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." }];
   // The reciter reads 3 s, a 0.4 s pause, the narrator reads 2.6 s: the block is 6 s.
+  // Mi 2026-12-17: the translation is already under the ayah — the ayah and its translation stay while it is read.
   const r = quranTimeline(ayahs, [6], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [3], trGap: 0.4 });
   assert.equal(r.words.length, 2);
-  assert.ok(r.words[0]!.end <= 0.25 + 3.05, "аят не застывает на время перевода");
+  assert.ok(r.words[0]!.end <= 0.25 + 3.05, "подсветка не стоит на последнем слове, пока читают перевод");
   assert.equal(r.words[1]!.w, "");
-  assert.ok(Math.abs(r.words[1]!.start - (0.25 + 3.4)) < 0.01);
-  assert.deepEqual(r.phrases.map((p) => p.text), ["Скажи: «Он — Аллах Единый».", "Скажи: «Он — Аллах Единый»."]);
+  assert.equal(r.words[1]!.hold, true);
+  assert.ok(Math.abs(r.words[1]!.start - r.words[0]!.end) < 0.001, "аят не пропадает между чтецом и переводом");
+  assert.ok(Math.abs(r.words[1]!.end - (0.25 + 6 - 0.05)) < 0.01);
+  assert.deepEqual(r.phrases, [{ i0: 0, i1: 1, text: "Скажи: «Он — Аллах Единый»." }]);
   assert.deepEqual(r.spans, [{ start: 0.25, end: 6.25 }]);
+  assert.deepEqual(timelineAt(r, 5), { main: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый».", i: 1 });
+  // Без русских субтитров под аятом: аят уходит, когда чтец закончил, и пока читают перевод — только его текст.
+  const solo = quranTimeline(ayahs, [6], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [3], trGap: 0.4, subs: false });
+  assert.equal(solo.words.length, 2);
+  assert.equal(solo.words[1]!.w, "");
+  assert.equal(solo.words[1]!.hold, undefined);
+  assert.ok(Math.abs(solo.words[1]!.start - (0.25 + 3.4)) < 0.01);
+  assert.deepEqual(solo.phrases, [{ i0: 1, i1: 1, text: "Скажи: «Он — Аллах Единый»." }]);
+  // С подсветкой слова: держится вся часть, ни одно слово не горит (hold после последнего слова).
+  const hl = quranTimeline(ayahs, [6], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [3], trGap: 0.4, wordTimes: [[[0, 600], [600, 1200], [1200, 2000], [2000, 2900]]] });
+  assert.equal(hl.words.length, 5);
+  assert.equal(hl.words[4]!.hold, true);
+  assert.deepEqual(hl.phrases, [{ i0: 0, i1: 4, text: "Скажи: «Он — Аллах Единый»." }]);
   // Без русских субтитров под аятом и без текста перевода: строк перевода нет.
   assert.equal(quranTimeline(ayahs, [6], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [3], trGap: 0.4, subs: false, trText: false }).phrases.length, 0);
   assert.equal(ayahLabel("2:23"), "Аль-Бакара · 23");

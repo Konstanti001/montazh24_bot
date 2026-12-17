@@ -23,6 +23,8 @@ export function assText(s: string): string {
 }
 
 const SENTENCE_END = /[.!?…]$/;
+/** The ayah fading out and the translation read alone fading in, in the same card (ms; NN/g: 200–300 ms for a change of content). */
+export const SWAP_FADE_MS = 250;
 
 /** Split words into on-screen groups: at most n words, break on long gaps and sentence ends. */
 export function groupWords(words: Word[], n: number, maxGapSec = 0.6): Word[][] {
@@ -32,7 +34,14 @@ export function groupWords(words: Word[], n: number, maxGapSec = 0.6): Word[][] 
   const marked = words.some((w) => w.brk);
   for (const w of words) {
     const prev = cur.at(-1);
-    if (marked ? cur.length > 0 && w.brk : cur.length >= n || (prev && (w.start - prev.end > maxGapSec || SENTENCE_END.test(prev.w)))) {
+    // Quran: a held part stays on screen with its group; an empty word (the translation shown alone, the tafsir) is a
+    // group of its own, so the ayah's room is not kept for it.
+    if (w.hold && cur.length) { cur.push(w); continue; }
+    const empty = (x: Word | undefined) => !!x && !x.w && !x.hold;
+    if (cur.length > 0 && (empty(w) || empty(prev))) {
+      groups.push(cur);
+      cur = [];
+    } else if (marked ? cur.length > 0 && w.brk : cur.length >= n || (prev && (w.start - prev.end > maxGapSec || SENTENCE_END.test(prev.w)))) {
       groups.push(cur);
       cur = [];
     }
@@ -362,7 +371,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   // Long text is measured closer to the real width (measured on Ayat al-Kursi: Arabic letters are narrow), with a small reserve.
   const per = (text: string) => (!opts.fit ? 0.5 : /[\u0600-\u06FF]/.test(text) ? 0.34 : 0.44);
   const linesOf = (text: string, l: Layer, room = avail) => Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * l.sizePx * per(text) * (l.fx.scaleX / 100)) / room));
-  const groups0 = groupWords(words, s.wordsOnScreen).map((g) => g.map((w) => w.w).join(" "));
+  /** The text a group of words shows (a held part's empty word adds nothing). */
+  const groupText = (g: Word[]) => g.map((w) => w.w).filter(Boolean).join(" ");
+  const groups0 = groupWords(words, s.wordsOnScreen).map(groupText).filter(Boolean);
   // Arabic with vowel marks needs taller lines.
   const mainLead = opts.fit ? 1.65 : 1.3;
   let trLines = 1, mainLines = 1, trH = 0, mainH = 0;
@@ -423,7 +434,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const t0 = (a + b) / 2;
     const g = mainOn ? timedGroups.find((x, i) => x[0]!.start <= t0 && t0 < Math.min(x.at(-1)!.end + 0.25, timedGroups[i + 1]?.[0]?.start ?? Infinity)) : undefined;
     const tl = translation?.lines.find((x) => x.start <= t0 && t0 < x.end + 0.3);
-    const mL = g ? visLines(g.map((w) => w.w).join(" "), main, W - ml - mr, s.uppercase) : 0;
+    // The translation read alone (an empty first line): no room for the ayah, the translation alone in the middle.
+    const gt = g ? groupText(g) : "";
+    const mL = gt ? visLines(gt, main, W - ml - mr, s.uppercase) : 0;
     const tL = tl ? visLines(tl.text, tr, W - trMl - trMr, !!t.uppercase) : 0;
     const mh = lineH(main) * mL, th = lineH(tr) * tL;
     const gap = mh && th ? tr.sizePx * (s.deco.line === "between" ? 1.1 : 0.45) : 0;
@@ -454,9 +467,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       }
     }
     const during = (a: number, b: number) => a < end && b > start;
-    const mg = timedGroups.filter((g) => during(g[0]!.start, g.at(-1)!.end));
+    const mg = timedGroups.filter((g) => during(g[0]!.start, g.at(-1)!.end) && groupText(g));
     const tl = translation ? translation.lines.filter((x) => during(x.start, x.end)) : [];
-    const mainL = Math.max(1, ...mg.map((g) => linesOf(g.map((w) => w.w).join(" "), main)));
+    const mainL = Math.max(1, ...mg.map((g) => linesOf(groupText(g), main)));
     const trL = Math.max(1, ...tl.map((x) => linesOf(x.text, tr, trAvail())));
     const mainBottom = H - subMarginV, trBottom = H - trMarginV;
     return {
@@ -509,7 +522,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     if (d.plate === 0 && (d.line === "none" || d.line === "fixed")) return;
     // The text changes over time: the card and the line follow what is on screen, piece by piece.
     const times = cutTimes();
-    type Piece = { start: number; end: number; key: string; top: number; bottom: number; lineY: number | null };
+    type Piece = { start: number; end: number; key: string; top: number; bottom: number; lineY: number | null; ar?: boolean; solo?: boolean };
     const pieces: Piece[] = [];
     for (let i = 0; i + 1 < times.length; i++) {
       const a = times[i]!, b = times[i + 1]!;
@@ -533,7 +546,18 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       const key = `${Math.round(top)}:${Math.round(bottom)}:${lineY === null ? "" : Math.round(lineY)}`;
       const last = pieces.at(-1);
       if (last && last.key === key && Math.abs(last.end - a) < 0.01) last.end = b;
-      else pieces.push({ start: a, end: b, key, top, bottom, lineY });
+      else pieces.push({ start: a, end: b, key, top, bottom, lineY, ar: !!bk.main, solo: !bk.main && !!bk.tr });
+    }
+    // The ayah and then its translation read alone (Mi 2026-12-17: «плашку не рисовать вторую … в этой же плашке
+    // подменить арабский текст на русский»): one card over both, as big as the bigger of the two, so only the text changes.
+    for (let i = 0; i + 1 < pieces.length; i++) {
+      const p = pieces[i]!, q = pieces[i + 1]!;
+      if (!p.ar || !q.solo || q.start - p.end > 1 || p.lineY !== null || q.lineY !== null) continue;
+      let k = i + 1;
+      while (pieces[k + 1]?.solo && pieces[k + 1]!.start - pieces[k]!.end < 0.05) k++;
+      const run = pieces.slice(i, k + 1);
+      const top = Math.min(...run.map((x) => x.top)), bottom = Math.max(...run.map((x) => x.bottom));
+      pieces.splice(i, k - i + 1, { ...p, end: pieces[k]!.end, top, bottom, key: `${Math.round(top)}:${Math.round(bottom)}:`, ar: false, solo: false });
     }
     pieces.forEach((p, i) => {
       const fade = `\\fad(${i && Math.abs(pieces[i - 1]!.end - p.start) < 0.01 ? 0 : 250},${pieces[i + 1] && Math.abs(pieces[i + 1]!.start - p.end) < 0.01 ? 0 : 200})`;
@@ -670,11 +694,15 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   if (mainOn) {
     const clean = words
       .map((w) => ({ ...w, w: assText(s.uppercase ? w.w.toUpperCase() : w.w) }))
-      .filter((w) => w.w.length > 0 && w.end > w.start);
-    const groups = groupWords(clean, s.wordsOnScreen);
+      .filter((w) => (w.w.length > 0 || w.hold) && w.end > w.start);
+    const groups = groupWords(clean, s.wordsOnScreen).filter((g) => g.some((w) => w.w));
     groups.forEach((g, gi) => {
       const nextGroupStart = groups[gi + 1]?.[0]?.start ?? Infinity;
       const groupEnd = Math.min(g.at(-1)!.end + 0.25, nextGroupStart);
+      const shownWords = g.filter((w) => w.w).map((x) => x.w);
+      // The ayah's last part gives its place to the translation read alone (Mi 2026-12-17: «арабский плавно исчезает,
+      // русский плавно появляется»): a soft fade-out, unless the style has its own.
+      const swap = !g.at(-1)!.hold && words.some((w) => !w.w && !w.hold && w.start >= g.at(-1)!.end - 0.01 && w.start - g.at(-1)!.end < 1);
       g.forEach((w, i) => {
         const start = w.start;
         const end = i < g.length - 1 ? g[i + 1]!.start : groupEnd;
@@ -682,10 +710,11 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
         // The entrance starts on the first line of a group and goes on over the next ones while it lasts;
         // the fade-out takes the end of the group. A growing entrance takes the place of the active word's pop.
         const off = (start - g[0]!.start) * 1000, live = off < animMs;
-        const out = outAt(s, g[0]!.start, groupEnd, start, end);
+        const out = outAt(swap && !(s.animOutMs ?? 0) ? { ...s, animOutMs: SWAP_FADE_MS } : s, g[0]!.start, groupEnd, start, end);
         const at = live || out ? { off, out } : undefined;
         const pop = s.popActiveWord && !(live && (s.anim === "zoom" || s.anim === "bounce" || s.anim === "cinema" || s.anim === "shihab" || s.anim === "away"));
-        push(start, end, "Sub", main, (after) => markWords(g.map((x) => x.w), main, s.arabicFont, after, { i, color: active, pop }), "", at);
+        // A held part: the same words, none of them lit, while its translation is read.
+        push(start, end, "Sub", main, (after) => markWords(shownWords, main, s.arabicFont, after, { i: w.hold ? -1 : i, color: active, pop }), "", at);
       });
     });
   }
@@ -695,8 +724,11 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     tl.forEach((l, i) => {
       const end = Math.min(l.end + 0.3, tl[i + 1]?.start ?? Infinity);
       const text = assText(t.uppercase ? l.text.toUpperCase() : l.text);
-      const out = outAt(trAnim, l.start, end, l.start, end);
-      if (end > l.start) push(l.start, end, "Tr", tr, (after) => markWords(text.split(/\s+/), tr, s.arabicFont, after), "", trAnim.anim !== "none" || out ? { off: 0, out } : undefined, trAnim);
+      // The translation read alone takes the ayah's place softly (Mi 2026-12-17), unless the style has its own entrance.
+      const alone = trAnim.anim === "none" && words.some((w) => !w.w && !w.hold && Math.abs(w.start - l.start) < 0.02);
+      const a = alone ? { ...trAnim, anim: "fade" as const, animMs: SWAP_FADE_MS } : trAnim;
+      const out = outAt(a, l.start, end, l.start, end);
+      if (end > l.start) push(l.start, end, "Tr", tr, (after) => markWords(text.split(/\s+/), tr, s.arabicFont, after), "", a.anim !== "none" || out ? { off: 0, out } : undefined, a);
     });
   }
 
