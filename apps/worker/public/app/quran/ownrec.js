@@ -6,6 +6,7 @@ import { pushBack } from "../backstack.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261217topic";
 import { mountCutPlayer } from "./cutcompare.js?v=20261217verify";
+import { openRecManual } from "./recmanual.js?v=20261217manual";
 import { checkRows, fileFolder, fileSha, fmtDur, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261217dur";
 
 const tg = () => globalThis.Telegram?.WebApp;
@@ -112,11 +113,12 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   if (open) return;
   const root = el("div", "rc-sheet or-sheet");
   root.setAttribute("role", "dialog");
-  root.setAttribute("aria-label", "Своя запись");
+  root.setAttribute("aria-label", "Мои записи");
   const veil = el("div", "rc-veil");
   const box = el("div", "rc-box");
   const grab = el("div", "rc-grab");
-  const head = el("div", "rc-head", "Своя запись");
+  // Раздел называется «Мои записи» (Mi 2026-12-17: «там их же разные могут быть, целый раздел»).
+  const head = el("div", "rc-head", "Мои записи");
   const scroll = el("div", "rc-scroll");
   box.append(grab, head, scroll);
   root.append(veil, box);
@@ -195,7 +197,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       row(bg, { icon: ICON_STACK, text: "На проверку", hint: wait.busy ? `${wait.total} · в работе ${wait.busy}` : String(wait.total), cls: "or-batchrow", chev: true, onClick: showBatch });
     }
     if (!list.length) return;
-    const lg = section("Мои записи");
+    const lg = section("Загруженные");
     for (const x of list) {
       const label = x.status === "ready" ? rangesLabel(x.ranges, surahs) : x.status === "empty" ? "аяты не найдены" : x.status === "error" ? "ошибка" : "в работе";
       const b = row(lg, { text: x.title || x.name || x.nameAr || "Своя запись", hint: label, onClick: () => { rec = x; show(); if (isBusy(x)) poll(); } });
@@ -388,7 +390,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     if (rec.status === "empty") {
       note("Аяты в записи не нашлись.", "or-strong");
       const g = section("");
-      row(g, { text: "Указать аяты самому", chev: true, onClick: () => showRanges([{ surah: 1, from: 1, to: 7 }]) });
+      row(g, { text: "Указать аяты самому", chev: true, onClick: () => manual(null) });
       if (fromBatch) removeRow(g);
       else row(g, { text: "Другая запись", chev: true, onClick: showPick });
       return;
@@ -405,7 +407,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     const title = mediaHead(true);
     const found = section("Нашли");
     row(found, { text: rangesLabel(rec.ranges, surahs), cls: "or-found" });
-    row(found, { text: "Не те аяты?", cls: "or-link", chev: true, onClick: () => showRanges(rec.ranges) });
+    row(found, { text: "Не те аяты?", cls: "or-link", chev: true, onClick: () => manual(rec.ranges) });
     if (rec.lowConf?.length) note(`Проверьте на слух: ${rec.lowConf.slice(0, 8).join(", ")}`);
     // Похожа на другую свою запись (те же аяты, тот же звук): предлагаем убрать, решает человек.
     if (rec.dupOf) {
@@ -545,48 +547,15 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     return i;
   }
 
-  // ---------- аяты самому ----------
-  function showRanges(start) {
+  // ---------- аяты самому: страница на весь экран (Mi 2026-12-17) ----------
+  // Оригинал послушать, что услышала нейросеть, название и описание файла, текст суры: всё, чтобы найти место.
+  function manual(start) {
     stopPoll();
-    scroll.innerHTML = "";
-    const rs = (start?.length ? start : [{ surah: 1, from: 1, to: 7 }]).map((r) => ({ ...r }));
-    const draw = () => {
-      scroll.innerHTML = "";
-      rs.forEach((r, i) => {
-        const g = section(rs.length > 1 ? `Отрывок ${i + 1}` : "Какие аяты в записи");
-        const max = () => surahs[r.surah - 1]?.ayahs ?? 1;
-        const sel = (label, items, value, onChange) => {
-          const w = el("label", "rc-row or-pick");
-          w.append(el("span", "rc-name", label));
-          const s = el("select");
-          for (const [v, t] of items) { const o = el("option", "", t); o.value = String(v); s.append(o); }
-          s.value = String(value);
-          s.onchange = () => { haptic(); onChange(Number(s.value)); draw(); };
-          w.append(s);
-          g.append(w);
-        };
-        sel("Сура", surahs.map((s) => [s.n, `${s.n}. ${s.name}`]), r.surah, (v) => { r.surah = v; r.from = 1; r.to = Math.min(max(), 7); });
-        const nums = (a) => Array.from({ length: max() - a + 1 }, (_, k) => [a + k, String(a + k)]);
-        sel("С аята", nums(1), r.from, (v) => { r.from = v; if (r.to < v) r.to = v; });
-        sel("По аят", nums(r.from), r.to, (v) => { r.to = v; });
-        if (rs.length > 1) row(g, { text: "Убрать отрывок", cls: "or-link", onClick: () => { rs.splice(i, 1); draw(); } });
-      });
-      const g = section("");
-      if (rs.length < 6) row(g, { text: "＋ ещё отрывок", cls: "or-link", onClick: () => { rs.push({ surah: rs[rs.length - 1].surah, from: 1, to: 1 }); draw(); } });
-      const go = el("button", "or-done", "Нарезать по этим аятам");
-      go.type = "button";
-      go.onclick = async () => {
-        haptic();
-        try { rec = await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ ranges: rs }) }); show(); poll(); }
-        catch (e) { toast(e.message); }
-      };
-      scroll.append(go);
-      const back = el("button", "or-plain", "Отмена");
-      back.type = "button";
-      back.onclick = () => { show(); if (isBusy(rec)) poll(); };
-      scroll.append(back);
-    };
-    draw();
+    stopListen();
+    openRecManual({
+      api, rec, surahs, toast, start,
+      onDone: (x) => { if (open !== root) return; rec = x; show(); if (isBusy(rec)) poll(); },
+    });
   }
 
   // Тянуть вниз за ручку или заголовок: закрыть (как шторка чтецов).
@@ -736,7 +705,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     scroll.innerHTML = "";
     const top = el("button", "or-back");
     top.type = "button";
-    top.innerHTML = `${BACK}<span>Своя запись</span>`;
+    top.innerHTML = `${BACK}<span>Мои записи</span>`;
     top.onclick = () => { haptic(); showPick(); };
     scroll.append(top);
     const c = data.counts;

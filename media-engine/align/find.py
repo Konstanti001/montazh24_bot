@@ -69,6 +69,37 @@ def heard(logp, vocab, blank):
     return best[frames], frames
 
 
+def heard_words(logp, vocab, blank, gap=0.3, cap=6000):
+    """
+    What the model heard, as words for the person to read (Mi 2026-12-17: «приложить текст, который нейросеть
+    распознала», when the ayahs were not found): [[seconds, word], ...]. A word ends at the model's word mark or at a
+    pause longer than `gap` seconds. Letters as the model writes them, without vowels and with its mistakes.
+    """
+    toks, frames = heard(logp, vocab, blank)
+    inv = {v: k for k, v in vocab.items()}
+    delim = vocab.get("|")
+    out, cur, t0, last = [], "", 0.0, -1
+    for t, f in zip(toks.tolist(), frames.tolist()):
+        ch = inv.get(int(t), "")
+        if last >= 0 and (f - last) * A.FRAME > gap and cur:
+            out.append([round(t0, 2), cur])
+            cur = ""
+        last = f
+        if t == delim or not ("ء" <= ch <= "ي" or ch == "ٱ"):
+            if cur:
+                out.append([round(t0, 2), cur])
+                cur = ""
+            continue
+        if not cur:
+            t0 = f * A.FRAME
+        cur += ch
+        if len(out) >= cap:
+            break
+    if cur and len(out) < cap:
+        out.append([round(t0, 2), cur])
+    return out[:cap]
+
+
 def _collapse(seq, *rest):
     """Drops a letter equal to the one before (a doubled or held letter is heard once)."""
     if not len(seq):
@@ -239,8 +270,32 @@ def _time_at(g, c, frames, n):
     return float(frames[q] * A.FRAME)
 
 
-def find(logp, vocab, blank, quran, corpus=None, min_hits=6):
-    """The passages the recording reads, in the order heard."""
+def _hints(corpus, weak, frames, top=3):
+    """
+    The places weak windows point to, best first: [{surah, ayah, to, t, hits}]. Windows that follow each other in one
+    part of a surah make one place and add up; a lone window counts only when it is strong (noise makes lone windows
+    of up to ~10 seeds in five minutes of talk).
+    """
+    groups = []
+    for hits, a, off in sorted(weak, key=lambda x: x[1]):
+        c = max(0, min(len(corpus.ayah) - 1, a + off))
+        s, ay = corpus.keys[int(corpus.ayah[c])]
+        g = next((g for g in reversed(groups) if g["surah"] == s and -2 <= ay - g["to"] <= 6), None)
+        if g:
+            g["to"], g["hits"], g["n"] = max(g["to"], ay), g["hits"] + hits, g["n"] + 1
+        else:
+            groups.append({"surah": int(s), "ayah": int(ay), "to": int(ay), "hits": int(hits), "n": 1,
+                           "t": round(float(frames[min(a, len(frames) - 1)]) * A.FRAME, 1)})
+    good = [g for g in groups if (g["n"] >= 2 and g["hits"] >= 12) or g["hits"] >= 14]
+    good.sort(key=lambda g: -g["hits"])
+    return [{k: g[k] for k in ("surah", "ayah", "to", "t", "hits")} for g in good[:top]]
+
+
+def find(logp, vocab, blank, quran, corpus=None, min_hits=6, hints=None):
+    """
+    The passages the recording reads, in the order heard. `hints`, a list: gets the places weak windows point to
+    ([{surah, ayah, t, hits}], best first), so a person who names the ayahs by hand knows where to look.
+    """
     fine, coarse, ncoarse = classes(vocab)
     corpus = corpus or Corpus(quran, vocab, fine, coarse, ncoarse)
     toks, frames = heard(logp, vocab, blank)
@@ -257,11 +312,16 @@ def find(logp, vocab, blank, quran, corpus=None, min_hits=6):
     # A short recording (one short ayah) is one window: fewer seeds can agree.
     need = min_hits if n > WIN else max(3, min(min_hits, n // 6))
     # 1. Each window of heard letters: where it may sit in the Quran (or nowhere: talk, a dua, noise).
-    wins = []
+    wins, weak = [], []
     for a in range(0, max(1, n - WIN // 2), STEP):
-        cands = [(off - a, hits) for off, hits in place(corpus, qc[a: a + WIN]) if hits >= need]
+        found = place(corpus, qc[a: a + WIN])
+        cands = [(off - a, hits) for off, hits in found if hits >= need]
         if cands:
             wins.append((a, min(n, a + WIN), cands))
+        if found and found[0][1] >= max(3, need // 2):
+            weak.append((found[0][1], a, found[0][0]))
+    if hints is not None:
+        hints.extend(_hints(corpus, weak, frames))
     # 2. Windows that follow each other in the Quran make one passage. Going back a little is a part read again.
     def follows(w, a, b, off):
         pa, pb, poff, _ = w

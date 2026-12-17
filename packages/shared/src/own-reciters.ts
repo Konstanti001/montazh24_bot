@@ -105,6 +105,62 @@ export function surahFromFileName(fileName: string): number | null {
   return idx.get(k) ?? null;
 }
 
+/**
+ * Surahs a title or a description names (Mi 2026-12-17: «в описании написано „Сура Юсуф“ — зайти и посмотреть суру»):
+ * «ما تيسر من سورة يوسف», «أواخر سورة المائدة», «Сура Юсуф», «Surah Al-Kahf 1-10», «сура 18». In the order written, each once.
+ */
+export function surahsInText(text: string): number[] {
+  const out: number[] = [];
+  const add = (n: number | null | undefined) => { if (n && n >= 1 && n <= 114 && !out.includes(n)) out.push(n); };
+  const idx = names();
+  const t = String(text ?? "").slice(0, 400);
+  // Arabic: the one or two words after «سورة» (آل عمران is two).
+  for (const m of t.matchAll(/سور[ةه]\s+([^\s،,.()\-–—]+)(?:\s+([^\s،,.()\-–—]+))?/gu)) {
+    const two = m[2] ? idx.get(`ar:${arabicKey(`${m[1]} ${m[2]}`)}`) : undefined;
+    add(two ?? idx.get(`ar:${arabicKey(m[1]!)}`));
+  }
+  // Russian or Latin: «сура Юсуф», «Surah Al-Kahf», «сура 18».
+  for (const m of t.matchAll(/(?:^|[^\p{L}])(?:сур[аыуе]|surah?|surat)[\s_.:№-]+(\d{1,3}(?!\d)|[\p{L}'’]+(?:[\s-][\p{L}'’]+)?)/giu)) {
+    const w = m[1]!;
+    if (/^\d+$/.test(w)) { add(Number(w)); continue; }
+    const parts = w.split(/[\s-]+/);
+    add(idx.get(latinKey(w)) ?? idx.get(latinKey(parts.slice(-1)[0]!)) ?? idx.get(latinKey(parts[0]!)));
+  }
+  return out;
+}
+
+/** One word the model heard: [seconds in the recording, Arabic letters]. */
+export type HeardWord = [number, string];
+/** A place weak parts of the recording point to (not sure): surah, ayahs about `ayah`–`to`, from second `t`. */
+export interface HeardHint { surah: number; ayah: number; to: number; t: number; hits: number }
+
+/**
+ * What the model heard in a recording, made safe for keeping and showing (Mi 2026-12-17, ayahs named by hand):
+ * words of Arabic letters with their times, in order, and up to three places it may be. Null when nothing is left.
+ */
+export function cleanHeard(x: unknown): { words: HeardWord[]; hints: HeardHint[] } | null {
+  const o = (x ?? {}) as { heard?: unknown; hints?: unknown };
+  const words: HeardWord[] = [];
+  let last = 0;
+  for (const w of Array.isArray(o.heard) ? o.heard.slice(0, 8000) : []) {
+    if (!Array.isArray(w)) continue;
+    const t = Number(w[0]), s = String(w[1] ?? "");
+    if (!Number.isFinite(t) || t < last - 0.05 || t > 6 * 3600 || !/^[\u0621-\u064a\u0671]{1,40}$/u.test(s)) continue;
+    words.push([Math.round(t * 100) / 100, s]);
+    last = t;
+  }
+  const hints: HeardHint[] = [];
+  for (const h of Array.isArray(o.hints) ? o.hints.slice(0, 3) : []) {
+    const r = h as Partial<HeardHint>;
+    const s = Number(r.surah), a = Number(r.ayah), b = Number(r.to ?? r.ayah), t = Number(r.t), n = Number(r.hits);
+    if (![s, a, b].every(Number.isInteger) || s < 1 || s > 114 || !Number.isFinite(t) || t < 0) continue;
+    const max = SURAH_AYAHS[s - 1]!;
+    const ayah = Math.max(1, Math.min(a, max));
+    hints.push({ surah: s, ayah, to: Math.max(ayah, Math.min(b, max)), t: Math.round(t * 10) / 10, hits: Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0 });
+  }
+  return words.length || hints.length ? { words, hints } : null;
+}
+
 // ---------- juz files (Mi 2026-12-16) ----------
 
 /**

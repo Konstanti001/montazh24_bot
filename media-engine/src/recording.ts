@@ -203,16 +203,21 @@ export async function processRecording(job: RecJob): Promise<void> {
     if (job.logpUrl) haveLogp = await downloadTo(job.logpUrl, logp, 400 * 1024 * 1024).then(() => true).catch((e) => { console.warn(job.jobId, "logp", e); return false; });
     let passages: unknown = job.ranges;
     let duration = p.duration;
+    let seen: { heard?: unknown; hints?: unknown } = {};
     if (!job.ranges) {
       const spec = join(dir, "find.json");
       await writeFile(spec, JSON.stringify({ mode: "find", audio: raw, quran: await quranFile(job.quranUrl), ...(haveLogp ? { logp } : { save_logp: logp }) }));
       const tick = throttle((x) => void cb({ status: "progress", stage: "find", progress: Math.round(x * 1000) / 1000 }));
-      const found = await runAligner<{ duration: number; passages: unknown[] }>(spec, tick);
+      const found = await runAligner<{ duration: number; passages: unknown[]; heard?: unknown; hints?: unknown }>(spec, tick);
       passages = found.passages;
       duration = found.duration;
+      seen = { heard: found.heard, hints: found.hints };
+      // Kept at once (Mi 2026-12-17): when nothing is found and the user names the ayahs, the cut does not run the model.
+      if (!haveLogp && job.logpPut) haveLogp = await readFile(logp).then((b) => put(job.logpPut!, b, "application/octet-stream")).then(() => true, (e) => { console.warn(job.jobId, "keep logp", e); return false; });
     }
-    // The Worker answers with the ayahs' text and where each file goes (or `stop`: nothing found).
-    const plan = validatePlan(await cb({ status: "found", passages, duration }));
+    // The Worker answers with the ayahs' text and where each file goes (or `stop`: nothing found). What the model heard
+    // goes with it: the page shows it when the user names the ayahs by hand.
+    const plan = validatePlan(await cb({ status: "found", passages, duration, ...seen }));
     if (!plan) return;
     const spec = join(dir, "align.json");
     // After the search the letters are on disk; named ayahs without them: the model runs now and they are kept.

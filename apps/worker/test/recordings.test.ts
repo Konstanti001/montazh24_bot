@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { callbackToken } from "../src/lib/crypto.ts";
-import { handleRecCallback, kickRecordings, recJobId, recLogpKey, recOut, recRanges, recRecitersFor, recReciter, runRec, startRec, uploadedRec, type RecRow } from "../src/lib/recordings.ts";
+import { handleRecCallback, kickRecordings, recHeardKey, recJobId, recLogpKey, recLook, recOut, recRanges, recRecitersFor, recReciter, runRec, startRec, uploadedRec, type RecRow } from "../src/lib/recordings.ts";
 import { ownAyahJoins } from "../src/lib/own-reciters.ts";
 import { qcache } from "../src/lib/quran.ts";
 import { cleanCutOpts, cleanRecRanges, globalAyah, isOwnReciter, isRecReciter, ownKeys, ownReciterSlug, recMissing, SURAH_AYAHS } from "@montazher/shared";
@@ -276,4 +276,26 @@ test("compare: the ayahs' files and parts for the page; the original only for ad
   objects.set(ownKeys.words(row.reciter_id, globalAyah(9, 128)), JSON.stringify([[1, 0, 410.4], [2, 410, 900], ["x", 1, 2], [3, 5, 1]]));
   const w = (await recCompare(env, row, true))!;
   assert.deepEqual(w.ayahs[0]!.segs, [[1, 0, 410], [2, 410, 900]], "only whole numbers, broken entries left out");
+});
+
+test("«Указать аяты самому»: что услышала нейросеть хранится, страница получает оригинал, описание и суру из названия", async () => {
+  const { env, objects, raw } = setup();
+  const r = (await startRec(env, USER, { fileName: "yusuf.m4a", bytes: 100 })) as { row: RecRow };
+  objects.set(r.row.src_key, "x".repeat(100));
+  await uploadedRec(env, r.row);
+  raw.prepare(`UPDATE quran_recordings SET title = 'ما تيسر من سورة يوسف', tags = ? WHERE id = ?`).run(JSON.stringify({ title: "", artist: "القارئ", album: "تلاوات" }), r.row.id);
+  let cur = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  const jobId = recJobId(cur);
+  const heard = [[1.2, "قال"], [1.6, "يبني"], [2, "<x>"]];
+  assert.deepEqual(await (await handleRecCallback(env, jobId, await callbackToken("sec", jobId), { status: "found", passages: [], heard, hints: [{ surah: 12, ayah: 5, to: 6, t: 1.2, hits: 20 }] })).json(), { stop: true });
+  assert.deepEqual(JSON.parse(objects.get(recHeardKey(cur.reciter_id))!), { words: [[1.2, "قال"], [1.6, "يبني"]], hints: [{ surah: 12, ayah: 5, to: 6, t: 1.2, hits: 20 }] });
+  cur = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  const look = await recLook(env, cur);
+  assert.ok(look.src.startsWith("https://") && look.src.includes(encodeURIComponent(cur.src_key).replace(/%2F/g, "/")));
+  assert.deepEqual(look.heard?.words, [[1.2, "قال"], [1.6, "يبني"]]);
+  assert.deepEqual(look.guess, [12]);
+  assert.equal(look.tags.artist, "القارئ");
+  // Before the words were kept: nothing heard, the page offers to run the search again.
+  objects.delete(recHeardKey(cur.reciter_id));
+  assert.equal((await recLook(env, cur)).heard, null);
 });

@@ -21,7 +21,7 @@ import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
 import { addToCollection, colOut, colReciter, colReciterEntry, deleteColItem, listCollection, renameTheme, themeNames, themesEditor, themesEnabled, type ColRow } from "../lib/themes.ts";
 import {
-  acceptRecs, checkBatch, cleanBatchFiles, cleanName, cleanTitle as cleanRecTitle, createBatch, deleteRec, getRec, REC_COVER_MAX, recCompare, recCoverKey, recEnabled, recReciter,
+  acceptRecs, checkBatch, cleanBatchFiles, cleanName, cleanTitle as cleanRecTitle, createBatch, deleteRec, getRec, REC_COVER_MAX, recCompare, recCoverKey, recEnabled, recLook, recReciter,
   recRecitersFor, recView, removeRecs, renameRecs, reviewList, runRec, startRec, uploadedRec, type RecRow,
 } from "../lib/recordings.ts";
 import { ayahTopics, cleanCutOpts, cleanRecRanges, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, themeOf } from "@montazher/shared";
@@ -344,6 +344,26 @@ quran.get("/rec/:id/compare", async (c) => {
   if (row.status !== "ready") return c.json({ error: "not_ready", detail: "Запись ещё режется." }, 409);
   const r = await recCompare(c.env, row, isAdmin(c.env, user.id));
   return r ? c.json(r) : c.json({ error: "no_timing", detail: "Нарежьте запись заново: разметки нет." }, 409);
+});
+
+/**
+ * «Указать аяты самому» (Mi 2026-12-17): the original to listen to, what the model heard, the file's title and tags,
+ * and the surahs they name. The original is the user's own file, so everyone sees it here.
+ */
+quran.get("/rec/:id/look", async (c) => {
+  const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
+  if (!row) return c.json({ error: "not_found" }, 404);
+  return c.json(await recLook(c.env, row));
+});
+
+/** A whole surah's text with its translation, to find the place a recording reads (naming its ayahs by hand). */
+quran.get("/surah/:n", async (c) => {
+  const n = Number(c.req.param("n"));
+  if (!Number.isInteger(n) || n < 1 || n > 114) return c.json({ error: "bad_surah" }, 400);
+  const tr = c.req.query("tr");
+  const translation = (tr && tr in QURAN_TRANSLATIONS ? tr : "ru.kuliev") as QuranTranslation;
+  const ayahs = await fetchAyahs([{ surah: n, from: 1, to: SURAH_AYAHS[n - 1]! }], translation, false, fetch, c.env.BUCKET);
+  return c.json({ surah: n, ayahs: ayahs.map((a) => ({ n: Number(a.key.split(":")[1]), ar: a.ar, tr: a.tr })) });
 });
 
 /** The file is uploaded: look for its ayahs. Also «try again» after an error. */

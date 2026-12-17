@@ -512,7 +512,11 @@ def main():
         import find as F
         with open(spec["quran"], encoding="utf-8") as f:
             quran = json.load(f)
-        json.dump({"duration": duration, "passages": F.find(logp, vocab, blank, quran)}, sys.stdout, ensure_ascii=False)
+        hints = []
+        passages = F.find(logp, vocab, blank, quran, hints=hints)
+        # What the model heard and where weak windows point (Mi 2026-12-17): for naming the ayahs by hand.
+        json.dump({"duration": duration, "passages": passages, "hints": hints, "heard": F.heard_words(logp, vocab, blank)},
+                  sys.stdout, ensure_ascii=False)
         return
     ayahs, bas = align(logp, spec.get("basmala") or [], spec["ayahs"], vocab, blank, delim,
                        gap_pen=float(os.environ.get("ALIGN_GAP_PEN", GAP_PEN)), progress=say("align", 0.85, 0.14),
