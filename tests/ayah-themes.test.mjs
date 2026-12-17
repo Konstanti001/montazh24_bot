@@ -36,3 +36,20 @@ test("«Тема»: подпись под тумблером — темы аят
   const two = rowTopics(all, [{ surah: 112, from: 1, to: 4 }, { surah: 2, from: 255, to: 255 }]);
   assert.deepEqual(two, [themesFor([{ surah: 112, from: 1, to: 4 }]).themes[0].name, themesFor([{ surah: 2, from: 255, to: 255 }]).themes[0].name]);
 });
+
+test("«Текст аятов» по темам: подряд идущие карточки одной темы — одна рамка, бисмилла с темой следующего аята", async () => {
+  const { themeRuns } = await import("../apps/worker/public/app/quran/themes.js");
+  const t = (n) => themeOf(n).name;
+  // 2:5–10: руку 2:1–7 и 2:8–20 — две рамки по три карточки.
+  const keys = [5, 6, 7, 8, 9, 10].map((a) => `2:${a}`);
+  assert.deepEqual(themeRuns(all, keys).map((r) => [r.name, r.items]), [[t(2), [0, 1, 2]], [t(3), [3, 4, 5]]]);
+  // Бисмилла (1:1 перед другой сурой) лежит в рамке аята, который за ней.
+  const withBasmala = themeRuns(all, ["1:1", "112:1", "112:2"]);
+  assert.equal(withBasmala.length, 1);
+  assert.deepEqual(withBasmala[0].items, [0, 1, 2]);
+  // Аль-Фатиха целиком — одна тема, 1:1 там её собственный аят.
+  assert.equal(themeRuns(all, ["1:1", "1:2", "1:3"]).length, 1);
+  // Та же тема после другой — снова своя рамка (порядок ролика, не Корана).
+  assert.equal(themeRuns(all, ["2:255", "112:1", "2:255"]).length, 3);
+  assert.deepEqual(themeRuns(all, []), []);
+});
