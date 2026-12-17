@@ -26,3 +26,13 @@ test("search by words of the theme, by the surah name, by «2:255»", () => {
   assert.equal(searchThemes(all, surahs, "").length, RUKU_COUNT);
   assert.equal(searchThemes(all, surahs, "нет такой темы").length, 0);
 });
+
+test("«Тема»: подпись под тумблером — темы аятов в порядке ролика, без повторов подряд", async () => {
+  const { rowTopics } = await import("../apps/worker/public/app/quran/themes.js");
+  const t = (n) => themeOf(n).name;
+  assert.deepEqual(rowTopics(all, [{ surah: 2, from: 5, to: 9 }]), [t(2), t(3)], "2:1–7 и 2:8–20 — две темы");
+  assert.deepEqual(rowTopics(all, [{ surah: 112, from: 1, to: 4 }]), [themesFor([{ surah: 112, from: 1, to: 4 }]).themes[0].name]);
+  // Order of the rows, not of the Quran.
+  const two = rowTopics(all, [{ surah: 112, from: 1, to: 4 }, { surah: 2, from: 255, to: 255 }]);
+  assert.deepEqual(two, [themesFor([{ surah: 112, from: 1, to: 4 }]).themes[0].name, themesFor([{ surah: 2, from: 255, to: 255 }]).themes[0].name]);
+});

@@ -24,7 +24,8 @@ export interface BrollClip {
  * A text over the reel with its own time: the small surah and ayah label, `big` = the reel's title (Quran «Заголовок»),
  * kind "reciter" = the reciter's name.
  */
-export interface ReelLabel { text: string; start: number; end: number; big?: boolean; kind?: "reciter" }
+/** A text over part of a reel: the surah label, the title (`big`), the reciter, the theme of the ayahs read now («Тема»). */
+export interface ReelLabel { text: string; start: number; end: number; big?: boolean; kind?: "reciter" | "topic" }
 
 export interface RenderRequest {
   jobId: string;

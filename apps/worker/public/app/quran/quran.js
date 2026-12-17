@@ -1,7 +1,7 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261216r";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261217topic";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js";
@@ -9,8 +9,8 @@ import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216tune";
-import { openOwnRec } from "./ownrec.js?v=20261217f";
-import { ICON_THEMES, openThemes } from "./themes.js?v=20261216th";
+import { openOwnRec } from "./ownrec.js?v=20261217topic";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics } from "./themes.js?v=20261217topic";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
@@ -89,11 +89,25 @@ function fillTitle(force) {
   // Only our own text follows the ayahs; once the user changes it, it stays theirs.
   if (force ? !v : v === S.titleAuto) { S.titleAuto = autoTitle(); $("titleText").value = S.titleAuto; }
 }
+const topicOn = () => Boolean(S.cfg?.ayahThemes) && $("topicOn").checked;
+/** Подпись под тумблером: «Лицемеры → Призыв поклоняться…»; темы грузятся один раз, когда тумблер включён. */
+function paintTopics() {
+  if (!S.cfg?.ayahThemes) return;
+  if (!topicOn()) { $("topicHint").textContent = ""; return; }
+  if (!S.themeList) {
+    $("topicHint").textContent = "…";
+    loadThemes(api).then((d) => { S.themeList = d.themes; paintTopics(); summary(); }).catch(() => { $("topicHint").textContent = ""; });
+    return;
+  }
+  const names = rowTopics(S.themeList, S.rows);
+  $("topicHint").textContent = names.length > 1 ? `Меняется: ${names.join(" → ")}` : names[0] || "";
+}
 function changed() {
   haptic();
   // Other ayahs (or the basmala switched): ▶ starts over with the new choice.
   if (S.listening) stopReciter();
   if ($("titleOn").checked) fillTitle(false);
+  paintTopics();
   refreshAyahs(true);
   const n = count();
   const over = n > S.cfg.maxAyahs;
@@ -1695,7 +1709,7 @@ function stepSums(rec, tr) {
   setSum("sumText", m === "none" ? ["Без текста на экране"]
     : m === "tr" ? ["Только перевод", tr.title, lookName]
     : [`Аят ${SPLIT_NAME[$("show").value] ?? "целиком"}`, m === "both" ? `перевод: ${tr.title}` : "без перевода", lookName]);
-  setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? `заголовок: ${$("titleText").value.trim()}` : "без заголовка"]);
+  setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? `заголовок: ${$("titleText").value.trim()}` : "без заголовка", ...(topicOn() ? ["тема"] : [])]);
   // Строка «Тафсир» в первом шаге: выключен — «выкл», включён — чей тафсир и примерная длина.
   const sec = tfSec();
   setSum("tafsirName", $("tafsirOn").checked ? [$("tafsir").selectedOptions[0]?.textContent.replace(/ · араб\.$/, "") ?? "", S.tf.mode === "summary" ? "выжимка" : null, sec ? `≈ ${fmt(sec)}` : null] : ["выкл"]);
@@ -1894,6 +1908,8 @@ function applyPrefs(p, fromLink) {
   setIf("numOn", p.numOn);
   setIf("hlOn", p.hlOn);
   setIf("learnOn", p.learnOn);
+  setIf("topicOn", p.topicOn);
+  paintTopics();
   hlRow();
   // «Название суры и аята» убрано со страницы (2026-12-11): старый выбор не поднимаем, слой выключен.
   setIf("look", p.look);
@@ -1917,7 +1933,7 @@ function collectPrefs() {
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value),
     bgLook: S.bgLook, ...bgLookParts(),
-    subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked,
+    subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked, topicOn: $("topicOn").checked,
     pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf",
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
@@ -1972,7 +1988,7 @@ async function go() {
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.pin ? `pin:${S.pin}` : S.fromStudio ? undefined : $("look").value || undefined,
       subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked, labelFmt: S.labelFmt || "name",
-        reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
+        reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked, topic: topicOn() },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The project is now numbered and saved in «Мои проекты»; building again here adds a version to it.
@@ -2109,6 +2125,7 @@ async function init() {
   $("readOn").addEventListener("change", syncOpts);
   $("titleText").addEventListener("input", summary);
   $("titleOn").addEventListener("change", () => { if ($("titleOn").checked) { fillTitle(true); summary(); } });
+  $("topicOn").addEventListener("change", () => { haptic(); paintTopics(); summary(); savePrefsSoon(); });
   initAccordion();
   initTafsir();
   // The narrator line shows the voice at once (not «…»), whatever is switched on.
@@ -2136,6 +2153,7 @@ async function init() {
   });
   // «Аяты по темам» (Mi 2026-12-16): значок книги в конце строки аятов; тема выбирает аяты, запись коллекции — и чтеца.
   if (S.cfg.ayahThemes) {
+    $("topicRow").classList.remove("hidden");
     const tb = $("themesBtn");
     tb.innerHTML = ICON_THEMES;
     tb.classList.remove("hidden");
@@ -2236,6 +2254,10 @@ async function init() {
     const title = ($("titleOn").checked && $("titleText").value.trim()) || autoTitle();
     const rec = S.cfg.reciters.find((r) => r.id === $("reciter").value);
     if (title) sample = { ...sample, title };
+    // «Тема» (Mi 2026-12-17): a layer with its tick in the editor's «Слои», the page's own switch; the frame shows the
+    // first theme under the title (or in its place), as the reel draws it.
+    if (S.cfg.ayahThemes && !S.themeList) S.themeList = await loadThemes(api).then((d) => d.themes).catch(() => null);
+    const topics = () => (S.themeList ? rowTopics(S.themeList, S.rows) : []);
     await openSubSettings({
       tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
       // The timeline of this reel (Mi 2026-12-12): counted as the render counts it, with the reciter's real lengths.
@@ -2247,6 +2269,11 @@ async function init() {
         on: () => !!S.reciterOn, ar: rec?.ar || "", ru: rec?.title || "",
         onToggle: (v) => { S.reciterOn = v; S.touched = true; summary(); savePrefsSoon(); },
       },
+      infoLayers: S.cfg.ayahThemes ? [{
+        id: "topic", name: "Тема", on: topicOn, text: () => topics()[0] || "",
+        sub: () => { const t = topics(); return t.length > 1 ? `${t[0]} → …` : t[0] || ""; },
+        onToggle: (v) => { $("topicOn").checked = v; paintTopics(); summary(); savePrefsSoon(); },
+      }] : undefined,
       reelInfo: { caption: $("name").value.trim() || title || "", sound: S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title || "" },
       // The two line switches here and the layer ticks in the editor are one choice.
       // The title typed in the editor (the pencil in «Слои») is the title of this reel.

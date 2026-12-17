@@ -12,7 +12,7 @@ import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, STD_ID, STD_NAME, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261216r";
+} from "./subsettings.js?v=20261217topic";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -99,7 +99,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261216r", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261217topic", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -161,6 +161,7 @@ const HTML = `
     </div>
     <div class="fs-line tr" data-fs="trLine"><div class="fs-sel" data-layer="tr" data-fs="trSel"><div class="fs-anim" data-fs="trAnim"><div class="fs-txt" data-fs="trTxt"></div></div>${HANDLES}</div><i class="fs-edge l" data-h="edgeL" data-layer="tr"></i><i class="fs-edge r" data-h="edgeR" data-layer="tr"></i></div>
     <div class="fs-line ti" data-fs="tiLine"><div class="fs-sel" data-layer="title" data-fs="tiSel"><div class="fs-anim" data-fs="tiAnim"><div class="fs-txt" data-fs="tiTxt"></div></div>${HANDLES}</div><i class="fs-edge l" data-h="edgeL" data-layer="title"></i><i class="fs-edge r" data-h="edgeR" data-layer="title"></i></div>
+    <div class="fs-line tp hidden" data-fs="tpLine"><div class="fs-txt" data-fs="tpTxt"></div></div>
     <div class="fs-rec hidden" data-fs="rec" aria-hidden="true"></div>
     <div class="fs-logo hidden" data-fs="logo"><img alt="" draggable="false" data-fs="logoImg" /><i class="fs-lh" data-lh></i></div>
     <div class="fs-modes" data-fs="modes">
@@ -368,6 +369,29 @@ export async function openFontStudio(opts = {}) {
   // editor takes the typed text into its title field (opts.onTitle); without a page it stays here as the example.
   let titleOwn = opts.onTitle ? null : store.get("title", "") || null, titleEdit = false;
   const titleText = () => (titleOwn ?? opts.sample?.title) || "Заголовок";
+  /**
+   * «Тема» Корана (Mi 2026-12-17): только образец, без ручек — она в виде заголовка. Те же числа, что в кадре
+   * (TOPIC_SCALE, TOPIC_GAP_EM в shared/quran-themes.ts): с заголовком строкой под ним в 0.6 его размера, без — на его месте.
+   */
+  const paintTopic = (st, k, H, tiB, withTitle) => {
+    const tp = infoLayers().find((x) => x.id === "topic");
+    const line = q("tpLine"), txt = q("tpTxt"), text = tp?.on() ? tp.text?.() : "";
+    line.classList.toggle("hidden", !text);
+    if (!text) return;
+    const tl = titleLayer(st), px = withTitle ? Math.max(30, Math.round(tl.sizePx * 0.6)) : tl.sizePx;
+    const outline = withTitle ? Math.round(tl.outlinePx * (px / tl.sizePx) * 10) / 10 : tl.outlinePx;
+    paintTitle(txt, { ...st, title: { ...st.title, sizePx: px, outlinePx: outline } }, k, text, /[\u0600-\u06FF]/.test(text) ? "ar" : "ru");
+    const ti = q("tiLine");
+    line.style.left = ti.style.left; line.style.width = ti.style.width; line.style.textAlign = ti.style.textAlign;
+    // Under the title's text as it stands (its plate and stretch moved it a little off its line's box), without the
+    // half-leading of both lines (line-height 1.25): libass puts the line boxes edge to edge, then the gap.
+    if (withTitle) {
+      const r = q("tiTxt").getBoundingClientRect(), top0 = line.offsetParent.getBoundingClientRect().top;
+      line.style.bottom = ""; line.style.top = `${r.bottom - top0 - 0.125 * tl.sizePx * k + (Math.round(px * 0.2) - 0.125 * px) * k}px`;
+    }
+    else { line.style.top = ""; line.style.bottom = `${tiB}px`; }
+    txt.style.transform = lineTransform(tl.fx, k, txt.offsetHeight);
+  };
   function setTitle(v) {
     titleOwn = v.slice(0, 80);
     if (opts.onTitle) opts.onTitle(titleOwn); else store.set("title", titleOwn);
@@ -705,12 +729,14 @@ export async function openFontStudio(opts = {}) {
         <i class="fs-chk${layerOn(id) ? " on" : ""}" data-chk="${id}"></i>
         <span><b>${LAYERS[role(id)]}</b><small${id === "title" ? " data-tisub" : ""}>${esc(LANG_NAMES[L] || titleSub())}</small>${layerOn(id) ? "" : "<small>выключен</small>"}</span>${id === "title" ? PEN("title", "Вписать заголовок") : ""}</div>${id === "title" ? titleInput() : ""}`).join("")
       + recRow()
+      + infoRows()
       + logoRow("lm")
       + `<small>Галочка включает слой. Выключенного слоя не будет и в роликах.</small>`
       + modeRows();
     bindLogoRow(q("layMenu"), renderLayMenu);
     bindTitleEdit(q("layMenu"), renderLayMenu);
     bindRecRow(q("layMenu"), renderLayMenu);
+    bindInfoRows(q("layMenu"), renderLayMenu);
     q("layMenu").querySelectorAll("[data-mode]").forEach((el) => (el.onclick = () => {
       const m = opts.modes(), k = el.dataset.mode;
       if (k === "hl" && !m.hlCan) return;
@@ -744,6 +770,24 @@ export async function openFontStudio(opts = {}) {
     const el = box.querySelector("[data-rc]");
     if (!el) return;
     el.onclick = () => { haptic(); opts.reciter.onToggle(!recOn()); draw(); again(); };
+  }
+  // Подписи-сведения Корана (Mi 2026-12-17: «тема отдельным слоем… туда будем добавлять все слои другие»: джуз, хизб,
+  // мекканская/мединская): opts.infoLayers = [{ id, name, sub(), on(), onToggle(v) }], каждая — галочка страницы, как «Чтец».
+  // Вид у них — вид заголовка; сейчас одна, «Тема».
+  const infoLayers = () => opts.infoLayers || [];
+  function infoRows(kind = "lm") {
+    return infoLayers().map((x) => {
+      const on = Boolean(x.on()), sub = x.sub?.() || "";
+      return kind === "lm"
+        ? `<div class="fs-lm" data-info="${esc(x.id)}" role="menuitemcheckbox" aria-checked="${on}"><i class="fs-chk${on ? " on" : ""}"></i><span><b>${esc(x.name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}${on ? "" : "<small>выключен</small>"}</span></div>`
+        : `<div class="fs-lay${on ? "" : " off"}" data-info="${esc(x.id)}" role="button"><span class="fs-cprev"></span><span class="fs-myname"><b>${esc(x.name)}</b><small>${on ? esc(sub) : "Выключен: в роликах его не будет"}</small></span><button type="button" class="fs-eye${on ? " on" : ""}" aria-label="${on ? "Выключить слой" : "Включить слой"}">${on ? EYE : EYE_OFF}</button></div>`;
+    }).join("");
+  }
+  function bindInfoRows(box, again) {
+    box.querySelectorAll("[data-info]").forEach((el) => {
+      const x = infoLayers().find((i) => i.id === el.dataset.info);
+      if (x) el.onclick = () => { haptic(); x.onToggle(!x.on()); draw(); again(); };
+    });
   }
   /** The reciter's name in the frame as the reel draws it: the line's bottom at style.reciter.positionY. */
   function drawRec(st, W, H, k) {
@@ -950,6 +994,7 @@ export async function openFontStudio(opts = {}) {
     q("trLine").style.bottom = `${trB}px`;
     const tiB = bottomOf(ti.positionY);
     q("tiLine").style.bottom = `${tiB}px`;
+    paintTopic(st, k, H, tiB, showTi);
     V.trY = 1 - trB / (H * k);
     // The glass plate with its handles goes to the chosen layer; the two mode buttons sit under it.
     const act = isTitle() ? (showTi ? "title" : showMain ? "main" : "tr") : isTr() && !showTr ? "main" : !isTr() && !showMain ? "tr" : V.layer;
@@ -1287,9 +1332,10 @@ export async function openFontStudio(opts = {}) {
         <span class="fs-cprev"><span class="fs-cm"></span></span>
         <span class="fs-myname"><b>${LAYERS[role(id)]}</b><small>${layerOn(id) ? `${esc(fontOf(l.font).label)} · размер ${l.sizePx}${V.layer === id ? " · настраивается" : ""}` : "Выключен: в роликах его не будет"}</small></span>
         ${id === "title" ? PEN("title", "Вписать заголовок") : ""}<button type="button" class="fs-eye${layerOn(id) ? " on" : ""}" data-eye="${id}" aria-label="${layerOn(id) ? "Выключить слой" : "Включить слой"}">${layerOn(id) ? EYE : EYE_OFF}</button></div>${id === "title" ? titleInput() : ""}`).join("");
-    q("layList").insertAdjacentHTML("beforeend", recRow("lay") + logoRow("lay"));
+    q("layList").insertAdjacentHTML("beforeend", recRow("lay") + infoRows("lay") + logoRow("lay"));
     bindLogoRow(q("layList"), renderLayers);
     bindRecRow(q("layList"), renderLayers);
+    bindInfoRows(q("layList"), renderLayers);
     bindTitleEdit(q("layList"), renderLayers);
     q("layList").querySelectorAll("[data-lay]:not([data-lg])").forEach((el, i) => {
       const [id, , L] = rows[i];

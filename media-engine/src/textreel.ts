@@ -719,6 +719,11 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       }
       // The name stays to the very end, over the tafsir too.
       if (labels) labels[labels.length - 1]!.end = voice.duration + TAIL_SEC;
+      // «Тема»: the last theme stays to the very end, over the tafsir too.
+      if (r.topics.length) {
+        r.topics[r.topics.length - 1]!.end = voice.duration + TAIL_SEC;
+        (labels ??= []).push(...r.topics.map((t) => ({ ...t, kind: "topic" as const })));
+      }
       const heading = spec.quran.heading.trim();
       if (heading) (labels ??= []).push({ text: heading, start: 0, end: voice.duration + TAIL_SEC, big: true });
       // The reciter's name in Arabic, over the whole reel (Mi's Pinterest samples 2026-12-13).

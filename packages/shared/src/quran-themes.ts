@@ -684,3 +684,37 @@ export function cleanThemeName(x: unknown): string {
   if (typeof x !== "string") return "";
   return x.replace(/[<>{}\\\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, THEME_NAME_MAX);
 }
+
+/**
+ * «Тема» в кадре ролика (просьба Mi 2026-12-17): название темы у каждого аята ролика, по порядку (`ayahs` — как в
+ * задании, с бисмиллой). Бисмилла перед другой сурой («1:1», за которой идёт не «1:2») берёт тему следующего аята:
+ * подпись не мелькает темой «Аль-Фатихи» перед чужой сурой.
+ */
+export function ayahTopics(ayahs: readonly { key: string }[], names?: ReadonlyMap<number, string>): string[] {
+  const at = (key: string) => {
+    const [s, a] = key.split(":").map(Number);
+    const n = rukuOf(s!, a!);
+    return n ? themeOf(n, names)!.name : "";
+  };
+  return ayahs.map((x, i) => {
+    const next = ayahs[i + 1];
+    return x.key === "1:1" && next && next.key !== "1:2" ? at(next.key) : at(x.key);
+  });
+}
+
+/**
+ * Как «Тема» стоит в кадре (Mi 2026-12-17: «так же, как заголовок»): тот же вид, что у заголовка (шрифт, цвет, обводка,
+ * свечение, выравнивание). Одна, без заголовка, она встаёт на его место его размером. С заголовком — строкой под ним,
+ * меньше: 0.6 размера заголовка, как подзаголовок под заголовком в шкалах iOS (Title 2 22 pt → Footnote 13 pt) и
+ * Material 3 (Headline Small 24 → Title Small 14); зазор 0.2 её высоты: строки держатся парой (близость, гештальт), а не двумя отдельными надписями.
+ * Смена темы — «Fade through» Material: старая гаснет за 90 мс, новая проявляется за 210 мс.
+ * Те же числа у редактора стиля (fontstudio.js), чтобы кадр и редактор совпадали.
+ */
+export const TOPIC_SCALE = 0.6;
+export const TOPIC_GAP_EM = 0.2;
+export const TOPIC_FADE_IN_MS = 210;
+export const TOPIC_FADE_OUT_MS = 90;
+/** Размер «Темы» по размеру заголовка (px кадра 1080×1920), с заголовком в кадре и без него. */
+export function topicSizePx(titlePx: number, withTitle: boolean): number {
+  return withTitle ? Math.max(30, Math.round(titlePx * TOPIC_SCALE)) : titlePx;
+}
