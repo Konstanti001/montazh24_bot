@@ -581,9 +581,18 @@ export function recFileShape(parts: [number, number][], cut: RecCutOpts, joinedN
   return { shift: round(inner ? (cut.gapIn > 0 ? cut.gapIn : -xf) : 0), tail: joinedNext ? cut.breath : 0 };
 }
 
+/** An ayah file's word times as the container wrote them: [word number from 1, start ms, end ms] in the file. */
+function cleanSegs(x: unknown): [number, number, number][] {
+  if (!Array.isArray(x)) return [];
+  return x.filter((s): s is [number, number, number] => Array.isArray(s) && s.length >= 3 && s.slice(0, 3).every((v) => Number.isFinite(v)) && s[2] >= s[1])
+    .map((s) => [Math.round(s[0]), Math.round(s[1]), Math.round(s[2])]);
+}
+
 /**
  * What the page needs to lay the cut over the original: each ayah's file (link), the parts of the source it keeps and
  * how the joins move its time; the original file itself only for admins (testers, Mi 2026-12-16).
+ * «Сверка» (Mi 2026-12-17): each ayah's Arabic words from the source (as the cut was aligned to them) and the times of
+ * those words in its file, so the page shows the text of the ayahs found and lights the word the recording says.
  */
 export async function recCompare(env: Env, row: RecRow, admin: boolean) {
   const o = await env.BUCKET.get(recTimingKey(row.reciter_id));
@@ -604,9 +613,21 @@ export async function recCompare(env: Env, row: RecRow, admin: boolean) {
       ayahs.push({
         key: `${r.surah}:${a}`, parts, ...shape, joined: Boolean(x.joined) && a < r.to,
         url: await presign(env, qcache.audio(row.reciter_id, globalAyah(r.surah, a)), "GET", LINK_SEC),
+        words: [] as string[], segs: [] as [number, number, number][],
       });
     }
   }
+  // The text and the word times are only for checking by eye: without them the player still plays.
+  const texts = new Map<number, string[][]>();
+  for (const s of new Set(ayahs.map((x) => Number(x.key.split(":")[0])))) {
+    texts.set(s, await surahWords(env, s).then((t) => t.ayahs, () => []));
+  }
+  await Promise.all(ayahs.map(async (x) => {
+    const [s, a] = x.key.split(":").map(Number) as [number, number];
+    x.words = texts.get(s)?.[a - 1] ?? [];
+    const o = await env.BUCKET.get(ownKeys.words(row.reciter_id, globalAyah(s, a))).catch(() => null);
+    if (o) x.segs = cleanSegs(await o.json().catch(() => null));
+  }));
   return {
     duration: Number(t.duration) || row.duration || null,
     src: admin ? await presign(env, row.src_key, "GET", LINK_SEC) : null,

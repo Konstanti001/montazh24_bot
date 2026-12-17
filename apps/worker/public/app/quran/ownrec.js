@@ -5,7 +5,7 @@
 import { pushBack } from "../backstack.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261217topic";
-import { mountCutPlayer } from "./cutcompare.js?v=20261217f";
+import { mountCutPlayer } from "./cutcompare.js?v=20261217verify";
 import { checkRows, fileFolder, fileSha, fmtDur, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261217dur";
 
 const tg = () => globalThis.Telegram?.WebApp;
@@ -106,8 +106,9 @@ let open = null;
  * Шторка «Своя запись». `api(path, opts)` — запросы страницы; `surahs` — список сур из /config;
  * `onReady(rec)` — запись готова и выбрана (шторка закрывается сама). `onClose()` — шторка закрыта: страница сверяет
  * свои записи в «Кто читает» с сервером (удалённая здесь запись не должна остаться там и выбранной, Mi 2026-12-17).
+ * `reciters()`, `reciter()` — список чтецов страницы и чтец шага 1: из них строка «Сверка» в «Послушать нарезку».
  */
-export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = false, recId = null, onClose = null }) {
+export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = false, recId = null, onClose = null, reciters = [], reciter = "" }) {
   if (open) return;
   const root = el("div", "rc-sheet or-sheet");
   root.setAttribute("role", "dialog");
@@ -528,7 +529,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   function toggleListen(r) {
     if (playing) return;
     r.style.display = "none";
-    playing = { row: r, player: mountCutPlayer(r.parentElement, { api, rec, toast }) };
+    playing = { row: r, player: mountCutPlayer(r.parentElement, { api, rec, toast, surahs, reciters, reciter }) };
   }
 
   function input(grp, value, placeholder, dir = "") {

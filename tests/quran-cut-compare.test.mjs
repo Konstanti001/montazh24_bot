@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  SKIP_SEC, mixPieces, wavBytes, fileToSrc, srcToFile, layoutPieces, totalOf, resultToSrc, srcToResult, keptSpans, cutSpans, repeatJoins, clock, addPeaks,
+  SKIP_SEC, wordAt, wordStart, keysToRanges, arabicDigits, verifyReciters, mixPieces, wavBytes, fileToSrc, srcToFile, layoutPieces, totalOf, resultToSrc, srcToResult, keptSpans, cutSpans, repeatJoins, clock, addPeaks,
 } from "../apps/worker/public/app/quran/cutcompare.js";
 import { GAP_SEC, JOIN_FADE_SEC } from "../apps/worker/public/app/quran/seamless.js";
 
@@ -127,7 +127,7 @@ test("на iPhone нарезка играет обычным <audio>, как о�
   const cc = readFileSync(new URL("../apps/worker/public/app/quran/cutcompare.js", import.meta.url), "utf8");
   assert.match(cc, /media\.cut\.src = S\.url;/);
   assert.equal(/createBufferSource|ctx\.destination|audioContext\(\)/.test(cc), false, "звук нарезки не идёт через Web Audio");
-  assert.match(cc, /const media = \{ cut: wake\(new Audio\(\)\), src: wake\(new Audio\(\)\) \};/, "проигрыватели будятся в нажатии");
+  assert.match(cc, /const media = \{ cut: wake\(new Audio\(\)\), src: wake\(new Audio\(\)\), ref: wake\(new Audio\(\)\) \};/, "проигрыватели (и чтец сверки) будятся в нажатии");
 
 });
 
@@ -139,4 +139,45 @@ test("обложка своей записи не мигает при опрос
   const body = own.slice(own.indexOf("export function coverThumb"), own.indexOf("export function coverThumb") + 300);
   assert.match(body, /coverImg\(url\)/, "coverThumb берёт готовую картинку");
   assert.doesNotMatch(body, /\.src = url/, "не ставит новую ссылку каждый раз");
+});
+
+// «Сверка» (Mi 2026-12-17): тот ли это аят — текст найденных аятов со звучащим словом и известный чтец на тех же аятах.
+test("звучащее слово по времени слов файла аята; пауза и вдох без подсветки", () => {
+  const pieces = layoutPieces([
+    { key: "9:128", dur: 5, fa: 0.02, segs: [[1, 100, 900], [2, 900, 2000], [3, 2000, 4500]] },
+    { key: "9:129", dur: 3, fa: 0, segs: [[1, 0, 1500], [2, 1500, 2800]] },
+  ]);
+  assert.deepEqual(wordAt(pieces, 0.5), [0, 0]);
+  assert.deepEqual(wordAt(pieces, 0.9), [0, 1], "на стыке слов — следующее");
+  assert.deepEqual(wordAt(pieces, 4.47), [0, 2]);
+  assert.equal(wordAt(pieces, 4.8), null, "после последнего слова (вдох) — ничего");
+  assert.deepEqual(wordAt(pieces, 5 + 1.6), [1, 1], "второй аят лежит после первого");
+  assert.equal(wordAt(pieces, null), null, "место вырезано из нарезки");
+  assert.equal(wordAt([{ ...pieces[0], segs: [] }], 1), null, "у аята нет времени слов");
+  near(wordStart(pieces, 0, 1), 0.9 - 0.02);
+  near(wordStart(pieces, 1, 0), 5);
+  near(wordStart(pieces, 1, 7), 5); // слова нет во времени — начало аята
+});
+
+test("аяты сверки отрывками, номер арабскими цифрами", () => {
+  assert.deepEqual(keysToRanges(["9:128", "9:129", "2:1", "2:3"]), [
+    { surah: 9, from: 128, to: 129 }, { surah: 2, from: 1, to: 1 }, { surah: 2, from: 3, to: 3 },
+  ]);
+  assert.equal(arabicDigits(128), "١٢٨");
+});
+
+test("чтецы для сверки: без своих записей, свои чтецы только с нужными сурами; выбор по порядку", () => {
+  const list = [
+    { id: "own.recab12cd34", rec: true, title: "Своя запись" },
+    { id: "own.ali", own: true, surahs: [2], title: "Свой чтец" },
+    { id: "own.bob", own: true, surahs: [2, 9], title: "Свой чтец 2" },
+    { id: "ar.alafasy", title: "Мишари" },
+    { id: "ar.husary", title: "Хусари" },
+  ];
+  const v = verifyReciters(list, [9], "", "own.recab12cd34");
+  assert.deepEqual(v.list.map((r) => r.id), ["own.bob", "ar.alafasy", "ar.husary"]);
+  assert.equal(v.pick, "ar.alafasy", "чтец шага 1 — сама запись: берём Мишари");
+  assert.equal(verifyReciters(list, [9], "ar.husary", "ar.alafasy").pick, "ar.husary", "прошлый выбор для сверки");
+  assert.equal(verifyReciters(list, [9], "own.ali", "own.bob").pick, "own.bob", "у прошлого нет суры 9 — чтец шага 1");
+  assert.deepEqual(verifyReciters([], [9], "", "").list, []);
 });

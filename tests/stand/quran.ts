@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { globalAyah, QURAN_PIN_LOOKS } from "@montazher/shared";
 import { execFileSync } from "node:child_process";
-import { cutArgs, keptParts } from "../../media-engine/src/align.ts";
+import { cutArgs, keptParts, wordSegments } from "../../media-engine/src/align.ts";
 import { recStyles } from "../../media-engine/src/recording.ts";
 import { quran } from "../../apps/worker/src/api/quran.ts";
 import { handleRecCallback, recJobId, type RecRow } from "../../apps/worker/src/lib/recordings.ts";
@@ -75,6 +75,14 @@ function seedCompare() {
       const out = path.join(dir, `a${i}.mp3`);
       execFileSync("ffmpeg", cutArgs(src, keptParts(a as never), out, styles[i]));
       stored.set(`quran-cache/audio/own.recstandcmp/${globalAyah(9, 128 + i)}.mp3`, fs.readFileSync(out));
+      // «Сверка» (Mi 2026-12-17): время слов, как его пишет контейнер; слова ровно по сохранённым кускам аята
+      // (14 слов в 9:128 и 17 в 9:129, как в тексте источника).
+      const parts = keptParts(a as never), n = [14, 17][i]!, len = parts.reduce((x, [f, t]) => x + t - f, 0);
+      const at = (d: number) => { for (const [f, t] of parts) { if (d <= t - f) return f + d; d -= t - f; } return parts[parts.length - 1]![1]; };
+      const words = Array.from({ length: n }, (_, j) => [at((j * len) / n), 0] as [number, number]);
+      stored.set(`quran-own/own.recstandcmp/words/${globalAyah(9, 128 + i)}.json`, JSON.stringify(wordSegments({ ...(a as never), words }, styles[i])));
+      // Известный чтец для сверки (тон стенда вместо настоящего чтения).
+      stored.set(`quran-cache/audio/ar.alafasy/${globalAyah(9, 128 + i)}.mp3`, fs.readFileSync(path.join(here, "page/ayah.mp3")));
     });
     stored.set("quran-own/own.recstandcmp/timing/rec.json", JSON.stringify(CMP_TIMING));
     db.prepare(`INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, bytes, status, ranges, created_at, updated_at, title, duration, joins, repeats, cut_opts)

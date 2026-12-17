@@ -270,4 +270,10 @@ test("compare: the ayahs' files and parts for the page; the original only for ad
   ]);
   assert.ok(c.ayahs[0]!.url.includes(`audio/${row.reciter_id}/${globalAyah(9, 128)}.mp3`));
   assert.equal((await recCompare(env, row, false))!.src, null, "not an admin: no original");
+  // «Сверка» (Mi 2026-12-17): the words of each ayah from the source, and their times in its file when the cut wrote them.
+  assert.deepEqual(c.ayahs.map((a) => a.words), [["كَلِمَة128", "ثَانِيَة"], ["كَلِمَة129", "ثَانِيَة"]]);
+  assert.deepEqual(c.ayahs.map((a) => a.segs), [[], []], "no word times yet: the text is still shown");
+  objects.set(ownKeys.words(row.reciter_id, globalAyah(9, 128)), JSON.stringify([[1, 0, 410.4], [2, 410, 900], ["x", 1, 2], [3, 5, 1]]));
+  const w = (await recCompare(env, row, true))!;
+  assert.deepEqual(w.ayahs[0]!.segs, [[1, 0, 410], [2, 410, 900]], "only whole numbers, broken entries left out");
 });
