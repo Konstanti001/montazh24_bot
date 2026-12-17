@@ -707,8 +707,16 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
    в «Музыке» iOS; без картинки — нота на сером. Крестик 22 px, зона нажатия 44 px (HIG). */
 .or-thumb { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 60px; height: 60px; border-radius: 10px; overflow: hidden; background: rgba(255, 255, 255, .08); }
 .or-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.or-thumb-s, .rc-cover { width: 36px; height: 36px; border-radius: 6px; }
-.rc-cover { flex-shrink: 0; object-fit: cover; background: rgba(255, 255, 255, .08); }
+.or-thumb-s { width: 36px; height: 36px; border-radius: 6px; }
+/* Длительность записи поверх обложки, как время на превью видео (Mi 2026-12-17). 11 px — нижняя граница читаемости
+   (HIG Caption 2), допустимая только для меток; цифры одной ширины, чтобы «3:05» и «4:11» стояли ровно. Подложка чёрная 72 %:
+   белый текст даже на белой обложке не слабее 9:1 (WCAG AA просит 4,5:1). Отступ 2 px от угла, скругление 6 − 2 = 4 px
+   (вложенные углы концентричны, HIG). От 10 минут цифр пять: поля и межбуквенный чуть меньше, чтобы метка влезла в 36 px. */
+.or-thumb { position: relative; }
+.or-dur { position: absolute; right: 2px; bottom: 2px; padding: 0 3px; border-radius: 4px; background: rgba(0, 0, 0, .72); color: #fff; font: 600 11px/14px -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.or-dur.or-dur-w { padding: 0 2px; letter-spacing: -.2px; }
+/* Нота без обложки уходит в верхнюю часть квадрата, над временем, и не прячется под подложку. */
+.or-thumb-s:has(.or-dur) .or-noteic { width: 40%; height: 40%; transform: translateY(-7px); }
 .or-noteic { width: 45%; height: 45%; fill: none; stroke: var(--hint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .or-sheet .rc-row.or-media { padding-top: 12px; padding-bottom: 12px; gap: 14px; cursor: default; }
 .or-sheet .rc-row.or-media:active { background: none; }

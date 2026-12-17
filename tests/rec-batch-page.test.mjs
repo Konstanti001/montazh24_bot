@@ -1,7 +1,8 @@
 // «Своя запись» пачкой (Mi 2026-12-17): помощники страницы — группы по чтецам, короткие имена, сводки.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkRows, groupByName, plural, reviewHint, reviewStats, shortName } from "../apps/worker/public/app/quran/recbatch.js";
+import { readFileSync } from "node:fs";
+import { checkRows, fmtDur, groupByName, plural, reviewHint, reviewStats, shortName } from "../apps/worker/public/app/quran/recbatch.js";
 
 test("записи пачки по чтецам: больше записей — выше, «Без имени» последней, имя без учёта регистра", () => {
   const g = groupByName([
@@ -29,4 +30,26 @@ test("сводки: до загрузки «в очередь» = загрузи
   assert.equal(reviewHint({ status: "ready", ranges: [], dupOf: "x" }, () => ""), "похожа на повтор");
   assert.equal(reviewHint({ status: "ready", ranges: [1], lowConf: ["2:5"] }, () => "Аль-Бакара 5"), "Аль-Бакара 5 · проверить");
   assert.equal(`${plural(1, "а", "б", "в")}${plural(3, "а", "б", "в")}${plural(11, "а", "б", "в")}${plural(21, "а", "б", "в")}`, "абва");
+});
+
+test("время записи на обложке (Mi 2026-12-17): м:сс, от часа ч:мм:сс, без длительности пусто", () => {
+  assert.equal(fmtDur(48.4), "0:48");
+  assert.equal(fmtDur(185), "3:05");
+  assert.equal(fmtDur(59.6), "1:00");
+  assert.equal(fmtDur(754), "12:34");
+  assert.equal(fmtDur(3735), "1:02:15");
+  for (const x of [null, undefined, 0, -3, NaN, "x"]) assert.equal(fmtDur(x), "");
+});
+
+test("время стоит на обложке в «На проверку», «Мои записи» и «Кто читает», и у ноты без обложки", () => {
+  const read = (f) => readFileSync(new URL(`../apps/worker/public/app/quran/${f}`, import.meta.url), "utf8");
+  const own = read("ownrec.js");
+  assert.equal(own.match(/coverThumb\(x\.cover, "or-thumb or-thumb-s", x\.duration\)/g)?.length, 2, "на проверку и мои записи");
+  const body = own.slice(own.indexOf("export function coverThumb"), own.indexOf("export function coverThumb") + 400);
+  assert.match(body, /ICON_NOTE[\s\S]*or-dur/, "у ноты тоже");
+  const rc = read("reciters.js");
+  assert.match(rc, /if \(r\.rec\) b\.append\(recThumb\(r\)\)/);
+  assert.match(rc, /fmtDur\(r\.duration\)/);
+  assert.match(read("quran.js"), /duration: rec\.duration \?\? null/, "запись, только что разобранная, тоже со временем");
+  assert.match(read("quran.css"), /\.or-dur \{[^}]*font: 600 11px\/14px[^}]*tabular-nums/);
 });
