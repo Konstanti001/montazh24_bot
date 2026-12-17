@@ -6,7 +6,7 @@ import { pushBack } from "../backstack.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261217topic";
 import { mountCutPlayer } from "./cutcompare.js?v=20261217verify";
-import { checkRows, fileFolder, fileSha, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261217b";
+import { checkRows, fileFolder, fileSha, fmtDur, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261217dur";
 
 const tg = () => globalThis.Telegram?.WebApp;
 const haptic = () => tg()?.HapticFeedback?.selectionChanged?.();
@@ -41,11 +41,13 @@ function coverImg(url) {
   return i;
 }
 
-/** Обложка записи квадратиком; без неё — нота на сером. */
-export function coverThumb(url, cls = "or-thumb") {
+/** Обложка записи квадратиком; без неё — нота на сером. С длительностью — время в правом нижнем углу, как на превью видео. */
+export function coverThumb(url, cls = "or-thumb", dur) {
   const t = el("span", cls);
   if (url) t.append(coverImg(url));
   else t.innerHTML = ICON_NOTE;
+  const d = fmtDur(dur);
+  if (d) t.append(el("span", d.length > 4 ? "or-dur or-dur-w" : "or-dur", d));
   return t;
 }
 
@@ -206,7 +208,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
         haptic();
         try { await api(`/quran/rec/${x.id}`, { method: "DELETE" }); b.remove(); } catch (err) { toast(err.message); }
       };
-      b.prepend(coverThumb(x.cover, "or-thumb or-thumb-s"));
+      b.prepend(coverThumb(x.cover, "or-thumb or-thumb-s", x.duration));
       b.append(del);
     }
   }
@@ -791,7 +793,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       sign.onclick = () => { haptic(); nameBox(sign, grp, data.names); };
       for (const x of grp.items) {
         const b = row(g, { text: shortName(x, title), hint: reviewHint(x, (rs) => rangesLabel(rs, surahs)), cls: x.dupOf || x.status === "empty" || x.status === "error" ? "or-warnrow" : "" });
-        b.prepend(coverThumb(x.cover, "or-thumb or-thumb-s"));
+        b.prepend(coverThumb(x.cover, "or-thumb or-thumb-s", x.duration));
         b.onclick = () => { haptic(); rec = x; fromBatch = true; show(); scroll.scrollTop = 0; if (isBusy(x)) poll(); };
       }
     }

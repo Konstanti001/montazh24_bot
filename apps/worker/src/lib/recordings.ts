@@ -109,7 +109,7 @@ export async function recRecitersFor(env: Env, userId: number) {
     const ranges = recRanges(r);
     return {
       id: r.reciter_id, title: r.name_ru || r.name_ar || r.title || "Своя запись", ar: r.name_ar || r.name_ru || "", own: true as const, hl: true as const, rec: true as const,
-      recId: r.id, ranges, surahs: [...new Set(ranges.map((x) => x.surah))], cover: await recCover(env, r),
+      recId: r.id, ranges, surahs: [...new Set(ranges.map((x) => x.surah))], cover: await recCover(env, r), duration: r.duration,
     };
   }));
 }

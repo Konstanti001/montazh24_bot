@@ -8,7 +8,7 @@ import { mountDrum } from "./drum.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
-import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217recsync";
+import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217dur";
 import { openOwnRec } from "./ownrec.js?v=20261217verify";
 import { ICON_THEMES, loadThemes, openThemes, rowTopics } from "./themes.js?v=20261217topic";
 import { patchKept, recall, remember, same } from "../quick.js";
@@ -143,7 +143,7 @@ function recEntry(rec) {
   const ranges = rec.ranges || [];
   return {
     id: rec.reciter, title: rec.name || rec.nameAr || rec.title || "Своя запись", ar: rec.nameAr || rec.name || "", own: true, hl: true, rec: true,
-    recId: rec.id, ranges, surahs: [...new Set(ranges.map((r) => r.surah))], cover: rec.cover || null,
+    recId: rec.id, ranges, surahs: [...new Set(ranges.map((r) => r.surah))], cover: rec.cover || null, duration: rec.duration ?? null,
   };
 }
 function useRecording(rec) {
