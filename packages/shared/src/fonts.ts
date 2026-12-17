@@ -130,6 +130,7 @@ export const FONT_CATALOG = [
   { id: "Readex Pro Bold", label: "Readex Pro", family: "Readex Pro", weight: 700, scripts: ["lat", "ar"], k: 1.0, css: 0.57, wd: 0.555, note: "Ровный, для текста" },
   { id: "Baloo Bhaijaan 2 ExtraBold", label: "Baloo Bhaijaan 2", family: "Baloo Bhaijaan 2", weight: 800, scripts: ["lat", "ar"], k: 1.06, css: 0.584, wd: 0.632, note: "Круглый, дружелюбный" },
   { id: "IBM Plex Sans Arabic Bold", label: "IBM Plex Sans Arabic", family: "IBM Plex Sans Arabic", weight: 700, scripts: ["lat", "ar"], k: 0.98, css: 0.578, wd: 0.601, note: "Строгий, деловой" },
+  { id: "Noto Sans Arabic Bold", label: "Noto Sans Arabic", family: "Noto Sans Arabic", weight: 700, scripts: ["ar", "lat"], k: 1.2, css: 0.461, wd: 0.738, note: "Чистый, без засечек, все знаки Корана" },
   { id: "Alexandria ExtraBold", label: "Alexandria", family: "Alexandria", weight: 800, scripts: ["lat", "ar"], k: 0.82, css: 0.577, wd: 0.566, note: "Геометрический" },
   { id: "Kufam ExtraBold", label: "Kufam", family: "Kufam", weight: 800, scripts: ["lat", "ar"], k: 1.27, css: 0.434, wd: 1.05, note: "Куфи, крупный" },
   { id: "Lateef Bold", label: "Lateef", family: "Lateef", weight: 700, scripts: ["lat", "ar"], k: 1.63, css: 0.484, wd: 0.727, note: "Насх, классика" },

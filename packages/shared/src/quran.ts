@@ -39,7 +39,8 @@ export const SURAH_NAMES = [
  * every look its own numbering («где-то русские, где-то книжные, где-то из мусхафа»): a dash, a diamond, a middle dot,
  * the mushaf's Eastern Arabic digits.
  */
-export const LABEL_FORMATS = ["name", "pipe", "colon", "bars", "namepipe", "dash", "diamond", "dot", "arabic"] as const;
+/** «aya»: «Аль-Бакара, аят 153» словами (вид «Подпись внизу», 2026-12-17): понятно тому, кто не знает записи «2:153». */
+export const LABEL_FORMATS = ["name", "pipe", "colon", "bars", "namepipe", "dash", "diamond", "dot", "arabic", "aya"] as const;
 export type LabelFormat = (typeof LABEL_FORMATS)[number];
 export const QURAN_RECITERS = {
   "ar.alafasy": "Мишари Рашид аль-Афаси",
@@ -910,6 +911,7 @@ export function ayahLabel(key: string, fmt: LabelFormat = "name"): string {
   if (fmt === "diamond") return `${s} ${LABEL_DIAMOND} ${a}`;
   if (fmt === "dot") return `${s} · ${a}`;
   if (fmt === "arabic") return `${eastern(s!)}:${eastern(a)}`;
+  if (fmt === "aya") return `${name}, аят ${a}`;
   return `${name} · ${a}`;
 }
 /** The diamond between the numbers: drawn by a font that has it big enough (`LABEL_SYMBOLS` in fonts.ts). */
@@ -927,6 +929,7 @@ export function ayahRangeLabel(from: string, to: string, fmt: LabelFormat = "nam
   const [s1, a1] = from.split(":").map(Number), [s2, a2] = to.split(":").map(Number);
   if (s1 !== s2 || !a1 || !a2 || a2 <= a1) return first;
   if (fmt === "arabic") return `${first}${LRM}–${LRM}${eastern(a2)}`;
+  if (fmt === "aya") return `${SURAH_NAMES[s1! - 1]}, аяты ${a1}–${a2}`;
   // The ayah number is the last number of the label (in «| 1:3 |» before the closing bar).
   return first.replace(new RegExp(`${a1}(\\D*)$`), `${a1}–${a2}$1`);
 }
