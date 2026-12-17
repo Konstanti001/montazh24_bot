@@ -328,7 +328,9 @@ quran.put("/rec/:id", async (c) => {
   // The recording is cut again from the file in storage, nothing is uploaded again.
   if (b.cut !== undefined) {
     const cut = JSON.stringify(cleanCutOpts(b.cut));
-    if (cut !== JSON.stringify(cleanCutOpts(JSON.parse(row.cut_opts ?? "null")))) {
+    // A cut from before «Паузы между аятами» (no `pause` written down) is cut again even with the same settings.
+    const old = row.status === "ready" && (JSON.parse(row.cut_opts ?? "null") as { pause?: unknown } | null)?.pause === undefined;
+    if (old || cut !== JSON.stringify(cleanCutOpts(JSON.parse(row.cut_opts ?? "null")))) {
       await c.env.DB.prepare(`UPDATE quran_recordings SET cut_opts = ? WHERE id = ?`).bind(cut, row.id).run();
       row = { ...row, cut_opts: cut };
       recut ??= cleanRecRanges(JSON.parse(row.ranges ?? "null"));

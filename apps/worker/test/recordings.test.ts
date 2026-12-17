@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { callbackToken } from "../src/lib/crypto.ts";
-import { handleRecCallback, kickRecordings, recJobId, recLogpKey, recRanges, recRecitersFor, recReciter, runRec, startRec, uploadedRec, type RecRow } from "../src/lib/recordings.ts";
+import { handleRecCallback, kickRecordings, recJobId, recLogpKey, recOut, recRanges, recRecitersFor, recReciter, runRec, startRec, uploadedRec, type RecRow } from "../src/lib/recordings.ts";
 import { ownAyahJoins } from "../src/lib/own-reciters.ts";
 import { qcache } from "../src/lib/quran.ts";
 import { cleanCutOpts, cleanRecRanges, globalAyah, isOwnReciter, isRecReciter, ownKeys, ownReciterSlug, recMissing, SURAH_AYAHS } from "@montazher/shared";
@@ -92,7 +92,7 @@ test("recording: upload, search, found → plan, done → a reciter of this user
   assert.ok(plan.ayahPut[0].includes(encodeURIComponent(qcache.audio(row.reciter_id, globalAyah(9, 128))).replace(/%2F/g, "/")) || plan.ayahPut[0].includes(`audio/${row.reciter_id}/${globalAyah(9, 128)}.mp3`));
   assert.equal(plan.keepRepeats, false);
   // How the cuts sound: the defaults until the user changes them (Mi 2026-12-16).
-  assert.deepEqual(plan.cut, { smooth: 80, gapIn: 0, breath: 0 });
+  assert.deepEqual(plan.cut, { smooth: 80, gapIn: 0, breath: 0, pause: 2 });
   // Done: the container wrote the alignment of the recording; the surah gets its timing file in the reciters' shape.
   objects.set(`quran-own/${row.reciter_id}/timing/rec.json`, JSON.stringify({ ayahs: [
     { start: 0.5, end: 20, from: 0.2, to: 20.4, conf: -0.3, joined: true },
@@ -104,6 +104,10 @@ test("recording: upload, search, found → plan, done → a reciter of this user
   assert.equal(done.joins, 1);
   assert.equal(done.repeats, 3);
   assert.deepEqual(JSON.parse(done.low_conf!), ["9:129"]);
+  // The cut's settings are written down whole: a cut from before «Паузы между аятами» has no pause (oldCut).
+  assert.equal(JSON.parse(done.cut_opts!).pause, 2);
+  assert.equal(recOut(done).oldCut, false);
+  assert.equal(recOut({ ...done, cut_opts: null }).oldCut, true);
   const timing = JSON.parse(objects.get(ownKeys.timing(row.reciter_id, 9))!);
   assert.equal(timing.ayahs.length, SURAH_AYAHS[8]);
   assert.equal(timing.ayahs[126], null);
@@ -204,7 +208,7 @@ test("«Своя запись»: other cut settings cut again from the stored fi
   assert.equal(cur.status, "cutting");
   jobId = recJobId(cur);
   const plan = (await (await handleRecCallback(env, jobId, await callbackToken("sec", jobId), { status: "found", passages: recRanges(cur) })).json()) as any;
-  assert.deepEqual(plan.cut, { smooth: 200, gapIn: 0.1, breath: 0.5 });
+  assert.deepEqual(plan.cut, { smooth: 200, gapIn: 0.1, breath: 0.5, pause: 2 });
   assert.equal(plan.keepRepeats, true);
   assert.equal(cur.found, JSON.stringify([{ surah: 9, from: 128, to: 129 }]), "what the search found stays");
   assert.equal(sent.length, 2);
@@ -212,10 +216,11 @@ test("«Своя запись»: other cut settings cut again from the stored fi
 });
 
 test("cut settings are made safe: on their step, inside their range", () => {
-  assert.deepEqual(cleanCutOpts(null), { smooth: 80, gapIn: 0, breath: 0 });
-  assert.deepEqual(cleanCutOpts({ smooth: 999, gapIn: 0.12, breath: -3 }), { smooth: 300, gapIn: 0.1, breath: 0 });
-  assert.deepEqual(cleanCutOpts({ smooth: "x", gapIn: 0.27, breath: 0.74 }), { smooth: 80, gapIn: 0.25, breath: 0.7 });
-  assert.deepEqual(cleanCutOpts({ smooth: 0 }), { smooth: 0, gapIn: 0, breath: 0 });
+  assert.deepEqual(cleanCutOpts(null), { smooth: 80, gapIn: 0, breath: 0, pause: 2 });
+  assert.deepEqual(cleanCutOpts({ smooth: 999, gapIn: 0.12, breath: -3, pause: 0.1 }), { smooth: 300, gapIn: 0.1, breath: 0, pause: 0.5 });
+  assert.deepEqual(cleanCutOpts({ smooth: "x", gapIn: 0.27, breath: 0.74, pause: 1.1 }), { smooth: 80, gapIn: 0.25, breath: 0.7, pause: 1 });
+  assert.deepEqual(cleanCutOpts({ pause: 9 }).pause, 3);
+  assert.deepEqual(cleanCutOpts({ smooth: 0 }), { smooth: 0, gapIn: 0, breath: 0, pause: 2 });
 });
 
 // «Послушать нарезку» со шкалой и оригиналом (Mi 2026-12-16): страница кладёт нарезку на оригинал теми же числами,

@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from align import FRAME, align, cut_points, letters  # noqa: E402
+from align import FRAME, align, cut_points, letters, pause_cut  # noqa: E402
 
 LET = "ابتثجحخدذرزسشصضطظعغفقكلمنهوي"
 vocab = {"<pad>": 0, "|": 1, "ء": 2}
@@ -68,6 +68,28 @@ for i, a in enumerate(out):
     if i:
         assert out[i - 1]["to"] <= a["from"]
 print("ok", [(a["from"], a["to"]) for a in out])
+
+# «Своя запись» (Mi 2026-12-17): a natural pause between ayahs stays whole, the files meet inside it.
+import copy  # noqa: E402
+own = copy.deepcopy(out)
+for a in own:
+    for k in ("from", "to", "joined", "segments"):
+        a.pop(k, None)
+cut_points(wave, own, None, len(wave) / 16000, keep_pause=2.0)
+for i in range(1, len(own)):
+    assert own[i - 1]["to"] == own[i]["from"], ("pause kept whole", own[i - 1], own[i])
+    assert own[i - 1]["end"] * FRAME <= own[i]["from"] <= own[i]["start"] * FRAME
+# A breath between two silences is a pause too; a long stop is shortened to keepPause, 0.5 s left before the voice.
+assert pause_cut([(10.0, 10.4), (10.6, 11.0)], 2.0) is None
+assert pause_cut([(10.0, 11.5)], 2.0) is None
+to, fr = pause_cut([(10.0, 15.0)], 2.0)
+assert abs(to - 11.5) < 1e-9 and abs(fr - 14.5) < 1e-9, (to, fr)
+to, fr = pause_cut([(10.0, 15.0)], 1.0)
+assert abs((to - 10.0) + (15.0 - fr) - 1.0) < 1e-9, (to, fr)
+# Something read between the silences (more than a breath): it belongs to neither file.
+to, fr = pause_cut([(10.0, 10.5), (12.5, 13.0)], 2.0)
+assert to <= 10.5 and fr >= 12.5, (to, fr)
+print("ok pauses")
 
 # The reciter stops and reads part of an ayah again: each word keeps its last reading, the first one is cut out.
 def synth_seq(items):

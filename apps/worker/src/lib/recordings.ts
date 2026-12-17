@@ -75,7 +75,7 @@ export function recOut(row: RecRow) {
   return {
     id: row.id, reciter: row.reciter_id, name: row.name_ru, nameAr: row.name_ar, title: row.title ?? "", fileName: row.file_name, status: row.status,
     progress: Math.round((row.progress ?? 0) * 100) / 100, found: cleanRecRanges(parse(row.found)) ?? [], ranges: recRanges(row),
-    keepRepeats: Boolean(row.keep_repeats), cut: cleanCutOpts(parse(row.cut_opts)), joins: row.joins ?? 0, repeats: row.repeats ?? 0, duration: row.duration, lowConf: parse<string[]>(row.low_conf) ?? [], error: row.error,
+    keepRepeats: Boolean(row.keep_repeats), cut: cleanCutOpts(parse(row.cut_opts)), oldCut: row.status === "ready" && parse<{ pause?: unknown }>(row.cut_opts)?.pause === undefined, joins: row.joins ?? 0, repeats: row.repeats ?? 0, duration: row.duration, lowConf: parse<string[]>(row.low_conf) ?? [], error: row.error,
   };
 }
 
@@ -398,8 +398,10 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
     const order = recRanges(row).flatMap((r) => Array.from({ length: r.to - r.from + 1 }, (_, k) => `${r.surah}:${r.from + k}`));
     const low = (Array.isArray(body.lowConf) ? body.lowConf : []).filter((x) => Number.isInteger(x) && order[x]).map((x) => order[x]!);
     const count = (x: unknown) => (Number.isInteger(x) && (x as number) >= 0 ? Math.min(x as number, 10_000) : 0);
-    await db.prepare(`UPDATE quran_recordings SET status = 'ready', progress = 1, low_conf = ?, joins = ?, repeats = ?, error = NULL, updated_at = ? WHERE id = ? AND run = ?`)
-      .bind(JSON.stringify(low), count(body.joins), count(body.repeats), now, id, run).run();
+    // The settings this cut was made with are written down whole: a cut from before «Паузы между аятами» (Mi
+    // 2026-12-17) has no `pause` in them, and the page offers to cut it again (`oldCut`).
+    await db.prepare(`UPDATE quran_recordings SET status = 'ready', progress = 1, low_conf = ?, joins = ?, repeats = ?, cut_opts = ?, error = NULL, updated_at = ? WHERE id = ? AND run = ?`)
+      .bind(JSON.stringify(low), count(body.joins), count(body.repeats), JSON.stringify(cleanCutOpts(parse(row.cut_opts))), now, id, run).run();
     return Response.json({ ok: true });
   }
   if (body.status === "error") {

@@ -238,12 +238,17 @@ export function recRangesLabel(rs: RecRange[]): string {
  * ayah's file); `gapIn`: seconds of silence where a repeat was cut out; `breath`: seconds of silence between two
  * ayahs the reciter read on without a stop (the reel itself pauses between the others).
  */
-export interface RecCutOpts { smooth: number; gapIn: number; breath: number }
-export const REC_CUT_DEFAULTS: RecCutOpts = { smooth: 80, gapIn: 0, breath: 0 };
+/**
+ * `pause` (Mi 2026-12-17): the reciter's pause between two ayahs stays whole up to this long, a longer stop is
+ * shortened to it (cut inside its silence, a soft fall and rise); nothing of ours is put in its place.
+ */
+export interface RecCutOpts { smooth: number; gapIn: number; breath: number; pause: number }
+export const REC_CUT_DEFAULTS: RecCutOpts = { smooth: 80, gapIn: 0, breath: 0, pause: 2 };
 export const REC_CUT_LIMITS = {
   smooth: { min: 0, max: 300, step: 10 },
   gapIn: { min: 0, max: 0.5, step: 0.05 },
   breath: { min: 0, max: 1.5, step: 0.1 },
+  pause: { min: 0.5, max: 3, step: 0.25 },
 } as const;
 
 /** The settings made safe: each a number on its step inside its range; anything else takes the default. */
@@ -253,8 +258,8 @@ export function cleanCutOpts(x: unknown): RecCutOpts {
     const { min, max, step } = REC_CUT_LIMITS[k];
     const v = Number(o[k]);
     if (o[k] === undefined || o[k] === null || !Number.isFinite(v)) return REC_CUT_DEFAULTS[k];
-    const snapped = Math.round(Math.min(max, Math.max(min, v)) / step) * step;
+    const snapped = min + Math.round((Math.min(max, Math.max(min, v)) - min) / step) * step;
     return Math.round(snapped * 1000) / 1000;
   };
-  return { smooth: one("smooth"), gapIn: one("gapIn"), breath: one("breath") };
+  return { smooth: one("smooth"), gapIn: one("gapIn"), breath: one("breath"), pause: one("pause") };
 }
