@@ -1,11 +1,11 @@
 // «Послушать нарезку» со шкалой времени (просьба Mi 2026-12-16): пауза, «сначала», ползунок, за который можно взяться и
 // оттянуть назад, стрелки на 2 секунды назад и вперёд. Для тестировщика (админы) под нарезкой вторая шкала — оригинал
 // загруженной записи: видно, где вырезаны повторы и паузы, где склейки, и оба места можно послушать.
-// Нарезка звучит так же, как в ролике и в прежней прослушке (seamless.js): аяты встык, пауза 0,7 с между
-// несвязанными, связанные без шва. Все аяты скачиваются и расшифровываются сразу (так известна длина нарезки, её волна
+// Нарезка звучит так же, как в ролике: файлы аятов встык, без нашей обрезки краёв и без паузы 0,7 с, между
+// несвязанными аятами слышна пауза самого чтеца (она в файлах, Mi 2026-12-17), связанные без шва. Все аяты скачиваются и расшифровываются сразу (так известна длина нарезки, её волна
 // и куда перескакивать) и складываются в один WAV, который играет обычный <audio>, как и оригинал. Через Web Audio
 // на iPhone нарезка молчала, а оригинал в <audio> звучал (Mi 2026-12-17): теперь обе шкалы играют одинаково.
-import { GAP_SEC, decode, mp3Gapless, nextStart, shapePiece } from "./seamless.js?v=20261217e";
+import { GAP_SEC, decode, mp3Gapless, nextStart, shapePiece } from "./seamless.js?v=20261217f";
 
 /** На сколько секунд прыгают стрелки (Mi: «2 секунды вперёд, 2 назад», без подписи на кнопке). */
 export const SKIP_SEC = 2;
@@ -41,12 +41,15 @@ export function srcToFile(parts, shift, t) {
   return null;
 }
 
-/** Где куски лежат на дорожке: первый с нуля, дальше пауза между аятами или встык у связанных (как seamless.js). */
-export function layoutPieces(items) {
+/**
+ * Где куски лежат на дорожке: первый с нуля, дальше встык у связанных (как seamless.js). Между остальными своя
+ * запись своей тишины не вставляет (`gap` 0, как ролик, ayahGapFor): пауза чтеца уже в файлах (Mi 2026-12-17).
+ */
+export function layoutPieces(items, gap = 0) {
   let cursor = 0;
   return items.map((p, i) => {
     const at = cursor;
-    cursor = nextStart(at + p.dur, Boolean(p.joined) && i + 1 < items.length);
+    cursor = nextStart(at + p.dur, Boolean(p.joined) && i + 1 < items.length, gap);
     return { ...p, at };
   });
 }
@@ -260,7 +263,7 @@ export function mountCutPlayer(host, { api, rec, toast }) {
         if (!o) return;
         const prevJoined = Boolean(items.length && items[items.length - 1].joined && list[i - 1] === items[items.length - 1].x);
         const joined = Boolean(o.x.joined) && i + 1 < list.length && Boolean(out[i + 1]);
-        const s = shapePiece(ctx, o.audio, o.g, { prevJoined, joined });
+        const s = shapePiece(ctx, o.audio, o.g, { trim: false, prevJoined, joined });
         const chs = Array.from({ length: s.buf.numberOfChannels }, (_, c) => s.buf.getChannelData(c));
         items.push({ x: o.x, key: o.x.key, chs, rate: s.rate, dur: s.buf.duration, fa: (s.a - s.e0) / s.rate, parts: o.x.parts, shift: o.x.shift || 0, joined });
       });

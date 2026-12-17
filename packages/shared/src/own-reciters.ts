@@ -1,4 +1,4 @@
-import { SURAH_AYAHS, SURAH_NAMES } from "./quran.ts";
+import { AYAH_GAP_SEC, SURAH_AYAHS, SURAH_NAMES } from "./quran.ts";
 
 /**
  * «Свои чтецы» (Mi 2026-12-15): админ загружает файлы целых сур, сервер размечает каждую суру по тексту и режет на
@@ -185,6 +185,12 @@ export function ownReciterSlug(name: string, taken: (id: string) => boolean): st
 export const REC_RECITER_RE = /^own\.rec[a-z0-9]{8}$/;
 export const isRecReciter = (r: unknown): r is `own.${string}` => typeof r === "string" && REC_RECITER_RE.test(r);
 export const recReciterId = (id: string) => `own.rec${id}`;
+/**
+ * Silence between ayahs in the reel. «Своя запись» read alone keeps the reciter's own pause (Mi 2026-12-17: «в
+ * оригинале паузы нету, а в нарезке тишина»): its ayah files are cut in the middle of it (up to 0.4 s at the end of
+ * one, 0.2 s at the start of the next), so they play edge to edge, untrimmed. Everyone else: 0.7 s.
+ */
+export const ayahGapFor = (reciter: unknown, read: string | undefined = "ar"): number => (isRecReciter(reciter) && (read ?? "ar") === "ar" ? 0 : AYAH_GAP_SEC);
 /** Biggest recording file (a quarter of an hour in WAV is about 160 MB). */
 export const REC_MAX_BYTES = 200 * 1024 * 1024;
 /** Most ayahs one recording is cut into. */
