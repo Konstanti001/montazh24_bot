@@ -119,4 +119,15 @@ test("на iPhone нарезка играет обычным <audio>, как о�
   assert.match(cc, /media\.cut\.src = S\.url;/);
   assert.equal(/createBufferSource|ctx\.destination|audioContext\(\)/.test(cc), false, "звук нарезки не идёт через Web Audio");
   assert.match(cc, /const media = \{ cut: wake\(new Audio\(\)\), src: wake\(new Audio\(\)\) \};/, "проигрыватели будятся в нажатии");
+
+});
+
+test("обложка своей записи не мигает при опросе: картинка берётся по пути файла, без новой подписи", () => {
+  // Жалоба Mi 2026-12-17: пока режется запись, обложка то есть, то серый квадрат.
+  const own = readFileSync(new URL("../apps/worker/public/app/quran/ownrec.js", import.meta.url), "utf8");
+  assert.match(own, /const thumbs = new Map\(\)/);
+  assert.match(own, /coverPath = \(url\) => String\(url\)\.split\("\?"\)\[0\]/);
+  const body = own.slice(own.indexOf("export function coverThumb"), own.indexOf("export function coverThumb") + 300);
+  assert.match(body, /coverImg\(url\)/, "coverThumb берёт готовую картинку");
+  assert.doesNotMatch(body, /\.src = url/, "не ставит новую ссылку каждый раз");
 });
