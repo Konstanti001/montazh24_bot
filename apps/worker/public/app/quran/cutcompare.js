@@ -186,6 +186,59 @@ export function wavBytes(chs, rate) {
   return buf;
 }
 
+// ---------- сверка (Mi 2026-12-17): тот ли это аят ----------
+
+/**
+ * Какое слово звучит в секунде нарезки `T`: [номер куска, номер слова от 0] или null (пауза, вдох, у аята нет времени
+ * слов). У куска `segs` — время слов в его файле, как его записал контейнер: [номер слова от 1, начало мс, конец мс].
+ */
+export function wordAt(pieces, T) {
+  if (T === null || !Number.isFinite(T)) return null;
+  for (let i = 0; i < pieces.length; i++) {
+    const p = pieces[i];
+    if (T < p.at || T >= p.at + p.dur) continue;
+    const ms = (p.fa + (T - p.at)) * 1000;
+    let hit = null;
+    for (const s of p.segs || []) if (ms >= s[1] && ms < s[2]) hit = s; // слова встык: берём последнее начавшееся
+    if (hit) return [i, hit[0] - 1];
+  }
+  return null;
+}
+
+/** С какой секунды нарезки начинается слово `k` (от 0) куска `i`; без времени слов — начало аята. */
+export function wordStart(pieces, i, k) {
+  const p = pieces[i];
+  if (!p) return 0;
+  const s = (p.segs || []).find((x) => x[0] === k + 1);
+  const t = s ? p.at + s[1] / 1000 - p.fa : p.at;
+  return Math.min(p.at + Math.max(0, p.dur - 0.05), Math.max(p.at, t));
+}
+
+/** «9:128», «9:129», «2:1» → [{ surah: 9, from: 128, to: 129 }, { surah: 2, from: 1, to: 1 }] (соседние аяты вместе). */
+export function keysToRanges(keys) {
+  const out = [];
+  for (const k of keys) {
+    const [s, a] = String(k).split(":").map(Number);
+    const last = out[out.length - 1];
+    if (last && last.surah === s && a === last.to + 1) last.to = a;
+    else out.push({ surah: s, from: a, to: a });
+  }
+  return out;
+}
+
+/** 128 → «١٢٨» (номер аята в арабском тексте). */
+export const arabicDigits = (n) => String(n).replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[d]);
+
+/**
+ * Чтецы для сверки: обычные (не свои записи) и свои чтецы, у которых нарезаны все нужные суры. Первым выбран
+ * прошлый выбор для сверки, потом чтец шага 1, потом Мишари.
+ */
+export function verifyReciters(list, surahsNeeded, prev, step1) {
+  const ok = (list || []).filter((r) => r && r.id && !r.rec && (!r.own || surahsNeeded.every((s) => (r.surahs || []).includes(s))));
+  const pick = [prev, step1, "ar.alafasy"].find((id) => id && ok.some((r) => r.id === id)) ?? ok[0]?.id ?? "";
+  return { list: ok, pick };
+}
+
 // ---------- плеер ----------
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -197,6 +250,14 @@ const ICON_BACK = svg('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M6.7 2.
 const ICON_FWD = svg('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M17.3 2.8v3.9h-3.9"/>');
 const ICON_START = svg('<path d="M6.5 5.5v13"/><path d="M18 6.3v11.4a.6.6 0 0 1-.9.5L9.4 12.5a.6.6 0 0 1 0-1l7.7-5.7a.6.6 0 0 1 .9.5z"/>');
 
+// Строка сверки: значки того же набора, что ▶ у чтеца в шаге 1, волна и наушники (контур 24×24, штрих 1.6).
+const ICON_RPLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 4.8v14.4a.8.8 0 0 0 1.2.7l11.3-7.2a.8.8 0 0 0 0-1.4L8.7 4.1a.8.8 0 0 0-1.2.7z"/></svg>';
+const ICON_RPAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1.4"/><rect x="14" y="4.5" width="4" height="15" rx="1.4"/></svg>';
+const ICON_NOTE = svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', "cv-ic");
+const ICON_BOOK = svg('<path d="M12 6.6C10.2 5.3 7.6 4.7 4 4.9v13.3c3.6-.2 6.2.4 8 1.8 1.8-1.4 4.4-2 8-1.8V4.9c-3.6-.2-6.2.4-8 1.7z"/><path d="M12 6.6V20"/>', "cv-ic");
+const ICON_DOWN = svg('<path d="M6 9.5l6 6 6-6"/>', "cv-chev");
+const VERIFY_KEY = "cc-verify";
+
 const haptic = () => globalThis.Telegram?.WebApp?.HapticFeedback?.selectionChanged?.();
 const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -204,13 +265,13 @@ const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)"
  * Плеер нарезки в `host` (группа шторки). Вызывать из нажатия: iPhone пускает звук только так.
  * `api(path)` — запросы страницы; `rec` — запись; `toast(text)`. Возвращает { stop() }.
  */
-export function mountCutPlayer(host, { api, rec, toast }) {
+export function mountCutPlayer(host, { api, rec, toast, surahs = [], reciters = [], reciter = "" }) {
   // Расшифровка без звукового контекста страницы (OfflineAudioContext): звук телефона не перестраивается, писка нет.
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const ctx = new OAC(2, 1, 44100);
   // Оба проигрывателя создаются и «будятся» прямо в нажатии: iPhone даёт играть только элементу, который уже играл
   // по нажатию, а нарезка начнётся сама через пару секунд, когда всё скачается.
-  const media = { cut: wake(new Audio()), src: wake(new Audio()) };
+  const media = { cut: wake(new Audio()), src: wake(new Audio()), ref: wake(new Audio()) };
 
   const box = el("div", "cc");
   host.append(box);
@@ -265,7 +326,7 @@ export function mountCutPlayer(host, { api, rec, toast }) {
         const joined = Boolean(o.x.joined) && i + 1 < list.length && Boolean(out[i + 1]);
         const s = shapePiece(ctx, o.audio, o.g, { trim: false, prevJoined, joined });
         const chs = Array.from({ length: s.buf.numberOfChannels }, (_, c) => s.buf.getChannelData(c));
-        items.push({ x: o.x, key: o.x.key, chs, rate: s.rate, dur: s.buf.duration, fa: (s.a - s.e0) / s.rate, parts: o.x.parts, shift: o.x.shift || 0, joined });
+        items.push({ x: o.x, key: o.x.key, chs, rate: s.rate, dur: s.buf.duration, fa: (s.a - s.e0) / s.rate, parts: o.x.parts, shift: o.x.shift || 0, joined, segs: o.x.segs || [] });
       });
       if (!items.length) throw new Error("Не получилось загрузить аяты.");
       if (items.length < list.length) toast("Часть аятов не загрузилась.");
@@ -339,6 +400,7 @@ export function mountCutPlayer(host, { api, rec, toast }) {
       sum.innerHTML = `Убрано ${clock(cutSec())}${rep > 0.05 ? ` · <i class="cc-dot"></i>повторы ${clock(rep)}` : ""}`;
       box.append(sum);
     } else box.classList.add("one");
+    buildVerify();
     // Ряд кнопок: «сначала», 2 с назад, играть/пауза, 2 с вперёд (пустое место справа держит ▶ по центру).
     const ctl = el("div", "cc-ctl");
     const btn = (icon, label, cls, fn) => { const b = el("button", `cc-b ${cls}`); b.type = "button"; b.innerHTML = icon; b.setAttribute("aria-label", label); b.onclick = () => { haptic(); fn(); }; ctl.append(b); return b; };
@@ -469,6 +531,7 @@ export function mountCutPlayer(host, { api, rec, toast }) {
       o.track.setAttribute("aria-valuetext", o.time.textContent);
     }
     lastPaint.lane = S.lane;
+    light(cutPos);
   }
 
   function loop() {
@@ -496,10 +559,12 @@ export function mountCutPlayer(host, { api, rec, toast }) {
     S.playing = on;
     if (!on) { S.playN++; media.cut.pause(); media.src.pause(); }
     if (S.playBtn) { S.playBtn.innerHTML = on ? ICON_PAUSE : ICON_PLAY; S.playBtn.setAttribute("aria-label", on ? "Пауза" : "Играть"); }
+    paintVerify();
     loop();
   }
   function play() {
     if (dead || !lanes.cut || !lanes[S.lane]) return;
+    refPause(); // звучит что-то одно: нарезка или чтец для сверки
     const total = S.lane === "cut" ? S.total : S.srcDur;
     if (S.pos[S.lane] >= total - 0.05) S.pos[S.lane] = 0; // дослушали до конца: ▶ начинает сначала
     const a = media[S.lane];
@@ -576,13 +641,232 @@ export function mountCutPlayer(host, { api, rec, toast }) {
     });
   }
 
+  // ---------- строка сверки (Mi 2026-12-17) ----------
+  // Как строка чтеца в шаге «Аяты и чтец»: ▶/❚❚ в начале, чтец выпадающим списком, в конце два режима.
+  // Нота: тот же отрывок читает известный чтец (▶ как магнитофон: пауза, продолжение, в конце снова ▶).
+  // Книга: под строкой раскрывается арабский текст найденных аятов, звучащее в нарезке слово подсвечено по времени
+  // слов, нажатое слово — нарезка играет с него. ▶ строки в этом режиме играет саму нарезку.
+  const V = { mode: "note", list: [], reciter: "", keys: [], label: "", spans: [], lit: null, litKey: "" };
+  const R = { state: "idle", i: 0, n: 0, loaded: -1, urls: new Map(), failed: false };
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(VERIFY_KEY) || "{}"); } catch { return {}; } })();
+  const save = () => { try { localStorage.setItem(VERIFY_KEY, JSON.stringify({ mode: V.mode, reciter: V.reciter })); } catch { /* приватный режим */ } };
+
+  function buildVerify() {
+    V.keys = S.pieces.map((p) => p.key);
+    const ranges = keysToRanges(V.keys);
+    V.label = ranges.map((r) => `${surahs[r.surah - 1]?.name ?? r.surah} ${r.from}${r.to > r.from ? `–${r.to}` : ""}`).join(" · ");
+    const need = [...new Set(ranges.map((r) => r.surah))];
+    const v = verifyReciters(typeof reciters === "function" ? reciters() : reciters, need, saved.reciter, typeof reciter === "function" ? reciter() : reciter);
+    V.list = v.list; V.reciter = v.pick;
+    V.mode = saved.mode === "book" || !V.list.length ? "book" : "note";
+    const hasText = S.pieces.some((p) => p.x?.words?.length);
+
+    const wrap = el("div", "cv");
+    const line = el("div", "cv-line");
+    const btn = el("button", "rc-play cv-play");
+    btn.type = "button";
+    btn.onclick = () => { haptic(); rowPlay(); };
+    const field = el("label", "cv-field");
+    const name = el("span", "cv-name");
+    const now = el("span", "cv-now");
+    const sel = el("select", "cv-sel");
+    sel.setAttribute("aria-label", "Чтец для сверки");
+    for (const r of V.list) { const o = el("option", null, r.title); o.value = r.id; sel.append(o); }
+    sel.value = V.reciter;
+    sel.onchange = () => { haptic(); refStop(); V.reciter = sel.value; save(); paintVerify(); };
+    field.append(name, now);
+    field.insertAdjacentHTML("beforeend", ICON_DOWN);
+    field.append(sel);
+    const seg = el("div", "cv-seg");
+    seg.setAttribute("role", "radiogroup");
+    seg.setAttribute("aria-label", "Сверить");
+    const segBtn = (m, icon, label) => {
+      const b = el("button", "cv-sb");
+      b.type = "button";
+      b.dataset.m = m;
+      b.innerHTML = icon;
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-label", label);
+      b.disabled = m === "note" ? !V.list.length : !hasText;
+      b.onclick = () => { if (V.mode === m) return; haptic(); setMode(m); };
+      seg.append(b);
+      return b;
+    };
+    segBtn("note", ICON_NOTE, "Послушать чтеца");
+    segBtn("book", ICON_BOOK, "Текст аятов");
+    line.append(btn, field, seg);
+
+    // Гармошка с текстом: высота раскрывается через grid-template-rows 0fr → 1fr (без пересчёта высоты в JS).
+    const acc = el("div", "cv-acc");
+    const inner = el("div", "cv-in");
+    const text = el("div", "cv-text");
+    text.dir = "rtl";
+    text.lang = "ar";
+    let prev = null;
+    S.pieces.forEach((p, i) => {
+      const [s, a] = p.key.split(":").map(Number);
+      // Несколько отрывков: перед каждым мелкая строка «Сура 1–7», чтобы было видно, где кончился один и начался другой.
+      if (ranges.length > 1 && !(prev && prev[0] === s && prev[1] + 1 === a)) {
+        const r = ranges.find((x) => x.surah === s && a >= x.from && a <= x.to);
+        const h = el("span", "cv-h", `${surahs[s - 1]?.name ?? s} ${r.from}${r.to > r.from ? `–${r.to}` : ""}`);
+        h.dir = "ltr";
+        text.append(h);
+      }
+      prev = [s, a];
+      V.spans[i] = (p.x?.words || []).map((w, k) => {
+        const sp = el("span", "cv-w", w);
+        sp.dataset.i = String(i);
+        sp.dataset.k = String(k);
+        text.append(sp, " ");
+        return sp;
+      });
+      // Номер аята знаком мусхафа: шрифт KFGQPC сам рисует узор вокруг арабских цифр (как «Знак номера» в шаге 3).
+      text.append(el("span", "cv-n", arabicDigits(a)), " ");
+    });
+    text.onclick = (e) => {
+      const sp = e.target.closest?.(".cv-w");
+      if (!sp) return;
+      haptic();
+      playCutFrom(wordStart(S.pieces, Number(sp.dataset.i), Number(sp.dataset.k)));
+    };
+    inner.append(text);
+    acc.append(inner);
+    wrap.append(line, acc);
+    box.append(wrap);
+    Object.assign(V, { wrap, btn, name, now, sel, field, seg, text, acc });
+    media.ref.onended = () => { if (R.state === "playing") refGo(R.i + 1); };
+    media.ref.onerror = () => { if (R.state === "playing" && R.loaded === R.i) refSkip(R.i); };
+    setMode(V.mode, true);
+  }
+
+  function setMode(m, first = false) {
+    V.mode = m;
+    if (!first) save();
+    if (m === "book") refStop();
+    V.wrap.classList.toggle("book", m === "book");
+    for (const b of V.seg.children) b.setAttribute("aria-checked", String(b.dataset.m === m));
+    V.acc.setAttribute("aria-hidden", String(m !== "book"));
+    V.litKey = "";
+    paintVerify();
+    if (m === "book") light(current0());
+  }
+
+  /** Где сейчас нарезка (секунда), даже если играет оригинал. */
+  function current0() {
+    const pos = current();
+    return S.lane === "cut" ? pos : srcToResult(S.pieces, pos);
+  }
+
+  function paintVerify() {
+    if (!V.btn) return;
+    const book = V.mode === "book";
+    const on = book ? S.playing : R.state === "playing";
+    V.btn.innerHTML = on ? ICON_RPAUSE : ICON_RPLAY;
+    V.btn.classList.toggle("on", book ? S.playing : R.state !== "idle");
+    V.btn.setAttribute("aria-pressed", String(on));
+    V.btn.setAttribute("aria-label", on ? "Пауза" : book ? "Играть нарезку" : R.state === "paused" ? "Продолжить" : "Послушать чтеца");
+    const r = V.list.find((x) => x.id === V.reciter);
+    V.name.textContent = book ? V.label : r?.title ?? "Нет чтеца для сверки";
+    // Какой аят сейчас читает чтец: видно, с каким местом нарезки сравнивать.
+    const k = !book && R.state !== "idle" ? V.keys[R.i] : null;
+    V.now.textContent = k ? (V.keys.some((x) => x.split(":")[0] !== k.split(":")[0]) ? k : k.split(":")[1]) : "";
+  }
+
+  /** ▶ строки: в режиме «нота» — чтец для сверки, в режиме «книга» — сама нарезка. */
+  function rowPlay() {
+    if (V.mode === "book") { if (S.playing) pause(); else playCutFrom(null); return; }
+    if (!V.reciter) return;
+    if (R.state === "playing") { refPause(); return; }
+    if (S.playing) pause();
+    if (R.state === "paused") { refResume(); return; }
+    // Будим проигрыватель прямо в нажатии: файл аята придёт через мгновение, а iPhone пускает звук только так.
+    try { media.ref.src = SILENCE; media.ref.play()?.catch?.(() => {}); } catch { /* старый браузер */ }
+    R.failed = false;
+    R.state = "playing";
+    refGo(0);
+  }
+
+  /** Нарезка с секунды `t` (null — с того места, где стоит); оригинал, если играл, замолкает. */
+  function playCutFrom(t) {
+    if (S.playing && S.lane === "cut" && t !== null) { seek(t); return; }
+    if (S.playing) pause();
+    if (S.lane !== "cut") pickLane("cut", true);
+    if (t !== null) S.pos.cut = t;
+    play();
+  }
+
+  function refUrl(key) {
+    const k = `${V.reciter}|${key}`;
+    if (!R.urls.has(k)) {
+      const p = api(`/quran/recitation?reciter=${encodeURIComponent(V.reciter)}&key=${encodeURIComponent(key)}`).then((r) => r.url);
+      p.catch(() => R.urls.delete(k));
+      R.urls.set(k, p);
+    }
+    return R.urls.get(k);
+  }
+  async function refGo(i) {
+    const n = ++R.n;
+    R.i = i;
+    R.loaded = -1;
+    if (i >= V.keys.length) { R.state = "idle"; R.i = 0; paintVerify(); return; }
+    paintVerify();
+    let url;
+    try { url = await refUrl(V.keys[i]); } catch { if (n === R.n && R.state === "playing") refSkip(i); return; }
+    if (dead || n !== R.n || R.state !== "playing") return;
+    if (i + 1 < V.keys.length) refUrl(V.keys[i + 1]).catch(() => {}); // следующий аят заранее: без паузы на загрузку
+    const a = media.ref;
+    a.src = url;
+    R.loaded = i;
+    const p = a.play();
+    p?.catch?.((e) => { if (n === R.n && R.state === "playing" && e?.name !== "AbortError") { refStop(); toast("Чтец не играет в этом браузере."); } });
+  }
+  function refSkip(i) {
+    if (!R.failed) { R.failed = true; toast(`Аят ${V.keys[i]} у этого чтеца не загрузился: пропускаю его.`); }
+    refGo(i + 1);
+  }
+  function refPause() {
+    if (R.state !== "playing") return;
+    R.state = "paused";
+    media.ref.pause();
+    paintVerify();
+  }
+  function refResume() {
+    R.state = "playing";
+    if (R.loaded === R.i) { media.ref.play()?.catch?.(() => {}); paintVerify(); } else refGo(R.i);
+  }
+  function refStop() {
+    R.n++;
+    R.state = "idle";
+    R.i = 0;
+    R.loaded = -1;
+    media.ref.pause();
+    paintVerify();
+  }
+
+  /** Подсветка звучащего слова в тексте (только когда текст открыт). */
+  function light(T) {
+    if (V.mode !== "book" || !V.text) return;
+    const hit = wordAt(S.pieces, T);
+    const key = hit ? hit.join(":") : "";
+    if (key === V.litKey) return;
+    V.litKey = key;
+    V.lit?.classList.remove("on");
+    V.lit = hit ? V.spans[hit[0]]?.[hit[1]] ?? null : null;
+    if (!V.lit) return;
+    V.lit.classList.add("on");
+    // Слово ушло за край окошка с текстом: прокручиваем только окошко (шторка стоит на месте).
+    const c = V.text, cr = c.getBoundingClientRect(), r = V.lit.getBoundingClientRect();
+    if (r.top < cr.top + 4 || r.bottom > cr.bottom - 4) c.scrollTo({ top: c.scrollTop + (r.top - cr.top) - cr.height / 3, behavior: reduced() ? "auto" : "smooth" });
+  }
+
   if (reduced()) box.classList.add("still");
   return {
     stop() {
       if (dead) return;
       dead = true;
       cancelAnimationFrame(S.raf);
-      for (const a of [media.cut, media.src]) { a.pause(); a.removeAttribute("src"); a.load?.(); }
+      R.n++;
+      for (const a of [media.cut, media.src, media.ref]) { a.pause(); a.removeAttribute("src"); a.load?.(); }
       if (S.url) URL.revokeObjectURL(S.url);
       box.remove();
     },

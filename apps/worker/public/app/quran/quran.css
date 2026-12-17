@@ -863,3 +863,40 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .or-nameline input:focus { border-color: rgba(197, 160, 89, .7); }
 .or-sheet .rc-grp.or-bulk { margin-top: 12px; }
 .or-sheet .rc-sec bdi { text-transform: none; }
+
+/* «Сверка» в «Послушать нарезку» (Mi 2026-12-17): строка как у чтеца в шаге 1 — ▶/❚❚, чтец выпадающим списком,
+   в конце два режима: нота (тот же отрывок читает известный чтец) и книга (текст найденных аятов с подсветкой слова).
+   Режимы — сегменты iOS (UISegmentedControl: высота 32, скругление 9, выбранный светлее фоном, HIG «Segmented controls»);
+   поле касания добрано до 44 px (HIG). Текст раскрывается гармошкой grid-template-rows 0fr → 1fr за 250 мс
+   (крупное появление, design-foundations), закрывается быстрее, 150 мс. */
+.cv { margin-top: 12px; }
+.cv-line { display: flex; align-items: center; gap: 2px; min-height: 44px; }
+.cv-field { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 44px; color: var(--text); font: 15px/1.3 -apple-system, system-ui, sans-serif; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cv-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-now { flex: none; color: var(--hint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.cv-now:empty { display: none; }
+.cv-chev { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--hint); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Родной список поверх поля, прозрачный: на iPhone открывается колесо выбора. Шрифт 16 px — Safari не увеличивает страницу. */
+.cv-sel { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.cv.book .cv-sel, .cv.book .cv-chev { display: none; }
+.cv.book .cv-field { cursor: default; }
+.cv-seg { flex: none; display: flex; gap: 2px; margin-left: 8px; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, .24); }
+.cv-sb { position: relative; display: grid; place-items: center; width: 40px; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--hint); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color .15s, color .15s; }
+.cv-sb::after { content: ""; position: absolute; inset: -8px 0; }
+.cv-sb[aria-checked="true"] { background: rgba(255, 255, 255, .14); color: var(--accent-light); }
+.cv-sb:disabled { opacity: .35; cursor: default; }
+.cv-sb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cv-ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.cv-acc { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .15s ease-in; }
+.cv.book .cv-acc { grid-template-rows: 1fr; transition: grid-template-rows .25s cubic-bezier(.2, 0, 0, 1); }
+.cv-in { min-height: 0; overflow: hidden; }
+/* Мелкий арабский (19 px против 22 px карточки аята), межстрочный 2: огласовки сверху и снизу не задевают соседнюю строку. */
+.cv-text { max-height: min(40vh, 280px); overflow-y: auto; overscroll-behavior: contain; margin: 4px 0 2px; padding: 6px 4px; font-family: "Amiri", "Scheherazade New", serif; font-size: 19px; line-height: 2; color: rgba(235, 235, 245, .82); text-align: right; opacity: 0; transition: opacity .1s; }
+.cv.book .cv-text { opacity: 1; transition: opacity .2s .05s; }
+.cv-w { border-radius: 6px; cursor: pointer; transition: color .15s, background-color .15s, box-shadow .15s; -webkit-tap-highlight-color: transparent; }
+/* Звучащее слово: золото и мягкая подложка (тенью, чтобы строка не сдвигалась), как подсветка слова в ролике — другим цветом. */
+.cv-w.on { color: var(--accent-light); background: rgba(197, 160, 89, .2); box-shadow: 0 0 0 3px rgba(197, 160, 89, .2); }
+.cv-n { font-family: "KFGQPC Uthmanic Script HAFS", serif; color: var(--accent); margin: 0 .1em; }
+.cv-h { display: block; direction: ltr; text-align: left; margin: 8px 0 0; font: 13px/1.3 -apple-system, system-ui, sans-serif; color: var(--hint); }
+.cv-h:first-child { margin-top: 0; }
+.cc.still .cv-acc, .cc.still .cv-text, .cc.still .cv-w, .cc.still .cv-sb { transition: none; }

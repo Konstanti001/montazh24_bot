@@ -9,7 +9,7 @@ import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217recsync";
-import { openOwnRec } from "./ownrec.js?v=20261217recsync";
+import { openOwnRec } from "./ownrec.js?v=20261217verify";
 import { ICON_THEMES, loadThemes, openThemes, rowTopics } from "./themes.js?v=20261217topic";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -473,6 +473,8 @@ function listen() {
   paintListen("playing");
   markHeard(reciter);
 }
+/** «Сверка» в «Послушать нарезку» своей записи: чтецы страницы и чтец шага 1 (берутся в момент открытия плеера). */
+function verifyFrom() { return { reciters: () => S.cfg.reciters, reciter: () => $("reciter").value }; }
 function stopReciter() { const run = S.listening; S.listening = null; run?.stop(); paintListen("idle"); }
 
 /**
@@ -2215,8 +2217,8 @@ async function init() {
     list: S.cfg.reciters, value: $("reciter").value, need: S.rows.map((r) => r.surah), rows: S.rows,
     // «Своя запись» (Mi 2026-12-16): а запись без выбранных аятов ставит свои аяты.
     onPick: (id, recRanges) => { if (recRanges) setRows(recRanges); $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); },
-    onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes) }) : null,
-    onEditOwn: S.cfg.ownRec ? (recId) => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), recId }) : null,
+    onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), ...verifyFrom() }) : null,
+    onEditOwn: S.cfg.ownRec ? (recId) => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), recId, ...verifyFrom() }) : null,
   });
   // «Аяты по темам» (Mi 2026-12-16): значок книги в конце строки аятов; тема выбирает аяты, запись коллекции — и чтеца.
   if (S.cfg.ayahThemes) {
