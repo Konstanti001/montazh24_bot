@@ -2254,8 +2254,10 @@ async function init() {
     const title = ($("titleOn").checked && $("titleText").value.trim()) || autoTitle();
     const rec = S.cfg.reciters.find((r) => r.id === $("reciter").value);
     if (title) sample = { ...sample, title };
-    // «Тема» (Mi 2026-12-17): the editor shows the first theme under the title (or in its place), as the reel draws it.
-    if (topicOn() && S.themeList) { const t = rowTopics(S.themeList, S.rows)[0]; if (t) sample = { ...sample, topic: t }; }
+    // «Тема» (Mi 2026-12-17): a layer with its tick in the editor's «Слои», the page's own switch; the frame shows the
+    // first theme under the title (or in its place), as the reel draws it.
+    if (S.cfg.ayahThemes && !S.themeList) S.themeList = await loadThemes(api).then((d) => d.themes).catch(() => null);
+    const topics = () => (S.themeList ? rowTopics(S.themeList, S.rows) : []);
     await openSubSettings({
       tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
       // The timeline of this reel (Mi 2026-12-12): counted as the render counts it, with the reciter's real lengths.
@@ -2267,6 +2269,11 @@ async function init() {
         on: () => !!S.reciterOn, ar: rec?.ar || "", ru: rec?.title || "",
         onToggle: (v) => { S.reciterOn = v; S.touched = true; summary(); savePrefsSoon(); },
       },
+      infoLayers: S.cfg.ayahThemes ? [{
+        id: "topic", name: "Тема", on: topicOn, text: () => topics()[0] || "",
+        sub: () => { const t = topics(); return t.length > 1 ? `${t[0]} → …` : t[0] || ""; },
+        onToggle: (v) => { $("topicOn").checked = v; paintTopics(); summary(); savePrefsSoon(); },
+      }] : undefined,
       reelInfo: { caption: $("name").value.trim() || title || "", sound: S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title || "" },
       // The two line switches here and the layer ticks in the editor are one choice.
       // The title typed in the editor (the pencil in «Слои») is the title of this reel.
