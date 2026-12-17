@@ -102,9 +102,10 @@ let open = null;
 
 /**
  * Шторка «Своя запись». `api(path, opts)` — запросы страницы; `surahs` — список сур из /config;
- * `onReady(rec)` — запись готова и выбрана (шторка закрывается сама).
+ * `onReady(rec)` — запись готова и выбрана (шторка закрывается сама). `onClose()` — шторка закрыта: страница сверяет
+ * свои записи в «Кто читает» с сервером (удалённая здесь запись не должна остаться там и выбранной, Mi 2026-12-17).
  */
-export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = false, recId = null }) {
+export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = false, recId = null, onClose = null }) {
   if (open) return;
   const root = el("div", "rc-sheet or-sheet");
   root.setAttribute("role", "dialog");
@@ -849,6 +850,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     root.classList.remove("in");
     document.body.classList.remove("noscroll");
     setTimeout(() => root.remove(), 200);
+    onClose?.();
   }
   open = root;
   // Открыта с кнопки ⚙ у записи в «Кто читает» (Mi 2026-12-16: «где тут эта шторка?»): сразу её склейки.
