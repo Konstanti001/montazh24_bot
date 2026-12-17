@@ -42,7 +42,7 @@ test("▶ как в магнитофоне: пауза и продолжение
 test("аузу: свой файл чтеца первым, у кого нет — галочка серая, нажатие объясняет почему; выбор сохраняется и уходит в сборку", () => {
   const l = js.slice(js.indexOf("function listenList()"), js.indexOf("function listen()"));
   assert.match(l, /if \(istiadhaOn\(\)\) list\.unshift\(\{ k: "istiadha" \}\);/);
-  assert.match(l, /list\.unshift\(\{ k: "1:1" \}\)/, "басмала тоже звучит первой, как в ролике");
+  assert.match(l, /list\.unshift\(\{ k: "1:1", basmala: true \}\)/, "басмала тоже звучит первой, как в ролике");
   assert.match(js, /api\(`\/quran\/istiadha\?reciter=/);
   assert.match(js, /const ISTIADHA_NONE = "У этого чтеца нет записи аузу/);
   assert.match(js, /\$\("istiadhaRow"\)\.addEventListener\("click", \(\) => \{ if \(S\.istiadhaHas === false\) toast\(ISTIADHA_NONE\); \}\);/);

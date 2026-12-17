@@ -623,6 +623,16 @@ test("прослушка: /quran/recitation говорит, что свой чт
   assert.equal((await ask("1:7")).joined, undefined, "последний аят суры связывать не с чем");
 });
 
+test("прослушка своей записи: ненарезанный аят (басмала) — «не нарезан», а не «источник не ответил» (Mi 2026-12-17)", async () => {
+  const bucket = memBucket();
+  await bucket.put("quran-cache/audio/own.test/1175.mp3", new Uint8Array(1000));
+  const { call } = setup({ BUCKET: bucket as never } as never);
+  const r = await call("/quran/recitation?reciter=own.test&key=1:1", OWNER);
+  assert.equal(r.status, 404);
+  assert.equal(((await r.json()) as any).error, "not_cut");
+  assert.equal((await call("/quran/recitation?reciter=own.test&key=8:15", OWNER)).status, 200);
+});
+
 test("озвучка перевода и тафсира: текст из источника — в общую базу, изменённый — лично пользователю", async () => {
   let tts = 0;
   const restore = withFetch((u) => {
