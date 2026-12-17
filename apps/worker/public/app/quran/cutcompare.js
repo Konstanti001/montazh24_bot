@@ -4,7 +4,7 @@
 // Нарезка звучит так же, как в ролике и в прежней прослушке (seamless.js): аяты встык через Web Audio, пауза 0,7 с
 // между несвязанными, связанные без шва. Все аяты скачиваются и расшифровываются сразу: так известна длина нарезки,
 // её волна и куда перескакивать. Оригинал играет обычный <audio> (длинный файл не держим в памяти).
-import { GAP_SEC, decode, mp3Gapless, nextStart, shapePiece, unmuteWebAudio } from "./seamless.js?v=20261217b";
+import { FADE_MS, GAP_SEC, audioContext, decode, fade, idle, mp3Gapless, nextStart, shapePiece, unmuteWebAudio } from "./seamless.js?v=20261217c";
 
 /** На сколько секунд прыгают стрелки (Mi: «2 секунды вперёд, 2 назад», без подписи на кнопке). */
 export const SKIP_SEC = 2;
@@ -164,9 +164,8 @@ const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)"
  * `api(path)` — запросы страницы; `rec` — запись; `toast(text)`. Возвращает { stop() }.
  */
 export function mountCutPlayer(host, { api, rec, toast }) {
-  const AC = window.AudioContext || window.webkitAudioContext;
-  const ctx = new AC();
-  ctx.resume?.().catch(() => {});
+  // Общий звуковой контекст страницы (seamless.js): новый на каждое нажатие перестраивал звук iPhone (писк).
+  const ctx = audioContext();
   const keep = unmuteWebAudio(new Audio());
 
   const box = el("div", "cc");
@@ -183,7 +182,7 @@ export function mountCutPlayer(host, { api, rec, toast }) {
   const S = {
     pieces: [], total: 0, cut: null, src: null, srcDur: 0, kept: [], holes: [], joins: [],
     lane: "cut", playing: false, pos: { cut: 0, src: 0 },
-    sources: [], ctxAt: 0, posAt: 0, // нарезка: когда (время контекста) и с какой секунды пошли куски
+    sources: [], gain: null, ctxAt: 0, posAt: 0, // нарезка: когда (время контекста) и с какой секунды пошли куски
     audio: null, dragging: null, raf: 0, playN: 0,
   };
   const lanes = {};
@@ -437,20 +436,34 @@ export function mountCutPlayer(host, { api, rec, toast }) {
     if (S.lane === "cut") return S.playing ? Math.min(S.total, S.posAt + (ctx.currentTime - S.ctxAt)) : S.pos.cut;
     return S.playing && S.audio ? S.audio.currentTime : S.pos.src;
   }
+  // Пауза и перемотка не обрывают волну посреди (щелчок, писк): громкость запуска гаснет за FADE_MS, потом его куски
+  // останавливаются; новый запуск поднимается из тишины со своей громкостью.
   function stopSources() {
-    for (const s of S.sources) { try { s.onended = null; s.stop(); } catch { /* уже кончился */ } }
+    const { sources, gain } = S;
     S.sources = [];
+    S.gain = null;
+    if (!gain) return;
+    fade(ctx, gain, 0);
+    setTimeout(() => {
+      for (const s of sources) { try { s.stop(); } catch { /* уже кончился */ } }
+      gain.disconnect();
+    }, FADE_MS + 30);
   }
   function startCut(T) {
     stopSources();
     ctx.resume?.().catch(() => {});
     keep?.play().catch(() => {});
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.connect(ctx.destination);
+    fade(ctx, gain, 1);
+    S.gain = gain;
     const now = ctx.currentTime + 0.04;
     for (const p of S.pieces) {
       if (p.at + p.dur <= T) continue;
       const src = ctx.createBufferSource();
       src.buffer = p.buf;
-      src.connect(ctx.destination);
+      src.connect(gain);
       const off = Math.max(0, T - p.at);
       src.start(now + Math.max(0, p.at - T), off);
       S.sources.push(src);
@@ -555,7 +568,7 @@ export function mountCutPlayer(host, { api, rec, toast }) {
       stopSources();
       if (S.audio) { S.audio.pause(); S.audio.removeAttribute("src"); S.audio.load?.(); }
       if (keep) { keep.pause(); keep.removeAttribute("src"); keep.load?.(); }
-      ctx.close?.().catch(() => {});
+      idle();
       box.remove();
     },
   };

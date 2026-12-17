@@ -129,13 +129,43 @@ function silentWav() {
 }
 let silence = null;
 
+/** Сколько длится подъём и затухание общей громкости на ▶, паузе и стопе (как короткий фейд, без щелчка). */
+export const FADE_MS = 40;
+
+// Один звуковой контекст на страницу: новый на каждое нажатие заново настраивал звук iPhone (слышен писк).
+let shared = null, idleTimer = null, active = 0;
+export function audioContext() {
+  clearTimeout(idleTimer);
+  active++;
+  if (!shared || shared.state === "closed") {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    shared = new AC();
+  }
+  shared.resume?.().catch(() => {});
+  return shared;
+}
+/** Когда ничего не играет, контекст засыпает (батарея), следующий ▶ его будит. */
+export function idle() {
+  if (--active > 0) return;
+  active = 0;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => shared?.suspend?.().catch(() => {}), 1500);
+}
+/** Плавно к громкости `to` за FADE_MS от текущего значения. */
+export function fade(ctx, gain, to) {
+  const t = ctx.currentTime, g = gain.gain;
+  g.cancelScheduledValues(t);
+  g.setValueAtTime(g.value, t);
+  g.linearRampToValueAtTime(to, t + FADE_MS / 1000);
+}
+
 /**
- * Переключатель «Бесшумно» на iPhone глушит Web Audio, но не <audio>: просим режим «воспроизведение»,
- * а где этого нельзя, держим в `el` (<audio>) тишину (её не слышно, а звук включается). Вызывать из нажатия.
- * Возвращает `el`, если в нём крутится тишина (его pause()/play() вместе с Web Audio), иначе null.
+ * Переключатель «Бесшумно» на iPhone глушит Web Audio, но не <audio>: просим режим «воспроизведение» (один раз:
+ * каждая смена режима перестраивает звук телефона), а где этого нельзя, держим в `el` (<audio>) тишину.
+ * Вызывать из нажатия. Возвращает `el`, если в нём крутится тишина (его pause()/play() вместе с Web Audio), иначе null.
  */
 export function unmuteWebAudio(el) {
-  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* старый WebKit */ }
+  try { if (navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; } catch { /* старый WebKit */ }
   const keep = !navigator.audioSession && el ? el : null;
   if (keep) { silence ??= silentWav(); keep.loop = true; keep.src = silence; keep.play().catch(() => {}); }
   return keep;
@@ -170,10 +200,14 @@ export function shapePiece(ctx, audio, g, { trim = true, prevJoined = false, joi
  * Возвращает { pause(), resume(), stop(), paused }.
  */
 export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {}, el = null }) {
-  const AC = window.AudioContext || window.webkitAudioContext;
-  const ctx = new AC();
-  ctx.resume?.().catch(() => {});
+  const ctx = audioContext();
   const keep = unmuteWebAudio(el);
+  // Общая громкость: ▶, пауза и стоп плавно поднимают и гасят звук, а не обрывают волну посреди (писк, Mi 2026-12-16).
+  const master = ctx.createGain();
+  master.gain.value = 0;
+  master.connect(ctx.destination);
+  fade(ctx, master, 1);
+  let pauseTimer = null;
 
   const run = { stopped: false, paused: false, sources: [] };
   // Качаем на два куска вперёд, пока расшифровывается текущий.
@@ -221,7 +255,7 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
       const { buf } = shapePiece(ctx, audio, item.g, { trim: item.trim, prevJoined, joined });
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      src.connect(ctx.destination);
+      src.connect(master);
       // Первый кусок сразу; дальше по расписанию. Если сеть не успела, кусок идёт, как только готов.
       const when = Math.max(cursor, ctx.currentTime + 0.06);
       src.start(when);
@@ -244,14 +278,34 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
   function stop() {
     if (run.stopped) return;
     run.stopped = true;
-    for (const s of run.sources) { try { s.stop(); } catch { /* уже кончился */ } }
-    ctx.close?.().catch(() => {});
+    clearTimeout(pauseTimer);
+    const sources = run.sources;
+    fade(ctx, master, 0);
+    // Звук сначала гаснет, потом источники останавливаются; контекст остаётся для следующего ▶.
+    setTimeout(() => {
+      for (const s of sources) { try { s.stop(); } catch { /* уже кончился */ } }
+      master.disconnect();
+      idle();
+    }, FADE_MS + 30);
     if (keep) { keep.pause(); keep.removeAttribute("src"); keep.load?.(); }
   }
   return {
     get paused() { return run.paused; },
-    pause() { run.paused = true; ctx.suspend?.().catch(() => {}); keep?.pause(); },
-    resume() { run.paused = false; ctx.resume?.().catch(() => {}); keep?.play().catch(() => {}); },
+    pause() {
+      run.paused = true;
+      fade(ctx, master, 0);
+      clearTimeout(pauseTimer);
+      pauseTimer = setTimeout(() => { if (run.paused && !run.stopped) ctx.suspend?.().catch(() => {}); }, FADE_MS + 30);
+      keep?.pause();
+    },
+    resume() {
+      run.paused = false;
+      clearTimeout(pauseTimer);
+      const up = () => { if (!run.paused && !run.stopped) fade(ctx, master, 1); };
+      const r = ctx.resume?.();
+      if (r?.then) r.then(up, up); else up();
+      keep?.play().catch(() => {});
+    },
     stop,
   };
 }
