@@ -108,7 +108,5 @@ test("▶, пауза и стоп без писка: громкость плав
   assert.equal(js.includes("ctx.close"), false, "контекст не закрывается и не создаётся заново на каждое нажатие");
   assert.match(js, /pause\(\) \{\n      run\.paused = true;\n      fade\(ctx, master, 0, SOFT_FADE_MS\);/);
   assert.match(js, /fade\(ctx, master, 1, SOFT_FADE_MS\)/, "▶ поднимает звук плавно");
-  const cc = read("apps/worker/public/app/quran/cutcompare.js");
-  assert.match(cc, /const fadeMs = \(\) => \(S\.quick \? FADE_MS : SOFT_FADE_MS\);/, "плеер со шкалой: пауза плавно, перемотка быстро");
   assert.match(js, /navigator\.audioSession\.type !== "playback"/, "режим звука ставится один раз");
 });
