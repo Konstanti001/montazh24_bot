@@ -475,7 +475,11 @@ quran.get("/recitation", async (c) => {
   const s = Number(m[1]), a = Number(m[2]);
   if (s < 1 || s > 114 || a < 1 || a > SURAH_AYAHS[s - 1]!) return c.json({ error: "bad_request" }, 400);
   const key = await recitationKey(c.env, reciter as QuranReciter, globalAyah(s, a));
-  if (!key) return c.json({ error: "source_failed", detail: "Не получилось загрузить чтение." }, 502);
+  // Своему чтецу аят берётся только из его нарезки: нет её — это не сбой источника (окно «Источник текста Корана
+  // не ответил» пугало при прослушке своей записи без басмалы, Mi 2026-12-17).
+  if (!key) return isOwnReciter(reciter)
+    ? c.json({ error: "not_cut", detail: "Этот аят у чтеца ещё не нарезан." }, 404)
+    : c.json({ error: "recitation_failed", detail: "Не получилось загрузить чтение." }, 502);
   await countAyahs(c.env, [`${s}:${a}`], "listened");
   // Своему чтецу: связал ли он этот аят со следующим без остановки (прослушка играет их встык, как ролик).
   const joined = isOwnReciter(reciter) && a < SURAH_AYAHS[s - 1]!

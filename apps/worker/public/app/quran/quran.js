@@ -41,6 +41,8 @@ const ERRORS = {
   not_enabled: "Раздел пока доступен только администратору.",
   no_quota: "Закончились бесплатные ролики.",
   source_failed: "Источник текста Корана сейчас не ответил. Попробуйте ещё раз через минуту.",
+  recitation_failed: "Не получилось загрузить чтение. Попробуйте ещё раз.",
+  not_cut: "Этот аят у чтеца ещё не нарезан.",
   unauthorized: "Откройте страницу из Telegram-бота.",
   bad_size: "Файл слишком большой (фото до 40 МБ, видео до 400 МБ).",
   too_many_media: "Можно добавить до 40 файлов.",
@@ -54,7 +56,11 @@ const ERRORS = {
 async function api(path, opts = {}) {
   const res = await fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...(opts.headers || {}) } });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error === "bad_ranges" && body.detail ? body.detail : ERRORS[body.error] || body.detail || "Что-то пошло не так");
+  if (!res.ok) {
+    const err = new Error(body.error === "bad_ranges" && body.detail ? body.detail : ERRORS[body.error] || body.detail || "Что-то пошло не так");
+    err.code = body.error;
+    throw err;
+  }
   return body;
 }
 /** «Подсветка слова» is offered only for reciters whose words have times at Quran.Foundation. */
@@ -386,7 +392,7 @@ function listenToggle() {
 function listenList() {
   const list = ayahKeys().map((k) => ({ k }));
   const r0 = S.rows[0];
-  if ($("basmala").checked && r0 && r0.surah !== 1 && r0.surah !== 9) list.unshift({ k: "1:1" });
+  if ($("basmala").checked && r0 && r0.surah !== 1 && r0.surah !== 9) list.unshift({ k: "1:1", basmala: true });
   if (istiadhaOn()) list.unshift({ k: "istiadha" });
   return list;
 }
@@ -401,7 +407,9 @@ function listen() {
   const load = (i) => {
     const x = list[i];
     if (x.k === "istiadha") return istiadhaUrl(reciter).then((u) => u ? { url: u } : Promise.reject(new Error("нет аузу")));
-    return api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(x.k)}`).then((r) => {
+    // Сбой сети или источника: ещё одна попытка через секунду; «не нарезан» у своего чтеца повторять незачем.
+    const get = () => api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(x.k)}`);
+    return get().catch((e) => e.code === "not_cut" ? Promise.reject(e) : new Promise((ok) => setTimeout(ok, 1000)).then(get)).then((r) => {
       const [s, a] = x.k.split(":").map(Number);
       // Связка только с соседним аятом той же суры, и только там, где ролик тоже связывает.
       const joined = Boolean(r.joined) && together && list[i + 1]?.k === `${s}:${a + 1}`;
@@ -415,8 +423,11 @@ function listen() {
     el: $("player"),
     onSkip: (e, i) => {
       if (S.listening !== run || list[i].k === "istiadha" || failed) return;
+      // Своя запись без басмалы (запись с середины суры): басмала просто не звучит, как и в ролике, окна нет.
+      if (list[i].basmala && e?.code === "not_cut") return;
       failed = true;
-      toast(/[а-яё]/i.test(e?.message ?? "") ? e.message : "Не получилось загрузить чтение.");
+      toast(e?.code === "not_cut" ? `Аят ${list[i].k} у этого чтеца ещё не нарезан: пропускаю его.`
+        : /[а-яё]/i.test(e?.message ?? "") ? e.message : "Не получилось загрузить чтение.");
     },
     onEnd: () => { if (S.listening === run) { S.listening = null; paintListen("idle"); } },
   });
