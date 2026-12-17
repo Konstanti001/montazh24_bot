@@ -72,6 +72,8 @@ export const QuranPrefsSchema = z.object({
   autoShot: opt(z.boolean()),
   shotSec: opt(z.number().min(1.5).max(10)),
   color: opt(z.enum(COLOR_LOOKS)),
+  /** «Тема» в кадре (Mi 2026-12-17): тема аятов в виде заголовка, меняется вместе с аятами. */
+  topicOn: opt(z.boolean()),
   subsOn: opt(z.boolean()),
   subPlace: opt(z.number().min(0).max(1)),
   look: opt(z.string().max(64)),

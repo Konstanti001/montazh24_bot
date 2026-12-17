@@ -815,6 +815,11 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .cc-play .cc-ic { width: 26px; height: 26px; stroke: none; fill: var(--accent-text); }
 .cc.still .cc-head::before, .cc.still .cc-b { transition: none; }
 
+/* «Тема» в шаге «Ролик» (Mi 2026-12-17): под словом — темы выбранных аятов одной строкой, длинные с многоточием. */
+#topicRow .qt { flex: 1; }
+#topicHint { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#topicHint:empty { display: none; }
+
 /* «Своя запись» пачкой (Mi 2026-12-17): сводки, «На проверку», группы по чтецам.
    Числа: строки 48 px и шрифт 17 как у списка чтецов (HIG Body 17), подписи 13 (HIG Footnote), касание ≥ 44 px (HIG),
    скругления групп 12 и плиток 12 (HIG grouped lists), шаг отступов 4/8 (сетка Apple/Material). Красный — системный

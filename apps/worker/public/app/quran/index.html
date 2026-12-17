@@ -6,7 +6,7 @@
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
   <link rel="modulepreload" href="./quran.js?v=20261217batch" />
-  <link rel="modulepreload" href="../subsettings.js?v=20261216r" />
+  <link rel="modulepreload" href="../subsettings.js?v=20261217topic" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
   <link rel="modulepreload" href="./drum.js" />
@@ -221,6 +221,9 @@
             <div class="reveal" data-for="titleOn"><div>
               <input id="titleText" type="text" maxlength="80" placeholder="Например: Аят аль-Курси" enterkeyhint="done" />
             </div></div>
+            <!-- «Тема» (Mi 2026-12-17): тема аятов в кадре, в виде заголовка; меняется, когда начинаются аяты другой темы,
+                 как номер аята. Под тумблером — какие темы будут. Только там, где открыты «Аяты по темам». -->
+            <label class="q hidden" id="topicRow"><span class="qt"><b>Тема</b><small id="topicHint"></small></span><input id="topicOn" type="checkbox" class="switch" /></label>
             <button type="button" id="logoLink" class="tx-row tx-nav"><span class="tx-l">Логотип</span><span class="tx-v" id="logoName">…</span><span class="tx-go" aria-hidden="true"></span></button>
           </div>
           <input id="name" type="text" maxlength="60" placeholder="Название проекта" />

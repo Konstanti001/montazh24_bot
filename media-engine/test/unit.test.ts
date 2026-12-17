@@ -132,7 +132,7 @@ test("translation: phrases follow the cuts and sit under the main line", () => {
 test("ass: every style lets libass pick the text direction, so Arabic words keep their order when one is highlighted", () => {
   const ass = buildAss([{ w: "هذا", start: 0, end: 0.4 }, { w: "سيغير", start: 0.45, end: 0.9 }], parseBrandbook({}), { to: "ar", lines: [{ start: 0, end: 1, text: "x" }] });
   const styles = ass.split("\n").filter((l) => l.startsWith("Style: "));
-  assert.equal(styles.length, 6);
+  assert.equal(styles.length, 7);
   for (const s of styles) assert.match(s, /,-1$/);
 });
 
@@ -441,6 +441,33 @@ test("ass: the title is a layer of its own: place, look, on/off; left alone it f
   // Switched off in the style: no title at all.
   const off = buildAss([], parseBrandbook({ overlay: { titleCard: { text: "в начале" } }, subtitles: { title: { on: false } } }), undefined, heading);
   assert.equal(off.split("\n").filter((l) => l.includes(",Title,,")).length, 0);
+});
+
+test("ass: «Тема» in the title's look: under the title, or in its place alone; it changes with the ayahs", () => {
+  const style = (ass: string) => ass.split("\n").find((l) => l.startsWith("Style: Topic,"))!;
+  const events = (ass: string) => ass.split("\n").filter((l) => l.includes(",Topic,,"));
+  const b = parseBrandbook({ subtitles: { font: "Montserrat ExtraBold", sizePx: 80, uppercase: false, title: { sizePx: 100 } } });
+  const topics = [{ text: "Лицемеры", start: 0, end: 6, kind: "topic" as const }, { text: "Сотворение Адама", start: 6, end: 12, kind: "topic" as const }];
+  // With the title: 0.6 of its size, top edge 0.2 of its height under the title's line.
+  const both = buildAss([], b, undefined, { labels: [{ text: "Аль-Бакара 8–30", start: 0, end: 12, big: true }, ...topics] });
+  const fsTitle = Number(both.split("\n").find((l) => l.startsWith("Style: Title,"))!.split(",")[2]);
+  const [, , fs, , , , , , , , , , , , , , , , align, , , mv] = style(both).split(",");
+  assert.equal(Number(fs), Math.round(fsTitle * 0.6), "0.6 размера заголовка");
+  assert.equal(align, "8", "сверху вниз от строки заголовка");
+  assert.equal(Number(mv), 1920 - 1574 + Math.round(60 * 0.2));
+  const ev = events(both);
+  assert.equal(ev.length, 2);
+  assert.match(ev[0]!, /^Dialogue: 11,0:00:00\.00,0:00:06\.00,Topic,.*\\fad\(150,90\).*Лицемеры/, "первая приходит с роликом, гаснет перед сменой");
+  assert.match(ev[1]!, /0:00:06\.00,0:00:12\.00,Topic,.*\\fad\(210,0\).*Сотворение Адама/, "новая проявляется, последняя держится до конца");
+  // Alone: the title's place and size.
+  const alone = buildAss([], b, undefined, { labels: topics });
+  const sTitle = both.split("\n").find((l) => l.startsWith("Style: Title,"))!.split(",");
+  const sTopic = style(alone).split(",");
+  assert.deepEqual([sTopic[2], sTopic[18], sTopic[21]], [sTitle[2], sTitle[18], sTitle[21]], "на месте заголовка его размером");
+  // The title layer off in the style: the theme still shows, in the title's place.
+  const off = buildAss([], parseBrandbook({ subtitles: { title: { on: false } } }), undefined, { labels: [{ text: "Заголовок", start: 0, end: 5, big: true }, ...topics] });
+  assert.equal(events(off).length, 2);
+  assert.equal(style(off).split(",")[18], "2");
 });
 
 test("logo: its corner, or the place set by hand in the style editor", () => {

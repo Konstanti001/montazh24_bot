@@ -38,6 +38,20 @@ export function themesOf(themes, ranges) {
   return { list, main };
 }
 
+/**
+ * «Тема» (Mi 2026-12-17): темы выбранных аятов в порядке ролика, без повторов подряд (как подпись будет меняться в кадре).
+ * `themes` — все 556 (unpackThemes). Бисмилла не в счёт: она берёт тему следующего аята (ayahTopics на сервере).
+ */
+export function rowTopics(themes, rows) {
+  const out = [];
+  for (const r of rows || []) {
+    for (const t of themes || []) {
+      if (t.surah !== r.surah || t.to < r.from || t.from > r.to) continue;
+      if (out.at(-1) !== t.name) out.push(t.name);
+    }
+  }
+  return out;
+}
 const fold = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[-‑–—'’`]/g, "").replace(/\s+/g, " ").trim();
 
 /** Поиск: по словам названия темы или по названию суры («бакара лицемеры», «юсуф», «2:255»). */

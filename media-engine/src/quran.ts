@@ -248,7 +248,7 @@ export type Timed = { words: Word[]; phrases: Phrase[]; spans: { start: number; 
  * `read`: the reciter ("ar"), the translation read by the narrator ("tr"), or both; with both, `trWhen` says when
  * the translation is read: after each ayah ("ayah"), after each sentence of it ("part") or all at the end ("end").
  */
-export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[], ayahWords?: AyahWords[], ayahJoin?: boolean[], istiadhaAudio?: string): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number; labels: { text: string; start: number; end: number }[]; spans: { start: number; end: number }[] }> {
+export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[], ayahWords?: AyahWords[], ayahJoin?: boolean[], istiadhaAudio?: string): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number; labels: { text: string; start: number; end: number }[]; topics: { text: string; start: number; end: number }[]; spans: { start: number; end: number }[] }> {
   const read = q.read ?? "ar";
   const when = read === "both" ? q.trWhen ?? "ayah" : "ayah";
   // Ayahs the reciter read on without a stop (Mi 2026-12-16: «где чтец связал аяты, и мы их связываем»): one block,
@@ -287,7 +287,17 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
     const text = g.length > 1 ? ayahRangeLabel(q.ayahs[g[0]!]!.key, q.ayahs[g[g.length - 1]!]!.key, q.labelFmt) : ayahLabel(keyAt(u), q.labelFmt);
     return { text, start: u ? s.start : 0, end: r.spans[u + 1]?.start ?? r.duration };
   }) : [];
-  return { ...r, labels };
+  // «Тема» (Mi 2026-12-17): the theme of the ayahs read now, changing when the ayahs of another theme begin, as the
+  // label; joined ayahs show the theme of the first. One stretch per theme, so the text does not blink between ayahs.
+  const topics: { text: string; start: number; end: number }[] = [];
+  if (q.topics?.length) r.spans.forEach((s, u) => {
+    const text = (q.topics![groups[u]![0]!] ?? "").trim();
+    const end = r.spans[u + 1]?.start ?? r.duration;
+    const last = topics.at(-1);
+    if (last && last.text === text) last.end = end;
+    else if (text) topics.push({ text, start: u ? s.start : 0, end });
+  });
+  return { ...r, labels, topics };
 }
 
 /** The isti'adha's file as trimmed WAV, or null (logged) when it can't be downloaded. */
