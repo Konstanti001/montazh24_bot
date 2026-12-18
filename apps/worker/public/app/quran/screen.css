@@ -1,0 +1,482 @@
+/* «Reels Коран» на одном экране (Mi 2026-12-18): стили нового экрана. Перенос одобренной примерки
+   (/mnt/project-files/ai-montazher/quran-one-screen/css/app.css): числа и раскладка оттуда. Всё стоит под #app, чтобы
+   правила не задевали прежний раздел с шагами (он остаётся на странице скрытым) и страницы бота поверх экрана, а общие
+   правила Mini App (styles.css: button, label, input) не меняли экран. Где у бота уже есть такие же имена классов, у
+   экрана свои: лента .dk и карточка .ph (прежняя лента .pins и .pin), телефон .pv (.pk-pv), шторки .os-* (.rc-* у
+   списка чтецов), .sg (.seg), .caps (.chips), .dock (.bar), строка-переход .lnk (.link), подсказка .q1-toast.
+   Размеры: касание от 44 px, шаг 4 px, мелкий текст от 13 px (11–12 px только на значках внутри маленького телефона),
+   движется только transform и opacity (design-foundations.md). */
+#app, .q1-toast, .drum .dx {
+  --paper: #F3EAD6; --gold: #E8C36A; --green: #2fb36a;
+  --ease: cubic-bezier(.2, .8, .2, 1); --sheet: cubic-bezier(.32, .72, 0, 1);
+  /* плашка и телефон: 0.5 с, как шторка Vaul; кривая мягче в начале, чтобы телефон не «прыгал» в первые 0.1 с (просьба Mi) */
+  --plate-t: .5s; --plate-ease: cubic-bezier(.33, 1, .68, 1);
+  --glass: rgba(40, 36, 30, .55);
+}
+
+/* ---------- страница ---------- */
+/* Экран стоит на месте: страница под ним не прокручивается и не тянется. */
+html.q1, body.q1 { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body.q1 { padding: 0; background: #08080A; }
+
+/* Прежний раздел с шагами (Mi 2026-12-18: «не удалять, а пока скрыть, какие-то элементы ещё пригодятся»: «Текст аятов»
+   целиком, рамки тем). Он остаётся в разметке и в коде как был и держит выбор для ролика; на виду его нет. Его куски
+   открываются страницами поверх экрана: «Кадры и фото» (шаг «Вид и фон»), «Перевод голосом» (блок шага «Аяты и чтец»),
+   «Ролик» (сводка, ход сборки и готовый файл). Страницы тафсира и служебное меню работают как раньше. */
+body.q1 main.qmain { max-width: none; margin: 0; padding: 0; filter: none; transform: none; opacity: 1; transition: none; }
+body.q1 main.qmain > .qtop, body.q1 main.qmain > .qfoot, body.q1 .acc > .step { display: none; }
+body.q1 .acc { display: block; margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+body.q1[data-pg="frames"] #pinSec, body.q1[data-pg="voice"] .acc > .step[data-step="ayahs"], body.q1[data-pg="build"] main.qmain > .qfoot {
+  display: block; position: fixed; inset: 0; z-index: 85; margin: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  background: var(--bg); padding: calc(var(--tg-top) + 45px) 0 calc(var(--tg-bottom) + 24px); animation: lsIn .28s cubic-bezier(.32, .72, 0, 1);
+}
+body.q1 main.qmain > .qfoot { padding-left: 16px; padding-right: 16px; }
+body.q1 .acc > .step > .rail, body.q1 .acc > .step > .acc-h { display: none; }
+body.q1 .acc .step.open .acc-b { background: none; box-shadow: none; }
+/* На странице «Кадры и фото» ленты видов нет: виды листаются на самом экране. */
+body.q1 #pinSec #pins { display: none; }
+/* «Перевод голосом»: из шага «Аяты и чтец» виден только блок перевода; тафсир открывается своей строкой. */
+body.q1[data-pg="voice"] .step[data-step="ayahs"] .acc-in > :not(#qExtras), body.q1 #qExtras > .tx-line, body.q1 #qExtras > #tafsirLink { display: none; }
+/* «Ролик»: кнопка сборки стоит на экране («Сделать»), здесь её нет. */
+body.q1 main.qmain > .qfoot > #go { display: none; }
+/* Шапка страницы: «Назад» слева, название по центру (как у тафсира: 44 pt, Apple HIG Navigation bars). */
+.q1-top { display: none; position: fixed; left: 0; right: 0; top: 0; z-index: 86; padding-top: var(--tg-top); background: var(--bg); }
+body.q1[data-pg] .q1-top { display: block; animation: lsIn .28s cubic-bezier(.32, .72, 0, 1); }
+@media (prefers-reduced-motion: reduce) { body.q1[data-pg] .q1-top, body.q1[data-pg] #pinSec, body.q1[data-pg] .acc > .step, body.q1[data-pg] main.qmain > .qfoot { animation: none; } }
+/* Служебное меню админа: то же меню «⋮», только посередине экрана. */
+body.q1 #adminSec.qmenu { position: fixed; left: 12px; right: 12px; top: calc(var(--tg-top) + 56px); width: auto; max-height: calc(100% - var(--tg-top) - var(--tg-bottom) - 80px); overflow-y: auto; z-index: 87; }
+
+/* ---------- сброс общих правил Mini App внутри экрана ---------- */
+/* styles.css делает каждую кнопку широкой плиткой (display: block; width: 100%; padding: 12px; margin-top: 10px…),
+   а подпись label — блоком с отступом. На экране кнопки и подписи голые, вид им дают правила ниже. */
+#app, .q1-toast, .drum .dx { font: 17px/1.3 -apple-system, system-ui, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#app button, :where(.drum .dx) button { display: inline-block; width: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; font-weight: inherit; color: inherit; text-align: center; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#app button:disabled { opacity: 1; }
+#app button:focus-visible, #app [tabindex]:focus-visible, .drum .dx button:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+#app svg, .drum .dx svg { display: block; }
+#app label { margin: 0; font-size: inherit; }
+#app .ic, .drum .dx .ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Экран: на телефоне во всё окно, на компьютере колонка шириной с iPhone. Всё, что «прибито» к экрану, держится её рамок. */
+/* overflow: clip (а не hidden): экран нельзя прокрутить даже программно. Иначе браузер, показывая спрятанную внизу плашку
+   (клавиша Tab, экранная клавиатура), сдвигал весь экран вверх, и он так и оставался. hidden стоит запасным для старых браузеров. */
+#app { position: relative; width: min(100vw, 430px); height: 100dvh; margin: 0 auto; overflow: hidden; overflow: clip; background: var(--bg); container-type: inline-size; }
+@media (min-width: 520px) and (min-height: 700px) {
+  #app { height: min(100dvh - 32px, 880px); margin-top: max(16px, calc((100dvh - 880px) / 2)); border-radius: 30px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 30px 80px rgba(0, 0, 0, .6); }
+}
+#app .q1m { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: var(--tg-top); padding-bottom: var(--tg-bottom); transform-origin: 50% 42%; transition: filter .55s var(--ease), transform .55s var(--ease), opacity .55s var(--ease); }
+/* Тёмный режим (барабан): экран уходит назад и гаснет, как в одобренном барабане. */
+body.picking #app .q1m { filter: blur(14px) brightness(.6); transform: scale(.92); opacity: .5; }
+
+/* Мягкий отсвет выбранного кадра за всем экраном. */
+#app .amb { position: absolute; inset: -12%; z-index: 0; pointer-events: none; }
+#app .amb canvas { position: absolute; inset: 0; width: 100%; height: 100%; filter: blur(34px) saturate(125%); opacity: 0; transition: opacity .7s ease; }
+#app .amb canvas.on { opacity: .55; }
+#app .amb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(18, 19, 22, .5), rgba(18, 19, 22, .7) 52%, rgba(18, 19, 22, .96) 82%); }
+
+/* ---------- верх: одна строка «сура, аяты, чтец» ---------- */
+/* Строка стоит по центру экрана. Слева невидимая распорка шириной с кнопку «⋯»: когда надпись длинная, распорка
+   сжимается первой и отдаёт строке ещё 38 px, прежде чем что-то начнёт обрезаться. */
+#app .top { position: relative; z-index: 2; flex: none; height: 48px; display: flex; align-items: center; justify-content: center; padding: 0 50px 0 12px; }
+#app .top::before { content: ""; flex: 0 1000 38px; }
+#app .hdr { flex: 0 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 44px; padding: 0 8px; border-radius: 12px; }
+#app .hdr:active { background: rgba(255, 255, 255, .05); }
+#app .hdr .hv { flex: none; min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 6px; font-size: max(13px, calc(clamp(14px, 4.1cqw, 16px) * var(--hk, 1))); font-weight: 700; letter-spacing: -.01em; color: var(--accent-light); white-space: nowrap; transition: opacity .3s ease .32s; }
+#app .hdr .hvt { flex: none; }
+/* Счётчик остальных фрагментов: маленькая золотая капсула, как значок на вкладке iOS. */
+#app .hdr .hvn { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 12px; font-weight: 700; line-height: 20px; letter-spacing: 0; text-align: center; color: var(--accent-light); background: rgba(197, 160, 89, .18); box-shadow: inset 0 0 0 .5px rgba(240, 215, 154, .38); }
+body.q1 .drum .frs i { font-style: normal; color: var(--accent); opacity: .6; padding: 0 6px; }
+body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
+#app .hdr .hd { flex: none; color: var(--accent); opacity: .6; }
+#app .hdr .hs { flex: none; font-size: max(13px, calc(clamp(13px, 3.85cqw, 15px) * var(--hk, 1))); color: rgba(244, 239, 230, .78); white-space: nowrap; }
+/* Строку подгоняет страница (hdrFit): длинная надпись сначала чуть уменьшается (--hk, не мельче 13 px), как заголовки iOS.
+   Не входит и так: длинное имя чтеца получает многоточие (.cut), а если ему осталось меньше 76 px, уходит целиком (.tight),
+   чтобы не оставалось «ал…» (чтец виден по нажатию). Многоточие у суры (.clip) только когда не входит даже она одна.
+   В обычном состоянии обрезки нет вовсе, поэтому доли пикселя не дают лишнего многоточия. */
+#app .hdr.tight .hd, #app .hdr.tight .hs { display: none; }
+#app .hdr.cut .hs { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#app .hdr.clip .hv { flex: 0 1 auto; }
+#app .hdr.clip .hvt { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#app .hdr.meas { flex: none; max-width: none; }
+#app .hdr .chev { flex: none; width: 12px; height: 12px; fill: none; stroke: var(--hint); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; margin-left: 1px; }
+#app .gbtn { position: absolute; right: 10px; top: 6px; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14); color: var(--paper); }
+#app .gbtn::after { content: ""; position: absolute; inset: -4px; }
+#app .gbtn:active { background: rgba(255, 255, 255, .16); }
+#app .gbtn svg { width: 20px; height: 20px; fill: currentColor; }
+
+/* ---------- карусель видов (механика одобренной ленты: родная прокрутка с притяжением к центру) ---------- */
+/* Под открытой плашкой уменьшается сцена с лентой, а не сама лента: прокручиваемый блок на iPhone не трогаем transform,
+   иначе после анимации его содержимое может рывком встать на место. */
+#app .stage { position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; transition: transform var(--plate-t) var(--plate-ease); will-change: transform; }
+#app .dk { display: flex; align-items: flex-start; gap: 12px; width: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 9px 0 12px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+#app .dk::-webkit-scrollbar { display: none; }
+#app .dk::before, #app .dk::after { content: ""; flex: 0 0 calc((100% - var(--pw)) / 2 - 12px); }
+#app .dk.drag { scroll-snap-type: none; cursor: grabbing; }
+#app .ph { flex: 0 0 var(--pw); width: var(--pw); display: flex; flex-direction: column; align-items: center; gap: 8px; scroll-snap-align: center; transform-origin: 50% 50%; will-change: transform; color: var(--text); cursor: pointer; }
+/* contain: strict — всё, что меняется внутри телефона (текст, полоска времени, кнопки), не заставляет браузер заново
+   раскладывать ленту. Иначе на iPhone лента во время свайпа «перепритягивается» к ближайшей карточке и дёргается. */
+#app .pv { position: relative; display: block; flex: none; width: var(--pw); height: calc(var(--pw) * 16 / 9); border-radius: calc(var(--pw) * .14); overflow: hidden; background: #000; isolation: isolate; contain: strict;
+  box-shadow: 0 0 0 3px #0b0b0d, 0 0 0 4px rgba(255, 255, 255, .2), 0 8px 22px rgba(0, 0, 0, .45); transition: box-shadow .25s ease; }
+#app .ph.on .pv { box-shadow: 0 0 0 3px #0b0b0d, 0 0 0 5px #E8C36A, 0 8px 24px rgba(232, 195, 106, .25); }
+/* «Динамик»: островок телефона. */
+#app .pv::after { content: ""; position: absolute; z-index: 7; top: 2.2%; left: 50%; width: 30%; height: 3.4%; border-radius: 999px; background: #000; transform: translateX(-50%); pointer-events: none; }
+#app .pk-pn { font-size: 15px; line-height: 1.25; font-weight: 600; text-align: center; color: var(--hint); white-space: nowrap; transition: color .2s; }
+#app .ph.on .pk-pn { color: var(--text); }
+#app .scr { position: absolute; inset: 0; display: block; }
+
+/* Кадр внутри телефона: телефон стоит на месте, кадр занимает его целиком (9:16) или полосу (4:5, 1:1, 16:9). */
+#app .fr { position: absolute; left: 0; right: 0; z-index: 1; overflow: hidden; container-type: inline-size; background: #000; }
+#app .fr.fr-in { animation: q1-frIn .28s ease both; }
+@keyframes q1-frIn { from { opacity: .0; } to { opacity: 1; } }
+#app .fr > * { position: absolute; }
+#app .fr .pk-pbg, #app .fr .pk-pdim { inset: 0; }
+#app .fr .pk-pbg { overflow: hidden; }
+#app .shot { position: absolute; inset: 0; opacity: 0; }
+#app .shot.on { opacity: 1; }
+#app .shot canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 50%; will-change: transform; }
+#app .fr .pk-pfx { inset: 0; pointer-events: none; }
+#app .fr .pk-pgrain { opacity: .12; background-size: 64px 64px; }
+#app .fr .pk-pbar { left: 0; right: 0; background: #000; }
+#app .fr .pk-pabs { left: 4%; right: 4%; text-align: center; white-space: nowrap; line-height: 1.2; }
+#app .fr .pk-pblock { display: flex; flex-direction: column; align-items: center; gap: 2.2cqw; text-align: center; transform: translateY(var(--dy, 0px)); }
+#app .fr .pk-par { padding: 0 .7cqw; font-family: "KFGQPC Uthmanic Script HAFS", serif; direction: rtl; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+#app .fr .pk-par .w.hl { color: var(--hl, #E8C36A); }
+#app .fr .pk-pnum { font-family: "KFGQPC Uthmanic Script HAFS", serif; font-weight: 400; font-size: .9em; }
+#app .fr .pk-ptr { padding: 0 .7cqw; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+#app .fr .pk-pl { line-height: 1.2; white-space: nowrap; }
+#app .fr .pk-dia { font: inherit; font-family: "DejaVu Sans", "Segoe UI Symbol", system-ui, sans-serif; font-size: .7em; font-weight: 400; }
+#app .fr .pk-pline { position: relative; display: block; flex: none; height: max(1px, .3cqw); margin: 0 auto; background: linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); }
+#app .fr .pk-pline b { position: absolute; left: 50%; top: 50%; width: 2.4cqw; height: 2.4cqw; background: var(--c); transform: translate(-50%, -50%) rotate(45deg); }
+#app .fr .pk-prec { line-height: 1.2; }
+#app .fr .pk-ptopic { white-space: normal; text-wrap: balance; }
+#app .fr .pk-logo { display: block; margin: 0 auto; opacity: .9; }
+#app .fr .pk-logo svg { width: 100%; height: 100%; }
+/* Знаки номера: «узор» и «кольцо» рисуют свои шрифты и рамка из бота. */
+#app .fr .anum-r { font-family: "Firdaws Ayah Rosette", serif; font-weight: 700; font-size: 1em; margin: 0 .1em; unicode-bidi: isolate; }
+#app .fr .anum { color: inherit; }
+/* Подписи кадра (сура и аят, заголовок, тема, чтец, логотип) переносятся пальцем: на выбранном телефоне они ловят
+   вертикальный жест, а зона касания на 9 px выше и ниже строки (строки в маленьком телефоне тонкие). */
+#app .ph.on .fr [data-u]:not([data-fixed]) { cursor: grab; touch-action: pan-x; }
+#app .ph.on .fr .txt > [data-u]:not([data-fixed])::before { content: ""; position: absolute; left: 0; right: 0; top: -9px; bottom: -9px; }
+#app .fr .pk-pl[data-u], #app .fr .hd2[data-u] { position: relative; }
+#app .ph.on .fr .pk-pl[data-u]::before, #app .ph.on .fr .hd2[data-u]::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; bottom: -7px; }
+#app .fr .hd2[data-u] { position: absolute; left: 0; right: 0; top: 100%; }
+#app .fr .hang { position: absolute; }
+/* Поднятая пальцем подпись: лёгкая тень, как у перетаскиваемого значка iOS. */
+#app .fr .lift { filter: drop-shadow(0 3px 7px rgba(0, 0, 0, .7)); cursor: grabbing; }
+/* Направляющая при перетаскивании текста. */
+#app .fr .guide { left: 6%; right: 6%; height: 1px; z-index: 5; background: var(--gold); box-shadow: 0 0 6px rgba(232, 195, 106, .7); opacity: 0; transition: opacity .15s; pointer-events: none; }
+#app .fr .guide.on { opacity: .9; }
+#app .ph.on .pk-pblock { cursor: grab; touch-action: pan-x; }
+#app .ph.on .fr.moving .pk-pblock { cursor: grabbing; }
+#app .fr .tapme { cursor: pointer; }
+/* Поля над и под кадром (4:5, 1:1, 16:9): шторки, которые съезжаются. */
+#app .fld { position: absolute; left: 0; right: 0; height: 50%; z-index: 3; background: #050506; transition: transform .34s var(--ease); pointer-events: none; }
+#app .fld.t { top: 0; transform-origin: 50% 0; transform: scaleY(var(--ft, 0)); }
+#app .fld.b { bottom: 0; transform-origin: 50% 100%; transform: scaleY(var(--fb, 0)); }
+/* Трафарет соцсети поверх кадра и полей. */
+#app .sten { position: absolute; inset: 0; z-index: 4; pointer-events: none; opacity: 0; transition: opacity .25s ease; container-type: inline-size; }
+#app .sten.on { opacity: 1; }
+#app .sten * { position: absolute; }
+#app .sten .sb { background: rgba(255, 255, 255, .86); border-radius: 99px; }
+#app .sten .sd { background: rgba(255, 255, 255, .3); border-radius: 99px; }
+#app .sten .so { border-radius: 50%; box-shadow: inset 0 0 0 max(1px, .7cqw) rgba(255, 255, 255, .9); }
+#app .sten .sf { background: rgba(255, 255, 255, .92); border-radius: 50%; }
+#app .sten .sk { background: rgba(255, 255, 255, .12); border-radius: 3cqw; }
+#app .sten svg { fill: none; stroke: rgba(255, 255, 255, .92); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+/* Обложка аудио (формат MP3). */
+#app .mp3 { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4cqw; padding: 0 9% 12%; background: linear-gradient(#1b1c22, #0c0c0f); container-type: inline-size; animation: q1-frIn .28s ease both; }
+#app .mp3 .cov { position: relative; width: 82%; aspect-ratio: 1; border-radius: 6cqw; overflow: hidden; box-shadow: 0 6cqw 14cqw rgba(0, 0, 0, .55), 0 0 0 .5px rgba(255, 255, 255, .16); }
+#app .mp3 .cov canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#app .mp3 .cov div { position: absolute; left: 8%; right: 8%; bottom: 9%; text-align: center; font: 700 9cqw/1.15 "Amiri", serif; color: #FFF4DE; text-shadow: 0 1px 6px rgba(0, 0, 0, .6); }
+#app .mp3 b { font-size: 7.2cqw; font-weight: 600; text-align: center; }
+#app .mp3 small { font-size: 5.6cqw; color: var(--hint); margin-top: -2.6cqw; text-align: center; }
+#app .mp3 .wave { display: flex; align-items: center; gap: 1.2cqw; height: 12cqw; }
+#app .mp3 .wave i { width: 1.4cqw; border-radius: 1cqw; background: var(--accent); opacity: .8; }
+
+/* Кнопки на выбранном телефоне: «i», формат, трафарет, полоска времени. */
+#app .cr { position: absolute; inset: 0; z-index: 8; pointer-events: none; opacity: var(--co, 1); }
+#app .cr > * { pointer-events: auto; position: absolute; }
+#app .cr-i { top: 0; left: 0; padding: 9px 18px 18px 11px; font: italic 600 13px/1 Georgia, "Times New Roman", serif; color: rgba(255, 255, 255, .85); text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+#app .cr-g { display: grid; place-items: center; background: rgba(20, 18, 14, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: var(--paper); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16); }
+#app .cr-g::before { content: ""; position: absolute; inset: -7px -7px -5px -9px; }
+#app .cr-f { top: 7px; right: 7px; height: 24px; padding: 0 7px 0 8px; border-radius: 12px; display: flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+#app .cr-f svg { width: 8px; height: 8px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
+#app .cr-eye { top: 38px; right: 7px; width: 26px; height: 26px; border-radius: 50%; }
+#app .cr-eye svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#app .cr-eye.on { background: var(--paper); color: #1b1812; }
+#app .cr-tl { left: 0; right: 0; bottom: 0; height: 34px; display: flex; align-items: flex-end; padding: 0 13px 0 5px; background: linear-gradient(transparent, rgba(0, 0, 0, .5)); }
+/* Полоска стоит у самого низа телефона, как в Reels: над ней остаётся место подписям кадра (имя чтеца стоит на 0.95 высоты). */
+#app .cr-play { flex: none; width: 26px; height: 22px; display: grid; place-items: center; color: #fff; }
+#app .cr-play::before { content: ""; position: absolute; left: 0; bottom: 0; width: 34px; height: 34px; }
+#app .cr-play svg { width: 11px; height: 11px; fill: currentColor; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .6)); }
+#app .cr-play .pa { display: none; } #app.playing .cr-play .pl { display: none; } #app.playing .cr-play .pa { display: block; }
+#app .cr-track { position: relative; flex: 1; height: 22px; touch-action: none; cursor: pointer; }
+#app .cr-track::before { content: ""; position: absolute; left: -4px; right: -4px; bottom: 0; height: 30px; }
+#app .cr-rail { position: absolute; left: 0; right: 0; top: 9.5px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .32); overflow: hidden; }
+#app .cr-fill { position: absolute; inset: 0; background: #fff; transform-origin: 0 50%; transform: scaleX(0); }
+#app .cr-tick { position: absolute; top: 8.5px; width: 1px; height: 5px; background: rgba(0, 0, 0, .55); }
+#app .cr-tick.fr-gap { width: 3px; margin-left: -1px; background: rgba(0, 0, 0, .85); }
+/* Кружок: место задаёт сдвиг самого элемента, а увеличение при перетаскивании — только его рисунок (::after).
+   Если увеличивать сам элемент, растягивается и сдвиг, и кружок убегает вперёд полосы. */
+#app .cr-knob { position: absolute; top: 5.5px; left: 0; width: 11px; height: 11px; margin-left: -5.5px; will-change: transform; }
+#app .cr-knob::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .5); transition: transform .15s; }
+#app .cr-track.drag .cr-knob::after { transform: scale(1.45); }
+#app .cr-time { flex: none; min-width: 24px; margin-left: 7px; height: 22px; font-size: 11px; font-weight: 600; line-height: 22px; text-align: right; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, .7); }
+/* Вспышка ▶ / ❚❚ по нажатию на кадр, как в Reels. */
+#app .cr-flash { left: 50%; top: 46%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, .45); opacity: 0; pointer-events: none; }
+#app .cr-flash svg { width: 22px; height: 22px; fill: #fff; }
+#app .cr-flash.go { animation: q1-flash .6s ease both; }
+@keyframes q1-flash { 0% { opacity: 0; transform: scale(.7); } 25% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.25); } }
+#app.mp3on .ph:not(.on) { opacity: .25 !important; pointer-events: none; }
+
+/* ---------- под телефоном: что на кадре ---------- */
+#app .caps { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 30px), transparent); mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 30px), transparent); transition: transform var(--plate-t) var(--plate-ease), opacity .12s; }
+#app .caps::-webkit-scrollbar { display: none; }
+#app .caps::after { content: ""; flex: 0 0 8px; }
+#app .cp { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 9px; border-radius: 16px; font-size: 14px; white-space: nowrap; color: var(--hint); background: rgba(255, 255, 255, .055); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .13); transition: background .15s, color .15s; }
+#app .cp::before { content: ""; position: absolute; inset: -6px -4px; }
+#app .cp i { flex: none; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .26); transition: background .15s, box-shadow .15s; }
+#app .cp.on { color: var(--text); background: rgba(255, 255, 255, .1); }
+#app .cp.on i { background: var(--green); box-shadow: none; }
+#app .cp.on i::after { content: ""; width: 4px; height: 7.5px; border: solid #fff; border-width: 0 1.8px 1.8px 0; transform: translateY(-1px) rotate(45deg); }
+#app .cp:active { transform: scale(.96); }
+#app .dimmed { opacity: .32; pointer-events: none; }
+
+/* ---------- слова настроек и стеклянная плашка ---------- */
+#app .words { position: relative; z-index: 6; flex: none; display: flex; justify-content: space-between; height: 44px; padding: 0 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; transition: transform var(--plate-t) var(--plate-ease), opacity .2s; }
+#app .words::-webkit-scrollbar { display: none; }
+#app .words button { flex: 0 0 auto; min-height: 44px; padding: 4px 6px; font-size: clamp(12.5px, 3.45cqw, 15px); font-weight: 500; white-space: nowrap; color: rgba(255, 255, 255, .7); text-shadow: 0 1px 2px rgba(0, 0, 0, .35); transition: color .15s; }
+#app .words button span { position: relative; }
+#app .words button.on { color: var(--paper); }
+#app .words button.on span::after { content: ""; position: absolute; left: 50%; bottom: -7px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; transform: translateX(-50%); }
+#app .plate { position: absolute; left: 12px; right: 12px; bottom: calc(10px + var(--tg-bottom)); z-index: 5; display: flex; flex-direction: column; max-height: 41%; border-radius: 16px; background: var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(150%); backdrop-filter: blur(20px) saturate(150%); box-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 18px 40px rgba(0, 0, 0, .35);
+  transform: translateY(calc(100% + 40px)); visibility: hidden; transition: transform var(--plate-t) var(--plate-ease), visibility 0s linear var(--plate-t); will-change: transform; }
+/* Закрытая плашка невидима и для клавиатуры: фокус в неё не попадает. */
+#app .plate.in { transform: none; visibility: visible; transition: transform var(--plate-t) var(--plate-ease), visibility 0s; }
+#app .pl-grab { flex: none; height: 16px; touch-action: none; cursor: grab; }
+#app .pl-grab::after { content: ""; display: block; width: 36px; height: 5px; margin: 6px auto 0; border-radius: 3px; background: rgba(255, 255, 255, .22); }
+#app .pl-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 16px 8px; scrollbar-width: none; }
+#app .pl-body::-webkit-scrollbar { display: none; }
+#app .pr { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; font-size: 15px; }
+#app .pr + .pr::before, #app .pr + .pcol::before, #app .pcol + .pr::before, #app .pcol + .pcol::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: .5px; background: rgba(255, 255, 255, .1); }
+#app .pr > span:first-child { flex: none; }
+#app .pcol { position: relative; padding: 9px 0 10px; }
+#app .pcol > span { display: block; font-size: 13px; color: rgba(255, 255, 255, .6); margin-bottom: 7px; }
+#app .pr.lnk { color: var(--paper); }
+#app .pr.lnk svg, #app .li svg.chev { width: 14px; height: 14px; fill: none; stroke: var(--hint); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#app .pr small { color: var(--hint); font-size: 13px; }
+#app .hrow { display: flex; gap: 8px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+#app .hrow::-webkit-scrollbar { display: none; }
+#app .hrow::after { content: ""; flex: 0 0 8px; }
+/* Сегменты iOS. */
+#app .sg { display: flex; flex: 1; max-width: 250px; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, .26); }
+#app .sg button { flex: 1; min-height: 32px; padding: 0 6px; border-radius: 7px; font-size: 13px; font-weight: 500; white-space: nowrap; color: rgba(255, 255, 255, .85); transition: background .15s; }
+#app .sg button.on { background: rgba(255, 255, 255, .2); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); font-weight: 600; color: #fff; }
+#app .sg.wide { max-width: none; }
+/* Тумблер iOS 51×31, включённый — золотой. */
+#app .sw { position: relative; flex: none; width: 51px; height: 31px; border-radius: 16px; background: rgba(120, 120, 128, .34); transition: background .2s; }
+#app .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, .3); transition: transform .2s var(--ease); }
+#app .sw.on { background: linear-gradient(135deg, #E2C27A, #C5A059); }
+#app .sw.on::after { transform: translateX(20px); }
+#app .sw::before { content: ""; position: absolute; inset: -7px -4px; }
+/* Плитки выбора: шрифты, знак номера, кадры. */
+#app .ft { flex: none; width: 82px; height: 60px; padding: 0 4px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .1); }
+#app .ft b { font-size: 21px; line-height: 1.2; font-weight: inherit; color: #fff; white-space: nowrap; }
+#app .ft.ar b { font-size: 22px; line-height: 1.25; height: 30px; overflow: hidden; }
+#app .ft small { font-size: 11px; line-height: 1.15; color: rgba(255, 255, 255, .6); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#app .ft.on { background: rgba(232, 195, 106, .14); box-shadow: inset 0 0 0 1.5px var(--gold); }
+#app .ft.on small { color: var(--accent-light); }
+#app .ft.mk { width: 64px; height: 48px; }
+#app .ft.mk b { font-size: 26px; line-height: 1; height: auto; font-family: "KFGQPC Uthmanic Script HAFS", serif; }
+#app .th { position: relative; flex: none; width: 54px; height: 96px; border-radius: 10px; overflow: hidden; background: #000; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16); }
+#app .th canvas { width: 100%; height: 100%; display: block; }
+#app .th em { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 3px 4px; font: 500 10px/1.1 -apple-system, system-ui, sans-serif; font-style: normal; color: #fff; text-align: center; background: linear-gradient(transparent, rgba(0, 0, 0, .7)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#app .th u { position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; font: 700 11px/1 -apple-system, system-ui, sans-serif; text-decoration: none; color: var(--accent-text); background: var(--gold); opacity: 0; transform: scale(.5); transition: opacity .15s, transform .2s var(--ease); }
+#app .th.on { box-shadow: inset 0 0 0 2px var(--gold); }
+#app .th.on u { opacity: 1; transform: none; }
+#app .th.add { display: grid; place-items: center; gap: 0; align-content: center; background: rgba(255, 255, 255, .07); color: var(--paper); font-size: 11px; line-height: 1.2; text-align: center; padding: 0 4px; }
+#app .th.add b { display: block; font-size: 22px; font-weight: 300; line-height: 1; margin-bottom: 5px; }
+/* Капсулы выбора (цвет, камера, переход): как в окошке «Вид кадра». */
+#app .opts { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 10px; }
+#app .opt { min-height: 36px; padding: 6px 14px; border-radius: 18px; font-size: 15px; color: var(--text); background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .1); transition: background .15s, color .15s; }
+#app .opt.on { background: var(--accent); color: var(--accent-text); font-weight: 600; box-shadow: none; }
+/* Ползунок под палец из окошка «Вид кадра»: дорожка 44 px, полоска 6 px, кружок 28 px. */
+#app .ls-sl { margin: 0 0 4px; }
+#app .ls-sl-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 15px; color: var(--text); padding-top: 6px; }
+#app .ls-sl-h b { font-weight: 500; color: var(--hint); font-variant-numeric: tabular-nums; }
+#app .ls-sl-t { position: relative; height: 44px; touch-action: none; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
+#app .ls-sl-r { position: absolute; left: 14px; right: 14px; top: 19px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .2); overflow: hidden; }
+#app .ls-sl-f { position: absolute; inset: 0; background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); }
+#app .ls-sl-m { position: absolute; top: 12px; width: 2px; height: 5px; margin-left: -1px; border-radius: 1px; background: rgba(255, 255, 255, .45); }
+#app .ls-sl-k { position: absolute; left: 0; top: 8px; width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .35), 0 0 0 .5px rgba(0, 0, 0, .12); will-change: transform; }
+#app .ls-sl-k::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 8px rgba(255, 255, 255, .16); opacity: 0; transition: opacity .15s; }
+#app .ls-sl.drag .ls-sl-k::after { opacity: 1; }
+#app .ls-sl-t:focus-visible .ls-sl-k { box-shadow: 0 0 0 2px var(--accent), 0 1px 4px rgba(0, 0, 0, .35); }
+
+/* ---------- низ: сводка и «Сделать» ---------- */
+#app .dock { position: relative; z-index: 1; flex: none; padding: 0 16px 10px; transition: opacity .2s ease; }
+#app .sum { display: block; width: 100%; min-height: 30px; padding-bottom: 2px; font-size: 13px; color: var(--hint); text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#app .sum b { font-weight: 500; color: #E9A15B; }
+#app .go { display: flex; gap: 10px; }
+#app .gl { flex: none; min-width: 86px; height: 50px; padding: 0 18px; border-radius: 14px; font-size: 17px; color: var(--paper); background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14); }
+#app .gl:active { background: rgba(255, 255, 255, .14); }
+#app .make { position: relative; flex: 1; height: 50px; border-radius: 14px; overflow: hidden; font-size: 17px; font-weight: 600; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); box-shadow: 0 10px 26px rgba(197, 160, 89, .22); transition: transform .1s; }
+#app .make:active { transform: scale(.98); }
+#app .make i { position: absolute; inset: 0; background: rgba(255, 255, 255, .38); transform-origin: 0 50%; transform: scaleX(0); }
+#app .make.going i { transition: transform 2.2s cubic-bezier(.3, .1, .3, 1); transform: scaleX(1); }
+#app .make span { position: relative; }
+#app.plateopen .dock { opacity: 0; pointer-events: none; }
+
+/* ---------- тёмный режим: настройки Корана и чтеца под колёсами ---------- */
+body.q1 .drum { z-index: 80; --WH: clamp(164px, calc(100dvh - 520px), 252px); }
+body.q1 .drum .box { max-height: calc(100% - 24px); }
+.drum .dx { display: grid; grid-template-columns: minmax(0, 1fr); opacity: 0; transform: translateY(10px); transition: opacity .25s ease, transform .5s var(--ease); border-radius: 14px; background: rgba(255, 255, 255, .055); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .1); }
+body.picking .drum .dx { opacity: 1; transform: none; transition-delay: .36s; }
+.drum .dx-row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 12px; font-size: 15px; }
+.drum .dx-row + .dx-row::before { content: ""; position: absolute; left: 12px; right: 0; top: 0; height: .5px; background: rgba(255, 255, 255, .1); }
+.drum .dx-l { flex: none; width: 76px; font-size: 13px; color: var(--hint); }
+.drum .dx-row .grow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
+.drum .dx-rec { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 46px; text-align: left; font-size: 16px; }
+.drum .dx-rec span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drum .dx-play { flex: none; width: 40px; height: 44px; margin-left: -8px; display: grid; place-items: center; color: var(--accent-light); border-radius: 50%; }
+.drum .dx-play svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.drum .dx-two { position: relative; display: grid; grid-template-columns: 1fr 1fr; }
+.drum .dx-two::before { content: ""; position: absolute; left: 12px; right: 0; top: 0; height: .5px; background: rgba(255, 255, 255, .1); }
+.drum .dx-two button { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 46px; padding: 0 12px; font-size: 15px; text-align: left; white-space: nowrap; }
+.drum .dx-two button + button::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: .5px; background: rgba(255, 255, 255, .12); }
+.drum .dx-two small { color: var(--hint); font-size: 13px; }
+.drum .dx .chev { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--hint); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.drum .dx-th { flex: none; width: 44px; height: 44px; margin-right: -10px; display: grid; place-items: center; color: var(--accent-light); }
+/* Маленькая зелёная галочка для второстепенных опций. */
+.drum .ck { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; font-size: 14px; color: var(--text); }
+.drum .ck i { flex: none; width: 17px; height: 17px; border-radius: 5px; border: 1.5px solid rgba(255, 255, 255, .28); background: rgba(0, 0, 0, .25); display: grid; place-items: center; transition: background .15s, border-color .15s; }
+.drum .ck.on i { background: var(--green); border-color: var(--green); }
+.drum .ck.on i::after { content: ""; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
+.drum .ck.off { opacity: .4; }
+
+/* ---------- шторки снизу (чтецы, шрифты вида, «Ещё», данные ролика) ---------- */
+#app .os-sheet { position: fixed; inset: 0; z-index: 95; }
+#app .os-veil { position: absolute; inset: 0; background: rgba(0, 0, 0, .4); opacity: 0; transition: opacity .2s ease-in; }
+#app .os-box { position: absolute; left: 0; right: 0; bottom: 0; max-height: 86%; display: flex; flex-direction: column; background: var(--card); border-radius: 16px 16px 0 0; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); transform: translateY(100%); transition: transform .2s ease-in; padding-bottom: var(--tg-bottom); }
+#app .os-sheet.in .os-veil { opacity: 1; transition: opacity .3s var(--sheet); }
+#app .os-sheet.in .os-box { transform: none; transition: transform .3s var(--sheet); }
+#app .os-grab { flex: none; width: 36px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .18); margin: 8px auto 4px; touch-action: none; }
+#app .os-head { position: relative; flex: none; text-align: center; font-weight: 600; font-size: 17px; line-height: 1.3; padding: 6px 76px 10px; touch-action: none; }
+#app .os-head small { display: block; font-weight: 400; font-size: 13px; color: var(--hint); }
+#app .os-done { position: absolute; right: 8px; top: 0; min-height: 44px; padding: 0 12px; color: var(--accent-light); font-weight: 600; font-size: 17px; }
+#app .os-scroll { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 16px 16px; }
+#app .os-sec { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); padding: 14px 4px 6px; }
+#app .os-note { font-size: 13px; line-height: 1.35; color: var(--hint); padding: 6px 4px 0; }
+#app .os-grp { background: var(--bg); border-radius: 12px; overflow: hidden; }
+#app .li { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 14px; font-size: 17px; text-align: left; color: var(--text); }
+#app .li + .li::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
+#app button.li:active { background: rgba(255, 255, 255, .05); }
+#app .li .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#app .li .val { flex: none; color: var(--hint); font-size: 16px; }
+#app .li.on .nm { color: var(--accent-light); }
+#app .li .tick { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+#app .li input { flex: 1; min-width: 0; height: 44px; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 17px; text-align: right; -webkit-user-select: text; user-select: text; }
+#app .pf-grp { padding: 14px 16px 16px; }
+#app .pf-smp { font-size: 24px; line-height: 1.35; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 10px; }
+#app .pf-smp.pf-ar { font-size: 30px; line-height: 1.6; text-align: right; }
+#app .pf-smp[dir="rtl"] { text-align: right; }
+#app .pf-name { font-weight: 600; font-size: 17px; line-height: 1.3; }
+#app .pf-about { margin-top: 3px; font-size: 15px; line-height: 1.4; color: var(--hint); }
+#app .kv { display: flex; justify-content: space-between; gap: 12px; min-height: 44px; align-items: center; padding: 0 14px; font-size: 16px; position: relative; }
+#app .kv + .kv::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
+#app .kv span:first-child { color: var(--hint); flex: none; }
+#app .kv span:last-child { text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Страница-заглушка: то, что открывается как сейчас в боте (тафсир, перевод голосом, редактор стиля). */
+/* Меню iOS (формат, «⋯») и подсказка над надписью кадра. */
+#app .catch { position: fixed; inset: 0; z-index: 89; }
+#app .menu { position: fixed; z-index: 90; min-width: 232px; max-width: calc(100% - 24px); border-radius: 14px; overflow: hidden; background: rgba(46, 42, 36, .8); -webkit-backdrop-filter: blur(30px) saturate(160%); backdrop-filter: blur(30px) saturate(160%);
+  box-shadow: 0 0 0 .5px rgba(255, 255, 255, .16), 0 18px 50px rgba(0, 0, 0, .5); transform-origin: var(--ox, 100%) 0; animation: q1-menuIn .24s var(--ease) both; }
+#app .menu.out { animation: q1-menuOut .14s ease-in both; }
+@keyframes q1-menuIn { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+@keyframes q1-menuOut { to { opacity: 0; transform: scale(.7); } }
+#app .menu button { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 44px; padding: 0 14px 0 16px; font-size: 16px; text-align: left; }
+#app .menu button + button::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: .5px; background: rgba(255, 255, 255, .12); }
+#app .menu button:active { background: rgba(255, 255, 255, .1); }
+#app .menu button small { color: var(--hint); font-size: 13px; }
+#app .menu button .l { display: flex; flex-direction: column; min-width: 0; }
+#app .menu .sep { height: 8px; background: rgba(0, 0, 0, .28); }
+#app .menu .cap { padding: 8px 16px 6px; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); }
+#app .menu .red { color: #FF6B5E; }
+#app .menu .tick { width: 18px; height: 18px; fill: none; stroke: var(--accent-light); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+#app .menu .gly { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--paper); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+#app .callout { position: fixed; z-index: 91; display: flex; border-radius: 10px; background: rgba(36, 33, 28, .94); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 0 0 .5px rgba(255, 255, 255, .16), 0 8px 24px rgba(0, 0, 0, .45); animation: q1-menuIn .18s var(--ease) both; transform-origin: 50% 100%; }
+#app .callout::after { content: ""; position: absolute; left: var(--ax, 50%); bottom: -5px; width: 10px; height: 10px; margin-left: -5px; background: rgba(36, 33, 28, .94); transform: rotate(45deg); border-radius: 2px; }
+#app .callout button { position: relative; z-index: 1; min-height: 40px; padding: 0 13px; font-size: 14px; font-weight: 500; color: #fff; white-space: nowrap; }
+#app .callout button + button { box-shadow: -.5px 0 0 rgba(255, 255, 255, .2); }
+
+/* Короткая подсказка и окно-вопрос. */
+.q1-toast { position: fixed; left: 0; right: 0; top: calc(5px + var(--tg-top)); z-index: 99; width: fit-content; max-width: calc(100% - 32px); min-height: 38px; margin: 0 auto; padding: 10px 18px; border-radius: 20px; font-size: 14px; line-height: 1.3; text-align: center; text-wrap: balance; color: #fff; background: rgba(46, 42, 36, .94); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 0 0 .5px rgba(255, 255, 255, .16), 0 10px 30px rgba(0, 0, 0, .45);
+  opacity: 0; transform: translateY(-16px) scale(.96); transition: opacity .2s ease, transform .3s var(--ease); pointer-events: none; }
+.q1-toast.in { opacity: 1; transform: none; }
+#app .ask { position: fixed; inset: 0; z-index: 98; display: grid; place-items: center; background: rgba(0, 0, 0, .4); animation: q1-fade .2s ease both; }
+#app .ask > div { width: 280px; border-radius: 14px; background: rgba(44, 40, 32, .96); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); text-align: center; overflow: hidden; animation: q1-askIn .22s var(--ease) both; }
+#app .ask b { display: block; padding: 20px 16px 4px; font-size: 17px; font-weight: 600; }
+#app .ask p { margin: 0; padding: 0 16px 18px; font-size: 13px; line-height: 1.4; color: rgba(255, 255, 255, .78); }
+#app .ask button { width: 100%; min-height: 44px; border-top: .5px solid rgba(255, 255, 255, .14); color: var(--accent-light); font-size: 17px; font-weight: 600; }
+@keyframes q1-fade { from { opacity: 0; } }
+@keyframes q1-askIn { from { opacity: 0; transform: scale(1.12); } }
+
+/* «Уменьшение движения» в настройках телефона: всё встаёт на место сразу, без переходов. */
+@media (prefers-reduced-motion: reduce) {
+  #app *, #app *::before, #app *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* ---------- добавки ---------- */
+#app .dk { position: relative; }
+#app .fr .txt { inset: 0; }
+#app .fr .txt > * { position: absolute; }
+#app .fxv { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+#app .fr .vig { background-size: 100% 100%; }
+#app .cr-ticks { position: absolute; inset: 0; pointer-events: none; }
+/* Всё, что всплывает, живёт в рамках экрана примерки (на компьютере — внутри колонки-телефона). */
+#app .os-sheet, #app .menu, #app .callout, #app .ask, #app .catch { position: absolute; }
+#app.mp3on .cr-i, #app.mp3on .cr-eye { display: none; }
+#app.mp3on .dk { overflow-x: hidden; }
+#app .mp3 .cov div { font: 400 8.4cqw/1.15 "Prata", serif; }
+.drum .dx-play.playing { color: #fff; }
+
+/* Низкий экран (iPhone SE в Telegram и меньше): тёмный режим ужимается, чтобы «Готово» оставалось на виду. */
+@media (max-height: 620px) {
+  body.q1 .drum { --WH: 132px; }
+  body.q1 .drum .box { gap: 8px; }
+  body.q1 .drum .ln { font-size: 24px; }
+  .drum .dx-row, .drum .dx-rec, .drum .dx-two button { min-height: 40px; }
+  .drum .ck { min-height: 40px; }
+}
+@media (max-height: 545px) {
+  body.q1 .drum .la { display: none; }
+  .drum .dx-row.scr2 { display: none; }
+}
+
+/* ---------- то, чего в примерке не было: настоящие кадры и свой стиль ---------- */
+/* Миниатюра кадра — фото или первый кадр видео (в примерке был рисунок на холсте). */
+#app .th img, #app .th video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+/* Файл ещё загружается: миниатюра бледная, поверх сколько процентов уже ушло. */
+#app .th.wait { opacity: .55; }
+#app .th.wait em { left: 0; right: 0; bottom: auto; top: 50%; transform: translateY(-50%); text-align: center; font-size: 13px; }
+#app .li input { display: block; width: auto; margin: 0; padding: 0; border-radius: 0; }
+#app .dimmed.li { opacity: .45; }
+#app .make.going { pointer-events: auto; }
+/* Карточка «Мой стиль»: текст этого стиля рисует редактор, на карточке вместо него вход в редактор. */
+#app .fr .pk-own { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.6cqw; padding: 0 8cqw; text-align: center; color: #fff; }
+#app .pk-own-g { width: 15cqw; height: 15cqw; display: grid; place-items: center; border-radius: 50%; background: rgba(20, 18, 14, .5); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .22); }
+#app .pk-own-g svg { width: 8cqw; height: 8cqw; fill: none; stroke: var(--paper); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#app .pk-own b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(13px, 6.4cqw, 17px); font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+#app .pk-own small { font-size: clamp(11px, 4.6cqw, 13px); line-height: 1.3; color: rgba(255, 255, 255, .78); text-shadow: 0 1px 3px rgba(0, 0, 0, .6); text-wrap: balance; }
+#app .pk-own-go { position: relative; margin-top: 2cqw; min-height: 36px; display: flex; align-items: center; padding: 0 5cqw; border-radius: 999px; font-size: clamp(12px, 5.2cqw, 15px); font-weight: 600; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); cursor: pointer; }
+#app .pk-own-go::after { content: ""; position: absolute; inset: -4px; }
+/* Логотип в углу или на своём месте из «Настройки → Логотип»: стоит там же, где в ролике. */
+#app .fr .pk-lgfix { line-height: 0; }
+/* Подсказка стоит в самой странице, поверх тёмного режима с колёсами и страниц бота. */
+.q1-toast { z-index: 110; pointer-events: none; }
+/* Старые версии Safari не знают 100dvh: экран берёт высоту окна. */
+@supports not (height: 100dvh) { #app { height: 100%; } }

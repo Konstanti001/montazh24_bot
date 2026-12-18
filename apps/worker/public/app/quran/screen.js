@@ -919,7 +919,7 @@ export function mountScreen(A, H) {
       if (l.own) {
         // «Мой стиль»: шрифты, место текста и подписей задаёт редактор стиля.
         add(showRow + markRow + hlRow
-          + `<button type="button" class="pr link" data-go="editor" style="width:100%"><span>Редактор стиля</span><span style="display:flex;align-items:center;gap:6px;min-width:0"><small style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(H.ownName() || "")}</small>${chev}</span></button>`);
+          + `<button type="button" class="pr lnk" data-go="editor" style="width:100%"><span>Редактор стиля</span><span style="display:flex;align-items:center;gap:6px;min-width:0"><small style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(H.ownName() || "")}</small>${chev}</span></button>`);
       } else {
         const arCur = p.arFont, trCur = p.trFont;
         const arTile = (f, own) => `<button type="button" class="ft ar${(own ? !arCur : arCur === f.id) ? " on" : ""}" data-arf="${own ? "" : f.id}"><b style="font-family:'${f.family}';font-weight:${f.weight}">بِسْمِ</b><small>${own ? "как в виде" : esc(f.label)}</small></button>`;
@@ -930,7 +930,7 @@ export function mountScreen(A, H) {
           + markRow + hlRow
           + `<div class="pr"><span>Положение</span>${seg("pos", [["0.3333", "Вверху"], ["0.5", "По центру"], ["0.6667", "Внизу"]], "")}</div>`
           + layersHTML(l, p)
-          + `<button type="button" class="pr link" data-go="editor" style="width:100%"><span>Тонкие настройки</span>${chev}</button>`);
+          + `<button type="button" class="pr lnk" data-go="editor" style="width:100%"><span>Тонкие настройки</span>${chev}</button>`);
       }
     } else if (id === "bg") {
       add(`<div class="pr"><div class="sg wide" data-seg="bgSrc" role="tablist">${[["stock", "Со стоков"], ["own", "Свои фото и видео"]].map(([v, t]) => `<button type="button" role="tab" data-v="${v}" class="${v === S.bgSrc ? "on" : ""}">${t}</button>`).join("")}</div></div>`);
@@ -974,8 +974,8 @@ export function mountScreen(A, H) {
         });
       }
       plBody.append(slider({ label: "Затемнение фона", min: 0, max: 80, value: p.dim, onInput: (v) => { p.dim = v; curPin().querySelector(".pk-pdim").style.background = `rgba(0,0,0,${v / 100})`; } }));
-      add(`<button type="button" class="pr link" data-go="shots" style="width:100%"><span>Смена кадров</span><span style="display:flex;align-items:center;gap:6px"><small>${FIT_T[S.fit] || ""}</small>${chev}</span></button>`
-        + `<button type="button" class="pr link" data-go="frames" style="width:100%"><span>Все кадры и фото</span>${chev}</button>`);
+      add(`<button type="button" class="pr lnk" data-go="shots" style="width:100%"><span>Смена кадров</span><span style="display:flex;align-items:center;gap:6px"><small>${FIT_T[S.fit] || ""}</small>${chev}</span></button>`
+        + `<button type="button" class="pr lnk" data-go="frames" style="width:100%"><span>Все кадры и фото</span>${chev}</button>`);
     } else if (id === "color") {
       add(`<div class="pr"><div class="sg wide" data-seg="look" role="tablist">${Object.entries(BG_LOOKS).map(([k, b]) => `<button type="button" role="tab" data-v="${k}" aria-selected="${p.bgLook === k}" class="${p.bgLook === k ? "on" : ""}">${b.name}</button>`).join("")}</div></div>`);
       if (BG_LOOKS[p.bgLook].grade !== "none") plBody.append(slider({ label: "Сила цвета", min: 0, max: 200, value: p.gradeAmt, mark: 100, onInput: (v) => { p.gradeAmt = v; paintBg(curPin(), A.cur().i); ambientSoon(); } }));
