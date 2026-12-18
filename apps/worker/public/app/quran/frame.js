@@ -252,7 +252,8 @@ export function initFrame(H) {
   }
   let cur = { i: 0, part: "-", word: -1, wordTo: -1, ar: "", tr: "" };
   const auzuOk = () => H.istiadhaHas() !== false;
-  const basmalaOk = () => { const r = S.rows[0]; return !(r.surah === 1 && r.from === 1) && r.surah !== 9; };
+  // Как на сервере (`lib/quran.ts`): басмала идёт первой, если ролик начинается не в Аль-Фатихе (там она первый аят) и не в Ат-Таубе.
+  const basmalaOk = () => { const r = S.rows[0]; return r.surah !== 1 && r.surah !== 9; };
   /** Подсветку слова даёт только чтец, у которого есть время слов. */
   const hlCan = () => H.hlCan();
 
@@ -480,7 +481,7 @@ export function initFrame(H) {
     const lo = shot.thumb || shot.url, hi = shot.url || lo;
     if (!lo) return null;
     const a = sharp && hi !== lo ? pic(hi) : null, b = pic(lo);
-    return a && a.st === "ok" ? a : b.st === "ok" ? b : a && b.st === "bad" ? (a.st === "ok" ? a : null) : null;
+    return a && a.st === "ok" ? a : b.st === "ok" ? b : null;
   }
   const shotSize = () => { const F = fmtOf(), w = F.w > F.h ? 480 : 360; return [w, Math.round((w * F.h) / F.w)]; };
   /** Чем кадр отличается от уже нарисованного: если ключ тот же, рисовать заново не нужно. */
