@@ -9,8 +9,8 @@ import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217manual";
-import { openOwnRec } from "./ownrec.js?v=20261217manual";
-import { ICON_THEMES, loadThemes, openThemes, rowTopics } from "./themes.js?v=20261217topic";
+import { openOwnRec } from "./ownrec.js?v=20261217frames";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeRuns } from "./themes.js?v=20261217frames";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
@@ -247,9 +247,15 @@ async function showAyahs() {
   if (!$("subsOn").checked && !$("trOn").checked) return toast("Включите аят или перевод на экране.");
   // The popularity of ayahs counts the text opened, not the text loaded ahead.
   api("/quran/opened", { method: "POST", body: JSON.stringify({ ranges: ranges() }) }).catch(() => {});
+  themesForFrames();
   if (S.ayahs) { S.preview = true; drawAyahs(); return; }
   showBusy("Загружаю аяты…");
   try { await loadAyahs(); S.preview = true; drawAyahs(); } catch (e) { toast(e.message); } finally { hideBusy(); }
+}
+/** The themes for the frames of «Текст аятов»: loaded once, the open text is framed as soon as they come. */
+function themesForFrames() {
+  if (!S.cfg?.ayahThemes || S.themeList) return;
+  loadThemes(api).then((d) => { S.themeList = d.themes; if (S.preview) drawAyahs(); }).catch(() => {});
 }
 /**
  * «Текст аятов» stays open while the switches change and shows what will be on screen: the Arabic, the
@@ -338,6 +344,26 @@ function drawAyah(card, a, split) {
     if (a.tr) card.append(line("tr", a.tr));
   }
 }
+let drawnThemes = null;
+/** The theme list when «Текст аятов» frames the ayahs by theme: only where «Аяты по темам» is open. */
+const themeFrames = () => (S.cfg?.ayahThemes && S.themeList) || null;
+/**
+ * «Текст аятов» по темам (Mi 2026-12-17): the cards of one theme lie on their own backing in a thin frame, the theme's
+ * name written right on its top line (the line breaks for it, as a fieldset's legend). Without the themes: cards as before.
+ */
+function framedByTheme(list, cards) {
+  const themes = themeFrames();
+  list.classList.toggle("themed", Boolean(themes));
+  if (!themes) { list.append(...cards.map((c) => c.card)); return; }
+  for (const run of themeRuns(themes, cards.map((c) => c.key))) {
+    const frame = el("fieldset", "qtheme");
+    if (run.name) frame.append(el("legend", "", run.name));
+    const inner = el("div", "qtheme-in");
+    inner.append(...run.items.map((i) => cards[i].card));
+    frame.append(inner);
+    list.append(frame);
+  }
+}
 function drawAyahs() {
   const ar = $("subsOn").checked, tr = $("trOn").checked;
   const box = $("ayahs");
@@ -349,15 +375,17 @@ function drawAyahs() {
   const split = $("show").value !== "ayah" ? $("show").value : false;
   // Joined ayahs are drawn as the reel builds them: with the inner number only when numbers are shown.
   const join = `${joinTogether()}|${$("numOn").checked}`;
-  if (drawn !== S.ayahs || drawnSplit !== split || drawnJoin !== join) {
+  if (drawn !== S.ayahs || drawnSplit !== split || drawnJoin !== join || drawnThemes !== themeFrames()) {
     // Only «Разбить на предложения» changed: the same text is cut at once (no request) and the parts slide in one by one.
     const resplit = drawn === S.ayahs && drawnSplit !== null && drawnSplit !== split;
-    drawn = S.ayahs; drawnSplit = split; drawnJoin = join;
+    drawn = S.ayahs; drawnSplit = split; drawnJoin = join; drawnThemes = themeFrames();
     const list = $("ayahsIn"); list.innerHTML = "";
+    // The cards in order, each with the key of its first ayah: the themes frame them below.
+    const cards = [];
     for (const group of joinedRuns(S.ayahs ?? [], joinTogether())) {
       const block = group.length > 1 ? group[0].block?.[$("numOn").checked ? "num" : "plain"] : null;
       if (!block) {
-        for (const a of group) { const card = el("div", "qayah"); card.append(el("div", "k", a.key)); drawAyah(card, a, split); list.append(card); }
+        for (const a of group) { const card = el("div", "qayah"); card.append(el("div", "k", a.key)); drawAyah(card, a, split); cards.push({ key: a.key, card }); }
         continue;
       }
       // Ayahs the reciter read on without a stop (Mi 2026-12-16): one card exactly as the reel's frame, one Arabic text
@@ -367,8 +395,9 @@ function drawAyahs() {
       card.append(el("div", "k", `${group[0].key}–${last.key.split(":")[1]} *`));
       drawAyah(card, { ...block, key: last.key }, split);
       card.append(el("div", "jnote", "* Чтец прочитал аяты вместе, без остановки: в ролике они в одном кадре"));
-      list.append(card);
+      cards.push({ key: group[0].key, card });
     }
+    framedByTheme(list, cards);
     if (resplit && !reduceMotion()) {
       list.querySelectorAll(split ? ".qpart" : ".qayah > .qln").forEach((r, i) => r.animate?.(
         [{ opacity: 0, transform: "translateY(14px)", filter: "blur(3px)" }, { opacity: 1, transform: "none", filter: "none" }],
