@@ -26,6 +26,7 @@ import {
 } from "../lib/recordings.ts";
 import { ayahTopics, cleanCutOpts, cleanRecRanges, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, themeOf } from "@montazher/shared";
 import { ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
+import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, quranLookFonts, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -218,6 +219,10 @@ quran.get("/config", async (c) => {
     looks: looks.map((l) => ({ id: l.id, name: l.name })),
     // The ready looks of the «Вид» feed (Mi 2026-12-13), with what the page needs to draw their small cards.
     pins: QURAN_PIN_LOOKS.map((l) => ({ id: l.id, title: l.title, note: l.note, fonts: l.fonts, page: l.page, bg: l.bg, pv: pinPreview(l.style), style: l.style })),
+    // Единый экран (Mi 2026-12-18): карточка «Стандартный» в ленте видов и шрифты, которые можно поставить вместо
+    // шрифта вида (у арабских — размер по правилу «Строка 1000 px», чтобы строка осталась той же ширины).
+    std: stdCard(await quranStandardLook(c.env)),
+    arFonts: QURAN_AR_PICKS.map(pickFont), trFonts: QURAN_TR_PICKS.map(pickFont),
     maxAyahs: MAX_QURAN_AYAHS,
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
@@ -934,11 +939,12 @@ quran.get("/look-bgs", async (c) => {
   const hit = await c.env.BUCKET.get(LOOK_BGS_KEY).then((o) => o?.json<{ at: number; bgs: Record<string, Bg> }>()).catch(() => null);
   // A new look (2026-12-17: виды с темой) has no photo in the saved set yet: the set is gathered again, at most every
   // half hour (a search that keeps finding nothing must not cost a stock request on every page open).
-  const full = !!hit && QURAN_PIN_LOOKS.every((l) => hit.bgs[l.id]);
+  const cards = [QURAN_STD_CARD, ...QURAN_PIN_LOOKS];
+  const full = !!hit && cards.every((l) => hit.bgs[l.id]);
   if (hit && Date.now() - hit.at < (full ? LOOK_BGS_TTL : 30 * 60_000) && Object.keys(hit.bgs).length) return c.json({ bgs: hit.bgs });
   if (!c.env.PIXABAY_API_KEY && !c.env.PEXELS_API_KEY) return c.json({ bgs: {} });
   const bgs: Record<string, Bg> = {};
-  await Promise.all(QURAN_PIN_LOOKS.map(async (l) => {
+  await Promise.all(cards.map(async (l) => {
     const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, visuals: { own: false, stock: true, themes: [], query: l.bg.q, noPeople: true, source: "pexels" } });
     const shots = await stockMedia(c.env, spec, 8, true).catch(() => []);
     const ph = shots.find((s) => s.type === "image");
@@ -1015,7 +1021,9 @@ quran.post("/render", async (c) => {
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown;
       grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; dim?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
-    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean };
+    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean;
+      /** Единый экран: переносы подписей (зоны), сдвиг блока текста и шрифты на выбор у вида из ленты. */
+      at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown };
     read?: unknown; trWhen?: unknown; trVoice?: unknown; narrator?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
   }>().catch(() => ({} as never));
@@ -1115,7 +1123,11 @@ quran.post("/render", async (c) => {
   } catch (e) {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
   }
-  const style = await lookFor(c.env, user.id, body.lookId);
+  // Единый экран (Mi 2026-12-18): у вида из ленты человек мог сменить шрифт аята и перевода, перенести подписи и
+  // сдвинуть текст. Свой стиль из редактора собирается как есть: его раскладку задаёт редактор.
+  const card = cardLook(body.lookId);
+  const style0 = await lookFor(c.env, user.id, body.lookId);
+  const style = style0 && card ? quranLookFonts(style0, { arFont: body.subtitles?.arFont, trFont: body.subtitles?.trFont }) : style0;
   let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: v.grade === undefined ? body.color : "none", subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style || ayahIsMain(style), spec.quran!.hl || spec.quran!.learn);
   // «Аят на экране» and «Перевод смыслов» on the page are independent and decide what this reel shows
   // (only the ayah, only the translation, both or nothing); the layer eyes in the style editor don't override them.
@@ -1127,6 +1139,12 @@ quran.post("/render", async (c) => {
     // The second line also carries the translation's text while the narrator reads it (Mi 2026-12-11).
     const trLine = trOn || (read !== "ar" && spec.quran!.trText);
     brandbook = patchBrandbook(brandbook, { subtitles: { enabled: ayahOn || trLine, mainOn: ayahOn, translation: { on: trLine } } });
+  }
+  if (card) {
+    const zones = cleanZones(body.subtitles?.at), dy = Number(body.subtitles?.dy);
+    if (zones || (Number.isFinite(dy) && Math.abs(dy) >= 0.002)) {
+      brandbook = patchBrandbook(brandbook, { subtitles: { ...(zones ? { zones } : {}), ...(Number.isFinite(dy) && Math.abs(dy) >= 0.002 ? { blockDy: Math.max(-0.5, Math.min(0.5, Math.round(dy * 10000) / 10000)) } : {}) } });
+    }
   }
   // The ayah number's sign chosen on the page: the mushaf's ornament (default), our ring or the «узор».
   const mark = body.subtitles?.numMark;
@@ -1166,6 +1184,28 @@ quran.post("/render", async (c) => {
   return c.json({ jobId, projectId, no: projectNo(num, "quran"), estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (spec.quran!.istiadha ? 5 : 0) + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
 });
 
+/** Карточка «Стандартный» единого экрана приходит на сервер как вид ленты: «pin:std». */
+const STD_CARD_ID = PIN_PREFIX + QURAN_STD_CARD.id;
+/** Вид, который рисует карточка единого экрана (готовый вид или «Стандартный»): у него работают шрифты на выбор, перенос подписей и сдвиг текста. */
+const cardLook = (lookId: unknown): boolean => lookId === STD_CARD_ID || !!pinLook(lookId);
+/** Шрифт на выбор для страницы: имя, как его рисовать, и выверенный размер аята (у арабских). */
+function pickFont(id: string) {
+  const f = fontInfo(id);
+  return { id: f.id, label: f.label === "Мусхаф Медины" ? "Мусхаф" : f.label, family: f.family, weight: f.weight, em: f.k * f.css, lh: 1 / f.css, ...(QURAN_AYAH_FONT_PX[f.id] ? { px: QURAN_AYAH_FONT_PX[f.id] } : {}) };
+}
+/** Карточка «Стандартный»: стандартный стиль Корана (встроенный или выбранный админом) в раскладке готовых видов. */
+function stdCard(std: TextStyle) {
+  const style = quranStdCardStyle(std);
+  const name = (id: string) => fontInfo(id).label;
+  const tr = style.translation.font === "auto" ? style.font : style.translation.font, lb = style.label.font === "auto" ? style.font : style.label.font;
+  const fonts: LookFont[] = [
+    { role: "Арабский шрифт", use: "Аят", name: name(style.font), about: style.font === "Amiri Quran Regular" ? "Книжный насх с полными знаками Корана. В стандартном виде буквы чуть вытянуты вверх." : "", layer: "ar" },
+    { role: "Русский шрифт", use: "Перевод", name: name(tr), about: tr === "Manrope Bold" ? "Чистый современный шрифт без засечек, легко читается." : "", layer: "tr" },
+    { role: "Шрифт номера", use: "Сура и аят", name: name(lb), about: "Заглавные с разрядкой над аятом.", layer: "label" },
+  ];
+  return { ...QURAN_STD_CARD, fonts, pv: pinPreview(style), style };
+}
+
 /** A ready look as its card on the page draws it: fonts as CSS families, colours, the label, the name and the decoration. */
 function pinPreview(st: TextStyle) {
   // `em`: CSS pixels of 1 em per size unit, as the style editor and libass draw it (k × css), so the card is the reel
@@ -1173,7 +1213,8 @@ function pinPreview(st: TextStyle) {
   const fam = (id: string) => { const f = fontInfo(id); return { family: f.family, weight: f.weight, em: f.k * f.css, lh: 1 / f.css }; };
   const arf = fontInfo(st.font);
   return {
-    ar: { family: arf.family, weight: arf.weight, color: st.color, glow: st.fx.glow ? st.outlineColor : "", size: st.sizePx, y: st.positionY, em: arf.k * arf.css, lh: 1 / arf.css },
+    // `sx`, `sy`: буквы аята шире и выше (стандартный вид «Высокий»); у готовых видов 100.
+    ar: { family: arf.family, weight: arf.weight, color: st.color, glow: st.fx.glow ? st.outlineColor : "", size: st.sizePx, y: st.positionY, em: arf.k * arf.css, lh: 1 / arf.css, sx: st.fx.scaleX || 100, sy: st.fx.scaleY || 100 },
     tr: { ...fam(st.translation.font === "auto" ? st.font : st.translation.font), color: st.translation.color, upper: !!st.translation.uppercase, size: st.translation.sizePx },
     label: { ...fam(st.label.font === "auto" ? st.font : st.label.font), color: st.label.color || st.color, upper: !!st.label.uppercase, spacing: st.label.spacing, place: st.label.place, y: st.label.positionY, size: st.label.sizePx },
     rec: { ...fam(st.reciter.font), color: st.reciter.color || st.color, lang: st.reciter.lang, upper: st.reciter.uppercase, y: st.reciter.positionY, size: st.reciter.sizePx },
@@ -1199,6 +1240,8 @@ export function quranTitle(ayahs: QuranAyah[]): string {
 /** A saved look of «Мои стили» (for example one named «Коран»), or the user's usual look. Nothing is saved here. */
 async function lookFor(env: Env, userId: number, lookId: unknown): Promise<TextStyle | null> {
   if (lookId === STD_LOOK_ID) return quranStandardLook(env);
+  // Карточка «Стандартный» единого экрана: стандартный стиль в раскладке готовых видов (quranStdCardStyle).
+  if (lookId === STD_CARD_ID) return quranStdCardStyle(await quranStandardLook(env));
   // A ready-made look «как на образце» (Mi 2026-12-13); the editor, once opened, makes it the user's own look.
   const pin = pinLook(lookId);
   if (pin) return pin.style;
