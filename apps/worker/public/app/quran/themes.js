@@ -52,6 +52,26 @@ export function rowTopics(themes, rows) {
   }
   return out;
 }
+/**
+ * «Текст аятов» по темам (Mi 2026-12-17): подряд идущие карточки одной темы лежат в одной рамке, название темы — на её
+ * верхней линии. `keys` — ключ первого аята каждой карточки по порядку («25:1»); ответ — рамки { n, name, items: [индексы] }.
+ * Бисмилла (1:1 перед другой сурой) идёт в рамку следующего аята, как подпись темы в ролике (ayahTopics на сервере).
+ */
+export function themeRuns(themes, keys) {
+  const at = (key) => {
+    const [s, a] = String(key).split(":").map(Number);
+    return (themes || []).find((t) => t.surah === s && a >= t.from && a <= t.to) ?? null;
+  };
+  const out = [];
+  (keys || []).forEach((k, i) => {
+    const next = keys[i + 1];
+    const t = k === "1:1" && next && next !== "1:2" ? at(next) : at(k);
+    const n = t?.n ?? 0;
+    if (out.length && out.at(-1).n === n) out.at(-1).items.push(i);
+    else out.push({ n, name: t?.name ?? "", items: [i] });
+  });
+  return out;
+}
 const fold = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[-‑–—'’`]/g, "").replace(/\s+/g, " ").trim();
 
 /** Поиск: по словам названия темы или по названию суры («бакара лицемеры», «юсуф», «2:255»). */
