@@ -591,6 +591,48 @@ test("Quran looks with the theme (Mi 2026-12-17): the theme in the look's title 
   }
 });
 
+test("Quran looks: «Тема» never runs into the surah label at the top, in 9:16 and in a lower frame (Mi 2026-12-17)", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS, fontInfo, LABEL_HEAD_GAP_EM } = await import("@montazher/shared");
+  const words = [{ w: "وَمِنَ ٱلنَّاسِ مَن يَعْبُدُ ٱللَّهَ عَلَىٰ حَرْفٍ", start: 0.1, end: 3.5 }];
+  const tr = { to: "ru", lines: [{ text: "Среди людей есть и такой, который поклоняется Аллаху, находясь на грани между верой и неверием.", start: 0.1, end: 3.5 }] };
+  const topic = { text: "Поклоняющийся на грани", start: 0, end: 3.5, kind: "topic" as const };
+  const label = { text: "Аль-Хадж | 11", start: 0, end: 3.5 };
+  const field = (ass: string, name: string) => ass.split("\n").find((l) => l.startsWith(`Style: ${name},`))!.split(",");
+  // Each look has a theme font of its own, with Russian letters, named in its «i» sheet.
+  const fonts = QURAN_PIN_LOOKS.map((l) => l.style.title.font);
+  assert.equal(new Set(fonts).size, fonts.length, `свой шрифт темы у каждого вида: ${fonts.join(", ")}`);
+  for (const l of QURAN_PIN_LOOKS) {
+    const f = fontInfo(l.style.title.font);
+    assert.equal(f.id, l.style.title.font, `${l.id}: шрифт из каталога`);
+    assert.ok(f.scripts.includes("cyr"), `${l.id}: русские буквы`);
+    assert.ok(l.fonts.some((x) => x.name === f.label && (x.layer === "title" || /тема/i.test(x.use))), `${l.id}: шрифт темы в окошке «i»`);
+    if (!l.style.title.uppercase) assert.ok((l.style.title.fx?.spacing ?? 0) <= 1, `${l.id}: строчные без разрядки`);
+  }
+  for (const format of ["9:16", "4:5", "1:1"] as const) {
+    for (const l of QURAN_PIN_LOOKS.filter((x) => x.style.label.place === "top")) {
+      const b = patchBrandbook(parseBrandbook({ format }), { subtitles: { ...l.style, wordsOnScreen: 1 } as never });
+      const H = { "9:16": 1920, "4:5": 1350, "1:1": 1080 }[format];
+      const ass = buildAss(words, b, tr, { fit: true, labels: [label, topic] });
+      const t = field(ass, "Topic"), lb = field(ass, "Label");
+      const tFs = Number(t[2]), tMv = Number(t[21]), lFs = Number(lb[2]), lMv = Number(lb[21]);
+      assert.equal(t[18], "2", `${l.id} ${format}: тема от своей строки вверх`);
+      const top = H - tMv - tFs, bottom = H - tMv, labTop = lMv, labBottom = lMv + lFs;
+      const gap = Math.round(l.style.label.sizePx * LABEL_HEAD_GAP_EM);
+      assert.ok(bottom <= labTop - gap || top >= labBottom + gap, `${l.id} ${format}: тема ${top}–${bottom}, подпись ${labTop}–${labBottom}`);
+      // 9:16 is what the card and the editor show: there the theme keeps the look's own place.
+      if (format === "9:16") assert.equal(tMv, Math.round((1 - l.style.title.positionY) * H), `${l.id}: место вида в 9:16`);
+      // Where the label stands at the top, the theme goes under it (Mi: «тему вниз поставить»).
+      if (l.style.label.positionY < 0.5) assert.ok(top >= labBottom, `${l.id} ${format}: тема под подписью`);
+    }
+  }
+  // With the title on as well: the title and its theme under the label together, the theme right under the title.
+  const glass = QURAN_PIN_LOOKS.find((l) => l.id === "glass")!;
+  const b = patchBrandbook(parseBrandbook({ format: "4:5" }), { subtitles: { ...glass.style, wordsOnScreen: 1 } as never });
+  const ass = buildAss(words, b, tr, { fit: true, labels: [label, { text: "Коран 22:11", start: 0, end: 3.5, big: true }, topic] });
+  const ti = field(ass, "Title"), lb = field(ass, "Label");
+  assert.ok(1350 - Number(ti[21]) - Number(ti[2]) >= Number(lb[21]) + Number(lb[2]), "заголовок под подписью");
+});
+
 test("Quran looks: the ayah size fits a typical «в одну строку» piece in one line of the 1000 px row (Mi 2026-12-13)", async () => {
   const { patchBrandbook, QURAN_PIN_LOOKS, QURAN_AYAH_PX, QURAN_ROOM_PX, QURAN_ROW_PX, LINE_LETTERS, lineBox, fontInfo } = await import("@montazher/shared");
   // 2:4, 29 letters (LINE_LETTERS is 30): measured 904 px at 112 by libass, the room is 920.

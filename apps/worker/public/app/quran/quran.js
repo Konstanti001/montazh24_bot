@@ -1414,7 +1414,8 @@ function openPinFonts(p, smp) {
   root.setAttribute("aria-label", `Шрифты вида «${p.title}»`);
   root.innerHTML = `<div class="rc-veil"></div><div class="rc-box"><div class="rc-grab"></div>`
     + `<div class="rc-head pf-head"><span>Шрифты</span><small>${esc(p.title)}</small><button type="button" class="pf-done">Готово</button></div>`
-    + `<div class="rc-scroll">${p.fonts.map((f) => `<div class="rc-sec">${esc(f.role)} · ${esc(f.use)}</div>`
+    // «Шрифт темы» — только там, где тема есть («Аяты по темам» открыты).
+    + `<div class="rc-scroll">${p.fonts.filter((f) => f.layer !== "title" || S.cfg.ayahThemes).map((f) => `<div class="rc-sec">${esc(f.role)} · ${esc(f.use)}</div>`
       + `<div class="rc-grp pf-grp">${sample(f)}<div class="pf-name">${esc(f.name)}</div><div class="pf-about">${esc(f.about)}</div></div>`).join("")}</div></div>`;
   document.body.append(root);
   document.body.classList.add("noscroll");
