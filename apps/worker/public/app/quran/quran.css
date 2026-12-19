@@ -620,6 +620,21 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 #tafsirSec .tq-act button { width: auto; min-height: 44px; margin: 0; padding: 0 8px; white-space: nowrap; border: 0; background: none; box-shadow: none; color: var(--hint); font-size: 15px; font-weight: 500; }
 #tafsirSec .tq-act .tq-pick { color: var(--accent-light); font-weight: 600; }
 #tafsirSec .tq-act button:active { opacity: .6; }
+/* «Смысл и логика аятов» (Mi 2026-12-19: «выдели их отдельным оттенком, чтоб я не потерял»): Ибн Ашур, ар-Рази,
+   аль-Бикаи, Абу Хайян. Свой цвет — бирюзовый systemTeal тёмной темы iOS (#40C8E0, Apple HIG Color), он не спорит
+   с золотом приложения; контраст с карточкой #1c1c1e выше 7:1 (WCAG AAA). Заливка группы 10 %, как подложки iOS. */
+#tafsirSec { --logic: #40C8E0; }
+#tafsirSec .tf-sec.tq-g-logic, #tafsirSec .tq-gh.tq-g-logic { color: var(--logic); font-weight: 600; }
+#tafsirSec .tf-grp.tq-g-logic { background: linear-gradient(rgba(64, 200, 224, .1), rgba(64, 200, 224, .1)), var(--card); box-shadow: inset 0 0 0 .5px rgba(64, 200, 224, .35); }
+#tafsirSec .tf-grp.tq-g-logic .tf-tick { border-color: var(--logic); }
+#tafsirSec .tf-grp.tq-g-logic .switch:checked { background: var(--logic); box-shadow: 0 0 14px rgba(64, 200, 224, .22); }
+#tafsirSec .tq-card.tq-g-logic .tq-tag { color: var(--logic); }
+#tafsirSec .tq-card.tq-g-logic { box-shadow: inset 3px 0 0 rgba(64, 200, 224, .85); }
+#tafsirSec .tq-card.tq-g-logic.on { box-shadow: inset 3px 0 0 rgba(64, 200, 224, .85), inset 0 0 0 1.5px rgba(197, 160, 89, .7); }
+/* «Что уловил автор» под кусочком (режим «Логика связки»): подложка 10 % бирюзы, подпись 13 pt, текст 15 pt (iOS subheadline). */
+#tafsirSec .tq-why { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: rgba(64, 200, 224, .1); font-size: 15px; line-height: 1.45; color: var(--text); user-select: text; -webkit-user-select: text; }
+#tafsirSec .tq-why b { display: block; margin-bottom: 3px; font-size: 13px; font-weight: 600; color: var(--logic); }
+#tafsirSec #tqModeAbout:empty { display: none; }
 @media (max-width: 359px) { #tafsirSec .tq-act button { padding: 0 5px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { #tafsirSec.tfp.open { animation: none; } }
 /* «i» on a look card (Mi 2026-12-13: a small plain letter, no circle): the fonts of the look over its picture. */

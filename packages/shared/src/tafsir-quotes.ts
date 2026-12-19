@@ -16,6 +16,12 @@ export const QUOTE_TAGS = {
   quran: "Коран Кораном",
   fiqh: "Законы",
   lesson: "Назидание",
+  // «Логика связки» (Mi 2026-12-19): what the author grasped in the ayahs and why it is said so.
+  link: "Связь аятов",
+  why: "Почему так сказано",
+  word: "Выбор слова",
+  order: "Порядок и построение",
+  accent: "Акцент и цель",
 } as const;
 export type QuoteTag = keyof typeof QUOTE_TAGS;
 export const isQuoteTag = (x: unknown): x is QuoteTag => typeof x === "string" && Object.hasOwn(QUOTE_TAGS, x);
@@ -28,8 +34,8 @@ export interface QuoteBook {
   /** The author and when he died (hijri), for the translator's prompt. */
   author: string;
   lang: "ar" | "ru";
-  /** Where the book stands on the page: classical tafsirs, language, Russian. */
-  group: "classic" | "lang" | "ru";
+  /** Where the book stands on the page: classical tafsirs, the logic of the ayahs, language, Russian. */
+  group: "classic" | "logic" | "lang" | "ru";
 }
 
 /**
@@ -43,6 +49,12 @@ export const QUOTE_BOOKS = {
   "ar-tafseer-al-qurtubi": { title: "аль-Куртуби", book: "аль-Джами ли-ахкам аль-Куран", author: "Абу Абдуллах аль-Куртуби (ум. 671 г. х.)", lang: "ar", group: "classic" },
   "tafsir-ibn-al-jawzi": { title: "Ибн аль-Джаузи", book: "Зад аль-Масир", author: "Абу аль-Фарадж ибн аль-Джаузи (ум. 597 г. х.)", lang: "ar", group: "classic" },
   "ar-tafsir-al-jalalayn": { title: "аль-Джалалайн", book: "Тафсир аль-Джалалайн", author: "Джалял ад-Дин аль-Махалли (ум. 864 г. х.) и Джалял ад-Дин ас-Суюты (ум. 911 г. х.)", lang: "ar", group: "classic" },
+  // «Смысл и логика аятов» (Mi 2026-12-19): the four books where the author explains why it is said so. Checked by the
+  // text itself on 2026-12-19 (73:1, 73:5): the slugs below really give these books (unlike tanwir-al-miqbas).
+  "ar-tafseer-tahrir-al-tanwir": { title: "Ибн Ашур", book: "ат-Тахрир ва-т-танвир", author: "Мухаммад ат-Тахир ибн Ашур (ум. 1393 г. х.)", lang: "ar", group: "logic" },
+  "tafsir-al-razi": { title: "ар-Рази", book: "Мафатих аль-гайб", author: "Фахр ад-Дин ар-Рази (ум. 606 г. х.)", lang: "ar", group: "logic" },
+  "nazam-al-durar-al-biqa-i": { title: "аль-Бикаи", book: "Назм ад-дурар", author: "Бурхан ад-Дин аль-Бикаи (ум. 885 г. х.)", lang: "ar", group: "logic" },
+  "al-bahr-al-muhit": { title: "Абу Хайян", book: "аль-Бахр аль-мухит", author: "Абу Хайян аль-Андалуси (ум. 745 г. х.)", lang: "ar", group: "logic" },
   "al-dur-al-masun-lil-samin-al-halabi": { title: "ас-Самин аль-Халаби", book: "ад-Дурр аль-Масун", author: "ас-Самин аль-Халаби (ум. 756 г. х.)", lang: "ar", group: "lang" },
   "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар", book: "аль-Иъраб аль-Муяссар", author: "составители аль-Иъраб аль-Муяссар", lang: "ar", group: "lang" },
   "i-rab-al-quran-li-al-darwish": { title: "ад-Дарвиш", book: "Иъраб аль-Куран ва баянуху", author: "Мухьи ад-Дин ад-Дарвиш", lang: "ar", group: "lang" },
@@ -58,11 +70,67 @@ export const isQuoteBook = (x: unknown): x is QuoteBookId => typeof x === "strin
 export const QUOTE_BOOKS_DEFAULT: QuoteBookId[] = ["ar-tafsir-al-tabari", "ar-tafsir-ibn-kathir", "ar-tafseer-al-qurtubi", "tafsir-as-saadi-russian"];
 
 /**
+ * What the AI looks for in the books (Mi 2026-12-19: «потом сделаем только грамматику, только хадисы и сиру… по тому
+ * алгоритму, который будет заложен»). A new mode is one more entry here: its own prompt (`focus`), themes and books.
+ * `explain`: under each passage a short Russian note of what the author grasped and what his conclusion rests on.
+ */
+export interface QuoteMode {
+  title: string;
+  /** One line under the mode on the page. */
+  about: string;
+  /** What to choose, for the AI (English, like the rest of the prompt). */
+  focus: string;
+  tags: readonly QuoteTag[];
+  defaults: readonly QuoteBookId[];
+  explain: boolean;
+  /** At most this many passages from one text (fewer, but deeper, for a narrow mode). */
+  max: number;
+}
+export const QUOTE_MODES = {
+  key: {
+    title: "Ключевые цитаты",
+    about: "Главное из тафсира: смысл, язык, вероубеждение, история, хадисы",
+    focus: "Choose the most valuable passages: the key meaning of the ayah, its language, creed, the reason it was revealed, the story and sira, a hadith about it, other ayahs that explain it, rulings, lessons.",
+    tags: ["meaning", "lang", "aqida", "nuzul", "history", "hadith", "quran", "fiqh", "lesson"],
+    defaults: QUOTE_BOOKS_DEFAULT,
+    explain: false,
+    max: 20,
+  },
+  logic: {
+    title: "Логика связки",
+    about: "Где автор улавливает смысл связки аятов и объясняет, почему сказано именно так",
+    focus: [
+      "The reader knows Arabic at an intermediate level or above and reads the ayahs as one passage. Choose ONLY the places where the author grasps the meaning of what is said and explains WHY it is said so, and how he comes to that conclusion:",
+      "why this ayah follows the one before it and what links them (munasaba, ta'lil, i'tirad, isti'naf bayani, the answer to an unspoken question); why this word, form or construction was chosen and not another (أَلْقى and not أَنزَلَ, the masdar, the order of words, the call by a state and not by name); why the parts come in this order; what the emphasis and the purpose of the passage are; a hidden or deep meaning of an expression the Arabs use; a word that can be misunderstood or seems contradictory, and how he resolves it.",
+      "A good passage holds the author's conclusion together with its reason. Leave out: a plain retelling of the meaning, lists of sayings without the author's own reasoning, chains of narrators, rulings of fiqh, variant readings, and grammar that is basic for such a reader. If the text has no such reasoning, return [].",
+    ].join(" "),
+    tags: ["link", "why", "word", "order", "accent"],
+    defaults: ["ar-tafseer-tahrir-al-tanwir", "tafsir-al-razi", "nazam-al-durar-al-biqa-i", "al-bahr-al-muhit"],
+    explain: true,
+    max: 10,
+  },
+} as const satisfies Record<string, QuoteMode>;
+export type QuoteModeId = keyof typeof QUOTE_MODES;
+export const isQuoteMode = (x: unknown): x is QuoteModeId => typeof x === "string" && Object.hasOwn(QUOTE_MODES, x);
+/** The longest note «что уловил автор». */
+export const QUOTE_WHY_CHARS = 400;
+
+/**
+ * The printed edition's page numbers some books carry in the text: «(p-٣٥٨)» (al-Bahr al-Muhit, Nazm ad-Durar),
+ * «صفحة ١٥١» on a line of its own (ar-Razi). Not the author's words: neither shown nor read aloud.
+ */
+export function withoutPageMarks(text: string): string {
+  // ar-Razi's page line often breaks a sentence in two («سَيِّدُ\nصفحة ٤\nالقُرْآنِ»): the words join again with a space.
+  return text.replace(/\(p-[0-9٠-٩]+\)/g, "").replace(/\n[ \t]*صفحة [0-9٠-٩]+[ \t]*\n/g, (m, i: number) => (text[i - 1] === "\n" ? "\n" : " "))
+    .replace(/(^|\n)[ \t]*صفحة [0-9٠-٩]+[ \t]*(?=\n|$)/g, "$1").replace(/^[ \t]*صفحة [0-9٠-٩]+ +/, "");
+}
+
+/**
  * The book's text without what is not the author's words: the publisher's notes «[[في ت، م: …]]» and the «* *»
  * separators. Russian OCR line-break hyphens («пре- дел») are joined back. Nothing else changes.
  */
 export function cleanBookText(text: string, lang: "ar" | "ru"): string {
-  let t = text.replace(/\[\[[\s\S]*?\]\]/g, "").replace(/^[ \t]*[*⁕][ *⁕]*$/gm, "").replace(/⁕/g, "");
+  let t = withoutPageMarks(text).replace(/\[\[[\s\S]*?\]\]/g, "").replace(/^[ \t]*[*⁕][ *⁕]*$/gm, "").replace(/⁕/g, "");
   if (lang === "ru") t = t.replace(/(\p{Ll})- (\p{Ll})/gu, "$1$2");
   return t.replace(/[ \t]+/g, " ").replace(/ +([،,.:؛])/g, "$1").replace(/\n[ \t]*\n[\s]*/g, "\n\n").trim();
 }
@@ -159,7 +227,7 @@ export function quoteBudget(chars: number): number {
   return chars < 500 ? 1 : Math.min(20, Math.max(2, Math.round(chars / 700)));
 }
 
-export interface QuotePick { s: number; e: number; tag: QuoteTag; ayah: number | null; ru: string | null }
+export interface QuotePick { s: number; e: number; tag: QuoteTag; ayah: number | null; ru: string | null; why?: string }
 /** Longest passage: sentences and letters. */
 export const QUOTE_MAX_SENTENCES = 10;
 export const QUOTE_MAX_CHARS = 1600;
@@ -169,7 +237,8 @@ export const QUOTE_MAX_CHARS = 1600;
  * `QUOTE_MAX_CHARS`, no overlap, a known theme, an ayah from the list, and a translation when one is needed.
  * Anything else is dropped.
  */
-export function cleanQuotePicks(reply: string, text: string, sentences: Sentence[], opts: { max: number; ayahs: number[]; needRu: boolean }): QuotePick[] {
+export function cleanQuotePicks(reply: string, text: string, sentences: Sentence[], opts: { max: number; ayahs: number[]; needRu: boolean; tags?: readonly QuoteTag[]; needWhy?: boolean }): QuotePick[] {
+  const tags = opts.tags ?? QUOTE_MODES.key.tags;
   const a = reply.indexOf("["), b = reply.lastIndexOf("]");
   if (a < 0 || b < a) return [];
   let raw: unknown;
@@ -183,15 +252,20 @@ export function cleanQuotePicks(reply: string, text: string, sentences: Sentence
     const len = sentences[e - 1]!.end - sentences[s - 1]!.start;
     if (len > QUOTE_MAX_CHARS || len < 20) continue;
     if (used.some(([x, y]) => s <= y && e >= x)) continue;
-    const tag = isQuoteTag(p.tag) ? p.tag : "meaning";
+    const tag = isQuoteTag(p.tag) && tags.includes(p.tag) ? p.tag : tags[0]!;
     const ayah = Number.isInteger(p.ayah) && opts.ayahs.includes(p.ayah as number) ? (p.ayah as number) : null;
     let ru: string | null = null;
     if (opts.needRu) {
       if (typeof p.ru !== "string" || !p.ru.trim()) continue;
       ru = p.ru.replace(/\s+/g, " ").trim().slice(0, len * 3 + 200);
     }
+    let why: string | undefined;
+    if (opts.needWhy) {
+      if (typeof p.why !== "string" || !p.why.trim()) continue;
+      why = p.why.replace(/\s+/g, " ").trim().slice(0, QUOTE_WHY_CHARS);
+    }
     used.push([s, e]);
-    out.push({ s, e, tag, ayah, ru });
+    out.push({ s, e, tag, ayah, ru, ...(why ? { why } : {}) });
     if (out.length >= opts.max) break;
   }
   return out.sort((x, y) => x.s - y.s);
@@ -210,6 +284,10 @@ export interface TafsirQuote {
   ru: string;
   /** True when `ru` is a translation, shown as «перевод». */
   translated: boolean;
+  /** The mode it was found in (none: «Ключевые цитаты»). */
+  mode?: QuoteModeId;
+  /** «Логика связки»: what the author grasped and what his conclusion rests on, in plain Russian (the AI's words). */
+  why?: string;
 }
 
 /** The exact passage from sentence s to e (1-based), as it stands in the cleaned book text. */

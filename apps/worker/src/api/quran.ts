@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  estimateSeconds, isQuoteBook, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
+  estimateSeconds, isQuoteBook, isQuoteMode, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
@@ -248,9 +248,11 @@ quran.get("/config", async (c) => {
     maxTafsirChars: MAX_TAFSIR_CHARS,
     // «Цитаты из тафсиров» (Mi 2026-12-19, в разработке: пока только владельцу): книги и темы для страницы тафсира.
     quotes: quotesAllowed(c.env, user) && c.env.ANTHROPIC_API_KEY ? {
-      books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, lang: b.lang, group: b.group })),
+      books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, author: b.author, lang: b.lang, group: b.group })),
       tags: Object.entries(QUOTE_TAGS).map(([id, title]) => ({ id, title })),
       defaults: QUOTE_BOOKS_DEFAULT,
+      // What the AI looks for (Mi 2026-12-19: «Ключевые цитаты», «Логика связки»; later grammar, hadiths and sira…).
+      modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, tags: m.tags, defaults: m.defaults, explain: m.explain })),
     } : null,
   });
 });
@@ -867,11 +869,13 @@ quran.post("/tafsir/translate", async (c) => {
  */
 quran.post("/tafsir/quotes", async (c) => {
   if (!quotesAllowed(c.env, c.get("user"))) return c.json({ error: "forbidden" }, 403);
-  const b = await c.req.json<{ book?: unknown; surah?: unknown; ayah?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ book?: unknown; surah?: unknown; ayah?: unknown; mode?: unknown }>().catch(() => ({} as never));
   const surah = Number(b.surah), ayah = Number(b.ayah);
+  const mode = b.mode === undefined ? "key" : b.mode;
+  if (!isQuoteMode(mode)) return c.json({ error: "bad_request" }, 400);
   if (!isQuoteBook(b.book) || !Number.isInteger(surah) || surah < 1 || surah > 114 || !Number.isInteger(ayah) || ayah < 1 || ayah > (SURAH_AYAHS[surah - 1] ?? 0)) return c.json({ error: "bad_request" }, 400);
-  const r = await findQuotes(c.env, b.book, surah, ayah, fetch, c.env.BUCKET);
-  if (!r.cached && !r.empty) await logEvent(c.env, c.get("user").id, "quran_tafsir_quotes", { detail: { book: b.book, key: `${surah}:${ayah}`, n: r.quotes.length } });
+  const r = await findQuotes(c.env, b.book, surah, ayah, fetch, c.env.BUCKET, mode);
+  if (!r.cached && !r.empty) await logEvent(c.env, c.get("user").id, "quran_tafsir_quotes", { detail: { book: b.book, key: `${surah}:${ayah}`, n: r.quotes.length, mode } });
   return c.json(r);
 });
 

@@ -106,14 +106,14 @@ const env = {
   DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
   ADMIN_IDS: String(USER), TELEGRAM_BOT_TOKEN: "1:x", R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
   BUCKET, RENDER_QUEUE: { send: async (m: { rec?: string }) => { if (m.rec) void fakeRecording(m.rec); } },
-  INTERNAL_SECRET: "stand", PUBLIC_URL: "http://localhost", QURAN_OWN_REC: "all", ANTHROPIC_API_KEY: "stand",
+  OWNER_ID: String(USER), INTERNAL_SECRET: "stand", PUBLIC_URL: "http://localhost", QURAN_OWN_REC: "all", ANTHROPIC_API_KEY: "stand",
 };
 
 // ИИ на стенде (api.anthropic.com из сессии закрыт): «Цитаты из тафсиров» получают 8 мест по всему тексту по
 // 2 предложения с пометкой «перевод стенда», выжимка — одну строку. Тексты книг настоящие (spa5k на GitHub открыт).
 {
   const realFetch = globalThis.fetch;
-  const tags = ["meaning", "lang", "aqida", "nuzul", "history", "hadith"];
+  const baseTags = ["meaning", "lang", "aqida", "nuzul", "history", "hadith"];
   globalThis.fetch = (async (u: string | URL | Request, init?: RequestInit) => {
     const url = typeof u === "string" ? u : u instanceof URL ? u.href : u.url;
     if (!url.includes("api.anthropic.com")) return realFetch(u, init);
@@ -124,10 +124,13 @@ const env = {
     const lines = [...msg.matchAll(/^\[(\d+)\] (.*)$/gm)].map((m) => ({ n: Number(m[1]), t: m[2]! }));
     const ayahs = [...msg.matchAll(/^(\d+): /gm)].map((m) => Number(m[1]));
     const ar = /Translate in the manner/.test(String(req.system));
+    // «Логика связки»: свои темы и пояснение «что уловил автор».
+    const logic = /"why"/.test(String(req.system));
+    const tags = logic ? ["link", "why", "word", "order", "accent"] : baseTags;
     const picks = [];
     const step = Math.max(3, Math.floor(lines.length / 8));
     for (let i = 0; i + 1 < lines.length && picks.length < 8; i += step) {
-      picks.push({ s: lines[i]!.n, e: lines[i + 1]!.n, tag: tags[picks.length % tags.length], ayah: ayahs[Math.floor(ayahs.length / 2)] ?? null, ...(ar ? { ru: `[перевод стенда] ${lines[i]!.t.slice(0, 160)}` } : {}) });
+      picks.push({ s: lines[i]!.n, e: lines[i + 1]!.n, tag: tags[picks.length % tags.length], ayah: ayahs[Math.floor(ayahs.length / 2)] ?? null, ...(ar ? { ru: `[перевод стенда] ${lines[i]!.t.slice(0, 160)}` } : {}), ...(logic ? { why: "[пояснение стенда] Автор видит, что этот аят объясняет приказ предыдущего: он стоит вставкой между двумя частями." } : {}) });
     }
     await new Promise((r) => setTimeout(r, 400));
     return reply(JSON.stringify(picks));

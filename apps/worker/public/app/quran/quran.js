@@ -4,21 +4,21 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { mountDrum } from "./drum.js?v=20261219jn";
-import { initFrame } from "./frame.js?v=20261219jn";
-import { mountScreen } from "./screen.js?v=20261219jn";
+import { mountDrum } from "./drum.js?v=20261219lg";
+import { initFrame } from "./frame.js?v=20261219lg";
+import { mountScreen } from "./screen.js?v=20261219lg";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217manual";
-import { openOwnRec } from "./ownrec.js?v=20261219jn";
-import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261219jn";
+import { openOwnRec } from "./ownrec.js?v=20261219lg";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261219lg";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
-import { initQuotes } from "./quotes.js?v=20261219jn";
+import { initQuotes } from "./quotes.js?v=20261219lg";
 const KEPT = "quran-config";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -983,13 +983,13 @@ async function tafsirForBuild() {
  * (Mi 2026-12-19: классические тафсиры, хадисы к аяту, фикх, ещё один языковой; пока только у Mi) — своими группами.
  * Значение держит скрытый #tafsir, как раньше: его читают сохранение и сборка.
  */
-const TF_KINDS = [["ru", "Смысловые · на русском"], ["sunnah", "Сунна · хадисы к аяту"], ["naql", "Классические тафсиры · на арабском"], ["fiqh", "С разбором фикха · на арабском"], ["lang", "Языковой разбор · на арабском"]];
+const TF_KINDS = [["ru", "Смысловые · на русском"], ["sunnah", "Сунна · хадисы к аяту"], ["logic", "Смысл и логика аятов · на арабском"], ["naql", "Классические тафсиры · на арабском"], ["fiqh", "С разбором фикха · на арабском"], ["lang", "Языковой разбор · на арабском"]];
 const tfGroup = (t) => t.group || (t.lang === "ar" ? "lang" : "ru");
 function renderTfList() {
   const box = $("tfList"), list = S.cfg?.tafsirs || [];
   box.innerHTML = TF_KINDS.map(([kind, head]) => {
     const items = list.filter((t) => tfGroup(t) === kind);
-    return items.length ? `<div class="tf-sec">${head}</div><div class="tf-grp" role="radiogroup" aria-label="${head}">`
+    return items.length ? `<div class="tf-sec tq-g-${kind}">${head}</div><div class="tf-grp tq-g-${kind}" role="radiogroup" aria-label="${head}">`
       + items.map((t) => `<button type="button" class="tf-li" role="radio" aria-checked="false" data-id="${esc(t.id)}"><span class="tf-nm">${esc(t.title.replace(/\s*\((языковой разбор|языковой)\)$/, ""))}${t.about ? `<small>${esc(t.about)}</small>` : ""}</span><i class="tf-tick" aria-hidden="true"></i></button>`).join("")
       + `</div>` : "";
   }).join("");

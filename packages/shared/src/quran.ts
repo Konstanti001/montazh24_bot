@@ -218,9 +218,9 @@ export type QuranTranslation = keyof typeof QURAN_TRANSLATIONS;
 
 /**
  * Where a tafsir stands on the page «Тафсир»: in Russian, the Sunnah (hadiths to the ayah), classical tafsirs by
- * narration, fiqh, language.
+ * narration, the meaning and logic of the ayahs (its own colour, Mi 2026-12-19), fiqh, language.
  */
-export type TafsirGroup = "ru" | "sunnah" | "naql" | "fiqh" | "lang";
+export type TafsirGroup = "ru" | "sunnah" | "naql" | "logic" | "fiqh" | "lang";
 /** Who sees a tafsir: everyone with the tafsir page, or the library in trial (Mi 2026-12-19: only the owner for now). */
 export type TafsirAccess = "all" | "lib";
 interface TafsirInfo {
@@ -274,6 +274,27 @@ export const QURAN_TAFSIRS = {
     title: "Джалалайн", lang: "ar", group: "naql", access: "lib", about: "Самый краткий: пояснения между словами аята",
     author: "Джалял ад-Дин аль-Махалли (ум. 864 г. х.) и Джалял ад-Дин ас-Суюти (ум. 911 г. х. / 1505 г.)",
     manner: "the shortest classical tafsir: brief glosses woven between the words of the ayah",
+  },
+  // «Смысл и логика аятов» (Mi 2026-12-19): books where the author explains why it is said so and how the ayahs connect.
+  "ar-tafseer-tahrir-al-tanwir": {
+    title: "Ибн Ашур «ат-Тахрир ва-т-танвир»", lang: "ar", group: "logic", access: "lib", about: "Почему сказано так: связь аятов, красноречие, цель суры",
+    author: "Мухаммад ат-Тахир ибн Ашур (ум. 1393 г. х. / 1973 г.), маликит, Тунис",
+    manner: "a tafsir of rhetoric and purposes: why the ayah is built so, how it connects to what comes before, the eloquence (balagha) of each word, in dense, precise classical prose",
+  },
+  "tafsir-al-razi": {
+    title: "ар-Рази «Мафатих аль-гайб»", lang: "ar", group: "logic", access: "lib", about: "Вопросы и ответы: «если спросят, почему… скажем…»",
+    author: "имам Фахр ад-Дин ар-Рази (ум. 606 г. х. / 1210 г.)",
+    manner: "the ayah in «questions» (مسائل): «if it is asked why… we say…», the possible meanings weighed one by one with reasons, the links between the ayahs",
+  },
+  "nazam-al-durar-al-biqa-i": {
+    title: "аль-Бикаи «Назм ад-дурар»", lang: "ar", group: "logic", access: "lib", about: "Вся книга о том, как аяты и суры связаны друг с другом",
+    author: "Бурхан ад-Дин аль-Бикаи (ум. 885 г. х. / 1480 г.)",
+    manner: "the order of the ayahs: «and when… was said, it fitted to follow it with…», the purpose (مقصود) of each sura, long flowing sentences",
+  },
+  "al-bahr-al-muhit": {
+    title: "Абу Хайян «аль-Бахр аль-мухит»", lang: "ar", group: "logic", access: "lib", about: "Язык и грамматика: значения слов, иъраб, мнения языковедов",
+    author: "Абу Хайян аль-Андалуси (ум. 745 г. х. / 1344 г.)",
+    manner: "a tafsir of language: the meaning of each rare word first, then the grammar (i'rab) and the views of the grammarians, then the meaning, often answering az-Zamakhshari",
   },
   "ar-tafseer-al-qurtubi": {
     title: "аль-Куртуби «аль-Джами ли-ахкам аль-Куран»", lang: "ar", group: "fiqh", access: "lib", about: "Нормы шариата из аята и мнения четырёх мазхабов",

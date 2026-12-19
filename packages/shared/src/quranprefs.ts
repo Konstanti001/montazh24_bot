@@ -66,7 +66,10 @@ export const QuranPrefsSchema = z.object({
   /** "full": the source's text; "summary": a summary of about `tafsirSec` seconds, made again for new ayahs. */
   tafsirMode: opt(z.enum(["full", "summary", "quotes"])),
   /** «Цитаты из тафсиров» (Mi 2026-12-19): the books ticked on the tafsir page, and whether a quote starts with its book. */
-  quoteBooks: opt(z.array(z.string().max(60)).max(20)),
+  quoteBooks: opt(z.array(z.string().max(60)).max(40)),
+  /** What the AI looks for («Ключевые цитаты», «Логика связки», …) and the books ticked in each mode but the first. */
+  quoteMode: opt(z.string().max(20)),
+  quoteModeBooks: opt(z.record(z.string().max(20), z.array(z.string().max(60)).max(40))),
   quoteName: opt(z.boolean()),
   tafsirSec: opt(z.number().int().min(10).max(300)),
   /** «На русском (перевод ИИ)» for an Arabic tafsir (Mi 2026-12-19, only Mi for now). */

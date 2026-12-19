@@ -5,8 +5,8 @@
 // Жесты, плашки и меню — screen.js; сохранение, чтецы, сборка — quran.js (сюда он приходит как `H`).
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
-import { rowLabel } from "./drum.js?v=20261219jn";
-import { logoBaseY, logoDesignY } from "./zones.js?v=20261219jn";
+import { rowLabel } from "./drum.js?v=20261219lg";
+import { logoBaseY, logoDesignY } from "./zones.js?v=20261219lg";
 import { logoPad } from "../logostyle.js";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */

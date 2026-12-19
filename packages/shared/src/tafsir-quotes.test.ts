@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_TAGS, QURAN_TAFSIRS, arabicSkeleton, ayahOfPassage, ayahOfRuMark, bookSentences,
-  cleanBookText, cleanQuotePicks, isQuoteBook, passageText, quoteBudget, withoutRuMarks,
+  cleanBookText, cleanQuotePicks, isQuoteBook, isQuoteMode, passageText, QUOTE_MODES, quoteBudget, withoutPageMarks, withoutRuMarks,
 } from "./index.ts";
 
 // 46:24–25 (Uthmani, as alquran.cloud gives it), shortened.
@@ -75,4 +75,46 @@ test("русские книги: аят по пометке «(24-25)» пере
   assert.equal(quoteBudget(300), 1);
   assert.equal(quoteBudget(2200), 3);
   assert.equal(quoteBudget(40000), 20);
+});
+
+test("режимы выборки: книги и темы настоящие, «Логика связки» берёт четыре книги о смысле аятов и просит пояснение", () => {
+  for (const [id, m] of Object.entries(QUOTE_MODES)) {
+    assert.ok(isQuoteMode(id) && m.title && m.about && m.focus, id);
+    for (const b of m.defaults) assert.ok(isQuoteBook(b), `${id}: ${b}`);
+    for (const t of m.tags) assert.ok(t in QUOTE_TAGS, `${id}: ${t}`);
+  }
+  assert.ok(!isQuoteMode("grammar"));
+  const logic = ["ar-tafseer-tahrir-al-tanwir", "tafsir-al-razi", "nazam-al-durar-al-biqa-i", "al-bahr-al-muhit"];
+  assert.deepEqual([...QUOTE_MODES.logic.defaults], logic);
+  for (const id of logic) {
+    assert.equal(QUOTE_BOOKS[id as keyof typeof QUOTE_BOOKS].group, "logic", id);
+    assert.equal(QURAN_TAFSIRS[id as keyof typeof QURAN_TAFSIRS].group, "logic", `${id} в списке тафсиров своей группой`);
+    assert.equal(QURAN_TAFSIRS[id as keyof typeof QURAN_TAFSIRS].access, "lib", `${id} только для библиотеки`);
+  }
+  assert.ok(QUOTE_MODES.logic.explain && !QUOTE_MODES.key.explain);
+  assert.ok(!isQuoteBook("ar-tafseer-tanwir-al-miqbas"), "этот слаг источника отдаёт не ту книгу");
+});
+
+test("номера страниц издания убраны: (p-٣٥٨) у Абу Хайяна и аль-Бикаи, «صفحة ١٥١» у ар-Рази", () => {
+  assert.equal(withoutPageMarks("(p-٣٥٨)(سُورَةُ المُزَّمِّلِ مَكِّيَّةٌ)"), "(سُورَةُ المُزَّمِّلِ مَكِّيَّةٌ)");
+  assert.equal(withoutPageMarks("صفحة ١٥١ (سُورَةُ المُزَّمِّلِ)"), "(سُورَةُ المُزَّمِّلِ)");
+  assert.equal(withoutPageMarks("قال كذا.\n\nصفحة ١٥٢\nثم قال"), "قال كذا.\n\nثم قال");
+  assert.equal(withoutPageMarks("وسَيِّدُ\nصفحة ٤\nالقُرْآنِ"), "وسَيِّدُ القُرْآنِ", "страница посреди предложения не рвёт его");
+  assert.equal(withoutPageMarks("في هذه الصفحة كلام"), "في هذه الصفحة كلام", "слово в тексте не трогаем");
+  assert.equal(cleanBookText("(p-١)بِسْمِ اللَّهِ", "ar"), "بِسْمِ اللَّهِ");
+});
+
+test("ответ ИИ в «Логике связки»: только темы режима, без пояснения кусочек отбрасывается", () => {
+  const t = "Первое предложение довольно длинное. Второе предложение тоже длинное. Третье предложение снова длинное. Четвёртое предложение последнее.";
+  const s = bookSentences(t);
+  const reply = `[
+    {"s":1,"e":1,"tag":"link","ayah":5,"why":"Ибн Ашур видит связь с приказом встать ночью."},
+    {"s":2,"e":2,"tag":"aqida","ayah":5,"why":"Чужая тема заменяется первой темой режима."},
+    {"s":3,"e":3,"tag":"word","ayah":5}
+  ]`;
+  const p = cleanQuotePicks(reply, t, s, { max: 10, ayahs: [5], needRu: false, tags: QUOTE_MODES.logic.tags, needWhy: true });
+  assert.deepEqual(p.map((x) => [x.s, x.tag]), [[1, "link"], [2, "link"]]);
+  assert.ok(p[0]!.why?.startsWith("Ибн Ашур"));
+  const k = cleanQuotePicks('[{"s":1,"e":1,"tag":"link","ayah":5}]', t, s, { max: 10, ayahs: [5], needRu: false });
+  assert.equal(k[0]!.tag, "meaning", "в ключевых цитатах темы логики не берутся");
 });

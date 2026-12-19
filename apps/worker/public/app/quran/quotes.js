@@ -3,29 +3,51 @@
  * Книги отмечаются строками, «Найти цитаты» спрашивает сервер книгу за книгой и аят за аятом, карточки появляются по мере
  * ответа и раскладываются по аятам. Текст кусочка всегда из книги слово в слово (ИИ только выбирает); у арабских книг
  * показан перевод, оригинал под кнопкой. Отмеченные «В ролик» собираются в текст тафсира, который читает диктор.
+ * Режимы (Mi 2026-12-19): что ИИ ищет в книгах — «Ключевые цитаты», «Логика связки» (с пояснением, что уловил автор);
+ * новый режим добавляется на сервере (QUOTE_MODES) и сам появляется здесь сегментом, со своими темами и книгами.
  */
 
-const GROUPS = [["classic", "Классические · на арабском"], ["lang", "Язык · на арабском"], ["ru", "На русском"]];
+const GROUPS = [["logic", "Смысл и логика аятов · на арабском"], ["classic", "Классические · на арабском"], ["lang", "Язык · на арабском"], ["ru", "На русском"]];
 /** Сколько книг спрашиваем сразу (каждая идёт по аятам по очереди: общий текст нескольких аятов разбирается один раз). */
 const PARALLEL = 3;
 
 export function initQuotes(d) {
   const { $, api, toast, haptic, esc } = d;
   const cfg = d.cfg;
-  const st = { books: new Set(), tags: new Set(), quotes: new Map(), picked: [], run: 0, openAr: new Set() };
+  const modes = cfg.modes?.length ? cfg.modes : [{ id: "key", title: "Цитаты", about: "", tags: cfg.tags.map((t) => t.id), defaults: cfg.defaults, explain: false }];
+  const st = { mode: modes[0].id, books: new Set(), booksBy: {}, tags: new Set(), quotes: new Map(), picked: [], run: 0, openAr: new Set() };
+  const modeOf = (id) => modes.find((m) => m.id === id) || modes[0];
+  const qMode = (q) => q.mode || "key";
   const bookOf = (id) => cfg.books.find((b) => b.id === id);
   const bookOrder = (id) => cfg.books.findIndex((b) => b.id === id);
 
   function renderBooks() {
     $("tqBooks").innerHTML = GROUPS.map(([g, head]) => {
       const items = cfg.books.filter((b) => b.group === g);
-      return items.length ? `<div class="tq-gh">${head}</div><div class="tf-grp">` + items.map((b) =>
+      return items.length ? `<div class="tq-gh tq-g-${g}">${head}</div><div class="tf-grp tq-g-${g}">` + items.map((b) =>
         `<label class="tf-li tq-book"><span class="tf-nm">${esc(b.title)}<small>${esc(b.book)}</small></span><input type="checkbox" class="switch" data-book="${esc(b.id)}"${st.books.has(b.id) ? " checked" : ""} /></label>`).join("") + `</div>` : "";
     }).join("");
   }
+  function renderModes() {
+    const box = $("tqModeSeg");
+    box.classList.toggle("hidden", modes.length < 2);
+    box.innerHTML = modes.map((m) => `<button type="button" data-v="${esc(m.id)}"${m.id === st.mode ? ' class="on"' : ""}>${esc(m.title)}</button>`).join("");
+    $("tqModeAbout").textContent = modeOf(st.mode).about || "";
+    $("tfQuoteBox").classList.toggle("tq-explain", Boolean(modeOf(st.mode).explain));
+  }
+  function setMode(id) {
+    if (id === st.mode || !modes.some((m) => m.id === id)) return;
+    st.booksBy[st.mode] = st.books;
+    st.mode = id;
+    st.books = st.booksBy[id] || new Set(modeOf(id).defaults.filter((b) => bookOf(b)));
+    st.tags.clear(); st.run++;
+    $("tqFind").textContent = "Найти цитаты"; $("tqState").textContent = "";
+    renderModes(); renderBooks(); renderTags(); renderList();
+  }
   function renderTags() {
+    const own = new Set(modeOf(st.mode).tags);
     $("tqTags").innerHTML = `<button type="button" class="tq-chip${st.tags.size ? "" : " on"}" data-tag="">Все</button>` +
-      cfg.tags.map((t) => `<button type="button" class="tq-chip${st.tags.has(t.id) ? " on" : ""}" data-tag="${esc(t.id)}">${esc(t.title)}</button>`).join("");
+      cfg.tags.filter((t) => own.has(t.id)).map((t) => `<button type="button" class="tq-chip${st.tags.has(t.id) ? " on" : ""}" data-tag="${esc(t.id)}">${esc(t.title)}</button>`).join("");
   }
   const tagTitle = (id) => cfg.tags.find((t) => t.id === id)?.title || "";
   /** Секунды чтения диктором: около 14 знаков в секунду и пауза на точку. */
@@ -41,7 +63,7 @@ export function initQuotes(d) {
   }
   function renderList() {
     const keys = chosenKeys();
-    const shown = [...st.quotes.values()].filter((q) => keys.includes(`${q.surah}:${q.ayah}`) && (!st.tags.size || st.tags.has(q.tag)));
+    const shown = [...st.quotes.values()].filter((q) => qMode(q) === st.mode && keys.includes(`${q.surah}:${q.ayah}`) && (!st.tags.size || st.tags.has(q.tag)));
     const by = new Map(keys.map((k) => [k, []]));
     for (const q of shown) by.get(`${q.surah}:${q.ayah}`).push(q);
     let html = "";
@@ -57,9 +79,10 @@ export function initQuotes(d) {
     const b = bookOf(q.book);
     const on = st.picked.includes(q.id);
     const open = st.openAr.has(q.id);
-    return `<article class="tq-card${on ? " on" : ""}" data-id="${esc(q.id)}">
+    return `<article class="tq-card${on ? " on" : ""}${b ? ` tq-g-${esc(b.group)}` : ""}" data-id="${esc(q.id)}">
       <div class="tq-top"><span class="tq-tag">${esc(tagTitle(q.tag))}</span><span class="tq-src">${esc(b?.title || q.book)}${q.translated ? " · перевод" : ""}</span><span class="tq-sec">≈ ${secOf(q.ru)} с</span></div>
       <p class="tq-ru">${esc(q.ru)}</p>
+      ${q.why ? `<p class="tq-why"><b>Что уловил автор</b>${esc(q.why)}</p>` : ""}
       ${q.ar ? `<p class="tq-ar${open ? "" : " hidden"}" dir="rtl" lang="ar">${esc(q.ar)}</p>` : ""}
       <div class="tq-act">
         ${q.ar ? `<button type="button" data-a="ar">${open ? "Скрыть" : "Оригинал"}</button>` : ""}
@@ -70,7 +93,7 @@ export function initQuotes(d) {
   }
   function citeOf(q) {
     const b = bookOf(q.book);
-    return `${q.ru}\n\n${q.ar ? `${q.ar}\n\n` : ""}— ${b?.title || q.book}, «${b?.book || ""}», к аяту ${q.surah}:${q.ayah}${q.translated ? " (перевод с арабского)" : ""}`;
+    return `${q.ru}\n\n${q.ar ? `${q.ar}\n\n` : ""}${q.why ? `Что уловил автор: ${q.why}\n\n` : ""}— ${b?.author || b?.title || q.book}, «${b?.book || ""}», к аяту ${q.surah}:${q.ayah}${q.translated ? " (перевод с арабского)" : ""}`;
   }
   async function copy(text) {
     try { await navigator.clipboard.writeText(text); }
@@ -109,13 +132,14 @@ export function initQuotes(d) {
     if (!books.length) return toast("Отметьте хотя бы одну книгу.");
     const keys = chosenKeys();
     const run = ++st.run;
+    const mode = st.mode;
     const total = books.length * keys.length;
     let done = 0, failed = 0;
     const btn = $("tqFind");
     btn.textContent = "Ищу… нажмите, чтобы начать заново";
     const state = () => {
       if (run !== st.run) return;
-      const n = [...st.quotes.values()].filter((q) => keys.includes(`${q.surah}:${q.ayah}`)).length;
+      const n = [...st.quotes.values()].filter((q) => qMode(q) === mode && keys.includes(`${q.surah}:${q.ayah}`)).length;
       $("tqState").textContent = done < total
         ? `Читаю книги: ${done} из ${total} · найдено ${n}. Новые аяты разбираются до минуты, уже разобранные приходят сразу.`
         : `Готово: ${nQuotes(n)}${failed ? ` · не получилось ${failed}, нажмите «Найти цитаты» ещё раз` : ""}.`;
@@ -129,7 +153,7 @@ export function initQuotes(d) {
           if (run !== st.run) return;
           const [surah, ayah] = k.split(":").map(Number);
           try {
-            const r = await api("/quran/tafsir/quotes", { method: "POST", body: JSON.stringify({ book, surah, ayah }) });
+            const r = await api("/quran/tafsir/quotes", { method: "POST", body: JSON.stringify({ book, surah, ayah, mode }) });
             if (run !== st.run) return;
             if (r.hash && !seen.has(r.hash)) { seen.add(r.hash); for (const q of r.quotes || []) st.quotes.set(q.id, q); renderList(); }
           } catch (e) { failed++; console.warn("quotes", book, k, e); }
@@ -146,6 +170,10 @@ export function initQuotes(d) {
     haptic();
     e.target.checked ? st.books.add(id) : st.books.delete(id);
     d.save();
+  });
+  $("tqModeSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    haptic(); setMode(b.dataset.v); d.save();
   });
   $("tqTags").addEventListener("click", (e) => {
     const b = e.target.closest("[data-tag]"); if (!b) return;
@@ -173,14 +201,23 @@ export function initQuotes(d) {
   return {
     /** Сохранённые книги (или книги по умолчанию) и «Называть книгу». */
     restore(p) {
-      const ok = (p.quoteBooks || []).filter((id) => bookOf(id));
-      st.books = new Set(ok.length ? ok : cfg.defaults);
+      const only = (list) => (list || []).filter((id) => bookOf(id));
+      const ok = only(p.quoteBooks);
+      st.booksBy = { [modes[0].id]: new Set(ok.length ? ok : modes[0].defaults) };
+      for (const [m, list] of Object.entries(p.quoteModeBooks || {})) if (m !== modes[0].id && modes.some((x) => x.id === m)) st.booksBy[m] = new Set(only(list));
+      st.mode = modes.some((m) => m.id === p.quoteMode) ? p.quoteMode : modes[0].id;
+      st.books = st.booksBy[st.mode] || new Set(modeOf(st.mode).defaults.filter((b) => bookOf(b)));
       if (typeof p.quoteName === "boolean") $("tqName").checked = p.quoteName;
-      renderBooks();
+      renderModes(); renderBooks(); renderTags();
     },
-    prefs: () => ({ quoteBooks: [...st.books], quoteName: $("tqName").checked }),
+    prefs: () => {
+      const by = { ...st.booksBy, [st.mode]: st.books };
+      const first = modes[0].id;
+      const rest = Object.fromEntries(Object.entries(by).filter(([m]) => m !== first).map(([m, set]) => [m, [...set]]));
+      return { quoteBooks: [...(by[first] || [])], quoteMode: st.mode, quoteModeBooks: rest, quoteName: $("tqName").checked };
+    },
     /** Аяты поменялись: показываем цитаты только к выбранным. */
     refresh: renderList,
-    init() { st.books = new Set(cfg.defaults); renderBooks(); renderTags(); },
+    init() { st.books = new Set(modes[0].defaults); renderModes(); renderBooks(); renderTags(); },
   };
 }

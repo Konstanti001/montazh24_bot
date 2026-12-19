@@ -2,6 +2,7 @@ import {
   arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, istiadhaUrls, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, HADITH_TAFSIR, tafsirLang, stripBasmala, SURAH_AYAHS, tafsirPieces,
   type QuranReciter, isQuoteBook, type QuoteBookId,
   type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
+  withoutPageMarks,
 } from "@montazher/shared";
 import { ownVoiceIds } from "./textreels.ts";
 import { ayahTitle, hadithTafsir } from "./hadith.ts";
@@ -557,7 +558,7 @@ export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f
   let empty = 0;
   const several = list.length > 1;
   texts.forEach((t, i) => {
-    let clean = t.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
+    let clean = withoutPageMarks(t).replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
     if (!clean) { empty++; return; }
     if (out.at(-1) === clean) return;
     // Hadiths of several ayahs: each ayah's hadiths under its name, so it is clear which ayah they explain.

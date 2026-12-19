@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261219jn" />
-  <link rel="modulepreload" href="./frame.js?v=20261219jn" />
-  <link rel="modulepreload" href="./screen.js?v=20261219jn" />
-  <link rel="modulepreload" href="./tlvoice.js?v=20261219jn" />
-  <link rel="modulepreload" href="./zones.js?v=20261219jn" />
+  <link rel="modulepreload" href="./quran.js?v=20261219lg" />
+  <link rel="modulepreload" href="./frame.js?v=20261219lg" />
+  <link rel="modulepreload" href="./screen.js?v=20261219lg" />
+  <link rel="modulepreload" href="./tlvoice.js?v=20261219lg" />
+  <link rel="modulepreload" href="./zones.js?v=20261219lg" />
   <link rel="modulepreload" href="../subsettings.js?v=20261219fc" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
-  <link rel="modulepreload" href="./drum.js?v=20261219jn" />
-  <link rel="modulepreload" href="./quotes.js?v=20261219jn" />
+  <link rel="modulepreload" href="./drum.js?v=20261219lg" />
+  <link rel="modulepreload" href="./quotes.js?v=20261219lg" />
   <link rel="modulepreload" href="./seamless.js?v=20261217f" />
   <link rel="modulepreload" href="./lookstudio.js?v=20261216cut" />
   <link rel="modulepreload" href="./lookmath.js?v=20261215d" />
@@ -24,8 +24,8 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&family=Harmattan:wght@700&family=IBM+Plex+Sans+Arabic:wght@700&family=Noto+Sans+Arabic:wght@700&family=Alice&family=Lora:wght@700&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261219jn" />
-  <link rel="stylesheet" href="./screen.css?v=20261219jn" />
+  <link rel="stylesheet" href="./quran.css?v=20261219lg" />
+  <link rel="stylesheet" href="./screen.css?v=20261219lg" />
 </head>
 <body class="q1">
   <!-- «Reels Коран» на одном экране (Mi 2026-12-18, одобренная примерка): строка «сура, аяты · чтец» и «⋯», карусель
@@ -347,6 +347,10 @@
           <!-- «Цитаты из тафсиров» (Mi 2026-12-19, пока только владельцу): дословные кусочки книг, разложенные по аятам. -->
           <div id="tfQuoteBox" class="hidden">
             <p class="tf-note">Кусочки берутся из книг слово в слово, ИИ только выбирает их. Арабские книги переведены: оригинал под кнопкой «Оригинал».</p>
+            <!-- Что ищет ИИ (Mi 2026-12-19): «Ключевые цитаты», «Логика связки»; позже грамматика, хадисы и сира. -->
+            <div class="tf-sec">Что искать</div>
+            <div class="seg tf-seg hidden" id="tqModeSeg"></div>
+            <p id="tqModeAbout" class="tf-note"></p>
             <div class="tf-sec">Книги</div>
             <div id="tqBooks"></div>
             <div class="tf-sec">Темы</div>
@@ -405,6 +409,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261219jn"></script>
+  <script type="module" src="./quran.js?v=20261219lg"></script>
 </body>
 </html>
