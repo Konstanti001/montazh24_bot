@@ -26,6 +26,19 @@ export const unpackThemes = (rows, src = "ruku") => (rows || []).map(([n, surah,
  * выбирает, какие аяты ему подходят. Подтема, совпадающая с руку целиком, в общем списке не повторяется.
  */
 export const SRC_LABEL = { ruku: "руку", qul: "подтема", zuhayli: "аз-Зухайли" };
+/**
+ * Наши знаки разметок (просьба Mi 2026-12-19: «три символа наших фирменных, как в Коране знаки конца аята»). Одна
+ * семья: контур 24×24 со штрихом 1.6, лёгкая золотая заливка и точка в середине, как медальоны мусхафа. Руку —
+ * восьмиконечная звезда (целая тема); подтема — четырёхконечная, половина её лучей (часть темы); аз-Зухайли — круг,
+ * как знак конца аята ۝ (отрывок тафсира). Мелкие знаки острые: тупая звезда в 16–20 px похожа на шестерёнку.
+ */
+const DOT = '<circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/>';
+const TINT = 'fill="currentColor" fill-opacity=".2"';
+export const SRC_MARK = {
+  ruku: svg(`<path ${TINT} d="M12 2.4l1.76 5.35 5.03-2.54-2.54 5.03L21.6 12l-5.35 1.76 2.54 5.03-5.03-2.54L12 21.6l-1.76-5.35-5.03 2.54 2.54-5.03L2.4 12l5.35-1.76-2.54-5.03 5.03 2.54z"/>${DOT}`, "th-mark"),
+  qul: svg(`<path ${TINT} d="M12 2.4 15 9l6.6 3-6.6 3-3 6.6L9 15l-6.6-3L9 9z"/>${DOT}`, "th-mark"),
+  zuhayli: svg(`<circle ${TINT} cx="12" cy="12" r="8.4"/>${DOT}`, "th-mark"),
+};
 const SRC_ORDER = { ruku: 0, qul: 1, zuhayli: 2 };
 export function mergeThemes(ruku, zuh, sub = []) {
   const whole = new Set((ruku || []).map((t) => `${t.surah}:${t.from}-${t.to}`));
@@ -203,8 +216,11 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
     // Какие разметки: обе рядом или одна (сегменты, как переключатель в iOS).
     const seg = el("div", "tx-seg th-seg");
     for (const [v, label] of [["all", "Все"], ["ruku", "Руку"], ["qul", "Подтемы"], ["zuhayli", "Зухайли"]]) {
-      const b = el("button", v === mode ? "on" : "", label);
+      const b = el("button", v === mode ? "on" : "");
       b.type = "button";
+      // Знак разметки рядом с её названием: здесь человек узнаёт, что значит каждый знак.
+      b.innerHTML = SRC_MARK[v] || "";
+      b.append(label);
       b.onclick = () => { if (mode === v) return; haptic(); mode = v; for (const x of seg.children) x.classList.toggle("on", x === b); listTop = 0; paintList(list); scroll.scrollTop = 0; };
       seg.append(b);
     }
@@ -246,9 +262,11 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
     const n = itemsOf(t.n).length;
     const range = full ? rangeText(t, surahs) : `${t.from}${t.to > t.from ? `–${t.to}` : ""}`;
     // Подтемы и отрывки аз-Зухайли среди всех разметок помечены: видно, что это другой вариант тех же аятов.
-    const hint = mode === "all" && t.src !== "ruku" ? `${SRC_LABEL[t.src]} · ${range}` : range;
-    const b = row(g, { text: t.name, hint, cls: t.src === "ruku" ? "" : `th-${t.src}`, chev: true, onClick: () => { listTop = scroll.scrollTop; showTheme(t); } });
-    if (n) b.querySelector(".rc-name").append(el("span", "th-count", ` · ${n} зап.`));
+    // Среди всех разметок у каждой строки свой знак (руку, подтема, аз-Зухайли), как в сегментах над списком.
+    const b = row(g, { text: t.name, hint: range, cls: t.src === "ruku" ? "" : `th-${t.src}`, chev: true, onClick: () => { listTop = scroll.scrollTop; showTheme(t); } });
+    const nm = b.querySelector(".rc-name");
+    if (mode === "all" && nm) { nm.insertAdjacentHTML("afterbegin", SRC_MARK[t.src] || ""); nm.setAttribute("aria-label", `${SRC_LABEL[t.src]}: ${t.name}`); }
+    if (n) nm.append(el("span", "th-count", ` · ${n} зап.`));
     return b;
   }
 
