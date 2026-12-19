@@ -1,19 +1,19 @@
 // Голос под полоской времени единого экрана (Mi 2026-12-19): чтец и озвучка перевода звучат так, как в ролике.
 // Раньше один <audio> менял файл на каждом аяте: iPhone заново открывал файл, и на каждом стыке была микропауза
-// 0,1–0,2 с полной тишины (у «Своей записи» стыки должны сходиться встык, как в оригинале). Теперь куски раскладываются
-// через Web Audio с точностью до отсчёта (как «Послушать» у чтеца, seamless.js): служебная тишина MP3 срезается,
-// тихие края режутся как при сборке (кроме «Своей записи» и файлов со временем слов), между кусками ровно та пауза,
-// что в расчёте ролика (у «Своей записи» ноль), связанные аяты встык. Полоска, текст и подсветка идут за звуком.
+// 0,1–0,2 с полной тишины (у «Своей записи» стыки должны сходиться встык, как в оригинале). Теперь все куски заранее
+// скачиваются, расшифровываются (OfflineAudioContext, звук телефона не трогается) и складываются в ОДНУ запись WAV
+// так же, как ролик: служебная тишина MP3 срезана, тихие края режутся как при сборке (кроме «Своей записи» и файлов со
+// временем слов), между кусками ровно та пауза, что в расчёте ролика (у «Своей записи» ноль), связанные аяты встык.
+// Запись играет обычный <audio>: так звук идёт и на iPhone (Web Audio в Telegram на iPhone молчал — так было и с
+// «Послушать нарезку», cutcompare.js, Mi 2026-12-17, и с первым выпуском этой полоски, Mi 2026-12-19).
+// Полоска, текст и подсветка идут за звуком.
 
-import {
-  audioContext, idle, fade, unmuteWebAudio, decode, mp3Gapless, encoderTrim, edgeTrim, applyFades,
-  JOIN_FADE_SEC, EDGE_FADE_SEC, FADE_MS, SOFT_FADE_MS,
-} from "./seamless.js?v=20261217f";
+import { decode, mp3Gapless, encoderTrim, edgeTrim, applyFades, JOIN_FADE_SEC, EDGE_FADE_SEC } from "./seamless.js?v=20261217f";
 
-/** Сколько секунд звука держать запланированными вперёд (дальше не качаем: длинный выбор не съедает память). */
-export const AHEAD_SEC = 20;
-/** Сколько расшифрованных файлов держать в памяти телефона (Аль-Фатиха с переводом — 14 кусков). */
-export const KEEP_FILES = 16;
+/** Частота записи полоски (одна дорожка, моно: предпросмотр, а память телефона не бесконечна). */
+export const TRACK_RATE = 44100;
+/** Сколько файлов качать сразу. */
+export const FETCH_AT_ONCE = 4;
 /** Разрез внутри файла (предложение и его перевод) сдвигается к самому тихому месту рядом, как сборка режет на паузе. */
 export const CUT_SEEK_SEC = 0.4;
 /** Мягкий край на разрезе внутри файла. */
@@ -100,157 +100,209 @@ export function pieceRange(chs, rate, len, g, { trim = true, cut = null, prevJoi
   return { a, z, cutIn: f0 > 0, cutOut: f1 < 1 };
 }
 
+/**
+ * Где куски лежат в записи: подряд, с паузами расчёта ролика. `lens[k]` — настоящая длина куска k в секундах (null —
+ * не скачался: на его месте пауза по расчёту полоски). Первый кусок стоит на своём `at`, поэтому до него запись =
+ * полоска. Возвращает [{ k, start, len, at, dur }] и длину записи.
+ */
+export function layoutSegs(items, lens) {
+  const segs = [];
+  let end = null, prev = -1;
+  items.forEach((it, k) => {
+    const len = lens[k];
+    if (!(len > 0)) return;
+    let start;
+    if (end === null) start = it.at;
+    else if (prev === k - 1) start = end + gapBefore(items, k);
+    else start = end + Math.max(0, it.at - (items[prev].at + items[prev].dur));
+    segs.push({ k, start, len, at: it.at, dur: it.dur });
+    end = start + len; prev = k;
+  });
+  return { segs, total: end === null ? 0 : end + 0.05 };
+}
+
+/** Место в записи для момента полоски `t` (обратное к clockAt). */
+export function trackPos(segs, t) {
+  if (!segs.length) return t;
+  let s = null;
+  for (const x of segs) if (x.at <= t + 1e-6) s = x;
+  if (!s) return Math.max(0, segs[0].start - (segs[0].at - t));
+  if (t < s.at + s.dur) return s.start + ((t - s.at) / s.dur) * s.len;
+  const i = segs.indexOf(s), next = segs[i + 1];
+  const p = s.start + s.len + (t - s.at - s.dur);
+  return next ? Math.min(p, next.start) : p;
+}
+
+/** Куски одной записи (моно) → 16-бит WAV. */
+export function wavMono(ch, rate) {
+  const n = ch.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  const out = new Int16Array(buf, 44, n);
+  for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, ch[i])); out[i] = x < 0 ? x * 0x8000 : x * 0x7fff; }
+  return buf;
+}
+
 // ---------- проигрыватель ----------
+
+/** 0,1 с тишины: ею <audio> «будится» прямо в нажатии (iPhone потом даёт ему играть без нового нажатия). */
+let SILENCE = "";
+const silence = () => (SILENCE ||= URL.createObjectURL(new Blob([wavMono(new Float32Array(800), 8000)], { type: "audio/wav" })));
 
 /**
  * Голос полоски. `list()` — куски (`/quran/timeline` → audio): { url, at, dur, trim, joined, cut, tts, key }.
  * `narration()` — озвучка «Диктора» ({ parts: [{ url, pause, key }], rate } или null), её просят только на ▶.
- * `el` — <audio> для тишины против переключателя «Бесшумно» на старых iPhone.
+ * `fetcher(url)` — как скачать файл не из нашего хранилища (через наш адрес: у чужих CDN нет разрешения CORS).
  */
-export function timelineVoice({ list, narration = async () => null, el = null }) {
-  const files = new Map(); // url → Promise<{ audio, g }>
-  let nar = null; // Promise<Map key → { parts, rate }>
-  let run = null;
+export function timelineVoice({ list, narration = async () => null, fetcher = (u) => fetch(u) }) {
+  const el = new Audio();
+  el.preload = "auto";
+  el.playsInline = true;
+  let track = null; // { items, segs, total, url }
+  let building = null; // { items, promise }
+  let run = null; // { t0, live, dead }
 
-  function file(url) {
-    if (!files.has(url)) {
-      const ctx = audioContext(); idle(); // контекст для расшифровки; сон не мешает decodeAudioData
-      const ac = typeof AbortController === "function" ? new AbortController() : null;
-      const timer = setTimeout(() => ac?.abort(), 20000);
-      const p = fetch(url, ac ? { signal: ac.signal } : undefined).then(async (r) => {
-        if (!r.ok) throw new Error(String(r.status));
-        const bytes = await r.arrayBuffer();
-        const g = mp3Gapless(new Uint8Array(bytes.slice(0, 8192)));
-        return { audio: await decode(ctx, bytes), g };
-      }).finally(() => clearTimeout(timer));
-      p.catch(() => files.delete(url));
-      files.set(url, p);
-      // Память телефона: старые файлы уходят первыми (Map хранит порядок добавления).
-      while (files.size > KEEP_FILES) files.delete(files.keys().next().value);
-    }
-    return files.get(url);
+  const OAC = typeof window !== "undefined" ? window.OfflineAudioContext || window.webkitOfflineAudioContext : null;
+  const ours = (u) => /^(blob:|\/)/.test(u) || /\.r2\.cloudflarestorage\.com\//.test(u);
+  async function bytesOf(url) {
+    const r = ours(url) ? await fetch(url) : await fetcher(url);
+    if (!r.ok) throw new Error(String(r.status));
+    return r.arrayBuffer();
   }
-  function narr() {
-    if (!nar) {
-      nar = Promise.resolve().then(narration).then((r) => {
-        const by = new Map();
-        for (const p of r?.parts || []) { if (!by.has(p.key)) by.set(p.key, []); by.get(p.key).push(p); }
-        return { by, rate: Number(r?.rate) || 1 };
-      });
-      nar.catch(() => { nar = null; });
-    }
-    return nar;
+  async function decoded(ctx, url) {
+    const bytes = await bytesOf(url);
+    const g = mp3Gapless(new Uint8Array(bytes.slice(0, 8192)));
+    const audio = await decode(ctx, bytes);
+    return { audio, g };
   }
+  const mono = (audio) => {
+    const n = audio.numberOfChannels;
+    if (n === 1) return [audio.getChannelData(0)];
+    const out = new Float32Array(audio.length);
+    for (let c = 0; c < n; c++) { const d = audio.getChannelData(c); for (let i = 0; i < out.length; i++) out[i] += d[i] / n; }
+    return [out];
+  };
 
-  /** Буфер куска, как он звучит в ролике, и с какой скоростью его играть. */
-  async function shape(ctx, item, prevJoined) {
+  /** Звук куска, как он звучит в ролике (Float32, частота TRACK_RATE). */
+  async function piece(ctx, item, prevJoined, nar) {
     const joined = Boolean(item.joined);
     if (item.tts) {
-      const n = await narr();
-      const parts = n.by.get(item.key);
+      const n = await nar;
+      const parts = n?.by.get(item.key);
       if (!parts?.length) throw new Error("no narration");
-      const got = await Promise.all(parts.map((p) => file(p.url)));
-      const rate = got[0].audio.sampleRate, chN = Math.max(...got.map((x) => x.audio.numberOfChannels));
-      const pieces = got.map((x, i) => {
-        const chs = Array.from({ length: x.audio.numberOfChannels }, (_, c) => x.audio.getChannelData(c));
+      const got = await Promise.all(parts.map((p) => decoded(ctx, p.url)));
+      const rate = TRACK_RATE;
+      const bits = got.map((x, i) => {
+        const chs = mono(x.audio);
         const { a, z } = pieceRange(chs, rate, x.audio.length, x.g, { trim: true });
-        return { chs, a, z, pause: i < got.length - 1 ? Math.round((Number(parts[i].pause) || 0) * rate) : 0 };
+        return { d: chs[0].subarray(a, z), pause: i < got.length - 1 ? Math.round((Number(parts[i].pause) || 0) * rate) : 0 };
       });
-      const total = pieces.reduce((s, p) => s + (p.z - p.a) + p.pause, 0);
-      const buf = ctx.createBuffer(chN, Math.max(1, total), rate);
-      for (let c = 0; c < chN; c++) {
-        const out = buf.getChannelData(c); let o = 0;
-        for (const p of pieces) { out.set(p.chs[Math.min(c, p.chs.length - 1)].subarray(p.a, p.z), o); o += p.z - p.a + p.pause; }
-      }
-      applyFades(Array.from({ length: chN }, (_, c) => buf.getChannelData(c)), Math.round(EDGE_FADE_SEC * rate), Math.round(EDGE_FADE_SEC * rate));
-      return { buf, speed: n.rate };
+      // Скорость «Диктора» (rate) — как у «Прослушать перевод»: растягиваем простым пересчётом отсчётов.
+      const speed = n.rate || 1;
+      const raw = new Float32Array(bits.reduce((x, b) => x + b.d.length + b.pause, 0));
+      let o = 0; for (const b of bits) { raw.set(b.d, o); o += b.d.length + b.pause; }
+      const out = speed === 1 ? raw : Float32Array.from({ length: Math.floor(raw.length / speed) }, (_, i) => raw[Math.min(raw.length - 1, Math.round(i * speed))]);
+      applyFades([out], Math.round(EDGE_FADE_SEC * rate), Math.round(EDGE_FADE_SEC * rate));
+      return out;
     }
-    const { audio, g } = await file(item.url);
+    const { audio, g } = await decoded(ctx, item.url);
+    const chs = mono(audio);
+    const r = pieceRange(chs, audio.sampleRate, audio.length, g, { trim: item.trim !== false, cut: item.cut || null, prevJoined, joined });
+    const out = chs[0].slice(r.a, r.z);
     const rate = audio.sampleRate;
-    const chs = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
-    const r = pieceRange(chs, rate, audio.length, g, { trim: item.trim !== false, cut: item.cut || null, prevJoined, joined });
-    const buf = ctx.createBuffer(chs.length, Math.max(1, r.z - r.a), rate);
-    const out = chs.map((c, k) => { buf.getChannelData(k).set(c.subarray(r.a, r.z)); return buf.getChannelData(k); });
     const fin = r.cutIn ? CUT_FADE_SEC : prevJoined ? JOIN_FADE_SEC : EDGE_FADE_SEC;
     const fout = r.cutOut ? CUT_FADE_SEC : joined ? JOIN_FADE_SEC : EDGE_FADE_SEC;
-    applyFades(out, Math.round(fin * rate), Math.round(fout * rate));
-    return { buf, speed: 1 };
+    applyFades([out], Math.round(fin * rate), Math.round(fout * rate));
+    return out;
+  }
+
+  /** Собрать запись всех кусков (один раз на набор кусков; перемотка потом мгновенная). */
+  async function build(items) {
+    const ctx = new OAC(1, 1, TRACK_RATE);
+    const nar = items.some((x) => x.tts) ? Promise.resolve().then(narration).then((r) => {
+      const by = new Map();
+      for (const p of r?.parts || []) { if (!by.has(p.key)) by.set(p.key, []); by.get(p.key).push(p); }
+      return { by, rate: Number(r?.rate) || 1 };
+    }).catch(() => null) : null;
+    const outs = new Array(items.length).fill(null);
+    let next = 0;
+    const worker = async () => {
+      for (let k = next++; k < items.length; k = next++) {
+        try { outs[k] = await piece(ctx, items[k], k > 0 && Boolean(items[k - 1].joined), nar); } catch { outs[k] = null; }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(FETCH_AT_ONCE, items.length) }, worker));
+    // Связанный кусок, у которого пропал сосед, всё равно встаёт встык: это не хуже паузы.
+    const { segs, total } = layoutSegs(items, outs.map((o) => (o ? o.length / TRACK_RATE : null)));
+    if (!segs.length) return { items, segs, total: 0, url: null };
+    const mix = new Float32Array(Math.ceil(total * TRACK_RATE));
+    for (const sg of segs) {
+      const d = outs[sg.k], at = Math.round(sg.start * TRACK_RATE), m = Math.min(d.length, mix.length - at);
+      for (let i = 0; i < m; i++) mix[at + i] += d[i];
+    }
+    return { items, segs, total, url: URL.createObjectURL(new Blob([wavMono(mix, TRACK_RATE)], { type: "audio/wav" })) };
+  }
+  function ensure(items) {
+    if (track && sameVoices(track.items, items)) return Promise.resolve(track);
+    if (building && sameVoices(building.items, items)) return building.promise;
+    const promise = build(items).then((tr) => {
+      if (building?.promise === promise) building = null;
+      if (track?.url && track.url !== tr.url) URL.revokeObjectURL(track.url);
+      track = tr;
+      return tr;
+    });
+    promise.catch(() => { if (building?.promise === promise) building = null; });
+    building = { items, promise };
+    return promise;
+  }
+
+  function startEl(me, t) {
+    if (!track?.url) { me.dead = true; return; }
+    const pos = trackPos(track.segs, t);
+    if (el.getAttribute("src") !== track.url) {
+      el.src = track.url;
+      // iPhone забывает место, заданное до загрузки файла: ставим его ещё раз, когда файл открылся.
+      el.addEventListener("loadedmetadata", () => { if (run === me && Math.abs(el.currentTime - pos) > 0.3) { try { el.currentTime = pos; } catch { /* ещё не открыт */ } } }, { once: true });
+    }
+    try { el.currentTime = pos; } catch { /* файл ещё не открыт: место встанет после загрузки */ }
+    me.from = pos;
+    me.live = true;
+    el.play().catch(() => { if (run === me) me.dead = true; });
   }
 
   /** Играть с момента полоски `t0`. Вызывать из нажатия (iPhone пускает звук только так). false — звука нет. */
-  function play(t0, { soft = true } = {}) {
-    stop(false);
+  function play(t0) {
+    stop();
     const items = list() || [];
-    const k0 = firstFrom(items, t0);
-    if (k0 < 0) return false;
-    const ctx = audioContext();
-    const keep = unmuteWebAudio(el);
-    const master = ctx.createGain();
-    master.gain.value = 0;
-    master.connect(ctx.destination);
-    fade(ctx, master, 1, soft ? SOFT_FADE_MS : FADE_MS);
-    const me = run = { items, ctx, master, keep, segs: [], sources: [], stopped: false, t0, t0At: ctx.currentTime + 0.06, hold: items[k0].at };
-    nar = null; // озвучку «Диктора» страница помнит сама (по выбору), здесь спрашиваем её заново на каждый ▶
-    if (items.some((x) => x.tts)) narr();
-    (async () => {
-      let end = null, prevJoined = false, prevIdx = -1;
-      for (let k = k0; k < items.length; k++) {
-        if (me.stopped) return;
-        const item = items[k];
-        me.hold = Math.max(t0, item.at);
-        for (let j = k + 1; j <= k + 2 && j < items.length; j++) if (items[j].url) file(items[j].url).catch(() => {});
-        while (!me.stopped && end !== null && end - ctx.currentTime > AHEAD_SEC) await new Promise((r) => setTimeout(r, 300));
-        let shaped;
-        try { shaped = await shape(ctx, item, prevJoined && prevIdx === k - 1); } catch { prevJoined = false; continue; }
-        if (me.stopped) return;
-        const len = shaped.buf.duration / shaped.speed;
-        let start, offset = 0;
-        if (end === null) {
-          if (t0 > item.at) { offset = Math.min(len - 0.01, ((t0 - item.at) / item.dur) * len); start = Math.max(me.t0At, ctx.currentTime + 0.03); }
-          else start = me.t0At + (item.at - t0);
-        } else {
-          // Прошлый кусок не пропал — пауза как в ролике; пропал — пауза до этого куска по расчёту полоски.
-          const p = items[prevIdx];
-          start = end + (prevIdx === k - 1 ? gapBefore(items, k) : Math.max(0, item.at - (p.at + p.dur)));
-        }
-        // Сеть не успела: кусок встаёт, как только готов (полоска ждала его на `hold`).
-        if (start < ctx.currentTime + 0.03) start = ctx.currentTime + 0.03;
-        const src = ctx.createBufferSource();
-        src.buffer = shaped.buf;
-        if (shaped.speed !== 1) src.playbackRate.value = shaped.speed;
-        src.connect(master);
-        src.start(start, offset * shaped.speed);
-        me.sources.push(src);
-        src.onended = () => { me.sources = me.sources.filter((s) => s !== src); };
-        me.segs.push({ start: start - offset, len, at: item.at, dur: item.dur });
-        if (me.segs.length > 64) me.segs.shift();
-        end = start - offset + len;
-        prevJoined = Boolean(item.joined); prevIdx = k;
-      }
-      if (!me.stopped) me.hold = null;
-    })();
+    if (firstFrom(items, t0) < 0) return false;
+    const me = run = { t0, live: false, dead: false, from: 0 };
+    if (track && sameVoices(track.items, items)) { startEl(me, t0); return true; }
+    // Записи ещё нет: <audio> «будим» в самом нажатии, а играть он начнёт сам, когда всё скачается (полоска ждёт).
+    el.src = silence();
+    el.play().then(() => { if (run === me && !me.live) el.pause(); }, () => {});
+    ensure(items).then(() => { if (run === me && sameVoices(items, list())) startEl(me, me.t0); }, () => { if (run === me) me.dead = true; });
     return true;
   }
 
-  /** Время полоски по звуку; null — голос не играет. */
+  /** Время полоски по звуку; null — голос не ведёт время (нет звука, кончился): полоску ведут часы. */
   function time() {
-    if (!run || run.stopped) return null;
-    return clockAt(run.segs, run.ctx.currentTime, run.hold, run.t0, run.t0At);
+    const me = run;
+    if (!me || me.dead) return null;
+    if (!me.live) return me.t0; // запись собирается: полоска ждёт
+    if (el.ended) return null;
+    // Пока <audio> не встал на нужное место (iPhone ставит его после загрузки), держим момент нажатия.
+    const now = el.currentTime;
+    if (Math.abs(now - me.from) > 1 && now < me.from) return me.t0;
+    return clockAt(track.segs, now, null, me.t0, 0);
   }
 
-  function stop(soft = true) {
-    const me = run;
-    if (!me || me.stopped) return;
-    me.stopped = true;
+  function stop() {
     run = null;
-    const ms = soft ? SOFT_FADE_MS : FADE_MS;
-    fade(me.ctx, me.master, 0, ms);
-    setTimeout(() => {
-      for (const s of me.sources) { try { s.stop(); } catch { /* уже кончился */ } }
-      me.master.disconnect();
-      idle();
-    }, ms + 30);
-    if (me.keep) { me.keep.pause(); me.keep.removeAttribute("src"); me.keep.load?.(); }
+    if (!el.paused) el.pause();
   }
-  return { play, stop, time };
+  /** Собрать запись заранее (страница открылась, звук ещё не нажимали): первый ▶ тогда звучит сразу. */
+  const warm = () => { const items = list() || []; if (items.length && !items.some((x) => x.tts)) ensure(items).catch(() => {}); };
+  return { play, stop, time, warm };
 }

@@ -977,6 +977,29 @@ quran.get("/pic", async (c) => {
   return new Response(r.body, { headers: { "content-type": type, "cache-control": "private, max-age=3600" } });
 });
 
+/**
+ * Аудио чужих CDN для голоса под полоской времени (Mi 2026-12-19): страница складывает куски в одну запись и должна
+ * прочитать их байты, а у CDN записи перевода Кулиева и Quran.Foundation нет разрешения CORS. Только эти адреса и
+ * только звук до 40 МБ: адрес не должен служить воротами куда угодно.
+ */
+const AUDIO_PROXY_MAX_BYTES = 40 * 1024 * 1024;
+export function audioProxyOk(u: string): boolean {
+  let url: URL;
+  try { url = new URL(u); } catch { return false; }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
+  if (url.hostname === "cdn.islamic.network") return url.pathname.startsWith("/quran/audio/");
+  return ["verses.quran.foundation", "verses.quran.com", "audio.qurancdn.com"].includes(url.hostname);
+}
+quran.get("/audio", async (c) => {
+  const u = c.req.query("u") ?? "";
+  if (!audioProxyOk(u)) return c.json({ error: "bad_url" }, 400);
+  const r = await fetch(u, { headers: { "User-Agent": "montazh24-bot" }, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+  const type = r?.headers.get("content-type") ?? "";
+  if (!r?.ok || !r.body || !(type.startsWith("audio/") || type === "application/octet-stream" || type === "binary/octet-stream")
+    || Number(r.headers.get("content-length") ?? 0) > AUDIO_PROXY_MAX_BYTES) return c.json({ error: "no_audio" }, 502);
+  return new Response(r.body, { headers: { "content-type": type.startsWith("audio/") ? type : "audio/mpeg", "cache-control": "private, max-age=86400" } });
+});
+
 quran.get("/look-bgs", async (c) => {
   type Bg = { url: string; thumb?: string; title: string; q: string };
   const hit = await c.env.BUCKET.get(LOOK_BGS_KEY).then((o) => o?.json<{ at: number; bgs: Record<string, Bg> }>()).catch(() => null);

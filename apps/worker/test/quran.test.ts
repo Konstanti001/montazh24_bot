@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { globalAyah, istiadhaUrls, parseBrandbook, parseTextReelSpec, SURAH_AYAHS } from "@montazher/shared";
-import { quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
+import { audioProxyOk, quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
 import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirPlan } from "../src/lib/quran.ts";
 import { quranCaption, mp3Seconds, istiadhaKey } from "../src/lib/quran.ts";
 
@@ -947,4 +947,16 @@ test("цитаты из тафсира: только владельцу; ИИ н
     assert.equal(((await r.json()) as any).cached, true);
     assert.equal(ai, 1, "тот же текст второй раз не разбирается");
   } finally { restore(); }
+});
+
+test("аудио чужих CDN для полоски времени: только запись перевода Кулиева и файлы Quran.Foundation", () => {
+  assert.ok(audioProxyOk("https://cdn.islamic.network/quran/audio/128/ru.kuliev-audio/1.mp3"));
+  assert.ok(audioProxyOk("https://verses.quran.foundation/Alafasy/mp3/001001.mp3"));
+  assert.ok(audioProxyOk("https://audio.qurancdn.com/Alafasy/mp3/001001.mp3"));
+  assert.ok(!audioProxyOk("https://cdn.islamic.network/other/file.mp3"));
+  assert.ok(!audioProxyOk("http://verses.quran.foundation/a.mp3"));
+  assert.ok(!audioProxyOk("https://user:pw@verses.quran.com/a.mp3"));
+  assert.ok(!audioProxyOk("https://verses.quran.com:8443/a.mp3"));
+  assert.ok(!audioProxyOk("https://evil.example/quran/audio/1.mp3"));
+  assert.ok(!audioProxyOk("not a url"));
 });

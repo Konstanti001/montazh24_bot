@@ -1,7 +1,7 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219tv";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219tw";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js?v=20261219tq";
@@ -2573,6 +2573,8 @@ const H = {
   addPhotos: () => $("photoFiles").click(),
   tailSec: () => (tfOn() ? tfSec() + 1 : 0),
   trNarration: () => trNarration(),
+  // Аудио чужих CDN (запись перевода Кулиева, файлы Quran.Foundation) — через наш адрес: у них нет разрешения CORS для страницы.
+  fetchAudio: (u) => fetch(`/api/quran/audio?u=${encodeURIComponent(u)}`, { headers: { "X-Telegram-Init-Data": initData } }),
   reelData() { summary(); return $("summary").innerHTML; },
   voiceLabel: () => (readEff() === "ar" ? "выкл" : `${TR_VOICES[S.trVoice] || ""} · ${readEff() === "tr" ? "вместо чтеца" : TR_WHEN[S.trWhen]}`),
   tafsirLabel: () => (tfOn() ? $("tafsirName").textContent || "вкл" : "выкл"),
