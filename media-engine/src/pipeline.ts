@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EMOJI, frameSize, isEmojiKey, logoPad, type Brandbook, type Phrase, type ReelLabel, type Word } from "@montazher/shared";
-import { buildAss, type TranslationLine } from "./ass.ts";
+import { EMOJI, frameSize, isEmojiKey, logoInStack, logoPad, type Brandbook, type Phrase, type ReelLabel, type Word } from "@montazher/shared";
+import { buildAss, type AssLayout, type TranslationLine } from "./ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, wordGaps, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
 import type { MotionClip } from "./motion.ts";
@@ -371,7 +371,16 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     const m = remapWords([{ w: l.text, start: l.start, end: l.end }], keep)[0];
     return m ? { ...l, start: m.start, end: m.end } : null;
   }).filter((l): l is ReelLabel => Boolean(l));
-  await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText, labels }), "utf8");
+  // A Quran card look puts a logo at its standard middle place into the column of captions (the zone pass of
+  // `buildAss`): it needs the logo's height in the frame and says where the logo's middle goes.
+  const layout: AssLayout = {};
+  const logo0 = b.overlay.logo;
+  let logoH = 0;
+  if (input.logoPath && logo0.enabled && b.subtitles.zones && logoInStack(logo0)) {
+    const li = await probe(input.logoPath).catch(() => null);
+    if (li && li.width > 0 && li.height > 0) logoH = Math.round((logoWidth(logo0) * li.height) / li.width);
+  }
+  await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText, labels, ...(logoH ? { logo: { h: logoH } } : {}), out: layout }), "utf8");
   const { w: VIDEO_W, h: VIDEO_H } = frameSize(b);
 
   const args: string[] = ["-hide_banner", "-nostats", "-y", "-i", input.sourcePath];
@@ -496,7 +505,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   if (useLogo) {
     const l = b.overlay.logo;
     g.push(`[${logoIdx}:v]scale=${logoWidth(l)}:-1,format=rgba,colorchannelmixer=aa=${l.opacity.toFixed(2)}[lg]`);
-    g.push(`[v2][lg]overlay=${logoPos(l)}:shortest=0,format=yuv420p[vfin]`);
+    g.push(`[v2][lg]overlay=${logoPos(layout.logoY !== undefined ? { ...l, y: layout.logoY } : l)}:shortest=0,format=yuv420p[vfin]`);
   } else {
     g.push(`[v2]format=yuv420p[vfin]`);
   }

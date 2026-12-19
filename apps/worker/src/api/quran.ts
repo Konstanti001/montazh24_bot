@@ -1163,10 +1163,10 @@ quran.post("/render", async (c) => {
     brandbook = patchBrandbook(brandbook, { subtitles: { enabled: ayahOn || trLine, mainOn: ayahOn, translation: { on: trLine } } });
   }
   if (card) {
-    const zones = cleanZones(body.subtitles?.at), dy = Number(body.subtitles?.dy);
-    if (zones || (Number.isFinite(dy) && Math.abs(dy) >= 0.002)) {
-      brandbook = patchBrandbook(brandbook, { subtitles: { ...(zones ? { zones } : {}), ...(Number.isFinite(dy) && Math.abs(dy) >= 0.002 ? { blockDy: Math.max(-0.5, Math.min(0.5, Math.round(dy * 10000) / 10000)) } : {}) } });
-    }
+    // `zones` is always set for a card look (empty when nothing was moved): the reel then lays its captions out like
+    // the card (the zone pass of media-engine/src/ass.ts) and moves the text block with `blockDy`.
+    const zones = cleanZones(body.subtitles?.at) ?? {}, dy = Number(body.subtitles?.dy);
+    brandbook = patchBrandbook(brandbook, { subtitles: { zones, ...(Number.isFinite(dy) && Math.abs(dy) >= 0.002 ? { blockDy: Math.max(-0.5, Math.min(0.5, Math.round(dy * 10000) / 10000)) } : {}) } });
   }
   // The ayah number's sign chosen on the page: the mushaf's ornament (default), our ring or the «узор».
   const mark = body.subtitles?.numMark;

@@ -353,18 +353,28 @@ export function initFrame(H) {
     const label = p.label && pv.label.size ? smp.label[fmt] : "";
     const lz = label ? zoneOf(l, p, "label") : "";
     const labIn = lz === "ayah" ? (pv.label.place === "above" ? "above" : "below") : "";
-    const lab = (inBlock) => `<div class="pk-pl" data-k="label"${inBlock ? ' data-u="lb"' : ""} style="${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label).replace("◆", '<b class="pk-dia">◆</b>')}</div>`;
+    // Подпись у аята стоит сразу над или под текстом, но в середину кадра встают только аят с переводом: так их ставит
+    // ролик (labelAt в ass.ts: под текстом через 0,7 её размера, над ним через 0,28), карточка не уводит текст вверх.
+    const labAt = (where) => where === "above" ? `position:absolute;left:0;right:0;bottom:calc(100% - ${cq(plateBox.top)});margin-bottom:${cq((pv.label.size || 30) * 0.28)};`
+      : `position:absolute;left:0;right:0;top:calc(100% - ${cq(plateBox.bottom)});margin-top:${cq((pv.label.size || 30) * 0.7)};`;
+    const lab = (inBlock) => `<div class="pk-pl" data-k="label"${inBlock ? ' data-u="lb"' : ""} style="${inBlock ? labAt(inBlock) : ""}${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label).replace("◆", '<b class="pk-dia">◆</b>')}</div>`;
     const glow = pv.ar.glow ? `text-shadow:0 0 ${cq(10)} ${pv.ar.glow},0 0 ${cq(28)} ${pv.ar.glow};` : `text-shadow:0 ${cq(3)} ${cq(8)} rgba(0,0,0,.5);`;
     // Длинный аят рисуется мельче, как ролик умещает аят целиком (короткий держит размер вида).
     const n = letters(smp.words.join("")), fitAr = clamp(Math.sqrt(26 / Math.max(1, n)), 0.42, 1), fitTr = clamp(Math.sqrt(70 / Math.max(1, smp.tr.length)), 0.6, 1);
+    // Карточка за текстом («Стеклянная карточка») с теми же полями, что рисует ролик (decoLines в ass.ts): поле — 0,32
+    // размера аята, у блока по центру сверху и снизу его 0,55, по бокам карточка на полполя шире строки, но не ближе 4 %
+    // к краю кадра; скругление 48. Подпись у аята ролик ставит от текста, а не от карточки (plateBox).
+    const platePad = d.plate ? Math.round(arBase * fitAr * 0.32) : 0, sidePx = (W - 920) / 2;
+    const plateBox = { top: platePad * (d.center ? 0.55 : 1), bottom: platePad * (d.center ? 0.55 : 0.6), left: Math.max(W * 0.04, sidePx - platePad * 0.5) };
     const tall = pv.ar.sy && pv.ar.sy !== 100 ? `transform:scaleY(${(pv.ar.sy / pv.ar.sx).toFixed(3)});` : "";
     const arSize = arBase * (arF.em || 0.603) * fitAr * ((pv.ar.sx || 100) / 100);
     const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
     const arOn = S.arOn && smp.words.length, trOn = S.trOn && smp.tr;
     const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp) : ""}</div>` : "";
     const tr = trOn ? `<div class="pk-ptr" data-k="tr" style="${fontCss(trF, (pv.tr.size || 40) * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${esc(smp.tr)}</div>` : "";
-    const block = [labIn === "above" ? lab(true) : "", ar, d.line === "between" && arOn && trOn ? line(d.width) : "", tr, labIn === "below" ? lab(true) : "", d.line === "under" ? line(d.width) : ""].join("");
-    const plate = d.plate ? `background:${d.plateColor}${Math.round(d.plate * 2.55).toString(16).padStart(2, "0")};border:1px solid rgba(255,255,255,.35);border-radius:${cq(40)};padding:${cq(36)} ${cq(30)};left:${W > 1080 ? "24%" : "5%"};right:${W > 1080 ? "24%" : "5%"};` : `left:${side};right:${side};`;
+    const block = [labIn === "above" ? lab("above") : "", ar, d.line === "between" && arOn && trOn ? line(d.width) : "", tr, labIn === "below" ? lab("below") : "", d.line === "under" ? line(d.width) : ""].join("");
+    const plateX = `${((plateBox.left / W) * 100).toFixed(2)}%`;
+    const plate = d.plate ? `background:${d.plateColor}${Math.round(d.plate * 2.55).toString(16).padStart(2, "0")};border:${cq(2)} solid rgba(255,255,255,.35);border-radius:${cq(48)};padding:${cq(plateBox.top)} ${cq(sidePx - plateBox.left)} ${cq(plateBox.bottom)};left:${plateX};right:${plateX};` : `left:${side};right:${side};`;
     const place = d.center ? "top:50%;transform:translateY(calc(-50% + var(--dy, 0px)))" : `bottom:${((1 - pv.ar.y) * 100).toFixed(2)}%`;
     // Заголовок и «Тема»: слой заголовка вида. Одна тема стоит на месте заголовка, с заголовком — строкой под ним
     // (висит под заголовком и переезжает вместе с ним, пока её не перенесли отдельно).

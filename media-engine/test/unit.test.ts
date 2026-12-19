@@ -633,6 +633,89 @@ test("Quran looks: «Тема» never runs into the surah label at the top, in 9
   assert.ok(1350 - Number(ti[21]) - Number(ti[2]) >= Number(lb[21]) + Number(lb[2]), "заголовок под подписью");
 });
 
+test("Quran single screen (Mi 2026-12-18): the reel lays the captions out like the card, moved captions, the text moved with a finger", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS, FACTORY_QURAN_STYLE, quranStdCardStyle, logoDesignY } = await import("@montazher/shared");
+  const words = [{ w: "وَمِنَ ٱلنَّاسِ مَن يَعْبُدُ ٱللَّهَ عَلَىٰ حَرْفٍ", start: 0.1, end: 3.5 }];
+  const tr = { to: "ru", lines: [{ text: "Среди людей есть и такой, который поклоняется Аллаху, находясь на грани.", start: 0.1, end: 3.5 }] };
+  const label = { text: "Аль-Хадж | 11", start: 0, end: 3.5 };
+  const head = { text: "Аль-Хадж 11", start: 0, end: 3.5, big: true };
+  const topic = { text: "Поклоняющийся на грани", start: 0, end: 3.5, kind: "topic" as const };
+  const rec = { text: "Мишари Рашид аль-Афаси", start: 0, end: 3.5, kind: "reciter" as const };
+  const H = 1920;
+  const look = (id: string, sub: Record<string, unknown> = {}, format = "9:16") =>
+    patchBrandbook(parseBrandbook({ format }), { subtitles: { ...QURAN_PIN_LOOKS.find((l) => l.id === id)!.style, wordsOnScreen: 1, ...sub } as never });
+  const field = (ass: string, name: string) => ass.split("\n").find((l) => l.startsWith(`Style: ${name},`))!.split(",");
+  const event = (ass: string, style: string) => ass.split("\n").find((l) => l.includes(`,${style},,0,0,`))!.split(",");
+  /** Top and bottom of a style's one line (px): bottom-aligned styles stand on their MarginV, top-aligned hang from it. */
+  const box = (ass: string, style: string, mv = Number(field(ass, style)[21])) => {
+    const f = field(ass, style), size = Number(f[2]) * (Number(f[12]) / 100), an = Number(f[18]);
+    return an >= 7 ? [mv, mv + size] : [H - mv - size, H - mv];
+  };
+  const apart = (a: number[], b: number[]) => a[1]! <= b[0]! || b[1]! <= a[0]!;
+
+  // The seven looks Mi approved keep their places in 9:16: with nothing moved the card's pass changes nothing there.
+  for (const id of ["night", "notebook", "letterbox", "diamond", "air", "glass", "band"]) {
+    for (const labels of [[label, rec], [label, rec, head], [label, rec, topic], [label, rec, head, topic]]) {
+      assert.equal(buildAss(words, look(id, { zones: {} }), tr, { fit: true, labels }), buildAss(words, look(id), tr, { fit: true, labels }), `${id}: 9:16 как было`);
+    }
+  }
+
+  // The surah label moved under the ayah: its bottom edge where it was put.
+  const lab = buildAss(words, look("glass", { zones: { label: { z: "bottom", y: 0.8 } } }), tr, { fit: true, labels: [label] });
+  assert.equal(Number(event(lab, "Label")[7]), Math.round(0.8 * H - Number(field(lab, "Label")[2])));
+
+  // The title moved down to the reciter: one column from the bottom up, never on each other.
+  const low = buildAss(words, look("glass", { zones: { head: { z: "bottom", y: 0.9 } } }), tr, { fit: true, labels: [label, rec, head] });
+  assert.ok(apart(box(low, "Title"), box(low, "Reciter")), `заголовок ${box(low, "Title")}, чтец ${box(low, "Reciter")}`);
+  assert.ok(box(low, "Title")[0]! > H / 2 && box(low, "Reciter")[0]! > H / 2, "оба под аятом");
+
+  // Put up by the menu (no height): the reciter joins the column over the ayah, under the label.
+  const up = buildAss(words, look("glass", { zones: { rec: { z: "top", y: null } } }), tr, { fit: true, labels: [label, rec] });
+  const lb = [Number(event(up, "Label")[7]), Number(event(up, "Label")[7]) + Number(field(up, "Label")[2])];
+  assert.ok(box(up, "Reciter")[0]! >= lb[1]!, `чтец ${box(up, "Reciter")} под подписью ${lb}`);
+  assert.ok(box(up, "Reciter")[1]! < H / 2, "чтец над аятом");
+
+  // The theme moved apart from its title stands where it was put, the title keeps its place.
+  const sep = buildAss(words, look("glass", { zones: { topic: { z: "bottom", y: 0.85 } } }), tr, { fit: true, labels: [label, rec, head, topic] });
+  assert.equal(field(sep, "Topic")[18], "8", "тема висит от своей строки");
+  assert.ok(Math.abs(box(sep, "Topic")[1]! - 0.85 * H) < 2, `тема ${box(sep, "Topic")}`);
+  assert.ok(apart(box(sep, "Topic"), box(sep, "Reciter")), "тема и чтец не наезжают");
+  assert.equal(field(sep, "Title")[21], field(buildAss(words, look("glass", { zones: {} }), tr, { fit: true, labels: [label, rec, head, topic] }), "Title")[21], "заголовок на своём месте");
+
+  // The text moved down with a finger: the centred block and its card go down by the same share of the frame.
+  const mvOf = (ass: string) => Number(event(ass, "Sub")[7]);
+  const still = buildAss(words, look("glass", { zones: {} }), tr, { fit: true, labels: [] });
+  const down = buildAss(words, look("glass", { zones: {}, blockDy: 0.1 }), tr, { fit: true, labels: [] });
+  assert.equal(mvOf(still) - mvOf(down), 192);
+  const plateY = (ass: string) => Number(/Deco,,0,0,0,,\{[^}]*\}m \d+ (\d+)/.exec(ass.split("\n").filter((l) => l.includes("Deco,,")).at(-1)!)![1]);
+  assert.equal(plateY(down) - plateY(still), 192, "карточка за текстом едет вместе с ним");
+  // Far down it stops inside the frame; without the card look nothing moves.
+  assert.ok(mvOf(buildAss(words, look("glass", { zones: {}, blockDy: 0.5 }), tr, { fit: true, labels: [] })) >= H * 0.02 - 1);
+  assert.equal(buildAss(words, look("glass", { blockDy: 0.1 }), tr, { fit: true, labels: [] }), buildAss(words, look("glass"), tr, { fit: true, labels: [] }));
+  // A block at its own place (not centred) moves its lines the same way.
+  const ownMv = (ass: string) => Number(field(ass, "Sub")[21]);
+  const own = (dy: number) => buildAss(words, look("glass", { zones: {}, blockDy: dy, deco: { center: false } }), tr, { fit: true, labels: [] });
+  assert.equal(ownMv(own(0)) - ownMv(own(-0.05)), -96);
+
+  // The logo at its standard middle place stands in the column, under a label at the very top; elsewhere it is left alone.
+  const withLogo = patchBrandbook(look("glass", { zones: {} }), { overlay: { logo: { enabled: true, x: 0.5, y: 0.11, widthPx: 120 } } });
+  const out: { logoY?: number } = {};
+  const lg = buildAss(words, withLogo, tr, { fit: true, labels: [label], logo: { h: 120 }, out });
+  assert.ok(out.logoY !== undefined, "логотип в столбике");
+  const gl = QURAN_PIN_LOOKS.find((l) => l.id === "glass")!.style;
+  assert.ok(Math.abs(out.logoY! - logoDesignY(0.11, gl.label.positionY, gl.deco.bars)) < 0.03, `логотип ${out.logoY}`);
+  const lbl = [Number(event(lg, "Label")[7]), Number(event(lg, "Label")[7]) + Number(field(lg, "Label")[2])];
+  assert.ok(apart([out.logoY! * H - 60, out.logoY! * H + 60], lbl), `логотип ${out.logoY! * H} и подпись ${lbl}`);
+  const corner: { logoY?: number } = {};
+  buildAss(words, patchBrandbook(withLogo, { overlay: { logo: { x: 0.85 } } }), tr, { fit: true, labels: [label], logo: { h: 120 }, out: corner });
+  assert.equal(corner.logoY, undefined, "логотип на своём месте не в столбике");
+
+  // «Стандартный» stretches its ayah, the card draws the surah label straight, and so does the reel.
+  const std = patchBrandbook(parseBrandbook({}), { subtitles: { ...quranStdCardStyle(FACTORY_QURAN_STYLE), wordsOnScreen: 1, zones: {} } as never });
+  const sl = field(buildAss(words, std, tr, { fit: true, labels: [label] }), "Label");
+  assert.deepEqual([sl[11], sl[12]], ["100", "100"]);
+});
+
 test("Quran looks: the ayah size fits a typical «в одну строку» piece in one line of the 1000 px row (Mi 2026-12-13)", async () => {
   const { patchBrandbook, QURAN_PIN_LOOKS, QURAN_AYAH_PX, QURAN_ROOM_PX, QURAN_ROW_PX, LINE_LETTERS, lineBox, fontInfo } = await import("@montazher/shared");
   // 2:4, 29 letters (LINE_LETTERS is 30): measured 904 px at 112 by libass, the room is 920.

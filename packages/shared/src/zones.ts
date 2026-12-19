@@ -77,3 +77,27 @@ export function stackZones(units: readonly ZoneUnit[], H: number, frameTop = 0):
   }
   return dy;
 }
+
+/**
+ * Логотип стоит в столбике подписей, когда он на стандартном месте посередине кадра (свои x и y, x у середины):
+ * так его ставит «Настройки → Логотип» по умолчанию. Логотип в углу или на своём месте из редактора стоит там же, где
+ * всегда, и в столбик не входит. Тот же признак у карточки на странице (frame.js `logoInStack`).
+ */
+export function logoInStack(lg: { x?: number; y?: number } | null | undefined): boolean {
+  return typeof lg?.x === "number" && typeof lg?.y === "number" && Math.abs(lg.x - 0.5) < 0.02;
+}
+
+/**
+ * Середина логотипа по высоте кадра (доля), пока его не перенесли: своя высота из «Настройки → Логотип», но ниже
+ * подписи суры, если та стоит у самого верха, и целиком на картинке, если у вида чёрные полосы.
+ * labelTopY — верх подписи суры по виду (доля), когда она показана и стоит наверху, иначе null.
+ */
+export function logoDesignY(baseY: number, labelTopY: number | null, bars: number): number {
+  return Math.max(labelTopY !== null && labelTopY < 0.15 ? labelTopY + 0.085 : baseY, bars ? bars + 0.045 : 0);
+}
+
+/** Высота логотипа из «Настройки → Логотип», когда человек сам его не двигал: место угла, как его ставит ролик (px кадра). */
+export function logoBaseY(logo: { y?: number; corner?: string }, frameH: number, logoH: number): number {
+  if (typeof logo.y === "number") return logo.y;
+  return String(logo.corner || "").startsWith("bottom") ? (frameH - 160 - logoH / 2) / frameH : (120 + logoH / 2) / frameH;
+}
