@@ -41,6 +41,8 @@ export interface Env {
   TEXT_REELS?: string;
   /** «Коран → Reels» is open to everyone; "admins" closes it back to admins only. */
   QURAN_REELS?: string;
+  /** «Цитаты из тафсиров» (in development): only the owner; "admins" opens it to admins, "extras" to everyone with the Quran extras. */
+  TAFSIR_QUOTES?: string;
   /** Quran.Foundation Content API (optional): client credentials from dev-console.quran.foundation. */
   QF_CLIENT_ID?: string;
   QF_CLIENT_SECRET?: string;
