@@ -231,7 +231,7 @@ interface TafsirInfo {
   /** The scholar and the book, for the AI translation (so it knows whose words and whose manner it renders). */
   author?: string;
   manner?: string;
-  /** What the Arabic book is and how it differs, one short line under its name in the list (Mi 2026-12-19). */
+  /** What the book is and how it differs, one short line under its name in the list (Mi 2026-12-19: Arabic and Russian). */
   about?: string;
 }
 
@@ -241,12 +241,12 @@ interface TafsirInfo {
  * no modern authors and no sectarian works. The choice and the reasons: docs «Библиотека к аятам».
  */
 export const QURAN_TAFSIRS = {
-  "tafsir-as-saadi-russian": { title: "Тафсир ас-Саади", lang: "ru", group: "ru", access: "all" },
-  "ru-tafseer-al-saddi": { title: "Тафсир ас-Саади (текст без аятов)", lang: "ru", group: "ru", access: "lib" },
-  "ru-tafsir-ibne-kahtir": { title: "Тафсир Ибн Касира", lang: "ru", group: "ru", access: "all" },
-  "russian-mokhtasar": { title: "аль-Мухтасар", lang: "ru", group: "ru", access: "all" },
+  "tafsir-as-saadi-russian": { title: "Тафсир ас-Саади", lang: "ru", group: "ru", access: "all", about: "Отрывками: перевод аятов Кулиева, затем толкование всего отрывка" },
+  "ru-tafseer-al-saddi": { title: "Тафсир ас-Саади (текст без аятов)", lang: "ru", group: "ru", access: "lib", about: "Та же книга по одному аяту: только толкование, без текста аятов" },
+  "ru-tafsir-ibne-kahtir": { title: "Тафсир Ибн Касира", lang: "ru", group: "ru", access: "all", about: "Сокращённый русский перевод: хадисы и слова сподвижников" },
+  "russian-mokhtasar": { title: "аль-Мухтасар", lang: "ru", group: "ru", access: "all", about: "Краткое толкование, Центр тафсира (Эр-Рияд)" },
   "hadiths-by-ayah": {
-    title: "Хадисы к аяту", lang: "ru", group: "sunnah", access: "lib",
+    title: "Хадисы к аяту", lang: "ru", group: "sunnah", access: "lib", about: "Не у всех аятов: до 10 хадисов аль-Бухари, Муслима и др.",
     author: "сборники хадисов (аль-Бухари, Муслим, Абу Дауд, ат-Тирмизи и др.)",
     manner: "the words of the Prophet ﷺ and the narrators exactly as in the hadith: the chain of narrators in short form, then the text",
   },
