@@ -2,7 +2,7 @@
 // микропауз между файлами. Проверяем расчёты без браузера: паузы между кусками, часы полоски, разрез внутри файла.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gapBefore, firstFrom, clockAt, quietNear, pieceRange, sameVoices } from "../apps/worker/public/app/quran/tlvoice.js";
+import { gapBefore, firstFrom, clockAt, quietNear, pieceRange, sameVoices, layoutSegs, trackPos, wavMono } from "../apps/worker/public/app/quran/tlvoice.js";
 import { JOIN_FADE_SEC, KEEP_START, KEEP_END } from "../apps/worker/public/app/quran/seamless.js";
 import { previewTimeline, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC } from "../packages/shared/src/index.ts";
 
@@ -100,4 +100,28 @@ test("разрез внутри файла уходит в тишину рядо
   assert.equal(b.z, 2800 + KEEP_END * rate);
   const whole = pieceRange([ch], rate, n, null, { trim: false });
   assert.deepEqual([whole.a, whole.z], [0, n]);
+});
+
+test("запись полоски: куски подряд с паузами ролика, место в записи и время полоски сходятся", () => {
+  const items = [{ at: 0.25, dur: 2.05 }, { at: 2.3, dur: 2.05 }, { at: 4.75, dur: 1.5 }, { at: 6.95, dur: 2.05 }];
+  // Настоящие длины короче расчётных (служебная тишина MP3), третий кусок не скачался.
+  const { segs, total } = layoutSegs(items, [2.0, 2.0, null, 2.0]);
+  assert.equal(segs.length, 3);
+  assert.ok(close(segs[0].start, 0.25));
+  assert.ok(close(segs[1].start, 2.25)); // встык, как в ролике: пауза по расчёту 0
+  assert.ok(close(segs[2].start, 4.25 + (6.95 - 4.35))); // пропавший кусок: пауза до следующего по полоске
+  assert.ok(close(total, segs[2].start + 2.0 + 0.05));
+  for (const t of [0.1, 0.25, 1.3, 2.3, 3.0, 5.5, 7.5]) {
+    const pos = trackPos(segs, t);
+    assert.ok(close(clockAt(segs, pos, null, 0, 0), t, 0.01), `t ${t} → ${pos} → ${clockAt(segs, pos, null, 0, 0)}`);
+  }
+});
+
+test("WAV моно 16 бит: заголовок и отсчёты", () => {
+  const buf = wavMono(Float32Array.from([0, 0.5, -1, 1]), 44100);
+  const v = new DataView(buf);
+  assert.equal(buf.byteLength, 44 + 8);
+  assert.equal(v.getUint32(24, true), 44100);
+  assert.equal(v.getUint16(22, true), 1);
+  assert.deepEqual([v.getInt16(44, true), v.getInt16(46, true), v.getInt16(48, true), v.getInt16(50, true)], [0, 16383, -32768, 32767]);
 });
