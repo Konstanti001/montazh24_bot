@@ -9,8 +9,8 @@ import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217manual";
-import { openOwnRec } from "./ownrec.js?v=20261219zuh";
-import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeRuns, themesBySrc } from "./themes.js?v=20261219zuh";
+import { openOwnRec } from "./ownrec.js?v=20261219qul";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeRuns, themesBySrc } from "./themes.js?v=20261219qul";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
@@ -105,7 +105,7 @@ function paintTopics() {
     return;
   }
   const names = rowTopics(themeList(), S.rows);
-  const by = S.topicSrc === "zuhayli" ? " · по аз-Зухайли" : "";
+  const by = { zuhayli: " · по аз-Зухайли", qul: " · подтемы" }[S.topicSrc] || "";
   $("topicHint").textContent = names.length > 1 ? `Меняется: ${names.join(" → ")}${by}` : names[0] ? names[0] + by : "";
 }
 function changed() {
@@ -2012,7 +2012,7 @@ function applyPrefs(p, fromLink) {
   setIf("hlOn", p.hlOn);
   setIf("learnOn", p.learnOn);
   setIf("topicOn", p.topicOn);
-  if (p.topicSrc === "zuhayli" || p.topicSrc === "ruku") S.topicSrc = p.topicSrc;
+  if (["ruku", "qul", "zuhayli"].includes(p.topicSrc)) S.topicSrc = p.topicSrc;
   paintTopics();
   hlRow();
   // «Название суры и аята» убрано со страницы (2026-12-11): старый выбор не поднимаем, слой выключен.
@@ -2263,7 +2263,7 @@ async function init() {
     const tb = $("themesBtn");
     tb.innerHTML = ICON_THEMES;
     tb.classList.remove("hidden");
-    tb.onclick = () => { haptic(); openThemes({ api, toast, surahs: S.cfg.surahs, rows: () => S.rows, onAyahs: (rs, src) => { S.topicSrc = src === "zuhayli" ? "zuhayli" : "ruku"; setRows(rs); }, onUse: useCollected }); };
+    tb.onclick = () => { haptic(); openThemes({ api, toast, surahs: S.cfg.surahs, rows: () => S.rows, onAyahs: (rs, src) => { S.topicSrc = ["qul", "zuhayli"].includes(src) ? src : "ruku"; setRows(rs); }, onUse: useCollected }); };
   }
   hlRow();
   $("trListen").onclick = listenTranslation;

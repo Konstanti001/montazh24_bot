@@ -9,6 +9,7 @@
  */
 import { SURAH_AYAHS } from "./quran.ts";
 import { ZUHAYLI_COUNT, ZUH_BASE, zuhOf, zuhSegment } from "./quran-zuhayli.ts";
+import { isSubtopic, subtopicOf, subtopicSegment } from "./quran-subtopics.ts";
 
 /** Начало каждого руку: [сура, аят], по порядку. Руку n (с 1) = RUKU_STARTS[n - 1] … до начала следующего в той же суре. */
 export const RUKU_STARTS: readonly (readonly [number, number])[] = [
@@ -619,7 +620,7 @@ export const RUKU_COUNT = RUKU_STARTS.length;
 export const THEME_NAME_MAX = 80;
 
 export interface QuranTheme {
-  /** Номер темы: руку 1…556, аз-Зухайли ZUH_BASE + 1… (quran-zuhayli.ts). */
+  /** Номер темы: руку 1…556, аз-Зухайли ZUH_BASE + 1… (quran-zuhayli.ts), подтемы QUL_BASE + 1… (quran-subtopics.ts). */
   n: number;
   surah: number;
   from: number;
@@ -654,25 +655,25 @@ export function rukuOf(surah: number, ayah: number): number {
 
 /** Тема n со своим названием (`names` — правки админа поверх наших). */
 export function themeOf(n: number, names?: ReadonlyMap<number, string>): QuranTheme | null {
-  const z = zuhSegment(n);
+  const z = zuhSegment(n) ?? subtopicSegment(n);
   if (z) return { n, surah: z.surah, from: z.from, to: z.to, name: names?.get(n) || z.name };
   const r = rukuRange(n);
   return r ? { n, ...r, name: names?.get(n) || RUKU_NAMES_RU[n - 1]! } : null;
 }
 
 /**
- * Разметки тем (Mi 2026-12-19): «ruku» — наши 556 руку, «zuhayli» — отрывки тафсира аз-Зухайли. Поиск показывает обе;
- * какую человек выбрал в поиске, по той и подписывается «Тема» в ролике.
+ * Разметки тем (Mi 2026-12-19): «ruku» — наши 556 руку, «qul» — подтемы внутри руку, «zuhayli» — отрывки тафсира
+ * аз-Зухайли. Поиск показывает все; какую человек выбрал в поиске, по той и подписывается «Тема» в ролике.
  */
-export const THEME_SOURCES = ["ruku", "zuhayli"] as const;
+export const THEME_SOURCES = ["ruku", "qul", "zuhayli"] as const;
 export type ThemeSource = (typeof THEME_SOURCES)[number];
-export const cleanThemeSource = (x: unknown): ThemeSource => (x === "zuhayli" ? "zuhayli" : "ruku");
+export const cleanThemeSource = (x: unknown): ThemeSource => (x === "zuhayli" || x === "qul" ? x : "ruku");
 
 /** Тема аята в разметке `src` (номер темы, 0 — нет такого аята). */
-export const themeAt = (surah: number, ayah: number, src: ThemeSource = "ruku"): number => (src === "zuhayli" ? zuhOf(surah, ayah) : rukuOf(surah, ayah));
+export const themeAt = (surah: number, ayah: number, src: ThemeSource = "ruku"): number => (src === "zuhayli" ? zuhOf(surah, ayah) : src === "qul" ? subtopicOf(surah, ayah) : rukuOf(surah, ayah));
 
-/** Номер темы, которую админ может переименовать: руку или аз-Зухайли. */
-export const isThemeNumber = (n: number): boolean => Number.isInteger(n) && ((n >= 1 && n <= RUKU_COUNT) || (n > ZUH_BASE && n <= ZUH_BASE + ZUHAYLI_COUNT));
+/** Номер темы, которую админ может переименовать: руку, подтема или аз-Зухайли. */
+export const isThemeNumber = (n: number): boolean => Number.isInteger(n) && ((n >= 1 && n <= RUKU_COUNT) || (n > ZUH_BASE && n <= ZUH_BASE + ZUHAYLI_COUNT) || isSubtopic(n));
 
 /**
  * Темы, которых касаются аяты (отрывки записи или выбор в шаге 1): по порядку, без повторов. Самая «весомая» тема

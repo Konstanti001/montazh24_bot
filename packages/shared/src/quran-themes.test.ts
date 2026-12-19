@@ -92,3 +92,29 @@ test("руку аш-Шуары по решению Mi 2026-12-18: спасени
   assert.equal(rukuRange(rukuOf(26, 69))!.from, 69);
   assert.equal(rukuRange(rukuOf(26, 51))!.to, 51);
 });
+
+test("подтемы QUL: 1051 на весь Коран без пропусков, каждая внутри одного руку, русские названия", async () => {
+  const { SUBTOPICS, SUBTOPIC_COUNT, QUL_BASE, subtopicOf, themeOf, themeAt, isThemeNumber, cleanThemeSource } = await import("./index.ts");
+  assert.equal(SUBTOPIC_COUNT, 1051);
+  let total = 0, prev = { surah: 0, to: 0 };
+  for (const [i, z] of SUBTOPICS.entries()) {
+    assert.ok(z.name.length > 2 && z.name.length <= 80 && !/[<>{}|]/.test(z.name) && !/[A-Za-z]{4}/.test(z.name), `${i + 1}: ${z.name}`);
+    if (z.surah === prev.surah) assert.equal(z.from, prev.to + 1, `${z.surah}:${z.from}`);
+    else { assert.equal(z.from, 1, `surah ${z.surah}`); if (prev.surah) assert.equal(prev.to, SURAH_AYAHS[prev.surah - 1]); }
+    assert.equal(rukuOf(z.surah, z.from), rukuOf(z.surah, z.to), `${z.surah}:${z.from}-${z.to} crosses a ruku`);
+    assert.equal(subtopicOf(z.surah, z.to), QUL_BASE + i + 1);
+    total += z.to - z.from + 1;
+    prev = z;
+  }
+  assert.equal(total, SURAH_AYAHS.reduce((a, b) => a + b, 0));
+  // Every ruku starts a subtopic; the fixes to the QUL file.
+  for (let n = 1; n <= RUKU_COUNT; n++) { const r = rukuRange(n)!; assert.equal(themeOf(subtopicOf(r.surah, r.from))!.from, r.from, `ruku ${n}`); }
+  assert.equal(themeOf(subtopicOf(26, 10))!.from, 10);
+  assert.deepEqual([themeOf(subtopicOf(2, 134))!.from, themeOf(subtopicOf(2, 134))!.to], [133, 134]);
+  assert.equal(themeOf(subtopicOf(40, 61))!.from, 61);
+  assert.ok(subtopicOf(54, 50) && subtopicOf(55, 70));
+  assert.equal(themeAt(2, 10, "qul"), subtopicOf(2, 10));
+  assert.ok(isThemeNumber(QUL_BASE + 1) && isThemeNumber(QUL_BASE + 1051) && !isThemeNumber(QUL_BASE + 1052));
+  assert.equal(cleanThemeSource("qul"), "qul");
+  assert.deepEqual(ayahTopics([{ key: "2:8" }, { key: "2:17" }], undefined, "qul"), [SUBTOPICS[3]!.name, SUBTOPICS[4]!.name]);
+});
