@@ -7,7 +7,7 @@
  * Номер темы аз-Зухайли — ZUH_BASE + номер отрывка (10001…11243): у руку 1…556, так у каждой темы свой номер
  * и правки админа (таблица quran_theme_names) лежат в одной таблице.
  */
-import { SURAH_AYAHS } from "./quran.ts";
+import { makeMarkup, type MarkupSegment } from "./quran-markup.ts";
 
 /** Номер первой темы аз-Зухайли минус один. */
 export const ZUH_BASE = 10000;
@@ -1259,35 +1259,15 @@ const RAW = `
 114:1-6|Люди
 `;
 
-export interface ZuhSegment { surah: number; from: number; to: number; name: string }
+export type ZuhSegment = MarkupSegment;
+const ZUH = makeMarkup(RAW, ZUH_BASE);
 
 /** Все отрывки по порядку (индекс i — тема ZUH_BASE + i + 1). */
-export const ZUHAYLI: readonly ZuhSegment[] = RAW.trim().split("\n").map((line) => {
-  const [ref, name] = line.split("|") as [string, string];
-  const [s, r] = ref.split(":") as [string, string];
-  const [a, b] = r.split("-").map(Number) as [number, number];
-  return { surah: Number(s), from: a, to: b, name };
-});
+export const ZUHAYLI: readonly ZuhSegment[] = ZUH.list;
 export const ZUHAYLI_COUNT = ZUHAYLI.length;
-
-/** Первый отрывок каждой суры (индекс в ZUHAYLI). */
-const ZFIRST: number[] = (() => {
-  const f: number[] = [];
-  ZUHAYLI.forEach((z, i) => { if (f[z.surah] === undefined) f[z.surah] = i; });
-  return f;
-})();
-
 /** Тема ли аз-Зухайли (номер темы, не отрывка). */
-export const isZuhTheme = (n: number) => Number.isInteger(n) && n > ZUH_BASE && n <= ZUH_BASE + ZUHAYLI_COUNT;
-
+export const isZuhTheme = (n: number) => ZUH.has(n);
 /** В какой теме аз-Зухайли аят (ZUH_BASE + 1…), или 0. */
-export function zuhOf(surah: number, ayah: number): number {
-  if (!Number.isInteger(surah) || surah < 1 || surah > 114) return 0;
-  if (!Number.isInteger(ayah) || ayah < 1 || ayah > SURAH_AYAHS[surah - 1]!) return 0;
-  let i = ZFIRST[surah]!;
-  while (i + 1 < ZUHAYLI_COUNT && ZUHAYLI[i + 1]!.surah === surah && ZUHAYLI[i + 1]!.from <= ayah) i++;
-  return ZUH_BASE + i + 1;
-}
-
+export const zuhOf = (surah: number, ayah: number): number => ZUH.of(surah, ayah);
 /** Отрывок темы аз-Зухайли n (ZUH_BASE + 1…), или null. */
-export const zuhSegment = (n: number): ZuhSegment | null => (isZuhTheme(n) ? ZUHAYLI[n - ZUH_BASE - 1]! : null);
+export const zuhSegment = (n: number): ZuhSegment | null => ZUH.segment(n);

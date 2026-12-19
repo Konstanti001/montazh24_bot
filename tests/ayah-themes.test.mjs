@@ -74,3 +74,16 @@ test("аз-Зухайли: вторая разметка рядом с руку,
   assert.equal(themesBySrc(null, "ruku"), null);
   assert.deepEqual(rowTopics(zuh, [{ surah: 2, from: 8, to: 13 }]), [themeOf(ZUH_BASE + 4).name, themeOf(ZUH_BASE + 5).name]);
 });
+
+test("подтемы: третья разметка в поиске; совпадающая с руку целиком не повторяется", async () => {
+  const { mergeThemes, themesBySrc } = await import("../apps/worker/public/app/quran/themes.js");
+  const { QUL_BASE, SUBTOPIC_COUNT, ZUH_BASE, ZUHAYLI_COUNT } = await import("../packages/shared/src/index.ts");
+  const pack = (base, count, src) => unpackThemes(Array.from({ length: count }, (_, i) => { const t = themeOf(base + i + 1); return [t.n, t.surah, t.from, t.to, t.name]; }), src);
+  const sub = pack(QUL_BASE, SUBTOPIC_COUNT, "qul"), zuh = pack(ZUH_BASE, ZUHAYLI_COUNT, "zuhayli");
+  const both = mergeThemes(all, zuh, sub);
+  // Al-Fatiha: one ruku, one subtopic with the same ayahs — shown once.
+  assert.deepEqual(both.filter((t) => t.surah === 1).map((t) => t.src), ["ruku", "zuhayli"]);
+  // Al-Baqarah 8: ruku 8–20, subtopic 8–16, az-Zuhayli 8–10, in this order.
+  assert.deepEqual(searchThemes(both, surahs, "2:10").map((t) => `${t.src} ${t.from}-${t.to}`), ["ruku 8-20", "qul 8-16", "zuhayli 8-10"]);
+  assert.equal(themesBySrc({ themes: all, zuh, sub }, "qul"), sub);
+});

@@ -16,3 +16,5 @@ export * from "./quran-looks.ts";
 export * from "./own-reciters.ts";
 export * from "./quran-themes.ts";
 export * from "./quran-zuhayli.ts";
+export * from "./quran-subtopics.ts";
+export * from "./quran-markup.ts";
