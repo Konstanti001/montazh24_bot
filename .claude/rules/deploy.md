@@ -20,7 +20,7 @@ paths:
 - Секреты в GitHub: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
   `R2_SECRET_ACCESS_KEY`, `TELEGRAM_BOT_TOKEN`, `STT_API_KEY` (Deepgram), `ANTHROPIC_API_KEY`,
   `PIXABAY_API_KEY`, `PEXELS_API_KEY`, `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `GEMINI_API_KEY`, по желанию
-  `GEMINI_TTS_MODEL`, `GOOGLE_TTS_API_KEY`, `TEXT_REELS`, `QURAN_REELS`, `QF_CLIENT_ID`, `QF_CLIENT_SECRET`, `FREESOUND_API_KEY`, `ADMIN_IDS`, `TAFSIR_LIB` (библиотека тафсиров: пусто — только владелец, `admins`, `all`), публикация: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+  `GEMINI_TTS_MODEL`, `GOOGLE_TTS_API_KEY`, `TEXT_REELS`, `QURAN_REELS`, `TAFSIR_QUOTES` (цитаты из тафсиров: пусто = только владелец), `QF_CLIENT_ID`, `QF_CLIENT_SECRET`, `FREESOUND_API_KEY`, `ADMIN_IDS`, `TAFSIR_LIB` (библиотека тафсиров: пусто — только владелец, `admins`, `all`), публикация: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
   `PINTEREST_APP_ID`, `PINTEREST_APP_SECRET`, `PINTEREST_SANDBOX`, `PUBLISH` (см. `publish.md`). Новый секрет добавляем и в `deploy.yml`, и в список
   `names` в `cf-deploy.sh`, и в `env.ts`. После того как владелец добавил секрет, перезапускаем выпуск.
 - `OWNER_ID` не секрет владельца: `cf-deploy.sh` при каждом выпуске сам берёт первого /start из базы (владелец) и кладёт

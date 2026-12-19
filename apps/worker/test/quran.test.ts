@@ -916,6 +916,39 @@ test("у каждого вида своё бесплатное фото: оди�
   }
 });
 
+test("цитаты из тафсира: только владельцу; ИИ называет номера предложений, текст вырезается из книги слово в слово, общая база", async () => {
+  let ai = 0;
+  const book = "قوله تعالى: ﴿ذلك الكتاب لا ريب فيه﴾ أي لا شك فيه عند أهل العلم.[[في ت: العلماء]] وقال ابن عباس: هو القرآن كله.";
+  const restore = withFetch((u) => {
+    if (u.includes("api.anthropic.com")) {
+      ai++;
+      return Response.json({ content: [{ type: "text", text: '[{"s":1,"e":1,"tag":"meaning","ayah":3,"ru":"Слова Всевышнего: «Это Писание, в котором нет сомнения» — то есть нет в нём сомнения."}]' }], stop_reason: "end_turn" });
+    }
+    if (u.includes("tafsir_api")) return Response.json({ text: book });
+    return null;
+  });
+  try {
+    const { call } = setup({ ANTHROPIC_API_KEY: "sk", ADMIN_IDS: `${OWNER},${USER}` } as never);
+    const body = { book: "ar-tafsir-ibn-kathir", surah: 2, ayah: 2 };
+    // The second admin is not the owner: no quotes yet (Mi 2026-12-19: «Открыть только мне пока»).
+    assert.equal(((await (await call("/quran/config", USER)).json()) as any).quotes, null);
+    assert.equal((await call("/quran/tafsir/quotes", USER, body)).status, 403);
+    const cfg = ((await (await call("/quran/config", OWNER)).json()) as any).quotes;
+    assert.ok(cfg.books.some((b: any) => b.id === "tafsir-as-saadi-russian"));
+    assert.equal((await call("/quran/tafsir/quotes", OWNER, { ...body, book: "ar-tafsir-al-kashshaf" })).status, 400);
+    let r = await call("/quran/tafsir/quotes", OWNER, body);
+    assert.equal(r.status, 200, await r.clone().text());
+    const q = ((await r.json()) as any).quotes;
+    assert.equal(q.length, 1);
+    assert.equal(q[0].ar, "قوله تعالى: ﴿ذلك الكتاب لا ريب فيه﴾ أي لا شك فيه عند أهل العلم.", "дословно, без сноски издателя");
+    assert.equal(q[0].ayah, 2, "аят по цитате самой книги, а не по ответу ИИ");
+    assert.equal(q[0].translated, true);
+    r = await call("/quran/tafsir/quotes", OWNER, body);
+    assert.equal(((await r.json()) as any).cached, true);
+    assert.equal(ai, 1, "тот же текст второй раз не разбирается");
+  } finally { restore(); }
+});
+
 test("аудио чужих CDN для полоски времени: только запись перевода Кулиева и файлы Quran.Foundation", () => {
   assert.ok(audioProxyOk("https://cdn.islamic.network/quran/audio/128/ru.kuliev-audio/1.mp3"));
   assert.ok(audioProxyOk("https://verses.quran.foundation/Alafasy/mp3/001001.mp3"));

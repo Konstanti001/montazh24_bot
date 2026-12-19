@@ -1,6 +1,6 @@
 import {
   arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, istiadhaUrls, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, HADITH_TAFSIR, tafsirLang, stripBasmala, SURAH_AYAHS, tafsirPieces,
-  type QuranReciter,
+  type QuranReciter, isQuoteBook, type QuoteBookId,
   type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
 } from "@montazher/shared";
 import { ownVoiceIds } from "./textreels.ts";
@@ -233,8 +233,8 @@ export const rangeKeys = (ranges: QuranRange[]) => ranges.flatMap((r) => Array.f
 const TAFSIR_BASES = ["https://raw.githubusercontent.com/spa5k/tafsir_api/main", "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main"];
 
 /** One tafsir for one ayah, as the source gives it (plain text). */
-export async function fetchTafsir(slug: QuranTafsir, surah: number, ayah: number, f: Fetcher = fetch, store?: Store, env?: Env): Promise<string> {
-  if (!(slug in QURAN_TAFSIRS)) throw new QuranError("bad_tafsir");
+export async function fetchTafsir(slug: QuranTafsir | QuoteBookId, surah: number, ayah: number, f: Fetcher = fetch, store?: Store, env?: Env): Promise<string> {
+  if (!(slug in QURAN_TAFSIRS) && !isQuoteBook(slug)) throw new QuranError("bad_tafsir");
   // «Хадисы к аяту» are not a book of spa5k: Quran.Foundation tells which hadiths go with the ayah.
   if (slug === HADITH_TAFSIR) {
     if (!env) throw new QuranError("qf_not_configured", 409);
