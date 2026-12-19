@@ -82,7 +82,7 @@ async function showCycle(id) {
     + `<div class="note" style="padding-bottom:6px">Описание для себя: о чём цикл. По нему ИИ пишет наказ.</div><textarea id="about" maxlength="600" placeholder="Например: разбор трудных слов последнего джуза, что о них сказали муфассиры">${esc(c.about)}</textarea>`
     + `<div class="sec">Что берём из тафсиров</div><div class="grp">`
     + `<label class="li"><span class="nm">Что искать</span><select id="mode">${opt(M.modes.map((m) => [m.id, m.title]), s.mode)}</select></label>`
-    + `<label class="li"><span class="nm">Уровень зрителя</span><select id="level">${opt(M.levels.map((l) => [l.id, `${l.title} · ${l.about}`]), s.level)}</select></label>`
+    + `<label class="li"><span class="nm">Уровень зрителя</span><select id="level">${opt(M.levels.map((l) => [l.id, l.title]), s.level)}</select></label>`
     + `<label class="li"><span class="nm">Слов на разбор из аята</span><select id="words">${opt([[0, "как решит ИИ"], [1, "1 самое трудное"], [2, "2"], [3, "3"]], s.words)}</select></label>`
     + `<label class="li"><span class="nm">Длина текста, знаков</span><input id="maxChars" type="number" inputmode="numeric" min="300" max="6000" step="100" value="${s.maxChars}" /></label></div>`
     + `<div class="note" id="modeAbout"></div>`
@@ -114,7 +114,8 @@ async function showCycle(id) {
 
   $("back").onclick = () => goPage("/app/factory/");
   const paint = () => {
-    $("modeAbout").textContent = M.modes.find((m) => m.id === $("mode").value)?.about || "";
+    const lv = M.levels.find((l) => l.id === $("level").value);
+    $("modeAbout").textContent = [M.modes.find((m) => m.id === $("mode").value)?.about, lv ? `Зритель: ${lv.title.toLowerCase()}, ${lv.about}` : ""].filter(Boolean).join(". ");
     $("t2row").style.display = $("perDay").value === "2" ? "" : "none";
     $("eAyah").disabled = !$("eSurah").value;
   };
@@ -126,7 +127,7 @@ async function showCycle(id) {
     if (!booksTouched) { const d = new Set(M.modes.find((m) => m.id === $("mode").value)?.defaults || []); root.querySelectorAll("[data-book]").forEach((b) => { b.checked = d.has(b.dataset.book); }); }
   };
   root.querySelectorAll("[data-book]").forEach((b) => { b.onchange = () => { booksTouched = true; }; });
-  $("perDay").onchange = paint; $("eSurah").onchange = () => { paint(); if (!$("eSurah").value) $("eAyah").value = ""; };
+  $("perDay").onchange = paint; $("level").onchange = paint; $("eSurah").onchange = () => { paint(); if (!$("eSurah").value) $("eAyah").value = ""; };
   $("juz").onchange = () => {
     const j = Number($("juz").value); if (!j) return;
     const e = juzEnd(M, j);
@@ -143,7 +144,7 @@ async function showCycle(id) {
       start: { surah: Number($("sSurah").value), ayah: Number($("sAyah").value) || 1 },
       end: eS ? { surah: eS, ayah: Number($("eAyah").value) || M.surahs[eS - 1].ayahs } : null,
       times: $("perDay").value === "2" ? [$("t1").value || "12:00", $("t2").value || "20:00"] : [$("t1").value || "12:00"],
-      tz: s.tz, ahead: Number($("ahead").value) || 14,
+      tz: s.tz, ahead: Number($("ahead").value) || 7,
     };
   };
   $("draft").onclick = async () => {

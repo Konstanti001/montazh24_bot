@@ -60,7 +60,8 @@ export async function openFactory({ id, tpl, page, prefs }) {
   const postOf = (card) => posts.find((p) => cardOf(p) === card) || null;
   const rowsOf = (p) => [{ surah: p.surah, from: p.from, to: p.to }];
   const stateWord = (p) => ({ preparing: "готовится", failed: "не получилось", voiced: "озвучен" })[p.state] || "";
-  const titleOf = (p) => `№${p.n} · ${p.title}${stateWord(p) ? ` · ${stateWord(p)}` : ""}`;
+  // Подпись под телефоном короткая (сура и аяты уже стоят в строке наверху): на экране 320 px соседние подписи не сходятся.
+  const titleOf = (p) => `Пост ${p.n}${stateWord(p) ? ` · ${stateWord(p)}` : ""}`;
   const pickedOf = (p) => (p.picked && p.picked.length ? p.picked : postShots(shots, p.n, p.to - p.from + 1));
 
   // ---------- шаблон: вид для всех постов ----------
@@ -113,6 +114,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     $("menuBtn").after(lock);
     lock.onclick = () => { locked = !locked; if (locked) page.screen()?.closePlate(); paintDock(); page.screen()?.layout(); };
     if (!page.inTelegram) {
+      app.classList.add("fz-web");
       const back = document.createElement("button");
       back.type = "button"; back.className = "gbtn fz-back"; back.setAttribute("aria-label", "К циклу"); back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       back.onclick = home; $("hdr").before(back);
@@ -172,7 +174,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     page.screen().pause();
     const max = cycle.settings.maxChars, ok = p.state === "review" || p.state === "voiced";
     const words = p.parts.filter((x) => x.word).map((x) => `<div class="fz-word"><b lang="ar" dir="rtl">${esc(x.word)}</b><span>${esc(x.book)} · аят ${esc(x.k.split(":")[1])}</span></div>`).join("");
-    const sh = page.screen().sheet("Текст поста", titleOf(p),
+    const sh = page.screen().sheet("Текст поста", `№${p.n} · ${p.title}`,
       (p.state === "failed" ? `<div class="os-note fz-err">${esc(p.error || "Пост не получился")}</div>` : p.state === "preparing" ? `<div class="os-note">ИИ собирает текст из книг. Обычно это несколько минут.</div>` : "")
       + `<textarea class="fz-text" maxlength="6000" aria-label="Текст тафсира, который прочитает диктор"${ok ? "" : " disabled"}>${esc(p.text)}</textarea>`
       + `<div class="fz-meta"></div>`

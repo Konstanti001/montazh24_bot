@@ -7,7 +7,7 @@ import {
 
 test("настройки цикла: значения по умолчанию, книги режима, запас", () => {
   const s = parseCycleSettings({});
-  assert.equal(s.mode, "words"); assert.equal(s.step, "ruku"); assert.equal(s.maxChars, 1500); assert.equal(s.ahead, 14);
+  assert.equal(s.mode, "words"); assert.equal(s.step, "ruku"); assert.equal(s.maxChars, 1500); assert.equal(s.ahead, 7);
   assert.deepEqual(cycleBooks(s), [...QUOTE_MODES.words.defaults]);
   assert.deepEqual(cycleBooks({ mode: "key", books: ["tafsir-as-saadi-russian"] }), ["tafsir-as-saadi-russian"]);
   assert.equal(cycleReserve({ times: ["09:00", "21:00"], ahead: 7 }), 14);

@@ -35,8 +35,10 @@ test("выбор тафсира строками по видам (русские
 
 test("длина тафсира хвостом полоски времени: чтение занимает свою долю, хвост — тафсир", () => {
   assert.match(scr, /tfTail = Math\.max\(0, Number\(H\.tailSec\(\)\) \|\| 0\);\n    tlK = tot \/ \(tot \+ tfTail\);/);
-  assert.match(scr, /const k = clamp\(S\.t \/ A\.tl\(\)\.total, 0, 1\) \* tlK;/);
-  assert.match(scr, /\(e\.clientX - r\.left\) \/ r\.width \/ tlK/, "листается только чтение");
+  // Обычная страница: бегунок и перемотка идут только по чтению. Хвост листается лишь в ленте цикла «Контент-завода»
+  // (`tl().tail`, Mi 2026-12-19): там в хвосте идёт текст тафсира предложениями.
+  assert.match(scr, /: clamp\(S\.t \/ tot, 0, 1\) \* tlK;/);
+  assert.match(scr, /A\.tl\(\)\.tail && x > tlK \? [^\n]* : clamp\(x \/ tlK, 0, 1\) \* A\.tl\(\)\.total\)/, "без цикла листается только чтение");
   assert.match(scss, /#app \.cr-tf \{/);
   assert.match(js, /function closeTafsir\(\) \{[\s\S]*?screen\?\.refreshTL\(false\);\n\}/, "закрыли тафсир — полоска пересчиталась");
 });

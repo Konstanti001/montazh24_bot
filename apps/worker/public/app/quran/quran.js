@@ -4,22 +4,22 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { mountDrum } from "./drum.js?v=20261219pp";
-import { initFrame } from "./frame.js?v=20261219pp";
-import { mountScreen } from "./screen.js?v=20261219pp";
+import { mountDrum } from "./drum.js?v=20261219fz";
+import { initFrame } from "./frame.js?v=20261219fz";
+import { mountScreen } from "./screen.js?v=20261219fz";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217manual";
-import { openOwnRec } from "./ownrec.js?v=20261219pp";
-import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261219pp";
+import { openOwnRec } from "./ownrec.js?v=20261219fz";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261219fz";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
-import { initQuotes } from "./quotes.js?v=20261219pp";
-import { openFactory, webPass } from "./factory.js?v=20261219pp";
+import { initQuotes } from "./quotes.js?v=20261219fz";
+import { openFactory, webPass } from "./factory.js?v=20261219fz";
 const KEPT = "quran-config";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -841,6 +841,7 @@ function setTfMode(v) {
   $("tafsirSec").classList.toggle("tq-mode", v === "quotes");
   $("tfModeSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
   $("tfSumBox").classList.toggle("hidden", v !== "summary");
+  screen?.repaint();
 }
 /** «Прочитаю сам» on: the user's recording reads the tafsir; off: the narrator of «Настройки → Настройка голоса». */
 function setTfVoice(v) {
@@ -2392,6 +2393,10 @@ function applyFlags() {
     });
     Q.init();
     Q.restore(S.cfg.prefs || {});
+    // Слой «QR-код» на карточке следует за тумблером «Паспорт ролика» и за тем, включён ли тафсир.
+    $("tqPassport").addEventListener("change", () => screen?.repaint());
+    $("tafsirOn").addEventListener("change", () => screen?.repaint());
+    screen?.chips?.(); screen?.repaint();
     if (S.cfg.prefs?.tafsirMode === "quotes") setTfMode("quotes");
   }
 }
@@ -2643,6 +2648,12 @@ const H = {
     return themeList();
   },
   topicsOn: () => Boolean(S.cfg?.ayahThemes),
+  // «Паспорт ролика» (Mi 2026-12-19): слой «QR-код» там, где открыты «Цитаты»; галочка та же, что тумблер на странице тафсира.
+  quotesOn: () => Boolean(S.cfg?.quotes && Q),
+  qrOn: () => Boolean(Q && $("tqPassport").checked),
+  setQrOn(v) { const x = $("tqPassport"); if (x.checked === !!v) return; x.checked = !!v; x.dispatchEvent(new Event("change", { bubbles: true })); },
+  // В кадре QR-код стоит, только когда он попадёт в ролик: тафсир включён и собирается из «Цитат».
+  qrShown: () => Boolean(S.cfg?.quotes && Q && tfOn() && S.tf.mode === "quotes" && $("tqPassport").checked),
   // Разметка тем (руку, подтемы, аз-Зухайли): строка темы в барабане меняет её так же, как выбор темы в поиске.
   topicSrc: () => S.topicSrc || "ruku",
   setTopicSrc(v) { S.topicSrc = ["qul", "zuhayli"].includes(v) ? v : "ruku"; keepChoice(); paintTopics(); screen?.repaint(); },

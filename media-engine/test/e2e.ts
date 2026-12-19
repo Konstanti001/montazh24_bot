@@ -41,7 +41,7 @@ for (const s of [0.5, 3, 6]) {
   await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", String(s), "-i", join(out, "result.mp4"), "-frames:v", "1", "-vf", "scale=360:-1", join(out, `frame-${s}.png`)], "frame");
 }
 
-// «Паспорт ролика»: the QR code plate in the top left, since the logo stands in the top right; a full frame is kept
+// «Паспорт ролика»: the QR code plate in the top left (the logo stands in the top right); a full frame is kept
 // to read the code back (for example with OpenCV's QRCodeDetector).
 const qr = await drawQr(out, dalilLink("ab12cd34"), 1080, new URL("../fonts", import.meta.url).pathname);
 await render({ workDir: out, sourcePath: src, words, brandbook, logoPath: logo, qrPath: qr,

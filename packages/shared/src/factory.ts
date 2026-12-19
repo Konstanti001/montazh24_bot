@@ -49,7 +49,7 @@ export const CycleSettingsSchema = z.object({
   /** Minutes east of UTC (Moscow by default). */
   tz: z.number().int().min(-720).max(840).default(180),
   /** How many days of posts are kept ready ahead. */
-  ahead: z.number().int().min(1).max(30).default(14),
+  ahead: z.number().int().min(1).max(30).default(7),
 });
 export type CycleSettings = z.infer<typeof CycleSettingsSchema>;
 export const parseCycleSettings = (x: unknown): CycleSettings => CycleSettingsSchema.parse(x ?? {});

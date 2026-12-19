@@ -7,7 +7,7 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp button, .fzp a.li { display: block; width: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; color: inherit; text-align: left; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .fzp label { margin: 0; font-size: inherit; }
 .fzp .hd { display: flex; align-items: center; min-height: 44px; margin: 0 -8px; }
-.fzp .hd b { flex: 1; text-align: center; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fzp .hd b { flex: 1; min-width: 0; padding: 0 4px; text-align: center; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fzp .hd .bk, .fzp .hd .sp { flex: none; width: 76px; min-height: 44px; }
 .fzp .hd .bk { position: relative; padding-left: 22px; color: var(--accent); }
 .fzp .hd .bk::before { content: ""; position: absolute; left: 8px; top: 50%; width: 10px; height: 10px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-50%) rotate(45deg); }
@@ -16,7 +16,8 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .sec { padding: 20px 4px 6px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); }
 .fzp .note { padding: 6px 4px 0; font-size: 13px; line-height: 1.35; color: var(--hint); }
 .fzp .grp { background: var(--card); border-radius: 12px; overflow: hidden; }
-.fzp .li { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 14px; }
+/* Строка-кнопка и строка-ссылка названы с тегом: иначе сброс кнопок выше (он точнее) снимает у них отступы и раскладку. */
+.fzp .li, .fzp button.li, .fzp a.li { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 14px; }
 .fzp .li + .li::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
 .fzp button.li:active, .fzp a.li:active { background: rgba(255, 255, 255, .05); }
 .fzp .li .nm { flex: 1; min-width: 0; }

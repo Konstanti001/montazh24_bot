@@ -2,11 +2,11 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261219pp";
-import { mountDrum } from "./drum.js?v=20261219pp";
+import { stackZones } from "./zones.js?v=20261219fz";
+import { mountDrum } from "./drum.js?v=20261219fz";
 import { pushBack } from "../backstack.js";
-import { SRC_MARK } from "./themes.js?v=20261219pp";
-import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261219pp";
+import { SRC_MARK } from "./themes.js?v=20261219fz";
+import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261219fz";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -652,6 +652,8 @@ export function mountScreen(A, H) {
       topic: () => [...mv("topic"), ["Скрыть", () => setFlag("topic", false)]],
       // Логотип в углу или на своём месте из «Настройки → Логотип» стоит там же, где в ролике: переносится только тот, что посередине.
       logo: () => [["Настроить", () => H.openLogo()], ...(el.closest('[data-u="logo"]') ? mv("logo") : []), ["Скрыть", () => setFlag("logoOn", false)]],
+      // «Паспорт ролика»: QR-код на страницу источников цитат стоит на своём месте, как логотип в углу.
+      qr: [["Цитаты", () => H.openTafsir()], ["Скрыть", () => setFlag("qrOn", false)]],
     }[k];
     if (!acts) return;
     const c = mk("div", "callout");
@@ -663,7 +665,7 @@ export function mountScreen(A, H) {
   }
 
   // ---------- капсулы «что на кадре» ----------
-  const CHIPS = [["arOn", "Арабский"], ["trOn", "Перевод"], ["num", "Номер"], ["label", "Сура · аят"], ["reciter", "Чтец"], ["titleOn", "Заголовок"], ["topic", "Тема"], ["logoOn", "Логотип"]];
+  const CHIPS = [["arOn", "Арабский"], ["trOn", "Перевод"], ["num", "Номер"], ["label", "Сура · аят"], ["reciter", "Чтец"], ["titleOn", "Заголовок"], ["topic", "Тема"], ["logoOn", "Логотип"], ["qrOn", "QR-код"]];
   const PER = { num: 1, label: 1, reciter: 1, topic: 1 };
   const flag = (k) => (PER[k] ? P()[k] : S[k]);
   function setFlag(k, v) {
@@ -673,7 +675,7 @@ export function mountScreen(A, H) {
   }
   /** Капсулы. «Тема» есть только там, где открыты «Аяты по темам» (как тумблер «Тема» раньше). */
   function buildChips() {
-    chips.innerHTML = CHIPS.filter(([k]) => k !== "topic" || H.topicsOn()).map(([k, t]) => `<button type="button" class="cp" data-k="${k}" role="switch"><i></i>${t}</button>`).join("");
+    chips.innerHTML = CHIPS.filter(([k]) => (k !== "topic" || H.topicsOn()) && (k !== "qrOn" || H.quotesOn())).map(([k, t]) => `<button type="button" class="cp" data-k="${k}" role="switch"><i></i>${t}</button>`).join("");
   }
   chips.addEventListener("click", (e) => { const b = e.target.closest(".cp"); if (b) setFlag(b.dataset.k, !flag(b.dataset.k)); });
   function chipsPaint() { chips.querySelectorAll(".cp").forEach((b) => { const on = !!flag(b.dataset.k); b.classList.toggle("on", on); b.setAttribute("aria-checked", on); }); }
@@ -1268,7 +1270,9 @@ export function mountScreen(A, H) {
   }
   boot();
   return { drum, toast, play, pause, layout, sync, repaint, repaintBg, frames, refreshTL, build, listenState, sumPaint,
-    flags: () => { chipsPaint(); dxPaint(); if (S.plate) plateKeep(); }, openMore, openPlate, closePlate, setFormat, look: () => S.look,
+    flags: () => { chipsPaint(); dxPaint(); if (S.plate) plateKeep(); },
+    /** Набор капсул поменялся (пришли «Цитаты» с сервера: капсула «QR-код»). */
+    chips: () => { buildChips(); chipsPaint(); }, openMore, openPlate, closePlate, setFormat, look: () => S.look,
     // Для ленты цикла «Контент-завода»: шторка и окно-вопрос экрана, чтобы его панели выглядели так же.
     sheet, ask, seek };
 }

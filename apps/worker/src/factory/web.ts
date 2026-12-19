@@ -9,6 +9,8 @@ const LINK_MS = 10 * 60_000, PASS_MS = 30 * 24 * 3600_000;
 const sign = async (env: Env, kind: "link" | "pass", uid: number, exp: number) => toHex(await hmacSha256(env.INTERNAL_SECRET, `factory-web|${kind}|${uid}|${exp}`));
 const make = async (env: Env, kind: "link" | "pass", uid: number, ms: number, now: number) => { const exp = now + ms; return `${uid}.${exp}.${await sign(env, kind, uid, exp)}`; };
 async function check(env: Env, kind: "link" | "pass", token: string, now: number): Promise<number | null> {
+  // Without the Worker's secret nothing can be signed, so nothing is accepted.
+  if (!env.INTERNAL_SECRET) return null;
   const m = /^(\d{1,15})\.(\d{10,16})\.([0-9a-f]{64})$/.exec(token);
   if (!m) return null;
   const uid = Number(m[1]), exp = Number(m[2]);
