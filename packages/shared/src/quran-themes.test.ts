@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ayahTopics, cleanThemeName, RUKU_COUNT, topicSizePx, RUKU_NAMES_RU, RUKU_STARTS, rukuOf, rukuRange, SURAH_AYAHS, themesFor } from "./index.ts";
+import { ayahTopics, cleanThemeName, isThemeNumber, RUKU_COUNT, RUKU_ORDER, rukuName, themeAt, themeOf, topicSizePx, RUKU_NAMES_RU, RUKU_STARTS, rukuOf, rukuRange, SURAH_AYAHS, themesFor } from "./index.ts";
 
-test("556 ruku cover the whole Quran, each with a Russian name", () => {
-  assert.equal(RUKU_COUNT, 556);
-  assert.equal(RUKU_NAMES_RU.length, RUKU_COUNT);
-  for (const name of RUKU_NAMES_RU) assert.ok(name.length > 2 && name.length <= 80 && !/[<>{}]/.test(name), name);
+test("556 ruku and our splits cover the whole Quran, each with a Russian name", () => {
+  assert.equal(RUKU_COUNT, 557);
+  assert.equal(RUKU_NAMES_RU.length, 556);
+  for (let n = 1; n <= RUKU_COUNT; n++) { const name = rukuName(n); assert.ok(name.length > 2 && name.length <= 80 && !/[<>{}]/.test(name), name); }
   // Every ayah is in exactly one ruku, the ruku go in order without gaps.
   let total = 0;
   for (let n = 1; n <= RUKU_COUNT; n++) {
@@ -16,6 +16,27 @@ test("556 ruku cover the whole Quran, each with a Russian name", () => {
   }
   assert.equal(total, SURAH_AYAHS.reduce((a, b) => a + b, 0));
   assert.deepEqual(RUKU_STARTS[0], [1, 1]);
+  // The order of the ayahs: every number once, each theme starts right after the one before it.
+  assert.deepEqual([...RUKU_ORDER].sort((a, b) => a - b), Array.from({ length: RUKU_COUNT }, (_, i) => i + 1));
+  for (let i = 1; i < RUKU_ORDER.length; i++) {
+    const p = rukuRange(RUKU_ORDER[i - 1]!)!, r = rukuRange(RUKU_ORDER[i]!)!;
+    assert.ok(r.surah === p.surah ? r.from === p.to + 1 : r.surah === p.surah + 1 && r.from === 1, `theme ${RUKU_ORDER[i]}`);
+  }
+});
+
+test("Mi 2026-12-19: Al-Baqarah 1–7 is split, believers 1–5 and disbelievers 6–7; the old numbers stay", () => {
+  assert.deepEqual(rukuRange(2), { surah: 2, from: 1, to: 5 });
+  assert.equal(rukuOf(2, 5), 2);
+  assert.equal(rukuOf(2, 6), 557);
+  assert.deepEqual(rukuRange(557), { surah: 2, from: 6, to: 7 });
+  assert.equal(themeOf(2)!.name, "Богобоязненные верующие");
+  assert.equal(themeOf(557)!.name, "Неверующие");
+  assert.deepEqual(rukuRange(3), { surah: 2, from: 8, to: 20 });
+  assert.deepEqual(RUKU_ORDER.slice(0, 4), [1, 2, 557, 3]);
+  assert.ok(isThemeNumber(557) && !isThemeNumber(558));
+  // The same boundary in the other two markups.
+  assert.equal(themeOf(themeAt(2, 6, "qul"))!.from, 6);
+  assert.equal(themeOf(themeAt(2, 6, "zuhayli"))!.from, 6);
 });
 
 test("Mi's example: Al-Baqarah 12–20 is the theme «Лицемеры» (ruku 8–20)", () => {
@@ -27,8 +48,8 @@ test("Mi's example: Al-Baqarah 12–20 is the theme «Лицемеры» (ruku 8
 
 test("a passage over two ruku gets both, the bigger part is the main one", () => {
   const { themes, main } = themesFor([{ surah: 2, from: 5, to: 20 }]);
-  assert.deepEqual(themes.map((t) => `${t.from}-${t.to}`), ["1-7", "8-20"]);
-  assert.equal(main, themes[1]!.n);
+  assert.deepEqual(themes.map((t) => `${t.from}-${t.to}`), ["1-5", "6-7", "8-20"]);
+  assert.equal(main, themes[2]!.n);
   // Two passages (Al-Fatiha and the end of At-Tawba) and an admin's own name.
   const names = new Map([[rukuOf(9, 128), "Конец ат-Таубы"]]);
   const two = themesFor([{ surah: 1, from: 1, to: 7 }, { surah: 9, from: 128, to: 129 }], names);
@@ -39,7 +60,7 @@ test("a passage over two ruku gets both, the bigger part is the main one", () =>
 test("bad input finds nothing", () => {
   assert.equal(rukuOf(0, 1), 0);
   assert.equal(rukuOf(2, 287), 0);
-  assert.equal(rukuRange(557), null);
+  assert.equal(rukuRange(558), null);
   assert.deepEqual(themesFor([{ surah: 200, from: 1, to: 2 }]).themes, []);
   assert.equal(cleanThemeName("  <b>Лицемеры</b>\n "), "bЛицемеры/b");
   assert.equal(cleanThemeName(5), "");
@@ -48,7 +69,7 @@ test("bad input finds nothing", () => {
 test("«Тема» в кадре: тема у каждого аята, бисмилла перед чужой сурой — тема следующего аята", () => {
   const names = new Map([[2, "Свои: богобоязненные"]]);
   const t = ayahTopics([{ key: "1:1" }, { key: "2:5" }, { key: "2:6" }, { key: "2:8" }], names);
-  assert.deepEqual(t, ["Свои: богобоязненные", "Свои: богобоязненные", "Свои: богобоязненные", RUKU_NAMES_RU[2]]);
+  assert.deepEqual(t, ["Свои: богобоязненные", "Свои: богобоязненные", "Неверующие", RUKU_NAMES_RU[2]]);
   // Al-Fatiha itself keeps its own theme.
   assert.deepEqual(ayahTopics([{ key: "1:1" }, { key: "1:2" }]), [RUKU_NAMES_RU[0], RUKU_NAMES_RU[0]]);
   assert.equal(topicSizePx(100, false), 100, "одна — размером заголовка");
@@ -81,7 +102,7 @@ test("аз-Зухайли: 1243 отрывка на весь Коран без �
   const names = new Map([[ZUH_BASE + 1, "Своя: Фатиха"]]);
   assert.equal(themeOf(ZUH_BASE + 1, names)!.name, "Своя: Фатиха");
   assert.ok(isThemeNumber(1) && isThemeNumber(556) && isThemeNumber(ZUH_BASE + 1243));
-  assert.ok(!isThemeNumber(557) && !isThemeNumber(ZUH_BASE) && !isThemeNumber(ZUH_BASE + 1244) && !isZuhTheme(5));
+  assert.ok(!isThemeNumber(558) && !isThemeNumber(ZUH_BASE) && !isThemeNumber(ZUH_BASE + 1244) && !isZuhTheme(5));
   assert.equal(cleanThemeSource("zuhayli"), "zuhayli");
   assert.equal(cleanThemeSource("<x>"), "ruku");
   assert.equal(zuhOf(2, 287), 0);

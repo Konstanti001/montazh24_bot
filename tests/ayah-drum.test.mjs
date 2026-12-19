@@ -43,3 +43,27 @@ test("a wheel always stops exactly on a row and inside the list", () => {
   assert.equal(settle(2, 5, 44, 286), 0, "a hard throw up stops at the first row");
   assert.equal(settle(280, -5, 44, 286), 285, "a hard throw down stops at the last row");
 });
+
+test("Mi 2026-12-19: the line under the title names the themes of the chosen ayahs; a line in the wheels marks where a theme starts", async () => {
+  const { topicsIn, topicStarts } = await import("../apps/worker/public/app/quran/drum.js");
+  const themes = [
+    { surah: 2, from: 1, to: 5, name: "A" }, { surah: 2, from: 6, to: 7, name: "B" }, { surah: 2, from: 8, to: 20, name: "C" }, { surah: 3, from: 1, to: 9, name: "D" },
+  ];
+  assert.deepEqual(topicsIn(themes, 2, 1, 1).map((t) => t.name), ["A"]);
+  assert.deepEqual(topicsIn(themes, 2, 4, 9).map((t) => t.name), ["A", "B", "C"]);
+  assert.deepEqual(topicsIn(null, 2, 1, 1), []);
+  assert.deepEqual([...topicStarts(themes, 2)], [6, 8]);
+  assert.deepEqual([...topicStarts(themes, 3)], []);
+});
+
+test("Mi 2026-12-19: a theme from the search goes into the fragment being edited, the others stay", async () => {
+  const { themeInto } = await import("../apps/worker/public/app/quran/themes.js");
+  const rows = [{ surah: 2, from: 30, to: 39 }, { surah: 2, from: 40, to: 40 }];
+  assert.deepEqual(themeInto(rows, 1, { surah: 7, from: 11, to: 25 }, 30), [{ surah: 2, from: 30, to: 39 }, { surah: 7, from: 11, to: 25 }]);
+  assert.deepEqual(rows[1], { surah: 2, from: 40, to: 40 }, "the input is not changed");
+  // Cut to what is left of the limit; no room at all — nothing.
+  assert.deepEqual(themeInto(rows, 1, { surah: 7, from: 11, to: 40 }, 30)[1], { surah: 7, from: 11, to: 30 });
+  assert.equal(themeInto([{ surah: 2, from: 1, to: 30 }, { surah: 2, from: 31, to: 31 }], 1, { surah: 3, from: 1, to: 5 }, 30), null);
+  // One fragment: the theme replaces it, as before.
+  assert.deepEqual(themeInto([{ surah: 1, from: 1, to: 7 }], 0, { surah: 2, from: 8, to: 20 }, 30), [{ surah: 2, from: 8, to: 20 }]);
+});

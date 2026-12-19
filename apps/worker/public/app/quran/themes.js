@@ -85,6 +85,20 @@ export function themeRuns(themes, keys) {
   });
   return out;
 }
+/**
+ * Тема встаёт в один фрагмент, остальные остаются (Mi 2026-12-19: «выбрал одну тему, добавил ещё фрагмент, выбираешь
+ * вторую — первая сбрасывается»). `rows` — фрагменты, `i` — фрагмент, который сейчас правят колёса, `r` — аяты темы,
+ * `max` — сколько аятов можно в ролике: тема обрезается по остатку. null — места не осталось.
+ */
+export function themeInto(rows, i, r, max) {
+  const out = (rows || []).map((x) => ({ ...x }));
+  const k = Math.max(0, Math.min(out.length, Number.isInteger(i) ? i : out.length - 1));
+  const others = out.reduce((n, x, j) => (j === k ? n : n + x.to - x.from + 1), 0);
+  const left = max - others;
+  if (left <= 0) return null;
+  out[k] = { surah: r.surah, from: r.from, to: Math.min(r.to, r.from + left - 1) };
+  return out;
+}
 const fold = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/[-‑–—'’`]/g, "").replace(/\s+/g, " ").trim();
 
 /** Поиск: по словам названия темы или по названию суры («бакара лицемеры», «юсуф», «2:255»). */
