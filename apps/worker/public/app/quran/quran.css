@@ -559,6 +559,8 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* Имена тафсиров длинные: в списке переносятся на вторую строку, а не обрезаются многоточием. */
 #tafsirSec #tfList .tf-li { padding-top: 11px; padding-bottom: 11px; }
 #tafsirSec #tfList .tf-nm { white-space: normal; }
+/* Подпись арабской книги (Mi 2026-12-19): что это за книга. Как подписи книг в «Цитатах»: 13 px серым, тем же цветом, что «1 166 знаков». */
+#tafsirSec #tfList .tf-nm small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.3; color: var(--hint); }
 #tafsirSec .tf-act { justify-content: center; color: var(--accent-light); font-weight: 600; }
 #tafsirSec .tf-tick { flex: none; width: 14px; height: 8px; margin: -4px 4px 0 0; border-left: 2.2px solid var(--accent-light); border-bottom: 2.2px solid var(--accent-light); transform: rotate(-45deg); opacity: 0; transition: opacity .15s; }
 #tafsirSec [aria-checked="true"] .tf-tick { opacity: 1; }
@@ -578,6 +580,13 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 #tafsirSec .tf-again { display: block; width: auto; margin: 6px auto 0; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--accent-light); font-size: 15px; font-weight: 600; }
 #tafsirSec .tfedit { margin-top: 8px; border: 0; border-radius: 12px; background: var(--card); }
 #tafsirSec .tfedit textarea { font-size: 16px; line-height: 1.5; }
+/* Отменить / вернуть / «Скопировать всё» над полем (Mi 2026-12-19): 44 pt под палец (Apple HIG), иконки 22 px, как в Заметках. */
+#tafsirSec .tftools { display: flex; align-items: center; gap: 2px; padding: 0 8px 0 4px; border-bottom: .5px solid rgba(255, 255, 255, .1); }
+#tafsirSec .tftools .grow { flex: 1; }
+#tafsirSec .tfic { display: flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--accent-light); box-shadow: none; -webkit-tap-highlight-color: transparent; }
+#tafsirSec .tfic:active:not(:disabled) { background: rgba(255, 255, 255, .06); }
+#tafsirSec .tfic:disabled { color: rgba(235, 235, 245, .3); opacity: 1; cursor: default; }
+#tafsirSec .tftools .tflink { min-height: 44px; padding: 0 6px; font-size: 15px; color: var(--accent-light); }
 #tafsirSec .tfedit:focus-within { box-shadow: inset 0 0 0 1px rgba(197, 160, 89, .6); }
 #tafsirSec .tfmeta { border-top: .5px solid rgba(255, 255, 255, .1); }
 #tafsirSec .tfplayer { margin-top: 8px; border: 0; border-radius: 12px; background: var(--card); }

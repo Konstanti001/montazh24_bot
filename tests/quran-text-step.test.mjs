@@ -61,7 +61,7 @@ test("«Озвучить перевод»: внутри строка «Чита�
   assert.match(extras, /<b>Озвучить перевод<\/b>/);
   const inside = extras.slice(extras.indexOf('data-for="readOn"'));
   for (const id of ["trWhen", "trText", "readVoiceLink", "trListen"]) assert.ok(inside.includes(`id="${id}"`), id);
-  assert.match(extras, /id="trWhen"[^>]*data-v="end"><span>в конце<\/span>/);
+  assert.match(extras, /id="trWhen"[^>]*data-v="end"><span>в конце всех аятов<\/span>/);
   assert.match(js, /trWhen: "end"/);
   assert.equal(js.includes('show: $("show").value, read'), false, "разбивка не перезапрашивает текст");
 });

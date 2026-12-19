@@ -6,7 +6,7 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { mountDrum } from "./drum.js?v=20261219tb";
 import { initFrame } from "./frame.js?v=20261219tb";
-import { mountScreen } from "./screen.js?v=20261219tb";
+import { mountScreen } from "./screen.js?v=20261219mp";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -711,6 +711,54 @@ function tfMeta() {
   $("tafsirReload").classList.toggle("hidden", tfQuotes() || !S.tf.full || t === tfBaseNow());
   $("tafsirEdit").classList.toggle("ar", !tfQuotes() && tfLang() === "ar");
   $("tfRuGrp").classList.toggle("hidden", tfQuotes() || !tfCanRu());
+  tfHist.sync();
+}
+/**
+ * Отменить и вернуть в поле тафсира (Mi 2026-12-19). Своя история: штатная отмена iPhone (встряхнуть) теряется, когда
+ * текст подставляет страница. Печать подряд (паузы меньше 0.8 с) — один шаг; подстановка страницей (книга, выжимка,
+ * «Исходный текст») — тоже шаг, её ловит tfMeta.
+ */
+const tfHist = {
+  list: [], i: -1, at: 0,
+  sync() {
+    const v = $("tafsirEdit").value;
+    if (this.list[this.i] !== v) this.push(v);
+    this.paint();
+  },
+  push(v) {
+    this.list.length = this.i + 1;
+    this.list.push(v);
+    if (this.list.length > 100) this.list.shift();
+    this.i = this.list.length - 1;
+    this.at = 0;
+  },
+  typed() {
+    const v = $("tafsirEdit").value, now = Date.now();
+    if (this.at && now - this.at < 800 && this.i === this.list.length - 1 && this.i > 0) this.list[this.i] = v;
+    else this.push(v);
+    this.at = now;
+  },
+  go(d) {
+    const j = this.i + d;
+    if (j < 0 || j >= this.list.length) return;
+    haptic();
+    this.i = j; this.at = 0;
+    $("tafsirEdit").value = this.list[j];
+    stopListen(); tfMeta(); summary(); savePrefsSoon();
+  },
+  paint() {
+    $("tfUndo").disabled = this.i <= 0;
+    $("tfRedo").disabled = this.i >= this.list.length - 1;
+  },
+};
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const t = document.createElement("textarea");
+    t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.append(t); t.select();
+    try { document.execCommand("copy"); } finally { t.remove(); }
+  }
 }
 /** The ayahs or the tafsir changed: the text in the box no longer fits them. */
 function tafsirStale() {
@@ -942,7 +990,7 @@ function renderTfList() {
   box.innerHTML = TF_KINDS.map(([kind, head]) => {
     const items = list.filter((t) => tfGroup(t) === kind);
     return items.length ? `<div class="tf-sec">${head}</div><div class="tf-grp" role="radiogroup" aria-label="${head}">`
-      + items.map((t) => `<button type="button" class="tf-li" role="radio" aria-checked="false" data-id="${esc(t.id)}"><span class="tf-nm">${esc(t.title.replace(/\s*\((языковой разбор|языковой)\)$/, ""))}</span><i class="tf-tick" aria-hidden="true"></i></button>`).join("")
+      + items.map((t) => `<button type="button" class="tf-li" role="radio" aria-checked="false" data-id="${esc(t.id)}"><span class="tf-nm">${esc(t.title.replace(/\s*\((языковой разбор|языковой)\)$/, ""))}${t.about ? `<small>${esc(t.about)}</small>` : ""}</span><i class="tf-tick" aria-hidden="true"></i></button>`).join("")
       + `</div>` : "";
   }).join("");
   paintTfList();
@@ -976,7 +1024,20 @@ function initTafsir() {
     remakeSummary();
   }));
   $("tfSummarize").onclick = remakeSummary;
-  $("tafsirEdit").addEventListener("input", () => { stopListen(); tfMeta(); summary(); savePrefsSoon(); });
+  $("tafsirEdit").addEventListener("input", () => { tfHist.typed(); stopListen(); tfMeta(); summary(); savePrefsSoon(); });
+  // Кнопки над полем не забирают фокус: клавиатура остаётся открытой.
+  for (const id of ["tfUndo", "tfRedo", "tfCopy"]) $(id).addEventListener("pointerdown", (e) => e.preventDefault());
+  $("tfUndo").onclick = () => tfHist.go(-1);
+  $("tfRedo").onclick = () => tfHist.go(1);
+  // Ответ в самой кнопке на 1.5 с, без окна поверх страницы.
+  $("tfCopy").onclick = async () => {
+    const b = $("tfCopy"), t = $("tafsirEdit").value;
+    if (!t.trim()) return;
+    haptic();
+    await copyText(t);
+    b.textContent = "Скопировано ✓";
+    clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = "Скопировать всё"; }, 1500);
+  };
   $("tafsirReload").onclick = () => { if (!S.tf.full) return; $("tafsirEdit").value = tfBaseNow(); setTfMode("full"); stopListen(); tfMeta(); summary(); savePrefsSoon(); };
   $("tfSelf").addEventListener("change", () => setTfVoice($("tfSelf").checked ? "own" : "tts"));
   $("tfVoiceLink").onclick = pickNarrator;
@@ -1777,7 +1838,7 @@ function pickFormat(f) {
  * «Озвучить перевод» (Mi 2026-12-11): when the narrator reads it — at the end (by default), after each ayah or after each
  * sentence; one row that flips through the three on a tap. With nothing on screen there is no «when»: only the translation is read.
  */
-const TR_WHEN = { end: "в конце", ayah: "после аята", part: "после предложения" };
+const TR_WHEN = { end: "в конце всех аятов", ayah: "после аята", part: "после предложения" };
 const TR_NEXT = { end: "ayah", ayah: "part", part: "end" };
 const SPLIT_NAME = { ayah: "целиком", parts: "по предложениям", lines: "в одну строку" };
 const SPLIT_NEXT = { ayah: "parts", parts: "lines", lines: "ayah" };

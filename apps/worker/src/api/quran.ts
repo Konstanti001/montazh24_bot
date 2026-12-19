@@ -221,7 +221,7 @@ quran.get("/config", async (c) => {
     themesEditor: themesEditor(c.env, user.id),
     translations: Object.entries(QURAN_TRANSLATIONS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
     // The tafsirs grouped on the page (Russian, hadiths, classical, fiqh, language); the library only for Mi.
-    tafsirs: Object.entries(QURAN_TAFSIRS).filter(([id]) => tafsirAllowed(c.env, user, id)).map(([id, t]) => ({ id, title: t.title, lang: t.lang, group: t.group, ...(t.access === "lib" ? { lib: true } : {}) })),
+    tafsirs: Object.entries(QURAN_TAFSIRS).filter(([id]) => tafsirAllowed(c.env, user, id)).map(([id, t]) => ({ id, title: t.title, lang: t.lang, group: t.group, ...("about" in t ? { about: t.about } : {}), ...(t.access === "lib" ? { lib: true } : {}) })),
     themes: Object.entries(STOCK_THEMES).map(([id, t]) => ({ id, title: t.title })),
     // Calm camera moves only: no flying or falling cards over the ayahs (Mi 2026-12-12).
     motions: QURAN_MOTIONS.map((id) => ({ id, title: id === "pan" ? "Панорама" : id === "auto" ? "Авто" : PHOTO_MOTIONS[id] })),

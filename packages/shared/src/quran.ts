@@ -231,6 +231,8 @@ interface TafsirInfo {
   /** The scholar and the book, for the AI translation (so it knows whose words and whose manner it renders). */
   author?: string;
   manner?: string;
+  /** What the Arabic book is and how it differs, one short line under its name in the list (Mi 2026-12-19). */
+  about?: string;
 }
 
 /**
@@ -249,40 +251,40 @@ export const QURAN_TAFSIRS = {
     manner: "the words of the Prophet ﷺ and the narrators exactly as in the hadith: the chain of narrators in short form, then the text",
   },
   "ar-tafsir-al-tabari": {
-    title: "ат-Табари «Джами аль-Баян»", lang: "ar", group: "naql", access: "lib",
+    title: "ат-Табари «Джами аль-Баян»", lang: "ar", group: "naql", access: "lib", about: "Самый ранний большой тафсир: слова сподвижников и табиинов",
     author: "имам Мухаммад ибн Джарир ат-Табари (ум. 310 г. х. / 923 г.)",
     manner: "the earliest great tafsir by narration: «the people of interpretation differ about…», the narrations of the Companions and the Followers with their chains, then «the most correct of these sayings in our view is…» with his reasons",
   },
   "ar-tafsir-ibn-kathir": {
-    title: "Ибн Касир «Тафсир аль-Куран аль-Азым»", lang: "ar", group: "naql", access: "lib",
+    title: "Ибн Касир «Тафсир аль-Куран аль-Азым»", lang: "ar", group: "naql", access: "lib", about: "Коран через Коран и хадисы, полный арабский текст",
     author: "имам Исмаил ибн Касир (ум. 774 г. х. / 1373 г.)",
     manner: "explains the Quran by the Quran, then by the Sunnah with the grading of hadiths, then by the sayings of the Companions and the Followers; plain, measured scholarly prose",
   },
   "ar-tafsir-al-baghawi": {
-    title: "аль-Багави «Маалим ат-Танзиль»", lang: "ar", group: "naql", access: "lib",
+    title: "аль-Багави «Маалим ат-Танзиль»", lang: "ar", group: "naql", access: "lib", about: "Краткий тафсир по преданиям: Ибн Аббас, Муджахид, Катада",
     author: "имам аль-Хусейн ибн Масуд аль-Багави (ум. 516 г. х. / 1122 г.)",
     manner: "a concise tafsir by narration: the sayings of Ibn Abbas, Mujahid, Qatada and others, briefly and in order",
   },
   "tafsir-ibn-al-jawzi": {
-    title: "Ибн аль-Джаузи «Зад аль-Масир»", lang: "ar", group: "naql", access: "lib",
+    title: "Ибн аль-Джаузи «Зад аль-Масир»", lang: "ar", group: "naql", access: "lib", about: "Сжатый перечень мнений ранних толкователей",
     author: "имам Абу-ль-Фарадж ибн аль-Джаузи (ум. 597 г. х. / 1201 г.)",
     manner: "a compact list of the sayings of the early interpreters: «about this there are N sayings: the first… the second…», each with who said it",
   },
   "ar-tafsir-al-jalalayn": {
-    title: "Джалалайн", lang: "ar", group: "naql", access: "lib",
+    title: "Джалалайн", lang: "ar", group: "naql", access: "lib", about: "Самый краткий: пояснения между словами аята",
     author: "Джалял ад-Дин аль-Махалли (ум. 864 г. х.) и Джалял ад-Дин ас-Суюти (ум. 911 г. х. / 1505 г.)",
     manner: "the shortest classical tafsir: brief glosses woven between the words of the ayah",
   },
   "ar-tafseer-al-qurtubi": {
-    title: "аль-Куртуби «аль-Джами ли-ахкам аль-Куран»", lang: "ar", group: "fiqh", access: "lib",
+    title: "аль-Куртуби «аль-Джами ли-ахкам аль-Куран»", lang: "ar", group: "fiqh", access: "lib", about: "Нормы шариата из аята и мнения четырёх мазхабов",
     author: "имам Абу Абдуллах аль-Куртуби (ум. 671 г. х. / 1273 г.), маликит",
     manner: "the rulings of the ayah point by point («in it there are N questions: the first…»), the views of the four schools with their proofs, language and narrations",
   },
-  "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар (языковой разбор)", lang: "ar", group: "lang", access: "all" },
-  "i-rab-al-quran-li-al-darwish": { title: "Иъраб аль-Куран ад-Дарвиша (языковой)", lang: "ar", group: "lang", access: "all" },
-  "al-jadwal-fi-i-rab-al-quran": { title: "аль-Джадваль фи иъраб аль-Куран (языковой)", lang: "ar", group: "lang", access: "all" },
+  "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар (языковой разбор)", lang: "ar", group: "lang", access: "all", about: "Простой разбор: падеж и роль каждого слова" },
+  "i-rab-al-quran-li-al-darwish": { title: "Иъраб аль-Куран ад-Дарвиша (языковой)", lang: "ar", group: "lang", access: "all", about: "Грамматика, значения слов и красноречие (балага)" },
+  "al-jadwal-fi-i-rab-al-quran": { title: "аль-Джадваль фи иъраб аль-Куран (языковой)", lang: "ar", group: "lang", access: "all", about: "По пунктам: падежи, формы слов (сарф) и пользы" },
   "al-dur-al-masun-lil-samin-al-halabi": {
-    title: "ад-Дурр аль-Масун (языковой)", lang: "ar", group: "lang", access: "lib",
+    title: "ад-Дурр аль-Масун (языковой)", lang: "ar", group: "lang", access: "lib", about: "Подробный классический разбор: падежи и варианты чтений",
     author: "ас-Самин аль-Халяби (ум. 756 г. х. / 1355 г.)",
     manner: "the classical grammatical analysis of the Quran: the cases and the possible readings of each word, «in it there are N ways…»",
   },

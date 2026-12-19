@@ -1089,7 +1089,6 @@ export function mountScreen(A, H) {
   // ---------- верх: строка «сура, аяты, чтец» и тёмный режим с колёсами ----------
   const dx = mk("div", "dx dx-scroll", `<div class="dx-row"><button type="button" class="dx-play" aria-label="Послушать чтеца">${svg(I.playO, "")}</button><button type="button" class="dx-rec"><span></span>${chev}</button><button type="button" class="dx-th" aria-label="Аяты по темам">${svg(I.book)}</button></div>`
     + `<div class="dx-row"><span class="dx-l">Начать с</span><div class="grow"><button type="button" class="ck" data-ck="istiadha" role="checkbox"><i></i>аузу</button><button type="button" class="ck" data-ck="basmala" role="checkbox"><i></i>басмалы</button></div></div>`
-    + `<div class="dx-row scr2"><span class="dx-l">На экране</span><div class="grow"><button type="button" class="ck" data-ck="arOn" role="checkbox"><i></i>Арабский</button><button type="button" class="ck" data-ck="trOn" role="checkbox"><i></i>Перевод</button></div></div>`
     + `<div class="dx-two"><button type="button" data-go="voice"><span>Перевод голосом</span>${chev}</button><button type="button" data-go="tafsir"><span>Тафсир</span>${chev}</button></div>`);
   // Строка наверху должна входить в экран. Порядок: обычный размер; чуть мельче (как заголовки iOS, не мельче 13 px);
   // длинное имя чтеца с многоточием, если ему остаётся хотя бы 76 px (около восьми букв); без имени чтеца (сура и аяты
@@ -1129,8 +1128,8 @@ export function mountScreen(A, H) {
     const k = b.dataset.ck;
     if (k === "istiadha" && !A.auzuOk()) { toast(H.istiadhaWhy()); return; }
     if (k === "basmala" && !A.basmalaOk()) { toast(S.rows[0].surah === 9 ? "Сура Ат-Тауба читается без басмалы" : "Басмала — первый аят Аль-Фатихи, отдельно она не ставится"); return; }
-    if (k === "arOn" || k === "trOn") setFlag(k, !S[k]);
-    else if (k) { S[k] = !S[k]; refreshTL(false); }
+    // Строки «На экране» здесь нет (Mi 2026-12-19): Арабский и Перевод включаются на главном экране.
+    if (k) { S[k] = !S[k]; refreshTL(false); }
     else if (b.dataset.go) PAGES[b.dataset.go]();
     else if (b.classList.contains("dx-rec")) H.openReciters();
     else if (b.classList.contains("dx-th")) H.openThemes();
