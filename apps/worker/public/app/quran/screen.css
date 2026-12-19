@@ -461,7 +461,6 @@ body.picking .drum .dx { opacity: 1; transform: none; transition-delay: .36s; }
 }
 @media (max-height: 545px) {
   body.q1 .drum .la { display: none; }
-  .drum .dx-row.scr2 { display: none; }
 }
 
 /* ---------- то, чего в примерке не было: настоящие кадры и свой стиль ---------- */
