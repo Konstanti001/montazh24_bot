@@ -1177,12 +1177,20 @@ export function previewTimeline(
     hl?: boolean; learn?: boolean;
     /** Silence between ayahs when only the reciter is heard (`ayahGapFor`: 0 for «Своя запись»), default 0.7 s. */
     gap?: number;
+    /**
+     * `joins[i]`: the reciter read ayah i on into ayah i + 1 without a stop (own reciters, «Своя запись»). As in the
+     * render (`reciteAyahs`): one block on screen (`mergeJoinedAyahs`), no pause, the translations after the block.
+     * Not after each sentence (there the ayah is cut anyway) and not when only the translation is read.
+     */
+    joins?: boolean[];
   } = {},
-): { duration: number; words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[]; voice: PreviewVoice[] } {
+): { duration: number; words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[]; voice: PreviewVoice[]; groups?: number[][] } {
   const lead = o.lead ?? 0.25;
   const read = o.read ?? "ar";
   const when = read === "both" ? o.trWhen ?? "ayah" : "ayah";
   const trSec = o.trSec ?? ((t: string) => t.length / 14 + 0.35);
+  const groups = read !== "tr" && when !== "part" && o.joins?.some(Boolean) ? joinedRuns(ayahs.length, o.joins) : null;
+  if (groups && groups.some((g) => g.length > 1)) return joinedTimeline(ayahs, recDurs, { ...o, trSec }, groups);
   const rec = ayahs.map((_, i) => Math.max(0.3, recDurs[i] ?? 0));
   const pauses = ayahs.map((_, i) => o.pauses?.[i] ?? pausesFromWordTimes(o.wordTimes?.[i]));
   const shown = { subs: o.subs !== false, trText: o.trText !== false, num: o.num === true, mode: o.show === "lines" ? "lines" as const : "sentences" as const };
@@ -1253,6 +1261,69 @@ export function previewTimeline(
     return read === "both" ? [ar, { ...tr, at: round3(at + rec[i]! + AYAH_TR_GAP_SEC) }] : [ar];
   });
   return { duration: end(t), ...t, voice };
+}
+
+/** Runs of ayahs joined one to the next (`join[i]`: ayah i goes on into i + 1), as lists of ayah indices. */
+export function joinedRuns(n: number, join: boolean[]): number[][] {
+  const out: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    if (i && join[i - 1]) out[out.length - 1]!.push(i);
+    else out.push([i]);
+  }
+  return out;
+}
+
+/**
+ * `previewTimeline` with joined ayahs: each run is one block, as the render glues it (the files edge to edge, the
+ * pauses and word times moved along, the narrator reading each ayah's own translation with the usual small gap). The
+ * voices come back per ayah again (each file its own piece, side by side), the spans per ayah (a block's members share
+ * its span), and `groups` says which ayahs make each block.
+ */
+function joinedTimeline(
+  ayahs: { ar: string; tr: string; key?: string }[], recDurs: number[],
+  o: NonNullable<Parameters<typeof previewTimeline>[2]> & { trSec: (text: string) => number }, groups: number[][],
+): ReturnType<typeof previewTimeline> {
+  const rec = ayahs.map((_, i) => Math.max(0.3, recDurs[i] ?? 0));
+  const trOf = (i: number) => ayahs[i]!.tr.trim();
+  const unitTr = new Map<string, number>();
+  const units = groups.map((g) => {
+    if (g.length === 1) return ayahs[g[0]!]!;
+    const m = mergeJoinedAyahs(g.map((i) => ({ ...ayahs[i]!, key: ayahs[i]!.key ?? "" })), o.num === true);
+    const trs = g.map(trOf).filter(Boolean);
+    unitTr.set(m.tr.trim(), trs.reduce((x, t) => x + o.trSec(t), 0) + AYAH_TR_GAP_SEC * Math.max(0, trs.length - 1));
+    return m;
+  });
+  const unitRec = groups.map((g) => g.reduce((x, i) => x + rec[i]!, 0));
+  const pausesOf = (i: number) => o.pauses?.[i] ?? pausesFromWordTimes(o.wordTimes?.[i]);
+  const unitPauses = groups.map((g) => {
+    const out: number[] = [];
+    let at = 0;
+    g.forEach((i, k) => { if (k) out.push(round3(at)); out.push(...pausesOf(i).map((x) => round3(x + at))); at += rec[i]!; });
+    return out;
+  });
+  const unitWords = groups.map((g) => {
+    if (!g.every((i) => o.wordTimes?.[i])) return undefined;
+    let at = 0;
+    return g.flatMap((i) => { const ms = at * 1000; at += rec[i]!; return o.wordTimes![i]!.map(([s, e]) => [s + ms, e + ms] as [number, number]); });
+  });
+  const t = previewTimeline(units, unitRec, {
+    ...o, joins: undefined, pauses: unitPauses, wordTimes: unitWords,
+    trSec: (text) => unitTr.get(text.trim()) ?? o.trSec(text),
+  });
+  const voice: PreviewVoice[] = t.voice.flatMap((v): PreviewVoice[] => {
+    const g = groups[v.i]!;
+    if (g.length === 1) return [{ ...v, i: g[0]! }];
+    let at = v.at;
+    if (v.kind === "ar") return g.map((i) => { const x = { kind: "ar" as const, i, at: round3(at), dur: round3(rec[i]!) }; at += rec[i]!; return x; });
+    return g.filter((i) => trOf(i)).map((i) => {
+      const d = o.trSec(trOf(i));
+      const x = { kind: "tr" as const, i, at: round3(at), dur: round3(d) };
+      at += d + AYAH_TR_GAP_SEC;
+      return x;
+    });
+  });
+  const spans = ayahs.map((_, i) => t.spans[groups.findIndex((g) => g.includes(i))]!);
+  return { duration: t.duration, words: t.words, phrases: t.phrases, spans, voice, groups };
 }
 
 /** What is on screen at `t` seconds: the first line (`ar`, the word or part shown) and the second (`tr`). */

@@ -4,21 +4,21 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { mountDrum } from "./drum.js?v=20261219tm";
-import { initFrame } from "./frame.js?v=20261219tm";
-import { mountScreen } from "./screen.js?v=20261219tm";
+import { mountDrum } from "./drum.js?v=20261219jn";
+import { initFrame } from "./frame.js?v=20261219jn";
+import { mountScreen } from "./screen.js?v=20261219jn";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217manual";
-import { openOwnRec } from "./ownrec.js?v=20261219tm";
-import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261219tm";
+import { openOwnRec } from "./ownrec.js?v=20261219jn";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261219jn";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
-import { initQuotes } from "./quotes.js?v=20261219tm";
+import { initQuotes } from "./quotes.js?v=20261219jn";
 const KEPT = "quran-config";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -2664,6 +2664,8 @@ const H = {
   istiadhaHas: () => S.istiadhaHas,
   istiadhaWhy: () => ISTIADHA_NONE,
   hlCan: () => hlAvailable(),
+  joinTogether: () => joinTogether(),
+  numOn: () => $("numOn").checked,
   fetchPic: (u) => fetch(`/api/quran/pic?u=${encodeURIComponent(u)}`, { headers: { "X-Telegram-Init-Data": initData } }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("pic")))),
   repaint: () => screen?.repaint(),
   repaintBg: () => screen?.repaintBg(),

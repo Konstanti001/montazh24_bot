@@ -691,10 +691,14 @@ quran.post("/timeline", async (c) => {
   }
   const narrate = (text: string) => (recorded ? estimateSeconds(text, 1, 0.35) * trPace : estimateSeconds(text, speed, pauseSec));
   const show = b.show === "parts" || b.show === "lines" ? b.show : "ayah";
+  // An own reciter's ayahs read on without a stop (Mi 2026-12-16, on this screen 2026-12-19): one block in the frame,
+  // no pause, the translation after the block, exactly as the render keeps them (`ayahJoin` → `reciteAyahs`).
+  const joins = read !== "tr" && isOwnReciter(reciter)
+    ? await ownAyahJoins(c.env, reciter, ayahs.map((a) => a.key)).catch(() => undefined) : undefined;
   const t = previewTimeline(ayahs, recDurs, {
     read, trWhen: b.trWhen === "end" || b.trWhen === "part" ? b.trWhen : "ayah", show,
     subs: ch.translation !== "none" && b.subtitles?.trOn !== false, trText: b.subtitles?.trText !== false, num: b.subtitles?.num === true,
-    trSec: narrate, wordTimes, hl, learn, gap: ayahGapFor(reciter, read),
+    trSec: narrate, wordTimes, hl, learn, gap: ayahGapFor(reciter, read), joins,
   });
   // The voices for the play button under the timeline (Mi 2026-12-12 the reciter, 2026-12-19 the translation too): each
   // piece's file, where it starts on the timeline (`at`) and how long the timeline gives it (`dur`), so the page lays
@@ -703,8 +707,8 @@ quran.post("/timeline", async (c) => {
   // the next ayah without a stop (an own reciter; the reel plays them with no pause). The narrator's voice («Диктор»)
   // comes as `tts`: the page voices it only when ▶ is pressed (/quran/translation/voice, kept in the shared base).
   const natural = read === "ar" && ayahGapFor(reciter, read) === 0;
-  const joins = read === "ar" && isOwnReciter(reciter) && !natural
-    ? await ownAyahJoins(c.env, reciter, ayahs.slice(0, TIMELINE_MEASURED).map((a) => a.key)).catch(() => undefined) : undefined;
+  // Two files of a block sound edge to edge (`joined`), unless the ayahs play untrimmed edge to edge anyway («Своя запись»).
+  const joinedNext = (i: number) => !natural && Boolean(t.groups?.some((g) => g.includes(i) && g.at(-1) !== i));
   const arUrl = new Map<number, Promise<string | null>>();
   const arFile = (i: number) => {
     if (!arUrl.has(i)) arUrl.set(i, qfFrom[i] !== undefined && qf[i] ? Promise.resolve(qf[i]!.audio)
@@ -722,13 +726,22 @@ quran.post("/timeline", async (c) => {
     const url = await arFile(v.i);
     if (!url) return null;
     const whole = natural || qfFrom[v.i] !== undefined;
-    return { ...base, url, trim: !whole, ...(joins?.[v.i] && v.i < ayahs.length - 1 ? { joined: true } : {}) };
+    return { ...base, url, trim: !whole, ...(joinedNext(v.i) ? { joined: true } : {}) };
   }))).filter(Boolean);
   // The reel's data block under the steps (Mi 2026-12-15): how long the reciter reads and how long the translation is read.
   const recSec = read === "tr" ? 0 : round1(recDurs.reduce((x, y) => x + y, 0));
   const trSec = read === "ar" ? 0 : round1(ayahs.reduce((x, a) => x + (a.tr.trim() ? narrate(a.tr.trim()) : 0), 0));
-  return c.json({ ...t, recSec, trSec, audio, measured: measured.filter(Boolean).length, ayahs: ayahs.length, labels: ayahs.map((a, i) => ({ key: a.key, start: t.spans[i]?.start ?? 0 })) });
+  return c.json({ ...t, recSec, trSec, audio, measured: measured.filter(Boolean).length, ayahs: ayahs.length, labels: timelineLabels(ayahs, t) });
 });
+
+/**
+ * Where each frame of the timeline starts: one per ayah, one per block of joined ayahs (`to`: its last ayah, the
+ * frame's label then shows both numbers, «1:3–4», as the render's `ayahRangeLabel`).
+ */
+export function timelineLabels(ayahs: { key: string }[], t: { spans: { start: number }[]; groups?: number[][] }): { key: string; start: number; to?: string }[] {
+  const groups = t.groups ?? ayahs.map((_, i) => [i]);
+  return groups.map((g) => ({ key: ayahs[g[0]!]!.key, start: t.spans[g[0]!]?.start ?? 0, ...(g.length > 1 ? { to: ayahs[g[g.length - 1]!]!.key } : {}) }));
+}
 
 /** Length of an MP3 on a CDN from its first bytes and its size (Quran.Foundation's ayah files, Кулиев's recordings). */
 const mp3UrlSeconds = (url: string) => qfFileSeconds(url);
