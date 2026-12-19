@@ -14,6 +14,8 @@ import { execFileSync } from "node:child_process";
 import { cutArgs, keptParts, wordSegments } from "../../media-engine/src/align.ts";
 import { recStyles } from "../../media-engine/src/recording.ts";
 import { quran } from "../../apps/worker/src/api/quran.ts";
+import { factory } from "../../apps/worker/src/factory/api.ts";
+import { runFactoryMessage } from "../../apps/worker/src/factory/engine.ts";
 import { handleRecCallback, recJobId, type RecRow } from "../../apps/worker/src/lib/recordings.ts";
 import { callbackToken } from "../../apps/worker/src/lib/crypto.ts";
 
@@ -105,7 +107,8 @@ seedCompare();
 const env = {
   DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
   ADMIN_IDS: String(USER), TELEGRAM_BOT_TOKEN: "1:x", R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
-  BUCKET, RENDER_QUEUE: { send: async (m: { rec?: string }) => { if (m.rec) void fakeRecording(m.rec); } },
+  // «Контент-завод»: очереди на стенде нет, пост готовится сразу (ИИ подделан ниже).
+  BUCKET, RENDER_QUEUE: { send: async (m: { rec?: string; factory?: string }) => { if (m.rec) void fakeRecording(m.rec); if (m.factory) setTimeout(() => void runFactoryMessage(env as never, m.factory!), 1500); } },
   OWNER_ID: String(USER), INTERNAL_SECRET: "stand", PUBLIC_URL: "http://localhost", QURAN_OWN_REC: "all", ANTHROPIC_API_KEY: "stand",
 };
 
@@ -120,6 +123,12 @@ const env = {
     const req = JSON.parse(String(init?.body ?? (u as Request).body ?? "{}"));
     const msg = String(req.messages?.[0]?.content ?? "");
     const reply = (text: string) => Response.json({ id: "stand", type: "message", role: "assistant", model: req.model, content: [{ type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
+    // «Контент-завод»: наказ цикла и выбор кусочков для поста (первое предложение каждого третьего места, у первого — слово аята).
+    if (String(req.system).startsWith("You write a short instruction")) return reply("[наказ стенда] Выбирай места, где автор объясняет трудное слово аята. Не бери цепочки передатчиков и пересказ. Иди по порядку аятов.");
+    if (String(req.system).startsWith("You are the editor")) {
+      const qs = [...new Set([...msg.matchAll(/^\[(\d+)\.1\] /gm)].map((m) => Number(m[1])))];
+      return reply(JSON.stringify(qs.filter((_, i) => i % 3 === 0).slice(0, 5).map((n, i) => ({ q: n, s: 1, e: 1, ...(i === 0 ? { word: "قَوْلًا ثَقِيلًا" } : {}) }))));
+    }
     if (!msg.includes("по предложениям:")) return reply("Выжимка на стенде: здесь будет короткий пересказ тафсира.");
     const lines = [...msg.matchAll(/^\[(\d+)\] (.*)$/gm)].map((m) => ({ n: Number(m[1]), t: m[2]! }));
     const ayahs = [...msg.matchAll(/^(\d+): /gm)].map((m) => Number(m[1]));
@@ -209,6 +218,7 @@ api.use("*", async (c, next) => { c.set("user", { id: USER }); await next(); });
 // Длину ролика страница считает сама, когда сервер не ответил: файлы чтецов со стенда недоступны.
 api.post("/quran/timeline", (c) => c.json({ error: "stand" }, 502));
 api.route("/quran", quran);
+api.route("/factory", factory);
 api.get("/fonts", (c) => c.json(JSON.parse(fs.readFileSync(path.join(here, "page/fonts.json"), "utf8"))));
 api.get("/text-style", (c) => c.json({ style: null }));
 api.get("/text-presets", (c) => c.json([]));

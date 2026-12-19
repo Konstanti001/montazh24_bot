@@ -166,8 +166,12 @@ export function initFrame(H) {
   const OWN = { id: "own", own: true, title: "Мой стиль", note: "Стиль из редактора", page: { bgLook: "cinema", dim: 0, label: "", reciter: false, num: true, topic: false }, bg: { title: "облака" }, fonts: [] };
   const cfg = () => H.cfg();
   /** Карточки ленты: «Стандартный», «Мой стиль» (когда он есть или выбран), готовые виды. */
-  const looks = () => [cfg().std, ...(H.ownCard() ? [OWN] : []), ...(cfg().pins || [])].filter(Boolean);
-  const lookOf = (id) => (id === "own" ? OWN : looks().find((l) => l.id === id) || cfg().std || OWN);
+  const baseLooks = () => [cfg().std, ...(H.ownCard() ? [OWN] : []), ...(cfg().pins || [])].filter(Boolean);
+  // «Контент-завод» (Mi 2026-12-19): в ленте цикла карточки — посты. У всех один вид (шаблон цикла) и одни настройки:
+  // карточка поста — тот же вид под своим номером и названием, `alias` возвращает номеру поста вид шаблона.
+  const alias = (id) => (H.postLook && H.postLook(id)) || id;
+  const lookOf = (id) => { id = alias(id); return id === "own" ? OWN : baseLooks().find((l) => l.id === id) || cfg().std || OWN; };
+  const looks = () => { const posts = H.posts && H.posts(); return posts ? posts.map((p) => ({ ...lookOf(p.id), id: p.id, title: p.title })) : baseLooks(); };
   const D = {
     get surahs() { return cfg().surahs; }, get reciters() { return cfg().reciters; }, get maxAyahs() { return cfg().maxAyahs; },
     get motions() { return cfg().motions || []; }, get transitions() { return cfg().transitions || []; },
@@ -220,7 +224,7 @@ export function initFrame(H) {
   }
   /** Настройки вида: у каждого вида свои, от его значений по умолчанию и от того, что в нём меняли раньше. */
   function P(id) {
-    id = id || S.look;
+    id = alias(id || S.look);
     if (!per[id]) {
       const raw = { ...defaults(lookOf(id)), ...(H.savedFrame(id) || {}) };
       per[id] = new Proxy(raw, {
@@ -264,11 +268,19 @@ export function initFrame(H) {
     });
     if (!items.length) items.push({ key: "1:1", s: 1, a: 1, t0: 0, fragStart: false });
     TL = { total: Math.max(1, d.duration), items, words: d.words, phrases: d.phrases || [], audio: d.audio || [], real: d === real || (!!ist && !!real && real.duration > 0) };
+    // «Контент-завод»: тафсир листается на полоске после аятов, строка за строкой, как он пойдёт в ролике.
+    const tail = H.tailLines && H.tailLines();
+    TL.tail = tail && tail.sec > 0 && tail.lines.length ? tail : null;
   }
-  const limit = () => TL.total;
+  const limit = () => TL.total + (TL.tail ? TL.tail.sec : 0);
   /** Что показывает кадр в момент t: какой аят (от него фон), что на экране (part меняется вместе с текстом) и звучащие слова. */
   function at(t) {
     const it = TL.items; let i = 0;
+    if (TL.tail && t >= TL.total) {
+      const ln = TL.tail.lines, u = t - TL.total; let j = 0;
+      while (j < ln.length - 1 && u >= ln[j + 1].t0) j++;
+      return { i: it.length - 1, part: `tf${j}`, word: -1, wordTo: -1, ar: "", tr: ln[j].text, tf: true };
+    }
     while (i < it.length - 1 && t >= it[i + 1].t0) i++;
     const sc = screenAt(TL.words, TL.phrases, t);
     return { i, part: sc.key, word: sc.act ? sc.act[0] : -1, wordTo: sc.act ? sc.act[1] : -1, ar: sc.ar, tr: sc.tr };
@@ -294,13 +306,15 @@ export function initFrame(H) {
     return { top, h, bottom: 100 - top - h };
   }
   /** Что показать на карточках сейчас: текст части аята под ползунком времени, подписи, чтец, тема. */
-  function sample() {
-    const x = TL.items[cur.i] || TL.items[0], s = x.s, a = x.a, name = surahName(s), rec = recOf();
-    const m = NUM_RE.exec(cur.ar), text = m ? cur.ar.slice(0, m.index) : cur.ar;
+  const sample = () => sampleFor(TL.items[cur.i] || TL.items[0], cur.ar, cur.tr, cur.tf);
+  /** То же для любого аята и текста: карточка поста, который не открыт, показывает свой первый аят. */
+  function sampleFor(x, ar, tr, tf) {
+    const s = x.s, a = x.a, name = surahName(s), rec = recOf();
+    const m = NUM_RE.exec(ar), text = m ? ar.slice(0, m.index) : ar;
     // Блок связанных аятов: «1:3–4», как ayahRangeLabel в сборке (номер аята — последнее число подписи).
     const an = x.a2 ? `${a}–${x.a2}` : `${a}`, anAr = x.a2 ? `${digits(a)}\u200E–\u200E${digits(x.a2)}` : digits(a);
     return {
-      key: x.key, s, a: x.a2 || a, words: mushaf(text).split(/\s+/).filter(Boolean), w0: 0, tr: cur.tr || "", last: !!m, num: m ? m[1] : digits(x.a2 || a),
+      key: x.key, s, a: x.a2 || a, words: mushaf(text).split(/\s+/).filter(Boolean), w0: 0, tr: tr || "", last: !!m, num: m ? m[1] : digits(x.a2 || a), tf: !!tf,
       // Те же тексты, что у подписи в ролике (ayahLabel / ayahRangeLabel в shared).
       label: { name: `${name} · ${an}`, pipe: `${s} | ${an}`, colon: `${s}:${an}`, bars: `| ${s}:${an} |`, namepipe: `${name} | ${an}`, dash: `${s} — ${an}`, diamond: `${s} ◆ ${an}`, dot: `${s} · ${an}`, arabic: `${digits(s)}:${anAr}`, aya: x.a2 ? `${name}, аяты ${an}` : `${name}, аят ${a}` },
       rec: { ar: rec.ar || rec.title, ru: rec.title }, topic: topicOf(x.key),
@@ -401,7 +415,8 @@ export function initFrame(H) {
     const tall = pv.ar.sy && pv.ar.sy !== 100 ? `transform:scaleY(${(pv.ar.sy / pv.ar.sx).toFixed(3)});` : "";
     const arSize = arBase * (arF.em || 0.603) * fitAr * ((pv.ar.sx || 100) / 100);
     const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
-    const arOn = S.arOn && smp.words.length, trOn = S.trOn && smp.tr;
+    // Строка тафсира (хвост полоски в ленте цикла) стоит на месте перевода и видна, даже когда перевод выключен.
+    const arOn = S.arOn && smp.words.length, trOn = (S.trOn || smp.tf) && smp.tr;
     const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w) ?? esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp) : ""}</div>` : "";
     const tr = trOn ? `<div class="pk-ptr" data-k="tr" style="${fontCss(trF, (pv.tr.size || 40) * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${esc(smp.tr)}</div>` : "";
     const block = [labIn === "above" ? lab("above") : "", ar, d.line === "between" && arOn && trOn ? line(d.width) : "", tr, labIn === "below" ? lab("below") : "", d.line === "under" ? line(d.width) : ""].join("");
@@ -569,6 +584,6 @@ export function initFrame(H) {
   }
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
-    buildTL, tl: () => TL, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, geom, sample, selLabel, headText, textHTML, LAYERS, zonesOf, zoneOf,
+    buildTL, tl: () => TL, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, geom, sample, sampleFor, selLabel, headText, textHTML, LAYERS, zonesOf, zoneOf,
     GRAIN_URL, vigUrl, shotsOf, shotAt, drawShot, drawCover, shotKey, fontBy, logoBox };
 }

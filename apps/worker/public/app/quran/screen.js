@@ -146,7 +146,8 @@ export function mountScreen(A, H) {
     fr.querySelector(".pk-pdim").style.background = `rgba(0,0,0,${p.dim / 100})`;
     fixHeads(fr);
   }
-  function paintAllText() { const smp = A.sample(); pinsAll().forEach((pin) => paintText(pin, smp)); hlWord(); }
+  // В ленте цикла у каждой карточки свой пост: соседние показывают свой первый аят (`H.postSample`), выбранная — время полоски.
+  function paintAllText() { const smp = A.sample(); pinsAll().forEach((pin) => paintText(pin, (H.postSample && H.postSample(pin.dataset.id)) || smp)); hlWord(); }
   /** Подсветка звучащего слова на выбранной карточке. */
   function hlWord() {
     const pin = curPin(); if (!pin) return;
@@ -162,7 +163,7 @@ export function mountScreen(A, H) {
   }
   /** Фон карточки: кадр idx с видом кадра; how — переход от прошлого кадра (для выбранной карточки при проигрывании). */
   function paintBg(pin, idx, how) {
-    const l = A.lookOf(pin.dataset.id), p = P(l.id), shot = A.shotAt(l, idx || 0);
+    const l = A.lookOf(pin.dataset.id), p = P(l.id), shot = (H.postShot && H.postShot(pin.dataset.id)) || A.shotAt(l, idx || 0);
     const layers = pin.querySelectorAll(".shot"), on = pin.querySelector(".shot.on"), off = on === layers[0] ? layers[1] : layers[0];
     // Выбранная карточка рисует полное фото, соседние — миниатюру (её хватает на их размер).
     const sharp = pin === curPin();
@@ -298,7 +299,9 @@ export function mountScreen(A, H) {
   // Ширина полоски зависит только от размера телефона: меряем один раз после раскладки, а не на каждом кадре.
   let trackW = 0;
   function knob() {
-    const k = clamp(S.t / A.tl().total, 0, 1) * tlK;
+    const tot = A.tl().total;
+    // Хвост тафсира листается только в ленте цикла (`tl().tail`): там бегунок идёт и по нему.
+    const k = A.tl().tail && S.t > tot ? tlK + clamp((S.t - tot) / tfTail, 0, 1) * (1 - tlK) : clamp(S.t / tot, 0, 1) * tlK;
     if (!trackW) trackW = track.clientWidth;
     fill.style.transform = `scaleX(${k.toFixed(4)})`; knobEl.style.transform = `translateX(${(k * trackW).toFixed(1)}px)`;
     const s = mmss(Math.floor(S.t));
@@ -346,7 +349,7 @@ export function mountScreen(A, H) {
     let t = S.t + dt;
     // Полоску пересчитали (пришли настоящие длины, сменили чтеца или перевод): голос встаёт заново с того же места.
     if (!sameVoices(voice.list, A.tl().audio)) voiceStart();
-    const vt = voice.on ? tv.time() : null;
+    const vt = voice.on && S.t < A.tl().total ? tv.time() : null;
     if (vt !== null) t = Math.max(S.t, vt);
     S.t = t;
     if (S.t >= A.limit()) { S.t = A.limit(); renderAt(); pause(); return; }
@@ -372,7 +375,10 @@ export function mountScreen(A, H) {
   document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
   (function scrub() {
     let drag = false, was = false;
-    const to = (e) => { const r = track.getBoundingClientRect(); seek(clamp((e.clientX - r.left) / r.width / tlK, 0, 1) * A.tl().total); };
+    const to = (e) => {
+      const r = track.getBoundingClientRect(), x = clamp((e.clientX - r.left) / r.width, 0, 1);
+      seek(A.tl().tail && x > tlK ? A.tl().total + ((x - tlK) / (1 - tlK)) * tfTail : clamp(x / tlK, 0, 1) * A.tl().total);
+    };
     track.addEventListener("pointerdown", (e) => { drag = true; was = S.playing; pause(); track.classList.add("drag"); try { track.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ } to(e); });
     track.addEventListener("pointermove", (e) => { if (drag) to(e); });
     const up = () => { if (!drag) return; drag = false; track.classList.remove("drag"); if (was) play(); };
@@ -441,7 +447,10 @@ export function mountScreen(A, H) {
   /** Вид выбран окончательно (лента встала): страница запоминает его и ставит его настройки в поля, из которых собирается ролик. */
   function commitLook() {
     if (committed === S.look) return;
-    committed = S.look; H.pickLook(S.look, JSON.parse(JSON.stringify(P(S.look))));
+    committed = S.look;
+    // Лента цикла: карточка — пост. Вид у всех один, поэтому страница получает не вид, а пост.
+    if (H.postLook && H.postLook(S.look)) { H.pickPost(S.look); return; }
+    H.pickLook(S.look, JSON.parse(JSON.stringify(P(S.look))));
   }
   function finishSelect(pin, soft) {
     commitLook();
@@ -483,7 +492,8 @@ export function mountScreen(A, H) {
   pins.addEventListener("pointerdown", (e) => {
     if (e.button) return;
     intent = true;
-    const pin = e.target.closest(".ph"), on = pin && pin.classList.contains("on") && S.format !== "mp3";
+    // Замочек ленты цикла закрыт: текст и подписи не двигаются (Mi 2026-12-19: «случайно не передвинет текст при чтении»).
+    const pin = e.target.closest(".ph"), on = pin && pin.classList.contains("on") && S.format !== "mp3" && !(H.locked && H.locked());
     const lay = on ? e.target.closest(".txt [data-u]:not([data-fixed])") : null;
     g = { id: e.pointerId, x: e.clientX, y: e.clientY, left: pins.scrollLeft, mode: "", pin, mouse: e.pointerType === "mouse", lay,
       blk: on && !lay ? e.target.closest(".pk-pblock") : null };
@@ -515,8 +525,9 @@ export function mountScreen(A, H) {
     const pin = e.target.closest(".ph"); if (!pin) return;
     if (!pin.classList.contains("on")) { if (S.format !== "mp3") scrollToPin(pin); return; }
     if (e.target.closest("[data-own-go]")) { pause(); H.openEditor(); return; }
-    const u = S.format !== "mp3" && e.target.closest(".txt [data-u]:not([data-fixed])");
-    const k = S.format !== "mp3" && (e.target.closest("[data-k]") || (u && mainOf(u)));
+    const free = S.format !== "mp3" && !(H.locked && H.locked());
+    const u = free && e.target.closest(".txt [data-u]:not([data-fixed])");
+    const k = free && (e.target.closest("[data-k]") || (u && mainOf(u)));
     if (k) callout(k); else togglePlay(true);
   });
   pins.addEventListener("keydown", (e) => {
@@ -1009,8 +1020,9 @@ export function mountScreen(A, H) {
   let building = ""; // пока ролик собирается, вместо сводки идёт ход сборки
   function sumPaint() {
     const n = ayahCount();
-    $("sum").textContent = building || `${n} ${plural(n, "аят", "аята", "аятов")} · ≈ ${mmss(A.tl().total + H.tailSec())} · ${S.format === "mp3" ? "MP3" : S.format}`;
-    $("make").querySelector("span").textContent = building ? "Собираю…" : S.format === "mp3" ? "Сделать MP3" : "Сделать";
+    const lead = H.sumLead && H.sumLead();
+    $("sum").textContent = building || `${lead ? `${lead} · ` : ""}${n} ${plural(n, "аят", "аята", "аятов")} · ≈ ${mmss(A.tl().total + H.tailSec())} · ${S.format === "mp3" ? "MP3" : S.format}`;
+    $("make").querySelector("span").textContent = building ? "Собираю…" : (H.makeLabel && H.makeLabel()) || (S.format === "mp3" ? "Сделать MP3" : "Сделать");
   }
   $("sum").onclick = () => {
     if (building) { H.openBuild(); return; }
@@ -1202,7 +1214,7 @@ export function mountScreen(A, H) {
     A.forget();
     freshPins(); buildChips();
     const want = id || S.look;
-    S.look = A.looks().some((l) => l.id === want) ? want : "std";
+    S.look = A.looks().some((l) => l.id === want) ? want : H.posts && H.posts() ? A.looks()[0].id : "std";
     committed = S.look;
     A.buildTL(); S.t = Math.min(S.t, A.limit()); A.setCur(A.at(S.t));
     pinsAll().forEach((b) => b.classList.toggle("on", b.dataset.id === S.look));
@@ -1256,5 +1268,7 @@ export function mountScreen(A, H) {
   }
   boot();
   return { drum, toast, play, pause, layout, sync, repaint, repaintBg, frames, refreshTL, build, listenState, sumPaint,
-    flags: () => { chipsPaint(); dxPaint(); if (S.plate) plateKeep(); }, openMore, openPlate, closePlate, setFormat, look: () => S.look };
+    flags: () => { chipsPaint(); dxPaint(); if (S.plate) plateKeep(); }, openMore, openPlate, closePlate, setFormat, look: () => S.look,
+    // Для ленты цикла «Контент-завода»: шторка и окно-вопрос экрана, чтобы его панели выглядели так же.
+    sheet, ask, seek };
 }

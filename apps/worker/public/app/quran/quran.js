@@ -19,6 +19,7 @@ import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261219pp";
+import { openFactory, webPass } from "./factory.js?v=20261219pp";
 const KEPT = "quran-config";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -29,7 +30,8 @@ setPageBack(goHome);
 for (const a of document.querySelectorAll('a[href="/app/"]')) a.addEventListener("click", (e) => { e.preventDefault(); goHome(); });
 
 const $ = (id) => document.getElementById(id);
-const initData = tg?.initData ?? "";
+// С компьютера, без Telegram, вместо initData идёт пропуск владельца «Контент-завода» (ссылка из бота /zavod).
+const initData = tg?.initData || webPass();
 const S = { durs: new Map(), trWhen: "end", trVoice: "kuliev", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", bgLook: "cinema", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
   // The project the page works in (the section's draft until the first build); `heard`: reciters listened to in it.
   projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
@@ -2272,6 +2274,8 @@ function savePrefsSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(() =>
 function savePrefs(leaving) {
   if (!S.cfg) return;
   clearTimeout(saveTimer);
+  // Цикл «Контент-завода»: выбор страницы — шаблон цикла и пост, а не обычный выбор раздела.
+  if (FZ) { FZ.save(collectPrefs(), leaving); return; }
   // Opened from the kept copy: the project to save into is known once the server has answered.
   if (S.waiting && !leaving) { S.waiting.then(() => { S.waiting = null; savePrefs(false); }); return; }
   const prefs = collectPrefs();
@@ -2283,7 +2287,9 @@ function savePrefs(leaving) {
     .catch(() => { S.savedPrefs = null; });
 }
 
-async function go() {
+async function go(fromFactory) {
+  // Шаблон цикла «Контент-завода»: кнопка внизу одобряет вид, а ролики собирает лента цикла своей кнопкой.
+  if (FZ && !fromFactory) { FZ.make(); return; }
   // Сборка уже запускается: кнопку «Сделать» нажали второй раз.
   if ($("go").disabled) return;
   if (count() > S.cfg.maxAyahs) return toast(`Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`);
@@ -2325,6 +2331,7 @@ async function go() {
     // The next visit to the section starts a new project.
     S.projectId = r.projectId || S.projectId;
     if (r.no) { S.projectNo = r.no; showProject(); }
+    FZ?.built(r);
     $("result").classList.add("hidden");
     $("progress").classList.remove("hidden");
     $("status").textContent = "";
@@ -2701,6 +2708,16 @@ const H = {
   togglePick(item) { togglePick(item); keepChoice(); },
   addPhotos: () => $("photoFiles").click(),
   tailSec: () => (tfOn() ? tfSec() + 1 : 0),
+  // «Контент-завод»: лента цикла. Карточки — посты, вид у всех один (шаблон), замочек, тафсир строками на полоске.
+  posts: () => FZ?.cards() || null,
+  postLook: (id) => (FZ?.isCard(id) ? curLook() : ""),
+  postSample: (id) => FZ?.sample(id) || null,
+  postShot: (id) => FZ?.shot(id) || null,
+  pickPost: (id) => FZ?.pick(id),
+  locked: () => Boolean(FZ?.locked()),
+  tailLines: () => FZ?.tail() || null,
+  makeLabel: () => FZ?.makeLabel() || "",
+  sumLead: () => FZ?.lead() || "",
   trNarration: () => trNarration(),
   // Аудио чужих CDN (запись перевода Кулиева, файлы Quran.Foundation) — через наш адрес: у них нет разрешения CORS для страницы.
   fetchAudio: (u) => fetch(`/api/quran/audio?u=${encodeURIComponent(u)}`, { headers: { "X-Telegram-Init-Data": initData } }),
@@ -2709,16 +2726,57 @@ const H = {
   tafsirLabel: () => (tfOn() ? $("tafsirName").textContent || "вкл" : "выкл"),
   logoLabel: () => logoSummary(S.logo).split(":")[0],
 };
+// ---------- «Контент-завод» (Mi 2026-12-19) ----------
+// Цикл открывает эту же страницу: с ?cycle=<id>&tpl=1 она правит шаблон цикла (вид для всех его постов), с ?cycle=<id>
+// показывает ленту постов — те же карточки-телефоны, только каждая карточка — пост. Вся логика цикла в factory.js;
+// здесь только то, что он берёт у страницы.
+let FZ = null;
+const factoryPage = () => ({
+  $, api, toast: (t) => (screen ? screen.toast(t) : toast(t)), esc, goPage, setPageBack, inTelegram: Boolean(tg?.initData),
+  look: () => curLook(),
+  screen: () => screen,
+  frame: () => A,
+  ayahsReady: () => Boolean(S.ayahs),
+  tailSec: () => H.tailSec(),
+  lookShots: (id) => H.lookShots(id),
+  format: () => S.format,
+  busy: showBusy, unbusy: hideBusy,
+  /** Пост встаёт в поля страницы: его аяты, текст тафсира и кадры. Вид, чтец и голос остаются от шаблона. */
+  setPost(p) {
+    if (S.listening) stopReciter();
+    S.rows = p.rows.map((r) => ({ ...r }));
+    S.projectId = null; S.projectNo = null;
+    S.picked = (p.picked || []).map((x) => ({ ...x }));
+    $("tafsirOn").checked = true; $("tafsirShow").checked = true;
+    setTfMode("quotes"); setTfVoice("tts");
+    $("tafsirEdit").value = p.text || ""; S.tf.for = tfSig();
+    $("name").value = p.name || "";
+    renderRows(); changed(); loadAyahs().catch(() => {});
+    renderFrames(); drum?.refresh(); syncOpts(); summary();
+  },
+  setPicked(list) { S.picked = list.map((x) => ({ ...x })); renderFrames(); },
+  setText(t) { $("tafsirEdit").value = t; S.tf.for = tfSig(); tfMeta(); summary(); },
+  /** «Озвучить»: диктор из «Настройки → Голос» читает текст по кусочкам; ролик потом берёт ровно эти записи. */
+  async voice(text) {
+    await loadNarrator();
+    if (!S.tf.vp?.voice) { pickNarrator(); throw new Error("Выберите голос диктора."); }
+    return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfVoiceSlug(), text, voice: S.tf.vp, ranges: ranges() }) });
+  },
+  build: () => go(true),
+  building: () => $("go").disabled,
+});
+
 /** Единый экран на месте прежнего раздела. Не собрался (старый браузер, ошибка) — открывается прежняя страница с шагами. */
 function mountOne() {
   if (!q1()) return mountOldDrum();
   try {
     A = initFrame(H);
-    A.S.look = curLook();
+    A.S.look = FZ?.card() || curLook();
     screen = mountScreen(A, H);
     drum = screen.drum;
     $("pgBack").onclick = () => closePage();
-    mirror(A.S.look, plain(A.P(A.S.look)));
+    mirror(curLook(), plain(A.P(A.S.look)));
+    FZ?.mounted();
     summary();
   } catch (err) {
     console.error(err);
@@ -2736,14 +2794,20 @@ async function init() {
   const q = new URLSearchParams(location.search);
   // «Открыть и изменить» in «Мои проекты» opens that project; otherwise the section's draft.
   const pid = q.get("project");
+  // Цикл «Контент-завода»: страница держит не выбор раздела, а шаблон цикла и его посты.
+  const cyc = q.get("cycle");
   const fresh = api(`/quran/config${pid ? `?project=${encodeURIComponent(pid)}` : ""}`);
   // The draft opens at once from the copy kept on this phone; a project from «Мои проекты» waits for its own data.
-  const kept0 = pid ? null : recall(KEPT);
+  const kept0 = pid || cyc ? null : recall(KEPT);
   // Копия прошлой версии страницы (без карточки «Стандартный») единому экрану не годится: ждём ответ сервера.
   const kept = kept0?.std ? kept0 : null;
-  S.keep = !pid;
+  S.keep = !pid && !cyc;
   try {
     S.cfg = kept || await fresh;
+    if (cyc) {
+      FZ = await openFactory({ id: cyc, tpl: q.get("tpl") === "1", page: factoryPage(), prefs: S.cfg.prefs });
+      S.cfg = { ...S.cfg, prefs: FZ.prefs(), project: null };
+    }
   } catch (e) {
     // Единый экран без данных не нарисовать: ошибка видна на прежней странице.
     document.documentElement.classList.remove("q1"); document.body.classList.remove("q1");
