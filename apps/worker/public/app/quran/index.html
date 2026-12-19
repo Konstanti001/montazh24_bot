@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261219one" />
-  <link rel="modulepreload" href="./frame.js?v=20261219one" />
-  <link rel="modulepreload" href="./screen.js?v=20261219one" />
-  <link rel="modulepreload" href="./zones.js?v=20261219one" />
+  <link rel="modulepreload" href="./quran.js?v=20261219tf" />
+  <link rel="modulepreload" href="./frame.js?v=20261219tf" />
+  <link rel="modulepreload" href="./screen.js?v=20261219tf" />
+  <link rel="modulepreload" href="./zones.js?v=20261219tf" />
   <link rel="modulepreload" href="../subsettings.js?v=20261217hold" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
-  <link rel="modulepreload" href="./drum.js?v=20261219one" />
+  <link rel="modulepreload" href="./drum.js?v=20261219tf" />
   <link rel="modulepreload" href="./seamless.js?v=20261217f" />
   <link rel="modulepreload" href="./lookstudio.js?v=20261216cut" />
   <link rel="modulepreload" href="./lookmath.js?v=20261215d" />
@@ -22,8 +22,8 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&family=Harmattan:wght@700&family=IBM+Plex+Sans+Arabic:wght@700&family=Noto+Sans+Arabic:wght@700&family=Alice&family=Lora:wght@700&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261219one" />
-  <link rel="stylesheet" href="./screen.css?v=20261219one" />
+  <link rel="stylesheet" href="./quran.css?v=20261219tf" />
+  <link rel="stylesheet" href="./screen.css?v=20261219tf" />
 </head>
 <body class="q1">
   <!-- «Reels Коран» на одном экране (Mi 2026-12-18, одобренная примерка): строка «сура, аяты · чтец» и «⋯», карусель
@@ -307,56 +307,67 @@
       <div id="defaultsNote" class="muted"></div>
     </section>
 
-    <!-- Тафсир (решение Mi 2026-12-13): отдельная страница поверх Корана, как редактор стиля. Открывается строкой «Тафсир»
-         в шаге «Аяты и чтец». Звучит после аята голосом диктора или своим, текст строками на экране. -->
+    <!-- Тафсир (решение Mi 2026-12-13): отдельная страница поверх Корана, как редактор стиля. С 2026-12-19 (Mi: «подключи
+         его к новому интерфейсу») вид как у шторок единого экрана: группы строк iOS, выбор тафсира списком по видам.
+         Звучит после аятов голосом диктора или своим, текст строками на экране. -->
     <section id="tafsirSec" class="tfp" role="dialog" aria-modal="true" aria-labelledby="tfpTitle">
       <div class="tfp-h"><button type="button" id="tfBack" class="tfp-back" aria-label="Назад к Корану">Назад</button><b id="tfpTitle">Тафсир</b><span></span></div>
       <div class="tfp-b">
-          <label class="q"><span class="qt"><b>Тафсир после аята</b></span><input id="tafsirOn" type="checkbox" class="switch" /></label>
-          <div class="reveal" data-for="tafsirOn"><div>
-            <label>Чей тафсир <select id="tafsir"></select></label>
+        <div class="tf-grp">
+          <label class="tf-li"><span class="tf-nm">Тафсир после аятов</span><input id="tafsirOn" type="checkbox" class="switch" /></label>
+        </div>
+        <p class="tf-note">После чтения аятов звучит толкование: голосом диктора или вашим. Текст можно поправить.</p>
+        <div class="reveal" data-for="tafsirOn"><div>
+          <!-- Выбор держит скрытый список (его читают сохранение и сборка); на виду строки #tfList. -->
+          <select id="tafsir" hidden aria-hidden="true" tabindex="-1"></select>
+          <div id="tfList"></div>
 
-            <div class="qsec">Текст</div>
-            <div class="seg" id="tfModeSeg">
-              <button type="button" data-v="full" class="on">Полный текст</button>
-              <button type="button" data-v="summary">Выжимка</button>
+          <div class="tf-sec">Текст</div>
+          <div class="seg tf-seg" id="tfModeSeg">
+            <button type="button" data-v="full" class="on">Полный текст</button>
+            <button type="button" data-v="summary">Выжимка</button>
+          </div>
+          <div id="tfSumBox" class="tfsum hidden">
+            <div class="tflen" id="tfLen">
+              <button type="button" data-s="30">30 с</button><button type="button" data-s="45">45 с</button><button type="button" data-s="60" class="on">1 мин</button><button type="button" data-s="90">1,5 мин</button>
             </div>
-            <div id="tfSumBox" class="tfsum hidden">
-              <div class="tflen" id="tfLen">
-                <button type="button" data-s="30">30 с</button><button type="button" data-s="45">45 с</button><button type="button" data-s="60" class="on">1 мин</button><button type="button" data-s="90">1,5 мин</button>
-              </div>
-              <button type="button" id="tfSummarize" class="secondary">Заново</button>
-              <p class="muted tfnote">Выжимку делает ИИ из тафсира. Прочитайте её перед сборкой.</p>
-            </div>
-            <div class="tfedit">
-              <textarea id="tafsirEdit" rows="9" spellcheck="false" placeholder="Текст тафсира. Его можно поправить."></textarea>
-              <div class="tfmeta"><span id="tafsirMeta"></span><button type="button" id="tafsirReload" class="tflink">Исходный текст</button></div>
-            </div>
+            <button type="button" id="tfSummarize" class="tf-again">Сделать выжимку заново</button>
+            <p class="tf-note">Выжимку делает ИИ только из текста тафсира. Прочитайте её перед сборкой.</p>
+          </div>
+          <div class="tfedit">
+            <textarea id="tafsirEdit" rows="9" spellcheck="false" placeholder="Текст тафсира. Его можно поправить."></textarea>
+            <div class="tfmeta"><span id="tafsirMeta"></span><button type="button" id="tafsirReload" class="tflink">Исходный текст</button></div>
+          </div>
 
-            <div class="qsec">Голос</div>
-            <!-- Голос диктора настраивается в «Настройки → Настройка голоса» (просьба владельца 2026-12-11); здесь только строка с ним. -->
-            <button type="button" id="tfVoiceLink" class="tx-row tx-nav"><span class="tx-l">Диктор</span><span class="tx-v" id="tfVoiceName">…</span><span class="tx-go" aria-hidden="true"></span></button>
-            <label class="q sm"><span class="qt"><b>Прочитаю сам</b></span><input id="tfSelf" type="checkbox" class="switch" /></label>
+          <div class="tf-sec">Голос</div>
+          <!-- Голос диктора настраивается в «Настройки → Настройка голоса» (просьба владельца 2026-12-11); здесь только строка с ним. -->
+          <div class="tf-grp">
+            <button type="button" id="tfVoiceLink" class="tf-li tf-go"><span class="tf-nm">Диктор</span><span class="tf-val" id="tfVoiceName">…</span><i class="tf-chev" aria-hidden="true"></i></button>
+            <label class="tf-li"><span class="tf-nm">Прочитаю сам</span><input id="tfSelf" type="checkbox" class="switch" /></label>
             <div class="reveal" data-for="tfSelf"><div id="tfOwn">
               <div class="tfrec">
                 <button type="button" id="tfRec" class="secondary"><i class="dot"></i><span>Записать</span></button>
                 <label class="file small tffile"><input id="tfFile" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus" /><span>Из файла</span></label>
               </div>
-              <div id="tfRecState" class="muted tfnote"></div>
+              <div id="tfRecState" class="tf-note"></div>
             </div></div>
-            <button type="button" id="tfListen" class="secondary">Прослушать</button>
-            <div id="tfPlayer" class="tfplayer hidden">
-              <div class="tfbar"><i id="tfBar"></i></div>
-              <div class="tfpl"><span id="tfPart"></span><button type="button" id="tfStop" class="tflink">■ Стоп</button></div>
-              <audio id="tfAudio" preload="auto"></audio>
-            </div>
+            <button type="button" id="tfListen" class="tf-li tf-act">Прослушать</button>
+          </div>
+          <div id="tfPlayer" class="tfplayer hidden">
+            <div class="tfbar"><i id="tfBar"></i></div>
+            <div class="tfpl"><span id="tfPart"></span><button type="button" id="tfStop" class="tflink">■ Стоп</button></div>
+            <audio id="tfAudio" preload="auto"></audio>
+          </div>
 
-            <label class="q sm"><span class="qt"><b>Текст тафсира на экране</b></span><input id="tafsirShow" type="checkbox" class="switch" checked /></label>
-          </div></div>
+          <div class="tf-sec">В кадре</div>
+          <div class="tf-grp">
+            <label class="tf-li"><span class="tf-nm">Текст тафсира на экране</span><input id="tafsirShow" type="checkbox" class="switch" checked /></label>
+          </div>
+        </div></div>
       </div>
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261219one"></script>
+  <script type="module" src="./quran.js?v=20261219tf"></script>
 </body>
 </html>

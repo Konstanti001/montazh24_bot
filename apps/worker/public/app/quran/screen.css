@@ -221,6 +221,8 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .cr-fill { position: absolute; inset: 0; background: #fff; transform-origin: 0 50%; transform: scaleX(0); }
 #app .cr-tick { position: absolute; top: 8.5px; width: 1px; height: 5px; background: rgba(0, 0, 0, .55); }
 #app .cr-tick.fr-gap { width: 3px; margin-left: -1px; background: rgba(0, 0, 0, .85); }
+/* Хвост полоски — тафсир после аятов (Mi 2026-12-19): золотой пунктир поверх рельса, отделён от чтения зазором 2 px. */
+#app .cr-tf { position: absolute; right: 0; top: 9.5px; height: 3px; margin-left: 2px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--gold) 0 4px, transparent 4px 7px); box-shadow: -2px 0 0 rgba(0, 0, 0, .55); }
 /* Кружок: место задаёт сдвиг самого элемента, а увеличение при перетаскивании — только его рисунок (::after).
    Если увеличивать сам элемент, растягивается и сдвиг, и кружок убегает вперёд полосы. */
 #app .cr-knob { position: absolute; top: 5.5px; left: 0; width: 11px; height: 11px; margin-left: -5.5px; will-change: transform; }

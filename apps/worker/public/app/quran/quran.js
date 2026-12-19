@@ -4,9 +4,9 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261217hold";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { mountDrum } from "./drum.js?v=20261219one";
-import { initFrame } from "./frame.js?v=20261219one";
-import { mountScreen } from "./screen.js?v=20261219one";
+import { mountDrum } from "./drum.js?v=20261219tf";
+import { initFrame } from "./frame.js?v=20261219tf";
+import { mountScreen } from "./screen.js?v=20261219tf";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -847,7 +847,34 @@ async function tafsirForBuild() {
   }
   return { slug: tfSlug(), text, voice: S.tf.voice, ownId: S.tf.ownId || undefined, showText: $("tafsirShow").checked, narrator: S.tf.voice === "tts" ? S.tf.vp : undefined };
 }
+/**
+ * Выбор тафсира строками (Mi 2026-12-19, тафсир в виде единого экрана): по видам — смысловые на русском, языковой разбор
+ * на арабском; у выбранного галочка. Значение держит скрытый #tafsir, как раньше: его читают сохранение и сборка.
+ */
+const TF_KINDS = [["ru", "Смысловые · на русском"], ["ar", "Языковой разбор · на арабском"]];
+function renderTfList() {
+  const box = $("tfList"), list = S.cfg?.tafsirs || [];
+  box.innerHTML = TF_KINDS.map(([lang, head]) => {
+    const items = list.filter((t) => (t.lang === "ar" ? "ar" : "ru") === lang);
+    return items.length ? `<div class="tf-sec">${head}</div><div class="tf-grp" role="radiogroup" aria-label="${head}">`
+      + items.map((t) => `<button type="button" class="tf-li" role="radio" aria-checked="false" data-id="${esc(t.id)}"><span class="tf-nm">${esc(t.title.replace(/\s*\((языковой разбор|языковой)\)$/, ""))}</span><i class="tf-tick" aria-hidden="true"></i></button>`).join("")
+      + `</div>` : "";
+  }).join("");
+  paintTfList();
+}
+function paintTfList() {
+  const v = $("tafsir").value;
+  $("tfList").querySelectorAll("[data-id]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === v)));
+}
 function initTafsir() {
+  $("tfList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-id]"); if (!b || b.dataset.id === $("tafsir").value) return;
+    haptic();
+    $("tafsir").value = b.dataset.id;
+    $("tafsir").dispatchEvent(new Event("change"));
+    paintTfList(); stopListen(); tfMeta(); summary(); savePrefsSoon();
+    if ($("tafsirOn").checked) ensureTafsir().catch((er) => toast(er.message));
+  });
   seg("tfModeSeg", (v) => {
     setTfMode(v);
     if (v === "summary" && S.tf.full && tfText() === S.tf.full) remakeSummary();
@@ -884,6 +911,7 @@ function openTafsir() {
   const page = $("tafsirSec");
   if (page.classList.contains("open")) return;
   page.classList.add("open");
+  paintTfList();
   page.querySelector(".tfp-b").scrollTop = 0;
   document.documentElement.classList.add("tfp-open");
   tfUnback = pushBack(closeTafsir);
@@ -897,6 +925,8 @@ function closeTafsir() {
   document.documentElement.classList.remove("tfp-open");
   tfUnback?.(); tfUnback = null;
   summary();
+  // Длина тафсира видна хвостом полоски времени на экране: включили, сменили тафсир или текст — полоска пересчитывается.
+  screen?.refreshTL(false);
 }
 
 // ---------- frames: «Мои фото», uploads and the stock gallery share one ordered choice ----------
@@ -2554,6 +2584,7 @@ async function init() {
   showProject();
   fillSelect("translation", S.cfg.translations.filter((t) => t.id !== "none"), "ru.kuliev");
   fillSelect("tafsir", S.cfg.tafsirs.map((t) => ({ id: t.id, title: `${t.title}${t.lang === "ar" ? " · араб." : ""}` })), S.cfg.tafsirs[0]?.id);
+  renderTfList();
   fillSelect("transition", S.cfg.transitions, "fade");
   fillSelect("motion", S.cfg.motions || [], "auto");
   fillSelect("slowmo", S.cfg.slowmos || [], "blend");
