@@ -7,6 +7,7 @@ import { safeEqual } from "./lib/crypto.ts";
 import { deleteOldSources, getJob } from "./lib/db.ts";
 import { handleAlignCallback, kickAlign, runAlignMessage, type AlignCallback } from "./lib/own-reciters.ts";
 import { handleRecCallback, kickRecordings, runRecMessage, type RecCallback } from "./lib/recordings.ts";
+import { sendTrends } from "./lib/yt-trends.ts";
 import { finishOAuth, oauthPage, platformFromCode, runPublication } from "./lib/publish.ts";
 import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest, handleMotionRequest } from "./lib/jobs.ts";
 
@@ -14,6 +15,8 @@ export { MediaEngine } from "./container.ts";
 
 /** «Свои чтецы»: the alignment line is looked at every 10 minutes (the same line as in wrangler.jsonc). */
 const ALIGN_CRON = "*/10 * * * *";
+/** «Что залетает»: Mondays 06:00 UTC the owner gets the week's most watched Quran Shorts (the line in wrangler.jsonc). */
+const TRENDS_CRON = "0 6 * * 1";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -79,6 +82,7 @@ export default {
     await kickAlign(env).catch((e) => console.error("align kick", e));
     await kickRecordings(env).catch((e) => console.error("rec kick", e));
     if (event.cron === ALIGN_CRON) return;
+    if (event.cron === TRENDS_CRON) return sendTrends(env).catch((e) => console.error("trends", e));
     const n = await deleteOldSources(env);
     if (n) console.log(`old sources removed: ${n}`);
   },
