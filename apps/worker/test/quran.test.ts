@@ -928,7 +928,7 @@ test("цитаты из тафсира: только владельцу; ИИ н
     return null;
   });
   try {
-    const { call } = setup({ ANTHROPIC_API_KEY: "sk", ADMIN_IDS: `${OWNER},${USER}` } as never);
+    const { call } = setup({ ANTHROPIC_API_KEY: "sk", ADMIN_IDS: `${OWNER},${USER}`, OWNER_ID: String(OWNER) } as never);
     const body = { book: "ar-tafsir-ibn-kathir", surah: 2, ayah: 2 };
     // The second admin is not the owner: no quotes yet (Mi 2026-12-19: «Открыть только мне пока»).
     assert.equal(((await (await call("/quran/config", USER)).json()) as any).quotes, null);

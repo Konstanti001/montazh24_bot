@@ -5,20 +5,18 @@ import {
   withoutRuMarks,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { isAdmin, quranExtras, type UserRow } from "./db.ts";
+import { isAdmin, isOwner, quranExtras, type UserRow } from "./db.ts";
 import { fetchAyahs, fetchTafsir, QuranError, sha16, type Store } from "./quran.ts";
 
 /**
- * «Цитаты из тафсиров» is in development (Mi 2026-12-19: «открыть только мне»): only the owner, OWNER_ID (the first
- * /start, found by cf-deploy.sh), else the first id of ADMIN_IDS. The secret TAFSIR_QUOTES=admins opens it to admins,
- * TAFSIR_QUOTES=extras to everyone with the Quran extras.
+ * «Цитаты из тафсиров» is in development (Mi 2026-12-19: «открыть только мне»): the owner (`isOwner`, written into the
+ * code) and the accounts an admin opened the tafsir library to (`tafsir_lib`). The secret TAFSIR_QUOTES=admins opens it
+ * to admins, TAFSIR_QUOTES=extras to everyone with the Quran extras.
  */
-export function quotesAllowed(env: Pick<Env, "ADMIN_IDS" | "OWNER_ID" | "TAFSIR_QUOTES">, u: Pick<UserRow, "id" | "quran_extras">): boolean {
+export function quotesAllowed(env: Pick<Env, "ADMIN_IDS" | "OWNER_ID" | "TAFSIR_QUOTES">, u: Pick<UserRow, "id" | "quran_extras" | "tafsir_lib">): boolean {
   if (env.TAFSIR_QUOTES === "extras") return quranExtras(env, u);
-  if (env.TAFSIR_QUOTES === "admins") return isAdmin(env, u.id);
-  // ADMIN_IDS from cf-deploy.sh is sorted, so its first id is not always the owner: OWNER_ID is (the first /start).
-  const owner = env.OWNER_ID?.trim() || (env.ADMIN_IDS ?? "").split(",").map((s) => s.trim()).find(Boolean);
-  return owner === String(u.id);
+  if (env.TAFSIR_QUOTES === "admins" && isAdmin(env, u.id)) return true;
+  return isOwner(env, u.id) || u.tafsir_lib === 1;
 }
 
 /** Bumped when the prompt changes: the shared base then makes the passages again. */

@@ -108,6 +108,8 @@
       </div>
       <!-- Доступ к пробным частям «Коран → Reels» (решение Mi 2026-12-13): перевод голосом и тафсир. -->
       <label class="access" for="qxOn"><span>Коран: перевод и тафсир<small id="qxNote" class="muted"></small></span><input id="qxOn" type="checkbox" class="sw" /></label>
+      <!-- Библиотека тафсиров и «Цитаты» (Mi 2026-12-19): владелец вшит в код, другим открывает админ. -->
+      <label class="access" for="tlOn"><span>Библиотека тафсиров и цитаты<small id="tlNote" class="muted"></small></span><input id="tlOn" type="checkbox" class="sw" /></label>
       <div id="giveBox" class="give hidden">
         <label for="giveN" class="muted">Сколько роликов начислить (минус, чтобы списать)</label>
         <div class="giverow"><input id="giveN" type="number" value="3" step="1" min="-1000" max="1000" /><button id="giveOk" class="primary">Начислить</button></div>
@@ -130,7 +132,7 @@
     <button data-tab="reciters">Чтецы</button>
     <button data-tab="errors">Ошибки</button>
   </nav>
-  <script src="./admin.js?v=20261215c"></script>
+  <script src="./admin.js?v=20261219lib"></script>
   <script src="./reciters.js?v=20261216a"></script>
 </body>
 </html>
