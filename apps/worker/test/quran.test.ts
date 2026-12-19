@@ -960,3 +960,11 @@ test("аудио чужих CDN для полоски времени: тольк
   assert.ok(!audioProxyOk("https://evil.example/quran/audio/1.mp3"));
   assert.ok(!audioProxyOk("not a url"));
 });
+
+test("полоска времени: связанные аяты — одна подпись на блок с последним аятом (Mi 2026-12-19)", async () => {
+  const { timelineLabels } = await import("../src/api/quran.ts");
+  const ayahs = [{ key: "1:3" }, { key: "1:4" }, { key: "1:5" }];
+  const spans = [{ start: 0.25 }, { start: 0.25 }, { start: 7.95 }];
+  assert.deepEqual(timelineLabels(ayahs, { spans, groups: [[0, 1], [2]] }), [{ key: "1:3", start: 0.25, to: "1:4" }, { key: "1:5", start: 7.95 }]);
+  assert.deepEqual(timelineLabels(ayahs, { spans: [{ start: 0 }, { start: 3 }, { start: 6 }] }).map((x) => x.key), ["1:3", "1:4", "1:5"]);
+});

@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { arabicWords, AYAH_AUDIO_BITRATES, ayahGapFor, ayahNumberMark, mergeJoinedAyahs, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, ISTIADHA_AR, ISTIADHA_RU, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { arabicWords, joinedRuns, AYAH_AUDIO_BITRATES, ayahGapFor, ayahNumberMark, mergeJoinedAyahs, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, ISTIADHA_AR, ISTIADHA_RU, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -334,15 +334,8 @@ export function withIstiadha(t: Timed, lead: number, dur: number, shown: { subs:
   };
 }
 
-/** Runs of ayahs joined one to the next (`join[i]`: ayah i goes on into i + 1), as lists of ayah indices. */
-export function joinedGroups(n: number, join: boolean[]): number[][] {
-  const out: number[][] = [];
-  for (let i = 0; i < n; i++) {
-    if (i && join[i - 1]) out[out.length - 1]!.push(i);
-    else out.push([i]);
-  }
-  return out;
-}
+/** Runs of ayahs joined one to the next: the shared `joinedRuns`, the same the editor's timeline groups by. */
+export const joinedGroups = joinedRuns;
 
 /** Joined ayahs as one block: the shared `mergeJoinedAyahs`, the same the page's «Текст аятов» shows. */
 export const mergeAyahs = (members: QuranPart["ayahs"], num: boolean): QuranPart["ayahs"][number] => mergeJoinedAyahs(members, num);

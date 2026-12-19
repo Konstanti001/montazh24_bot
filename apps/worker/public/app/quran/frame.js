@@ -5,8 +5,8 @@
 // Жесты, плашки и меню — screen.js; сохранение, чтецы, сборка — quran.js (сюда он приходит как `H`).
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
-import { rowLabel } from "./drum.js?v=20261219tm";
-import { logoBaseY, logoDesignY } from "./zones.js?v=20261219tm";
+import { rowLabel } from "./drum.js?v=20261219jn";
+import { logoBaseY, logoDesignY } from "./zones.js?v=20261219jn";
 import { logoPad } from "../logostyle.js";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
@@ -69,7 +69,7 @@ export function roughTimeline(ayahs, show) {
     const dur = Math.max(1.5, letters(bare) / 5), L = arP.map((x) => Math.max(1, letters(x))), sum = L.reduce((x, y) => x + y, 0);
     // Басмала перед другой сурой идёт без номера, как в ролике.
     const num = a.key === "1:1" && keys[n + 1] && keys[n + 1] !== "1:2" ? "" : ` \u06DD${arDigits(String(a.key).split(":")[1] || "")}`;
-    starts.push({ key: a.key, start: t });
+    starts.push(a.first ? { key: a.first, to: a.key, start: t } : { key: a.key, start: t });
     let acc = 0;
     arP.forEach((x, i) => {
       const s = t + (dur * acc) / sum; acc += L[i];
@@ -79,6 +79,25 @@ export function roughTimeline(ayahs, show) {
     t += dur + GAP_SEC;
   });
   return { words, phrases, labels: starts, audio: [], duration: Math.max(1, t - GAP_SEC + 0.4) };
+}
+
+/**
+ * Связанные аяты до ответа сервера: блок целиком, как его соберёт ролик (`block` приходит с текстом аятов, mergeJoinedAyahs),
+ * ключ — первого аята, `to` — последнего. `together` — связывать ли сейчас (не после каждого предложения и не только перевод).
+ */
+export function joinRough(ayahs, together, num) {
+  if (!together || !ayahs?.some((a) => a.joined)) return ayahs;
+  const out = [];
+  for (let i = 0; i < ayahs.length; i++) {
+    const a = ayahs[i];
+    let j = i;
+    while (j < ayahs.length - 1 && ayahs[j].joined) j++;
+    const b = j > i ? a.block?.[num ? "num" : "plain"] : null;
+    if (!b) { out.push(a); continue; }
+    out.push({ ...b, key: ayahs[j].key, first: a.key });
+    i = j;
+  }
+  return out;
 }
 
 /**
@@ -233,12 +252,16 @@ export function initFrame(H) {
   let TL = { total: 1, items: [], words: [], phrases: [], audio: [], real: false };
   function buildTL() {
     const real = H.timeline();
-    let d = real && real.words?.length && real.duration > 0 ? real : roughTimeline(H.ayahs(), S.show);
+    let d = real && real.words?.length && real.duration > 0 ? real : roughTimeline(joinRough(H.ayahs(), H.joinTogether?.(), H.numOn?.()), S.show);
     const ist = H.istiadha();
     if (ist) d = withLead({ ...d, labels: d.labels || [], phrases: d.phrases || [] }, ist.sec, ist.url);
     const keys = labelKeys((d.labels || []).map((x) => x.key));
     const firsts = new Set(S.rows.slice(1).map((r) => `${r.surah}:${r.from}`));
-    const items = (d.labels || []).map((x, i) => { const [s, a] = keys[i].split(":").map(Number); return { key: keys[i], s, a, t0: x.start, fragStart: i > 0 && firsts.has(x.key) }; });
+    // Связанные аяты (чтец не остановился) — один кадр с двумя номерами в подписи, как в ролике (`to` — последний аят блока).
+    const items = (d.labels || []).map((x, i) => {
+      const [s, a] = keys[i].split(":").map(Number), [s2, a2] = String(x.to || "").split(":").map(Number);
+      return { key: keys[i], s, a, ...(s2 === s && a2 > a ? { a2 } : {}), t0: x.start, fragStart: i > 0 && firsts.has(x.key) };
+    });
     if (!items.length) items.push({ key: "1:1", s: 1, a: 1, t0: 0, fragStart: false });
     TL = { total: Math.max(1, d.duration), items, words: d.words, phrases: d.phrases || [], audio: d.audio || [], real: d === real || (!!ist && !!real && real.duration > 0) };
   }
@@ -274,10 +297,12 @@ export function initFrame(H) {
   function sample() {
     const x = TL.items[cur.i] || TL.items[0], s = x.s, a = x.a, name = surahName(s), rec = recOf();
     const m = NUM_RE.exec(cur.ar), text = m ? cur.ar.slice(0, m.index) : cur.ar;
+    // Блок связанных аятов: «1:3–4», как ayahRangeLabel в сборке (номер аята — последнее число подписи).
+    const an = x.a2 ? `${a}–${x.a2}` : `${a}`, anAr = x.a2 ? `${digits(a)}\u200E–\u200E${digits(x.a2)}` : digits(a);
     return {
-      key: x.key, s, a, words: mushaf(text).split(/\s+/).filter(Boolean), w0: 0, tr: cur.tr || "", last: !!m, num: m ? m[1] : digits(a),
-      // Те же тексты, что у подписи в ролике (ayahLabel в shared).
-      label: { name: `${name} · ${a}`, pipe: `${s} | ${a}`, colon: `${s}:${a}`, bars: `| ${s}:${a} |`, namepipe: `${name} | ${a}`, dash: `${s} — ${a}`, diamond: `${s} ◆ ${a}`, dot: `${s} · ${a}`, arabic: `${digits(s)}:${digits(a)}`, aya: `${name}, аят ${a}` },
+      key: x.key, s, a: x.a2 || a, words: mushaf(text).split(/\s+/).filter(Boolean), w0: 0, tr: cur.tr || "", last: !!m, num: m ? m[1] : digits(x.a2 || a),
+      // Те же тексты, что у подписи в ролике (ayahLabel / ayahRangeLabel в shared).
+      label: { name: `${name} · ${an}`, pipe: `${s} | ${an}`, colon: `${s}:${an}`, bars: `| ${s}:${an} |`, namepipe: `${name} | ${an}`, dash: `${s} — ${an}`, diamond: `${s} ◆ ${an}`, dot: `${s} · ${an}`, arabic: `${digits(s)}:${anAr}`, aya: x.a2 ? `${name}, аяты ${an}` : `${name}, аят ${a}` },
       rec: { ar: rec.ar || rec.title, ru: rec.title }, topic: topicOf(x.key),
     };
   }
@@ -289,6 +314,13 @@ export function initFrame(H) {
     if (p.numMark === "rosette" && n <= 286) return ` <span class="anum-r" data-k="num">${String.fromCodePoint(0xE000 + n)}</span>`;
     if (p.numMark === "ring") return ` <span class="anum${n > 99 ? " n3" : ""}" data-k="num"><span class="anum-d">${smp.num}</span></span>`;
     return ` <span class="pk-pnum" data-k="num">${smp.num}</span>`;
+  }
+  /** Внутренний номер блока связанных аятов («۝٣» в тексте) — тем же знаком, что номер в конце, как в ролике. */
+  function innerNum(p, w) {
+    const m = /^\u06DD([\u0660-\u0669]+)$/.exec(w);
+    if (!m) return null;
+    const n = Number(m[1].replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)));
+    return numMark(p, { a: n, num: m[1] }).trim();
   }
   const fontBy = (list, id) => (id ? list.find((f) => f.id === id) : undefined);
 
@@ -370,7 +402,7 @@ export function initFrame(H) {
     const arSize = arBase * (arF.em || 0.603) * fitAr * ((pv.ar.sx || 100) / 100);
     const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
     const arOn = S.arOn && smp.words.length, trOn = S.trOn && smp.tr;
-    const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp) : ""}</div>` : "";
+    const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w) ?? esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp) : ""}</div>` : "";
     const tr = trOn ? `<div class="pk-ptr" data-k="tr" style="${fontCss(trF, (pv.tr.size || 40) * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${esc(smp.tr)}</div>` : "";
     const block = [labIn === "above" ? lab("above") : "", ar, d.line === "between" && arOn && trOn ? line(d.width) : "", tr, labIn === "below" ? lab("below") : "", d.line === "under" ? line(d.width) : ""].join("");
     const plateX = `${((plateBox.left / W) * 100).toFixed(2)}%`;

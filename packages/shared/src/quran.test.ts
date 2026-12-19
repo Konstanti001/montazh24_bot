@@ -474,3 +474,39 @@ test("связанные аяты одним блоком: текст с вну�
   const sp = splitAyah(a.ar, a.tr, 3, a.key, "lines");
   assert.ok(sp.ar.every((p) => !p.startsWith("۝")));
 });
+
+test("шкала времени: связанные аяты чтеца — один кадр, без паузы, перевод после блока (как в ролике)", async () => {
+  const { previewTimeline, timelineAt, mergeJoinedAyahs, joinedRuns, quranTimeline: qt, AYAH_TR_GAP_SEC } = await import("./index.ts");
+  const ayahs = [
+    { key: "1:3", ar: "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ", tr: "Милостивому, Милосердному," },
+    { key: "1:4", ar: "مَٰلِكِ يَوْمِ ٱلدِّينِ", tr: "Властелину Дня воздаяния!" },
+    { key: "1:5", ar: "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ", tr: "Тебе одному мы поклоняемся и Тебя одного молим о помощи." },
+  ];
+  assert.deepEqual(joinedRuns(3, [true, false]), [[0, 1], [2]]);
+  const joins = [true, false, false];
+  // Только чтец: блок 1:3–4 читается встык, 1:5 после обычной паузы; на экране один текст с внутренним номером.
+  const p = previewTimeline(ayahs, [3, 4, 5], { joins, num: true });
+  assert.deepEqual(p.groups, [[0, 1], [2]]);
+  const block = mergeJoinedAyahs(ayahs.slice(0, 2), true);
+  const r = qt([block, ayahs[2]!], [7, 5], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [7, 5], pauses: [[3], []], subs: true, trText: true, num: true, mode: "sentences" });
+  assert.deepEqual(p.words, r.words, "те же слова и время, что у ролика со склеенным блоком");
+  assert.match(timelineAt(p, 1).main, /ٱلرَّحِيمِ ۝٣ مَٰلِكِ/);
+  assert.equal(timelineAt(p, 1).tr, "Милостивому, Милосердному, Властелину Дня воздаяния!");
+  assert.equal(p.duration, 0.25 + 3 + 4 + AYAH_GAP_SEC + 5);
+  assert.deepEqual(p.spans[0], p.spans[1]);
+  // Голос: файлы аятов блока встык, каждый своим куском.
+  assert.deepEqual(p.voice.map((v) => [v.kind, v.i, v.at, v.dur]), [["ar", 0, 0.25, 3], ["ar", 1, 3.25, 4], ["ar", 2, 7.95, 5]]);
+  // Чтец и перевод после аята: перевод каждого аята блока — после обоих, с обычным коротким промежутком.
+  const both = previewTimeline(ayahs, [3, 4, 5], { joins, read: "both", trSec: () => 2 });
+  const v = both.voice.map((x) => [x.kind, x.i, x.at]);
+  assert.deepEqual(v.slice(0, 4), [["ar", 0, 0.25], ["ar", 1, 3.25], ["tr", 0, 0.25 + 7 + AYAH_TR_GAP_SEC], ["tr", 1, 0.25 + 7 + AYAH_TR_GAP_SEC * 2 + 2]]);
+  assert.equal(both.spans[2]!.start, 0.25 + 7 + AYAH_TR_GAP_SEC + 2 * 2 + AYAH_TR_GAP_SEC + AYAH_GAP_SEC);
+  // Перевод в конце: блок тоже вместе, перевод блока одной строкой.
+  const end = previewTimeline(ayahs, [3, 4, 5], { joins, read: "both", trWhen: "end", trSec: () => 2 });
+  assert.deepEqual(end.groups, [[0, 1], [2]]);
+  assert.equal(end.voice.filter((x) => x.kind === "tr").length, 3);
+  // Как ролик: не связывает после каждого предложения и когда звучит только перевод.
+  assert.equal(previewTimeline(ayahs, [3, 4, 5], { joins, read: "both", trWhen: "part", trSec: () => 2 }).groups, undefined);
+  assert.equal(previewTimeline(ayahs, [3, 4, 5], { joins, read: "tr", trSec: () => 2 }).groups, undefined);
+  assert.equal(previewTimeline(ayahs, [3, 4, 5], { joins: [false, false, false] }).groups, undefined);
+});
