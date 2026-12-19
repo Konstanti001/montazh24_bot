@@ -2,10 +2,11 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261219tb";
-import { mountDrum } from "./drum.js?v=20261219tb";
+import { stackZones } from "./zones.js?v=20261219tm";
+import { mountDrum } from "./drum.js?v=20261219tm";
 import { pushBack } from "../backstack.js";
-import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261219tb";
+import { SRC_MARK } from "./themes.js?v=20261219tm";
+import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261219tm";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -1162,7 +1163,7 @@ export function mountScreen(A, H) {
   let dxBack = null;
   const drum = mountDrum({ field: $("hdr"), label: $("hv"), surahs: D.surahs, rows: () => S.rows, maxAyahs: D.maxAyahs, extra: dx, onChange: onRows,
     // Темы выбранных аятов и их границы (Mi 2026-12-19), только где открыты «Аяты по темам».
-    topics: () => (H.topicsOn() ? H.themeList() : null), topicSrc: () => TOPIC_SRC_LABEL[H.topicSrc()] || "руку",
+    topics: () => (H.topicsOn() ? H.themeList() : null), topicSrc: () => TOPIC_SRC_LABEL[H.topicSrc()] || "руку", topicMark: () => SRC_MARK[H.topicSrc()] || SRC_MARK.ruku,
     nextTopicSrc: () => { const order = ["ruku", "qul", "zuhayli"]; H.setTopicSrc(order[(order.indexOf(H.topicSrc()) + 1) % order.length]); },
     onShow: () => { pause(); closeFloat(); dxBack = pushBack(() => drum.hide()); },
     onHide: () => { if (dxBack) { dxBack(); dxBack = null; } } });

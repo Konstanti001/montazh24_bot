@@ -120,7 +120,8 @@ function wheel(el, o) {
  * надпись; в ней виден первый фрагмент и счётчик «+N»); o.extra — блок настроек под колёсами (чтец, «Начать с»,
  * «На экране»); o.onShow / o.onHide — когда тёмный режим открылся и закрылся.
  * Темы (Mi 2026-12-19): o.topics() — темы выбранной разметки или null (нет доступа, ещё не пришли); o.topicSrc() — её
- * подпись («руку»); o.nextTopicSrc() — сменить разметку. Под надписью встаёт строка с темой и её аятами, в колёсах «от»
+ * подпись («руку», для озвучки); o.topicMark() — знак разметки (SVG); o.nextTopicSrc() — сменить разметку. Под названием
+ * суры встаёт строка с темой и её аятами (вместо «аяты N–M»), в колёсах «от»
  * и «до» черта над аятом, с которого начинается новая тема. marks() — перерисовать их, когда темы пришли.
  * Возвращает { refresh, show, hide, isOpen, setRange, marks, current }: refresh — перерисовать строку после смены фрагментов снаружи,
  * setRange(r) — поставить аяты текущего фрагмента (колёса доезжают сами); current() — номер этого фрагмента с 0.
@@ -172,13 +173,16 @@ export function mountDrum(o) {
     const list = themes();
     const on = Boolean(list && list.length);
     tp.hidden = !on; root.classList.toggle("with-tp", on);
+    // Со строкой тем «аяты N–M» не нужна (Mi 2026-12-19: «на барабанах и так написано»): темы встают прямо под сурой.
+    la.hidden = on;
     if (!on) return;
     const hit = topicsIn(list, s, f, t), src = o.topicSrc ? o.topicSrc() : "тема";
     tp.textContent = "";
-    // Каждая тема своей строкой: название (многоточие, если не влезло) и её аяты, которые не переносятся.
+    // Каждая тема своей строкой: знак разметки, название (многоточие, если не влезло) и её аяты, которые не переносятся.
     hit.slice(0, 2).forEach((x, k) => {
-      const line = mk("span", "tpl");
-      line.append(k ? mk("i", null, "→") : mk("small", null, src), mk("b", null, x.name), mk("em", null, `${x.from}${x.to > x.from ? `–${x.to}` : ""}`));
+      const line = mk("span", "tpl"), lead = k ? mk("i", null, "→") : mk("span", "tpm");
+      if (!k) lead.innerHTML = o.topicMark ? o.topicMark() : "";
+      line.append(lead, mk("b", null, x.name), mk("em", null, `${x.from}${x.to > x.from ? `–${x.to}` : ""}`));
       if (k && hit.length > 2) line.append(mk("em", null, `и ещё ${hit.length - 2}`));
       tp.append(line);
     });

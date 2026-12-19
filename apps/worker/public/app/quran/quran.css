@@ -205,12 +205,13 @@ body.picking .drum .live { opacity: 1; }
 .drum .la { font-size: 16px; color: #E3C886; font-variant-numeric: tabular-nums; }
 /* Строка темы под надписью (Mi 2026-12-19): вторичный текст 14 px (HIG Footnote/Subheadline), до двух строк; подпись
    разметки — как подписи колонок (11 px, разрядка), черта границы темы в колёсах — тем же золотом. Поле нажатия ≥ 44 px. */
-.drum .tp { justify-self: center; max-width: 100%; min-height: 44px; margin: -6px 0 -4px; padding: 4px 10px; border: 0; background: none; box-shadow: none; width: auto; cursor: pointer; border-radius: 12px;
+.drum .tp { justify-self: center; max-width: 100%; min-height: 44px; margin: -10px 0 -2px; padding: 4px 10px; border: 0; background: none; box-shadow: none; width: auto; cursor: pointer; border-radius: 12px;
   display: grid; align-content: center; justify-items: center; gap: 2px; font-size: 14px; line-height: 1.3; font-weight: 400; color: #CFCBC2; -webkit-tap-highlight-color: transparent; }
 .drum .tp[hidden] { display: none; }
 .drum .tpl { display: flex; align-items: baseline; justify-content: center; gap: 6px; max-width: 100%; min-width: 0; white-space: nowrap; }
 .drum .tpl b { font-weight: 400; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.drum .tp small { flex: none; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-right: 2px; text-decoration: underline dotted rgba(197,160,89,.6); text-underline-offset: 3px; }
+.drum .tpm { flex: none; display: inline-flex; align-self: center; color: var(--accent); }
+.drum .tpm .th-mark { width: 20px; height: 20px; }
 .drum .tp em { flex: none; font-style: normal; color: var(--hint); font-variant-numeric: tabular-nums; }
 .drum .tp i { flex: none; font-style: normal; color: var(--accent); opacity: .6; }
 .drum .it.tb::before { content: ""; position: absolute; top: 0; left: 50%; width: 30px; margin-left: -15px; height: 2px; border-radius: 1px; background: var(--accent); opacity: .75; }
@@ -869,7 +870,13 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .th-count { color: var(--hint); font-size: 15px; }
 /* Разметки тем (2026-12-19): сегменты «Все · Руку · Подтемы · Зухайли» под поиском, как .tx-seg, но в четыре доли (13 px: iOS segmented control). */
 .th-seg { grid-template-columns: repeat(4, 1fr); margin: 10px 0 2px; }
-.th-seg button { padding: 0 4px; font-size: 13px; }
+.th-seg button { padding: 0 4px; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+/* Знаки разметок (Mi 2026-12-19): контур 24×24, штрих 1.6, золото, как значок книги. В строке — 16 px перед названием,
+   в сегменте — 14 px перед словом (выбранный сегмент тёмный, знак цвета текста). */
+.th-mark { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-linecap: round; stroke-width: 1.6; stroke-linejoin: round; color: var(--accent); }
+.th-seg .th-mark { width: 14px; height: 14px; }
+.th-seg button.on .th-mark { stroke: currentColor; color: currentColor; }
+.th-sheet .rc-name .th-mark { display: inline-block; vertical-align: -2px; margin-right: 8px; }
 .th-sheet .th-back .or-ic { width: 20px; height: 20px; margin-left: -4px; }
 .th-title { padding: 16px 4px 4px; }
 .th-name { font: 600 22px/1.25 -apple-system, system-ui, sans-serif; color: var(--text); }
