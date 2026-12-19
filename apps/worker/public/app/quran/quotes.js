@@ -360,6 +360,7 @@ export function initQuotes(d) {
   $("tqNbUndo").onclick = () => { haptic(); if (!st.lastDel) return; st.nb.push(st.lastDel); st.lastDel = null; saveNb(); renderList(); };
   $("tqFind").onclick = find;
   $("tqName").addEventListener("change", () => { renderNb(); d.save(); });
+  $("tqPassport").addEventListener("change", () => { haptic(); d.save(); });
 
   return {
     /** Сохранённые книги (или книги по умолчанию) и «Называть книгу». */
@@ -371,13 +372,24 @@ export function initQuotes(d) {
       st.mode = modes.some((m) => m.id === p.quoteMode) ? p.quoteMode : modes[0].id;
       st.books = st.booksBy[st.mode] || new Set(modeOf(st.mode).defaults.filter((b) => bookOf(b)));
       if (typeof p.quoteName === "boolean") $("tqName").checked = p.quoteName;
+      if (typeof p.quotePassport === "boolean") $("tqPassport").checked = p.quotePassport;
       renderModes(); renderBooks(); renderTags();
     },
     prefs: () => {
       const by = { ...st.booksBy, [st.mode]: st.books };
       const first = modes[0].id;
       const rest = Object.fromEntries(Object.entries(by).filter(([m]) => m !== first).map(([m, set]) => [m, [...set]]));
-      return { quoteBooks: [...(by[first] || [])], quoteMode: st.mode, quoteModeBooks: rest, quoteName: $("tqName").checked };
+      return { quoteBooks: [...(by[first] || [])], quoteMode: st.mode, quoteModeBooks: rest, quoteName: $("tqName").checked, quotePassport: $("tqPassport").checked };
+    },
+    /**
+     * «Паспорт ролика» (Mi 2026-12-19): the quotes of the notebook that are in the reel's text, in its order, for the page
+     * of sources (book, ayah, Russian text, Arabic original). Own notes are the user's words, not a source: left out.
+     */
+    passport() {
+      const cur = d.getText();
+      const sources = nbOrder().filter((x) => x.kind === "quote" && x.book && inReel(x, cur))
+        .map((x) => ({ k: x.k, book: x.book, text: x.text.trim(), ...(x.ar ? { ar: x.ar } : {}), ...(x.translated ? { translated: true } : {}), ...(x.tag ? { tag: x.tag } : {}) }));
+      return { passport: $("tqPassport").checked, sources };
     },
     /** Аяты поменялись: показываем цитаты только к выбранным. */
     refresh: renderList,

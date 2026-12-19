@@ -1,7 +1,8 @@
-import { PRESETS, applyMotionEdit, applyQuickEdit, getPreset, isMotionEdit, isQuickEdit, parseBrandbook } from "@montazher/shared";
+import { PRESETS, applyMotionEdit, dalilFromStart, applyQuickEdit, getPreset, isMotionEdit, isQuickEdit, parseBrandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { createProject, getJob, isAdmin, isOwner, lastDoneJob, quota, upsertUser } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
+import { sendDalil } from "../lib/dalil.ts";
 import { createJob, jobTimeline, QuotaError, SourceGoneError } from "../lib/jobs.ts";
 import { withTextStyle } from "../lib/textstyle.ts";
 import { editBrandbookWithText } from "../lib/llm.ts";
@@ -49,6 +50,12 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
 
   if (msg.text?.startsWith("/start")) {
     await logEvent(env, user.id, "start", { detail: { payload: msg.text.slice(7, 70) || undefined } });
+    // «Паспорт ролика» (Mi 2026-12-19): the QR code in a reel or the link in its description opens the reel's sources.
+    const dalil = dalilFromStart(msg.text);
+    if (dalil) {
+      await sendDalil(env, msg.chat.id, dalil);
+      return;
+    }
     const q = quota(env, user);
     await tg.sendMessage(
       msg.chat.id,

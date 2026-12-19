@@ -430,6 +430,11 @@ export const QuranPartSchema = z.object({
   ayahs: z.array(QuranAyahSchema).min(1).max(MAX_QURAN_AYAHS + 1),
   /** The tafsir read after the ayahs, or none. */
   tafsir: QuranTafsirPartSchema.optional(),
+  /**
+   * «Паспорт ролика» (Mi 2026-12-19): the id of the page of sources the Worker kept for this reel (`DALIL_ID_RE` in
+   * dalil.ts). The reel then carries a small QR code with `dalilLink(id)`, and the description the same link.
+   */
+  dalil: z.string().regex(/^[a-z0-9]{8}$/).optional(),
 });
 export type QuranPart = z.infer<typeof QuranPartSchema>;
 

@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { globalAyah, istiadhaUrls, parseBrandbook, parseTextReelSpec, SURAH_AYAHS } from "@montazher/shared";
+import { globalAyah, isDalilId, istiadhaUrls, parseBrandbook, parseTextReelSpec, SURAH_AYAHS } from "@montazher/shared";
 import { audioProxyOk, quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
 import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirPlan } from "../src/lib/quran.ts";
 import { quranCaption, mp3Seconds, istiadhaKey } from "../src/lib/quran.ts";
+import { dalilPage, loadDalil } from "../src/lib/dalil.ts";
 
 const OWNER = 100;
 const USER = 200;
@@ -967,4 +968,46 @@ test("полоска времени: связанные аяты — одна п
   const spans = [{ start: 0.25 }, { start: 0.25 }, { start: 7.95 }];
   assert.deepEqual(timelineLabels(ayahs, { spans, groups: [[0, 1], [2]] }), [{ key: "1:3", start: 0.25, to: "1:4" }, { key: "1:5", start: 7.95 }]);
   assert.deepEqual(timelineLabels(ayahs, { spans: [{ start: 0 }, { start: 3 }, { start: 6 }] }).map((x) => x.key), ["1:3", "1:4", "1:5"]);
+});
+
+test("паспорт ролика: цитаты из блокнота в ролике получают страницу источников, QR-ссылку и строку в описании", async () => {
+  const source = fakeSource();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    if (String(u).includes("api.telegram.org")) return Response.json({ ok: true, result: { message_id: 7 } });
+    if (String(u).includes("alquran.cloud")) return source(u, init);
+    return realFetch(u, init);
+  }) as typeof fetch;
+  try {
+    const { call, db, env } = setup({ OWNER_ID: String(OWNER) });
+    const tafsir = (extra: object) => ({ slug: "tafsir-as-saadi-russian", text: "Ибн Касир: <b>Смысл</b> аята.", voice: "tts", narrator: { voice: { provider: "openai", id: "alloy" } }, ...extra });
+    const sources = [
+      { k: "2:1", book: "ar-tafsir-ibn-kathir", text: "<b>Смысл</b> аята.", ar: "معنى الآية", translated: true, tag: "meaning" },
+      { k: "2:1", book: "no-such-book", text: "выдумка" },
+    ];
+    const start = async (body: object, user = OWNER) => {
+      const r = await call("/quran/render", user, { ranges: [{ surah: 2, from: 1, to: 1 }], translation: "ru.kuliev", output: "reel", ...body });
+      assert.equal(r.status, 200);
+      return JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).text_spec);
+    };
+    const spec = await start({ tafsir: tafsir({ sources, passport: true }) });
+    const id = spec.quran.dalil;
+    assert.ok(isDalilId(id));
+    const doc = (await loadDalil(env as never, id))!;
+    assert.equal(doc.title, "Коран 2:1");
+    assert.deepEqual(doc.sources.map((s) => [s.title, s.ru, s.ar, s.translated]), [["Ибн Касир", "<b>Смысл</b> аята.", "معنى الآية", true]]);
+    assert.equal(doc.ayahs[0]!.tr, "Алиф. Лам. Мим.");
+    const html = dalilPage(doc);
+    assert.ok(html.includes("&lt;b&gt;Смысл&lt;/b&gt;") && !html.includes("<b>Смысл"), "текст из книги экранирован");
+    assert.ok(html.includes("معنى الآية") && html.includes("Тафсир аль-Куран аль-Азым"));
+    assert.match(quranCaption({ text_spec: JSON.stringify(spec) })!, new RegExp(`Источники тафсира.*https://t\\.me/montazh24_bot\\?start=d_${id}`));
+    // Switched off, or no quote in the reel: no passport, the description names the tafsir as before.
+    assert.equal((await start({ tafsir: tafsir({ sources, passport: false }) })).quran.dalil, undefined);
+    const plain = await start({ tafsir: tafsir({ sources: [] }) });
+    assert.equal(plain.quran.dalil, undefined);
+    assert.match(quranCaption({ text_spec: JSON.stringify(plain) })!, /Тафсир: /);
+    assert.equal(await loadDalil(env as never, "../users"), null);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
