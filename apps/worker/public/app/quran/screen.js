@@ -2,10 +2,13 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261219tq";
-import { mountDrum } from "./drum.js?v=20261219tq";
+import { stackZones } from "./zones.js?v=20261219tb";
+import { mountDrum } from "./drum.js?v=20261219tb";
 import { pushBack } from "../backstack.js";
-import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261219tq";
+import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261219tb";
+
+/** Подпись разметки тем в строке темы барабана. */
+const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
 
 export function mountScreen(A, H) {
   const { D, S, P, I, RATIO, BG_LOOKS, FMT, $, mk, esc, clamp, calm, plural, mmss, svg } = A;
@@ -1159,6 +1162,9 @@ export function mountScreen(A, H) {
   }
   let dxBack = null;
   const drum = mountDrum({ field: $("hdr"), label: $("hv"), surahs: D.surahs, rows: () => S.rows, maxAyahs: D.maxAyahs, extra: dx, onChange: onRows,
+    // Темы выбранных аятов и их границы (Mi 2026-12-19), только где открыты «Аяты по темам».
+    topics: () => (H.topicsOn() ? H.themeList() : null), topicSrc: () => TOPIC_SRC_LABEL[H.topicSrc()] || "руку",
+    nextTopicSrc: () => { const order = ["ruku", "qul", "zuhayli"]; H.setTopicSrc(order[(order.indexOf(H.topicSrc()) + 1) % order.length]); },
     onShow: () => { pause(); closeFloat(); dxBack = pushBack(() => drum.hide()); },
     onHide: () => { if (dxBack) { dxBack(); dxBack = null; } } });
 
@@ -1210,7 +1216,7 @@ export function mountScreen(A, H) {
   /** Поменялось то, что написано в кадре (текст аятов, темы, логотип, заголовок): перерисовать надписи, не чаще кадра экрана. */
   function repaint() {
     if (txRaf) return;
-    txRaf = requestAnimationFrame(() => { txRaf = 0; paintAllText(); chipsPaint(); });
+    txRaf = requestAnimationFrame(() => { txRaf = 0; paintAllText(); chipsPaint(); if (drum.isOpen()) drum.marks(); });
   }
   /** Пришла картинка кадра или поменялись выбранные кадры: фон карточек, обложка MP3, отсвет. */
   function repaintBg() {

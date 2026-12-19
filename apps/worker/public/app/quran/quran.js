@@ -4,21 +4,21 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219tw";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { mountDrum } from "./drum.js?v=20261219tq";
-import { initFrame } from "./frame.js?v=20261219tq";
-import { mountScreen } from "./screen.js?v=20261219tq";
+import { mountDrum } from "./drum.js?v=20261219tb";
+import { initFrame } from "./frame.js?v=20261219tb";
+import { mountScreen } from "./screen.js?v=20261219tb";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217manual";
-import { openOwnRec } from "./ownrec.js?v=20261219qul";
-import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeRuns, themesBySrc } from "./themes.js?v=20261219qul";
+import { openOwnRec } from "./ownrec.js?v=20261219tb";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261219tb";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
-import { initQuotes } from "./quotes.js?v=20261219tq";
+import { initQuotes } from "./quotes.js?v=20261219tb";
 const KEPT = "quran-config";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -138,6 +138,19 @@ function changed() {
 }
 function ranges() { return S.rows.map((r) => ({ surah: r.surah, from: r.from, to: r.to })); }
 /** Fragments set from outside (the ayahs of an own recording): at most the reel's limits, then the usual refresh. */
+/**
+ * Аяты темы из поиска встают в фрагмент, который сейчас правят колёса (или в последний), остальные фрагменты остаются:
+ * так в один ролик собираются темы из разных мест Корана (Mi 2026-12-19, пример: Адам, Муса).
+ */
+function themeToRow(r) {
+  const d = screen?.drum || drum;
+  if (!d || !r) { if (r) setRows([r]); return; }
+  const i = Math.min(d.current(), S.rows.length - 1);
+  const next = themeInto(S.rows, i, r, S.cfg.maxAyahs);
+  if (!next) { toast(`Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`); return; }
+  d.setRange(next[i]);
+  if (!screen) renderRows();
+}
 function setRows(rs) {
   const out = [];
   let left = S.cfg.maxAyahs;
@@ -2559,6 +2572,9 @@ const H = {
     return themeList();
   },
   topicsOn: () => Boolean(S.cfg?.ayahThemes),
+  // Разметка тем (руку, подтемы, аз-Зухайли): строка темы в барабане меняет её так же, как выбор темы в поиске.
+  topicSrc: () => S.topicSrc || "ruku",
+  setTopicSrc(v) { S.topicSrc = ["qul", "zuhayli"].includes(v) ? v : "ruku"; keepChoice(); paintTopics(); screen?.repaint(); },
   picked: () => S.picked,
   lookBg: (id) => lookBg(id),
   logo: () => S.logo || null,
@@ -2736,7 +2752,7 @@ async function init() {
     const tb = $("themesBtn");
     tb.innerHTML = ICON_THEMES;
     tb.classList.remove("hidden");
-    tb.onclick = () => { haptic(); openThemes({ api, toast, surahs: S.cfg.surahs, rows: () => S.rows, onAyahs: (rs, src) => { S.topicSrc = ["qul", "zuhayli"].includes(src) ? src : "ruku"; setRows(rs); }, onUse: useCollected }); };
+    tb.onclick = () => { haptic(); openThemes({ api, toast, surahs: S.cfg.surahs, rows: () => S.rows, onAyahs: (rs, src) => { S.topicSrc = ["qul", "zuhayli"].includes(src) ? src : "ruku"; themeToRow(rs[0]); }, onUse: useCollected }); };
   }
   hlRow();
   $("trListen").onclick = listenTranslation;

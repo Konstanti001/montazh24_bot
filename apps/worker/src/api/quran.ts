@@ -26,7 +26,7 @@ import {
   acceptRecs, checkBatch, cleanBatchFiles, cleanName, cleanTitle as cleanRecTitle, createBatch, deleteRec, getRec, REC_COVER_MAX, recCompare, recCoverKey, recEnabled, recLook, recReciter,
   recRecitersFor, recView, removeRecs, renameRecs, reviewList, runRec, startRec, uploadedRec, type RecRow,
 } from "../lib/recordings.ts";
-import { ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, QUL_BASE, RUKU_COUNT, SUBTOPIC_COUNT, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
+import { ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, QUL_BASE, RUKU_ORDER, SUBTOPIC_COUNT, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, quranLookFonts, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
@@ -495,8 +495,9 @@ quran.get("/themes", async (c) => {
   const names = await themeNames(c.env);
   const rows = await listCollection(c.env, user.id);
   return c.json({
-    // Compact: [n, surah, from, to, name] for all 556 themes.
-    themes: Array.from({ length: RUKU_COUNT }, (_, i) => { const t = themeOf(i + 1, names)!; return [t.n, t.surah, t.from, t.to, t.name]; }),
+    // Compact: [n, surah, from, to, name] for every ruku, in the order of the ayahs (our splits of a ruku, numbered after
+    // 556, stand in their places).
+    themes: RUKU_ORDER.map((n) => { const t = themeOf(n, names)!; return [t.n, t.surah, t.from, t.to, t.name]; }),
     // The same for the passages of az-Zuhayli's tafsir (Mi 2026-12-19): a second markup shown next to ours in the search.
     // Subtopics inside the ruku (QUL boundaries, our names; Mi 2026-12-18): the second level.
     subtopics: Array.from({ length: SUBTOPIC_COUNT }, (_, i) => { const t = themeOf(QUL_BASE + i + 1, names)!; return [t.n, t.surah, t.from, t.to, t.name]; }),
