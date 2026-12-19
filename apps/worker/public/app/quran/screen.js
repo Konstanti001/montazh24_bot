@@ -2,8 +2,8 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261219one";
-import { mountDrum } from "./drum.js?v=20261219one";
+import { stackZones } from "./zones.js?v=20261219tf";
+import { mountDrum } from "./drum.js?v=20261219tf";
 import { pushBack } from "../backstack.js";
 
 export function mountScreen(A, H) {
@@ -279,20 +279,26 @@ export function mountScreen(A, H) {
   const track = cr.querySelector(".cr-track"), fill = cr.querySelector(".cr-fill"), knobEl = cr.querySelector(".cr-knob"), timeEl = cr.querySelector(".cr-time"), ticks = cr.querySelector(".cr-ticks");
   cr.addEventListener("click", (e) => e.stopPropagation());
   cr.addEventListener("pointerdown", (e) => e.stopPropagation());
+  // Тафсир (Mi 2026-12-19): его длина видна хвостом полоски после аятов. Чтение аятов занимает долю tlK, хвост — тафсир;
+  // проигрывается и листается только чтение (тафсир озвучивается при сборке), хвост показывает, сколько добавит толкование.
+  let tlK = 1, tfTail = 0;
   function paintTL() {
     const T = A.tl(), tot = T.total;
-    ticks.innerHTML = T.items.slice(1).map((x) => `<i class="cr-tick${x.fragStart ? " fr-gap" : ""}" style="left:${((x.t0 / tot) * 100).toFixed(2)}%"></i>`).join("");
+    tfTail = Math.max(0, Number(H.tailSec()) || 0);
+    tlK = tot / (tot + tfTail);
+    ticks.innerHTML = T.items.slice(1).map((x) => `<i class="cr-tick${x.fragStart ? " fr-gap" : ""}" style="left:${((x.t0 / tot) * tlK * 100).toFixed(2)}%"></i>`).join("")
+      + (tfTail ? `<i class="cr-tf" style="left:${(tlK * 100).toFixed(2)}%"></i>` : "");
     knob();
   }
   // Ширина полоски зависит только от размера телефона: меряем один раз после раскладки, а не на каждом кадре.
   let trackW = 0;
   function knob() {
-    const k = clamp(S.t / A.tl().total, 0, 1);
+    const k = clamp(S.t / A.tl().total, 0, 1) * tlK;
     if (!trackW) trackW = track.clientWidth;
     fill.style.transform = `scaleX(${k.toFixed(4)})`; knobEl.style.transform = `translateX(${(k * trackW).toFixed(1)}px)`;
     const s = mmss(Math.floor(S.t));
     if (timeEl.textContent !== s) timeEl.textContent = s;
-    track.setAttribute("aria-valuetext", `${mmss(S.t)} из ${mmss(A.limit())}`);
+    track.setAttribute("aria-valuetext", `${mmss(S.t)} из ${mmss(A.limit())}${tfTail ? `, потом тафсир ≈ ${mmss(tfTail)}` : ""}`);
   }
   /** Показать кадр в момент S.t: текст части аята, фон аята, подсветка слова. */
   function renderAt(force) {
@@ -395,7 +401,7 @@ export function mountScreen(A, H) {
   document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
   (function scrub() {
     let drag = false, was = false;
-    const to = (e) => { const r = track.getBoundingClientRect(); seek(clamp((e.clientX - r.left) / r.width, 0, 1) * A.tl().total); };
+    const to = (e) => { const r = track.getBoundingClientRect(); seek(clamp((e.clientX - r.left) / r.width / tlK, 0, 1) * A.tl().total); };
     track.addEventListener("pointerdown", (e) => { drag = true; was = S.playing; pause(); track.classList.add("drag"); try { track.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ } to(e); });
     track.addEventListener("pointermove", (e) => { if (drag) to(e); });
     const up = () => { if (!drag) return; drag = false; track.classList.remove("drag"); if (was) play(); };
