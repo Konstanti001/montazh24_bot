@@ -272,16 +272,16 @@ export function lookFilters(b: Brandbook, cuts: number[]): string[] {
 
 /**
  * «Паспорт ролика» (Mi 2026-12-19): where the QR code plate goes. A top corner under the bar of the Shorts / Reels player
- * (its back arrow, search and «…» take the top ~6 % of a 9:16 frame); the right one, or the left one when the logo
- * stands in the top right (its usual corner, or a place set by hand in the upper right quarter).
+ * (its back arrow, search and «…» take the top ~6 % of a 9:16 frame): the left one (the logo's usual corner is the
+ * right one), or the right one when the logo stands in the top left (its corner, or a place set by hand there).
  */
 export function qrPos(b: Brandbook, W: number, H: number, logoY?: number): string {
   const l = b.overlay.logo;
   // A logo put into the column of captions (`logoY` from the layout) stands in the middle, out of the way.
-  const logoTopRight = l.enabled && logoY === undefined && (l.x !== undefined && l.y !== undefined ? l.x > 0.5 && l.y < 0.3 : l.corner === "topRight");
+  const logoTopLeft = l.enabled && logoY === undefined && (l.x !== undefined && l.y !== undefined ? l.x < 0.5 && l.y < 0.3 : l.corner === "topLeft");
   const mx = Math.round(W * 0.045);
   const my = H / W > 1.5 ? Math.round(H * 0.075) : mx;
-  return logoTopRight ? `x=${mx}:y=${my}` : `x=W-w-${mx}:y=${my}`;
+  return logoTopLeft ? `x=W-w-${mx}:y=${my}` : `x=${mx}:y=${my}`;
 }
 
 /** Module size of the QR code in the frame: 5 px in a 1080 px wide frame (a version 3 code is then 175 px with its margin). */
