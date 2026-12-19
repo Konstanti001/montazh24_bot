@@ -1,6 +1,6 @@
 import { PRESETS, applyMotionEdit, applyQuickEdit, getPreset, isMotionEdit, isQuickEdit, parseBrandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { createProject, getJob, isAdmin, lastDoneJob, quota, upsertUser } from "../lib/db.ts";
+import { createProject, getJob, isAdmin, isOwner, lastDoneJob, quota, upsertUser } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
 import { createJob, jobTimeline, QuotaError, SourceGoneError } from "../lib/jobs.ts";
 import { withTextStyle } from "../lib/textstyle.ts";
@@ -12,6 +12,7 @@ import { escapeHtml, Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "..
 import { quranEnabled } from "../lib/quran.ts";
 import { addVoiceSample, finishClone, recordingVoice, textReelsEnabled } from "../lib/textreels.ts";
 import { disconnect, onPublishChoice, platformFromCode, PLATFORM_NAMES, sendAccounts, startPublish } from "../lib/publish.ts";
+import { sendTrends } from "../lib/yt-trends.ts";
 import { moreButtonData, pickRandomTheme, searchSounds, soundQuery, SOUND_THEMES } from "../lib/sounds.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
@@ -73,6 +74,11 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
   if (/^\/sounds?(@\w+)?(\s|$)/.test(msg.text ?? "") && isAdmin(env, user.id)) {
     const words = msg.text!.replace(/^\/sounds?(@\w+)?/, "").trim();
     await sendSounds(env, msg.chat.id, words || null, 1);
+    return;
+  }
+  if (/^\/trends(@\w+)?(\s|$)/.test(msg.text ?? "") && (isOwner(env, user.id) || isAdmin(env, user.id))) {
+    await tg.sendMessage(msg.chat.id, "📈 Собираю, что залетает на YouTube за неделю. Это займёт около минуты.");
+    await sendTrends(env, [msg.chat.id]);
     return;
   }
   if (/^\/accounts(@\w+)?(\s|$)/.test(msg.text ?? "")) {

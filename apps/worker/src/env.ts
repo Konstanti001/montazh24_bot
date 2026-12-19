@@ -63,6 +63,8 @@ export interface Env {
   PINTEREST_APP_SECRET?: string;
   /** "1" while the Pinterest app has only Trial access: Pins go to the sandbox (visible only to you). */
   PINTEREST_SANDBOX?: string;
+  /** YouTube Data API v3 key (open search): the weekly «Что залетает» report of Quran Shorts, `/trends`. */
+  YOUTUBE_API_KEY?: string;
   /** «Своя запись» в Коране: "all" открывает всем; иначе только админам (проба, Mi 2026-12-16). */
   QURAN_OWN_REC?: string;
   /** «Аяты по темам»: "all" открывает раздел всем (им видны записи коллекции с галочкой «Показывать всем»); иначе админам. */
