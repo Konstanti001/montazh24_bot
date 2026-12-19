@@ -2,6 +2,7 @@ import { z } from "zod";
 import { COLOR_LOOKS } from "./brandbook.ts";
 import { isReciterId, LABEL_FORMATS, MAX_TAFSIR_CHARS, type QuranReciter, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
+import { QuranZonesSchema } from "./zones.ts";
 import { PHOTO_MOTIONS, PICTURE_GRADES, SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES } from "./textreel.ts";
 
 const keys = <T extends Record<string, unknown>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
@@ -19,6 +20,24 @@ const PinFrameSchema = z.object({
   grain: z.boolean(),
   motion: z.enum(keys(PHOTO_MOTIONS)),
   transition: z.enum(keys(SHOT_TRANSITIONS)),
+  // Единый экран (Mi 2026-12-18): у каждого вида свои подписи, затемнение, место текста, шрифты и переносы подписей.
+  // Поля необязательные: карточка, сохранённая до единого экрана, читается как раньше, а одно сломанное поле
+  // отбрасывается само и не стирает остальные.
+  /** Номер аята «۝٤», подпись суры и аята, имя чтеца, тема аятов. */
+  num: opt(z.boolean()),
+  label: opt(z.boolean()),
+  reciter: opt(z.boolean()),
+  topic: opt(z.boolean()),
+  numMark: opt(z.enum(["mushaf", "ring", "rosette"])),
+  /** «Затемнение фона», %. */
+  dim: opt(z.number().int().min(0).max(80)),
+  /** Блок аята с переводом сдвинут пальцем: доля высоты кадра, плюс — вниз. */
+  dy: opt(z.number().min(-0.5).max(0.5)),
+  /** Шрифт аята и перевода, выбранный вместо шрифта вида ("" = как в виде): только из `QURAN_AR_PICKS` и `QURAN_TR_PICKS`. */
+  arFont: opt(z.string().max(48)),
+  trFont: opt(z.string().max(48)),
+  /** Куда перенесены подписи кадра (зоны). */
+  at: opt(QuranZonesSchema),
 });
 export type PinFrame = z.infer<typeof PinFrameSchema>;
 /** Одна сломанная карточка не стирает настройки остальных: отбрасывается только она. */
@@ -107,6 +126,8 @@ export const QuranPrefsSchema = z.object({
   pinFrames: opt(z.preprocess(keepGoodFrames, z.record(z.string().max(20), PinFrameSchema).refine((o) => Object.keys(o).length <= 16))),
   /** The ayah number's sign: the mushaf's ornament, our ring or the «узор» (Scheherazade New's ornament). */
   numMark: opt(z.enum(["mushaf", "ring", "rosette"])),
+  /** Единый экран (Mi 2026-12-18): «глаз» на телефоне — трафарет соцсети поверх кадра (только на странице, в ролик не идёт). */
+  stencil: opt(z.boolean()),
 });
 export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;
 

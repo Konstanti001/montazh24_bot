@@ -102,7 +102,11 @@ function wheel(el, o) {
 /**
  * o.field — кнопка-строка на странице; o.surahs — [{n, name, ayahs}]; o.rows() — живой массив фрагментов
  * ({surah, from, to}, барабан правит его на месте); o.maxAyahs; o.onChange() после каждого выбора.
- * Возвращает { refresh } — перерисовать строку после смены фрагментов снаружи.
+ * Единый экран Корана (Mi 2026-12-18): o.label — часть строки с названием суры и аятами (из неё вылетает золотая
+ * надпись; в ней виден первый фрагмент и счётчик «+N»); o.extra — блок настроек под колёсами (чтец, «Начать с»,
+ * «На экране»); o.onShow / o.onHide — когда тёмный режим открылся и закрылся.
+ * Возвращает { refresh, show, hide, isOpen, setRange }: refresh — перерисовать строку после смены фрагментов снаружи,
+ * setRange(r) — поставить аяты текущего фрагмента (колёса доезжают сами).
  */
 export function mountDrum(o) {
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -112,11 +116,15 @@ export function mountDrum(o) {
   let cur = 0, open = false, home = null;
   const R = () => o.rows()[cur];
 
-  const fv = mk("span", "v"), bars = mk("span", "w");
-  bars.setAttribute("aria-hidden", "true"); bars.append(mk("span"), mk("span"), mk("span"));
-  o.field.textContent = ""; o.field.append(fv, bars);
+  let fv = o.label;
+  if (!fv) {
+    fv = mk("span", "v");
+    const bars = mk("span", "w");
+    bars.setAttribute("aria-hidden", "true"); bars.append(mk("span"), mk("span"), mk("span"));
+    o.field.textContent = ""; o.field.append(fv, bars);
+  }
 
-  const root = mk("div", "drum"); root.setAttribute("role", "dialog"); root.setAttribute("aria-label", "Выбор аятов");
+  const root = mk("div", "drum"); root.setAttribute("role", "dialog"); root.setAttribute("aria-label", o.extra ? "Аяты и чтец" : "Выбор аятов");
   const veil = mk("div", "veil"), box = mk("div", "box");
   const live = mk("div", "live"), ln = mk("span", "ln"), la = mk("span", "la"); live.append(ln, la);
   const caps = mk("div", "caps"); caps.setAttribute("aria-hidden", "true"); caps.append(mk("span", null, "Сура"), mk("span", null, "от"), mk("span", null, "до"));
@@ -125,7 +133,9 @@ export function mountDrum(o) {
   const cs = col("Сура"), cf = col("От аята"), ct = col("До аята");
   wz.append(mk("div", "band"), wheels);
   const frs = mk("div", "frs"), foot = mk("div", "foot"), cnt = mk("span", "cnt"), done = mk("button", "done", "Готово"); done.type = "button";
-  foot.append(cnt, done); box.append(live, caps, wz, frs, foot); root.append(veil, box); document.body.append(root);
+  foot.append(cnt, done); box.append(live, caps, wz, frs);
+  if (o.extra) box.append(o.extra);
+  box.append(foot); root.append(veil, box); document.body.append(root);
 
   // Надпись наверху: пока колесо крутится, показывает то, что сейчас под золотой полосой.
   function head() {
@@ -155,7 +165,11 @@ export function mountDrum(o) {
     const rows = o.rows(), n = total();
     cur = clamp(cur, 0, rows.length - 1);
     fv.textContent = "";
-    rows.forEach((r, i) => { if (i) fv.append(mk("i", null, "·")); fv.append(rowLabel(r, name(r.surah))); });
+    if (o.label) {
+      // В строке наверху места на одну надпись: первый фрагмент, остальные счётчиком «+N» (все видны в тёмном режиме).
+      fv.append(mk("span", "hvt", rowLabel(rows[0], name(rows[0].surah))));
+      if (rows.length > 1) fv.append(mk("b", "hvn", `+${rows.length - 1}`));
+    } else rows.forEach((r, i) => { if (i) fv.append(mk("i", null, "·")); fv.append(rowLabel(r, name(r.surah))); });
     head();
     cnt.textContent = n > o.maxAyahs ? `Выбрано ${n}, а можно ${o.maxAyahs}` : `Всего ${n} из ${o.maxAyahs}`;
     cnt.classList.toggle("over", n > o.maxAyahs);
@@ -173,23 +187,28 @@ export function mountDrum(o) {
   function toField() {
     live.style.transition = "none"; live.style.transform = "";
     const l = live.getBoundingClientRect();
-    return `translate(${(home.x - (l.left + l.width / 2)).toFixed(1)}px, ${(home.y - (l.top + l.height / 2)).toFixed(1)}px) scale(.64)`;
+    return `translate(${(home.x - (l.left + l.width / 2)).toFixed(1)}px, ${(home.y - (l.top + l.height / 2)).toFixed(1)}px) scale(${o.label ? ".6" : ".64"})`;
   }
+  // Откуда надпись вылетает: середина надписи наверху экрана или начало строки на странице.
+  const homeOf = () => { const v = fv.getBoundingClientRect(); return { x: v.left + (o.label ? v.width : Math.min(v.width, 200)) / 2, y: v.top + v.height / 2 }; };
   function show() {
     if (open) return; open = true;
-    const v = fv.getBoundingClientRect(); home = { x: v.left + Math.min(v.width, 200) / 2, y: v.top + v.height / 2 };
+    home = homeOf();
     load(cur, true);
     live.style.transform = toField(); void live.offsetWidth;
     live.style.transition = ""; live.style.transform = "";
     document.body.classList.add("picking");
     lockWindow(true);
+    o.onShow?.();
   }
   function hide() {
     if (!open) return; open = false; render();
+    if (o.label) home = homeOf();
     const to = toField(); void live.offsetWidth;
     live.style.transition = "transform .5s cubic-bezier(.2,.8,.2,1), opacity .22s ease .26s"; live.style.transform = to;
     document.body.classList.remove("picking");
     lockWindow(false);
+    o.onHide?.();
     setTimeout(() => { if (!open) { live.style.transition = ""; live.style.transform = ""; } }, 620);
   }
   // Пока барабан открыт, окно Telegram не должно опускаться от движения пальца по колесу (жалоба владельца 2026-12-11):
@@ -199,10 +218,12 @@ export function mountDrum(o) {
     try { if (on) { tg?.expand?.(); tg?.disableVerticalSwipes?.(); } } catch { /* старый Telegram */ }
     // Свайп вниз выключен и после закрытия барабана: окно Mini App не сворачивается никогда (tgwindow.js).
   }
-  root.addEventListener("touchmove", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  // Колёса не отдают движение пальца странице; список настроек под ними (o.extra) прокручивается сам.
+  root.addEventListener("touchmove", (e) => { if (e.cancelable && !e.target.closest(".dx-scroll")) e.preventDefault(); }, { passive: false });
   o.field.onclick = show; done.onclick = hide; veil.onclick = hide;
-  root.addEventListener("click", (e) => { if (e.target === root || e.target === box) hide(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+  // Нажатие по краям (мимо колёс и настроек) возвращает на страницу.
+  root.addEventListener("click", (e) => { if (e.target === root || e.target === box || e.target === live || e.target === caps || e.target === foot) hide(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) hide(); });
   load(0, false);
-  return { refresh: () => load(0, false) };
+  return { refresh: () => load(0, false), show, hide, isOpen: () => open, setRange: (r) => { Object.assign(R(), r); load(cur, true); o.onChange(); } };
 }

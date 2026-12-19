@@ -296,3 +296,58 @@ export const PIN_PREFIX = "pin:";
 export function pinLook(lookId: unknown): QuranPinLook | undefined {
   return typeof lookId === "string" && lookId.startsWith(PIN_PREFIX) ? QURAN_PIN_LOOKS.find((l) => PIN_PREFIX + l.id === lookId) : undefined;
 }
+
+// ---------- Единый экран Корана (Mi 2026-12-18) ----------
+
+/**
+ * Шрифты, которые на едином экране можно поставить вместо шрифта вида (плашка «Текст»): арабские — только с полными
+ * знаками Корана (те же, что у видов, Mi 2026-12-18: «для новых видов можно повторять ходовые арабские шрифты с
+ * полными знаками Корана»), русские — те, что уже стоят в видах.
+ */
+export const QURAN_AR_PICKS = ["KFGQPC Uthmanic Script HAFS", "Amiri Quran Regular", "Amiri Bold", "Scheherazade New Bold", "Noto Naskh Arabic Bold", "Lateef Bold", "Harmattan Bold", "Noto Kufi Arabic ExtraBold"] as const;
+export const QURAN_TR_PICKS = ["Manrope Bold", "Prata Regular", "Forum", "Cormorant Garamond SemiBold", "Tenor Sans", "Lora Bold", "Alice Regular", "Old Standard TT Bold"] as const;
+/**
+ * Размер аята в каждом арабском шрифте по правилу «Строка 1000 px» (тот же замер медианы строки, что у видов, см.
+ * `AYAH_FONT`): при смене шрифта размер пересчитывается по этим числам, чтобы строка осталась той же ширины.
+ */
+export const QURAN_AYAH_FONT_PX: Readonly<Record<string, number>> = Object.fromEntries(Object.values(AYAH_FONT).map((f) => [f.font, f.sizePx]));
+
+/** Размер аята после смены шрифта: во столько же раз больше или меньше, во сколько отличаются выверенные размеры шрифтов. */
+export function ayahPxFor(font: string, from: { font: string; sizePx: number }): number {
+  const a = QURAN_AYAH_FONT_PX[font], b = QURAN_AYAH_FONT_PX[from.font];
+  return a && b ? Math.max(36, Math.min(140, Math.round((from.sizePx * a) / b))) : from.sizePx;
+}
+
+/** Вид со своим шрифтом аята и перевода (единый экран, плашка «Текст»); чужие и пустые названия ничего не меняют. */
+export function quranLookFonts(style: TextStyle, o: { arFont?: unknown; trFont?: unknown }): TextStyle {
+  let out = style;
+  const ar = (QURAN_AR_PICKS as readonly unknown[]).includes(o.arFont) ? (o.arFont as string) : "";
+  if (ar && ar !== style.font) out = TextStyleSchema.parse({ ...out, font: ar, arabicFont: ar, sizePx: ayahPxFor(ar, style) });
+  const tr = (QURAN_TR_PICKS as readonly unknown[]).includes(o.trFont) ? (o.trFont as string) : "";
+  if (tr && tr !== out.translation.font) out = TextStyleSchema.parse({ ...out, translation: { ...out.translation, font: tr } });
+  return out;
+}
+
+/** Карточка «Стандартный» единого экрана: что на ней включено и какой у неё фон, как у готовых видов. */
+export const QURAN_STD_CARD = {
+  id: "std", title: "Стандартный", note: "Стандартный вид ролика",
+  bg: { q: "clouds sky", title: "облака" },
+  page: { bgLook: "cinema", dim: 38, label: "name", reciter: false, num: true, topic: false, numMark: "mushaf" },
+} as const satisfies Omit<QuranPinLook, "fonts" | "style">;
+
+/**
+ * Стандартный вид на едином экране: шрифты, цвета и размеры стандартного стиля Корана, а раскладка как у готовых видов,
+ * чтобы карточка и кадр совпадали: блок аята с переводом в середине кадра, перевод под аятом, подпись суры и аята
+ * строкой во внешности заголовка сверху (18,5 % высоты), заголовок размером 40 на 20 % (вместе с подписью встаёт под неё).
+ * Свой стиль из редактора этой раскладкой не трогаем: он собирается как раньше.
+ */
+export function quranStdCardStyle(std: TextStyle): TextStyle {
+  const t = std.title;
+  return TextStyleSchema.parse({
+    ...std,
+    translation: { ...std.translation, place: "below" },
+    label: { ...std.label, place: "top", positionY: 0.185, font: t.font, sizePx: 30, color: t.color, uppercase: t.uppercase ?? std.uppercase, spacing: Math.min(30, Math.max(0, t.fx?.spacing ?? 0)) },
+    title: { ...t, sizePx: 40, positionY: 0.2, ...(t.fx ? { fx: { ...t.fx, spacing: 3 } } : {}) },
+    deco: { ...std.deco, center: true },
+  });
+}

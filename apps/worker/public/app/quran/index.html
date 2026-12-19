@@ -1,15 +1,18 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" class="q1">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261219qul" />
+  <link rel="modulepreload" href="./quran.js?v=20261219one" />
+  <link rel="modulepreload" href="./frame.js?v=20261219one" />
+  <link rel="modulepreload" href="./screen.js?v=20261219one" />
+  <link rel="modulepreload" href="./zones.js?v=20261219one" />
   <link rel="modulepreload" href="../subsettings.js?v=20261217hold" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
-  <link rel="modulepreload" href="./drum.js" />
+  <link rel="modulepreload" href="./drum.js?v=20261219one" />
   <link rel="modulepreload" href="./seamless.js?v=20261217f" />
   <link rel="modulepreload" href="./lookstudio.js?v=20261216cut" />
   <link rel="modulepreload" href="./lookmath.js?v=20261215d" />
@@ -19,9 +22,54 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&family=Harmattan:wght@700&family=IBM+Plex+Sans+Arabic:wght@700&family=Noto+Sans+Arabic:wght@700&family=Alice&family=Lora:wght@700&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261219qul" />
+  <link rel="stylesheet" href="./quran.css?v=20261219one" />
+  <link rel="stylesheet" href="./screen.css?v=20261219one" />
 </head>
-<body>
+<body class="q1">
+  <!-- «Reels Коран» на одном экране (Mi 2026-12-18, одобренная примерка): строка «сура, аяты · чтец» и «⋯», карусель
+       видов с телефоном и полоской времени, капсулы «что на кадре», слова настроек со стеклянной плашкой, сводка,
+       «Ещё» и «Сделать». Рисует screen.js (кадр — frame.js), данные и сборка — quran.js. Стили — screen.css. -->
+  <div id="app">
+    <div class="q1m">
+      <div class="amb" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
+
+      <div class="top">
+        <button type="button" id="hdr" class="hdr" aria-label="Аяты и чтец" aria-haspopup="dialog">
+          <span id="hv" class="hv"></span><span class="hd" aria-hidden="true">·</span><span id="hs" class="hs"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <button type="button" id="menuBtn" class="gbtn" aria-label="Стиль и сброс" aria-haspopup="menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+        </button>
+      </div>
+
+      <div id="stage" class="stage">
+        <div id="deck" class="dk" role="radiogroup" aria-label="Вид ролика"></div>
+      </div>
+
+      <div id="chips" class="caps" role="group" aria-label="Что на кадре"></div>
+      <div id="words" class="words" role="navigation" aria-label="Настройки кадра"></div>
+
+      <div id="dock" class="dock">
+        <button type="button" id="sum" class="sum" aria-label="Данные ролика"></button>
+        <div class="go">
+          <button type="button" id="moreBtn" class="gl">Ещё</button>
+          <button type="button" id="make" class="make"><i></i><span>Сделать</span></button>
+        </div>
+      </div>
+
+      <div id="plate" class="plate" role="region" aria-label="Настройка">
+        <div id="plGrab" class="pl-grab"></div>
+        <div id="plBody" class="pl-body"></div>
+      </div>
+    </div>
+  </div>
+  <!-- Шапка страниц, которые открываются поверх экрана из прежнего раздела: «Кадры и фото», «Перевод голосом», «Ролик». -->
+  <div id="pgTop" class="q1-top"><div class="tfp-h"><button type="button" id="pgBack" class="tfp-back" aria-label="Назад к экрану">Назад</button><b id="pgTitle"></b><span></span></div></div>
+
+  <!-- Прежний раздел с шагами (Mi 2026-12-18: «не удалять, а пока скрыть, какие-то элементы ещё пригодятся»: «Текст
+       аятов» целиком, рамки тем). Разметка и код остаются как были и держат выбор для ролика; на виду раздела нет
+       (правила body.q1 в screen.css), его куски открываются страницами поверх экрана. -->
   <main class="qmain">
     <header class="qtop">
       <a href="/app/" class="qback" aria-label="На главную">‹</a>
@@ -309,6 +357,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261219qul"></script>
+  <script type="module" src="./quran.js?v=20261219one"></script>
 </body>
 </html>

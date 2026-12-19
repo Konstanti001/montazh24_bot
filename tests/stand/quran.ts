@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { globalAyah, QURAN_PIN_LOOKS } from "@montazher/shared";
+import { globalAyah, QURAN_PIN_LOOKS, QURAN_STD_CARD } from "@montazher/shared";
 import { execFileSync } from "node:child_process";
 import { cutArgs, keptParts, wordSegments } from "../../media-engine/src/align.ts";
 import { recStyles } from "../../media-engine/src/recording.ts";
@@ -163,7 +163,12 @@ async function fakeRecording(id: string) {
 // Фото видов: как ответ стоков, только свои файлы.
 const photos = photosDir ? fs.readdirSync(photosDir).filter((n) => /\.(jpe?g|png|webp|svg)$/i.test(n) && !n.startsWith("_")).sort() : [];
 const photoUrl = (i: number) => (photos.length ? `/photos/${encodeURIComponent(photos[i % photos.length]!)}` : "/stand/mount.svg");
-stored.set("quran-cache/look-bgs.json", JSON.stringify({ at: Date.now(), bgs: Object.fromEntries(QURAN_PIN_LOOKS.map((l, i) => [l.id, { url: photoUrl(i), thumb: photoUrl(i), title: l.bg.title, q: l.bg.q }])) }));
+const CARDS = [QURAN_STD_CARD, ...QURAN_PIN_LOOKS];
+stored.set("quran-cache/look-bgs.json", JSON.stringify({ at: Date.now(), bgs: Object.fromEntries(CARDS.map((l, i) => [l.id, { url: photoUrl(i), thumb: photoUrl(i), title: l.bg.title, q: l.bg.q }])) }));
+// Кадры по теме вида для плашки «Фон» единого экрана (/quran/look-shots): те же свои фото, по 12 на вид.
+for (const [i, l] of CARDS.entries()) for (const f of ["v", "h"]) {
+  stored.set(`quran-cache/look-shots/${l.id}-${f}.json`, JSON.stringify({ at: Date.now(), shots: Array.from({ length: 12 }, (_, k) => ({ type: "image", url: photoUrl(i + k), thumb: photoUrl(i + k) })) }));
+}
 
 // Свой чтец стенда `own.stand`: в Фатихе аяты 3 и 4 прочитаны без остановки (проверка карточки связанных аятов).
 // Записи аятов Фатихи у Мишари и у `own.stand` (тон 0,9 с между тишиной): ▶ играет их слитно (seamless.js). Ссылки R2

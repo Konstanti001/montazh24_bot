@@ -128,7 +128,8 @@ test("настройка карточки: без свайпов, кадр в к
   assert.match(css, /\.ls-pop \.ls-h button, \.ls-pop \.ls-steps button\.on \{ color: #F3EAD6; \}/, "надписи цвета бумаги, не золотые");
   assert.match(js, /S\.pinFrames = \{ \.\.\.S\.pinFrames, \[S\.pin \|\| "own"\]:/);
   assert.match(js, /const f = S\.pinFrames\?\.\[p\.id\];\s*if \(f\) setFrame\(f\);/);
-  assert.match(js, /if \(!S\.pin && !hasOwnLook\(\) && S\.cfg\.pins\?\.length\) pickPin\(S\.cfg\.pins\[0\]\.id, true\);/, "без своего стиля выбрана первая карточка");
+  // Единый экран (Mi 2026-12-18) начинает с карточки «Стандартный», прежняя страница — с первой готовой.
+  assert.match(js, /if \(!S\.pin && !hasOwnLook\(\) && S\.cfg\.pins\?\.length\) pickPin\(q1\(\) && S\.cfg\.std \? "std" : S\.cfg\.pins\[0\]\.id, true\);/, "без своего стиля выбрана карточка «Стандартный»");
   assert.match(js, /function flowPins\(\)/, "лента: карточки у краёв меньше и бледнее");
 });
 

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MotionSettingsSchema } from "./motion.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
 import { AnimTimes, LabelStyleSchema, LineBox, FONT_IDS, FontIdSchema, NEUTRAL_FX, ReciterStyleSchema, DecoStyleSchema, TEXT_ANIMS, TextFxSchema, TitleStyleSchema, TranslationStyleSchema } from "./fonts.ts";
+import { QuranZonesSchema } from "./zones.ts";
 
 /**
  * Brandbook = the editing style of a video, as strict JSON.
@@ -89,6 +90,12 @@ export const SubtitlesSchema = z.object({
   numMark: z.enum(["mushaf", "ring", "rosette"]).default("mushaf"),
   /** Which layer's look the title and the small label take (a Quran reel whose first line took the Arabic look: "translation"). */
   headLook: z.enum(["main", "translation"]).default("main"),
+  /**
+   * Единый экран Корана (Mi 2026-12-18): куда человек перенёс подписи кадра (зоны, см. zones.ts) и на сколько сдвинул
+   * блок аята с переводом от его места (доля высоты кадра, плюс — вниз). Без них кадр раскладывается как раньше.
+   */
+  zones: QuranZonesSchema.optional(),
+  blockDy: z.number().min(-0.5).max(0.5).optional(),
 });
 
 export const AudioSchema = z.object({
