@@ -23,8 +23,9 @@ test("страница тафсира: группы строк, все преж�
   assert.match(css, /#tafsirSec \.tf-li \{[^}]*min-height: 48px;[^}]*font-size: 17px;/);
 });
 
-test("выбор тафсира строками: русские смысловые и арабские языковые, галочка у выбранного", () => {
-  assert.match(js, /const TF_KINDS = \[\["ru", "Смысловые · на русском"\], \["ar", "Языковой разбор · на арабском"\]\];/);
+test("выбор тафсира строками по видам (русские, хадисы, классические, фикх, языковой), галочка у выбранного", () => {
+  assert.match(js, /const TF_KINDS = \[\["ru", "Смысловые · на русском"\], \["sunnah", "Сунна · хадисы к аяту"\], \["naql", [^\]]+\], \["fiqh", [^\]]+\], \["lang", "Языковой разбор · на арабском"\]\];/);
+  assert.match(js, /const tfGroup = \(t\) => t\.group \|\| \(t\.lang === "ar" \? "lang" : "ru"\);/);
   assert.match(js, /fillSelect\("tafsir", [^\n]*\n  renderTfList\(\);/);
   assert.match(js, /\$\("tafsir"\)\.dispatchEvent\(new Event\("change"\)\)/, "смена идёт через тот же список, текст грузится заново");
   assert.match(js, /page\.classList\.add\("open"\);\n  paintTfList\(\);/, "открытая страница показывает сохранённый выбор");
@@ -37,4 +38,15 @@ test("длина тафсира хвостом полоски времени: ч
   assert.match(scr, /\(e\.clientX - r\.left\) \/ r\.width \/ tlK/, "листается только чтение");
   assert.match(scss, /#app \.cr-tf \{/);
   assert.match(js, /function closeTafsir\(\) \{[\s\S]*?screen\?\.refreshTL\(false\);\n\}/, "закрыли тафсир — полоска пересчиталась");
+});
+
+test("библиотека (Mi 2026-12-19): перевод арабского тафсира ИИ переключателем, только у Mi, выжимка осталась", () => {
+  assert.ok(page.includes('id="tfRuGrp" class="hidden"'), "строка перевода скрыта, пока нельзя");
+  assert.ok(page.includes('id="tfRu" type="checkbox" class="switch"'));
+  assert.ok(page.includes('data-v="summary">Выжимка<'), "выжимку не убрали");
+  assert.match(js, /const tfCanRu = \(\) => Boolean\(S\.cfg\?\.canTranslate\)/, "переключатель только при праве на перевод");
+  assert.match(js, /api\("\/quran\/tafsir\/translate"/);
+  assert.match(js, /\$\{tfRuOn\(\) \? "\|ru" : ""\}`/, "переведённый текст помнится отдельно от арабского");
+  assert.match(js, /tafsirRu: \$\("tfRu"\)\.checked \|\| undefined/);
+  assert.match(js, /if \(typeof p\.tafsirRu === "boolean"\) \$\("tfRu"\)\.checked = p\.tafsirRu;\n  if \(typeof p\.tafsirText === "string"/, "переключатель ставится до сверки сохранённого текста");
 });

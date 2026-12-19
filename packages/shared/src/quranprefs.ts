@@ -66,6 +66,8 @@ export const QuranPrefsSchema = z.object({
   /** "full": the source's text; "summary": a summary of about `tafsirSec` seconds, made again for new ayahs. */
   tafsirMode: opt(z.enum(["full", "summary"])),
   tafsirSec: opt(z.number().int().min(10).max(300)),
+  /** «На русском (перевод ИИ)» for an Arabic tafsir (Mi 2026-12-19, only Mi for now). */
+  tafsirRu: opt(z.boolean()),
   tafsirVoice: opt(z.enum(["tts", "own"])),
   tafsirOwn: opt(z.string().uuid()),
   tafsirShow: opt(z.boolean()),

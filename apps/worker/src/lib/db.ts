@@ -95,6 +95,19 @@ export function quranExtras(env: Pick<Env, "ADMIN_IDS">, u: Pick<UserRow, "id" |
   return isAdmin(env, u.id) || u.quran_extras === 1;
 }
 
+/**
+ * The tafsir library in trial (Mi 2026-12-19: «открыть только мне пока»): classical Arabic tafsirs, hadiths to the
+ * ayah, the AI translation. Only the owner — OWNER_ID, the first /start, which cf-deploy.sh finds (without it, the
+ * admins); the secret TAFSIR_LIB=admins opens it to the admins, TAFSIR_LIB=all to everyone with the tafsir page.
+ */
+export function tafsirLib(env: Pick<Env, "ADMIN_IDS" | "OWNER_ID" | "TAFSIR_LIB">, u: Pick<UserRow, "id" | "quran_extras">): boolean {
+  const mode = (env.TAFSIR_LIB ?? "").trim().toLowerCase();
+  if (mode === "all") return quranExtras(env, u);
+  const owner = (env.OWNER_ID ?? "").trim();
+  if (mode === "admins" || !owner) return isAdmin(env, u.id);
+  return owner === String(u.id);
+}
+
 const UNLIMITED = 999;
 
 export function planActive(u: UserRow, now = Date.now()): boolean {
