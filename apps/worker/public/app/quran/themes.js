@@ -91,6 +91,7 @@ const fold = (s) => String(s || "").toLowerCase().replace(/ё/g, "е").replace(/
 export function searchThemes(themes, surahs, q) {
   const s = fold(q);
   if (!s) return themes;
+  if (surahJump(s)) return themes;
   const ref = s.match(/^(\d{1,3})(?::(\d{1,3}))?$/);
   if (ref) {
     const su = Number(ref[1]), a = ref[2] ? Number(ref[2]) : 0;
@@ -98,6 +99,19 @@ export function searchThemes(themes, surahs, q) {
   }
   const words = s.split(" ");
   return themes.filter((t) => { const hay = `${fold(t.name)} ${fold(surahs[t.surah - 1]?.name)}`; return words.every((w) => hay.includes(w)); });
+}
+
+/** Запрос — только номер суры («57»): список не фильтруется, а прокручивается к этой суре. */
+export const surahJump = (q) => { const m = String(q || "").trim().match(/^(\d{1,3})$/); const n = m ? Number(m[1]) : 0; return n >= 1 && n <= 114 ? n : 0; };
+
+/**
+ * Бегунок справа: доля высоты 0…1 → сура. Номер берётся по всей шкале 1–114 (палец знает, где «середина Корана»),
+ * а если такой суры в списке нет (поиск), берётся ближайшая следующая из списка, в конце — последняя.
+ */
+export function scrubSurah(frac, present) {
+  if (!present?.length) return 0;
+  const want = Math.round(1 + Math.max(0, Math.min(1, frac)) * 113);
+  return present.find((n) => n >= want) ?? present[present.length - 1];
 }
 
 const rangeText = (t, surahs) => `${surahs[t.surah - 1]?.name ?? t.surah} ${t.from}${t.to > t.from ? `–${t.to}` : ""}`;
@@ -136,7 +150,11 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
   const grab = el("div", "rc-grab");
   const head = el("div", "rc-head", "Аяты по темам");
   const scroll = el("div", "rc-scroll");
-  box.append(grab, head, scroll);
+  // Бегунок по сурам справа (как буквы в «Контактах» iPhone): тащишь — список едет к суре, над пальцем номер и имя.
+  const rail = el("div", "th-rail hidden");
+  rail.setAttribute("aria-hidden", "true");
+  const bubble = el("div", "th-bubble");
+  box.append(grab, head, scroll, rail, bubble);
   root.append(veil, box);
   document.body.append(root);
   document.body.classList.add("noscroll");
@@ -181,11 +199,13 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
     const sw = el("div", "rc-row or-input th-search");
     const inp = el("input");
     inp.type = "search";
-    inp.placeholder = "Тема, сура или 2:255";
+    inp.placeholder = "Тема, № суры или 2:255";
     inp.value = query;
     inp.enterKeyHint = "search";
     sw.append(inp);
     sg.append(sw);
+    // Поиск прилипает к верху: после перехода к суре по номеру поле остаётся на виду.
+    sg.classList.add("th-searchbar");
     // Какие разметки: обе рядом или одна (сегменты, как переключатель в iOS).
     const seg = el("div", "tx-seg th-seg");
     for (const [v, label] of [["all", "Все"], ["ruku", "Руку"], ["qul", "Подтемы"], ["zuhayli", "Зухайли"]]) {
@@ -197,10 +217,68 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
     scroll.append(seg);
     const list = el("div", "th-list");
     scroll.append(list);
-    inp.oninput = () => { query = inp.value; paintList(list); };
+    inp.oninput = () => { query = inp.value; paintList(list); const n = surahJump(query); if (n) goSurah(n, false); };
     paintList(list);
-    requestAnimationFrame(() => { scroll.scrollTop = listTop; });
+    requestAnimationFrame(() => { scroll.style.setProperty("--th-sh", `${sg.offsetHeight}px`); scroll.scrollTop = listTop; });
   }
+
+  // ---------- бегунок по сурам ----------
+  /** Заголовки сур в списке: номер → элемент. */
+  const heads = () => [...scroll.querySelectorAll(".th-sur")];
+  /** Прокрутить так, чтобы сура n встала наверх (под её закреплённый заголовок). */
+  function goSurah(n, smooth) {
+    const h = heads().find((x) => Number(x.dataset.surah) === n);
+    if (!h) return;
+    // Заголовок закреплён (sticky), поэтому меряем по его группе: она идёт сразу за ним и не прилипает.
+    const g = h.nextElementSibling || h;
+    const bar = scroll.querySelector(".th-searchbar")?.offsetHeight ?? 0;
+    const top = scroll.scrollTop + g.getBoundingClientRect().top - scroll.getBoundingClientRect().top - h.offsetHeight - bar;
+    scroll.scrollTo({ top: Math.max(0, top), behavior: smooth ? "smooth" : "auto" });
+  }
+  function paintRail() {
+    const present = heads().map((x) => Number(x.dataset.surah));
+    rail.classList.toggle("hidden", present.length < 8);
+    box.classList.toggle("th-railon", present.length >= 8);
+    rail.innerHTML = "";
+    // Метки 1, 10, 20 … 110, 114: сколько влезает, без подписи каждой из 114 сур.
+    for (const n of [1, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 114]) rail.append(el("span", "", String(n)));
+    rail.style.top = `${scroll.offsetTop + 8}px`;
+  }
+  let scrubbing = false, lastSurah = 0, hideT = 0;
+  function scrubAt(y) {
+    const r = rail.getBoundingClientRect();
+    const present = heads().map((x) => Number(x.dataset.surah));
+    const n = scrubSurah((y - r.top) / Math.max(1, r.height), present);
+    if (!n) return;
+    const by = Math.max(r.top, Math.min(r.bottom, y)) - box.getBoundingClientRect().top;
+    bubble.style.transform = `translateY(${Math.round(by)}px) translateY(-50%)`;
+    if (n === lastSurah) return;
+    lastSurah = n;
+    haptic();
+    bubble.innerHTML = "";
+    bubble.append(el("b", "", String(n)), el("span", "", surahs[n - 1]?.name ?? ""));
+    goSurah(n, false);
+  }
+  rail.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    scrubbing = true;
+    lastSurah = 0;
+    clearTimeout(hideT);
+    rail.setPointerCapture?.(e.pointerId);
+    rail.classList.add("on");
+    bubble.classList.add("on");
+    scrubAt(e.clientY);
+  });
+  rail.addEventListener("pointermove", (e) => { if (scrubbing) { e.stopPropagation(); scrubAt(e.clientY); } });
+  const endScrub = () => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    rail.classList.remove("on");
+    hideT = setTimeout(() => bubble.classList.remove("on"), 450);
+  };
+  rail.addEventListener("pointerup", endScrub);
+  rail.addEventListener("pointercancel", endScrub);
 
   function paintList(list) {
     list.innerHTML = "";
@@ -219,12 +297,20 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
         for (const t of withItems) themeRow(g, t, true);
       }
     }
-    if (!found.length) { list.append(el("p", "or-note", "Ничего не нашлось.")); return; }
+    if (!found.length) { list.append(el("p", "or-note", "Ничего не нашлось.")); paintRail(); return; }
     let cur = 0, g = null;
     for (const t of found) {
-      if (t.surah !== cur) { cur = t.surah; g = section(`${cur}. ${surahs[cur - 1]?.name ?? ""}`, list); }
+      if (t.surah !== cur) {
+        cur = t.surah;
+        // Заголовок суры прилипает к верху при прокрутке: всегда видно, в какой ты суре.
+        const h = el("div", "rc-sec th-sur", `${cur}. ${surahs[cur - 1]?.name ?? ""}`);
+        h.dataset.surah = String(cur);
+        g = el("div", "rc-grp");
+        list.append(h, g);
+      }
       themeRow(g, t);
     }
+    paintRail();
   }
 
   /** `full` — с названием суры (в разделах сверху, где темы не под своей сурой). */
@@ -241,6 +327,8 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
   // ---------- одна тема ----------
   function showTheme(t) {
     scroll.innerHTML = "";
+    rail.classList.add("hidden");
+    box.classList.remove("th-railon");
     scroll.scrollTop = 0;
     const nav = section("");
     row(nav, { text: "Все темы", icon: BACK, cls: "or-link th-back", onClick: showList });
@@ -305,6 +393,8 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
   // ---------- запись коллекции (админ) ----------
   function showItem(x, t) {
     scroll.innerHTML = "";
+    rail.classList.add("hidden");
+    box.classList.remove("th-railon");
     scroll.scrollTop = 0;
     const nav = section("");
     row(nav, { text: t.name, icon: BACK, cls: "or-link th-back", onClick: () => showTheme(t) });
