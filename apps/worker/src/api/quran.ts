@@ -954,6 +954,28 @@ quran.get("/look-bgs", async (c) => {
   return c.json({ bgs });
 });
 
+/**
+ * Единый экран (Mi 2026-12-18): в плашке «Фон» сразу видны кадры по теме выбранного вида (горы, море, облака…), без
+ * поиска. Подборка общая для всех: один поиск на вид и на форму кадра (вертикальный или горизонтальный), хранится в общей
+ * базе 12 часов, как фото видов (ссылка Pixabay живёт около суток); пустая — полчаса, чтобы не искать на каждом открытии.
+ */
+const LOOK_SHOTS_TTL = 12 * 3600_000;
+quran.get("/look-shots", async (c) => {
+  const card = [QURAN_STD_CARD, ...QURAN_PIN_LOOKS].find((l) => l.id === c.req.query("look"));
+  if (!card) return c.json({ error: "bad_look" }, 400);
+  const vertical = c.req.query("format") !== "16:9";
+  const key = `quran-cache/look-shots/${card.id}-${vertical ? "v" : "h"}.json`;
+  type Shot = Awaited<ReturnType<typeof stockMedia>>[number];
+  const hit = await c.env.BUCKET.get(key).then((o) => o?.json<{ at: number; shots: Shot[] }>()).catch(() => null);
+  if (hit && Array.isArray(hit.shots) && Date.now() - hit.at < (hit.shots.length ? LOOK_SHOTS_TTL : 30 * 60_000)) return c.json({ shots: hit.shots });
+  if (!c.env.PIXABAY_API_KEY && !c.env.PEXELS_API_KEY) return c.json({ shots: [] });
+  // Оба стока по очереди, как у «Свой запрос»; кадры с людьми и лицами отсеиваются всегда.
+  const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, visuals: { own: false, stock: true, themes: [], query: card.bg.q, noPeople: true, source: "both" } });
+  const shots = await stockMedia(c.env, spec, 24, vertical).catch(() => [] as Shot[]);
+  await c.env.BUCKET.put(key, JSON.stringify({ at: Date.now(), shots }), { httpMetadata: { contentType: "application/json" } });
+  return c.json({ shots });
+});
+
 /** Own photos and videos: the page sends each file straight to storage. The project is made at the first file. */
 quran.post("/media", async (c) => {
   const user = c.get("user");

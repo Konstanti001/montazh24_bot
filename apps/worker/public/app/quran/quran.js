@@ -4,7 +4,10 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261217hold";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { mountDrum } from "./drum.js";
+import { mountDrum } from "./drum.js?v=20261218one";
+import { initFrame } from "./frame.js?v=20261218one";
+import { mountScreen } from "./screen.js?v=20261218one";
+import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
@@ -76,7 +79,10 @@ function fmt(sec) { const s = Math.round(sec); return s >= 60 ? `${Math.floor(s 
 // ---------- ayah rows ----------
 const maxOf = (surah) => S.cfg.surahs[surah - 1]?.ayahs ?? 1;
 let drum = null;
-const renderRows = () => drum?.refresh();
+// Единый экран (Mi 2026-12-18): A — данные карточек (frame.js), screen — сам экран (screen.js); null на прежней странице.
+let A = null, screen = null, openEditorFn = null, logoShow = () => {}, themesAsked = false, framesT = 0, pgUnback = null, stdNew = false;
+/** Аяты поменяли снаружи (своя запись, темы): колёса, полоска времени и строка наверху экрана. */
+const renderRows = () => { drum?.refresh(); if (screen) { screen.refreshTL(true); screen.flags(); } };
 const count = () => S.rows.reduce((s, r) => s + (r.to - r.from + 1), 0);
 /** «Аль-Бакара 1» or «Аль-Бакара 1–5»: the first chosen fragment, put into the title until the user writes their own. */
 function autoTitle() {
@@ -212,7 +218,7 @@ function refreshLength() {
   lenTimer = setTimeout(() => {
     lenAsked = body;
     api("/quran/timeline", { method: "POST", body }).then((r) => {
-      if (r?.duration > 0) { S.real = { body, sec: Math.round(r.duration), rec: Number(r.recSec) || 0, tr: Number(r.trSec) || 0 }; if (timelineBody() === body) summary(); }
+      if (r?.duration > 0) { S.real = { body, sec: Math.round(r.duration), rec: Number(r.recSec) || 0, tr: Number(r.trSec) || 0, data: r }; if (timelineBody() === body) { summary(); screen?.refreshTL(false); } }
     }).catch(() => {}).finally(() => { if (lenAsked === body) lenAsked = ""; });
   }, 700);
 }
@@ -230,7 +236,7 @@ async function loadAyahs() {
     const req = { body, p: null };
     req.p = api("/quran/ayahs", { method: "POST", body }).then((r) => {
       // The choice may have changed while the text was on its way: then it is not this choice's text.
-      if (ayahsReq === req && ayahsBody() === body) { S.ayahs = r.ayahs; S.estSec = r.estSec; paintPins(); summary(); }
+      if (ayahsReq === req && ayahsBody() === body) { S.ayahs = r.ayahs; S.estSec = r.estSec; paintPins(); summary(); screen?.refreshTL(false); }
       return r.ayahs;
     }).finally(() => { if (ayahsReq === req) ayahsReq = null; });
     ayahsReq = req;
@@ -447,6 +453,7 @@ function paintListen(state = "idle") {
   b.classList.toggle("on", state !== "idle");
   b.setAttribute("aria-pressed", String(playing));
   b.setAttribute("aria-label", playing ? "Пауза" : state === "paused" ? "Продолжить" : "Послушать выбранные аяты");
+  screen?.listenState(playing);
 }
 function listenToggle() {
   const run = S.listening;
@@ -465,6 +472,7 @@ function listenList() {
 }
 function listen() {
   haptic();
+  screen?.pause();
   const reciter = $("reciter").value;
   const list = listenList();
   const together = joinTogether();
@@ -534,6 +542,7 @@ function paintIstiadha() {
   $("istiadhaRow").classList.toggle("off", off);
   $("istiadha").disabled = off;
   $("istiadhaRow").title = off ? ISTIADHA_NONE : "";
+  screen?.flags();
 }
 const ISTIADHA_NONE = "У этого чтеца нет записи аузу: ролик начнётся с аятов.";
 
@@ -932,7 +941,7 @@ function shortOfVideo() {
     if (!a && e.target !== box) return;
     box.remove();
     if (!a) return;
-    openStep($("pinSec"), true);
+    if (screen) openFrames(); else openStep($("pinSec"), true);
     const sw = $(a === "add" ? "myOn" : "fineOn");
     if (!sw.checked) { sw.checked = true; sw.dispatchEvent(new Event("change", { bubbles: true })); }
     setTimeout(() => (a === "add" ? sw : $("fit")).scrollIntoView({ block: "center", behavior: "smooth" }), 480);
@@ -1025,6 +1034,7 @@ function renderPicked() {
   $("pickedNote").textContent = `Выбрано кадров: ${S.picked.length}${vids ? ` · видео ${fmtDur(vids)}` : ""}`;
   probeDurations();
   autoHint();
+  framesSoon();
 }
 
 // «Мои фото»: kept in the profile, like «Моя музыка».
@@ -1048,6 +1058,7 @@ function renderPhotos() {
   $("photoNote").textContent = S.photos.length
     ? ""
     : "Пока пусто.";
+  framesSoon();
 }
 function ask(text) {
   return new Promise((resolve) => (tg?.showConfirm ? tg.showConfirm(text, resolve) : resolve(confirm(text))));
@@ -1142,6 +1153,7 @@ function renderStock() {
     ? "Кружок в углу берёт кадр в ролик, нажатие открывает его крупно. 💾 сохраняет в «Мои фото»."
     : "";
   $("moreStock").classList.toggle("hidden", !S.shots.length || S.shots.length >= 60);
+  framesSoon();
 }
 /** How long each frame stays when the change is automatic. */
 function autoHint() {
@@ -1214,7 +1226,8 @@ const PIN_BG = {
   warm: "linear-gradient(#f3c48a 0%,#e59a62 38%,#b8643f 60%,#5a2c22 100%)",
   bw: "linear-gradient(#9a9a9a 0%,#5c5c5c 55%,#1c1c1c 100%)",
 };
-const pinOf = (id) => (S.cfg.pins || []).find((p) => p.id === id);
+// «std» — карточка «Стандартный» единого экрана (Mi 2026-12-18): стандартный стиль Корана в раскладке готовых видов.
+const pinOf = (id) => (id === "std" ? S.cfg.std || null : (S.cfg.pins || []).find((p) => p.id === id));
 /**
  * The free photo of each look (Mi 2026-12-13: горы, море, цветы, Мекка, Медина, лес): the card shows it while nothing
  * is picked, and the reel takes its frames from the same theme. Comes once from the server's shared base.
@@ -1366,6 +1379,8 @@ const hasOwnLook = () => (S.cfg.looks || []).length > 0;
 // Шестерёнка на выбранной карточке (Mi 2026-12-14): только подсказка, нажатие работает по всей карточке.
 const GEAR = `<span class="pk-gear" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg></span>`;
 function paintPins() {
+  // Единый экран рисует карточки сам: прежняя лента скрыта вместе с разделом.
+  if (q1()) { screen?.repaint(); return; }
   const box = $("pins");
   if (!box || !S.cfg?.pins) return;
   const cur = S.pin || "";
@@ -1715,6 +1730,7 @@ function summary() {
   reelData(n, tfIn);
   autoHint();
   if (!S.building) stepSums(rec, tr);
+  screen?.sumPaint();
 }
 /**
  * «Данные ролика» над кнопкой (Mi 2026-12-15): сколько идёт чтение Корана, чтение перевода, тафсир, паузы и общая длина.
@@ -1879,9 +1895,11 @@ function buildClock(text) {
   box.classList.add("qtimer");
   box.querySelector(".qc-s").textContent = text;
   box.querySelector(".qc-t").textContent = fmtDur((Date.now() - S.buildT0) / 1000);
+  screen?.build(`${text || STATUS.rendering} · ${fmtDur((Date.now() - S.buildT0) / 1000)}`);
 }
 function stopClock(done) {
   clearInterval(S.clockTimer);
+  screen?.build("");
   const box = $("status");
   box.classList.remove("qtimer");
   const took = fmtDur((Date.now() - S.buildT0) / 1000);
@@ -1898,6 +1916,7 @@ function startBuild() {
   S.clockTimer = setInterval(() => buildClock(S.buildText), 1000);
   document.querySelector("main").classList.add("building");
   openStep(null, false);
+  if (screen) openPage("build", "Ролик");
   for (const st of steps()) { st.classList.remove("run", "fin"); fillRail(st, 0, 0); }
   showBuild("queued");
 }
@@ -1932,6 +1951,7 @@ function lookItems(looks) {
 }
 /** Back from the editor: the list of «Мои стили» may have changed; the look shown there is the one used. */
 function afterEditor() {
+  const was = screen ? curLook() : null;
   const looks = myStyles().map((m) => ({ id: m.id, name: m.name }));
   S.cfg.looks = looks;
   fillSelect("look", lookItems(looks), currentMyStyle() || "");
@@ -1940,6 +1960,17 @@ function afterEditor() {
   if (S.pin) { S.pin = ""; paintPins(); savePrefsSoon(); }
   syncLookRow();
   summary();
+  if (screen) {
+    // Карточка ленты, открытая в редакторе, стала своим стилем: её вид кадра и подписи остаются с ним (переносы подписей,
+    // сдвиг текста и шрифты на выбор — только у карточек ленты, свой стиль раскладывает редактор).
+    if (was && was !== "own") {
+      const { at, dy, arFont, trFont, ...rest } = S.pinFrames?.[was] || plain(A.P(was));
+      S.pinFrames = { ...S.pinFrames, own: rest };
+      keepChoice();
+    }
+    screen.sync("own");
+    mirror("own", plain(A.P("own")));
+  }
 }
 function fillLooks() {
   fillSelect("look", lookItems(S.cfg.looks || []), "std");
@@ -1981,6 +2012,7 @@ function applyPrefs(p, fromLink) {
   if (typeof p.tafsirText === "string" && p.tafsirFor) { $("tafsirEdit").value = p.tafsirText; S.tf.for = p.tafsirFor; }
   if (p.output) S.output = p.output;
   if (p.format) S.format = p.format;
+  S.stencil = p.stencil === true;
   // «Мои фото и видео» и «Кадры со стоков» только раскрывают загрузку и галерею над лентой видов (Mi 2026-12-13):
   // страница открывается с ними сложенными, чтобы карточки видов были сразу на виду. Ролик берёт стоки всегда.
   if (Array.isArray(p.themes)) S.themes = new Set(p.themes);
@@ -2031,7 +2063,7 @@ function collectPrefs() {
     transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value),
     bgLook: S.bgLook, ...bgLookParts(),
     subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked, topicOn: $("topicOn").checked,
-    pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf",
+    pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf", stencil: !!S.stencil,
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
   };
@@ -2053,6 +2085,8 @@ function savePrefs(leaving) {
 }
 
 async function go() {
+  // Сборка уже запускается: кнопку «Сделать» нажали второй раз.
+  if ($("go").disabled) return;
   if (count() > S.cfg.maxAyahs) return toast(`Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`);
   if (S.photos.some((m) => m.pct != null && m.pct < 1)) return toast("Дождитесь загрузки фото и видео.");
   if (shortOfVideo()) return;
@@ -2085,7 +2119,7 @@ async function go() {
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.pin ? `pin:${S.pin}` : S.fromStudio ? undefined : $("look").value || undefined,
       subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked, labelFmt: S.labelFmt || "name",
-        reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked, topic: topicOn() },
+        reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked, topic: topicOn(), ...cardFields() },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The project is now numbered and saved in «Мои проекты»; building again here adds a version to it.
@@ -2112,6 +2146,8 @@ function poll(jobId) {
         clearInterval(S.polling); $("go").disabled = false;
         endBuild(j.status === "done");
         if (j.status === "done" && j.downloadUrl) { S.doneJob = jobId; S.doneFile = j.file; S.doneBuild = j.buildSec; showResult(j.downloadUrl, S.output); }
+        // Готовый ролик (или ошибка) на странице «Ролик», даже если её закрыли во время сборки.
+        if (screen) openPage("build", "Ролик");
       }
     } catch {}
   };
@@ -2174,6 +2210,307 @@ function takeFresh(cfg, kept, fromLink) {
   applyFlags();
   if (!S.touched && !same(cfg.prefs, kept.prefs)) { showPrefs(cfg.prefs, fromLink); drum?.refresh(); syncOpts(); summary(); }
   else paintReciters();
+  if (screen) { normLook(); const id = curLook(); screen.sync(id); mirror(id, plain(A.P(id))); }
+}
+
+// ---------- единый экран «Reels Коран» (Mi 2026-12-18) ----------
+// Экран (screen.js, frame.js) показывает выбор страницы карточками видов, полоской времени и плашками. Страница остаётся
+// движком: её поля держат выбор для сохранения и для сборки ролика, как раньше. Прежний раздел с шагами не удалён, а
+// скрыт (Mi 2026-12-18: «можно не удалять, а пока скрыть»): его части открываются страницами поверх экрана
+// («Кадры и фото», «Перевод голосом», «Ролик»), тафсир, редактор стиля и служебное меню — как раньше.
+function q1() { return document.body.classList.contains("q1"); }
+function plain(x) { return JSON.parse(JSON.stringify(x)); }
+/** Выбор поменяли на экране (клики прежнего раздела запоминаются и так): запомнить на сервере. */
+function keepChoice() { S.touched = true; savePrefsSoon(); }
+/** Карточка ленты, которая соответствует выбору страницы: «std», готовый вид или «own» («Мой стиль»). */
+function curLook() { return S.pin && pinOf(S.pin) ? S.pin : "own"; }
+function cardOf(id) { return id === "own" ? null : pinOf(id); }
+/** «Стандартный» раньше выбирался строкой «Стиль текста» при карточке «Свой стиль»: на едином экране у него своя карточка. */
+/** Карточка «Стандартный» после такой замены начинает со своих настроек: поля страницы были от «Своего стиля». */
+function normLook() { if (q1() && !S.pin && !S.fromStudio && lookVal() === "std" && S.cfg.std) { S.pin = "std"; stdNew = true; } }
+
+/**
+ * Настройки карточки, сохранённые раньше (вид кадра, подписи, затемнение, место текста, шрифты, переносы подписей).
+ * У выбранной карточки, сохранённой до единого экрана, вид кадра и подписи жили в полях страницы: они и становятся её
+ * настройками, чтобы ролик выглядел как вчера.
+ */
+function savedFrame(id) {
+  const f = S.pinFrames?.[id] || null;
+  if (id !== curLook() || (f && f.num !== undefined) || (id === "std" && stdNew)) return f;
+  const page = { bgLook: S.bgLook, gradeAmt: Number($("gradeAmt").value) || 0, vignette: Number($("vignette").value) || 0, grain: $("grain").checked, motion: $("motion").value || "auto", transition: $("transition").value || "fade" };
+  const text = { num: $("numOn").checked, numMark: numMarkOf(S.numMark), ...(id === "own" ? {} : { label: $("labelOn").checked, reciter: !!S.reciterOn, dim: S.dim || 0, topic: topicOn() }) };
+  return { ...page, ...(f || {}), ...text };
+}
+/** Экран поменял настройки карточки: страница запоминает их за карточкой, а у выбранной ставит в поля для ролика. */
+function saveFrame(id, f) {
+  S.pinFrames = { ...S.pinFrames, [id]: f };
+  if (id === curLook()) mirror(id, f);
+  keepChoice(); summary();
+}
+/** Настройки выбранной карточки — в поля страницы, из которых собирается ролик (без событий: экран уже всё нарисовал). */
+function mirror(id, f) {
+  setFrame(f);
+  $("numOn").checked = !!f.num;
+  $("labelOn").checked = !!f.label;
+  S.labelFmt = cardOf(id)?.page?.label || "name";
+  S.reciterOn = !!f.reciter;
+  S.dim = f.dim || 0;
+  S.numMark = numMarkOf(f.numMark);
+  showNumMark(false);
+  if (S.cfg.ayahThemes && $("topicOn").checked !== !!f.topic) { $("topicOn").checked = !!f.topic; S.topicByPin = false; paintTopics(); }
+}
+/** Карточка выбрана на экране (лента встала): она становится видом ролика вместе со своими настройками. */
+function applyLook(id, f, user) {
+  if (user) {
+    if (id === "own") {
+      S.pin = ""; syncLookRow();
+      // «Мой стиль» — стиль из редактора, а не «Стандартный» (у того теперь своя карточка).
+      if (lookVal() === "std") setIf("look", "");
+    } else { S.pin = id; S.fromStudio = false; syncLookRow(); }
+  }
+  if (f) mirror(id, f);
+  if (user) keepChoice();
+  summary();
+}
+/** «Последний вариант» или стиль из «Мои стили» в меню «⋯»: карточка «Мой стиль» с этим стилем. */
+function pickOwnStyle(id) {
+  S.pin = ""; S.fromStudio = false; syncLookRow();
+  setIf("look", id);
+  keepChoice(); summary();
+  screen.sync("own");
+  mirror("own", plain(A.P("own")));
+}
+function ownStyles() {
+  const own = curLook() === "own", v = lookVal();
+  return [{ id: "", title: "Последний вариант", sub: "как в редакторе стиля" }, ...(S.cfg.looks || []).map((l) => ({ id: l.id, title: l.name, sub: "мой стиль" }))]
+    .map((x) => ({ ...x, on: own && v === x.id }));
+}
+/** «Сбросить настройки»: вид, текст и фон стандартные; аяты, чтец и логотип (он общий для всех роликов) остаются. */
+function resetOne() {
+  if (S.listening) stopReciter();
+  S.pinFrames = {};
+  $("subsOn").checked = true; $("trOn").checked = true;
+  $("titleOn").checked = false; $("titleText").value = ""; S.titleAuto = "";
+  $("show").value = "ayah"; showSplit(false);
+  $("hlOn").checked = true; $("learnOn").checked = false;
+  if (S.cfg.ayahThemes) { $("topicOn").checked = false; S.topicByPin = false; paintTopics(); }
+  S.picked = []; S.shots = []; $("query").value = ""; S.stencil = false;
+  pickFormat("9:16"); setOutput("reel");
+  $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === "reel"));
+  S.fromStudio = false;
+  pickPin("std", true);
+  renderFrames(); syncOpts(); refreshAyahs(false);
+  keepChoice();
+  screen.sync("std");
+  mirror("std", plain(A.P("std")));
+}
+/** Логотип с экрана: включить или выключить для всех роликов, как в «Настройки → Логотип». Не загружен — открыть настройку. */
+async function setLogoOn(v) {
+  const info = S.logo;
+  if (!info?.has) { if (v) openLogo(); return; }
+  S.logo = { ...info, enabled: !!v }; screen?.repaint(); screen?.flags();
+  try { logoShow(await api("/logo", { method: "PUT", body: JSON.stringify(logoBody({ ...info, enabled: !!v })) })); }
+  catch (e) { logoShow(info); toast(e.message); }
+}
+function openLogo() { openLogoSettings({ api, toast, onChange: (x) => logoShow(x) }).catch((e) => toast(e.message)); }
+/** Кадры со стоков по своему запросу из плашки «Фон»: только запрос, без тем страницы; пустой запрос — снова кадры вида. */
+async function plateStock(q, more) {
+  if (q != null) { $("query").value = q; S.shots = []; S.dropped.clear(); renderStock(); keepChoice(); }
+  const query = $("query").value.trim();
+  if (!query) return;
+  if (!more) showBusy("Ищу кадры…");
+  try {
+    const r = await api("/quran/stock", { method: "POST", body: JSON.stringify({
+      themes: [], query, noPeople: true, source: $("stockSource").value, format: S.format,
+      count: more ? Math.min(60, S.shots.length + S.dropped.size + 24) : 24,
+    }) });
+    const fresh = (r.shots || []).filter((x) => !S.dropped.has(x.url));
+    S.shots = more ? [...S.shots, ...fresh.filter((x) => !S.shots.some((y) => y.url === x.url))] : fresh;
+    renderStock();
+    if (!S.shots.length) screen?.toast("Ничего не нашлось. Попробуйте другой запрос, лучше по-английски");
+  } catch (e) { toast(e.message); } finally { if (!more) hideBusy(); }
+}
+/** Выбранные кадры, «Мои фото» или выдача стоков поменялись: экран перерисует фон и плашку (не чаще раза в 60 мс). */
+function framesSoon() { if (!screen || framesT) return; framesT = setTimeout(() => { framesT = 0; screen?.frames(); }, 60); }
+
+/**
+ * Аузу на полоске времени: сервер считает ролик без неё (её длину знает только файл), поэтому длину файла узнаёт
+ * страница, один раз на чтеца. Пока она неизвестна, полоска начинается с аятов, потом встаёт как в ролике.
+ */
+const istUrls = new Map(), istSecs = new Map();
+function istiadhaLead() {
+  if (!istiadhaOn()) return null;
+  const reciter = $("reciter").value;
+  if (!istUrls.has(reciter)) {
+    istUrls.set(reciter, null);
+    istiadhaUrl(reciter).then((u) => { if (u) { istUrls.set(reciter, u); istLen(u); } });
+    return null;
+  }
+  const url = istUrls.get(reciter), sec = url ? istSecs.get(url) : 0;
+  if (url && sec === undefined) istLen(url);
+  return url && sec > 0 ? { sec, url } : null;
+}
+function istLen(url) {
+  if (istSecs.has(url)) return;
+  istSecs.set(url, undefined);
+  const a = new Audio();
+  a.preload = "metadata";
+  a.onloadedmetadata = () => { istSecs.set(url, Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0); a.removeAttribute("src"); a.load(); screen?.refreshTL(false); };
+  a.onerror = () => { istSecs.set(url, 0); };
+  a.src = url;
+}
+
+/** Страницы прежнего раздела поверх экрана. Блоки стоят на своих местах в разметке, страницей их делает стиль (screen.css). */
+const PAGE_BOX = { frames: () => $("pinSec"), voice: () => document.querySelector('#acc > .step[data-step="ayahs"]'), build: () => document.querySelector("main.qmain > .qfoot") };
+function openPage(name, title) {
+  const cur = document.body.dataset.pg;
+  if (cur === name) return;
+  if (cur) closePage();
+  screen?.pause();
+  const box = PAGE_BOX[name]();
+  // Шаг прежнего раздела раскрыт, иначе его содержимое сложено.
+  if (name !== "build") box.classList.add("open");
+  document.body.dataset.pg = name;
+  $("pgTitle").textContent = title;
+  box.scrollTop = 0;
+  pgUnback = pushBack(closePage);
+}
+function closePage() {
+  const name = document.body.dataset.pg;
+  if (!name) return;
+  delete document.body.dataset.pg;
+  if (name !== "build") PAGE_BOX[name]().classList.remove("open");
+  if (name === "voice" && S.trPlay) stopTrListen();
+  pgUnback?.(); pgUnback = null;
+  summary();
+  if (screen) { screen.flags(); if (name === "voice") screen.refreshTL(false); }
+}
+function openFrames() {
+  openPage("frames", "Кадры и фото");
+  // Свои фото и стоки здесь раскрыты сразу: ради них страницу и открыли.
+  for (const id of ["myOn", ...(S.cfg.stock ? ["stock"] : [])]) {
+    const x = $(id);
+    if (!x.checked) { x.checked = true; x.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
+}
+/** «Инструменты админа» из меню «⋯»: прежнее служебное меню. Открывается после клика, иначе тот же клик его и закроет. */
+function openAdmin() {
+  setTimeout(() => {
+    const m = $("adminSec");
+    m.classList.remove("hidden");
+    const back = pushBack(() => m.classList.add("hidden"));
+    const watch = new MutationObserver(() => { if (m.classList.contains("hidden")) { watch.disconnect(); back(); } });
+    watch.observe(m, { attributes: true, attributeFilter: ["class"] });
+  }, 0);
+}
+/** В ролик: куда перенесены подписи, сдвиг текста и шрифты на выбор у карточки ленты («Мой стиль» раскладывает редактор). */
+function cardFields() {
+  const id = curLook();
+  if (id === "own" || !A) return {};
+  const f = S.pinFrames?.[id] || plain(A.P(id));
+  return { at: f.at, dy: f.dy || 0, arFont: f.arFont || undefined, trFont: f.trFont || undefined };
+}
+
+/** Что экран берёт у страницы и что ей поручает (описание полей: frame.js и screen.js). */
+const H = {
+  cfg: () => S.cfg,
+  rows: () => S.rows,
+  ayahs: () => S.ayahs,
+  timeline() { try { return S.real?.data && S.real.body === timelineBody() ? S.real.data : null; } catch { return null; } },
+  themeList() {
+    if (S.cfg?.ayahThemes && !S.themeList && !themesAsked) {
+      themesAsked = true;
+      loadThemes(api).then((d) => { S.themeList = d.themes; screen?.repaint(); }).catch(() => { themesAsked = false; });
+    }
+    return S.themeList || null;
+  },
+  topicsOn: () => Boolean(S.cfg?.ayahThemes),
+  picked: () => S.picked,
+  lookBg: (id) => lookBg(id),
+  logo: () => S.logo || null,
+  setLogoOn: (v) => { setLogoOn(v); },
+  format: () => (S.output === "mp3" ? "mp3" : S.format),
+  setFormat(f) {
+    if (f === "mp3") setOutput("mp3");
+    else { pickFormat(f); if (S.output !== "reel") setOutput("reel"); }
+    $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.output));
+    keepChoice(); summary();
+  },
+  stencil: () => !!S.stencil,
+  setStencil(v) { S.stencil = !!v; keepChoice(); },
+  setTitle(v) {
+    const t = String(v || "").trim();
+    // Пустой заголовок — название суры и аятов, как предлагает страница; своё остаётся своим.
+    if (t) { $("titleText").value = t; S.titleAuto = ""; } else { S.titleAuto = autoTitle(); $("titleText").value = S.titleAuto; }
+    keepChoice(); summary();
+  },
+  autoTitle: () => autoTitle(),
+  ownCard: () => hasOwnLook() || !!S.fromStudio || curLook() === "own",
+  ownName: () => ownLookName(),
+  savedFrame,
+  saveFrame,
+  istiadha: () => istiadhaLead(),
+  istiadhaHas: () => S.istiadhaHas,
+  istiadhaWhy: () => ISTIADHA_NONE,
+  hlCan: () => hlAvailable(),
+  fetchPic: (u) => fetch(`/api/quran/pic?u=${encodeURIComponent(u)}`, { headers: { "X-Telegram-Init-Data": initData } }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("pic")))),
+  repaint: () => screen?.repaint(),
+  repaintBg: () => screen?.repaintBg(),
+  openTafsir: () => openTafsir(),
+  openVoice: () => openPage("voice", "Перевод голосом"),
+  openEditor: () => openEditorFn?.(),
+  openFrames: () => openFrames(),
+  openLogo: () => openLogo(),
+  openAdmin: () => openAdmin(),
+  openBuild: () => openPage("build", "Ролик"),
+  openReciters: () => $("reciterField").click(),
+  openThemes: () => $("themesBtn").click(),
+  listenToggle: () => listenToggle(),
+  stopListen() { if (S.listening) stopReciter(); if (S.trPlay) stopTrListen(); if (S.tf.play) stopListen(); },
+  pickLook: (id, f) => applyLook(id, f, true),
+  rowsChanged() { changed(); keepChoice(); },
+  go: () => go(),
+  reset: () => resetOne(),
+  useStyle: (id) => pickOwnStyle(id),
+  styles: () => ownStyles(),
+  projectLabel: () => (S.projectNo ? `Проект ${S.projectNo}` : ""),
+  query: () => $("query").value.trim(),
+  shots: () => S.shots,
+  findStock: (q, more) => plateStock(q, more),
+  lookShots: (id) => api(`/quran/look-shots?look=${encodeURIComponent(id)}&format=${encodeURIComponent(S.format)}`).then((r) => r.shots || []),
+  stockSearch: (q, count) => api("/quran/stock", { method: "POST", body: JSON.stringify({ themes: [], query: q, noPeople: true, source: $("stockSource").value, format: S.format, count }) }).then((r) => r.shots || []),
+  photos: () => S.photos,
+  photoItem: (m) => photoItem(m),
+  pickedAt: (item) => pickedAt(keyOf(item)),
+  togglePick(item) { togglePick(item); keepChoice(); },
+  addPhotos: () => $("photoFiles").click(),
+  tailSec: () => (tfOn() ? tfSec() + 1 : 0),
+  reelData() { summary(); return $("summary").innerHTML; },
+  voiceLabel: () => (readEff() === "ar" ? "выкл" : `${TR_VOICES[S.trVoice] || ""} · ${readEff() === "tr" ? "вместо чтеца" : TR_WHEN[S.trWhen]}`),
+  tafsirLabel: () => (tfOn() ? $("tafsirName").textContent || "вкл" : "выкл"),
+  logoLabel: () => logoSummary(S.logo).split(":")[0],
+};
+/** Единый экран на месте прежнего раздела. Не собрался (старый браузер, ошибка) — открывается прежняя страница с шагами. */
+function mountOne() {
+  if (!q1()) return mountOldDrum();
+  try {
+    A = initFrame(H);
+    A.S.look = curLook();
+    screen = mountScreen(A, H);
+    drum = screen.drum;
+    $("pgBack").onclick = () => closePage();
+    mirror(A.S.look, plain(A.P(A.S.look)));
+    summary();
+  } catch (err) {
+    console.error(err);
+    screen = null; A = null;
+    document.documentElement.classList.remove("q1"); document.body.classList.remove("q1");
+    paintPins();
+    mountOldDrum();
+  }
+}
+function mountOldDrum() {
+  drum = mountDrum({ field: $("ayahField"), surahs: S.cfg.surahs, rows: () => S.rows, maxAyahs: S.cfg.maxAyahs, onChange: () => { changed(); savePrefsSoon(); } });
 }
 
 async function init() {
@@ -2182,11 +2519,15 @@ async function init() {
   const pid = q.get("project");
   const fresh = api(`/quran/config${pid ? `?project=${encodeURIComponent(pid)}` : ""}`);
   // The draft opens at once from the copy kept on this phone; a project from «Мои проекты» waits for its own data.
-  const kept = pid ? null : recall(KEPT);
+  const kept0 = pid ? null : recall(KEPT);
+  // Копия прошлой версии страницы (без карточки «Стандартный») единому экрану не годится: ждём ответ сервера.
+  const kept = kept0?.std ? kept0 : null;
   S.keep = !pid;
   try {
     S.cfg = kept || await fresh;
   } catch (e) {
+    // Единый экран без данных не нарисовать: ошибка видна на прежней странице.
+    document.documentElement.classList.remove("q1"); document.body.classList.remove("q1");
     document.querySelector("main").innerHTML = "";
     document.querySelector("main").append(el("p", null, e.message), Object.assign(el("a", "back", "← На главную"), { href: "/app/", onclick: (e) => { e.preventDefault(); goHome(); } }));
     return;
@@ -2213,7 +2554,7 @@ async function init() {
   applyFlags();
   showPrefs(S.cfg.prefs, s >= 1 && s <= 114);
 
-  drum = mountDrum({ field: $("ayahField"), surahs: S.cfg.surahs, rows: () => S.rows, maxAyahs: S.cfg.maxAyahs, onChange: () => { changed(); savePrefsSoon(); } });
+  normLook();
   if (kept) fresh.then((c) => takeFresh(c, kept, s >= 1 && s <= 114)).catch((e) => toast(e.message));
   $("basmala").onchange = changed;
   $("translation").onchange = () => { refreshAyahs(true); summary(); };
@@ -2231,9 +2572,10 @@ async function init() {
   loadNarrator().catch(() => {});
   loadLookBgs();
   // Нет своего сохранённого стиля, а карточка вида не выбрана: выбрана первая готовая (карточки «Свой стиль» нет).
-  if (!S.pin && !hasOwnLook() && S.cfg.pins?.length) pickPin(S.cfg.pins[0].id, true);
+  // На едином экране — карточка «Стандартный», первая в ленте (Mi 2026-12-18).
+  if (!S.pin && !hasOwnLook() && S.cfg.pins?.length) pickPin(q1() && S.cfg.std ? "std" : S.cfg.pins[0].id, true);
   $("reciter").onchange = () => {
-    stopReciter(); checkIstiadha(); hlRow(); paintReciters(); paintPins(); summary();
+    stopReciter(); checkIstiadha(); hlRow(); paintReciters(); paintPins(); summary(); screen?.refreshTL(false); screen?.flags();
     // An own reciter marks the ayahs he read together: the text is asked again (from the shared base, at once).
     if (String($("reciter").value).startsWith("own.") || S.ayahs?.some((a) => a.joined)) refreshAyahs(true);
   };
@@ -2392,6 +2734,8 @@ async function init() {
     });
   };
   $("subLink").onclick = openEditor;
+  openEditorFn = openEditor;
+  mountOne();
   $("look").onchange = () => { S.fromStudio = false; };
   try {
     await initSubStyle(api);
@@ -2402,7 +2746,8 @@ init();
 
 // The logo is set once in «Настройки → Логотип» (logosettings.js); here only its state and a way there.
 function initLogo() {
-  const show = (info) => { $("logoName").textContent = logoSummary(info).split(":")[0]; };
+  const show = (info) => { S.logo = info; $("logoName").textContent = logoSummary(info).split(":")[0]; screen?.repaint(); screen?.flags(); };
+  logoShow = show;
   $("logoLink").onclick = () => openLogoSettings({ api, toast, onChange: show }).catch((e) => toast(e.message));
   api("/logo").then(show).catch(() => { $("logoName").textContent = "Настраивается в «Настройки → Логотип»"; });
 }

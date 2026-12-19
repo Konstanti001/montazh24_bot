@@ -18,6 +18,8 @@
 /* Экран стоит на месте: страница под ним не прокручивается и не тянется. */
 html.q1, body.q1 { height: 100%; overflow: hidden; overscroll-behavior: none; }
 body.q1 { padding: 0; background: #08080A; }
+/* Прежняя страница вместо экрана (экран не собрался или не пришли данные): экрана и шапки его страниц нет. */
+body:not(.q1) #app, body:not(.q1) .q1-top { display: none; }
 
 /* Прежний раздел с шагами (Mi 2026-12-18: «не удалять, а пока скрыть, какие-то элементы ещё пригодятся»: «Текст аятов»
    целиком, рамки тем). Он остаётся в разметке и в коде как был и держит выбор для ролика; на виду его нет. Его куски
@@ -33,6 +35,8 @@ body.q1[data-pg="frames"] #pinSec, body.q1[data-pg="voice"] .acc > .step[data-st
 body.q1 main.qmain > .qfoot { padding-left: 16px; padding-right: 16px; }
 body.q1 .acc > .step > .rail, body.q1 .acc > .step > .acc-h { display: none; }
 body.q1 .acc .step.open .acc-b { background: none; box-shadow: none; }
+/* Страница открывается уже раскрытой: без анимации складки шага. */
+body.q1[data-pg] .acc > .step .acc-b, body.q1[data-pg] .acc > .step .acc-in { transition: none; }
 /* На странице «Кадры и фото» ленты видов нет: виды листаются на самом экране. */
 body.q1 #pinSec #pins { display: none; }
 /* «Перевод голосом»: из шага «Аяты и чтец» виден только блок перевода; тафсир открывается своей строкой. */
