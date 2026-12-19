@@ -682,15 +682,33 @@ quran.post("/timeline", async (c) => {
     subs: ch.translation !== "none" && b.subtitles?.trOn !== false, trText: b.subtitles?.trText !== false, num: b.subtitles?.num === true,
     trSec: narrate, wordTimes, hl, learn, gap: ayahGapFor(reciter, read),
   });
-  // The reciter's voice for the editor's play button: each ayah's file and where it starts on the timeline
-  // (after each sentence the reading is cut into pieces: no voice there yet).
-  const when = read === "both" && b.trWhen === "part" ? "part" : "other";
-  const audio = read === "tr" || when === "part" ? [] : (await Promise.all(ayahs.slice(0, TIMELINE_MEASURED).map(async (a, i) => {
-    const at = t.spans[i]?.start;
-    if (at === undefined) return null;
-    if (qfFrom[i] !== undefined && qf[i]) return { url: qf[i]!.audio, at, from: qfFrom[i]! };
-    const key = await recitationKey(c.env, reciter, a.n).catch(() => null);
-    return key ? { url: await presign(c.env, key, "GET", 3600), at, from: 0 } : null;
+  // The voices for the play button under the timeline (Mi 2026-12-12 the reciter, 2026-12-19 the translation too): each
+  // piece's file, where it starts on the timeline (`at`) and how long the timeline gives it (`dur`), so the page lays
+  // them edge to edge as the reel does. `trim`: the page cuts the quiet edges as the render does (not «Своя запись»
+  // read alone and not a Quran.Foundation file with word times: they play whole). `joined`: the reciter read on into
+  // the next ayah without a stop (an own reciter; the reel plays them with no pause). The narrator's voice («Диктор»)
+  // comes as `tts`: the page voices it only when ▶ is pressed (/quran/translation/voice, kept in the shared base).
+  const natural = read === "ar" && ayahGapFor(reciter, read) === 0;
+  const joins = read === "ar" && isOwnReciter(reciter) && !natural
+    ? await ownAyahJoins(c.env, reciter, ayahs.slice(0, TIMELINE_MEASURED).map((a) => a.key)).catch(() => undefined) : undefined;
+  const arUrl = new Map<number, Promise<string | null>>();
+  const arFile = (i: number) => {
+    if (!arUrl.has(i)) arUrl.set(i, qfFrom[i] !== undefined && qf[i] ? Promise.resolve(qf[i]!.audio)
+      : recitationKey(c.env, reciter, ayahs[i]!.n).then((k) => (k ? presign(c.env, k, "GET", 3600) : null)).catch(() => null));
+    return arUrl.get(i)!;
+  };
+  const audio = (await Promise.all(t.voice.filter((v) => v.i < TIMELINE_MEASURED).map(async (v) => {
+    const a = ayahs[v.i]!;
+    const base = { kind: v.kind, key: a.key, at: v.at, dur: v.dur, from: 0, ...(v.cut ? { cut: v.cut } : {}) };
+    if (v.kind === "tr") {
+      if (!a.tr.trim()) return null;
+      if (recorded) return a.n > 0 ? { ...base, url: kulievAudioUrl(a.n, recorded), trim: true } : null;
+      return v.cut ? null : { ...base, tts: true };
+    }
+    const url = await arFile(v.i);
+    if (!url) return null;
+    const whole = natural || qfFrom[v.i] !== undefined;
+    return { ...base, url, trim: !whole, ...(joins?.[v.i] && v.i < ayahs.length - 1 ? { joined: true } : {}) };
   }))).filter(Boolean);
   // The reel's data block under the steps (Mi 2026-12-15): how long the reciter reads and how long the translation is read.
   const recSec = read === "tr" ? 0 : round1(recDurs.reduce((x, y) => x + y, 0));

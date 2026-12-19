@@ -5,6 +5,7 @@
 import { stackZones } from "./zones.js?v=20261219tq";
 import { mountDrum } from "./drum.js?v=20261219tq";
 import { pushBack } from "../backstack.js";
+import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261219tq";
 
 export function mountScreen(A, H) {
   const { D, S, P, I, RATIO, BG_LOOKS, FMT, $, mk, esc, clamp, calm, plural, mmss, svg } = A;
@@ -311,45 +312,14 @@ export function mountScreen(A, H) {
     knob();
   }
 
-  // ---------- звук чтеца под полоской времени ----------
-  // Один <audio> идёт за полоской, как голос на шкале редактора стиля (voiceAt в fontstudio.js): сервер отдаёт куски
-  // {url, at, from} — файл аята, момент ролика, где он начинается, и место в файле. Пока кусок звучит, время ведёт он
-  // (текст и подсветка слова идут в такт голосу); в паузах между кусками и без звука время ведут часы.
-  const voice = { el: null, seg: -1, live: false, since: 0 };
-  function voiceEl() {
-    if (!voice.el) {
-      const a = voice.el = new Audio(); a.preload = "auto";
-      a.addEventListener("playing", () => { voice.live = true; });
-      for (const ev of ["waiting", "stalled", "pause", "ended", "error", "emptied"]) a.addEventListener(ev, () => { voice.live = false; });
-    }
-    return voice.el;
-  }
-  /** Номер куска звука, который идёт в момент t; −1 — звука ещё нет. */
-  function voiceSeg(t) {
-    const list = A.tl().audio; let k = -1;
-    for (let j = 0; j < list.length; j++) if (list[j].at <= t + 0.02) k = j;
-    return k;
-  }
-  /** Поставить звук на момент t. `jump` — полоску передвинули: тот же кусок тоже встаёт на новое место. */
-  function voiceAt(t, jump) {
-    const list = A.tl().audio;
-    if (!list.length) return;
-    const k = voiceSeg(t), a = voiceEl();
-    if (k < 0) { if (!a.paused) a.pause(); voice.seg = -1; return; }
-    const sg = list[k], pos = () => Math.max(0, (sg.from || 0) + (S.t - sg.at));
-    const put = () => { try { a.currentTime = pos(); } catch (_) { /* файл ещё не открыт: место встанет после загрузки */ } };
-    if (voice.seg !== k) {
-      voice.seg = k; voice.live = false; voice.since = performance.now();
-      a.src = sg.url; put();
-      // iPhone забывает место, заданное до загрузки файла: ставим его ещё раз, когда файл открылся.
-      a.addEventListener("loadedmetadata", () => { if (voice.seg === k && S.playing && Math.abs(a.currentTime - pos()) > 0.3) put(); }, { once: true });
-      a.play().catch(() => {});
-    } else if (jump || (a.paused && !a.ended)) {
-      voice.live = false; voice.since = performance.now();
-      put(); a.play().catch(() => {});
-    }
-  }
-  function voiceStop() { if (voice.el && !voice.el.paused) voice.el.pause(); voice.seg = -1; voice.live = false; }
+  // ---------- голос под полоской времени ----------
+  // Чтец и озвучка перевода звучат так, как в ролике (tlvoice.js, Mi 2026-12-19): куски сервера {url, at, dur} встают
+  // встык через Web Audio, без микропауз между файлами. Пока голос звучит, время ведёт он (текст и подсветка слова идут
+  // в такт); кусок ещё грузится — полоска ждёт его; звука нет — время ведут часы.
+  const tv = timelineVoice({ list: () => A.tl().audio, narration: () => H.trNarration(), el: new Audio() });
+  const voice = { on: false, list: null };
+  function voiceStart(soft) { voice.list = A.tl().audio; voice.on = tv.play(S.t, { soft }); }
+  function voiceStop() { tv.stop(true); voice.on = false; }
   const shotDur = (i) => { const it = A.tl().items; return (i < it.length - 1 ? it[i + 1].t0 : A.tl().total) - it[i].t0; };
   let raf = 0, lastT = 0;
   function play() {
@@ -360,26 +330,20 @@ export function mountScreen(A, H) {
     cr.querySelector(".cr-play").setAttribute("aria-label", "Пауза");
     moveShot(curPin(), A.cur().i, (shotDur(A.cur().i) - (S.t - A.tl().items[A.cur().i].t0)) * 1000);
     hlWord();
-    voice.seg = -1; voiceAt(S.t, true);
+    voiceStart(true);
     raf = requestAnimationFrame(tick);
   }
   function tick(now) {
     if (!S.playing) return;
     const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
     let t = S.t + dt;
-    const list = A.tl().audio, a = voice.el, k = list.length ? voiceSeg(S.t) : -1;
-    if (a && k >= 0 && voice.seg === k) {
-      const sg = list[k];
-      if (voice.live && !a.paused) {
-        // Голос ведёт время. Если он разошёлся с полоской больше чем на полторы секунды, файл не тот, что в расчёте: идём по часам.
-        const vt = sg.at + a.currentTime - (sg.from || 0);
-        if (Math.abs(vt - S.t) < 1.5) t = Math.max(S.t, vt);
-      } else if (!a.ended && !a.error && now - voice.since < 1500) t = S.t; // кусок ещё грузится: полоска ждёт его, но недолго
-    }
+    // Полоску пересчитали (пришли настоящие длины, сменили чтеца или перевод): голос встаёт заново с того же места.
+    if (!sameVoices(voice.list, A.tl().audio)) voiceStart(false);
+    const vt = voice.on ? tv.time() : null;
+    if (vt !== null) t = Math.max(S.t, vt);
     S.t = t;
     if (S.t >= A.limit()) { S.t = A.limit(); renderAt(); pause(); return; }
     renderAt();
-    voiceAt(S.t, false);
     raf = requestAnimationFrame(tick);
   }
   function pause() {
@@ -396,7 +360,7 @@ export function mountScreen(A, H) {
       f.classList.remove("go"); void f.offsetWidth; f.classList.add("go");
     }
   }
-  function seek(t) { S.t = clamp(t, 0, A.limit()); stopMove(curPin()); renderAt(); if (S.playing) voiceAt(S.t, true); }
+  function seek(t) { S.t = clamp(t, 0, A.limit()); stopMove(curPin()); renderAt(); if (S.playing) voiceStart(false); }
   // Свернули Telegram или ушли со страницы: ролик на телефоне встаёт на паузу, звук не продолжает играть.
   document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
   (function scrub() {
