@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  estimateSeconds, isQuoteBook, NotebookSchema, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
+  estimateSeconds, isQuoteBook, NotebookSchema, dalilSources, newDalilId, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
@@ -9,6 +9,7 @@ import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, quranExtras, tafsirLib, type UserRow } from "../lib/db.ts";
 import { MAX_TRANSLATE_CHARS, TranslateError, translateParts, translateTafsir } from "../lib/tafsir-translate.ts";
 import { findQuotes, quotesAllowed } from "../lib/tafsir-quotes.ts";
+import { saveDalil } from "../lib/dalil.ts";
 import { logEvent } from "../lib/events.ts";
 import {
   ayahSeconds, countAyahs, mp3Seconds, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, istiadhaKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
@@ -1223,7 +1224,7 @@ quran.post("/render", async (c) => {
       /** Единый экран: переносы подписей (зоны), сдвиг блока текста и шрифты на выбор у вида из ленты. */
       at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown };
     read?: unknown; trWhen?: unknown; trVoice?: unknown; narrator?: unknown;
-    tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown };
+    tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown; sources?: unknown; passport?: unknown };
   }>().catch(() => ({} as never));
   const ch = readChoice(body);
   const user0 = c.get("user");
@@ -1278,6 +1279,10 @@ quran.post("/render", async (c) => {
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
   const output = body.output === "mp3" ? "mp3" : "reel";
   const name = cleanTitle(body.title) ?? quranTitle(ayahs);
+  // «Паспорт ролика» (Mi 2026-12-19): the passages of «Цитаты» that went into the reel get a page of sources; the reel
+  // carries a QR code with a link to it and the description the same link. Where «Цитаты» are open, unless switched off.
+  const sources = tafsir && tb?.passport !== false && quotesAllowed(c.env, user0) ? dalilSources(tb?.sources) : [];
+  const dalilId = sources.length ? newDalilId() : undefined;
   const v = body.visuals ?? {};
   let spec: TextReelSpec;
   try {
@@ -1318,7 +1323,7 @@ quran.post("/render", async (c) => {
         // «Тема» (Mi 2026-12-17): the theme of each ayah, with the admins' names; only where «Аяты по темам» is open.
         // The markup is the one the theme was picked from in the search (ruku or az-Zuhayli).
         ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc)) } : {}),
-        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
+        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId } : {}) },
     });
   } catch (e) {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
@@ -1369,6 +1374,15 @@ quran.post("/render", async (c) => {
   }
   const jobId = crypto.randomUUID();
   const now = Date.now();
+  if (dalilId) {
+    await saveDalil(c.env, {
+      v: 1, id: dalilId, at: now, title: quranTitle(ayahs),
+      reciter: reciterTitle?.ru ?? (QURAN_RECITERS as Record<string, string>)[reciter] ?? "",
+      translation: ch.translation !== "none" ? QURAN_TRANSLATIONS[ch.translation].title : "",
+      ayahs: ayahs.map((a) => ({ key: a.key, ar: a.ar, tr: ch.translation !== "none" ? a.tr : "" })),
+      sources,
+    });
+  }
   const m = await Telegram.from(c.env).sendMessage(user.id, "⏳ В очереди: собираю чтение аятов…").catch(() => null);
   await c.env.DB.prepare(
     `INSERT INTO jobs (id, project_id, user_id, chat_id, status, brandbook, paid_with, status_message_id, output_key, text_spec, created_at, updated_at)

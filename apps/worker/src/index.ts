@@ -8,6 +8,7 @@ import { deleteOldSources, getJob } from "./lib/db.ts";
 import { handleAlignCallback, kickAlign, runAlignMessage, type AlignCallback } from "./lib/own-reciters.ts";
 import { handleRecCallback, kickRecordings, runRecMessage, type RecCallback } from "./lib/recordings.ts";
 import { sendTrends } from "./lib/yt-trends.ts";
+import { dalilPage, loadDalil } from "./lib/dalil.ts";
 import { finishOAuth, oauthPage, platformFromCode, runPublication } from "./lib/publish.ts";
 import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest, handleMotionRequest } from "./lib/jobs.ts";
 
@@ -69,6 +70,17 @@ app.get("/oauth/:platform/callback", async (c) => {
   if (!p) return c.text("not found", 404);
   const r = await finishOAuth(c.env, p, { code: c.req.query("code"), state: c.req.query("state"), error: c.req.query("error") });
   return c.html(oauthPage(r.ok, r.text), r.ok ? 200 : 400);
+});
+
+// «Паспорт ролика» (Mi 2026-12-19): the page of a reel's sources, open to anyone with the link (QR code → bot → here).
+app.get("/d/:id", async (c) => {
+  const doc = await loadDalil(c.env, c.req.param("id"));
+  if (!doc) return c.html(oauthPage(false, "Страница источников не найдена. Проверьте ссылку или QR-код."), 404);
+  return c.html(dalilPage(doc), 200, {
+    "Cache-Control": "public, max-age=3600",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors *",
+    "Referrer-Policy": "no-referrer",
+  });
 });
 
 app.route("/api", api);
