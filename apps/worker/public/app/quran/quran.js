@@ -9,8 +9,8 @@ import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217manual";
-import { openOwnRec } from "./ownrec.js?v=20261217frames";
-import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeRuns } from "./themes.js?v=20261217frames";
+import { openOwnRec } from "./ownrec.js?v=20261219zuh";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeRuns, themesBySrc } from "./themes.js?v=20261219zuh";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
@@ -90,17 +90,23 @@ function fillTitle(force) {
   if (force ? !v : v === S.titleAuto) { S.titleAuto = autoTitle(); $("titleText").value = S.titleAuto; }
 }
 const topicOn = () => Boolean(S.cfg?.ayahThemes) && $("topicOn").checked;
+/**
+ * Темы в разметке, из которой человек выбрал тему в поиске (Mi 2026-12-19): руку или отрывки аз-Зухайли. По ней идут
+ * подпись «Тема» в ролике и рамки «Текста аятов»; null, пока темы не загружены.
+ */
+const themeList = () => themesBySrc(S.themeData, S.topicSrc);
 /** Подпись под тумблером: «Лицемеры → Призыв поклоняться…»; темы грузятся один раз, когда тумблер включён. */
 function paintTopics() {
   if (!S.cfg?.ayahThemes) return;
   if (!topicOn()) { $("topicHint").textContent = ""; return; }
-  if (!S.themeList) {
+  if (!themeList()) {
     $("topicHint").textContent = "…";
-    loadThemes(api).then((d) => { S.themeList = d.themes; paintTopics(); summary(); }).catch(() => { $("topicHint").textContent = ""; });
+    loadThemes(api).then((d) => { S.themeData = d; paintTopics(); summary(); }).catch(() => { $("topicHint").textContent = ""; });
     return;
   }
-  const names = rowTopics(S.themeList, S.rows);
-  $("topicHint").textContent = names.length > 1 ? `Меняется: ${names.join(" → ")}` : names[0] || "";
+  const names = rowTopics(themeList(), S.rows);
+  const by = S.topicSrc === "zuhayli" ? " · по аз-Зухайли" : "";
+  $("topicHint").textContent = names.length > 1 ? `Меняется: ${names.join(" → ")}${by}` : names[0] ? names[0] + by : "";
 }
 function changed() {
   haptic();
@@ -254,8 +260,8 @@ async function showAyahs() {
 }
 /** The themes for the frames of «Текст аятов»: loaded once, the open text is framed as soon as they come. */
 function themesForFrames() {
-  if (!S.cfg?.ayahThemes || S.themeList) return;
-  loadThemes(api).then((d) => { S.themeList = d.themes; if (S.preview) drawAyahs(); }).catch(() => {});
+  if (!S.cfg?.ayahThemes || S.themeData) return;
+  loadThemes(api).then((d) => { S.themeData = d; if (S.preview) drawAyahs(); }).catch(() => {});
 }
 /**
  * «Текст аятов» stays open while the switches change and shows what will be on screen: the Arabic, the
@@ -346,7 +352,7 @@ function drawAyah(card, a, split) {
 }
 let drawnThemes = null;
 /** The theme list when «Текст аятов» frames the ayahs by theme: only where «Аяты по темам» is open. */
-const themeFrames = () => (S.cfg?.ayahThemes && S.themeList) || null;
+const themeFrames = () => (S.cfg?.ayahThemes && themeList()) || null;
 /**
  * «Текст аятов» по темам (Mi 2026-12-17): the cards of one theme lie on their own backing in a thin frame, the theme's
  * name written right on its top line (the line breaks for it, as a fieldset's legend). Without the themes: cards as before.
@@ -1339,10 +1345,10 @@ function topicLine(p) {
 }
 /** Тема первых выбранных аятов для карточек; список тем грузится один раз (только где открыты «Аяты по темам»). */
 function cardTopic() {
-  if (S.themeList) return rowTopics(S.themeList, S.rows)[0] || "";
+  if (themeList()) return rowTopics(themeList(), S.rows)[0] || "";
   if (!S.themesLoading) {
     S.themesLoading = true;
-    loadThemes(api).then((d) => { S.themeList = d.themes; paintPins(); }).catch(() => {});
+    loadThemes(api).then((d) => { S.themeData = d; paintPins(); }).catch(() => {});
   }
   return "";
 }
@@ -1405,7 +1411,7 @@ function openPinFonts(p, smp) {
     const v = p.pv[f.layer] || {};
     if (f.layer === "ar") return `<div class="pf-smp pf-ar" dir="rtl" style="font-family:'${v.family || "KFGQPC Uthmanic Script HAFS"}';font-weight:${v.weight || 400}">${esc(words(smp.ar, 4))}</div>`;
     if (f.layer === "rec" && v.lang === "ar") return `<div class="pf-smp" dir="rtl" style="font-family:'${v.family}';font-weight:${v.weight}">${esc(smp.rec.ar)}</div>`;
-    const t = f.layer === "title" ? (S.themeList && rowTopics(S.themeList, S.rows)[0]) || "Облегчение после тягости" : f.layer === "rec" ? smp.rec.ru : f.layer === "label" ? smp.label[p.page.label] || smp.label.name : words(smp.tr, 4) || "Во имя Аллаха";
+    const t = f.layer === "title" ? (themeList() && rowTopics(themeList(), S.rows)[0]) || "Облегчение после тягости" : f.layer === "rec" ? smp.rec.ru : f.layer === "label" ? smp.label[p.page.label] || smp.label.name : words(smp.tr, 4) || "Во имя Аллаха";
     return `<div class="pf-smp" style="font-family:'${v.family}';font-weight:${v.weight};${v.upper ? "text-transform:uppercase;letter-spacing:.06em;" : ""}">${esc(t)}</div>`;
   };
   const root = document.createElement("div");
@@ -2006,6 +2012,7 @@ function applyPrefs(p, fromLink) {
   setIf("hlOn", p.hlOn);
   setIf("learnOn", p.learnOn);
   setIf("topicOn", p.topicOn);
+  if (p.topicSrc === "zuhayli" || p.topicSrc === "ruku") S.topicSrc = p.topicSrc;
   paintTopics();
   hlRow();
   // «Название суры и аята» убрано со страницы (2026-12-11): старый выбор не поднимаем, слой выключен.
@@ -2030,7 +2037,7 @@ function collectPrefs() {
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value),
     bgLook: S.bgLook, ...bgLookParts(),
-    subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked, topicOn: $("topicOn").checked,
+    subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked, topicOn: $("topicOn").checked, topicSrc: S.topicSrc || "ruku",
     pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf",
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
@@ -2085,7 +2092,7 @@ async function go() {
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.pin ? `pin:${S.pin}` : S.fromStudio ? undefined : $("look").value || undefined,
       subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked, labelFmt: S.labelFmt || "name",
-        reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked, topic: topicOn() },
+        reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked, topic: topicOn(), topicSrc: S.topicSrc || "ruku" },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The project is now numbered and saved in «Мои проекты»; building again here adds a version to it.
@@ -2256,7 +2263,7 @@ async function init() {
     const tb = $("themesBtn");
     tb.innerHTML = ICON_THEMES;
     tb.classList.remove("hidden");
-    tb.onclick = () => { haptic(); openThemes({ api, toast, surahs: S.cfg.surahs, rows: () => S.rows, onAyahs: setRows, onUse: useCollected }); };
+    tb.onclick = () => { haptic(); openThemes({ api, toast, surahs: S.cfg.surahs, rows: () => S.rows, onAyahs: (rs, src) => { S.topicSrc = src === "zuhayli" ? "zuhayli" : "ruku"; setRows(rs); }, onUse: useCollected }); };
   }
   hlRow();
   $("trListen").onclick = listenTranslation;
@@ -2355,8 +2362,8 @@ async function init() {
     if (title) sample = { ...sample, title };
     // «Тема» (Mi 2026-12-17): a layer with its tick in the editor's «Слои», the page's own switch; the frame shows the
     // first theme under the title (or in its place), as the reel draws it.
-    if (S.cfg.ayahThemes && !S.themeList) S.themeList = await loadThemes(api).then((d) => d.themes).catch(() => null);
-    const topics = () => (S.themeList ? rowTopics(S.themeList, S.rows) : []);
+    if (S.cfg.ayahThemes && !S.themeData) S.themeData = await loadThemes(api).catch(() => null);
+    const topics = () => (themeList() ? rowTopics(themeList(), S.rows) : []);
     await openSubSettings({
       tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
       // The timeline of this reel (Mi 2026-12-12): counted as the render counts it, with the reciter's real lengths.

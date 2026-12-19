@@ -55,3 +55,40 @@ test("«Тема» в кадре: тема у каждого аята, бисм�
   assert.equal(topicSizePx(100, true), 60, "под заголовком — 0.6 его размера");
   assert.equal(topicSizePx(40, true), 30, "не мельче 30 px");
 });
+
+test("аз-Зухайли: 1243 отрывка на весь Коран без пропусков, у каждого своё короткое русское название", async () => {
+  const { ZUHAYLI, ZUHAYLI_COUNT, ZUH_BASE, zuhOf, isZuhTheme, themeAt, themeOf, isThemeNumber, cleanThemeSource } = await import("./index.ts");
+  assert.equal(ZUHAYLI_COUNT, 1243);
+  let total = 0, prev = { surah: 0, to: 0 };
+  for (const [i, z] of ZUHAYLI.entries()) {
+    assert.ok(z.name.length > 2 && z.name.length <= 80 && !/[<>{}|]/.test(z.name) && !/[\u0600-\u06ff]/.test(z.name), `${i + 1}: ${z.name}`);
+    assert.ok(z.from <= z.to && z.to <= SURAH_AYAHS[z.surah - 1]!, `${z.surah}:${z.from}-${z.to}`);
+    // Each passage starts right after the previous one; a surah starts at 1 and ends at its last ayah.
+    if (z.surah === prev.surah) assert.equal(z.from, prev.to + 1, `${z.surah}:${z.from}`);
+    else { assert.equal(z.from, 1, `surah ${z.surah}`); if (prev.surah) assert.equal(prev.to, SURAH_AYAHS[prev.surah - 1]); assert.equal(z.surah, prev.surah + 1); }
+    for (const a of [z.from, z.to]) assert.equal(zuhOf(z.surah, a), ZUH_BASE + i + 1);
+    total += z.to - z.from + 1;
+    prev = z;
+  }
+  assert.equal(total, SURAH_AYAHS.reduce((a, b) => a + b, 0));
+  // Ayat al-Kursi is a passage of its own; the theme in the frame follows the chosen markup.
+  const kursi = themeOf(zuhOf(2, 255))!;
+  assert.deepEqual([kursi.from, kursi.to, kursi.name], [255, 255, "Аят аль-Курси"]);
+  assert.deepEqual(ayahTopics([{ key: "2:8" }, { key: "2:11" }], undefined, "zuhayli"), [ZUHAYLI[3]!.name, ZUHAYLI[4]!.name]);
+  assert.deepEqual(ayahTopics([{ key: "2:8" }, { key: "2:11" }]), ["Лицемеры", "Лицемеры"]);
+  assert.equal(themeAt(2, 8, "ruku"), rukuOf(2, 8));
+  // An admin may rename a theme of either markup.
+  const names = new Map([[ZUH_BASE + 1, "Своя: Фатиха"]]);
+  assert.equal(themeOf(ZUH_BASE + 1, names)!.name, "Своя: Фатиха");
+  assert.ok(isThemeNumber(1) && isThemeNumber(556) && isThemeNumber(ZUH_BASE + 1243));
+  assert.ok(!isThemeNumber(557) && !isThemeNumber(ZUH_BASE) && !isThemeNumber(ZUH_BASE + 1244) && !isZuhTheme(5));
+  assert.equal(cleanThemeSource("zuhayli"), "zuhayli");
+  assert.equal(cleanThemeSource("<x>"), "ruku");
+  assert.equal(zuhOf(2, 287), 0);
+});
+
+test("руку аш-Шуары по решению Mi 2026-12-18: спасение через море с 26:52, Ибрахим с 26:69", () => {
+  assert.equal(rukuRange(rukuOf(26, 52))!.from, 52);
+  assert.equal(rukuRange(rukuOf(26, 69))!.from, 69);
+  assert.equal(rukuRange(rukuOf(26, 51))!.to, 51);
+});

@@ -1,4 +1,4 @@
-import { cleanRecRanges, cleanThemeName, isRecReciter, recReciterId, RUKU_COUNT, themeOf, themesFor, type RecRange } from "@montazher/shared";
+import { cleanRecRanges, cleanThemeName, isRecReciter, isThemeNumber, recReciterId, themeOf, themesFor, type RecRange } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { isAdmin } from "./db.ts";
 import { qcache } from "./quran.ts";
@@ -30,7 +30,7 @@ export async function themeNames(env: Pick<Env, "DB">): Promise<Map<number, stri
 }
 
 export async function renameTheme(env: Pick<Env, "DB">, n: number, name: unknown, userId: number): Promise<boolean> {
-  if (!Number.isInteger(n) || n < 1 || n > RUKU_COUNT) return false;
+  if (!isThemeNumber(n)) return false;
   const clean = cleanThemeName(name);
   // Empty: back to our name.
   if (!clean) await env.DB.prepare(`DELETE FROM quran_theme_names WHERE n = ?`).bind(n).run();

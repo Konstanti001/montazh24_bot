@@ -8,6 +8,7 @@
  * Запись «Своя запись» (или любые выбранные аяты) сама получает тему: отрывок руку, в который попали её аяты.
  */
 import { SURAH_AYAHS } from "./quran.ts";
+import { ZUHAYLI_COUNT, ZUH_BASE, zuhOf, zuhSegment } from "./quran-zuhayli.ts";
 
 /** Начало каждого руку: [сура, аят], по порядку. Руку n (с 1) = RUKU_STARTS[n - 1] … до начала следующего в той же суре. */
 export const RUKU_STARTS: readonly (readonly [number, number])[] = [
@@ -33,7 +34,7 @@ export const RUKU_STARTS: readonly (readonly [number, number])[] = [
   [19,51], [19,66], [19,83], [20,1], [20,25], [20,55], [20,77], [20,90], [20,105], [20,116], [20,129], [21,1], [21,11], [21,30],
   [21,42], [21,51], [21,76], [21,94], [22,1], [22,11], [22,23], [22,26], [22,34], [22,39], [22,49], [22,58], [22,65], [22,73],
   [23,1], [23,23], [23,33], [23,51], [23,78], [23,93], [24,1], [24,11], [24,21], [24,27], [24,35], [24,41], [24,51], [24,58],
-  [24,62], [25,1], [25,10], [25,21], [25,35], [25,45], [25,61], [26,1], [26,10], [26,34], [26,53], [26,70], [26,105], [26,123],
+  [24,62], [25,1], [25,10], [25,21], [25,35], [25,45], [25,61], [26,1], [26,10], [26,34], [26,52], [26,69], [26,105], [26,123],
   [26,141], [26,160], [26,176], [26,192], [27,1], [27,15], [27,32], [27,45], [27,59], [27,67], [27,83], [28,1], [28,14], [28,22],
   [28,29], [28,43], [28,51], [28,61], [28,76], [29,1], [29,14], [29,23], [29,31], [29,45], [29,52], [29,64], [30,1], [30,11],
   [30,20], [30,28], [30,41], [30,54], [31,1], [31,12], [31,20], [32,1], [32,12], [32,23], [33,1], [33,9], [33,21], [33,28],
@@ -618,7 +619,7 @@ export const RUKU_COUNT = RUKU_STARTS.length;
 export const THEME_NAME_MAX = 80;
 
 export interface QuranTheme {
-  /** Номер руку, 1…556. */
+  /** Номер темы: руку 1…556, аз-Зухайли ZUH_BASE + 1… (quran-zuhayli.ts). */
   n: number;
   surah: number;
   from: number;
@@ -653,9 +654,25 @@ export function rukuOf(surah: number, ayah: number): number {
 
 /** Тема n со своим названием (`names` — правки админа поверх наших). */
 export function themeOf(n: number, names?: ReadonlyMap<number, string>): QuranTheme | null {
+  const z = zuhSegment(n);
+  if (z) return { n, surah: z.surah, from: z.from, to: z.to, name: names?.get(n) || z.name };
   const r = rukuRange(n);
   return r ? { n, ...r, name: names?.get(n) || RUKU_NAMES_RU[n - 1]! } : null;
 }
+
+/**
+ * Разметки тем (Mi 2026-12-19): «ruku» — наши 556 руку, «zuhayli» — отрывки тафсира аз-Зухайли. Поиск показывает обе;
+ * какую человек выбрал в поиске, по той и подписывается «Тема» в ролике.
+ */
+export const THEME_SOURCES = ["ruku", "zuhayli"] as const;
+export type ThemeSource = (typeof THEME_SOURCES)[number];
+export const cleanThemeSource = (x: unknown): ThemeSource => (x === "zuhayli" ? "zuhayli" : "ruku");
+
+/** Тема аята в разметке `src` (номер темы, 0 — нет такого аята). */
+export const themeAt = (surah: number, ayah: number, src: ThemeSource = "ruku"): number => (src === "zuhayli" ? zuhOf(surah, ayah) : rukuOf(surah, ayah));
+
+/** Номер темы, которую админ может переименовать: руку или аз-Зухайли. */
+export const isThemeNumber = (n: number): boolean => Number.isInteger(n) && ((n >= 1 && n <= RUKU_COUNT) || (n > ZUH_BASE && n <= ZUH_BASE + ZUHAYLI_COUNT));
 
 /**
  * Темы, которых касаются аяты (отрывки записи или выбор в шаге 1): по порядку, без повторов. Самая «весомая» тема
@@ -687,13 +704,13 @@ export function cleanThemeName(x: unknown): string {
 
 /**
  * «Тема» в кадре ролика (просьба Mi 2026-12-17): название темы у каждого аята ролика, по порядку (`ayahs` — как в
- * задании, с бисмиллой). Бисмилла перед другой сурой («1:1», за которой идёт не «1:2») берёт тему следующего аята:
+ * задании, с бисмиллой; `src` — разметка, которую человек выбрал в поиске). Бисмилла перед другой сурой («1:1», за которой идёт не «1:2») берёт тему следующего аята:
  * подпись не мелькает темой «Аль-Фатихи» перед чужой сурой.
  */
-export function ayahTopics(ayahs: readonly { key: string }[], names?: ReadonlyMap<number, string>): string[] {
+export function ayahTopics(ayahs: readonly { key: string }[], names?: ReadonlyMap<number, string>, src: ThemeSource = "ruku"): string[] {
   const at = (key: string) => {
     const [s, a] = key.split(":").map(Number);
-    const n = rukuOf(s!, a!);
+    const n = themeAt(s!, a!, src);
     return n ? themeOf(n, names)!.name : "";
   };
   return ayahs.map((x, i) => {
