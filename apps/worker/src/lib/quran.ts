@@ -543,7 +543,10 @@ export const MAX_TAFSIR_AYAHS = 30;
  * The tafsir of all chosen ayahs as one text, as the source gives it. Ayahs explained together share one text
  * in some tafsirs (Ibn Kathir): a text equal to the one before is not repeated.
  */
-export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f: Fetcher = fetch, store?: Store, env?: Env): Promise<{ text: string; ayahs: number; empty: number }> {
+/** One text of the joined tafsir and the ayahs it explains (several when the book explains them together). */
+export interface TafsirPieceText { text: string; surah: number; from: number; to: number }
+
+export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f: Fetcher = fetch, store?: Store, env?: Env): Promise<{ text: string; ayahs: number; empty: number; pieces: TafsirPieceText[] }> {
   const list: [number, number][] = [];
   for (const r of ranges) for (let a = r.from; a <= r.to && list.length < MAX_TAFSIR_AYAHS; a++) list.push([r.surah, a]);
   const texts: string[] = new Array(list.length).fill("");
@@ -555,20 +558,25 @@ export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f
   // Quran.Foundation answers slower and limits requests: hadiths go three ayahs at a time.
   await Promise.all(Array.from({ length: Math.min(slug === HADITH_TAFSIR ? 3 : 6, list.length) }, worker));
   const out: string[] = [];
-  let empty = 0;
+  const pieces: TafsirPieceText[] = [];
+  let empty = 0, prev = "";
   const several = list.length > 1;
   texts.forEach((t, i) => {
     let clean = withoutPageMarks(t).replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
     if (!clean) { empty++; return; }
-    if (out.at(-1) === clean) return;
+    const [surah, ayah] = list[i]!;
+    // The same text as the ayah before: the book explains them together.
+    if (prev === clean && pieces.at(-1)?.surah === surah) { pieces.at(-1)!.to = ayah; return; }
+    prev = clean;
     // Hadiths of several ayahs: each ayah's hadiths under its name, so it is clear which ayah they explain.
-    if (slug === HADITH_TAFSIR && several) clean = `${ayahTitle(list[i]![0], list[i]![1])}.\n\n${clean}`;
+    if (slug === HADITH_TAFSIR && several) clean = `${ayahTitle(surah, ayah)}.\n\n${clean}`;
     out.push(clean);
+    pieces.push({ text: clean, surah, from: ayah, to: ayah });
   });
   // A key without the hadith right is a reason to tell, not «no tafsir here».
   if (!out.length && failed instanceof QuranError && failed.code.startsWith("qf_")) throw failed;
   if (!out.length && empty) throw new QuranError("no_tafsir", 404);
-  return { text: out.join("\n\n"), ayahs: list.length, empty };
+  return { text: out.join("\n\n"), ayahs: list.length, empty, pieces };
 }
 
 /**

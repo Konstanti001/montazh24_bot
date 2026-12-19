@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  estimateSeconds, isQuoteBook, isQuoteMode, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
+  estimateSeconds, isQuoteBook, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
@@ -836,31 +836,41 @@ quran.post("/tafsir/translate", async (c) => {
   const text = String(b.text ?? "").trim();
   if (!text) return c.json({ error: "empty" }, 400);
   if (text.length > MAX_TRANSLATE_CHARS) return c.json({ error: "translate_too_long", maxChars: MAX_TRANSLATE_CHARS }, 400);
-  const parts = translateParts(text);
-  const part = Number(b.part ?? 0);
-  if (!Number.isInteger(part) || part < 0 || part >= parts.length) return c.json({ error: "bad_request" }, 400);
   const ref = typeof b.ref === "string" ? b.ref.slice(0, 80) : "";
   const rr = checkRanges(b.ranges);
   const ranges = rr.ok ? rr.ranges : [];
-  const source = ranges.length ? await fetchTafsirText(slug, ranges, fetch, c.env.BUCKET, c.env).then((t) => t.text).catch(() => null) : null;
-  const hash = await sha16(`translate|${slug}|${ref}|${parts.length > 1 ? `${part}/${parts.length}|` : ""}${parts[part]}`);
-  const key = source?.trim() === text ? `quran-cache/translate/${hash}.json` : `users/${user.id}/ai-cache/${hash}.json`;
+  const src = ranges.length ? await fetchTafsirText(slug, ranges, fetch, c.env.BUCKET, c.env).catch(() => null) : null;
+  // Mi 2026-12-19: the text as the source gives it is translated and kept ayah by ayah (by the book's own text of
+  // each ayah), so another choice of ayahs (1–3 after 1–5) takes the ready pieces. A changed text goes whole, as before.
+  const byAyah = src?.text.trim() === text && src.pieces.length > 0;
+  const plan = byAyah
+    ? src!.pieces.flatMap((p) => translateParts(p.text).map((t, i, all) => ({ text: t, i, n: all.length, range: { surah: p.surah, from: p.from, to: p.to } })))
+    : translateParts(text).map((t, i, all) => ({ text: t, i, n: all.length, range: null as QuranRange | null }));
+  const part = Number(b.part ?? 0);
+  if (!Number.isInteger(part) || part < 0 || part >= plan.length) return c.json({ error: "bad_request" }, 400);
+  const job = plan[part]!;
+  const ayahRanges = job.range ? [job.range] : ranges;
+  const jobRef = job.range ? `${job.range.surah}:${job.range.from}${job.range.to > job.range.from ? `–${job.range.to}` : ""}` : ref;
+  const many = job.n > 1 ? `${job.i}/${job.n}|` : "";
+  const key = byAyah
+    ? `quran-cache/translate/a1/${await sha16(`translate|${slug}|${jobRef}|${many}${job.text}`)}.json`
+    : `users/${user.id}/ai-cache/${await sha16(`translate|${slug}|${ref}|${plan.length > 1 ? `${part}/${plan.length}|` : ""}${job.text}`)}.json`;
   const hit = await c.env.BUCKET.get(key).then((o) => o?.json<{ text?: string }>()).catch(() => null);
-  if (hit?.text) return c.json({ text: hit.text, part, parts: parts.length, cached: true });
-  // The AI is told the ayahs (Arabic and Kuliev from the source) and their theme, so it knows what the text explains.
-  const ayahs = ranges.length ? await fetchAyahs(ranges, "ru.kuliev", false, fetch, c.env.BUCKET).catch(() => []) : [];
-  const names = ranges.length ? await themeNames(c.env).catch(() => new Map<number, string>()) : new Map<number, string>();
-  const topics = ranges.length ? themesFor(ranges, names).themes.map((t) => t.name).filter(Boolean).slice(0, 4) : [];
+  if (hit?.text) return c.json({ text: hit.text, part, parts: plan.length, cached: true });
+  // The AI is told the ayahs this piece explains (Arabic and Kuliev from the source) and their theme.
+  const ayahs = ayahRanges.length ? await fetchAyahs(ayahRanges, "ru.kuliev", false, fetch, c.env.BUCKET).catch(() => []) : [];
+  const names = ayahRanges.length ? await themeNames(c.env).catch(() => new Map<number, string>()) : new Map<number, string>();
+  const topics = ayahRanges.length ? themesFor(ayahRanges, names).themes.map((t) => t.name).filter(Boolean).slice(0, 4) : [];
   let out: string;
   try {
-    out = await translateTafsir(c.env, { slug, text: parts[part]!, ref, topics, ayahs: ayahs.map((a) => ({ key: a.key, ar: a.ar, tr: a.tr })), part, parts: parts.length });
+    out = await translateTafsir(c.env, { slug, text: job.text, ref: jobRef, topics, ayahs: ayahs.map((a) => ({ key: a.key, ar: a.ar, tr: a.tr })), part: job.i, parts: job.n });
   } catch (e) {
     if (e instanceof TranslateError) return c.json({ error: e.code }, e.status);
     throw e;
   }
   await c.env.BUCKET.put(key, JSON.stringify({ text: out }), { httpMetadata: { contentType: "application/json" } }).catch((e) => console.error("translate keep failed", e));
-  await logEvent(c.env, user.id, "quran_tafsir_translate", { detail: { slug, chars: parts[part]!.length, out: out.length, part, parts: parts.length } });
-  return c.json({ text: out, part, parts: parts.length });
+  await logEvent(c.env, user.id, "quran_tafsir_translate", { detail: { slug, chars: job.text.length, out: out.length, part, parts: plan.length, ref: jobRef } });
+  return c.json({ text: out, part, parts: plan.length });
 });
 
 /**

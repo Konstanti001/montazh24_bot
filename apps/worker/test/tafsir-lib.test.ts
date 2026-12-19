@@ -207,6 +207,50 @@ test("страница: библиотеку и перевод видит тол
   } finally { restore(); }
 });
 
+test("перевод хранится по аятам (Mi 2026-12-19): 2:2–4, потом 2:3–4 — готовые куски, ИИ второй раз не зовут", async () => {
+  const prompts: string[] = [];
+  const sse = (text: string) => new Response(
+    ["message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"].map((ev) => `event: ${ev}\ndata: ${JSON.stringify(
+      ev === "message_start" ? { type: ev, message: { id: "m", type: "message", role: "assistant", model: "x", content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 0 } } }
+      : ev === "content_block_start" ? { type: ev, index: 0, content_block: { type: "text", text: "" } }
+      : ev === "content_block_delta" ? { type: ev, index: 0, delta: { type: "text_delta", text } }
+      : ev === "content_block_stop" ? { type: ev, index: 0 }
+      : ev === "message_delta" ? { type: ev, delta: { stop_reason: "end_turn" }, usage: { output_tokens: 5 } }
+      : { type: ev })}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } });
+  const restore = withFetch((u, init) => {
+    if (u.includes("api.anthropic.com")) {
+      const body = String(init?.body); prompts.push(body);
+      return sse(`перевод ${body.includes("قول ثلاثة وأربعة") ? "3–4" : "2"}`);
+    }
+    // Аяты 3 и 4 автор толкует вместе: один и тот же текст.
+    const m = u.match(/ar-tafsir-al-tabari\/2\/(\d+)\.json/);
+    if (m) return Response.json({ text: Number(m[1]) === 2 ? "قول الآية الثانية" : "قول ثلاثة وأربعة" });
+    return null;
+  });
+  try {
+    const { call } = setup();
+    const ask = async (from: number, to: number) => {
+      const ranges = [{ surah: 2, from, to }];
+      const t = (await (await call("/quran/tafsir/text", OWNER, { slug: "ar-tafsir-al-tabari", ranges })).json()) as any;
+      const out: any[] = [];
+      let n = 1;
+      for (let part = 0; part < n; part++) {
+        const r = (await (await call("/quran/tafsir/translate", OWNER, { slug: "ar-tafsir-al-tabari", text: t.text, ref: "x", ranges, part })).json()) as any;
+        n = r.parts; out.push(r);
+      }
+      return out;
+    };
+    const a = await ask(2, 4);
+    assert.deepEqual(a.map((x) => x.text), ["перевод 2", "перевод 3–4"], "два куска: аят 2 и общий текст 3–4");
+    assert.equal(prompts.length, 2);
+    assert.ok(prompts[1]!.includes("2:3–4"), "ИИ знает, какие аяты толкует кусок");
+    const b = await ask(3, 4);
+    assert.deepEqual(b.map((x) => [x.text, x.cached]), [["перевод 3–4", true]]);
+    assert.equal(prompts.length, 2, "другой выбор аятов берёт готовый перевод");
+  } finally { restore(); }
+});
+
 test("длинный тафсир переводится частями до 5 000 знаков, по абзацам, каждый раз одинаково", async () => {
   const { translateParts, TRANSLATE_PART_CHARS } = await import("../src/lib/tafsir-translate.ts");
   const para = (n: number) => `${"قال أبو جعفر ".repeat(n).trim()}.`;
