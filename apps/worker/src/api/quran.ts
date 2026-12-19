@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  estimateSeconds, isQuoteBook, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
+  estimateSeconds, isQuoteBook, NotebookSchema, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
@@ -887,6 +887,27 @@ quran.post("/tafsir/quotes", async (c) => {
   const r = await findQuotes(c.env, b.book, surah, ayah, fetch, c.env.BUCKET, mode);
   if (!r.cached && !r.empty) await logEvent(c.env, c.get("user").id, "quran_tafsir_quotes", { detail: { book: b.book, key: `${surah}:${ayah}`, n: r.quotes.length, mode } });
   return c.json(r);
+});
+
+/**
+ * «Блокнот к связке аятов» (Mi 2026-12-19): the picked passages and own notes, kept by ayah for good. The page loads the
+ * whole notebook once and sends it back whole after a change (one small JSON in the user's folder).
+ */
+const notebookKey = (uid: number) => `users/${uid}/quran/notebook.json`;
+quran.get("/notebook", async (c) => {
+  const user = c.get("user");
+  if (!quotesAllowed(c.env, user)) return c.json({ error: "forbidden" }, 403);
+  const raw = await c.env.BUCKET.get(notebookKey(user.id)).then((o) => o?.json()).catch(() => null);
+  const r = NotebookSchema.safeParse(raw ?? { items: [] });
+  return c.json(r.success ? r.data : { items: [] });
+});
+quran.put("/notebook", async (c) => {
+  const user = c.get("user");
+  if (!quotesAllowed(c.env, user)) return c.json({ error: "forbidden" }, 403);
+  const r = NotebookSchema.safeParse(await c.req.json().catch(() => null));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  await c.env.BUCKET.put(notebookKey(user.id), JSON.stringify(r.data), { httpMetadata: { contentType: "application/json" } });
+  return c.json({ ok: true, n: r.data.items.length });
 });
 
 /** The voice the page sends (the one of «Настройки → Голос»), checked as saved settings are. */

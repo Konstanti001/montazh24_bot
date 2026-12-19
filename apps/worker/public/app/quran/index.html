@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261219lg" />
-  <link rel="modulepreload" href="./frame.js?v=20261219lg" />
-  <link rel="modulepreload" href="./screen.js?v=20261219lg" />
-  <link rel="modulepreload" href="./tlvoice.js?v=20261219lg" />
-  <link rel="modulepreload" href="./zones.js?v=20261219lg" />
+  <link rel="modulepreload" href="./quran.js?v=20261219nb" />
+  <link rel="modulepreload" href="./frame.js?v=20261219nb" />
+  <link rel="modulepreload" href="./screen.js?v=20261219nb" />
+  <link rel="modulepreload" href="./tlvoice.js?v=20261219nb" />
+  <link rel="modulepreload" href="./zones.js?v=20261219nb" />
   <link rel="modulepreload" href="../subsettings.js?v=20261219fc" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
-  <link rel="modulepreload" href="./drum.js?v=20261219lg" />
-  <link rel="modulepreload" href="./quotes.js?v=20261219lg" />
+  <link rel="modulepreload" href="./drum.js?v=20261219nb" />
+  <link rel="modulepreload" href="./quotes.js?v=20261219nb" />
   <link rel="modulepreload" href="./seamless.js?v=20261217f" />
   <link rel="modulepreload" href="./lookstudio.js?v=20261216cut" />
   <link rel="modulepreload" href="./lookmath.js?v=20261215d" />
@@ -24,8 +24,8 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&family=Harmattan:wght@700&family=IBM+Plex+Sans+Arabic:wght@700&family=Noto+Sans+Arabic:wght@700&family=Alice&family=Lora:wght@700&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261219lg" />
-  <link rel="stylesheet" href="./screen.css?v=20261219lg" />
+  <link rel="stylesheet" href="./quran.css?v=20261219nb" />
+  <link rel="stylesheet" href="./screen.css?v=20261219nb" />
 </head>
 <body class="q1">
   <!-- «Reels Коран» на одном экране (Mi 2026-12-18, одобренная примерка): строка «сура, аяты · чтец» и «⋯», карусель
@@ -360,12 +360,16 @@
               <button type="button" id="tqFind" class="tf-li tf-act">Найти цитаты</button>
             </div>
             <div id="tqState" class="tf-note" aria-live="polite"></div>
-            <div id="tqPicked" class="tq-picked hidden">
-              <span id="tqPickedN"></span>
-              <button type="button" id="tqCopyAll" class="tflink">Копировать</button>
-              <button type="button" id="tqClear" class="tflink">Сбросить</button>
-            </div>
             <div id="tqList"></div>
+            <!-- «Блокнот к связке аятов» (Mi 2026-12-19): отобранное хранится по аятам навсегда, отсюда — в ролик. -->
+            <div class="tf-sec tq-nbsec" id="tqNbTitle">Блокнот к связке</div>
+            <div id="tqNbHead" class="tq-picked hidden">
+              <span id="tqNbN"></span>
+              <button type="button" id="tqNbUndo" class="tflink hidden">Вернуть</button>
+              <button type="button" id="tqNbCopy" class="tflink">Копировать</button>
+            </div>
+            <div id="tqNb"></div>
+            <div class="tf-grp tq-nball"><button type="button" id="tqNbAll" class="tf-li tf-act">Все цитаты блокнота в ролик</button></div>
             <div class="tf-sec">Текст для ролика</div>
           </div>
           <div class="tfedit">
@@ -376,7 +380,7 @@
               <span class="grow"></span>
               <button type="button" id="tfCopy" class="tflink">Скопировать всё</button>
             </div>
-            <textarea id="tafsirEdit" rows="9" spellcheck="false" placeholder="Текст тафсира. Его можно поправить."></textarea>
+            <textarea id="tafsirEdit" rows="20" spellcheck="false" placeholder="Текст тафсира. Его можно поправить."></textarea>
             <div class="tfmeta"><span id="tafsirMeta"></span><button type="button" id="tafsirReload" class="tflink">Исходный текст</button></div>
           </div>
 
@@ -409,6 +413,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261219lg"></script>
+  <script type="module" src="./quran.js?v=20261219nb"></script>
 </body>
 </html>

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * «Цитаты из тафсиров» (Mi 2026-12-19): instead of a summary in the AI's own words, exact passages of the tafsir.
  * The book's text is cut into numbered sentences; the AI only names sentence numbers (and a theme, an ayah and, for an
@@ -312,3 +314,31 @@ export function ayahOfRuMark(text: string, start: number, ayahs: number[]): numb
   }
   return found;
 }
+
+/**
+ * «Блокнот к связке аятов» (Mi 2026-12-19): picked passages and the user's own notes, kept by ayah for good (an idea may
+ * serve another reel later). The page shows the entries of the chosen ayahs in the order of the tafsir, the reel text is
+ * made from them. Only the owner of the quotes has it; the whole notebook is one small JSON per user.
+ */
+export const NOTEBOOK_MAX_ITEMS = 3000;
+export const NOTEBOOK_MAX_TEXT = 8000;
+const ayahKey = z.string().regex(/^\d{1,3}:\d{1,3}$/);
+export const NotebookItemSchema = z.object({
+  id: z.string().regex(/^[\w:.-]{1,80}$/),
+  /** The ayah the entry belongs to, «73:1». */
+  k: ayahKey,
+  /** "quote": a passage from a book (text as the book has it, or its translation); "note": the user's own words. */
+  kind: z.enum(["quote", "note"]),
+  text: z.string().max(NOTEBOOK_MAX_TEXT),
+  book: z.string().max(80).optional(),
+  tag: z.string().max(40).optional(),
+  mode: z.string().max(40).optional(),
+  translated: z.boolean().optional(),
+  ar: z.string().max(NOTEBOOK_MAX_TEXT).optional(),
+  why: z.string().max(1000).optional(),
+  /** When it was put in, ms: notes of one ayah keep this order. */
+  at: z.number().int().min(0).max(1e14),
+});
+export type NotebookItem = z.infer<typeof NotebookItemSchema>;
+export const NotebookSchema = z.object({ items: z.array(NotebookItemSchema).max(NOTEBOOK_MAX_ITEMS) });
+export type Notebook = z.infer<typeof NotebookSchema>;

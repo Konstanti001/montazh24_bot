@@ -51,3 +51,16 @@ test("библиотека (Mi 2026-12-19): перевод арабского т
   assert.match(js, /tafsirRu: \$\("tfRu"\)\.checked \|\| undefined/);
   assert.match(js, /if \(typeof p\.tafsirRu === "boolean"\) \$\("tfRu"\)\.checked = p\.tafsirRu;\n  if \(typeof p\.tafsirText === "string"/, "переключатель ставится до сверки сохранённого текста");
 });
+
+test("блокнот к связке аятов: «＋ В блокнот» у цитат, заметки, гармошка аятов, поле ролика выше (Mi 2026-12-19)", () => {
+  const js = readFileSync(new URL("../apps/worker/public/app/quran/quotes.js", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../apps/worker/public/app/quran/index.html", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../apps/worker/public/app/quran/quran.css", import.meta.url), "utf8");
+  assert.match(js, /＋ В блокнот/, "цитата ложится в блокнот, а не сразу в ролик");
+  assert.match(js, /api\("\/quran\/notebook", \{ method: "PUT"/, "блокнот сохраняется на сервере");
+  assert.match(js, /data-fold=/, "заголовки аятов складываются");
+  assert.match(js, /data-note=/, "своя заметка к аяту");
+  for (const id of ["tqNb", "tqNbTitle", "tqNbHead", "tqNbAll", "tqNbCopy", "tqNbUndo"]) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.doesNotMatch(html, /id="tqPicked"/, "старая строка «Выбрано» убрана");
+  assert.match(css, /#tafsirSec \.tfedit textarea \{ min-height: min\(540px/, "поле текста ролика в 2,2 раза выше");
+});

@@ -4,21 +4,21 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { mountDrum } from "./drum.js?v=20261219lg";
-import { initFrame } from "./frame.js?v=20261219lg";
-import { mountScreen } from "./screen.js?v=20261219lg";
+import { mountDrum } from "./drum.js?v=20261219nb";
+import { initFrame } from "./frame.js?v=20261219nb";
+import { mountScreen } from "./screen.js?v=20261219nb";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217manual";
-import { openOwnRec } from "./ownrec.js?v=20261219lg";
-import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261219lg";
+import { openOwnRec } from "./ownrec.js?v=20261219nb";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261219nb";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
-import { initQuotes } from "./quotes.js?v=20261219lg";
+import { initQuotes } from "./quotes.js?v=20261219nb";
 const KEPT = "quran-config";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -705,13 +705,14 @@ function tfMeta() {
   const over = t.length > tfMax();
   const m = $("tafsirMeta");
   m.textContent = !t ? (S.tf.loading ? S.tf.stage || "Загружаю тафсир…" : "Текста пока нет")
-    : over ? `${t.length.toLocaleString("ru")} из ${tfMax().toLocaleString("ru")} знаков: сократите или сделайте выжимку`
+    : over ? `${t.length.toLocaleString("ru")} из ${tfMax().toLocaleString("ru")} знаков: ${tfQuotes() ? "оставьте главное, остальное ждёт в блокноте" : "сократите или сделайте выжимку"}`
     : `${t.length.toLocaleString("ru")} знаков · ≈ ${fmt(tfSec(t))}`;
   m.classList.toggle("over", over);
   $("tafsirReload").classList.toggle("hidden", tfQuotes() || !S.tf.full || t === tfBaseNow());
   $("tafsirEdit").classList.toggle("ar", !tfQuotes() && tfLang() === "ar");
   $("tfRuGrp").classList.toggle("hidden", tfQuotes() || !tfCanRu());
   tfHist.sync();
+  if (tfQuotes()) Q.textChanged();
 }
 /**
  * Отменить и вернуть в поле тафсира (Mi 2026-12-19). Своя история: штатная отмена iPhone (встряхнуть) теряется, когда
@@ -2377,7 +2378,7 @@ function applyFlags() {
   $("tfQuotesBtn").classList.toggle("hidden", !S.cfg.quotes);
   if (S.cfg.quotes && !Q) {
     Q = initQuotes({
-      $, api, toast, haptic, esc, cfg: S.cfg.quotes, getRanges: ranges, save: savePrefsSoon,
+      $, api, toast, haptic, esc, cfg: S.cfg.quotes, getRanges: ranges, getText: tfText, save: savePrefsSoon,
       onText: (t) => { $("tafsirEdit").value = t; S.tf.for = tfSig(); stopListen(); tfMeta(); summary(); savePrefsSoon(); },
     });
     Q.init();

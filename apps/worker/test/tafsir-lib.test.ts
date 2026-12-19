@@ -262,3 +262,25 @@ test("длинный тафсир переводится частями до 5 0
   assert.deepEqual(translateParts(text), parts);
   assert.deepEqual(translateParts("коротко"), ["коротко"]);
 });
+
+test("блокнот к связке аятов: хранится у владельца целиком, другим закрыт, мусор не принимается (Mi 2026-12-19)", async () => {
+  const { env } = setup();
+  const app = new Hono<any>();
+  app.use("*", async (c, next) => { c.set("user", { id: Number(c.req.header("X-User")) }); await next(); });
+  app.route("/quran", quran);
+  const req = (method: string, user: number, body?: unknown) =>
+    app.request("/quran/notebook", { method, body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
+  assert.deepEqual(await (await req("GET", OWNER)).json(), { items: [] }, "пустой блокнот");
+  const items = [
+    { id: "a1b2c3d4e5-2", k: "73:1", kind: "quote", text: "Ибн Касир: кусочек", book: "ar-tafsir-ibn-kathir", tag: "meaning", translated: true, ar: "نص", at: 1 },
+    { id: "note-x1", k: "73:2", kind: "note", text: "Моя мысль для другого ролика", at: 2 },
+  ];
+  const put = await req("PUT", OWNER, { items });
+  assert.equal(put.status, 200);
+  assert.deepEqual((await (await req("GET", OWNER)).json()).items, items, "вернулся как был");
+  assert.ok(env.BUCKET.stored.has(`users/${OWNER}/quran/notebook.json`), "в папке пользователя");
+  assert.equal((await req("GET", USER)).status, 403, "другим закрыт");
+  assert.equal((await req("PUT", USER, { items })).status, 403);
+  assert.equal((await req("PUT", OWNER, { items: [{ ...items[0], k: "../x" }] })).status, 400, "ключ аята проверяется");
+  assert.equal((await req("PUT", OWNER, { items: [{ ...items[1], kind: "html" }] })).status, 400);
+});
