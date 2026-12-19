@@ -2,10 +2,10 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261219tv";
-import { mountDrum } from "./drum.js?v=20261219tv";
+import { stackZones } from "./zones.js?v=20261219tw";
+import { mountDrum } from "./drum.js?v=20261219tw";
 import { pushBack } from "../backstack.js";
-import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261219tv";
+import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261219tw";
 
 export function mountScreen(A, H) {
   const { D, S, P, I, RATIO, BG_LOOKS, FMT, $, mk, esc, clamp, calm, plural, mmss, svg } = A;
@@ -313,13 +313,16 @@ export function mountScreen(A, H) {
   }
 
   // ---------- голос под полоской времени ----------
-  // Чтец и озвучка перевода звучат так, как в ролике (tlvoice.js, Mi 2026-12-19): куски сервера {url, at, dur} встают
-  // встык через Web Audio, без микропауз между файлами. Пока голос звучит, время ведёт он (текст и подсветка слова идут
-  // в такт); кусок ещё грузится — полоска ждёт его; звука нет — время ведут часы.
-  const tv = timelineVoice({ list: () => A.tl().audio, narration: () => H.trNarration(), el: new Audio() });
+  // Чтец и озвучка перевода звучат так, как в ролике (tlvoice.js, Mi 2026-12-19): куски сервера {url, at, dur}
+  // складываются в одну запись встык, без микропауз между файлами, и играют в одном <audio>. Пока голос звучит, время
+  // ведёт он (текст и подсветка слова идут в такт); запись ещё собирается — полоска ждёт; звука нет — время ведут часы.
+  const tv = timelineVoice({ list: () => A.tl().audio, narration: () => H.trNarration(), fetcher: (u) => H.fetchAudio(u) });
   const voice = { on: false, list: null };
-  function voiceStart(soft) { voice.list = A.tl().audio; voice.on = tv.play(S.t, { soft }); }
-  function voiceStop() { tv.stop(true); voice.on = false; }
+  function voiceStart() { voice.list = A.tl().audio; voice.on = tv.play(S.t); }
+  function voiceStop() { tv.stop(); voice.on = false; }
+  // Запись собирается заранее, пока человек смотрит экран: первый ▶ звучит сразу.
+  let warmTimer = 0;
+  const warmSoon = () => { clearTimeout(warmTimer); warmTimer = setTimeout(() => tv.warm(), 1500); };
   const shotDur = (i) => { const it = A.tl().items; return (i < it.length - 1 ? it[i + 1].t0 : A.tl().total) - it[i].t0; };
   let raf = 0, lastT = 0;
   function play() {
@@ -330,7 +333,7 @@ export function mountScreen(A, H) {
     cr.querySelector(".cr-play").setAttribute("aria-label", "Пауза");
     moveShot(curPin(), A.cur().i, (shotDur(A.cur().i) - (S.t - A.tl().items[A.cur().i].t0)) * 1000);
     hlWord();
-    voiceStart(true);
+    voiceStart();
     raf = requestAnimationFrame(tick);
   }
   function tick(now) {
@@ -338,7 +341,7 @@ export function mountScreen(A, H) {
     const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
     let t = S.t + dt;
     // Полоску пересчитали (пришли настоящие длины, сменили чтеца или перевод): голос встаёт заново с того же места.
-    if (!sameVoices(voice.list, A.tl().audio)) voiceStart(false);
+    if (!sameVoices(voice.list, A.tl().audio)) voiceStart();
     const vt = voice.on ? tv.time() : null;
     if (vt !== null) t = Math.max(S.t, vt);
     S.t = t;
@@ -360,7 +363,7 @@ export function mountScreen(A, H) {
       f.classList.remove("go"); void f.offsetWidth; f.classList.add("go");
     }
   }
-  function seek(t) { S.t = clamp(t, 0, A.limit()); stopMove(curPin()); renderAt(); if (S.playing) voiceStart(false); }
+  function seek(t) { S.t = clamp(t, 0, A.limit()); stopMove(curPin()); renderAt(); if (S.playing) voiceStart(); }
   // Свернули Telegram или ушли со страницы: ролик на телефоне встаёт на паузу, звук не продолжает играть.
   document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
   (function scrub() {
@@ -1145,9 +1148,10 @@ export function mountScreen(A, H) {
   }
   /** Пересобрать шкалу времени и всё, что от неё зависит. reset — аяты другие: время встаёт в начало. */
   function refreshTL(reset) {
-    // Пришла точная шкала с сервера, пока ролик играет: он идёт дальше, звук сам встанет на своё место.
-    if (reset) pause(); else if (S.playing) voiceStop();
+    // Пришла точная шкала с сервера, пока ролик играет: он идёт дальше, звук сам встанет на своё место (tick сверяет куски).
+    if (reset) pause();
     A.buildTL();
+    warmSoon();
     if (reset) S.t = 0;
     S.t = Math.min(S.t, A.limit());
     A.setCur(A.at(S.t));
