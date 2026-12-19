@@ -94,16 +94,18 @@ export function isAdmin(env: Pick<Env, "ADMIN_IDS">, userId: number): boolean {
  * when an admin gave them access in the admin panel. It is not admin rights: no free renders, no admin panel.
  */
 export function quranExtras(env: Pick<Env, "ADMIN_IDS">, u: Pick<UserRow, "id" | "quran_extras" | "tafsir_lib">): boolean {
-  return isAdmin(env, u.id) || u.quran_extras === 1 || u.tafsir_lib === 1 || u.id === OWNER_TG_ID;
+  return isAdmin(env, u.id) || u.quran_extras === 1 || u.tafsir_lib === 1 || OWNER_TG_IDS.includes(u.id);
 }
 
 /**
  * The owner's Telegram account, written into the code at Mi's request (2026-12-19: «чтобы мой аккаунт был прям вшит в
  * код»): the first /start turned out to be another account. The OWNER_ID secret may name another one.
  */
-export const OWNER_TG_ID = 1906563788;
+export const OWNER_TG_ID = 6568843772;
+/** Mi's accounts: the main one (from /balance, 2026-12-19) and the one the project notes named first. */
+export const OWNER_TG_IDS: readonly number[] = [OWNER_TG_ID, 1906563788];
 export function isOwner(env: Pick<Env, "OWNER_ID">, userId: number): boolean {
-  return userId === OWNER_TG_ID || (env.OWNER_ID ?? "").trim() === String(userId);
+  return OWNER_TG_IDS.includes(userId) || (env.OWNER_ID ?? "").trim() === String(userId);
 }
 
 /**
