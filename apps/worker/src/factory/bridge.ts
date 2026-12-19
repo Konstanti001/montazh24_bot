@@ -1,0 +1,13 @@
+/**
+ * «Контент-завод» — отдельный модуль (Mi 2026-12-19: «чтобы легко было переписать именно эту ветку»). Всё, что он берёт
+ * у остального бота, проходит через этот файл: поменялся бот — правится только здесь.
+ */
+export type { Env, RenderMessage } from "../env.ts";
+export { getUser, isOwner, type UserRow } from "../lib/db.ts";
+export { findQuotes } from "../lib/tafsir-quotes.ts";
+export { fetchAyahs, QuranError } from "../lib/quran.ts";
+export { hmacSha256, safeEqual, toHex } from "../lib/crypto.ts";
+export { Telegram } from "../lib/telegram.ts";
+
+/** Where the notebook of «Цитаты из тафсиров» is kept (the same file the tafsir page reads). */
+export const notebookKey = (uid: number) => `users/${uid}/quran/notebook.json`;

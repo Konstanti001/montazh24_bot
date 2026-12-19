@@ -73,9 +73,11 @@ export interface Env {
 
 /** The queue carries render jobs and, since 2026-12-15, uploads to YouTube / Pinterest. */
 export type RenderMessage =
-  | { jobId: string; publishId?: undefined; align?: undefined; rec?: undefined }
-  | { publishId: string; jobId?: undefined; align?: undefined; rec?: undefined }
+  | { jobId: string; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined }
+  | { publishId: string; jobId?: undefined; align?: undefined; rec?: undefined; factory?: undefined }
   /** «Свои чтецы»: hand one surah to the container to be cut into ayahs (it is already marked «aligning»). */
-  | { align: { rid: string; surah: number }; jobId?: undefined; publishId?: undefined; rec?: undefined }
+  | { align: { rid: string; surah: number }; jobId?: undefined; publishId?: undefined; rec?: undefined; factory?: undefined }
   /** «Своя запись»: hand a user's recording to the container (search for its ayahs, then cut). */
-  | { rec: string; jobId?: undefined; publishId?: undefined; align?: undefined };
+  | { rec: string; jobId?: undefined; publishId?: undefined; align?: undefined; factory?: undefined }
+  /** «Контент-завод»: one step of preparing a post of a cycle (its id). */
+  | { factory: string; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined };

@@ -1,0 +1,197 @@
+// «Контент-завод» (Mi 2026-12-19): циклы Коран-рилсов, посты про запас, вход с компьютера. Только владельцу.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { Hono } from "hono";
+import { factory } from "../src/factory/api.ts";
+import { factoryTick, runFactoryMessage } from "../src/factory/engine.ts";
+import { webLink, webOwner, webPassFromLink, webPassUser } from "../src/factory/web.ts";
+
+const OWNER = 100, USER = 300;
+
+function memBucket(stored = new Map<string, string>()) {
+  return {
+    stored,
+    head: async (k: string) => (stored.has(k) ? {} : null),
+    get: async (k: string) => (stored.has(k) ? { text: async () => stored.get(k)!, json: async () => JSON.parse(stored.get(k)!) } : null),
+    put: async (k: string, v: string) => void stored.set(k, v),
+  };
+}
+function setup(extra: Record<string, unknown> = {}) {
+  const db = new DatabaseSync(":memory:");
+  const dir = new URL("../migrations/", import.meta.url);
+  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const stmt = (sql: string, args: unknown[] = []) => ({
+    bind: (...a: unknown[]) => stmt(sql, a),
+    async all() { return { results: db.prepare(sql).all(...(args as never[])) }; },
+    async first() { return db.prepare(sql).get(...(args as never[])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(args as never[])); return { meta: { changes: Number(r.changes) } }; },
+  });
+  const now = Date.now();
+  for (const id of [OWNER, USER]) db.prepare(`INSERT INTO users (id, period_start, credits, created_at) VALUES (?, ?, 3, ?)`).run(id, now, now);
+  const sent: { factory?: string }[] = [];
+  const env = {
+    DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
+    ADMIN_IDS: `${OWNER},${USER}`, OWNER_ID: String(OWNER), TELEGRAM_BOT_TOKEN: "1:x", ANTHROPIC_API_KEY: "sk", INTERNAL_SECRET: "secret", PUBLIC_URL: "https://bot.example",
+    BUCKET: memBucket(), RENDER_QUEUE: { send: async (m: { factory?: string }) => void sent.push(m) },
+    ...extra,
+  } as any;
+  const app = new Hono<any>();
+  app.use("*", async (c, next) => { c.set("user", { id: Number(c.req.header("X-User")) }); await next(); });
+  app.route("/factory", factory);
+  const call = (path: string, user: number, body?: unknown, method?: string) =>
+    app.request(path, { method: method ?? (body === undefined ? "GET" : "POST"), body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
+  const json = async (path: string, body?: unknown, method?: string) => { const r = await call(path, OWNER, body, method); assert.equal(r.status, 200, `${path}: ${await r.clone().text()}`); return (await r.json()) as any; };
+  return { call, json, env, sent, db };
+}
+
+const BOOK = "Слово «хвала» означает восхваление Аллаха за Его совершенные качества и за Его милости к рабам. Господь миров — это Тот, кто сотворил все миры и заботится о каждом из Своих творений. Третье предложение уже о другом.";
+function withFetch(asked: { quotes: number; pick: number; system: string[] }) {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    const s = String(u);
+    if (s.includes("alquran.cloud")) {
+      const m = new URL(s).pathname.match(/^\/v1\/surah\/(\d+)\/([\w.-]+)$/)!;
+      return Response.json({ code: 200, data: { number: Number(m[1]), ayahs: Array.from({ length: 7 }, (_, i) => ({ number: i + 1, numberInSurah: i + 1, text: m[2] === "quran-uthmani" ? `آية ${i + 1}` : `Аят ${i + 1}` })) } });
+    }
+    if (s.includes("tafsir_api")) return Response.json({ text: BOOK });
+    if (s.includes("api.anthropic.com")) {
+      const body = JSON.parse(String(init?.body)) as { system: string };
+      asked.system.push(body.system);
+      if (body.system.startsWith("You are the editor")) { asked.pick++; return Response.json({ content: [{ type: "text", text: '[{"q":1,"s":1,"e":1,"word":"ٱلْحَمْدُ"},{"q":1,"s":7,"e":9}]' }], stop_reason: "end_turn" }); }
+      asked.quotes++;
+      return Response.json({ content: [{ type: "text", text: '[{"s":1,"e":2,"tag":"lang","ayah":1}]' }], stop_reason: "end_turn" });
+    }
+    return new Response("blocked in test", { status: 404 });
+  }) as typeof fetch;
+  return () => { globalThis.fetch = real; };
+}
+
+test("завод открыт только владельцу", async () => {
+  const { call } = setup();
+  assert.equal((await call("/factory/cycles", USER)).status, 403);
+  assert.equal((await call("/factory/meta", USER)).status, 403);
+  assert.equal((await call("/factory/cycles", OWNER)).status, 200);
+});
+
+test("цикл: создать, одобрить вид, задать настройки — цикл пошёл и сам ставит первые посты по порядку", async () => {
+  const { json, call, sent, env } = setup();
+  const meta = await json("/factory/meta");
+  assert.ok(meta.modes.some((m: any) => m.id === "words") && meta.levels.length === 4 && meta.surahs.length === 114 && meta.juz.length === 30);
+  assert.equal((await call("/factory/cycles", OWNER, { name: "  " })).status, 400);
+  const c = await json("/factory/cycles", { name: "Грамматика  джуза Амма" });
+  assert.equal(c.name, "Грамматика джуза Амма"); assert.equal(c.status, "draft"); assert.equal(c.hasTemplate, false);
+  // Вид: содержимое поста в шаблон не попадает.
+  await json(`/factory/cycles/${c.id}/template`, { prefs: { pin: "gold", rows: [{ surah: 1, from: 1, to: 2 }], tafsirText: "x", picked: [1] } }, "PUT");
+  let feed = await json(`/factory/cycles/${c.id}/feed`);
+  assert.deepEqual(feed.template, { pin: "gold" });
+  assert.equal(feed.cycle.status, "draft", "без настроек цикл не идёт");
+  assert.equal(sent.length, 0);
+  assert.equal((await call(`/factory/cycles/${c.id}`, OWNER, { settings: { start: { surah: 1, ayah: 99 } } }, "PUT")).status, 400);
+  const on = await json(`/factory/cycles/${c.id}`, { about: "разбор слов", settings: { mode: "key", step: "ayahs", stepN: 2, books: ["tafsir-as-saadi-russian"], start: { surah: 1, ayah: 1 }, end: { surah: 1, ayah: 7 }, ahead: 2 } }, "PUT");
+  assert.equal(on.status, "active"); assert.equal(on.next, "1:5"); assert.equal(on.counts.preparing, 2); assert.equal(on.reserve, 2);
+  assert.equal(sent.length, 2, "первые два поста сразу в очереди");
+  feed = await json(`/factory/cycles/${c.id}/feed`);
+  assert.deepEqual(feed.posts.map((p: any) => [p.n, p.from, p.to, p.state, p.title]), [[1, 1, 2, "preparing", "Аль-Фатиха 1–2"], [2, 3, 4, "preparing", "Аль-Фатиха 3–4"]]);
+  // Запас полон: двигатель ничего не добавляет. Пост пропущен — добавляет следующий, а в конце аятов цикл закончен.
+  await factoryTick(env);
+  assert.equal(sent.length, 2);
+  env.DB.prepare(`UPDATE factory_posts SET state = 'skipped' WHERE n = 1`).run();
+  await factoryTick(env);
+  assert.equal(sent.length, 3);
+  env.DB.prepare(`UPDATE factory_posts SET state = 'skipped' WHERE n = 2`).run();
+  await factoryTick(env);
+  const done = await json(`/factory/cycles/${c.id}`);
+  assert.equal(done.status, "done"); assert.equal(done.next, null);
+  assert.deepEqual((await json(`/factory/cycles/${c.id}/feed`)).posts.map((p: any) => [p.from, p.to]), [[5, 6], [7, 7]]);
+  // Начало цикла после первого поста уже не сдвигается.
+  const moved = await json(`/factory/cycles/${c.id}`, { settings: { ...done.settings, start: { surah: 2, ayah: 1 } } }, "PUT");
+  assert.equal(moved.next, null);
+  // Чужой цикл не виден и не удаляется.
+  env.DB.prepare(`UPDATE factory_cycles SET user_id = ?`).bind(USER).run();
+  assert.equal((await call(`/factory/cycles/${c.id}`, OWNER)).status, 404);
+  assert.equal((await call(`/factory/cycles/${c.id}`, OWNER, undefined, "DELETE")).status, 404);
+});
+
+test("подготовка поста: цитаты из общей базы, ИИ называет предложения, текст слово в слово, запись в блокнот", async () => {
+  const asked = { quotes: 0, pick: 0, system: [] as string[] };
+  const restore = withFetch(asked);
+  try {
+    const { json, sent, env } = setup();
+    const c = await json("/factory/cycles", { name: "Слова Фатихи" });
+    await json(`/factory/cycles/${c.id}/template`, { prefs: { pin: "gold" } }, "PUT");
+    await json(`/factory/cycles/${c.id}`, { settings: { mode: "key", step: "ayahs", stepN: 1, books: ["tafsir-as-saadi-russian"], start: { surah: 1, ayah: 1 }, prompt: "Только слова.", level: "beginner", ahead: 1 } }, "PUT");
+    assert.equal(sent.length, 1);
+    await runFactoryMessage(env, sent[0]!.factory!);
+    let feed = await json(`/factory/cycles/${c.id}/feed`);
+    const p = feed.posts[0];
+    assert.equal(p.state, "review", p.error);
+    assert.equal(p.text, "«ٱلْحَمْدُ». ас-Саади: Слово «хвала» означает восхваление Аллаха за Его совершенные качества и за Его милости к рабам.");
+    assert.deepEqual(p.parts.map((x: any) => [x.k, x.book, x.word]), [["1:1", "ас-Саади", "ٱلْحَمْدُ"]]);
+    assert.deepEqual(p.poster, { ar: "آية 1", tr: "Аят 1" });
+    assert.equal(asked.quotes, 1); assert.equal(asked.pick, 1);
+    const sys = asked.system.find((s) => s.startsWith("You are the editor"))!;
+    assert.ok(sys.includes("Слова Фатихи") && sys.includes("Только слова.") && sys.includes("does not know Arabic"));
+    const nb = JSON.parse(env.BUCKET.stored.get(`users/${OWNER}/quran/notebook.json`));
+    assert.equal(nb.items.length, 1); assert.equal(nb.items[0].k, "1:1"); assert.equal(nb.items[0].book, "tafsir-as-saadi-russian"); assert.ok(p.text.includes(nb.items[0].text));
+    // Правка текста владельцем; озвучен → после правки снова на проверку.
+    await json(`/factory/posts/${p.id}`, { state: "voiced" }, "PUT");
+    const ed = await json(`/factory/posts/${p.id}`, { text: "Мой текст." }, "PUT");
+    assert.equal(ed.text, "Мой текст."); assert.equal(ed.edited, true); assert.equal(ed.state, "review");
+    // «Собрать заново» с пожеланием: цитаты книги уже в общей базе, ИИ только выбирает заново.
+    await json(`/factory/posts/${p.id}/redo`, { wish: "короче" });
+    assert.equal(sent.length, 2);
+    await runFactoryMessage(env, p.id);
+    feed = await json(`/factory/cycles/${c.id}/feed`);
+    assert.equal(feed.posts[0].state, "review"); assert.equal(feed.posts[0].edited, false); assert.ok(feed.posts[0].text.startsWith("«ٱلْحَمْدُ»"));
+    assert.equal(asked.quotes, 1, "книга второй раз не разбирается"); assert.equal(asked.pick, 2);
+    assert.ok(asked.system.at(-1)!.includes("короче"));
+    assert.equal(JSON.parse(env.BUCKET.stored.get(`users/${OWNER}/quran/notebook.json`)).items.length, 1, "в блокноте без повторов");
+    // Пропустить и вернуть.
+    assert.equal((await json(`/factory/posts/${p.id}`, { state: "skipped" }, "PUT")).state, "skipped");
+    assert.equal((await json(`/factory/cycles/${c.id}/feed`)).posts.length, 0);
+  } finally { restore(); }
+});
+
+test("подготовка, которая падает, пробуется снова и в конце помечается понятной ошибкой", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => new Response("down", { status: 500 })) as typeof fetch;
+  try {
+    const { json, sent, env } = setup();
+    const c = await json("/factory/cycles", { name: "Цикл" });
+    await json(`/factory/cycles/${c.id}/template`, { prefs: {} }, "PUT");
+    await json(`/factory/cycles/${c.id}`, { settings: { mode: "key", step: "ayahs", books: ["tafsir-as-saadi-russian"], start: { surah: 1, ayah: 1 }, ahead: 1 } }, "PUT");
+    const id = sent[0]!.factory!;
+    await runFactoryMessage(env, id);
+    let p = (await json(`/factory/cycles/${c.id}/feed`)).posts[0];
+    assert.equal(p.state, "preparing"); assert.equal(sent.length, 2, "после сбоя пост сам встаёт в очередь снова");
+    // Шестая неудача подряд — последняя.
+    env.DB.prepare(`UPDATE factory_posts SET tries = 5 WHERE id = ?`).bind(id).run();
+    await runFactoryMessage(env, id);
+    p = (await json(`/factory/cycles/${c.id}/feed`)).posts[0];
+    assert.equal(p.state, "failed"); assert.match(p.error, /Не получилось подготовить/);
+    assert.equal(sent.length, 2);
+  } finally { globalThis.fetch = real; }
+});
+
+test("вход с компьютера: ссылка на 10 минут меняется на пропуск на 30 дней; чужой и просроченный не проходят", async () => {
+  const { env } = setup();
+  const t0 = 1_800_000_000_000;
+  const link = await webLink(env, OWNER, t0);
+  assert.ok(link.startsWith("https://bot.example/app/factory/?k="));
+  const k = new URL(link).searchParams.get("k")!;
+  assert.equal(await webPassFromLink(env, k, t0 + 11 * 60_000), null, "ссылка старше 10 минут");
+  assert.equal(await webPassFromLink(env, k.replace(/.$/, (ch) => (ch === "0" ? "1" : "0")), t0), null, "подпись не та");
+  const r = (await webPassFromLink(env, k, t0 + 60_000))!;
+  assert.equal(r.uid, OWNER); assert.ok(r.pass.startsWith("web:"));
+  assert.equal(await webPassUser(env, r.pass, t0 + 29 * 24 * 3600_000), OWNER);
+  assert.equal(await webPassUser(env, r.pass, t0 + 31 * 24 * 3600_000), null, "пропуск истёк");
+  assert.equal(await webPassUser(env, `web:${k}`, t0), null, "ссылка не годится как пропуск");
+  assert.equal(await webPassUser(env, "query_id=1&hash=abc", t0), null);
+  // Пропуск другого аккаунта (не владельца) в API не пускает.
+  const other = (await webPassFromLink(env, new URL(await webLink(env, USER)).searchParams.get("k")!))!;
+  assert.equal(await webOwner(env, other.pass), null);
+  const mine = (await webPassFromLink(env, new URL(await webLink(env, OWNER)).searchParams.get("k")!))!;
+  assert.equal((await webOwner(env, mine.pass))?.id, OWNER);
+});

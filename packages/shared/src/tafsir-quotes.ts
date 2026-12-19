@@ -24,6 +24,9 @@ export const QUOTE_TAGS = {
   word: "Выбор слова",
   order: "Порядок и построение",
   accent: "Акцент и цель",
+  // «Слова и грамматика» (Mi 2026-12-19, циклы «Контент-завода»): the hard words of the ayah and how they are built.
+  gram: "Грамматика",
+  idiom: "Оборот речи",
 } as const;
 export type QuoteTag = keyof typeof QUOTE_TAGS;
 export const isQuoteTag = (x: unknown): x is QuoteTag => typeof x === "string" && Object.hasOwn(QUOTE_TAGS, x);
@@ -110,6 +113,21 @@ export const QUOTE_MODES = {
     defaults: ["ar-tafseer-tahrir-al-tanwir", "tafsir-al-razi", "nazam-al-durar-al-biqa-i", "al-bahr-al-muhit"],
     explain: true,
     max: 10,
+  },
+  // Mi 2026-12-19 («цикл по грамматике: что такое قَوْلًا ثَقِيلًا, что говорили муфассиры»).
+  words: {
+    title: "Слова и грамматика",
+    about: "Трудные слова и обороты аята: что они значат, как построены и что о них сказали муфассиры",
+    focus: [
+      "Choose ONLY the places where the author explains a word or an expression of the ayah itself: its lexical meaning and root, a meaning that a plain translation loses, a rare form or pattern (sarf),",
+      "the grammar of the construction (i'rab, what a word refers to, an omitted word), an Arabic idiom or figure of speech, and the sayings of the Companions and the early scholars about what the word means.",
+      "A good passage names the word and gives its explanation in one complete thought. Leave out: retelling of the ayah as a whole, stories, rulings of fiqh, chains of narrators, variant readings without a difference in meaning.",
+      "If the text explains no word of these ayahs, return [].",
+    ].join(" "),
+    tags: ["lang", "gram", "idiom", "word", "meaning"],
+    defaults: ["ar-tafsir-al-tabari", "ar-tafsir-al-baghawi", "ar-tafseer-tahrir-al-tanwir", "al-dur-al-masun-lil-samin-al-halabi"],
+    explain: false,
+    max: 12,
   },
 } as const satisfies Record<string, QuoteMode>;
 export type QuoteModeId = keyof typeof QUOTE_MODES;

@@ -22,3 +22,4 @@ export * from "./quran-markup.ts";
 export * from "./tafsir-quotes.ts";
 export * from "./yt-trends.ts";
 export * from "./dalil.ts";
+export * from "./factory.ts";

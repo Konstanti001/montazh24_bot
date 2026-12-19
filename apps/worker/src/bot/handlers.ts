@@ -14,6 +14,7 @@ import { quranEnabled } from "../lib/quran.ts";
 import { addVoiceSample, finishClone, recordingVoice, textReelsEnabled } from "../lib/textreels.ts";
 import { disconnect, onPublishChoice, platformFromCode, PLATFORM_NAMES, sendAccounts, startPublish } from "../lib/publish.ts";
 import { sendTrends } from "../lib/yt-trends.ts";
+import { webLink } from "../factory/web.ts";
 import { moreButtonData, pickRandomTheme, searchSounds, soundQuery, SOUND_THEMES } from "../lib/sounds.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
@@ -86,6 +87,12 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
   if (/^\/trends(@\w+)?(\s|$)/.test(msg.text ?? "") && (isOwner(env, user.id) || isAdmin(env, user.id))) {
     await tg.sendMessage(msg.chat.id, "📈 Собираю, что залетает на YouTube за неделю. Это займёт около минуты.");
     await sendTrends(env, [msg.chat.id]);
+    return;
+  }
+  // «Контент-завод» (Mi 2026-12-19): только владельцу. Кнопка открывает циклы в Telegram, ссылка — в браузере компьютера.
+  if (/^\/zavod(@\w+)?(\s|$)/.test(msg.text ?? "") && isOwner(env, user.id)) {
+    await tg.sendMessage(msg.chat.id, `🏭 <b>Контент-завод</b>: циклы Коран-рилсов.\n\nС компьютера откройте эту ссылку в браузере (она действует 10 минут, потом браузер запомнит вход на 30 дней):\n${await webLink(env, user.id)}`,
+      [[{ text: "🏭 Открыть циклы", web_app: { url: `${env.PUBLIC_URL}/app/factory/` } }]]);
     return;
   }
   if (/^\/accounts(@\w+)?(\s|$)/.test(msg.text ?? "")) {

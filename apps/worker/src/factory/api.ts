@@ -1,0 +1,188 @@
+import { Hono } from "hono";
+import {
+  CycleSettingsSchema, cycleBooks, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
+  SURAH_NAMES, templatePrefs, unitLabel, type QuoteModeId,
+} from "@montazher/shared";
+import { isOwner, QuranError, type Env, type UserRow } from "./bridge.ts";
+import {
+  countPosts, createCycle, deleteCycle, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
+  type Cycle, type Post, type PostState,
+} from "./db.ts";
+import { createNextPost, draftPrompt } from "./engine.ts";
+
+/**
+ * The pages of «Контент-завод» talk to these addresses. Only the owner: the cycles spend the AI and publish under his
+ * name (Mi 2026-12-19: «доступ только мне»).
+ */
+type Ctx = { Bindings: Env; Variables: { user: UserRow } };
+export const factory = new Hono<Ctx>();
+factory.use("*", async (c, next) => {
+  if (!isOwner(c.env, c.get("user").id)) return c.json({ error: "forbidden" }, 403);
+  await next();
+});
+factory.onError((e, c) => {
+  if (e instanceof QuranError) return c.json({ error: e.message }, e.status as 400);
+  console.error("factory api", e);
+  return c.json({ error: "internal" }, 500);
+});
+
+const MAX_CYCLES = 30, TEMPLATE_BYTES = 120_000;
+const cleanName = (x: unknown) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, FACTORY_NAME_MAX);
+const title = (p: { surah: number; from: number; to: number }) => `${SURAH_NAMES[p.surah - 1] ?? ""} ${unitLabel(p).split(":")[1]}`;
+
+async function cycleView(env: Env, c: Cycle) {
+  const counts = await postCounts(env, c.id);
+  const sum = (states: readonly PostState[]) => states.reduce((n, s) => n + (counts[s] ?? 0), 0);
+  return {
+    id: c.id, name: c.name, about: c.about, status: c.status, settings: c.settings, hasTemplate: !!c.template, books: cycleBooks(c.settings),
+    next: c.cursor ? `${c.cursor.surah}:${c.cursor.ayah}` : null, reserve: cycleReserve(c.settings),
+    counts: { check: sum(["review", "voiced"]), preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
+  };
+}
+const postView = (p: Post) => ({
+  id: p.id, n: p.n, surah: p.surah, from: p.from, to: p.to, title: title(p), state: p.state, text: p.content.text ?? "", edited: p.edited,
+  parts: (p.content.parts ?? []).map((x) => ({ k: x.k, book: QUOTE_BOOKS[x.book]?.title ?? x.book, word: x.word ?? "", text: x.text })),
+  poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "",
+});
+
+/** What the pages need to draw the settings: the modes, the levels, the books, the surahs and the juz. */
+factory.get("/meta", (c) => c.json({
+  modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, defaults: m.defaults })),
+  levels: Object.entries(FACTORY_LEVELS).map(([id, l]) => ({ id, title: l.title, about: l.about })),
+  books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, lang: b.lang, group: b.group })),
+  surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
+  juz: JUZ_STARTS,
+  defaults: CycleSettingsSchema.parse({}),
+  ai: Boolean(c.env.ANTHROPIC_API_KEY),
+}));
+
+factory.get("/cycles", async (c) => {
+  const list = await listCycles(c.env, c.get("user").id);
+  return c.json({ cycles: await Promise.all(list.map((x) => cycleView(c.env, x))) });
+});
+factory.post("/cycles", async (c) => {
+  const user = c.get("user");
+  const b = await c.req.json<{ name?: unknown }>().catch(() => ({} as never));
+  const name = cleanName(b.name);
+  if (!name) return c.json({ error: "bad_request" }, 400);
+  if ((await listCycles(c.env, user.id)).length >= MAX_CYCLES) return c.json({ error: "too_many" }, 409);
+  return c.json(await cycleView(c.env, await createCycle(c.env, user.id, name)));
+});
+factory.get("/cycles/:id", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  return cy ? c.json(await cycleView(c.env, cy)) : c.json({ error: "not_found" }, 404);
+});
+
+/** The first posts are made at once when the cycle starts, so there is something to look at in a few minutes. */
+async function start(env: Env, id: string) {
+  const cy = (await getCycle(env, id, null))!;
+  if (cy.status !== "active" || !cy.template || !cy.cursor) return;
+  const have = await countPosts(env, cy.id, RESERVE_STATES);
+  for (let i = have; i < Math.min(2, cycleReserve(cy.settings)); i++) if (!(await createNextPost(env, cy))) break;
+}
+factory.put("/cycles/:id", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ name?: unknown; about?: unknown; settings?: unknown; status?: unknown }>().catch(() => ({} as never));
+  const patch: Parameters<typeof updateCycle>[2] = {};
+  if (b.name !== undefined) { const name = cleanName(b.name); if (!name) return c.json({ error: "bad_request" }, 400); patch.name = name; }
+  if (b.about !== undefined) patch.about = String(b.about ?? "").trim().slice(0, 600);
+  if (b.settings !== undefined) {
+    const r = CycleSettingsSchema.safeParse(b.settings);
+    if (!r.success) return c.json({ error: "bad_settings", detail: r.error.issues[0]?.path.join(".") ?? "" }, 400);
+    patch.settings = r.data;
+    // Where the cycle starts can be moved until its first post exists; after that the walk goes on from where it is.
+    const any = Object.keys(await postCounts(c.env, cy.id)).length > 0;
+    if (!any) patch.cursor = r.data.start;
+    if (cy.status === "draft" && cy.template) patch.status = "active";
+  }
+  if (b.status === "paused" && cy.status === "active") patch.status = "paused";
+  if (b.status === "active" && cy.status === "paused") patch.status = cy.cursor ? "active" : "done";
+  await updateCycle(c.env, cy.id, patch);
+  await start(c.env, cy.id);
+  return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
+});
+/** «Одобрить вид»: the choices of the «Reels Коран» page become the cycle's template (without what belongs to one post). */
+factory.put("/cycles/:id/template", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ prefs?: unknown }>().catch(() => ({} as never));
+  if (!b.prefs || typeof b.prefs !== "object" || Array.isArray(b.prefs)) return c.json({ error: "bad_request" }, 400);
+  const template = templatePrefs(b.prefs as Record<string, unknown>);
+  if (JSON.stringify(template).length > TEMPLATE_BYTES) return c.json({ error: "too_large" }, 413);
+  // The settings were saved before the look (the owner came back to change it): the cycle may start.
+  const settled = cy.cursor !== null || cy.status !== "draft";
+  await updateCycle(c.env, cy.id, { template, ...(cy.status === "draft" && settled ? { status: "active" as const } : {}) });
+  await start(c.env, cy.id);
+  return c.json({ ok: true });
+});
+factory.delete("/cycles/:id", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  await deleteCycle(c.env, cy.id);
+  return c.json({ ok: true });
+});
+factory.post("/cycles/:id/prompt", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ name?: unknown; about?: unknown; mode?: unknown; level?: unknown }>().catch(() => ({} as never));
+  const s = readCycleSettings({ mode: b.mode, level: b.level });
+  return c.json({ prompt: await draftPrompt(c.env, cleanName(b.name) || cy.name, String(b.about ?? cy.about), QUOTE_MODES[s.mode as QuoteModeId].title, `${FACTORY_LEVELS[s.level].title} (${FACTORY_LEVELS[s.level].about})`) });
+});
+/** «Подготовить ещё один»: the next post now, without waiting for the engine's turn. */
+factory.post("/cycles/:id/more", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  if (!cy.template || cy.status === "draft") return c.json({ error: "not_ready" }, 409);
+  if (await countPosts(c.env, cy.id, ["preparing"]) >= 3) return c.json({ error: "busy" }, 409);
+  const id = await createNextPost(c.env, cy);
+  return id ? c.json({ id }) : c.json({ error: "done" }, 409);
+});
+
+/** The feed: the cycle's template and the posts that wait for the owner, in order. */
+factory.get("/cycles/:id/feed", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const posts = await listPosts(c.env, cy.id, FEED_STATES, 24);
+  return c.json({ cycle: await cycleView(c.env, cy), template: cy.template, posts: posts.map(postView) });
+});
+
+const OWNER_STATES: Record<string, readonly PostState[]> = {
+  // what the owner may do to a post from the page: from → to
+  skipped: ["review", "voiced", "failed"], review: ["skipped", "voiced"], voiced: ["review"], ready: ["review", "voiced"],
+};
+factory.put("/posts/:id", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ text?: unknown; state?: unknown; picked?: unknown }>().catch(() => ({} as never));
+  const patch: Parameters<typeof updatePost>[2] = {};
+  const content = { ...p.content };
+  if (typeof b.text === "string") {
+    const text = b.text.replace(/\r/g, "").trim();
+    if (!text) return c.json({ error: "empty" }, 400);
+    if (text.length > MAX_TAFSIR_CHARS) return c.json({ error: "tafsir_too_long" }, 400);
+    if (text !== (p.content.text ?? "")) {
+      content.text = text; patch.content = content; patch.edited = true;
+      // A changed text has to be voiced again before the reel is made.
+      if (p.state === "voiced") patch.state = "review";
+    }
+  }
+  if (Array.isArray(b.picked)) { content.picked = b.picked.slice(0, 40); patch.content = content; }
+  if (typeof b.state === "string") {
+    if (!OWNER_STATES[b.state]?.includes(patch.state ?? p.state)) return c.json({ error: "bad_state" }, 409);
+    patch.state = b.state as PostState;
+  }
+  await updatePost(c.env, p.id, patch);
+  return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/** «Собрать заново»: the AI composes the text again, with the owner's wish for this post. */
+factory.post("/posts/:id/redo", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!["review", "voiced", "failed", "skipped"].includes(p.state)) return c.json({ error: "bad_state" }, 409);
+  const b = await c.req.json<{ wish?: unknown }>().catch(() => ({} as never));
+  const wish = String(b.wish ?? "").trim().slice(0, 600);
+  await updatePost(c.env, p.id, { state: "preparing", tries: 0, error: null, content: { ...p.content, ...(wish ? { wish } : {}) } });
+  await c.env.RENDER_QUEUE.send({ factory: p.id });
+  return c.json({ ok: true });
+});
