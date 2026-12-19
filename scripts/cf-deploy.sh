@@ -54,13 +54,11 @@ export R2_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID"
 # free admin slot on the next deploy and get unlimited renders (2026-11-30).
 ADMINS_CUTOFF=1795977180000 # 2026-11-29 18:33 UTC, when the bot had 2 admins
 q() { $WR d1 execute montazher --remote --json --command "$1" 2>/dev/null | jq -r '.[0].results[].id' || true; }
-# The owner alone, for sections open only to Mi (the tafsir library, quotes; Mi 2026-12-19): the OWNER_ID secret
-# (Mi's Telegram id, seen in /balance) when it is set, else the first /start. ADMIN_IDS is sorted, so its first id is
-# not the owner. The first /start turned out not to be Mi's account (2026-12-19), hence the secret.
+# The owner of sections open only to Mi (the tafsir library, quotes) is written into the code (OWNER_TG_ID, Mi
+# 2026-12-19); the optional OWNER_ID secret may name one more account. The first /start is NOT Mi's account.
+# "none" (not empty) overwrites the first-/start id an earlier deploy put into the Worker's secrets.
 OWNER_ID=$(printf '%s' "${OWNER_ID:-}" | tr -cd '0-9')
-if [ -z "$OWNER_ID" ]; then
-  OWNER_ID=$(q "SELECT id FROM users ORDER BY created_at LIMIT 1" | { grep -E "^[0-9]+$" || true; } | head -n1)
-fi
+OWNER_ID=${OWNER_ID:-none}
 export OWNER_ID
 if [ -z "${ADMIN_IDS:-}" ]; then
   ADMIN_IDS=$( { q "SELECT id FROM users ORDER BY created_at LIMIT 1"; \

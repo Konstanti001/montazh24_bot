@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../env.ts";
-import { isAdmin, quota, quranExtras, type UserRow } from "../lib/db.ts";
+import { isAdmin, isOwner, quota, quranExtras, tafsirLib, type UserRow } from "../lib/db.ts";
 import { estimateCostUsd, FUNNEL, STAGE_LABELS, STEP_LABELS, type Step } from "../lib/events.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { Telegram } from "../lib/telegram.ts";
@@ -192,6 +192,7 @@ admin.get("/users/:id", async (c) => {
       id: u.id, username: u.username, firstName: u.first_name, language: u.language, createdAt: u.created_at,
       blocked: Boolean(u.blocked), isAdmin: isAdmin(c.env, u.id), credits: u.credits, renderLeft: q.unlimited ? null : q.total,
       quranExtras: quranExtras(c.env, u),
+      tafsirLib: tafsirLib(c.env, u), owner: isOwner(c.env, u.id),
     },
     totals: {
       videos: jobs.results.filter((j) => j.status === "done").length,
@@ -297,6 +298,21 @@ admin.post("/users/:id/quran-extras", async (c) => {
   const r = await c.env.DB.prepare(`UPDATE users SET quran_extras = ? WHERE id = ?`).bind(on ? 1 : 0, id).run();
   if (!r.meta.changes) return c.json({ error: "not_found" }, 404);
   return c.json({ ok: true, quranExtras: on || isAdmin(c.env, id) });
+});
+
+/**
+ * «Библиотека тафсиров и цитаты» (Mi 2026-12-19): open or close the tafsir library (classical tafsirs, hadiths, the AI
+ * translation) and the quotes for one account, found in the user list by @username. Opening it also opens the tafsir
+ * page («Коран: перевод и тафсир»). The owner has it always.
+ */
+admin.post("/users/:id/tafsir-lib", async (c) => {
+  const id = Number(c.req.param("id"));
+  const { on } = await c.req.json<{ on?: boolean }>().catch(() => ({ on: undefined }));
+  if (!Number.isSafeInteger(id) || typeof on !== "boolean") return c.json({ error: "bad_request" }, 400);
+  const r = await c.env.DB.prepare(on ? `UPDATE users SET tafsir_lib = 1, quran_extras = 1 WHERE id = ?` : `UPDATE users SET tafsir_lib = 0 WHERE id = ?`).bind(id).run();
+  if (!r.meta.changes) return c.json({ error: "not_found" }, 404);
+  const u = await c.env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(id).first<UserRow>();
+  return c.json({ ok: true, tafsirLib: u ? tafsirLib(c.env, u) : on, quranExtras: u ? quranExtras(c.env, u) : on });
 });
 
 function safeJson(s: string): Record<string, unknown> | null {

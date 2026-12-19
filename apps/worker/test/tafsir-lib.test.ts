@@ -13,15 +13,18 @@ import { fetchTafsirText } from "../src/lib/quran.ts";
 
 const OWNER = 100, ADMIN = 200, USER = 300;
 
-test("доступ к библиотеке: только владелец; TAFSIR_LIB=admins — админы, =all — все с тафсиром", () => {
-  const env = { ADMIN_IDS: `${ADMIN},${OWNER}`, OWNER_ID: String(OWNER) };
-  assert.equal(tafsirLib(env, { id: OWNER, quran_extras: 0 }), true);
+test("доступ к библиотеке: владелец вшит в код, другим — флажок из админки; TAFSIR_LIB=admins|all шире", async () => {
+  const { OWNER_TG_ID } = await import("../src/lib/db.ts");
+  const env = { ADMIN_IDS: `${ADMIN},${OWNER}` };
+  assert.equal(tafsirLib(env, { id: OWNER_TG_ID, quran_extras: 0 }), true, "Mi — всегда");
+  assert.equal(tafsirLib({ ...env, OWNER_ID: String(OWNER) }, { id: OWNER, quran_extras: 0 }), true, "секрет OWNER_ID добавляет ещё один");
   assert.equal(tafsirLib(env, { id: ADMIN, quran_extras: 0 }), false, "другой админ — нет");
   assert.equal(tafsirLib(env, { id: USER, quran_extras: 1 }), false);
+  assert.equal(tafsirLib(env, { id: USER, quran_extras: 0, tafsir_lib: 1 }), true, "открыл админ");
+  assert.equal(tafsirLib({ ...env, OWNER_ID: "none" }, { id: ADMIN, quran_extras: 0 }), false);
   assert.equal(tafsirLib({ ...env, TAFSIR_LIB: "admins" }, { id: ADMIN, quran_extras: 0 }), true);
   assert.equal(tafsirLib({ ...env, TAFSIR_LIB: "all" }, { id: USER, quran_extras: 1 }), true);
   assert.equal(tafsirLib({ ...env, TAFSIR_LIB: "all" }, { id: USER, quran_extras: 0 }), false, "без страницы тафсира — нет");
-  assert.equal(tafsirLib({ ADMIN_IDS: String(ADMIN) }, { id: ADMIN, quran_extras: 0 }), true, "владелец неизвестен — админы");
 });
 
 test("каталог: восемь книг первого набора в библиотеке, прежние открыты как были, русский ас-Саади добавлен", () => {

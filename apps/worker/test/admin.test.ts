@@ -271,6 +271,21 @@ test("админ открывает и закрывает пользовател
   assert.equal(((await (await call(`/admin/users/${OWNER}`, OWNER)).json()) as any).user.quranExtras, true, "у админа всегда");
 });
 
+test("«Библиотека тафсиров и цитаты»: админ открывает аккаунту (и страницу тафсира), закрывает", async () => {
+  const { raw, call } = setup();
+  let u = ((await (await call(`/admin/users/${USER}`, OWNER)).json()) as any).user;
+  assert.equal(u.tafsirLib, false);
+  const r = (await (await call(`/admin/users/${USER}/tafsir-lib`, OWNER, { method: "POST", body: JSON.stringify({ on: true }) })).json()) as any;
+  assert.equal(r.tafsirLib, true);
+  assert.equal(r.quranExtras, true, "страница тафсира открылась вместе с библиотекой");
+  const row = raw.prepare(`SELECT tafsir_lib, quran_extras FROM users WHERE id = ?`).get(USER) as any;
+  assert.deepEqual([row.tafsir_lib, row.quran_extras], [1, 1]);
+  assert.equal((await call(`/admin/users/${USER}/tafsir-lib`, USER, { method: "POST", body: JSON.stringify({ on: true }) })).status, 403, "не админ не может");
+  await call(`/admin/users/${USER}/tafsir-lib`, OWNER, { method: "POST", body: JSON.stringify({ on: false }) });
+  u = ((await (await call(`/admin/users/${USER}`, OWNER)).json()) as any).user;
+  assert.equal(u.tafsirLib, false);
+});
+
 test("«Сборки»: stages are kept in order, a deploy restart keeps the first run, medians per branch", async () => {
   const { raw, env, call } = setup();
   const { appendSteps, markAccepted, cleanSteps } = await import("../src/lib/job-steps.ts");
