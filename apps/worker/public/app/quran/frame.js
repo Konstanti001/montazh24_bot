@@ -5,8 +5,8 @@
 // Жесты, плашки и меню — screen.js; сохранение, чтецы, сборка — quran.js (сюда он приходит как `H`).
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
-import { rowLabel } from "./drum.js?v=20261219pp";
-import { logoBaseY, logoDesignY } from "./zones.js?v=20261219pp";
+import { rowLabel } from "./drum.js?v=20261219qr";
+import { logoBaseY, logoDesignY } from "./zones.js?v=20261219qr";
 import { logoPad } from "../logostyle.js";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
@@ -193,6 +193,7 @@ export function initFrame(H) {
     get titleOn() { return ck("titleOn"); }, set titleOn(v) { setCk("titleOn", v); },
     get titleText() { return $("titleText").value; }, set titleText(v) { H.setTitle(v); },
     get logoOn() { const l = H.logo(); return !!(l && l.has && l.enabled); }, set logoOn(v) { H.setLogoOn(v); },
+    get qrOn() { return H.qrOn(); }, set qrOn(v) { H.setQrOn(v); },
     get show() { return $("show").value || "ayah"; }, set show(v) { setVal("show", v); },
     get hl() { return ck("hlOn"); }, set hl(v) { setCk("hlOn", v); },
     get learn() { return ck("learnOn"); }, set learn(v) { setCk("learnOn", v); },
@@ -445,12 +446,22 @@ export function initFrame(H) {
         logo = `<div class="pk-lgfix" style="left:${cq(left)};top:${cq(top)}">${img}</div>`;
       }
     }
+    // «Паспорт ролика» (Mi 2026-12-19): QR-код источников цитат — отдельный слой, как логотип. Те же числа, что qrPos и
+    // drawQr в сборке: модуль 0,46 % ширины кадра, плашка 35 × 40,2 модуля, верхний правый угол ниже полосы плеера
+    // (7,5 % высоты у 9:16): левый, а правый — если в левом верхнем углу логотип.
+    let qr = "";
+    if (H.qrShown()) {
+      const mod = Math.max(3, Math.round(W * 0.0046)), qw = 35 * mod, qh = qw * 201 / 175;
+      const lgTL = lb && !lb.stack && (typeof lb.lg.x === "number" && typeof lb.lg.y === "number" ? lb.lg.x < 0.5 && lb.lg.y < 0.3 : lb.lg.corner === "topLeft");
+      const mx = Math.round(W * 0.045), my = F.h / W > 1.5 ? Math.round(F.h * 0.075) : mx;
+      qr = `<div class="pk-lgfix" style="left:${cq(lgTL ? W - qw - mx : mx)};top:${cq(my)}"><img class="pk-logo" data-k="qr" alt="QR-код источников" draggable="false" src="./qr-sample.svg" style="width:${cq(qw)};height:${cq(qh)};opacity:1"></div>`;
+    }
     const recEl = p.reciter ? `<div class="pk-pabs" data-u="rec" ${spot("rec", `bottom:${((1 - pv.rec.y) * 100).toFixed(2)}%`)}"><div class="pk-prec" data-k="rec" style="${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? `text-shadow:0 0 ${cq(13)} rgba(255,255,255,.55);` : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div></div>` : "";
     return (d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")
       + (label && !labIn ? `<div class="pk-pabs lb" data-u="lb" ${spot("label", `top:${(pv.label.y * 100).toFixed(2)}%`)}">${lab(false)}</div>` : "")
       + (block ? `<div class="pk-pblock" style="${place};${plate}">${block}</div>` : "")
       + (d.line === "fixed" && !(lineWithHead && (head || topic)) ? `<div class="pk-pabs" data-u="ln" data-fixed="1" data-z="${d.positionY < 0.5 ? "top" : "bottom"}" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
-      + heads + logo + recEl;
+      + heads + logo + qr + recEl;
   }
 
   // ---------- фон кадра ----------
