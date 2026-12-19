@@ -2,8 +2,8 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261219tf";
-import { mountDrum } from "./drum.js?v=20261219tf";
+import { stackZones } from "./zones.js?v=20261219tq";
+import { mountDrum } from "./drum.js?v=20261219tq";
 import { pushBack } from "../backstack.js";
 
 export function mountScreen(A, H) {

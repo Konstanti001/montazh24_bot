@@ -1,12 +1,13 @@
 import { Hono } from "hono";
 import {
-  estimateSeconds, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
+  estimateSeconds, isQuoteBook, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, quranExtras, type UserRow } from "../lib/db.ts";
+import { findQuotes, quotesAllowed } from "../lib/tafsir-quotes.ts";
 import { logEvent } from "../lib/events.ts";
 import {
   ayahSeconds, countAyahs, mp3Seconds, fetchAyahs, fetchTafsir, fetchTafsirText, qcache, rangeKeys, recitationKey, istiadhaKey, sha16, tafsirOwnKey, tafsirPlan, translationPlan,
@@ -232,6 +233,12 @@ quran.get("/config", async (c) => {
     qf: qfConfigured(c.env),
     canSummarize: Boolean(c.env.ANTHROPIC_API_KEY),
     maxTafsirChars: MAX_TAFSIR_CHARS,
+    // «Цитаты из тафсиров» (Mi 2026-12-19, в разработке: пока только владельцу): книги и темы для страницы тафсира.
+    quotes: quotesAllowed(c.env, user) && c.env.ANTHROPIC_API_KEY ? {
+      books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, lang: b.lang, group: b.group })),
+      tags: Object.entries(QUOTE_TAGS).map(([id, title]) => ({ id, title })),
+      defaults: QUOTE_BOOKS_DEFAULT,
+    } : null,
   });
 });
 
@@ -760,6 +767,20 @@ quran.post("/tafsir/summary", async (c) => {
   await c.env.BUCKET.put(key, JSON.stringify({ text: out }), { httpMetadata: { contentType: "application/json" } }).catch((e) => console.error("summary keep failed", e));
   await logEvent(c.env, c.get("user").id, "quran_tafsir_summary", { detail: { slug, chars: text.length, out: out.length, targetSec } });
   return c.json({ text: out.slice(0, MAX_TAFSIR_CHARS), estSec: Math.round(estimateSeconds(out)) });
+});
+
+/**
+ * «Цитаты из тафсиров» (Mi 2026-12-19): exact passages of one book for one ayah, each with its theme, its ayah and, for
+ * an Arabic book, a translation. The page asks book by book and ayah by ayah and shows the cards as they come.
+ */
+quran.post("/tafsir/quotes", async (c) => {
+  if (!quotesAllowed(c.env, c.get("user"))) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ book?: unknown; surah?: unknown; ayah?: unknown }>().catch(() => ({} as never));
+  const surah = Number(b.surah), ayah = Number(b.ayah);
+  if (!isQuoteBook(b.book) || !Number.isInteger(surah) || surah < 1 || surah > 114 || !Number.isInteger(ayah) || ayah < 1 || ayah > (SURAH_AYAHS[surah - 1] ?? 0)) return c.json({ error: "bad_request" }, 400);
+  const r = await findQuotes(c.env, b.book, surah, ayah, fetch, c.env.BUCKET);
+  if (!r.cached && !r.empty) await logEvent(c.env, c.get("user").id, "quran_tafsir_quotes", { detail: { book: b.book, key: `${surah}:${ayah}`, n: r.quotes.length } });
+  return c.json(r);
 });
 
 /** The voice the page sends (the one of «Настройки → Голос»), checked as saved settings are. */
