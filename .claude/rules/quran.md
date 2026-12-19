@@ -313,7 +313,7 @@ paths:
   naql, fiqh, lang), `access` ("all" как было, "lib" — библиотека), у книг библиотеки `author` и `manner` для перевода.
   Современных авторов и сектантские тафсиры не берём (список «не берём» в доке). Ошибки spa5k: `ar-tafseer-tanwir-al-miqbas`
   отдаёт Ибн Ашура, `asseraj-fi-bayan-gharib-alquran` — ас-Саади, их не подключаем.
-- Доступ к библиотеке: только Mi (`tafsirLib`: `OWNER_ID` из `cf-deploy.sh`; секрет `TAFSIR_LIB=admins` — админам,
+- Доступ к библиотеке: только Mi (`tafsirLib`: `OWNER_ID` — секрет с Telegram id Mi, без него первый /start из `cf-deploy.sh`; секрет `TAFSIR_LIB=admins` — админам,
   `all` — всем с тафсиром). Mi: «открыть только мне пока… может быть, она и будет только одна для меня». Сервер не
   отдаёт книги библиотеки другим ни в `/config`, ни в `/tafsir*`, ни в `/render`.
 - Хадисы к аяту (`hadiths-by-ayah`, `lib/hadith.ts`): ссылки Quran.Foundation `/hadith_references/by_ayah/{s:a}/hadiths`
