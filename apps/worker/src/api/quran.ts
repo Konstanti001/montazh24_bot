@@ -24,7 +24,7 @@ import {
   acceptRecs, checkBatch, cleanBatchFiles, cleanName, cleanTitle as cleanRecTitle, createBatch, deleteRec, getRec, REC_COVER_MAX, recCompare, recCoverKey, recEnabled, recLook, recReciter,
   recRecitersFor, recView, removeRecs, renameRecs, reviewList, runRec, startRec, uploadedRec, type RecRow,
 } from "../lib/recordings.ts";
-import { ayahTopics, cleanCutOpts, cleanRecRanges, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, themeOf } from "@montazher/shared";
+import { ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, QUL_BASE, RUKU_COUNT, SUBTOPIC_COUNT, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, quranLookFonts, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
@@ -477,6 +477,10 @@ quran.get("/themes", async (c) => {
   return c.json({
     // Compact: [n, surah, from, to, name] for all 556 themes.
     themes: Array.from({ length: RUKU_COUNT }, (_, i) => { const t = themeOf(i + 1, names)!; return [t.n, t.surah, t.from, t.to, t.name]; }),
+    // The same for the passages of az-Zuhayli's tafsir (Mi 2026-12-19): a second markup shown next to ours in the search.
+    // Subtopics inside the ruku (QUL boundaries, our names; Mi 2026-12-18): the second level.
+    subtopics: Array.from({ length: SUBTOPIC_COUNT }, (_, i) => { const t = themeOf(QUL_BASE + i + 1, names)!; return [t.n, t.surah, t.from, t.to, t.name]; }),
+    zuhayli: Array.from({ length: ZUHAYLI_COUNT }, (_, i) => { const t = themeOf(ZUH_BASE + i + 1, names)!; return [t.n, t.surah, t.from, t.to, t.name]; }),
     items: await Promise.all(rows.map((r) => colOut(c.env, r, names))),
     editor: themesEditor(c.env, user.id),
   });
@@ -1043,7 +1047,7 @@ quran.post("/render", async (c) => {
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown;
       grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; dim?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
-    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean;
+    subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean; topicSrc?: unknown;
       /** Единый экран: переносы подписей (зоны), сдвиг блока текста и шрифты на выбор у вида из ленты. */
       at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown };
     read?: unknown; trWhen?: unknown; trVoice?: unknown; narrator?: unknown;
@@ -1139,7 +1143,8 @@ quran.post("/render", async (c) => {
         learn: body.subtitles?.learn === true,
         heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80),
         // «Тема» (Mi 2026-12-17): the theme of each ayah, with the admins' names; only where «Аяты по темам» is open.
-        ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env)) } : {}),
+        // The markup is the one the theme was picked from in the search (ruku or az-Zuhayli).
+        ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc)) } : {}),
         ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}) },
     });
   } catch (e) {

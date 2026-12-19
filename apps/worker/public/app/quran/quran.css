@@ -780,6 +780,9 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .th-sheet .th-search input::-webkit-search-cancel-button { filter: invert(.6); }
 .th-sheet .rc-row .rc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-count { color: var(--hint); font-size: 15px; }
+/* Разметки тем (2026-12-19): сегменты «Все · Руку · Подтемы · Зухайли» под поиском, как .tx-seg, но в четыре доли (13 px: iOS segmented control). */
+.th-seg { grid-template-columns: repeat(4, 1fr); margin: 10px 0 2px; }
+.th-seg button { padding: 0 4px; font-size: 13px; }
 .th-sheet .th-back .or-ic { width: 20px; height: 20px; margin-left: -4px; }
 .th-title { padding: 16px 4px 4px; }
 .th-name { font: 600 22px/1.25 -apple-system, system-ui, sans-serif; color: var(--text); }
