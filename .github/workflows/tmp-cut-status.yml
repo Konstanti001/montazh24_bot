@@ -11,4 +11,4 @@ jobs:
         run: |
           npx -y wrangler@4 d1 execute montazher --remote --json --command "SELECT reciter_id, surah, status, progress, updated_at, CAST(strftime('%s','now') AS INTEGER)*1000 AS now FROM own_reciter_surahs WHERE status NOT IN ('ready','done','error') LIMIT 20"
           npx -y wrangler@4 d1 execute montazher --remote --json --command "SELECT id, status, progress, updated_at, CAST(strftime('%s','now') AS INTEGER)*1000 AS now FROM quran_recordings WHERE status IN ('queued','finding','cutting') LIMIT 20"
-          npx -y wrangler@4 d1 execute montazher --remote --json --command "SELECT id, kind, status, created_at, CAST(strftime('%s','now') AS INTEGER)*1000 AS now FROM jobs WHERE status IN ('queued','starting','transcribing','rendering','uploading') ORDER BY created_at DESC LIMIT 20"
+          npx -y wrangler@4 d1 execute montazher --remote --json --command "SELECT id, status, created_at, CAST(strftime('%s','now') AS INTEGER)*1000 AS now FROM jobs WHERE status IN ('queued','starting','transcribing','rendering','uploading') ORDER BY created_at DESC LIMIT 20"
