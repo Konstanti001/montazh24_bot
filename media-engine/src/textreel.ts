@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
-  QURAN_RECITERS, QURAN_RECITERS_AR, type BuiltinReciter, QURAN_TAFSIRS, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
+  QURAN_RECITERS, QURAN_RECITERS_AR, type BuiltinReciter, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLang, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText,
 } from "@montazher/shared";
 import { probe, run, runOk, wasInterrupted } from "./ffmpeg.ts";
@@ -601,7 +601,8 @@ export async function buildMp3(voicePath: string, words: Word[], total: number, 
  */
 export async function voiceTafsir(dir: string, spec: TextReelSpec, job: Pick<TextReelRequest, "tafsirAudioUrl" | "tafsirCache" | "ownVoices">, keys = keysFromEnv()): Promise<{ path: string; words: Word[]; duration: number }> {
   const t = spec.quran!.tafsir!;
-  const language = QURAN_TAFSIRS[t.slug].lang;
+  // An Arabic tafsir translated into Russian (Mi 2026-12-19) is read by the Russian narrator.
+  const language = tafsirLang(t.slug, t.text);
   if (t.voice === "own") {
     if (!job.tafsirAudioUrl) throw new Error("Запись тафсира не найдена");
     const raw = join(dir, "tafsir-own");
@@ -741,7 +742,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
         const name = b.subtitles.reciter.lang === "ru" ? (own?.ru ?? QURAN_RECITERS[r]) : (own?.ar || own?.ru || QURAN_RECITERS_AR[r]);
         (labels ??= []).push({ text: name, start: 0, end: voice.duration + TAIL_SEC, kind: "reciter" });
       }
-      const to = tr || (spec.quran.tafsir ? QURAN_TAFSIRS[spec.quran.tafsir.slug].lang : "");
+      const to = tr || (spec.quran.tafsir ? tafsirLang(spec.quran.tafsir.slug, spec.quran.tafsir.text) : "");
       if (to && phrases.length) translation = { to, phrases };
     } else {
       await cb({ status: "voicing" });

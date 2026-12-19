@@ -53,8 +53,12 @@ export R2_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID"
 # The cutoff freezes the list: before it, a new user's first video could fill a
 # free admin slot on the next deploy and get unlimited renders (2026-11-30).
 ADMINS_CUTOFF=1795977180000 # 2026-11-29 18:33 UTC, when the bot had 2 admins
+q() { $WR d1 execute montazher --remote --json --command "$1" 2>/dev/null | jq -r '.[0].results[].id' || true; }
+# The owner alone (the first /start) for sections open only to Mi, such as the tafsir library (Mi 2026-12-19).
+# ADMIN_IDS is sorted, so its first id is not the owner.
+OWNER_ID=$(q "SELECT id FROM users ORDER BY created_at LIMIT 1" | { grep -E "^[0-9]+$" || true; } | head -n1)
+export OWNER_ID
 if [ -z "${ADMIN_IDS:-}" ]; then
-  q() { $WR d1 execute montazher --remote --json --command "$1" 2>/dev/null | jq -r '.[0].results[].id' || true; }
   ADMIN_IDS=$( { q "SELECT id FROM users ORDER BY created_at LIMIT 1"; \
                  q "SELECT user_id AS id FROM jobs GROUP BY user_id HAVING MIN(created_at) < $ADMINS_CUTOFF ORDER BY MIN(created_at) LIMIT 2"; } \
                | { grep -E "^[0-9]+$" || true; } | sort -u | paste -sd, - )
@@ -63,7 +67,7 @@ export ADMIN_IDS
 # Only the count goes to the log: the repository is public, so ids stay out of it.
 echo "admins: $(printf '%s' "${ADMIN_IDS:-}" | tr ',' '\n' | grep -c . || true)"
 node -e '
-  const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_WEBHOOK_SECRET","INTERNAL_SECRET","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","STT_API_KEY","ANTHROPIC_API_KEY","ADMIN_IDS","PIXABAY_API_KEY","PEXELS_API_KEY","OPENAI_API_KEY","ELEVENLABS_API_KEY","GEMINI_API_KEY","GEMINI_TTS_MODEL","GOOGLE_TTS_API_KEY","TEXT_REELS","QURAN_REELS","TAFSIR_QUOTES","QF_CLIENT_ID","QF_CLIENT_SECRET","FREESOUND_API_KEY","PUBLISH","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","PINTEREST_APP_ID","PINTEREST_APP_SECRET","PINTEREST_SANDBOX"];
+  const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_WEBHOOK_SECRET","INTERNAL_SECRET","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","STT_API_KEY","ANTHROPIC_API_KEY","ADMIN_IDS","OWNER_ID","PIXABAY_API_KEY","PEXELS_API_KEY","OPENAI_API_KEY","ELEVENLABS_API_KEY","GEMINI_API_KEY","GEMINI_TTS_MODEL","GOOGLE_TTS_API_KEY","TEXT_REELS","QURAN_REELS","TAFSIR_QUOTES","TAFSIR_LIB","QF_CLIENT_ID","QF_CLIENT_SECRET","FREESOUND_API_KEY","PUBLISH","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","PINTEREST_APP_ID","PINTEREST_APP_SECRET","PINTEREST_SANDBOX"];
   const out = {}; for (const n of names) if (process.env[n]) out[n] = process.env[n];
   require("fs").writeFileSync("/tmp/secrets.json", JSON.stringify(out), { mode: 0o600 });'
 $WR secret bulk /tmp/secrets.json

@@ -58,6 +58,7 @@ jobs:
           TEXT_REELS: ${{ secrets.TEXT_REELS }}
           TAFSIR_QUOTES: ${{ secrets.TAFSIR_QUOTES }}
           QURAN_REELS: ${{ secrets.QURAN_REELS }}
+          TAFSIR_LIB: ${{ secrets.TAFSIR_LIB }}
           QF_CLIENT_ID: ${{ secrets.QF_CLIENT_ID }}
           QF_CLIENT_SECRET: ${{ secrets.QF_CLIENT_SECRET }}
           FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}

@@ -35,7 +35,7 @@ const S = { durs: new Map(), trWhen: "end", trVoice: "kuliev", cfg: null, rows: 
   projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
   // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
   read: "ar",
-  tf: { full: "", for: "", mode: "full", sec: 60, voice: "tts", ownId: null, ownUrl: null, vcfg: null, vp: null, loading: null } };
+  tf: { full: "", tr: "", trOf: "", for: "", mode: "full", sec: 60, voice: "tts", ownId: null, ownUrl: null, vcfg: null, vp: null, loading: null } };
 const STATUS = {
   // Рядом идут часики, поэтому без многоточий и эмодзи (Mi 2026-12-15).
   queued: "В очереди", starting: "Запускаю", voicing: "Озвучиваю тафсир", transcribing: "Готовлю",
@@ -55,6 +55,12 @@ const ERRORS = {
   no_tafsir: "В этом тафсире нет текста к выбранным аятам. Выберите другой тафсир.",
   tafsir_too_long: "Текст тафсира слишком длинный: сократите его или сделайте выжимку.",
   voice_not_ready: "Свой голос диктора ещё не готов. Выберите другой голос.",
+  no_lib: "Этот тафсир пока открыт только владельцу.",
+  qf_no_scope: "Хадисы к аяту: ключу Quran.Foundation не открыт доступ к хадисам. Его включают в кабинете Quran.Foundation.",
+  qf_not_configured: "Хадисы к аяту: не подключён ключ Quran.Foundation.",
+  translate_too_long: "Для перевода текст длинноват (больше 60 000 знаков): выберите меньше аятов или сделайте выжимку.",
+  translate_failed: "Перевод не получился. Попробуйте ещё раз.",
+  refused: "ИИ отказался переводить этот текст.",
 };
 
 async function api(path, opts = {}) {
@@ -648,9 +654,17 @@ async function trNarration() {
 }
 // ---------- tafsir: after the ayahs, read by the narrator or the user, its text on screen ----------
 const tfSlug = () => $("tafsir").value;
-const tfLang = () => S.cfg.tafsirs.find((t) => t.id === tfSlug())?.lang || "ru";
-/** Which tafsir and ayahs the text in the box belongs to. */
-const tfSig = () => `${tfSlug()}|${ranges().map((r) => `${r.surah}:${r.from}-${r.to}`).join(",")}`;
+const tfInfo = () => S.cfg.tafsirs.find((t) => t.id === tfSlug());
+/** The language of the text in the box: an Arabic tafsir translated by the AI is Russian (Mi 2026-12-19). */
+function tfLang(text = tfText()) {
+  const ar = (text.match(/[؀-ۿ]/g) || []).length, cyr = (text.match(/[Ѐ-ӿ]/g) || []).length;
+  return ar + cyr ? (cyr >= ar ? "ru" : "ar") : tfInfo()?.lang || "ru";
+}
+/** «На русском (перевод ИИ)»: only Mi for now, for an Arabic tafsir and the hadiths (some have no Russian text). */
+const tfCanRu = () => Boolean(S.cfg?.canTranslate) && (tfInfo()?.lang === "ar" || tfInfo()?.group === "sunnah");
+const tfRuOn = () => tfCanRu() && $("tfRu").checked;
+/** Which tafsir and ayahs the text in the box belongs to (and whether it is the Russian translation). */
+const tfSig = () => `${tfSlug()}|${ranges().map((r) => `${r.surah}:${r.from}-${r.to}`).join(",")}${tfRuOn() ? "|ru" : ""}`;
 const tfText = () => $("tafsirEdit").value.trim();
 /** «Цитаты из тафсиров» (только владельцу): модуль страницы, если сервер их открыл. */
 let Q = null;
@@ -677,12 +691,13 @@ function tfMeta() {
   const t = tfText();
   const over = t.length > tfMax();
   const m = $("tafsirMeta");
-  m.textContent = !t ? (S.tf.loading ? "Загружаю тафсир…" : "Текста пока нет")
+  m.textContent = !t ? (S.tf.loading ? S.tf.stage || "Загружаю тафсир…" : "Текста пока нет")
     : over ? `${t.length.toLocaleString("ru")} из ${tfMax().toLocaleString("ru")} знаков: сократите или сделайте выжимку`
     : `${t.length.toLocaleString("ru")} знаков · ≈ ${fmt(tfSec(t))}`;
   m.classList.toggle("over", over);
-  $("tafsirReload").classList.toggle("hidden", tfQuotes() || !S.tf.full || t === S.tf.full);
+  $("tafsirReload").classList.toggle("hidden", tfQuotes() || !S.tf.full || t === tfBaseNow());
   $("tafsirEdit").classList.toggle("ar", !tfQuotes() && tfLang() === "ar");
+  $("tfRuGrp").classList.toggle("hidden", tfQuotes() || !tfCanRu());
 }
 /** The ayahs or the tafsir changed: the text in the box no longer fits them. */
 function tafsirStale() {
@@ -704,10 +719,11 @@ async function ensureTafsir(force = false) {
   S.tf.loadingSig = sig;
   S.tf.loading = (async () => {
     tfMeta();
+    S.tf.stage = "Загружаю тафсир…";
     const r = await api("/quran/tafsir/text", { method: "POST", body: JSON.stringify({ slug: tfSlug(), ranges: ranges() }) });
     S.tf.full = String(r.text || "");
-    let text = r.text;
-    if (S.tf.mode === "summary" && S.cfg.canSummarize) text = await summarize(r.text);
+    // «Выжимка» with «На русском»: straight from the Arabic into Russian (a translation made earlier is used if there is one).
+    const text = S.tf.mode === "summary" && S.cfg.canSummarize ? await summarize(tfBaseNow()) : await tfBase();
     if (tfSig() !== sig) return tfText(); // the choice changed meanwhile: a newer load follows
     $("tafsirEdit").value = text;
     S.tf.for = sig;
@@ -717,8 +733,29 @@ async function ensureTafsir(force = false) {
   })();
   try { return await S.tf.loading; } finally { if (S.tf.loadingSig === sig) S.tf.loading = null; tfMeta(); }
 }
+/** The text as the source gives it, or its Russian translation when «На русском» is on. */
+const tfBaseNow = () => (tfRuOn() && S.tf.tr && S.tf.trOf === S.tf.full ? S.tf.tr : S.tf.full);
+async function tfBase() {
+  if (!tfRuOn() || !S.tf.full) return S.tf.full;
+  if (S.tf.tr && S.tf.trOf === S.tf.full) return S.tf.tr;
+  const source = S.tf.full;
+  // A long text goes in parts (about 5 000 letters, a minute each), three at a time; each part is kept on the server.
+  const ask = (part) => api("/quran/tafsir/translate", { method: "POST", body: JSON.stringify({ text: source, slug: tfSlug(), ref: tfRef(), ranges: ranges(), part }) });
+  const stage = (done, n) => { S.tf.stage = n > 1 ? `Перевожу на русский… ${done} из ${n} частей` : "Перевожу на русский… это до минуты"; tfMeta(); if (!$("busy").classList.contains("hidden")) $("busyText").textContent = S.tf.stage; };
+  stage(0, 1);
+  const first = await ask(0);
+  const out = [first.text];
+  let done = 1, next = 1;
+  stage(done, first.parts);
+  const worker = async () => { for (let i = next++; i < first.parts; i = next++) { out[i] = (await ask(i)).text; stage(++done, first.parts); } };
+  await Promise.all(Array.from({ length: Math.min(3, first.parts - 1) }, worker));
+  const text = out.map((x) => String(x || "").trim()).filter(Boolean).join("\n\n");
+  if (!text) throw new Error(ERRORS.translate_failed);
+  S.tf.tr = text; S.tf.trOf = source;
+  return text;
+}
 async function summarize(source) {
-  const r = await api("/quran/tafsir/summary", { method: "POST", body: JSON.stringify({ text: source, targetSec: S.tf.sec, slug: tfSlug(), ref: tfRef(), ranges: ranges() }) });
+  const r = await api("/quran/tafsir/summary", { method: "POST", body: JSON.stringify({ text: source, targetSec: S.tf.sec, slug: tfSlug(), ref: tfRef(), ranges: ranges(), ...(tfRuOn() ? { lang: "ru" } : {}) }) });
   if (typeof r.text !== "string" || !r.text.trim()) throw new Error("Выжимка не получилась. Попробуйте ещё раз.");
   return r.text;
 }
@@ -727,7 +764,7 @@ async function remakeSummary() {
   showBusy("Делаю выжимку…");
   try {
     if (!S.tf.full || S.tf.for !== tfSig()) { S.tf.mode = "full"; await ensureTafsir(true); S.tf.mode = "summary"; }
-    $("tafsirEdit").value = await summarize(S.tf.full || tfText());
+    $("tafsirEdit").value = await summarize(tfBaseNow() || tfText());
     S.tf.for = tfSig();
     stopListen(); tfMeta(); summary(); savePrefsSoon();
   } catch (e) { toast(e.message); } finally { hideBusy(); }
@@ -881,14 +918,16 @@ async function tafsirForBuild() {
   return { slug: tfVoiceSlug(), text, voice: S.tf.voice, ownId: S.tf.ownId || undefined, showText: $("tafsirShow").checked, narrator: S.tf.voice === "tts" ? S.tf.vp : undefined };
 }
 /**
- * Выбор тафсира строками (Mi 2026-12-19, тафсир в виде единого экрана): по видам — смысловые на русском, языковой разбор
- * на арабском; у выбранного галочка. Значение держит скрытый #tafsir, как раньше: его читают сохранение и сборка.
+ * Выбор тафсира строками (Mi 2026-12-19, тафсир в виде единого экрана): по видам, у выбранного галочка. Библиотека
+ * (Mi 2026-12-19: классические тафсиры, хадисы к аяту, фикх, ещё один языковой; пока только у Mi) — своими группами.
+ * Значение держит скрытый #tafsir, как раньше: его читают сохранение и сборка.
  */
-const TF_KINDS = [["ru", "Смысловые · на русском"], ["ar", "Языковой разбор · на арабском"]];
+const TF_KINDS = [["ru", "Смысловые · на русском"], ["sunnah", "Сунна · хадисы к аяту"], ["naql", "Классические тафсиры · на арабском"], ["fiqh", "С разбором фикха · на арабском"], ["lang", "Языковой разбор · на арабском"]];
+const tfGroup = (t) => t.group || (t.lang === "ar" ? "lang" : "ru");
 function renderTfList() {
   const box = $("tfList"), list = S.cfg?.tafsirs || [];
-  box.innerHTML = TF_KINDS.map(([lang, head]) => {
-    const items = list.filter((t) => (t.lang === "ar" ? "ar" : "ru") === lang);
+  box.innerHTML = TF_KINDS.map(([kind, head]) => {
+    const items = list.filter((t) => tfGroup(t) === kind);
     return items.length ? `<div class="tf-sec">${head}</div><div class="tf-grp" role="radiogroup" aria-label="${head}">`
       + items.map((t) => `<button type="button" class="tf-li" role="radio" aria-checked="false" data-id="${esc(t.id)}"><span class="tf-nm">${esc(t.title.replace(/\s*\((языковой разбор|языковой)\)$/, ""))}</span><i class="tf-tick" aria-hidden="true"></i></button>`).join("")
       + `</div>` : "";
@@ -912,7 +951,7 @@ function initTafsir() {
     const was = S.tf.mode;
     setTfMode(v);
     if (v === "summary" && S.tf.full && tfText() === S.tf.full) remakeSummary();
-    else if (v === "full" && S.tf.full && S.tf.for === tfSig()) { $("tafsirEdit").value = S.tf.full; stopListen(); tfMeta(); }
+    else if (v === "full" && S.tf.full && S.tf.for === tfSig()) { $("tafsirEdit").value = tfBaseNow(); stopListen(); tfMeta(); }
     else if (v === "full" && was === "quotes") ensureTafsir(true).catch((e) => toast(e.message));
     else if (v === "quotes") { stopListen(); tfMeta(); }
     summary();
@@ -925,7 +964,7 @@ function initTafsir() {
   }));
   $("tfSummarize").onclick = remakeSummary;
   $("tafsirEdit").addEventListener("input", () => { stopListen(); tfMeta(); summary(); savePrefsSoon(); });
-  $("tafsirReload").onclick = () => { if (!S.tf.full) return; $("tafsirEdit").value = S.tf.full; setTfMode("full"); stopListen(); tfMeta(); summary(); savePrefsSoon(); };
+  $("tafsirReload").onclick = () => { if (!S.tf.full) return; $("tafsirEdit").value = tfBaseNow(); setTfMode("full"); stopListen(); tfMeta(); summary(); savePrefsSoon(); };
   $("tfSelf").addEventListener("change", () => setTfVoice($("tfSelf").checked ? "own" : "tts"));
   $("tfVoiceLink").onclick = pickNarrator;
   $("tfListen").onclick = listenTafsir;
@@ -933,6 +972,13 @@ function initTafsir() {
   $("tfRec").onclick = toggleRecord;
   $("tfFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) uploadOwn(f, `Файл «${f.name.slice(0, 40)}»`); };
   $("tafsir").addEventListener("change", () => { S.tf.full = ""; tafsirStale(); });
+  // «На русском (перевод ИИ)»: the text is made again from the source, translated or not; the translation is kept.
+  $("tfRu").addEventListener("change", async () => {
+    haptic(); stopListen(); savePrefsSoon();
+    if (!$("tafsirOn").checked) return tfMeta();
+    if (tfRuOn()) showBusy(S.tf.mode === "summary" ? "Делаю выжимку на русском…" : "Перевожу на русский…");
+    try { await ensureTafsir(true); } catch (e) { toast(e.message); } finally { hideBusy(); }
+  });
   $("tafsirOn").addEventListener("change", () => { if ($("tafsirOn").checked) { loadNarrator().catch(() => {}); ensureTafsir().catch((e) => toast(e.message)); } });
   $("tafsirLink").onclick = () => { haptic(); openTafsir(); };
   $("tfBack").onclick = () => closeTafsir();
@@ -2082,6 +2128,7 @@ function applyPrefs(p, fromLink) {
   if (p.tafsirSec) { S.tf.sec = p.tafsirSec; $("tfLen").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.s) === p.tafsirSec)); }
   if (p.tafsirVoice) setTfVoice(p.tafsirVoice);
   if (p.tafsirOwn) ownFromPrefs(p.tafsirOwn);
+  if (typeof p.tafsirRu === "boolean") $("tfRu").checked = p.tafsirRu;
   if (typeof p.tafsirText === "string" && p.tafsirFor) { $("tafsirEdit").value = p.tafsirText; S.tf.for = p.tafsirFor; }
   if (p.output) S.output = p.output;
   if (p.format) S.format = p.format;
@@ -2132,7 +2179,7 @@ function collectPrefs() {
     // The text is kept with the ayahs it is for; a text longer than the limit is loaded again next time.
     ...(tfText() && tfText().length <= tfMax() && S.tf.for ? { tafsirText: tfText(), tafsirFor: S.tf.for } : {}),
     ...(Q ? Q.prefs() : {}),
-    tafsirMode: S.tf.mode, tafsirSec: S.tf.sec, tafsirVoice: S.tf.voice, tafsirOwn: S.tf.ownId || undefined, tafsirShow: $("tafsirShow").checked,
+    tafsirMode: S.tf.mode, tafsirSec: S.tf.sec, tafsirRu: $("tfRu").checked || undefined, tafsirVoice: S.tf.voice, tafsirOwn: S.tf.ownId || undefined, tafsirShow: $("tafsirShow").checked,
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value),

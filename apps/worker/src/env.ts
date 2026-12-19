@@ -24,6 +24,11 @@ export interface Env {
   ANTHROPIC_API_KEY: string;
   /** Comma-separated Telegram user ids with unlimited renders (the owner). */
   ADMIN_IDS?: string;
+  /** The tafsir library (classical tafsirs, hadiths to the ayah, AI translation): unset = only the owner (first of
+   *  ADMIN_IDS), "admins" = the admins, "all" = everyone with the tafsir page. */
+  /** The owner alone (the first /start), set by cf-deploy.sh: sections open only to Mi. */
+  OWNER_ID?: string;
+  TAFSIR_LIB?: string;
   /** Pixabay API key for stock video inserts (optional; without it the inserts are off). */
   PIXABAY_API_KEY?: string;
   /** Pexels API key: a second stock source to compare with Pixabay (optional). */

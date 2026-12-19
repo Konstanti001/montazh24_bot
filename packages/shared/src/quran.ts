@@ -216,16 +216,93 @@ export const QURAN_TRANSLATIONS = {
 } as const;
 export type QuranTranslation = keyof typeof QURAN_TRANSLATIONS;
 
-/** Tafsirs for reading next to the chosen ayahs (spa5k/tafsir_api on jsDelivr). */
+/**
+ * Where a tafsir stands on the page «Тафсир»: in Russian, the Sunnah (hadiths to the ayah), classical tafsirs by
+ * narration, fiqh, language.
+ */
+export type TafsirGroup = "ru" | "sunnah" | "naql" | "fiqh" | "lang";
+/** Who sees a tafsir: everyone with the tafsir page, or the library in trial (Mi 2026-12-19: only the owner for now). */
+export type TafsirAccess = "all" | "lib";
+interface TafsirInfo {
+  title: string;
+  lang: "ru" | "ar";
+  group: TafsirGroup;
+  access: TafsirAccess;
+  /** The scholar and the book, for the AI translation (so it knows whose words and whose manner it renders). */
+  author?: string;
+  manner?: string;
+}
+
+/**
+ * Tafsirs for reading next to the chosen ayahs (spa5k/tafsir_api; «hadiths-by-ayah» comes from Quran.Foundation).
+ * The library of Mi 2026-12-19: classical Sunni books only (authors 500–1100 years ago), all Russian texts there are,
+ * no modern authors and no sectarian works. The choice and the reasons: docs «Библиотека к аятам».
+ */
 export const QURAN_TAFSIRS = {
-  "tafsir-as-saadi-russian": { title: "Тафсир ас-Саади", lang: "ru" },
-  "ru-tafsir-ibne-kahtir": { title: "Тафсир Ибн Касира", lang: "ru" },
-  "russian-mokhtasar": { title: "аль-Мухтасар", lang: "ru" },
-  "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар (языковой разбор)", lang: "ar" },
-  "i-rab-al-quran-li-al-darwish": { title: "Иъраб аль-Куран ад-Дарвиша (языковой)", lang: "ar" },
-  "al-jadwal-fi-i-rab-al-quran": { title: "аль-Джадваль фи иъраб аль-Куран (языковой)", lang: "ar" },
-} as const;
+  "tafsir-as-saadi-russian": { title: "Тафсир ас-Саади", lang: "ru", group: "ru", access: "all" },
+  "ru-tafseer-al-saddi": { title: "Тафсир ас-Саади (текст без аятов)", lang: "ru", group: "ru", access: "lib" },
+  "ru-tafsir-ibne-kahtir": { title: "Тафсир Ибн Касира", lang: "ru", group: "ru", access: "all" },
+  "russian-mokhtasar": { title: "аль-Мухтасар", lang: "ru", group: "ru", access: "all" },
+  "hadiths-by-ayah": {
+    title: "Хадисы к аяту", lang: "ru", group: "sunnah", access: "lib",
+    author: "сборники хадисов (аль-Бухари, Муслим, Абу Дауд, ат-Тирмизи и др.)",
+    manner: "the words of the Prophet ﷺ and the narrators exactly as in the hadith: the chain of narrators in short form, then the text",
+  },
+  "ar-tafsir-al-tabari": {
+    title: "ат-Табари «Джами аль-Баян»", lang: "ar", group: "naql", access: "lib",
+    author: "имам Мухаммад ибн Джарир ат-Табари (ум. 310 г. х. / 923 г.)",
+    manner: "the earliest great tafsir by narration: «the people of interpretation differ about…», the narrations of the Companions and the Followers with their chains, then «the most correct of these sayings in our view is…» with his reasons",
+  },
+  "ar-tafsir-ibn-kathir": {
+    title: "Ибн Касир «Тафсир аль-Куран аль-Азым»", lang: "ar", group: "naql", access: "lib",
+    author: "имам Исмаил ибн Касир (ум. 774 г. х. / 1373 г.)",
+    manner: "explains the Quran by the Quran, then by the Sunnah with the grading of hadiths, then by the sayings of the Companions and the Followers; plain, measured scholarly prose",
+  },
+  "ar-tafsir-al-baghawi": {
+    title: "аль-Багави «Маалим ат-Танзиль»", lang: "ar", group: "naql", access: "lib",
+    author: "имам аль-Хусейн ибн Масуд аль-Багави (ум. 516 г. х. / 1122 г.)",
+    manner: "a concise tafsir by narration: the sayings of Ibn Abbas, Mujahid, Qatada and others, briefly and in order",
+  },
+  "tafsir-ibn-al-jawzi": {
+    title: "Ибн аль-Джаузи «Зад аль-Масир»", lang: "ar", group: "naql", access: "lib",
+    author: "имам Абу-ль-Фарадж ибн аль-Джаузи (ум. 597 г. х. / 1201 г.)",
+    manner: "a compact list of the sayings of the early interpreters: «about this there are N sayings: the first… the second…», each with who said it",
+  },
+  "ar-tafsir-al-jalalayn": {
+    title: "Джалалайн", lang: "ar", group: "naql", access: "lib",
+    author: "Джалял ад-Дин аль-Махалли (ум. 864 г. х.) и Джалял ад-Дин ас-Суюти (ум. 911 г. х. / 1505 г.)",
+    manner: "the shortest classical tafsir: brief glosses woven between the words of the ayah",
+  },
+  "ar-tafseer-al-qurtubi": {
+    title: "аль-Куртуби «аль-Джами ли-ахкам аль-Куран»", lang: "ar", group: "fiqh", access: "lib",
+    author: "имам Абу Абдуллах аль-Куртуби (ум. 671 г. х. / 1273 г.), маликит",
+    manner: "the rulings of the ayah point by point («in it there are N questions: the first…»), the views of the four schools with their proofs, language and narrations",
+  },
+  "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар (языковой разбор)", lang: "ar", group: "lang", access: "all" },
+  "i-rab-al-quran-li-al-darwish": { title: "Иъраб аль-Куран ад-Дарвиша (языковой)", lang: "ar", group: "lang", access: "all" },
+  "al-jadwal-fi-i-rab-al-quran": { title: "аль-Джадваль фи иъраб аль-Куран (языковой)", lang: "ar", group: "lang", access: "all" },
+  "al-dur-al-masun-lil-samin-al-halabi": {
+    title: "ад-Дурр аль-Масун (языковой)", lang: "ar", group: "lang", access: "lib",
+    author: "ас-Самин аль-Халяби (ум. 756 г. х. / 1355 г.)",
+    manner: "the classical grammatical analysis of the Quran: the cases and the possible readings of each word, «in it there are N ways…»",
+  },
+} as const satisfies Record<string, TafsirInfo>;
 export type QuranTafsir = keyof typeof QURAN_TAFSIRS;
+export const tafsirInfo = (slug: QuranTafsir): TafsirInfo => QURAN_TAFSIRS[slug];
+/** Hadiths linked to the ayah (Quran.Foundation), not a book of spa5k/tafsir_api. */
+export const HADITH_TAFSIR = "hadiths-by-ayah" satisfies QuranTafsir;
+
+/**
+ * The language a tafsir text is read in. An Arabic tafsir the AI translated into Russian (Mi 2026-12-19) is read by
+ * the Russian narrator; the Arabic quotes in it (the ayahs) are still read apart by the Arabic voice. The hadiths are
+ * always read as Russian: their headings are Russian, and a hadith with no Russian text is read apart in Arabic.
+ */
+export function tafsirLang(slug: QuranTafsir, text: string): "ru" | "ar" {
+  if (QURAN_TAFSIRS[slug].lang === "ru") return "ru";
+  const ar = (text.match(/[\u0600-\u06FF]/g) ?? []).length;
+  const cyr = (text.match(/[\u0400-\u04FF]/g) ?? []).length;
+  return cyr > ar ? "ru" : "ar";
+}
 
 /** At most this many ayahs in one reel (the reference wizard used 30). */
 export const MAX_QURAN_AYAHS = 30;

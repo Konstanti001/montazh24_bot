@@ -69,6 +69,8 @@ export const QuranPrefsSchema = z.object({
   quoteBooks: opt(z.array(z.string().max(60)).max(20)),
   quoteName: opt(z.boolean()),
   tafsirSec: opt(z.number().int().min(10).max(300)),
+  /** «На русском (перевод ИИ)» for an Arabic tafsir (Mi 2026-12-19, only Mi for now). */
+  tafsirRu: opt(z.boolean()),
   tafsirVoice: opt(z.enum(["tts", "own"])),
   tafsirOwn: opt(z.string().uuid()),
   tafsirShow: opt(z.boolean()),

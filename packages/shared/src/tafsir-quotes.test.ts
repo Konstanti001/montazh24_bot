@@ -12,7 +12,7 @@ const AYAHS = [
 ];
 
 test("книги цитат: все русские тафсиры бота вошли, по умолчанию — книги из списка", () => {
-  for (const [id, t] of Object.entries(QURAN_TAFSIRS)) if (t.lang === "ru") assert.ok(isQuoteBook(id), `русский тафсир ${id} есть среди книг цитат`);
+  for (const [id, t] of Object.entries(QURAN_TAFSIRS)) if (t.lang === "ru" && t.group === "ru") assert.ok(isQuoteBook(id), `русский тафсир ${id} есть среди книг цитат`);
   for (const id of QUOTE_BOOKS_DEFAULT) assert.ok(isQuoteBook(id));
   assert.ok(!isQuoteBook("ar-tafsir-al-kashshaf"));
   for (const b of Object.values(QUOTE_BOOKS)) assert.ok(b.title && b.book && b.author);

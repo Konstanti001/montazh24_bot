@@ -1,12 +1,13 @@
 import { Hono } from "hono";
 import {
   estimateSeconds, isQuoteBook, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
-  EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
+  EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { cleanTitle, consumeRender, isAdmin, quranExtras, type UserRow } from "../lib/db.ts";
+import { cleanTitle, consumeRender, isAdmin, quranExtras, tafsirLib, type UserRow } from "../lib/db.ts";
+import { MAX_TRANSLATE_CHARS, TranslateError, translateParts, translateTafsir } from "../lib/tafsir-translate.ts";
 import { findQuotes, quotesAllowed } from "../lib/tafsir-quotes.ts";
 import { logEvent } from "../lib/events.ts";
 import {
@@ -31,6 +32,15 @@ import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_C
 import { textBrandbook } from "./text-reels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
+
+/**
+ * A tafsir this user may open: the ones open to all who have the tafsir page, and the library in trial (classical
+ * Arabic tafsirs, hadiths to the ayah; Mi 2026-12-19) only for Mi (`tafsirLib`).
+ */
+function tafsirAllowed(env: Env, user: UserRow, slug: unknown): slug is QuranTafsir {
+  if (typeof slug !== "string" || !(slug in QURAN_TAFSIRS)) return false;
+  return QURAN_TAFSIRS[slug as QuranTafsir].access === "all" || tafsirLib(env, user);
+}
 
 /**
  * «Коран → Reels» (trial). The ayahs, translations and tafsirs come from the source as they are;
@@ -210,7 +220,8 @@ quran.get("/config", async (c) => {
     ayahThemes: themesEnabled(c.env, user.id),
     themesEditor: themesEditor(c.env, user.id),
     translations: Object.entries(QURAN_TRANSLATIONS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
-    tafsirs: Object.entries(QURAN_TAFSIRS).map(([id, t]) => ({ id, title: t.title, lang: t.lang })),
+    // The tafsirs grouped on the page (Russian, hadiths, classical, fiqh, language); the library only for Mi.
+    tafsirs: Object.entries(QURAN_TAFSIRS).filter(([id]) => tafsirAllowed(c.env, user, id)).map(([id, t]) => ({ id, title: t.title, lang: t.lang, group: t.group, ...(t.access === "lib" ? { lib: true } : {}) })),
     themes: Object.entries(STOCK_THEMES).map(([id, t]) => ({ id, title: t.title })),
     // Calm camera moves only: no flying or falling cards over the ayahs (Mi 2026-12-12).
     motions: QURAN_MOTIONS.map((id) => ({ id, title: id === "pan" ? "Панорама" : id === "auto" ? "Авто" : PHOTO_MOTIONS[id] })),
@@ -232,6 +243,8 @@ quran.get("/config", async (c) => {
     extras: quranExtras(c.env, user),
     qf: qfConfigured(c.env),
     canSummarize: Boolean(c.env.ANTHROPIC_API_KEY),
+    // «Перевести на русский» an Arabic tafsir (Mi 2026-12-19): only Mi for now.
+    canTranslate: Boolean(c.env.ANTHROPIC_API_KEY) && tafsirLib(c.env, user),
     maxTafsirChars: MAX_TAFSIR_CHARS,
     // «Цитаты из тафсиров» (Mi 2026-12-19, в разработке: пока только владельцу): книги и темы для страницы тафсира.
     quotes: quotesAllowed(c.env, user) && c.env.ANTHROPIC_API_KEY ? {
@@ -741,10 +754,11 @@ quran.get("/tafsir", async (c) => {
   const slug = c.req.query("slug") ?? "";
   const m = (c.req.query("key") ?? "").match(/^(\d{1,3}):(\d{1,3})$/);
   if (!(slug in QURAN_TAFSIRS) || !m) return c.json({ error: "bad_request" }, 400);
+  if (!tafsirAllowed(c.env, c.get("user"), slug)) return c.json({ error: "no_lib" }, 403);
   const s = Number(m[1]), a = Number(m[2]);
   if (s < 1 || s > 114 || a < 1 || a > SURAH_AYAHS[s - 1]!) return c.json({ error: "bad_request" }, 400);
-  const text = await fetchTafsir(slug as QuranTafsir, s, a, fetch, c.env.BUCKET);
-  return c.json({ key: `${s}:${a}`, slug, title: QURAN_TAFSIRS[slug as QuranTafsir].title, lang: QURAN_TAFSIRS[slug as QuranTafsir].lang, text });
+  const text = await fetchTafsir(slug, s, a, fetch, c.env.BUCKET, c.env);
+  return c.json({ key: `${s}:${a}`, slug, title: QURAN_TAFSIRS[slug].title, lang: tafsirLang(slug, text), text });
 });
 
 // ---------- tafsir in the reel ----------
@@ -753,22 +767,25 @@ quran.get("/tafsir", async (c) => {
 quran.post("/tafsir/text", async (c) => {
   const b = await c.req.json<{ slug?: unknown; ranges?: unknown }>().catch(() => ({} as never));
   if (typeof b.slug !== "string" || !(b.slug in QURAN_TAFSIRS)) return c.json({ error: "bad_request" }, 400);
+  if (!tafsirAllowed(c.env, c.get("user"), b.slug)) return c.json({ error: "no_lib" }, 403);
   const r = checkRanges(b.ranges);
   if (!r.ok) throw new QuranError("bad_ranges", 400, r.error);
-  const slug = b.slug as QuranTafsir;
-  const t = await fetchTafsirText(slug, r.ranges, fetch, c.env.BUCKET);
-  return c.json({ slug, lang: QURAN_TAFSIRS[slug].lang, text: t.text, chars: t.text.length, maxChars: MAX_TAFSIR_CHARS, estSec: Math.round(estimateSeconds(t.text)), ayahs: t.ayahs, empty: t.empty });
+  const slug = b.slug;
+  const t = await fetchTafsirText(slug, r.ranges, fetch, c.env.BUCKET, c.env);
+  return c.json({ slug, lang: tafsirLang(slug, t.text), text: t.text, chars: t.text.length, maxChars: MAX_TAFSIR_CHARS, estSec: Math.round(estimateSeconds(t.text)), ayahs: t.ayahs, empty: t.empty });
 });
 
 /** «Сделать выжимку»: the main meaning of the tafsir in about `targetSec` seconds of reading (the user checks it). */
 quran.post("/tafsir/summary", async (c) => {
-  const b = await c.req.json<{ text?: unknown; targetSec?: unknown; slug?: unknown; ref?: unknown; ranges?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ text?: unknown; targetSec?: unknown; slug?: unknown; ref?: unknown; ranges?: unknown; lang?: unknown }>().catch(() => ({} as never));
   if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "no_ai" }, 409);
   const text = String(b.text ?? "").trim();
   if (!text) return c.json({ error: "empty" }, 400);
   const targetSec = Math.min(300, Math.max(15, Number(b.targetSec) || 60));
-  const slug = (typeof b.slug === "string" && b.slug in QURAN_TAFSIRS ? b.slug : "tafsir-as-saadi-russian") as QuranTafsir;
-  const lang = QURAN_TAFSIRS[slug].lang;
+  const slug: QuranTafsir = tafsirAllowed(c.env, c.get("user"), b.slug) ? b.slug : "tafsir-as-saadi-russian";
+  // A translated Arabic tafsir is summarised in Russian; so is an Arabic one when «На русском» is on (`lang: "ru"`).
+  const toRu = b.lang === "ru" && tafsirLang(slug, text) === "ar";
+  const lang = toRu ? "ru" : tafsirLang(slug, text);
   const ref = typeof b.ref === "string" ? b.ref.slice(0, 80) : "";
   const task = `This is the tafsir «${QURAN_TAFSIRS[slug].title}»${ref ? ` of the ayahs ${ref}` : ""}. It is read aloud in a reel right after the recitation of the ayahs. ` +
     "Make a short summary of its main meaning: only what the tafsir says, in its own wording where possible, without your own opinions or new facts. " +
@@ -776,8 +793,8 @@ quran.post("/tafsir/summary", async (c) => {
     "Keep the names of Allah and the honorifics as in the source. Start right with the meaning, without phrases like «В этом аяте…» repeated.";
   // A summary of the tafsir exactly as the source gives it is made once for everyone; of a changed text, for this user.
   const rr = checkRanges(b.ranges);
-  const source = rr.ok ? await fetchTafsirText(slug, rr.ranges, fetch, c.env.BUCKET).then((t) => t.text).catch(() => null) : null;
-  const hash = await sha16(`${slug}|${targetSec}|${ref}|${text}`);
+  const source = rr.ok ? await fetchTafsirText(slug, rr.ranges, fetch, c.env.BUCKET, c.env).then((t) => t.text).catch(() => null) : null;
+  const hash = await sha16(`${slug}|${targetSec}|${ref}|${text}${toRu ? "|ru" : ""}`);
   const key = source === text ? qcache.summary(hash) : `users/${c.get("user").id}/ai-cache/${hash}.json`;
   const hit = await c.env.BUCKET.get(key).then((o) => o?.json<{ text?: string }>()).catch(() => null);
   if (hit?.text) return c.json({ text: hit.text.slice(0, MAX_TAFSIR_CHARS), estSec: Math.round(estimateSeconds(hit.text)), cached: true });
@@ -785,6 +802,49 @@ quran.post("/tafsir/summary", async (c) => {
   await c.env.BUCKET.put(key, JSON.stringify({ text: out }), { httpMetadata: { contentType: "application/json" } }).catch((e) => console.error("summary keep failed", e));
   await logEvent(c.env, c.get("user").id, "quran_tafsir_summary", { detail: { slug, chars: text.length, out: out.length, targetSec } });
   return c.json({ text: out.slice(0, MAX_TAFSIR_CHARS), estSec: Math.round(estimateSeconds(out)) });
+});
+
+/**
+ * «На русском (перевод ИИ)» (Mi 2026-12-19, only Mi for now): the Arabic tafsir put into Russian by the AI in the
+ * manner of its scholar. A long text goes in parts of about 5 000 letters (`part`), one request each, so each answers
+ * within a minute; the page asks for them and joins them. The translation of the text exactly as the source gives it
+ * is kept for everyone; of a changed text, for this user.
+ */
+quran.post("/tafsir/translate", async (c) => {
+  const user = c.get("user");
+  if (!tafsirLib(c.env, user)) return c.json({ error: "no_lib" }, 403);
+  if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "no_ai" }, 409);
+  const b = await c.req.json<{ text?: unknown; slug?: unknown; ref?: unknown; ranges?: unknown; part?: unknown }>().catch(() => ({} as never));
+  if (!tafsirAllowed(c.env, user, b.slug)) return c.json({ error: "bad_request" }, 400);
+  const slug = b.slug;
+  const text = String(b.text ?? "").trim();
+  if (!text) return c.json({ error: "empty" }, 400);
+  if (text.length > MAX_TRANSLATE_CHARS) return c.json({ error: "translate_too_long", maxChars: MAX_TRANSLATE_CHARS }, 400);
+  const parts = translateParts(text);
+  const part = Number(b.part ?? 0);
+  if (!Number.isInteger(part) || part < 0 || part >= parts.length) return c.json({ error: "bad_request" }, 400);
+  const ref = typeof b.ref === "string" ? b.ref.slice(0, 80) : "";
+  const rr = checkRanges(b.ranges);
+  const ranges = rr.ok ? rr.ranges : [];
+  const source = ranges.length ? await fetchTafsirText(slug, ranges, fetch, c.env.BUCKET, c.env).then((t) => t.text).catch(() => null) : null;
+  const hash = await sha16(`translate|${slug}|${ref}|${parts.length > 1 ? `${part}/${parts.length}|` : ""}${parts[part]}`);
+  const key = source?.trim() === text ? `quran-cache/translate/${hash}.json` : `users/${user.id}/ai-cache/${hash}.json`;
+  const hit = await c.env.BUCKET.get(key).then((o) => o?.json<{ text?: string }>()).catch(() => null);
+  if (hit?.text) return c.json({ text: hit.text, part, parts: parts.length, cached: true });
+  // The AI is told the ayahs (Arabic and Kuliev from the source) and their theme, so it knows what the text explains.
+  const ayahs = ranges.length ? await fetchAyahs(ranges, "ru.kuliev", false, fetch, c.env.BUCKET).catch(() => []) : [];
+  const names = ranges.length ? await themeNames(c.env).catch(() => new Map<number, string>()) : new Map<number, string>();
+  const topics = ranges.length ? themesFor(ranges, names).themes.map((t) => t.name).filter(Boolean).slice(0, 4) : [];
+  let out: string;
+  try {
+    out = await translateTafsir(c.env, { slug, text: parts[part]!, ref, topics, ayahs: ayahs.map((a) => ({ key: a.key, ar: a.ar, tr: a.tr })), part, parts: parts.length });
+  } catch (e) {
+    if (e instanceof TranslateError) return c.json({ error: e.code }, e.status);
+    throw e;
+  }
+  await c.env.BUCKET.put(key, JSON.stringify({ text: out }), { httpMetadata: { contentType: "application/json" } }).catch((e) => console.error("translate keep failed", e));
+  await logEvent(c.env, user.id, "quran_tafsir_translate", { detail: { slug, chars: parts[part]!.length, out: out.length, part, parts: parts.length } });
+  return c.json({ text: out, part, parts: parts.length });
 });
 
 /**
@@ -855,6 +915,7 @@ quran.post("/tafsir/voice", async (c) => {
   const user = c.get("user");
   const b = await c.req.json<{ slug?: unknown; text?: unknown; voice?: unknown; ranges?: unknown; projectId?: unknown }>().catch(() => ({} as never));
   if (typeof b.slug !== "string" || !(b.slug in QURAN_TAFSIRS)) return c.json({ error: "bad_request" }, 400);
+  if (!tafsirAllowed(c.env, user, b.slug)) return c.json({ error: "no_lib" }, 403);
   const text = String(b.text ?? "").trim();
   if (!text) return c.json({ error: "empty" }, 400);
   if (text.length > MAX_TAFSIR_CHARS) return c.json({ error: "tafsir_too_long" }, 400);
@@ -1126,6 +1187,7 @@ quran.post("/render", async (c) => {
   let tafsir: { slug: QuranTafsir; text: string; voice: "tts" | "own"; ownId?: string; showText: boolean } | undefined;
   let narrator: ReturnType<typeof tafsirVoice> | undefined;
   if (tb && typeof tb.slug === "string" && tb.slug in QURAN_TAFSIRS) {
+    if (!tafsirAllowed(c.env, user0, tb.slug)) throw new QuranError("no_lib", 400, "Этот тафсир пока открыт только владельцу.");
     const text = String(tb.text ?? "").trim();
     if (!text) throw new QuranError("tafsir_empty", 400, "Текст тафсира пустой: загрузите его в шаге «Тафсир».");
     if (text.length > MAX_TAFSIR_CHARS) throw new QuranError("tafsir_too_long", 400, `Тафсир длиннее ${MAX_TAFSIR_CHARS} знаков: сократите его или сделайте выжимку.`);

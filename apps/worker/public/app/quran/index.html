@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261219tq" />
+  <link rel="modulepreload" href="./quran.js?v=20261219lib" />
   <link rel="modulepreload" href="./frame.js?v=20261219tq" />
   <link rel="modulepreload" href="./screen.js?v=20261219tq" />
   <link rel="modulepreload" href="./tlvoice.js?v=20261219tq" />
@@ -325,6 +325,13 @@
           <div id="tfList"></div>
 
           <div class="tf-sec">Текст</div>
+          <!-- Перевод арабского тафсира нейросетью в манере автора книги (Mi 2026-12-19, пока только у Mi). -->
+          <div id="tfRuGrp" class="hidden">
+            <div class="tf-grp">
+              <label class="tf-li"><span class="tf-nm">На русском (перевод ИИ)</span><input id="tfRu" type="checkbox" class="switch" /></label>
+            </div>
+            <p class="tf-note">ИИ переводит текст целиком, в манере автора книги. Аяты остаются на арабском. Прочитайте перевод перед сборкой.</p>
+          </div>
           <div class="seg tf-seg" id="tfModeSeg">
             <button type="button" data-v="full" class="on">Полный текст</button>
             <button type="button" data-v="summary">Выжимка</button>
@@ -391,6 +398,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261219tq"></script>
+  <script type="module" src="./quran.js?v=20261219lib"></script>
 </body>
 </html>
