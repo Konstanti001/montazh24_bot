@@ -17,8 +17,17 @@ export const ICON_THEMES = svg('<path d="M12 6.5C10.2 5.2 7.6 4.6 4 4.8v13.4c3.6
 
 // ---------- темы без DOM (проверяются тестом tests/ayah-themes.test.mjs) ----------
 
-/** Ответ сервера [n, сура, от, до, название] → объекты. */
-export const unpackThemes = (rows) => (rows || []).map(([n, surah, from, to, name]) => ({ n, surah, from, to, name }));
+/** Ответ сервера [n, сура, от, до, название] → объекты; `src` — разметка: "ruku" (наши руку) или "zuhayli". */
+export const unpackThemes = (rows, src = "ruku") => (rows || []).map(([n, surah, from, to, name]) => ({ n, surah, from, to, name, src }));
+
+/**
+ * Две разметки тем (Mi 2026-12-19): наши руку и отрывки тафсира аз-Зухайли, границы у них разные. Поиск показывает обе
+ * рядом, по порядку аятов в суре (при равном начале руку первым): человек сам выбирает, какие аяты ему подходят.
+ */
+export const SRC_LABEL = { ruku: "руку", zuhayli: "аз-Зухайли" };
+export function mergeThemes(ruku, zuh) {
+  return [...(ruku || []), ...(zuh || [])].sort((a, b) => a.surah - b.surah || a.from - b.from || (a.src === "ruku" ? -1 : 1) - (b.src === "ruku" ? -1 : 1) || a.to - b.to);
+}
 
 /**
  * Темы, которых касаются аяты, по порядку; `main` — где больше всего аятов (её показываем первой).
@@ -92,10 +101,13 @@ const rangeText = (t, surahs) => `${surahs[t.surah - 1]?.name ?? t.surah} ${t.fr
 // ---------- данные ----------
 
 let cache = null;
+/** Список тем разметки `src` из ответа loadThemes (для подписи «Тема» и рамок «Текста аятов»). */
+export const themesBySrc = (d, src) => (d ? (src === "zuhayli" && d.zuh?.length ? d.zuh : d.themes) : null);
+
 /** Темы и коллекция с сервера; один запрос на страницу, `fresh` — спросить заново (после «В коллекцию»). */
 export function loadThemes(api, fresh = false) {
   if (!cache || fresh) {
-    cache = api("/quran/themes").then((r) => ({ themes: unpackThemes(r.themes), items: r.items || [], editor: Boolean(r.editor) }));
+    cache = api("/quran/themes").then((r) => ({ themes: unpackThemes(r.themes), zuh: unpackThemes(r.zuhayli, "zuhayli"), items: r.items || [], editor: Boolean(r.editor) }));
     cache.catch(() => { cache = null; });
   }
   return cache;
@@ -106,7 +118,8 @@ export function loadThemes(api, fresh = false) {
 let open = null;
 
 /**
- * Шторка «Аяты по темам». `onAyahs(ranges)` — выбрать аяты темы; `onUse(item)` — взять запись из коллекции чтецом
+ * Шторка «Аяты по темам». `onAyahs(ranges, src)` — выбрать аяты темы (`src` — из какой разметки тема: по ней пойдёт
+ * подпись «Тема» в ролике); `onUse(item)` — взять запись из коллекции чтецом
  * (её аяты встают в шаг 1). `rows` — выбранные сейчас аяты: их тема открыта сверху.
  */
 export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
@@ -129,6 +142,9 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
   let data = null;
   let query = "";
   let listTop = 0;
+  /** Какие разметки показывать: "all" — обе рядом, "ruku" или "zuhayli". */
+  let mode = "all";
+  const shown = () => (mode === "ruku" ? data.themes : mode === "zuhayli" ? data.zuh : data.all);
 
   const section = (title, parent = scroll) => { if (title) parent.append(el("div", "rc-sec", title)); const g = el("div", "rc-grp"); parent.append(g); return g; };
   const row = (grp, { text, hint = "", cls = "", onClick, chev = false, icon = "" }) => {
@@ -149,7 +165,7 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
   async function start() {
     scroll.innerHTML = "";
     note("Загружаю темы…");
-    try { data = await loadThemes(api); } catch (e) { scroll.innerHTML = ""; note(e.message || "Не получилось загрузить темы.", "or-strong"); return; }
+    try { data = await loadThemes(api); data.all ||= mergeThemes(data.themes, data.zuh); } catch (e) { scroll.innerHTML = ""; note(e.message || "Не получилось загрузить темы.", "or-strong"); return; }
     showList();
   }
 
@@ -165,6 +181,15 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
     inp.enterKeyHint = "search";
     sw.append(inp);
     sg.append(sw);
+    // Какие разметки: обе рядом или одна (сегменты, как переключатель в iOS).
+    const seg = el("div", "tx-seg th-seg");
+    for (const [v, label] of [["all", "Все"], ["ruku", "Руку"], ["zuhayli", "аз-Зухайли"]]) {
+      const b = el("button", v === mode ? "on" : "", label);
+      b.type = "button";
+      b.onclick = () => { if (mode === v) return; haptic(); mode = v; for (const x of seg.children) x.classList.toggle("on", x === b); listTop = 0; paintList(list); scroll.scrollTop = 0; };
+      seg.append(b);
+    }
+    scroll.append(seg);
     const list = el("div", "th-list");
     scroll.append(list);
     inp.oninput = () => { query = inp.value; paintList(list); };
@@ -174,10 +199,10 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
 
   function paintList(list) {
     list.innerHTML = "";
-    const found = searchThemes(data.themes, surahs, query);
+    const found = searchThemes(shown(), surahs, query);
     if (!query) {
-      // Выбранные сейчас аяты: их тема первой.
-      const mine = themesOf(data.themes, rows());
+      // Выбранные сейчас аяты: их темы первыми (в обеих разметках, если показаны обе).
+      const mine = themesOf(shown(), rows());
       if (mine.list.length) {
         const g = section("Выбранные аяты", list);
         for (const t of mine.list) themeRow(g, t, true);
@@ -200,7 +225,10 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
   /** `full` — с названием суры (в разделах сверху, где темы не под своей сурой). */
   function themeRow(g, t, full = false) {
     const n = itemsOf(t.n).length;
-    const b = row(g, { text: t.name, hint: full ? rangeText(t, surahs) : `${t.from}${t.to > t.from ? `–${t.to}` : ""}`, chev: true, onClick: () => { listTop = scroll.scrollTop; showTheme(t); } });
+    const range = full ? rangeText(t, surahs) : `${t.from}${t.to > t.from ? `–${t.to}` : ""}`;
+    // Темы аз-Зухайли среди обеих разметок помечены: видно, что это другой вариант тех же аятов.
+    const hint = mode === "all" && t.src === "zuhayli" ? `${SRC_LABEL.zuhayli} · ${range}` : range;
+    const b = row(g, { text: t.name, hint, cls: t.src === "zuhayli" ? "th-zuh" : "", chev: true, onClick: () => { listTop = scroll.scrollTop; showTheme(t); } });
     if (n) b.querySelector(".rc-name").append(el("span", "th-count", ` · ${n} зап.`));
     return b;
   }
@@ -212,14 +240,22 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
     const nav = section("");
     row(nav, { text: "Все темы", icon: BACK, cls: "or-link th-back", onClick: showList });
     const h = el("div", "th-title");
-    h.append(el("div", "th-name", t.name), el("div", "th-range", rangeText(t, surahs)));
+    h.append(el("div", "th-name", t.name), el("div", "th-range", `${rangeText(t, surahs)} · ${t.src === "zuhayli" ? "по тафсиру аз-Зухайли" : "руку"}`));
     scroll.append(h);
     const pick = el("button", "or-done", "Выбрать эти аяты");
     pick.type = "button";
-    pick.onclick = () => { haptic(); close(); onAyahs([{ surah: t.surah, from: t.from, to: t.to }]); };
+    pick.onclick = () => { haptic(); close(); onAyahs([{ surah: t.surah, from: t.from, to: t.to }], t.src || "ruku"); };
     scroll.append(pick);
+    // Те же аяты в другой разметке: другие границы и названия, можно выбрать их.
+    const other = themesOf(t.src === "zuhayli" ? data.themes : data.zuh, [t]).list;
+    if (other.length) {
+      const g = section(t.src === "zuhayli" ? "Эти аяты в руку" : "Эти аяты у аз-Зухайли");
+      for (const o of other) row(g, { text: o.name, hint: `${o.from}${o.to > o.from ? `–${o.to}` : ""}`, chev: true, onClick: () => showTheme(o) });
+    }
+    // Записи коллекции лежат под темами руку; у отрывков аз-Зухайли их нет.
     const items = itemsOf(t.n);
-    if (items.length) {
+    const ruku = t.src !== "zuhayli";
+    if (ruku && items.length) {
       const g = section("Записи в коллекции");
       for (const x of items) {
         const label = x.ranges.map((r) => rangeText(r, surahs)).join(" · ");
@@ -227,7 +263,7 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
         b.prepend(thumb(x.cover));
         if (data.editor && !x.public) b.querySelector(".rc-name").append(el("span", "th-count", " · только админам"));
       }
-    } else if (data.editor) note("Записей пока нет. Загрузите свою запись этих аятов и нажмите «В коллекцию».");
+    } else if (ruku && data.editor) note("Записей пока нет. Загрузите свою запись этих аятов и нажмите «В коллекцию».");
     if (data.editor) {
       const g = section("Название темы");
       const w = el("div", "rc-row or-input");
@@ -246,6 +282,7 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
           i.value = r.name;
           h.querySelector(".th-name").textContent = r.name;
           for (const x of data.items) for (const y of x.themes || []) if (y.n === t.n) y.name = r.name;
+          for (const y of [...data.themes, ...data.zuh]) if (y.n === t.n) y.name = r.name;
           toast("Название сохранено");
         } catch (e) { toast(e.message); }
       };

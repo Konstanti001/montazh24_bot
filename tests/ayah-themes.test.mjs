@@ -53,3 +53,24 @@ test("«Текст аятов» по темам: подряд идущие ка�
   assert.equal(themeRuns(all, ["2:255", "112:1", "2:255"]).length, 3);
   assert.deepEqual(themeRuns(all, []), []);
 });
+
+test("аз-Зухайли: вторая разметка рядом с руку, поиск показывает обе, тема по выбранной разметке", async () => {
+  const { mergeThemes, themesBySrc, rowTopics, SRC_LABEL } = await import("../apps/worker/public/app/quran/themes.js");
+  const { ZUH_BASE, ZUHAYLI_COUNT } = await import("../packages/shared/src/index.ts");
+  const zuh = unpackThemes(Array.from({ length: ZUHAYLI_COUNT }, (_, i) => { const t = themeOf(ZUH_BASE + i + 1); return [t.n, t.surah, t.from, t.to, t.name]; }), "zuhayli");
+  const both = mergeThemes(all, zuh);
+  assert.equal(both.length, RUKU_COUNT + ZUHAYLI_COUNT);
+  assert.equal(SRC_LABEL.zuhayli, "аз-Зухайли");
+  // «2:255»: руку с аль-Курси и отдельный отрывок аз-Зухайли «Аят аль-Курси» — оба варианта, руку первым.
+  const kursi = searchThemes(both, surahs, "2:255");
+  assert.deepEqual(kursi.map((t) => t.src), ["ruku", "zuhayli"]);
+  assert.deepEqual([kursi[1].from, kursi[1].to, kursi[1].name], [255, 255, "Аят аль-Курси"]);
+  // По порядку аятов внутри суры.
+  for (let i = 1; i < both.length; i++) assert.ok(both[i - 1].surah < both[i].surah || (both[i - 1].surah === both[i].surah && both[i - 1].from <= both[i].from));
+  // Подпись «Тема» идёт по той разметке, из которой выбрали.
+  const d = { themes: all, zuh };
+  assert.equal(themesBySrc(d, "zuhayli"), zuh);
+  assert.equal(themesBySrc(d, "ruku"), all);
+  assert.equal(themesBySrc(null, "ruku"), null);
+  assert.deepEqual(rowTopics(zuh, [{ surah: 2, from: 8, to: 13 }]), [themeOf(ZUH_BASE + 4).name, themeOf(ZUH_BASE + 5).name]);
+});
