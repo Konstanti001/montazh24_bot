@@ -5,8 +5,8 @@
 // Жесты, плашки и меню — screen.js; сохранение, чтецы, сборка — quran.js (сюда он приходит как `H`).
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
-import { rowLabel } from "./drum.js?v=20261219tf";
-import { logoBaseY, logoDesignY } from "./zones.js?v=20261219tf";
+import { rowLabel } from "./drum.js?v=20261219tv";
+import { logoBaseY, logoDesignY } from "./zones.js?v=20261219tv";
 import { logoPad } from "../logostyle.js";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
@@ -93,7 +93,7 @@ export function withLead(d, sec, url) {
     words: [{ w: ISTIADHA_AR, start: lead, end: lead + sec, brk: d.words.some((w) => w.brk) || undefined }, ...d.words.map(mv)],
     phrases: [{ i0: 0, i1: 0, text: ISTIADHA_RU }, ...d.phrases.map((p) => ({ ...p, i0: p.i0 + 1, i1: p.i1 + 1 }))],
     labels: d.labels.map((x) => ({ ...x, start: x.start + shift })),
-    audio: [...(url ? [{ url, at: lead, from: 0 }] : []), ...(d.audio || []).map((a) => ({ ...a, at: a.at + shift }))],
+    audio: [...(url ? [{ kind: "ar", key: "istiadha", url, at: lead, dur: sec, from: 0, trim: true }] : []), ...(d.audio || []).map((a) => ({ ...a, at: a.at + shift }))],
     duration: d.duration + shift,
   };
 }

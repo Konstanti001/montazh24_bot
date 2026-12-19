@@ -1,12 +1,12 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261217hold";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219tv";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { mountDrum } from "./drum.js?v=20261219tf";
-import { initFrame } from "./frame.js?v=20261219tf";
-import { mountScreen } from "./screen.js?v=20261219tf";
+import { mountDrum } from "./drum.js?v=20261219tv";
+import { initFrame } from "./frame.js?v=20261219tv";
+import { mountScreen } from "./screen.js?v=20261219tv";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -629,6 +629,21 @@ async function listenTranslation() {
     };
     step();
   } catch (e) { hideBusy(); toast(e.message); }
+}
+/**
+ * The narrator's voice («Диктор») for the play button under the timeline (Mi 2026-12-19): the same pieces as «Прослушать
+ * перевод» (kept in the shared base: voiced once), asked only when ▶ is pressed and remembered for this choice for 50 min
+ * (the links live an hour). Null when no narrator is chosen: the timeline then plays without the translation's voice.
+ */
+async function trNarration() {
+  if (S.trVoice !== "tts" || readEff() === "ar") return null;
+  await loadNarrator();
+  if (!S.tf.vp?.voice) return null;
+  const body = JSON.stringify({ ranges: ranges(), translation: $("translation").value, basmala: $("basmala").checked, voice: S.tf.vp, projectId: S.projectId || undefined });
+  if (S.trNar?.body === body && Date.now() - S.trNar.at < 50 * 60e3) return S.trNar.r;
+  const r = await api("/quran/translation/voice", { method: "POST", body });
+  S.trNar = { body, r, at: Date.now() };
+  return r;
 }
 // ---------- tafsir: after the ayahs, read by the narrator or the user, its text on screen ----------
 const tfSlug = () => $("tafsir").value;
@@ -2523,6 +2538,7 @@ const H = {
   togglePick(item) { togglePick(item); keepChoice(); },
   addPhotos: () => $("photoFiles").click(),
   tailSec: () => (tfOn() ? tfSec() + 1 : 0),
+  trNarration: () => trNarration(),
   reelData() { summary(); return $("summary").innerHTML; },
   voiceLabel: () => (readEff() === "ar" ? "выкл" : `${TR_VOICES[S.trVoice] || ""} · ${readEff() === "tr" ? "вместо чтеца" : TR_WHEN[S.trWhen]}`),
   tafsirLabel: () => (tfOn() ? $("tafsirName").textContent || "вкл" : "выкл"),
