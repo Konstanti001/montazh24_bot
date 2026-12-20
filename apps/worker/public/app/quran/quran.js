@@ -20,7 +20,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261220tred";
+import { openFactory, webPass } from "./factory.js?v=20261220voice";
 const KEPT = "quran-config";
 /** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */
 const FRESH_WAIT_MS = 1200;
@@ -889,11 +889,11 @@ function showNarrator() {
   $("readVoiceName").textContent = $("tfVoiceName").textContent;
   summary();
 }
-async function pickNarrator() {
+async function pickNarrator(after) {
   haptic();
   try {
     const cfg = await loadNarrator();
-    await openVoiceSettings({ api, toast, cfg, prefs: S.tf.vp, language: tfVoiceLang(), onSave: (p, c) => { S.tf.vcfg = c; S.tf.vp = p; stopListen(); stopTrListen(); showNarrator(); tfMeta(); } });
+    await openVoiceSettings({ api, toast, cfg, prefs: S.tf.vp, language: tfVoiceLang(), onSave: (p, c) => { S.tf.vcfg = c; S.tf.vp = p; stopListen(); stopTrListen(); showNarrator(); tfMeta(); if (typeof after === "function") after(); } });
   } catch (e) { toast(e.message); }
 }
 
@@ -2821,6 +2821,9 @@ const factoryPage = () => ({
   },
   setPicked(list) { S.picked = list.map((x) => ({ ...x })); renderFrames(); },
   setText(t) { $("tafsirEdit").value = t; S.tf.for = tfSig(); tfMeta(); summary(); },
+  /** Завод (Mi 2026-12-20: «как посмотреть, какие настройки озвучки, и отредактировать»): голос диктора строкой под кнопками. */
+  async narrator() { await loadNarrator().catch(() => {}); return S.tf.vp?.voice ? $("tfVoiceName").textContent : "не выбран"; },
+  pickVoice: (after) => pickNarrator(after),
   /** «Озвучить»: диктор из «Настройки → Голос» читает текст по кусочкам; ролик потом берёт ровно эти записи. */
   async voice(text) {
     await loadNarrator();
