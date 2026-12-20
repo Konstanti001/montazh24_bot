@@ -76,7 +76,10 @@ async function showCycle(id) {
     + `<div class="sec">Цикл</div><div class="grp">`
     + (fresh ? "" : `<a class="li gold" href="/app/quran/?cycle=${esc(c.id)}"><span class="nm">Лента постов<small>${esc(countsLine(c) || "постов на проверке нет")}</small></span><i class="chev"></i></a>`)
     + `<a class="li${c.hasTemplate ? "" : " gold"}" href="/app/quran/?cycle=${esc(c.id)}&tpl=1"><span class="nm">Вид роликов<small>${c.hasTemplate ? "шаблон цикла: шрифт, место текста, фон, чтец, подписи" : "выберите готовый вид и нажмите «Одобрить вид»"}</small></span><i class="chev"></i></a>`
-    + (fresh ? "" : `<div class="li"><i class="dot ${STATUS[c.status][0]}"></i><span class="nm">${STATUS[c.status][1]}<small>${c.next ? `следующий пост начнётся с аята ${esc(c.next)} · запас ${c.reserve} ${plural(c.reserve, "пост", "поста", "постов")}` : "все аяты цикла разобраны"}</small></span></div>`)
+    + (fresh ? "" : `<div class="li"><i class="dot ${STATUS[c.status][0]}"></i><span class="nm">${STATUS[c.status][1]}<small>${c.next ? `следующий пост начнётся с аята ${esc(c.next)} · запас ${c.reserve} ${plural(c.reserve, "пост", "поста", "постов")}` : "все аяты цикла разобраны"}</small></span>`
+      // Mi 2026-12-20: пауза сразу под рукой, в строке состояния (раньше была только внизу, в «Управлении»).
+      + (c.status === "active" ? `<button type="button" class="pill" id="pauseTop">Пауза</button>` : c.status === "paused" ? `<button type="button" class="pill gold" id="resumeTop">Продолжить</button>` : "")
+      + `</div>`)
     + `</div>`
     + `<div class="sec">Название и описание</div><div class="grp"><label class="li"><span class="nm" style="flex:none">Название</span><input id="name" type="text" maxlength="60" value="${esc(c.name)}" autocomplete="off" /></label></div>`
     + `<div class="note" style="padding-bottom:6px">Описание для себя: о чём цикл. По нему ИИ пишет наказ.</div><textarea id="about" maxlength="600" placeholder="Например: разбор трудных слов последнего джуза, что о них сказали муфассиры">${esc(c.about)}</textarea>`
@@ -179,6 +182,8 @@ async function showCycle(id) {
   act("more", async () => { await api(`/factory/cycles/${id}/more`, { method: "POST", body: "{}" }); toast("Готовлю ещё один пост. Он появится в ленте через несколько минут"); await showCycle(id); });
   act("pause", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); await showCycle(id); });
   act("resume", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "active" }) }); await showCycle(id); });
+  act("pauseTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); toast("Цикл на паузе: новые посты не готовятся, готовые остались в ленте"); await showCycle(id); });
+  act("resumeTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "active" }) }); await showCycle(id); });
   $("del").onclick = () => {
     const text = `Удалить цикл «${c.name}» и все его посты? Вернуть будет нельзя.`;
     const run = (ok) => { if (ok) api(`/factory/cycles/${id}`, { method: "DELETE" }).then(() => goPage("/app/factory/"), (e) => toast(e.message)); };
