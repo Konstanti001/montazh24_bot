@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyzeTrends, ayahRefIn, isoSeconds, reciterIn, shortNumber, tagsIn, trendMessages, type TrendVideo } from "./index.ts";
+import { analyzeTrends, ayahRefIn, spamReason, titleKey, isoSeconds, reciterIn, shortNumber, tagsIn, trendMessages, type TrendVideo } from "./index.ts";
 
 test("YouTube lengths: PT1M5S is 65 seconds, junk is 0", () => {
   assert.equal(isoSeconds("PT1M5S"), 65);
@@ -67,4 +67,20 @@ test("titles can't break the message markup", () => {
 
 test("an empty week says so", () => {
   assert.match(trendMessages(analyzeTrends([], now))[0]!, /не нашёл/);
+});
+
+test("spam under Quran hashtags is left out (Mi 2026-12-20: AI cartoons with footballers)", () => {
+  const ai = { ...v("s1", "Surah Al-Fatiha ✨💞 Prayer for Guidance #quranshorts #surahalfatiha", 34_000_000, 3, 22),
+    description: "This video is fully animated and created using AI tools, inspired by Studio Ghibli style." };
+  assert.match(spamReason(ai)!, /^word:(ai tools|fully animated)/);
+  assert.equal(spamReason({ title: "goal", category: "17" }), "category");
+  assert.match(spamReason({ title: "#quranshorts #surahalfatiha #quran #shorts cr:@RovsSi" })!, /cr:@/);
+  assert.equal(spamReason({ title: "Surah Ar-Rahman | Yasser Al-Dosari", description: "Beautiful recitation", category: "27" }), null);
+  assert.equal(titleKey("Surah Al-Fatiha ✨💞 Prayer for Guidance #quranshorts"), "surah al fatiha prayer for guidance");
+  const farm = (id: string, ch: string) => ({ ...v(id, "Surah Al-Fatiha ✨ Prayer for Guidance #shorts", 5_000_000, 1, 14), channel: ch });
+  const rep = analyzeTrends([ai, farm("f1", "a"), farm("f2", "b"), farm("f3", "c"),
+    { ...v("ok1", "Surah Yasin", 10_000, 1), channel: "x" }, { ...v("ok2", "Surah Yasin", 9_000, 1), channel: "y" }, { ...v("ok3", "Surah Yasin", 8_000, 1), channel: "z" }], now);
+  assert.deepEqual(rep.rows.map((r) => r.id), ["ok1", "ok2", "ok3"], "a short shared title is not a farm");
+  assert.equal(rep.spam, 4);
+  assert.match(trendMessages(rep)[0]!, /ещё 4 отсеяно как спам/);
 });

@@ -34,7 +34,7 @@ async function getJson<T>(url: URL, f: typeof fetch): Promise<T> {
 
 interface SearchList { items?: { id?: { videoId?: string } }[] }
 interface VideoList {
-  items?: { id: string; snippet?: { title?: string; channelTitle?: string; publishedAt?: string }; statistics?: { viewCount?: string; likeCount?: string }; contentDetails?: { duration?: string } }[];
+  items?: { id: string; snippet?: { title?: string; channelTitle?: string; publishedAt?: string; description?: string; tags?: string[]; categoryId?: string }; statistics?: { viewCount?: string; likeCount?: string }; contentDetails?: { duration?: string } }[];
 }
 
 /** The week's Quran Shorts: up to 50 per query, then their views and lengths, 50 ids a request. */
@@ -69,6 +69,7 @@ export async function fetchTrends(key: string, now: Date, f: typeof fetch = fetc
         id: v.id, title, channel: v.snippet?.channelTitle ?? "", published: v.snippet?.publishedAt ?? now.toISOString(),
         views: Number(v.statistics?.viewCount ?? 0), likes: Number(v.statistics?.likeCount ?? 0),
         seconds: isoSeconds(v.contentDetails?.duration ?? ""), ru: ru.has(v.id) || /[а-яё]/i.test(title),
+        description: (v.snippet?.description ?? "").slice(0, 2000), tags: (v.snippet?.tags ?? []).slice(0, 30), category: v.snippet?.categoryId,
       });
     }
   }
