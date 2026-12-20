@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS, ayahNumberMark, ayahTextSum,
   AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, ayahRangeLabel, mergeJoinedAyahs, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, timelineAt, stripBasmala,
-  SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines, SENTENCE_WORDS,
+  SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines, SENTENCE_WORDS, splitUnit,
 } from "./index.ts";
 
 test("114 сур, 6236 аятов", () => {
@@ -209,6 +209,24 @@ test("перевод после аята: если перевод уже под 
   assert.equal(ayahLabel("20:46", "colon"), "20:46");
   assert.equal(ayahLabel("19:95", "bars"), "| 19:95 |");
   assert.equal(ayahLabel("2:67", "namepipe"), "Аль-Бакара | 67");
+});
+
+test("связанные аяты по предложениям режутся по границе каждого аята, перевод на своём месте (78:37–38)", () => {
+  const a37 = { key: "78:37", ar: "رَّبِّ ٱلسَّمَٰوَٰتِ وَٱلْأَرْضِ وَمَا بَيْنَهُمَا ٱلرَّحْمَٰنِ ۖ لَا يَمْلِكُونَ مِنْهُ خِطَابًۭا", tr: "Господа небес и земли и того, что между ними, Милостивого, с Которым они не посмеют даже заговорить." };
+  const a38 = { key: "78:38", ar: "يَوْمَ يَقُومُ ٱلرُّوحُ وَٱلْمَلَٰٓئِكَةُ صَفًّۭا ۖ لَّا يَتَكَلَّمُونَ إِلَّا مَنْ أَذِنَ لَهُ ٱلرَّحْمَٰنُ وَقَالَ صَوَابًۭا", tr: "В тот день, когда Дух (Джибрил) и ангелы станут рядами, не будет говорить никто, кроме тех, кому позволит Милостивый, и говорить они будут правду." };
+  const m = mergeJoinedAyahs([a37, a38], true);
+  const sp = splitUnit(m, SENTENCE_WORDS, "sentences");
+  const s37 = splitAyah(a37.ar, a37.tr, SENTENCE_WORDS, a37.key, "sentences"), s38 = splitAyah(a38.ar, a38.tr, SENTENCE_WORDS, a38.key, "sentences");
+  assert.deepEqual(sp.tr, [...s37.tr, ...s38.tr]);
+  assert.equal(sp.ar.length, sp.tr.length);
+  // Номер 37 закрывает свою часть, ни одна часть не держит конец 37 и начало 38.
+  assert.ok(sp.ar[s37.ar.length - 1]!.endsWith(ayahNumberMark("78:37")));
+  assert.ok(sp.ar.every((x) => !/\u06DD[\u0660-\u0669]+\s+\S/.test(x)));
+  assert.equal(sp.ar.join(" "), m.ar);
+  // Без номеров — те же части, без знака.
+  assert.equal(splitUnit(mergeJoinedAyahs([a37, a38], false), SENTENCE_WORDS, "sentences").ar.join(" "), `${a37.ar} ${a38.ar}`);
+  // Одиночный аят режется как раньше.
+  assert.deepEqual(splitUnit({ ...a38 }, SENTENCE_WORDS, "sentences"), s38);
 });
 
 test("перевод после разбитого аята: части возвращаются под своими кусками перевода, плашки без арабского нет (78:38)", () => {
