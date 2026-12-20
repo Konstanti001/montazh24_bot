@@ -229,6 +229,53 @@ test("«Руку по темам»: ИИ делит руку на темы, ка
   } finally { restore(); }
 });
 
+test("«Разовый ролик»: сура, аяты и вопрос — один пост, разъяснение отвечает на вопрос, длина в секундах речи (Mi 2026-12-20)", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[], user: [] as string[] } as any;
+  const restore = withFetch(asked);
+  try {
+    const { json, call, sent, env } = setup();
+    // Вид берётся у цикла, который уже есть.
+    const base = await json("/factory/cycles", { name: "Грамматика Аммы" });
+    await json(`/factory/cycles/${base.id}/template`, { prefs: { pin: "gold" } }, "PUT");
+    await json(`/factory/cycles/${base.id}`, { settings: { books: ["tafsir-as-saadi-russian"], level: "advanced", start: { surah: 1, ayah: 1 }, ahead: 1 } }, "PUT");
+    const was = sent.length;
+    assert.equal((await call("/factory/once", OWNER, { surah: 1, from: 3, to: 9, question: "что", talk: 90 })).status, 400, "в Фатихе 7 аятов");
+    assert.equal((await call("/factory/once", OWNER, { surah: 1, from: 1, to: 7, question: "  ", talk: 90 })).status, 400);
+    assert.equal((await call("/factory/once", OWNER, { surah: 1, from: 1, to: 7, question: "что", talk: 45 })).status, 400);
+    const o = await json("/factory/once", { surah: 1, from: 1, to: 5, question: "Что значит «ٱلْحَمْدُ» и почему сура начата с хвалы", talk: 90, like: base.id });
+    assert.equal(o.status, "done", "один пост — и аяты кончились"); assert.equal(o.hasTemplate, true);
+    assert.ok(o.name.startsWith("Аль-Фатиха 1–5 · Что значит") && o.name.length <= 60);
+    assert.equal(o.settings.once.talk, 90); assert.equal(o.settings.level, "advanced"); assert.deepEqual(o.settings.books, ["tafsir-as-saadi-russian"]);
+    assert.equal(sent.length, was + 1, "один пост сразу в очереди");
+    let feed = await json(`/factory/cycles/${o.id}/feed`);
+    assert.deepEqual(feed.template, { pin: "gold" });
+    assert.deepEqual(feed.posts.map((p: any) => [p.from, p.to, p.theme.ask]), [[1, 5, true]]);
+    await runFactoryMessage(env, sent.at(-1)!.factory!);
+    feed = await json(`/factory/cycles/${o.id}/feed`);
+    const p = feed.posts[0];
+    assert.equal(p.state, "review", p.error);
+    assert.equal(p.maxChars, 90 * 14, "полторы минуты речи");
+    assert.ok(asked.system.find((x: string) => x.includes("Choose with this theme in mind")).includes("answers the owner's question"));
+    const w = asked.system.find((x: string) => x.startsWith("You write the commentary"))!;
+    assert.ok(w.includes("Begin with the answer in essence") && w.includes("почему сура начата с хвалы") && w.includes("1260 characters"));
+    // Длина разъяснения: 3 минуты — пишется заново под 2 520 знаков; минуты ролика здесь не принимаются чужими значениями.
+    const len = await json(`/factory/posts/${p.id}/length`, { talk: 180 });
+    assert.equal(len.maxChars, 180 * 14);
+    assert.equal((await call(`/factory/posts/${p.id}/length`, OWNER, { talk: 100 })).status, 400);
+    // «Собрать всё заново» держит выбранную длину.
+    await json(`/factory/posts/${p.id}/redo`, {});
+    await runFactoryMessage(env, p.id);
+    assert.equal((await json(`/factory/cycles/${o.id}/feed`)).posts[0].maxChars, 180 * 14);
+    // Без вида: ролик ждёт, пока вид одобрят, потом сам начинает готовиться.
+    const bare = await json("/factory/once", { surah: 1, from: 6, to: 7, question: "Кто такие «ٱلْمَغْضُوبِ»", talk: 60 });
+    assert.equal(bare.status, "draft"); assert.equal(bare.hasTemplate, false);
+    const n = sent.length;
+    await json(`/factory/cycles/${bare.id}/template`, { prefs: {} }, "PUT");
+    assert.equal(sent.length, n + 1);
+    assert.equal((await json(`/factory/cycles/${bare.id}`)).status, "done");
+  } finally { restore(); }
+});
+
 test("«Пересобрать посты»: посты на проверке удаляются, цикл встаёт на их первый аят и готовит заново; готовые не трогаются", async () => {
   const { json, sent, env } = setup();
   const c = await json("/factory/cycles", { name: "Сброс" });

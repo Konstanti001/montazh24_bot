@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  byCycleTags, cleanSelection, partPiece, reelChars, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themeHints, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
+  byCycleTags, cleanSelection, questionTheme, talkChars, partPiece, reelChars, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themeHints, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
   writeSystem, writeUser, type FactoryPart, type FactoryTheme, type NotebookItem, type QuoteBookId, type QuoteModeId, type TafsirQuote,
 } from "@montazher/shared";
 import { fetchAyahs, findQuotes, notebookKey, QuranError, subtopicEdits, themeNames, type Env } from "./bridge.ts";
@@ -27,7 +27,9 @@ const send = (env: Env, postId: string, delaySeconds = 0) => env.RENDER_QUEUE.se
 export async function createNextPost(env: Env, c: Cycle): Promise<string | null> {
   const unit = c.cursor ? nextUnit(c.cursor, c.settings) : null;
   if (!unit) { await updateCycle(env, c.id, { status: "done", cursor: null }); return null; }
-  const themes = c.settings.step === "themes" ? await planThemes(env, c, unit) : null;
+  // «Разовый ролик»: один пост, тема — вопрос владельца.
+  const once = c.settings.once;
+  const themes = once ? [questionTheme(once.question, unit.from, unit.to)] : c.settings.step === "themes" ? await planThemes(env, c, unit) : null;
   const ids: string[] = [];
   for (const t of themes ?? [null]) ids.push(await addPost(env, c, t ? { surah: unit.surah, from: t.from, to: t.to } : unit, t ? { theme: t } : undefined));
   await updateCycle(env, c.id, { cursor: unit.next, ...(unit.next ? {} : { status: "done" as const }) });
@@ -58,7 +60,9 @@ async function planThemes(env: Env, c: Cycle, unit: { surah: number; from: numbe
   }
 }
 /** Room for the commentary of the post: a theme gets what is left of 3 minutes after the reciter. */
-export function postChars(s: { maxChars: number }, post: Pick<Post, "content">, ayahs: { ar: string }[]): number {
+export function postChars(s: { maxChars: number; once?: { talk: number } | null }, post: Pick<Post, "content">, ayahs: { ar: string }[]): number {
+  // «Разовый ролик»: длина разъяснения, которую владелец выбрал (или поменял в ленте).
+  if (s.once) return post.content.maxChars ?? talkChars(s.once.talk);
   if (!post.content.theme) return s.maxChars;
   return themeChars(ayahs.reduce((n, a) => n + reciteSec(a.ar), 0), s.maxChars);
 }
@@ -228,12 +232,13 @@ export async function draftPrompt(env: Env, name: string, about: string, modeTit
  * minutes. When it grows, the AI adds to the notebook from the set what it lacks (not repeating what is there), then
  * writes the post again for the new length; when it shrinks, the post is only written shorter.
  */
-export async function resizePost(env: Env, cycle: Cycle, post: Post, min: number): Promise<{ parts: FactoryPart[]; text: string; maxChars: number; recite: number }> {
+export async function resizePost(env: Env, cycle: Cycle, post: Post, size: { min: number } | { talk: number }): Promise<{ parts: FactoryPart[]; text: string; maxChars: number; recite: number }> {
   if (!env.ANTHROPIC_API_KEY) throw new QuranError("no_ai", 409);
   const s = cycle.settings, theme = post.content.theme;
   const ayahs = await postAyahs(env, post);
   const recite = Math.round(ayahs.reduce((n, a) => n + reciteSec(a.ar), 0));
-  const maxChars = reelChars(min, recite);
+  // «Разовый ролик» меряет длину разъяснения (сек речи диктора), цикл — длину всего ролика вместе с чтецом.
+  const maxChars = "talk" in size ? talkChars(size.talk) : reelChars(size.min, recite);
   let parts = [...(post.content.parts ?? [])];
   const have = parts.reduce((n, p) => n + partPiece(p).length + 2, 0);
   const room = notebookChars(maxChars) - have;

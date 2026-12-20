@@ -10,6 +10,9 @@ const $ = (id) => document.getElementById(id);
 const root = $("fzp");
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const q = new URLSearchParams(location.search);
+// Арабские слова внутри русской строки — отдельным островком: иначе кавычки и тире вокруг них переворачиваются.
+const AR_RUN = /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:\s+[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+)*/g;
+const escAr = (t) => esc(t).replace(AR_RUN, (m) => `<bdi dir="rtl" lang="ar">${m}</bdi>`);
 const PASS = "factoryPass";
 const pass = () => { try { return localStorage.getItem(PASS) || ""; } catch { return ""; } };
 let auth = tg?.initData || pass();
@@ -19,7 +22,7 @@ function toast(text) { const t = $("fzToast"); t.textContent = text; t.classList
 const ERR = {
   unauthorized: "Вход не выполнен. Напишите боту /zavod и откройте ссылку из его ответа.", forbidden: "Этот раздел открыт только владельцу бота.",
   bad_settings: "Проверьте настройки: одно из полей заполнено неверно.", too_many: "Циклов уже слишком много. Удалите ненужный.", busy: "Уже готовятся три поста. Подождите, пока они появятся в ленте.",
-  done: "Аяты цикла закончились.", not_ready: "Сначала одобрите вид и сохраните настройки.", no_ai: "Не подключён ключ ИИ.", not_found: "Цикл не найден.",
+  done: "Аяты цикла закончились.", bad_ayahs: "Таких аятов в суре нет.", too_many_ayahs: "В одном ролике не больше 30 аятов.", bad_request: "Проверьте, что всё заполнено.", not_ready: "Сначала одобрите вид и сохраните настройки.", no_ai: "Не подключён ключ ИИ.", not_found: "Цикл не найден.",
 };
 async function api(path, opts = {}) {
   const res = await fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": auth, ...(opts.headers || {}) } });
@@ -35,15 +38,61 @@ const countsLine = (c) => [c.counts.check ? `на проверке ${c.counts.ch
 let META = null;
 const meta = async () => (META ||= await api("/factory/meta"));
 
-// ---------- список циклов ----------
+// ---------- список циклов и разовые ролики ----------
+const TALKS = [[30, "30 секунд"], [60, "1 минута"], [90, "1,5 минуты"], [120, "2 минуты"], [180, "3 минуты"]];
+const isOnce = (c) => !!c.settings?.once;
+const ONCE_LAST = "factoryOnce";
 async function showList() {
   setPageBack(tg?.initData ? () => goPage("/app/") : null);
-  const { cycles } = await api("/factory/cycles");
-  root.innerHTML = `<h1>Контент-завод</h1><p class="lead">Цикл — серия Коран-рилсов по порядку аятов. Бот сам готовит посты про запас, вы проверяете, озвучиваете и монтируете.</p>`
-    + (cycles.length ? `<div class="grp">${cycles.map((c) => `<a class="li" href="?cycle=${esc(c.id)}"><i class="dot ${STATUS[c.status][0]}"></i><span class="nm">${esc(c.name)}<small>${esc([STATUS[c.status][1], countsLine(c)].filter(Boolean).join(" · "))}</small></span><i class="chev"></i></a>`).join("")}</div>`
+  const [{ cycles }, M] = await Promise.all([api("/factory/cycles"), meta()]);
+  const series = cycles.filter((c) => !isOnce(c)), onces = cycles.filter(isOnce);
+  // Вид для разового ролика: сначала у циклов, потом у прошлых разовых роликов.
+  const looks = [...series, ...onces].filter((c) => c.hasTemplate);
+  let last = {};
+  try { last = JSON.parse(localStorage.getItem(ONCE_LAST) || "{}"); } catch { /* закрытое хранилище */ }
+  const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
+  const onceRow = (c) => `<a class="li" href="${c.hasTemplate ? `/app/quran/?cycle=${esc(c.id)}` : `/app/quran/?cycle=${esc(c.id)}&tpl=1`}"><span class="nm">${escAr(c.name)}<small>${esc(c.counts.preparing ? "готовится" : c.counts.check ? "на проверке" : c.counts.ready ? "смонтирован" : c.counts.failed ? "не получилось" : c.hasTemplate ? "открыть" : "выберите вид")}</small></span><i class="chev"></i></a>`;
+  root.innerHTML = `<h1>Контент-завод</h1><p class="lead">Цикл — серия Коран-рилсов по порядку аятов: бот сам готовит посты про запас. Разовый ролик — один рилс на нужные аяты с разъяснением вашего вопроса.</p>`
+    // «Разовый ролик» (Mi 2026-12-20): сура, аяты, что разъяснить и на сколько минут. Выше циклов: он нужен чаще и сразу.
+    + `<div class="sec">Разовый ролик</div><div class="grp">`
+    + `<label class="li"><span class="nm">Сура</span><select id="oSurah">${opt(surahs, last.surah || 73)}</select></label>`
+    + `<label class="li"><span class="nm">С аята</span><input id="oFrom" type="number" inputmode="numeric" min="1" max="286" value="${last.from || 1}" /></label>`
+    + `<label class="li"><span class="nm">По аят</span><input id="oTo" type="number" inputmode="numeric" min="1" max="286" value="${last.to || 5}" /></label>`
+    + `<label class="li"><span class="nm">Разъяснение</span><select id="oTalk">${opt(TALKS, last.talk || 90)}</select></label>`
+    + (looks.length ? `<label class="li"><span class="nm">Вид</span><select id="oLike">${opt([...looks.map((c) => [c.id, `как «${c.name}»`]), ["", "выбрать заново"]], looks.some((c) => c.id === last.like) ? last.like : looks[0].id)}</select></label>` : "")
+    + `</div>`
+    + `<div class="note" style="padding-bottom:6px">Что разъяснить: вопрос или слово, на которое ответит ролик.</div>`
+    + `<textarea id="oAsk" maxlength="600" placeholder="Например: что значит قَوْلًا ثَقِيلًا, почему Коран назван тяжёлым словом"></textarea>`
+    + `<button type="button" id="oMake" class="make">Сделать ролик</button>`
+    + `<div class="note">Аяты встанут в предпросмотр, ИИ найдёт ответ в тафсирах и напишет разъяснение на выбранное время. Длину потом можно поменять в ленте.</div>`
+    + (onces.length ? `<div class="sec">Разовые ролики</div><div class="grp">${onces.slice(0, 12).map(onceRow).join("")}</div>` : "")
+    + `<div class="sec">Циклы</div>`
+    + (series.length ? `<div class="grp">${series.map((c) => `<a class="li" href="?cycle=${esc(c.id)}"><i class="dot ${STATUS[c.status][0]}"></i><span class="nm">${esc(c.name)}<small>${esc([STATUS[c.status][1], countsLine(c)].filter(Boolean).join(" · "))}</small></span><i class="chev"></i></a>`).join("")}</div>`
       : `<p class="empty">Циклов пока нет. Создайте первый: выберите вид из готовых, потом задайте, откуда начать и что искать в тафсирах.</p>`)
-    + `<div class="sec">Новый цикл</div><div class="grp"><label class="li"><span class="nm" style="flex:none">Название</span><input id="newName" type="text" maxlength="60" placeholder="Грамматика джуза Амма" autocomplete="off" /></label></div>`
+    + `<div class="grp"><label class="li"><span class="nm" style="flex:none">Название</span><input id="newName" type="text" maxlength="60" placeholder="Грамматика джуза Амма" autocomplete="off" /></label></div>`
     + `<button type="button" id="create" class="make">Создать цикл</button>`;
+  const fitAyahs = () => {
+    const max = M.surahs[Number($("oSurah").value) - 1].ayahs;
+    for (const el of [$("oFrom"), $("oTo")]) { el.max = max; if (Number(el.value) > max) el.value = max; }
+  };
+  $("oSurah").onchange = () => { $("oFrom").value = 1; $("oTo").value = Math.min(5, M.surahs[Number($("oSurah").value) - 1].ayahs); fitAyahs(); };
+  fitAyahs();
+  $("oMake").onclick = async () => {
+    const surah = Number($("oSurah").value), from = Number($("oFrom").value) || 1, to = Number($("oTo").value) || from;
+    const max = M.surahs[surah - 1].ayahs, question = $("oAsk").value.trim();
+    if (from > max || to > max) return toast(`В суре ${M.surahs[surah - 1].name} только ${max} аятов`);
+    if (to < from) return toast("Последний аят стоит раньше первого");
+    if (to - from + 1 > 30) return toast("В одном ролике не больше 30 аятов");
+    if (!question) { $("oAsk").focus(); return toast("Напишите, что разъяснить"); }
+    const like = $("oLike") ? $("oLike").value : "";
+    const talk = Number($("oTalk").value);
+    try { localStorage.setItem(ONCE_LAST, JSON.stringify({ surah, talk, like })); } catch { /* закрытое хранилище */ }
+    $("oMake").disabled = true; $("oMake").textContent = "Создаю…";
+    try {
+      const c = await api("/factory/once", { method: "POST", body: JSON.stringify({ surah, from, to, question, talk, like: like || null }) });
+      goPage(c.hasTemplate ? `/app/quran/?cycle=${encodeURIComponent(c.id)}` : `/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`);
+    } catch (e) { toast(e.message); $("oMake").disabled = false; $("oMake").textContent = "Сделать ролик"; }
+  };
   $("create").onclick = async () => {
     const name = $("newName").value.trim();
     if (!name) { $("newName").focus(); return toast("Напишите название цикла"); }
@@ -52,6 +101,30 @@ async function showList() {
     catch (e) { toast(e.message); $("create").disabled = false; }
   };
 }
+
+// ---------- разовый ролик: что спросили, лента, вид, удалить ----------
+async function showOnce(c) {
+  setPageBack(() => goPage("/app/factory/"));
+  const o = c.settings.once, s = c.settings;
+  const talk = TALKS.find(([v]) => v === o.talk)?.[1] || `${o.talk} с`;
+  root.innerHTML = `<div class="hd"><button type="button" class="bk" id="back">Завод</button><b>Разовый ролик</b><span class="sp"></span></div>`
+    + `<div class="sec">Ролик</div><div class="grp">`
+    + `<a class="li gold" href="/app/quran/?cycle=${esc(c.id)}${c.hasTemplate ? "" : "&tpl=1"}"><span class="nm">${c.hasTemplate ? "Открыть ролик" : "Выбрать вид"}<small>${esc(countsLine(c) || (c.hasTemplate ? "предпросмотр, текст, озвучка и монтаж" : "после вида ролик начнёт готовиться"))}</small></span><i class="chev"></i></a>`
+    + (c.hasTemplate ? `<a class="li" href="/app/quran/?cycle=${esc(c.id)}&tpl=1"><span class="nm">Вид ролика<small>шрифт, место текста, фон, чтец, подписи</small></span><i class="chev"></i></a>` : "")
+    + `</div><div class="sec">Что спросили</div><div class="grp">`
+    + `<div class="li"><span class="nm">Аяты<small>${esc(`${M_NAME(s.start.surah)} ${s.start.ayah}${s.end && s.end.ayah > s.start.ayah ? `–${s.end.ayah}` : ""}`)}</small></span></div>`
+    + `<div class="li"><span class="nm">Разъяснить<small>${escAr(o.question)}</small></span></div>`
+    + `<div class="li"><span class="nm">Разъяснение<small>${esc(talk)}, в ленте можно сделать длиннее или короче</small></span></div></div>`
+    + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить ролик</span></button></div>`;
+  $("back").onclick = () => goPage("/app/factory/");
+  $("del").onclick = () => {
+    const text = "Удалить этот разовый ролик? Вернуть будет нельзя.";
+    const run = (ok) => { if (ok) api(`/factory/cycles/${c.id}`, { method: "DELETE" }).then(() => goPage("/app/factory/"), (e) => toast(e.message)); };
+    if (tg?.showConfirm && tg.initData) tg.showConfirm(text, run); else run(window.confirm(text));
+  };
+}
+let NAMES = [];
+const M_NAME = (n) => NAMES[n - 1] || `Сура ${n}`;
 
 // ---------- цикл: лента, вид, настройки ----------
 const opt = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(cur) ? " selected" : ""}>${esc(t)}</option>`).join("");
@@ -66,6 +139,8 @@ function juzEnd(M, j) {
 async function showCycle(id) {
   setPageBack(() => goPage("/app/factory/"));
   const [M, c] = await Promise.all([meta(), api(`/factory/cycles/${id}`)]);
+  NAMES = M.surahs.map((x) => x.name);
+  if (isOnce(c)) return showOnce(c);
   const s = c.settings, fresh = c.status === "draft";
   const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
   const stepVal = s.step === "ayahs" ? String(s.stepN) : s.step;
@@ -169,7 +244,7 @@ async function showCycle(id) {
       start: { surah: Number($("sSurah").value), ayah: Number($("sAyah").value) || 1 },
       end: eS ? { surah: eS, ayah: Number($("eAyah").value) || M.surahs[eS - 1].ayahs } : null,
       times: $("perDay").value === "2" ? [$("t1").value || "12:00", $("t2").value || "20:00"] : [$("t1").value || "12:00"],
-      tz: s.tz, ahead: Number($("ahead").value) || 7,
+      tz: s.tz, ahead: Number($("ahead").value) || 7, once: null,
     };
   };
   $("draft").onclick = async () => {

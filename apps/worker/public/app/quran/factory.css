@@ -66,6 +66,10 @@
 #app .fz-len { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 15px; color: var(--text); }
 #app .fz-len span { flex: none; }
 #app .fz-len .sg { margin-left: auto; }
+/* Разовый ролик: пять длин разъяснения не помещаются в строку с подписью на 320 px — подпись над ними. */
+#app .fz-len.col { flex-direction: column; align-items: stretch; gap: 8px; }
+#app .fz-len.col .sg { margin-left: 0; max-width: none; }
+#app .fz-len.col .sg button { flex: 1; }
 /* Предложение темы: поле названия 44 px и две кнопки по 44 px (одобрить — золотая). */
 #app .fz-tname { display: block; width: 100%; height: 44px; margin-top: 4px; padding: 0 12px; border: 0; outline: 0; border-radius: 10px; background: var(--bg); color: var(--text); font: 15px -apple-system, system-ui, sans-serif; -webkit-user-select: text; user-select: text; }
 #app .fz-tbtn { display: flex; gap: 8px; margin-top: 4px; }

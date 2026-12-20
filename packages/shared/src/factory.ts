@@ -24,6 +24,11 @@ export type FactoryLevel = keyof typeof FACTORY_LEVELS;
 export const FACTORY_MAX_CHARS = 1500;
 export const FACTORY_NAME_MAX = 60;
 export const FACTORY_PROMPT_MAX = 4000;
+export const ONCE_QUESTION_MAX = 600;
+/** «Разъяснение» of a one-off reel: how long the narrator speaks, in seconds (Mi: «на минуту-полторы… больше-меньше»). */
+export const ONCE_TALKS = [30, 60, 90, 120, 180] as const;
+/** Characters of the commentary for `sec` seconds of speech (about 14 a second, as `estimateSeconds`). */
+export const talkChars = (sec: number) => Math.max(300, Math.min(6000, Math.round(sec * 14)));
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const place = z.object({ surah: z.number().int().min(1).max(114), ayah: z.number().int().min(1).max(286) })
   .refine((p) => p.ayah <= SURAH_AYAHS[p.surah - 1]!, "no such ayah");
@@ -59,6 +64,11 @@ export const CycleSettingsSchema = z.object({
   tz: z.number().int().min(-720).max(840).default(180),
   /** How many days of posts are kept ready ahead. */
   ahead: z.number().int().min(1).max(30).default(7),
+  /**
+   * «Разовый ролик» (Mi 2026-12-20): one reel on the ayahs from `start` to `end` that answers the owner's question
+   * («первые 5 аятов и разъяснить, что такое قَوْلًا ثَقِيلًا»), with an explanation of about `talk` seconds.
+   */
+  once: z.object({ question: z.string().trim().min(1).max(ONCE_QUESTION_MAX), talk: z.number().int().min(20).max(300) }).nullable().default(null),
 });
 export type CycleSettings = z.infer<typeof CycleSettingsSchema>;
 export const parseCycleSettings = (x: unknown): CycleSettings => CycleSettingsSchema.parse(x ?? {});
@@ -84,10 +94,15 @@ const before = (a: FactoryPlace, b: FactoryPlace) => a.surah < b.surah || (a.sur
  * The ayahs of the post that starts at `at`, and where the next one starts (null: the cycle is over).
  * A ruku is taken from `at` to its end; no post goes over the end of its surah, the cycle's last ayah or the reel's limit.
  */
-export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "stepN" | "end">): FactoryUnit | null {
+export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "stepN" | "end"> & { once?: CycleSettings["once"] }): FactoryUnit | null {
   const max = SURAH_AYAHS[at.surah - 1];
   if (!max || !Number.isInteger(at.ayah) || at.ayah < 1 || at.ayah > max) return null;
   if (s.end && before(s.end, at)) return null;
+  // A one-off reel takes all its ayahs at once (within one surah and the reel's limit) and has no next post.
+  if (s.once) {
+    const to = Math.min(s.end && s.end.surah === at.surah ? s.end.ayah : at.ayah, max, at.ayah + MAX_QURAN_AYAHS - 1);
+    return { surah: at.surah, from: at.ayah, to, next: null };
+  }
   let to = s.step !== "ayahs" ? rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah : at.ayah + s.stepN - 1;
   to = Math.min(to, max, at.ayah + MAX_QURAN_AYAHS - 1);
   if (s.end && s.end.surah === at.surah) to = Math.min(to, s.end.ayah);
@@ -293,7 +308,9 @@ export function writeSystem(s: Pick<CycleSettings, "prompt" | "level" | "maxChar
   return [
     `You write the commentary for one short Islamic video of the series «${name}», in Russian. The reciter reads the ayahs, then a narrator reads your text (at most ${s.maxChars} characters, about ${min} min of speech).`,
     "The owner collected a notebook for these ayahs: passages from the books of tafsir (translated into Russian) and maybe his own notes. Write ONLY from this notebook.",
-    "Content: two or three thoughts, not more. Begin with the essence: what these ayahs are about and why Allah said it so — the wisdom of the wording, of the order of the ayahs and of how they are linked, as the scholars explain it. Then support each thought with proofs from the notebook: the meaning of a word as the Arabs understood it, the grammar of the construction, the explanation of the scholar. Choose the deepest thoughts and leave out the rest, however interesting.",
+    theme?.ask
+      ? "Content: the answer to the owner's question below, in two or three thoughts. Begin with the answer in essence, in one or two sentences; then support it with proofs from the notebook: the meaning of a word as the Arabs understood it, the grammar of the construction, the explanation of the scholar, how it fits the ayahs around it. Keep to the question; leave out the rest, however interesting."
+      : "Content: two or three thoughts, not more. Begin with the essence: what these ayahs are about and why Allah said it so — the wisdom of the wording, of the order of the ayahs and of how they are linked, as the scholars explain it. Then support each thought with proofs from the notebook: the meaning of a word as the Arabs understood it, the grammar of the construction, the explanation of the scholar. Choose the deepest thoughts and leave out the rest, however interesting.",
     "Faithfulness comes first. Add nothing that is not in the notebook: no hadith, ruling, story, number, name or claim of your own. Keep the meaning of every scholar exactly. When a thought is a scholar's, name him naturally («Ибн Ашур объясняет, что…», «как пишет ар-Рази…»). Never put words in the mouth of Allah or the Prophet ﷺ beyond what the notebook quotes. The owner's notes show what he wants to stress: follow them, but do not attribute them to a scholar.",
     ...themeLines(theme),
     "Arabic words of the ayah only where the notebook explains them, with their vowel marks, at most three in the whole text.",
@@ -354,7 +371,14 @@ export interface FactoryTheme {
   change?: "keep" | "rename" | "split" | "join" | "new";
   /** The owner's answer to the proposal: approved (maybe with his own name) or declined. */
   verdict?: "approved" | "declined";
+  /** «Разовый ролик»: the title is the owner's question, the reel answers it. */
+  ask?: boolean;
 }
+/** The theme of a one-off reel: the owner's question about its ayahs. */
+export const questionTheme = (question: string, from: number, to: number): FactoryTheme => ({
+  from, to, title: question.replace(/\s+/g, " ").trim().slice(0, ONCE_QUESTION_MAX), wide: true, ask: true,
+  focus: "места, где муфассиры прямо отвечают на этот вопрос: суть ответа, значение слов, как их понимали арабы, грамматика, почему сказано именно так",
+});
 /** A division of the ruku we already have (Mi 2026-12-20: «смотрит на темы, если там разбивка»). */
 export interface ThemeHint { src: "руку" | "подтема" | "аз-Зухайли" | "своя"; from: number; to: number; name: string }
 
@@ -419,8 +443,14 @@ export function cleanThemes(reply: string, u: { from: number; to: number }, secO
   return out;
 }
 /** What the theme adds to the instructions of finding, choosing and writing. */
-export function themeLines(t: Pick<FactoryTheme, "title" | "focus" | "wide"> | undefined): string[] {
+export function themeLines(t: Pick<FactoryTheme, "title" | "focus" | "wide" | "ask"> | undefined): string[] {
   if (!t || (!t.title && !t.focus)) return [];
+  if (t.ask) {
+    return [
+      `This reel answers the owner's question about these ayahs (in Russian): «${t.title}».`,
+      `The ayahs are recited for the context; the commentary is the answer to this question. Look for ${t.focus ? `(in Russian) ${t.focus}` : "what answers it"}. Take what the books say about other things in these ayahs only where it helps the answer.`,
+    ];
+  }
   return [
     `This reel is about one theme of the ruku${t.title ? `: «${t.title}»` : ""}.${t.focus ? ` What to look for (in Russian): ${t.focus}` : ""}`,
     t.wide
