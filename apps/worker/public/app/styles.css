@@ -401,10 +401,16 @@ main.steps, main.qmain { counter-reset: step; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .row2 label { margin-top: 8px; font-size: 12px; color: var(--hint); }
 @media (prefers-reduced-motion: reduce) { .reveal { transition: none; } }
-/* «Накрыто тканью» (veil.js, Mi 2026-12-20): раздел в разработке под чёрным бархатом, ткань свисает за плитку. */
+/* «Накрыто тканью» (вариант Mi из Gemini, 2026-12-20): готовая SVG-ткань поверх плитки «Контент-завод», уголок отгибается по нажатию. */
 #vHome > .tiles { z-index: 2; }
-.veilwrap { grid-column: span 2; position: relative; }
-.veilwrap .veil { position: absolute; left: 0; display: none; overflow: visible; pointer-events: none; }
-.veilwrap.veiled .veil { display: block; }
-.veilwrap.veiled:not(.ready) { visibility: hidden; }
-.veilwrap.veiled .tile { cursor: default; }
+.velvet-wrap { grid-column: span 2; position: relative; }
+.velvet-svg { position: absolute; top: -8px; left: -4px; width: calc(100% + 12px); height: calc(100% + 64px); pointer-events: none; z-index: 5; overflow: visible; display: none; }
+.velvet-wrap.is-covered .velvet-svg { display: block; }
+.velvet-wrap.is-covered .tile { cursor: default; }
+/* В покое уголок прижат */
+.velvet-svg .cloth-flap { opacity: 0; transform-origin: 162px 54px; transform: perspective(420px) rotateY(0deg) scaleX(0.2); transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease; }
+/* По нажатию уголок отгибается влево-вверх, открывая надпись */
+.velvet-wrap.is-peeking .velvet-svg .cloth-flap { opacity: 1; transform: perspective(420px) rotateY(-135deg) scaleX(1) translate(-12px, -4px); }
+/* Само полотно слегка сдвигается вправо при «подъёме» */
+.velvet-svg .cloth-body { transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+.velvet-wrap.is-peeking .velvet-svg .cloth-body { transform: translateX(26px); }
