@@ -165,13 +165,18 @@ test("карточки ленты формы телефона, на выбран
   assert.equal(/\.pin\.on \n/.test(css), false, "висячий селектор ломал правила первого шага");
 });
 
-test("понятные названия меню кадров и серая строка под ними (решение Mi 2026-12-14)", async () => {
+test("понятные названия меню кадров и подписи мелким шрифтом (решения Mi 2026-12-14 и 2026-12-20)", async () => {
   const { SHOT_FITS, SLOW_MOTIONS } = await import("../packages/shared/src/textreel.ts");
   assert.equal(SHOT_FITS.ayah, "С каждым аятом");
   assert.equal(SHOT_FITS.last, "Видео целиком, друг за другом");
   assert.equal(SLOW_MOTIONS.off, "Повторять с начала");
-  assert.match(html, /<label>Как менять кадры <select id="fit"><\/select><small class="sel-hint" id="fitHint"><\/small><\/label>/);
-  assert.match(html, /<label>Если видео короче <select id="slowmo"><\/select><small class="sel-hint" id="slowmoHint"><\/small><\/label>/);
+  // Mi 2026-12-20: выбор строками с подписью мелким шрифтом, скрытые меню хранят выбор.
+  assert.match(html, /<div id="fitList" class="qpick-l" role="radiogroup"/);
+  assert.match(html, /<select id="fit" class="hidden"/);
+  assert.match(html, /<div id="slowmoList" class="qpick-l" role="radiogroup"/);
+  assert.match(js, /\["equal", "Равномерно по времени", "Ролик делится на все кадры поровну"\]/);
+  assert.match(js, /pickRows\("fit", FIT_ROWS\); pickRows\("slowmo", SLOWMO_ROWS\);/);
+  assert.match(js, /\$\("fineOn"\)\.addEventListener\("change", syncOpts\)/, "«Ещё настройки» не раскрывались пустыми");
   assert.match(js, /function summary\(\) \{\n  selHints\(\);/);
 });
 

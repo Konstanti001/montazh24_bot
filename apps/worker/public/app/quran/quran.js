@@ -4,9 +4,9 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { capRows, mountDrum } from "./drum.js?v=20261220rcs";
-import { initFrame } from "./frame.js?v=20261220rcs";
-import { mountScreen } from "./screen.js?v=20261220rcs";
+import { capRows, mountDrum } from "./drum.js?v=20261220fit";
+import { initFrame } from "./frame.js?v=20261220fit";
+import { mountScreen } from "./screen.js?v=20261220fit";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -20,7 +20,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261220rcs";
+import { openFactory, webPass } from "./factory.js?v=20261220fit";
 const KEPT = "quran-config";
 /** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */
 const FRESH_WAIT_MS = 1200;
@@ -1439,6 +1439,36 @@ const SLOWMO_HINTS = {
 function selHints() {
   $("fitHint").textContent = FIT_HINTS[$("fit").value] || "";
   $("slowmoHint").textContent = SLOWMO_HINTS[$("slowmo").value] || "";
+  pickRows("fit", FIT_ROWS); pickRows("slowmo", SLOWMO_ROWS);
+}
+// «Как менять кадры» строками: название и что оно значит мелким шрифтом (Mi 2026-12-20: «написать понятно, как смена
+// кадров: равномерно по времени или …, можно подписи мелким шрифтом»). Порядок — от самого частого.
+const FIT_ROWS = [
+  ["ayah", "С каждым аятом", "Новый кадр начинается вместе с каждым аятом"],
+  ["equal", "Равномерно по времени", "Ролик делится на все кадры поровну"],
+  ["length", "Подряд, длинные подрезать", "Видео идут одно за другим, лишнее срезается с самых длинных"],
+  ["last", "Каждое видео целиком", "Видео идут до конца, одно за другим"],
+];
+const SLOWMO_ROWS = [
+  ["blend", "Замедлить", "Видео растянется на своё место, сборка быстрая"],
+  ["flow", "Замедлить чётче", "Растянется плавнее, сборка дольше"],
+  ["off", "Повторять с начала", "Видео дойдёт до конца и начнётся снова"],
+];
+function pickRows(id, rows) {
+  const sel = $(id), box = $(`${id}List`);
+  if (!box) return;
+  const have = new Set([...sel.options].map((o) => o.value)), cur = sel.value;
+  const key = `${cur}|${[...have].join(",")}`;
+  if (box.dataset.k === key) return;
+  box.dataset.k = key; box.textContent = "";
+  for (const [v, title, sub] of rows) {
+    if (!have.has(v)) continue;
+    const b = el("button", `qpick-r${v === cur ? " on" : ""}`);
+    b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(v === cur));
+    b.append(el("span", "qpick-n", title), el("small", "qpick-s", sub));
+    b.onclick = () => { if (sel.value === v) return; haptic(); sel.value = v; sel.dispatchEvent(new Event("change", { bubbles: true })); };
+    box.append(b);
+  }
 }
 function fillSelect(id, items, value) {
   const s = $(id); s.innerHTML = "";
@@ -2792,6 +2822,13 @@ const H = {
   openVoice: () => openPage("voice", "Перевод голосом"),
   openEditor: () => openEditorFn?.(),
   openFrames: () => openFrames(),
+  // «Смена кадров» на плашке «Фон» (Mi 2026-12-20): страница «Кадры и фото» сразу с раскрытыми «Ещё настройками» у выбора.
+  openShots() {
+    openFrames();
+    const sw = $("fineOn");
+    if (!sw.checked) { sw.checked = true; sw.dispatchEvent(new Event("change", { bubbles: true })); }
+    setTimeout(() => $("fitList").parentElement.scrollIntoView({ block: "center", behavior: "smooth" }), 480);
+  },
   openLogo: () => openLogo(),
   openAdmin: () => openAdmin(),
   openBuild: () => openPage("build", "Ролик"),
@@ -3052,6 +3089,8 @@ async function init() {
   $("look").addEventListener("change", () => { if (S.pin && $("look").value !== PIN_OPT) pickPin("", true); else paintPins(); });
   $("show").addEventListener("change", () => refreshAyahs(false));
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
+  // «Ещё настройки» — стрелка, а не тумблер (класса .switch у неё нет): без этого блок раскрывался пустым (Mi 2026-12-20).
+  $("fineOn").addEventListener("change", syncOpts);
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
   $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
   for (const id of ["gradeAmt", "vignette"]) $(id).addEventListener("input", bgLookLabels);
