@@ -229,6 +229,21 @@ test("«Руку по темам»: ИИ делит руку на темы, ка
   } finally { restore(); }
 });
 
+test("«Пересобрать посты»: посты на проверке удаляются, цикл встаёт на их первый аят и готовит заново; готовые не трогаются", async () => {
+  const { json, sent, env } = setup();
+  const c = await json("/factory/cycles", { name: "Сброс" });
+  await json(`/factory/cycles/${c.id}/template`, { prefs: {} }, "PUT");
+  await json(`/factory/cycles/${c.id}`, { settings: { mode: "key", step: "ayahs", stepN: 2, books: ["tafsir-as-saadi-russian"], start: { surah: 1, ayah: 1 }, ahead: 2 } }, "PUT");
+  assert.equal(sent.length, 2);
+  env.DB.prepare(`UPDATE factory_posts SET state = 'ready' WHERE n = 1`).run();
+  env.DB.prepare(`UPDATE factory_posts SET state = 'review' WHERE n = 2`).run();
+  const r = await json(`/factory/cycles/${c.id}/restart`, {});
+  assert.equal(r.dropped, 1, "готовый к выходу пост остаётся");
+  const feed = await json(`/factory/cycles/${c.id}/feed`);
+  assert.deepEqual(feed.posts.map((p: any) => [p.from, p.to, p.state]), [[3, 4, "preparing"]], "собран заново с того же аята");
+  assert.equal(sent.length, 3);
+});
+
 test("подготовка, которая падает, пробуется снова и в конце помечается понятной ошибкой", async () => {
   const real = globalThis.fetch;
   globalThis.fetch = (async () => new Response("down", { status: 500 })) as typeof fetch;

@@ -113,6 +113,7 @@ async function showCycle(id) {
     + `<div class="note">Бот держит готовыми посты на столько дней вперёд. Выход по расписанию во все площадки появится на следующем этапе; пока смонтированный ролик приходит в чат бота.</div>`
     + `<button type="button" id="save" class="make">${fresh ? "Сохранить и запустить цикл" : "Сохранить настройки"}</button>`
     + (fresh ? "" : `<div class="sec">Управление</div><div class="grp">`
+      + `<button type="button" class="li" id="restart"><span class="nm">Пересобрать посты заново<small>посты на проверке удалятся, и цикл подготовит их снова по нынешним настройкам</small></span></button>`
       + `<button type="button" class="li" id="more"><span class="nm">Подготовить ещё один пост сейчас</span></button>`
       + (c.status === "active" ? `<button type="button" class="li" id="pause"><span class="nm">Поставить на паузу</span></button>` : c.status === "paused" ? `<button type="button" class="li gold" id="resume"><span class="nm">Продолжить цикл</span></button>` : "")
       + `</div>`)
@@ -195,6 +196,14 @@ async function showCycle(id) {
     } catch (e) { toast(e.message); $("save").disabled = false; }
   };
   const act = (elId, fn) => { const b = $(elId); if (b) b.onclick = () => fn().catch((e) => toast(e.message)); };
+  // Mi 2026-12-20: сбросить очередь и собрать посты по-новому (руку по темам, три шага). Готовые к выходу не трогаются.
+  const restart = $("restart");
+  if (restart) restart.onclick = () => {
+    const n = c.counts.check + c.counts.preparing + c.counts.failed + c.counts.skipped;
+    const text = `Пересобрать посты? ${n ? `${n} ${plural(n, "пост", "поста", "постов")} на проверке удалятся, и ` : ""}цикл соберёт их заново с того же аята по нынешним настройкам${c.status === "paused" ? ". Цикл на паузе: посты начнут готовиться, когда нажмёте «Продолжить»" : ""}.`;
+    const run = (ok) => { if (!ok) return; restart.disabled = true; api(`/factory/cycles/${id}/restart`, { method: "POST", body: "{}" }).then((r) => { toast(`Удалено постов: ${r.dropped}. ${c.status === "paused" ? "Нажмите «Продолжить», и посты начнут собираться заново" : "Новые посты появятся в ленте через несколько минут"}`); return showCycle(id); }, (e) => { restart.disabled = false; toast(e.message); }); };
+    if (tg?.showConfirm && tg.initData) tg.showConfirm(text, run); else run(window.confirm(text));
+  };
   act("more", async () => { await api(`/factory/cycles/${id}/more`, { method: "POST", body: "{}" }); toast("Готовлю ещё один пост. Он появится в ленте через несколько минут"); await showCycle(id); });
   act("pause", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); await showCycle(id); });
   act("resume", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "active" }) }); await showCycle(id); });

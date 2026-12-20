@@ -125,3 +125,12 @@ export async function stuckPosts(env: Env, ms: number): Promise<Post[]> {
   const r = await env.DB.prepare(`SELECT * FROM factory_posts WHERE state = 'preparing' AND updated_at < ? ORDER BY updated_at LIMIT 10`).bind(Date.now() - ms).all<PostRow>();
   return r.results.map(postOf);
 }
+
+/** Posts that may be thrown away and made anew: not sent to be made and not out. */
+export const REDO_STATES: readonly PostState[] = ["preparing", "review", "voiced", "failed", "skipped"];
+/** «Пересобрать посты» (Mi 2026-12-20): the posts in REDO_STATES are deleted; returns them (to move the cursor back). */
+export async function dropPosts(env: Env, cycleId: string): Promise<Post[]> {
+  const r = await env.DB.prepare(`SELECT * FROM factory_posts WHERE cycle_id = ? AND state IN (${marks(REDO_STATES)})`).bind(cycleId, ...REDO_STATES).all<PostRow>();
+  if (r.results.length) await env.DB.prepare(`DELETE FROM factory_posts WHERE cycle_id = ? AND state IN (${marks(REDO_STATES)})`).bind(cycleId, ...REDO_STATES).run();
+  return r.results.map(postOf);
+}
