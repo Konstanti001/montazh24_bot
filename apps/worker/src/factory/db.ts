@@ -81,6 +81,15 @@ export async function updateCycle(env: Env, id: string, p: Partial<{ name: strin
   if (!set.length) return;
   await env.DB.prepare(`UPDATE factory_cycles SET ${set.join(", ")}, updated_at = ? WHERE id = ?`).bind(...vals, Date.now(), id).run();
 }
+/**
+ * Moves the cursor only if it still stands where the caller read it: two makers of the next post (the cron and the
+ * queue) never make the same ayahs twice. False: someone else already moved it.
+ */
+export async function claimCursor(env: Env, id: string, from: FactoryPlace, to: FactoryPlace | null): Promise<boolean> {
+  const r = await env.DB.prepare(`UPDATE factory_cycles SET cursor = ?, status = CASE WHEN ? THEN 'done' ELSE status END, updated_at = ? WHERE id = ? AND cursor = ?`)
+    .bind(to ? `${to.surah}:${to.ayah}` : null, to ? 0 : 1, Date.now(), id, `${from.surah}:${from.ayah}`).run();
+  return Number(r.meta?.changes ?? 0) > 0;
+}
 export async function deleteCycle(env: Env, id: string): Promise<void> {
   await env.DB.batch([env.DB.prepare(`DELETE FROM factory_posts WHERE cycle_id = ?`).bind(id), env.DB.prepare(`DELETE FROM factory_cycles WHERE id = ?`).bind(id)]);
 }
