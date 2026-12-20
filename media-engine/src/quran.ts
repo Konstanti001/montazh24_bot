@@ -248,7 +248,7 @@ export type Timed = { words: Word[]; phrases: Phrase[]; spans: { start: number; 
  * `read`: the reciter ("ar"), the translation read by the narrator ("tr"), or both; with both, `trWhen` says when
  * the translation is read: after each ayah ("ayah"), after each sentence of it ("part") or all at the end ("end").
  */
-export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[], ayahWords?: AyahWords[], ayahJoin?: boolean[], istiadhaAudio?: string): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number; labels: { text: string; start: number; end: number }[]; topics: { text: string; start: number; end: number }[]; spans: { start: number; end: number }[] }> {
+export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[], ayahWords?: AyahWords[], ayahJoin?: boolean[], istiadhaAudio?: string): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number; labels: { text: string; start: number; end: number }[]; topics: { text: string; start: number; end: number }[]; spans: { start: number; end: number }[]; groups: number[][] }> {
   const read = q.read ?? "ar";
   const when = read === "both" ? q.trWhen ?? "ayah" : "ayah";
   // Ayahs the reciter read on without a stop (Mi 2026-12-16: «где чтец связал аяты, и мы их связываем»): one block,
@@ -297,7 +297,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
     if (last && last.text === text) last.end = end;
     else if (text) topics.push({ text, start: u ? s.start : 0, end });
   });
-  return { ...r, labels, topics };
+  return { ...r, labels, topics, groups };
 }
 
 /** The isti'adha's file as trimmed WAV, or null (logged) when it can't be downloaded. */

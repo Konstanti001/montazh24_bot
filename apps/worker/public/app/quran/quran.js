@@ -6,7 +6,7 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261220nf";
 import { initFrame } from "./frame.js?v=20261220nf";
-import { mountScreen } from "./screen.js?v=20261220nf";
+import { mountScreen } from "./screen.js?v=20261220sense";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -1433,8 +1433,17 @@ async function loadLookBgs() {
 /** The stock search of the reel: the look's theme while nothing is picked and no own query is typed. */
 function lookTheme() {
   const pin = S.pin ? pinOf(S.pin) : null, q = $("query").value.trim();
+  // «По смыслу аятов» (Mi 2026-12-20): nothing picked and no own words — each ayah gets its own shot by what it speaks of
+  // (горы → горы, пчёлы → пчела); the look's theme is then only for a piece nothing was found for.
+  if (!S.picked.length && !q && !S.themes.size) return { themes: [], query: pin?.bg?.q || "", meaning: true };
   if (!S.picked.length && pin?.bg && !q) return { themes: [], query: pin.bg.q };
   return { themes: [...S.themes], query: q };
+}
+/** The shots by meaning for the chosen ayahs (what the reel takes when nothing is picked), and the choice they are for. */
+function meaningSig() { return JSON.stringify([ranges(), $("basmala").checked, S.format, readEff()]); }
+function meaningShots() {
+  const pin = S.pin ? pinOf(S.pin) : null;
+  return api("/quran/meaning-shots", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: "ru.kuliev", basmala: $("basmala").checked, read: readEff(), format: S.format, source: $("stockSource").value || "both", fallback: pin?.bg?.q || "" }) }).then((r) => r.shots || []);
 }
 /** Frame pixels (of 1080) as container units of the small card. */
 const cq = (px) => `${(px / 10.8).toFixed(2)}cqw`;
@@ -1913,7 +1922,7 @@ function summary() {
   else {
     const m = textMode(), how = `, ${SPLIT_NAME[$("show").value] ?? "целиком"}`;
     bits.push(m === "both" ? `💬 Аят + ${tr.title}${how}` : m === "ayah" ? `💬 Аят на экране${how}` : m === "tr" ? `💬 Только перевод: ${tr.title}` : "Без текста");
-    bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : S.cfg.stock ? "🏞 Кадры подберутся сами" : "🌙 Спокойный фон");
+    bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : S.cfg.stock ? "🏞 Кадры по смыслу аятов" : "🌙 Спокойный фон");
     bits.push(`🎬 Reels ${S.format}`);
   }
   const tfIn = tfOn();
@@ -1974,7 +1983,7 @@ function framesData(n, total, el) {
   const head = el("div", "qd-h qd-sec");
   const picked = S.picked;
   if (!picked.length) {
-    head.append(el("span", "", "Кадры"), el("span", "", S.cfg.stock ? "подберутся со стоков" : "спокойный фон"));
+    head.append(el("span", "", "Кадры"), el("span", "", S.cfg.stock ? "по смыслу каждого аята" : "спокойный фон"));
     return [head];
   }
   const vids = picked.filter((p) => p.type === "video").length, photos = picked.length - vids;
@@ -2009,7 +2018,7 @@ function stepSums(rec, tr) {
   // «Вид и фон»: the look and what the frames are (без «вид кадра: …», Mi 2026-12-14: путал с выбранным видом).
   const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
   const bg = S.picked.length ? `кадров: ${S.picked.length}` : !S.cfg.stock ? "тёмный фон"
-    : pin?.bg ? `фон: ${pin.bg.title}` : themes.length ? `стоки: ${themes.slice(0, 2).join(", ")}` : "кадры подберутся сами";
+    : themes.length ? `стоки: ${themes.slice(0, 2).join(", ")}` : $("query").value.trim() ? `стоки: ${$("query").value.trim()}` : "кадры по смыслу аятов";
   setSum("sumLook", [pin ? pin.title : `Свой стиль: ${lookName}`, bg]);
   const m = textMode();
   setSum("sumText", m === "none" ? ["Без текста на экране"]
@@ -2709,6 +2718,8 @@ const H = {
   shots: () => S.shots,
   findStock: (q, more) => plateStock(q, more),
   lookShots: (id) => api(`/quran/look-shots?look=${encodeURIComponent(id)}&format=${encodeURIComponent(S.format)}`).then((r) => r.shots || []),
+  meaningSig: () => meaningSig(),
+  meaningShots: () => meaningShots(),
   stockSearch: (q, count) => api("/quran/stock", { method: "POST", body: JSON.stringify({ themes: [], query: q, noPeople: true, source: $("stockSource").value, format: S.format, count }) }).then((r) => r.shots || []),
   photos: () => S.photos,
   photoItem: (m) => photoItem(m),

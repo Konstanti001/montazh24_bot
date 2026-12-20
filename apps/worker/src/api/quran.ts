@@ -19,6 +19,7 @@ import { addTrace, draftProject, findProject, numberProject, parsePicked, projec
 import { photoViews, saveStockPhoto, stockLinkExpires } from "../lib/photos.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
+import { meaningMedia } from "../lib/stock-meaning.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
@@ -29,6 +30,7 @@ import {
 } from "../lib/recordings.ts";
 import { ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, QUL_BASE, RUKU_ORDER, SUBTOPIC_COUNT, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
+import { STOCK_SOURCE_IDS, type StockSource } from "@montazher/shared";
 import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, quranLookFonts, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -1164,6 +1166,23 @@ quran.get("/look-shots", async (c) => {
   return c.json({ shots });
 });
 
+/**
+ * «По смыслу аятов» (Mi 2026-12-20): the shots the reel will take for the chosen ayahs when nothing is picked, each
+ * under its ayah (горы → горы, пчёлы → пчела). The words are asked once per ayah for everyone (shared base), the
+ * searches are kept 12 hours, so the reel finds the same shots.
+ */
+quran.post("/meaning-shots", async (c) => {
+  const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; read?: unknown; format?: unknown; source?: unknown; fallback?: unknown }>().catch(() => ({} as never));
+  if (!c.env.PIXABAY_API_KEY && !c.env.PEXELS_API_KEY) return c.json({ shots: [] });
+  const ch = readChoice(b);
+  const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
+  const source = typeof b.source === "string" && (STOCK_SOURCE_IDS as readonly string[]).includes(b.source) ? b.source as StockSource : "both";
+  const shots = await meaningMedia(c.env, {
+    ayahs, read: readOf(b.read), speed: 1, source, noPeople: true, fallback: typeof b.fallback === "string" ? b.fallback.slice(0, 80) : "",
+  }, b.format !== "16:9");
+  return c.json({ shots: shots.map((s) => ({ ...s, ayah: s.beat !== undefined ? ayahs[s.beat]?.key : undefined })) });
+});
+
 /** Own photos and videos: the page sends each file straight to storage. The project is made at the first file. */
 quran.post("/media", async (c) => {
   const user = c.get("user");
@@ -1228,7 +1247,7 @@ quran.post("/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
     ranges?: unknown; translation?: unknown; basmala?: unknown; istiadha?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
-    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; motion?: unknown; transition?: unknown;
+    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; meaning?: boolean; motion?: unknown; transition?: unknown;
       grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; dim?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean; topicSrc?: unknown;
@@ -1312,6 +1331,8 @@ quran.post("/render", async (c) => {
         own: v.own === true, stock: true, source: typeof v.source === "string" ? v.source : "pixabay",
         picked: Array.isArray(v.picked) ? v.picked.slice(0, 40).map((p: { url?: unknown; photo?: unknown; type?: unknown }) => (p?.photo ? { photo: p.photo, type: p.type } : { url: p?.url, type: p?.type })) : [], themes: Array.isArray(v.themes) ? v.themes.slice(0, 6) : ["nature", "sky"],
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
+        // «По смыслу аятов» (Mi 2026-12-20): nothing picked — each ayah gets its own shot by meaning; `query` is the fallback.
+        meaning: v.meaning === true,
         // «Вид кадра» (Mi 2026-12-12): Кино by default; an old page without it keeps the old mix of motions.
         motion: v.motion ?? (v.grade === undefined ? "mix" : "auto"), transition: v.transition ?? "fade",
         grade: typeof v.grade === "string" && v.grade in PICTURE_GRADES ? v.grade : "none",

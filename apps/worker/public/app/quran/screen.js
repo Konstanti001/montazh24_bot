@@ -884,6 +884,17 @@ export function mountScreen(A, H) {
     }
     return r;
   }
+  // «По смыслу аятов» (Mi 2026-12-20): ничего не выбрано — под каждый аят свой кадр по смыслу; эта же подборка уходит в ролик.
+  const meaning = { sig: "", st: "load", shots: [] };
+  function meaningOf() {
+    const sig = H.meaningSig();
+    if (meaning.sig !== sig) {
+      Object.assign(meaning, { sig, st: "load", shots: [] });
+      H.meaningShots().then((shots) => { if (meaning.sig === sig) { meaning.shots = shots; meaning.st = "ok"; } },
+        () => { if (meaning.sig === sig) meaning.st = "bad"; }).then(() => { if (S.plate === "bg") plateKeep(); });
+    }
+    return meaning;
+  }
   async function moreLookShots(l, r) {
     if (r.busy) return;
     r.busy = true; plateKeep();
@@ -944,20 +955,33 @@ export function mountScreen(A, H) {
       };
       if (S.bgSrc === "stock") {
         // После своего запроса видна его выдача, иначе подборка по теме вида.
-        const q = H.query(), mine = !!q || H.shots().length > 0, r = mine ? null : shotsOfLook(l), list = mine ? H.shots() : r.shots;
+        // Без своего запроса — кадры по смыслу аятов (если они не нашлись, подборка по теме вида).
+        const q = H.query(), mine = !!q || H.shots().length > 0, m = mine || !stock ? null : meaningOf();
+        const byMeaning = !!m && (m.st === "load" || m.shots.length > 0);
+        const r = mine || byMeaning ? null : shotsOfLook(l), list = mine ? H.shots() : byMeaning ? m.shots : r.shots;
         const head = n ? `Выбрано ${n}: кадры идут в этом порядке`
           : !stock ? "Стоки не подключены: возьмите свои фото и видео"
             : q ? `Кадры по запросу «${esc(q)}». Нажмите, чтобы выбрать`
-              : r && r.st === "load" ? "Подбираю кадры по теме вида…"
-                : list.length ? `Сейчас кадры вида: ${esc(l.bg.title)}. Нажмите, чтобы выбрать свои`
-                  : "Нажмите «Свой запрос» и напишите, что должно быть в кадре";
+              : byMeaning ? (m.st === "load" ? "Подбираю кадры по смыслу аятов…" : "Под каждый аят свой кадр по смыслу. Так и пойдёт в ролик, нажмите, чтобы выбрать свои")
+                : r && r.st === "load" ? "Подбираю кадры по теме вида…"
+                  : list.length ? `Сейчас кадры вида: ${esc(l.bg.title)}. Нажмите, чтобы выбрать свои`
+                    : "Нажмите «Свой запрос» и напишите, что должно быть в кадре";
         add(`<div class="pcol"><span>${head}</span><div class="hrow" data-a="stock"></div></div>`);
         const row = plBody.querySelector('[data-a="stock"]');
         if (stock) { const qb = mk("button", "th add", `<b>⌕</b>${q ? esc(q) : "Свой запрос"}`); qb.type = "button"; qb.onclick = askQuery; row.append(qb); }
         // Выбранные раньше кадры со стоков, которых нет в нынешней выдаче, стоят первыми: их видно и можно убрать.
         S.picked.filter((x) => !x.photo && !list.some((s) => s.url === x.url)).forEach((x) => row.append(tile(x, x, "Выбранный кадр")));
-        list.forEach((s) => row.append(tile(s, { url: s.url, type: s.type, thumb: s.thumb, dur: s.dur, fps: s.fps }, s.type === "video" ? "Видео со стока" : "Фото со стока")));
-        if (stock && list.length && list.length < 60 && !(r && r.full)) {
+        list.forEach((s) => {
+          const b = tile(s, { url: s.url, type: s.type, thumb: s.thumb, dur: s.dur, fps: s.fps }, s.type === "video" ? "Видео со стока" : "Фото со стока");
+          // Под кадром по смыслу — номер аята и слова, по которым он найден.
+          if (byMeaning && s.ayah) {
+            const e = b.querySelector("em") || b.insertBefore(mk("em"), b.querySelector("u"));
+            e.textContent = `${s.type === "video" ? "▶ " : ""}${s.ayah.split(":")[1]} · ${s.q || ""}`;
+            b.setAttribute("aria-label", `Аят ${s.ayah}: ${s.q || ""}`);
+          }
+          row.append(b);
+        });
+        if (stock && !byMeaning && list.length && list.length < 60 && !(r && r.full)) {
           const more = mk("button", "th add", `<b>↻</b>${r && r.busy ? "Ищу…" : "Ещё кадры"}`); more.type = "button";
           more.onclick = () => (mine ? H.findStock(null, true) : moreLookShots(l, r)); row.append(more);
         }
