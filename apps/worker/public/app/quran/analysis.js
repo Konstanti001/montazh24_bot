@@ -4,10 +4,12 @@
  * неочевидный перевод, редкая форма, грамматика, скрытый смысл), общий смысл и «почему аят построен именно так».
  * ИИ пишет только по текстам отмеченных книг. Промпт свой у Mi: поле «Промпт разбора», вставить и сохранить
  * (Mi: «в следующий раз, если надо будет подредактировать промпт, я тебе пишу, ты его редактируешь, я туда вставляю»).
+ * Как в чате GPT, который понравился Mi (2026-12-20): аяты разбираются по очереди, и сервер даёт ИИ разбор
+ * предыдущего аята, чтобы мысль продолжалась; «Далее» под последней карточкой разбирает следующий аят суры.
  */
 
-/** Сколько аятов разбираем сразу (каждый до пары минут). */
-const PARALLEL = 2;
+/** Аяты по очереди: следующему нужен готовый разбор предыдущего (сервер берёт его из общей базы). */
+const PARALLEL = 1;
 /** Больше аятов за раз не разбираем: это долго и дорого. */
 const MAX_AYAHS = 20;
 const BOOKS_KEY = "quranAnalysisBooks";
@@ -15,7 +17,7 @@ const BOOKS_KEY = "quranAnalysisBooks";
 export function initAnalysis(d) {
   const { $, api, toast, haptic, esc, copyText } = d;
   const cfg = d.cfg;
-  const st = { books: new Set(), results: new Map(), reel: new Set(), run: 0, fold: new Set(), prompt: null, own: false, defaultPrompt: "" };
+  const st = { books: new Set(), results: new Map(), reel: new Set(), extra: [], run: 0, fold: new Set(), prompt: null, own: false, defaultPrompt: "" };
 
   function loadBooks() {
     let saved = null;
@@ -33,10 +35,24 @@ export function initAnalysis(d) {
   }
 
   /** Ключи аятов выбранных строк по порядку: «2:255». */
-  function ayahKeys() {
+  function chosenKeys() {
     const out = [];
     for (const r of d.getRanges()) for (let n = r.from; n <= r.to; n++) out.push(`${r.surah}:${n}`);
     return out;
+  }
+  /** Выбранные аяты и те, что добавила «Далее». */
+  function ayahKeys() {
+    const out = chosenKeys();
+    for (const k of st.extra) if (!out.includes(k)) out.push(k);
+    return out;
+  }
+  /** Следующий аят суры после последней карточки (для «Далее»), или null в конце суры. */
+  function nextKey() {
+    const done = ayahKeys().filter((k) => st.results.has(k));
+    const last = done[done.length - 1];
+    if (!last) return null;
+    const [s, a] = last.split(":").map(Number);
+    return a < (cfg.surahAyahs?.[s - 1] ?? 0) ? `${s}:${a + 1}` : null;
   }
 
   // ---------- вид разбора ----------
@@ -65,6 +81,8 @@ export function initAnalysis(d) {
       if (/^⸻+$/.test(l)) html += `<hr class="ta-hr" />`;
       else if (HEADS.test(l)) html += `<h4 class="ta-h1">${esc(l)}</h4>`;
       else if (LABELS.test(l)) html += `<div class="ta-lbl">${esc(l)}</div>`;
+      else if (/^Источник:/.test(l)) html += `<p class="ta-srcline" dir="ltr"><b>Источник:</b>${arab(l.slice(9))}</p>`;
+      else if (/^\p{Extended_Pictographic}/u.test(l) && l.length < 70) html += `<h5 class="ta-h2 ta-emo" dir="ltr">${arab(l)}</h5>`;
       else if (/^\d+\.\s/.test(l) && l.length < 80 && LABELS.test(next(i))) html += `<h5 class="ta-ph" dir="ltr">${numbered(l)}</h5>`;
       else if (/^\d+\.\s/.test(l) && l.length < 80) html += `<h5 class="ta-h2" dir="ltr">${numbered(l)}</h5>`;
       else if (AR.test(l) && !LAT.test(l)) html += `<p class="ta-arl" dir="rtl" lang="ar">${esc(l)}</p>`;
@@ -102,6 +120,11 @@ export function initAnalysis(d) {
     $("taList").innerHTML = keys.map((k) => st.results.get(k)).filter(Boolean).map(card).join("");
     const n = keys.filter((k) => st.results.has(k)).length;
     $("taCopyAllGrp").classList.toggle("hidden", n < 2);
+    // «Далее» — когда все выбранные аяты разобраны и разбор не идёт.
+    const nk = nextKey();
+    const allDone = keys.every((k) => st.results.has(k));
+    $("taNextGrp").classList.toggle("hidden", !nk || !allDone || st.busy);
+    if (nk) $("taNext").textContent = `Далее: аят ${nk.split(":")[1]}`;
   }
 
   /** Текст ролика = отмеченные разборы по порядку аятов (как «В ролик» у цитат); поле можно поправить руками. */
@@ -124,8 +147,8 @@ export function initAnalysis(d) {
     const todo = keys.filter((k) => !st.results.has(k));
     if (!todo.length) { renderList(); $("taState").textContent = "Разбор готов. «Заново» у аята — если хотите другой вариант."; return; }
     let done = 0, failed = 0, next = 0;
-    const stage = () => { $("taState").textContent = `Разбираю… готово ${done} из ${todo.length}. Новый аят — до двух минут, уже разобранный открывается сразу.`; };
-    $("taRun").disabled = true;
+    const stage = () => { $("taState").textContent = `Разбираю по очереди… готово ${done} из ${todo.length}. Новый аят — до двух минут, уже разобранный открывается сразу.`; };
+    $("taRun").disabled = true; st.busy = true;
     stage();
     const worker = async () => {
       for (let i = next++; i < todo.length; i = next++) {
@@ -137,11 +160,23 @@ export function initAnalysis(d) {
     };
     try { await Promise.all(Array.from({ length: Math.min(PARALLEL, todo.length) }, worker)); }
     finally {
+      st.busy = false;
       if (run === st.run) {
         $("taRun").disabled = false;
+        renderList();
         $("taState").textContent = failed ? `Готово ${done} из ${todo.length}, не получилось ${failed}. Нажмите «Сделать разбор» ещё раз.` : "Разбор готов.";
       }
     }
+  }
+  async function goNext() {
+    const key = nextKey();
+    if (!key || st.busy) return;
+    haptic();
+    st.busy = true; renderList();
+    $("taState").textContent = `Разбираю аят ${key.split(":")[1]}… до двух минут.`;
+    try { await one(key); if (!st.extra.includes(key)) st.extra.push(key); $("taState").textContent = "Разбор готов."; }
+    catch (e) { toast(e.message); $("taState").textContent = ""; }
+    finally { st.busy = false; renderList(); $("taList").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "start" }); }
   }
   async function again(key) {
     const btn = $("taList").querySelector(`[data-key="${key}"] [data-act="again"]`);
@@ -195,6 +230,7 @@ export function initAnalysis(d) {
       st.results.clear(); st.reel.clear(); st.run++; $("taRun").disabled = false; $("taState").textContent = ""; renderList(); renderBooks();
     });
     $("taRun").onclick = runAll;
+    $("taNext").onclick = goNext;
     $("taList").addEventListener("click", async (e) => {
       const b = e.target.closest("[data-act]"); if (!b) return;
       const key = b.closest("[data-key]")?.dataset.key; const r = key && st.results.get(key); if (!r) return;
@@ -243,6 +279,6 @@ export function initAnalysis(d) {
   return {
     init,
     /** Аяты поменялись: карточки других аятов прячутся, разобранные остаются в памяти. */
-    refresh() { st.run++; $("taRun").disabled = false; renderList(); if (!ayahKeys().some((k) => st.results.has(k))) $("taState").textContent = ""; },
+    refresh() { st.run++; st.extra = []; st.busy = false; $("taRun").disabled = false; renderList(); if (!ayahKeys().some((k) => st.results.has(k))) $("taState").textContent = ""; },
   };
 }

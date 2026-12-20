@@ -1194,3 +1194,7 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .th-sheet .th-part-to { color: var(--hint); font-size: 17px; }
 .th-sheet .th-part-acts { gap: 8px; padding-top: 6px; padding-bottom: 6px; }
 .th-sheet .th-act { min-height: 44px; padding: 0 14px; border-radius: 10px; background: rgba(197, 160, 89, .12); color: var(--accent); font: 15px/1.2 -apple-system, system-ui, sans-serif; }
+/* «Источник:» в конце блока (как в ответах GPT, которые понравились Mi 2026-12-20): мелко и серо, слово жирнее. */
+#tafsirSec .ta-srcline { margin: -2px 0 12px !important; font-size: 13px; line-height: 1.4; color: var(--hint); }
+#tafsirSec .ta-srcline b { font-weight: 600; color: rgba(235, 235, 245, .75); margin-right: 4px; }
+#tafsirSec .ta-emo { color: #fff; font-size: 16px; }

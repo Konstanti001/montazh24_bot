@@ -19,7 +19,7 @@ import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
-import { initAnalysis } from "./analysis.js?v=20261220ana";
+import { initAnalysis } from "./analysis.js?v=20261220ana2";
 import { openFactory, webPass } from "./factory.js?v=20261220tred";
 const KEPT = "quran-config";
 /** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */

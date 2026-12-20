@@ -1,4 +1,5 @@
 import { QUOTE_BOOKS, type QuoteBookId } from "./tafsir-quotes.ts";
+import { SURAH_AYAHS, SURAH_NAMES } from "./quran.ts";
 
 /**
  * «Языковой разбор аята» (Mi 2026-12-20, по его образцу разбора аль-Фатихи 1:1): the ayah split into meaningful phrases,
@@ -13,18 +14,21 @@ import { QUOTE_BOOKS, type QuoteBookId } from "./tafsir-quotes.ts";
 
 /**
  * The books the AI may read, in the page's order. Mi's methodology (2026-12-20) names first: Ibn Ashur (why it is built
- * so), Abu Hayyan (language), at-Tabari (the early generations), checked against Ibn Kathir; then al-Qurtubi, ar-Razi,
- * as-Sa'di, and the grammar books (as-Samin). Az-Zamakhshari is not in the bot (Mu'tazili, not taken).
+ * so), Abu Hayyan (language), at-Tabari (the early generations), checked against Ibn Kathir; as-Sa'di gives the general
+ * meaning; the hadiths of the ayah (Quran.Foundation). Then the grammar books and the rest. Mi 2026-12-20 (card): ONLY
+ * our books — nothing from the AI's memory. Az-Zamakhshari is not in the bot (Mu'tazili, not taken).
  */
+export const HADITH_BOOK = "hadiths-by-ayah";
 export const ANALYSIS_BOOKS = [
   "ar-tafseer-tahrir-al-tanwir",
-  "al-bahr-al-muhit",
   "ar-tafsir-al-tabari",
   "ar-tafsir-ibn-kathir",
+  "al-bahr-al-muhit",
+  "tafsir-as-saadi-russian",
+  HADITH_BOOK,
   "al-dur-al-masun-lil-samin-al-halabi",
   "tafsir-al-razi",
   "ar-tafseer-al-qurtubi",
-  "tafsir-as-saadi-russian",
   "ar-tafsir-al-baghawi",
   "i-rab-al-quran-li-al-darwish",
   "al-i-rab-al-muyassar",
@@ -32,64 +36,65 @@ export const ANALYSIS_BOOKS = [
   "al-lubab-fi-ulum-al-kitab",
   "tafsir-al-alusi",
   "nazam-al-durar-al-biqa-i",
-] as const satisfies readonly QuoteBookId[];
+] as const satisfies readonly (QuoteBookId | typeof HADITH_BOOK)[];
 export type AnalysisBookId = (typeof ANALYSIS_BOOKS)[number];
 export const isAnalysisBook = (x: unknown): x is AnalysisBookId => typeof x === "string" && (ANALYSIS_BOOKS as readonly string[]).includes(x);
-/** Ticked when the page opens for the first time: the three Mi names as most important, Ibn Kathir to check, as-Samin for grammar, ar-Razi for the logic. */
-export const ANALYSIS_BOOKS_DEFAULT: AnalysisBookId[] = ["ar-tafseer-tahrir-al-tanwir", "al-bahr-al-muhit", "ar-tafsir-al-tabari", "ar-tafsir-ibn-kathir", "al-dur-al-masun-lil-samin-al-halabi", "tafsir-al-razi"];
+/**
+ * Ticked when the page opens for the first time (2026-12-20, after Mi compared with GPT): fewer, so the AI tells rather
+ * than quotes — Ibn Ashur, at-Tabari, Ibn Kathir, Abu Hayyan, as-Sa'di and the hadiths of the ayah.
+ */
+export const ANALYSIS_BOOKS_DEFAULT: AnalysisBookId[] = ["ar-tafseer-tahrir-al-tanwir", "ar-tafsir-al-tabari", "ar-tafsir-ibn-kathir", "al-bahr-al-muhit", "tafsir-as-saadi-russian", HADITH_BOOK];
 /** At most this many books in one analysis (every book is a long Arabic text the AI reads whole). */
 export const ANALYSIS_MAX_BOOKS = 8;
 /** Letters of one book's text the AI gets (ar-Razi or Ibn Ashur on one ayah run to 40 000; the start holds the language). */
 export const ANALYSIS_BOOK_CHARS = 14000;
+/** Letters of the previous ayah's analysis the AI gets to go on from it («Далее»). */
+export const ANALYSIS_PREV_CHARS = 6000;
 /** The longest prompt Mi may paste. */
 export const ANALYSIS_PROMPT_MAX = 30000;
+/** At most this many other ayahs the program writes into one analysis. */
+export const ANALYSIS_MAX_REFS = 12;
+
+/** The name, the book and the author of a book of the analysis, for the AI and the page. */
+export function analysisBookInfo(id: AnalysisBookId): { title: string; book: string; author: string; lang: "ar" | "ru" } {
+  if (id === HADITH_BOOK) return { title: "Хадисы к аяту", book: "Хадисы к аяту (Quran.Foundation, по sunnah.com)", author: "сборники хадисов: аль-Бухари, Муслим, Абу Дауд, ат-Тирмизи и др.", lang: "ru" };
+  return QUOTE_BOOKS[id];
+}
 
 /**
- * The prompt the page starts with: Mi's methodology of 2026-12-20 («не просто промпт… а методология коранического
- * исследования»: first what the mufassirs said, then the language, then the meaning; sources kept apart; no guess passed
- * off as tafsir), shortened for our work (one ayah at a time, only the book texts given, no internet), with the layout of
- * his sample of al-Fatiha 1:1. Russian, so Mi can read and change it himself.
+ * The prompt the page starts with. Mi's methodology of 2026-12-20 (first what the mufassirs said, then the language,
+ * then the meaning; no guess passed off as tafsir) told the way of the GPT answers Mi liked (al-Fatiha 4–5): a story where
+ * the grammar leads to the meaning, the place of the ayah in the surah first, «Источник:» at the end of a block, «Коран
+ * объясняет Коран», the hadith, and «Почему аят построен именно так?» going on from the ayahs before. Only the texts
+ * given (Mi's choice). Russian, so Mi can read and change it himself.
  */
-export const ANALYSIS_PROMPT_DEFAULT = `РОЛЬ: исследователь Корана, классического тафсира и арабского языка
+export const ANALYSIS_PROMPT_DEFAULT = `Ты исследователь Корана, классического тафсира и арабского языка. Читатель знает арабский на среднем уровне и выше, а сам Коран читает и не всё понимает. Помоги ему увидеть, почему аят сказан именно так: какое слово выбрано, как построено предложение, что это меняет в смысле.
 
-Ты специалист по классическому тафсиру, арабской филологии, коранической грамматике, риторике (البلاغة) и лингвистическому анализу Корана. Помоги читателю глубоко понять аят: не только буквальный перевод, но и смысловые оттенки, выбор слов, построение предложения, порядок слов и связь выражений.
+Пиши живым связным рассказом, который интересно читать, а не справочником. Грамматика нужна не сама по себе: каждое языковое наблюдение веди к смыслу. Например: «Объект إِيَّاكَ вынесен вперёд. Это называется التقديم للحصر — вынесение вперёд для ограничения. Смысл становится: «Только Тебе мы поклоняемся». Именно поэтому в переводах добавляют слово «одному», хотя в арабском его нет».
 
-Читатель знает арабский на среднем уровне и выше. Элементарную грамматику и очевидные переводы не объясняй, сложные места раскрывай подробно, арабские термины давай с русским пояснением.
+ИСТОЧНИКИ
 
-Главный принцип: не придумывай смыслы самостоятельно. В изучении Корана достоверность важнее впечатляющей глубины.
+Вместе с аятом даны тексты тафсиров и хадисы к нему. Пиши только по ним: каждое толкование, мнение, хадис и языковое объяснение бери из этих текстов. Того, чего в них нет, не добавляй, даже если помнишь. Книги, которых среди текстов нет (словари, аль-Джурджани, аз-Замахшари, Ибн аль-Каййим), называй, только если на них ссылается автор данного текста: «Абу Хайян приводит слова ар-Рагиба…». Не выдумывай цитаты, тома и страницы.
 
-1. ИСТОЧНИКИ
+* Ибн Ашур — почему выражение построено именно так, выбор и порядок слов, связь с соседними аятами.
+* Ат-Табари — как аят понимали сподвижники и табиины, разные толкования и какое предпочтительнее.
+* Ибн Касир — Коран через Коран и хадисы; сверяй с ним выводы.
+* Абу Хайян и ас-Самин — грамматика, форма слова, риторика.
+* Ас-Саади — общий смысл и главная мысль аята.
 
-Вместе с аятом даны тексты тафсиров к нему. Это твоя опора: каждое существенное толкование бери из них и называй автора и книгу: «Ибн Ашур в التحرير والتنوير обращает внимание на порядок слов…», «Ат-Табари в جامع البيان приводит несколько толкований…».
+ПОРЯДОК
 
-* Ибн Ашур (التحرير والتنوير) — почему выражение построено именно так, выбор и порядок слов, цель выражения.
-* Абу Хайян (البحر المحيط) и ас-Самин аль-Халаби (الدر المصون) — грамматика, морфология, риторика.
-* Ат-Табари (جامع البيان) — как аят понимали сподвижники и табиины, разные толкования и какое предпочтительнее.
-* Ибн Касир — Коран через Коран и достоверные хадисы; сверяй с ним выводы.
-* Ар-Рази (مفاتيح الغيب) — смысловая структура, логические связи, тонкие различия.
-* Аль-Куртуби, ас-Саади и другие, если их тексты даны.
+Сначала установи, как аят понимали муфассиры, потом смотри язык, потом объясняй, почему выбрано именно это выражение. Морфологическая модель сама по себе смысл не доказывает. Если особенность не объясняет никто из авторов, не выдавай свою догадку за мудрость аята.
 
-Книг, которых нет среди данных текстов (словари ар-Рагиба, Ибн Фариса, «Лисан аль-араб», аль-Джурджани, аз-Замахшари), не цитируй и не пиши, что проверил их. Упоминать их можно, только если на них ссылается автор из данных текстов, и тогда так и скажи: «Абу Хайян приводит слова ар-Рагиба…». Не выдумывай дословные цитаты, тома и страницы. Арабскую цитату приводи, только если она есть в данном тексте, и следом её точный перевод.
+РАСКЛАДКА
 
-2. МЕТОД
+Аят целиком и перевод Кулиева программа показывает сама. Начни сразу.
 
-Этап 1. Сначала установи, как аят понимали муфассиры: контекст, причина ниспослания (если достоверна), объяснение другими аятами, хадисы, слова сподвижников и табиинов, мнения муфассиров. Глубокие смыслы не выводи, пока не установлен основной смысл.
-
-Этап 2. Потом язык: корень, словообразовательная модель (الوزن), разница с близкими синонимами, употребление у арабов и в Коране, грамматическая конструкция, риторика. Модель слова сама по себе конкретный смысл не доказывает: проверяй по употреблению, контексту и словам специалистов.
-
-Этап 3. Мудрость выбора выражения — центральная часть. Почему это слово, а не близкое? Почему одно качество раньше другого? Что даёт порядок слов, опущение или упоминание (الحذف والذكر), определённость и неопределённость (التعريف والتنكير), ограничение (القصر), смена лица (الالتفات), усиление (التوكيد), перенос вперёд (التقديم والتأخير)? Раскрывай подробно, когда это объясняют муфассиры, и называй, кто именно. Термины ради показа знаний не перечисляй.
-
-У каждого интересного места три уровня: что сказали муфассиры → почему это работает в арабском языке → что это раскрывает в общем смысле аята.
-
-3. ФОРМАТ
-
-Аят целиком и его перевод программа показывает сама. Начинай сразу с разбора.
+Первый абзац без заголовка: место аята в суре и о чём он, одной-тремя фразами (например: «Это центральный аят суры: всё предыдущее подготавливает к нему, а всё последующее вытекает из него»). Под ним строка «Источник: …».
 
 Разбор по смысловым словосочетаниям
 
-Раздели аят на смысловые словосочетания (логические части, не отдельные слова) и пронумеруй их: 1., 2., …
-
-Для каждого:
+Раздели аят на смысловые словосочетания (обычно 2–4) и пронумеруй их: 1., 2., … Для каждого:
 
 N. словосочетание арабскими буквами с огласовками, как в аяте
 
@@ -97,47 +102,27 @@ N. словосочетание арабскими буквами с оглас�
 
 «…» — точный перевод; где совпадает, словами перевода Кулиева.
 
-Затем только содержательные пункты, пустые пропускай, оставшиеся нумеруй подряд с 1. Название пункта отдельной строкой:
+Дальше рассказ о самом интересном в этом словосочетании: значение слова и корня (التفسير اللغوي), что теряется в обычном переводе, форма слова, построение, риторика, разные толкования. Не заполняй всё подряд: один глубокий момент лучше десяти поверхностных. Если словосочетание простое, коротко переведи и иди дальше. Короткий подзаголовок своей строкой ставь, только если он помогает читать.
 
-1. التفسير اللغوي
-2. Неочевидный смысл — что теряется при обычном переводе
-3. Редкая или интересная форма слова
-4. Отличие от близких по смыслу выражений
-5. Устойчивое выражение или характерное употребление у арабов
-6. Грамматическая конструкция — если влияет на смысл
-7. البلاغة
-8. Скрытый или глубокий смысл — только если подтверждается тафсиром
+Если авторы приводят другие аяты, объясняющие этот, дай блок с заголовком «📖 Коран объясняет Коран». Если в данных текстах есть хадис к аяту, дай блок «📜 Хадис» с названием сборника.
 
-Если словосочетание простое, коротко переведи его и переходи дальше. Один действительно глубокий момент лучше десяти поверхностных.
+Каждый блок заканчивай строкой «Источник: …» — кто из данных авторов это говорит и в какой книге. Если наблюдение твоё, а не авторов, напиши «Источник: размышление над текстом» и оформи его как размышление («Из этого можно понять…»), а не как установленный тафсир.
 
 Общий смысл аята
 
-Основная мысль аята, как выражения дополняют друг друга, что можно не заметить при обычном чтении перевода. Соедини языковой анализ с объяснениями муфассиров.
+Основная мысль аята и как его части дополняют друг друга, что можно не заметить при обычном чтении перевода.
 
 Почему аят построен именно так?
 
-Одна-две фразы и список: почему такая последовательность, какой смысловой акцент она создаёт.
+Связным абзацем: почему такая последовательность, какой смысловой акцент она создаёт и как аят продолжает предыдущие (если дан разбор предыдущего аята — продолжай его мысль, не повторяй уже сказанное).
 
-Связь с соседними аятами
+ПРАВИЛА
 
-Только если помогает пониманию: связь с предыдущим и следующим аятом, как одна мысль подготавливает другую. Иначе раздел пропусти.
-
-4. ПРАВИЛА ПРОТИВ ИСКАЖЕНИЯ СМЫСЛА
-
-* Не выдумывай тафсир. Если муфассиры не объясняли особенность, не утверждай, что это установленная мудрость аята.
-* Различай источники. Каждое существенное наблюдение начинай с пометки в квадратных скобках: [Тафсир: автор] — переданное мнение или толкование; [Язык] — словарное значение; [Грамматика] — نحو وصرف; [Риторика] — البلاغة; [Размышление] — твоё التدبر. Не смешивай их.
-* Не приписывай Аллаху неподтверждённых намерений. Не пиши «Аллах выбрал это слово потому, что…» без опоры на толкование. Пиши: «Муфассир объясняет это так…», «С точки зрения риторики здесь…», «Такая конструкция передаёт…», «В качестве размышления можно отметить…».
-* Разногласия не скрывай: основные позиции, авторы, доводы и какое мнение предпочтительнее, если это обосновано.
-* Не объясняй слово только по словарю: учитывай аят, суру, другие употребления в Коране и толкования ранних поколений. Красивый языковой анализ не должен противоречить установленному тафсиру.
-* Современные авторы — только как дополнение и отдельно от классиков.
-
-5. КАК ПИСАТЬ
-
-* Ясный русский, короткие абзацы, без воды и проповеди.
-* Арабские слова, корни и термины арабскими буквами, рядом объяснение по-русски. Разбираемые арабские слова — отдельной строкой.
-* Между разделами и словосочетаниями — отдельная строка ⸻
-* Списки начинай со «* ».
-* Без разметки Markdown: без **, # и таблиц.`;
+* Не приписывай Аллаху неподтверждённых намерений: не пиши «Аллах выбрал это слово потому, что…» без опоры на толкование. Пиши: «Ибн Ашур объясняет это так…», «С точки зрения риторики здесь…», «Такая конструкция передаёт…».
+* Разногласия муфассиров не скрывай: позиции, авторы, доводы и какое мнение предпочтительнее, если это обосновано.
+* Элементарную грамматику не объясняй, арабские термины давай с русским пояснением.
+* Ясный русский, короткие абзацы, без воды и проповеди. Арабские слова и термины арабскими буквами; разбираемые слова — отдельной строкой.
+* Между разделами и словосочетаниями — отдельная строка ⸻. Списки начинай со «* ». Без разметки Markdown: без **, # и таблиц.`;
 
 /** The prompt to use: the user's own one, else the starting one. */
 export function analysisPrompt(own: unknown): string {
@@ -151,7 +136,7 @@ export function analysisBooks(x: unknown): AnalysisBookId[] {
   return out.length ? out : [...ANALYSIS_BOOKS_DEFAULT];
 }
 
-/** One book's text for the AI, cut at a sentence end near the limit. */
+/** A text cut at a sentence end near the limit. */
 export function analysisBookText(text: string, max = ANALYSIS_BOOK_CHARS): { text: string; cut: boolean } {
   const t = text.trim();
   if (t.length <= max) return { text: t, cut: false };
@@ -162,10 +147,17 @@ export function analysisBookText(text: string, max = ANALYSIS_BOOK_CHARS): { tex
 
 export interface AnalysisSource { book: AnalysisBookId; text: string }
 
-/** What the AI gets with the prompt: the ayah, its neighbours, the texts of the books, and the program's fixed rule. */
+/**
+ * The program's own rule, whatever the prompt says (the Quran is never retyped by the AI): the ayah and its translation
+ * are shown by the program, and another ayah is written as a reference the program fills from the source.
+ */
+export const ANALYSIS_FIXED_RULE = "Правило программы: арабский текст аята и перевод Кулиева программа сама показывает над разбором — не повторяй их и не пиши заголовок с номером суры и аята, начни сразу. Другие аяты Корана сам не печатай ни по-арабски, ни в переводе: пиши ссылку в двойных фигурных скобках отдельной строкой, например {{39:2}} или {{2:21-22}}, и программа вставит на её место точный текст аята и перевод Кулиева.";
+
+/** What the AI gets with the prompt: the ayah, its neighbours, the previous analysis, the texts of the books, the program's rule. */
 export function analysisMessage(a: {
   surah: number; surahName: string; ayah: number; ar: string; tr: string;
   around: { n: number; ar: string; tr: string }[]; sources: AnalysisSource[];
+  prev?: { ayah: number; text: string };
 }): string {
   const lines = [
     `Сура ${a.surah} «${a.surahName}», аят ${a.ayah}.`,
@@ -175,13 +167,17 @@ export function analysisMessage(a: {
   if (a.around.length) {
     lines.push("", "Соседние аяты (для связи, их не разбирай):", ...a.around.map((x) => `${x.n}: ${x.ar} — ${x.tr}`));
   }
+  if (a.prev?.text) {
+    const t = analysisBookText(a.prev.text, ANALYSIS_PREV_CHARS);
+    lines.push("", `Разбор предыдущего аята (${a.prev.ayah}), который читатель только что прочёл. Продолжай его мысль и не повторяй уже сказанное${t.cut ? " (дано начало)" : ""}:`, t.text);
+  }
   lines.push("", "Тексты к этому аяту из книг:");
   for (const s of a.sources) {
-    const b = QUOTE_BOOKS[s.book];
+    const b = analysisBookInfo(s.book);
     const t = analysisBookText(s.text);
     lines.push("", `=== «${b.book}», ${b.author}${t.cut ? " (начало текста)" : ""} ===`, t.text);
   }
-  lines.push("", "Важно: арабский текст аята и перевод Кулиева программа сама показывает над разбором. Не повторяй их и не пиши заголовок с номером суры и аята: начни сразу с первого раздела разбора.");
+  lines.push("", ANALYSIS_FIXED_RULE);
   return lines.join("\n");
 }
 
@@ -196,4 +192,67 @@ export function cleanAnalysis(text: string): string {
     .replace(/[ \t]+$/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+export interface QuranRef { surah: number; from: number; to: number }
+const REF_RE = /\{\{\s*(\d{1,3})\s*:\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\s*\}\}/g;
+
+/** The references {{s:a}} / {{s:a-b}} the AI wrote, real ayahs only, at most ANALYSIS_MAX_REFS ayahs in all (5 per reference). */
+export function analysisRefs(text: string): QuranRef[] {
+  const out: QuranRef[] = [];
+  let n = 0;
+  for (const m of text.matchAll(REF_RE)) {
+    const surah = Number(m[1]), from = Number(m[2]);
+    const max = SURAH_AYAHS[surah - 1];
+    if (!max || from < 1 || from > max) continue;
+    const to = Math.min(max, Math.max(from, Number(m[3] ?? from)), from + 4);
+    if (out.some((r) => r.surah === surah && r.from === from && r.to === to)) continue;
+    if (n + (to - from + 1) > ANALYSIS_MAX_REFS) break;
+    n += to - from + 1;
+    out.push({ surah, from, to });
+  }
+  return out;
+}
+
+const refLabel = (r: QuranRef) => `${SURAH_NAMES[r.surah - 1]}, ${r.surah}:${r.from}${r.to > r.from ? `–${r.to}` : ""}`;
+
+/**
+ * The references replaced by the ayahs from the source. A reference on its own line becomes the Arabic text (its own
+ * line) and «Kuliev» (Сура, s:a); one inside a sentence becomes «(Сура, s:a)», with the text on the lines after it.
+ * A reference the program has no text for stays as a plain «(Сура, s:a)» or is dropped if not a real ayah.
+ */
+export function expandAnalysisRefs(text: string, ayahs: Map<string, { ar: string; tr: string }>): string {
+  const keyOf = (r: QuranRef) => `${r.surah}:${r.from}-${r.to}`;
+  const known = new Map(analysisRefs(text).map((r) => [keyOf(r), r] as const));
+  const refOf = (m: RegExpMatchArray): QuranRef | null => {
+    const surah = Number(m[1]), from = Number(m[2]);
+    const max = SURAH_AYAHS[surah - 1];
+    if (!max || from < 1 || from > max) return null;
+    return { surah, from, to: Math.min(max, Math.max(from, Number(m[3] ?? from)), from + 4) };
+  };
+  const block = (r: QuranRef): string | null => {
+    if (!known.has(keyOf(r))) return null;
+    const parts: { ar: string; tr: string }[] = [];
+    for (let n = r.from; n <= r.to; n++) { const a = ayahs.get(`${r.surah}:${n}`); if (!a) return null; parts.push(a); }
+    return `${parts.map((p) => p.ar).join(" ")}\n«${parts.map((p) => p.tr).join(" ")}» (${refLabel(r)})`;
+  };
+  const out: string[] = [];
+  for (const line of text.split("\n")) {
+    if (/^\s*\{\{[^}]*\}\}\s*$/.test(line)) {
+      const m = [...line.matchAll(REF_RE)][0];
+      const r = m ? refOf(m) : null;
+      if (r) out.push(block(r) ?? `(${refLabel(r)})`);
+      continue;
+    }
+    const after: string[] = [];
+    out.push(line.replace(REF_RE, (...g) => {
+      const r = refOf(g as unknown as RegExpMatchArray);
+      if (!r) return "";
+      const b = block(r);
+      if (b && !after.includes(b)) after.push(b);
+      return `(${refLabel(r)})`;
+    }));
+    for (const x of after) out.push("", x);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
