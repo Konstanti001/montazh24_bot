@@ -62,3 +62,6 @@
 #app .fz-theme { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 8px; padding: 10px 12px; border-radius: 12px; background: rgba(197, 160, 89, .10); }
 #app .fz-theme b { font-size: 15px; font-weight: 600; color: var(--accent-light); }
 #app .fz-theme span { font-size: 13px; line-height: 1.35; color: var(--hint); }
+/* «В подтемы» (Mi 2026-12-20): строка-кнопка внутри плашки темы, зона касания 44 px (Apple HIG). */
+#app .fz-theme .fz-sub { align-self: flex-start; min-height: 44px; margin: 2px -4px -6px; padding: 0 4px; background: none; border: 0; color: var(--accent); font-size: 15px; text-align: left; }
+#app .fz-theme .fz-sub:disabled { color: var(--hint); }

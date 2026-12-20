@@ -139,3 +139,41 @@ test("подтемы QUL: 1051 на весь Коран без пропуско�
   assert.equal(cleanThemeSource("qul"), "qul");
   assert.deepEqual(ayahTopics([{ key: "2:8" }, { key: "2:17" }], undefined, "qul"), [SUBTOPICS[3]!.name, SUBTOPICS[4]!.name]);
 });
+
+test("наши правки подтем (Mi 2026-12-20): Ан-Наба 1–30 на три части, тема завода вписывается, кривое не проходит", async () => {
+  const { allSubtopics, cleanSubtopicParts, insertSubtopic, isSubEdit, subEditNumber, subtopicsOfRuku, SUBTOPIC_COUNT, subtopicOf, QUL_BASE } = await import("./index.ts");
+  const r = rukuOf(78, 1);
+  assert.deepEqual([rukuRange(r)!.from, rukuRange(r)!.to], [1, 30]);
+  // Без правок — подтемы QUL.
+  assert.equal(allSubtopics().length, SUBTOPIC_COUNT);
+  assert.deepEqual(subtopicsOfRuku(r).map((t) => t.n), [subtopicOf(78, 1)]);
+  // Разделить 1–30 на три.
+  const parts = cleanSubtopicParts(r, [{ from: 1, name: "Великая весть" }, { from: 6, name: " Посмотри  вокруг " }, { from: 17, name: "" }])!;
+  assert.deepEqual(parts, [[1, "Великая весть"], [6, "Посмотри вокруг"], [17, "Часть 3"]]);
+  const edits = new Map([[r, parts]]);
+  const subs = subtopicsOfRuku(r, edits);
+  assert.deepEqual(subs.map((t) => [t.n, t.from, t.to]), [[subEditNumber(r, 1), 1, 5], [subEditNumber(r, 2), 6, 16], [subEditNumber(r, 3), 17, 30]]);
+  assert.ok(isSubEdit(subs[1]!.n) && !isSubEdit(QUL_BASE + 5) && !isSubEdit(subEditNumber(r, 0)));
+  assert.equal(allSubtopics(edits).length, SUBTOPIC_COUNT + 2);
+  assert.equal(themeAt(78, 10, "qul", edits), subEditNumber(r, 2));
+  assert.equal(themeOf(subEditNumber(r, 3), undefined, edits)!.name, "Часть 3");
+  assert.equal(themeOf(subEditNumber(r, 4), undefined, edits), null);
+  assert.deepEqual(ayahTopics([{ key: "78:5" }, { key: "78:6" }], undefined, "qul", edits), ["Великая весть", "Посмотри вокруг"]);
+  // Кривое: не с начала руку, не по порядку, за руку, не массив.
+  assert.equal(cleanSubtopicParts(r, [{ from: 2, name: "a" }]), null);
+  assert.equal(cleanSubtopicParts(r, [{ from: 1 }, { from: 6 }, { from: 6 }]), null);
+  assert.equal(cleanSubtopicParts(r, [{ from: 1 }, { from: 31 }]), null);
+  assert.equal(cleanSubtopicParts(r, "x"), null);
+  // Тема завода 6–16 в нетронутом руку: 1–5 и 17–30 сохраняют название QUL.
+  const qulName = subtopicsOfRuku(r)[0]!.name;
+  const ins = insertSubtopic(78, 6, 16, "Посмотри вокруг");
+  assert.ok("parts" in ins);
+  if ("parts" in ins) assert.deepEqual(ins.parts, [[1, qulName], [6, "Посмотри вокруг"], [17, qulName]]);
+  // Такая уже есть; аяты из разных руку — нельзя.
+  assert.equal((insertSubtopic(78, 6, 16, "x", edits) as { error: string }).error, "exists");
+  assert.equal((insertSubtopic(78, 25, 35, "x") as { error: string }).error, "bad");
+  // Тема поверх двух частей поглощает начало внутри неё.
+  const ins2 = insertSubtopic(78, 4, 20, "Середина", edits);
+  if ("parts" in ins2) assert.deepEqual(ins2.parts, [[1, "Великая весть"], [4, "Середина"], [21, "Часть 3"]]);
+  else assert.fail("no parts");
+});

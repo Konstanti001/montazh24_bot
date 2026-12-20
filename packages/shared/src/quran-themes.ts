@@ -9,7 +9,7 @@
  */
 import { SURAH_AYAHS } from "./quran.ts";
 import { ZUHAYLI_COUNT, ZUH_BASE, zuhOf, zuhSegment } from "./quran-zuhayli.ts";
-import { isSubtopic, subtopicOf, subtopicSegment } from "./quran-subtopics.ts";
+import { isSubtopic, SUBTOPICS, QUL_BASE, subtopicOf, subtopicSegment } from "./quran-subtopics.ts";
 
 /** Начало каждого руку: [сура, аят], по порядку. Руку n (с 1) = RUKU_STARTS[n - 1] … до начала следующего в той же суре. */
 export const RUKU_STARTS: readonly (readonly [number, number])[] = [
@@ -676,8 +676,12 @@ export function rukuOf(surah: number, ayah: number): number {
   return ALL[i]!.n;
 }
 
-/** Тема n со своим названием (`names` — правки админа поверх наших). */
-export function themeOf(n: number, names?: ReadonlyMap<number, string>): QuranTheme | null {
+/** Тема n со своим названием (`names` — правки админа поверх наших, `edits` — наши правки подтем). */
+export function themeOf(n: number, names?: ReadonlyMap<number, string>, edits?: SubtopicEdits): QuranTheme | null {
+  if (isSubEdit(n)) {
+    const r = Math.floor((n - SUBEDIT_BASE) / 100);
+    return subtopicsOfRuku(r, edits, names).find((t) => t.n === n) ?? null;
+  }
   const z = zuhSegment(n) ?? subtopicSegment(n);
   if (z) return { n, surah: z.surah, from: z.from, to: z.to, name: names?.get(n) || z.name };
   const r = rukuRange(n);
@@ -692,8 +696,89 @@ export const THEME_SOURCES = ["ruku", "qul", "zuhayli"] as const;
 export type ThemeSource = (typeof THEME_SOURCES)[number];
 export const cleanThemeSource = (x: unknown): ThemeSource => (x === "zuhayli" || x === "qul" ? x : "ruku");
 
-/** Тема аята в разметке `src` (номер темы, 0 — нет такого аята). */
-export const themeAt = (surah: number, ayah: number, src: ThemeSource = "ruku"): number => (src === "zuhayli" ? zuhOf(surah, ayah) : src === "qul" ? subtopicOf(surah, ayah) : rukuOf(surah, ayah));
+/** Тема аята в разметке `src` (номер темы, 0 — нет такого аята); подтемы — с нашими правками `edits`. */
+export const themeAt = (surah: number, ayah: number, src: ThemeSource = "ruku", edits?: SubtopicEdits): number => {
+  if (src === "zuhayli") return zuhOf(surah, ayah);
+  if (src !== "qul") return rukuOf(surah, ayah);
+  const r = rukuOf(surah, ayah);
+  if (r && edits?.get(r)?.length) return subtopicsOfRuku(r, edits).find((t) => ayah >= t.from && ayah <= t.to)?.n ?? 0;
+  return subtopicOf(surah, ayah);
+};
+
+// ---------- наши правки подтем (просьба Mi 2026-12-20) ----------
+//
+// Mi: «взять подтемы под свой контроль и постепенно дорабатывать»: из одной подтемы 1–30 сделать три, сдвинуть границу,
+// переименовать, дописать; темы, которые нашёл ИИ «Контент-завода», вписать в подтемы, если таких нет. Правка лежит на
+// целом руку: его подтемы по порядку [аят начала, название] вместо подтем QUL (таблица quran_subtopic_edits). Номер такой
+// подтемы — SUBEDIT_BASE + руку·100 + k (k = 1…99): по номеру видно руку, номера QUL и руку не меняются.
+
+/** Руку → его подтемы [аят начала, название] по порядку (первая начинается с начала руку). */
+export type SubtopicEdits = ReadonlyMap<number, readonly (readonly [number, string])[]>;
+export const SUBEDIT_BASE = 30000;
+/** Сколько подтем может быть в одном руку. */
+export const SUBEDIT_MAX = 99;
+export const subEditNumber = (ruku: number, k: number): number => SUBEDIT_BASE + ruku * 100 + k;
+export const isSubEdit = (n: number): boolean => {
+  if (!Number.isInteger(n) || n <= SUBEDIT_BASE) return false;
+  const r = Math.floor((n - SUBEDIT_BASE) / 100), k = n % 100;
+  return r >= 1 && r <= RUKU_COUNT && k >= 1 && k <= SUBEDIT_MAX;
+};
+
+/** Подтемы QUL каждого руку (номера по порядку). */
+const QUL_IN: Map<number, number[]> = (() => {
+  const m = new Map<number, number[]>();
+  SUBTOPICS.forEach((z, i) => { const r = rukuOf(z.surah, z.from); if (!m.has(r)) m.set(r, []); m.get(r)!.push(QUL_BASE + i + 1); });
+  return m;
+})();
+
+/** Подтемы руку r: наши, если руку правили, иначе QUL (с правками названий админа). */
+export function subtopicsOfRuku(r: number, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): QuranTheme[] {
+  const rr = rukuRange(r);
+  if (!rr) return [];
+  const e = edits?.get(r);
+  if (e?.length) return e.map(([from, name], k) => ({ n: subEditNumber(r, k + 1), surah: rr.surah, from, to: k + 1 < e.length ? e[k + 1]![0] - 1 : rr.to, name }));
+  return (QUL_IN.get(r) ?? []).map((n) => themeOf(n, names)!);
+}
+/** Все подтемы по порядку аятов, с нашими правками. */
+export const allSubtopics = (edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): QuranTheme[] => RUKU_ORDER.flatMap((r) => subtopicsOfRuku(r, edits, names));
+
+/**
+ * Подтемы руку r от человека (страница правки): [{ from, name }] → [аят начала, название] или null. Первая начинается
+ * с начала руку, начала идут по возрастанию внутри руку, не больше SUBEDIT_MAX; пустое название — «Часть k».
+ */
+export function cleanSubtopicParts(r: number, raw: unknown): [number, string][] | null {
+  const rr = rukuRange(r);
+  if (!rr || !Array.isArray(raw) || !raw.length || raw.length > SUBEDIT_MAX) return null;
+  const out: [number, string][] = [];
+  for (const [k, x] of raw.entries()) {
+    const from = Number((x as { from?: unknown })?.from);
+    if (!Number.isInteger(from) || from < rr.from || from > rr.to) return null;
+    if (k === 0 ? from !== rr.from : from <= out[k - 1]![0]) return null;
+    out.push([from, cleanThemeName((x as { name?: unknown }).name) || `Часть ${k + 1}`]);
+  }
+  return out;
+}
+
+/**
+ * Вписать тему (аяты from–to суры, одного руку) в подтемы (Mi 2026-12-20: темы ИИ завода — в наши подтемы, «если их нет»).
+ * Подтемы, начинавшиеся внутри темы, вливаются в неё; часть подтемы после темы сохраняет своё название.
+ * null — такой подтемы быть не может (аяты в разных руку) или она уже есть (`exists`).
+ */
+export function insertSubtopic(surah: number, from: number, to: number, name: string, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>):
+  { ruku: number; parts: [number, string][] } | { error: "bad" | "exists"; theme?: QuranTheme } {
+  const r = rukuOf(surah, from);
+  if (!r || rukuOf(surah, to) !== r || to < from) return { error: "bad" };
+  const rr = rukuRange(r)!;
+  const cur = subtopicsOfRuku(r, edits, names);
+  const same = cur.find((t) => t.from === from && t.to === to);
+  if (same) return { error: "exists", theme: same };
+  const nameAt = (a: number) => cur.find((t) => a >= t.from && a <= t.to)?.name ?? "";
+  const starts = new Map<number, string>();
+  for (const t of cur) if (t.from < from || t.from > to) starts.set(t.from, t.name);
+  starts.set(from, cleanThemeName(name) || "Новая подтема");
+  if (to < rr.to && !starts.has(to + 1)) starts.set(to + 1, nameAt(to + 1));
+  return { ruku: r, parts: [...starts.entries()].sort((a, b) => a[0] - b[0]).slice(0, SUBEDIT_MAX) };
+}
 
 /** Номер темы, которую админ может переименовать: руку, подтема или аз-Зухайли. */
 export const isThemeNumber = (n: number): boolean => Number.isInteger(n) && ((n >= 1 && n <= RUKU_COUNT) || (n > ZUH_BASE && n <= ZUH_BASE + ZUHAYLI_COUNT) || isSubtopic(n));
@@ -731,11 +816,11 @@ export function cleanThemeName(x: unknown): string {
  * задании, с бисмиллой; `src` — разметка, которую человек выбрал в поиске). Бисмилла перед другой сурой («1:1», за которой идёт не «1:2») берёт тему следующего аята:
  * подпись не мелькает темой «Аль-Фатихи» перед чужой сурой.
  */
-export function ayahTopics(ayahs: readonly { key: string }[], names?: ReadonlyMap<number, string>, src: ThemeSource = "ruku"): string[] {
+export function ayahTopics(ayahs: readonly { key: string }[], names?: ReadonlyMap<number, string>, src: ThemeSource = "ruku", edits?: SubtopicEdits): string[] {
   const at = (key: string) => {
     const [s, a] = key.split(":").map(Number);
-    const n = themeAt(s!, a!, src);
-    return n ? themeOf(n, names)!.name : "";
+    const n = themeAt(s!, a!, src, edits);
+    return n ? themeOf(n, names, edits)?.name ?? "" : "";
   };
   return ayahs.map((x, i) => {
     const next = ayahs[i + 1];

@@ -1,4 +1,4 @@
-import { cleanRecRanges, cleanThemeName, isRecReciter, isThemeNumber, recReciterId, themeOf, themesFor, type RecRange } from "@montazher/shared";
+import { cleanRecRanges, cleanSubtopicParts, cleanThemeName, insertSubtopic, isRecReciter, isSubEdit, isThemeNumber, SUBEDIT_BASE, recReciterId, subtopicsOfRuku, themeOf, themesFor, type QuranTheme, type RecRange, type SubtopicEdits } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { isAdmin } from "./db.ts";
 import { qcache } from "./quran.ts";
@@ -29,7 +29,52 @@ export async function themeNames(env: Pick<Env, "DB">): Promise<Map<number, stri
   return new Map((rows.results ?? []).map((r) => [r.n, r.name]));
 }
 
+/** Our edits of subtopics (Mi 2026-12-20): ruku → its parts [start ayah, name], instead of the QUL subtopics. */
+export async function subtopicEdits(env: Pick<Env, "DB">): Promise<Map<number, [number, string][]>> {
+  const rows = await env.DB.prepare(`SELECT ruku, parts FROM quran_subtopic_edits`).all<{ ruku: number; parts: string }>().catch(() => ({ results: [] as { ruku: number; parts: string }[] }));
+  const m = new Map<number, [number, string][]>();
+  for (const r of rows.results ?? []) {
+    // Kept only if it is still valid (the ruku boundaries are in the code and could move).
+    const p = cleanSubtopicParts(r.ruku, (parse<[number, string][]>(r.parts) ?? []).map(([from, name]) => ({ from, name })));
+    if (p) m.set(r.ruku, p);
+  }
+  return m;
+}
+
+/** The subtopics of a ruku set by hand (`parts` null: back to QUL). False: not a valid division. */
+export async function saveSubtopics(env: Pick<Env, "DB">, ruku: number, parts: unknown, userId: number): Promise<boolean> {
+  if (parts === null) { await env.DB.prepare(`DELETE FROM quran_subtopic_edits WHERE ruku = ?`).bind(ruku).run(); return true; }
+  const clean = cleanSubtopicParts(ruku, parts);
+  if (!clean) return false;
+  await env.DB.prepare(`INSERT INTO quran_subtopic_edits (ruku, parts, user_id, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(ruku) DO UPDATE SET parts = excluded.parts, user_id = excluded.user_id, updated_at = excluded.updated_at`).bind(ruku, JSON.stringify(clean), userId, Date.now()).run();
+  return true;
+}
+
+/**
+ * A theme found elsewhere (the factory's AI, Mi 2026-12-20) written into our subtopics, if there is none with these
+ * ayahs: the ruku gets our own division with this part in it.
+ */
+export async function addSubtopic(env: Pick<Env, "DB">, t: { surah: number; from: number; to: number; name: string }, userId: number):
+  Promise<{ ok: true; theme: QuranTheme; parts: QuranTheme[] } | { ok: false; error: "bad" | "exists"; theme?: QuranTheme }> {
+  const [edits, names] = await Promise.all([subtopicEdits(env), themeNames(env)]);
+  const r = insertSubtopic(t.surah, t.from, t.to, t.name, edits, names);
+  if ("error" in r) return { ok: false, error: r.error, ...(r.theme ? { theme: r.theme } : {}) };
+  await saveSubtopics(env, r.ruku, r.parts.map(([from, name]) => ({ from, name })), userId);
+  edits.set(r.ruku, r.parts);
+  const parts = subtopicsOfRuku(r.ruku, edits, names);
+  return { ok: true, theme: parts.find((x) => x.from === t.from)!, parts };
+}
+
 export async function renameTheme(env: Pick<Env, "DB">, n: number, name: unknown, userId: number): Promise<boolean> {
+  if (isSubEdit(n)) {
+    // Our own subtopic: its name lives in the ruku's division.
+    const ruku = Math.floor((n - SUBEDIT_BASE) / 100);
+    const edits: SubtopicEdits = await subtopicEdits(env);
+    const parts = subtopicsOfRuku(ruku, edits);
+    if (!edits.get(ruku) || !parts.some((t) => t.n === n)) return false;
+    return saveSubtopics(env, ruku, parts.map((t) => ({ from: t.from, name: t.n === n ? cleanThemeName(name) : t.name })), userId);
+  }
   if (!isThemeNumber(n)) return false;
   const clean = cleanThemeName(name);
   // Empty: back to our name.
