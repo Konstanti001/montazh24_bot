@@ -475,21 +475,27 @@ export const QuranTafsirPartSchema = z.object({
 export type QuranTafsirPart = z.infer<typeof QuranTafsirPartSchema>;
 
 /**
- * «Затихание на стыках» (Mi 2026-12-20, пока только владельцу): где чтец остановился и дальше пауза, конец аята
- * затихает, а не обрывается (эхо записи, шум комнаты). Громкость падает ровно по децибелам (как естественное
- * затухание эха) от полной до −`db` за последние `sec` секунд аята; не больше половины аята. Связанные аяты и «Своя
- * запись» встык (там обрыва нет) не трогаются. Одна формула в ролике (`stopFadeFilter`, media-engine) и на странице
- * (`stopFade`, seamless.js).
+ * «Затихание на стыках» (Mi 2026-12-20, с вечера того же дня у всех и включено по умолчанию): где чтец остановился и
+ * дальше пауза, конец аята затихает, а не обрывается (эхо записи, шум комнаты), а начало после паузы плавно входит.
+ * Громкость меняется ровно по децибелам (как естественное затухание эха): в конце от полной до −`db` за последние `sec`
+ * секунд аята, в начале от −`db` до полной за первые `inSec` (Mi: «в начале 0,1, в конце 0,3 по умолчанию»); каждое
+ * не больше половины аята. Связанные аяты и «Своя запись» встык (там обрыва нет) не трогаются. Одна формула в ролике
+ * (`stopFadeFilter`, media-engine) и на странице (`stopFade`/`riseFade`, seamless.js).
  */
 export const AYAH_FADE_DB = { min: 6, max: 60, def: 30 } as const;
-export const AYAH_FADE_SEC = { min: 0.1, max: 2, def: 0.5 } as const;
+export const AYAH_FADE_SEC = { min: 0.1, max: 2, def: 0.3 } as const;
+export const AYAH_FADE_IN_SEC = { min: 0, max: 2, def: 0.1 } as const;
 export const AyahFadeSchema = z.object({
   db: z.number().min(AYAH_FADE_DB.min).max(AYAH_FADE_DB.max),
   sec: z.number().min(AYAH_FADE_SEC.min).max(AYAH_FADE_SEC.max),
+  /** Затухание в начале (с); нет — начало не трогается (сохранённое до 2026-12-20 вечера). */
+  inSec: z.number().min(AYAH_FADE_IN_SEC.min).max(AYAH_FADE_IN_SEC.max).optional(),
 });
 export type AyahFade = z.infer<typeof AyahFadeSchema>;
-/** Сколько длится затухание у аята длиной `dur` секунд: не больше половины аята. */
+/** Сколько длится затухание в конце аята длиной `dur` секунд: не больше половины аята. */
 export const ayahFadeLen = (dur: number, f: AyahFade): number => Math.max(0, Math.min(f.sec, dur / 2));
+/** Сколько длится плавный вход в начале аята длиной `dur` секунд: не больше половины аята. */
+export const ayahFadeInLen = (dur: number, f: AyahFade): number => Math.max(0, Math.min(f.inSec ?? 0, dur / 2));
 /** Громкость (доля) в точке `x` затухания (0 — начало, 1 — конец аята). */
 export const ayahFadeGain = (x: number, db: number): number => Math.pow(10, (-db * Math.min(1, Math.max(0, x))) / 20);
 
@@ -554,7 +560,7 @@ export const QuranPartSchema = z.object({
    * dalil.ts). The reel then carries a small QR code with `dalilLink(id)`, and the description the same link.
    */
   dalil: z.string().regex(/^[a-z0-9]{8}$/).optional(),
-  /** «Затихание на стыках» (Mi 2026-12-20): only the owner's reels carry it (the Worker checks). */
+  /** «Затихание на стыках» (Mi 2026-12-20): ends that stop fade out, starts after a pause fade in. */
   stopFade: AyahFadeSchema.optional(),
 });
 export type QuranPart = z.infer<typeof QuranPartSchema>;

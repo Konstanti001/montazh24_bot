@@ -256,7 +256,6 @@ quran.get("/config", async (c) => {
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
     isAdmin: isAdmin(c.env, user.id),
-    // «Затихание на стыках» (Mi 2026-12-20: «чисто для владельца… тонкую настройку протестировать»).
     owner: isOwner(c.env, user.id),
     // «Озвучить перевод» and «Тафсир» in the first step (admins and those given access).
     extras: quranExtras(c.env, user),
@@ -793,9 +792,11 @@ quran.post("/timeline", async (c) => {
     const url = await arFile(v.i);
     if (!url) return null;
     const whole = natural || qfFrom[v.i] !== undefined;
-    // `stop`: the reciter stops here and a pause follows — «Затихание на стыках» fades this end (as the render does).
+    // `stop`: the reciter stops here and a pause follows — «Затихание на стыках» fades this end (as the render does);
+    // `rise`: he starts here after a pause — the start fades in.
     const stop = !natural && !joinedNext(v.i) && !(v.cut && v.cut[1] < 1);
-    return { ...base, url, trim: !whole, ...(joinedNext(v.i) ? { joined: true } : {}), ...(stop ? { stop: true } : {}) };
+    const rise = !natural && !(v.i > 0 && joinedNext(v.i - 1)) && !(v.cut && v.cut[0] > 0);
+    return { ...base, url, trim: !whole, ...(joinedNext(v.i) ? { joined: true } : {}), ...(stop ? { stop: true } : {}), ...(rise ? { rise: true } : {}) };
   }))).filter(Boolean);
   // The reel's data block under the steps (Mi 2026-12-15): how long the reciter reads and how long the translation is read.
   const recSec = read === "tr" ? 0 : round1(recDurs.reduce((x, y) => x + y, 0));
@@ -1404,8 +1405,9 @@ quran.post("/render", async (c) => {
   const sources = tafsir && tb?.passport !== false && quotesAllowed(c.env, user0) ? dalilSources(tb?.sources) : [];
   const dalilId = sources.length ? newDalilId() : undefined;
   const v = body.visuals ?? {};
-  const fade = isOwner(c.env, user0.id) ? AyahFadeSchema.safeParse(body.stopFade) : null;
-  const stopFade = fade?.success ? fade.data : undefined;
+  // «Затихание на стыках» (Mi 2026-12-20 вечером: «открой для всех»).
+  const fade = AyahFadeSchema.safeParse(body.stopFade);
+  const stopFade = fade.success ? fade.data : undefined;
   let spec: TextReelSpec;
   try {
     spec = parseTextReelSpec({
@@ -1448,7 +1450,6 @@ quran.post("/render", async (c) => {
         // The markup is the one the theme was picked from in the search (ruku or az-Zuhayli).
         ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc), await subtopicEdits(c.env)) } : {}),
         ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId } : {}),
-        // «Затихание на стыках» (Mi 2026-12-20): only the owner's reels, while it is in trial.
         ...(stopFade ? { stopFade } : {}) },
     });
   } catch (e) {

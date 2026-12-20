@@ -5,7 +5,7 @@
 import { pushBack } from "../backstack.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261220sub";
-import { mountCutPlayer } from "./cutcompare.js?v=20261220sf";
+import { mountCutPlayer } from "./cutcompare.js?v=20261220sf2";
 import { openRecManual } from "./recmanual.js?v=20261217manual";
 import { checkRows, fileFolder, fileSha, fmtDur, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261217dur";
 

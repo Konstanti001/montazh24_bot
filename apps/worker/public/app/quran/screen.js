@@ -2,11 +2,11 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261220sf";
-import { mountDrum } from "./drum.js?v=20261220len";
+import { stackZones } from "./zones.js?v=20261220sf2";
+import { mountDrum } from "./drum.js?v=20261220sf2";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220sub";
-import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf";
+import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf2";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -344,14 +344,14 @@ export function mountScreen(A, H) {
   // Чтец и озвучка перевода звучат так, как в ролике (tlvoice.js, Mi 2026-12-19): куски сервера {url, at, dur}
   // складываются в одну запись встык, без микропауз между файлами, и играют в одном <audio>. Пока голос звучит, время
   // ведёт он (текст и подсветка слова идут в такт); запись ещё собирается — полоска ждёт; звука нет — время ведут часы.
-  // «Затихание на стыках» (Mi 2026-12-20, только владельцу): кускам, где чтец остановился (`stop`), страница добавляет
-  // силу и длину затихания; сменили их — запись полоски собирается заново (sameVoices сравнивает и их).
+  // «Затихание на стыках» (Mi 2026-12-20, у всех): кускам, где чтец остановился (`stop`) или начал после паузы (`rise`),
+  // страница добавляет силу и длины затухания; сменили их — запись полоски собирается заново (sameVoices сравнивает и их).
   let fadeMemo = { src: null, sig: "", out: null };
   function voiceList() {
     const src = A.tl().audio, f = H.stopFadeOn ? H.stopFadeOn() : null;
     if (!src || !f) return src;
-    const sig = `${f.db}/${f.sec}`;
-    if (fadeMemo.src !== src || fadeMemo.sig !== sig) fadeMemo = { src, sig, out: src.map((x) => (x.stop ? { ...x, fade: f } : x)) };
+    const sig = `${f.db}/${f.sec}/${f.inSec}`;
+    if (fadeMemo.src !== src || fadeMemo.sig !== sig) fadeMemo = { src, sig, out: src.map((x) => (x.stop || x.rise ? { ...x, fade: f } : x)) };
     return fadeMemo.out;
   }
   const tv = timelineVoice({ list: voiceList, narration: () => (H.narration ? H.narration() : H.trNarration()), fetcher: (u) => H.fetchAudio(u) });
@@ -1106,16 +1106,16 @@ export function mountScreen(A, H) {
   const cyc = (list, cur) => { const ids = (list || []).map((x) => x.id), i = ids.indexOf(cur); return ids.length ? ids[(i + 1) % ids.length] : cur; };
   function openMore() {
     const sw = (k, on) => `<button type="button" class="sw${on ? " on" : ""}" data-sw="${k}" role="switch" aria-checked="${!!on}"></button>`;
-    const extras = !!H.cfg().extras, owner = !!H.cfg().owner && !!H.stopFade;
+    const extras = !!H.cfg().extras, owner = !!H.stopFade;
     const body = () => `<div class="os-sec">Звук</div><div class="os-grp">`
       + `<div class="li${A.auzuOk() ? "" : " dimmed"}"><span class="nm">Начать с аузу</span>${sw("istiadha", S.istiadha && A.auzuOk())}</div>`
       + `<div class="li${A.basmalaOk() ? "" : " dimmed"}"><span class="nm">Начать с басмалы</span>${sw("basmala", S.basmala && A.basmalaOk())}</div>`
       // Перевод голосом и тафсир — у админов и у тех, кому их открыли (как раньше в шаге «Аяты и чтец»).
       + (extras ? `<button type="button" class="li" data-go="voice"><span class="nm">Перевод голосом</span><span class="val">${esc(H.voiceLabel())}</span>${chev}</button>`
         + `<button type="button" class="li" data-go="tafsir"><span class="nm">Тафсир</span><span class="val">${esc(H.tafsirLabel())}</span>${chev}</button>` : "")
-      // «Затихание на стыках» (Mi 2026-12-20): тонкая настройка, пока только у владельца.
+      // «Затихание на стыках» (Mi 2026-12-20): у всех, включено по умолчанию.
       + (owner ? `<div class="li"><span class="nm">Затихание на стыках</span>${sw("stopFade", H.stopFade().on)}</div>` : "") + `</div>`
-      + (owner ? `<div class="os-grp sf-box"${H.stopFade().on ? "" : " hidden"}></div><div class="os-note sf-note"${H.stopFade().on ? "" : " hidden"}>Где чтец остановился, конец аята затихает, а не обрывается на эхе. Сила — насколько тише к концу аята, длина — за сколько секунд (не больше половины аята). Слышно на полоске под телефоном и в ролике. Видно только вам.</div>` : "")
+      + (owner ? `<div class="os-grp sf-box"${H.stopFade().on ? "" : " hidden"}></div><div class="os-note sf-note"${H.stopFade().on ? "" : " hidden"}>Где чтец остановился, конец аята затихает, а не обрывается на эхе, а после паузы начало входит плавно. Сила — насколько тише на самом краю, затухание в начале и в конце — за сколько секунд (каждое не больше половины аята). Слышно на полоске под телефоном и в ролике.</div>` : "")
       + `<div class="os-sec">Кадры</div><div class="os-grp">`
       + `<button type="button" class="li" data-cyc="fit"><span class="nm">Менять кадры</span><span class="val">${FIT_T[S.fit] || ""}</span></button>`
       + `<div class="li"><span class="nm">Перемешать</span>${sw("shuffle", S.shuffle)}</div>`
@@ -1134,7 +1134,8 @@ export function mountScreen(A, H) {
       const fadeSet = (v) => { H.setStopFade(v); warmSoon(); };
       sfBox.append(
         slider({ label: "Сила затихания", min: 6, max: 60, key: 3, value: f.db, fmt: (v) => (v >= 60 ? "до тишины" : `тише на ${Math.round(v)} дБ`), onInput: (v) => fadeSet({ db: Math.round(v) }) }),
-        slider({ label: "Длина затухания", min: 1, max: 20, key: 1, value: Math.round(f.sec * 10), fmt: (v) => `${(v / 10).toFixed(1).replace(".", ",")} с · ${v <= 3 ? "резко" : v >= 12 ? "медленно" : "плавно"}`, onInput: (v) => fadeSet({ sec: v / 10 }) }));
+        slider({ label: "Затухание в начале", min: 0, max: 20, key: 1, value: Math.round(f.inSec * 10), fmt: (v) => (v ? `${(v / 10).toFixed(1).replace(".", ",")} с · ${v <= 3 ? "резко" : v >= 12 ? "медленно" : "плавно"}` : "нет"), onInput: (v) => fadeSet({ inSec: v / 10 }) }),
+        slider({ label: "Затухание в конце", min: 1, max: 20, key: 1, value: Math.round(f.sec * 10), fmt: (v) => `${(v / 10).toFixed(1).replace(".", ",")} с · ${v <= 3 ? "резко" : v >= 12 ? "медленно" : "плавно"}`, onInput: (v) => fadeSet({ sec: v / 10 }) }));
     }
     sh.body.addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;

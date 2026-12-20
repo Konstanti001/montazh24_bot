@@ -146,4 +146,20 @@ test("«Затихание на стыках»: страница гасит ко
   assert.equal(sameVoices(a, [{ ...a[0], fade: { db: 24, sec: 0.5 } }]), false);
   assert.equal(sameVoices(a, [{ ...a[0], fade: { db: 30, sec: 0.5 } }]), true);
   assert.equal(sameVoices([{ ...a[0], stop: false }], [{ ...a[0], stop: false, fade: { db: 12, sec: 1 } }]), true);
+  // Затухание в начале тоже пересобирает запись (у куска после паузы — `rise`).
+  const b = [{ url: "u", at: 0, dur: 1, key: "1:1", rise: true, fade: { db: 30, sec: 0.3, inSec: 0.1 } }];
+  assert.equal(sameVoices(b, [{ ...b[0], fade: { db: 30, sec: 0.3, inSec: 0.2 } }]), false);
+});
+
+test("«Затихание в начале»: начало куска после паузы входит от −дБ до полной, как в ролике (Mi 2026-12-20)", async () => {
+  const { riseFade } = await import("../apps/worker/public/app/quran/seamless.js");
+  const { ayahFadeGain } = await import("../packages/shared/src/index.ts");
+  const rate = 1000, ch = new Float32Array(2000).fill(1);
+  riseFade([ch], rate, { db: 30, sec: 0.3, inSec: 0.1 });
+  for (const x of [0, 0.25, 0.5, 0.75]) assert.ok(close(ch[x * 100], ayahFadeGain(1 - x, 30), 1e-6), `точка ${x}`);
+  assert.equal(ch[100], 1, "после входа громкость полная");
+  assert.equal(ch[1999], 1, "конец не тронут");
+  // Без длины начала (сохранённое раньше) ничего не меняется.
+  const same = new Float32Array(10).fill(1); riseFade([same], rate, { db: 30, sec: 0.5 });
+  assert.ok(same.every((v) => v === 1));
 });

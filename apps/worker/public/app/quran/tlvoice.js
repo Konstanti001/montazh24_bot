@@ -8,7 +8,7 @@
 // «Послушать нарезку», cutcompare.js, Mi 2026-12-17, и с первым выпуском этой полоски, Mi 2026-12-19).
 // Полоска, текст и подсветка идут за звуком.
 
-import { decode, mp3Gapless, encoderTrim, edgeTrim, applyFades, stopFade, JOIN_FADE_SEC, EDGE_FADE_SEC } from "./seamless.js?v=20261220sf";
+import { decode, mp3Gapless, encoderTrim, edgeTrim, applyFades, stopFade, riseFade, JOIN_FADE_SEC, EDGE_FADE_SEC } from "./seamless.js?v=20261220sf2";
 
 /** Частота записи полоски (одна дорожка, моно: предпросмотр, а память телефона не бесконечна). */
 export const TRACK_RATE = 44100;
@@ -39,7 +39,7 @@ export function sameVoices(a, b) {
   return a.every((x, i) => x.url === b[i].url && x.at === b[i].at && x.dur === b[i].dur && x.key === b[i].key && !x.tts === !b[i].tts && fadeSig(x) === fadeSig(b[i]));
 }
 /** «Затихание на стыках» куска (сменили силу или длину — запись собирается заново). */
-const fadeSig = (x) => (x.stop && x.fade ? `${x.fade.db}/${x.fade.sec}` : "");
+const fadeSig = (x) => ((x.stop || x.rise) && x.fade ? `${x.fade.db}/${x.fade.sec}/${x.fade.inSec}` : "");
 
 /** С какого куска начинать, если ▶ нажали в момент `t`: первый, который ещё не кончился. −1 — звука дальше нет. */
 export function firstFrom(list, t) {
@@ -217,8 +217,9 @@ export function timelineVoice({ list, narration = async () => null, fetcher = (u
     const fin = r.cutIn ? CUT_FADE_SEC : prevJoined ? JOIN_FADE_SEC : EDGE_FADE_SEC;
     const fout = r.cutOut ? CUT_FADE_SEC : joined ? JOIN_FADE_SEC : EDGE_FADE_SEC;
     applyFades([out], Math.round(fin * rate), Math.round(fout * rate));
-    // «Затихание на стыках» (Mi 2026-12-20): конец аята, где чтец остановился, затихает, как в ролике.
+    // «Затихание на стыках» (Mi 2026-12-20): конец аята, где чтец остановился, затихает, а начало после паузы входит, как в ролике.
     if (item.stop && item.fade && !joined && !r.cutOut) stopFade([out], rate, item.fade);
+    if (item.rise && item.fade && !prevJoined && !r.cutIn) riseFade([out], rate, item.fade);
     return out;
   }
 

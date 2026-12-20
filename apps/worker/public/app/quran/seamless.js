@@ -113,9 +113,9 @@ export function applyFades(chs, fin, fout) {
 }
 
 /**
- * «Затихание на стыках» (Mi 2026-12-20, пока только владельцу): последние `fade.sec` секунд куска (не больше половины)
- * затихают до −`fade.db` дБ ровно по децибелам, как в ролике (`stopFadeFilter` в media-engine, `ayahFadeGain` в shared),
- * а не обрываются на эхе. Ставится только там, где чтец остановился и дальше пауза.
+ * «Затихание на стыках» (Mi 2026-12-20): последние `fade.sec` секунд куска (не больше половины) затихают до −`fade.db`
+ * дБ ровно по децибелам, как в ролике (`stopFadeFilter` в media-engine, `ayahFadeGain` в shared), а не обрываются на
+ * эхе. Ставится только там, где чтец остановился и дальше пауза.
  */
 export function stopFade(chs, rate, fade) {
   if (!fade || !(fade.db > 0) || !(fade.sec > 0)) return;
@@ -124,6 +124,15 @@ export function stopFade(chs, rate, fade) {
     if (len < 2) continue;
     const s = n - len;
     for (let i = s; i < n; i++) c[i] *= Math.pow(10, (-fade.db * ((i - s) / len)) / 20);
+  }
+}
+/** Затухание в начале: первые `fade.inSec` секунд (не больше половины) входят от −`fade.db` дБ до полной, где чтец начал после паузы. */
+export function riseFade(chs, rate, fade) {
+  if (!fade || !(fade.db > 0) || !(fade.inSec > 0)) return;
+  for (const c of chs) {
+    const len = Math.round(Math.min(fade.inSec, c.length / rate / 2) * rate);
+    if (len < 2) continue;
+    for (let i = 0; i < len; i++) c[i] *= Math.pow(10, (-fade.db * (1 - i / len)) / 20);
   }
 }
 
@@ -216,6 +225,7 @@ export function shapePiece(ctx, audio, g, { trim = true, prevJoined = false, joi
   const out = chs.map((c, k) => { const d = c.slice(a, z); buf.copyToChannel ? buf.copyToChannel(d, k) : buf.getChannelData(k).set(d); return buf.getChannelData(k); });
   applyFades(out, Math.round((prevJoined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate), Math.round((joined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate));
   if (!joined) stopFade(out, rate, fade);
+  if (!prevJoined) riseFade(out, rate, fade);
   return { buf, e0, a, z, rate };
 }
 

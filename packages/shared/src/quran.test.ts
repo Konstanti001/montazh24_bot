@@ -515,7 +515,14 @@ test("шкала времени: связанные аяты чтеца — од
 });
 
 test("«Затихание на стыках»: схема, настройки страницы и формула громкости (Mi 2026-12-20)", async () => {
-  const { AyahFadeSchema, ayahFadeGain, ayahFadeLen, parseQuranPrefs, newcomerDefaults } = await import("./index.ts");
+  const { AyahFadeSchema, ayahFadeGain, ayahFadeLen, ayahFadeInLen, AYAH_FADE_SEC, AYAH_FADE_IN_SEC, parseQuranPrefs, newcomerDefaults } = await import("./index.ts");
+  // По умолчанию (Mi 2026-12-20 вечером): в начале 0,1 с, в конце 0,3 с.
+  assert.equal(AYAH_FADE_IN_SEC.def, 0.1);
+  assert.equal(AYAH_FADE_SEC.def, 0.3);
+  assert.equal(AyahFadeSchema.safeParse({ db: 30, sec: 0.3, inSec: 0 }).success, true);
+  assert.equal(AyahFadeSchema.safeParse({ db: 30, sec: 0.3, inSec: 3 }).success, false);
+  assert.equal(ayahFadeInLen(0.1, { db: 30, sec: 0.3, inSec: 1 }), 0.05);
+  assert.equal(ayahFadeInLen(4, { db: 30, sec: 0.3 }), 0);
   assert.equal(AyahFadeSchema.safeParse({ db: 30, sec: 0.5 }).success, true);
   assert.equal(AyahFadeSchema.safeParse({ db: 90, sec: 0.5 }).success, false);
   assert.equal(AyahFadeSchema.safeParse({ db: 30, sec: 5 }).success, false);
