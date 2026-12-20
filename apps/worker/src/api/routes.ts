@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { ALL_LOOKS, FACTORY_STYLE, FONT_CATALOG, PRESETS, mergeUiPrefs, parseUiPrefs, TextStyleSchema, getPreset, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, STOCK_SOURCES, type Brandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { createProject, getJob, isAdmin, quota, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
+import { createProject, getJob, isAdmin, isOwner, quota, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
 import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
 import { admin } from "./admin.ts";
 import { validateInitData } from "../lib/initData.ts";
@@ -79,6 +79,8 @@ api.get("/me", async (c) => {
   return c.json({
     id: u.id, firstName: u.first_name, quota: quota(c.env, u), isAdmin: isAdmin(c.env, u.id), broll: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY), stockSources: stockKeys(c.env), voices: Boolean(c.env.OPENAI_API_KEY),
     textReels: textReelsEnabled(c.env, u.id), quran: quranEnabled(c.env, u.id),
+    // «Контент-завод» (Mi 2026-12-20: «должна быть интеграция в боте»): плитка на главной, только владельцу.
+    factory: isOwner(c.env, u.id),
   });
 });
 

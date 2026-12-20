@@ -193,19 +193,47 @@ async function start() {
   // Ссылка из бота: меняется на пропуск для этого браузера и уходит из адреса.
   const k = q.get("k");
   if (k) {
-    try {
-      const r = await fetch("/factory-login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k }) });
-      const j = await r.json().catch(() => ({}));
-      if (r.ok && j.pass) { try { localStorage.setItem(PASS, j.pass); } catch { /* закрытое хранилище */ } if (!tg?.initData) auth = j.pass; }
-    } catch { /* сеть */ }
+    await login(k).catch(() => false);
+    q.delete("k");
     history.replaceState(null, "", location.pathname);
   }
   try {
     const id = q.get("cycle");
     if (id) await showCycle(id); else await showList();
   } catch (e) {
+    if (e.code === "unauthorized" && !tg?.initData) return showLogin();
     root.innerHTML = `<h1>Контент-завод</h1><p class="empty">${esc(e.message)}</p>${e.code === "not_found" ? '<button type="button" class="gl" id="toList">К списку циклов</button>' : ""}`;
     const b = $("toList"); if (b) b.onclick = () => goPage("/app/factory/");
   }
+}
+
+/** Ссылка из бота (или её ключ) → пропуск для этого браузера. */
+async function login(k) {
+  const r = await fetch("/factory-login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.pass) return false;
+  try { localStorage.setItem(PASS, j.pass); } catch { /* закрытое хранилище */ }
+  if (!tg?.initData) auth = j.pass;
+  return true;
+}
+
+// Вход в браузере без Telegram. У ярлыка на экране «Домой» своя память (iPhone не делит её с Safari), поэтому ссылку
+// из бота можно вставить прямо сюда, а не только открыть.
+function showLogin() {
+  setPageBack(null);
+  root.innerHTML = `<h1>Контент-завод</h1><p class="lead">Чтобы войти, напишите боту /zavod, нажмите «Ссылка для браузера» и вставьте её сюда. Ссылка действует 10 минут, вход запоминается на 30 дней.</p>`
+    + `<div class="grp"><label class="li"><span class="nm" style="flex:none">Ссылка</span><input id="lnk" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="вставьте ссылку из бота" aria-label="Ссылка из бота" /></label></div>`
+    + `<button type="button" id="enter" class="make">Войти</button>`;
+  $("enter").onclick = async () => {
+    const raw = $("lnk").value.trim();
+    // Годится и вся ссылка, и только её ключ после «k=».
+    const k = (/[?&]k=([^&#\s]+)/.exec(raw)?.[1] || raw).trim();
+    if (!k) { $("lnk").focus(); return toast("Вставьте ссылку из бота"); }
+    $("enter").disabled = true;
+    const ok = await login(k).catch(() => false);
+    if (ok) return start();
+    $("enter").disabled = false;
+    toast("Ссылка не подошла или устарела. Возьмите новую у бота: /zavod");
+  };
 }
 start();

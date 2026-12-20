@@ -14,7 +14,7 @@ import { quranEnabled } from "../lib/quran.ts";
 import { addVoiceSample, finishClone, recordingVoice, textReelsEnabled } from "../lib/textreels.ts";
 import { disconnect, onPublishChoice, platformFromCode, PLATFORM_NAMES, sendAccounts, startPublish } from "../lib/publish.ts";
 import { sendTrends } from "../lib/yt-trends.ts";
-import { webLink } from "../factory/web.ts";
+import { zavodMessage, zavodWebMessage } from "../factory/web.ts";
 import { moreButtonData, pickRandomTheme, searchSounds, soundQuery, SOUND_THEMES } from "../lib/sounds.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
@@ -91,8 +91,9 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
   }
   // «Контент-завод» (Mi 2026-12-19): только владельцу. Кнопка открывает циклы в Telegram, ссылка — в браузере компьютера.
   if (/^\/zavod(@\w+)?(\s|$)/.test(msg.text ?? "") && isOwner(env, user.id)) {
-    await tg.sendMessage(msg.chat.id, `🏭 <b>Контент-завод</b>: циклы Коран-рилсов.\n\nС компьютера откройте эту ссылку в браузере (она действует 10 минут, потом браузер запомнит вход на 30 дней):\n${await webLink(env, user.id)}`,
-      [[{ text: "🏭 Открыть циклы", web_app: { url: `${env.PUBLIC_URL}/app/factory/` } }]]);
+    // Mi 2026-12-20: главный вход — внутри бота (кнопка и плитка на главной); браузер — запасной и для ярлыка.
+    const z = zavodMessage(env);
+    await tg.sendMessage(msg.chat.id, z.text, z.keyboard);
     return;
   }
   if (/^\/accounts(@\w+)?(\s|$)/.test(msg.text ?? "")) {
@@ -195,6 +196,13 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
   }
   try {
     if (kind === "pub" || kind === "pc" || kind === "ac") return void (await onPublishCallback(env, cq.id, cq.from.id, chatId, kind, id, arg));
+    if (kind === "fz") {
+      // «Контент-завод»: ссылка для браузера отдельным сообщением, только владельцу.
+      await tg.answerCallback(cq.id);
+      const text = await zavodWebMessage(env, cq.from.id);
+      if (text) await tg.sendMessage(chatId, text);
+      return;
+    }
     if (kind === "sx") {
       // «Ещё звуки» под пробным поиском Freesound (только админы).
       await tg.answerCallback(cq.id);

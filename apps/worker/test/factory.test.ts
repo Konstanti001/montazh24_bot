@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { factory } from "../src/factory/api.ts";
 import { factoryTick, runFactoryMessage } from "../src/factory/engine.ts";
-import { webLink, webOwner, webPassFromLink, webPassUser } from "../src/factory/web.ts";
+import { webLink, webOwner, webPassFromLink, webPassUser, ZAVOD_WEB, zavodMessage, zavodWebMessage } from "../src/factory/web.ts";
 
 const OWNER = 100, USER = 300;
 
@@ -194,4 +194,22 @@ test("вход с компьютера: ссылка на 10 минут меня
   assert.equal(await webOwner(env, other.pass), null);
   const mine = (await webPassFromLink(env, new URL(await webLink(env, OWNER)).searchParams.get("k")!))!;
   assert.equal((await webOwner(env, mine.pass))?.id, OWNER);
+});
+
+test("вход: /zavod открывает раздел кнопкой в Telegram, ссылка для браузера — отдельной кнопкой и только владельцу (Mi 2026-12-20)", async () => {
+  const { env } = setup();
+  const z = zavodMessage(env);
+  assert.ok(!/https?:\/\//.test(z.text), "в самом ответе ссылки для браузера нет: её легко нажать вместо кнопки");
+  assert.equal(z.keyboard[0]![0]!.web_app!.url, "https://bot.example/app/factory/", "первая кнопка открывает раздел внутри Telegram");
+  assert.equal(z.keyboard[1]![0]!.callback_data, ZAVOD_WEB);
+  assert.equal(ZAVOD_WEB.split(":").length, 3, "вид «тип:что:значение», как ждёт разбор кнопок бота");
+  const text = await zavodWebMessage(env, OWNER);
+  const k = /\/app\/factory\/\?k=([\w.]+)/.exec(text ?? "")?.[1];
+  assert.ok(k && (await webPassFromLink(env, k))?.uid === OWNER, "ссылка настоящая и на владельца");
+  assert.equal(await zavodWebMessage(env, USER), null, "чужому ссылка не уходит");
+  const handlers = readFileSync(new URL("../src/bot/handlers.ts", import.meta.url), "utf8");
+  assert.match(handlers, /\/zavod\(@\\w\+\)\?\(\\s\|\$\)\/\.test\(msg\.text \?\? ""\) && isOwner\(env, user\.id\)/, "команду видит только владелец");
+  assert.match(handlers, /if \(kind === "fz"\) \{[\s\S]*?zavodWebMessage\(env, cq\.from\.id\)/);
+  const routes = readFileSync(new URL("../src/api/routes.ts", import.meta.url), "utf8");
+  assert.match(routes, /factory: isOwner\(c\.env, u\.id\),/, "плитка на главной только владельцу");
 });

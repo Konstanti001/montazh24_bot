@@ -2,8 +2,8 @@
    здесь только то, чего там нет: кнопки ленты, замочек, шторка «Текст поста». Числа — из design-foundations
    (кнопка 50 px как «Сделать», касание ≥ 44 px, текст 17/15/13, переход 0.2 с). */
 #app.fz #menuBtn, #app.fz .dock .go { display: none; }
-#app.fz .gbtn.fz-back { right: auto; left: 10px; }
-#app.fz .gbtn.fz-back svg { fill: none; }
+#app.fz-web .gbtn.fz-back { right: auto; left: 10px; }
+#app.fz-web .gbtn.fz-back svg { fill: none; }
 /* С компьютера слева стоит своя кнопка «назад»: строка наверху отступает от неё так же, как от замочка справа. */
 #app.fz-web .top { padding-left: 50px; }
 #app.fz-web .top::before { display: none; }

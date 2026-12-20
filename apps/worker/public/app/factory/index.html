@@ -4,16 +4,26 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Контент-завод</title>
-  <link rel="modulepreload" href="./cycles.js?v=20261220bk" />
+  <!-- Ярлык на рабочем столе (Mi 2026-12-20): страница, открытая в браузере, ставится как приложение со своей иконкой
+       и названием. В Telegram эти строки ничего не меняют. -->
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-180.png" />
+  <meta name="theme-color" content="#08080A" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Контент-завод" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <link rel="modulepreload" href="./cycles.js?v=20261220wb" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="../styles.css" />
-  <link rel="stylesheet" href="./cycles.css?v=20261220bk" />
+  <link rel="stylesheet" href="./cycles.css?v=20261220wb" />
 </head>
 <body>
   <!-- «Контент-завод» (Mi 2026-12-19): список циклов и настройки цикла. Вид цикла и лента постов открываются на экране
        «Reels Коран» (/app/quran/?cycle=…). Страница открывается и с компьютера, по ссылке из бота (/zavod). -->
   <main id="fzp" class="fzp" aria-live="polite"></main>
   <div id="fzToast" class="fz-toast" role="status"></div>
-  <script type="module" src="./cycles.js?v=20261220bk"></script>
+  <script type="module" src="./cycles.js?v=20261220wb"></script>
 </body>
 </html>

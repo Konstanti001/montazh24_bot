@@ -106,6 +106,15 @@ export async function openFactory({ id, tpl, page, prefs }) {
     for (const pin of document.querySelectorAll("#deck .ph")) { const x = postOf(pin.dataset.id), n = pin.querySelector(".pk-pn"); if (x && n && n.textContent !== titleOf(x)) n.textContent = titleOf(x); }
     page.screen()?.sumPaint();
   }
+  /** В браузере (без Telegram) своей кнопки «назад» у окна нет: ставим её слева в строке наверху. */
+  function webBack() {
+    const app = $("app");
+    if (page.inTelegram) return;
+    app.classList.add("fz-web");
+    const back = document.createElement("button");
+    back.type = "button"; back.className = "gbtn fz-back"; back.setAttribute("aria-label", "К циклу"); back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    back.onclick = home; $("hdr").before(back);
+  }
   function buildDock() {
     const app = $("app");
     app.classList.add("fz");
@@ -113,12 +122,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     lock.type = "button"; lock.id = "fzLock"; lock.className = "gbtn";
     $("menuBtn").after(lock);
     lock.onclick = () => { locked = !locked; if (locked) page.screen()?.closePlate(); paintDock(); page.screen()?.layout(); };
-    if (!page.inTelegram) {
-      app.classList.add("fz-web");
-      const back = document.createElement("button");
-      back.type = "button"; back.className = "gbtn fz-back"; back.setAttribute("aria-label", "К циклу"); back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-      back.onclick = home; $("hdr").before(back);
-    }
+    webBack();
     dock = document.createElement("div");
     dock.className = "fz-dock";
     dock.innerHTML = `<div class="fz-note hidden" role="status"></div>`
@@ -330,7 +334,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     },
     /** Экран собран: в ленте встаёт первый пост, появляются замочек и кнопки. */
     mounted() {
-      if (tpl) { $("app").classList.add("fz-tpl"); return; }
+      if (tpl) { $("app").classList.add("fz-tpl"); webBack(); page.screen()?.layout(); return; }
       buildDock();
       show(posts[0] || null);
       watch();

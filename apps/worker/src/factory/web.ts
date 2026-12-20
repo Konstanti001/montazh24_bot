@@ -32,3 +32,21 @@ export async function webOwner(env: Env, header: string): Promise<UserRow | null
   if (uid === null || !isOwner(env, uid)) return null;
   return getUser(env, uid);
 }
+
+/**
+ * The bot's answer to /zavod (Mi 2026-12-20: «должна быть интеграция в боте», the browser is the spare way). The
+ * section opens by the button, inside Telegram. The answer itself carries no link: it is too easy to tap it instead of
+ * the button and land in a browser.
+ */
+export const ZAVOD_WEB = "fz:web:1";
+export function zavodMessage(env: Env): { text: string; keyboard: { text: string; web_app?: { url: string }; callback_data?: string }[][] } {
+  return {
+    text: "🏭 <b>Контент-завод</b>: циклы Коран-рилсов.\n\nОткройте кнопкой ниже, прямо в Telegram. Тот же раздел есть на главном экране приложения: плитка «Контент-завод».\n\nДля компьютера или ярлыка на рабочем столе нажмите «Ссылка для браузера».",
+    keyboard: [[{ text: "🏭 Открыть циклы", web_app: { url: `${env.PUBLIC_URL}/app/factory/` } }], [{ text: "💻 Ссылка для браузера", callback_data: ZAVOD_WEB }]],
+  };
+}
+/** «Ссылка для браузера»: the ten-minute link in a message of its own; null for anyone but the owner. */
+export async function zavodWebMessage(env: Env, uid: number): Promise<string | null> {
+  if (!isOwner(env, uid)) return null;
+  return `Ссылка для браузера. Она действует 10 минут, потом браузер запомнит вход на 30 дней.\n\nЧтобы сделать ярлык: откройте её, затем в Safari «Поделиться → На экран „Домой“», в Chrome «Установить приложение». Если ярлык попросит войти, вставьте в него новую ссылку.\n\n${await webLink(env, uid)}`;
+}

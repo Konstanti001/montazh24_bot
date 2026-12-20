@@ -614,6 +614,8 @@ function showMe(me) {
   $("setVoice").classList.toggle("soon", !me.textReels && !me.quran);
   state.quran = Boolean(me.quran);
   $("tileQuran").classList.toggle("soon", !me.quran);
+  state.factory = Boolean(me.factory);
+  $("tileFactory").classList.toggle("hidden", !me.factory);
   $("quranBadge").hidden = !!me.quran; // метку «Проба» владелец попросил убрать; «Скоро» видят те, кому ветка ещё закрыта
   if (!me.textReels && !me.quran) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
   $("brollFx").classList.toggle("hidden", !me.broll);
@@ -694,6 +696,7 @@ function openTile(go) {
   }
   if (go === "text" && state.textReels) return void (goPage("/app/text/"));
   if (go === "quran" && state.quran) return void (goPage("/app/quran/"));
+  if (go === "factory") return void (state.factory && goPage("/app/factory/"));
   toast("Этот сценарий скоро появится. Мы сообщим в боте.");
 }
 

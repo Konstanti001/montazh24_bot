@@ -1,7 +1,7 @@
 // «Контент-завод» на экране «Reels Коран» (Mi 2026-12-19): лента постов цикла на том же экране, замочек, хвост тафсира.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { tailLines, postShots, webPass } from "../apps/worker/public/app/quran/factory.js";
 
 const read = (p) => readFileSync(new URL(`../apps/worker/public/app/${p}`, import.meta.url), "utf8");
@@ -56,4 +56,20 @@ test("замочек: закрыт — три кнопки и никаких н�
 test("создание цикла: сначала вид на экране «Reels Коран», потом настройки", () => {
   assert.match(cyc, /\/app\/quran\/\?cycle=\$\{[^}]+\}&tpl=1/);
   assert.match(fz, /makeLabel: \(\) => \(tpl \? "Одобрить вид" : ""\)/);
+});
+
+test("вход внутри бота: плитка на главной только владельцу; в браузере — ярлык с иконкой и вход по вставленной ссылке (Mi 2026-12-20)", () => {
+  const home = read("index.html"), app = read("app.js"), fpage = read("factory/index.html");
+  assert.match(home, /<button id="tileFactory" class="tile wide hidden" data-go="factory"/, "плитка скрыта, пока сервер не сказал, что это владелец");
+  assert.match(app, /\$\("tileFactory"\)\.classList\.toggle\("hidden", !me\.factory\);/);
+  assert.match(app, /if \(go === "factory"\) return void \(state\.factory && goPage\("\/app\/factory\/"\)\);/);
+  const man = JSON.parse(read("factory/manifest.json"));
+  assert.equal(man.name, "Контент-завод"); assert.equal(man.display, "standalone"); assert.equal(man.start_url, "/app/factory/");
+  assert.equal(man.scope, "/app/", "лента и вид цикла (/app/quran/) открываются в том же окне ярлыка");
+  for (const i of man.icons) assert.ok(existsSync(new URL(`../apps/worker/public${i.src}`, import.meta.url)), `нет файла ${i.src}`);
+  assert.ok(fpage.includes('<link rel="manifest" href="./manifest.json" />') && fpage.includes('<link rel="apple-touch-icon" href="./icon-180.png" />'));
+  assert.ok(existsSync(new URL("../apps/worker/public/app/factory/icon-180.png", import.meta.url)));
+  assert.match(cyc, /if \(e\.code === "unauthorized" && !tg\?\.initData\) return showLogin\(\);/, "у ярлыка своя память: ссылку из бота можно вставить");
+  assert.match(cyc, /\/\[\?&\]k=\(\[\^&#\\s\]\+\)\//, "годится вся ссылка, а не только ключ");
+  assert.match(fz, /function webBack\(\) \{[\s\S]*?if \(page\.inTelegram\) return;/, "своя кнопка «назад» только вне Telegram");
 });
