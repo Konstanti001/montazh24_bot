@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyzeTrends, ayahRefIn, spamReason, titleKey, isoSeconds, reciterIn, shortNumber, tagsIn, trendMessages, type TrendVideo } from "./index.ts";
+import { analyzeTrends, ayahRefIn, quranSignal, spamReason, titleKey, isoSeconds, reciterIn, shortNumber, tagsIn, trendMessages, type TrendVideo } from "./index.ts";
 
 test("YouTube lengths: PT1M5S is 65 seconds, junk is 0", () => {
   assert.equal(isoSeconds("PT1M5S"), 65);
@@ -79,8 +79,26 @@ test("spam under Quran hashtags is left out (Mi 2026-12-20: AI cartoons with foo
   assert.equal(titleKey("Surah Al-Fatiha ✨💞 Prayer for Guidance #quranshorts"), "surah al fatiha prayer for guidance");
   const farm = (id: string, ch: string) => ({ ...v(id, "Surah Al-Fatiha ✨ Prayer for Guidance #shorts", 5_000_000, 1, 14), channel: ch });
   const rep = analyzeTrends([ai, farm("f1", "a"), farm("f2", "b"), farm("f3", "c"),
-    { ...v("ok1", "Surah Yasin", 10_000, 1), channel: "x" }, { ...v("ok2", "Surah Yasin", 9_000, 1), channel: "y" }, { ...v("ok3", "Surah Yasin", 8_000, 1), channel: "z" }], now);
+    { ...v("ok1", "Surah Yasin recitation", 10_000, 1), channel: "x" }, { ...v("ok2", "Surah Yasin recitation", 9_000, 1), channel: "y" }, { ...v("ok3", "Surah Yasin recitation", 8_000, 1), channel: "z" }], now);
   assert.deepEqual(rep.rows.map((r) => r.id), ["ok1", "ok2", "ok3"], "a short shared title is not a farm");
   assert.equal(rep.spam, 4);
-  assert.match(trendMessages(rep)[0]!, /ещё 4 отсеяно как спам/);
+  assert.match(trendMessages(rep)[0]!, /ещё 4 отсеяно: спам и ролики не про Коран/);
+});
+
+test("only videos with a sign of the Quran stay (Mi 2026-12-20, second wave: footballers, cartoons)", () => {
+  assert.equal(quranSignal({ title: "Surah Al-Fatiha 💕✨ Prayer for GuidancePrayer #quranshorts #surahalfatiha", channel: "Maluwaofficial", description: "#quran #shorts" }), false);
+  assert.equal(quranSignal({ title: "Muslim Choices... ☝️🌸☪️ #shorts #islam #muslim #allah #foryou", channel: "c" }), false);
+  assert.equal(quranSignal({ title: "When The Storm Came, His Salah Protected Him 🤲 | Day 1 vs Day 490", channel: "c" }), false);
+  assert.equal(quranSignal({ title: "Lanjutin Ayat Juz 15, Jawaban & Hafalannya Bikin Merinding #Shorts", channel: "c" }), true);
+  assert.equal(quranSignal({ title: "The most beautiful voice in the world?#quran", channel: "c" }), true);
+  assert.equal(quranSignal({ title: "Сура Ясин | Мишари Афаси", channel: "c" }), true);
+  assert.equal(quranSignal({ title: "سورة الملك", channel: "c", description: "تَبَٰرَكَ ٱلَّذِى بِيَدِهِ ٱلْمُلْكُ" }), true);
+  assert.equal(quranSignal({ title: "Коран для сна", channel: "c" }), true);
+  // A spam channel loses all its videos, even one that looks like a recitation.
+  const rep = analyzeTrends([
+    { ...v("a", "Surah Al-Fatiha recitation", 100, 1), channel: "farm", description: "fully animated with AI tools" },
+    { ...v("b", "Quran recitation Surah Yasin", 90, 1), channel: "farm" },
+    { ...v("c", "Quran recitation Surah Yasin", 80, 1), channel: "honest" },
+  ], now);
+  assert.deepEqual(rep.rows.map((r) => r.id), ["c"]);
 });

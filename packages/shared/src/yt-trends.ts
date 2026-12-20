@@ -143,6 +143,32 @@ export function titleKey(title: string): string {
   return String(title ?? "").toLowerCase().replace(/#[\p{L}\p{N}_]+/gu, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
+/**
+ * Words that say a video is a recitation or about the Quran itself (Mi 2026-12-20, the second spam wave: «Surah
+ * Al-Fatiha 💕 Prayer for Guidance» over footballers, «Muslim Choices» cartoons). Looked for after hashtags are cut,
+ * since spam carries #quran only as a hashtag.
+ */
+export const TREND_QURAN_MARKS: readonly string[] = [
+  "quran", "qur'an", "qur’an", "koran", "recitation", "recite", "reciting", "tilawah", "tilawat", "tilawa", "murottal",
+  "murattal", "murajaah", "muraja'ah", "hafalan", "hafiz", "hafidz", "qari", "qori", "tajweed", "tajwid", "beautiful voice",
+  "коран", "чтец", "чтение", "читает", "таджвид", "хафиз", "аят", "ayat", "ayah", "juz", "джуз",
+  "قرآن", "القرآن", "قران", "تلاوة", "تلاوه", "قارئ", "ترتيل", "مرتل", "مجود", "تجويد", "آية", "آيات", "جزء",
+];
+
+function withoutHashtags(s: string): string {
+  return String(s ?? "").toLowerCase().replace(/#[\p{L}\p{N}_]+/gu, " ");
+}
+
+/** Whether a video shows any sign of being a recitation: a reciter, an ayah number, voweled Arabic, a Quran word. */
+export function quranSignal(v: Pick<TrendVideo, "title" | "channel" | "description">): boolean {
+  const desc = (v.description ?? "").slice(0, 2000);
+  if (reciterIn(`${v.title} ${v.channel} ${desc}`) || ayahRefIn(v.title) || ayahRefIn(desc)) return true;
+  // The Quran's own text carries vowel signs; plain Arabic captions and Latin spam don't.
+  if ((`${v.title} ${desc}`.match(/[\u064B-\u0652\u0670]/g)?.length ?? 0) >= 6) return true;
+  const text = ` ${withoutHashtags(`${v.title}\n${desc}`)} `;
+  return TREND_QURAN_MARKS.some((m) => text.includes(m));
+}
+
 export interface TrendRow extends TrendVideo {
   /** Views a day since it went out: shows a fresh hit, not an old one that keeps its count. */
   perDay: number;
@@ -154,7 +180,7 @@ export interface TrendRow extends TrendVideo {
 
 export interface TrendReport {
   rows: TrendRow[];
-  /** Videos left out as spam (see `spamReason`, and one title posted by 3 channels or more). */
+  /** Videos left out: spam (`spamReason`, a title on 3 channels or more, a spam channel) or no sign of the Quran. */
   spam: number;
   surahs: { surah: number; videos: number; views: number }[];
   reciters: { name: string; inBot: boolean; videos: number; views: number }[];
@@ -180,11 +206,14 @@ export function analyzeTrends(videos: readonly TrendVideo[], now: Date): TrendRe
     // Short titles («سورة الكهف», «Surah Yasin») are shared by honest channels too: only titles of 4 words or more.
     if (k.split(" ").length >= 4) channelsByTitle.set(k, (channelsByTitle.get(k) ?? new Set()).add(v.channel));
   }
+  const isSpam = (v: TrendVideo) => Boolean(spamReason(v)) || (channelsByTitle.get(titleKey(v.title))?.size ?? 0) >= 3;
+  // A channel caught once is a spam channel: its other videos go too, however they are titled.
+  const spamChannels = new Set(videos.filter(isSpam).map((v) => v.channel).filter(Boolean));
   let spam = 0;
   for (const v of videos) {
     if (seen.has(v.id) || !v.seconds || v.seconds > SHORT_MAX_SECONDS) continue;
     seen.add(v.id);
-    if (spamReason(v) || (channelsByTitle.get(titleKey(v.title))?.size ?? 0) >= 3) { spam++; continue; }
+    if (isSpam(v) || spamChannels.has(v.channel) || !quranSignal(v)) { spam++; continue; }
     const text = `${v.title} ${v.channel}`;
     const ageDays = Math.max(1, (now.getTime() - Date.parse(v.published)) / 86_400_000);
     const ref = ayahRefIn(v.title);
@@ -242,7 +271,7 @@ export function trendMessages(rep: TrendReport, opts: { top?: number } = {}): st
   const ru = rep.rows.filter((x) => x.ru).slice(0, top);
   const world = rep.rows.slice(0, top);
   const msgs: string[] = [];
-  msgs.push(`📈 <b>Что залетает: Shorts с Кораном за неделю</b>\nНайдено ${rep.rows.length} роликов${rep.spam ? `, ещё ${rep.spam} отсеяно как спам (ИИ-мультики, футбол, клоны одного названия)` : ""}. Порядок по просмотрам в день.\n\n` +
+  msgs.push(`📈 <b>Что залетает: Shorts с Кораном за неделю</b>\nНайдено ${rep.rows.length} роликов${rep.spam ? `, ещё ${rep.spam} отсеяно: спам и ролики не про Коран` : ""}. Порядок по просмотрам в день.\n\n` +
     `<b>🌍 Весь мир</b>\n${world.map(line).join("\n")}`);
   if (ru.length) msgs.push(`<b>🇷🇺 По-русски</b>\n${ru.map(line).join("\n")}`);
   const list = (items: { name: string; videos: number; views: number }[]) =>
