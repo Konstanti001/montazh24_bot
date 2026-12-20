@@ -60,13 +60,18 @@ export async function openFactory({ id, tpl, page, prefs }) {
   // «Чтение по руку» (Mi 2026-12-20): пост — только чтение руку; текст есть лишь у совсем короткого ролика (≈30 с смысла).
   const read = !once && !!cycle.settings?.read;
   const plain = (p) => read && !!p && !p.text;
-  let posts = data.posts, cur = null, locked = true, shots = [], autoPicked = "", savedTpl = "", pollT = 0;
+  let posts = data.posts, cur = null, locked = true, shots = [], savedTpl = "", pollT = 0;
   const cardOf = (p) => `${CARD}${p.id}`;
   const postOf = (card) => posts.find((p) => cardOf(p) === card) || null;
   const rowsOf = (p) => [{ surah: p.surah, from: p.from, to: p.to }];
   const stateWord = (p) => ({ preparing: "готовится", failed: "не получилось", voiced: "озвучен" })[p.state] || "";
   // Подпись под телефоном короткая (сура и аяты уже стоят в строке наверху): на экране 320 px соседние подписи не сходятся.
   const titleOf = (p) => `${once ? "Ролик" : `Пост ${p.n}`}${stateWord(p) ? ` · ${stateWord(p)}` : ""}`;
+  // Свои кадры поста — только те, что владелец выбрал сам. Без них ролик берёт кадры по смыслу каждого аята
+  // (`visuals.meaning`, движок подбирает их заранее). Раньше лента сама ставила кадры по теме вида, и подбор по смыслу
+  // на постах завода не срабатывал никогда (Mi 2026-12-20: «если один раз подбор был, то второй раз он не делается»).
+  const ownPicked = (p) => (p.picked && p.picked.length ? p.picked : []);
+  // Кадр соседней карточки в ленте: свой кадр поста, иначе кадр вида шаблона, сдвинутый по номеру поста.
   const pickedOf = (p) => (p.picked && p.picked.length ? p.picked : postShots(shots, p.n, p.to - p.from + 1));
 
   // ---------- шаблон: вид для всех постов ----------
@@ -84,8 +89,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
   function setPost(p) {
     cur = p;
     stopVoice();
-    const picked = pickedOf(p);
-    autoPicked = p.picked && p.picked.length ? "" : JSON.stringify(picked);
+    const picked = ownPicked(p);
     page.setPost({ rows: rowsOf(p), text: p.text, picked, name: once ? cycle.name : `${cycle.name} №${p.n}`, tafsir: !plain(p) });
   }
   function paintDock() {
@@ -596,7 +600,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
       if (tpl || !locked) saveTemplate(all, leaving).catch(() => {});
       if (!tpl && !locked && cur) {
         const now = JSON.stringify(all.picked || []);
-        if (now !== autoPicked && now !== JSON.stringify(cur.picked || [])) { cur.picked = all.picked || []; autoPicked = ""; put(`/factory/posts/${cur.id}`, { picked: cur.picked }).catch(() => {}); }
+        if (now !== JSON.stringify(cur.picked || [])) { cur.picked = all.picked || []; put(`/factory/posts/${cur.id}`, { picked: cur.picked }).catch(() => {}); }
       }
     },
     /** Экран собран: в ленте встаёт первый пост, появляются замочек и кнопки. */
@@ -606,12 +610,10 @@ export async function openFactory({ id, tpl, page, prefs }) {
       showVoiceLine();
       show(posts[0] || null);
       watch();
-      // Кадры по теме вида шаблона: у каждого поста свои, по одному на аят.
+      // Кадры по теме вида шаблона — только картинка соседних карточек ленты; в ролик они сами не встают.
       page.lookShots(page.look()).then((list) => {
         shots = (list || []).filter((x) => x && x.url);
-        if (!shots.length) return;
-        if (cur && !(cur.picked && cur.picked.length)) { const picked = pickedOf(cur); autoPicked = JSON.stringify(picked); page.setPicked(picked); }
-        page.screen()?.frames();
+        if (shots.length) page.screen()?.frames();
       }).catch(() => {});
     },
   };

@@ -3,9 +3,9 @@
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
 import { stackZones } from "./zones.js?v=20261220sf2";
-import { mountDrum } from "./drum.js?v=20261220pk2";
+import { mountDrum } from "./drum.js?v=20261220fzm";
 import { pushBack } from "../backstack.js";
-import { SRC_MARK } from "./themes.js?v=20261220pk2";
+import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf2";
 
 /** Подпись разметки тем в строке темы барабана. */

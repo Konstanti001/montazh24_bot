@@ -73,3 +73,9 @@ test("вход внутри бота: плитка на главной толь�
   assert.match(cyc, /\/\[\?&\]k=\(\[\^&#\\s\]\+\)\//, "годится вся ссылка, а не только ключ");
   assert.match(fz, /function webBack\(\) \{[\s\S]*?if \(page\.inTelegram\) return;/, "своя кнопка «назад» только вне Telegram");
 });
+
+test("пост завода без своих кадров идёт с кадрами по смыслу: лента не ставит кадры вида в выбор (Mi 2026-12-20)", () => {
+  const src = readFileSync(new URL("../apps/worker/public/app/quran/factory.js", import.meta.url), "utf8");
+  assert.match(src, /const picked = ownPicked\(p\);/);
+  assert.doesNotMatch(src, /page\.setPicked\(/);
+});
