@@ -9,6 +9,7 @@ export * from "./textreel.ts";
 export * from "./fonts.ts";
 export * from "./zones.ts";
 export * from "./stock.ts";
+export * from "./stock-meaning.ts";
 export * from "./quran.ts";
 export * from "./quranprefs.ts";
 export * from "./uiprefs.ts";

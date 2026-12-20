@@ -225,6 +225,12 @@ export const TextReelSpecSchema = z.object({
     query: z.string().max(80).default(""),
     /** Drop stock shots tagged with people. */
     noPeople: z.boolean().default(true),
+    /**
+     * «По смыслу аятов» (Mi 2026-12-20: «если про горы, то горы; про пчёл — пчелу»): with nothing picked, each ayah (and
+     * each sentence of the tafsir) gets its own stock shot, found by English words for what it speaks of. `query` is
+     * then only the fallback when nothing is found. Quran only.
+     */
+    meaning: z.boolean().default(false),
     motion: z.enum(Object.keys(PHOTO_MOTIONS) as [PhotoMotion, ...PhotoMotion[]]).default("mix"),
     transition: z.enum(Object.keys(SHOT_TRANSITIONS) as [ShotTransition, ...ShotTransition[]]).default("mix"),
     /** «Вид кадра»: colour grade of the pictures, its strength, dark edges and film grain. */
@@ -250,7 +256,7 @@ export const TextReelSpecSchema = z.object({
     ])).max(40).default([]),
     /** Pick the shot length from the reel length and the number of shots, so every shot is seen once. */
     autoShot: z.boolean().default(false),
-  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, motion: "mix", transition: "mix", grade: "none", gradeAmt: 60, vignette: 0, grain: false, dim: 0, shotSec: 4, shuffle: false, slowmo: "blend", fit: "equal" }),
+  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, meaning: false, motion: "mix", transition: "mix", grade: "none", gradeAmt: 60, vignette: 0, grain: false, dim: 0, shotSec: 4, shuffle: false, slowmo: "blend", fit: "equal" }),
   /** MP3: title written into the file. */
   title: z.string().max(80).default(""),
   /** «Коран → Reels»: ayahs and a reciter instead of a voiced text (the voice above is then not used). */
@@ -304,6 +310,13 @@ export interface TextReelMedia {
   /** Clip length in seconds and frames a second, as the stock service reports them (for the gallery only). */
   dur?: number;
   fps?: number;
+  /**
+   * «По смыслу аятов»: the piece of the reading this shot was found for — ayah i of `spec.quran.ayahs` is i, sentence k
+   * of the tafsir is `ayahs.length + k`. With «С каждым аятом» the container puts it under that very piece.
+   */
+  beat?: number;
+  /** The words it was found by (for the page). */
+  q?: string;
 }
 
 /** What the Worker sends to the container for a text job. */

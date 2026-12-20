@@ -155,11 +155,12 @@ export function clipInfo(dur: unknown, fps?: unknown): { dur?: number; fps?: num
 const okPixabay = (u: unknown): u is string => stockHost(u) === "pixabay";
 const okPexels = (u: unknown): u is string => stockHost(u) === "pexels";
 
-type Found = { photos: TextReelMedia[]; clips: TextReelMedia[] };
+export type Found = { photos: TextReelMedia[]; clips: TextReelMedia[] };
 const fetchJson = <T>(u: URL, init: RequestInit = {}): Promise<T | null> =>
   fetch(u, { ...init, signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? (r.json() as Promise<T>) : null)).catch(() => null);
 
-async function pixabayShots(env: Env, q: { q: string; category: string }, per: number, vertical: boolean, noPeople: boolean): Promise<Found> {
+/** `ban`: shots whose tags (or alt text) match are dropped too (the Quran: no churches, idols, wine…, see STOCK_BANNED). */
+export async function pixabayShots(env: Env, q: { q: string; category: string }, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp): Promise<Found> {
   const iu = new URL("https://pixabay.com/api/");
   iu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY!, q: q.q, image_type: "photo", safesearch: "true", per_page: String(per), orientation: vertical ? "vertical" : "horizontal", ...(q.category ? { category: q.category } : {}) }).toString();
   const vu = new URL("https://pixabay.com/api/videos/");
@@ -168,11 +169,13 @@ async function pixabayShots(env: Env, q: { q: string; category: string }, per: n
   const out: Found = { photos: [], clips: [] };
   for (const h of ir?.hits ?? []) {
     if (noPeople && PEOPLE.test(h.tags ?? "")) continue;
+    if (ban?.test(h.tags ?? "")) continue;
     const url = h.largeImageURL ?? h.webformatURL;
     if (okPixabay(url)) out.photos.push({ url, type: "image", ...thumbOf(h.webformatURL, okPixabay) });
   }
   for (const h of vr?.hits ?? []) {
     if (noPeople && PEOPLE.test(h.tags ?? "")) continue;
+    if (ban?.test(h.tags ?? "")) continue;
     if ((h.duration ?? 0) < 3) continue;
     for (const size of ["medium", "small"]) {
       const c = h.videos?.[size];
@@ -186,7 +189,7 @@ async function pixabayShots(env: Env, q: { q: string; category: string }, per: n
 }
 
 /** Pexels has no tags: "without people" is checked on the photo's alt text and the video's page slug. */
-async function pexelsShots(env: Env, q: { q: string }, per: number, vertical: boolean, noPeople: boolean): Promise<Found> {
+export async function pexelsShots(env: Env, q: { q: string }, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp): Promise<Found> {
   const orientation = vertical ? "portrait" : "landscape";
   const pu = new URL("https://api.pexels.com/v1/search");
   pu.search = new URLSearchParams({ query: q.q, per_page: String(per), orientation }).toString();
@@ -198,11 +201,13 @@ async function pexelsShots(env: Env, q: { q: string }, per: number, vertical: bo
   const out: Found = { photos: [], clips: [] };
   for (const p of pr?.photos ?? []) {
     if (noPeople && PEOPLE.test(`${p.alt ?? ""} ${slug(p.url)}`)) continue;
+    if (ban?.test(`${p.alt ?? ""} ${slug(p.url)}`)) continue;
     const url = p.src?.large2x ?? p.src?.large ?? (vertical ? p.src?.portrait : p.src?.landscape);
     if (okPexels(url)) out.photos.push({ url, type: "image", ...thumbOf(p.src?.medium, okPexels) });
   }
   for (const v of videos) {
     if (noPeople && PEOPLE.test(slug(v.url))) continue;
+    if (ban?.test(slug(v.url))) continue;
     if ((v.duration ?? 0) < 3) continue;
     const f = bestPexelsFile(v, 40e6);
     if (f) out.clips.push({ url: f.link, type: "video", ...clipInfo(v.duration, f.fps), ...thumbOf(v.image, okPexels) });
