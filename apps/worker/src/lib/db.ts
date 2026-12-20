@@ -1,3 +1,4 @@
+import { parseUiPrefs, type UiPrefs } from "@montazher/shared";
 import type { Env } from "../env.ts";
 
 export const PLAN_LIMITS: Record<string, number> = { free: 0, start: 20, pro: 100, business: 300 };
@@ -106,6 +107,22 @@ export const OWNER_TG_ID = 6568843772;
 export const OWNER_TG_IDS: readonly number[] = [OWNER_TG_ID, 1906563788];
 export function isOwner(env: Pick<Env, "OWNER_ID">, userId: number): boolean {
   return OWNER_TG_IDS.includes(userId) || (env.OWNER_ID ?? "").trim() === String(userId);
+}
+
+/** «Видео» и «Текст или аудио»: what the pages looked like last time, and the settings kept in «Настройки». */
+export async function readUiPrefs(env: Pick<Env, "DB">, userId: number): Promise<UiPrefs> {
+  const row = await env.DB.prepare(`SELECT ui_prefs FROM users WHERE id = ?`).bind(userId).first<{ ui_prefs: string | null }>();
+  try { return parseUiPrefs(row?.ui_prefs ? JSON.parse(row.ui_prefs) : null); } catch { return {}; }
+}
+
+/**
+ * «Автоподбор» кадров по смыслу аятов (Mi 2026-12-20: «галочка в настройках, в стоках… пока только чтобы срабатывало
+ * для меня»): only the owner, while the box in «Настройки → Стоки» is on (on by default). For everyone else a reel
+ * with nothing picked takes the frames of its look's theme, as before PR 293.
+ */
+export const autoPickOn = (prefs: Pick<UiPrefs, "autoPick">, owner: boolean): boolean => owner && prefs.autoPick !== false;
+export async function autoPickFor(env: Pick<Env, "DB" | "OWNER_ID">, userId: number): Promise<boolean> {
+  return isOwner(env, userId) && autoPickOn(await readUiPrefs(env, userId), true);
 }
 
 /**

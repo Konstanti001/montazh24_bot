@@ -24,6 +24,11 @@ export const UiPrefsSchema = z.object({
   stockSource: opt(z.enum(STOCK_SOURCE_IDS)),
   dubVoice: opt(z.enum(VOICES.filter((v) => v !== "none") as [string, ...string[]])),
   motionPalette: opt(PaletteSchema),
+  /**
+   * «Автоподбор» в «Настройки → Стоки» (Mi 2026-12-20): кадры со стоков по смыслу каждого аята, когда в «Фоне»
+   * ничего не выбрано. Пока только владельцу; нет значения — включено.
+   */
+  autoPick: opt(z.boolean()),
 });
 export type UiPrefs = z.infer<typeof UiPrefsSchema>;
 

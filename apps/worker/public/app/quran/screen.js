@@ -1005,7 +1005,7 @@ export function mountScreen(A, H) {
       if (S.bgSrc === "stock") {
         // После своего запроса видна его выдача, иначе подборка по теме вида.
         // Без своего запроса — кадры по смыслу аятов (если они не нашлись, подборка по теме вида).
-        const q = H.query(), mine = !!q || H.shots().length > 0, m = mine || !stock ? null : meaningOf();
+        const q = H.query(), mine = !!q || H.shots().length > 0, m = mine || !stock || !H.autoPick() ? null : meaningOf();
         const byMeaning = !!m && (m.st === "load" || m.shots.length > 0);
         const r = mine || byMeaning ? null : shotsOfLook(l), list = mine ? H.shots() : byMeaning ? m.shots : r.shots;
         const head = n ? `Выбрано ${n}: кадры идут в этом порядке`

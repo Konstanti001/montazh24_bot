@@ -6,7 +6,7 @@ import {
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { cleanTitle, consumeRender, isAdmin, isOwner, quranExtras, tafsirLib, type UserRow } from "../lib/db.ts";
+import { autoPickFor, cleanTitle, consumeRender, isAdmin, isOwner, quranExtras, tafsirLib, type UserRow } from "../lib/db.ts";
 import { MAX_TRANSLATE_CHARS, TranslateError, translateParts, translateTafsir } from "../lib/tafsir-translate.ts";
 import { findQuotes, quotesAllowed } from "../lib/tafsir-quotes.ts";
 import { analysisPromptKey, makeAnalysis } from "../lib/ayah-analysis.ts";
@@ -275,6 +275,8 @@ quran.get("/config", async (c) => {
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
     isAdmin: isAdmin(c.env, user.id),
     owner: isOwner(c.env, user.id),
+    // «Автоподбор» кадров по смыслу аятов («Настройки → Стоки», пока только владельцу).
+    autoPick: await autoPickFor(c.env, user.id),
     // «Озвучить перевод» and «Тафсир» in the first step (admins and those given access).
     extras: quranExtras(c.env, user),
     qf: qfConfigured(c.env),
@@ -1284,6 +1286,7 @@ quran.get("/look-shots", async (c) => {
 quran.post("/meaning-shots", async (c) => {
   const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; read?: unknown; format?: unknown; source?: unknown; fallback?: unknown }>().catch(() => ({} as never));
   if (!c.env.PIXABAY_API_KEY && !c.env.PEXELS_API_KEY) return c.json({ shots: [] });
+  if (!(await autoPickFor(c.env, c.get("user").id))) return c.json({ shots: [] });
   const ch = readChoice(b);
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
   const source = typeof b.source === "string" && (STOCK_SOURCE_IDS as readonly string[]).includes(b.source) ? b.source as StockSource : "both";
@@ -1424,6 +1427,7 @@ quran.post("/render", async (c) => {
   const sources = tafsir && tb?.passport !== false && quotesAllowed(c.env, user0) ? dalilSources(tb?.sources) : [];
   const dalilId = sources.length ? newDalilId() : undefined;
   const v = body.visuals ?? {};
+  const byMeaning = v.meaning === true && (await autoPickFor(c.env, user.id));
   // «Затихание на стыках» (Mi 2026-12-20 вечером: «открой для всех»).
   const fade = AyahFadeSchema.safeParse(body.stopFade);
   const stopFade = fade.success ? fade.data : undefined;
@@ -1445,7 +1449,7 @@ quran.post("/render", async (c) => {
         picked: Array.isArray(v.picked) ? v.picked.slice(0, 40).map((p: { url?: unknown; photo?: unknown; type?: unknown }) => (p?.photo ? { photo: p.photo, type: p.type } : { url: p?.url, type: p?.type })) : [], themes: Array.isArray(v.themes) ? v.themes.slice(0, 6) : ["nature", "sky"],
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
         // «По смыслу аятов» (Mi 2026-12-20): nothing picked — each ayah gets its own shot by meaning; `query` is the fallback.
-        meaning: v.meaning === true,
+        meaning: byMeaning,
         // «Вид кадра» (Mi 2026-12-12): Кино by default; an old page without it keeps the old mix of motions.
         motion: v.motion ?? (v.grade === undefined ? "mix" : "auto"), transition: v.transition ?? "fade",
         grade: typeof v.grade === "string" && v.grade in PICTURE_GRADES ? v.grade : "none",
