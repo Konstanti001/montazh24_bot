@@ -8,7 +8,6 @@ import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, resetSubSty
 import { patchKept, recall, remember, same } from "./quick.js";
 import { bindSaveButtons, canShareVideo, saveJobFile, saveToGallery, sendJobToChat } from "./save.js";
 import { initTelegramWindow } from "./tgwindow.js";
-import { mountVeil } from "./veil.js?v=20261220v2";
 import { LOGO_EFFECTS, LOGO_TEXT, logoRoulette, nextLogoFont, pickLogoEffect } from "./logofonts.js";
 const KEPT = "video-page";
 const tg = window.Telegram?.WebApp;
@@ -616,7 +615,7 @@ function showMe(me) {
   state.quran = Boolean(me.quran);
   $("tileQuran").classList.toggle("soon", !me.quran);
   state.factory = Boolean(me.factory);
-  factoryVeil?.setVeiled(!me.factory); // владельцу открыт, остальным накрыт тканью
+  $("tileFactory").classList.toggle("hidden", !me.factory);
   $("quranBadge").hidden = !!me.quran; // метку «Проба» владелец попросил убрать; «Скоро» видят те, кому ветка ещё закрыта
   if (!me.textReels && !me.quran) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
   $("brollFx").classList.toggle("hidden", !me.broll);
@@ -785,13 +784,10 @@ function onLogoTap() {
   goPage("/admin/");
 }
 
-let factoryVeil = null;
-
 /** Плитка ловит свет под пальцем или мышью, чуть наклоняется и пружинит обратно. */
 function bindTileLight(tile) {
   const sheen = tile.querySelector(".sheen");
   const move = (e) => {
-    if (tile.closest(".is-covered")) return; // под тканью плитка не ловит свет и не наклоняется
     const r = tile.getBoundingClientRect();
     const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
     const y = Math.min(Math.max(e.clientY - r.top, 0), r.height);
@@ -817,8 +813,6 @@ function bindTileLight(tile) {
 }
 
 function bindHome() {
-  factoryVeil = mountVeil($("factoryWrap"));
-  if (state.me) factoryVeil.setVeiled(!state.me.factory);
   renderMe();
   for (const t of document.querySelectorAll(".tile")) bindTileLight(t);
   $("logo").addEventListener("click", onLogoTap);
