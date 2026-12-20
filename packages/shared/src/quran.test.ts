@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS, ayahNumberMark, ayahTextSum,
   AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, ayahRangeLabel, mergeJoinedAyahs, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, timelineAt, stripBasmala,
-  SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
+  SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines, SENTENCE_WORDS,
 } from "./index.ts";
 
 test("114 сур, 6236 аятов", () => {
@@ -209,6 +209,30 @@ test("перевод после аята: если перевод уже под 
   assert.equal(ayahLabel("20:46", "colon"), "20:46");
   assert.equal(ayahLabel("19:95", "bars"), "| 19:95 |");
   assert.equal(ayahLabel("2:67", "namepipe"), "Аль-Бакара | 67");
+});
+
+test("перевод после разбитого аята: части возвращаются под своими кусками перевода, плашки без арабского нет (78:38)", () => {
+  // Mi 2026-12-20: Ан-Наба 38 по предложениям, диктор читает перевод после аята — была плашка с одним переводом.
+  const ar = "يَوْمَ يَقُومُ ٱلرُّوحُ وَٱلْمَلَٰٓئِكَةُ صَفًّا ۖ لَّا يَتَكَلَّمُونَ إِلَّا مَنْ أَذِنَ لَهُ ٱلرَّحْمَٰنُ وَقَالَ صَوَابًۭا";
+  const tr = "В тот день, когда Дух (Джибрил) и ангелы станут рядами, не будет говорить никто, кроме тех, кому позволит Милостивый, и говорить они будут правду.";
+  const r = quranTimeline([{ ar, tr, key: "78:38" }], [16], 0.25, AYAH_GAP_SEC, SENTENCE_WORDS, { arDurs: [6], trGap: 0.4, mode: "sentences", num: true });
+  const sp = splitAyah(ar, tr, SENTENCE_WORDS, "78:38", "sentences");
+  assert.equal(sp.ar.length, 2);
+  assert.ok(r.words.every((w) => w.w), "нет пустого слова: арабский не уходит, пока читают перевод");
+  const again = r.words.filter((w) => w.again);
+  assert.equal(again.length, 2);
+  assert.deepEqual(again.map((w) => w.w), r.words.filter((w) => !w.again).map((w) => w.w), "те же части, с номером в конце");
+  assert.ok(Math.abs(again[0]!.start - r.words[1]!.end) < 0.001, "без провала между чтецом и переводом");
+  assert.ok(Math.abs(again[1]!.end - (0.25 + 16 - 0.05)) < 0.01);
+  assert.ok(again[0]!.end > again[0]!.start && Math.abs(again[0]!.end - again[1]!.start) < 0.001);
+  // Под каждой частью свой кусок перевода, и в чтении, и пока читает диктор.
+  assert.deepEqual(r.phrases.map((p) => p.text), [...sp.tr, ...sp.tr]);
+  assert.deepEqual(timelineAt(r, 8).tr, sp.tr[0]);
+  assert.deepEqual(timelineAt(r, 14).tr, sp.tr[1]);
+  // Без русских субтитров под аятом — как прежде: арабский уходит, перевод один.
+  const solo = quranTimeline([{ ar, tr, key: "78:38" }], [16], 0.25, AYAH_GAP_SEC, SENTENCE_WORDS, { arDurs: [6], trGap: 0.4, mode: "sentences", subs: false });
+  assert.ok(!solo.words.some((w) => w.again));
+  assert.equal(solo.words.at(-1)!.w, "");
 });
 
 test("аят без знаков остановки режется там, где начинается новая часть фразы, и перевод совпадает (2:23)", () => {

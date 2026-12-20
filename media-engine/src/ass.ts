@@ -38,7 +38,8 @@ export function groupWords(words: Word[], n: number, maxGapSec = 0.6): Word[][] 
     // group of its own, so the ayah's room is not kept for it.
     if (w.hold && cur.length) { cur.push(w); continue; }
     const empty = (x: Word | undefined) => !!x && !x.w && !x.hold;
-    if (cur.length > 0 && (empty(w) || empty(prev))) {
+    // A part shown again while the translation is read (`again`) is a group of its own, as the part was.
+    if (cur.length > 0 && (empty(w) || empty(prev) || w.again)) {
       groups.push(cur);
       cur = [];
     } else if (marked ? cur.length > 0 && w.brk : cur.length >= n || (prev && (w.start - prev.end > maxGapSec || SENTENCE_END.test(prev.w)))) {
@@ -875,8 +876,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
         const out = outAt(swap && !(s.animOutMs ?? 0) ? { ...s, animOutMs: SWAP_FADE_MS } : s, g[0]!.start, groupEnd, start, end);
         const at = live || out ? { off, out } : undefined;
         const pop = s.popActiveWord && !(live && (s.anim === "zoom" || s.anim === "bounce" || s.anim === "cinema" || s.anim === "shihab" || s.anim === "away"));
-        // A held part: the same words, none of them lit, while its translation is read.
-        push(start, end, "Sub", main, (after) => markWords(shownWords, main, s.arabicFont, after, { i: w.hold ? -1 : i, color: active, pop }), "", at);
+        // A held part (or one shown again): the same words, none of them lit, while its translation is read.
+        push(start, end, "Sub", main, (after) => markWords(shownWords, main, s.arabicFont, after, { i: w.hold || w.again ? -1 : i, color: active, pop }), "", at);
       });
     });
   }

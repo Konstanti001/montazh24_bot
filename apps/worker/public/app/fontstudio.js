@@ -1925,7 +1925,8 @@ export async function openFontStudio(opts = {}) {
       const from = parts.slice(0, i - gs).join(" ").split(" ").filter(Boolean).length;
       const n = parts[i - gs].split(" ").filter(Boolean).length;
       const end = ws[ge + 1]?.hold ? ws[ge + 1].end : ws[ge].end;
-      return { ar: parts.join(" "), tr: ph?.text ?? "", i: held ? `${i}h` : i, act: held ? null : [from, from + n - 1], arEnd: end, trEnd: ph ? ws[ph.i1]?.end : end };
+      // A part of a cut ayah shown again while its piece of the translation is read (`again`): nothing lit.
+      return { ar: parts.join(" "), tr: ph?.text ?? "", i: held ? `${i}h` : i, act: held || ws[i].again ? null : [from, from + n - 1], arEnd: end, trEnd: ph ? ws[ph.i1]?.end : end };
     }
     if (held) return { ar: ws[i]?.w ?? "", tr: ph?.text ?? "", i: `${i}h`, arEnd: held.end, trEnd: ph ? ws[ph.i1]?.end ?? held.end : held.end };
     const arEnd = ws[i]?.end ?? d.duration;

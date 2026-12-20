@@ -388,6 +388,21 @@ test("перевод после аята в карточке: под аятом 
   assert.match(tr[0]!, /\\fad\(250,0\)/);
 });
 
+test("перевод после разбитого аята: части снова на экране под своими кусками, без подсветки (Mi 2026-12-20, 78:38)", async () => {
+  const { quranTimeline, SENTENCE_WORDS } = await import("@montazher/shared");
+  const ar = "يَوْمَ يَقُومُ ٱلرُّوحُ وَٱلْمَلَٰٓئِكَةُ صَفًّا ۖ لَّا يَتَكَلَّمُونَ إِلَّا مَنْ أَذِنَ لَهُ ٱلرَّحْمَٰنُ وَقَالَ صَوَابًۭا";
+  const tr = "В тот день, когда Дух (Джибрил) и ангелы станут рядами, не будет говорить никто, кроме тех, кому позволит Милостивый, и говорить они будут правду.";
+  const b = parseBrandbook({ subtitles: { wordsOnScreen: 1, popActiveWord: true, activeWordColor: "#F5C542", translation: { on: true }, deco: { line: "between", plate: 42, plateColor: "#0E1520", center: true } }, cuts: { removePauses: false, zoom: { mode: "none" } } });
+  const r = quranTimeline([{ ar, tr, key: "78:38" }], [16], 0.25, AYAH_GAP_SEC, SENTENCE_WORDS, { arDurs: [6], trGap: 0.4, mode: "sentences", num: true });
+  const l = buildAss(r.words, b, { to: "ru", lines: r.phrases.map((p) => ({ start: r.words[p.i0]!.start, end: r.words[p.i1]!.end, text: p.text })) }, { fit: true }).split("\n");
+  const subs = l.filter((x) => x.includes(",Sub,"));
+  assert.equal(subs.length, 4, "две части при чтении и те же две, пока читают перевод");
+  assert.match(subs.at(-1)!, /,0:00:16\.\d\d,Sub,/, "арабский стоит до конца перевода");
+  assert.ok(subs.slice(2).every((x) => !x.includes("\\c&H0042C5F5&")), "во время перевода ни одно слово не горит");
+  assert.equal(l.filter((x) => x.includes(",Tr,")).length, 4);
+  assert.ok(!l.some((x) => x.includes(",Tr,") && x.includes("\\fad(250,0)")), "перевод не появляется один вместо аята");
+});
+
 test("«Затихание на стыках»: фильтр только из чисел, не дольше половины аята (Mi 2026-12-20)", async () => {
   const { stopFadeFilter } = await import("../src/quran.ts");
   const f = stopFadeFilter(4, { db: 30, sec: 0.5 })!;

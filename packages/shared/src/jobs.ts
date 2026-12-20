@@ -16,6 +16,11 @@ export interface Word {
    * that keeps the part before it on screen, the same card and the same shot, with no word highlighted.
    */
   hold?: boolean;
+  /**
+   * Quran, a part of a cut ayah shown again while the narrator reads the whole translation after the ayah (Mi
+   * 2026-12-20): each part with its own piece of the translation, a group of its own, no word lit, the same shot.
+   */
+  again?: boolean;
 }
 
 /** A stock clip shown from `start` (seconds, source timeline). The url is a Pixabay or Pexels CDN mp4. */

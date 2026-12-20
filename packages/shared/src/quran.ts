@@ -1088,9 +1088,26 @@ export function quranTimeline(
         split.tr.forEach((t, k) => { if (t) phrases.push({ i0: firsts[k]!, i1: lastOf(k), text: t }); });
       } else if (tr && words.length > i0) phrases.push({ i0, i1: words.length - 1, text: tr });
     }
+    // The ayah was cut into parts, each with its own piece of the translation under it, and the narrator reads the
+    // whole translation after the ayah (Mi 2026-12-20, 78:38: «плашка без арабского»): the parts come back one by one,
+    // each with its piece, while that piece is read (a share of the reading by letters), nothing lit, the same shot.
+    const again = trAfter && !!tr && o.trText !== false && o.subs !== false && !learnTr.length && !wholeTr && words.length > i0;
+    if (again) {
+      const brk = words.slice(i0).some((w) => w.brk);
+      const len = split.tr.map((x) => Math.max(1, x.trim().length)), sum = len.reduce((x, y) => x + y, 0);
+      const to = Math.max(lastEnd + 0.3 * chunks.length, t + dur - 0.05);
+      let acc = 0;
+      chunks.forEach((c, k) => {
+        const a = lastEnd + ((to - lastEnd) * acc) / sum;
+        acc += len[k]!;
+        const b = lastEnd + ((to - lastEnd) * acc) / sum;
+        words.push({ w: c, start: round3(a), end: round3(b), again: true, ...(brk ? { brk: true } : {}) });
+        if (split.tr[k]) phrases.push({ i0: words.length - 1, i1: words.length - 1, text: split.tr[k]! });
+      });
+    }
     // Otherwise, while the narrator reads the translation: only its text; an empty first-line word carries the time
     // (the render then draws the translation alone, in the middle, in the ayah's card).
-    if (trAfter && tr && o.trText !== false && !hold) {
+    if (trAfter && tr && o.trText !== false && !hold && !again) {
       const ts = t + arDur + o.trGap!;
       words.push({ w: "", start: round3(ts), end: round3(Math.max(ts + 0.3, t + dur - 0.05)) });
       phrases.push({ i0: words.length - 1, i1: words.length - 1, text: tr });

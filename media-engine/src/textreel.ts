@@ -715,9 +715,10 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       const phrases = tr && b.subtitles.translation.on ? [...r.phrases] : [];
       voice = r;
       timing = {
-        beats: r.spans.map((s, i) => (i ? s.start : 0)), words: r.words.filter((w) => !w.hold).map((w) => w.start),
-        // From a little before the reciter stops to the end of the translation's reading: no new shot (Mi 2026-12-17).
-        holds: r.words.filter((w) => w.hold).map((w) => [round3(w.start - MIN_SHOT), w.end] as [number, number]),
+        beats: r.spans.map((s, i) => (i ? s.start : 0)), words: r.words.filter((w) => !w.hold && !w.again).map((w) => w.start),
+        // From a little before the reciter stops to the end of the translation's reading: no new shot (Mi 2026-12-17;
+        // the parts of a cut ayah shown again under their pieces of the translation, 2026-12-20).
+        holds: r.words.filter((w) => w.hold || w.again).map((w) => [round3(w.start - MIN_SHOT), w.end] as [number, number]),
         // The ayahs each block holds (ayahs read on without a stop are one block), for shots found by meaning.
         ids: r.groups.length === r.spans.length ? r.groups : r.spans.map((_, i) => [i]),
       };
