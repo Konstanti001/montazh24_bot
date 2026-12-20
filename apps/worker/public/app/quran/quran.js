@@ -112,10 +112,11 @@ function autoTitle() {
   if (!r) return "";
   return `${S.cfg.surahs[r.surah - 1]?.name ?? ""} ${r.from}${r.to > r.from ? `–${r.to}` : ""}`.trim();
 }
-function fillTitle(force) {
+function fillTitle() {
   const v = $("titleText").value.trim();
-  // Only our own text follows the ayahs; once the user changes it, it stays theirs.
-  if (force ? !v : v === S.titleAuto) { S.titleAuto = autoTitle(); $("titleText").value = S.titleAuto; }
+  // Only our own text follows the ayahs; once the user changes it, it stays theirs. Our text follows them while the
+  // title is hidden too: a factory post 31–40 opened after post 1–30 must not show «1–30» when the title goes on.
+  if (!v || v === S.titleAuto) { S.titleAuto = autoTitle(); $("titleText").value = S.titleAuto; }
 }
 const topicOn = () => Boolean(S.cfg?.ayahThemes) && $("topicOn").checked;
 /**
@@ -140,7 +141,7 @@ function changed() {
   haptic();
   // Other ayahs (or the basmala switched): ▶ starts over with the new choice.
   if (S.listening) stopReciter();
-  if ($("titleOn").checked) fillTitle(false);
+  fillTitle();
   paintTopics();
   refreshAyahs(true);
   const n = count();
@@ -2975,7 +2976,7 @@ async function init() {
   for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "titleOn", "slowmo", "fit", "trText", "numOn", "hlOn", "learnOn", "labelOn"]) $(id).addEventListener("change", summary);
   $("readOn").addEventListener("change", syncOpts);
   $("titleText").addEventListener("input", summary);
-  $("titleOn").addEventListener("change", () => { if ($("titleOn").checked) { fillTitle(true); summary(); } });
+  $("titleOn").addEventListener("change", () => { if ($("titleOn").checked) { fillTitle(); summary(); } });
   // Заголовок на карточках видов с темой: тема под ним меньшей строкой, как в ролике.
   for (const [id, ev] of [["titleOn", "change"], ["titleText", "change"]]) $(id).addEventListener(ev, () => { if (S.cfg.ayahThemes) paintPins(); });
   $("topicOn").addEventListener("change", () => { haptic(); S.topicByPin = false; paintTopics(); paintPins(); summary(); savePrefsSoon(); });
@@ -3141,7 +3142,7 @@ async function init() {
       layers: { main: $("subsOn").checked, tr: $("trOn").checked, title: $("titleOn").checked },
       onLayers: (l) => {
         $("subsOn").checked = l.main; $("trOn").checked = l.tr;
-        if (typeof l.title === "boolean" && l.title !== $("titleOn").checked) { $("titleOn").checked = l.title; if (l.title) fillTitle(true); }
+        if (typeof l.title === "boolean" && l.title !== $("titleOn").checked) { $("titleOn").checked = l.title; if (l.title) fillTitle(); }
         syncOpts(); refreshAyahs(false); summary(); savePrefsSoon();
       },
     });
