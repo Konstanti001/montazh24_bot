@@ -5,7 +5,7 @@
 // Жесты, плашки и меню — screen.js; сохранение, чтецы, сборка — quran.js (сюда он приходит как `H`).
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
-import { rowLabel } from "./drum.js?v=20261220sf2";
+import { rowLabel } from "./drum.js?v=20261220tpw";
 import { logoBaseY, logoDesignY } from "./zones.js?v=20261220sf2";
 import { logoPad } from "../logostyle.js";
 

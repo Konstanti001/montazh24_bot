@@ -339,7 +339,7 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 
 /* ---------- тёмный режим: настройки Корана и чтеца под колёсами ---------- */
 body.q1 .drum { z-index: 80; --WH: clamp(164px, calc(100dvh - 520px), 252px); }
-body.q1 .drum.with-tp { --WH: clamp(164px, calc(100dvh - 560px), 252px); }
+body.q1 .drum.with-tp { --WH: clamp(164px, calc(100dvh - 560px - var(--tpx, 0px)), 252px); }
 body.q1 .drum .box { max-height: calc(100% - 24px); }
 .drum .dx { display: grid; grid-template-columns: minmax(0, 1fr); opacity: 0; transform: translateY(10px); transition: opacity .25s ease, transform .5s var(--ease); border-radius: 14px; background: rgba(255, 255, 255, .055); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .1); }
 body.picking .drum .dx { opacity: 1; transform: none; transition-delay: .36s; }
