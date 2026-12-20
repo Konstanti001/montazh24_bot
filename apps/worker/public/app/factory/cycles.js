@@ -89,6 +89,9 @@ async function showCycle(id) {
     + `<label class="li"><span class="nm">Слов на разбор из аята</span><select id="words">${opt([[0, "как решит ИИ"], [1, "1 самое трудное"], [2, "2"], [3, "3"]], s.words)}</select></label>`
     + `<label class="li"><span class="nm">Длина текста, знаков</span><input id="maxChars" type="number" inputmode="numeric" min="300" max="6000" step="100" value="${s.maxChars}" /></label></div>`
     + `<div class="note" id="modeAbout"></div>`
+    // Mi 2026-12-20: направление цикла — какие темы брать из книг (как «Темы» на странице тафсира). К одним и тем же
+    // аятам можно завести несколько циклов: у каждого свои темы и свой наказ.
+    + `<div class="sec">Темы</div><div class="chips" id="tags"></div><div class="note">Какие места брать из книг. «Все» — любые темы режима. К одним аятам можно завести несколько циклов: у каждого свои темы и свой наказ.</div>`
     + `<div class="sec">Наказ для ИИ</div><textarea id="prompt" class="tall" maxlength="4000" placeholder="Что выбирать в этом цикле и что не брать. Можно оставить пустым или нажать «Написать за меня».">${esc(s.prompt)}</textarea>`
     + `<button type="button" id="draft" class="gl"${M.ai ? "" : " disabled"}>Написать за меня</button>`
     + `<div class="sec">Аяты</div><div class="grp">`
@@ -123,10 +126,23 @@ async function showCycle(id) {
     $("eAyah").disabled = !$("eSurah").value;
   };
   paint();
+  let tags = new Set(s.tags || []);
+  const paintTags = () => {
+    const list = M.modes.find((m) => m.id === $("mode").value)?.tags || [];
+    for (const t of [...tags]) if (!list.some((x) => x.id === t)) tags.delete(t);
+    $("tags").innerHTML = `<button type="button" class="chip${tags.size ? "" : " on"}" data-tag="">Все</button>` + list.map((t) => `<button type="button" class="chip${tags.has(t.id) ? " on" : ""}" data-tag="${esc(t.id)}">${esc(t.title)}</button>`).join("");
+  };
+  paintTags();
+  $("tags").onclick = (e) => {
+    const b = e.target.closest("[data-tag]"); if (!b) return;
+    const t = b.dataset.tag;
+    if (!t) tags.clear(); else if (tags.has(t)) tags.delete(t); else tags.add(t);
+    paintTags();
+  };
   let booksTouched = s.books.length > 0;
   let modeWas = $("mode").value;
   $("mode").onchange = () => {
-    paint();
+    paint(); paintTags();
     // Книги не трогали или отмечены ровно книги прежнего режима: показываем книги нового режима.
     const defs = (id) => M.modes.find((m) => m.id === id)?.defaults || [];
     const ticked = [...root.querySelectorAll("[data-book]")].filter((b) => b.checked).map((b) => b.dataset.book);
@@ -146,7 +162,7 @@ async function showCycle(id) {
     const step = $("step").value, eS = Number($("eSurah").value);
     const picked = [...root.querySelectorAll("[data-book]")].filter((b) => b.checked).map((b) => b.dataset.book);
     return {
-      mode: $("mode").value, prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
+      mode: $("mode").value, tags: [...tags], prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
       step: step === "ruku" ? "ruku" : "ayahs", stepN: step === "ruku" ? 1 : Number(step),
       books: booksTouched ? picked : [],
       start: { surah: Number($("sSurah").value), ayah: Number($("sAyah").value) || 1 },
@@ -158,7 +174,7 @@ async function showCycle(id) {
   $("draft").onclick = async () => {
     const b = $("draft"); b.disabled = true; b.textContent = "Пишу наказ…";
     try {
-      const r = await api(`/factory/cycles/${id}/prompt`, { method: "POST", body: JSON.stringify({ name: $("name").value, about: $("about").value, mode: $("mode").value, level: $("level").value }) });
+      const r = await api(`/factory/cycles/${id}/prompt`, { method: "POST", body: JSON.stringify({ name: $("name").value, about: $("about").value, mode: $("mode").value, level: $("level").value, tags: [...tags] }) });
       $("prompt").value = r.prompt; toast("Наказ написан. Поправьте его под себя и сохраните");
     } catch (e) { toast(e.message); }
     b.disabled = false; b.textContent = "Написать за меня";

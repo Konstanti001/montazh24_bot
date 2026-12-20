@@ -1,9 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  cleanSelection, composeParts, cycleBooks, cycleReserve, factoryCandidates, nextUnit, NotebookSchema, NOTEBOOK_MAX_ITEMS, QUOTE_BOOKS, selectionSystem, selectionUser,
-  type FactoryPart, type NotebookItem, type QuoteBookId, type QuoteModeId, type TafsirQuote,
+  byCycleTags, cleanSelection, cycleBooks, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
+  writeSystem, writeUser, type FactoryPart, type NotebookItem, type QuoteBookId, type QuoteModeId, type TafsirQuote,
 } from "@montazher/shared";
 import { fetchAyahs, findQuotes, notebookKey, QuranError, type Env } from "./bridge.ts";
+import { poolKey } from "./pool.ts";
 import { activeCycles, addPost, countPosts, getCycle, getPost, RESERVE_STATES, stuckPosts, updateCycle, updatePost, type Cycle, type Post } from "./db.ts";
 
 /**
@@ -90,47 +91,76 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
   if (failed === pairs.length) throw new Error("книги не ответили");
 
   const order = (q: TafsirQuote) => q.ayah * 100 + books.indexOf(q.book);
+  const found = [...quotes.values()].sort((x, y) => order(x) - order(y));
+  // Шаг 1, «Набор» (Mi 2026-12-20): всё найденное и переведённое остаётся при посте, его можно прочитать целиком.
+  const pool = poolOf(found);
+  await env.BUCKET.put(poolKey(post.id), JSON.stringify(pool), { httpMetadata: { contentType: "application/json" } });
   let chars = 0;
-  const cands = factoryCandidates([...quotes.values()].sort((x, y) => order(x) - order(y))).slice(0, MAX_CANDIDATES)
+  const cands = factoryCandidates(byCycleTags(found, s.tags.filter((t) => (QUOTE_MODES[mode].tags as readonly string[]).includes(t)))).slice(0, MAX_CANDIDATES)
     .filter((c) => (chars += c.quote.ru.length) <= MAX_CANDIDATE_CHARS);
-  const ayahs = await fetchAyahs([{ surah: post.surah, from: post.from, to: post.to }], "ru.kuliev", false, fetch, env.BUCKET);
+  const ayahs = await postAyahs(env, post);
   const poster = { ar: ayahs[0]?.ar ?? "", tr: ayahs[0]?.tr ?? "" };
   if (!cands.length) {
-    await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: "В выбранных книгах к этим аятам ничего не нашлось. Поменяйте книги или «Что искать» в настройках цикла." });
+    await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: found.length && s.tags.length ? "По темам цикла к этим аятам ничего не нашлось (весь набор книг виден во вкладке «Набор»). Пропустите пост или добавьте темы в настройках цикла." : "В выбранных книгах к этим аятам ничего не нашлось. Поменяйте книги или «Что искать» в настройках цикла." });
     return true;
   }
   const wish = post.content.wish?.trim();
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-  const res = await client.messages.create({
+  // Шаг 2, «Блокнот»: из набора ИИ берёт лучшее по наказу цикла, с запасом (больше, чем войдёт в пост).
+  const res = await ai(env).messages.create({
     model: env.CLAUDE_MODEL || "claude-opus-5-5",
     max_tokens: 8000,
     output_config: { effort: "medium" },
-    system: selectionSystem(s, cycle.name) + (wish ? `\nFor this video the owner also asks (in Russian): ${wish.slice(0, 600)}` : ""),
-    messages: [{ role: "user", content: selectionUser(ayahs.map((a) => ({ n: Number(a.key.split(":")[1]), ar: a.ar, tr: a.tr ?? "" })), post.surah, cands) }],
+    system: selectionSystem(s, cycle.name, notebookChars(s.maxChars)) + (wish ? `\nFor this video the owner also asks (in Russian): ${wish.slice(0, 600)}` : ""),
+    messages: [{ role: "user", content: selectionUser(ayahs.map((a) => ({ n: a.n, ar: a.ar, tr: a.tr })), post.surah, cands) }],
   });
   if (res.stop_reason === "refusal") throw new Error("ИИ отказался отвечать");
-  const parts = cleanSelection(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), cands, s.maxChars);
+  const parts = cleanSelection(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), cands, notebookChars(s.maxChars));
   if (!parts.length) {
     await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: "ИИ не нашёл в книгах подходящих мест под наказ цикла. Нажмите «Собрать заново» или поправьте наказ." });
     return true;
   }
-  await keepInNotebook(env, post, parts).catch((e) => console.error("factory notebook", e));
-  await updatePost(env, post.id, { state: "review", content: { ...post.content, text: composeParts(parts), parts, poster }, error: null, edited: false });
+  // Шаг 3, «Пост»: ИИ пишет 2–3 мысли только из блокнота.
+  const text = await writePost(env, cycle, post, parts, ayahs, wish);
+  await keepInNotebook(env, post.id, post.userId, parts).catch((e) => console.error("factory notebook", e));
+  await updatePost(env, post.id, { state: "review", content: { ...post.content, text, parts, poster, pool: true, stale: false }, error: null, edited: false });
   return true;
+}
+
+const ai = (env: Env) => new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+/** The ayahs of the post: number, Arabic text and the translation of Kuliev. */
+export async function postAyahs(env: Env, post: Pick<Post, "surah" | "from" | "to">): Promise<{ n: number; ar: string; tr: string }[]> {
+  const list = await fetchAyahs([{ surah: post.surah, from: post.from, to: post.to }], "ru.kuliev", false, fetch, env.BUCKET);
+  return list.map((a) => ({ n: Number(a.key.split(":")[1]), ar: a.ar, tr: a.tr ?? "" }));
+}
+/** «Создать текст»: the post from the notebook (the AI writes, only from these pieces). */
+export async function writePost(env: Env, cycle: Cycle, post: Pick<Post, "surah" | "from" | "to">, parts: readonly FactoryPart[], ayahs?: { n: number; ar: string; tr: string }[], wish?: string): Promise<string> {
+  if (!env.ANTHROPIC_API_KEY) throw new QuranError("no_ai", 409);
+  const s = cycle.settings;
+  const res = await ai(env).messages.create({
+    model: env.CLAUDE_MODEL || "claude-opus-5-5",
+    max_tokens: 6000,
+    output_config: { effort: "medium" },
+    system: writeSystem(s, cycle.name) + (wish ? `\nFor this video the owner also asks (in Russian): ${wish.slice(0, 600)}` : ""),
+    messages: [{ role: "user", content: writeUser(ayahs ?? await postAyahs(env, post), post.surah, parts) }],
+  });
+  if (res.stop_reason === "refusal") throw new QuranError("refused", 400);
+  const text = fitPost(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), s.maxChars);
+  if (!text) throw new Error("ИИ вернул пустой текст");
+  return text;
 }
 
 /**
  * The pieces of the post go into the owner's notebook of «Цитаты из тафсиров»: the page of sources («Паспорт ролика»)
  * is made from the notebook entries found in the reel's text, and the owner sees them by their ayahs.
  */
-async function keepInNotebook(env: Env, post: Post, parts: FactoryPart[]): Promise<void> {
-  const key = notebookKey(post.userId);
+export async function keepInNotebook(env: Env, postId: string, userId: number, parts: readonly FactoryPart[]): Promise<void> {
+  const key = notebookKey(userId);
   const raw = await env.BUCKET.get(key).then((o) => o?.json()).catch(() => null);
   const nb = NotebookSchema.safeParse(raw ?? { items: [] });
-  const old = (nb.success ? nb.data.items : []).filter((x) => !x.id.startsWith(`fz-${post.id}-`));
+  const old = (nb.success ? nb.data.items : []).filter((x) => !x.id.startsWith(`fz-${postId}-`));
   const now = Date.now();
   const add: NotebookItem[] = parts.map((p, i) => ({
-    id: `fz-${post.id}-${i + 1}`, k: p.k, kind: "quote", text: p.text, book: p.book, ...(p.tag ? { tag: p.tag } : {}),
+    id: `fz-${postId}-${i + 1}`, k: p.k, kind: p.note ? "note" as const : "quote" as const, text: p.text, ...(p.book ? { book: p.book } : {}), ...(p.tag ? { tag: p.tag } : {}),
     ...(p.translated ? { translated: true } : {}), ...(p.ar ? { ar: p.ar.slice(0, 8000) } : {}), at: now + i,
   }));
   if (old.length + add.length > NOTEBOOK_MAX_ITEMS) return;

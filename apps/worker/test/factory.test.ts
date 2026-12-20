@@ -47,7 +47,7 @@ function setup(extra: Record<string, unknown> = {}) {
 }
 
 const BOOK = "Слово «хвала» означает восхваление Аллаха за Его совершенные качества и за Его милости к рабам. Господь миров — это Тот, кто сотворил все миры и заботится о каждом из Своих творений. Третье предложение уже о другом.";
-function withFetch(asked: { quotes: number; pick: number; system: string[] }) {
+function withFetch(asked: { quotes: number; pick: number; write?: number; system: string[]; user?: string[] }) {
   const real = globalThis.fetch;
   globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
     const s = String(u);
@@ -57,8 +57,9 @@ function withFetch(asked: { quotes: number; pick: number; system: string[] }) {
     }
     if (s.includes("tafsir_api")) return Response.json({ text: BOOK });
     if (s.includes("api.anthropic.com")) {
-      const body = JSON.parse(String(init?.body)) as { system: string };
+      const body = JSON.parse(String(init?.body)) as { system: string; messages: { content: string }[] };
       asked.system.push(body.system);
+      if (body.system.startsWith("You write the commentary")) { asked.write = (asked.write ?? 0) + 1; (asked.user ??= []).push(body.messages[0]!.content); return Response.json({ content: [{ type: "text", text: "## Суть\n\nАс-Саади объясняет, что **хвала** — это восхваление Аллаха.\n\n\n- Второй абзац." }], stop_reason: "end_turn" }); }
       if (body.system.startsWith("You are the editor")) { asked.pick++; return Response.json({ content: [{ type: "text", text: '[{"q":1,"s":1,"e":1,"word":"ٱلْحَمْدُ"},{"q":1,"s":7,"e":9}]' }], stop_reason: "end_turn" }); }
       asked.quotes++;
       return Response.json({ content: [{ type: "text", text: '[{"s":1,"e":2,"tag":"lang","ayah":1}]' }], stop_reason: "end_turn" });
@@ -114,11 +115,11 @@ test("цикл: создать, одобрить вид, задать настр
   assert.equal((await call(`/factory/cycles/${c.id}`, OWNER, undefined, "DELETE")).status, 404);
 });
 
-test("подготовка поста: цитаты из общей базы, ИИ называет предложения, текст слово в слово, запись в блокнот", async () => {
-  const asked = { quotes: 0, pick: 0, system: [] as string[] };
+test("подготовка поста в три шага: набор из книг → блокнот (ИИ называет предложения) → пост, который ИИ пишет из блокнота", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[], user: [] as string[] };
   const restore = withFetch(asked);
   try {
-    const { json, sent, env } = setup();
+    const { json, call, sent, env } = setup();
     const c = await json("/factory/cycles", { name: "Слова Фатихи" });
     await json(`/factory/cycles/${c.id}/template`, { prefs: { pin: "gold" } }, "PUT");
     await json(`/factory/cycles/${c.id}`, { settings: { mode: "key", step: "ayahs", stepN: 1, books: ["tafsir-as-saadi-russian"], start: { surah: 1, ayah: 1 }, prompt: "Только слова.", level: "beginner", ahead: 1 } }, "PUT");
@@ -127,29 +128,61 @@ test("подготовка поста: цитаты из общей базы, И
     let feed = await json(`/factory/cycles/${c.id}/feed`);
     const p = feed.posts[0];
     assert.equal(p.state, "review", p.error);
-    assert.equal(p.text, "«ٱلْحَمْدُ». ас-Саади: Слово «хвала» означает восхваление Аллаха за Его совершенные качества и за Его милости к рабам.");
-    assert.deepEqual(p.parts.map((x: any) => [x.k, x.book, x.word]), [["1:1", "ас-Саади", "ٱلْحَمْدُ"]]);
+    // Шаг 3: текст пишет ИИ, разметку программа убирает.
+    assert.equal(p.text, "Суть\n\nАс-Саади объясняет, что хвала — это восхваление Аллаха.\n\nВторой абзац.");
+    assert.equal(p.pool, true); assert.equal(p.stale, false);
+    // Шаг 2: блокнот — кусочки слово в слово, с номером места в наборе.
+    assert.deepEqual(p.parts.map((x: any) => [x.k, x.book, x.word, x.text]), [["1:1", "ас-Саади", "ٱلْحَمْدُ", "Слово «хвала» означает восхваление Аллаха за Его совершенные качества и за Его милости к рабам."]]);
+    assert.ok(p.parts[0].pid);
     assert.deepEqual(p.poster, { ar: "آية 1", tr: "Аят 1" });
-    assert.equal(asked.quotes, 1); assert.equal(asked.pick, 1);
+    assert.equal(asked.quotes, 1); assert.equal(asked.pick, 1); assert.equal(asked.write, 1);
     const sys = asked.system.find((s) => s.startsWith("You are the editor"))!;
-    assert.ok(sys.includes("Слова Фатихи") && sys.includes("Только слова.") && sys.includes("does not know Arabic"));
-    const nb = JSON.parse(env.BUCKET.stored.get(`users/${OWNER}/quran/notebook.json`));
-    assert.equal(nb.items.length, 1); assert.equal(nb.items[0].k, "1:1"); assert.equal(nb.items[0].book, "tafsir-as-saadi-russian"); assert.ok(p.text.includes(nb.items[0].text));
+    assert.ok(sys.includes("Слова Фатихи") && sys.includes("Только слова.") && sys.includes("does not know Arabic") && sys.includes("notebook"));
+    const wsys = asked.system.find((s) => s.startsWith("You write the commentary"))!;
+    assert.ok(wsys.includes("ONLY from this notebook") && wsys.includes("Только слова.") && wsys.includes("1500 characters"));
+    assert.ok(asked.user[0]!.includes("1. ас-Саади · к аяту 1 · слово ٱلْحَمْدُ") && asked.user[0]!.includes("1: آية 1 — Аят 1"));
+    // Шаг 1: набор целиком, с номерами мест.
+    const pool = await json(`/factory/posts/${p.id}/pool`);
+    assert.equal(pool.kept, true); assert.equal(pool.items.length, 1);
+    assert.equal(pool.items[0].id, p.parts[0].pid); assert.equal(pool.items[0].book, "ас-Саади"); assert.ok(pool.items[0].text.includes("Господь миров"));
+    const nb0 = JSON.parse(env.BUCKET.stored.get(`users/${OWNER}/quran/notebook.json`));
+    assert.equal(nb0.items.length, 1); assert.equal(nb0.items[0].book, "tafsir-as-saadi-russian");
+    // Владелец правит блокнот: переписал кусочек, добавил место из набора и свою мысль; чужое место не проходит.
+    const nb = await json(`/factory/posts/${p.id}/notebook`, { parts: [
+      { pid: p.parts[0].pid, text: "  Хвала — восхваление Аллаха.  ", word: "ٱلْحَمْدُ" },
+      { note: true, k: "1:9", text: "Подчеркнуть милость." },
+      { pid: "чужое", text: "Выдумка." },
+      { pid: pool.items[0].id, text: pool.items[0].text, word: "latin" },
+      { note: true, text: "   " },
+    ] }, "PUT");
+    assert.deepEqual(nb.parts.map((x: any) => [x.k, x.book, x.note === true, x.word]), [["1:1", "ас-Саади", false, "ٱلْحَمْدُ"], ["1:1", "", true, ""], ["1:1", "ас-Саади", false, ""]]);
+    assert.equal(nb.parts[0].text, "Хвала — восхваление Аллаха.");
+    assert.equal(nb.stale, true, "блокнот поменялся — текст надо создать заново"); assert.equal(nb.text, p.text, "текст поста сам не меняется");
+    assert.equal((await call(`/factory/posts/${p.id}/notebook`, OWNER, { parts: "x" }, "PUT")).status, 400);
+    // Источники для QR — только книги из блокнота, с арабским, если есть; своя мысль не источник.
+    const src = await json(`/factory/posts/${p.id}/sources`);
+    assert.deepEqual(src.sources.map((x: any) => [x.book, x.text.slice(0, 6)]), [["tafsir-as-saadi-russian", "Хвала "], ["tafsir-as-saadi-russian", "Слово "]]);
+    // «Создать текст»: ИИ пишет из нового блокнота; озвученный пост снова ждёт озвучки.
+    await json(`/factory/posts/${p.id}`, { state: "voiced" }, "PUT");
+    const w = await json(`/factory/posts/${p.id}/write`, { wish: "теплее" });
+    assert.equal(w.state, "review"); assert.equal(w.stale, false); assert.equal(asked.write, 2);
+    assert.ok(asked.user.at(-1)!.includes("2. Заметка владельца · к аяту 1\nПодчеркнуть милость.") && asked.system.at(-1)!.includes("теплее"));
     // Правка текста владельцем; озвучен → после правки снова на проверку.
     await json(`/factory/posts/${p.id}`, { state: "voiced" }, "PUT");
     const ed = await json(`/factory/posts/${p.id}`, { text: "Мой текст." }, "PUT");
     assert.equal(ed.text, "Мой текст."); assert.equal(ed.edited, true); assert.equal(ed.state, "review");
-    // «Собрать заново» с пожеланием: цитаты книги уже в общей базе, ИИ только выбирает заново.
+    // «Собрать заново» с пожеланием: цитаты книги уже в общей базе, ИИ заново выбирает и пишет.
     await json(`/factory/posts/${p.id}/redo`, { wish: "короче" });
     assert.equal(sent.length, 2);
     await runFactoryMessage(env, p.id);
     feed = await json(`/factory/cycles/${c.id}/feed`);
-    assert.equal(feed.posts[0].state, "review"); assert.equal(feed.posts[0].edited, false); assert.ok(feed.posts[0].text.startsWith("«ٱلْحَمْدُ»"));
-    assert.equal(asked.quotes, 1, "книга второй раз не разбирается"); assert.equal(asked.pick, 2);
+    assert.equal(feed.posts[0].state, "review"); assert.equal(feed.posts[0].edited, false); assert.equal(feed.posts[0].parts.length, 1);
+    assert.equal(asked.quotes, 1, "книга второй раз не разбирается"); assert.equal(asked.pick, 2); assert.equal(asked.write, 3);
     assert.ok(asked.system.at(-1)!.includes("короче"));
     assert.equal(JSON.parse(env.BUCKET.stored.get(`users/${OWNER}/quran/notebook.json`)).items.length, 1, "в блокноте без повторов");
     // Пропустить и вернуть.
     assert.equal((await json(`/factory/posts/${p.id}`, { state: "skipped" }, "PUT")).state, "skipped");
+    assert.equal((await call(`/factory/posts/${p.id}/write`, OWNER, {})).status, 409, "пропущенный пост не пишется");
     assert.equal((await json(`/factory/cycles/${c.id}/feed`)).posts.length, 0);
   } finally { restore(); }
 });

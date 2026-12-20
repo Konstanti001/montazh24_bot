@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MAX_QURAN_AYAHS, SURAH_AYAHS } from "./quran.ts";
 import { rukuOf, rukuRange } from "./quran-themes.ts";
-import { isQuoteBook, isQuoteMode, QUOTE_BOOKS, QUOTE_MODES, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
+import { isQuoteBook, isQuoteMode, isQuoteTag, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
 
 /**
  * «Контент-завод» (Mi 2026-12-19): a cycle is a series of Quran reels that goes through the ayahs in order. Each post
@@ -30,6 +30,11 @@ const place = z.object({ surah: z.number().int().min(1).max(114), ayah: z.number
 export const CycleSettingsSchema = z.object({
   /** What the AI looks for in the books: a mode of «Цитаты из тафсиров» (its passages are kept in the shared base). */
   mode: z.string().refine(isQuoteMode).default("sense"),
+  /**
+   * The themes of the passages the cycle takes («Смысл», «Язык», «Причина ниспослания»…; empty: all themes of the mode).
+   * Mi 2026-12-20: one ayah can make reels on different themes — a cycle for each direction, each with its instruction.
+   */
+  tags: z.array(z.string().refine(isQuoteTag)).max(20).default([]),
   /** The cycle's own instruction for choosing among the found passages (Claude drafts it, Mi edits it). */
   prompt: z.string().max(FACTORY_PROMPT_MAX).default(""),
   level: z.enum(["beginner", "mid", "midplus", "advanced"]).default("mid"),
@@ -107,18 +112,22 @@ export function quoteSentences(text: string): string[] {
 }
 
 export interface FactoryCandidate { quote: TafsirQuote; sentences: string[] }
+/** The passages the cycle's themes let through (all, when the cycle has no themes). */
+export const byCycleTags = <T extends { tag?: string }>(list: readonly T[], tags: readonly string[]): T[] => (tags.length ? list.filter((q) => !!q.tag && tags.includes(q.tag)) : [...list]);
 export const factoryCandidates = (quotes: readonly TafsirQuote[]): FactoryCandidate[] =>
   quotes.filter((q) => q.ru.trim()).map((quote) => ({ quote, sentences: quoteSentences(quote.ru) })).filter((c) => c.sentences.length);
 
 /** The instruction for the AI that composes a post from the found passages. It never writes: it names sentences. */
-export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "words" | "maxChars"> & { mode?: string }, name: string): string {
+export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "words" | "maxChars"> & { mode?: string; tags?: readonly string[] }, name: string, notebook?: number): string {
   // «Суть и доводы» (Mi 2026-12-20): the mode itself says how the post is built; other modes follow the ayahs.
   const compose = isQuoteMode(s.mode) ? (QUOTE_MODES[s.mode] as QuoteMode).compose : undefined;
   return [
     `You are the editor of «${name}», a series of short Islamic videos in Russian: the reciter reads the ayahs, then a narrator reads a short commentary made of passages from the books of tafsir.`,
     "You get the ayahs of one video and the passages found in the books. Each passage has a number and is cut into numbered sentences, like [3.1] [3.2].",
     "You never write or change the text. You choose which consecutive sentences of which passages go into the commentary, and in what order; the program cuts the exact words.",
-    `The whole commentary must be at most ${s.maxChars} characters (the name of the author is added before each piece). Prefer short, complete thoughts; one or two sentences of a passage are usually enough.`,
+    notebook
+      ? `Your choice goes into a notebook: then a writer makes from it a commentary of at most ${s.maxChars} characters (2–3 thoughts). Give the writer more than he needs, so he can choose the deepest, but only what is worth reading: at most ${notebook} characters together (the name of the author is added before each piece). Prefer complete thoughts; one to three sentences of a passage are usually enough.`
+      : `The whole commentary must be at most ${s.maxChars} characters (the name of the author is added before each piece). Prefer short, complete thoughts; one or two sentences of a passage are usually enough.`,
     FACTORY_LEVELS[s.level].ai,
     ...(compose ? [compose] : []),
     s.words > 0
@@ -127,6 +136,7 @@ export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "wor
         : `Explain the hardest words or expressions of the ayahs: about ${s.words} for each ayah (fewer when the ayahs are many and the room is short, and only where the books really explain the word). For a piece that explains a word, give that word in "word" exactly as it stands in the ayah, with its vowel marks.`
       : 'Where a piece explains one word or expression of the ayah, give it in "word" exactly as it stands in the ayah.',
     `${compose ? "" : "Go in the order of the ayahs. "}Do not repeat the same thought from two books. Each piece must read complete on its own. Never take a sentence that only refers to something left out.`,
+    ...(s.tags?.length ? [`This series is about these themes only (in Russian): ${s.tags.filter(isQuoteTag).map((t) => QUOTE_TAGS[t]).join(", ")}. Every passage you get is marked with one of them; choose with this direction in mind.`] : []),
     ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian). Follow it in what to choose:", s.prompt.trim()] : []),
     compose
       ? 'Return ONLY a JSON array like [{"q":5,"s":2,"e":3,"g":1,"point":true},{"q":3,"s":1,"e":2,"g":1,"word":"قَوْلًا ثَقِيلًا"},{"q":7,"s":2,"e":2,"g":1}] (q: the passage, s and e: its first and last sentence; g: the block; "point" only on the pieces that state the point of a block; "word" only where the piece explains a word). Return [] if nothing fits.'
@@ -145,7 +155,12 @@ export function selectionUser(ayahs: readonly { n: number; ar: string; tr: strin
 }
 
 export interface FactoryPart {
-  book: QuoteBookId;
+  /** The book of the piece; none for the owner's own note. */
+  book?: QuoteBookId;
+  /** The passage of the post's set («Набор») the piece was cut from. */
+  pid?: string;
+  /** The owner's own thought in the notebook (not a source: it never goes to the page of sources). */
+  note?: boolean;
   /** The ayah the piece belongs to, «73:5». */
   k: string;
   /** The piece as the narrator reads it (the book's words or their translation, cut by sentences). */
@@ -162,7 +177,7 @@ export interface FactoryPart {
   ar?: string;
 }
 const HAS_AR = /[\u0600-\u06FF]/;
-export const partPiece = (p: Pick<FactoryPart, "book" | "text" | "word">) => `${p.word ? `«${p.word}». ` : ""}${QUOTE_BOOKS[p.book].title}: ${p.text}`;
+export const partPiece = (p: Pick<FactoryPart, "book" | "text" | "word">) => `${p.word ? `«${p.word}». ` : ""}${p.book ? `${QUOTE_BOOKS[p.book].title}: ` : ""}${p.text}`;
 /** The text of the post: the pieces in order, each with its author, as «＋ В ролик» of the notebook writes them. */
 export const composeParts = (parts: readonly FactoryPart[]) => parts.map(partPiece).join("\n\n");
 
@@ -196,7 +211,7 @@ export function cleanSelection(reply: string, cands: readonly FactoryCandidate[]
     if (taken.some(([ts, te]) => s <= te && e >= ts)) continue;
     const word = typeof x.word === "string" && HAS_AR.test(x.word) && x.word.trim().length <= 60 ? x.word.trim().replace(/[«»"]/g, "") : undefined;
     const make = (end: number): FactoryPart => ({
-      book: c.quote.book, k: `${c.quote.surah}:${c.quote.ayah}`, text: c.sentences.slice(s - 1, end).join(" "),
+      book: c.quote.book, pid: c.quote.id, k: `${c.quote.surah}:${c.quote.ayah}`, text: c.sentences.slice(s - 1, end).join(" "),
       ...(word ? { word } : {}), ...(isPoint(x) ? { point: true } : {}), ...(blocks > 1 ? { g: block(x) } : {}), tag: c.quote.tag, ...(c.quote.translated ? { translated: true } : {}), ...(c.quote.ar ? { ar: c.quote.ar } : {}),
     });
     let part = make(e);
@@ -208,6 +223,97 @@ export function cleanSelection(reply: string, cands: readonly FactoryCandidate[]
     out.push(part);
   }
   return out;
+}
+
+// ---------- three steps: the set, the notebook, the post (Mi 2026-12-20) ----------
+//
+// Mi: «первая итерация, вторая итерация и третья — шлифовка». (1) «Набор»: everything the AI found in the books for
+// the ayahs by the cycle's mode, translated. (2) «Блокнот»: the best of it, chosen by the cycle's instruction; the
+// owner edits it (deletes, rewrites, adds from the set or his own thought). (3) «Пост»: the AI writes 2–3 thoughts
+// from the notebook only. The page of sources (QR code) is made from the notebook.
+
+/** A passage of the post's set, as it is kept (R2) and shown. */
+export interface FactoryPoolItem { id: string; book: QuoteBookId; k: string; ru: string; ar?: string; tag?: string; translated?: boolean }
+export const FACTORY_POOL_MAX = 400;
+export const poolOf = (quotes: readonly TafsirQuote[]): FactoryPoolItem[] => quotes.filter((q) => q.ru.trim()).slice(0, FACTORY_POOL_MAX).map((q) => ({
+  id: q.id, book: q.book, k: `${q.surah}:${q.ayah}`, ru: q.ru.trim(), ...(q.ar ? { ar: q.ar.slice(0, 8000) } : {}), ...(q.tag ? { tag: q.tag } : {}), ...(q.translated ? { translated: true } : {}),
+}));
+/** Posts made before the set was kept: their own pieces are the set. */
+export const poolFromParts = (parts: readonly FactoryPart[]): FactoryPoolItem[] => parts.flatMap((p, i) => (p.book && !p.note ? [{
+  id: p.pid ?? `p${i + 1}`, book: p.book, k: p.k, ru: p.text, ...(p.ar ? { ar: p.ar } : {}), ...(p.tag ? { tag: p.tag } : {}), ...(p.translated ? { translated: true } : {}),
+}] : []));
+/** How much the AI puts in the notebook: more than the post needs, so there is a choice (≈2.5 posts). */
+export const notebookChars = (maxChars: number) => Math.min(6000, Math.max(2500, Math.round(maxChars * 2.5)));
+export const NOTEBOOK_PARTS_MAX = 40;
+
+/** One entry of the notebook as the page sends it back after the owner's change. */
+export const NotebookPartInSchema = z.object({
+  pid: z.string().max(120).optional(),
+  note: z.boolean().optional(),
+  k: z.string().regex(/^\d{1,3}:\d{1,3}$/).optional(),
+  text: z.string().max(8000),
+  word: z.string().max(60).optional(),
+  point: z.boolean().optional(),
+  g: z.number().int().min(1).max(9).optional(),
+});
+export type NotebookPartIn = z.infer<typeof NotebookPartInSchema>;
+/**
+ * The owner's notebook → the pieces of the post. A passage keeps its book, ayah, theme and Arabic from the set (the
+ * page cannot change where a passage comes from), only its text is the owner's; a note belongs to one of the post's
+ * ayahs. Empty entries and passages not in the set are dropped.
+ */
+export function notebookFromInput(input: readonly NotebookPartIn[], pool: readonly FactoryPoolItem[], post: { surah: number; from: number; to: number }): FactoryPart[] {
+  const byId = new Map(pool.map((x) => [x.id, x]));
+  const out: FactoryPart[] = [];
+  for (const x of input.slice(0, NOTEBOOK_PARTS_MAX)) {
+    const text = x.text.replace(/\r/g, "").replace(/[ \t]+/g, " ").trim();
+    if (!text) continue;
+    const extra = { ...(x.word && HAS_AR.test(x.word) ? { word: x.word.trim().replace(/[«»"]/g, "") } : {}), ...(x.point ? { point: true } : {}), ...(x.g && x.g > 1 ? { g: x.g } : {}) };
+    if (x.note) {
+      const m = /^(\d+):(\d+)$/.exec(x.k ?? "");
+      const a = m && Number(m[1]) === post.surah ? Number(m[2]) : post.from;
+      out.push({ note: true, k: `${post.surah}:${Math.min(post.to, Math.max(post.from, a))}`, text, ...extra });
+      continue;
+    }
+    const src = x.pid ? byId.get(x.pid) : undefined;
+    if (!src) continue;
+    out.push({ book: src.book, pid: src.id, k: src.k, text, ...extra, ...(src.tag ? { tag: src.tag } : {}), ...(src.translated ? { translated: true } : {}), ...(src.ar ? { ar: src.ar } : {}) });
+  }
+  return out;
+}
+
+/** The instruction for the AI that writes the post from the notebook (step 3). */
+export function writeSystem(s: Pick<CycleSettings, "prompt" | "level" | "maxChars">, name: string): string {
+  const min = Math.round(s.maxChars / 14 / 60 * 10) / 10;
+  return [
+    `You write the commentary for one short Islamic video of the series «${name}», in Russian. The reciter reads the ayahs, then a narrator reads your text (at most ${s.maxChars} characters, about ${min} min of speech).`,
+    "The owner collected a notebook for these ayahs: passages from the books of tafsir (translated into Russian) and maybe his own notes. Write ONLY from this notebook.",
+    "Content: two or three thoughts, not more. Begin with the essence: what these ayahs are about and why Allah said it so — the wisdom of the wording, of the order of the ayahs and of how they are linked, as the scholars explain it. Then support each thought with proofs from the notebook: the meaning of a word as the Arabs understood it, the grammar of the construction, the explanation of the scholar. Choose the deepest thoughts and leave out the rest, however interesting.",
+    "Faithfulness comes first. Add nothing that is not in the notebook: no hadith, ruling, story, number, name or claim of your own. Keep the meaning of every scholar exactly. When a thought is a scholar's, name him naturally («Ибн Ашур объясняет, что…», «как пишет ар-Рази…»). Never put words in the mouth of Allah or the Prophet ﷺ beyond what the notebook quotes. The owner's notes show what he wants to stress: follow them, but do not attribute them to a scholar.",
+    "Arabic words of the ayah only where the notebook explains them, with their vowel marks, at most three in the whole text.",
+    "Style: clear, warm and serious Russian, written to be heard: short sentences, one thought leads to the next. No headings, lists, emojis, hashtags, greetings, questions to the viewer or calls to subscribe; do not say «в этом видео» and do not retell the translation of the ayahs (the viewer sees it).",
+    FACTORY_LEVELS[(s.level in FACTORY_LEVELS ? s.level : "mid") as FactoryLevel].ai,
+    ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian):", s.prompt.trim()] : []),
+    `Return ONLY the text for the narrator, at most ${s.maxChars} characters, paragraphs divided by an empty line.`,
+  ].join("\n");
+}
+/** What the writer reads: the ayahs and the notebook. */
+export function writeUser(ayahs: readonly { n: number; ar: string; tr: string }[], surah: number, parts: readonly FactoryPart[]): string {
+  return [
+    `Сура ${surah}. Аяты ролика (номер: арабский текст — перевод Кулиева):`,
+    ...ayahs.map((a) => `${a.n}: ${a.ar} — ${a.tr}`),
+    "",
+    "Блокнот:",
+    ...parts.map((p, i) => `${i + 1}. ${p.note ? "Заметка владельца" : QUOTE_BOOKS[p.book!]?.title ?? ""} · к аяту ${p.k.split(":")[1]}${p.word ? ` · слово ${p.word}` : ""}${p.point ? " · суть" : ""}\n${p.text}`),
+  ].join("\n");
+}
+/** The writer's answer as the narrator reads it: no markdown, within `max` (cut at the last whole sentence). */
+export function fitPost(text: string, max: number): string {
+  let t = text.replace(/\r/g, "").replace(/^#+[ \t]*/gm, "").replace(/\*\*?|__/g, "").replace(/^[ \t]*[-•][ \t]+/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  if (t.length <= max) return t;
+  t = t.slice(0, max);
+  const end = Math.max(t.lastIndexOf(". "), t.lastIndexOf("! "), t.lastIndexOf("? "), t.lastIndexOf(".\n"), t.lastIndexOf("…"), t.lastIndexOf("»."));
+  return (end > max * 0.5 ? t.slice(0, end + 1) : t).trim();
 }
 
 // ---------- the template and the post on the page ----------
