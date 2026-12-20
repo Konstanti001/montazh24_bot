@@ -196,3 +196,35 @@ export function cleanTranslation(reply: string, n: number): string[] | null {
     return null;
   }
 }
+
+/**
+ * The name of a Quran reciter in Russian, Arabic and Latin letters (Mi 2026-12-20: names in files are often in one
+ * language only, or not a name at all, like «Неизвестный исполнитель»). Returns what the model gave, checked for shape.
+ */
+export async function translateReciterName(env: Env, name: string): Promise<{ ru: string; ar: string; en: string }> {
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const res = await client.messages.create({
+    model: env.CLAUDE_MODEL || "claude-opus-5-5",
+    max_tokens: 400,
+    output_config: { effort: "low" },
+    system:
+      "You get the name of a Quran reciter, in any language or letters. Write it three ways: in Russian as Russian Muslim " +
+      "books spell it (e.g. «Мишари Рашид аль-Афаси», «Абдуль-Басит Абдус-Самад»), in Arabic script, and in English Latin " +
+      "letters as commonly spelled (e.g. «Mishary Rashid Alafasy»). If it is not a person's name but words (like «Unknown " +
+      "artist»), translate the words. Keep it short, no titles like Sheikh unless they are in the input. " +
+      'Return ONLY JSON: {"ru": "...", "ar": "...", "en": "..."}',
+    messages: [{ role: "user", content: name }],
+  });
+  const reply = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+  return cleanNameTranslation(reply);
+}
+
+/** The model's three names, each one line, at most 60 characters; anything else is an error. */
+export function cleanNameTranslation(reply: string): { ru: string; ar: string; en: string } {
+  const a = reply.indexOf("{"), b = reply.lastIndexOf("}");
+  const raw = a >= 0 && b > a ? (JSON.parse(reply.slice(a, b + 1)) as Record<string, unknown>) : {};
+  const one = (x: unknown) => String(typeof x === "string" ? x : "").replace(/[\u0000-\u001f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  const out = { ru: one(raw.ru), ar: one(raw.ar), en: one(raw.en) };
+  if (!out.ru && !out.ar && !out.en) throw new Error("name translation came back empty");
+  return out;
+}

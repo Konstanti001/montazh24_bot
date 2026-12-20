@@ -141,7 +141,8 @@ export function openReciters({ list, value, onPick, need = [], rows = [], onAddO
       const b = el("button", `rc-row${r.id === value ? " on" : ""}${miss ? " off" : ""}`);
       b.type = "button";
       // Своя запись — с обложкой из файла (или той, что поставил пользователь), без неё нота; время записи в углу.
-      if (r.rec) b.append(recThumb(r));
+      // Свой чтец со своей обложкой из админки (Mi 2026-12-20) — тоже квадратик слева.
+      if (r.rec || (r.own && r.cover)) b.append(recThumb(r));
       b.append(el("span", "rc-name", r.title));
       // Своего чтеца без нужной суры не выбрать: тусклая строка и короткая причина справа.
       // Своя запись выбирается и с другими аятами: «Готово» в её шторке ставит её аяты, здесь ставим их сами.

@@ -57,7 +57,7 @@ export class Telegram {
     return this.call("sendVideo", form);
   }
 
-  sendAudio(chatId: number, audio: Blob, caption: string, meta: { title?: string; performer?: string; duration?: number } = {}) {
+  sendAudio(chatId: number, audio: Blob, caption: string, meta: { title?: string; performer?: string; duration?: number; thumbnail?: Blob } = {}) {
     const form = new FormData();
     form.set("chat_id", String(chatId));
     form.set("audio", audio, `${(meta.title ?? "audio").replace(/[\\/:*?"<>|]/g, " ").slice(0, 60)}.mp3`);
@@ -66,6 +66,8 @@ export class Telegram {
     if (meta.title) form.set("title", meta.title.slice(0, 64));
     if (meta.performer) form.set("performer", meta.performer.slice(0, 64));
     if (meta.duration && meta.duration > 0) form.set("duration", String(Math.round(meta.duration)));
+    // A small JPEG (≤320 px, <200 KB) Telegram shows as the cover in the player.
+    if (meta.thumbnail) form.set("thumbnail", meta.thumbnail, "cover.jpg");
     return this.call("sendAudio", form);
   }
 

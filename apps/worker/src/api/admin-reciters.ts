@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   isJuzUnit, juzAyahs, juzFromFileName, juzSurahs, juzUnit, OWN_JUZ_BASE, OWN_MAX_FILE_BYTES, OWN_PART_BYTES, ownAudioExt, ownKeys, ownReciterSlug,
-  surahFromFileName, SURAH_AYAHS, SURAH_NAMES,
+  surahFromFileName, SURAH_AYAHS, SURAH_NAMES, isOwnCoverMode, isOwnMetaLang, isOwnTitleForm, OWN_ALBUM_DEFAULT, OWN_META_LANGS, surahCoverLabel, surahNameIn,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import type { UserRow } from "../lib/db.ts";
@@ -9,6 +9,10 @@ import {
   dropUpload, finishUpload, fromJuz, kickAlign, partCount, partLinks, startUpload, uploadedParts, type OwnReciterRow, type OwnSurahRow,
 } from "../lib/own-reciters.ts";
 import { presign } from "../lib/r2.ts";
+import { translateReciterName } from "../lib/llm.ts";
+import {
+  coverMode, fileTags, metaLang, readFileTags, reciterCoverLink, surahCaption, surahCoverKey, taggedLink, titleForm, type OwnMetaRow,
+} from "../lib/own-meta.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 
@@ -48,10 +52,10 @@ reciters.get("/", async (c) => {
      FROM own_reciters r LEFT JOIN own_reciter_surahs s ON s.reciter_id = r.id GROUP BY r.id ORDER BY r.created_at`,
   ).all<OwnReciterRow & { total: number | null; ready: number | null; queued: number | null; failed: number | null; bytes: number }>();
   return c.json({
-    reciters: (rows.results ?? []).map((r) => ({
-      id: r.id, name: r.name_ru, nameAr: r.name_ar, public: r.public === 1,
+    reciters: await Promise.all((rows.results ?? []).map(async (r) => ({
+      id: r.id, name: r.name_ru, nameAr: r.name_ar, public: r.public === 1, cover: await reciterCoverLink(c.env, r as unknown as OwnMetaRow),
       surahs: r.total ?? 0, ready: r.ready ?? 0, queued: r.queued ?? 0, failed: r.failed ?? 0, bytes: r.bytes,
-    })),
+    }))),
   });
 });
 
@@ -78,12 +82,20 @@ reciters.patch("/:id", async (c) => {
   const id = c.req.param("id");
   const r = await reciterOr404(c.env, id);
   if (!r) return c.json({ error: "not_found" }, 404);
-  const b = await c.req.json<{ name?: unknown; nameAr?: unknown; public?: unknown }>().catch(() => ({} as Record<string, unknown>));
+  const b = await c.req.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+  const m = r as OwnReciterRow & OwnMetaRow;
   const name = b.name !== undefined ? cleanName(b.name) : r.name_ru;
   const nameAr = b.nameAr !== undefined ? cleanName(b.nameAr) : r.name_ar;
   const pub = typeof b.public === "boolean" ? (b.public ? 1 : 0) : r.public;
+  // Данные записей (Mi 2026-12-20): имя латиницей, язык подписей, вид названия, альбом, обложка.
+  const nameEn = b.nameEn !== undefined ? cleanName(b.nameEn) : m.name_en;
+  const album = b.album !== undefined ? cleanName(b.album, 80) : m.album;
+  const lang = isOwnMetaLang(b.lang) ? b.lang : metaLang(m);
+  const form = isOwnTitleForm(b.titleForm) ? b.titleForm : titleForm(m);
+  const cover = isOwnCoverMode(b.coverMode) ? b.coverMode : coverMode(m);
   if (name.length < 2) return c.json({ error: "bad_name", message: "Напишите имя чтеца" }, 400);
-  await c.env.DB.prepare(`UPDATE own_reciters SET name_ru = ?, name_ar = ?, public = ? WHERE id = ?`).bind(name, nameAr, pub, id).run();
+  await c.env.DB.prepare(`UPDATE own_reciters SET name_ru = ?, name_ar = ?, public = ?, name_en = ?, album = ?, meta_lang = ?, title_form = ?, cover_mode = ? WHERE id = ?`)
+    .bind(name, nameAr, pub, nameEn, album, lang, form, cover, id).run();
   return c.json({ ok: true });
 });
 
@@ -93,15 +105,24 @@ reciters.get("/:id", async (c) => {
   const r = await reciterOr404(c.env, id);
   if (!r) return c.json({ error: "not_found" }, 404);
   c.executionCtx.waitUntil(kickAlign(c.env).catch((e) => console.error("kick", e)));
-  const rows = await c.env.DB.prepare(`SELECT * FROM own_reciter_surahs WHERE reciter_id = ? ORDER BY surah`).bind(id).all<OwnSurahRow>();
+  const meta = r as OwnReciterRow & OwnMetaRow;
+  const rows = await c.env.DB.prepare(`SELECT * FROM own_reciter_surahs WHERE reciter_id = ? ORDER BY surah`).bind(id).all<OwnSurahRow & { title: string; tags: string | null; cover_stamp: number }>();
   const timingOf = async (s: number) => {
     const o = await c.env.BUCKET.get(ownKeys.timing(id, s)).catch(() => null);
     const t = o ? ((await o.json().catch(() => null)) as { ayahs?: unknown[] } | null) : null;
     return new Set((t?.ayahs ?? []).flatMap((x, i) => (x ? [i + 1] : [])));
   };
   return c.json({
-    reciter: { id: r.id, name: r.name_ru, nameAr: r.name_ar, public: r.public === 1 },
+    reciter: {
+      id: r.id, name: r.name_ru, nameAr: r.name_ar, public: r.public === 1,
+      nameEn: meta.name_en, album: meta.album, lang: metaLang(meta), titleForm: titleForm(meta), coverMode: coverMode(meta),
+      coverStamp: meta.cover_stamp, cover: await reciterCoverLink(c.env, meta),
+    },
     names: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
+    // For the page to draw covers and show captions before they are saved: names and «Сура 2 · 286 аятов» per language.
+    lang: Object.fromEntries(OWN_META_LANGS.map((l) => [l, {
+      names: SURAH_NAMES.map((_, i) => surahNameIn(l, i + 1)), labels: SURAH_NAMES.map((_, i) => surahCoverLabel(l, i + 1)), album: OWN_ALBUM_DEFAULT[l],
+    }])),
     juz: Array.from({ length: 30 }, (_, i) => ({
       n: juzUnit(i + 1), name: juzTitle(juzUnit(i + 1)), ayahs: juzAyahs(i + 1),
       parts: juzSurahs(i + 1).map((p) => ({ ...p, all: SURAH_AYAHS[p.surah - 1] })),
@@ -116,6 +137,12 @@ reciters.get("/:id", async (c) => {
         file: s.file_name, bytes: s.bytes,
         status: s.status, progress: s.progress, duration: s.duration, error: s.error, attempts: s.attempts,
         lowConf: s.low_conf ? (JSON.parse(s.low_conf) as (number | string)[]) : [], updatedAt: s.updated_at,
+        // What the file carries now: our title (or the admin's own), what the file said, whether its cover is drawn.
+        ...(juz ? {} : {
+          title: s.title, caption: surahCaption(meta, s).title, fileTags: fileTags(s), mp3: s.src_key.endsWith(".mp3") && !fromJuz(s),
+          coverOk: coverMode(meta) !== "ours" || (meta.cover_stamp > 0 && s.cover_stamp === meta.cover_stamp),
+          hasCover: Boolean(surahCoverKey(meta, s)),
+        }),
       };
     })),
   });
@@ -194,5 +221,98 @@ reciters.get("/:id/surahs/:surah/file", async (c) => {
   const id = c.req.param("id"), surah = surahOf(c.req.param("surah"));
   const row = await c.env.DB.prepare(`SELECT src_key, status FROM own_reciter_surahs WHERE reciter_id = ? AND surah = ?`).bind(id, surah).first<{ src_key: string; status: string }>();
   if (!row || row.status === "uploading") return c.json({ error: "not_found" }, 404);
+  // «MP3 с данными» (Mi 2026-12-20): our title, reader and cover written in front of the same sound.
+  if (c.req.query("tagged") === "1") {
+    if (!row.src_key.endsWith(".mp3") || fromJuz(row)) return c.json({ error: "not_mp3", message: "Данные можно вписать только в MP3 самой суры" }, 400);
+    return c.json({ url: await taggedLink(c.env, id, surah) });
+  }
   return c.json({ url: await presign(c.env, row.src_key, "GET", 3600) });
 });
+
+// ---------- данные записей (Mi 2026-12-20) ----------
+
+/** The admin's own title for one surah ("" — back to the reciter's rule). */
+reciters.patch("/:id/surahs/:surah", async (c) => {
+  const id = c.req.param("id"), surah = surahOf(c.req.param("surah"));
+  const b = await c.req.json<{ title?: unknown }>().catch(() => ({} as { title?: unknown }));
+  if (!surah || surah > 114 || typeof b.title !== "string") return c.json({ error: "bad_request" }, 400);
+  const r = await c.env.DB.prepare(`UPDATE own_reciter_surahs SET title = ? WHERE reciter_id = ? AND surah = ?`).bind(cleanName(b.title, 120), id, surah).run();
+  if (!r.meta.changes) return c.json({ error: "not_found" }, 404);
+  return c.json({ ok: true });
+});
+
+/** Read what the files say (title, reader, album, cover), a few surahs a call; the page asks until nothing is left. */
+reciters.post("/:id/tags", async (c) => {
+  const id = c.req.param("id");
+  if (!(await reciterOr404(c.env, id))) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ again?: unknown }>().catch(() => ({} as { again?: unknown }));
+  if (b.again === true) await c.env.DB.prepare(`UPDATE own_reciter_surahs SET tags = NULL WHERE reciter_id = ?`).bind(id).run();
+  const todo = await c.env.DB.prepare(
+    `SELECT surah, src_key FROM own_reciter_surahs WHERE reciter_id = ? AND tags IS NULL AND status NOT IN ('uploading') AND surah <= 114 ORDER BY surah LIMIT 6`,
+  ).bind(id).all<{ surah: number; src_key: string }>();
+  for (const s of todo.results ?? []) {
+    const t = fromJuz(s) ? {} : await readFileTags(c.env, id, s.surah, s.src_key).catch((e) => { console.error("tags", e); return {}; });
+    await c.env.DB.prepare(`UPDATE own_reciter_surahs SET tags = ? WHERE reciter_id = ? AND surah = ?`).bind(JSON.stringify(t), id, s.surah).run();
+  }
+  const left = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM own_reciter_surahs WHERE reciter_id = ? AND tags IS NULL AND status NOT IN ('uploading') AND surah <= 114`)
+    .bind(id).first<{ n: number }>();
+  return c.json({ done: (todo.results ?? []).length, left: left?.n ?? 0 });
+});
+
+/** The reciter's name in Russian, Arabic and Latin letters, from the one the admin has (a suggestion; saved by the page). */
+reciters.post("/:id/translate", async (c) => {
+  const b = await c.req.json<{ name?: unknown }>().catch(() => ({} as { name?: unknown }));
+  const name = cleanName(b.name);
+  if (name.length < 2) return c.json({ error: "bad_name", message: "Напишите имя хотя бы на одном языке" }, 400);
+  if (!c.env.ANTHROPIC_API_KEY) return c.json({ error: "no_key", message: "Для перевода нужен ключ Anthropic в секретах" }, 400);
+  try { return c.json(await translateReciterName(c.env, name)); }
+  catch (e) { console.error("translate name", e); return c.json({ error: "failed", message: "Не получилось перевести, попробуйте ещё раз" }, 502); }
+});
+
+/**
+ * Covers, all at once: the page draws our cover («Дорожка») for each surah, or one picture for all, and sends them
+ * here by these links (a big one and a small one for Telegram each). 0 is the reciter's own picture.
+ */
+reciters.post("/:id/covers", async (c) => {
+  const id = c.req.param("id");
+  if (!(await reciterOr404(c.env, id))) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ surahs?: unknown }>().catch(() => ({} as { surahs?: unknown }));
+  const list = [0, ...new Set((Array.isArray(b.surahs) ? b.surahs : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 114))];
+  const stamp = Date.now();
+  const links: Record<number, { big: string; thumb: string }> = {};
+  for (const n of list) {
+    links[n] = { big: await presign(c.env, ownKeys.cover(id, stamp, n), "PUT", 3600), thumb: await presign(c.env, ownKeys.cover(id, stamp, n, true), "PUT", 3600) };
+  }
+  return c.json({ stamp, links });
+});
+
+/** The covers are sent: they become the ones every file carries; the old ones are removed. */
+reciters.post("/:id/covers/done", async (c) => {
+  const id = c.req.param("id");
+  const r = await reciterOr404(c.env, id) as (OwnReciterRow & OwnMetaRow) | null;
+  if (!r) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ stamp?: unknown; surahs?: unknown; mode?: unknown }>().catch(() => ({} as Record<string, unknown>));
+  const stamp = Number(b.stamp);
+  const mode = b.mode === "one" ? "one" : "ours";
+  if (!Number.isSafeInteger(stamp) || stamp < Date.now() - 6 * 3600_000 || stamp > Date.now() + 60_000) return c.json({ error: "bad_stamp" }, 400);
+  if (!(await c.env.BUCKET.head(ownKeys.cover(id, stamp, 0)))) return c.json({ error: "missing", message: "Обложка не дошла, попробуйте ещё раз" }, 409);
+  const surahs = (Array.isArray(b.surahs) ? b.surahs : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 114);
+  await c.env.DB.prepare(`UPDATE own_reciters SET cover_mode = ?, cover_stamp = ? WHERE id = ?`).bind(mode, stamp, id).run();
+  if (surahs.length) {
+    await c.env.DB.prepare(`UPDATE own_reciter_surahs SET cover_stamp = ? WHERE reciter_id = ? AND surah IN (${surahs.map(() => "?").join(",")})`).bind(stamp, id, ...surahs).run();
+  }
+  // Everything drawn before goes away (a phone that still has an old link shows it from its cache, that's fine).
+  c.executionCtx.waitUntil(dropOldCovers(c.env, id, stamp).catch((e) => console.error("old covers", e)));
+  return c.json({ ok: true });
+});
+
+async function dropOldCovers(env: Env, id: string, keep: number): Promise<void> {
+  const mine = `${ownKeys.coverDir(id)}${keep.toString(36)}/`;
+  let cursor: string | undefined;
+  do {
+    const page = await env.BUCKET.list({ prefix: ownKeys.coverDir(id), cursor });
+    const old = page.objects.map((o) => o.key).filter((k) => !k.startsWith(mine));
+    if (old.length) await env.BUCKET.delete(old);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+}

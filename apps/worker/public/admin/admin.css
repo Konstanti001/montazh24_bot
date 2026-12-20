@@ -144,3 +144,19 @@ input, select, textarea { font-size: 16px !important; }
 .pk select { flex: 1; min-width: 0; margin-top: 6px; }
 .list.plain > li.rs, .list.plain > li.pk { display: block; }
 .right { white-space: pre-line; }
+/* Данные записей своего чтеца (Mi 2026-12-20): обложка-образец, подписи, чипы выбора. */
+.meta .mrow { display: flex; gap: 14px; align-items: center; margin-top: 12px; }
+.cprev { flex: none; width: 96px; height: 96px; border-radius: 12px; overflow: hidden; background: #1f232a; }
+.cprev img, .cprev canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.meta .mtext { min-width: 0; }
+.meta .ptitle { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
+.meta .lbl { display: block; margin-top: 16px; font-size: 13px; color: var(--hint); }
+.meta .chips { margin: 8px 0 0; }
+.chips.wrap { flex-wrap: wrap; overflow: visible; }
+.meta .link { min-height: 40px; padding: 6px 0; font-size: 14px; }
+.meta .primary.wide { margin-top: 16px; }
+.rthumb { flex: none; width: 44px; height: 44px; border-radius: 8px; object-fit: cover; margin-right: 12px; }
+.rs .ttl { margin-top: 4px; font-size: 14px; overflow-wrap: anywhere; }
+.rs .ttl .was { color: var(--hint); font-size: 12px; display: block; }
+.rs .tedit { display: flex; gap: 8px; margin-top: 6px; }
+.rs .tedit .field { margin-top: 0; padding: 8px 10px; }

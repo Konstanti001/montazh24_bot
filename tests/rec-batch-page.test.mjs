@@ -48,7 +48,8 @@ test("время стоит на обложке в «На проверку», «
   const body = own.slice(own.indexOf("export function coverThumb"), own.indexOf("export function coverThumb") + 400);
   assert.match(body, /ICON_NOTE[\s\S]*or-dur/, "у ноты тоже");
   const rc = read("reciters.js");
-  assert.match(rc, /if \(r\.rec\) b\.append\(recThumb\(r\)\)/);
+  // Свой чтец с обложкой из админки (Mi 2026-12-20) тоже получает квадратик.
+  assert.match(rc, /if \(r\.rec \|\| \(r\.own && r\.cover\)\) b\.append\(recThumb\(r\)\)/);
   assert.match(rc, /fmtDur\(r\.duration\)/);
   assert.match(read("quran.js"), /duration: rec\.duration \?\? null/, "запись, только что разобранная, тоже со временем");
   assert.match(read("quran.css"), /\.or-dur \{[^}]*font: 600 11px\/14px[^}]*tabular-nums/);
