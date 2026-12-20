@@ -163,9 +163,10 @@ export function mountScreen(A, H) {
     setTxt(fr.querySelector(".txt"), A.textHTML(l, smp || A.sample()));
     fr.style.setProperty("--dy", `${(l.own ? 0 : p.dy * fr.offsetHeight).toFixed(1)}px`);
     // Цвет звучащего слова — как в ролике: второй цвет вида, а если он равен цвету аята, золото (`pv.ar.hl` с сервера).
-    fr.style.setProperty("--hl", (!l.own && l.pv.ar.hl) || "#F5C451");
+    fr.style.setProperty("--hl", (l.pv && l.pv.ar.hl) || "#F5C451");
     fr.querySelector(".pk-pdim").style.background = `rgba(0,0,0,${p.dim / 100})`;
-    fixHeads(fr);
+    // Свой стиль ролик собирает без раскладки подписей столбиком (её получают только карточки готовых видов).
+    if (!l.own) fixHeads(fr);
   }
   // В ленте цикла у каждой карточки свой пост: соседние показывают свой первый аят (`H.postSample`), выбранная — время полоски.
   function paintAllText() { const smp = A.sample(); pinsAll().forEach((pin) => paintText(pin, (H.postSample && H.postSample(pin.dataset.id)) || smp)); hlWord(); }
@@ -508,7 +509,7 @@ export function mountScreen(A, H) {
     const pw = forcePw > 0 ? forcePw : Math.max(110, Math.floor(Math.min(W * 0.64, ((sh - 9 - 12 - 8 - 19 - 2 * air) * 9) / 16)));
     pins.style.setProperty("--pw", `${pw}px`);
     geo = null; trackW = 0;
-    pinsAll().forEach((pin) => { const fr = pin.querySelector(".fr"); fr.style.setProperty("--dy", `${(P(pin.dataset.id).dy * fr.offsetHeight).toFixed(1)}px`); });
+    pinsAll().forEach((pin) => { const fr = pin.querySelector(".fr"); fr.style.setProperty("--dy", `${(A.lookOf(pin.dataset.id).own ? 0 : P(pin.dataset.id).dy * fr.offsetHeight).toFixed(1)}px`); });
     scrollToPin(curPin(), false); flowPins(); knob(); lift();
   }
   let sraf = 0;
@@ -525,7 +526,8 @@ export function mountScreen(A, H) {
     if (e.button) return;
     intent = true;
     // Замочек ленты цикла закрыт: текст и подписи не двигаются (Mi 2026-12-19: «случайно не передвинет текст при чтении»).
-    const pin = e.target.closest(".ph"), on = pin && pin.classList.contains("on") && S.format !== "mp3" && !(H.locked && H.locked());
+    // Свой стиль раскладывает редактор: на его карточке текст и подписи пальцем не двигаются.
+    const pin = e.target.closest(".ph"), on = pin && pin.classList.contains("on") && S.format !== "mp3" && !(H.locked && H.locked()) && !A.lookOf(pin.dataset.id).own;
     const lay = on ? e.target.closest(".txt [data-u]:not([data-fixed])") : null;
     g = { id: e.pointerId, x: e.clientX, y: e.clientY, left: pins.scrollLeft, mode: "", pin, mouse: e.pointerType === "mouse", lay,
       blk: on && !lay ? e.target.closest(".pk-pblock") : null };
@@ -557,7 +559,7 @@ export function mountScreen(A, H) {
     const pin = e.target.closest(".ph"); if (!pin) return;
     if (!pin.classList.contains("on")) { if (S.format !== "mp3") scrollToPin(pin); return; }
     if (e.target.closest("[data-own-go]")) { pause(); H.openEditor(); return; }
-    const free = S.format !== "mp3" && !(H.locked && H.locked());
+    const free = S.format !== "mp3" && !(H.locked && H.locked()) && !A.lookOf(pin.dataset.id).own;
     const u = free && e.target.closest(".txt [data-u]:not([data-fixed])");
     const k = free && (e.target.closest("[data-k]") || (u && mainOf(u)));
     if (k) callout(k); else togglePlay(true);
@@ -1276,7 +1278,7 @@ export function mountScreen(A, H) {
       ...(proj ? [{ cap: proj }] : []),
       { label: "Стандартный", sub: "вид бота по умолчанию", tick: S.look === "std", fn: () => goLook("std") },
       // «Последний вариант» и «Мои стили»: стили из редактора, как раньше в строке «Стиль текста».
-      ...mine.map((s) => ({ label: s.title, sub: s.sub, tick: S.look === "own" && s.on, fn: () => H.useStyle(s.id) })),
+      ...mine.map((s) => ({ label: s.title, sub: s.sub, tick: !!A.lookOf(S.look).own && s.on, fn: () => H.useStyle(s.id) })),
       "sep",
       { label: "Редактор стиля", sub: "шрифты, слои, анимации", fn: () => { pause(); H.openEditor(); } },
       { label: "Сбросить настройки", red: true, fn: () => ask("Сбросить настройки?", "Вид, текст и фон вернутся к стандартным. Аяты и чтец останутся.", [["Отмена"], ["Сбросить", () => { H.reset(); toast("Настройки сброшены"); }]]) },
@@ -1286,9 +1288,9 @@ export function mountScreen(A, H) {
 
   // ---------- запуск ----------
   let pinIds = "";
-  /** Карточки ленты: собрать заново, когда их состав поменялся (появился или пропал «Мой стиль»). */
+  /** Карточки ленты: собрать заново, когда их состав поменялся (свои стили: новый, удалённый, переименованный). */
   function freshPins() {
-    const ids = A.looks().map((l) => l.id).join("|");
+    const ids = A.looks().map((l) => `${l.id}=${l.title}`).join("|");
     if (ids === pinIds) return false;
     pinIds = ids; cr.remove(); buildPins(); geo = null;
     const g0 = A.geom(); pinsAll().forEach((pin) => applyGeom(pin, g0));
@@ -1301,7 +1303,7 @@ export function mountScreen(A, H) {
   function sync(id) {
     A.forget();
     freshPins();
-    const want = id || S.look;
+    const want = A.cardId(id || S.look);
     S.look = A.looks().some((l) => l.id === want) ? want : H.posts && H.posts() ? A.looks()[0].id : "std";
     committed = S.look;
     buildChips(); chipsPaint();

@@ -31,7 +31,7 @@ import {
 } from "../lib/recordings.ts";
 import { allSubtopics, ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
-import { STOCK_SOURCE_IDS, type StockSource } from "@montazher/shared";
+import { STOCK_SOURCE_IDS, type StockSource, TRANSLATION_PLACE_Y } from "@montazher/shared";
 import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, quranLookFonts, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -210,9 +210,27 @@ quran.put("/default-look", async (c) => {
   return c.json({ ok: true });
 });
 
+/**
+ * «Мои стили» карточками в ленте видов единого экрана (Mi 2026-12-20: «мои стили тоже должны находиться в списке и
+ * отображаться… здесь было бы удобно сравнить»): у каждого сохранённого стиля и у «Последнего варианта» (стиль, оставленный
+ * в редакторе) — то, что нужно странице, чтобы нарисовать текст карточки, как его соберёт ролик (`ownPreview`).
+ */
+async function ownLooksOut(env: Env, userId: number, looks?: Awaited<ReturnType<typeof listMyLooks>>) {
+  const [list, current] = await Promise.all([looks ? Promise.resolve(looks) : listMyLooks(env, userId), getTextStyle(env, userId)]);
+  const pv = (st: TextStyle) => { try { return ownPreview(st); } catch { return null; } };
+  return {
+    // Стиль, открытый в редакторе с ещё не сохранёнными правками, рисуется с правками: так его возьмёт ролик (lookFor).
+    looks: list.map((l) => ({ id: l.id, name: l.name, pv: pv(current?.styleId === `my:${l.id}` ? current : l.style) })),
+    lastPv: current ? pv(current) : null,
+  };
+}
+
+quran.get("/own-looks", async (c) => c.json(await ownLooksOut(c.env, c.get("user").id)));
+
 quran.get("/config", async (c) => {
   const user = c.get("user");
-  const [looks, project, mine] = await Promise.all([firstVisitLook(c.env, user.id), pageProject(c.env, user.id, c.req.query("project") || undefined), readPrefs(c.env, user.id)]);
+  const [looks0, project, mine] = await Promise.all([firstVisitLook(c.env, user.id), pageProject(c.env, user.id, c.req.query("project") || undefined), readPrefs(c.env, user.id)]);
+  const own = await ownLooksOut(c.env, user.id, looks0);
   const prefs = withUserPinFrames(parseQuranPrefs(project.state.prefs), mine);
   // «Аяты по темам»: a recording from the collection is in «Кто читает» only while it is the chosen reciter.
   const colRow = typeof prefs.reciter === "string" ? await colReciter(c.env, prefs.reciter, user.id) : null;
@@ -243,7 +261,7 @@ quran.get("/config", async (c) => {
     transitions: QURAN_TRANSITIONS.map((id) => ({ id, title: SHOT_TRANSITIONS[id] })),
     slowmos: Object.entries(SLOW_MOTIONS).map(([id, title]) => ({ id, title })),
     fits: Object.entries(SHOT_FITS).map(([id, title]) => ({ id, title })),
-    looks: looks.map((l) => ({ id: l.id, name: l.name })),
+    looks: own.looks, lastPv: own.lastPv,
     // The ready looks of the «Вид» feed (Mi 2026-12-13), with what the page needs to draw their small cards.
     pins: QURAN_PIN_LOOKS.map((l) => ({ id: l.id, title: l.title, note: l.note, fonts: l.fonts, page: l.page, bg: l.bg, pv: pinPreview(l.style), style: l.style })),
     // Единый экран (Mi 2026-12-18): карточка «Стандартный» в ленте видов и шрифты, которые можно поставить вместо
@@ -1580,6 +1598,28 @@ function pinPreview(st: TextStyle) {
       return { ...fam(t.font === "auto" ? st.font : t.font), color: t.color || st.color, upper: t.uppercase ?? st.uppercase, spacing: t.fx?.spacing ?? 0, glow: t.fx?.glow ? t.outlineColor || st.outlineColor : "", y: t.positionY, size: t.sizePx || Math.round(st.sizePx * 0.9) };
     })(),
     deco: st.deco,
+  };
+}
+
+/**
+ * Свой стиль на карточке ленты: тот же `pinPreview`, но от стиля, каким его соберёт ролик (`ayahFirstStyle`: аят главной
+ * строкой), с тем, чего у готовых видов нет: обводка аята и перевода, место перевода (над аятом или своё), размеры «как у
+ * основной строки» (0 в стиле) уже посчитаны. По центру блок стоит, только когда перевод под аятом (как `centered` в ass.ts).
+ */
+function ownPreview(style: TextStyle) {
+  const st = ayahFirstStyle(style), pv = pinPreview(st), t = st.translation;
+  const trSize = t.sizePx || Math.max(32, Math.round(st.sizePx * 0.7));
+  const trOl = t.outlinePx >= 0 ? t.outlinePx : Math.max(2, Math.round(st.outlinePx * 0.7));
+  const place = t.place === "below" || t.place === "above" ? t.place : "free";
+  const trY = t.place === "free" ? t.positionY : t.place === "below" || t.place === "above" ? 0 : TRANSLATION_PLACE_Y[t.place];
+  const labSize = st.label.sizePx || Math.max(20, Math.round((pv.title.size || st.sizePx) * 0.55));
+  return {
+    ...pv,
+    ar: { ...pv.ar, ol: st.outlinePx > 0 && !st.fx.box ? { px: st.outlinePx, color: st.outlineColor } : null },
+    tr: { ...pv.tr, size: trSize, place, y: trY, on: t.on, ol: trOl > 0 && !t.fx.box ? { px: trOl, color: t.outlineColor || st.outlineColor } : null },
+    label: { ...pv.label, size: labSize },
+    deco: { ...pv.deco, center: !!pv.deco.center && place === "below" },
+    mainOn: st.mainOn !== false,
   };
 }
 

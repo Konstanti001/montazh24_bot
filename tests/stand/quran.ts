@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { globalAyah, QURAN_PIN_LOOKS, QURAN_STD_CARD } from "@montazher/shared";
+import { FACTORY_QURAN_STYLE, globalAyah, QURAN_PIN_LOOKS, QURAN_STD_CARD } from "@montazher/shared";
 import { execFileSync } from "node:child_process";
 import { cutArgs, keptParts, wordSegments } from "../../media-engine/src/align.ts";
 import { recStyles } from "../../media-engine/src/recording.ts";
@@ -240,6 +240,19 @@ for (const [i, l] of CARDS.entries()) for (const f of ["v", "h"]) {
 for (let n = 1; n <= 7; n++) for (const r of ["ar.alafasy", "own.stand"]) stored.set(`quran-cache/audio/${r}/${n}.mp3`, fs.readFileSync(path.join(here, "page/ayah.mp3")));
 stored.set("quran-own/own.stand/timing/001.json", JSON.stringify({ ayahs: Array.from({ length: 7 }, (_, i) => ({ from: i * 5, to: i * 5 + 5, start: i * 5 + 0.2, end: i * 5 + 4.8, joined: i === 2 })) }));
 
+// «Мои стили» карточками в ленте (Mi 2026-12-20): с STAND_MY_STYLES=1 у человека два своих стиля — «Мой 22» (готовый вид
+// с другим цветом и обводкой), «Перевод сверху» (перевод над аятом, блок не по центру) и «Из стандартного» (стандартный стиль
+// Корана, как его сохраняет редактор: блок не по центру, перевод под аятом), как их сохраняет редактор.
+const MY_STYLES = process.env.STAND_MY_STYLES ? (() => {
+  const a = QURAN_PIN_LOOKS[1]!.style, b = QURAN_PIN_LOOKS[3]!.style;
+  return [
+    { id: "my22", name: "Мой 22", style: { ...a, color: "#FFE9A8", outlinePx: 3, outlineColor: "#1A1206" } },
+    { id: "mytop", name: "Перевод сверху", style: { ...b, positionY: 0.7, deco: { ...b.deco, center: false }, translation: { ...b.translation, place: "above", color: "#B8E1FF" } } },
+    { id: "mystd", name: "Из стандартного", style: FACTORY_QURAN_STYLE },
+  ];
+})() : [];
+if (MY_STYLES.length) db.prepare(`UPDATE users SET text_presets = ? WHERE id = ?`).run(JSON.stringify(MY_STYLES), USER);
+
 const api = new Hono<any>();
 api.use("*", async (c, next) => { c.set("user", { id: USER }); await next(); });
 // Длину ролика страница считает сама, когда сервер не ответил: файлы чтецов со стенда недоступны.
@@ -248,7 +261,7 @@ api.route("/quran", quran);
 api.route("/factory", factory);
 api.get("/fonts", (c) => c.json(JSON.parse(fs.readFileSync(path.join(here, "page/fonts.json"), "utf8"))));
 api.get("/text-style", (c) => c.json({ style: null }));
-api.get("/text-presets", (c) => c.json([]));
+api.get("/text-presets", (c) => c.json(MY_STYLES));
 api.get("/photos", (c) => c.json({ photos: [] }));
 api.get("/logo", (c) => c.json({ enabled: false, corner: "topRight", widthPx: 180, opacity: 0.85, has: false, url: null }));
 api.all("*", (c) => c.json({}));
