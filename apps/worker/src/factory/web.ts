@@ -41,8 +41,8 @@ export async function webOwner(env: Env, header: string): Promise<UserRow | null
 export const ZAVOD_WEB = "fz:web:1";
 export function zavodMessage(env: Env): { text: string; keyboard: { text: string; web_app?: { url: string }; callback_data?: string }[][] } {
   return {
-    text: "🏭 <b>Контент-завод</b>: циклы Коран-рилсов.\n\nОткройте кнопкой ниже, прямо в Telegram. Тот же раздел есть на главном экране приложения: плитка «Контент-завод».\n\nДля компьютера или ярлыка на рабочем столе нажмите «Ссылка для браузера».",
-    keyboard: [[{ text: "🏭 Открыть циклы", web_app: { url: `${env.PUBLIC_URL}/app/factory/` } }], [{ text: "💻 Ссылка для браузера", callback_data: ZAVOD_WEB }]],
+    text: "🏭 <b>Контент-завод</b>: треды Коран-рилсов.\n\nОткройте кнопкой ниже, прямо в Telegram. Тот же раздел есть на главном экране приложения: плитка «Контент-завод».\n\nДля компьютера или ярлыка на рабочем столе нажмите «Ссылка для браузера».",
+    keyboard: [[{ text: "🏭 Открыть треды", web_app: { url: `${env.PUBLIC_URL}/app/factory/` } }], [{ text: "💻 Ссылка для браузера", callback_data: ZAVOD_WEB }]],
   };
 }
 /** «Ссылка для браузера»: the ten-minute link in a message of its own; null for anyone but the owner. */
