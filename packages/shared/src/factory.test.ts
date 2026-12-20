@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cleanSelection, composeParts, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_BOOKS, QUOTE_MODES,
+  cleanSelection, composeParts, questionTheme, talkChars, ONCE_TALKS, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_BOOKS, QUOTE_MODES,
   quoteSentences, readCycleSettings, themeHints, reelChars, cleanThemes, reciteSec, themeChars, themeLines, themesSystem, themesUser, byCycleTags, fitPost, notebookChars, writeSystem, writeUser, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
 } from "./index.ts";
 
@@ -197,4 +197,23 @@ test("разбор руку смотрит наши разметки (Mi 2026-12
   const t = cleanThemes('[{"from":1,"to":16,"title":"«Великая весть»","focus":"…","change":"split"},{"from":17,"to":30,"title":"День решения","change":"что-то"}]', { from: 1, to: 30 }, () => 6);
   assert.deepEqual(t.map((x) => [x.title, x.change]), [["Великая весть", "split"], ["День решения", undefined]]);
   assert.equal(reelChars(1, 30), 350); assert.equal(reelChars(2, 30), 1190); assert.equal(reelChars(3, 200), 300);
+});
+
+test("разовый ролик: все аяты одним постом, вопрос — тема ролика, длина разъяснения в секундах", () => {
+  const s = parseCycleSettings({ start: { surah: 73, ayah: 1 }, end: { surah: 73, ayah: 5 }, step: "ayahs", once: { question: " что такое قَوْلًا ثَقِيلًا ", talk: 90 } });
+  assert.equal(s.once!.question, "что такое قَوْلًا ثَقِيلًا");
+  assert.deepEqual(nextUnit(s.start, s), { surah: 73, from: 1, to: 5, next: null });
+  // Не длиннее 30 аятов и конца суры.
+  assert.equal(nextUnit({ surah: 2, ayah: 1 }, { ...s, end: { surah: 2, ayah: 100 } })!.to, 30);
+  assert.equal(parseCycleSettings({}).once, null, "у цикла разового вопроса нет");
+  assert.throws(() => parseCycleSettings({ once: { question: "  ", talk: 90 } }));
+  assert.deepEqual([...ONCE_TALKS], [30, 60, 90, 120, 180]);
+  assert.equal(talkChars(90), 1260); assert.equal(talkChars(10), 300);
+  const t = questionTheme("что такое قَوْلًا ثَقِيلًا", 1, 5);
+  assert.equal(t.ask, true); assert.equal(t.wide, true);
+  const lines = themeLines(t).join("\n");
+  assert.ok(lines.includes("answers the owner's question") && lines.includes("«что такое قَوْلًا ثَقِيلًا»") && !lines.includes("theme of the ruku"));
+  const w = writeSystem({ prompt: "", level: "mid", maxChars: 1260 }, "Разовый", t);
+  assert.ok(w.includes("Begin with the answer in essence") && !w.includes("what these ayahs are about"));
+  assert.ok(writeSystem({ prompt: "", level: "mid", maxChars: 1260 }, "Цикл").includes("what these ayahs are about"));
 });

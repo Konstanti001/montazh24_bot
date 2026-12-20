@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
-  CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
-  SURAH_NAMES, templatePrefs, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, QUOTE_TAGS, type QuoteModeId,
+  CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
+  SURAH_NAMES, templatePrefs, ONCE_QUESTION_MAX, ONCE_TALKS, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, QUOTE_TAGS, type QuoteModeId,
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
@@ -29,7 +29,7 @@ factory.onError((e, c) => {
   return c.json({ error: "internal" }, 500);
 });
 
-const MAX_CYCLES = 30, TEMPLATE_BYTES = 120_000;
+const MAX_CYCLES = 30, MAX_ONCE = 200, TEMPLATE_BYTES = 120_000;
 const cleanName = (x: unknown) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, FACTORY_NAME_MAX);
 const title = (p: { surah: number; from: number; to: number }) => `${SURAH_NAMES[p.surah - 1] ?? ""} ${unitLabel(p).split(":")[1]}`;
 
@@ -50,7 +50,7 @@ const postView = (p: Post) => ({
     ...(x.note ? { note: true } : { pid: x.pid ?? `p${i + 1}` }), ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}), ...(x.ar ? { hasAr: true } : {}),
   })),
   poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "", pool: Boolean(p.content.pool), stale: Boolean(p.content.stale),
-  theme: p.content.theme ? { title: p.content.theme.title, focus: p.content.theme.focus, wide: p.content.theme.wide, change: p.content.theme.change ?? null, verdict: p.content.theme.verdict ?? null } : null, maxChars: p.content.maxChars ?? null, recite: p.content.recite ?? null,
+  theme: p.content.theme ? { title: p.content.theme.title, focus: p.content.theme.focus, wide: p.content.theme.wide, change: p.content.theme.change ?? null, verdict: p.content.theme.verdict ?? null, ask: Boolean(p.content.theme.ask) } : null, maxChars: p.content.maxChars ?? null, recite: p.content.recite ?? null,
 });
 
 /** What the pages need to draw the settings: the modes, the levels, the books, the surahs and the juz. */
@@ -73,9 +73,43 @@ factory.post("/cycles", async (c) => {
   const b = await c.req.json<{ name?: unknown }>().catch(() => ({} as never));
   const name = cleanName(b.name);
   if (!name) return c.json({ error: "bad_request" }, 400);
-  if ((await listCycles(c.env, user.id)).length >= MAX_CYCLES) return c.json({ error: "too_many" }, 409);
+  if ((await listCycles(c.env, user.id)).filter((x) => !x.settings.once).length >= MAX_CYCLES) return c.json({ error: "too_many" }, 409);
   return c.json(await cycleView(c.env, await createCycle(c.env, user.id, name)));
 });
+/**
+ * «Разовый ролик» (Mi 2026-12-20): «указываю суру, первые 5 аятов и разъяснить, что такое قَوْلًا ثَقِيلًا» — один
+ * пост на эти аяты, разъяснение отвечает на вопрос. Вид и книги берутся у выбранного цикла или ролика (`like`); без него
+ * страница сначала ведёт на выбор вида. Это цикл с `settings.once`: тот же движок, лента, озвучка и монтаж.
+ */
+const OnceSchema = z.object({
+  surah: z.number().int().min(1).max(114), from: z.number().int().min(1).max(286), to: z.number().int().min(1).max(286),
+  question: z.string().trim().min(1).max(ONCE_QUESTION_MAX), talk: z.number().int().refine((x) => (ONCE_TALKS as readonly number[]).includes(x)),
+  like: z.string().max(80).nullable().optional(),
+});
+factory.post("/once", async (c) => {
+  const user = c.get("user");
+  const r = OnceSchema.safeParse(await c.req.json().catch(() => null));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  const o = r.data, max = SURAH_AYAHS[o.surah - 1]!;
+  if (o.from > max || o.to > max || o.to < o.from) return c.json({ error: "bad_ayahs" }, 400);
+  if (o.to - o.from + 1 > MAX_QURAN_AYAHS) return c.json({ error: "too_many_ayahs" }, 400);
+  const all = await listCycles(c.env, user.id);
+  if (all.length >= MAX_CYCLES + MAX_ONCE) return c.json({ error: "too_many" }, 409);
+  const like = o.like ? all.find((x) => x.id === o.like) ?? null : null;
+  const settings = CycleSettingsSchema.parse({
+    ...(like ? { level: like.settings.level, books: like.settings.books, mode: like.settings.mode } : {}),
+    start: { surah: o.surah, ayah: o.from }, end: { surah: o.surah, ayah: o.to }, step: "ayahs", stepN: 1, ahead: 1,
+    once: { question: o.question, talk: o.talk },
+  });
+  const short = o.question.replace(/\s+/g, " ").trim();
+  const head = `${SURAH_NAMES[o.surah - 1]} ${o.from}${o.to > o.from ? `–${o.to}` : ""}`;
+  const name = cleanName(`${head} · ${short}`.length <= FACTORY_NAME_MAX ? `${head} · ${short}` : `${head} · ${short.slice(0, FACTORY_NAME_MAX - head.length - 4).trim()}…`);
+  const cy = await createCycle(c.env, user.id, name);
+  await updateCycle(c.env, cy.id, { settings, cursor: settings.start, ...(like?.template ? { template: like.template, status: "active" as const } : {}) });
+  await start(c.env, cy.id);
+  return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
+});
+
 factory.get("/cycles/:id", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
   return cy ? c.json(await cycleView(c.env, cy)) : c.json({ error: "not_found" }, 404);
@@ -265,11 +299,12 @@ factory.post("/posts/:id/length", async (c) => {
   const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
   if (!p) return c.json({ error: "not_found" }, 404);
   if (!EDITABLE.includes(p.state) || !(p.content.parts ?? []).length) return c.json({ error: "bad_state" }, 409);
-  const b = await c.req.json<{ min?: unknown }>().catch(() => ({} as never));
-  const min = Number(b.min);
-  if (![1, 2, 3].includes(min)) return c.json({ error: "bad_request" }, 400);
+  const b = await c.req.json<{ min?: unknown; talk?: unknown }>().catch(() => ({} as never));
+  const min = Number(b.min), talk = Number(b.talk);
+  // «Разовый ролик»: длина разъяснения в секундах (30 с … 3 мин); цикл: длина ролика 1, 2 или 3 минуты.
+  if (b.talk !== undefined ? !(ONCE_TALKS as readonly number[]).includes(talk) : ![1, 2, 3].includes(min)) return c.json({ error: "bad_request" }, 400);
   const cy = (await getCycle(c.env, p.cycleId, null))!;
-  const r = await resizePost(c.env, cy, p, min);
+  const r = await resizePost(c.env, cy, p, b.talk !== undefined ? { talk } : { min });
   await updatePost(c.env, p.id, { state: "review", error: null, edited: false, content: { ...p.content, parts: r.parts, text: r.text, maxChars: r.maxChars, recite: r.recite, stale: false } });
   await keepInNotebook(c.env, p.id, p.userId, r.parts).catch((e) => console.error("factory notebook", e));
   return c.json(postView((await getPost(c.env, p.id, null))!));

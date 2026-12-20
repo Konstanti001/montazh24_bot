@@ -55,13 +55,15 @@ export async function openFactory({ id, tpl, page, prefs }) {
   if (!tpl && !data.template) { page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}&tpl=1`); await new Promise(() => {}); }
 
   const cycle = data.cycle;
+  // «Разовый ролик» (Mi 2026-12-20): один пост на аяты, разъяснение отвечает на вопрос владельца.
+  const once = cycle.settings?.once || null;
   let posts = data.posts, cur = null, locked = true, shots = [], autoPicked = "", savedTpl = "", pollT = 0;
   const cardOf = (p) => `${CARD}${p.id}`;
   const postOf = (card) => posts.find((p) => cardOf(p) === card) || null;
   const rowsOf = (p) => [{ surah: p.surah, from: p.from, to: p.to }];
   const stateWord = (p) => ({ preparing: "готовится", failed: "не получилось", voiced: "озвучен" })[p.state] || "";
   // Подпись под телефоном короткая (сура и аяты уже стоят в строке наверху): на экране 320 px соседние подписи не сходятся.
-  const titleOf = (p) => `Пост ${p.n}${stateWord(p) ? ` · ${stateWord(p)}` : ""}`;
+  const titleOf = (p) => `${once ? "Ролик" : `Пост ${p.n}`}${stateWord(p) ? ` · ${stateWord(p)}` : ""}`;
   const pickedOf = (p) => (p.picked && p.picked.length ? p.picked : postShots(shots, p.n, p.to - p.from + 1));
 
   // ---------- шаблон: вид для всех постов ----------
@@ -81,7 +83,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     stopVoice();
     const picked = pickedOf(p);
     autoPicked = p.picked && p.picked.length ? "" : JSON.stringify(picked);
-    page.setPost({ rows: rowsOf(p), text: p.text, picked, name: `${cycle.name} №${p.n}` });
+    page.setPost({ rows: rowsOf(p), text: p.text, picked, name: once ? cycle.name : `${cycle.name} №${p.n}` });
   }
   function paintDock() {
     if (!dock) return;
@@ -91,7 +93,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     $("fzLock").setAttribute("aria-label", locked ? "Замочек закрыт. Открыть настройки шаблона" : "Замочек открыт. Закрыть настройки");
     $("fzLock").setAttribute("aria-pressed", String(!locked));
     const p = cur, st = p ? p.state : "";
-    const note = !p ? (cycle.status === "done" ? "Аяты цикла закончились, все посты проверены" : cycle.counts.preparing || cycle.status === "active" ? "Посты готовятся. Первый появится через несколько минут" : "Цикл на паузе: новые посты не готовятся")
+    const note = !p ? (once ? (cycle.counts.ready ? "Ролик смонтирован и придёт в чат бота" : "Ролик готовится. Он появится здесь через несколько минут") : cycle.status === "done" ? "Аяты цикла закончились, все посты проверены" : cycle.counts.preparing || cycle.status === "active" ? "Посты готовятся. Первый появится через несколько минут" : "Цикл на паузе: новые посты не готовятся")
       : st === "preparing" ? "ИИ собирает текст из книг. Обычно это несколько минут" : st === "failed" ? p.error || "Пост не получился" : "";
     dock.querySelector(".fz-note").textContent = note;
     dock.querySelector(".fz-note").classList.toggle("hidden", !note || !locked);
@@ -181,7 +183,9 @@ export async function openFactory({ id, tpl, page, prefs }) {
   function openText(tab = "post") {
     const p = cur; if (!p) return;
     page.screen().pause();
-    const max = p.maxChars || cycle.settings.maxChars, ok = p.state === "review" || p.state === "voiced", canNb = ok || p.state === "failed";
+    // Место текста меняется кнопками длины: считаем его заново при каждом показе.
+    const maxOf = () => p.maxChars || (once ? once.talk * 14 : cycle.settings.maxChars);
+    const ok = p.state === "review" || p.state === "voiced", canNb = ok || p.state === "failed";
     const st = { tab, pool: null, poolErr: "", openAr: new Set(), writing: false, nbT: 0 };
     const sh = page.screen().sheet("Текст поста", `№${p.n} · ${p.title}`, `<div class="sg wide fz-seg" role="tablist"></div><div class="fz-pane"></div>`, true);
     const seg = sh.body.querySelector(".fz-seg"), pane = sh.body.querySelector(".fz-pane");
@@ -210,25 +214,34 @@ export async function openFactory({ id, tpl, page, prefs }) {
         + `<span class="fz-tbtn"><button type="button" class="gl" data-a="tdecline">Отклонить</button><button type="button" class="gl on" data-a="tapprove">Одобрить</button></span>`;
     };
     const lenNow = () => (p.recite == null ? 0 : Math.max(1, Math.min(3, Math.round((p.recite + p.text.length / 14) / 60))));
+    // Разовый ролик меряет разъяснение (речь диктора): ближайшая из 30 с … 3 мин к длине текста.
+    const TALKS = [[30, "0:30"], [60, "1:00"], [90, "1:30"], [120, "2:00"], [180, "3:00"]];
+    // Выбранная длина — по месту текста (maxChars), а не по длине написанного: ИИ может уложиться короче.
+    const talkNow = () => { const sec = maxOf() / 14; return TALKS.reduce((a, [v]) => (Math.abs(v - sec) < Math.abs(a - sec) ? v : a), TALKS[0][0]); };
+    const sizeNow = () => (once ? talkNow() : lenNow());
     function postPane() {
       const words = p.parts.filter((x) => x.word).map((x) => `<div class="fz-word"><b lang="ar" dir="rtl">${esc(x.word)}</b><span>${esc(x.book || "Моя мысль")} · аят ${esc(ayahNo(x.k))}</span></div>`).join("");
       pane.innerHTML = (p.state === "failed" ? `<div class="os-note fz-err">${esc(p.error || "Пост не получился")}</div>` : p.state === "preparing" ? `<div class="os-note">ИИ собирает текст из книг. Обычно это несколько минут.</div>` : "")
         + (p.stale && ok ? `<button type="button" class="os-note fz-stale" data-a="tonb">Блокнот поменялся после того, как текст был написан. Откройте «Блокнот» и нажмите «Создать текст».</button>` : "")
         // «Руку по темам» (Mi 2026-12-20): видно, на какую тему руку этот пост и что искали в тафсирах.
-        + (p.theme && p.theme.title ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}${p.theme.change && CHANGE[p.theme.change] ? `<span>${CHANGE[p.theme.change]}</span>` : ""}${themeAsk()}<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания." : "Аятов много: только главная мысль и её главный довод."} Ролик до 3 минут.</span></div>` : "")
+        + (p.theme && p.theme.ask ? `<div class="fz-theme"><b>Разъяснить: ${esc(p.theme.title).replace(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:\s+[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+)*/g, (m) => `<bdi dir="rtl" lang="ar">${m}</bdi>`)}</b><span>Аяты стоят в ролике, разъяснение отвечает на этот вопрос по тафсирам.</span></div>` : "")
+        + (p.theme && p.theme.title && !p.theme.ask ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}${p.theme.change && CHANGE[p.theme.change] ? `<span>${CHANGE[p.theme.change]}</span>` : ""}${themeAsk()}<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания." : "Аятов много: только главная мысль и её главный довод."} Ролик до 3 минут.</span></div>` : "")
         + `<textarea class="fz-text" maxlength="6000" aria-label="Текст поста, который прочитает диктор"${ok ? "" : " disabled"}>${esc(p.text)}</textarea>`
         + `<div class="fz-meta"></div>`
         // «Длина ролика» (Mi 2026-12-20): длиннее — ИИ добирает из набора в блокнот и пишет пост заново.
-        + (ok && p.parts.length ? `<div class="fz-len"><span>Длина ролика</span><div class="sg" role="group" aria-label="Длина ролика">${[1, 2, 3].map((m) => `<button type="button" data-len="${m}"${lenNow() === m ? ' class="on"' : ""}>${m} мин</button>`).join("")}</div></div>` : "")
+        + (ok && p.parts.length ? (once
+          ? `<div class="fz-len col"><span>Разъяснение</span><div class="sg" role="group" aria-label="Длина разъяснения">${TALKS.map(([v, t]) => `<button type="button" data-len="${v}"${talkNow() === v ? ' class="on"' : ""}>${t}</button>`).join("")}</div></div>`
+          : `<div class="fz-len"><span>Длина ролика</span><div class="sg" role="group" aria-label="Длина ролика">${[1, 2, 3].map((m) => `<button type="button" data-len="${m}"${lenNow() === m ? ' class="on"' : ""}>${m} мин</button>`).join("")}</div></div>`) : "")
         + (words ? `<div class="os-sec">Разбор слов</div><div class="fz-words">${words}</div>` : "")
         + `<div class="os-sec">Пост</div><div class="os-grp">`
         + `<label class="li"><span class="nm" style="flex:none">Пожелание</span><input type="text" class="fz-redo-wish" maxlength="200" placeholder="короче, больше про слово…" aria-label="Пожелание для ИИ" value="${esc(p.wish || "")}" /></label>`
         + `<button type="button" class="li" data-a="redo"><span class="nm">Собрать всё заново</span></button>`
-        + `<button type="button" class="li" data-a="skip"><span class="nm" style="color:#FF6961">Пропустить этот пост</span></button></div>`
+        + (once ? "" : `<button type="button" class="li" data-a="skip"><span class="nm" style="color:#FF6961">Пропустить этот пост</span></button>`) + `</div>`
         + `<div class="os-note">«Собрать всё заново»: ИИ снова выберет кусочки из книг в блокнот и напишет пост. Чтобы переписать пост из своего блокнота, откройте «Блокнот». Шрифт и место текста — под замочком, они меняют все посты.</div>`;
       const ta = pane.querySelector("textarea"), meta = pane.querySelector(".fz-meta");
       const count = () => {
         const n = ta.value.trim().length;
+        const max = maxOf();
         meta.textContent = `${n.toLocaleString("ru")} из ${max.toLocaleString("ru")} знаков${n ? ` · ≈ ${fmtSec(n / 14)}` : ""}`;
         meta.classList.toggle("over", n > max);
       };
@@ -308,16 +321,16 @@ export async function openFactory({ id, tpl, page, prefs }) {
     pane.addEventListener("click", (e) => {
       const lb = e.target.closest("[data-len]");
       if (lb && !st.writing) {
-        const min = Number(lb.dataset.len);
-        if (min === lenNow()) return;
+        const min = Number(lb.dataset.len), was = sizeNow();
+        if (min === was) return;
         st.writing = true;
         pane.querySelectorAll("[data-len]").forEach((x) => { x.disabled = true; x.classList.toggle("on", x === lb); });
-        lb.textContent = min > lenNow() ? "Дополняю…" : "Сокращаю…";
-        api(`/factory/posts/${p.id}/length`, { method: "POST", body: JSON.stringify({ min }) }).then((r) => {
+        lb.textContent = min > was ? "Дополняю…" : "Сокращаю…";
+        api(`/factory/posts/${p.id}/length`, { method: "POST", body: JSON.stringify(once ? { talk: min } : { min }) }).then((r) => {
           Object.assign(p, r);
           if (cur === p) { stopVoice(); page.setText(p.text); page.screen().refreshTL(false); }
           paintDock(); st.writing = false; paint();
-          page.toast(`Пост на ${min} мин готов${min > 1 ? ": блокнот дополнен из набора" : ""}`);
+          page.toast(once ? `Разъяснение на ${TALKS.find(([v]) => v === min)?.[1] || `${min} с`} готово${min > was ? ": блокнот дополнен из набора" : ""}` : `Пост на ${min} мин готов${min > 1 ? ": блокнот дополнен из набора" : ""}`);
         }).catch((err) => { st.writing = false; paint(); page.toast(err.message || "Не получилось"); });
         return;
       }
@@ -487,7 +500,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     locked: () => !tpl && locked,
     tail: () => (tpl || !cur || !cur.text ? null : tailLines(cur.text, page.tailSec())),
     makeLabel: () => (tpl ? "Одобрить вид" : ""),
-    lead: () => (tpl ? `Вид цикла «${cycle.name}»` : cur ? `№${cur.n}` : ""),
+    lead: () => (tpl ? (once ? "Вид ролика" : `Вид цикла «${cycle.name}»`) : once ? "" : cur ? `№${cur.n}` : ""),
     make,
     built,
     sources,
