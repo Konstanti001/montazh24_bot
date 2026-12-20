@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { MAX_QURAN_AYAHS, SURAH_AYAHS } from "./quran.ts";
+import { SURAH_AYAHS } from "./quran.ts";
+
+/** Ayahs in one reel of the factory (the reel the old 30-ayah limit was made for; the main screen now limits by length). */
+export const FACTORY_MAX_AYAHS = 30;
 import { rukuName, rukuOf, rukuRange, subtopicsOfRuku, type SubtopicEdits } from "./quran-themes.ts";
 import { ZUH_BASE, ZUHAYLI } from "./quran-zuhayli.ts";
 import { isQuoteBook, isQuoteMode, isQuoteTag, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
@@ -106,13 +109,13 @@ export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "step
   if (s.end && before(s.end, at)) return null;
   // A one-off reel takes all its ayahs at once (within one surah and the reel's limit) and has no next post.
   if (s.once) {
-    const to = Math.min(s.end && s.end.surah === at.surah ? s.end.ayah : at.ayah, max, at.ayah + MAX_QURAN_AYAHS - 1);
+    const to = Math.min(s.end && s.end.surah === at.surah ? s.end.ayah : at.ayah, max, at.ayah + FACTORY_MAX_AYAHS - 1);
     return { surah: at.surah, from: at.ayah, to, next: null };
   }
   // «Чтение по руку»: всегда руку; короткая сура (её чтение помещается в ролик) — одним роликом с первого аята.
   let to = s.read ? (wholeSurah && at.ayah === 1 ? max : rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah)
     : s.step !== "ayahs" ? rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah : at.ayah + s.stepN - 1;
-  to = Math.min(to, max, at.ayah + MAX_QURAN_AYAHS - 1);
+  to = Math.min(to, max, at.ayah + FACTORY_MAX_AYAHS - 1);
   if (s.end && s.end.surah === at.surah) to = Math.min(to, s.end.ayah);
   let next: FactoryPlace | null = to < max ? { surah: at.surah, ayah: to + 1 } : at.surah < 114 ? { surah: at.surah + 1, ayah: 1 } : null;
   if (next && s.end && before(s.end, next)) next = null;
@@ -367,7 +370,7 @@ export const reelChars = (min: number, recite: number) => Math.max(300, Math.min
 export const themeIsShort = (recite: number) => recite < FACTORY_REEL_SEC * 0.4;
 
 /** «Чтение по руку»: a surah whose recitation fits one reel is read whole (Mi: «Аль-Фатиха… один ролик»). */
-export const surahFitsReel = (recite: number, ayahs: number) => recite <= FACTORY_REEL_SEC && ayahs <= MAX_QURAN_AYAHS;
+export const surahFitsReel = (recite: number, ayahs: number) => recite <= FACTORY_REEL_SEC && ayahs <= FACTORY_MAX_AYAHS;
 /** «Чтение по руку»: a reel this short gets a few words of the general sense of its ayahs (Mi: «если там 30 секунд»). */
 export const READ_SHORT_SEC = 45;
 /** How long that addition is spoken (Mi: «буквально, чисто 30 секунд»). */
@@ -432,7 +435,7 @@ export function themeHints(u: { surah: number; from: number; to: number }, names
 const CHANGES = ["keep", "rename", "split", "join", "new"] as const;
 /**
  * The AI's plan → themes that cover the unit in order: each starts where the last ended, the first at `from`, the last
- * at `to`; no theme over MAX_QURAN_AYAHS. Anything unusable gives one theme for the whole unit.
+ * at `to`; no theme over FACTORY_MAX_AYAHS. Anything unusable gives one theme for the whole unit.
  */
 export function cleanThemes(reply: string, u: { from: number; to: number }, secOf: (n: number) => number): FactoryTheme[] {
   const a = reply.indexOf("["), b = reply.lastIndexOf("]");
@@ -446,14 +449,14 @@ export function cleanThemes(reply: string, u: { from: number; to: number }, secO
   let at = u.from;
   for (const x of list) {
     if (x.to < at) continue;
-    out.push({ from: at, to: Math.min(x.to, at + MAX_QURAN_AYAHS - 1), title: x.title, focus: x.focus, wide: false, ...(x.change ? { change: x.change } : {}) });
+    out.push({ from: at, to: Math.min(x.to, at + FACTORY_MAX_AYAHS - 1), title: x.title, focus: x.focus, wide: false, ...(x.change ? { change: x.change } : {}) });
     at = out.at(-1)!.to + 1;
   }
   if (at <= u.to) {
     // What the plan left out joins the last theme (or makes its own, when the last is full).
     const last = out.at(-1);
-    if (last && u.to - last.from < MAX_QURAN_AYAHS) last.to = u.to;
-    else for (; at <= u.to; at += MAX_QURAN_AYAHS) out.push({ from: at, to: Math.min(u.to, at + MAX_QURAN_AYAHS - 1), title: "", focus: "", wide: false });
+    if (last && u.to - last.from < FACTORY_MAX_AYAHS) last.to = u.to;
+    else for (; at <= u.to; at += FACTORY_MAX_AYAHS) out.push({ from: at, to: Math.min(u.to, at + FACTORY_MAX_AYAHS - 1), title: "", focus: "", wide: false });
   }
   for (const t of out) { let sec = 0; for (let n = t.from; n <= t.to; n++) sec += secOf(n); t.wide = themeIsShort(sec); }
   return out;

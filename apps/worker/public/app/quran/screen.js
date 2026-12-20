@@ -3,7 +3,7 @@
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
 import { stackZones } from "./zones.js?v=20261220sf";
-import { mountDrum } from "./drum.js?v=20261220sf";
+import { mountDrum } from "./drum.js?v=20261220len";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220sub";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf";
@@ -1083,11 +1083,15 @@ export function mountScreen(A, H) {
 
   // ---------- низ: сводка, «Ещё», «Сделать» ----------
   const ayahCount = () => S.rows.reduce((n, r) => n + (r.to - r.from + 1), 0);
+  /** Длина ролика, как её показывает сводка: полоска времени и хвост тафсира. */
+  const reelSec = () => A.tl().total + H.tailSec();
   let building = ""; // пока ролик собирается, вместо сводки идёт ход сборки
   function sumPaint() {
     const n = ayahCount();
     const lead = H.sumLead && H.sumLead();
     $("sum").textContent = building || `${lead ? `${lead} · ` : ""}${n} ${plural(n, "аят", "аята", "аятов")} · ≈ ${mmss(A.tl().total + H.tailSec())} · ${S.format === "mp3" ? "MP3" : S.format}`;
+    // Длиннее, чем можно (Mi 2026-12-20: ролик до 3 минут, кроме админов): сводка красная, «Сделать» скажет, сколько убрать.
+    $("sum").classList.toggle("over", !building && !!D.maxSec && reelSec() > D.maxSec);
     $("make").querySelector("span").textContent = building ? "Собираю…" : (H.makeLabel && H.makeLabel()) || (S.format === "mp3" ? "Сделать MP3" : "Сделать");
   }
   $("sum").onclick = () => {
@@ -1255,7 +1259,7 @@ export function mountScreen(A, H) {
     paintAllText(); paintTL(); sumPaint(); paintBg(curPin(), A.cur().i);
   }
   let dxBack = null;
-  const drum = mountDrum({ field: $("hdr"), label: $("hv"), surahs: D.surahs, rows: () => S.rows, maxAyahs: D.maxAyahs, extra: dx, onChange: onRows,
+  const drum = mountDrum({ field: $("hdr"), label: $("hv"), surahs: D.surahs, rows: () => S.rows, maxAyahs: D.maxAyahs, note: D.maxSec ? `ролик до ${D.maxSec / 60} мин` : "", extra: dx, onChange: onRows,
     onTrim: () => toast(`Не больше ${D.maxAyahs} аятов в ролике: оставил ${A.selLabel()}`),
     // Темы выбранных аятов и их границы (Mi 2026-12-19), только где открыты «Аяты по темам».
     topics: () => (H.topicsOn() ? H.themeList() : null), topicSrc: () => TOPIC_SRC_LABEL[H.topicSrc()] || "руку", topicMark: () => SRC_MARK[H.topicSrc()] || SRC_MARK.ruku,
@@ -1351,7 +1355,7 @@ export function mountScreen(A, H) {
     }
   }
   boot();
-  return { drum, toast, play, pause, layout, sync, repaint, repaintBg, frames, refreshTL, build, listenState, sumPaint,
+  return { drum, toast, play, pause, layout, sync, repaint, repaintBg, frames, refreshTL, build, listenState, sumPaint, reelSec,
     flags: () => { chipsPaint(); dxPaint(); if (S.plate) plateKeep(); },
     /** Набор капсул поменялся (пришли «Цитаты» с сервера: капсула «QR-код»). */
     chips: () => { buildChips(); chipsPaint(); }, openMore, openPlate, closePlate, setFormat, look: () => S.look,

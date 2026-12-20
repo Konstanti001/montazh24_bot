@@ -326,6 +326,7 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .dock { position: relative; z-index: 1; flex: none; padding: 0 16px 10px; transition: opacity .2s ease; }
 #app .sum { display: block; width: 100%; min-height: 30px; padding-bottom: 2px; font-size: 13px; color: var(--hint); text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #app .sum b { font-weight: 500; color: #E9A15B; }
+#app .sum.over { color: #E58A6B; }
 #app .go { display: flex; gap: 10px; }
 #app .gl { flex: none; min-width: 86px; height: 50px; padding: 0 18px; border-radius: 14px; font-size: 17px; color: var(--paper); background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14); }
 #app .gl:active { background: rgba(255, 255, 255, .14); }

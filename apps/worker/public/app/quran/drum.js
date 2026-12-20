@@ -51,6 +51,8 @@ export function settle(pos, velocity, rowH, count) {
 // ---------- колесо ----------
 const H = 44, DEG = 20, STEP = (DEG * Math.PI) / 180, POOL = 11;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** «аят», «аята», «аятов». */
+const plural = (n) => (n % 10 === 1 && n % 100 !== 11 ? "аят" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "аята" : "аятов");
 const tg = () => globalThis.Telegram?.WebApp;
 
 function wheel(el, o) {
@@ -130,7 +132,7 @@ function wheel(el, o) {
 // ---------- барабан на странице ----------
 /**
  * o.field — кнопка-строка на странице; o.surahs — [{n, name, ayahs}]; o.rows() — живой массив фрагментов
- * ({surah, from, to}, барабан правит его на месте); o.maxAyahs; o.onChange() после каждого выбора.
+ * ({surah, from, to}, барабан правит его на месте); o.maxAyahs; o.note (приписка к счётчику); o.onChange() после каждого выбора.
  * Единый экран Корана (Mi 2026-12-18): o.label — часть строки с названием суры и аятами (из неё вылетает золотая
  * надпись; в ней виден первый фрагмент и счётчик «+N»); o.extra — блок настроек под колёсами (чтец, «Начать с»,
  * «На экране»); o.onShow / o.onHide — когда тёмный режим открылся и закрылся.
@@ -237,7 +239,8 @@ export function mountDrum(o) {
       if (rows.length > 1) fv.append(mk("b", "hvn", `+${rows.length - 1}`));
     } else rows.forEach((r, i) => { if (i) fv.append(mk("i", null, "·")); fv.append(rowLabel(r, name(r.surah))); });
     head();
-    cnt.textContent = n > o.maxAyahs ? `Выбрано ${n}, а можно ${o.maxAyahs}` : `Всего ${n} из ${o.maxAyahs}`;
+    // Ограничение теперь по длине ролика (Mi 2026-12-20), число аятов только техническое: его не показываем, пока не упёрлись.
+    cnt.textContent = n > o.maxAyahs ? `Выбрано ${n}, а можно ${o.maxAyahs}` : `Всего ${n} ${plural(n)}${o.note ? ` · ${o.note}` : ""}`;
     cnt.classList.toggle("over", n > o.maxAyahs);
     frs.textContent = "";
     const btn = (cls, text, fn) => { const b = mk("button", cls, text); b.type = "button"; b.onclick = fn; frs.append(b); return b; };

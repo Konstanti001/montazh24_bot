@@ -5,7 +5,7 @@
 // Жесты, плашки и меню — screen.js; сохранение, чтецы, сборка — quran.js (сюда он приходит как `H`).
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
-import { rowLabel } from "./drum.js?v=20261220sf";
+import { rowLabel } from "./drum.js?v=20261220len";
 import { logoBaseY, logoDesignY } from "./zones.js?v=20261220sf";
 import { logoPad } from "../logostyle.js";
 
@@ -173,7 +173,7 @@ export function initFrame(H) {
   const lookOf = (id) => { id = alias(id); return id === "own" ? OWN : baseLooks().find((l) => l.id === id) || cfg().std || OWN; };
   const looks = () => { const posts = H.posts && H.posts(); return posts ? posts.map((p) => ({ ...lookOf(p.id), id: p.id, title: p.title })) : baseLooks(); };
   const D = {
-    get surahs() { return cfg().surahs; }, get reciters() { return cfg().reciters; }, get maxAyahs() { return cfg().maxAyahs; },
+    get surahs() { return cfg().surahs; }, get reciters() { return cfg().reciters; }, get maxAyahs() { return cfg().maxAyahs; }, get maxSec() { return cfg().maxSec || 0; },
     get motions() { return cfg().motions || []; }, get transitions() { return cfg().transitions || []; },
     get arFonts() { return cfg().arFonts || []; }, get trFonts() { return cfg().trFonts || []; },
   };

@@ -4,9 +4,9 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { capRows, mountDrum } from "./drum.js?v=20261220sf";
-import { initFrame } from "./frame.js?v=20261220tfv";
-import { mountScreen } from "./screen.js?v=20261220tfv";
+import { capRows, mountDrum } from "./drum.js?v=20261220len";
+import { initFrame } from "./frame.js?v=20261220len";
+import { mountScreen } from "./screen.js?v=20261220len";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -2329,6 +2329,11 @@ async function go(fromFactory) {
   // Сборка уже запускается: кнопку «Сделать» нажали второй раз.
   if ($("go").disabled) return;
   if (count() > S.cfg.maxAyahs) return toast(`Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`);
+  // Ролик до 3 минут (Mi 2026-12-20), у админов без предела: длина та же, что в сводке под телефоном.
+  if (S.cfg.maxSec) {
+    const sec = screen?.reelSec ? screen.reelSec() : lenSec() + (tfOn() ? tfSec() + 1 : 0);
+    if (sec > S.cfg.maxSec + 1) return toast(`Ролик выходит ≈ ${fmt(sec)}, а можно до ${S.cfg.maxSec / 60} мин. Уберите часть аятов.`);
+  }
   if (S.photos.some((m) => m.pct != null && m.pct < 1)) return toast("Дождитесь загрузки фото и видео.");
   if (shortOfVideo()) return;
   $("go").disabled = true;
