@@ -1,0 +1,392 @@
+import { z } from "zod";
+
+/**
+ * «Цитаты из тафсиров» (Mi 2026-12-19): instead of a summary in the AI's own words, exact passages of the tafsir.
+ * The book's text is cut into numbered sentences; the AI only names sentence numbers (and a theme, an ayah and, for an
+ * Arabic book, a Russian translation of exactly those sentences). The passage itself is always cut from the book here,
+ * letter for letter, so it can be neither made up nor retold.
+ */
+
+/** What a passage is about: the chips on the page and the theme over a card. */
+export const QUOTE_TAGS = {
+  meaning: "Смысл",
+  lang: "Язык",
+  aqida: "Вероубеждение",
+  nuzul: "Причина ниспослания",
+  history: "История и сира",
+  hadith: "Хадис",
+  quran: "Коран Кораном",
+  fiqh: "Законы",
+  lesson: "Назидание",
+  // «Логика связки» (Mi 2026-12-19): what the author grasped in the ayahs and why it is said so.
+  link: "Связь аятов",
+  why: "Почему так сказано",
+  word: "Выбор слова",
+  order: "Порядок и построение",
+  accent: "Акцент и цель",
+  // «Слова и грамматика» (Mi 2026-12-19, циклы «Контент-завода»): the hard words of the ayah and how they are built.
+  gram: "Грамматика",
+  idiom: "Оборот речи",
+} as const;
+export type QuoteTag = keyof typeof QUOTE_TAGS;
+export const isQuoteTag = (x: unknown): x is QuoteTag => typeof x === "string" && Object.hasOwn(QUOTE_TAGS, x);
+
+export interface QuoteBook {
+  /** Short name on the card and before a quote read aloud. */
+  title: string;
+  /** The book's own name. */
+  book: string;
+  /** The author and when he died (hijri), for the translator's prompt. */
+  author: string;
+  lang: "ar" | "ru";
+  /** Where the book stands on the page: classical tafsirs, the logic of the ayahs, language, Russian. */
+  group: "classic" | "logic" | "lang" | "ru";
+}
+
+/**
+ * The books Mi chose on 2026-12-19 (the list of «Библиотека к аятам»), the ones the bot already had and every Russian
+ * one the source has. All come by ayah from spa5k/tafsir_api, like the bot's tafsirs.
+ */
+export const QUOTE_BOOKS = {
+  "ar-tafsir-al-tabari": { title: "ат-Табари", book: "Джами аль-Баян", author: "Абу Джафар ат-Табари (ум. 310 г. х.)", lang: "ar", group: "classic" },
+  "ar-tafsir-ibn-kathir": { title: "Ибн Касир", book: "Тафсир аль-Куран аль-Азым", author: "Исмаил ибн Касир (ум. 774 г. х.)", lang: "ar", group: "classic" },
+  "ar-tafsir-al-baghawi": { title: "аль-Багави", book: "Маалим ат-Танзиль", author: "аль-Хусейн аль-Багави (ум. 516 г. х.)", lang: "ar", group: "classic" },
+  "ar-tafseer-al-qurtubi": { title: "аль-Куртуби", book: "аль-Джами ли-ахкам аль-Куран", author: "Абу Абдуллах аль-Куртуби (ум. 671 г. х.)", lang: "ar", group: "classic" },
+  "tafsir-ibn-al-jawzi": { title: "Ибн аль-Джаузи", book: "Зад аль-Масир", author: "Абу аль-Фарадж ибн аль-Джаузи (ум. 597 г. х.)", lang: "ar", group: "classic" },
+  "ar-tafsir-al-jalalayn": { title: "аль-Джалалайн", book: "Тафсир аль-Джалалайн", author: "Джалял ад-Дин аль-Махалли (ум. 864 г. х.) и Джалял ад-Дин ас-Суюты (ум. 911 г. х.)", lang: "ar", group: "classic" },
+  // «Смысл и логика аятов» (Mi 2026-12-19): the four books where the author explains why it is said so. Checked by the
+  // text itself on 2026-12-19 (73:1, 73:5): the slugs below really give these books (unlike tanwir-al-miqbas).
+  "ar-tafseer-tahrir-al-tanwir": { title: "Ибн Ашур", book: "ат-Тахрир ва-т-танвир", author: "Мухаммад ат-Тахир ибн Ашур (ум. 1393 г. х.)", lang: "ar", group: "logic" },
+  "tafsir-al-razi": { title: "ар-Рази", book: "Мафатих аль-гайб", author: "Фахр ад-Дин ар-Рази (ум. 606 г. х.)", lang: "ar", group: "logic" },
+  "nazam-al-durar-al-biqa-i": { title: "аль-Бикаи", book: "Назм ад-дурар", author: "Бурхан ад-Дин аль-Бикаи (ум. 885 г. х.)", lang: "ar", group: "logic" },
+  "al-bahr-al-muhit": { title: "Абу Хайян", book: "аль-Бахр аль-мухит", author: "Абу Хайян аль-Андалуси (ум. 745 г. х.)", lang: "ar", group: "logic" },
+  "al-dur-al-masun-lil-samin-al-halabi": { title: "ас-Самин аль-Халаби", book: "ад-Дурр аль-Масун", author: "ас-Самин аль-Халаби (ум. 756 г. х.)", lang: "ar", group: "lang" },
+  "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар", book: "аль-Иъраб аль-Муяссар", author: "составители аль-Иъраб аль-Муяссар", lang: "ar", group: "lang" },
+  "i-rab-al-quran-li-al-darwish": { title: "ад-Дарвиш", book: "Иъраб аль-Куран ва баянуху", author: "Мухьи ад-Дин ад-Дарвиш", lang: "ar", group: "lang" },
+  "al-jadwal-fi-i-rab-al-quran": { title: "аль-Джадваль", book: "аль-Джадваль фи иъраб аль-Куран", author: "Махмуд Сафи", lang: "ar", group: "lang" },
+  "tafsir-as-saadi-russian": { title: "ас-Саади", book: "Тафсир ас-Саади", author: "Абд ар-Рахман ас-Саади", lang: "ru", group: "ru" },
+  "ru-tafseer-al-saddi": { title: "ас-Саади (по аятам)", book: "Тафсир ас-Саади", author: "Абд ар-Рахман ас-Саади", lang: "ru", group: "ru" },
+  "ru-tafsir-ibne-kahtir": { title: "Ибн Касир (рус.)", book: "Тафсир Ибн Касира", author: "Исмаил ибн Касир", lang: "ru", group: "ru" },
+  "russian-mokhtasar": { title: "аль-Мухтасар", book: "аль-Мухтасар фи тафсир аль-Куран", author: "Центр тафсира", lang: "ru", group: "ru" },
+} as const satisfies Record<string, QuoteBook>;
+export type QuoteBookId = keyof typeof QUOTE_BOOKS;
+export const isQuoteBook = (x: unknown): x is QuoteBookId => typeof x === "string" && Object.hasOwn(QUOTE_BOOKS, x);
+/** Books ticked when the page opens for the first time. */
+export const QUOTE_BOOKS_DEFAULT: QuoteBookId[] = ["ar-tafsir-al-tabari", "ar-tafsir-ibn-kathir", "ar-tafseer-al-qurtubi", "tafsir-as-saadi-russian"];
+
+/**
+ * What the AI looks for in the books (Mi 2026-12-19: «потом сделаем только грамматику, только хадисы и сиру… по тому
+ * алгоритму, который будет заложен»). A new mode is one more entry here: its own prompt (`focus`), themes and books.
+ * `explain`: under each passage a short Russian note of what the author grasped and what his conclusion rests on.
+ */
+export interface QuoteMode {
+  title: string;
+  /** One line under the mode on the page. */
+  about: string;
+  /** What to choose, for the AI (English, like the rest of the prompt). */
+  focus: string;
+  tags: readonly QuoteTag[];
+  defaults: readonly QuoteBookId[];
+  explain: boolean;
+  /** At most this many passages from one text (fewer, but deeper, for a narrow mode). */
+  max: number;
+  /**
+   * How a post of «Контент-завод» is built from the passages of this mode, for its editor AI (English). Without it
+   * the pieces simply follow the ayahs. Pieces the editor marks "point" always stand first.
+   */
+  compose?: string;
+}
+export const QUOTE_MODES = {
+  key: {
+    title: "Ключевые цитаты",
+    about: "Главное из тафсира: смысл, язык, вероубеждение, история, хадисы",
+    focus: "Choose the most valuable passages: the key meaning of the ayah, its language, creed, the reason it was revealed, the story and sira, a hadith about it, other ayahs that explain it, rulings, lessons.",
+    tags: ["meaning", "lang", "aqida", "nuzul", "history", "hadith", "quran", "fiqh", "lesson"],
+    defaults: QUOTE_BOOKS_DEFAULT,
+    explain: false,
+    max: 20,
+  },
+  logic: {
+    title: "Логика связки",
+    about: "Где автор улавливает смысл связки аятов и объясняет, почему сказано именно так",
+    focus: [
+      "The reader knows Arabic at an intermediate level or above and reads the ayahs as one passage. Choose ONLY the places where the author grasps the meaning of what is said and explains WHY it is said so, and how he comes to that conclusion:",
+      "why this ayah follows the one before it and what links them (munasaba, ta'lil, i'tirad, isti'naf bayani, the answer to an unspoken question); why this word, form or construction was chosen and not another (أَلْقى and not أَنزَلَ, the masdar, the order of words, the call by a state and not by name); why the parts come in this order; what the emphasis and the purpose of the passage are; a hidden or deep meaning of an expression the Arabs use; a word that can be misunderstood or seems contradictory, and how he resolves it.",
+      "A good passage holds the author's conclusion together with its reason. Leave out: a plain retelling of the meaning, lists of sayings without the author's own reasoning, chains of narrators, rulings of fiqh, variant readings, and grammar that is basic for such a reader. If the text has no such reasoning, return [].",
+    ].join(" "),
+    tags: ["link", "why", "word", "order", "accent"],
+    defaults: ["ar-tafseer-tahrir-al-tanwir", "tafsir-al-razi", "nazam-al-durar-al-biqa-i", "al-bahr-al-muhit"],
+    explain: true,
+    max: 10,
+  },
+  // Mi 2026-12-19 («цикл по грамматике: что такое قَوْلًا ثَقِيلًا, что говорили муфассиры»).
+  words: {
+    title: "Слова и грамматика",
+    about: "Трудные слова и обороты аята: что они значат, как построены и что о них сказали муфассиры",
+    focus: [
+      "Choose ONLY the places where the author explains a word or an expression of the ayah itself: its lexical meaning and root, a meaning that a plain translation loses, a rare form or pattern (sarf),",
+      "the grammar of the construction (i'rab, what a word refers to, an omitted word), an Arabic idiom or figure of speech, and the sayings of the Companions and the early scholars about what the word means.",
+      "A good passage names the word and gives its explanation in one complete thought. Leave out: retelling of the ayah as a whole, stories, rulings of fiqh, chains of narrators, variant readings without a difference in meaning.",
+      "If the text explains no word of these ayahs, return [].",
+    ].join(" "),
+    tags: ["lang", "gram", "idiom", "word", "meaning"],
+    defaults: ["ar-tafsir-al-tabari", "ar-tafsir-al-baghawi", "ar-tafseer-tahrir-al-tanwir", "al-dur-al-masun-lil-samin-al-halabi"],
+    explain: false,
+    max: 12,
+  },
+  // Mi 2026-12-20 («не грамматику, а найти смысл: почему Аллах так сказал… суть сначала привести, а потом доказать это»;
+  // его пример: аль-Муззаммиль 1–5 — вставай ночью, потому что предстоит тяжёлое слово, ночь укрепляет для дел дня).
+  // Следом: в связке может быть одна суть на все аяты или несколько тем; суть бывает сказана в конце связки; смысл
+  // бывает в самом порядке аятов (сотворение Адама); аят бывает доводом в споре о вероубеждении.
+  sense: {
+    title: "Суть и доводы",
+    about: "Суть аятов и почему сказано именно так, потом доводы: значение слов, грамматика, порядок аятов, вероубеждение",
+    focus: [
+      "The reader wants the point of these ayahs first and its proof after. Choose two kinds of places.",
+      "(1) The point: where the author says what these ayahs are about and WHY it is said so: the purpose of the command or the statement, how one ayah gives the reason for another (ta'lil), what links the ayahs and why they stand in this order (munasaba, tartib), what the passage prepares the listener for, or what an ayah proves in a matter of creed that people dispute. For example: the night prayer is ordered because a weighty word is about to be sent down, and the night makes the heart firm for the work of the day. The ayahs may share one point or hold several themes; the point of several ayahs is often stated where the last of them is explained.",
+      "(2) The proof: where the author shows what such a point rests on: the meaning of a word as the Arabs understood it and its root, why this word or form was chosen and not another, what the grammar of the construction tells (i'rab, the order of words, an omitted word, a particle), the sayings of the Companions and the early scholars about the word, a hadith or another ayah that confirms the meaning, how the ayah answers those who dispute the matter of creed.",
+      "A good passage holds a conclusion together with its reason in one complete thought. Leave out: a plain retelling of the ayah, lists of sayings that end in no conclusion, chains of narrators, rulings of fiqh, variant readings without a difference in meaning, and grammar that changes nothing in the meaning. If the text has neither kind, return [].",
+    ].join(" "),
+    tags: ["why", "link", "order", "accent", "aqida", "word", "gram", "lang", "meaning", "hadith"],
+    defaults: ["ar-tafseer-tahrir-al-tanwir", "tafsir-al-razi", "ar-tafsir-al-tabari", "ar-tafsir-al-baghawi", "tafsir-as-saadi-russian"],
+    explain: false,
+    max: 12,
+    compose: [
+      "Build the commentary as a point and its proof, not ayah by ayah.",
+      "First read all the passages and decide how many points these ayahs hold. Often all the ayahs share ONE point (it may be stated only where the last ayah is explained): then the commentary is one block. Sometimes the ayahs hold two or three separate themes (a meaning in the very order of the ayahs, an ayah that is a proof in a disputed matter of creed, a command and its reason): then make a block for each theme, the blocks in the order of the ayahs. Do not split one point into several blocks and do not make a block for every ayah.",
+      'Each block: FIRST one piece (two at most) that states the point: what is said and why it is said so. Mark it with "point":true. Choose the clearest and shortest statement; if two books say the same, take one. THEN the pieces that prove this point, each resting on something different: the meaning of a word as the Arabs understood it, the grammar of the construction, the order of the ayahs, the words of the Companions and the early scholars, a hadith or another ayah.',
+      'Give every piece the number of its block in "g" (1, 2, 3). Take a proof only if it supports the point of its block; leave out anything beside it, however interesting. Within a block the proofs go in the order of the ayahs.',
+      "If no passage states a point outright, begin the block with the piece that comes closest to it. If the room is short, a full first block is better than several thin ones.",
+    ].join(" "),
+  },
+} as const satisfies Record<string, QuoteMode>;
+export type QuoteModeId = keyof typeof QUOTE_MODES;
+export const isQuoteMode = (x: unknown): x is QuoteModeId => typeof x === "string" && Object.hasOwn(QUOTE_MODES, x);
+/** The longest note «что уловил автор». */
+export const QUOTE_WHY_CHARS = 400;
+
+/**
+ * The printed edition's page numbers some books carry in the text: «(p-٣٥٨)» (al-Bahr al-Muhit, Nazm ad-Durar),
+ * «صفحة ١٥١» on a line of its own (ar-Razi). Not the author's words: neither shown nor read aloud.
+ */
+export function withoutPageMarks(text: string): string {
+  // ar-Razi's page line often breaks a sentence in two («سَيِّدُ\nصفحة ٤\nالقُرْآنِ»): the words join again with a space.
+  return text.replace(/\(p-[0-9٠-٩]+\)/g, "").replace(/\n[ \t]*صفحة [0-9٠-٩]+[ \t]*\n/g, (m, i: number) => (text[i - 1] === "\n" ? "\n" : " "))
+    .replace(/(^|\n)[ \t]*صفحة [0-9٠-٩]+[ \t]*(?=\n|$)/g, "$1").replace(/^[ \t]*صفحة [0-9٠-٩]+ +/, "");
+}
+
+/**
+ * The book's text without what is not the author's words: the publisher's notes «[[في ت، م: …]]» and the «* *»
+ * separators. Russian OCR line-break hyphens («пре- дел») are joined back. Nothing else changes.
+ */
+export function cleanBookText(text: string, lang: "ar" | "ru"): string {
+  let t = withoutPageMarks(text).replace(/\[\[[\s\S]*?\]\]/g, "").replace(/^[ \t]*[*⁕][ *⁕]*$/gm, "").replace(/⁕/g, "");
+  if (lang === "ru") t = t.replace(/(\p{Ll})- (\p{Ll})/gu, "$1$2");
+  return t.replace(/[ \t]+/g, " ").replace(/ +([،,.:؛])/g, "$1").replace(/\n[ \t]*\n[\s]*/g, "\n\n").trim();
+}
+
+export interface Sentence { start: number; end: number }
+/** Most sentences sent to the AI from one text (the longest tafsirs of one ayah have about 600). */
+export const MAX_SENTENCES = 900;
+
+/**
+ * The text cut into sentences: after . ؟ ! ؛ : … and at line breaks, never inside the ayah quotes ﴿…﴾ or {…}.
+ * A piece of fewer than 12 letters joins the next one (the last one joins the one before), so numbering stays meaningful.
+ */
+export function bookSentences(text: string): Sentence[] {
+  const raw: Sentence[] = [];
+  let start = 0, depth = 0;
+  const push = (end: number) => {
+    let s = start, e = end;
+    while (s < e && /\s/.test(text[s]!)) s++;
+    while (e > s && /\s/.test(text[e - 1]!)) e--;
+    if (e > s) raw.push({ start: s, end: e });
+    start = end;
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "﴿" || ch === "{") depth++;
+    else if ((ch === "﴾" || ch === "}") && depth > 0) depth--;
+    if (depth) continue;
+    if (ch === "\n") push(i + 1);
+    else if (/[.؟!?؛:…]/.test(ch) && (i + 1 >= text.length || /[\s"»”)\]]/.test(text[i + 1]!))) {
+      let j = i + 1;
+      while (j < text.length && /["»”)\]]/.test(text[j]!)) j++;
+      push(j); i = j - 1;
+    }
+  }
+  push(text.length);
+  const out: Sentence[] = [];
+  for (const s of raw) {
+    const prev = out[out.length - 1];
+    if (prev && (text.slice(prev.start, prev.end).match(/\p{L}/gu) || []).length < 12) prev.end = s.end;
+    else out.push({ ...s });
+  }
+  // A short tail joins the sentence before it.
+  const last = out[out.length - 1];
+  if (out.length > 1 && (text.slice(last!.start, last!.end).match(/\p{L}/gu) || []).length < 12) { out[out.length - 2]!.end = last!.end; out.pop(); }
+  return out.slice(0, MAX_SENTENCES);
+}
+
+/** The letters of Arabic words only: no marks, one alef, no long vowels, so the Uthmani text matches a book's spelling. */
+export function arabicSkeleton(s: string): string {
+  return s.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+    .replace(/[^\u0621-\u064A]/g, "").replace(/[اويء]/g, "");
+}
+
+/** The ayah words a tafsir quotes: ﴿…﴾, {…} in some books, plain Arabic "…" in others (al-Qurtubi), with where they stand. */
+export function ayahQuotes(text: string): { at: number; words: string; plain?: boolean }[] {
+  const out: { at: number; words: string; plain?: boolean }[] = [];
+  const re = /﴿([^﴾]{2,400})﴾|\{([^}]{2,400})\}|"([\u0600-\u06FF\s]{6,200})"/g;
+  for (let m; (m = re.exec(text));) out.push({ at: m.index, words: (m[1] ?? m[2] ?? m[3])!, ...(m[3] ? { plain: true } : {}) });
+  return out;
+}
+
+/** Which of the ayahs holds the quoted words; among several, the one nearest to `near`. */
+export function ayahOfWords(words: string, ayahs: { n: number; ar: string }[], near: number, minLetters = 4): number | null {
+  const q = arabicSkeleton(words);
+  if (q.length < minLetters) return null;
+  const hits = ayahs.filter((a) => arabicSkeleton(a.ar).includes(q)).map((a) => a.n);
+  if (!hits.length) return null;
+  return hits.sort((x, y) => Math.abs(x - near) - Math.abs(y - near))[0]!;
+}
+
+/**
+ * The ayah a passage explains, by the book's own quotes: the first one inside the passage that is found in an ayah,
+ * else the nearest one before it (a tafsir quotes the words, then explains them). Null: no quote tells.
+ */
+export function ayahOfPassage(text: string, start: number, end: number, ayahs: { n: number; ar: string }[], near: number): { ayah: number; words: string } | null {
+  const qs = ayahQuotes(text);
+  const of = (q: { words: string; plain?: boolean }) => ayahOfWords(q.words, ayahs, near, q.plain ? 6 : 4);
+  for (const q of qs) if (q.at >= start && q.at < end) { const a = of(q); if (a) return { ayah: a, words: q.words }; }
+  for (let i = qs.length - 1; i >= 0; i--) {
+    const q = qs[i]!;
+    if (q.at >= start) continue;
+    const a = of(q);
+    if (a) return { ayah: a, words: q.words };
+  }
+  return null;
+}
+
+/**
+ * How many passages to ask for: about one for every 700 letters (Mi wants many to choose from), 1 for a few lines, at
+ * most 20 (one text often explains several ayahs: Ibn Kathir 46:21–28).
+ */
+export function quoteBudget(chars: number): number {
+  return chars < 500 ? 1 : Math.min(20, Math.max(2, Math.round(chars / 700)));
+}
+
+export interface QuotePick { s: number; e: number; tag: QuoteTag; ayah: number | null; ru: string | null; why?: string }
+/** Longest passage: sentences and letters. */
+export const QUOTE_MAX_SENTENCES = 10;
+export const QUOTE_MAX_CHARS = 1600;
+
+/**
+ * The AI's answer, checked: real sentence numbers (1-based, as it saw them), at most `QUOTE_MAX_SENTENCES` and
+ * `QUOTE_MAX_CHARS`, no overlap, a known theme, an ayah from the list, and a translation when one is needed.
+ * Anything else is dropped.
+ */
+export function cleanQuotePicks(reply: string, text: string, sentences: Sentence[], opts: { max: number; ayahs: number[]; needRu: boolean; tags?: readonly QuoteTag[]; needWhy?: boolean }): QuotePick[] {
+  const tags = opts.tags ?? QUOTE_MODES.key.tags;
+  const a = reply.indexOf("["), b = reply.lastIndexOf("]");
+  if (a < 0 || b < a) return [];
+  let raw: unknown;
+  try { raw = JSON.parse(reply.slice(a, b + 1)); } catch { return []; }
+  if (!Array.isArray(raw)) return [];
+  const out: QuotePick[] = [];
+  const used: [number, number][] = [];
+  for (const p of raw as Record<string, unknown>[]) {
+    const s = Number(p?.s), e = Number(p?.e ?? p?.s);
+    if (!Number.isInteger(s) || !Number.isInteger(e) || s < 1 || e < s || e > sentences.length || e - s + 1 > QUOTE_MAX_SENTENCES) continue;
+    const len = sentences[e - 1]!.end - sentences[s - 1]!.start;
+    if (len > QUOTE_MAX_CHARS || len < 20) continue;
+    if (used.some(([x, y]) => s <= y && e >= x)) continue;
+    const tag = isQuoteTag(p.tag) && tags.includes(p.tag) ? p.tag : tags[0]!;
+    const ayah = Number.isInteger(p.ayah) && opts.ayahs.includes(p.ayah as number) ? (p.ayah as number) : null;
+    let ru: string | null = null;
+    if (opts.needRu) {
+      if (typeof p.ru !== "string" || !p.ru.trim()) continue;
+      ru = p.ru.replace(/\s+/g, " ").trim().slice(0, len * 3 + 200);
+    }
+    let why: string | undefined;
+    if (opts.needWhy) {
+      if (typeof p.why !== "string" || !p.why.trim()) continue;
+      why = p.why.replace(/\s+/g, " ").trim().slice(0, QUOTE_WHY_CHARS);
+    }
+    used.push([s, e]);
+    out.push({ s, e, tag, ayah, ru, ...(why ? { why } : {}) });
+    if (out.length >= opts.max) break;
+  }
+  return out.sort((x, y) => x.s - y.s);
+}
+
+/** One passage as the page shows it. `ar` is the book's own Arabic (letter for letter); `ru` the text read aloud. */
+export interface TafsirQuote {
+  id: string;
+  book: QuoteBookId;
+  surah: number;
+  ayah: number;
+  tag: QuoteTag;
+  /** The book's words (Arabic books). */
+  ar?: string;
+  /** Russian: the book's own words (Russian books) or the translation of `ar` (Arabic books). */
+  ru: string;
+  /** True when `ru` is a translation, shown as «перевод». */
+  translated: boolean;
+  /** The mode it was found in (none: «Ключевые цитаты»). */
+  mode?: QuoteModeId;
+  /** «Логика связки»: what the author grasped and what his conclusion rests on, in plain Russian (the AI's words). */
+  why?: string;
+}
+
+/** The exact passage from sentence s to e (1-based), as it stands in the cleaned book text. */
+export function passageText(text: string, sentences: Sentence[], s: number, e: number): string {
+  return text.slice(sentences[s - 1]!.start, sentences[e - 1]!.end).replace(/\s*\n\s*/g, " ").trim();
+}
+
+/** An ayah mark of a Russian book: «(24-25) Когда…» at the start of a line or after a sentence. */
+const RU_MARK = /(?<=^|[\s.!?»])\((\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\)(?=\s*\p{Lu})/u;
+/** The passage read aloud without the book's ayah marks «(24-25)» (like the publisher's notes, they are not the author's words). */
+export function withoutRuMarks(text: string): string {
+  return text.replace(new RegExp(`\\s*${RU_MARK.source}\\s*`, "gu"), " ").trim();
+}
+/** Russian books number the ayahs they explain: «(24-25) …». The ayah of the nearest such mark before `start`. */
+export function ayahOfRuMark(text: string, start: number, ayahs: number[]): number | null {
+  let found: number | null = null;
+  const re = new RegExp(RU_MARK.source, "gu");
+  for (let m; (m = re.exec(text)) && m.index <= start;) {
+    const a = Number(m[1]), b = Number(m[2] ?? m[1]);
+    const hit = ayahs.find((n) => n >= a && n <= b);
+    found = hit ?? (ayahs.includes(a) ? a : found);
+  }
+  return found;
+}
+
+/**
+ * «Блокнот к связке аятов» (Mi 2026-12-19): picked passages and the user's own notes, kept by ayah for good (an idea may
+ * serve another reel later). The page shows the entries of the chosen ayahs in the order of the tafsir, the reel text is
+ * made from them. Only the owner of the quotes has it; the whole notebook is one small JSON per user.
+ */
+export const NOTEBOOK_MAX_ITEMS = 3000;
+export const NOTEBOOK_MAX_TEXT = 8000;
+const ayahKey = z.string().regex(/^\d{1,3}:\d{1,3}$/);
+export const NotebookItemSchema = z.object({
+  id: z.string().regex(/^[\w:.-]{1,80}$/),
+  /** The ayah the entry belongs to, «73:1». */
+  k: ayahKey,
+  /** "quote": a passage from a book (text as the book has it, or its translation); "note": the user's own words. */
+  kind: z.enum(["quote", "note"]),
+  text: z.string().max(NOTEBOOK_MAX_TEXT),
+  book: z.string().max(80).optional(),
+  tag: z.string().max(40).optional(),
+  mode: z.string().max(40).optional(),
+  translated: z.boolean().optional(),
+  ar: z.string().max(NOTEBOOK_MAX_TEXT).optional(),
+  why: z.string().max(1000).optional(),
+  /** When it was put in, ms: notes of one ayah keep this order. */
+  at: z.number().int().min(0).max(1e14),
+});
+export type NotebookItem = z.infer<typeof NotebookItemSchema>;
+export const NotebookSchema = z.object({ items: z.array(NotebookItemSchema).max(NOTEBOOK_MAX_ITEMS) });
+export type Notebook = z.infer<typeof NotebookSchema>;

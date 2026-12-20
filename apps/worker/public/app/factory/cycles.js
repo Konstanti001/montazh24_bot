@@ -1,0 +1,239 @@
+// «Контент-завод» (Mi 2026-12-19): список циклов, создание цикла и его настройки. Вид цикла и лента постов — экран
+// «Reels Коран» (/app/quran/?cycle=<id>[&tpl=1], quran/factory.js). Работает в Telegram и в браузере компьютера:
+// там вместо initData идёт пропуск, который страница получает по ссылке из бота (/zavod).
+import { initTelegramWindow } from "../tgwindow.js";
+import { goPage, setPageBack } from "../backstack.js";
+
+const tg = window.Telegram?.WebApp;
+initTelegramWindow(tg);
+const $ = (id) => document.getElementById(id);
+const root = $("fzp");
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const q = new URLSearchParams(location.search);
+const PASS = "factoryPass";
+const pass = () => { try { return localStorage.getItem(PASS) || ""; } catch { return ""; } };
+let auth = tg?.initData || pass();
+let toastT = 0;
+function toast(text) { const t = $("fzToast"); t.textContent = text; t.classList.add("in"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("in"), 3200); }
+
+const ERR = {
+  unauthorized: "Вход не выполнен. Напишите боту /zavod и откройте ссылку из его ответа.", forbidden: "Этот раздел открыт только владельцу бота.",
+  bad_settings: "Проверьте настройки: одно из полей заполнено неверно.", too_many: "Циклов уже слишком много. Удалите ненужный.", busy: "Уже готовятся три поста. Подождите, пока они появятся в ленте.",
+  done: "Аяты цикла закончились.", not_ready: "Сначала одобрите вид и сохраните настройки.", no_ai: "Не подключён ключ ИИ.", not_found: "Цикл не найден.",
+};
+async function api(path, opts = {}) {
+  const res = await fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": auth, ...(opts.headers || {}) } });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(ERR[j.error] || "Не получилось. Попробуйте ещё раз."); e.code = j.error; throw e; }
+  return j;
+}
+
+const STATUS = { draft: ["wait", "Не запущен"], active: ["on", "Идёт"], paused: ["", "На паузе"], done: ["", "Аяты закончились"] };
+const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; };
+const countsLine = (c) => [c.counts.check ? `на проверке ${c.counts.check}` : "", c.counts.preparing ? `готовится ${c.counts.preparing}` : "", c.counts.failed ? `не получилось ${c.counts.failed}` : "", c.counts.ready ? `смонтировано ${c.counts.ready}` : ""].filter(Boolean).join(" · ");
+
+let META = null;
+const meta = async () => (META ||= await api("/factory/meta"));
+
+// ---------- список циклов ----------
+async function showList() {
+  setPageBack(tg?.initData ? () => goPage("/app/") : null);
+  const { cycles } = await api("/factory/cycles");
+  root.innerHTML = `<h1>Контент-завод</h1><p class="lead">Цикл — серия Коран-рилсов по порядку аятов. Бот сам готовит посты про запас, вы проверяете, озвучиваете и монтируете.</p>`
+    + (cycles.length ? `<div class="grp">${cycles.map((c) => `<a class="li" href="?cycle=${esc(c.id)}"><i class="dot ${STATUS[c.status][0]}"></i><span class="nm">${esc(c.name)}<small>${esc([STATUS[c.status][1], countsLine(c)].filter(Boolean).join(" · "))}</small></span><i class="chev"></i></a>`).join("")}</div>`
+      : `<p class="empty">Циклов пока нет. Создайте первый: выберите вид из готовых, потом задайте, откуда начать и что искать в тафсирах.</p>`)
+    + `<div class="sec">Новый цикл</div><div class="grp"><label class="li"><span class="nm" style="flex:none">Название</span><input id="newName" type="text" maxlength="60" placeholder="Грамматика джуза Амма" autocomplete="off" /></label></div>`
+    + `<button type="button" id="create" class="make">Создать цикл</button>`;
+  $("create").onclick = async () => {
+    const name = $("newName").value.trim();
+    if (!name) { $("newName").focus(); return toast("Напишите название цикла"); }
+    $("create").disabled = true;
+    try { const c = await api("/factory/cycles", { method: "POST", body: JSON.stringify({ name }) }); goPage(`/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`); }
+    catch (e) { toast(e.message); $("create").disabled = false; }
+  };
+}
+
+// ---------- цикл: лента, вид, настройки ----------
+const opt = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(cur) ? " selected" : ""}>${esc(t)}</option>`).join("");
+const STEPS = [["ruku", "По руку"], ["1", "По 1 аяту"], ["2", "По 2 аята"], ["3", "По 3 аята"], ["5", "По 5 аятов"], ["10", "По 10 аятов"]];
+const GROUPS = [["classic", "Классические тафсиры"], ["logic", "Смысл и логика аятов"], ["lang", "Язык и грамматика"], ["ru", "На русском"]];
+/** Последний аят джуза j (1…30): аят перед началом следующего. */
+function juzEnd(M, j) {
+  const next = M.juz[j];
+  if (!next) return { surah: 114, ayah: M.surahs[113].ayahs };
+  return next[1] > 1 ? { surah: next[0], ayah: next[1] - 1 } : { surah: next[0] - 1, ayah: M.surahs[next[0] - 2].ayahs };
+}
+async function showCycle(id) {
+  setPageBack(() => goPage("/app/factory/"));
+  const [M, c] = await Promise.all([meta(), api(`/factory/cycles/${id}`)]);
+  const s = c.settings, fresh = c.status === "draft";
+  const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
+  const stepVal = s.step === "ruku" ? "ruku" : String(s.stepN);
+  const books = new Set(c.books);
+  const started = c.counts.check + c.counts.preparing + c.counts.failed + c.counts.ready + c.counts.out + c.counts.skipped > 0;
+  root.innerHTML = `<div class="hd"><button type="button" class="bk" id="back">Циклы</button><b>${esc(c.name)}</b><span class="sp"></span></div>`
+    + (fresh ? `<div class="steps"><span>${c.hasTemplate ? "✓ Вид одобрен" : "<b>1. Одобрите вид</b>"}</span><span>→</span><span>${c.hasTemplate ? "<b>2. Задайте настройки и сохраните</b>" : "2. Настройки"}</span></div>` : "")
+    + `<div class="sec">Цикл</div><div class="grp">`
+    + (fresh ? "" : `<a class="li gold" href="/app/quran/?cycle=${esc(c.id)}"><span class="nm">Лента постов<small>${esc(countsLine(c) || "постов на проверке нет")}</small></span><i class="chev"></i></a>`)
+    + `<a class="li${c.hasTemplate ? "" : " gold"}" href="/app/quran/?cycle=${esc(c.id)}&tpl=1"><span class="nm">Вид роликов<small>${c.hasTemplate ? "шаблон цикла: шрифт, место текста, фон, чтец, подписи" : "выберите готовый вид и нажмите «Одобрить вид»"}</small></span><i class="chev"></i></a>`
+    + (fresh ? "" : `<div class="li"><i class="dot ${STATUS[c.status][0]}"></i><span class="nm">${STATUS[c.status][1]}<small>${c.next ? `следующий пост начнётся с аята ${esc(c.next)} · запас ${c.reserve} ${plural(c.reserve, "пост", "поста", "постов")}` : "все аяты цикла разобраны"}</small></span></div>`)
+    + `</div>`
+    + `<div class="sec">Название и описание</div><div class="grp"><label class="li"><span class="nm" style="flex:none">Название</span><input id="name" type="text" maxlength="60" value="${esc(c.name)}" autocomplete="off" /></label></div>`
+    + `<div class="note" style="padding-bottom:6px">Описание для себя: о чём цикл. По нему ИИ пишет наказ.</div><textarea id="about" maxlength="600" placeholder="Например: разбор трудных слов последнего джуза, что о них сказали муфассиры">${esc(c.about)}</textarea>`
+    + `<div class="sec">Что берём из тафсиров</div><div class="grp">`
+    + `<label class="li"><span class="nm">Что искать</span><select id="mode">${opt(M.modes.map((m) => [m.id, m.title]), s.mode)}</select></label>`
+    + `<label class="li"><span class="nm">Уровень зрителя</span><select id="level">${opt(M.levels.map((l) => [l.id, l.title]), s.level)}</select></label>`
+    + `<label class="li"><span class="nm">Слов на разбор из аята</span><select id="words">${opt([[0, "как решит ИИ"], [1, "1 самое трудное"], [2, "2"], [3, "3"]], s.words)}</select></label>`
+    + `<label class="li"><span class="nm">Длина текста, знаков</span><input id="maxChars" type="number" inputmode="numeric" min="300" max="6000" step="100" value="${s.maxChars}" /></label></div>`
+    + `<div class="note" id="modeAbout"></div>`
+    + `<div class="sec">Наказ для ИИ</div><textarea id="prompt" class="tall" maxlength="4000" placeholder="Что выбирать в этом цикле и что не брать. Можно оставить пустым или нажать «Написать за меня».">${esc(s.prompt)}</textarea>`
+    + `<button type="button" id="draft" class="gl"${M.ai ? "" : " disabled"}>Написать за меня</button>`
+    + `<div class="sec">Аяты</div><div class="grp">`
+    + `<label class="li"><span class="nm">Джуз целиком</span><select id="juz">${opt([["", "не выбран"], ...M.juz.map((_, i) => [i + 1, `Джуз ${i + 1}`])], "")}</select></label>`
+    + `<label class="li"><span class="nm">Начать с суры</span><select id="sSurah"${started ? " disabled" : ""}>${opt(surahs, s.start.surah)}</select></label>`
+    + `<label class="li"><span class="nm">С аята</span><input id="sAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.start.ayah}"${started ? " disabled" : ""} /></label>`
+    + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt([["", "до конца Корана"], ...surahs], s.end ? s.end.surah : "")}</select></label>`
+    + `<label class="li"><span class="nm">На аяте</span><input id="eAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.end ? s.end.ayah : ""}" placeholder="последний" /></label>`
+    + `<label class="li"><span class="nm">Шаг</span><select id="step">${opt(STEPS, stepVal)}</select></label></div>`
+    + `<div class="note">${started ? "Начало цикла уже не меняется: первый пост создан. " : ""}Руку — смысловой отрывок суры. В коротких сурах удобно идти по руку, в длинных — по одному или нескольким аятам.</div>`
+    + `<div class="sec">Книги</div>`
+    + GROUPS.map(([g, t]) => { const list = M.books.filter((b) => b.group === g); return list.length ? `<div class="note" style="padding:8px 4px 6px">${t}</div><div class="grp">${list.map((b) => `<label class="li"><span class="nm">${esc(b.title)}<small class="book">${esc(b.line || b.book)}</small>${b.fame ? `<small class="fame">${esc(b.fame)}</small>` : ""}</span><input type="checkbox" data-book="${esc(b.id)}"${books.has(b.id) ? " checked" : ""} /></label>`).join("")}</div>` : ""; }).join("")
+    + `<div class="note">Чем больше книг, тем дольше и дороже готовится каждый пост. Обычно хватает трёх или четырёх.</div>`
+    + `<div class="sec">Расписание и запас</div><div class="grp">`
+    + `<label class="li"><span class="nm">Роликов в день</span><select id="perDay">${opt([[1, "1"], [2, "2"]], s.times.length)}</select></label>`
+    + `<label class="li"><span class="nm">Время выхода</span><input id="t1" type="time" value="${esc(s.times[0])}" /></label>`
+    + `<label class="li" id="t2row"><span class="nm">Второй ролик</span><input id="t2" type="time" value="${esc(s.times[1] || "20:00")}" /></label>`
+    + `<label class="li"><span class="nm">Запас, дней</span><input id="ahead" type="number" inputmode="numeric" min="1" max="30" value="${s.ahead}" /></label></div>`
+    + `<div class="note">Бот держит готовыми посты на столько дней вперёд. Выход по расписанию во все площадки появится на следующем этапе; пока смонтированный ролик приходит в чат бота.</div>`
+    + `<button type="button" id="save" class="make">${fresh ? "Сохранить и запустить цикл" : "Сохранить настройки"}</button>`
+    + (fresh ? "" : `<div class="sec">Управление</div><div class="grp">`
+      + `<button type="button" class="li" id="more"><span class="nm">Подготовить ещё один пост сейчас</span></button>`
+      + (c.status === "active" ? `<button type="button" class="li" id="pause"><span class="nm">Поставить на паузу</span></button>` : c.status === "paused" ? `<button type="button" class="li gold" id="resume"><span class="nm">Продолжить цикл</span></button>` : "")
+      + `</div>`)
+    + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить цикл</span></button></div>`;
+
+  $("back").onclick = () => goPage("/app/factory/");
+  const paint = () => {
+    const lv = M.levels.find((l) => l.id === $("level").value);
+    $("modeAbout").textContent = [M.modes.find((m) => m.id === $("mode").value)?.about, lv ? `Зритель: ${lv.title.toLowerCase()}, ${lv.about}` : ""].filter(Boolean).join(". ");
+    $("t2row").style.display = $("perDay").value === "2" ? "" : "none";
+    $("eAyah").disabled = !$("eSurah").value;
+  };
+  paint();
+  let booksTouched = s.books.length > 0;
+  let modeWas = $("mode").value;
+  $("mode").onchange = () => {
+    paint();
+    // Книги не трогали или отмечены ровно книги прежнего режима: показываем книги нового режима.
+    const defs = (id) => M.modes.find((m) => m.id === id)?.defaults || [];
+    const ticked = [...root.querySelectorAll("[data-book]")].filter((b) => b.checked).map((b) => b.dataset.book);
+    const asWas = ticked.length === defs(modeWas).length && ticked.every((b) => defs(modeWas).includes(b));
+    if (!booksTouched || asWas) { const d = new Set(defs($("mode").value)); root.querySelectorAll("[data-book]").forEach((b) => { b.checked = d.has(b.dataset.book); }); }
+    modeWas = $("mode").value;
+  };
+  root.querySelectorAll("[data-book]").forEach((b) => { b.onchange = () => { booksTouched = true; }; });
+  $("perDay").onchange = paint; $("level").onchange = paint; $("eSurah").onchange = () => { paint(); if (!$("eSurah").value) $("eAyah").value = ""; };
+  $("juz").onchange = () => {
+    const j = Number($("juz").value); if (!j) return;
+    const e = juzEnd(M, j);
+    if (!started) { $("sSurah").value = M.juz[j - 1][0]; $("sAyah").value = M.juz[j - 1][1]; }
+    $("eSurah").value = e.surah; $("eAyah").value = e.ayah; paint();
+  };
+  const collect = () => {
+    const step = $("step").value, eS = Number($("eSurah").value);
+    const picked = [...root.querySelectorAll("[data-book]")].filter((b) => b.checked).map((b) => b.dataset.book);
+    return {
+      mode: $("mode").value, prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
+      step: step === "ruku" ? "ruku" : "ayahs", stepN: step === "ruku" ? 1 : Number(step),
+      books: booksTouched ? picked : [],
+      start: { surah: Number($("sSurah").value), ayah: Number($("sAyah").value) || 1 },
+      end: eS ? { surah: eS, ayah: Number($("eAyah").value) || M.surahs[eS - 1].ayahs } : null,
+      times: $("perDay").value === "2" ? [$("t1").value || "12:00", $("t2").value || "20:00"] : [$("t1").value || "12:00"],
+      tz: s.tz, ahead: Number($("ahead").value) || 7,
+    };
+  };
+  $("draft").onclick = async () => {
+    const b = $("draft"); b.disabled = true; b.textContent = "Пишу наказ…";
+    try {
+      const r = await api(`/factory/cycles/${id}/prompt`, { method: "POST", body: JSON.stringify({ name: $("name").value, about: $("about").value, mode: $("mode").value, level: $("level").value }) });
+      $("prompt").value = r.prompt; toast("Наказ написан. Поправьте его под себя и сохраните");
+    } catch (e) { toast(e.message); }
+    b.disabled = false; b.textContent = "Написать за меня";
+  };
+  $("save").onclick = async () => {
+    const st = collect();
+    if (booksTouched && !st.books.length) return toast("Отметьте хотя бы одну книгу");
+    if (st.books.length > 8) return toast("Не больше восьми книг");
+    if (st.start.ayah > M.surahs[st.start.surah - 1].ayahs) return toast(`В суре ${M.surahs[st.start.surah - 1].name} только ${M.surahs[st.start.surah - 1].ayahs} аятов`);
+    if (st.end && st.end.ayah > M.surahs[st.end.surah - 1].ayahs) return toast(`В суре ${M.surahs[st.end.surah - 1].name} только ${M.surahs[st.end.surah - 1].ayahs} аятов`);
+    if (st.end && (st.end.surah < st.start.surah || (st.end.surah === st.start.surah && st.end.ayah < st.start.ayah))) return toast("Конец цикла стоит раньше начала");
+    if (!c.hasTemplate && fresh) toast("Настройки сохранены. Теперь одобрите вид: цикл запустится после этого");
+    $("save").disabled = true;
+    try {
+      const r = await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ name: $("name").value, about: $("about").value, settings: st }) });
+      if (fresh && r.status === "active") toast("Цикл запущен. Первые посты появятся в ленте через несколько минут"); else if (c.hasTemplate || !fresh) toast("Сохранено");
+      await showCycle(id); window.scrollTo(0, 0);
+    } catch (e) { toast(e.message); $("save").disabled = false; }
+  };
+  const act = (elId, fn) => { const b = $(elId); if (b) b.onclick = () => fn().catch((e) => toast(e.message)); };
+  act("more", async () => { await api(`/factory/cycles/${id}/more`, { method: "POST", body: "{}" }); toast("Готовлю ещё один пост. Он появится в ленте через несколько минут"); await showCycle(id); });
+  act("pause", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); await showCycle(id); });
+  act("resume", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "active" }) }); await showCycle(id); });
+  $("del").onclick = () => {
+    const text = `Удалить цикл «${c.name}» и все его посты? Вернуть будет нельзя.`;
+    const run = (ok) => { if (ok) api(`/factory/cycles/${id}`, { method: "DELETE" }).then(() => goPage("/app/factory/"), (e) => toast(e.message)); };
+    if (tg?.showConfirm && tg.initData) tg.showConfirm(text, run); else run(window.confirm(text));
+  };
+}
+
+// Переходы внутри раздела не оставляют следа в истории окна: «Назад» Telegram всегда ведёт на шаг вверх.
+root.addEventListener("click", (e) => { const a = e.target.closest("a.li"); if (a) { e.preventDefault(); goPage(a.getAttribute("href")); } });
+
+async function start() {
+  // Ссылка из бота: меняется на пропуск для этого браузера и уходит из адреса.
+  const k = q.get("k");
+  if (k) {
+    await login(k).catch(() => false);
+    q.delete("k");
+    history.replaceState(null, "", location.pathname);
+  }
+  try {
+    const id = q.get("cycle");
+    if (id) await showCycle(id); else await showList();
+  } catch (e) {
+    if (e.code === "unauthorized" && !tg?.initData) return showLogin();
+    root.innerHTML = `<h1>Контент-завод</h1><p class="empty">${esc(e.message)}</p>${e.code === "not_found" ? '<button type="button" class="gl" id="toList">К списку циклов</button>' : ""}`;
+    const b = $("toList"); if (b) b.onclick = () => goPage("/app/factory/");
+  }
+}
+
+/** Ссылка из бота (или её ключ) → пропуск для этого браузера. */
+async function login(k) {
+  const r = await fetch("/factory-login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.pass) return false;
+  try { localStorage.setItem(PASS, j.pass); } catch { /* закрытое хранилище */ }
+  if (!tg?.initData) auth = j.pass;
+  return true;
+}
+
+// Вход в браузере без Telegram. У ярлыка на экране «Домой» своя память (iPhone не делит её с Safari), поэтому ссылку
+// из бота можно вставить прямо сюда, а не только открыть.
+function showLogin() {
+  setPageBack(null);
+  root.innerHTML = `<h1>Контент-завод</h1><p class="lead">Чтобы войти, напишите боту /zavod, нажмите «Ссылка для браузера» и вставьте её сюда. Ссылка действует 10 минут, вход запоминается на 30 дней.</p>`
+    + `<div class="grp"><label class="li"><span class="nm" style="flex:none">Ссылка</span><input id="lnk" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="вставьте ссылку из бота" aria-label="Ссылка из бота" /></label></div>`
+    + `<button type="button" id="enter" class="make">Войти</button>`;
+  $("enter").onclick = async () => {
+    const raw = $("lnk").value.trim();
+    // Годится и вся ссылка, и только её ключ после «k=».
+    const k = (/[?&]k=([^&#\s]+)/.exec(raw)?.[1] || raw).trim();
+    if (!k) { $("lnk").focus(); return toast("Вставьте ссылку из бота"); }
+    $("enter").disabled = true;
+    const ok = await login(k).catch(() => false);
+    if (ok) return start();
+    $("enter").disabled = false;
+    toast("Ссылка не подошла или устарела. Возьмите новую у бота: /zavod");
+  };
+}
+start();

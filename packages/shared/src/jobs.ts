@@ -58,6 +58,8 @@ export interface RenderRequest {
   fitText?: boolean;
   /** Text over the whole reel at the top (Quran: «Аль-Бакара · 23»), each with its own time. */
   labels?: ReelLabel[];
+  /** «Паспорт ролика» (Mi 2026-12-19): a small QR code with this link (to the page of sources) over the whole reel. */
+  qr?: { text: string };
   brandbook: Brandbook;
   callbackUrl: string;
   callbackToken: string;

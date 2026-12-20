@@ -203,6 +203,18 @@ body.picking .drum .veil { opacity: 1; }
 body.picking .drum .live { opacity: 1; }
 .drum .ln { font-size: 28px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; background: linear-gradient(100deg, #F6E3AE 0%, #E2C27A 30%, #C5A059 55%, #F0D79A 80%, #B8924A 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: var(--accent-light); }
 .drum .la { font-size: 16px; color: #E3C886; font-variant-numeric: tabular-nums; }
+/* Строка темы под надписью (Mi 2026-12-19): вторичный текст 14 px (HIG Footnote/Subheadline), до двух строк; подпись
+   разметки — как подписи колонок (11 px, разрядка), черта границы темы в колёсах — тем же золотом. Поле нажатия ≥ 44 px. */
+.drum .tp { justify-self: center; max-width: 100%; min-height: 44px; margin: -10px 0 -2px; padding: 4px 10px; border: 0; background: none; box-shadow: none; width: auto; cursor: pointer; border-radius: 12px;
+  display: grid; align-content: center; justify-items: center; gap: 2px; font-size: 14px; line-height: 1.3; font-weight: 400; color: #CFCBC2; -webkit-tap-highlight-color: transparent; }
+.drum .tp[hidden] { display: none; }
+.drum .tpl { display: flex; align-items: baseline; justify-content: center; gap: 6px; max-width: 100%; min-width: 0; white-space: nowrap; }
+.drum .tpl b { font-weight: 400; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.drum .tpm { flex: none; display: inline-flex; align-self: center; color: var(--accent); }
+.drum .tpm .th-mark { width: 20px; height: 20px; }
+.drum .tp em { flex: none; font-style: normal; color: var(--hint); font-variant-numeric: tabular-nums; }
+.drum .tp i { flex: none; font-style: normal; color: var(--accent); opacity: .6; }
+.drum .it.tb::before { content: ""; position: absolute; top: 0; left: 50%; width: 30px; margin-left: -15px; height: 2px; border-radius: 1px; background: var(--accent); opacity: .75; }
 .drum .caps, .drum .wheels { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px; gap: 4px; }
 .drum .caps { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--hint); text-align: center; margin-bottom: -8px; }
 .drum .wz { position: relative; }
@@ -238,8 +250,8 @@ body.picking .drum .col:nth-child(3) { transition-delay: .2s; }
 .drum .cnt { font-size: 13px; color: var(--hint); font-variant-numeric: tabular-nums; }
 .drum .cnt.over { color: #E58A6B; }
 .drum .done { width: auto; margin: 0; min-height: 48px; min-width: 200px; padding: 0 22px; border: 0; border-radius: 16px; cursor: pointer; font-weight: 800; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); box-shadow: 0 12px 30px rgba(197,160,89,.22); }
-.drum .frs, .drum .caps, .drum .foot { opacity: 0; transform: translateY(10px); transition: opacity .25s ease, transform .5s var(--ease); }
-body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { opacity: 1; transform: none; transition-delay: .32s; }
+.drum .frs, .drum .caps, .drum .foot, .drum .tp { opacity: 0; transform: translateY(10px); transition: opacity .25s ease, transform .5s var(--ease); }
+body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot, body.picking .drum .tp { opacity: 1; transform: none; transition-delay: .32s; }
 @media (prefers-reduced-motion: reduce) { .qmain, .drum *, .drum *::before, .ayf .v { transition-duration: .01s !important; transition-delay: 0s !important; } }
 
 /* «Текст аятов» в режиме «Частями»: части с номерами, как они пойдут в ролике. */
@@ -548,6 +560,8 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* Имена тафсиров длинные: в списке переносятся на вторую строку, а не обрезаются многоточием. */
 #tafsirSec #tfList .tf-li { padding-top: 11px; padding-bottom: 11px; }
 #tafsirSec #tfList .tf-nm { white-space: normal; }
+/* Подпись книги, арабской и русской (Mi 2026-12-19): что это за книга. Как подписи книг в «Цитатах»: 13 px серым, тем же цветом, что «1 166 знаков». */
+#tafsirSec #tfList .tf-nm small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.3; color: var(--hint); }
 #tafsirSec .tf-act { justify-content: center; color: var(--accent-light); font-weight: 600; }
 #tafsirSec .tf-tick { flex: none; width: 14px; height: 8px; margin: -4px 4px 0 0; border-left: 2.2px solid var(--accent-light); border-bottom: 2.2px solid var(--accent-light); transform: rotate(-45deg); opacity: 0; transition: opacity .15s; }
 #tafsirSec [aria-checked="true"] .tf-tick { opacity: 1; }
@@ -558,6 +572,8 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* «Полный текст / Выжимка»: сегменты iOS, как .sg на экране (32 pt, подложка серая, выбранный светлее). */
 #tafsirSec .tf-seg { display: flex; gap: 0; margin: 6px 0 0; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, .26); }
 #tafsirSec .tf-seg button { flex: 1; width: auto; min-height: 32px; margin: 0; padding: 0 6px; border: 0; border-radius: 7px; background: none; font-size: 15px; font-weight: 500; color: rgba(255, 255, 255, .85); box-shadow: none; transition: background .15s; }
+#tafsirSec .tf-seg.many { flex-wrap: wrap; }
+#tafsirSec .tf-seg.many button { flex: 1 1 50%; min-height: 36px; line-height: 1.2; }
 #tafsirSec .tf-seg button.on { background: rgba(255, 255, 255, .2); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); font-weight: 600; color: #fff; }
 #tafsirSec .tflen button { min-height: 36px; border-radius: 9px; background: var(--card); border-color: transparent; }
 #tafsirSec .tflen button.on { background: linear-gradient(135deg, var(--accent-light), var(--accent)); color: var(--accent-text); }
@@ -567,9 +583,85 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 #tafsirSec .tf-again { display: block; width: auto; margin: 6px auto 0; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--accent-light); font-size: 15px; font-weight: 600; }
 #tafsirSec .tfedit { margin-top: 8px; border: 0; border-radius: 12px; background: var(--card); }
 #tafsirSec .tfedit textarea { font-size: 16px; line-height: 1.5; }
+/* Отменить / вернуть / «Скопировать всё» над полем (Mi 2026-12-19): 44 pt под палец (Apple HIG), иконки 22 px, как в Заметках. */
+#tafsirSec .tftools { display: flex; align-items: center; gap: 2px; padding: 0 8px 0 4px; border-bottom: .5px solid rgba(255, 255, 255, .1); }
+#tafsirSec .tftools .grow { flex: 1; }
+#tafsirSec .tfic { display: flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--accent-light); box-shadow: none; -webkit-tap-highlight-color: transparent; }
+#tafsirSec .tfic:active:not(:disabled) { background: rgba(255, 255, 255, .06); }
+#tafsirSec .tfic:disabled { color: rgba(235, 235, 245, .3); opacity: 1; cursor: default; }
+#tafsirSec .tftools .tflink { min-height: 44px; padding: 0 6px; font-size: 15px; color: var(--accent-light); }
 #tafsirSec .tfedit:focus-within { box-shadow: inset 0 0 0 1px rgba(197, 160, 89, .6); }
 #tafsirSec .tfmeta { border-top: .5px solid rgba(255, 255, 255, .1); }
 #tafsirSec .tfplayer { margin-top: 8px; border: 0; border-radius: 12px; background: var(--card); }
+/* «Цитаты из тафсиров» (Mi 2026-12-19, только владельцу): книги строками, темы капсулами, карточки по аятам. */
+#tafsirSec.tq-mode #tfList { display: none; }
+#tafsirSec .tq-gh { padding: 14px 4px 0; font-size: 13px; line-height: 1.3; color: var(--hint); }
+#tafsirSec .tq-book { padding-top: 9px; padding-bottom: 9px; cursor: pointer; }
+#tafsirSec .tq-book .tf-nm { white-space: normal; }
+#tafsirSec .tq-book small { display: block; margin-top: 1px; font-size: 13px; line-height: 1.3; color: var(--hint); }
+/* Чем книга выдающаяся, отдельной строкой под названием (Mi 2026-12-20). */
+#tafsirSec .tf-nm small.book { color: rgba(235, 235, 245, .78); }
+#tafsirSec .tf-nm small.fame { margin-top: 4px; }
+#tafsirSec .tq-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#tafsirSec .tq-chip { width: auto; min-height: 36px; margin: 0; padding: 0 14px; border: 0; border-radius: 18px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 15px; font-weight: 500; box-shadow: none; }
+#tafsirSec .tq-chip.on { background: linear-gradient(135deg, var(--accent-light), var(--accent)); color: var(--accent-text); font-weight: 600; }
+#tafsirSec #tqState:empty { display: none; }
+#tafsirSec .tq-picked { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; padding: 0 4px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#tafsirSec .tq-picked.hidden { display: none; }
+#tafsirSec .tq-picked span { flex: 1; min-width: 0; line-height: 1.25; white-space: nowrap; }
+#tafsirSec .tq-picked small { display: block; font-size: 13px; font-weight: 400; color: var(--hint); }
+#tafsirSec .tq-picked .tflink { min-height: 44px; padding: 0 2px; font-size: 15px; color: var(--accent-light); }
+/* Заголовок аята — гармошка (Mi 2026-12-19): вся строка 44 pt под палец (Apple HIG), шеврон как у строк iOS,
+   поворот 0,2 с (Material: короткие переходы 150–200 мс). */
+#tafsirSec .tq-ay { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin: 8px 0 0; padding: 0 4px; border: 0; background: none; box-shadow: none; text-align: left;
+  font-size: 13px; font-weight: 400; line-height: 1.3; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); -webkit-tap-highlight-color: transparent; cursor: pointer; }
+#tafsirSec .tq-ay span { flex: 1; min-width: 0; }
+#tafsirSec .tq-ay small { flex: none; font-size: 13px; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+#tafsirSec .tq-chev { flex: none; width: 8px; height: 8px; margin: 0 6px 3px 2px; border-right: 2px solid rgba(235, 235, 245, .3); border-bottom: 2px solid rgba(235, 235, 245, .3); transform: rotate(45deg); transition: transform .2s; }
+#tafsirSec .tq-ay[aria-expanded="false"] .tq-chev { transform: rotate(-45deg); margin-bottom: 0; }
+#tafsirSec .tq-body.hidden { display: none; }
+/* Блокнот к связке: своя заметка — поле 16 pt (без увеличения страницы в iOS), «＋ Заметка» строкой 44 pt. */
+#tafsirSec .tq-nbsec { color: var(--accent-light); }
+#tafsirSec .tq-note .tq-tag { color: var(--text); }
+#tafsirSec .tq-notetext { display: block; width: 100%; min-height: 72px; margin: 6px 0 0; padding: 8px 10px; border: 0; border-radius: 10px; background: rgba(118, 118, 128, .18); color: var(--text);
+  font-family: inherit; font-size: 16px !important; line-height: 1.5; resize: vertical; }
+#tafsirSec .tq-notetext:focus { outline: none; box-shadow: inset 0 0 0 1px rgba(197, 160, 89, .6); }
+#tafsirSec .tq-addnote { display: block; width: auto; min-height: 44px; margin: 2px 0 0; padding: 0 4px; border: 0; background: none; box-shadow: none; color: var(--accent-light); font-size: 15px; font-weight: 600; text-align: left; }
+#tafsirSec .tq-addnote:active { opacity: .6; }
+#tafsirSec .tq-nball { margin-top: 12px; }
+#tafsirSec .tq-act .tq-del { display: flex; align-items: center; justify-content: center; width: 44px; margin-right: auto; margin-left: -10px; padding: 0; }
+#tafsirSec .tq-nball .tf-act:disabled { color: rgba(235, 235, 245, .3); opacity: 1; }
+/* Поле «Текст для ролика» в 2,2 раза выше прежних 9 строк, около 245 px (Mi 2026-12-19: «расширить в раза 2, может быть 2,5»). */
+#tafsirSec .tfedit textarea { min-height: min(540px, 70vh); max-height: 85vh; }
+#tafsirSec .tq-card { margin-top: 8px; padding: 12px 14px 4px; border-radius: 12px; background: var(--card); transition: box-shadow .15s; }
+#tafsirSec .tq-card.on { box-shadow: inset 0 0 0 1.5px rgba(197, 160, 89, .7); }
+#tafsirSec .tq-top { display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 1.3; color: var(--hint); }
+#tafsirSec .tq-tag { flex: none; color: var(--accent-light); font-weight: 600; }
+#tafsirSec .tq-src { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tafsirSec .tq-sec { flex: none; font-variant-numeric: tabular-nums; }
+#tafsirSec .tq-ru { margin: 6px 0 0; font-size: 16px; line-height: 1.5; color: var(--text); user-select: text; -webkit-user-select: text; }
+#tafsirSec .tq-ar { margin: 10px 0 0; padding-top: 10px; border-top: .5px solid rgba(255, 255, 255, .1); font-family: "Amiri", "Scheherazade New", serif; font-size: 18px; line-height: 1.9; text-align: right; color: #E6E0D0; user-select: text; -webkit-user-select: text; }
+#tafsirSec .tq-ar.hidden { display: none; }
+#tafsirSec .tq-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 2px; margin-top: 2px; }
+#tafsirSec .tq-act button { width: auto; min-height: 44px; margin: 0; padding: 0 8px; white-space: nowrap; border: 0; background: none; box-shadow: none; color: var(--hint); font-size: 15px; font-weight: 500; }
+#tafsirSec .tq-act .tq-pick { color: var(--accent-light); font-weight: 600; }
+#tafsirSec .tq-act button:active { opacity: .6; }
+/* «Смысл и логика аятов» (Mi 2026-12-19: «выдели их отдельным оттенком, чтоб я не потерял»): Ибн Ашур, ар-Рази,
+   аль-Бикаи, Абу Хайян. Свой цвет — бирюзовый systemTeal тёмной темы iOS (#40C8E0, Apple HIG Color), он не спорит
+   с золотом приложения; контраст с карточкой #1c1c1e выше 7:1 (WCAG AAA). Заливка группы 10 %, как подложки iOS. */
+#tafsirSec { --logic: #40C8E0; }
+#tafsirSec .tf-sec.tq-g-logic, #tafsirSec .tq-gh.tq-g-logic { color: var(--logic); font-weight: 600; }
+#tafsirSec .tf-grp.tq-g-logic { background: linear-gradient(rgba(64, 200, 224, .1), rgba(64, 200, 224, .1)), var(--card); box-shadow: inset 0 0 0 .5px rgba(64, 200, 224, .35); }
+#tafsirSec .tf-grp.tq-g-logic .tf-tick { border-color: var(--logic); }
+#tafsirSec .tf-grp.tq-g-logic .switch:checked { background: var(--logic); box-shadow: 0 0 14px rgba(64, 200, 224, .22); }
+#tafsirSec .tq-card.tq-g-logic .tq-tag { color: var(--logic); }
+#tafsirSec .tq-card.tq-g-logic { box-shadow: inset 3px 0 0 rgba(64, 200, 224, .85); }
+#tafsirSec .tq-card.tq-g-logic.on { box-shadow: inset 3px 0 0 rgba(64, 200, 224, .85), inset 0 0 0 1.5px rgba(197, 160, 89, .7); }
+/* «Что уловил автор» под кусочком (режим «Логика связки»): подложка 10 % бирюзы, подпись 13 pt, текст 15 pt (iOS subheadline). */
+#tafsirSec .tq-why { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: rgba(64, 200, 224, .1); font-size: 15px; line-height: 1.45; color: var(--text); user-select: text; -webkit-user-select: text; }
+#tafsirSec .tq-why b { display: block; margin-bottom: 3px; font-size: 13px; font-weight: 600; color: var(--logic); }
+#tafsirSec #tqModeAbout:empty { display: none; }
+@media (max-width: 359px) { #tafsirSec .tq-act button { padding: 0 5px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { #tafsirSec.tfp.open { animation: none; } }
 /* «i» on a look card (Mi 2026-12-13: a small plain letter, no circle): the fonts of the look over its picture. */
 .pin .pk-i { position: absolute; z-index: 3; top: 0; left: 0; padding: 9px 18px 18px 11px; font: italic 600 13px/1 Georgia, "Times New Roman", serif; color: rgba(255,255,255,.8); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
@@ -819,7 +911,13 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .th-count { color: var(--hint); font-size: 15px; }
 /* Разметки тем (2026-12-19): сегменты «Все · Руку · Подтемы · Зухайли» под поиском, как .tx-seg, но в четыре доли (13 px: iOS segmented control). */
 .th-seg { grid-template-columns: repeat(4, 1fr); margin: 10px 0 2px; }
-.th-seg button { padding: 0 4px; font-size: 13px; }
+.th-seg button { padding: 0 4px; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+/* Знаки разметок (Mi 2026-12-19): контур 24×24, штрих 1.6, золото, как значок книги. В строке — 16 px перед названием,
+   в сегменте — 14 px перед словом (выбранный сегмент тёмный, знак цвета текста). */
+.th-mark { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-linecap: round; stroke-width: 1.6; stroke-linejoin: round; color: var(--accent); }
+.th-seg .th-mark { width: 14px; height: 14px; }
+.th-seg button.on .th-mark { stroke: currentColor; color: currentColor; }
+.th-sheet .rc-name .th-mark { display: inline-block; vertical-align: -2px; margin-right: 8px; }
 .th-sheet .th-back .or-ic { width: 20px; height: 20px; margin-left: -4px; }
 .th-title { padding: 16px 4px 4px; }
 .th-name { font: 600 22px/1.25 -apple-system, system-ui, sans-serif; color: var(--text); }

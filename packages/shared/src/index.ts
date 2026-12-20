@@ -19,3 +19,8 @@ export * from "./quran-themes.ts";
 export * from "./quran-zuhayli.ts";
 export * from "./quran-subtopics.ts";
 export * from "./quran-markup.ts";
+export * from "./tafsir-quotes.ts";
+export * from "./yt-trends.ts";
+export * from "./dalil.ts";
+export * from "./factory.ts";
+export * from "./tafsir-books.ts";

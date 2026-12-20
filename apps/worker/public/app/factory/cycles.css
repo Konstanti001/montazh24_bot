@@ -1,0 +1,56 @@
+/* «Контент-завод»: список циклов и настройки цикла. Сгруппированные списки как в шторках экрана «Reels Коран»
+   (screen.css: .os-grp, .li, .os-sec) и те же числа из design-foundations: строка 48 px, текст 17 px, подписи 13 px,
+   скругление 12 px, главная кнопка 50 px со скруглением 14 px, касание от 44 px. Общие правила Mini App (styles.css
+   делает каждую кнопку широкой плиткой) здесь сброшены. */
+body { background: #08080A; padding-bottom: var(--tg-bottom); }
+.fzp { max-width: 560px; margin: 0 auto; padding: 8px 16px 32px; font: 17px/1.3 -apple-system, system-ui, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+.fzp button, .fzp a.li { display: block; width: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; color: inherit; text-align: left; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.fzp label { margin: 0; font-size: inherit; }
+.fzp .hd { display: flex; align-items: center; min-height: 44px; margin: 0 -8px; }
+.fzp .hd b { flex: 1; min-width: 0; padding: 0 4px; text-align: center; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fzp .hd .bk, .fzp .hd .sp { flex: none; width: 76px; min-height: 44px; }
+.fzp .hd .bk { position: relative; padding-left: 22px; color: var(--accent); }
+.fzp .hd .bk::before { content: ""; position: absolute; left: 8px; top: 50%; width: 10px; height: 10px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-50%) rotate(45deg); }
+.fzp h1 { margin: 12px 4px 4px; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
+.fzp .lead { margin: 0 4px 16px; font-size: 15px; line-height: 1.4; color: var(--hint); }
+.fzp .sec { padding: 20px 4px 6px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); }
+.fzp .note { padding: 6px 4px 0; font-size: 13px; line-height: 1.35; color: var(--hint); }
+.fzp .grp { background: var(--card); border-radius: 12px; overflow: hidden; }
+/* Строка-кнопка и строка-ссылка названы с тегом: иначе сброс кнопок выше (он точнее) снимает у них отступы и раскладку. */
+.fzp .li, .fzp button.li, .fzp a.li { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 14px; }
+.fzp .li + .li::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
+.fzp button.li:active, .fzp a.li:active { background: rgba(255, 255, 255, .05); }
+.fzp .li .nm { flex: 1; min-width: 0; }
+.fzp .li .nm small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.3; color: var(--hint); }
+/* Книга: «название — перевод, век», ниже чем она выдающаяся (Mi 2026-12-20). Отступы как у ячейки iOS с подзаголовком. */
+.fzp .li .nm small.book { color: rgba(235, 235, 245, .78); }
+.fzp .li .nm small.fame { margin-top: 4px; }
+.fzp .li:has(.fame) { padding-top: 10px; padding-bottom: 10px; }
+.fzp .li .val { flex: none; max-width: 60%; color: var(--hint); font-size: 16px; text-align: right; }
+.fzp .li .chev { flex: none; width: 8px; height: 8px; border-right: 2px solid var(--hint); border-top: 2px solid var(--hint); transform: rotate(45deg); opacity: .7; }
+.fzp .li .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--hint); }
+.fzp .li .dot.on { background: #2fb36a; }
+.fzp .li .dot.wait { background: var(--accent); }
+.fzp .li.red .nm { color: #FF6961; }
+.fzp .li.gold .nm { color: var(--accent-light); }
+.fzp .li input[type="text"], .fzp .li input[type="number"], .fzp .li input[type="time"], .fzp .li select {
+  flex: 1; min-width: 0; width: auto; height: 36px; margin: 0; padding: 0; border: 0; outline: 0; border-radius: 0; background: none; color: var(--text); font: inherit; text-align: right; -webkit-appearance: none; appearance: none; }
+.fzp .li select { text-align-last: right; color: var(--accent-light); }
+.fzp .li select option { color: #111; }
+.fzp .li input[type="number"] { flex: none; width: 76px; font-variant-numeric: tabular-nums; }
+.fzp .li input[type="time"] { flex: none; width: 96px; color: var(--accent-light); color-scheme: dark; }
+.fzp .li input[type="checkbox"] { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.fzp textarea { display: block; width: 100%; min-height: 96px; margin: 0; padding: 12px 14px; border: 0; outline: 0; resize: vertical; border-radius: 12px; background: var(--card); color: var(--text); font: 17px/1.45 -apple-system, system-ui, sans-serif; }
+.fzp textarea.tall { min-height: 168px; }
+.fzp .li:focus-within { background: rgba(255, 255, 255, .04); }
+.fzp button:focus-visible, .fzp a:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+.fzp .make { display: block; width: 100%; height: 50px; margin-top: 20px; border-radius: 14px; font-size: 17px; font-weight: 600; text-align: center; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); box-shadow: 0 10px 26px rgba(197, 160, 89, .22); transition: transform .12s ease; }
+.fzp .make:active { transform: scale(.98); }
+.fzp .make:disabled { opacity: .4; box-shadow: none; }
+.fzp .gl { display: block; width: 100%; height: 50px; margin-top: 12px; border-radius: 14px; font-size: 17px; text-align: center; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14); }
+.fzp .steps { display: flex; gap: 6px; margin: 4px 4px 0; font-size: 13px; color: var(--hint); }
+.fzp .steps b { color: var(--accent-light); font-weight: 600; }
+.fzp .empty { margin: 48px 8px; text-align: center; color: var(--hint); font-size: 15px; line-height: 1.45; }
+.fz-toast { position: fixed; left: 50%; bottom: calc(var(--tg-bottom) + 24px); z-index: 99; max-width: min(88vw, 420px); padding: 10px 16px; border-radius: 14px; background: rgba(40, 40, 46, .96); color: #fff; font: 15px/1.35 -apple-system, system-ui, sans-serif; text-align: center; opacity: 0; pointer-events: none; transform: translate(-50%, 8px); transition: opacity .2s ease, transform .2s ease; }
+.fz-toast.in { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .fz-toast, .fzp .make { transition: none; } }

@@ -64,8 +64,18 @@ export const QuranPrefsSchema = z.object({
   tafsirText: opt(z.string().max(MAX_TAFSIR_CHARS)),
   tafsirFor: opt(z.string().max(200)),
   /** "full": the source's text; "summary": a summary of about `tafsirSec` seconds, made again for new ayahs. */
-  tafsirMode: opt(z.enum(["full", "summary"])),
+  tafsirMode: opt(z.enum(["full", "summary", "quotes"])),
+  /** «Цитаты из тафсиров» (Mi 2026-12-19): the books ticked on the tafsir page, and whether a quote starts with its book. */
+  quoteBooks: opt(z.array(z.string().max(60)).max(40)),
+  /** What the AI looks for («Ключевые цитаты», «Логика связки», …) and the books ticked in each mode but the first. */
+  quoteMode: opt(z.string().max(20)),
+  quoteModeBooks: opt(z.record(z.string().max(20), z.array(z.string().max(60)).max(40))),
+  quoteName: opt(z.boolean()),
+  /** «Паспорт ролика» (Mi 2026-12-19): QR code in the reel and a link in its description to the page of the quotes' sources. */
+  quotePassport: opt(z.boolean()),
   tafsirSec: opt(z.number().int().min(10).max(300)),
+  /** «На русском (перевод ИИ)» for an Arabic tafsir (Mi 2026-12-19, only Mi for now). */
+  tafsirRu: opt(z.boolean()),
   tafsirVoice: opt(z.enum(["tts", "own"])),
   tafsirOwn: opt(z.string().uuid()),
   tafsirShow: opt(z.boolean()),
@@ -145,7 +155,7 @@ export function parseQuranPrefs(x: unknown): QuranPrefs {
  */
 export function newcomerDefaults(own: QuranPrefs): QuranPrefs {
   const { rows: _r, tafsirOn: _t1, tafsir: _t2, tafsirAyah: _t3, tafsirText: _t4, tafsirFor: _t5, tafsirMode: _t6, tafsirSec: _t7,
-    tafsirVoice: _t8, tafsirOwn: _t9, tafsirShow: _t10, myOn: _m, query: _q, pinFrames, trVoice: _v, trWhen: _w, ...rest } = own;
+    tafsirVoice: _t8, tafsirOwn: _t9, tafsirShow: _t10, quoteBooks: _t11, quoteName: _t12, quotePassport: _t13, myOn: _m, query: _q, pinFrames, trVoice: _v, trWhen: _w, ...rest } = own;
   const out: QuranPrefs = { ...rest, read: "ar", trOn: true, subsOn: true, myOn: false, stock: true, output: "reel" };
   if (!out.translation || out.translation === "none") out.translation = "ru.kuliev";
   // Only the chosen card's frame look goes along: the other cards keep their own.

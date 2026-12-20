@@ -17,6 +17,17 @@ export const pickTo = (r, to) => ({ surah: r.surah, from: Math.min(r.from, to), 
 export function nextRow(last, ayahsOf) {
   return last.to < ayahsOf(last.surah) ? { surah: last.surah, from: last.to + 1, to: last.to + 1 } : { surah: Math.min(114, last.surah + 1), from: 1, to: 1 };
 }
+/**
+ * Темы выбранных аятов для строки под надписью наверху барабана (просьба Mi 2026-12-19: «чтобы было понятно границы»):
+ * `themes` — темы одной разметки ({surah, from, to, name}), ответ — темы, которых касаются аяты from…to суры, по порядку.
+ */
+export function topicsIn(themes, surah, from, to) {
+  return (themes || []).filter((t) => t.surah === surah && t.to >= from && t.from <= to);
+}
+/** Аяты суры, с которых начинается новая тема (кроме первого): над ними в колёсах «от» и «до» черта границы. */
+export function topicStarts(themes, surah) {
+  return new Set((themes || []).filter((t) => t.surah === surah && t.from > 1).map((t) => t.from));
+}
 /** Где колесо остановится после броска: всегда ровно на строке и в пределах списка. */
 export function settle(pos, velocity, rowH, count) {
   return Math.max(0, Math.min(count - 1, Math.round(pos - (velocity * 330) / rowH)));
@@ -25,6 +36,7 @@ export function settle(pos, velocity, rowH, count) {
 // ---------- колесо ----------
 const H = 44, DEG = 20, STEP = (DEG * Math.PI) / 180, POOL = 11;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const tg = () => globalThis.Telegram?.WebApp;
 
 function wheel(el, o) {
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -62,6 +74,8 @@ function wheel(el, o) {
   const hand = (to) => { w.user = true; run(clamp(to, 0, last()), () => { const i = w.pos; w.user = false; if (i !== w.idx) { w.idx = i; o.pick(i); } o.tick(); }); };
   w.set = (i, anim, from) => { stop(); w.user = false; w.idx = i; items.forEach((it) => { it._i = -1; }); if (from != null) w.pos = from; if (anim && !calm) run(i); else { w.pos = i; w.paint(); } };
   w.live = () => (w.user ? w.near : w.idx);
+  /** Перерисовать строки (пришли темы или сменилась разметка: черты границ). */
+  w.redraw = () => { items.forEach((it) => { it._i = -1; }); w.paint(); };
 
   let drag = null;
   el.addEventListener("pointerdown", (e) => {
@@ -105,8 +119,12 @@ function wheel(el, o) {
  * Единый экран Корана (Mi 2026-12-18): o.label — часть строки с названием суры и аятами (из неё вылетает золотая
  * надпись; в ней виден первый фрагмент и счётчик «+N»); o.extra — блок настроек под колёсами (чтец, «Начать с»,
  * «На экране»); o.onShow / o.onHide — когда тёмный режим открылся и закрылся.
- * Возвращает { refresh, show, hide, isOpen, setRange }: refresh — перерисовать строку после смены фрагментов снаружи,
- * setRange(r) — поставить аяты текущего фрагмента (колёса доезжают сами).
+ * Темы (Mi 2026-12-19): o.topics() — темы выбранной разметки или null (нет доступа, ещё не пришли); o.topicSrc() — её
+ * подпись («руку», для озвучки); o.topicMark() — знак разметки (SVG); o.nextTopicSrc() — сменить разметку. Под названием
+ * суры встаёт строка с темой и её аятами (вместо «аяты N–M»), в колёсах «от»
+ * и «до» черта над аятом, с которого начинается новая тема. marks() — перерисовать их, когда темы пришли.
+ * Возвращает { refresh, show, hide, isOpen, setRange, marks, current }: refresh — перерисовать строку после смены фрагментов снаружи,
+ * setRange(r) — поставить аяты текущего фрагмента (колёса доезжают сами); current() — номер этого фрагмента с 0.
  */
 export function mountDrum(o) {
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -133,7 +151,10 @@ export function mountDrum(o) {
   const cs = col("Сура"), cf = col("От аята"), ct = col("До аята");
   wz.append(mk("div", "band"), wheels);
   const frs = mk("div", "frs"), foot = mk("div", "foot"), cnt = mk("span", "cnt"), done = mk("button", "done", "Готово"); done.type = "button";
-  foot.append(cnt, done); box.append(live, caps, wz, frs);
+  // Строка темы: название и аяты темы, нажатие меняет разметку (руку → подтемы → аз-Зухайли).
+  const tp = mk("button", "tp"); tp.type = "button"; tp.hidden = true;
+  tp.onclick = () => { if (!o.nextTopicSrc) return; o.nextTopicSrc(); tg()?.HapticFeedback?.selectionChanged?.(); marks(); };
+  foot.append(cnt, done); box.append(live, tp, caps, wz, frs);
   if (o.extra) box.append(o.extra);
   box.append(foot); root.append(veil, box); document.body.append(root);
 
@@ -144,8 +165,38 @@ export function mountDrum(o) {
     if (t < f) { if (wt.user) f = t; else t = f; }
     ln.textContent = name(s);
     la.textContent = t > f ? `аяты ${f}–${t}` : `аят ${f}`;
+    topicLine(s, f, t);
   }
-  const num = (it, i) => { it.textContent = String(i + 1); };
+  const themes = () => (o.topics ? o.topics() : null);
+  /** Строка под надписью: темы выбранных аятов с их границами, «Лицемеры · 8–20», две через «→», дальше «ещё N». */
+  function topicLine(s, f, t) {
+    const list = themes();
+    const on = Boolean(list && list.length);
+    tp.hidden = !on; root.classList.toggle("with-tp", on);
+    // Со строкой тем «аяты N–M» не нужна (Mi 2026-12-19: «на барабанах и так написано»): темы встают прямо под сурой.
+    la.hidden = on;
+    if (!on) return;
+    const hit = topicsIn(list, s, f, t), src = o.topicSrc ? o.topicSrc() : "тема";
+    tp.textContent = "";
+    // Каждая тема своей строкой: знак разметки, название (многоточие, если не влезло) и её аяты, которые не переносятся.
+    hit.slice(0, 2).forEach((x, k) => {
+      const line = mk("span", "tpl"), lead = k ? mk("i", null, "→") : mk("span", "tpm");
+      if (!k) lead.innerHTML = o.topicMark ? o.topicMark() : "";
+      line.append(lead, mk("b", null, x.name), mk("em", null, `${x.from}${x.to > x.from ? `–${x.to}` : ""}`));
+      if (k && hit.length > 2) line.append(mk("em", null, `и ещё ${hit.length - 2}`));
+      tp.append(line);
+    });
+    tp.setAttribute("aria-label", `Темы, ${src}: ${hit.map((x) => `${x.name}, аяты ${x.from}–${x.to}`).join("; ")}. Нажмите, чтобы сменить разметку`);
+  }
+  // Черта над аятом, с которого начинается новая тема выбранной разметки.
+  let starts = new Set(), startsOf = "";
+  const startSet = () => {
+    const list = themes(), key = `${R().surah}|${list ? list.length : 0}|${o.topicSrc ? o.topicSrc() : ""}`;
+    if (key !== startsOf) { startsOf = key; starts = topicStarts(list, R().surah); }
+    return starts;
+  };
+  const num = (it, i) => { it.textContent = String(i + 1); it.classList.toggle("tb", startSet().has(i + 1)); };
+  function marks() { startsOf = ""; wf.redraw(); wt.redraw(); head(); }
   const apply = (next) => { Object.assign(R(), next); render(); o.onChange(); };
   const ws = wheel(cs, { count: () => o.surahs.length, tick: head,
     draw: (it, i) => { it.textContent = ""; it.append(mk("small", null, String(i + 1)), o.surahs[i].name); },
@@ -225,5 +276,5 @@ export function mountDrum(o) {
   root.addEventListener("click", (e) => { if (e.target === root || e.target === box || e.target === live || e.target === caps || e.target === foot) hide(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) hide(); });
   load(0, false);
-  return { refresh: () => load(0, false), show, hide, isOpen: () => open, setRange: (r) => { Object.assign(R(), r); load(cur, true); o.onChange(); } };
+  return { refresh: () => load(0, false), show, hide, isOpen: () => open, setRange: (r) => { Object.assign(R(), r); load(cur, true); o.onChange(); }, marks, current: () => cur };
 }

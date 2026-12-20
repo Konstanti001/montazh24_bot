@@ -2,9 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scrubSurah, searchThemes, surahJump, themesOf, unpackThemes } from "../apps/worker/public/app/quran/themes.js";
-import { RUKU_COUNT, SURAH_NAMES, themeOf, themesFor } from "../packages/shared/src/index.ts";
+import { RUKU_COUNT, RUKU_ORDER, SURAH_NAMES, themeOf, themesFor } from "../packages/shared/src/index.ts";
 
-const all = unpackThemes(Array.from({ length: RUKU_COUNT }, (_, i) => { const t = themeOf(i + 1); return [t.n, t.surah, t.from, t.to, t.name]; }));
+const all = unpackThemes(RUKU_ORDER.map((n) => { const t = themeOf(n); return [t.n, t.surah, t.from, t.to, t.name]; }));
 const surahs = SURAH_NAMES.map((name, i) => ({ n: i + 1, name }));
 
 test("the page and the server give the same themes and the same main one", () => {
@@ -30,7 +30,7 @@ test("search by words of the theme, by the surah name, by «2:255»", () => {
 test("«Тема»: подпись под тумблером — темы аятов в порядке ролика, без повторов подряд", async () => {
   const { rowTopics } = await import("../apps/worker/public/app/quran/themes.js");
   const t = (n) => themeOf(n).name;
-  assert.deepEqual(rowTopics(all, [{ surah: 2, from: 5, to: 9 }]), [t(2), t(3)], "2:1–7 и 2:8–20 — две темы");
+  assert.deepEqual(rowTopics(all, [{ surah: 2, from: 5, to: 9 }]), [t(2), t(557), t(3)], "2:1–5, 2:6–7 (наше деление руку) и 2:8–20 — три темы");
   assert.deepEqual(rowTopics(all, [{ surah: 112, from: 1, to: 4 }]), [themesFor([{ surah: 112, from: 1, to: 4 }]).themes[0].name]);
   // Order of the rows, not of the Quran.
   const two = rowTopics(all, [{ surah: 112, from: 1, to: 4 }, { surah: 2, from: 255, to: 255 }]);
@@ -40,9 +40,9 @@ test("«Тема»: подпись под тумблером — темы аят
 test("«Текст аятов» по темам: подряд идущие карточки одной темы — одна рамка, бисмилла с темой следующего аята", async () => {
   const { themeRuns } = await import("../apps/worker/public/app/quran/themes.js");
   const t = (n) => themeOf(n).name;
-  // 2:5–10: руку 2:1–7 и 2:8–20 — две рамки по три карточки.
+  // 2:5–10: темы 2:1–5, 2:6–7 (наше деление руку) и 2:8–20 — три рамки.
   const keys = [5, 6, 7, 8, 9, 10].map((a) => `2:${a}`);
-  assert.deepEqual(themeRuns(all, keys).map((r) => [r.name, r.items]), [[t(2), [0, 1, 2]], [t(3), [3, 4, 5]]]);
+  assert.deepEqual(themeRuns(all, keys).map((r) => [r.name, r.items]), [[t(2), [0]], [t(557), [1, 2]], [t(3), [3, 4, 5]]]);
   // Бисмилла (1:1 перед другой сурой) лежит в рамке аята, который за ней.
   const withBasmala = themeRuns(all, ["1:1", "112:1", "112:2"]);
   assert.equal(withBasmala.length, 1);

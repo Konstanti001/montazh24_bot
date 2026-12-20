@@ -5,8 +5,8 @@
 // Жесты, плашки и меню — screen.js; сохранение, чтецы, сборка — quran.js (сюда он приходит как `H`).
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
-import { rowLabel } from "./drum.js?v=20261219tf";
-import { logoBaseY, logoDesignY } from "./zones.js?v=20261219tf";
+import { rowLabel } from "./drum.js?v=20261220wb";
+import { logoBaseY, logoDesignY } from "./zones.js?v=20261220wb";
 import { logoPad } from "../logostyle.js";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
@@ -69,7 +69,7 @@ export function roughTimeline(ayahs, show) {
     const dur = Math.max(1.5, letters(bare) / 5), L = arP.map((x) => Math.max(1, letters(x))), sum = L.reduce((x, y) => x + y, 0);
     // Басмала перед другой сурой идёт без номера, как в ролике.
     const num = a.key === "1:1" && keys[n + 1] && keys[n + 1] !== "1:2" ? "" : ` \u06DD${arDigits(String(a.key).split(":")[1] || "")}`;
-    starts.push({ key: a.key, start: t });
+    starts.push(a.first ? { key: a.first, to: a.key, start: t } : { key: a.key, start: t });
     let acc = 0;
     arP.forEach((x, i) => {
       const s = t + (dur * acc) / sum; acc += L[i];
@@ -79,6 +79,25 @@ export function roughTimeline(ayahs, show) {
     t += dur + GAP_SEC;
   });
   return { words, phrases, labels: starts, audio: [], duration: Math.max(1, t - GAP_SEC + 0.4) };
+}
+
+/**
+ * Связанные аяты до ответа сервера: блок целиком, как его соберёт ролик (`block` приходит с текстом аятов, mergeJoinedAyahs),
+ * ключ — первого аята, `to` — последнего. `together` — связывать ли сейчас (не после каждого предложения и не только перевод).
+ */
+export function joinRough(ayahs, together, num) {
+  if (!together || !ayahs?.some((a) => a.joined)) return ayahs;
+  const out = [];
+  for (let i = 0; i < ayahs.length; i++) {
+    const a = ayahs[i];
+    let j = i;
+    while (j < ayahs.length - 1 && ayahs[j].joined) j++;
+    const b = j > i ? a.block?.[num ? "num" : "plain"] : null;
+    if (!b) { out.push(a); continue; }
+    out.push({ ...b, key: ayahs[j].key, first: a.key });
+    i = j;
+  }
+  return out;
 }
 
 /**
@@ -93,7 +112,7 @@ export function withLead(d, sec, url) {
     words: [{ w: ISTIADHA_AR, start: lead, end: lead + sec, brk: d.words.some((w) => w.brk) || undefined }, ...d.words.map(mv)],
     phrases: [{ i0: 0, i1: 0, text: ISTIADHA_RU }, ...d.phrases.map((p) => ({ ...p, i0: p.i0 + 1, i1: p.i1 + 1 }))],
     labels: d.labels.map((x) => ({ ...x, start: x.start + shift })),
-    audio: [...(url ? [{ url, at: lead, from: 0 }] : []), ...(d.audio || []).map((a) => ({ ...a, at: a.at + shift }))],
+    audio: [...(url ? [{ kind: "ar", key: "istiadha", url, at: lead, dur: sec, from: 0, trim: true }] : []), ...(d.audio || []).map((a) => ({ ...a, at: a.at + shift }))],
     duration: d.duration + shift,
   };
 }
@@ -147,8 +166,12 @@ export function initFrame(H) {
   const OWN = { id: "own", own: true, title: "Мой стиль", note: "Стиль из редактора", page: { bgLook: "cinema", dim: 0, label: "", reciter: false, num: true, topic: false }, bg: { title: "облака" }, fonts: [] };
   const cfg = () => H.cfg();
   /** Карточки ленты: «Стандартный», «Мой стиль» (когда он есть или выбран), готовые виды. */
-  const looks = () => [cfg().std, ...(H.ownCard() ? [OWN] : []), ...(cfg().pins || [])].filter(Boolean);
-  const lookOf = (id) => (id === "own" ? OWN : looks().find((l) => l.id === id) || cfg().std || OWN);
+  const baseLooks = () => [cfg().std, ...(H.ownCard() ? [OWN] : []), ...(cfg().pins || [])].filter(Boolean);
+  // «Контент-завод» (Mi 2026-12-19): в ленте цикла карточки — посты. У всех один вид (шаблон цикла) и одни настройки:
+  // карточка поста — тот же вид под своим номером и названием, `alias` возвращает номеру поста вид шаблона.
+  const alias = (id) => (H.postLook && H.postLook(id)) || id;
+  const lookOf = (id) => { id = alias(id); return id === "own" ? OWN : baseLooks().find((l) => l.id === id) || cfg().std || OWN; };
+  const looks = () => { const posts = H.posts && H.posts(); return posts ? posts.map((p) => ({ ...lookOf(p.id), id: p.id, title: p.title })) : baseLooks(); };
   const D = {
     get surahs() { return cfg().surahs; }, get reciters() { return cfg().reciters; }, get maxAyahs() { return cfg().maxAyahs; },
     get motions() { return cfg().motions || []; }, get transitions() { return cfg().transitions || []; },
@@ -174,6 +197,7 @@ export function initFrame(H) {
     get titleOn() { return ck("titleOn"); }, set titleOn(v) { setCk("titleOn", v); },
     get titleText() { return $("titleText").value; }, set titleText(v) { H.setTitle(v); },
     get logoOn() { const l = H.logo(); return !!(l && l.has && l.enabled); }, set logoOn(v) { H.setLogoOn(v); },
+    get qrOn() { return H.qrOn(); }, set qrOn(v) { H.setQrOn(v); },
     get show() { return $("show").value || "ayah"; }, set show(v) { setVal("show", v); },
     get hl() { return ck("hlOn"); }, set hl(v) { setCk("hlOn", v); },
     get learn() { return ck("learnOn"); }, set learn(v) { setCk("learnOn", v); },
@@ -201,7 +225,7 @@ export function initFrame(H) {
   }
   /** Настройки вида: у каждого вида свои, от его значений по умолчанию и от того, что в нём меняли раньше. */
   function P(id) {
-    id = id || S.look;
+    id = alias(id || S.look);
     if (!per[id]) {
       const raw = { ...defaults(lookOf(id)), ...(H.savedFrame(id) || {}) };
       per[id] = new Proxy(raw, {
@@ -233,19 +257,31 @@ export function initFrame(H) {
   let TL = { total: 1, items: [], words: [], phrases: [], audio: [], real: false };
   function buildTL() {
     const real = H.timeline();
-    let d = real && real.words?.length && real.duration > 0 ? real : roughTimeline(H.ayahs(), S.show);
+    let d = real && real.words?.length && real.duration > 0 ? real : roughTimeline(joinRough(H.ayahs(), H.joinTogether?.(), H.numOn?.()), S.show);
     const ist = H.istiadha();
     if (ist) d = withLead({ ...d, labels: d.labels || [], phrases: d.phrases || [] }, ist.sec, ist.url);
     const keys = labelKeys((d.labels || []).map((x) => x.key));
     const firsts = new Set(S.rows.slice(1).map((r) => `${r.surah}:${r.from}`));
-    const items = (d.labels || []).map((x, i) => { const [s, a] = keys[i].split(":").map(Number); return { key: keys[i], s, a, t0: x.start, fragStart: i > 0 && firsts.has(x.key) }; });
+    // Связанные аяты (чтец не остановился) — один кадр с двумя номерами в подписи, как в ролике (`to` — последний аят блока).
+    const items = (d.labels || []).map((x, i) => {
+      const [s, a] = keys[i].split(":").map(Number), [s2, a2] = String(x.to || "").split(":").map(Number);
+      return { key: keys[i], s, a, ...(s2 === s && a2 > a ? { a2 } : {}), t0: x.start, fragStart: i > 0 && firsts.has(x.key) };
+    });
     if (!items.length) items.push({ key: "1:1", s: 1, a: 1, t0: 0, fragStart: false });
     TL = { total: Math.max(1, d.duration), items, words: d.words, phrases: d.phrases || [], audio: d.audio || [], real: d === real || (!!ist && !!real && real.duration > 0) };
+    // «Контент-завод»: тафсир листается на полоске после аятов, строка за строкой, как он пойдёт в ролике.
+    const tail = H.tailLines && H.tailLines();
+    TL.tail = tail && tail.sec > 0 && tail.lines.length ? tail : null;
   }
-  const limit = () => TL.total;
+  const limit = () => TL.total + (TL.tail ? TL.tail.sec : 0);
   /** Что показывает кадр в момент t: какой аят (от него фон), что на экране (part меняется вместе с текстом) и звучащие слова. */
   function at(t) {
     const it = TL.items; let i = 0;
+    if (TL.tail && t >= TL.total) {
+      const ln = TL.tail.lines, u = t - TL.total; let j = 0;
+      while (j < ln.length - 1 && u >= ln[j + 1].t0) j++;
+      return { i: it.length - 1, part: `tf${j}`, word: -1, wordTo: -1, ar: "", tr: ln[j].text, tf: true };
+    }
     while (i < it.length - 1 && t >= it[i + 1].t0) i++;
     const sc = screenAt(TL.words, TL.phrases, t);
     return { i, part: sc.key, word: sc.act ? sc.act[0] : -1, wordTo: sc.act ? sc.act[1] : -1, ar: sc.ar, tr: sc.tr };
@@ -271,13 +307,17 @@ export function initFrame(H) {
     return { top, h, bottom: 100 - top - h };
   }
   /** Что показать на карточках сейчас: текст части аята под ползунком времени, подписи, чтец, тема. */
-  function sample() {
-    const x = TL.items[cur.i] || TL.items[0], s = x.s, a = x.a, name = surahName(s), rec = recOf();
-    const m = NUM_RE.exec(cur.ar), text = m ? cur.ar.slice(0, m.index) : cur.ar;
+  const sample = () => sampleFor(TL.items[cur.i] || TL.items[0], cur.ar, cur.tr, cur.tf);
+  /** То же для любого аята и текста: карточка поста, который не открыт, показывает свой первый аят. */
+  function sampleFor(x, ar, tr, tf) {
+    const s = x.s, a = x.a, name = surahName(s), rec = recOf();
+    const m = NUM_RE.exec(ar), text = m ? ar.slice(0, m.index) : ar;
+    // Блок связанных аятов: «1:3–4», как ayahRangeLabel в сборке (номер аята — последнее число подписи).
+    const an = x.a2 ? `${a}–${x.a2}` : `${a}`, anAr = x.a2 ? `${digits(a)}\u200E–\u200E${digits(x.a2)}` : digits(a);
     return {
-      key: x.key, s, a, words: mushaf(text).split(/\s+/).filter(Boolean), w0: 0, tr: cur.tr || "", last: !!m, num: m ? m[1] : digits(a),
-      // Те же тексты, что у подписи в ролике (ayahLabel в shared).
-      label: { name: `${name} · ${a}`, pipe: `${s} | ${a}`, colon: `${s}:${a}`, bars: `| ${s}:${a} |`, namepipe: `${name} | ${a}`, dash: `${s} — ${a}`, diamond: `${s} ◆ ${a}`, dot: `${s} · ${a}`, arabic: `${digits(s)}:${digits(a)}`, aya: `${name}, аят ${a}` },
+      key: x.key, s, a: x.a2 || a, words: mushaf(text).split(/\s+/).filter(Boolean), w0: 0, tr: tr || "", last: !!m, num: m ? m[1] : digits(x.a2 || a), tf: !!tf,
+      // Те же тексты, что у подписи в ролике (ayahLabel / ayahRangeLabel в shared).
+      label: { name: `${name} · ${an}`, pipe: `${s} | ${an}`, colon: `${s}:${an}`, bars: `| ${s}:${an} |`, namepipe: `${name} | ${an}`, dash: `${s} — ${an}`, diamond: `${s} ◆ ${an}`, dot: `${s} · ${an}`, arabic: `${digits(s)}:${anAr}`, aya: x.a2 ? `${name}, аяты ${an}` : `${name}, аят ${a}` },
       rec: { ar: rec.ar || rec.title, ru: rec.title }, topic: topicOf(x.key),
     };
   }
@@ -289,6 +329,13 @@ export function initFrame(H) {
     if (p.numMark === "rosette" && n <= 286) return ` <span class="anum-r" data-k="num">${String.fromCodePoint(0xE000 + n)}</span>`;
     if (p.numMark === "ring") return ` <span class="anum${n > 99 ? " n3" : ""}" data-k="num"><span class="anum-d">${smp.num}</span></span>`;
     return ` <span class="pk-pnum" data-k="num">${smp.num}</span>`;
+  }
+  /** Внутренний номер блока связанных аятов («۝٣» в тексте) — тем же знаком, что номер в конце, как в ролике. */
+  function innerNum(p, w) {
+    const m = /^\u06DD([\u0660-\u0669]+)$/.exec(w);
+    if (!m) return null;
+    const n = Number(m[1].replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)));
+    return numMark(p, { a: n, num: m[1] }).trim();
   }
   const fontBy = (list, id) => (id ? list.find((f) => f.id === id) : undefined);
 
@@ -369,8 +416,9 @@ export function initFrame(H) {
     const tall = pv.ar.sy && pv.ar.sy !== 100 ? `transform:scaleY(${(pv.ar.sy / pv.ar.sx).toFixed(3)});` : "";
     const arSize = arBase * (arF.em || 0.603) * fitAr * ((pv.ar.sx || 100) / 100);
     const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
-    const arOn = S.arOn && smp.words.length, trOn = S.trOn && smp.tr;
-    const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp) : ""}</div>` : "";
+    // Строка тафсира (хвост полоски в ленте цикла) стоит на месте перевода и видна, даже когда перевод выключен.
+    const arOn = S.arOn && smp.words.length, trOn = (S.trOn || smp.tf) && smp.tr;
+    const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w) ?? esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp) : ""}</div>` : "";
     const tr = trOn ? `<div class="pk-ptr" data-k="tr" style="${fontCss(trF, (pv.tr.size || 40) * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${esc(smp.tr)}</div>` : "";
     const block = [labIn === "above" ? lab("above") : "", ar, d.line === "between" && arOn && trOn ? line(d.width) : "", tr, labIn === "below" ? lab("below") : "", d.line === "under" ? line(d.width) : ""].join("");
     const plateX = `${((plateBox.left / W) * 100).toFixed(2)}%`;
@@ -413,12 +461,22 @@ export function initFrame(H) {
         logo = `<div class="pk-lgfix" style="left:${cq(left)};top:${cq(top)}">${img}</div>`;
       }
     }
+    // «Паспорт ролика» (Mi 2026-12-19): QR-код источников цитат — отдельный слой, как логотип. Те же числа, что qrPos и
+    // drawQr в сборке: модуль 0,46 % ширины кадра, плашка 35 × 40,2 модуля, верхний правый угол ниже полосы плеера
+    // (7,5 % высоты у 9:16): левый, а правый — если в левом верхнем углу логотип.
+    let qr = "";
+    if (H.qrShown()) {
+      const mod = Math.max(3, Math.round(W * 0.0046)), qw = 35 * mod, qh = qw * 201 / 175;
+      const lgTL = lb && !lb.stack && (typeof lb.lg.x === "number" && typeof lb.lg.y === "number" ? lb.lg.x < 0.5 && lb.lg.y < 0.3 : lb.lg.corner === "topLeft");
+      const mx = Math.round(W * 0.045), my = F.h / W > 1.5 ? Math.round(F.h * 0.075) : mx;
+      qr = `<div class="pk-lgfix" style="left:${cq(lgTL ? W - qw - mx : mx)};top:${cq(my)}"><img class="pk-logo" data-k="qr" alt="QR-код источников" draggable="false" src="./qr-sample.svg" style="width:${cq(qw)};height:${cq(qh)};opacity:1"></div>`;
+    }
     const recEl = p.reciter ? `<div class="pk-pabs" data-u="rec" ${spot("rec", `bottom:${((1 - pv.rec.y) * 100).toFixed(2)}%`)}"><div class="pk-prec" data-k="rec" style="${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? `text-shadow:0 0 ${cq(13)} rgba(255,255,255,.55);` : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div></div>` : "";
     return (d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")
       + (label && !labIn ? `<div class="pk-pabs lb" data-u="lb" ${spot("label", `top:${(pv.label.y * 100).toFixed(2)}%`)}">${lab(false)}</div>` : "")
       + (block ? `<div class="pk-pblock" style="${place};${plate}">${block}</div>` : "")
       + (d.line === "fixed" && !(lineWithHead && (head || topic)) ? `<div class="pk-pabs" data-u="ln" data-fixed="1" data-z="${d.positionY < 0.5 ? "top" : "bottom"}" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
-      + heads + logo + recEl;
+      + heads + logo + qr + recEl;
   }
 
   // ---------- фон кадра ----------
@@ -537,6 +595,6 @@ export function initFrame(H) {
   }
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
-    buildTL, tl: () => TL, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, geom, sample, selLabel, headText, textHTML, LAYERS, zonesOf, zoneOf,
+    buildTL, tl: () => TL, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, geom, sample, sampleFor, selLabel, headText, textHTML, LAYERS, zonesOf, zoneOf,
     GRAIN_URL, vigUrl, shotsOf, shotAt, drawShot, drawCover, shotKey, fontBy, logoBox };
 }

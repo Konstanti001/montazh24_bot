@@ -18,6 +18,8 @@ export type Step =
   | "voice_clone_start" // «Текст в Reels»: started recording an own voice
   | "voice_prefs" // «Настройки → Голос»: saved the voice settings
   | "quran_tafsir_summary" // «Коран → Reels»: the model made a tafsir summary
+  | "quran_tafsir_translate" // «Коран → Reels»: the model translated an Arabic tafsir into Russian (Mi only, 2026-12-19)
+  | "quran_tafsir_quotes" // «Коран → Reels»: the model chose passages of a tafsir («Цитаты из тафсиров»)
   | "quran_tafsir_voice" // «Коран → Reels»: listened to the voiced tafsir
   | "quran_translation_voice" // «Коран → Reels»: listened to the translation read by the narrator
   | "logo_prefs" // «Настройки → Логотип»: switched or moved the logo
@@ -54,6 +56,8 @@ export const STEP_LABELS: Record<Step, string> = {
   voice_clone_start: "Текст в Reels: начал запись своего голоса",
   voice_prefs: "Настройки: сохранил голос",
   quran_tafsir_summary: "Коран: выжимка тафсира",
+  quran_tafsir_translate: "Коран: перевод тафсира нейросетью",
+  quran_tafsir_quotes: "Коран: цитаты из тафсира",
   quran_tafsir_voice: "Коран: прослушал тафсир",
   quran_translation_voice: "Коран: прослушал перевод голосом",
   logo_prefs: "Настройки: логотип",

@@ -272,6 +272,9 @@ async function openUser(id) {
   $("qxOn").checked = Boolean(u.quranExtras);
   $("qxOn").disabled = u.isAdmin;
   $("qxNote").textContent = u.isAdmin ? "У админов всегда" : "";
+  $("tlOn").checked = Boolean(u.tafsirLib);
+  $("tlOn").disabled = Boolean(u.owner);
+  $("tlNote").textContent = u.owner ? "У владельца всегда" : "";
 
   const tl = $("timeline");
   tl.replaceChildren();
@@ -346,6 +349,18 @@ async function toggleQuranExtras() {
   finally { box.disabled = state.user.isAdmin; }
 }
 
+/** «Библиотека тафсиров и цитаты»: открыть или закрыть одному аккаунту (найти его поиском по @username). */
+async function toggleTafsirLib() {
+  const box = $("tlOn"), on = box.checked;
+  box.disabled = true;
+  try {
+    const r = await api(`/users/${state.user.id}/tafsir-lib`, { method: "POST", body: JSON.stringify({ on }) });
+    state.user.tafsirLib = r.tafsirLib; state.user.quranExtras = r.quranExtras;
+    box.checked = r.tafsirLib; $("qxOn").checked = Boolean(r.quranExtras);
+  } catch (e) { box.checked = !on; alertMsg("Не получилось: " + e.message); }
+  finally { box.disabled = Boolean(state.user.owner); }
+}
+
 // ---------- start ----------
 async function init() {
   for (const b of document.querySelectorAll("#nav button")) b.onclick = () => show(b.dataset.tab);
@@ -357,6 +372,7 @@ async function init() {
   $("giveOk").onclick = giveRenders;
   $("block").onclick = toggleBlock;
   $("qxOn").onchange = toggleQuranExtras;
+  $("tlOn").onchange = toggleTafsirLib;
   $("q").oninput = () => { clearTimeout(state.timer); state.timer = setTimeout(() => { state.q = $("q").value.trim(); loadUsers(); }, 300); };
   for (const c of document.querySelectorAll("#filters .chip")) {
     c.onclick = () => {

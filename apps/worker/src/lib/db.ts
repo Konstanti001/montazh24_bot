@@ -17,6 +17,8 @@ export interface UserRow {
   blocked: number;
   /** 1: «Коран → Reels» shows this user the translation voice and the tafsir (given in the admin panel). */
   quran_extras?: number;
+  /** 1: the tafsir library and the quotes, given by an admin (Mi 2026-12-19). */
+  tafsir_lib?: number;
   created_at: number;
 }
 
@@ -91,8 +93,31 @@ export function isAdmin(env: Pick<Env, "ADMIN_IDS">, userId: number): boolean {
  * «Коран → Reels»: the translation read aloud and the tafsir are in trial (Mi 2026-12-13): admins always, others
  * when an admin gave them access in the admin panel. It is not admin rights: no free renders, no admin panel.
  */
-export function quranExtras(env: Pick<Env, "ADMIN_IDS">, u: Pick<UserRow, "id" | "quran_extras">): boolean {
-  return isAdmin(env, u.id) || u.quran_extras === 1;
+export function quranExtras(env: Pick<Env, "ADMIN_IDS">, u: Pick<UserRow, "id" | "quran_extras" | "tafsir_lib">): boolean {
+  return isAdmin(env, u.id) || u.quran_extras === 1 || u.tafsir_lib === 1 || OWNER_TG_IDS.includes(u.id);
+}
+
+/**
+ * The owner's Telegram account, written into the code at Mi's request (2026-12-19: «чтобы мой аккаунт был прям вшит в
+ * код»): the first /start turned out to be another account. The OWNER_ID secret may name another one.
+ */
+export const OWNER_TG_ID = 6568843772;
+/** Mi's accounts: the main one (from /balance, 2026-12-19) and the one the project notes named first. */
+export const OWNER_TG_IDS: readonly number[] = [OWNER_TG_ID, 1906563788];
+export function isOwner(env: Pick<Env, "OWNER_ID">, userId: number): boolean {
+  return OWNER_TG_IDS.includes(userId) || (env.OWNER_ID ?? "").trim() === String(userId);
+}
+
+/**
+ * The tafsir library in trial (Mi 2026-12-19: «открыть только мне пока»): classical Arabic tafsirs, hadiths to the
+ * ayah, the AI translation. The owner, and the accounts an admin opened it to in the admin panel (`tafsir_lib`); the
+ * secret TAFSIR_LIB=admins opens it to the admins, TAFSIR_LIB=all to everyone with the tafsir page.
+ */
+export function tafsirLib(env: Pick<Env, "ADMIN_IDS" | "OWNER_ID" | "TAFSIR_LIB">, u: Pick<UserRow, "id" | "quran_extras" | "tafsir_lib">): boolean {
+  const mode = (env.TAFSIR_LIB ?? "").trim().toLowerCase();
+  if (mode === "all") return quranExtras(env, u);
+  if (mode === "admins" && isAdmin(env, u.id)) return true;
+  return isOwner(env, u.id) || u.tafsir_lib === 1;
 }
 
 const UNLIMITED = 999;

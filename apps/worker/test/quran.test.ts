@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { globalAyah, istiadhaUrls, parseBrandbook, parseTextReelSpec, SURAH_AYAHS } from "@montazher/shared";
-import { quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
+import { globalAyah, isDalilId, istiadhaUrls, parseBrandbook, parseTextReelSpec, SURAH_AYAHS } from "@montazher/shared";
+import { audioProxyOk, quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
 import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirPlan } from "../src/lib/quran.ts";
 import { quranCaption, mp3Seconds, istiadhaKey } from "../src/lib/quran.ts";
+import { dalilPage, loadDalil } from "../src/lib/dalil.ts";
 
 const OWNER = 100;
 const USER = 200;
@@ -913,5 +914,100 @@ test("у каждого вида своё бесплатное фото: оди�
     assert.equal(asked, n, "второй раз из общей базы");
   } finally {
     restore();
+  }
+});
+
+test("цитаты из тафсира: только владельцу; ИИ называет номера предложений, текст вырезается из книги слово в слово, общая база", async () => {
+  let ai = 0;
+  const book = "قوله تعالى: ﴿ذلك الكتاب لا ريب فيه﴾ أي لا شك فيه عند أهل العلم.[[في ت: العلماء]] وقال ابن عباس: هو القرآن كله.";
+  const restore = withFetch((u) => {
+    if (u.includes("api.anthropic.com")) {
+      ai++;
+      return Response.json({ content: [{ type: "text", text: '[{"s":1,"e":1,"tag":"meaning","ayah":3,"ru":"Слова Всевышнего: «Это Писание, в котором нет сомнения» — то есть нет в нём сомнения."}]' }], stop_reason: "end_turn" });
+    }
+    if (u.includes("tafsir_api")) return Response.json({ text: book });
+    return null;
+  });
+  try {
+    const { call } = setup({ ANTHROPIC_API_KEY: "sk", ADMIN_IDS: `${OWNER},${USER}`, OWNER_ID: String(OWNER) } as never);
+    const body = { book: "ar-tafsir-ibn-kathir", surah: 2, ayah: 2 };
+    // The second admin is not the owner: no quotes yet (Mi 2026-12-19: «Открыть только мне пока»).
+    assert.equal(((await (await call("/quran/config", USER)).json()) as any).quotes, null);
+    assert.equal((await call("/quran/tafsir/quotes", USER, body)).status, 403);
+    const cfg = ((await (await call("/quran/config", OWNER)).json()) as any).quotes;
+    assert.ok(cfg.books.some((b: any) => b.id === "tafsir-as-saadi-russian"));
+    assert.equal((await call("/quran/tafsir/quotes", OWNER, { ...body, book: "ar-tafsir-al-kashshaf" })).status, 400);
+    let r = await call("/quran/tafsir/quotes", OWNER, body);
+    assert.equal(r.status, 200, await r.clone().text());
+    const q = ((await r.json()) as any).quotes;
+    assert.equal(q.length, 1);
+    assert.equal(q[0].ar, "قوله تعالى: ﴿ذلك الكتاب لا ريب فيه﴾ أي لا شك فيه عند أهل العلم.", "дословно, без сноски издателя");
+    assert.equal(q[0].ayah, 2, "аят по цитате самой книги, а не по ответу ИИ");
+    assert.equal(q[0].translated, true);
+    r = await call("/quran/tafsir/quotes", OWNER, body);
+    assert.equal(((await r.json()) as any).cached, true);
+    assert.equal(ai, 1, "тот же текст второй раз не разбирается");
+  } finally { restore(); }
+});
+
+test("аудио чужих CDN для полоски времени: только запись перевода Кулиева и файлы Quran.Foundation", () => {
+  assert.ok(audioProxyOk("https://cdn.islamic.network/quran/audio/128/ru.kuliev-audio/1.mp3"));
+  assert.ok(audioProxyOk("https://verses.quran.foundation/Alafasy/mp3/001001.mp3"));
+  assert.ok(audioProxyOk("https://audio.qurancdn.com/Alafasy/mp3/001001.mp3"));
+  assert.ok(!audioProxyOk("https://cdn.islamic.network/other/file.mp3"));
+  assert.ok(!audioProxyOk("http://verses.quran.foundation/a.mp3"));
+  assert.ok(!audioProxyOk("https://user:pw@verses.quran.com/a.mp3"));
+  assert.ok(!audioProxyOk("https://verses.quran.com:8443/a.mp3"));
+  assert.ok(!audioProxyOk("https://evil.example/quran/audio/1.mp3"));
+  assert.ok(!audioProxyOk("not a url"));
+});
+
+test("полоска времени: связанные аяты — одна подпись на блок с последним аятом (Mi 2026-12-19)", async () => {
+  const { timelineLabels } = await import("../src/api/quran.ts");
+  const ayahs = [{ key: "1:3" }, { key: "1:4" }, { key: "1:5" }];
+  const spans = [{ start: 0.25 }, { start: 0.25 }, { start: 7.95 }];
+  assert.deepEqual(timelineLabels(ayahs, { spans, groups: [[0, 1], [2]] }), [{ key: "1:3", start: 0.25, to: "1:4" }, { key: "1:5", start: 7.95 }]);
+  assert.deepEqual(timelineLabels(ayahs, { spans: [{ start: 0 }, { start: 3 }, { start: 6 }] }).map((x) => x.key), ["1:3", "1:4", "1:5"]);
+});
+
+test("паспорт ролика: цитаты из блокнота в ролике получают страницу источников, QR-ссылку и строку в описании", async () => {
+  const source = fakeSource();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    if (String(u).includes("api.telegram.org")) return Response.json({ ok: true, result: { message_id: 7 } });
+    if (String(u).includes("alquran.cloud")) return source(u, init);
+    return realFetch(u, init);
+  }) as typeof fetch;
+  try {
+    const { call, db, env } = setup({ OWNER_ID: String(OWNER) });
+    const tafsir = (extra: object) => ({ slug: "tafsir-as-saadi-russian", text: "Ибн Касир: <b>Смысл</b> аята.", voice: "tts", narrator: { voice: { provider: "openai", id: "alloy" } }, ...extra });
+    const sources = [
+      { k: "2:1", book: "ar-tafsir-ibn-kathir", text: "<b>Смысл</b> аята.", ar: "معنى الآية", translated: true, tag: "meaning" },
+      { k: "2:1", book: "no-such-book", text: "выдумка" },
+    ];
+    const start = async (body: object, user = OWNER) => {
+      const r = await call("/quran/render", user, { ranges: [{ surah: 2, from: 1, to: 1 }], translation: "ru.kuliev", output: "reel", ...body });
+      assert.equal(r.status, 200);
+      return JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).text_spec);
+    };
+    const spec = await start({ tafsir: tafsir({ sources, passport: true }) });
+    const id = spec.quran.dalil;
+    assert.ok(isDalilId(id));
+    const doc = (await loadDalil(env as never, id))!;
+    assert.equal(doc.title, "Коран 2:1");
+    assert.deepEqual(doc.sources.map((s) => [s.title, s.ru, s.ar, s.translated]), [["Ибн Касир", "<b>Смысл</b> аята.", "معنى الآية", true]]);
+    assert.equal(doc.ayahs[0]!.tr, "Алиф. Лам. Мим.");
+    const html = dalilPage(doc);
+    assert.ok(html.includes("&lt;b&gt;Смысл&lt;/b&gt;") && !html.includes("<b>Смысл"), "текст из книги экранирован");
+    assert.ok(html.includes("معنى الآية") && html.includes("Тафсир аль-Куран аль-Азым"));
+    assert.match(quranCaption({ text_spec: JSON.stringify(spec) })!, new RegExp(`Источники тафсира.*https://t\\.me/montazh24_bot\\?start=d_${id}`));
+    // Switched off, or no quote in the reel: no passport, the description names the tafsir as before.
+    assert.equal((await start({ tafsir: tafsir({ sources, passport: false }) })).quran.dalil, undefined);
+    const plain = await start({ tafsir: tafsir({ sources: [] }) });
+    assert.equal(plain.quran.dalil, undefined);
+    assert.match(quranCaption({ text_spec: JSON.stringify(plain) })!, /Тафсир: /);
+    assert.equal(await loadDalil(env as never, "../users"), null);
+  } finally {
+    globalThis.fetch = realFetch;
   }
 });

@@ -1,0 +1,159 @@
+import Anthropic from "@anthropic-ai/sdk";
+import {
+  cleanSelection, composeParts, cycleBooks, cycleReserve, factoryCandidates, nextUnit, NotebookSchema, NOTEBOOK_MAX_ITEMS, QUOTE_BOOKS, selectionSystem, selectionUser,
+  type FactoryPart, type NotebookItem, type QuoteBookId, type QuoteModeId, type TafsirQuote,
+} from "@montazher/shared";
+import { fetchAyahs, findQuotes, notebookKey, QuranError, type Env } from "./bridge.ts";
+import { activeCycles, addPost, countPosts, getCycle, getPost, RESERVE_STATES, stuckPosts, updateCycle, updatePost, type Cycle, type Post } from "./db.ts";
+
+/**
+ * The engine of «Контент-завод». Every 10 minutes (the cron the bot already has) each active cycle gets its next post
+ * until the reserve is full; a post is prepared in the queue, in small steps that can be repeated safely: what the AI
+ * found in a book for an ayah stays in the shared base of «Цитаты из тафсиров», so a step cut off by a deploy costs
+ * nothing the second time.
+ */
+const MAX_TRIES = 6;
+/** New (not kept) book readings in one step, and how long a step may run. */
+const FRESH_PER_STEP = 6, STEP_MS = 120_000;
+const MAX_CANDIDATES = 90, MAX_CANDIDATE_CHARS = 60_000;
+
+const send = (env: Env, postId: string, delaySeconds = 0) => env.RENDER_QUEUE.send({ factory: postId }, delaySeconds ? { delaySeconds } : undefined);
+
+/** The next post of the cycle, sent to be prepared; null when the ayahs are over (the cycle is then done). */
+export async function createNextPost(env: Env, c: Cycle): Promise<string | null> {
+  const unit = c.cursor ? nextUnit(c.cursor, c.settings) : null;
+  if (!unit) { await updateCycle(env, c.id, { status: "done", cursor: null }); return null; }
+  const id = await addPost(env, c, unit);
+  await updateCycle(env, c.id, { cursor: unit.next, ...(unit.next ? {} : { status: "done" as const }) });
+  c.cursor = unit.next;
+  await send(env, id);
+  return id;
+}
+
+/** The cron: posts that stopped go back in line, and each active cycle short of its reserve gets one more post. */
+export async function factoryTick(env: Env): Promise<void> {
+  for (const p of await stuckPosts(env, 20 * 60_000)) await send(env, p.id).catch((e) => console.error("factory requeue", e));
+  for (const c of await activeCycles(env)) {
+    try {
+      if (!c.template || !c.cursor) continue;
+      if (await countPosts(env, c.id, RESERVE_STATES) < cycleReserve(c.settings)) await createNextPost(env, c);
+    } catch (e) { console.error("factory tick", c.id, e); }
+  }
+}
+
+const say = (e: unknown) => (e instanceof QuranError ? e.message : String((e as Error)?.message ?? e)).slice(0, 300);
+
+/** One step of preparing a post (a queue message). */
+export async function runFactoryMessage(env: Env, postId: string): Promise<void> {
+  const post = await getPost(env, postId, null);
+  if (!post || post.state !== "preparing") return;
+  const cycle = await getCycle(env, post.cycleId, null);
+  if (!cycle) return;
+  try {
+    const done = await preparePost(env, cycle, post);
+    if (!done) await send(env, postId);
+  } catch (e) {
+    console.error("factory prepare", postId, e);
+    const tries = post.tries + 1;
+    if (tries >= MAX_TRIES || (e instanceof QuranError && e.message === "no_ai")) await updatePost(env, postId, { state: "failed", tries, error: e instanceof QuranError && e.message === "no_ai" ? "Нет ключа ИИ: текст не из чего собрать." : `Не получилось подготовить: ${say(e)}` });
+    else { await updatePost(env, postId, { tries }); await send(env, postId, 60 * tries); }
+  }
+}
+
+/** False: the step ended before the books were read through (the next message goes on). */
+async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean> {
+  const s = cycle.settings, mode = s.mode as QuoteModeId, books = cycleBooks(s);
+  const until = Date.now() + STEP_MS;
+  const pairs: [QuoteBookId, number][] = [];
+  for (let a = post.from; a <= post.to; a++) for (const b of books) pairs.push([b, a]);
+  const quotes = new Map<string, TafsirQuote>();
+  let fresh = 0, next = 0, cut = false, failed = 0, noAi = false;
+  const worker = async () => {
+    for (let i = next++; i < pairs.length; i = next++) {
+      if (fresh >= FRESH_PER_STEP || Date.now() > until) { cut = true; return; }
+      const [book, ayah] = pairs[i]!;
+      try {
+        const r = await findQuotes(env, book, post.surah, ayah, fetch, env.BUCKET, mode);
+        if (!r.cached && !r.empty) fresh++;
+        for (const q of r.quotes) if (q.surah === post.surah && q.ayah >= post.from && q.ayah <= post.to) quotes.set(q.id, q);
+      } catch (e) {
+        // One book without a text for this ayah (or an answer the AI refused) must not stop the post.
+        if (e instanceof QuranError && e.message === "no_ai") noAi = true;
+        failed++;
+        console.error("factory quotes", book, `${post.surah}:${ayah}`, say(e));
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 3 }, worker));
+  if (noAi) throw new QuranError("no_ai", 409);
+  if (cut) return false;
+  if (failed === pairs.length) throw new Error("книги не ответили");
+
+  const order = (q: TafsirQuote) => q.ayah * 100 + books.indexOf(q.book);
+  let chars = 0;
+  const cands = factoryCandidates([...quotes.values()].sort((x, y) => order(x) - order(y))).slice(0, MAX_CANDIDATES)
+    .filter((c) => (chars += c.quote.ru.length) <= MAX_CANDIDATE_CHARS);
+  const ayahs = await fetchAyahs([{ surah: post.surah, from: post.from, to: post.to }], "ru.kuliev", false, fetch, env.BUCKET);
+  const poster = { ar: ayahs[0]?.ar ?? "", tr: ayahs[0]?.tr ?? "" };
+  if (!cands.length) {
+    await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: "В выбранных книгах к этим аятам ничего не нашлось. Поменяйте книги или «Что искать» в настройках цикла." });
+    return true;
+  }
+  const wish = post.content.wish?.trim();
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const res = await client.messages.create({
+    model: env.CLAUDE_MODEL || "claude-opus-5-5",
+    max_tokens: 8000,
+    output_config: { effort: "medium" },
+    system: selectionSystem(s, cycle.name) + (wish ? `\nFor this video the owner also asks (in Russian): ${wish.slice(0, 600)}` : ""),
+    messages: [{ role: "user", content: selectionUser(ayahs.map((a) => ({ n: Number(a.key.split(":")[1]), ar: a.ar, tr: a.tr ?? "" })), post.surah, cands) }],
+  });
+  if (res.stop_reason === "refusal") throw new Error("ИИ отказался отвечать");
+  const parts = cleanSelection(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), cands, s.maxChars);
+  if (!parts.length) {
+    await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: "ИИ не нашёл в книгах подходящих мест под наказ цикла. Нажмите «Собрать заново» или поправьте наказ." });
+    return true;
+  }
+  await keepInNotebook(env, post, parts).catch((e) => console.error("factory notebook", e));
+  await updatePost(env, post.id, { state: "review", content: { ...post.content, text: composeParts(parts), parts, poster }, error: null, edited: false });
+  return true;
+}
+
+/**
+ * The pieces of the post go into the owner's notebook of «Цитаты из тафсиров»: the page of sources («Паспорт ролика»)
+ * is made from the notebook entries found in the reel's text, and the owner sees them by their ayahs.
+ */
+async function keepInNotebook(env: Env, post: Post, parts: FactoryPart[]): Promise<void> {
+  const key = notebookKey(post.userId);
+  const raw = await env.BUCKET.get(key).then((o) => o?.json()).catch(() => null);
+  const nb = NotebookSchema.safeParse(raw ?? { items: [] });
+  const old = (nb.success ? nb.data.items : []).filter((x) => !x.id.startsWith(`fz-${post.id}-`));
+  const now = Date.now();
+  const add: NotebookItem[] = parts.map((p, i) => ({
+    id: `fz-${post.id}-${i + 1}`, k: p.k, kind: "quote", text: p.text, book: p.book, ...(p.tag ? { tag: p.tag } : {}),
+    ...(p.translated ? { translated: true } : {}), ...(p.ar ? { ar: p.ar.slice(0, 8000) } : {}), at: now + i,
+  }));
+  if (old.length + add.length > NOTEBOOK_MAX_ITEMS) return;
+  await env.BUCKET.put(key, JSON.stringify({ items: [...old, ...add] }), { httpMetadata: { contentType: "application/json" } });
+}
+
+/** Claude drafts the cycle's own instruction from its name and description (Mi: «либо чтобы ты написал его»). */
+export async function draftPrompt(env: Env, name: string, about: string, modeTitle: string, levelTitle: string): Promise<string> {
+  if (!env.ANTHROPIC_API_KEY) throw new QuranError("no_ai", 409);
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const res = await client.messages.create({
+    model: env.CLAUDE_MODEL || "claude-opus-5-5",
+    max_tokens: 2000,
+    output_config: { effort: "low" },
+    system: [
+      "You write a short instruction in Russian for an AI editor. The editor makes a series of short Islamic videos: the reciter reads several ayahs, then a narrator reads a commentary made of exact passages from the books of tafsir.",
+      "The editor only chooses which passages go into each video. Your instruction tells it what to look for and what to leave out in this series, so every video of the series is made the same way.",
+      "Write 5 to 8 plain sentences in Russian, addressed to the editor («Выбирай…», «Не бери…»). Be concrete about: what kind of places to choose, what matters most, what to leave out, the tone, and how the pieces should follow one another.",
+      "Do not invent rules of religion, do not name books or scholars, do not mention length limits or formats (the program sets them). Return only the instruction, no heading and no quotes.",
+      `Books the series reads: ${Object.values(QUOTE_BOOKS).slice(0, 6).map((b) => b.title).join(", ")} and others.`,
+    ].join("\n"),
+    messages: [{ role: "user", content: `Название серии: ${name.slice(0, 80)}\nОписание от владельца: ${about.slice(0, 600) || "нет"}\nЧто ищем в книгах: ${modeTitle}\nЗритель: ${levelTitle}` }],
+  });
+  if (res.stop_reason === "refusal") throw new QuranError("refused", 400);
+  return res.content.map((c) => (c.type === "text" ? c.text : "")).join("").trim().slice(0, 4000);
+}

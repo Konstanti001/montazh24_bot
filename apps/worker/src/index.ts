@@ -4,9 +4,13 @@ import type { Env, RenderMessage } from "./env.ts";
 import { api } from "./api/routes.ts";
 import { handleUpdate } from "./bot/handlers.ts";
 import { safeEqual } from "./lib/crypto.ts";
-import { deleteOldSources, getJob } from "./lib/db.ts";
+import { deleteOldSources, getJob, isOwner } from "./lib/db.ts";
+import { factoryTick, runFactoryMessage } from "./factory/engine.ts";
+import { webPassFromLink } from "./factory/web.ts";
 import { handleAlignCallback, kickAlign, runAlignMessage, type AlignCallback } from "./lib/own-reciters.ts";
 import { handleRecCallback, kickRecordings, runRecMessage, type RecCallback } from "./lib/recordings.ts";
+import { sendTrends } from "./lib/yt-trends.ts";
+import { dalilPage, loadDalil } from "./lib/dalil.ts";
 import { finishOAuth, oauthPage, platformFromCode, runPublication } from "./lib/publish.ts";
 import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest, handleMotionRequest } from "./lib/jobs.ts";
 
@@ -14,6 +18,8 @@ export { MediaEngine } from "./container.ts";
 
 /** «Свои чтецы»: the alignment line is looked at every 10 minutes (the same line as in wrangler.jsonc). */
 const ALIGN_CRON = "*/10 * * * *";
+/** «Что залетает»: Mondays 06:00 UTC the owner gets the week's most watched Quran Shorts (the line in wrangler.jsonc). */
+const TRENDS_CRON = "0 6 * * 1";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -68,6 +74,24 @@ app.get("/oauth/:platform/callback", async (c) => {
   return c.html(oauthPage(r.ok, r.text), r.ok ? 200 : 400);
 });
 
+// «Паспорт ролика» (Mi 2026-12-19): the page of a reel's sources, open to anyone with the link (QR code → bot → here).
+app.get("/d/:id", async (c) => {
+  const doc = await loadDalil(c.env, c.req.param("id"));
+  if (!doc) return c.html(oauthPage(false, "Страница источников не найдена. Проверьте ссылку или QR-код."), 404);
+  return c.html(dalilPage(doc), 200, {
+    "Cache-Control": "public, max-age=3600",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors *",
+    "Referrer-Policy": "no-referrer",
+  });
+});
+
+// «Контент-завод» с компьютера: ссылка из бота (/zavod) меняется на пропуск для браузера. Без initData, поэтому не под /api.
+app.post("/factory-login", async (c) => {
+  const b = await c.req.json<{ k?: unknown }>().catch(() => ({} as never));
+  const r = typeof b.k === "string" ? await webPassFromLink(c.env, b.k) : null;
+  if (!r || !isOwner(c.env, r.uid)) return c.json({ error: "bad_link" }, 403);
+  return c.json({ pass: r.pass });
+});
 app.route("/api", api);
 
 export default {
@@ -78,13 +102,21 @@ export default {
     // Every 10 minutes: a surah whose alignment was cut off by a deploy goes back in line, and the line moves on.
     await kickAlign(env).catch((e) => console.error("align kick", e));
     await kickRecordings(env).catch((e) => console.error("rec kick", e));
+    await factoryTick(env).catch((e) => console.error("factory tick", e));
     if (event.cron === ALIGN_CRON) return;
+    if (event.cron === TRENDS_CRON) return sendTrends(env).catch((e) => console.error("trends", e));
     const n = await deleteOldSources(env);
     if (n) console.log(`old sources removed: ${n}`);
   },
 
   async queue(batch: MessageBatch<RenderMessage>, env: Env) {
     for (const msg of batch.messages) {
+      if (msg.body.factory !== undefined) {
+        // «Контент-завод»: a step that failed counts its own tries and puts itself back in line.
+        await runFactoryMessage(env, msg.body.factory).catch((e) => console.error("factory crashed", e));
+        msg.ack();
+        continue;
+      }
       if (msg.body.rec !== undefined) {
         await runRecMessage(env, msg.body.rec).catch((e) => console.error("rec crashed", e));
         msg.ack();

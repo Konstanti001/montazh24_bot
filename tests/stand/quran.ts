@@ -14,6 +14,8 @@ import { execFileSync } from "node:child_process";
 import { cutArgs, keptParts, wordSegments } from "../../media-engine/src/align.ts";
 import { recStyles } from "../../media-engine/src/recording.ts";
 import { quran } from "../../apps/worker/src/api/quran.ts";
+import { factory } from "../../apps/worker/src/factory/api.ts";
+import { runFactoryMessage } from "../../apps/worker/src/factory/engine.ts";
 import { handleRecCallback, recJobId, type RecRow } from "../../apps/worker/src/lib/recordings.ts";
 import { callbackToken } from "../../apps/worker/src/lib/crypto.ts";
 
@@ -105,9 +107,44 @@ seedCompare();
 const env = {
   DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
   ADMIN_IDS: String(USER), TELEGRAM_BOT_TOKEN: "1:x", R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
-  BUCKET, RENDER_QUEUE: { send: async (m: { rec?: string }) => { if (m.rec) void fakeRecording(m.rec); } },
-  INTERNAL_SECRET: "stand", PUBLIC_URL: "http://localhost", QURAN_OWN_REC: "all",
+  // «Контент-завод»: очереди на стенде нет, пост готовится сразу (ИИ подделан ниже).
+  BUCKET, RENDER_QUEUE: { send: async (m: { rec?: string; factory?: string }) => { if (m.rec) void fakeRecording(m.rec); if (m.factory) setTimeout(() => void runFactoryMessage(env as never, m.factory!), 1500); } },
+  OWNER_ID: String(USER), INTERNAL_SECRET: "stand", PUBLIC_URL: "http://localhost", QURAN_OWN_REC: "all", ANTHROPIC_API_KEY: "stand",
 };
+
+// ИИ на стенде (api.anthropic.com из сессии закрыт): «Цитаты из тафсиров» получают 8 мест по всему тексту по
+// 2 предложения с пометкой «перевод стенда», выжимка — одну строку. Тексты книг настоящие (spa5k на GitHub открыт).
+{
+  const realFetch = globalThis.fetch;
+  const baseTags = ["meaning", "lang", "aqida", "nuzul", "history", "hadith"];
+  globalThis.fetch = (async (u: string | URL | Request, init?: RequestInit) => {
+    const url = typeof u === "string" ? u : u instanceof URL ? u.href : u.url;
+    if (!url.includes("api.anthropic.com")) return realFetch(u, init);
+    const req = JSON.parse(String(init?.body ?? (u as Request).body ?? "{}"));
+    const msg = String(req.messages?.[0]?.content ?? "");
+    const reply = (text: string) => Response.json({ id: "stand", type: "message", role: "assistant", model: req.model, content: [{ type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
+    // «Контент-завод»: наказ цикла и выбор кусочков для поста (первое предложение каждого третьего места, у первого — слово аята).
+    if (String(req.system).startsWith("You write a short instruction")) return reply("[наказ стенда] Выбирай места, где автор объясняет трудное слово аята. Не бери цепочки передатчиков и пересказ. Иди по порядку аятов.");
+    if (String(req.system).startsWith("You are the editor")) {
+      const qs = [...new Set([...msg.matchAll(/^\[(\d+)\.1\] /gm)].map((m) => Number(m[1])))];
+      return reply(JSON.stringify(qs.filter((_, i) => i % 3 === 0).slice(0, 5).map((n, i) => ({ q: n, s: 1, e: 1, ...(i === 0 ? { word: "قَوْلًا ثَقِيلًا" } : {}), ...(/"point":true/.test(String(req.system)) ? { g: i < 3 ? 1 : 2, ...(i === 1 || i === 4 ? { point: true } : {}) } : {}) }))));
+    }
+    if (!msg.includes("по предложениям:")) return reply("Выжимка на стенде: здесь будет короткий пересказ тафсира.");
+    const lines = [...msg.matchAll(/^\[(\d+)\] (.*)$/gm)].map((m) => ({ n: Number(m[1]), t: m[2]! }));
+    const ayahs = [...msg.matchAll(/^(\d+): /gm)].map((m) => Number(m[1]));
+    const ar = /Translate in the manner/.test(String(req.system));
+    // «Логика связки»: свои темы и пояснение «что уловил автор».
+    const logic = /"why"/.test(String(req.system));
+    const tags = logic ? ["link", "why", "word", "order", "accent"] : /The point: where the author/.test(String(req.system)) ? ["why", "link", "word", "gram"] : baseTags;
+    const picks = [];
+    const step = Math.max(3, Math.floor(lines.length / 8));
+    for (let i = 0; i + 1 < lines.length && picks.length < 8; i += step) {
+      picks.push({ s: lines[i]!.n, e: lines[i + 1]!.n, tag: tags[picks.length % tags.length], ayah: ayahs[Math.floor(ayahs.length / 2)] ?? null, ...(ar ? { ru: `[перевод стенда] ${lines[i]!.t.slice(0, 160)}` } : {}), ...(logic ? { why: "[пояснение стенда] Автор видит, что этот аят объясняет приказ предыдущего: он стоит вставкой между двумя частями." } : {}) });
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    return reply(JSON.stringify(picks));
+  }) as typeof fetch;
+}
 
 // Пачка: у другого человека уже разобран файл «Аят аль-Курси» (содержимое «kursi-demo»): тот же файл у нас — готово сразу.
 {
@@ -181,6 +218,7 @@ api.use("*", async (c, next) => { c.set("user", { id: USER }); await next(); });
 // Длину ролика страница считает сама, когда сервер не ответил: файлы чтецов со стенда недоступны.
 api.post("/quran/timeline", (c) => c.json({ error: "stand" }, 502));
 api.route("/quran", quran);
+api.route("/factory", factory);
 api.get("/fonts", (c) => c.json(JSON.parse(fs.readFileSync(path.join(here, "page/fonts.json"), "utf8"))));
 api.get("/text-style", (c) => c.json({ style: null }));
 api.get("/text-presets", (c) => c.json([]));

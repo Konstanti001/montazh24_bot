@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { ALL_LOOKS, FACTORY_STYLE, FONT_CATALOG, PRESETS, mergeUiPrefs, parseUiPrefs, TextStyleSchema, getPreset, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, STOCK_SOURCES, type Brandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { createProject, getJob, isAdmin, quota, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
+import { createProject, getJob, isAdmin, isOwner, quota, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
 import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
 import { admin } from "./admin.ts";
 import { validateInitData } from "../lib/initData.ts";
@@ -19,6 +19,8 @@ import { addMyLook, clearTextStyle, deleteMyLook, getTextStyle, listMyLooks, qur
 import { textReels } from "./text-reels.ts";
 import { quran } from "./quran.ts";
 import { quranEnabled } from "../lib/quran.ts";
+import { factory } from "../factory/api.ts";
+import { webOwner } from "../factory/web.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
@@ -28,9 +30,11 @@ export const api = new Hono<Ctx>();
 // Every API call carries Telegram initData; we trust only the user id inside it.
 api.use("*", async (c, next) => {
   const initData = c.req.header("X-Telegram-Init-Data") ?? "";
-  const tgUser = await validateInitData(initData, c.env.TELEGRAM_BOT_TOKEN);
-  if (!tgUser) return c.json({ error: "unauthorized" }, 401);
-  const user = await upsertUser(c.env, tgUser);
+  // «Контент-завод» с компьютера: вместо initData приходит пропуск владельца, выданный по ссылке из бота (/zavod).
+  const webUser = await webOwner(c.env, initData);
+  const tgUser = webUser ? null : await validateInitData(initData, c.env.TELEGRAM_BOT_TOKEN);
+  if (!webUser && !tgUser) return c.json({ error: "unauthorized" }, 401);
+  const user = webUser ?? await upsertUser(c.env, tgUser!);
   if (user.blocked) {
     await logEvent(c.env, user.id, "blocked", { ok: false, detail: { via: "app" } });
     return c.json({ error: "blocked" }, 403);
@@ -42,6 +46,7 @@ api.use("*", async (c, next) => {
 api.route("/admin", admin);
 api.route("/text-reels", textReels);
 api.route("/quran", quran);
+api.route("/factory", factory);
 
 api.onError((e, c) => {
   if (e instanceof BrandbookError) return c.json({ error: "invalid_brandbook", detail: e.message }, 400);
@@ -74,6 +79,8 @@ api.get("/me", async (c) => {
   return c.json({
     id: u.id, firstName: u.first_name, quota: quota(c.env, u), isAdmin: isAdmin(c.env, u.id), broll: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY), stockSources: stockKeys(c.env), voices: Boolean(c.env.OPENAI_API_KEY),
     textReels: textReelsEnabled(c.env, u.id), quran: quranEnabled(c.env, u.id),
+    // «Контент-завод» (Mi 2026-12-20: «должна быть интеграция в боте»): плитка на главной, только владельцу.
+    factory: isOwner(c.env, u.id),
   });
 });
 

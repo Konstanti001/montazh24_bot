@@ -1,0 +1,36 @@
+/* «Контент-завод» на экране «Reels Коран» (factory.js): лента постов цикла с замочком. Экран и его части — screen.css;
+   здесь только то, чего там нет: кнопки ленты, замочек, шторка «Текст поста». Числа — из design-foundations
+   (кнопка 50 px как «Сделать», касание ≥ 44 px, текст 17/15/13, переход 0.2 с). */
+#app.fz #menuBtn, #app.fz .dock .go { display: none; }
+#app.fz-web .gbtn.fz-back { right: auto; left: 10px; }
+#app.fz-web .gbtn.fz-back svg { fill: none; }
+/* С компьютера слева стоит своя кнопка «назад»: строка наверху отступает от неё так же, как от замочка справа. */
+#app.fz-web .top { padding-left: 50px; }
+#app.fz-web .top::before { display: none; }
+#app.fz #fzLock svg { fill: currentColor; }
+#app.fz:not(.fz-locked) #fzLock { color: var(--accent-text); background: var(--accent); }
+/* Замочек закрыт: настройки шаблона «уходят в темноту» (место за ними остаётся, телефон не прыгает), аяты и чтец не меняются. */
+#app.fz .caps, #app.fz .words { transition: opacity .2s ease; }
+#app.fz-locked .caps, #app.fz-locked .words { opacity: 0; pointer-events: none; }
+/* Аяты у поста свои, чтец — из шаблона: строка наверху в ленте только показывает их («Сменить вид» открывает всё). */
+#app.fz #hdr { pointer-events: none; }
+#app.fz #hdr .chev { display: none; }
+#app.fz-locked .cr-i, #app.fz-locked .cr-f { display: none; }
+#app.fz .fz-row { display: flex; gap: 8px; }
+/* Три кнопки делят строку по длине своих слов и сжимаются вместе: на 320 px «Смонтировать» входит целиком. */
+#app.fz .fz-row .gl, #app.fz .fz-row .make { flex: 1 1 auto; min-width: 0; padding: 0 8px; font-size: clamp(15px, 4.4vw, 17px); white-space: nowrap; }
+#app.fz .fz-row.lk .make { flex: 1.6 1 auto; }
+#app.fz .fz-row.un .gl { flex: 1; }
+#app.fz .fz-row button:disabled { opacity: .4; }
+#app.fz .fz-row .make:disabled { box-shadow: none; }
+#app.fz-locked .fz-row.un, #app.fz:not(.fz-locked) .fz-row.lk { display: none; }
+#app.fz .fz-note { margin: 0 0 8px; font-size: 13px; line-height: 1.35; color: var(--hint); text-align: center; }
+/* Шторка «Текст поста» */
+#app .fz-text { display: block; width: 100%; height: 38vh; min-height: 160px; margin: 8px 0 0; padding: 12px 14px; border: 0; outline: 0; resize: none; border-radius: 12px; background: var(--bg); color: var(--text); font: 17px/1.45 -apple-system, system-ui, sans-serif; -webkit-user-select: text; user-select: text; }
+#app .fz-text:disabled { opacity: .5; }
+#app .fz-meta { padding: 6px 4px 0; font-size: 13px; color: var(--hint); font-variant-numeric: tabular-nums; }
+#app .fz-meta.over, #app .fz-err { color: #FF6961; }
+#app .fz-words { display: flex; flex-wrap: wrap; gap: 8px; }
+#app .fz-word { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 12px; background: var(--bg); }
+#app .fz-word b { font: 400 22px/1.5 "Noto Naskh Arabic", serif; color: var(--accent-light); }
+#app .fz-word span { font-size: 13px; color: var(--hint); }

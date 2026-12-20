@@ -43,3 +43,13 @@ Instagram в коде нет (не делали).
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PINTEREST_APP_ID`, `PINTEREST_APP_SECRET`, по желанию
 `PINTEREST_SANDBOX` (`1` пока Trial) и `PUBLISH` (`all`). Redirect URI:
 `https://ai-montazher.myrsaljat.workers.dev/oauth/youtube/callback` и `.../oauth/pinterest/callback`.
+
+## Отчёт «Что залетает» (Mi 2026-12-19)
+
+- Для своих каналов Mi с Коран-рилсами: раз в неделю (понедельник 06:00 UTC, cron `0 6 * * 1` в `wrangler.jsonc`)
+  бот присылает владельцу самые просматриваемые Shorts с Кораном за 7 дней: весь мир и по-русски, по просмотрам в день,
+  суры и аяты, чтецы (с пометкой «нет в боте»), длина, темы в названиях. `/trends` присылает сразу (владелец и админы).
+- Код: `packages/shared/src/yt-trends.ts` (разбор и текст), `apps/worker/src/lib/yt-trends.ts` (запросы). Открытый поиск
+  YouTube Data API v3 по ключу `YOUTUBE_API_KEY` (если его нет, пробуется `GOOGLE_TTS_API_KEY`). Запросы в `TREND_QUERIES`:
+  каждый поиск тратит дневной лимит Google (100 поисков в день), их 6 за отчёт. Instagram и TikTok так не отследить.
+

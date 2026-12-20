@@ -56,7 +56,10 @@ jobs:
           GEMINI_TTS_MODEL: ${{ secrets.GEMINI_TTS_MODEL }}
           GOOGLE_TTS_API_KEY: ${{ secrets.GOOGLE_TTS_API_KEY }}
           TEXT_REELS: ${{ secrets.TEXT_REELS }}
+          TAFSIR_QUOTES: ${{ secrets.TAFSIR_QUOTES }}
           QURAN_REELS: ${{ secrets.QURAN_REELS }}
+          TAFSIR_LIB: ${{ secrets.TAFSIR_LIB }}
+          OWNER_ID: ${{ secrets.OWNER_ID }}
           QF_CLIENT_ID: ${{ secrets.QF_CLIENT_ID }}
           QF_CLIENT_SECRET: ${{ secrets.QF_CLIENT_SECRET }}
           FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
@@ -66,6 +69,7 @@ jobs:
           PINTEREST_APP_ID: ${{ secrets.PINTEREST_APP_ID }}
           PINTEREST_APP_SECRET: ${{ secrets.PINTEREST_APP_SECRET }}
           PINTEREST_SANDBOX: ${{ secrets.PINTEREST_SANDBOX }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
       # Every successful deploy gets a tag, so the "Rollback" workflow can go back one or more steps.
       - name: Tag this deploy
         run: |

@@ -216,16 +216,116 @@ export const QURAN_TRANSLATIONS = {
 } as const;
 export type QuranTranslation = keyof typeof QURAN_TRANSLATIONS;
 
-/** Tafsirs for reading next to the chosen ayahs (spa5k/tafsir_api on jsDelivr). */
+/**
+ * Where a tafsir stands on the page «Тафсир»: in Russian, the Sunnah (hadiths to the ayah), classical tafsirs by
+ * narration, the meaning and logic of the ayahs (its own colour, Mi 2026-12-19), fiqh, language.
+ */
+export type TafsirGroup = "ru" | "sunnah" | "naql" | "logic" | "fiqh" | "lang";
+/** Who sees a tafsir: everyone with the tafsir page, or the library in trial (Mi 2026-12-19: only the owner for now). */
+export type TafsirAccess = "all" | "lib";
+interface TafsirInfo {
+  title: string;
+  lang: "ru" | "ar";
+  group: TafsirGroup;
+  access: TafsirAccess;
+  /** The scholar and the book, for the AI translation (so it knows whose words and whose manner it renders). */
+  author?: string;
+  manner?: string;
+  /** What the book is and how it differs, one short line under its name in the list (Mi 2026-12-19: Arabic and Russian). */
+  about?: string;
+}
+
+/**
+ * Tafsirs for reading next to the chosen ayahs (spa5k/tafsir_api; «hadiths-by-ayah» comes from Quran.Foundation).
+ * The library of Mi 2026-12-19: classical Sunni books only (authors 500–1100 years ago), all Russian texts there are,
+ * no modern authors and no sectarian works. The choice and the reasons: docs «Библиотека к аятам».
+ */
 export const QURAN_TAFSIRS = {
-  "tafsir-as-saadi-russian": { title: "Тафсир ас-Саади", lang: "ru" },
-  "ru-tafsir-ibne-kahtir": { title: "Тафсир Ибн Касира", lang: "ru" },
-  "russian-mokhtasar": { title: "аль-Мухтасар", lang: "ru" },
-  "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар (языковой разбор)", lang: "ar" },
-  "i-rab-al-quran-li-al-darwish": { title: "Иъраб аль-Куран ад-Дарвиша (языковой)", lang: "ar" },
-  "al-jadwal-fi-i-rab-al-quran": { title: "аль-Джадваль фи иъраб аль-Куран (языковой)", lang: "ar" },
-} as const;
+  "tafsir-as-saadi-russian": { title: "Тафсир ас-Саади", lang: "ru", group: "ru", access: "all", about: "Отрывками: перевод аятов Кулиева, затем толкование всего отрывка" },
+  "ru-tafseer-al-saddi": { title: "Тафсир ас-Саади (текст без аятов)", lang: "ru", group: "ru", access: "lib", about: "Та же книга по одному аяту: только толкование, без текста аятов" },
+  "ru-tafsir-ibne-kahtir": { title: "Тафсир Ибн Касира", lang: "ru", group: "ru", access: "all", about: "Сокращённый русский перевод: хадисы и слова сподвижников" },
+  "russian-mokhtasar": { title: "аль-Мухтасар", lang: "ru", group: "ru", access: "all", about: "Краткое толкование, Центр тафсира (Эр-Рияд)" },
+  "hadiths-by-ayah": {
+    title: "Хадисы к аяту", lang: "ru", group: "sunnah", access: "lib", about: "Не у всех аятов: до 10 хадисов аль-Бухари, Муслима и др.",
+    author: "сборники хадисов (аль-Бухари, Муслим, Абу Дауд, ат-Тирмизи и др.)",
+    manner: "the words of the Prophet ﷺ and the narrators exactly as in the hadith: the chain of narrators in short form, then the text",
+  },
+  "ar-tafsir-al-tabari": {
+    title: "ат-Табари «Джами аль-Баян»", lang: "ar", group: "naql", access: "lib", about: "Самый ранний большой тафсир: слова сподвижников и табиинов",
+    author: "имам Мухаммад ибн Джарир ат-Табари (ум. 310 г. х. / 923 г.)",
+    manner: "the earliest great tafsir by narration: «the people of interpretation differ about…», the narrations of the Companions and the Followers with their chains, then «the most correct of these sayings in our view is…» with his reasons",
+  },
+  "ar-tafsir-ibn-kathir": {
+    title: "Ибн Касир «Тафсир аль-Куран аль-Азым»", lang: "ar", group: "naql", access: "lib", about: "Коран через Коран и хадисы, полный арабский текст",
+    author: "имам Исмаил ибн Касир (ум. 774 г. х. / 1373 г.)",
+    manner: "explains the Quran by the Quran, then by the Sunnah with the grading of hadiths, then by the sayings of the Companions and the Followers; plain, measured scholarly prose",
+  },
+  "ar-tafsir-al-baghawi": {
+    title: "аль-Багави «Маалим ат-Танзиль»", lang: "ar", group: "naql", access: "lib", about: "Краткий тафсир по преданиям: Ибн Аббас, Муджахид, Катада",
+    author: "имам аль-Хусейн ибн Масуд аль-Багави (ум. 516 г. х. / 1122 г.)",
+    manner: "a concise tafsir by narration: the sayings of Ibn Abbas, Mujahid, Qatada and others, briefly and in order",
+  },
+  "tafsir-ibn-al-jawzi": {
+    title: "Ибн аль-Джаузи «Зад аль-Масир»", lang: "ar", group: "naql", access: "lib", about: "Сжатый перечень мнений ранних толкователей",
+    author: "имам Абу-ль-Фарадж ибн аль-Джаузи (ум. 597 г. х. / 1201 г.)",
+    manner: "a compact list of the sayings of the early interpreters: «about this there are N sayings: the first… the second…», each with who said it",
+  },
+  "ar-tafsir-al-jalalayn": {
+    title: "Джалалайн", lang: "ar", group: "naql", access: "lib", about: "Самый краткий: пояснения между словами аята",
+    author: "Джалял ад-Дин аль-Махалли (ум. 864 г. х.) и Джалял ад-Дин ас-Суюти (ум. 911 г. х. / 1505 г.)",
+    manner: "the shortest classical tafsir: brief glosses woven between the words of the ayah",
+  },
+  // «Смысл и логика аятов» (Mi 2026-12-19): books where the author explains why it is said so and how the ayahs connect.
+  "ar-tafseer-tahrir-al-tanwir": {
+    title: "Ибн Ашур «ат-Тахрир ва-т-танвир»", lang: "ar", group: "logic", access: "lib", about: "Почему сказано так: связь аятов, красноречие, цель суры",
+    author: "Мухаммад ат-Тахир ибн Ашур (ум. 1393 г. х. / 1973 г.), маликит, Тунис",
+    manner: "a tafsir of rhetoric and purposes: why the ayah is built so, how it connects to what comes before, the eloquence (balagha) of each word, in dense, precise classical prose",
+  },
+  "tafsir-al-razi": {
+    title: "ар-Рази «Мафатих аль-гайб»", lang: "ar", group: "logic", access: "lib", about: "Вопросы и ответы: «если спросят, почему… скажем…»",
+    author: "имам Фахр ад-Дин ар-Рази (ум. 606 г. х. / 1210 г.)",
+    manner: "the ayah in «questions» (مسائل): «if it is asked why… we say…», the possible meanings weighed one by one with reasons, the links between the ayahs",
+  },
+  "nazam-al-durar-al-biqa-i": {
+    title: "аль-Бикаи «Назм ад-дурар»", lang: "ar", group: "logic", access: "lib", about: "Вся книга о том, как аяты и суры связаны друг с другом",
+    author: "Бурхан ад-Дин аль-Бикаи (ум. 885 г. х. / 1480 г.)",
+    manner: "the order of the ayahs: «and when… was said, it fitted to follow it with…», the purpose (مقصود) of each sura, long flowing sentences",
+  },
+  "al-bahr-al-muhit": {
+    title: "Абу Хайян «аль-Бахр аль-мухит»", lang: "ar", group: "logic", access: "lib", about: "Язык и грамматика: значения слов, иъраб, мнения языковедов",
+    author: "Абу Хайян аль-Андалуси (ум. 745 г. х. / 1344 г.)",
+    manner: "a tafsir of language: the meaning of each rare word first, then the grammar (i'rab) and the views of the grammarians, then the meaning, often answering az-Zamakhshari",
+  },
+  "ar-tafseer-al-qurtubi": {
+    title: "аль-Куртуби «аль-Джами ли-ахкам аль-Куран»", lang: "ar", group: "fiqh", access: "lib", about: "Нормы шариата из аята и мнения четырёх мазхабов",
+    author: "имам Абу Абдуллах аль-Куртуби (ум. 671 г. х. / 1273 г.), маликит",
+    manner: "the rulings of the ayah point by point («in it there are N questions: the first…»), the views of the four schools with their proofs, language and narrations",
+  },
+  "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар (языковой разбор)", lang: "ar", group: "lang", access: "all", about: "Простой разбор: падеж и роль каждого слова" },
+  "i-rab-al-quran-li-al-darwish": { title: "Иъраб аль-Куран ад-Дарвиша (языковой)", lang: "ar", group: "lang", access: "all", about: "Грамматика, значения слов и красноречие (балага)" },
+  "al-jadwal-fi-i-rab-al-quran": { title: "аль-Джадваль фи иъраб аль-Куран (языковой)", lang: "ar", group: "lang", access: "all", about: "По пунктам: падежи, формы слов (сарф) и пользы" },
+  "al-dur-al-masun-lil-samin-al-halabi": {
+    title: "ад-Дурр аль-Масун (языковой)", lang: "ar", group: "lang", access: "lib", about: "Подробный классический разбор: падежи и варианты чтений",
+    author: "ас-Самин аль-Халяби (ум. 756 г. х. / 1355 г.)",
+    manner: "the classical grammatical analysis of the Quran: the cases and the possible readings of each word, «in it there are N ways…»",
+  },
+} as const satisfies Record<string, TafsirInfo>;
 export type QuranTafsir = keyof typeof QURAN_TAFSIRS;
+export const tafsirInfo = (slug: QuranTafsir): TafsirInfo => QURAN_TAFSIRS[slug];
+/** Hadiths linked to the ayah (Quran.Foundation), not a book of spa5k/tafsir_api. */
+export const HADITH_TAFSIR = "hadiths-by-ayah" satisfies QuranTafsir;
+
+/**
+ * The language a tafsir text is read in. An Arabic tafsir the AI translated into Russian (Mi 2026-12-19) is read by
+ * the Russian narrator; the Arabic quotes in it (the ayahs) are still read apart by the Arabic voice. The hadiths are
+ * always read as Russian: their headings are Russian, and a hadith with no Russian text is read apart in Arabic.
+ */
+export function tafsirLang(slug: QuranTafsir, text: string): "ru" | "ar" {
+  if (QURAN_TAFSIRS[slug].lang === "ru") return "ru";
+  const ar = (text.match(/[\u0600-\u06FF]/g) ?? []).length;
+  const cyr = (text.match(/[\u0400-\u04FF]/g) ?? []).length;
+  return cyr > ar ? "ru" : "ar";
+}
 
 /** At most this many ayahs in one reel (the reference wizard used 30). */
 export const MAX_QURAN_AYAHS = 30;
@@ -330,6 +430,11 @@ export const QuranPartSchema = z.object({
   ayahs: z.array(QuranAyahSchema).min(1).max(MAX_QURAN_AYAHS + 1),
   /** The tafsir read after the ayahs, or none. */
   tafsir: QuranTafsirPartSchema.optional(),
+  /**
+   * «Паспорт ролика» (Mi 2026-12-19): the id of the page of sources the Worker kept for this reel (`DALIL_ID_RE` in
+   * dalil.ts). The reel then carries a small QR code with `dalilLink(id)`, and the description the same link.
+   */
+  dalil: z.string().regex(/^[a-z0-9]{8}$/).optional(),
 });
 export type QuranPart = z.infer<typeof QuranPartSchema>;
 
@@ -1075,6 +1180,13 @@ export function pausesFromWordTimes(times: [number, number][] | undefined): numb
 }
 
 /**
+ * One voice on the preview's timeline (Mi 2026-12-19: the translation is heard on the timeline too): the reciter
+ * (`ar`) or the translation (`tr`) of ayah `i`, starting at `at` seconds and lasting `dur` as the timeline counts it.
+ * `cut` — only this share of the ayah's file, from..to as fractions of it (a sentence read before its translation).
+ */
+export type PreviewVoice = { kind: "ar" | "tr"; i: number; at: number; dur: number; cut?: [number, number] };
+
+/**
  * The timeline of a Quran reel before it is built, for the preview in the style editor (Mi 2026-12-12: «пролистать
  * и посмотреть, как будут сменяться аяты»). The same branches and the same `quranTimeline` as the render
  * (media-engine `reciteAyahs`), only the lengths are given instead of measured: `recDurs[i]` the reciter's ayah i,
@@ -1091,12 +1203,20 @@ export function previewTimeline(
     hl?: boolean; learn?: boolean;
     /** Silence between ayahs when only the reciter is heard (`ayahGapFor`: 0 for «Своя запись»), default 0.7 s. */
     gap?: number;
+    /**
+     * `joins[i]`: the reciter read ayah i on into ayah i + 1 without a stop (own reciters, «Своя запись»). As in the
+     * render (`reciteAyahs`): one block on screen (`mergeJoinedAyahs`), no pause, the translations after the block.
+     * Not after each sentence (there the ayah is cut anyway) and not when only the translation is read.
+     */
+    joins?: boolean[];
   } = {},
-): { duration: number; words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[] } {
+): { duration: number; words: Word[]; phrases: Phrase[]; spans: { start: number; end: number }[]; voice: PreviewVoice[]; groups?: number[][] } {
   const lead = o.lead ?? 0.25;
   const read = o.read ?? "ar";
   const when = read === "both" ? o.trWhen ?? "ayah" : "ayah";
   const trSec = o.trSec ?? ((t: string) => t.length / 14 + 0.35);
+  const groups = read !== "tr" && when !== "part" && o.joins?.some(Boolean) ? joinedRuns(ayahs.length, o.joins) : null;
+  if (groups && groups.some((g) => g.length > 1)) return joinedTimeline(ayahs, recDurs, { ...o, trSec }, groups);
   const rec = ayahs.map((_, i) => Math.max(0.3, recDurs[i] ?? 0));
   const pauses = ayahs.map((_, i) => o.pauses?.[i] ?? pausesFromWordTimes(o.wordTimes?.[i]));
   const shown = { subs: o.subs !== false, trText: o.trText !== false, num: o.num === true, mode: o.show === "lines" ? "lines" as const : "sentences" as const };
@@ -1124,10 +1244,26 @@ export function previewTimeline(
       const own = t.spans.filter((_, k) => units[k]!.ayah === i);
       return { start: own[0]!.start, end: own[own.length - 1]!.end };
     });
-    return { duration: end(t), words: t.words, phrases: t.phrases, spans };
+    // The voice of each sentence: its piece of the reciter's file, then its piece of the translation's recording
+    // (a share of the ayah's file by letters; the page moves the cut to the reader's pause nearby, as the render does).
+    const voice: PreviewVoice[] = [];
+    const trAll = ayahs.map((_, i) => units.reduce((x, u) => x + (u.ayah === i ? u.tr.length : 0), 0));
+    let ar0 = 0, tr0 = 0;
+    units.forEach((u, k) => {
+      const d = rec[u.ayah]!, at = t.spans[k]!.start, last = k === units.length - 1 || units[k + 1]!.ayah !== u.ayah;
+      if (k === 0 || units[k - 1]!.ayah !== u.ayah) { ar0 = 0; tr0 = 0; }
+      const arCut: [number, number] = [round3(ar0 / d), last ? 1 : round3(Math.min(1, (ar0 + u.arDur) / d))];
+      voice.push({ kind: "ar", i: u.ayah, at, dur: round3(u.arDur), ...(arCut[0] > 0 || arCut[1] < 1 ? { cut: arCut } : {}) });
+      ar0 += u.arDur;
+      const tr1 = last ? 1 : Math.min(1, tr0 + u.tr.length / Math.max(1, trAll[u.ayah]!));
+      voice.push({ kind: "tr", i: u.ayah, at: round3(at + u.arDur + AYAH_TR_GAP_SEC), dur: round3(trSec(u.tr)), ...(tr0 > 0 || tr1 < 1 ? { cut: [round3(tr0), round3(tr1)] as [number, number] } : {}) });
+      tr0 = tr1;
+    });
+    return { duration: end(t), words: t.words, phrases: t.phrases, spans, voice };
   }
   if (when === "end") {
     const t = quranTimeline(ayahs, rec, lead, AYAH_GAP_SEC, maxWords, { arDurs: rec, pauses, ...shown, ...timed });
+    const voice: PreviewVoice[] = ayahs.map((_, i) => ({ kind: "ar" as const, i, at: t.spans[i]!.start, dur: round3(rec[i]!) }));
     let at = lead + rec.reduce((x, y) => x + y, 0) + AYAH_GAP_SEC * (ayahs.length - 1) + END_TR_GAP_SEC;
     ayahs.forEach((a, i) => {
       const tr = a.tr.trim(), d = trSec(tr);
@@ -1136,14 +1272,84 @@ export function previewTimeline(
         t.phrases.push({ i0: t.words.length - 1, i1: t.words.length - 1, text: tr });
       }
       t.spans[i] = { start: t.spans[i]!.start, end: round3(at + d) };
+      voice.push({ kind: "tr", i, at: round3(at), dur: round3(d) });
       at += d + AYAH_GAP_SEC;
     });
-    return { duration: end(t), ...t };
+    return { duration: end(t), ...t, voice };
   }
   const durs = ayahs.map((a, i) => (read === "ar" ? rec[i]! : read === "tr" ? trSec(a.tr.trim()) : rec[i]! + AYAH_TR_GAP_SEC + trSec(a.tr.trim())));
   const t = quranTimeline(ayahs, durs, lead, read === "ar" ? o.gap ?? AYAH_GAP_SEC : AYAH_GAP_SEC, maxWords,
     read === "tr" ? shown : { arDurs: rec, pauses, ...(read === "both" ? { trGap: AYAH_TR_GAP_SEC } : {}), ...shown, ...timed });
-  return { duration: end(t), ...t };
+  const voice: PreviewVoice[] = ayahs.flatMap((a, i) => {
+    const at = t.spans[i]!.start, tr = { kind: "tr" as const, i, dur: round3(trSec(a.tr.trim())) };
+    if (read === "tr") return [{ ...tr, at }];
+    const ar = { kind: "ar" as const, i, at, dur: round3(rec[i]!) };
+    return read === "both" ? [ar, { ...tr, at: round3(at + rec[i]! + AYAH_TR_GAP_SEC) }] : [ar];
+  });
+  return { duration: end(t), ...t, voice };
+}
+
+/** Runs of ayahs joined one to the next (`join[i]`: ayah i goes on into i + 1), as lists of ayah indices. */
+export function joinedRuns(n: number, join: boolean[]): number[][] {
+  const out: number[][] = [];
+  for (let i = 0; i < n; i++) {
+    if (i && join[i - 1]) out[out.length - 1]!.push(i);
+    else out.push([i]);
+  }
+  return out;
+}
+
+/**
+ * `previewTimeline` with joined ayahs: each run is one block, as the render glues it (the files edge to edge, the
+ * pauses and word times moved along, the narrator reading each ayah's own translation with the usual small gap). The
+ * voices come back per ayah again (each file its own piece, side by side), the spans per ayah (a block's members share
+ * its span), and `groups` says which ayahs make each block.
+ */
+function joinedTimeline(
+  ayahs: { ar: string; tr: string; key?: string }[], recDurs: number[],
+  o: NonNullable<Parameters<typeof previewTimeline>[2]> & { trSec: (text: string) => number }, groups: number[][],
+): ReturnType<typeof previewTimeline> {
+  const rec = ayahs.map((_, i) => Math.max(0.3, recDurs[i] ?? 0));
+  const trOf = (i: number) => ayahs[i]!.tr.trim();
+  const unitTr = new Map<string, number>();
+  const units = groups.map((g) => {
+    if (g.length === 1) return ayahs[g[0]!]!;
+    const m = mergeJoinedAyahs(g.map((i) => ({ ...ayahs[i]!, key: ayahs[i]!.key ?? "" })), o.num === true);
+    const trs = g.map(trOf).filter(Boolean);
+    unitTr.set(m.tr.trim(), trs.reduce((x, t) => x + o.trSec(t), 0) + AYAH_TR_GAP_SEC * Math.max(0, trs.length - 1));
+    return m;
+  });
+  const unitRec = groups.map((g) => g.reduce((x, i) => x + rec[i]!, 0));
+  const pausesOf = (i: number) => o.pauses?.[i] ?? pausesFromWordTimes(o.wordTimes?.[i]);
+  const unitPauses = groups.map((g) => {
+    const out: number[] = [];
+    let at = 0;
+    g.forEach((i, k) => { if (k) out.push(round3(at)); out.push(...pausesOf(i).map((x) => round3(x + at))); at += rec[i]!; });
+    return out;
+  });
+  const unitWords = groups.map((g) => {
+    if (!g.every((i) => o.wordTimes?.[i])) return undefined;
+    let at = 0;
+    return g.flatMap((i) => { const ms = at * 1000; at += rec[i]!; return o.wordTimes![i]!.map(([s, e]) => [s + ms, e + ms] as [number, number]); });
+  });
+  const t = previewTimeline(units, unitRec, {
+    ...o, joins: undefined, pauses: unitPauses, wordTimes: unitWords,
+    trSec: (text) => unitTr.get(text.trim()) ?? o.trSec(text),
+  });
+  const voice: PreviewVoice[] = t.voice.flatMap((v): PreviewVoice[] => {
+    const g = groups[v.i]!;
+    if (g.length === 1) return [{ ...v, i: g[0]! }];
+    let at = v.at;
+    if (v.kind === "ar") return g.map((i) => { const x = { kind: "ar" as const, i, at: round3(at), dur: round3(rec[i]!) }; at += rec[i]!; return x; });
+    return g.filter((i) => trOf(i)).map((i) => {
+      const d = o.trSec(trOf(i));
+      const x = { kind: "tr" as const, i, at: round3(at), dur: round3(d) };
+      at += d + AYAH_TR_GAP_SEC;
+      return x;
+    });
+  });
+  const spans = ayahs.map((_, i) => t.spans[groups.findIndex((g) => g.includes(i))]!);
+  return { duration: t.duration, words: t.words, phrases: t.phrases, spans, voice, groups };
 }
 
 /** What is on screen at `t` seconds: the first line (`ar`, the word or part shown) and the second (`tr`). */

@@ -12,7 +12,7 @@ import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, STD_ID, STD_NAME, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261217hold";
+} from "./subsettings.js?v=20261219fc";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -99,7 +99,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261217hold", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261219fc", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -1979,7 +1979,8 @@ export async function openFontStudio(opts = {}) {
   // starts in the reel (`at`) and where in the file the reading begins (`from`). One audio element follows the bar.
   const voice = { el: null, seg: -1 };
   function voiceAt(t) {
-    const list = TL.data?.audio;
+    // Только целые файлы со ссылкой: кусок предложения (`cut`) и голос «Диктора» (`tts`) здесь не играем.
+    const list = TL.data?.audio?.filter((x) => x.url && !x.cut);
     if (!list?.length) return;
     let k = -1;
     for (let j = 0; j < list.length; j++) if (list[j].at <= t + 0.02) k = j;

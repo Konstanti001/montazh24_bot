@@ -5,6 +5,7 @@ import { buildAss, type AssLayout, type TranslationLine } from "./ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, wordGaps, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
 import type { MotionClip } from "./motion.ts";
+import qrcode from "qrcode-generator";
 
 export const FPS = 30;
 
@@ -33,6 +34,8 @@ export interface RenderInput {
   keep?: Span[];
   /** Motion graphics: transparent frames drawn by Remotion, laid over the video. */
   motion?: MotionClip[];
+  /** «Паспорт ролика» (Mi 2026-12-19): the QR code plate from `drawQr`, over the whole reel in a top corner. */
+  qrPath?: string;
   fontsDir: string;
   outputPath: string;
 }
@@ -267,6 +270,41 @@ export function lookFilters(b: Brandbook, cuts: number[]): string[] {
   return f;
 }
 
+/**
+ * «Паспорт ролика» (Mi 2026-12-19): where the QR code plate goes. A top corner under the bar of the Shorts / Reels player
+ * (its back arrow, search and «…» take the top ~6 % of a 9:16 frame): the left one (the logo's usual corner is the
+ * right one), or the right one when the logo stands in the top left (its corner, or a place set by hand there).
+ */
+export function qrPos(b: Brandbook, W: number, H: number, logoY?: number): string {
+  const l = b.overlay.logo;
+  // A logo put into the column of captions (`logoY` from the layout) stands in the middle, out of the way.
+  const logoTopLeft = l.enabled && logoY === undefined && (l.x !== undefined && l.y !== undefined ? l.x < 0.5 && l.y < 0.3 : l.corner === "topLeft");
+  const mx = Math.round(W * 0.045);
+  const my = H / W > 1.5 ? Math.round(H * 0.075) : mx;
+  return logoTopLeft ? `x=W-w-${mx}:y=${my}` : `x=${mx}:y=${my}`;
+}
+
+/** Module size of the QR code in the frame: 5 px in a 1080 px wide frame (a version 3 code is then 175 px with its margin). */
+export const qrModulePx = (W: number): number => Math.max(3, Math.round(W * 0.0046));
+
+/**
+ * The QR code plate as a PNG (seg/qr.py): the code from `qrcode-generator`, a white rounded plate and the caption
+ * «Источники». Error correction L keeps the link (43 letters) in a version 3 code, 29 modules: a screen shot of a clean
+ * code on a white plate needs no more, and the plate stays small (175 px wide in a 1080 px frame).
+ */
+export async function drawQr(dir: string, text: string, W: number, fontsDir: string): Promise<string> {
+  const q = qrcode(0, "L");
+  q.addData(text, "Byte");
+  q.make();
+  const n = q.getModuleCount();
+  const rows: string[] = [];
+  for (let r = 0; r < n; r++) { let row = ""; for (let c = 0; c < n; c++) row += q.isDark(r, c) ? "1" : "0"; rows.push(row); }
+  const out = join(dir, "qr.png");
+  const python = process.env.SEG_PYTHON ?? "python3";
+  await runOk(python, [join(SEG_DIR, "qr.py"), out, String(qrModulePx(W)), join(fontsDir, "Manrope-Bold.ttf"), "Источники", rows.join(",")], "qr");
+  return out;
+}
+
 /** Width of the logo picture in the frame: with a shadow the picture is wider than the logo itself. */
 export function logoWidth(l: Brandbook["overlay"]["logo"]): number {
   return Math.round(l.widthPx * (1 + 2 * logoPad(l)));
@@ -417,6 +455,11 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     args.push("-i", input.logoPath!);
     logoIdx = idx++;
   }
+  let qrIdx = -1;
+  if (input.qrPath) {
+    args.push("-i", input.qrPath);
+    qrIdx = idx++;
+  }
   const bgFilter = input.maskPath ? backgroundFilter(b) : null;
   let maskIdx = -1;
   if (bgFilter) {
@@ -502,12 +545,18 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     vlast = `vm${i}`;
   });
   g.push(`[${vlast}]null[v2]`);
+  let vq = "v2";
+  if (qrIdx >= 0) {
+    g.push(`[${qrIdx}:v]format=rgba[qr]`);
+    g.push(`[v2][qr]overlay=${qrPos(b, VIDEO_W, VIDEO_H, layout.logoY)}:shortest=0[v2q]`);
+    vq = "v2q";
+  }
   if (useLogo) {
     const l = b.overlay.logo;
     g.push(`[${logoIdx}:v]scale=${logoWidth(l)}:-1,format=rgba,colorchannelmixer=aa=${l.opacity.toFixed(2)}[lg]`);
-    g.push(`[v2][lg]overlay=${logoPos(layout.logoY !== undefined ? { ...l, y: layout.logoY } : l)}:shortest=0,format=yuv420p[vfin]`);
+    g.push(`[${vq}][lg]overlay=${logoPos(layout.logoY !== undefined ? { ...l, y: layout.logoY } : l)}:shortest=0,format=yuv420p[vfin]`);
   } else {
-    g.push(`[v2]format=yuv420p[vfin]`);
+    g.push(`[${vq}]format=yuv420p[vfin]`);
   }
   if (b.loop && outDur > LOOP_SEC * 3) g.push(...loopFilters("vfin", "vout", outDur));
   else g.push(`[vfin]null[vout]`);

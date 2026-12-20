@@ -1,0 +1,135 @@
+import { DALIL_BOT, dalilCite, isDalilId, type DalilDoc } from "@montazher/shared";
+import type { Env } from "../env.ts";
+import { Telegram } from "./telegram.ts";
+
+/**
+ * «Паспорт ролика» (Mi 2026-12-19): the page of sources of a reel made from passages of tafsirs. It is kept in R2 when
+ * the reel is started and never changes; anyone with the link may read it (the QR code in the reel leads here through
+ * the bot), so it holds only what the reel itself says: the ayahs, the passages and the books they come from.
+ */
+export const dalilKey = (id: string) => `dalil/${id}.json`;
+
+export async function saveDalil(env: Pick<Env, "BUCKET">, doc: DalilDoc): Promise<void> {
+  await env.BUCKET.put(dalilKey(doc.id), JSON.stringify(doc), { httpMetadata: { contentType: "application/json" } });
+}
+
+export async function loadDalil(env: Pick<Env, "BUCKET">, id: string): Promise<DalilDoc | null> {
+  if (!isDalilId(id)) return null;
+  const o = await env.BUCKET.get(dalilKey(id));
+  if (!o) return null;
+  try {
+    const d = (await o.json()) as DalilDoc;
+    return d && d.v === 1 && Array.isArray(d.sources) && Array.isArray(d.ayahs) ? d : null;
+  } catch { return null; }
+}
+
+/** The address of the page itself (opens in Telegram as a Mini App and in any browser). */
+export const dalilPageUrl = (env: Pick<Env, "PUBLIC_URL">, id: string) => `${env.PUBLIC_URL}/d/${id}`;
+
+/** «/start d_<id>»: the bot answers with the reel's sources and a button that opens their page. */
+export async function sendDalil(env: Env, chatId: number, id: string): Promise<void> {
+  const tg = Telegram.from(env);
+  const doc = await loadDalil(env, id);
+  if (!doc) {
+    await tg.sendMessage(chatId, "Страница источников не найдена. Проверьте ссылку или QR-код.");
+    return;
+  }
+  const books = [...new Map(doc.sources.map((s) => [s.book, `${s.author}, «${s.bookName}»`])).values()];
+  const text = `📜 <b>Источники ролика</b>\n${esc(doc.title)}\n\n` +
+    (books.length ? `Тафсир по книгам:\n${books.slice(0, 12).map((b) => `• ${esc(b)}`).join("\n")}${books.length > 12 ? `\n• и ещё ${books.length - 12}` : ""}\n\n` : "") +
+    `На странице каждая цитата по-русски, а под кнопкой «Оригинал» её арабский текст из книги.`;
+  await tg.sendMessage(chatId, text, [
+    [{ text: "📜 Открыть источники", web_app: { url: dalilPageUrl(env, id) } }],
+    [{ text: "🌐 Открыть в браузере", url: dalilPageUrl(env, id) }],
+  ]);
+}
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+/** A paragraph break for every blank line, a line break for every single one. */
+const paras = (s: string) => s.trim().split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
+
+/** The order of ayahs as they stand in the Quran: «2:5» before «2:10» before «3:1». */
+const ayahOrder = (k: string) => { const [s, a] = k.split(":").map(Number); return s! * 1000 + a!; };
+
+/**
+ * The page: the ayahs (Arabic and the translation of meanings), then the passages by ayah, each with its book and author,
+ * the Russian text, the Arabic original under «Оригинал» and «Копировать». iOS-like grouped lists, light and dark,
+ * Telegram's colours inside Telegram.
+ */
+export function dalilPage(doc: DalilDoc): string {
+  const byAyah = new Map<string, number[]>();
+  doc.sources.forEach((s, i) => { const l = byAyah.get(s.k) ?? []; l.push(i); byAyah.set(s.k, l); });
+  const keys = [...byAyah.keys()].sort((a, b) => ayahOrder(a) - ayahOrder(b));
+  const ayahs = doc.ayahs.map((a) => `<li class="ay"><span class="ref">${esc(a.key)}</span><p class="qa" dir="rtl" lang="ar">${esc(a.ar)}</p>${a.tr ? `<p class="tr">${esc(a.tr)}</p>` : ""}</li>`).join("");
+  const cards = keys.map((k) => `<h2>К аяту ${esc(k)}</h2>` + byAyah.get(k)!.map((i) => {
+    const s = doc.sources[i]!;
+    return `<article class="card" data-i="${i}">
+<div class="top"><b>${esc(s.title)}</b>${s.tag ? `<span class="tag">${esc(s.tag)}</span>` : ""}</div>
+<div class="src">${esc(s.author)} · «${esc(s.bookName)}»</div>
+<div class="ru">${paras(s.ru)}</div>
+${s.translated ? `<div class="note">Перевод с арабского сделан ИИ. Сверяйте с оригиналом.</div>` : ""}
+${s.ar ? `<div class="ar hidden" dir="rtl" lang="ar">${paras(s.ar)}</div>` : ""}
+<div class="act">${s.ar ? `<button type="button" data-a="ar" aria-expanded="false">Оригинал</button>` : ""}<button type="button" data-a="copy">Копировать</button></div>
+</article>`;
+  }).join("")).join("");
+  // What «Копировать» puts on the clipboard; «<» is escaped so the text can't end the script tag.
+  const cites = JSON.stringify(doc.sources.map(dalilCite)).replace(/</g, "\\u003c");
+  const date = new Date(doc.at).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return `<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Источники · ${esc(doc.title)}</title>
+<style>
+@font-face{font-family:"KFGQPC Uthmanic Script HAFS";src:url("/app/fonts/KFGQPC-Uthmanic-Script-HAFS.otf");font-display:swap}
+:root{--bg:#f2f2f7;--card:#fff;--text:#000;--sub:rgba(60,60,67,.6);--sep:rgba(60,60,67,.29);--fill:rgba(118,118,128,.12);--accent:#007aff;--gold:#a8780a;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#fff;--sub:rgba(235,235,245,.6);--sep:rgba(84,84,88,.6);--fill:rgba(118,118,128,.24);--accent:#0a84ff;--gold:#f5c451}}
+html.tg{--bg:var(--tg-theme-secondary-bg-color);--card:var(--tg-theme-section-bg-color,var(--tg-theme-bg-color));--text:var(--tg-theme-text-color);--sub:var(--tg-theme-hint-color);--accent:var(--tg-theme-link-color)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.47 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:680px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 16px max(32px,env(safe-area-inset-bottom))}
+h1{font-size:34px;line-height:41px;font-weight:700;letter-spacing:.37px;margin:8px 4px 2px}
+.lead{margin:0 4px 20px;color:var(--sub);font-size:15px;line-height:20px}
+h2{font-size:13px;line-height:18px;font-weight:400;text-transform:uppercase;letter-spacing:-.08px;color:var(--sub);margin:24px 16px 7px}
+ul{list-style:none;margin:0;padding:0;background:var(--card);border-radius:10px;overflow:hidden}
+.ay{padding:12px 16px;border-top:.5px solid var(--sep)}.ay:first-child{border-top:0}
+.ref{font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
+.qa{margin:4px 0 6px;font:26px/1.9 "KFGQPC Uthmanic Script HAFS","Amiri Quran",serif;text-align:right}
+.tr{margin:0;font-size:15px;line-height:20px}
+.foot{font-size:13px;line-height:18px;color:var(--sub);margin:7px 16px 0}
+.card{background:var(--card);border-radius:10px;padding:14px 16px 6px;margin-bottom:12px}
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.top b{font-size:17px;font-weight:600}
+.tag{font-size:12px;line-height:16px;padding:2px 8px;border-radius:9px;background:var(--fill);color:var(--sub)}
+.src{font-size:13px;line-height:18px;color:var(--sub);margin-top:2px}
+.ru p,.ar p{margin:8px 0 0}
+.note{font-size:13px;line-height:18px;color:var(--gold);margin-top:8px}
+.ar{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--fill);font:19px/1.75 "Noto Naskh Arabic","Geeza Pro","Amiri",serif;text-align:right;user-select:text;-webkit-user-select:text}
+.ar p:first-child{margin-top:0}
+.hidden{display:none}
+.act{display:flex;gap:4px;margin:6px -8px 0;border-top:.5px solid var(--sep)}
+.act button{flex:1;min-height:44px;border:0;background:none;color:var(--accent);font:inherit;font-size:17px;border-radius:8px;cursor:pointer}
+.act button:active{background:var(--fill)}
+.by{margin:28px 16px 0;text-align:center;font-size:13px;color:var(--sub)}.by a{color:var(--accent);text-decoration:none}
+.toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(0,0,0,.8);color:#fff;padding:10px 16px;border-radius:20px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+</style></head><body><main>
+<h1>Источники</h1>
+<p class="lead">${esc(doc.title)}${doc.reciter ? ` · чтец ${esc(doc.reciter)}` : ""} · ${esc(date)}</p>
+<h2>Аяты</h2><ul>${ayahs}</ul>
+${doc.translation ? `<p class="foot">Перевод смыслов: ${esc(doc.translation)}.</p>` : ""}
+${cards}
+<p class="foot">Цитаты приведены слово в слово по книгам: ИИ только выбирал места и переводил арабский текст. Оригинал каждой цитаты под кнопкой «Оригинал».</p>
+<p class="by">Ролик сделан в <a href="https://t.me/${DALIL_BOT}">@${DALIL_BOT}</a></p>
+</main><div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="application/json" id="cites">${cites}</script>
+<script>
+(function(){var C=JSON.parse(document.getElementById("cites").textContent),t=document.getElementById("toast"),h;
+function toast(s){t.textContent=s;t.classList.add("on");clearTimeout(h);h=setTimeout(function(){t.classList.remove("on")},1600)}
+function copy(s){if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(s).then(function(){toast("Скопировано")},function(){old(s)});else old(s)}
+function old(s){var a=document.createElement("textarea");a.value=s;a.setAttribute("readonly","");a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();try{document.execCommand("copy");toast("Скопировано")}catch(e){}a.remove()}
+document.addEventListener("click",function(e){var b=e.target.closest("[data-a]");if(!b)return;var c=b.closest("[data-i]");
+if(b.dataset.a==="copy")return copy(C[+c.dataset.i]);var ar=c.querySelector(".ar"),open=ar.classList.toggle("hidden")===false;b.textContent=open?"Скрыть":"Оригинал";b.setAttribute("aria-expanded",String(open))});
+var w=window.Telegram&&window.Telegram.WebApp;function tg(){w=window.Telegram&&window.Telegram.WebApp;if(w&&w.initData!==undefined&&w.platform&&w.platform!=="unknown"){document.documentElement.classList.add("tg");w.ready();w.expand()}}
+var s=document.createElement("script");s.src="https://telegram.org/js/telegram-web-app.js";s.async=true;s.onload=tg;document.head.appendChild(s);
+})();
+</script></body></html>`;
+}

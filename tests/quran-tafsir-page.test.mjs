@@ -23,8 +23,10 @@ test("страница тафсира: группы строк, все преж�
   assert.match(css, /#tafsirSec \.tf-li \{[^}]*min-height: 48px;[^}]*font-size: 17px;/);
 });
 
-test("выбор тафсира строками: русские смысловые и арабские языковые, галочка у выбранного", () => {
-  assert.match(js, /const TF_KINDS = \[\["ru", "Смысловые · на русском"\], \["ar", "Языковой разбор · на арабском"\]\];/);
+test("выбор тафсира строками по видам (русские, хадисы, логика аятов, классические, фикх, языковой), галочка у выбранного", () => {
+  assert.match(js, /const TF_KINDS = \[\["ru", "Смысловые · на русском"\], \["sunnah", "Сунна · хадисы к аяту"\], \["logic", [^\]]+\], \["naql", [^\]]+\], \["fiqh", [^\]]+\], \["lang", "Языковой разбор · на арабском"\]\];/);
+  assert.match(css, /#tafsirSec \.tf-grp\.tq-g-logic \{/, "«Смысл и логика аятов» своим цветом (Mi 2026-12-19)");
+  assert.match(js, /const tfGroup = \(t\) => t\.group \|\| \(t\.lang === "ar" \? "lang" : "ru"\);/);
   assert.match(js, /fillSelect\("tafsir", [^\n]*\n  renderTfList\(\);/);
   assert.match(js, /\$\("tafsir"\)\.dispatchEvent\(new Event\("change"\)\)/, "смена идёт через тот же список, текст грузится заново");
   assert.match(js, /page\.classList\.add\("open"\);\n  paintTfList\(\);/, "открытая страница показывает сохранённый выбор");
@@ -33,8 +35,34 @@ test("выбор тафсира строками: русские смыслов�
 
 test("длина тафсира хвостом полоски времени: чтение занимает свою долю, хвост — тафсир", () => {
   assert.match(scr, /tfTail = Math\.max\(0, Number\(H\.tailSec\(\)\) \|\| 0\);\n    tlK = tot \/ \(tot \+ tfTail\);/);
-  assert.match(scr, /const k = clamp\(S\.t \/ A\.tl\(\)\.total, 0, 1\) \* tlK;/);
-  assert.match(scr, /\(e\.clientX - r\.left\) \/ r\.width \/ tlK/, "листается только чтение");
+  // Обычная страница: бегунок и перемотка идут только по чтению. Хвост листается лишь в ленте цикла «Контент-завода»
+  // (`tl().tail`, Mi 2026-12-19): там в хвосте идёт текст тафсира предложениями.
+  assert.match(scr, /: clamp\(S\.t \/ tot, 0, 1\) \* tlK;/);
+  assert.match(scr, /A\.tl\(\)\.tail && x > tlK \? [^\n]* : clamp\(x \/ tlK, 0, 1\) \* A\.tl\(\)\.total\)/, "без цикла листается только чтение");
   assert.match(scss, /#app \.cr-tf \{/);
   assert.match(js, /function closeTafsir\(\) \{[\s\S]*?screen\?\.refreshTL\(false\);\n\}/, "закрыли тафсир — полоска пересчиталась");
+});
+
+test("библиотека (Mi 2026-12-19): перевод арабского тафсира ИИ переключателем, только у Mi, выжимка осталась", () => {
+  assert.ok(page.includes('id="tfRuGrp" class="hidden"'), "строка перевода скрыта, пока нельзя");
+  assert.ok(page.includes('id="tfRu" type="checkbox" class="switch"'));
+  assert.ok(page.includes('data-v="summary">Выжимка<'), "выжимку не убрали");
+  assert.match(js, /const tfCanRu = \(\) => Boolean\(S\.cfg\?\.canTranslate\)/, "переключатель только при праве на перевод");
+  assert.match(js, /api\("\/quran\/tafsir\/translate"/);
+  assert.match(js, /\$\{tfRuOn\(\) \? "\|ru" : ""\}`/, "переведённый текст помнится отдельно от арабского");
+  assert.match(js, /tafsirRu: \$\("tfRu"\)\.checked \|\| undefined/);
+  assert.match(js, /if \(typeof p\.tafsirRu === "boolean"\) \$\("tfRu"\)\.checked = p\.tafsirRu;\n  if \(typeof p\.tafsirText === "string"/, "переключатель ставится до сверки сохранённого текста");
+});
+
+test("блокнот к связке аятов: «＋ В блокнот» у цитат, заметки, гармошка аятов, поле ролика выше (Mi 2026-12-19)", () => {
+  const js = readFileSync(new URL("../apps/worker/public/app/quran/quotes.js", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../apps/worker/public/app/quran/index.html", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../apps/worker/public/app/quran/quran.css", import.meta.url), "utf8");
+  assert.match(js, /＋ В блокнот/, "цитата ложится в блокнот, а не сразу в ролик");
+  assert.match(js, /api\("\/quran\/notebook", \{ method: "PUT"/, "блокнот сохраняется на сервере");
+  assert.match(js, /data-fold=/, "заголовки аятов складываются");
+  assert.match(js, /data-note=/, "своя заметка к аяту");
+  for (const id of ["tqNb", "tqNbTitle", "tqNbHead", "tqNbAll", "tqNbCopy", "tqNbUndo"]) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.doesNotMatch(html, /id="tqPicked"/, "старая строка «Выбрано» убрана");
+  assert.match(css, /#tafsirSec \.tfedit textarea \{ min-height: min\(540px/, "поле текста ролика в 2,2 раза выше");
 });

@@ -12,6 +12,7 @@ apps/worker/            Cloudflare Worker (TypeScript, Hono)
   src/api/              API для Mini App (проверка initData Telegram)
   src/lib/jobs.ts       задачи на монтаж: лимиты, очередь, запуск контейнера, приём результата
   src/lib/llm.ts        Claude: правка стиля по тексту и создание стиля по описанию
+  src/factory/          «Контент-завод»: циклы Коран-рилсов (отдельный модуль, остальной код берёт через bridge.ts)
   src/container.ts      Durable Object, который управляет контейнером монтажа
   public/app/           Telegram Mini App (обычный HTML/JS, без сборки)
   migrations/           схема базы D1
