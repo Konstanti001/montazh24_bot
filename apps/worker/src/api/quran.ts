@@ -1495,11 +1495,14 @@ quran.post("/render", async (c) => {
     const trLine = trOn || (read !== "ar" && spec.quran!.trText);
     brandbook = patchBrandbook(brandbook, { subtitles: { enabled: ayahOn || trLine, mainOn: ayahOn, translation: { on: trLine } } });
   }
-  if (card) {
+  {
     // `zones` is always set for a card look (empty when nothing was moved): the reel then lays its captions out like
     // the card (the zone pass of media-engine/src/ass.ts) and moves the text block with `blockDy`.
+    // The user's own style gets them only once something was moved on its card (Mi 2026-12-20); untouched, it stays as
+    // the editor laid it out (`ownMoved` in screen.js draws the card the same way).
     const zones = cleanZones(body.subtitles?.at) ?? {}, dy = Number(body.subtitles?.dy);
-    brandbook = patchBrandbook(brandbook, { subtitles: { zones, ...(Number.isFinite(dy) && Math.abs(dy) >= 0.002 ? { blockDy: Math.max(-0.5, Math.min(0.5, Math.round(dy * 10000) / 10000)) } : {}) } });
+    const moved = Object.keys(zones).length > 0 || (Number.isFinite(dy) && Math.abs(dy) >= 0.002);
+    if (card || moved) brandbook = patchBrandbook(brandbook, { subtitles: { zones, ...(Number.isFinite(dy) && Math.abs(dy) >= 0.002 ? { blockDy: Math.max(-0.5, Math.min(0.5, Math.round(dy * 10000) / 10000)) } : {}) } });
   }
   // The ayah number's sign chosen on the page: the mushaf's ornament (default), our ring or the «узор».
   const mark = body.subtitles?.numMark;
