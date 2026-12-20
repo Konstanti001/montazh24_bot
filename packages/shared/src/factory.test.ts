@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cleanSelection, composeParts, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_BOOKS, QUOTE_MODES,
-  quoteSentences, readCycleSettings, cleanThemes, reciteSec, themeChars, themeLines, themesSystem, themesUser, byCycleTags, fitPost, notebookChars, writeSystem, writeUser, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
+  quoteSentences, readCycleSettings, themeHints, reelChars, cleanThemes, reciteSec, themeChars, themeLines, themesSystem, themesUser, byCycleTags, fitPost, notebookChars, writeSystem, writeUser, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
 } from "./index.ts";
 
 test("настройки цикла: значения по умолчанию, книги режима, запас", () => {
@@ -185,4 +185,16 @@ test("разбор руку на темы (Mi 2026-12-20): темы покрыв
   assert.deepEqual(themeLines(undefined), []);
   assert.ok(themeLines(t[0]).join(" ").includes("«Весть»") && themeLines(t[0]).join(" ").includes("widen"));
   assert.ok(themeLines(t[2]).join(" ").includes("only the main point"));
+});
+
+test("разбор руку смотрит наши разметки (Mi 2026-12-20): руку, подтемы, аз-Зухайли; ИИ отмечает, что поменял", () => {
+  const h = themeHints({ surah: 78, from: 1, to: 30 });
+  assert.deepEqual(h.map((x) => [x.src, x.from, x.to]), [["руку", 1, 30], ["подтема", 1, 30], ["аз-Зухайли", 1, 16], ["аз-Зухайли", 17, 30]]);
+  assert.equal(themeHints({ surah: 78, from: 1, to: 30 }, new Map([[20000 + 1 + h.length * 0, "x"]])).length, 4);
+  const u = themesUser(78, [{ n: 1, ar: "عَمَّ", tr: "О чём" }], h);
+  assert.ok(u.includes("Наши разметки этого руку:") && u.includes("аз-Зухайли 1–16: Великая весть"));
+  assert.ok(themesSystem({ prompt: "", level: "mid" }, "x").includes("keep | rename | split | join | new"));
+  const t = cleanThemes('[{"from":1,"to":16,"title":"«Великая весть»","focus":"…","change":"split"},{"from":17,"to":30,"title":"День решения","change":"что-то"}]', { from: 1, to: 30 }, () => 6);
+  assert.deepEqual(t.map((x) => [x.title, x.change]), [["Великая весть", "split"], ["День решения", undefined]]);
+  assert.equal(reelChars(1, 30), 350); assert.equal(reelChars(2, 30), 1190); assert.equal(reelChars(3, 200), 300);
 });

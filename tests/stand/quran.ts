@@ -129,7 +129,7 @@ const env = {
     if (String(req.system).startsWith("You plan the reels")) {
       const ns = [...msg.matchAll(/^(\d+) · /gm)].map((m) => Number(m[1]));
       const a = ns[0] ?? 1, z = ns.at(-1) ?? a, mid = Math.max(a, Math.floor((a + z) / 2));
-      return reply(JSON.stringify([{ from: a, to: mid, title: "[тема стенда] Первая половина", focus: "Почему Аллах начал так и что связывает эти аяты" }, ...(mid < z ? [{ from: mid + 1, to: z, title: "[тема стенда] Вторая половина", focus: "Главная мысль и её довод" }] : [])]));
+      return reply(JSON.stringify([{ from: a, to: mid, title: "[тема стенда] Первая половина", focus: "Почему Аллах начал так и что связывает эти аяты", change: "split" }, ...(mid < z ? [{ from: mid + 1, to: z, title: "[тема стенда] Вторая половина", focus: "Главная мысль и её довод" }] : [])]));
     }
     // Шаг 3: пост из блокнота — короткий текст стенда с первыми словами двух кусочков блокнота.
     if (String(req.system).startsWith("You write the commentary")) {

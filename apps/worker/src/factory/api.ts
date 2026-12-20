@@ -4,12 +4,13 @@ import {
   SURAH_NAMES, templatePrefs, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, QUOTE_TAGS, type QuoteModeId,
 } from "@montazher/shared";
 import { z } from "zod";
-import { isOwner, QuranError, type Env, type UserRow } from "./bridge.ts";
+import { cleanThemeName } from "@montazher/shared";
+import { isOwner, QuranError, saveTheme, type Env, type UserRow } from "./bridge.ts";
 import {
   countPosts, createCycle, deleteCycle, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
 } from "./db.ts";
-import { createNextPost, draftPrompt, keepInNotebook, writePost } from "./engine.ts";
+import { createNextPost, draftPrompt, keepInNotebook, resizePost, writePost } from "./engine.ts";
 import { loadPool } from "./pool.ts";
 
 /**
@@ -49,7 +50,7 @@ const postView = (p: Post) => ({
     ...(x.note ? { note: true } : { pid: x.pid ?? `p${i + 1}` }), ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}), ...(x.ar ? { hasAr: true } : {}),
   })),
   poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "", pool: Boolean(p.content.pool), stale: Boolean(p.content.stale),
-  theme: p.content.theme ? { title: p.content.theme.title, focus: p.content.theme.focus, wide: p.content.theme.wide } : null, maxChars: p.content.maxChars ?? null,
+  theme: p.content.theme ? { title: p.content.theme.title, focus: p.content.theme.focus, wide: p.content.theme.wide, change: p.content.theme.change ?? null, verdict: p.content.theme.verdict ?? null } : null, maxChars: p.content.maxChars ?? null, recite: p.content.recite ?? null,
 });
 
 /** What the pages need to draw the settings: the modes, the levels, the books, the surahs and the juz. */
@@ -241,4 +242,34 @@ factory.get("/posts/:id/sources", async (c) => {
   if (!p) return c.json({ error: "not_found" }, 404);
   const sources = (p.content.parts ?? []).filter((x) => x.book && !x.note).map((x) => ({ k: x.k, book: x.book!, text: x.text, ...(x.ar ? { ar: x.ar } : {}), ...(x.translated ? { translated: true } : {}), ...(x.tag ? { tag: x.tag } : {}) }));
   return c.json({ sources });
+});
+/** «Длина ролика»: 1, 2 или 3 минуты; длиннее — ИИ добирает из набора в блокнот и пишет пост заново. */
+factory.post("/posts/:id/length", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!EDITABLE.includes(p.state) || !(p.content.parts ?? []).length) return c.json({ error: "bad_state" }, 409);
+  const b = await c.req.json<{ min?: unknown }>().catch(() => ({} as never));
+  const min = Number(b.min);
+  if (![1, 2, 3].includes(min)) return c.json({ error: "bad_request" }, 400);
+  const cy = (await getCycle(c.env, p.cycleId, null))!;
+  const r = await resizePost(c.env, cy, p, min);
+  await updatePost(c.env, p.id, { state: "review", error: null, edited: false, content: { ...p.content, parts: r.parts, text: r.text, maxChars: r.maxChars, recite: r.recite, stale: false } });
+  await keepInNotebook(c.env, p.id, p.userId, r.parts).catch((e) => console.error("factory notebook", e));
+  return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/**
+ * Предложение темы (Mi 2026-12-20): «одобрить, отклонить или одобрить со своей подправкой». Одобренная тема
+ * вписывается в нашу базу подтем (`addSubtopic` из треда подтем, через bridge); название поста меняется сразу.
+ */
+factory.put("/posts/:id/theme", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p?.content.theme) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ title?: unknown; verdict?: unknown }>().catch(() => ({} as never));
+  if (b.verdict !== "approved" && b.verdict !== "declined") return c.json({ error: "bad_request" }, 400);
+  const title = b.title === undefined ? p.content.theme.title : cleanThemeName(b.title);
+  if (!title) return c.json({ error: "bad_request" }, 400);
+  const theme = { ...p.content.theme, title, verdict: b.verdict as "approved" | "declined" };
+  if (b.verdict === "approved") await saveTheme(c.env, c.get("user").id, p.surah, theme).catch((e) => console.error("factory theme save", e));
+  await updatePost(c.env, p.id, { content: { ...p.content, theme } });
+  return c.json(postView((await getPost(c.env, p.id, null))!));
 });
