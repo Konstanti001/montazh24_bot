@@ -58,10 +58,10 @@ test("создание цикла: сначала вид на экране «Ree
   assert.match(fz, /makeLabel: \(\) => \(tpl \? "Одобрить вид" : ""\)/);
 });
 
-test("вход внутри бота: плитка на главной только владельцу; в браузере — ярлык с иконкой и вход по вставленной ссылке (Mi 2026-12-20)", () => {
+test("вход внутри бота: плитка на главной открыта только владельцу, остальным накрыта тканью; в браузере — ярлык с иконкой и вход по вставленной ссылке (Mi 2026-12-20)", () => {
   const home = read("index.html"), app = read("app.js"), fpage = read("factory/index.html");
-  assert.match(home, /<button id="tileFactory" class="tile wide hidden" data-go="factory"/, "плитка скрыта, пока сервер не сказал, что это владелец");
-  assert.match(app, /\$\("tileFactory"\)\.classList\.toggle\("hidden", !me\.factory\);/);
+  assert.match(home, /<div id="factoryWrap" class="veilwrap veiled"><button id="tileFactory" class="tile wide" data-go="factory"/, "плитка накрыта, пока сервер не сказал, что это владелец");
+  assert.match(app, /factoryVeil\?\.setVeiled\(!me\.factory\);/);
   assert.match(app, /if \(go === "factory"\) return void \(state\.factory && goPage\("\/app\/factory\/"\)\);/);
   const man = JSON.parse(read("factory/manifest.json"));
   assert.equal(man.name, "Контент-завод"); assert.equal(man.display, "standalone"); assert.equal(man.start_url, "/app/factory/");
@@ -78,4 +78,14 @@ test("пост завода без своих кадров идёт с кадр�
   const src = readFileSync(new URL("../apps/worker/public/app/quran/factory.js", import.meta.url), "utf8");
   assert.match(src, /const picked = ownPicked\(p\);/);
   assert.doesNotMatch(src, /page\.setPicked\(/);
+});
+
+test("главная (Mi 2026-12-20): «Видео» и «Текст» скрыты для всех; под тканью завод не открывается", () => {
+  const home = read("index.html"), app = read("app.js"), veil = read("veil.js"), css = read("styles.css");
+  assert.match(home, /<button class="tile wide hidden" data-go="video"/);
+  assert.match(home, /<button id="tileText" class="tile wide soon hidden" data-go="text"/);
+  assert.ok(!/classList\.(toggle|remove)\("hidden"[^)]*\)/.test(app.match(/function showMe[\s\S]*?\n}/)[0].split("\n").filter((l) => /tileText|data-go="video"/.test(l)).join("\n")));
+  assert.match(veil, /const REST_CHARS = 10;/, "из-под ткани видно «Контент-за»");
+  assert.match(veil, /wrap\.addEventListener\("click", \(e\) => \{\n    if \(!veiled\) return;\n    e\.preventDefault\(\);\n    e\.stopPropagation\(\);/, "нажатие под тканью только отгибает уголок");
+  assert.match(css, /\.veilwrap\.veiled:not\(\.ready\) \{ visibility: hidden; \}/, "до первой отрисовки ткани плитку не видно");
 });
