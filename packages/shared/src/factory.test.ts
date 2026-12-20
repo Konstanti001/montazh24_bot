@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cleanSelection, composeParts, questionTheme, talkChars, ONCE_TALKS, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_BOOKS, QUOTE_MODES,
+  cleanSelection, composeParts, readNeedsSense, surahFitsReel, ayahsByArabic, cleanAyahPick, arPlain, questionTheme, talkChars, ONCE_TALKS, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_BOOKS, QUOTE_MODES,
   quoteSentences, readCycleSettings, themeHints, reelChars, cleanThemes, reciteSec, themeChars, themeLines, themesSystem, themesUser, byCycleTags, fitPost, notebookChars, writeSystem, writeUser, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
 } from "./index.ts";
 
@@ -51,6 +51,13 @@ test("шаг цикла: по руку, по аяту, по N аятов; кон
   // Длинный руку не выходит за предел ролика.
   const long = nextUnit({ surah: 2, ayah: 1 }, { step: "ayahs", stepN: 10, end: null })!;
   assert.equal(long.to - long.from + 1, 10);
+  // «Чтение по руку» (Mi 2026-12-20): всегда руку, а короткая сура с первого аята — целиком одним роликом.
+  const read = { step: "ayahs" as const, stepN: 3, end: null, read: true };
+  assert.deepEqual(nextUnit({ surah: 73, ayah: 1 }, read), u, "шаг «по 3 аята» у чтения не действует: идёт руку");
+  assert.deepEqual(nextUnit({ surah: 73, ayah: 1 }, read, true), { surah: 73, from: 1, to: 20, next: { surah: 74, ayah: 1 } });
+  assert.equal(nextUnit({ surah: 73, ayah: u.to + 1 }, read, true)!.from, u.to + 1, "с середины суры — только руку");
+  assert.ok(surahFitsReel(150, 20)); assert.ok(!surahFitsReel(200, 20)); assert.ok(!surahFitsReel(100, 40), "больше 30 аятов в ролик не входит");
+  assert.ok(readNeedsSense(30)); assert.ok(!readNeedsSense(60));
   assert.equal(unitLabel({ surah: 73, from: 1, to: 5 }), "73:1–5"); assert.equal(unitLabel({ surah: 73, from: 5, to: 5 }), "73:5");
 });
 
@@ -216,4 +223,14 @@ test("разовый ролик: все аяты одним постом, воп
   const w = writeSystem({ prompt: "", level: "mid", maxChars: 1260 }, "Разовый", t);
   assert.ok(w.includes("Begin with the answer in essence") && !w.includes("what these ayahs are about"));
   assert.ok(writeSystem({ prompt: "", level: "mid", maxChars: 1260 }, "Цикл").includes("what these ayahs are about"));
+});
+
+test("«Найти в тафсирах»: аяты вопроса по арабскому слову без огласовок, номера от ИИ только из поста (Mi 2026-12-20)", () => {
+  const ayahs = [{ n: 4, ar: "أَوْ زِدْ عَلَيْهِ وَرَتِّلِ ٱلْقُرْءَانَ تَرْتِيلًا" }, { n: 5, ar: "إِنَّا سَنُلْقِى عَلَيْكَ قَوْلًا ثَقِيلًا" }];
+  assert.deepEqual(ayahsByArabic("что такое قولا ثقيلا", ayahs), [5]);
+  assert.deepEqual(ayahsByArabic("что такое قَوْلًا ثَقِيلًا", ayahs), [5]);
+  assert.deepEqual(ayahsByArabic("что значит алиф лям мим", ayahs), [], "без арабского — решает ИИ");
+  assert.equal(arPlain("ٱلْقُرْءَانَ"), "القرءان");
+  assert.deepEqual(cleanAyahPick("1, 3, 3, 99", [1, 2, 3, 4, 5]), [1, 3]);
+  assert.deepEqual(cleanAyahPick("1,2,3,4", [1, 2, 3, 4]), [1, 2, 3], "не больше трёх аятов");
 });

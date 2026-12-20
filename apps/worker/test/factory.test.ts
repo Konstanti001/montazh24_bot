@@ -49,13 +49,13 @@ function setup(extra: Record<string, unknown> = {}) {
 }
 
 const BOOK = "Слово «хвала» означает восхваление Аллаха за Его совершенные качества и за Его милости к рабам. Господь миров — это Тот, кто сотворил все миры и заботится о каждом из Своих творений. Третье предложение уже о другом.";
-function withFetch(asked: { quotes: number; pick: number; write?: number; system: string[]; user?: string[] }) {
+function withFetch(asked: { quotes: number; pick: number; write?: number; system: string[]; user?: string[] }, ar = (i: number) => `آية ${i + 1}`) {
   const real = globalThis.fetch;
   globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
     const s = String(u);
     if (s.includes("alquran.cloud")) {
       const m = new URL(s).pathname.match(/^\/v1\/surah\/(\d+)\/([\w.-]+)$/)!;
-      return Response.json({ code: 200, data: { number: Number(m[1]), ayahs: Array.from({ length: 7 }, (_, i) => ({ number: i + 1, numberInSurah: i + 1, text: m[2] === "quran-uthmani" ? `آية ${i + 1}` : `Аят ${i + 1}` })) } });
+      return Response.json({ code: 200, data: { number: Number(m[1]), ayahs: Array.from({ length: 7 }, (_, i) => ({ number: i + 1, numberInSurah: i + 1, text: m[2] === "quran-uthmani" ? ar(i) : `Аят ${i + 1}` })) } });
     }
     if (s.includes("tafsir_api")) return Response.json({ text: BOOK });
     if (s.includes("api.anthropic.com")) {
@@ -371,4 +371,65 @@ test("вход: /zavod открывает раздел кнопкой в Telegra
   assert.match(handlers, /if \(kind === "fz"\) \{[\s\S]*?zavodWebMessage\(env, cq\.from\.id\)/);
   const routes = readFileSync(new URL("../src/api/routes.ts", import.meta.url), "utf8");
   assert.match(routes, /factory: isOwner\(c\.env, u\.id\),/, "плитка на главной только владельцу");
+});
+
+test("«Чтение по руку»: пост — только чтение руку, без ИИ; совсем короткий ролик получает ≈30 секунд смысла (Mi 2026-12-20)", async () => {
+  for (const long of [true, false]) {
+    const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
+    // Длинный аят: ≈ 45 с чтения на аят; короткий — пара секунд.
+    const restore = withFetch(asked, (i) => (long ? "ب".repeat(300) : `آية ${i + 1}`));
+    try {
+      const { json, sent, env } = setup();
+      const c = await json("/factory/cycles", { name: "Чтение", read: true });
+      assert.equal(c.settings.read, true); assert.equal(c.settings.step, "ruku"); assert.deepEqual(c.settings.start, { surah: 1, ayah: 1 });
+      await json(`/factory/cycles/${c.id}/template`, { prefs: {} }, "PUT");
+      await json(`/factory/cycles/${c.id}`, { settings: { ...c.settings, ahead: 1 } }, "PUT");
+      const feed0 = await json(`/factory/cycles/${c.id}/feed`);
+      assert.deepEqual(feed0.posts[0] && [feed0.posts[0].surah, feed0.posts[0].from, feed0.posts[0].to, feed0.posts[0].theme], [1, 1, 7, null], "Фатиха — один руку, ИИ темы не делит");
+      assert.ok(feed0.posts.slice(1).every((p: any) => p.surah === 2 && p.theme === null), "дальше Бакара по руку");
+      await runFactoryMessage(env, sent.find((m) => m.factory)!.factory!);
+      const p = (await json(`/factory/cycles/${c.id}/feed`)).posts[0];
+      assert.equal(p.state, "review", p.error);
+      if (long) {
+        assert.equal(p.text, ""); assert.equal(asked.quotes + asked.pick + (asked.write ?? 0), 0, "чистое чтение ИИ не зовёт");
+        assert.ok(p.recite > 180);
+      } else {
+        assert.ok(p.text.length > 0, "короткий ролик дополнен смыслом"); assert.equal(p.maxChars, 30 * 14);
+      }
+    } finally { restore(); }
+  }
+});
+
+test("окошко проверки: «Найти в тафсирах» даёт до 10 мест в «Набор», «Убрать разъяснение» оставляет чистое чтение (Mi 2026-12-20)", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
+  const restore = withFetch(asked, (i) => (i === 1 ? "إِنَّا سَنُلْقِى عَلَيْكَ قَوْلًا ثَقِيلًا" : `آية ${i + 1}`));
+  try {
+    const { json, call, sent, env } = setup();
+    const c = await json("/factory/cycles", { name: "Чтение", read: true });
+    await json(`/factory/cycles/${c.id}/template`, { prefs: {} }, "PUT");
+    await json(`/factory/cycles/${c.id}`, { settings: { ...c.settings, ahead: 1, books: ["tafsir-as-saadi-russian"] } }, "PUT");
+    await runFactoryMessage(env, sent.find((m) => m.factory)!.factory!);
+    let p = (await json(`/factory/cycles/${c.id}/feed`)).posts[0];
+    assert.ok(p.text, "Фатиха короткая: есть ≈30 секунд смысла");
+    // Убрать слабое разъяснение: остаётся только чтение.
+    p = await json(`/factory/posts/${p.id}/plain`, {});
+    assert.equal(p.text, ""); assert.deepEqual(p.parts, []); assert.equal(p.state, "review");
+    // Вопрос с арабским словом ищется у своего аята.
+    assert.equal((await call(`/factory/posts/${p.id}/find`, OWNER, { question: " " })).status, 400);
+    const quotes = asked.quotes;
+    const f = await json(`/factory/posts/${p.id}/find`, { question: "что значит قولا ثقيلا" });
+    assert.deepEqual(f.ayahs, [2]); assert.equal(f.more, false);
+    assert.ok(f.items.length > 0 && f.items.length <= 10);
+    assert.ok(asked.system.at(-1).includes("что значит قولا ثقيلا"), "книги читаются под вопрос");
+    assert.equal(asked.quotes, quotes + 1, "одна книга × один аят");
+    const pool = await json(`/factory/posts/${p.id}/pool`);
+    assert.ok(f.items.every((x: any) => pool.items.some((y: any) => y.id === x.id)), "найденное лежит в «Наборе»");
+    // Из найденного — в блокнот, текст пишется коротким (≈30 с).
+    await json(`/factory/posts/${p.id}/notebook`, { parts: [{ pid: f.items[0].id, text: f.items[0].text }] }, "PUT");
+    const w = await json(`/factory/posts/${p.id}/write`, {});
+    assert.ok(w.text); assert.equal(w.maxChars, 30 * 14);
+    // У треда с разъяснением кнопки «Убрать» нет.
+    const t = await json("/factory/cycles", { name: "Смысл" });
+    assert.equal(t.settings.read, false);
+  } finally { restore(); }
 });

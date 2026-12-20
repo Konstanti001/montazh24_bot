@@ -48,7 +48,7 @@ test("экран не скопирован: цикл подключается к
 test("замочек: закрыт — три кнопки и никаких настроек, открыт — настройки шаблона (Mi 2026-12-19)", () => {
   assert.match(fz, /locked = true/, "лента открывается с закрытым замочком");
   assert.match(fz, /data-a="text">Текст<[\s\S]*data-a="voice">Озвучить<[\s\S]*data-a="make"><i><\/i><span>Смонтировать</);
-  assert.match(fz, /bMake\.disabled = st !== "voiced" \|\| page\.building\(\);/, "«Смонтировать» ждёт озвучки");
+  assert.match(fz, /bMake\.disabled = \(bare \? !ready : st !== "voiced"\) \|\| page\.building\(\);/, "«Смонтировать» ждёт озвучки (у чистого чтения озвучивать нечего)");
   assert.match(css, /#app\.fz-locked \.caps, #app\.fz-locked \.words \{ opacity: 0; pointer-events: none; \}/);
   assert.match(css, /#app\.fz-locked \.fz-row\.un, #app\.fz:not\(\.fz-locked\) \.fz-row\.lk \{ display: none; \}/);
 });

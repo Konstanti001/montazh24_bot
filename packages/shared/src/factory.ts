@@ -69,6 +69,12 @@ export const CycleSettingsSchema = z.object({
    * («первые 5 аятов и разъяснить, что такое قَوْلًا ثَقِيلًا»), with an explanation of about `talk` seconds.
    */
   once: z.object({ question: z.string().trim().min(1).max(ONCE_QUESTION_MAX), talk: z.number().int().min(20).max(300) }).nullable().default(null),
+  /**
+   * «Чтение по руку» (Mi 2026-12-20: «просто читается Коран по руку и всё»): the reel is only the recitation of a ruku,
+   * no commentary. A short surah is one reel whole, even with several ruku («Аль-Фатиха… можно один ролик»); a very
+   * short reel gets about 30 seconds of the general sense from the tafsirs («вставить общий тафсир… чисто 30 секунд»).
+   */
+  read: z.boolean().default(false),
 });
 export type CycleSettings = z.infer<typeof CycleSettingsSchema>;
 export const parseCycleSettings = (x: unknown): CycleSettings => CycleSettingsSchema.parse(x ?? {});
@@ -94,7 +100,7 @@ const before = (a: FactoryPlace, b: FactoryPlace) => a.surah < b.surah || (a.sur
  * The ayahs of the post that starts at `at`, and where the next one starts (null: the cycle is over).
  * A ruku is taken from `at` to its end; no post goes over the end of its surah, the cycle's last ayah or the reel's limit.
  */
-export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "stepN" | "end"> & { once?: CycleSettings["once"] }): FactoryUnit | null {
+export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "stepN" | "end"> & { once?: CycleSettings["once"]; read?: boolean }, wholeSurah = false): FactoryUnit | null {
   const max = SURAH_AYAHS[at.surah - 1];
   if (!max || !Number.isInteger(at.ayah) || at.ayah < 1 || at.ayah > max) return null;
   if (s.end && before(s.end, at)) return null;
@@ -103,7 +109,9 @@ export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "step
     const to = Math.min(s.end && s.end.surah === at.surah ? s.end.ayah : at.ayah, max, at.ayah + MAX_QURAN_AYAHS - 1);
     return { surah: at.surah, from: at.ayah, to, next: null };
   }
-  let to = s.step !== "ayahs" ? rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah : at.ayah + s.stepN - 1;
+  // «Чтение по руку»: всегда руку; короткая сура (её чтение помещается в ролик) — одним роликом с первого аята.
+  let to = s.read ? (wholeSurah && at.ayah === 1 ? max : rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah)
+    : s.step !== "ayahs" ? rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah : at.ayah + s.stepN - 1;
   to = Math.min(to, max, at.ayah + MAX_QURAN_AYAHS - 1);
   if (s.end && s.end.surah === at.surah) to = Math.min(to, s.end.ayah);
   let next: FactoryPlace | null = to < max ? { surah: at.surah, ayah: to + 1 } : at.surah < 114 ? { surah: at.surah + 1, ayah: 1 } : null;
@@ -358,6 +366,14 @@ export const reelChars = (min: number, recite: number) => Math.max(300, Math.min
 /** A theme is «short» when its ayahs leave more than half of the reel for the commentary: it is widened. */
 export const themeIsShort = (recite: number) => recite < FACTORY_REEL_SEC * 0.4;
 
+/** «Чтение по руку»: a surah whose recitation fits one reel is read whole (Mi: «Аль-Фатиха… один ролик»). */
+export const surahFitsReel = (recite: number, ayahs: number) => recite <= FACTORY_REEL_SEC && ayahs <= MAX_QURAN_AYAHS;
+/** «Чтение по руку»: a reel this short gets a few words of the general sense of its ayahs (Mi: «если там 30 секунд»). */
+export const READ_SHORT_SEC = 45;
+/** How long that addition is spoken (Mi: «буквально, чисто 30 секунд»). */
+export const READ_ADD_SEC = 30;
+export const readNeedsSense = (recite: number) => recite < READ_SHORT_SEC;
+
 export interface FactoryTheme {
   /** The ayahs of the theme (the surah is the post's). */
   from: number; to: number;
@@ -471,3 +487,30 @@ export function templatePrefs(prefs: Record<string, unknown>): Record<string, un
   for (const k of POST_PREF_KEYS) delete out[k];
   return out;
 }
+
+// ---------- «Найти в тафсирах» прямо в окошке проверки (Mi 2026-12-20) ----------
+//
+// Mi: «захотелось разъяснить, что такое алиф лям мим… в модерационном окошке должно быть поле: найди тафсир, что значит
+// алиф лям мим… выдала 10 самых авторитетных моментов… прочитал, выбрал, добавил, отправил на генерацию видео».
+
+/** How many places the search gives back (Mi: «много не надо… 10 самых авторитетных»). */
+export const FIND_MAX = 10;
+export const FIND_QUESTION_MAX = 300;
+/** Ayahs one search reads at most (each ayah is a reading of every book). */
+export const FIND_AYAHS_MAX = 3;
+const AR_MARKS = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
+/** Arabic without vowel marks and with one form of alif, ya and ta marbuta: «قَوْلًا ثَقِيلًا» finds «قولا ثقيلا». */
+export const arPlain = (t: string) => t.replace(AR_MARKS, "").replace(/[ٱأإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه");
+/** The ayahs whose text holds an Arabic word of the question (none when the question has no Arabic word that matches). */
+export function ayahsByArabic(question: string, ayahs: readonly { n: number; ar: string }[]): number[] {
+  const words = (arPlain(question).match(/[\u0621-\u064A]{2,}/g) ?? []);
+  if (!words.length) return [];
+  return ayahs.filter((a) => { const t = arPlain(a.ar); return words.some((w) => t.includes(w)); }).map((a) => a.n).slice(0, FIND_AYAHS_MAX);
+}
+/** The ayah numbers the AI named for the question (only those of the post, at most FIND_AYAHS_MAX). */
+export function cleanAyahPick(reply: string, ayahs: readonly number[]): number[] {
+  const nums = (reply.match(/\d+/g) ?? []).map(Number).filter((n) => ayahs.includes(n));
+  return [...new Set(nums)].slice(0, FIND_AYAHS_MAX);
+}
+/** The search's focus for the books: the question as the theme of the reel. */
+export const findFocus = (question: string, ayah: number) => themeLines(questionTheme(question, ayah, ayah)).join("\n");
