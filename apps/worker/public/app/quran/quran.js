@@ -1,12 +1,12 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261221drg";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261220fit";
-import { initFrame } from "./frame.js?v=20261220fit";
-import { mountScreen } from "./screen.js?v=20261220fit";
+import { initFrame } from "./frame.js?v=20261221drg";
+import { mountScreen } from "./screen.js?v=20261221drg";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -2748,11 +2748,13 @@ function openAdmin() {
     watch.observe(m, { attributes: true, attributeFilter: ["class"] });
   }, 0);
 }
-/** В ролик: куда перенесены подписи, сдвиг текста и шрифты на выбор у карточки ленты («Мой стиль» раскладывает редактор). */
+/** В ролик: куда перенесены подписи, сдвиг текста и шрифты на выбор у карточки ленты (у «Моего стиля» шрифты задаёт редактор,
+ *  а подписи и текст на его карточке переносятся так же, Mi 2026-12-20). */
 function cardFields() {
   const id = curLook();
-  if (id === "own" || !A) return {};
+  if (!A) return {};
   const f = S.pinFrames?.[id] || plain(A.P(id));
+  if (id === "own") return { at: f.at, dy: f.dy || 0 };
   return { at: f.at, dy: f.dy || 0, arFont: f.arFont || undefined, trFont: f.trFont || undefined };
 }
 

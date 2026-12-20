@@ -403,8 +403,8 @@ export function initFrame(H) {
   function textHTML(l, smp) {
     if (l.own && !l.pv) return ownHTML();
     const own = !!l.own;
-    // Свой стиль раскладывает редактор (подписи не переносятся, текст не двигается): места — как в стиле.
-    const p = own ? { ...P(l.id), at: {}, dy: 0, arFont: "", trFont: "" } : P(l.id), pv = l.pv, d = pv.deco, F = fmtOf(), W = F.w, at = p.at || {}, Z = zonesOf(l);
+    // Свой стиль: шрифты задаёт редактор; подписи и текст на карточке переносятся пальцем, как у готовых видов (Mi 2026-12-20).
+    const p = own ? { ...P(l.id), arFont: "", trFont: "" } : P(l.id), pv = l.pv, d = pv.deco, F = fmtOf(), W = F.w, at = p.at || {}, Z = zonesOf(l);
     const cq = (px) => `${(px / (W / 100)).toFixed(2)}cqw`;
     const stroke = (o) => (o ? `-webkit-text-stroke:${cq(o.px * 2)} ${o.color};paint-order:stroke fill;` : "");
     const side = `${(((W - 920) / 2 / W) * 100).toFixed(2)}%`;
