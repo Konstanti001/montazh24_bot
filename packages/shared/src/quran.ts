@@ -218,9 +218,10 @@ export type QuranTranslation = keyof typeof QURAN_TRANSLATIONS;
 
 /**
  * Where a tafsir stands on the page «Тафсир»: in Russian, the Sunnah (hadiths to the ayah), classical tafsirs by
- * narration, the meaning and logic of the ayahs (its own colour, Mi 2026-12-19), fiqh, language.
+ * narration, the meaning and logic of the ayahs (its own colour, Mi 2026-12-19), more classical tafsirs (the second
+ * coloured block, Mi 2026-12-20: «добавляете все, но также отдельным блоком… каким-то цветом»), fiqh, language.
  */
-export type TafsirGroup = "ru" | "sunnah" | "naql" | "logic" | "fiqh" | "lang";
+export type TafsirGroup = "ru" | "sunnah" | "naql" | "logic" | "more" | "fiqh" | "lang";
 /** Who sees a tafsir: everyone with the tafsir page, or the library in trial (Mi 2026-12-19: only the owner for now). */
 export type TafsirAccess = "all" | "lib";
 interface TafsirInfo {
@@ -295,6 +296,98 @@ export const QURAN_TAFSIRS = {
     title: "Абу Хайян «аль-Бахр аль-мухит»", lang: "ar", group: "logic", access: "lib", about: "Язык и грамматика: значения слов, иъраб, мнения языковедов",
     author: "Абу Хайян аль-Андалуси (ум. 745 г. х. / 1344 г.)",
     manner: "a tafsir of language: the meaning of each rare word first, then the grammar (i'rab) and the views of the grammarians, then the meaning, often answering az-Zamakhshari",
+  },
+  // «Ещё классические тафсиры» (Mi 2026-12-20): the second coloured block, by the author's death. Slugs checked on
+  // 2:255; some books are not on every ayah (Ibn Abi Hatim survives in part, Ibn al-Qayyim's is gathered from his books).
+  "tafsir-ibn-abi-hatim": {
+    title: "Ибн Аби Хатим «Тафсир аль-Куран аль-Азым»", lang: "ar", group: "more", access: "lib", about: "Только предания с цепочками; книга сохранилась не целиком",
+    author: "имам Абд ар-Рахман ибн Аби Хатим ар-Рази (ум. 327 г. х. / 938 г.)",
+    manner: "a tafsir purely by narration: only the reports from the Prophet ﷺ, the Companions and the Followers with their full chains («حدثنا… عن…»), no opinion of his own",
+  },
+  "tafsir-al-samarqandi": {
+    title: "ас-Самарканди «Бахр аль-улюм»", lang: "ar", group: "more", access: "lib", about: "Ранний краткий тафсир: смысл слов и слова сподвижников",
+    author: "Абу-ль-Лайс ас-Самарканди (ум. 373 г. х. / 983 г.), ханафит",
+    manner: "an early concise tafsir: «يعني…», the meaning of each phrase in plain words, with the sayings of Ibn Abbas and the Followers",
+  },
+  "tafsir-ibn-abi-zamanin": {
+    title: "Ибн Аби Заманин «Тафсир аль-Куран аль-Азиз»", lang: "ar", group: "more", access: "lib", about: "Краткий андалусский тафсир по преданиям",
+    author: "Абу Абдуллах ибн Аби Заманин (ум. 399 г. х. / 1008 г.), маликит, Андалусия",
+    manner: "a short Andalusian tafsir by narration (an abridgement of Yahya ibn Sallam): the meaning briefly, with the sayings of the early scholars",
+  },
+  "tafsir-makhi": {
+    title: "Макки «аль-Хидая иля булюг ан-нихая»", lang: "ar", group: "more", access: "lib", about: "Смысл, чтения и предания, Кордова",
+    author: "Макки ибн Аби Талиб аль-Кайси (ум. 437 г. х. / 1045 г.), маликит, Кордова",
+    manner: "«معناه…»: the meaning of the passage, the readings, the narrations of the Companions and the Followers, clear teaching prose",
+  },
+  "tafsir-al-mawardi": {
+    title: "аль-Маварди «ан-Нукат ва-ль-уюн»", lang: "ar", group: "more", access: "lib", about: "Перечень мнений: «об этом N толкований»",
+    author: "Абу-ль-Хасан аль-Маварди (ум. 450 г. х. / 1058 г.), шафиит",
+    manner: "a list of the possible meanings: «فيه N أقاويل: أحدها… والثاني…», each with who said it, briefly",
+  },
+  "al-basit": {
+    title: "аль-Вахиди «ат-Тафсир аль-Басит»", lang: "ar", group: "more", access: "lib", about: "Большой языковой тафсир: значения слов и мнения языковедов",
+    author: "Абу-ль-Хасан Али аль-Вахиди (ум. 468 г. х. / 1076 г.), шафиит",
+    manner: "a large tafsir of language: the meaning of each word from the Arabs and the grammarians, the consensus of the interpreters («أجمعوا…»), then the meaning",
+  },
+  "al-wajiz-wahidi": {
+    title: "аль-Вахиди «аль-Ваджиз»", lang: "ar", group: "more", access: "lib", about: "Очень краткий: смысл аята в одной-двух фразах",
+    author: "Абу-ль-Хасан Али аль-Вахиди (ум. 468 г. х. / 1076 г.), шафиит",
+    manner: "a very short tafsir: the meaning of the ayah in one or two sentences, by the sayings of the early interpreters",
+  },
+  "tafsir-al-sam-ani": {
+    title: "ас-Самани «Тафсир аль-Куран»", lang: "ar", group: "more", access: "lib", about: "Краткий тафсир по преданиям, строго по акыде праведных предшественников",
+    author: "Абу-ль-Музаффар ас-Самани (ум. 489 г. х. / 1096 г.), шафиит",
+    manner: "a concise tafsir by narration and language, firmly on the creed of the early generations: the sayings of the Companions and the Followers, «وقيل…»",
+  },
+  "al-muharrar-al-wajiz-ibn-atiyyah": {
+    title: "Ибн Атыя «аль-Мухаррар аль-ваджиз»", lang: "ar", group: "more", access: "lib", about: "Выверенный андалусский тафсир: мнения, чтения, язык",
+    author: "Абу Мухаммад ибн Атыя (ум. 542 г. х. / 1147 г.), маликит, Андалусия",
+    manner: "a carefully weighed Andalusian tafsir: the sayings of the early scholars, the readings and the language, then his own choice, «والقول عندي…»",
+  },
+  "tafsir-al-baydawi": {
+    title: "аль-Байдави «Анвар ат-танзиль»", lang: "ar", group: "more", access: "lib", about: "Сжатый учебник медресе: смысл, язык, краткие выводы",
+    author: "Насир ад-Дин аль-Байдави (ум. 685 г. х. / 1286 г.), шафиит",
+    manner: "a dense madrasa textbook: the meaning, the language and the rhetoric of each phrase in very few words, «أي…»",
+  },
+  "tafsir-al-nasafi": {
+    title: "ан-Насафи «Мадарик ат-танзиль»", lang: "ar", group: "more", access: "lib", about: "Краткий ханафитский тафсир: смысл, язык, фикх",
+    author: "Абу-ль-Баракат ан-Насафи (ум. 710 г. х. / 1310 г.), ханафит",
+    manner: "a short Hanafi tafsir: the meaning and the language of each phrase briefly, the rulings by the Hanafi school",
+  },
+  "tafsir-ibn-juzay": {
+    title: "Ибн Джузай «ат-Тасхиль»", lang: "ar", group: "more", access: "lib", about: "Краткий: по пунктам смысл, язык и нормы, Гранада",
+    author: "Абу-ль-Касим ибн Джузай аль-Кальби (ум. 741 г. х. / 1340 г.), маликит, Гранада",
+    manner: "a short, orderly tafsir: the rare words, the meaning, the rulings and the views, each briefly, often «فيه قولان…»",
+  },
+  "tafsir-ibn-al-qayyim": {
+    title: "Ибн аль-Кайим (тафсир из его книг)", lang: "ar", group: "more", access: "lib", about: "Собрано из его книг, есть не у всех аятов",
+    author: "имам Ибн Кайим аль-Джаузия (ум. 751 г. х. / 1350 г.), ханбалит",
+    manner: "long, warm explanations of the wisdom of the ayah and its lessons for the heart, the meanings drawn out one after another, with the Quran and the Sunnah",
+  },
+  "al-lubab-fi-ulum-al-kitab": {
+    title: "Ибн Адиль «аль-Лубаб фи улюм аль-Китаб»", lang: "ar", group: "more", access: "lib", about: "Большой свод: мнения толкователей, язык и чтения",
+    author: "Абу Хафс Умар ибн Адиль ад-Димашки (ум. после 880 г. х. / 1475 г.), ханбалит",
+    manner: "a large compendium: the sayings of the interpreters, the grammar and the readings gathered from earlier books («قال…»), point by point",
+  },
+  "al-durr-al-manthur": {
+    title: "ас-Суюти «ад-Дурр аль-Мансур»", lang: "ar", group: "more", access: "lib", about: "Свод преданий к аяту: кто из имамов какое предание привёл",
+    author: "Джалял ад-Дин ас-Суюти (ум. 911 г. х. / 1505 г.)",
+    manner: "a collection of narrations only: «أخرج فلان عن فلان…», who of the hadith scholars recorded which report about the ayah, without his own words",
+  },
+  "tafsir-abi-al-su-ood": {
+    title: "Абу ас-Сууд «Иршад аль-акль ас-салим»", lang: "ar", group: "more", access: "lib", about: "Красноречие аятов, Стамбул",
+    author: "Абу ас-Сууд аль-Имади (ум. 982 г. х. / 1574 г.), ханафит, шейх-уль-ислам",
+    manner: "a tafsir of eloquence: why each word and order is chosen, the subtle rhetoric of the phrase, in elevated classical prose",
+  },
+  "fath-al-qadir-al-shawkani": {
+    title: "аш-Шаукани «Фатх аль-Кадир»", lang: "ar", group: "more", access: "lib", about: "Смысл и язык, затем предания к аяту, Йемен",
+    author: "Мухаммад аш-Шаукани (ум. 1250 г. х. / 1834 г.), Йемен",
+    manner: "first the meaning and the language of the ayah with the views of the interpreters, then the narrations about it («وقد أخرج…»), with his own weighing",
+  },
+  "tafsir-al-alusi": {
+    title: "аль-Алюси «Рух аль-маани»", lang: "ar", group: "more", access: "lib", about: "Большой свод: язык, мнения, красноречие, Багдад",
+    author: "Шихаб ад-Дин аль-Алюси (ум. 1270 г. х. / 1854 г.), Багдад",
+    manner: "a large late compendium: the language, the views of earlier interpreters, the rhetoric and the rulings, in long learned sentences",
   },
   "ar-tafseer-al-qurtubi": {
     title: "аль-Куртуби «аль-Джами ли-ахкам аль-Куран»", lang: "ar", group: "fiqh", access: "lib", about: "Нормы шариата из аята и мнения четырёх мазхабов",

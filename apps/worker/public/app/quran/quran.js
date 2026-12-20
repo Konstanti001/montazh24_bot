@@ -18,7 +18,7 @@ import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
-import { initQuotes } from "./quotes.js?v=20261220nf";
+import { initQuotes } from "./quotes.js?v=20261220more";
 import { openFactory, webPass } from "./factory.js?v=20261220nf";
 const KEPT = "quran-config";
 /** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */
@@ -984,7 +984,7 @@ async function tafsirForBuild() {
  * (Mi 2026-12-19: классические тафсиры, хадисы к аяту, фикх, ещё один языковой; пока только у Mi) — своими группами.
  * Значение держит скрытый #tafsir, как раньше: его читают сохранение и сборка.
  */
-const TF_KINDS = [["ru", "Смысловые · на русском"], ["sunnah", "Сунна · хадисы к аяту"], ["logic", "Смысл и логика аятов · на арабском"], ["naql", "Классические тафсиры · на арабском"], ["fiqh", "С разбором фикха · на арабском"], ["lang", "Языковой разбор · на арабском"]];
+const TF_KINDS = [["ru", "Смысловые · на русском"], ["sunnah", "Сунна · хадисы к аяту"], ["logic", "Смысл и логика аятов · на арабском"], ["naql", "Классические тафсиры · на арабском"], ["more", "Ещё классические тафсиры · на арабском"], ["fiqh", "С разбором фикха · на арабском"], ["lang", "Языковой разбор · на арабском"]];
 const tfGroup = (t) => t.group || (t.lang === "ar" ? "lang" : "ru");
 function renderTfList() {
   const box = $("tfList"), list = S.cfg?.tafsirs || [];
