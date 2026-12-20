@@ -31,19 +31,21 @@ function setup(extra: Record<string, unknown> = {}) {
   const now = Date.now();
   for (const id of [OWNER, USER]) db.prepare(`INSERT INTO users (id, period_start, credits, created_at) VALUES (?, ?, 3, ?)`).run(id, now, now);
   const sent: { factory?: string }[] = [];
-  const env = {
+  // «start:<id>» и «more:<id>» (первые посты цикла) очередь делает сразу — как настоящая, только без ожидания.
+  const jobs: string[] = [];
+  const env: any = {
     DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
     ADMIN_IDS: `${OWNER},${USER}`, OWNER_ID: String(OWNER), TELEGRAM_BOT_TOKEN: "1:x", ANTHROPIC_API_KEY: "sk", INTERNAL_SECRET: "secret", PUBLIC_URL: "https://bot.example",
-    BUCKET: memBucket(), RENDER_QUEUE: { send: async (m: { factory?: string }) => void sent.push(m) },
+    BUCKET: memBucket(), RENDER_QUEUE: { send: async (m: { factory?: string }) => { if (/^(start|more):/.test(m.factory ?? "")) { jobs.push(m.factory!); await runFactoryMessage(env, m.factory!); } else sent.push(m); } },
     ...extra,
-  } as any;
+  };
   const app = new Hono<any>();
   app.use("*", async (c, next) => { c.set("user", { id: Number(c.req.header("X-User")) }); await next(); });
   app.route("/factory", factory);
   const call = (path: string, user: number, body?: unknown, method?: string) =>
     app.request(path, { method: method ?? (body === undefined ? "GET" : "POST"), body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
   const json = async (path: string, body?: unknown, method?: string) => { const r = await call(path, OWNER, body, method); assert.equal(r.status, 200, `${path}: ${await r.clone().text()}`); return (await r.json()) as any; };
-  return { call, json, env, sent, db };
+  return { call, json, env, sent, db, jobs };
 }
 
 const BOOK = "Слово «хвала» означает восхваление Аллаха за Его совершенные качества и за Его милости к рабам. Господь миров — это Тот, кто сотворил все миры и заботится о каждом из Своих творений. Третье предложение уже о другом.";
@@ -289,6 +291,26 @@ test("«Пересобрать посты»: посты на проверке у
   const feed = await json(`/factory/cycles/${c.id}/feed`);
   assert.deepEqual(feed.posts.map((p: any) => [p.from, p.to, p.state]), [[3, 4, "preparing"]], "собран заново с того же аята");
   assert.equal(sent.length, 3);
+});
+
+test("страница не ждёт ИИ: первые посты делает очередь, два создателя не берут одни аяты дважды", async () => {
+  const { json, sent, env, jobs, db } = setup();
+  const c = await json("/factory/cycles", { name: "Быстро" });
+  await json(`/factory/cycles/${c.id}/template`, { prefs: {} }, "PUT");
+  await json(`/factory/cycles/${c.id}`, { settings: { mode: "key", step: "ayahs", stepN: 1, books: ["tafsir-as-saadi-russian"], start: { surah: 1, ayah: 1 }, ahead: 7 } }, "PUT");
+  assert.deepEqual(jobs, [`start:${c.id}`], "запрос только ставит задачу в очередь");
+  assert.equal(sent.length, 2);
+  // Пауза: очередь не трогаем вовсе.
+  await json(`/factory/cycles/${c.id}`, { status: "paused" }, "PUT");
+  assert.equal(jobs.length, 1);
+  await json(`/factory/cycles/${c.id}`, { status: "active" }, "PUT");
+  // cron и очередь одновременно: аяты 3 и 4 берутся по разу.
+  await Promise.all([factoryTick(env), factoryTick(env)]);
+  const froms = db.prepare(`SELECT ayah_from AS f FROM factory_posts WHERE cycle_id = ? ORDER BY n`).all(c.id).map((r: any) => r.f);
+  assert.equal(new Set(froms).size, froms.length, `без повторов: ${froms}`);
+  db.prepare(`UPDATE factory_posts SET state = 'review'`).run();
+  assert.equal((await json(`/factory/cycles/${c.id}/more`, {})).ok, true);
+  assert.equal(jobs.at(-1), `more:${c.id}`);
 });
 
 test("подготовка, которая падает, пробуется снова и в конце помечается понятной ошибкой", async () => {
