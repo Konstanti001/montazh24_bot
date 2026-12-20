@@ -3,9 +3,9 @@
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
 import { stackZones } from "./zones.js?v=20261220sf2";
-import { mountDrum } from "./drum.js?v=20261220tpw";
+import { mountDrum } from "./drum.js?v=20261220pick";
 import { pushBack } from "../backstack.js";
-import { SRC_MARK } from "./themes.js?v=20261220tpw";
+import { SRC_MARK } from "./themes.js?v=20261220pick";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf2";
 
 /** Подпись разметки тем в строке темы барабана. */
@@ -944,6 +944,18 @@ export function mountScreen(A, H) {
     ask("Свой запрос", "Что должно быть в кадре. Лучше по-английски: mountains, sea, night sky. Пустая строка вернёт кадры по теме вида.",
       [["Отмена"], ["Найти", (v) => H.findStock(String(v || "").trim(), false)]], H.query());
   }
+  // Выбранные кадры стоят в начале ряда «Фон» по порядку ролика (Mi 2026-12-20: выбрал 13, а видно было 5).
+  // Порядок запоминается, пока плашка открыта: нажатый кадр остаётся под пальцем, только получает или теряет номер.
+  // Заново ряд строится при открытии плашки, смене вкладки и выборе кадров в другом месте (страница «Кадры и фото»).
+  const keyOf = (x) => (x.photo ? `p:${x.photo}` : x.url);
+  let bgFront = null, bgSeen = "", bgTap = false, keeping = false;
+  function frontOfRow() {
+    const sig = S.picked.map(keyOf).join("|");
+    if (!keeping || !bgFront) bgFront = S.picked.slice();
+    else if (sig !== bgSeen) { if (!bgTap) bgFront = S.picked.slice(); bgTap = false; }
+    bgSeen = sig;
+    return bgFront;
+  }
   function plateFill(focus) {
     const id = S.plate, p = P(), l = look(), pv = l.pv;
     plBody.textContent = "";
@@ -983,9 +995,11 @@ export function mountScreen(A, H) {
         b.append(thumbNode(x));
         if (x.type === "video") b.append(mk("em", "", `▶${x.dur > 0 ? ` ${mmss(x.dur)}` : ""}`));
         b.append(mk("u", "", i >= 0 ? String(i + 1) : ""));
-        b.onclick = () => H.togglePick(item);
+        b.onclick = () => { bgTap = true; H.togglePick(item); };
         return b;
       };
+      const front = frontOfRow(), inFront = new Set(front.map(keyOf));
+      const frontTile = (x) => tile(x, x, x.photo ? (x.type === "video" ? "Моё видео" : "Моё фото") : "Выбранный кадр");
       if (S.bgSrc === "stock") {
         // После своего запроса видна его выдача, иначе подборка по теме вида.
         // Без своего запроса — кадры по смыслу аятов (если они не нашлись, подборка по теме вида).
@@ -1002,9 +1016,7 @@ export function mountScreen(A, H) {
         add(`<div class="pcol"><span>${head}</span><div class="hrow" data-a="stock"></div></div>`);
         const row = plBody.querySelector('[data-a="stock"]');
         if (stock) { const qb = mk("button", "th add", `<b>⌕</b>${q ? esc(q) : "Свой запрос"}`); qb.type = "button"; qb.onclick = askQuery; row.append(qb); }
-        // Выбранные раньше кадры со стоков, которых нет в нынешней выдаче, стоят первыми: их видно и можно убрать.
-        S.picked.filter((x) => !x.photo && !list.some((s) => s.url === x.url)).forEach((x) => row.append(tile(x, x, "Выбранный кадр")));
-        list.forEach((s) => {
+        const stockTile = (s) => {
           const b = tile(s, { url: s.url, type: s.type, thumb: s.thumb, dur: s.dur, fps: s.fps }, s.type === "video" ? "Видео со стока" : "Фото со стока");
           // Под кадром по смыслу — номер аята и слова, по которым он найден.
           if (byMeaning && s.ayah) {
@@ -1012,8 +1024,11 @@ export function mountScreen(A, H) {
             e.textContent = `${s.type === "video" ? "▶ " : ""}${s.ayah.split(":")[1]} · ${s.q || ""}`;
             b.setAttribute("aria-label", `Аят ${s.ayah}: ${s.q || ""}`);
           }
-          row.append(b);
-        });
+          return b;
+        };
+        // Сначала все выбранные кадры, и со стоков, и свои, по порядку ролика; кадр из нынешней выдачи — с её подписью.
+        front.forEach((x) => { const s = !x.photo && list.find((y) => y.url === x.url); row.append(s ? stockTile(s) : frontTile(x)); });
+        list.filter((s) => !inFront.has(s.url)).forEach((s) => row.append(stockTile(s)));
         if (stock && !byMeaning && list.length && list.length < 60 && !(r && r.full)) {
           const more = mk("button", "th add", `<b>↻</b>${r && r.busy ? "Ищу…" : "Ещё кадры"}`); more.type = "button";
           more.onclick = () => (mine ? H.findStock(null, true) : moreLookShots(l, r)); row.append(more);
@@ -1021,10 +1036,12 @@ export function mountScreen(A, H) {
       } else {
         add(`<div class="pcol"><span>${n ? `Выбрано ${n}: кадры идут в этом порядке` : "Свои фото и видео. Нажмите, чтобы взять в ролик"}</span><div class="hrow" data-a="own"><button type="button" class="th add" data-own><b>＋</b>Добавить</button></div></div>`);
         const row = plBody.querySelector('[data-a="own"]');
+        front.forEach((x) => row.append(frontTile(x)));
         H.photos().forEach((m) => {
           // Файл ещё загружается: видно, сколько осталось, выбрать пока нельзя.
           if (!m.id || (m.pct != null && m.pct < 1)) { const w = mk("span", "th wait"); w.append(thumbNode(m), mk("em", "", `${Math.round((m.pct || 0) * 100)} %`)); row.append(w); return; }
-          row.append(tile(m, H.photoItem(m), m.type === "video" ? "Моё видео" : "Моё фото"));
+          const it = H.photoItem(m);
+          if (!inFront.has(keyOf(it))) row.append(tile(m, it, m.type === "video" ? "Моё видео" : "Моё фото"));
         });
       }
       plBody.append(slider({ label: "Затемнение фона", min: 0, max: 80, value: p.dim, onInput: (v) => { p.dim = v; curPin().querySelector(".pk-pdim").style.background = `rgba(0,0,0,${v / 100})`; } }));
@@ -1066,7 +1083,7 @@ export function mountScreen(A, H) {
   /** Перерисовать плашку, не сбивая прокрутку списков в ней. */
   function plateKeep() {
     const top = plBody.scrollTop, rows = Array.from(plBody.querySelectorAll(".hrow")).map((r) => r.scrollLeft);
-    plateFill();
+    keeping = true; try { plateFill(); } finally { keeping = false; }
     plBody.scrollTop = top; plBody.querySelectorAll(".hrow").forEach((r, i) => { r.scrollLeft = rows[i] || 0; });
   }
   /** Пока открыта «Камера», кадр движется; пока открыт «Переход», кадры сменяются: видно, что выбрано. */
