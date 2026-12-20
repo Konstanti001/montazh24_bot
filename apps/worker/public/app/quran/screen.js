@@ -354,7 +354,7 @@ export function mountScreen(A, H) {
     if (fadeMemo.src !== src || fadeMemo.sig !== sig) fadeMemo = { src, sig, out: src.map((x) => (x.stop ? { ...x, fade: f } : x)) };
     return fadeMemo.out;
   }
-  const tv = timelineVoice({ list: voiceList, narration: () => H.trNarration(), fetcher: (u) => H.fetchAudio(u) });
+  const tv = timelineVoice({ list: voiceList, narration: () => (H.narration ? H.narration() : H.trNarration()), fetcher: (u) => H.fetchAudio(u) });
   const voice = { on: false, list: null };
   function voiceStart() { voice.list = voiceList(); voice.on = tv.play(S.t); }
   function voiceStop() { tv.stop(); voice.on = false; }
@@ -380,7 +380,8 @@ export function mountScreen(A, H) {
     let t = S.t + dt;
     // Полоску пересчитали (пришли настоящие длины, сменили чтеца или перевод): голос встаёт заново с того же места.
     if (!sameVoices(voice.list, voiceList())) voiceStart();
-    const vt = voice.on && S.t < A.tl().total ? tv.time() : null;
+    // Озвученный тафсир поста (завод) — тоже кусок записи: голос ведёт время и на хвосте полоски.
+    const vt = voice.on && S.t < A.limit() ? tv.time() : null;
     if (vt !== null) t = Math.max(S.t, vt);
     S.t = t;
     if (S.t >= A.limit()) { S.t = A.limit(); renderAt(); pause(); return; }

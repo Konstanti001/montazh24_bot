@@ -5,8 +5,8 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261220sf";
-import { initFrame } from "./frame.js?v=20261220sf";
-import { mountScreen } from "./screen.js?v=20261220blink";
+import { initFrame } from "./frame.js?v=20261220tfv";
+import { mountScreen } from "./screen.js?v=20261220tfv";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -20,7 +20,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261220voice";
+import { openFactory, webPass } from "./factory.js?v=20261220tfv";
 const KEPT = "quran-config";
 /** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */
 const FRESH_WAIT_MS = 1200;
@@ -2783,6 +2783,14 @@ const H = {
   makeLabel: () => FZ?.makeLabel() || "",
   sumLead: () => FZ?.lead() || "",
   trNarration: () => trNarration(),
+  // «Контент-завод» (Mi 2026-12-20: «текст озвучился, но не попал в предпросмотр»): озвученный тафсир поста звучит на
+  // полоске после аятов — кусок `fz-tf` идёт вместе с озвучкой перевода, тем же диктором.
+  tailVoiced: () => Boolean(FZ?.tailVoiced()),
+  async narration() {
+    const [tr, tf] = await Promise.all([trNarration().catch(() => null), FZ?.tailVoiced() ? FZ.tailVoice().catch(() => null) : null]);
+    if (!tf?.parts?.length) return tr;
+    return { parts: [...(tr?.parts || []), ...tf.parts.map((x) => ({ ...x, key: "fz-tf" }))], rate: Number(tf.rate) || Number(tr?.rate) || 1 };
+  },
   // Аудио чужих CDN (запись перевода Кулиева, файлы Quran.Foundation) — через наш адрес: у них нет разрешения CORS для страницы.
   fetchAudio: (u) => fetch(`/api/quran/audio?u=${encodeURIComponent(u)}`, { headers: { "X-Telegram-Init-Data": initData } }),
   reelData() { summary(); return $("summary").innerHTML; },
