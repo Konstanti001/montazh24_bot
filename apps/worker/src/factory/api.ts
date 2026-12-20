@@ -49,6 +49,7 @@ const postView = (p: Post) => ({
     ...(x.note ? { note: true } : { pid: x.pid ?? `p${i + 1}` }), ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}), ...(x.ar ? { hasAr: true } : {}),
   })),
   poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "", pool: Boolean(p.content.pool), stale: Boolean(p.content.stale),
+  theme: p.content.theme ? { title: p.content.theme.title, focus: p.content.theme.focus, wide: p.content.theme.wide } : null, maxChars: p.content.maxChars ?? null,
 });
 
 /** What the pages need to draw the settings: the modes, the levels, the books, the surahs and the juz. */
@@ -83,8 +84,8 @@ factory.get("/cycles/:id", async (c) => {
 async function start(env: Env, id: string) {
   const cy = (await getCycle(env, id, null))!;
   if (cy.status !== "active" || !cy.template || !cy.cursor) return;
-  const have = await countPosts(env, cy.id, RESERVE_STATES);
-  for (let i = have; i < Math.min(2, cycleReserve(cy.settings)); i++) if (!(await createNextPost(env, cy))) break;
+  // «Руку по темам» даёт за раз несколько постов: считаем посты заново после каждого шага.
+  for (let i = 0; i < 2 && await countPosts(env, cy.id, RESERVE_STATES) < Math.min(2, cycleReserve(cy.settings)); i++) if (!(await createNextPost(env, cy))) break;
 }
 factory.put("/cycles/:id", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);

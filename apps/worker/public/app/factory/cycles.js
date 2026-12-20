@@ -55,7 +55,7 @@ async function showList() {
 
 // ---------- цикл: лента, вид, настройки ----------
 const opt = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(cur) ? " selected" : ""}>${esc(t)}</option>`).join("");
-const STEPS = [["ruku", "По руку"], ["1", "По 1 аяту"], ["2", "По 2 аята"], ["3", "По 3 аята"], ["5", "По 5 аятов"], ["10", "По 10 аятов"]];
+const STEPS = [["themes", "Руку по темам (ИИ делит)"], ["ruku", "Руку целиком"], ["1", "По 1 аяту"], ["2", "По 2 аята"], ["3", "По 3 аята"], ["5", "По 5 аятов"], ["10", "По 10 аятов"]];
 const GROUPS = [["classic", "Классические тафсиры"], ["logic", "Смысл и логика аятов"], ["more", "Ещё классические тафсиры"], ["lang", "Язык и грамматика"], ["ru", "На русском"]];
 /** Последний аят джуза j (1…30): аят перед началом следующего. */
 function juzEnd(M, j) {
@@ -68,7 +68,7 @@ async function showCycle(id) {
   const [M, c] = await Promise.all([meta(), api(`/factory/cycles/${id}`)]);
   const s = c.settings, fresh = c.status === "draft";
   const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
-  const stepVal = s.step === "ruku" ? "ruku" : String(s.stepN);
+  const stepVal = s.step === "ayahs" ? String(s.stepN) : s.step;
   const books = new Set(c.books);
   const started = c.counts.check + c.counts.preparing + c.counts.failed + c.counts.ready + c.counts.out + c.counts.skipped > 0;
   root.innerHTML = `<div class="hd"><button type="button" class="bk" id="back">Циклы</button><b>${esc(c.name)}</b><span class="sp"></span></div>`
@@ -101,7 +101,7 @@ async function showCycle(id) {
     + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt([["", "до конца Корана"], ...surahs], s.end ? s.end.surah : "")}</select></label>`
     + `<label class="li"><span class="nm">На аяте</span><input id="eAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.end ? s.end.ayah : ""}" placeholder="последний" /></label>`
     + `<label class="li"><span class="nm">Шаг</span><select id="step">${opt(STEPS, stepVal)}</select></label></div>`
-    + `<div class="note">${started ? "Начало цикла уже не меняется: первый пост создан. " : ""}Руку — смысловой отрывок суры. В коротких сурах удобно идти по руку, в длинных — по одному или нескольким аятам.</div>`
+    + `<div class="note">${started ? "Начало цикла уже не меняется: первый пост создан. " : ""}Руку — смысловой отрывок суры. «По темам»: ИИ сначала делит руку на темы (например, Ан-Наба 1–30 на три), и на каждую тему выходит свой рилс до 3 минут; в тафсирах ищется главная мысль темы и почему так сказано.</div>`
     + `<div class="sec">Книги</div>`
     + GROUPS.map(([g, t]) => { const list = M.books.filter((b) => b.group === g); return list.length ? `<div class="note" style="padding:8px 4px 6px">${t}</div><div class="grp">${list.map((b) => `<label class="li"><span class="nm">${esc(b.title)}<small class="book">${esc(b.line || b.book)}</small>${b.fame ? `<small class="fame">${esc(b.fame)}</small>` : ""}</span><input type="checkbox" data-book="${esc(b.id)}"${books.has(b.id) ? " checked" : ""} /></label>`).join("")}</div>` : ""; }).join("")
     + `<div class="note">Чем больше книг, тем дольше и дороже готовится каждый пост. Обычно хватает трёх или четырёх.</div>`
@@ -163,7 +163,7 @@ async function showCycle(id) {
     const picked = [...root.querySelectorAll("[data-book]")].filter((b) => b.checked).map((b) => b.dataset.book);
     return {
       mode: $("mode").value, tags: [...tags], prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
-      step: step === "ruku" ? "ruku" : "ayahs", stepN: step === "ruku" ? 1 : Number(step),
+      step: step === "ruku" || step === "themes" ? step : "ayahs", stepN: step === "ruku" || step === "themes" ? 1 : Number(step),
       books: booksTouched ? picked : [],
       start: { surah: Number($("sSurah").value), ayah: Number($("sAyah").value) || 1 },
       end: eS ? { surah: eS, ayah: Number($("eAyah").value) || M.surahs[eS - 1].ayahs } : null,

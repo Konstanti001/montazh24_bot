@@ -58,3 +58,7 @@
 #app .fz-write { display: block; width: 100%; margin-top: 12px; }
 #app .fz-write:disabled { opacity: .45; box-shadow: none; }
 #app .fz-empty { padding: 16px 4px; }
+/* Тема руку у поста: заголовок 15 px и две подписи 13 px, как .os-note. */
+#app .fz-theme { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 8px; padding: 10px 12px; border-radius: 12px; background: rgba(197, 160, 89, .10); }
+#app .fz-theme b { font-size: 15px; font-weight: 600; color: var(--accent-light); }
+#app .fz-theme span { font-size: 13px; line-height: 1.35; color: var(--hint); }

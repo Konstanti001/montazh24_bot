@@ -38,8 +38,11 @@ export const CycleSettingsSchema = z.object({
   /** The cycle's own instruction for choosing among the found passages (Claude drafts it, Mi edits it). */
   prompt: z.string().max(FACTORY_PROMPT_MAX).default(""),
   level: z.enum(["beginner", "mid", "midplus", "advanced"]).default("mid"),
-  /** The step: a whole ruku, or `stepN` ayahs (1 = ayah by ayah). */
-  step: z.enum(["ruku", "ayahs"]).default("ruku"),
+  /**
+   * The step: a ruku the AI first divides into themes, a post for each (Mi 2026-12-20: «рука тоже не делит полностью
+   * на все темы»); a whole ruku; or `stepN` ayahs (1 = ayah by ayah).
+   */
+  step: z.enum(["themes", "ruku", "ayahs"]).default("themes"),
   stepN: z.number().int().min(1).max(10).default(1),
   /** How many of the hardest words of each ayah get an explanation (0: the AI decides). */
   words: z.number().int().min(0).max(3).default(1),
@@ -84,7 +87,7 @@ export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "step
   const max = SURAH_AYAHS[at.surah - 1];
   if (!max || !Number.isInteger(at.ayah) || at.ayah < 1 || at.ayah > max) return null;
   if (s.end && before(s.end, at)) return null;
-  let to = s.step === "ruku" ? rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah : at.ayah + s.stepN - 1;
+  let to = s.step !== "ayahs" ? rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah : at.ayah + s.stepN - 1;
   to = Math.min(to, max, at.ayah + MAX_QURAN_AYAHS - 1);
   if (s.end && s.end.surah === at.surah) to = Math.min(to, s.end.ayah);
   let next: FactoryPlace | null = to < max ? { surah: at.surah, ayah: to + 1 } : at.surah < 114 ? { surah: at.surah + 1, ayah: 1 } : null;
@@ -118,7 +121,7 @@ export const factoryCandidates = (quotes: readonly TafsirQuote[]): FactoryCandid
   quotes.filter((q) => q.ru.trim()).map((quote) => ({ quote, sentences: quoteSentences(quote.ru) })).filter((c) => c.sentences.length);
 
 /** The instruction for the AI that composes a post from the found passages. It never writes: it names sentences. */
-export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "words" | "maxChars"> & { mode?: string; tags?: readonly string[] }, name: string, notebook?: number): string {
+export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "words" | "maxChars"> & { mode?: string; tags?: readonly string[] }, name: string, notebook?: number, theme?: FactoryTheme): string {
   // «Суть и доводы» (Mi 2026-12-20): the mode itself says how the post is built; other modes follow the ayahs.
   const compose = isQuoteMode(s.mode) ? (QUOTE_MODES[s.mode] as QuoteMode).compose : undefined;
   return [
@@ -136,6 +139,7 @@ export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "wor
         : `Explain the hardest words or expressions of the ayahs: about ${s.words} for each ayah (fewer when the ayahs are many and the room is short, and only where the books really explain the word). For a piece that explains a word, give that word in "word" exactly as it stands in the ayah, with its vowel marks.`
       : 'Where a piece explains one word or expression of the ayah, give it in "word" exactly as it stands in the ayah.',
     `${compose ? "" : "Go in the order of the ayahs. "}Do not repeat the same thought from two books. Each piece must read complete on its own. Never take a sentence that only refers to something left out.`,
+    ...themeLines(theme),
     ...(s.tags?.length ? [`This series is about these themes only (in Russian): ${s.tags.filter(isQuoteTag).map((t) => QUOTE_TAGS[t]).join(", ")}. Every passage you get is marked with one of them; choose with this direction in mind.`] : []),
     ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian). Follow it in what to choose:", s.prompt.trim()] : []),
     compose
@@ -283,13 +287,14 @@ export function notebookFromInput(input: readonly NotebookPartIn[], pool: readon
 }
 
 /** The instruction for the AI that writes the post from the notebook (step 3). */
-export function writeSystem(s: Pick<CycleSettings, "prompt" | "level" | "maxChars">, name: string): string {
+export function writeSystem(s: Pick<CycleSettings, "prompt" | "level" | "maxChars">, name: string, theme?: FactoryTheme): string {
   const min = Math.round(s.maxChars / 14 / 60 * 10) / 10;
   return [
     `You write the commentary for one short Islamic video of the series «${name}», in Russian. The reciter reads the ayahs, then a narrator reads your text (at most ${s.maxChars} characters, about ${min} min of speech).`,
     "The owner collected a notebook for these ayahs: passages from the books of tafsir (translated into Russian) and maybe his own notes. Write ONLY from this notebook.",
     "Content: two or three thoughts, not more. Begin with the essence: what these ayahs are about and why Allah said it so — the wisdom of the wording, of the order of the ayahs and of how they are linked, as the scholars explain it. Then support each thought with proofs from the notebook: the meaning of a word as the Arabs understood it, the grammar of the construction, the explanation of the scholar. Choose the deepest thoughts and leave out the rest, however interesting.",
     "Faithfulness comes first. Add nothing that is not in the notebook: no hadith, ruling, story, number, name or claim of your own. Keep the meaning of every scholar exactly. When a thought is a scholar's, name him naturally («Ибн Ашур объясняет, что…», «как пишет ар-Рази…»). Never put words in the mouth of Allah or the Prophet ﷺ beyond what the notebook quotes. The owner's notes show what he wants to stress: follow them, but do not attribute them to a scholar.",
+    ...themeLines(theme),
     "Arabic words of the ayah only where the notebook explains them, with their vowel marks, at most three in the whole text.",
     "Style: clear, warm and serious Russian, written to be heard: short sentences, one thought leads to the next. No headings, lists, emojis, hashtags, greetings, questions to the viewer or calls to subscribe; do not say «в этом видео» and do not retell the translation of the ayahs (the viewer sees it).",
     FACTORY_LEVELS[(s.level in FACTORY_LEVELS ? s.level : "mid") as FactoryLevel].ai,
@@ -314,6 +319,87 @@ export function fitPost(text: string, max: number): string {
   t = t.slice(0, max);
   const end = Math.max(t.lastIndexOf(". "), t.lastIndexOf("! "), t.lastIndexOf("? "), t.lastIndexOf(".\n"), t.lastIndexOf("…"), t.lastIndexOf("»."));
   return (end > max * 0.5 ? t.slice(0, end + 1) : t).trim();
+}
+
+// ---------- the themes of a ruku (Mi 2026-12-20) ----------
+//
+// Mi: first an analysis — how many themes the ruku holds that a reel can be made on («здесь 3 темы: от такого-то до
+// такого-то аята»), then in the tafsirs look for the answer of each theme: its main point, why it is said so, why in
+// this order. A short theme is one reel widened by grammar, hadith and the reasons of revelation; a long one takes only
+// the main point. A reel is at most 3 minutes: the reciter and the commentary together.
+
+export const FACTORY_REEL_SEC = 180;
+/** The commentary is read at about 14 characters a second (as `estimateSeconds`). */
+const CHARS_PER_SEC = 14;
+/** Seconds of murattal recitation of an ayah, by its letters (Mishary al-Afasy reads an-Naba 1–30 in about 2.5 min). */
+export const reciteSec = (ar: string) => (ar.match(/[\u0621-\u064A]/g) ?? []).length / 7 + 1.2;
+/** Room for the commentary of a theme whose ayahs take `recite` seconds: what is left of 3 minutes, within `maxChars`. */
+export const themeChars = (recite: number, maxChars: number) => Math.max(300, Math.min(maxChars, Math.round((FACTORY_REEL_SEC - recite - 5) * CHARS_PER_SEC)));
+/** A theme is «short» when its ayahs leave more than half of the reel for the commentary: it is widened. */
+export const themeIsShort = (recite: number) => recite < FACTORY_REEL_SEC * 0.4;
+
+export interface FactoryTheme {
+  /** The ayahs of the theme (the surah is the post's). */
+  from: number; to: number;
+  /** The name of the theme, in Russian («Весть, о которой спрашивают»). */
+  title: string;
+  /** What to look for in the tafsirs, in Russian: the question of the theme (why it is said so, why this order…). */
+  focus: string;
+  /** Few ayahs: the commentary is widened by grammar, hadith and the reasons of revelation. */
+  wide: boolean;
+}
+
+export function themesSystem(s: Pick<CycleSettings, "prompt" | "level">, name: string): string {
+  return [
+    `You plan the reels of «${name}», a series of short Islamic videos in Russian: in each reel a reciter reads a few ayahs, then a narrator explains them with passages from the classical tafsirs.`,
+    `You get one ruku (a passage of a surah), each ayah with its recitation time. Divide it into the themes a reel can be made on: consecutive ayahs that share one meaning (for example, an-Naba 1–30: the news they ask about; how Allah arranged the world around man; the Day of Judgement and the punishment). A reel is at most ${FACTORY_REEL_SEC} seconds: the recitation of its ayahs and about a minute or more of commentary. So a theme's ayahs should take at most about ${Math.round(FACTORY_REEL_SEC * 0.6)} seconds to recite; split a long theme where the meaning allows.`,
+    "Do not split one thought; do not make a theme for every ayah. A short ruku with one meaning is ONE theme. The themes cover all the ayahs of the ruku, in order, without gaps or overlaps.",
+    "For each theme write in Russian: title — a short name (3–7 words); focus — 1–3 sentences: what to look for in the tafsirs for this reel: the main point and WHY it is said so (the purpose, why Allah began so, why this order and this word, how the ayahs are linked), and what to stress here — creed, the story, the reason of revelation, a ruling, the meaning of a word — whatever these ayahs are about.",
+    FACTORY_LEVELS[(s.level in FACTORY_LEVELS ? s.level : "mid") as FactoryLevel].ai,
+    ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian):", s.prompt.trim()] : []),
+    'Return ONLY a JSON array like [{"from":1,"to":5,"title":"…","focus":"…"},{"from":6,"to":16,"title":"…","focus":"…"}].',
+  ].join("\n");
+}
+export function themesUser(surah: number, ayahs: readonly { n: number; ar: string; tr: string }[]): string {
+  return [`Сура ${surah}, руку: аяты ${ayahs[0]?.n ?? ""}–${ayahs.at(-1)?.n ?? ""} (номер · секунды чтения: арабский текст — перевод Кулиева):`, ...ayahs.map((a) => `${a.n} · ${Math.round(reciteSec(a.ar))} с: ${a.ar} — ${a.tr}`)].join("\n");
+}
+/**
+ * The AI's plan → themes that cover the unit in order: each starts where the last ended, the first at `from`, the last
+ * at `to`; no theme over MAX_QURAN_AYAHS. Anything unusable gives one theme for the whole unit.
+ */
+export function cleanThemes(reply: string, u: { from: number; to: number }, secOf: (n: number) => number): FactoryTheme[] {
+  const a = reply.indexOf("["), b = reply.lastIndexOf("]");
+  let raw: unknown;
+  try { raw = JSON.parse(a >= 0 && b > a ? reply.slice(a, b + 1) : "[]"); } catch { raw = []; }
+  const str = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, n) : "");
+  const list = (Array.isArray(raw) ? raw : []).filter((x) => x && typeof x === "object" && Number.isInteger(x.to))
+    .map((x) => ({ to: Number(x.to), title: str(x.title, 80), focus: str(x.focus, 600) }))
+    .filter((x) => x.to >= u.from && x.to <= u.to).sort((x, y) => x.to - y.to);
+  const out: FactoryTheme[] = [];
+  let at = u.from;
+  for (const x of list) {
+    if (x.to < at) continue;
+    out.push({ from: at, to: Math.min(x.to, at + MAX_QURAN_AYAHS - 1), title: x.title, focus: x.focus, wide: false });
+    at = out.at(-1)!.to + 1;
+  }
+  if (at <= u.to) {
+    // What the plan left out joins the last theme (or makes its own, when the last is full).
+    const last = out.at(-1);
+    if (last && u.to - last.from < MAX_QURAN_AYAHS) last.to = u.to;
+    else for (; at <= u.to; at += MAX_QURAN_AYAHS) out.push({ from: at, to: Math.min(u.to, at + MAX_QURAN_AYAHS - 1), title: "", focus: "", wide: false });
+  }
+  for (const t of out) { let sec = 0; for (let n = t.from; n <= t.to; n++) sec += secOf(n); t.wide = themeIsShort(sec); }
+  return out;
+}
+/** What the theme adds to the instructions of finding, choosing and writing. */
+export function themeLines(t: Pick<FactoryTheme, "title" | "focus" | "wide"> | undefined): string[] {
+  if (!t || (!t.title && !t.focus)) return [];
+  return [
+    `This reel is about one theme of the ruku${t.title ? `: «${t.title}»` : ""}.${t.focus ? ` What to look for (in Russian): ${t.focus}` : ""}`,
+    t.wide
+      ? "The ayahs of this reel are few, so there is room: after the main point and why it is said so, widen it with what the books give — the meaning of a word and its grammar, a hadith, the reason of revelation, the words of the Companions."
+      : "The ayahs of this reel are many and the room is short: take only the main point, why it is said so, and its strongest proof.",
+  ];
 }
 
 // ---------- the template and the post on the page ----------

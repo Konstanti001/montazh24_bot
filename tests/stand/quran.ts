@@ -125,6 +125,12 @@ const env = {
     const reply = (text: string) => Response.json({ id: "stand", type: "message", role: "assistant", model: req.model, content: [{ type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
     // «Контент-завод»: наказ цикла и выбор кусочков для поста (первое предложение каждого третьего места, у первого — слово аята).
     if (String(req.system).startsWith("You write a short instruction")) return reply("[наказ стенда] Выбирай места, где автор объясняет трудное слово аята. Не бери цепочки передатчиков и пересказ. Иди по порядку аятов.");
+    // «Руку по темам»: руку делится пополам на две темы.
+    if (String(req.system).startsWith("You plan the reels")) {
+      const ns = [...msg.matchAll(/^(\d+) · /gm)].map((m) => Number(m[1]));
+      const a = ns[0] ?? 1, z = ns.at(-1) ?? a, mid = Math.max(a, Math.floor((a + z) / 2));
+      return reply(JSON.stringify([{ from: a, to: mid, title: "[тема стенда] Первая половина", focus: "Почему Аллах начал так и что связывает эти аяты" }, ...(mid < z ? [{ from: mid + 1, to: z, title: "[тема стенда] Вторая половина", focus: "Главная мысль и её довод" }] : [])]));
+    }
     // Шаг 3: пост из блокнота — короткий текст стенда с первыми словами двух кусочков блокнота.
     if (String(req.system).startsWith("You write the commentary")) {
       const items = [...msg.matchAll(/^\d+\. .*\n(.*)$/gm)].map((m) => m[1]!.slice(0, 120));
