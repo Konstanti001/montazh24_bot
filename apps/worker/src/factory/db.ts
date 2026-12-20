@@ -26,6 +26,8 @@ export interface PostContent {
   wish?: string;
   /** The theme of the ruku the post is made on (step «Руку по темам»). */
   theme?: FactoryTheme;
+  /** Seconds of the reciter in this post (by the letters of its ayahs). */
+  recite?: number;
   /** Room for the commentary of this post (a theme: what is left of 3 minutes after the reciter). */
   maxChars?: number;
   /** The post's set («Набор») is kept in R2 (posts made since 2026-12-20). */

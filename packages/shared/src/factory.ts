@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_QURAN_AYAHS, SURAH_AYAHS } from "./quran.ts";
-import { rukuOf, rukuRange } from "./quran-themes.ts";
+import { rukuName, rukuOf, rukuRange, subtopicsOfRuku, type SubtopicEdits } from "./quran-themes.ts";
+import { ZUH_BASE, ZUHAYLI } from "./quran-zuhayli.ts";
 import { isQuoteBook, isQuoteMode, isQuoteTag, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
 
 /**
@@ -335,6 +336,8 @@ const CHARS_PER_SEC = 14;
 export const reciteSec = (ar: string) => (ar.match(/[\u0621-\u064A]/g) ?? []).length / 7 + 1.2;
 /** Room for the commentary of a theme whose ayahs take `recite` seconds: what is left of 3 minutes, within `maxChars`. */
 export const themeChars = (recite: number, maxChars: number) => Math.max(300, Math.min(maxChars, Math.round((FACTORY_REEL_SEC - recite - 5) * CHARS_PER_SEC)));
+/** Room for the commentary of a reel of `min` minutes whose ayahs take `recite` seconds («Длина ролика», Mi 2026-12-20). */
+export const reelChars = (min: number, recite: number) => Math.max(300, Math.min(6000, Math.round((min * 60 - recite - 5) * CHARS_PER_SEC)));
 /** A theme is «short» when its ayahs leave more than half of the reel for the commentary: it is widened. */
 export const themeIsShort = (recite: number) => recite < FACTORY_REEL_SEC * 0.4;
 
@@ -347,22 +350,46 @@ export interface FactoryTheme {
   focus: string;
   /** Few ayahs: the commentary is widened by grammar, hadith and the reasons of revelation. */
   wide: boolean;
+  /** What the AI did with our divisions: kept a subtopic, renamed it, split or joined, or made a new one. */
+  change?: "keep" | "rename" | "split" | "join" | "new";
+  /** The owner's answer to the proposal: approved (maybe with his own name) or declined. */
+  verdict?: "approved" | "declined";
 }
+/** A division of the ruku we already have (Mi 2026-12-20: «смотрит на темы, если там разбивка»). */
+export interface ThemeHint { src: "руку" | "подтема" | "аз-Зухайли" | "своя"; from: number; to: number; name: string }
 
 export function themesSystem(s: Pick<CycleSettings, "prompt" | "level">, name: string): string {
   return [
     `You plan the reels of «${name}», a series of short Islamic videos in Russian: in each reel a reciter reads a few ayahs, then a narrator explains them with passages from the classical tafsirs.`,
     `You get one ruku (a passage of a surah), each ayah with its recitation time. Divide it into the themes a reel can be made on: consecutive ayahs that share one meaning (for example, an-Naba 1–30: the news they ask about; how Allah arranged the world around man; the Day of Judgement and the punishment). A reel is at most ${FACTORY_REEL_SEC} seconds: the recitation of its ayahs and about a minute or more of commentary. So a theme's ayahs should take at most about ${Math.round(FACTORY_REEL_SEC * 0.6)} seconds to recite; split a long theme where the meaning allows.`,
     "Do not split one thought; do not make a theme for every ayah. A short ruku with one meaning is ONE theme. The themes cover all the ayahs of the ruku, in order, without gaps or overlaps.",
-    "For each theme write in Russian: title — a short name (3–7 words); focus — 1–3 sentences: what to look for in the tafsirs for this reel: the main point and WHY it is said so (the purpose, why Allah began so, why this order and this word, how the ayahs are linked), and what to stress here — creed, the story, the reason of revelation, a ruling, the meaning of a word — whatever these ayahs are about.",
+    "You may also get our existing divisions of this ruku: its name, our subtopics, the sections of az-Zuhayli's «al-Munir». First weigh them against the ayahs themselves. If they fit, take them as the basis as they are (change: keep): a change is not required. Propose a change only for a real flaw or omission — a vague name (rename), a long subtopic that holds several meanings or is too long for one reel (split), two that share one meaning (join), ayahs that no subtopic covers (new). Mark each theme with change: keep | rename | split | join | new; the owner approves or declines each proposal.",
+    "title — in Russian, short and clear, in the manner of the Quran itself and of the headings in a translation of its meanings: 2–6 plain words that say what the ayahs tell (e.g. «Великая весть», «Земля — ложе, горы — колья», «День решения»). No flowery or modern words, no questions, no quotes.",
+    "For each theme write in Russian: title (as above); focus — 1–3 sentences: what to look for in the tafsirs for this reel: the main point and WHY it is said so (the purpose, why Allah began so, why this order and this word, how the ayahs are linked), and what to stress here — creed, the story, the reason of revelation, a ruling, the meaning of a word — whatever these ayahs are about.",
     FACTORY_LEVELS[(s.level in FACTORY_LEVELS ? s.level : "mid") as FactoryLevel].ai,
     ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian):", s.prompt.trim()] : []),
-    'Return ONLY a JSON array like [{"from":1,"to":5,"title":"…","focus":"…"},{"from":6,"to":16,"title":"…","focus":"…"}].',
+    'Return ONLY a JSON array like [{"from":1,"to":5,"title":"…","focus":"…","change":"split"},{"from":6,"to":16,"title":"…","focus":"…","change":"new"}].',
   ].join("\n");
 }
-export function themesUser(surah: number, ayahs: readonly { n: number; ar: string; tr: string }[]): string {
-  return [`Сура ${surah}, руку: аяты ${ayahs[0]?.n ?? ""}–${ayahs.at(-1)?.n ?? ""} (номер · секунды чтения: арабский текст — перевод Кулиева):`, ...ayahs.map((a) => `${a.n} · ${Math.round(reciteSec(a.ar))} с: ${a.ar} — ${a.tr}`)].join("\n");
+export function themesUser(surah: number, ayahs: readonly { n: number; ar: string; tr: string }[], hints: readonly ThemeHint[] = []): string {
+  return [
+    `Сура ${surah}, руку: аяты ${ayahs[0]?.n ?? ""}–${ayahs.at(-1)?.n ?? ""} (номер · секунды чтения: арабский текст — перевод Кулиева):`,
+    ...ayahs.map((a) => `${a.n} · ${Math.round(reciteSec(a.ar))} с: ${a.ar} — ${a.tr}`),
+    ...(hints.length ? ["", "Наши разметки этого руку:", ...hints.map((h) => `${h.src} ${h.from}–${h.to}: ${h.name}`)] : []),
+  ].join("\n");
 }
+/** Our divisions of the unit: the ruku's name, the subtopics and az-Zuhayli's sections that touch it (`names`: admins' names). */
+export function themeHints(u: { surah: number; from: number; to: number }, names?: ReadonlyMap<number, string>, edits?: SubtopicEdits): ThemeHint[] {
+  const out: ThemeHint[] = [];
+  const r = rukuOf(u.surah, u.from), rr = rukuRange(r);
+  if (rr) out.push({ src: "руку", from: rr.from, to: rr.to, name: names?.get(r) || rukuName(r) });
+  const touch = (x: { surah: number; from: number; to: number }) => x.surah === u.surah && x.to >= u.from && x.from <= u.to;
+  // Подтемы с правками Mi (тред «Аяты по темам», quran_subtopic_edits), иначе QUL.
+  for (const x of subtopicsOfRuku(r, edits, names)) if (touch(x)) out.push({ src: edits?.has(r) ? "своя" : "подтема", from: x.from, to: x.to, name: x.name });
+  ZUHAYLI.forEach((x, i) => { if (touch(x)) out.push({ src: "аз-Зухайли", from: x.from, to: x.to, name: names?.get(ZUH_BASE + i + 1) || x.name }); });
+  return out;
+}
+const CHANGES = ["keep", "rename", "split", "join", "new"] as const;
 /**
  * The AI's plan → themes that cover the unit in order: each starts where the last ended, the first at `from`, the last
  * at `to`; no theme over MAX_QURAN_AYAHS. Anything unusable gives one theme for the whole unit.
@@ -373,13 +400,13 @@ export function cleanThemes(reply: string, u: { from: number; to: number }, secO
   try { raw = JSON.parse(a >= 0 && b > a ? reply.slice(a, b + 1) : "[]"); } catch { raw = []; }
   const str = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, n) : "");
   const list = (Array.isArray(raw) ? raw : []).filter((x) => x && typeof x === "object" && Number.isInteger(x.to))
-    .map((x) => ({ to: Number(x.to), title: str(x.title, 80), focus: str(x.focus, 600) }))
+    .map((x) => ({ to: Number(x.to), title: str(x.title, 80).replace(/^[«"]|[»"]$/g, ""), focus: str(x.focus, 600), change: (CHANGES as readonly string[]).includes(x.change) ? x.change as FactoryTheme["change"] : undefined }))
     .filter((x) => x.to >= u.from && x.to <= u.to).sort((x, y) => x.to - y.to);
   const out: FactoryTheme[] = [];
   let at = u.from;
   for (const x of list) {
     if (x.to < at) continue;
-    out.push({ from: at, to: Math.min(x.to, at + MAX_QURAN_AYAHS - 1), title: x.title, focus: x.focus, wide: false });
+    out.push({ from: at, to: Math.min(x.to, at + MAX_QURAN_AYAHS - 1), title: x.title, focus: x.focus, wide: false, ...(x.change ? { change: x.change } : {}) });
     at = out.at(-1)!.to + 1;
   }
   if (at <= u.to) {

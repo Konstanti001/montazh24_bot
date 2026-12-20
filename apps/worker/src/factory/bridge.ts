@@ -8,6 +8,8 @@ export { findQuotes } from "../lib/tafsir-quotes.ts";
 export { fetchAyahs, QuranError } from "../lib/quran.ts";
 export { hmacSha256, safeEqual, toHex } from "../lib/crypto.ts";
 export { Telegram } from "../lib/telegram.ts";
+export { addSubtopic, subtopicEdits, themeNames } from "../lib/themes.ts";
 
 /** Where the notebook of «Цитаты из тафсиров» is kept (the same file the tafsir page reads). */
 export const notebookKey = (uid: number) => `users/${uid}/quran/notebook.json`;
+

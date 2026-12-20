@@ -1,10 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  byCycleTags, cleanSelection, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
+  byCycleTags, cleanSelection, partPiece, reelChars, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themeHints, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
   writeSystem, writeUser, type FactoryPart, type FactoryTheme, type NotebookItem, type QuoteBookId, type QuoteModeId, type TafsirQuote,
 } from "@montazher/shared";
-import { fetchAyahs, findQuotes, notebookKey, QuranError, type Env } from "./bridge.ts";
-import { poolKey } from "./pool.ts";
+import { fetchAyahs, findQuotes, notebookKey, QuranError, subtopicEdits, themeNames, type Env } from "./bridge.ts";
+import { loadPool, poolKey } from "./pool.ts";
 import { activeCycles, addPost, countPosts, getCycle, getPost, RESERVE_STATES, stuckPosts, updateCycle, updatePost, type Cycle, type Post } from "./db.ts";
 
 /**
@@ -47,7 +47,8 @@ async function planThemes(env: Env, c: Cycle, unit: { surah: number; from: numbe
       max_tokens: 4000,
       output_config: { effort: "medium" },
       system: themesSystem(c.settings, c.name),
-      messages: [{ role: "user", content: themesUser(unit.surah, ayahs) }],
+      // Mi 2026-12-20: ИИ сначала смотрит наши разметки руку (руку, подтемы, аз-Зухайли) и от них предлагает свои темы.
+      messages: [{ role: "user", content: themesUser(unit.surah, ayahs, themeHints(unit, await themeNames(env), await subtopicEdits(env))) }],
     });
     const reply = res.stop_reason === "refusal" ? "[]" : res.content.map((x) => (x.type === "text" ? x.text : "")).join("");
     return cleanThemes(reply, unit, (n) => reciteSec(ayahs.find((a) => a.n === n)?.ar ?? ""));
@@ -156,7 +157,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
   // Шаг 3, «Пост»: ИИ пишет 2–3 мысли только из блокнота.
   const text = await writePost(env, cycle, { ...post, content: { ...post.content, maxChars } }, parts, ayahs, wish);
   await keepInNotebook(env, post.id, post.userId, parts).catch((e) => console.error("factory notebook", e));
-  await updatePost(env, post.id, { state: "review", content: { ...post.content, text, parts, poster, maxChars, pool: true, stale: false }, error: null, edited: false });
+  await updatePost(env, post.id, { state: "review", content: { ...post.content, text, parts, poster, maxChars, recite: Math.round(ayahs.reduce((n, a) => n + reciteSec(a.ar), 0)), pool: true, stale: false }, error: null, edited: false });
   return true;
 }
 
@@ -220,4 +221,44 @@ export async function draftPrompt(env: Env, name: string, about: string, modeTit
   });
   if (res.stop_reason === "refusal") throw new QuranError("refused", 400);
   return res.content.map((c) => (c.type === "text" ? c.text : "")).join("").trim().slice(0, 4000);
+}
+
+/**
+ * «Длина ролика» (Mi 2026-12-20: «сделал Reels на 1 минуту… давай дополним, сделаем по 2 минуты»): the reel of `min`
+ * minutes. When it grows, the AI adds to the notebook from the set what it lacks (not repeating what is there), then
+ * writes the post again for the new length; when it shrinks, the post is only written shorter.
+ */
+export async function resizePost(env: Env, cycle: Cycle, post: Post, min: number): Promise<{ parts: FactoryPart[]; text: string; maxChars: number; recite: number }> {
+  if (!env.ANTHROPIC_API_KEY) throw new QuranError("no_ai", 409);
+  const s = cycle.settings, theme = post.content.theme;
+  const ayahs = await postAyahs(env, post);
+  const recite = Math.round(ayahs.reduce((n, a) => n + reciteSec(a.ar), 0));
+  const maxChars = reelChars(min, recite);
+  let parts = [...(post.content.parts ?? [])];
+  const have = parts.reduce((n, p) => n + partPiece(p).length + 2, 0);
+  const room = notebookChars(maxChars) - have;
+  if (room > 300) {
+    const used = new Set(parts.map((p) => p.pid).filter(Boolean));
+    const mode = s.mode as QuoteModeId;
+    const tags = s.tags.filter((t) => (QUOTE_MODES[mode].tags as readonly string[]).includes(t));
+    const quotes: TafsirQuote[] = (await loadPool(env, post)).filter((x) => !used.has(x.id)).map((x) => ({
+      id: x.id, book: x.book, surah: Number(x.k.split(":")[0]), ayah: Number(x.k.split(":")[1]), tag: (x.tag ?? "meaning") as TafsirQuote["tag"], ru: x.ru, translated: Boolean(x.translated), ...(x.ar ? { ar: x.ar } : {}),
+    }));
+    let chars = 0;
+    const cands = factoryCandidates(byCycleTags(quotes, tags)).slice(0, MAX_CANDIDATES).filter((c) => (chars += c.quote.ru.length) <= MAX_CANDIDATE_CHARS);
+    if (cands.length) {
+      const res = await ai(env).messages.create({
+        model: env.CLAUDE_MODEL || "claude-opus-5-5",
+        max_tokens: 8000,
+        output_config: { effort: "medium" },
+        system: selectionSystem({ ...s, maxChars }, cycle.name, room, theme)
+          + "\nThe notebook already holds the pieces below. Add only what deepens or completes them for a longer reel; never repeat their thoughts.\n"
+          + parts.map((p, i) => `(${i + 1}) ${partPiece(p).slice(0, 400)}`).join("\n"),
+        messages: [{ role: "user", content: selectionUser(ayahs, post.surah, cands) }],
+      });
+      if (res.stop_reason !== "refusal") parts = [...parts, ...cleanSelection(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), cands, room)].slice(0, 40);
+    }
+  }
+  const text = await writePost(env, cycle, { ...post, content: { ...post.content, maxChars } }, parts, ayahs, post.content.wish);
+  return { parts, text, maxChars, recite };
 }
