@@ -4,9 +4,9 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { capRows, mountDrum } from "./drum.js?v=20261220hdr";
-import { initFrame } from "./frame.js?v=20261220hdr";
-import { mountScreen } from "./screen.js?v=20261220hdr";
+import { capRows, mountDrum } from "./drum.js?v=20261220rcs";
+import { initFrame } from "./frame.js?v=20261220rcs";
+import { mountScreen } from "./screen.js?v=20261220rcs";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -20,7 +20,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261220hdr";
+import { openFactory, webPass } from "./factory.js?v=20261220rcs";
 const KEPT = "quran-config";
 /** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */
 const FRESH_WAIT_MS = 1200;
@@ -3008,7 +3008,12 @@ async function init() {
   $("reciterField").onclick = () => openReciters({
     list: S.cfg.reciters, value: $("reciter").value, need: S.rows.map((r) => r.surah), rows: S.rows,
     // «Своя запись» (Mi 2026-12-16): а запись без выбранных аятов ставит свои аяты.
-    onPick: (id, recRanges) => { if (recRanges) setRows(recRanges); $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); },
+    // В ленте «Контент-завода» аяты у поста свои: запись других аятов их не меняет и чтецом поста не встаёт.
+    onPick: (id, recRanges) => {
+      if (recRanges && FZ?.cards()) { screen?.toast("В этой записи нет аятов поста"); return; }
+      if (recRanges) setRows(recRanges);
+      $("reciter").value = id; $("reciter").dispatchEvent(new Event("change"));
+    },
     onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), ...verifyFrom() }) : null,
     onEditOwn: S.cfg.ownRec ? (recId) => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), recId, ...verifyFrom() }) : null,
   });

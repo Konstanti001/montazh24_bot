@@ -3,7 +3,7 @@
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
 import { stackZones } from "./zones.js?v=20261220sf2";
-import { mountDrum } from "./drum.js?v=20261220hdr";
+import { mountDrum } from "./drum.js?v=20261220rcs";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf2";
@@ -1235,10 +1235,8 @@ export function mountScreen(A, H) {
     // Свою запись и своего чтеца зовут как назвал человек: их имя не сокращаем до последнего слова.
     $("hs").textContent = /^own\./.test(rec.id) ? rec.title : A.shortName(rec.title);
     hdrFit();
-    // Пост «Контент-завода» (замочек открыт): аяты и тафсир у поста свои, здесь меняются только чтец и «Начать с».
-    const post = feed();
-    dx.querySelector(".dx-th").style.display = H.topicsOn() && !post ? "" : "none";
-    dx.querySelector(".dx-two").style.display = H.cfg().extras && !post ? "" : "none";
+    dx.querySelector(".dx-th").style.display = H.topicsOn() ? "" : "none";
+    dx.querySelector(".dx-two").style.display = H.cfg().extras ? "" : "none";
     dx.querySelectorAll(".ck").forEach((b) => {
       const k = b.dataset.ck, ok = k === "istiadha" ? A.auzuOk() : k === "basmala" ? A.basmalaOk() : true, on = !!S[k] && ok;
       b.classList.toggle("on", on); b.classList.toggle("off", !ok); b.setAttribute("aria-checked", on);
@@ -1282,7 +1280,9 @@ export function mountScreen(A, H) {
   }
   let dxBack = null;
   const feed = () => Boolean(H.posts && H.posts());
-  const drum = mountDrum({ fixed: feed, field: $("hdr"), label: $("hv"), surahs: D.surahs, rows: () => S.rows, maxAyahs: D.maxAyahs, note: D.maxSec ? `ролик до ${D.maxSec / 60} мин` : "", extra: dx, onChange: onRows,
+  // Лента «Контент-завода» (замочек открыт): аяты у поста свои, строка наверху сразу открывает «Кто читает» одной
+  // шторкой, без тёмного режима с колёсами (Mi 2026-12-20: шторка поверх тёмного режима в ленте вешала Telegram на iPhone).
+  const drum = mountDrum({ fixed: feed, onFixed: () => { pause(); closeFloat(); H.openReciters(); }, field: $("hdr"), label: $("hv"), surahs: D.surahs, rows: () => S.rows, maxAyahs: D.maxAyahs, note: D.maxSec ? `ролик до ${D.maxSec / 60} мин` : "", extra: dx, onChange: onRows,
     onTrim: () => toast(`Не больше ${D.maxAyahs} аятов в ролике: оставил ${A.selLabel()}`),
     // Темы выбранных аятов и их границы (Mi 2026-12-19), только где открыты «Аяты по темам».
     topics: () => (H.topicsOn() ? H.themeList() : null), topicSrc: () => TOPIC_SRC_LABEL[H.topicSrc()] || "руку", topicMark: () => SRC_MARK[H.topicSrc()] || SRC_MARK.ruku, topicKey: () => H.topicSrc(),
