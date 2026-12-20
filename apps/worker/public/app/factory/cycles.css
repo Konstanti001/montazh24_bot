@@ -58,3 +58,7 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .li .pill { flex: none; min-height: 32px; padding: 0 14px; border-radius: 16px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 15px; font-weight: 600; }
 .fzp .li .pill.gold { background: var(--accent); color: var(--accent-text); }
 .fzp .li .pill:active { opacity: .7; }
+/* «Темы» цикла: капсулы как «Темы» на странице тафсира (36 px, скругление 18, 15 px; выбранная — золотая). */
+.fzp .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.fzp .chips .chip { min-height: 36px; padding: 0 14px; border-radius: 18px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 15px; font-weight: 500; }
+.fzp .chips .chip.on { background: linear-gradient(135deg, var(--accent-light), var(--accent)); color: var(--accent-text); font-weight: 600; }

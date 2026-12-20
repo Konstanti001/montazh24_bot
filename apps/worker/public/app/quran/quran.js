@@ -995,7 +995,9 @@ async function tafsirForBuild() {
   }
   return { slug: tfVoiceSlug(), text, voice: S.tf.voice, ownId: S.tf.ownId || undefined, showText: $("tafsirShow").checked, narrator: S.tf.voice === "tts" ? S.tf.vp : undefined,
     // «Паспорт ролика» (Mi 2026-12-19): the quotes in the text get a page of sources, a QR code and a link.
-    ...(S.tf.mode === "quotes" && Q ? Q.passport() : {}) };
+    ...(S.tf.mode === "quotes" && Q ? Q.passport() : {}),
+    // Пост «Контент-завода»: текст пишет ИИ из блокнота поста, источники паспорта — этот блокнот.
+    ...(FZ?.sources ? await FZ.sources() : {}) };
 }
 /**
  * Выбор тафсира строками (Mi 2026-12-19, тафсир в виде единого экрана): по видам, у выбранного галочка. Библиотека

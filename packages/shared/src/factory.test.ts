@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cleanSelection, composeParts, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_BOOKS, QUOTE_MODES,
-  quoteSentences, readCycleSettings, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
+  quoteSentences, readCycleSettings, byCycleTags, fitPost, notebookChars, writeSystem, writeUser, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
 } from "./index.ts";
 
 test("настройки цикла: значения по умолчанию, книги режима, запас", () => {
@@ -75,7 +75,7 @@ test("выбор ИИ: только настоящие предложения, �
   const reply = 'Вот: [{"q":1,"s":1,"e":2,"word":"قَوْلًا ثَقِيلًا"},{"q":1,"s":2,"e":3},{"q":2,"s":1,"e":1,"word":"слово"},{"q":9,"s":1,"e":1},{"q":2,"s":2,"e":2}]';
   const parts = cleanSelection(reply, cands, 1500);
   assert.equal(parts.length, 2);
-  assert.deepEqual(parts[0], { book: "ar-tafsir-al-tabari", k: "73:5", text: "Первое предложение. Второе предложение.", word: "قَوْلًا ثَقِيلًا", tag: "lang", translated: true, ar: "قول ثقيل" });
+  assert.deepEqual(parts[0], { book: "ar-tafsir-al-tabari", pid: "a", k: "73:5", text: "Первое предложение. Второе предложение.", word: "قَوْلًا ثَقِيلًا", tag: "lang", translated: true, ar: "قول ثقيل" });
   assert.equal(parts[1]!.word, undefined, "русское «слово» не слово аята");
   assert.equal(partPiece(parts[0]!), "«قَوْلًا ثَقِيلًا». ат-Табари: Первое предложение. Второе предложение.");
   assert.equal(composeParts(parts), `${partPiece(parts[0]!)}\n\n${partPiece(parts[1]!)}`);
@@ -132,17 +132,36 @@ test("«Суть и доводы»: в связке несколько тем �
   // ИИ перемешал куски: суть второго блока названа первой, суть первого — последней.
   const reply = '[{"q":3,"s":1,"e":2,"g":2,"point":true},{"q":1,"s":1,"e":2,"g":1,"word":"خَلِيفَةً"},{"q":4,"s":1,"e":2,"g":2},{"q":2,"s":1,"e":2,"g":1,"point":true}]';
   const parts = cleanSelection(reply, cands, 1500);
-  assert.deepEqual(parts.map((p) => [p.g, p.point === true, QUOTE_BOOKS[p.book].title]), [[1, true, "Ибн Ашур"], [1, false, "ат-Табари"], [2, true, "аль-Куртуби"], [2, false, "ар-Рази"]]);
+  assert.deepEqual(parts.map((p) => [p.g, p.point === true, QUOTE_BOOKS[p.book!].title]), [[1, true, "Ибн Ашур"], [1, false, "ат-Табари"], [2, true, "аль-Куртуби"], [2, false, "ар-Рази"]]);
   // Одна суть на все аяты: номера блока в кусках нет.
   assert.equal(cleanSelection('[{"q":2,"s":1,"e":1,"g":1,"point":true},{"q":1,"s":1,"e":1,"g":1}]', cands, 1500)[0]!.g, undefined);
   // Места мало: полный первый блок важнее второго.
   const tight = cleanSelection(reply, cands, 190);
   assert.deepEqual(tight.map((p) => p.g), [1, 1]);
   // Номер блока не число или вне пределов: кусок идёт в первый блок, порядок ИИ сохраняется.
-  assert.deepEqual(cleanSelection('[{"q":1,"s":1,"e":1,"g":"x"},{"q":2,"s":1,"e":1,"g":77}]', cands, 1500).map((p) => QUOTE_BOOKS[p.book].title), ["ат-Табари", "Ибн Ашур"]);
+  assert.deepEqual(cleanSelection('[{"q":1,"s":1,"e":1,"g":"x"},{"q":2,"s":1,"e":1,"g":77}]', cands, 1500).map((p) => QUOTE_BOOKS[p.book!].title), ["ат-Табари", "Ибн Ашур"]);
 });
 
 test("шаблон цикла не хранит то, что принадлежит одному посту", () => {
   const t = templatePrefs({ rows: [1], tafsirText: "x", tafsirFor: "y", picked: [], pin: "gold", pinFrames: { gold: { dy: 0.1 } } });
   assert.deepEqual(t, { pin: "gold", pinFrames: { gold: { dy: 0.1 } } });
+});
+
+test("три шага (Mi 2026-12-20): темы цикла, запас блокнота, наказ писателю, текст без разметки в пределах длины", () => {
+  assert.deepEqual(parseCycleSettings({}).tags, []);
+  assert.deepEqual(readCycleSettings({ tags: ["lang", "нет такой"] }).tags, [], "чужая тема — настройка по умолчанию");
+  assert.deepEqual(parseCycleSettings({ tags: ["lang", "nuzul"] }).tags, ["lang", "nuzul"]);
+  const list = [{ tag: "lang", n: 1 }, { tag: "nuzul", n: 2 }, { n: 3 }];
+  assert.deepEqual(byCycleTags(list, []).map((x) => x.n), [1, 2, 3]);
+  assert.deepEqual(byCycleTags(list, ["nuzul"]).map((x) => x.n), [2]);
+  assert.equal(notebookChars(1500), 3750); assert.equal(notebookChars(300), 2500); assert.equal(notebookChars(6000), 6000);
+  const sel = selectionSystem(parseCycleSettings({ tags: ["nuzul"] }), "x", 3750);
+  assert.ok(sel.includes("notebook") && sel.includes("3750 characters") && sel.includes("Причина ниспослания"));
+  const w = writeSystem(parseCycleSettings({ prompt: "Про ночь.", level: "advanced" }), "Смыслы");
+  assert.ok(w.startsWith("You write the commentary") && w.includes("«Смыслы»") && w.includes("ONLY from this notebook") && w.includes("Про ночь.") && w.includes("advanced") && w.includes("1500 characters"));
+  const u = writeUser([{ n: 1, ar: "يَا أَيُّهَا", tr: "О" }], 73, [{ book: "ar-tafsir-al-tabari", k: "73:1", text: "Раз.", point: true }, { note: true, k: "73:1", text: "Моё." }]);
+  assert.ok(u.includes("1. ат-Табари · к аяту 1 · суть\nРаз.") && u.includes("2. Заметка владельца · к аяту 1\nМоё."));
+  assert.equal(fitPost("## Суть\n\n**Ночь** — время.\n\n\n\n- Довод.", 100), "Суть\n\nНочь — время.\n\nДовод.");
+  const long = fitPost("Первая мысль. Вторая мысль длиннее. Третья мысль не войдёт.", 40);
+  assert.equal(long, "Первая мысль. Вторая мысль длиннее.");
 });

@@ -34,3 +34,27 @@
 #app .fz-word { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 12px; background: var(--bg); }
 #app .fz-word b { font: 400 22px/1.5 "Noto Naskh Arabic", serif; color: var(--accent-light); }
 #app .fz-word span { font-size: 13px; color: var(--hint); }
+/* Три шага поста (Mi 2026-12-20): «Пост · Блокнот · Набор» сегментом наверху шторки (.sg экрана), карточки кусочков.
+   Числа из design-foundations: карточка 12 px скругления, текст 15/13, кнопка-значок 36 px в поле касания 44 px. */
+#app .fz-seg { margin: 6px 0 8px; }
+#app .fz-seg button { font-size: 14px; }
+#app .fz-stale { display: block; width: 100%; text-align: left; color: var(--accent-light); }
+#app .fz-card { position: relative; margin-top: 8px; padding: 10px 12px 12px; border-radius: 12px; background: var(--bg); }
+#app .fz-card.point { box-shadow: inset 3px 0 0 var(--accent); }
+#app .fz-card.note { background: rgba(197, 160, 89, .10); }
+#app .fz-card.in { box-shadow: inset 0 0 0 1.5px rgba(197, 160, 89, .55); }
+#app .fz-ch { display: flex; align-items: center; gap: 4px; min-height: 36px; font-size: 13px; color: var(--hint); }
+#app .fz-ch span { flex: 1; min-width: 0; }
+#app .fz-ib { flex: none; width: 36px; height: 36px; margin: -4px 0; border-radius: 18px; font-size: 15px; color: var(--hint); }
+#app .fz-ib:active, #app .fz-ib.on { background: rgba(255, 255, 255, .1); color: var(--accent-light); }
+#app .fz-cw { font: 400 20px/1.5 "Noto Naskh Arabic", serif; color: var(--accent-light); }
+#app .fz-ct { display: block; width: 100%; min-height: 44px; margin: 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: var(--text); font: 15px/1.45 -apple-system, system-ui, sans-serif; -webkit-user-select: text; user-select: text; }
+#app .fz-pt { font-size: 15px; line-height: 1.45; color: var(--text); -webkit-user-select: text; user-select: text; }
+#app .fz-ar { margin-top: 8px; padding-top: 8px; border-top: .5px solid rgba(255, 255, 255, .1); font: 400 18px/1.7 "Noto Naskh Arabic", serif; color: rgba(235, 235, 245, .85); -webkit-user-select: text; user-select: text; }
+#app .fz-add { display: block; min-height: 36px; margin-top: 8px; padding: 0 14px; border-radius: 18px; background: rgba(118, 118, 128, .24); font-size: 15px; font-weight: 600; color: var(--text); }
+#app .fz-add.on { background: none; padding-left: 0; color: var(--accent-light); font-weight: 500; }
+#app .fz-row2 { display: flex; gap: 8px; margin-top: 12px; }
+#app .fz-row2 .gl { flex: 1; height: 44px; font-size: 15px; }
+#app .fz-write { display: block; width: 100%; margin-top: 12px; }
+#app .fz-write:disabled { opacity: .45; box-shadow: none; }
+#app .fz-empty { padding: 16px 4px; }

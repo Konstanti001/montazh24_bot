@@ -125,6 +125,12 @@ const env = {
     const reply = (text: string) => Response.json({ id: "stand", type: "message", role: "assistant", model: req.model, content: [{ type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
     // «Контент-завод»: наказ цикла и выбор кусочков для поста (первое предложение каждого третьего места, у первого — слово аята).
     if (String(req.system).startsWith("You write a short instruction")) return reply("[наказ стенда] Выбирай места, где автор объясняет трудное слово аята. Не бери цепочки передатчиков и пересказ. Иди по порядку аятов.");
+    // Шаг 3: пост из блокнота — короткий текст стенда с первыми словами двух кусочков блокнота.
+    if (String(req.system).startsWith("You write the commentary")) {
+      const items = [...msg.matchAll(/^\d+\. .*\n(.*)$/gm)].map((m) => m[1]!.slice(0, 120));
+      await new Promise((r) => setTimeout(r, 700));
+      return reply(`[пост стенда] Суть этих аятов: ${items[0] ?? "…"}\n\nДовод: ${items[1] ?? "…"}`);
+    }
     if (String(req.system).startsWith("You are the editor")) {
       const qs = [...new Set([...msg.matchAll(/^\[(\d+)\.1\] /gm)].map((m) => Number(m[1])))];
       return reply(JSON.stringify(qs.filter((_, i) => i % 3 === 0).slice(0, 5).map((n, i) => ({ q: n, s: 1, e: 1, ...(i === 0 ? { word: "قَوْلًا ثَقِيلًا" } : {}), ...(/"point":true/.test(String(req.system)) ? { g: i < 3 ? 1 : 2, ...(i === 1 || i === 4 ? { point: true } : {}) } : {}) }))));

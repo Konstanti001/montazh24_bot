@@ -1,14 +1,16 @@
 import { Hono } from "hono";
 import {
   CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
-  SURAH_NAMES, templatePrefs, unitLabel, type QuoteModeId,
+  SURAH_NAMES, templatePrefs, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, QUOTE_TAGS, type QuoteModeId,
 } from "@montazher/shared";
+import { z } from "zod";
 import { isOwner, QuranError, type Env, type UserRow } from "./bridge.ts";
 import {
   countPosts, createCycle, deleteCycle, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
 } from "./db.ts";
-import { createNextPost, draftPrompt } from "./engine.ts";
+import { createNextPost, draftPrompt, keepInNotebook, writePost } from "./engine.ts";
+import { loadPool } from "./pool.ts";
 
 /**
  * The pages of «Контент-завод» talk to these addresses. Only the owner: the cycles spend the AI and publish under his
@@ -41,13 +43,17 @@ async function cycleView(env: Env, c: Cycle) {
 }
 const postView = (p: Post) => ({
   id: p.id, n: p.n, surah: p.surah, from: p.from, to: p.to, title: title(p), state: p.state, text: p.content.text ?? "", edited: p.edited,
-  parts: (p.content.parts ?? []).map((x) => ({ k: x.k, book: QUOTE_BOOKS[x.book]?.title ?? x.book, word: x.word ?? "", text: x.text, ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}) })),
-  poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "",
+  // Блокнот поста: у кусочка книги — номер места в «Наборе» (pid), у своей мысли — note.
+  parts: (p.content.parts ?? []).map((x, i) => ({
+    k: x.k, book: x.book ? QUOTE_BOOKS[x.book]?.title ?? x.book : "", bookId: x.book ?? "", word: x.word ?? "", text: x.text, tag: x.tag && x.tag in QUOTE_TAGS ? QUOTE_TAGS[x.tag as keyof typeof QUOTE_TAGS] : "",
+    ...(x.note ? { note: true } : { pid: x.pid ?? `p${i + 1}` }), ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}), ...(x.ar ? { hasAr: true } : {}),
+  })),
+  poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "", pool: Boolean(p.content.pool), stale: Boolean(p.content.stale),
 });
 
 /** What the pages need to draw the settings: the modes, the levels, the books, the surahs and the juz. */
 factory.get("/meta", (c) => c.json({
-  modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, defaults: m.defaults })),
+  modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, defaults: m.defaults, tags: (m.tags as readonly string[]).map((t) => ({ id: t, title: QUOTE_TAGS[t as keyof typeof QUOTE_TAGS] })) })),
   levels: Object.entries(FACTORY_LEVELS).map(([id, l]) => ({ id, title: l.title, about: l.about })),
   books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, lang: b.lang, group: b.group, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
   surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
@@ -125,9 +131,10 @@ factory.delete("/cycles/:id", async (c) => {
 factory.post("/cycles/:id/prompt", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
   if (!cy) return c.json({ error: "not_found" }, 404);
-  const b = await c.req.json<{ name?: unknown; about?: unknown; mode?: unknown; level?: unknown }>().catch(() => ({} as never));
-  const s = readCycleSettings({ mode: b.mode, level: b.level });
-  return c.json({ prompt: await draftPrompt(c.env, cleanName(b.name) || cy.name, String(b.about ?? cy.about), `${QUOTE_MODES[s.mode as QuoteModeId].title}. ${QUOTE_MODES[s.mode as QuoteModeId].about}`, `${FACTORY_LEVELS[s.level].title} (${FACTORY_LEVELS[s.level].about})`) });
+  const b = await c.req.json<{ name?: unknown; about?: unknown; mode?: unknown; level?: unknown; tags?: unknown }>().catch(() => ({} as never));
+  const s = readCycleSettings({ mode: b.mode, level: b.level, tags: b.tags });
+  const themes = s.tags.length ? ` Темы: ${s.tags.map((t) => QUOTE_TAGS[t as keyof typeof QUOTE_TAGS]).join(", ")}.` : "";
+  return c.json({ prompt: await draftPrompt(c.env, cleanName(b.name) || cy.name, String(b.about ?? cy.about), `${QUOTE_MODES[s.mode as QuoteModeId].title}. ${QUOTE_MODES[s.mode as QuoteModeId].about}.${themes}`, `${FACTORY_LEVELS[s.level].title} (${FACTORY_LEVELS[s.level].about})`) });
 });
 /** «Подготовить ещё один»: the next post now, without waiting for the engine's turn. */
 factory.post("/cycles/:id/more", async (c) => {
@@ -185,4 +192,52 @@ factory.post("/posts/:id/redo", async (c) => {
   await updatePost(c.env, p.id, { state: "preparing", tries: 0, error: null, content: { ...p.content, ...(wish ? { wish } : {}) } });
   await c.env.RENDER_QUEUE.send({ factory: p.id });
   return c.json({ ok: true });
+});
+
+// ---------- три шага поста: «Набор» → «Блокнот» → «Пост» (Mi 2026-12-20) ----------
+
+/** «Набор»: всё, что ИИ нашёл в книгах к аятам поста, с арабскими оригиналами. */
+factory.get("/posts/:id/pool", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  const pool = await loadPool(c.env, p);
+  return c.json({
+    kept: Boolean(p.content.pool),
+    items: pool.map((x) => ({ id: x.id, k: x.k, book: QUOTE_BOOKS[x.book]?.title ?? x.book, text: x.ru, ar: x.ar ?? "", tag: x.tag && x.tag in QUOTE_TAGS ? QUOTE_TAGS[x.tag as keyof typeof QUOTE_TAGS] : "", translated: Boolean(x.translated) })),
+  });
+});
+const EDITABLE: readonly PostState[] = ["review", "voiced", "failed"];
+/** Блокнот после правки владельца: удалил, переписал, добавил из набора или свою мысль. Текст поста не трогается. */
+factory.put("/posts/:id/notebook", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!EDITABLE.includes(p.state)) return c.json({ error: "bad_state" }, 409);
+  const b = await c.req.json<{ parts?: unknown }>().catch(() => ({} as never));
+  const r = z.array(NotebookPartInSchema).max(NOTEBOOK_PARTS_MAX).safeParse(b.parts);
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  const parts = notebookFromInput(r.data, await loadPool(c.env, p), p);
+  await updatePost(c.env, p.id, { content: { ...p.content, parts, stale: true } });
+  await keepInNotebook(c.env, p.id, p.userId, parts).catch((e) => console.error("factory notebook", e));
+  return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/** «Создать текст»: ИИ пишет пост из блокнота. Озвученный пост после нового текста снова ждёт озвучки. */
+factory.post("/posts/:id/write", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!EDITABLE.includes(p.state)) return c.json({ error: "bad_state" }, 409);
+  const parts = p.content.parts ?? [];
+  if (!parts.length) return c.json({ error: "empty_notebook" }, 400);
+  const cy = (await getCycle(c.env, p.cycleId, null))!;
+  const b = await c.req.json<{ wish?: unknown }>().catch(() => ({} as never));
+  const wish = String(b.wish ?? "").trim().slice(0, 600);
+  const text = await writePost(c.env, cy, p, parts, undefined, wish || undefined);
+  await updatePost(c.env, p.id, { state: "review", error: null, edited: false, content: { ...p.content, text, stale: false, ...(wish ? { wish } : {}) } });
+  return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/** Источники для «Паспорта ролика» (QR-код): кусочки книг из блокнота поста, с арабским оригиналом. */
+factory.get("/posts/:id/sources", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  const sources = (p.content.parts ?? []).filter((x) => x.book && !x.note).map((x) => ({ k: x.k, book: x.book!, text: x.text, ...(x.ar ? { ar: x.ar } : {}), ...(x.translated ? { translated: true } : {}), ...(x.tag ? { tag: x.tag } : {}) }));
+  return c.json({ sources });
 });

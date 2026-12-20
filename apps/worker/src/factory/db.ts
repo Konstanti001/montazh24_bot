@@ -24,6 +24,10 @@ export interface PostContent {
   picked?: unknown[];
   /** What the owner asked to do differently when he sent the post back. */
   wish?: string;
+  /** The post's set («Набор») is kept in R2 (posts made since 2026-12-20). */
+  pool?: boolean;
+  /** The notebook was changed after the text was written: «Создать текст» makes it anew. */
+  stale?: boolean;
 }
 export interface Post {
   id: string; cycleId: string; userId: number; n: number; surah: number; from: number; to: number;
