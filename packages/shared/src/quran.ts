@@ -970,7 +970,7 @@ const round3 = (x: number) => Math.round(x * 1000) / 1000;
  * `durs[i]` is the length of ayah i's audio; the audio has `gap` seconds of silence after each ayah but the last.
  */
 export function quranTimeline(
-  ayahs: { ar: string; tr: string; key?: string }[], durs: number[], lead: number, gap = AYAH_GAP_SEC, maxWords = AYAH_CHUNK_WORDS,
+  ayahs: { ar: string; tr: string; key?: string; members?: JoinedMember[] }[], durs: number[], lead: number, gap = AYAH_GAP_SEC, maxWords = AYAH_CHUNK_WORDS,
   /**
    * `arDurs[i]`: how long the reciter reads ayah i (less than `durs[i]` when its translation is read after it);
    * `pauses[i]`: the reciter's pauses inside ayah i (middle of each silence, seconds from the ayah's start).
@@ -1008,7 +1008,7 @@ export function quranTimeline(
     const dur = Math.max(0.3, durs[i] ?? 0);
     // Whole: one line for the ayah and one for its translation. In parts: each part with its own piece of translation.
     const split = Number.isFinite(maxWords)
-      ? (o.mode === "sentences" ? splitAyah(a.ar, a.tr, SENTENCE_WORDS, a.key, "sentences") : splitAyah(a.ar, a.tr, maxWords, a.key, "lines"))
+      ? (o.mode === "sentences" ? splitUnit(a, SENTENCE_WORDS, "sentences") : splitUnit(a, maxWords, "lines"))
       : { ar: chunkAyah(a.ar, maxWords), tr: [a.tr.trim()] };
     const chunks = [...split.ar];
     // The number goes after the ayah's last part; a basmala put before another surah is not that surah's ayah.
@@ -1142,13 +1142,36 @@ export function ayahNumberMark(key: string): string {
  * ayahs' numbers when numbers are shown, the translations one after another; key and the rest of the last ayah.
  * The reel (media-engine `reciteAyahs`) and the page's «Текст аятов» both build the block with this, so they match.
  */
-export function mergeJoinedAyahs<T extends { key: string; ar: string; tr: string }>(members: T[], num: boolean): T {
+export function mergeJoinedAyahs<T extends { key: string; ar: string; tr: string }>(members: T[], num: boolean): T & { members?: JoinedMember[] } {
   const last = members[members.length - 1]!;
   return {
     ...last,
     ar: members.map((a, k) => (num && k < members.length - 1 ? `${a.ar} ${ayahNumberMark(a.key)}` : a.ar)).join(" "),
     tr: members.map((a) => a.tr.trim()).filter(Boolean).join(" "),
+    // The block's own ayahs: cut into parts, each is cut by itself (`splitUnit`), never across the border of two ayahs.
+    ...(members.length > 1 ? { members: members.map((a, k) => ({ key: a.key, ar: a.ar, tr: a.tr, ...(num && k < members.length - 1 ? { num: true } : {}) })) } : {}),
   };
+}
+/** One ayah of a joined block (`mergeJoinedAyahs`); `num`: its number mark stands after it inside the block. */
+export type JoinedMember = { key: string; ar: string; tr: string; num?: boolean };
+
+/**
+ * `splitAyah` for an ayah or a block of joined ayahs (Mi 2026-12-20): a block is cut ayah by ayah, each with its own
+ * checked parts and its own translation, so no part holds the end of one ayah and the start of the next (it did:
+ * «…خِطَابًا ۝٣٧ يَوْمَ يَقُومُ…» under «В тот день…», 78:37–38). An ayah whose translation does not split with it
+ * stays one part.
+ */
+export function splitUnit(a: { ar: string; tr: string; key?: string; members?: JoinedMember[] }, max = AYAH_CHUNK_WORDS, mode: SplitMode = "lines"): { ar: string[]; tr: string[] } {
+  if (!a.members || a.members.length < 2) return splitAyah(a.ar, a.tr, max, a.key, mode);
+  const ar: string[] = [], tr: string[] = [];
+  for (const m of a.members) {
+    const sp = splitAyah(m.ar, m.tr, max, m.key, mode);
+    const ok = sp.ar.length > 0 && sp.tr.length === sp.ar.length;
+    const mAr = ok ? [...sp.ar] : [m.ar], mTr = ok ? sp.tr : [m.tr.trim()];
+    if (m.num) mAr[mAr.length - 1] += ` ${ayahNumberMark(m.key)}`;
+    ar.push(...mAr); tr.push(...mTr);
+  }
+  return { ar, tr };
 }
 /** A trailing ayah number mark in a line of text («… يُوقِنُونَ ۝٤»). */
 export const AYAH_NUMBER_RE = /\s*(\u06DD[\u0660-\u0669]+)$/;
