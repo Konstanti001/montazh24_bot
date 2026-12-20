@@ -4,9 +4,9 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { capRows, mountDrum } from "./drum.js?v=20261220fzm";
-import { initFrame } from "./frame.js?v=20261220fzm";
-import { mountScreen } from "./screen.js?v=20261220fzm";
+import { capRows, mountDrum } from "./drum.js?v=20261220hdr";
+import { initFrame } from "./frame.js?v=20261220hdr";
+import { mountScreen } from "./screen.js?v=20261220hdr";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -20,7 +20,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261220fzm";
+import { openFactory, webPass } from "./factory.js?v=20261220hdr";
 const KEPT = "quran-config";
 /** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */
 const FRESH_WAIT_MS = 1200;
@@ -2855,6 +2855,8 @@ const factoryPage = () => ({
   $, api, toast: (t) => (screen ? screen.toast(t) : toast(t)), esc, goPage, setPageBack, inTelegram: Boolean(tg?.initData),
   look: () => curLook(),
   screen: () => screen,
+  // Замочек закрывается: выбор, сделанный под ним, уходит в шаблон сразу, не дожидаясь паузы в 1,2 с.
+  saveNow: () => savePrefs(false),
   frame: () => A,
   ayahsReady: () => Boolean(S.ayahs),
   tailSec: () => H.tailSec(),
@@ -2992,6 +2994,8 @@ async function init() {
   if (!S.pin && !hasOwnLook() && S.cfg.pins?.length) pickPin(q1() && S.cfg.std ? "std" : S.cfg.pins[0].id, true);
   $("reciter").onchange = () => {
     stopReciter(); checkIstiadha(); hlRow(); paintReciters(); paintPins(); summary(); screen?.refreshTL(false); screen?.flags();
+    // Чтеца меняют и из шторки экрана (её событие не всплывает до <main>): выбор сохраняется сам.
+    S.touched = true; savePrefsSoon();
     // An own reciter marks the ayahs he read together: the text is asked again (from the shared base, at once).
     if (String($("reciter").value).startsWith("own.") || S.ayahs?.some((a) => a.joined)) refreshAyahs(true);
   };

@@ -12,9 +12,10 @@
 /* Замочек закрыт: настройки шаблона «уходят в темноту» (место за ними остаётся, телефон не прыгает), аяты и чтец не меняются. */
 #app.fz .caps, #app.fz .words { transition: opacity .2s ease; }
 #app.fz-locked .caps, #app.fz-locked .words { opacity: 0; pointer-events: none; }
-/* Аяты у поста свои, чтец — из шаблона: строка наверху в ленте только показывает их («Сменить вид» открывает всё). */
-#app.fz #hdr { pointer-events: none; }
-#app.fz #hdr .chev { display: none; }
+/* Аяты у поста свои, чтец — из шаблона. Замочек закрыт: строка наверху только показывает их. Открыт (Mi 2026-12-20):
+   нажатие открывает чтеца и «Начать с» без колёс аятов (drum.js, o.fixed), выбор идёт в шаблон, то есть во все посты. */
+#app.fz-locked #hdr { pointer-events: none; }
+#app.fz-locked #hdr .chev { display: none; }
 #app.fz-locked .cr-i, #app.fz-locked .cr-f { display: none; }
 #app.fz .fz-row { display: flex; gap: 8px; }
 /* Три кнопки делят строку по длине своих слов и сжимаются вместе: на 320 px «Смонтировать» входит целиком. */

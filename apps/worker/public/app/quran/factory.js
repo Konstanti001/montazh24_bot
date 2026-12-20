@@ -134,7 +134,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     const lock = document.createElement("button");
     lock.type = "button"; lock.id = "fzLock"; lock.className = "gbtn";
     $("menuBtn").after(lock);
-    lock.onclick = () => { locked = !locked; if (locked) page.screen()?.closePlate(); paintDock(); page.screen()?.layout(); };
+    lock.onclick = () => { if (!locked) page.saveNow?.(); locked = !locked; if (locked) page.screen()?.closePlate(); paintDock(); page.screen()?.layout(); };
     webBack();
     dock = document.createElement("div");
     dock.className = "fz-dock";

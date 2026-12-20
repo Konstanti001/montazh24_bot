@@ -220,7 +220,8 @@ function topicList(tp, rail, onTap) {
  * ({surah, from, to}, барабан правит его на месте); o.maxAyahs; o.note (приписка к счётчику); o.onChange() после каждого выбора.
  * Единый экран Корана (Mi 2026-12-18): o.label — часть строки с названием суры и аятами (из неё вылетает золотая
  * надпись; в ней виден первый фрагмент и счётчик «+N»); o.extra — блок настроек под колёсами (чтец, «Начать с»,
- * «На экране»); o.onShow / o.onHide — когда тёмный режим открылся и закрылся.
+ * «На экране»); o.onShow / o.onHide — когда тёмный режим открылся и закрылся;
+ * o.fixed() — аяты менять нельзя (пост «Контент-завода»): без колёс, только o.extra.
  * Темы (Mi 2026-12-19): o.topics() — темы выбранной разметки или null (нет доступа, ещё не пришли); o.topicSrc() — её
  * подпись («руку», для озвучки); o.topicMark() — знак разметки (SVG); o.topicKey() — её ключ (ruku, qul, zuhayli: размер знака); o.nextTopicSrc() — сменить разметку. Под названием
  * суры встаёт строка с темой и её аятами (вместо «аяты N–M»), в колёсах «от»
@@ -346,6 +347,8 @@ export function mountDrum(o) {
   const homeOf = () => { const v = fv.getBoundingClientRect(); return { x: v.left + (o.label ? v.width : Math.min(v.width, 200)) / 2, y: v.top + v.height / 2 }; };
   function show() {
     if (open) return; open = true;
+    // Аяты заданы извне (пост «Контент-завода»): колёса не показываем, остаются чтец и настройки под ними (o.extra).
+    root.classList.toggle("fixed", Boolean(o.fixed?.()));
     home = homeOf();
     load(cur, true);
     live.style.transform = toField(); void live.offsetWidth;
@@ -358,7 +361,7 @@ export function mountDrum(o) {
     if (!open) return; open = false;
     // Закрыли с перебором: лишние аяты с конца уходят сразу, и строка наверху, карточка и полоска показывают то, что соберётся.
     const n = total();
-    if (n > o.maxAyahs) {
+    if (n > o.maxAyahs && !root.classList.contains("fixed")) {
       const rows = o.rows(), next = capRows(rows, o.maxAyahs);
       rows.splice(0, rows.length, ...next);
       cur = clamp(cur, 0, rows.length - 1);
