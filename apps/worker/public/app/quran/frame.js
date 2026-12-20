@@ -451,7 +451,8 @@ export function initFrame(H) {
     const plate = d.plate ? `background:${d.plateColor}${Math.round(d.plate * 2.55).toString(16).padStart(2, "0")};border:${cq(2)} solid rgba(255,255,255,.35);border-radius:${cq(48)};padding:${cq(plateBox.top)} ${cq(sidePx - plateBox.left)} ${cq(plateBox.bottom)};left:${plateX};right:${plateX};` : `left:${side};right:${side};`;
     const place = d.center ? "top:50%;transform:translateY(calc(-50% + var(--dy, 0px)))" : `bottom:${((1 - pv.ar.y) * 100).toFixed(2)}%`;
     // Заголовок и «Тема»: слой заголовка вида. Одна тема стоит на месте заголовка, с заголовком — строкой под ним
-    // (висит под заголовком и переезжает вместе с ним, пока её не перенесли отдельно).
+    // (висит под заголовком и переезжает вместе с ним, пока её не перенесли отдельно). Перенесённая отдельно тема уже не
+    // подзаголовок и держит свой размер, заголовок её не уменьшает (Mi 2026-12-20; так же ass.ts).
     const t = pv.title, head = S.titleOn ? headText() : "", topic = p.topic && H.topicsOn() ? smp.topic : "";
     const tg = t.glow ? `text-shadow:0 0 ${cq(10)} ${t.glow};` : `text-shadow:0 ${cq(2)} ${cq(4)} rgba(0,0,0,.45);`;
     const tcss = (size) => fontCss(t, size, `color:${t.color};letter-spacing:${cq(t.spacing || 0)};${t.upper ? "text-transform:uppercase;" : ""}${tg}`);
@@ -466,7 +467,7 @@ export function initFrame(H) {
       const hang = topic && head && !sepTopic ? `<div class="pk-ptopic hd2" data-k="topic" data-u="tp" style="margin-top:${cq(small * 0.2)};${tcss(small)}">${esc(topic)}</div>` : "";
       const ln = lineWithHead ? `<div class="hang" style="left:${-X}cqw;right:${-X}cqw;bottom:calc(${(((t.y - d.positionY) * F.h) / F.w * 100).toFixed(2)}cqw - max(1px, .3cqw))">${line(d.width)}</div>` : "";
       heads = `<div class="pk-pabs hdg" data-u="hd" ${spot(hk, `bottom:${((1 - t.y) * 100).toFixed(2)}%`)};left:${side};right:${side}">${ln}<div class="pk-ptopic hd" data-k="${hk}" style="${tcss(t.size)}">${esc(head || topic)}</div>${hang}</div>`;
-      if (sepTopic) heads += `<div class="pk-pabs" data-u="tp" ${spot("topic", `bottom:${((1 - t.y) * 100).toFixed(2)}%`)};left:${side};right:${side}"><div class="pk-ptopic" data-k="topic" style="${tcss(small)}">${esc(topic)}</div></div>`;
+      if (sepTopic) heads += `<div class="pk-pabs" data-u="tp" ${spot("topic", `bottom:${((1 - t.y) * 100).toFixed(2)}%`)};left:${side};right:${side}"><div class="pk-ptopic" data-k="topic" style="${tcss(t.size)}">${esc(topic)}</div></div>`;
     }
     // Логотип: настоящая картинка своей ширины. На стандартном месте (посередине) он стоит в столбике подписей: под
     // подписью суры, если она у самого верха, и целиком на картинке, если у вида чёрные полосы; его можно перенести.

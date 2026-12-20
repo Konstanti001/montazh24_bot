@@ -359,10 +359,11 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const titleText = (text: string) => (tt.uppercase ? text.toUpperCase() : text).split(/\s+/);
   // «Тема» (Mi 2026-12-17): the title's look. Alone it stands in the title's place at its size; with the title on
   // screen, a smaller line right under the title's last line (the title grows upwards from its baseline, so under it
-  // there is always room it does not take). Numbers: `topicSizePx` and its note in @montazher/shared.
+  // there is always room it does not take). Numbers: `topicSizePx` and its note in @montazher/shared. A theme moved
+  // apart from the title on the single screen (`Z.topic`) is no subheading any more and keeps its own size (Mi 2026-12-20).
   const headOn = s.title.on && (opts.labels ?? []).some((l) => l.big && assText(l.text));
-  const topicPx = topicSizePx(title.sizePx, headOn);
-  const topic: Layer = { ...title, sizePx: topicPx, outlinePx: headOn ? Math.round(title.outlinePx * (topicPx / title.sizePx) * 10) / 10 : title.outlinePx };
+  const topicPx = topicSizePx(title.sizePx, headOn && !Z?.topic);
+  const topic: Layer = { ...title, sizePx: topicPx, outlinePx: topicPx !== title.sizePx ? Math.round(title.outlinePx * (topicPx / title.sizePx) * 10) / 10 : title.outlinePx };
   const topicGap = Math.round(topicPx * TOPIC_GAP_EM);
   const topicAlign = headOn ? assAlign(s.title.align) + 6 : assAlign(s.title.align);
   let topicMv = headOn ? H - titleMv + topicGap : titleMv;

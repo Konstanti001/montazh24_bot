@@ -681,6 +681,12 @@ test("Quran single screen (Mi 2026-12-18): the reel lays the captions out like t
   assert.ok(Math.abs(box(sep, "Topic")[1]! - 0.85 * H) < 2, `тема ${box(sep, "Topic")}`);
   assert.ok(apart(box(sep, "Topic"), box(sep, "Reciter")), "тема и чтец не наезжают");
   assert.equal(field(sep, "Title")[21], field(buildAss(words, look("glass", { zones: {} }), tr, { fit: true, labels: [label, rec, head, topic] }), "Title")[21], "заголовок на своём месте");
+  // Mi 2026-12-20: «ставлю заголовок — тема уменьшается». Moved apart, the theme is no subheading: the title leaves its
+  // size alone; hanging right under the title it stays the smaller line.
+  const sepAlone = buildAss(words, look("glass", { zones: { topic: { z: "bottom", y: 0.85 } } }), tr, { fit: true, labels: [label, rec, topic] });
+  assert.equal(field(sep, "Topic")[2], field(sepAlone, "Topic")[2], "заголовок не меняет размер перенесённой темы");
+  const hung = buildAss(words, look("glass", { zones: {} }), tr, { fit: true, labels: [label, rec, head, topic] });
+  assert.ok(Number(field(hung, "Topic")[2]) < Number(field(sepAlone, "Topic")[2]), "под заголовком тема — строка поменьше");
 
   // The text moved down with a finger: the centred block and its card go down by the same share of the frame.
   const mvOf = (ass: string) => Number(event(ass, "Sub")[7]);
