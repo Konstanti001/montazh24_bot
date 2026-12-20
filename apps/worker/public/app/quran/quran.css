@@ -1112,3 +1112,21 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .rm-foot .rm-go { margin: 0; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 16px; }
 @media (prefers-reduced-motion: reduce) { .rm-page, .rm-page.in { transform: none; transition: opacity .15s; } }
 .rm-page .rc-grp { background: var(--card); }
+
+/* «Аяты по темам» → бегунок по сурам (Mi 2026-12-19: до 57-й или 100-й суры долго листать). Как индекс букв в
+   «Контактах» iPhone / List Index Framework7: столбик меток справа, тащишь — список едет к суре, рядом с пальцем
+   пузырь с номером и названием. Поле касания 44 px в ширину (Apple HIG), метки 11 px (как у индекса iOS),
+   пузырь появляется за 160 мс, уходит через 0,45 с после отпускания. Заголовок суры прилипает к верху списка. */
+.th-sheet .rc-grp.th-searchbar { position: sticky; top: 0; z-index: 3; box-shadow: 0 0 0 6px var(--card), 0 -16px 0 var(--card); }
+.th-sheet .th-list .th-sur { position: sticky; top: var(--th-sh, 0px); z-index: 2; background: var(--card); margin: 0 -4px; padding-left: 8px; padding-right: 8px; }
+.th-sheet .rc-box.th-railon .rc-scroll { padding-right: 40px; }
+.th-rail { position: absolute; right: 0; bottom: calc(8px + var(--tg-bottom, 0px)); width: 44px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 4px 0; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; z-index: 3; }
+.th-rail.hidden { display: none; }
+.th-rail span { font: 600 11px/1 -apple-system, system-ui, sans-serif; color: var(--accent); opacity: .8; font-variant-numeric: tabular-nums; pointer-events: none; }
+.th-rail::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 22px; margin-left: -11px; border-radius: 11px; background: rgba(255, 255, 255, 0); transition: background .15s; }
+.th-rail.on::before { background: rgba(255, 255, 255, .08); }
+.th-bubble { position: absolute; top: 0; right: 56px; z-index: 4; min-width: 112px; padding: 10px 16px; border-radius: 14px; background: rgba(44, 44, 48, .94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); text-align: center; pointer-events: none; opacity: 0; transition: opacity .12s ease-in; }
+.th-bubble.on { opacity: 1; transition: opacity .16s cubic-bezier(.2, 0, 0, 1); }
+.th-bubble b { display: block; font: 700 34px/1.1 -apple-system, system-ui, sans-serif; color: var(--accent-light); font-variant-numeric: tabular-nums; }
+.th-bubble span { display: block; margin-top: 2px; font-size: 13px; color: var(--text); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .th-bubble, .th-bubble.on { transition: none; } }

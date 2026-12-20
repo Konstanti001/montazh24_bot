@@ -4,7 +4,7 @@
 // ставит эти аяты в шаг 1 и запись чтецом. Если сервер ошибся, аяты можно указать самому.
 import { pushBack } from "../backstack.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
-import { recThemeBlock } from "./themes.js?v=20261220wb";
+import { recThemeBlock } from "./themes.js?v=20261220scr";
 import { mountCutPlayer } from "./cutcompare.js?v=20261217verify";
 import { openRecManual } from "./recmanual.js?v=20261217manual";
 import { checkRows, fileFolder, fileSha, fmtDur, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261217dur";

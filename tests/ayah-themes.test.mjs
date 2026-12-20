@@ -1,7 +1,7 @@
 // «Аяты по темам»: the page finds the themes of the chosen ayahs the same way the server does (quran-themes.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { searchThemes, themesOf, unpackThemes } from "../apps/worker/public/app/quran/themes.js";
+import { scrubSurah, searchThemes, surahJump, themesOf, unpackThemes } from "../apps/worker/public/app/quran/themes.js";
 import { RUKU_COUNT, RUKU_ORDER, SURAH_NAMES, themeOf, themesFor } from "../packages/shared/src/index.ts";
 
 const all = unpackThemes(RUKU_ORDER.map((n) => { const t = themeOf(n); return [t.n, t.surah, t.from, t.to, t.name]; }));
@@ -86,4 +86,23 @@ test("подтемы: третья разметка в поиске; совпа�
   // Al-Baqarah 8: ruku 8–20, subtopic 8–16, az-Zuhayli 8–10, in this order.
   assert.deepEqual(searchThemes(both, surahs, "2:10").map((t) => `${t.src} ${t.from}-${t.to}`), ["ruku 8-20", "qul 8-16", "zuhayli 8-10"]);
   assert.equal(themesBySrc({ themes: all, zuh, sub }, "qul"), sub);
+});
+
+test("a surah number alone jumps to the surah without filtering; the side scrubber maps the finger to a surah", () => {
+  // Mi 2026-12-19: «ввести номер суры, там 57, и на этой суре оказаться».
+  assert.equal(surahJump("57"), 57);
+  assert.equal(surahJump(" 114 "), 114);
+  assert.equal(surahJump("0"), 0);
+  assert.equal(surahJump("115"), 0);
+  assert.equal(surahJump("2:255"), 0);
+  assert.equal(searchThemes(all, surahs, "57").length, RUKU_COUNT);
+  const present = Array.from({ length: 114 }, (_, i) => i + 1);
+  assert.equal(scrubSurah(0, present), 1);
+  assert.equal(scrubSurah(1, present), 114);
+  assert.equal(scrubSurah(0.5, present), 58);
+  assert.equal(scrubSurah(-3, present), 1);
+  // Search left only a few surahs: the next one in the list, at the end the last one.
+  assert.equal(scrubSurah(0.2, [2, 12, 40, 99]), 40);
+  assert.equal(scrubSurah(0.99, [2, 12, 40, 99]), 99);
+  assert.equal(scrubSurah(0.5, []), 0);
 });

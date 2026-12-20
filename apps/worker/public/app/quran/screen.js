@@ -5,7 +5,7 @@
 import { stackZones } from "./zones.js?v=20261220wb";
 import { mountDrum } from "./drum.js?v=20261220wb";
 import { pushBack } from "../backstack.js";
-import { SRC_MARK } from "./themes.js?v=20261220wb";
+import { SRC_MARK } from "./themes.js?v=20261220scr";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220wb";
 
 /** Подпись разметки тем в строке темы барабана. */
