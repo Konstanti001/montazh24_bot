@@ -5,7 +5,7 @@
 // Жесты, плашки и меню — screen.js; сохранение, чтецы, сборка — quran.js (сюда он приходит как `H`).
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
-import { rowLabel } from "./drum.js?v=20261220pick";
+import { rowLabel } from "./drum.js?v=20261220pk2";
 import { logoBaseY, logoDesignY } from "./zones.js?v=20261220sf2";
 import { logoPad } from "../logostyle.js";
 
@@ -166,12 +166,27 @@ export function initFrame(H) {
   // на телефоне виден фон с видом кадра и вход в редактор.
   const OWN = { id: "own", own: true, title: "Мой стиль", note: "Стиль из редактора", page: { bgLook: "cinema", dim: 0, label: "", reciter: false, num: true, topic: false }, bg: { title: "облака" }, fonts: [] };
   const cfg = () => H.cfg();
-  /** Карточки ленты: «Стандартный», «Мой стиль» (когда он есть или выбран), готовые виды. */
-  const baseLooks = () => [cfg().std, ...(H.ownCard() ? [OWN] : []), ...(cfg().pins || [])].filter(Boolean);
+  // «Мои стили» в ленте (Mi 2026-12-20: «мои стили тоже должны находиться в списке и отображаться… здесь было бы удобно
+  // сравнить»): у каждого сохранённого стиля своя карточка «own~<id>», у «Последнего варианта» — «own~». Текст карточки
+  // рисуется по стилю (`pv` с сервера, ownPreview). Вид кадра у всех своих стилей общий (настройки «own», как раньше),
+  // страница по-прежнему знает один «own» и какой стиль выбран (`H.ownSel`).
+  const OWN_PRE = "own~";
+  const isOwnId = (id) => String(id).startsWith(OWN_PRE);
+  const ownLooks = () => (H.ownCards ? H.ownCards() : []).map((o) => ({ ...OWN, id: OWN_PRE + o.sid, sid: o.sid, title: o.title, ...(o.pv ? { pv: o.pv } : {}) }));
+  /** Карточки ленты: «Стандартный», готовые виды, в конце свои стили. */
+  const baseLooks = () => [cfg().std, ...(cfg().pins || []), ...ownLooks()].filter(Boolean);
+  /** «own» страницы — карточка выбранного своего стиля. */
+  const cardId = (id) => (id === "own" ? OWN_PRE + (H.ownSel ? H.ownSel() : "") : id);
   // «Контент-завод» (Mi 2026-12-19): в ленте цикла карточки — посты. У всех один вид (шаблон цикла) и одни настройки:
   // карточка поста — тот же вид под своим номером и названием, `alias` возвращает номеру поста вид шаблона.
-  const alias = (id) => (H.postLook && H.postLook(id)) || id;
-  const lookOf = (id) => { id = alias(id); return id === "own" ? OWN : baseLooks().find((l) => l.id === id) || cfg().std || OWN; };
+  // Свои стили делят настройки «own».
+  const alias = (id) => (H.postLook && H.postLook(id)) || (isOwnId(id) ? "own" : id);
+  const lookOf = (id) => {
+    id = cardId(id);
+    if (isOwnId(id)) return ownLooks().find((l) => l.id === id) || { ...OWN, id, sid: id.slice(OWN_PRE.length) };
+    id = alias(id);
+    return baseLooks().find((l) => l.id === id) || cfg().std || OWN;
+  };
   const looks = () => { const posts = H.posts && H.posts(); return posts ? posts.map((p) => ({ ...lookOf(p.id), id: p.id, title: p.title })) : baseLooks(); };
   const D = {
     get surahs() { return cfg().surahs; }, get reciters() { return cfg().reciters; }, get maxAyahs() { return cfg().maxAyahs; }, get maxSec() { return cfg().maxSec || 0; },
@@ -384,9 +399,12 @@ export function initFrame(H) {
   /** Слои текста карточки вида: перенос `pinFrame` прежней ленты (те же единицы, размеры, места), плюс включение слоёв,
    *  формат и перенос подписей. Каждая подпись — обёртка [data-u] (её место) с самой надписью [data-k] внутри. */
   function textHTML(l, smp) {
-    if (l.own) return ownHTML();
-    const p = P(l.id), pv = l.pv, d = pv.deco, F = fmtOf(), W = F.w, at = p.at || {}, Z = zonesOf(l);
+    if (l.own && !l.pv) return ownHTML();
+    const own = !!l.own;
+    // Свой стиль раскладывает редактор (подписи не переносятся, текст не двигается): места — как в стиле.
+    const p = own ? { ...P(l.id), at: {}, dy: 0, arFont: "", trFont: "" } : P(l.id), pv = l.pv, d = pv.deco, F = fmtOf(), W = F.w, at = p.at || {}, Z = zonesOf(l);
     const cq = (px) => `${(px / (W / 100)).toFixed(2)}cqw`;
+    const stroke = (o) => (o ? `-webkit-text-stroke:${cq(o.px * 2)} ${o.color};paint-order:stroke fill;` : "");
     const side = `${(((W - 920) / 2 / W) * 100).toFixed(2)}%`;
     const fontCss = (f, size, extra = "") => `font-family:'${f.family}';font-weight:${f.weight};font-size:${cq(size * (f.em || 1))};line-height:${(f.lh || 1.25).toFixed(3)};${extra}`;
     const arPick = fontBy(D.arFonts, p.arFont), arF = Object.assign({}, pv.ar, arPick || {}), trF = Object.assign({}, pv.tr, fontBy(D.trFonts, p.trFont) || {});
@@ -416,14 +434,19 @@ export function initFrame(H) {
     // к краю кадра; скругление 48. Подпись у аята ролик ставит от текста, а не от карточки (plateBox).
     const platePad = d.plate ? Math.round(arBase * fitAr * 0.32) : 0, sidePx = (W - 920) / 2;
     const plateBox = { top: platePad * (d.center ? 0.55 : 1), bottom: platePad * (d.center ? 0.55 : 0.6), left: Math.max(W * 0.04, sidePx - platePad * 0.5) };
-    const tall = pv.ar.sy && pv.ar.sy !== 100 ? `transform:scaleY(${(pv.ar.sy / pv.ar.sx).toFixed(3)});` : "";
+    // Свой стиль: libass вытягивает буквы вверх от низа строки (как редактор, lineTransform), а не от середины.
+    const tall = pv.ar.sy && pv.ar.sy !== 100 ? `transform:scaleY(${(pv.ar.sy / pv.ar.sx).toFixed(3)});${own ? "transform-origin:50% 100%;" : ""}` : "";
     const arSize = arBase * (arF.em || 0.603) * fitAr * ((pv.ar.sx || 100) / 100);
     const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
     // Строка тафсира (хвост полоски в ленте цикла) стоит на месте перевода и видна, даже когда перевод выключен.
-    const arOn = S.arOn && smp.words.length, trOn = (S.trOn || smp.tf) && smp.tr;
-    const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w) ?? esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp) : ""}</div>` : "";
-    const tr = trOn ? `<div class="pk-ptr" data-k="tr" style="${fontCss(trF, (pv.tr.size || 40) * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}`)}">${esc(smp.tr)}</div>` : "";
-    const block = [labIn === "above" ? lab("above") : "", ar, d.line === "between" && arOn && trOn ? line(d.width) : "", tr, labIn === "below" ? lab("below") : "", d.line === "under" ? line(d.width) : ""].join("");
+    const arOn = S.arOn && smp.words.length && pv.mainOn !== false, trOn = (S.trOn || smp.tf) && smp.tr && pv.tr.on !== false;
+    const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}${stroke(pv.ar.ol)}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w) ?? esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp) : ""}</div>` : "";
+    // Перевод своего стиля может стоять над аятом или на своём месте в кадре (у готовых видов он всегда под аятом).
+    const trPlace = (own && pv.tr.place) || "below";
+    const trHTML = trOn ? `<div class="pk-ptr" data-k="tr" style="${fontCss(trF, (pv.tr.size || 40) * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}${stroke(pv.tr.ol)}`)}">${esc(smp.tr)}</div>` : "";
+    const tr = trPlace === "free" ? "" : trHTML;
+    const between = d.line === "between" && arOn && trOn && trPlace !== "free" ? line(d.width) : "";
+    const block = [labIn === "above" ? lab("above") : "", ...(trPlace === "above" ? [tr, between, ar] : [ar, between, tr]), labIn === "below" ? lab("below") : "", d.line === "under" ? line(d.width) : ""].join("");
     const plateX = `${((plateBox.left / W) * 100).toFixed(2)}%`;
     const plate = d.plate ? `background:${d.plateColor}${Math.round(d.plate * 2.55).toString(16).padStart(2, "0")};border:${cq(2)} solid rgba(255,255,255,.35);border-radius:${cq(48)};padding:${cq(plateBox.top)} ${cq(sidePx - plateBox.left)} ${cq(plateBox.bottom)};left:${plateX};right:${plateX};` : `left:${side};right:${side};`;
     const place = d.center ? "top:50%;transform:translateY(calc(-50% + var(--dy, 0px)))" : `bottom:${((1 - pv.ar.y) * 100).toFixed(2)}%`;
@@ -478,6 +501,7 @@ export function initFrame(H) {
     return (d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")
       + (label && !labIn ? `<div class="pk-pabs lb" data-u="lb" ${spot("label", `top:${(pv.label.y * 100).toFixed(2)}%`)}">${lab(false)}</div>` : "")
       + (block ? `<div class="pk-pblock" style="${place};${plate}">${block}</div>` : "")
+      + (trPlace === "free" && trHTML ? `<div class="pk-pabs" style="position:absolute;white-space:normal;bottom:${((1 - pv.tr.y) * 100).toFixed(2)}%;left:${side};right:${side}">${trHTML}</div>` : "")
       + (d.line === "fixed" && !(lineWithHead && (head || topic)) ? `<div class="pk-pabs" data-u="ln" data-fixed="1" data-z="${d.positionY < 0.5 ? "top" : "bottom"}" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
       + heads + logo + qr + recEl;
   }
@@ -599,5 +623,5 @@ export function initFrame(H) {
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
     buildTL, tl: () => TL, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, geom, sample, sampleFor, selLabel, headText, textHTML, LAYERS, zonesOf, zoneOf,
-    GRAIN_URL, vigUrl, shotsOf, shotAt, drawShot, drawCover, shotKey, fontBy, logoBox };
+    GRAIN_URL, vigUrl, shotsOf, shotAt, drawShot, drawCover, shotKey, fontBy, logoBox, cardId };
 }
