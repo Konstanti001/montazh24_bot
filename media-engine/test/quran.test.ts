@@ -395,6 +395,13 @@ test("«Затихание на стыках»: фильтр только из �
   // Короткий аят: затихание не больше половины.
   assert.match(stopFadeFilter(0.6, { db: 30, sec: 2 })!, /lt\(t,0\.3000\)/);
   assert.equal(stopFadeFilter(0.01, { db: 30, sec: 1 }), null);
+  // Затухание в начале (Mi 2026-12-20 вечером): первые 0,1 с входят от −30 дБ, конец как был.
+  assert.match(stopFadeFilter(4, { db: 30, sec: 0.3, inSec: 0.1 }, { start: true, end: true })!,
+    /volume='if\(lt\(t,0\.1000\),pow\(10,-30\.00\*\(1-t\/0\.1000\)\/20\),if\(lt\(t,3\.7000\),1,/);
+  // Связан со следующим: только начало; связан с прежним: только конец.
+  assert.match(stopFadeFilter(4, { db: 30, sec: 0.3, inSec: 0.1 }, { start: true, end: false })!, /\(1-t\/0\.1000\)\/20\),1\)'$/);
+  assert.doesNotMatch(stopFadeFilter(4, { db: 30, sec: 0.3, inSec: 0.1 }, { start: false, end: true })!, /1-t/);
+  assert.equal(stopFadeFilter(4, { db: 30, sec: 0.3, inSec: 0.1 }, { start: false, end: false }), null);
 });
 
 test("«Затихание на стыках»: конец аята затихает до заданной силы, начало и длина те же, связанный конец не трогается", { skip: !hasFfmpeg, timeout: 120_000 }, async () => {

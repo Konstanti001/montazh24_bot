@@ -1,6 +1,6 @@
 import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { arabicWords, ayahFadeLen, type AyahFade, joinedRuns, AYAH_AUDIO_BITRATES, ayahGapFor, ayahNumberMark, mergeJoinedAyahs, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, ISTIADHA_AR, ISTIADHA_RU, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { arabicWords, ayahFadeInLen, ayahFadeLen, type AyahFade, joinedRuns, AYAH_AUDIO_BITRATES, ayahGapFor, ayahNumberMark, mergeJoinedAyahs, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, ISTIADHA_AR, ISTIADHA_RU, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -74,19 +74,26 @@ export async function trimmedWav(src: string, wav: string, what: string, trim: b
 
 /**
  * «Затихание на стыках» (Mi 2026-12-20): the ffmpeg filter that makes the last seconds of a file `dur` seconds long die
- * away to −`db` dB, evenly in decibels (the shared `ayahFadeGain`), instead of stopping dead on the echo. Frames of 64
- * samples (1.3 ms) keep the steps of the volume inaudible. Only numbers go into it.
+ * away to −`db` dB, evenly in decibels (the shared `ayahFadeGain`), instead of stopping dead on the echo, and (`start`)
+ * its first `inSec` seconds rise from −`db` dB to full after a pause. Frames of 64 samples (1.3 ms) keep the steps of
+ * the volume inaudible. Only numbers go into it.
  */
-export function stopFadeFilter(dur: number, f: AyahFade): string | null {
-  const len = ayahFadeLen(dur, f);
-  if (!(len >= 0.02) || !(f.db > 0)) return null;
-  const s = Math.max(0, dur - len).toFixed(4), l = len.toFixed(4), db = Number(f.db).toFixed(2);
-  return `asetnsamples=n=64:p=0,volume=eval=frame:volume='if(lt(t,${s}),1,pow(10,-${db}*min(1,(t-${s})/${l})/20))'`;
+export function stopFadeFilter(dur: number, f: AyahFade, edges: { start?: boolean; end?: boolean } = { end: true }): string | null {
+  if (!(f.db > 0)) return null;
+  const len = edges.end === false ? 0 : ayahFadeLen(dur, f);
+  const inLen = edges.start ? ayahFadeInLen(dur, f) : 0;
+  const out = len >= 0.02, rise = inLen >= 0.02;
+  if (!out && !rise) return null;
+  const db = Number(f.db).toFixed(2);
+  const s = Math.max(0, dur - len).toFixed(4), l = len.toFixed(4), il = inLen.toFixed(4);
+  const tail = out ? `if(lt(t,${s}),1,pow(10,-${db}*min(1,(t-${s})/${l})/20))` : "1";
+  const expr = rise ? `if(lt(t,${il}),pow(10,-${db}*(1-t/${il})/20),${tail})` : tail;
+  return `asetnsamples=n=64:p=0,volume=eval=frame:volume='${expr}'`;
 }
 
-/** The WAV `wav` (`dur` seconds) with its end faded as `stopFadeFilter` says; the length stays the same. */
-export async function fadeStop(wav: string, dur: number, f: AyahFade | undefined): Promise<void> {
-  const af = f ? stopFadeFilter(dur, f) : null;
+/** The WAV `wav` (`dur` seconds) with its ends faded as `stopFadeFilter` says; the length stays the same. */
+export async function fadeStop(wav: string, dur: number, f: AyahFade | undefined, edges: { start?: boolean; end?: boolean } = { end: true }): Promise<void> {
+  const af = f ? stopFadeFilter(dur, f, edges) : null;
   if (!af) return;
   const tmp = wav.replace(/\.wav$/, "") + "-fade.wav";
   await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", wav, "-af", af, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", tmp], "fade ayah end");
@@ -205,8 +212,9 @@ async function recitation(dir: string, q: QuranPart, cached: (string | null)[] =
     // «Своя запись» read alone keeps the reciter's own pauses (`ayahGapFor` 0): its files are cut inside them and play
     // edge to edge, so nothing is trimmed (Mi 2026-12-17: a breath of 0.2 s became 0.7 s of dead silence).
     const duration = await trimmedWav(src, wav, "ayah audio", times || natural ? false : { start: !joins[i - 1], end: !joins[i] });
-    // «Затихание на стыках»: where the reciter stops and a pause follows (not joined, not «Своя запись» edge to edge).
-    if (q.stopFade && !natural && !joins[i]) await fadeStop(wav, duration, q.stopFade);
+    // «Затихание на стыках»: where the reciter stops and a pause follows the end fades out, where he starts after a
+    // pause the start fades in (not joined, not «Своя запись» edge to edge).
+    if (q.stopFade && !natural && (!joins[i] || !joins[i - 1])) await fadeStop(wav, duration, q.stopFade, { start: !joins[i - 1], end: !joins[i] });
     const shifted = times ? times.map(([s, e]) => [Math.min(duration * 1000, s), Math.min(duration * 1000, e)] as [number, number]) : null;
     out.push({ path: wav, duration, pauses: q.show !== "ayah" && !shifted ? await pausesIn(wav) : [], times: shifted });
   }
@@ -334,7 +342,7 @@ async function fetchIstiadha(dir: string, url: string, fade?: AyahFade): Promise
       if (buf.length < 500 || buf.length > MAX_AYAH_BYTES) throw new Error("istiadha size");
       await writeFile(mp3, buf);
       const duration = await trimmedWav(mp3, wav, "istiadha audio");
-      await fadeStop(wav, duration, fade);
+      await fadeStop(wav, duration, fade, { start: true, end: true });
       return { path: wav, duration };
     } catch (e) {
       console.warn("istiadha audio", (e as Error).message);

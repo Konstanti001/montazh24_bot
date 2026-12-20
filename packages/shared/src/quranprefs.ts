@@ -138,7 +138,7 @@ export const QuranPrefsSchema = z.object({
   numMark: opt(z.enum(["mushaf", "ring", "rosette"])),
   /** Единый экран (Mi 2026-12-18): «глаз» на телефоне — трафарет соцсети поверх кадра (только на странице, в ролик не идёт). */
   stencil: opt(z.boolean()),
-  /** «Затихание на стыках» (Mi 2026-12-20, только владельцу): включено ли, сила (дБ) и длина (с). */
+  /** «Затихание на стыках» (Mi 2026-12-20, у всех): включено ли, сила (дБ), затухание в конце и в начале (с). */
   stopFade: opt(AyahFadeSchema.extend({ on: z.boolean() })),
 });
 export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;

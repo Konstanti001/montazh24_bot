@@ -1012,7 +1012,7 @@ test("паспорт ролика: цитаты из блокнота в рол�
   }
 });
 
-test("«Затихание на стыках» идёт в ролик только у владельца (Mi 2026-12-20)", async () => {
+test("«Затихание на стыках» идёт в ролик у всех (Mi 2026-12-20 вечером: «открой для всех»)", async () => {
   const source = fakeSource();
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
@@ -1028,7 +1028,8 @@ test("«Затихание на стыках» идёт в ролик тольк
       return JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).text_spec).quran;
     };
     assert.deepEqual((await specOf(OWNER, { db: 24, sec: 0.8 })).stopFade, { db: 24, sec: 0.8 });
-    assert.equal((await specOf(USER, { db: 24, sec: 0.8 })).stopFade, undefined, "админ, но не владелец");
+    assert.deepEqual((await specOf(USER, { db: 24, sec: 0.8, inSec: 0.1 })).stopFade, { db: 24, sec: 0.8, inSec: 0.1 }, "не владелец тоже");
+    assert.equal((await specOf(USER, { db: 24, sec: 0.8, inSec: 5 })).stopFade, undefined, "начало вне диапазона — без затихания");
     assert.equal((await specOf(OWNER, { db: 500, sec: 0.8 })).stopFade, undefined, "вне диапазона — без затихания");
     assert.equal((await specOf(OWNER, undefined)).stopFade, undefined);
     const cfg = (await (await call("/quran/config", OWNER)).json()) as any;
