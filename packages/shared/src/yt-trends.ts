@@ -16,6 +16,10 @@ export interface TrendVideo {
   seconds: number;
   /** Found by a Russian query or with a Russian title: shown in its own list, it is our audience. */
   ru: boolean;
+  /** The description, tags and YouTube category: to tell a real Quran reel from spam under Quran hashtags. */
+  description?: string;
+  tags?: string[];
+  category?: string;
 }
 
 /** What the weekly searches ask (each costs one search; YouTube gives 100 a day). */
@@ -112,6 +116,33 @@ export function tagsIn(text: string): string[] {
   return TREND_TAGS.filter((g) => g.marks.some((m) => t.includes(m))).map((g) => g.name);
 }
 
+/**
+ * Spam under Quran hashtags (Mi 2026-12-20: the top of the report was AI cartoons with footballers titled «Surah
+ * Al-Fatiha ✨ Prayer for Guidance #quranshorts»). Words that never describe a recitation, in the title, description
+ * or tags.
+ */
+export const TREND_SPAM_MARKS: readonly string[] = [
+  "ai tools", "ai generated", "ai-generated", "made with ai", "created using ai", "fully animated", "fictional",
+  "ghibli", "no real-life", "for entertainment", "football", "soccer", "messi", "ronaldo", "neymar", "mbappe", "fifa",
+  "prank", "cr:@", "cr: @", "minecraft", "roblox", "gaming", "gameplay", "#fyp", "funny", "comedy", "футбол", "приколы", "розыгрыш",
+  "كرة القدم", "ميسي", "رونالدو",
+];
+/** YouTube categories that are never a Quran reel: Autos, Pets, Sports, Gaming, Comedy. */
+export const TREND_SPAM_CATEGORIES: readonly string[] = ["2", "15", "17", "20", "23"];
+
+/** Why a video is left out of the report as spam, or null when it may be a real Quran reel. */
+export function spamReason(v: Pick<TrendVideo, "title" | "description" | "tags" | "category">): string | null {
+  if (v.category && TREND_SPAM_CATEGORIES.includes(v.category)) return "category";
+  const text = `${v.title}\n${v.description ?? ""}\n${(v.tags ?? []).join(" ")}`.toLowerCase();
+  const hit = TREND_SPAM_MARKS.find((m) => text.includes(m));
+  return hit ? `word:${hit}` : null;
+}
+
+/** A title without hashtags, emoji and spacing: farms post the same title on many channels. */
+export function titleKey(title: string): string {
+  return String(title ?? "").toLowerCase().replace(/#[\p{L}\p{N}_]+/gu, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
 export interface TrendRow extends TrendVideo {
   /** Views a day since it went out: shows a fresh hit, not an old one that keeps its count. */
   perDay: number;
@@ -123,6 +154,8 @@ export interface TrendRow extends TrendVideo {
 
 export interface TrendReport {
   rows: TrendRow[];
+  /** Videos left out as spam (see `spamReason`, and one title posted by 3 channels or more). */
+  spam: number;
   surahs: { surah: number; videos: number; views: number }[];
   reciters: { name: string; inBot: boolean; videos: number; views: number }[];
   lengths: { label: string; videos: number; views: number }[];
@@ -140,9 +173,18 @@ function bump<K>(m: Map<K, { videos: number; views: number }>, k: K, views: numb
 export function analyzeTrends(videos: readonly TrendVideo[], now: Date): TrendReport {
   const seen = new Set<string>();
   const rows: TrendRow[] = [];
+  // A spam farm posts one title on many channels: 3 channels or more with the same title is a farm, not a reciter.
+  const channelsByTitle = new Map<string, Set<string>>();
+  for (const v of videos) {
+    const k = titleKey(v.title);
+    // Short titles («سورة الكهف», «Surah Yasin») are shared by honest channels too: only titles of 4 words or more.
+    if (k.split(" ").length >= 4) channelsByTitle.set(k, (channelsByTitle.get(k) ?? new Set()).add(v.channel));
+  }
+  let spam = 0;
   for (const v of videos) {
     if (seen.has(v.id) || !v.seconds || v.seconds > SHORT_MAX_SECONDS) continue;
     seen.add(v.id);
+    if (spamReason(v) || (channelsByTitle.get(titleKey(v.title))?.size ?? 0) >= 3) { spam++; continue; }
     const text = `${v.title} ${v.channel}`;
     const ageDays = Math.max(1, (now.getTime() - Date.parse(v.published)) / 86_400_000);
     const ref = ayahRefIn(v.title);
@@ -162,6 +204,7 @@ export function analyzeTrends(videos: readonly TrendVideo[], now: Date): TrendRe
   const byViews = <T extends { views: number }>(a: T, b: T) => b.views - a.views;
   return {
     rows,
+    spam,
     surahs: [...s].map(([surah, e]) => ({ surah, ...e })).sort(byViews),
     reciters: [...r].map(([name, e]) => ({ name, inBot: TREND_RECITERS.find((x) => x.name === name)?.inBot ?? false, ...e })).sort(byViews),
     lengths: LENGTHS.map(([, label]) => ({ label, ...(l.get(label) ?? { videos: 0, views: 0 }) })),
@@ -199,7 +242,7 @@ export function trendMessages(rep: TrendReport, opts: { top?: number } = {}): st
   const ru = rep.rows.filter((x) => x.ru).slice(0, top);
   const world = rep.rows.slice(0, top);
   const msgs: string[] = [];
-  msgs.push(`📈 <b>Что залетает: Shorts с Кораном за неделю</b>\nНайдено ${rep.rows.length} роликов. Порядок по просмотрам в день.\n\n` +
+  msgs.push(`📈 <b>Что залетает: Shorts с Кораном за неделю</b>\nНайдено ${rep.rows.length} роликов${rep.spam ? `, ещё ${rep.spam} отсеяно как спам (ИИ-мультики, футбол, клоны одного названия)` : ""}. Порядок по просмотрам в день.\n\n` +
     `<b>🌍 Весь мир</b>\n${world.map(line).join("\n")}`);
   if (ru.length) msgs.push(`<b>🇷🇺 По-русски</b>\n${ru.map(line).join("\n")}`);
   const list = (items: { name: string; videos: number; views: number }[]) =>
