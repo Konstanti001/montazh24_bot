@@ -106,6 +106,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     // Чистое чтение: озвучивать нечего, «Смонтировать» доступна сразу.
     const bare = plain(p);
     bVoice.hidden = bare;
+    dock.querySelector(".fz-vline").hidden = bare;
     bVoice.disabled = !ready || voicing;
     bVoice.textContent = voicing ? "Озвучиваю…" : player ? "Стоп" : st === "voiced" ? "Послушать" : "Озвучить";
     bMake.disabled = (bare ? !ready : st !== "voiced") || page.building();
@@ -135,6 +136,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     dock.className = "fz-dock";
     dock.innerHTML = `<div class="fz-note hidden" role="status"></div>`
       + `<div class="fz-row lk"><button type="button" class="gl" data-a="text">Текст</button><button type="button" class="gl" data-a="voice">Озвучить</button><button type="button" class="make" data-a="make"><i></i><span>Смонтировать</span></button></div>`
+      + `<button type="button" class="fz-vline" data-a="vset"><span>Голос диктора: <b>…</b></span><i class="chev" aria-hidden="true"></i></button>`
       + `<div class="fz-row un"><button type="button" class="gl" data-a="look">Сменить вид</button><button type="button" class="make" data-a="lock"><span>Готово</span></button></div>`;
     $("dock").querySelector(".go").after(dock);
     dock.addEventListener("click", (e) => {
@@ -142,6 +144,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
       const a = b.dataset.a;
       if (a === "text") openText();
       else if (a === "voice") voice();
+      else if (a === "vset") voiceSettings();
       else if (a === "make") make();
       else if (a === "lock") lock.click();
       else if (a === "look") saveTemplate(lastPrefs || {}, false).catch(() => {}).then(() => page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}&tpl=1`));
@@ -475,6 +478,20 @@ export async function openFactory({ id, tpl, page, prefs }) {
     };
     step(); paintDock();
   }
+  /** Голос диктора: тот же, что в «Настройки → Голос»; после смены озвученный пост надо озвучить заново. */
+  const showVoiceLine = () => page.narrator().then((t) => { const b = dock?.querySelector(".fz-vline b"); if (b) b.textContent = t; }, () => {});
+  function voiceSettings() {
+    stopVoice(); page.screen().pause();
+    page.pickVoice(async () => {
+      showVoiceLine();
+      const p = cur;
+      if (p && p.state === "voiced") {
+        try { Object.assign(p, await put(`/factory/posts/${p.id}`, { state: "review" })); } catch { /* останется «Послушать» до перезагрузки */ }
+        page.toast("Голос сменён. Нажмите «Озвучить», чтобы послушать новым голосом");
+        paintDock();
+      }
+    });
+  }
   async function voice() {
     const p = cur; if (!p) return;
     if (player) { stopVoice(); return; }
@@ -569,6 +586,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     mounted() {
       if (tpl) { $("app").classList.add("fz-tpl"); webBack(); page.screen()?.layout(); return; }
       buildDock();
+      showVoiceLine();
       show(posts[0] || null);
       watch();
       // Кадры по теме вида шаблона: у каждого поста свои, по одному на аят.
