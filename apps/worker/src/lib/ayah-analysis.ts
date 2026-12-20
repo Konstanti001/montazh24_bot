@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  analysisMessage, cleanAnalysis, cleanBookText, QUOTE_BOOKS, SURAH_AYAHS, SURAH_NAMES,
+  analysisBookInfo, analysisMessage, analysisRefs, cleanAnalysis, cleanBookText, expandAnalysisRefs, SURAH_AYAHS, SURAH_NAMES,
   type AnalysisBookId, type AnalysisSource,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -10,10 +10,13 @@ import { fetchAyahs, fetchTafsir, QuranError, sha16, type Store } from "./quran.
  * «Языковой разбор аята» (Mi 2026-12-20). One ayah at a time: the texts of the chosen books for the ayah go to the AI
  * with the prompt (Mi's own, or the starting one); the answer is kept in the shared base by prompt, books and ayah,
  * so the same request is made once for everyone. «Сделать заново» (`force`) asks again and replaces it.
+ * «Далее» (Mi 2026-12-20, как в чате GPT): the analysis of the ayah before, if the shared base has it for the same prompt
+ * and books, goes to the AI so it goes on from it. It is looked up by the server, never sent by the page.
+ * Other ayahs the AI names as {{s:a}} are filled in from the source (the AI never types the Quran).
  */
 
 /** Bumped when what the AI is given changes (the message, the cut of the books): the shared base then makes it again. */
-const ANALYSIS_V = "a1";
+const ANALYSIS_V = "a2";
 /** Ayahs on each side the AI sees for the link (not analysed). */
 const AROUND = 3;
 
@@ -44,8 +47,8 @@ export async function makeAnalysis(
   const surahName = SURAH_NAMES[surah - 1] ?? String(surah);
   const base = { key: `${surah}:${ayah}`, surah, ayah, surahName, ar: me.ar, tr: me.tr };
 
-  const hash = await sha16(`${ANALYSIS_V}|${model}|${surah}:${ayah}|${books.join(",")}|${prompt}`);
-  const cacheKey = `quran-cache/analysis/${ANALYSIS_V}/${hash}.json`;
+  const keyOf = async (n: number) => `quran-cache/analysis/${ANALYSIS_V}/${await sha16(`${ANALYSIS_V}|${model}|${surah}:${n}|${books.join(",")}|${prompt}`)}.json`;
+  const cacheKey = await keyOf(ayah);
   if (store && !a.force) {
     const hit = await store.get(cacheKey).then((o) => o?.json<Pick<AnalysisResult, "text" | "books">>()).catch(() => null);
     if (hit?.text) return { ...base, text: hit.text, books: hit.books ?? [], cached: true };
@@ -54,11 +57,17 @@ export async function makeAnalysis(
 
   // Every book at once; a book the source has no text for (or that fails) is left out.
   const texts = await Promise.all(books.map(async (book) => {
-    const raw = await fetchTafsir(book, surah, ayah, f, store).catch(() => "");
-    return { book, text: cleanBookText(raw, QUOTE_BOOKS[book].lang) };
+    const raw = await fetchTafsir(book, surah, ayah, f, store, env).catch(() => "");
+    return { book, text: cleanBookText(raw, analysisBookInfo(book).lang) };
   }));
   const sources: AnalysisSource[] = texts.filter((t) => t.text);
   if (!sources.length) throw new QuranError("analysis_no_books", 404, "В выбранных книгах нет текста к этому аяту.");
+
+  // The analysis of the ayah before (same prompt and books), so this one goes on from it.
+  const prev = store && ayah > 1
+    ? await store.get(await keyOf(ayah - 1)).then((o) => o?.json<{ raw?: string; text?: string }>()).catch(() => null)
+    : null;
+  const prevText = prev?.raw || prev?.text || "";
 
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const res = await client.messages.create({
@@ -66,12 +75,20 @@ export async function makeAnalysis(
     max_tokens: 20000,
     output_config: { effort: "high" },
     system: prompt,
-    messages: [{ role: "user", content: analysisMessage({ surah, surahName, ayah, ar: me.ar, tr: me.tr, around: all.filter((x) => x.n !== ayah), sources }) }],
+    messages: [{ role: "user", content: analysisMessage({ surah, surahName, ayah, ar: me.ar, tr: me.tr, around: all.filter((x) => x.n !== ayah), sources, ...(prevText ? { prev: { ayah: ayah - 1, text: prevText } } : {}) }) }],
   });
   if (res.stop_reason === "refusal") throw new QuranError("refused", 400);
-  const text = cleanAnalysis(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""));
-  if (!text) throw new QuranError("analysis_failed", 502, "Разбор не получился. Попробуйте ещё раз.");
-  const used = sources.map((s) => ({ id: s.book, title: QUOTE_BOOKS[s.book].title }));
-  if (store) await store.put(cacheKey, JSON.stringify({ text, books: used }), { httpMetadata: { contentType: "application/json" } }).catch((e) => console.error("analysis keep failed", e));
+  const raw = cleanAnalysis(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""));
+  if (!raw) throw new QuranError("analysis_failed", 502, "Разбор не получился. Попробуйте ещё раз.");
+  // Other ayahs: their text and Kuliev's translation from the source, in place of the AI's references.
+  const refs = analysisRefs(raw);
+  const ayahMap = new Map<string, { ar: string; tr: string }>();
+  if (refs.length) {
+    const got = await fetchAyahs(refs, "ru.kuliev", false, f, store).catch(() => []);
+    for (const x of got) ayahMap.set(x.key, { ar: x.ar, tr: x.tr });
+  }
+  const text = expandAnalysisRefs(raw, ayahMap);
+  const used = sources.map((s) => ({ id: s.book, title: analysisBookInfo(s.book).title }));
+  if (store) await store.put(cacheKey, JSON.stringify({ text, raw, books: used, prev: Boolean(prevText) }), { httpMetadata: { contentType: "application/json" } }).catch((e) => console.error("analysis keep failed", e));
   return { ...base, text, books: used };
 }
