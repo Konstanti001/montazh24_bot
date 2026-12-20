@@ -3,7 +3,7 @@ import {
   byCycleTags, cleanSelection, partPiece, reelChars, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themeHints, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
   writeSystem, writeUser, type FactoryPart, type FactoryTheme, type NotebookItem, type QuoteBookId, type QuoteModeId, type TafsirQuote,
 } from "@montazher/shared";
-import { fetchAyahs, findQuotes, notebookKey, QuranError, themeNames, type Env } from "./bridge.ts";
+import { fetchAyahs, findQuotes, notebookKey, QuranError, subtopicEdits, themeNames, type Env } from "./bridge.ts";
 import { loadPool, poolKey } from "./pool.ts";
 import { activeCycles, addPost, countPosts, getCycle, getPost, RESERVE_STATES, stuckPosts, updateCycle, updatePost, type Cycle, type Post } from "./db.ts";
 
@@ -48,7 +48,7 @@ async function planThemes(env: Env, c: Cycle, unit: { surah: number; from: numbe
       output_config: { effort: "medium" },
       system: themesSystem(c.settings, c.name),
       // Mi 2026-12-20: ИИ сначала смотрит наши разметки руку (руку, подтемы, аз-Зухайли) и от них предлагает свои темы.
-      messages: [{ role: "user", content: themesUser(unit.surah, ayahs, themeHints(unit, await themeNames(env))) }],
+      messages: [{ role: "user", content: themesUser(unit.surah, ayahs, themeHints(unit, await themeNames(env), await subtopicEdits(env))) }],
     });
     const reply = res.stop_reason === "refusal" ? "[]" : res.content.map((x) => (x.type === "text" ? x.text : "")).join("");
     return cleanThemes(reply, unit, (n) => reciteSec(ayahs.find((a) => a.n === n)?.ar ?? ""));

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { MAX_QURAN_AYAHS, SURAH_AYAHS } from "./quran.ts";
-import { rukuName, rukuOf, rukuRange } from "./quran-themes.ts";
-import { QUL_BASE, SUBTOPICS } from "./quran-subtopics.ts";
+import { rukuName, rukuOf, rukuRange, subtopicsOfRuku, type SubtopicEdits } from "./quran-themes.ts";
 import { ZUH_BASE, ZUHAYLI } from "./quran-zuhayli.ts";
 import { isQuoteBook, isQuoteMode, isQuoteTag, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
 
@@ -380,12 +379,13 @@ export function themesUser(surah: number, ayahs: readonly { n: number; ar: strin
   ].join("\n");
 }
 /** Our divisions of the unit: the ruku's name, the subtopics and az-Zuhayli's sections that touch it (`names`: admins' names). */
-export function themeHints(u: { surah: number; from: number; to: number }, names?: ReadonlyMap<number, string>): ThemeHint[] {
+export function themeHints(u: { surah: number; from: number; to: number }, names?: ReadonlyMap<number, string>, edits?: SubtopicEdits): ThemeHint[] {
   const out: ThemeHint[] = [];
   const r = rukuOf(u.surah, u.from), rr = rukuRange(r);
   if (rr) out.push({ src: "руку", from: rr.from, to: rr.to, name: names?.get(r) || rukuName(r) });
   const touch = (x: { surah: number; from: number; to: number }) => x.surah === u.surah && x.to >= u.from && x.from <= u.to;
-  SUBTOPICS.forEach((x, i) => { if (touch(x)) out.push({ src: "подтема", from: x.from, to: x.to, name: names?.get(QUL_BASE + i + 1) || x.name }); });
+  // Подтемы с правками Mi (тред «Аяты по темам», quran_subtopic_edits), иначе QUL.
+  for (const x of subtopicsOfRuku(r, edits, names)) if (touch(x)) out.push({ src: edits?.has(r) ? "своя" : "подтема", from: x.from, to: x.to, name: x.name });
   ZUHAYLI.forEach((x, i) => { if (touch(x)) out.push({ src: "аз-Зухайли", from: x.from, to: x.to, name: names?.get(ZUH_BASE + i + 1) || x.name }); });
   return out;
 }

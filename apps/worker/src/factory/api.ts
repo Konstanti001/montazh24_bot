@@ -5,7 +5,7 @@ import {
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
-import { isOwner, QuranError, saveTheme, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, isOwner, QuranError, type Env, type UserRow } from "./bridge.ts";
 import {
   countPosts, createCycle, deleteCycle, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
@@ -196,6 +196,23 @@ factory.post("/posts/:id/redo", async (c) => {
   return c.json({ ok: true });
 });
 
+/**
+ * «В подтемы»: the theme the AI found in the ruku goes into our subtopics of «Аяты по темам», if there is none with these
+ * ayahs (Mi 2026-12-20: «эти темы можно будет вписать в наши подтемы, если их нету»).
+ */
+factory.post("/posts/:id/subtopic", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  const t = p?.content.theme;
+  if (!p || !t?.title) return c.json({ error: "not_found" }, 404);
+  const r = await addSubtopic(c.env, { surah: p.surah, from: t.from, to: t.to, name: t.title }, c.get("user").id);
+  if (!r.ok) {
+    return r.error === "exists"
+      ? c.json({ ok: true, exists: true, name: r.theme?.name ?? "" })
+      : c.json({ error: "bad_request", detail: "Аяты темы в разных руку: такую подтему не вписать." }, 400);
+  }
+  return c.json({ ok: true, exists: false, name: r.theme.name, parts: r.parts.map((x) => ({ from: x.from, to: x.to, name: x.name })) });
+});
+
 // ---------- три шага поста: «Набор» → «Блокнот» → «Пост» (Mi 2026-12-20) ----------
 
 /** «Набор»: всё, что ИИ нашёл в книгах к аятам поста, с арабскими оригиналами. */
@@ -259,7 +276,7 @@ factory.post("/posts/:id/length", async (c) => {
 });
 /**
  * Предложение темы (Mi 2026-12-20): «одобрить, отклонить или одобрить со своей подправкой». Одобренная тема
- * вписывается в нашу базу подтем (`addSubtopic` из треда подтем, через bridge); название поста меняется сразу.
+ * вписывается в нашу базу подтем (`addSubtopic` треда «Аяты по темам»: подтемы внутри темы вливаются в неё); название поста меняется сразу.
  */
 factory.put("/posts/:id/theme", async (c) => {
   const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
@@ -269,7 +286,10 @@ factory.put("/posts/:id/theme", async (c) => {
   const title = b.title === undefined ? p.content.theme.title : cleanThemeName(b.title);
   if (!title) return c.json({ error: "bad_request" }, 400);
   const theme = { ...p.content.theme, title, verdict: b.verdict as "approved" | "declined" };
-  if (b.verdict === "approved") await saveTheme(c.env, c.get("user").id, p.surah, theme).catch((e) => console.error("factory theme save", e));
+  if (b.verdict === "approved") {
+    const r = await addSubtopic(c.env, { surah: p.surah, from: theme.from, to: theme.to, name: title }, c.get("user").id);
+    if (!r.ok && r.error === "bad") return c.json({ error: "bad_request", detail: "Аяты темы в разных руку: такую подтему не вписать." }, 400);
+  }
   await updatePost(c.env, p.id, { content: { ...p.content, theme } });
   return c.json(postView((await getPost(c.env, p.id, null))!));
 });

@@ -221,8 +221,8 @@ test("«Руку по темам»: ИИ делит руку на темы, ка
     env.DB.prepare(`UPDATE factory_posts SET content = json_set(content, '$.theme.change', 'split') WHERE id = ?`).bind(p.id).run();
     const ap = await json(`/factory/posts/${p.id}/theme`, { title: "  Хвала  Господу ", verdict: "approved" }, "PUT");
     assert.equal(ap.theme.title, "Хвала Господу"); assert.equal(ap.theme.verdict, "approved");
-    const base = JSON.parse(env.BUCKET.stored.get("quran-themes/factory/approved.json"));
-    assert.deepEqual(base.items.map((x: any) => [x.surah, x.from, x.to, x.name]), [[1, 1, 3, "Хвала Господу"]]);
+    const row = await env.DB.prepare(`SELECT parts FROM quran_subtopic_edits`).first() as any;
+    assert.ok(row && JSON.parse(row.parts).some((x: any) => x[0] === 1 && x[1] === "Хвала Господу"), "одобренная тема — в наших подтемах руку");
     assert.equal((await call(`/factory/posts/${p.id}/theme`, OWNER, { verdict: "x" }, "PUT")).status, 400);
     // Поиск по теме лежит в общей базе отдельно от обычного.
     assert.ok([...env.BUCKET.stored.keys()].some((k: string) => /quran-cache\/quotes\/.*\.t[0-9a-f]{8}\.json$/.test(k)));

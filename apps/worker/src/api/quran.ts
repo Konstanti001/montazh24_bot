@@ -24,12 +24,12 @@ import { meaningMedia } from "../lib/stock-meaning.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
-import { addToCollection, colOut, colReciter, colReciterEntry, deleteColItem, listCollection, renameTheme, themeNames, themesEditor, themesEnabled, type ColRow } from "../lib/themes.ts";
+import { addToCollection, colOut, colReciter, colReciterEntry, deleteColItem, listCollection, renameTheme, saveSubtopics, subtopicEdits, themeNames, themesEditor, themesEnabled, type ColRow } from "../lib/themes.ts";
 import {
   acceptRecs, checkBatch, cleanBatchFiles, cleanName, cleanTitle as cleanRecTitle, createBatch, deleteRec, getRec, REC_COVER_MAX, recCompare, recCoverKey, recEnabled, recLook, recReciter,
   recRecitersFor, recView, removeRecs, renameRecs, reviewList, runRec, startRec, uploadedRec, type RecRow,
 } from "../lib/recordings.ts";
-import { ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, QUL_BASE, RUKU_ORDER, SUBTOPIC_COUNT, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
+import { allSubtopics, ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { STOCK_SOURCE_IDS, type StockSource } from "@montazher/shared";
 import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, quranLookFonts, quranStdCardStyle, type LookFont } from "@montazher/shared";
@@ -516,7 +516,7 @@ const colAsRec = (row: ColRow | null) => {
 quran.get("/themes", async (c) => {
   const user = c.get("user");
   if (!themesEnabled(c.env, user.id)) return c.json({ error: "not_enabled" }, 403);
-  const names = await themeNames(c.env);
+  const [names, edits] = await Promise.all([themeNames(c.env), subtopicEdits(c.env)]);
   const rows = await listCollection(c.env, user.id);
   return c.json({
     // Compact: [n, surah, from, to, name] for every ruku, in the order of the ayahs (our splits of a ruku, numbered after
@@ -524,7 +524,9 @@ quran.get("/themes", async (c) => {
     themes: RUKU_ORDER.map((n) => { const t = themeOf(n, names)!; return [t.n, t.surah, t.from, t.to, t.name]; }),
     // The same for the passages of az-Zuhayli's tafsir (Mi 2026-12-19): a second markup shown next to ours in the search.
     // Subtopics inside the ruku (QUL boundaries, our names; Mi 2026-12-18): the second level.
-    subtopics: Array.from({ length: SUBTOPIC_COUNT }, (_, i) => { const t = themeOf(QUL_BASE + i + 1, names)!; return [t.n, t.surah, t.from, t.to, t.name]; }),
+    // Our own divisions of a ruku (Mi 2026-12-20) stand instead of its QUL subtopics; `edited` — which ruku are ours.
+    subtopics: allSubtopics(edits, names).map((t) => [t.n, t.surah, t.from, t.to, t.name]),
+    edited: [...edits.keys()],
     zuhayli: Array.from({ length: ZUHAYLI_COUNT }, (_, i) => { const t = themeOf(ZUH_BASE + i + 1, names)!; return [t.n, t.surah, t.from, t.to, t.name]; }),
     items: await Promise.all(rows.map((r) => colOut(c.env, r, names))),
     editor: themesEditor(c.env, user.id),
@@ -538,8 +540,35 @@ quran.put("/themes/:n", async (c) => {
   const b = await c.req.json<{ name?: unknown }>().catch(() => ({} as { name?: unknown }));
   const n = Number(c.req.param("n"));
   if (!(await renameTheme(c.env, n, b.name, user.id))) return c.json({ error: "bad_request" }, 400);
-  const t = themeOf(n, await themeNames(c.env))!;
+  const t = themeOf(n, await themeNames(c.env), await subtopicEdits(c.env))!;
   return c.json({ n: t.n, name: t.name });
+});
+
+/**
+ * Subtopics of a ruku set by hand (Mi 2026-12-20: «из одной темы 1–30 сделать 3»): `parts` [{ from, name }] in order,
+ * the first from the start of the ruku. DELETE: back to the QUL subtopics. Answers the ruku's subtopics as they are now.
+ */
+const subtopicsReply = async (c: { env: Env }, ruku: number) => {
+  const [names, edits] = await Promise.all([themeNames(c.env), subtopicEdits(c.env)]);
+  return { ruku, edited: edits.has(ruku), subtopics: subtopicsOfRuku(ruku, edits, names).map((t) => [t.n, t.surah, t.from, t.to, t.name]) };
+};
+quran.put("/subtopics/:ruku", async (c) => {
+  const user = c.get("user");
+  if (!themesEditor(c.env, user.id)) return c.json({ error: "forbidden" }, 403);
+  const ruku = Number(c.req.param("ruku"));
+  const b = await c.req.json<{ parts?: unknown }>().catch(() => ({} as { parts?: unknown }));
+  if (!Number.isInteger(ruku) || ruku < 1 || ruku > RUKU_COUNT || !(await saveSubtopics(c.env, ruku, b.parts ?? [], user.id))) {
+    return c.json({ error: "bad_request", detail: "Проверьте номера аятов: каждая подтема начинается позже предыдущей и внутри руку." }, 400);
+  }
+  return c.json(await subtopicsReply(c, ruku));
+});
+quran.delete("/subtopics/:ruku", async (c) => {
+  const user = c.get("user");
+  if (!themesEditor(c.env, user.id)) return c.json({ error: "forbidden" }, 403);
+  const ruku = Number(c.req.param("ruku"));
+  if (!Number.isInteger(ruku) || ruku < 1 || ruku > RUKU_COUNT) return c.json({ error: "bad_request" }, 400);
+  await saveSubtopics(c.env, ruku, null, user.id);
+  return c.json(await subtopicsReply(c, ruku));
 });
 
 /** «В коллекцию»: a copy of the recording as it sounds now goes under its themes. */
@@ -1403,7 +1432,7 @@ quran.post("/render", async (c) => {
         heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80),
         // «Тема» (Mi 2026-12-17): the theme of each ayah, with the admins' names; only where «Аяты по темам» is open.
         // The markup is the one the theme was picked from in the search (ruku or az-Zuhayli).
-        ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc)) } : {}),
+        ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc), await subtopicEdits(c.env)) } : {}),
         ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId } : {}),
         // «Затихание на стыках» (Mi 2026-12-20): only the owner's reels, while it is in trial.
         ...(stopFade ? { stopFade } : {}) },
