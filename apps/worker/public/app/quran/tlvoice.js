@@ -8,7 +8,7 @@
 // «Послушать нарезку», cutcompare.js, Mi 2026-12-17, и с первым выпуском этой полоски, Mi 2026-12-19).
 // Полоска, текст и подсветка идут за звуком.
 
-import { decode, mp3Gapless, encoderTrim, edgeTrim, applyFades, JOIN_FADE_SEC, EDGE_FADE_SEC } from "./seamless.js?v=20261217f";
+import { decode, mp3Gapless, encoderTrim, edgeTrim, applyFades, stopFade, JOIN_FADE_SEC, EDGE_FADE_SEC } from "./seamless.js?v=20261220sf";
 
 /** Частота записи полоски (одна дорожка, моно: предпросмотр, а память телефона не бесконечна). */
 export const TRACK_RATE = 44100;
@@ -36,8 +36,10 @@ export function gapBefore(list, k) {
 export function sameVoices(a, b) {
   if (a === b) return true;
   if (!a || !b || a.length !== b.length) return false;
-  return a.every((x, i) => x.url === b[i].url && x.at === b[i].at && x.dur === b[i].dur && x.key === b[i].key && !x.tts === !b[i].tts);
+  return a.every((x, i) => x.url === b[i].url && x.at === b[i].at && x.dur === b[i].dur && x.key === b[i].key && !x.tts === !b[i].tts && fadeSig(x) === fadeSig(b[i]));
 }
+/** «Затихание на стыках» куска (сменили силу или длину — запись собирается заново). */
+const fadeSig = (x) => (x.stop && x.fade ? `${x.fade.db}/${x.fade.sec}` : "");
 
 /** С какого куска начинать, если ▶ нажали в момент `t`: первый, который ещё не кончился. −1 — звука дальше нет. */
 export function firstFrom(list, t) {
@@ -215,6 +217,8 @@ export function timelineVoice({ list, narration = async () => null, fetcher = (u
     const fin = r.cutIn ? CUT_FADE_SEC : prevJoined ? JOIN_FADE_SEC : EDGE_FADE_SEC;
     const fout = r.cutOut ? CUT_FADE_SEC : joined ? JOIN_FADE_SEC : EDGE_FADE_SEC;
     applyFades([out], Math.round(fin * rate), Math.round(fout * rate));
+    // «Затихание на стыках» (Mi 2026-12-20): конец аята, где чтец остановился, затихает, как в ролике.
+    if (item.stop && item.fade && !joined && !r.cutOut) stopFade([out], rate, item.fade);
     return out;
   }
 

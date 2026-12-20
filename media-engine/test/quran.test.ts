@@ -387,3 +387,51 @@ test("перевод после аята в карточке: под аятом 
   assert.equal(tr.length, 1);
   assert.match(tr[0]!, /\\fad\(250,0\)/);
 });
+
+test("«Затихание на стыках»: фильтр только из чисел, не дольше половины аята (Mi 2026-12-20)", async () => {
+  const { stopFadeFilter } = await import("../src/quran.ts");
+  const f = stopFadeFilter(4, { db: 30, sec: 0.5 })!;
+  assert.match(f, /^asetnsamples=n=64:p=0,volume=eval=frame:volume='if\(lt\(t,3\.5000\),1,pow\(10,-30\.00\*min\(1,\(t-3\.5000\)\/0\.5000\)\/20\)\)'$/);
+  // Короткий аят: затихание не больше половины.
+  assert.match(stopFadeFilter(0.6, { db: 30, sec: 2 })!, /lt\(t,0\.3000\)/);
+  assert.equal(stopFadeFilter(0.01, { db: 30, sec: 1 }), null);
+});
+
+test("«Затихание на стыках»: конец аята затихает до заданной силы, начало и длина те же, связанный конец не трогается", { skip: !hasFfmpeg, timeout: 120_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "quran-fade-"));
+  const realFetch = globalThis.fetch;
+  // Файл чтеца обрывается на звуке (эхо записи не успело стихнуть): тишина, 2 с звука, конец файла.
+  ff("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.3", "-f", "lavfi", "-i", "sine=f=330:d=2", "-filter_complex", "[0][1]concat=n=2:v=0:a=1", "-c:a", "libmp3lame", join(dir, "ayah.mp3"));
+  try {
+    const mp3 = await readFile(join(dir, "ayah.mp3"));
+    globalThis.fetch = (async () => new Response(mp3)) as typeof fetch;
+    const level = (wav: string, from: number, len: number) => {
+      const r = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-ss", String(from), "-t", String(len), "-i", wav, "-af", "volumedetect", "-f", "null", "-"]);
+      return Number(/max_volume: (-?[\d.]+) dB/.exec(String(r.stderr))?.[1] ?? NaN);
+    };
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(join(dir, "a")); await mkdir(join(dir, "b"));
+    const plain = await reciteAyahs(join(dir, "a"), Q, 0.25);
+    const faded = await reciteAyahs(join(dir, "b"), { ...Q, stopFade: { db: 30, sec: 0.5 } }, 0.25);
+    assert.ok(Math.abs(plain.duration - faded.duration) < 0.01, `длина та же: ${plain.duration} / ${faded.duration}`);
+    // Конец первого аята (звук обрывается за 0,1 с до края: столько тишины оставляет обрезка): без затихания громко
+    // до самого обрыва, с затиханием перед обрывом тише на ~20 дБ (сила 30 дБ на краю файла).
+    const end1 = faded.spans[0]!.end;
+    const loud = level(plain.path, end1 - 0.17, 0.04), soft = level(faded.path, end1 - 0.17, 0.04);
+    assert.ok(loud > -25 && loud - soft > 15, `край аята: ${loud} → ${soft} дБ`);
+    // Середина аята не тронута.
+    assert.ok(Math.abs(level(plain.path, end1 - 1.2, 0.2) - level(faded.path, end1 - 1.2, 0.2)) < 0.5);
+    // Связанные аяты (чтец не остановился): на стыке ничего не затихает.
+    await mkdir(join(dir, "c")); await mkdir(join(dir, "d"));
+    const j0 = await reciteAyahs(join(dir, "c"), Q, 0.25, undefined, undefined, undefined, [true, false]);
+    const j1 = await reciteAyahs(join(dir, "d"), { ...Q, stopFade: { db: 30, sec: 0.5 } }, 0.25, undefined, undefined, undefined, [true, false]);
+    // Связанные аяты — один блок: затихает только его конец, а всё до последних 0,6 с (и стык внутри) как было.
+    for (let t = 0.3; t < j1.duration - 0.7; t += 0.1) {
+      assert.ok(Math.abs(level(j0.path, t, 0.05) - level(j1.path, t, 0.05)) < 0.5, `связанный стык не затихает (${t.toFixed(1)} с)`);
+    }
+    assert.ok(level(j1.path, j1.duration - 0.2, 0.04) < level(j0.path, j1.duration - 0.2, 0.04) - 10, "конец блока затихает");
+  } finally {
+    globalThis.fetch = realFetch;
+    await rm(dir, { recursive: true, force: true });
+  }
+});

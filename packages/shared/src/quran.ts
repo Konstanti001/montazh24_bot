@@ -467,6 +467,25 @@ export const QuranTafsirPartSchema = z.object({
 });
 export type QuranTafsirPart = z.infer<typeof QuranTafsirPartSchema>;
 
+/**
+ * «Затихание на стыках» (Mi 2026-12-20, пока только владельцу): где чтец остановился и дальше пауза, конец аята
+ * затихает, а не обрывается (эхо записи, шум комнаты). Громкость падает ровно по децибелам (как естественное
+ * затухание эха) от полной до −`db` за последние `sec` секунд аята; не больше половины аята. Связанные аяты и «Своя
+ * запись» встык (там обрыва нет) не трогаются. Одна формула в ролике (`stopFadeFilter`, media-engine) и на странице
+ * (`stopFade`, seamless.js).
+ */
+export const AYAH_FADE_DB = { min: 6, max: 60, def: 30 } as const;
+export const AYAH_FADE_SEC = { min: 0.1, max: 2, def: 0.5 } as const;
+export const AyahFadeSchema = z.object({
+  db: z.number().min(AYAH_FADE_DB.min).max(AYAH_FADE_DB.max),
+  sec: z.number().min(AYAH_FADE_SEC.min).max(AYAH_FADE_SEC.max),
+});
+export type AyahFade = z.infer<typeof AyahFadeSchema>;
+/** Сколько длится затухание у аята длиной `dur` секунд: не больше половины аята. */
+export const ayahFadeLen = (dur: number, f: AyahFade): number => Math.max(0, Math.min(f.sec, dur / 2));
+/** Громкость (доля) в точке `x` затухания (0 — начало, 1 — конец аята). */
+export const ayahFadeGain = (x: number, db: number): number => Math.pow(10, (-db * Math.min(1, Math.max(0, x))) / 20);
+
 export const QuranPartSchema = z.object({
   reciter: z.custom<QuranReciter>(isReciterId, { message: "bad reciter" }),
   /** An own reciter's name (the Worker puts it in from the database): «Чтец» in the frame shows it. */
@@ -528,6 +547,8 @@ export const QuranPartSchema = z.object({
    * dalil.ts). The reel then carries a small QR code with `dalilLink(id)`, and the description the same link.
    */
   dalil: z.string().regex(/^[a-z0-9]{8}$/).optional(),
+  /** «Затихание на стыках» (Mi 2026-12-20): only the owner's reels carry it (the Worker checks). */
+  stopFade: AyahFadeSchema.optional(),
 });
 export type QuranPart = z.infer<typeof QuranPartSchema>;
 

@@ -2,11 +2,11 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261220nf";
-import { mountDrum } from "./drum.js?v=20261220nf";
+import { stackZones } from "./zones.js?v=20261220sf";
+import { mountDrum } from "./drum.js?v=20261220sf";
 import { pushBack } from "../backstack.js";
-import { SRC_MARK } from "./themes.js?v=20261220nf";
-import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220nf";
+import { SRC_MARK } from "./themes.js?v=20261220sf";
+import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -323,9 +323,19 @@ export function mountScreen(A, H) {
   // Чтец и озвучка перевода звучат так, как в ролике (tlvoice.js, Mi 2026-12-19): куски сервера {url, at, dur}
   // складываются в одну запись встык, без микропауз между файлами, и играют в одном <audio>. Пока голос звучит, время
   // ведёт он (текст и подсветка слова идут в такт); запись ещё собирается — полоска ждёт; звука нет — время ведут часы.
-  const tv = timelineVoice({ list: () => A.tl().audio, narration: () => H.trNarration(), fetcher: (u) => H.fetchAudio(u) });
+  // «Затихание на стыках» (Mi 2026-12-20, только владельцу): кускам, где чтец остановился (`stop`), страница добавляет
+  // силу и длину затихания; сменили их — запись полоски собирается заново (sameVoices сравнивает и их).
+  let fadeMemo = { src: null, sig: "", out: null };
+  function voiceList() {
+    const src = A.tl().audio, f = H.stopFadeOn ? H.stopFadeOn() : null;
+    if (!src || !f) return src;
+    const sig = `${f.db}/${f.sec}`;
+    if (fadeMemo.src !== src || fadeMemo.sig !== sig) fadeMemo = { src, sig, out: src.map((x) => (x.stop ? { ...x, fade: f } : x)) };
+    return fadeMemo.out;
+  }
+  const tv = timelineVoice({ list: voiceList, narration: () => H.trNarration(), fetcher: (u) => H.fetchAudio(u) });
   const voice = { on: false, list: null };
-  function voiceStart() { voice.list = A.tl().audio; voice.on = tv.play(S.t); }
+  function voiceStart() { voice.list = voiceList(); voice.on = tv.play(S.t); }
   function voiceStop() { tv.stop(); voice.on = false; }
   // Запись собирается заранее, пока человек смотрит экран: первый ▶ звучит сразу.
   let warmTimer = 0;
@@ -348,7 +358,7 @@ export function mountScreen(A, H) {
     const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
     let t = S.t + dt;
     // Полоску пересчитали (пришли настоящие длины, сменили чтеца или перевод): голос встаёт заново с того же места.
-    if (!sameVoices(voice.list, A.tl().audio)) voiceStart();
+    if (!sameVoices(voice.list, voiceList())) voiceStart();
     const vt = voice.on && S.t < A.tl().total ? tv.time() : null;
     if (vt !== null) t = Math.max(S.t, vt);
     S.t = t;
@@ -837,7 +847,7 @@ export function mountScreen(A, H) {
     let v = o.value;
     const paint = () => {
       const w = t.clientWidth - 28, x = (v - o.min) / (o.max - o.min);
-      k.style.transform = `translateX(${(x * w).toFixed(1)}px)`; f.style.transform = `scaleX(${x.toFixed(4)})`; b.textContent = `${Math.round(v)} %`;
+      k.style.transform = `translateX(${(x * w).toFixed(1)}px)`; f.style.transform = `scaleX(${x.toFixed(4)})`; b.textContent = o.fmt ? o.fmt(v) : `${Math.round(v)} %`;
       if (m) m.style.left = `${14 + ((o.mark - o.min) / (o.max - o.min)) * w}px`;
       t.setAttribute("aria-valuenow", Math.round(v));
     };
@@ -847,8 +857,9 @@ export function mountScreen(A, H) {
     t.addEventListener("pointermove", (e) => { if (el.classList.contains("drag")) at(e); });
     const up = () => el.classList.remove("drag");
     t.addEventListener("pointerup", up); t.addEventListener("pointercancel", up);
-    t.addEventListener("keydown", (e) => { const s = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (s) { e.preventDefault(); e.stopPropagation(); v = clamp(v + s * 5, o.min, o.max); paint(); o.onInput(v); } });
+    t.addEventListener("keydown", (e) => { const s = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (s) { e.preventDefault(); e.stopPropagation(); v = clamp(v + s * (o.key || 5), o.min, o.max); paint(); o.onInput(v); } });
     requestAnimationFrame(paint);
+    el.addEventListener("repaint", paint); // был спрятан (ширина 0): нарисовать заново, когда показали
     return el;
   }
   const seg = (name, items, val) => `<div class="sg" data-seg="${name}" role="tablist">${items.map(([v, t]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === val}" class="${v === val ? "on" : ""}">${t}</button>`).join("")}</div>`;
@@ -1045,13 +1056,16 @@ export function mountScreen(A, H) {
   const cyc = (list, cur) => { const ids = (list || []).map((x) => x.id), i = ids.indexOf(cur); return ids.length ? ids[(i + 1) % ids.length] : cur; };
   function openMore() {
     const sw = (k, on) => `<button type="button" class="sw${on ? " on" : ""}" data-sw="${k}" role="switch" aria-checked="${!!on}"></button>`;
-    const extras = !!H.cfg().extras;
+    const extras = !!H.cfg().extras, owner = !!H.cfg().owner && !!H.stopFade;
     const body = () => `<div class="os-sec">Звук</div><div class="os-grp">`
       + `<div class="li${A.auzuOk() ? "" : " dimmed"}"><span class="nm">Начать с аузу</span>${sw("istiadha", S.istiadha && A.auzuOk())}</div>`
       + `<div class="li${A.basmalaOk() ? "" : " dimmed"}"><span class="nm">Начать с басмалы</span>${sw("basmala", S.basmala && A.basmalaOk())}</div>`
       // Перевод голосом и тафсир — у админов и у тех, кому их открыли (как раньше в шаге «Аяты и чтец»).
       + (extras ? `<button type="button" class="li" data-go="voice"><span class="nm">Перевод голосом</span><span class="val">${esc(H.voiceLabel())}</span>${chev}</button>`
-        + `<button type="button" class="li" data-go="tafsir"><span class="nm">Тафсир</span><span class="val">${esc(H.tafsirLabel())}</span>${chev}</button>` : "") + `</div>`
+        + `<button type="button" class="li" data-go="tafsir"><span class="nm">Тафсир</span><span class="val">${esc(H.tafsirLabel())}</span>${chev}</button>` : "")
+      // «Затихание на стыках» (Mi 2026-12-20): тонкая настройка, пока только у владельца.
+      + (owner ? `<div class="li"><span class="nm">Затихание на стыках</span>${sw("stopFade", H.stopFade().on)}</div>` : "") + `</div>`
+      + (owner ? `<div class="os-grp sf-box"${H.stopFade().on ? "" : " hidden"}></div><div class="os-note sf-note"${H.stopFade().on ? "" : " hidden"}>Где чтец остановился, конец аята затихает, а не обрывается на эхе. Сила — насколько тише к концу аята, длина — за сколько секунд (не больше половины аята). Слышно на полоске под телефоном и в ролике. Видно только вам.</div>` : "")
       + `<div class="os-sec">Кадры</div><div class="os-grp">`
       + `<button type="button" class="li" data-cyc="fit"><span class="nm">Менять кадры</span><span class="val">${FIT_T[S.fit] || ""}</span></button>`
       + `<div class="li"><span class="nm">Перемешать</span>${sw("shuffle", S.shuffle)}</div>`
@@ -1064,10 +1078,23 @@ export function mountScreen(A, H) {
       + `<label class="li"><span class="nm" style="flex:none">Название</span><input type="text" maxlength="60" placeholder="Коран ${esc(A.selLabel())}" value="${esc(S.name)}" aria-label="Название проекта" /></label></div>`
       + `<div class="os-note">Обучающий режим: словосочетание подсвечивается, под ним его перевод.</div>`;
     const sh = sheet("Ещё", "", body(), true);
+    const sfBox = sh.body.querySelector(".sf-box");
+    if (sfBox) {
+      const f = H.stopFade();
+      const fadeSet = (v) => { H.setStopFade(v); warmSoon(); };
+      sfBox.append(
+        slider({ label: "Сила затихания", min: 6, max: 60, key: 3, value: f.db, fmt: (v) => (v >= 60 ? "до тишины" : `тише на ${Math.round(v)} дБ`), onInput: (v) => fadeSet({ db: Math.round(v) }) }),
+        slider({ label: "Длина затухания", min: 1, max: 20, key: 1, value: Math.round(f.sec * 10), fmt: (v) => `${(v / 10).toFixed(1).replace(".", ",")} с · ${v <= 3 ? "резко" : v >= 12 ? "медленно" : "плавно"}`, onInput: (v) => fadeSet({ sec: v / 10 }) }));
+    }
     sh.body.addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
       const d = b.dataset;
-      if (d.sw) { S[d.sw] = !S[d.sw]; if (d.sw === "istiadha" || d.sw === "basmala") { refreshTL(false); dxPaint(); } b.classList.toggle("on", !!S[d.sw]); b.setAttribute("aria-checked", !!S[d.sw]); }
+      if (d.sw === "stopFade") {
+        const on = !H.stopFade().on; H.setStopFade({ on }); warmSoon();
+        b.classList.toggle("on", on); b.setAttribute("aria-checked", on);
+        sh.body.querySelectorAll(".sf-box, .sf-note").forEach((n) => { n.hidden = !on; });
+        if (on) sfBox?.querySelectorAll(".ls-sl").forEach((n) => n.dispatchEvent(new Event("repaint")));
+      } else if (d.sw) { S[d.sw] = !S[d.sw]; if (d.sw === "istiadha" || d.sw === "basmala") { refreshTL(false); dxPaint(); } b.classList.toggle("on", !!S[d.sw]); b.setAttribute("aria-checked", !!S[d.sw]); }
       else if (d.cyc === "fit") { S.fit = cyc(H.cfg().fits, S.fit); b.querySelector(".val").textContent = FIT_T[S.fit] || ""; if (S.plate === "bg") plateFill(); }
       else if (d.cyc === "slow") { S.slow = cyc(H.cfg().slowmos, S.slow); b.querySelector(".val").textContent = SLOW_T[S.slow] || ""; }
       else if (d.go) { sh.close(); pause(); PAGES[d.go](); }

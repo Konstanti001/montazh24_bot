@@ -113,6 +113,21 @@ export function applyFades(chs, fin, fout) {
 }
 
 /**
+ * «Затихание на стыках» (Mi 2026-12-20, пока только владельцу): последние `fade.sec` секунд куска (не больше половины)
+ * затихают до −`fade.db` дБ ровно по децибелам, как в ролике (`stopFadeFilter` в media-engine, `ayahFadeGain` в shared),
+ * а не обрываются на эхе. Ставится только там, где чтец остановился и дальше пауза.
+ */
+export function stopFade(chs, rate, fade) {
+  if (!fade || !(fade.db > 0) || !(fade.sec > 0)) return;
+  for (const c of chs) {
+    const n = c.length, len = Math.round(Math.min(fade.sec, n / rate / 2) * rate);
+    if (len < 2) continue;
+    const s = n - len;
+    for (let i = s; i < n; i++) c[i] *= Math.pow(10, (-fade.db * ((i - s) / len)) / 20);
+  }
+}
+
+/**
  * Когда ставить следующий кусок: после паузы между аятами, а у связанных внахлёст на JOIN_FADE_SEC. `gap` 0 у своей
  * записи: её файлы разрезаны посреди родной паузы чтеца и встают встык без обрезки (Mi 2026-12-17, ayahGapFor).
  */
@@ -191,7 +206,7 @@ export const decode = (ctx, ab) => new Promise((ok, no) => {
  * стороны связки) и мягкими краями. `g` — заголовок LAME (`mp3Gapless`). Возвращает буфер и где он лежит в файле:
  * `e0` — первый отсчёт звука файла (после служебной тишины), `a` — первый отсчёт буфера, отсчёты расшифровки.
  */
-export function shapePiece(ctx, audio, g, { trim = true, prevJoined = false, joined = false } = {}) {
+export function shapePiece(ctx, audio, g, { trim = true, prevJoined = false, joined = false, fade = null } = {}) {
   const rate = audio.sampleRate;
   const chs = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
   const [e0, e1] = encoderTrim(g, audio.length, rate);
@@ -200,11 +215,12 @@ export function shapePiece(ctx, audio, g, { trim = true, prevJoined = false, joi
   const buf = ctx.createBuffer(chs.length, z - a, rate);
   const out = chs.map((c, k) => { const d = c.slice(a, z); buf.copyToChannel ? buf.copyToChannel(d, k) : buf.getChannelData(k).set(d); return buf.getChannelData(k); });
   applyFades(out, Math.round((prevJoined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate), Math.round((joined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate));
+  if (!joined) stopFade(out, rate, fade);
   return { buf, e0, a, z, rate };
 }
 
 /**
- * Играет `count` кусков подряд как один файл. `load(i)` даёт { url, joined, trim, gap } (joined: чтец связал этот кусок со
+ * Играет `count` кусков подряд как один файл. `load(i)` даёт { url, joined, trim, gap, fade } (fade — «Затихание на стыках»; joined: чтец связал этот кусок со
  * следующим; trim false — без обрезки краёв; gap — пауза после куска, по умолчанию GAP_SEC) или отказ. Вызывать прямо из нажатия (iPhone пускает звук только так).
  * Кусок, который не скачался или не расшифровался, пропускается (`onSkip`), остальные играют. В конце `onEnd`.
  * Возвращает { pause(), resume(), stop(), paused }.
@@ -228,7 +244,7 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
       const p = Promise.resolve().then(() => load(i)).then(async (x) => {
         const r = await fetch(x.url);
         if (!r.ok) throw new Error(String(r.status));
-        return { joined: Boolean(x.joined), trim: x.trim !== false, gap: typeof x.gap === "number" ? x.gap : GAP_SEC, bytes: await r.arrayBuffer() };
+        return { joined: Boolean(x.joined), trim: x.trim !== false, gap: typeof x.gap === "number" ? x.gap : GAP_SEC, fade: x.fade || null, bytes: await r.arrayBuffer() };
       });
       p.catch(() => {});
       got.set(i, p);
@@ -262,7 +278,7 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
       got.delete(i);
       if (run.stopped) return;
       const joined = item.joined && i + 1 < count;
-      const { buf } = shapePiece(ctx, audio, item.g, { trim: item.trim, prevJoined, joined });
+      const { buf } = shapePiece(ctx, audio, item.g, { trim: item.trim, prevJoined, joined, fade: item.fade });
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.connect(master);

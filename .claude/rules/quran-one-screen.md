@@ -4,6 +4,7 @@ paths:
   - "apps/worker/public/app/quran/screen.css"
   - "apps/worker/public/app/quran/frame.js"
   - "apps/worker/public/app/quran/tlvoice.js"
+  - "apps/worker/public/app/quran/seamless.js"
   - "apps/worker/public/app/quran/zones.js"
   - "packages/shared/src/zones.ts"
   - "tests/quran-zones.test.mjs"
@@ -239,6 +240,22 @@ Mi: «на полоску времени вывести, чтобы озвучк
 - Проверка на стенде (`/quran/timeline` там 502, подменить `page.route` ответом из `previewTimeline` и тонами MP3,
   `AudioBufferSourceNode.start` записывать): у «Своей записи» стык 0,000 с, кусок 2,000 с ровно длиной звука; с переводом
   паузы 0,4 / 0,7 / 0,8 с (проверять тишину внутри собранного WAV). Тест `tests/quran-tlvoice.test.mjs`.
+
+## «Затихание на стыках» (Mi 2026-12-20, пока только владельцу)
+
+Mi: «когда стыки аятов разрываются… приглушается звук… настроить уровень приглушения, медленное, резкое… бывает эхо на
+записях… всё равно есть обрывчик». Где чтец остановился и дальше пауза, конец аята затихает, а не обрывается.
+
+- Настройка: «Ещё» → «Звук» → «Затихание на стыках» (переключатель и два ползунка «Сила затихания» 6–60 дБ, 60 = «до
+  тишины», и «Длина затухания» 0,1–2 с), видно только владельцу (`/quran/config` → `owner`, `isOwner`). Хранится в
+  настройках `stopFade: { on, db, sec }`, новичкам по умолчанию не переносится (`newcomerDefaults`).
+- Формула одна (shared `AYAH_FADE_*`, `ayahFadeGain`, `ayahFadeLen`): громкость падает ровно по децибелам от полной до
+  −`db` за последние `sec` секунд куска, не дольше половины аята. Ролик — `stopFadeFilter`/`fadeStop` в
+  `media-engine/src/quran.ts` (после обрезки краёв, у каждого аята, кроме связанного со следующим и «Своей записи»
+  встык; и у аузу); страница — `stopFade` в `seamless.js` (полоска `tlvoice.js` по `stop` у куска из `/quran/timeline`,
+  ▶ у чтеца через `playSeamless`).
+- Сервер кладёт `quran.stopFade` в ролик только владельцу (`AyahFadeSchema` в `/quran/render`). Открыть другим — только
+  по слову Mi.
 
 ## Связанные аяты на едином экране (Mi 2026-12-19)
 

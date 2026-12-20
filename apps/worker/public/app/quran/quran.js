@@ -4,22 +4,22 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { capRows, mountDrum } from "./drum.js?v=20261220nf";
-import { initFrame } from "./frame.js?v=20261220nf";
-import { mountScreen } from "./screen.js?v=20261220nf";
+import { capRows, mountDrum } from "./drum.js?v=20261220sf";
+import { initFrame } from "./frame.js?v=20261220sf";
+import { mountScreen } from "./screen.js?v=20261220sf";
 import { logoBody } from "../logostyle.js";
-import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
+import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261220meta";
-import { openOwnRec } from "./ownrec.js?v=20261220nf";
-import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220nf";
+import { openOwnRec } from "./ownrec.js?v=20261220sf";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220sf";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
-import { openFactory, webPass } from "./factory.js?v=20261220nf";
+import { openFactory, webPass } from "./factory.js?v=20261220sf";
 const KEPT = "quran-config";
 /** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */
 const FRESH_WAIT_MS = 1200;
@@ -504,7 +504,7 @@ function listen() {
   // Не скачался аят (свой чтец без этой суры) — он пропускается, остальные играют.
   const load = (i) => {
     const x = list[i];
-    if (x.k === "istiadha") return istiadhaUrl(reciter).then((u) => u ? { url: u } : Promise.reject(new Error("нет аузу")));
+    if (x.k === "istiadha") return istiadhaUrl(reciter).then((u) => u ? { url: u, fade: stopFadeOn() } : Promise.reject(new Error("нет аузу")));
     // Сбой сети или источника: ещё одна попытка через секунду; «не нарезан» у своего чтеца повторять незачем.
     const get = () => api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(x.k)}`);
     return get().catch((e) => e.code === "not_cut" ? Promise.reject(e) : new Promise((ok) => setTimeout(ok, 1000)).then(get)).then((r) => {
@@ -512,7 +512,7 @@ function listen() {
       // Связка только с соседним аятом той же суры, и только там, где ролик тоже связывает.
       const joined = Boolean(r.joined) && together && list[i + 1]?.k === `${s}:${a + 1}`;
       // Своя запись: пауза самого чтеца из файлов, без нашей обрезки и 0,7 с (как ролик, Mi 2026-12-17).
-      return isRecReciter(reciter) ? { url: r.url, joined, trim: false, gap: 0 } : { url: r.url, joined };
+      return isRecReciter(reciter) ? { url: r.url, joined, trim: false, gap: 0 } : { url: r.url, joined, fade: stopFadeOn() };
     });
   };
   let failed = false;
@@ -553,6 +553,16 @@ function istiadhaUrl(reciter) {
 /** Whether the reciter has an isti'adha: true / false, or undefined while it is being checked. */
 S.istiadhaHas = undefined;
 function istiadhaOn() { return $("istiadha").checked && S.istiadhaHas !== false; }
+/**
+ * «Затихание на стыках» (Mi 2026-12-20, пока только владельцу): где чтец остановился и дальше пауза, конец аята
+ * затихает, а не обрывается. `S.stopFade` = { on, db, sec } (сохраняется в настройках); в ролик, ▶ у чтеца и полоску
+ * идёт { db, sec } или null.
+ */
+const FADE_DEF = { on: false, db: 30, sec: 0.5 };
+function stopFadeOn() {
+  const f = S.stopFade;
+  return S.cfg?.owner && f?.on ? { db: f.db, sec: f.sec } : null;
+}
 function checkIstiadha() {
   const reciter = $("reciter").value;
   S.istiadhaHas = String(reciter).startsWith("own.") ? false : undefined;
@@ -2246,6 +2256,7 @@ function applyPrefs(p, fromLink) {
   if (S.pin) setIf("labelOn", p.labelOn);
   syncLookRow();
   S.numMark = numMarkOf(p.numMark);
+  if (p.stopFade && typeof p.stopFade === "object") S.stopFade = { ...FADE_DEF, ...p.stopFade };
   showNumMark(false);
   paintPins();
 }
@@ -2263,6 +2274,7 @@ function collectPrefs() {
     bgLook: S.bgLook, ...bgLookParts(),
     subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked, topicOn: $("topicOn").checked, topicSrc: S.topicSrc || "ruku",
     pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf", stencil: !!S.stencil,
+    ...(S.stopFade ? { stopFade: S.stopFade } : {}),
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
   };
@@ -2307,6 +2319,7 @@ async function go(fromFactory) {
       tafsir,
       ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, istiadha: istiadhaOn(), reciter: $("reciter").value, show: $("show").value,
       read: readEff(), trWhen: S.trWhen, trVoice: S.trVoice, narrator: readEff() !== "ar" && S.trVoice === "tts" ? S.tf.vp : undefined,
+      stopFade: stopFadeOn() || undefined,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
       visuals: {
@@ -2633,6 +2646,10 @@ function cardFields() {
 /** Что экран берёт у страницы и что ей поручает (описание полей: frame.js и screen.js). */
 const H = {
   cfg: () => S.cfg,
+  // «Затихание на стыках» (только владельцу): что стоит сейчас и смена из «Ещё».
+  stopFade: () => ({ ...FADE_DEF, ...(S.stopFade || {}) }),
+  stopFadeOn,
+  setStopFade(v) { S.stopFade = { ...FADE_DEF, ...(S.stopFade || {}), ...v }; savePrefsSoon(); },
   rows: () => S.rows,
   ayahs: () => S.ayahs,
   timeline() { try { return S.real?.data && S.real.body === timelineBody() ? S.real.data : null; } catch { return null; } },
