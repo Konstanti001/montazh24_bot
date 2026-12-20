@@ -129,6 +129,91 @@ function wheel(el, o) {
   return w;
 }
 
+// ---------- темы под надписью: резинка до 3 строк, с 4 тем маленький барабан ----------
+/** Высота строки темы (13 px текст, Mi 2026-12-20: «шрифт на 1 меньше, межстрочное на пиксель меньше»). Как --TL в quran.css. */
+const TL = 21;
+/** С какого числа тем полоса становится барабанчиком (Mi 2026-12-20: «давай сделаем 4, потом, может быть, исправим на 5»). */
+export const TOPIC_WHEEL_FROM = 4;
+/** Сколько строк по высоте занимает полоса: до барабана — по числу тем, барабан — 4 (одна посередине, по одной сверху
+ *  и снизу и ещё по половинке у краёв, они гаснут). */
+export const topicRows = (n) => (n >= TOPIC_WHEEL_FROM ? 4 : Math.max(1, n));
+/**
+ * Список тем в полосе `tp`, строки в `rail`. С TOPIC_WHEEL_FROM тем — барабанчик для просмотра: тянут пальцем или
+ * колёсиком мыши, встаёт ровно на строку, средняя строка ярче, края гаснут. Нажатие без движения — `onTap`
+ * (сменить разметку). Возвращает { set(hit, mark) → сколько строк по высоте }.
+ */
+function topicList(tp, rail, onTap) {
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let n = 0, pos = 0, raf = 0, key = "", drag = null, skip = false, wheelOn = false;
+  const kids = [];
+  const paint = () => {
+    if (!wheelOn) { rail.style.transform = ""; kids.forEach((r) => { r.style.opacity = ""; r.classList.remove("on"); }); return; }
+    // Средняя строка полосы стоит на высоте 1,5 строки сверху: выше неё одна целая и половинка, ниже так же.
+    rail.style.transform = `translateY(${((1.5 - pos) * TL).toFixed(1)}px)`;
+    const c = Math.round(pos);
+    kids.forEach((r, i) => { const d = Math.abs(i - pos); r.style.opacity = Math.max(0, 1 - d * 0.3).toFixed(2); r.classList.toggle("on", i === c && d < 0.5); });
+  };
+  const go = (to) => {
+    cancelAnimationFrame(raf); to = clamp(to, 0, n - 1);
+    const from = pos, dur = calm ? 1 : clamp(220 + Math.abs(to - from) * 60, 220, 700), t0 = performance.now();
+    const step = (t) => { const k = Math.min(1, (t - t0) / dur); pos = from + (to - from) * (1 - Math.pow(1 - k, 4)); paint(); if (k < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+  };
+  tp.addEventListener("pointerdown", (e) => {
+    cancelAnimationFrame(raf);
+    drag = { y: e.clientY, pos, moved: false, tr: [{ t: e.timeStamp, y: e.clientY }] };
+    try { tp.setPointerCapture(e.pointerId); } catch { /* старые webview */ }
+  });
+  tp.addEventListener("pointermove", (e) => {
+    if (!drag || !wheelOn) return;
+    const dy = e.clientY - drag.y;
+    if (Math.abs(dy) > 4) drag.moved = true;
+    if (!drag.moved) return;
+    let p = drag.pos - dy / TL;
+    if (p < 0) p *= 0.35; else if (p > n - 1) p = n - 1 + (p - n + 1) * 0.35;
+    pos = p; paint();
+    drag.tr.push({ t: e.timeStamp, y: e.clientY });
+    while (drag.tr.length > 2 && e.timeStamp - drag.tr[0].t > 110) drag.tr.shift();
+  });
+  const up = (e) => {
+    if (!drag) return; const d = drag; drag = null;
+    if (!d.moved) return;
+    skip = true;
+    const a = d.tr[0], b = d.tr[d.tr.length - 1], dt = b.t - a.t;
+    go(settle(pos, dt > 8 && e.timeStamp - b.t < 70 ? (b.y - a.y) / dt : 0, TL, n));
+  };
+  tp.addEventListener("pointerup", up); tp.addEventListener("pointercancel", up);
+  tp.addEventListener("click", () => { if (skip) { skip = false; return; } onTap(); });
+  tp.addEventListener("wheel", (e) => { if (!wheelOn) return; e.preventDefault(); go(Math.round(pos) + Math.sign(e.deltaY)); }, { passive: false });
+  tp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onTap(); return; }
+    const s = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (s && wheelOn) { e.preventDefault(); go(Math.round(pos) + s); }
+  });
+  const mk = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; if (text != null) el.textContent = text; return el; };
+  return {
+    set(hit, mark) {
+      const k = `${mark.length}|${hit.map((x) => `${x.from}-${x.to}:${x.name}`).join(";")}`;
+      if (k !== key) {
+        key = k; n = hit.length; cancelAnimationFrame(raf);
+        wheelOn = n >= TOPIC_WHEEL_FROM;
+        // Барабан открывается со второй темы посередине: сверху видна первая, а не пустая половинка.
+        pos = wheelOn ? 1 : 0;
+        rail.textContent = ""; kids.length = 0;
+        for (const x of hit) {
+          const r = mk("span", "tpl"), m = mk("span", "tpm"); m.innerHTML = mark;
+          r.append(m, mk("b", null, x.name), mk("em", null, `${x.from}${x.to > x.from ? `–${x.to}` : ""}`));
+          rail.append(r); kids.push(r);
+        }
+        tp.classList.toggle("whl", wheelOn);
+        tp.style.setProperty("--tr", String(topicRows(n)));
+        paint();
+      }
+      return topicRows(n);
+    },
+  };
+}
+
 // ---------- барабан на странице ----------
 /**
  * o.field — кнопка-строка на странице; o.surahs — [{n, name, ayahs}]; o.rows() — живой массив фрагментов
@@ -137,7 +222,7 @@ function wheel(el, o) {
  * надпись; в ней виден первый фрагмент и счётчик «+N»); o.extra — блок настроек под колёсами (чтец, «Начать с»,
  * «На экране»); o.onShow / o.onHide — когда тёмный режим открылся и закрылся.
  * Темы (Mi 2026-12-19): o.topics() — темы выбранной разметки или null (нет доступа, ещё не пришли); o.topicSrc() — её
- * подпись («руку», для озвучки); o.topicMark() — знак разметки (SVG); o.nextTopicSrc() — сменить разметку. Под названием
+ * подпись («руку», для озвучки); o.topicMark() — знак разметки (SVG); o.topicKey() — её ключ (ruku, qul, zuhayli: размер знака); o.nextTopicSrc() — сменить разметку. Под названием
  * суры встаёт строка с темой и её аятами (вместо «аяты N–M»), в колёсах «от»
  * и «до» черта над аятом, с которого начинается новая тема. marks() — перерисовать их, когда темы пришли.
  * Возвращает { refresh, show, hide, isOpen, setRange, marks, current }: refresh — перерисовать строку после смены фрагментов снаружи,
@@ -169,8 +254,12 @@ export function mountDrum(o) {
   wz.append(mk("div", "band"), wheels);
   const frs = mk("div", "frs"), foot = mk("div", "foot"), cnt = mk("span", "cnt"), done = mk("button", "done", "Готово"); done.type = "button";
   // Строка темы: название и аяты темы, нажатие меняет разметку (руку → подтемы → аз-Зухайли).
-  const tp = mk("button", "tp"); tp.type = "button"; tp.hidden = true;
-  tp.onclick = () => { if (!o.nextTopicSrc) return; o.nextTopicSrc(); tg()?.HapticFeedback?.selectionChanged?.(); marks(); };
+  // Mi 2026-12-20: каждая тема своей строкой со знаком разметки; полоса растёт резинкой до 4 строк (название суры
+  // поднимается, колёса стоят), больше 4 — маленький барабан для просмотра с затуханием по краям.
+  const tp = mk("div", "tp"), tpv = mk("div", "tpv"), tpr = mk("div", "tpr");
+  tp.setAttribute("role", "button"); tp.tabIndex = 0; tp.hidden = true; tpv.append(tpr); tp.append(tpv);
+  const nextSrc = () => { if (!o.nextTopicSrc) return; o.nextTopicSrc(); tg()?.HapticFeedback?.selectionChanged?.(); marks(); };
+  const tl = topicList(tp, tpr, nextSrc);
   foot.append(cnt, done); box.append(live, tp, caps, wz, frs);
   if (o.extra) box.append(o.extra);
   box.append(foot); root.append(veil, box); document.body.append(root);
@@ -185,24 +274,19 @@ export function mountDrum(o) {
     topicLine(s, f, t);
   }
   const themes = () => (o.topics ? o.topics() : null);
-  /** Строка под надписью: темы выбранных аятов с их границами, «Лицемеры · 8–20», две через «→», дальше «ещё N». */
+  /** Под надписью: темы выбранных аятов с их границами, каждая своей строкой со знаком разметки, «Лицемеры 8–20». */
   function topicLine(s, f, t) {
     const list = themes();
     const on = Boolean(list && list.length);
     tp.hidden = !on; root.classList.toggle("with-tp", on);
     // Со строкой тем «аяты N–M» не нужна (Mi 2026-12-19: «на барабанах и так написано»): темы встают прямо под сурой.
     la.hidden = on;
-    if (!on) return;
+    if (!on) { root.style.removeProperty("--tpx"); return; }
     const hit = topicsIn(list, s, f, t), src = o.topicSrc ? o.topicSrc() : "тема";
-    tp.textContent = "";
-    // Каждая тема своей строкой: знак разметки, название (многоточие, если не влезло) и её аяты, которые не переносятся.
-    hit.slice(0, 2).forEach((x, k) => {
-      const line = mk("span", "tpl"), lead = k ? mk("i", null, "→") : mk("span", "tpm");
-      if (!k) lead.innerHTML = o.topicMark ? o.topicMark() : "";
-      line.append(lead, mk("b", null, x.name), mk("em", null, `${x.from}${x.to > x.from ? `–${x.to}` : ""}`));
-      if (k && hit.length > 2) line.append(mk("em", null, `и ещё ${hit.length - 2}`));
-      tp.append(line);
-    });
+    tp.dataset.src = o.topicKey ? o.topicKey() : "";
+    const rows = tl.set(hit, o.topicMark ? o.topicMark() : "");
+    // На сколько полоса выше двух строк: на столько же поднимается название суры, а колёса остаются на месте.
+    root.style.setProperty("--tpx", `${(rows - 2) * TL}px`);
     tp.setAttribute("aria-label", `Темы, ${src}: ${hit.map((x) => `${x.name}, аяты ${x.from}–${x.to}`).join("; ")}. Нажмите, чтобы сменить разметку`);
   }
   // Черта над аятом, с которого начинается новая тема выбранной разметки.
