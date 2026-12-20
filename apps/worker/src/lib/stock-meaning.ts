@@ -15,6 +15,8 @@ import { pexelsShots, pixabayShots, type Found } from "./textreels.ts";
 /** Most tafsir sentences that get their own shot (a reel takes at most 30 stock shots). */
 const MAX_TAFSIR_PIECES = 20;
 const MAX_SHOTS = 30;
+/** Ayahs in one request to the model: a long post goes in several parallel requests. */
+export const AYAH_BATCH = 10;
 /** Search results are kept 12 hours: a Pixabay link lives about a day. */
 const FIND_TTL = 12 * 3600_000;
 
@@ -65,10 +67,14 @@ export async function ayahQueries(env: Env, ayahs: Pick<QuranAyah, "key" | "ar" 
   const missing = keys.filter((k) => !known.has(k));
   if (missing.length) {
     const byKey = new Map(ayahs.map((a) => [a.key, a]));
-    const got = await askModel(env, missing.map((k) => {
+    // По 10 аятов за раз и параллельно: на длинных постах завода (17–30 аятов) один большой запрос не успевал,
+    // и слова не сохранялись (2026-12-20: в общей базе были только посты до 12 аятов).
+    const parts: string[][] = [];
+    for (let i = 0; i < missing.length; i += AYAH_BATCH) parts.push(missing.slice(i, i + AYAH_BATCH));
+    const got = Object.assign({}, ...await Promise.all(parts.map((part) => askModel(env, part.map((k) => {
       const a = byKey.get(k)!;
       return { id: k, text: `${a.ar.slice(0, 700)}\n${a.tr.slice(0, 900)}` };
-    }));
+    }))))) as Record<string, string[]>;
     await Promise.all(Object.entries(got).map(async ([k, q]) => {
       known.set(k, q);
       await env.BUCKET.put(qKey(k), JSON.stringify({ q, at: Date.now() }), { httpMetadata: { contentType: "application/json" } }).catch(() => {});
