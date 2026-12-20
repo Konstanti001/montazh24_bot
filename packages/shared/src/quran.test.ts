@@ -23,7 +23,10 @@ test("проверка диапазонов", () => {
   assert.deepEqual(checkRanges([{ surah: 2, from: 255, to: 257 }]), { ok: true, ranges: [{ surah: 2, from: 255, to: 257 }], count: 3 });
   assert.equal(checkRanges([{ surah: 1, from: 1, to: 8 }]).ok, false);
   assert.equal(checkRanges([{ surah: 2, from: 5, to: 3 }]).ok, false);
-  assert.equal(checkRanges([{ surah: 2, from: 1, to: MAX_QURAN_AYAHS + 1 }]).ok, false);
+  // Предел теперь длина ролика, а не 30 аятов (Mi 2026-12-20): «Ан-Наба» 1–40 проходит, предел аятов только технический.
+  assert.equal(checkRanges([{ surah: 78, from: 1, to: 40 }]).ok, true);
+  assert.ok(MAX_QURAN_AYAHS >= 286, "целая самая длинная сура помещается");
+  assert.equal(checkRanges([{ surah: 2, from: 1, to: 286 }, { surah: 3, from: 1, to: MAX_QURAN_AYAHS - 285 }]).ok, false);
   assert.equal(checkRanges([]).ok, false);
   assert.equal(checkRanges("1:1").ok, false);
 });

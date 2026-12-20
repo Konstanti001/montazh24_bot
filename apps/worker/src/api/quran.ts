@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   estimateSeconds, isQuoteBook, ANALYSIS_BOOKS, ANALYSIS_BOOKS_DEFAULT, ANALYSIS_MAX_BOOKS, ANALYSIS_PROMPT_DEFAULT, ANALYSIS_PROMPT_MAX, analysisBookInfo, analysisBooks, analysisPrompt, tafsirBookLine, tafsirBookWhen, TAFSIR_BOOK_NOTES, NotebookSchema, dalilSources, newDalilId, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
-  EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
+  EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, QURAN_REEL_MAX_SEC, QURAN_REEL_SLACK, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
@@ -251,6 +251,8 @@ quran.get("/config", async (c) => {
     std: stdCard(await quranStandardLook(c.env)),
     arFonts: QURAN_AR_PICKS.map(pickFont), trFonts: QURAN_TR_PICKS.map(pickFont),
     maxAyahs: MAX_QURAN_AYAHS,
+    // Длина ролика (Mi 2026-12-20: «просто 3 минуты»); у админов её нет (null).
+    maxSec: reelMaxSec(c.env, user.id),
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
     isAdmin: isAdmin(c.env, user.id),
@@ -692,6 +694,23 @@ quran.post("/ayahs", async (c) => {
 
 /** Ayahs measured for the editor's timeline; the rest are estimated from them (a long range stays fast). */
 const TIMELINE_MEASURED = 30;
+/** Ayahs whose files the timeline's ▶ plays (more ayahs than this are heard only in the reel). */
+const TIMELINE_AUDIO = 80;
+
+/** The reel's length limit for this user in seconds, or null: the admins have none (Mi 2026-12-20). */
+const reelMaxSec = (env: Env, id: number): number | null => (isAdmin(env, id) ? null : QURAN_REEL_MAX_SEC);
+
+/** «3 мин», «3 мин 40 с», «50 с». */
+const minSec = (sec: number): string => { const t = Math.round(sec), m = Math.floor(t / 60), r = t % 60; return m ? (r ? `${m} мин ${r} с` : `${m} мин`) : `${r} с`; };
+
+/** Each ayah's seconds: the measured ones as they are, the rest by letters at this reciter's own pace (about 5 letters a second when nothing was measured). */
+function atReciterPace(ayahs: { ar: string }[], measured: (number | null | undefined)[]): number[] {
+  const letters = (a: { ar: string }) => Math.max(1, bareArabic(a.ar).replace(/\s/g, "").length);
+  let secs = 0, lets = 0;
+  measured.forEach((d, i) => { if (d) { secs += d; lets += letters(ayahs[i]!); } });
+  const pace = secs && lets ? secs / lets : 1 / 5;
+  return ayahs.map((a, i) => measured[i] ?? letters(a) * pace);
+}
 
 /**
  * The editor's timeline (Mi 2026-12-12): when each part of the ayahs and its translation will be on screen, counted
@@ -725,12 +744,7 @@ quran.post("/timeline", async (c) => {
     wordTimes[i] = t;
     measured[i] = Math.max(0.3, qfLens[i] ?? t[t.length - 1]![1] / 1000 + 0.3);
   });
-  // The rest by letters, at this reciter's own pace where something was measured (about 5 letters a second otherwise).
-  const letters = (a: { ar: string }) => Math.max(1, bareArabic(a.ar).replace(/\s/g, "").length);
-  let secs = 0, lets = 0;
-  measured.forEach((d, i) => { if (d) { secs += d; lets += letters(ayahs[i]!); } });
-  const pace = secs && lets ? secs / lets : 1 / 5;
-  const recDurs = ayahs.map((a, i) => measured[i] ?? letters(a) * pace);
+  const recDurs = atReciterPace(ayahs, measured);
   const speed = Math.min(2, Math.max(0.5, Number(b.narrator?.speed) || 1));
   const pauseSec = Math.min(2, Math.max(0, Number(b.narrator?.pauseSec ?? 0.35) || 0));
   // «Запись» Кулиева: its own pace, measured from the files' first bytes; a piece of an ayah gets its share by letters.
@@ -768,7 +782,7 @@ quran.post("/timeline", async (c) => {
       : recitationKey(c.env, reciter, ayahs[i]!.n).then((k) => (k ? presign(c.env, k, "GET", 3600) : null)).catch(() => null));
     return arUrl.get(i)!;
   };
-  const audio = (await Promise.all(t.voice.filter((v) => v.i < TIMELINE_MEASURED).map(async (v) => {
+  const audio = (await Promise.all(t.voice.filter((v) => v.i < TIMELINE_AUDIO).map(async (v) => {
     const a = ayahs[v.i]!;
     const base = { kind: v.kind, key: a.key, at: v.at, dur: v.dur, from: 0, ...(v.cut ? { cut: v.cut } : {}) };
     if (v.kind === "tr") {
@@ -1476,6 +1490,19 @@ quran.post("/render", async (c) => {
     brandbook = patchBrandbook(brandbook, { subtitles: { translation: { place: "below" } } });
   }
 
+  // Длина ролика (Mi 2026-12-20): не число аятов, а минуты. Считаем, как полоска времени: чтец по его файлам (первые
+  // аяты, остальные по его темпу), паузы, перевод голосом, аузу и тафсир. Счёт грубее страницы, поэтому с запасом.
+  const maxSec = reelMaxSec(c.env, user0.id);
+  if (maxSec) {
+    const measured = read === "tr" ? [] : await Promise.all(ayahs.slice(0, 12).map((a) => ayahSeconds(c.env, reciter, a.n).catch(() => null)));
+    const rec = read === "tr" ? 0 : atReciterPace(ayahs, measured).reduce((x, y) => x + y, 0);
+    const tr = read === "ar" ? 0 : ayahs.reduce((x, a) => x + (a.tr.trim() ? estimateSeconds(a.tr.trim(), spec.speed, spec.pauseSec) : 0), 0);
+    const sec = rec + tr + ayahs.length * ayahGapFor(reciter, read) + (spec.quran!.istiadha ? 5 : 0)
+      + (tafsir ? estimateSeconds(tafsir.text, spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0);
+    if (sec > maxSec * QURAN_REEL_SLACK) {
+      throw new QuranError("too_long", 400, `Ролик выходит примерно ${minSec(sec)}, а можно до ${minSec(maxSec)}. Уберите часть аятов.`);
+    }
+  }
   // The project already exists when own photos were added; one project is one reel.
   const projectId = await ensureQuranProject(c.env, user.id, typeof body.projectId === "string" && body.projectId ? body.projectId : undefined, name);
   const num = await numberProject(c.env, user.id, "quran", projectId);

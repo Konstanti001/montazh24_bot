@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
+  CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
   SURAH_NAMES, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, QUOTE_TAGS, type QuoteModeId,
 } from "@montazher/shared";
 import { z } from "zod";
@@ -99,7 +99,7 @@ factory.post("/once", async (c) => {
   if (!r.success) return c.json({ error: "bad_request" }, 400);
   const o = r.data, max = SURAH_AYAHS[o.surah - 1]!;
   if (o.from > max || o.to > max || o.to < o.from) return c.json({ error: "bad_ayahs" }, 400);
-  if (o.to - o.from + 1 > MAX_QURAN_AYAHS) return c.json({ error: "too_many_ayahs" }, 400);
+  if (o.to - o.from + 1 > FACTORY_MAX_AYAHS) return c.json({ error: "too_many_ayahs" }, 400);
   const all = await listCycles(c.env, user.id);
   if (all.length >= MAX_CYCLES + MAX_ONCE) return c.json({ error: "too_many" }, 409);
   const like = o.like ? all.find((x) => x.id === o.like) ?? null : null;

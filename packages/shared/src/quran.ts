@@ -420,8 +420,15 @@ export function tafsirLang(slug: QuranTafsir, text: string): "ru" | "ar" {
   return cyr > ar ? "ru" : "ar";
 }
 
-/** At most this many ayahs in one reel (the reference wizard used 30). */
-export const MAX_QURAN_AYAHS = 30;
+/**
+ * Ayahs in one reel at most: only a technical cap, more than the longest surah. The limit people meet is the reel's
+ * length (`QURAN_REEL_MAX_SEC`): Mi 2026-12-20 «снять ограничения [в 30 аятов] и поставить по-другому… просто 3 минуты».
+ */
+export const MAX_QURAN_AYAHS = 300;
+/** The reel's length for everyone but the admins, seconds (Mi 2026-12-20: 3 minutes, so the container stays cheap). */
+export const QURAN_REEL_MAX_SEC = 180;
+/** The server lets a reel this much longer than the limit through: its count is rougher than the page's timeline. */
+export const QURAN_REEL_SLACK = 1.1;
 export const MAX_QURAN_RANGES = 6;
 /** Silence between ayahs, seconds. More than the 0.6 s that splits subtitle groups, so an ayah never shares the screen. */
 export const AYAH_GAP_SEC = 0.7;
