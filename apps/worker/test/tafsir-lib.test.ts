@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { QURAN_TAFSIRS, tafsirLang, type QuranTafsir } from "@montazher/shared";
+import { QUOTE_BOOKS, QURAN_TAFSIRS, tafsirLang, type QuranTafsir } from "@montazher/shared";
 import { quran } from "../src/api/quran.ts";
 import { tafsirLib } from "../src/lib/db.ts";
 import { gradeRu, hadithTafsir, muslimRuNumber, plainBody, ruHadithRef } from "../src/lib/hadith.ts";
@@ -33,6 +33,18 @@ test("каталог: восемь книг первого набора в би�
   for (const s of ["tafsir-as-saadi-russian", "ru-tafsir-ibne-kahtir", "russian-mokhtasar", "al-i-rab-al-muyassar"]) assert.equal(QURAN_TAFSIRS[s as QuranTafsir].access, "all", s);
   // У каждой арабской книги библиотеки есть автор и манера: их получает перевод.
   for (const [s, t] of Object.entries(QURAN_TAFSIRS)) if (t.access === "lib" && t.lang === "ar") assert.ok("author" in t && "manner" in t, s);
+});
+
+test("«Ещё классические тафсиры» (Mi 2026-12-20): 18 книг отдельной группой, только в библиотеке, и в «Цитатах» той же группой", () => {
+  const more = Object.entries(QURAN_TAFSIRS).filter(([, t]) => t.group === "more");
+  assert.equal(more.length, 18);
+  for (const [s, t] of more) {
+    assert.equal(t.access, "lib", s);
+    assert.equal(t.lang, "ar", s);
+    assert.equal(QUOTE_BOOKS[s as keyof typeof QUOTE_BOOKS]?.group, "more", `${s} в «Цитатах»`);
+  }
+  for (const s of ["tafsir-al-razi", "al-bahr-al-muhit"]) assert.equal(QURAN_TAFSIRS[s as QuranTafsir].group, "logic", `${s} остаётся в «Смысле и логике»`);
+  assert.ok(!("al-kashshaf" in QURAN_TAFSIRS) && !("ar-tafsir-al-wasit" in QURAN_TAFSIRS), "мутазилитский и современный не берём");
 });
 
 test("язык чтения: переведённый арабский тафсир читает русский диктор, хадисы — всегда по-русски", () => {

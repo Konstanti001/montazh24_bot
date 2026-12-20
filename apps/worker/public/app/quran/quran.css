@@ -657,6 +657,17 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 #tafsirSec .tq-card.tq-g-logic .tq-tag { color: var(--logic); }
 #tafsirSec .tq-card.tq-g-logic { box-shadow: inset 3px 0 0 rgba(64, 200, 224, .85); }
 #tafsirSec .tq-card.tq-g-logic.on { box-shadow: inset 3px 0 0 rgba(64, 200, 224, .85), inset 0 0 0 1.5px rgba(197, 160, 89, .7); }
+/* «Ещё классические тафсиры» (Mi 2026-12-20: «также отдельным блоком… каким-то цветом»): второй цветной блок, устроен
+   как бирюзовый. Цвет — systemPurple тёмной темы iOS (#BF5AF2, Apple HIG Color): не спорит ни с золотом, ни с бирюзой;
+   контраст с карточкой #1c1c1e 4.8:1 (WCAG AA для подписи 13 pt). */
+#tafsirSec { --more: #BF5AF2; }
+#tafsirSec .tf-sec.tq-g-more, #tafsirSec .tq-gh.tq-g-more { color: var(--more); font-weight: 600; }
+#tafsirSec .tf-grp.tq-g-more { background: linear-gradient(rgba(191, 90, 242, .1), rgba(191, 90, 242, .1)), var(--card); box-shadow: inset 0 0 0 .5px rgba(191, 90, 242, .35); }
+#tafsirSec .tf-grp.tq-g-more .tf-tick { border-color: var(--more); }
+#tafsirSec .tf-grp.tq-g-more .switch:checked { background: var(--more); box-shadow: 0 0 14px rgba(191, 90, 242, .22); }
+#tafsirSec .tq-card.tq-g-more .tq-tag { color: var(--more); }
+#tafsirSec .tq-card.tq-g-more { box-shadow: inset 3px 0 0 rgba(191, 90, 242, .85); }
+#tafsirSec .tq-card.tq-g-more.on { box-shadow: inset 3px 0 0 rgba(191, 90, 242, .85), inset 0 0 0 1.5px rgba(197, 160, 89, .7); }
 /* «Что уловил автор» под кусочком (режим «Логика связки»): подложка 10 % бирюзы, подпись 13 pt, текст 15 pt (iOS subheadline). */
 #tafsirSec .tq-why { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: rgba(64, 200, 224, .1); font-size: 15px; line-height: 1.45; color: var(--text); user-select: text; -webkit-user-select: text; }
 #tafsirSec .tq-why b { display: block; margin-bottom: 3px; font-size: 13px; font-weight: 600; color: var(--logic); }
