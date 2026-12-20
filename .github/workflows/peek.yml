@@ -1,0 +1,38 @@
+name: Peek (temporary, read-only)
+# Mi 2026-12-20 approved once on the card: read-only look at picked frames and today's meaning matches.
+on:
+  push:
+    branches: [claude/project-thread-0rh5t2]
+    paths: [".github/workflows/peek.yml"]
+permissions:
+  contents: read
+jobs:
+  peek:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: D1 read (SELECT only)
+        run: |
+          q() { echo "== $1"; npx -y wrangler@4 d1 execute montazher --remote --json --command "$1" | jq -c '.[0].results[]' || true; }
+          D=$(date -u -d '2026-12-20' +%s)000
+          q "SELECT c.name, p.n, p.surah, p.ayah_from, p.ayah_to, p.state, json_array_length(json_extract(p.content,'\$.picked')) AS picked_n, datetime(p.updated_at/1000,'unixepoch') AS upd FROM factory_posts p JOIN factory_cycles c ON c.id=p.cycle_id WHERE p.user_id=6568843772 ORDER BY p.updated_at DESC LIMIT 20"
+          q "SELECT json_array_length(json_extract(quran_prefs,'\$.picked')) AS picked_n, json_extract(quran_prefs,'\$.query') AS query FROM users WHERE id=6568843772"
+          q "SELECT c.name, json_array_length(json_extract(c.template,'\$.picked')) AS tpl_picked, json_extract(c.template,'\$.query') AS tpl_query FROM factory_cycles c WHERE c.user_id=6568843772"
+          q "SELECT user_id, status, datetime(created_at/1000,'unixepoch') AS at, instr(text_spec,'\"meaning\":true')>0 AS meaning, json_array_length(json_extract(text_spec,'\$.visuals.picked')) AS picked_n FROM jobs WHERE created_at > $D AND text_spec LIKE '%\"quran\"%' ORDER BY created_at"
+      - name: R2 list (names and dates only)
+        run: |
+          for pre in quran-cache/stock-q/ quran-cache/stock-find/; do
+            echo "== $pre"
+            cur=""; all="[]"
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              r=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/montazher-media/objects?prefix=$pre&per_page=1000${cur:+&cursor=$cur}")
+              echo "$r" | jq -c '{success, errors}' | head -c 300; echo
+              all=$(jq -c --argjson a "$all" '$a + (.result // [])' <<<"$r")
+              cur=$(jq -r '.result_info.cursor // empty' <<<"$r"); trunc=$(jq -r '.result_info.is_truncated // false' <<<"$r")
+              [ "$trunc" = "true" ] && [ -n "$cur" ] || break
+            done
+            jq -r 'length as $n | "total \($n)", (group_by(.last_modified[0:10])[] | "\(.[0].last_modified[0:10]) \(length)")' <<<"$all"
+            jq -r '[.[] | select(.last_modified >= "2026-12-20")] | sort_by(.last_modified) | .[] | "\(.last_modified[0:16]) \(.key)"' <<<"$all" | head -80
+          done
