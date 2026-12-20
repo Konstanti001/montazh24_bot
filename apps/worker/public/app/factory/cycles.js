@@ -58,8 +58,10 @@ async function showList() {
     + `<label class="li"><span class="nm">Сура</span><select id="oSurah">${opt(surahs, last.surah || 73)}</select></label>`
     + `<label class="li"><span class="nm">С аята</span><input id="oFrom" type="number" inputmode="numeric" min="1" max="286" value="${last.from || 1}" /></label>`
     + `<label class="li"><span class="nm">По аят</span><input id="oTo" type="number" inputmode="numeric" min="1" max="286" value="${last.to || 5}" /></label>`
-    + `<label class="li"><span class="nm">Разъяснение</span><select id="oTalk">${opt(TALKS, last.talk || 90)}</select></label>`
-    + (looks.length ? `<label class="li"><span class="nm">Вид</span><select id="oLike">${opt([...looks.map((c) => [c.id, `как «${c.name}»`]), ["", "выбрать заново"]], looks.some((c) => c.id === last.like) ? last.like : looks[0].id)}</select></label>` : "")
+    + `<label class="li"><span class="nm">Длина разъяснения</span><select id="oTalk">${opt(TALKS, last.talk || 90)}</select></label>`
+    // Mi 2026-12-20: «Вид — как «Джуз 30…»» было непонятно. Строка берёт у выбранного треда или ролика его оформление
+    // (шрифт, фон, чтец) и книги тафсира; подпись под названием говорит это прямо, в списке — только имя, по группам.
+    + (looks.length ? `<label class="li"><span class="nm">Оформление<small>шрифт, фон, чтец и книги берутся оттуда</small></span><select id="oLike">${likeOpts(series.filter((c) => c.hasTemplate), onces.filter((c) => c.hasTemplate), looks.some((c) => c.id === last.like) ? last.like : looks[0].id)}</select></label>` : "")
     + `</div>`
     + `<div class="note" style="padding-bottom:6px">Что разъяснить: вопрос или слово, на которое ответит ролик.</div>`
     + `<textarea id="oAsk" maxlength="600" placeholder="Например: что значит قَوْلًا ثَقِيلًا, почему Коран назван тяжёлым словом"></textarea>`
@@ -132,6 +134,11 @@ let NAMES = [];
 const M_NAME = (n) => NAMES[n - 1] || `Сура ${n}`;
 
 // ---------- цикл: лента, вид, настройки ----------
+/** Список «Оформление»: треды и прошлые разовые ролики отдельными группами, в конце — выбрать новое. */
+const likeOpts = (series, onces, cur) => {
+  const grp = (label, list) => (list.length ? `<optgroup label="${esc(label)}">${opt(list.map((c) => [c.id, c.name]), cur)}</optgroup>` : "");
+  return grp("Как в треде", series) + grp("Как в разовом ролике", onces) + opt([["", "Новое — выбрать дальше"]], cur);
+};
 const opt = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(cur) ? " selected" : ""}>${esc(t)}</option>`).join("");
 const STEPS = [["themes", "Руку по темам (ИИ делит)"], ["ruku", "Руку целиком"], ["1", "По 1 аяту"], ["2", "По 2 аята"], ["3", "По 3 аята"], ["5", "По 5 аятов"], ["10", "По 10 аятов"]];
 const GROUPS = [["classic", "Классические тафсиры"], ["logic", "Смысл и логика аятов"], ["more", "Ещё классические тафсиры"], ["lang", "Язык и грамматика"], ["ru", "На русском"]];
