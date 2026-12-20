@@ -19,6 +19,7 @@ import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
+import { initAnalysis } from "./analysis.js?v=20261220ana";
 import { openFactory, webPass } from "./factory.js?v=20261220sf";
 const KEPT = "quran-config";
 /** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */
@@ -689,12 +690,17 @@ const tfText = () => $("tafsirEdit").value.trim();
 /** «Цитаты из тафсиров» (только владельцу): модуль страницы, если сервер их открыл. */
 let Q = null;
 const tfQuotes = () => S.tf.mode === "quotes" && !!Q;
+/** «Языковой разбор аята» (Mi 2026-12-20, там же, где «Цитаты»): разбор по карточкам, текст ролика собирается из них. */
+let AN = null;
+const tfAna = () => S.tf.mode === "analysis" && !!AN;
+/** Текст в поле собирает сама страница (цитаты или разбор), а не книга целиком; он русский. */
+const tfOwnText = () => tfQuotes() || tfAna();
 /**
  * Чей текст читает диктор и сборка: в режиме «Цитаты» текст русский (переводы цитат), поэтому голос и ролик
  * берут русский тафсир — выбранный, если он русский, иначе ас-Саади.
  */
-const tfVoiceSlug = () => (tfQuotes() && tfLang() !== "ru" ? "tafsir-as-saadi-russian" : tfSlug());
-const tfVoiceLang = () => (tfQuotes() ? "ru" : tfLang());
+const tfVoiceSlug = () => (tfOwnText() && tfLang() !== "ru" ? "tafsir-as-saadi-russian" : tfSlug());
+const tfVoiceLang = () => (tfOwnText() ? "ru" : tfLang());
 const tfMax = () => S.cfg.maxTafsirChars || 6000;
 function tfRef() {
   return S.rows.map((r) => `${r.surah}:${r.from}${r.to > r.from ? `–${r.to}` : ""}`).join(", ");
@@ -715,9 +721,9 @@ function tfMeta() {
     : over ? `${t.length.toLocaleString("ru")} из ${tfMax().toLocaleString("ru")} знаков: ${tfQuotes() ? "оставьте главное, остальное ждёт в блокноте" : "сократите или сделайте выжимку"}`
     : `${t.length.toLocaleString("ru")} знаков · ≈ ${fmt(tfSec(t))}`;
   m.classList.toggle("over", over);
-  $("tafsirReload").classList.toggle("hidden", tfQuotes() || !S.tf.full || t === tfBaseNow());
-  $("tafsirEdit").classList.toggle("ar", !tfQuotes() && tfLang() === "ar");
-  $("tfRuGrp").classList.toggle("hidden", tfQuotes() || !tfCanRu());
+  $("tafsirReload").classList.toggle("hidden", tfOwnText() || !S.tf.full || t === tfBaseNow());
+  $("tafsirEdit").classList.toggle("ar", !tfOwnText() && tfLang() === "ar");
+  $("tfRuGrp").classList.toggle("hidden", tfOwnText() || !tfCanRu());
   tfHist.sync();
   if (tfQuotes()) Q.textChanged();
 }
@@ -771,7 +777,8 @@ async function copyText(text) {
 /** The ayahs or the tafsir changed: the text in the box no longer fits them. */
 function tafsirStale() {
   Q?.refresh();
-  if (tfQuotes()) return;
+  AN?.refresh();
+  if (tfOwnText()) return;
   if (!S.cfg || !$("tafsirOn").checked || S.tf.for === tfSig()) return;
   clearTimeout(S.tf.staleTimer);
   // Loaded again a moment later, so going through the ayah lists does not load each one.
@@ -781,7 +788,7 @@ function tafsirStale() {
 /** The text for the chosen tafsir and ayahs: loaded from the source, and summarised again in «Выжимка» mode. */
 async function ensureTafsir(force = false) {
   // «Цитаты»: текст собирают отмеченные кусочки, книга целиком не подгружается.
-  if (tfQuotes()) return tfText();
+  if (tfOwnText()) return tfText();
   const sig = tfSig();
   if (!force && S.tf.for === sig && tfText()) return tfText();
   if (S.tf.loading && S.tf.loadingSig === sig && !force) return S.tf.loading;
@@ -839,11 +846,12 @@ async function remakeSummary() {
   } catch (e) { toast(e.message); } finally { hideBusy(); }
 }
 function setTfMode(v) {
-  if (v === "quotes" && !Q) v = "full";
+  if ((v === "quotes" && !Q) || (v === "analysis" && !AN)) v = "full";
   S.tf.mode = v;
   $("tfQuoteBox").classList.toggle("hidden", v !== "quotes");
-  // В «Цитатах» книги выбираются своим списком: общий выбор тафсира прячется.
-  $("tafsirSec").classList.toggle("tq-mode", v === "quotes");
+  $("tfAnaBox").classList.toggle("hidden", v !== "analysis");
+  // В «Цитатах» и «Разборе» книги выбираются своим списком: общий выбор тафсира прячется.
+  $("tafsirSec").classList.toggle("tq-mode", v === "quotes" || v === "analysis");
   $("tfModeSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
   $("tfSumBox").classList.toggle("hidden", v !== "summary");
   screen?.repaint();
@@ -1024,8 +1032,8 @@ function initTafsir() {
     setTfMode(v);
     if (v === "summary" && S.tf.full && tfText() === S.tf.full) remakeSummary();
     else if (v === "full" && S.tf.full && S.tf.for === tfSig()) { $("tafsirEdit").value = tfBaseNow(); stopListen(); tfMeta(); }
-    else if (v === "full" && was === "quotes") ensureTafsir(true).catch((e) => toast(e.message));
-    else if (v === "quotes") { stopListen(); tfMeta(); }
+    else if (v === "full" && (was === "quotes" || was === "analysis")) ensureTafsir(true).catch((e) => toast(e.message));
+    else if (v === "quotes" || v === "analysis") { stopListen(); tfMeta(); }
     summary();
   });
   $("tfLen").querySelectorAll("button").forEach((b) => (b.onclick = () => {
@@ -2037,7 +2045,7 @@ function stepSums(rec, tr) {
   setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? `заголовок: ${$("titleText").value.trim()}` : "без заголовка", ...(topicOn() ? ["тема"] : [])]);
   // Строка «Тафсир» в первом шаге: выключен — «выкл», включён — чей тафсир и примерная длина.
   const sec = tfSec();
-  setSum("tafsirName", $("tafsirOn").checked ? [tfQuotes() ? "Цитаты из тафсиров" : $("tafsir").selectedOptions[0]?.textContent.replace(/ · араб\.$/, "") ?? "", S.tf.mode === "summary" ? "выжимка" : null, sec ? `≈ ${fmt(sec)}` : null] : ["выкл"]);
+  setSum("tafsirName", $("tafsirOn").checked ? [tfQuotes() ? "Цитаты из тафсиров" : tfAna() ? "Языковой разбор" : $("tafsir").selectedOptions[0]?.textContent.replace(/ · араб\.$/, "") ?? "", S.tf.mode === "summary" ? "выжимка" : null, sec ? `≈ ${fmt(sec)}` : null] : ["выкл"]);
 }
 function setSum(id, parts) { $(id).textContent = parts.filter(Boolean).join(" · "); }
 
@@ -2417,6 +2425,17 @@ function applyFlags() {
     $("tafsirOn").addEventListener("change", () => screen?.repaint());
     screen?.chips?.(); screen?.repaint();
     if (S.cfg.prefs?.tafsirMode === "quotes") setTfMode("quotes");
+  }
+  // «Языковой разбор аята» (Mi 2026-12-20): там же, где «Цитаты»; четыре кнопки сегмента — шрифт чуть меньше.
+  $("tfAnaBtn").classList.toggle("hidden", !S.cfg.analysis);
+  $("tfModeSeg").classList.toggle("four", Boolean(S.cfg.analysis && S.cfg.quotes));
+  if (S.cfg.analysis && !AN) {
+    AN = initAnalysis({
+      $, api, toast, haptic, esc, copyText, cfg: S.cfg.analysis, getRanges: ranges, getText: tfText,
+      onText: (t) => { $("tafsirEdit").value = t; S.tf.for = tfSig(); stopListen(); tfMeta(); summary(); savePrefsSoon(); },
+    });
+    AN.init();
+    if (S.cfg.prefs?.tafsirMode === "analysis") setTfMode("analysis");
   }
 }
 /** The saved choice on the page. */

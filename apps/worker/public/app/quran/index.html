@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261220sf" />
+  <link rel="modulepreload" href="./quran.js?v=20261220ana" />
   <link rel="modulepreload" href="./frame.js?v=20261220sf" />
   <link rel="modulepreload" href="./screen.js?v=20261220sf" />
   <link rel="modulepreload" href="./tlvoice.js?v=20261220sf" />
@@ -15,6 +15,7 @@
   <link rel="modulepreload" href="../voicesettings.js" />
   <link rel="modulepreload" href="./drum.js?v=20261220sf" />
   <link rel="modulepreload" href="./quotes.js?v=20261220more" />
+  <link rel="modulepreload" href="./analysis.js?v=20261220ana" />
   <link rel="modulepreload" href="./seamless.js?v=20261220sf" />
   <link rel="modulepreload" href="./lookstudio.js?v=20261216cut" />
   <link rel="modulepreload" href="./lookmath.js?v=20261215d" />
@@ -24,7 +25,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&family=Harmattan:wght@700&family=IBM+Plex+Sans+Arabic:wght@700&family=Noto+Sans+Arabic:wght@700&family=Alice&family=Lora:wght@700&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261220more" />
+  <link rel="stylesheet" href="./quran.css?v=20261220ana" />
   <link rel="stylesheet" href="./screen.css?v=20261220sf" />
   <link rel="stylesheet" href="./factory.css?v=20261220sf" />
 </head>
@@ -337,6 +338,7 @@
             <button type="button" data-v="full" class="on">Полный текст</button>
             <button type="button" data-v="summary">Выжимка</button>
             <button type="button" data-v="quotes" id="tfQuotesBtn" class="hidden">Цитаты</button>
+            <button type="button" data-v="analysis" id="tfAnaBtn" class="hidden">Разбор</button>
           </div>
           <div id="tfSumBox" class="tfsum hidden">
             <div class="tflen" id="tfLen">
@@ -375,6 +377,35 @@
             <div class="tf-grp">
               <label class="tf-li tq-book"><span class="tf-nm">Паспорт ролика<small>QR-код в кадре и ссылка в описании: книги, авторы и арабский оригинал цитат</small></span><input id="tqPassport" type="checkbox" class="switch" checked /></label>
             </div>
+            <div class="tf-sec">Текст для ролика</div>
+          </div>
+          <!-- «Языковой разбор аята» (Mi 2026-12-20, по его образцу аль-Фатихи 1:1): ИИ по языковым тафсирам, промпт правит Mi. -->
+          <div id="tfAnaBox" class="hidden">
+            <p class="tf-note">ИИ разбирает каждый аят по смысловым словосочетаниям только по текстам отмеченных книг. Аят и перевод Кулиева — из источника, как есть.</p>
+            <div class="tf-sec">Книги</div>
+            <div id="taBooks"></div>
+            <p id="taBooksNote" class="tf-note"></p>
+            <div class="tf-sec">Промпт</div>
+            <div class="tf-grp">
+              <button type="button" id="taPromptBtn" class="tf-li tf-go" aria-expanded="false"><span class="tf-nm">Промпт разбора</span><span class="tf-val" id="taPromptState">…</span><i class="tf-chev" aria-hidden="true"></i></button>
+            </div>
+            <div id="taPromptBox" class="hidden">
+              <div class="tfedit">
+                <div class="tftools">
+                  <button type="button" id="taPromptCopy" class="tflink">Скопировать</button>
+                  <button type="button" id="taPromptPaste" class="tflink">Вставить</button>
+                  <span class="grow"></span>
+                  <button type="button" id="taPromptReset" class="tflink">Исходный</button>
+                </div>
+                <textarea id="taPrompt" rows="16" spellcheck="false" placeholder="Промпт разбора"></textarea>
+                <div class="tfmeta"><span id="taPromptMeta"></span><button type="button" id="taPromptSave" class="tflink" disabled>Сохранить</button></div>
+              </div>
+              <p class="tf-note">Вставьте свой промпт и нажмите «Сохранить». Аят, перевод Кулиева и тексты книг программа добавляет к нему сама.</p>
+            </div>
+            <div class="tf-grp"><button type="button" id="taRun" class="tf-li tf-act">Сделать разбор</button></div>
+            <div id="taState" class="tf-note" aria-live="polite"></div>
+            <div id="taList"></div>
+            <div class="tf-grp hidden" id="taCopyAllGrp"><button type="button" id="taCopyAll" class="tf-li tf-act">Скопировать весь разбор</button></div>
             <div class="tf-sec">Текст для ролика</div>
           </div>
           <div class="tfedit">
@@ -418,6 +449,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261220sf"></script>
+  <script type="module" src="./quran.js?v=20261220ana"></script>
 </body>
 </html>

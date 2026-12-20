@@ -20,6 +20,8 @@ export type Step =
   | "quran_tafsir_summary" // «Коран → Reels»: the model made a tafsir summary
   | "quran_tafsir_translate" // «Коран → Reels»: the model translated an Arabic tafsir into Russian (Mi only, 2026-12-19)
   | "quran_tafsir_quotes" // «Коран → Reels»: the model chose passages of a tafsir («Цитаты из тафсиров»)
+  | "quran_analysis" // «Коран → Reels»: the model wrote the language analysis of an ayah («Языковой разбор»)
+  | "quran_analysis_prompt" // «Коран → Reels»: the user saved their own prompt of the language analysis
   | "quran_tafsir_voice" // «Коран → Reels»: listened to the voiced tafsir
   | "quran_translation_voice" // «Коран → Reels»: listened to the translation read by the narrator
   | "logo_prefs" // «Настройки → Логотип»: switched or moved the logo
@@ -58,6 +60,8 @@ export const STEP_LABELS: Record<Step, string> = {
   quran_tafsir_summary: "Коран: выжимка тафсира",
   quran_tafsir_translate: "Коран: перевод тафсира нейросетью",
   quran_tafsir_quotes: "Коран: цитаты из тафсира",
+  quran_analysis: "Коран: языковой разбор аята",
+  quran_analysis_prompt: "Коран: свой промпт разбора",
   quran_tafsir_voice: "Коран: прослушал тафсир",
   quran_translation_voice: "Коран: прослушал перевод голосом",
   logo_prefs: "Настройки: логотип",

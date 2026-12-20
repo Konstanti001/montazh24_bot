@@ -64,7 +64,7 @@ export const QuranPrefsSchema = z.object({
   tafsirText: opt(z.string().max(MAX_TAFSIR_CHARS)),
   tafsirFor: opt(z.string().max(200)),
   /** "full": the source's text; "summary": a summary of about `tafsirSec` seconds, made again for new ayahs. */
-  tafsirMode: opt(z.enum(["full", "summary", "quotes"])),
+  tafsirMode: opt(z.enum(["full", "summary", "quotes", "analysis"])),
   /** «Цитаты из тафсиров» (Mi 2026-12-19): the books ticked on the tafsir page, and whether a quote starts with its book. */
   quoteBooks: opt(z.array(z.string().max(60)).max(40)),
   /** What the AI looks for («Ключевые цитаты», «Логика связки», …) and the books ticked in each mode but the first. */

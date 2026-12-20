@@ -1141,3 +1141,43 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .th-bubble b { display: block; font: 700 34px/1.1 -apple-system, system-ui, sans-serif; color: var(--accent-light); font-variant-numeric: tabular-nums; }
 .th-bubble span { display: block; margin-top: 2px; font-size: 13px; color: var(--text); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .th-bubble, .th-bubble.on { transition: none; } }
+/* «Языковой разбор аята» (Mi 2026-12-20, по его образцу аль-Фатихи 1:1). Числа: основной текст 16 px (HIG Body 17 −1
+   на плотном экране, как карточки цитат), подписи 13 px (HIG Footnote), арабский 22–24 px Amiri (как «Текст аятов»),
+   карточка 12 px скругления и 14 px поля (группа iOS), разделитель 0.5 px (iOS hairline). */
+#tafsirSec .tf-seg.four button { padding: 0 4px; font-size: 14px; }
+#tafsirSec #taPrompt { font-size: 16px; line-height: 1.45; }
+#tafsirSec #taPromptBox { margin-top: 8px; }
+#tafsirSec #taPromptSave { font-weight: 600; }
+#tafsirSec #taPromptSave:disabled { color: rgba(235, 235, 245, .3); }
+#tafsirSec #taPromptBtn[aria-expanded="true"] .tf-chev { transform: rotate(45deg); }
+#tafsirSec .ta-card { margin-top: 8px; border-radius: 12px; background: var(--card); overflow: hidden; }
+#tafsirSec .ta-top { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; margin: 0; padding: 0 14px; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: left; font-size: 15px; color: #fff; }
+#tafsirSec .ta-top b { flex: 1; font-weight: 600; }
+#tafsirSec .ta-top .tf-chev { transform: rotate(45deg); transition: transform .2s cubic-bezier(.2, 0, 0, 1); }
+#tafsirSec .ta-card.folded .ta-top .tf-chev { transform: rotate(-45deg); }
+#tafsirSec .ta-card.folded .ta-in { display: none; }
+#tafsirSec .ta-in { padding: 0 14px 6px; font-size: 16px; line-height: 1.5; color: rgba(255, 255, 255, .92); }
+#tafsirSec .ta-in p { margin: 0 0 10px; }
+#tafsirSec .ta-lbl { margin: 12px 0 4px; font-size: 13px; color: var(--hint); }
+#tafsirSec .ta-ayah { direction: rtl; text-align: right; font-family: "Amiri", "Scheherazade New", serif; font-size: 24px; line-height: 1.9; color: #F0D79A; }
+#tafsirSec .ta-tr { color: #fff; }
+#tafsirSec .ta-hr { height: 0; margin: 14px 0; border: 0; border-top: .5px solid rgba(255, 255, 255, .12); }
+#tafsirSec .ta-h1 { margin: 16px 0 8px; font-size: 17px; font-weight: 700; color: #fff; }
+#tafsirSec .ta-ph { margin: 14px 0 6px; font-family: "Amiri", "Scheherazade New", serif; font-size: 22px; font-weight: 700; line-height: 1.6; color: #F0D79A; }
+#tafsirSec .ta-h2 { margin: 12px 0 6px; font-size: 15px; font-weight: 600; color: var(--accent-light); }
+#tafsirSec .ta-arl { direction: rtl; text-align: right; font-family: "Amiri", "Scheherazade New", serif; font-size: 22px; line-height: 1.8; color: #F0D79A; }
+#tafsirSec .ta-ul { margin: 0 0 10px; padding-left: 20px; }
+#tafsirSec .ta-ul li { margin: 2px 0; }
+#tafsirSec .ta-src { margin-top: 12px !important; font-size: 13px; line-height: 1.4; color: var(--hint); }
+#tafsirSec .ta-acts { display: flex; flex-wrap: wrap; gap: 0 16px; border-top: .5px solid rgba(255, 255, 255, .1); }
+#tafsirSec .ta-acts .tflink { min-height: 44px; padding: 0; font-size: 15px; color: var(--accent-light); }
+#tafsirSec .ta-acts .tflink:disabled { color: var(--hint); }
+#tafsirSec .ta-n { font-family: -apple-system, system-ui, sans-serif; font-size: 15px; font-weight: 600; color: var(--accent-light); }
+#tafsirSec .ta-in bdi { font-family: "Amiri", "Scheherazade New", serif; font-size: 1.15em; }
+#tafsirSec .ta-ph bdi { font-size: 1em; }
+/* Пометка источника (методология Mi 2026-12-20): тафсир золотом (установленное), язык нейтрально, размышление
+   приглушённо и курсивом — чтобы догадку не спутать с тафсиром. 13 px, как подписи (HIG Footnote). */
+#tafsirSec .ta-src-tag { display: inline-block; margin-right: 2px; padding: 1px 7px; border-radius: 6px; font-size: 13px; font-weight: 600; line-height: 1.5; vertical-align: 1px; }
+#tafsirSec .ta-src-tag.ta-tf { background: rgba(197, 160, 89, .2); color: #F0D79A; }
+#tafsirSec .ta-src-tag.ta-ln { background: rgba(118, 118, 128, .3); color: rgba(255, 255, 255, .85); }
+#tafsirSec .ta-src-tag.ta-th { background: none; box-shadow: inset 0 0 0 1px rgba(235, 235, 245, .3); color: var(--hint); font-style: italic; }
