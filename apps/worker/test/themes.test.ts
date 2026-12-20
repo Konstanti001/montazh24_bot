@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { addToCollection, colOfRec, colOut, colReciter, deleteColItem, listCollection, renameTheme, themeNames, type ColRow } from "../src/lib/themes.ts";
+import { addSubtopic, addToCollection, colOfRec, colOut, colReciter, deleteColItem, listCollection, renameTheme, saveSubtopics, subtopicEdits, themeNames, type ColRow } from "../src/lib/themes.ts";
 import { qcache } from "../src/lib/quran.ts";
-import { globalAyah, rukuOf } from "@montazher/shared";
+import { globalAyah, rukuOf, subEditNumber, subtopicsOfRuku, themeOf } from "@montazher/shared";
 import type { RecRow } from "../src/lib/recordings.ts";
 
 /** D1 over SQLite with the real migrations, as in recordings.test.ts. */
@@ -106,4 +106,28 @@ test("a recording still being cut does not go to the collection; an admin rename
   assert.ok(await renameTheme(env, n, "", ADMIN));
   assert.equal((await themeNames(env)).has(n), false);
   assert.equal(await renameTheme(env, 999, "x", ADMIN), false);
+});
+
+test("подтемы под своим контролем: Ан-Наба 1–30 на три, переименование, тема завода, назад к QUL", async () => {
+  const { env } = setup();
+  const r = rukuOf(78, 1);
+  assert.equal(await saveSubtopics(env, r, [{ from: 1, name: "Великая весть" }, { from: 6, name: "Посмотри вокруг" }, { from: 17, name: "День разделения" }], ADMIN), true);
+  let edits = await subtopicEdits(env);
+  assert.deepEqual(subtopicsOfRuku(r, edits).map((t) => [t.from, t.to, t.name]), [[1, 5, "Великая весть"], [6, 16, "Посмотри вокруг"], [17, 30, "День разделения"]]);
+  // Кривое деление не сохраняется.
+  assert.equal(await saveSubtopics(env, r, [{ from: 3, name: "x" }], ADMIN), false);
+  // Имя своей подтемы правится той же кнопкой, что и любое название темы.
+  assert.equal(await renameTheme(env, subEditNumber(r, 2), "Знаки творения", ADMIN), true);
+  edits = await subtopicEdits(env);
+  assert.equal(themeOf(subEditNumber(r, 2), undefined, edits)!.name, "Знаки творения");
+  // Тема завода: такая уже есть — ничего не меняет; новая — вписывается.
+  const same = await addSubtopic(env, { surah: 78, from: 6, to: 16, name: "Другое" }, ADMIN);
+  assert.equal(same.ok, false);
+  const add = await addSubtopic(env, { surah: 78, from: 17, to: 20, name: "Трубный глас" }, ADMIN);
+  assert.ok(add.ok);
+  if (add.ok) assert.deepEqual(add.parts.map((t) => [t.from, t.to, t.name]), [[1, 5, "Великая весть"], [6, 16, "Знаки творения"], [17, 20, "Трубный глас"], [21, 30, "День разделения"]]);
+  assert.equal((await addSubtopic(env, { surah: 78, from: 28, to: 35, name: "x" }, ADMIN)).ok, false);
+  // Назад к QUL.
+  await saveSubtopics(env, r, null, ADMIN);
+  assert.equal((await subtopicEdits(env)).size, 0);
 });

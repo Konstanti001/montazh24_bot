@@ -11,6 +11,7 @@ import {
 } from "./db.ts";
 import { createNextPost, draftPrompt, keepInNotebook, writePost } from "./engine.ts";
 import { loadPool } from "./pool.ts";
+import { addSubtopic } from "../lib/themes.ts";
 
 /**
  * The pages of «Контент-завод» talk to these addresses. Only the owner: the cycles spend the AI and publish under his
@@ -193,6 +194,23 @@ factory.post("/posts/:id/redo", async (c) => {
   await updatePost(c.env, p.id, { state: "preparing", tries: 0, error: null, content: { ...p.content, ...(wish ? { wish } : {}) } });
   await c.env.RENDER_QUEUE.send({ factory: p.id });
   return c.json({ ok: true });
+});
+
+/**
+ * «В подтемы»: the theme the AI found in the ruku goes into our subtopics of «Аяты по темам», if there is none with these
+ * ayahs (Mi 2026-12-20: «эти темы можно будет вписать в наши подтемы, если их нету»).
+ */
+factory.post("/posts/:id/subtopic", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  const t = p?.content.theme;
+  if (!p || !t?.title) return c.json({ error: "not_found" }, 404);
+  const r = await addSubtopic(c.env, { surah: p.surah, from: t.from, to: t.to, name: t.title }, c.get("user").id);
+  if (!r.ok) {
+    return r.error === "exists"
+      ? c.json({ ok: true, exists: true, name: r.theme?.name ?? "" })
+      : c.json({ error: "bad_request", detail: "Аяты темы в разных руку: такую подтему не вписать." }, 400);
+  }
+  return c.json({ ok: true, exists: false, name: r.theme.name, parts: r.parts.map((x) => ({ from: x.from, to: x.to, name: x.name })) });
 });
 
 // ---------- три шага поста: «Набор» → «Блокнот» → «Пост» (Mi 2026-12-20) ----------

@@ -152,7 +152,7 @@ export const themesBySrc = (d, src) => (d ? (src === "zuhayli" && d.zuh?.length 
 /** Темы и коллекция с сервера; один запрос на страницу, `fresh` — спросить заново (после «В коллекцию»). */
 export function loadThemes(api, fresh = false) {
   if (!cache || fresh) {
-    cache = api("/quran/themes").then((r) => ({ themes: unpackThemes(r.themes), zuh: unpackThemes(r.zuhayli, "zuhayli"), sub: unpackThemes(r.subtopics, "qul"), items: r.items || [], editor: Boolean(r.editor) }));
+    cache = api("/quran/themes").then((r) => ({ themes: unpackThemes(r.themes), zuh: unpackThemes(r.zuhayli, "zuhayli"), sub: unpackThemes(r.subtopics, "qul"), edited: new Set(r.edited || []), items: r.items || [], editor: Boolean(r.editor) }));
     cache.catch(() => { cache = null; });
   }
   return cache;
@@ -373,12 +373,16 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
     scroll.append(pick);
     // Те же аяты в других разметках: подтемы этого руку, тема руку подтемы, отрывки аз-Зухайли. Можно выбрать их.
     const titles = { ruku: "Тема (руку)", qul: "Подтемы", zuhayli: "У аз-Зухайли" };
+    // Подтемы под своим контролем (Mi 2026-12-20): разделить, сдвинуть границу, переименовать — для руку целиком.
+    const rk = data.editor && (t.src === "ruku" || t.src === "qul") ? rukuOfTheme(t) : null;
+    const editRow = (g) => row(g, { text: "Править подтемы руку", hint: data.edited?.has(rk.n) ? "наши" : "", cls: "or-link", chev: true, onClick: () => showSubEdit(rk, t) });
     for (const src of ["ruku", "qul", "zuhayli"]) {
-      if (src === t.src) continue;
+      if (src === t.src) { if (src === "qul" && rk) editRow(section("")); continue; }
       const other = themesOf(bySrc(src), [t]).list.filter((o) => !(src === "qul" && t.src === "ruku" && o.from === t.from && o.to === t.to));
-      if (!other.length) continue;
+      if (!other.length && !(src === "qul" && rk)) continue;
       const g = section(titles[src]);
       for (const o of other) row(g, { text: o.name, hint: `${o.from}${o.to > o.from ? `–${o.to}` : ""}`, chev: true, onClick: () => showTheme(o) });
+      if (src === "qul" && rk) editRow(g);
     }
     // Записи коллекции лежат под темами руку; у отрывков аз-Зухайли их нет.
     const items = itemsOf(t.n);
@@ -421,6 +425,121 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
   }
 
   function use(x) { close(); onUse(x); }
+
+  /** Руку, в котором лежит тема (для подтемы — её руку). */
+  const rukuOfTheme = (t) => (t.src === "ruku" ? t : data.themes.find((r) => r.surah === t.surah && t.from >= r.from && t.from <= r.to) ?? null);
+
+  // ---------- правка подтем руку (админ, Mi 2026-12-20) ----------
+  /**
+   * «Из одной темы 1–30 сделать 3»: подтемы руку списком, у каждой «с аята» и название. «Разделить» режет подтему
+   * пополам (номер можно поправить), «Слить с верхней» убирает границу. Сохраняется весь руку разом.
+   */
+  function showSubEdit(rk, back) {
+    scroll.innerHTML = "";
+    rail.classList.add("hidden");
+    box.classList.remove("th-railon");
+    scroll.scrollTop = 0;
+    const nav = section("");
+    row(nav, { text: back.name, icon: BACK, cls: "or-link th-back", onClick: () => showTheme(back) });
+    const h = el("div", "th-title");
+    h.append(el("div", "th-name", "Подтемы"), el("div", "th-range", `${rangeText(rk, surahs)} · ${rk.name}`));
+    scroll.append(h);
+    const parts = bySrc("qul").filter((x) => x.surah === rk.surah && x.from >= rk.from && x.from <= rk.to).map((x) => ({ from: x.from, name: x.name }));
+    if (!parts.length) parts.push({ from: rk.from, name: rk.name });
+    const host = el("div");
+    const err = el("p", "or-note or-warn");
+    scroll.append(host, err);
+    const save = el("button", "or-done", "Сохранить подтемы");
+    save.type = "button";
+    scroll.append(save);
+    let back2 = null;
+    if (data.edited?.has(rk.n)) {
+      back2 = el("button", "or-plain th-del", "Вернуть подтемы как были (QUL)");
+      back2.type = "button";
+      scroll.append(back2);
+    }
+    note("Номер — аят, с которого начинается подтема; конец — до начала следующей. Правка видна всем сразу, в поиске, в «Теме» ролика и в рамках «Текста аятов».");
+    const toOf = (i) => (i + 1 < parts.length ? parts[i + 1].from - 1 : rk.to);
+    const check = () => {
+      for (let i = 1; i < parts.length; i++) {
+        const f = parts[i].from;
+        if (!Number.isInteger(f) || f <= parts[i - 1].from || f > rk.to) return `Подтема ${i + 1}: начало должно быть после ${parts[i - 1].from} и не дальше ${rk.to}.`;
+      }
+      return "";
+    };
+    let focusI = -1;
+    function paint() {
+      host.innerHTML = "";
+      parts.forEach((p, i) => {
+        const g = section("", host);
+        g.classList.add("th-part");
+        const top = el("div", "rc-row th-part-h");
+        top.append(el("span", "th-part-n", `${i + 1}`), el("span", "rc-name", "Аяты"));
+        const fi = el("input", "th-from");
+        fi.type = "number";
+        fi.inputMode = "numeric";
+        fi.min = String(rk.from);
+        fi.max = String(rk.to);
+        fi.value = String(p.from);
+        fi.disabled = i === 0;
+        fi.setAttribute("aria-label", `Подтема ${i + 1}: с аята`);
+        fi.onchange = () => { p.from = Number(fi.value); err.textContent = check(); paint(); };
+        top.append(fi, el("span", "th-part-to", `– ${toOf(i)}`));
+        g.append(top);
+        const w = el("div", "rc-row or-input");
+        const ni = el("input");
+        ni.type = "text";
+        ni.maxLength = 80;
+        ni.value = p.name;
+        ni.placeholder = "Название подтемы";
+        ni.setAttribute("aria-label", `Подтема ${i + 1}: название`);
+        ni.oninput = () => { p.name = ni.value; };
+        w.append(ni);
+        g.append(w);
+        const acts = el("div", "rc-row th-part-acts");
+        const to = toOf(i);
+        if (to > p.from && parts.length < 99) {
+          const sp = el("button", "th-act", "Разделить");
+          sp.type = "button";
+          sp.onclick = () => { haptic(); parts.splice(i + 1, 0, { from: p.from + Math.ceil((to - p.from + 1) / 2), name: "" }); focusI = i + 1; err.textContent = check(); paint(); };
+          acts.append(sp);
+        }
+        if (i > 0) {
+          const mg = el("button", "th-act", "Слить с верхней");
+          mg.type = "button";
+          mg.onclick = () => { haptic(); parts.splice(i, 1); err.textContent = check(); paint(); };
+          acts.append(mg);
+        }
+        if (acts.childNodes.length) g.append(acts);
+        if (i === focusI) requestAnimationFrame(() => { fi.focus(); fi.select?.(); });
+      });
+      focusI = -1;
+    }
+    paint();
+    const apply = (r) => {
+      const fresh = unpackThemes(r.subtopics, "qul");
+      data.sub = [...data.sub.filter((x) => !(x.surah === rk.surah && x.from >= rk.from && x.from <= rk.to)), ...fresh].sort((a, b) => a.surah - b.surah || a.from - b.from);
+      data.all = mergeThemes(data.themes, data.zuh, data.sub);
+      if (r.edited) data.edited.add(rk.n); else data.edited.delete(rk.n);
+    };
+    save.onclick = async () => {
+      const bad = check();
+      if (bad) { err.textContent = bad; return; }
+      haptic();
+      save.disabled = true;
+      try {
+        apply(await api(`/quran/subtopics/${rk.n}`, { method: "PUT", body: JSON.stringify({ parts }) }));
+        toast("Подтемы сохранены");
+        showTheme(rk);
+      } catch (e) { toast(e.message); save.disabled = false; }
+    };
+    if (back2) back2.onclick = async () => {
+      haptic();
+      if (back2.dataset.sure !== "1") { back2.dataset.sure = "1"; back2.textContent = "Точно вернуть? Нажмите ещё раз"; return; }
+      try { apply(await api(`/quran/subtopics/${rk.n}`, { method: "DELETE" })); toast("Подтемы как в QUL"); showTheme(rk); }
+      catch (e) { toast(e.message); }
+    };
+  }
 
   // ---------- запись коллекции (админ) ----------
   function showItem(x, t) {

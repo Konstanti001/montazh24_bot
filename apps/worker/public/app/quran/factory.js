@@ -204,7 +204,9 @@ export async function openFactory({ id, tpl, page, prefs }) {
       pane.innerHTML = (p.state === "failed" ? `<div class="os-note fz-err">${esc(p.error || "Пост не получился")}</div>` : p.state === "preparing" ? `<div class="os-note">ИИ собирает текст из книг. Обычно это несколько минут.</div>` : "")
         + (p.stale && ok ? `<button type="button" class="os-note fz-stale" data-a="tonb">Блокнот поменялся после того, как текст был написан. Откройте «Блокнот» и нажмите «Создать текст».</button>` : "")
         // «Руку по темам» (Mi 2026-12-20): видно, на какую тему руку этот пост и что искали в тафсирах.
-        + (p.theme && p.theme.title ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания." : "Аятов много: только главная мысль и её главный довод."} Ролик до 3 минут.</span></div>` : "")
+        + (p.theme && p.theme.title ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания." : "Аятов много: только главная мысль и её главный довод."} Ролик до 3 минут.</span>`
+          // Mi 2026-12-20: тему ИИ можно вписать в наши подтемы «Аятов по темам», если такой там нет.
+          + `<button type="button" class="fz-sub" data-a="tosub">＋ В подтемы «Аятов по темам»</button></div>` : "")
         + `<textarea class="fz-text" maxlength="6000" aria-label="Текст поста, который прочитает диктор"${ok ? "" : " disabled"}>${esc(p.text)}</textarea>`
         + `<div class="fz-meta"></div>`
         + (words ? `<div class="os-sec">Разбор слов</div><div class="fz-words">${words}</div>` : "")
@@ -296,6 +298,13 @@ export async function openFactory({ id, tpl, page, prefs }) {
       const b = e.target.closest("[data-a]"); if (!b || b.disabled) return;
       const a = b.dataset.a, card = b.closest("[data-i]"), i = card ? Number(card.dataset.i) : -1;
       if (a === "tonb") { st.tab = "nb"; paint(); return; }
+      if (a === "tosub") {
+        b.disabled = true;
+        api(`/factory/posts/${p.id}/subtopic`, { method: "POST" })
+          .then((r) => { b.textContent = r.exists ? `Уже есть в подтемах: «${r.name}»` : `Вписано в подтемы: «${r.name}»`; page.toast(r.exists ? "Такая подтема уже есть" : "Тема вписана в подтемы руку"); })
+          .catch((err) => { b.disabled = false; page.toast(err.message); });
+        return;
+      }
       if (a === "topool") { st.tab = "pool"; paint(); sh.body.scrollTop = 0; return; }
       if (a === "up" && i > 0) { [p.parts[i - 1], p.parts[i]] = [p.parts[i], p.parts[i - 1]]; nbPane(); saveNb(true); return; }
       if (a === "del" && i >= 0) { p.parts.splice(i, 1); st.openAr.clear(); nbPane(); saveNb(true); return; }
