@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  estimateSeconds, isQuoteBook, tafsirBookLine, tafsirBookWhen, TAFSIR_BOOK_NOTES, NotebookSchema, dalilSources, newDalilId, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
+  estimateSeconds, isQuoteBook, ANALYSIS_BOOKS, ANALYSIS_BOOKS_DEFAULT, ANALYSIS_MAX_BOOKS, ANALYSIS_PROMPT_DEFAULT, ANALYSIS_PROMPT_MAX, analysisBooks, analysisPrompt, tafsirBookLine, tafsirBookWhen, TAFSIR_BOOK_NOTES, NotebookSchema, dalilSources, newDalilId, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitAyah, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
@@ -9,6 +9,7 @@ import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, isOwner, quranExtras, tafsirLib, type UserRow } from "../lib/db.ts";
 import { MAX_TRANSLATE_CHARS, TranslateError, translateParts, translateTafsir } from "../lib/tafsir-translate.ts";
 import { findQuotes, quotesAllowed } from "../lib/tafsir-quotes.ts";
+import { analysisPromptKey, makeAnalysis } from "../lib/ayah-analysis.ts";
 import { saveDalil } from "../lib/dalil.ts";
 import { logEvent } from "../lib/events.ts";
 import {
@@ -269,6 +270,11 @@ quran.get("/config", async (c) => {
       defaults: QUOTE_BOOKS_DEFAULT,
       // What the AI looks for (Mi 2026-12-19: «Ключевые цитаты», «Логика связки»; later grammar, hadiths and sira…).
       modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, tags: m.tags, defaults: m.defaults, explain: m.explain })),
+    } : null,
+    // «Языковой разбор аята» (Mi 2026-12-20): there where «Цитаты» are open; the books, and the prompt Mi can change.
+    analysis: quotesAllowed(c.env, user) && c.env.ANTHROPIC_API_KEY ? {
+      books: ANALYSIS_BOOKS.map((id) => ({ id, title: QUOTE_BOOKS[id].title, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
+      defaults: ANALYSIS_BOOKS_DEFAULT, maxBooks: ANALYSIS_MAX_BOOKS, promptMax: ANALYSIS_PROMPT_MAX,
     } : null,
   });
 });
@@ -904,6 +910,43 @@ quran.post("/tafsir/quotes", async (c) => {
   if (!isQuoteBook(b.book) || !Number.isInteger(surah) || surah < 1 || surah > 114 || !Number.isInteger(ayah) || ayah < 1 || ayah > (SURAH_AYAHS[surah - 1] ?? 0)) return c.json({ error: "bad_request" }, 400);
   const r = await findQuotes(c.env, b.book, surah, ayah, fetch, c.env.BUCKET, mode);
   if (!r.cached && !r.empty) await logEvent(c.env, c.get("user").id, "quran_tafsir_quotes", { detail: { book: b.book, key: `${surah}:${ayah}`, n: r.quotes.length, mode } });
+  return c.json(r);
+});
+
+/**
+ * «Языковой разбор аята» (Mi 2026-12-20, по его образцу): the prompt is Mi's to read and replace from the page
+ * («чтобы промпт можно было вставлять самому»); an empty one brings the starting prompt back.
+ */
+quran.get("/tafsir/analysis/prompt", async (c) => {
+  const user = c.get("user");
+  if (!quotesAllowed(c.env, user)) return c.json({ error: "forbidden" }, 403);
+  const own = await c.env.BUCKET.get(analysisPromptKey(user.id)).then((o) => o?.text()).catch(() => undefined);
+  const prompt = analysisPrompt(own);
+  return c.json({ prompt, own: prompt !== ANALYSIS_PROMPT_DEFAULT, defaultPrompt: ANALYSIS_PROMPT_DEFAULT });
+});
+quran.put("/tafsir/analysis/prompt", async (c) => {
+  const user = c.get("user");
+  if (!quotesAllowed(c.env, user)) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ prompt?: unknown }>().catch(() => ({} as never));
+  if (b.prompt !== undefined && typeof b.prompt !== "string") return c.json({ error: "bad_request" }, 400);
+  const text = String(b.prompt ?? "").trim();
+  if (text.length > ANALYSIS_PROMPT_MAX) return c.json({ error: "prompt_too_long" }, 400);
+  if (!text || text === ANALYSIS_PROMPT_DEFAULT) await c.env.BUCKET.delete(analysisPromptKey(user.id));
+  else await c.env.BUCKET.put(analysisPromptKey(user.id), text, { httpMetadata: { contentType: "text/plain; charset=utf-8" } });
+  await logEvent(c.env, user.id, "quran_analysis_prompt", { detail: { chars: text.length, own: Boolean(text) && text !== ANALYSIS_PROMPT_DEFAULT } });
+  const prompt = analysisPrompt(text);
+  return c.json({ prompt, own: prompt !== ANALYSIS_PROMPT_DEFAULT });
+});
+/** The analysis of one ayah by the chosen books and the user's prompt; the page asks ayah by ayah. */
+quran.post("/tafsir/analysis", async (c) => {
+  const user = c.get("user");
+  if (!quotesAllowed(c.env, user)) return c.json({ error: "forbidden" }, 403);
+  const b = await c.req.json<{ surah?: unknown; ayah?: unknown; books?: unknown; force?: unknown }>().catch(() => ({} as never));
+  const surah = Number(b.surah), ayah = Number(b.ayah);
+  if (!Number.isInteger(surah) || surah < 1 || surah > 114 || !Number.isInteger(ayah) || ayah < 1 || ayah > (SURAH_AYAHS[surah - 1] ?? 0)) return c.json({ error: "bad_request" }, 400);
+  const own = await c.env.BUCKET.get(analysisPromptKey(user.id)).then((o) => o?.text()).catch(() => undefined);
+  const r = await makeAnalysis(c.env, { surah, ayah, books: analysisBooks(b.books), prompt: analysisPrompt(own), force: b.force === true }, fetch, c.env.BUCKET);
+  if (!r.cached) await logEvent(c.env, user.id, "quran_analysis", { detail: { key: r.key, books: r.books.length, chars: r.text.length } });
   return c.json(r);
 });
 

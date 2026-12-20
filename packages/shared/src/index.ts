@@ -25,5 +25,6 @@ export * from "./yt-trends.ts";
 export * from "./dalil.ts";
 export * from "./factory.ts";
 export * from "./tafsir-books.ts";
+export * from "./ayah-analysis.ts";
 export * from "./id3.ts";
 export * from "./own-meta.ts";
