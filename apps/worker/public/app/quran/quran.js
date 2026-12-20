@@ -4,23 +4,25 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { mountDrum } from "./drum.js?v=20261220wb";
-import { initFrame } from "./frame.js?v=20261220wb";
-import { mountScreen } from "./screen.js?v=20261220wb";
+import { capRows, mountDrum } from "./drum.js?v=20261220nf";
+import { initFrame } from "./frame.js?v=20261220nf";
+import { mountScreen } from "./screen.js?v=20261220nf";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217manual";
-import { openOwnRec } from "./ownrec.js?v=20261220wb";
-import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220wb";
+import { openOwnRec } from "./ownrec.js?v=20261220nf";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220nf";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
-import { initQuotes } from "./quotes.js?v=20261220wb";
-import { openFactory, webPass } from "./factory.js?v=20261220wb";
+import { initQuotes } from "./quotes.js?v=20261220nf";
+import { openFactory, webPass } from "./factory.js?v=20261220nf";
 const KEPT = "quran-config";
+/** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */
+const FRESH_WAIT_MS = 1200;
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
 // Кнопка Telegram «Назад» и «‹» в шапке ведут на главную, не оставляя следа в истории окна
@@ -154,14 +156,7 @@ function themeToRow(r) {
   if (!screen) renderRows();
 }
 function setRows(rs) {
-  const out = [];
-  let left = S.cfg.maxAyahs;
-  for (const r of rs.slice(0, 6)) {
-    if (left <= 0) break;
-    const to = Math.min(r.to, r.from + left - 1);
-    out.push({ surah: r.surah, from: r.from, to });
-    left -= to - r.from + 1;
-  }
+  const out = capRows(rs, S.cfg.maxAyahs);
   if (!out.length) return;
   S.rows = out;
   renderRows();
@@ -2185,11 +2180,13 @@ function setIf(id, v, ok = true) {
 /** The last choice comes back; a link with ayahs (?s=…) keeps its ayahs. */
 function applyPrefs(p, fromLink) {
   if (!fromLink && Array.isArray(p.rows) && p.rows.length) {
-    S.rows = p.rows.map((r) => {
+    // Сохранённый выбор сверх предела ролика (барабан давал закрыть его с перебором) открывается в пределе: иначе текст
+    // аятов не грузится, и карточка показывает 94:5 под строкой с другими аятами (Mi 2026-12-20).
+    S.rows = capRows(p.rows.map((r) => {
       const n = maxOf(r.surah);
       const from = Math.min(Math.max(1, r.from), n);
       return { surah: r.surah, from, to: Math.min(Math.max(from, r.to), n) };
-    });
+    }), S.cfg?.maxAyahs || 30);
   }
   setIf("basmala", p.basmala);
   setIf("istiadha", p.istiadha);
@@ -2430,7 +2427,7 @@ function takeFresh(cfg, kept, fromLink) {
   // New reciters (or their marks) came with the server's answer.
   if (!same(cfg.reciters, kept.reciters)) { const v = $("reciter").value; fillSelect("reciter", cfg.reciters, "ar.alafasy"); setIf("reciter", v); hlRow(); }
   applyFlags();
-  if (!S.touched && !same(cfg.prefs, kept.prefs)) { showPrefs(cfg.prefs, fromLink); drum?.refresh(); syncOpts(); summary(); }
+  if (!S.touched && !same(cfg.prefs, kept.prefs)) { showPrefs(cfg.prefs, fromLink); Q?.restore(cfg.prefs); drum?.refresh(); syncOpts(); summary(); }
   else paintReciters();
   if (screen) { normLook(); const id = curLook(); screen.sync(id); mirror(id, plain(A.P(id))); }
 }
@@ -2811,10 +2808,17 @@ async function init() {
   // The draft opens at once from the copy kept on this phone; a project from «Мои проекты» waits for its own data.
   const kept0 = pid || cyc ? null : recall(KEPT);
   // Копия прошлой версии страницы (без карточки «Стандартный») единому экрану не годится: ждём ответ сервера.
-  const kept = kept0?.std ? kept0 : null;
+  // Свежий ответ обычно приходит быстрее секунды: ждём его, и экран рисуется один раз. Копия в телефоне — только когда
+  // сеть медленная. Раньше экран всегда рисовался из копии, а через миг из ответа сервера, и всё, что между ними
+  // поменялось (QR-код, капсулы, подписи, фон), моргало (Mi 2026-12-20).
+  let kept = kept0?.std ? kept0 : null;
+  if (kept) {
+    const quick = await Promise.race([fresh.catch(() => null), new Promise((ok) => setTimeout(() => ok(null), FRESH_WAIT_MS))]);
+    if (quick) { S.cfg = quick; kept = null; }
+  }
   S.keep = !pid && !cyc;
   try {
-    S.cfg = kept || await fresh;
+    S.cfg = S.cfg || kept || await fresh;
     if (cyc) {
       FZ = await openFactory({ id: cyc, tpl: q.get("tpl") === "1", page: factoryPage(), prefs: S.cfg.prefs });
       S.cfg = { ...S.cfg, prefs: FZ.prefs(), project: null };
@@ -2834,7 +2838,7 @@ async function init() {
   if (s >= 1 && s <= 114) {
     const [a, b] = String(q.get("a") || "1").split("-").map(Number);
     const from = Math.min(Math.max(1, a || 1), maxOf(s));
-    S.rows = [{ surah: s, from, to: Math.min(Math.max(from, b || from), maxOf(s)) }];
+    S.rows = capRows([{ surah: s, from, to: Math.min(Math.max(from, b || from), maxOf(s)) }], S.cfg.maxAyahs);
   }
   fillSelect("reciter", S.cfg.reciters, "ar.alafasy");
   showProject();

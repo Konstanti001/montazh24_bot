@@ -18,6 +18,21 @@ export function nextRow(last, ayahsOf) {
   return last.to < ayahsOf(last.surah) ? { surah: last.surah, from: last.to + 1, to: last.to + 1 } : { surah: Math.min(114, last.surah + 1), from: 1, to: 1 };
 }
 /**
+ * Аяты в пределах ролика (Mi 2026-12-20: вверху стояло «Аль-Анфаль 11–75 · 65 аятов», а текст таких аятов сервер не
+ * отдаёт, и карточка застывала на 94:5): лишнее срезается с конца, фрагменты целиком за пределом уходят, первый остаётся.
+ */
+export function capRows(rows, max, frags = MAX_FRAGMENTS) {
+  const out = [];
+  let left = max;
+  for (const r of rows.slice(0, frags)) {
+    if (left <= 0) break;
+    const to = Math.min(r.to, r.from + left - 1);
+    out.push({ surah: r.surah, from: r.from, to });
+    left -= to - r.from + 1;
+  }
+  return out;
+}
+/**
  * Темы выбранных аятов для строки под надписью наверху барабана (просьба Mi 2026-12-19: «чтобы было понятно границы»):
  * `themes` — темы одной разметки ({surah, from, to, name}), ответ — темы, которых касаются аяты from…to суры, по порядку.
  */
@@ -253,7 +268,17 @@ export function mountDrum(o) {
     o.onShow?.();
   }
   function hide() {
-    if (!open) return; open = false; render();
+    if (!open) return; open = false;
+    // Закрыли с перебором: лишние аяты с конца уходят сразу, и строка наверху, карточка и полоска показывают то, что соберётся.
+    const n = total();
+    if (n > o.maxAyahs) {
+      const rows = o.rows(), next = capRows(rows, o.maxAyahs);
+      rows.splice(0, rows.length, ...next);
+      cur = clamp(cur, 0, rows.length - 1);
+      o.onChange();
+      o.onTrim?.(n, next);
+    }
+    render();
     if (o.label) home = homeOf();
     const to = toField(); void live.offsetWidth;
     live.style.transition = "transform .5s cubic-bezier(.2,.8,.2,1), opacity .22s ease .26s"; live.style.transform = to;

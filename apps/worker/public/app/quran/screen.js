@@ -2,11 +2,11 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261220wb";
-import { mountDrum } from "./drum.js?v=20261220wb";
+import { stackZones } from "./zones.js?v=20261220nf";
+import { mountDrum } from "./drum.js?v=20261220nf";
 import { pushBack } from "../backstack.js";
-import { SRC_MARK } from "./themes.js?v=20261220wb";
-import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220wb";
+import { SRC_MARK } from "./themes.js?v=20261220nf";
+import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220nf";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -674,8 +674,15 @@ export function mountScreen(A, H) {
     chipsPaint(); dxPaint();
   }
   /** Капсулы. «Тема» есть только там, где открыты «Аяты по темам» (как тумблер «Тема» раньше). */
+  // Тот же набор не собирается заново, а новая капсула сразу встаёт включённой или выключенной: иначе зелёные галочки
+  // гасли и проявлялись при каждом открытии экрана (Mi 2026-12-20: «моргает панель»).
+  let chipSet = "";
   function buildChips() {
-    chips.innerHTML = CHIPS.filter(([k]) => (k !== "topic" || H.topicsOn()) && (k !== "qrOn" || H.quotesOn())).map(([k, t]) => `<button type="button" class="cp" data-k="${k}" role="switch"><i></i>${t}</button>`).join("");
+    const list = CHIPS.filter(([k]) => (k !== "topic" || H.topicsOn()) && (k !== "qrOn" || H.quotesOn()));
+    const set = list.map(([k]) => k).join("|");
+    if (set === chipSet) return;
+    chipSet = set;
+    chips.innerHTML = list.map(([k, t]) => { const on = !!flag(k); return `<button type="button" class="cp${on ? " on" : ""}" data-k="${k}" role="switch" aria-checked="${on}"><i></i>${t}</button>`; }).join("");
   }
   chips.addEventListener("click", (e) => { const b = e.target.closest(".cp"); if (b) setFlag(b.dataset.k, !flag(b.dataset.k)); });
   function chipsPaint() { chips.querySelectorAll(".cp").forEach((b) => { const on = !!flag(b.dataset.k); b.classList.toggle("on", on); b.setAttribute("aria-checked", on); }); }
@@ -1176,6 +1183,7 @@ export function mountScreen(A, H) {
   }
   let dxBack = null;
   const drum = mountDrum({ field: $("hdr"), label: $("hv"), surahs: D.surahs, rows: () => S.rows, maxAyahs: D.maxAyahs, extra: dx, onChange: onRows,
+    onTrim: () => toast(`Не больше ${D.maxAyahs} аятов в ролике: оставил ${A.selLabel()}`),
     // Темы выбранных аятов и их границы (Mi 2026-12-19), только где открыты «Аяты по темам».
     topics: () => (H.topicsOn() ? H.themeList() : null), topicSrc: () => TOPIC_SRC_LABEL[H.topicSrc()] || "руку", topicMark: () => SRC_MARK[H.topicSrc()] || SRC_MARK.ruku,
     nextTopicSrc: () => { const order = ["ruku", "qul", "zuhayli"]; H.setTopicSrc(order[(order.indexOf(H.topicSrc()) + 1) % order.length]); },
@@ -1214,10 +1222,11 @@ export function mountScreen(A, H) {
    */
   function sync(id) {
     A.forget();
-    freshPins(); buildChips();
+    freshPins();
     const want = id || S.look;
     S.look = A.looks().some((l) => l.id === want) ? want : H.posts && H.posts() ? A.looks()[0].id : "std";
     committed = S.look;
+    buildChips(); chipsPaint();
     A.buildTL(); S.t = Math.min(S.t, A.limit()); A.setCur(A.at(S.t));
     pinsAll().forEach((b) => b.classList.toggle("on", b.dataset.id === S.look));
     layout();

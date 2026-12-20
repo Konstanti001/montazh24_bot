@@ -36,4 +36,9 @@ export function patchKept(name, change) {
   if (v) remember(name, change(v));
 }
 
-export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/**
+ * Same data, whatever the order of the keys: the server hands the saved choice back in its own key order, and a plain
+ * JSON comparison called it changed on every visit (the page then drew itself twice, Mi 2026-12-20: «моргает»).
+ */
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => [k, sorted(v[k])])) : v);
+export const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
