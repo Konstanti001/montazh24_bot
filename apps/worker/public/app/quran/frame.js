@@ -272,6 +272,8 @@ export function initFrame(H) {
     // «Контент-завод»: тафсир листается на полоске после аятов, строка за строкой, как он пойдёт в ролике.
     const tail = H.tailLines && H.tailLines();
     TL.tail = tail && tail.sec > 0 && tail.lines.length ? tail : null;
+    // Пост озвучен: его тафсир звучит на хвосте (страница даёт куски диктора по ключу `fz-tf`, только на ▶).
+    if (TL.tail && H.tailVoiced && H.tailVoiced()) TL.audio = [...TL.audio, { tts: true, key: "fz-tf", url: "", at: TL.total, dur: TL.tail.sec }];
   }
   const limit = () => TL.total + (TL.tail ? TL.tail.sec : 0);
   /** Что показывает кадр в момент t: какой аят (от него фон), что на экране (part меняется вместе с текстом) и звучащие слова. */

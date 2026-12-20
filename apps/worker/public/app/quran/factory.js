@@ -487,10 +487,23 @@ export async function openFactory({ id, tpl, page, prefs }) {
       const p = cur;
       if (p && p.state === "voiced") {
         try { Object.assign(p, await put(`/factory/posts/${p.id}`, { state: "review" })); } catch { /* останется «Послушать» до перезагрузки */ }
+        if (cur === p) page.screen().refreshTL(false);
         page.toast("Голос сменён. Нажмите «Озвучить», чтобы послушать новым голосом");
         paintDock();
       }
     });
+  }
+  /**
+   * Озвучка тафсира поста для полоски предпросмотра: та же, что «Озвучить» (сервер хранит записи, повтор быстрый);
+   * ссылки живут час, поэтому через 50 минут просим заново.
+   */
+  const VOICE_TTL = 50 * 60e3;
+  async function tailVoice() {
+    const p = cur; if (!p || !p.text) return null;
+    if (p.voiceRec?.text === p.text && Date.now() - p.voiceRec.at < VOICE_TTL) return p.voiceRec;
+    const r = await page.voice(p.text);
+    p.voiceRec = { text: p.text, parts: r.parts || [], rate: r.rate, at: Date.now() };
+    return p.voiceRec;
   }
   async function voice() {
     const p = cur; if (!p) return;
@@ -499,9 +512,11 @@ export async function openFactory({ id, tpl, page, prefs }) {
     voicing = true; paintDock();
     try {
       const r = await page.voice(p.text);
+      p.voiceRec = { text: p.text, parts: r.parts || [], rate: r.rate, at: Date.now() };
       if (p.state === "review") Object.assign(p, await put(`/factory/posts/${p.id}`, { state: "voiced" }));
       voicing = false;
-      if (cur === p) playParts(r.parts || [], r.rate);
+      // Полоска предпросмотра пересобирается: озвученный тафсир теперь звучит и в ней, после аятов.
+      if (cur === p) { page.screen().refreshTL(false); playParts(r.parts || [], r.rate); }
     } catch (e) { page.toast(e.message || "Не получилось озвучить"); }
     voicing = false; paintDock();
   }
@@ -568,6 +583,8 @@ export async function openFactory({ id, tpl, page, prefs }) {
     },
     locked: () => !tpl && locked,
     tail: () => (tpl || !cur || !cur.text ? null : tailLines(cur.text, page.tailSec())),
+    tailVoiced: () => !tpl && !!cur && !!cur.text && cur.state === "voiced" && !plain(cur),
+    tailVoice,
     makeLabel: () => (tpl ? "Одобрить вид" : ""),
     lead: () => (tpl ? (once ? "Вид ролика" : `Вид треда «${cycle.name}»`) : once ? "" : cur ? `№${cur.n}` : ""),
     make,
