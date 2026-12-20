@@ -93,7 +93,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     $("fzLock").setAttribute("aria-label", locked ? "Замочек закрыт. Открыть настройки шаблона" : "Замочек открыт. Закрыть настройки");
     $("fzLock").setAttribute("aria-pressed", String(!locked));
     const p = cur, st = p ? p.state : "";
-    const note = !p ? (once ? (cycle.counts.ready ? "Ролик смонтирован и придёт в чат бота" : "Ролик готовится. Он появится здесь через несколько минут") : cycle.status === "done" ? "Аяты цикла закончились, все посты проверены" : cycle.counts.preparing || cycle.status === "active" ? "Посты готовятся. Первый появится через несколько минут" : "Цикл на паузе: новые посты не готовятся")
+    const note = !p ? (once ? (cycle.counts.ready ? "Ролик смонтирован и придёт в чат бота" : "Ролик готовится. Он появится здесь через несколько минут") : cycle.status === "done" ? "Аяты треда закончились, все посты проверены" : cycle.counts.preparing || cycle.status === "active" ? "Посты готовятся. Первый появится через несколько минут" : "Тред на паузе: новые посты не готовятся")
       : st === "preparing" ? "ИИ собирает текст из книг. Обычно это несколько минут" : st === "failed" ? p.error || "Пост не получился" : "";
     dock.querySelector(".fz-note").textContent = note;
     dock.querySelector(".fz-note").classList.toggle("hidden", !note || !locked);
@@ -114,7 +114,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     if (page.inTelegram) return;
     app.classList.add("fz-web");
     const back = document.createElement("button");
-    back.type = "button"; back.className = "gbtn fz-back"; back.setAttribute("aria-label", "К циклу"); back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    back.type = "button"; back.className = "gbtn fz-back"; back.setAttribute("aria-label", "К треду"); back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     back.onclick = home; $("hdr").before(back);
   }
   function buildDock() {
@@ -390,7 +390,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
         api(`/factory/posts/${p.id}/redo`, { method: "POST", body: JSON.stringify({ wish }) }).then(() => { sh.close(); page.toast("Собираю заново. Пост вернётся в ленту через несколько минут"); return refresh(); }).catch((err) => page.toast(err.message));
       } else if (a === "skip") {
         clearTimeout(t);
-        page.screen().ask("Пропустить пост?", "Он уйдёт из ленты, цикл пойдёт дальше. Вернуть его можно на странице цикла.", [["Отмена"], ["Пропустить", () => {
+        page.screen().ask("Пропустить пост?", "Он уйдёт из ленты, тред пойдёт дальше. Вернуть его можно на странице треда.", [["Отмена"], ["Пропустить", () => {
           put(`/factory/posts/${p.id}`, { state: "skipped" }).then(() => { sh.close(); drop(p); }).catch((err) => page.toast(err.message));
         }]]);
       }
@@ -500,7 +500,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     locked: () => !tpl && locked,
     tail: () => (tpl || !cur || !cur.text ? null : tailLines(cur.text, page.tailSec())),
     makeLabel: () => (tpl ? "Одобрить вид" : ""),
-    lead: () => (tpl ? (once ? "Вид ролика" : `Вид цикла «${cycle.name}»`) : once ? "" : cur ? `№${cur.n}` : ""),
+    lead: () => (tpl ? (once ? "Вид ролика" : `Вид треда «${cycle.name}»`) : once ? "" : cur ? `№${cur.n}` : ""),
     make,
     built,
     sources,

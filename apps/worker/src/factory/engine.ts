@@ -140,7 +140,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
   const poster = { ar: ayahs[0]?.ar ?? "", tr: ayahs[0]?.tr ?? "" };
   const maxChars = postChars(s, post, ayahs);
   if (!cands.length) {
-    await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: found.length && s.tags.length ? "По темам цикла к этим аятам ничего не нашлось (весь набор книг виден во вкладке «Набор»). Пропустите пост или добавьте темы в настройках цикла." : "В выбранных книгах к этим аятам ничего не нашлось. Поменяйте книги или «Что искать» в настройках цикла." });
+    await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: found.length && s.tags.length ? "По темам треда к этим аятам ничего не нашлось (весь набор книг виден во вкладке «Набор»). Пропустите пост или добавьте темы в настройках треда." : "В выбранных книгах к этим аятам ничего не нашлось. Поменяйте книги или «Что искать» в настройках треда." });
     return true;
   }
   const wish = post.content.wish?.trim();
@@ -155,7 +155,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
   if (res.stop_reason === "refusal") throw new Error("ИИ отказался отвечать");
   const parts = cleanSelection(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), cands, notebookChars(maxChars));
   if (!parts.length) {
-    await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: "ИИ не нашёл в книгах подходящих мест под наказ цикла. Нажмите «Собрать заново» или поправьте наказ." });
+    await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: "ИИ не нашёл в книгах подходящих мест под наказ треда. Нажмите «Собрать заново» или поправьте наказ." });
     return true;
   }
   // Шаг 3, «Пост»: ИИ пишет 2–3 мысли только из блокнота.
