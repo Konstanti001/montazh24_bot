@@ -1,13 +1,14 @@
 import { applyLogo } from "./logo.ts";
 import { musicKeyFor } from "./music.ts";
 import { getContainer } from "@cloudflare/containers";
-import { estimateSeconds, quranEstimateSec, parseBrandbook, parseTextReelSpec, type TextReelMedia, type TextReelRequest } from "@montazher/shared";
+import { estimateSeconds, quranEstimateSec, parseBrandbook, parseTextReelSpec, STOCK_THEMES, type TextReelMedia, type TextReelRequest } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken } from "./crypto.ts";
 import type { JobRow, ProjectRow } from "./db.ts";
 import { markAccepted } from "./job-steps.ts";
 import { keys, presign } from "./r2.ts";
 import { ownVoiceIds, stockMedia } from "./textreels.ts";
+import { meaningMedia } from "./stock-meaning.ts";
 import { photoMedia } from "./photos.ts";
 import { istiadhaKey, qfAyahWords, recitationKey, tafsirOwnKey, tafsirPlan, translationPlan, type TafsirPiece } from "./quran.ts";
 import { ownAyahJoins } from "./own-reciters.ts";
@@ -43,7 +44,15 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
         ? Math.min(30, Math.max(1, q0.ayahs.length + (q0.tafsir ? Math.ceil(estimateSeconds(q0.tafsir.text, spec.speed, spec.pauseSec) / spec.visuals.shotSec) : 0)))
         : Math.min(30, Math.max(3, Math.ceil(est / spec.visuals.shotSec) - media.length));
       const [w, h] = brandbook.format === "16:9" ? [16, 9] : [9, 16];
-      media.push(...(await stockMedia(env, spec, need, h > w).catch((e) => { console.error("stock failed", e); return []; })).map((m) => ({ url: m.url, type: m.type })));
+      // «По смыслу аятов» (Mi 2026-12-20): each ayah and tafsir sentence its own shot by what it speaks of.
+      const byMeaning = q0 && spec.visuals.meaning
+        ? await meaningMedia(env, {
+          ayahs: q0.ayahs, read: q0.read, speed: spec.speed, tafsirText: q0.tafsir?.text, source: spec.visuals.source, noPeople: spec.visuals.noPeople,
+          fallback: spec.visuals.query || (spec.visuals.themes[0] ? STOCK_THEMES[spec.visuals.themes[0]].q : ""),
+        }, h > w).catch((e) => { console.error("stock by meaning failed", e); return []; })
+        : [];
+      if (byMeaning.length) media.push(...byMeaning.map((m) => ({ url: m.url, type: m.type, ...(m.beat !== undefined ? { beat: m.beat } : {}) })));
+      else media.push(...(await stockMedia(env, spec, need, h > w).catch((e) => { console.error("stock failed", e); return []; })).map((m) => ({ url: m.url, type: m.type })));
     }
   }
   const musicKey = await musicKeyFor(env, job.user_id, brandbook.audio.music);

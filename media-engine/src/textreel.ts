@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
+import { beatPicks,
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
   QURAN_RECITERS, QURAN_RECITERS_AR, type BuiltinReciter, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLang, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText, dalilLink,
@@ -135,7 +135,8 @@ const round3 = (x: number) => Math.round(x * 1000) / 1000;
 
 // ---------- pictures ----------
 
-export interface MediaFile { path: string; type: "image" | "video"; duration?: number; fps?: number }
+/** `beat`: «По смыслу аятов», the piece of the reading the shot was found for (see TextReelMedia.beat). */
+export interface MediaFile { path: string; type: "image" | "video"; duration?: number; fps?: number; beat?: number }
 
 const MIX_MOTIONS = ["zoomin", "pan", "flyin", "zoomout", "fall", "pan", "zoomin", "flyin"] as const;
 const MIX_TRANSITIONS = ["fade", "slideleft", "wipeleft", "hblur", "zoomin", "circleopen", "fade", "slideleft"] as const;
@@ -419,7 +420,7 @@ function shuffled<T>(a: T[], seed: number): T[] {
  * Without any picture a dark animated background is used, so the video is still made.
  */
 export async function buildSource(dir: string, media: MediaFile[], voicePath: string, total: number, spec: TextReelSpec, b: Brandbook,
-  timing?: { beats: number[]; words: number[]; holds?: [number, number][] }): Promise<string> {
+  timing?: { beats: number[]; words: number[]; holds?: [number, number][]; ids?: number[][] }): Promise<string> {
   const { w: W, h: H } = frameSize(b);
   const v = spec.visuals;
   const overlap = overlapFor(v.transition);
@@ -435,8 +436,16 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
     : v.fit === "last" && hasClip ? lastDurations(lens(), total, overlap)
     : null;
   if (v.fit === "ayah" && timing?.beats.length) {
-    durs = beatDurations(timing.beats.map((t) => (t > 0 ? t - overlap / 2 : t)), total, overlap, timing.words, undefined, timing.holds);
+    const beats = timing.beats.map((t) => (t > 0 ? t - overlap / 2 : t));
+    durs = beatDurations(beats, total, overlap, timing.words, undefined, timing.holds);
     pickAt = (i) => (items.length ? items[i % items.length]! : null);
+    // «По смыслу аятов» (Mi 2026-12-20): each shot takes the frame found for its own ayah or tafsir sentence.
+    if (timing.ids && !v.shuffle && items.some((m) => m.beat !== undefined)) {
+      const starts: number[] = [];
+      durs.reduce((at, d) => { starts.push(at); return at + d - overlap; }, 0);
+      const picks = beatPicks(items.map((m) => m.beat), beats, timing.ids, starts);
+      pickAt = (i) => items[picks[i] ?? -1] ?? (items.length ? items[i % items.length]! : null);
+    }
   } else if (natural) {
     durs = natural;
     pickAt = (i) => items[i] ?? null;
@@ -685,7 +694,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     let labels: ReelLabel[] | undefined;
     let voice: { path: string; words: Word[]; duration: number };
     // «По аятам»: where each ayah and the tafsir begin, and the word starts (to split a long ayah).
-    let timing: { beats: number[]; words: number[]; holds: [number, number][] } | undefined;
+    let timing: { beats: number[]; words: number[]; holds: [number, number][]; ids?: number[][] } | undefined;
     let b = parseBrandbook(job.brandbook);
     if (spec.quran) {
       // The tafsir is voiced first (the page shows it as its own stage), then the ayahs; it is heard after them.
@@ -709,12 +718,16 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
         beats: r.spans.map((s, i) => (i ? s.start : 0)), words: r.words.filter((w) => !w.hold).map((w) => w.start),
         // From a little before the reciter stops to the end of the translation's reading: no new shot (Mi 2026-12-17).
         holds: r.words.filter((w) => w.hold).map((w) => [round3(w.start - MIN_SHOT), w.end] as [number, number]),
+        // The ayahs each block holds (ayahs read on without a stop are one block), for shots found by meaning.
+        ids: r.groups.length === r.spans.length ? r.groups : r.spans.map((_, i) => [i]),
       };
       labels = r.labels.length ? r.labels : undefined;
       if (tafsir) {
         const joined = await joinTafsir(dir, r.path, r.duration, tafsir.path);
         const placed = tafsir.words.map((w) => ({ ...w, start: round3(w.start + joined.offset), end: round3(w.end + joined.offset) }));
-        timing.beats.push(...tafsirSentenceStarts(placed, joined.offset));
+        const ts = tafsirSentenceStarts(placed, joined.offset);
+        timing.beats.push(...ts);
+        timing.ids!.push(...ts.map((_, k) => [spec.quran!.ayahs.length + k]));
         timing.words.push(...placed.map((w) => w.start));
         const words = [...r.words];
         if (spec.quran.tafsir!.showText) {
@@ -779,7 +792,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
         await download(m.url, path, m.type === "video" ? 400 * 1024 * 1024 : 40 * 1024 * 1024);
         const info = await probe(path);
         if (!info.hasVideo) continue;
-        media.push({ path, type: m.type, ...(m.type === "video" ? { duration: info.duration, fps: info.fps } : {}) });
+        media.push({ path, type: m.type, ...(m.type === "video" ? { duration: info.duration, fps: info.fps } : {}), ...(Number.isInteger(m.beat) ? { beat: m.beat } : {}) });
       } catch (e) {
         console.error(`media ${i} skipped for ${job.jobId}:`, e); // one bad file does not stop the video
       }
