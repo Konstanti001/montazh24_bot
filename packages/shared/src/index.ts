@@ -23,3 +23,4 @@ export * from "./tafsir-quotes.ts";
 export * from "./yt-trends.ts";
 export * from "./dalil.ts";
 export * from "./factory.ts";
+export * from "./tafsir-books.ts";

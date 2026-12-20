@@ -4,22 +4,22 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { mountDrum } from "./drum.js?v=20261220sd";
-import { initFrame } from "./frame.js?v=20261220sd";
-import { mountScreen } from "./screen.js?v=20261220sd";
+import { mountDrum } from "./drum.js?v=20261220bk";
+import { initFrame } from "./frame.js?v=20261220bk";
+import { mountScreen } from "./screen.js?v=20261220bk";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
 import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217manual";
-import { openOwnRec } from "./ownrec.js?v=20261220sd";
-import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220sd";
+import { openOwnRec } from "./ownrec.js?v=20261220bk";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220bk";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
-import { initQuotes } from "./quotes.js?v=20261220sd";
-import { openFactory, webPass } from "./factory.js?v=20261220sd";
+import { initQuotes } from "./quotes.js?v=20261220bk";
+import { openFactory, webPass } from "./factory.js?v=20261220bk";
 const KEPT = "quran-config";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -996,7 +996,7 @@ function renderTfList() {
   box.innerHTML = TF_KINDS.map(([kind, head]) => {
     const items = list.filter((t) => tfGroup(t) === kind);
     return items.length ? `<div class="tf-sec tq-g-${kind}">${head}</div><div class="tf-grp tq-g-${kind}" role="radiogroup" aria-label="${head}">`
-      + items.map((t) => `<button type="button" class="tf-li" role="radio" aria-checked="false" data-id="${esc(t.id)}"><span class="tf-nm">${esc(t.title.replace(/\s*\((языковой разбор|языковой)\)$/, ""))}${t.about ? `<small>${esc(t.about)}</small>` : ""}</span><i class="tf-tick" aria-hidden="true"></i></button>`).join("")
+      + items.map((t) => `<button type="button" class="tf-li" role="radio" aria-checked="false" data-id="${esc(t.id)}"><span class="tf-nm">${esc(t.title.replace(/\s*\((языковой разбор|языковой)\)$/, ""))}${t.sub ? `<small class="book">${esc(t.sub)}</small>` : ""}${t.about ? `<small${t.sub ? ' class="fame"' : ""}>${esc(t.about)}</small>` : ""}</span><i class="tf-tick" aria-hidden="true"></i></button>`).join("")
       + `</div>` : "";
   }).join("");
   paintTfList();

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_TAGS, QURAN_TAFSIRS, arabicSkeleton, ayahOfPassage, ayahOfRuMark, bookSentences,
+  QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, TAFSIR_BOOK_NOTES, tafsirBookLine, QUOTE_TAGS, QURAN_TAFSIRS, arabicSkeleton, ayahOfPassage, ayahOfRuMark, bookSentences,
   cleanBookText, cleanQuotePicks, isQuoteBook, isQuoteMode, passageText, QUOTE_MODES, quoteBudget, withoutPageMarks, withoutRuMarks,
 } from "./index.ts";
 
@@ -117,4 +117,14 @@ test("ответ ИИ в «Логике связки»: только темы р
   assert.ok(p[0]!.why?.startsWith("Ибн Ашур"));
   const k = cleanQuotePicks('[{"s":1,"e":1,"tag":"link","ayah":5}]', t, s, { max: 10, ayahs: [5], needRu: false });
   assert.equal(k[0]!.tag, "meaning", "в ключевых цитатах темы логики не берутся");
+});
+
+test("у каждой книги понятная подпись: перевод названия и чем она выдающаяся (Mi 2026-12-20)", () => {
+  for (const id of [...Object.keys(QUOTE_BOOKS), ...Object.keys(QURAN_TAFSIRS)]) {
+    const n = TAFSIR_BOOK_NOTES[id];
+    assert.ok(n, `подпись для ${id}`);
+    assert.ok(n.name && n.fame.length >= 40 && n.fame.length <= 130, `${id}: «чем выдающаяся» в одну-две строки`);
+  }
+  assert.equal(tafsirBookLine("nazam-al-durar-al-biqa-i"), "Назм ад-дурар — «Нанизывание жемчужин», XV\u00a0век");
+  assert.equal(tafsirBookLine("нет-такой"), "");
 });

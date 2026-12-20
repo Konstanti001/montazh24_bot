@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  CycleSettingsSchema, cycleBooks, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
+  CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
   SURAH_NAMES, templatePrefs, unitLabel, type QuoteModeId,
 } from "@montazher/shared";
 import { isOwner, QuranError, type Env, type UserRow } from "./bridge.ts";
@@ -49,7 +49,7 @@ const postView = (p: Post) => ({
 factory.get("/meta", (c) => c.json({
   modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, defaults: m.defaults })),
   levels: Object.entries(FACTORY_LEVELS).map(([id, l]) => ({ id, title: l.title, about: l.about })),
-  books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, lang: b.lang, group: b.group })),
+  books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, lang: b.lang, group: b.group, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
   surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
   juz: JUZ_STARTS,
   defaults: CycleSettingsSchema.parse({}),

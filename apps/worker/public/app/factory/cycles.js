@@ -97,7 +97,7 @@ async function showCycle(id) {
     + `<label class="li"><span class="nm">Шаг</span><select id="step">${opt(STEPS, stepVal)}</select></label></div>`
     + `<div class="note">${started ? "Начало цикла уже не меняется: первый пост создан. " : ""}Руку — смысловой отрывок суры. В коротких сурах удобно идти по руку, в длинных — по одному или нескольким аятам.</div>`
     + `<div class="sec">Книги</div>`
-    + GROUPS.map(([g, t]) => { const list = M.books.filter((b) => b.group === g); return list.length ? `<div class="note" style="padding:8px 4px 6px">${t}</div><div class="grp">${list.map((b) => `<label class="li"><span class="nm">${esc(b.title)}<small>${esc(b.book)}</small></span><input type="checkbox" data-book="${esc(b.id)}"${books.has(b.id) ? " checked" : ""} /></label>`).join("")}</div>` : ""; }).join("")
+    + GROUPS.map(([g, t]) => { const list = M.books.filter((b) => b.group === g); return list.length ? `<div class="note" style="padding:8px 4px 6px">${t}</div><div class="grp">${list.map((b) => `<label class="li"><span class="nm">${esc(b.title)}<small class="book">${esc(b.line || b.book)}</small>${b.fame ? `<small class="fame">${esc(b.fame)}</small>` : ""}</span><input type="checkbox" data-book="${esc(b.id)}"${books.has(b.id) ? " checked" : ""} /></label>`).join("")}</div>` : ""; }).join("")
     + `<div class="note">Чем больше книг, тем дольше и дороже готовится каждый пост. Обычно хватает трёх или четырёх.</div>`
     + `<div class="sec">Расписание и запас</div><div class="grp">`
     + `<label class="li"><span class="nm">Роликов в день</span><select id="perDay">${opt([[1, "1"], [2, "2"]], s.times.length)}</select></label>`

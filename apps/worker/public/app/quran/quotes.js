@@ -29,7 +29,7 @@ export function initQuotes(d) {
     $("tqBooks").innerHTML = GROUPS.map(([g, head]) => {
       const items = cfg.books.filter((b) => b.group === g);
       return items.length ? `<div class="tq-gh tq-g-${g}">${head}</div><div class="tf-grp tq-g-${g}">` + items.map((b) =>
-        `<label class="tf-li tq-book"><span class="tf-nm">${esc(b.title)}<small>${esc(b.book)}</small></span><input type="checkbox" class="switch" data-book="${esc(b.id)}"${st.books.has(b.id) ? " checked" : ""} /></label>`).join("") + `</div>` : "";
+        `<label class="tf-li tq-book"><span class="tf-nm">${esc(b.title)}<small class="book">${esc(b.line || b.book)}</small>${b.fame ? `<small class="fame">${esc(b.fame)}</small>` : ""}</span><input type="checkbox" class="switch" data-book="${esc(b.id)}"${st.books.has(b.id) ? " checked" : ""} /></label>`).join("") + `</div>` : "";
     }).join("");
   }
   function renderModes() {
