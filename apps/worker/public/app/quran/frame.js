@@ -41,7 +41,8 @@ export function screenAt(words, phrases, t) {
     const parts = ws.slice(gs, ge + 1).map((w) => w.w);
     const from = parts.slice(0, i - gs).join(" ").split(" ").filter(Boolean).length;
     const n = parts[i - gs].split(" ").filter(Boolean).length;
-    return { ar: parts.join(" "), tr, key: `g${gs}|${pi}`, act: held ? null : [from, from + n - 1] };
+    // Часть аята снова на экране, пока диктор читает её кусок перевода (`again`): ни одно слово не горит.
+    return { ar: parts.join(" "), tr, key: `g${gs}|${pi}`, act: held || ws[i].again ? null : [from, from + n - 1] };
   }
   return { ar: ws[i].w || "", tr, key: `${i}|${pi}`, act: null };
 }
