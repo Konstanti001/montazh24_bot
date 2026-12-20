@@ -5,13 +5,13 @@ import {
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
-import { addSubtopic, isOwner, QuranError, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, isOwner, notebookKey, QuranError, type Env, type UserRow } from "./bridge.ts";
 import {
-  countPosts, createCycle, deleteCycle, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
+  countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
 } from "./db.ts";
 import { createNextPost, draftPrompt, keepInNotebook, resizePost, writePost } from "./engine.ts";
-import { loadPool } from "./pool.ts";
+import { loadPool, poolKey } from "./pool.ts";
 
 /**
  * The pages of «Контент-завод» talk to these addresses. Only the owner: the cycles spend the AI and publish under his
@@ -292,4 +292,25 @@ factory.put("/posts/:id/theme", async (c) => {
   }
   await updatePost(c.env, p.id, { content: { ...p.content, theme } });
   return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/**
+ * «Пересобрать посты» (Mi 2026-12-20: «как эту очередь сбросить… и запустить по-новому»): посты, которые ещё не ушли
+ * на монтаж, удаляются, цикл встаёт на первый аят первого из них и готовит посты заново по нынешним настройкам
+ * (шаг «Руку по темам», три шага, темы). Готовые к выходу ролики не трогаются.
+ */
+factory.post("/cycles/:id/restart", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const gone = await dropPosts(c.env, cy.id);
+  if (gone.length) {
+    const first = gone.reduce((a, b) => (b.surah < a.surah || (b.surah === a.surah && b.from < a.from) ? b : a));
+    await updateCycle(c.env, cy.id, { cursor: { surah: first.surah, ayah: first.from }, ...(cy.status === "done" ? { status: "active" as const } : {}) });
+    await Promise.all(gone.map((p) => Promise.resolve().then(() => c.env.BUCKET.delete(poolKey(p.id))).catch(() => {})));
+    const ids = new Set(gone.map((p) => `fz-${p.id}-`));
+    const key = notebookKey(cy.userId);
+    const nb = await c.env.BUCKET.get(key).then((o) => o?.json<{ items: { id: string }[] }>()).catch(() => null);
+    if (nb?.items) await c.env.BUCKET.put(key, JSON.stringify({ items: nb.items.filter((x) => ![...ids].some((pre) => x.id.startsWith(pre))) }), { httpMetadata: { contentType: "application/json" } });
+  }
+  await start(c.env, cy.id);
+  return c.json({ dropped: gone.length, cycle: await cycleView(c.env, (await getCycle(c.env, cy.id, null))!) });
 });
