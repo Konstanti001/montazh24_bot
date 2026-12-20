@@ -226,6 +226,10 @@ body.picking .drum .live { opacity: 1; }
 .drum.with-tp .box { transform: translate(-50%, calc(-50% - var(--tpx, 0px) / 2)); }
 body.picking .drum.with-tp .box { transition: transform .32s var(--ease); }
 .drum .it.tb::before { content: ""; position: absolute; top: 0; left: 50%; width: 30px; margin-left: -15px; height: 2px; border-radius: 1px; background: var(--accent); opacity: .75; }
+/* Аяты заданы постом «Контент-завода»: без колёс и строки тем, под названием суры — «аяты N–M». */
+.drum.fixed .caps, .drum.fixed .wz, .drum.fixed .frs, .drum.fixed .tp { display: none; }
+.drum.fixed .la[hidden] { display: block; }
+.drum.fixed.with-tp .box { transform: translate(-50%, -50%); }
 .drum .caps, .drum .wheels { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px; gap: 4px; }
 .drum .caps { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--hint); text-align: center; margin-bottom: -8px; }
 .drum .wz { position: relative; }
