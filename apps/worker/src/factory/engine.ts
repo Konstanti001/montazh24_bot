@@ -3,9 +3,9 @@ import {
   byCycleTags, cleanSelection, questionTheme, talkChars, partPiece, reelChars, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themeHints, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
   writeSystem, writeUser, type FactoryPart, type FactoryTheme, type NotebookItem, type QuoteBookId, type QuoteModeId, type TafsirQuote,
 } from "@montazher/shared";
-import { fetchAyahs, findQuotes, notebookKey, QuranError, subtopicEdits, themeNames, type Env } from "./bridge.ts";
+import { fetchAyahs, findQuotes, meaningMedia, notebookKey, QuranError, subtopicEdits, themeNames, type Env } from "./bridge.ts";
 import { loadPool, poolKey } from "./pool.ts";
-import { activeCycles, addPost, countPosts, getCycle, getPost, RESERVE_STATES, stuckPosts, updateCycle, updatePost, type Cycle, type Post } from "./db.ts";
+import { activeCycles, addPost, claimCursor, countPosts, getCycle, getPost, RESERVE_STATES, stuckPosts, updateCycle, updatePost, type Cycle, type Post } from "./db.ts";
 
 /**
  * The engine of «Контент-завод». Every 10 minutes (the cron the bot already has) each active cycle gets its next post
@@ -15,7 +15,12 @@ import { activeCycles, addPost, countPosts, getCycle, getPost, RESERVE_STATES, s
  */
 const MAX_TRIES = 6;
 /** New (not kept) book readings in one step, and how long a step may run. */
-const FRESH_PER_STEP = 6, STEP_MS = 120_000;
+const FRESH_PER_STEP = 10, STEP_MS = 150_000;
+/** Book readings of one post at a time (Mi 2026-12-20 «очень медленно»: было 3). */
+const READERS = 5;
+/** The AI is busy (too many requests at once): the step waits this long and goes on, it is not a failure. */
+const BUSY_WAIT = 45;
+const busy = (e: unknown) => [429, 503, 529].includes(Number((e as { status?: unknown })?.status));
 const MAX_CANDIDATES = 90, MAX_CANDIDATE_CHARS = 60_000;
 
 const send = (env: Env, postId: string, delaySeconds = 0) => env.RENDER_QUEUE.send({ factory: postId }, delaySeconds ? { delaySeconds } : undefined);
@@ -26,14 +31,16 @@ const send = (env: Env, postId: string, delaySeconds = 0) => env.RENDER_QUEUE.se
  */
 export async function createNextPost(env: Env, c: Cycle): Promise<string | null> {
   const unit = c.cursor ? nextUnit(c.cursor, c.settings) : null;
-  if (!unit) { await updateCycle(env, c.id, { status: "done", cursor: null }); return null; }
+  if (!unit || !c.cursor) { await updateCycle(env, c.id, { status: "done", cursor: null }); return null; }
+  const from = c.cursor;
   // «Разовый ролик»: один пост, тема — вопрос владельца.
   const once = c.settings.once;
   const themes = once ? [questionTheme(once.question, unit.from, unit.to)] : c.settings.step === "themes" ? await planThemes(env, c, unit) : null;
+  // Разбор руку идёт долго: пока ИИ думал, эти аяты мог уже взять другой (cron или очередь) — тогда ничего не добавляем.
+  if (!(await claimCursor(env, c.id, from, unit.next))) { c.cursor = (await getCycle(env, c.id, null))?.cursor ?? null; return null; }
+  c.cursor = unit.next;
   const ids: string[] = [];
   for (const t of themes ?? [null]) ids.push(await addPost(env, c, t ? { surah: unit.surah, from: t.from, to: t.to } : unit, t ? { theme: t } : undefined));
-  await updateCycle(env, c.id, { cursor: unit.next, ...(unit.next ? {} : { status: "done" as const }) });
-  c.cursor = unit.next;
   for (const id of ids) await send(env, id);
   return ids[0]!;
 }
@@ -80,15 +87,32 @@ export async function factoryTick(env: Env): Promise<void> {
 
 const say = (e: unknown) => (e instanceof QuranError ? e.message : String((e as Error)?.message ?? e)).slice(0, 300);
 
-/** One step of preparing a post (a queue message). */
+/**
+ * Mi 2026-12-20: «Продолжить» менялась на «Пауза» через 20–30 секунд — первые посты (с разбором руку ИИ) делались прямо
+ * в запросе страницы. Теперь страница только ставит задачу в очередь и сразу отвечает.
+ */
+export const queueStart = (env: Env, cycleId: string, more = false) => send(env, `${more ? "more" : "start"}:${cycleId}`);
+/** The first posts are made at once when the cycle starts, so there is something to look at in a few minutes. */
+export async function startCycle(env: Env, id: string, more = false): Promise<void> {
+  const cy = await getCycle(env, id, null);
+  if (!cy || !cy.template || !cy.cursor || (more ? cy.status === "draft" : cy.status !== "active")) return;
+  if (more) { await createNextPost(env, cy); return; }
+  // «Руку по темам» даёт за раз несколько постов: считаем посты заново после каждого шага.
+  for (let i = 0; i < 2 && await countPosts(env, cy.id, RESERVE_STATES) < Math.min(2, cycleReserve(cy.settings)); i++) if (!(await createNextPost(env, cy))) break;
+}
+
+/** One step of preparing a post (a queue message), or the first posts of a cycle (`start:<id>`, `more:<id>`). */
 export async function runFactoryMessage(env: Env, postId: string): Promise<void> {
+  const job = /^(start|more):(.+)$/.exec(postId);
+  if (job) return startCycle(env, job[2]!, job[1] === "more").catch((e) => console.error("factory start", job[2], say(e)));
   const post = await getPost(env, postId, null);
   if (!post || post.state !== "preparing") return;
   const cycle = await getCycle(env, post.cycleId, null);
   if (!cycle) return;
   try {
     const done = await preparePost(env, cycle, post);
-    if (!done) await send(env, postId);
+    if (done === "busy") await send(env, postId, BUSY_WAIT);
+    else if (!done) await send(env, postId);
   } catch (e) {
     console.error("factory prepare", postId, e);
     const tries = post.tries + 1;
@@ -97,8 +121,8 @@ export async function runFactoryMessage(env: Env, postId: string): Promise<void>
   }
 }
 
-/** False: the step ended before the books were read through (the next message goes on). */
-async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean> {
+/** False: the step ended before the books were read through (the next message goes on); "busy": the AI asked to wait. */
+async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean | "busy"> {
   const s = cycle.settings, mode = s.mode as QuoteModeId, books = cycleBooks(s);
   const until = Date.now() + STEP_MS;
   const pairs: [QuoteBookId, number][] = [];
@@ -106,7 +130,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
   const quotes = new Map<string, TafsirQuote>();
   const theme = post.content.theme;
   const focus = themeLines(theme).join("\n") || undefined;
-  let fresh = 0, next = 0, cut = false, failed = 0, noAi = false;
+  let fresh = 0, next = 0, cut = false, failed = 0, noAi = false, wait = false;
   const worker = async () => {
     for (let i = next++; i < pairs.length; i = next++) {
       if (fresh >= FRESH_PER_STEP || Date.now() > until) { cut = true; return; }
@@ -116,6 +140,8 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
         if (!r.cached && !r.empty) fresh++;
         for (const q of r.quotes) if (q.surah === post.surah && q.ayah >= post.from && q.ayah <= post.to) quotes.set(q.id, q);
       } catch (e) {
+        // ИИ перегружен: это не «нет текста», книгу прочитаем в следующем шаге (прочитанное уже в общей базе).
+        if (busy(e)) { wait = cut = true; return; }
         // One book without a text for this ayah (or an answer the AI refused) must not stop the post.
         if (e instanceof QuranError && e.message === "no_ai") noAi = true;
         failed++;
@@ -123,8 +149,9 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
       }
     }
   };
-  await Promise.all(Array.from({ length: 3 }, worker));
+  await Promise.all(Array.from({ length: READERS }, worker));
   if (noAi) throw new QuranError("no_ai", 409);
+  if (wait) return "busy";
   if (cut) return false;
   if (failed === pairs.length) throw new Error("книги не ответили");
 
@@ -159,7 +186,12 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
     return true;
   }
   // Шаг 3, «Пост»: ИИ пишет 2–3 мысли только из блокнота.
-  const text = await writePost(env, cycle, { ...post, content: { ...post.content, maxChars } }, parts, ayahs, wish);
+  // Пока ИИ пишет, заранее подбираем кадры по смыслу аятов: предпросмотр в ленте потом открывается сразу (общая база).
+  const [text] = await Promise.all([
+    writePost(env, cycle, { ...post, content: { ...post.content, maxChars } }, parts, ayahs, wish),
+    meaningMedia(env, { ayahs: ayahs.map((a) => ({ key: `${post.surah}:${a.n}`, ar: a.ar, tr: a.tr })), read: "both", speed: 1, source: "both", noPeople: true, fallback: "" }, true)
+      .catch((e) => console.error("factory shots", post.id, say(e))),
+  ]);
   await keepInNotebook(env, post.id, post.userId, parts).catch((e) => console.error("factory notebook", e));
   await updatePost(env, post.id, { state: "review", content: { ...post.content, text, parts, poster, maxChars, recite: Math.round(ayahs.reduce((n, a) => n + reciteSec(a.ar), 0)), pool: true, stale: false }, error: null, edited: false });
   return true;

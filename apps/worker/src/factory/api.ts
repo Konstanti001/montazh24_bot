@@ -10,7 +10,7 @@ import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
 } from "./db.ts";
-import { createNextPost, draftPrompt, keepInNotebook, resizePost, writePost } from "./engine.ts";
+import { draftPrompt, queueStart, keepInNotebook, resizePost, writePost } from "./engine.ts";
 import { loadPool, poolKey } from "./pool.ts";
 
 /**
@@ -115,12 +115,10 @@ factory.get("/cycles/:id", async (c) => {
   return cy ? c.json(await cycleView(c.env, cy)) : c.json({ error: "not_found" }, 404);
 });
 
-/** The first posts are made at once when the cycle starts, so there is something to look at in a few minutes. */
+/** The first posts: the queue makes them (the AI divides the ruku), the page does not wait (Mi 2026-12-20). */
 async function start(env: Env, id: string) {
-  const cy = (await getCycle(env, id, null))!;
-  if (cy.status !== "active" || !cy.template || !cy.cursor) return;
-  // «Руку по темам» даёт за раз несколько постов: считаем посты заново после каждого шага.
-  for (let i = 0; i < 2 && await countPosts(env, cy.id, RESERVE_STATES) < Math.min(2, cycleReserve(cy.settings)); i++) if (!(await createNextPost(env, cy))) break;
+  const cy = await getCycle(env, id, null);
+  if (cy?.status === "active" && cy.template && cy.cursor && await countPosts(env, cy.id, RESERVE_STATES) < Math.min(2, cycleReserve(cy.settings))) await queueStart(env, id);
 }
 factory.put("/cycles/:id", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
@@ -178,8 +176,9 @@ factory.post("/cycles/:id/more", async (c) => {
   if (!cy) return c.json({ error: "not_found" }, 404);
   if (!cy.template || cy.status === "draft") return c.json({ error: "not_ready" }, 409);
   if (await countPosts(c.env, cy.id, ["preparing"]) >= 3) return c.json({ error: "busy" }, 409);
-  const id = await createNextPost(c.env, cy);
-  return id ? c.json({ id }) : c.json({ error: "done" }, 409);
+  if (!cy.cursor) return c.json({ error: "done" }, 409);
+  await queueStart(c.env, cy.id, true);
+  return c.json({ ok: true });
 });
 
 /** The feed: the cycle's template and the posts that wait for the owner, in order. */
