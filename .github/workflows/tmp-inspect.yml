@@ -1,0 +1,20 @@
+# Временная проверка данных Mi (только чтение). Mi 2026-12-20: «Посмотри мой аккаунт и где он там виснет». Удалить до слияния.
+name: tmp inspect (read only)
+on:
+  push:
+    branches: [claude/project-thread-wpa58e]
+    paths: [.github/workflows/tmp-inspect.yml]
+jobs:
+  q:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - run: |
+          q() { echo "=== $1"; npx -y wrangler@4 d1 execute montazher --remote --json --command "$1" | tail -c 60000; echo; }
+          q "SELECT id, length(text_presets) tp, length(quran_prefs) qp, length(ui_prefs) up FROM users WHERE id = 6568843772"
+          q "SELECT quran_prefs FROM users WHERE id = 6568843772"
+          q "SELECT text_presets FROM users WHERE id = 6568843772"
+          q "SELECT id, reciter_id, name_ru, status, ranges FROM quran_recordings WHERE user_id = 6568843772 ORDER BY rowid DESC LIMIT 40"
+          q "SELECT * FROM own_reciters LIMIT 20"
