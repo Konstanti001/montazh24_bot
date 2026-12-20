@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { COLOR_LOOKS } from "./brandbook.ts";
-import { isReciterId, LABEL_FORMATS, MAX_TAFSIR_CHARS, type QuranReciter, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
+import { AyahFadeSchema, isReciterId, LABEL_FORMATS, MAX_TAFSIR_CHARS, type QuranReciter, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
 import { QuranZonesSchema } from "./zones.ts";
 import { PHOTO_MOTIONS, PICTURE_GRADES, SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES } from "./textreel.ts";
@@ -138,6 +138,8 @@ export const QuranPrefsSchema = z.object({
   numMark: opt(z.enum(["mushaf", "ring", "rosette"])),
   /** Единый экран (Mi 2026-12-18): «глаз» на телефоне — трафарет соцсети поверх кадра (только на странице, в ролик не идёт). */
   stencil: opt(z.boolean()),
+  /** «Затихание на стыках» (Mi 2026-12-20, только владельцу): включено ли, сила (дБ) и длина (с). */
+  stopFade: opt(AyahFadeSchema.extend({ on: z.boolean() })),
 });
 export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;
 
@@ -155,7 +157,7 @@ export function parseQuranPrefs(x: unknown): QuranPrefs {
  */
 export function newcomerDefaults(own: QuranPrefs): QuranPrefs {
   const { rows: _r, tafsirOn: _t1, tafsir: _t2, tafsirAyah: _t3, tafsirText: _t4, tafsirFor: _t5, tafsirMode: _t6, tafsirSec: _t7,
-    tafsirVoice: _t8, tafsirOwn: _t9, tafsirShow: _t10, quoteBooks: _t11, quoteName: _t12, quotePassport: _t13, myOn: _m, query: _q, pinFrames, trVoice: _v, trWhen: _w, ...rest } = own;
+    tafsirVoice: _t8, tafsirOwn: _t9, tafsirShow: _t10, quoteBooks: _t11, quoteName: _t12, quotePassport: _t13, myOn: _m, query: _q, stopFade: _sf, pinFrames, trVoice: _v, trWhen: _w, ...rest } = own;
   const out: QuranPrefs = { ...rest, read: "ar", trOn: true, subsOn: true, myOn: false, stock: true, output: "reel" };
   if (!out.translation || out.translation === "none") out.translation = "ru.kuliev";
   // Only the chosen card's frame look goes along: the other cards keep their own.

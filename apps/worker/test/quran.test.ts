@@ -1011,3 +1011,30 @@ test("паспорт ролика: цитаты из блокнота в рол�
     globalThis.fetch = realFetch;
   }
 });
+
+test("«Затихание на стыках» идёт в ролик только у владельца (Mi 2026-12-20)", async () => {
+  const source = fakeSource();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    if (String(u).includes("api.telegram.org")) return Response.json({ ok: true, result: { message_id: 7 } });
+    if (String(u).includes("alquran.cloud")) return source(u, init);
+    return realFetch(u, init);
+  }) as typeof fetch;
+  try {
+    const { call, db } = setup({ OWNER_ID: String(OWNER), ADMIN_IDS: `${OWNER},${USER}` } as never);
+    const specOf = async (user: number, stopFade: unknown) => {
+      const r = await call("/quran/render", user, { ranges: [{ surah: 112, from: 1, to: 2 }], output: "reel", stopFade });
+      assert.equal(r.status, 200);
+      return JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).text_spec).quran;
+    };
+    assert.deepEqual((await specOf(OWNER, { db: 24, sec: 0.8 })).stopFade, { db: 24, sec: 0.8 });
+    assert.equal((await specOf(USER, { db: 24, sec: 0.8 })).stopFade, undefined, "админ, но не владелец");
+    assert.equal((await specOf(OWNER, { db: 500, sec: 0.8 })).stopFade, undefined, "вне диапазона — без затихания");
+    assert.equal((await specOf(OWNER, undefined)).stopFade, undefined);
+    const cfg = (await (await call("/quran/config", OWNER)).json()) as any;
+    assert.equal(cfg.owner, true);
+    assert.equal(((await (await call("/quran/config", USER)).json()) as any).owner, false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

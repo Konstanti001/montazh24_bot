@@ -1,6 +1,6 @@
-import { writeFile } from "node:fs/promises";
+import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { arabicWords, joinedRuns, AYAH_AUDIO_BITRATES, ayahGapFor, ayahNumberMark, mergeJoinedAyahs, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, ISTIADHA_AR, ISTIADHA_RU, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { arabicWords, ayahFadeLen, type AyahFade, joinedRuns, AYAH_AUDIO_BITRATES, ayahGapFor, ayahNumberMark, mergeJoinedAyahs, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, ISTIADHA_AR, ISTIADHA_RU, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -70,6 +70,27 @@ export async function trimmedWav(src: string, wav: string, what: string, trim: b
   }
   await conv("aresample=48000");
   return (await probe(wav)).duration;
+}
+
+/**
+ * «Затихание на стыках» (Mi 2026-12-20): the ffmpeg filter that makes the last seconds of a file `dur` seconds long die
+ * away to −`db` dB, evenly in decibels (the shared `ayahFadeGain`), instead of stopping dead on the echo. Frames of 64
+ * samples (1.3 ms) keep the steps of the volume inaudible. Only numbers go into it.
+ */
+export function stopFadeFilter(dur: number, f: AyahFade): string | null {
+  const len = ayahFadeLen(dur, f);
+  if (!(len >= 0.02) || !(f.db > 0)) return null;
+  const s = Math.max(0, dur - len).toFixed(4), l = len.toFixed(4), db = Number(f.db).toFixed(2);
+  return `asetnsamples=n=64:p=0,volume=eval=frame:volume='if(lt(t,${s}),1,pow(10,-${db}*min(1,(t-${s})/${l})/20))'`;
+}
+
+/** The WAV `wav` (`dur` seconds) with its end faded as `stopFadeFilter` says; the length stays the same. */
+export async function fadeStop(wav: string, dur: number, f: AyahFade | undefined): Promise<void> {
+  const af = f ? stopFadeFilter(dur, f) : null;
+  if (!af) return;
+  const tmp = wav.replace(/\.wav$/, "") + "-fade.wav";
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", wav, "-af", af, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", tmp], "fade ayah end");
+  await rename(tmp, wav);
 }
 
 /**
@@ -184,6 +205,8 @@ async function recitation(dir: string, q: QuranPart, cached: (string | null)[] =
     // «Своя запись» read alone keeps the reciter's own pauses (`ayahGapFor` 0): its files are cut inside them and play
     // edge to edge, so nothing is trimmed (Mi 2026-12-17: a breath of 0.2 s became 0.7 s of dead silence).
     const duration = await trimmedWav(src, wav, "ayah audio", times || natural ? false : { start: !joins[i - 1], end: !joins[i] });
+    // «Затихание на стыках»: where the reciter stops and a pause follows (not joined, not «Своя запись» edge to edge).
+    if (q.stopFade && !natural && !joins[i]) await fadeStop(wav, duration, q.stopFade);
     const shifted = times ? times.map(([s, e]) => [Math.min(duration * 1000, s), Math.min(duration * 1000, e)] as [number, number]) : null;
     out.push({ path: wav, duration, pauses: q.show !== "ayah" && !shifted ? await pausesIn(wav) : [], times: shifted });
   }
@@ -273,7 +296,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
     };
   }
   // «Начать с аузу» (Mi 2026-12-16): the reciter's isti'adha first; if its file can't be had, the reel starts with the ayahs.
-  const pre = q.istiadha && read !== "tr" && istiadhaAudio ? await fetchIstiadha(dir, istiadhaAudio) : null;
+  const pre = q.istiadha && read !== "tr" && istiadhaAudio ? await fetchIstiadha(dir, istiadhaAudio, q.stopFade) : null;
   const r = await reciteUnits(dir, unitQ, lead, unitVoice, unitRec, pre);
   // The surah and ayah name: each block's from its start to the next one's, the first from the very start; joined
   // ayahs carry both numbers («1:3–4»). The basmala put before another surah carries the label of the ayah after it.
@@ -301,7 +324,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
 }
 
 /** The isti'adha's file as trimmed WAV, or null (logged) when it can't be downloaded. */
-async function fetchIstiadha(dir: string, url: string): Promise<{ path: string; duration: number } | null> {
+async function fetchIstiadha(dir: string, url: string, fade?: AyahFade): Promise<{ path: string; duration: number } | null> {
   const mp3 = join(dir, "istiadha.mp3"), wav = join(dir, "istiadha.wav");
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -310,7 +333,9 @@ async function fetchIstiadha(dir: string, url: string): Promise<{ path: string; 
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length < 500 || buf.length > MAX_AYAH_BYTES) throw new Error("istiadha size");
       await writeFile(mp3, buf);
-      return { path: wav, duration: await trimmedWav(mp3, wav, "istiadha audio") };
+      const duration = await trimmedWav(mp3, wav, "istiadha audio");
+      await fadeStop(wav, duration, fade);
+      return { path: wav, duration };
     } catch (e) {
       console.warn("istiadha audio", (e as Error).message);
       await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));

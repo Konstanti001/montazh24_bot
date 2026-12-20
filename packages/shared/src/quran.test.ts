@@ -510,3 +510,23 @@ test("шкала времени: связанные аяты чтеца — од
   assert.equal(previewTimeline(ayahs, [3, 4, 5], { joins, read: "tr", trSec: () => 2 }).groups, undefined);
   assert.equal(previewTimeline(ayahs, [3, 4, 5], { joins: [false, false, false] }).groups, undefined);
 });
+
+test("«Затихание на стыках»: схема, настройки страницы и формула громкости (Mi 2026-12-20)", async () => {
+  const { AyahFadeSchema, ayahFadeGain, ayahFadeLen, parseQuranPrefs, newcomerDefaults } = await import("./index.ts");
+  assert.equal(AyahFadeSchema.safeParse({ db: 30, sec: 0.5 }).success, true);
+  assert.equal(AyahFadeSchema.safeParse({ db: 90, sec: 0.5 }).success, false);
+  assert.equal(AyahFadeSchema.safeParse({ db: 30, sec: 5 }).success, false);
+  assert.equal(AyahFadeSchema.safeParse({ db: "30); drop", sec: 0.5 }).success, false);
+  const base = { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 2 }], ayahs: [{ key: "1:1", n: 1, ar: "بِسْمِ", tr: "" }] };
+  assert.deepEqual(QuranPartSchema.parse({ ...base, stopFade: { db: 24, sec: 1 } }).stopFade, { db: 24, sec: 1 });
+  assert.equal(QuranPartSchema.parse(base).stopFade, undefined);
+  // Настройка владельца сохраняется у него, но новичкам по умолчанию не достаётся.
+  assert.deepEqual(parseQuranPrefs({ stopFade: { on: true, db: 30, sec: 0.5 } }).stopFade, { on: true, db: 30, sec: 0.5 });
+  assert.equal(parseQuranPrefs({ stopFade: { on: true, db: 300, sec: 0.5 } }).stopFade, undefined);
+  assert.equal(newcomerDefaults({ stopFade: { on: true, db: 30, sec: 0.5 } }).stopFade, undefined);
+  // Громкость падает ровно по децибелам: середина −15 дБ, конец −30 дБ; не дольше половины аята.
+  assert.ok(Math.abs(20 * Math.log10(ayahFadeGain(0.5, 30)) + 15) < 1e-9);
+  assert.ok(Math.abs(20 * Math.log10(ayahFadeGain(1, 30)) + 30) < 1e-9);
+  assert.equal(ayahFadeGain(0, 30), 1);
+  assert.equal(ayahFadeLen(0.8, { db: 30, sec: 2 }), 0.4);
+});

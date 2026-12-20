@@ -125,3 +125,25 @@ test("WAV моно 16 бит: заголовок и отсчёты", () => {
   assert.equal(v.getUint16(22, true), 1);
   assert.deepEqual([v.getInt16(44, true), v.getInt16(46, true), v.getInt16(48, true), v.getInt16(50, true)], [0, 16383, -32768, 32767]);
 });
+
+test("«Затихание на стыках»: страница гасит конец куска так же, как ролик (Mi 2026-12-20)", async () => {
+  const { stopFade } = await import("../apps/worker/public/app/quran/seamless.js");
+  const { ayahFadeGain } = await import("../packages/shared/src/index.ts");
+  const rate = 1000, ch = new Float32Array(2000).fill(1);
+  stopFade([ch], rate, { db: 30, sec: 0.5 });
+  assert.equal(ch[1499], 1, "до затухания громкость прежняя");
+  for (const x of [0, 0.25, 0.5, 0.75]) assert.ok(close(ch[1500 + x * 500], ayahFadeGain(x, 30), 1e-6), `точка ${x}`);
+  // Короткий кусок: затихание не дольше половины.
+  const short = new Float32Array(400).fill(1);
+  stopFade([short], rate, { db: 30, sec: 2 });
+  assert.equal(short[199], 1);
+  assert.ok(short[399] < 0.04);
+  // Без настройки ничего не меняется.
+  const same = new Float32Array(10).fill(1); stopFade([same], rate, null);
+  assert.ok(same.every((v) => v === 1));
+  // Сменили силу — запись полоски собирается заново; кусок без остановки (`stop`) от силы не зависит.
+  const a = [{ url: "u", at: 0, dur: 1, key: "1:1", stop: true, fade: { db: 30, sec: 0.5 } }];
+  assert.equal(sameVoices(a, [{ ...a[0], fade: { db: 24, sec: 0.5 } }]), false);
+  assert.equal(sameVoices(a, [{ ...a[0], fade: { db: 30, sec: 0.5 } }]), true);
+  assert.equal(sameVoices([{ ...a[0], stop: false }], [{ ...a[0], stop: false, fade: { db: 12, sec: 1 } }]), true);
+});

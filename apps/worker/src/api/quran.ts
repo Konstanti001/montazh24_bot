@@ -6,7 +6,7 @@ import {
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { cleanTitle, consumeRender, isAdmin, quranExtras, tafsirLib, type UserRow } from "../lib/db.ts";
+import { cleanTitle, consumeRender, isAdmin, isOwner, quranExtras, tafsirLib, type UserRow } from "../lib/db.ts";
 import { MAX_TRANSLATE_CHARS, TranslateError, translateParts, translateTafsir } from "../lib/tafsir-translate.ts";
 import { findQuotes, quotesAllowed } from "../lib/tafsir-quotes.ts";
 import { saveDalil } from "../lib/dalil.ts";
@@ -29,7 +29,7 @@ import {
   recRecitersFor, recView, removeRecs, renameRecs, reviewList, runRec, startRec, uploadedRec, type RecRow,
 } from "../lib/recordings.ts";
 import { ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, QUL_BASE, RUKU_ORDER, SUBTOPIC_COUNT, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
-import { ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
+import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { STOCK_SOURCE_IDS, type StockSource } from "@montazher/shared";
 import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, quranLookFonts, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
@@ -253,6 +253,8 @@ quran.get("/config", async (c) => {
     stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
     isAdmin: isAdmin(c.env, user.id),
+    // «Затихание на стыках» (Mi 2026-12-20: «чисто для владельца… тонкую настройку протестировать»).
+    owner: isOwner(c.env, user.id),
     // «Озвучить перевод» and «Тафсир» in the first step (admins and those given access).
     extras: quranExtras(c.env, user),
     qf: qfConfigured(c.env),
@@ -742,7 +744,9 @@ quran.post("/timeline", async (c) => {
     const url = await arFile(v.i);
     if (!url) return null;
     const whole = natural || qfFrom[v.i] !== undefined;
-    return { ...base, url, trim: !whole, ...(joinedNext(v.i) ? { joined: true } : {}) };
+    // `stop`: the reciter stops here and a pause follows — «Затихание на стыках» fades this end (as the render does).
+    const stop = !natural && !joinedNext(v.i) && !(v.cut && v.cut[1] < 1);
+    return { ...base, url, trim: !whole, ...(joinedNext(v.i) ? { joined: true } : {}), ...(stop ? { stop: true } : {}) };
   }))).filter(Boolean);
   // The reel's data block under the steps (Mi 2026-12-15): how long the reciter reads and how long the translation is read.
   const recSec = read === "tr" ? 0 : round1(recDurs.reduce((x, y) => x + y, 0));
@@ -1253,7 +1257,7 @@ quran.post("/render", async (c) => {
     subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean; topicSrc?: unknown;
       /** Единый экран: переносы подписей (зоны), сдвиг блока текста и шрифты на выбор у вида из ленты. */
       at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown };
-    read?: unknown; trWhen?: unknown; trVoice?: unknown; narrator?: unknown;
+    read?: unknown; trWhen?: unknown; trVoice?: unknown; narrator?: unknown; stopFade?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown; sources?: unknown; passport?: unknown };
   }>().catch(() => ({} as never));
   const ch = readChoice(body);
@@ -1314,6 +1318,8 @@ quran.post("/render", async (c) => {
   const sources = tafsir && tb?.passport !== false && quotesAllowed(c.env, user0) ? dalilSources(tb?.sources) : [];
   const dalilId = sources.length ? newDalilId() : undefined;
   const v = body.visuals ?? {};
+  const fade = isOwner(c.env, user0.id) ? AyahFadeSchema.safeParse(body.stopFade) : null;
+  const stopFade = fade?.success ? fade.data : undefined;
   let spec: TextReelSpec;
   try {
     spec = parseTextReelSpec({
@@ -1355,7 +1361,9 @@ quran.post("/render", async (c) => {
         // «Тема» (Mi 2026-12-17): the theme of each ayah, with the admins' names; only where «Аяты по темам» is open.
         // The markup is the one the theme was picked from in the search (ruku or az-Zuhayli).
         ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc)) } : {}),
-        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId } : {}) },
+        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId } : {}),
+        // «Затихание на стыках» (Mi 2026-12-20): only the owner's reels, while it is in trial.
+        ...(stopFade ? { stopFade } : {}) },
     });
   } catch (e) {
     return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
