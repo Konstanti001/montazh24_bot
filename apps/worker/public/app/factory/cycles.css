@@ -54,3 +54,7 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fz-toast { position: fixed; left: 50%; bottom: calc(var(--tg-bottom) + 24px); z-index: 99; max-width: min(88vw, 420px); padding: 10px 16px; border-radius: 14px; background: rgba(40, 40, 46, .96); color: #fff; font: 15px/1.35 -apple-system, system-ui, sans-serif; text-align: center; opacity: 0; pointer-events: none; transform: translate(-50%, 8px); transition: opacity .2s ease, transform .2s ease; }
 .fz-toast.in { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { .fz-toast, .fzp .make { transition: none; } }
+/* Пауза в строке состояния цикла: капсула как кнопки-капсулы iOS (высота 32 px, поле касания 44 px за счёт отступов строки). */
+.fzp .li .pill { flex: none; min-height: 32px; padding: 0 14px; border-radius: 16px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 15px; font-weight: 600; }
+.fzp .li .pill.gold { background: var(--accent); color: var(--accent-text); }
+.fzp .li .pill:active { opacity: .7; }
