@@ -41,7 +41,7 @@ async function cycleView(env: Env, c: Cycle) {
 }
 const postView = (p: Post) => ({
   id: p.id, n: p.n, surah: p.surah, from: p.from, to: p.to, title: title(p), state: p.state, text: p.content.text ?? "", edited: p.edited,
-  parts: (p.content.parts ?? []).map((x) => ({ k: x.k, book: QUOTE_BOOKS[x.book]?.title ?? x.book, word: x.word ?? "", text: x.text })),
+  parts: (p.content.parts ?? []).map((x) => ({ k: x.k, book: QUOTE_BOOKS[x.book]?.title ?? x.book, word: x.word ?? "", text: x.text, ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}) })),
   poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "",
 });
 
@@ -127,7 +127,7 @@ factory.post("/cycles/:id/prompt", async (c) => {
   if (!cy) return c.json({ error: "not_found" }, 404);
   const b = await c.req.json<{ name?: unknown; about?: unknown; mode?: unknown; level?: unknown }>().catch(() => ({} as never));
   const s = readCycleSettings({ mode: b.mode, level: b.level });
-  return c.json({ prompt: await draftPrompt(c.env, cleanName(b.name) || cy.name, String(b.about ?? cy.about), QUOTE_MODES[s.mode as QuoteModeId].title, `${FACTORY_LEVELS[s.level].title} (${FACTORY_LEVELS[s.level].about})`) });
+  return c.json({ prompt: await draftPrompt(c.env, cleanName(b.name) || cy.name, String(b.about ?? cy.about), `${QUOTE_MODES[s.mode as QuoteModeId].title}. ${QUOTE_MODES[s.mode as QuoteModeId].about}`, `${FACTORY_LEVELS[s.level].title} (${FACTORY_LEVELS[s.level].about})`) });
 });
 /** «Подготовить ещё один»: the next post now, without waiting for the engine's turn. */
 factory.post("/cycles/:id/more", async (c) => {

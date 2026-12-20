@@ -127,7 +127,7 @@ const env = {
     if (String(req.system).startsWith("You write a short instruction")) return reply("[наказ стенда] Выбирай места, где автор объясняет трудное слово аята. Не бери цепочки передатчиков и пересказ. Иди по порядку аятов.");
     if (String(req.system).startsWith("You are the editor")) {
       const qs = [...new Set([...msg.matchAll(/^\[(\d+)\.1\] /gm)].map((m) => Number(m[1])))];
-      return reply(JSON.stringify(qs.filter((_, i) => i % 3 === 0).slice(0, 5).map((n, i) => ({ q: n, s: 1, e: 1, ...(i === 0 ? { word: "قَوْلًا ثَقِيلًا" } : {}) }))));
+      return reply(JSON.stringify(qs.filter((_, i) => i % 3 === 0).slice(0, 5).map((n, i) => ({ q: n, s: 1, e: 1, ...(i === 0 ? { word: "قَوْلًا ثَقِيلًا" } : {}), ...(/"point":true/.test(String(req.system)) ? { g: i < 3 ? 1 : 2, ...(i === 1 || i === 4 ? { point: true } : {}) } : {}) }))));
     }
     if (!msg.includes("по предложениям:")) return reply("Выжимка на стенде: здесь будет короткий пересказ тафсира.");
     const lines = [...msg.matchAll(/^\[(\d+)\] (.*)$/gm)].map((m) => ({ n: Number(m[1]), t: m[2]! }));
@@ -135,7 +135,7 @@ const env = {
     const ar = /Translate in the manner/.test(String(req.system));
     // «Логика связки»: свои темы и пояснение «что уловил автор».
     const logic = /"why"/.test(String(req.system));
-    const tags = logic ? ["link", "why", "word", "order", "accent"] : baseTags;
+    const tags = logic ? ["link", "why", "word", "order", "accent"] : /The point: where the author/.test(String(req.system)) ? ["why", "link", "word", "gram"] : baseTags;
     const picks = [];
     const step = Math.max(3, Math.floor(lines.length / 8));
     for (let i = 0; i + 1 < lines.length && picks.length < 8; i += step) {

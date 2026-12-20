@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cleanSelection, composeParts, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_MODES,
+  cleanSelection, composeParts, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_BOOKS, QUOTE_MODES,
   quoteSentences, readCycleSettings, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
 } from "./index.ts";
 
 test("настройки цикла: значения по умолчанию, книги режима, запас", () => {
   const s = parseCycleSettings({});
-  assert.equal(s.mode, "words"); assert.equal(s.step, "ruku"); assert.equal(s.maxChars, 1500); assert.equal(s.ahead, 7);
-  assert.deepEqual(cycleBooks(s), [...QUOTE_MODES.words.defaults]);
+  assert.equal(s.mode, "sense"); assert.equal(s.step, "ruku"); assert.equal(s.maxChars, 1500); assert.equal(s.ahead, 7);
+  assert.deepEqual(cycleBooks(s), [...QUOTE_MODES.sense.defaults]);
   assert.deepEqual(cycleBooks({ mode: "key", books: ["tafsir-as-saadi-russian"] }), ["tafsir-as-saadi-russian"]);
   assert.equal(cycleReserve({ times: ["09:00", "21:00"], ahead: 7 }), 14);
   assert.throws(() => parseCycleSettings({ start: { surah: 108, ayah: 4 } }), "в суре 108 три аята");
@@ -16,7 +16,7 @@ test("настройки цикла: значения по умолчанию, �
   assert.throws(() => parseCycleSettings({ mode: "grammar" }));
   // Старая запись с полем, которое больше не подходит: остальное сохраняется.
   const old = readCycleSettings({ mode: "nope", level: "advanced", stepN: 3 });
-  assert.equal(old.mode, "words"); assert.equal(old.level, "advanced"); assert.equal(old.stepN, 3);
+  assert.equal(old.mode, "sense"); assert.equal(old.level, "advanced"); assert.equal(old.stepN, 3);
 });
 
 test("джузы: тридцать начал по порядку, каждое — настоящий аят", () => {
@@ -88,13 +88,58 @@ test("выбор ИИ: только настоящие предложения, �
 });
 
 test("промпт выбора: уровень, число слов, наказ владельца, нумерация предложений", () => {
-  const s = parseCycleSettings({ prompt: "Только грамматика.", level: "beginner", words: 2, maxChars: 900 });
+  const s = parseCycleSettings({ mode: "words", prompt: "Только грамматика.", level: "beginner", words: 2, maxChars: 900 });
   const sys = selectionSystem(s, "Грамматика джуза Амма");
   assert.ok(sys.includes("Грамматика джуза Амма") && sys.includes("900 characters") && sys.includes("about 2 for each ayah") && sys.includes("Только грамматика.") && sys.includes("does not know Arabic"));
   assert.ok(!selectionSystem(parseCycleSettings({ words: 0 }), "x").includes("for each ayah"));
   const cands = factoryCandidates([quote("a", "ar-tafsir-al-tabari", 5, "Раз. Два.")]);
   const user = selectionUser([{ n: 5, ar: "إِنَّا سَنُلْقِي", tr: "Мы непременно ниспошлём" }], 73, cands);
   assert.ok(user.includes("[1.1] Раз.") && user.includes("[1.2] Два.") && user.includes("ат-Табари") && user.includes("5: إِنَّا سَنُلْقِي — Мы непременно ниспошлём"));
+});
+
+test("«Суть и доводы» (Mi 2026-12-20): сначала суть аятов, потом доводы, что бы ни ответил ИИ", () => {
+  const sense = selectionSystem(parseCycleSettings({ words: 1 }), "Смыслы");
+  assert.ok(sense.includes("Build the commentary as a point and its proof") && sense.includes('"point":true'));
+  assert.ok(sense.includes("the point rests on: at most about 1 for each ayah") && !sense.includes("Go in the order of the ayahs. Do not"), "порядок задаёт режим, а не номера аятов");
+  const words = selectionSystem(parseCycleSettings({ mode: "words" }), "Слова");
+  assert.ok(!words.includes('"point"') && words.includes("Go in the order of the ayahs."), "прежние режимы идут по аятам");
+  assert.ok(QUOTE_MODES.sense.focus.includes("WHY it is said so") && QUOTE_MODES.sense.focus.includes("as the Arabs understood it"));
+  const cands = factoryCandidates([
+    quote("a", "ar-tafsir-al-tabari", 5, "Тяжёлое значит весомое. Так говорили арабы."),
+    quote("b", "ar-tafseer-tahrir-al-tanwir", 2, "Ночное стояние велено, потому что предстоит тяжёлое слово. Ночь укрепляет сердце для дел дня."),
+  ]);
+  // ИИ назвал суть второй: программа всё равно ставит её первой.
+  const parts = cleanSelection('[{"q":1,"s":1,"e":2,"word":"قَوْلًا ثَقِيلًا"},{"q":2,"s":1,"e":2,"point":true}]', cands, 1500);
+  assert.deepEqual(parts.map((p) => [p.book, p.point]), [["ar-tafseer-tahrir-al-tanwir", true], ["ar-tafsir-al-tabari", undefined]]);
+  assert.ok(composeParts(parts).startsWith("Ибн Ашур: Ночное стояние велено"));
+  // Места мало: суть входит первой, довод, который не поместился, пропускается.
+  const tight = cleanSelection('[{"q":1,"s":1,"e":2},{"q":2,"s":1,"e":1,"point":true}]', cands, 80);
+  assert.equal(tight.length, 1); assert.equal(tight[0]!.point, true);
+  assert.equal(cleanSelection('[{"q":1,"s":1,"e":1,"point":"yes"}]', cands, 1500)[0]!.point, undefined, "суть только по точной отметке");
+});
+
+test("«Суть и доводы»: в связке несколько тем — блоки по порядку, в каждом суть первой (Mi 2026-12-20)", () => {
+  const sys = selectionSystem(parseCycleSettings({}), "Смыслы");
+  assert.ok(sys.includes("Often all the ayahs share ONE point") && sys.includes("make a block for each theme") && sys.includes('"g":1'));
+  assert.ok(QUOTE_MODES.sense.focus.includes("why they stand in this order") && QUOTE_MODES.sense.focus.includes("a matter of creed that people dispute"));
+  assert.ok(QUOTE_MODES.sense.tags.includes("order") && QUOTE_MODES.sense.tags.includes("aqida"));
+  const cands = factoryCandidates([
+    quote("a", "ar-tafsir-al-tabari", 30, "Халиф значит преемник. Так понимали арабы."),
+    quote("b", "ar-tafseer-tahrir-al-tanwir", 30, "Рассказ об Адаме идёт после слов о сотворении земли. Порядок показывает, для кого она создана."),
+    quote("c", "ar-tafseer-al-qurtubi", 34, "Аят — довод против тех, кто отрицает это. Иблис ослушался по своей воле."),
+    quote("d", "tafsir-al-razi", 34, "Поклон был приветствием. Об этом сказали сподвижники."),
+  ]);
+  // ИИ перемешал куски: суть второго блока названа первой, суть первого — последней.
+  const reply = '[{"q":3,"s":1,"e":2,"g":2,"point":true},{"q":1,"s":1,"e":2,"g":1,"word":"خَلِيفَةً"},{"q":4,"s":1,"e":2,"g":2},{"q":2,"s":1,"e":2,"g":1,"point":true}]';
+  const parts = cleanSelection(reply, cands, 1500);
+  assert.deepEqual(parts.map((p) => [p.g, p.point === true, QUOTE_BOOKS[p.book].title]), [[1, true, "Ибн Ашур"], [1, false, "ат-Табари"], [2, true, "аль-Куртуби"], [2, false, "ар-Рази"]]);
+  // Одна суть на все аяты: номера блока в кусках нет.
+  assert.equal(cleanSelection('[{"q":2,"s":1,"e":1,"g":1,"point":true},{"q":1,"s":1,"e":1,"g":1}]', cands, 1500)[0]!.g, undefined);
+  // Места мало: полный первый блок важнее второго.
+  const tight = cleanSelection(reply, cands, 190);
+  assert.deepEqual(tight.map((p) => p.g), [1, 1]);
+  // Номер блока не число или вне пределов: кусок идёт в первый блок, порядок ИИ сохраняется.
+  assert.deepEqual(cleanSelection('[{"q":1,"s":1,"e":1,"g":"x"},{"q":2,"s":1,"e":1,"g":77}]', cands, 1500).map((p) => QUOTE_BOOKS[p.book].title), ["ат-Табари", "Ибн Ашур"]);
 });
 
 test("шаблон цикла не хранит то, что принадлежит одному посту", () => {

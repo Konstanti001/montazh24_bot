@@ -90,6 +90,11 @@ export interface QuoteMode {
   explain: boolean;
   /** At most this many passages from one text (fewer, but deeper, for a narrow mode). */
   max: number;
+  /**
+   * How a post of «Контент-завод» is built from the passages of this mode, for its editor AI (English). Without it
+   * the pieces simply follow the ayahs. Pieces the editor marks "point" always stand first.
+   */
+  compose?: string;
 }
 export const QUOTE_MODES = {
   key: {
@@ -128,6 +133,31 @@ export const QUOTE_MODES = {
     defaults: ["ar-tafsir-al-tabari", "ar-tafsir-al-baghawi", "ar-tafseer-tahrir-al-tanwir", "al-dur-al-masun-lil-samin-al-halabi"],
     explain: false,
     max: 12,
+  },
+  // Mi 2026-12-20 («не грамматику, а найти смысл: почему Аллах так сказал… суть сначала привести, а потом доказать это»;
+  // его пример: аль-Муззаммиль 1–5 — вставай ночью, потому что предстоит тяжёлое слово, ночь укрепляет для дел дня).
+  // Следом: в связке может быть одна суть на все аяты или несколько тем; суть бывает сказана в конце связки; смысл
+  // бывает в самом порядке аятов (сотворение Адама); аят бывает доводом в споре о вероубеждении.
+  sense: {
+    title: "Суть и доводы",
+    about: "Суть аятов и почему сказано именно так, потом доводы: значение слов, грамматика, порядок аятов, вероубеждение",
+    focus: [
+      "The reader wants the point of these ayahs first and its proof after. Choose two kinds of places.",
+      "(1) The point: where the author says what these ayahs are about and WHY it is said so: the purpose of the command or the statement, how one ayah gives the reason for another (ta'lil), what links the ayahs and why they stand in this order (munasaba, tartib), what the passage prepares the listener for, or what an ayah proves in a matter of creed that people dispute. For example: the night prayer is ordered because a weighty word is about to be sent down, and the night makes the heart firm for the work of the day. The ayahs may share one point or hold several themes; the point of several ayahs is often stated where the last of them is explained.",
+      "(2) The proof: where the author shows what such a point rests on: the meaning of a word as the Arabs understood it and its root, why this word or form was chosen and not another, what the grammar of the construction tells (i'rab, the order of words, an omitted word, a particle), the sayings of the Companions and the early scholars about the word, a hadith or another ayah that confirms the meaning, how the ayah answers those who dispute the matter of creed.",
+      "A good passage holds a conclusion together with its reason in one complete thought. Leave out: a plain retelling of the ayah, lists of sayings that end in no conclusion, chains of narrators, rulings of fiqh, variant readings without a difference in meaning, and grammar that changes nothing in the meaning. If the text has neither kind, return [].",
+    ].join(" "),
+    tags: ["why", "link", "order", "accent", "aqida", "word", "gram", "lang", "meaning", "hadith"],
+    defaults: ["ar-tafseer-tahrir-al-tanwir", "tafsir-al-razi", "ar-tafsir-al-tabari", "ar-tafsir-al-baghawi", "tafsir-as-saadi-russian"],
+    explain: false,
+    max: 12,
+    compose: [
+      "Build the commentary as a point and its proof, not ayah by ayah.",
+      "First read all the passages and decide how many points these ayahs hold. Often all the ayahs share ONE point (it may be stated only where the last ayah is explained): then the commentary is one block. Sometimes the ayahs hold two or three separate themes (a meaning in the very order of the ayahs, an ayah that is a proof in a disputed matter of creed, a command and its reason): then make a block for each theme, the blocks in the order of the ayahs. Do not split one point into several blocks and do not make a block for every ayah.",
+      'Each block: FIRST one piece (two at most) that states the point: what is said and why it is said so. Mark it with "point":true. Choose the clearest and shortest statement; if two books say the same, take one. THEN the pieces that prove this point, each resting on something different: the meaning of a word as the Arabs understood it, the grammar of the construction, the order of the ayahs, the words of the Companions and the early scholars, a hadith or another ayah.',
+      'Give every piece the number of its block in "g" (1, 2, 3). Take a proof only if it supports the point of its block; leave out anything beside it, however interesting. Within a block the proofs go in the order of the ayahs.',
+      "If no passage states a point outright, begin the block with the piece that comes closest to it. If the room is short, a full first block is better than several thin ones.",
+    ].join(" "),
   },
 } as const satisfies Record<string, QuoteMode>;
 export type QuoteModeId = keyof typeof QUOTE_MODES;

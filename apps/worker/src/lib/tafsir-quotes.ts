@@ -22,7 +22,7 @@ export function quotesAllowed(env: Pick<Env, "ADMIN_IDS" | "OWNER_ID" | "TAFSIR_
 /** Bumped when the prompt changes: the shared base then makes the passages again. */
 const PROMPT_V = "q2";
 /** «Ключевые цитаты» keep their old place in the shared base; every other mode has its own folder (and its own PROMPT_V). */
-const MODE_V: Record<QuoteModeId, string> = { key: PROMPT_V, logic: "l1", words: "w1" };
+const MODE_V: Record<QuoteModeId, string> = { key: PROMPT_V, logic: "l1", words: "w1", sense: "s1" };
 const quoteKey = (mode: QuoteModeId, book: string, hash: string) => (mode === "key" ? `quran-cache/quotes/${PROMPT_V}/${book}/${hash}.json` : `quran-cache/quotes/${mode}/${MODE_V[mode]}/${book}/${hash}.json`);
 /** Ayahs around the asked one the AI sees: a tafsir often explains several ayahs in one text (Ibn Kathir 46:21–28). */
 const WINDOW = 8;

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { MAX_QURAN_AYAHS, SURAH_AYAHS } from "./quran.ts";
 import { rukuOf, rukuRange } from "./quran-themes.ts";
-import { isQuoteBook, isQuoteMode, QUOTE_BOOKS, QUOTE_MODES, type QuoteBookId, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
+import { isQuoteBook, isQuoteMode, QUOTE_BOOKS, QUOTE_MODES, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
 
 /**
  * «Контент-завод» (Mi 2026-12-19): a cycle is a series of Quran reels that goes through the ayahs in order. Each post
@@ -29,7 +29,7 @@ const place = z.object({ surah: z.number().int().min(1).max(114), ayah: z.number
 
 export const CycleSettingsSchema = z.object({
   /** What the AI looks for in the books: a mode of «Цитаты из тафсиров» (its passages are kept in the shared base). */
-  mode: z.string().refine(isQuoteMode).default("words"),
+  mode: z.string().refine(isQuoteMode).default("sense"),
   /** The cycle's own instruction for choosing among the found passages (Claude drafts it, Mi edits it). */
   prompt: z.string().max(FACTORY_PROMPT_MAX).default(""),
   level: z.enum(["beginner", "mid", "midplus", "advanced"]).default("mid"),
@@ -111,19 +111,26 @@ export const factoryCandidates = (quotes: readonly TafsirQuote[]): FactoryCandid
   quotes.filter((q) => q.ru.trim()).map((quote) => ({ quote, sentences: quoteSentences(quote.ru) })).filter((c) => c.sentences.length);
 
 /** The instruction for the AI that composes a post from the found passages. It never writes: it names sentences. */
-export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "words" | "maxChars">, name: string): string {
+export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "words" | "maxChars"> & { mode?: string }, name: string): string {
+  // «Суть и доводы» (Mi 2026-12-20): the mode itself says how the post is built; other modes follow the ayahs.
+  const compose = isQuoteMode(s.mode) ? (QUOTE_MODES[s.mode] as QuoteMode).compose : undefined;
   return [
     `You are the editor of «${name}», a series of short Islamic videos in Russian: the reciter reads the ayahs, then a narrator reads a short commentary made of passages from the books of tafsir.`,
     "You get the ayahs of one video and the passages found in the books. Each passage has a number and is cut into numbered sentences, like [3.1] [3.2].",
     "You never write or change the text. You choose which consecutive sentences of which passages go into the commentary, and in what order; the program cuts the exact words.",
     `The whole commentary must be at most ${s.maxChars} characters (the name of the author is added before each piece). Prefer short, complete thoughts; one or two sentences of a passage are usually enough.`,
     FACTORY_LEVELS[s.level].ai,
+    ...(compose ? [compose] : []),
     s.words > 0
-      ? `Explain the hardest words or expressions of the ayahs: about ${s.words} for each ayah (fewer when the ayahs are many and the room is short, and only where the books really explain the word). For a piece that explains a word, give that word in "word" exactly as it stands in the ayah, with its vowel marks.`
+      ? compose
+        ? `Among the proofs explain the words or expressions the point rests on: at most about ${s.words} for each ayah (fewer when the ayahs are many and the room is short, and only where the books really explain the word). For a piece that explains a word, give that word in "word" exactly as it stands in the ayah, with its vowel marks.`
+        : `Explain the hardest words or expressions of the ayahs: about ${s.words} for each ayah (fewer when the ayahs are many and the room is short, and only where the books really explain the word). For a piece that explains a word, give that word in "word" exactly as it stands in the ayah, with its vowel marks.`
       : 'Where a piece explains one word or expression of the ayah, give it in "word" exactly as it stands in the ayah.',
-    "Go in the order of the ayahs. Do not repeat the same thought from two books. Each piece must read complete on its own. Never take a sentence that only refers to something left out.",
+    `${compose ? "" : "Go in the order of the ayahs. "}Do not repeat the same thought from two books. Each piece must read complete on its own. Never take a sentence that only refers to something left out.`,
     ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian). Follow it in what to choose:", s.prompt.trim()] : []),
-    'Return ONLY a JSON array like [{"q":3,"s":1,"e":2,"word":"قَوْلًا ثَقِيلًا"},{"q":7,"s":2,"e":2}] (q: the passage, s and e: its first and last sentence; "word" only where the piece explains a word). Return [] if nothing fits.',
+    compose
+      ? 'Return ONLY a JSON array like [{"q":5,"s":2,"e":3,"g":1,"point":true},{"q":3,"s":1,"e":2,"g":1,"word":"قَوْلًا ثَقِيلًا"},{"q":7,"s":2,"e":2,"g":1}] (q: the passage, s and e: its first and last sentence; g: the block; "point" only on the pieces that state the point of a block; "word" only where the piece explains a word). Return [] if nothing fits.'
+      : 'Return ONLY a JSON array like [{"q":3,"s":1,"e":2,"word":"قَوْلًا ثَقِيلًا"},{"q":7,"s":2,"e":2}] (q: the passage, s and e: its first and last sentence; "word" only where the piece explains a word). Return [] if nothing fits.',
   ].join("\n");
 }
 /** What the AI reads: the ayahs and the candidates. */
@@ -145,6 +152,10 @@ export interface FactoryPart {
   text: string;
   /** The word of the ayah the piece explains. */
   word?: string;
+  /** «Суть и доводы»: the piece states the point of its block; it stands first in the block, the proofs follow. */
+  point?: boolean;
+  /** «Суть и доводы»: the block (theme) of the piece when the ayahs hold several; absent when there is one. */
+  g?: number;
   tag?: string;
   translated?: boolean;
   /** The Arabic passage the piece comes from (for the page of sources). */
@@ -166,10 +177,17 @@ export function cleanSelection(reply: string, cands: readonly FactoryCandidate[]
   try { raw = JSON.parse(a >= 0 && b > a ? reply.slice(a, b + 1) : "[]"); } catch { return []; }
   if (!Array.isArray(raw)) return [];
   const used = new Map<number, [number, number][]>();
-  const out: FactoryPart[] = [];
   let len = 0;
-  for (const x of raw as Record<string, unknown>[]) {
-    if (!x || typeof x !== "object") continue;
+  // «Суть и доводы»: the ayahs hold one block or several (`g`). The blocks go in their order, and in each block the
+  // point stands first whatever order the AI gave, so it also gets its room before the proofs of its block.
+  const list = (raw as Record<string, unknown>[]).filter((x) => x && typeof x === "object");
+  const block = (x: Record<string, unknown>) => (Number.isInteger(x.g) && (x.g as number) >= 1 && (x.g as number) <= 9 ? (x.g as number) : 1);
+  const isPoint = (x: Record<string, unknown>) => x.point === true;
+  const place = new Map(list.map((x, i) => [x, block(x) * 1e4 + (isPoint(x) ? 0 : 5e3) + i]));
+  const ordered = [...list].sort((x, y) => place.get(x)! - place.get(y)!);
+  const blocks = new Set(list.map(block)).size;
+  const out: FactoryPart[] = [];
+  for (const x of ordered) {
     const q = Number(x.q), s = Number(x.s);
     let e = Number(x.e ?? x.s);
     const c = cands[q - 1];
@@ -179,7 +197,7 @@ export function cleanSelection(reply: string, cands: readonly FactoryCandidate[]
     const word = typeof x.word === "string" && HAS_AR.test(x.word) && x.word.trim().length <= 60 ? x.word.trim().replace(/[«»"]/g, "") : undefined;
     const make = (end: number): FactoryPart => ({
       book: c.quote.book, k: `${c.quote.surah}:${c.quote.ayah}`, text: c.sentences.slice(s - 1, end).join(" "),
-      ...(word ? { word } : {}), tag: c.quote.tag, ...(c.quote.translated ? { translated: true } : {}), ...(c.quote.ar ? { ar: c.quote.ar } : {}),
+      ...(word ? { word } : {}), ...(isPoint(x) ? { point: true } : {}), ...(blocks > 1 ? { g: block(x) } : {}), tag: c.quote.tag, ...(c.quote.translated ? { translated: true } : {}), ...(c.quote.ar ? { ar: c.quote.ar } : {}),
     });
     let part = make(e);
     const room = () => maxChars - len - (out.length ? 2 : 0);

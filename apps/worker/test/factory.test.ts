@@ -78,7 +78,7 @@ test("завод открыт только владельцу", async () => {
 test("цикл: создать, одобрить вид, задать настройки — цикл пошёл и сам ставит первые посты по порядку", async () => {
   const { json, call, sent, env } = setup();
   const meta = await json("/factory/meta");
-  assert.ok(meta.modes.some((m: any) => m.id === "words") && meta.levels.length === 4 && meta.surahs.length === 114 && meta.juz.length === 30);
+  assert.ok(meta.modes.some((m: any) => m.id === "words") && meta.modes.some((m: any) => m.id === "sense") && meta.levels.length === 4 && meta.surahs.length === 114 && meta.juz.length === 30);
   assert.equal((await call("/factory/cycles", OWNER, { name: "  " })).status, 400);
   const c = await json("/factory/cycles", { name: "Грамматика  джуза Амма" });
   assert.equal(c.name, "Грамматика джуза Амма"); assert.equal(c.status, "draft"); assert.equal(c.hasTemplate, false);

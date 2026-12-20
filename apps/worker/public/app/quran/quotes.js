@@ -35,6 +35,8 @@ export function initQuotes(d) {
   function renderModes() {
     const box = $("tqModeSeg");
     box.classList.toggle("hidden", modes.length < 2);
+    // Больше трёх режимов в одну строку на телефоне не входят (HIG: короткие подписи): встают сеткой 2 × 2.
+    box.classList.toggle("many", modes.length > 3);
     box.innerHTML = modes.map((m) => `<button type="button" data-v="${esc(m.id)}"${m.id === st.mode ? ' class="on"' : ""}>${esc(m.title)}</button>`).join("");
     $("tqModeAbout").textContent = modeOf(st.mode).about || "";
     $("tfQuoteBox").classList.toggle("tq-explain", Boolean(modeOf(st.mode).explain));

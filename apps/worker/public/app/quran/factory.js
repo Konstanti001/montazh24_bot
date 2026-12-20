@@ -174,10 +174,15 @@ export async function openFactory({ id, tpl, page, prefs }) {
     page.screen().pause();
     const max = cycle.settings.maxChars, ok = p.state === "review" || p.state === "voiced";
     const words = p.parts.filter((x) => x.word).map((x) => `<div class="fz-word"><b lang="ar" dir="rtl">${esc(x.word)}</b><span>${esc(x.book)} · аят ${esc(x.k.split(":")[1])}</span></div>`).join("");
+    // «Суть и доводы» (Mi 2026-12-20): видно, чьими словами дана суть аятов; остальное — доводы. В связке бывает
+    // несколько тем: у каждой своя суть и свои доводы.
+    const points = [...new Set(p.parts.filter((x) => x.point).map((x) => x.book))];
+    const themes = new Set(p.parts.map((x) => x.g || 1)).size;
     const sh = page.screen().sheet("Текст поста", `№${p.n} · ${p.title}`,
       (p.state === "failed" ? `<div class="os-note fz-err">${esc(p.error || "Пост не получился")}</div>` : p.state === "preparing" ? `<div class="os-note">ИИ собирает текст из книг. Обычно это несколько минут.</div>` : "")
       + `<textarea class="fz-text" maxlength="6000" aria-label="Текст тафсира, который прочитает диктор"${ok ? "" : " disabled"}>${esc(p.text)}</textarea>`
       + `<div class="fz-meta"></div>`
+      + (points.length ? `<div class="os-note">${themes > 1 ? `В связке ${themes} темы: у каждой сначала суть (${esc(points.join(", "))}), дальше доводы.` : `Сначала суть аятов (${esc(points.join(", "))}), дальше доводы.`}</div>` : "")
       + (words ? `<div class="os-sec">Разбор слов</div><div class="fz-words">${words}</div>` : "")
       + `<div class="os-sec">Пост</div><div class="os-grp">`
       + `<label class="li"><span class="nm" style="flex:none">Пожелание</span><input type="text" maxlength="200" placeholder="короче, больше про слово…" aria-label="Пожелание для ИИ" /></label>`

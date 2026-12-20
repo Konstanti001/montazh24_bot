@@ -121,10 +121,15 @@ async function showCycle(id) {
   };
   paint();
   let booksTouched = s.books.length > 0;
+  let modeWas = $("mode").value;
   $("mode").onchange = () => {
     paint();
-    // Книги не трогали: показываем книги нового режима.
-    if (!booksTouched) { const d = new Set(M.modes.find((m) => m.id === $("mode").value)?.defaults || []); root.querySelectorAll("[data-book]").forEach((b) => { b.checked = d.has(b.dataset.book); }); }
+    // Книги не трогали или отмечены ровно книги прежнего режима: показываем книги нового режима.
+    const defs = (id) => M.modes.find((m) => m.id === id)?.defaults || [];
+    const ticked = [...root.querySelectorAll("[data-book]")].filter((b) => b.checked).map((b) => b.dataset.book);
+    const asWas = ticked.length === defs(modeWas).length && ticked.every((b) => defs(modeWas).includes(b));
+    if (!booksTouched || asWas) { const d = new Set(defs($("mode").value)); root.querySelectorAll("[data-book]").forEach((b) => { b.checked = d.has(b.dataset.book); }); }
+    modeWas = $("mode").value;
   };
   root.querySelectorAll("[data-book]").forEach((b) => { b.onchange = () => { booksTouched = true; }; });
   $("perDay").onchange = paint; $("level").onchange = paint; $("eSurah").onchange = () => { paint(); if (!$("eSurah").value) $("eAyah").value = ""; };
