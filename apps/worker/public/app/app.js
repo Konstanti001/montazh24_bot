@@ -451,7 +451,7 @@ function showUiNames() {
   sums();
 }
 function openPref(kind) {
-  openPrefSheet(kind, { prefs: state.ui, save: saveUi, stockSources: state.me?.stockSources, toast, onChange: showUiNames, onClose: () => { showUiNames(); syncBack(); } });
+  openPrefSheet(kind, { prefs: state.ui, save: saveUi, stockSources: state.me?.stockSources, owner: Boolean(state.factory), toast, onChange: showUiNames, onClose: () => { showUiNames(); syncBack(); } });
 }
 
 function bindEffects() {

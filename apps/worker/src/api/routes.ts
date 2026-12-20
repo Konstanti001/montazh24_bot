@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { ALL_LOOKS, FACTORY_STYLE, FONT_CATALOG, PRESETS, mergeUiPrefs, parseUiPrefs, TextStyleSchema, getPreset, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, STOCK_SOURCES, type Brandbook } from "@montazher/shared";
+import { ALL_LOOKS, FACTORY_STYLE, FONT_CATALOG, PRESETS, mergeUiPrefs, TextStyleSchema, getPreset, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, STOCK_SOURCES, type Brandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { createProject, getJob, isAdmin, isOwner, quota, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
+import { createProject, getJob, isAdmin, isOwner, quota, readUiPrefs, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
 import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
 import { admin } from "./admin.ts";
 import { validateInitData } from "../lib/initData.ts";
@@ -60,11 +60,6 @@ api.onError((e, c) => {
   return c.json({ error: "internal" }, 500);
 });
 
-/** «Видео» и «Текст или аудио»: what the pages looked like last time, and the settings kept in «Настройки». */
-async function readUiPrefs(env: Env, userId: number) {
-  const row = await env.DB.prepare(`SELECT ui_prefs FROM users WHERE id = ?`).bind(userId).first<{ ui_prefs: string | null }>();
-  try { return parseUiPrefs(row?.ui_prefs ? JSON.parse(row.ui_prefs) : null); } catch { return {}; }
-}
 api.get("/ui-prefs", async (c) => c.json(await readUiPrefs(c.env, c.get("user").id)));
 /** A partial save: the page sends only its own part. */
 api.put("/ui-prefs", async (c) => {

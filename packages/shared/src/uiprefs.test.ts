@@ -27,3 +27,9 @@ test("ui prefs: a partial save replaces only its keys", () => {
   assert.deepEqual(c, { video: { face: false }, stockSource: "both" });
   assert.deepEqual(mergeUiPrefs(c, { stockSource: "evil" }), { video: { face: false } });
 });
+
+test("ui prefs: «Автоподбор» кадров по смыслу — флажок, мусор отбрасывается", () => {
+  assert.deepEqual(mergeUiPrefs({ stockSource: "both" }, { autoPick: false }), { stockSource: "both", autoPick: false });
+  assert.deepEqual(parseUiPrefs({ autoPick: "yes" }), {});
+  assert.deepEqual(mergeUiPrefs({ autoPick: false }, { autoPick: true }), { autoPick: true });
+});

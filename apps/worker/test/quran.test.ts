@@ -1039,3 +1039,13 @@ test("«Затихание на стыках» идёт в ролик у все�
     globalThis.fetch = realFetch;
   }
 });
+
+test("«Автоподбор» кадров по смыслу: только владельцу и пока галочка в «Настройки → Стоки» не снята", async () => {
+  const { autoPickOn } = await import("../src/lib/db.ts");
+  assert.equal(autoPickOn({}, true), true, "у владельца включён по умолчанию");
+  assert.equal(autoPickOn({ autoPick: false }, true), false, "галочку сняли");
+  assert.equal(autoPickOn({ autoPick: true }, false), false, "у остальных нет");
+  const api = readFileSync(new URL("../src/api/quran.ts", import.meta.url), "utf8");
+  assert.match(api, /meaning: byMeaning,/, "сборка берёт подбор по смыслу только с галочкой");
+  assert.match(api, /if \(!\(await autoPickFor\(c\.env, c\.get\("user"\)\.id\)\)\) return c\.json\(\{ shots: \[\] \}\);/, "предпросмотр тоже");
+});

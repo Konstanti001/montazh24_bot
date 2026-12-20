@@ -1473,7 +1473,8 @@ function lookTheme() {
   const pin = S.pin ? pinOf(S.pin) : null, q = $("query").value.trim();
   // «По смыслу аятов» (Mi 2026-12-20): nothing picked and no own words — each ayah gets its own shot by what it speaks of
   // (горы → горы, пчёлы → пчела); the look's theme is then only for a piece nothing was found for.
-  if (!S.picked.length && !q && !S.themes.size) return { themes: [], query: pin?.bg?.q || "", meaning: true };
+  // Только при галочке «Автоподбор» в «Настройки → Стоки» (пока у владельца).
+  if (S.cfg?.autoPick && !S.picked.length && !q && !S.themes.size) return { themes: [], query: pin?.bg?.q || "", meaning: true };
   if (!S.picked.length && pin?.bg && !q) return { themes: [], query: pin.bg.q };
   return { themes: [...S.themes], query: q };
 }
@@ -2809,6 +2810,7 @@ const H = {
   shots: () => S.shots,
   findStock: (q, more) => plateStock(q, more),
   lookShots: (id) => api(`/quran/look-shots?look=${encodeURIComponent(id)}&format=${encodeURIComponent(S.format)}`).then((r) => r.shots || []),
+  autoPick: () => Boolean(S.cfg?.autoPick),
   meaningSig: () => meaningSig(),
   meaningShots: () => meaningShots(),
   stockSearch: (q, count) => api("/quran/stock", { method: "POST", body: JSON.stringify({ themes: [], query: q, noPeople: true, source: $("stockSource").value, format: S.format, count }) }).then((r) => r.shots || []),
