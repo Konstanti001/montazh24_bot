@@ -6,7 +6,9 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>Админка · ИИ-монтажёр</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./admin.css?v=20261216a" />
+  <link rel="stylesheet" href="./admin.css?v=20261220meta" />
+  <!-- Шрифты нашей обложки «Дорожка» (Mi 2026-12-17): Inter для русского и латиницы, Amiri для арабского. -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Amiri:wght@700&amp;display=swap" />
 </head>
 <body>
   <main id="app">
@@ -64,9 +66,49 @@
       </div>
       <div id="rcOne" class="hidden">
         <button id="rcBack" class="link">← Чтецы</button>
-        <input id="rcName" class="field big" type="text" maxlength="60" aria-label="Имя чтеца по-русски" />
+        <input id="rcName" class="field big" type="text" maxlength="60" placeholder="Имя по-русски" aria-label="Имя чтеца по-русски" />
         <input id="rcAr" class="field" type="text" maxlength="60" dir="auto" placeholder="Имя по-арабски (для кадра)" aria-label="Имя чтеца по-арабски" />
         <label class="access" for="rcPublic"><span>Показывать всем<small class="muted">Выключено: чтеца видят только админы</small></span><input id="rcPublic" type="checkbox" class="sw" /></label>
+        <!-- Данные записей (Mi 2026-12-20): как подписан каждый файл суры и какая у него обложка, сразу на всех сурах. -->
+        <div id="rcMeta" class="panel meta">
+          <h2>Данные записей</h2>
+          <p class="muted small">Так подписан каждый файл суры: в MP3, который вы скачиваете, в MP3 от бота и в «Кто читает». Меняется сразу у всех сур.</p>
+          <div class="mrow">
+            <div id="rcCoverPrev" class="cprev" aria-hidden="true"></div>
+            <div class="mtext">
+              <div id="rcPrevTitle" class="ptitle"></div>
+              <div id="rcPrevArtist" class="muted"></div>
+              <div id="rcPrevAlbum" class="muted small"></div>
+            </div>
+          </div>
+          <label class="lbl">Кто читает латиницей</label>
+          <input id="rcEn" class="field" type="text" maxlength="60" placeholder="Например: Mishary Rashid Alafasy" aria-label="Имя чтеца латиницей" />
+          <button id="rcTr" class="link">Перевести имя на другие языки</button>
+          <label class="lbl">Язык подписей</label>
+          <div class="chips" id="rcLang">
+            <button data-v="ru" class="chip">Русский</button>
+            <button data-v="ar" class="chip">العربية</button>
+            <button data-v="en" class="chip">English</button>
+          </div>
+          <label class="lbl" for="rcForm">Название файла</label>
+          <select id="rcForm" class="field"></select>
+          <label class="lbl" for="rcAlbum">Альбом</label>
+          <input id="rcAlbum" class="field" type="text" maxlength="80" aria-label="Альбом" />
+          <label class="lbl">Обложка</label>
+          <div class="chips wrap" id="rcCover">
+            <button data-v="ours" class="chip">Наша, с названием суры</button>
+            <button data-v="one" class="chip">Одна картинка на все</button>
+            <button data-v="files" class="chip">Из файлов</button>
+            <button data-v="" class="chip">Без обложки</button>
+          </div>
+          <input id="rcCoverFile" type="file" accept="image/*" class="hidden" />
+          <p id="rcCoverNote" class="muted small"></p>
+          <button id="rcApply" class="primary wide">Применить ко всем сурам</button>
+          <div id="rcApplyBar" class="bar hidden"><i></i></div>
+          <p id="rcApplyNote" class="muted small"></p>
+          <button id="rcTags" class="link">Посмотреть, что вшито в файлах</button>
+          <p id="rcTagsNote" class="muted small"></p>
+        </div>
         <input id="rcFiles" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac" class="hidden" />
         <button id="rcPick" class="primary wide">Выбрать файлы сур или джузов</button>
         <div id="rcPickBox" class="panel hidden">
@@ -133,6 +175,6 @@
     <button data-tab="errors">Ошибки</button>
   </nav>
   <script src="./admin.js?v=20261219lib"></script>
-  <script src="./reciters.js?v=20261216a"></script>
+  <script src="./reciters.js?v=20261220meta"></script>
 </body>
 </html>

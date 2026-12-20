@@ -1,8 +1,9 @@
 import { numberProject } from "./drafts.ts";
 import { applyLogo } from "./logo.ts";
 import { getContainer } from "@cloudflare/containers";
-import { cleanTimeline, defaultTarget, guessLang, MOTION_EDITS, phraseRanges, QUICK_EDITS, frameSize, parseBrandbook, timelineFits, type MotionTimeline, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word, isStockUrl, resolveStockSource, shouldRestartJob } from "@montazher/shared";
+import { cleanTimeline, defaultTarget, guessLang, MOTION_EDITS, phraseRanges, QUICK_EDITS, frameSize, parseBrandbook, timelineFits, type MotionTimeline, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word, isStockUrl, resolveStockSource, shouldRestartJob, buildId3, stripId3 } from "@montazher/shared";
 import { quranCaption } from "./quran.ts";
+import { quranMp3Meta } from "./own-meta.ts";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { jobFileName } from "./download.ts";
@@ -391,7 +392,15 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
     const obj = (job.output_bytes ?? 0) < TG_UPLOAD_LIMIT ? await env.BUCKET.get(job.output_key) : null;
     const project = await env.DB.prepare(`SELECT title FROM projects WHERE id = ?`).bind(job.project_id).first<{ title: string | null }>();
     if (obj) {
-      await tg.sendAudio(job.chat_id, new Blob([await obj.arrayBuffer()], { type: "audio/mpeg" }), quranCaption(job) ?? "🎧 Озвучка готова.", { title: project?.title ?? "Озвучка", performer: "ИИ-монтажёр", duration: job.duration_sec ?? undefined });
+      let bytes: Uint8Array = new Uint8Array(await obj.arrayBuffer());
+      let meta: { title: string; performer: string; thumbnail?: Blob } = { title: project?.title ?? "Озвучка", performer: "ИИ-монтажёр" };
+      // Свой чтец (Mi 2026-12-20): в MP3 его данные из админки — название суры, кто читает, обложка.
+      const own = await ownQuranMp3(env, job).catch((e) => { console.error("own mp3 meta", e); return null; });
+      if (own) {
+        bytes = concatBytes(buildId3({ title: own.title, artist: own.artist, album: own.album, albumArtist: own.artist, picture: own.cover }), stripId3(bytes));
+        meta = { title: own.title, performer: own.artist, ...(own.thumb ? { thumbnail: new Blob([own.thumb], { type: "image/jpeg" }) } : {}) };
+      }
+      await tg.sendAudio(job.chat_id, new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "audio/mpeg" }), quranCaption(job) ?? "🎧 Озвучка готова.", { ...meta, duration: job.duration_sec ?? undefined });
     } else {
       const url = await presign(env, job.output_key, "GET", 7 * 24 * 3600);
       await tg.sendMessage(job.chat_id, `🎧 Озвучка готова. Файл больше 50 МБ, вот ссылка (7 дней):\n<a href="${escapeHtml(url)}">Скачать MP3</a>`);
@@ -418,3 +427,15 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
   }
 }
 
+
+/** The own reciter's data for the MP3 of a Quran reel (null for the other reciters and for other MP3s). */
+function ownQuranMp3(env: Env, job: Pick<JobRow, "text_spec">) {
+  const q = job.text_spec ? (JSON.parse(job.text_spec) as { quran?: { reciter?: string; ayahs?: { key: string }[] } }).quran : undefined;
+  return quranMp3Meta(env, q?.reciter, (q?.ayahs ?? []).map((a) => a.key));
+}
+
+function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a); out.set(b, a.length);
+  return out;
+}

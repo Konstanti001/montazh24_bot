@@ -27,6 +27,14 @@ export const ownKeys = {
     isJuzUnit(unit) ? `quran-own/${rid}/timing/juz-${String(unit - OWN_JUZ_BASE).padStart(2, "0")}.json` : `quran-own/${rid}/timing/${String(unit).padStart(3, "0")}.json`,
   /** Word times of one ayah file, as Quran.Foundation gives them: [[word, startMs, endMs], ...]. */
   words: (rid: string, n: number) => `quran-own/${rid}/words/${n}.json`,
+  /**
+   * Our cover (Mi 2026-12-20): 0 is the reciter's own picture (or the one picture of all surahs), 1..114 a surah's.
+   * A new folder for each time they are drawn, so phones do not show the old picture from their cache.
+   */
+  cover: (rid: string, stamp: number, n: number, thumb = false) => `quran-own/${rid}/cover/${stamp.toString(36)}/${n}${thumb ? ".t" : ""}.jpg`,
+  coverDir: (rid: string) => `quran-own/${rid}/cover/`,
+  /** The picture the surah's file itself carried. */
+  fileCover: (rid: string, surah: number) => `quran-own/${rid}/filecover/${String(surah).padStart(3, "0")}`,
 };
 
 export const SURAH_NAMES_EN = [
@@ -44,7 +52,7 @@ export const SURAH_NAMES_EN = [
   "Al-Masad", "Al-Ikhlaas", "Al-Falaq", "An-Naas",
 ] as const;
 
-const SURAH_NAMES_AR = [
+export const SURAH_NAMES_AR = [
   "الفاتحة", "البقرة", "آل عمران", "النساء", "المائدة", "الأنعام", "الأعراف", "الأنفال", "التوبة", "يونس", "هود", "يوسف", "الرعد", "إبراهيم",
   "الحجر", "النحل", "الإسراء", "الكهف", "مريم", "طه", "الأنبياء", "الحج", "المؤمنون", "النور", "الفرقان", "الشعراء", "النمل", "القصص",
   "العنكبوت", "الروم", "لقمان", "السجدة", "الأحزاب", "سبإ", "فاطر", "يس", "الصافات", "ص", "الزمر", "غافر", "فصلت", "الشورى", "الزخرف",

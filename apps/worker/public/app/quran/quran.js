@@ -11,7 +11,7 @@ import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261217f";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
-import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261217manual";
+import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261220meta";
 import { openOwnRec } from "./ownrec.js?v=20261220nf";
 import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220nf";
 import { patchKept, recall, remember, same } from "../quick.js";

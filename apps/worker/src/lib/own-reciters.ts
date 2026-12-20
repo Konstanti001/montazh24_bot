@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { presign, s3 } from "./r2.ts";
 import { qcache, surahWords } from "./quran.ts";
+import { reciterCoverLink, type OwnMetaRow } from "./own-meta.ts";
 
 /**
  * «Свои чтецы» (Mi 2026-12-15). Админ загружает файлы целых сур прямо в R2 (по частям, ссылки подписывает Worker),
@@ -30,15 +31,20 @@ export const alignJobId = (rid: string, surah: number) => `align-${rid.replace(/
 // ---------- reciters for the page ----------
 
 /** Own reciters someone may pick: public ones, and for admins all. With the surahs that are ready. */
-export async function ownRecitersFor(env: Env, admin: boolean): Promise<{ id: string; title: string; ar: string; own: true; hl: true; surahs: number[] }[]> {
+export async function ownRecitersFor(env: Env, admin: boolean): Promise<{ id: string; title: string; ar: string; own: true; hl: true; surahs: number[]; cover?: string }[]> {
   const rows = await env.DB.prepare(
-    `SELECT r.id, r.name_ru, r.name_ar, GROUP_CONCAT(s.surah) AS ready FROM own_reciters r
+    `SELECT r.*, GROUP_CONCAT(s.surah) AS ready FROM own_reciters r
      JOIN own_reciter_surahs s ON s.reciter_id = r.id AND s.status = 'ready'
      WHERE r.public = 1 OR ? = 1 GROUP BY r.id ORDER BY r.created_at`,
-  ).bind(admin ? 1 : 0).all<{ id: string; name_ru: string; name_ar: string; ready: string | null }>().catch(() => ({ results: [] as never[] }));
-  return (rows.results ?? []).map((r) => ({
-    id: r.id, title: r.name_ru, ar: r.name_ar || r.name_ru, own: true as const, hl: true as const,
-    surahs: String(r.ready ?? "").split(",").map(Number).filter((n) => n >= 1 && n <= 114).sort((a, b) => a - b),
+  ).bind(admin ? 1 : 0).all<OwnMetaRow & { ready: string | null }>().catch(() => ({ results: [] as never[] }));
+  return Promise.all((rows.results ?? []).map(async (r) => {
+    // Данные записей (Mi 2026-12-20): the reciter's picture shows in «Кто читает».
+    const cover = await reciterCoverLink(env, r);
+    return {
+      id: r.id, title: r.name_ru, ar: r.name_ar || r.name_ru, own: true as const, hl: true as const,
+      surahs: String(r.ready ?? "").split(",").map(Number).filter((n) => n >= 1 && n <= 114).sort((a, b) => a - b),
+      ...(cover ? { cover } : {}),
+    };
   }));
 }
 
