@@ -5,8 +5,8 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261220tpw";
-import { initFrame } from "./frame.js?v=20261220jn";
-import { mountScreen } from "./screen.js?v=20261220tpw";
+import { initFrame } from "./frame.js?v=20261220my";
+import { mountScreen } from "./screen.js?v=20261220my";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -98,6 +98,9 @@ function fmt(sec) { const s = Math.round(sec); return s >= 60 ? `${Math.floor(s 
 // ---------- ayah rows ----------
 const maxOf = (surah) => S.cfg.surahs[surah - 1]?.ayahs ?? 1;
 let drum = null;
+// Карточки своих стилей в ленте единого экрана: «own~<id>»; «Последний вариант», раз показанный, остаётся до закрытия страницы.
+const OWN_PRE = "own~";
+let lastCard = false;
 // Единый экран (Mi 2026-12-18): A — данные карточек (frame.js), screen — сам экран (screen.js); null на прежней странице.
 let A = null, screen = null, openEditorFn = null, logoShow = () => {}, themesAsked = false, framesT = 0, pgUnback = null, stdNew = false;
 /** Аяты поменяли снаружи (своя запись, темы): колёса, полоска времени и строка наверху экрана. */
@@ -2188,7 +2191,8 @@ function lookItems(looks) {
 /** Back from the editor: the list of «Мои стили» may have changed; the look shown there is the one used. */
 function afterEditor() {
   const was = screen ? curLook() : null;
-  const looks = myStyles().map((m) => ({ id: m.id, name: m.name }));
+  const old = new Map((S.cfg.looks || []).map((l) => [l.id, l.pv]));
+  const looks = myStyles().map((m) => ({ id: m.id, name: m.name, pv: old.get(m.id) ?? null }));
   S.cfg.looks = looks;
   fillSelect("look", lookItems(looks), currentMyStyle() || "");
   S.fromStudio = true;
@@ -2206,6 +2210,7 @@ function afterEditor() {
     }
     screen.sync("own");
     mirror("own", plain(A.P("own")));
+    freshOwnLooks();
   }
 }
 function fillLooks() {
@@ -2542,10 +2547,14 @@ function mirror(id, f) {
 }
 /** Карточка выбрана на экране (лента встала): она становится видом ролика вместе со своими настройками. */
 function applyLook(id, f, user) {
+  // Карточка своего стиля («own~<id>», у «Последнего варианта» «own~»): для страницы это «own» с этим стилем.
+  const sid = String(id).startsWith(OWN_PRE) ? id.slice(OWN_PRE.length) : null;
+  if (sid !== null) id = "own";
   if (user) {
     if (id === "own") {
       S.pin = ""; syncLookRow();
       // «Мой стиль» — стиль из редактора, а не «Стандартный» (у того теперь своя карточка).
+      if (sid !== null) setIf("look", sid);
       if (lookVal() === "std") setIf("look", "");
     } else { S.pin = id; S.fromStudio = false; syncLookRow(); }
   }
@@ -2560,6 +2569,29 @@ function pickOwnStyle(id) {
   keepChoice(); summary();
   screen.sync("own");
   mirror("own", plain(A.P("own")));
+}
+/**
+ * «Мои стили» карточками в ленте (Mi 2026-12-20): каждый сохранённый стиль, в конце «Последний вариант» — стиль, оставленный
+ * в редакторе, когда он в работе (пришли из редактора или он выбран); показанный раз, он остаётся в ленте до закрытия страницы.
+ */
+function ownCards() {
+  const looks = S.cfg.looks || [];
+  if (S.fromStudio || (curLook() === "own" && ownSel() === "")) lastCard = true;
+  const out = looks.map((l) => ({ sid: l.id, title: l.name, pv: l.pv || null }));
+  if (lastCard) out.push({ sid: "", title: "Последний вариант", pv: S.cfg.lastPv || null });
+  return out;
+}
+/** Какой свой стиль выбран: сохранённый или «Последний вариант» (""). */
+function ownSel() { const v = lookVal(); return (S.cfg.looks || []).some((l) => l.id === v) ? v : ""; }
+/** После редактора стили могли поменяться: их карточки рисуются заново по свежим стилям с сервера. */
+async function freshOwnLooks() {
+  try {
+    const r = await api("/quran/own-looks");
+    const pv = new Map((r.looks || []).map((l) => [l.id, l.pv]));
+    S.cfg.looks = (S.cfg.looks || []).map((l) => ({ ...l, pv: pv.get(l.id) ?? null }));
+    S.cfg.lastPv = r.lastPv || null;
+    if (screen) { const id = curLook(); screen.sync(id); }
+  } catch { /* карточки остаются со входом в редактор */ }
 }
 function ownStyles() {
   const own = curLook() === "own", v = lookVal();
@@ -2740,7 +2772,8 @@ const H = {
     keepChoice(); summary();
   },
   autoTitle: () => autoTitle(),
-  ownCard: () => hasOwnLook() || !!S.fromStudio || curLook() === "own",
+  ownCards: () => ownCards(),
+  ownSel: () => ownSel(),
   ownName: () => ownLookName(),
   savedFrame,
   saveFrame,
