@@ -59,6 +59,7 @@ function withFetch(asked: { quotes: number; pick: number; write?: number; system
     if (s.includes("api.anthropic.com")) {
       const body = JSON.parse(String(init?.body)) as { system: string; messages: { content: string }[] };
       asked.system.push(body.system);
+      if (body.system.startsWith("You plan the reels")) { (asked as any).plan = ((asked as any).plan ?? 0) + 1; return Response.json({ content: [{ type: "text", text: '[{"from":1,"to":3,"title":"Хвала Господу миров","focus":"Почему сура начата с хвалы"},{"from":4,"to":7,"title":"Путь и мольба","focus":"Связь мольбы с хвалой"}]' }], stop_reason: "end_turn" }); }
       if (body.system.startsWith("You write the commentary")) { asked.write = (asked.write ?? 0) + 1; (asked.user ??= []).push(body.messages[0]!.content); return Response.json({ content: [{ type: "text", text: "## Суть\n\nАс-Саади объясняет, что **хвала** — это восхваление Аллаха.\n\n\n- Второй абзац." }], stop_reason: "end_turn" }); }
       if (body.system.startsWith("You are the editor")) { asked.pick++; return Response.json({ content: [{ type: "text", text: '[{"q":1,"s":1,"e":1,"word":"ٱلْحَمْدُ"},{"q":1,"s":7,"e":9}]' }], stop_reason: "end_turn" }); }
       asked.quotes++;
@@ -184,6 +185,33 @@ test("подготовка поста в три шага: набор из кни
     assert.equal((await json(`/factory/posts/${p.id}`, { state: "skipped" }, "PUT")).state, "skipped");
     assert.equal((await call(`/factory/posts/${p.id}/write`, OWNER, {})).status, 409, "пропущенный пост не пишется");
     assert.equal((await json(`/factory/cycles/${c.id}/feed`)).posts.length, 0);
+  } finally { restore(); }
+});
+
+test("«Руку по темам»: ИИ делит руку на темы, каждая тема — пост; в тафсирах ищется цель темы, место текста — остаток 3 минут", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[], user: [] as string[] } as any;
+  const restore = withFetch(asked);
+  try {
+    const { json, sent, env } = setup();
+    const c = await json("/factory/cycles", { name: "Темы Фатихи" });
+    await json(`/factory/cycles/${c.id}/template`, { prefs: {} }, "PUT");
+    await json(`/factory/cycles/${c.id}`, { settings: { mode: "key", books: ["tafsir-as-saadi-russian"], start: { surah: 1, ayah: 1 }, ahead: 1 } }, "PUT");
+    assert.equal(asked.plan, 1);
+    assert.equal(sent.length, 2, "одна руку — два поста по темам");
+    let feed = await json(`/factory/cycles/${c.id}/feed`);
+    assert.deepEqual(feed.posts.map((p: any) => [p.from, p.to, p.theme.title]), [[1, 3, "Хвала Господу миров"], [4, 7, "Путь и мольба"]]);
+    assert.equal(feed.cycle.next, "2:1", "Фатиха — одна руку, дальше Аль-Бакара");
+    await runFactoryMessage(env, sent[0]!.factory!);
+    feed = await json(`/factory/cycles/${c.id}/feed`);
+    const p = feed.posts[0];
+    assert.equal(p.state, "review", p.error);
+    assert.equal(p.maxChars, 1500);
+    const find = asked.system.find((x: string) => x.includes("Choose with this theme in mind"))!;
+    assert.ok(find.includes("«Хвала Господу миров»") && find.includes("Почему сура начата с хвалы") && find.includes("widen"));
+    assert.ok(asked.system.find((x: string) => x.startsWith("You are the editor")).includes("Почему сура начата с хвалы"));
+    assert.ok(asked.system.find((x: string) => x.startsWith("You write the commentary")).includes("«Хвала Господу миров»"));
+    // Поиск по теме лежит в общей базе отдельно от обычного.
+    assert.ok([...env.BUCKET.stored.keys()].some((k: string) => /quran-cache\/quotes\/.*\.t[0-9a-f]{8}\.json$/.test(k)));
   } finally { restore(); }
 });
 

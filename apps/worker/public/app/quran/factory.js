@@ -180,7 +180,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
   function openText(tab = "post") {
     const p = cur; if (!p) return;
     page.screen().pause();
-    const max = cycle.settings.maxChars, ok = p.state === "review" || p.state === "voiced", canNb = ok || p.state === "failed";
+    const max = p.maxChars || cycle.settings.maxChars, ok = p.state === "review" || p.state === "voiced", canNb = ok || p.state === "failed";
     const st = { tab, pool: null, poolErr: "", openAr: new Set(), writing: false, nbT: 0 };
     const sh = page.screen().sheet("Текст поста", `№${p.n} · ${p.title}`, `<div class="sg wide fz-seg" role="tablist"></div><div class="fz-pane"></div>`, true);
     const seg = sh.body.querySelector(".fz-seg"), pane = sh.body.querySelector(".fz-pane");
@@ -203,6 +203,8 @@ export async function openFactory({ id, tpl, page, prefs }) {
       const words = p.parts.filter((x) => x.word).map((x) => `<div class="fz-word"><b lang="ar" dir="rtl">${esc(x.word)}</b><span>${esc(x.book || "Моя мысль")} · аят ${esc(ayahNo(x.k))}</span></div>`).join("");
       pane.innerHTML = (p.state === "failed" ? `<div class="os-note fz-err">${esc(p.error || "Пост не получился")}</div>` : p.state === "preparing" ? `<div class="os-note">ИИ собирает текст из книг. Обычно это несколько минут.</div>` : "")
         + (p.stale && ok ? `<button type="button" class="os-note fz-stale" data-a="tonb">Блокнот поменялся после того, как текст был написан. Откройте «Блокнот» и нажмите «Создать текст».</button>` : "")
+        // «Руку по темам» (Mi 2026-12-20): видно, на какую тему руку этот пост и что искали в тафсирах.
+        + (p.theme && p.theme.title ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания." : "Аятов много: только главная мысль и её главный довод."} Ролик до 3 минут.</span></div>` : "")
         + `<textarea class="fz-text" maxlength="6000" aria-label="Текст поста, который прочитает диктор"${ok ? "" : " disabled"}>${esc(p.text)}</textarea>`
         + `<div class="fz-meta"></div>`
         + (words ? `<div class="os-sec">Разбор слов</div><div class="fz-words">${words}</div>` : "")

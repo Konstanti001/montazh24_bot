@@ -2,12 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cleanSelection, composeParts, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_BOOKS, QUOTE_MODES,
-  quoteSentences, readCycleSettings, byCycleTags, fitPost, notebookChars, writeSystem, writeUser, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
+  quoteSentences, readCycleSettings, cleanThemes, reciteSec, themeChars, themeLines, themesSystem, themesUser, byCycleTags, fitPost, notebookChars, writeSystem, writeUser, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
 } from "./index.ts";
 
 test("настройки цикла: значения по умолчанию, книги режима, запас", () => {
   const s = parseCycleSettings({});
-  assert.equal(s.mode, "sense"); assert.equal(s.step, "ruku"); assert.equal(s.maxChars, 1500); assert.equal(s.ahead, 7);
+  assert.equal(s.mode, "sense"); assert.equal(s.step, "themes"); assert.equal(s.maxChars, 1500); assert.equal(s.ahead, 7);
   assert.deepEqual(cycleBooks(s), [...QUOTE_MODES.sense.defaults]);
   assert.deepEqual(cycleBooks({ mode: "key", books: ["tafsir-as-saadi-russian"] }), ["tafsir-as-saadi-russian"]);
   assert.equal(cycleReserve({ times: ["09:00", "21:00"], ahead: 7 }), 14);
@@ -164,4 +164,25 @@ test("три шага (Mi 2026-12-20): темы цикла, запас блок�
   assert.equal(fitPost("## Суть\n\n**Ночь** — время.\n\n\n\n- Довод.", 100), "Суть\n\nНочь — время.\n\nДовод.");
   const long = fitPost("Первая мысль. Вторая мысль длиннее. Третья мысль не войдёт.", 40);
   assert.equal(long, "Первая мысль. Вторая мысль длиннее.");
+});
+
+test("разбор руку на темы (Mi 2026-12-20): темы покрывают руку по порядку, короткая тема расширяется, ролик до 3 минут", () => {
+  const sec = () => 6;
+  const u = { from: 1, to: 30 };
+  const t = cleanThemes('Вот: [{"from":1,"to":5,"title":"Весть","focus":"Почему спрашивают"},{"from":6,"to":16,"title":"Мир вокруг человека","focus":"Знамения"},{"from":17,"to":30,"title":"День суда","focus":"Ад"}]', u, sec);
+  assert.deepEqual(t.map((x) => [x.from, x.to, x.title, x.wide]), [[1, 5, "Весть", true], [6, 16, "Мир вокруг человека", true], [17, 30, "День суда", false]]);
+  // Дыры и наложения чинятся: первая тема с начала руку, следующая — со следующего аята, хвост — к последней.
+  const fixed = cleanThemes('[{"from":3,"to":8,"title":"A"},{"from":5,"to":20,"title":"B"},{"to":99,"title":"C"}]', u, sec);
+  assert.deepEqual(fixed.map((x) => [x.from, x.to]), [[1, 8], [9, 30]]);
+  // Ответа нет — одна тема на всё (не больше 30 аятов).
+  assert.deepEqual(cleanThemes("не понял", { from: 1, to: 7 }, sec).map((x) => [x.from, x.to, x.title, x.wide]), [[1, 7, "", true]]);
+  assert.deepEqual(cleanThemes("[]", { from: 1, to: 40 }, sec).map((x) => [x.from, x.to]), [[1, 30], [31, 40]]);
+  // Время: чтец + текст ≤ 3 минут, но не больше длины из настроек.
+  assert.equal(themeChars(30, 1500), 1500); assert.equal(themeChars(120, 6000), 770); assert.equal(themeChars(200, 1500), 300);
+  assert.ok(reciteSec("إِنَّا أَنزَلْنَاهُ") > 1.2);
+  assert.ok(themesSystem({ prompt: "Акцент на акыде.", level: "mid" }, "Смыслы").includes("Акцент на акыде.") && themesSystem({ prompt: "", level: "mid" }, "x").includes("180 seconds"));
+  assert.ok(themesUser(78, [{ n: 1, ar: "عَمَّ يَتَسَاءَلُونَ", tr: "О чём они спрашивают" }]).includes("1 · "));
+  assert.deepEqual(themeLines(undefined), []);
+  assert.ok(themeLines(t[0]).join(" ").includes("«Весть»") && themeLines(t[0]).join(" ").includes("widen"));
+  assert.ok(themeLines(t[2]).join(" ").includes("only the main point"));
 });

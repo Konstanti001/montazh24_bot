@@ -1,4 +1,4 @@
-import { readCycleSettings, type CycleSettings, type FactoryPart, type FactoryPlace } from "@montazher/shared";
+import { readCycleSettings, type CycleSettings, type FactoryPart, type FactoryPlace, type FactoryTheme } from "@montazher/shared";
 import type { Env } from "./bridge.ts";
 
 export type CycleStatus = "draft" | "active" | "paused" | "done";
@@ -24,6 +24,10 @@ export interface PostContent {
   picked?: unknown[];
   /** What the owner asked to do differently when he sent the post back. */
   wish?: string;
+  /** The theme of the ruku the post is made on (step «Руку по темам»). */
+  theme?: FactoryTheme;
+  /** Room for the commentary of this post (a theme: what is left of 3 minutes after the reciter). */
+  maxChars?: number;
   /** The post's set («Набор») is kept in R2 (posts made since 2026-12-20). */
   pool?: boolean;
   /** The notebook was changed after the text was written: «Создать текст» makes it anew. */
@@ -96,12 +100,12 @@ export async function getPost(env: Env, id: string, userId: number | null): Prom
   const r = await env.DB.prepare(`SELECT * FROM factory_posts WHERE id = ?`).bind(id).first<PostRow>();
   return r && (userId === null || r.user_id === userId) ? postOf(r) : null;
 }
-export async function addPost(env: Env, c: Cycle, u: { surah: number; from: number; to: number }): Promise<string> {
+export async function addPost(env: Env, c: Cycle, u: { surah: number; from: number; to: number }, content?: PostContent): Promise<string> {
   const id = crypto.randomUUID(), now = Date.now();
   await env.DB.prepare(
-    `INSERT INTO factory_posts (id, cycle_id, user_id, n, surah, ayah_from, ayah_to, created_at, updated_at)
-     VALUES (?, ?, ?, (SELECT COALESCE(MAX(n), 0) + 1 FROM factory_posts WHERE cycle_id = ?), ?, ?, ?, ?, ?)`,
-  ).bind(id, c.id, c.userId, c.id, u.surah, u.from, u.to, now, now).run();
+    `INSERT INTO factory_posts (id, cycle_id, user_id, n, surah, ayah_from, ayah_to, created_at, updated_at${content ? ", content" : ""})
+     VALUES (?, ?, ?, (SELECT COALESCE(MAX(n), 0) + 1 FROM factory_posts WHERE cycle_id = ?), ?, ?, ?, ?, ?${content ? ", ?" : ""})`,
+  ).bind(id, c.id, c.userId, c.id, u.surah, u.from, u.to, now, now, ...(content ? [JSON.stringify(content)] : [])).run();
   return id;
 }
 export async function updatePost(env: Env, id: string, p: Partial<{ state: PostState; content: PostContent; error: string | null; tries: number; edited: boolean }>): Promise<void> {

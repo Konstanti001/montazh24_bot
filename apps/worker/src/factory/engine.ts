@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  byCycleTags, cleanSelection, cycleBooks, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
-  writeSystem, writeUser, type FactoryPart, type NotebookItem, type QuoteBookId, type QuoteModeId, type TafsirQuote,
+  byCycleTags, cleanSelection, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
+  writeSystem, writeUser, type FactoryPart, type FactoryTheme, type NotebookItem, type QuoteBookId, type QuoteModeId, type TafsirQuote,
 } from "@montazher/shared";
 import { fetchAyahs, findQuotes, notebookKey, QuranError, type Env } from "./bridge.ts";
 import { poolKey } from "./pool.ts";
@@ -20,15 +20,46 @@ const MAX_CANDIDATES = 90, MAX_CANDIDATE_CHARS = 60_000;
 
 const send = (env: Env, postId: string, delaySeconds = 0) => env.RENDER_QUEUE.send({ factory: postId }, delaySeconds ? { delaySeconds } : undefined);
 
-/** The next post of the cycle, sent to be prepared; null when the ayahs are over (the cycle is then done). */
+/**
+ * The next post of the cycle, sent to be prepared; null when the ayahs are over (the cycle is then done). With the step
+ * «Руку по темам» the AI first divides the ruku into themes and each theme becomes a post (Mi 2026-12-20).
+ */
 export async function createNextPost(env: Env, c: Cycle): Promise<string | null> {
   const unit = c.cursor ? nextUnit(c.cursor, c.settings) : null;
   if (!unit) { await updateCycle(env, c.id, { status: "done", cursor: null }); return null; }
-  const id = await addPost(env, c, unit);
+  const themes = c.settings.step === "themes" ? await planThemes(env, c, unit) : null;
+  const ids: string[] = [];
+  for (const t of themes ?? [null]) ids.push(await addPost(env, c, t ? { surah: unit.surah, from: t.from, to: t.to } : unit, t ? { theme: t } : undefined));
   await updateCycle(env, c.id, { cursor: unit.next, ...(unit.next ? {} : { status: "done" as const }) });
   c.cursor = unit.next;
-  await send(env, id);
-  return id;
+  for (const id of ids) await send(env, id);
+  return ids[0]!;
+}
+
+/** «Разбор руку»: the themes of the unit (one theme for the whole unit when the AI cannot answer). */
+async function planThemes(env: Env, c: Cycle, unit: { surah: number; from: number; to: number }): Promise<FactoryTheme[]> {
+  let ayahs: { n: number; ar: string; tr: string }[] = [];
+  try {
+    ayahs = await postAyahs(env, unit);
+    if (!env.ANTHROPIC_API_KEY) throw new QuranError("no_ai", 409);
+    const res = await ai(env).messages.create({
+      model: env.CLAUDE_MODEL || "claude-opus-5-5",
+      max_tokens: 4000,
+      output_config: { effort: "medium" },
+      system: themesSystem(c.settings, c.name),
+      messages: [{ role: "user", content: themesUser(unit.surah, ayahs) }],
+    });
+    const reply = res.stop_reason === "refusal" ? "[]" : res.content.map((x) => (x.type === "text" ? x.text : "")).join("");
+    return cleanThemes(reply, unit, (n) => reciteSec(ayahs.find((a) => a.n === n)?.ar ?? ""));
+  } catch (e) {
+    console.error("factory themes", c.id, say(e));
+    return cleanThemes("[]", unit, (n) => reciteSec(ayahs.find((a) => a.n === n)?.ar ?? ""));
+  }
+}
+/** Room for the commentary of the post: a theme gets what is left of 3 minutes after the reciter. */
+export function postChars(s: { maxChars: number }, post: Pick<Post, "content">, ayahs: { ar: string }[]): number {
+  if (!post.content.theme) return s.maxChars;
+  return themeChars(ayahs.reduce((n, a) => n + reciteSec(a.ar), 0), s.maxChars);
 }
 
 /** The cron: posts that stopped go back in line, and each active cycle short of its reserve gets one more post. */
@@ -68,13 +99,15 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
   const pairs: [QuoteBookId, number][] = [];
   for (let a = post.from; a <= post.to; a++) for (const b of books) pairs.push([b, a]);
   const quotes = new Map<string, TafsirQuote>();
+  const theme = post.content.theme;
+  const focus = themeLines(theme).join("\n") || undefined;
   let fresh = 0, next = 0, cut = false, failed = 0, noAi = false;
   const worker = async () => {
     for (let i = next++; i < pairs.length; i = next++) {
       if (fresh >= FRESH_PER_STEP || Date.now() > until) { cut = true; return; }
       const [book, ayah] = pairs[i]!;
       try {
-        const r = await findQuotes(env, book, post.surah, ayah, fetch, env.BUCKET, mode);
+        const r = await findQuotes(env, book, post.surah, ayah, fetch, env.BUCKET, mode, focus);
         if (!r.cached && !r.empty) fresh++;
         for (const q of r.quotes) if (q.surah === post.surah && q.ayah >= post.from && q.ayah <= post.to) quotes.set(q.id, q);
       } catch (e) {
@@ -100,6 +133,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
     .filter((c) => (chars += c.quote.ru.length) <= MAX_CANDIDATE_CHARS);
   const ayahs = await postAyahs(env, post);
   const poster = { ar: ayahs[0]?.ar ?? "", tr: ayahs[0]?.tr ?? "" };
+  const maxChars = postChars(s, post, ayahs);
   if (!cands.length) {
     await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: found.length && s.tags.length ? "По темам цикла к этим аятам ничего не нашлось (весь набор книг виден во вкладке «Набор»). Пропустите пост или добавьте темы в настройках цикла." : "В выбранных книгах к этим аятам ничего не нашлось. Поменяйте книги или «Что искать» в настройках цикла." });
     return true;
@@ -110,19 +144,19 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
     model: env.CLAUDE_MODEL || "claude-opus-5-5",
     max_tokens: 8000,
     output_config: { effort: "medium" },
-    system: selectionSystem(s, cycle.name, notebookChars(s.maxChars)) + (wish ? `\nFor this video the owner also asks (in Russian): ${wish.slice(0, 600)}` : ""),
+    system: selectionSystem({ ...s, maxChars }, cycle.name, notebookChars(maxChars), theme) + (wish ? `\nFor this video the owner also asks (in Russian): ${wish.slice(0, 600)}` : ""),
     messages: [{ role: "user", content: selectionUser(ayahs.map((a) => ({ n: a.n, ar: a.ar, tr: a.tr })), post.surah, cands) }],
   });
   if (res.stop_reason === "refusal") throw new Error("ИИ отказался отвечать");
-  const parts = cleanSelection(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), cands, notebookChars(s.maxChars));
+  const parts = cleanSelection(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), cands, notebookChars(maxChars));
   if (!parts.length) {
     await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: "ИИ не нашёл в книгах подходящих мест под наказ цикла. Нажмите «Собрать заново» или поправьте наказ." });
     return true;
   }
   // Шаг 3, «Пост»: ИИ пишет 2–3 мысли только из блокнота.
-  const text = await writePost(env, cycle, post, parts, ayahs, wish);
+  const text = await writePost(env, cycle, { ...post, content: { ...post.content, maxChars } }, parts, ayahs, wish);
   await keepInNotebook(env, post.id, post.userId, parts).catch((e) => console.error("factory notebook", e));
-  await updatePost(env, post.id, { state: "review", content: { ...post.content, text, parts, poster, pool: true, stale: false }, error: null, edited: false });
+  await updatePost(env, post.id, { state: "review", content: { ...post.content, text, parts, poster, maxChars, pool: true, stale: false }, error: null, edited: false });
   return true;
 }
 
@@ -133,14 +167,14 @@ export async function postAyahs(env: Env, post: Pick<Post, "surah" | "from" | "t
   return list.map((a) => ({ n: Number(a.key.split(":")[1]), ar: a.ar, tr: a.tr ?? "" }));
 }
 /** «Создать текст»: the post from the notebook (the AI writes, only from these pieces). */
-export async function writePost(env: Env, cycle: Cycle, post: Pick<Post, "surah" | "from" | "to">, parts: readonly FactoryPart[], ayahs?: { n: number; ar: string; tr: string }[], wish?: string): Promise<string> {
+export async function writePost(env: Env, cycle: Cycle, post: Pick<Post, "surah" | "from" | "to" | "content">, parts: readonly FactoryPart[], ayahs?: { n: number; ar: string; tr: string }[], wish?: string): Promise<string> {
   if (!env.ANTHROPIC_API_KEY) throw new QuranError("no_ai", 409);
-  const s = cycle.settings;
+  const s = { ...cycle.settings, maxChars: post.content.maxChars ?? cycle.settings.maxChars };
   const res = await ai(env).messages.create({
     model: env.CLAUDE_MODEL || "claude-opus-5-5",
     max_tokens: 6000,
     output_config: { effort: "medium" },
-    system: writeSystem(s, cycle.name) + (wish ? `\nFor this video the owner also asks (in Russian): ${wish.slice(0, 600)}` : ""),
+    system: writeSystem(s, cycle.name, post.content.theme) + (wish ? `\nFor this video the owner also asks (in Russian): ${wish.slice(0, 600)}` : ""),
     messages: [{ role: "user", content: writeUser(ayahs ?? await postAyahs(env, post), post.surah, parts) }],
   });
   if (res.stop_reason === "refusal") throw new QuranError("refused", 400);

@@ -73,14 +73,16 @@ export interface QuotesResult { book: QuoteBookId; hash: string; quotes: TafsirQ
  * AI's ayah, else the asked one). Kept in the shared base by the text itself: the same text (several ayahs explained
  * together) is worked once for everyone.
  */
-export async function findQuotes(env: Env, book: QuoteBookId, surah: number, ayah: number, f: typeof fetch = fetch, store?: Store, mode: QuoteModeId = "key"): Promise<QuotesResult> {
+export async function findQuotes(env: Env, book: QuoteBookId, surah: number, ayah: number, f: typeof fetch = fetch, store?: Store, mode: QuoteModeId = "key", focus?: string): Promise<QuotesResult> {
   const b = QUOTE_BOOKS[book];
   const m = QUOTE_MODES[mode];
   const raw = await fetchTafsir(book, surah, ayah, f, store);
   const text = cleanBookText(raw, b.lang);
   if (!text) return { book, hash: "", quotes: [], empty: true };
   const hash = await sha16(`${book}|${text}`);
-  const key = quoteKey(mode, book, hash);
+  // «Контент-завод», тема руку (Mi 2026-12-20): поиск по цели темы — своё место в общей базе на каждую тему.
+  const fh = focus ? (await sha16(focus)).slice(0, 8) : "";
+  const key = fh ? quoteKey(mode, book, hash).replace(/\.json$/, `.t${fh}.json`) : quoteKey(mode, book, hash);
   if (store) {
     const hit = await store.get(key).then((o) => o?.json<{ quotes?: TafsirQuote[] }>()).catch(() => null);
     if (hit?.quotes) return { book, hash, quotes: hit.quotes, empty: false, cached: true };
@@ -105,7 +107,7 @@ export async function findQuotes(env: Env, book: QuoteBookId, surah: number, aya
     max_tokens: 16000,
     // A narrow mode weighs the author's reasoning, not only what the passage is about.
     output_config: { effort: mode === "key" ? "low" : "medium" },
-    system: systemPrompt(book, budget, mode),
+    system: systemPrompt(book, budget, mode) + (focus ? `\n${focus}\nChoose with this theme in mind: first of all what answers its question; leave out what has nothing to do with it (fewer passages or [] are fine).` : ""),
     messages: [{ role: "user", content: user }],
   });
   if (res.stop_reason === "refusal") throw new QuranError("refused", 400);
@@ -117,7 +119,7 @@ export async function findQuotes(env: Env, book: QuoteBookId, surah: number, aya
     const words = passageText(text, sentences, p.s, p.e);
     const byBook = b.lang === "ar" ? ayahOfPassage(text, start, end, list, ayah)?.ayah : ayahOfRuMark(text, start, nums);
     return {
-      id: `${mode === "key" ? "" : `${mode}-`}${hash.slice(0, 10)}-${i + 1}`,
+      id: `${mode === "key" ? "" : `${mode}-`}${fh ? `t${fh}-` : ""}${hash.slice(0, 10)}-${i + 1}`,
       book, surah, ayah: byBook ?? p.ayah ?? ayah, tag: p.tag,
       ...(mode === "key" ? {} : { mode }), ...(p.why ? { why: p.why } : {}),
       ...(b.lang === "ar" ? { ar: words, ru: p.ru!, translated: true } : { ru: withoutRuMarks(words), translated: false }),
