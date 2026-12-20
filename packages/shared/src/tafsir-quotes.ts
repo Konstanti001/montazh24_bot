@@ -39,8 +39,8 @@ export interface QuoteBook {
   /** The author and when he died (hijri), for the translator's prompt. */
   author: string;
   lang: "ar" | "ru";
-  /** Where the book stands on the page: classical tafsirs, the logic of the ayahs, language, Russian. */
-  group: "classic" | "logic" | "lang" | "ru";
+  /** Where the book stands on the page: classical tafsirs, the logic of the ayahs, more classical tafsirs, language, Russian. */
+  group: "classic" | "logic" | "more" | "lang" | "ru";
 }
 
 /**
@@ -60,6 +60,25 @@ export const QUOTE_BOOKS = {
   "tafsir-al-razi": { title: "ар-Рази", book: "Мафатих аль-гайб", author: "Фахр ад-Дин ар-Рази (ум. 606 г. х.)", lang: "ar", group: "logic" },
   "nazam-al-durar-al-biqa-i": { title: "аль-Бикаи", book: "Назм ад-дурар", author: "Бурхан ад-Дин аль-Бикаи (ум. 885 г. х.)", lang: "ar", group: "logic" },
   "al-bahr-al-muhit": { title: "Абу Хайян", book: "аль-Бахр аль-мухит", author: "Абу Хайян аль-Андалуси (ум. 745 г. х.)", lang: "ar", group: "logic" },
+  // «Ещё классические тафсиры» (Mi 2026-12-20): the second coloured block of the tafsir page, by the author's death.
+  "tafsir-ibn-abi-hatim": { title: "Ибн Аби Хатим", book: "Тафсир аль-Куран аль-Азым", author: "Абд ар-Рахман ибн Аби Хатим ар-Рази (ум. 327 г. х.)", lang: "ar", group: "more" },
+  "tafsir-al-samarqandi": { title: "ас-Самарканди", book: "Бахр аль-улюм", author: "Абу-ль-Лайс ас-Самарканди (ум. 373 г. х.), ханафит", lang: "ar", group: "more" },
+  "tafsir-ibn-abi-zamanin": { title: "Ибн Аби Заманин", book: "Тафсир аль-Куран аль-Азиз", author: "Абу Абдуллах ибн Аби Заманин (ум. 399 г. х.), маликит, Андалусия", lang: "ar", group: "more" },
+  "tafsir-makhi": { title: "Макки", book: "аль-Хидая иля булюг ан-нихая", author: "Макки ибн Аби Талиб аль-Кайси (ум. 437 г. х.), маликит, Кордова", lang: "ar", group: "more" },
+  "tafsir-al-mawardi": { title: "аль-Маварди", book: "ан-Нукат ва-ль-уюн", author: "Абу-ль-Хасан аль-Маварди (ум. 450 г. х.), шафиит", lang: "ar", group: "more" },
+  "al-basit": { title: "аль-Вахиди «аль-Басит»", book: "ат-Тафсир аль-Басит", author: "Абу-ль-Хасан Али аль-Вахиди (ум. 468 г. х.), шафиит", lang: "ar", group: "more" },
+  "al-wajiz-wahidi": { title: "аль-Вахиди «аль-Ваджиз»", book: "аль-Ваджиз", author: "Абу-ль-Хасан Али аль-Вахиди (ум. 468 г. х.), шафиит", lang: "ar", group: "more" },
+  "tafsir-al-sam-ani": { title: "ас-Самани", book: "Тафсир аль-Куран", author: "Абу-ль-Музаффар ас-Самани (ум. 489 г. х.), шафиит", lang: "ar", group: "more" },
+  "al-muharrar-al-wajiz-ibn-atiyyah": { title: "Ибн Атыя", book: "аль-Мухаррар аль-ваджиз", author: "Абу Мухаммад ибн Атыя (ум. 542 г. х.), маликит, Андалусия", lang: "ar", group: "more" },
+  "tafsir-al-baydawi": { title: "аль-Байдави", book: "Анвар ат-танзиль", author: "Насир ад-Дин аль-Байдави (ум. 685 г. х.), шафиит", lang: "ar", group: "more" },
+  "tafsir-al-nasafi": { title: "ан-Насафи", book: "Мадарик ат-танзиль", author: "Абу-ль-Баракат ан-Насафи (ум. 710 г. х.), ханафит", lang: "ar", group: "more" },
+  "tafsir-ibn-juzay": { title: "Ибн Джузай", book: "ат-Тасхиль", author: "Абу-ль-Касим ибн Джузай аль-Кальби (ум. 741 г. х.), маликит, Гранада", lang: "ar", group: "more" },
+  "tafsir-ibn-al-qayyim": { title: "Ибн аль-Кайим", book: "тафсир из его книг", author: "Ибн Кайим аль-Джаузия (ум. 751 г. х.), ханбалит", lang: "ar", group: "more" },
+  "al-lubab-fi-ulum-al-kitab": { title: "Ибн Адиль", book: "аль-Лубаб фи улюм аль-Китаб", author: "Абу Хафс Умар ибн Адиль ад-Димашки (ум. после 880 г. х.), ханбалит", lang: "ar", group: "more" },
+  "al-durr-al-manthur": { title: "ас-Суюти", book: "ад-Дурр аль-Мансур", author: "Джалял ад-Дин ас-Суюти (ум. 911 г. х.)", lang: "ar", group: "more" },
+  "tafsir-abi-al-su-ood": { title: "Абу ас-Сууд", book: "Иршад аль-акль ас-салим", author: "Абу ас-Сууд аль-Имади (ум. 982 г. х.), ханафит, шейх-уль-ислам", lang: "ar", group: "more" },
+  "fath-al-qadir-al-shawkani": { title: "аш-Шаукани", book: "Фатх аль-Кадир", author: "Мухаммад аш-Шаукани (ум. 1250 г. х.), Йемен", lang: "ar", group: "more" },
+  "tafsir-al-alusi": { title: "аль-Алюси", book: "Рух аль-маани", author: "Шихаб ад-Дин аль-Алюси (ум. 1270 г. х.), Багдад", lang: "ar", group: "more" },
   "al-dur-al-masun-lil-samin-al-halabi": { title: "ас-Самин аль-Халаби", book: "ад-Дурр аль-Масун", author: "ас-Самин аль-Халаби (ум. 756 г. х.)", lang: "ar", group: "lang" },
   "al-i-rab-al-muyassar": { title: "Иъраб аль-Муяссар", book: "аль-Иъраб аль-Муяссар", author: "составители аль-Иъраб аль-Муяссар", lang: "ar", group: "lang" },
   "i-rab-al-quran-li-al-darwish": { title: "ад-Дарвиш", book: "Иъраб аль-Куран ва баянуху", author: "Мухьи ад-Дин ад-Дарвиш", lang: "ar", group: "lang" },
