@@ -3,7 +3,7 @@
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
 import { stackZones } from "./zones.js?v=20261220sf2";
-import { mountDrum } from "./drum.js?v=20261220rcs";
+import { mountDrum } from "./drum.js?v=20261220fit";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf2";
@@ -905,7 +905,7 @@ export function mountScreen(A, H) {
   }
   const MOTION_T = { auto: "Авто", zoomin: "Приближение", zoomout: "Отдаление", pan: "Панорама", none: "Без движения" };
   // Короткие названия для строк «Менять кадры» и «Если видео короче» (полные — в списках страницы «Кадры и фото»).
-  const FIT_T = { ayah: "с каждым аятом", last: "видео целиком", length: "длинные подрезать", equal: "поровну" };
+  const FIT_T = { ayah: "с каждым аятом", last: "видео целиком", length: "длинные подрезать", equal: "равномерно" };
   const SLOW_T = { blend: "замедлить", flow: "замедлить чётче", off: "повторять" };
   // Кадры со стоков по теме вида: готовая подборка с сервера, общая для всех (один поиск на вид раз в полдня).
   const lookShots = new Map();
@@ -1079,7 +1079,7 @@ export function mountScreen(A, H) {
     else if (d.motion) { p.motion = d.motion; plateFill(); preview(); }
     else if (d.tr) { p.transition = d.tr; plateFill(); preview(); }
     else if (d.own != null) H.addPhotos();
-    else if (d.go === "shots") openMore();
+    else if (d.go === "shots") { pause(); H.openShots(); }
     else if (d.go && PAGES[d.go]) { pause(); PAGES[d.go](); }
   });
   /** Перерисовать плашку, не сбивая прокрутку списков в ней. */

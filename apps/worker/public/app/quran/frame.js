@@ -5,7 +5,7 @@
 // Жесты, плашки и меню — screen.js; сохранение, чтецы, сборка — quran.js (сюда он приходит как `H`).
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
-import { rowLabel } from "./drum.js?v=20261220rcs";
+import { rowLabel } from "./drum.js?v=20261220fit";
 import { logoBaseY, logoDesignY } from "./zones.js?v=20261220sf2";
 import { logoPad } from "../logostyle.js";
 
@@ -182,7 +182,9 @@ export function initFrame(H) {
   // Свои стили делят настройки «own».
   const alias = (id) => (H.postLook && H.postLook(id)) || (isOwnId(id) ? "own" : id);
   const lookOf = (id) => {
-    id = cardId(id);
+    // Карточка поста — вид шаблона. Шаблон со своим стилем («own») — карточка этого стиля: раньше пост рисовался
+    // «Стандартным», а шторка «Текст» правила настройки «own», и шрифт в кадре не менялся (Mi 2026-12-20).
+    id = cardId((H.postLook && H.postLook(id)) || id);
     if (isOwnId(id)) return ownLooks().find((l) => l.id === id) || { ...OWN, id, sid: id.slice(OWN_PRE.length) };
     id = alias(id);
     return baseLooks().find((l) => l.id === id) || cfg().std || OWN;
