@@ -60,7 +60,7 @@ test("создание цикла: сначала вид на экране «Ree
 
 test("вход внутри бота: плитка на главной открыта только владельцу, остальным накрыта тканью; в браузере — ярлык с иконкой и вход по вставленной ссылке (Mi 2026-12-20)", () => {
   const home = read("index.html"), app = read("app.js"), fpage = read("factory/index.html");
-  assert.match(home, /<div id="factoryWrap" class="veilwrap veiled"><button id="tileFactory" class="tile wide" data-go="factory"/, "плитка накрыта, пока сервер не сказал, что это владелец");
+  assert.match(home, /<div id="factoryWrap" class="velvet-wrap is-covered"><button id="tileFactory" class="tile wide" data-go="factory"/, "плитка накрыта, пока сервер не сказал, что это владелец");
   assert.match(app, /factoryVeil\?\.setVeiled\(!me\.factory\);/);
   assert.match(app, /if \(go === "factory"\) return void \(state\.factory && goPage\("\/app\/factory\/"\)\);/);
   const man = JSON.parse(read("factory/manifest.json"));
@@ -85,7 +85,7 @@ test("главная (Mi 2026-12-20): «Видео» и «Текст» скры�
   assert.match(home, /<button class="tile wide hidden" data-go="video"/);
   assert.match(home, /<button id="tileText" class="tile wide soon hidden" data-go="text"/);
   assert.ok(!/classList\.(toggle|remove)\("hidden"[^)]*\)/.test(app.match(/function showMe[\s\S]*?\n}/)[0].split("\n").filter((l) => /tileText|data-go="video"/.test(l)).join("\n")));
-  assert.match(veil, /const REST_CHARS = 10;/, "из-под ткани видно «Контент-за»");
-  assert.match(veil, /wrap\.addEventListener\("click", \(e\) => \{\n    if \(!veiled\) return;\n    e\.preventDefault\(\);\n    e\.stopPropagation\(\);/, "нажатие под тканью только отгибает уголок");
-  assert.match(css, /\.veilwrap\.veiled:not\(\.ready\) \{ visibility: hidden; \}/, "до первой отрисовки ткани плитку не видно");
+  assert.match(home, /<svg class="velvet-svg" viewBox="0 0 380 156" preserveAspectRatio="none"/, "ткань — готовый SVG, тянется по высоте плитки");
+  assert.match(veil, /wrap\.addEventListener\("click", \(e\) => \{\n    if \(!wrap\.classList\.contains\("is-covered"\)\) return;\n    e\.preventDefault\(\);\n    e\.stopPropagation\(\);/, "нажатие под тканью только отгибает уголок");
+  assert.match(css, /\.velvet-wrap\.is-peeking \.velvet-svg \.cloth-flap \{ opacity: 1;/);
 });
