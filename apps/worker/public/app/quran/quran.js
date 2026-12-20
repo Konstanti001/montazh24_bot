@@ -6,7 +6,7 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261220sf";
 import { initFrame } from "./frame.js?v=20261220sf";
-import { mountScreen } from "./screen.js?v=20261220sub";
+import { mountScreen } from "./screen.js?v=20261220blink";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -69,7 +69,14 @@ const ERRORS = {
 };
 
 async function api(path, opts = {}) {
-  const res = await fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...(opts.headers || {}) } });
+  const go = () => fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...(opts.headers || {}) } });
+  let res;
+  try { res = await go(); } catch (e) {
+    // Обрыв сети (на iPhone «Load failed»): чтение пробуем ещё раз, а вместо английского «Load failed» — понятные слова (Mi 2026-12-20).
+    if (opts.signal?.aborted) throw e;
+    if ((opts.method || "GET") === "GET") { await new Promise((ok) => setTimeout(ok, 700)); try { res = await go(); } catch { /* ниже */ } }
+    if (!res) throw new Error("Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.");
+  }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(body.error === "bad_ranges" && body.detail ? body.detail : ERRORS[body.error] || body.detail || "Что-то пошло не так");
@@ -2903,7 +2910,8 @@ async function init() {
   showPrefs(S.cfg.prefs, s >= 1 && s <= 114);
 
   normLook();
-  if (kept) fresh.then((c) => takeFresh(c, kept, s >= 1 && s <= 114)).catch((e) => toast(e.message));
+  // Свежий ответ не пришёл (обрыв сети): экран остаётся на копии из телефона, без окна с ошибкой поверх.
+  if (kept) fresh.then((c) => takeFresh(c, kept, s >= 1 && s <= 114)).catch(() => {});
   $("basmala").onchange = changed;
   $("translation").onchange = () => { refreshAyahs(true); summary(); };
   for (const id of ["trOn", "subsOn", "numOn"]) $(id).addEventListener("change", () => refreshAyahs(false));

@@ -137,9 +137,30 @@ export function mountScreen(A, H) {
     });
     stackZones(units, Hh, f.top).forEach((dy, i) => { if (Math.abs(dy) > 0.5) els[i].style.translate = `0 ${(dy / k).toFixed(1)}px`; });
   }
+  /**
+   * Надписи карточки. Тот же текст не пишется заново, а картинки (QR-код, логотип) переходят в новую разметку теми же
+   * узлами: iPhone, получив новый <img>, показывает пустое место, пока картинка не раскодирована, и при открытии экрана
+   * QR-код и логотип моргали 5–6 раз подряд — столько раз надписи перерисовывались (шрифты, аяты, чтец, логотип), Mi 2026-12-20.
+   */
+  function setTxt(box, html) {
+    if (box._html === html) return;
+    box._html = html;
+    const old = new Map();
+    box.querySelectorAll("img").forEach((im) => { const k = im.getAttribute("src"); if (!old.has(k)) old.set(k, im); });
+    box.innerHTML = html;
+    if (!old.size) return;
+    box.querySelectorAll("img").forEach((im) => {
+      const k = im.getAttribute("src"), was = old.get(k);
+      if (!was) return;
+      old.delete(k);
+      for (const a of Array.from(was.attributes)) if (!im.hasAttribute(a.name)) was.removeAttribute(a.name);
+      for (const a of Array.from(im.attributes)) if (was.getAttribute(a.name) !== a.value) was.setAttribute(a.name, a.value);
+      im.replaceWith(was);
+    });
+  }
   function paintText(pin, smp) {
     const l = A.lookOf(pin.dataset.id), p = P(l.id), fr = pin.querySelector(".fr");
-    fr.querySelector(".txt").innerHTML = A.textHTML(l, smp || A.sample());
+    setTxt(fr.querySelector(".txt"), A.textHTML(l, smp || A.sample()));
     fr.style.setProperty("--dy", `${(l.own ? 0 : p.dy * fr.offsetHeight).toFixed(1)}px`);
     // Цвет звучащего слова — как в ролике: второй цвет вида, а если он равен цвету аята, золото (`pv.ar.hl` с сервера).
     fr.style.setProperty("--hl", (!l.own && l.pv.ar.hl) || "#F5C451");
