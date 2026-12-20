@@ -57,6 +57,9 @@ export async function openFactory({ id, tpl, page, prefs }) {
   const cycle = data.cycle;
   // «Разовый ролик» (Mi 2026-12-20): один пост на аяты, разъяснение отвечает на вопрос владельца.
   const once = cycle.settings?.once || null;
+  // «Чтение по руку» (Mi 2026-12-20): пост — только чтение руку; текст есть лишь у совсем короткого ролика (≈30 с смысла).
+  const read = !once && !!cycle.settings?.read;
+  const plain = (p) => read && !!p && !p.text;
   let posts = data.posts, cur = null, locked = true, shots = [], autoPicked = "", savedTpl = "", pollT = 0;
   const cardOf = (p) => `${CARD}${p.id}`;
   const postOf = (card) => posts.find((p) => cardOf(p) === card) || null;
@@ -83,7 +86,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     stopVoice();
     const picked = pickedOf(p);
     autoPicked = p.picked && p.picked.length ? "" : JSON.stringify(picked);
-    page.setPost({ rows: rowsOf(p), text: p.text, picked, name: once ? cycle.name : `${cycle.name} №${p.n}` });
+    page.setPost({ rows: rowsOf(p), text: p.text, picked, name: once ? cycle.name : `${cycle.name} №${p.n}`, tafsir: !plain(p) });
   }
   function paintDock() {
     if (!dock) return;
@@ -94,15 +97,18 @@ export async function openFactory({ id, tpl, page, prefs }) {
     $("fzLock").setAttribute("aria-pressed", String(!locked));
     const p = cur, st = p ? p.state : "";
     const note = !p ? (once ? (cycle.counts.ready ? "Ролик смонтирован и придёт в чат бота" : "Ролик готовится. Он появится здесь через несколько минут") : cycle.status === "done" ? "Аяты треда закончились, все посты проверены" : cycle.counts.preparing || cycle.status === "active" ? "Посты готовятся. Первый появится через несколько минут" : "Тред на паузе: новые посты не готовятся")
-      : st === "preparing" ? "ИИ собирает текст из книг. Обычно это несколько минут" : st === "failed" ? p.error || "Пост не получился" : "";
+      : st === "preparing" ? (read ? "Готовлю пост. Обычно это минута-две" : "ИИ собирает текст из книг. Обычно это несколько минут") : st === "failed" ? p.error || "Пост не получился" : "";
     dock.querySelector(".fz-note").textContent = note;
     dock.querySelector(".fz-note").classList.toggle("hidden", !note || !locked);
     const ready = !!p && (st === "review" || st === "voiced");
     const [bText, bVoice, bMake] = dock.querySelectorAll(".fz-row.lk button");
     bText.disabled = !p;
+    // Чистое чтение: озвучивать нечего, «Смонтировать» доступна сразу.
+    const bare = plain(p);
+    bVoice.hidden = bare;
     bVoice.disabled = !ready || voicing;
     bVoice.textContent = voicing ? "Озвучиваю…" : player ? "Стоп" : st === "voiced" ? "Послушать" : "Озвучить";
-    bMake.disabled = st !== "voiced" || page.building();
+    bMake.disabled = (bare ? !ready : st !== "voiced") || page.building();
     bMake.querySelector("span").textContent = page.building() ? "Собираю…" : "Смонтировать";
     // Подписи под карточками: номер поста, аяты и что с ним сейчас.
     for (const pin of document.querySelectorAll("#deck .ph")) { const x = postOf(pin.dataset.id), n = pin.querySelector(".pk-pn"); if (x && n && n.textContent !== titleOf(x)) n.textContent = titleOf(x); }
@@ -179,6 +185,8 @@ export async function openFactory({ id, tpl, page, prefs }) {
   // (по ним же QR-код с источниками): их можно переписать, убрать, добавить из набора или свою мысль, потом «Создать
   // текст»; «Набор» — всё, что ИИ прочитал и перевёл к этим аятам.
   const CHANGE = { keep: "Подтема из нашей разметки, без изменений.", rename: "ИИ дал нашей подтеме более ясное название.", split: "ИИ разделил нашу подтему на части.", join: "ИИ объединил наши подтемы.", new: "Новая тема: в нашей разметке такой нет." };
+  // Арабские слова внутри русской строки — отдельным островком, иначе строка переворачивается.
+  const bidi = (t) => esc(t).replace(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:\s+[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+)*/g, (m) => `<bdi dir="rtl" lang="ar">${m}</bdi>`);
   const ayahNo = (k) => String(k || "").split(":")[1] || "";
   function openText(tab = "post") {
     const p = cur; if (!p) return;
@@ -186,7 +194,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     // Место текста меняется кнопками длины: считаем его заново при каждом показе.
     const maxOf = () => p.maxChars || (once ? once.talk * 14 : cycle.settings.maxChars);
     const ok = p.state === "review" || p.state === "voiced", canNb = ok || p.state === "failed";
-    const st = { tab, pool: null, poolErr: "", openAr: new Set(), writing: false, nbT: 0 };
+    const st = { tab, pool: null, poolErr: "", openAr: new Set(), writing: false, nbT: 0, found: null, finding: false };
     const sh = page.screen().sheet("Текст поста", `№${p.n} · ${p.title}`, `<div class="sg wide fz-seg" role="tablist"></div><div class="fz-pane"></div>`, true);
     const seg = sh.body.querySelector(".fz-seg"), pane = sh.body.querySelector(".fz-pane");
     let t = 0;
@@ -219,6 +227,10 @@ export async function openFactory({ id, tpl, page, prefs }) {
     // Выбранная длина — по месту текста (maxChars), а не по длине написанного: ИИ может уложиться короче.
     const talkNow = () => { const sec = maxOf() / 14; return TALKS.reduce((a, [v]) => (Math.abs(v - sec) < Math.abs(a - sec) ? v : a), TALKS[0][0]); };
     const sizeNow = () => (once ? talkNow() : lenNow());
+    // «Найти в тафсирах» (Mi 2026-12-20: «прям там же, в модерационном окошке, должно быть поле… найди тафсир, что значит
+    // алиф лям мим»): до 10 мест из книг треда, они встают наверх «Набора», нужные — «＋ В блокнот», потом «Создать текст».
+    const findBox = () => (canNb ? `<div class="os-sec">Найти в тафсирах</div><div class="os-grp"><label class="li"><input type="text" class="fz-find" dir="auto" maxlength="300" placeholder="Например: что значит الٓمٓ" aria-label="Что найти в тафсирах к этим аятам" value="${esc(st.found ? st.found.q : "")}"${st.finding ? " disabled" : ""} /></label></div>`
+      + `<button type="button" class="gl fz-findb" data-a="find"${st.finding ? " disabled" : ""}>${st.finding ? "Ищу в книгах… до минуты" : "Найти"}</button>` : "");
     function postPane() {
       const words = p.parts.filter((x) => x.word).map((x) => `<div class="fz-word"><b lang="ar" dir="rtl">${esc(x.word)}</b><span>${esc(x.book || "Моя мысль")} · аят ${esc(ayahNo(x.k))}</span></div>`).join("");
       pane.innerHTML = (p.state === "failed" ? `<div class="os-note fz-err">${esc(p.error || "Пост не получился")}</div>` : p.state === "preparing" ? `<div class="os-note">ИИ собирает текст из книг. Обычно это несколько минут.</div>` : "")
@@ -226,19 +238,24 @@ export async function openFactory({ id, tpl, page, prefs }) {
         // «Руку по темам» (Mi 2026-12-20): видно, на какую тему руку этот пост и что искали в тафсирах.
         + (p.theme && p.theme.ask ? `<div class="fz-theme"><b>Разъяснить: ${esc(p.theme.title).replace(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:\s+[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+)*/g, (m) => `<bdi dir="rtl" lang="ar">${m}</bdi>`)}</b><span>Аяты стоят в ролике, разъяснение отвечает на этот вопрос по тафсирам.</span></div>` : "")
         + (p.theme && p.theme.title && !p.theme.ask ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}${p.theme.change && CHANGE[p.theme.change] ? `<span>${CHANGE[p.theme.change]}</span>` : ""}${themeAsk()}<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания." : "Аятов много: только главная мысль и её главный довод."} Ролик до 3 минут.</span></div>` : "")
-        + `<textarea class="fz-text" maxlength="6000" aria-label="Текст поста, который прочитает диктор"${ok ? "" : " disabled"}>${esc(p.text)}</textarea>`
+        // Тред чтения: основа — чистое чтение; разъяснение можно убрать или добавить найденное в тафсирах.
+        + (read && !p.text && ok ? `<div class="fz-theme"><b>Только чтение</b><span>Разъяснения нет: ролик — одно чтение руку, «Смонтировать» доступна сразу. Чтобы добавить пояснение, найдите его в тафсирах ниже.</span></div>` : "")
+        + (read && !p.text ? "" : `<textarea class="fz-text" maxlength="6000" aria-label="Текст поста, который прочитает диктор"${ok ? "" : " disabled"}>${esc(p.text)}</textarea>`)
         + `<div class="fz-meta"></div>`
         // «Длина ролика» (Mi 2026-12-20): длиннее — ИИ добирает из набора в блокнот и пишет пост заново.
         + (ok && p.parts.length ? (once
           ? `<div class="fz-len col"><span>Разъяснение</span><div class="sg" role="group" aria-label="Длина разъяснения">${TALKS.map(([v, t]) => `<button type="button" data-len="${v}"${talkNow() === v ? ' class="on"' : ""}>${t}</button>`).join("")}</div></div>`
           : `<div class="fz-len"><span>Длина ролика</span><div class="sg" role="group" aria-label="Длина ролика">${[1, 2, 3].map((m) => `<button type="button" data-len="${m}"${lenNow() === m ? ' class="on"' : ""}>${m} мин</button>`).join("")}</div></div>`) : "")
         + (words ? `<div class="os-sec">Разбор слов</div><div class="fz-words">${words}</div>` : "")
+        + findBox()
         + `<div class="os-sec">Пост</div><div class="os-grp">`
+        + (read && p.text && ok ? `<button type="button" class="li" data-a="plain"><span class="nm">Убрать разъяснение<small>останется только чтение</small></span></button>` : "")
         + `<label class="li"><span class="nm" style="flex:none">Пожелание</span><input type="text" class="fz-redo-wish" maxlength="200" placeholder="короче, больше про слово…" aria-label="Пожелание для ИИ" value="${esc(p.wish || "")}" /></label>`
         + `<button type="button" class="li" data-a="redo"><span class="nm">Собрать всё заново</span></button>`
         + (once ? "" : `<button type="button" class="li" data-a="skip"><span class="nm" style="color:#FF6961">Пропустить этот пост</span></button>`) + `</div>`
         + `<div class="os-note">«Собрать всё заново»: ИИ снова выберет кусочки из книг в блокнот и напишет пост. Чтобы переписать пост из своего блокнота, откройте «Блокнот». Шрифт и место текста — под замочком, они меняют все посты.</div>`;
-      const ta = pane.querySelector("textarea"), meta = pane.querySelector(".fz-meta");
+      const ta = pane.querySelector("textarea.fz-text"), meta = pane.querySelector(".fz-meta");
+      if (!ta) return;
       const count = () => {
         const n = ta.value.trim().length;
         const max = maxOf();
@@ -293,16 +310,40 @@ export async function openFactory({ id, tpl, page, prefs }) {
       const books = new Set(st.pool.map((x) => x.book)).size;
       const by = new Map();
       for (const x of st.pool) { if (!by.has(x.k)) by.set(x.k, []); by.get(x.k).push(x); }
-      pane.innerHTML = `<div class="os-note">${st.kept ? `Всё, что ИИ нашёл и перевёл к этим аятам: ${st.pool.length} ${st.pool.length % 10 === 1 && st.pool.length % 100 !== 11 ? "кусочек" : "кусочков"} из ${books} ${books === 1 ? "книги" : "книг"}. «＋ В блокнот» переносит кусочек целиком, лишнее можно убрать уже в блокноте.` : "Этот пост собран до того, как набор стал сохраняться: здесь только кусочки его блокнота. «Собрать всё заново» на вкладке «Пост» сохранит полный набор."}</div>`
-        + [...by].map(([k, list]) => `<div class="os-sec">Аят ${esc(ayahNo(k))} · ${list.length}</div>` + list.map((x) => {
-          const on = inNb.has(x.id), ar = st.openAr.has(`p${x.id}`);
-          return `<div class="fz-card${on ? " in" : ""}" data-pid="${esc(x.id)}"><div class="fz-ch"><span>${esc(x.book)}${x.tag ? ` · ${esc(x.tag)}` : ""}${x.translated ? " · перевод" : ""}</span>${x.ar ? `<button type="button" class="fz-ib${ar ? " on" : ""}" data-a="par" aria-label="Арабский оригинал">ع</button>` : ""}</div>`
-            + `<div class="fz-pt">${esc(x.text)}</div>${ar ? `<div class="fz-ar" lang="ar" dir="rtl">${esc(x.ar)}</div>` : ""}`
-            + (canNb ? `<button type="button" class="fz-add${on ? " on" : ""}" data-a="add">${on ? "✓ В блокноте" : "＋ В блокнот"}</button>` : "") + `</div>`;
-        }).join("")).join("");
+      const card = (x) => {
+        const on = inNb.has(x.id), ar = st.openAr.has(`p${x.id}`);
+        return `<div class="fz-card${on ? " in" : ""}" data-pid="${esc(x.id)}"><div class="fz-ch"><span>${esc(x.book)}${x.tag ? ` · ${esc(x.tag)}` : ""}${x.translated ? " · перевод" : ""}</span>${x.ar ? `<button type="button" class="fz-ib${ar ? " on" : ""}" data-a="par" aria-label="Арабский оригинал">ع</button>` : ""}</div>`
+          + `<div class="fz-pt">${esc(x.text)}</div>${ar ? `<div class="fz-ar" lang="ar" dir="rtl">${esc(x.ar)}</div>` : ""}`
+          + (canNb ? `<button type="button" class="fz-add${on ? " on" : ""}" data-a="add">${on ? "✓ В блокноте" : "＋ В блокнот"}</button>` : "") + `</div>`;
+      };
+      const hits = st.found ? st.found.ids.map((id) => st.pool.find((x) => x.id === id)).filter(Boolean) : [];
+      pane.innerHTML = findBox()
+        + (st.found ? `<div class="os-sec">Найдено · ${hits.length}</div><div class="os-note fz-q">${bidi(st.found.q)}</div>` + (hits.length ? hits.map(card).join("") : `<div class="os-note fz-empty">В книгах треда к этим аятам ничего не нашлось. Спросите иначе.</div>`)
+          + (hits.length ? `<div class="os-note">Отметьте «＋ В блокнот» то, что понравилось, потом в «Блокноте» нажмите «Создать текст».</div>` : "") : "")
+        + `<div class="os-note">${st.kept ? `Всё, что ИИ нашёл и перевёл к этим аятам: ${st.pool.length} ${st.pool.length % 10 === 1 && st.pool.length % 100 !== 11 ? "кусочек" : "кусочков"} из ${books} ${books === 1 ? "книги" : "книг"}. «＋ В блокнот» переносит кусочек целиком, лишнее можно убрать уже в блокноте.` : "Этот пост собран до того, как набор стал сохраняться: здесь только кусочки его блокнота. «Собрать всё заново» на вкладке «Пост» сохранит полный набор."}</div>`
+        + [...by].map(([k, list]) => `<div class="os-sec">Аят ${esc(ayahNo(k))} · ${list.length}</div>` + list.map(card).join("")).join("");
     }
 
     const paint = () => { paintSeg(); (st.tab === "nb" ? nbPane : st.tab === "pool" ? poolPane : postPane)(); };
+    async function find() {
+      const q = pane.querySelector(".fz-find")?.value.replace(/\s+/g, " ").trim() || "";
+      if (q.length < 2) { pane.querySelector(".fz-find")?.focus(); page.toast("Напишите, что найти в тафсирах"); return; }
+      clearTimeout(t); pane.querySelector(".fz-text")?.blur();
+      st.finding = true; st.found = { q, ids: [] }; paint();
+      try {
+        // Длинный поиск идёт кусками: что прочитано, хранится в общей базе, следующий запрос продолжает.
+        let r = null;
+        for (let i = 0; i < 4; i++) { r = await api(`/factory/posts/${p.id}/find`, { method: "POST", body: JSON.stringify({ question: q }) }); if (!r.more) break; }
+        const items = r.items || [];
+        // Найденное уже лежит в «Наборе» на сервере: берём набор целиком заново.
+        const all = await api(`/factory/posts/${p.id}/pool`).catch(() => null);
+        st.pool = all ? all.items || [] : [...items, ...(st.pool || []).filter((y) => !items.some((x) => x.id === y.id))];
+        st.kept = true; p.pool = true;
+        st.found = { q, ids: items.map((x) => x.id) };
+        st.tab = "pool";
+      } catch (err) { page.toast(err.message || "Не получилось найти"); }
+      st.finding = false; paint(); sh.body.scrollTop = 0;
+    }
     paint();
     if (p.parts.some((x) => x.hasAr)) loadPool();
 
@@ -311,6 +352,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
       clearTimeout(t); pane.querySelector(".fz-text")?.blur();
       st.tab = b.dataset.tab; paint(); sh.body.scrollTop = 0;
     });
+    pane.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.closest(".fz-find")) { e.preventDefault(); find(); } });
     pane.addEventListener("input", (e) => {
       const ta = e.target.closest(".fz-ct"); if (!ta) return;
       const x = p.parts[Number(ta.closest("[data-i]").dataset.i)]; if (!x) return;
@@ -328,7 +370,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
         lb.textContent = min > was ? "Дополняю…" : "Сокращаю…";
         api(`/factory/posts/${p.id}/length`, { method: "POST", body: JSON.stringify(once ? { talk: min } : { min }) }).then((r) => {
           Object.assign(p, r);
-          if (cur === p) { stopVoice(); page.setText(p.text); page.screen().refreshTL(false); }
+          if (cur === p) { stopVoice(); if (read) { setPost(p); page.screen().refreshTL(true); } else { page.setText(p.text); page.screen().refreshTL(false); } }
           paintDock(); st.writing = false; paint();
           page.toast(once ? `Разъяснение на ${TALKS.find(([v]) => v === min)?.[1] || `${min} с`} готово${min > was ? ": блокнот дополнен из набора" : ""}` : `Пост на ${min} мин готов${min > 1 ? ": блокнот дополнен из набора" : ""}`);
         }).catch((err) => { st.writing = false; paint(); page.toast(err.message || "Не получилось"); });
@@ -337,6 +379,16 @@ export async function openFactory({ id, tpl, page, prefs }) {
       const b = e.target.closest("[data-a]"); if (!b || b.disabled) return;
       const a = b.dataset.a, card = b.closest("[data-i]"), i = card ? Number(card.dataset.i) : -1;
       if (a === "tonb") { st.tab = "nb"; paint(); return; }
+      if (a === "find") { find(); return; }
+      if (a === "plain") {
+        b.disabled = true;
+        api(`/factory/posts/${p.id}/plain`, { method: "POST", body: "{}" }).then((r) => {
+          Object.assign(p, r);
+          if (cur === p) { stopVoice(); setPost(p); page.screen().refreshTL(true); }
+          paintDock(); paint(); page.toast("Разъяснение убрано: ролик — только чтение");
+        }).catch((err) => { b.disabled = false; page.toast(err.message); });
+        return;
+      }
       if (a === "tapprove" || a === "tdecline") {
         const title = pane.querySelector(".fz-tname")?.value.trim() || p.theme.title;
         b.disabled = true;
@@ -376,7 +428,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
           .then(() => api(`/factory/posts/${p.id}/write`, { method: "POST", body: JSON.stringify({ wish }) }))
           .then((r) => {
             Object.assign(p, r);
-            if (cur === p) { stopVoice(); page.setText(p.text); page.screen().refreshTL(false); }
+            if (cur === p) { stopVoice(); if (read) { setPost(p); page.screen().refreshTL(true); } else { page.setText(p.text); page.screen().refreshTL(false); } }
             paintDock();
             st.writing = false; st.tab = "post"; paint(); sh.body.scrollTop = 0;
             page.toast("Текст написан из блокнота");
@@ -440,7 +492,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
   function make() {
     // Шаблон: кнопка внизу одобряет вид и ведёт к настройкам цикла.
     if (tpl) { approve(); return; }
-    const p = cur; if (!p || p.state !== "voiced" || page.building()) return;
+    const p = cur; if (!p || !(p.state === "voiced" || (plain(p) && p.state === "review")) || page.building()) return;
     stopVoice(); page.screen().pause();
     building = p;
     page.build();
@@ -468,7 +520,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     /** С чем открыть страницу: шаблон цикла (у нового цикла — нынешний выбор раздела) и то, что нужно посту. */
     prefs() {
       const t = { ...(data.template || prefs || {}) };
-      if (!tpl) Object.assign(t, { tafsirOn: true, tafsirMode: "quotes", tafsirShow: true, tafsirVoice: "tts", output: "reel" });
+      if (!tpl) Object.assign(t, { tafsirOn: !(read && !(posts[0] && posts[0].text)), tafsirMode: "quotes", tafsirShow: true, tafsirVoice: "tts", output: "reel" });
       // Шаблон уже есть: на его экране стоит первый аят цикла, а не аяты прошлого ролика.
       else if (data.template && cycle.settings?.start) t.rows = [{ surah: cycle.settings.start.surah, from: cycle.settings.start.ayah, to: cycle.settings.start.ayah }];
       return t;

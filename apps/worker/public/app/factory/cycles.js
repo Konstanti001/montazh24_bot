@@ -70,7 +70,10 @@ async function showList() {
     + (series.length ? `<div class="grp">${series.map((c) => `<a class="li" href="?cycle=${esc(c.id)}"><i class="dot ${STATUS[c.status][0]}"></i><span class="nm">${esc(c.name)}<small>${esc([STATUS[c.status][1], countsLine(c)].filter(Boolean).join(" · "))}</small></span><i class="chev"></i></a>`).join("")}</div>`
       : `<p class="empty">Тредов пока нет. Создайте первый: выберите вид из готовых, потом задайте, откуда начать и что искать в тафсирах.</p>`)
     + `<div class="grp"><label class="li"><span class="nm" style="flex:none">Название</span><input id="newName" type="text" maxlength="60" placeholder="Грамматика джуза Амма" autocomplete="off" /></label></div>`
-    + `<button type="button" id="create" class="make">Создать тред</button>`;
+    + `<button type="button" id="create" class="make">Создать тред</button>`
+    // «Чтение по руку» (Mi 2026-12-20): «просто читается Коран по руку и всё» — тред без разъяснений, с Аль-Фатихи.
+    + `<button type="button" id="createRead" class="gl">Создать тред чтения по руку</button>`
+    + `<div class="note">Тред чтения: чтец читает Коран руку за руку, с Аль-Фатихи. Короткая сура — одним роликом.</div>`;
   const fitAyahs = () => {
     const max = M.surahs[Number($("oSurah").value) - 1].ayahs;
     for (const el of [$("oFrom"), $("oTo")]) { el.max = max; if (Number(el.value) > max) el.value = max; }
@@ -93,13 +96,15 @@ async function showList() {
       goPage(c.hasTemplate ? `/app/quran/?cycle=${encodeURIComponent(c.id)}` : `/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`);
     } catch (e) { toast(e.message); $("oMake").disabled = false; $("oMake").textContent = "Сделать ролик"; }
   };
-  $("create").onclick = async () => {
-    const name = $("newName").value.trim();
+  const create = (btn, read) => async () => {
+    const name = $("newName").value.trim() || (read ? "Чтение Корана по руку" : "");
     if (!name) { $("newName").focus(); return toast("Напишите название треда"); }
-    $("create").disabled = true;
-    try { const c = await api("/factory/cycles", { method: "POST", body: JSON.stringify({ name }) }); goPage(`/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`); }
-    catch (e) { toast(e.message); $("create").disabled = false; }
+    $(btn).disabled = true;
+    try { const c = await api("/factory/cycles", { method: "POST", body: JSON.stringify({ name, read }) }); goPage(`/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`); }
+    catch (e) { toast(e.message); $(btn).disabled = false; }
   };
+  $("create").onclick = create("create", false);
+  $("createRead").onclick = create("createRead", true);
 }
 
 // ---------- разовый ролик: что спросили, лента, вид, удалить ----------
@@ -158,7 +163,10 @@ async function showCycle(id) {
     + `</div>`
     + `<div class="sec">Название и описание</div><div class="grp"><label class="li"><span class="nm" style="flex:none">Название</span><input id="name" type="text" maxlength="60" value="${esc(c.name)}" autocomplete="off" /></label></div>`
     + `<div class="note" style="padding-bottom:6px">Описание для себя: о чём тред. По нему ИИ пишет наказ.</div><textarea id="about" maxlength="600" placeholder="Например: разбор трудных слов последнего джуза, что о них сказали муфассиры">${esc(c.about)}</textarea>`
-    + `<div class="sec">Что берём из тафсиров</div><div class="grp">`
+    // «Чтение по руку» (Mi 2026-12-20): ролик — только чтение Корана по руку, короткая сура одним роликом.
+    + `<div class="sec">Что в роликах</div><div class="grp"><label class="li"><span class="nm">Ролик</span><select id="kind">${opt([["tafsir", "Чтение и разъяснение"], ["read", "Только чтение"]], s.read ? "read" : "tafsir")}</select></label></div>`
+    + `<div class="note" id="kindAbout"></div>`
+    + `<div id="tfPart"><div class="sec">Что берём из тафсиров</div><div class="grp">`
     + `<label class="li"><span class="nm">Что искать</span><select id="mode">${opt(M.modes.map((m) => [m.id, m.title]), s.mode)}</select></label>`
     + `<label class="li"><span class="nm">Уровень зрителя</span><select id="level">${opt(M.levels.map((l) => [l.id, l.title]), s.level)}</select></label>`
     + `<label class="li"><span class="nm">Слов на разбор из аята</span><select id="words">${opt([[0, "как решит ИИ"], [1, "1 самое трудное"], [2, "2"], [3, "3"]], s.words)}</select></label>`
@@ -168,18 +176,18 @@ async function showCycle(id) {
     // аятам можно завести несколько циклов: у каждого свои темы и свой наказ.
     + `<div class="sec">Темы</div><div class="chips" id="tags"></div><div class="note">Какие места брать из книг. «Все» — любые темы режима. К одним аятам можно завести несколько тредов: у каждого свои темы и свой наказ.</div>`
     + `<div class="sec">Наказ для ИИ</div><textarea id="prompt" class="tall" maxlength="4000" placeholder="Что выбирать в этом треде и что не брать. Можно оставить пустым или нажать «Написать за меня».">${esc(s.prompt)}</textarea>`
-    + `<button type="button" id="draft" class="gl"${M.ai ? "" : " disabled"}>Написать за меня</button>`
+    + `<button type="button" id="draft" class="gl"${M.ai ? "" : " disabled"}>Написать за меня</button></div>`
     + `<div class="sec">Аяты</div><div class="grp">`
     + `<label class="li"><span class="nm">Джуз целиком</span><select id="juz">${opt([["", "не выбран"], ...M.juz.map((_, i) => [i + 1, `Джуз ${i + 1}`])], "")}</select></label>`
     + `<label class="li"><span class="nm">Начать с суры</span><select id="sSurah"${started ? " disabled" : ""}>${opt(surahs, s.start.surah)}</select></label>`
     + `<label class="li"><span class="nm">С аята</span><input id="sAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.start.ayah}"${started ? " disabled" : ""} /></label>`
     + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt([["", "до конца Корана"], ...surahs], s.end ? s.end.surah : "")}</select></label>`
     + `<label class="li"><span class="nm">На аяте</span><input id="eAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.end ? s.end.ayah : ""}" placeholder="последний" /></label>`
-    + `<label class="li"><span class="nm">Шаг</span><select id="step">${opt(STEPS, stepVal)}</select></label></div>`
-    + `<div class="note">${started ? "Начало треда уже не меняется: первый пост создан. " : ""}Руку — смысловой отрывок суры. «По темам»: ИИ сначала делит руку на темы (например, Ан-Наба 1–30 на три), и на каждую тему выходит свой рилс до 3 минут; в тафсирах ищется главная мысль темы и почему так сказано.</div>`
-    + `<div class="sec">Книги</div>`
+    + `<label class="li" id="stepRow"><span class="nm">Шаг</span><select id="step">${opt(STEPS, stepVal)}</select></label></div>`
+    + `<div class="note" id="stepNote">${started ? "Начало треда уже не меняется: первый пост создан. " : ""}Руку — смысловой отрывок суры. «По темам»: ИИ сначала делит руку на темы (например, Ан-Наба 1–30 на три), и на каждую тему выходит свой рилс до 3 минут; в тафсирах ищется главная мысль темы и почему так сказано.</div>`
+    + `<div id="booksPart"><div class="sec">Книги</div>`
     + GROUPS.map(([g, t]) => { const list = M.books.filter((b) => b.group === g); return list.length ? `<div class="note" style="padding:8px 4px 6px">${t}</div><div class="grp">${list.map((b) => `<label class="li"><span class="nm">${esc(b.title)}<small class="book">${esc(b.line || b.book)}</small>${b.fame ? `<small class="fame">${esc(b.fame)}</small>` : ""}</span><input type="checkbox" data-book="${esc(b.id)}"${books.has(b.id) ? " checked" : ""} /></label>`).join("")}</div>` : ""; }).join("")
-    + `<div class="note">Чем больше книг, тем дольше и дороже готовится каждый пост. Обычно хватает трёх или четырёх.</div>`
+    + `<div class="note">Чем больше книг, тем дольше и дороже готовится каждый пост. Обычно хватает трёх или четырёх.</div></div>`
     + `<div class="sec">Расписание и запас</div><div class="grp">`
     + `<label class="li"><span class="nm">Роликов в день</span><select id="perDay">${opt([[1, "1"], [2, "2"]], s.times.length)}</select></label>`
     + `<label class="li"><span class="nm">Время выхода</span><input id="t1" type="time" value="${esc(s.times[0])}" /></label>`
@@ -200,6 +208,11 @@ async function showCycle(id) {
     $("modeAbout").textContent = [M.modes.find((m) => m.id === $("mode").value)?.about, lv ? `Зритель: ${lv.title.toLowerCase()}, ${lv.about}` : ""].filter(Boolean).join(". ");
     $("t2row").style.display = $("perDay").value === "2" ? "" : "none";
     $("eAyah").disabled = !$("eSurah").value;
+    const read = $("kind").value === "read";
+    for (const elId of ["tfPart", "booksPart", "stepRow", "stepNote"]) $(elId).style.display = read ? "none" : "";
+    $("kindAbout").textContent = read
+      ? "Чтец читает руку за руку по порядку, без разъяснения. Короткая сура, которая помещается в ролик до 3 минут, идёт одним роликом целиком. Если ролик выходит совсем коротким (меньше 45 секунд), диктор добавляет около 30 секунд общего смысла аятов из тафсиров."
+      : "Чтец читает аяты, потом диктор читает разъяснение из тафсиров.";
   };
   paint();
   let tags = new Set(s.tags || []);
@@ -227,7 +240,7 @@ async function showCycle(id) {
     modeWas = $("mode").value;
   };
   root.querySelectorAll("[data-book]").forEach((b) => { b.onchange = () => { booksTouched = true; }; });
-  $("perDay").onchange = paint; $("level").onchange = paint; $("eSurah").onchange = () => { paint(); if (!$("eSurah").value) $("eAyah").value = ""; };
+  $("perDay").onchange = paint; $("level").onchange = paint; $("kind").onchange = paint; $("eSurah").onchange = () => { paint(); if (!$("eSurah").value) $("eAyah").value = ""; };
   $("juz").onchange = () => {
     const j = Number($("juz").value); if (!j) return;
     const e = juzEnd(M, j);
@@ -235,7 +248,8 @@ async function showCycle(id) {
     $("eSurah").value = e.surah; $("eAyah").value = e.ayah; paint();
   };
   const collect = () => {
-    const step = $("step").value, eS = Number($("eSurah").value);
+    const read = $("kind").value === "read";
+    const step = read ? "ruku" : $("step").value, eS = Number($("eSurah").value);
     const picked = [...root.querySelectorAll("[data-book]")].filter((b) => b.checked).map((b) => b.dataset.book);
     return {
       mode: $("mode").value, tags: [...tags], prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
@@ -244,7 +258,7 @@ async function showCycle(id) {
       start: { surah: Number($("sSurah").value), ayah: Number($("sAyah").value) || 1 },
       end: eS ? { surah: eS, ayah: Number($("eAyah").value) || M.surahs[eS - 1].ayahs } : null,
       times: $("perDay").value === "2" ? [$("t1").value || "12:00", $("t2").value || "20:00"] : [$("t1").value || "12:00"],
-      tz: s.tz, ahead: Number($("ahead").value) || 7, once: null,
+      tz: s.tz, ahead: Number($("ahead").value) || 7, once: null, read,
     };
   };
   $("draft").onclick = async () => {
@@ -257,7 +271,7 @@ async function showCycle(id) {
   };
   $("save").onclick = async () => {
     const st = collect();
-    if (booksTouched && !st.books.length) return toast("Отметьте хотя бы одну книгу");
+    if (!st.read && booksTouched && !st.books.length) return toast("Отметьте хотя бы одну книгу");
     if (st.books.length > 8) return toast("Не больше восьми книг");
     if (st.start.ayah > M.surahs[st.start.surah - 1].ayahs) return toast(`В суре ${M.surahs[st.start.surah - 1].name} только ${M.surahs[st.start.surah - 1].ayahs} аятов`);
     if (st.end && st.end.ayah > M.surahs[st.end.surah - 1].ayahs) return toast(`В суре ${M.surahs[st.end.surah - 1].name} только ${M.surahs[st.end.surah - 1].ayahs} аятов`);

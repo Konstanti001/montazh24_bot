@@ -2804,7 +2804,8 @@ const factoryPage = () => ({
     S.rows = p.rows.map((r) => ({ ...r }));
     S.projectId = null; S.projectNo = null;
     S.picked = (p.picked || []).map((x) => ({ ...x }));
-    $("tafsirOn").checked = true; $("tafsirShow").checked = true;
+    // Пост «Чтения по руку» без текста — ролик без тафсира (только чтение).
+    $("tafsirOn").checked = p.tafsir !== false; $("tafsirShow").checked = true;
     setTfMode("quotes"); setTfVoice("tts");
     $("tafsirEdit").value = p.text || ""; S.tf.for = tfSig();
     $("name").value = p.name || "";

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
-  SURAH_NAMES, templatePrefs, ONCE_QUESTION_MAX, ONCE_TALKS, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, QUOTE_TAGS, type QuoteModeId,
+  SURAH_NAMES, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, QUOTE_TAGS, type QuoteModeId,
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
@@ -10,7 +10,7 @@ import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
 } from "./db.ts";
-import { createNextPost, draftPrompt, keepInNotebook, resizePost, writePost } from "./engine.ts";
+import { createNextPost, draftPrompt, findForPost, keepInNotebook, postChars, postAyahs, resizePost, writePost } from "./engine.ts";
 import { loadPool, poolKey } from "./pool.ts";
 
 /**
@@ -70,11 +70,18 @@ factory.get("/cycles", async (c) => {
 });
 factory.post("/cycles", async (c) => {
   const user = c.get("user");
-  const b = await c.req.json<{ name?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ name?: unknown; read?: unknown }>().catch(() => ({} as never));
   const name = cleanName(b.name);
   if (!name) return c.json({ error: "bad_request" }, 400);
   if ((await listCycles(c.env, user.id)).filter((x) => !x.settings.once).length >= MAX_CYCLES) return c.json({ error: "too_many" }, 409);
-  return c.json(await cycleView(c.env, await createCycle(c.env, user.id, name)));
+  const cy = await createCycle(c.env, user.id, name);
+  // «Чтение по руку» (Mi 2026-12-20): тред только с чтением Корана по руку, с первой суры.
+  if (b.read === true) {
+    const settings = CycleSettingsSchema.parse({ read: true, step: "ruku", start: { surah: 1, ayah: 1 } });
+    await updateCycle(c.env, cy.id, { settings, cursor: settings.start });
+    return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
+  }
+  return c.json(await cycleView(c.env, cy));
 });
 /**
  * «Разовый ролик» (Mi 2026-12-20): «указываю суру, первые 5 аятов и разъяснить, что такое قَوْلًا ثَقِيلًا» — один
@@ -256,7 +263,7 @@ factory.get("/posts/:id/pool", async (c) => {
   const pool = await loadPool(c.env, p);
   return c.json({
     kept: Boolean(p.content.pool),
-    items: pool.map((x) => ({ id: x.id, k: x.k, book: QUOTE_BOOKS[x.book]?.title ?? x.book, text: x.ru, ar: x.ar ?? "", tag: x.tag && x.tag in QUOTE_TAGS ? QUOTE_TAGS[x.tag as keyof typeof QUOTE_TAGS] : "", translated: Boolean(x.translated) })),
+    items: pool.map(poolView),
   });
 });
 const EDITABLE: readonly PostState[] = ["review", "voiced", "failed"];
@@ -283,8 +290,44 @@ factory.post("/posts/:id/write", async (c) => {
   const cy = (await getCycle(c.env, p.cycleId, null))!;
   const b = await c.req.json<{ wish?: unknown }>().catch(() => ({} as never));
   const wish = String(b.wish ?? "").trim().slice(0, 600);
-  const text = await writePost(c.env, cy, p, parts, undefined, wish || undefined);
-  await updatePost(c.env, p.id, { state: "review", error: null, edited: false, content: { ...p.content, text, stale: false, ...(wish ? { wish } : {}) } });
+  // Тред чтения: у поста без своей длины разъяснение короткое (≈30 с), длину потом можно поменять.
+  const maxChars = cy.settings.read && !p.content.maxChars ? postChars(cy.settings, p, await postAyahs(c.env, p)) : p.content.maxChars;
+  const post = maxChars ? { ...p, content: { ...p.content, maxChars } } : p;
+  const text = await writePost(c.env, cy, post, parts, undefined, wish || undefined);
+  await updatePost(c.env, p.id, { state: "review", error: null, edited: false, content: { ...post.content, text, stale: false, ...(wish ? { wish } : {}) } });
+  return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/** Набор в виде, который читает страница (название книги, тема по-русски). */
+const poolView = (x: { id: string; k: string; book: string; ru: string; ar?: string; tag?: string; translated?: boolean }) => ({
+  id: x.id, k: x.k, book: QUOTE_BOOKS[x.book as keyof typeof QUOTE_BOOKS]?.title ?? x.book, text: x.ru, ar: x.ar ?? "", tag: x.tag && x.tag in QUOTE_TAGS ? QUOTE_TAGS[x.tag as keyof typeof QUOTE_TAGS] : "", translated: Boolean(x.translated),
+});
+/**
+ * «Найти в тафсирах» (Mi 2026-12-20): вопрос к аятам поста прямо в окошке проверки — до 10 мест из книг треда; они
+ * ложатся в «Набор», владелец переносит нужные в блокнот и пишет текст.
+ */
+factory.post("/posts/:id/find", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!EDITABLE.includes(p.state)) return c.json({ error: "bad_state" }, 409);
+  const b = await c.req.json<{ question?: unknown }>().catch(() => ({} as never));
+  const question = String(b.question ?? "").replace(/\s+/g, " ").trim().slice(0, FIND_QUESTION_MAX);
+  if (question.length < 2) return c.json({ error: "bad_request" }, 400);
+  const cy = (await getCycle(c.env, p.cycleId, null))!;
+  const r = await findForPost(c.env, cy, p, question);
+  return c.json({ items: r.items.map(poolView), ayahs: r.ayahs, more: r.more });
+});
+/**
+ * «Только чтение» (Mi 2026-12-20: «если тафсир слабый, его можно убрать»): у поста треда чтения разъяснение убирается,
+ * ролик — одно чтение, монтировать можно сразу.
+ */
+factory.post("/posts/:id/plain", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!EDITABLE.includes(p.state)) return c.json({ error: "bad_state" }, 409);
+  const cy = (await getCycle(c.env, p.cycleId, null))!;
+  if (!cy.settings.read) return c.json({ error: "bad_state" }, 409);
+  await updatePost(c.env, p.id, { state: "review", error: null, edited: false, content: { ...p.content, text: "", parts: [], stale: false } });
+  await keepInNotebook(c.env, p.id, p.userId, []).catch((e) => console.error("factory notebook", e));
   return c.json(postView((await getPost(c.env, p.id, null))!));
 });
 /** Источники для «Паспорта ролика» (QR-код): кусочки книг из блокнота поста, с арабским оригиналом. */

@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  byCycleTags, cleanSelection, questionTheme, talkChars, partPiece, reelChars, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themeHints, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
+  ayahsByArabic, cleanAyahPick, findFocus, FIND_MAX, FIND_AYAHS_MAX, type FactoryPoolItem,
+  byCycleTags, cleanSelection, READ_ADD_SEC, readNeedsSense, rukuOf, rukuRange, surahFitsReel, SURAH_AYAHS, questionTheme, talkChars, partPiece, reelChars, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themeHints, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
   writeSystem, writeUser, type FactoryPart, type FactoryTheme, type NotebookItem, type QuoteBookId, type QuoteModeId, type TafsirQuote,
 } from "@montazher/shared";
 import { fetchAyahs, findQuotes, notebookKey, QuranError, subtopicEdits, themeNames, type Env } from "./bridge.ts";
@@ -25,17 +26,30 @@ const send = (env: Env, postId: string, delaySeconds = 0) => env.RENDER_QUEUE.se
  * «Руку по темам» the AI first divides the ruku into themes and each theme becomes a post (Mi 2026-12-20).
  */
 export async function createNextPost(env: Env, c: Cycle): Promise<string | null> {
-  const unit = c.cursor ? nextUnit(c.cursor, c.settings) : null;
+  const unit = c.cursor ? nextUnit(c.cursor, c.settings, c.settings.read && await shortSurah(env, c.cursor)) : null;
   if (!unit) { await updateCycle(env, c.id, { status: "done", cursor: null }); return null; }
   // «Разовый ролик»: один пост, тема — вопрос владельца.
   const once = c.settings.once;
-  const themes = once ? [questionTheme(once.question, unit.from, unit.to)] : c.settings.step === "themes" ? await planThemes(env, c, unit) : null;
+  const themes = once ? [questionTheme(once.question, unit.from, unit.to)] : c.settings.step === "themes" && !c.settings.read ? await planThemes(env, c, unit) : null;
   const ids: string[] = [];
   for (const t of themes ?? [null]) ids.push(await addPost(env, c, t ? { surah: unit.surah, from: t.from, to: t.to } : unit, t ? { theme: t } : undefined));
   await updateCycle(env, c.id, { cursor: unit.next, ...(unit.next ? {} : { status: "done" as const }) });
   c.cursor = unit.next;
   for (const id of ids) await send(env, id);
   return ids[0]!;
+}
+
+/**
+ * «Чтение по руку»: the surah starts at `at`, has more than one ruku and its whole recitation fits one reel — then it is
+ * read in one reel (Mi 2026-12-20: «если маленькая сура… можно сделать один ролик, даже если там несколько тем»).
+ */
+async function shortSurah(env: Env, at: { surah: number; ayah: number }): Promise<boolean> {
+  const max = SURAH_AYAHS[at.surah - 1] ?? 0;
+  if (at.ayah !== 1 || (rukuRange(rukuOf(at.surah, 1))?.to ?? max) >= max || !surahFitsReel(0, max)) return false;
+  try {
+    const ayahs = await postAyahs(env, { surah: at.surah, from: 1, to: max });
+    return surahFitsReel(ayahs.reduce((n, a) => n + reciteSec(a.ar), 0), max);
+  } catch (e) { console.error("factory short surah", at.surah, say(e)); return false; }
 }
 
 /** «Разбор руку»: the themes of the unit (one theme for the whole unit when the AI cannot answer). */
@@ -60,9 +74,11 @@ async function planThemes(env: Env, c: Cycle, unit: { surah: number; from: numbe
   }
 }
 /** Room for the commentary of the post: a theme gets what is left of 3 minutes after the reciter. */
-export function postChars(s: { maxChars: number; once?: { talk: number } | null }, post: Pick<Post, "content">, ayahs: { ar: string }[]): number {
+export function postChars(s: { maxChars: number; once?: { talk: number } | null; read?: boolean }, post: Pick<Post, "content">, ayahs: { ar: string }[]): number {
   // «Разовый ролик»: длина разъяснения, которую владелец выбрал (или поменял в ленте).
   if (s.once) return post.content.maxChars ?? talkChars(s.once.talk);
+  // «Чтение по руку»: к очень короткому ролику — около 30 секунд общего смысла аятов.
+  if (s.read) return post.content.maxChars ?? talkChars(READ_ADD_SEC);
   if (!post.content.theme) return s.maxChars;
   return themeChars(ayahs.reduce((n, a) => n + reciteSec(a.ar), 0), s.maxChars);
 }
@@ -100,6 +116,8 @@ export async function runFactoryMessage(env: Env, postId: string): Promise<void>
 /** False: the step ended before the books were read through (the next message goes on). */
 async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean> {
   const s = cycle.settings, mode = s.mode as QuoteModeId, books = cycleBooks(s);
+  // «Чтение по руку»: только чтение, без ИИ; очень короткий ролик (или «Собрать заново» с пожеланием) идёт за смыслом.
+  if (s.read && (!env.ANTHROPIC_API_KEY || !(readNeedsSense(await reciteOf(env, post)) || post.content.wish?.trim()))) return plainRead(env, post);
   const until = Date.now() + STEP_MS;
   const pairs: [QuoteBookId, number][] = [];
   for (let a = post.from; a <= post.to; a++) for (const b of books) pairs.push([b, a]);
@@ -139,6 +157,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
   const ayahs = await postAyahs(env, post);
   const poster = { ar: ayahs[0]?.ar ?? "", tr: ayahs[0]?.tr ?? "" };
   const maxChars = postChars(s, post, ayahs);
+  if (!cands.length && s.read) return plainRead(env, post, ayahs);
   if (!cands.length) {
     await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: found.length && s.tags.length ? "По темам треда к этим аятам ничего не нашлось (весь набор книг виден во вкладке «Набор»). Пропустите пост или добавьте темы в настройках треда." : "В выбранных книгах к этим аятам ничего не нашлось. Поменяйте книги или «Что искать» в настройках треда." });
     return true;
@@ -154,6 +173,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
   });
   if (res.stop_reason === "refusal") throw new Error("ИИ отказался отвечать");
   const parts = cleanSelection(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), cands, notebookChars(maxChars));
+  if (!parts.length && s.read) return plainRead(env, post, ayahs);
   if (!parts.length) {
     await updatePost(env, post.id, { state: "failed", content: { ...post.content, poster }, error: "ИИ не нашёл в книгах подходящих мест под наказ треда. Нажмите «Собрать заново» или поправьте наказ." });
     return true;
@@ -162,6 +182,15 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean>
   const text = await writePost(env, cycle, { ...post, content: { ...post.content, maxChars } }, parts, ayahs, wish);
   await keepInNotebook(env, post.id, post.userId, parts).catch((e) => console.error("factory notebook", e));
   await updatePost(env, post.id, { state: "review", content: { ...post.content, text, parts, poster, maxChars, recite: Math.round(ayahs.reduce((n, a) => n + reciteSec(a.ar), 0)), pool: true, stale: false }, error: null, edited: false });
+  return true;
+}
+
+const reciteOf = async (env: Env, post: Pick<Post, "surah" | "from" | "to">) => (await postAyahs(env, post)).reduce((n, a) => n + reciteSec(a.ar), 0);
+/** «Чтение по руку»: the post is the recitation alone, ready to be made (nothing to voice). */
+async function plainRead(env: Env, post: Post, list?: { n: number; ar: string; tr: string }[]): Promise<boolean> {
+  const ayahs = list ?? await postAyahs(env, post);
+  const poster = { ar: ayahs[0]?.ar ?? "", tr: ayahs[0]?.tr ?? "" };
+  await updatePost(env, post.id, { state: "review", content: { ...post.content, text: "", parts: [], poster, recite: Math.round(ayahs.reduce((n, a) => n + reciteSec(a.ar), 0)), stale: false }, error: null, edited: false });
   return true;
 }
 
@@ -266,4 +295,54 @@ export async function resizePost(env: Env, cycle: Cycle, post: Post, size: { min
   }
   const text = await writePost(env, cycle, { ...post, content: { ...post.content, maxChars } }, parts, ayahs, post.content.wish);
   return { parts, text, maxChars, recite };
+}
+
+/**
+ * «Найти в тафсирах» (Mi 2026-12-20: «найди тафсир, что значит алиф лям мим… выдала 10… выбрал, добавил»): the books of
+ * the cycle are read for the owner's question at the ayahs it is about, the found places join the post's «Набор», and
+ * up to FIND_MAX of them come back, the books in the cycle's order (the more authoritative first). A search cut by time
+ * says `more`: the next call goes on (what is read is kept in the shared base).
+ */
+export async function findForPost(env: Env, cycle: Cycle, post: Post, question: string): Promise<{ items: FactoryPoolItem[]; ayahs: number[]; more: boolean }> {
+  if (!env.ANTHROPIC_API_KEY) throw new QuranError("no_ai", 409);
+  const ayahs = await postAyahs(env, post);
+  let at = ayahsByArabic(question, ayahs);
+  if (!at.length && ayahs.length <= FIND_AYAHS_MAX) at = ayahs.map((a) => a.n);
+  if (!at.length) {
+    // Вопрос без арабского слова: ИИ коротко называет аяты, о которых он (обычно один-два).
+    const res = await ai(env).messages.create({
+      model: env.CLAUDE_MODEL || "claude-opus-5-5",
+      max_tokens: 200,
+      output_config: { effort: "low" },
+      system: `You get ayahs of surah ${post.surah} (number: Arabic — Russian translation) and a question in Russian about them. Reply only with the numbers of the 1 to ${FIND_AYAHS_MAX} ayahs the question is about, comma separated.`,
+      messages: [{ role: "user", content: `${ayahs.map((a) => `${a.n}: ${a.ar} — ${a.tr}`).join("\n")}\n\nВопрос: ${question}` }],
+    });
+    at = cleanAyahPick(res.content.map((x) => (x.type === "text" ? x.text : "")).join(""), ayahs.map((a) => a.n));
+    if (!at.length) at = ayahs.slice(0, FIND_AYAHS_MAX).map((a) => a.n);
+  }
+  const s = cycle.settings, mode = s.mode as QuoteModeId, books = cycleBooks(s);
+  const pairs: [QuoteBookId, number][] = [];
+  for (const b of books) for (const a of at) pairs.push([b, a]);
+  const found: TafsirQuote[] = [];
+  const until = Date.now() + 75_000;
+  let next = 0, cut = false;
+  const worker = async () => {
+    for (let i = next++; i < pairs.length; i = next++) {
+      if (Date.now() > until) { cut = true; return; }
+      const [book, ayah] = pairs[i]!;
+      try {
+        const r = await findQuotes(env, book, post.surah, ayah, fetch, env.BUCKET, mode, findFocus(question, ayah));
+        for (const q of r.quotes) if (q.surah === post.surah && q.ayah >= post.from && q.ayah <= post.to) found.push(q);
+      } catch (e) { console.error("factory find", book, `${post.surah}:${ayah}`, say(e)); }
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
+  const order = (q: TafsirQuote) => books.indexOf(q.book) * 1000 + q.ayah;
+  const items = poolOf(found.sort((x, y) => order(x) - order(y)));
+  // Найденное ложится в «Набор» поста: оттуда его можно перенести в блокнот, как всё остальное.
+  const pool = await loadPool(env, post);
+  const have = new Set(pool.map((x) => x.id));
+  await env.BUCKET.put(poolKey(post.id), JSON.stringify([...items.filter((x) => !have.has(x.id)), ...pool]), { httpMetadata: { contentType: "application/json" } });
+  if (!post.content.pool) await updatePost(env, post.id, { content: { ...post.content, pool: true } });
+  return { items: items.slice(0, FIND_MAX), ayahs: at, more: cut };
 }
