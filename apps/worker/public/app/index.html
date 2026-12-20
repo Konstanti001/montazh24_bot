@@ -37,64 +37,8 @@
         <!-- Mi 2026-12-20: «Видео» и «Текст или аудио» скрыты для всех, даже для владельца. -->
         <button class="tile wide hidden" data-go="video" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎬</span><span class="tt"><b>Видео → Reels</b><em>Загрузите видео: уберём паузы, добавим субтитры, перевод, музыку и эффекты</em></span></button>
         <button id="tileText" class="tile wide soon hidden" data-go="text" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎙</span><span class="tt"><b>Текст или аудио → Reels</b><em class="tsub">Озвучим ваш текст или возьмём готовое аудио · скоро</em></span></button>
-        <!-- «Контент-завод» (Mi 2026-12-20): владельцу открыт, остальным накрыт чёрной бархатной тканью (SVG ниже + veil.js), уголок отгибается по нажатию. -->
-        <div id="factoryWrap" class="velvet-wrap is-covered"><button id="tileFactory" class="tile wide" data-go="factory" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🏭</span><span class="tt"><b>Контент-завод</b><em>Треды Коран-рилсов: посты про запас, проверка, озвучка и монтаж</em></span></button>
-        <!-- Ткань: готовый SVG (вариант Mi из Gemini, 2026-12-20). -->
-        <svg class="velvet-svg" viewBox="0 0 380 156" preserveAspectRatio="none" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <defs>
-      <linearGradient id="velvetBase" x1="65" y1="6" x2="360" y2="148" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stop-color="#222227"/>
-        <stop offset="28%" stop-color="#121216"/>
-        <stop offset="68%" stop-color="#09090b"/>
-        <stop offset="100%" stop-color="#040405"/>
-      </linearGradient>
-      <linearGradient id="foldHighlight" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
-        <stop offset="50%" stop-color="#c8c8d4" stop-opacity="0.06"/>
-        <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
-      </linearGradient>
-      <linearGradient id="flapBack" x1="0" y1="0" x2="1" y2="0.4">
-        <stop offset="0%" stop-color="#5c5c68"/>
-        <stop offset="35%" stop-color="#2b2b32"/>
-        <stop offset="100%" stop-color="#101014"/>
-      </linearGradient>
-      <filter id="clothShadow" x="-20%" y="-20%" width="140%" height="150%">
-        <feDropShadow dx="-4" dy="8" stdDeviation="7" flood-color="#000" flood-opacity="0.82"/>
-      </filter>
-      <filter id="foldBlur" x="-20%" y="-20%" width="140%" height="140%">
-        <feGaussianBlur stdDeviation="5"/>
-      </filter>
-      <filter id="velvetGrain" x="0" y="0" width="100%" height="100%">
-        <feTurbulence type="fractalNoise" baseFrequency="1.35" numOctaves="3" seed="17" result="noise"/>
-        <feColorMatrix in="noise" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.055 0"/>
-      </filter>
-      <clipPath id="clothClip">
-        <path d="M88 8 C140 2, 225 4, 305 6 C348 7, 368 12, 372 28 C376 52, 374 102, 368 134 C364 150, 344 152, 318 144 C285 134, 260 146, 228 138 C194 129, 162 118, 128 112 C96 106, 86 92, 82 64 C79 42, 76 16, 88 8 Z"/>
-      </clipPath>
-    </defs>
-    <g class="cloth-body" filter="url(#clothShadow)">
-      <path d="M88 8 C140 2, 225 4, 305 6 C348 7, 368 12, 372 28 C376 52, 374 102, 368 134 C364 150, 344 152, 318 144 C285 134, 260 146, 228 138 C194 129, 162 118, 128 112 C96 106, 86 92, 82 64 C79 42, 76 16, 88 8 Z" fill="url(#velvetBase)"/>
-    </g>
-    <g clip-path="url(#clothClip)">
-      <g filter="url(#foldBlur)">
-        <path d="M115 4 C135 42, 168 82, 212 135" stroke="#000" stroke-width="18" stroke-opacity="0.88" stroke-linecap="round"/>
-        <path d="M168 4 C194 46, 228 92, 266 144" stroke="#000" stroke-width="22" stroke-opacity="0.92" stroke-linecap="round"/>
-        <path d="M236 6 C258 50, 286 96, 318 148" stroke="#000" stroke-width="20" stroke-opacity="0.86" stroke-linecap="round"/>
-        <path d="M306 8 C324 52, 340 94, 354 142" stroke="#000" stroke-width="16" stroke-opacity="0.82" stroke-linecap="round"/>
-        <path d="M104 6 C126 44, 156 80, 198 128" stroke="url(#foldHighlight)" stroke-width="14" stroke-linecap="round"/>
-        <path d="M154 5 C180 46, 212 90, 248 138" stroke="url(#foldHighlight)" stroke-width="16" stroke-linecap="round"/>
-        <path d="M220 7 C242 50, 270 94, 300 142" stroke="url(#foldHighlight)" stroke-width="14" stroke-linecap="round"/>
-        <path d="M290 8 C308 50, 324 92, 338 138" stroke="url(#foldHighlight)" stroke-width="11" stroke-linecap="round"/>
-      </g>
-      <path d="M90 12 C78 36, 82 68, 92 98 C100 108, 122 112, 148 117" stroke="rgba(210, 210, 225, 0.24)" stroke-width="2.5" stroke-linecap="round"/>
-      <rect x="0" y="0" width="380" height="156" filter="url(#velvetGrain)"/>
-    </g>
-    <g class="cloth-flap" filter="url(#clothShadow)">
-      <path d="M88 8 C116 4, 144 6, 166 10 C148 48, 142 78, 146 104 C118 98, 96 86, 86 64 C79 42, 76 16, 88 8 Z" fill="url(#flapBack)"/>
-      <path d="M166 10 C148 48, 142 78, 146 104" stroke="rgba(220, 220, 235, 0.42)" stroke-width="2" stroke-linecap="round"/>
-    </g>
-  </svg>
-        </div>
+        <!-- «Контент-завод» (Mi 2026-12-20): циклы Коран-рилсов, плитка видна только владельцу; ткань убрана по слову Mi. -->
+        <button id="tileFactory" class="tile wide hidden" data-go="factory" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🏭</span><span class="tt"><b>Контент-завод</b><em>Треды Коран-рилсов: посты про запас, проверка, озвучка и монтаж</em></span></button>
       </div>
       <!-- Shown once the user has at least one project. -->
       <button id="allProjects" class="myproj hidden" type="button"><span>📁 Мои проекты</span><b id="projCount"></b><span class="arr">›</span></button>
@@ -359,6 +303,6 @@
     </div>
   </div>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./app.js?v=20261220v2"></script>
+  <script type="module" src="./app.js?v=20261220v3"></script>
 </body>
 </html>
