@@ -13,8 +13,4 @@ jobs:
     steps:
       - run: |
           q() { echo "=== $1"; npx -y wrangler@4 d1 execute montazher --remote --json --command "$1" | tail -c 60000; echo; }
-          q "SELECT id, length(text_presets) tp, length(quran_prefs) qp, length(ui_prefs) up FROM users WHERE id = 6568843772"
-          q "SELECT quran_prefs FROM users WHERE id = 6568843772"
-          q "SELECT text_presets FROM users WHERE id = 6568843772"
-          q "SELECT id, reciter_id, name_ru, status, ranges FROM quran_recordings WHERE user_id = 6568843772 ORDER BY rowid DESC LIMIT 40"
-          q "SELECT * FROM own_reciters LIMIT 20"
+          q "SELECT reciter_id, surah, status, duration, ayahs, bytes FROM own_reciter_surahs WHERE reciter_id LIKE 'own.neizvestnyyispol%' ORDER BY surah"
