@@ -276,11 +276,11 @@ export function lookFilters(b: Brandbook, cuts: number[]): string[] {
  */
 export interface DrawnQr { frames: string; mask: string; w: number; h: number; layout: QrLayout; when: ReelQr["when"]; x?: number }
 
-/** A Quran look with a window between bars of its own puts the code on the window's top edge; the rest, in a corner. */
-export const qrLayoutFor = (b: Brandbook, W: number, H: number): QrLayout => {
-  const fb = frameBars(b.subtitles.deco, W, H);
-  return fb.window && fb.top > 0 ? "row" : "column";
-};
+/**
+ * Always a row, the code on the left and the lines on its right, on a window's top edge and in a corner alike (Mi 2026-12-21:
+ * «на примерке он был горизонтально, а сейчас вертикально»). The column stays in `seg/qr.py` for nothing else.
+ */
+export const qrLayoutFor = (_b: Brandbook, _W: number, _H: number): QrLayout => "row";
 
 /**
  * Where the QR code goes (its top left corner, px). A look with a window (Mi 2026-12-21: «QR-код… посередине, чтобы он был
@@ -472,11 +472,11 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   // The window's gold thread breaks around the QR code on its edge; a logo at its middle place goes under the code.
   // The thread breaks only while the code is on screen and where it was moved across.
   const { w: VIDEO_W, h: VIDEO_H } = frameSize(b);
-  let qrBox: { w: number; h: number; layout: QrLayout; x: number; from: number; to: number | null } | undefined;
+  let qrBox: { w: number; h: number; layout: QrLayout; x: number; y: number; from: number; to: number | null } | undefined;
   if (input.qr) {
     const sp = qrSpot(b, VIDEO_W, VIDEO_H, input.qr.w, input.qr.h, undefined, input.qr.x);
     const span = qrSpan(input.qr.when, outDur);
-    qrBox = { w: input.qr.w, h: input.qr.h, layout: input.qr.layout, x: sp.x + input.qr.w / 2, from: span.from, to: span.to };
+    qrBox = { w: input.qr.w, h: input.qr.h, layout: input.qr.layout, x: sp.x + input.qr.w / 2, y: sp.y, from: span.from, to: span.to };
   }
   await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText, labels, ...(logoH ? { logo: { h: logoH } } : {}), ...(qrBox ? { qr: qrBox } : {}), out: layout }), "utf8");
 

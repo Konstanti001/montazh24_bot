@@ -14,7 +14,6 @@ export const QR_LOOK = {
 export const QR_ANIM = { plateMs: 350, lineStartMs: 200, lineMs: 400, lineStepMs: 70, outMs: 300, fps: 30 };
 export const QR_CTA = {
   sources: { text: "ИСТОЧНИКИ ТАФСИРА", color: "#FF6961" },
-  bot: { text: "СОЗДАЙ СВОЙ РОЛИК", color: "#409CFF" },
 };
 export const QR_FONTS = { ar: { family: "Amiri", weight: 700 }, ru: { family: "Oswald", weight: 600 } };
 export const QR_WHEN = ["all", "start", "end"];
@@ -23,8 +22,8 @@ export const QR_SHOW_SEC = 6;
 export const qrModulePx = (W) => Math.max(3, Math.round(W * 0.0046));
 /** Как размывается картинка под стеклом в ролике (gblur sigma в qrFilters). */
 export const qrBlurPx = (W) => Math.max(4, Math.round(W * 0.011));
-/** «Строка» у вида с окном (код на границе полос), «столбик» в углу кадра (qrLayoutFor в сборке). */
-export const qrLayoutOf = (fb) => (fb && fb.window && fb.top > 0 ? "row" : "column");
+/** Всегда «строка»: код слева, сведения справа, и на границе полос, и в углу (Mi 2026-12-21, qrLayoutFor в сборке). */
+export const qrLayoutOf = () => "row";
 
 /**
  * Образец кода на карточке: ссылка в бот (REELS_QR_LINK), версия 4, без логотипа коррекция M, с логотипом Q — как в
@@ -50,13 +49,14 @@ export function qrInfo(key, q, ru) {
 }
 /** Строки колонки сверху вниз (qrLines в shared). */
 export function qrLines(info, kind) {
-  return [
+  const lines = [
     { text: info.ar, font: "ar", track: 0, color: "#FFFFFF", alpha: 1 },
     { text: info.ru, font: "ru", track: 0.04, color: "#FFFFFF", alpha: 1 },
     { text: info.place, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 },
     { text: `СУРА ${info.surah} · ДЖУЗ ${info.juz}`, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 },
-    { text: QR_CTA[kind].text, font: "ru", track: 0.06, color: QR_CTA[kind].color, alpha: 1 },
   ];
+  const cta = QR_CTA[kind];
+  return cta ? [...lines, { text: cta.text, font: "ru", track: 0.06, color: cta.color, alpha: 1 }] : lines;
 }
 
 const REF = 400;

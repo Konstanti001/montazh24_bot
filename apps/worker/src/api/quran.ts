@@ -3,6 +3,7 @@ import {
   estimateSeconds, isQuoteBook, ANALYSIS_BOOKS, ANALYSIS_BOOKS_DEFAULT, ANALYSIS_MAX_BOOKS, ANALYSIS_PROMPT_DEFAULT, ANALYSIS_PROMPT_MAX, analysisBookInfo, analysisBooks, analysisPrompt, tafsirBookLine, tafsirBookWhen, TAFSIR_BOOK_NOTES, NotebookSchema, dalilSources, newDalilId, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, QURAN_REEL_MAX_SEC, QURAN_REEL_SLACK, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitUnit, type JoinedMember, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
+  frameBars, frameSize,
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -1519,10 +1520,13 @@ quran.post("/render", async (c) => {
     // `zones` is always set for a card look (empty when nothing was moved): the reel then lays its captions out like
     // the card (the zone pass of media-engine/src/ass.ts) and moves the text block with `blockDy`.
     // The user's own style gets them only once something was moved on its card (Mi 2026-12-20); untouched, it stays as
-    // the editor laid it out (`ownMoved` in screen.js draws the card the same way).
+    // the editor laid it out (`ownMoved` in screen.js draws the card the same way). A QR code in a top corner (Mi
+    // 2026-12-21: always a row, as wide as a corner gets) stays put and the captions go under it, the own style too.
     const zones = cleanZones(body.subtitles?.at) ?? {}, dy = Number(body.subtitles?.dy);
     const moved = Object.keys(zones).length > 0 || (Number.isFinite(dy) && Math.abs(dy) >= 0.002);
-    if (card || moved) brandbook = patchBrandbook(brandbook, { subtitles: { zones, ...(Number.isFinite(dy) && Math.abs(dy) >= 0.002 ? { blockDy: Math.max(-0.5, Math.min(0.5, Math.round(dy * 10000) / 10000)) } : {}) } });
+    const fs = frameSize(brandbook), fb = frameBars(brandbook.subtitles.deco, fs.w, fs.h);
+    const qrCorner = !!(dalilId || qrBot) && output === "reel" && !(fb.window && fb.top > 0);
+    if (card || moved || qrCorner) brandbook = patchBrandbook(brandbook, { subtitles: { zones, ...(Number.isFinite(dy) && Math.abs(dy) >= 0.002 ? { blockDy: Math.max(-0.5, Math.min(0.5, Math.round(dy * 10000) / 10000)) } : {}) } });
   }
   // The ayah number's sign chosen on the page: the mushaf's ornament (default), our ring or the «узор».
   const mark = body.subtitles?.numMark;

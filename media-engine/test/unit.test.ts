@@ -603,7 +603,8 @@ test("Quran looks with a window between black bars (Mi 2026-12-21): bars of thei
   const { qrSpot, qrLayoutFor } = await import("../src/pipeline.ts");
   const wb = look("window");
   assert.equal(qrLayoutFor(wb, 1080, 1920), "row");
-  assert.equal(qrLayoutFor(look("window", "4:5"), 1080, 1350), "column");
+  assert.equal(qrLayoutFor(look("window", "4:5"), 1080, 1350), "row");
+  assert.equal(qrLayoutFor(look("night"), 1080, 1920), "row");
   assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218), { x: 320, y: 112 });
   assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, 0), { x: 50, y: 112 });
   assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, 1), { x: 592, y: 112 });
@@ -734,6 +735,15 @@ test("Quran single screen (Mi 2026-12-18): the reel lays the captions out like t
   assert.equal(field(sep, "Topic")[2], field(sepAlone, "Topic")[2], "заголовок не меняет размер перенесённой темы");
   const hung = buildAss(words, look("glass", { zones: {} }), tr, { fit: true, labels: [label, rec, head, topic] });
   assert.ok(Number(field(hung, "Topic")[2]) < Number(field(sepAlone, "Topic")[2]), "под заголовком тема — строка поменьше");
+
+  // A QR code in the top corner (Mi 2026-12-21: a row, 446×218 under the player's bar): it stays put and the label and
+  // the title with its theme go under it; on a window's edge it leaves the captions alone.
+  const qr = { w: 446, h: 218, y: 144 };
+  const withQr = buildAss(words, look("glass", { zones: {} }), tr, { fit: true, labels: [label, rec, head, topic], qr });
+  const lbTop = Number(event(withQr, "Label")[7]);
+  assert.ok(lbTop >= 144 + 218, `подпись ${lbTop} под кодом`);
+  assert.ok(box(withQr, "Title")[0]! > lbTop, "заголовок под подписью");
+  assert.equal(buildAss(words, look("window", { zones: {} }), tr, { fit: true, labels: [label, rec], qr }), buildAss(words, look("window", { zones: {} }), tr, { fit: true, labels: [label, rec], qr: { w: 446, h: 218 } }), "у окна подписи на месте");
 
   // The text moved down with a finger: the centred block and its card go down by the same share of the frame.
   const mvOf = (ass: string) => Number(event(ass, "Sub")[7]);

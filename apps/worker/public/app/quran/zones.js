@@ -4,29 +4,33 @@
 // сверяет оба файла на одних и тех же данных. Меняя числа здесь, меняйте их и там.
 
 /** Просветы прохода: доли высоты строки подписи; у линии — доля высоты кадра. */
-export const ZONE_GAPS = { logo: 0.16, line: 0.025, recBottom: 0.2, row: 0.42, innerTop: 0.08, innerBottom: 0.9 };
-const ORDER = { lb: 0, logo: 1, hd: 2, tp: 3, rec: 4, ln: 5 };
+export const ZONE_GAPS = { logo: 0.16, line: 0.025, recBottom: 0.2, row: 0.42, innerTop: 0.08, innerBottom: 0.9, qr: 0.08 };
+const ORDER = { lb: 0, logo: 1, hd: 2, tp: 3, rec: 4, ln: 5, qr: 6 };
 
 /**
  * Подписи одной зоны не наезжают друг на друга. В верхней зоне они встают столбиком сверху вниз, в нижней — снизу вверх.
  * units: [{ id: lb|logo|hd|tp|rec|ln, z: top|bottom, moved, inner, top, bottom, h }] в порядке карточки (lb, ln, hd, tp,
  * logo, rec); top и bottom — края подписи вместе с тем, что на ней висит, h — высота её собственной строки.
+ * «qr» с fixed — QR-код в верхнем углу: сам не двигается, подписи, которые на него наехали бы, встают под ним.
  * Возвращает сдвиг каждой подписи по вертикали (плюс — вниз) в том же порядке.
  */
 export function stackZones(units, H, frameTop = 0) {
   const dy = units.map(() => 0);
   const gapB = (x) => (x.id === "logo" ? ZONE_GAPS.logo * x.h : x.id === "ln" ? ZONE_GAPS.line * H : x.z === "bottom" && x.id === "rec" ? ZONE_GAPS.recBottom * x.h : ZONE_GAPS.row * x.h);
-  const gapA = (x) => (x.id === "logo" ? ZONE_GAPS.logo * x.h : 0);
+  const gapA = (x) => (x.id === "logo" ? ZONE_GAPS.logo * x.h : x.id === "qr" ? ZONE_GAPS.qr * x.h : 0);
   const idx = units.map((_, i) => i);
   // Верхняя зона: подпись суры и логотип по месту, заголовок с темой после них, перенесённые — куда их поставили.
   const tops = idx.filter((i) => units[i].z === "top");
   const lbTop = Math.max(-1e9, ...tops.filter((i) => !units[i].moved && (units[i].id === "lb" || units[i].id === "logo")).map((i) => units[i].top));
-  const tk = (x) => (x.inner ? 1e9 + ORDER[x.id] : !x.moved && (x.id === "hd" || x.id === "tp") ? Math.max(x.top, lbTop + 0.01) : x.top);
+  // QR-код стоит на месте; подпись, которая кончается ниже его верха, встаёт после него.
+  const fix = tops.filter((i) => units[i].fixed).map((i) => units[i]);
+  const tk0 = (x) => (x.inner ? 1e9 + ORDER[x.id] : !x.moved && (x.id === "hd" || x.id === "tp") ? Math.max(x.top, lbTop + 0.01) : x.top);
+  const tk = (x) => (x.fixed || x.inner ? tk0(x) : Math.max(tk0(x), ...fix.filter((f) => x.bottom + gapB(x) > f.top).map((f) => f.top + 0.02)));
   let prev = -1;
   for (const i of tops.sort((a, b) => tk(units[a]) - tk(units[b]))) {
     const x = units[i], p = prev >= 0 ? units[prev] : null;
     const min = p ? p.bottom + dy[prev] + gapA(p) + gapB(x) : -1e9;
-    dy[i] = (x.inner ? (p ? min : frameTop + ZONE_GAPS.innerTop * H) : Math.max(x.top, min)) - x.top;
+    dy[i] = x.fixed ? 0 : (x.inner ? (p ? min : frameTop + ZONE_GAPS.innerTop * H) : Math.max(x.top, min)) - x.top;
     prev = i;
   }
   // Нижняя зона: снизу вверх; заголовок вида «Подпись внизу» стоит ниже чтеца, как задумано в виде.

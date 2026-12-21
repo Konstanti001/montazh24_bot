@@ -322,7 +322,7 @@ export interface AssLayout {
  * `opts.logo`: the height of the logo picture in the frame (px), when the logo is drawn over the reel; a Quran card look
  * puts a logo at its standard middle place into the column of captions, and `opts.out.logoY` then says where it goes.
  */
-export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: ReelLabel[]; logo?: { h: number }; qr?: { w: number; h?: number; layout?: string; x?: number; from?: number; to?: number | null }; out?: AssLayout } = {}): string {
+export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: ReelLabel[]; logo?: { h: number }; qr?: { w: number; h?: number; layout?: string; x?: number; y?: number; from?: number; to?: number | null }; out?: AssLayout } = {}): string {
   const s = b.subtitles;
   /**
    * A look of the Quran single screen (Mi 2026-12-18; the server sets `zones`, empty when nothing was moved): its
@@ -503,6 +503,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       return { z: a.z, moved: true, inner: false, top: a.z === "top" ? a.y * H : a.y * H - h };
     };
     const units: (ZoneUnit & { put: (dy: number) => void })[] = [];
+    // A QR code in a top corner (not on a window's edge) stays put; captions that would run into it go under it.
+    const qz = opts.qr;
+    if (qz?.h && qz.y !== undefined && !(fb.window && fb.top > 0)) units.push({ id: "qr", z: "top", fixed: true, top: qz.y, bottom: qz.y + qz.h, h: qz.h, put: () => {} });
     const d = s.deco;
     // The card's line is 0.3 % of the frame's width thick; the reel draws its own, about as thick, at the same height.
     const lineTh = Math.max(1, 0.003 * W);

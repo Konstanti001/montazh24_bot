@@ -32,12 +32,12 @@ export function qrInfo(key: string): QrInfo | undefined {
 /** Куда ведёт код: страница источников тафсира или бот. */
 export type QrKind = "sources" | "bot";
 /**
- * Призыв в последней строке (Mi 2026-12-21): красный у источников, синий у призыва. Цвета Apple HIG для тёмного фона
- * в варианте повышенной контрастности (systemRed / systemBlue, Accessible Dark): на дымчатом стекле читаются.
+ * Последняя строка (Mi 2026-12-21): «ИСТОЧНИКИ ТАФСИРА» красным, цвет Apple HIG для тёмного фона в варианте повышенной
+ * контрастности (systemRed, Accessible Dark): на дымчатом стекле читается. У кода в бот (тафсира нет) строки нет: «когда
+ * тафсира нету, пока ничего не пиши» (Mi 2026-12-21), остальные строки занимают её место.
  */
-export const QR_CTA: Readonly<Record<QrKind, { text: string; color: string }>> = {
+export const QR_CTA: Readonly<Partial<Record<QrKind, { text: string; color: string }>>> = {
   sources: { text: "ИСТОЧНИКИ ТАФСИРА", color: "#FF6961" },
-  bot: { text: "СОЗДАЙ СВОЙ РОЛИК", color: "#409CFF" },
 };
 
 /** Шрифты строк: арабское название — Amiri Bold, остальное — узкие заглавные Oswald (как на примерке). */
@@ -48,13 +48,14 @@ export const QR_FONTS = {
 export interface QrLine { text: string; font: "ar" | "ru"; track: number; color: string; alpha: number }
 /** Строки колонки сверху вниз: название арабским, русским, мекканская/мединская, сура и джуз, призыв. */
 export function qrLines(info: QrInfo, kind: QrKind): QrLine[] {
-  return [
+  const lines: QrLine[] = [
     { text: info.ar, font: "ar", track: 0, color: "#FFFFFF", alpha: 1 },
     { text: info.ru, font: "ru", track: 0.04, color: "#FFFFFF", alpha: 1 },
     { text: info.place, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 },
     { text: `СУРА ${info.surah} · ДЖУЗ ${info.juz}`, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 },
-    { text: QR_CTA[kind].text, font: "ru", track: 0.06, color: QR_CTA[kind].color, alpha: 1 },
   ];
+  const cta = QR_CTA[kind];
+  return cta ? [...lines, { text: cta.text, font: "ru", track: 0.06, color: cta.color, alpha: 1 }] : lines;
 }
 
 /**

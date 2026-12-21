@@ -2,7 +2,7 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261221bars";
+import { stackZones } from "./zones.js?v=20261221qr2";
 import { mountDrum } from "./drum.js?v=20261221smooth";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
@@ -126,7 +126,7 @@ export function mountScreen(A, H) {
    * Места считает `stackZones` — тот же проход, что раскладывает подписи в настоящем кадре ролика (shared/zones.ts);
    * сюда идут измеренные строки карточки.
    */
-  function fixHeads(fr) {
+  function fixHeads(fr, q) {
     const k = scaleOf(fr), f = fr.getBoundingClientRect(), Hh = f.height || 1;
     const els = Array.from(fr.querySelectorAll(".txt > [data-u]"));
     els.forEach((u) => { u.style.translate = ""; });
@@ -135,7 +135,12 @@ export function mountScreen(A, H) {
       u.querySelectorAll(".hd2, .hang").forEach((c) => { const q = c.getBoundingClientRect(); top = Math.min(top, q.top); bottom = Math.max(bottom, q.bottom); });
       return { id: u.dataset.u, z: u.dataset.z, moved: !!u.dataset.p, inner: u.dataset.inner === "1", top, bottom, h: r.height || 1 };
     });
-    stackZones(units, Hh, f.top).forEach((dy, i) => { if (Math.abs(dy) > 0.5) els[i].style.translate = `0 ${(dy / k).toFixed(1)}px`; });
+    // QR-код в верхнем углу стоит на месте, подписи встают под ним (как в ролике). Места — по числам кода, а не по
+    // рамке на экране: она в начале появления чуть уменьшена.
+    if (q && !q.win) { const s = Hh / q.Hf; units.unshift({ id: "qr", z: "top", fixed: true, top: f.top + q.y * s, bottom: f.top + (q.y + q.h) * s, h: q.h * s }); }
+    const dys = stackZones(units, Hh, f.top);
+    if (units[0] && units[0].id === "qr") dys.shift();
+    dys.forEach((dy, i) => { if (Math.abs(dy) > 0.5) els[i].style.translate = `0 ${(dy / k).toFixed(1)}px`; });
   }
   /**
    * Надписи карточки. Тот же текст не пишется заново, а картинки (QR-код, логотип) переходят в новую разметку теми же
@@ -173,17 +178,19 @@ export function mountScreen(A, H) {
     if (box._html !== html) { box._html = html; box.innerHTML = html; }
     const el = box.firstElementChild;
     if (el && q && qrDragPin !== pin) { el.style.left = q.left; el.style.top = q.top; }
+    return q;
   }
   function paintText(pin, smp) {
     const l = A.lookOf(pin.dataset.id), p = P(l.id), fr = pin.querySelector(".fr");
     setTxt(fr.querySelector(".txt"), A.textHTML(l, smp || A.sample()));
-    paintQr(pin, l);
+    const q = paintQr(pin, l);
     fr.style.setProperty("--dy", `${(p.dy * fr.offsetHeight).toFixed(1)}px`);
     // Цвет звучащего слова — как в ролике: второй цвет вида, а если он равен цвету аята, золото (`pv.ar.hl` с сервера).
     fr.style.setProperty("--hl", (l.pv && l.pv.ar.hl) || "#F5C451");
     fr.querySelector(".pk-pdim").style.background = `rgba(0,0,0,${p.dim / 100})`;
     // Свой стиль ролик раскладывает столбиком, только когда на карточке что-то перенесли (`moved` в quran.ts).
-    if (!l.own || ownMoved(p)) fixHeads(fr);
+    // QR-код в углу: подписи своего стиля тоже встают под ним (сервер шлёт ролику зоны так же).
+    if (!l.own || ownMoved(p) || (q && !q.win)) fixHeads(fr, q);
   }
   // В ленте цикла у каждой карточки свой пост: соседние показывают свой первый аят (`H.postSample`), выбранная — время полоски.
   function paintAllText() { const smp = A.sample(); pinsAll().forEach((pin) => paintText(pin, (H.postSample && H.postSample(pin.dataset.id)) || smp)); hlWord(); }

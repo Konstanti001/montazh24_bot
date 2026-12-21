@@ -5,8 +5,8 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
-import { initFrame } from "./frame.js?v=20261221qr";
-import { mountScreen } from "./screen.js?v=20261221qr";
+import { initFrame } from "./frame.js?v=20261221qr2";
+import { mountScreen } from "./screen.js?v=20261221qr2";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -2864,7 +2864,7 @@ const H = {
   qrOn: () => Boolean(Q && $("tqPassport").checked),
   setQrOn(v) { const x = $("tqPassport"); if (x.checked === !!v) return; x.checked = !!v; x.dispatchEvent(new Event("change", { bubbles: true })); },
   // Капсула включена — QR-код в кадре есть всегда (Mi 2026-12-21: «QR-код включен, но его нету»): с тафсиром из «Цитат»
-  // он ведёт на источники («Источники»), без него — в бот («Создай свой ролик», Mi 2026-12-21).
+  // он ведёт на источники («Источники»), без него — в бот (без последней строки, Mi 2026-12-21).
   qrShown: () => Boolean(S.cfg?.quotes && Q && $("tqPassport").checked),
   // Когда виден QR-код в ролике (Mi 2026-12-21): весь ролик, в начале или в конце.
   qrWhen: () => S.qrWhen,
@@ -3277,7 +3277,7 @@ async function init() {
       // капсула «QR-код» на экране; в кадре редактора он стоит, где будет в ролике.
       ...(S.cfg.quotes && Q ? [{
         id: "qr", name: "QR-код", on: () => H.qrOn(),
-        sub: () => `${H.qrSources() ? "Источники тафсира" : "Создай свой ролик"} · ${{ all: "весь ролик", start: "в начале", end: "в конце" }[S.qrWhen]}`,
+        sub: () => `${H.qrSources() ? "Источники тафсира" : "Ссылка на бот"} · ${{ all: "весь ролик", start: "в начале", end: "в конце" }[S.qrWhen]}`,
         onToggle: (v) => H.setQrOn(v),
         frame: (W, Hh, k, st) => (A && screen ? A.qrLayer(A.lookOf(curLook()), { F: { w: W, h: Hh }, deco: st.deco, cq: (px) => `${(px * k).toFixed(2)}px` }) : null),
       }] : [])],

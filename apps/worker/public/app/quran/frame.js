@@ -6,9 +6,9 @@
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
 import { rowLabel } from "./drum.js?v=20261221smooth";
-import { frameBars, logoBaseY, logoDesignY } from "./zones.js?v=20261221bars";
+import { frameBars, logoBaseY, logoDesignY } from "./zones.js?v=20261221qr2";
 import { logoPad } from "../logostyle.js";
-import { qrGeom, qrHTML, qrInfo, qrLayoutOf, qrLines, qrModulePx, qrSpot, QR_FONTS } from "./qrlook.js?v=20261221qr";
+import { qrGeom, qrHTML, qrInfo, qrLayoutOf, qrLines, qrModulePx, qrSpot, QR_FONTS } from "./qrlook.js?v=20261221qr2";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
 const WAIT_AR = "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا", WAIT_TR = "Воистину, за каждой тягостью наступает облегчение.";
@@ -447,7 +447,7 @@ export function initFrame(H) {
     return v;
   }
   /**
-   * QR-код на карточке: есть ли он, его раскладка (строка у вида с окном, столбик в углу), размер и место — те же
+   * QR-код на карточке: есть ли он, его раскладка (всегда строка), размер и место — те же
    * числа, что у ролика (qrGeom = seg/qr.py, qrSpot = сборка). Сведения о суре — по первому выбранному аяту.
    */
   function qrOf(l, fb, F, lb) {
@@ -464,7 +464,7 @@ export function initFrame(H) {
     const lgTL = !!(lb && !lb.stack && (typeof lb.lg.x === "number" && typeof lb.lg.y === "number" ? lb.lg.x < 0.5 && lb.lg.y < 0.3 : lb.lg.corner === "topLeft"));
     const x = P(l.id).qrX;
     const spot = qrSpot(fb, W, F.h, g.w, g.h, lgTL, typeof x === "number" ? x : null);
-    return { g, spot, win: layout === "row", info };
+    return { g, spot, win: !!(fb.window && fb.top > 0), info };
   }
   /**
    * Слой QR-кода: разметка (меняется, только когда меняется сам код) и место. Карточка — в единицах карточки; редактор
@@ -478,8 +478,8 @@ export function initFrame(H) {
     if (!Q) return null;
     const cq = o.cq || ((px) => `${(px / (W / 100)).toFixed(2)}cqw`);
     const lg = H.logo(), logoUrl = lg && lg.has && lg.enabled && lg.url ? lg.url : "";
-    const label = H.qrSources() ? "QR-код: источники тафсира" : "QR-код: создай свой ролик";
-    return { html: qrHTML({ g: Q.g, W, uid: l.id, logoUrl, cq, label }), left: cq(Q.spot.x), top: cq(Q.spot.y), x: Q.spot.x, w: Q.g.w, W };
+    const label = H.qrSources() ? "QR-код: источники тафсира" : "QR-код: ссылка на бот";
+    return { html: qrHTML({ g: Q.g, W, uid: l.id, logoUrl, cq, label }), left: cq(Q.spot.x), top: cq(Q.spot.y), x: Q.spot.x, y: Q.spot.y, w: Q.g.w, h: Q.g.h, W, Hf: F.h, win: Q.win };
   }
 
   /** Слои текста карточки вида: перенос `pinFrame` прежней ленты (те же единицы, размеры, места), плюс включение слоёв,

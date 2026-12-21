@@ -22,6 +22,8 @@ function units(r, H) {
     const moved = id !== "ln" && r() < 0.4, inner = moved && r() < 0.4;
     out.push({ id, z, moved, inner, top, bottom: top + h + (id === "hd" && r() < 0.5 ? 10 + r() * 40 : 0), h });
   }
+  // QR-код в верхнем углу: стоит на месте.
+  if (r() < 0.4) { const top = 60 + r() * 200, h = 150 + r() * 100; out.unshift({ id: "qr", z: "top", fixed: true, top, bottom: top + h, h }); }
   return out;
 }
 
@@ -89,4 +91,17 @@ test("места подписей: «у аята» только у подпис�
   assert.deepEqual(cleanZones({ label: { z: "ayah", y: 0.4 }, head: { z: "ayah", y: null }, rec: { z: "top", y: 0.123456 } }), { label: { z: "ayah", y: null }, rec: { z: "top", y: 0.1235 } });
   assert.deepEqual(cleanZones({ topic: { z: "left", y: 0.3 }, logo: { z: "bottom", y: null } }), { logo: { z: "bottom", y: null } });
   assert.equal(cleanZones([1, 2]), undefined);
+});
+
+test("QR-код в углу стоит на месте, подписи, которые на него наехали бы, встают под ним", () => {
+  const H = 1920, qr = { id: "qr", z: "top", fixed: true, top: 144, bottom: 362, h: 218 };
+  // Подпись суры в полосе над кодом остаётся, заголовок под кодом уходит ниже него на просвет.
+  const [q, lb, hd] = stackZones([qr, { id: "lb", z: "top", top: 60, bottom: 96, h: 36 }, { id: "hd", z: "top", top: 300, bottom: 380, h: 60 }], H, 0);
+  assert.equal(q, 0); assert.equal(lb, 0);
+  assert.equal(hd, 362 + 0.08 * 218 + 0.42 * 60 - 300);
+  // Подпись, начатая выше кода, но заходящая на него, тоже встаёт под ним.
+  const [, lb2] = stackZones([qr, { id: "lb", z: "top", top: 120, bottom: 160, h: 40 }], H, 0);
+  assert.equal(lb2, 362 + 0.08 * 218 + 0.42 * 40 - 120);
+  // Ниже кода с запасом — ничего не двигается.
+  assert.deepEqual(stackZones([qr, { id: "lb", z: "top", top: 500, bottom: 540, h: 40 }], H, 0), [0, 0]);
 });

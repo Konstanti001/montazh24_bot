@@ -61,7 +61,9 @@ test("the QR code of a reel: sources when there is a page, the bot («Созда
   assert.equal(qrInfo("115:1"), undefined);
   // The last line is the call to action: red for the sources, blue for the bot.
   assert.deepEqual(qrLines(qrInfo("94:5")!, "sources").map((l) => l.text), ["سورة الشرح", "АШ-ШАРХ", "МЕККАНСКАЯ", "СУРА 94 · ДЖУЗ 30", "ИСТОЧНИКИ ТАФСИРА"]);
-  assert.equal(qrLines(qrInfo("94:5")!, "bot").at(-1)!.color, QR_CTA.bot.color);
+  // No tafsir, the code leads to the bot: no last line for now (Mi 2026-12-21: «пока ничего не пиши»).
+  assert.deepEqual(qrLines(qrInfo("94:5")!, "bot").map((l) => l.text), ["سورة الشرح", "АШ-ШАРХ", "МЕККАНСКАЯ", "СУРА 94 · ДЖУЗ 30"]);
+  assert.equal(QR_CTA.bot, undefined);
   // When: the whole reel, its first seconds, its last ones; a short reel shows it for half its length.
   assert.deepEqual(qrSpan("all", 60), { from: 0.3, to: null });
   assert.deepEqual(qrSpan("start", 60), { from: 0.3, to: 0.3 + QR_SHOW_SEC });
