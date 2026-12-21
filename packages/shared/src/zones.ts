@@ -72,12 +72,15 @@ export function stackZones(units: readonly ZoneUnit[], H: number, frameTop = 0):
   // Нижняя зона: снизу вверх; заголовок вида «Подпись внизу» стоит ниже чтеца, как задумано в виде.
   const bots = idx.filter((i) => units[i]!.z === "bottom");
   const recB = Math.max(-1e9, ...bots.filter((i) => !units[i]!.moved && units[i]!.id === "rec").map((i) => units[i]!.bottom));
-  const bk = (x: ZoneUnit) => (x.inner ? -1e9 - ORDER[x.id] : !x.moved && x.id === "hd" ? Math.max(x.bottom, recB + 0.01) : x.bottom);
+  // QR-код внизу («Настройки → QR-код») стоит на месте; подпись, которая начинается выше его низа, встаёт над ним.
+  const fixB = bots.filter((i) => units[i]!.fixed).map((i) => units[i]!);
+  const bk0 = (x: ZoneUnit) => (x.inner ? -1e9 - ORDER[x.id] : !x.moved && x.id === "hd" ? Math.max(x.bottom, recB + 0.01) : x.bottom);
+  const bk = (x: ZoneUnit) => (x.fixed || x.inner ? bk0(x) : Math.min(bk0(x), ...fixB.filter((f) => x.top - gapB(x) < f.bottom).map((f) => f.bottom - 0.02)));
   prev = -1;
   for (const i of bots.sort((a, b) => bk(units[b]!) - bk(units[a]!))) {
     const x = units[i]!, p = prev >= 0 ? units[prev]! : null;
     const max = p ? p.top + dy[prev]! - gapA(p) - gapB(x) : 1e9;
-    dy[i] = (x.inner ? (p ? max : frameTop + ZONE_GAPS.innerBottom * H) : Math.min(x.bottom, max)) - x.bottom;
+    dy[i] = x.fixed ? 0 : (x.inner ? (p ? max : frameTop + ZONE_GAPS.innerBottom * H) : Math.min(x.bottom, max)) - x.bottom;
     prev = i;
   }
   return dy;

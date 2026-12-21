@@ -5,8 +5,8 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
-import { initFrame } from "./frame.js?v=20261221qr2";
-import { mountScreen } from "./screen.js?v=20261221plt";
+import { initFrame } from "./frame.js?v=20261221qre";
+import { mountScreen } from "./screen.js?v=20261221qre";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -21,6 +21,7 @@ import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
 import { openFactory, webPass } from "./factory.js?v=20261221web";
+import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261221qre";
 const KEPT = "quran-config";
 /**
  * До какой поры (мс от открытия страницы) ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне.
@@ -38,7 +39,7 @@ for (const a of document.querySelectorAll('a[href="/app/"]')) a.addEventListener
 const $ = (id) => document.getElementById(id);
 // С компьютера, без Telegram, вместо initData идёт пропуск владельца «Контент-завода» (ссылка из бота /zavod).
 const initData = tg?.initData || webPass();
-const S = { durs: new Map(), qrWhen: "all", trWhen: "end", trVoice: "kuliev", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", bgLook: "cinema", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
+const S = { durs: new Map(), qrStyle: qrStyleOf(null), qrDragAt: 0, trWhen: "end", trVoice: "kuliev", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", bgLook: "cinema", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
   // The project the page works in (the section's draft until the first build); `heard`: reciters listened to in it.
   projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
   // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
@@ -2386,7 +2387,12 @@ function applyPrefs(p, fromLink) {
   syncLookRow();
   S.numMark = numMarkOf(p.numMark);
   if (p.stopFade && typeof p.stopFade === "object") S.stopFade = fadeFromPrefs(p.stopFade);
-  S.qrWhen = ["all", "start", "end"].includes(p.qrWhen) ? p.qrWhen : "all";
+  // «Настройки → QR-код» (Mi 2026-12-21): вид кода в настройках человека; «Когда», выбранный до редактора, переходит туда.
+  S.qrStyle = qrStyleOf(S.cfg?.qr?.style);
+  if (!S.cfg?.qr?.styleSet && ["start", "end"].includes(p.qrWhen)) S.qrStyle.when = p.qrWhen;
+  S.qrDragAt = Number.isInteger(p.qrDragAt) ? p.qrDragAt : 0;
+  // Место, выбранное в редакторе после сдвига пальцем, сильнее сдвига: тот забывается у всех карточек.
+  if (S.qrStyle.placeAt > S.qrDragAt) clearQrDrags();
   showNumMark(false);
   paintPins();
 }
@@ -2405,7 +2411,7 @@ function collectPrefs() {
     subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked, topicOn: $("topicOn").checked, topicSrc: S.topicSrc || "ruku",
     pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf", stencil: !!S.stencil,
     ...(S.stopFade ? { stopFade: S.stopFade } : {}),
-    ...(S.qrWhen !== "all" ? { qrWhen: S.qrWhen } : {}),
+    ...(S.qrDragAt ? { qrDragAt: S.qrDragAt } : {}),
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
   };
@@ -2474,7 +2480,7 @@ async function go(fromFactory) {
       ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, istiadha: istiadhaOn(), reciter: $("reciter").value, show: $("show").value,
       read: readEff(), trWhen: S.trWhen, trVoice: S.trVoice, narrator: readEff() !== "ar" && S.trVoice === "tts" ? S.tf.vp : undefined,
       stopFade: stopFadeOn() || undefined,
-      qr: (S.output !== "mp3" && H.qrShown()) || undefined, qrWhen: S.output !== "mp3" && H.qrShown() ? S.qrWhen : undefined,
+      qr: (S.output !== "mp3" && H.qrShown()) || undefined, qrWhen: S.output !== "mp3" && H.qrShown() ? S.qrStyle.when : undefined,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
       visuals: {
@@ -2600,6 +2606,8 @@ function takeProject(cfg) {
  */
 function takeFresh(cfg, kept, fromLink) {
   S.cfg = cfg;
+  // «Настройки → QR-код» могли поменять, пока страница была закрыта: вид кода — из свежего ответа.
+  if (cfg.qr?.styleSet) S.qrStyle = qrStyleOf(cfg.qr.style);
   takeProject(cfg);
   renderFrames();
   if (!same(cfg.looks, kept.looks)) { const v = lookVal(); fillLooks(); setIf("look", v); syncLookRow(); }
@@ -2840,6 +2848,39 @@ function cardFields() {
   return { at: f.at, dy: f.dy || 0, arFont: f.arFont || undefined, trFont: f.trFont || undefined, qrX };
 }
 
+// ---------- «Настройки → QR-код» (Mi 2026-12-21) ----------
+/** Сдвиги QR-кода пальцем забываются у всех карточек: место выбрано в редакторе. */
+function clearQrDrags() {
+  for (const id of Object.keys(S.pinFrames || {})) {
+    const f = S.pinFrames[id];
+    if (!f || typeof f.qrX !== "number") continue;
+    if (A) delete A.P(id).qrX;
+    else { const { qrX, ...rest } = f; S.pinFrames = { ...S.pinFrames, [id]: rest }; }
+  }
+}
+let qrSaveTimer = 0;
+/** «Когда» из меню кода на карточке — в те же настройки, что у редактора. */
+function saveQrStyle() {
+  clearTimeout(qrSaveTimer);
+  qrSaveTimer = setTimeout(() => api("/ui-prefs", { method: "PUT", body: JSON.stringify({ qr: S.qrStyle }) }).catch((e) => toast(`QR-код не сохранился: ${e.message}`)), 400);
+}
+/** Редактор QR-кода поверх экрана: образец с сурой первого аята, и карточка меняется вместе с ним. */
+async function openQrEditor() {
+  const { openQrSettings } = await import("../qrsettings.js?v=20261221qre");
+  const row = S.rows[0];
+  const info = (row && qrInfo(`${row.surah}:${row.from}`, S.cfg?.qr, (S.cfg?.surahs || []).map((x) => x.name))) || undefined;
+  const lg = S.logo, logoUrl = lg && lg.has && lg.enabled && lg.url ? lg.url : null;
+  let placeAt = S.qrStyle.placeAt;
+  await openQrSettings({
+    api, toast, style: S.qrStyle, info, kind: H.qrSources() ? "sources" : "bot", logoUrl,
+    onChange: (st) => {
+      S.qrStyle = qrStyleOf(st);
+      if (S.qrStyle.placeAt !== placeAt) { placeAt = S.qrStyle.placeAt; clearQrDrags(); }
+      screen?.repaint();
+    },
+  });
+}
+
 /** Что экран берёт у страницы и что ей поручает (описание полей: frame.js и screen.js). */
 const H = {
   cfg: () => S.cfg,
@@ -2867,8 +2908,12 @@ const H = {
   // он ведёт на источники («Источники»), без него — в бот (без последней строки, Mi 2026-12-21).
   qrShown: () => Boolean(S.cfg?.quotes && Q && $("tqPassport").checked),
   // Когда виден QR-код в ролике (Mi 2026-12-21): весь ролик, в начале или в конце.
-  qrWhen: () => S.qrWhen,
-  setQrWhen(v) { if (!["all", "start", "end"].includes(v) || S.qrWhen === v) return; S.qrWhen = v; savePrefsSoon(); },
+  qrWhen: () => S.qrStyle.when,
+  setQrWhen(v) { if (!["all", "start", "end"].includes(v) || S.qrStyle.when === v) return; S.qrStyle = { ...S.qrStyle, when: v }; saveQrStyle(); },
+  // «Настройки → QR-код» (Mi 2026-12-21): вид, размер, место, строки, подпись, шрифты, анимация, логотип в центре.
+  qrStyle: () => S.qrStyle,
+  qrDragged() { S.qrDragAt = Date.now(); savePrefsSoon(); },
+  openQrSettings: () => openQrEditor(),
   qrSources: () => Boolean(tfOn() && S.tf.mode === "quotes"),
   // Разметка тем (руку, подтемы, аз-Зухайли): строка темы в барабане меняет её так же, как выбор темы в поиске.
   topicSrc: () => S.topicSrc || "ruku",
@@ -3277,7 +3322,7 @@ async function init() {
       // капсула «QR-код» на экране; в кадре редактора он стоит, где будет в ролике.
       ...(S.cfg.quotes && Q ? [{
         id: "qr", name: "QR-код", on: () => H.qrOn(),
-        sub: () => `${H.qrSources() ? "Источники тафсира" : "Ссылка на бот"} · ${{ all: "весь ролик", start: "в начале", end: "в конце" }[S.qrWhen]}`,
+        sub: () => `${H.qrSources() ? "Источники тафсира" : "Ссылка на бот"} · ${{ all: "весь ролик", start: "в начале", end: "в конце" }[S.qrStyle.when]}`,
         onToggle: (v) => H.setQrOn(v),
         frame: (W, Hh, k, st) => (A && screen ? A.qrLayer(A.lookOf(curLook()), { F: { w: W, h: Hh }, deco: st.deco, cq: (px) => `${(px * k).toFixed(2)}px` }) : null),
       }] : [])],

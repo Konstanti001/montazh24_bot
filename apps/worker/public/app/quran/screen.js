@@ -2,7 +2,7 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261221qr2";
+import { stackZones } from "./zones.js?v=20261221qre";
 import { mountDrum } from "./drum.js?v=20261221smooth";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
@@ -137,7 +137,8 @@ export function mountScreen(A, H) {
     });
     // QR-код в верхнем углу стоит на месте, подписи встают под ним (как в ролике). Места — по числам кода, а не по
     // рамке на экране: она в начале появления чуть уменьшена.
-    if (q && !q.win) { const s = Hh / q.Hf; units.unshift({ id: "qr", z: "top", fixed: true, top: f.top + q.y * s, bottom: f.top + (q.y + q.h) * s, h: q.h * s }); }
+    // Код внизу («Настройки → QR-код») так же стоит на месте, подписи низа встают над ним.
+    if (q && !q.win) { const s = Hh / q.Hf; units.unshift({ id: "qr", z: q.bottom ? "bottom" : "top", fixed: true, top: f.top + q.y * s, bottom: f.top + (q.y + q.h) * s, h: q.h * s }); }
     const dys = stackZones(units, Hh, f.top);
     if (units[0] && units[0].id === "qr") dys.shift();
     dys.forEach((dy, i) => { if (Math.abs(dy) > 0.5) els[i].style.translate = `0 ${(dy / k).toFixed(1)}px`; });
@@ -637,6 +638,8 @@ export function mountScreen(A, H) {
     m.qr.classList.remove("lift");
     const guide = m.fr.querySelector(".guide"); guide.classList.remove("on", "vert");
     P(m.l.id).qrX = Math.round(((m.nx + m.q.w / 2) / m.q.W) * 1000) / 1000;
+    // Сдвиг пальцем сильнее места из «Настройки → QR-код», пока там не выберут место заново.
+    H.qrDragged();
     paintText(m.pin);
   }
 
@@ -753,7 +756,8 @@ export function mountScreen(A, H) {
       logo: () => [["Настроить", () => H.openLogo()], ...(el.closest('[data-u="logo"]') ? mv("logo") : []), ["Скрыть", () => setFlag("logoOn", false)]],
       // «Паспорт ролика»: QR-код на страницу источников цитат стоит на своём месте, как логотип в углу.
       // «Когда» (Mi 2026-12-21): QR-код на весь ролик, только в начале или только в конце.
-      qr: [["Цитаты", () => H.openTafsir()], ["Когда", () => qrWhenMenu(r)], ["Скрыть", () => setFlag("qrOn", false)]],
+      // «Настроить» — «Редактор QR-кода» (Mi 2026-12-21): размер, место, строки, подпись, шрифты, анимация.
+      qr: [["Настроить", () => H.openQrSettings()], ["Когда", () => qrWhenMenu(r)], ["Цитаты", () => H.openTafsir()], ["Скрыть", () => setFlag("qrOn", false)]],
     }[k];
     if (!acts) return;
     const c = mk("div", "callout");

@@ -6,9 +6,9 @@
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
 import { rowLabel } from "./drum.js?v=20261221smooth";
-import { frameBars, logoBaseY, logoDesignY } from "./zones.js?v=20261221qr2";
+import { frameBars, logoBaseY, logoDesignY } from "./zones.js?v=20261221qre";
 import { logoPad } from "../logostyle.js";
-import { qrGeom, qrHTML, qrInfo, qrLayoutOf, qrLines, qrModulePx, qrSpot, QR_FONTS } from "./qrlook.js?v=20261221qr2";
+import { qrArFont, qrGeom, qrHTML, qrInfo, qrLayoutOfStyle, qrLinesFor, qrMeasure, qrModuleFor, qrRuFont, qrSpot } from "./qrlook.js?v=20261221qre";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
 const WAIT_AR = "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا", WAIT_TR = "Воистину, за каждой тягостью наступает облегчение.";
@@ -429,47 +429,39 @@ export function initFrame(H) {
     return h;
   }
   // ---------- QR-код «Стекло» (Mi 2026-12-21) ----------
-  // Строки меряет холст теми шрифтами, что рисуют их в ролике (Amiri, Oswald), до прихода шрифта — запасным; когда
-  // шрифты догрузились, мерки забываются, и экран перерисовывает надписи (loadingdone в screen.js).
-  const qrMeasured = new Map();
-  let qrCtx = null, qrFontsAsked = false;
-  if (typeof document !== "undefined" && document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => qrMeasured.clear());
-  function qrMeasure(font, text) {
-    const k = `${font}|${text}`;
-    let v = qrMeasured.get(k);
-    if (v) return v;
-    if (!qrCtx) qrCtx = document.createElement("canvas").getContext("2d");
-    const f = QR_FONTS[font];
-    qrCtx.font = `${f.weight} 400px "${f.family}"`; qrCtx.direction = "ltr"; qrCtx.textAlign = "left"; qrCtx.textBaseline = "alphabetic";
-    const m = qrCtx.measureText(text);
-    v = { l: -m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, t: -m.actualBoundingBoxAscent, b: m.actualBoundingBoxDescent, adv: m.width };
-    qrMeasured.set(k, v);
-    return v;
+  // Вид кода — «Настройки → QR-код» (H.qrStyle(), qrstyle.ts): размер, раскладка, строки, подпись, шрифты, место.
+  // Строки меряет холст теми шрифтами, что рисуют их в ролике (qrMeasure в qrlook.js); когда шрифт догрузился, мерки
+  // забываются и экран перерисовывает надписи.
+  const qrFontsAsked = new Set();
+  function qrFontsLoad(fonts, info) {
+    if (!document.fonts || !document.fonts.load) return;
+    const k = `${fonts.ar.family}|${fonts.ru.family}`;
+    if (qrFontsAsked.has(k)) return;
+    qrFontsAsked.add(k);
+    Promise.all([document.fonts.load(`${fonts.ru.weight} 40px "${fonts.ru.family}"`, "СУРА"), document.fonts.load(`${fonts.ar.weight} 40px "${fonts.ar.family}"`, info ? info.ar : "سورة")]).then(() => H.repaint(), () => {});
   }
   /**
-   * QR-код на карточке: есть ли он, его раскладка (всегда строка), размер и место — те же
-   * числа, что у ролика (qrGeom = seg/qr.py, qrSpot = сборка). Сведения о суре — по первому выбранному аяту.
+   * QR-код на карточке: есть ли он, его раскладка, размер и место — те же числа, что у ролика (qrGeom = seg/qr.py,
+   * qrSpot = сборка). Сведения о суре — по первому выбранному аяту.
    */
   function qrOf(l, fb, F, lb) {
     if (!H.qrShown()) return null;
-    const q = cfg().qr, row = (H.rows() || [])[0];
+    const st = H.qrStyle(), q = cfg().qr, row = (H.rows() || [])[0];
     const info = q && row ? qrInfo(`${row.surah}:${row.from}`, q, D.surahs.map((x) => x.name)) : null;
-    if (!qrFontsAsked && document.fonts && document.fonts.load) {
-      qrFontsAsked = true;
-      Promise.all([document.fonts.load('600 40px "Oswald"', "СУРА"), document.fonts.load('700 40px "Amiri"', "سورة")]).then(() => { qrMeasured.clear(); H.repaint(); }, () => {});
-    }
-    const W = F.w, layout = qrLayoutOf(fb);
-    const g = qrGeom(info ? qrLines(info, H.qrSources() ? "sources" : "bot") : [], qrModulePx(W), layout, qrMeasure);
+    const fonts = { ar: qrArFont(st.arFont), ru: qrRuFont(st.ruFont) };
+    qrFontsLoad(fonts, info);
+    const W = F.w;
+    const g = qrGeom(qrLinesFor(info, H.qrSources() ? "sources" : "bot", st), qrModuleFor(W, st.size), qrLayoutOfStyle(st), qrMeasure(fonts));
     // Логотип в левом верхнем углу (свой угол или место из «Настройки → Логотип») уводит код в правый.
     const lgTL = !!(lb && !lb.stack && (typeof lb.lg.x === "number" && typeof lb.lg.y === "number" ? lb.lg.x < 0.5 && lb.lg.y < 0.3 : lb.lg.corner === "topLeft"));
     const x = P(l.id).qrX;
-    const spot = qrSpot(fb, W, F.h, g.w, g.h, lgTL, typeof x === "number" ? x : null);
-    return { g, spot, win: !!(fb.window && fb.top > 0), info };
+    const spot = qrSpot(fb, W, F.h, g.w, g.h, lgTL, typeof x === "number" ? x : null, st.place);
+    return { g, spot, win: !!(fb.window && fb.top > 0), info, fonts, st };
   }
   /**
    * Слой QR-кода: разметка (меняется, только когда меняется сам код) и место. Карточка — в единицах карточки; редактор
    * стиля (QR-код — слой в его «Слоях», Mi 2026-12-21) передаёт свой кадр `o.F`, украшения своего стиля `o.deco` и
-   * перевод пикселей кадра в пиксели экрана `o.cq`.
+   * перевод пикселей кадра в пиксели экрана `o.cq`. `bottom` — код в нижней половине кадра (подписи встают над ним).
    */
   function qrLayer(l, o = {}) {
     const ed = !!o.F;
@@ -477,9 +469,9 @@ export function initFrame(H) {
     const F = o.F || fmtOf(), W = F.w, fb = frameBars(ed ? o.deco : l.pv.deco, W, F.h), Q = qrOf(l, fb, F, ed ? null : logoBox());
     if (!Q) return null;
     const cq = o.cq || ((px) => `${(px / (W / 100)).toFixed(2)}cqw`);
-    const lg = H.logo(), logoUrl = lg && lg.has && lg.enabled && lg.url ? lg.url : "";
+    const lg = H.logo(), logoUrl = Q.st.logo && lg && lg.has && lg.enabled && lg.url ? lg.url : "";
     const label = H.qrSources() ? "QR-код: источники тафсира" : "QR-код: ссылка на бот";
-    return { html: qrHTML({ g: Q.g, W, uid: l.id, logoUrl, cq, label }), left: cq(Q.spot.x), top: cq(Q.spot.y), x: Q.spot.x, y: Q.spot.y, w: Q.g.w, h: Q.g.h, W, Hf: F.h, win: Q.win };
+    return { html: qrHTML({ g: Q.g, W, uid: l.id, logoUrl, cq, label, fonts: Q.fonts, still: !Q.st.motion }), left: cq(Q.spot.x), top: cq(Q.spot.y), x: Q.spot.x, y: Q.spot.y, w: Q.g.w, h: Q.g.h, W, Hf: F.h, win: Q.win, bottom: Q.spot.y + Q.g.h / 2 > F.h / 2 };
   }
 
   /** Слои текста карточки вида: перенос `pinFrame` прежней ленты (те же единицы, размеры, места), плюс включение слоёв,

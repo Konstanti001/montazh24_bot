@@ -9,7 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { FACTORY_QURAN_STYLE, globalAyah, QURAN_PIN_LOOKS, QURAN_STD_CARD } from "@montazher/shared";
+import { FACTORY_QURAN_STYLE, globalAyah, mergeUiPrefs, QURAN_PIN_LOOKS, QURAN_STD_CARD } from "@montazher/shared";
+import { readUiPrefs } from "../../apps/worker/src/lib/db.ts";
 import { execFileSync } from "node:child_process";
 import { cutArgs, keptParts, wordSegments } from "../../media-engine/src/align.ts";
 import { recStyles } from "../../media-engine/src/recording.ts";
@@ -264,6 +265,13 @@ api.get("/text-style", (c) => c.json({ style: null }));
 api.get("/text-presets", (c) => c.json(MY_STYLES));
 api.get("/photos", (c) => c.json({ photos: [] }));
 api.get("/logo", (c) => c.json({ enabled: false, corner: "topRight", widthPx: 180, opacity: 0.85, has: false, url: null }));
+// «Настройки → QR-код» (Mi 2026-12-21): ui-prefs как в боте (routes.ts), в подставной базе.
+api.get("/ui-prefs", async (c) => c.json(await readUiPrefs(env as never, USER)));
+api.put("/ui-prefs", async (c) => {
+  const prefs = mergeUiPrefs(await readUiPrefs(env as never, USER), await c.req.json().catch(() => null));
+  db.prepare(`UPDATE users SET ui_prefs = ? WHERE id = ?`).run(JSON.stringify(prefs), USER);
+  return c.json(prefs);
+});
 api.all("*", (c) => c.json({}));
 
 // Шрифты страницы: вместо Google Fonts свои файлы из media-engine/fonts.
@@ -272,6 +280,9 @@ const FONTS: [string, number, string][] = [
   ["Aref Ruqaa", 700, "ArefRuqaa-Bold.ttf"], ["Amiri", 700, "Amiri-Bold.ttf"], ["Amiri Quran", 400, "AmiriQuran-Regular.ttf"],
   ["Scheherazade New", 700, "ScheherazadeNew-Bold.ttf"], ["Noto Naskh Arabic", 700, "NotoNaskhArabic-Bold.ttf"], ["Lateef", 700, "Lateef-Bold.ttf"],
   ["Noto Kufi Arabic", 800, "NotoKufiArabic-ExtraBold.ttf"], ["Tenor Sans", 400, "TenorSans-Regular.ttf"],
+  // QR-код и «Настройки → QR-код».
+  ["Oswald", 600, "Oswald-SemiBold.ttf"], ["Reem Kufi", 700, "ReemKufi-Bold.ttf"], ["El Messiri", 700, "ElMessiri-Bold.ttf"], ["Cairo", 800, "Cairo-ExtraBold.ttf"],
+  ["Roboto Condensed", 800, "RobotoCondensed-ExtraBold.ttf"], ["PT Sans Narrow", 700, "PTSansNarrow-Bold.ttf"], ["Montserrat", 800, "Montserrat-ExtraBold.ttf"],
 ];
 const fontsCss = FONTS.filter(([, , f]) => fs.existsSync(path.join(fontsDir, f)))
   .map(([family, weight, f]) => `@font-face{font-family:"${family}";font-weight:${weight};src:url("/stand/fonts/${f}");font-display:swap}`).join("\n");

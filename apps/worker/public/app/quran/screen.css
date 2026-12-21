@@ -202,6 +202,9 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .fr .pk-qr svg, .fs-infopic .pk-qr svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 #app .fr .pk-qr svg > rect, #app .fr .pk-qr .qrc, .fs-infopic .pk-qr svg > rect, .fs-infopic .pk-qr .qrc { animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) both; }
 #app .fr .pk-qr .qrr, .fs-infopic .pk-qr .qrr { animation: q1-qrRow .4s cubic-bezier(.33, 1, .68, 1) both; }
+/* «Анимация появления» выключена в «Настройки → QR-код»: код со строками проявляется целиком, ничего не едет (как в ролике). */
+#app .fr .pk-qr.still, .fs-infopic .pk-qr.still { animation-name: q1-qrFade; }
+#app .fr .pk-qr.still .qrr, .fs-infopic .pk-qr.still .qrr { animation-name: q1-qrFade; animation-delay: 0s !important; animation-duration: .35s; }
 #app .ph.on .fr .pk-qr { cursor: grab; touch-action: none; }
 .fs-infopic .pk-qr { pointer-events: none; }
 #app .ph.on .fr .pk-qr.lift { cursor: grabbing; filter: none; }

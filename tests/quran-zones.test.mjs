@@ -24,6 +24,8 @@ function units(r, H) {
   }
   // QR-код в верхнем углу: стоит на месте.
   if (r() < 0.4) { const top = 60 + r() * 200, h = 150 + r() * 100; out.unshift({ id: "qr", z: "top", fixed: true, top, bottom: top + h, h }); }
+  // Или внизу («Настройки → QR-код»): тоже на месте, подписи низа встают над ним.
+  else if (r() < 0.4) { const h = 150 + r() * 100, top = H * 0.86 - h - r() * 100; out.unshift({ id: "qr", z: "bottom", fixed: true, top, bottom: top + h, h }); }
   return out;
 }
 
@@ -104,4 +106,15 @@ test("QR-код в углу стоит на месте, подписи, кото
   assert.equal(lb2, 362 + 0.08 * 218 + 0.42 * 40 - 120);
   // Ниже кода с запасом — ничего не двигается.
   assert.deepEqual(stackZones([qr, { id: "lb", z: "top", top: 500, bottom: 540, h: 40 }], H, 0), [0, 0]);
+});
+
+test("QR-код внизу («Настройки → QR-код») стоит на месте, подписи низа, которые на него наехали бы, встают над ним", () => {
+  const H = 1920, qr = { id: "qr", z: "bottom", fixed: true, top: 1434, bottom: 1652, h: 218 };
+  // Чтец на коде уходит над ним на просвет; ниже кода и выше с запасом — на месте.
+  const [q, rec] = stackZones([qr, { id: "rec", z: "bottom", top: 1500, bottom: 1540, h: 40 }], H, 0);
+  assert.equal(q, 0);
+  assert.equal(rec, 1434 - 0.08 * 218 - 0.2 * 40 - 1540);
+  assert.deepEqual(stackZones([qr, { id: "rec", z: "bottom", top: 1700, bottom: 1740, h: 40 }], H, 0), [0, 0]);
+  assert.deepEqual(stackZones([qr, { id: "hd", z: "bottom", top: 1200, bottom: 1240, h: 40 }], H, 0), [0, 0]);
+  assert.deepEqual(page.stackZones([qr, { id: "rec", z: "bottom", top: 1500, bottom: 1540, h: 40 }], H, 0), [q, rec]);
 });

@@ -7,7 +7,7 @@ import {
   type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { autoPickFor, cleanTitle, consumeRender, isAdmin, isOwner, quranExtras, tafsirLib, type UserRow } from "../lib/db.ts";
+import { autoPickFor, cleanTitle, consumeRender, isAdmin, isOwner, quranExtras, readUiPrefs, tafsirLib, type UserRow } from "../lib/db.ts";
 import { MAX_TRANSLATE_CHARS, TranslateError, translateParts, translateTafsir } from "../lib/tafsir-translate.ts";
 import { findQuotes, quotesAllowed } from "../lib/tafsir-quotes.ts";
 import { analysisPromptKey, makeAnalysis } from "../lib/ayah-analysis.ts";
@@ -32,7 +32,7 @@ import {
 } from "../lib/recordings.ts";
 import { allSubtopics, ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
-import { STOCK_SOURCE_IDS, type StockSource, TRANSLATION_PLACE_Y, JUZ_STARTS, MEDINAN_SURAHS, QR_WHEN, SURAH_NAMES_AR, type QrWhen } from "@montazher/shared";
+import { STOCK_SOURCE_IDS, type StockSource, TRANSLATION_PLACE_Y, JUZ_STARTS, MEDINAN_SURAHS, QR_WHEN, qrStyleOf, SURAH_NAMES_AR, type QrWhen } from "@montazher/shared";
 import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, quranLookFonts, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -229,14 +229,17 @@ quran.get("/config", async (c) => {
   const ownRecs = ownRecitersFor(c.env, isAdmin(c.env, user.id));
   const recRecs = recEnabled(c.env, user.id) ? recRecitersFor(c.env, user.id) : Promise.resolve([]);
   const stdLook = quranStandardLook(c.env), autoPick = autoPickFor(c.env, user.id);
+  // «Настройки → QR-код» (Mi 2026-12-21): вид кода на карточке — тот же, что в ролике.
+  const qrOpen = Boolean(quotesAllowed(c.env, user) && c.env.ANTHROPIC_API_KEY);
+  const qrUi = qrOpen ? readUiPrefs(c.env, user.id) : Promise.resolve(null);
   // Отказ одного из них виден в общем Promise.all ниже; здесь только чтобы он не числился «без обработчика».
-  for (const p of [ownLooks, ownRecs, recRecs, stdLook, autoPick]) p.catch(() => {});
+  for (const p of [ownLooks, ownRecs, recRecs, stdLook, autoPick, qrUi]) p.catch(() => {});
   const minePrefs = readPrefs(c.env, user.id);
   const [project, mine] = await Promise.all([pageProject(c.env, user.id, c.req.query("project") || undefined, minePrefs), minePrefs]);
   const prefs = withUserPinFrames(parseQuranPrefs(project.state.prefs), mine);
   // «Аяты по темам»: a recording from the collection is in «Кто читает» only while it is the chosen reciter.
   const colEntry = (typeof prefs.reciter === "string" ? colReciter(c.env, prefs.reciter, user.id) : Promise.resolve(null)).then((row) => (row ? colReciterEntry(c.env, row) : null));
-  const [own, projOut, recList, colOne, ownList, std, pick] = await Promise.all([ownLooks, projectOut(c.env, user.id, project), recRecs, colEntry, ownRecs, stdLook, autoPick]);
+  const [own, projOut, recList, colOne, ownList, std, pick, ui] = await Promise.all([ownLooks, projectOut(c.env, user.id, project), recRecs, colEntry, ownRecs, stdLook, autoPick, qrUi]);
   return c.json({
     // Вид кадра каждой карточки — последний выбор человека, в любом проекте (Mi 2026-12-16).
     prefs,
@@ -297,7 +300,8 @@ quran.get("/config", async (c) => {
     } : null,
     // QR-код «Стекло» (Mi 2026-12-21) там, где открыты «Цитаты»: карточка сама пишет сведения о суре первого аята
     // (арабское название, мекканская или мединская, джуз), как ролик (qrInfo в shared).
-    qr: quotesAllowed(c.env, user) && c.env.ANTHROPIC_API_KEY ? { ar: SURAH_NAMES_AR, medinan: [...MEDINAN_SURAHS], juz: JUZ_STARTS } : null,
+    // `style` — «Настройки → QR-код»; `styleSet` — человек уже открывал редактор (иначе страница берёт прежний «Когда»).
+    qr: qrOpen ? { ar: SURAH_NAMES_AR, medinan: [...MEDINAN_SURAHS], juz: JUZ_STARTS, style: qrStyleOf(ui?.qr), styleSet: Boolean(ui?.qr) } : null,
     // «Языковой разбор аята» (Mi 2026-12-20): there where «Цитаты» are open; the books, and the prompt Mi can change.
     analysis: quotesAllowed(c.env, user) && c.env.ANTHROPIC_API_KEY ? {
       books: ANALYSIS_BOOKS.map((id) => ({ id, title: analysisBookInfo(id).title, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
@@ -1445,6 +1449,8 @@ quran.post("/render", async (c) => {
   // The capsule «QR-код» is on but there is no page of sources (no tafsir from «Цитаты»): the QR code leads to the bot
   // with the call «Создай свой ролик» (Mi 2026-12-21: «QR-код включен, но его нету»). Where the capsule is (as «Цитаты»).
   const qrBot = !dalilId && body.qr === true && output === "reel" && quotesAllowed(c.env, user0);
+  // «Настройки → QR-код» (Mi 2026-12-21): вид, размер, место, строки, подпись и шрифты кода — как сейчас в настройках.
+  const qrStyle = dalilId || qrBot ? qrStyleOf((await readUiPrefs(c.env, user0.id)).qr) : undefined;
   const v = body.visuals ?? {};
   const byMeaning = v.meaning === true && (await autoPickFor(c.env, user.id));
   // «Затихание на стыках» (Mi 2026-12-20 вечером: «открой для всех»).
@@ -1493,7 +1499,7 @@ quran.post("/render", async (c) => {
         ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc), await subtopicEdits(c.env)) } : {}),
         ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId } : {}), ...(qrBot ? { qr: "bot" as const } : {}),
         // The QR code «Стекло» (Mi 2026-12-21): moved across by hand on the card, and when it shows.
-        ...(dalilId || qrBot ? qrPlace(body.subtitles?.qrX, body.qrWhen) : {}),
+        ...(dalilId || qrBot ? { ...qrPlace(body.subtitles?.qrX, body.qrWhen ?? qrStyle?.when), qrStyle } : {}),
         ...(stopFade ? { stopFade } : {}) },
     });
   } catch (e) {

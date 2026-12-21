@@ -5,7 +5,8 @@
 Usage: python3 qr.py <spec.json> <out dir>
 spec: {"rows": ["0101…", …], "mod": 5, "layout": "row"|"column", "fonts": "<dir>", "logo": "<path>"|null,
        "look": {…QR_LOOK из qrlook.ts…}, "anim": {…QR_ANIM…}, "lines": [{"text", "font": "ar"|"ru", "track", "color", "alpha"}],
-       "fontFiles": {"ar": "Amiri-Bold.ttf", "ru": "Oswald-SemiBold.ttf"}}
+       "fontFiles": {"ar": "Amiri-Bold.ttf", "ru": "Oswald-SemiBold.ttf"}, "motion": true}
+motion: строки въезжают по одной (как моушн-дизайн); false — код со строками целиком проявляется за время стекла.
 Out: qr_000.png … (кадры появления, последний — готовый код), qrmask.png (форма стекла: под ним ролик размывает
 картинку), meta.json {"w", "h", "frames", "fps"}.
 Всё рисуется вчетверо крупнее и уменьшается: края кружков и скруглений гладкие.
@@ -21,7 +22,8 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont, features
 Image.MAX_IMAGE_PIXELS = 40_000_000
 SS = 4
 REF = 400
-TEXT_OK = re.compile(r"^[\u0600-\u06FF\u0400-\u04FF A-Za-z0-9·\-:]{1,40}$")
+# Строки: названия суры, сведения, призыв или своя подпись из «Редактора QR-кода» (буквы, цифры, простые знаки).
+TEXT_OK = re.compile(r"^[\u0600-\u06FF\u0400-\u04FF A-Za-z0-9·\-:!?.,«»\"'@#/+&]{1,40}$")
 
 
 def hex_rgba(h, a=1.0):
@@ -182,13 +184,22 @@ def main(spec_path, out):
         y += lh + gap
 
     fps = int(anim["fps"])
-    total = (anim["lineStartMs"] + anim["lineStepMs"] * max(0, len(items) - 1) + anim["lineMs"]) / 1000
+    motion = spec.get("motion", True) is not False
+    total = (anim["lineStartMs"] + anim["lineStepMs"] * max(0, len(items) - 1) + anim["lineMs"]) / 1000 if motion else anim["plateMs"] / 1000
     frames = int(math.ceil(total * fps)) + 1
     slide = 0.25 * wc / SS
     for f in range(frames):
         t = f / fps
         fr = Image.new("RGBA", (w1, h1), (0, 0, 0, 0))
         p = ease(t * 1000 / anim["plateMs"])
+        if not motion:
+            # Без анимации строк: стекло, код и строки вместе проявляются, ничего не едет.
+            if p > 0:
+                fr.alpha_composite(with_alpha(plate1, p))
+                for im, x0, y0 in items:
+                    fr.alpha_composite(with_alpha(im, p), (int(round(x0)), int(round(y0))))
+            fr.save(os.path.join(out, f"qr_{f:03d}.png"))
+            continue
         if p > 0:
             s = 0.94 + 0.06 * p
             pw, ph = max(1, round(w1 * s)), max(1, round(h1 * s))

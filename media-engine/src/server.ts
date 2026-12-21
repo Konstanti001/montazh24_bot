@@ -180,7 +180,7 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
     let qr: DrawnQr | undefined;
     if (job.qr?.text && job.qr.text.length <= 46) {
       const { w, h } = frameSize(job.brandbook);
-      qr = await drawQr(dir, job.qr, w, FONTS_DIR, qrLayoutFor(job.brandbook, w, h), logoPath && job.brandbook.overlay.logo.enabled ? logoPath : undefined)
+      qr = await drawQr(dir, job.qr, w, FONTS_DIR, qrLayoutFor(job.brandbook, w, h, job.qr.style), logoPath && job.brandbook.overlay.logo.enabled ? logoPath : undefined)
         .catch((e) => { console.error(`qr skipped for ${job.jobId}:`, e); return undefined; });
     }
     let maskPath: string | undefined;
