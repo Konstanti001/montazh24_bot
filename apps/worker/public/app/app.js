@@ -4,7 +4,7 @@ import { mountAccordion, sumLine, syncReveals } from "./accordion.js";
 import { PALETTES, dubName, openPrefSheet, paletteName, stockName, textOn } from "./prefsheet.js";
 import { goPage, setPageBack } from "./backstack.js";
 import { logoSummary, openLogoSettings } from "./logosettings.js";
-import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, resetSubStyle, subStyle, subStyleName } from "./subsettings.js?v=20261221drg";
+import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, resetSubStyle, subStyle, subStyleName } from "./subsettings.js?v=20261221trc";
 import { patchKept, recall, remember, same } from "./quick.js";
 import { bindSaveButtons, canShareVideo, saveJobFile, saveToGallery, sendJobToChat } from "./save.js";
 import { initTelegramWindow } from "./tgwindow.js";

@@ -26,7 +26,8 @@ export type Step =
   | "quran_translation_voice" // «Коран → Reels»: listened to the translation read by the narrator
   | "logo_prefs" // «Настройки → Логотип»: switched or moved the logo
   | "reset_style" // «Настройки → Сбросить настройки»: the standard look of the text and the logo place are back
-  | "project_delete"; // deleted a project in «Мои проекты»
+  | "project_delete" // deleted a project in «Мои проекты»
+  | "client_trace"; // the owner's Mini App: its last steps before a freeze (Mi 2026-12-20: white screen on iPhone)
 
 /** Steps a Mini App page may report about itself. Everything else is logged by the server only. */
 export const CLIENT_STEPS: ReadonlySet<string> = new Set(["open_app"]);
@@ -67,6 +68,7 @@ export const STEP_LABELS: Record<Step, string> = {
   logo_prefs: "Настройки: логотип",
   reset_style: "Настройки: сброс вида текста",
   project_delete: "Удалил проект",
+  client_trace: "Шаг страницы (отладка)",
 };
 
 /** Job statuses, as the step on which an error happened. */
