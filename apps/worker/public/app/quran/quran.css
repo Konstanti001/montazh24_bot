@@ -197,7 +197,7 @@ body.picking .qmain { transform: scale(.92); }
 .drum { touch-action: none; overscroll-behavior: contain; --H: 44px; --WH: 252px; --ease: cubic-bezier(.2,.8,.2,1); position: fixed; inset: 0; z-index: 80; visibility: hidden; pointer-events: none; transition: visibility 0s .6s; }
 body.picking .drum { visibility: visible; pointer-events: auto; transition-delay: 0s; }
 .drum .veil { position: absolute; inset: 0; opacity: 0; transition: opacity .5s var(--ease);
-  background: radial-gradient(90% 46% at 50% 50%, rgba(197,160,89,.07), rgba(197,160,89,0) 70%), radial-gradient(120% 70% at 50% 50%, rgba(9,9,11,.95), rgba(3,3,5,.99)); }
+  background: radial-gradient(90% 46% at 50% 50%, rgba(197,160,89,.07), rgba(197,160,89,0) 70%), radial-gradient(120% 70% at 50% 50%, #09090B, #030305); }
 body.picking .drum .veil { opacity: 1; }
 .drum .box { position: absolute; left: 50%; top: 50%; width: min(100% - 32px, 420px); transform: translate(-50%, -50%); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .drum .live { justify-self: center; text-align: center; display: grid; justify-items: center; gap: 2px; opacity: 0; transition: transform .62s var(--ease), opacity .3s ease; will-change: transform; pointer-events: none; }

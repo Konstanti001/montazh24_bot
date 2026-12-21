@@ -101,3 +101,16 @@ test("«Reels Коран»: смена окна раз за кадр, высот
     if (/pinsAll\(\)\.forEach/.test(line) && /setProperty/.test(line)) assert.doesNotMatch(line, /offset(Height|Width)|getBoundingClientRect/, line.trim());
   }
 });
+
+test("«Reels Коран», тёмный режим барабана: вуаль непрозрачная, экран под ней прячется, без filter/transform/opacity на всём экране", () => {
+  // Mi 2026-12-21 (iPhone): белый экран сразу при открытии барабана и после выбора чтеца в нём, а вуаль .95 просвечивала.
+  const scr = readFileSync(join(dir, "quran/screen.css"), "utf8"), q = readFileSync(join(dir, "quran/quran.css"), "utf8");
+  const rules = [...scr.matchAll(/body\.picking #app \.q1m[^{]*\{([^}]*)\}/g)].map((m) => m[1]);
+  assert.ok(rules.length, "правило тёмного режима для экрана есть");
+  for (const r of rules) {
+    assert.match(r, /visibility:\s*hidden/, "экран под барабаном прячется: iPhone не держит ленту карточек в памяти");
+    assert.doesNotMatch(r, /(^|[;\s])(filter|transform|opacity)\s*:/, "на всём экране без filter, transform и opacity");
+  }
+  const veil = /\.drum \.veil \{([^}]*)\}/.exec(q)[1];
+  assert.doesNotMatch(veil, /rgba\([^)]*,\s*\.9\d?\)/, "тёмная часть вуали без прозрачности");
+});
