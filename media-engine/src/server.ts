@@ -178,7 +178,7 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
     // «Паспорт ролика»: a QR code that can't be drawn leaves the reel without it, never without the reel.
     let qrPath: string | undefined;
     if (job.qr?.text && job.qr.text.length <= 200) {
-      qrPath = await drawQr(dir, job.qr.text, frameSize(job.brandbook).w, FONTS_DIR).catch((e) => { console.error(`qr skipped for ${job.jobId}:`, e); return undefined; });
+      qrPath = await drawQr(dir, job.qr.text, frameSize(job.brandbook).w, FONTS_DIR, job.qr.caption).catch((e) => { console.error(`qr skipped for ${job.jobId}:`, e); return undefined; });
     }
     let maskPath: string | undefined;
     if (job.brandbook.look.background !== "none") {

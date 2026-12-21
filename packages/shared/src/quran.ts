@@ -560,6 +560,11 @@ export const QuranPartSchema = z.object({
    * dalil.ts). The reel then carries a small QR code with `dalilLink(id)`, and the description the same link.
    */
   dalil: z.string().regex(/^[a-z0-9]{8}$/).optional(),
+  /**
+   * The «QR-код» capsule is on but the reel has no page of sources (no tafsir from «Цитаты»): the QR code leads to the
+   * bot, with the caption «Создать Reels» (`REELS_QR_LINK` in dalil.ts). Ignored when `dalil` is set.
+   */
+  qr: z.literal("bot").optional(),
   /** «Затихание на стыках» (Mi 2026-12-20): ends that stop fade out, starts after a pause fade in. */
   stopFade: AyahFadeSchema.optional(),
 });

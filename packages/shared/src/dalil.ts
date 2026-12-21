@@ -17,6 +17,21 @@ export const DALIL_ID_RE = /^[a-z0-9]{8}$/;
 export const isDalilId = (x: unknown): x is string => typeof x === "string" && DALIL_ID_RE.test(x);
 /** The link in the QR code and in the description: it opens the bot, the bot gives the page. */
 export const dalilLink = (id: string): string => `https://t.me/${DALIL_BOT}?start=${DALIL_START}${id}`;
+/**
+ * The QR code of a reel without a page of sources (Mi 2026-12-20: «для простого чтения без тафсира код ведёт просто в
+ * бот с подписью „Создать Reels“»). «?start=qr» marks in the bot's log that the person came from such a code; the link
+ * is 35 letters, so the code is version 3 (29 modules), the same size as the passport's.
+ */
+export const REELS_QR_LINK = `https://t.me/${DALIL_BOT}?start=qr`;
+export const REELS_QR_CAPTION = "Создать Reels";
+/** The captions the media engine draws under a QR code: only these (the passport's first). */
+export const QR_CAPTIONS = ["Источники", REELS_QR_CAPTION] as const;
+/** The QR code of a Quran reel: the passport's when the reel has a page of sources, the bot's when asked, else none. */
+export function reelQr(q: { dalil?: string; qr?: "bot" } | undefined): { text: string; caption: (typeof QR_CAPTIONS)[number] } | undefined {
+  if (q?.dalil) return { text: dalilLink(q.dalil), caption: QR_CAPTIONS[0] };
+  if (q?.qr === "bot") return { text: REELS_QR_LINK, caption: REELS_QR_CAPTION };
+  return undefined;
+}
 /** The passport id in a «/start d_<id>» message, or null. */
 export function dalilFromStart(text: string | undefined): string | null {
   const m = /^\/start(?:@\w+)?\s+d_([a-z0-9]{8})\s*$/.exec(text ?? "");
