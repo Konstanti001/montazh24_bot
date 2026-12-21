@@ -15,6 +15,7 @@ import { addVoiceSample, finishClone, recordingVoice, textReelsEnabled } from ".
 import { disconnect, onPublishChoice, platformFromCode, PLATFORM_NAMES, sendAccounts, startPublish } from "../lib/publish.ts";
 import { sendTrends } from "../lib/yt-trends.ts";
 import { zavodMessage, zavodWebMessage } from "../factory/web.ts";
+import { appWebButton, appWebMessage } from "../lib/webpass.ts";
 import { moreButtonData, pickRandomTheme, searchSounds, soundQuery, SOUND_THEMES } from "../lib/sounds.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
@@ -63,7 +64,8 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
       `Привет! Я монтирую короткие вертикальные ролики: вырезаю паузы, делаю субтитры, наезды и музыку.\n\n` +
         `Откройте приложение, чтобы выбрать стиль и загрузить видео, или просто пришлите видео сюда (до 20 МБ).\n\n` +
         (q.unlimited ? `Доступно роликов: <b>без ограничений</b> ♾` : `Доступно роликов: <b>${q.total}</b>`),
-      openAppKeyboard(env),
+      // Владельцу ещё ссылка на всё приложение для ярлыка на экране «Домой» (Mi 2026-12-21).
+      isOwner(env, user.id) ? [...openAppKeyboard(env), [appWebButton]] : openAppKeyboard(env),
     );
     return;
   }
@@ -196,6 +198,13 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
   }
   try {
     if (kind === "pub" || kind === "pc" || kind === "ac") return void (await onPublishCallback(env, cq.id, cq.from.id, chatId, kind, id, arg));
+    if (kind === "aw") {
+      // «Ярлык на экран «Домой»»: ссылка на всё приложение отдельным сообщением, только владельцу.
+      await tg.answerCallback(cq.id);
+      const text = await appWebMessage(env, cq.from.id);
+      if (text) await tg.sendMessage(chatId, text);
+      return;
+    }
     if (kind === "fz") {
       // «Контент-завод»: ссылка для браузера отдельным сообщением, только владельцу.
       await tg.answerCallback(cq.id);

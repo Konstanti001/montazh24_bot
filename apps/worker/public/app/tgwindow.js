@@ -2,7 +2,7 @@
 // и не сворачивается свайпом вниз. Закрыть можно только кнопкой Telegram «✕» в шапке.
 // Отступ под шапку Telegram в полноэкранном режиме даёт CSS-переменная --tg-top (styles.css).
 export function initTelegramWindow(tg = globalThis.Telegram?.WebApp) {
-  if (!tg) return;
+  if (!tg?.initData) return initWebWindow(tg);
   try { tg.ready?.(); } catch { /* старый Telegram */ }
   try { tg.expand?.(); } catch { /* старый Telegram */ }
   keepSwipesOff(tg);
@@ -14,4 +14,17 @@ export function initTelegramWindow(tg = globalThis.Telegram?.WebApp) {
 /** Свайп вниз не сворачивает окно. Вызывайте вместо enableVerticalSwipes, когда закрывается панель. */
 export function keepSwipesOff(tg = globalThis.Telegram?.WebApp) {
   try { tg?.disableVerticalSwipes?.(); } catch { /* старый Telegram */ }
+}
+
+/**
+ * Приложение без Telegram: браузер компьютера и ярлык на экране «Домой» (Mi 2026-12-21). Шапки Telegram нет, поэтому
+ * сверху остаётся такая же полоса, как под шапкой Telegram на весь экран (`html.web` в styles.css: 44 px, высота
+ * панели навигации iOS по Apple HIG), и в ней своя кнопка «назад» (backstack.js). Окна Telegram showAlert и
+ * showConfirm вне Telegram бросают ошибку, поэтому они заменены окнами браузера.
+ */
+function initWebWindow(tg) {
+  if (typeof document !== "undefined") document.documentElement.classList.add("web");
+  if (!tg) return;
+  tg.showAlert = (message, done) => { alert(message); done?.(); };
+  tg.showConfirm = (message, done) => { const yes = confirm(message); done?.(yes); };
 }

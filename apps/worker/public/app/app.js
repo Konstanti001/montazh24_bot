@@ -9,12 +9,14 @@ import { patchKept, recall, remember, same } from "./quick.js";
 import { bindSaveButtons, canShareVideo, saveJobFile, saveToGallery, sendJobToChat } from "./save.js";
 import { initTelegramWindow } from "./tgwindow.js";
 import { LOGO_EFFECTS, LOGO_TEXT, logoRoulette, nextLogoFont, pickLogoEffect } from "./logofonts.js";
+import { authHeader, webLogin, webPass, webReady } from "./webpass.js";
 const KEPT = "video-page";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
 
 const $ = (id) => document.getElementById(id);
-const initData = tg?.initData ?? "";
+// В Telegram — initData; в браузере и ярлыке на экране «Домой» — пропуск владельца по ссылке из бота (webpass.js).
+const inTelegram = Boolean(tg?.initData);
 const state = { presets: [], saved: [], selected: null, brandbook: null, file: null, left: null, tracks: [], musicTouched: false, format: "9:16", ui: {}, me: null, baseStyle: "", cutCustom: false, prefsReady: false };
 let acc = null;
 const FORMATS = ["9:16", "4:5", "3:4", "1:1", "16:9"];
@@ -42,12 +44,17 @@ const ERRORS = {
 };
 
 async function api(path, opts = {}) {
+  await webReady;
   const res = await fetch(`/api${path}`, {
     ...opts,
-    headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...(opts.headers || {}) },
+    headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": authHeader(), ...(opts.headers || {}) },
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(ERRORS[body.error] ? ERRORS[body.error] + (body.detail ? `\n${body.detail}` : "") : body.detail || "Что-то пошло не так");
+  if (!res.ok) {
+    const err = new Error(ERRORS[body.error] ? ERRORS[body.error] + (body.detail ? `\n${body.detail}` : "") : body.detail || "Что-то пошло не так");
+    err.code = body.error;
+    throw err;
+  }
   return body;
 }
 
@@ -433,7 +440,7 @@ function savePrefs(leaving) {
   if (body === state.savedPrefs) return;
   state.savedPrefs = body; state.ui.video = video;
   patchKept(KEPT, (d) => ({ ...d, ui: { ...d.ui, video } }));
-  fetch("/api/ui-prefs", { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } })
+  fetch("/api/ui-prefs", { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": authHeader() } })
     .catch(() => { state.savedPrefs = null; });
 }
 /** Settings kept in «⚙ Настройки»: stock source, voice of the translation, colours of motion graphics. */
@@ -601,10 +608,15 @@ async function loadMe() {
     const me = await api("/me");
     remember("me", me);
     if (!kept || !same(me, kept)) showMe(me);
-  } catch (e) { $("quota").textContent = e.message; }
+  } catch (e) {
+    // Пропуск истёк или не подошёл: в браузере вход по новой ссылке из бота.
+    if (e.code === "unauthorized" && !inTelegram) return showWebLogin();
+    $("quota").textContent = e.message;
+  }
 }
 function showMe(me) {
   state.me = me;
+  if (!inTelegram) renderMe(me);
   state.left = me.quota.unlimited ? Infinity : me.quota.total;
   state.isAdmin = Boolean(me.isAdmin);
   state.textReels = Boolean(me.textReels);
@@ -703,8 +715,9 @@ function openTile(go) {
 // ---------- Главная: кабинет, логотип, живые плитки (по референсу Firdaws Studio) ----------
 const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-function renderMe() {
-  const u = tg?.initDataUnsafe?.user;
+/** Кабинет наверху главной. В Telegram — из Telegram; в браузере — из ответа сервера (`me`), пока его нет — «Гость». */
+function renderMe(me) {
+  const u = tg?.initDataUnsafe?.user || (me?.id ? { id: me.id, first_name: me.firstName } : null);
   const name = u ? [u.first_name, u.last_name].filter(Boolean).join(" ") : "Гость";
   $("meName").textContent = name || "Гость";
   $("meId").textContent = u?.id ? String(u.id) : "—";
@@ -1332,7 +1345,32 @@ function showStyles(d) {
   state.prefsReady = true;
 }
 
+/**
+ * Вход в браузере и в ярлыке на экране «Домой» (Mi 2026-12-21). Ярлык на iPhone обычно получает вход из Safari
+ * (webpass.js, кука), а если нет — ссылку из бота можно вставить прямо сюда.
+ */
+function showWebLogin() {
+  $("tiles").classList.add("hidden");
+  $("allProjects").classList.add("hidden");
+  $("tabbar").classList.add("hidden");
+  $("webLogin").classList.remove("hidden");
+  $("meName").textContent = "Гость";
+  $("quota").textContent = "Вход по ссылке из бота";
+  const enter = async () => {
+    const raw = $("webLink").value.trim();
+    if (!raw) { $("webLink").focus(); return; }
+    $("webEnter").disabled = true;
+    if (await webLogin(raw).catch(() => false)) return void location.replace("/app/");
+    $("webEnter").disabled = false;
+    toast("Ссылка не подошла или устарела. Возьмите новую: в боте /start → «📲 Ярлык на экран «Домой»».");
+  };
+  $("webEnter").onclick = enter;
+  $("webLink").onkeydown = (e) => { if (e.key === "Enter") enter(); };
+}
+
 async function init() {
+  await webReady;
+  if (!inTelegram && !webPass()) { bindHome(); return showWebLogin(); }
   bindSaveButtons(api, () => state.doneJob);
   $("file").onclick = () => { $("file").value = ""; };
   acc = mountAccordion($("vAcc"), { build: BUILD, onClear: sums, haptic: () => tg?.HapticFeedback?.selectionChanged?.() });

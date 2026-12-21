@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261221bars" />
+  <link rel="modulepreload" href="./quran.js?v=20261221web" />
   <link rel="modulepreload" href="./frame.js?v=20261221bars" />
   <link rel="modulepreload" href="./screen.js?v=20261221smooth" />
   <link rel="modulepreload" href="./tlvoice.js?v=20261220sf2" />
@@ -21,6 +21,7 @@
   <link rel="modulepreload" href="./lookmath.js?v=20261215d" />
   <link rel="modulepreload" href="../mediaviewer.js" />
   <link rel="modulepreload" href="../quick.js" />
+  <link rel="modulepreload" href="../webpass.js" />
   <!-- Модули, которые грузят сами модули выше: без этих строк телефон узнавал о них только по цепочке, ещё два круга
        по сети, и экран ждал их (Mi 2026-12-21: «грузится по 2–3 секунды»). Тест module-versions.test.mjs сверяет список. -->
   <link rel="modulepreload" href="./reciters.js?v=20261220meta" />
@@ -29,12 +30,14 @@
   <link rel="modulepreload" href="./cutcompare.js?v=20261220sf2" />
   <link rel="modulepreload" href="./recmanual.js?v=20261217manual" />
   <link rel="modulepreload" href="./themes.js?v=20261220fzm" />
-  <link rel="modulepreload" href="./factory.js?v=20261221trc" />
+  <link rel="modulepreload" href="./factory.js?v=20261221web" />
   <link rel="modulepreload" href="../save.js" />
   <link rel="modulepreload" href="../logostyle.js" />
   <link rel="modulepreload" href="../tgwindow.js" />
   <link rel="modulepreload" href="../backstack.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- Без Telegram сверху полоса под свою кнопку «назад» (tgwindow.js); класс ставится до первой отрисовки, без скачка. -->
+  <script>if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) document.documentElement.classList.add("web");</script>
   <!-- Настройки экрана спрашиваются сразу, пока грузятся модули: раньше запрос уходил, только когда загрузились все они,
        и экран ждал ответа ещё полсекунды-секунду. quran.js берёт этот ответ (earlyConfig) и не спрашивает второй раз.
        Стоит до шрифтов Google: скрипт после таблицы стилей ждал бы её загрузки. -->
@@ -54,7 +57,7 @@
   <link rel="stylesheet" href="../text/text.css" />
   <link rel="stylesheet" href="./quran.css?v=20261221blr" />
   <link rel="stylesheet" href="./screen.css?v=20261221smooth" />
-  <link rel="stylesheet" href="./factory.css?v=20261221trc" />
+  <link rel="stylesheet" href="./factory.css?v=20261221web" />
 </head>
 <body class="q1">
   <!-- «Reels Коран» на одном экране (Mi 2026-12-18, одобренная примерка): строка «сура, аяты · чтец» и «⋯», карусель
@@ -481,6 +484,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261221bars"></script>
+  <script type="module" src="./quran.js?v=20261221web"></script>
 </body>
 </html>

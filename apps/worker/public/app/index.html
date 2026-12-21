@@ -4,9 +4,20 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>ИИ-монтажёр</title>
+  <!-- Ярлык на экране «Домой» (Mi 2026-12-21): страница, открытая в браузере по ссылке из бота, ставится как приложение
+       со своей иконкой и названием. В Telegram эти строки ничего не меняют. -->
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-180.png" />
+  <meta name="theme-color" content="#121316" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Firdaws" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <!-- Скрипты главной грузятся сразу, а не по цепочке (app.js → его модули → logostyle.js): два круга по сети меньше
        (Mi 2026-12-21: «грузится по 2–3 секунды»). Тест module-versions.test.mjs сверяет список с импортами. -->
-  <link rel="modulepreload" href="./app.js?v=20261221smooth" />
+  <link rel="modulepreload" href="./app.js?v=20261221web" />
+  <link rel="modulepreload" href="./webpass.js" />
   <link rel="modulepreload" href="./voicesettings.js" />
   <link rel="modulepreload" href="./accordion.js" />
   <link rel="modulepreload" href="./prefsheet.js" />
@@ -19,6 +30,8 @@
   <link rel="modulepreload" href="./tgwindow.js" />
   <link rel="modulepreload" href="./logofonts.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- Без Telegram сверху полоса под свою кнопку «назад» (tgwindow.js); класс ставится до первой отрисовки, без скачка. -->
+  <script>if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) document.documentElement.classList.add("web");</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&amp;text=Firdaws%20Studio&amp;display=swap" />
   <!-- Шрифты логотипа (logofonts.js): только буквы названия на трёх письменностях. -->
@@ -46,13 +59,20 @@
         <div class="logo" id="logo">Firdaws Studio</div>
         <div class="tagline">AI Content Factory</div>
       </header>
-      <div class="tiles">
+      <div class="tiles" id="tiles">
         <button id="tileQuran" class="tile wide gold soon" data-go="quran" type="button"><span class="sheen" aria-hidden="true"></span><span class="glint" aria-hidden="true"></span><span class="medal" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M16 10.5c-2.6-1.9-5.8-2.4-9-2v13c3.2-.4 6.4.1 9 2 2.6-1.9 5.8-2.4 9-2v-13c-3.2-.4-6.4.1-9 2z"/><path d="M16 10.5v13"/></svg></span><span class="tt"><b>Коран → Reels</b><em>Аят, чтец, перевод и красивый фон</em></span><span class="badge" id="quranBadge">Скоро</span></button>
         <!-- Mi 2026-12-20: «Видео» и «Текст или аудио» скрыты для всех, даже для владельца. -->
         <button class="tile wide hidden" data-go="video" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎬</span><span class="tt"><b>Видео → Reels</b><em>Загрузите видео: уберём паузы, добавим субтитры, перевод, музыку и эффекты</em></span></button>
         <button id="tileText" class="tile wide soon hidden" data-go="text" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎙</span><span class="tt"><b>Текст или аудио → Reels</b><em class="tsub">Озвучим ваш текст или возьмём готовое аудио · скоро</em></span></button>
         <!-- «Контент-завод» (Mi 2026-12-20): циклы Коран-рилсов, плитка видна только владельцу; ткань убрана по слову Mi. -->
         <button id="tileFactory" class="tile wide hidden" data-go="factory" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🏭</span><span class="tt"><b>Контент-завод</b><em>Треды Коран-рилсов: посты про запас, проверка, озвучка и монтаж</em></span></button>
+      </div>
+      <!-- Вход без Telegram (браузер, ярлык на экране «Домой»): только когда пропуска нет (app.js, showWebLogin). -->
+      <div id="webLogin" class="web-login hidden">
+        <div class="set-cap">Вход без Telegram</div>
+        <div class="setlist"><input id="webLink" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Вставьте ссылку из бота" aria-label="Ссылка из бота" /></div>
+        <p class="set-foot">В боте: /start → «📲 Ярлык на экран «Домой»». Ссылка действует 10 минут, потом вход запоминается.</p>
+        <button id="webEnter" type="button" class="primary">Войти</button>
       </div>
       <!-- Shown once the user has at least one project. -->
       <button id="allProjects" class="myproj hidden" type="button"><span>📁 Мои проекты</span><b id="projCount"></b><span class="arr">›</span></button>
@@ -317,6 +337,6 @@
     </div>
   </div>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./app.js?v=20261221smooth"></script>
+  <script type="module" src="./app.js?v=20261221web"></script>
 </body>
 </html>
