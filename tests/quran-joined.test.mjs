@@ -67,6 +67,6 @@ test("единый экран: сервер связывает аяты на п�
   assert.match(api, /labels: timelineLabels\(ayahs, t\)/);
   const frame = readFileSync(new URL("../apps/worker/public/app/quran/frame.js", import.meta.url), "utf8");
   assert.match(frame, /const an = x\.a2 \? `\$\{a\}–\$\{x\.a2\}`/);
-  assert.match(frame, /innerNum\(p, w\) \?\? esc\(w\)/);
+  assert.match(frame, /innerNum\(p, w, mk\) \?\? esc\(w\)/);
   assert.match(js, /joinTogether: \(\) => joinTogether\(\),/);
 });
