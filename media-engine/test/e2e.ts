@@ -2,7 +2,7 @@
 // Usage: node test/e2e.ts
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { dalilLink, lookStyle, PRESETS, patchBrandbook } from "@montazher/shared";
+import { lookStyle, PRESETS, patchBrandbook, reelQr } from "@montazher/shared";
 import { runOk, probe } from "../src/ffmpeg.ts";
 import { drawQr, render } from "../src/pipeline.ts";
 
@@ -41,10 +41,11 @@ for (const s of [0.5, 3, 6]) {
   await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", String(s), "-i", join(out, "result.mp4"), "-frames:v", "1", "-vf", "scale=360:-1", join(out, `frame-${s}.png`)], "frame");
 }
 
-// «Паспорт ролика»: the QR code plate in the top left (the logo stands in the top right); a full frame is kept
-// to read the code back (for example with OpenCV's QRCodeDetector).
-const qr = await drawQr(out, dalilLink("ab12cd34"), 1080, new URL("../fonts", import.meta.url).pathname);
-await render({ workDir: out, sourcePath: src, words, brandbook, logoPath: logo, qrPath: qr,
+// QR-код «Стекло»: the column in the top left (the logo stands in the top right, and small in the code's middle); a full
+// frame is kept to read the code back (zxing-cpp: OpenCV can't read round modules).
+const fontsDir = new URL("../fonts", import.meta.url).pathname;
+const qr = await drawQr(out, reelQr({ dalil: "ab12cd34", ayahs: [{ key: "94:5" }] })!, 1080, fontsDir, "column", logo);
+await render({ workDir: out, sourcePath: src, words, brandbook, logoPath: logo, qr,
   fontsDir: new URL("../fonts", import.meta.url).pathname, outputPath: join(out, "result-qr.mp4") });
 await runOk("ffmpeg", ["-y", "-hide_banner", "-ss", "2", "-i", join(out, "result-qr.mp4"), "-frames:v", "1", join(out, "frame-qr.png")], "frame");
 

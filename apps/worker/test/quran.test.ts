@@ -1004,6 +1004,9 @@ test("паспорт ролика: цитаты из блокнота в рол�
     assert.ok(html.includes("&lt;b&gt;Смысл&lt;/b&gt;") && !html.includes("<b>Смысл"), "текст из книги экранирован");
     assert.ok(html.includes("معنى الآية") && html.includes("Тафсир аль-Куран аль-Азым"));
     assert.match(quranCaption({ text_spec: JSON.stringify(spec) })!, new RegExp(`Источники тафсира.*https://t\\.me/montazh24_bot\\?start=d_${id}`));
+    // Each place the description goes gets its own mark, so the admin sees where people came from.
+    assert.ok(quranCaption({ text_spec: JSON.stringify(spec) })!.includes(`start=d_${id}-tg`));
+    assert.ok(quranCaption({ text_spec: JSON.stringify(spec) }, "yt")!.includes(`start=d_${id}-yt`));
     // Switched off, or no quote in the reel: no passport, the description names the tafsir as before.
     assert.equal((await start({ tafsir: tafsir({ sources, passport: false }) })).quran.dalil, undefined);
     const plain = await start({ tafsir: tafsir({ sources: [] }) });

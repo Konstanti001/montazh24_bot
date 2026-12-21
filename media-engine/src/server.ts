@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanTimeline, isEmojiKey, isStockUrl, parseBrandbook, type MotionTimeline, type BrollClip, type EmojiPick, type Phrase, type RenderCallback, type RenderRequest, type Word } from "@montazher/shared";
-import { computeKeep, drawEmoji, drawQr, extractSpeechAudio, makeWorkingCopy, needsWords, render, segment } from "./pipeline.ts";
+import { computeKeep, drawEmoji, drawQr, extractSpeechAudio, makeWorkingCopy, needsWords, qrLayoutFor, render, segment, type DrawnQr } from "./pipeline.ts";
 import { placeScenes, renderMotion, type MotionClip } from "./motion.ts";
 import { totalLength } from "./cuts.ts";
 import { sttFromEnv } from "./stt.ts";
@@ -175,10 +175,13 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
       logoPath = join(dir, "logo");
       await download(job.logoUrl, logoPath, 10 * 1024 * 1024);
     }
-    // «Паспорт ролика»: a QR code that can't be drawn leaves the reel without it, never without the reel.
-    let qrPath: string | undefined;
-    if (job.qr?.text && job.qr.text.length <= 200) {
-      qrPath = await drawQr(dir, job.qr.text, frameSize(job.brandbook).w, FONTS_DIR, job.qr.caption).catch((e) => { console.error(`qr skipped for ${job.jobId}:`, e); return undefined; });
+    // «Паспорт ролика», QR-код «Стекло»: a QR code that can't be drawn leaves the reel without it, never without the reel.
+    // The logo of «Настройки → Логотип» stands small in the code's middle (Mi 2026-12-21: «наш логотип поставить»).
+    let qr: DrawnQr | undefined;
+    if (job.qr?.text && job.qr.text.length <= 46) {
+      const { w, h } = frameSize(job.brandbook);
+      qr = await drawQr(dir, job.qr, w, FONTS_DIR, qrLayoutFor(job.brandbook, w, h), logoPath && job.brandbook.overlay.logo.enabled ? logoPath : undefined)
+        .catch((e) => { console.error(`qr skipped for ${job.jobId}:`, e); return undefined; });
     }
     let maskPath: string | undefined;
     if (job.brandbook.look.background !== "none") {
@@ -248,7 +251,7 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
     }
     const out = join(dir, "out.mp4");
     if (motion) steps.mark("Моушн-графика");
-    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, qrPath, maskPath, emoji, broll, translation, fitText: job.fitText, labels: job.labels, dubPaths, keep, motion, fontsDir: FONTS_DIR, outputPath: out });
+    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, qr, maskPath, emoji, broll, translation, fitText: job.fitText, labels: job.labels, dubPaths, keep, motion, fontsDir: FONTS_DIR, outputPath: out });
 
     steps.mark("Финальный монтаж (субтитры, звук)");
     await cb({ status: "uploading" });

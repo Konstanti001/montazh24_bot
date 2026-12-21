@@ -322,7 +322,7 @@ export interface AssLayout {
  * `opts.logo`: the height of the logo picture in the frame (px), when the logo is drawn over the reel; a Quran card look
  * puts a logo at its standard middle place into the column of captions, and `opts.out.logoY` then says where it goes.
  */
-export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: ReelLabel[]; logo?: { h: number }; qr?: { w: number }; out?: AssLayout } = {}): string {
+export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: ReelLabel[]; logo?: { h: number }; qr?: { w: number; h?: number; layout?: string; x?: number; from?: number; to?: number | null }; out?: AssLayout } = {}): string {
   const s = b.subtitles;
   /**
    * A look of the Quran single screen (Mi 2026-12-18; the server sets `zones`, empty when nothing was moved): its
@@ -537,7 +537,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const lg = b.overlay.logo;
     if (opts.logo && opts.logo.h > 0 && lg.enabled && logoInStack(lg)) {
       const h = opts.logo.h, base = logoBaseY(lg, H, h);
-      const y = logoDesignY(base, ls.place === "top" && labTexts.length ? ls.positionY : null, fb.top);
+      // A QR code on the window's top edge stands in the logo's middle place: the logo goes under it.
+      const edge = opts.qr?.h && fb.window && fb.top > 0 ? fb.top + opts.qr.h / 2 / H : fb.top;
+      const y = logoDesignY(base, ls.place === "top" && labTexts.length ? ls.positionY : null, edge);
       const p = spot("logo", zOf(base), y * H - h / 2, h);
       units.push({ id: "logo", ...p, bottom: p.top + h, h, put: (dy) => { if (opts.out) opts.out.logoY = Math.round(((p.top + dy + h / 2) / H) * 10000) / 10000; } });
     }
@@ -687,23 +689,33 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       }
       if (fb.window && fb.edge === "gold") {
         const th = Math.max(2, Math.round(H * 0.0016));
-        const thread = (y: number, cut: number) => {
-          const runs: [number, number][] = cut ? [[0, cx - cut], [cx + cut, W]] : [[0, W]];
+        const thread = (y: number, cut: number, mid: number, t0: number, t1: number) => {
+          if (t1 <= t0) return;
+          const runs: [number, number][] = cut ? [[0, mid - cut], [mid + cut, W]] : [[0, W]];
           const ramp = W * 0.1;
           for (const [a, b] of runs) {
+            if (b <= a) continue;
             // Bright in the middle, fading to nothing over the outer tenth of the frame (four steps).
             const mid1 = Math.max(a, ramp), mid2 = Math.min(b, W - ramp);
-            if (mid2 > mid1) shape(0, reelEnd, 0, fill(d.color, 1), rect(mid1, y - th / 2, mid2, y + th / 2));
+            if (mid2 > mid1) shape(t0, t1, 0, fill(d.color, 1), rect(mid1, y - th / 2, mid2, y + th / 2));
             for (let k = 0; k < 4; k++) {
               const op = (k + 0.5) / 4, x1 = (k * ramp) / 4, x2 = ((k + 1) * ramp) / 4;
-              if (x2 > a && x1 < b) shape(0, reelEnd, 0, fill(d.color, op), rect(Math.max(a, x1), y - th / 2, Math.min(b, x2), y + th / 2));
-              if (W - x1 > a && W - x2 < b) shape(0, reelEnd, 0, fill(d.color, op), rect(Math.max(a, W - x2), y - th / 2, Math.min(b, W - x1), y + th / 2));
+              if (x2 > a && x1 < b) shape(t0, t1, 0, fill(d.color, op), rect(Math.max(a, x1), y - th / 2, Math.min(b, x2), y + th / 2));
+              if (W - x1 > a && W - x2 < b) shape(t0, t1, 0, fill(d.color, op), rect(Math.max(a, W - x2), y - th / 2, Math.min(b, W - x1), y + th / 2));
             }
           }
         };
-        const qrCut = opts.qr && opts.qr.w > 0 ? opts.qr.w / 2 + Math.round(W * 0.022) : 0;
-        if (tb) thread(tb, qrCut);
-        if (bb) thread(H - bb, 0);
+        // The thread breaks around the QR code only while the code is on screen (all the reel, its start or its end),
+        // wherever across the frame it was moved.
+        const q = opts.qr && opts.qr.w > 0 ? opts.qr : null;
+        if (tb && q) {
+          const from = Math.max(0, q.from ?? 0), to = Math.min(reelEnd, q.to ?? reelEnd);
+          const cut = q.w / 2 + Math.round(W * 0.022), mid = q.x ?? cx;
+          thread(tb, 0, cx, 0, from);
+          thread(tb, cut, mid, from, to);
+          thread(tb, 0, cx, to, reelEnd);
+        } else if (tb) thread(tb, 0, cx, 0, reelEnd);
+        if (bb) thread(H - bb, 0, cx, 0, reelEnd);
       }
     }
     // A window open at the bottom: the picture darkens under the player's captions (72 % at the bottom edge, a soft curve).

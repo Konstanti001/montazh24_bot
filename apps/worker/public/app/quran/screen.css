@@ -181,6 +181,26 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 /* Направляющая при перетаскивании текста. */
 #app .fr .guide { left: 6%; right: 6%; height: 1px; z-index: 5; background: var(--gold); box-shadow: 0 0 6px rgba(232, 195, 106, .7); opacity: 0; transition: opacity .15s; pointer-events: none; }
 #app .fr .guide.on { opacity: .9; }
+/* Направляющая середины кадра, когда QR-код переносят влево-вправо. */
+#app .fr .guide.vert { left: 50%; right: auto; top: 6% !important; bottom: 6%; width: 1px; height: auto; }
+/* QR-код «Стекло» (Mi 2026-12-21), те же числа, что у ролика (quran/qrlook.js = seg/qr.py): дымчатое стекло (картинка
+   под ним размыта, как gblur в сборке; заливка rgba(18,24,38,.47)), светлая кромка, белый квадрат с кодом, строки.
+   Появление как в ролике: стекло 350 мс из 0,94, строки по одной через 200 мс с шагом 70 мс, по 400 мс; кривая
+   «ease-out cubic» (Material 3 emphasized decelerate). Прозрачность — у самого стекла и у рисунка, а не у обёртки:
+   прозрачная обёртка отрезала бы стеклу картинку под ним (backdrop root). */
+#app .fr .qrl { inset: 0; pointer-events: none; }
+#app .fr .pk-qr, .fs-infopic .pk-qr { position: absolute; pointer-events: auto; transform-origin: 50% 50%; animation: q1-qrIn .35s cubic-bezier(.33, 1, .68, 1) both; }
+#app .fr .pk-qr .qg, .fs-infopic .pk-qr .qg { position: absolute; inset: 0; border-radius: var(--qr-r); background: rgba(18, 24, 38, .47); -webkit-backdrop-filter: blur(var(--qr-bl)); backdrop-filter: blur(var(--qr-bl)); animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) both; }
+#app .fr .pk-qr svg, .fs-infopic .pk-qr svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#app .fr .pk-qr svg > rect, #app .fr .pk-qr .qrc, .fs-infopic .pk-qr svg > rect, .fs-infopic .pk-qr .qrc { animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) both; }
+#app .fr .pk-qr .qrr, .fs-infopic .pk-qr .qrr { animation: q1-qrRow .4s cubic-bezier(.33, 1, .68, 1) both; }
+#app .ph.on .fr .pk-qr { cursor: grab; touch-action: none; }
+.fs-infopic .pk-qr { pointer-events: none; }
+#app .ph.on .fr .pk-qr.lift { cursor: grabbing; filter: none; }
+#app .fr .pk-qr.lift .qg { box-shadow: 0 3px 7px rgba(0, 0, 0, .7); }
+@keyframes q1-qrIn { from { transform: scale(.94); } }
+@keyframes q1-qrFade { from { opacity: 0; } }
+@keyframes q1-qrRow { from { opacity: 0; transform: translate(var(--qx, 0px), var(--qy, 0px)); } }
 #app .ph.on .pk-pblock { cursor: grab; touch-action: pan-x; }
 #app .ph.on .fr.moving .pk-pblock { cursor: grabbing; }
 #app .fr .tapme { cursor: pointer; }

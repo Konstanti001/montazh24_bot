@@ -591,6 +591,23 @@ test("Quran looks with a window between black bars (Mi 2026-12-21): bars of thei
   assert.ok(gold.length >= 10, "thread pieces");
   const topRuns = gold.map((l) => /\}m (\d+) (\d+) l (\d+)/.exec(l)!).filter((m) => Math.abs(Number(m[2]) - 284) <= 2);
   assert.ok(topRuns.every((m) => Number(m[3]) <= 540 - 198 - 23 || Number(m[1]) >= 540 + 198 + 23), "no thread under the QR code");
+  // Moved across by hand (its middle at 300 px) and shown in the first seconds only: the thread breaks around the code
+  // while it shows, and is whole again after it leaves.
+  const moved = buildAss(words, look("kino"), tr, { fit: true, qr: { w: 396, x: 300, from: 0.3, to: 2 } });
+  const runs = decos(moved).filter((l) => l.includes("\\c&H006AC3E8&")).map((l) => ({ t: /^Dialogue: 0,([^,]+),([^,]+),/.exec(l)!, m: /\}m (\d+) (\d+) l (\d+)/.exec(l)! }))
+    .filter((r) => Math.abs(Number(r.m[2]) - 284) <= 2);
+  const during = runs.filter((r) => r.t[1] === "0:00:00.30");
+  assert.ok(during.length > 0 && during.every((r) => Number(r.m[3]) <= 300 - 198 - 23 || Number(r.m[1]) >= 300 + 198 + 23), "cut around the moved code");
+  assert.ok(runs.some((r) => r.t[1] === "0:00:02.00" && Number(r.m[1]) < 300 && Number(r.m[3]) > 300), "whole thread after the code leaves");
+  // Where the code stands: in the middle of the window's top edge, or moved, never closer than 4.5 % to the sides.
+  const { qrSpot, qrLayoutFor } = await import("../src/pipeline.ts");
+  const wb = look("window");
+  assert.equal(qrLayoutFor(wb, 1080, 1920), "row");
+  assert.equal(qrLayoutFor(look("window", "4:5"), 1080, 1350), "column");
+  assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218), { x: 320, y: 112 });
+  assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, 0), { x: 50, y: 112 });
+  assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, 1), { x: 592, y: 112 });
+  assert.deepEqual(qrSpot(look("night"), 1080, 1920, 218, 400), { x: 50, y: 144 });
   // «Полоса сверху»: the bar on top only, a soft edge into the picture and the shade at the bottom.
   const top = buildAss(words, look("topbar"), tr, { fit: true });
   assert.match(top, /\\p1\}m 0 0 l 1080 0 1080 260 0 260\{/);

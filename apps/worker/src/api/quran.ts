@@ -31,7 +31,7 @@ import {
 } from "../lib/recordings.ts";
 import { allSubtopics, ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
-import { STOCK_SOURCE_IDS, type StockSource, TRANSLATION_PLACE_Y } from "@montazher/shared";
+import { STOCK_SOURCE_IDS, type StockSource, TRANSLATION_PLACE_Y, JUZ_STARTS, MEDINAN_SURAHS, QR_WHEN, SURAH_NAMES_AR, type QrWhen } from "@montazher/shared";
 import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, quranLookFonts, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -294,6 +294,9 @@ quran.get("/config", async (c) => {
       // What the AI looks for (Mi 2026-12-19: «Ключевые цитаты», «Логика связки»; later grammar, hadiths and sira…).
       modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, tags: m.tags, defaults: m.defaults, explain: m.explain })),
     } : null,
+    // QR-код «Стекло» (Mi 2026-12-21) там, где открыты «Цитаты»: карточка сама пишет сведения о суре первого аята
+    // (арабское название, мекканская или мединская, джуз), как ролик (qrInfo в shared).
+    qr: quotesAllowed(c.env, user) && c.env.ANTHROPIC_API_KEY ? { ar: SURAH_NAMES_AR, medinan: [...MEDINAN_SURAHS], juz: JUZ_STARTS } : null,
     // «Языковой разбор аята» (Mi 2026-12-20): there where «Цитаты» are open; the books, and the prompt Mi can change.
     analysis: quotesAllowed(c.env, user) && c.env.ANTHROPIC_API_KEY ? {
       books: ANALYSIS_BOOKS.map((id) => ({ id, title: analysisBookInfo(id).title, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
@@ -1358,6 +1361,14 @@ quran.get("/qf-words", async (c) => {
 });
 
 /** «Собрать»: one render is charged as for a video (admins: free); the job goes to the queue. */
+/** Where across the frame the QR code was moved (its middle, a part of the width) and when it shows; anything else is left out. */
+function qrPlace(x: unknown, when: unknown): { qrX?: number; qrWhen?: QrWhen } {
+  return {
+    ...(typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1 ? { qrX: Math.round(x * 1000) / 1000 } : {}),
+    ...((QR_WHEN as readonly unknown[]).includes(when) ? { qrWhen: when as QrWhen } : {}),
+  };
+}
+
 quran.post("/render", async (c) => {
   const user = c.get("user");
   const body = await c.req.json<{
@@ -1367,11 +1378,11 @@ quran.post("/render", async (c) => {
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean; topicSrc?: unknown;
       /** Единый экран: переносы подписей (зоны), сдвиг блока текста и шрифты на выбор у вида из ленты. */
-      at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown };
+      at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown; qrX?: unknown };
     read?: unknown; trWhen?: unknown; trVoice?: unknown; narrator?: unknown; stopFade?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown; sources?: unknown; passport?: unknown };
-    /** The «QR-код» capsule under the phone is on. */
-    qr?: unknown;
+    /** The «QR-код» capsule under the phone is on; when the code shows (all the reel, its start or its end). */
+    qr?: unknown; qrWhen?: unknown;
   }>().catch(() => ({} as never));
   const ch = readChoice(body);
   const user0 = c.get("user");
@@ -1431,7 +1442,7 @@ quran.post("/render", async (c) => {
   const sources = tafsir && tb?.passport !== false && quotesAllowed(c.env, user0) ? dalilSources(tb?.sources) : [];
   const dalilId = sources.length ? newDalilId() : undefined;
   // The capsule «QR-код» is on but there is no page of sources (no tafsir from «Цитаты»): the QR code leads to the bot
-  // with the caption «Создать Reels» (Mi 2026-12-21: «QR-код включен, но его нету»). Where the capsule is (as «Цитаты»).
+  // with the call «Создай свой ролик» (Mi 2026-12-21: «QR-код включен, но его нету»). Where the capsule is (as «Цитаты»).
   const qrBot = !dalilId && body.qr === true && output === "reel" && quotesAllowed(c.env, user0);
   const v = body.visuals ?? {};
   const byMeaning = v.meaning === true && (await autoPickFor(c.env, user.id));
@@ -1480,6 +1491,8 @@ quran.post("/render", async (c) => {
         // The markup is the one the theme was picked from in the search (ruku or az-Zuhayli).
         ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc), await subtopicEdits(c.env)) } : {}),
         ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId } : {}), ...(qrBot ? { qr: "bot" as const } : {}),
+        // The QR code «Стекло» (Mi 2026-12-21): moved across by hand on the card, and when it shows.
+        ...(dalilId || qrBot ? qrPlace(body.subtitles?.qrX, body.qrWhen) : {}),
         ...(stopFade ? { stopFade } : {}) },
     });
   } catch (e) {

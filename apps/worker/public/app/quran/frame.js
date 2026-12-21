@@ -8,6 +8,7 @@ import { gradeCss } from "./lookstudio.js?v=20261216cut";
 import { rowLabel } from "./drum.js?v=20261221smooth";
 import { frameBars, logoBaseY, logoDesignY } from "./zones.js?v=20261221bars";
 import { logoPad } from "../logostyle.js";
+import { qrGeom, qrHTML, qrInfo, qrLayoutOf, qrLines, qrModulePx, qrSpot, QR_FONTS } from "./qrlook.js?v=20261221qr";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
 const WAIT_AR = "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا", WAIT_TR = "Воистину, за каждой тягостью наступает облегчение.";
@@ -403,7 +404,7 @@ export function initFrame(H) {
    * Чёрные полосы карточки, как decoLines в ass.ts: полосы, край окна (мягкий переход 150 px в чёрное или золотая нить
    * 3 px, гаснущая к бокам на десятой части кадра и прерванная у QR-кода) и затемнение низа под подписи (72 % у края).
    */
-  function barsHTML(fb, F, gold, qrCut, cq) {
+  function barsHTML(fb, F, gold, cut, cq) {
     const tb = fb.top * 100, bb = fb.bottom * 100;
     let h = (tb ? `<i class="pk-pbar" style="top:0;height:${tb}%"></i>` : "") + (bb ? `<i class="pk-pbar" style="bottom:0;height:${bb}%"></i>` : "");
     if (fb.window && fb.edge === "soft") {
@@ -413,12 +414,13 @@ export function initFrame(H) {
     if (fb.window && fb.edge === "gold") {
       const ramp = cq(F.w * 0.1), th = cq(3), c0 = `${gold}00`;
       const full = `linear-gradient(90deg,${c0},${gold} ${ramp},${gold} calc(100% - ${ramp}),${c0})`;
-      const thread = (edge, cut) => cut
-        ? `<i class="pk-pbar" style="${edge};height:${th};right:auto;width:calc(50% - ${cq(cut)});background:linear-gradient(90deg,${c0},${gold} ${ramp},${gold})"></i>`
-          + `<i class="pk-pbar" style="${edge};height:${th};left:auto;width:calc(50% - ${cq(cut)});background:linear-gradient(90deg,${gold},${gold} calc(100% - ${ramp}),${c0})"></i>`
+      // Нить прерывается вокруг QR-кода, где бы он ни стоял (его сдвигают пальцем): `cut` — его середина и полуширина с полем.
+      const thread = (edge, c) => c
+        ? `<i class="pk-pbar" style="${edge};height:${th};right:auto;width:${cq(Math.max(0, c.mid - c.half))};background:linear-gradient(90deg,${c0},${gold} ${ramp},${gold})"></i>`
+          + `<i class="pk-pbar" style="${edge};height:${th};left:auto;width:${cq(Math.max(0, F.w - c.mid - c.half))};background:linear-gradient(90deg,${gold},${gold} calc(100% - ${ramp}),${c0})"></i>`
         : `<i class="pk-pbar" style="${edge};height:${th};background:${full}"></i>`;
-      if (tb) h += thread(`top:calc(${tb}% - ${cq(1.5)})`, qrCut);
-      if (bb) h += thread(`bottom:calc(${bb}% - ${cq(1.5)})`, 0);
+      if (tb) h += thread(`top:calc(${tb}% - ${cq(1.5)})`, cut);
+      if (bb) h += thread(`bottom:calc(${bb}% - ${cq(1.5)})`, null);
     }
     if (fb.shade > 0) {
       const st = [0, 0.25, 0.5, 0.75, 1].map((t) => `rgba(0,0,0,${(0.72 * Math.pow(t, 1.3)).toFixed(3)}) ${t * 100}%`).join(",");
@@ -426,6 +428,60 @@ export function initFrame(H) {
     }
     return h;
   }
+  // ---------- QR-код «Стекло» (Mi 2026-12-21) ----------
+  // Строки меряет холст теми шрифтами, что рисуют их в ролике (Amiri, Oswald), до прихода шрифта — запасным; когда
+  // шрифты догрузились, мерки забываются, и экран перерисовывает надписи (loadingdone в screen.js).
+  const qrMeasured = new Map();
+  let qrCtx = null, qrFontsAsked = false;
+  if (typeof document !== "undefined" && document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => qrMeasured.clear());
+  function qrMeasure(font, text) {
+    const k = `${font}|${text}`;
+    let v = qrMeasured.get(k);
+    if (v) return v;
+    if (!qrCtx) qrCtx = document.createElement("canvas").getContext("2d");
+    const f = QR_FONTS[font];
+    qrCtx.font = `${f.weight} 400px "${f.family}"`; qrCtx.direction = "ltr"; qrCtx.textAlign = "left"; qrCtx.textBaseline = "alphabetic";
+    const m = qrCtx.measureText(text);
+    v = { l: -m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, t: -m.actualBoundingBoxAscent, b: m.actualBoundingBoxDescent, adv: m.width };
+    qrMeasured.set(k, v);
+    return v;
+  }
+  /**
+   * QR-код на карточке: есть ли он, его раскладка (строка у вида с окном, столбик в углу), размер и место — те же
+   * числа, что у ролика (qrGeom = seg/qr.py, qrSpot = сборка). Сведения о суре — по первому выбранному аяту.
+   */
+  function qrOf(l, fb, F, lb) {
+    if (!H.qrShown()) return null;
+    const q = cfg().qr, row = (H.rows() || [])[0];
+    const info = q && row ? qrInfo(`${row.surah}:${row.from}`, q, D.surahs.map((x) => x.name)) : null;
+    if (!qrFontsAsked && document.fonts && document.fonts.load) {
+      qrFontsAsked = true;
+      Promise.all([document.fonts.load('600 40px "Oswald"', "СУРА"), document.fonts.load('700 40px "Amiri"', "سورة")]).then(() => { qrMeasured.clear(); H.repaint(); }, () => {});
+    }
+    const W = F.w, layout = qrLayoutOf(fb);
+    const g = qrGeom(info ? qrLines(info, H.qrSources() ? "sources" : "bot") : [], qrModulePx(W), layout, qrMeasure);
+    // Логотип в левом верхнем углу (свой угол или место из «Настройки → Логотип») уводит код в правый.
+    const lgTL = !!(lb && !lb.stack && (typeof lb.lg.x === "number" && typeof lb.lg.y === "number" ? lb.lg.x < 0.5 && lb.lg.y < 0.3 : lb.lg.corner === "topLeft"));
+    const x = P(l.id).qrX;
+    const spot = qrSpot(fb, W, F.h, g.w, g.h, lgTL, typeof x === "number" ? x : null);
+    return { g, spot, win: layout === "row", info };
+  }
+  /**
+   * Слой QR-кода: разметка (меняется, только когда меняется сам код) и место. Карточка — в единицах карточки; редактор
+   * стиля (QR-код — слой в его «Слоях», Mi 2026-12-21) передаёт свой кадр `o.F`, украшения своего стиля `o.deco` и
+   * перевод пикселей кадра в пиксели экрана `o.cq`.
+   */
+  function qrLayer(l, o = {}) {
+    const ed = !!o.F;
+    if (!ed && !l.pv) return null;
+    const F = o.F || fmtOf(), W = F.w, fb = frameBars(ed ? o.deco : l.pv.deco, W, F.h), Q = qrOf(l, fb, F, ed ? null : logoBox());
+    if (!Q) return null;
+    const cq = o.cq || ((px) => `${(px / (W / 100)).toFixed(2)}cqw`);
+    const lg = H.logo(), logoUrl = lg && lg.has && lg.enabled && lg.url ? lg.url : "";
+    const label = H.qrSources() ? "QR-код: источники тафсира" : "QR-код: создай свой ролик";
+    return { html: qrHTML({ g: Q.g, W, uid: l.id, logoUrl, cq, label }), left: cq(Q.spot.x), top: cq(Q.spot.y), x: Q.spot.x, w: Q.g.w, W };
+  }
+
   /** Слои текста карточки вида: перенос `pinFrame` прежней ленты (те же единицы, размеры, места), плюс включение слоёв,
    *  формат и перенос подписей. Каждая подпись — обёртка [data-u] (её место) с самой надписью [data-k] внутри. */
   function textHTML(l, smp) {
@@ -506,11 +562,13 @@ export function initFrame(H) {
     // подписью суры, если она у самого верха, и целиком на картинке, если у вида чёрные полосы; его можно перенести.
     // Логотип в углу или на своём месте из редактора стоит там же, где в ролике, и в столбик не входит.
     const lb = logoBox();
+    const Q = l.pv ? qrOf(l, fb, F, lb) : null;
     let logo = "";
     if (lb) {
       const { lg, w, h } = lb, img = `<img class="pk-logo" data-k="logo" alt="" draggable="false" src="${esc(lg.url)}" style="width:${cq(w)};height:${cq(h)};opacity:${Number(lg.opacity ?? 1).toFixed(2)}">`;
       if (lb.stack) {
-        const y = logoDesignY(logoBaseY(lg, F.h, h), pv.label.place === "top" && label ? pv.label.y : null, fb.top);
+        // У вида с окном логотип встаёт под QR-кодом, который стоит серединой на границе окна (как в ролике, ass.ts).
+        const y = logoDesignY(logoBaseY(lg, F.h, h), pv.label.place === "top" && label ? pv.label.y : null, Q && Q.win ? fb.top + Q.g.h / 2 / F.h : fb.top);
         logo = `<div class="pk-pabs" data-u="logo" ${spot("logo", `top:calc(${(y * 100).toFixed(2)}% - ${cq(h / 2)})`)}">${img}</div>`;
       } else {
         // Те же числа, что logoPos в сборке: отступы 48 px сбоку, 120 сверху и 160 снизу считаются до самого логотипа.
@@ -521,27 +579,16 @@ export function initFrame(H) {
         logo = `<div class="pk-lgfix" style="left:${cq(left)};top:${cq(top)}">${img}</div>`;
       }
     }
-    // «Паспорт ролика» (Mi 2026-12-19): QR-код источников цитат — отдельный слой, как логотип; без тафсира из «Цитат» —
-    // код в бот с подписью «Создать Reels» (тот же размер: ссылка тоже версии 3). Те же числа, что qrPos и
-    // drawQr в сборке: модуль 0,46 % ширины кадра, плашка 35 × 40,2 модуля, верхний правый угол ниже полосы плеера
-    // (7,5 % высоты у 9:16): левый, а правый — если в левом верхнем углу логотип.
-    let qr = "", qrCut = 0;
-    if (H.qrShown()) {
-      const mod = Math.max(3, Math.round(W * 0.0046)), qw = 35 * mod, qh = qw * 201 / 175;
-      const lgTL = lb && !lb.stack && (typeof lb.lg.x === "number" && typeof lb.lg.y === "number" ? lb.lg.x < 0.5 && lb.lg.y < 0.3 : lb.lg.corner === "topLeft");
-      const mx = Math.round(W * 0.045), my = F.h / W > 1.5 ? Math.round(F.h * 0.075) : mx;
-      // Вид с окном: плашка серединой на верхней границе окна, посередине кадра (qrPos в сборке).
-      const win = fb.window && fb.top > 0;
-      qrCut = win ? qw / 2 + Math.round(W * 0.022) : 0;
-      qr = `<div class="pk-lgfix" style="left:${cq(win ? (W - qw) / 2 : lgTL ? W - qw - mx : mx)};top:${cq(win ? Math.round(fb.top * F.h) - qh / 2 : my)}"><img class="pk-logo" data-k="qr" alt="${H.qrSources() ? "QR-код источников" : "QR-код: создать Reels"}" draggable="false" src="./${H.qrSources() ? "qr-sample.svg" : "qr-sample-reels.svg"}" style="width:${cq(qw)};height:${cq(qh)};opacity:1"></div>`;
-    }
+    // QR-код рисует свой слой карточки (qrLayer, screen.js): его появление не повторяется, когда меняется текст.
+    // Здесь только то, что от него зависит: нить окна прерывается вокруг него, логотип встаёт под ним.
+    const qrCut = Q && Q.win ? { mid: Q.spot.x + Q.g.w / 2, half: Q.g.w / 2 + Math.round(W * 0.022) } : null;
     const recEl = p.reciter ? `<div class="pk-pabs" data-u="rec" ${spot("rec", `bottom:${((1 - pv.rec.y) * 100).toFixed(2)}%`)}"><div class="pk-prec" data-k="rec" style="${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? `text-shadow:0 0 ${cq(13)} rgba(255,255,255,.55);` : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div></div>` : "";
     return barsHTML(fb, F, d.color, qrCut, cq)
       + (label && !labIn ? `<div class="pk-pabs lb" data-u="lb" ${spot("label", `top:${(pv.label.y * 100).toFixed(2)}%`)}">${lab(false)}</div>` : "")
       + (block ? `<div class="pk-pblock" style="${place};${plate}">${block}</div>` : "")
       + (trPlace === "free" && trHTML ? `<div class="pk-pabs" style="position:absolute;white-space:normal;bottom:${((1 - pv.tr.y) * 100).toFixed(2)}%;left:${side};right:${side}">${trHTML}</div>` : "")
       + (d.line === "fixed" && !(lineWithHead && (head || topic)) ? `<div class="pk-pabs" data-u="ln" data-fixed="1" data-z="${d.positionY < 0.5 ? "top" : "bottom"}" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
-      + heads + logo + qr + recEl;
+      + heads + logo + recEl;
   }
 
   // ---------- фон кадра ----------
@@ -660,6 +707,6 @@ export function initFrame(H) {
   }
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
-    buildTL, tl: () => TL, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, geom, sample, sampleFor, selLabel, headText, textHTML, LAYERS, zonesOf, zoneOf,
+    buildTL, tl: () => TL, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, geom, sample, sampleFor, selLabel, headText, textHTML, qrLayer, LAYERS, zonesOf, zoneOf,
     GRAIN_URL, vigUrl, shotsOf, shotAt, drawShot, drawCover, shotKey, fontBy, logoBox, cardId };
 }

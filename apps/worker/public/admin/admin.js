@@ -144,6 +144,24 @@ async function loadStats() {
     funnel.append(row);
   });
 
+  // Переходы по ссылкам и QR-кодам (Mi 2026-12-21): сколько пришло из QR в ролике, из описаний в YouTube, Pinterest, Telegram.
+  const links = $("links");
+  links.replaceChildren();
+  const rows = s.links || [];
+  const most = Math.max(1, ...rows.map((r) => r.clicks));
+  for (const r of rows) {
+    const row = el("div", "step");
+    const head = el("div", "row");
+    head.append(el("span", "", r.label), el("span", "muted", `${r.clicks} перех. · ${r.users} чел. · ${r.fresh} новых`));
+    const bar = el("div", "bar");
+    const fill = el("i");
+    fill.style.width = `${(r.clicks / most) * 100}%`;
+    bar.append(fill);
+    row.append(head, bar);
+    links.append(row);
+  }
+  if (!rows.some((r) => r.clicks)) links.append(el("p", "muted", "За этот период по ссылкам и QR-кодам ещё никто не пришёл"));
+
   const daily = $("daily");
   daily.replaceChildren();
   const maxU = Math.max(1, ...s.daily.map((d) => d.users));

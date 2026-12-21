@@ -535,7 +535,8 @@ export async function runPublication(env: Env, pubId: string, f: Fetch = fetch):
     const access = await accessToken(env, acc, f);
     const obj = await env.BUCKET.get(job.output_key);
     if (!obj) throw new PublishError("Готовый файл уже удалён из хранилища.");
-    const texts = postTexts(job.project_title, quranCaption(job), pub.platform);
+    // The links in the description carry the platform's mark: the admin counts who came from YouTube or Pinterest.
+    const texts = postTexts(job.project_title, quranCaption(job, pub.platform === "youtube" ? "yt" : "pin"), pub.platform);
     let remoteId: string, url: string;
     if (pub.platform === "youtube") {
       remoteId = await uploadYouTube(access, { body: obj.body, size: obj.size }, { ...texts, privacy: pub.privacy === "unlisted" ? "unlisted" : "public" }, f);

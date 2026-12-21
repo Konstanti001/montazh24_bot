@@ -117,7 +117,7 @@ export function mountScreen(A, H) {
   function buildPins() {
     pins.innerHTML = A.looks().map((l) => `<div class="ph" data-id="${l.id}" role="radio" tabindex="0" aria-checked="false" aria-label="Вид «${esc(l.title)}»">`
       + `<span class="pv"><span class="scr"><span class="fr"><span class="pk-pbg"><span class="shot on"><canvas></canvas></span><span class="shot"><canvas></canvas></span><i class="fxv"></i></span>`
-      + `<i class="pk-pfx vig"></i><i class="pk-pfx pk-pgrain"></i><span class="pk-pdim"></span><span class="txt"></span><i class="guide"></i></span><i class="fld t"></i><i class="fld b"></i><span class="sten"></span></span></span>`
+      + `<i class="pk-pfx vig"></i><i class="pk-pfx pk-pgrain"></i><span class="pk-pdim"></span><span class="txt"></span><span class="qrl"></span><i class="guide"></i></span><i class="fld t"></i><i class="fld b"></i><span class="sten"></span></span></span>`
       + `<span class="pk-pn">${esc(l.title)}</span></div>`).join("");
   }
   const scaleOf = (el) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1);
@@ -160,9 +160,24 @@ export function mountScreen(A, H) {
   }
   /** У своего стиля что-то перенесено пальцем: подписи или сдвиг текста. Без этого ролик собирается, как раскладывает редактор. */
   const ownMoved = (p) => Object.keys(p.at || {}).length > 0 || Math.abs(p.dy || 0) >= 0.002;
+  /**
+   * Слой QR-кода «Стекло» (Mi 2026-12-21). Свой, а не в надписях: надписи переписываются с каждым новым текстом аята,
+   * а появление кода (стекло, затем строки по одной) должно играть один раз. Разметка меняется, только когда меняется сам
+   * код (сура, призыв, логотип, формат); место ставится отдельно, поэтому перенос пальцем появление не повторяет.
+   */
+  let qrDragPin = null;
+  function paintQr(pin, l) {
+    const box = pin.querySelector(".qrl");
+    if (!box) return;
+    const q = A.qrLayer(l), html = q ? q.html : "";
+    if (box._html !== html) { box._html = html; box.innerHTML = html; }
+    const el = box.firstElementChild;
+    if (el && q && qrDragPin !== pin) { el.style.left = q.left; el.style.top = q.top; }
+  }
   function paintText(pin, smp) {
     const l = A.lookOf(pin.dataset.id), p = P(l.id), fr = pin.querySelector(".fr");
     setTxt(fr.querySelector(".txt"), A.textHTML(l, smp || A.sample()));
+    paintQr(pin, l);
     fr.style.setProperty("--dy", `${(p.dy * fr.offsetHeight).toFixed(1)}px`);
     // Цвет звучащего слова — как в ролике: второй цвет вида, а если он равен цвету аята, золото (`pv.ar.hl` с сервера).
     fr.style.setProperty("--hl", (l.pv && l.pv.ar.hl) || "#F5C451");
@@ -536,26 +551,32 @@ export function mountScreen(A, H) {
     const pin = e.target.closest(".ph"), on = pin && pin.classList.contains("on") && S.format !== "mp3" && !(H.locked && H.locked()) && !!A.lookOf(pin.dataset.id).pv;
     const lay = on ? e.target.closest(".txt [data-u]:not([data-fixed])") : null;
     g = { id: e.pointerId, x: e.clientX, y: e.clientY, left: pins.scrollLeft, mode: "", pin, mouse: e.pointerType === "mouse", lay,
-      blk: on && !lay ? e.target.closest(".pk-pblock") : null };
+      blk: on && !lay ? e.target.closest(".pk-pblock") : null, qr: on ? e.target.closest(".qrl .pk-qr") : null };
   });
   pins.addEventListener("pointermove", (e) => {
     if (!g || e.pointerId !== g.id) return;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (!g.mode) {
-      if ((g.lay || g.blk) && Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx)) {
+      // QR-код переносится пальцем влево и вправо (Mi 2026-12-21: «смещать влево-вправо… штрих-код»).
+      if (g.qr && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
+        g.mode = "qr"; qrStart(g);
+        try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ }
+      }
+      else if ((g.lay || g.blk) && Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx)) {
         if (g.lay) { g.mode = "layer"; layerStart(g); } else { g.mode = "text"; textStart(g); }
         try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ }
       }
       else if (g.mouse && Math.abs(dx) > 5 && S.format !== "mp3") { g.mode = "scroll"; pins.classList.add("drag"); try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ } }
       else return;
     }
-    if (g.mode === "text") textMove(g, dy); else if (g.mode === "layer") layerMove(g, dy); else pins.scrollLeft = g.left - dx / scaleOf(pins);
+    if (g.mode === "text") textMove(g, dy); else if (g.mode === "layer") layerMove(g, dy); else if (g.mode === "qr") qrMove(g, dx); else pins.scrollLeft = g.left - dx / scaleOf(pins);
   });
   const gEnd = (e) => {
     if (!g || e.pointerId !== g.id) return;
     const m = g; g = null;
     if (m.mode === "text") textEnd(m);
     if (m.mode === "layer") layerEnd(m);
+    if (m.mode === "qr") qrEnd(m);
     if (m.mode === "scroll") { pins.classList.remove("drag"); scrollToPin(curPin()); }
     if (m.mode) { noClick = true; setTimeout(() => { noClick = false; }, 80); }
   };
@@ -581,6 +602,36 @@ export function mountScreen(A, H) {
     const all = pinsAll(), i = all.indexOf(curPin()) + s;
     if (all[i]) { e.preventDefault(); scrollToPin(all[i]); }
   });
+
+  // ---------- перенос QR-кода влево и вправо ----------
+  // Код едет за пальцем 1:1, не ближе 4,5 % ширины кадра к краям (как qrSpot в сборке), у середины кадра прилипает
+  // (±2 % ширины) и показывает направляющую; место — середина кода долей ширины (`qrX` вида).
+  function qrStart(m) {
+    const l = A.lookOf(m.pin.dataset.id), q = A.qrLayer(l);
+    if (!q) { m.mode = "none"; return; }
+    m.fr = m.pin.querySelector(".fr"); m.l = l; m.q = q; m.nx = q.x;
+    m.ppf = m.fr.getBoundingClientRect().width / q.W;
+    qrDragPin = m.pin;
+    m.qr.classList.add("lift");
+  }
+  function qrMove(m, dx) {
+    if (!m.q) return;
+    const { W, w } = m.q, mx = Math.round(W * 0.045), guide = m.fr.querySelector(".guide");
+    let nx = clamp(m.q.x + dx / m.ppf, mx, W - w - mx);
+    const mid = (W - w) / 2, snap = Math.abs(nx - mid) < W * 0.02;
+    if (snap) nx = mid;
+    m.nx = nx;
+    m.qr.style.left = `${(nx / (W / 100)).toFixed(2)}cqw`;
+    guide.classList.toggle("on", snap); guide.classList.toggle("vert", snap);
+  }
+  function qrEnd(m) {
+    qrDragPin = null;
+    if (!m.q) return;
+    m.qr.classList.remove("lift");
+    const guide = m.fr.querySelector(".guide"); guide.classList.remove("on", "vert");
+    P(m.l.id).qrX = Math.round(((m.nx + m.q.w / 2) / m.q.W) * 1000) / 1000;
+    paintText(m.pin);
+  }
 
   // ---------- перетаскивание текста вверх и вниз ----------
   const safeZone = () => (S.format === "9:16" ? { top: 0.1, bottom: S.stencil ? 0.2 : 0.14 } : { top: 0.04, bottom: 0.04 });
@@ -694,11 +745,23 @@ export function mountScreen(A, H) {
       // Логотип в углу или на своём месте из «Настройки → Логотип» стоит там же, где в ролике: переносится только тот, что посередине.
       logo: () => [["Настроить", () => H.openLogo()], ...(el.closest('[data-u="logo"]') ? mv("logo") : []), ["Скрыть", () => setFlag("logoOn", false)]],
       // «Паспорт ролика»: QR-код на страницу источников цитат стоит на своём месте, как логотип в углу.
-      qr: [["Цитаты", () => H.openTafsir()], ["Скрыть", () => setFlag("qrOn", false)]],
+      // «Когда» (Mi 2026-12-21): QR-код на весь ролик, только в начале или только в конце.
+      qr: [["Цитаты", () => H.openTafsir()], ["Когда", () => qrWhenMenu(r)], ["Скрыть", () => setFlag("qrOn", false)]],
     }[k];
     if (!acts) return;
     const c = mk("div", "callout");
     (typeof acts === "function" ? acts() : acts).forEach(([t, fn]) => { const b = mk("button", "", t); b.type = "button"; b.onclick = () => { closeFloat(); fn(); }; c.append(b); });
+    floatAt(c, r.left + r.width / 2, r.top, { align: "center", above: true });
+  }
+  /** Когда виден QR-код: выбранный пункт с галочкой, как меню iOS. */
+  const QR_WHEN_NAMES = [["all", "Весь ролик"], ["start", "В начале"], ["end", "В конце"]];
+  function qrWhenMenu(r) {
+    const c = mk("div", "callout"), now = H.qrWhen();
+    QR_WHEN_NAMES.forEach(([v, t]) => {
+      const b = mk("button", v === now ? "on" : "", v === now ? `✓ ${t}` : t); b.type = "button";
+      b.onclick = () => { closeFloat(); H.setQrWhen(v); };
+      c.append(b);
+    });
     floatAt(c, r.left + r.width / 2, r.top, { align: "center", above: true });
   }
   function editTitle() {

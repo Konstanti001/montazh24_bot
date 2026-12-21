@@ -23,6 +23,7 @@ export * from "./quran-markup.ts";
 export * from "./tafsir-quotes.ts";
 export * from "./yt-trends.ts";
 export * from "./dalil.ts";
+export * from "./qrlook.ts";
 export * from "./factory.ts";
 export * from "./tafsir-books.ts";
 export * from "./ayah-analysis.ts";

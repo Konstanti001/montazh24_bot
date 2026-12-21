@@ -1,0 +1,180 @@
+// QR-код «Стекло» на карточке вида (Mi 2026-12-21: «стеклянная, красивая»; сведения о суре подставляются сами и
+// «встраиваются» в прямоугольник без пустот; код кружками с маленьким логотипом; «Источники тафсира» красным, без тафсира
+// призыв синим; сдвиг влево-вправо). Те же числа, что packages/shared/src/qrlook.ts и seg/qr.py в ролике: тест
+// tests/quran-qrlook.test.mjs сверяет копии. На карточке код — образец со ссылкой в бот; настоящая ссылка (страница
+// источников) появляется при сборке ролика.
+
+export const QR_LOOK = {
+  version: 4, modules: 33, quiet: 3,
+  pad: 2.2, gap: 0.9, colGap: 3,
+  radius: 4.2, tileRadius: 2.2,
+  dot: 0.46, eyeOuter: 2.6, eyeInner: 1.3,
+  logo: 9,
+};
+export const QR_ANIM = { plateMs: 350, lineStartMs: 200, lineMs: 400, lineStepMs: 70, outMs: 300, fps: 30 };
+export const QR_CTA = {
+  sources: { text: "ИСТОЧНИКИ ТАФСИРА", color: "#FF6961" },
+  bot: { text: "СОЗДАЙ СВОЙ РОЛИК", color: "#409CFF" },
+};
+export const QR_FONTS = { ar: { family: "Amiri", weight: 700 }, ru: { family: "Oswald", weight: 600 } };
+export const QR_WHEN = ["all", "start", "end"];
+export const QR_SHOW_SEC = 6;
+/** Модуль кода в кадре: 5 px при ширине 1080. */
+export const qrModulePx = (W) => Math.max(3, Math.round(W * 0.0046));
+/** Как размывается картинка под стеклом в ролике (gblur sigma в qrFilters). */
+export const qrBlurPx = (W) => Math.max(4, Math.round(W * 0.011));
+/** «Строка» у вида с окном (код на границе полос), «столбик» в углу кадра (qrLayoutFor в сборке). */
+export const qrLayoutOf = (fb) => (fb && fb.window && fb.top > 0 ? "row" : "column");
+
+/**
+ * Образец кода на карточке: ссылка в бот (REELS_QR_LINK), версия 4, без логотипа коррекция M, с логотипом Q — как в
+ * ролике. Строки по 33 модуля, base36.
+ */
+const SAMPLE = {
+  M: "3x3i9a7.20atpa9.2vhckm5.2vaptnh.2vds40t.20ja8u9.3xbl6yn.7obuo.2bkfezk.3io20v5.3g4rshh.18gvivt.3vngbbu.2fai9hn.cmyj0m.gay9g2.v0gore.3j4lb1k.l7zs79.1r613s0.3uzkc8i.79qfu3.3uyfkgx.1ou2g2o.2gm92ph.imazf.3x6qony.20jjqqb.2ve8xkr.2vjgkbi.2vh6scx.20ekvt0.3xe1a5a",
+  Q: "3x60prz.20l5rnl.2vh7ja5.2vp3p7h.2vq4h99.20cntj5.3xbl6yn.dfl6o.1gpjq3e.1dmrf32.3k4ookf.1duz6nb.3v96slc.289e4vg.6jbg44.2z7k711.17zgwkw.ssxjp.3xi87l9.1vhsee6.nlirvu.220k7g8.2a2g1r7.2lxgoxj.3v2cl4j.g7cwm.3x6fl90.20maeqm.2vovkz6.2vmdzcd.2vftu43.20lvewv.3x17mm0",
+};
+export const sampleRows = (logo) => SAMPLE[logo ? "Q" : "M"].split(".").map((s) => parseInt(s, 36).toString(2).padStart(QR_LOOK.modules, "0"));
+
+/** Джуз аята по началам джузов (`juz` из /quran/config). */
+export function juzOf(juz, s, a) {
+  let j = 1;
+  juz.forEach(([js, ja], i) => { if (s > js || (s === js && a >= ja)) j = i + 1; });
+  return j;
+}
+/** Сведения о суре первого аята ролика, как qrInfo в shared: `q` — `qr` из /quran/config, `ru` — русские названия сур. */
+export function qrInfo(key, q, ru) {
+  const [s, a] = String(key || "").split(":").map(Number);
+  if (!q || !s || !a || s < 1 || s > 114 || !q.ar[s - 1] || !ru[s - 1]) return null;
+  return { ar: `سورة ${q.ar[s - 1]}`, ru: String(ru[s - 1]).toUpperCase(), place: q.medinan.includes(s) ? "МЕДИНСКАЯ" : "МЕККАНСКАЯ", surah: s, juz: juzOf(q.juz, s, a) };
+}
+/** Строки колонки сверху вниз (qrLines в shared). */
+export function qrLines(info, kind) {
+  return [
+    { text: info.ar, font: "ar", track: 0, color: "#FFFFFF", alpha: 1 },
+    { text: info.ru, font: "ru", track: 0.04, color: "#FFFFFF", alpha: 1 },
+    { text: info.place, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 },
+    { text: `СУРА ${info.surah} · ДЖУЗ ${info.juz}`, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 },
+    { text: QR_CTA[kind].text, font: "ru", track: 0.06, color: QR_CTA[kind].color, alpha: 1 },
+  ];
+}
+
+const REF = 400;
+/**
+ * Чернила строки при размере REF (left, top, right, bottom от пера на базовой линии), как ink() в qr.py: с разрядкой —
+ * по буквам. `m(text)` меряет кусок текста: { l, t, r, b, adv }.
+ */
+export function inkOf(m, text, track) {
+  if (!track) { const x = m(text); return [x.l, x.t, x.r, x.b]; }
+  let x = 0, l = 1e9, t = 1e9, r = -1e9, b = -1e9;
+  for (const ch of text) {
+    const q = m(ch);
+    if (ch !== " ") { l = Math.min(l, x + q.l); t = Math.min(t, q.t); r = Math.max(r, x + q.r); b = Math.max(b, q.b); }
+    x += q.adv + track * REF;
+  }
+  return [l, t, r, b];
+}
+
+/**
+ * Раскладка как в qr.py (в пикселях кадра): размер стекла (целые чётные пиксели), место квадрата с кодом и каждой
+ * строки (размер шрифта, перо на базовой линии). `measure(font, text)` меряет кусок текста шрифтом "ar" или "ru"
+ * размером REF; null — шрифты ещё не готовы.
+ */
+export function qrGeom(lines, mod, layout, measure) {
+  const L = QR_LOOK, q4 = (v) => Math.round(v * mod * 4) / 4;
+  const tile = (L.modules + 2 * L.quiet) * mod, pad = q4(L.pad), gap = q4(L.gap), colgap = q4(L.colGap);
+  const refs = lines.map((x) => inkOf((t) => measure(x.font, t), x.text, x.track));
+  const ratio = refs.reduce((s, b) => s + (b[3] - b[1]) / Math.max(1, b[2] - b[0]), 0);
+  const k = lines.length;
+  let W, H, lx, ly, wc;
+  if (layout === "row") {
+    wc = k ? (tile - gap * Math.max(0, k - 1)) / ratio : 0;
+    W = pad + tile + (k ? colgap + wc : 0) + pad; H = tile + 2 * pad; lx = pad + tile + colgap; ly = pad;
+  } else {
+    wc = tile;
+    const hl = k ? wc * ratio + gap * Math.max(0, k - 1) : 0;
+    W = tile + 2 * pad; H = pad + tile + (k ? colgap + hl : 0) + pad; lx = pad; ly = pad + tile + colgap;
+  }
+  const w = 2 * Math.round(W / 2), h = 2 * Math.round(H / 2);
+  let y = ly;
+  const items = lines.map((x, i) => {
+    const b = refs[i], px = (REF * wc) / Math.max(1, b[2] - b[0]), s = px / REF;
+    const it = { ...x, px, x: lx - b[0] * s, y: y - b[1] * s };
+    y += (b[3] - b[1]) * s + gap;
+    return it;
+  });
+  return { w, h, mod, tile, tx: pad, ty: pad, wc, layout, items };
+}
+
+/**
+ * Где стоит код (левый верхний угол, px), как qrSpot в сборке: у вида с окном серединой на верхней границе окна,
+ * посередине; иначе в верхнем углу под полосой плеера — левом, а правом, если в левом верхнем углу логотип. Сдвинутый
+ * пальцем (`x` — его середина, доля ширины) держит свою высоту и не ближе 4,5 % ширины к краям.
+ */
+export function qrSpot(fb, W, H, w, h, logoTL, x) {
+  const mx = Math.round(W * 0.045), even = (v) => 2 * Math.round(v / 2);
+  const side = (cx) => even(Math.max(mx, Math.min(W - w - mx, cx - w / 2)));
+  if (fb.window && fb.top > 0) return { x: side(x != null ? x * W : W / 2), y: Math.max(0, even(fb.top * H - h / 2)) };
+  const my = H / W > 1.5 ? Math.round(H * 0.075) : mx;
+  return { x: x != null ? side(x * W) : even(logoTL ? W - w - mx : mx), y: even(my) };
+}
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const n2 = (v) => +v.toFixed(2);
+
+/** Код кружками и скруглённые «глазки» (draw_code в qr.py), квадрат логотипа в центре закрыт. */
+function codeSvg(rows, ox, oy, m, logo) {
+  const n = rows.length, L = QR_LOOK, r = L.dot * m;
+  const eyes = [[0, 0], [n - 7, 0], [0, n - 7]];
+  const inEye = (x, y) => eyes.some(([ex, ey]) => ex <= x && x < ex + 7 && ey <= y && y < ey + 7);
+  const a = Math.floor((n - L.logo) / 2), box = logo ? [a, a + L.logo] : null;
+  let d = "";
+  rows.forEach((row, y) => {
+    for (let x = 0; x < n; x++) {
+      if (row[x] !== "1" || inEye(x, y) || (box && box[0] <= x && x < box[1] && box[0] <= y && y < box[1])) continue;
+      const cx = ox + (x + 0.5) * m, cy = oy + (y + 0.5) * m;
+      d += `M${n2(cx - r)} ${n2(cy)}a${n2(r)} ${n2(r)} 0 1 0 ${n2(2 * r)} 0a${n2(r)} ${n2(r)} 0 1 0 ${n2(-2 * r)} 0`;
+    }
+  });
+  let s = `<path d="${d}" fill="#111"/>`;
+  const ro = L.eyeOuter * m, ri = L.eyeInner * m;
+  for (const [ex, ey] of eyes) {
+    const x0 = ox + ex * m, y0 = oy + ey * m;
+    s += `<rect x="${n2(x0)}" y="${n2(y0)}" width="${n2(7 * m)}" height="${n2(7 * m)}" rx="${n2(ro)}" fill="#111"/>`
+      + `<rect x="${n2(x0 + m)}" y="${n2(y0 + m)}" width="${n2(5 * m)}" height="${n2(5 * m)}" rx="${n2(ro - 0.9 * m)}" fill="#fff"/>`
+      + `<rect x="${n2(x0 + 2 * m)}" y="${n2(y0 + 2 * m)}" width="${n2(3 * m)}" height="${n2(3 * m)}" rx="${n2(ri)}" fill="#111"/>`;
+  }
+  return { svg: s, box };
+}
+
+/**
+ * Разметка кода на карточке: стекло (картинка под ним размыта, как в ролике), светлая кромка ярче сверху, белый квадрат
+ * с кодом, логотип в центре и строки. Появляется, как в ролике: стекло 350 мс, строки по одной (CSS, screen.css);
+ * разметка та же — анимация не повторяется; место (left, top) страница ставит отдельно, поэтому перенос пальцем её
+ * тоже не повторяет. `cq(px)` переводит пиксели кадра в единицы карточки.
+ */
+export function qrHTML({ g, W, uid, logoUrl, cq, label }) {
+  const L = QR_LOOK, m = g.mod, R = L.radius * m, rim = Math.max(0.5, 0.5 * m);
+  const ox = g.tx + L.quiet * m, oy = g.ty + L.quiet * m;
+  const code = codeSvg(sampleRows(!!logoUrl), ox, oy, m, !!logoUrl);
+  let logo = "";
+  if (code.box) {
+    const x0 = ox + code.box[0] * m, side = (code.box[1] - code.box[0]) * m;
+    const y0 = oy + code.box[0] * m;
+    logo = `<rect x="${n2(x0)}" y="${n2(y0)}" width="${n2(side)}" height="${n2(side)}" rx="${n2(1.6 * m)}" fill="#fff"/>`
+      + `<image href="${esc(logoUrl)}" x="${n2(x0 + m)}" y="${n2(y0 + m)}" width="${n2(side - 2 * m)}" height="${n2(side - 2 * m)}" preserveAspectRatio="xMidYMid meet"/>`;
+  }
+  const slide = 0.25 * g.wc;
+  const rows = g.items.map((x, i) => {
+    const f = QR_FONTS[x.font];
+    const off = g.layout === "row" ? `--qx:${n2(slide)}px` : `--qy:${n2(slide * 0.4)}px`;
+    return `<text class="qrr" x="${n2(x.x)}" y="${n2(x.y)}" style="${off};animation-delay:${QR_ANIM.lineStartMs + i * QR_ANIM.lineStepMs}ms" font-family="${f.family}" font-weight="${f.weight}" font-size="${n2(x.px)}"${x.track ? ` letter-spacing="${n2(x.track * x.px)}"` : ""} fill="${x.color}"${x.alpha < 1 ? ` fill-opacity="${x.alpha}"` : ""}>${esc(x.text)}</text>`;
+  }).join("");
+  const gid = `qrim-${String(uid).replace(/[^\w-]/g, "_")}`;
+  return `<div class="pk-qr" data-k="qr" role="button" aria-label="${esc(label)}" style="width:${cq(g.w)};height:${cq(g.h)};--qr-r:${cq(R)};--qr-bl:${cq(qrBlurPx(W))}">`
+    + `<i class="qg"></i><svg viewBox="0 0 ${g.w} ${g.h}" aria-hidden="true">`
+    + `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".376"/><stop offset="1" stop-color="#fff" stop-opacity=".113"/></linearGradient></defs>`
+    + `<rect x="${n2(rim / 2)}" y="${n2(rim / 2)}" width="${n2(g.w - rim)}" height="${n2(g.h - rim)}" rx="${n2(R - rim / 2)}" fill="none" stroke="url(#${gid})" stroke-width="${n2(rim)}"/>`
+    + `<g class="qrc"><rect x="${n2(g.tx)}" y="${n2(g.ty)}" width="${g.tile}" height="${g.tile}" rx="${n2(L.tileRadius * m)}" fill="#fff" fill-opacity=".98"/>${code.svg}${logo}</g>`
+    + rows + `</svg></div>`;
+}
