@@ -4,9 +4,9 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261219fc";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { capRows, mountDrum } from "./drum.js?v=20261220fit";
-import { initFrame } from "./frame.js?v=20261220fit";
-import { mountScreen } from "./screen.js?v=20261220fit";
+import { capRows, mountDrum } from "./drum.js?v=20261220trc";
+import { initFrame } from "./frame.js?v=20261220trc";
+import { mountScreen } from "./screen.js?v=20261220trc";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -20,7 +20,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261220fit";
+import { openFactory, webPass } from "./factory.js?v=20261220trc";
 const KEPT = "quran-config";
 /** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */
 const FRESH_WAIT_MS = 1200;
@@ -2350,6 +2350,24 @@ function collectPrefs() {
   };
 }
 let saveTimer = null;
+// Шаги страницы с телефона владельца (Mi 2026-12-20: «посмотри лог, где он виснет»; белый экран при выборе чтеца на
+// iPhone, на стенде не повторяется). Каждый шаг уходит сразу: если страница зависнет, последний дошедший шаг и есть место.
+let trBeat = 0;
+function trace(msg) {
+  if (!S.cfg?.owner) return;
+  try {
+    fetch("/api/track", { method: "POST", keepalive: true, body: JSON.stringify({ step: "client_trace", detail: `${(performance.now() / 1000).toFixed(2)} ${msg}` }), headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } }).catch(() => {});
+  } catch { /* запись шагов не мешает странице */ }
+}
+/** Пульс на 20 с после выбора: где он оборвался, там страница и встала. */
+function traceBeat(what) {
+  clearInterval(trBeat);
+  let n = 0;
+  trBeat = setInterval(() => { trace(`beat ${what} ${++n}`); if (n >= 10) clearInterval(trBeat); }, 2000);
+}
+addEventListener("error", (e) => trace(`error ${e.message} @ ${String(e.filename || "").split("/").pop()}:${e.lineno}`));
+addEventListener("unhandledrejection", (e) => trace(`reject ${String(e.reason?.message || e.reason).slice(0, 200)}`));
+addEventListener("pagehide", () => trace("pagehide"));
 function savePrefsSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(() => savePrefs(false), 1200); }
 function savePrefs(leaving) {
   if (!S.cfg) return;
@@ -2833,6 +2851,7 @@ const H = {
   openAdmin: () => openAdmin(),
   openBuild: () => openPage("build", "Ролик"),
   openReciters: () => $("reciterField").click(),
+  trace: (m) => trace(m),
   openThemes: () => $("themesBtn").click(),
   listenToggle: () => listenToggle(),
   stopListen() { if (S.listening) stopReciter(); if (S.trPlay) stopTrListen(); if (S.tf.play) stopListen(); },
@@ -3030,7 +3049,9 @@ async function init() {
   // На едином экране — карточка «Стандартный», первая в ленте (Mi 2026-12-18).
   if (!S.pin && !hasOwnLook() && S.cfg.pins?.length) pickPin(q1() && S.cfg.std ? "std" : S.cfg.pins[0].id, true);
   $("reciter").onchange = () => {
-    stopReciter(); checkIstiadha(); hlRow(); paintReciters(); paintPins(); summary(); screen?.refreshTL(false); screen?.flags();
+    trace(`reciter change ${$("reciter").value} rows ${JSON.stringify(S.rows)}`);
+    stopReciter(); trace("stopReciter"); checkIstiadha(); trace("checkIstiadha"); hlRow(); paintReciters(); trace("paintReciters");
+    paintPins(); trace("paintPins"); summary(); trace("summary"); screen?.refreshTL(false); trace("refreshTL"); screen?.flags(); trace("flags");
     // Чтеца меняют и из шторки экрана (её событие не всплывает до <main>): выбор сохраняется сам.
     S.touched = true; savePrefsSoon();
     // An own reciter marks the ayahs he read together: the text is asked again (from the shared base, at once).
@@ -3042,18 +3063,19 @@ async function init() {
     loadAyahs().catch(() => {});
     requestAnimationFrame(() => pinToFront(S.pin || "", false));
   });
-  $("reciterField").onclick = () => openReciters({
+  $("reciterField").onclick = () => (trace("sheet open"), openReciters({
     list: S.cfg.reciters, value: $("reciter").value, need: S.rows.map((r) => r.surah), rows: S.rows,
     // «Своя запись» (Mi 2026-12-16): а запись без выбранных аятов ставит свои аяты.
     // В ленте «Контент-завода» аяты у поста свои: запись других аятов их не меняет и чтецом поста не встаёт.
     onPick: (id, recRanges) => {
+      trace(`pick ${id} ranges ${JSON.stringify(recRanges)}`); traceBeat("pick");
       if (recRanges && FZ?.cards()) { screen?.toast("В этой записи нет аятов поста"); return; }
       if (recRanges) setRows(recRanges);
       $("reciter").value = id; $("reciter").dispatchEvent(new Event("change"));
     },
     onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), ...verifyFrom() }) : null,
     onEditOwn: S.cfg.ownRec ? (recId) => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), recId, ...verifyFrom() }) : null,
-  });
+  }));
   // «Аяты по темам» (Mi 2026-12-16): значок книги в конце строки аятов; тема выбирает аяты, запись коллекции — и чтеца.
   if (S.cfg.ayahThemes) {
     $("topicRow").classList.remove("hidden");

@@ -81,7 +81,13 @@ api.get("/me", async (c) => {
 
 /** The Mini App reports a few steps about itself (for the admin's funnel). */
 api.post("/track", async (c) => {
-  const { step } = await c.req.json<{ step?: string }>().catch(() => ({ step: undefined }));
+  const { step, detail } = await c.req.json<{ step?: string; detail?: unknown }>().catch(() => ({ step: undefined, detail: undefined }));
+  // Шаги страницы с телефона владельца (Mi 2026-12-20: белый экран при выборе чтеца на iPhone, на стенде не повторяется).
+  if (step === "client_trace") {
+    if (!isOwner(c.env, c.get("user").id)) return c.json({ error: "forbidden" }, 403);
+    await logEvent(c.env, c.get("user").id, "client_trace", { detail: { t: String(detail ?? "").slice(0, 1500) } });
+    return c.json({ ok: true });
+  }
   if (!step || !CLIENT_STEPS.has(step)) return c.json({ error: "bad_step" }, 400);
   await logEvent(c.env, c.get("user").id, step as Step);
   return c.json({ ok: true });

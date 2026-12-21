@@ -3,7 +3,7 @@
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
 import { stackZones } from "./zones.js?v=20261220sf2";
-import { mountDrum } from "./drum.js?v=20261220fit";
+import { mountDrum } from "./drum.js?v=20261220trc";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf2";
@@ -1287,7 +1287,7 @@ export function mountScreen(A, H) {
     // Темы выбранных аятов и их границы (Mi 2026-12-19), только где открыты «Аяты по темам».
     topics: () => (H.topicsOn() ? H.themeList() : null), topicSrc: () => TOPIC_SRC_LABEL[H.topicSrc()] || "руку", topicMark: () => SRC_MARK[H.topicSrc()] || SRC_MARK.ruku, topicKey: () => H.topicSrc(),
     nextTopicSrc: () => { const order = ["ruku", "qul", "zuhayli"]; H.setTopicSrc(order[(order.indexOf(H.topicSrc()) + 1) % order.length]); },
-    onShow: () => { pause(); closeFloat(); dxBack = pushBack(() => drum.hide()); },
+    onShow: () => { H.trace?.("drum open"); pause(); closeFloat(); dxBack = pushBack(() => drum.hide()); },
     onHide: () => { if (dxBack) { dxBack(); dxBack = null; } } });
 
   // ---------- меню «⋯» ----------
