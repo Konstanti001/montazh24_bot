@@ -8,7 +8,7 @@ import { gradeCss } from "./lookstudio.js?v=20261216cut";
 import { rowLabel } from "./drum.js?v=20261221smooth";
 import { frameBars, logoBaseY, logoDesignY } from "./zones.js?v=20261221qre";
 import { logoPad } from "../logostyle.js";
-import { qrArFont, qrGeom, qrHTML, qrInfo, qrLayoutOfStyle, qrLinesFor, qrMeasure, qrModuleFor, qrRuFont, qrSpot } from "./qrlook.js?v=20261221qre";
+import { qrArFont, qrGeom, qrHTML, qrInfo, qrLayoutOfStyle, qrLinesFor, qrMeasure, qrModuleFor, qrRuFont, qrSpot } from "./qrlook.js?v=20261221qrfit";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
 const WAIT_AR = "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا", WAIT_TR = "Воистину, за каждой тягостью наступает облегчение.";
@@ -430,16 +430,8 @@ export function initFrame(H) {
   }
   // ---------- QR-код «Стекло» (Mi 2026-12-21) ----------
   // Вид кода — «Настройки → QR-код» (H.qrStyle(), qrstyle.ts): размер, раскладка, строки, подпись, шрифты, место.
-  // Строки меряет холст теми шрифтами, что рисуют их в ролике (qrMeasure в qrlook.js); когда шрифт догрузился, мерки
-  // забываются и экран перерисовывает надписи.
-  const qrFontsAsked = new Set();
-  function qrFontsLoad(fonts, info) {
-    if (!document.fonts || !document.fonts.load) return;
-    const k = `${fonts.ar.family}|${fonts.ru.family}`;
-    if (qrFontsAsked.has(k)) return;
-    qrFontsAsked.add(k);
-    Promise.all([document.fonts.load(`${fonts.ru.weight} 40px "${fonts.ru.family}"`, "СУРА"), document.fonts.load(`${fonts.ar.weight} 40px "${fonts.ar.family}"`, info ? info.ar : "سورة")]).then(() => H.repaint(), () => {});
-  }
+  // Строки меряет холст теми шрифтами, что рисуют их в ролике (qrMeasure в qrlook.js). Пока шрифт строки не пришёл,
+  // мерка временная: qrlook.js сам просит шрифт и, когда он пришёл, зовёт H.repaint — строки встают заново.
   /**
    * QR-код на карточке: есть ли он, его раскладка, размер и место — те же числа, что у ролика (qrGeom = seg/qr.py,
    * qrSpot = сборка). Сведения о суре — по первому выбранному аяту.
@@ -449,9 +441,8 @@ export function initFrame(H) {
     const st = H.qrStyle(), q = cfg().qr, row = (H.rows() || [])[0];
     const info = q && row ? qrInfo(`${row.surah}:${row.from}`, q, D.surahs.map((x) => x.name)) : null;
     const fonts = { ar: qrArFont(st.arFont), ru: qrRuFont(st.ruFont) };
-    qrFontsLoad(fonts, info);
     const W = F.w;
-    const g = qrGeom(qrLinesFor(info, H.qrSources() ? "sources" : "bot", st), qrModuleFor(W, st.size), qrLayoutOfStyle(st), qrMeasure(fonts));
+    const g = qrGeom(qrLinesFor(info, H.qrSources() ? "sources" : "bot", st), qrModuleFor(W, st.size), qrLayoutOfStyle(st), qrMeasure(fonts, H.repaint));
     // Логотип в левом верхнем углу (свой угол или место из «Настройки → Логотип») уводит код в правый.
     const lgTL = !!(lb && !lb.stack && (typeof lb.lg.x === "number" && typeof lb.lg.y === "number" ? lb.lg.x < 0.5 && lb.lg.y < 0.3 : lb.lg.corner === "topLeft"));
     const x = P(l.id).qrX;
