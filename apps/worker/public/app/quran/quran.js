@@ -5,7 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
-import { initFrame } from "./frame.js?v=20261221num";
+import { initFrame } from "./frame.js?v=20261221qrnum";
 import { mountScreen } from "./screen.js?v=20261221qre";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
@@ -21,7 +21,7 @@ import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
 import { openFactory, webPass } from "./factory.js?v=20261221web";
-import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261221qre";
+import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261221qrfit";
 const KEPT = "quran-config";
 /**
  * До какой поры (мс от открытия страницы) ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне.
@@ -2866,7 +2866,7 @@ function saveQrStyle() {
 }
 /** Редактор QR-кода поверх экрана: образец с сурой первого аята, и карточка меняется вместе с ним. */
 async function openQrEditor() {
-  const { openQrSettings } = await import("../qrsettings.js?v=20261221qre");
+  const { openQrSettings } = await import("../qrsettings.js?v=20261221qrfit");
   const row = S.rows[0];
   const info = (row && qrInfo(`${row.surah}:${row.from}`, S.cfg?.qr, (S.cfg?.surahs || []).map((x) => x.name))) || undefined;
   const lg = S.logo, logoUrl = lg && lg.has && lg.enabled && lg.url ? lg.url : null;
