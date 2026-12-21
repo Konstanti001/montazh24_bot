@@ -126,7 +126,7 @@ quran.post("/defaults", async (c) => {
  * The project the page works in: the one asked for (`?project=`, from «Мои проекты»), or the section's draft.
  * A new draft starts with the user's last choice; an old project without a saved choice takes it from its last version.
  */
-async function pageProject(env: Env, userId: number, asked: string | undefined): Promise<ProjectRef> {
+async function pageProject(env: Env, userId: number, asked: string | undefined, mine?: ReturnType<typeof readPrefs>): Promise<ProjectRef> {
   const p = asked ? await findProject(env, userId, "quran", asked) : null;
   if (p) {
     if (!p.state.prefs) p.state.prefs = await prefsFromLastJob(env, p.id);
@@ -134,7 +134,8 @@ async function pageProject(env: Env, userId: number, asked: string | undefined):
     return p;
   }
   const d = await draftProject(env, userId, "quran", "Коран");
-  if (!d.state.prefs) d.state.prefs = await readPrefs(env, userId);
+  // Последний выбор человека, если /config его уже читает (тот же запрос, не второй раз).
+  if (!d.state.prefs) d.state.prefs = mine ? structuredClone(await mine) : await readPrefs(env, userId);
   return d;
 }
 
@@ -192,14 +193,6 @@ async function keepFrames(env: Env, userId: number, projectId: string, sent: Pic
   await updateState(env, userId, "quran", projectId, (s) => ({ ...s, picked: out }));
 }
 
-/**
- * The styles of the page's «Стиль текста». «Стандартный» is built into the list itself (Mi 2026-12-12), so a new user
- * no longer gets a copy named «Коран» in «Мои стили» (copies made before stay theirs).
- */
-async function firstVisitLook(env: Env, userId: number) {
-  return listMyLooks(env, userId);
-}
-
 quran.put("/default-look", async (c) => {
   const user = c.get("user");
   if (!isAdmin(c.env, user.id)) return c.json({ error: "forbidden" }, 403);
@@ -229,23 +222,32 @@ quran.get("/own-looks", async (c) => c.json(await ownLooksOut(c.env, c.get("user
 
 quran.get("/config", async (c) => {
   const user = c.get("user");
-  const [looks0, project, mine] = await Promise.all([firstVisitLook(c.env, user.id), pageProject(c.env, user.id, c.req.query("project") || undefined), readPrefs(c.env, user.id)]);
-  const own = await ownLooksOut(c.env, user.id, looks0);
+  // Независимые чтения базы и хранилища идут разом, а не одно за другим (Mi 2026-12-21: «грузится по 2–3 секунды»):
+  // раньше экран ждал около десяти обращений подряд.
+  const ownLooks = ownLooksOut(c.env, user.id);
+  const ownRecs = ownRecitersFor(c.env, isAdmin(c.env, user.id));
+  const recRecs = recEnabled(c.env, user.id) ? recRecitersFor(c.env, user.id) : Promise.resolve([]);
+  const stdLook = quranStandardLook(c.env), autoPick = autoPickFor(c.env, user.id);
+  // Отказ одного из них виден в общем Promise.all ниже; здесь только чтобы он не числился «без обработчика».
+  for (const p of [ownLooks, ownRecs, recRecs, stdLook, autoPick]) p.catch(() => {});
+  const minePrefs = readPrefs(c.env, user.id);
+  const [project, mine] = await Promise.all([pageProject(c.env, user.id, c.req.query("project") || undefined, minePrefs), minePrefs]);
   const prefs = withUserPinFrames(parseQuranPrefs(project.state.prefs), mine);
   // «Аяты по темам»: a recording from the collection is in «Кто читает» only while it is the chosen reciter.
-  const colRow = typeof prefs.reciter === "string" ? await colReciter(c.env, prefs.reciter, user.id) : null;
+  const colEntry = (typeof prefs.reciter === "string" ? colReciter(c.env, prefs.reciter, user.id) : Promise.resolve(null)).then((row) => (row ? colReciterEntry(c.env, row) : null));
+  const [own, projOut, recList, colOne, ownList, std, pick] = await Promise.all([ownLooks, projectOut(c.env, user.id, project), recRecs, colEntry, ownRecs, stdLook, autoPick]);
   return c.json({
     // Вид кадра каждой карточки — последний выбор человека, в любом проекте (Mi 2026-12-16).
     prefs,
-    project: await projectOut(c.env, user.id, project),
+    project: projOut,
     surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
     // `hl`: the reciter's words have times at Quran.Foundation («Подсветка слова» is offered for him).
     // Own reciters («Свои чтецы», uploaded by an admin) come first with the surahs they have; admins see all of them.
     reciters: [
       // «Своя запись» (Mi 2026-12-16): the user's own recordings first, each with the ayahs found in it.
-      ...(recEnabled(c.env, user.id) ? await recRecitersFor(c.env, user.id) : []),
-      ...(colRow ? [await colReciterEntry(c.env, colRow)] : []),
-      ...(await ownRecitersFor(c.env, isAdmin(c.env, user.id))),
+      ...recList,
+      ...(colOne ? [colOne] : []),
+      ...ownList,
       ...Object.entries(QURAN_RECITERS).filter(([id]) => !isQfOnlyReciter(id) || qfConfigured(c.env)).map(([id, title]) => ({ id, title, ar: QURAN_RECITERS_AR[id as BuiltinReciter], ...(EVERYAYAH_FOLDERS[id] ? { folder: EVERYAYAH_FOLDERS[id] } : {}), ...(QF_WORD_RECITERS[id] && qfConfigured(c.env) ? { hl: true } : {}) })),
     ],
     ownRec: recEnabled(c.env, user.id),
@@ -266,7 +268,7 @@ quran.get("/config", async (c) => {
     pins: QURAN_PIN_LOOKS.map((l) => ({ id: l.id, title: l.title, note: l.note, fonts: l.fonts, page: l.page, bg: l.bg, pv: pinPreview(l.style), style: l.style })),
     // Единый экран (Mi 2026-12-18): карточка «Стандартный» в ленте видов и шрифты, которые можно поставить вместо
     // шрифта вида (у арабских — размер по правилу «Строка 1000 px», чтобы строка осталась той же ширины).
-    std: stdCard(await quranStandardLook(c.env)),
+    std: stdCard(std),
     arFonts: QURAN_AR_PICKS.map(pickFont), trFonts: QURAN_TR_PICKS.map(pickFont),
     maxAyahs: MAX_QURAN_AYAHS,
     // Длина ролика (Mi 2026-12-20: «просто 3 минуты»); у админов её нет (null).
@@ -276,7 +278,7 @@ quran.get("/config", async (c) => {
     isAdmin: isAdmin(c.env, user.id),
     owner: isOwner(c.env, user.id),
     // «Автоподбор» кадров по смыслу аятов («Настройки → Стоки», пока только владельцу).
-    autoPick: await autoPickFor(c.env, user.id),
+    autoPick: pick,
     // «Озвучить перевод» and «Тафсир» in the first step (admins and those given access).
     extras: quranExtras(c.env, user),
     qf: qfConfigured(c.env),

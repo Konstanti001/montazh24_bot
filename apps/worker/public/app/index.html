@@ -4,6 +4,20 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>ИИ-монтажёр</title>
+  <!-- Скрипты главной грузятся сразу, а не по цепочке (app.js → его модули → logostyle.js): два круга по сети меньше
+       (Mi 2026-12-21: «грузится по 2–3 секунды»). Тест module-versions.test.mjs сверяет список с импортами. -->
+  <link rel="modulepreload" href="./app.js?v=20261221trc" />
+  <link rel="modulepreload" href="./voicesettings.js" />
+  <link rel="modulepreload" href="./accordion.js" />
+  <link rel="modulepreload" href="./prefsheet.js" />
+  <link rel="modulepreload" href="./backstack.js" />
+  <link rel="modulepreload" href="./logosettings.js" />
+  <link rel="modulepreload" href="./logostyle.js" />
+  <link rel="modulepreload" href="./subsettings.js?v=20261221trc" />
+  <link rel="modulepreload" href="./quick.js" />
+  <link rel="modulepreload" href="./save.js" />
+  <link rel="modulepreload" href="./tgwindow.js" />
+  <link rel="modulepreload" href="./logofonts.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&amp;text=Firdaws%20Studio&amp;display=swap" />
