@@ -1,0 +1,17 @@
+# Временная проверка шагов страницы с телефона Mi (только чтение, client_trace). Удалить до слияния.
+name: tmp inspect (read only)
+on:
+  push:
+    branches: [claude/project-thread-5l9gp3]
+    paths: [.github/workflows/tmp-inspect.yml]
+jobs:
+  q:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - run: |
+          q() { echo "=== $1"; npx -y wrangler@4 d1 execute montazher --remote --json --command "$1" | tail -c 120000; echo; }
+          q "SELECT id, datetime(created_at/1000,'unixepoch') t, json_extract(detail,'$.t') d FROM events WHERE user_id = 6568843772 AND step = 'client_trace' AND created_at > (strftime('%s','now') - 7200) * 1000 ORDER BY id DESC LIMIT 600"
+          q "SELECT id, datetime(created_at/1000,'unixepoch') t, step, ok, substr(detail,1,300) d FROM events WHERE user_id = 6568843772 AND step <> 'client_trace' AND created_at > (strftime('%s','now') - 7200) * 1000 ORDER BY id DESC LIMIT 200"
