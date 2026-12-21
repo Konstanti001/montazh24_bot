@@ -2,6 +2,7 @@ import type { Brandbook } from "./brandbook.ts";
 import type { EmojiPick } from "./emoji.ts";
 import type { MotionTimeline } from "./motion.ts";
 import type { Phrase } from "./translate.ts";
+import type { QR_CAPTIONS } from "./dalil.ts";
 
 export type JobStatus = "queued" | "starting" | "voicing" | "transcribing" | "rendering" | "uploading" | "done" | "error";
 
@@ -63,8 +64,11 @@ export interface RenderRequest {
   fitText?: boolean;
   /** Text over the whole reel at the top (Quran: «Аль-Бакара · 23»), each with its own time. */
   labels?: ReelLabel[];
-  /** «Паспорт ролика» (Mi 2026-12-19): a small QR code with this link (to the page of sources) over the whole reel. */
-  qr?: { text: string };
+  /**
+   * «Паспорт ролика» (Mi 2026-12-19): a small QR code with this link (to the page of sources) over the whole reel, and
+   * the caption under it («Источники» when none; «Создать Reels» for the code that leads to the bot).
+   */
+  qr?: { text: string; caption?: (typeof QR_CAPTIONS)[number] };
   brandbook: Brandbook;
   callbackUrl: string;
   callbackToken: string;

@@ -1370,6 +1370,8 @@ quran.post("/render", async (c) => {
       at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown };
     read?: unknown; trWhen?: unknown; trVoice?: unknown; narrator?: unknown; stopFade?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown; sources?: unknown; passport?: unknown };
+    /** The «QR-код» capsule under the phone is on. */
+    qr?: unknown;
   }>().catch(() => ({} as never));
   const ch = readChoice(body);
   const user0 = c.get("user");
@@ -1428,6 +1430,9 @@ quran.post("/render", async (c) => {
   // carries a QR code with a link to it and the description the same link. Where «Цитаты» are open, unless switched off.
   const sources = tafsir && tb?.passport !== false && quotesAllowed(c.env, user0) ? dalilSources(tb?.sources) : [];
   const dalilId = sources.length ? newDalilId() : undefined;
+  // The capsule «QR-код» is on but there is no page of sources (no tafsir from «Цитаты»): the QR code leads to the bot
+  // with the caption «Создать Reels» (Mi 2026-12-21: «QR-код включен, но его нету»). Where the capsule is (as «Цитаты»).
+  const qrBot = !dalilId && body.qr === true && output === "reel" && quotesAllowed(c.env, user0);
   const v = body.visuals ?? {};
   const byMeaning = v.meaning === true && (await autoPickFor(c.env, user.id));
   // «Затихание на стыках» (Mi 2026-12-20 вечером: «открой для всех»).
@@ -1474,7 +1479,7 @@ quran.post("/render", async (c) => {
         // «Тема» (Mi 2026-12-17): the theme of each ayah, with the admins' names; only where «Аяты по темам» is open.
         // The markup is the one the theme was picked from in the search (ruku or az-Zuhayli).
         ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc), await subtopicEdits(c.env)) } : {}),
-        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId } : {}),
+        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId } : {}), ...(qrBot ? { qr: "bot" as const } : {}),
         ...(stopFade ? { stopFade } : {}) },
     });
   } catch (e) {

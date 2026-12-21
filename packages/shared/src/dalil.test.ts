@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dalilCite, dalilFromStart, dalilLink, dalilSources, isDalilId, MAX_DALIL_SOURCES, newDalilId, parseTextReelSpec } from "./index.ts";
+import { dalilCite, dalilFromStart, dalilLink, dalilSources, isDalilId, MAX_DALIL_SOURCES, newDalilId, parseTextReelSpec, QR_CAPTIONS, reelQr, REELS_QR_LINK } from "./index.ts";
 
 test("passport ids are 8 letters and digits; the link opens the bot with «d_<id>»", () => {
   for (let i = 0; i < 50; i++) assert.ok(isDalilId(newDalilId()));
@@ -35,4 +35,18 @@ test("the reel's spec keeps the passport id and refuses anything else", () => {
     quran: { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [{ key: "1:1", n: 1, ar: "x", tr: "" }] } };
   assert.equal(parseTextReelSpec({ ...base, quran: { ...base.quran, dalil: "ab12cd34" } }).quran!.dalil, "ab12cd34");
   assert.throws(() => parseTextReelSpec({ ...base, quran: { ...base.quran, dalil: "../../x" } }));
+});
+
+test("the QR code of a reel: sources when there is a page, the bot («Создать Reels») when only the capsule is on", () => {
+  assert.deepEqual(reelQr({ dalil: "ab12cd34", qr: "bot" }), { text: dalilLink("ab12cd34"), caption: "Источники" });
+  assert.deepEqual(reelQr({ qr: "bot" }), { text: REELS_QR_LINK, caption: "Создать Reels" });
+  assert.equal(reelQr({}), undefined);
+  assert.equal(reelQr(undefined), undefined);
+  // The bot's link is longer than 32 letters, so its code is version 3 like the passport's: the plate keeps its size.
+  assert.ok(REELS_QR_LINK.length > 32 && REELS_QR_LINK.length <= 53);
+  assert.ok(QR_CAPTIONS.includes(reelQr({ qr: "bot" })!.caption));
+  const base = { text: "x", language: "ar", voice: { provider: "openai", id: "alloy" },
+    quran: { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [{ key: "1:1", n: 1, ar: "x", tr: "" }] } };
+  assert.equal(parseTextReelSpec({ ...base, quran: { ...base.quran, qr: "bot" } }).quran!.qr, "bot");
+  assert.throws(() => parseTextReelSpec({ ...base, quran: { ...base.quran, qr: "https://evil.example" } }));
 });

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { beatPicks,
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
   QURAN_RECITERS, QURAN_RECITERS_AR, type BuiltinReciter, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLang, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
-  ttsErrorText, dalilLink,
+  ttsErrorText, reelQr,
 } from "@montazher/shared";
 import { probe, run, runOk, wasInterrupted } from "./ffmpeg.ts";
 import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
@@ -815,7 +815,8 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     await renderJob({
       jobId: job.jobId, sourceUrl: "https://local/source", outputUploadUrl: job.outputUploadUrl, musicUrl: job.musicUrl, logoUrl: job.logoUrl,
       words: voice.words, language: spec.language, brandbook: b, translation, fitText: Boolean(spec.quran), labels, callbackUrl: job.callbackUrl, callbackToken: job.callbackToken,
-      ...(spec.quran?.dalil ? { qr: { text: dalilLink(spec.quran.dalil) } } : {}),
+      // «Паспорт ролика»: the QR code to the page of sources, or to the bot («Создать Reels») when the reel has none.
+      ...(reelQr(spec.quran) ? { qr: reelQr(spec.quran) } : {}),
     }, { localSource: source, saveWords: true, steps });
   } catch (e) {
     console.error(job.jobId, e);

@@ -490,7 +490,8 @@ export function initFrame(H) {
         logo = `<div class="pk-lgfix" style="left:${cq(left)};top:${cq(top)}">${img}</div>`;
       }
     }
-    // «Паспорт ролика» (Mi 2026-12-19): QR-код источников цитат — отдельный слой, как логотип. Те же числа, что qrPos и
+    // «Паспорт ролика» (Mi 2026-12-19): QR-код источников цитат — отдельный слой, как логотип; без тафсира из «Цитат» —
+    // код в бот с подписью «Создать Reels» (тот же размер: ссылка тоже версии 3). Те же числа, что qrPos и
     // drawQr в сборке: модуль 0,46 % ширины кадра, плашка 35 × 40,2 модуля, верхний правый угол ниже полосы плеера
     // (7,5 % высоты у 9:16): левый, а правый — если в левом верхнем углу логотип.
     let qr = "";
@@ -498,7 +499,7 @@ export function initFrame(H) {
       const mod = Math.max(3, Math.round(W * 0.0046)), qw = 35 * mod, qh = qw * 201 / 175;
       const lgTL = lb && !lb.stack && (typeof lb.lg.x === "number" && typeof lb.lg.y === "number" ? lb.lg.x < 0.5 && lb.lg.y < 0.3 : lb.lg.corner === "topLeft");
       const mx = Math.round(W * 0.045), my = F.h / W > 1.5 ? Math.round(F.h * 0.075) : mx;
-      qr = `<div class="pk-lgfix" style="left:${cq(lgTL ? W - qw - mx : mx)};top:${cq(my)}"><img class="pk-logo" data-k="qr" alt="QR-код источников" draggable="false" src="./qr-sample.svg" style="width:${cq(qw)};height:${cq(qh)};opacity:1"></div>`;
+      qr = `<div class="pk-lgfix" style="left:${cq(lgTL ? W - qw - mx : mx)};top:${cq(my)}"><img class="pk-logo" data-k="qr" alt="${H.qrSources() ? "QR-код источников" : "QR-код: создать Reels"}" draggable="false" src="./${H.qrSources() ? "qr-sample.svg" : "qr-sample-reels.svg"}" style="width:${cq(qw)};height:${cq(qh)};opacity:1"></div>`;
     }
     const recEl = p.reciter ? `<div class="pk-pabs" data-u="rec" ${spot("rec", `bottom:${((1 - pv.rec.y) * 100).toFixed(2)}%`)}"><div class="pk-prec" data-k="rec" style="${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? `text-shadow:0 0 ${cq(13)} rgba(255,255,255,.55);` : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div></div>` : "";
     return (d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")

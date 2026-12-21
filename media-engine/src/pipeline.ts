@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EMOJI, frameSize, isEmojiKey, logoInStack, logoPad, type Brandbook, type Phrase, type ReelLabel, type Word } from "@montazher/shared";
+import { EMOJI, frameSize, isEmojiKey, logoInStack, logoPad, QR_CAPTIONS, type Brandbook, type Phrase, type ReelLabel, type Word } from "@montazher/shared";
 import { buildAss, type AssLayout, type TranslationLine } from "./ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, wordGaps, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
@@ -289,10 +289,11 @@ export const qrModulePx = (W: number): number => Math.max(3, Math.round(W * 0.00
 
 /**
  * The QR code plate as a PNG (seg/qr.py): the code from `qrcode-generator`, a white rounded plate and the caption
- * «Источники». Error correction L keeps the link (43 letters) in a version 3 code, 29 modules: a screen shot of a clean
- * code on a white plate needs no more, and the plate stays small (175 px wide in a 1080 px frame).
+ * («Источники», or «Создать Reels» under the code that leads to the bot). Error correction L keeps the link (43 letters)
+ * in a version 3 code, 29 modules: a screen shot of a clean code on a white plate needs no more, and the plate stays
+ * small (175 px wide in a 1080 px frame).
  */
-export async function drawQr(dir: string, text: string, W: number, fontsDir: string): Promise<string> {
+export async function drawQr(dir: string, text: string, W: number, fontsDir: string, caption: string = QR_CAPTIONS[0]): Promise<string> {
   const q = qrcode(0, "L");
   q.addData(text, "Byte");
   q.make();
@@ -301,7 +302,7 @@ export async function drawQr(dir: string, text: string, W: number, fontsDir: str
   for (let r = 0; r < n; r++) { let row = ""; for (let c = 0; c < n; c++) row += q.isDark(r, c) ? "1" : "0"; rows.push(row); }
   const out = join(dir, "qr.png");
   const python = process.env.SEG_PYTHON ?? "python3";
-  await runOk(python, [join(SEG_DIR, "qr.py"), out, String(qrModulePx(W)), join(fontsDir, "Manrope-Bold.ttf"), "Источники", rows.join(",")], "qr");
+  await runOk(python, [join(SEG_DIR, "qr.py"), out, String(qrModulePx(W)), join(fontsDir, "Manrope-Bold.ttf"), (QR_CAPTIONS as readonly string[]).includes(caption) ? caption : QR_CAPTIONS[0], rows.join(",")], "qr");
   return out;
 }
 

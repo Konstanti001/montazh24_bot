@@ -5,7 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
-import { initFrame } from "./frame.js?v=20261221smooth";
+import { initFrame } from "./frame.js?v=20261221qr";
 import { mountScreen } from "./screen.js?v=20261221smooth";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
@@ -2470,6 +2470,7 @@ async function go(fromFactory) {
       ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, istiadha: istiadhaOn(), reciter: $("reciter").value, show: $("show").value,
       read: readEff(), trWhen: S.trWhen, trVoice: S.trVoice, narrator: readEff() !== "ar" && S.trVoice === "tts" ? S.tf.vp : undefined,
       stopFade: stopFadeOn() || undefined,
+      qr: (S.output !== "mp3" && H.qrShown()) || undefined,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
       visuals: {
@@ -2856,8 +2857,10 @@ const H = {
   quotesOn: () => Boolean(S.cfg?.quotes && Q),
   qrOn: () => Boolean(Q && $("tqPassport").checked),
   setQrOn(v) { const x = $("tqPassport"); if (x.checked === !!v) return; x.checked = !!v; x.dispatchEvent(new Event("change", { bubbles: true })); },
-  // В кадре QR-код стоит, только когда он попадёт в ролик: тафсир включён и собирается из «Цитат».
-  qrShown: () => Boolean(S.cfg?.quotes && Q && tfOn() && S.tf.mode === "quotes" && $("tqPassport").checked),
+  // Капсула включена — QR-код в кадре есть всегда (Mi 2026-12-21: «QR-код включен, но его нету»): с тафсиром из «Цитат»
+  // он ведёт на источники («Источники»), без него — в бот («Создать Reels», Mi 2026-12-20).
+  qrShown: () => Boolean(S.cfg?.quotes && Q && $("tqPassport").checked),
+  qrSources: () => Boolean(tfOn() && S.tf.mode === "quotes"),
   // Разметка тем (руку, подтемы, аз-Зухайли): строка темы в барабане меняет её так же, как выбор темы в поиске.
   topicSrc: () => S.topicSrc || "ruku",
   setTopicSrc(v) { S.topicSrc = ["qul", "zuhayli"].includes(v) ? v : "ruku"; keepChoice(); paintTopics(); screen?.repaint(); },
