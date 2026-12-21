@@ -41,7 +41,7 @@ admin.get("/stats", async (c) => {
     db.prepare(`SELECT COUNT(*) AS n FROM users WHERE created_at >= ?`).bind(since).first<{ n: number }>(),
     db.prepare(`SELECT COUNT(DISTINCT user_id) AS n FROM events WHERE created_at >= ?`).bind(since).first<{ n: number }>(),
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(duration_sec), 0) AS sec FROM jobs WHERE status = 'done' AND updated_at >= ?`).bind(since).first<{ n: number; sec: number }>(),
-    db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'error' AND updated_at >= ?`).bind(since).first<{ n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'error' AND COALESCE(error, '') != 'cancelled' AND updated_at >= ?`).bind(since).first<{ n: number }>(),
     db.prepare(`SELECT COUNT(*) AS n FROM events WHERE step = 'edit' AND created_at >= ? AND json_extract(detail, '$.kind') LIKE 'словами%'`).bind(since).first<{ n: number }>(),
     db.prepare(
       `SELECT json_extract(detail, '$.stage') AS stage, json_extract(detail, '$.error') AS error, COUNT(*) AS n, MAX(created_at) AS last
@@ -180,7 +180,7 @@ admin.get("/users", async (c) => {
     `SELECT * FROM (
        SELECT u.id, u.username, u.first_name, u.created_at, u.blocked, u.credits,
          (SELECT COUNT(*) FROM jobs j WHERE j.user_id = u.id AND j.status = 'done') AS videos,
-         (SELECT COUNT(*) FROM jobs j WHERE j.user_id = u.id AND j.status = 'error') AS errors,
+         (SELECT COUNT(*) FROM jobs j WHERE j.user_id = u.id AND j.status = 'error' AND COALESCE(j.error, '') != 'cancelled') AS errors,
          COALESCE((SELECT MAX(e.created_at) FROM events e WHERE e.user_id = u.id), (SELECT MAX(j.updated_at) FROM jobs j WHERE j.user_id = u.id), u.created_at) AS last_seen
        FROM users u
      ) WHERE ?1 IS NOT NULL AND ${filter}
@@ -223,7 +223,7 @@ admin.get("/users/:id", async (c) => {
     },
     totals: {
       videos: jobs.results.filter((j) => j.status === "done").length,
-      errors: jobs.results.filter((j) => j.status === "error").length,
+      errors: jobs.results.filter((j) => j.status === "error" && j.error !== "cancelled").length,
       edits: jobs.results.filter((j) => j.paid_with === "edit").length,
     },
     events: await Promise.all(

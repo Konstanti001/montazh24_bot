@@ -6,6 +6,7 @@ import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
 import { admin } from "./admin.ts";
 import { validateInitData } from "../lib/initData.ts";
 import { createJob, QuotaError, SourceGoneError, sendResultCopy, stockKeys } from "../lib/jobs.ts";
+import { cancelJob, JOB_CANCELLED } from "../lib/job-cancel.ts";
 import { jobFileInfo, jobFileName } from "../lib/download.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
 import { deleteTrack, finishUpload as finishMusicUpload, listMusic, MusicError, startUpload as startMusicUpload, useTrack } from "../lib/music.ts";
@@ -400,6 +401,13 @@ api.post("/jobs/:id/send", async (c) => {
   }
 });
 
+/** «Отменить сборку»: ролик ещё не готов — сборка останавливается, попытка возвращается (Mi 2026-12-21). */
+api.post("/jobs/:id/cancel", async (c) => {
+  const job = await getJob(c.env, c.req.param("id"));
+  if (!job || job.user_id !== c.get("user").id) return c.json({ error: "not_found" }, 404);
+  return c.json(await cancelJob(c.env, job));
+});
+
 /** Only the settings of a video, for "Пересобрать": one quick database read, no storage calls. */
 api.get("/jobs/:id/settings", async (c) => {
   const row = await c.env.DB.prepare(`SELECT brandbook FROM jobs WHERE id = ? AND user_id = ?`).bind(c.req.param("id"), c.get("user").id).first<{ brandbook: string }>();
@@ -413,9 +421,11 @@ api.get("/jobs/:id", async (c) => {
   const downloadUrl = job.status === "done" && job.output_key ? await presign(c.env, job.output_key, "GET", 24 * 3600) : null;
   const project = await c.env.DB.prepare(`SELECT source_key FROM projects WHERE id = ?`).bind(job.project_id).first<{ source_key: string }>();
   const sourceUrl = project && (await c.env.BUCKET.head(project.source_key)) ? await presign(c.env, project.source_key, "GET", 24 * 3600) : null;
-  return c.json({ id: job.id, status: job.status, error: job.status === "error" ? "render_failed" : null,
+  // Отменённая сборка («Отменить сборку») — не ошибка: у неё свой статус.
+  const cancelled = job.status === "error" && job.error === JOB_CANCELLED;
+  return c.json({ id: job.id, status: cancelled ? "cancelled" : job.status, error: job.status === "error" && !cancelled ? "render_failed" : null,
     // Why it failed: only admins see it on the page (Mi 2026-12-12, «Ошибка 😔» without a reason).
-    errorDetail: job.status === "error" && isAdmin(c.env, c.get("user").id) ? job.error ?? null : null, durationSec: job.duration_sec, downloadUrl, sourceUrl,
+    errorDetail: job.status === "error" && !cancelled && isAdmin(c.env, c.get("user").id) ? job.error ?? null : null, durationSec: job.duration_sec, downloadUrl, sourceUrl,
     file: await jobFileInfo(c.env, job), brandbook: JSON.parse(job.brandbook),
     // How long the build took, from «Собрать» to the finished file: only admins see it (Mi's statistics).
     buildSec: job.status === "done" && isAdmin(c.env, c.get("user").id) ? Math.max(0, Math.round((job.updated_at - job.created_at) / 1000)) : null });

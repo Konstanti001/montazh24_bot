@@ -1251,8 +1251,76 @@ export function mountScreen(A, H) {
     sh.body.addEventListener("input", (e) => { if (e.target.tagName === "INPUT") S.name = e.target.value; });
   }
   $("moreBtn").onclick = openMore;
-  // «Сделать»: проверку, запуск и ход сборки ведёт страница, как раньше; во время сборки кнопка открывает её ход.
-  $("make").onclick = () => { pause(); if (building) H.openBuild(); else H.go(); };
+
+  // ---------- «Ролик»: проверка перед сборкой (Mi 2026-12-21) ----------
+  // Mi: «нажал на кнопку… и оно сразу начало собирать. Нужно перед тем, как собирать, показать вот это окно… с настройками
+  // со всеми. И дать возможность человеку исправить. Вот я не хочу тафсир». «Сделать» открывает шторку: сверху «Данные
+  // ролика» (то же окно, что на странице «Ролик»: длина по частям и кадры), под ними всё, что войдёт в ролик, строками iOS
+  // с переключателями и входами, внизу «Собрать ролик» с длиной. Каждое переключение сразу пересчитывает длину.
+  function openCheck() {
+    const mp3 = S.format === "mp3", extras = !!H.cfg().extras;
+    const sw = (k, on, dim) => `<button type="button" class="sw${on ? " on" : ""}" data-sw="${k}" role="switch" aria-checked="${!!on}"${dim ? " disabled" : ""}></button>`;
+    const row = (go, nm, val) => `<button type="button" class="li" data-go="${go}"><span class="nm">${nm}</span><span class="val ck-v">${esc(val)}</span>${chev}</button>`;
+    const swRow = (k, nm, on, dim, sub) => `<div class="li${dim ? " dimmed" : ""}"><span class="nm">${nm}${sub != null ? `<small class="ck-sub" data-sub="${k}">${esc(sub)}</small>` : ""}</span>${sw(k, on && !dim, dim)}</div>`;
+    const l = look(), picked = (H.picked() || []).length;
+    const tfOn = H.tafsirLabel() !== "выкл";
+    const body = `<div class="qdata ck-data"></div>`
+      + `<div class="os-sec">Что в ролике</div><div class="os-grp">`
+      + row("ayahs", "Аяты", A.selLabel()) + row("reciter", "Чтец", A.recOf().title)
+      + `<div class="li"><span class="nm">Формат</span><span class="val ck-v">${mp3 ? "MP3, только звук" : `${esc(S.format)} · ${esc(FMT[S.format].sub)}`}</span></div>`
+      + (mp3 ? "" : `<div class="li"><span class="nm">Вид</span><span class="val ck-v">${esc(l.own ? H.ownName() || l.title : l.title)}</span></div>`) + `</div>`
+      + `<div class="os-sec">Звук</div><div class="os-grp">`
+      + swRow("istiadha", "Начать с аузу", S.istiadha, !A.auzuOk())
+      + swRow("basmala", "Начать с басмалы", S.basmala, !A.basmalaOk())
+      // Перевод голосом и тафсир — у тех, кому они открыты (как в «Ещё»).
+      + (extras ? row("voice", "Перевод голосом", H.voiceLabel())
+        + swRow("tafsir", "Тафсир после аятов", tfOn, false, tfOn ? H.tafsirLabel() : "")
+        + `<button type="button" class="li" data-go="tafsir"${tfOn ? "" : " hidden"}><span class="nm">Какой тафсир и текст</span>${chev}</button>` : "") + `</div>`
+      + (mp3 ? "" : `<div class="os-sec">На экране</div><div class="os-grp">`
+        + CHIPS.filter(([k]) => (k !== "topic" || H.topicsOn()) && (k !== "qrOn" || H.quotesOn())).map(([k, t]) => swRow(`f:${k}`, t, !!flag(k))).join("") + `</div>`
+        + `<div class="os-sec">Кадры</div><div class="os-grp">`
+        + row("frames", "Кадры и фото", picked ? `выбрано ${picked}` : H.cfg().stock ? "по смыслу аятов" : "спокойный фон")
+        + `<button type="button" class="li" data-cyc="fit"><span class="nm">Менять кадры</span><span class="val ck-v">${FIT_T[S.fit] || ""}</span></button></div>`);
+    const sh = sheet("Ролик", "Проверьте перед сборкой", body);
+    const foot = mk("div", "ck-foot", `<button type="button" class="make ck-go"><span></span></button>`);
+    sh.root.querySelector(".os-box").append(foot);
+    const goBtn = foot.querySelector(".ck-go"), data = sh.body.querySelector(".ck-data");
+    /** Длина и «Данные ролика» после каждого переключения: тафсир выключили — его строки нет, общая длина меньше. */
+    function refresh() {
+      data.innerHTML = H.reelData();
+      const sec = reelSec(), over = !!D.maxSec && sec > D.maxSec;
+      goBtn.querySelector("span").textContent = `${mp3 ? "Собрать MP3" : "Собрать ролик"} · ${A.tl().real ? "" : "≈ "}${mmss(sec)}`;
+      goBtn.classList.toggle("over", over);
+      const sub = sh.body.querySelector('[data-sub="tafsir"]');
+      if (sub) sub.textContent = H.tafsirLabel() !== "выкл" ? H.tafsirLabel() : "";
+    }
+    refresh();
+    sh.body.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b || b.disabled) return;
+      const d = b.dataset;
+      if (d.sw) {
+        const set = (on) => { b.classList.toggle("on", on); b.setAttribute("aria-checked", on); };
+        if (d.sw.startsWith("f:")) { const k = d.sw.slice(2), on = !flag(k); setFlag(k, on); set(on); }
+        else if (d.sw === "tafsir") {
+          const on = !b.classList.contains("on"); set(on);
+          const more = sh.body.querySelector('[data-go="tafsir"]'); if (more) more.hidden = !on;
+          // Включили — текст тафсира грузится, длина уточняется, когда он придёт.
+          H.setTafsir(on).then(() => { refreshTL(false); refresh(); });
+        } else { S[d.sw] = !S[d.sw]; set(!!S[d.sw]); refreshTL(false); dxPaint(); }
+        refresh();
+      } else if (d.cyc === "fit") { S.fit = cyc(H.cfg().fits, S.fit); b.querySelector(".val").textContent = FIT_T[S.fit] || ""; refresh(); }
+      else if (d.go) {
+        sh.close(); pause();
+        if (d.go === "ayahs") drum.show();
+        else if (d.go === "reciter") H.openReciters();
+        else PAGES[d.go]();
+      }
+    });
+    goBtn.onclick = () => { sh.close(); H.go(); };
+  }
+  // «Сделать»: сначала шторка «Ролик» с проверкой, собирает её кнопка (запуск и ход сборки ведёт страница, как раньше).
+  // Во время сборки кнопка открывает ход сборки с «Отменить сборку». «Контент-завод» ведёт свою кнопку, как раньше.
+  $("make").onclick = () => { pause(); if (building) H.openBuild(); else if (H.factory()) H.go(); else openCheck(); };
 
   // ---------- отсвет кадра за экраном ----------
   const ambs = Array.from(app.querySelectorAll(".amb canvas")); let ambT = 0;

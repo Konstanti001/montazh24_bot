@@ -6,7 +6,7 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
 import { initFrame } from "./frame.js?v=20261221posnum";
-import { mountScreen } from "./screen.js?v=20261221pos";
+import { mountScreen } from "./screen.js?v=20261221check";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -2240,6 +2240,7 @@ function stopClock(done) {
 }
 function startBuild() {
   S.building = true; S.railDone = false; S.buildAt = -1;
+  $("cancelBuild").classList.remove("hidden");
   S.buildT0 = Date.now(); S.buildText = STATUS.queued;
   $("status").classList.remove("qdone-t");
   clearInterval(S.clockTimer);
@@ -2507,21 +2508,49 @@ async function go(fromFactory) {
     $("result").classList.add("hidden");
     $("progress").classList.remove("hidden");
     $("status").textContent = "";
+    S.jobId = r.jobId;
     startBuild();
     poll(r.jobId);
   } catch (e) { toast(e.message); $("go").disabled = false; }
+}
+/**
+ * «Отменить сборку» (Mi 2026-12-21): сервер останавливает сборку и возвращает попытку, страница возвращается к экрану,
+ * чтобы поправить и собрать снова. Ролик успел собраться — отмены нет, опрос покажет готовый файл.
+ */
+async function cancelBuild() {
+  const id = S.jobId, b = $("cancelBuild");
+  if (!id || b.disabled) return;
+  b.disabled = true;
+  try {
+    const r = await api(`/jobs/${id}/cancel`, { method: "POST" });
+    if (!r.ok) return;
+    buildCancelled();
+    if (screen) closePage();
+    (screen ? screen.toast : toast)("Сборка отменена, попытка не списана");
+  } catch (e) { (screen ? screen.toast : toast)(e.message); } finally { b.disabled = false; }
+}
+/** Сборка отменена (здесь или с другого устройства): часики, нить и кнопка — как до сборки. */
+function buildCancelled() {
+  clearInterval(S.polling); S.jobId = null;
+  stopClock(false);
+  $("status").textContent = "Сборка отменена";
+  $("go").disabled = false;
+  $("cancelBuild").classList.add("hidden");
+  endBuild(false);
 }
 function poll(jobId) {
   clearInterval(S.polling);
   const tick = async () => {
     try {
       const j = await api(`/jobs/${jobId}`);
+      if (j.status === "cancelled") { if (S.jobId === jobId) buildCancelled(); else clearInterval(S.polling); return; }
       if (j.status === "done") stopClock(true);
       else if (j.status === "error") { stopClock(false); $("status").textContent = j.errorDetail ? `Ошибка: ${j.errorDetail}` : "Не получилось собрать ролик"; }
       else { S.buildText = STATUS[j.status] || j.status; buildClock(S.buildText); }
       if (j.status !== "error") showBuild(j.status);
       if (j.status === "done" || j.status === "error") {
-        clearInterval(S.polling); $("go").disabled = false;
+        clearInterval(S.polling); $("go").disabled = false; S.jobId = null;
+        $("cancelBuild").classList.add("hidden");
         endBuild(j.status === "done");
         if (j.status === "done" && j.downloadUrl) { S.doneJob = jobId; S.doneFile = j.file; S.doneBuild = j.buildSec; showResult(j.downloadUrl, S.output); }
         // Готовый ролик (или ошибка) на странице «Ролик», даже если её закрыли во время сборки.
@@ -3016,6 +3045,15 @@ const H = {
   reelData() { summary(); return $("summary").innerHTML; },
   voiceLabel: () => (readEff() === "ar" ? "выкл" : `${TR_VOICES[S.trVoice] || ""} · ${readEff() === "tr" ? "вместо чтеца" : TR_WHEN[S.trWhen]}`),
   tafsirLabel: () => (tfOn() ? $("tafsirName").textContent || "вкл" : "выкл"),
+  // «Ролик» перед сборкой (Mi 2026-12-21: «я хотел отключить тафсир»): тумблер тафсира прямо в проверке. Включили — текст
+  // тафсира к выбранным аятам грузится, промис ждёт его, чтобы длина в проверке стала точной.
+  setTafsir(v) {
+    const x = $("tafsirOn");
+    if (x.checked !== !!v) { x.checked = !!v; x.dispatchEvent(new Event("change", { bubbles: true })); savePrefsSoon(); }
+    return v ? ensureTafsir().then(() => summary(), (e) => toast(e.message)) : Promise.resolve();
+  },
+  // «Контент-завод» ведёт кнопку внизу сам (одобрить вид, собрать пост): проверки «Ролик» там нет.
+  factory: () => Boolean(FZ),
   logoLabel: () => logoSummary(S.logo).split(":")[0],
 };
 // ---------- «Контент-завод» (Mi 2026-12-19) ----------
@@ -3234,6 +3272,7 @@ async function init() {
   $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
   for (const id of ["gradeAmt", "vignette"]) $(id).addEventListener("input", bgLookLabels);
   $("go").onclick = go;
+  $("cancelBuild").onclick = cancelBuild;
   $("photoFiles").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
   $("findStock").onclick = () => findStock(false);
   $("moreStock").onclick = () => findStock(true);

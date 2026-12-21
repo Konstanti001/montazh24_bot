@@ -28,7 +28,7 @@ export async function listProjects(env: Env, userId: number) {
             CASE WHEN p.source_deleted = 0 AND p.created_at > ? THEN 1 ELSE 0 END AS source_ok,
             (SELECT COUNT(*) FROM jobs v WHERE v.project_id = p.id) AS versions,
             (SELECT d.id FROM jobs d WHERE d.project_id = p.id AND d.status = 'done' ORDER BY d.created_at DESC LIMIT 1) AS done_job_id,
-            j.id AS job_id, j.status, j.duration_sec, j.output_bytes, j.created_at AS job_at,
+            j.id AS job_id, CASE WHEN j.status = 'error' AND j.error = 'cancelled' THEN 'cancelled' ELSE j.status END AS status, j.duration_sec, j.output_bytes, j.created_at AS job_at,
             json_extract(j.brandbook, '$.format') AS format, json_extract(j.brandbook, '$.speech.translate') AS translate,
             json_extract(j.brandbook, '$.speech.translateTo') AS translate_to
        FROM projects p
@@ -56,7 +56,9 @@ export async function getProject(env: Env, userId: number, id: string) {
   ).bind(id, userId).first<{ id: string; title: string | null; kind: string | null; num: number | null; created_at: number; source_bytes: number | null; source_duration: number | null; source_key: string; source_deleted: number; has_draft: number; draft_at: number | null }>();
   if (!p) throw new ProjectError("not_found", 404);
   const jobs = await env.DB.prepare(
-    `SELECT id, status, created_at, duration_sec, output_bytes, output_key, brandbook, text_spec FROM jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT 50`,
+    // Отменённая сборка («Отменить сборку») видна как «Отменён», а не как ошибка.
+    `SELECT id, CASE WHEN status = 'error' AND error = 'cancelled' THEN 'cancelled' ELSE status END AS status, created_at, duration_sec, output_bytes, output_key, brandbook, text_spec
+       FROM jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT 50`,
   ).bind(id).all<JobVersion>();
   const musicIds = new Set<string>();
   const versions = jobs.results.map((j) => {

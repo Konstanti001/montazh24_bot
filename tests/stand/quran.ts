@@ -19,6 +19,8 @@ import { factory } from "../../apps/worker/src/factory/api.ts";
 import { runFactoryMessage } from "../../apps/worker/src/factory/engine.ts";
 import { handleRecCallback, recJobId, type RecRow } from "../../apps/worker/src/lib/recordings.ts";
 import { callbackToken } from "../../apps/worker/src/lib/crypto.ts";
+import { getJob } from "../../apps/worker/src/lib/db.ts";
+import { cancelJob, JOB_CANCELLED } from "../../apps/worker/src/lib/job-cancel.ts";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const root = path.join(here, "../..");
@@ -271,6 +273,17 @@ api.put("/ui-prefs", async (c) => {
   const prefs = mergeUiPrefs(await readUiPrefs(env as never, USER), await c.req.json().catch(() => null));
   db.prepare(`UPDATE users SET ui_prefs = ? WHERE id = ?`).run(JSON.stringify(prefs), USER);
   return c.json(prefs);
+});
+// Сборка на стенде: контейнера нет, задача стоит «в очереди», пока её не отменят («Отменить сборку», Mi 2026-12-21).
+api.get("/jobs/:id", async (c) => {
+  const j = await getJob(env as never, c.req.param("id"));
+  if (!j) return c.json({ error: "not_found" }, 404);
+  return c.json({ id: j.id, status: j.status === "error" && j.error === JOB_CANCELLED ? "cancelled" : j.status });
+});
+api.post("/jobs/:id/cancel", async (c) => {
+  const j = await getJob(env as never, c.req.param("id"));
+  if (!j) return c.json({ error: "not_found" }, 404);
+  return c.json(await cancelJob(env as never, j, async () => {}));
 });
 api.all("*", (c) => c.json({}));
 

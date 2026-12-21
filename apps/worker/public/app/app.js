@@ -896,8 +896,8 @@ const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a 
 
 function statusPill(status) {
   const s = document.createElement("span");
-  s.className = "pill " + (status === "done" ? "ok" : status === "error" ? "bad" : status === "draft" ? "" : "run");
-  s.textContent = status === "done" ? "Готов" : status === "error" ? "Ошибка" : status === "draft" ? "📝 Черновик" : (STATUS[status] || "В работе").replace("…", "");
+  s.className = "pill " + (status === "done" ? "ok" : status === "error" ? "bad" : status === "draft" || status === "cancelled" ? "" : "run");
+  s.textContent = status === "done" ? "Готов" : status === "error" ? "Ошибка" : status === "draft" ? "📝 Черновик" : status === "cancelled" ? "Отменён" : (STATUS[status] || "В работе").replace("…", "");
   return s;
 }
 

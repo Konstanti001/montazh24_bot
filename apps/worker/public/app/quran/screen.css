@@ -552,3 +552,17 @@ body.q1 .drum.short .la { display: none; }
 .q1-toast { z-index: 110; pointer-events: none; }
 /* Старые версии Safari не знают 100dvh: экран берёт высоту окна. */
 @supports not (height: 100dvh) { #app { height: 100%; } }
+/* «Ролик»: проверка перед сборкой (Mi 2026-12-21). Шторка .os-sheet как «Ещё»; сверху «Данные ролика» той же раскладки,
+   что на странице «Ролик», группой iOS (фон --bg на --card, скругление 12 px, как .os-grp); значения справа серым и
+   обрезаются многоточием, если длинные (длинное имя чтеца не выталкивает название строки); под тумблером тафсира — какой
+   тафсир, 13 px (HIG Footnote). Кнопка «Собрать ролик» внизу шторки всегда на виду, вне прокрутки: 50 px, как «Сделать»
+   на экране; над ней тонкая линия 0,5 px (HIG «hairline»), снизу безопасный отступ даёт сама шторка. */
+#app .ck-data { margin: 8px 0 0; padding: 12px 14px; border: 0; border-radius: 12px; background: var(--bg); }
+#app .li .val.ck-v { flex: 0 1 auto; min-width: 0; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#app .li .nm .ck-sub { display: block; margin-top: 1px; font-size: 13px; line-height: 1.3; color: var(--hint); overflow: hidden; text-overflow: ellipsis; }
+#app .li .nm .ck-sub:empty { display: none; }
+#app .li[hidden] { display: none; }
+#app .sw:disabled { opacity: 1; }
+#app .ck-foot { flex: none; padding: 10px 16px 12px; border-top: .5px solid rgba(255, 255, 255, .1); }
+#app .make.ck-go { display: block; width: 100%; flex: none; }
+#app .make.ck-go.over { background: rgba(255, 105, 97, .16); color: #FF6961; box-shadow: none; }

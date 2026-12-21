@@ -824,6 +824,11 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* Часики сборки: стрелка делает оборот за минуту, время рядом идёт по секундам. */
 #status.qtimer { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; min-height: 28px; font-size: 15px; color: var(--hint); font-variant-numeric: tabular-nums; }
 .qtimer .qc-t { min-width: 3.2em; font-size: 17px; font-weight: 700; color: var(--accent-light); }
+/* «Отменить сборку» (Mi 2026-12-21): под часиками, пока ролик собирается. Красный текст на бледной красной подложке —
+   разрушительное действие iOS (HIG «Buttons»: destructive, systemRed тёмной темы #FF6961 — тот же, что «ИСТОЧНИКИ
+   ТАФСИРА» на QR); высота 50 px, как «Сделать», скругление 14 px. */
+.qcancel { margin-top: 14px; min-height: 50px; border-radius: 14px; background: rgba(255,105,97,.12); color: #FF6961; font-size: 17px; font-weight: 600; }
+.qcancel:active { background: rgba(255,105,97,.2); }
 .qclock { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: var(--accent-light); stroke-width: 1.8; stroke-linecap: round; }
 .qtimer .qc-m { transform-origin: 12px 12px; animation: qcSpin 60s linear infinite; }
 .qtimer .qc-h { transform-origin: 12px 12px; animation: qcSpin 720s linear infinite; }
