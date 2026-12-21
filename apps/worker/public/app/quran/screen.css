@@ -152,10 +152,10 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .fr .pk-pgrain { opacity: .12; background-size: 64px 64px; }
 #app .fr .pk-pbar { left: 0; right: 0; background: #000; }
 #app .fr .pk-pabs { left: 4%; right: 4%; text-align: center; white-space: nowrap; line-height: 1.2; }
-/* Сдвиг текста --dy: screen.js пишет его на кадр (.fr) на каждом кадре перетаскивания пальцем. Ненаследуемый: его берут
-   только .txt и блок аятов, а не каждое слово внутри (правило плавности). */
+/* Сдвиг текста --dy: screen.js пишет его прямо на блок аятов на каждом кадре перетаскивания пальцем. Ненаследуемый:
+   слова внутри не пересчитываются (правило плавности). Не через inherit от кадра: Safari держит такое значение
+   старым (ошибка WebKit 325900), и на iPhone аят не двигался. */
 @property --dy { syntax: "*"; inherits: false; }
-#app .fr .txt, #app .fr .pk-pblock { --dy: inherit; }
 #app .fr .pk-pblock { display: flex; flex-direction: column; align-items: center; gap: 2.2cqw; text-align: center; transform: translateY(var(--dy, 0px)); }
 #app .fr .pk-par { padding: 0 .7cqw; font-family: "KFGQPC Uthmanic Script HAFS", serif; direction: rtl; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
 #app .fr .pk-par .w.hl { color: var(--hl, #E8C36A); }
@@ -232,10 +232,9 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .ph.on .fr.moving .pk-pblock { cursor: grabbing; }
 #app .fr .tapme { cursor: pointer; }
 /* Поля над и под кадром (4:5, 1:1, 16:9): шторки, которые съезжаются.
-   --ft/--fb пишутся на телефон (.pv) у всех карточек; ненаследуемые — их берут только .scr и сами шторки. */
+   --ft/--fb ненаследуемые и пишутся прямо на сами шторки (не `inherit` от телефона: Safari держит его старым, WebKit 325900). */
 @property --ft { syntax: "*"; inherits: false; }
 @property --fb { syntax: "*"; inherits: false; }
-#app .scr, #app .fld { --ft: inherit; --fb: inherit; }
 #app .fld { position: absolute; left: 0; right: 0; height: 50%; z-index: 3; background: #050506; transition: transform .34s var(--ease); pointer-events: none; }
 #app .fld.t { top: 0; transform-origin: 50% 0; transform: scaleY(var(--ft, 0)); }
 #app .fld.b { bottom: 0; transform-origin: 50% 100%; transform: scaleY(var(--fb, 0)); }
