@@ -3,7 +3,7 @@
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
 import { stackZones } from "./zones.js?v=20261220sf2";
-import { mountDrum } from "./drum.js?v=20261220trc";
+import { mountDrum } from "./drum.js?v=20261221trc";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf2";
@@ -158,15 +158,17 @@ export function mountScreen(A, H) {
       im.replaceWith(was);
     });
   }
+  /** У своего стиля что-то перенесено пальцем: подписи или сдвиг текста. Без этого ролик собирается, как раскладывает редактор. */
+  const ownMoved = (p) => Object.keys(p.at || {}).length > 0 || Math.abs(p.dy || 0) >= 0.002;
   function paintText(pin, smp) {
     const l = A.lookOf(pin.dataset.id), p = P(l.id), fr = pin.querySelector(".fr");
     setTxt(fr.querySelector(".txt"), A.textHTML(l, smp || A.sample()));
-    fr.style.setProperty("--dy", `${(l.own ? 0 : p.dy * fr.offsetHeight).toFixed(1)}px`);
+    fr.style.setProperty("--dy", `${(p.dy * fr.offsetHeight).toFixed(1)}px`);
     // Цвет звучащего слова — как в ролике: второй цвет вида, а если он равен цвету аята, золото (`pv.ar.hl` с сервера).
     fr.style.setProperty("--hl", (l.pv && l.pv.ar.hl) || "#F5C451");
     fr.querySelector(".pk-pdim").style.background = `rgba(0,0,0,${p.dim / 100})`;
-    // Свой стиль ролик собирает без раскладки подписей столбиком (её получают только карточки готовых видов).
-    if (!l.own) fixHeads(fr);
+    // Свой стиль ролик раскладывает столбиком, только когда на карточке что-то перенесли (`moved` в quran.ts).
+    if (!l.own || ownMoved(p)) fixHeads(fr);
   }
   // В ленте цикла у каждой карточки свой пост: соседние показывают свой первый аят (`H.postSample`), выбранная — время полоски.
   function paintAllText() { const smp = A.sample(); pinsAll().forEach((pin) => paintText(pin, (H.postSample && H.postSample(pin.dataset.id)) || smp)); hlWord(); }
@@ -509,7 +511,7 @@ export function mountScreen(A, H) {
     const pw = forcePw > 0 ? forcePw : Math.max(110, Math.floor(Math.min(W * 0.64, ((sh - 9 - 12 - 8 - 19 - 2 * air) * 9) / 16)));
     pins.style.setProperty("--pw", `${pw}px`);
     geo = null; trackW = 0;
-    pinsAll().forEach((pin) => { const fr = pin.querySelector(".fr"); fr.style.setProperty("--dy", `${(A.lookOf(pin.dataset.id).own ? 0 : P(pin.dataset.id).dy * fr.offsetHeight).toFixed(1)}px`); });
+    pinsAll().forEach((pin) => { const fr = pin.querySelector(".fr"); fr.style.setProperty("--dy", `${(P(pin.dataset.id).dy * fr.offsetHeight).toFixed(1)}px`); });
     scrollToPin(curPin(), false); flowPins(); knob(); lift();
   }
   let sraf = 0;
@@ -526,8 +528,8 @@ export function mountScreen(A, H) {
     if (e.button) return;
     intent = true;
     // Замочек ленты цикла закрыт: текст и подписи не двигаются (Mi 2026-12-19: «случайно не передвинет текст при чтении»).
-    // Свой стиль раскладывает редактор: на его карточке текст и подписи пальцем не двигаются.
-    const pin = e.target.closest(".ph"), on = pin && pin.classList.contains("on") && S.format !== "mp3" && !(H.locked && H.locked()) && !A.lookOf(pin.dataset.id).own;
+    // Свой стиль тоже: подписи и текст двигаются, как у готовых видов (Mi 2026-12-20: «не могу перетащить, включается аудио»).
+    const pin = e.target.closest(".ph"), on = pin && pin.classList.contains("on") && S.format !== "mp3" && !(H.locked && H.locked()) && !!A.lookOf(pin.dataset.id).pv;
     const lay = on ? e.target.closest(".txt [data-u]:not([data-fixed])") : null;
     g = { id: e.pointerId, x: e.clientX, y: e.clientY, left: pins.scrollLeft, mode: "", pin, mouse: e.pointerType === "mouse", lay,
       blk: on && !lay ? e.target.closest(".pk-pblock") : null };
@@ -559,7 +561,7 @@ export function mountScreen(A, H) {
     const pin = e.target.closest(".ph"); if (!pin) return;
     if (!pin.classList.contains("on")) { if (S.format !== "mp3") scrollToPin(pin); return; }
     if (e.target.closest("[data-own-go]")) { pause(); H.openEditor(); return; }
-    const free = S.format !== "mp3" && !(H.locked && H.locked()) && !A.lookOf(pin.dataset.id).own;
+    const free = S.format !== "mp3" && !(H.locked && H.locked()) && !!A.lookOf(pin.dataset.id).pv;
     const u = free && e.target.closest(".txt [data-u]:not([data-fixed])");
     const k = free && (e.target.closest("[data-k]") || (u && mainOf(u)));
     if (k) callout(k); else togglePlay(true);
@@ -677,8 +679,9 @@ export function mountScreen(A, H) {
     // Перенос в другую зону: подпись сверху можно опустить вниз, снизу — поднять наверх.
     const mv = (key) => { const z = A.zoneOf(look(), P(), key); return z === "top" ? [["Вниз", () => moveLayer(key, "bottom")]] : z === "bottom" ? [["Наверх", () => moveLayer(key, "top")]] : [["Наверх", () => moveLayer(key, "top")], ["Вниз", () => moveLayer(key, "bottom")]]; };
     const acts = {
-      ar: [["Шрифт", () => openPlate("text", "arf")], ["Скрыть", () => setFlag("arOn", false)]],
-      tr: [["Шрифт", () => openPlate("text", "trf")], ["Скрыть", () => setFlag("trOn", false)]],
+      // У своего стиля шрифты задаёт редактор.
+      ar: [["Шрифт", () => (look().own ? (pause(), H.openEditor()) : openPlate("text", "arf"))], ["Скрыть", () => setFlag("arOn", false)]],
+      tr: [["Шрифт", () => (look().own ? (pause(), H.openEditor()) : openPlate("text", "trf"))], ["Скрыть", () => setFlag("trOn", false)]],
       label: () => [...mv("label"), ["Скрыть", () => setFlag("label", false)]],
       num: [["Знак", () => { const o = ["mushaf", "ring", "rosette"], p = P(); p.numMark = o[(o.indexOf(p.numMark) + 1) % 3]; paintText(curPin()); hlWord(); if (S.plate === "text") plateFill(); }], ["Скрыть", () => setFlag("num", false)]],
       rec: () => [["Чтец", () => H.openReciters()], ...mv("rec"), ["Скрыть", () => setFlag("reciter", false)]],
@@ -972,8 +975,9 @@ export function mountScreen(A, H) {
       // Подсветку слова даёт только чтец, у которого есть время слов.
       const hlRow = A.hlCan() ? `<div class="pr"><span>Подсветка слова</span><button type="button" class="sw${S.hl ? " on" : ""}" data-sw="hl" role="switch" aria-checked="${S.hl}" aria-label="Подсветка слова"></button></div>` : "";
       if (l.own) {
-        // «Мой стиль»: шрифты, место текста и подписей задаёт редактор стиля.
+        // «Мой стиль»: шрифты задаёт редактор стиля; положение текста и подписей меняется здесь, как у готовых видов.
         add(showRow + markRow + hlRow
+          + (l.pv ? `<div class="pr"><span>Положение</span>${seg("pos", [["0.3333", "Вверху"], ["0.5", "По центру"], ["0.6667", "Внизу"]], "")}</div>` + layersHTML(l, p) : "")
           + `<button type="button" class="pr lnk" data-go="editor" style="width:100%"><span>Редактор стиля</span><span style="display:flex;align-items:center;gap:6px;min-width:0"><small style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(H.ownName() || "")}</small>${chev}</span></button>`);
       } else {
         const arCur = p.arFont, trCur = p.trFont;

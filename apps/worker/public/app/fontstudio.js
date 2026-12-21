@@ -12,7 +12,7 @@ import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, STD_ID, STD_NAME, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261219fc";
+} from "./subsettings.js?v=20261221trc";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -99,7 +99,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261219fc", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261221trc", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -161,8 +161,8 @@ const HTML = `
     </div>
     <div class="fs-line tr" data-fs="trLine"><div class="fs-sel" data-layer="tr" data-fs="trSel"><div class="fs-anim" data-fs="trAnim"><div class="fs-txt" data-fs="trTxt"></div></div>${HANDLES}</div><i class="fs-edge l" data-h="edgeL" data-layer="tr"></i><i class="fs-edge r" data-h="edgeR" data-layer="tr"></i></div>
     <div class="fs-line ti" data-fs="tiLine"><div class="fs-sel" data-layer="title" data-fs="tiSel"><div class="fs-anim" data-fs="tiAnim"><div class="fs-txt" data-fs="tiTxt"></div></div>${HANDLES}</div><i class="fs-edge l" data-h="edgeL" data-layer="title"></i><i class="fs-edge r" data-h="edgeR" data-layer="title"></i></div>
-    <div class="fs-line tp hidden" data-fs="tpLine"><div class="fs-txt" data-fs="tpTxt"></div></div>
-    <div class="fs-rec hidden" data-fs="rec" aria-hidden="true"></div>
+    <div class="fs-line tp hidden" data-fs="tpLine"><div class="fs-txt" data-fs="tpTxt" data-drag="topic"></div></div>
+    <div class="fs-rec hidden" data-fs="rec" data-drag="rec" aria-hidden="true"></div>
     <div class="fs-logo hidden" data-fs="logo"><img alt="" draggable="false" data-fs="logoImg" /><i class="fs-lh" data-lh></i></div>
     <div class="fs-modes" data-fs="modes">
       <button type="button" class="hidden" data-fs="aa" tabindex="-1">Aa</button><button type="button" class="hidden" data-fs="sf" tabindex="-1">SF</button>
@@ -370,7 +370,7 @@ export async function openFontStudio(opts = {}) {
   let titleOwn = opts.onTitle ? null : store.get("title", "") || null, titleEdit = false;
   const titleText = () => (titleOwn ?? opts.sample?.title) || "Заголовок";
   /**
-   * «Тема» Корана (Mi 2026-12-17): только образец, без ручек — она в виде заголовка. Те же числа, что в кадре
+   * «Тема» Корана (Mi 2026-12-17): без ручек — она в виде заголовка, двигается пальцем вместе с местом заголовка (infoG). Те же числа, что в кадре
    * (TOPIC_SCALE, TOPIC_GAP_EM в shared/quran-themes.ts): с заголовком строкой под ним в 0.6 его размера, без — на его месте.
    */
   const paintTopic = (st, k, H, tiB, withTitle) => {
@@ -756,7 +756,7 @@ export async function openFontStudio(opts = {}) {
     }));
   }
   // «Чтец» (Mi 2026-12-13): the reciter's name of a Quran reel is a layer with its tick, the page's own switch
-  // (opts.reciter: on(), ar, ru, onToggle). Its look and place come from the style (style.reciter); it is not dragged.
+  // (opts.reciter: on(), ar, ru, onToggle). Its look and place come from the style (style.reciter); it is dragged up and down by hand (infoG).
   const recOn = () => Boolean(opts.reciter?.on());
   const recName = () => (s().reciter.lang === "ru" ? opts.reciter.ru : opts.reciter.ar) || "";
   function recRow(kind = "lm") {
@@ -1228,10 +1228,24 @@ export async function openFontStudio(opts = {}) {
     // The line got longer, shorter or its letters changed size: the block may have another number of lines now.
     if (G.handle === "edgeL" || G.handle === "edgeR" || G.handle === "size" || p.length >= 2) holdRow(G.row, G.top0, G.mid0);
   }
+  // «Тема» и «Чтец» тоже двигаются пальцем (Mi 2026-12-20: «подпись не тащится вниз, вообще никуда не тащится»).
+  // Тема стоит на месте заголовка (под ним или вместо него): при включённом заголовке её перенос — перенос заголовка,
+  // при выключенном она двигает его место вверх и вниз, а сам заголовок не включается. Чтец двигается вверх и вниз
+  // (style.reciter.positionY — низ его строки).
+  let infoG = null;
+  const INFO_Y = { rec: [() => s().reciter, 0.05, 0.97], topic: [() => s().title, 0.05, 0.95] };
   stage.addEventListener("pointerdown", (e) => {
     if (e.target.closest("[data-fs=modes]")) return;
     logoPick(false);
-    const on = e.target.closest("[data-layer]");
+    let on = e.target.closest("[data-layer]");
+    const dg = on ? "" : e.target.closest("[data-drag]")?.dataset.drag;
+    if (dg === "topic" && layerOn("title")) on = q("tiSel");
+    else if (dg && ptrs.size === 0) {
+      e.preventDefault();
+      try { stage.setPointerCapture?.(e.pointerId); } catch { /* a pointer that is already gone */ }
+      infoG = { id: e.pointerId, y0: e.clientY, kind: dg, p0: INFO_Y[dg][0]().positionY, moved: false };
+      return;
+    }
     if (!on && ptrs.size === 0) {
       // An open panel is closed first (by the listener on the frame's surroundings); the next tap on the
       // empty frame takes away the plate, its handles and the mode buttons, and the clean frame stays.
@@ -1248,11 +1262,24 @@ export async function openFontStudio(opts = {}) {
     startGesture(ptrs.size === 1 ? e.target.dataset.h || null : null);
   });
   stage.addEventListener("pointermove", (e) => {
+    if (infoG && e.pointerId === infoG.id) {
+      const dy = e.clientY - infoG.y0, [of, lo, hi] = INFO_Y[infoG.kind];
+      if (!infoG.moved && Math.abs(dy) < 5) return;
+      infoG.moved = true;
+      of().positionY = r3(clamp(infoG.p0 + dy / stage.getBoundingClientRect().height, lo, hi));
+      draw();
+      return;
+    }
     if (!ptrs.has(e.pointerId)) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     moveGesture();
   });
   const up = (e) => {
+    if (infoG && e.pointerId === infoG.id) {
+      const moved = infoG.moved; infoG = null;
+      if (moved) { haptic("soft"); changed({ refill: true, look: false }); }
+      return;
+    }
     if (!ptrs.delete(e.pointerId)) return;
     if (ptrs.size) return startGesture(null);
     const moved = G?.moved;
