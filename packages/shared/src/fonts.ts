@@ -404,6 +404,19 @@ export const DecoStyleSchema = z.object({
   plateColor: hexColor.default("#FFFFFF"),
   /** The ayah and translation block stands in the very middle of the frame, whatever its height (Mi 2026-12-13). */
   center: z.boolean().default(false),
+  /**
+   * «Окно» (Mi 2026-12-21, by a YouTube Shorts sample): bars of their own height at the top and the bottom, part of the
+   * frame's height; the player's buttons lie on the black. Only in a tall frame (9:16, `frameBars`), where they take
+   * the place of `bars`.
+   */
+  barTop: z.number().min(0).max(0.4).default(0),
+  barBottom: z.number().min(0).max(0.4).default(0),
+  /** How the picture meets the window's bars: a clean edge, a thin gold thread, or a soft fade into the black. */
+  barEdge: z.enum(["hard", "gold", "soft"]).default("hard"),
+  /** The bottom of the picture darkens under the player's captions (a window with no bottom bar): the shade's height. */
+  shade: z.number().min(0).max(0.5).default(0),
+  /** With `center`, in the window: where the middle of the ayah and translation block stands (part of the height). */
+  centerY: z.number().min(0.2).max(0.8).default(0.5),
 });
 export type DecoStyle = z.infer<typeof DecoStyleSchema>;
 

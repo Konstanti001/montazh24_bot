@@ -6,7 +6,7 @@
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
 import { rowLabel } from "./drum.js?v=20261221smooth";
-import { logoBaseY, logoDesignY } from "./zones.js?v=20261220sf2";
+import { frameBars, logoBaseY, logoDesignY } from "./zones.js?v=20261221bars";
 import { logoPad } from "../logostyle.js";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
@@ -337,7 +337,8 @@ export function initFrame(H) {
     return {
       key: x.key, s, a: x.a2 || a, words: mushaf(text).split(/\s+/).filter(Boolean), w0: 0, tr: tr || "", last: !!m, num: m ? m[1] : digits(x.a2 || a), tf: !!tf,
       // Те же тексты, что у подписи в ролике (ayahLabel / ayahRangeLabel в shared).
-      label: { name: `${name} · ${an}`, pipe: `${s} | ${an}`, colon: `${s}:${an}`, bars: `| ${s}:${an} |`, namepipe: `${name} | ${an}`, dash: `${s} — ${an}`, diamond: `${s} ◆ ${an}`, dot: `${s} · ${an}`, arabic: `${digits(s)}:${anAr}`, aya: x.a2 ? `${name}, аяты ${an}` : `${name}, аят ${a}` },
+      label: { name: `${name} · ${an}`, pipe: `${s} | ${an}`, colon: `${s}:${an}`, bars: `| ${s}:${an} |`, namepipe: `${name} | ${an}`, dash: `${s} — ${an}`, diamond: `${s} ◆ ${an}`, dot: `${s} · ${an}`, arabic: `${digits(s)}:${anAr}`, aya: x.a2 ? `${name}, аяты ${an}` : `${name}, аят ${a}`,
+        namecolon: `${name} ${s}:${an}`, slash: `${s} / ${an}`, ayahname: x.a2 ? `Аяты ${an} · ${name}` : `Аят ${a} · ${name}`, surahnum: x.a2 ? `Сура ${s} · аяты ${an}` : `Сура ${s} · аят ${a}` },
       rec: { ar: rec.ar || rec.title, ru: rec.title }, topic: topicOf(x.key),
     };
   }
@@ -398,6 +399,33 @@ export function initFrame(H) {
   function ownHTML() {
     return `<div class="pk-own"><span class="pk-own-g">${svg(I.gear, "")}</span><b>${esc(H.ownName() || "Мой стиль")}</b><small>Текст этого стиля настраивается в редакторе</small><span class="pk-own-go" data-own-go role="button">Открыть редактор</span></div>`;
   }
+  /**
+   * Чёрные полосы карточки, как decoLines в ass.ts: полосы, край окна (мягкий переход 150 px в чёрное или золотая нить
+   * 3 px, гаснущая к бокам на десятой части кадра и прерванная у QR-кода) и затемнение низа под подписи (72 % у края).
+   */
+  function barsHTML(fb, F, gold, qrCut, cq) {
+    const tb = fb.top * 100, bb = fb.bottom * 100;
+    let h = (tb ? `<i class="pk-pbar" style="top:0;height:${tb}%"></i>` : "") + (bb ? `<i class="pk-pbar" style="bottom:0;height:${bb}%"></i>` : "");
+    if (fb.window && fb.edge === "soft") {
+      if (tb) h += `<i class="pk-pbar" style="top:${tb}%;height:${cq(150)};background:linear-gradient(#000,rgba(0,0,0,0))"></i>`;
+      if (bb) h += `<i class="pk-pbar" style="bottom:${bb}%;height:${cq(150)};background:linear-gradient(rgba(0,0,0,0),#000)"></i>`;
+    }
+    if (fb.window && fb.edge === "gold") {
+      const ramp = cq(F.w * 0.1), th = cq(3), c0 = `${gold}00`;
+      const full = `linear-gradient(90deg,${c0},${gold} ${ramp},${gold} calc(100% - ${ramp}),${c0})`;
+      const thread = (edge, cut) => cut
+        ? `<i class="pk-pbar" style="${edge};height:${th};right:auto;width:calc(50% - ${cq(cut)});background:linear-gradient(90deg,${c0},${gold} ${ramp},${gold})"></i>`
+          + `<i class="pk-pbar" style="${edge};height:${th};left:auto;width:calc(50% - ${cq(cut)});background:linear-gradient(90deg,${gold},${gold} calc(100% - ${ramp}),${c0})"></i>`
+        : `<i class="pk-pbar" style="${edge};height:${th};background:${full}"></i>`;
+      if (tb) h += thread(`top:calc(${tb}% - ${cq(1.5)})`, qrCut);
+      if (bb) h += thread(`bottom:calc(${bb}% - ${cq(1.5)})`, 0);
+    }
+    if (fb.shade > 0) {
+      const st = [0, 0.25, 0.5, 0.75, 1].map((t) => `rgba(0,0,0,${(0.72 * Math.pow(t, 1.3)).toFixed(3)}) ${t * 100}%`).join(",");
+      h += `<i class="pk-pbar" style="bottom:0;height:${fb.shade * 100}%;background:linear-gradient(${st})"></i>`;
+    }
+    return h;
+  }
   /** Слои текста карточки вида: перенос `pinFrame` прежней ленты (те же единицы, размеры, места), плюс включение слоёв,
    *  формат и перенос подписей. Каждая подпись — обёртка [data-u] (её место) с самой надписью [data-k] внутри. */
   function textHTML(l, smp) {
@@ -405,6 +433,8 @@ export function initFrame(H) {
     const own = !!l.own;
     // Свой стиль: шрифты задаёт редактор; подписи и текст на карточке переносятся пальцем, как у готовых видов (Mi 2026-12-20).
     const p = own ? { ...P(l.id), arFont: "", trFont: "" } : P(l.id), pv = l.pv, d = pv.deco, F = fmtOf(), W = F.w, at = p.at || {}, Z = zonesOf(l);
+    // Чёрные полосы вида: своё «окно» в 9:16 (виды с полосами, Mi 2026-12-21) или полосы «Кинотитров»; как frameBars в ролике.
+    const fb = frameBars(d, W, F.h);
     const cq = (px) => `${(px / (W / 100)).toFixed(2)}cqw`;
     const stroke = (o) => (o ? `-webkit-text-stroke:${cq(o.px * 2)} ${o.color};paint-order:stroke fill;` : "");
     const side = `${(((W - 920) / 2 / W) * 100).toFixed(2)}%`;
@@ -443,15 +473,16 @@ export function initFrame(H) {
     // Строка тафсира (хвост полоски в ленте цикла) стоит на месте перевода и видна, даже когда перевод выключен.
     const arOn = S.arOn && smp.words.length && pv.mainOn !== false, trOn = (S.trOn || smp.tf) && smp.tr && pv.tr.on !== false;
     const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}${stroke(pv.ar.ol)}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w) ?? esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp) : ""}</div>` : "";
-    // Перевод своего стиля может стоять над аятом или на своём месте в кадре (у готовых видов он всегда под аятом).
-    const trPlace = (own && pv.tr.place) || "below";
+    // Перевод своего стиля может стоять над аятом или на своём месте в кадре; у готовых видов он под аятом, а у «Квадрата
+    // и титров» — своим местом, титрами на чёрном.
+    const trPlace = (own && pv.tr.place) || (pv.tr.place === "free" ? "free" : "below");
     const trHTML = trOn ? `<div class="pk-ptr" data-k="tr" style="${fontCss(trF, (pv.tr.size || 40) * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}${stroke(pv.tr.ol)}`)}">${esc(smp.tr)}</div>` : "";
     const tr = trPlace === "free" ? "" : trHTML;
     const between = d.line === "between" && arOn && trOn && trPlace !== "free" ? line(d.width) : "";
     const block = [labIn === "above" ? lab("above") : "", ...(trPlace === "above" ? [tr, between, ar] : [ar, between, tr]), labIn === "below" ? lab("below") : "", d.line === "under" ? line(d.width) : ""].join("");
     const plateX = `${((plateBox.left / W) * 100).toFixed(2)}%`;
     const plate = d.plate ? `background:${d.plateColor}${Math.round(d.plate * 2.55).toString(16).padStart(2, "0")};border:${cq(2)} solid rgba(255,255,255,.35);border-radius:${cq(48)};padding:${cq(plateBox.top)} ${cq(sidePx - plateBox.left)} ${cq(plateBox.bottom)};left:${plateX};right:${plateX};` : `left:${side};right:${side};`;
-    const place = d.center ? "top:50%;transform:translateY(calc(-50% + var(--dy, 0px)))" : `bottom:${((1 - pv.ar.y) * 100).toFixed(2)}%`;
+    const place = d.center ? `top:${(fb.centerY * 100).toFixed(2)}%;transform:translateY(calc(-50% + var(--dy, 0px)))` : `bottom:${((1 - pv.ar.y) * 100).toFixed(2)}%`;
     // Заголовок и «Тема»: слой заголовка вида. Одна тема стоит на месте заголовка, с заголовком — строкой под ним
     // (висит под заголовком и переезжает вместе с ним, пока её не перенесли отдельно). Перенесённая отдельно тема уже не
     // подзаголовок и держит свой размер, заголовок её не уменьшает (Mi 2026-12-20; так же ass.ts).
@@ -479,7 +510,7 @@ export function initFrame(H) {
     if (lb) {
       const { lg, w, h } = lb, img = `<img class="pk-logo" data-k="logo" alt="" draggable="false" src="${esc(lg.url)}" style="width:${cq(w)};height:${cq(h)};opacity:${Number(lg.opacity ?? 1).toFixed(2)}">`;
       if (lb.stack) {
-        const y = logoDesignY(logoBaseY(lg, F.h, h), pv.label.place === "top" && label ? pv.label.y : null, d.bars);
+        const y = logoDesignY(logoBaseY(lg, F.h, h), pv.label.place === "top" && label ? pv.label.y : null, fb.top);
         logo = `<div class="pk-pabs" data-u="logo" ${spot("logo", `top:calc(${(y * 100).toFixed(2)}% - ${cq(h / 2)})`)}">${img}</div>`;
       } else {
         // Те же числа, что logoPos в сборке: отступы 48 px сбоку, 120 сверху и 160 снизу считаются до самого логотипа.
@@ -494,15 +525,18 @@ export function initFrame(H) {
     // код в бот с подписью «Создать Reels» (тот же размер: ссылка тоже версии 3). Те же числа, что qrPos и
     // drawQr в сборке: модуль 0,46 % ширины кадра, плашка 35 × 40,2 модуля, верхний правый угол ниже полосы плеера
     // (7,5 % высоты у 9:16): левый, а правый — если в левом верхнем углу логотип.
-    let qr = "";
+    let qr = "", qrCut = 0;
     if (H.qrShown()) {
       const mod = Math.max(3, Math.round(W * 0.0046)), qw = 35 * mod, qh = qw * 201 / 175;
       const lgTL = lb && !lb.stack && (typeof lb.lg.x === "number" && typeof lb.lg.y === "number" ? lb.lg.x < 0.5 && lb.lg.y < 0.3 : lb.lg.corner === "topLeft");
       const mx = Math.round(W * 0.045), my = F.h / W > 1.5 ? Math.round(F.h * 0.075) : mx;
-      qr = `<div class="pk-lgfix" style="left:${cq(lgTL ? W - qw - mx : mx)};top:${cq(my)}"><img class="pk-logo" data-k="qr" alt="${H.qrSources() ? "QR-код источников" : "QR-код: создать Reels"}" draggable="false" src="./${H.qrSources() ? "qr-sample.svg" : "qr-sample-reels.svg"}" style="width:${cq(qw)};height:${cq(qh)};opacity:1"></div>`;
+      // Вид с окном: плашка серединой на верхней границе окна, посередине кадра (qrPos в сборке).
+      const win = fb.window && fb.top > 0;
+      qrCut = win ? qw / 2 + Math.round(W * 0.022) : 0;
+      qr = `<div class="pk-lgfix" style="left:${cq(win ? (W - qw) / 2 : lgTL ? W - qw - mx : mx)};top:${cq(win ? Math.round(fb.top * F.h) - qh / 2 : my)}"><img class="pk-logo" data-k="qr" alt="${H.qrSources() ? "QR-код источников" : "QR-код: создать Reels"}" draggable="false" src="./${H.qrSources() ? "qr-sample.svg" : "qr-sample-reels.svg"}" style="width:${cq(qw)};height:${cq(qh)};opacity:1"></div>`;
     }
     const recEl = p.reciter ? `<div class="pk-pabs" data-u="rec" ${spot("rec", `bottom:${((1 - pv.rec.y) * 100).toFixed(2)}%`)}"><div class="pk-prec" data-k="rec" style="${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? `text-shadow:0 0 ${cq(13)} rgba(255,255,255,.55);` : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div></div>` : "";
-    return (d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")
+    return barsHTML(fb, F, d.color, qrCut, cq)
       + (label && !labIn ? `<div class="pk-pabs lb" data-u="lb" ${spot("label", `top:${(pv.label.y * 100).toFixed(2)}%`)}">${lab(false)}</div>` : "")
       + (block ? `<div class="pk-pblock" style="${place};${plate}">${block}</div>` : "")
       + (trPlace === "free" && trHTML ? `<div class="pk-pabs" style="position:absolute;white-space:normal;bottom:${((1 - pv.tr.y) * 100).toFixed(2)}%;left:${side};right:${side}">${trHTML}</div>` : "")

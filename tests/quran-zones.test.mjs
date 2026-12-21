@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as page from "../apps/worker/public/app/quran/zones.js";
 import { logoInStack as pageInStack } from "../apps/worker/public/app/quran/frame.js";
-import { ZONE_GAPS, stackZones, logoDesignY, logoBaseY, logoInStack, cleanZones } from "../packages/shared/src/index.ts";
+import { ZONE_GAPS, stackZones, logoDesignY, logoBaseY, logoInStack, cleanZones, frameBars } from "../packages/shared/src/index.ts";
 
 /** Повторяемые «случайные» числа: один и тот же набор подписей при каждом прогоне. */
 function rng(seed) {
@@ -47,6 +47,17 @@ test("логотип: место по виду и признак «в столб
   // Подпись суры у самого верха: логотип под ней; у вида с чёрными полосами — целиком на картинке.
   assert.ok(logoDesignY(0.11, 0.06, 0) > 0.06 + 0.02);
   assert.ok(logoDesignY(0.02, null, 0.12) >= 0.12 + 0.045);
+});
+
+test("чёрные полосы вида: окно только в 9:16, расчёт одинаков на странице и в ролике (Mi 2026-12-21)", () => {
+  const win = { barTop: 0.1146, barBottom: 0.1823, barEdge: "gold", centerY: 0.4661, bars: 0 };
+  const cases = [[win, 1080, 1920], [win, 1080, 1350], [win, 1080, 1080], [{ bars: 0.12 }, 1080, 1920], [{ bars: 0.12 }, 1080, 1350],
+    [{ barTop: 0.13, barBottom: 0, shade: 0.28, barEdge: "soft" }, 1080, 1920], [{}, 1080, 1920], [null, 1080, 1920], [{ barTop: 0.1, barEdge: "x" }, 1080, 1920]];
+  for (const [d, W, H] of cases) assert.deepEqual(page.frameBars(d, W, H), frameBars(d, W, H), JSON.stringify(d));
+  assert.deepEqual(frameBars(win, 1080, 1920), { top: 0.1146, bottom: 0.1823, shade: 0, window: true, edge: "gold", centerY: 0.4661 });
+  assert.equal(frameBars(win, 1080, 1350).window, false, "4:5 без полос");
+  assert.equal(frameBars(win, 1080, 1350).top, 0);
+  assert.equal(frameBars({ bars: 0.12 }, 1080, 1350).top, 0.12, "полосы «Кинотитров» во всех форматах, как раньше");
 });
 
 test("столбик подписей: сверху вниз над аятом, снизу вверх под ним, без наездов", () => {

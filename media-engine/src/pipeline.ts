@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EMOJI, frameSize, isEmojiKey, logoInStack, logoPad, QR_CAPTIONS, type Brandbook, type Phrase, type ReelLabel, type Word } from "@montazher/shared";
+import { EMOJI, frameBars, frameSize, isEmojiKey, logoInStack, logoPad, QR_CAPTIONS, type Brandbook, type Phrase, type ReelLabel, type Word } from "@montazher/shared";
 import { buildAss, type AssLayout, type TranslationLine } from "./ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, wordGaps, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
@@ -279,6 +279,10 @@ export function qrPos(b: Brandbook, W: number, H: number, logoY?: number): strin
   const l = b.overlay.logo;
   // A logo put into the column of captions (`logoY` from the layout) stands in the middle, out of the way.
   const logoTopLeft = l.enabled && logoY === undefined && (l.x !== undefined && l.y !== undefined ? l.x < 0.5 && l.y < 0.3 : l.corner === "topLeft");
+  // A look with a window between bars of its own (Mi 2026-12-21: «QR-код… посередине, чтобы он был на границе черного
+  // и кадра»): the plate's middle on the window's top edge, in the middle of the frame.
+  const fb = frameBars(b.subtitles.deco, W, H);
+  if (fb.window && fb.top > 0) return `x=(W-w)/2:y=${Math.round(fb.top * H)}-h/2`;
   const mx = Math.round(W * 0.045);
   const my = H / W > 1.5 ? Math.round(H * 0.075) : mx;
   return logoTopLeft ? `x=W-w-${mx}:y=${my}` : `x=${mx}:y=${my}`;
@@ -419,7 +423,9 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     const li = await probe(input.logoPath).catch(() => null);
     if (li && li.width > 0 && li.height > 0) logoH = Math.round((logoWidth(logo0) * li.height) / li.width);
   }
-  await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText, labels, ...(logoH ? { logo: { h: logoH } } : {}), out: layout }), "utf8");
+  // The window's gold thread breaks around the QR code on its edge: the plate's width.
+  const qrW = input.qrPath ? (await probe(input.qrPath).catch(() => null))?.width ?? 0 : 0;
+  await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText, labels, ...(logoH ? { logo: { h: logoH } } : {}), ...(qrW > 0 ? { qr: { w: qrW } } : {}), out: layout }), "utf8");
   const { w: VIDEO_W, h: VIDEO_H } = frameSize(b);
 
   const args: string[] = ["-hide_banner", "-nostats", "-y", "-i", input.sourcePath];

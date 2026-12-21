@@ -1603,7 +1603,9 @@ function pinPreview(st: TextStyle) {
     // `sx`, `sy`: буквы аята шире и выше (стандартный вид «Высокий»); у готовых видов 100.
     // `hl`: цвет звучащего слова, как его ставит ролик (quranBrandbook): второй цвет стиля, а равный цвету аята — золото.
     ar: { family: arf.family, weight: arf.weight, color: st.color, hl: st.activeWordColor.toLowerCase() === st.color.toLowerCase() ? HL_GOLD : st.activeWordColor, glow: st.fx.glow ? st.outlineColor : "", size: st.sizePx, y: st.positionY, em: arf.k * arf.css, lh: 1 / arf.css, sx: st.fx.scaleX || 100, sy: st.fx.scaleY || 100 },
-    tr: { ...fam(st.translation.font === "auto" ? st.font : st.translation.font), color: st.translation.color, upper: !!st.translation.uppercase, size: st.translation.sizePx },
+    // «Квадрат и титры» (2026-12-21): перевод своим местом, титрами на чёрном под окном (низ строки на `y`).
+    tr: { ...fam(st.translation.font === "auto" ? st.font : st.translation.font), color: st.translation.color, upper: !!st.translation.uppercase, size: st.translation.sizePx,
+      ...(st.translation.place === "free" ? { place: "free", y: st.translation.positionY } : {}) },
     label: { ...fam(st.label.font === "auto" ? st.font : st.label.font), color: st.label.color || st.color, upper: !!st.label.uppercase, spacing: st.label.spacing, place: st.label.place, y: st.label.positionY, size: st.label.sizePx },
     rec: { ...fam(st.reciter.font), color: st.reciter.color || st.color, lang: st.reciter.lang, upper: st.reciter.uppercase, y: st.reciter.positionY, size: st.reciter.sizePx },
     // «Тема» рисуется слоем заголовка (виды с темой, Mi 2026-12-17): шрифт, цвет, размер, разрядка, свечение и линия.

@@ -903,7 +903,10 @@ test("у каждого вида своё бесплатное фото: оди�
     const { call } = setup({ PIXABAY_API_KEY: "k" });
     const cfg = (await (await call("/quran/config", USER)).json()) as any;
     assert.ok(cfg.pins.every((p: any) => p.bg?.q && p.bg?.title && p.pv.ar.family), "у вида тема фона и шрифт аята");
-    assert.ok(new Set(cfg.pins.map((p: any) => p.pv.ar.family)).size === cfg.pins.length, "шрифты аята у видов разные");
+    // Десять первых видов — каждый со своим арабским шрифтом; дальше Mi разрешил повторять шрифты с полными знаками
+    // Корана (2026-12-18), виды с чёрными полосами пишут аят мусхафом Медины, как на одобренной примерке (2026-12-21).
+    const first = cfg.pins.slice(0, 10);
+    assert.ok(new Set(first.map((p: any) => p.pv.ar.family)).size === first.length, "шрифты аята у первых видов разные");
     const r = (await (await call("/quran/look-bgs", USER)).json()) as any;
     for (const p of cfg.pins) {
       assert.equal(r.bgs[p.id].title, p.bg.title);

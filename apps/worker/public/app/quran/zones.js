@@ -51,6 +51,21 @@ export function stackZones(units, H, frameTop = 0) {
 export function logoDesignY(baseY, labelTopY, bars) {
   return Math.max(labelTopY !== null && labelTopY < 0.15 ? labelTopY + 0.085 : baseY, bars ? bars + 0.045 : 0);
 }
+/** Высокий кадр (9:16): только в нём у вида «окно» между своими полосами (Mi 2026-12-21, образец Shorts). */
+export const WINDOW_MIN_ASPECT = 1.6;
+/**
+ * Чёрные полосы вида, доли высоты кадра: «окно» (barTop/barBottom/shade) только в высоком кадре, иначе одинаковые
+ * полосы «Кинотитров» (bars). centerY — середина блока аята с переводом у вида с `center`. Тот же расчёт, что frameBars
+ * в packages/shared/src/zones.ts.
+ */
+export function frameBars(d, W, H) {
+  const win = !!d && H / W >= WINDOW_MIN_ASPECT && ((d.barTop ?? 0) > 0 || (d.barBottom ?? 0) > 0 || (d.shade ?? 0) > 0);
+  if (win) {
+    const edge = d.barEdge === "gold" || d.barEdge === "soft" ? d.barEdge : "hard";
+    return { top: d.barTop ?? 0, bottom: d.barBottom ?? 0, shade: d.shade ?? 0, window: true, edge, centerY: d.centerY ?? 0.5 };
+  }
+  return { top: d?.bars ?? 0, bottom: d?.bars ?? 0, shade: 0, window: false, edge: "hard", centerY: 0.5 };
+}
 /** Высота логотипа из «Настройки → Логотип», когда человек сам его не двигал: место угла, как его ставит ролик. */
 export function logoBaseY(logo, frameH, logoH) {
   if (typeof logo.y === "number") return logo.y;

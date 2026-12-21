@@ -548,7 +548,7 @@ test("Quran looks: cinema bars, a line between the ayah and the translation, a c
   const tr = { to: "ru", lines: [{ text: "Воистину, за каждой тягостью наступает облегчение.", start: 0.1, end: 3.5 }] };
   const look = (id: string) => patchBrandbook(parseBrandbook({}), { subtitles: { ...QURAN_PIN_LOOKS.find((l) => l.id === id)!.style, wordsOnScreen: 1 } as never });
   // Mi's seven looks (2026-12-13), in his order.
-  assert.deepEqual(QURAN_PIN_LOOKS.map((l) => l.id), ["night", "notebook", "letterbox", "diamond", "air", "glass", "band", "chapter", "mono", "caption"]);
+  assert.deepEqual(QURAN_PIN_LOOKS.map((l) => l.id), ["night", "notebook", "letterbox", "diamond", "air", "glass", "band", "chapter", "mono", "caption", "window", "kino", "subs", "topbar"]);
   const bars = buildAss(words, look("letterbox"), tr, { fit: true });
   assert.match(bars, /Style: Deco,/);
   assert.match(bars, /Dialogue: 0,0:00:00\.00,[^,]+,Deco,.*\\p1\}m 0 0 l 1080 0 1080 230 0 230 m 0 1690/);
@@ -568,6 +568,36 @@ test("Quran looks: cinema bars, a line between the ayah and the translation, a c
   // The reciter's name in Russian capitals with spaced letters («Кинотитры»).
   const rec = buildAss(words, look("letterbox"), tr, { fit: true, labels: [{ text: "Мишари Рашид аль-Афаси", start: 0, end: 3.5, kind: "reciter" }] });
   assert.match(rec, /Reciter,,0,0,0,,.*МИШАРИ РАШИД АЛЬ-АФАСИ/);
+});
+
+test("Quran looks with a window between black bars (Mi 2026-12-21): bars of their own in 9:16 only, edge, shade, the block in the window", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS } = await import("@montazher/shared");
+  const words = [{ w: "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا ۝٥", start: 0.1, end: 3.5 }];
+  const tr = { to: "ru", lines: [{ text: "Воистину, за каждой тягостью наступает облегчение.", start: 0.1, end: 3.5 }] };
+  const look = (id: string, format = "9:16") => patchBrandbook(parseBrandbook({ format }), { subtitles: { ...QURAN_PIN_LOOKS.find((l) => l.id === id)!.style, wordsOnScreen: 1 } as never });
+  const decos = (ass: string) => ass.split("\n").filter((l) => /^Dialogue: 0,[^\n]*,Deco,/.test(l));
+  // «Окно Shorts»: 220 px on top and 350 at the bottom of 1920, one shape for both bars.
+  const win = buildAss(words, look("window"), tr, { fit: true });
+  assert.match(win, /\\p1\}m 0 0 l 1080 0 1080 220 0 220 m 0 1570 l 1080 1570 1080 1920 0 1920\{/);
+  // The block stands in the window's middle (895 px): the ayah's top and the translation's bottom around it.
+  const subMv = Number(/Sub,,0,0,(\d+),/.exec(win)![1]), trMv = Number(/Tr,,0,0,(\d+),/.exec(win)![1]);
+  const mid = (1920 - subMv - Number(/Style: Sub,[^,]+,(\d+),/.exec(win)![1]) * 1.65 + (1920 - trMv)) / 2;
+  assert.ok(Math.abs(mid - 895) < 40, `block middle ${mid}`);
+  // In 4:5 and 1:1 the look has no bars: the whole frame is the picture.
+  for (const f of ["4:5", "1:1"]) assert.equal(decos(buildAss(words, look("window", f), tr, { fit: true })).length, 0, f);
+  // «Кино 4:5»: the gold thread at both edges, cut around a QR plate on the top edge.
+  const kino = buildAss(words, look("kino"), tr, { fit: true, qr: { w: 396 } });
+  const gold = decos(kino).filter((l) => l.includes("\\c&H006AC3E8&"));
+  assert.ok(gold.length >= 10, "thread pieces");
+  const topRuns = gold.map((l) => /\}m (\d+) (\d+) l (\d+)/.exec(l)!).filter((m) => Math.abs(Number(m[2]) - 284) <= 2);
+  assert.ok(topRuns.every((m) => Number(m[3]) <= 540 - 198 - 23 || Number(m[1]) >= 540 + 198 + 23), "no thread under the QR code");
+  // «Полоса сверху»: the bar on top only, a soft edge into the picture and the shade at the bottom.
+  const top = buildAss(words, look("topbar"), tr, { fit: true });
+  assert.match(top, /\\p1\}m 0 0 l 1080 0 1080 260 0 260\{/);
+  assert.ok(decos(top).length > 100, "soft edge and shade strips");
+  // «Квадрат и титры»: the translation is a layer of its own on the black under the window.
+  const subs = buildAss(words, look("subs"), tr, { fit: true });
+  assert.ok(1920 - Number(/Tr,,0,0,(\d+),/.exec(subs)![1]) > 1340, "translation under the window");
 });
 
 test("Quran looks with the theme (Mi 2026-12-17): the theme in the look's title layer, clear of the ayah block", async () => {

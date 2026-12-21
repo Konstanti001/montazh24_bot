@@ -96,6 +96,24 @@ export function logoDesignY(baseY: number, labelTopY: number | null, bars: numbe
   return Math.max(labelTopY !== null && labelTopY < 0.15 ? labelTopY + 0.085 : baseY, bars ? bars + 0.045 : 0);
 }
 
+/** Высокий кадр (9:16): только в нём у вида «окно» между своими полосами (Mi 2026-12-21, образец Shorts). */
+export const WINDOW_MIN_ASPECT = 1.6;
+export type FrameBars = { top: number; bottom: number; shade: number; window: boolean; edge: "hard" | "gold" | "soft"; centerY: number };
+/**
+ * Чёрные полосы вида, доли высоты кадра. «Окно» (barTop/barBottom/shade) — только в высоком кадре: кнопки плеера Shorts
+ * лежат на чёрном; в 4:5 и 1:1 у такого вида полос нет, кадр целиком. Иначе одинаковые полосы «Кинотитров» (bars).
+ * centerY — середина блока аята с переводом (у вида с `center`): в окне своя, иначе середина кадра.
+ * Карточка (zones.js) и ролик (ass.ts) берут полосы отсюда; тест tests/quran-zones.test.mjs сверяет обе копии.
+ */
+export function frameBars(d: { bars?: number; barTop?: number; barBottom?: number; barEdge?: string; shade?: number; centerY?: number } | null | undefined, W: number, H: number): FrameBars {
+  const win = !!d && H / W >= WINDOW_MIN_ASPECT && ((d.barTop ?? 0) > 0 || (d.barBottom ?? 0) > 0 || (d.shade ?? 0) > 0);
+  if (win) {
+    const edge = d!.barEdge === "gold" || d!.barEdge === "soft" ? d!.barEdge : "hard";
+    return { top: d!.barTop ?? 0, bottom: d!.barBottom ?? 0, shade: d!.shade ?? 0, window: true, edge, centerY: d!.centerY ?? 0.5 };
+  }
+  return { top: d?.bars ?? 0, bottom: d?.bars ?? 0, shade: 0, window: false, edge: "hard", centerY: 0.5 };
+}
+
 /** Высота логотипа из «Настройки → Логотип», когда человек сам его не двигал: место угла, как его ставит ролик (px кадра). */
 export function logoBaseY(logo: { y?: number; corner?: string }, frameH: number, logoH: number): number {
   if (typeof logo.y === "number") return logo.y;

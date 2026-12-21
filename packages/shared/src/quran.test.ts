@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS, ayahNumberMark, ayahTextSum,
-  AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, ayahRangeLabel, mergeJoinedAyahs, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, timelineAt, stripBasmala,
+  AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, ayahRangeLabel, LABEL_WORD_FORMATS, mergeJoinedAyahs, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, timelineAt, stripBasmala,
   SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines, SENTENCE_WORDS, splitUnit,
 } from "./index.ts";
 
@@ -495,8 +495,16 @@ test("у каждого вида Корана свой русский шрифт
     // Every font is a real catalog font (fontInfo falls back to Montserrat for an unknown id).
     for (const id of [l.style.translation.font, l.style.label.font]) assert.equal(fontInfo(id).id, id, `${l.id}: ${id}`);
     // A label with the surah's name needs Russian letters in its font.
-    if (l.page.label === "name" || l.page.label === "namepipe") assert.ok(fontInfo(l.style.label.font).scripts.includes("cyr"), l.id);
+    if (l.page.label && LABEL_WORD_FORMATS.includes(l.page.label)) assert.ok(fontInfo(l.style.label.font).scripts.includes("cyr"), l.id);
   }
+  assert.equal(ayahLabel("94:5", "namecolon"), "Аш-Шарх 94:5");
+  assert.equal(ayahLabel("94:5", "slash"), "94 / 5");
+  assert.equal(ayahLabel("94:5", "ayahname"), "Аят 5 · Аш-Шарх");
+  assert.equal(ayahLabel("94:5", "surahnum"), "Сура 94 · аят 5");
+  assert.equal(ayahRangeLabel("94:5", "94:6", "namecolon"), "Аш-Шарх 94:5–6");
+  assert.equal(ayahRangeLabel("94:5", "94:6", "slash"), "94 / 5–6");
+  assert.equal(ayahRangeLabel("94:5", "94:6", "ayahname"), "Аяты 5–6 · Аш-Шарх");
+  assert.equal(ayahRangeLabel("94:5", "94:6", "surahnum"), "Сура 94 · аяты 5–6");
   assert.equal(ayahLabel("2:255", "dash"), "2 — 255");
   assert.equal(ayahLabel("2:255", "dot"), "2 · 255");
   assert.equal(ayahLabel("2:255", "diamond"), "2 ◆ 255");

@@ -5,7 +5,7 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
-import { initFrame } from "./frame.js?v=20261221qr";
+import { initFrame } from "./frame.js?v=20261221bars";
 import { mountScreen } from "./screen.js?v=20261221smooth";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
@@ -1536,7 +1536,7 @@ function fillSelect(id, items, value) {
 // A card draws the look over the user's first picked frame (or a calm picture of its own): the ayah 94:5 in the
 // mushaf's letters, Kuliev's translation, the label, the reciter's name, lines, bars and the card, as the reel has them.
 const PIN_AR = "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا", PIN_TR = "Воистину, за каждой тягостью наступает облегчение.";
-const PIN_LABEL = { name: "Аш-Шарх · 5", pipe: "94 | 5", colon: "94:5", bars: "| 94:5 |", namepipe: "Аш-Шарх | 5", dash: "94 — 5", diamond: "94 ◆ 5", dot: "94 · 5", arabic: "٩٤:٥", aya: "Аш-Шарх, аят 5" };
+const PIN_LABEL = { name: "Аш-Шарх · 5", pipe: "94 | 5", colon: "94:5", bars: "| 94:5 |", namepipe: "Аш-Шарх | 5", dash: "94 — 5", diamond: "94 ◆ 5", dot: "94 · 5", arabic: "٩٤:٥", aya: "Аш-Шарх, аят 5", namecolon: "Аш-Шарх 94:5", slash: "94 / 5", ayahname: "Аят 5 · Аш-Шарх", surahnum: "Сура 94 · аят 5" };
 const PIN_BG = {
   night: "radial-gradient(ellipse at 50% 30%,#1d2a44 0%,#0b1020 55%,#04060c 100%)",
   cinema: "linear-gradient(#2c3e50 0%,#4b6378 45%,#7a6a58 70%,#2a221c 100%)",
@@ -1591,7 +1591,7 @@ function pinSample() {
     // The mushaf's font draws two Tanzil signs as dotted circles: the same signs as the reel draws them (shared mushafText).
     ar: a ? a.ar.replace(/\s*\u06DD[\u0660-\u0669]+$/, "").replace(/\u06DF/g, "\u06E0").replace(/\u06ED/g, "") : PIN_AR, tr: a ? a.tr || "" : PIN_TR, num: digits(a ? an : 5),
     // The same texts as the reel's label (shared `ayahLabel`); a diamond and the mushaf's Eastern digits since 2026-12-16.
-    label: { name: `${name} · ${an}`, pipe: `${sn} | ${an}`, colon: `${sn}:${an}`, bars: `| ${sn}:${an} |`, namepipe: `${name} | ${an}`, dash: `${sn} — ${an}`, diamond: `${sn} ◆ ${an}`, dot: `${sn} · ${an}`, arabic: `${digits(sn)}:${digits(an)}`, aya: `${name}, аят ${an}` },
+    label: { name: `${name} · ${an}`, pipe: `${sn} | ${an}`, colon: `${sn}:${an}`, bars: `| ${sn}:${an} |`, namepipe: `${name} | ${an}`, dash: `${sn} — ${an}`, diamond: `${sn} ◆ ${an}`, dot: `${sn} · ${an}`, arabic: `${digits(sn)}:${digits(an)}`, aya: `${name}, аят ${an}`, namecolon: `${name} ${sn}:${an}`, slash: `${sn} / ${an}`, ayahname: `Аят ${an} · ${name}`, surahnum: `Сура ${sn} · аят ${an}` },
     rec: { ar: rec?.ar || "مشاري العفاسي", ru: rec?.title || "Мишари Рашид аль-Афаси" },
   };
 }
@@ -1653,7 +1653,9 @@ function pinFrame(p, smp, bare = false) {
   ].join("");
   const plate = d.plate ? `background:${d.plateColor}${Math.round(d.plate * 2.55).toString(16).padStart(2, "0")};border:1px solid rgba(255,255,255,.35);border-radius:${cq(40)};padding:${cq(36)} ${cq(30)};left:5%;right:5%;` : "";
   return `${bare ? "" : pinBack(p)}<div class="pk-pdim" style="background:rgba(0,0,0,${page.dim / 100})"></div>`
-    + (d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")
+    // Виды с окном (2026-12-21) рисуют свои полосы: верх и низ разной высоты (прежняя лента всегда 9:16).
+    + ((d.barTop || d.barBottom) ? `<i class="pk-pbar" style="top:0;height:${(d.barTop || 0) * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${(d.barBottom || 0) * 100}%"></i>`
+      : d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")
     + (pv.label.place === "top" && lab ? `<div class="pk-pabs" style="top:${pv.label.y * 100}%">${lab}</div>` : "")
     + `<div class="pk-pblock" style="${d.center ? "top:50%;transform:translateY(-50%)" : `bottom:${(1 - pv.ar.y) * 100}%`};${plate}">${block}</div>`
     + (d.line === "fixed" ? `<div class="pk-pabs" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")

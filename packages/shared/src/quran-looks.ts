@@ -133,6 +133,12 @@ const AYAH_FONT = {
   chapter: { font: "Harmattan Bold", arabicFont: "Harmattan Bold", sizePx: 84 },
   mono: { font: "IBM Plex Sans Arabic Bold", arabicFont: "IBM Plex Sans Arabic Bold", sizePx: 97 },
   caption: { font: "Noto Sans Arabic Bold", arabicFont: "Noto Sans Arabic Bold", sizePx: 91 },
+  // Виды с чёрными полосами (Mi 2026-12-21): мусхаф Медины, как на примерке, которую Mi одобрил («все 4 варианта»);
+  // повтор арабского шрифта Mi разрешил 2026-12-18.
+  window: { ...MUSHAF, sizePx: QURAN_AYAH_PX },
+  kino: { ...MUSHAF, sizePx: QURAN_AYAH_PX },
+  subs: { ...MUSHAF, sizePx: QURAN_AYAH_PX },
+  topbar: { ...MUSHAF, sizePx: QURAN_AYAH_PX },
 } as const;
 const GOLD = "#E8C36A";
 /**
@@ -288,6 +294,72 @@ export const QURAN_PIN_LOOKS: QuranPinLook[] = [
       deco: { line: "fixed", positionY: 0.835, color: GOLD, width: 0.3, center: true },
     }),
     page: { bgLook: "clean", dim: 35, label: "aya", reciter: false, num: true, topic: true, numMark: "mushaf" },
+  },
+  // ---------- Виды с чёрными полосами (Mi 2026-12-21, образец YouTube Shorts: «сверху и снизу черные полосы… QR-код
+  // на границе черного и кадра»; примерка четырёх раскладок, Mi: «все 4 варианта нормально… сразу делать пресеты») ----------
+  // Полосы только в кадре 9:16 (`frameBars`): кнопки плеера Shorts лежат на чёрном (замер скрина Mi в пикселях ролика:
+  // кнопки сверху до ~220, подписи снизу с ~1700, столбик кнопок справа x 900–1010 с y 1250). В 4:5 и 1:1 кадр целиком.
+  // QR-код стоит посередине на верхней границе окна. Шрифты перевода и темы у каждого свои (правило Mi).
+  {
+    id: "window", title: "Окно Shorts", note: "Кадр между чёрными полосами, как в Shorts: кнопки плеера на чёрном",
+    bg: { q: "ocean sunset", title: "океан на закате" },
+    fonts: [F_MUSHAF, ruFont("Перевод и номер", "Golos Text", "Ясный современный шрифт, как в интерфейсах."), topicFont("Oswald", "Узкие плакатные заглавные.")],
+    style: on({
+      ...AYAH_FONT.window, color: "#FFFFFF", outlinePx: 0, positionY: 0.6, fx: soft,
+      translation: { ...under, font: "Golos Text Bold", sizePx: 48, color: "#EDEDED", outlinePx: 0, fx: soft },
+      label: { place: "below", font: "Golos Text Bold", sizePx: 32, color: "#C9C9C9", uppercase: true, spacing: 5 },
+      title: { font: "Oswald SemiBold", sizePx: 44, color: "#FFFFFF", outlinePx: 0, uppercase: true, positionY: 0.215, fx: { ...soft, spacing: 3 } },
+      reciter: { font: "Golos Text Bold", sizePx: 32, color: "#BDBDBD", positionY: 0.865, lang: "ru", uppercase: true, spacing: 3 },
+      // Полосы 220 и 350 px кадра 1920 (окно 1080 × 1350, 4:5); блок по середине окна: (220 + 1570) / 2 = 895.
+      deco: { barTop: 0.1146, barBottom: 0.1823, barEdge: "hard", center: true, centerY: 0.4661 },
+    }),
+    page: { bgLook: "cinema", dim: 30, label: "namecolon", reciter: false, num: true },
+  },
+  {
+    id: "kino", title: "Кино 4:5", note: "Ровные полосы сверху и снизу с золотой нитью по краю кадра",
+    bg: { q: "mountain valley fog", title: "долина в тумане" },
+    fonts: [F_MUSHAF, ruFont("Перевод и номер", "Playfair Display", "Контрастные засечки, как в титрах фильма."), topicFont("Old Standard", "Русская книжная классика, заглавные.")],
+    style: on({
+      ...AYAH_FONT.kino, color: "#FFFFFF", outlinePx: 0, positionY: 0.6, fx: soft,
+      translation: { ...under, font: "Playfair Display Bold", sizePx: 46, color: "#F2EEE6", outlinePx: 0, fx: soft },
+      label: { place: "below", font: "Playfair Display Bold", sizePx: 34, color: GOLD, spacing: 2 },
+      title: { font: "Old Standard TT Bold", sizePx: 40, color: "#E8D9B0", outlinePx: 0, uppercase: true, positionY: 0.24, fx: { ...soft, spacing: 3 } },
+      reciter: { font: "Old Standard TT Bold", sizePx: 32, color: "#E8D9B0", positionY: 0.88, lang: "ru", uppercase: true, spacing: 4 },
+      // Полосы по 285 px (окно 1080 × 1350, 4:5), золотая нить 3 px по краю, у QR-кода она прерывается.
+      deco: { barTop: 0.1484, barBottom: 0.1484, barEdge: "gold", color: GOLD, center: true, centerY: 0.5 },
+    }),
+    page: { bgLook: "warm", dim: 30, label: "slash", reciter: false, num: true },
+  },
+  {
+    id: "subs", title: "Квадрат и титры", note: "Аят в квадратном окне, перевод титрами на чёрном под ним",
+    bg: { q: "starry night sky", title: "звёздное небо" },
+    fonts: [F_MUSHAF, ruFont("Перевод и номер", "Rubik", "Мягкие округлые буквы, как титры."), topicFont("PT Sans Narrow", "Узкий, как строка новостей.")],
+    style: on({
+      // Окно 1080 × 1080 между полосами 260 и 580 px; одна строка аята серединой на середине окна (800 px).
+      ...AYAH_FONT.subs, color: "#FFFFFF", outlinePx: 0, positionY: 0.4448, fx: soft,
+      // Титры на чёрном: перевод стоит низом над подписью и растёт вверх, к окну (как субтитры в кино).
+      translation: { place: "free", positionY: 0.8333, positionX: 0.5, font: "Rubik Bold", sizePx: 46, color: "#F2F2F2", outlinePx: 0, fx: soft },
+      label: { place: "top", positionY: 0.8516, font: "Rubik Bold", sizePx: 30, color: "#9A9A9A", uppercase: true, spacing: 4 },
+      title: { font: "PT Sans Narrow Bold", sizePx: 46, color: "#FFFFFF", outlinePx: 0, uppercase: true, positionY: 0.235, fx: { ...soft, spacing: 3 } },
+      reciter: { font: "PT Sans Narrow Bold", sizePx: 34, color: "#D0D0D0", positionY: 0.675, lang: "ru", uppercase: true, spacing: 3 },
+      deco: { barTop: 0.1354, barBottom: 0.3021, barEdge: "hard" },
+    }),
+    page: { bgLook: "cinema", dim: 25, label: "ayahname", reciter: false, num: true },
+  },
+  {
+    id: "topbar", title: "Полоса сверху", note: "Чёрная полоса только сверху, низ кадра мягко темнеет под подписи",
+    bg: { q: "autumn forest", title: "осенний лес" },
+    fonts: [F_MUSHAF, ruFont("Перевод и номер", "Jost", "Геометрия, как Futura: ровный и спокойный."), topicFont("Raleway", "Изящные заглавные с тонким контрастом.")],
+    style: on({
+      ...AYAH_FONT.topbar, color: "#FFFFFF", outlinePx: 0, positionY: 0.6, fx: soft,
+      translation: { ...under, font: "Jost Bold", sizePx: 46, color: "#EAEAEA", outlinePx: 0, fx: soft },
+      label: { place: "below", font: "Jost Bold", sizePx: 32, color: "#BFBFBF", uppercase: true, spacing: 4 },
+      title: { font: "Raleway ExtraBold", sizePx: 40, color: "#FFFFFF", outlinePx: 0, uppercase: true, positionY: 0.235, fx: { ...soft, spacing: 3 } },
+      reciter: { font: "Jost Bold", sizePx: 32, color: "#D9D9D9", positionY: 0.84, lang: "ru", uppercase: true, spacing: 3 },
+      // Полоса 260 px сверху с мягким краем; низ кадра темнеет с 72 % высоты под подписи Shorts.
+      deco: { barTop: 0.1354, barBottom: 0, barEdge: "soft", shade: 0.28, center: true, centerY: 0.5 },
+    }),
+    page: { bgLook: "clean", dim: 30, label: "surahnum", reciter: false, num: true },
   },
 ];
 

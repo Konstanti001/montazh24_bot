@@ -1,4 +1,4 @@
-import { AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, type ZoneKey, type ZoneUnit } from "@montazher/shared";
+import { AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, type ZoneKey, type ZoneUnit } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -241,6 +241,8 @@ const ADV: Record<string, [number, number]> = {
   // kerning on a Kuliev sample; the same count gives the entries above within 1–2 %). Without them a short translation was
   // measured as two lines and the block stood half a line off the card.
   "Prata Regular": [0.54, 0.69], "Old Standard TT Bold": [0.489, 0.663], "El Messiri Bold": [0.493, 0.597], "Ysabeau SemiBold": [0.462, 0.617],
+  // The translations of the looks with black bars (2026-12-21, PIL + raqm on a Kuliev sample, as above).
+  "Golos Text Bold": [0.538, 0.634], "Playfair Display Bold": [0.525, 0.634], "Rubik Bold": [0.547, 0.625], "Jost Bold": [0.52, 0.639],
 };
 /**
  * «Узор» (Mi 2026-12-16): the end-of-ayah ornament of Scheherazade New Bold with the number inside, a glyph per number
@@ -320,7 +322,7 @@ export interface AssLayout {
  * `opts.logo`: the height of the logo picture in the frame (px), when the logo is drawn over the reel; a Quran card look
  * puts a logo at its standard middle place into the column of captions, and `opts.out.logoY` then says where it goes.
  */
-export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: ReelLabel[]; logo?: { h: number }; out?: AssLayout } = {}): string {
+export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: ReelLabel[]; logo?: { h: number }; qr?: { w: number }; out?: AssLayout } = {}): string {
   const s = b.subtitles;
   /**
    * A look of the Quran single screen (Mi 2026-12-18; the server sets `zones`, empty when nothing was moved): its
@@ -331,6 +333,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const translation = translationIn && s.translation.on ? translationIn : undefined;
   const mainOn = s.enabled && s.mainOn;
   const { w: W, h: H } = frameSize(b);
+  /** The look's black bars: the window's own top and bottom in a tall frame (Mi 2026-12-21), or the cinema bars. */
+  const fb = frameBars(s.deco, W, H);
   let marginV = Math.round((1 - s.positionY) * H);
   // Across the frame: the text is centred between the side margins, so uneven margins move its middle.
   const { cx, ml, mr } = lineBox(s.positionX, s.lineW, W);
@@ -533,7 +537,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const lg = b.overlay.logo;
     if (opts.logo && opts.logo.h > 0 && lg.enabled && logoInStack(lg)) {
       const h = opts.logo.h, base = logoBaseY(lg, H, h);
-      const y = logoDesignY(base, ls.place === "top" && labTexts.length ? ls.positionY : null, d.bars);
+      const y = logoDesignY(base, ls.place === "top" && labTexts.length ? ls.positionY : null, fb.top);
       const p = spot("logo", zOf(base), y * H - h / 2, h);
       units.push({ id: "logo", ...p, bottom: p.top + h, h, put: (dy) => { if (opts.out) opts.out.logoY = Math.round(((p.top + dy + h / 2) / H) * 10000) / 10000; } });
     }
@@ -601,7 +605,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const mh = lineH(main) * mL, th = lineH(tr) * tL;
     const gap = mh && th ? tr.sizePx * (s.deco.line === "between" ? 1.1 : 0.45) : 0;
     // Moved with a finger on the card (`blockDy`), the block keeps its moment-by-moment centring and stays inside the frame.
-    const mid = (H - mh - gap - th) / 2;
+    // In a window between bars of its own the block stands in the window's middle (`centerY`), else in the frame's.
+    const mid = fb.centerY * H - (mh + gap + th) / 2;
     const top = blockDy ? Math.max(Math.min(mid, H * 0.02), Math.min(mid + blockDy, Math.max(mid, H * 0.98 - mh - gap - th))) : mid;
     return {
       main: mh ? [top, top + mh] : null, tr: th ? [top + mh + gap, top + mh + gap + th] : null,
@@ -666,9 +671,45 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const fill = (hex: string, opacity: number) => `\\c${assColor(hex)}&\\1a&H${Math.round((1 - opacity) * 255).toString(16).padStart(2, "0").toUpperCase()}&\\bord0\\shad0`;
     const rect = (x1: number, y1: number, x2: number, y2: number) => `m ${Math.round(x1)} ${Math.round(y1)} l ${Math.round(x2)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y2)} ${Math.round(x1)} ${Math.round(y2)}`;
     // Cinema bars: over the picture for the whole reel, under all the text (the label and the name sit on them).
-    if (d.bars > 0) {
-      const bh = Math.round(d.bars * H);
-      shape(0, reelEnd, 0, fill("#000000", 1), `${rect(0, 0, W, bh)} ${rect(0, H - bh, W, H)}`);
+    if (fb.top > 0 || fb.bottom > 0) {
+      const tb = Math.round(fb.top * H), bb = Math.round(fb.bottom * H);
+      shape(0, reelEnd, 0, fill("#000000", 1), [tb ? rect(0, 0, W, tb) : "", bb ? rect(0, H - bb, W, H) : ""].filter(Boolean).join(" "));
+      // The window's edge (Mi 2026-12-21): a soft fade of the black into the picture, 150 px in 50 steps of 3 px
+      // (2 % of opacity each: no bands), or a thin gold thread fading out at the frame's sides, cut around the QR code
+      // that stands in the middle of the top edge.
+      if (fb.window && fb.edge === "soft") {
+        const n = 50, step = Math.round(H * 0.0016 * 0.9) || 3;
+        for (let i = 0; i < n; i++) {
+          const op = 1 - (i + 0.5) / n;
+          if (tb) shape(0, reelEnd, 0, fill("#000000", op), rect(0, tb + i * step, W, tb + (i + 1) * step));
+          if (bb) shape(0, reelEnd, 0, fill("#000000", op), rect(0, H - bb - (i + 1) * step, W, H - bb - i * step));
+        }
+      }
+      if (fb.window && fb.edge === "gold") {
+        const th = Math.max(2, Math.round(H * 0.0016));
+        const thread = (y: number, cut: number) => {
+          const runs: [number, number][] = cut ? [[0, cx - cut], [cx + cut, W]] : [[0, W]];
+          const ramp = W * 0.1;
+          for (const [a, b] of runs) {
+            // Bright in the middle, fading to nothing over the outer tenth of the frame (four steps).
+            const mid1 = Math.max(a, ramp), mid2 = Math.min(b, W - ramp);
+            if (mid2 > mid1) shape(0, reelEnd, 0, fill(d.color, 1), rect(mid1, y - th / 2, mid2, y + th / 2));
+            for (let k = 0; k < 4; k++) {
+              const op = (k + 0.5) / 4, x1 = (k * ramp) / 4, x2 = ((k + 1) * ramp) / 4;
+              if (x2 > a && x1 < b) shape(0, reelEnd, 0, fill(d.color, op), rect(Math.max(a, x1), y - th / 2, Math.min(b, x2), y + th / 2));
+              if (W - x1 > a && W - x2 < b) shape(0, reelEnd, 0, fill(d.color, op), rect(Math.max(a, W - x2), y - th / 2, Math.min(b, W - x1), y + th / 2));
+            }
+          }
+        };
+        const qrCut = opts.qr && opts.qr.w > 0 ? opts.qr.w / 2 + Math.round(W * 0.022) : 0;
+        if (tb) thread(tb, qrCut);
+        if (bb) thread(H - bb, 0);
+      }
+    }
+    // A window open at the bottom: the picture darkens under the player's captions (72 % at the bottom edge, a soft curve).
+    if (fb.shade > 0) {
+      const y0 = Math.round(H * (1 - fb.shade)), n = 60, step = (H - y0) / n;
+      for (let i = 0; i < n; i++) shape(0, reelEnd, 0, fill("#000000", 0.72 * Math.pow((i + 0.5) / n, 1.3)), rect(0, y0 + i * step, W, y0 + (i + 1) * step));
     }
     // A line, brighter in the middle and fading to the ends, with a small diamond on it.
     const line = (start: number, end: number, y: number, fade: string) => {
@@ -787,8 +828,10 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const gm = centered ? geomAt(start, end) : null;
     const mv = gm ? (style === "Sub" ? gm.subMV : gm.trMV) : 0;
     // A line measured as one line stays one line (libass would otherwise break a line that is a little longer than
-    // measured, and the block would no longer be where the card, the line and the label are).
-    if (gm && (style === "Sub" ? gm.oneMain : gm.oneTr)) extra = `\\q2${extra}`;
+    // measured, and the block would no longer be where the card, the line and the label are). A window look with the
+    // translation on the black («Квадрат и титры») is measured the same way, though its block is not centred.
+    const g1 = gm ?? (fb.window && opts.fit ? geomAt(start, end) : null);
+    if (g1 && (style === "Sub" ? g1.oneMain : g1.oneTr)) extra = `\\q2${extra}`;
     const org = style === "Sub" ? { x: cx, y: H - (mv || subMarginV) - l.sizePx * 0.5 } : { x: trCx, y: H - (mv || trMarginV) - l.sizePx * 0.5 };
     const base0 = fxTags(l, org);
     const fx = base0 + (at ? animTags(a, l, at) : "");
