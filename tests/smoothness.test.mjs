@@ -114,3 +114,13 @@ test("«Reels Коран», тёмный режим барабана: вуаль
   const veil = /\.drum \.veil \{([^}]*)\}/.exec(q)[1];
   assert.doesNotMatch(veil, /rgba\([^)]*,\s*\.9\d?\)/, "тёмная часть вуали без прозрачности");
 });
+
+test("«Reels Коран»: размытие под стеклом QR-кода и слой холста — только у выбранной карточки ленты", () => {
+  // Mi 2026-12-21 (iPhone): белый экран при открытии плашек «Текст», «Цвет» и др.; лента уменьшается под плашкой,
+  // а размытие у кода каждой из ~20 карточек пересчитывалось на каждом кадре.
+  const scr = readFileSync(join(dir, "quran/screen.css"), "utf8");
+  assert.match(scr, /#app \.ph:not\(\.on\) \.fr \.pk-qr \.qg \{[^}]*backdrop-filter:\s*none/, "у соседних карточек стекло без размытия");
+  const canvas = /#app \.shot canvas \{([^}]*)\}/.exec(scr)[1];
+  assert.doesNotMatch(canvas, /will-change/, "слой холсту только у выбранной карточки (#app .ph.on .shot canvas)");
+  assert.match(scr, /#app \.ph\.on \.shot canvas \{[^}]*will-change:\s*transform/);
+});
