@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { VOICES } from "./brandbook.ts";
 import { PaletteSchema } from "./motion.ts";
+import { QrStyleSchema } from "./qrstyle.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
 
 /** A field that is wrong is dropped on its own, the rest is kept. */
@@ -29,6 +30,8 @@ export const UiPrefsSchema = z.object({
    * ничего не выбрано. Пока только владельцу; нет значения — включено.
    */
   autoPick: opt(z.boolean()),
+  /** «Настройки → QR-код» (Mi 2026-12-21): вид, размер, место, строки, подпись и шрифты QR-кода в роликах Корана. */
+  qr: opt(QrStyleSchema),
 });
 export type UiPrefs = z.infer<typeof UiPrefsSchema>;
 

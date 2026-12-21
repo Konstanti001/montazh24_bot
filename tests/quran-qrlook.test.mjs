@@ -71,3 +71,53 @@ test("место кода: на границе окна посередине, и
   assert.deepEqual(page.qrSpot(corner, W, H, 218, 400, false), { x: 50, y: 144 });
   assert.deepEqual(page.qrSpot(corner, W, H, 218, 400, true), { x: 814, y: 144 });
 });
+
+// «Настройки → QR-код» (Mi 2026-12-21): страница (qrsettings.js, карточка) и ролик берут одни и те же списки и правила.
+import * as style from "../packages/shared/src/qrstyle.ts";
+import { qrLinesFor } from "../packages/shared/src/qrlook.ts";
+import { existsSync } from "node:fs";
+
+test("настройки QR-кода на странице те же, что в ролике: размеры, шрифты, цвета, проверка полей, строки", () => {
+  assert.deepEqual(page.QR_SIZES, { ...style.QR_SIZES });
+  assert.deepEqual(page.QR_PLACES, [...style.QR_PLACES]);
+  assert.deepEqual(page.QR_AR_FONTS, JSON.parse(JSON.stringify(style.QR_AR_FONTS)));
+  assert.deepEqual(page.QR_RU_FONTS, JSON.parse(JSON.stringify(style.QR_RU_FONTS)));
+  assert.deepEqual(page.QR_CTA_COLORS, { ...style.QR_CTA_COLORS });
+  assert.equal(page.QR_CTA_TEXT.source, style.QR_CTA_TEXT.source);
+  assert.deepEqual(page.QR_STYLE_DEFAULT, style.QR_STYLE_DEFAULT);
+  for (const W of [1080, 720, 1920]) for (const k of ["s", "m", "l"]) assert.equal(page.qrModuleFor(W, k), style.qrModuleFor(W, k));
+  // Каждый шрифт есть в образе ролика.
+  for (const f of [...style.QR_AR_FONTS, ...style.QR_RU_FONTS]) assert.ok(existsSync(new URL(`../media-engine/fonts/${f.file}`, import.meta.url)), f.file);
+  const odd = [
+    {}, null, "x", { size: "xl", place: "br", look: "info", layout: "column" }, { ar: "да", ru: false, origin: 0, num: false },
+    { cta: "own", ctaText: "Сканируй!", ctaColor: "blue" }, { cta: "own", ctaText: "<script>" }, { ctaText: "z".repeat(25) },
+    { arFont: "Reem Kufi Bold", ruFont: "Forum", motion: false, logo: false, when: "end", placeAt: 1766300000000 }, { placeAt: -5 }, { placeAt: 1.5 },
+  ];
+  const info = qrInfo("94:5");
+  for (const x of odd) {
+    const want = style.qrStyleOf(x);
+    assert.deepEqual(page.qrStyleOf(x), want, JSON.stringify(x));
+    assert.equal(page.qrLayoutOfStyle(want), style.qrLayoutOfStyle(want));
+    for (const kind of ["sources", "bot"]) assert.deepEqual(page.qrLinesFor(info, kind, want), qrLinesFor(info, kind, want), `${JSON.stringify(x)} ${kind}`);
+  }
+});
+
+test("место кода из «Настройки → QR-код»: стороны сверху и снизу, у окна — только сторона на его границе", () => {
+  const W = 1080, H = 1920, w = 446, h = 218;
+  const corner = { window: false, top: 0 }, win = { window: true, top: 0.1146 };
+  assert.deepEqual(page.qrSpot(corner, W, H, w, h, false, null, "auto"), { x: 50, y: 144 });
+  assert.deepEqual(page.qrSpot(corner, W, H, w, h, true, null, "auto"), { x: 586, y: 144 });
+  assert.deepEqual(page.qrSpot(corner, W, H, w, h, true, null, "tl"), { x: 50, y: 144 }, "выбранная сторона сильнее логотипа");
+  assert.deepEqual(page.qrSpot(corner, W, H, w, h, false, null, "tc"), { x: 318, y: 144 });
+  assert.deepEqual(page.qrSpot(corner, W, H, w, h, false, null, "tr"), { x: 586, y: 144 });
+  // Внизу: над подписью плеера (нижние 14 % кадра 9:16), низ кода на 1651.
+  const bl = page.qrSpot(corner, W, H, w, h, false, null, "bl");
+  assert.deepEqual(bl, { x: 50, y: 1434 });
+  assert.ok(bl.y + h <= H * 0.86 + 1);
+  assert.deepEqual(page.qrSpot(corner, W, H, w, h, false, null, "bc"), { x: 318, y: 1434 });
+  // Сдвиг пальцем сильнее выбранной стороны, высота остаётся.
+  assert.deepEqual(page.qrSpot(corner, W, H, w, h, false, 0.5, "bl"), { x: 318, y: 1434 });
+  // Вид с окном: всегда на верхней границе, «внизу слева» — слева на ней же.
+  assert.deepEqual(page.qrSpot(win, W, H, w, h, false, null, "bl"), { x: 50, y: 112 });
+  assert.deepEqual(page.qrSpot(win, W, H, w, h, false, null, "auto"), { x: 318, y: 112 });
+});

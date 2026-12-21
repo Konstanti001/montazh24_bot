@@ -47,16 +47,92 @@ export function qrInfo(key, q, ru) {
   if (!q || !s || !a || s < 1 || s > 114 || !q.ar[s - 1] || !ru[s - 1]) return null;
   return { ar: `سورة ${q.ar[s - 1]}`, ru: String(ru[s - 1]).toUpperCase(), place: q.medinan.includes(s) ? "МЕДИНСКАЯ" : "МЕККАНСКАЯ", surah: s, juz: juzOf(q.juz, s, a) };
 }
+// ---------- «Настройки → QR-код» (Mi 2026-12-21), копия packages/shared/src/qrstyle.ts ----------
+export const QR_SIZES = { s: 0.0037, m: 0.0046, l: 0.0056 };
+/** Модуль кода в кадре шириной W для размера `size` (4, 5 или 6 px при 1080). */
+export const qrModuleFor = (W, size = "m") => Math.max(3, Math.round(W * (QR_SIZES[size] ?? QR_SIZES.m)));
+export const QR_PLACES = ["auto", "tl", "tc", "tr", "bl", "bc"];
+export const QR_AR_FONTS = [
+  { id: "Amiri Bold", label: "Амири", file: "Amiri-Bold.ttf", family: "Amiri", weight: 700 },
+  { id: "Scheherazade New Bold", label: "Шахерезада", file: "ScheherazadeNew-Bold.ttf", family: "Scheherazade New", weight: 700 },
+  { id: "Noto Naskh Arabic Bold", label: "Насх", file: "NotoNaskhArabic-Bold.ttf", family: "Noto Naskh Arabic", weight: 700 },
+  { id: "Aref Ruqaa Bold", label: "Рукаа", file: "ArefRuqaa-Bold.ttf", family: "Aref Ruqaa", weight: 700 },
+  { id: "Reem Kufi Bold", label: "Куфи", file: "ReemKufi-Bold.ttf", family: "Reem Kufi", weight: 700 },
+  { id: "El Messiri Bold", label: "Эль-Месири", file: "ElMessiri-Bold.ttf", family: "El Messiri", weight: 700 },
+  { id: "Cairo ExtraBold", label: "Каир", file: "Cairo-ExtraBold.ttf", family: "Cairo", weight: 800 },
+];
+export const QR_RU_FONTS = [
+  { id: "Oswald SemiBold", label: "Oswald", file: "Oswald-SemiBold.ttf", family: "Oswald", weight: 600 },
+  { id: "Roboto Condensed ExtraBold", label: "Roboto Condensed", file: "RobotoCondensed-ExtraBold.ttf", family: "Roboto Condensed", weight: 800 },
+  { id: "PT Sans Narrow Bold", label: "PT Sans Narrow", file: "PTSansNarrow-Bold.ttf", family: "PT Sans Narrow", weight: 700 },
+  { id: "Montserrat ExtraBold", label: "Montserrat", file: "Montserrat-ExtraBold.ttf", family: "Montserrat", weight: 800 },
+  { id: "Forum", label: "Forum", file: "Forum-Regular.ttf", family: "Forum", weight: 400 },
+  { id: "Cormorant Garamond SemiBold", label: "Cormorant", file: "CormorantGaramond-SemiBold.ttf", family: "Cormorant Garamond", weight: 600 },
+];
+export const qrArFont = (id) => QR_AR_FONTS.find((f) => f.id === id) || QR_AR_FONTS[0];
+export const qrRuFont = (id) => QR_RU_FONTS.find((f) => f.id === id) || QR_RU_FONTS[0];
+export const QR_CTA_COLORS = { red: "#FF6961", blue: "#409CFF", gold: "#E8C36A", white: "#FFFFFF" };
+export const QR_CTA_TEXT = /^[\u0400-\u04FFA-Za-z0-9 ·\-:!?.,«»"'@#/+&]{0,24}$/;
+export const QR_STYLE_DEFAULT = {
+  look: "info", layout: "row", size: "m", place: "auto", placeAt: 0, when: "all", ar: true, ru: true, origin: true, num: true,
+  cta: "auto", ctaText: "", ctaColor: "gold", arFont: "Amiri Bold", ruFont: "Oswald SemiBold", motion: true, logo: true,
+};
+const QR_ENUMS = {
+  look: ["info", "code"], layout: ["row", "column"], size: ["s", "m", "l"], place: QR_PLACES, when: QR_WHEN, cta: ["auto", "own", "none"],
+  ctaColor: Object.keys(QR_CTA_COLORS), arFont: QR_AR_FONTS.map((f) => f.id), ruFont: QR_RU_FONTS.map((f) => f.id),
+};
+/** Настройки из чего угодно, как qrStyleOf в shared: неверное поле — по умолчанию. */
+export function qrStyleOf(x) {
+  const o = x && typeof x === "object" && !Array.isArray(x) ? x : {}, st = { ...QR_STYLE_DEFAULT };
+  for (const k of Object.keys(QR_STYLE_DEFAULT)) {
+    const v = o[k], d = QR_STYLE_DEFAULT[k];
+    if (QR_ENUMS[k]) { if (QR_ENUMS[k].includes(v)) st[k] = v; }
+    else if (typeof d === "boolean") { if (typeof v === "boolean") st[k] = v; }
+    else if (k === "placeAt") { if (Number.isInteger(v) && v >= 0) st[k] = v; }
+    else if (k === "ctaText") { if (typeof v === "string" && QR_CTA_TEXT.test(v)) st[k] = v; }
+  }
+  return st;
+}
+/** «Только код» — подпись всегда под кодом. */
+export const qrLayoutOfStyle = (st) => (st.look === "code" ? "column" : st.layout);
+
 /** Строки колонки сверху вниз (qrLines в shared). */
 export function qrLines(info, kind) {
-  const lines = [
-    { text: info.ar, font: "ar", track: 0, color: "#FFFFFF", alpha: 1 },
-    { text: info.ru, font: "ru", track: 0.04, color: "#FFFFFF", alpha: 1 },
-    { text: info.place, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 },
-    { text: `СУРА ${info.surah} · ДЖУЗ ${info.juz}`, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 },
-  ];
-  const cta = QR_CTA[kind];
+  return qrLinesFor(info, kind, QR_STYLE_DEFAULT);
+}
+/** Строки по «Настройки → QR-код» (qrLinesFor в shared). */
+export function qrLinesFor(info, kind, st) {
+  const lines = [];
+  if (info && st.look !== "code") {
+    if (st.ar) lines.push({ text: info.ar, font: "ar", track: 0, color: "#FFFFFF", alpha: 1 });
+    if (st.ru) lines.push({ text: info.ru, font: "ru", track: 0.04, color: "#FFFFFF", alpha: 1 });
+    if (st.origin) lines.push({ text: info.place, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 });
+    if (st.num) lines.push({ text: `СУРА ${info.surah} · ДЖУЗ ${info.juz}`, font: "ru", track: 0.06, color: "#FFFFFF", alpha: 0.7 });
+  }
+  const own = String(st.ctaText || "").trim().toUpperCase();
+  const cta = st.cta === "own" ? (own ? { text: own, color: QR_CTA_COLORS[st.ctaColor] || QR_CTA_COLORS.gold } : null) : st.cta === "auto" ? QR_CTA[kind] : null;
   return cta ? [...lines, { text: cta.text, font: "ru", track: 0.06, color: cta.color, alpha: 1 }] : lines;
+}
+
+/**
+ * Мерка строк холстом теми шрифтами, что рисуют их в ролике (`fonts` — { ar, ru } с family и weight), до прихода
+ * шрифта — запасным; когда шрифты догрузились, мерки забываются (loadingdone).
+ */
+const qrMeasured = new Map();
+let qrCtx = null;
+if (typeof document !== "undefined" && document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => qrMeasured.clear());
+export function qrMeasure(fonts) {
+  return (font, text) => {
+    const f = fonts[font], k = `${f.family}|${f.weight}|${text}`;
+    let v = qrMeasured.get(k);
+    if (v) return v;
+    if (!qrCtx) qrCtx = document.createElement("canvas").getContext("2d");
+    qrCtx.font = `${f.weight} 400px "${f.family}"`; qrCtx.direction = "ltr"; qrCtx.textAlign = "left"; qrCtx.textBaseline = "alphabetic";
+    const m = qrCtx.measureText(text);
+    v = { l: -m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, t: -m.actualBoundingBoxAscent, b: m.actualBoundingBoxDescent, adv: m.width };
+    qrMeasured.set(k, v);
+    return v;
+  };
 }
 
 const REF = 400;
@@ -111,12 +187,16 @@ export function qrGeom(lines, mod, layout, measure) {
  * посередине; иначе в верхнем углу под полосой плеера — левом, а правом, если в левом верхнем углу логотип. Сдвинутый
  * пальцем (`x` — его середина, доля ширины) держит свою высоту и не ближе 4,5 % ширины к краям.
  */
-export function qrSpot(fb, W, H, w, h, logoTL, x) {
+export function qrSpot(fb, W, H, w, h, logoTL, x, place = "auto") {
   const mx = Math.round(W * 0.045), even = (v) => 2 * Math.round(v / 2);
   const side = (cx) => even(Math.max(mx, Math.min(W - w - mx, cx - w / 2)));
-  if (fb.window && fb.top > 0) return { x: side(x != null ? x * W : W / 2), y: Math.max(0, even(fb.top * H - h / 2)) };
-  const my = H / W > 1.5 ? Math.round(H * 0.075) : mx;
-  return { x: x != null ? side(x * W) : even(logoTL ? W - w - mx : mx), y: even(my) };
+  // «Настройки → QR-код»: сторона, выбранная там; у вида с окном высота — граница окна, меняется только сторона.
+  const picked = place === "auto" ? null : place[1] === "l" ? even(mx) : place[1] === "r" ? even(W - w - mx) : side(W / 2);
+  if (fb.window && fb.top > 0) return { x: x != null ? side(x * W) : picked ?? side(W / 2), y: Math.max(0, even(fb.top * H - h / 2)) };
+  const tall = H / W > 1.5, my = tall ? Math.round(H * 0.075) : mx;
+  // Внизу — над подписью плеера: нижние 14 % кадра 9:16 под ней (как безопасная зона страницы).
+  const y = place[0] === "b" ? even(H - h - (tall ? Math.round(H * 0.14) : mx)) : even(my);
+  return { x: x != null ? side(x * W) : picked ?? even(logoTL ? W - w - mx : mx), y };
 }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -153,7 +233,7 @@ function codeSvg(rows, ox, oy, m, logo) {
  * разметка та же — анимация не повторяется; место (left, top) страница ставит отдельно, поэтому перенос пальцем её
  * тоже не повторяет. `cq(px)` переводит пиксели кадра в единицы карточки.
  */
-export function qrHTML({ g, W, uid, logoUrl, cq, label }) {
+export function qrHTML({ g, W, uid, logoUrl, cq, label, fonts = QR_FONTS, still = false }) {
   const L = QR_LOOK, m = g.mod, R = L.radius * m, rim = Math.max(0.5, 0.5 * m);
   const ox = g.tx + L.quiet * m, oy = g.ty + L.quiet * m;
   const code = codeSvg(sampleRows(!!logoUrl), ox, oy, m, !!logoUrl);
@@ -166,12 +246,12 @@ export function qrHTML({ g, W, uid, logoUrl, cq, label }) {
   }
   const slide = 0.25 * g.wc;
   const rows = g.items.map((x, i) => {
-    const f = QR_FONTS[x.font];
+    const f = fonts[x.font] || QR_FONTS[x.font];
     const off = g.layout === "row" ? `--qx:${n2(slide)}px` : `--qy:${n2(slide * 0.4)}px`;
     return `<text class="qrr" x="${n2(x.x)}" y="${n2(x.y)}" style="${off};animation-delay:${QR_ANIM.lineStartMs + i * QR_ANIM.lineStepMs}ms" font-family="${f.family}" font-weight="${f.weight}" font-size="${n2(x.px)}"${x.track ? ` letter-spacing="${n2(x.track * x.px)}"` : ""} fill="${x.color}"${x.alpha < 1 ? ` fill-opacity="${x.alpha}"` : ""}>${esc(x.text)}</text>`;
   }).join("");
   const gid = `qrim-${String(uid).replace(/[^\w-]/g, "_")}`;
-  return `<div class="pk-qr" data-k="qr" role="button" aria-label="${esc(label)}" style="width:${cq(g.w)};height:${cq(g.h)};--qr-r:${cq(R)};--qr-bl:${cq(qrBlurPx(W))}">`
+  return `<div class="pk-qr${still ? " still" : ""}" data-k="qr" role="button" aria-label="${esc(label)}" style="width:${cq(g.w)};height:${cq(g.h)};--qr-r:${cq(R)};--qr-bl:${cq(qrBlurPx(W))}">`
     + `<i class="qg"></i><svg viewBox="0 0 ${g.w} ${g.h}" aria-hidden="true">`
     + `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".376"/><stop offset="1" stop-color="#fff" stop-opacity=".113"/></linearGradient></defs>`
     + `<rect x="${n2(rim / 2)}" y="${n2(rim / 2)}" width="${n2(g.w - rim)}" height="${n2(g.h - rim)}" rx="${n2(R - rim / 2)}" fill="none" stroke="url(#${gid})" stroke-width="${n2(rim)}"/>`

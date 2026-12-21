@@ -143,8 +143,11 @@ export const QuranPrefsSchema = z.object({
   stencil: opt(z.boolean()),
   /** «Затихание на стыках» (Mi 2026-12-20, у всех): включено ли, сила (дБ), затухание в конце и в начале (с). */
   stopFade: opt(AyahFadeSchema.extend({ on: z.boolean() })),
-  /** Когда виден QR-код «Стекло» в ролике (Mi 2026-12-21): весь ролик, в начале или в конце. */
+  /** Когда виден QR-код «Стекло» в ролике (Mi 2026-12-21): весь ролик, в начале или в конце. С «Редактором QR-кода»
+   *  это поле только для прежних настроек: теперь «Когда» хранится в ui-prefs `qr.when`. */
   qrWhen: opt(z.enum(QR_WHEN)),
+  /** Когда QR-код последний раз двигали пальцем (мс): место из «Редактора QR-кода» новее — сдвиги карточек забываются. */
+  qrDragAt: opt(z.number().int().min(0)),
 });
 export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;
 

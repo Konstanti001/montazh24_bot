@@ -608,6 +608,13 @@ test("Quran looks with a window between black bars (Mi 2026-12-21): bars of thei
   assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218), { x: 320, y: 112 });
   assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, 0), { x: 50, y: 112 });
   assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, 1), { x: 592, y: 112 });
+  // «Настройки → QR-код» (Mi 2026-12-21): a side and the top or the bottom; a window keeps its edge, only the side moves.
+  assert.deepEqual(qrSpot(look("night"), 1080, 1920, 446, 218, undefined, undefined, "bl"), { x: 50, y: 1434 });
+  assert.deepEqual(qrSpot(look("night"), 1080, 1920, 446, 218, undefined, undefined, "tr"), { x: 586, y: 144 });
+  assert.deepEqual(qrSpot(look("night"), 1080, 1920, 446, 218, undefined, 0.5, "bc"), { x: 318, y: 1434 });
+  assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, undefined, "bl"), { x: 50, y: 112 });
+  assert.equal(qrLayoutFor(wb, 1080, 1920, { look: "code", layout: "row" }), "column");
+  assert.equal(qrLayoutFor(wb, 1080, 1920, { look: "info", layout: "column" }), "column");
   assert.deepEqual(qrSpot(look("night"), 1080, 1920, 218, 400), { x: 50, y: 144 });
   // «Полоса сверху»: the bar on top only, a soft edge into the picture and the shade at the bottom.
   const top = buildAss(words, look("topbar"), tr, { fit: true });

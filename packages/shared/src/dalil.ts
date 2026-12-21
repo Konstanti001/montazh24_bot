@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isQuoteBook, QUOTE_BOOKS, QUOTE_TAGS, isQuoteTag, NOTEBOOK_MAX_TEXT } from "./tafsir-quotes.ts";
 import { qrInfo, QR_WHEN, type QrInfo, type QrKind, type QrWhen } from "./qrlook.ts";
+import { qrStyleOf, type QrStyle } from "./qrstyle.ts";
 
 /**
  * «Паспорт ролика» (Mi 2026-12-19): the reel made from passages of tafsirs keeps a page of its sources (далили): which
@@ -35,20 +36,22 @@ export const reelsLink = (src: LinkSource): string => `https://t.me/${DALIL_BOT}
  */
 export const REELS_QR_LINK = `https://t.me/${DALIL_BOT}?start=qr`;
 /** What the media engine draws: the link, where it leads (the call to action of the last line), the surah's facts. */
-export interface ReelQr { text: string; kind: QrKind; info?: QrInfo; when: QrWhen; x?: number }
+export interface ReelQr { text: string; kind: QrKind; info?: QrInfo; when: QrWhen; x?: number; style: QrStyle }
 /**
  * The QR code of a Quran reel: the passport's when the reel has a page of sources, the bot's when asked, else none.
  * The facts are those of the reel's first ayah (a basmala put before another surah is not the reel's first ayah).
  */
-export function reelQr(q: { dalil?: string; qr?: "bot"; ayahs?: readonly { key: string }[]; qrX?: number; qrWhen?: string } | undefined): ReelQr | undefined {
+export function reelQr(q: { dalil?: string; qr?: "bot"; ayahs?: readonly { key: string }[]; qrX?: number; qrWhen?: string; qrStyle?: unknown } | undefined): ReelQr | undefined {
   const base = q?.dalil ? { text: dalilLink(q.dalil), kind: "sources" as const } : q?.qr === "bot" ? { text: REELS_QR_LINK, kind: "bot" as const } : null;
   if (!base) return undefined;
   const a = q!.ayahs ?? [];
   const first = a[0]?.key === "1:1" && a.length > 1 && a[1]!.key !== "1:2" ? a[1] : a[0];
   const info = first ? qrInfo(first.key) : undefined;
-  const when = (QR_WHEN as readonly unknown[]).includes(q!.qrWhen) ? (q!.qrWhen as QrWhen) : "all";
+  // «Настройки → QR-код» (Mi 2026-12-21); «Когда» со страницы, а без него — из тех же настроек.
+  const style = qrStyleOf(q!.qrStyle);
+  const when = (QR_WHEN as readonly unknown[]).includes(q!.qrWhen) ? (q!.qrWhen as QrWhen) : style.when;
   const x = typeof q!.qrX === "number" && q!.qrX >= 0 && q!.qrX <= 1 ? q!.qrX : undefined;
-  return { ...base, ...(info ? { info } : {}), when, ...(x !== undefined ? { x } : {}) };
+  return { ...base, ...(info ? { info } : {}), when, ...(x !== undefined ? { x } : {}), style };
 }
 /** The passport id in a «/start d_<id>» message, or null. */
 export function dalilFromStart(text: string | undefined): string | null {

@@ -19,6 +19,7 @@ import { addMyLook, clearTextStyle, deleteMyLook, getTextStyle, listMyLooks, qur
 import { textReels } from "./text-reels.ts";
 import { quran } from "./quran.ts";
 import { quranEnabled } from "../lib/quran.ts";
+import { quotesAllowed } from "../lib/tafsir-quotes.ts";
 import { factory } from "../factory/api.ts";
 import { renewWebPass, webOwner } from "../lib/webpass.ts";
 
@@ -80,6 +81,8 @@ api.get("/me", async (c) => {
     textReels: textReelsEnabled(c.env, u.id), quran: quranEnabled(c.env, u.id),
     // «Контент-завод» (Mi 2026-12-20: «должна быть интеграция в боте»): плитка на главной, только владельцу.
     factory: isOwner(c.env, u.id),
+    // «Настройки → QR-код» (Mi 2026-12-21): там же, где QR-код в роликах Корана (где открыты «Цитаты»).
+    qr: Boolean(quotesAllowed(c.env, u) && c.env.ANTHROPIC_API_KEY),
   });
 });
 

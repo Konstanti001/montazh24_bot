@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dalilCite, dalilFromStart, dalilLink, dalilSources, isDalilId, MAX_DALIL_SOURCES, newDalilId, parseTextReelSpec, reelQr, REELS_QR_LINK, qrInfo, juzOf, qrLines, qrSpan, QR_CTA, QR_SHOW_SEC, reelsLink, startSource, START_SOURCES } from "./index.ts";
+import { dalilCite, dalilFromStart, dalilLink, dalilSources, isDalilId, MAX_DALIL_SOURCES, newDalilId, parseTextReelSpec, reelQr, REELS_QR_LINK, qrInfo, juzOf, qrLines, qrLinesFor, qrLayoutOfStyle, qrModuleFor, qrSpan, qrStyleOf, QR_CTA, QR_CTA_COLORS, QR_SHOW_SEC, QR_STYLE_DEFAULT, parseUiPrefs, reelsLink, startSource, START_SOURCES } from "./index.ts";
 
 test("passport ids are 8 letters and digits; the link opens the bot with «d_<id>»", () => {
   for (let i = 0; i < 50; i++) assert.ok(isDalilId(newDalilId()));
@@ -38,8 +38,8 @@ test("the reel's spec keeps the passport id and refuses anything else", () => {
 });
 
 test("the QR code of a reel: sources when there is a page, the bot («Создай свой ролик») when only the capsule is on", () => {
-  assert.deepEqual(reelQr({ dalil: "ab12cd34", qr: "bot" }), { text: dalilLink("ab12cd34"), kind: "sources", when: "all" });
-  assert.deepEqual(reelQr({ qr: "bot" }), { text: REELS_QR_LINK, kind: "bot", when: "all" });
+  assert.deepEqual(reelQr({ dalil: "ab12cd34", qr: "bot" }), { text: dalilLink("ab12cd34"), kind: "sources", when: "all", style: QR_STYLE_DEFAULT });
+  assert.deepEqual(reelQr({ qr: "bot" }), { text: REELS_QR_LINK, kind: "bot", when: "all", style: QR_STYLE_DEFAULT });
   assert.equal(reelQr({}), undefined);
   assert.equal(reelQr(undefined), undefined);
   // The facts of the reel's first ayah (a basmala put before another surah does not count), when and where.
@@ -90,4 +90,31 @@ test("links carry where they were posted, and the admin counts them by the «/st
   // Every link we print fits the bot's 64-letter «/start» limit and is read back to its own source.
   assert.equal(startSource(dalilLink("ab12cd34", "pin").split("start=")[1]), "pin");
   assert.equal(startSource(reelsLink("tg").split("start=")[1]), "tg");
+});
+
+test("«Настройки → QR-код» (Mi 2026-12-21): размер, строки, подпись, шрифты; неверное поле — по умолчанию", () => {
+  // Неверное поле не роняет остальные: шрифт не из списка — Amiri, длинная подпись — пустая.
+  const st = qrStyleOf({ size: "l", place: "bl", cta: "own", ctaText: "Сканируй!", ctaColor: "red", arFont: "Comic Sans", look: "code" });
+  assert.equal(st.size, "l");
+  assert.equal(st.place, "bl");
+  assert.equal(st.arFont, "Amiri Bold");
+  assert.equal(qrStyleOf({ ctaText: "x".repeat(25) }).ctaText, "");
+  assert.equal(qrStyleOf({ ctaText: "<b>" }).ctaText, "", "только буквы, цифры и простые знаки");
+  assert.deepEqual(qrStyleOf("мусор"), QR_STYLE_DEFAULT);
+  // Модуль 4, 5 и 6 px в кадре 1080.
+  assert.deepEqual(["s", "m", "l"].map((k) => qrModuleFor(1080, k as "s" | "m" | "l")), [4, 5, 6]);
+  // «Только код»: сведений нет, своя подпись заглавными своим цветом, раскладка — под кодом.
+  const info = qrInfo("94:5")!;
+  assert.deepEqual(qrLinesFor(info, "bot", st).map((l) => [l.text, l.color]), [["СКАНИРУЙ!", QR_CTA_COLORS.red]]);
+  assert.equal(qrLayoutOfStyle(st), "column");
+  // Строки выключаются по одной; «Без подписи» убирает и «Источники тафсира».
+  const some = qrStyleOf({ ru: false, num: false, cta: "none" });
+  assert.deepEqual(qrLinesFor(info, "sources", some).map((l) => l.text), ["سورة الشرح", "МЕККАНСКАЯ"]);
+  assert.deepEqual(qrLinesFor(info, "sources", QR_STYLE_DEFAULT), qrLines(info, "sources"));
+  // В ролик идут настройки; «Когда» со страницы сильнее, без него — из настроек.
+  assert.equal(reelQr({ qr: "bot", qrStyle: { when: "end" } })!.when, "end");
+  assert.equal(reelQr({ qr: "bot", qrWhen: "start", qrStyle: { when: "end" } })!.when, "start");
+  assert.equal(reelQr({ qr: "bot", qrStyle: { size: "s" } })!.style.size, "s");
+  // ui-prefs хранит их полем `qr`.
+  assert.equal(parseUiPrefs({ qr: { look: "code" } }).qr!.look, "code");
 });

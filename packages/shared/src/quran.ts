@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Word } from "./jobs.ts";
 import type { Phrase } from "./translate.ts";
 import { CHECKED_SPLITS } from "./quran-checked.ts";
+import { QrStyleSchema } from "./qrstyle.ts";
 
 /**
  * Ветка «Коран → Reels». Текст аятов, переводы и аудио чтецов берутся из источника как есть:
@@ -571,6 +572,8 @@ export const QuranPartSchema = z.object({
   qrX: z.number().min(0).max(1).optional(),
   /** When the QR code shows (Mi 2026-12-21): the whole reel, its first seconds or its last ones (`qrSpan`). */
   qrWhen: z.enum(["all", "start", "end"]).optional(),
+  /** «Настройки → QR-код» (Mi 2026-12-21): the look, size, place, lines, caption and fonts of the code; the Worker fills it. */
+  qrStyle: QrStyleSchema.optional(),
   /** «Затихание на стыках» (Mi 2026-12-20): ends that stop fade out, starts after a pause fade in. */
   stopFade: AyahFadeSchema.optional(),
 });

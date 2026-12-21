@@ -469,6 +469,7 @@ function bindEffects() {
   $("setFonts").onclick = () => openSubs("fonts");
   $("setVoice").onclick = openVoice;
   $("setLogo").onclick = openLogo;
+  $("setQr").onclick = openQr;
   $("setReset").onclick = resetSettings;
   $("logoLink").onclick = openLogo;
   $("setMotion").onclick = () => openPref("motion");
@@ -628,6 +629,7 @@ function showMe(me) {
   $("tileQuran").classList.toggle("soon", !me.quran);
   state.factory = Boolean(me.factory);
   $("tileFactory").classList.toggle("hidden", !me.factory);
+  $("setQr").classList.toggle("hidden", !me.qr);
   $("quranBadge").hidden = !!me.quran; // метку «Проба» владелец попросил убрать; «Скоро» видят те, кому ветка ещё закрыта
   if (!me.textReels && !me.quran) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
   $("brollFx").classList.toggle("hidden", !me.broll);
@@ -1142,8 +1144,23 @@ function openLogo() {
   openLogoSettings({ api, toast, onChange: showLogoName, onClose: syncBack }).catch((e) => toast(e.message));
 }
 
+// «Настройки → QR-код» (Mi 2026-12-21): вид QR-кода в роликах «Коран → Reels» (qrsettings.js, грузится по требованию).
+const qrModule = () => import("./qrsettings.js?v=20261221qre");
+function showQrName() {
+  if (!state.me?.qr) return;
+  qrModule().then((m) => { $("setQrName").textContent = m.qrSummary(state.ui?.qr); }).catch(() => {});
+}
+function openQr() {
+  qrModule().then((m) => m.openQrSettings({
+    api, toast,
+    onChange: (qr) => { state.ui = { ...state.ui, qr }; patchKept(KEPT, (d) => ({ ...d, ui: state.ui })); showQrName(); },
+    onClose: syncBack,
+  })).catch((e) => toast(e.message));
+}
+
 function renderLibrary() {
   loadLogo();
+  showQrName();
   showUiNames();
   if (state.textReels || state.quran) voiceCfg().then(showVoiceName).catch(() => {});
   const ul = $("libList"); ul.innerHTML = "";
