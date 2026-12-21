@@ -346,18 +346,32 @@ export function initFrame(H) {
   const selLabel = () => S.rows.map((r) => rowLabel(r, surahName(r.surah))).join(" · ");
   /** Заголовок кадра: свой текст, а пустой — первый выбранный фрагмент, как его ставит страница в ролик. */
   const headText = () => (S.titleText.trim() || H.autoTitle());
-  function numMark(p, smp) {
+  /**
+   * Размеры знаков номера в em строки аята, как их рисует ролик (ass.ts markWords): кольцо — «۝» Noto Naskh Arabic Bold
+   * в 0,85 размера строки, узор — шрифт Firdaws Ayah Rosette размером Scheherazade New при размере строки. Оба ровные:
+   * растяжение строки по высоте (свой стиль) знак не вытягивает, он целиком меняется вместе с высотой букв.
+   */
+  function markSizes(arF, pv) {
+    const em = (family, dflt) => D.arFonts.find((f) => f.family === family)?.em || dflt;
+    const line = arF.em || 0.603, sx = (pv.ar.sx || 100) / 100, sy = (pv.ar.sy || 100) / 100;
+    // Строка своего стиля вытянута по высоте (`tall` в textHTML): знак вытягивается обратно, остаётся круглым.
+    const back = Math.abs(sy / sx - 1) > 0.001 ? `transform:scaleY(${(sx / sy).toFixed(4)});` : "";
+    return { ring: (0.85 * em("Noto Naskh Arabic", 0.629) * sy) / (line * sx), rose: (em("Scheherazade New", 0.606) * sy) / (line * sx), back };
+  }
+  function numMark(p, smp, mk = { ring: 0.885, rose: 1, back: "" }) {
     const n = smp.a;
-    if (p.numMark === "rosette" && n <= 286) return ` <span class="anum-r" data-k="num">${String.fromCodePoint(0xE000 + n)}</span>`;
-    if (p.numMark === "ring") return ` <span class="anum${n > 99 ? " n3" : ""}" data-k="num"><span class="anum-d">${smp.num}</span></span>`;
+    // Узор и кольцо видны на карточке всегда (Mi 2026-12-21): раньше узор прятало правило списка аятов `.anum-r { display:none }`
+    // (quran.css), а цифры кольца шрифт мусхафа обводил своим маленьким узором. Кольцо — свой вид, как в ролике (screen.css).
+    if (p.numMark === "rosette" && n >= 1 && n <= 286) return ` <span class="anum-r" data-k="num" style="font-size:${mk.rose.toFixed(3)}em;${mk.back ? `display:inline-block;${mk.back}` : ""}">${String.fromCodePoint(0xE000 + n)}</span>`;
+    if (p.numMark === "ring") return ` <span class="anum" data-k="num" style="font-size:${mk.ring.toFixed(3)}em;${mk.back}"><span class="anum-d">${[...smp.num].map((d) => `<i>${d}</i>`).join("")}</span></span>`;
     return ` <span class="pk-pnum" data-k="num">${smp.num}</span>`;
   }
   /** Внутренний номер блока связанных аятов («۝٣» в тексте) — тем же знаком, что номер в конце, как в ролике. */
-  function innerNum(p, w) {
+  function innerNum(p, w, mk) {
     const m = /^\u06DD([\u0660-\u0669]+)$/.exec(w);
     if (!m) return null;
     const n = Number(m[1].replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)));
-    return numMark(p, { a: n, num: m[1] }).trim();
+    return numMark(p, { a: n, num: m[1] }, mk).trim();
   }
   const fontBy = (list, id) => (id ? list.find((f) => f.id === id) : undefined);
 
@@ -507,10 +521,11 @@ export function initFrame(H) {
     // Свой стиль: libass вытягивает буквы вверх от низа строки (как редактор, lineTransform), а не от середины.
     const tall = pv.ar.sy && pv.ar.sy !== 100 ? `transform:scaleY(${(pv.ar.sy / pv.ar.sx).toFixed(3)});${own ? "transform-origin:50% 100%;" : ""}` : "";
     const arSize = arBase * (arF.em || 0.603) * fitAr * ((pv.ar.sx || 100) / 100);
+    const mk = markSizes(arF, pv);
     const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
     // Строка тафсира (хвост полоски в ленте цикла) стоит на месте перевода и видна, даже когда перевод выключен.
     const arOn = S.arOn && smp.words.length && pv.mainOn !== false, trOn = (S.trOn || smp.tf) && smp.tr && pv.tr.on !== false;
-    const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}${stroke(pv.ar.ol)}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w) ?? esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp) : ""}</div>` : "";
+    const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}${stroke(pv.ar.ol)}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w, mk) ?? esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp, mk) : ""}</div>` : "";
     // Перевод своего стиля может стоять над аятом или на своём месте в кадре; у готовых видов он под аятом, а у «Квадрата
     // и титров» — своим местом, титрами на чёрном.
     const trPlace = (own && pv.tr.place) || (pv.tr.place === "free" ? "free" : "below");
