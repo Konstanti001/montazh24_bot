@@ -115,22 +115,50 @@ export function qrLinesFor(info, kind, st) {
 }
 
 /**
- * Мерка строк холстом теми шрифтами, что рисуют их в ролике (`fonts` — { ar, ru } с family и weight), до прихода
- * шрифта — запасным; когда шрифты догрузились, мерки забываются (loadingdone).
+ * Мерка строк холстом теми шрифтами, что рисуют их в ролике (`fonts` — { ar, ru } с family и weight).
+ * Мерка верна, только когда холст и правда взял шрифт строки: тот же текст с запасным моноширинным и с запасным
+ * с засечками даёт одну ширину, и `document.fonts.check` говорит, что шрифт пришёл. Иначе (шрифт ещё грузится с Google
+ * Fonts) мерка временная: её не запоминаем, просим шрифт для этого текста и, когда он пришёл, забываем мерки, берём
+ * новый холст и зовём `again` — карточка раскладывает строки заново. Так было на iPhone 2026-12-21: строки меряли
+ * запасным шрифтом, а рисовали Oswald, и они налезали друг на друга, не доходили до края и вылезали над кодом. Новый
+ * холст нужен, потому что Safari не перечитывает шрифт холста, если строка шрифта та же, что раньше.
  */
 const qrMeasured = new Map();
-let qrCtx = null;
-if (typeof document !== "undefined" && document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => qrMeasured.clear());
-export function qrMeasure(fonts) {
+const qrWait = new Set();
+const qrAsked = new Set();
+let qrCtx = null, qrTimer = 0, qrTries = 0;
+const QR_RETRY_MS = [300, 1000, 2500, 5000, 10000, 20000];
+function qrFontsMoved() {
+  qrMeasured.clear(); qrCtx = null;
+  const fns = [...qrWait]; qrWait.clear();
+  fns.forEach((fn) => { try { fn(); } catch { /* карточка уже закрыта */ } });
+}
+if (typeof document !== "undefined" && document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", qrFontsMoved);
+/** Шрифт ещё не взят: попросить его для этого текста и перемерить, когда придёт (и на всякий случай через время). */
+function qrAwait(face, text, again) {
+  if (again) qrWait.add(again);
+  const fs = typeof document !== "undefined" ? document.fonts : null, k = `${face}|${text}`;
+  // Пустой ответ — список шрифтов Google ещё не пришёл: спросим снова при следующей попытке по времени.
+  if (fs && fs.load && !qrAsked.has(k)) {
+    qrAsked.add(k);
+    fs.load(face.replace(" 400px ", " 40px "), text).then((got) => { if (got && got.length) qrFontsMoved(); else qrAsked.delete(k); }, () => qrAsked.delete(k));
+  }
+  if (!qrTimer && qrTries < QR_RETRY_MS.length) qrTimer = setTimeout(() => { qrTimer = 0; qrTries++; qrFontsMoved(); }, QR_RETRY_MS[qrTries]);
+}
+export function qrMeasure(fonts, again) {
   return (font, text) => {
-    const f = fonts[font], k = `${f.family}|${f.weight}|${text}`;
+    const f = fonts[font], face = `${f.weight} 400px "${f.family}"`, k = `${face}|${text}`;
     let v = qrMeasured.get(k);
     if (v) return v;
-    if (!qrCtx) qrCtx = document.createElement("canvas").getContext("2d");
-    qrCtx.font = `${f.weight} 400px "${f.family}"`; qrCtx.direction = "ltr"; qrCtx.textAlign = "left"; qrCtx.textBaseline = "alphabetic";
+    if (!qrCtx) { qrCtx = document.createElement("canvas").getContext("2d"); qrCtx.direction = "ltr"; qrCtx.textAlign = "left"; qrCtx.textBaseline = "alphabetic"; }
+    qrCtx.font = `${face}, monospace`;
+    const mono = qrCtx.measureText(text).width;
+    qrCtx.font = `${face}, serif`;
     const m = qrCtx.measureText(text);
     v = { l: -m.actualBoundingBoxLeft, r: m.actualBoundingBoxRight, t: -m.actualBoundingBoxAscent, b: m.actualBoundingBoxDescent, adv: m.width };
-    qrMeasured.set(k, v);
+    const fs = document.fonts, has = !fs || !fs.check || fs.check(face, text);
+    if (has && Math.abs(mono - m.width) < 0.01) qrMeasured.set(k, v);
+    else qrAwait(face, text, again);
     return v;
   };
 }

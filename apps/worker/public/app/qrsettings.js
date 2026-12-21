@@ -8,7 +8,7 @@ import { pushBack } from "./backstack.js";
 import {
   QR_AR_FONTS, QR_CTA_COLORS, QR_RU_FONTS, QR_STYLE_DEFAULT, qrArFont, qrGeom, qrHTML, qrLayoutOfStyle, qrLinesFor, qrMeasure,
   qrModuleFor, qrRuFont, qrSpot, qrStyleOf,
-} from "./quran/qrlook.js?v=20261221qre";
+} from "./quran/qrlook.js?v=20261221qrfit";
 
 const tg = window.Telegram?.WebApp;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -98,7 +98,7 @@ export async function openQrSettings({ api, toast = () => {}, style, info, kind 
   const paint = () => {
     const fonts = { ar: qrArFont(st.arFont), ru: qrRuFont(st.ruFont) };
     const lines = qrLinesFor(inf, kind, st);
-    const g = qrGeom(lines, qrModuleFor(W, st.size), qrLayoutOfStyle(st), qrMeasure(fonts));
+    const g = qrGeom(lines, qrModuleFor(W, st.size), qrLayoutOfStyle(st), qrMeasure(fonts, again));
     const big = q("[data-big]"), bw = big.clientWidth || 240, bh = big.clientHeight || 180;
     const k = Math.min(0.62, (bw - 16) / g.w, (bh - 16) / g.h);
     const cq = (px) => `${(px * k).toFixed(2)}px`;
@@ -107,12 +107,9 @@ export async function openQrSettings({ api, toast = () => {}, style, info, kind 
     const sp = qrSpot({ window: false, top: 0 }, W, H, g.w, g.h, false, null, st.place);
     Object.assign(q("[data-loc] i").style, { left: `${(sp.x * s).toFixed(1)}px`, top: `${(sp.y * s).toFixed(1)}px`, width: `${Math.max(3, g.w * s).toFixed(1)}px`, height: `${Math.max(3, g.h * s).toFixed(1)}px` });
   };
-  // Шрифты строк подгружаются по требованию: до прихода шрифта мерки запасные, потом образец перерисовывается.
-  const fontsReady = () => {
-    if (!document.fonts?.load) return;
-    const a = qrArFont(st.arFont), r = qrRuFont(st.ruFont);
-    Promise.all([document.fonts.load(`${a.weight} 40px "${a.family}"`, inf.ar), document.fonts.load(`${r.weight} 40px "${r.family}"`, "СУРА")]).then(() => { if (current === handle) paint(); }, () => {});
-  };
+  // Шрифты строк подгружаются по требованию (qrMeasure в qrlook.js): до прихода шрифта мерки временные, потом образец
+  // перерисовывается, если лист ещё открыт.
+  const again = () => { if (current === handle) paint(); };
 
   // ---------- состояние кнопок ----------
   const render = () => {
@@ -166,7 +163,7 @@ export async function openQrSettings({ api, toast = () => {}, style, info, kind 
   qa("[data-sw]").forEach((x) => (x.onchange = () => { st[x.dataset.sw] = x.checked; changed(); }));
   qa("[data-colors] button").forEach((b) => (b.onclick = () => { st.ctaColor = b.dataset.v; changed(); }));
   qa("[data-fonts]").forEach((g) => g.querySelectorAll("button").forEach((b) => (b.onclick = () => {
-    st[g.dataset.fonts === "ar" ? "arFont" : "ruFont"] = b.dataset.v; fontsReady(); changed();
+    st[g.dataset.fonts === "ar" ? "arFont" : "ruFont"] = b.dataset.v; changed();
   })));
   const text = q("[data-text]");
   text.addEventListener("input", () => {
@@ -176,7 +173,7 @@ export async function openQrSettings({ api, toast = () => {}, style, info, kind 
     st.ctaText = v; changed(false);
   });
   text.addEventListener("keydown", (e) => { if (e.key === "Enter") text.blur(); });
-  q("[data-reset]").onclick = () => { Object.assign(st, QR_STYLE_DEFAULT, { placeAt: Date.now() }); fontsReady(); changed(); };
+  q("[data-reset]").onclick = () => { Object.assign(st, QR_STYLE_DEFAULT, { placeAt: Date.now() }); changed(); };
 
   // ---------- открыть и закрыть ----------
   const scrollY = window.scrollY;
@@ -199,5 +196,4 @@ export async function openQrSettings({ api, toast = () => {}, style, info, kind 
   lock();
   releaseBack = pushBack(close);
   render();
-  fontsReady();
 }
