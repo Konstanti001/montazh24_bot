@@ -383,7 +383,6 @@ export function initFrame(H) {
 
   // ---------- подписи кадра: где стоят и куда их можно перенести ----------
   // Зона подписи: «top» — над аятом, «bottom» — под ним, «ayah» — подпись суры и аята в одном блоке с аятом.
-  const LAYERS = ["label", "head", "topic", "rec", "logo"];
   function zonesOf(l) {
     const pv = l.pv, z = (y) => (y < 0.5 ? "top" : "bottom"), lb = logoBox();
     return { label: pv.label.place === "top" ? z(pv.label.y) : "ayah", head: z(pv.title.y), topic: z(pv.title.y), rec: z(pv.rec.y), logo: lb ? z(logoBaseY(lb.lg, fmtOf().h, lb.h)) : "top" };
@@ -690,6 +689,6 @@ export function initFrame(H) {
   }
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
-    buildTL, tl: () => TL, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, geom, sample, sampleFor, selLabel, headText, textHTML, qrLayer, LAYERS, zonesOf, zoneOf,
+    buildTL, tl: () => TL, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, geom, sample, sampleFor, selLabel, headText, textHTML, qrLayer, zonesOf, zoneOf,
     GRAIN_URL, vigUrl, shotsOf, shotAt, drawShot, drawCover, shotKey, fontBy, logoBox, cardId };
 }

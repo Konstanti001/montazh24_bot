@@ -181,11 +181,17 @@ export function mountScreen(A, H) {
     if (el && q && qrDragPin !== pin) { el.style.left = q.left; el.style.top = q.top; }
     return q;
   }
+  /**
+   * Сдвиг текста (`--dy`, пиксели карточки) пишется прямо на блок аятов, а не на кадр с `--dy: inherit` у блока: Safari
+   * (ошибка WebKit 325900) оставляет у такого блока прежнее значение, и на iPhone аят не двигался ни пальцем, ни кнопками
+   * «Положение» (Mi 2026-12-21). Блок создаётся заново с новым текстом, поэтому paintText ставит сдвиг каждый раз.
+   */
+  function putDy(fr, px) { const b = fr.querySelector(".txt > .pk-pblock"); if (b) b.style.setProperty("--dy", `${px.toFixed(1)}px`); }
   function paintText(pin, smp) {
     const l = A.lookOf(pin.dataset.id), p = P(l.id), fr = pin.querySelector(".fr");
     setTxt(fr.querySelector(".txt"), A.textHTML(l, smp || A.sample()));
     const q = paintQr(pin, l);
-    fr.style.setProperty("--dy", `${(p.dy * fr.offsetHeight).toFixed(1)}px`);
+    putDy(fr, p.dy * fr.offsetHeight);
     // Цвет звучащего слова — как в ролике: второй цвет вида, а если он равен цвету аята, золото (`pv.ar.hl` с сервера).
     fr.style.setProperty("--hl", (l.pv && l.pv.ar.hl) || "#F5C451");
     fr.querySelector(".pk-pdim").style.background = `rgba(0,0,0,${p.dim / 100})`;
@@ -246,10 +252,15 @@ export function mountScreen(A, H) {
   function stopMove(pin) { if (pin && pin._mv) { try { pin._mv.cancel(); } catch (_) { /* уже снято */ } pin._mv = null; } }
 
   // ---------- формат внутри телефона и трафарет соцсети ----------
+  /** Шторки полей пишутся прямо на сами шторки: `--x: inherit` у ненаследуемой переменной Safari держит старым (см. putDy). */
+  function putFields(pin, g) {
+    pin.querySelector(".fld.t").style.setProperty("--ft", (g.top / 50).toFixed(4));
+    pin.querySelector(".fld.b").style.setProperty("--fb", (g.bottom / 50).toFixed(4));
+  }
   function applyGeom(pin, g) {
-    const fr = pin.querySelector(".fr"), pv = pin.querySelector(".pv");
+    const fr = pin.querySelector(".fr");
     fr.style.top = `${g.top.toFixed(3)}%`; fr.style.height = `${g.h.toFixed(3)}%`;
-    pv.style.setProperty("--ft", (g.top / 50).toFixed(4)); pv.style.setProperty("--fb", (g.bottom / 50).toFixed(4));
+    putFields(pin, g);
   }
   function stencilHTML() {
     const g = A.geom(), f = S.format;
@@ -294,7 +305,7 @@ export function mountScreen(A, H) {
       });
       hlWord(); ambient();
     };
-    pinsAll().forEach((pin) => { const pv = pin.querySelector(".pv"); pv.style.setProperty("--ft", (g.top / 50).toFixed(4)); pv.style.setProperty("--fb", (g.bottom / 50).toFixed(4)); });
+    pinsAll().forEach((pin) => putFields(pin, g));
     if (grow && !calm) setTimeout(swap, 300); else swap();
   }
   // Формат на экране и геометрия кадра под него: чтобы шторки-поля съезжались от прежнего кадра к новому.
@@ -538,7 +549,7 @@ export function mountScreen(A, H) {
     // заново раскладывать ленту на каждой карточке — на пути клавиатуры это было 1,4 с из 1,6 с работы (замер 2026-12-21).
     const frs = pinsAll().map((pin) => ({ id: pin.dataset.id, fr: pin.querySelector(".fr") }));
     frs.forEach((x) => { x.h = x.fr.offsetHeight; });
-    frs.forEach((x) => x.fr.style.setProperty("--dy", `${(P(x.id).dy * x.h).toFixed(1)}px`));
+    frs.forEach((x) => putDy(x.fr, P(x.id).dy * x.h));
     scrollToPin(curPin(), false); flowPins(); knob(); lift();
   }
   let sraf = 0;
@@ -648,7 +659,14 @@ export function mountScreen(A, H) {
   function textStart(m) {
     const fr = m.pin.querySelector(".fr"), fb = fr.getBoundingClientRect(), bb = m.blk.getBoundingClientRect(), z = safeZone(), p = P();
     m.fr = fr; m.fb = fb; m.k = scaleOf(fr); m.dy0 = p.dy * fb.height;
-    m.min = Math.min(0, fb.top + z.top * fb.height - bb.top); m.max = Math.max(0, fb.bottom - z.bottom * fb.height - bb.bottom);
+    let hi = fb.top + z.top * fb.height, lo = fb.bottom - z.bottom * fb.height;
+    // QR-код в верхнем или нижнем углу стоит на месте: аят не заезжает на него (подписи так же встают под ним, fixHeads).
+    const q = A.qrLayer(A.lookOf(m.pin.dataset.id));
+    if (q && !q.win) {
+      const s = fb.height / q.Hf, gap = fb.height * 0.012;
+      if (q.bottom) lo = Math.min(lo, fb.top + q.y * s - gap); else hi = Math.max(hi, fb.top + (q.y + q.h) * s + gap);
+    }
+    m.min = Math.min(0, hi - bb.top); m.max = Math.max(0, lo - bb.bottom);
     m.mid = bb.top + bb.height / 2 - fb.top;
     fr.classList.add("moving");
   }
@@ -660,22 +678,11 @@ export function mountScreen(A, H) {
     guide.classList.toggle("on", snap !== null);
     if (snap !== null) guide.style.top = `${(snap * 100).toFixed(2)}%`;
     P().dy = (m.dy0 + d) / fh;
-    m.fr.style.setProperty("--dy", `${((m.dy0 + d) / m.k).toFixed(1)}px`);
+    putDy(m.fr, (m.dy0 + d) / m.k);
   }
   function textEnd(m) {
     m.fr.classList.remove("moving"); m.fr.querySelector(".guide").classList.remove("on");
     if (S.plate === "text") plateFill();
-  }
-  /** «Положение»: поставить текст вверху, по центру или внизу кадра. */
-  function setPos(t) {
-    const pin = curPin(), blk = pin.querySelector(".pk-pblock"); if (!blk) return;
-    const m = { pin, blk }; textStart(m);
-    const d = clamp(t * m.fb.height - m.mid, m.min, m.max);
-    P().dy = (m.dy0 + d) / m.fb.height;
-    m.fr.style.transition = "none"; blk.style.transition = "transform .3s cubic-bezier(.2,.8,.2,1)";
-    m.fr.style.setProperty("--dy", `${((m.dy0 + d) / m.k).toFixed(1)}px`);
-    setTimeout(() => { blk.style.transition = ""; }, 320);
-    m.fr.classList.remove("moving");
   }
   // ---------- перенос подписей пальцем и кнопкой ----------
   /** Сама надпись подписи: обёртка держит место, надпись внутри неё (у подписи внутри блока аята это она сама). */
@@ -708,7 +715,7 @@ export function mountScreen(A, H) {
     flipText(m.pin, () => paintText(m.pin)); hlWord();
     if (S.plate === "text") plateKeep();
   }
-  /** Кнопкой (подсказка над подписью или плашка «Текст»): подпись переезжает в другую зону и встаёт вплотную со стороны аята. */
+  /** Кнопкой из подсказки над подписью: подпись переезжает в другую зону и встаёт вплотную со стороны аята. */
   function moveLayer(key, z) {
     const pin = curPin(), l = look(), p = P(); p.at = Object.assign({}, p.at);
     const headZ = A.zoneOf(l, p, "head");
@@ -978,13 +985,6 @@ export function mountScreen(A, H) {
     return n;
   }
   /** «Где на кадре»: каждая включённая подпись — сверху или снизу (подпись суры ещё и у самого аята). */
-  const LAYER_T = { label: "Сура · аят", head: "Заголовок", topic: "Тема", rec: "Чтец", logo: "Логотип" };
-  function layersHTML(l, p) {
-    const lb = A.logoBox();
-    const shown = { label: p.label && l.pv.label.size, head: S.titleOn, topic: p.topic && H.topicsOn(), rec: p.reciter, logo: !!(lb && lb.stack) };
-    const rows = A.LAYERS.filter((k) => shown[k]).map((k) => `<div class="pr"><span>${LAYER_T[k]}</span>${seg(`at-${k}`, k === "label" ? [["top", "Вверху"], ["ayah", "У аята"], ["bottom", "Внизу"]] : [["top", "Вверху"], ["bottom", "Внизу"]], A.zoneOf(l, p, k))}</div>`).join("");
-    return `<div class="pcol" data-a="lay"><span>Где на кадре. Подпись можно и перетащить пальцем прямо на телефоне</span></div>${rows || `<div class="pr"><small>Включите подписи в капсулах под телефоном: «Сура · аят», «Чтец»${H.topicsOn() ? ", «Тема»" : ""}</small></div>`}`;
-  }
   const MOTION_T = { auto: "Авто", zoomin: "Приближение", zoomout: "Отдаление", pan: "Панорама", none: "Без движения" };
   // Короткие названия для строк «Менять кадры» и «Если видео короче» (полные — в списках страницы «Кадры и фото»).
   const FIT_T = { ayah: "с каждым аятом", last: "видео целиком", length: "длинные подрезать", equal: "равномерно" };
@@ -1054,9 +1054,9 @@ export function mountScreen(A, H) {
       // Подсветку слова даёт только чтец, у которого есть время слов.
       const hlRow = A.hlCan() ? `<div class="pr"><span>Подсветка слова</span><button type="button" class="sw${S.hl ? " on" : ""}" data-sw="hl" role="switch" aria-checked="${S.hl}" aria-label="Подсветка слова"></button></div>` : "";
       if (l.own) {
-        // «Мой стиль»: шрифты задаёт редактор стиля; положение текста и подписей меняется здесь, как у готовых видов.
+        // «Мой стиль»: шрифты задаёт редактор стиля. Текст и подписи двигаются пальцем по кадру, как у готовых видов:
+        // строк «Положение» и «Где на кадре» в плашке нет (Mi 2026-12-21: «должно настраиваться пальчиком по экрану»).
         add(showRow + markRow + hlRow
-          + (l.pv ? `<div class="pr"><span>Положение</span>${seg("pos", [["0.3333", "Вверху"], ["0.5", "По центру"], ["0.6667", "Внизу"]], "")}</div>` + layersHTML(l, p) : "")
           + `<button type="button" class="pr lnk" data-go="editor" style="width:100%"><span>Редактор стиля</span><span style="display:flex;align-items:center;gap:6px;min-width:0"><small style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(H.ownName() || "")}</small>${chev}</span></button>`);
       } else {
         const arCur = p.arFont, trCur = p.trFont;
@@ -1066,8 +1066,6 @@ export function mountScreen(A, H) {
           + `<div class="pcol" data-a="arf"><span>Шрифт аята</span><div class="hrow">${arTile(pv.ar, true)}${D.arFonts.filter((f) => f.family !== pv.ar.family).map((f) => arTile(f)).join("")}</div></div>`
           + `<div class="pcol" data-a="trf"><span>Шрифт перевода</span><div class="hrow">${trTile(pv.tr, true)}${D.trFonts.filter((f) => f.family !== pv.tr.family).map((f) => trTile(f)).join("")}</div></div>`
           + markRow + hlRow
-          + `<div class="pr"><span>Положение</span>${seg("pos", [["0.3333", "Вверху"], ["0.5", "По центру"], ["0.6667", "Внизу"]], "")}</div>`
-          + layersHTML(l, p)
           + `<button type="button" class="pr lnk" data-go="editor" style="width:100%"><span>Тонкие настройки</span>${chev}</button>`);
       }
     } else if (id === "bg") {
@@ -1150,8 +1148,6 @@ export function mountScreen(A, H) {
     const p = P(), d = b.dataset, pin = curPin();
     const sg = b.parentElement.dataset.seg;
     if (sg === "show") { S.show = d.v; refreshTL(false); plateFill(); }
-    else if (sg === "pos") { setPos(Number(d.v)); }
-    else if (sg && sg.startsWith("at-")) { moveLayer(sg.slice(3), d.v); }
     else if (sg === "bgSrc") { S.bgSrc = d.v; plateFill(); }
     else if (d.arf != null) { p.arFont = d.arf; paintText(pin); hlWord(); plateKeep(); }
     else if (d.trf != null) { p.trFont = d.trf; paintText(pin); hlWord(); plateKeep(); }
