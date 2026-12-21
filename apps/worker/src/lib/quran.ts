@@ -2,7 +2,7 @@ import {
   arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, istiadhaUrls, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, HADITH_TAFSIR, tafsirLang, stripBasmala, SURAH_AYAHS, tafsirPieces,
   type QuranReciter, isQuoteBook, type QuoteBookId,
   type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
-  withoutPageMarks, dalilLink, isDalilId,
+  withoutPageMarks, dalilLink, isDalilId, reelsLink, type LinkSource,
 } from "@montazher/shared";
 import { ownVoiceIds } from "./textreels.ts";
 import { ayahTitle, hadithTafsir } from "./hadith.ts";
@@ -515,11 +515,15 @@ export async function qfWordsCheck(env: Env, f: Fetcher = fetch, store?: Store):
   }
 }
 
-/** «Коран → Reels»: which ayahs, reciter and translation (names from the fixed lists), or null for other jobs. */
-export function quranCaption(job: Pick<JobRow, "text_spec">): string | null {
+/**
+ * «Коран → Reels»: which ayahs, reciter and translation (names from the fixed lists), or null for other jobs. `src` —
+ * where the text goes (the bot's caption, YouTube, Pinterest): the links in it carry that mark, so the admin sees how
+ * many came from where (Mi 2026-12-21).
+ */
+export function quranCaption(job: Pick<JobRow, "text_spec">, src: LinkSource = "tg"): string | null {
   if (!job.text_spec) return null;
   try {
-    const q = (JSON.parse(job.text_spec) as { quran?: { reciter?: string; translation?: string; ayahs?: { key: string }[]; tafsir?: { slug?: string; voice?: string }; dalil?: string } }).quran;
+    const q = (JSON.parse(job.text_spec) as { quran?: { reciter?: string; translation?: string; ayahs?: { key: string }[]; tafsir?: { slug?: string; voice?: string }; dalil?: string; qr?: string } }).quran;
     if (!q?.ayahs?.length) return null;
     const keys = q.ayahs.map((a) => a.key);
     const reciter = QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? "";
@@ -529,8 +533,10 @@ export function quranCaption(job: Pick<JobRow, "text_spec">): string | null {
     if (tr && q.translation !== "none") lines.push(`Перевод смыслов: ${tr.title}`);
     const tf = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir] : undefined;
     // «Паспорт ролика» (Mi 2026-12-19): the passages come from several books, all named on the page of sources.
-    if (isDalilId(q.dalil)) lines.push(`📜 Источники тафсира (книги, цитаты и оригинал): ${dalilLink(q.dalil)}`);
+    if (isDalilId(q.dalil)) lines.push(`📜 Источники тафсира (книги, цитаты и оригинал): ${dalilLink(q.dalil, src)}`);
     else if (tf) lines.push(`Тафсир: ${tf.title}${q.tafsir!.voice === "own" ? " (свой голос)" : ""}`);
+    // The reel's QR code leads to the bot with «Создай свой ролик»: the description says the same, with its own mark.
+    if (!isDalilId(q.dalil) && q.qr === "bot") lines.push(`🎬 Создай свой ролик с аятами: ${reelsLink(src)}`);
     lines.push("Изменить и собрать заново: Mini App → «Коран → Reels».");
     return lines.join("\n");
   } catch { return null; }

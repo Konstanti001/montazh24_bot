@@ -5,6 +5,7 @@ import { estimateCostUsd, FUNNEL, STAGE_LABELS, STEP_LABELS, type Step } from ".
 import { keys, presign } from "../lib/r2.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { reciters } from "./admin-reciters.ts";
+import { START_SOURCES, startSource, type StartSource } from "@montazher/shared";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 const DAY_MS = 24 * 3600 * 1000;
@@ -34,7 +35,7 @@ function periodStart(raw: string | undefined, now = Date.now()): { days: number;
 admin.get("/stats", async (c) => {
   const { days, since } = periodStart(c.req.query("days"));
   const db = c.env.DB;
-  const [funnelRows, usersAll, usersNew, active, done, failed, textEdits, errorRows, otherFails, daily] = await Promise.all([
+  const [funnelRows, usersAll, usersNew, active, done, failed, textEdits, errorRows, otherFails, daily, starts] = await Promise.all([
     db.prepare(`SELECT step, COUNT(DISTINCT user_id) AS n FROM events WHERE created_at >= ? GROUP BY step`).bind(since).all<{ step: string; n: number }>(),
     db.prepare(`SELECT COUNT(*) AS n FROM users`).first<{ n: number }>(),
     db.prepare(`SELECT COUNT(*) AS n FROM users WHERE created_at >= ?`).bind(since).first<{ n: number }>(),
@@ -53,6 +54,13 @@ admin.get("/stats", async (c) => {
               SUM(CASE WHEN step = 'done' THEN 1 ELSE 0 END) AS videos
        FROM events WHERE created_at >= ? GROUP BY day ORDER BY day`,
     ).bind(since).all<{ day: number; users: number; videos: number }>(),
+    // Переходы по ссылкам и QR-кодам (Mi 2026-12-21): «/start» со своей меткой; «новый» — аккаунт появился этим переходом.
+    db.prepare(
+      `SELECT json_extract(e.detail, '$.payload') AS p, e.user_id AS uid, COUNT(*) AS n, MIN(e.created_at) AS first, MIN(u.created_at) AS joined
+       FROM events e LEFT JOIN users u ON u.id = e.user_id
+       WHERE e.step = 'start' AND e.created_at >= ? AND json_extract(e.detail, '$.payload') IS NOT NULL
+       GROUP BY p, uid LIMIT 20000`,
+    ).bind(since).all<StartRow>(),
   ]);
 
   const byStep = new Map(funnelRows.results.map((r) => [r.step, r.n]));
@@ -75,8 +83,27 @@ admin.get("/stats", async (c) => {
       ...otherFails.results.map((r) => ({ step: FAIL_STAGE[r.step] ?? r.step, title: STEP_LABELS[r.step as Step] ?? r.step, count: r.n, last: r.last })),
     ].sort((a, b) => b.count - a.count || b.last - a.last),
     daily: daily.results.map((d) => ({ date: new Date(d.day * DAY_MS).toISOString().slice(0, 10), users: d.users, videos: d.videos })),
+    links: linkCounts(starts.results),
   });
 });
+
+export interface StartRow { p: string | null; uid: number; n: number; first: number; joined: number | null }
+/**
+ * Переходы по меткам: сколько раз открыли бот по ссылке, сколько это людей и сколько из них новые (аккаунт появился не
+ * раньше чем за 2 минуты до первого перехода: бот создаёт его на первом сообщении). Каждый источник есть, даже с нулём.
+ */
+export function linkCounts(rows: readonly StartRow[]): { id: StartSource; label: string; clicks: number; users: number; fresh: number }[] {
+  const acc = new Map<StartSource, { clicks: number; users: Set<number>; fresh: Set<number> }>();
+  for (const id of Object.keys(START_SOURCES) as StartSource[]) acc.set(id, { clicks: 0, users: new Set(), fresh: new Set() });
+  for (const r of rows) {
+    const src = startSource(r.p);
+    if (!src) continue;
+    const a = acc.get(src)!;
+    a.clicks += r.n; a.users.add(r.uid);
+    if (r.joined !== null && r.joined >= r.first - 2 * 60_000) a.fresh.add(r.uid);
+  }
+  return [...acc].map(([id, a]) => ({ id, label: START_SOURCES[id], clicks: a.clicks, users: a.users.size, fresh: a.fresh.size }));
+}
 
 /**
  * «Сборки» (Mi 2026-12-15): the latest builds with how long each part took: waiting in the queue, the server's

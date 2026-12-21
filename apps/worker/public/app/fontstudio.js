@@ -12,7 +12,7 @@ import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, STD_ID, STD_NAME, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261221trc";
+} from "./subsettings.js?v=20261221qr";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -99,7 +99,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261221trc", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261221qr", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -164,6 +164,7 @@ const HTML = `
     <div class="fs-line tp hidden" data-fs="tpLine"><div class="fs-txt" data-fs="tpTxt" data-drag="topic"></div></div>
     <div class="fs-rec hidden" data-fs="rec" data-drag="rec" aria-hidden="true"></div>
     <div class="fs-logo hidden" data-fs="logo"><img alt="" draggable="false" data-fs="logoImg" /><i class="fs-lh" data-lh></i></div>
+    <div class="fs-infopic hidden" data-fs="infoPic" aria-hidden="true"></div>
     <div class="fs-modes" data-fs="modes">
       <button type="button" class="hidden" data-fs="aa" tabindex="-1">Aa</button><button type="button" class="hidden" data-fs="sf" tabindex="-1">SF</button>
       <button type="button" data-al="left" title="Прижать к левому полю"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h13"/></svg></button><button type="button" data-al="center" title="По центру"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7.5 12h9M5.5 18h13"/></svg></button><button type="button" data-al="right" title="Прижать к правому полю"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M11 12h9M7 18h13"/></svg></button>
@@ -773,8 +774,18 @@ export async function openFontStudio(opts = {}) {
   }
   // Подписи-сведения Корана (Mi 2026-12-17: «тема отдельным слоем… туда будем добавлять все слои другие»: джуз, хизб,
   // мекканская/мединская): opts.infoLayers = [{ id, name, sub(), on(), onToggle(v) }], каждая — галочка страницы, как «Чтец».
-  // Вид у них — вид заголовка; сейчас одна, «Тема».
+  // Вид у них — вид заголовка: «Тема». QR-код (Mi 2026-12-21) — картинка в кадре: `frame(W, H, k, style)` отдаёт его
+  // разметку и место (`left`, `top`) там, где он будет в ролике; пальцем в редакторе он не двигается (его двигают на карточке).
   const infoLayers = () => opts.infoLayers || [];
+  function drawInfoPic(st, W, H, k) {
+    const box = q("infoPic"), x = infoLayers().find((i) => i.frame && i.on());
+    const f = x ? x.frame(W, H, k, st) : null;
+    box.classList.toggle("hidden", !f);
+    if (!f) return;
+    if (box._html !== f.html) { box._html = f.html; box.innerHTML = f.html; }
+    const el = box.firstElementChild;
+    if (el) { el.style.left = f.left; el.style.top = f.top; }
+  }
   function infoRows(kind = "lm") {
     return infoLayers().map((x) => {
       const on = Boolean(x.on()), sub = x.sub?.() || "";
@@ -959,6 +970,7 @@ export async function openFontStudio(opts = {}) {
     const ti = st.title, tiL = titleLayer(st);
     paintTitle(q("tiTxt"), st, k, titleText(), titleLang());
     drawRec(st, W, H, k);
+    drawInfoPic(st, W, H, k);
     const hMain = fitPlate(q("sel"), q("txt"), st.font), hTr = fitPlate(q("trSel"), q("trTxt"), trLayer(st, T).font), hTi = fitPlate(q("tiSel"), q("tiTxt"), tiL.font);
     q("sel").style.transform = lineTransform(st.fx, k, hMain);
     q("trSel").style.transform = lineTransform(t.fx, k, hTr);

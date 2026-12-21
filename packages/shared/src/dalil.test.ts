@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dalilCite, dalilFromStart, dalilLink, dalilSources, isDalilId, MAX_DALIL_SOURCES, newDalilId, parseTextReelSpec, QR_CAPTIONS, reelQr, REELS_QR_LINK } from "./index.ts";
+import { dalilCite, dalilFromStart, dalilLink, dalilSources, isDalilId, MAX_DALIL_SOURCES, newDalilId, parseTextReelSpec, reelQr, REELS_QR_LINK, qrInfo, juzOf, qrLines, qrSpan, QR_CTA, QR_SHOW_SEC, reelsLink, startSource, START_SOURCES } from "./index.ts";
 
 test("passport ids are 8 letters and digits; the link opens the bot with «d_<id>»", () => {
   for (let i = 0; i < 50; i++) assert.ok(isDalilId(newDalilId()));
@@ -37,16 +37,55 @@ test("the reel's spec keeps the passport id and refuses anything else", () => {
   assert.throws(() => parseTextReelSpec({ ...base, quran: { ...base.quran, dalil: "../../x" } }));
 });
 
-test("the QR code of a reel: sources when there is a page, the bot («Создать Reels») when only the capsule is on", () => {
-  assert.deepEqual(reelQr({ dalil: "ab12cd34", qr: "bot" }), { text: dalilLink("ab12cd34"), caption: "Источники" });
-  assert.deepEqual(reelQr({ qr: "bot" }), { text: REELS_QR_LINK, caption: "Создать Reels" });
+test("the QR code of a reel: sources when there is a page, the bot («Создай свой ролик») when only the capsule is on", () => {
+  assert.deepEqual(reelQr({ dalil: "ab12cd34", qr: "bot" }), { text: dalilLink("ab12cd34"), kind: "sources", when: "all" });
+  assert.deepEqual(reelQr({ qr: "bot" }), { text: REELS_QR_LINK, kind: "bot", when: "all" });
   assert.equal(reelQr({}), undefined);
   assert.equal(reelQr(undefined), undefined);
-  // The bot's link is longer than 32 letters, so its code is version 3 like the passport's: the plate keeps its size.
-  assert.ok(REELS_QR_LINK.length > 32 && REELS_QR_LINK.length <= 53);
-  assert.ok(QR_CAPTIONS.includes(reelQr({ qr: "bot" })!.caption));
+  // The facts of the reel's first ayah (a basmala put before another surah does not count), when and where.
+  const r = reelQr({ qr: "bot", ayahs: [{ key: "1:1" }, { key: "94:5" }, { key: "94:6" }], qrWhen: "end", qrX: 0.3 })!;
+  assert.deepEqual(r.info, { ar: "سورة الشرح", ru: "АШ-ШАРХ", place: "МЕККАНСКАЯ", surah: 94, juz: 30 });
+  assert.equal(r.when, "end");
+  assert.equal(r.x, 0.3);
+  assert.equal(reelQr({ qr: "bot", qrWhen: "later", qrX: 7 })!.when, "all", "только из списка");
+  assert.equal(reelQr({ qr: "bot", qrX: 7 })!.x, undefined);
+  // Both links fit a version 4 code with correction Q (46 letters): the plate keeps one size.
+  assert.ok(REELS_QR_LINK.length <= 46 && dalilLink("ab12cd34").length <= 46);
+  // Медина и джуз: Аль-Бакара мединская, джуз 2 со 142-го аята; Ан-Наср мединская, Аль-Ихлас мекканская.
+  assert.equal(qrInfo("2:255")!.place, "МЕДИНСКАЯ");
+  assert.equal(qrInfo("2:255")!.juz, 3);
+  assert.equal(juzOf(2, 141), 1);
+  assert.equal(juzOf(2, 142), 2);
+  assert.equal(qrInfo("110:1")!.place, "МЕДИНСКАЯ");
+  assert.equal(qrInfo("112:1")!.place, "МЕККАНСКАЯ");
+  assert.equal(qrInfo("115:1"), undefined);
+  // The last line is the call to action: red for the sources, blue for the bot.
+  assert.deepEqual(qrLines(qrInfo("94:5")!, "sources").map((l) => l.text), ["سورة الشرح", "АШ-ШАРХ", "МЕККАНСКАЯ", "СУРА 94 · ДЖУЗ 30", "ИСТОЧНИКИ ТАФСИРА"]);
+  assert.equal(qrLines(qrInfo("94:5")!, "bot").at(-1)!.color, QR_CTA.bot.color);
+  // When: the whole reel, its first seconds, its last ones; a short reel shows it for half its length.
+  assert.deepEqual(qrSpan("all", 60), { from: 0.3, to: null });
+  assert.deepEqual(qrSpan("start", 60), { from: 0.3, to: 0.3 + QR_SHOW_SEC });
+  assert.deepEqual(qrSpan("end", 60), { from: 60 - QR_SHOW_SEC, to: null });
+  assert.deepEqual(qrSpan("end", 6), { from: 3, to: null });
   const base = { text: "x", language: "ar", voice: { provider: "openai", id: "alloy" },
     quran: { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [{ key: "1:1", n: 1, ar: "x", tr: "" }] } };
   assert.equal(parseTextReelSpec({ ...base, quran: { ...base.quran, qr: "bot" } }).quran!.qr, "bot");
   assert.throws(() => parseTextReelSpec({ ...base, quran: { ...base.quran, qr: "https://evil.example" } }));
+});
+
+test("links carry where they were posted, and the admin counts them by the «/start» mark", () => {
+  assert.equal(dalilLink("ab12cd34", "yt"), "https://t.me/montazh24_bot?start=d_ab12cd34-yt");
+  assert.equal(reelsLink("pin"), "https://t.me/montazh24_bot?start=pin");
+  assert.equal(dalilFromStart("/start d_ab12cd34-yt"), "ab12cd34");
+  assert.equal(dalilFromStart("/start d_ab12cd34-tg"), "ab12cd34");
+  assert.equal(dalilFromStart("/start d_ab12cd34-xx"), null);
+  const cases: [string | undefined, string | null][] = [
+    ["qr", "qr"], ["d_ab12cd34", "qr_sources"], ["d_ab12cd34-yt", "yt"], ["d_ab12cd34-pin", "pin"], ["d_ab12cd34-xx", "other"],
+    ["yt", "yt"], ["pin", "pin"], ["tg", "tg"], ["foo", "other"], ["", null], [undefined, null], ["  ", null],
+  ];
+  for (const [p, want] of cases) assert.equal(startSource(p), want, String(p));
+  for (const [p] of cases) { const s = startSource(p); if (s) assert.ok(START_SOURCES[s]); }
+  // Every link we print fits the bot's 64-letter «/start» limit and is read back to its own source.
+  assert.equal(startSource(dalilLink("ab12cd34", "pin").split("start=")[1]), "pin");
+  assert.equal(startSource(reelsLink("tg").split("start=")[1]), "tg");
 });

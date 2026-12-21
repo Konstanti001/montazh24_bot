@@ -328,7 +328,7 @@ export function paint(mainEl, trEl, s, scale, text, trText, mainLang, trLang, ac
  */
 export async function openSubSettings(opts = {}) {
   await S.ready;
-  const m = await import("./fontstudio.js?v=20261221trc");
+  const m = await import("./fontstudio.js?v=20261221qr");
   return m.openFontStudio(opts);
 }
 

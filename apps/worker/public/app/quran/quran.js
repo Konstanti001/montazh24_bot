@@ -1,12 +1,12 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261221trc";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261221qr";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
-import { initFrame } from "./frame.js?v=20261221bars";
-import { mountScreen } from "./screen.js?v=20261221smooth";
+import { initFrame } from "./frame.js?v=20261221qr";
+import { mountScreen } from "./screen.js?v=20261221qr";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -38,7 +38,7 @@ for (const a of document.querySelectorAll('a[href="/app/"]')) a.addEventListener
 const $ = (id) => document.getElementById(id);
 // С компьютера, без Telegram, вместо initData идёт пропуск владельца «Контент-завода» (ссылка из бота /zavod).
 const initData = tg?.initData || webPass();
-const S = { durs: new Map(), trWhen: "end", trVoice: "kuliev", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", bgLook: "cinema", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
+const S = { durs: new Map(), qrWhen: "all", trWhen: "end", trVoice: "kuliev", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", bgLook: "cinema", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
   // The project the page works in (the section's draft until the first build); `heard`: reciters listened to in it.
   projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
   // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
@@ -2386,6 +2386,7 @@ function applyPrefs(p, fromLink) {
   syncLookRow();
   S.numMark = numMarkOf(p.numMark);
   if (p.stopFade && typeof p.stopFade === "object") S.stopFade = fadeFromPrefs(p.stopFade);
+  S.qrWhen = ["all", "start", "end"].includes(p.qrWhen) ? p.qrWhen : "all";
   showNumMark(false);
   paintPins();
 }
@@ -2404,6 +2405,7 @@ function collectPrefs() {
     subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked, topicOn: $("topicOn").checked, topicSrc: S.topicSrc || "ruku",
     pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf", stencil: !!S.stencil,
     ...(S.stopFade ? { stopFade: S.stopFade } : {}),
+    ...(S.qrWhen !== "all" ? { qrWhen: S.qrWhen } : {}),
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
   };
@@ -2472,7 +2474,7 @@ async function go(fromFactory) {
       ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, istiadha: istiadhaOn(), reciter: $("reciter").value, show: $("show").value,
       read: readEff(), trWhen: S.trWhen, trVoice: S.trVoice, narrator: readEff() !== "ar" && S.trVoice === "tts" ? S.tf.vp : undefined,
       stopFade: stopFadeOn() || undefined,
-      qr: (S.output !== "mp3" && H.qrShown()) || undefined,
+      qr: (S.output !== "mp3" && H.qrShown()) || undefined, qrWhen: S.output !== "mp3" && H.qrShown() ? S.qrWhen : undefined,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
       visuals: {
@@ -2832,8 +2834,10 @@ function cardFields() {
   const id = curLook();
   if (!A) return {};
   const f = S.pinFrames?.[id] || plain(A.P(id));
-  if (id === "own") return { at: f.at, dy: f.dy || 0 };
-  return { at: f.at, dy: f.dy || 0, arFont: f.arFont || undefined, trFont: f.trFont || undefined };
+  // Где QR-код (его середина долей ширины), если его переносили пальцем.
+  const qrX = typeof f.qrX === "number" ? f.qrX : undefined;
+  if (id === "own") return { at: f.at, dy: f.dy || 0, qrX };
+  return { at: f.at, dy: f.dy || 0, arFont: f.arFont || undefined, trFont: f.trFont || undefined, qrX };
 }
 
 /** Что экран берёт у страницы и что ей поручает (описание полей: frame.js и screen.js). */
@@ -2860,8 +2864,11 @@ const H = {
   qrOn: () => Boolean(Q && $("tqPassport").checked),
   setQrOn(v) { const x = $("tqPassport"); if (x.checked === !!v) return; x.checked = !!v; x.dispatchEvent(new Event("change", { bubbles: true })); },
   // Капсула включена — QR-код в кадре есть всегда (Mi 2026-12-21: «QR-код включен, но его нету»): с тафсиром из «Цитат»
-  // он ведёт на источники («Источники»), без него — в бот («Создать Reels», Mi 2026-12-20).
+  // он ведёт на источники («Источники»), без него — в бот («Создай свой ролик», Mi 2026-12-21).
   qrShown: () => Boolean(S.cfg?.quotes && Q && $("tqPassport").checked),
+  // Когда виден QR-код в ролике (Mi 2026-12-21): весь ролик, в начале или в конце.
+  qrWhen: () => S.qrWhen,
+  setQrWhen(v) { if (!["all", "start", "end"].includes(v) || S.qrWhen === v) return; S.qrWhen = v; savePrefsSoon(); },
   qrSources: () => Boolean(tfOn() && S.tf.mode === "quotes"),
   // Разметка тем (руку, подтемы, аз-Зухайли): строка темы в барабане меняет её так же, как выбор темы в поиске.
   topicSrc: () => S.topicSrc || "ruku",
@@ -3261,11 +3268,19 @@ async function init() {
         on: () => !!S.reciterOn, ar: rec?.ar || "", ru: rec?.title || "",
         onToggle: (v) => { S.reciterOn = v; S.touched = true; summary(); savePrefsSoon(); },
       },
-      infoLayers: S.cfg.ayahThemes ? [{
+      infoLayers: [...(S.cfg.ayahThemes ? [{
         id: "topic", name: "Тема", on: topicOn, text: () => topics()[0] || "",
         sub: () => { const t = topics(); return t.length > 1 ? `${t[0]} → …` : t[0] || ""; },
         onToggle: (v) => { $("topicOn").checked = v; S.topicByPin = false; paintTopics(); paintPins(); summary(); savePrefsSoon(); },
-      }] : undefined,
+      }] : []),
+      // QR-код «Стекло» (Mi 2026-12-21: «добавить в наш продвинутый режим, как слой… включать-выключать»): галочка — та же
+      // капсула «QR-код» на экране; в кадре редактора он стоит, где будет в ролике.
+      ...(S.cfg.quotes && Q ? [{
+        id: "qr", name: "QR-код", on: () => H.qrOn(),
+        sub: () => `${H.qrSources() ? "Источники тафсира" : "Создай свой ролик"} · ${{ all: "весь ролик", start: "в начале", end: "в конце" }[S.qrWhen]}`,
+        onToggle: (v) => H.setQrOn(v),
+        frame: (W, Hh, k, st) => (A && screen ? A.qrLayer(A.lookOf(curLook()), { F: { w: W, h: Hh }, deco: st.deco, cq: (px) => `${(px * k).toFixed(2)}px` }) : null),
+      }] : [])],
       reelInfo: { caption: $("name").value.trim() || title || "", sound: S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title || "" },
       // The two line switches here and the layer ticks in the editor are one choice.
       // The title typed in the editor (the pencil in «Слои») is the title of this reel.

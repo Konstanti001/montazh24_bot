@@ -1,4 +1,4 @@
-import { PRESETS, applyMotionEdit, dalilFromStart, applyQuickEdit, getPreset, isMotionEdit, isQuickEdit, parseBrandbook } from "@montazher/shared";
+import { PRESETS, applyMotionEdit, dalilFromStart, startSource, applyQuickEdit, getPreset, isMotionEdit, isQuickEdit, parseBrandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { createProject, getJob, isAdmin, isOwner, lastDoneJob, quota, upsertUser } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
@@ -59,6 +59,17 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
       return;
     }
     const q = quota(env, user);
+    // Пришли по QR-коду «Создай свой ролик» или по ссылке из описания ролика (Mi 2026-12-21): сразу вход в Коран.
+    const src = startSource(msg.text.slice(7, 70));
+    if (src && src !== "other" && src !== "qr_sources" && quranEnabled(env, user.id)) {
+      await tg.sendMessage(
+        msg.chat.id,
+        `Здравствуйте! Здесь можно собрать такой же ролик с аятами: выберите аяты, чтеца и вид, бот смонтирует сам.\n\n` +
+          (q.unlimited ? `Доступно роликов: <b>без ограничений</b> ♾` : `Доступно роликов: <b>${q.total}</b>`),
+        [[{ text: "📖 Создать ролик с аятами", web_app: { url: `${env.PUBLIC_URL}/app/quran/` } }]],
+      );
+      return;
+    }
     await tg.sendMessage(
       msg.chat.id,
       `Привет! Я монтирую короткие вертикальные ролики: вырезаю паузы, делаю субтитры, наезды и музыку.\n\n` +

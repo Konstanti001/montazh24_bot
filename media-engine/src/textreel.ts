@@ -815,7 +815,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     await renderJob({
       jobId: job.jobId, sourceUrl: "https://local/source", outputUploadUrl: job.outputUploadUrl, musicUrl: job.musicUrl, logoUrl: job.logoUrl,
       words: voice.words, language: spec.language, brandbook: b, translation, fitText: Boolean(spec.quran), labels, callbackUrl: job.callbackUrl, callbackToken: job.callbackToken,
-      // «Паспорт ролика»: the QR code to the page of sources, or to the bot («Создать Reels») when the reel has none.
+      // «Паспорт ролика»: the QR code to the page of sources, or to the bot («Создай свой ролик») when the reel has none.
       ...(reelQr(spec.quran) ? { qr: reelQr(spec.quran) } : {}),
     }, { localSource: source, saveWords: true, steps });
   } catch (e) {

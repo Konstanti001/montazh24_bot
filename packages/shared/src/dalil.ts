@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isQuoteBook, QUOTE_BOOKS, QUOTE_TAGS, isQuoteTag, NOTEBOOK_MAX_TEXT } from "./tafsir-quotes.ts";
+import { qrInfo, QR_WHEN, type QrInfo, type QrKind, type QrWhen } from "./qrlook.ts";
 
 /**
  * «Паспорт ролика» (Mi 2026-12-19): the reel made from passages of tafsirs keeps a page of its sources (далили): which
@@ -15,27 +16,64 @@ export const DALIL_START = "d_";
 /** 8 letters and digits: short enough for a small QR code (version 3), 36⁸ ≈ 2.8·10¹² ids. */
 export const DALIL_ID_RE = /^[a-z0-9]{8}$/;
 export const isDalilId = (x: unknown): x is string => typeof x === "string" && DALIL_ID_RE.test(x);
-/** The link in the QR code and in the description: it opens the bot, the bot gives the page. */
-export const dalilLink = (id: string): string => `https://t.me/${DALIL_BOT}?start=${DALIL_START}${id}`;
+/**
+ * Where a link to the bot was put (Mi 2026-12-21: «реферальную ссылку… чтобы понятно было, сколько перешло из YouTube.
+ * Или по этому QR-коду… В приложении»): the description on YouTube, on Pinterest, the caption of the reel the bot sends.
+ * The QR code's own links carry no mark (`qr`, `d_<id>`), so a short code stays small.
+ */
+export const LINK_SOURCES = { yt: "YouTube", pin: "Pinterest", tg: "Telegram" } as const;
+export type LinkSource = keyof typeof LINK_SOURCES;
+const isLinkSource = (x: unknown): x is LinkSource => typeof x === "string" && Object.hasOwn(LINK_SOURCES, x);
+/** The link in the QR code (no mark) and in a description (marked where it was put): it opens the bot, the bot gives the page. */
+export const dalilLink = (id: string, src?: LinkSource): string => `https://t.me/${DALIL_BOT}?start=${DALIL_START}${id}${src ? `-${src}` : ""}`;
+/** The call to action in a description of a reel without a page of sources: the bot, marked where it was put. */
+export const reelsLink = (src: LinkSource): string => `https://t.me/${DALIL_BOT}?start=${src}`;
 /**
  * The QR code of a reel without a page of sources (Mi 2026-12-20: «для простого чтения без тафсира код ведёт просто в
- * бот с подписью „Создать Reels“»). «?start=qr» marks in the bot's log that the person came from such a code; the link
- * is 35 letters, so the code is version 3 (29 modules), the same size as the passport's.
+ * бот»; 2026-12-21: призыв «Создай свой ролик» синим). «?start=qr» marks in the bot's log and the admin's counters that
+ * the person came from such a code.
  */
 export const REELS_QR_LINK = `https://t.me/${DALIL_BOT}?start=qr`;
-export const REELS_QR_CAPTION = "Создать Reels";
-/** The captions the media engine draws under a QR code: only these (the passport's first). */
-export const QR_CAPTIONS = ["Источники", REELS_QR_CAPTION] as const;
-/** The QR code of a Quran reel: the passport's when the reel has a page of sources, the bot's when asked, else none. */
-export function reelQr(q: { dalil?: string; qr?: "bot" } | undefined): { text: string; caption: (typeof QR_CAPTIONS)[number] } | undefined {
-  if (q?.dalil) return { text: dalilLink(q.dalil), caption: QR_CAPTIONS[0] };
-  if (q?.qr === "bot") return { text: REELS_QR_LINK, caption: REELS_QR_CAPTION };
-  return undefined;
+/** What the media engine draws: the link, where it leads (the call to action of the last line), the surah's facts. */
+export interface ReelQr { text: string; kind: QrKind; info?: QrInfo; when: QrWhen; x?: number }
+/**
+ * The QR code of a Quran reel: the passport's when the reel has a page of sources, the bot's when asked, else none.
+ * The facts are those of the reel's first ayah (a basmala put before another surah is not the reel's first ayah).
+ */
+export function reelQr(q: { dalil?: string; qr?: "bot"; ayahs?: readonly { key: string }[]; qrX?: number; qrWhen?: string } | undefined): ReelQr | undefined {
+  const base = q?.dalil ? { text: dalilLink(q.dalil), kind: "sources" as const } : q?.qr === "bot" ? { text: REELS_QR_LINK, kind: "bot" as const } : null;
+  if (!base) return undefined;
+  const a = q!.ayahs ?? [];
+  const first = a[0]?.key === "1:1" && a.length > 1 && a[1]!.key !== "1:2" ? a[1] : a[0];
+  const info = first ? qrInfo(first.key) : undefined;
+  const when = (QR_WHEN as readonly unknown[]).includes(q!.qrWhen) ? (q!.qrWhen as QrWhen) : "all";
+  const x = typeof q!.qrX === "number" && q!.qrX >= 0 && q!.qrX <= 1 ? q!.qrX : undefined;
+  return { ...base, ...(info ? { info } : {}), when, ...(x !== undefined ? { x } : {}) };
 }
 /** The passport id in a «/start d_<id>» message, or null. */
 export function dalilFromStart(text: string | undefined): string | null {
-  const m = /^\/start(?:@\w+)?\s+d_([a-z0-9]{8})\s*$/.exec(text ?? "");
+  const m = /^\/start(?:@\w+)?\s+d_([a-z0-9]{8})(?:-(?:yt|pin|tg))?\s*$/.exec(text ?? "");
   return m ? m[1]! : null;
+}
+
+/** Where a person came from, by the «/start» payload: one of these, for the admin's counters. */
+export const START_SOURCES = {
+  qr: "QR-код в ролике → бот",
+  qr_sources: "QR-код → источники тафсира",
+  yt: "YouTube, ссылка в описании",
+  pin: "Pinterest, ссылка в описании",
+  tg: "Telegram, ссылка в подписи ролика",
+  other: "Другие ссылки",
+} as const;
+export type StartSource = keyof typeof START_SOURCES;
+/** The source of a «/start» payload («qr», «d_ab12cd34», «d_ab12cd34-yt», «yt»…); null without a payload. */
+export function startSource(payload: string | null | undefined): StartSource | null {
+  const p = (payload ?? "").trim();
+  if (!p) return null;
+  if (p === "qr") return "qr";
+  const m = /^d_[a-z0-9]{8}(?:-(\w+))?$/.exec(p);
+  if (m) return m[1] === undefined ? "qr_sources" : isLinkSource(m[1]) ? m[1] : "other";
+  return isLinkSource(p) ? p : "other";
 }
 /** A new id from 8 random letters and digits. */
 export function newDalilId(rand: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string {

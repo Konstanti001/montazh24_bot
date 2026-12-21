@@ -2,7 +2,7 @@ import type { Brandbook } from "./brandbook.ts";
 import type { EmojiPick } from "./emoji.ts";
 import type { MotionTimeline } from "./motion.ts";
 import type { Phrase } from "./translate.ts";
-import type { QR_CAPTIONS } from "./dalil.ts";
+import type { ReelQr } from "./dalil.ts";
 
 export type JobStatus = "queued" | "starting" | "voicing" | "transcribing" | "rendering" | "uploading" | "done" | "error";
 
@@ -65,10 +65,10 @@ export interface RenderRequest {
   /** Text over the whole reel at the top (Quran: «Аль-Бакара · 23»), each with its own time. */
   labels?: ReelLabel[];
   /**
-   * «Паспорт ролика» (Mi 2026-12-19): a small QR code with this link (to the page of sources) over the whole reel, and
-   * the caption under it («Источники» when none; «Создать Reels» for the code that leads to the bot).
+   * «Паспорт ролика» (Mi 2026-12-19) and the QR code «Стекло» (2026-12-21): the link (the page of sources or the bot),
+   * the call to action, the surah's facts, when it shows and where across the frame (`reelQr` in dalil.ts).
    */
-  qr?: { text: string; caption?: (typeof QR_CAPTIONS)[number] };
+  qr?: ReelQr;
   brandbook: Brandbook;
   callbackUrl: string;
   callbackToken: string;

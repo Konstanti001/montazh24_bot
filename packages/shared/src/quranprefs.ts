@@ -3,6 +3,7 @@ import { COLOR_LOOKS } from "./brandbook.ts";
 import { AyahFadeSchema, isReciterId, LABEL_FORMATS, MAX_TAFSIR_CHARS, type QuranReciter, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
 import { QuranZonesSchema } from "./zones.ts";
+import { QR_WHEN } from "./qrlook.ts";
 import { PHOTO_MOTIONS, PICTURE_GRADES, SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES } from "./textreel.ts";
 
 const keys = <T extends Record<string, unknown>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
@@ -38,6 +39,8 @@ const PinFrameSchema = z.object({
   trFont: opt(z.string().max(48)),
   /** Куда перенесены подписи кадра (зоны). */
   at: opt(QuranZonesSchema),
+  /** QR-код «Стекло» перенесён пальцем влево-вправо (Mi 2026-12-21): его середина, доля ширины кадра. */
+  qrX: opt(z.number().min(0).max(1)),
 });
 export type PinFrame = z.infer<typeof PinFrameSchema>;
 /** Одна сломанная карточка не стирает настройки остальных: отбрасывается только она. */
@@ -140,6 +143,8 @@ export const QuranPrefsSchema = z.object({
   stencil: opt(z.boolean()),
   /** «Затихание на стыках» (Mi 2026-12-20, у всех): включено ли, сила (дБ), затухание в конце и в начале (с). */
   stopFade: opt(AyahFadeSchema.extend({ on: z.boolean() })),
+  /** Когда виден QR-код «Стекло» в ролике (Mi 2026-12-21): весь ролик, в начале или в конце. */
+  qrWhen: opt(z.enum(QR_WHEN)),
 });
 export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;
 
