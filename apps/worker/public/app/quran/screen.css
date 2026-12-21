@@ -144,7 +144,10 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .fr .pk-pbg { overflow: hidden; }
 #app .shot { position: absolute; inset: 0; opacity: 0; }
 #app .shot.on { opacity: 1; }
-#app .shot canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 50%; will-change: transform; }
+#app .shot canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 50%; }
+/* Движение камеры и переходы играют только у выбранной карточки: отдельный слой холсту только у неё. Слой у каждого
+   холста каждой карточки (две на карточку, их в ленте около двадцати) держал память iPhone впустую (Mi 2026-12-21). */
+#app .ph.on .shot canvas { will-change: transform; }
 #app .fr .pk-pfx { inset: 0; pointer-events: none; }
 #app .fr .pk-pgrain { opacity: .12; background-size: 64px 64px; }
 #app .fr .pk-pbar { left: 0; right: 0; background: #000; }
@@ -192,6 +195,10 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .fr .qrl { inset: 0; pointer-events: none; }
 #app .fr .pk-qr, .fs-infopic .pk-qr { position: absolute; pointer-events: auto; transform-origin: 50% 50%; animation: q1-qrIn .35s cubic-bezier(.33, 1, .68, 1) both; }
 #app .fr .pk-qr .qg, .fs-infopic .pk-qr .qg { position: absolute; inset: 0; border-radius: var(--qr-r); background: rgba(18, 24, 38, .47); -webkit-backdrop-filter: blur(var(--qr-bl)); backdrop-filter: blur(var(--qr-bl)); animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) both; }
+/* Размытие под стеклом — только у выбранной карточки, у соседних стекло плотнее и без размытия. Размытие у кода
+   каждой карточки (их в ленте около двадцати) пересчитывалось на каждом кадре, пока лента уменьшается под плашкой
+   «Текст», «Цвет» и др., и iPhone падал в белый экран (Mi 2026-12-21). */
+#app .ph:not(.on) .fr .pk-qr .qg { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(18, 24, 38, .8); }
 #app .fr .pk-qr svg, .fs-infopic .pk-qr svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 #app .fr .pk-qr svg > rect, #app .fr .pk-qr .qrc, .fs-infopic .pk-qr svg > rect, .fs-infopic .pk-qr .qrc { animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) both; }
 #app .fr .pk-qr .qrr, .fs-infopic .pk-qr .qrr { animation: q1-qrRow .4s cubic-bezier(.33, 1, .68, 1) both; }

@@ -813,6 +813,7 @@ export function mountScreen(A, H) {
     if (S.format === "mp3") return;
     if (sd) sheetCancel();
     // Содержимое плашки готово до начала движения, и телефон с плашкой и словами трогаются в одном кадре, одной кривой.
+    H.trace?.(`plate ${id}`);
     S.plate = id; wordsPaint(); plateFill(focus);
     plate.classList.add("in"); app.classList.add("plateopen");
     if (focus) requestAnimationFrame(() => { const el = plBody.querySelector(`[data-a="${focus}"]`); if (el) plBody.scrollTop = el.offsetTop - 4; });
