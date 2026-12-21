@@ -22,7 +22,10 @@ import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
 import { openFactory, webPass } from "./factory.js?v=20261220fit";
 const KEPT = "quran-config";
-/** Сколько ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне. */
+/**
+ * До какой поры (мс от открытия страницы) ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне.
+ * Запрос уходит ещё из index.html, пока грузятся модули, поэтому обычно ответ уже здесь и ждать не приходится.
+ */
 const FRESH_WAIT_MS = 1200;
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -77,6 +80,19 @@ async function api(path, opts = {}) {
     if ((opts.method || "GET") === "GET") { await new Promise((ok) => setTimeout(ok, 700)); try { res = await go(); } catch { /* ниже */ } }
     if (!res) throw new Error("Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.");
   }
+  return apiBody(res);
+}
+/**
+ * Настройки экрана (/quran/config): ответ на запрос, который index.html отправил сразу при открытии, пока грузились
+ * модули (Mi 2026-12-21: «грузится по 2–3 секунды»). Не тот адрес или обрыв сети — обычный запрос, с повтором.
+ */
+function earlyConfig(path) {
+  const e = window.__qcfg;
+  window.__qcfg = null;
+  if (!e || e.path !== path || e.init !== initData) return api(path);
+  return e.res.then(apiBody, () => api(path));
+}
+async function apiBody(res) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(body.error === "bad_ranges" && body.detail ? body.detail : ERRORS[body.error] || body.detail || "Что-то пошло не так");
@@ -243,19 +259,40 @@ function timelineBody() {
  * чтецы»): the server counts it from the chosen reciter's real files (the timeline), with the basmala and the read
  * translation. Until it answers, the estimate by the letters stands.
  */
-let lenTimer = 0, lenAsked = "";
+let lenTimer = 0, lenAsked = "", lenPending = "";
+/**
+ * Посчитанная длина последнего выбора хранится в телефоне, как и текст аятов: при следующем открытии полоска времени
+ * сразу точная, без скачка от прикидки к точной длине. Не для своих чтецов и записей (их нарезка может поменяться).
+ */
+const KEPT_LEN = "quran-timeline-1";
+const ownReciterIn = (body) => /"reciter":"(own|rec|col)\./.test(body);
 function refreshLength() {
   let body;
   try { body = timelineBody(); } catch { return; } // the page is not ready yet
   if (!S.cfg) return;
-  if (body === lenAsked || S.real?.body === body || !S.rows?.length) return;
+  // Тот же выбор уже ждёт своей очереди: повторный вызов его не откладывает. Раньше каждая перерисовка при открытии
+  // сдвигала запрос ещё на 0,7 с, и полоска времени получала точную длину через 1–2 с после экрана.
+  if (body === lenAsked || body === lenPending || S.real?.body === body || !S.rows?.length) return;
+  const kept = recall(KEPT_LEN);
+  if (kept?.body === body && kept.sec > 0 && kept.data) {
+    S.real = kept;
+    queueMicrotask(() => { if (S.real === kept && timelineBody() === body) { summary(); screen?.refreshTL(false); } });
+    return;
+  }
   clearTimeout(lenTimer);
+  lenPending = body;
+  // Пока страница открывается, длина спрашивается сразу (ожидание нужно, только пока крутят колёса).
   lenTimer = setTimeout(() => {
+    lenPending = "";
     lenAsked = body;
     api("/quran/timeline", { method: "POST", body }).then((r) => {
-      if (r?.duration > 0) { S.real = { body, sec: Math.round(r.duration), rec: Number(r.recSec) || 0, tr: Number(r.trSec) || 0, data: r }; if (timelineBody() === body) { summary(); screen?.refreshTL(false); } }
+      if (r?.duration > 0) {
+        S.real = { body, sec: Math.round(r.duration), rec: Number(r.recSec) || 0, tr: Number(r.trSec) || 0, data: r };
+        if (!ownReciterIn(body)) remember(KEPT_LEN, S.real);
+        if (timelineBody() === body) { summary(); screen?.refreshTL(false); }
+      }
     }).catch(() => {}).finally(() => { if (lenAsked === body) lenAsked = ""; });
-  }, 700);
+  }, S.opened ? 700 : 0);
 }
 /** Seconds of the reel without the tafsir: the counted length when it is for the choice on screen, else the estimate. */
 const lenSec = () => { try { return S.real?.body === timelineBody() ? S.real.sec : S.estSec; } catch { return S.estSec; } };
@@ -264,12 +301,29 @@ function ayahsBody() {
   // The reciter too: an own reciter's ayahs read on without a stop come marked (`joined`), «Текст аятов» shows them together.
   return JSON.stringify({ ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, read: readEff(), reciter: $("reciter").value, peek: true });
 }
+/**
+ * Текст последних открытых аятов хранится в телефоне: при следующем открытии карточка показывает аят сразу, не дожидаясь
+ * сервера (Mi 2026-12-21: «грузится по 2–3 секунды»). Только для того же выбора (тело запроса совпадает) и не для своих
+ * чтецов и записей: у них склейки аятов могут поменяться после новой нарезки.
+ */
+// Ответ сервера поменял вид — новая метка, и старые копии не берутся.
+const KEPT_AYAHS = "quran-ayahs-1";
+const keptAyahs = (body) => { const k = recall(KEPT_AYAHS); return k?.body === body && Array.isArray(k.ayahs) && k.ayahs.length ? k : null; };
+const keepAyahs = (body, r) => { if (Array.isArray(r?.ayahs) && r.ayahs.length && !ownReciterIn(body)) remember(KEPT_AYAHS, { body, ayahs: r.ayahs, estSec: r.estSec }); };
 async function loadAyahs() {
   if (S.ayahs) return S.ayahs;
   const body = ayahsBody();
+  const kept = keptAyahs(body);
+  if (kept) {
+    S.ayahs = kept.ayahs; S.estSec = kept.estSec;
+    // Перерисовка — после того, кто спросил текст (как и с ответом сервера, который приходит позже).
+    queueMicrotask(() => { if (S.ayahs === kept.ayahs) { paintPins(); summary(); screen?.refreshTL(false); } });
+    return S.ayahs;
+  }
   if (ayahsReq?.body !== body) {
     const req = { body, p: null };
     req.p = api("/quran/ayahs", { method: "POST", body }).then((r) => {
+      keepAyahs(body, r);
       // The choice may have changed while the text was on its way: then it is not this choice's text.
       if (ayahsReq === req && ayahsBody() === body) { S.ayahs = r.ayahs; S.estSec = r.estSec; paintPins(); summary(); screen?.refreshTL(false); }
       return r.ayahs;
@@ -278,10 +332,13 @@ async function loadAyahs() {
   }
   return ayahsReq.p;
 }
-let aheadTimer = null;
+let aheadTimer = null, aheadPending = false;
 function loadAyahsAhead() {
+  // Пока страница открывается, повторные вызовы не откладывают уже назначенный запрос текста.
+  if (aheadPending && !S.opened) return;
   clearTimeout(aheadTimer);
-  aheadTimer = setTimeout(() => { if (!S.ayahs && S.cfg) loadAyahs().catch(() => {}); }, 400);
+  aheadPending = true;
+  aheadTimer = setTimeout(() => { aheadPending = false; if (!S.ayahs && S.cfg) loadAyahs().catch(() => {}); }, S.opened ? 400 : 0);
 }
 async function showAyahs() {
   // Nothing on screen: there is nothing to preview.
@@ -2959,7 +3016,7 @@ async function init() {
   const pid = q.get("project");
   // Цикл «Контент-завода»: страница держит не выбор раздела, а шаблон цикла и его посты.
   const cyc = q.get("cycle");
-  const fresh = api(`/quran/config${pid ? `?project=${encodeURIComponent(pid)}` : ""}`);
+  const fresh = earlyConfig(`/quran/config${pid ? `?project=${encodeURIComponent(pid)}` : ""}`);
   // The draft opens at once from the copy kept on this phone; a project from «Мои проекты» waits for its own data.
   const kept0 = pid || cyc ? null : recall(KEPT);
   // Копия прошлой версии страницы (без карточки «Стандартный») единому экрану не годится: ждём ответ сервера.
@@ -2968,7 +3025,8 @@ async function init() {
   // поменялось (QR-код, капсулы, подписи, фон), моргало (Mi 2026-12-20).
   let kept = kept0?.std ? kept0 : null;
   if (kept) {
-    const quick = await Promise.race([fresh.catch(() => null), new Promise((ok) => setTimeout(() => ok(null), FRESH_WAIT_MS))]);
+    const wait = Math.max(0, FRESH_WAIT_MS - performance.now());
+    const quick = await Promise.race([fresh.catch(() => null), new Promise((ok) => setTimeout(() => ok(null), wait))]);
     if (quick) { S.cfg = quick; kept = null; }
   }
   S.keep = !pid && !cyc;
@@ -3200,6 +3258,8 @@ async function init() {
   $("subLink").onclick = openEditor;
   openEditorFn = openEditor;
   mountOne();
+  // Страница открылась: текст аятов и длина ролика спрошены сразу, дальше их запросы ждут, пока крутят колёса.
+  S.opened = true;
   $("look").onchange = () => { S.fromStudio = false; };
   try {
     await initSubStyle(api);
