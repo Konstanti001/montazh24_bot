@@ -784,10 +784,17 @@ function onLogoTap() {
   goPage("/admin/");
 }
 
-/** Плитка ловит свет под пальцем или мышью, чуть наклоняется и пружинит обратно. */
+/**
+ * Плитка ловит свет под пальцем или мышью, чуть наклоняется и пружинит обратно.
+ * Движения пальца копятся и рисуются один раз за кадр (requestAnimationFrame): сначала одно чтение размеров, потом запись.
+ * --light-x/--light-y ненаследуемые (@property в styles.css): их запись на body пересчитывает только фон body.
+ */
 function bindTileLight(tile) {
   const sheen = tile.querySelector(".sheen");
-  const move = (e) => {
+  let last = null, raf = 0;
+  const draw = () => {
+    raf = 0;
+    const e = last; if (!e) return;
     const r = tile.getBoundingClientRect();
     const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
     const y = Math.min(Math.max(e.clientY - r.top, 0), r.height);
@@ -800,7 +807,13 @@ function bindTileLight(tile) {
     document.body.style.setProperty("--light-x", `${((e.clientX / innerWidth) * 100).toFixed(1)}%`);
     document.body.style.setProperty("--light-y", `${((e.clientY / innerHeight) * 100).toFixed(1)}%`);
   };
+  const move = (e) => {
+    last = { clientX: e.clientX, clientY: e.clientY };
+    if (!raf) raf = requestAnimationFrame(draw);
+  };
   const leave = () => {
+    last = null;
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
     tile.classList.remove("lit");
     tile.style.setProperty("--rx", "0deg");
     tile.style.setProperty("--ry", "0deg");
