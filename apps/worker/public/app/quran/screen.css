@@ -68,9 +68,11 @@ body.q1 #adminSec.qmenu { position: fixed; left: 12px; right: 12px; top: calc(va
 @media (min-width: 520px) and (min-height: 700px) {
   #app { height: min(100dvh - 32px, 880px); margin-top: max(16px, calc((100dvh - 880px) / 2)); border-radius: 30px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 30px 80px rgba(0, 0, 0, .6); }
 }
-#app .q1m { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: var(--tg-top); padding-bottom: var(--tg-bottom); transform-origin: 50% 42%; transition: filter .55s var(--ease), transform .55s var(--ease), opacity .55s var(--ease); }
-/* Тёмный режим (барабан): экран уходит назад и гаснет, как в одобренном барабане. */
-body.picking #app .q1m { filter: blur(14px) brightness(.6); transform: scale(.92); opacity: .5; }
+#app .q1m { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: var(--tg-top); padding-bottom: var(--tg-bottom); transform-origin: 50% 42%; transition: transform .55s var(--ease); }
+/* Тёмный режим (барабан): экран уходит назад, гаснет под тёмной вуалью барабана (.drum .veil).
+   Без filter: blur и без opacity на всём экране: iPhone рисовал ради них всю ленту карточек (с «Моими стилями») в одну
+   огромную картинку, память кончалась, и Telegram показывал белый экран (Mi 2026-12-21, шаги с телефона). */
+body.picking #app .q1m { transform: scale(.92); }
 
 /* Мягкий отсвет выбранного кадра за всем экраном. */
 #app .amb { position: absolute; inset: -12%; z-index: 0; pointer-events: none; }
