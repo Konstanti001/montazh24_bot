@@ -1,5 +1,5 @@
 import { taggedResponse } from "./lib/own-meta.ts";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { RenderCallback, Word } from "@montazher/shared";
 import type { Env, RenderMessage } from "./env.ts";
 import { api } from "./api/routes.ts";
@@ -7,7 +7,7 @@ import { handleUpdate } from "./bot/handlers.ts";
 import { safeEqual } from "./lib/crypto.ts";
 import { deleteOldSources, getJob, isOwner } from "./lib/db.ts";
 import { factoryTick, runFactoryMessage } from "./factory/engine.ts";
-import { webPassFromLink } from "./factory/web.ts";
+import { webPassFromLink } from "./lib/webpass.ts";
 import { handleAlignCallback, kickAlign, runAlignMessage, type AlignCallback } from "./lib/own-reciters.ts";
 import { handleRecCallback, kickRecordings, runRecMessage, type RecCallback } from "./lib/recordings.ts";
 import { sendTrends } from "./lib/yt-trends.ts";
@@ -86,13 +86,16 @@ app.get("/d/:id", async (c) => {
   });
 });
 
-// «Контент-завод» с компьютера: ссылка из бота (/zavod) меняется на пропуск для браузера. Без initData, поэтому не под /api.
-app.post("/factory-login", async (c) => {
+// Вход без Telegram (компьютер, ярлык на экране «Домой»): ссылка из бота меняется на пропуск для браузера. Без initData,
+// поэтому не под /api. /factory-login — прежний адрес той же двери (его зовут уже открытые страницы завода).
+const webLogin = async (c: Context<{ Bindings: Env }>) => {
   const b = await c.req.json<{ k?: unknown }>().catch(() => ({} as never));
   const r = typeof b.k === "string" ? await webPassFromLink(c.env, b.k) : null;
   if (!r || !isOwner(c.env, r.uid)) return c.json({ error: "bad_link" }, 403);
   return c.json({ pass: r.pass });
-});
+};
+app.post("/web-login", webLogin);
+app.post("/factory-login", webLogin);
 // «Скачать MP3 с данными» своего чтеца (Mi 2026-12-20): ссылку подписывает админка, телефон открывает её без initData.
 app.get("/dl/own/:rid/:surah", (c) =>
   taggedResponse(c.env, c.req.param("rid"), Number(c.req.param("surah")), Number(c.req.query("e")), c.req.query("s") ?? "", (p) => c.executionCtx.waitUntil(p)));

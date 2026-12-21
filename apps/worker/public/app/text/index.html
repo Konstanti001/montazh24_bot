@@ -5,13 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Текст или аудио → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./text.js?v=20261221trc" />
+  <link rel="modulepreload" href="./text.js?v=20261221web" />
   <link rel="modulepreload" href="../voicesettings.js" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../subsettings.js?v=20261221trc" />
   <link rel="modulepreload" href="../accordion.js" />
   <link rel="modulepreload" href="../quick.js" />
+  <link rel="modulepreload" href="../webpass.js" />
+  <link rel="modulepreload" href="../tgwindow.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- Без Telegram сверху полоса под свою кнопку «назад» (tgwindow.js); класс ставится до первой отрисовки, без скачка. -->
+  <script>if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) document.documentElement.classList.add("web");</script>
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="./text.css" />
   <link rel="stylesheet" href="../acc.css?v=20261216r" />
@@ -191,6 +195,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./text.js?v=20261221trc"></script>
+  <script type="module" src="./text.js?v=20261221web"></script>
 </body>
 </html>

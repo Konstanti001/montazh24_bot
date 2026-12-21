@@ -7,7 +7,7 @@ import { initTelegramWindow } from "../apps/worker/public/app/tgwindow.js";
 
 function fakeTg(platform, version = "8.0") {
   const calls = [];
-  const tg = { platform, isFullscreen: false, isVersionAtLeast: (v) => Number(version) >= Number(v) };
+  const tg = { platform, initData: "query_id=1", isFullscreen: false, isVersionAtLeast: (v) => Number(version) >= Number(v) };
   for (const m of ["ready", "expand", "disableVerticalSwipes", "enableVerticalSwipes", "requestFullscreen"]) tg[m] = () => calls.push(m);
   return { tg, calls };
 }
@@ -35,4 +35,21 @@ test("no screen turns the swipe-down back on, and every page uses the shared win
     assert.ok(!/enableVerticalSwipes\?*\.?\(/.test(readFileSync(f, "utf8")), `${f} re-enables the swipe`);
   }
   for (const f of ["app.js", "text/text.js", "quran/quran.js"]) assert.match(readFileSync(join(dir, f), "utf8"), /initTelegramWindow\(tg\)/);
+});
+
+test("без Telegram (браузер, ярлык на экране «Домой»): окна Telegram заменены окнами браузера, полноэкранного режима нет", () => {
+  const { tg, calls } = fakeTg("unknown");
+  tg.initData = "";
+  const seen = [];
+  globalThis.alert = (m) => seen.push(["alert", m]);
+  globalThis.confirm = (m) => { seen.push(["confirm", m]); return true; };
+  try {
+    initTelegramWindow(tg);
+    assert.deepEqual(calls, [], "ready, expand и полный экран вне Telegram не нужны");
+    let done = 0, yes = null;
+    tg.showAlert("Привет", () => done++);
+    tg.showConfirm("Удалить?", (v) => { yes = v; });
+    assert.deepEqual(seen, [["alert", "Привет"], ["confirm", "Удалить?"]]);
+    assert.equal(done, 1); assert.equal(yes, true);
+  } finally { delete globalThis.alert; delete globalThis.confirm; }
 });
