@@ -1,4 +1,4 @@
-# Временная проверка данных Mi (только чтение). Mi 2026-12-20: «Посмотри мой аккаунт и где он там виснет». Удалить до слияния. (повтор 2)
+# Временная проверка данных Mi (только чтение). Mi 2026-12-20: «Посмотри мой аккаунт и где он там виснет». Удалить до слияния. (повтор 3)
 name: tmp inspect (read only)
 on:
   push:
@@ -13,4 +13,4 @@ jobs:
     steps:
       - run: |
           q() { echo "=== $1"; npx -y wrangler@4 d1 execute montazher --remote --json --command "$1" | tail -c 60000; echo; }
-          q "SELECT id, step, ok, substr(detail,1,400) AS d, datetime(created_at/1000,'unixepoch') AS at FROM events WHERE user_id = 6568843772 AND created_at > (strftime('%s','now') - 3*3600)*1000 ORDER BY id DESC LIMIT 120"
+          q "SELECT id, step, ok, substr(detail,1,1600) AS d, datetime(created_at/1000,'unixepoch') AS at FROM events WHERE user_id = 6568843772 AND created_at > (strftime('%s','now') - 1*3600)*1000 ORDER BY id DESC LIMIT 200"
