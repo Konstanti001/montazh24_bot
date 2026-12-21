@@ -6,6 +6,7 @@ import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, s
 import { mountAccordion, sumLine, syncReveals } from "../accordion.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { initTelegramWindow } from "../tgwindow.js";
+import { authHeader } from "../webpass.js";
 import { goPage, setPageBack } from "../backstack.js";
 const KEPT = "text-page";
 const tg = window.Telegram?.WebApp;
@@ -17,7 +18,8 @@ setPageBack(goHome);
 for (const a of document.querySelectorAll('a[href="/app/"]')) a.addEventListener("click", (e) => { e.preventDefault(); goHome(); });
 
 const $ = (id) => document.getElementById(id);
-const initData = tg?.initData ?? "";
+// В Telegram — initData; без Telegram — пропуск владельца по ссылке из бота (../webpass.js).
+const initData = authHeader();
 const S = {
   cfg: null, mode: "asis", output: "reel", targetSec: 60, vs: { ...DEFAULT_PREFS },
   format: "9:16", projectId: null, media: [], themes: new Set(["nature"]), presets: [], polling: null, tracks: [],

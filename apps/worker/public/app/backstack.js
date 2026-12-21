@@ -8,15 +8,38 @@
 // Между страницами ходим через location.replace (goPage): иначе в окне копится история браузера,
 // и Telegram на главной показывает свою «Назад» вместо крестика.
 
+//
+// Без Telegram (браузер, ярлык на экране «Домой», Mi 2026-12-21) кнопки Telegram нет: вместо неё своя «‹» слева в
+// полосе сверху (`.web-back` в styles.css), на том же месте и по тем же правилам.
+
 const tg = () => globalThis.Telegram?.WebApp;
 const stack = [];
 let page = null; // шаг назад самой страницы; null на главной
 let bound = false;
 let synced = false;
+let webBtn = null;
 
 function top() { return stack.length ? stack[stack.length - 1] : page; }
 
+/** Своя кнопка «назад» вне Telegram; null в Telegram и там, где нет страницы (тесты). */
+function webButton() {
+  if (tg()?.initData || typeof document === "undefined" || !document.body) return null;
+  if (!webBtn) {
+    webBtn = document.createElement("button");
+    webBtn.type = "button";
+    webBtn.className = "web-back";
+    webBtn.hidden = true;
+    webBtn.setAttribute("aria-label", "Назад");
+    webBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+    webBtn.addEventListener("click", onTgBack);
+    document.body.append(webBtn);
+  }
+  return webBtn;
+}
+
 function sync() {
+  const w = webButton();
+  if (w) { w.hidden = !top(); return; }
   const b = tg()?.BackButton;
   if (!b) return;
   try {

@@ -20,7 +20,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261221trc";
+import { openFactory, webPass } from "./factory.js?v=20261221web";
 const KEPT = "quran-config";
 /**
  * До какой поры (мс от открытия страницы) ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне.

@@ -20,7 +20,7 @@ import { textReels } from "./text-reels.ts";
 import { quran } from "./quran.ts";
 import { quranEnabled } from "../lib/quran.ts";
 import { factory } from "../factory/api.ts";
-import { webOwner } from "../factory/web.ts";
+import { renewWebPass, webOwner } from "../lib/webpass.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
@@ -30,7 +30,8 @@ export const api = new Hono<Ctx>();
 // Every API call carries Telegram initData; we trust only the user id inside it.
 api.use("*", async (c, next) => {
   const initData = c.req.header("X-Telegram-Init-Data") ?? "";
-  // «Контент-завод» с компьютера: вместо initData приходит пропуск владельца, выданный по ссылке из бота (/zavod).
+  // Без Telegram (компьютер, ярлык на экране «Домой»): вместо initData приходит пропуск владельца, выданный по ссылке
+  // из бота (кнопка «Ярлык на экран «Домой»» под /start, «Ссылка для браузера» в /zavod). См. lib/webpass.ts.
   const webUser = await webOwner(c.env, initData);
   const tgUser = webUser ? null : await validateInitData(initData, c.env.TELEGRAM_BOT_TOKEN);
   if (!webUser && !tgUser) return c.json({ error: "unauthorized" }, 401);
@@ -59,6 +60,9 @@ api.onError((e, c) => {
   console.error(e);
   return c.json({ error: "internal" }, 500);
 });
+
+/** Пропуск без Telegram старше суток меняется на свежий: ярлык, который открывают, не просит входить заново. */
+api.post("/web-pass", async (c) => c.json({ pass: await renewWebPass(c.env, c.req.header("X-Telegram-Init-Data") ?? "") }));
 
 api.get("/ui-prefs", async (c) => c.json(await readUiPrefs(c.env, c.get("user").id)));
 /** A partial save: the page sends only its own part. */

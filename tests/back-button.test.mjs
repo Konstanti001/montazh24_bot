@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 const calls = [];
 let handler = null;
-globalThis.Telegram = { WebApp: { BackButton: {
+globalThis.Telegram = { WebApp: { initData: "query_id=1", BackButton: {
   show: () => calls.push("show"), hide: () => calls.push("hide"),
   onClick: (f) => { assert.equal(handler, null, "один обработчик на страницу"); handler = f; },
 } } };

@@ -1,8 +1,10 @@
 // «Контент-завод» (Mi 2026-12-19): список циклов, создание цикла и его настройки. Вид цикла и лента постов — экран
 // «Reels Коран» (/app/quran/?cycle=<id>[&tpl=1], quran/factory.js). Работает в Telegram и в браузере компьютера:
-// там вместо initData идёт пропуск, который страница получает по ссылке из бота (/zavod).
+// там вместо initData идёт пропуск, который страница получает по ссылке из бота (/zavod; общий для всего приложения,
+// ../webpass.js).
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, setPageBack } from "../backstack.js";
+import { authHeader, webLogin, webReady } from "../webpass.js";
 
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -13,9 +15,6 @@ const q = new URLSearchParams(location.search);
 // Арабские слова внутри русской строки — отдельным островком: иначе кавычки и тире вокруг них переворачиваются.
 const AR_RUN = /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:\s+[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+)*/g;
 const escAr = (t) => esc(t).replace(AR_RUN, (m) => `<bdi dir="rtl" lang="ar">${m}</bdi>`);
-const PASS = "factoryPass";
-const pass = () => { try { return localStorage.getItem(PASS) || ""; } catch { return ""; } };
-let auth = tg?.initData || pass();
 let toastT = 0;
 function toast(text) { const t = $("fzToast"); t.textContent = text; t.classList.add("in"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("in"), 3200); }
 
@@ -25,7 +24,8 @@ const ERR = {
   done: "Аяты треда закончились.", bad_ayahs: "Таких аятов в суре нет.", too_many_ayahs: "В одном ролике не больше 30 аятов.", bad_request: "Проверьте, что всё заполнено.", not_ready: "Сначала одобрите вид и сохраните настройки.", no_ai: "Не подключён ключ ИИ.", not_found: "Тред не найден.",
 };
 async function api(path, opts = {}) {
-  const res = await fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": auth, ...(opts.headers || {}) } });
+  await webReady;
+  const res = await fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": authHeader(), ...(opts.headers || {}) } });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error(ERR[j.error] || "Не получилось. Попробуйте ещё раз."); e.code = j.error; throw e; }
   return j;
@@ -43,7 +43,8 @@ const TALKS = [[30, "30 секунд"], [60, "1 минута"], [90, "1,5 мин
 const isOnce = (c) => !!c.settings?.once;
 const ONCE_LAST = "factoryOnce";
 async function showList() {
-  setPageBack(tg?.initData ? () => goPage("/app/") : null);
+  // «Назад» ведёт на главную и в браузере: там теперь всё приложение (Mi 2026-12-21), своя кнопка — backstack.js.
+  setPageBack(() => goPage("/app/"));
   const [{ cycles }, M] = await Promise.all([api("/factory/cycles"), meta()]);
   const series = cycles.filter((c) => !isOnce(c)), onces = cycles.filter(isOnce);
   // Вид для разового ролика: сначала у циклов, потом у прошлых разовых роликов.
@@ -316,13 +317,8 @@ async function showCycle(id) {
 root.addEventListener("click", (e) => { const a = e.target.closest("a.li"); if (a) { e.preventDefault(); goPage(a.getAttribute("href")); } });
 
 async function start() {
-  // Ссылка из бота: меняется на пропуск для этого браузера и уходит из адреса.
-  const k = q.get("k");
-  if (k) {
-    await login(k).catch(() => false);
-    q.delete("k");
-    history.replaceState(null, "", location.pathname);
-  }
+  // Ссылка из бота (?k=) меняется на пропуск для этого браузера и уходит из адреса (webpass.js).
+  await webReady;
   try {
     const id = q.get("cycle");
     if (id) await showCycle(id); else await showList();
@@ -333,16 +329,6 @@ async function start() {
   }
 }
 
-/** Ссылка из бота (или её ключ) → пропуск для этого браузера. */
-async function login(k) {
-  const r = await fetch("/factory-login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.pass) return false;
-  try { localStorage.setItem(PASS, j.pass); } catch { /* закрытое хранилище */ }
-  if (!tg?.initData) auth = j.pass;
-  return true;
-}
-
 // Вход в браузере без Telegram. У ярлыка на экране «Домой» своя память (iPhone не делит её с Safari), поэтому ссылку
 // из бота можно вставить прямо сюда, а не только открыть.
 function showLogin() {
@@ -351,12 +337,11 @@ function showLogin() {
     + `<div class="grp"><label class="li"><span class="nm" style="flex:none">Ссылка</span><input id="lnk" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="вставьте ссылку из бота" aria-label="Ссылка из бота" /></label></div>`
     + `<button type="button" id="enter" class="make">Войти</button>`;
   $("enter").onclick = async () => {
+    // Годится и вся ссылка, и только её ключ после «k=» (webLogin).
     const raw = $("lnk").value.trim();
-    // Годится и вся ссылка, и только её ключ после «k=».
-    const k = (/[?&]k=([^&#\s]+)/.exec(raw)?.[1] || raw).trim();
-    if (!k) { $("lnk").focus(); return toast("Вставьте ссылку из бота"); }
+    if (!raw) { $("lnk").focus(); return toast("Вставьте ссылку из бота"); }
     $("enter").disabled = true;
-    const ok = await login(k).catch(() => false);
+    const ok = await webLogin(raw).catch(() => false);
     if (ok) return start();
     $("enter").disabled = false;
     toast("Ссылка не подошла или устарела. Возьмите новую у бота: /zavod");

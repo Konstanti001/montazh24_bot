@@ -1,10 +1,13 @@
 // What a page got from the server last time, kept on this phone for this Telegram user.
 // The page draws itself from it at once and then quietly takes the fresh answer, so entering a section does not wait.
+// Без Telegram (браузер, ярлык на экране «Домой») пользователь — аккаунт пропуска (webpass.js).
+import { webUid } from "./webpass.js";
+
 const VERSION = 1;
 const MAX_AGE_MS = 14 * 24 * 3600_000;
 
 function key(name) {
-  const id = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
+  const id = window.Telegram?.WebApp?.initDataUnsafe?.user?.id || webUid();
   return id ? `quick${VERSION}:${id}:${name}` : null;
 }
 

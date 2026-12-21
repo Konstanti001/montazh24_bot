@@ -8,10 +8,8 @@
 // (quran.js, factoryPage) и крючки экрана H.posts / H.postLook / H.postSample / H.postShot / H.pickPost / H.locked /
 // H.tailLines / H.makeLabel / H.sumLead.
 
-/** Пропуск владельца для входа с компьютера (страница /app/factory/ кладёт его после ссылки из бота). */
-export function webPass() {
-  try { return localStorage.getItem("factoryPass") || ""; } catch { return ""; }
-}
+/** Пропуск владельца для входа без Telegram (общий для всего приложения, ../webpass.js). */
+export { webPass } from "../webpass.js";
 
 /** То, что принадлежит одному посту; остальной выбор страницы — шаблон цикла (как POST_PREF_KEYS в shared/factory.ts). */
 const POST_KEYS = ["rows", "tafsirText", "tafsirFor", "picked"];
@@ -119,15 +117,6 @@ export async function openFactory({ id, tpl, page, prefs }) {
     for (const pin of document.querySelectorAll("#deck .ph")) { const x = postOf(pin.dataset.id), n = pin.querySelector(".pk-pn"); if (x && n && n.textContent !== titleOf(x)) n.textContent = titleOf(x); }
     page.screen()?.sumPaint();
   }
-  /** В браузере (без Telegram) своей кнопки «назад» у окна нет: ставим её слева в строке наверху. */
-  function webBack() {
-    const app = $("app");
-    if (page.inTelegram) return;
-    app.classList.add("fz-web");
-    const back = document.createElement("button");
-    back.type = "button"; back.className = "gbtn fz-back"; back.setAttribute("aria-label", "К треду"); back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    back.onclick = home; $("hdr").before(back);
-  }
   function buildDock() {
     const app = $("app");
     app.classList.add("fz");
@@ -135,7 +124,6 @@ export async function openFactory({ id, tpl, page, prefs }) {
     lock.type = "button"; lock.id = "fzLock"; lock.className = "gbtn";
     $("menuBtn").after(lock);
     lock.onclick = () => { if (!locked) page.saveNow?.(); locked = !locked; if (locked) page.screen()?.closePlate(); paintDock(); page.screen()?.layout(); };
-    webBack();
     dock = document.createElement("div");
     dock.className = "fz-dock";
     dock.innerHTML = `<div class="fz-note hidden" role="status"></div>`
@@ -605,7 +593,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     },
     /** Экран собран: в ленте встаёт первый пост, появляются замочек и кнопки. */
     mounted() {
-      if (tpl) { $("app").classList.add("fz-tpl"); webBack(); page.screen()?.layout(); return; }
+      if (tpl) { $("app").classList.add("fz-tpl"); page.screen()?.layout(); return; }
       buildDock();
       showVoiceLine();
       show(posts[0] || null);

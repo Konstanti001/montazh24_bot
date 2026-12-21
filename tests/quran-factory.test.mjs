@@ -70,8 +70,10 @@ test("вход внутри бота: плитка на главной толь�
   assert.ok(fpage.includes('<link rel="manifest" href="./manifest.json" />') && fpage.includes('<link rel="apple-touch-icon" href="./icon-180.png" />'));
   assert.ok(existsSync(new URL("../apps/worker/public/app/factory/icon-180.png", import.meta.url)));
   assert.match(cyc, /if \(e\.code === "unauthorized" && !tg\?\.initData\) return showLogin\(\);/, "у ярлыка своя память: ссылку из бота можно вставить");
-  assert.match(cyc, /\/\[\?&\]k=\(\[\^&#\\s\]\+\)\//, "годится вся ссылка, а не только ключ");
-  assert.match(fz, /function webBack\(\) \{[\s\S]*?if \(page\.inTelegram\) return;/, "своя кнопка «назад» только вне Telegram");
+  assert.match(cyc, /const ok = await webLogin\(raw\)/, "вход общий для всего приложения (webpass.js), годится вся ссылка, а не только ключ");
+  // Своя кнопка «назад» вне Telegram теперь общая для всего приложения (backstack.js, Mi 2026-12-21), у ленты своей нет.
+  assert.ok(!/webBack|fz-back/.test(fz + css), "у ленты нет второй кнопки «назад»");
+  assert.match(fz, /page\.setPageBack\(home\);/);
 });
 
 test("пост завода без своих кадров идёт с кадрами по смыслу: лента не ставит кадры вида в выбор (Mi 2026-12-20)", () => {

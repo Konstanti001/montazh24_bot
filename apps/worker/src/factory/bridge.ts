@@ -7,6 +7,7 @@ export { getUser, isOwner, type UserRow } from "../lib/db.ts";
 export { findQuotes } from "../lib/tafsir-quotes.ts";
 export { fetchAyahs, QuranError } from "../lib/quran.ts";
 export { hmacSha256, safeEqual, toHex } from "../lib/crypto.ts";
+export { webLinkTo, webOwner, webPassFromLink, webPassUser } from "../lib/webpass.ts";
 export { Telegram } from "../lib/telegram.ts";
 export { addSubtopic, subtopicEdits, themeNames } from "../lib/themes.ts";
 export { meaningMedia } from "../lib/stock-meaning.ts";
