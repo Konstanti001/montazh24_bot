@@ -3,7 +3,7 @@
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
 import { stackZones } from "./zones.js?v=20261220sf2";
-import { mountDrum } from "./drum.js?v=20261221trc";
+import { mountDrum } from "./drum.js?v=20261221smooth";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf2";
@@ -511,7 +511,11 @@ export function mountScreen(A, H) {
     const pw = forcePw > 0 ? forcePw : Math.max(110, Math.floor(Math.min(W * 0.64, ((sh - 9 - 12 - 8 - 19 - 2 * air) * 9) / 16)));
     pins.style.setProperty("--pw", `${pw}px`);
     geo = null; trackW = 0;
-    pinsAll().forEach((pin) => { const fr = pin.querySelector(".fr"); fr.style.setProperty("--dy", `${(P(pin.dataset.id).dy * fr.offsetHeight).toFixed(1)}px`); });
+    // Сначала все чтения высоты, потом все записи (правило плавности): чтение после записи в цикле заставляло браузер
+    // заново раскладывать ленту на каждой карточке — на пути клавиатуры это было 1,4 с из 1,6 с работы (замер 2026-12-21).
+    const frs = pinsAll().map((pin) => ({ id: pin.dataset.id, fr: pin.querySelector(".fr") }));
+    frs.forEach((x) => { x.h = x.fr.offsetHeight; });
+    frs.forEach((x) => x.fr.style.setProperty("--dy", `${(P(x.id).dy * x.h).toFixed(1)}px`));
     scrollToPin(curPin(), false); flowPins(); knob(); lift();
   }
   let sraf = 0;
@@ -861,7 +865,7 @@ export function mountScreen(A, H) {
       sheetMove(t.clientY);
     }, { passive: false });
     const end = () => { if (mode === "sheet") { sheetNoClick = performance.now(); sheetEnd(false); } t0 = null; mode = ""; };
-    el.addEventListener("touchend", end); el.addEventListener("touchcancel", end);
+    el.addEventListener("touchend", end, { passive: true }); el.addEventListener("touchcancel", end, { passive: true });
     // после жеста плашкой нажатие под пальцем не срабатывает
     el.addEventListener("click", (e) => { if (performance.now() - sheetNoClick < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
   }
@@ -1362,7 +1366,10 @@ export function mountScreen(A, H) {
   function boot() {
     buildWords();
     sync(S.look);
-    window.addEventListener("resize", () => { layout(); paintAllText(); hdrFit(); });
+    // Клавиатура и поворот меняют окно несколькими шагами: экран пересчитывается не чаще раза за кадр. Кадр, запрошенный
+    // из события resize, рисуется в том же кадре, поэтому лента не отстаёт от окна.
+    let rzRaf = 0;
+    window.addEventListener("resize", () => { if (!rzRaf) rzRaf = requestAnimationFrame(() => { rzRaf = 0; layout(); paintAllText(); hdrFit(); }); });
     // Экран стоит на месте. Запасной ход для браузеров без overflow: clip: если страницу или экран всё же прокрутило, возвращаем.
     // Пока открыта клавиатура, iPhone сам сдвигает страницу к полю ввода: не мешаем, а возвращаем, когда поле отпустили.
     const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
@@ -1370,7 +1377,7 @@ export function mountScreen(A, H) {
       if (typing() || !document.body.classList.contains("q1")) return;
       const d = document.scrollingElement; [app, d].forEach((e) => { if (e && (e.scrollTop || e.scrollLeft)) { e.scrollTop = 0; e.scrollLeft = 0; } });
     };
-    app.addEventListener("scroll", home); window.addEventListener("scroll", home);
+    app.addEventListener("scroll", home, { passive: true }); window.addEventListener("scroll", home, { passive: true });
     document.addEventListener("focusout", () => setTimeout(home, 80));
     // На iPhone нажатое состояние кнопок (:active) срабатывает, только когда страница слушает касания.
     document.addEventListener("touchstart", () => { }, { passive: true });

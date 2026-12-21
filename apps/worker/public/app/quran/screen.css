@@ -116,6 +116,10 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .stage { position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; transition: transform var(--plate-t) var(--plate-ease); will-change: transform; }
 #app .dk { display: flex; align-items: flex-start; gap: 12px; width: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 9px 0 12px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 #app .dk::-webkit-scrollbar { display: none; }
+/* Ширина телефона --pw: screen.js пишет её на ленту при каждой смене окна. Ненаследуемая: её берут только поля ленты
+   и сама карточка с телефоном (--pw: inherit), а не каждый элемент внутри всех карточек (правило плавности). */
+@property --pw { syntax: "*"; inherits: false; }
+#app .dk::before, #app .dk::after, #app .ph, #app .pv { --pw: inherit; }
 #app .dk::before, #app .dk::after { content: ""; flex: 0 0 calc((100% - var(--pw)) / 2 - 12px); }
 #app .dk.drag { scroll-snap-type: none; cursor: grabbing; }
 #app .ph { flex: 0 0 var(--pw); width: var(--pw); display: flex; flex-direction: column; align-items: center; gap: 8px; scroll-snap-align: center; transform-origin: 50% 50%; will-change: transform; color: var(--text); cursor: pointer; }
@@ -144,6 +148,10 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .fr .pk-pgrain { opacity: .12; background-size: 64px 64px; }
 #app .fr .pk-pbar { left: 0; right: 0; background: #000; }
 #app .fr .pk-pabs { left: 4%; right: 4%; text-align: center; white-space: nowrap; line-height: 1.2; }
+/* Сдвиг текста --dy: screen.js пишет его на кадр (.fr) на каждом кадре перетаскивания пальцем. Ненаследуемый: его берут
+   только .txt и блок аятов, а не каждое слово внутри (правило плавности). */
+@property --dy { syntax: "*"; inherits: false; }
+#app .fr .txt, #app .fr .pk-pblock { --dy: inherit; }
 #app .fr .pk-pblock { display: flex; flex-direction: column; align-items: center; gap: 2.2cqw; text-align: center; transform: translateY(var(--dy, 0px)); }
 #app .fr .pk-par { padding: 0 .7cqw; font-family: "KFGQPC Uthmanic Script HAFS", serif; direction: rtl; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
 #app .fr .pk-par .w.hl { color: var(--hl, #E8C36A); }
@@ -176,7 +184,11 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .ph.on .pk-pblock { cursor: grab; touch-action: pan-x; }
 #app .ph.on .fr.moving .pk-pblock { cursor: grabbing; }
 #app .fr .tapme { cursor: pointer; }
-/* Поля над и под кадром (4:5, 1:1, 16:9): шторки, которые съезжаются. */
+/* Поля над и под кадром (4:5, 1:1, 16:9): шторки, которые съезжаются.
+   --ft/--fb пишутся на телефон (.pv) у всех карточек; ненаследуемые — их берут только .scr и сами шторки. */
+@property --ft { syntax: "*"; inherits: false; }
+@property --fb { syntax: "*"; inherits: false; }
+#app .scr, #app .fld { --ft: inherit; --fb: inherit; }
 #app .fld { position: absolute; left: 0; right: 0; height: 50%; z-index: 3; background: #050506; transition: transform .34s var(--ease); pointer-events: none; }
 #app .fld.t { top: 0; transform-origin: 50% 0; transform: scaleY(var(--ft, 0)); }
 #app .fld.b { bottom: 0; transform-origin: 50% 100%; transform: scaleY(var(--fb, 0)); }
@@ -201,6 +213,8 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .mp3 .wave i { width: 1.4cqw; border-radius: 1cqw; background: var(--accent); opacity: .8; }
 
 /* Кнопки на выбранном телефоне: «i», формат, трафарет, полоска времени. */
+/* --co пишется на каждом кадре свайпа ленты (flowPins) и читается только самим .cr: ненаследуемая, кнопки внутри не пересчитываются. */
+@property --co { syntax: "*"; inherits: false; }
 #app .cr { position: absolute; inset: 0; z-index: 8; pointer-events: none; opacity: var(--co, 1); }
 #app .cr > * { pointer-events: auto; position: absolute; }
 #app .cr-i { top: 0; left: 0; padding: 9px 18px 18px 11px; font: italic 600 13px/1 Georgia, "Times New Roman", serif; color: rgba(255, 255, 255, .85); text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
@@ -340,7 +354,7 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app.plateopen .dock { opacity: 0; pointer-events: none; }
 
 /* ---------- тёмный режим: настройки Корана и чтеца под колёсами ---------- */
-body.q1 .drum { z-index: 80; --WH: clamp(164px, calc(100dvh - 520px), 252px); }
+body.q1 .drum { z-index: 80; --WH: clamp(132px, calc((100dvh - 620px) * 9999), clamp(164px, calc(100dvh - 520px), 252px)); }
 body.q1 .drum.with-tp { --WH: clamp(164px, calc(100dvh - 560px - var(--tpx, 0px)), 252px); }
 body.q1 .drum .box { max-height: calc(100% - 24px); }
 .drum .dx { display: grid; grid-template-columns: minmax(0, 1fr); opacity: 0; transform: translateY(10px); transition: opacity .25s ease, transform .5s var(--ease); border-radius: 14px; background: rgba(255, 255, 255, .055); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .1); }
@@ -457,17 +471,17 @@ body.picking .drum .dx { opacity: 1; transform: none; transition-delay: .36s; }
 #app .mp3 .cov div { font: 400 8.4cqw/1.15 "Prata", serif; }
 .drum .dx-play.playing { color: #fff; }
 
-/* Низкий экран (iPhone SE в Telegram и меньше): тёмный режим ужимается, чтобы «Готово» оставалось на виду. */
-@media (max-height: 620px) {
-  body.q1 .drum { --WH: 132px; }
-  body.q1 .drum .box { gap: 8px; }
-  body.q1 .drum .ln { font-size: 24px; }
-  .drum .dx-row, .drum .dx-rec, .drum .dx-two button { min-height: 40px; }
-  .drum .ck { min-height: 40px; }
-}
-@media (max-height: 545px) {
-  body.q1 .drum .la { display: none; }
-}
+/* Низкий экран (iPhone SE в Telegram и меньше): тёмный режим ужимается, чтобы «Готово» оставалось на виду.
+   Без @media по высоте окна (правило плавности, `.claude/rules/miniapp-ui.md`): клавиатура меняет высоту окна в несколько
+   шагов, и каждый порог @media пересчитывал стили всей страницы. Размер пишется формулой
+   clamp(малое, calc((100dvh - 620px) * 9999), прежнее): при окне до 620 px включительно — малое, выше — прежнее.
+   Строка с vh перед строкой с dvh — для старых телефонов. Высота колёс (--WH) — в правиле body.q1 .drum выше.
+   Строку «аяты N–M» на окне до 545 px прячет drum.js: matchMedia помечает классом .short только сам барабан. */
+body.q1 .drum .box { gap: clamp(8px, calc((100vh - 620px) * 9999), 12px); gap: clamp(8px, calc((100dvh - 620px) * 9999), 12px); }
+body.q1 .drum .ln { font-size: clamp(24px, calc((100vh - 620px) * 9999), 28px); font-size: clamp(24px, calc((100dvh - 620px) * 9999), 28px); }
+.drum .dx-row, .drum .dx-rec, .drum .dx-two button { min-height: clamp(40px, calc((100vh - 620px) * 9999), 46px); min-height: clamp(40px, calc((100dvh - 620px) * 9999), 46px); }
+.drum .ck { min-height: clamp(40px, calc((100vh - 620px) * 9999), 44px); min-height: clamp(40px, calc((100dvh - 620px) * 9999), 44px); }
+body.q1 .drum.short .la { display: none; }
 
 /* ---------- то, чего в примерке не было: настоящие кадры и свой стиль ---------- */
 /* Миниатюра кадра — фото или первый кадр видео (в примерке был рисунок на холсте). */

@@ -264,6 +264,12 @@ export function mountDrum(o) {
   foot.append(cnt, done); box.append(live, tp, caps, wz, frs);
   if (o.extra) box.append(o.extra);
   box.append(foot); root.append(veil, box); document.body.append(root);
+  // Окно до 545 px высотой: строки «аяты N–M» нет (screen.css, .drum.short .la). Высоту спрашивает скрипт и помечает только
+  // барабан: @media по высоте пересчитывал стили всей страницы на каждом шаге клавиатуры (правило плавности).
+  const shortWin = matchMedia("(max-height: 545px)");
+  const markShort = () => root.classList.toggle("short", shortWin.matches);
+  markShort();
+  if (shortWin.addEventListener) shortWin.addEventListener("change", markShort); else shortWin.addListener(markShort);
 
   // Надпись наверху: пока колесо крутится, показывает то, что сейчас под золотой полосой.
   function head() {
