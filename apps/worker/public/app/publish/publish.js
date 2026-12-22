@@ -266,6 +266,8 @@ function openReel(first, kind) {
       + `<div class="note">${kind === "queue" ? (D.auto ? (r.pinned ? "Это время вы поставили сами." : "Время по расписанию. Если ролик не готов, он выйдет в следующее.") : "Расписание выключено: сам ролик не выйдет.") : "Не выбрано: встанет на ближайшее свободное время разовых роликов."}</div>`
       + `<div class="sec">Название и текст</div><div class="grp"><label class="li"><input type="text" data-title maxlength="100" style="text-align:left" value="${esc(local.title ?? r.title)}" aria-label="Название" /></label></div>`
       + `<textarea data-text maxlength="2000" style="margin-top:8px" placeholder="Текст под роликом" aria-label="Текст под роликом">${esc(local.text ?? r.text)}</textarea>`
+      // Одна подпись на все площадки, а ссылку бот ставит так, как её там можно открыть (`postTexts`, Mi 2026-12-22).
+      + (/t\.me\/\w+\?start=/.test(local.text ?? r.text) ? `<div class="note">Ссылки бот поправит сам: в Telegram они спрячутся в слова, а в Shorts и Instagram, где их нельзя нажать, станут короткими адресами канала и бота.</div>` : "")
       + (kind === "queue"
         ? `<button type="button" class="make" data-now ${r.ready ? "" : "disabled"}>Опубликовать сейчас</button><button type="button" class="gl red" data-del>Убрать из очереди</button>`
         : `<button type="button" class="make" data-add>Поставить в очередь</button><button type="button" class="gl" data-now>Опубликовать сейчас</button>`);
@@ -285,6 +287,9 @@ function openReel(first, kind) {
     on(box, "[data-auto]", () => save({ at: null }, "Ролик снова в общем порядке"));
     const title = box.querySelector("[data-title]"), text = box.querySelector("[data-text]");
     title.onchange = () => { if (kind === "queue") save({ title: title.value.trim() || null }, "Сохранено"); else local.title = title.value; };
+    // Подпись видна целиком: поле растёт по тексту, прокрутка шторки при этом стоит на месте.
+    const fit = () => { const y = box.scrollTop; text.style.height = "auto"; text.style.height = `${text.scrollHeight}px`; box.scrollTop = y; };
+    fit(); requestAnimationFrame(fit); text.oninput = fit;
     text.onchange = () => { if (kind === "queue") save({ text: text.value }, "Сохранено"); else local.text = text.value; };
     const body = () => ({ jobId: first.jobId, targets: local.targets, ...(local.at ? { at: local.at } : {}), ...(local.title !== undefined ? { title: local.title.trim() || null } : {}), ...(local.text !== undefined ? { text: local.text } : {}) });
     on(box, "[data-now]", async (b) => {

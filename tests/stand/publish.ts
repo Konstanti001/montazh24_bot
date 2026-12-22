@@ -69,7 +69,12 @@ if (mode !== "пусто") {
   await enqueue(env, USER, reel("x", { status: "rendering" }), { lane: "cy", ord: 5, postId: post(5), title: "Земля как ложе, горы как колья · Ан-Наба 6–16" });
   await enqueue(env, USER, reel("x", { sec: 212 }), { lane: "cy", ord: 6, postId: post(6), title: "День различения · Ан-Наба 17–30" });
   await enqueue(env, USER, reel("Что значит «тяжёлое слово»"));
-  reel("Терпение Айюба, мир ему"); reel("Коран 94:5–6"); reel("Лекция целиком", { sec: 300, format: "16:9" });
+  reel("Терпение Айюба, мир ему");
+  // Коран-ролик с тафсиром: подпись собирает сам бот (`quranPost`).
+  db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(JSON.stringify({ quran: {
+    reciter: "ar.alafasy", ayahs: [{ key: "94:5", n: 6095, ar: "x", tr: "" }, { key: "94:6", n: 6096, ar: "x", tr: "" }], dalil: "ab12cd34", books: ["Ибн Касир", "ат-Табари"],
+    tafsir: { slug: "ar-tafsir-ibn-kathir", text: "Аллах сообщил, что вместе с тягостью приходит облегчение, а потом подтвердил это ещё раз. Тягость здесь одна, а облегчений два." },
+  } }), reel("Коран 94:5–6")); reel("Лекция целиком", { sec: 300, format: "16:9" });
   const out = reel("Хвала Господу миров");
   const add = (p: string, st: string, url: string | null, error: string | null, short: number | null) => db.prepare(`INSERT INTO publications (id, user_id, job_id, chat_id, platform, status, url, error, privacy, is_short, checked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'public', ?, ?, ?, ?)`)
     .run(`b${p}`, USER, out, USER, p, st, url, error, short, short === null ? null : now, now - 9e6, now - 9e6);

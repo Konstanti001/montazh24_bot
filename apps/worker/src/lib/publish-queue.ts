@@ -13,7 +13,7 @@ import {
   accessToken, getAccount, getPublication, listAccounts, newPubId, panelUrl, PLATFORM_NAMES, PLATFORMS, postTexts, publishEnabled,
   type AccountRow, type Platform, type PublicationRow,
 } from "./publish.ts";
-import { quranCaption } from "./quran.ts";
+import { quranPost } from "./publish-caption.ts";
 import { escapeHtml, Telegram } from "./telegram.ts";
 
 /** The lane of the reels made one by one; Mi changes its time in the panel. */
@@ -137,9 +137,9 @@ export function targetsOf(q: Pick<QueueItem, "targets">, accounts: readonly Acco
     return Boolean(a && !a.error && (own ? own.includes(p) : a.enabled));
   });
 }
-/** Title and description the reel goes out with (before the platform's own limits and marks). */
+/** Title and text of the reel as the panel shows them: one text for all platforms, with whole links (`postTexts` fits them). */
 export function itemTexts(q: { title?: string | null; description?: string | null; project_title: string | null; text_spec: string | null }) {
-  return postTexts(q.project_title, quranCaption(q, "ch"), "instagram", { title: q.title, description: q.description });
+  return postTexts(q.project_title, quranPost(q, "ch"), "telegram", { title: q.title, description: q.description });
 }
 
 // ---------- going out ----------

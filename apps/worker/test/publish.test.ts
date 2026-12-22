@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  APPS, authUrl, exchangeCode, joinedStream, markLinks, multipartParts, openToken, pinterestApi, postTexts, PublishError, publishRow, publishRows,
+  APPS, authUrl, exchangeCode, joinedStream, multipartParts, openToken, pinterestApi, postTexts, PublishError, publishRow, publishRows,
   pubFileResponse, pubFileUrl, readState, sealToken, signState, uploadPinterest, uploadYouTube,
 } from "../src/lib/publish.ts";
 import { instagramCode, instagramMe, uploadInstagram } from "../src/lib/publish-instagram.ts";
@@ -67,8 +67,8 @@ test("a taken-back access asks to connect again", async () => {
 });
 
 test("post texts: a Quran reel uses its ayahs, YouTube gets #Shorts, lengths fit", () => {
-  const q = "📖 Коран 2:255\nЧтец: Мишари\nИзменить и собрать заново: Mini App → «Коран → Reels».";
-  assert.deepEqual(postTexts(null, q, "youtube"), { title: "Коран 2:255", description: "Чтец: Мишари\n#Shorts" });
+  const q = { title: "Аят аль-Курси", description: "Чтец: Мишари\n\n#Коран" };
+  assert.deepEqual(postTexts("Коран 2:255", q, "youtube"), { title: "Аят аль-Курси", description: "Чтец: Мишари\n\n#Коран #Shorts" });
   assert.deepEqual(postTexts("Мой <b>ролик</b>", null, "pinterest"), { title: "Мой bролик/b", description: "" });
   assert.equal(postTexts("x".repeat(300), null, "youtube").title.length, 100);
   assert.equal(postTexts(null, null, "youtube").title, "Новый ролик");
@@ -139,12 +139,10 @@ test("the panel's button under a video: only in a private chat, and with this ve
 });
 
 test("own title and text of a reel; #Shorts only where it is true; links get the platform's mark", () => {
-  const q = "📖 Коран 2:255\nЧтец: Мишари";
-  assert.deepEqual(postTexts(null, q, "youtube", { title: "Трон", description: "О величии", short: true }), { title: "Трон", description: "О величии\n#Shorts" });
+  const q = { title: "Аят аль-Курси", description: "Чтец: Мишари" };
+  assert.deepEqual(postTexts(null, q, "youtube", { title: "Трон", description: "О величии", short: true }), { title: "Трон", description: "О величии\n\n#Shorts" });
   assert.equal(postTexts(null, q, "youtube", { short: false }).description, "Чтец: Мишари");
   assert.equal(postTexts(null, q, "telegram", { description: "" }).description, "");
-  assert.equal(markLinks("см. https://t.me/montazh24_bot?start=d_ab12cd34-ch", "yt"), "см. https://t.me/montazh24_bot?start=d_ab12cd34-yt");
-  assert.equal(markLinks("https://t.me/montazh24_bot?start=ref", "yt"), "https://t.me/montazh24_bot?start=ref");
 });
 
 test("Instagram sign-in: the code gives a lasting access, and exactly one account must be chosen", async () => {

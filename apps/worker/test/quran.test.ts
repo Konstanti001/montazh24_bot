@@ -95,7 +95,7 @@ test("название и подпись к ролику", () => {
   const cap = quranCaption({ text_spec: JSON.stringify(spec) })!;
   assert.match(cap, /Коран 2:255/);
   assert.match(cap, /аль-Афаси/);
-  assert.match(cap, /Кулиев/);
+  assert.doesNotMatch(cap, /Кулиев|Перевод смыслов/, "переводчика в подписи не называем (Mi 2026-12-22)");
   assert.equal(quranCaption({ text_spec: JSON.stringify({ text: "x" }) }), null);
   assert.equal(quranCaption({ text_spec: null }), null);
 });
@@ -996,6 +996,7 @@ test("паспорт ролика: цитаты из блокнота в рол�
     const spec = await start({ tafsir: tafsir({ sources, passport: true }) });
     const id = spec.quran.dalil;
     assert.ok(isDalilId(id));
+    assert.deepEqual(spec.quran.books, ["Ибн Касир"], "чьи тафсиры, для подписи в соцсетях");
     const doc = (await loadDalil(env as never, id))!;
     assert.equal(doc.title, "Коран 2:1");
     assert.deepEqual(doc.sources.map((s) => [s.title, s.ru, s.ar, s.translated]), [["Ибн Касир", "<b>Смысл</b> аята.", "معنى الآية", true]]);

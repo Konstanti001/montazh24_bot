@@ -449,11 +449,12 @@ test("смонтированный пост сам встаёт в очеред�
     const now = Date.now();
     db.prepare(`INSERT INTO projects (id, user_id, source_key, title, created_at) VALUES ('pr', ?, 'k', 'Ролик', ?)`).run(OWNER, now);
     db.prepare(`INSERT INTO jobs (id, project_id, user_id, status, brandbook, paid_with, created_at, updated_at) VALUES ('job1', 'pr', ?, 'queued', '{}', 'plan', ?, ?)`).run(OWNER, now, now);
+    db.prepare(`UPDATE factory_posts SET content = json_set(content, '$.theme', json('{"title":"Хвала Господу миров","focus":""}')) WHERE id = ?`).run(p.id);
     await json(`/factory/posts/${p.id}`, { state: "ready", jobId: "job1" }, "PUT");
     const q = db.prepare(`SELECT lane, ord, job_id, post_id, title, slot_at FROM publish_queue`).all() as any[];
     assert.equal(q.length, 1);
     assert.deepEqual([q[0].lane, q[0].ord, q[0].job_id, q[0].post_id], [c.id, p.n, "job1", p.id]);
-    assert.match(q[0].title, /Аль-Фатиха/);
+    assert.equal(q[0].title, "Хвала Господу миров · Сура Аль-Фатиха, аят 1");
     const hhmm = (t: number) => new Date(t + 180 * 60_000).toISOString().slice(11, 16);
     assert.equal(hhmm(q[0].slot_at), "09:30");
     // Время треда поменяли — ролик в очереди переехал.

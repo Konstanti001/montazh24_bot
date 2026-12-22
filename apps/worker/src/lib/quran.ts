@@ -516,21 +516,19 @@ export async function qfWordsCheck(env: Env, f: Fetcher = fetch, store?: Store):
 }
 
 /**
- * «Коран → Reels»: which ayahs, reciter and translation (names from the fixed lists), or null for other jobs. `src` —
- * where the text goes (the bot's caption, YouTube, Pinterest): the links in it carry that mark, so the admin sees how
- * many came from where (Mi 2026-12-21).
+ * «Коран → Reels»: the bot's own words under the finished reel in the chat (which ayahs and reciter), or null for other
+ * jobs. The translator is not named (Mi 2026-12-22): the page of sources names him. `src`: the mark in the links, so the
+ * admin sees how many came from where (Mi 2026-12-21). The caption for the social networks is `quranPost`.
  */
 export function quranCaption(job: Pick<JobRow, "text_spec">, src: LinkSource = "tg"): string | null {
   if (!job.text_spec) return null;
   try {
-    const q = (JSON.parse(job.text_spec) as { quran?: { reciter?: string; translation?: string; ayahs?: { key: string }[]; tafsir?: { slug?: string; voice?: string }; dalil?: string; qr?: string } }).quran;
+    const q = (JSON.parse(job.text_spec) as { quran?: { reciter?: string; ayahs?: { key: string }[]; tafsir?: { slug?: string; voice?: string }; dalil?: string; qr?: string } }).quran;
     if (!q?.ayahs?.length) return null;
     const keys = q.ayahs.map((a) => a.key);
     const reciter = QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? "";
-    const tr = QURAN_TRANSLATIONS[q.translation as keyof typeof QURAN_TRANSLATIONS];
     const lines = [`📖 Коран ${keys[0] === keys[keys.length - 1] ? keys[0] : `${keys[0]} – ${keys[keys.length - 1]}`}`];
     if (reciter) lines.push(`Чтец: ${reciter}`);
-    if (tr && q.translation !== "none") lines.push(`Перевод смыслов: ${tr.title}`);
     const tf = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir] : undefined;
     // «Паспорт ролика» (Mi 2026-12-19): the passages come from several books, all named on the page of sources.
     if (isDalilId(q.dalil)) lines.push(`📜 Источники тафсира (книги, цитаты и оригинал): ${dalilLink(q.dalil, src)}`);
