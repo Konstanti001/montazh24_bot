@@ -48,6 +48,23 @@ export function elevenVoices(env: Env, now = Date.now()): Promise<VoiceInfo[]> {
   return entry.list;
 }
 export function forgetElevenVoices() { elevenCache = null; }
+/**
+ * Cloudflare runs several copies of the Worker, each with its own remembered list: a voice added through one of them was
+ * missing in the others for up to ten minutes (Mi 2026-12-22: «Станислава не видел»). The time of the last change is in
+ * the base, and a list older than it is asked for again.
+ */
+const VOICES_MARK = "eleven_voices";
+async function markElevenChanged(env: Env, now = Date.now()) {
+  forgetElevenVoices();
+  await env.DB.prepare(`INSERT INTO paid_services (service, checked_at) VALUES (?, ?) ON CONFLICT(service) DO UPDATE SET checked_at = excluded.checked_at`).bind(VOICES_MARK, now).run();
+}
+async function currentElevenVoices(env: Env): Promise<VoiceInfo[]> {
+  if (elevenCache) {
+    const row = await env.DB.prepare(`SELECT checked_at FROM paid_services WHERE service = ?`).bind(VOICES_MARK).first<{ checked_at: number }>().catch(() => null);
+    if (row && elevenCache && elevenCache.at <= row.checked_at) forgetElevenVoices();
+  }
+  return elevenVoices(env);
+}
 
 async function fetchElevenVoices(env: Env): Promise<VoiceInfo[]> {
   if (!env.ELEVENLABS_API_KEY) return [];
@@ -114,7 +131,7 @@ export async function addLibraryVoice(env: Env, owner: string, id: string, name:
     body: JSON.stringify({ new_name: name, bookmarked: true }), signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`ElevenLabs add ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  forgetElevenVoices();
+  await markElevenChanged(env).catch((e) => console.error("eleven mark", e));
   return ((await res.json().catch(() => ({}))) as { voice_id?: string }).voice_id ?? id;
 }
 
@@ -123,7 +140,7 @@ export async function voiceCatalog(env: Env, userId: number) {
   const allowed = elevenAllowed(env, userId);
   let elevenError: string | null = null;
   const [eleven, own] = await Promise.all([
-    allowed ? elevenVoices(env).catch((e) => { console.error("eleven voices", e); elevenError = ttsErrorText("elevenlabs", e); return [] as VoiceInfo[]; }) : [],
+    allowed ? currentElevenVoices(env).catch((e) => { console.error("eleven voices", e); elevenError = ttsErrorText("elevenlabs", e); return [] as VoiceInfo[]; }) : [],
     env.DB.prepare(`SELECT * FROM voices WHERE user_id = ? AND status != 'deleted' ORDER BY created_at DESC`).bind(userId).all<OwnVoiceRow>(),
   ]);
   return {
