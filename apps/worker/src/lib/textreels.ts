@@ -78,8 +78,9 @@ async function fetchElevenVoices(env: Env): Promise<VoiceInfo[]> {
     .sort((a, b) => Number(a.category === "premade") - Number(b.category === "premade"))
     .map((v) => {
       const g = (v.labels?.gender ?? "").toLowerCase();
-      const note = [v.labels?.accent, v.labels?.description ?? v.labels?.descriptive, v.labels?.use_case ?? v.labels?.use_case].filter(Boolean).join(", ");
-      return { provider: "elevenlabs" as const, id: v.voice_id, name: v.name.split(" - ")[0]!.slice(0, 40), gender: g === "female" ? "female" : g === "male" ? "male" : "neutral", note: note.slice(0, 60) || undefined, paid: true };
+      // An Arabic voice reads Russian too; the mark tells it from the Russian ones in the list.
+      const note = [v.labels?.language === "ar" ? "арабский" : "", v.labels?.accent, v.labels?.description ?? v.labels?.descriptive, v.labels?.use_case ?? v.labels?.use_case].filter(Boolean).join(", ");
+      return { provider: "elevenlabs" as const, id: v.voice_id, name: v.name.split(/\s[-–—]\s/)[0]!.slice(0, 40), gender: g === "female" ? "female" : g === "male" ? "male" : "neutral", note: note.slice(0, 60) || undefined, paid: true };
     });
 }
 
@@ -91,16 +92,21 @@ const LIB_WORDS: Record<string, string> = {
   calm: "спокойный", confident: "уверенный", deep: "глубокий", warm: "тёплый", soft: "мягкий", gentle: "мягкий", pleasant: "приятный", relaxed: "расслабленный",
   mature: "зрелый", casual: "разговорный", professional: "деловой", formal: "строгий", serious: "серьёзный", wise: "мудрый", upbeat: "бодрый", excited: "живой", crisp: "чёткий",
   young: "молодой", middle_aged: "средних лет", old: "пожилой", moscow: "московский выговор",
+  "modern standard": "литературный арабский", egyptian: "египетский выговор", saudi: "саудовский выговор", gulf: "выговор Залива", levantine: "левантийский выговор",
+  emirati: "эмиратский выговор", kuwaiti: "кувейтский выговор", qatari: "катарский выговор", bahraini: "бахрейнский выговор", omani: "оманский выговор", iraqi: "иракский выговор",
+  syrian: "сирийский выговор", lebanese: "ливанский выговор", jordanian: "иорданский выговор", palestinian: "палестинский выговор", yemeni: "йеменский выговор",
+  moroccan: "марокканский выговор", algerian: "алжирский выговор", tunisian: "тунисский выговор", libyan: "ливийский выговор", sudanese: "суданский выговор",
 };
+const libWord = (x?: string) => LIB_WORDS[(x ?? "").toLowerCase().replace(/^modern_standard$/, "modern standard")];
 
 /**
- * Russian voices of the library, the most used first: made for narration, kept at least a year after their owner takes
+ * Russian or Arabic voices of the library, the most used first: made for narration, kept at least a year after their owner takes
  * them away, without extra price. The sample plays from ElevenLabs and costs nothing.
  */
-export async function elevenLibrary(env: Env, o: { gender: "male" | "female"; calm: boolean; search: string; page: number }): Promise<{ voices: LibraryVoice[]; more: boolean }> {
+export async function elevenLibrary(env: Env, o: { lang: "ru" | "ar"; gender: "male" | "female"; calm: boolean; search: string; page: number }): Promise<{ voices: LibraryVoice[]; more: boolean }> {
   const u = new URL("https://api.elevenlabs.io/v1/shared-voices");
   const p = u.searchParams;
-  p.set("page_size", "20"); p.set("page", String(o.page)); p.set("language", "ru"); p.set("gender", o.gender);
+  p.set("page_size", "20"); p.set("page", String(o.page)); p.set("language", o.lang); p.set("gender", o.gender);
   p.set("sort", "usage_character_count_1y"); p.set("include_custom_rates", "false"); p.set("min_notice_period_days", "365");
   // A search by name looks through all of them, not only the narrators.
   if (o.search) p.set("search", o.search); else p.set("use_cases", "narrative_story");
@@ -109,14 +115,17 @@ export async function elevenLibrary(env: Env, o: { gender: "male" | "female"; ca
   if (!res.ok) throw new Error(`ElevenLabs library ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const j = (await res.json()) as { has_more?: boolean; voices?: {
     voice_id: string; public_owner_id: string; name: string; gender?: string; age?: string; accent?: string; descriptive?: string; preview_url?: string;
-    verified_languages?: { language?: string; preview_url?: string }[] | null;
+    verified_languages?: { language?: string; accent?: string; preview_url?: string }[] | null;
   }[] };
   const voices = (j.voices ?? []).filter((v) => LIB_ID.test(v.voice_id) && LIB_ID.test(v.public_owner_id)).map((v) => {
-    // The sample in Russian, when the voice has one of its own for each language.
-    const preview = v.verified_languages?.find((l) => l.language === "ru" && l.preview_url)?.preview_url ?? v.preview_url ?? "";
+    // The sample and the accent in the language asked for, when the voice has its own for each language.
+    const own = v.verified_languages?.filter((l) => l.language === o.lang) ?? [];
+    const preview = own.find((l) => l.preview_url)?.preview_url ?? v.preview_url ?? "";
+    const accent = own.find((l) => l.accent)?.accent ?? v.accent;
     return {
-      id: v.voice_id, owner: v.public_owner_id, name: v.name.split(" - ")[0]!.slice(0, 40), gender: v.gender === "female" ? "female" : "male",
-      note: [v.descriptive, v.age, v.accent].map((x) => LIB_WORDS[(x ?? "").toLowerCase()]).filter(Boolean).join(", "),
+      id: v.voice_id, owner: v.public_owner_id, name: v.name.split(/\s[-–—]\s/)[0]!.slice(0, 40), gender: v.gender === "female" ? "female" : "male",
+      // Arabic voices differ first of all by the accent; the line is cut on a phone, so it stands first.
+      note: (o.lang === "ar" ? [accent, v.descriptive, v.age] : [v.descriptive, v.age, accent]).map(libWord).filter(Boolean).join(", "),
       preview: /^https:\/\//.test(preview) ? preview : "",
     };
   });

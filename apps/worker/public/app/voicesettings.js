@@ -79,7 +79,11 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
       <p class="muted hidden" data-none>Нет подключённых голосов. Нужен ключ ElevenLabs, Gemini или Google.</p>
       <details data-lib class="hidden">
         <summary>Найти голос в ElevenLabs</summary>
-        <p class="muted">Русские голоса, самые популярные сверху. Образцы бесплатные. «Добавить» ставит голос первым в вашем списке.</p>
+        <p class="muted">Самые популярные сверху. Образцы бесплатные. «Добавить» ставит голос первым в вашем списке. Любой голос ElevenLabs читает и по-русски, и по-арабски, но с выговором своего языка.</p>
+        <div class="vs-chips" data-libf>
+          <button type="button" data-l="ru">Русские</button>
+          <button type="button" data-l="ar">Арабские</button>
+        </div>
         <div class="vs-chips" data-libf>
           <button type="button" data-g="male" class="on">Мужские</button>
           <button type="button" data-g="female">Женские</button>
@@ -95,6 +99,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
       <label>Язык стандартной фразы
         <select data-k="lang">${LANGS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>
       </label>
+      <p class="muted hidden" data-libhint>Меняет только фразу под кнопкой ▶, список голосов остаётся тем же. Арабские голоса: «Найти голос в ElevenLabs» → «Арабские».</p>
       <audio data-player class="hidden" controls preload="auto"></audio>
       <label>Манера чтения
         <select data-k="style">${(cfg.styles || []).map((s) => `<option value="${s.id}"></option>`).join("")}</select>
@@ -211,14 +216,14 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
     finally { btn.textContent = "▶"; btn.disabled = false; }
   };
   // «Найти голос в ElevenLabs»: the library is asked only when the section is opened.
-  const lib = { gender: "male", calm: false, page: 0, list: [], more: false, run: 0, audio: null, playing: null };
+  const lib = { lang: language === "ar" ? "ar" : "ru", gender: "male", calm: false, page: 0, list: [], more: false, run: 0, audio: null, playing: null };
   const stopLib = () => { if (lib.audio) { lib.audio.pause(); lib.audio = null; } if (lib.playing) { lib.playing.classList.remove("on"); lib.playing.setAttribute("aria-label", lib.playing.dataset.play); lib.playing = null; } };
   const loadLib = async (more = false) => {
     const run = ++lib.run, box = q("[data-liblist]"), btn = q("[data-libmore]");
     if (!more) { stopLib(); lib.page = 0; lib.list = []; box.innerHTML = ""; box.append(el("p", "muted", "Ищу голоса…")); }
     btn.classList.add("hidden");
     try {
-      const u = new URLSearchParams({ gender: lib.gender, calm: lib.calm ? "1" : "", search: k("libq").value.trim(), page: String(lib.page) });
+      const u = new URLSearchParams({ lang: lib.lang, gender: lib.gender, calm: lib.calm ? "1" : "", search: k("libq").value.trim(), page: String(lib.page) });
       const r = await api(`/text-reels/voices/library?${u}`);
       if (run !== lib.run) return;
       if (!more) box.innerHTML = "";
@@ -245,7 +250,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
       a.onended = () => { if (lib.audio === a) stopLib(); };
       a.play().catch(() => { if (lib.audio === a) { stopLib(); toast("Образец не открылся, попробуйте ещё раз"); } });
     };
-    const t = el("div", "vt"); t.append(el("div", "vn", v.name), el("div", "vd", v.note || "русский голос"));
+    const t = el("div", "vt"); t.append(el("div", "vn", v.name), el("div", "vd", v.note || (lib.lang === "ar" ? "арабский голос" : "русский голос")));
     const add = el("button", "secondary vs-add", mine(v.id) ? "Добавлен" : "Добавить"); add.type = "button"; add.disabled = mine(v.id);
     add.onclick = async () => {
       add.disabled = true; add.textContent = "Добавляю…";
@@ -260,10 +265,13 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
     row.append(play, t, add);
     return row;
   }
-  if (cfg.canClone && cfg.providers?.elevenlabs) q("[data-lib]").classList.remove("hidden");
+  if (cfg.canClone && cfg.providers?.elevenlabs) sheet.querySelectorAll("[data-lib], [data-libhint]").forEach((x) => x.classList.remove("hidden"));
   q("[data-lib]").addEventListener("toggle", () => { if (!q("[data-lib]").open) stopLib(); else if (!lib.list.length) loadLib(); });
-  q("[data-libf]").querySelectorAll("button").forEach((b) => (b.onclick = () => {
-    if (b.dataset.g) { lib.gender = b.dataset.g; q("[data-libf]").querySelectorAll("[data-g]").forEach((x) => x.classList.toggle("on", x === b)); }
+  const libLang = (lang) => { lib.lang = lang; sheet.querySelectorAll("[data-l]").forEach((x) => x.classList.toggle("on", x.dataset.l === lang)); };
+  libLang(lib.lang);
+  sheet.querySelectorAll("[data-libf] button").forEach((b) => (b.onclick = () => {
+    if (b.dataset.l) libLang(b.dataset.l);
+    else if (b.dataset.g) { lib.gender = b.dataset.g; sheet.querySelectorAll("[data-libf] [data-g]").forEach((x) => x.classList.toggle("on", x === b)); }
     else { lib.calm = !lib.calm; b.classList.toggle("on", lib.calm); }
     loadLib();
   }));
