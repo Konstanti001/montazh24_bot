@@ -106,7 +106,7 @@ export const gramScript = (t: PlaceText): boolean =>
 /** The occasion of revelation. */
 export const nuzulScript = (t: PlaceText): boolean =>
   /سبب نزول|نزلت (?:في|هذه|الايه|الايات)|فنزلت|فانزل الله|انزلت في|انزل الله (?:تعالي|عز وجل)? ?(?:هذه|فيه|في ذلك)|في سبب/.test(plainAr(t))
-  || /ниспосла\p{L}* (?:эт\p{L}* |слов\p{L}* |следующ\p{L}* )?(?:аят|сур|о (?:нём|нем|ней|них)|по поводу|в связи|про)|причин\p{L}* ниспослани|(?:по поводу|тогда|и тогда|и) (?:Всевышний )?Аллах ниспослал|поводом (?:для|к) ниспослани/iu.test(t.ru ?? "");
+  || /(?<!мне (?:был\p{L}* )?)ниспосла\p{L}* (?:эт\p{L}* |слов\p{L}* |следующ\p{L}* )?(?:аят|сур|о (?:нём|нем|ней|них)|по поводу|в связи|про)|причин\p{L}* ниспослани|(?:по поводу|тогда|и тогда|и) (?:Всевышний )?Аллах ниспослал|поводом (?:для|к) ниспослани/iu.test(t.ru ?? "");
 
 const SIRA_AR = /قريش|مكه|المدينه|المهاجر|الانصار|هاجر|الهجره|غزوه|يوم بدر|يوم احد|الخندق|الحديبيه|خديجه|ابو (?:جهل|لهب|سفيان|طالب)|ابي (?:جهل|لهب|سفيان|طالب)|دار الندوه|غار حراء|النجاشي|حنين|تبوك/g;
 const SIRA_RU = /курайш|курейш|Мекк|Медин|мухаджир|ансар|переселени|хиджр|битв|поход|при Бадр|при Ухуд|Хадидж|Абу Джахл|Абу Лахаб|Абу Суфьян|Абу Талиб|(?<!обитател\p{L}* |спутник\p{L}* |люд\p{L}* )пещер|Хира(?!\p{L})|Худайби|Табук/giu;
@@ -147,6 +147,15 @@ const linkScript = (t: PlaceText) => /مناسبه|وجه النظم|اتصال|
   || /связ\p{L}* (?:эт\p{L}* аят|с предыдущ|между аят)|после (?:того,? как )?(?:упомина|упомян)\p{L}* [^.]{0,80}(?:Аллах|Он) (?:упомина|сообща|говорит|упомянул)|предыдущ\p{L}* аят|порядк\p{L}* аятов|(?:этот|эти) аят\p{L}* объясня/iu.test(t.ru ?? "");
 const whyScript = (t: PlaceText) => /(?:فان|ان) قيل|فان قلت|لم (?:قال|خص|قيد|عبر|قدم)|ما (?:الحكمه|الفايده|السر)|الحكمه في|السر في|تعليل ل|لحكمه|وانما (?:قال|خص|امر|عبر|قدم)|والجواب/.test(plainAr(t))
   || /почему (?:же )?(?:Аллах|сказан|именно|Он|упомян|назван)|мудрост\p{L}* (?:в|этого|повелени|того)|(?:это )?сказано (?:именно )?(?:так|потому)|причин\p{L}* (?:того,|этого|повелени)|если (?:спросят|скажут|кто-то спросит)|чтобы показать|дабы (?:показать|подчеркнуть|указать)/iu.test(t.ru ?? "");
+/**
+ * The meaning explained: «то есть», «означает», «Всевышний Аллах сообщает, что…», «يعني», «والمراد». A place is not «Смысл»
+ * only because nothing else was found in it.
+ */
+export const senseScript = (t: PlaceText): boolean => /(?:^|[^\u0621-\u064A])(?:و|ف)?(?:يعني|اي|معناه|معناها|معني (?:الايه|الكلام|ذلك|قوله)|المعني|المراد|تاويله|يقول تعالي(?: ذكره)?|يقول (?:جل|عز|الله)|يخبر تعالي|اخبر تعالي|يخبر الله)(?![\u0621-\u064A])/.test(plainAr(t))
+  || /(?<!\p{L})(?:то есть|т\. ?е|означа(?:ет|ют)|значит|име(?:ется|ются) в виду|подразумева\p{L}+|(?:общий |истинный )?смысл\p{L}* (?:аят|эт|его|слов|тако|в том|сказан)|иначе говоря|иными словами|другими словами|(?:здесь|тут|в (?:этом|данном|этих) аят\p{L}*) (?:говорится|ид[её]т речь|речь ид[её]т|сообщается|указывается|содержится)|толку(?:ет|ют)|(?:в )?толковани\p{L}* (?:этого|данного|этих|слов))(?!\p{L})/iu.test(t.ru ?? "")
+  || /(?:Аллах|Господь|Он)\p{L}*(?: \([^)]{3,40}\))?,? (?:Всевышний |Всемогущий и Великий |здесь |также |затем |тем самым |этим )?(?:сообщает|повелевает|велит|указывает|напоминает|предупреждает|обещает|описывает|разъясняет|запрещает|восхваляет|порицает|клян[её]тся|побуждает|обращается|призывает|опровергает)(?!\p{L})/u.test(t.ru ?? "");
+/** «﴿…﴾ «О закутавшийся!» — …», «Слова Аллаха: «…» …»: the ayah stands first and the author speaks of it himself. */
+const onAyah = (ru: string): boolean => /^(?:[﴿(][^﴾)]{2,}[﴾)][\s,:—–-]*)?(?:«|(?:Затем |Далее |Поэтому )?(?:[Сс]лов\p{L}*|[Рр]ечь|[Вв]ысказывани\p{L}*) (?:Всевышнего |Всемогущего )?(?:Аллаха|Господа))/u.test(ru) && (ru.replace(/«[^»]*»/g, "").match(/[а-яё]/giu)?.length ?? 0) > 70;
 /** The author's own word after the views of others. */
 const ownScript = (t: PlaceText) => /اولي (?:الاقوال|هذه الاقوال|التاويلين|القولين|ذلك) بالصواب|والصواب من القول|الصواب في ذلك|والصحيح|وهو المختار|المختار عندي|والاظهر|والظاهر ان|^\s*قلت|والاول اظهر|والراجح|وهذا هو الحق/.test(plainAr(t))
   || /(?:наиболее|более|самое) (?:верн|правильн|предпочтительн|близк\p{L}* к истине)|правильн\p{L}* (?:мнени|толковани)|достоверн\p{L}* мнени|это сильное (?:мнение|высказывание)|я (?:же )?(?:говорю|скажу)/iu.test(t.ru ?? "");
@@ -181,6 +190,7 @@ export function placeMarks(t: PlaceText, fiqh = false): PlaceMarks {
   add("fiqh", law);
   for (const k of words) add(k, true);
   add("athar", who.length > 0 && !h.hit);
+  add("sense", senseScript(t) || (!h.hit && !who.length && !law && onAyah(t.ru ?? "")));
   add("quran", ayahs.length > 0);
   const israil = ISRAIL_RE.test(plainAr(t)) || ISRAIL_RU.test(t.ru ?? "");
   return {
@@ -212,14 +222,16 @@ function linesOf(text: string, from = 0, to = text.length): Span[] {
   }
   return out;
 }
-/** A long paragraph is cut at the ends of sentences into places of about `max` letters. */
-function pieces(text: string, p: Span, max = 900): Span[] {
+/** Whether something is still going on at the end of the text: a colon, a quotation not closed. */
+const goesOn = (t: string): boolean => /:\s*$/.test(t) || (t.match(/[«“]/g) ?? []).length > (t.match(/[»”]/g) ?? []).length;
+/** A long paragraph is cut at the ends of sentences into places of about `max` letters; after a colon or inside a quotation only when it grows past `most`. */
+function pieces(text: string, p: Span, max = 900, most = max * 1.7): Span[] {
   if (p.end - p.start <= max * 1.35) return [p];
   const out: Span[] = [];
   let cur: Span | null = null;
   for (const s of bookSentences(text.slice(p.start, p.end))) {
     const a = p.start + s.start, b = p.start + s.end;
-    if (cur && b - cur.start > max) { out.push(cur); cur = null; }
+    if (cur && b - cur.start > max && !(b - cur.start <= most && goesOn(text.slice(cur.start, cur.end)))) { out.push(cur); cur = null; }
     cur = cur ? { start: cur.start, end: b } : { start: a, end: b };
   }
   if (cur) { const last = out.at(-1); if (last && cur.end - cur.start < 160) last.end = cur.end; else out.push(cur); }
@@ -229,7 +241,7 @@ function pieces(text: string, p: Span, max = 900): Span[] {
 }
 const place = (text: string, p: Span, first: PlaceTheme | null, extra: Partial<PlaceMarks> = {}): BookPlace => {
   const m = placeMarks({ ar: text.slice(p.start, p.end) });
-  return { ...p, ...m, ...extra, themes: first ? [first, ...m.themes.filter((k) => k !== first)].slice(0, MAX_THEMES) : m.themes.length ? m.themes.slice(0, MAX_THEMES) : ["sense"] };
+  return { ...p, ...m, ...extra, themes: (first ? [first, ...m.themes.filter((k) => k !== first)] : m.themes).slice(0, MAX_THEMES) };
 };
 /** Any book: paragraph by paragraph, the marks from the scripts of the material; lines of three words are headings. */
 const plain: BookScript = (text) => linesOf(text).filter((l) => (text.slice(l.start, l.end).match(/\p{L}+/gu) ?? []).length > 3).flatMap((l) => pieces(text, l)).map((p) => place(text, p, null));
@@ -276,7 +288,7 @@ const tadabbur: BookScript = (text) => byHeads(text, [[/^الوقفات التد
     const who = scholarRu(/\[([^\]]{3,60})\]\s*\.?\s*$/.exec(line)?.[1] ?? "");
     const p = place(text, { start: open?.start ?? l.start, end: l.end }, null, { ...(open?.word ? { word: open.word } : {}), ...(who ? { who: [who] } : {}) });
     // A reflection answers «why is it said so?» or draws a benefit; it is never a bare meaning.
-    out.push({ ...p, themes: p.themes[0] === "sense" ? ["lesson"] : [...new Set<PlaceTheme>([...p.themes, "lesson"])] });
+    out.push({ ...p, themes: [...new Set<PlaceTheme>([...p.themes.filter((k) => k !== "sense"), "lesson"])] });
     open = null;
   }
   return out;
@@ -285,7 +297,8 @@ const jazairi: BookScript = (text) => byHeads(text, [[/^شرح الكلمات/, 
   const lines = linesOf(text, s.start, s.end);
   if (s.head === "words") return lines.flatMap((l) => glossLine(text, l) ?? []);
   if (s.head === "lesson") return lines.filter((l) => l.end - l.start > 12).map((l) => place(text, l, "lesson"));
-  return lines.filter((l) => l.end - l.start > 25).flatMap((l) => pieces(text, l)).map((p) => place(text, p, null));
+  // «معنى الآيات»: his own explanation of the meaning.
+  return lines.filter((l) => l.end - l.start > 25).flatMap((l) => pieces(text, l)).map((p) => place(text, p, null)).map((p) => (p.themes.length || s.head !== "sense" ? p : { ...p, themes: ["sense"] }));
 });
 /** The books of i'rab: headings «اللغة», «الإعراب», «الصرف», «البلاغة», «الفوائد». */
 const irabBook: BookScript = (text) => byHeads(text, [[/^(?:اللغه|الصرف)/, "word"], [/^الاعراب/, "gram"], [/^البلاغه/, "style"], [/^(?:الفوايد|الفوائد|فايده)/, "why"]]).flatMap((s): BookPlace[] =>
@@ -324,17 +337,67 @@ const wahidi: BookScript = (text) => {
     return [{ start: s, end: s + body.length, themes: ["nuzul"], ...(who.length ? { who } : {}), ...(refs.length ? { refs, grade: "sahih" as const } : {}) }];
   });
 };
-/** A footnote of the scan: «Абу Дауд 1466, ат-Тирмизи 2928», «Хафиз аль-Базар 2276. Очень слабый хадис»: where the words above it come from. */
-const FOOTNOTE = /^(?:[а-яё‘'’-]+ ){0,3}(?:Бухари|Муслим|Абу Дауд|(?:а[тн]-)?(?:Тирмизи|Насаи)|Ибн Маджа|Ахмад|Базз?ар|Табари|Табарани|Хаким|Байхаки|Ибн Хиббан|Ибн Касир)\p{L}*,? ?(?:\(?\d|№)/iu;
-/** A Russian book: short paragraphs are kept, long ones cut at sentences, a footnote stays with the words it belongs to. */
-export const russian: BookScript = (text) => linesOf(text).flatMap((l) => pieces(text, l, 800)).reduce<Span[]>((out, p) => {
-  const last = out.at(-1);
-  if (last && p.end - p.start < 300 && FOOTNOTE.test(text.slice(p.start, p.end))) last.end = p.end; else out.push({ ...p });
-  return out;
-}, []).filter((p) => p.end - p.start > 20).map((p) => {
-  const m = placeMarks({ ru: text.slice(p.start, p.end) });
-  return { ...p, ...m, themes: m.themes.length ? m.themes.slice(0, MAX_THEMES) : ["sense"] };
-});
+/** Names of collections, their sections and compilers, and the words of a reference, as the footnotes write them. */
+const NOTE_WORDS = /(?<!\p{L})(?:аль|ат|ан|ас|аш|ад|аз|ар|эль|абу|ибн|имам|хафиз|шейх|сахих\p{L}*|сунан\p{L}*|сунн?а|муснад\p{L}*|мустадр[аи]к\p{L}*|муснаф\p{L}*|мусаннаф\p{L}*|муватт?а|джами\p{L}*|сагир|кабир|кубра|аусат|авсат|сира|ихья|фатх|бари|сильсиля\p{L}*|шу[аъ]\p{L}*|далаиль|зухд|тафсир\p{L}*|бухари|муслим|дауд|давуд|т[иа]рмизи|насаи|маджах?|ахмад|байхаки|хаким|табари|табарани|базз?ар|х[иа]бб?ан|хузайма|даракутни|дарими|малик|я[‘'’,ъ]?[ъл]\p{L}*|касир|хишам|джарир|асакир|альбани|албани|арна\p{L}*|шуайб|хайсами|маджма\p{L}*|хатим|мардавайх|кудс\p{L}*|дия|мухтара|навави|том|стр|см|хадис\p{L}*|сборник\p{L}*|слаб\p{L}*|достоверн\p{L}*|хорош\p{L}*|хасан|очень|известн\p{L}*|отрывок|из|и|в|со слов|переда\p{L}*|сообщил\p{L}*|прив[её]л\p{L}*|приводит\p{L}*|рассказал\p{L}*|иснад\p{L}*|часть|этот|его|своем|своём|от|с|со|и|также|книга|раздел|сура|аят\p{L}*)(?!\p{L})/giu;
+/**
+ * A footnote of the scan: «Абу Дауд 1466, ат-Тирмизи 2928», «Табарани в «аль-Кабир» 1/162», «Хафиз аль-Базар 2276. Очень
+ * слабый хадис»: a line with a number where nearly nothing is left without the names of collections.
+ */
+export function isSourceNote(line: string): boolean {
+  if (line.length > 700 || !/\d/.test(line) || /[\u0621-\u064A]/.test(line)) return false;
+  // «История Багдада, 3/319», «Муслим, Глава о напитках, 108–109».
+  if (/^[«"]?\p{Lu}[^.!?:;()]{3,60}[\s,№]\d[\d/–-]*[.)]?$/u.test(line) && /\d[/–-]\d|, ?\d/.test(line)) return true;
+  const all = (line.match(/\p{L}/gu) ?? []).length, left = (line.replace(NOTE_WORDS, "").match(/\p{L}/gu) ?? []).length;
+  return all >= 4 && left <= Math.max(9, all * 0.22);
+}
+/** «переселенцам; Достоверный хадис «Сахих аль-Джами» 627.»: the notes of the whole text gathered in its last line. */
+const isNoteList = (line: string): boolean => { const parts = line.split(";"); return parts.length > 1 && line.length < 1500 && !/[\u0621-\u064A]/.test(line) && parts.some((x) => isSourceNote(x)) && (parts.every((x) => x.length < 170) || parts.filter((x) => isSourceNote(x)).length > 1); };
+/** «Сура «Аль-Фатиха», аят 1», «(5:21)»: a line of the scan's layout, not of the book. */
+const LAYOUT = /^(?:\(?\s*Сура\s+["«“]?[^"»”]{2,30}["»”]?,?\s*аят\p{L}*\s*\d+(?:\s*[-–]\s*\d+)?\s*\)?|[(\[\s\d:;,.–)\]-]+|\(?(?:это|часть) толковани\p{L}* [^.]{0,60}(?:аят|сур)[^.]{0,70}|источник не найден)\.?$/iu;
+/** «Достоинства «Тасмии»»: a heading goes with what stands under it. */
+const HEADING = /^(?:Достоинств|Толковани|Тафсир|Глава|Причин|Мекканск|Мединск)[^.!?:;]{3,70}$/u;
+/** A line that stands by itself in the scan: it is not glued to its neighbours. */
+export const isAsideLine = (line: string): boolean => LAYOUT.test(line) || isSourceNote(line) || isNoteList(line);
+/** Words that promise more: «Пророк ﷺ сказал:» and the saying that follows are one place. */
+const OPEN_END = /[:،,—–]\s*$/;
+/** Places of a Russian book are about this long; a saying is not cut from the words that introduce it even when it is longer. */
+const RU_PLACE = 800, RU_WHOLE = 1500, RU_SCRAP = 130;
+/**
+ * A Russian book, line by line: a line that ends with a colon goes together with what it introduces, Arabic words with
+ * their translation, a footnote and a scrap of a sentence or two with the place above; long places are cut at sentences.
+ * `sense`: a book that explains the meaning throughout (as-Saadi, «аль-Мухтасар»); in others a place that no script knows
+ * stays without a theme: a wrong «Смысл» is worse than none (Mi 2026-12-22, the notes and hadiths of Ibn Kathir there).
+ */
+const russianBook = (sense: boolean): BookScript => (text) => {
+  const cyr = (p: Span) => (text.slice(p.start, p.end).match(/[а-яё]/giu) ?? []).length;
+  const groups: (Span & { body: number; note?: boolean })[] = [];
+  for (const l of linesOf(text)) {
+    const line = text.slice(l.start, l.end), last = groups.at(-1);
+    if (LAYOUT.test(line)) continue;
+    if (isSourceNote(line) || isNoteList(line)) {
+      // A list of notes to the whole text belongs to no place in particular, unless the text is one place.
+      if (last && isSourceNote(line) && (!line.includes(";") || groups.length === 1)) { last.end = l.end; last.note = true; }
+      continue;
+    }
+    const said = last ? text.slice(last.start, last.body) : "", len = last ? l.end - last.start : 0;
+    // Only the ayah and its translation so far: the explanation stands in the next line.
+    const outside = said.replace(/«[^»]*»/g, "").match(/[а-яё]/giu)?.length ?? 0;
+    const opens = !last?.note && (OPEN_END.test(said) || (outside <= 24 && said.length < 700) || HEADING.test(said));
+    const joins = last && ((opens && len <= RU_WHOLE) || (l.end - l.start < RU_SCRAP && !OPEN_END.test(line) && !HEADING.test(line) && len <= RU_PLACE));
+    if (joins) { last.end = l.end; last.body = l.end; last.note = false; } else groups.push({ ...l, body: l.end });
+  }
+  return groups.flatMap((g) => {
+    // The footnote stays under the last piece; inside a place nothing is cut after a colon.
+    const cut = pieces(text, { start: g.start, end: g.body }, RU_PLACE, RU_WHOLE);
+    cut.at(-1)!.end = g.end;
+    return cut;
+  }).filter((p) => cyr(p) > 15).map((p) => {
+    const m = placeMarks({ ru: text.slice(p.start, p.end) });
+    return { ...p, ...m, themes: m.themes.length ? m.themes.slice(0, MAX_THEMES) : sense ? ["sense"] : [] };
+  });
+};
+export const russian = russianBook(false);
+const russianSense = russianBook(true);
 
 export const BOOK_SCRIPTS: Partial<Record<QuoteBookId, BookScript>> = {
   "ar-tafsir-al-tabari": tabari,
@@ -354,7 +417,8 @@ export const BOOK_SCRIPTS: Partial<Record<QuoteBookId, BookScript>> = {
   "ar-tafseer-tahrir-al-tanwir": byOpening([[/^و?(?:حقيقه|اصل|اطلاق|اشتقاق) |^وال\S+(?: \S+)? ?: /, "word"], [/مناسبه|موقع (?:هذه|هذا)|عقب|انتقال من/, "link"], [/تعليل|استيناف بياني|استئناف بياني|لحكمه|والمقصود/, "why"]]),
   // Adwa al-Bayan explains the Quran by the Quran.
   "adwa-al-bayan": byOpening([[/\[[^\]]{2,20}: ?[٠-٩]+/, "quran"]]),
-  "tafsir-as-saadi-russian": russian, "ru-tafseer-al-saddi": russian, "ru-tafsir-ibne-kahtir": russian, "russian-mokhtasar": russian,
+  "tafsir-as-saadi-russian": russianSense, "ru-tafseer-al-saddi": russianSense, "russian-mokhtasar": russianSense, "ru-tafsir-ibne-kahtir": russian,
+  "ar-tafsir-al-jalalayn": (text) => plain(text).map((p) => (p.themes.length ? p : { ...p, themes: ["sense"] })),
 };
 /** The places of a book's text with their marks (the text as `cleanBookText` gives it). */
 export const bookPlaces = (book: QuoteBookId, text: string): BookPlace[] => (BOOK_SCRIPTS[book] ?? (QUOTE_BOOKS[book].lang === "ru" ? russian : plain))(text);

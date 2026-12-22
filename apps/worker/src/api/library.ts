@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  allSubtopics, isPlaceTheme, isQuoteBook, isThemeSection, libraryQuery, matchScore, paragraphs, PLACE_THEMES, QUOTE_BOOKS, RUKU_ORDER, stemsRu, SURAH_AYAHS, SURAH_NAMES, themeOf, themesFor, THEME_SECTIONS, themesOfSection, THEME_IDS,
+  allSubtopics, isPlaceTheme, isQuoteBook, isThemeSection, libraryQuery, matchScore, paragraphs, PLACE_THEMES, QUOTE_BOOKS, READ_SURAHS, readOfSurah, RUKU_ORDER, stemsRu, SURAH_AYAHS, SURAH_NAMES, themeOf, themesFor, THEME_SECTIONS, themesOfSection, THEME_IDS,
   type PlaceTheme, type QuranTheme, type SubtopicEdits, type ThemeSection,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -34,7 +34,13 @@ const withRef = <T extends { surah: number; ayah: number; to?: number }>(p: T, n
   const t = themesFor([{ surah: p.surah, from: p.ayah, to: p.ayah }], names).themes[0]?.name;
   return { ...p, ref: refOf(p.surah, p.ayah, p.to), key: `${p.surah}:${p.ayah}${p.to && p.to > p.ayah ? `–${p.to}` : ""}`, ...(t ? { topic: t } : {}) };
 };
-const viewCards = (cards: LibraryCard[], names: Names) => cards.map(({ ru, ...x }) => ({ ...withRef(x, names), paras: paragraphs(ru) }));
+/** A place read by hand has its own paragraphs and its main word between asterisks; the texts of the books are parted here. */
+const viewCards = (cards: LibraryCard[], names: Names) => cards.map(({ ru, ...x }) => ({ ...withRef(x, names), paras: x.read ? ru.split("\n\n") : paragraphs(ru) }));
+/** What has been read by hand so far: surah, from which ayah to which, how many places. */
+const READ_LIST = READ_SURAHS.map((s) => {
+  const list = readOfSurah(s), from = Math.min(...list.map((p) => p.ayah)), to = Math.max(...list.map((p) => p.to));
+  return { q: `${s}:${from}-${to}`, name: SURAH_NAMES[s - 1] ?? "", part: from > 1 || to < (SURAH_AYAHS[s - 1] ?? 0) ? `аяты ${from}–${to}` : "", places: list.length };
+});
 
 /** Themes of the Quran named by the words of the question («Адам» → «Сотворение Адама», 2:30–39): one touch shows their ayahs. */
 export function topicsFor(q: string, names: Names, edits: SubtopicEdits, max = 6): { name: string; ref: string; q: string }[] {
@@ -55,11 +61,11 @@ export function topicsFor(q: string, names: Names, edits: SubtopicEdits, max = 6
 library.get("/meta", async (c) => {
   const [counts, fill] = await Promise.all([libraryCounts(c.env), fillState(c.env)]);
   // Opened before the cron came: the filling starts now.
-  if (fill.step !== "done") c.executionCtx.waitUntil(kickLibrary(c.env).catch((e) => console.error("library kick", e)));
+  c.executionCtx.waitUntil(kickLibrary(c.env).catch((e) => console.error("library kick", e)));
   return c.json({
     sections: Object.entries(THEME_SECTIONS).map(([id, title]) => ({ id, title, themes: themesOfSection(id as ThemeSection).map((t) => ({ id: t, title: PLACE_THEMES[t].title })) })),
     books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, name: b.book, author: b.author, lang: b.lang, group: b.group })),
-    counts, filled: Math.round(fillShare(fill) * 100), scanAyahs: SCAN_AYAHS,
+    counts, read: READ_LIST, filled: Math.round(fillShare(fill) * 100), scanAyahs: SCAN_AYAHS,
   });
 });
 

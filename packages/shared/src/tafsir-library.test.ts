@@ -44,9 +44,15 @@ test("у каждой книги свой разборщик: места иду�
     let end = 0;
     const places = bookPlaces(book, text);
     assert.ok(places.length, book);
-    for (const p of places) { assert.ok(p.start >= end && p.end > p.start && p.end <= text.length, book); assert.ok(p.themes.length >= 1 && p.themes.length <= MAX_THEMES && p.themes.every(isPlaceTheme), book); end = p.end; }
+    for (const p of places) { assert.ok(p.start >= end && p.end > p.start && p.end <= text.length, book); assert.ok(p.themes.length <= MAX_THEMES && p.themes.every(isPlaceTheme), book); end = p.end; }
   }
   assert.ok(bookPlaces("ar-tafsir-al-tabari", TABARI).some((p) => p.who?.includes("аль-Хасан аль-Басри") || p.themes.includes("athar")), "слова Табиина у ат-Табари");
+});
+
+test("место, о теме которого ничего не известно, остаётся без темы: «Смысл» не свалка", () => {
+  assert.deepEqual(placeMarks({ ru: "Подробнее об этом рассказывают многие книги." }).themes, []);
+  const cut = russianSurah("ru-tafseer-al-saddi", [{ ayah: 1, text: "Люди слышат эти слова каждый день.\n\nПророк ﷺ сказал: «Дела оцениваются по намерениям». Хадис передал аль-Бухари." }]);
+  assert.ok(cut.some((p) => p.themes[0] === "hadith")); assert.ok(cut.every((p) => p.themes[0] !== "sense"));
 });
 
 test("кусочек, который выбрал ИИ: первой идёт его метка, без метки и слов — «Смысл»", () => {

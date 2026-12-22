@@ -1,5 +1,5 @@
 import {
-  ayahOfPassage, bookPlaces, cleanBookText, ftsQuery, isPlaceTheme, isQuoteBook, isQuoteTag, LIBRARY_BOOKS, libraryCovers, libraryQuery, passageMarks, placeMarks, PLACE_THEMES, QUOTE_BOOKS, russianPlaces,
+  ayahOfPassage, bookPlaces, cleanBookText, ftsQuery, isPlaceTheme, isQuoteBook, isQuoteTag, LIBRARY_BOOKS, libraryCovers, libraryQuery, passageMarks, placeMarks, PLACE_THEMES, QUOTE_BOOKS, READ_SURAHS, readOfSurah, russianPlaces,
   russianSurah, SURAH_AYAHS, stemsAr, stemsRu, THEMES_V, themesOfSection, withoutRuMarks,
   type BookPlace, type LibraryQuery, type PlaceMarks, type PlaceTheme, type QuoteBookId, type QuoteModeId, type TafsirQuote, type ThemeSection,
 } from "@montazher/shared";
@@ -13,13 +13,18 @@ import { translateParts } from "./tafsir-translate.ts";
  * this file asks an AI. What is written here is a copy: the readings themselves stay in R2, so the base can be filled anew.
  */
 
-type Origin = "quote" | "place" | "whole" | "book";
+/** `read`: a place read and translated by hand (`tafsir-read.ts`); the rest is cut by the scripts or chosen by the AI. */
+type Origin = "read" | "quote" | "place" | "whole" | "book";
+/** What a place read by hand has beside the common marks: the caption under the ayah and whose words it gives. */
+type Marks = PlaceMarks & { stamp?: string; by?: string };
 export interface NewPlace {
-  origin: Origin; book: QuoteBookId; surah: number; ayah: number; to?: number; pos?: number; ar?: string; ru: string; src?: string; marks: PlaceMarks;
+  origin: Origin; book: QuoteBookId; surah: number; ayah: number; to?: number; pos?: number; ar?: string; ru: string; src?: string; marks: Marks;
+  /** Words the number of the place is made of, when they are not the passage itself. */
+  key?: string;
   /** The AI's reading that chose the passage. */
   pick?: { pass: string; tag: string; why?: string };
 }
-interface PlaceRow { n: number; origin: Origin; book: QuoteBookId; surah: number; ayah: number; ayah_to: number; pos: number; main: PlaceTheme; marks: string; ar: string | null; ru: string; src: string }
+interface PlaceRow { n: number; origin: Origin; book: QuoteBookId; surah: number; ayah: number; ayah_to: number; pos: number; main: PlaceTheme | ""; marks: string; ar: string | null; ru: string; src: string }
 
 const parse = <T>(s: string | null | undefined): T | null => { try { return s ? (JSON.parse(s) as T) : null; } catch { return null; } };
 
@@ -34,12 +39,12 @@ export async function keepPlaces(db: D1Database, places: readonly NewPlace[]): P
   const at = Date.now();
   const rows = new Map<number, Record<string, unknown>>(), links: [string, number][] = [], picks: [number, string, string, string | null][] = [];
   for (const p of places) {
-    const n = await placeNumber(p.book, p.ar || `${p.surah}|${p.ru}`);
+    const n = await placeNumber(p.book, p.key ?? (p.ar || `${p.surah}|${p.ru}`));
     for (const t of p.marks.themes) links.push([t, n]);
     if (p.pick) picks.push([n, p.pick.pass, p.pick.tag, p.pick.why ?? null]);
     if (!rows.has(n)) rows.set(n, {
-      n, o: p.origin, b: p.book, s: p.surah, a: p.ayah, t: Math.max(p.to ?? p.ayah, p.ayah), p: p.pos ?? 0, m: p.marks.themes[0] ?? "sense", k: JSON.stringify(p.marks), ar: p.ar ?? null, ru: p.ru, c: p.src ?? "",
-      sr: stemsRu(p.ru), sa: stemsAr([p.ar ?? "", p.marks.word ?? "", p.ru].join(" ")),
+      n, o: p.origin, b: p.book, s: p.surah, a: p.ayah, t: Math.max(p.to ?? p.ayah, p.ayah), p: p.pos ?? 0, m: p.marks.themes[0] ?? "", k: JSON.stringify(p.marks), ar: p.ar ?? null, ru: p.ru, c: p.src ?? "",
+      sr: stemsRu([p.marks.stamp ?? "", p.ru].join(" ")), sa: stemsAr([p.ar ?? "", p.marks.word ?? "", p.ru].join(" ")),
     });
   }
   const chunks: string[] = [];
@@ -113,10 +118,14 @@ export async function fromLibrary(env: Pick<Env, "DB">, r: Omit<Reading, "key" |
 export interface LibraryCard {
   id: string; origin: Origin; book: string; title: string; name: string; surah: number; ayah: number; to: number;
   themes: PlaceTheme[]; word?: string; who?: string[]; refs?: string[]; grade?: PlaceMarks["grade"]; own?: boolean; israil?: boolean; why?: string; ar?: string; ru: string; translated: boolean;
+  /** Read and translated by hand; `stamp` is its caption under the ayah, `by` — whose words. */
+  read?: boolean; stamp?: string; by?: string;
 }
 export interface LibraryAsk { q: string; section?: ThemeSection; theme?: PlaceTheme; book?: QuoteBookId; offset?: number; limit?: number }
 export interface LibraryAnswer {
   total: number; cards: LibraryCard[]; at: LibraryQuery["at"];
+  /** How many of them were read by hand: these come first. */
+  read: number;
   /** How many places each theme and each book has in this question (before the choice of a theme or a book). */
   themes: Record<string, number>; books: Record<string, number>;
   /** Not all the words of the question stand together anywhere: places with some of them are shown. */
@@ -129,11 +138,12 @@ export interface LibraryAnswer {
 }
 
 const card = (r: PlaceRow, why?: string | null): LibraryCard => {
-  const m = parse<PlaceMarks>(r.marks) ?? { themes: [r.main] };
+  const m: Marks = parse<Marks>(r.marks) ?? { themes: isPlaceTheme(r.main) ? [r.main] : [] };
   const b = QUOTE_BOOKS[r.book] ?? { title: r.book, book: "", lang: "ar" };
   return {
     id: r.n.toString(36), origin: r.origin, book: r.book, title: b.title, name: b.book, surah: r.surah, ayah: r.ayah, to: r.ayah_to, themes: m.themes.filter(isPlaceTheme),
     ...(m.word ? { word: m.word } : {}), ...(m.who?.length ? { who: m.who } : {}), ...(m.refs?.length ? { refs: m.refs } : {}), ...(m.grade ? { grade: m.grade } : {}), ...(m.own ? { own: true } : {}), ...(m.israil ? { israil: true } : {}),
+    ...(r.origin === "read" ? { read: true, ...(m.stamp ? { stamp: m.stamp } : {}), ...(m.by ? { by: m.by } : {}) } : {}),
     ...(why ? { why } : {}), ...(r.ar ? { ar: r.ar } : {}), ru: r.ru, translated: b.lang !== "ru",
   };
 };
@@ -145,7 +155,7 @@ export async function searchLibrary(env: Pick<Env, "DB">, ask: LibraryAsk): Prom
   const genre = ask.theme || ask.section ? undefined : q.genre;
   const theme = ask.theme ?? (genre && "theme" in genre ? genre.theme : undefined), section = theme ? undefined : ask.section ?? (genre && "section" in genre ? genre.section : undefined);
   const said = genre ? (theme ? { theme } : { section }) : {};
-  const empty: LibraryAnswer = { total: 0, cards: [], at: q.at, themes: {}, books: {}, ...said, ...(genre && q.rest !== undefined ? { rest: q.rest } : {}), ...(q.ru.length + q.ar.length ? { words: true } : {}) };
+  const empty: LibraryAnswer = { total: 0, read: 0, cards: [], at: q.at, themes: {}, books: {}, ...said, ...(genre && q.rest !== undefined ? { rest: q.rest } : {}), ...(q.ru.length + q.ar.length ? { words: true } : {}) };
   const words = q.ru.length + q.ar.length > 0;
   if (!words && !q.at && !theme && !section && !ask.book) return empty;
   const limit = Math.min(50, Math.max(1, ask.limit ?? 20)), offset = Math.max(0, ask.offset ?? 0);
@@ -160,17 +170,17 @@ export async function searchLibrary(env: Pick<Env, "DB">, ask: LibraryAsk): Prom
     // Keys of the lists in the code only (checked by the route), never the user's text.
     const inThemes = themes ? ` ${and} EXISTS (SELECT 1 FROM tafsir_place_themes t WHERE t.n = p.n AND t.theme IN (${themes.map((t) => `'${t}'`).join(",")}))` : "";
     const inBook = ask.book ? ` ${inThemes ? "AND" : and} p.book = '${ask.book}'` : "";
-    // In ayahs: as the books go; by words: the closest first, a place whose main theme is the chosen one before the others.
+    // What was read by hand stands first. In ayahs: as the books go; by words: the closest first, a place whose main theme is the chosen one before the others.
     const main = themes ? `(p.main IN (${themes.map((t) => `'${t}'`).join(",")})) DESC, ` : "";
-    const order = match === null ? `p.surah, p.ayah, ${main}(p.origin <> 'book') DESC, p.book, p.pos` : `${main}h.r, p.surah, p.ayah`;
+    const order = `(p.origin = 'read') DESC, ${match === null ? `p.surah, p.ayah, p.ayah_to DESC, ${main}(p.origin <> 'book') DESC, CASE p.origin WHEN 'read' THEN '' ELSE p.book END, p.pos` : `${main}h.r, p.surah, p.ayah`}`;
     const [count, byTheme, byBook, list] = await env.DB.batch([
-      env.DB.prepare(`SELECT COUNT(*) AS x ${base}${inThemes}${inBook}`).bind(...args),
+      env.DB.prepare(`SELECT COUNT(*) AS x, COALESCE(SUM(p.origin = 'read'), 0) AS read ${base}${inThemes}${inBook}`).bind(...args),
       env.DB.prepare(`SELECT t.theme AS k, COUNT(*) AS x FROM (SELECT p.n AS n ${base}${ask.book ? ` ${and} p.book = '${ask.book}'` : ""}) z JOIN tafsir_place_themes t ON t.n = z.n GROUP BY t.theme`).bind(...args),
       env.DB.prepare(`SELECT p.book AS k, COUNT(*) AS x ${base}${inThemes} GROUP BY p.book`).bind(...args),
       env.DB.prepare(`SELECT p.*, (SELECT k.why FROM tafsir_picks k WHERE k.n = p.n AND k.why IS NOT NULL LIMIT 1) AS why ${base}${inThemes}${inBook} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`).bind(...args),
-    ]) as unknown as [{ results: { x: number }[] }, { results: { k: string; x: number }[] }, { results: { k: string; x: number }[] }, { results: (PlaceRow & { why: string | null })[] }];
+    ]) as unknown as [{ results: { x: number; read: number }[] }, { results: { k: string; x: number }[] }, { results: { k: string; x: number }[] }, { results: (PlaceRow & { why: string | null })[] }];
     const counts = (r: { results: { k: string; x: number }[] }) => Object.fromEntries(r.results.map((x) => [x.k, x.x]));
-    return { total: count.results[0]?.x ?? 0, themes: counts(byTheme), books: counts(byBook), cards: list.results.map((r) => card(r, r.why)) };
+    return { total: count.results[0]?.x ?? 0, read: count.results[0]?.read ?? 0, themes: counts(byTheme), books: counts(byBook), cards: list.results.map((r) => card(r, r.why)) };
   };
   if (!words) return { ...empty, ...await run(null) };
   const all = await run(ftsQuery(q));
@@ -220,7 +230,6 @@ export async function placeOfBook(env: Env, book: QuoteBookId, surah: number, ay
 export async function keepPlace(env: Pick<Env, "DB">, book: QuoteBookId, at: { surah: number; ayah: number }, p: { ar: string; themes: PlaceTheme[] }, ru: string): Promise<LibraryCard> {
   const m = placeMarks({ ar: p.ar, ru });
   const marks: PlaceMarks = { ...m, themes: [...new Set([...p.themes.filter((t) => t !== "sense"), ...m.themes])].slice(0, 6) };
-  if (!marks.themes.length) marks.themes = ["sense"];
   await keepPlaces(env.DB, [{ origin: "place", book, surah: at.surah, ayah: at.ayah, pos: at.ayah * 1000, ar: p.ar, ru, marks }]);
   const n = await placeNumber(book, p.ar);
   return card((await env.DB.prepare(`SELECT * FROM tafsir_places WHERE n = ?`).bind(n).first<PlaceRow>())!);
@@ -229,9 +238,9 @@ export async function keepPlace(env: Pick<Env, "DB">, book: QuoteBookId, at: { s
 // ---------- filling: what was translated before the library, then the Russian books ----------
 
 /** Raised to fill the library anew from the start (a new book in `LIBRARY_BOOKS`, another cut of the Russian texts). */
-const FILL_V = 1;
-interface FillState { v: number; step: "quotes" | "whole" | "books" | "done"; cursor?: string; i: number; kept: number; failed: number }
-const START: FillState = { v: FILL_V, step: "quotes", i: 0, kept: 0, failed: 0 };
+const FILL_V = 2;
+interface FillState { v: number; step: "clear" | "quotes" | "whole" | "books" | "done"; cursor?: string; i: number; kept: number; failed: number }
+const START: FillState = { v: FILL_V, step: "clear", i: 0, kept: 0, failed: 0 };
 const readState = async <T>(db: D1Database, k: string) => { const r = await db.prepare(`SELECT v, updated_at FROM tafsir_lib_state WHERE k = ?`).bind(k).first<{ v: string; updated_at: number }>(); return r ? { v: parse<T>(r.v), at: r.updated_at } : null; };
 const writeState = (db: D1Database, k: string, v: unknown) => db.prepare(`INSERT INTO tafsir_lib_state (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at`).bind(k, JSON.stringify(v), Date.now()).run();
 
@@ -242,10 +251,11 @@ export async function fillState(env: Pick<Env, "DB">): Promise<FillState> {
 /** Share of the filling that is done, for the page. */
 export const fillShare = (s: FillState): number => (s.step === "done" ? 1 : s.step === "books" ? 0.1 + 0.9 * (s.i / (LIBRARY_BOOKS.length * 114)) : s.step === "whole" ? 0.08 : 0.02);
 
-/** Work left: filling, or places marked by an older list of themes. */
+/** Work left: places read by hand that are not in the base yet, filling, or places marked by an older list of themes. */
 async function workLeft(env: Pick<Env, "DB">): Promise<boolean> {
+  if ((await readLeft(env)).length) return true;
   if ((await fillState(env)).step !== "done") return true;
-  return Boolean(await env.DB.prepare(`SELECT 1 AS x FROM tafsir_places WHERE marks_v < ? LIMIT 1`).bind(THEMES_V).first());
+  return Boolean(await env.DB.prepare(`SELECT 1 AS x FROM tafsir_places WHERE marks_v < ? AND origin <> 'read' LIMIT 1`).bind(THEMES_V).first());
 }
 /** A step may be cut off by a deploy; after this long another may take the work over. */
 const LOCK_MS = 4 * 60_000;
@@ -263,6 +273,7 @@ export async function runLibraryMessage(env: Env, ms = 25_000, f: typeof fetch =
   let more = false;
   try {
     const until = now + ms;
+    for (const surah of await readLeft(env)) await keepRead(env, surah);
     let s = await fillState(env);
     while (s.step !== "done" && Date.now() < until) { s = await fillStep(env, s, f); await writeState(env.DB, "fill", s); }
     more = s.step !== "done";
@@ -272,7 +283,37 @@ export async function runLibraryMessage(env: Env, ms = 25_000, f: typeof fetch =
   if (more) await env.RENDER_QUEUE.send({ lib: "fill" });
 }
 
+// ---------- places read by hand: they come with the code ----------
+
+/** The print of what the code has for each surah; another print in the base — the surah is put in anew. */
+let prints: Promise<Map<number, string>> | undefined;
+const readPrints = () => (prints ??= Promise.all(READ_SURAHS.map(async (s) => [s, await sha16(JSON.stringify(readOfSurah(s)))] as const)).then((x) => new Map(x)));
+/** Surahs whose places read by hand differ between the code and the base (also those taken out of the code). */
+async function readLeft(env: Pick<Env, "DB">): Promise<number[]> {
+  const have = (await readState<Record<string, string>>(env.DB, "read"))?.v ?? {}, want = await readPrints();
+  return [...new Set([...want.keys(), ...Object.keys(have).map(Number)])].filter((s) => have[s] !== want.get(s)).sort((a, b) => a - b);
+}
+/** One surah of places read by hand: the old ones go, those of the code take their place. */
+async function keepRead(env: Pick<Env, "DB">, surah: number): Promise<void> {
+  const db = env.DB, old = `SELECT n FROM tafsir_places WHERE origin = 'read' AND surah = ?`;
+  await db.batch([`DELETE FROM tafsir_fts WHERE rowid IN (${old})`, `DELETE FROM tafsir_place_themes WHERE n IN (${old})`, `DELETE FROM tafsir_places WHERE origin = 'read' AND surah = ?`].map((q) => db.prepare(q).bind(surah)));
+  await keepPlaces(db, readOfSurah(surah).map((p, i) => ({
+    origin: "read", key: `read|${p.surah}:${p.ayah}|${p.stamp}`, book: p.book, surah, ayah: p.ayah, to: p.to, pos: i, ar: p.ar, ru: p.ru, marks: { themes: p.themes, stamp: p.stamp, ...(p.by ? { by: p.by } : {}) },
+  })));
+  const have = (await readState<Record<string, string>>(db, "read"))?.v ?? {}, print = (await readPrints()).get(surah);
+  if (print) have[surah] = print; else delete have[surah];
+  await writeState(db, "read", have);
+}
+
+/** Rows of one step of clearing. */
+const CLEAR = 1500;
 async function fillStep(env: Env, s: FillState, f: typeof fetch): Promise<FillState> {
+  if (s.step === "clear") {
+    // The texts cut by the scripts are cut anew; what the AI chose or translated by the button stays.
+    const old = `SELECT n FROM tafsir_places WHERE origin IN ('book', 'whole') AND n NOT IN (SELECT n FROM tafsir_picks) ORDER BY n LIMIT ${CLEAR}`;
+    const gone = (await env.DB.batch([`DELETE FROM tafsir_fts WHERE rowid IN (${old})`, `DELETE FROM tafsir_place_themes WHERE n IN (${old})`, `DELETE FROM tafsir_places WHERE n IN (${old})`].map((q) => env.DB.prepare(q))))[2]!.meta.changes;
+    return gone < CLEAR ? { ...s, step: "quotes" } : s;
+  }
   if (s.step === "quotes") {
     const page = await env.BUCKET.list({ prefix: "quran-cache/quotes/", limit: 60, ...(s.cursor ? { cursor: s.cursor } : {}) });
     let kept = 0, failed = 0;
@@ -340,14 +381,14 @@ async function surahOfBook(book: string, surah: number, f: typeof fetch): Promis
 
 /** The list of themes has changed (`THEMES_V`): the next places are marked anew, from their own words. */
 async function markAnew(env: Pick<Env, "DB">): Promise<number> {
-  const { results } = await env.DB.prepare(`SELECT p.*, (SELECT k.tag FROM tafsir_picks k WHERE k.n = p.n LIMIT 1) AS tag FROM tafsir_places p WHERE p.marks_v < ? LIMIT 100`).bind(THEMES_V).all<PlaceRow & { tag: string | null }>();
+  const { results } = await env.DB.prepare(`SELECT p.*, (SELECT k.tag FROM tafsir_picks k WHERE k.n = p.n LIMIT 1) AS tag FROM tafsir_places p WHERE p.marks_v < ? AND p.origin <> 'read' LIMIT 100`).bind(THEMES_V).all<PlaceRow & { tag: string | null }>();
   if (!results.length) return 0;
   const rows = results.map((r) => {
     const m = passageMarks({ ...(r.ar ? { ar: r.ar } : {}), ru: r.ru, ...(r.tag ? { tag: r.tag } : {}) });
     const was = parse<PlaceMarks>(r.marks);
     // What the layout of the book told (the word, whose reflection it is) is not seen in the passage alone.
     const marks = { ...m, ...(was?.word && !m.word ? { word: was.word } : {}), ...(was?.who && !m.who ? { who: was.who } : {}) };
-    return { n: r.n, m: marks.themes[0]!, k: JSON.stringify(marks), t: marks.themes };
+    return { n: r.n, m: marks.themes[0] ?? "", k: JSON.stringify(marks), t: marks.themes };
   });
   const j = JSON.stringify(rows.map(({ n, m, k }) => ({ n, m, k })));
   await env.DB.batch([
@@ -359,11 +400,11 @@ async function markAnew(env: Pick<Env, "DB">): Promise<number> {
 }
 
 /** How much the library holds, for the empty page. */
-export async function libraryCounts(env: Pick<Env, "DB">): Promise<{ places: number; translated: number; themes: Record<string, number> }> {
+export async function libraryCounts(env: Pick<Env, "DB">): Promise<{ places: number; translated: number; read: number; themes: Record<string, number> }> {
   const [a, t] = await env.DB.batch([
-    env.DB.prepare(`SELECT COUNT(*) AS places, COALESCE(SUM(origin <> 'book'), 0) AS translated FROM tafsir_places`),
+    env.DB.prepare(`SELECT COUNT(*) AS places, COALESCE(SUM(origin NOT IN ('book', 'read')), 0) AS translated, COALESCE(SUM(origin = 'read'), 0) AS read FROM tafsir_places`),
     env.DB.prepare(`SELECT theme AS k, COUNT(*) AS x FROM tafsir_place_themes GROUP BY theme`),
-  ]) as unknown as [{ results: { places: number; translated: number }[] }, { results: { k: string; x: number }[] }];
-  return { places: a.results[0]?.places ?? 0, translated: a.results[0]?.translated ?? 0, themes: Object.fromEntries(t.results.filter((x) => Object.hasOwn(PLACE_THEMES, x.k)).map((x) => [x.k, x.x])) };
+  ]) as unknown as [{ results: { places: number; translated: number; read: number }[] }, { results: { k: string; x: number }[] }];
+  return { places: a.results[0]?.places ?? 0, translated: a.results[0]?.translated ?? 0, read: a.results[0]?.read ?? 0, themes: Object.fromEntries(t.results.filter((x) => Object.hasOwn(PLACE_THEMES, x.k)).map((x) => [x.k, x.x])) };
 }
 

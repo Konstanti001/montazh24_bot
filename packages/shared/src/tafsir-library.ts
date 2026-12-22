@@ -2,7 +2,7 @@ import { arPlain } from "./factory.ts";
 import { SURAH_AYAHS, SURAH_NAMES } from "./quran.ts";
 import type { PlaceTheme, ThemeSection } from "./tafsir-themes.ts";
 import { cleanBookText, QUOTE_BOOKS, QUOTE_MODES, quoteBudget, type QuoteBookId, type QuoteModeId } from "./tafsir-quotes.ts";
-import { bookPlaces, russian, type PlaceMarks } from "./tafsir-scripts.ts";
+import { bookPlaces, isAsideLine, russian, type PlaceMarks } from "./tafsir-scripts.ts";
 
 /**
  * «Библиотека тафсиров» (Mi 2026-12-22): everything the bot has already read and translated from the tafsirs, and the
@@ -148,6 +148,14 @@ export function matchScore(q: Pick<LibraryQuery, "ru" | "ar">, t: { s_ru: string
 const NOTE_PREV = /\(?\s*(?:тафсир|толкование) (?:этого |данного )?аята (?:находится |см\. |смотрите )(?:на|в|к) (?:предыдущ|следующ)\p{L}* аят\p{L}*\s*\)?\.?/giu;
 const NOTE_NEXT = /\(?\s*(?:\.{2,}|…)?\s*\(?(?:продолжение(?: тафсира)?|начало) (?:в|с) (?:следующе[мй]|предыдуще[мй]|предыдущего) (?:аят\p{L}*|сур\p{L}*)\s*(?:\.{2,}|…)?\s*\)?\.*/giu;
 /**
+ * Arabic whose words the scan glued together («قُمِٱلَّيلَإِلاَّقَلِيلاً»): a word longer than any in the Quran, or an ending inside a
+ * word (ة, tanwin, the article's alif after two letters).
+ */
+const isGlued = (run: string): boolean => run.split(/[\s۝*،؛؟٠-٩]+/).some((w) => {
+  const bare = w.replace(/[^\u0621-\u063A\u0641-\u064A\u0671]/g, "");
+  return bare.length > 13 || /ة[^\s\u0621-\u064A]*[\u0621-\u064A]/.test(w) || /[\u064B-\u064D][^\u0621-\u064A]*(?![اىٱ])[\u0621-\u064A]/.test(w) || /^.{4,}ٱ/.test(bare) || /^.{3,}ٱ/.test(bare.replace(/^[وف]/, ""));
+});
+/**
  * A Russian text put in order for reading: the scan's hyphens and broken lines are joined, the Arabic whose words the
  * scan glued together is left out (it cannot be read), the blessing on the Prophet is the sign ﷺ, spaces and dashes stand
  * where they should. The words themselves are not touched.
@@ -155,17 +163,24 @@ const NOTE_NEXT = /\(?\s*(?:\.{2,}|…)?\s*\(?(?:продолжение(?: та�
 export function tidyRussian(text: string): string {
   let t = text.normalize("NFC").replace(/\r/g, "").replace(/[\u00AD\u200B-\u200F\u202A-\u202E\uFEFF\uE000-\uF8FF]/g, "").replace(/¬\s*/g, "");
   t = t.replace(NOTE_NEXT, " ").replace(NOTE_PREV, " ");
-  // Glued Arabic: a run of 15 letters and more without a space, with its brackets; other Arabic of the line stays.
-  const glued = "[\\u0600-\\u06FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]{15,}";
-  t = t.replace(new RegExp(`\\s*[﴾﴿({«]\\s*(?:[\\u0600-\\u06FF\\s،.]*)${glued}(?:[\\u0600-\\u06FF\\s،.]*)[﴾﴿)}»]\\s*`, "gu"), " ").replace(new RegExp(glued, "gu"), " ");
+  // Glued Arabic goes out whole, with its brackets: an ayah is never left with words missing from its middle.
+  t = t.replace(/([﴾﴿({«]\s*)?([\u0621-\u06FF\uFB50-\uFD3D\uFD50-\uFDF9\uFE70-\uFEFC](?:[\u0600-\u06FF\uFB50-\uFD3D\uFD50-\uFDF9\uFE70-\uFEFC\s*]*[\u0600-\u06FF\uFB50-\uFD3D\uFD50-\uFDF9\uFE70-\uFEFC])?)(\s*[﴾﴿)}»])?/gu, (m, a: string | undefined, ar: string, b: string | undefined) => (!isGlued(ar) ? m : a && b ? " " : `${a ?? ""} ${b ?? ""}`));
+  t = t.replace(/(?<![\u0600-\u06FF]\s?)[﴾﴿]\s*(?![\u0600-\u06FF])/gu, " ");
+  // The ayah sign of a mushaf inside the translation.
+  t = t.replace(/(?<=[^\u0600-\u06FF\s])\s*۝\s*(?=[^\u0600-\u06FF\s])/gu, " ").replace(/(?<=[\s,])\*(?=\s)/g, " ");
   t = t.replace(/﴾\s*([^﴾﴿]{1,400}?)\s*﴿/g, "﴿$1﴾");
   const pbuh = "[Дд]а благословит (?:его|Его) Аллах и (?:да )?приветс\\p{L}*";
   t = t.replace(new RegExp(`\\s*\\(\\s*${pbuh}[\\s!»]*\\)`, "gu"), " ﷺ").replace(new RegExp(`,?\\s*${pbuh}\\s*,?`, "gu"), " ﷺ").replace(/\s*\(\s*[Мм]ир ему и благословение(?: Аллаха)?!?\s*\)/gu, " ﷺ");
   t = t.replace(/\s*\(\s*([Дд]а|[Мм]ир) ([^()]{2,50}?)\s*!?\s*\)/gu, (_m, a: string, b: string) => ` (${a.toLowerCase()} ${b})`);
   t = t.replace(/‘‘|’’|``/g, "\"").replace(/(\p{Ll})- (\p{Ll})/gu, "$1$2");
   // A line broken in the middle of a sentence is joined with the next one; a blank line parts paragraphs only after a full stop.
-  t = t.split("\n").map((l) => l.replace(/[ \t\u00A0]+/g, " ").trim()).filter(Boolean).reduce((a, l) => (!a ? l : /[.!?…»:;)]$/.test(a) && !/^[\p{Ll},;)–—-]/u.test(l) ? `${a}\n${l}` : `${a} ${l}`), "");
-  t = t.replace(/ +([,.;:!?…)»])/g, "$1").replace(/([(«]) +/g, "$1").replace(/(\p{L}|[,;:!?.])\(/gu, "$1 (").replace(/([а-яё][,;:!?]|[а-яё]{2}\.)(?=[\p{L}«])/giu, "$1 ").replace(/\)(?=[\p{L}«])/gu, ") ")
+  // Footnotes and page headings keep their own lines, whatever stands around them.
+  let aside = false;
+  t = t.split("\n").map((l) => l.replace(/[ \t\u00A0]+/g, " ").trim()).filter(Boolean).reduce((a, l) => {
+    const was = aside; aside = isAsideLine(l);
+    return !a ? l : was || aside || (/[.!?…»:;)]$/.test(a) && !/^(?:[\p{Ll},;)–—-]|\(\d)/u.test(l)) ? `${a}\n${l}` : `${a} ${l}`;
+  }, "");
+  t = t.replace(/ +([,.;:!?…)»])/g, "$1").replace(/([(«]) +/g, "$1").replace(/(\p{L}|[,;:!?.])\(/gu, "$1 (").replace(/([а-яё][,;:!?]|[а-яё]{2}\.)(?=[\p{L}«])/giu, "$1 ").replace(/\)(?=[\p{L}«])/gu, ") ").replace(/»(?=[\p{L}(‘])/gu, "» ").replace(/([»)]\.)(?=[\p{Lu}«‘])/gu, "$1 ")
     .replace(/(\p{Script=Arabic})(?=[а-яё])/giu, "$1 ").replace(/([а-яё])(?=[\u0621-\u064A])/giu, "$1 ").replace(/(\s)[-−―](\s)/g, "$1—$2").replace(/([.!?»…])([–—])(?=\s|\p{L})/gu, "$1 $2").replace(/ ﷺ(?=\p{L})/gu, " ﷺ ").replace(/\([\s:.,…]*\)|«[\s:.,…]*»/g, "").replace(/ {2,}/g, " ").replace(/^[\s,;:.)»—-]+(?=[\p{Lu}«(])/u, "").replace(/^'|'$/g, "");
   return t.trim();
 }
