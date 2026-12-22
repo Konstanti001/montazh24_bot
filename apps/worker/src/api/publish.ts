@@ -8,7 +8,7 @@ import {
   enqueue, getItem, isAuto, itemReady, itemTexts, lanesOf, ownLane, publishMore, putLane, release, syncQueue, targetsOf, type QueueItem,
 } from "../lib/publish-queue.ts";
 import {
-  accessToken, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, pinterestApi, PLATFORM_NAMES, PLATFORMS, platformReady,
+  accessToken, APPS, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORMS, platformReady,
   publishEnabled, PublishError, saveAccount, type Platform, type PublicationRow,
 } from "../lib/publish.ts";
 import { presign } from "../lib/r2.ts";
@@ -71,7 +71,7 @@ async function view(env: Env, uid: number) {
         id: p, name: PLATFORM_NAMES[p], ready: platformReady(env, p), connected: Boolean(a), account: a?.account_name ?? null, handle: a?.handle ?? null,
         on: a ? a.enabled === 1 : false, reauth: Boolean(a?.error),
         ...(p === "youtube" ? { privacy: a?.privacy ?? "public" } : {}),
-        ...(p === "pinterest" ? { board: a?.board_id ? { id: a.board_id, name: a.board_name ?? "" } : null, trial: pinterestApi(env).includes("sandbox") } : {}),
+        ...(p === "pinterest" ? { board: a?.board_id ? { id: a.board_id, name: a.board_name ?? "" } : null, trial: APPS.pinterest.trial } : {}),
       };
     }),
     lanes: [...lanes.values()].filter((l) => l.id === own || used.has(l.id)).map((l) => ({ id: l.id === own ? "own" : l.id, name: l.name, times: l.times, tz: l.tz })),
@@ -174,14 +174,14 @@ async function pinterestAccess(env: Env, uid: number): Promise<string> {
     throw e;
   }
 }
-publish.get("/boards", async (c) => c.json({ boards: await listBoards(c.env, await pinterestAccess(c.env, c.get("user").id)) }));
+publish.get("/boards", async (c) => c.json({ boards: await listBoards(await pinterestAccess(c.env, c.get("user").id)) }));
 /** A new board on the person's Pinterest; it becomes the one the reels go to. */
 publish.post("/boards", async (c) => {
   const uid = c.get("user").id;
   const b = await c.req.json<{ name?: unknown }>().catch(() => ({} as never));
   const name = String(b.name ?? "").replace(/\s+/g, " ").trim().slice(0, 50);
   if (!name) return c.json({ error: "bad_request", detail: "Напишите название доски." }, 400);
-  const board = await createBoard(c.env, await pinterestAccess(c.env, uid), name);
+  const board = await createBoard(await pinterestAccess(c.env, uid), name);
   await c.env.DB.prepare(`UPDATE social_accounts SET board_id = ?, board_name = ?, updated_at = ? WHERE user_id = ? AND platform = 'pinterest'`).bind(board.id, board.name, Date.now(), uid).run();
   return c.json(await view(c.env, uid));
 });

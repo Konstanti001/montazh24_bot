@@ -8,3 +8,14 @@ export class PublishError extends Error {
   code: string;
   constructor(userText: string, code = "failed") { super(userText); this.userText = userText; this.code = code; }
 }
+
+/**
+ * The apps we made on the platforms (2026-12-22). These ids are public: every sign-in link carries them. Only the
+ * app's secret key is a secret in GitHub, so the owner has one key to put there per platform.
+ */
+export const APPS = {
+  /** Meta «Basair Publisher»; `config` is the set of rights made in the app's «API setup with Unified login». */
+  instagram: { id: "1202662982117676", config: "946759471762833" },
+  /** Pinterest «Басаир Publisher». `trial`: until Pinterest gives Standard access, Pins go to its sandbox. */
+  pinterest: { id: "1659918", trial: true },
+} as const;

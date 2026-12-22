@@ -10,10 +10,9 @@ import { planLane } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { postOutcome } from "../factory/outcome.ts";
 import {
-  accessToken, getAccount, getPublication, listAccounts, newPubId, panelUrl, PLATFORM_NAMES, PLATFORMS, postTexts, publishEnabled, PublishError,
-  sealToken, type AccountRow, type Platform, type PublicationRow,
+  accessToken, getAccount, getPublication, listAccounts, newPubId, panelUrl, PLATFORM_NAMES, PLATFORMS, postTexts, publishEnabled,
+  type AccountRow, type Platform, type PublicationRow,
 } from "./publish.ts";
-import { instagramRenew } from "./publish-instagram.ts";
 import { quranCaption } from "./quran.ts";
 import { escapeHtml, Telegram } from "./telegram.ts";
 
@@ -190,7 +189,7 @@ export async function runRelease(env: Env, id: string, now = Date.now()): Promis
   if (q) await releaseDue(env, q.user_id, now, false);
 }
 
-/** Every 10 minutes: the queue, uploads that were cut off, the check of what went out, Instagram's 60-day tokens. */
+/** Every 10 minutes: the queue, uploads that were cut off, the check of what went out. */
 export async function publishTick(env: Env, now = Date.now()): Promise<void> {
   const users = (await env.DB.prepare(`SELECT DISTINCT user_id FROM publish_queue WHERE status = 'queued'`).all<{ user_id: number }>()).results;
   for (const u of users) {
@@ -198,7 +197,6 @@ export async function publishTick(env: Env, now = Date.now()): Promise<void> {
   }
   await rescue(env, now).catch((e) => console.error("publish rescue", e));
   await checkOut(env, now).catch((e) => console.error("publish check", e));
-  await keepInstagram(env, now).catch((e) => console.error("instagram renew", e));
 }
 
 /** An upload that never reached the queue is sent again; one that was cut off is never repeated: it may already be out. */
@@ -302,24 +300,6 @@ export async function checkYouTube(env: Env, pub: Pick<PublicationRow, "user_id"
     else if (res.status >= 300 && res.status < 400 && /\/watch/.test(res.headers.get("Location") ?? "")) short = false;
   } catch { /* YouTube does not say: the panel shows what the rule says */ }
   return { wait, short, note };
-}
-
-/** Instagram's token lives 60 days and is renewed while it is alive: twenty days before the end, once a day at most. */
-async function keepInstagram(env: Env, now: number, f: typeof fetch = fetch): Promise<void> {
-  const rows = (await env.DB.prepare(`SELECT * FROM social_accounts WHERE platform = 'instagram' AND error IS NULL AND access_expires < ? AND access_expires > ? AND updated_at < ? LIMIT 5`)
-    .bind(now + 20 * 24 * 3600_000, now, now - 24 * 3600_000).all<AccountRow>()).results;
-  for (const a of rows) {
-    try {
-      const t = await instagramRenew(await accessToken(env, a, f), f);
-      const sealed = await sealToken(env.INTERNAL_SECRET, t.access);
-      await env.DB.prepare(`UPDATE social_accounts SET access_enc = ?, refresh_enc = ?, access_expires = ?, updated_at = ? WHERE user_id = ? AND platform = 'instagram'`)
-        .bind(sealed, sealed, now + t.expiresIn * 1000, now, a.user_id).run();
-    } catch (e) {
-      const gone = e instanceof PublishError && e.code === "reauth";
-      await env.DB.prepare(`UPDATE social_accounts SET updated_at = ?, error = ? WHERE user_id = ? AND platform = 'instagram'`).bind(now, gone ? "reauth" : null, a.user_id).run();
-      console.error("instagram token", e);
-    }
-  }
 }
 
 // ---------- the words under a finished video ----------

@@ -17,10 +17,10 @@ import { hmacSha256, safeEqual, toHex } from "./crypto.ts";
 import { isAdmin, isOwner, type JobRow } from "./db.ts";
 import { quranCaption } from "./quran.ts";
 import { frameOf, sendToChannel } from "./publish-channel.ts";
-import { instagramCode, instagramMe, uploadInstagram, INSTAGRAM_AUTH, INSTAGRAM_SCOPES } from "./publish-instagram.ts";
-import { PublishError, type Tokens } from "./publish-types.ts";
+import { instagramCode, instagramMe, uploadInstagram, INSTAGRAM_AUTH } from "./publish-instagram.ts";
+import { APPS, PublishError, type Tokens } from "./publish-types.ts";
 import { escapeHtml, Telegram, type InlineButton, type InlineKeyboard } from "./telegram.ts";
-export { PublishError, type Tokens } from "./publish-types.ts";
+export { APPS, PublishError, type Tokens } from "./publish-types.ts";
 export { SHORTS_MAX_SEC } from "@montazher/shared";
 
 export type Platform = "youtube" | "telegram" | "instagram" | "pinterest";
@@ -36,7 +36,7 @@ export function platformFromCode(code: string): Platform | null {
 }
 
 type Fetch = typeof fetch;
-type PublishEnv = Pick<Env, "ADMIN_IDS" | "PUBLISH" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "PINTEREST_APP_ID" | "PINTEREST_APP_SECRET" | "PINTEREST_SANDBOX" | "INSTAGRAM_APP_ID" | "INSTAGRAM_APP_SECRET" | "PUBLIC_URL">;
+type PublishEnv = Pick<Env, "ADMIN_IDS" | "PUBLISH" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "PINTEREST_APP_SECRET" | "INSTAGRAM_APP_SECRET" | "PUBLIC_URL">;
 
 /** Trial like «Текст в Reels»: admins first; the `PUBLISH=all` secret opens it to everyone. */
 export function publishEnabled(env: Pick<Env, "ADMIN_IDS" | "PUBLISH">, userId: number): boolean {
@@ -47,8 +47,8 @@ export function publishEnabled(env: Pick<Env, "ADMIN_IDS" | "PUBLISH">, userId: 
 export function platformReady(env: PublishEnv, p: Platform): boolean {
   if (p === "telegram") return true;
   if (p === "youtube") return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
-  if (p === "instagram") return Boolean(env.INSTAGRAM_APP_ID && env.INSTAGRAM_APP_SECRET);
-  return Boolean(env.PINTEREST_APP_ID && env.PINTEREST_APP_SECRET);
+  if (p === "instagram") return Boolean(env.INSTAGRAM_APP_SECRET);
+  return Boolean(env.PINTEREST_APP_SECRET);
 }
 
 /** The page of accounts, checkboxes and the queue («Публикации», Mi 2026-12-22). */
@@ -135,9 +135,9 @@ const PINTEREST_AUTH = "https://www.pinterest.com/oauth/";
 /** Pinterest wants the read scopes too to create a Pin on a board. */
 export const PINTEREST_SCOPES = "boards:read,boards:write,pins:read,pins:write,user_accounts:read";
 
-/** Pinterest's Trial access works only in the sandbox (`PINTEREST_SANDBOX=1`); Standard access uses the real API. */
-export function pinterestApi(env: Pick<Env, "PINTEREST_SANDBOX">): string {
-  return env.PINTEREST_SANDBOX && env.PINTEREST_SANDBOX !== "0" ? "https://api-sandbox.pinterest.com/v5" : "https://api.pinterest.com/v5";
+/** Pinterest's Trial access works only in the sandbox (`APPS.pinterest.trial`); Standard access uses the real API. */
+export function pinterestApi(trial: boolean = APPS.pinterest.trial): string {
+  return trial ? "https://api-sandbox.pinterest.com/v5" : "https://api.pinterest.com/v5";
 }
 
 export function redirectUri(env: Pick<Env, "PUBLIC_URL">, p: Platform): string {
@@ -147,7 +147,7 @@ export function redirectUri(env: Pick<Env, "PUBLIC_URL">, p: Platform): string {
 export function authUrl(env: PublishEnv, p: Platform, state: string): string {
   const u = new URL(p === "youtube" ? GOOGLE_AUTH : p === "instagram" ? INSTAGRAM_AUTH : PINTEREST_AUTH);
   const q = u.searchParams;
-  q.set("client_id", (p === "youtube" ? env.GOOGLE_CLIENT_ID : p === "instagram" ? env.INSTAGRAM_APP_ID : env.PINTEREST_APP_ID) ?? "");
+  q.set("client_id", p === "youtube" ? env.GOOGLE_CLIENT_ID ?? "" : p === "instagram" ? APPS.instagram.id : APPS.pinterest.id);
   q.set("redirect_uri", redirectUri(env, p));
   q.set("response_type", "code");
   q.set("state", state);
@@ -157,7 +157,11 @@ export function authUrl(env: PublishEnv, p: Platform, state: string): string {
     q.set("access_type", "offline");
     q.set("prompt", "consent");
   } else if (p === "instagram") {
-    q.set("scope", INSTAGRAM_SCOPES);
+    // As in the link Meta itself makes for the app: the rights are listed in its configuration, and the code comes only
+    // with the override. login: always offer both Instagram and Facebook to sign in with.
+    q.set("config_id", APPS.instagram.config);
+    q.set("override_default_response_type", "true");
+    q.set("prompt", "login");
   } else {
     q.set("scope", PINTEREST_SCOPES);
   }
@@ -173,9 +177,9 @@ async function tokenCall(env: PublishEnv, p: Platform, params: Record<string, st
       body: new URLSearchParams({ ...params, client_id: env.GOOGLE_CLIENT_ID ?? "", client_secret: env.GOOGLE_CLIENT_SECRET ?? "" }),
     });
   } else {
-    res = await f(`${pinterestApi(env)}/oauth/token`, {
+    res = await f(`${pinterestApi()}/oauth/token`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${btoa(`${env.PINTEREST_APP_ID}:${env.PINTEREST_APP_SECRET}`)}` },
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${btoa(`${APPS.pinterest.id}:${env.PINTEREST_APP_SECRET}`)}` },
       body: new URLSearchParams(params),
     });
   }
@@ -254,7 +258,7 @@ export function markReauth(env: Env, userId: number, p: Platform) {
 /** A working access token: the saved one while it is fresh, otherwise a new one from the refresh token. */
 export async function accessToken(env: Env, acc: AccountRow, f: Fetch = fetch): Promise<string> {
   if (acc.access_enc && (acc.access_expires ?? 0) > Date.now() + 5 * 60_000) return openToken(env.INTERNAL_SECRET, acc.access_enc);
-  // Instagram's 60-day token is renewed ahead of time by the engine (`keepInstagram`); one that ran out cannot be.
+  // Instagram's access has no end by itself; one that ran out can only be given again by the person.
   if (acc.platform === "instagram") throw new PublishError("Доступ к Instagram устарел. Подключите аккаунт заново.", "reauth");
   const t = await refreshTokens(env, acc.platform, await openToken(env.INTERNAL_SECRET, acc.refresh_enc), f);
   const now = Date.now();
@@ -385,8 +389,8 @@ export async function youtubeChannel(access: string, f: Fetch = fetch): Promise<
   } catch { return null; }
 }
 
-async function pinCall<T>(env: PublishEnv, access: string, path: string, init: RequestInit, f: Fetch): Promise<T> {
-  const res = await f(`${pinterestApi(env)}${path}`, {
+async function pinCall<T>(access: string, path: string, init: RequestInit, f: Fetch): Promise<T> {
+  const res = await f(`${pinterestApi()}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json", ...(init.headers as Record<string, string> | undefined) },
   });
@@ -402,19 +406,19 @@ async function pinCall<T>(env: PublishEnv, access: string, path: string, init: R
 
 export interface Board { id: string; name: string }
 
-export async function listBoards(env: PublishEnv, access: string, f: Fetch = fetch): Promise<Board[]> {
-  const j = await pinCall<{ items?: { id: string; name: string }[] }>(env, access, "/boards?page_size=50", { method: "GET" }, f);
+export async function listBoards(access: string, f: Fetch = fetch): Promise<Board[]> {
+  const j = await pinCall<{ items?: { id: string; name: string }[] }>(access, "/boards?page_size=50", { method: "GET" }, f);
   return (j.items ?? []).map((b) => ({ id: String(b.id), name: String(b.name) }));
 }
 
-export async function createBoard(env: PublishEnv, access: string, name: string, f: Fetch = fetch): Promise<Board> {
-  const b = await pinCall<{ id: string; name: string }>(env, access, "/boards", { method: "POST", body: JSON.stringify({ name }) }, f);
+export async function createBoard(access: string, name: string, f: Fetch = fetch): Promise<Board> {
+  const b = await pinCall<{ id: string; name: string }>(access, "/boards", { method: "POST", body: JSON.stringify({ name }) }, f);
   return { id: String(b.id), name: String(b.name) };
 }
 
-export async function pinterestUser(env: PublishEnv, access: string, f: Fetch = fetch): Promise<string | null> {
+export async function pinterestUser(access: string, f: Fetch = fetch): Promise<string | null> {
   try {
-    const u = await pinCall<{ username?: string }>(env, access, "/user_account", { method: "GET" }, f);
+    const u = await pinCall<{ username?: string }>(access, "/user_account", { method: "GET" }, f);
     return u.username ?? null;
   } catch { return null; }
 }
@@ -431,9 +435,9 @@ export function multipartParts(fields: Record<string, string>, fileName: string,
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Register the video, send it to Pinterest's storage, wait until it is processed, then make the Pin. Returns the Pin id. */
-export async function uploadPinterest(env: PublishEnv, access: string, file: VideoFile, meta: { title: string; description: string; boardId: string },
+export async function uploadPinterest(access: string, file: VideoFile, meta: { title: string; description: string; boardId: string },
   f: Fetch = fetch, wait: (ms: number) => Promise<unknown> = sleep): Promise<string> {
-  const media = await pinCall<{ media_id: string; upload_url: string; upload_parameters: Record<string, string> }>(env, access, "/media",
+  const media = await pinCall<{ media_id: string; upload_url: string; upload_parameters: Record<string, string> }>(access, "/media",
     { method: "POST", body: JSON.stringify({ media_type: "video" }) }, f);
   const boundary = `----montazher${crypto.randomUUID().replace(/-/g, "")}`;
   const { head, tail } = multipartParts(media.upload_parameters ?? {}, "video.mp4", boundary);
@@ -446,13 +450,13 @@ export async function uploadPinterest(env: PublishEnv, access: string, file: Vid
   if (!up.ok) throw new PublishError(`Pinterest не принял файл (${up.status}).`);
   // Processing usually takes seconds; give it up to 10 minutes.
   for (let i = 0; ; i++) {
-    const st = await pinCall<{ status?: string }>(env, access, `/media/${media.media_id}`, { method: "GET" }, f);
+    const st = await pinCall<{ status?: string }>(access, `/media/${media.media_id}`, { method: "GET" }, f);
     if (st.status === "succeeded") break;
     if (st.status === "failed") throw new PublishError("Pinterest не смог обработать видео.");
     if (i >= 120) throw new PublishError("Pinterest слишком долго обрабатывает видео. Попробуйте позже.");
     await wait(5000);
   }
-  const pin = await pinCall<{ id: string }>(env, access, "/pins", {
+  const pin = await pinCall<{ id: string }>(access, "/pins", {
     method: "POST",
     body: JSON.stringify({
       board_id: meta.boardId,
@@ -544,7 +548,7 @@ export async function sendConfirm(env: Env, pub: PublicationRow, acc: AccountRow
   let board = pub.board_id ? { id: pub.board_id, name: pub.board_id === acc.board_id ? acc.board_name ?? "" : "" } : acc.board_id ? { id: acc.board_id, name: acc.board_name ?? "" } : null;
   if (!board) {
     try {
-      const boards = await listBoards(env, await accessToken(env, acc, f), f);
+      const boards = await listBoards(await accessToken(env, acc, f), f);
       if (boards[0]) board = boards[0];
     } catch (e) {
       if (e instanceof PublishError) return void (await tg.sendMessage(pub.chat_id, `😔 ${escapeHtml(e.userText)}`, e.code === "reauth" ? await connectKeyboard(env, pub.user_id, "pinterest", pub.id) : undefined));
@@ -577,7 +581,7 @@ export async function onPublishChoice(env: Env, userId: number, pubId: string, o
   }
   if (pub.platform === "pinterest" && (opt === "boards" || /^b\d+$/.test(opt))) {
     let boards: Board[];
-    try { boards = await listBoards(env, await accessToken(env, acc, f), f); } catch (e) {
+    try { boards = await listBoards(await accessToken(env, acc, f), f); } catch (e) {
       if (e instanceof PublishError) return e.userText.slice(0, 190);
       throw e;
     }
@@ -621,7 +625,7 @@ async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountR
   const access = pub.platform === "telegram" ? "" : await accessToken(env, acc, f);
   if (pub.platform === "instagram") {
     // Instagram takes the file by its address, not from our hands: a signed link to this very file, for three hours.
-    const remote = await uploadInstagram(access, acc.remote_id ?? "me", { videoUrl: await pubFileUrl(env, pub.id), caption: captionOf(texts) }, f);
+    const remote = await uploadInstagram(access, acc.remote_id ?? "", { videoUrl: await pubFileUrl(env, pub.id), caption: captionOf(texts) }, f);
     return { remoteId: remote.id, url: remote.permalink ?? `https://www.instagram.com/${acc.handle ?? ""}` };
   }
   const obj = await env.BUCKET.get(job.output_key!);
@@ -639,12 +643,12 @@ async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountR
   }
   let boardId = pub.board_id;
   if (!boardId) {
-    const boards = await listBoards(env, access, f);
-    const b = boards.find((x) => x.name === "ИИ-монтажёр") ?? await createBoard(env, access, "ИИ-монтажёр", f);
+    const boards = await listBoards(access, f);
+    const b = boards.find((x) => x.name === "ИИ-монтажёр") ?? await createBoard(access, "ИИ-монтажёр", f);
     boardId = b.id;
     await env.DB.prepare(`UPDATE social_accounts SET board_id = ?, board_name = ? WHERE user_id = ? AND platform = 'pinterest'`).bind(b.id, b.name, pub.user_id).run();
   }
-  const remoteId = await uploadPinterest(env, access, { body: obj.body, size: obj.size }, { ...texts, boardId }, f);
+  const remoteId = await uploadPinterest(access, { body: obj.body, size: obj.size }, { ...texts, boardId }, f);
   return { remoteId, url: `https://www.pinterest.com/pin/${remoteId}/` };
 }
 
@@ -669,7 +673,7 @@ export async function runPublication(env: Env, pubId: string, f: Fetch = fetch):
     await env.DB.prepare(`UPDATE publications SET status = 'done', remote_id = ?, url = ?, updated_at = ? WHERE id = ?`).bind(remoteId, url, Date.now(), pub.id).run();
     await say(`✅ Опубликовано в ${name}: <a href="${escapeHtml(url)}">${escapeHtml(url)}</a>` +
       (pub.platform === "youtube" ? `\nYouTube ещё несколько минут обрабатывает видео, потом оно откроется по ссылке.` : "") +
-      (pub.platform === "pinterest" && pinterestApi(env).includes("sandbox") ? `\n(Пробный режим Pinterest: пин виден только вам.)` : ""));
+      (pub.platform === "pinterest" && APPS.pinterest.trial ? `\n(Пробный режим Pinterest: пин виден только вам.)` : ""));
   } catch (e) {
     const err = e instanceof PublishError ? e : new PublishError(`Не получилось загрузить: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
     console.error("publish failed", pub.id, e);
@@ -726,9 +730,12 @@ export async function finishOAuth(env: Env, p: Platform, q: { code?: string; sta
   if (p === "youtube" && t.scope && !t.scope.split(" ").includes(YT_UPLOAD)) return { ok: false, text: "На странице Google осталась снята галочка «загрузка видео». Войдите ещё раз и отметьте все галочки.", back };
   let who: Who | null = null;
   if (p === "youtube") who = await youtubeChannel(t.access, f);
-  else if (p === "instagram") who = await instagramMe(t.access, f);
-  else { const name = await pinterestUser(env, t.access, f); who = { name, handle: name }; }
-  if (p === "instagram" && !who?.remoteId) return { ok: false, text: "Instagram не назвал аккаунт. Публиковать можно только с профессионального аккаунта: в Instagram «Настройки → Тип аккаунта и инструменты → Переключиться на профессиональный аккаунт».", back };
+  else if (p === "instagram") {
+    try { who = await instagramMe(t.access, f); } catch (e) {
+      return { ok: false, text: e instanceof PublishError ? e.userText : "Instagram не назвал аккаунт. Войдите ещё раз.", back };
+    }
+  }
+  else { const name = await pinterestUser(t.access, f); who = { name, handle: name }; }
   await saveAccount(env, st.u, p, t, who ?? { name: null });
   const shown = whoLine(who);
   if (!st.w) {

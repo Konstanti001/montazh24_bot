@@ -1,18 +1,19 @@
 /**
- * Instagram: «Instagram API with Instagram Login» (Mi 2026-12-22). Нужны профессиональный аккаунт и приложение Meta;
- * свой аккаунт, добавленный в кабинете приложения, публикует без проверки приложения (Standard Access). Ролик Instagram
- * забирает сам по адресу файла: контейнер → ждём обработки → публикация → ссылка. Проверено по документации Meta
- * 2026-12-22 (developers.facebook.com/docs/instagram-platform).
+ * Instagram: «Instagram API with Unified Login» (Mi 2026-12-22). A Meta app made now gets only this sign-in, the older
+ * «Instagram Login» is not offered to it. It needs a professional account that belongs to a business portfolio; the
+ * owner's own account publishes without the app's review (Standard Access). Instagram takes the reel by the address of
+ * the file: container → wait for processing → publish → link. Checked with Meta's documentation 2026-12-22
+ * (developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login).
  */
 import type { Env } from "../env.ts";
-import { PublishError, type Tokens } from "./publish-types.ts";
+import { APPS, PublishError, type Tokens } from "./publish-types.ts";
 
 type Fetch = typeof fetch;
-export const INSTAGRAM_AUTH = "https://www.instagram.com/oauth/authorize";
-export const INSTAGRAM_SCOPES = "instagram_business_basic,instagram_business_content_publish";
-const GRAPH = "https://graph.instagram.com";
+export const INSTAGRAM_AUTH = "https://www.facebook.com/dialog/oauth";
 /** The Graph version of November 2026: an app made later cannot call an older one. */
-const V = `${GRAPH}/v27.0`;
+const V = "https://graph.facebook.com/v27.0";
+/** Meta gives this access with no end by default; the panel only needs a date to compare with. */
+const NO_END = 10 * 365 * 24 * 3600;
 
 interface GraphError { error?: { message?: string; code?: number; error_user_msg?: string }; error_message?: string; error_type?: string }
 async function graph<T>(res: Response, what: string): Promise<T> {
@@ -24,32 +25,24 @@ async function graph<T>(res: Response, what: string): Promise<T> {
   throw new PublishError(`${what} (Instagram, ${res.status}${why ? `: ${why.slice(0, 200)}` : ""}).`);
 }
 
-/** The code of the sign-in → a token for an hour → a token for 60 days. */
-export async function instagramCode(env: Pick<Env, "INSTAGRAM_APP_ID" | "INSTAGRAM_APP_SECRET">, code: string, redirect: string, f: Fetch = fetch): Promise<Tokens> {
-  const short = await graph<{ access_token?: string; data?: { access_token?: string }[] }>(await f("https://api.instagram.com/oauth/access_token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: env.INSTAGRAM_APP_ID ?? "", client_secret: env.INSTAGRAM_APP_SECRET ?? "", grant_type: "authorization_code", redirect_uri: redirect, code: code.replace(/#_$/, "") }),
-  }), "Instagram не выдал доступ");
-  const first = short.access_token ?? short.data?.[0]?.access_token;
-  if (!first) throw new PublishError("Instagram не выдал доступ. Попробуйте ещё раз.");
-  return longToken(await f(`${GRAPH}/access_token?${new URLSearchParams({ grant_type: "ig_exchange_token", client_secret: env.INSTAGRAM_APP_SECRET ?? "", access_token: first })}`));
+/** The code of the sign-in → the access of the business portfolio, which lives until it is taken back. */
+export async function instagramCode(env: Pick<Env, "INSTAGRAM_APP_SECRET">, code: string, redirect: string, f: Fetch = fetch): Promise<Tokens> {
+  const q = new URLSearchParams({ client_id: APPS.instagram.id, client_secret: env.INSTAGRAM_APP_SECRET ?? "", redirect_uri: redirect, code });
+  const j = await graph<{ access_token?: string; expires_in?: number }>(await f(`${V}/oauth/access_token?${q}`), "Instagram не выдал доступ");
+  if (!j.access_token) throw new PublishError("Instagram не выдал доступ. Попробуйте ещё раз.");
+  return { access: j.access_token, refresh: j.access_token, expiresIn: Number(j.expires_in) || NO_END };
 }
-async function longToken(res: Response): Promise<Tokens> {
-  const j = await graph<{ access_token?: string; expires_in?: number }>(res, "Instagram не продлил доступ");
-  if (!j.access_token) throw new PublishError("Instagram не выдал постоянный доступ. Попробуйте ещё раз.");
-  return { access: j.access_token, refresh: j.access_token, expiresIn: Number(j.expires_in) || 60 * 24 * 3600 };
-}
-/** Another 60 days for a token that is at least a day old and has not run out. */
-export const instagramRenew = async (access: string, f: Fetch = fetch): Promise<Tokens> =>
-  longToken(await f(`${GRAPH}/refresh_access_token?${new URLSearchParams({ grant_type: "ig_refresh_token", access_token: access })}`));
 
-/** Which account signed in. */
-export async function instagramMe(access: string, f: Fetch = fetch): Promise<{ name: string | null; handle: string | null; remoteId: string | null } | null> {
-  try {
-    const r = await graph<{ user_id?: string | number; username?: string; name?: string }>(await f(`${V}/me?${new URLSearchParams({ fields: "user_id,username,name", access_token: access })}`), "Instagram не назвал аккаунт");
-    return { remoteId: r.user_id ? String(r.user_id) : null, handle: r.username ?? null, name: r.name || r.username || null };
-  } catch (e) { console.error("instagram me", e); return null; }
+/** The Instagram account the person chose on Meta's page. `/me` is Meta's service user here, not the account. */
+export async function instagramMe(access: string, f: Fetch = fetch): Promise<{ name: string | null; handle: string | null; remoteId: string }> {
+  const get = (path: string, fields: string) => f(`${V}/${path}?${new URLSearchParams({ fields })}`, { headers: { Authorization: `Bearer ${access}` } });
+  const list = (await graph<{ data?: { id: string; username?: string }[] }>(await get("me/assigned_instagram_accounts", "id,username"), "Instagram не назвал аккаунт")).data ?? [];
+  if (!list.length) throw new PublishError("Meta не показала боту ни одного аккаунта Instagram. Аккаунт должен быть профессиональным, и на странице Meta его нужно выбрать. Войдите ещё раз.");
+  if (list.length > 1) throw new PublishError("На странице Meta отмечено несколько аккаунтов Instagram. Войдите ещё раз и оставьте один, на который публиковать ролики.");
+  const { id, username } = list[0]!;
+  // The name is only for show: without it the panel shows the address.
+  const more = await graph<{ name?: string }>(await get(id, "name"), "").catch(() => null);
+  return { remoteId: id, handle: username ?? null, name: more?.name || username || null };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

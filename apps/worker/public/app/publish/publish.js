@@ -338,13 +338,13 @@ function openOut(jobId) {
 // ---------- площадка: вход, аккаунт, отключение ----------
 const HOW = {
   youtube: "Войдите в Google и выберите канал: на него пойдут ролики. Если Google напишет «приложение не проверено», нажмите «Дополнительные настройки» → «Перейти».",
-  instagram: "Нужен профессиональный аккаунт Instagram: «Настройки» → «Тип аккаунта и инструменты» → «Переключиться на профессиональный аккаунт». Пароль вводится на сайте Instagram, бот его не видит.",
+  instagram: "Нужен профессиональный аккаунт Instagram: «Настройки» → «Тип аккаунта и инструменты» → «Переключиться на профессиональный аккаунт». На странице Meta выберите бизнес-портфолио и этот аккаунт. Пароль вводится там же, бот его не видит.",
   pinterest: "Войдите в Pinterest и разрешите доступ, потом выберите доску. Пароль вводится на сайте Pinterest, бот его не видит.",
 };
 const KEYS = {
-  youtube: ["Google Cloud → APIs & Services → Credentials", "GOOGLE_CLIENT_ID и GOOGLE_CLIENT_SECRET"],
-  instagram: ["developers.facebook.com → приложение с «Instagram API»", "INSTAGRAM_APP_ID и INSTAGRAM_APP_SECRET"],
-  pinterest: ["developers.pinterest.com → My apps", "PINTEREST_APP_ID и PINTEREST_APP_SECRET"],
+  youtube: ["Google Cloud → APIs & Services → Credentials", ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]],
+  instagram: ["developers.facebook.com → «Basair Publisher» → «Настройки приложения» → «Основное» → «Секрет приложения»", ["INSTAGRAM_APP_SECRET"]],
+  pinterest: ["developers.pinterest.com → «Мои приложения» → «Басаир Publisher» → «Секретный ключ приложения»", ["PINTEREST_APP_SECRET"]],
 };
 async function connect(p, b) {
   b.disabled = true;
@@ -369,7 +369,7 @@ function openAccount(id) {
     const note = id === "youtube" ? `<div class="note">Отдельной кнопки «Shorts» у YouTube нет: вертикальный ролик до 3 минут он сам показывает в Shorts. У каждого ролика в очереди стоит отметка, а через 15 минут после выхода бот проверяет её на YouTube.</div>`
       : id === "pinterest" && p.trial && p.connected ? '<div class="note">Пробный режим Pinterest: пины видите только вы, пока Pinterest не даст приложению полный доступ.</div>' : id === "telegram" && live ? '<div class="note">Бот выкладывает ролик с названием и текстом. Файл до 50 МБ.</div>' : "";
     if (id === "telegram") return head + note + chan + (p.connected ? `<button type="button" class="gl red" data-off>Отключить</button>` : "");
-    if (!p.ready) return head + `<div class="sec">Как подключить</div><ol class="how"><li>Создайте приложение: ${KEYS[id][0]}.</li><li>Скопируйте его ключи в GitHub → Settings → Secrets под именами ${KEYS[id][1]}.</li><li>Скажите Claude в чате проекта: он перезапустит выпуск, и здесь появится «Подключить».</li></ol>`;
+    if (!p.ready) return head + `<div class="sec">Как подключить</div><ol class="how"><li>Откройте ${KEYS[id][0]}.</li><li>Скопируйте ${KEYS[id][1].length > 1 ? "ключи" : "ключ"} в GitHub → Settings → Secrets под ${KEYS[id][1].length > 1 ? "именами" : "именем"} ${KEYS[id][1].join(" и ")}.</li><li>Скажите Claude в чате проекта: он перезапустит выпуск, и здесь появится «Подключить».</li></ol>`;
     return head + note + (p.connected && !p.reauth ? "" : `<div class="note" style="font-size:15px">${HOW[id]}</div>`)
       + `<button type="button" class="${live ? "gl" : "make"}" data-go>${live ? "Войти заново или сменить аккаунт" : `Войти в ${NAMES[id]}`}</button>`
       + (p.connected ? `<button type="button" class="gl red" data-off>Отключить</button>` : "");
