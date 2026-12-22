@@ -64,15 +64,20 @@ test("переменная, которую пишет скрипт, ненасл
 
 // `--x: inherit` у ненаследуемой переменной Safari держит старым или берёт у соседа (ошибка WebKit 325900, Safari 26):
 // на iPhone аят «Reels Коран» не двигался ни пальцем, ни кнопками (Mi 2026-12-21). Переменную пишем прямо на читающий блок.
-const INHERIT_OK = {
-  "--pw": "ширину телефона читают поля ленты .dk::before/::after, а псевдоэлементу значение прямо не написать",
-};
+// Исключений нет: последнее (`--pw`, ширина телефона) оставляло телефон маленьким после клавиатуры (Mi 2026-12-22).
+const INHERIT_OK = {};
 test("ненаследуемая переменная не передаётся вниз через `--x: inherit` (Safari держит её старой)", () => {
   const bad = [];
   for (const { f, src } of css) {
     for (const m of src.matchAll(/(--[\w-]+)\s*:\s*inherit\b/g)) if (!INHERIT_OK[m[1]]) bad.push(`${f}: ${m[1]}`);
   }
   assert.deepEqual([...new Set(bad)], [], "пишите переменную прямо на блок, который её читает (как putDy в quran/screen.js)");
+});
+
+test("телефон «Reels Коран» берёт ширину сам и следит за своим местом, а не только за окном", () => {
+  const js = readFileSync(new URL("../apps/worker/public/app/quran/screen.js", import.meta.url), "utf8");
+  assert.match(js, /querySelectorAll\("\.sp, \.ph, \.pv"\)[^\n]*setProperty\("--pw"/, "ширину пишем прямо на распорки, карточки и телефоны (putPw)");
+  assert.match(js, /new ResizeObserver\([^\n]*refit\(\)[^\n]*\.observe\(stage\)/, "на iPhone resize приходит раньше новой высоты: сторожим сам блок");
 });
 
 test("вечные анимации двигают только transform и opacity: без left/top/width/height/шрифта и без filter", () => {

@@ -117,11 +117,11 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .stage { position: relative; z-index: 1; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; transition: transform var(--plate-t) var(--plate-ease); will-change: transform; }
 #app .dk { display: flex; align-items: flex-start; gap: 12px; width: 100%; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 9px 0 12px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 #app .dk::-webkit-scrollbar { display: none; }
-/* Ширина телефона --pw: screen.js пишет её на ленту при каждой смене окна. Ненаследуемая: её берут только поля ленты
-   и сама карточка с телефоном (--pw: inherit), а не каждый элемент внутри всех карточек (правило плавности). */
+/* Ширина телефона --pw: screen.js (putPw) пишет её при каждой смене места прямо на тех, кто её берёт: распорки по краям
+   ленты, карточку и телефон. Ненаследуемая, чтобы не пересчитывать каждый элемент внутри всех карточек (правило плавности).
+   Наследовать её словом inherit нельзя: Safari оставлял карточкам прежнюю ширину, телефон после клавиатуры стоял маленьким (Mi 2026-12-22). */
 @property --pw { syntax: "*"; inherits: false; }
-#app .dk::before, #app .dk::after, #app .ph, #app .pv { --pw: inherit; }
-#app .dk::before, #app .dk::after { content: ""; flex: 0 0 calc((100% - var(--pw)) / 2 - 12px); }
+#app .dk .sp { flex: 0 0 calc((100% - var(--pw)) / 2 - 12px); }
 #app .dk.drag { scroll-snap-type: none; cursor: grabbing; }
 #app .ph { flex: 0 0 var(--pw); width: var(--pw); display: flex; flex-direction: column; align-items: center; gap: 8px; scroll-snap-align: center; transform-origin: 50% 50%; will-change: transform; color: var(--text); cursor: pointer; }
 /* contain: strict — всё, что меняется внутри телефона (текст, полоска времени, кнопки), не заставляет браузер заново
