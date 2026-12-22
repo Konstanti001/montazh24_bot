@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { beatPicks,
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
   QURAN_RECITERS, QURAN_RECITERS_AR, type BuiltinReciter, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLang, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
-  ttsErrorText, reelQr,
+  ttsErrorText, ttsParallel, restSpeed, reelQr,
 } from "@montazher/shared";
 import { probe, run, runOk, wasInterrupted } from "./ffmpeg.ts";
 import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
@@ -14,7 +14,6 @@ import { Steps } from "./steps.ts";
 /** Seconds of silence before the first word and after the last one. */
 export const LEAD_SEC = 0.25;
 export const TAIL_SEC = 0.8;
-const TTS_CONCURRENCY = 4;
 const MAX_PIECES = 500;
 const MAX_MEDIA = 40;
 
@@ -70,12 +69,12 @@ export async function voiceText(
           const raw = join(dir, `${px}piece-${i}.${fresh.format}`);
           await writeFile(raw, fresh.audio);
           const wav = join(dir, `${px}piece-${i}.wav`);
-          // ElevenLabs speeds up by itself; other voices are sped up or slowed down here.
-          const tempo = v.provider === "elevenlabs" || Math.abs(spec.speed - 1) < 0.01 ? "" : `atempo=${spec.speed.toFixed(3)},`;
-          await toWav(raw, wav, `${tempo}apad=pad_dur=${(i === pieces.length - 1 ? 0 : p.pause).toFixed(3)}`);
+          // The part of the speed the service did not do itself (all of it for ElevenLabs v3/v4, OpenAI and Gemini).
+          const tempo = restSpeed(v.provider, spec.elevenModel, spec.speed);
+          await toWav(raw, wav, `${tempo === 1 ? "" : `atempo=${tempo.toFixed(3)},`}apad=pad_dur=${(i === pieces.length - 1 ? 0 : p.pause).toFixed(3)}`);
           const dur = (await probe(wav)).duration;
           const speechDur = Math.max(0.1, dur - (i === pieces.length - 1 ? 0 : p.pause));
-          const words = fresh.alignment?.characters?.length ? wordsFromAlignment(fresh.alignment) : spreadWords(p.text, 0.05, Math.max(0.1, speechDur - 0.1));
+          const words = fresh.alignment?.characters?.length ? wordsFromAlignment(fresh.alignment).map((w) => ({ ...w, start: round3(w.start / tempo), end: round3(w.end / tempo) })) : spreadWords(p.text, 0.05, Math.max(0.1, speechDur - 0.1));
           done[i] = { path: wav, dur, words };
           lastErr = undefined;
           break;
@@ -87,7 +86,7 @@ export async function voiceText(
       if (lastErr) throw new Error(ttsErrorText(v.provider, lastErr));
     }
   };
-  await Promise.all(Array.from({ length: Math.min(TTS_CONCURRENCY, pieces.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(ttsParallel(main.provider), ttsParallel(arabicVoice.provider), pieces.length) }, worker));
 
   // Silence at the start, then all pieces one after another.
   const lead = join(dir, `${px}lead.wav`);

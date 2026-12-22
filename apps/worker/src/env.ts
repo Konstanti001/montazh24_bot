@@ -37,6 +37,8 @@ export interface Env {
   OPENAI_API_KEY?: string;
   /** ElevenLabs key: premium voices and own-voice cloning in «Текст в Reels». Optional. */
   ELEVENLABS_API_KEY?: string;
+  /** "all" opens the ElevenLabs voices and own-voice cloning to everyone; otherwise only admins (they cost money). */
+  ELEVEN_VOICES?: string;
   /** Google Gemini key: Gemini voices in «Текст в Reels». Optional. */
   GEMINI_API_KEY?: string;
   GEMINI_TTS_MODEL?: string;

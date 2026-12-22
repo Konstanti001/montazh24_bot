@@ -37,6 +37,7 @@ const ERRORS = {
   too_long: "Текст слишком длинный.",
   no_ai: "Нет ключа ИИ для сокращения текста.",
   voice_not_ready: "Ваш голос ещё не готов.",
+  eleven_closed: "Голоса ElevenLabs пока доступны только администратору. Выберите голос другого сервиса.",
   preview_failed: "Не получилось озвучить пример.",
   bad_prefs: "Не получилось сохранить голос: проверьте выбор.",
   bad_size: "Файл слишком большой (фото до 40 МБ, видео до 400 МБ).",
@@ -246,7 +247,7 @@ function readSpec() {
     style: S.vs.style,
     speed: Number(S.vs.speed),
     pauseSec: Number(S.vs.pauseSec),
-    elevenModel: S.vs.elevenModel || "eleven_multilingual_v2",
+    elevenModel: S.vs.elevenModel || "eleven_v4",
     title: $("name").value.trim(),
     visuals: {
       own: $("ownMedia").checked, stock: $("stock").checked, source: S.ui.stockSource || "pixabay", themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked,

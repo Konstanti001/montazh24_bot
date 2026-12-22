@@ -36,14 +36,44 @@ export const ELEVEN_STYLE: Record<ReadingStyle, { stability: number; similarity_
   lively: { stability: 0.35, similarity_boost: 0.8, style: 0.55 },
 };
 
+/** ElevenLabs models, the best one first (elevenlabs.io/docs/overview/models, checked 2026-12-22). */
 export const ELEVEN_MODELS = {
-  eleven_multilingual_v2: "Multilingual v2: стабильная, лучше всего проверена",
-  eleven_v3: "v3: самая выразительная",
-  eleven_v4: "v4: новейшая",
-  eleven_flash_v2_5: "Flash v2.5: быстрая и в 2 раза дешевле",
+  eleven_v4: "v4: самая качественная",
+  eleven_v4_turbo: "v4 Turbo: в 2 раза дешевле",
+  eleven_v3: "v3: прошлое поколение, выразительная",
+  eleven_multilingual_v2: "Multilingual v2: прошлое поколение, ровная",
+  eleven_flash_v2_5: "Flash v2.5: прошлое поколение, в 2 раза дешевле",
 } as const;
 export type ElevenModel = keyof typeof ELEVEN_MODELS;
 export const ELEVEN_MODEL_IDS = Object.keys(ELEVEN_MODELS) as [ElevenModel, ...ElevenModel[]];
+export const ELEVEN_DEFAULT: ElevenModel = "eleven_v4";
+
+/** Only the second generation has the speed (and style) settings: v3 and v4 always read at their own pace. */
+export const elevenTakesSpeed = (m: ElevenModel) => m === "eleven_multilingual_v2" || m === "eleven_flash_v2_5";
+
+/** What each model accepts: v4 has stability and similarity, v3 only stability in three steps, v2 everything. */
+export function elevenSettings(m: ElevenModel, style: ReadingStyle, speed: number): Record<string, number | boolean> {
+  const s = ELEVEN_STYLE[style];
+  if (m === "eleven_v3") return { stability: Math.round(s.stability * 2) / 2 };
+  if (!elevenTakesSpeed(m)) return { stability: s.stability, similarity_boost: s.similarity_boost };
+  return { ...s, use_speaker_boost: true, speed: ownSpeed("elevenlabs", m, speed) };
+}
+
+/** The part of the chosen speed the service reads at by itself (1 = it knows nothing about speed). */
+export function ownSpeed(provider: ApiTtsProvider, m: ElevenModel, speed: number): number {
+  if (provider === "google") return Math.min(2, Math.max(0.5, speed));
+  if (provider === "elevenlabs" && elevenTakesSpeed(m)) return Math.min(1.2, Math.max(0.7, speed));
+  return 1;
+}
+
+/** What is left for us: the player on the page (playbackRate) and the reel (atempo) speed the voice up by this much. */
+export function restSpeed(provider: ApiTtsProvider, m: ElevenModel, speed: number): number {
+  const r = Math.round((speed / ownSpeed(provider, m, speed)) * 1000) / 1000;
+  return Math.abs(r - 1) < 0.01 ? 1 : r;
+}
+
+/** Requests at once: ElevenLabs Starter allows three (v4, v3, Multilingual). */
+export const ttsParallel = (provider: ApiTtsProvider) => (provider === "elevenlabs" ? 3 : 4);
 
 export interface VoiceInfo {
   provider: TtsProvider;
@@ -211,7 +241,7 @@ export const TextReelSpecSchema = z.object({
   arabicVoice: VoiceRefSchema.nullable().default(null),
   style: z.enum(READING_STYLE_IDS).default("calm"),
   speed: z.number().min(0.7).max(1.3).default(1),
-  elevenModel: z.enum(ELEVEN_MODEL_IDS).default("eleven_multilingual_v2"),
+  elevenModel: z.enum(ELEVEN_MODEL_IDS).default(ELEVEN_DEFAULT),
   /** Pause after each sentence, seconds. */
   pauseSec: z.number().min(0).max(2).default(0.35),
   visuals: z.object({
@@ -274,7 +304,7 @@ export const VoicePrefsSchema = z.object({
   style: z.enum(READING_STYLE_IDS).default("calm"),
   speed: z.number().min(0.7).max(1.3).default(1),
   pauseSec: z.number().min(0).max(2).default(0.35),
-  elevenModel: z.enum(ELEVEN_MODEL_IDS).default("eleven_multilingual_v2"),
+  elevenModel: z.enum(ELEVEN_MODEL_IDS).default(ELEVEN_DEFAULT),
   /** The phrase voices read when listened to; empty means the standard phrase for the language. */
   previewText: z.string().max(220).default(""),
 });
@@ -499,21 +529,33 @@ export async function ttsPiece(
   }
   if (provider === "elevenlabs") {
     if (!o.keys.elevenlabs) throw new Error("ELEVENLABS_API_KEY is not set");
-    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`, {
+    const say = (settings: boolean) => fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`, {
       method: "POST",
-      headers: { "xi-api-key": o.keys.elevenlabs, "Content-Type": "application/json" },
+      headers: { "xi-api-key": o.keys.elevenlabs!, "Content-Type": "application/json" },
       body: JSON.stringify({
         text: text.slice(0, 4800),
         model_id: o.elevenModel,
-        voice_settings: { ...ELEVEN_STYLE[o.style], use_speaker_boost: true, speed: Math.min(1.2, Math.max(0.7, o.speed)) },
-        ...(o.elevenModel === "eleven_flash_v2_5" && o.arabic ? { language_code: "ar" } : {}),
+        ...(settings ? { voice_settings: elevenSettings(o.elevenModel, o.style, o.speed) } : {}),
+        // Multilingual v2 does not take a language.
+        ...(o.elevenModel !== "eleven_multilingual_v2" && o.arabic ? { language_code: "ar" } : {}),
       }),
       signal: o.signal,
     });
-    if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const j = (await res.json()) as { audio_base64?: string; alignment?: TtsOut["alignment"] | null };
-    if (!j.audio_base64) throw new Error("ElevenLabs: no audio");
-    return { audio: b64(j.audio_base64), format: "mp3", alignment: j.alignment ?? undefined };
+    let settings = true;
+    for (let attempt = 0; ; attempt++) {
+      const res = await say(settings);
+      if (res.ok) {
+        const j = (await res.json()) as { audio_base64?: string; alignment?: TtsOut["alignment"] | null };
+        if (!j.audio_base64) throw new Error("ElevenLabs: no audio");
+        return { audio: b64(j.audio_base64), format: "mp3", alignment: j.alignment ?? undefined };
+      }
+      const why = (await res.text()).slice(0, 300);
+      // A model that refuses our settings still reads with the voice's own ones.
+      if (settings && (res.status === 400 || res.status === 422) && /voice.?settings|stability/i.test(why)) { settings = false; continue; }
+      // Too many requests at once (the plan's limit) or a busy service: wait a little and ask again.
+      if (res.status === 429 && attempt < 4 && /concurrent|busy/i.test(why)) { await pauseMs(ELEVEN_WAIT_MS * (attempt + 1), o.signal); continue; }
+      throw new Error(`ElevenLabs ${res.status}: ${why}`);
+    }
   }
   if (provider === "google") {
     if (!o.keys.google) throw new Error("GOOGLE_TTS_API_KEY is not set");
@@ -526,7 +568,7 @@ export async function ttsPiece(
       body: JSON.stringify({
         input: { text: text.slice(0, 2400) },
         voice,
-        audioConfig: { audioEncoding: "MP3", sampleRateHertz: 44100, speakingRate: Math.min(2, Math.max(0.5, o.speed)) },
+        audioConfig: { audioEncoding: "MP3", sampleRateHertz: 44100, speakingRate: ownSpeed("google", o.elevenModel, o.speed) },
       }),
       signal: o.signal,
     });
@@ -578,6 +620,18 @@ export async function ttsPiece(
   return { audio: pcmToWav(bytes, rate), format: "wav" };
 }
 
+const ELEVEN_WAIT_MS = 1200;
+
+/** Wait, unless the caller gives up first. */
+function pauseMs(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((ok, no) => {
+    if (signal?.aborted) return no(signal.reason);
+    const t = setTimeout(() => { signal?.removeEventListener("abort", stop); ok(); }, ms);
+    const stop = () => { clearTimeout(t); no(signal!.reason); };
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+}
+
 /** How long the first Gemini call may take before the second way is tried. */
 export const GEMINI_FIRST_TRY_MS = 45_000;
 
@@ -619,12 +673,26 @@ function findAudio(x: unknown, depth = 0): { data: string; mime: string } | null
   return null;
 }
 
+/** ElevenLabs refusals in plain words (codes: elevenlabs.io/docs/eleven-api/resources/errors); null for anything else. */
+export function elevenErrorText(msg: string): string | null {
+  if (/permission/i.test(msg)) return "Ключу ElevenLabs не хватает разрешений. Включите ему на сайте Text to Speech и Voices";
+  if (/insufficient_credits|quota_exceeded|payment_required|ElevenLabs(?: voices)? 402/i.test(msg) && !/paid_plan|subscription/i.test(msg)) return "Знаки ElevenLabs на этот месяц закончились. Докупите их на сайте или выберите голос другого сервиса";
+  if (/subscription_required|paid_plan|voice_access_denied|free users/i.test(msg)) return "Этот голос ElevenLabs работает только на платном тарифе (Starter и выше)";
+  if (/invalid_api_key|ElevenLabs(?: voices)? 401/i.test(msg)) return "Ключ ElevenLabs не подошёл. Проверьте, что он скопирован целиком и не удалён на сайте";
+  if (/voice_not_found/i.test(msg)) return "Этого голоса больше нет в вашем ElevenLabs. Выберите другой";
+  return null;
+}
+
 /** A readable reason when a voice call fails: which service, and «no answer» instead of an English abort message. */
 export function ttsErrorText(provider: string, e: unknown): string {
   const name = provider === "openai" ? "OpenAI" : provider === "elevenlabs" ? "ElevenLabs" : provider === "gemini" ? "Gemini" : provider === "google" ? "Google" : provider;
   const err = e as { name?: string; message?: string } | undefined;
   if (err?.name === "TimeoutError" || err?.name === "AbortError" || /aborted due to timeout/i.test(String(err?.message)))
     return `Голос ${name} не ответил вовремя. Попробуйте ещё раз или выберите голос другого сервиса`;
+  if (provider === "elevenlabs" || provider === "own") {
+    const el = elevenErrorText(String(err?.message ?? e));
+    if (el) return el;
+  }
   // 429 / RESOURCE_EXHAUSTED: the service's limit (the free Gemini tier allows only a few voicings a minute and a day).
   const msg = String(err?.message ?? e);
   if (/\b429\b|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(msg)) {

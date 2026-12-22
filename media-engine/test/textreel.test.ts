@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseBrandbook, parseTextReelSpec, TAFSIR_GAP_SEC } from "@montazher/shared";
 import { parseRate, probe } from "../src/ffmpeg.ts";
-import { autoMotion, autoShotSec, glowFilter, gradeFilter, lookChain, overlapFor, beatDurations, buildMp3, buildSource, joinTafsir, lastDurations, naturalDurations, tafsirSentenceStarts, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
+import { LEAD_SEC, autoMotion, autoShotSec, glowFilter, gradeFilter, lookChain, overlapFor, beatDurations, buildMp3, buildSource, joinTafsir, lastDurations, naturalDurations, tafsirSentenceStarts, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -82,6 +82,13 @@ test("text is voiced piece by piece and turned into a video and an MP3", { skip:
     assert.ok(v.words.length >= 9, String(v.words.length));
     for (let i = 1; i < v.words.length; i++) assert.ok(v.words[i]!.start >= v.words[i - 1]!.start, "words in order");
     assert.ok(v.duration > 3.5 && v.duration < 5, String(v.duration));
+
+    // ElevenLabs v4 reads at its own pace: the reel speeds the voice up itself, and the words go with it.
+    const one = { ...spec, text: "Это хадис", voice: { provider: "elevenlabs" as const, id: "abc123" }, arabicVoice: null, elevenModel: "eleven_v4" as const };
+    const slow = await voiceText(dir, { ...one, speed: 1 }, {}, { elevenlabs: "k" });
+    const fast = await voiceText(dir, { ...one, speed: 1.25 }, {}, { elevenlabs: "k" });
+    assert.ok(Math.abs((fast.duration - LEAD_SEC) * 1.25 - (slow.duration - LEAD_SEC)) < 0.08, `${fast.duration} vs ${slow.duration}`);
+    assert.ok(Math.abs((fast.words[1]!.start - LEAD_SEC) * 1.25 - (slow.words[1]!.start - LEAD_SEC)) < 0.01);
 
     ff("-f", "lavfi", "-i", "testsrc2=s=800x600:d=1", "-frames:v", "1", join(dir, "a.png"));
     ff("-f", "lavfi", "-i", "smptebars=s=600x900:d=1", "-frames:v", "1", join(dir, "b.jpg"));
