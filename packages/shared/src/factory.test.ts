@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   cleanSelection, composeParts, readNeedsSense, surahFitsReel, ayahsByArabic, cleanAyahPick, arPlain, questionTheme, talkChars, ONCE_TALKS, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_BOOKS, QUOTE_MODES,
   quoteSentences, readCycleSettings, themeHints, reelChars, cleanThemes, reciteSec, themeChars, themeLines, themesSystem, themesUser, byCycleTags, fitPost, notebookChars, writeSystem, writeUser, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
-  BOOK_STRENGTHS, cleanHadithPick, writerText,
+  BOOK_STRENGTHS, cleanHadithPick, plainRu, writerText,
   autoChars, isAutoSize, LESSON_BOOKS, pieceTag, proofInfo, selectionRefs, sourceLabel, sourceTitle, withRefs, type FactoryPart,
 } from "./index.ts";
 
@@ -271,7 +271,7 @@ test("наказ для текста (Mi 2026-12-22): связка, одна н�
   assert.ok(w.includes("from 1008 to 1260 characters"));
   assert.ok(writeSystem({ prompt: "", level: "mid", maxChars: 420 }, "Цикл").includes("Leave out the proof before you leave out the reflection"));
   const auto = writeSystem({ prompt: "", level: "mid", maxChars: 1680, auto: true }, "Цикл");
-  assert.ok(auto.includes("as much as this theme needs") && auto.includes("Do not squeeze") && !auto.includes("the owner chose about"));
+  assert.ok(auto.includes("as much as this theme needs") && auto.includes("Do not squeeze") && auto.includes("from 700 to 950 characters is what you aim at") && !auto.includes("the owner chose about"));
 });
 
 test("у каждой книги своя сильная сторона (Mi 2026-12-22): ИИ видит её для книг поста, аль-Бикаи среди книг по умолчанию", () => {
@@ -294,10 +294,14 @@ test("ответ писателя: план в ролик не идёт, тек�
 });
 
 test("хадисы к аятам: из многих ИИ называет подходящие номера, выдуманные отбрасываются", () => {
-  assert.deepEqual(cleanHadithPick("Вот: [4, 1, 4, 99, 0]", 12), [3, 0]);
-  assert.deepEqual(cleanHadithPick("[1,2,3,4,5,6,7,8]", 12), [0, 1, 2, 3, 4, 5]);
-  assert.deepEqual(cleanHadithPick("[]", 12), [], "ни один не подходит");
+  assert.deepEqual(cleanHadithPick('Вот: {"take":[4,1,4,99,0]}', 12), { take: [3, 0], more: [] });
+  assert.deepEqual(cleanHadithPick('{"take":[1,2,3,4,5,6,7,8],"more":[]}', 12)!.take, [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(cleanHadithPick('{"take":[]}', 12), { take: [], more: [] }, "ни один не подходит");
   assert.equal(cleanHadithPick("не знаю", 12), null);
+  // Названные по номеру: только аль-Бухари и Муслим, с проверочным словом, не больше трёх.
+  assert.deepEqual(cleanHadithPick('{"take":[],"more":[{"h":"Bukhari:1142","word":"Узл"},{"h":"bukhari:1142","word":"узл"},{"h":"tirmidhi:5","word":"ночь"},{"h":"bukhari:2","word":""},{"h":"muslim:746a","word":"нрав"}]}', 0)!.more,
+    [{ id: "hadith:bukhari:1142", word: "узл" }, { id: "hadith:muslim:746a", word: "нрав" }]);
+  assert.equal(plainRu("Узлы, развяжутся: ВСЁ!"), "узлы развяжутся все");
 });
 
 test("длина «Авто»: у разового ролика до полутора минут речи, у треда — остаток трёх минут", () => {
