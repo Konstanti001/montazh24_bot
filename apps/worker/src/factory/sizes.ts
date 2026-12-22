@@ -1,4 +1,4 @@
-import { ONCE_TALKS, talkChars, type FactoryPart } from "@montazher/shared";
+import { isAutoSize, ONCE_TALKS, SIZE_AUTO, talkChars, type FactoryPart } from "@montazher/shared";
 import type { Env } from "./bridge.ts";
 import type { Cycle, Post } from "./db.ts";
 
@@ -10,10 +10,11 @@ import type { Cycle, Post } from "./db.ts";
 export interface SavedSize { text: string; parts: FactoryPart[]; maxChars?: number; stale?: boolean; voiced?: boolean; edited?: boolean }
 const sizeKey = (postId: string, size: number) => `factory/posts/${postId}/size-${size}.json`;
 
-/** Длина, которая сейчас открыта: выбранная, а у поста, где её ещё не меняли, ближайшая к его месту или времени. */
+/** Длина, которая сейчас открыта: выбранная, а у поста, где её ещё не меняли, «Авто» или ближайшая к его месту или времени. */
 export function openSize(cycle: Pick<Cycle, "settings">, post: Pick<Post, "content">, recite: number): number {
   const c = post.content, once = cycle.settings.once;
-  if (c.size) return c.size;
+  if (c.size !== undefined) return c.size;
+  if (isAutoSize(cycle.settings)) return SIZE_AUTO;
   if (once) {
     const chars = c.maxChars ?? talkChars(once.talk);
     return ONCE_TALKS.reduce((a: number, v) => (Math.abs(talkChars(v) - chars) < Math.abs(talkChars(a) - chars) ? v : a), ONCE_TALKS[0]);

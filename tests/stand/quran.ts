@@ -165,7 +165,7 @@ const env = {
     const ar = /Translate in the manner/.test(String(req.system));
     // «Логика связки»: свои темы и пояснение «что уловил автор».
     const logic = /"why"/.test(String(req.system));
-    const tags = logic ? ["link", "why", "word", "order", "accent"] : /The point: where the author/.test(String(req.system)) ? ["why", "link", "word", "gram"] : baseTags;
+    const tags = logic ? ["link", "why", "word", "order", "accent"] : /The point: where the author/.test(String(req.system)) ? ["nuzul", "why", "link", "word", "lesson", "gram"] : baseTags;
     const picks = [];
     const step = Math.max(3, Math.floor(lines.length / 8));
     for (let i = 0; i + 1 < lines.length && picks.length < 8; i += step) {

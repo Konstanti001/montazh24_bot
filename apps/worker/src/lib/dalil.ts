@@ -1,4 +1,4 @@
-import { DALIL_BOT, dalilCite, isDalilId, type DalilDoc } from "@montazher/shared";
+import { DALIL_BOT, dalilCite, isDalilId, proofInfo, translatedFrom, type DalilDoc } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { Telegram } from "./telegram.ts";
 
@@ -34,9 +34,11 @@ export async function sendDalil(env: Env, chatId: number, id: string): Promise<v
     await tg.sendMessage(chatId, "Страница источников не найдена. Проверьте ссылку или QR-код.");
     return;
   }
-  const books = [...new Map(doc.sources.map((s) => [s.book, `${s.author}, «${s.bookName}»`])).values()];
+  const books = [...new Map(doc.sources.filter((s) => !proofInfo(s.book)).map((s) => [s.book, `${s.author}, «${s.bookName}»`])).values()];
+  const proofs = [...new Set(doc.sources.filter((s) => proofInfo(s.book)).map((s) => s.title))];
   const text = `📜 <b>Источники ролика</b>\n${esc(doc.title)}\n\n` +
     (books.length ? `Тафсир по книгам:\n${books.slice(0, 12).map((b) => `• ${esc(b)}`).join("\n")}${books.length > 12 ? `\n• и ещё ${books.length - 12}` : ""}\n\n` : "") +
+    (proofs.length ? `Хадисы и другие аяты: ${esc(proofs.slice(0, 8).join("; "))}\n\n` : "") +
     `На странице каждая цитата по-русски, а под кнопкой «Оригинал» её арабский текст из книги.`;
   await tg.sendMessage(chatId, text, [
     [{ text: "📜 Открыть источники", web_app: { url: dalilPageUrl(env, id) } }],
@@ -67,7 +69,7 @@ export function dalilPage(doc: DalilDoc): string {
 <div class="top"><b>${esc(s.title)}</b>${s.tag ? `<span class="tag">${esc(s.tag)}</span>` : ""}</div>
 <div class="src">${esc(s.author)} · «${esc(s.bookName)}»</div>
 <div class="ru">${paras(s.ru)}</div>
-${s.translated ? `<div class="note">Перевод с арабского сделан ИИ. Сверяйте с оригиналом.</div>` : ""}
+${s.translated ? `<div class="note">Перевод с ${translatedFrom(s.book)} сделан ИИ. Сверяйте с оригиналом.</div>` : ""}
 ${s.ar ? `<div class="ar hidden" dir="rtl" lang="ar">${paras(s.ar)}</div>` : ""}
 <div class="act">${s.ar ? `<button type="button" data-a="ar" aria-expanded="false">Оригинал</button>` : ""}<button type="button" data-a="copy">Копировать</button></div>
 </article>`;

@@ -1,4 +1,4 @@
-import { SURAH_NAMES } from "@montazher/shared";
+import { hadithId, proofInfo, isHadithSet, SURAH_NAMES } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { MUSLIM_RU_INDEX } from "./hadith-muslim-ru.ts";
 import { QF_API, QF_UA, qfDropScoped, qfScopedToken, QuranError, type Store } from "./quran.ts";
@@ -20,6 +20,7 @@ const RU_BASE = "https://raw.githubusercontent.com/fawazahmed0/hadith-api/1/edit
 
 export const hadithKeys = {
   byAyah: (surah: number, ayah: number) => `quran-cache/hadith/by-ayah/${surah}/${ayah}.json`,
+  sahih: (surah: number, ayah: number) => `quran-cache/hadith/sahih/${surah}/${ayah}.json`,
   ru: (edition: string, n: number) => `quran-cache/hadith/ru/${edition}/${n}.json`,
 };
 
@@ -160,6 +161,26 @@ export async function hadithTafsir(env: Env, surah: number, ayah: number, f: Fet
   const text = list.map((h) => `${hadithHead(h)}.\n${h.text}`).join("\n\n");
   if (store) await store.put(key, JSON.stringify({ text, at: Date.now() }), { httpMetadata: { contentType: "application/json" } }).catch(() => null);
   return text;
+}
+
+/** An authentic hadith to an ayah with its Russian text: `id` is «hadith:bukhari:1145» (`proofInfo`). */
+export interface SahihHadith { id: string; ru: string }
+/** The hadith is authentic: al-Bukhari and Muslim, or the grading itself says «достоверный» (not «благодаря другим»). */
+export const isSahih = (h: Pick<AyahHadith, "collection" | "grade">) => h.collection === "bukhari" || h.collection === "muslim" || /^(хороший, )?достоверный(?! благодаря)/.test(h.grade);
+/**
+ * «Достоверный хадис, если есть» (Mi 2026-12-22, посты «Контент-завода»): the authentic hadiths Quran.Foundation links to
+ * the ayah, only those with a ready Russian translation (a hadith is not translated by the AI for a reel). Kept a week.
+ */
+export async function sahihHadiths(env: Env, surah: number, ayah: number, f: Fetcher = fetch, store?: Store): Promise<SahihHadith[]> {
+  const key = hadithKeys.sahih(surah, ayah);
+  if (store) {
+    const hit = await readCached<{ list?: SahihHadith[]; at?: number }>(store, key);
+    if (Array.isArray(hit?.list) && Date.now() - (hit.at ?? 0) < HADITH_TTL_MS) return hit.list;
+  }
+  const list = (await ayahHadiths(env, surah, ayah, f, store)).flatMap((h) =>
+    h.lang === "ru" && isHadithSet(h.collection) && isSahih(h) && proofInfo(hadithId(h.collection, h.number)) ? [{ id: hadithId(h.collection, h.number), ru: h.text.replace(/\s*\n\s*/g, " ").trim() }] : []);
+  if (store) await store.put(key, JSON.stringify({ list, at: Date.now() }), { httpMetadata: { contentType: "application/json" } }).catch(() => null);
+  return list;
 }
 
 /** «Аль-Бакара 255» for the heading of an ayah's hadiths when several ayahs are chosen. */

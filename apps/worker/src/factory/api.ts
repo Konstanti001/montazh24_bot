@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
-  SURAH_NAMES, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, QUOTE_TAGS, type QuoteModeId,
+  SURAH_NAMES, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, type QuoteModeId,
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
@@ -48,7 +48,7 @@ const postView = (p: Post) => ({
   id: p.id, n: p.n, surah: p.surah, from: p.from, to: p.to, title: title(p), state: p.state, text: p.content.text ?? "", edited: p.edited,
   // Блокнот поста: у кусочка книги — номер места в «Наборе» (pid), у своей мысли — note.
   parts: (p.content.parts ?? []).map((x, i) => ({
-    k: x.k, book: x.book ? QUOTE_BOOKS[x.book]?.title ?? x.book : "", bookId: x.book ?? "", word: x.word ?? "", text: x.text, tag: x.tag && x.tag in QUOTE_TAGS ? QUOTE_TAGS[x.tag as keyof typeof QUOTE_TAGS] : "",
+    k: x.k, book: sourceTitle(x), bookId: x.book ?? x.src ?? "", word: x.word ?? "", text: x.text, tag: pieceTag(x.tag),
     ...(x.note ? { note: true } : { pid: x.pid ?? `p${i + 1}` }), ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}), ...(x.ar ? { hasAr: true } : {}),
   })),
   poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "", pool: Boolean(p.content.pool), stale: Boolean(p.content.stale),
@@ -57,7 +57,7 @@ const postView = (p: Post) => ({
 
 /** What the pages need to draw the settings: the modes, the levels, the books, the surahs and the juz. */
 factory.get("/meta", (c) => c.json({
-  modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, defaults: m.defaults, tags: (m.tags as readonly string[]).map((t) => ({ id: t, title: QUOTE_TAGS[t as keyof typeof QUOTE_TAGS] })) })),
+  modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, defaults: m.defaults, tags: (m.tags as readonly string[]).map((t) => ({ id: t, title: pieceTag(t) })) })),
   levels: Object.entries(FACTORY_LEVELS).map(([id, l]) => ({ id, title: l.title, about: l.about })),
   books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, lang: b.lang, group: b.group, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
   surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
@@ -90,9 +90,10 @@ factory.post("/cycles", async (c) => {
  * пост на эти аяты, разъяснение отвечает на вопрос. Вид и книги берутся у выбранного цикла или ролика (`like`); без него
  * страница сначала ведёт на выбор вида. Это цикл с `settings.once`: тот же движок, лента, озвучка и монтаж.
  */
+const isTalk = (x: number) => x === SIZE_AUTO || (ONCE_TALKS as readonly number[]).includes(x);
 const OnceSchema = z.object({
   surah: z.number().int().min(1).max(114), from: z.number().int().min(1).max(286), to: z.number().int().min(1).max(286),
-  question: z.string().trim().min(1).max(ONCE_QUESTION_MAX), talk: z.number().int().refine((x) => (ONCE_TALKS as readonly number[]).includes(x)),
+  question: z.string().trim().min(1).max(ONCE_QUESTION_MAX), talk: z.number().int().refine(isTalk),
   like: z.string().max(80).nullable().optional(),
 });
 factory.post("/once", async (c) => {
@@ -106,7 +107,7 @@ factory.post("/once", async (c) => {
   if (all.length >= MAX_CYCLES + MAX_ONCE) return c.json({ error: "too_many" }, 409);
   const like = o.like ? all.find((x) => x.id === o.like) ?? null : null;
   const settings = CycleSettingsSchema.parse({
-    ...(like ? { level: like.settings.level, books: like.settings.books, mode: like.settings.mode } : {}),
+    ...(like ? { level: like.settings.level, books: like.settings.books, lessonBooks: like.settings.lessonBooks, mode: like.settings.mode } : {}),
     start: { surah: o.surah, ayah: o.from }, end: { surah: o.surah, ayah: o.to }, step: "ayahs", stepN: 1, ahead: 1,
     once: { question: o.question, talk: o.talk },
   });
@@ -190,7 +191,7 @@ factory.post("/cycles/:id/prompt", async (c) => {
   if (!cy) return c.json({ error: "not_found" }, 404);
   const b = await c.req.json<{ name?: unknown; about?: unknown; mode?: unknown; level?: unknown; tags?: unknown }>().catch(() => ({} as never));
   const s = readCycleSettings({ mode: b.mode, level: b.level, tags: b.tags });
-  const themes = s.tags.length ? ` Темы: ${s.tags.map((t) => QUOTE_TAGS[t as keyof typeof QUOTE_TAGS]).join(", ")}.` : "";
+  const themes = s.tags.length ? ` Темы: ${s.tags.map(pieceTag).join(", ")}.` : "";
   return c.json({ prompt: await draftPrompt(c.env, cleanName(b.name) || cy.name, String(b.about ?? cy.about), `${QUOTE_MODES[s.mode as QuoteModeId].title}. ${QUOTE_MODES[s.mode as QuoteModeId].about}.${themes}`, `${FACTORY_LEVELS[s.level].title} (${FACTORY_LEVELS[s.level].about})`) });
 });
 /** «Подготовить ещё один»: the next post now, without waiting for the engine's turn. */
@@ -314,8 +315,8 @@ factory.post("/posts/:id/write", async (c) => {
   return c.json(postView((await getPost(c.env, p.id, null))!));
 });
 /** Набор в виде, который читает страница (название книги, тема по-русски). */
-const poolView = (x: { id: string; k: string; book: string; ru: string; ar?: string; tag?: string; translated?: boolean }) => ({
-  id: x.id, k: x.k, book: QUOTE_BOOKS[x.book as keyof typeof QUOTE_BOOKS]?.title ?? x.book, text: x.ru, ar: x.ar ?? "", tag: x.tag && x.tag in QUOTE_TAGS ? QUOTE_TAGS[x.tag as keyof typeof QUOTE_TAGS] : "", translated: Boolean(x.translated),
+const poolView = (x: { id: string; k: string; book?: string; src?: string; ru: string; ar?: string; tag?: string; translated?: boolean }) => ({
+  id: x.id, k: x.k, book: sourceTitle(x), ...(x.src ? { proof: true } : {}), text: x.ru, ar: x.ar ?? "", tag: pieceTag(x.tag), translated: Boolean(x.translated),
 });
 /**
  * «Найти в тафсирах» (Mi 2026-12-20): вопрос к аятам поста прямо в окошке проверки — до 10 мест из книг треда; они
@@ -350,7 +351,7 @@ factory.post("/posts/:id/plain", async (c) => {
 factory.get("/posts/:id/sources", async (c) => {
   const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
   if (!p) return c.json({ error: "not_found" }, 404);
-  const sources = (p.content.parts ?? []).filter((x) => x.book && !x.note).map((x) => ({ k: x.k, book: x.book!, text: x.text, ...(x.ar ? { ar: x.ar } : {}), ...(x.translated ? { translated: true } : {}), ...(x.tag ? { tag: x.tag } : {}) }));
+  const sources = (p.content.parts ?? []).filter((x) => (x.book || x.src) && !x.note).map((x) => ({ k: x.k, book: x.src ?? x.book!, text: x.text, ...(x.ar ? { ar: x.ar } : {}), ...(x.translated ? { translated: true } : {}), ...(x.tag ? { tag: x.tag } : {}) }));
   return c.json({ sources });
 });
 /**
@@ -362,14 +363,14 @@ factory.post("/posts/:id/length", async (c) => {
   if (!p) return c.json({ error: "not_found" }, 404);
   if (!EDITABLE.includes(p.state) || !(p.content.parts ?? []).length) return c.json({ error: "bad_state" }, 409);
   const b = await c.req.json<{ min?: unknown; talk?: unknown }>().catch(() => ({} as never));
-  const min = Number(b.min), talk = Number(b.talk);
-  // «Разовый ролик»: длина разъяснения в секундах (30 с … 3 мин); цикл: длина ролика 1, 2 или 3 минуты.
-  if (b.talk !== undefined ? !(ONCE_TALKS as readonly number[]).includes(talk) : ![1, 2, 3].includes(min)) return c.json({ error: "bad_request" }, 400);
+  // «Разовый ролик»: длина разъяснения в секундах (30 с … 3 мин); цикл: длина ролика 1, 2 или 3 минуты. 0 — «Авто».
+  const min = typeof b.min === "number" ? b.min : NaN, talk = typeof b.talk === "number" ? b.talk : NaN;
+  if (b.talk !== undefined ? !isTalk(talk) : ![SIZE_AUTO, 1, 2, 3].includes(min)) return c.json({ error: "bad_request" }, 400);
   const cy = (await getCycle(c.env, p.cycleId, null))!;
   const size = b.talk !== undefined ? talk : min;
   const recite = p.content.recite ?? Math.round(await reciteOf(c.env, p));
   if (openSize(cy, p, recite) === size) {
-    if (!p.content.size) await updatePost(c.env, p.id, { content: { ...p.content, size, recite } });
+    if (p.content.size === undefined) await updatePost(c.env, p.id, { content: { ...p.content, size, recite } });
     return c.json(postView((await getPost(c.env, p.id, null))!));
   }
   const saved = await savedSize(c.env, p, size);
