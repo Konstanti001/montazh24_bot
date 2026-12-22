@@ -522,12 +522,12 @@ export async function openFactory({ id, tpl, page, prefs }) {
     page.build();
     setTimeout(paintDock, 0);
   }
-  /** Страница запустила сборку: пост уходит из ленты в готовые, в центре встаёт следующий. */
-  function built() {
+  /** Страница запустила сборку: пост уходит из ленты и встаёт в очередь «Публикаций» (Mi 2026-12-22), в центре — следующий. */
+  function built(r) {
     const p = building; building = null;
     if (!p) return;
-    put(`/factory/posts/${p.id}`, { state: "ready" }).catch(() => {});
-    page.toast(`Пост №${p.n} собирается. Готовый ролик придёт в чат бота`);
+    put(`/factory/posts/${p.id}`, { state: "ready", jobId: r?.jobId }).catch(() => {});
+    page.toast(`Пост №${p.n} собирается. Он уже в очереди «Публикаций»`);
     drop(p);
     const iv = setInterval(() => { if (!page.building()) { clearInterval(iv); paintDock(); } }, 1500);
   }

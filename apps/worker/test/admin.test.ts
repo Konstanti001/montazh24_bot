@@ -91,7 +91,7 @@ test("link counters: clicks, people and newcomers by the «/start» mark of each
   raw.prepare(`UPDATE users SET created_at = ? WHERE id = ?`).run(Date.now() - 86_400_000, OWNER);
   const s = (await (await call("/admin/stats?days=7", OWNER)).json()) as any;
   const by = Object.fromEntries(s.links.map((l: any) => [l.id, [l.clicks, l.users, l.fresh]]));
-  assert.deepEqual(by, { qr: [2, 1, 1], qr_sources: [1, 1, 0], yt: [1, 1, 0], pin: [0, 0, 0], tg: [0, 0, 0], other: [1, 1, 0] });
+  assert.deepEqual(by, { qr: [2, 1, 1], qr_sources: [1, 1, 0], yt: [1, 1, 0], pin: [0, 0, 0], tg: [0, 0, 0], ig: [0, 0, 0], ch: [0, 0, 0], other: [1, 1, 0] });
   assert.equal(s.links.find((l: any) => l.id === "yt").label, "YouTube, ссылка в описании");
 });
 

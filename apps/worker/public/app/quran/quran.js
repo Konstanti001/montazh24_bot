@@ -20,7 +20,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261221web";
+import { openFactory, webPass } from "./factory.js?v=20261222pub";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261221qrfit";
 const KEPT = "quran-config";
 /**

@@ -45,7 +45,7 @@ test("один модуль везде под одним адресом: ина�
  * круг по сети (на мобильной сети 0,2–0,3 с), и экран ждал три таких круга. Поэтому каждый модуль, который страница
  * грузит сразу (статические import), стоит в её <head> строкой modulepreload с тем же адресом.
  */
-for (const [page, entry] of [["index.html", "app.js"], ["quran/index.html", "quran/quran.js"], ["factory/index.html", "factory/cycles.js"]]) {
+for (const [page, entry] of [["index.html", "app.js"], ["quran/index.html", "quran/quran.js"], ["factory/index.html", "factory/cycles.js"], ["publish/index.html", "publish/publish.js"]]) {
   test(`${page}: все модули страницы грузятся разом (modulepreload), без цепочки`, () => {
     const html = readFileSync(join(dir, page), "utf8");
     const preloaded = new Set([...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map((m) => rel(join(dir, page), m[1]) + (m[1].includes("?") ? "?" + m[1].split("?")[1] : "")));

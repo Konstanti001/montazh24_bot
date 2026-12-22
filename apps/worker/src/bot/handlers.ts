@@ -15,7 +15,7 @@ import { addVoiceSample, finishClone, recordingVoice, textReelsEnabled } from ".
 import { disconnect, onPublishChoice, platformFromCode, PLATFORM_NAMES, sendAccounts, startPublish } from "../lib/publish.ts";
 import { sendTrends } from "../lib/yt-trends.ts";
 import { zavodMessage, zavodWebMessage } from "../factory/web.ts";
-import { appWebButton, appWebMessage } from "../lib/webpass.ts";
+import { appWebButton, appWebMessage, webLinkTo } from "../lib/webpass.ts";
 import { moreButtonData, pickRandomTheme, searchSounds, soundQuery, SOUND_THEMES } from "../lib/sounds.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
@@ -292,6 +292,12 @@ async function onPublishCallback(env: Env, cqId: string, userId: number, chatId:
   }
   if (kind === "pc") {
     await tg.answerCallback(cqId, await onPublishChoice(env, userId, id, arg));
+    return;
+  }
+  if (id === "web") {
+    // «Публикации» с компьютера: ссылка отдельным сообщением, только владельцу (как у «Контент-завода»).
+    await tg.answerCallback(cqId);
+    if (isOwner(env, userId)) await tg.sendMessage(chatId, `Ссылка на «Публикации» для браузера. Действует 10 минут, потом браузер запомнит вход на 30 дней.\n\n${await webLinkTo(env, userId, "/app/publish/")}`);
     return;
   }
   const p = platformFromCode(id);

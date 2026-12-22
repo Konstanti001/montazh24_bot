@@ -12,7 +12,8 @@ import { handleAlignCallback, kickAlign, runAlignMessage, type AlignCallback } f
 import { handleRecCallback, kickRecordings, runRecMessage, type RecCallback } from "./lib/recordings.ts";
 import { sendTrends } from "./lib/yt-trends.ts";
 import { dalilPage, loadDalil } from "./lib/dalil.ts";
-import { finishOAuth, oauthPage, platformFromCode, runPublication } from "./lib/publish.ts";
+import { finishOAuth, oauthPage, platformFromCode, pubFileResponse, runPublication } from "./lib/publish.ts";
+import { afterPublication, publishTick, runRelease } from "./lib/publish-queue.ts";
 import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest, handleMotionRequest } from "./lib/jobs.ts";
 
 export { MediaEngine } from "./container.ts";
@@ -67,13 +68,16 @@ app.post("/internal/align/:id/callback", async (c) =>
 app.post("/internal/rec/:id/callback", async (c) =>
   handleRecCallback(c.env, c.req.param("id"), c.req.header("X-Callback-Token") ?? "", await c.req.json<RecCallback>()),
 );
-// The sign-in to YouTube / Pinterest comes back here (see lib/publish.ts).
+// The sign-in to YouTube, Instagram, Pinterest comes back here (see lib/publish.ts).
 app.get("/oauth/:platform/callback", async (c) => {
   const p = platformFromCode(c.req.param("platform"));
   if (!p) return c.text("not found", 404);
   const r = await finishOAuth(c.env, p, { code: c.req.query("code"), state: c.req.query("state"), error: c.req.query("error") });
-  return c.html(oauthPage(r.ok, r.text), r.ok ? 200 : 400);
+  return c.html(oauthPage(r.ok, r.text, r.back), r.ok ? 200 : 400);
 });
+// Instagram downloads the reel by this address itself (signed, three hours; GET, HEAD and parts of the file).
+app.on(["GET", "HEAD"], "/dl/pub/:id/video.mp4", (c) =>
+  pubFileResponse(c.env, { method: c.req.method, range: c.req.header("Range") ?? null }, c.req.param("id"), Number(c.req.query("e")), c.req.query("s") ?? ""));
 
 // «Паспорт ролика» (Mi 2026-12-19): the page of a reel's sources, open to anyone with the link (QR code → bot → here).
 app.get("/d/:id", async (c) => {
@@ -110,6 +114,8 @@ export default {
     await kickAlign(env).catch((e) => console.error("align kick", e));
     await kickRecordings(env).catch((e) => console.error("rec kick", e));
     await factoryTick(env).catch((e) => console.error("factory tick", e));
+    // «Публикации»: the reels whose time comes in the next ten minutes go out.
+    if (event.cron === ALIGN_CRON) await publishTick(env).catch((e) => console.error("publish tick", e));
     if (event.cron === ALIGN_CRON) return;
     if (event.cron === TRENDS_CRON) return sendTrends(env).catch((e) => console.error("trends", e));
     const n = await deleteOldSources(env);
@@ -137,6 +143,12 @@ export default {
       if (msg.body.publishId !== undefined) {
         // An upload is tried once: a retry could post the same video twice. The outcome goes to the chat.
         await runPublication(env, msg.body.publishId).catch((e) => console.error("publish crashed", e));
+        await afterPublication(env, msg.body.publishId).catch((e) => console.error("publish outcome", e));
+        msg.ack();
+        continue;
+      }
+      if (msg.body.release !== undefined) {
+        await runRelease(env, msg.body.release).catch((e) => console.error("release crashed", e));
         msg.ack();
         continue;
       }

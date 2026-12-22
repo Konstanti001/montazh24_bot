@@ -11,6 +11,8 @@ export { webLinkTo, webOwner, webPassFromLink, webPassUser } from "../lib/webpas
 export { Telegram } from "../lib/telegram.ts";
 export { addSubtopic, subtopicEdits, themeNames } from "../lib/themes.ts";
 export { meaningMedia } from "../lib/stock-meaning.ts";
+/** Очередь публикаций (Mi 2026-12-22): смонтированный пост встаёт в неё сам, время выхода — из настроек треда. */
+export { enqueue as queueReel, laneChanged, putLane } from "../lib/publish-queue.ts";
 
 /** Where the notebook of «Цитаты из тафсиров» is kept (the same file the tafsir page reads). */
 export const notebookKey = (uid: number) => `users/${uid}/quran/notebook.json`;

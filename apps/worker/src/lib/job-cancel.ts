@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import { getJob, refundRender, type JobRow } from "./db.ts";
 import { logEvent } from "./events.ts";
+import { jobGone } from "./publish-queue.ts";
 import { Telegram } from "./telegram.ts";
 
 /** Текст ошибки у отменённой сборки: админка и «Мои проекты» не считают такие сборки ошибками. */
@@ -26,6 +27,8 @@ export async function cancelJob(env: Env, job: JobRow, stop = stopContainer): Pr
   await refundRender(env, job);
   await logEvent(env, job.user_id, "cancel", { projectId: job.project_id, jobId: job.id, detail: { stage: job.status } });
   try { await stop(env, job.id); } catch (e) { console.error("container not stopped", job.id, e); }
+  // Ролик стоял в очереди публикаций: место освобождается, пост «Контент-завода» возвращается в ленту.
+  await jobGone(env, job.id);
   if (job.chat_id && job.status_message_id) await Telegram.from(env).editMessage(job.chat_id, job.status_message_id, "✖️ Сборка отменена");
   return { ok: true, status: "cancelled" };
 }

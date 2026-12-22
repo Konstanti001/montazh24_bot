@@ -1,0 +1,86 @@
+/* «Публикации» (Mi 2026-12-22). Группы, строки, кнопки — из factory/cycles.css; числа из design-foundations: касание от
+   44 px, текст 17 / 13 px, группы 12 px, шторка 16 px, тумблер iOS 51×31. Значки площадок: плитка 32 px со скруглением
+   8 px (как в «Настройках» iPhone), в карточке ролика 20 px со скруглением 5 px (то же отношение). */
+.pb h1 { margin-bottom: 0; }
+.pb .li.acc { min-height: 60px; }
+.pb .acc .nm small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Нажимаемая часть строки площадки: всё, кроме тумблера. */
+.pb button.acc-b { flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 12px; }
+.pb .warn { color: #E9A15B; }
+.pb .bad { color: #FF8A80; }
+.pb-ic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: #fff; }
+.pb-ic svg { width: 62%; height: 62%; fill: currentColor; }
+.pb-ic.s { width: 20px; height: 20px; border-radius: 5px; }
+.pb-ic.youtube { background: #F03; }
+.pb-ic.telegram { background: #2AABEE; }
+.pb-ic.instagram { background: linear-gradient(45deg, #FA8F21, #D82D7E 55%, #8C3AAA); }
+.pb-ic.pinterest { background: #fff; color: #E60023; }
+.pb-ic.pinterest svg { width: 80%; height: 80%; }
+.pb-ic.off { background: rgba(118, 118, 128, .34); color: rgba(255, 255, 255, .6); }
+/* Тумблер iOS 51×31, как на экране Корана (.sw); нажатие ловится на 45 px. */
+.pb button.pb-sw { position: relative; flex: none; width: 51px; height: 31px; border-radius: 16px; background: rgba(120, 120, 128, .34); transition: background .2s; }
+.pb button.pb-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, .3); transition: transform .2s cubic-bezier(.2, 0, 0, 1); }
+.pb button.pb-sw[aria-checked="true"] { background: linear-gradient(135deg, #E2C27A, #C5A059); }
+.pb button.pb-sw[aria-checked="true"]::after { transform: translateX(20px); }
+.pb button.pb-sw::before { content: ""; position: absolute; inset: -7px -4px; }
+.pb button.pb-sw:disabled { opacity: .4; }
+/* Сегменты iOS, как на экране Корана (.sg). */
+.pb .seg { display: flex; margin-top: 24px; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, .26); }
+.pb .seg button { flex: 1; min-height: 40px; padding: 0 6px; border-radius: 7px; font-size: 15px; font-weight: 500; text-align: center; white-space: nowrap; color: rgba(255, 255, 255, .85); transition: background .15s; }
+.pb .seg button.on { background: rgba(255, 255, 255, .2); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); font-weight: 600; color: #fff; }
+.pb .day { padding: 20px 4px 6px; font-size: 17px; font-weight: 600; }
+/* Ролик: кадр 9:16, название, откуда, куда. */
+.pb button.reel { position: relative; display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px 12px 12px; }
+.pb .reel + .reel::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
+.pb button.reel:active { background: rgba(255, 255, 255, .05); }
+.pb-th { position: relative; flex: none; width: 48px; height: 85px; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .07); }
+.pb-th video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.pb-th.wide video { object-fit: contain; }
+.pb-th i { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .18); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+.pb .reel .rb { flex: 1; min-width: 0; min-height: 85px; display: flex; flex-direction: column; gap: 3px; }
+.pb .reel .rt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 16px; line-height: 1.3; font-weight: 500; }
+.pb .reel small { font-size: 13px; line-height: 1.3; color: var(--hint); }
+.pb .reel .to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; padding-top: 4px; min-height: 24px; font-size: 13px; }
+.pb .reel .tm { flex: none; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--accent-light); }
+.pb .reel .tm.plan { color: var(--hint); }
+.pb .tag { flex: none; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 16px; background: rgba(47, 179, 106, .18); color: #6FD79B; }
+.pb .tag.no { background: rgba(233, 161, 91, .16); color: #E9A15B; }
+/* Состояние площадки у вышедшего ролика: точка в углу значка. */
+.pb .st { position: relative; display: inline-grid; }
+.pb .st::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--card); background: #2fb36a; }
+.pb .st.error::after { background: #FF5A4F; }
+.pb .st.uploading::after, .pb .st.queued::after { background: var(--accent); }
+.pb .reelrow { position: relative; display: flex; align-items: center; }
+.pb .reelrow .reel { flex: 1; min-width: 0; padding-right: 8px; }
+.pb .reelrow + .reelrow::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
+.pb button.pill { flex: none; min-height: 32px; padding: 0 14px; border-radius: 16px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 15px; font-weight: 600; position: relative; }
+.pb button.pill::before { content: ""; position: absolute; inset: -6px 0; }
+.pb button.pill.gold { background: var(--accent); color: var(--accent-text); }
+.pb .reelrow .pill { margin-right: 14px; }
+/* Шторка снизу: те же числа, что у шторок экрана Корана (.os-sheet). */
+.pb-sheet { position: fixed; inset: 0; z-index: 95; }
+.pb-veil { position: absolute; inset: 0; background: rgba(0, 0, 0, .4); opacity: 0; transition: opacity .2s ease-in; }
+.pb-box { position: absolute; left: 0; right: 0; bottom: 0; max-width: 560px; margin: 0 auto; max-height: 90%; display: flex; flex-direction: column; background: var(--card); border-radius: 16px 16px 0 0; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); transform: translateY(100%); transition: transform .2s ease-in; padding-bottom: var(--tg-bottom); }
+.pb-sheet.in .pb-veil { opacity: 1; transition: opacity .3s cubic-bezier(.32, .72, 0, 1); }
+.pb-sheet.in .pb-box { transform: none; transition: transform .3s cubic-bezier(.32, .72, 0, 1); }
+.pb-grab { flex: none; width: 36px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .18); margin: 8px auto 4px; }
+.fzp .pb-head { position: relative; flex: none; min-height: 44px; padding: 6px 92px 10px; text-align: center; font-size: 17px; font-weight: 600; line-height: 1.3; touch-action: none; }
+.fzp button.pb-done { position: absolute; right: 8px; top: -4px; min-height: 44px; padding: 0 12px; color: var(--accent-light); font-size: 17px; font-weight: 600; }
+.pb-scroll { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 16px 20px; }
+.pb-scroll .grp { background: var(--bg); }
+.pb-scroll textarea { background: var(--bg); min-height: 120px; font-size: 16px; }
+.pb .top { display: flex; gap: 14px; padding: 4px 0 0; }
+.pb .top .pb-th { width: 90px; height: 160px; border-radius: 10px; padding: 0; }
+.pb .top .pb-th u { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, .5); text-decoration: none; }
+.pb .top .pb-th u svg { width: 18px; height: 18px; fill: #fff; margin-left: 2px; }
+.pb .top .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.35; }
+.pb .top .tx b { font-size: 17px; font-weight: 600; }
+.pb .top .tx > span { color: var(--hint); font-size: 13px; }
+.pb button.gl { text-align: center; }
+.pb button.gl.red { color: #FF6961; }
+.fzp .li input[type="datetime-local"] { flex: none; width: 218px; height: 36px; margin: 0; padding: 0; border: 0; outline: 0; border-radius: 0; background: none; color: var(--accent-light); color-scheme: dark; font: inherit; text-align: right; -webkit-appearance: none; appearance: none; }
+.pb .li a.go { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-light); text-decoration: none; font-size: 17px; }
+.pb ol.how { margin: 0; padding: 0 4px 0 24px; font-size: 15px; line-height: 1.45; color: var(--text); }
+.pb ol.how li { padding: 4px 0; }
+@media (max-width: 359px) { .fzp .li input[type="datetime-local"] { width: 188px; font-size: 16px; } .pb .acc button.pill { padding: 0 10px; font-size: 14px; } }
+@media (prefers-reduced-motion: reduce) { .pb-box, .pb-veil, .pb button.pb-sw, .pb button.pb-sw::after { transition: none; } .pb-th i { animation-duration: 2.4s; } }

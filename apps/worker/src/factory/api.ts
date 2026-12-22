@@ -5,7 +5,7 @@ import {
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
-import { addSubtopic, isOwner, notebookKey, QuranError, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, isOwner, laneChanged, notebookKey, putLane, queueReel, QuranError, type Env, type UserRow } from "./bridge.ts";
 import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
@@ -146,9 +146,22 @@ factory.put("/cycles/:id", async (c) => {
   if (b.status === "paused" && cy.status === "active") patch.status = "paused";
   if (b.status === "active" && cy.status === "paused") patch.status = cy.cursor ? "active" : "done";
   await updateCycle(c.env, cy.id, patch);
+  if (patch.settings || patch.name) await laneChanged(c.env, cy.userId, cy.id, laneOf({ ...cy, name: patch.name ?? cy.name, settings: patch.settings ?? cy.settings }));
   await start(c.env, cy.id);
   return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
 });
+const laneOf = (cy: Pick<Cycle, "name" | "settings">) => ({ name: cy.name, times: cy.settings.times, tz: cy.settings.tz });
+/**
+ * «Смонтировать» нажата (Mi 2026-12-22): ролик поста встаёт в очередь публикаций своего треда, по номеру поста. Разовый
+ * ролик идёт в общую полосу разовых. Название — тема поста, оно видно в очереди и правится там.
+ */
+async function queuePost(env: Env, p: Post, jobId: string) {
+  const cy = (await getCycle(env, p.cycleId, null))!;
+  const once = Boolean(cy.settings.once);
+  if (!once) await putLane(env, p.userId, cy.id, laneOf(cy));
+  const theme = once ? "" : p.content.theme?.title ?? "";
+  await queueReel(env, p.userId, jobId, { postId: p.id, title: theme ? `${theme} · ${title(p)}` : `Сура ${title(p)}`, ...(once ? {} : { lane: cy.id, ord: p.n }) });
+}
 /** «Одобрить вид»: the choices of the «Reels Коран» page become the cycle's template (without what belongs to one post). */
 factory.put("/cycles/:id/template", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
@@ -203,7 +216,7 @@ const OWNER_STATES: Record<string, readonly PostState[]> = {
 factory.put("/posts/:id", async (c) => {
   const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
   if (!p) return c.json({ error: "not_found" }, 404);
-  const b = await c.req.json<{ text?: unknown; state?: unknown; picked?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ text?: unknown; state?: unknown; picked?: unknown; jobId?: unknown }>().catch(() => ({} as never));
   const patch: Parameters<typeof updatePost>[2] = {};
   const content = { ...p.content };
   if (typeof b.text === "string") {
@@ -222,6 +235,7 @@ factory.put("/posts/:id", async (c) => {
     patch.state = b.state as PostState;
   }
   await updatePost(c.env, p.id, patch);
+  if (patch.state === "ready" && typeof b.jobId === "string") await queuePost(c.env, p, b.jobId).catch((e) => console.error("factory queue", e));
   return c.json(postView((await getPost(c.env, p.id, null))!));
 });
 /** «Собрать заново»: the AI composes the text again, with the owner's wish for this post. */

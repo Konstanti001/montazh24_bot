@@ -433,3 +433,31 @@ test("окошко проверки: «Найти в тафсирах» даёт
     assert.equal(t.settings.read, false);
   } finally { restore(); }
 });
+
+test("смонтированный пост сам встаёт в очередь «Публикаций»: в полосу своего треда, со временем из его настроек", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[], user: [] as string[] };
+  const restore = withFetch(asked);
+  try {
+    const { json, sent, env, db } = setup();
+    const c = await json("/factory/cycles", { name: "Слова Фатихи" });
+    await json(`/factory/cycles/${c.id}/template`, { prefs: { pin: "gold" } }, "PUT");
+    const settings = { mode: "key", step: "ayahs", stepN: 1, books: ["tafsir-as-saadi-russian"], start: { surah: 1, ayah: 1 }, level: "beginner", ahead: 1, times: ["09:30"], tz: 180 };
+    await json(`/factory/cycles/${c.id}`, { settings }, "PUT");
+    await runFactoryMessage(env, sent[0]!.factory!);
+    const p = (await json(`/factory/cycles/${c.id}/feed`)).posts[0];
+    await json(`/factory/posts/${p.id}`, { state: "voiced" }, "PUT");
+    const now = Date.now();
+    db.prepare(`INSERT INTO projects (id, user_id, source_key, title, created_at) VALUES ('pr', ?, 'k', 'Ролик', ?)`).run(OWNER, now);
+    db.prepare(`INSERT INTO jobs (id, project_id, user_id, status, brandbook, paid_with, created_at, updated_at) VALUES ('job1', 'pr', ?, 'queued', '{}', 'plan', ?, ?)`).run(OWNER, now, now);
+    await json(`/factory/posts/${p.id}`, { state: "ready", jobId: "job1" }, "PUT");
+    const q = db.prepare(`SELECT lane, ord, job_id, post_id, title, slot_at FROM publish_queue`).all() as any[];
+    assert.equal(q.length, 1);
+    assert.deepEqual([q[0].lane, q[0].ord, q[0].job_id, q[0].post_id], [c.id, p.n, "job1", p.id]);
+    assert.match(q[0].title, /Аль-Фатиха/);
+    const hhmm = (t: number) => new Date(t + 180 * 60_000).toISOString().slice(11, 16);
+    assert.equal(hhmm(q[0].slot_at), "09:30");
+    // Время треда поменяли — ролик в очереди переехал.
+    await json(`/factory/cycles/${c.id}`, { settings: { ...settings, times: ["21:00"] } }, "PUT");
+    assert.equal(hhmm((db.prepare(`SELECT slot_at FROM publish_queue`).get() as any).slot_at), "21:00");
+  } finally { restore(); }
+});
