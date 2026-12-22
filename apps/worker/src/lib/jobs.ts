@@ -7,7 +7,8 @@ import { quranMp3Meta } from "./own-meta.ts";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { jobFileName } from "./download.ts";
-import { publishRow } from "./publish.ts";
+import { publishRows } from "./publish.ts";
+import { jobGone, queueLine } from "./publish-queue.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
 import { logEvent } from "./events.ts";
 import { findBroll } from "./broll.ts";
@@ -334,6 +335,7 @@ async function setStatus(env: Env, job: JobRow, status: string) {
 export async function failJob(env: Env, job: JobRow, error: string): Promise<void> {
   await env.DB.prepare(`UPDATE jobs SET status = 'error', error = ?, updated_at = ? WHERE id = ?`).bind(error.slice(0, 1000), Date.now(), job.id).run();
   await refundRender(env, job);
+  await jobGone(env, job.id);
   await logEvent(env, job.user_id, "error", { ok: false, projectId: job.project_id, jobId: job.id, detail: { stage: job.status, error: error.slice(0, 300) } });
   if (job.chat_id) {
     await Telegram.from(env)
@@ -376,8 +378,8 @@ export async function sendResultCopy(env: Env, job: JobRow, chatId: number): Pro
     await tg.sendAudio(chatId, blob, "🎧 Ваша озвучка.", { title: fileName.replace(/\.mp3$/, ""), performer: "ИИ-монтажёр", duration: job.duration_sec ?? undefined });
   } else {
     const { w, h } = frameSize(parseBrandbook(JSON.parse(job.brandbook)));
-    const pubRow = publishRow(env, job.user_id, job.id);
-    await tg.sendVideo(chatId, blob, "🎬 Ваш ролик. Чтобы сохранить в галерею: нажмите на видео, затем ⋯ → «Сохранить видео».", pubRow ? [pubRow] : undefined,
+    const pub = publishRows(env, job.user_id, job.id, chatId);
+    await tg.sendVideo(chatId, blob, "🎬 Ваш ролик. Чтобы сохранить в галерею: нажмите на видео, затем ⋯ → «Сохранить видео».", pub.length ? pub : undefined,
       { width: w, height: h, duration: job.duration_sec ?? undefined, fileName });
   }
   return true;
@@ -410,12 +412,15 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
   const brandbook = parseBrandbook(JSON.parse(job.brandbook));
   const quran = quranCaption(job);
   const withMotion = brandbook.motion.enabled && Boolean(jobTimeline(job.motion)?.scenes.length);
-  const caption = quran ?? (withMotion
+  const text = quran ?? (withMotion
     ? "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами, например: «поменяй цифру на графике на 150% и сделай фон синим»."
     : "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами.");
   // A Quran reel is changed on its page (the quick edits would rebuild it without the translation line).
-  const pubRow = publishRow(env, job.user_id, job.id);
-  const keyboard = quran ? (pubRow ? [pubRow] : undefined) : [...(pubRow ? [pubRow] : []), ...quickEditKeyboard(job.id, withMotion)];
+  const pub = publishRows(env, job.user_id, job.id, job.chat_id);
+  // The reel waits in the publishing queue: when and where it goes out (Mi 2026-12-22).
+  const line = await queueLine(env, job);
+  const caption = line ? `${text}\n\n${line}` : text;
+  const keyboard = quran ? (pub.length ? pub : undefined) : [...pub, ...quickEditKeyboard(job.id, withMotion)];
   const obj = (job.output_bytes ?? 0) < TG_UPLOAD_LIMIT ? await env.BUCKET.get(job.output_key) : null;
   if (obj) {
     const blob = new Blob([await obj.arrayBuffer()], { type: "video/mp4" });

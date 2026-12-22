@@ -93,7 +93,7 @@
 | Интерфейс Mini App | главный экран, ветки, раздел «Настройки», дизайн по референсам | `.claude/rules/miniapp-ui.md` |
 | Основы дизайна | любые размеры, обводки, тени, шрифты, анимации, новый элемент интерфейса; где брать готовые образцы | `.claude/rules/design-foundations.md` |
 | «Контент-завод» | циклы Коран-рилсов: создание цикла, лента постов с замочком на экране «Reels Коран», движок подготовки постов, вход с компьютера `/zavod` | `.claude/rules/factory.md` |
-| Публикация в соцсети | кнопки «В YouTube» / «В Pinterest» под роликом, вход OAuth, `/accounts`, ключи Google и Pinterest | `.claude/rules/publish.md` |
+| Публикация в соцсети | панель «Публикации» (`/app/publish/`): площадки, галочки, расписание и очередь выхода роликов, Shorts; кнопки под роликом, вход OAuth, `/accounts`, ключи Google, Meta, Pinterest | `.claude/rules/publish.md` |
 | Админка и аналитика | админ-панель, журнал шагов, воронка, кто админ | `.claude/rules/admin.md` |
 | Лимиты и оплата | тарифы, пробные ролики, будущая оплата, что можно брать деньгами | `.claude/rules/billing.md` |
 | Выпуск и секреты | deploy.yml, cf-deploy.sh, wrangler, Dockerfile, секреты, откат | `.claude/rules/deploy.md` |

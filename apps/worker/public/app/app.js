@@ -470,6 +470,7 @@ function bindEffects() {
   $("setVoice").onclick = openVoice;
   $("setLogo").onclick = openLogo;
   $("setQr").onclick = openQr;
+  $("setPublish").onclick = () => goPage("/app/publish/");
   $("setReset").onclick = resetSettings;
   $("logoLink").onclick = openLogo;
   $("setMotion").onclick = () => openPref("motion");
@@ -630,6 +631,7 @@ function showMe(me) {
   state.factory = Boolean(me.factory);
   $("tileFactory").classList.toggle("hidden", !me.factory);
   $("setQr").classList.toggle("hidden", !me.qr);
+  $("setPublishGroup").classList.toggle("hidden", !me.publish);
   $("quranBadge").hidden = !!me.quran; // метку «Проба» владелец попросил убрать; «Скоро» видят те, кому ветка ещё закрыта
   if (!me.textReels && !me.quran) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
   $("brollFx").classList.toggle("hidden", !me.broll);

@@ -63,6 +63,9 @@ export interface Env {
   PINTEREST_APP_SECRET?: string;
   /** "1" while the Pinterest app has only Trial access: Pins go to the sandbox (visible only to you). */
   PINTEREST_SANDBOX?: string;
+  /** Meta app with «Instagram API with Instagram Login»: publishing reels to a professional Instagram account. */
+  INSTAGRAM_APP_ID?: string;
+  INSTAGRAM_APP_SECRET?: string;
   /** YouTube Data API v3 key (open search): the weekly «Что залетает» report of Quran Shorts, `/trends`. */
   YOUTUBE_API_KEY?: string;
   /** «Своя запись» в Коране: "all" открывает всем; иначе только админам (проба, Mi 2026-12-16). */
@@ -73,11 +76,13 @@ export interface Env {
 
 /** The queue carries render jobs and, since 2026-12-15, uploads to YouTube / Pinterest. */
 export type RenderMessage =
-  | { jobId: string; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined }
-  | { publishId: string; jobId?: undefined; align?: undefined; rec?: undefined; factory?: undefined }
+  | { jobId: string; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined }
+  | { publishId: string; jobId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined }
   /** «Свои чтецы»: hand one surah to the container to be cut into ayahs (it is already marked «aligning»). */
-  | { align: { rid: string; surah: number }; jobId?: undefined; publishId?: undefined; rec?: undefined; factory?: undefined }
+  | { align: { rid: string; surah: number }; jobId?: undefined; publishId?: undefined; rec?: undefined; factory?: undefined; release?: undefined }
   /** «Своя запись»: hand a user's recording to the container (search for its ayahs, then cut). */
-  | { rec: string; jobId?: undefined; publishId?: undefined; align?: undefined; factory?: undefined }
+  | { rec: string; jobId?: undefined; publishId?: undefined; align?: undefined; factory?: undefined; release?: undefined }
   /** «Контент-завод»: one step of preparing a post of a cycle (its id). */
-  | { factory: string; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined };
+  | { factory: string; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; release?: undefined }
+  /** «Публикации»: the time of this line of the publishing queue has come (`publish-queue.ts`). */
+  | { release: string; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined };

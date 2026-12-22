@@ -69,7 +69,7 @@ export ADMIN_IDS
 # Only the count goes to the log: the repository is public, so ids stay out of it.
 echo "admins: $(printf '%s' "${ADMIN_IDS:-}" | tr ',' '\n' | grep -c . || true)"
 node -e '
-  const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_WEBHOOK_SECRET","INTERNAL_SECRET","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","STT_API_KEY","ANTHROPIC_API_KEY","ADMIN_IDS","OWNER_ID","PIXABAY_API_KEY","PEXELS_API_KEY","OPENAI_API_KEY","ELEVENLABS_API_KEY","GEMINI_API_KEY","GEMINI_TTS_MODEL","GOOGLE_TTS_API_KEY","TEXT_REELS","QURAN_REELS","TAFSIR_QUOTES","TAFSIR_LIB","QF_CLIENT_ID","QF_CLIENT_SECRET","FREESOUND_API_KEY","PUBLISH","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","PINTEREST_APP_ID","PINTEREST_APP_SECRET","PINTEREST_SANDBOX","YOUTUBE_API_KEY"];
+  const names = ["TELEGRAM_BOT_TOKEN","TELEGRAM_WEBHOOK_SECRET","INTERNAL_SECRET","R2_ACCOUNT_ID","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","STT_API_KEY","ANTHROPIC_API_KEY","ADMIN_IDS","OWNER_ID","PIXABAY_API_KEY","PEXELS_API_KEY","OPENAI_API_KEY","ELEVENLABS_API_KEY","GEMINI_API_KEY","GEMINI_TTS_MODEL","GOOGLE_TTS_API_KEY","TEXT_REELS","QURAN_REELS","TAFSIR_QUOTES","TAFSIR_LIB","QF_CLIENT_ID","QF_CLIENT_SECRET","FREESOUND_API_KEY","PUBLISH","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET","PINTEREST_APP_ID","PINTEREST_APP_SECRET","PINTEREST_SANDBOX","INSTAGRAM_APP_ID","INSTAGRAM_APP_SECRET","YOUTUBE_API_KEY"];
   const out = {}; for (const n of names) if (process.env[n]) out[n] = process.env[n];
   require("fs").writeFileSync("/tmp/secrets.json", JSON.stringify(out), { mode: 0o600 });'
 $WR secret bulk /tmp/secrets.json
@@ -95,8 +95,8 @@ tg setChatMenuButton "$TG/setChatMenuButton" -H 'Content-Type: application/json'
 tg setMyCommands "$TG/setMyCommands" -H 'Content-Type: application/json' \
   -d '{"commands":[{"command":"start","description":"Начать"},{"command":"balance","description":"Сколько роликов осталось"}]}'
 
-# Публикация в соцсети: адреса, которые владелец вписывает в Google Cloud и Pinterest (redirect URI).
-echo "OAuth redirect: ${PUBLIC_URL}/oauth/youtube/callback ${PUBLIC_URL}/oauth/pinterest/callback  privacy: ${PUBLIC_URL}/privacy/"
+# Публикация в соцсети: адреса, которые владелец вписывает в Google Cloud, Pinterest и Meta (redirect URI).
+echo "OAuth redirect: ${PUBLIC_URL}/oauth/youtube/callback ${PUBLIC_URL}/oauth/pinterest/callback ${PUBLIC_URL}/oauth/instagram/callback  privacy: ${PUBLIC_URL}/privacy/"
 echo "Готово: $PUBLIC_URL"
 echo "### ✅ Готово. Откройте бота в Telegram и нажмите /start. Адрес сервиса: $PUBLIC_URL" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-{ echo ""; echo "Для YouTube и Pinterest (redirect URI): \`${PUBLIC_URL}/oauth/youtube/callback\`, \`${PUBLIC_URL}/oauth/pinterest/callback\`. Политика конфиденциальности: ${PUBLIC_URL}/privacy/"; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+{ echo ""; echo "Для YouTube, Pinterest и Instagram (redirect URI): \`${PUBLIC_URL}/oauth/youtube/callback\`, \`${PUBLIC_URL}/oauth/pinterest/callback\`, \`${PUBLIC_URL}/oauth/instagram/callback\`. Политика конфиденциальности: ${PUBLIC_URL}/privacy/"; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

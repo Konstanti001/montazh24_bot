@@ -54,6 +54,8 @@ async function showList() {
   const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
   const onceRow = (c) => `<a class="li" href="${c.hasTemplate ? `/app/quran/?cycle=${esc(c.id)}` : `/app/quran/?cycle=${esc(c.id)}&tpl=1`}"><span class="nm">${escAr(c.name)}<small>${esc(c.counts.preparing ? "готовится" : c.counts.check ? "на проверке" : c.counts.ready ? "смонтирован" : c.counts.failed ? "не получилось" : c.hasTemplate ? "открыть" : "выберите вид")}</small></span><i class="chev"></i></a>`;
   root.innerHTML = `<h1>Контент-завод</h1><p class="lead">Тред — серия Коран-рилсов по порядку аятов: бот сам готовит посты про запас. Разовый ролик — один рилс на нужные аяты с разъяснением вашего вопроса.</p>`
+    // Куда и когда выходят смонтированные ролики (Mi 2026-12-22): соцсети, галочки, очередь — отдельный экран.
+    + `<div class="grp"><a class="li" href="/app/publish/?from=factory"><span class="nm">Публикации<small>соцсети, расписание и очередь роликов</small></span><i class="chev"></i></a></div>`
     // «Разовый ролик» (Mi 2026-12-20): сура, аяты, что разъяснить и на сколько минут. Выше циклов: он нужен чаще и сразу.
     + `<div class="sec">Разовый ролик</div><div class="grp">`
     + `<label class="li"><span class="nm">Сура</span><select id="oSurah">${opt(surahs, last.surah || 73)}</select></label>`
@@ -201,7 +203,7 @@ async function showCycle(id) {
     + `<label class="li"><span class="nm">Время выхода</span><input id="t1" type="time" value="${esc(s.times[0])}" /></label>`
     + `<label class="li" id="t2row"><span class="nm">Второй ролик</span><input id="t2" type="time" value="${esc(s.times[1] || "20:00")}" /></label>`
     + `<label class="li"><span class="nm">Запас, дней</span><input id="ahead" type="number" inputmode="numeric" min="1" max="30" value="${s.ahead}" /></label></div>`
-    + `<div class="note">Бот держит готовыми посты на столько дней вперёд. Выход по расписанию во все площадки появится на следующем этапе; пока смонтированный ролик приходит в чат бота.</div>`
+    + `<div class="note">Бот держит готовыми посты на столько дней вперёд. Смонтированный ролик встаёт в очередь «Публикаций» и выходит в это время по часам вашего телефона, если там включено расписание.</div>`
     + `<button type="button" id="save" class="make">${fresh ? "Сохранить и запустить тред" : "Сохранить настройки"}</button>`
     + (fresh ? "" : `<div class="sec">Управление</div><div class="grp">`
       + `<button type="button" class="li" id="restart"><span class="nm">Пересобрать посты заново<small>посты на проверке удалятся, и тред подготовит их снова по нынешним настройкам</small></span></button>`
@@ -266,7 +268,8 @@ async function showCycle(id) {
       start: { surah: Number($("sSurah").value), ayah: Number($("sAyah").value) || 1 },
       end: eS ? { surah: eS, ayah: Number($("eAyah").value) || M.surahs[eS - 1].ayahs } : null,
       times: $("perDay").value === "2" ? [$("t1").value || "12:00", $("t2").value || "20:00"] : [$("t1").value || "12:00"],
-      tz: s.tz, ahead: Number($("ahead").value) || 7, once: null, read,
+      // Время выхода — часы этого телефона: в «Публикациях» ролики стоят по нему же (Mi 2026-12-22).
+      tz: -new Date().getTimezoneOffset(), ahead: Number($("ahead").value) || 7, once: null, read,
     };
   };
   $("draft").onclick = async () => {

@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  authUrl, exchangeCode, joinedStream, multipartParts, openToken, pinterestApi, postTexts, PublishError, publishRow,
-  readState, sealToken, signState, uploadPinterest, uploadYouTube,
+  authUrl, exchangeCode, joinedStream, markLinks, multipartParts, openToken, pinterestApi, postTexts, PublishError, publishRow, publishRows,
+  pubFileResponse, pubFileUrl, readState, sealToken, signState, uploadPinterest, uploadYouTube,
 } from "../src/lib/publish.ts";
+import { uploadInstagram } from "../src/lib/publish-instagram.ts";
 
 const env = {
   ADMIN_IDS: "1", PUBLIC_URL: "https://bot.example", GOOGLE_CLIENT_ID: "gid", GOOGLE_CLIENT_SECRET: "gsec",
@@ -41,7 +42,7 @@ test("tokens are stored encrypted and read back", async () => {
 
 test("sign-in links ask only for what publishing needs", () => {
   const yt = new URL(authUrl(env, "youtube", "st"));
-  assert.equal(yt.searchParams.get("scope"), "https://www.googleapis.com/auth/youtube.upload");
+  assert.equal(yt.searchParams.get("scope"), "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly");
   assert.equal(yt.searchParams.get("access_type"), "offline");
   assert.equal(yt.searchParams.get("redirect_uri"), "https://bot.example/oauth/youtube/callback");
   const pin = new URL(authUrl(env, "pinterest", "st"));
@@ -78,8 +79,8 @@ test("YouTube: details first, then the file to the upload address", async () => 
     if (init.method === "POST") return new Response("", { status: 200, headers: { Location: "https://upload.example/s1" } });
     return new Response(JSON.stringify({ id: "vid123" }), { status: 200 });
   }) as typeof fetch;
-  const id = await uploadYouTube("tok", { body: streamOf("VIDEO"), size: 5 }, { title: "T", description: "D", privacy: "unlisted" }, f);
-  assert.equal(id, "vid123");
+  const v = await uploadYouTube("tok", { body: streamOf("VIDEO"), size: 5 }, { title: "T", description: "D", privacy: "unlisted" }, f);
+  assert.equal(v.id, "vid123");
   const meta = JSON.parse(calls[0].body!);
   assert.equal(meta.status.privacyStatus, "unlisted");
   assert.equal(meta.status.selfDeclaredMadeForKids, false);
@@ -120,4 +121,54 @@ test("multipart pieces: fields before the file, closing line after", () => {
   const { head, tail } = multipartParts({ a: "1" }, "v.mp4", "B");
   assert.equal(new TextDecoder().decode(head), '--B\r\nContent-Disposition: form-data; name="a"\r\n\r\n1\r\n--B\r\nContent-Disposition: form-data; name="file"; filename="v.mp4"\r\nContent-Type: video/mp4\r\n\r\n');
   assert.equal(new TextDecoder().decode(tail), "\r\n--B--\r\n");
+});
+
+test("the panel's button under a video: only in a private chat, and with this very reel", () => {
+  const rows = publishRows(env, 1, "job");
+  assert.equal(rows.at(-1)![0]!.web_app!.url, "https://bot.example/app/publish/?job=job");
+  assert.equal(publishRows(env, 1, "job", -100).some((r) => r.some((b) => b.web_app)), false);
+  assert.deepEqual(publishRows(env, 2, "job"), []);
+});
+
+test("own title and text of a reel; #Shorts only where it is true; links get the platform's mark", () => {
+  const q = "📖 Коран 2:255\nЧтец: Мишари";
+  assert.deepEqual(postTexts(null, q, "youtube", { title: "Трон", description: "О величии", short: true }), { title: "Трон", description: "О величии\n#Shorts" });
+  assert.equal(postTexts(null, q, "youtube", { short: false }).description, "Чтец: Мишари");
+  assert.equal(postTexts(null, q, "telegram", { description: "" }).description, "");
+  assert.equal(markLinks("см. https://t.me/montazh24_bot?start=d_ab12cd34-ch", "yt"), "см. https://t.me/montazh24_bot?start=d_ab12cd34-yt");
+  assert.equal(markLinks("https://t.me/montazh24_bot?start=ref", "yt"), "https://t.me/montazh24_bot?start=ref");
+});
+
+test("Instagram: container, wait, publish, address", async () => {
+  const seen: string[] = [];
+  let polls = 0, media: Record<string, string> = {};
+  const f = (async (url: string, init: RequestInit) => {
+    seen.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`);
+    if (url.endsWith("/17/media")) { media = JSON.parse(String(init.body)); return Response.json({ id: "box" }); }
+    if (url.includes("/box?")) return Response.json({ status_code: ++polls < 2 ? "IN_PROGRESS" : "FINISHED" });
+    if (url.endsWith("/17/media_publish")) return Response.json({ id: "post" });
+    return Response.json({ permalink: "https://www.instagram.com/reel/abc/" });
+  }) as typeof fetch;
+  assert.deepEqual(await uploadInstagram("tok", "17", { videoUrl: "https://bot.example/dl/x", caption: "T" }, f, async () => undefined), { id: "post", permalink: "https://www.instagram.com/reel/abc/" });
+  assert.deepEqual(media, { media_type: "REELS", video_url: "https://bot.example/dl/x", caption: "T", share_to_feed: "true" });
+  assert.equal(seen.filter((s) => s.endsWith("/media_publish")).length, 1);
+  const gone = (async () => Response.json({ error: { code: 190, message: "expired" } }, { status: 400 })) as typeof fetch;
+  await assert.rejects(() => uploadInstagram("tok", "17", { videoUrl: "u", caption: "" }, gone), (e: unknown) => e instanceof PublishError && e.code === "reauth");
+});
+
+test("the file for Instagram: only by a signed address that has not run out, whole and in parts", async () => {
+  const bytes = new TextEncoder().encode("0123456789");
+  const e2: any = {
+    INTERNAL_SECRET: "s", PUBLIC_URL: "https://bot.example",
+    DB: { prepare: () => ({ bind: () => ({ first: async () => ({ output_key: "k.mp4" }) }) }) },
+    BUCKET: { head: async () => ({ size: 10 }), get: async (_k: string, o?: { range: { offset: number; length: number } }) => ({ body: new Response(o ? bytes.slice(o.range.offset, o.range.offset + o.range.length) : bytes).body }) },
+  };
+  const u = new URL(await pubFileUrl(e2, "pub1"));
+  const get = (range: string | null, sig = u.searchParams.get("s")!, id = "pub1", now?: number) => pubFileResponse(e2, { method: "GET", range }, id, Number(u.searchParams.get("e")), sig, now);
+  assert.equal(await (await get(null)).text(), "0123456789");
+  const part = await get("bytes=2-4");
+  assert.deepEqual([part.status, part.headers.get("Content-Range"), await part.text()], [206, "bytes 2-4/10", "234"]);
+  assert.equal((await get(null, "0".repeat(40))).status, 403);
+  assert.equal((await get(null, undefined, "pub2")).status, 403);
+  assert.equal((await get(null, undefined, "pub1", Date.now() + 4 * 3600_000)).status, 403);
 });

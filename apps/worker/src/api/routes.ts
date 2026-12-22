@@ -22,6 +22,8 @@ import { quran } from "./quran.ts";
 import { quranEnabled } from "../lib/quran.ts";
 import { quotesAllowed } from "../lib/tafsir-quotes.ts";
 import { factory } from "../factory/api.ts";
+import { publish } from "./publish.ts";
+import { publishEnabled } from "../lib/publish.ts";
 import { renewWebPass, webOwner } from "../lib/webpass.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
@@ -50,6 +52,7 @@ api.route("/admin", admin);
 api.route("/text-reels", textReels);
 api.route("/quran", quran);
 api.route("/factory", factory);
+api.route("/publish", publish);
 
 api.onError((e, c) => {
   if (e instanceof BrandbookError) return c.json({ error: "invalid_brandbook", detail: e.message }, 400);
@@ -82,6 +85,8 @@ api.get("/me", async (c) => {
     textReels: textReelsEnabled(c.env, u.id), quran: quranEnabled(c.env, u.id),
     // «Контент-завод» (Mi 2026-12-20: «должна быть интеграция в боте»): плитка на главной, только владельцу.
     factory: isOwner(c.env, u.id),
+    // «Настройки → Публикации» (Mi 2026-12-22): соцсети и очередь, там же, где открыта публикация.
+    publish: publishEnabled(c.env, u.id),
     // «Настройки → QR-код» (Mi 2026-12-21): там же, где QR-код в роликах Корана (где открыты «Цитаты»).
     qr: Boolean(quotesAllowed(c.env, u) && c.env.ANTHROPIC_API_KEY),
   });

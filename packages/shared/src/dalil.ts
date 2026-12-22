@@ -22,7 +22,7 @@ export const isDalilId = (x: unknown): x is string => typeof x === "string" && D
  * Или по этому QR-коду… В приложении»): the description on YouTube, on Pinterest, the caption of the reel the bot sends.
  * The QR code's own links carry no mark (`qr`, `d_<id>`), so a short code stays small.
  */
-export const LINK_SOURCES = { yt: "YouTube", pin: "Pinterest", tg: "Telegram" } as const;
+export const LINK_SOURCES = { yt: "YouTube", pin: "Pinterest", tg: "Telegram", ig: "Instagram", ch: "Telegram-канал" } as const;
 export type LinkSource = keyof typeof LINK_SOURCES;
 const isLinkSource = (x: unknown): x is LinkSource => typeof x === "string" && Object.hasOwn(LINK_SOURCES, x);
 /** The link in the QR code (no mark) and in a description (marked where it was put): it opens the bot, the bot gives the page. */
@@ -55,7 +55,7 @@ export function reelQr(q: { dalil?: string; qr?: "bot"; ayahs?: readonly { key: 
 }
 /** The passport id in a «/start d_<id>» message, or null. */
 export function dalilFromStart(text: string | undefined): string | null {
-  const m = /^\/start(?:@\w+)?\s+d_([a-z0-9]{8})(?:-(?:yt|pin|tg))?\s*$/.exec(text ?? "");
+  const m = /^\/start(?:@\w+)?\s+d_([a-z0-9]{8})(?:-(?:yt|pin|tg|ig|ch))?\s*$/.exec(text ?? "");
   return m ? m[1]! : null;
 }
 
@@ -66,6 +66,8 @@ export const START_SOURCES = {
   yt: "YouTube, ссылка в описании",
   pin: "Pinterest, ссылка в описании",
   tg: "Telegram, ссылка в подписи ролика",
+  ig: "Instagram, ссылка в описании",
+  ch: "Telegram-канал, ссылка под роликом",
   other: "Другие ссылки",
 } as const;
 export type StartSource = keyof typeof START_SOURCES;
