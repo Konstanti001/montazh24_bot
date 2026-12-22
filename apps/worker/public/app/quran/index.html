@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261223fit" />
+  <link rel="modulepreload" href="./quran.js?v=20261223say" />
   <link rel="modulepreload" href="./frame.js?v=20261223fit" />
-  <link rel="modulepreload" href="./screen.js?v=20261223fit" />
+  <link rel="modulepreload" href="./screen.js?v=20261223say" />
   <link rel="modulepreload" href="./tlvoice.js?v=20261220sf2" />
   <link rel="modulepreload" href="./zones.js?v=20261223fit" />
   <link rel="modulepreload" href="./qrlook.js?v=20261221qrfit" />
@@ -31,8 +31,9 @@
   <link rel="modulepreload" href="./cutcompare.js?v=20261220sf2" />
   <link rel="modulepreload" href="./recmanual.js?v=20261217manual" />
   <link rel="modulepreload" href="./themes.js?v=20261220fzm" />
-  <link rel="modulepreload" href="./factory.js?v=20261223fit" />
+  <link rel="modulepreload" href="./factory.js?v=20261223say" />
   <link rel="modulepreload" href="./say.js?v=20261222lib" />
+  <link rel="modulepreload" href="./saytext.js?v=20261223say" />
   <link rel="modulepreload" href="../save.js" />
   <link rel="modulepreload" href="../logostyle.js" />
   <link rel="modulepreload" href="../tgwindow.js" />
@@ -57,9 +58,9 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Golos+Text:wght@500;700&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&family=Harmattan:wght@700&family=IBM+Plex+Sans+Arabic:wght@700&family=Noto+Sans+Arabic:wght@700&family=Alice&family=Lora:wght@700&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261221check" />
+  <link rel="stylesheet" href="./quran.css?v=20261223say" />
   <link rel="stylesheet" href="./screen.css?v=20261223fit" />
-  <link rel="stylesheet" href="./factory.css?v=20261222lib" />
+  <link rel="stylesheet" href="./factory.css?v=20261223say" />
 </head>
 <body class="q1">
   <!-- «Reels Коран» на одном экране (Mi 2026-12-18, одобренная примерка): строка «сура, аяты · чтец» и «⋯», карусель
@@ -462,6 +463,8 @@
           <div class="tf-sec">Голос</div>
           <!-- Голос диктора настраивается в «Настройки → Настройка голоса» (просьба владельца 2026-12-11); здесь только строка с ним. -->
           <div class="tf-grp">
+            <!-- «Текст для диктора» (Mi 2026-12-23): ударения, арабские слова и интонация перед озвучкой, saytext.js. -->
+            <button type="button" id="tfSay" class="tf-li tf-go"><span class="tf-nm">Текст для диктора</span><span class="tf-val" id="tfSayState">…</span><i class="tf-chev" aria-hidden="true"></i></button>
             <button type="button" id="tfVoiceLink" class="tf-li tf-go"><span class="tf-nm">Диктор</span><span class="tf-val" id="tfVoiceName">…</span><i class="tf-chev" aria-hidden="true"></i></button>
             <label class="tf-li"><span class="tf-nm">Прочитаю сам</span><input id="tfSelf" type="checkbox" class="switch" /></label>
             <div class="reveal" data-for="tfSelf"><div id="tfOwn">
@@ -488,6 +491,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261223fit"></script>
+  <script type="module" src="./quran.js?v=20261223say"></script>
 </body>
 </html>

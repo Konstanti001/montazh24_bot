@@ -1,5 +1,5 @@
 import {
-  arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, istiadhaUrls, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, HADITH_TAFSIR, tafsirLang, stripBasmala, SURAH_AYAHS, tafsirPieces,
+  arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, istiadhaUrls, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, HADITH_TAFSIR, tafsirLang, stripBasmala, SURAH_AYAHS, tafsirPieces, tafsirSaid,
   type QuranReciter, isQuoteBook, type QuoteBookId,
   elevenTakesSpeed, type ElevenModel, type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
   withoutPageMarks, dalilLink, isDalilId, reelsLink, type LinkSource,
@@ -640,7 +640,7 @@ export async function tafsirPlan(env: Env, userId: number, spec: TextReelSpec, f
   if (!t) return [];
   const own = await ownVoiceIds(env, userId, spec);
   const source = await fetchTafsirText(t.slug, spec.quran!.ranges, f, env.BUCKET, env).then((r) => r.text).catch(() => null);
-  return piecePlan(env, userId, spec, t.text, tafsirLang(t.slug, t.text), source, own);
+  return piecePlan(env, userId, spec, tafsirSaid(t), tafsirLang(t.slug, t.text), source, own);
 }
 
 /**

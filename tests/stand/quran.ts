@@ -16,6 +16,7 @@ import { cutArgs, keptParts, wordSegments } from "../../media-engine/src/align.t
 import { recStyles } from "../../media-engine/src/recording.ts";
 import { quran } from "../../apps/worker/src/api/quran.ts";
 import { factory } from "../../apps/worker/src/factory/api.ts";
+import { textReels } from "../../apps/worker/src/api/text-reels.ts";
 import { library } from "../../apps/worker/src/api/library.ts";
 import { runLibraryMessage } from "../../apps/worker/src/lib/tafsir-library.ts";
 import { runFactoryMessage } from "../../apps/worker/src/factory/engine.ts";
@@ -114,8 +115,26 @@ const env = {
   ADMIN_IDS: String(USER), TELEGRAM_BOT_TOKEN: "1:x", R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
   // «Контент-завод»: очереди на стенде нет, пост готовится сразу (ИИ подделан ниже).
   BUCKET, RENDER_QUEUE: { send: async (m: { rec?: string; factory?: string; lib?: string }) => { if (m.rec) void fakeRecording(m.rec); if (m.factory) setTimeout(() => void runFactoryMessage(env as never, m.factory!), 1500); } },
-  OWNER_ID: String(USER), INTERNAL_SECRET: "stand", PUBLIC_URL: "http://localhost", QURAN_OWN_REC: "all", ANTHROPIC_API_KEY: "stand",
+  OWNER_ID: String(USER), INTERNAL_SECRET: "stand", PUBLIC_URL: "http://localhost", QURAN_OWN_REC: "all", ANTHROPIC_API_KEY: "stand", ELEVENLABS_API_KEY: "stand",
 };
+
+// Диктор ElevenLabs на стенде: два голоса, вместо речи тон по длине текста и равномерная разметка по знакам. Что ушло диктору
+// (ударения, пометки интонации), отдаёт `/api/stand/voice`.
+const voiced: { text: string; model: string }[] = [];
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL | Request, init?: RequestInit) => {
+    const url = typeof u === "string" ? u : u instanceof URL ? u.href : u.url;
+    if (!url.includes("api.elevenlabs.io")) return realFetch(u, init);
+    if (url.endsWith("/v1/voices")) return Response.json({ voices: [{ voice_id: "standvoice1", name: "Сидор", category: "professional", labels: { gender: "male" } }, { voice_id: "standvoice2", name: "Анна", category: "professional", labels: { gender: "female" } }] });
+    if (!url.includes("/text-to-speech/")) return Response.json({ detail: "stand" }, { status: 404 });
+    const b = JSON.parse(String(init?.body ?? "{}")) as { text: string; model_id: string };
+    voiced.push({ text: b.text, model: b.model_id });
+    const chars = [...b.text], sec = Math.max(0.6, chars.length / 14);
+    const audio = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `sine=frequency=220:duration=${sec.toFixed(2)}`, "-ac", "1", "-b:a", "48k", "-f", "mp3", "pipe:1"], { maxBuffer: 1 << 26 });
+    return Response.json({ audio_base64: audio.toString("base64"), alignment: { characters: chars, character_start_times_seconds: chars.map((_, i) => i / 14), character_end_times_seconds: chars.map((_, i) => (i + 1) / 14) } });
+  }) as typeof fetch;
+}
 
 // ИИ на стенде (api.anthropic.com из сессии закрыт): «Цитаты из тафсиров» получают 8 мест по всему тексту по
 // 2 предложения с пометкой «перевод стенда», выжимка — одну строку. Тексты книг настоящие (spa5k на GitHub открыт).
@@ -128,6 +147,20 @@ const env = {
     const req = JSON.parse(String(init?.body ?? (u as Request).body ?? "{}"));
     const msg = String(req.messages?.[0]?.content ?? "");
     const reply = (text: string) => Response.json({ id: "stand", type: "message", role: "assistant", model: req.model, content: [{ type: "text", text }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
+    // «Текст для диктора» (saytext.js): номера списка убраны, ударение на первой гласной длинного слова, тон у абзаца со словом
+    // «гнев», пауза в конце. Ответ потоком, как у настоящего ИИ.
+    if (String(req.system).startsWith("You prepare Russian texts for a professional narrator")) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const text = [...msg.matchAll(/<p n="(\d+)">([\s\S]*?)<\/p>/g)].map((m) => {
+        const say = m[2]!.replace(/(^|\n|[.!?»] )(?:(?:Первое|Второе|Третье|Четвёртое|Пятое): |\d+[.)] )(\p{Ll}?)/gu, (_, b, c) => b + c.toUpperCase())
+          .replace(/\p{Script=Cyrillic}{6,}/gu, (w) => w.replace(/[аеиоуыэюя]/i, "$&\u0301"));
+        return `<p n="${m[1]}">${/гнев|как ты смеешь/i.test(m[2]!) ? "[возмущённо] " : ""}${say} [пауза]</p>`;
+      }).join("\n");
+      const ev = (type: string, d: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`;
+      return new Response(ev("message_start", { message: { id: "stand", type: "message", role: "assistant", model: req.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } })
+        + ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }) + ev("content_block_delta", { index: 0, delta: { type: "text_delta", text } }) + ev("content_block_stop", { index: 0 })
+        + ev("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } }) + ev("message_stop", {}), { headers: { "content-type": "text/event-stream" } });
+    }
     // «Контент-завод»: наказ цикла и выбор кусочков для поста (первое предложение каждого третьего места, у первого — слово аята).
     if (String(req.system).startsWith("You write a short instruction")) return reply("[наказ стенда] Выбирай места, где автор объясняет трудное слово аята. Не бери цепочки передатчиков и пересказ. Иди по порядку аятов.");
     // «Руку по темам»: руку делится пополам на две темы.
@@ -266,6 +299,7 @@ api.post("/quran/timeline", (c) => c.json({ error: "stand" }, 502));
 api.route("/quran", quran);
 api.route("/factory", factory);
 api.route("/library", library);
+api.route("/text-reels", textReels);
 api.get("/fonts", (c) => c.json(JSON.parse(fs.readFileSync(path.join(here, "page/fonts.json"), "utf8"))));
 api.get("/text-style", (c) => c.json({ style: null }));
 api.get("/text-presets", (c) => c.json(MY_STYLES));
@@ -290,6 +324,7 @@ api.post("/jobs/:id/cancel", async (c) => {
   return c.json(await cancelJob(env as never, j, async () => {}));
 });
 // Что ушло бы в сборку: настройки кадра и задание. Нужно, чтобы нарисовать настоящий кадр libass и сверить с карточкой.
+api.get("/stand/voice", (c) => c.json(voiced));
 api.get("/stand/jobs", (c) => c.json(db.prepare(`SELECT id, status, brandbook, text_spec FROM jobs ORDER BY created_at DESC LIMIT 20`).all()));
 api.all("*", (c) => c.json({}));
 

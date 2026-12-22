@@ -6,7 +6,7 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
 import { initFrame } from "./frame.js?v=20261223fit";
-import { mountScreen } from "./screen.js?v=20261223fit";
+import { mountScreen } from "./screen.js?v=20261223say";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -20,7 +20,8 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261223fit";
+import { openFactory, webPass } from "./factory.js?v=20261223say";
+import { openSay } from "./saytext.js?v=20261223say";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261221qrfit";
 const KEPT = "quran-config";
 /**
@@ -70,7 +71,10 @@ const ERRORS = {
   qf_not_configured: "Хадисы к аяту: не подключён ключ Quran.Foundation.",
   translate_too_long: "Для перевода текст длинноват (больше 60 000 знаков): выберите меньше аятов или сделайте выжимку.",
   translate_failed: "Перевод не получился. Попробуйте ещё раз.",
-  refused: "ИИ отказался переводить этот текст.",
+  refused: "ИИ отказался работать с этим текстом.",
+  say_strayed: "Нейросеть слишком изменила слова, поэтому её текст не взят. Попробуйте ещё раз или поправьте руками.",
+  say_too_long: "Текст для диктора слишком длинный: уберите часть.",
+  say_empty: "Текст для диктора пустой.",
 };
 
 async function api(path, opts = {}) {
@@ -782,22 +786,83 @@ const tfMax = () => S.cfg.maxTafsirChars || 6000;
 function tfRef() {
   return S.rows.map((r) => `${r.surah}:${r.from}${r.to > r.from ? `–${r.to}` : ""}`).join(", ");
 }
+/**
+ * «Текст для диктора» (Mi 2026-12-23): диктор читает подготовленный текст — с ударениями, интонацией и без номеров чужого
+ * списка. Сервер хранит его по самому тексту тафсира: поменяли текст — подготовка к нему уже своя. Здесь — то, что
+ * страница о текстах уже знает: `plain` — слова, которые прозвучат и встанут в кадр, без знаков и пометок.
+ */
+const SY = { map: new Map(), wait: new Map(), t: 0 };
+const sayKey = (text) => text.replace(/\s+/g, " ").trim();
+const sayOf = (text = tfText()) => (S.tf.voice === "own" ? null : SY.map.get(sayKey(text)) || null);
+const heard = (text = tfText()) => sayOf(text)?.plain || text;
+/** Текст ещё никто не смотрел (или к нему добавили новый кусок): перед озвучкой его показываем. */
+const unread = (s) => !s?.by || s.missing.length > 0;
+function keepSay(text, r) {
+  SY.map.delete(sayKey(text)); SY.map.set(sayKey(text), r);
+  if (SY.map.size > 60) SY.map.delete(SY.map.keys().next().value);
+}
+function loadSay(text) {
+  const k = sayKey(text);
+  if (SY.map.has(k)) return Promise.resolve(SY.map.get(k));
+  if (!SY.wait.has(k)) SY.wait.set(k, api("/quran/tafsir/say", { method: "POST", body: JSON.stringify({ text }) }).then((r) => { keepSay(text, r); return r; }).finally(() => SY.wait.delete(k)));
+  return SY.wait.get(k);
+}
+/** Подготовка нынешнего текста подгружается, когда он перестал меняться. */
+function saySoon() {
+  clearTimeout(SY.t);
+  const text = tfText();
+  sayRow();
+  if (!text || !S.cfg?.extras || !$("tafsirOn").checked || S.tf.voice === "own" || text.length > tfMax() || sayOf(text)) return;
+  SY.t = setTimeout(() => loadSay(text).then(() => { if (tfText() === text) sayShown(); }, () => {}), 600);
+}
+const sayState = (s) => (!s ? "…" : !s.by ? "не подготовлен" : s.missing.length ? "есть новый кусок" : { ai: "подготовлен", hand: "поправлен", asis: "как есть" }[s.by]);
+function sayRow() { $("tfSayState").textContent = sayState(sayOf()); }
+/** Слова диктора стали известны или поменялись: длина и строки на полоске считаются по ним. */
+function sayShown() { sayRow(); tfMetaText(); summary(); screen?.refreshTL(false); }
+async function sayPage({ text = tfText(), goLabel = "", onGo } = {}) {
+  if (!text) return toast("Текста тафсира нет.");
+  if (text.length > tfMax()) return toast(ERRORS.tafsir_too_long);
+  stopListen();
+  const slug = tfVoiceSlug();
+  let state;
+  showBusy("Открываю текст…");
+  try { [state] = await Promise.all([loadSay(text), loadNarrator().catch(() => {})]); } catch (e) { toast(e.message); return; } finally { hideBusy(); }
+  openSay({
+    api, toast: (t) => (screen ? screen.toast(t) : toast(t)), haptic, text, state, ref: tfRef(), goLabel, onGo, secOf: (t) => tfSec(t),
+    onState(r) {
+      const was = sayOf(text)?.say ?? text, seen = heard(text);
+      keepSay(text, r);
+      // Запись прежнего текста больше не подходит: пост «Контент-завода» снова ждёт «Озвучить».
+      if ((r.say ?? text) !== was) FZ?.saidChanged(text);
+      if (tfText() === text) (seen !== r.plain ? sayShown : sayRow)();
+    },
+    async hear(plain, say) {
+      if (!S.tf.vp?.voice) { pickNarrator(); throw new Error("Выберите голос диктора."); }
+      return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug, text: plain, say, voice: S.tf.vp, ranges: ranges() }) });
+    },
+  });
+}
 /** Seconds of reading: about 14 letters a second (11 in Arabic), slower or faster with the voice. */
-function tfSec(text = tfText()) {
+function tfSec(text = heard()) {
   if (!text) return 0;
   const ar = (text.match(/[؀-ۿ]/g) || []).length;
   const sentences = (text.match(/[.!?…؟]+/g) || []).length;
   const speed = S.tf.voice === "tts" ? Number(S.tf.vp?.speed) || 1 : 1;
   return (ar / 11 + (text.length - ar) / 14 + sentences * (Number(S.tf.vp?.pauseSec) || 0.35)) / speed;
 }
-function tfMeta() {
+function tfMetaText() {
   const t = tfText();
   const over = t.length > tfMax();
   const m = $("tafsirMeta");
   m.textContent = !t ? (S.tf.loading ? S.tf.stage || "Загружаю тафсир…" : "Текста пока нет")
     : over ? `${t.length.toLocaleString("ru")} из ${tfMax().toLocaleString("ru")} знаков: ${tfQuotes() ? "оставьте главное, остальное ждёт в блокноте" : "сократите или сделайте выжимку"}`
-    : `${t.length.toLocaleString("ru")} знаков · ≈ ${fmt(tfSec(t))}`;
+    : `${t.length.toLocaleString("ru")} знаков · ≈ ${fmt(tfSec(heard(t)))}`;
   m.classList.toggle("over", over);
+}
+function tfMeta() {
+  const t = tfText();
+  tfMetaText();
+  saySoon();
   $("tafsirReload").classList.toggle("hidden", tfOwnText() || !S.tf.full || t === tfBaseNow());
   $("tafsirEdit").classList.toggle("ar", !tfOwnText() && tfLang() === "ar");
   $("tfRuGrp").classList.toggle("hidden", tfOwnText() || !tfCanRu());
@@ -938,6 +1003,8 @@ function setTfVoice(v) {
   S.tf.voice = v;
   $("tfSelf").checked = v === "own";
   $("tfVoiceLink").classList.toggle("off", v === "own");
+  // Свою запись владелец читает сам: знаки для диктора ей не нужны.
+  $("tfSay").classList.toggle("hidden", v === "own");
   syncOpts();
   stopListen(); tfMeta(); summary();
 }
@@ -993,7 +1060,7 @@ function playParts(parts, rate) {
   };
   step();
 }
-async function listenTafsir() {
+async function listenTafsir(looked) {
   haptic();
   if (S.tf.voice === "own") {
     if (!S.tf.ownUrl) return toast("Сначала запишите тафсир или выберите файл.");
@@ -1006,7 +1073,9 @@ async function listenTafsir() {
     if (text.length > tfMax()) return toast(ERRORS.tafsir_too_long);
     await loadNarrator();
     if (!S.tf.vp?.voice) return pickNarrator();
-    showBusy(`Озвучиваю тафсир (≈ ${fmt(tfSec(text))})…`);
+    // Диктор платный: сначала показываем, что именно он прочитает (Mi 2026-12-23).
+    if (looked !== true && unread(await loadSay(text))) return sayPage({ text, goLabel: "Озвучить", onGo: () => listenTafsir(true) });
+    showBusy(`Озвучиваю тафсир (≈ ${fmt(tfSec())})…`);
     const r = await api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfVoiceSlug(), text, voice: S.tf.vp, ranges: ranges(), projectId: S.projectId || undefined }) });
     hideBusy();
     playParts(r.parts, r.rate || 1);
@@ -1139,7 +1208,8 @@ function initTafsir() {
   $("tafsirReload").onclick = () => { if (!S.tf.full) return; $("tafsirEdit").value = tfBaseNow(); setTfMode("full"); stopListen(); tfMeta(); summary(); savePrefsSoon(); };
   $("tfSelf").addEventListener("change", () => setTfVoice($("tfSelf").checked ? "own" : "tts"));
   $("tfVoiceLink").onclick = pickNarrator;
-  $("tfListen").onclick = listenTafsir;
+  $("tfListen").onclick = () => listenTafsir();
+  $("tfSay").onclick = () => { haptic(); sayPage({ goLabel: "Озвучить", onGo: () => listenTafsir(true) }); };
   $("tfStop").onclick = stopListen;
   $("tfRec").onclick = toggleRecord;
   $("tfFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) uploadOwn(f, `Файл «${f.name.slice(0, 40)}»`); };
@@ -2474,6 +2544,11 @@ async function go(fromFactory) {
     // The tafsir follows the ayahs chosen now: a text for other ayahs is loaded (and summarised) again first.
     if (tfOn() && S.tf.for !== tfSig()) showBusy("Готовлю тафсир к новым аятам…");
     const tafsir = await tafsirForBuild().finally(hideBusy);
+    // Текст диктора ещё не смотрели: сначала он, потом сборка той же кнопкой (Mi 2026-12-23). Пост «Контент-завода» уже озвучен.
+    if (tafsir?.voice === "tts" && !fromFactory && unread(await loadSay(tafsir.text))) {
+      $("go").disabled = false;
+      return sayPage({ text: tafsir.text, goLabel: S.output === "mp3" ? "Собрать MP3" : "Собрать ролик", onGo: () => go() });
+    }
     // The translation read aloud takes the narrator of «Настройки → Настройка голоса».
     if (readEff() !== "ar") {
       await loadNarrator();
@@ -3054,6 +3129,9 @@ const H = {
   reelData() { summary(); return $("summary").innerHTML; },
   voiceLabel: () => (readEff() === "ar" ? "выкл" : `${TR_VOICES[S.trVoice] || ""} · ${readEff() === "tr" ? "вместо чтеца" : TR_WHEN[S.trWhen]}`),
   tafsirLabel: () => (tfOn() ? $("tafsirName").textContent || "вкл" : "выкл"),
+  // «Текст для диктора» строкой в проверке «Ролик»: пусто — тафсира нет или его читает сам владелец.
+  sayLabel: () => (tfOn() && S.tf.voice === "tts" ? sayState(sayOf()) : ""),
+  openSay: () => sayPage(),
   // «Ролик» перед сборкой (Mi 2026-12-21: «я хотел отключить тафсир»): тумблер тафсира прямо в проверке. Включили — текст
   // тафсира к выбранным аятам грузится, промис ждёт его, чтобы длина в проверке стала точной.
   setTafsir(v) {
@@ -3091,12 +3169,17 @@ const factoryPage = () => ({
     // Пост «Чтения по руку» без текста — ролик без тафсира (только чтение).
     $("tafsirOn").checked = p.tafsir !== false; $("tafsirShow").checked = true;
     setTfMode("quotes"); setTfVoice("tts");
-    $("tafsirEdit").value = p.text || ""; S.tf.for = tfSig();
+    $("tafsirEdit").value = p.text || ""; S.tf.for = tfSig(); saySoon();
     $("name").value = p.name || "";
     renderRows(); changed(); loadAyahs().catch(() => {});
     renderFrames(); drum?.refresh(); syncOpts(); summary();
   },
   setPicked(list) { S.picked = list.map((x) => ({ ...x })); renderFrames(); },
+  /** «Текст для диктора» поста: что прозвучит, смотрел ли его владелец, и сама страница правки. */
+  heard: (text) => heard(text),
+  sayLabel: (text) => sayState(sayOf(text)),
+  async unreadSay(text) { return unread(await loadSay(text)); },
+  openSay: (text, goLabel, onGo) => sayPage({ text, goLabel, onGo }),
   setText(t) { $("tafsirEdit").value = t; S.tf.for = tfSig(); tfMeta(); summary(); },
   /** Завод (Mi 2026-12-20: «как посмотреть, какие настройки озвучки, и отредактировать»): голос диктора строкой под кнопками. */
   async narrator() { await loadNarrator().catch(() => {}); return S.tf.vp?.voice ? $("tfVoiceName").textContent : "не выбран"; },

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Word } from "./jobs.ts";
 import { isStockUrl, STOCK_SOURCE_IDS } from "./stock.ts";
 import { QuranPartSchema } from "./quran.ts";
+import { hasMarks, holdTones, plainSay, serviceText, splitPauses } from "./say.ts";
 
 /**
  * «Текст в Reels»: a text is voiced, and either a vertical video is built around the voice
@@ -51,9 +52,14 @@ export const ELEVEN_DEFAULT: ElevenModel = "eleven_v4";
 /** Only the second generation has the speed (and style) settings: v3 and v4 always read at their own pace. */
 export const elevenTakesSpeed = (m: ElevenModel) => m === "eleven_multilingual_v2" || m === "eleven_flash_v2_5";
 
+/** v3 and v4 take a tone in square brackets («[indignant]»); any other voice would read it aloud (see say.ts). */
+export const elevenTakesTones = (m: ElevenModel) => !elevenTakesSpeed(m);
+/** A tone is heard only when the voice may leave its even reading (elevenlabs.io: a high stability ignores the tags). */
+const TONE_STABILITY = 0.5;
+
 /** What each model accepts: v4 has stability and similarity, v3 only stability in three steps, v2 everything. */
-export function elevenSettings(m: ElevenModel, style: ReadingStyle, speed: number): Record<string, number | boolean> {
-  const s = ELEVEN_STYLE[style];
+export function elevenSettings(m: ElevenModel, style: ReadingStyle, speed: number, tone = false): Record<string, number | boolean> {
+  const s = tone ? { ...ELEVEN_STYLE[style], stability: Math.min(TONE_STABILITY, ELEVEN_STYLE[style].stability) } : ELEVEN_STYLE[style];
   if (m === "eleven_v3") return { stability: Math.round(s.stability * 2) / 2 };
   if (!elevenTakesSpeed(m)) return { stability: s.stability, similarity_boost: s.similarity_boost };
   return { ...s, use_speaker_boost: true, speed: ownSpeed("elevenlabs", m, speed) };
@@ -422,24 +428,56 @@ export interface Piece { text: string; arabic: boolean; /** pause after it, seco
  * Split a text into pieces to voice. With `arabicApart`, Arabic runs inside a Russian/English sentence
  * become their own pieces (read in Arabic, maybe by another voice); words keep their order.
  */
-export function textPieces(text: string, opts: { arabicApart: boolean; pauseSec: number; language: string }): Piece[] {
-  const out: Piece[] = [];
+export function textPieces(text: string, opts: PieceOpts): Piece[] {
   // The honorific sign is a single glyph that voices skip: it is written out so it is read.
   const full = text.replace(/\uFDFA/g, " صلى الله عليه وسلم ");
-  for (const s of splitSentences(full)) {
-    if (!opts.arabicApart || opts.language === "ar" || !hasArabic(s)) {
-      out.push({ text: s, arabic: opts.language === "ar" || (hasArabic(s) && !/[A-Za-zА-Яа-яЁё]/.test(s)), pause: opts.pauseSec });
-      continue;
+  return hasMarks(full) ? markedPieces(full, opts) : splitSentences(full).flatMap((s) => sentencePieces(s, opts));
+}
+interface PieceOpts { arabicApart: boolean; pauseSec: number; language: string }
+
+function sentencePieces(s: string, opts: PieceOpts): Piece[] {
+  if (!opts.arabicApart || opts.language === "ar" || !hasArabic(s)) {
+    return [{ text: s, arabic: opts.language === "ar" || (hasArabic(s) && !/[A-Za-zА-Яа-яЁё]/.test(s)), pause: opts.pauseSec }];
+  }
+  // Runs of words by script; punctuation and numbers stay with the run they are in.
+  const runs: { text: string; arabic: boolean }[] = [];
+  for (const w of s.split(/\s+/).filter(Boolean)) {
+    const ar = hasArabic(w) ? true : /[A-Za-zА-Яа-яЁё]/.test(w) ? false : null;
+    const last = runs[runs.length - 1];
+    if (last && (ar === null || ar === last.arabic)) last.text += " " + w;
+    else runs.push({ text: w, arabic: ar ?? false });
+  }
+  return runs.map((r, i) => ({ text: r.text, arabic: r.arabic, pause: i === runs.length - 1 ? opts.pauseSec : 0.15 }));
+}
+
+/**
+ * A text with tones and pauses («Текст для диктора», say.ts). A pause is silence after its piece. Every piece is voiced by
+ * its own request, so a tone is repeated in each piece of its sentence (a long sentence is cut, an Arabic word stands
+ * apart); the Arabic pieces inside a Russian sentence are read without it.
+ */
+function markedPieces(text: string, opts: PieceOpts): Piece[] {
+  const out: Piece[] = [];
+  for (const part of splitPauses(text)) {
+    const held = holdTones(part.text);
+    let tone = "";
+    for (const s of splitSentences(held.text)) {
+      for (const p of sentencePieces(s, opts)) {
+        const ws: string[] = [];
+        let first = "";
+        for (const w of p.text.split(/\s+/).filter(Boolean)) {
+          if (!held.is(w)) { if (!ws.length) first = tone; ws.push(w); continue; }
+          tone = held.back(w);
+          if (ws.length && !(p.arabic && opts.language !== "ar")) ws.push(tone);
+        }
+        while (ws.length && ws[ws.length - 1] === tone) ws.pop();
+        if (!ws.some((w) => /[\p{L}\p{N}]/u.test(w))) continue;
+        if (first && !(p.arabic && opts.language !== "ar")) ws.unshift(first);
+        out.push({ ...p, text: ws.join(" ") });
+      }
+      // The tone ends with its sentence.
+      if (/[.!?…؟۔]["»”)]*$/.test(s.split(/\s+/).filter((w) => w && !held.is(w)).join(" "))) tone = "";
     }
-    // Runs of words by script; punctuation and numbers stay with the run they are in.
-    const runs: { text: string; arabic: boolean }[] = [];
-    for (const w of s.split(/\s+/).filter(Boolean)) {
-      const ar = hasArabic(w) ? true : /[A-Za-zА-Яа-яЁё]/.test(w) ? false : null;
-      const last = runs[runs.length - 1];
-      if (last && (ar === null || ar === last.arabic)) last.text += " " + w;
-      else runs.push({ text: w, arabic: ar ?? false });
-    }
-    runs.forEach((r, i) => out.push({ text: r.text, arabic: r.arabic, pause: i === runs.length - 1 ? opts.pauseSec : 0.15 }));
+    if (part.pause && out.length) out[out.length - 1]!.pause += part.pause;
   }
   return out;
 }
@@ -496,6 +534,28 @@ export function wordsFromAlignment(a: { characters: string[]; character_start_ti
 
 const round3 = (x: number) => Math.round(x * 1000) / 1000;
 
+/**
+ * The words of a voiced piece as they are shown: without tones and stress marks. The times come from ElevenLabs when it
+ * gives them (whether it counts the characters of a tone is not documented, so both ways fit), or are spread by length.
+ */
+export function pieceWords(text: string, a: TtsOut["alignment"] | undefined, start: number, dur: number): Word[] {
+  const shown = plainSay(text);
+  if (!a?.characters?.length) return spreadWords(shown, start, dur);
+  if (shown === text && !text.includes("[")) return wordsFromAlignment(a);
+  let inside = false;
+  const keep = a.characters.map((ch, i) => {
+    if (ch === "[" && a.characters.indexOf("]", i) > 0) { inside = true; return false; }
+    if (ch === "]" && inside) { inside = false; return false; }
+    return !inside;
+  });
+  const pick = <T>(xs: T[]) => xs.filter((_, i) => keep[i]);
+  const all = wordsFromAlignment(a);
+  const heard = wordsFromAlignment({ characters: pick(a.characters), character_start_times_seconds: pick(a.character_start_times_seconds), character_end_times_seconds: pick(a.character_end_times_seconds) });
+  const own = shown.split(/\s+/).filter(Boolean);
+  const fit = [heard, all].find((ws) => ws.length === own.length);
+  return fit ? fit.map((w, i) => ({ ...w, w: own[i]! })) : heard.map((w) => ({ ...w, w: plainSay(w.w) })).filter((w) => w.w);
+}
+
 // ---------- provider calls (used by the Worker for previews and by the container) ----------
 
 export interface TtsKeys { openai?: string; elevenlabs?: string; gemini?: string; geminiModel?: string; google?: string }
@@ -515,6 +575,10 @@ export async function ttsPiece(
   text: string,
   o: { style: ReadingStyle; speed: number; elevenModel: ElevenModel; arabic: boolean; keys: TtsKeys; signal?: AbortSignal },
 ): Promise<TtsOut> {
+  // Tones of «Текст для диктора»: an English word in brackets for ElevenLabs v3 and v4, nothing for the other voices.
+  const tones = provider === "elevenlabs" && elevenTakesTones(o.elevenModel);
+  const toned = tones && hasMarks(text);
+  text = serviceText(text, tones);
   const how = READING_STYLES[o.style].en + (o.arabic ? " The text is Arabic: read it in correct Classical Arabic pronunciation." : "");
   if (provider === "openai") {
     if (!o.keys.openai) throw new Error("OPENAI_API_KEY is not set");
@@ -535,7 +599,7 @@ export async function ttsPiece(
       body: JSON.stringify({
         text: text.slice(0, 4800),
         model_id: o.elevenModel,
-        ...(settings ? { voice_settings: elevenSettings(o.elevenModel, o.style, o.speed) } : {}),
+        ...(settings ? { voice_settings: elevenSettings(o.elevenModel, o.style, o.speed, toned) } : {}),
         // Multilingual v2 does not take a language.
         ...(o.elevenModel !== "eleven_multilingual_v2" && o.arabic ? { language_code: "ar" } : {}),
       }),

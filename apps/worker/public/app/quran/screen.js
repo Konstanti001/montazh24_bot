@@ -112,7 +112,7 @@ export function mountScreen(A, H) {
     return ret;
   }
   /** Страницы, которые в боте уже есть и остаются как есть: здесь только вход на них. */
-  const PAGES = { tafsir: () => H.openTafsir(), voice: () => H.openVoice(), editor: () => H.openEditor(), frames: () => H.openFrames(), logo: () => H.openLogo() };
+  const PAGES = { say: () => H.openSay(), tafsir: () => H.openTafsir(), voice: () => H.openVoice(), editor: () => H.openEditor(), frames: () => H.openFrames(), logo: () => H.openLogo() };
 
   // ---------- карточки видов ----------
   let pwNow = 0;
@@ -1296,7 +1296,9 @@ export function mountScreen(A, H) {
       // Перевод голосом и тафсир — у тех, кому они открыты (как в «Ещё»).
       + (extras ? row("voice", "Перевод голосом", H.voiceLabel())
         + swRow("tafsir", "Тафсир после аятов", tfOn, false, tfOn ? H.tafsirLabel() : "")
-        + `<button type="button" class="li" data-go="tafsir"${tfOn ? "" : " hidden"}><span class="nm">Какой тафсир и текст</span>${chev}</button>` : "") + `</div>`
+        + `<button type="button" class="li" data-go="tafsir"${tfOn ? "" : " hidden"}><span class="nm">Какой тафсир и текст</span>${chev}</button>`
+        // Mi 2026-12-23: ударения и интонация диктора — перед сборкой, рядом с тафсиром.
+        + `<button type="button" class="li" data-go="say"${H.sayLabel() ? "" : " hidden"}><span class="nm">Текст для диктора</span><span class="val ck-v">${esc(H.sayLabel())}</span>${chev}</button>` : "") + `</div>`
       + (mp3 ? "" : `<div class="os-sec">На экране</div><div class="os-grp">`
         + chipList().map(([k, t]) => swRow(`f:${k}`, t, !!flag(k))).join("") + `</div>`
         + `<div class="os-sec">Кадры</div><div class="os-grp">`
@@ -1314,6 +1316,8 @@ export function mountScreen(A, H) {
       goBtn.classList.toggle("over", over);
       const sub = sh.body.querySelector('[data-sub="tafsir"]');
       if (sub) sub.textContent = H.tafsirLabel() !== "выкл" ? H.tafsirLabel() : "";
+      const say = sh.body.querySelector('[data-go="say"]');
+      if (say) { say.hidden = !H.sayLabel(); say.querySelector(".val").textContent = H.sayLabel(); }
     }
     refresh();
     sh.body.addEventListener("click", (e) => {

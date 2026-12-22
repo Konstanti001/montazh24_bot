@@ -571,6 +571,9 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 #tafsirSec .tf-go.off { opacity: .45; }
 /* Имена тафсиров длинные: в списке переносятся на вторую строку, а не обрезаются многоточием. */
 #tafsirSec #tfList .tf-li { padding-top: 11px; padding-bottom: 11px; }
+/* «Текст для диктора»: на узком экране сокращается состояние справа, а не название строки. */
+#tafsirSec #tfSay .tf-nm { flex: none; }
+#tafsirSec #tfSay .tf-val { flex: 1; min-width: 0; max-width: none; text-align: right; }
 #tafsirSec #tfList .tf-nm { white-space: normal; }
 /* Подпись книги, арабской и русской (Mi 2026-12-19): что это за книга. Как подписи книг в «Цитатах»: 13 px серым, тем же цветом, что «1 166 знаков». */
 #tafsirSec #tfList .tf-nm small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.3; color: var(--hint); }
@@ -1227,3 +1230,79 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .qpick-s { font-size: 13px; line-height: 1.35; color: var(--hint); }
 .qpick-r.on .qpick-n { color: var(--accent-light); }
 .qpick-r.on::after { content: ""; position: absolute; right: 18px; top: 50%; width: 6px; height: 12px; margin-top: -8px; border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(45deg); }
+
+/* «Текст для диктора» (Mi 2026-12-23, saytext.js): страница поверх тафсира и экрана. Текст 19 px с строкой 1,7: по слову
+   попадает палец (высота строки 32 px, у кнопок панели 44); знаки 13 px, поля 16 px. Числа — design-foundations.md. */
+.sy { position: fixed; inset: 0; z-index: 96; display: flex; flex-direction: column; background: var(--bg); color: var(--text); padding: var(--tg-top) 0 var(--tg-bottom);
+  font: 17px/1.35 -apple-system, system-ui, "SF Pro Text", "Segoe UI", Roboto, sans-serif; opacity: 0; transform: translateY(24px); transition: transform .26s cubic-bezier(.32, .72, 0, 1), opacity .2s ease; }
+.sy.in { opacity: 1; transform: none; }
+.sy [hidden] { display: none !important; }
+.sy button { width: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: center; box-shadow: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sy button:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+.sy svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sy .sy-h { flex: none; }
+.sy .tfp-back { min-height: 44px; padding: 0 8px 0 20px; color: var(--accent); }
+.sy .sy-link { min-height: 44px; padding: 0 12px; font-size: 17px; color: var(--accent-light); }
+.sy .sy-h .sy-link { justify-self: end; color: var(--accent); }
+.sy-h b { white-space: nowrap; }
+@media (max-width: 350px) { .sy-h b { font-size: 15px; } }
+.sy-b { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 8px 20px 24px; }
+.sy-b > *, .sy-e > *, .sy-pan > *, .sy-f > * { width: 100%; max-width: 600px; margin-left: auto; margin-right: auto; }
+.sy-top { display: flex; align-items: flex-start; gap: 8px; }
+.sy-state { flex: 1; margin: 0; padding: 12px 0; font-size: 15px; line-height: 1.35; color: var(--hint); }
+.sy .sy-ic { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -12px; color: var(--accent-light); }
+.sy .sy-ic:disabled { color: rgba(235, 235, 245, .3); opacity: 1; }
+.sy-text { padding: 4px 0 8px; font-size: 19px; line-height: 1.7; overflow-wrap: anywhere; transition: opacity .2s; }
+.sy-text.wait { opacity: .4; }
+.sy-text p { margin: 0; }
+.sy-gap { height: 16px; }
+.sy-u { border-radius: 6px; }
+.sy-u.on { background: rgba(255, 255, 255, .06); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.sy-w { padding: 2px 0; border-radius: 6px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sy-w b { font-weight: 600; color: var(--accent-light); }
+.sy-w.on { background: var(--accent-light); color: var(--accent-text); box-shadow: 0 0 0 2px var(--accent-light); }
+.sy-w.on b { color: inherit; }
+.sy-ar .sy-w.on { background: rgba(240, 215, 154, .26); color: var(--accent-light); box-shadow: none; }
+.sy-ar { font-family: "Scheherazade New", "Noto Naskh Arabic", "Amiri", serif; font-size: 26px; line-height: 1.5; }
+.sy .sy-t { display: inline-block; margin: 0 2px; padding: 0 9px; border-radius: 11px; font-size: 13px; font-weight: 600; line-height: 22px; vertical-align: 2px; color: var(--accent-light); background: rgba(240, 215, 154, .14); }
+.sy .sy-t.p { color: rgba(235, 235, 245, .78); background: rgba(118, 118, 128, .28); }
+.sy-note { margin-top: 8px; margin-bottom: 0; font-size: 13px; line-height: 1.35; color: var(--hint); }
+.sy .sy-src { display: block; width: auto; margin: 4px auto 0; font-size: 15px; }
+/* Правка полем: ряд кнопок сверху, под ним поле до низа видимой части окна. */
+.sy-e { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sy-bar { flex: none; display: flex; gap: 8px; padding: 8px 16px; overflow-x: auto; scrollbar-width: none; border-bottom: .5px solid rgba(255, 255, 255, .1); }
+.sy-bar::-webkit-scrollbar, .sy-chips::-webkit-scrollbar { display: none; }
+.sy .sy-bar button, .sy .sy-chips button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 12px; font-size: 15px; font-weight: 500; white-space: nowrap; background: rgba(118, 118, 128, .24); }
+.sy-bar b { font-size: 19px; color: var(--accent-light); }
+.sy-ta { flex: 1; min-height: 0; margin: 0 auto; padding: 14px 20px; border: 0; outline: 0; border-radius: 0; resize: none; background: none; color: var(--text); font: 17px/1.6 -apple-system, system-ui, sans-serif; }
+/* Слово: панель снизу, как шторка iOS (скругление 16). */
+.sy-pan { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin-bottom: calc(-1 * var(--tg-bottom)); padding: 4px 16px calc(12px + var(--tg-bottom)); border-radius: 16px 16px 0 0; background: var(--card); box-shadow: 0 -.5px 0 rgba(255, 255, 255, .1), 0 -12px 32px rgba(0, 0, 0, .35); animation: sy-up .28s cubic-bezier(.32, .72, 0, 1); }
+@keyframes sy-up { from { transform: translateY(40px); opacity: 0; } }
+.sy-ph { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); }
+.sy-ph .sy-ic { color: var(--hint); margin-right: -8px; }
+.sy-wd { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; font-size: 26px; font-weight: 600; line-height: 44px; }
+.sy .sy-wd button { min-width: 40px; height: 44px; margin: 0 2px; border-radius: 10px; font-weight: 600; background: rgba(118, 118, 128, .24); }
+.sy .sy-wd button.on { background: var(--accent-light); color: var(--accent-text); }
+.sy-wd.ar { font-family: "Scheherazade New", "Noto Naskh Arabic", serif; font-size: 32px; font-weight: 400; line-height: 56px; }
+.sy-pan .sy-note { text-align: center; }
+.sy-seg { display: flex; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, .26); letter-spacing: 0; text-transform: none; }
+.sy .sy-seg button { position: relative; min-width: 72px; min-height: 32px; padding: 0 10px; border-radius: 7px; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .85); }
+.sy .sy-seg button::before { content: ""; position: absolute; inset: -6px 0; }
+.sy .sy-seg button.on { background: rgba(255, 255, 255, .2); font-weight: 600; color: #fff; }
+.sy-pan .sy-chips { display: flex; gap: 8px; width: auto; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.sy .sy-chips button.on { background: var(--accent-light); color: var(--accent-text); font-weight: 600; }
+@media (min-width: 640px) { .sy-pan .sy-chips { margin: 0 auto; padding: 0; } }
+.sy-acts { display: flex; gap: 8px; margin-top: 12px; }
+.sy .sy-acts button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px; padding: 0 4px; border-radius: 12px; font-size: 14px; font-weight: 600; background: rgba(255, 255, 255, .08); }
+@media (max-width: 350px) { .sy .sy-acts { gap: 6px; } .sy .sy-acts button { font-size: 12px; white-space: nowrap; } }
+.sy .sy-acts svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
+.sy .sy-acts button.on { color: var(--accent-light); }
+.sy .sy-acts button.red { color: #FF6961; }
+.sy-f { flex: none; padding: 8px 16px 8px; border-top: .5px solid rgba(255, 255, 255, .1); }
+.sy .sy-go { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 50px; border-radius: 14px; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); }
+.sy .sy-go:active { transform: scale(.98); }
+.sy .sy-go:disabled { opacity: .7; }
+.sy .sy-f .sy-link { display: block; width: 100%; font-size: 16px; }
+.sy-spin { width: 18px; height: 18px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: sy-spin .9s linear infinite; }
+@keyframes sy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sy { transition: opacity .2s; transform: none; } .sy-pan { animation: none; } }

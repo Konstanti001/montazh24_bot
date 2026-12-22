@@ -456,6 +456,7 @@ test("прослушать тафсир: куски озвучиваются о�
   try {
     const bucket = {
       head: async (k: string) => (stored.has(k) ? {} : null),
+      get: async () => null,
       put: async (k: string, v: Uint8Array | string) => void stored.set(k, v),
       delete: async () => undefined,
     };
