@@ -8,7 +8,7 @@ const DATA = new URL("../../../data/tafsir-read/", import.meta.url);
 const at = (p: ReadPlace) => `${p.surah}:${p.ayah} «${p.stamp}»`;
 
 test("каждое место: русский без ошибок в знаках, арабский есть, книга, аяты и темы настоящие", () => {
-  assert.ok(READ_PLACES.length >= 1090);
+  assert.ok(READ_PLACES.length >= 1720);
   for (const p of READ_PLACES) {
     assert.deepEqual(readProblems(p), [], at(p));
     assert.ok(isQuoteBook(p.book) && QUOTE_BOOKS[p.book].lang === "ar", at(p));
