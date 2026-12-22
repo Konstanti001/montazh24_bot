@@ -4,6 +4,8 @@ paths:
   - "apps/worker/public/admin/**"
   - "apps/worker/src/lib/events.ts"
   - "apps/worker/test/admin.test.ts"
+  - "apps/worker/src/lib/eleven-plan.ts"
+  - "apps/worker/test/eleven-plan.test.ts"
   - "apps/worker/migrations/0002_admin.sql"
   - "apps/worker/src/lib/job-steps.ts"
   - "media-engine/src/steps.ts"
@@ -52,6 +54,16 @@ paths:
   контейнера» (`job-steps.ts`, колонки `jobs.started_at`, `accepted_at`, `steps`, миграция 0021).
 - Список шагов только растёт: если выпуск оборвал сборку, первая попытка остаётся, дальше строка
   «Заново после выпуска». Новый этап сборки = новый `steps.mark("…")` с понятным Mi названием.
+
+## Тариф ElevenLabs (просьба Mi 2026-12-22)
+
+- «Статистика» → панель «Озвучка ElevenLabs»: осталось кредитов, тариф, следующее списание с суммой, когда обновятся кредиты,
+  свои голоса, работает ли ключ. `GET /api/admin/eleven` (`lib/eleven-plan.ts`) каждый раз спрашивает `/v1/user/subscription`.
+  Это счёт Mi, поэтому панель видит только владелец (`isOwner`), другим админам ответ 403. Сам ключ на страницу не попадает.
+- Ключу на сайте нужны разрешения Text to Speech, Voices (Write) и User; без «User» панель пишет, что включить.
+- За 3 дня до списания бот пишет владельцу (`elevenBillTick` в cron `*/10`: раз в день с 12 до 21 по Москве, одно напоминание
+  на списание, таблица `paid_services`, миграция 0038). Отменённая подписка и бесплатный тариф напоминаний не дают.
+- Админка открывается и в браузере без Telegram по пропуску владельца (`webpass.js`), как остальное приложение.
 
 ## Чтецы (решение Mi 2026-12-15)
 

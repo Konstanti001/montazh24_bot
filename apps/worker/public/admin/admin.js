@@ -5,7 +5,9 @@ tg?.ready();
 tg?.expand();
 
 const $ = (id) => document.getElementById(id);
-const initData = tg?.initData ?? "";
+/** Вне Telegram (компьютер, ярлык на экране «Домой») вместо initData идёт пропуск владельца, см. app/webpass.js. */
+function browserPass() { try { return localStorage.getItem("factoryPass") || ""; } catch { return ""; } }
+const initData = tg?.initData || browserPass();
 const state = { tab: "stats", filter: "all", q: "", userId: null, user: null, timer: null };
 
 async function api(path, opts = {}) {
@@ -106,6 +108,7 @@ function show(tab) {
   window.scrollTo(0, 0);
   tg?.BackButton?.show?.();
   if (tab === "stats" || tab === "errors") loadStats();
+  if (tab === "stats") loadEleven();
   if (tab === "users") loadUsers();
   if (tab === "builds") loadBuilds();
   if (tab === "reciters") window.loadReciters?.();
@@ -187,6 +190,48 @@ async function loadStats() {
     errors.append(row);
   }
   if (!s.errors.length) errors.append(el("p", "muted", "Ошибок за период нет"));
+}
+
+// ---------- тариф ElevenLabs (только владельцу) ----------
+const fmtNum = (n) => Math.round(n).toLocaleString("ru-RU");
+const fmtLongDay = (ms) => new Date(ms).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+const CUR = { usd: "$", eur: "€", gbp: "£" };
+const fmtMoney = (n, cur) => (CUR[cur] ? CUR[cur] + n.toFixed(2) : `${n.toFixed(2)} ${cur.toUpperCase()}`);
+function kv(k, v, cls) {
+  const row = el("div", "kv");
+  row.append(el("span", "", k), el("span", cls || "", v));
+  return row;
+}
+async function loadEleven() {
+  // Не владелец (403) или нет связи: панели просто нет, остальная админка работает.
+  const r = await api("/eleven").catch(() => null);
+  $("elevenBox").classList.toggle("hidden", !r);
+  if (!r) return;
+  const box = $("eleven");
+  box.replaceChildren();
+  if (!r.connected) return void box.append(el("p", "muted", "Ключ ElevenLabs ещё не добавлен"));
+  if (r.error) box.append(el("p", "bad-text", r.error));
+  const p = r.plan;
+  if (p) {
+    const step = el("div", "step");
+    const head = el("div", "row");
+    head.append(el("span", "", "Осталось кредитов"), el("span", "muted", `${fmtNum(p.left)} из ${fmtNum(p.limit)}`));
+    const bar = el("div", "bar");
+    const fill = el("i");
+    fill.style.width = `${p.limit ? (p.left / p.limit) * 100 : 0}%`;
+    bar.append(fill);
+    step.append(head, bar);
+    const tier = p.tier.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+    box.append(step, kv("Тариф", tier + (p.canceled ? ", отменён" : "")));
+    if (p.unpaid) box.append(kv("Оплата", "Последнее списание не прошло", "bad"));
+    if (p.renewAt) box.append(kv("Следующее списание", fmtLongDay(p.renewAt) + (p.amount == null ? "" : `, ${fmtMoney(p.amount, p.currency)}`)));
+    if (p.resetAt) box.append(kv(p.canceled ? "Работает до" : "Кредиты обновятся", fmtLongDay(p.resetAt)));
+    box.append(kv("Свои голоса", `${p.voices} из ${p.voiceLimit}`), kv("Ключ", "Подключён, работает"));
+  }
+  const a = link("Открыть подписку на сайте", r.url);
+  a.className = "tap";
+  box.append(a);
+  if (p?.renewAt) box.append(el("p", "muted small flush", "За 3 дня до списания бот пришлёт вам напоминание в Telegram."));
 }
 
 // ---------- builds ----------
