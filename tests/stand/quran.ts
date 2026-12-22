@@ -140,6 +140,7 @@ const env = {
       await new Promise((r) => setTimeout(r, 700));
       return reply(`[пост стенда] Суть этих аятов: ${items[0] ?? "…"}\n\nДовод: ${items[1] ?? "…"}`);
     }
+    if (String(req.system).startsWith("You choose authentic hadiths")) return Response.json({ content: [{ type: "text", text: '{"take":[1,2,3]}' }], stop_reason: "end_turn" });
     if (String(req.system).startsWith("You are the editor")) {
       const qs = [...new Set([...msg.matchAll(/^\[(\d+)\.1\] /gm)].map((m) => Number(m[1])))];
       return reply(JSON.stringify(qs.filter((_, i) => i % 3 === 0).slice(0, 5).map((n, i) => ({ q: n, s: 1, e: 1, ...(i === 0 ? { word: "قَوْلًا ثَقِيلًا" } : {}), ...(/"point":true/.test(String(req.system)) ? { g: i < 3 ? 1 : 2, ...(i === 1 || i === 4 ? { point: true } : {}) } : {}) }))));

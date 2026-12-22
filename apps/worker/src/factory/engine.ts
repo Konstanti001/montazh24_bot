@@ -3,10 +3,10 @@ import {
   ayahsByArabic, cleanAyahPick, findFocus, FIND_MAX, FIND_AYAHS_MAX, type FactoryPoolItem,
   autoChars, ayahId, cycleMode, isAutoSize, selectionRefs, SIZE_AUTO, type CycleSettings, type FactoryQuote,
   byCycleTags, cleanSelection, READ_ADD_SEC, readNeedsSense, rukuOf, withRefs, rukuRange, surahFitsReel, SURAH_AYAHS, questionTheme, talkChars, partPiece, reelChars, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themeHints, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, NOTEBOOK_PARTS_MAX, poolFromParts, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
-  cleanHadithPick, HADITH_PICK_MAX, HADITH_PICK_SYSTEM, writerText,
+  cleanHadithPick, HADITH_PICK_SYSTEM, writerText,
   writeSystem, writeUser, type FactoryPart, type FactoryTheme, type NotebookItem, type QuoteBookId, type TafsirQuote,
 } from "@montazher/shared";
-import { fetchAyahs, findQuotes, meaningMedia, notebookKey, QuranError, sahihHadiths, subtopicEdits, themeNames, type Env } from "./bridge.ts";
+import { fetchAyahs, findQuotes, meaningMedia, namedHadiths, notebookKey, QuranError, sahihHadiths, subtopicEdits, themeNames, type Env } from "./bridge.ts";
 import { loadPool, poolKey } from "./pool.ts";
 import { activeCycles, addPost, claimCursor, countPosts, getCycle, getPost, RESERVE_STATES, stuckPosts, updateCycle, updatePost, type Cycle, type Post } from "./db.ts";
 
@@ -87,7 +87,8 @@ export function postChars(s: Pick<CycleSettings, "maxChars" | "once" | "read">, 
   // Длина, выбранная вкладкой в ленте, держится и после «Собрать всё заново».
   if (post.content.size && post.content.maxChars) return post.content.maxChars;
   // «Разовый ролик»: длина разъяснения, которую владелец выбрал (или поменял в ленте).
-  if (s.once) return post.content.maxChars ?? (s.once.talk === SIZE_AUTO ? autoChars(s, 0) : talkChars(s.once.talk));
+  // «Авто» считается заново: предел мог поменяться с тех пор, как пост собрали.
+  if (s.once) return isAutoSize(s, post.content.size) ? autoChars(s, 0) : post.content.maxChars ?? talkChars(s.once.talk);
   // «Чтение по руку»: к очень короткому ролику — около 30 секунд общего смысла аятов.
   if (s.read) return post.content.maxChars ?? talkChars(READ_ADD_SEC);
   if (!post.content.theme) return s.maxChars;
@@ -241,9 +242,12 @@ async function plainRead(env: Env, post: Post, list?: { n: number; ar: string; t
 const HADITHS_MAX = 12, HADITH_CHARS = 12_000;
 /** Hadiths the AI looks through at once, and how much of each it reads. */
 const HADITH_LOOK_MAX = 60, HADITH_LOOK_CHARS = 700;
-/** Of many linked hadiths the ones a commentary can stand on (Mi 2026-12-22); the AI does not answer — the first ones stay. */
+/**
+ * Of the linked hadiths the ones a commentary can stand on, and up to three more of al-Bukhari and Muslim the AI knows by
+ * number (Mi 2026-12-22); the AI does not answer — the first ones stay.
+ */
 async function bestHadiths(env: Env, post: Pick<Post, "surah" | "from" | "to">, list: FactoryQuote[], theme?: FactoryTheme): Promise<FactoryQuote[]> {
-  if (list.length <= HADITH_PICK_MAX || !env.ANTHROPIC_API_KEY) return list;
+  if (!env.ANTHROPIC_API_KEY) return list;
   const look = list.slice(0, HADITH_LOOK_MAX);
   try {
     const ayahs = await postAyahs(env, post);
@@ -255,7 +259,10 @@ async function bestHadiths(env: Env, post: Pick<Post, "surah" | "from" | "to">, 
       messages: [{ role: "user", content: [`Сура ${post.surah}. Аяты:`, ...ayahs.map((a) => `${a.n}: ${a.tr}`), "", "Хадисы:", ...look.map((q, i) => `[${i + 1}] ${q.ru.slice(0, HADITH_LOOK_CHARS)}`)].join("\n") }],
     });
     const pick = cleanHadithPick(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), look.length);
-    return pick ? pick.map((i) => look[i]!) : list;
+    if (!pick) return list;
+    const have = new Set(look.map((q) => q.id));
+    const more = await namedHadiths(pick.more.filter((x) => !have.has(x.id)), fetch, env.BUCKET);
+    return [...more.map((h) => ({ id: h.id, src: h.id, surah: post.surah, ayah: post.from, tag: "hadith" as const, ru: h.ru, translated: false })), ...pick.take.map((i) => look[i]!)];
   } catch (e) { console.error("factory hadith pick", `${post.surah}:${post.from}`, say(e)); return list; }
 }
 /** The authentic hadiths to the ayahs of the post; without access to them the post is made from the books alone. */

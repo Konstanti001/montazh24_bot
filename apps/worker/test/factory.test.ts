@@ -64,6 +64,7 @@ function withFetch(asked: { quotes: number; pick: number; write?: number; system
       if (body.system.startsWith("You plan the reels")) { (asked as any).plan = ((asked as any).plan ?? 0) + 1; return Response.json({ content: [{ type: "text", text: '[{"from":1,"to":3,"title":"Хвала Господу миров","focus":"Почему сура начата с хвалы"},{"from":4,"to":7,"title":"Путь и мольба","focus":"Связь мольбы с хвалой"}]' }], stop_reason: "end_turn" }); }
       if (body.system.startsWith("You write the commentary")) { asked.write = (asked.write ?? 0) + 1; (asked.user ??= []).push(body.messages[0]!.content); return Response.json({ content: [{ type: "text", text: "## Суть\n\nАс-Саади объясняет, что **хвала** — это восхваление Аллаха.\n\n\n- Второй абзац." }], stop_reason: "end_turn" }); }
       if (body.system.startsWith("You are the editor")) { asked.pick++; return Response.json({ content: [{ type: "text", text: '[{"q":1,"s":1,"e":1,"word":"ٱلْحَمْدُ"},{"q":1,"s":7,"e":9}]' }], stop_reason: "end_turn" }); }
+      if (body.system.startsWith("You choose authentic hadiths")) return Response.json({ content: [{ type: "text", text: '{"take":[]}' }], stop_reason: "end_turn" });
       asked.quotes++;
       return Response.json({ content: [{ type: "text", text: '[{"s":1,"e":2,"tag":"lang","ayah":1}]' }], stop_reason: "end_turn" });
     }
@@ -502,6 +503,7 @@ test("связка поста (Mi 2026-12-22): причина ниспослан
     if (s.includes("api.anthropic.com")) {
       const body = JSON.parse(String(init?.body)) as { system: string; messages: { content: string }[] };
       if (body.system.startsWith("You choose passages") && body.system.includes("«Асбаб ан-нузуль»")) { asked.quotes++; assert.ok(body.system.includes("leave the chain out") && body.system.includes("ru is a faithful Russian translation")); return Response.json({ content: [{ type: "text", text: '[{"s":1,"e":3,"tag":"nuzul","ayah":1,"ru":"Ибн Аббас рассказывал: Пророк ﷺ встал в Мекке и прочёл её, а курайшиты спросили: что это?"}]' }], stop_reason: "end_turn" }); }
+      if (body.system.startsWith("You choose authentic hadiths")) return Response.json({ content: [{ type: "text", text: '{"take":[1]}' }], stop_reason: "end_turn" });
       if (body.system.startsWith("You are the editor")) {
         pickUser = body.messages[0]!.content;
         const n = (x: string) => Number(/Место (\d+)[^\n]*$/m.exec(pickUser.split("\n").find((l) => l.includes(x)) ?? "")?.[1]);
@@ -563,12 +565,12 @@ test("хадисов к аяту много (Mi 2026-12-22): смотрим да
       return Response.json({ has_more: page < 3, hadiths: Array.from({ length: 5 }, (_, i) => ({ collection: "bukhari", hadithNumber: String(1130 + (page - 1) * 5 + i), hadith: [{ lang: "ar", body: "<p>x</p>" }] })) });
     }
     const ru = /rus-bukhari\/(\d+)/.exec(s);
-    if (ru) return Response.json({ hadiths: [{ text: `Хадис номер ${ru[1]} о ночной молитве.` }] });
+    if (ru) return Response.json({ hadiths: [{ text: ru[1] === "1145" ? "Последняя треть ночи." : `Хадис номер ${ru[1]} о ночной молитве.` }] });
     if (s.includes("api.anthropic.com")) {
       const body = JSON.parse(String(init?.body)) as { system: string; output_config?: { effort?: string }; messages: { content: string }[] };
       if (body.system.startsWith("You choose authentic hadiths")) {
         look = body.messages[0]!.content;
-        return fail ? new Response("{}", { status: 400 }) : Response.json({ content: [{ type: "text", text: "[13]" }], stop_reason: "end_turn" });
+        return fail ? new Response("{}", { status: 400 }) : Response.json({ content: [{ type: "text", text: '{"take":[13],"more":[{"h":"bukhari:1145","word":"треть"},{"h":"bukhari:7","word":"узл"},{"h":"bukhari:1142","word":"хадис"}]}' }], stop_reason: "end_turn" });
       }
       if (body.system.startsWith("You write the commentary")) { efforts.push(body.output_config!.effort!); return Response.json({ content: [{ type: "text", text: "<plan>находка: хвала; сцены нет</plan>\n<text>\nГотовый текст.\n</text>" }], stop_reason: "end_turn" }); }
     }
@@ -588,7 +590,7 @@ test("хадисов к аяту много (Mi 2026-12-22): смотрим да
     const one = await make();
     assert.deepEqual(pages, [1, 2, 3]);
     assert.ok(look.includes("[13] Хадис номер 1142") && look.includes("[15]"), look);
-    assert.deepEqual(one.proofs, ["аль-Бухари, № 1142"]);
+    assert.deepEqual(one.proofs, ["аль-Бухари, № 1145", "аль-Бухари, № 1142"], "названный по номеру взят из источника; без нужного слова (№ 7) не взят; из списка — без повтора");
     assert.equal(one.p.text, "Готовый текст.");
     await json(`/factory/posts/${one.p.id}/write`, {});
     assert.deepEqual(efforts, ["high", "medium"], "в очереди думает дольше, у экрана человек ждёт меньше");

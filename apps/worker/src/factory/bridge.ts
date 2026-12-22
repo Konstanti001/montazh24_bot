@@ -6,7 +6,7 @@ export type { Env, RenderMessage } from "../env.ts";
 export { getUser, isOwner, type UserRow } from "../lib/db.ts";
 export { findQuotes } from "../lib/tafsir-quotes.ts";
 export { fetchAyahs, QuranError } from "../lib/quran.ts";
-export { sahihHadiths } from "../lib/hadith.ts";
+export { namedHadiths, sahihHadiths } from "../lib/hadith.ts";
 export { hmacSha256, safeEqual, toHex } from "../lib/crypto.ts";
 export { webLinkTo, webOwner, webPassFromLink, webPassUser } from "../lib/webpass.ts";
 export { Telegram } from "../lib/telegram.ts";

@@ -5,7 +5,7 @@ import { SURAH_AYAHS } from "./quran.ts";
 export const FACTORY_MAX_AYAHS = 30;
 import { rukuName, rukuOf, rukuRange, subtopicsOfRuku, type SubtopicEdits } from "./quran-themes.ts";
 import { ZUH_BASE, ZUHAYLI } from "./quran-zuhayli.ts";
-import { sourceLabel, sourceTitle } from "./proofs.ts";
+import { proofInfo, sourceLabel, sourceTitle } from "./proofs.ts";
 import { BOOK_STRENGTHS, isQuoteBook, isQuoteMode, isQuoteTag, LESSON_BOOKS, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
 
 /**
@@ -167,19 +167,34 @@ export const factoryCandidates = (quotes: readonly FactoryQuote[]): FactoryCandi
 
 /** Hadiths that stay in the set of a post when many are linked to its ayahs. */
 export const HADITH_PICK_MAX = 6;
+/** Hadiths of al-Bukhari and Muslim the AI may add by their numbers. */
+export const HADITH_MORE_MAX = 3;
 /** The instruction for the AI that takes from the authentic hadiths linked to the ayahs the ones a commentary can stand on. */
 export const HADITH_PICK_SYSTEM = [
   "You choose authentic hadiths for a short Russian commentary on the ayahs below. Every hadith has a number.",
   `Choose at most ${HADITH_PICK_MAX}, the best first: (1) where the Prophet ﷺ himself says what the deed or the truth of these ayahs gives a person, what it does to his heart or his day, or makes it clear with a comparison; (2) what a witness saw: how these ayahs or the revelation came, what the Prophet ﷺ felt, how he lived by the ayah; (3) the event the ayahs came on.`,
   "Leave out hadiths on how a rite is performed and counted, and those that only share a word or a subject with the ayahs. A short one is better than a long one with the same thought.",
-  "Return ONLY a JSON array of the numbers, like [4,11]. Return [] if none really opens these ayahs.",
+  // Список Quran.Foundation беден: хадиса о трёх узлах шайтана к 73:1–5 в нём нет, а Mi понравился текст именно с ним.
+  `The list is not complete. If you know for certain a hadith of al-Bukhari or Muslim that opens these ayahs better (kinds 1 and 2 above), name it, at most ${HADITH_MORE_MAX}: "h" is the collection and the number as sunnah.com gives it, "word" is the beginning of one Russian word that must stand in its text («узл» for the three knots of the shaytan, bukhari:1142). You give only the number: the program takes the text from the source and drops it if the word is not there.`,
+  'Return ONLY JSON like {"take":[4,11],"more":[{"h":"bukhari:1142","word":"узл"}]}; empty arrays if none really opens these ayahs.',
 ].join("\n");
-/** The AI's numbers → places in the list: real ones, each once, at most `HADITH_PICK_MAX`. Null: no answer to rely on. */
-export function cleanHadithPick(reply: string, count: number): number[] | null {
-  const m = /\[[\d\s,]*\]/.exec(reply);
-  if (!m) return null;
-  return [...new Set((m[0].match(/\d+/g) ?? []).map(Number))].filter((n) => n >= 1 && n <= count).slice(0, HADITH_PICK_MAX).map((n) => n - 1);
+export interface HadithPick { take: number[]; more: { id: string; word: string }[] }
+/** The AI's answer → places in the list (real ones, each once) and the hadiths it named. Null: no answer to rely on. */
+export function cleanHadithPick(reply: string, count: number): HadithPick | null {
+  const a = reply.indexOf("{"), b = reply.lastIndexOf("}");
+  let raw: { take?: unknown; more?: unknown };
+  try { raw = JSON.parse(a >= 0 && b > a ? reply.slice(a, b + 1) : ""); } catch { return null; }
+  if (!Array.isArray(raw?.take)) return null;
+  const take = [...new Set(raw.take.map(Number))].filter((n) => Number.isInteger(n) && n >= 1 && n <= count).slice(0, HADITH_PICK_MAX).map((n) => n - 1);
+  const more: HadithPick["more"] = [];
+  for (const x of Array.isArray(raw.more) ? raw.more as { h?: unknown; word?: unknown }[] : []) {
+    const id = `hadith:${String(x?.h ?? "").trim().toLowerCase()}`, word = plainRu(String(x?.word ?? ""));
+    if (/^hadith:(bukhari|muslim):/.test(id) && proofInfo(id) && word.length >= 3 && !more.some((m) => m.id === id)) more.push({ id, word });
+  }
+  return { take, more: more.slice(0, HADITH_MORE_MAX) };
 }
+/** Russian letters only, «ё» as «е»: to look for a word whatever its form in the text. */
+export const plainRu = (t: string) => t.toLowerCase().replace(/ё/g, "е").replace(/[^а-я ]/g, "").trim();
 /** Who is strongest in what, for the books this post is read from. */
 const strengthLines = (books: readonly string[] = []): string[] => {
   const list = books.filter(isQuoteBook).flatMap((b) => { const x = BOOK_STRENGTHS[b]; return x ? [`${QUOTE_BOOKS[b].title}: ${x.best}.`] : []; });
@@ -407,10 +422,10 @@ export function writeSystem(s: Pick<CycleSettings, "prompt" | "level" | "maxChar
     "A word of the ayah. When you explain a word or an expression, FIRST write it in Arabic exactly as it stands in the ayah, with its vowel marks, as a short sentence of its own, so the narrator says it aloud; THEN say where it stands («этими словами кончается пятый аят», «с этого обращения начинается сура») and how it is translated; only then explain it. For example: «قَوْلًا ثَقِيلًا. Этими словами кончается пятый аят: «весомые слова». …». Explain only a word the notebook explains; at most two in the whole text, never a word in Russian letters («каулян сакыля»).",
     // Что взяло в понравившихся Mi кусках (2026-12-22): живая сцена, поворот, вопрос зрителя, увиденное, а не названное.
     "What makes it alive, where the notebook gives it: people speak in short lines of their own («Прорицатель? Безумец? Колдун?»); a turn the viewer does not expect («Аллах готовит его не отдыхом, а ночной молитвой»); the question he would ask himself, answered at once («Что же в этих словах тяжёлого, если их учат наизусть даже дети?»). These examples are for al-Muzzammil 1–5: for other ayahs take the turn, never the words.",
-    "What kills it: a lecture about the text. Do not announce the theme («эти аяты о…»), do not say that a word is used figuratively, that a scholar «показывает, как связаны аяты» or how a word is built: say the thought itself.",
+    "What kills it: a lecture about the text. Do not announce the theme («эти аяты о…»), do not say that a word is used figuratively, that a scholar «показывает, как связаны аяты» or how a word is built: say the thought itself. Leave out what the listener cannot picture or what sounds like philosophy and mysticism («душа вмещает величие», «отрешение», «раскрытие»), even if a scholar writes so.",
     "An example of the manner, for ad-Duha 1–3 (take the turn of thought, never the words): «Пророк ﷺ заболел и две или три ночи не вставал на молитву. Одна женщина сказала ему: «Надеюсь, твой шайтан тебя покинул». Это передаёт аль-Бухари. И пришёл ответ: «Не покинул тебя твой Господь и не возненавидел». А перед ответом Аллах клянётся утром и ночью: как после ночи приходит утро, так после молчания снова пришло откровение. Подсказка и нам: тишина ещё не значит, что тебя оставили. Ночь не отменяет утра, она к нему ведёт».",
     s.auto
-      ? `Length: as much as this theme needs, and no more. One clear thought is opened in 30–45 seconds (450–650 characters), most themes take about a minute (700–900), only a deep one more, up to ${s.maxChars}. Do not squeeze: a meaning without its why and its reflection is not finished. Do not pad: when the reflection is said, stop.`
+      ? `Length: as much as this theme needs, and no more. One clear thought is opened in 30–45 seconds (450–650 characters); most themes take about a minute: from 700 to 950 characters is what you aim at. Go beyond it, up to ${s.maxChars}, only when the scene or the answer cannot be understood in less. Do not squeeze: a meaning without its why and its reflection is not finished. Do not pad: before you give the text, take out every sentence the find stands without (a second proof of the same thing, a second explanation of a word, a thought already said), and when the reflection is said, stop.`
       : s.maxChars < 600
         ? `Length: the room is small, at most ${s.maxChars} characters: one thought only. The scene in one or two sentences, the answer in one, one short proof at most, then the reflection. Leave out the proof before you leave out the reflection.`
         : `Length: the owner chose about ${min} min, so use the room well: from ${Math.round(s.maxChars * 0.8)} to ${s.maxChars} characters. More room means a fuller scene, a deeper proof and a fuller reflection, not more themes.`,
