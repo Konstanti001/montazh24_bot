@@ -70,33 +70,36 @@ paths:
 - `/accounts` в боте: что подключено и кнопка в панель. Отключение — в окне площадки (Google ещё и отзывает доступ).
 - Telegram-канал: без входа, по адресу канала. Бот и тот, кто подключает, оба должны быть администраторами
   (`checkChannel`), иначе чужой канал с нашим ботом подключил бы кто угодно. Файл до 50 МБ.
-- Instagram: «Instagram API with Instagram Login», Graph v27.0 (`publish-instagram.ts`): контейнер REELS → ждём обработки →
-  публикация. Файл Instagram скачивает сам по подписанной ссылке `/dl/pub/<id>/video.mp4` (3 часа). Токен на 60 дней,
-  движок продлевает его за 20 дней до конца.
+- Instagram: «Instagram API with Unified Login», Graph v27.0 (`publish-instagram.ts`): контейнер REELS → ждём обработки →
+  публикация. Файл Instagram скачивает сам по подписанной ссылке `/dl/pub/<id>/video.mp4` (3 часа). Прежний вход
+  («Instagram Login») Meta новым приложениям не даёт. Вход идёт через `facebook.com/dialog/oauth` с `config_id` (набор прав
+  приложения), ссылку собираем точно как в кабинете Meta (`override_default_response_type=true`, `prompt=login`). Доступ
+  без срока, продлевать нечего. `/me` у него служебный пользователь Meta, аккаунт берём из `/me/assigned_instagram_accounts`.
 - Права: YouTube `youtube.upload` и `youtube.readonly` (имя канала и проверка вышедшего ролика; подключённые раньше
   2026-12-22 работают и без второго права, но без имени канала до первой загрузки или нового входа); Instagram
-  `instagram_business_basic,instagram_business_content_publish`; Pinterest `boards:read,boards:write,pins:read,pins:write,user_accounts:read`.
+  `instagram_basic,instagram_content_publish` и обязательное у Meta `instagram_manage_messages` (бот им не пользуется); Pinterest `boards:read,boards:write,pins:read,pins:write,user_accounts:read`.
 - Политика конфиденциальности для Google, Meta и Pinterest: `/privacy/` (статическая страница в `public/privacy/`).
 
 ## Правила площадок (проверено 2026-12-15, Instagram 2026-12-22)
 
-- Instagram: нужен профессиональный аккаунт и приложение Meta с «Instagram API». Свой аккаунт, добавленный в кабинете
-  приложения, публикует без проверки приложения (Standard Access). До 100 публикаций за сутки, ролик 3 с – 15 мин, до 300 МБ.
+- Instagram: нужен профессиональный аккаунт в бизнес-портфолио «Басаир» и приложение Meta «Basair Publisher» с «Instagram API».
+  Свой аккаунт с ролью в приложении («Роли» → тестировщик Instagram) публикует без проверки приложения (Standard Access). До 100 публикаций за сутки, ролик 3 с – 15 мин, до 300 МБ.
 
 - YouTube Data API v3: `videos.insert` теперь в отдельной квоте «Video Uploads»: 100 загрузок в день на проект.
   Shorts: вертикальное видео до 3 минут (`SHORTS_MAX_SEC`), длиннее выходит обычным видео.
 - Google OAuth: приложение в статусе «Testing» выдаёт доступ только тестовым пользователям и на 7 дней. Поэтому
   в консоли жмём «Publish app» (In production): без проверки Google показывает «приложение не проверено» и
   пускает до 100 человек. Для всех пользователей нужна проверка приложения Google (видео, политика на своём домене).
-- Pinterest: новое приложение получает Trial: писать можно только в песочницу (`PINTEREST_SANDBOX=1`, пины видны
-  только владельцу). Для настоящих пинов нужен Standard access: заявка в кабинете с видео входа и публикации.
+- Pinterest: новое приложение получает Trial: писать можно только в песочницу (`APPS.pinterest.trial`, пины видны
+  только владельцу; дадут Standard — ставим `false`). Для настоящих пинов нужен Standard access: заявка в кабинете с видео входа и публикации.
   Пин: `POST /media` → файл на S3 (`upload_parameters` + `file`) → ждём `succeeded` → `POST /pins` c `video_id`
   и `cover_image_key_frame_time` (секунды). Без выбранной доски создаём доску «ИИ-монтажёр».
 
 ## Секреты
 
-`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `PINTEREST_APP_ID`, `PINTEREST_APP_SECRET`, по желанию
-`PINTEREST_SANDBOX` (`1` пока Trial) и `PUBLISH` (`all`). Redirect URI:
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `INSTAGRAM_APP_SECRET`, `PINTEREST_APP_SECRET`, по желанию `PUBLISH` (`all`).
+Номера приложений Meta и Pinterest не секрет и лежат в коде (`APPS` в `publish-types.ts`): владелец вписывает по одному ключу
+на площадку. `INSTAGRAM_APP_SECRET` = «Секрет приложения» самого приложения Meta («Настройки приложения» → «Основное»). Redirect URI:
 `https://ai-montazher.myrsaljat.workers.dev/oauth/youtube/callback`, `.../oauth/instagram/callback` и `.../oauth/pinterest/callback`.
 
 ## Проверка

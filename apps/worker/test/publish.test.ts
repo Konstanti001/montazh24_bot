@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  authUrl, exchangeCode, joinedStream, markLinks, multipartParts, openToken, pinterestApi, postTexts, PublishError, publishRow, publishRows,
+  APPS, authUrl, exchangeCode, joinedStream, markLinks, multipartParts, openToken, pinterestApi, postTexts, PublishError, publishRow, publishRows,
   pubFileResponse, pubFileUrl, readState, sealToken, signState, uploadPinterest, uploadYouTube,
 } from "../src/lib/publish.ts";
-import { uploadInstagram } from "../src/lib/publish-instagram.ts";
+import { instagramCode, instagramMe, uploadInstagram } from "../src/lib/publish-instagram.ts";
 
 const env = {
   ADMIN_IDS: "1", PUBLIC_URL: "https://bot.example", GOOGLE_CLIENT_ID: "gid", GOOGLE_CLIENT_SECRET: "gsec",
-  PINTEREST_APP_ID: "pid", PINTEREST_APP_SECRET: "psec",
+  PINTEREST_APP_SECRET: "psec", INSTAGRAM_APP_SECRET: undefined,
 } as const;
 
 const streamOf = (s: string) => new Response(s).body!;
@@ -17,7 +17,7 @@ const readAll = async (b: BodyInit | null | undefined) => new Uint8Array(await n
 test("buttons under a video: admins only until PUBLISH=all, and only platforms with keys", () => {
   assert.equal(publishRow(env, 2, "job"), null);
   assert.deepEqual(publishRow(env, 1, "job")!.map((b) => b.callback_data), ["pub:job:yt", "pub:job:pin"]);
-  assert.deepEqual(publishRow({ ...env, PUBLISH: "all", PINTEREST_APP_ID: undefined }, 2, "job")!.map((b) => b.text), ["▶️ В YouTube"]);
+  assert.deepEqual(publishRow({ ...env, PUBLISH: "all", PINTEREST_APP_SECRET: undefined }, 2, "job")!.map((b) => b.text), ["▶️ В YouTube"]);
   assert.equal(publishRow({ ADMIN_IDS: "1", PUBLIC_URL: "x" }, 1, "job"), null);
   const d = publishRow(env, 1, crypto.randomUUID())![1].callback_data!;
   assert.ok(new TextEncoder().encode(d).length <= 64);
@@ -47,10 +47,18 @@ test("sign-in links ask only for what publishing needs", () => {
   assert.equal(yt.searchParams.get("redirect_uri"), "https://bot.example/oauth/youtube/callback");
   const pin = new URL(authUrl(env, "pinterest", "st"));
   assert.equal(pin.origin, "https://www.pinterest.com");
-  assert.equal(pin.searchParams.get("client_id"), "pid");
+  assert.equal(pin.searchParams.get("client_id"), APPS.pinterest.id);
   assert.match(pin.searchParams.get("scope")!, /pins:write/);
-  assert.equal(pinterestApi({ PINTEREST_SANDBOX: "1" }), "https://api-sandbox.pinterest.com/v5");
-  assert.equal(pinterestApi({}), "https://api.pinterest.com/v5");
+  assert.equal(pinterestApi(true), "https://api-sandbox.pinterest.com/v5");
+  assert.equal(pinterestApi(false), "https://api.pinterest.com/v5");
+  // Instagram: Meta's own window; the rights come from the app's configuration, so no `scope` here.
+  const ig = new URL(authUrl(env, "instagram", "st"));
+  assert.equal(ig.origin + ig.pathname, "https://www.facebook.com/dialog/oauth");
+  assert.deepEqual(Object.fromEntries(ig.searchParams), {
+    client_id: APPS.instagram.id, config_id: APPS.instagram.config, redirect_uri: "https://bot.example/oauth/instagram/callback", response_type: "code", state: "st", prompt: "login",
+    override_default_response_type: "true",
+  });
+  assert.match(APPS.instagram.config, /^\d+$/);
 });
 
 test("a taken-back access asks to connect again", async () => {
@@ -107,9 +115,9 @@ test("Pinterest: register, upload with S3 fields, wait, then the Pin on the boar
     if (url.endsWith("/pins")) { pinBody = JSON.parse(String(init.body)); return Response.json({ id: "999" }, { status: 201 }); }
     return new Response("?", { status: 404 });
   }) as typeof fetch;
-  const id = await uploadPinterest({ PINTEREST_SANDBOX: "1" }, "tok", { body: streamOf("MP4"), size: 3 }, { title: "T", description: "D", boardId: "5" }, f, async () => undefined);
+  const id = await uploadPinterest("tok", { body: streamOf("MP4"), size: 3 }, { title: "T", description: "D", boardId: "5" }, f, async () => undefined);
   assert.equal(id, "999");
-  assert.ok(seen[0].includes("api-sandbox.pinterest.com"));
+  assert.ok(seen[0].includes(new URL(pinterestApi()).host));
   assert.match(uploaded, /name="key"\r\n\r\nk1\r\n/);
   assert.match(uploaded, /name="file"; filename="video.mp4"\r\nContent-Type: video\/mp4\r\n\r\nMP4\r\n--/);
   assert.equal(polls, 2);
@@ -137,6 +145,24 @@ test("own title and text of a reel; #Shorts only where it is true; links get the
   assert.equal(postTexts(null, q, "telegram", { description: "" }).description, "");
   assert.equal(markLinks("см. https://t.me/montazh24_bot?start=d_ab12cd34-ch", "yt"), "см. https://t.me/montazh24_bot?start=d_ab12cd34-yt");
   assert.equal(markLinks("https://t.me/montazh24_bot?start=ref", "yt"), "https://t.me/montazh24_bot?start=ref");
+});
+
+test("Instagram sign-in: the code gives a lasting access, and exactly one account must be chosen", async () => {
+  let asked = "";
+  const f = (async (url: string) => { asked = url; return Response.json({ access_token: "sys", token_type: "bearer" }); }) as typeof fetch;
+  const t = await instagramCode({ INSTAGRAM_APP_SECRET: "isec" }, "c0de", "https://bot.example/oauth/instagram/callback", f);
+  const q = new URL(asked);
+  assert.equal(q.origin + q.pathname, "https://graph.facebook.com/v27.0/oauth/access_token");
+  assert.deepEqual(Object.fromEntries(q.searchParams), { client_id: APPS.instagram.id, client_secret: "isec", redirect_uri: "https://bot.example/oauth/instagram/callback", code: "c0de" });
+  assert.equal(t.access, "sys");
+  assert.ok(t.expiresIn > 365 * 24 * 3600);
+  const me = (accounts: { id: string; username: string }[], name?: string) => (async (url: string) =>
+    new URL(url).pathname.endsWith("/me/assigned_instagram_accounts") ? Response.json({ data: accounts }) : name ? Response.json({ name }) : Response.json({ error: { code: 100 } }, { status: 400 })) as typeof fetch;
+  const one = { id: "17", username: "basair_tafsir" };
+  assert.deepEqual(await instagramMe("sys", me([one], "Басаир")), { remoteId: "17", handle: "basair_tafsir", name: "Басаир" });
+  assert.deepEqual(await instagramMe("sys", me([one])), { remoteId: "17", handle: "basair_tafsir", name: "basair_tafsir" });
+  await assert.rejects(() => instagramMe("sys", me([])), /ни одного аккаунта/);
+  await assert.rejects(() => instagramMe("sys", me([one, { id: "18", username: "other" }])), /несколько аккаунтов/);
 });
 
 test("Instagram: container, wait, publish, address", async () => {

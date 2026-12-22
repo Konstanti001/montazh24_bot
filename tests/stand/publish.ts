@@ -41,7 +41,7 @@ function upload(id: string) {
 const env = {
   DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
   ADMIN_IDS: String(USER), OWNER_ID: String(USER), TELEGRAM_BOT_TOKEN: "77:x", INTERNAL_SECRET: "stand", PUBLIC_URL: `http://localhost:${port}`,
-  GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "g", PINTEREST_APP_ID: "p", PINTEREST_APP_SECRET: "p", PINTEREST_SANDBOX: "1",
+  GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "g", PINTEREST_APP_SECRET: "p",
   R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
   RENDER_QUEUE: { send: async (m: { publishId?: string }) => { if (m.publishId) upload(m.publishId); } },
 } as never;

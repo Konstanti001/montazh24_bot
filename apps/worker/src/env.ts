@@ -58,13 +58,9 @@ export interface Env {
   /** Google Cloud OAuth client (YouTube Data API v3): publishing finished videos to YouTube Shorts. */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
-  /** Pinterest developer app: publishing video Pins. */
-  PINTEREST_APP_ID?: string;
+  /** The secret key of the Pinterest app (its id is in `APPS`): publishing video Pins. */
   PINTEREST_APP_SECRET?: string;
-  /** "1" while the Pinterest app has only Trial access: Pins go to the sandbox (visible only to you). */
-  PINTEREST_SANDBOX?: string;
-  /** Meta app with «Instagram API with Instagram Login»: publishing reels to a professional Instagram account. */
-  INSTAGRAM_APP_ID?: string;
+  /** The secret key of the Meta app (its id is in `APPS`): publishing reels to a professional Instagram account. */
   INSTAGRAM_APP_SECRET?: string;
   /** YouTube Data API v3 key (open search): the weekly «Что залетает» report of Quran Shorts, `/trends`. */
   YOUTUBE_API_KEY?: string;
