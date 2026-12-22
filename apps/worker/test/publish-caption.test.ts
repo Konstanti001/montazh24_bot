@@ -41,10 +41,11 @@ test("подпись: начало толкования слово в слово
     "#Коран #Тафсир #АльБакара #Ислам",
   ].join("\n\n"));
   const plain = quranPost(job({}), "ch")!.description;
-  assert.match(plain, /^«Аллах — нет божества, кроме Него, Живого\.»\n\nЧтец: /, "без тафсира — перевод аята целиком");
+  assert.match(plain, /^«Аллах — нет божества, кроме Него, Живого»\.\n\nЧтец: /, "без тафсира — перевод аята целиком");
   assert.doesNotMatch(d + plain, /Кулиев/);
   assert.doesNotMatch(quranPost(job({ ayahs: [{ key: "2:282", n: 1, ar: "x", tr: "слово ".repeat(100) }] }), "ch")!.description, /слово/, "длинный аят не режем");
   assert.doesNotMatch(quranPost(job({ read: "tr" }), "ch")!.description, /Чтец/);
+  assert.doesNotMatch(quranPost(job({ reciter: "own.abc123", reciterTitle: { ru: "Неизвестный исполнитель 2", ar: "" } }), "ch")!.description, /Чтец/, "пустая метка файла — не имя");
   assert.match(quranPost(job({ reciter: "own.abc123", reciterTitle: { ru: "Идрис Абкар", ar: "x" } }), "ch")!.description, /Чтец: Идрис Абкар/);
   assert.match(quranPost(job({ tafsir: { slug: "tafsir-as-saadi-russian", text: "Смысл." } }), "ch")!.description, /\nТафсир ас-Саади\n/);
   assert.equal(quranPost({ text_spec: null }, "ch"), null);
