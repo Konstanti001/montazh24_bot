@@ -1,4 +1,4 @@
-import { hadithId, plainRu, proofInfo, isHadithSet, SURAH_NAMES } from "@montazher/shared";
+import { hadithId, type NamedHadith, plainRu, proofInfo, isHadithSet, SURAH_NAMES } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { MUSLIM_RU_INDEX } from "./hadith-muslim-ru.ts";
 import { QF_API, QF_UA, qfDropScoped, qfScopedToken, QuranError, type Store } from "./quran.ts";
@@ -190,14 +190,14 @@ export async function sahihHadiths(env: Env, surah: number, ayah: number, f: Fet
 
 /**
  * The hadiths of al-Bukhari and Muslim the AI named by number for a post: the text comes from the source, and only if
- * the word the AI expects stands in it (a wrong number would bring another hadith).
+ * one of the words the AI expects stands in it (a wrong number would bring another hadith).
  */
-export async function namedHadiths(list: readonly { id: string; word: string }[], f: Fetcher = fetch, store?: Store): Promise<SahihHadith[]> {
-  const got = await Promise.all(list.map(async ({ id, word }): Promise<SahihHadith[]> => {
+export async function namedHadiths(list: readonly NamedHadith[], f: Fetcher = fetch, store?: Store): Promise<SahihHadith[]> {
+  const got = await Promise.all(list.map(async ({ id, words }): Promise<SahihHadith[]> => {
     const [, set = "", number = ""] = id.split(":");
     const ref = ruHadithRef(set, number);
     const ru = ref ? (await ruHadith(ref.edition, ref.n, f, store).catch(() => "")).replace(/\s*\n\s*/g, " ").trim() : "";
-    return ru && plainRu(ru).split(/\s+/).some((w) => w.startsWith(word)) ? [{ id, ru }] : [];
+    return ru && plainRu(ru).split(/\s+/).some((w) => words.some((x) => w.startsWith(x))) ? [{ id, ru }] : [];
   }));
   return got.flat();
 }

@@ -175,10 +175,12 @@ export const HADITH_PICK_SYSTEM = [
   `Choose at most ${HADITH_PICK_MAX}, the best first: (1) where the Prophet ﷺ himself says what the deed or the truth of these ayahs gives a person, what it does to his heart or his day, or makes it clear with a comparison; (2) what a witness saw: how these ayahs or the revelation came, what the Prophet ﷺ felt, how he lived by the ayah; (3) the event the ayahs came on.`,
   "Leave out hadiths on how a rite is performed and counted, and those that only share a word or a subject with the ayahs. A short one is better than a long one with the same thought.",
   // Список Quran.Foundation беден: хадиса о трёх узлах шайтана к 73:1–5 в нём нет, а Mi понравился текст именно с ним.
-  `The list is not complete. If you know for certain a hadith of al-Bukhari or Muslim that opens these ayahs better (kinds 1 and 2 above), name it, at most ${HADITH_MORE_MAX}: "h" is the collection and the number as sunnah.com gives it, "word" is the beginning of one Russian word that must stand in its text («узл» for the three knots of the shaytan, bukhari:1142). You give only the number: the program takes the text from the source and drops it if the word is not there.`,
-  'Return ONLY JSON like {"take":[4,11],"more":[{"h":"bukhari:1142","word":"узл"}]}; empty arrays if none really opens these ayahs.',
+  `The list holds what the books cite at these very words, so the best known hadiths on their theme are often missing. Before you answer, name the deed or the truth these ayahs are about, and recall what the Prophet ﷺ said it gives a person, in al-Bukhari and Muslim. Name from 1 to ${HADITH_MORE_MAX} such hadiths in "more" (for ayahs on spending: two angels come down every morning, bukhari:1442). "h" is the collection and the number as sunnah.com gives it. "words" are three different Russian words that a translation of this hadith must have, each cut to its first 4–6 letters, without the endings. A wrong number does no harm: the program takes the text from the source itself and drops the hadith if none of the words is in it.`,
+  'Return ONLY JSON like {"take":[4,11],"more":[{"h":"bukhari:1442","words":["ангел","скуп","расход"]}]}; "take" is empty if none in the list really opens these ayahs.',
 ].join("\n");
-export interface HadithPick { take: number[]; more: { id: string; word: string }[] }
+/** A hadith named by number, and the beginnings of the words one of which must stand in its Russian text. */
+export interface NamedHadith { id: string; words: string[] }
+export interface HadithPick { take: number[]; more: NamedHadith[] }
 /** The AI's answer → places in the list (real ones, each once) and the hadiths it named. Null: no answer to rely on. */
 export function cleanHadithPick(reply: string, count: number): HadithPick | null {
   const a = reply.indexOf("{"), b = reply.lastIndexOf("}");
@@ -187,9 +189,10 @@ export function cleanHadithPick(reply: string, count: number): HadithPick | null
   if (!Array.isArray(raw?.take)) return null;
   const take = [...new Set(raw.take.map(Number))].filter((n) => Number.isInteger(n) && n >= 1 && n <= count).slice(0, HADITH_PICK_MAX).map((n) => n - 1);
   const more: HadithPick["more"] = [];
-  for (const x of Array.isArray(raw.more) ? raw.more as { h?: unknown; word?: unknown }[] : []) {
-    const id = `hadith:${String(x?.h ?? "").trim().toLowerCase()}`, word = plainRu(String(x?.word ?? ""));
-    if (/^hadith:(bukhari|muslim):/.test(id) && proofInfo(id) && word.length >= 3 && !more.some((m) => m.id === id)) more.push({ id, word });
+  for (const x of Array.isArray(raw.more) ? raw.more as { h?: unknown; words?: unknown }[] : []) {
+    const id = `hadith:${String(x?.h ?? "").trim().toLowerCase()}`;
+    const words = (Array.isArray(x?.words) ? x.words : []).map((w) => plainRu(String(w))).filter((w) => w.length >= 4).slice(0, 3);
+    if (/^hadith:(bukhari|muslim):/.test(id) && proofInfo(id) && words.length && !more.some((m) => m.id === id)) more.push({ id, words });
   }
   return { take, more: more.slice(0, HADITH_MORE_MAX) };
 }
@@ -425,7 +428,7 @@ export function writeSystem(s: Pick<CycleSettings, "prompt" | "level" | "maxChar
     "What kills it: a lecture about the text. Do not announce the theme («эти аяты о…»), do not say that a word is used figuratively, that a scholar «показывает, как связаны аяты» or how a word is built: say the thought itself. Leave out what the listener cannot picture or what sounds like philosophy and mysticism («душа вмещает величие», «отрешение», «раскрытие»), even if a scholar writes so.",
     "An example of the manner, for ad-Duha 1–3 (take the turn of thought, never the words): «Пророк ﷺ заболел и две или три ночи не вставал на молитву. Одна женщина сказала ему: «Надеюсь, твой шайтан тебя покинул». Это передаёт аль-Бухари. И пришёл ответ: «Не покинул тебя твой Господь и не возненавидел». А перед ответом Аллах клянётся утром и ночью: как после ночи приходит утро, так после молчания снова пришло откровение. Подсказка и нам: тишина ещё не значит, что тебя оставили. Ночь не отменяет утра, она к нему ведёт».",
     s.auto
-      ? `Length: as much as this theme needs, and no more. One clear thought is opened in 30–45 seconds (450–650 characters); most themes take about a minute: from 700 to 950 characters is what you aim at. Go beyond it, up to ${s.maxChars}, only when the scene or the answer cannot be understood in less. Do not squeeze: a meaning without its why and its reflection is not finished. Do not pad: before you give the text, take out every sentence the find stands without (a second proof of the same thing, a second explanation of a word, a thought already said), and when the reflection is said, stop.`
+      ? `Length: as much as this theme needs, and no more. Choose one of three sizes before you write: 30–45 seconds (450–650 characters) for one clear thought; a minute (700–950 characters), what most themes take; a minute and a half (up to ${s.maxChars}) only when a listener could not understand the scene or the answer in a minute, not because the notebook has more. Then keep to the size. Do not squeeze: a meaning without its why and its reflection is not finished. Do not pad: before you give the text, take out every sentence the find stands without (a second proof of the same thing, a second explanation of a word, a thought already said), and when the reflection is said, stop.`
       : s.maxChars < 600
         ? `Length: the room is small, at most ${s.maxChars} characters: one thought only. The scene in one or two sentences, the answer in one, one short proof at most, then the reflection. Leave out the proof before you leave out the reflection.`
         : `Length: the owner chose about ${min} min, so use the room well: from ${Math.round(s.maxChars * 0.8)} to ${s.maxChars} characters. More room means a fuller scene, a deeper proof and a fuller reflection, not more themes.`,
@@ -436,7 +439,7 @@ export function writeSystem(s: Pick<CycleSettings, "prompt" | "level" | "maxChar
     "Style: clear, warm and serious Russian, written to be heard: short sentences, one thought leads to the next. No headings, lists, emojis, hashtags, greetings or calls to subscribe; at most one question in the whole text, and only one you answer at once; do not say «в этом видео»; no politics.",
     FACTORY_LEVELS[(s.level in FACTORY_LEVELS ? s.level : "mid") as FactoryLevel].ai,
     ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian):", s.prompt.trim()] : []),
-    `First plan in a few words between <plan> and </plan>: the find; the numbers of the notebook pieces each step stands on; what stays out. Then, between <text> and </text>, ONLY the text for the narrator, at most ${s.maxChars} characters, paragraphs divided by an empty line.`,
+    `First plan in a few words between <plan> and </plan>: the find; ${s.auto ? "the size and why a smaller one is not enough; " : ""}the numbers of the notebook pieces each step stands on; what stays out. Then, between <text> and </text>, ONLY the text for the narrator, ${s.auto ? "within the size you chose" : `at most ${s.maxChars} characters`}, paragraphs divided by an empty line.`,
   ].join("\n");
 }
 /** The narrator's text of the writer's answer: what stands in <text>, without the plan (an answer without the marks is taken whole). */
