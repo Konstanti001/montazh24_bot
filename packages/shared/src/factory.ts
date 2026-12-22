@@ -6,7 +6,7 @@ export const FACTORY_MAX_AYAHS = 30;
 import { rukuName, rukuOf, rukuRange, subtopicsOfRuku, type SubtopicEdits } from "./quran-themes.ts";
 import { ZUH_BASE, ZUHAYLI } from "./quran-zuhayli.ts";
 import { sourceLabel, sourceTitle } from "./proofs.ts";
-import { isQuoteBook, isQuoteMode, isQuoteTag, LESSON_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
+import { BOOK_STRENGTHS, isQuoteBook, isQuoteMode, isQuoteTag, LESSON_BOOKS, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
 
 /**
  * «Контент-завод» (Mi 2026-12-19): a cycle is a series of Quran reels that goes through the ayahs in order. Each post
@@ -37,7 +37,7 @@ export const ONCE_TALKS = [30, 60, 90, 120, 180] as const;
  * the tabs, and the most it may take in a one-off reel, in seconds.
  */
 export const SIZE_AUTO = 0;
-export const AUTO_TALK_MAX = 120;
+export const AUTO_TALK_MAX = 90;
 /** Characters of the commentary for `sec` seconds of speech (about 14 a second, as `estimateSeconds`). */
 export const talkChars = (sec: number) => Math.max(300, Math.min(6000, Math.round(sec * 14)));
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -165,8 +165,28 @@ export const byCycleTags = <T extends { tag?: string }>(list: readonly T[], tags
 export const factoryCandidates = (quotes: readonly FactoryQuote[]): FactoryCandidate[] =>
   quotes.filter((q) => q.ru.trim()).map((quote) => ({ quote, sentences: quoteSentences(quote.ru) })).filter((c) => c.sentences.length);
 
+/** Hadiths that stay in the set of a post when many are linked to its ayahs. */
+export const HADITH_PICK_MAX = 6;
+/** The instruction for the AI that takes from the authentic hadiths linked to the ayahs the ones a commentary can stand on. */
+export const HADITH_PICK_SYSTEM = [
+  "You choose authentic hadiths for a short Russian commentary on the ayahs below. Every hadith has a number.",
+  `Choose at most ${HADITH_PICK_MAX}, the best first: (1) where the Prophet ﷺ himself says what the deed or the truth of these ayahs gives a person, what it does to his heart or his day, or makes it clear with a comparison; (2) what a witness saw: how these ayahs or the revelation came, what the Prophet ﷺ felt, how he lived by the ayah; (3) the event the ayahs came on.`,
+  "Leave out hadiths on how a rite is performed and counted, and those that only share a word or a subject with the ayahs. A short one is better than a long one with the same thought.",
+  "Return ONLY a JSON array of the numbers, like [4,11]. Return [] if none really opens these ayahs.",
+].join("\n");
+/** The AI's numbers → places in the list: real ones, each once, at most `HADITH_PICK_MAX`. Null: no answer to rely on. */
+export function cleanHadithPick(reply: string, count: number): number[] | null {
+  const m = /\[[\d\s,]*\]/.exec(reply);
+  if (!m) return null;
+  return [...new Set((m[0].match(/\d+/g) ?? []).map(Number))].filter((n) => n >= 1 && n <= count).slice(0, HADITH_PICK_MAX).map((n) => n - 1);
+}
+/** Who is strongest in what, for the books this post is read from. */
+const strengthLines = (books: readonly string[] = []): string[] => {
+  const list = books.filter(isQuoteBook).flatMap((b) => { const x = BOOK_STRENGTHS[b]; return x ? [`${QUOTE_BOOKS[b].title}: ${x.best}.`] : []; });
+  return list.length ? [`Where each book is strongest: ${list.join(" ")} This is where to look first for each place, not a rule: a better passage may stand elsewhere.`] : [];
+};
 /** The instruction for the AI that composes a post from the found passages. It never writes: it names sentences. */
-export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "words" | "maxChars"> & { mode?: string; tags?: readonly string[] }, name: string, notebook?: number, theme?: FactoryTheme): string {
+export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "words" | "maxChars"> & { mode?: string; tags?: readonly string[]; books?: readonly string[] }, name: string, notebook?: number, theme?: FactoryTheme): string {
   // «Суть и доводы» (Mi 2026-12-20): the mode itself says how the post is built; other modes follow the ayahs.
   const compose = isQuoteMode(s.mode) ? (QUOTE_MODES[s.mode] as QuoteMode).compose : undefined;
   return [
@@ -178,6 +198,8 @@ export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "wor
       : `The whole commentary must be at most ${s.maxChars} characters (the name of the author is added before each piece). Prefer short, complete thoughts; one or two sentences of a passage are usually enough.`,
     FACTORY_LEVELS[s.level].ai,
     ...(compose ? [compose] : []),
+    // «У каждого свой стиль, нужно выбирать, а потом скомпоновать» (Mi 2026-12-22).
+    ...(compose ? strengthLines(s.books) : []),
     s.words > 0
       ? compose
         ? `Among the proofs explain the words or expressions the point rests on: at most about ${s.words} for each ayah (fewer when the ayahs are many and the room is short, and only where the books really explain the word). For a piece that explains a word, give that word in "word" exactly as it stands in the ayah, with its vowel marks.`
@@ -186,6 +208,7 @@ export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "wor
     `${compose ? "" : "Go in the order of the ayahs. "}Do not repeat the same thought from two books. Each piece must read complete on its own. Never take a sentence that only refers to something left out.`,
     ...(notebook ? [`One ayah is best explained by another. If another ayah of the Quran makes these ayahs clear (a passage names it, or you know it for certain), add it to the array as {"ref":"39:22"} (surah:ayah); the program puts its translation into the notebook. At most ${REFS_MAX}, short ones, only where they really open the meaning; never an ayah of this video.`] : []),
     ...themeLines(theme),
+    ...(compose && theme?.ask ? ["The scene and the benefit belong to the answer whatever the question is: choose them too."] : []),
     ...(s.tags?.length ? [`This series is about these themes only (in Russian): ${s.tags.filter(isQuoteTag).map((t) => QUOTE_TAGS[t]).join(", ")}. Every passage you get is marked with one of them; choose with this direction in mind.`] : []),
     ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian). Follow it in what to choose:", s.prompt.trim()] : []),
     compose
@@ -372,31 +395,41 @@ export function writeSystem(s: Pick<CycleSettings, "prompt" | "level" | "maxChar
     `You write the commentary for one short Islamic video of the series «${name}», in Russian. The reciter reads the ayahs, then a narrator reads your text (at most ${s.maxChars} characters, about ${min} min of speech).`,
     "The owner collected a notebook for these ayahs: passages from the books of tafsir (translated into Russian), sometimes the occasion of revelation, an authentic hadith or another ayah of the Quran, and maybe his own notes. Write ONLY from this notebook (what you may add yourself is only what steps 4 and 5 below allow).",
     "The viewer has just heard the ayahs and read their translation. A retelling gives him nothing. Give him a sharh, an opening: after your text he understands why Allah said this and sees that it is about his own life too.",
-    "The notebook holds more than fits and more than is needed. Choose the ONE find in it: the thought or the story the viewer has most likely never heard and that opens these ayahs. Build the text around it and leave the rest out, however good it is.",
-    "Write one connected thought that goes this way:",
-    `1. The occasion. ${theme?.ask ? "Begin with the answer in essence, to the owner's question below; then the occasion, only if it helps the answer. The occasion is" : "If the notebook tells on what occasion the ayahs were revealed, begin with it:"} a small living scene in two or three sentences, what happened and then the words of the ayah that came. If there is no occasion but a piece tells what was happening in the life of the Prophet ﷺ then (сира), take that. If there is neither, go to the meaning at once; never say that the occasion is unknown and never guess one.`,
-    `2. The meaning, in one or two sentences: ${theme?.ask ? "why Allah said it so" : "what these ayahs are about and why Allah said it so"}. Give one meaning, the one the notebook supports best, told as settled understanding. Do not list opinions («одни говорят… другие говорят…») and do not string names together: name a scholar once, twice at most, where the thought is his own. If the notebook gives an occasion but no clear meaning, let the occasion itself carry the thought and go on to the reflection.`,
-    "3. What opens it. One or two proofs that make the meaning felt, the strongest in the notebook: an authentic hadith, another ayah that explains this one, a word as the Arabs understood it, how one ayah gives the reason for another. Say in plain words what the proof shows.",
-    "4. The reflection (размышление, تدبر). What is this said in the Quran for, to everyone who will read it? What does it give a believer, and how does he live by it today, in an ordinary day? Take it first from the notebook: what a scholar himself draws from the ayahs, a lesson, a deed. If there is none, take what a hadith or another ayah of the notebook shows. Only if there is none of these either, draw one careful conclusion yourself: one step from the meaning the scholars explained, in the wording of a reflection («отсюда видно», «это подсказка и нам»), never as a ruling and never as the words of a scholar. Be concrete; no philosophy and no general phrases that would fit any ayah.",
+    "The notebook holds more than fits and more than is needed. Choose the ONE find in it: the thought or the story the viewer has most likely never heard and that opens these ayahs. Build the text around it and leave the rest out, however good it is. If the notebook also holds pieces on another theme of these ayahs, they are for another reel.",
+    "Every scholar has his own strength: one tells the event, another says why the command came, a third what it does to the soul. Take from each only that, and join it into ONE short story in which every step grows out of the one before, so that the seams between the books are not heard:",
+    `1. The scene. If the notebook tells what happened when these ayahs came, or what was then in the life of the Prophet ﷺ, begin with it at once, without an introduction: two to four short sentences in which people act and speak, one sees what the Prophet ﷺ went through, and then the words of the ayah come to him. ${theme?.ask ? "The owner's question below does not cancel the scene: open with it and let the answer grow out of it. Only if there is no event in the notebook, begin with the answer in essence." : "If there is no event in the notebook, begin with the answer."} Never say that the occasion is unknown and never guess one.`,
+    `2. The answer, in one to three sentences: ${theme?.ask ? "the answer to the owner's question and why Allah said it so" : "what these ayahs are about and why Allah said it so"}. Join it to the scene: what the words of Allah drive away, give or prepare for («ночной молитвой ему велено прогнать эту печаль. И набраться сил, потому что впереди…»). Give one meaning, the one the notebook supports best, told as settled understanding. Do not list opinions («одни говорят… другие говорят…») and do not string names together: name a scholar once, twice at most in the whole text, where the thought is his own. If the notebook gives an event but no clear meaning, let the event itself carry the thought and go on to the reflection.`,
+    "3. What makes it felt. One or two proofs, the strongest in the notebook: an authentic hadith, what a witness saw, one sentence of a Companion or a Follower, a word as the Arabs understood it, another ayah that explains this one. A thing one can see comes before a general word: not «откровение было тяжёлым», but «в очень холодный день с его лба лился пот».",
+    "4. The reflection (размышление, تدبر). What is this said in the Quran for, to everyone who will read it? What does it give a believer, and how does he live by it today, in an ordinary day? Take it first from the notebook: what a scholar himself draws from the ayahs, a lesson, a deed. If there is none, take what a hadith or another ayah of the notebook shows. Only if there is none of these either, draw one careful conclusion yourself: one step from the meaning the scholars explained, in the wording of a reflection («отсюда видно», «здесь подсказка и нам»), never as a ruling and never as the words of a scholar. Let the viewer recognise his own day in it (what hurts him, what he carries, what he puts off); no philosophy and no general phrases that would fit any ayah.",
     "5. A comparison, if it makes the thought clearer: at most one, short, from everyday life, plainly a comparison («словно», «как»). Never compare Allah, His attributes, His words or the unseen with anything, and do not give the comparison to a scholar.",
     "6. The end: one sentence that leaves the viewer with the thought. A hint, not a slogan, not a threat.",
     // Mi 2026-12-22: «сначала по-арабски произносится, а потом идёт разъяснение, чтобы было понятно, о чём речь и где это место в аяте».
     "A word of the ayah. When you explain a word or an expression, FIRST write it in Arabic exactly as it stands in the ayah, with its vowel marks, as a short sentence of its own, so the narrator says it aloud; THEN say where it stands («этими словами кончается пятый аят», «с этого обращения начинается сура») and how it is translated; only then explain it. For example: «قَوْلًا ثَقِيلًا. Этими словами кончается пятый аят: «весомые слова». …». Explain only a word the notebook explains; at most two in the whole text, never a word in Russian letters («каулян сакыля»).",
+    // Что взяло в понравившихся Mi кусках (2026-12-22): живая сцена, поворот, вопрос зрителя, увиденное, а не названное.
+    "What makes it alive, where the notebook gives it: people speak in short lines of their own («Прорицатель? Безумец? Колдун?»); a turn the viewer does not expect («Аллах готовит его не отдыхом, а ночной молитвой»); the question he would ask himself, answered at once («Что же в этих словах тяжёлого, если их учат наизусть даже дети?»). These examples are for al-Muzzammil 1–5: for other ayahs take the turn, never the words.",
+    "What kills it: a lecture about the text. Do not announce the theme («эти аяты о…»), do not say that a word is used figuratively, that a scholar «показывает, как связаны аяты» or how a word is built: say the thought itself.",
     "An example of the manner, for ad-Duha 1–3 (take the turn of thought, never the words): «Пророк ﷺ заболел и две или три ночи не вставал на молитву. Одна женщина сказала ему: «Надеюсь, твой шайтан тебя покинул». Это передаёт аль-Бухари. И пришёл ответ: «Не покинул тебя твой Господь и не возненавидел». А перед ответом Аллах клянётся утром и ночью: как после ночи приходит утро, так после молчания снова пришло откровение. Подсказка и нам: тишина ещё не значит, что тебя оставили. Ночь не отменяет утра, она к нему ведёт».",
     s.auto
-      ? `Length: as much as this theme needs, and no more. One clear thought is opened in 30–45 seconds (450–650 characters), most themes take about a minute (700–1000), a deep one more, up to ${s.maxChars}. Do not squeeze: a meaning without its why and its reflection is not finished. Do not pad: when the reflection is said, stop.`
+      ? `Length: as much as this theme needs, and no more. One clear thought is opened in 30–45 seconds (450–650 characters), most themes take about a minute (700–900), only a deep one more, up to ${s.maxChars}. Do not squeeze: a meaning without its why and its reflection is not finished. Do not pad: when the reflection is said, stop.`
       : s.maxChars < 600
-        ? `Length: the room is small, at most ${s.maxChars} characters: one thought only. The occasion in one sentence or the meaning in one or two, one short proof at most, then the reflection. Leave out the proof before you leave out the reflection.`
-        : `Length: the owner chose about ${min} min, so use the room well: from ${Math.round(s.maxChars * 0.8)} to ${s.maxChars} characters. More room means a fuller occasion, a deeper proof and a fuller reflection, not more themes.`,
-    "Faithfulness comes first. Everything about the religion (meanings, reports, rulings, reward and punishment, names, numbers) is only from the notebook, with its meaning kept exactly. Do not make it stronger than it is: what is voluntary does not become an obligation, and do not judge those who leave it. Never put words in the mouth of Allah or the Prophet ﷺ beyond what the notebook quotes. The owner's notes show what he wants to stress: follow them, but do not attribute them to a scholar.",
-    "The occasion: tell it plainly as a fact only when the notebook gives it from al-Bukhari or Muslim or calls it authentic, and say who relates it. Otherwise begin with «Передают, что…» and do not rest the whole text on it. If the notebook itself says a report is weak and there is another occasion, take the other one.",
+        ? `Length: the room is small, at most ${s.maxChars} characters: one thought only. The scene in one or two sentences, the answer in one, one short proof at most, then the reflection. Leave out the proof before you leave out the reflection.`
+        : `Length: the owner chose about ${min} min, so use the room well: from ${Math.round(s.maxChars * 0.8)} to ${s.maxChars} characters. More room means a fuller scene, a deeper proof and a fuller reflection, not more themes.`,
+    "Faithfulness comes first. Everything about the religion (meanings, reports, rulings, reward and punishment, names, numbers) is only from the notebook, with its meaning kept exactly. Do not make it stronger than it is: what is voluntary does not become an obligation, and do not judge those who leave it. Never put words in the mouth of Allah or the Prophet ﷺ beyond what the notebook quotes from the Quran and the hadith: when a scholar writes «Он словно сказал: …», that is the scholar's own thought, so tell the thought and never give it as the speech of Allah. The owner's notes show what he wants to stress: follow them, but do not attribute them to a scholar.",
+    "The event: tell it plainly as a fact only when the notebook gives it from al-Bukhari or Muslim or calls it authentic, and say who relates it. Otherwise begin with «Передают, что…» and do not rest the whole text on it. If the notebook itself says a report is weak and there is another occasion, take the other one.",
     "A hadith: only one the notebook gives from a hadith collection (al-Bukhari, Muslim, Abu Dawud) or calls authentic; tell it briefly and close to its words, say who relates it («передаёт аль-Бухари»), without a number. If there is none, do without. Another ayah: only from the notebook, word for word in «», with the name of its surah.",
     ...themeLines(theme),
     "Style: clear, warm and serious Russian, written to be heard: short sentences, one thought leads to the next. No headings, lists, emojis, hashtags, greetings or calls to subscribe; at most one question in the whole text, and only one you answer at once; do not say «в этом видео»; no politics.",
     FACTORY_LEVELS[(s.level in FACTORY_LEVELS ? s.level : "mid") as FactoryLevel].ai,
     ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian):", s.prompt.trim()] : []),
-    `Return ONLY the text for the narrator, at most ${s.maxChars} characters, paragraphs divided by an empty line.`,
+    `First plan in a few words between <plan> and </plan>: the find; the numbers of the notebook pieces each step stands on; what stays out. Then, between <text> and </text>, ONLY the text for the narrator, at most ${s.maxChars} characters, paragraphs divided by an empty line.`,
   ].join("\n");
+}
+/** The narrator's text of the writer's answer: what stands in <text>, without the plan (an answer without the marks is taken whole). */
+export function writerText(reply: string): string {
+  const at = reply.lastIndexOf("<text>");
+  const t = at >= 0 ? reply.slice(at + 6) : reply.replace(/<plan>[\s\S]*?(<\/plan>|$)/, "");
+  const end = t.indexOf("</text>");
+  return (end >= 0 ? t.slice(0, end) : t).trim();
 }
 /** What the writer reads: the ayahs and the notebook. */
 /** The blocks of the chain by the theme of a piece; the last one is the word of the ayah Mi quoted (47:24, تدبر). */

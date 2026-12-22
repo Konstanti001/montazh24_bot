@@ -3,6 +3,7 @@ import {
   ayahsByArabic, cleanAyahPick, findFocus, FIND_MAX, FIND_AYAHS_MAX, type FactoryPoolItem,
   autoChars, ayahId, cycleMode, isAutoSize, selectionRefs, SIZE_AUTO, type CycleSettings, type FactoryQuote,
   byCycleTags, cleanSelection, READ_ADD_SEC, readNeedsSense, rukuOf, withRefs, rukuRange, surahFitsReel, SURAH_AYAHS, questionTheme, talkChars, partPiece, reelChars, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themeHints, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, NOTEBOOK_PARTS_MAX, poolFromParts, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
+  cleanHadithPick, HADITH_PICK_MAX, HADITH_PICK_SYSTEM, writerText,
   writeSystem, writeUser, type FactoryPart, type FactoryTheme, type NotebookItem, type QuoteBookId, type TafsirQuote,
 } from "@montazher/shared";
 import { fetchAyahs, findQuotes, meaningMedia, notebookKey, QuranError, sahihHadiths, subtopicEdits, themeNames, type Env } from "./bridge.ts";
@@ -23,7 +24,7 @@ const READERS = 5;
 /** The AI is busy (too many requests at once): the step waits this long and goes on, it is not a failure. */
 const BUSY_WAIT = 45;
 const busy = (e: unknown) => [429, 503, 529].includes(Number((e as { status?: unknown })?.status));
-const MAX_CANDIDATES = 90, MAX_CANDIDATE_CHARS = 60_000;
+const MAX_CANDIDATES = 110, MAX_CANDIDATE_CHARS = 60_000;
 
 const send = (env: Env, postId: string, delaySeconds = 0) => env.RENDER_QUEUE.send({ factory: postId }, delaySeconds ? { delaySeconds } : undefined);
 
@@ -178,7 +179,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean 
 
   const order = (q: TafsirQuote) => q.ayah * 100 + books.indexOf(q.book);
   // Достоверные хадисы к аятам стоят в наборе первыми (Mi 2026-12-22: «привести сразу достоверный хадис, если есть»).
-  const found: FactoryQuote[] = [...(s.read ? [] : await postHadiths(env, post)), ...[...quotes.values()].sort((x, y) => order(x) - order(y))];
+  const found: FactoryQuote[] = [...(s.read ? [] : await postHadiths(env, post, theme)), ...[...quotes.values()].sort((x, y) => order(x) - order(y))];
   // Шаг 1, «Набор» (Mi 2026-12-20): всё найденное и переведённое остаётся при посте, его можно прочитать целиком.
   const pool = poolOf(found);
   await env.BUCKET.put(poolKey(post.id), JSON.stringify(pool), { httpMetadata: { contentType: "application/json" } });
@@ -199,7 +200,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean 
     model: env.CLAUDE_MODEL || "claude-opus-5-5",
     max_tokens: 8000,
     output_config: { effort: "medium" },
-    system: selectionSystem({ ...s, mode, maxChars }, cycle.name, notebookChars(maxChars), theme) + (wish ? `\nFor this video the owner also asks (in Russian): ${wish.slice(0, 600)}` : ""),
+    system: selectionSystem({ ...s, mode, maxChars, books: cycleBooks(s) }, cycle.name, notebookChars(maxChars), theme) + (wish ? `\nFor this video the owner also asks (in Russian): ${wish.slice(0, 600)}` : ""),
     messages: [{ role: "user", content: selectionUser(ayahs.map((a) => ({ n: a.n, ar: a.ar, tr: a.tr })), post.surah, cands) }],
   });
   if (res.stop_reason === "refusal") throw new Error("ИИ отказался отвечать");
@@ -218,7 +219,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean 
   // Шаг 3, «Пост»: ИИ пишет 2–3 мысли только из блокнота.
   // Пока ИИ пишет, заранее подбираем кадры по смыслу аятов: предпросмотр в ленте потом открывается сразу (общая база).
   const [text] = await Promise.all([
-    writePost(env, cycle, { ...post, content: { ...post.content, maxChars } }, parts, ayahs, wish),
+    writePost(env, cycle, { ...post, content: { ...post.content, maxChars } }, parts, ayahs, wish, "high"),
     meaningMedia(env, { ayahs: ayahs.map((a) => ({ key: `${post.surah}:${a.n}`, ar: a.ar, tr: a.tr })), read: "both", speed: 1, source: "both", noPeople: true, fallback: "" }, true)
       .catch((e) => console.error("factory shots", post.id, say(e))),
   ]);
@@ -238,8 +239,27 @@ async function plainRead(env: Env, post: Post, list?: { n: number; ar: string; t
 
 /** Hadiths a post can hold in its set, and their letters together (a hadith of al-Bukhari may run to a page). */
 const HADITHS_MAX = 12, HADITH_CHARS = 12_000;
+/** Hadiths the AI looks through at once, and how much of each it reads. */
+const HADITH_LOOK_MAX = 60, HADITH_LOOK_CHARS = 700;
+/** Of many linked hadiths the ones a commentary can stand on (Mi 2026-12-22); the AI does not answer — the first ones stay. */
+async function bestHadiths(env: Env, post: Pick<Post, "surah" | "from" | "to">, list: FactoryQuote[], theme?: FactoryTheme): Promise<FactoryQuote[]> {
+  if (list.length <= HADITH_PICK_MAX || !env.ANTHROPIC_API_KEY) return list;
+  const look = list.slice(0, HADITH_LOOK_MAX);
+  try {
+    const ayahs = await postAyahs(env, post);
+    const res = await ai(env).messages.create({
+      model: env.CLAUDE_MODEL || "claude-opus-5-5",
+      max_tokens: 4000,
+      output_config: { effort: "low" },
+      system: [HADITH_PICK_SYSTEM, ...themeLines(theme)].join("\n"),
+      messages: [{ role: "user", content: [`Сура ${post.surah}. Аяты:`, ...ayahs.map((a) => `${a.n}: ${a.tr}`), "", "Хадисы:", ...look.map((q, i) => `[${i + 1}] ${q.ru.slice(0, HADITH_LOOK_CHARS)}`)].join("\n") }],
+    });
+    const pick = cleanHadithPick(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), look.length);
+    return pick ? pick.map((i) => look[i]!) : list;
+  } catch (e) { console.error("factory hadith pick", `${post.surah}:${post.from}`, say(e)); return list; }
+}
 /** The authentic hadiths to the ayahs of the post; without access to them the post is made from the books alone. */
-async function postHadiths(env: Env, post: Pick<Post, "surah" | "from" | "to">): Promise<FactoryQuote[]> {
+async function postHadiths(env: Env, post: Pick<Post, "surah" | "from" | "to">, theme?: FactoryTheme): Promise<FactoryQuote[]> {
   const ayahs = Array.from({ length: post.to - post.from + 1 }, (_, i) => post.from + i);
   const byAyah = new Map<number, FactoryQuote[]>();
   let next = 0, off = false;
@@ -255,7 +275,8 @@ async function postHadiths(env: Env, post: Pick<Post, "surah" | "from" | "to">):
   // Один хадис бывает у нескольких аятов: остаётся у первого.
   const seen = new Set<string>();
   let chars = 0;
-  return ayahs.flatMap((a) => byAyah.get(a) ?? []).filter((q) => !seen.has(q.id) && seen.add(q.id) && (chars += q.ru.length) <= HADITH_CHARS).slice(0, HADITHS_MAX);
+  const all = ayahs.flatMap((a) => byAyah.get(a) ?? []).filter((q) => !seen.has(q.id) && seen.add(q.id));
+  return (await bestHadiths(env, post, all, theme)).filter((q) => (chars += q.ru.length) <= HADITH_CHARS).slice(0, HADITHS_MAX);
 }
 /** An ayah longer than this explains nothing in a short reel. */
 const REF_CHARS = 500;
@@ -277,18 +298,19 @@ export async function postAyahs(env: Env, post: Pick<Post, "surah" | "from" | "t
   return list.map((a) => ({ n: Number(a.key.split(":")[1]), ar: a.ar, tr: a.tr ?? "" }));
 }
 /** «Создать текст»: the post from the notebook (the AI writes, only from these pieces). */
-export async function writePost(env: Env, cycle: Cycle, post: Pick<Post, "surah" | "from" | "to" | "content">, parts: readonly FactoryPart[], ayahs?: { n: number; ar: string; tr: string }[], wish?: string): Promise<string> {
+export async function writePost(env: Env, cycle: Cycle, post: Pick<Post, "surah" | "from" | "to" | "content">, parts: readonly FactoryPart[], ayahs?: { n: number; ar: string; tr: string }[], wish?: string, effort: "medium" | "high" = "medium"): Promise<string> {
   if (!env.ANTHROPIC_API_KEY) throw new QuranError("no_ai", 409);
   const s = { ...cycle.settings, maxChars: post.content.maxChars ?? cycle.settings.maxChars, auto: isAutoSize(cycle.settings, post.content.size) };
   const res = await ai(env).messages.create({
     model: env.CLAUDE_MODEL || "claude-opus-5-5",
-    max_tokens: 6000,
-    output_config: { effort: "medium" },
+    max_tokens: 16000,
+    // В очереди ИИ думает дольше (от этого текста зависит весь ролик); когда человек ждёт у экрана — быстрее.
+    output_config: { effort },
     system: writeSystem(s, cycle.name, post.content.theme) + (wish ? `\nFor this video the owner also asks (in Russian): ${wish.slice(0, 600)}` : ""),
     messages: [{ role: "user", content: writeUser(ayahs ?? await postAyahs(env, post), post.surah, parts) }],
   });
   if (res.stop_reason === "refusal") throw new QuranError("refused", 400);
-  const text = fitPost(res.content.map((c) => (c.type === "text" ? c.text : "")).join(""), s.maxChars);
+  const text = fitPost(writerText(res.content.map((c) => (c.type === "text" ? c.text : "")).join("")), s.maxChars);
   if (!text) throw new Error("ИИ вернул пустой текст");
   return text;
 }
@@ -363,7 +385,7 @@ export async function resizePost(env: Env, cycle: Cycle, post: Post, size: { min
         model: env.CLAUDE_MODEL || "claude-opus-5-5",
         max_tokens: 8000,
         output_config: { effort: "medium" },
-        system: selectionSystem({ ...s, mode, maxChars }, cycle.name, room, theme)
+        system: selectionSystem({ ...s, mode, maxChars, books: cycleBooks(s) }, cycle.name, room, theme)
           + "\nThe notebook already holds the pieces below. Add only what deepens or completes them for a longer reel; never repeat their thoughts.\n"
           + parts.map((p, i) => `(${i + 1}) ${partPiece(p).slice(0, 400)}`).join("\n"),
         messages: [{ role: "user", content: selectionUser(ayahs, post.surah, cands) }],

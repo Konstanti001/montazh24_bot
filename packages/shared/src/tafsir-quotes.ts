@@ -126,6 +126,38 @@ export type QuoteBookId = keyof typeof QUOTE_BOOKS;
 export const isQuoteBook = (x: unknown): x is QuoteBookId => typeof x === "string" && Object.hasOwn(QUOTE_BOOKS, x);
 /** Read beside the chosen books (Mi 2026-12-22): the occasions of revelation and the books where scholars write the benefit down. */
 export const LESSON_BOOKS = ["en-asbab-al-nuzul-by-al-wahidi", "tadabbur-wa-amal", "abu-bakr-jabir-al-jazairi", "adwa-al-bayan"] as const satisfies readonly QuoteBookId[];
+/**
+ * «У каждого свой стиль… нужно выбирать, а потом скомпоновать» (Mi 2026-12-22, on the pieces of the trial texts to
+ * al-Muzzammil 1–5 Mi marked): what each book does better than the others. `best` goes to the AI that composes the
+ * post, so every place of the story comes from the book strongest in it; `find` is added to the reading of the book
+ * itself, where its best places drown among others. Where the liked pieces stood: the scene with the Quraysh — Ibn
+ * Kathir; «ночной молитвой велено прогнать печаль» — Ibn Ashur on 73:1; «молитва копит силы» — al-Biqa'i on 73:5; the
+ * sweat on a cold day — al-Bukhari through Ibn Kathir; «тяжело жить по нему» — al-Hasan and Qatada in Ibn Kathir.
+ */
+export const BOOK_STRENGTHS: Partial<Record<QuoteBookId, { best: string; find?: string }>> = {
+  "en-asbab-al-nuzul-by-al-wahidi": { best: "the scene: the occasion of revelation as a whole small story" },
+  "ar-tafsir-ibn-kathir": { best: "the scene (who said what, how the Prophet ﷺ took it, what came down), authentic hadiths with what a witness saw, short words of the Companions and the Followers; he says how reliable a report is" },
+  "ar-tafseer-tahrir-al-tanwir": {
+    best: "the answer: what in the life of the Prophet ﷺ the words of Allah answer and what the command gives against it, which ayah is the reason for which",
+    find: "This author is strongest where he joins the ayah with the state of the Prophet ﷺ at that hour: what grieved or awaited him, and how the command answers it (for example, that Allah ordered him to drive the grief away with the night prayer, or that the prayer prepares him for the weight of the revelation). These sentences are short and stand among remarks on language: find every one of them and take it with the event it answers. Leave out remarks that an expression is a metaphor, kinds of sentences and parsing.",
+  },
+  "nazam-al-durar-al-biqa-i": {
+    best: "the answer and the benefit: why this ayah comes right after that one, and in one line what the deed does to a person (the night prayer stores up in the soul the strength to bear hardships)",
+    find: "This author opens each ayah with why it comes after the one before («ولما كان…»), and there he often says in one line what the deed does to a person's soul (for example, that the night prayer prepares in the soul the strength to bear hardships): these lines are what we want. Take the thought and leave out the glosses between the words of the ayah and the letter-by-letter etymologies.",
+  },
+  "tafsir-al-razi": {
+    best: "the answer: he asks «why is it said so?» and answers; what the deed does to the soul",
+    find: "This author is strongest where he asks why it is said so and gives one clear answer, and where he says what the deed does to the heart. Take the answer he prefers, not the whole numbered list. Leave out philosophical terms (abstraction, unveiling, sensory obstacles) and passages where he retells the words of Allah as a speech of his own («as if He said…») when the same thought stands without it.",
+  },
+  "ar-tafsir-al-tabari": { best: "what makes it felt: one striking sentence of a Companion or a Follower, and the meaning he himself chooses as the right one" },
+  "ar-tafsir-al-baghawi": { best: "what makes it felt: short words of the early generations, a hadith" },
+  "ar-tafseer-al-qurtubi": { best: "what makes it felt: the wisdom of a word or of the way Allah addresses someone" },
+  "tafsir-as-saadi-russian": { best: "the answer and the benefit in plain words: what the ayahs ask of a believer and why" },
+  "tadabbur-wa-amal": { best: "the benefit: reflections of earlier scholars and the deeds the ayahs lead to" },
+  "abu-bakr-jabir-al-jazairi": { best: "the benefit: the lessons of the ayahs, one line each" },
+  "adwa-al-bayan": { best: "what makes it felt: another ayah that explains this one" },
+  "tafsir-ibn-al-qayyim": { best: "the benefit: what happens in the heart" },
+};
 /** Books ticked when the page opens for the first time. */
 export const QUOTE_BOOKS_DEFAULT: QuoteBookId[] = ["ar-tafsir-al-tabari", "ar-tafsir-ibn-kathir", "ar-tafseer-al-qurtubi", "tafsir-as-saadi-russian"];
 
@@ -209,18 +241,21 @@ export const QUOTE_MODES = {
     ].join(" "),
     tags: ["nuzul", "history", "why", "link", "order", "accent", "aqida", "word", "gram", "lang", "meaning", "lesson", "hadith", "quran"],
     // Ибн Касир добавлен 2026-12-22: он приводит причину ниспослания и хадисы и говорит, насколько они достоверны.
-    defaults: ["ar-tafseer-tahrir-al-tanwir", "tafsir-al-razi", "ar-tafsir-al-tabari", "ar-tafsir-al-baghawi", "ar-tafsir-ibn-kathir", "tafsir-as-saadi-russian"],
+    // Аль-Бикаи добавлен в тот же день: понравившийся Mi кусок «молитва копит в душе силы» — из него.
+    defaults: ["ar-tafseer-tahrir-al-tanwir", "nazam-al-durar-al-biqa-i", "tafsir-al-razi", "ar-tafsir-al-tabari", "ar-tafsir-al-baghawi", "ar-tafsir-ibn-kathir", "tafsir-as-saadi-russian"],
     explain: false,
     max: 12,
     compose: [
-      "Build the commentary as a chain: the occasion of revelation, the point, its proof, the benefit; not ayah by ayah.",
+      "Build the commentary as ONE short story and not as a collection of good quotations: an event, how the words of Allah answer it, what makes this felt, what it leaves to the listener. It is not built ayah by ayah.",
       "The passages come from many books and most of them must stay out. Before you choose, find the ONE find: the thought or the story in these passages that the viewer has most likely never heard and that opens the ayahs for him (why this very word was said, what happened that day, what a scholar noticed in the order of the ayahs). Build the choice around it: every piece leads to it or follows from it.",
-      "First read all the passages and decide how many points these ayahs hold. Often all the ayahs share ONE point (it may be stated only where the last ayah is explained): then the commentary is one block. Sometimes the ayahs hold two or three separate themes (a meaning in the very order of the ayahs, an ayah that is a proof in a disputed matter of creed, a command and its reason): then make a block for each theme, the blocks in the order of the ayahs. Do not split one point into several blocks and do not make a block for every ayah.",
-      "The occasion: if a passage tells on what occasion the ayahs were revealed (theme «Причина ниспослания») or what was happening then (theme «История и сира»), take the clearest one, the best attested if there are several. If the books give no occasion, do without it: never take a guess in its place. If the books give an occasion but state no point outright, the occasion alone can carry the block, with its benefit.",
-      'Each block after the occasion: FIRST one piece (two at most) that states the point: what is said and why it is said so. Mark it with "point":true. Choose the clearest and shortest statement; if two books say the same, take one. THEN the pieces that prove this point, each resting on something different: the meaning of a word as the Arabs understood it, the grammar of the construction, the order of the ayahs, the words of the Companions and the early scholars, an authentic hadith or another ayah. LAST the benefit: one or two pieces where a scholar himself says what these ayahs teach a believer or what the deed gives him (theme «Назидание» or wherever such a thought stands). The benefit matters most to the viewer: if the passages hold it, the choice must have it.',
-      'A hadith is taken only from al-Bukhari, Muslim or where the passage itself calls it authentic; a passage headed with the name of a hadith collection and a number is better than the same hadith retold in a tafsir.',
-      'Give every piece the number of its block in "g" (1, 2, 3). Take a proof only if it supports the point of its block; leave out anything beside it, however interesting. Within a block the proofs go in the order of the ayahs, the benefit after them.',
-      "If no passage states a point outright, begin the block with the piece that comes closest to it. If the room is short, a full first block is better than several thin ones.",
+      "First read all the passages and decide how many points these ayahs hold. Often all the ayahs share ONE point (it may be stated only where the last ayah is explained): then the commentary is one block. Sometimes the ayahs hold two or three separate themes: a short commentary (up to 1500 characters) takes ONE of them, the one the scene leads to, and leaves the others for other reels, however good their passages are (when the theme is why the night prayer was ordered, how to recite is another theme). Only for a longer one make a block for each theme, the blocks in the order of the ayahs. Do not split one point into several blocks and do not make a block for every ayah.",
+      "Every author has his own strength: take from each only what he does best and let another book fill the place he is weak in. Fill these places:",
+      "THE SCENE. Look for it first. If any passage tells what happened when the ayahs came or what was then in the life of the Prophet ﷺ (themes «Причина ниспослания», «История и сира»), the choice must have it: the passage where people act and speak and one sees what the Prophet ﷺ went through. A report that is not strong is fit too, the writer will say «Передают»; do not leave the scene out for that. Of several events take the one the point answers. A passage of this theme that only explains a word is not a scene. If the books tell of no event, do without it and never take a guess in its place. If they tell the event but state no point outright, the event alone can carry the block, with its benefit.",
+      'THE ANSWER. One piece (two at most) that states the point: why Allah said it, best of all where the author joins it with the scene: what the command drives away, gives or prepares for. Mark it with "point":true. Choose the clearest and shortest statement; if two books say the same, take one.',
+      "WHAT MAKES IT FELT. Two to four pieces, each resting on something different, and concrete ones before abstract ones: what a witness saw, one sentence of a Companion or a Follower, what a word meant to the Arabs, how one ayah gives the reason for another, another ayah. Leave out what only a student needs: that an expression is a metaphor, kinds of sentences, parsing, a list of views.",
+      "THE HADITH. One where the Prophet ﷺ himself says what this deed or this truth gives a person, or how he lived by it; only from al-Bukhari, Muslim or where the passage itself calls it authentic. A passage headed with the name of a hadith collection and a number is better than the same hadith retold in a tafsir. A hadith about how a rite is performed is not it.",
+      "THE BENEFIT. One or two pieces where a scholar himself says what these ayahs teach a believer or what the deed does to him (theme «Назидание» or wherever such a thought stands). The benefit matters most to the viewer: if the passages hold it, the choice must have it.",
+      'Give every piece the number of its block in "g" (1, 2, 3). Leave out anything beside the point, however interesting. If no passage states a point outright, begin with the piece that comes closest to it.',
     ].join(" "),
   },
 } as const satisfies Record<string, QuoteMode>;

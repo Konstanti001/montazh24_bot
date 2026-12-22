@@ -259,7 +259,7 @@ test("«Разовый ролик»: сура, аяты и вопрос — од
     assert.equal(p.maxChars, 90 * 14, "полторы минуты речи");
     assert.ok(asked.system.find((x: string) => x.includes("Choose with this theme in mind")).includes("answers the owner's question"));
     const w = asked.system.find((x: string) => x.startsWith("You write the commentary"))!;
-    assert.ok(w.includes("Begin with the answer in essence") && w.includes("почему сура начата с хвалы") && w.includes("1260 characters"));
+    assert.ok(w.includes("does not cancel the scene") && w.includes("почему сура начата с хвалы") && w.includes("1260 characters"));
     // Длина разъяснения: 3 минуты — пишется заново под 2 520 знаков; минуты ролика здесь не принимаются чужими значениями.
     const len = await json(`/factory/posts/${p.id}/length`, { talk: 180 });
     assert.equal(len.maxChars, 180 * 14);
@@ -501,7 +501,7 @@ test("связка поста (Mi 2026-12-22): причина ниспослан
     if (s.includes("rus-bukhari/1142")) return Response.json({ hadiths: [{ text: "Кто проснётся ночью и помолится, встанет утром бодрым." }] });
     if (s.includes("api.anthropic.com")) {
       const body = JSON.parse(String(init?.body)) as { system: string; messages: { content: string }[] };
-      if (body.system.includes("«Асбаб ан-нузуль»")) { asked.quotes++; assert.ok(body.system.includes("leave the chain out") && body.system.includes("ru is a faithful Russian translation")); return Response.json({ content: [{ type: "text", text: '[{"s":1,"e":3,"tag":"nuzul","ayah":1,"ru":"Ибн Аббас рассказывал: Пророк ﷺ встал в Мекке и прочёл её, а курайшиты спросили: что это?"}]' }], stop_reason: "end_turn" }); }
+      if (body.system.startsWith("You choose passages") && body.system.includes("«Асбаб ан-нузуль»")) { asked.quotes++; assert.ok(body.system.includes("leave the chain out") && body.system.includes("ru is a faithful Russian translation")); return Response.json({ content: [{ type: "text", text: '[{"s":1,"e":3,"tag":"nuzul","ayah":1,"ru":"Ибн Аббас рассказывал: Пророк ﷺ встал в Мекке и прочёл её, а курайшиты спросили: что это?"}]' }], stop_reason: "end_turn" }); }
       if (body.system.startsWith("You are the editor")) {
         pickUser = body.messages[0]!.content;
         const n = (x: string) => Number(/Место (\d+)[^\n]*$/m.exec(pickUser.split("\n").find((l) => l.includes(x)) ?? "")?.[1]);
@@ -528,7 +528,7 @@ test("связка поста (Mi 2026-12-22): причина ниспослан
     assert.equal(p.parts[3].text, "Аят 6", "другой аят слово в слово из источника");
     assert.ok(!pickUser.includes("№ 5"), "слабый хадис в набор не идёт");
     const w = asked.system.find((x: string) => x.startsWith("You write the commentary"))!;
-    assert.ok(w.includes("as much as this theme needs") && w.includes("Begin with the answer in essence"));
+    assert.ok(w.includes("as much as this theme needs") && w.includes("does not cancel the scene"));
     assert.ok(asked.user.at(-1).includes("Достоверный хадис, аль-Бухари, № 1142") && asked.user.at(-1).includes("· причина ниспослания"));
     // Набор: хадис первым, другой аят добавлен; вкладка «Авто» открыта и держится.
     const pool = await json(`/factory/posts/${p.id}/pool`);
@@ -544,5 +544,56 @@ test("связка поста (Mi 2026-12-22): причина ниспослан
     assert.equal(src.sources[0].ar, undefined);
     // В блокнот владельца («Цитаты из тафсиров») идут только книги.
     assert.deepEqual(JSON.parse(env.BUCKET.stored.get(`users/${OWNER}/quran/notebook.json`)).items.map((x: any) => x.book), ["en-asbab-al-nuzul-by-al-wahidi", "tafsir-as-saadi-russian"]);
+  } finally { restore(); }
+});
+
+test("хадисов к аяту много (Mi 2026-12-22): смотрим дальше первых десяти, в набор идут те, что назвал ИИ; план писателя в пост не попадает", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[], user: [] as string[] } as any;
+  const restore = withFetch(asked);
+  const base = globalThis.fetch;
+  const pages: number[] = [], efforts: string[] = [];
+  let look = "", fail = false;
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    const s = String(u);
+    if (s.includes("oauth2.quran.foundation")) return Response.json({ access_token: "t", expires_in: 3600 });
+    if (s.includes("/hadith_references/by_ayah/")) {
+      if (!s.includes("/1:1/")) return new Response("", { status: 404 });
+      const page = Number(new URL(s).searchParams.get("page"));
+      pages.push(page);
+      return Response.json({ has_more: page < 3, hadiths: Array.from({ length: 5 }, (_, i) => ({ collection: "bukhari", hadithNumber: String(1130 + (page - 1) * 5 + i), hadith: [{ lang: "ar", body: "<p>x</p>" }] })) });
+    }
+    const ru = /rus-bukhari\/(\d+)/.exec(s);
+    if (ru) return Response.json({ hadiths: [{ text: `Хадис номер ${ru[1]} о ночной молитве.` }] });
+    if (s.includes("api.anthropic.com")) {
+      const body = JSON.parse(String(init?.body)) as { system: string; output_config?: { effort?: string }; messages: { content: string }[] };
+      if (body.system.startsWith("You choose authentic hadiths")) {
+        look = body.messages[0]!.content;
+        return fail ? new Response("{}", { status: 400 }) : Response.json({ content: [{ type: "text", text: "[13]" }], stop_reason: "end_turn" });
+      }
+      if (body.system.startsWith("You write the commentary")) { efforts.push(body.output_config!.effort!); return Response.json({ content: [{ type: "text", text: "<plan>находка: хвала; сцены нет</plan>\n<text>\nГотовый текст.\n</text>" }], stop_reason: "end_turn" }); }
+    }
+    return base(u, init);
+  }) as typeof fetch;
+  try {
+    const { json, sent, env } = setup({ QF_CLIENT_ID: "id-many", QF_CLIENT_SECRET: "s" });
+    const make = async () => {
+      const o = await json("/factory/once", { surah: 1, from: 1, to: 1, question: "О чём этот аят", talk: 0 });
+      await json(`/factory/cycles/${o.id}`, { settings: { ...o.settings, books: ["tafsir-as-saadi-russian"], lessonBooks: [] } }, "PUT");
+      await json(`/factory/cycles/${o.id}/template`, { prefs: {} }, "PUT");
+      await runFactoryMessage(env, sent.at(-1)!.factory!);
+      const p = (await json(`/factory/cycles/${o.id}/feed`)).posts[0];
+      assert.equal(p.state, "review", p.error);
+      return { p, proofs: (await json(`/factory/posts/${p.id}/pool`)).items.filter((x: any) => x.proof).map((x: any) => x.book) };
+    };
+    const one = await make();
+    assert.deepEqual(pages, [1, 2, 3]);
+    assert.ok(look.includes("[13] Хадис номер 1142") && look.includes("[15]"), look);
+    assert.deepEqual(one.proofs, ["аль-Бухари, № 1142"]);
+    assert.equal(one.p.text, "Готовый текст.");
+    await json(`/factory/posts/${one.p.id}/write`, {});
+    assert.deepEqual(efforts, ["high", "medium"], "в очереди думает дольше, у экрана человек ждёт меньше");
+    // Выбор хадисов не ответил: пост всё равно готов, хадисы остаются первыми по списку.
+    fail = true;
+    assert.equal((await make()).proofs.length, 12);
   } finally { restore(); }
 });
