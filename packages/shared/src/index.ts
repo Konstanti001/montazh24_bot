@@ -35,3 +35,4 @@ export * from "./publish-plan.ts";
 export * from "./tafsir-themes.ts";
 export * from "./tafsir-scripts.ts";
 export * from "./tafsir-library.ts";
+export * from "./tafsir-read.ts";

@@ -3,7 +3,7 @@
    не увеличивает страницу), скругление 12 px, расстояние между карточками 12 px, внутри 16 px. */
 .lb h1 { margin-bottom: 12px; }
 /* Сброс кнопок «завода» точнее атрибута hidden: спрятанная кнопка осталась бы видна. */
-.fzp.lb [hidden] { display: none; }
+.fzp.lb [hidden], .fzp.lb .lb-find [hidden] { display: none; }
 /* Поле поиска стоит на месте, пока листают ответ: вопрос виден и его можно поправить. */
 .fzp .lb-find { position: sticky; top: var(--tg-top); z-index: 5; display: flex; align-items: center; margin: 0 -16px; padding: 8px 16px; background: #08080A; }
 /* Полоса над прилипшим полем закрыта фоном: строки не проезжают под кнопкой «назад». */
@@ -54,6 +54,14 @@
 .lb .pc .act { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 2px; }
 .fzp .pc .act button { min-height: 44px; font-size: 15px; color: var(--accent-light); }
 .fzp .pc .act button:disabled { opacity: .5; }
+/* Вычитанное место: короткая фраза для подписи под аятом стоит заголовком, рядом «скопировать»; главное слово — золотом. */
+.lb .pc .st { display: flex; align-items: flex-start; gap: 4px; margin-top: 6px; }
+.lb .pc .st p { flex: 1; min-width: 0; margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; overflow-wrap: break-word; -webkit-user-select: text; user-select: text; }
+.lb .pc .st small { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; line-height: 1.35; color: var(--hint); }
+.fzp .pc .st button { flex: none; width: 44px; height: 44px; margin: -9px -12px -9px 0; display: grid; place-items: center; }
+.lb .pc .st svg { width: 20px; height: 20px; fill: none; stroke: var(--accent-light); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lb .pc .tx b { font-weight: 600; color: #F0D79A; }
+.lb .note.top { margin-top: 0; padding-top: 0; padding-bottom: 10px; }
 /* Арабские книги: строка книги раскрывается местами под ней. */
 .lb .bk-n { flex: none; min-width: 28px; padding: 2px 8px; border-radius: 10px; background: rgba(197, 160, 89, .18); color: var(--accent-light); font-size: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .fzp button.li .chev { transition: transform .2s; }

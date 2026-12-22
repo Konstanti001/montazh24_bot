@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
-import { globalAyah, LIBRARY_BOOKS, SURAH_AYAHS, THEMES_V, type TafsirQuote } from "@montazher/shared";
+import { globalAyah, LIBRARY_BOOKS, READ_PLACES, READ_SURAHS, readOfSurah, SURAH_AYAHS, THEMES_V, type TafsirQuote } from "@montazher/shared";
 import { library } from "../src/api/library.ts";
 import { fillState, fromLibrary, keepReading, kickLibrary, libraryCounts, placeOfBook, readingOfKey, runLibraryMessage, scanBook, searchLibrary, wholeKey } from "../src/lib/tafsir-library.ts";
 import { findQuotes } from "../src/lib/tafsir-quotes.ts";
@@ -154,8 +154,9 @@ test("наполнение: сначала всё, что уже перевед�
   const s = await fillState(env);
   assert.equal(s.step, "done"); assert.equal(s.failed, 1, "одна сура не загрузилась, остальные на месте");
   const c = await libraryCounts(env);
-  assert.equal(c.places, 1 + 1 + 3 * 114 - 1); assert.equal(c.translated, 2);
-  assert.equal((await searchLibrary(env, { q: "терпение" })).total, 3 * 114 - 1);
+  assert.equal(c.places - c.read, 1 + 1 + 3 * 114 - 1); assert.equal(c.translated, 2); assert.equal(c.read, READ_PLACES.length);
+  const r = await searchLibrary(env, { q: "терпение украшает верующего" });
+  assert.equal(r.total - r.read, 3 * 114 - 1);
   assert.equal((await searchLibrary(env, { q: "исполнение велений" })).cards[0]!.origin, "whole");
   // Готово: таймеру больше нечего отправлять.
   sent.length = 0; const was = asked;
@@ -167,7 +168,7 @@ test("два обработчика сразу не работают: второ
   const { env, db } = setup();
   db.prepare(`INSERT INTO tafsir_lib_state (k, v, updated_at) VALUES ('lock', '1', ?)`).run(Date.now());
   await runLibraryMessage(env, 1000, (async () => { throw new Error("не должен работать"); }) as never);
-  assert.equal((await fillState(env)).step, "quotes");
+  assert.equal((await fillState(env)).step, "clear");
 });
 
 test("список тем поменялся: метки у всех мест ставятся заново, тексты остаются", async () => {
@@ -209,4 +210,48 @@ test("арабская книга: разборщик сам говорит, е�
     assert.equal((await searchLibrary(env, { q: "ночная молитва", section: "fiqh" })).total, 1);
     assert.equal((db.prepare("SELECT COUNT(*) AS x FROM events WHERE step = 'tafsir_library_translate'").get() as any).x, 1);
   } finally { back(); }
+});
+
+test("вычитанное руками: лежит в базе само, стоит первым, с подписью и абзацами; правка заменяет суру целиком", async () => {
+  const { env, db, sent, json } = setup();
+  await keepReading(env, readingOfKey(KEY)!, [quote({ ru: "Весомые слова: у них есть вес на Весах." })]);
+  db.prepare(`INSERT INTO tafsir_lib_state (k, v, updated_at) VALUES ('fill', ?, 1)`).run(JSON.stringify({ ...(await fillState(env)), step: "done" }));
+  await kickLibrary(env);
+  assert.deepEqual(sent, [{ lib: "fill" }], "новые вычитанные места зовут очередь сами");
+  await runLibraryMessage(env, 5000);
+  const c = await libraryCounts(env);
+  assert.equal(c.read, READ_PLACES.length, "ни одно место не потерялось: номера не совпали"); assert.equal(c.translated, 1);
+
+  const r = await json("/library/search?q=73:5");
+  assert.equal(r.total, r.read + 1); assert.ok(r.read >= 10);
+  assert.ok(r.cards.slice(0, r.read).every((x: any) => x.read && x.stamp && x.paras.length && !/\n/.test(x.paras.join(""))));
+  assert.ok(r.cards.some((x: any) => x.by) && r.cards.some((x: any) => x.paras.join(" ").includes("**")));
+  const byWord = await searchLibrary(env, { q: "Весах" });
+  assert.ok(byWord.read > 0 && byWord.total > byWord.read); assert.equal(byWord.cards[0]!.read, true); assert.equal(byWord.cards.at(-1)!.origin, "quote");
+  // Слово только из подписи тоже находится.
+  const p = readOfSurah(112)[0]!;
+  assert.ok((await searchLibrary(env, { q: p.stamp })).cards.some((x) => x.stamp === p.stamp));
+  const meta = await json("/library/meta");
+  assert.deepEqual(meta.read.map((x: any) => Number(x.q.split(":")[0])), READ_SURAHS); assert.equal(meta.read.reduce((n: number, x: any) => n + x.places, 0), READ_PLACES.length);
+
+  // В базе осталось прошлое чтение суры: она кладётся заново, без старых мест и без вторых копий.
+  const was = (await json("/library/search?q=112:1-4")).read;
+  db.exec(`UPDATE tafsir_places SET ru = 'Старый перевод.' WHERE origin = 'read' AND surah = 112; UPDATE tafsir_lib_state SET v = json_set(v, '$.112', 'old', '$.50', 'gone') WHERE k = 'read'`);
+  db.exec(`INSERT INTO tafsir_places (n, origin, book, surah, ayah, ayah_to, main, ru, marks_v, created_at) VALUES (7, 'read', 'ar-tafsir-al-baghawi', 50, 1, 1, 'word', 'Убрали из кода.', 0, 1)`);
+  await runLibraryMessage(env, 5000);
+  assert.equal((await json("/library/search?q=112:1-4")).read, was);
+  assert.equal((db.prepare("SELECT COUNT(*) AS x FROM tafsir_places WHERE ru IN ('Старый перевод.', 'Убрали из кода.')").get() as any).x, 0);
+  assert.equal((db.prepare("SELECT COUNT(*) AS x FROM tafsir_fts").get() as any).x, READ_PLACES.length + 1);
+  sent.length = 0; await kickLibrary(env);
+  assert.deepEqual(sent, [], "всё на месте: очереди делать нечего");
+});
+
+test("новая нарезка книг: старые куски уходят, а выбранное и переведённое ИИ остаётся", async () => {
+  const { env, db } = setup();
+  const place = (n: number, origin: string) => { db.exec(`INSERT INTO tafsir_places (n, origin, book, surah, ayah, ayah_to, main, ru, marks_v, created_at) VALUES (${n}, '${origin}', 'russian-mokhtasar', 2, 1, 1, 'sense', 'Обрывок сноски номер ${n}', ${THEMES_V}, 1)`); db.exec(`INSERT INTO tafsir_fts (rowid, s_ru, s_ar) VALUES (${n}, 'обрывок', '')`); };
+  place(1, "book"); place(2, "whole"); place(3, "place"); place(4, "book");
+  db.exec("INSERT INTO tafsir_picks (n, pass, tag) VALUES (4, 'sense/s3', 'sense')");
+  await runLibraryMessage(env, 5000, (async () => Response.json({ ayahs: [] })) as never);
+  assert.deepEqual(db.prepare("SELECT n FROM tafsir_places WHERE origin <> 'read' ORDER BY n").all().map((x: any) => x.n), [3, 4]);
+  assert.deepEqual(db.prepare("SELECT rowid AS n FROM tafsir_fts WHERE tafsir_fts MATCH 'обрывок' ORDER BY rowid").all().map((x: any) => x.n), [3, 4]);
 });

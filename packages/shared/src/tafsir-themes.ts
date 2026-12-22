@@ -9,7 +9,7 @@ import type { QuoteTag } from "./tafsir-quotes.ts";
  * change: a place is tied to its themes by a table of links, and when `THEMES_V` is raised the library marks everything it
  * holds anew by itself, without AI. A key is never renamed: it is written in the base.
  */
-export const THEMES_V = 1;
+export const THEMES_V = 2;
 
 /** The sections of the library, in the order of the row of chips. */
 export const THEME_SECTIONS = {
@@ -314,11 +314,15 @@ const LAW_RU = [
   /желательн\p{L}*/giu, /порицаем\p{L}*|нежелательн\p{L}*/giu, /недействительн\p{L}*|действителен|действительн\p{L}* (?:развод|брак|молитв|сделк|договор)/giu, /постановлени\p{L}*|шариат\p{L}*|(?:норм|закон)\p{L}* (?:шариата|Аллаха)|законн\p{L}*/giu, /искуплени\p{L}*/giu,
 ];
 const LAW_RU_SURE = /правовед\p{L}*|факих\p{L}*|фикх\p{L}*|мазхаб\p{L}*|(?:аят|это|слова|хадис)\p{L}*[^.]{0,40}(?:доказательств|свидетельству|указыва|довод)\p{L}*[^.]{0,60}(?:обязательн|дозвол|разреш|запре|недействительн|желательн)/iu;
+/** The ruling and the deed it is of in one breath: «желательно перед омовением», «учёные единогласны в правильности молитвы». */
+const LAW_RU_DEED = /(?:(?:не)?желательн|обязательн(?=\p{L}* (?:при|для|в|перед|чита|соверш|произн))|дозволен|разрешен|запрещен|порицаем|недействительн|учёные единогласн|ученые единогласн)\p{L}* [^.!?]{0,60}(?:молитв|омовени|намаз|закят|хадж|умр[аеуы]|брак|развод|жертв|заклани|чтени|поститься|пост[аеу]?(?!\p{L}))/iu;
+/** The founders of the schools named side by side: their views on a question are compared. */
+const IMAMS_RU = [/Абу Ханиф\p{L}*/gu, /(?:аш-)?Шафи[‘'’]?[иъ]?и?(?!\p{L})/gu, /(?<!ибн |Анас\p{L}* )Малик\p{L}*/gu, /Ахмад\p{L}* ибн Ханбал\p{L}*/gu];
 /** A ruling is spoken of: what is due, allowed, forbidden, and by whom it is held so. */
 export const lawScript = (t: { ar?: string; ru?: string }): boolean => {
   const ar = t.ar ? arPlain(t.ar) : "", ru = t.ru ?? "";
   const lines = (res: readonly RegExp[], s: string) => (s ? res.filter((re) => met(re, s) > 0).length : 0);
-  return LAW_AR_SURE.test(ar) || lines(LAW_AR, ar) >= 2 || LAW_RU_SURE.test(ru) || lines(LAW_RU, ru) >= 2;
+  return LAW_AR_SURE.test(ar) || lines(LAW_AR, ar) >= 2 || LAW_RU_SURE.test(ru) || LAW_RU_DEED.test(ru) || lines(IMAMS_RU, ru) >= 2 || lines(LAW_RU, ru) >= 2;
 };
 /** The themes known by their words. `law`: the reader of the book already said that this is fiqh. */
 export function themesByWords(t: { ar?: string; ru?: string }, law = lawScript(t)): PlaceTheme[] {

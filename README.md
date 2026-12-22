@@ -23,6 +23,7 @@ media-engine/           контейнер монтажа (Docker): FFmpeg + Nod
   src/stt.ts            распознавание речи: Deepgram (nova-3) или OpenAI (whisper-1)
   fonts/                шрифты с кириллицей (лицензия OFL)
 packages/shared/        общая схема «брендбука» (стиля), готовые стили, быстрые правки
+data/tafsir-read/       вычитанные места тафсиров: перевод и короткая фраза; scripts/tafsir-read.ts собирает их в packages/shared
 ```
 
 Как проходит один ролик:
