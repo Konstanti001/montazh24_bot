@@ -8,7 +8,7 @@ const DATA = new URL("../../../data/tafsir-read/", import.meta.url);
 const at = (p: ReadPlace) => `${p.surah}:${p.ayah} «${p.stamp}»`;
 
 test("каждое место: русский без ошибок в знаках, арабский есть, книга, аяты и темы настоящие", () => {
-  assert.ok(READ_PLACES.length >= 2620);
+  assert.ok(READ_PLACES.length >= 3020);
   for (const p of READ_PLACES) {
     assert.deepEqual(readProblems(p), [], at(p));
     assert.ok(isQuoteBook(p.book) && QUOTE_BOOKS[p.book].lang === "ar", at(p));
@@ -16,6 +16,14 @@ test("каждое место: русский без ошибок в знака�
     assert.ok(p.themes.every(isPlaceTheme) && new Set(p.themes).size === p.themes.length, at(p));
     assert.ok(p.at[1] >= 1 && p.at[2] >= p.at[1], at(p));
     assert.ok(!/[؛،:]$|\n/.test(p.ar), at(p));
+  }
+});
+
+// Search by ayah looks at the header: a place about 80:19 filed under the group's first ayah, 80:17, is never found.
+test("место стоит у того аята, о котором говорит", () => {
+  for (const p of READ_PLACES) {
+    const own = [...p.ru.matchAll(/\((\d+):(\d+)(?:[–-](\d+))?\)/g)].filter((m) => Number(m[1]) === p.surah);
+    assert.ok(!own.length || own.some((m) => Number(m[2]) <= p.to && Number(m[3] ?? m[2]) >= p.ayah), `${at(p)}: в тексте ${own.map((m) => m[0]).join(" ")}`);
   }
 });
 
