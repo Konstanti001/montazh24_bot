@@ -92,7 +92,8 @@ async function cut(d: Draft): Promise<ReadPlace> {
   if (d.from) ar = ar.slice(positionOf(ar, d.from));
   const { from: _f, till: _t, ...place } = d;
   // The line breaks of the base fall in the middle of phrases; a comma or a colon at the very end leads nowhere.
-  return { ...place, ar: ar.replace(/\s+/g, " ").trim().replace(/[\s؛،:]+$/, "") };
+  // A sentence also ends inside a source note, "﴾ [الروم: 21]": its cut-off beginning says nothing either.
+  return { ...place, ar: ar.replace(/\s+/g, " ").trim().replace(/([^\s:،])\s*[[(](?:\p{L}|\p{M}|\.)*$/u, "$1").replace(/[\s؛،:]+$/, "") };
 }
 
 const [cmd, ...args] = process.argv.slice(2);
