@@ -265,8 +265,10 @@ test("«Найти голос в ElevenLabs»: Russian voices of the library, sa
 
     // Added through another copy of the Worker: this one still remembers the old list, the mark in the base says so.
     account = [{ voice_id: "oraz", name: "Oraz", category: "professional" }, ...account];
+    const mark = (at: number) => s.db.prepare(`UPDATE paid_services SET checked_at = ? WHERE service = 'eleven_voices'`).run(at);
+    mark(0);
     assert.equal(((await (await s.call("/text-reels/config", OWNER)).json()) as any).voices[0].id, "stan");
-    s.db.prepare(`UPDATE paid_services SET checked_at = ? WHERE service = 'eleven_voices'`).run(Date.now() + 5);
+    mark(Date.now() + 5);
     assert.equal(((await (await s.call("/text-reels/config", OWNER)).json()) as any).voices[0].id, "oraz");
   } finally { globalThis.fetch = prev; }
 });
