@@ -6,7 +6,7 @@
 import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
 import { rowLabel } from "./drum.js?v=20261221smooth";
-import { frameBars, logoBaseY, logoDesignY } from "./zones.js?v=20261221qre";
+import { frameBars, logoBaseY, logoDesignY, SOURCE_LOOK, sourcePlace, sourceRuleColor } from "./zones.js?v=20261222src";
 import { logoPad } from "../logostyle.js";
 import { qrArFont, qrGeom, qrHTML, qrInfo, qrLayoutOfStyle, qrLinesFor, qrMeasure, qrModuleFor, qrRuFont, qrSpot } from "./qrlook.js?v=20261221qrfit";
 
@@ -217,6 +217,8 @@ export function initFrame(H) {
     get titleText() { return $("titleText").value; }, set titleText(v) { H.setTitle(v); },
     get logoOn() { const l = H.logo(); return !!(l && l.has && l.enabled); }, set logoOn(v) { H.setLogoOn(v); },
     get qrOn() { return H.qrOn(); }, set qrOn(v) { H.setQrOn(v); },
+    // «Источник» (Mi 2026-12-22): сноска «кто сказал» под разъяснением поста «Контент-завода».
+    get srcOn() { return H.srcOn(); }, set srcOn(v) { H.setSrcOn(v); },
     get show() { return $("show").value || "ayah"; }, set show(v) { setVal("show", v); },
     get hl() { return ck("hlOn"); }, set hl(v) { setCk("hlOn", v); },
     get learn() { return ck("learnOn"); }, set learn(v) { setCk("learnOn", v); },
@@ -399,7 +401,7 @@ export function initFrame(H) {
   // Зона подписи: «top» — над аятом, «bottom» — под ним, «ayah» — подпись суры и аята в одном блоке с аятом.
   function zonesOf(l) {
     const pv = l.pv, z = (y) => (y < 0.5 ? "top" : "bottom"), lb = logoBox();
-    return { label: pv.label.place === "top" ? z(pv.label.y) : "ayah", head: z(pv.title.y), topic: z(pv.title.y), rec: z(pv.rec.y), logo: lb ? z(logoBaseY(lb.lg, fmtOf().h, lb.h)) : "top" };
+    return { label: pv.label.place === "top" ? z(pv.label.y) : "ayah", head: z(pv.title.y), topic: z(pv.title.y), rec: z(pv.rec.y), src: "bottom", logo: lb ? z(logoBaseY(lb.lg, fmtOf().h, lb.h)) : "top" };
   }
   /** Где подпись сейчас. Перенесённая человеком помнит {z, y}: y — её верхний край в верхней зоне и нижний в нижней
    *  (доля высоты кадра), null — встать вплотную к остальным со стороны аята. Тема без своего места идёт за заголовком. */
@@ -580,12 +582,21 @@ export function initFrame(H) {
     // Здесь только то, что от него зависит: нить окна прерывается вокруг него, логотип встаёт под ним.
     const qrCut = Q && Q.win ? { mid: Q.spot.x + Q.g.w / 2, half: Q.g.w / 2 + Math.round(W * 0.022) } : null;
     const recEl = p.reciter ? `<div class="pk-pabs" data-u="rec" ${spot("rec", `bottom:${((1 - pv.rec.y) * 100).toFixed(2)}%`)}"><div class="pk-prec" data-k="rec" style="${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? `text-shadow:0 0 ${cq(13)} rgba(255,255,255,.55);` : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div></div>` : "";
+    // «Источник» (Mi 2026-12-22): сноска внизу, пока звучит разъяснение: тонкая линия, автор и книга, чьи слова. Строки
+    // пришли с сервера уже разложенными, те же уйдут в ролик (ass.ts, kind "source"), поэтому здесь ничего не переносится.
+    const src = smp.tf && S.srcOn ? H.source(F.h / F.w > 1.5) : null;
+    let srcEl = "";
+    if (src) {
+      const L = SOURCE_LOOK, at = sourcePlace(d, W, F.h);
+      const rows = src.rows.map((r, i) => `<div style="margin-top:${cq(i ? L.gap : L.rule.gap)};height:${cq(Math.round(r.em * L.lh))};font-size:${cq(r.em)};line-height:${L.lh}">${r.runs.map((x) => `<span style="font-weight:${x.b ? L.boldWeight : L.textWeight};color:${x.b ? L.color : L.dim}">${esc(x.t)}</span>`).join("")}</div>`).join("");
+      srcEl = `<div class="pk-pabs pk-src" data-u="src" ${spot("src", `bottom:${((1 - at.bottom / F.h) * 100).toFixed(2)}%`)};left:${cq(at.x)};right:auto"><div data-k="src" style="font-family:'${L.family}'"><i style="width:${cq(L.rule.w)};height:${cq(L.rule.h)};background:${sourceRuleColor(d)}"></i>${rows}</div></div>`;
+    }
     return barsHTML(fb, F, d.color, qrCut, cq)
       + (label && !labIn ? `<div class="pk-pabs lb" data-u="lb" ${spot("label", `top:${(pv.label.y * 100).toFixed(2)}%`)}">${lab(false)}</div>` : "")
       + (block ? `<div class="pk-pblock" style="${place};${plate}">${block}</div>` : "")
       + (trPlace === "free" && trHTML ? `<div class="pk-pabs" style="position:absolute;white-space:normal;bottom:${((1 - pv.tr.y) * 100).toFixed(2)}%;left:${side};right:${side}">${trHTML}</div>` : "")
       + (d.line === "fixed" && !(lineWithHead && (head || topic)) ? `<div class="pk-pabs" data-u="ln" data-fixed="1" data-z="${d.positionY < 0.5 ? "top" : "bottom"}" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
-      + heads + logo + recEl;
+      + heads + logo + recEl + srcEl;
   }
 
   // ---------- фон кадра ----------

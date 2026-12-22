@@ -3,6 +3,7 @@ import type { EmojiPick } from "./emoji.ts";
 import type { MotionTimeline } from "./motion.ts";
 import type { Phrase } from "./translate.ts";
 import type { ReelQr } from "./dalil.ts";
+import type { SourceRow } from "./source-look.ts";
 
 export type JobStatus = "queued" | "starting" | "voicing" | "transcribing" | "rendering" | "uploading" | "done" | "error";
 
@@ -36,7 +37,7 @@ export interface BrollClip {
  * kind "reciter" = the reciter's name.
  */
 /** A text over part of a reel: the surah label, the title (`big`), the reciter, the theme of the ayahs read now («Тема»). */
-export interface ReelLabel { text: string; start: number; end: number; big?: boolean; kind?: "reciter" | "topic" }
+export interface ReelLabel { text: string; start: number; end: number; big?: boolean; kind?: "reciter" | "topic" | "source"; /** `source`: the footnote's rows (`text` is the same in one line). */ rows?: SourceRow[] }
 
 export interface RenderRequest {
   jobId: string;

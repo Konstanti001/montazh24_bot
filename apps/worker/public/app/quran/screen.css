@@ -166,6 +166,10 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .fr .pk-pline { position: relative; display: block; flex: none; height: max(1px, .3cqw); margin: 0 auto; background: linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); }
 #app .fr .pk-pline b { position: absolute; left: 50%; top: 50%; width: 2.4cqw; height: 2.4cqw; background: var(--c); transform: translate(-50%, -50%) rotate(45deg); }
 #app .fr .pk-prec { line-height: 1.2; }
+/* Сноска «Источник» (Mi 2026-12-22): слева, строки как разложил сервер; мягкий тёмный ореол, как у ролика (bord 4, blur 6). */
+#app .fr .pk-src { text-align: left; }
+#app .fr .pk-src > div { white-space: pre; text-shadow: 0 0 .7cqw rgba(0,0,0,.62), 0 0 1.1cqw rgba(0,0,0,.5); }
+#app .fr .pk-src i { display: block; }
 #app .fr .pk-ptopic { white-space: normal; text-wrap: balance; }
 #app .fr .pk-logo { display: block; margin: 0 auto; opacity: .9; }
 #app .fr .pk-logo svg { width: 100%; height: 100%; }

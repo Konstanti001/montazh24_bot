@@ -6,6 +6,7 @@ export const FACTORY_MAX_AYAHS = 30;
 import { rukuName, rukuOf, rukuRange, subtopicsOfRuku, type SubtopicEdits } from "./quran-themes.ts";
 import { ZUH_BASE, ZUHAYLI } from "./quran-zuhayli.ts";
 import { proofInfo, sourceLabel, sourceTitle } from "./proofs.ts";
+import type { SourceSay } from "./source-caption.ts";
 import { BOOK_STRENGTHS, isQuoteBook, isQuoteMode, isQuoteTag, LESSON_BOOKS, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
 
 /**
@@ -84,6 +85,11 @@ export const CycleSettingsSchema = z.object({
    * («первые 5 аятов и разъяснить, что такое قَوْلًا ثَقِيلًا»), with an explanation of about `talk` seconds (0: «Авто»).
    */
   once: z.object({ question: z.string().trim().min(1).max(ONCE_QUESTION_MAX), talk: z.number().int().min(0).max(300).refine((x) => x === SIZE_AUTO || x >= 20) }).nullable().default(null),
+  /**
+   * «Из библиотеки» (Mi 2026-12-22): the posts are the places the owner picks in «Библиотека тафсиров» («В ролик»), word
+   * for word; the engine makes none of its own. Goes with `once`: the same feed, lengths and place in the queue.
+   */
+  pick: z.boolean().default(false),
   /**
    * «Чтение по руку» (Mi 2026-12-20: «просто читается Коран по руку и всё»): the reel is only the recitation of a ruku,
    * no commentary. A short surah is one reel whole, even with several ruku («Аль-Фатиха… можно один ролик»); a very
@@ -270,6 +276,8 @@ export interface FactoryPart {
   translated?: boolean;
   /** The Arabic passage the piece comes from (for the page of sources). */
   ar?: string;
+  /** A place of the library: whose words it gives, for the footnote «Источник». */
+  say?: SourceSay;
 }
 const HAS_AR = /[\u0600-\u06FF]/;
 export const partPiece = (p: Pick<FactoryPart, "book" | "src" | "text" | "word">) => `${p.word ? `«${p.word}». ` : ""}${p.book || p.src ? `${sourceTitle(p)}: ` : ""}${p.text}`;
@@ -354,14 +362,14 @@ export function selectionRefs(reply: string, post: { surah: number; from: number
 // from the notebook only. The page of sources (QR code) is made from the notebook.
 
 /** A passage of the post's set, as it is kept (R2) and shown. */
-export interface FactoryPoolItem { id: string; book?: QuoteBookId; src?: string; k: string; ru: string; ar?: string; tag?: string; translated?: boolean }
+export interface FactoryPoolItem { id: string; book?: QuoteBookId; src?: string; k: string; ru: string; ar?: string; tag?: string; translated?: boolean; say?: SourceSay }
 export const FACTORY_POOL_MAX = 400;
 export const poolOf = (quotes: readonly FactoryQuote[]): FactoryPoolItem[] => quotes.filter((q) => q.ru.trim()).slice(0, FACTORY_POOL_MAX).map((q) => ({
   id: q.id, ...(q.src ? { src: q.src } : { book: q.book! }), k: `${q.surah}:${q.ayah}`, ru: q.ru.trim(), ...(q.ar ? { ar: q.ar.slice(0, 8000) } : {}), ...(q.tag ? { tag: q.tag } : {}), ...(q.translated ? { translated: true } : {}),
 }));
 /** Posts made before the set was kept: their own pieces are the set. */
 export const poolFromParts = (parts: readonly FactoryPart[]): FactoryPoolItem[] => parts.flatMap((p, i) => ((p.book || p.src) && !p.note ? [{
-  id: p.pid ?? `p${i + 1}`, ...(p.src ? { src: p.src } : { book: p.book! }), k: p.k, ru: p.text, ...(p.ar ? { ar: p.ar } : {}), ...(p.tag ? { tag: p.tag } : {}), ...(p.translated ? { translated: true } : {}),
+  id: p.pid ?? `p${i + 1}`, ...(p.src ? { src: p.src } : { book: p.book! }), k: p.k, ru: p.text, ...(p.ar ? { ar: p.ar } : {}), ...(p.tag ? { tag: p.tag } : {}), ...(p.translated ? { translated: true } : {}), ...(p.say ? { say: p.say } : {}),
 }] : []));
 /** How much the AI puts in the notebook: more than the post needs, so there is a choice (≈2.5 posts). */
 export const notebookChars = (maxChars: number) => Math.min(6000, Math.max(2500, Math.round(maxChars * 2.5)));
@@ -398,7 +406,7 @@ export function notebookFromInput(input: readonly NotebookPartIn[], pool: readon
     }
     const src = x.pid ? byId.get(x.pid) : undefined;
     if (!src) continue;
-    out.push({ ...(src.src ? { src: src.src } : { book: src.book! }), pid: src.id, k: src.k, text, ...extra, ...(src.tag ? { tag: src.tag } : {}), ...(src.translated ? { translated: true } : {}), ...(src.ar ? { ar: src.ar } : {}) });
+    out.push({ ...(src.src ? { src: src.src } : { book: src.book! }), pid: src.id, k: src.k, text, ...extra, ...(src.tag ? { tag: src.tag } : {}), ...(src.translated ? { translated: true } : {}), ...(src.ar ? { ar: src.ar } : {}), ...(src.say ? { say: src.say } : {}) });
   }
   return out;
 }

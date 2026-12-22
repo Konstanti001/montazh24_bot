@@ -14,6 +14,23 @@
 .fzp .lb-find input:focus { box-shadow: inset 0 0 0 1px var(--accent); }
 .fzp .lb-find .x { position: absolute; right: 16px; width: 44px; height: 44px; display: grid; place-items: center; }
 .lb-find .x svg { width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: rgba(235, 235, 245, .4); fill: none; stroke: #1c1c1e; stroke-width: 2.6; stroke-linecap: round; box-sizing: border-box; }
+/* «Аяты», «Темы», «Книга» (Mi 2026-12-22): три поля выбора того же вида, что поле поиска; выбранное — золотом. Касание
+   44 px, текст 15 px. Место между полями по содержанию: название книги длиннее, ей достаётся остаток строки. */
+.lb-pick { display: flex; gap: 8px; margin: 0 0 4px; }
+.fzp .lb-pick button, .fzp .lb-pick label { position: relative; flex: 0 1 auto; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; height: 44px; margin: 0; padding: 0 12px; border-radius: 12px; background: rgba(118, 118, 128, .24); font-size: 15px; }
+.fzp .lb-pick button { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.fzp .lb-pick label { flex: 1 1 0; }
+.lb-pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.lb-pick .chev { flex: none; width: 7px; height: 7px; margin-top: -4px; border-right: 1.5px solid var(--hint); border-bottom: 1.5px solid var(--hint); transform: rotate(45deg); }
+.fzp .lb-pick .on { background: rgba(197, 160, 89, .18); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent-light); }
+.fzp .lb-pick button:disabled { opacity: .6; }
+.lb-pick select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; font-size: 16px; }
+.lb-pick select option { color: #111; }
+.fzp .lb-pick label:focus-within { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+/* Отсюда вылетает и сюда возвращается золотая надпись барабана (drum.js). */
+#lbFrom { position: absolute; inset: 0; visibility: hidden; overflow: hidden; }
+/* Здесь аяты для вопроса, а не для ролика: отрывок один, строки «ещё фрагмент» у барабана нет. */
+body .drum .frs { display: none; }
 /* Разделы и темы: одна строка капсул, листается вбок; край уходит за экран, значит дальше есть ещё. */
 .lb-row { display: flex; gap: 8px; margin: 4px -16px 0; padding: 4px 16px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .lb-row::-webkit-scrollbar { display: none; }
@@ -51,6 +68,16 @@
 .lb .pc .from b { font-weight: 600; color: rgba(235, 235, 245, .85); }
 .lb .pc .from .ok { color: #6FD79B; }
 .lb .pc .from .warn { color: #E9A15B; }
+.lb .pc .from .no { display: block; margin-top: 4px; font-variant-numeric: tabular-nums; }
+/* «В ролик»: главное действие места. Кнопка на всю ширину карточки, мягкой заливкой: в ленте из двадцати мест золотой
+   градиент на каждой спорил бы с текстом. */
+.fzp .pc .go { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 44px; margin: 4px 0 8px; border-radius: 12px; background: rgba(197, 160, 89, .18); color: var(--accent-light); font-size: 17px; font-weight: 600; }
+.fzp .pc .go:active { background: rgba(197, 160, 89, .3); }
+.fzp .pc .go:disabled { opacity: .6; }
+.lb .pc .go svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.lb .pc .go svg path { fill: currentColor; stroke: none; }
+.lb .pc .rd .sec { padding: 8px 0 6px; }
+.lb .pc .rd .grp { margin-bottom: 8px; background: rgba(255, 255, 255, .06); font-variant-numeric: tabular-nums; }
 .lb .pc .act { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 2px; }
 .fzp .pc .act button { min-height: 44px; font-size: 15px; color: var(--accent-light); }
 .fzp .pc .act button:disabled { opacity: .5; }

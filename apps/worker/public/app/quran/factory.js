@@ -45,12 +45,12 @@ export function postShots(shots, n, count) {
 }
 const fmtSec = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
-export async function openFactory({ id, tpl, page, prefs }) {
+export async function openFactory({ id, tpl, post, page, prefs }) {
   const { $, api, esc } = page;
   const put = (path, body, method = "PUT") => api(path, { method, body: JSON.stringify(body) });
   const home = () => page.goPage(`/app/factory/?cycle=${encodeURIComponent(id)}`);
   page.setPageBack(home);
-  const data = tpl ? { cycle: await api(`/factory/cycles/${id}`), template: null, posts: [] } : await api(`/factory/cycles/${id}/feed`);
+  const data = tpl ? { cycle: await api(`/factory/cycles/${id}`), template: null, posts: [] } : await api(`/factory/cycles/${id}/feed${post ? `?post=${encodeURIComponent(post)}` : ""}`);
   if (tpl) data.template = (await api(`/factory/cycles/${id}/feed`)).template;
   // В ленту без одобренного вида не попасть: сначала шаблон.
   if (!tpl && !data.template) { page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}&tpl=1`); await new Promise(() => {}); }
@@ -58,16 +58,24 @@ export async function openFactory({ id, tpl, page, prefs }) {
   const cycle = data.cycle;
   // «Разовый ролик» (Mi 2026-12-20): один пост на аяты, разъяснение отвечает на вопрос владельца.
   const once = cycle.settings?.once || null;
+  // «Из библиотеки» (Mi 2026-12-22): посты — кусочки «Библиотеки тафсиров», которые владелец отправил кнопкой «В ролик».
+  const pick = !!cycle.settings?.pick;
+  // Пришли с карточки библиотеки — «назад» ведёт к ней же (её вопрос хранит адрес).
+  if (pick && !tpl && post) page.setPageBack(() => page.goPage("/app/library/?from=factory&keep=1"));
   // «Чтение по руку» (Mi 2026-12-20): пост — только чтение руку; текст есть лишь у совсем короткого ролика (≈30 с смысла).
   const read = !once && !!cycle.settings?.read;
   const plain = (p) => read && !!p && !p.text;
   let posts = data.posts, cur = null, locked = true, shots = [], savedTpl = "", pollT = 0;
+  /** С какого поста открыть ленту: названный в адресе (только что отправленный из библиотеки), иначе первый. */
+  const first = posts.find((p) => p.id === post) || posts[0] || null;
   const cardOf = (p) => `${CARD}${p.id}`;
   const postOf = (card) => posts.find((p) => cardOf(p) === card) || null;
   const rowsOf = (p) => [{ surah: p.surah, from: p.from, to: p.to }];
+  /** Пост из библиотеки, чей текст стоит как в книге: правка руками или «Собрать заново» — это уже другой текст. */
+  const asBook = (p) => !!p.lib && !!p.parts[0] && p.text.trim() === p.parts[0].text.trim();
   const stateWord = (p) => ({ preparing: "готовится", failed: "не получилось", voiced: "озвучен" })[p.state] || "";
   // Подпись под телефоном короткая (сура и аяты уже стоят в строке наверху): на экране 320 px соседние подписи не сходятся.
-  const titleOf = (p) => `${once ? "Ролик" : `Пост ${p.n}`}${stateWord(p) ? ` · ${stateWord(p)}` : ""}`;
+  const titleOf = (p) => `${once && !pick ? "Ролик" : `Пост ${p.n}`}${stateWord(p) ? ` · ${stateWord(p)}` : ""}`;
   // Свои кадры поста — только те, что владелец выбрал сам. Без них ролик берёт кадры по смыслу каждого аята
   // (`visuals.meaning`, движок подбирает их заранее). Раньше лента сама ставила кадры по теме вида, и подбор по смыслу
   // на постах завода не срабатывал никогда (Mi 2026-12-20: «если один раз подбор был, то второй раз он не делается»).
@@ -91,7 +99,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     cur = p;
     stopVoice();
     const picked = ownPicked(p);
-    page.setPost({ rows: rowsOf(p), text: p.text, picked, name: once ? cycle.name : `${cycle.name} №${p.n}`, tafsir: !plain(p) });
+    page.setPost({ rows: rowsOf(p), text: p.text, picked, name: once && !pick ? cycle.name : `${cycle.name} №${p.n}`, tafsir: !plain(p) });
   }
   function paintDock() {
     if (!dock) return;
@@ -101,7 +109,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     $("fzLock").setAttribute("aria-label", locked ? "Замочек закрыт. Открыть настройки шаблона" : "Замочек открыт. Закрыть настройки");
     $("fzLock").setAttribute("aria-pressed", String(!locked));
     const p = cur, st = p ? p.state : "";
-    const note = !p ? (once ? (cycle.counts.ready ? "Ролик смонтирован и придёт в чат бота" : "Ролик готовится. Он появится здесь через несколько минут") : cycle.status === "done" ? "Аяты треда закончились, все посты проверены" : cycle.counts.preparing || cycle.status === "active" ? "Посты готовятся. Первый появится через несколько минут" : "Тред на паузе: новые посты не готовятся")
+    const note = !p ? (pick ? "Здесь пусто. Откройте «Библиотеку тафсиров» и нажмите «В ролик» у нужного места" : once ? (cycle.counts.ready ? "Ролик смонтирован и придёт в чат бота" : "Ролик готовится. Он появится здесь через несколько минут") : cycle.status === "done" ? "Аяты треда закончились, все посты проверены" : cycle.counts.preparing || cycle.status === "active" ? "Посты готовятся. Первый появится через несколько минут" : "Тред на паузе: новые посты не готовятся")
       : st === "preparing" ? (read ? "Готовлю пост. Обычно это минута-две" : "ИИ собирает текст из книг. Обычно это несколько минут") : st === "failed" ? p.error || "Пост не получился" : "";
     dock.querySelector(".fz-note").textContent = note;
     dock.querySelector(".fz-note").classList.toggle("hidden", !note || !locked);
@@ -159,7 +167,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
   }
   async function refresh() {
     let fresh;
-    try { fresh = await api(`/factory/cycles/${id}/feed`); } catch { return; }
+    try { fresh = await api(`/factory/cycles/${id}/feed${cur ? `?post=${encodeURIComponent(cur.id)}` : ""}`); } catch { return; }
     Object.assign(cycle, fresh.cycle);
     const sig = (list) => list.map((p) => `${p.id}|${p.state}`).join(",");
     if (sig(fresh.posts) === sig(posts)) return;
@@ -292,7 +300,9 @@ export async function openFactory({ id, tpl, page, prefs }) {
       pane.innerHTML = (p.state === "failed" ? `<div class="os-note fz-err">${esc(p.error || "Пост не получился")}</div>` : p.state === "preparing" ? `<div class="os-note">ИИ собирает текст из книг. Обычно это несколько минут.</div>` : "")
         + (p.stale && ok ? `<button type="button" class="os-note fz-stale" data-a="tonb">Блокнот поменялся после того, как текст был написан. Откройте «Блокнот» и нажмите «Создать текст».</button>` : "")
         // «Руку по темам» (Mi 2026-12-20): видно, на какую тему руку этот пост и что искали в тафсирах.
-        + (p.theme && p.theme.ask ? `<div class="fz-theme"><b>Разъяснить: ${esc(p.theme.title).replace(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:\s+[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+)*/g, (m) => `<bdi dir="rtl" lang="ar">${m}</bdi>`)}</b><span>Аяты стоят в ролике, разъяснение отвечает на этот вопрос по тафсирам.</span></div>` : "")
+        // Кусок библиотеки (Mi 2026-12-22): текст книги слово в слово, ИИ его не писал.
+        + (asBook(p) ? `<div class="fz-theme"><b>${esc(p.parts[0]?.book || "Из библиотеки")}</b><span>Текст из «Библиотеки тафсиров», слово в слово. ИИ его не менял.</span></div>` : "")
+        + (p.theme && p.theme.ask && !asBook(p) ? `<div class="fz-theme"><b>Разъяснить: ${esc(p.theme.title).replace(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:\s+[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+)*/g, (m) => `<bdi dir="rtl" lang="ar">${m}</bdi>`)}</b><span>Аяты стоят в ролике, разъяснение отвечает на этот вопрос по тафсирам.</span></div>` : "")
         + (p.theme && p.theme.title && !p.theme.ask ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}${p.theme.change && CHANGE[p.theme.change] ? `<span>${CHANGE[p.theme.change]}</span>` : ""}${themeAsk()}<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания, в конце польза." : "Аятов много: главная мысль, её главный довод и польза."} Ролик до 3 минут.</span></div>` : "")
         // Тред чтения: основа — чистое чтение; разъяснение можно убрать или добавить найденное в тафсирах.
         + (read && !p.text && ok ? `<div class="fz-theme"><b>Только чтение</b><span>Разъяснения нет: ролик — одно чтение руку, «Смонтировать» доступна сразу. Чтобы добавить пояснение, найдите его в тафсирах ниже.</span></div>` : "")
@@ -308,7 +318,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
         + (read && p.text && ok ? `<button type="button" class="li" data-a="plain"><span class="nm">Убрать разъяснение<small>останется только чтение</small></span></button>` : "")
         + `<label class="li"><span class="nm" style="flex:none">Пожелание</span><input type="text" class="fz-redo-wish" maxlength="200" placeholder="короче, больше про слово…" aria-label="Пожелание для ИИ" value="${esc(p.wish || "")}" /></label>`
         + `<button type="button" class="li" data-a="redo"><span class="nm">Собрать всё заново</span></button>`
-        + (once ? "" : `<button type="button" class="li" data-a="skip"><span class="nm" style="color:#FF6961">Пропустить этот пост</span></button>`) + `</div>`
+        + (once && !pick ? "" : `<button type="button" class="li" data-a="skip"><span class="nm" style="color:#FF6961">${pick ? "Убрать из ленты" : "Пропустить этот пост"}</span></button>`) + `</div>`
         + `<div class="os-note">«Собрать всё заново»: ИИ снова выберет кусочки из книг в блокнот и напишет пост. Чтобы переписать пост из своего блокнота, откройте «Блокнот». Меняется только открытая длина. Шрифт и место текста — под замочком, они меняют все посты.</div>`;
       const ta = pane.querySelector("textarea.fz-text"), meta = pane.querySelector(".fz-meta");
       st.saveText = null;
@@ -503,7 +513,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
         api(`/factory/posts/${p.id}/redo`, { method: "POST", body: JSON.stringify({ wish }) }).then(() => { sh.close(); page.toast("Собираю заново. Пост вернётся в ленту через несколько минут"); return refresh(); }).catch((err) => page.toast(err.message));
       } else if (a === "skip") {
         clearTimeout(t);
-        page.screen().ask("Пропустить пост?", "Он уйдёт из ленты, тред пойдёт дальше. Вернуть его можно на странице треда.", [["Отмена"], ["Пропустить", () => {
+        page.screen().ask(pick ? "Убрать ролик?" : "Пропустить пост?", pick ? "Он уйдёт из ленты. Кусочек останется в библиотеке." : "Он уйдёт из ленты, тред пойдёт дальше. Вернуть его можно на странице треда.", [["Отмена"], [pick ? "Убрать" : "Пропустить", () => {
           put(`/factory/posts/${p.id}`, { state: "skipped" }).then(() => { sh.close(); drop(p); }).catch((err) => page.toast(err.message));
         }]]);
       }
@@ -612,7 +622,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
   async function approve() {
     if (approving) return;
     approving = true;
-    try { await saveTemplate(lastPrefs || prefs || {}, false); home(); } catch (e) { approving = false; page.toast(e.message || "Не получилось сохранить вид"); }
+    try { await saveTemplate(lastPrefs || prefs || {}, false); if (pick) page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}${post ? `&post=${encodeURIComponent(post)}` : ""}`); else home(); } catch (e) { approving = false; page.toast(e.message || "Не получилось сохранить вид"); }
   }
 
   let lastPrefs = null;
@@ -626,7 +636,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
       else if (data.template && cycle.settings?.start) t.rows = [{ surah: cycle.settings.start.surah, from: cycle.settings.start.ayah, to: cycle.settings.start.ayah }];
       return t;
     },
-    card: () => (tpl ? "" : posts[0] ? cardOf(posts[0]) : `${CARD}none`),
+    card: () => (tpl ? "" : first ? cardOf(first) : `${CARD}none`),
     isCard: (cid) => !tpl && String(cid).startsWith(CARD),
     cards: () => (tpl ? null : posts.length ? posts.map((p) => ({ id: cardOf(p), title: titleOf(p) })) : [{ id: `${CARD}none`, title: "Постов пока нет" }]),
     /** Карточка поста, который не открыт (или чьи аяты ещё грузятся), показывает его первый аят. */
@@ -655,10 +665,14 @@ export async function openFactory({ id, tpl, page, prefs }) {
     tailVoiced: () => !tpl && !!cur && !!cur.text && cur.state === "voiced" && !plain(cur),
     tailVoice,
     makeLabel: () => (tpl ? "Одобрить вид" : ""),
-    lead: () => (tpl ? (once ? "Вид ролика" : `Вид треда «${cycle.name}»`) : once ? "" : cur ? `№${cur.n}` : ""),
+    lead: () => (tpl ? (once ? "Вид ролика" : `Вид треда «${cycle.name}»`) : once && !pick ? "" : cur ? `№${cur.n}` : ""),
     make,
     built,
     sources,
+    // «Источник» (Mi 2026-12-22): сноска «кто сказал» у поста; строки разложил сервер — для 9:16 и для широких кадров.
+    srcCan: () => !tpl,
+    srcDefault: () => pick,
+    caption: (tall) => (!tpl && cur?.caption ? (tall ? cur.caption.tall : cur.caption.wide) : null),
     /** Выбор страницы поменялся. В шаблоне и под открытым замочком это правка шаблона; свои кадры поста — его содержимое. */
     save(all, leaving) {
       lastPrefs = all;
@@ -673,7 +687,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
       if (tpl) { $("app").classList.add("fz-tpl"); page.screen()?.layout(); return; }
       buildDock();
       showVoiceLine();
-      show(posts[0] || null);
+      show(first);
       watch();
       // Кадры по теме вида шаблона — только картинка соседних карточек ленты; в ролик они сами не встают.
       page.lookShots(page.look()).then((list) => {

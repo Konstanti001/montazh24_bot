@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  estimateSeconds, isQuoteBook, dalilBooks, ANALYSIS_BOOKS, ANALYSIS_BOOKS_DEFAULT, ANALYSIS_MAX_BOOKS, ANALYSIS_PROMPT_DEFAULT, ANALYSIS_PROMPT_MAX, analysisBookInfo, analysisBooks, analysisPrompt, tafsirBookLine, tafsirBookWhen, TAFSIR_BOOK_NOTES, NotebookSchema, dalilSources, newDalilId, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, restSpeed, ttsErrorText, ttsParallel, ttsPiece, VoicePrefsSchema,
+  estimateSeconds, isQuoteBook, dalilBooks, ANALYSIS_BOOKS, ANALYSIS_BOOKS_DEFAULT, ANALYSIS_MAX_BOOKS, ANALYSIS_PROMPT_DEFAULT, ANALYSIS_PROMPT_MAX, analysisBookInfo, analysisBooks, analysisPrompt, tafsirBookLine, tafsirBookWhen, TAFSIR_BOOK_NOTES, NotebookSchema, dalilSources, reelSourceCaption, newDalilId, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, restSpeed, ttsErrorText, ttsParallel, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, QURAN_REEL_MAX_SEC, QURAN_REEL_SLACK, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitUnit, type JoinedMember, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   frameBars, frameSize,
@@ -1392,7 +1392,7 @@ quran.post("/render", async (c) => {
       /** Единый экран: переносы подписей (зоны), сдвиг блока текста и шрифты на выбор у вида из ленты. */
       at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown; qrX?: unknown };
     read?: unknown; trWhen?: unknown; trVoice?: unknown; narrator?: unknown; stopFade?: unknown;
-    tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown; sources?: unknown; passport?: unknown };
+    tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown; sources?: unknown; passport?: unknown; caption?: unknown };
     /** The «QR-код» capsule under the phone is on; when the code shows (all the reel, its start or its end). */
     qr?: unknown; qrWhen?: unknown;
   }>().catch(() => ({} as never));
@@ -1453,6 +1453,8 @@ quran.post("/render", async (c) => {
   // carries a QR code with a link to it and the description the same link. Where «Цитаты» are open, unless switched off.
   const sources = tafsir && tb?.passport !== false && quotesAllowed(c.env, user0) ? dalilSources(tb?.sources) : [];
   const dalilId = sources.length ? newDalilId() : undefined;
+  // «Источник» (Mi 2026-12-22): the footnote with the author, the book and whose words these are, while the tafsir is read.
+  const footnote = tafsir && tb?.caption === true && output === "reel" && quotesAllowed(c.env, user0) ? reelSourceCaption(tb.sources, tafsir.text, body.format !== "1:1" && body.format !== "16:9") : null;
   // The capsule «QR-код» is on but there is no page of sources (no tafsir from «Цитаты»): the QR code leads to the bot
   // with the call «Создай свой ролик» (Mi 2026-12-21: «QR-код включен, но его нету»). Where the capsule is (as «Цитаты»).
   const qrBot = !dalilId && body.qr === true && output === "reel" && quotesAllowed(c.env, user0);
@@ -1504,7 +1506,7 @@ quran.post("/render", async (c) => {
         // «Тема» (Mi 2026-12-17): the theme of each ayah, with the admins' names; only where «Аяты по темам» is open.
         // The markup is the one the theme was picked from in the search (ruku or az-Zuhayli).
         ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc), await subtopicEdits(c.env)) } : {}),
-        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId, books: dalilBooks(sources.filter((s) => isQuoteBook(s.book))) } : {}), ...(qrBot ? { qr: "bot" as const } : {}),
+        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId, books: dalilBooks(sources.filter((s) => isQuoteBook(s.book))) } : {}), ...(footnote ? { source: footnote } : {}), ...(qrBot ? { qr: "bot" as const } : {}),
         // The QR code «Стекло» (Mi 2026-12-21): moved across by hand on the card, and when it shows.
         ...(dalilId || qrBot ? { ...qrPlace(body.subtitles?.qrX, body.qrWhen ?? qrStyle?.when), qrStyle } : {}),
         ...(stopFade ? { stopFade } : {}) },

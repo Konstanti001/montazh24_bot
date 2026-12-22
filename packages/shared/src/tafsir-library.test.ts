@@ -64,6 +64,9 @@ test("вопрос: имя, аяты и раздел узнаются из сл�
   assert.deepEqual(libraryQuery("Адам").ru, [["адам"]]);
   assert.deepEqual(libraryQuery("73:1–5 фикх"), { ru: [], ar: [], at: { surah: 73, from: 1, to: 5 }, genre: { section: "fiqh" }, rest: "73:1–5" });
   assert.deepEqual(libraryQuery("Аль-Бакара 255").at, { surah: 2, from: 255, to: 255 });
+  // Mi 2026-12-22: «вручную ввести, например, 2 5, сура 2, аят 5»; одно число — сура, число среди слов — просто слово.
+  for (const [q, at] of [["2 5", [2, 5, 5]], ["2 5-7", [2, 5, 7]], ["73 1 5 фикх", [73, 1, 5]], ["2, 255", [2, 255, 255]], ["112", [112, 1, 4]]] as const) assert.deepEqual(libraryQuery(q).at, { surah: at[0], from: at[1], to: at[2] }, q);
+  assert.equal(libraryQuery("7 небес").at, null); assert.equal(libraryQuery("300 5").at, null);
   const h = libraryQuery("хадис о терпении");
   assert.deepEqual(h.genre, { theme: "hadith" }); assert.ok(h.ru[0]!.includes(stemsRu("терпение")));
   assert.deepEqual(libraryQuery("قولا ثقيلا").ar, ["قول", "ثقيل"]);

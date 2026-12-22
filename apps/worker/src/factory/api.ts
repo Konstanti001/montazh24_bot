@@ -1,16 +1,17 @@
 import { Hono } from "hono";
 import {
   CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
-  SURAH_NAMES, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, type QuoteModeId,
+  SURAH_NAMES, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, captionSources, sourceCaption, type QuoteModeId,
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
-import { addSubtopic, isOwner, laneChanged, notebookKey, putLane, queueReel, QuranError, reelTitle, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, countUses, isOwner, laneChanged, notebookKey, putLane, queueReel, QuranError, reelTitle, type Env, type UserRow } from "./bridge.ts";
 import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
 } from "./db.ts";
 import { draftPrompt, findForPost, queueStart, keepInNotebook, postChars, postAyahs, reciteOf, resizePost, writePost } from "./engine.ts";
+import { postFromLibrary } from "./library-post.ts";
 import { loadPool, poolKey } from "./pool.ts";
 import { keepSize, openSize, savedSize, sizeKeys } from "./sizes.ts";
 
@@ -44,6 +45,12 @@ async function cycleView(env: Env, c: Cycle) {
     counts: { check: sum(["review", "voiced"]), preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
   };
 }
+/** The books and hadiths a post stands on: for «Паспорт ролика» and the footnote «Источник». */
+const sourcesOf = (p: Post) => (p.content.parts ?? []).filter((x) => (x.book || x.src) && !x.note).map((x) => ({
+  k: x.k, book: x.src ?? x.book!, text: x.text, ...(x.ar ? { ar: x.ar } : {}), ...(x.translated ? { translated: true } : {}), ...(x.tag ? { tag: x.tag } : {}), ...(x.say ? { say: x.say } : {}),
+}));
+/** «Источник» as the reel will draw it, laid out for a tall frame and for the others. */
+const captionOf = (p: Post) => { const s = captionSources(sourcesOf(p), p.content.text ?? ""); return { tall: sourceCaption(s, true), wide: sourceCaption(s, false) }; };
 const postView = (p: Post) => ({
   id: p.id, n: p.n, surah: p.surah, from: p.from, to: p.to, title: title(p), state: p.state, text: p.content.text ?? "", edited: p.edited,
   // Блокнот поста: у кусочка книги — номер места в «Наборе» (pid), у своей мысли — note.
@@ -51,7 +58,7 @@ const postView = (p: Post) => ({
     k: x.k, book: sourceTitle(x), bookId: x.book ?? x.src ?? "", word: x.word ?? "", text: x.text, tag: pieceTag(x.tag),
     ...(x.note ? { note: true } : { pid: x.pid ?? `p${i + 1}` }), ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}), ...(x.ar ? { hasAr: true } : {}),
   })),
-  poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "", pool: Boolean(p.content.pool), stale: Boolean(p.content.stale),
+  poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "", pool: Boolean(p.content.pool), stale: Boolean(p.content.stale), caption: captionOf(p), ...(p.content.lib ? { lib: p.content.lib } : {}),
   theme: p.content.theme ? { title: p.content.theme.title, focus: p.content.theme.focus, wide: p.content.theme.wide, change: p.content.theme.change ?? null, verdict: p.content.theme.verdict ?? null, ask: Boolean(p.content.theme.ask) } : null, maxChars: p.content.maxChars ?? null, recite: p.content.recite ?? null, size: p.content.size ?? null, sizes: p.content.sizes ?? [],
 });
 
@@ -118,6 +125,16 @@ factory.post("/once", async (c) => {
   await updateCycle(c.env, cy.id, { settings, cursor: settings.start, ...(like?.template ? { template: like.template, status: "active" as const } : {}) });
   await start(c.env, cy.id);
   return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
+});
+
+/** «В ролик» на кусочке «Библиотеки тафсиров» (Mi 2026-12-22): пост с его аятами и текстом слово в слово, без ИИ. */
+const FromLibrarySchema = z.object({ id: z.string().regex(/^[0-9a-z]{1,10}$/), from: z.number().int().min(1).max(286).optional(), to: z.number().int().min(1).max(286).optional() });
+factory.post("/from-library", async (c) => {
+  const r = FromLibrarySchema.safeParse(await c.req.json().catch(() => null));
+  if (!r.success || (r.data.from === undefined) !== (r.data.to === undefined)) return c.json({ error: "bad_request" }, 400);
+  const { id, from, to } = r.data;
+  const x = await postFromLibrary(c.env, c.get("user").id, id, from === undefined ? undefined : { from, to: to! }, (p) => { try { c.executionCtx.waitUntil(p); } catch { /* без контекста (тесты) работа идёт сама */ } });
+  return c.json({ cycle: x.cycle.id, post: x.postId, hasTemplate: Boolean(x.cycle.template), again: x.again });
 });
 
 factory.get("/cycles/:id", async (c) => {
@@ -209,7 +226,12 @@ factory.post("/cycles/:id/more", async (c) => {
 factory.get("/cycles/:id/feed", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
   if (!cy) return c.json({ error: "not_found" }, 404);
-  const posts = await listPosts(c.env, cy.id, FEED_STATES, 24);
+  // «Из библиотеки»: the place sent last stands first; the post named in the address is there however old it is.
+  const posts = await listPosts(c.env, cy.id, FEED_STATES, 24, cy.settings.pick), want = c.req.query("post");
+  if (want && !posts.some((p) => p.id === want)) {
+    const p = await getPost(c.env, want, c.get("user").id);
+    if (p && p.cycleId === cy.id && FEED_STATES.includes(p.state)) posts.push(p);
+  }
   return c.json({ cycle: await cycleView(c.env, cy), template: cy.template, posts: posts.map(postView) });
 });
 
@@ -239,6 +261,7 @@ factory.put("/posts/:id", async (c) => {
     patch.state = b.state as PostState;
   }
   await updatePost(c.env, p.id, patch);
+  if (patch.state === "ready") await countUses(c.env, p, content.parts ?? []).catch((e) => console.error("factory uses", e));
   if (patch.state === "ready" && typeof b.jobId === "string") await queuePost(c.env, p, b.jobId).catch((e) => console.error("factory queue", e));
   return c.json(postView((await getPost(c.env, p.id, null))!));
 });
@@ -351,8 +374,7 @@ factory.post("/posts/:id/plain", async (c) => {
 factory.get("/posts/:id/sources", async (c) => {
   const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
   if (!p) return c.json({ error: "not_found" }, 404);
-  const sources = (p.content.parts ?? []).filter((x) => (x.book || x.src) && !x.note).map((x) => ({ k: x.k, book: x.src ?? x.book!, text: x.text, ...(x.ar ? { ar: x.ar } : {}), ...(x.translated ? { translated: true } : {}), ...(x.tag ? { tag: x.tag } : {}) }));
-  return c.json({ sources });
+  return c.json({ sources: sourcesOf(p) });
 });
 /**
  * «Длина ролика»: 1, 2 или 3 минуты; длиннее — ИИ добирает из набора в блокнот и пишет пост заново. Длины работают

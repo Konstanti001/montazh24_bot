@@ -14,6 +14,7 @@ apps/worker/            Cloudflare Worker (TypeScript, Hono)
   src/lib/llm.ts        Claude: правка стиля по тексту и создание стиля по описанию
   src/factory/          «Контент-завод»: циклы Коран-рилсов (отдельный модуль, остальной код берёт через bridge.ts)
   src/lib/tafsir-library.ts  «Библиотека тафсиров»: база мест с темами и поиском без нейросети (страница public/app/library/)
+  src/factory/library-post.ts  «В ролик»: место библиотеки становится постом ленты «Из библиотеки»
   src/container.ts      Durable Object, который управляет контейнером монтажа
   public/app/           Telegram Mini App (обычный HTML/JS, без сборки)
   migrations/           схема базы D1

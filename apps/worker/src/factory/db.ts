@@ -38,6 +38,8 @@ export interface PostContent {
   pool?: boolean;
   /** The notebook was changed after the text was written: «Создать текст» makes it anew. */
   stale?: boolean;
+  /** The place of «Библиотека тафсиров» the post was made of («В ролик»). */
+  lib?: string;
 }
 export interface Post {
   id: string; cycleId: string; userId: number; n: number; surah: number; from: number; to: number;
@@ -99,8 +101,8 @@ export async function deleteCycle(env: Env, id: string): Promise<void> {
 }
 
 const marks = (list: readonly string[]) => list.map(() => "?").join(", ");
-export async function listPosts(env: Env, cycleId: string, states: readonly PostState[], limit = 40): Promise<Post[]> {
-  const r = await env.DB.prepare(`SELECT * FROM factory_posts WHERE cycle_id = ? AND state IN (${marks(states)}) ORDER BY n LIMIT ?`).bind(cycleId, ...states, limit).all<PostRow>();
+export async function listPosts(env: Env, cycleId: string, states: readonly PostState[], limit = 40, newest = false): Promise<Post[]> {
+  const r = await env.DB.prepare(`SELECT * FROM factory_posts WHERE cycle_id = ? AND state IN (${marks(states)}) ORDER BY n ${newest ? "DESC " : ""}LIMIT ?`).bind(cycleId, ...states, limit).all<PostRow>();
   return r.results.map(postOf);
 }
 export async function countPosts(env: Env, cycleId: string, states: readonly PostState[]): Promise<number> {
@@ -114,6 +116,12 @@ export async function postCounts(env: Env, cycleId: string): Promise<Record<stri
 export async function getPost(env: Env, id: string, userId: number | null): Promise<Post | null> {
   const r = await env.DB.prepare(`SELECT * FROM factory_posts WHERE id = ?`).bind(id).first<PostRow>();
   return r && (userId === null || r.user_id === userId) ? postOf(r) : null;
+}
+/** «В ролик»: a post of the same place and ayahs the owner has not sent to be made yet. */
+export async function openLibraryPost(env: Env, cycleId: string, lib: string, u: { surah: number; from: number; to: number }): Promise<string | null> {
+  const r = await env.DB.prepare(`SELECT id FROM factory_posts WHERE cycle_id = ? AND state IN (${marks(FEED_STATES)}) AND surah = ? AND ayah_from = ? AND ayah_to = ? AND json_extract(content, '$.lib') = ? LIMIT 1`)
+    .bind(cycleId, ...FEED_STATES, u.surah, u.from, u.to, lib).first<{ id: string }>();
+  return r?.id ?? null;
 }
 export async function addPost(env: Env, c: Cycle, u: { surah: number; from: number; to: number }, content?: PostContent): Promise<string> {
   const id = crypto.randomUUID(), now = Date.now();

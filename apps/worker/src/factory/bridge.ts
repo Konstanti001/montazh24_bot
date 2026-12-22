@@ -11,6 +11,8 @@ export { hmacSha256, safeEqual, toHex } from "../lib/crypto.ts";
 export { webLinkTo, webOwner, webPassFromLink, webPassUser } from "../lib/webpass.ts";
 export { Telegram } from "../lib/telegram.ts";
 export { addSubtopic, subtopicEdits, themeNames } from "../lib/themes.ts";
+/** «Библиотека тафсиров»: место, которое владелец отправил в ролик, и соседние места к тем же аятам. */
+export { countUses, libraryPlace, placeNo, searchLibrary, type LibraryCard } from "../lib/tafsir-library.ts";
 export { meaningMedia } from "../lib/stock-meaning.ts";
 /** Очередь публикаций (Mi 2026-12-22): смонтированный пост встаёт в неё сам, время выхода — из настроек треда. */
 export { enqueue as queueReel, laneChanged, putLane } from "../lib/publish-queue.ts";

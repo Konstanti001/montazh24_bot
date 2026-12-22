@@ -5,14 +5,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as page from "../apps/worker/public/app/quran/zones.js";
 import { logoInStack as pageInStack } from "../apps/worker/public/app/quran/frame.js";
-import { ZONE_GAPS, stackZones, logoDesignY, logoBaseY, logoInStack, cleanZones, frameBars } from "../packages/shared/src/index.ts";
+import { SOURCE_LOOK, sourcePlace, sourceRuleColor, ZONE_GAPS, stackZones, logoDesignY, logoBaseY, logoInStack, cleanZones, frameBars } from "../packages/shared/src/index.ts";
 
 /** Повторяемые «случайные» числа: один и тот же набор подписей при каждом прогоне. */
 function rng(seed) {
   let s = seed >>> 0;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 }
-const IDS = ["lb", "ln", "hd", "tp", "logo", "rec"];
+const IDS = ["lb", "ln", "hd", "tp", "logo", "rec", "src"];
 
 function units(r, H) {
   const out = [];
@@ -35,6 +35,17 @@ test("просветы и проход одинаковы на странице 
   for (let i = 0; i < 400; i++) {
     const H = 600 + r() * 1400, us = units(r, H), top = r() < 0.5 ? 0 : r() * 300;
     assert.deepEqual(page.stackZones(us, H, top), stackZones(us, H, top), `набор ${i}: ${JSON.stringify(us)}`);
+  }
+});
+
+test("сноска «Источник»: вид, место и цвет линии одинаковы на странице и в ролике (Mi 2026-12-22)", () => {
+  for (const [k, v] of Object.entries(page.SOURCE_LOOK)) assert.deepEqual(v, SOURCE_LOOK[k], k);
+  for (const d of [null, {}, { bars: 0.12 }, { barTop: 0.1146, barBottom: 0.1823, barEdge: "gold", color: "#E8C872" }, { line: "under", color: "#E8C872" }, { line: "none", color: "#E8C872" }]) {
+    for (const [W, H] of [[1080, 1920], [1080, 1350], [1080, 1080], [1920, 1080]]) {
+      const { room, ...at } = sourcePlace(d, W, H);
+      assert.deepEqual(page.sourcePlace(d, W, H), at, JSON.stringify([d, W, H])); assert.ok(room > 0);
+    }
+    assert.equal(page.sourceRuleColor(d), sourceRuleColor(d));
   }
 });
 

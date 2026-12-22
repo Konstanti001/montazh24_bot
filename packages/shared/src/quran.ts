@@ -3,6 +3,7 @@ import type { Word } from "./jobs.ts";
 import type { Phrase } from "./translate.ts";
 import { CHECKED_SPLITS } from "./quran-checked.ts";
 import { QrStyleSchema } from "./qrstyle.ts";
+import { SourceCaptionSchema } from "./source-look.ts";
 
 /**
  * Ветка «Коран → Reels». Текст аятов, переводы и аудио чтецов берутся из источника как есть:
@@ -563,6 +564,8 @@ export const QuranPartSchema = z.object({
    * dalil.ts). The reel then carries a small QR code with `dalilLink(id)`, and the description the same link.
    */
   dalil: z.string().regex(/^[a-z0-9]{8}$/).optional(),
+  /** «Источник» (Mi 2026-12-22): the footnote with the author, the book and whose words, while the tafsir is read; laid out by the Worker. */
+  source: SourceCaptionSchema.optional(),
   /** Whose tafsirs the reel's text is made of («ат-Табари», «Ибн Касир»), the most used first: named in the caption. */
   books: z.array(z.string().max(60)).max(20).optional(),
   /**
