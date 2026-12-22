@@ -72,6 +72,9 @@ export function leadOf(text: string, max = LEAD_MAX): string {
   return head.split("«").length > head.split("»").length ? `${head}»` : head;
 }
 
+/** «…», the last full stop after the quotes, as Russian typography has it; the words are not touched. */
+const quoted = (s: string) => (/[^.]\.$/.test(s) ? `«${s.slice(0, -1)}».` : `«${s}»`);
+
 const surahTag = (n: number) => {
   const name = SURAH_NAMES[n - 1] ?? "";
   // «#Сад», «#Нух» alone mean other things.
@@ -94,11 +97,12 @@ export function quranPost(job: Pick<JobRow, "text_spec">, src: LinkSource): Post
     // Without a tafsir the ayahs speak for themselves: their translation as the source gives it, whole or not at all.
     const tr = own.map((a) => (a.tr ?? "").trim()).filter(Boolean).join(" ");
     if (/[а-яё]/i.test(tafsir)) parts.push(leadOf(tafsir));
-    else if (/[а-яё]/i.test(tr) && tr.length <= LEAD_MAX) parts.push(`«${tr}»`);
+    else if (/[а-яё]/i.test(tr) && tr.length <= LEAD_MAX) parts.push(quoted(tr));
 
     const about: string[] = [];
     const reciter = QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? q.reciterTitle?.ru;
-    if (reciter && q.read !== "tr") about.push(`Чтец: ${reciter}`);
+    // «Неизвестный исполнитель 2» — an audio file's empty tag, not a name to show.
+    if (reciter && !/^(неизвестн|unknown)/i.test(reciter) && q.read !== "tr") about.push(`Чтец: ${reciter}`);
     const book = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir]?.title.replace(/\s*\(.*\)$/, "") : undefined;
     if (q.books?.length) about.push(`По тафсирам: ${q.books.slice(0, 4).join(", ")}${q.books.length > 4 ? " и другие" : ""}`);
     else if (book && !isDalilId(q.dalil)) about.push(/^(Тафсир|Хадисы)/.test(book) ? book : `Тафсир: ${book}`);
