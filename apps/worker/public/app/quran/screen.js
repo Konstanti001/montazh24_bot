@@ -2,7 +2,7 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261222src";
+import { stackZones } from "./zones.js?v=20261223fit";
 import { mountDrum } from "./drum.js?v=20261221smooth";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
@@ -115,11 +115,20 @@ export function mountScreen(A, H) {
   const PAGES = { tafsir: () => H.openTafsir(), voice: () => H.openVoice(), editor: () => H.openEditor(), frames: () => H.openFrames(), logo: () => H.openLogo() };
 
   // ---------- карточки видов ----------
+  let pwNow = 0;
+  /**
+   * Ширина телефона (`--pw`) пишется прямо на распорки, карточки и телефоны. Через `--pw: inherit` от ленты Safari оставлял
+   * карточкам прежнее значение (ошибка WebKit 325900): карточки собрались, пока в редакторе стиля была открыта клавиатура,
+   * клавиатура ушла, а телефон так и стоял маленьким (Mi 2026-12-22).
+   */
+  function putPw(pw) { pwNow = pw; pins.querySelectorAll(".sp, .ph, .pv").forEach((e) => { e.style.setProperty("--pw", `${pw}px`); }); }
   function buildPins() {
-    pins.innerHTML = A.looks().map((l) => `<div class="ph" data-id="${l.id}" role="radio" tabindex="0" aria-checked="false" aria-label="Вид «${esc(l.title)}»">`
+    const edge = `<i class="sp" aria-hidden="true"></i>`;
+    pins.innerHTML = edge + A.looks().map((l) => `<div class="ph" data-id="${l.id}" role="radio" tabindex="0" aria-checked="false" aria-label="Вид «${esc(l.title)}»">`
       + `<span class="pv"><span class="scr"><span class="fr"><span class="pk-pbg"><span class="shot on"><canvas></canvas></span><span class="shot"><canvas></canvas></span><i class="fxv"></i></span>`
       + `<i class="pk-pfx vig"></i><i class="pk-pfx pk-pgrain"></i><span class="pk-pdim"></span><span class="txt"></span><span class="qrl"></span><i class="guide"></i></span><i class="fld t"></i><i class="fld b"></i><span class="sten"></span></span></span>`
-      + `<span class="pk-pn">${esc(l.title)}</span></div>`).join("");
+      + `<span class="pk-pn">${esc(l.title)}</span></div>`).join("") + edge;
+    if (pwNow) putPw(pwNow);
   }
   const scaleOf = (el) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1);
   /**
@@ -540,11 +549,12 @@ export function mountScreen(A, H) {
    * Размер телефона: сколько позволяет место между строкой наверху и капсулами (с воздухом сверху и снизу), но не шире
    * 64 % ленты, чтобы соседи оставались видны. На низком экране и под открытой плашкой телефон уменьшается целиком.
    */
+  let laid = "";
   function layout(forcePw) {
     const W = pins.clientWidth, sh = stage.clientHeight;
     const air = clamp((sh - 300) * 0.08, 4, 24);
     const pw = forcePw > 0 ? forcePw : Math.max(110, Math.floor(Math.min(W * 0.64, ((sh - 9 - 12 - 8 - 19 - 2 * air) * 9) / 16)));
-    pins.style.setProperty("--pw", `${pw}px`);
+    putPw(pw); laid = `${W}x${sh}`;
     geo = null; trackW = 0;
     // Сначала все чтения высоты, потом все записи (правило плавности): чтение после записи в цикле заставляло браузер
     // заново раскладывать ленту на каждой карточке — на пути клавиатуры это было 1,4 с из 1,6 с работы (замер 2026-12-21).
@@ -1519,7 +1529,11 @@ export function mountScreen(A, H) {
     // Клавиатура и поворот меняют окно несколькими шагами: экран пересчитывается не чаще раза за кадр. Кадр, запрошенный
     // из события resize, рисуется в том же кадре, поэтому лента не отстаёт от окна.
     let rzRaf = 0;
-    window.addEventListener("resize", () => { if (!rzRaf) rzRaf = requestAnimationFrame(() => { rzRaf = 0; layout(); paintAllText(); hdrFit(); }); });
+    const refit = () => { layout(); paintAllText(); hdrFit(); };
+    window.addEventListener("resize", () => { if (!rzRaf) rzRaf = requestAnimationFrame(() => { rzRaf = 0; refit(); }); });
+    // Событие resize на iPhone приходит раньше, чем страница получит новую высоту (клавиатура ушла), а кнопки внизу меняют
+    // высоту и вовсе без него. Поэтому место телефона сторожим ещё и по самому блоку; пересчёт только при другом размере.
+    if ("ResizeObserver" in window) new ResizeObserver(() => { if (stage.clientHeight && laid !== `${pins.clientWidth}x${stage.clientHeight}`) refit(); }).observe(stage);
     // Экран стоит на месте. Запасной ход для браузеров без overflow: clip: если страницу или экран всё же прокрутило, возвращаем.
     // Пока открыта клавиатура, iPhone сам сдвигает страницу к полю ввода: не мешаем, а возвращаем, когда поле отпустили.
     const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "");
