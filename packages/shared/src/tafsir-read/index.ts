@@ -2,6 +2,12 @@
 import type { ReadPlace } from "../tafsir-read.ts";
 import { PLACES as S1 } from "./1.ts";
 import { PLACES as S73 } from "./73.ts";
+import { PLACES as S87 } from "./87.ts";
+import { PLACES as S88 } from "./88.ts";
+import { PLACES as S89 } from "./89.ts";
+import { PLACES as S90 } from "./90.ts";
+import { PLACES as S91 } from "./91.ts";
+import { PLACES as S92 } from "./92.ts";
 import { PLACES as S93 } from "./93.ts";
 import { PLACES as S94 } from "./94.ts";
 import { PLACES as S95 } from "./95.ts";
@@ -25,4 +31,4 @@ import { PLACES as S112 } from "./112.ts";
 import { PLACES as S113 } from "./113.ts";
 import { PLACES as S114 } from "./114.ts";
 
-export const READ_BY_SURAH: Record<number, ReadPlace[]> = { 1: S1, 73: S73, 93: S93, 94: S94, 95: S95, 96: S96, 97: S97, 98: S98, 99: S99, 100: S100, 101: S101, 102: S102, 103: S103, 104: S104, 105: S105, 106: S106, 107: S107, 108: S108, 109: S109, 110: S110, 111: S111, 112: S112, 113: S113, 114: S114 };
+export const READ_BY_SURAH: Record<number, ReadPlace[]> = { 1: S1, 73: S73, 87: S87, 88: S88, 89: S89, 90: S90, 91: S91, 92: S92, 93: S93, 94: S94, 95: S95, 96: S96, 97: S97, 98: S98, 99: S99, 100: S100, 101: S101, 102: S102, 103: S103, 104: S104, 105: S105, 106: S106, 107: S107, 108: S108, 109: S109, 110: S110, 111: S111, 112: S112, 113: S113, 114: S114 };
