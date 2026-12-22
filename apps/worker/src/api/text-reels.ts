@@ -359,14 +359,14 @@ textReels.get("/jobs/:id", async (c) => {
   return c.json({ spec: JSON.parse(row.text_spec), brandbook: JSON.parse(row.brandbook), projectId: row.project_id });
 });
 
-/** «Найти голос в ElevenLabs»: Russian voices of the library, their samples and «Добавить». */
+/** «Найти голос в ElevenLabs»: Russian or Arabic voices of the library, their samples and «Добавить». */
 textReels.get("/voices/library", async (c) => {
   if (!elevenAllowed(c.env, c.get("user").id)) throw new TextReelError("eleven_closed", 403);
   if (!c.env.ELEVENLABS_API_KEY) return c.json({ error: "no_eleven", detail: "Ключ ElevenLabs ещё не добавлен." }, 409);
   const q = c.req.query();
   try {
     return c.json(await elevenLibrary(c.env, {
-      gender: q.gender === "female" ? "female" : "male", calm: q.calm === "1", search: String(q.search ?? "").trim().slice(0, 60),
+      lang: q.lang === "ar" ? "ar" : "ru", gender: q.gender === "female" ? "female" : "male", calm: q.calm === "1", search: String(q.search ?? "").trim().slice(0, 60),
       page: Math.min(200, Math.max(0, Math.floor(Number(q.page)) || 0)),
     }));
   } catch (e) {

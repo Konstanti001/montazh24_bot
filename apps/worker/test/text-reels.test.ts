@@ -225,7 +225,7 @@ test("«Найти голос в ElevenLabs»: Russian voices of the library, sa
     if (!url.includes("api.elevenlabs.io")) return prev(u as string, init);
     asked.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (url.includes("/shared-voices")) return Response.json({ has_more: true, voices: [
-      { voice_id: "stan", public_owner_id: "own1", name: "Stanislav - Deep and Warm", gender: "male", age: "middle_aged", descriptive: "calm", accent: "moscow", preview_url: "https://x/en.mp3", verified_languages: [{ language: "ru", preview_url: "https://x/ru.mp3" }] },
+      { voice_id: "stan", public_owner_id: "own1", name: "Stanislav - Deep and Warm", gender: "male", age: "middle_aged", descriptive: "calm", accent: "moscow", preview_url: "https://x/en.mp3", verified_languages: [{ language: "ru", preview_url: "https://x/ru.mp3" }, { language: "ar", accent: "modern standard", preview_url: "https://x/ar.mp3" }] },
       { voice_id: "bad/../id", public_owner_id: "own1", name: "Bad" },
       { voice_id: "oraz", public_owner_id: "own2", name: "Oraz - Deep", descriptive: "resonant", preview_url: "javascript:x", verified_languages: null },
     ] });
@@ -244,6 +244,10 @@ test("«Найти голос в ElevenLabs»: Russian voices of the library, sa
     assert.equal(r.more, true);
     const p = new URL(asked[0]!.url).searchParams;
     assert.deepEqual([p.get("language"), p.get("page"), p.get("descriptives"), p.get("use_cases"), p.get("include_custom_rates")], ["ru", "2", "calm", "narrative_story", "false"]);
+    // «Арабские»: the same search in Arabic, with the Arabic sample and accent.
+    const ar = (await (await s.call("/text-reels/voices/library?lang=ar", OWNER)).json()) as any;
+    assert.deepEqual([ar.voices[0].preview, ar.voices[0].note], ["https://x/ar.mp3", "литературный арабский, спокойный, средних лет"]);
+    assert.equal(new URL(asked.at(-1)!.url).searchParams.get("language"), "ar");
     assert.equal((await s.call("/text-reels/voices/library", USER)).status, 403);
     assert.equal((await s.call("/text-reels/voices/library", USER, { id: "stan", owner: "own1", name: "x" })).status, 403);
     assert.equal((await s.call("/text-reels/voices/library", OWNER, { id: "../x", owner: "own1", name: "x" })).status, 400);
