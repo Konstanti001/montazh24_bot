@@ -2,7 +2,7 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261221qre";
+import { stackZones } from "./zones.js?v=20261222src";
 import { mountDrum } from "./drum.js?v=20261221smooth";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
@@ -760,6 +760,8 @@ export function mountScreen(A, H) {
       rec: () => [["Чтец", () => H.openReciters()], ...mv("rec"), ["Скрыть", () => setFlag("reciter", false)]],
       head: () => [["Изменить", editTitle], ...mv("head"), ["Скрыть", () => setFlag("titleOn", false)]],
       topic: () => [...mv("topic"), ["Скрыть", () => setFlag("topic", false)]],
+      // Сноска «кто сказал» (Mi 2026-12-22): что в ней, решает текст поста, здесь её переносят или убирают.
+      src: () => [...mv("src"), ["Скрыть", () => setFlag("srcOn", false)]],
       // Логотип в углу или на своём месте из «Настройки → Логотип» стоит там же, где в ролике: переносится только тот, что посередине.
       logo: () => [["Настроить", () => H.openLogo()], ...(el.closest('[data-u="logo"]') ? mv("logo") : []), ["Скрыть", () => setFlag("logoOn", false)]],
       // «Паспорт ролика»: QR-код на страницу источников цитат стоит на своём месте, как логотип в углу.
@@ -788,7 +790,9 @@ export function mountScreen(A, H) {
   }
 
   // ---------- капсулы «что на кадре» ----------
-  const CHIPS = [["arOn", "Арабский"], ["trOn", "Перевод"], ["num", "Номер"], ["label", "Сура · аят"], ["reciter", "Чтец"], ["titleOn", "Заголовок"], ["topic", "Тема"], ["logoOn", "Логотип"], ["qrOn", "QR-код"]];
+  const CHIPS = [["arOn", "Арабский"], ["trOn", "Перевод"], ["num", "Номер"], ["label", "Сура · аят"], ["reciter", "Чтец"], ["titleOn", "Заголовок"], ["topic", "Тема"], ["logoOn", "Логотип"], ["srcOn", "Источник"], ["qrOn", "QR-код"]];
+  /** «Тема» — где открыты «Аяты по темам», «QR-код» — где открыты «Цитаты», «Источник» — у постов «Контент-завода». */
+  const chipList = () => CHIPS.filter(([k]) => (k !== "topic" || H.topicsOn()) && (k !== "qrOn" || H.quotesOn()) && (k !== "srcOn" || H.srcCan()));
   const PER = { num: 1, label: 1, reciter: 1, topic: 1 };
   const flag = (k) => (PER[k] ? P()[k] : S[k]);
   function setFlag(k, v) {
@@ -796,18 +800,24 @@ export function mountScreen(A, H) {
     if (PER[k]) { paintText(curPin()); hlWord(); } else paintAllText();
     chipsPaint(); dxPaint();
   }
-  /** Капсулы. «Тема» есть только там, где открыты «Аяты по темам» (как тумблер «Тема» раньше). */
+  /** Капсулы (какие — chipList). */
   // Тот же набор не собирается заново, а новая капсула сразу встаёт включённой или выключенной: иначе зелёные галочки
   // гасли и проявлялись при каждом открытии экрана (Mi 2026-12-20: «моргает панель»).
   let chipSet = "";
   function buildChips() {
-    const list = CHIPS.filter(([k]) => (k !== "topic" || H.topicsOn()) && (k !== "qrOn" || H.quotesOn()));
+    const list = chipList();
     const set = list.map(([k]) => k).join("|");
     if (set === chipSet) return;
     chipSet = set;
     chips.innerHTML = list.map(([k, t]) => { const on = !!flag(k); return `<button type="button" class="cp${on ? " on" : ""}" data-k="${k}" role="switch" aria-checked="${on}"><i></i>${t}</button>`; }).join("");
   }
-  chips.addEventListener("click", (e) => { const b = e.target.closest(".cp"); if (b) setFlag(b.dataset.k, !flag(b.dataset.k)); });
+  chips.addEventListener("click", (e) => {
+    const b = e.target.closest(".cp"); if (!b) return;
+    const k = b.dataset.k, on = !flag(k);
+    setFlag(k, on);
+    // Сноска видна, пока звучит разъяснение: включили на аятах — полоска переходит к его началу.
+    if (k === "srcOn" && on && !S.playing && A.tl().tail && S.t < A.tl().total) seek(A.tl().total + 0.01);
+  });
   function chipsPaint() { chips.querySelectorAll(".cp").forEach((b) => { const on = !!flag(b.dataset.k); b.classList.toggle("on", on); b.setAttribute("aria-checked", on); }); }
 
   // ---------- слова и стеклянная плашка ----------
@@ -1278,7 +1288,7 @@ export function mountScreen(A, H) {
         + swRow("tafsir", "Тафсир после аятов", tfOn, false, tfOn ? H.tafsirLabel() : "")
         + `<button type="button" class="li" data-go="tafsir"${tfOn ? "" : " hidden"}><span class="nm">Какой тафсир и текст</span>${chev}</button>` : "") + `</div>`
       + (mp3 ? "" : `<div class="os-sec">На экране</div><div class="os-grp">`
-        + CHIPS.filter(([k]) => (k !== "topic" || H.topicsOn()) && (k !== "qrOn" || H.quotesOn())).map(([k, t]) => swRow(`f:${k}`, t, !!flag(k))).join("") + `</div>`
+        + chipList().map(([k, t]) => swRow(`f:${k}`, t, !!flag(k))).join("") + `</div>`
         + `<div class="os-sec">Кадры</div><div class="os-grp">`
         + row("frames", "Кадры и фото", picked ? `выбрано ${picked}` : H.cfg().stock ? "по смыслу аятов" : "спокойный фон")
         + `<button type="button" class="li" data-cyc="fit"><span class="nm">Менять кадры</span><span class="val ck-v">${FIT_T[S.fit] || ""}</span></button></div>`);

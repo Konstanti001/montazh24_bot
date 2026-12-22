@@ -5,6 +5,7 @@ import { beatPicks,
   frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
   QURAN_RECITERS, QURAN_RECITERS_AR, type BuiltinReciter, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLang, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText, ttsParallel, restSpeed, reelQr,
+  sourceCaptionText,
 } from "@montazher/shared";
 import { probe, run, runOk, wasInterrupted } from "./ffmpeg.ts";
 import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
@@ -722,6 +723,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
         ids: r.groups.length === r.spans.length ? r.groups : r.spans.map((_, i) => [i]),
       };
       labels = r.labels.length ? r.labels : undefined;
+      let tafsirAt: number | null = null;
       if (tafsir) {
         const joined = await joinTafsir(dir, r.path, r.duration, tafsir.path);
         const placed = tafsir.words.map((w) => ({ ...w, start: round3(w.start + joined.offset), end: round3(w.end + joined.offset) }));
@@ -737,6 +739,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
           if (!b.subtitles.translation.on) b = { ...b, subtitles: { ...b.subtitles, translation: { ...b.subtitles.translation, on: true } } };
         }
         voice = { path: joined.path, words, duration: joined.duration };
+        tafsirAt = joined.offset;
       }
       // The name stays to the very end, over the tafsir too.
       if (labels) labels[labels.length - 1]!.end = voice.duration + TAIL_SEC;
@@ -754,6 +757,10 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
         const r = spec.quran.reciter as BuiltinReciter, own = spec.quran.reciterTitle;
         const name = b.subtitles.reciter.lang === "ru" ? (own?.ru ?? QURAN_RECITERS[r]) : (own?.ar || own?.ru || QURAN_RECITERS_AR[r]);
         (labels ??= []).push({ text: name, start: 0, end: voice.duration + TAIL_SEC, kind: "reciter" });
+      }
+      // «Источник» (Mi 2026-12-22): the footnote with the author and the book, while the tafsir is read.
+      if (tafsirAt !== null && spec.quran.source) {
+        (labels ??= []).push({ text: sourceCaptionText(spec.quran.source), rows: spec.quran.source.rows, start: tafsirAt, end: voice.duration + TAIL_SEC, kind: "source" });
       }
       const to = tr || (spec.quran.tafsir ? tafsirLang(spec.quran.tafsir.slug, spec.quran.tafsir.text) : "");
       if (to && phrases.length) translation = { to, phrases };

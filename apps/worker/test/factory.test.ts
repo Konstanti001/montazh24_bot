@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
+import { globalAyah, SURAH_AYAHS } from "@montazher/shared";
 import { factory } from "../src/factory/api.ts";
 import { factoryTick, runFactoryMessage } from "../src/factory/engine.ts";
+import { bookStats, runLibraryMessage, searchLibrary } from "../src/lib/tafsir-library.ts";
 import { webLink, webOwner, webPassFromLink, webPassUser, ZAVOD_WEB, zavodMessage, zavodWebMessage } from "../src/factory/web.ts";
 
 const OWNER = 100, USER = 300;
@@ -26,7 +28,7 @@ function setup(extra: Record<string, unknown> = {}) {
     bind: (...a: unknown[]) => stmt(sql, a),
     async all() { return { results: db.prepare(sql).all(...(args as never[])) }; },
     async first() { return db.prepare(sql).get(...(args as never[])) ?? null; },
-    async run() { const r = db.prepare(sql).run(...(args as never[])); return { meta: { changes: Number(r.changes) } }; },
+    async run() { const p = db.prepare(sql); if (/^\s*SELECT/i.test(sql)) return { results: p.all(...(args as never[])), meta: { changes: 0 } }; return { meta: { changes: Number(p.run(...(args as never[])).changes) } }; },
   });
   const now = Date.now();
   for (const id of [OWNER, USER]) db.prepare(`INSERT INTO users (id, period_start, credits, created_at) VALUES (?, ?, 3, ?)`).run(id, now, now);
@@ -55,7 +57,7 @@ function withFetch(asked: { quotes: number; pick: number; write?: number; system
     const s = String(u);
     if (s.includes("alquran.cloud")) {
       const m = new URL(s).pathname.match(/^\/v1\/surah\/(\d+)\/([\w.-]+)$/)!;
-      return Response.json({ code: 200, data: { number: Number(m[1]), ayahs: Array.from({ length: 7 }, (_, i) => ({ number: i + 1, numberInSurah: i + 1, text: m[2] === "quran-uthmani" ? ar(i) : `Аят ${i + 1}` })) } });
+      return Response.json({ code: 200, data: { number: Number(m[1]), ayahs: Array.from({ length: SURAH_AYAHS[Number(m[1]) - 1]! }, (_, i) => ({ number: globalAyah(Number(m[1]), i + 1), numberInSurah: i + 1, text: m[2] === "quran-uthmani" ? ar(i) : `Аят ${i + 1}` })) } });
     }
     if (s.includes("tafsir_api")) return Response.json({ text: BOOK });
     if (s.includes("api.anthropic.com")) {
@@ -481,6 +483,48 @@ test("смонтированный пост сам встаёт в очеред�
     // Время треда поменяли — ролик в очереди переехал.
     await json(`/factory/cycles/${c.id}`, { settings: { ...settings, times: ["21:00"] } }, "PUT");
     assert.equal(hhmm((db.prepare(`SELECT slot_at FROM publish_queue`).get() as any).slot_at), "21:00");
+  } finally { restore(); }
+});
+
+test("«В ролик» (Mi 2026-12-22): место библиотеки — готовый пост с аятами и текстом слово в слово, без ИИ; сноска, счёт по книгам", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[], user: [] as string[] };
+  const restore = withFetch(asked);
+  try {
+    const { json, call, env, db } = setup();
+    await runLibraryMessage(env, 0);
+    const found = await searchLibrary(env, { q: "73:5" }), place = found.cards.find((x) => x.read && x.by === "Катада")!;
+    assert.equal((await call("/factory/from-library", USER, { id: place.id })).status, 403, "только владельцу");
+    for (const bad of [{}, { id: "../x" }, { id: place.id, from: 2 }]) assert.equal((await call("/factory/from-library", OWNER, bad)).status, 400);
+    assert.equal((await call("/factory/from-library", OWNER, { id: "zz" })).status, 404);
+    assert.equal((await (await call("/factory/from-library", OWNER, { id: place.id, from: 5, to: 99 })).json() as any).error, "bad_ayahs");
+
+    // Вид берётся у треда, где он уже одобрен; своя лента одна на все места.
+    const c = await json("/factory/cycles", { name: "Слова" });
+    await json(`/factory/cycles/${c.id}/template`, { prefs: { pin: "night", srcOn: false } }, "PUT");
+    const r = await json("/factory/from-library", { id: place.id, from: 1, to: 5 });
+    assert.deepEqual([r.hasTemplate, r.again], [true, false]);
+    const feed = await json(`/factory/cycles/${r.cycle}/feed?post=${r.post}`), p = feed.posts[0];
+    assert.equal(feed.cycle.settings.pick, true); assert.equal(feed.template.pin, "night"); assert.ok(!("srcOn" in feed.template), "сноска в этой ленте включена сама");
+    assert.deepEqual([p.id, p.surah, p.from, p.to, p.state, p.lib], [r.post, 73, 1, 5, "review", place.id]);
+    assert.equal(p.text, place.ru.replace(/\*\*/g, ""), "текст книги слово в слово");
+    assert.equal(p.caption.tall.rows.map((x: any) => x.runs.map((y: any) => y.t).join("")).at(-1), "слова: Катада");
+    assert.deepEqual((await json(`/factory/posts/${p.id}/sources`)).sources[0].say, { who: ["Катада"] });
+    // Нажали ещё раз — открылся тот же пост; другие аяты — новый, и он стоит первым.
+    assert.deepEqual(await json("/factory/from-library", { id: place.id, from: 1, to: 5 }), { cycle: r.cycle, post: r.post, hasTemplate: true, again: true });
+    const own = await json("/factory/from-library", { id: place.id });
+    assert.equal(own.cycle, r.cycle); assert.equal((await json(`/factory/cycles/${r.cycle}/feed`)).posts[0].id, own.post);
+    // Движок эту ленту не трогает: сам он в неё ничего не готовит.
+    await factoryTick(env);
+    assert.equal((await json(`/factory/cycles/${r.cycle}/feed`)).posts.length, 2);
+    assert.equal(asked.quotes + asked.pick + asked.write, 0, "ИИ не спрашивали");
+
+    // Смонтировали: место и книга посчитаны один раз.
+    await json(`/factory/posts/${p.id}`, { state: "voiced" }, "PUT");
+    assert.equal((await bookStats(env))[place.book]!.reels, 0);
+    await json(`/factory/posts/${p.id}`, { state: "ready" }, "PUT");
+    assert.equal((await bookStats(env))[place.book]!.reels, 1);
+    assert.equal((await searchLibrary(env, { q: "73:5" })).cards.find((x) => x.id === place.id)!.used, 1);
+    assert.equal((db.prepare("SELECT COUNT(*) AS x FROM tafsir_uses").get() as any).x, 1);
   } finally { restore(); }
 });
 

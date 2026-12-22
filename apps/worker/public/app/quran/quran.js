@@ -5,8 +5,8 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
-import { initFrame } from "./frame.js?v=20261221posnum";
-import { mountScreen } from "./screen.js?v=20261222lib";
+import { initFrame } from "./frame.js?v=20261222src";
+import { mountScreen } from "./screen.js?v=20261222src";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -20,7 +20,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261222lib";
+import { openFactory, webPass } from "./factory.js?v=20261222src";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261221qrfit";
 const KEPT = "quran-config";
 /**
@@ -1074,7 +1074,7 @@ async function tafsirForBuild() {
     // «Паспорт ролика» (Mi 2026-12-19): the quotes in the text get a page of sources, a QR code and a link.
     ...(S.tf.mode === "quotes" && Q ? Q.passport() : {}),
     // Пост «Контент-завода»: текст пишет ИИ из блокнота поста, источники паспорта — этот блокнот.
-    ...(FZ?.sources ? await FZ.sources() : {}) };
+    ...(FZ?.sources ? await FZ.sources() : {}), ...(H.srcOn() ? { caption: true } : {}) };
 }
 /**
  * Выбор тафсира строками (Mi 2026-12-19, тафсир в виде единого экрана): по видам, у выбранного галочка. Библиотека
@@ -2388,6 +2388,7 @@ function applyPrefs(p, fromLink) {
   if (S.pin) setIf("labelOn", p.labelOn);
   syncLookRow();
   S.numMark = numMarkOf(p.numMark);
+  if (typeof p.srcOn === "boolean") S.srcOn = p.srcOn;
   if (p.stopFade && typeof p.stopFade === "object") S.stopFade = fadeFromPrefs(p.stopFade);
   // «Настройки → QR-код» (Mi 2026-12-21): вид кода в настройках человека; «Когда», выбранный до редактора, переходит туда.
   S.qrStyle = qrStyleOf(S.cfg?.qr?.style);
@@ -2413,6 +2414,7 @@ function collectPrefs() {
     subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked, topicOn: $("topicOn").checked, topicSrc: S.topicSrc || "ruku",
     pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf", stencil: !!S.stencil,
     ...(S.stopFade ? { stopFade: S.stopFade } : {}),
+    ...(typeof S.srcOn === "boolean" ? { srcOn: S.srcOn } : {}),
     ...(S.qrDragAt ? { qrDragAt: S.qrDragAt } : {}),
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
@@ -3030,6 +3032,12 @@ const H = {
   pickPost: (id) => FZ?.pick(id),
   locked: () => Boolean(FZ?.locked()),
   tailLines: () => FZ?.tail() || null,
+  // «Источник» (Mi 2026-12-22: «ещё один слой: кто сказал… внизу как сноска»): есть у постов «Контент-завода». Пока его
+  // не трогали, включён в треде «Из библиотеки» и выключен у остальных тредов: их вид владелец уже одобрил.
+  srcCan: () => Boolean(FZ?.srcCan()),
+  srcOn: () => Boolean(FZ?.srcCan() && (S.srcOn ?? FZ.srcDefault())),
+  setSrcOn(v) { S.srcOn = Boolean(v); savePrefsSoon(); },
+  source: (tall) => FZ?.caption(tall) || null,
   makeLabel: () => FZ?.makeLabel() || "",
   sumLead: () => FZ?.lead() || "",
   trNarration: () => trNarration(),
@@ -3157,7 +3165,7 @@ async function init() {
   try {
     S.cfg = S.cfg || kept || await fresh;
     if (cyc) {
-      FZ = await openFactory({ id: cyc, tpl: q.get("tpl") === "1", page: factoryPage(), prefs: S.cfg.prefs });
+      FZ = await openFactory({ id: cyc, tpl: q.get("tpl") === "1", post: q.get("post") || "", page: factoryPage(), prefs: S.cfg.prefs });
       S.cfg = { ...S.cfg, prefs: FZ.prefs(), project: null };
     }
   } catch (e) {

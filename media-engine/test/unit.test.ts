@@ -132,7 +132,7 @@ test("translation: phrases follow the cuts and sit under the main line", () => {
 test("ass: every style lets libass pick the text direction, so Arabic words keep their order when one is highlighted", () => {
   const ass = buildAss([{ w: "هذا", start: 0, end: 0.4 }, { w: "سيغير", start: 0.45, end: 0.9 }], parseBrandbook({}), { to: "ar", lines: [{ start: 0, end: 1, text: "x" }] });
   const styles = ass.split("\n").filter((l) => l.startsWith("Style: "));
-  assert.equal(styles.length, 7);
+  assert.equal(styles.length, 8);
   for (const s of styles) assert.match(s, /,-1$/);
 });
 
@@ -742,6 +742,17 @@ test("Quran single screen (Mi 2026-12-18): the reel lays the captions out like t
   assert.equal(field(sep, "Topic")[2], field(sepAlone, "Topic")[2], "заголовок не меняет размер перенесённой темы");
   const hung = buildAss(words, look("glass", { zones: {} }), tr, { fit: true, labels: [label, rec, head, topic] });
   assert.ok(Number(field(hung, "Topic")[2]) < Number(field(sepAlone, "Topic")[2]), "под заголовком тема — строка поменьше");
+
+  // «Источник» (Mi 2026-12-22): the footnote stands at the bottom left with its thin line, each row by itself, only in
+  // its own time; nothing of the user's text reaches the ASS as a command.
+  const src = { text: "x", kind: "source" as const, start: 2, end: 9, rows: [{ em: 40, runs: [{ t: "ар-Рази", b: true }, { t: ", «Мафатих{\\b1} аль-гайб»" }] }, { em: 34, runs: [{ t: "слова: Ибн Аббас, Ата" }] }] };
+  const foot = buildAss(words, look("night", { zones: {} }), tr, { fit: true, labels: [label, rec, src] });
+  const rows = foot.split("\n").filter((l) => /^Dialogue: 9,.*,Source,/.test(l));
+  assert.equal(rows.length, 2); assert.ok(rows.every((l) => l.includes(",0:00:02.00,0:00:09.00,")));
+  const ys = rows.map((l) => Number(/\\pos\([\d.]+,([\d.]+)\)/.exec(l)![1]));
+  assert.ok(ys[0]! < ys[1]! && ys[1]! <= 0.86 * 1920, `строки ${ys}`);
+  assert.ok(!/\{\\b1\}/.test(rows[0]!), "разметка из текста не проходит");
+  assert.equal(foot.split("\n").filter((l) => !/Source|\\p1/.test(l)).join("\n"), buildAss(words, look("night", { zones: {} }), tr, { fit: true, labels: [label, rec] }).split("\n").filter((l) => !/Source|\\p1/.test(l)).join("\n"), "остальное стоит как без сноски");
 
   // A QR code in the top corner (Mi 2026-12-21: a row, 446×218 under the player's bar): it stays put and the label and
   // the title with its theme go under it; on a window's edge it leaves the captions alone.

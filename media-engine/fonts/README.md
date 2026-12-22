@@ -21,3 +21,6 @@ Prata, Old Standard TT, Ysabeau, Marcellus, Cinzel.
 
 2026-12-17 (github.com/google/fonts, OFL 1.1; Noto Sans Arabic cut to Bold 700, width 100 with varLib.instancer --update-name-table):
 Noto Sans Arabic (все знаки Корана, как Noto Naskh/Kufi: в font-gaps не нужен).
+
+2026-12-22: Golos Text Medium (500), cut from the variable font of github.com/google/fonts (ofl/golostext) with
+`fonttools varLib.instancer`: the footnote «Источник» of a reel. Not in the catalog of subtitle fonts.

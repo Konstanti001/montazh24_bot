@@ -42,12 +42,14 @@ const meta = async () => (META ||= await api("/factory/meta"));
 // 0 — «Авто» (Mi 2026-12-22): ИИ берёт столько, сколько нужно, чтобы раскрыть смысл.
 const TALKS = [[0, "сколько нужно теме"], [30, "30 секунд"], [60, "1 минута"], [90, "1,5 минуты"], [120, "2 минуты"], [180, "3 минуты"]];
 const isOnce = (c) => !!c.settings?.once;
+const isPick = (c) => !!c.settings?.pick;
 const ONCE_LAST = "factoryOnce";
 async function showList() {
   // «Назад» ведёт на главную и в браузере: там теперь всё приложение (Mi 2026-12-21), своя кнопка — backstack.js.
   setPageBack(() => goPage("/app/"));
   const [{ cycles }, M] = await Promise.all([api("/factory/cycles"), meta()]);
-  const series = cycles.filter((c) => !isOnce(c)), onces = cycles.filter(isOnce);
+  // «Из библиотеки» (Mi 2026-12-22) — одна лента для мест, отправленных кнопкой «В ролик»: стоит рядом с библиотекой.
+  const series = cycles.filter((c) => !isOnce(c)), onces = cycles.filter((c) => isOnce(c) && !isPick(c)), pick = cycles.find(isPick);
   // Вид для разового ролика: сначала у циклов, потом у прошлых разовых роликов.
   const looks = [...series, ...onces].filter((c) => c.hasTemplate);
   let last = {};
@@ -58,7 +60,8 @@ async function showList() {
     // Куда и когда выходят смонтированные ролики (Mi 2026-12-22): соцсети, галочки, очередь — отдельный экран.
     + `<div class="grp"><a class="li" href="/app/publish/?from=factory"><span class="nm">Публикации<small>соцсети, расписание и очередь роликов</small></span><i class="chev"></i></a>`
     // «Библиотека тафсиров» (Mi 2026-12-22): всё прочитанное и переведённое, с метками и поиском без нейросети.
-    + `<a class="li" href="/app/library/?from=factory"><span class="nm">Библиотека тафсиров<small>поиск по аяту, теме и разделу: фикх, хадисы, язык</small></span><i class="chev"></i></a></div>`
+    + `<a class="li" href="/app/library/?from=factory"><span class="nm">Библиотека тафсиров<small>найти место о нужном аяте и сделать из него ролик</small></span><i class="chev"></i></a>`
+    + (pick ? `<a class="li" href="?cycle=${esc(pick.id)}"><span class="nm">Из библиотеки<small>${esc(countsLine(pick) || "постов на проверке нет")}</small></span><i class="chev"></i></a>` : "") + `</div>`
     // «Разовый ролик» (Mi 2026-12-20): сура, аяты, что разъяснить и на сколько минут. Выше циклов: он нужен чаще и сразу.
     + `<div class="sec">Разовый ролик</div><div class="grp">`
     + `<label class="li"><span class="nm">Сура</span><select id="oSurah">${opt(surahs, last.surah || 73)}</select></label>`
@@ -119,6 +122,7 @@ async function showList() {
 async function showOnce(c) {
   setPageBack(() => goPage("/app/factory/"));
   const o = c.settings.once, s = c.settings;
+  if (isPick(c)) return showPick(c);
   const talk = TALKS.find(([v]) => v === o.talk)?.[1] || `${o.talk} с`;
   root.innerHTML = `<div class="hd"><button type="button" class="bk" id="back">Завод</button><b>Разовый ролик</b><span class="sp"></span></div>`
     + `<div class="sec">Ролик</div><div class="grp">`
@@ -130,8 +134,24 @@ async function showOnce(c) {
     + `<div class="li"><span class="nm">Разъяснение<small>${esc(o.talk ? talk : `длина: ${talk}`)}, в ленте можно сделать длиннее или короче</small></span></div></div>`
     + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить ролик</span></button></div>`;
   $("back").onclick = () => goPage("/app/factory/");
+  wireDelete(c, "Удалить этот разовый ролик? Вернуть будет нельзя.");
+}
+/** «Из библиотеки»: лента постов из мест тафсиров, их общий вид и дорога назад, в библиотеку. */
+function showPick(c) {
+  const feed = `/app/quran/?cycle=${esc(c.id)}`;
+  root.innerHTML = `<div class="hd"><button type="button" class="bk" id="back">Завод</button><b>Из библиотеки</b><span class="sp"></span></div>`
+    + `<div class="sec">Лента</div><div class="grp">`
+    + `<a class="li gold" href="${feed}${c.hasTemplate ? "" : "&tpl=1"}"><span class="nm">${c.hasTemplate ? "Лента постов" : "Выбрать вид"}<small>${esc(countsLine(c) || "постов на проверке нет")}</small></span><i class="chev"></i></a>`
+    + (c.hasTemplate ? `<a class="li" href="${feed}&tpl=1"><span class="nm">Вид роликов<small>один на всю ленту: шрифт, место текста, фон, чтец, подписи</small></span><i class="chev"></i></a>` : "")
+    + `<a class="li" href="/app/library/?from=factory"><span class="nm">Выбрать ещё место<small>«Библиотека тафсиров», кнопка «В ролик»</small></span><i class="chev"></i></a></div>`
+    + `<div class="note">Каждый пост — одно место книги: его аяты читает чтец, текст стоит слово в слово. ИИ здесь ничего не пишет.</div>`
+    + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить ленту</span></button></div>`;
+  $("back").onclick = () => goPage("/app/factory/");
+  wireDelete(c, "Удалить ленту «Из библиотеки» со всеми постами на проверке? Сами места останутся в библиотеке.");
+}
+/** «Удалить» с вопросом: своё окошко Telegram, в браузере — его обычное. */
+function wireDelete(c, text) {
   $("del").onclick = () => {
-    const text = "Удалить этот разовый ролик? Вернуть будет нельзя.";
     const run = (ok) => { if (ok) api(`/factory/cycles/${c.id}`, { method: "DELETE" }).then(() => goPage("/app/factory/"), (e) => toast(e.message)); };
     if (tg?.showConfirm && tg.initData) tg.showConfirm(text, run); else run(window.confirm(text));
   };

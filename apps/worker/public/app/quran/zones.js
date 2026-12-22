@@ -4,20 +4,20 @@
 // сверяет оба файла на одних и тех же данных. Меняя числа здесь, меняйте их и там.
 
 /** Просветы прохода: доли высоты строки подписи; у линии — доля высоты кадра. */
-export const ZONE_GAPS = { logo: 0.16, line: 0.025, recBottom: 0.2, row: 0.42, innerTop: 0.08, innerBottom: 0.9, qr: 0.08 };
-const ORDER = { lb: 0, logo: 1, hd: 2, tp: 3, rec: 4, ln: 5, qr: 6 };
+export const ZONE_GAPS = { logo: 0.16, line: 0.025, recBottom: 0.2, row: 0.42, innerTop: 0.08, innerBottom: 0.9, qr: 0.08, src: 0.16 };
+const ORDER = { lb: 0, logo: 1, hd: 2, tp: 3, rec: 4, ln: 5, src: 6, qr: 7 };
 
 /**
  * Подписи одной зоны не наезжают друг на друга. В верхней зоне они встают столбиком сверху вниз, в нижней — снизу вверх.
  * units: [{ id: lb|logo|hd|tp|rec|ln, z: top|bottom, moved, inner, top, bottom, h }] в порядке карточки (lb, ln, hd, tp,
- * logo, rec); top и bottom — края подписи вместе с тем, что на ней висит, h — высота её собственной строки.
+ * logo, rec, src — сноска «Источник»); top и bottom — края подписи вместе с тем, что на ней висит, h — высота её собственной строки.
  * «qr» с fixed — QR-код в верхнем углу: сам не двигается, подписи, которые на него наехали бы, встают под ним;
  * внизу («Настройки → QR-код») — так же снизу: подписи встают над ним.
  * Возвращает сдвиг каждой подписи по вертикали (плюс — вниз) в том же порядке.
  */
 export function stackZones(units, H, frameTop = 0) {
   const dy = units.map(() => 0);
-  const gapB = (x) => (x.id === "logo" ? ZONE_GAPS.logo * x.h : x.id === "ln" ? ZONE_GAPS.line * H : x.z === "bottom" && x.id === "rec" ? ZONE_GAPS.recBottom * x.h : ZONE_GAPS.row * x.h);
+  const gapB = (x) => (x.id === "logo" ? ZONE_GAPS.logo * x.h : x.id === "ln" ? ZONE_GAPS.line * H : x.z === "bottom" && x.id === "rec" ? ZONE_GAPS.recBottom * x.h : x.id === "src" ? ZONE_GAPS.src * x.h : ZONE_GAPS.row * x.h);
   const gapA = (x) => (x.id === "logo" ? ZONE_GAPS.logo * x.h : x.id === "qr" ? ZONE_GAPS.qr * x.h : 0);
   const idx = units.map((_, i) => i);
   // Верхняя зона: подпись суры и логотип по месту, заголовок с темой после них, перенесённые — куда их поставили.
@@ -79,3 +79,14 @@ export function logoBaseY(logo, frameH, logoH) {
   if (typeof logo.y === "number") return logo.y;
   return String(logo.corner || "").startsWith("bottom") ? (frameH - 160 - logoH / 2) / frameH : (120 + logoH / 2) / frameH;
 }
+
+// ---------- сноска «Источник» (Mi 2026-12-22) ----------
+/** Вид сноски, те же числа, что в packages/shared/src/source-look.ts; строки приходят с сервера уже разложенными. */
+export const SOURCE_LOOK = { family: "Golos Text", boldWeight: 700, textWeight: 500, lh: 1.21, gap: 4, color: "#FFFFFF", dim: "#E6E6E6", rule: { w: 96, h: 3, gap: 14 } };
+/** Где стоит сноска: левый край и низ (px кадра); как sourcePlace там же. */
+export function sourcePlace(deco, W, H) {
+  const tall = H / W > 1.5, fb = frameBars(deco, W, H), low = tall ? 0.86 * H : 0.94 * H;
+  return { x: (W - 920) / 2, bottom: Math.round(Math.min(low, fb.bottom > 0 ? (1 - fb.bottom) * H - 40 : low)) };
+}
+/** Тонкая линия над сноской: золотая у видов с золотыми линиями, у остальных белая. */
+export const sourceRuleColor = (deco) => (deco?.color && ((deco.line ?? "none") !== "none" || deco.barEdge === "gold") ? deco.color : SOURCE_LOOK.color);

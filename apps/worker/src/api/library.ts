@@ -1,13 +1,13 @@
 import { Hono } from "hono";
 import {
-  allSubtopics, isPlaceTheme, isQuoteBook, isThemeSection, libraryQuery, matchScore, paragraphs, PLACE_THEMES, QUOTE_BOOKS, READ_SURAHS, readOfSurah, RUKU_ORDER, stemsRu, SURAH_AYAHS, SURAH_NAMES, themeOf, themesFor, THEME_SECTIONS, themesOfSection, THEME_IDS,
+  allSubtopics, ayahsInQuery, isPlaceTheme, isQuoteBook, isThemeSection, libraryQuery, matchScore, paragraphs, PLACE_THEMES, QUOTE_BOOKS, READ_SURAHS, readOfSurah, RUKU_ORDER, stemsRu, SURAH_AYAHS, SURAH_NAMES, themeOf, themesFor, THEME_SECTIONS, themesOfSection, THEME_IDS,
   type PlaceTheme, type QuranTheme, type SubtopicEdits, type ThemeSection,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { isOwner, type UserRow } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
 import { fetchAyahs, QuranError } from "../lib/quran.ts";
-import { fillShare, fillState, keepPlace, kickLibrary, libraryCounts, placeOfBook, scanBook, SCAN_AYAHS, searchLibrary, type LibraryCard } from "../lib/tafsir-library.ts";
+import { bookStats, fillShare, fillState, keepPlace, kickLibrary, libraryCounts, placeOfBook, scanBook, SCAN_AYAHS, searchLibrary, type LibraryCard } from "../lib/tafsir-library.ts";
 import { TranslateError, translateTafsir } from "../lib/tafsir-translate.ts";
 import { subtopicEdits, themeNames } from "../lib/themes.ts";
 
@@ -59,13 +59,13 @@ export function topicsFor(q: string, names: Names, edits: SubtopicEdits, max = 6
 }
 
 library.get("/meta", async (c) => {
-  const [counts, fill] = await Promise.all([libraryCounts(c.env), fillState(c.env)]);
+  const [counts, fill, stats] = await Promise.all([libraryCounts(c.env), fillState(c.env), bookStats(c.env)]);
   // Opened before the cron came: the filling starts now.
   c.executionCtx.waitUntil(kickLibrary(c.env).catch((e) => console.error("library kick", e)));
   return c.json({
     sections: Object.entries(THEME_SECTIONS).map(([id, title]) => ({ id, title, themes: themesOfSection(id as ThemeSection).map((t) => ({ id: t, title: PLACE_THEMES[t].title })) })),
-    books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, name: b.book, author: b.author, lang: b.lang, group: b.group })),
-    counts, read: READ_LIST, filled: Math.round(fillShare(fill) * 100), scanAyahs: SCAN_AYAHS,
+    books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, name: b.book, author: b.author, lang: b.lang, group: b.group, ...(stats[id] ?? { reels: 0, places: 0, read: 0 }) })),
+    counts, read: READ_LIST, surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] ?? 0 })), filled: Math.round(fillShare(fill) * 100), scanAyahs: SCAN_AYAHS,
   });
 });
 
@@ -75,7 +75,8 @@ library.get("/search", async (c) => {
   const names = await themeNames(c.env);
   const r = await searchLibrary(c.env, { q, offset, ...(section ? { section: section as ThemeSection } : {}), ...(theme ? { theme: theme as PlaceTheme } : {}), ...(book && isQuoteBook(book) ? { book } : {}) });
   const topics = offset ? [] : topicsFor(q, names, await subtopicEdits(c.env));
-  return c.json({ ...r, ...(r.at ? { at: { ...r.at, ref: refOf(r.at.surah, r.at.from, r.at.to) } } : {}), cards: viewCards(r.cards, names), topics });
+  // `said`: the words beside the ayahs, so that the page can put other ayahs to the same question.
+  return c.json({ ...r, said: ayahsInQuery(q).rest.replace(/\s+/g, " ").trim(), ...(r.at ? { at: { ...r.at, ref: refOf(r.at.surah, r.at.from, r.at.to) } } : {}), cards: viewCards(r.cards, names), topics });
 });
 
 /** «Есть ли в этой книге что-то по фикху»: one Arabic book looked through by its script, without AI. The page asks book by book. */

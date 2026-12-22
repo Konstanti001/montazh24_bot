@@ -87,7 +87,7 @@ export interface LibraryQuery {
 }
 const surahKey = (s: string) => s.toLowerCase().replace(/ё/g, "е").replace(/^(?:сура\s+)?(?:аль|ан|ар|ас|ат|аш|аз|ад|ат)[\s-]+/u, "").replace(/[^а-я]/gu, "").replace(/[йиь]/g, "").replace(/(.)\1+/gu, "$1");
 const SURAH_KEYS = SURAH_NAMES.map(surahKey);
-/** «Аль-Бакара 255», «бакара 30-39», «сура 73», «73:5»: the ayahs, and what is left of the question. */
+/** «Аль-Бакара 255», «бакара 30-39», «сура 73», «73:5», «2 5» (surah 2, ayah 5; Mi 2026-12-22): the ayahs, and what is left of the question. */
 export function ayahsInQuery(q: string): { at: LibraryQuery["at"]; rest: string } {
   const range = (surah: number, a?: string, b?: string) => {
     const max = SURAH_AYAHS[surah - 1];
@@ -97,6 +97,9 @@ export function ayahsInQuery(q: string): { at: LibraryQuery["at"]; rest: string 
   };
   const num = /(?<!\d)(\d{1,3})\s*:\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?/.exec(q);
   if (num) { const at = range(Number(num[1]), num[2], num[3]); if (at) return { at, rest: q.replace(num[0], " ") }; }
+  // Numbers alone at the start of the question: «2 5», «2 5-7», «73 1 5 фикх»; one number is a surah.
+  const bare = /^\s*(\d{1,3})(?:[\s,./]+(\d{1,3})(?:\s*[-–—\s]\s*(\d{1,3}))?)?(?=\s+[^\s\d]|\s*$)/.exec(q);
+  if (bare && (bare[2] || !q.replace(bare[0], "").trim())) { const at = range(Number(bare[1]), bare[2], bare[3]); if (at) return { at, rest: q.replace(bare[0], " ") }; }
   const byNo = /(?<!\p{L})сура\s+(\d{1,3})(?:[,\s]+(?:аяты?\s*)?(\d{1,3})(?:\s*[-–—]\s*(\d{1,3}))?)?/iu.exec(q);
   if (byNo) { const at = range(Number(byNo[1]), byNo[2], byNo[3]); if (at) return { at, rest: q.replace(byNo[0], " ") }; }
   // A name counts with a number after it or after the word «сура»: «Юсуф» alone is the prophet, not the surah.

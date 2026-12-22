@@ -3,6 +3,8 @@ import { proofInfo } from "./proofs.ts";
 import { isQuoteBook, QUOTE_BOOKS, QUOTE_TAGS, isQuoteTag, NOTEBOOK_MAX_TEXT } from "./tafsir-quotes.ts";
 import { qrInfo, QR_WHEN, type QrInfo, type QrKind, type QrWhen } from "./qrlook.ts";
 import { qrStyleOf, type QrStyle } from "./qrstyle.ts";
+import { SourceSaySchema, sourceCaption, type CaptionSource } from "./source-caption.ts";
+import type { SourceCaption } from "./source-look.ts";
 
 /**
  * «Паспорт ролика» (Mi 2026-12-19): the reel made from passages of tafsirs keeps a page of its sources (далили): which
@@ -104,6 +106,8 @@ export const DalilSourceInSchema = z.object({
   ar: z.string().max(NOTEBOOK_MAX_TEXT).optional(),
   translated: z.boolean().optional(),
   tag: z.string().max(40).optional(),
+  /** A place of the library knows whose words it gives: for the footnote «Источник» only, not for the page of sources. */
+  say: SourceSaySchema.optional().catch(undefined),
 });
 export type DalilSourceIn = z.infer<typeof DalilSourceInSchema>;
 /** At most this many passages in one passport (a reel holds at most 6 000 letters of tafsir). */
@@ -160,6 +164,27 @@ export function dalilSources(input: unknown): DalilSource[] {
     out.push({ k: s.k, book: s.book, title: b.title, bookName: b.book, author: b.author, tag: isQuoteTag(s.tag) ? QUOTE_TAGS[s.tag] : "",
       ru: s.text, ar: b.lang === "ar" || b.lang === "proof" ? (s.ar ?? "").trim() : "", translated: (b.lang === "ar" || b.lang === "en") && s.translated !== false });
     if (out.length >= MAX_DALIL_SOURCES) break;
+  }
+  return out;
+}
+
+/** Letters only: a passage is found in the text whatever its spaces and marks are. */
+const letters = (t: string) => t.toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\d]/gu, "");
+/**
+ * The footnote «Источник» of a reel (Mi 2026-12-22) from its passages. The scripts are asked whose words a passage gives
+ * only when it stands in the reel word for word: a text the AI wrote from a notebook may have left them out, so there the
+ * footnote names the books alone. A hadith is named when the text names its collection.
+ */
+export const reelSourceCaption = (input: unknown, text: string, tall = true): SourceCaption | null => sourceCaption(captionSources(input, text), tall);
+export function captionSources(input: unknown, text: string): CaptionSource[] {
+  if (!Array.isArray(input)) return [];
+  const all = letters(text), out: CaptionSource[] = [];
+  for (const x of input.slice(0, MAX_DALIL_SOURCES)) {
+    const p = DalilSourceInSchema.safeParse(x);
+    if (!p.success) continue;
+    const s = p.data, proof = proofInfo(s.book);
+    if (proof ? !all.includes(letters(proof.title.split(",")[0]!).replace(/^аль/, "").slice(0, 6)) : !isQuoteBook(s.book)) continue;
+    out.push({ book: s.book, ru: s.text, ...(s.ar ? { ar: s.ar } : {}), ...(s.say ? { say: s.say } : all.includes(letters(s.text)) ? {} : { say: {} }) });
   }
   return out;
 }

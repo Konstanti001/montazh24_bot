@@ -2,8 +2,10 @@
 // нажимаем раздел фикх — что учёные из этого аята вывели… есть ли там что-то по фикху или нету». Ищет код на сервере
 // (api/library.ts), без нейросети. Арабские книги просматриваются одна за другой своими скриптами; ИИ зовёт только кнопка
 // «Перевести» у арабского места, и перевод остаётся в библиотеке навсегда.
+// Mi 2026-12-22: «выбрал кусок… дальше нужна кнопочка «предпросмотр», должен открываться наш телефончик, им уже готовый рилс»;
+// «вверху сделать выбор аятов, выбор тем, выбор руку»: кнопка «В ролик» у места, три поля выбора под поиском, счёт по книгам.
 import { initTelegramWindow } from "../tgwindow.js";
-import { goPage, setPageBack } from "../backstack.js";
+import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { authHeader, webLogin, webReady } from "../webpass.js";
 
 const tg = window.Telegram?.WebApp;
@@ -29,22 +31,30 @@ function toast(text) { const t = $("fzToast"); t.textContent = text; t.classList
 const ERR = {
   unauthorized: "Вход не выполнен. Напишите боту /zavod и откройте ссылку из его ответа.", forbidden: "Этот раздел открыт только владельцу бота.",
   no_ai: "Нет ключа ИИ: перевести нечем.", refused: "ИИ отказался переводить это место.", translate_too_long: "Место слишком длинное для перевода.", not_found: "Это место в книге не нашлось.",
+  bad_ayahs: "Таких аятов в суре нет.", too_many_ayahs: "В одном ролике не больше 30 аятов.", tafsir_too_long: "Место длиннее, чем помещается в ролик.",
 };
-async function api(path, opts = {}) {
+/** Запрос к боту. Темы Корана и «Контент-завод» лежат рядом с библиотекой, поэтому путь полный; `api` — сама библиотека. */
+async function call(path, opts = {}) {
   await webReady;
-  const res = await fetch(`/api/library${path}`, { ...opts, ...(opts.body ? { body: JSON.stringify(opts.body) } : {}), headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": authHeader() } });
+  const res = await fetch(`/api${path}`, { ...opts, ...(opts.body ? { body: JSON.stringify(opts.body) } : {}), headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": authHeader() } });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error(ERR[j.error] || "Не получилось. Попробуйте ещё раз."); e.code = j.error; throw e; }
   return j;
 }
 
+const api = (path, opts) => call(`/library${path}`, opts);
+
 // ---------- что спрошено ----------
 let M = null; // разделы, темы, книги
-const S = { q: q0.get("q") || "", section: q0.get("section") || "", theme: q0.get("theme") || "" };
+/** Вернулись с экрана ролика (`keep=1`): тот же вопрос и та же карточка перед глазами. */
+const LAST = "libraryAsk";
+let back = null;
+try { back = q0.get("keep") ? JSON.parse(sessionStorage.getItem(LAST) || "null") : null; } catch { /* закрытое хранилище */ }
+const S = Object.fromEntries(["q", "section", "theme", "book"].map((k) => [k, (back ?? {})[k] ?? q0.get(k) ?? ""]));
 let R = null; // ответ поиска
 let turn = 0; // номер вопроса: ответ на прошлый вопрос не рисуется поверх нового
 const themeTitle = new Map(), bookOf = new Map();
-const query = (extra = {}) => new URLSearchParams(Object.entries({ q: S.q, section: S.theme ? "" : S.section, theme: S.theme, ...extra }).filter(([, v]) => v !== "" && v != null)).toString();
+const query = (extra = {}) => new URLSearchParams(Object.entries({ q: S.q, section: S.theme ? "" : S.section, theme: S.theme, book: S.book, ...extra }).filter(([, v]) => v !== "" && v != null)).toString();
 const remember = () => { const u = new URLSearchParams(Object.entries({ from: q0.get("from") || "", ...S }).filter(([, v]) => v)); history.replaceState(null, "", u.size ? `?${u}` : location.pathname); };
 const sectionNow = () => R?.section || S.section || (R?.theme || S.theme ? M.sections.find((s) => s.themes.some((t) => t.id === (R?.theme || S.theme)))?.id : "") || "";
 
@@ -66,7 +76,52 @@ function paintChips() {
 /** «73:1–5 фикх»: раздел назван словом. Нажали другой — слово из вопроса убирается, иначе оно спорит с кнопкой. */
 function dropGenre() {
   if (!R || !(R.section || R.theme) || S.section || S.theme || !R.rest) return;
-  S.q = R.rest; field.value = S.q; $("lbClear").hidden = !S.q;
+  put(R.rest);
+}
+const put = (text) => { S.q = text; field.value = text; $("lbClear").hidden = !text; };
+
+// ---------- «Аяты», «Темы», «Книга» под поиском ----------
+/** Барабан и шторка тем — те же, что на экране «Reels Коран», со своими стилями; грузятся, когда понадобились. */
+let tools = null;
+const loadTools = () => (tools ||= Promise.all([
+  import("../quran/drum.js?v=20261221smooth"), import("../quran/themes.js?v=20261220fzm"),
+  new Promise((ok, no) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "../quran/quran.css?v=20261221check"; l.onload = ok; l.onerror = no; document.head.append(l); }),
+]).catch((e) => { tools = null; throw e; }));
+const withTools = (btn, f) => async () => {
+  buzz(); btn.disabled = true;
+  try { f(await loadTools()); } catch { toast("Не открылось. Проверьте связь и попробуйте ещё раз."); } finally { btn.disabled = false; }
+};
+const picked = [{ surah: 1, from: 1, to: 1 }]; // аяты барабана
+/** Поставить аяты к тому же вопросу: слова, раздел и книга остаются. */
+function useAyahs(r) { put(`${r.surah}:${r.from}${r.to > r.from ? `-${r.to}` : ""}${R?.said ? ` ${R.said}` : ""}`); scrollTo(0, 0); ask(); }
+let drum = null;
+function openDrum([D, T]) {
+  if (!drum) {
+    let topics = null, src = "ruku", undo = null, was = "", sure = false;
+    const ORDER = ["ruku", "qul", "zuhayli"], now = () => JSON.stringify(picked[0]);
+    // Темы под названием суры (руку, подтемы, аз-Зухайли) приходят своим запросом: барабан их не ждёт.
+    T.loadThemes(call).then((d) => { topics = d; drum.marks(); }).catch(() => {});
+    drum = D.mountDrum({
+      field: $("lbAyah"), label: $("lbFrom"), surahs: M.surahs, rows: () => picked, maxAyahs: 286, onChange: () => {},
+      topics: () => T.themesBySrc(topics, src), topicSrc: () => T.SRC_LABEL[src], topicMark: () => T.SRC_MARK[src], topicKey: () => src, nextTopicSrc: () => { src = ORDER[(ORDER.indexOf(src) + 1) % ORDER.length]; },
+      onShow: () => { was = now(); sure = false; undo = pushBack(() => drum.hide()); },
+      onHide: () => { undo?.(); undo = null; if (sure || now() !== was) useAyahs(picked[0]); },
+    });
+    $("lbAyah").onclick = withTools($("lbAyah"), openDrum);
+    // «Готово» берёт и те аяты, на которых барабан открылся; нажатие мимо колёс без выбора ничего не меняет.
+    document.querySelector(".drum").addEventListener("click", (e) => { if (e.target.closest(".done")) sure = true; }, true);
+  }
+  field.blur();
+  if (R?.at) Object.assign(picked[0], { surah: R.at.surah, from: R.at.from, to: R.at.to });
+  drum.refresh(); drum.show();
+}
+function paintPick() {
+  const at = R?.at, b = bookOf.get(S.book);
+  $("lbAyah").classList.toggle("on", Boolean(at)); $("lbAyah").querySelector("b").textContent = at ? `${at.surah}:${at.from}${at.to > at.from ? `–${at.to}` : ""}` : "Аяты";
+  $("lbBook").parentElement.classList.toggle("on", Boolean(b)); $("lbBookT").textContent = b ? b.title : "Книга";
+  // Книги, где по этому вопросу что-то есть; без вопроса — все, что есть в библиотеке.
+  const n = (x) => (R?.books ? R.books[x.id] : x.places) ?? 0, list = M.books.filter((x) => n(x) || x.id === S.book).sort((x, y) => n(y) - n(x));
+  $("lbBook").innerHTML = `<option value="">Все книги</option>${list.map((x) => `<option value="${x.id}"${x.id === S.book ? " selected" : ""}>${esc(x.title)}${n(x) ? ` (${n(x).toLocaleString("ru-RU")})` : ""}</option>`).join("")}`;
 }
 
 // ---------- карточка места ----------
@@ -76,7 +131,9 @@ function card(p, { ayah = true } = {}) {
   const from = [`<b>${name(p.title)}</b>${p.name && p.name !== p.title ? `, «${name(p.name)}»` : ""}`,
     p.who?.length ? `слова: ${name(p.who.slice(0, 4).join(", "))}` : "",
     p.refs?.length ? `хадис: ${name(p.refs.join(", "))}${p.grade ? `, ${GRADE[p.grade]}` : ""}` : p.grade ? `хадис: ${GRADE[p.grade]}` : "",
-    p.own ? "вывод самого автора" : "", p.israil ? '<span class="warn">из преданий людей Писания</span>' : ""].filter(Boolean).join("<br>");
+    p.own ? "вывод самого автора" : "", p.israil ? '<span class="warn">из преданий людей Писания</span>' : "",
+    // Свой номер места (Mi 2026-12-22: «их надо как-то для себя пронумеровать») и сколько раз оно уже ушло в ролики.
+    p.no || p.used ? `<span class="no">${[p.no ? `№\u00a0${p.no}` : "", p.used ? `уже в ${many(p.used, "ролике", "роликах", "роликах")}` : ""].filter(Boolean).join(" · ")}</span>` : ""].filter(Boolean).join("<br>");
   const word = p.word && !(p.paras ?? []).some((t) => t.startsWith(p.word)) ? `<div class="wd" dir="rtl" lang="ar">${esc(p.word)}</div>` : "";
   return `<article class="pc" data-id="${esc(p.id ?? "")}"><div class="tp"><b>${esc(main ?? "")}${rest.length ? `<span> · ${esc(rest.slice(0, p.read ? 1 : 2).join(" · "))}</span>` : ""}</b>${ayah ? `<button type="button" data-at="${esc(p.key)}" aria-label="Все места к аятам ${esc(p.ref)}">${esc(p.key)}</button>` : ""}</div>`
     + word
@@ -87,7 +144,29 @@ function card(p, { ayah = true } = {}) {
     + `<div class="from">${from}</div>`
     + `<div class="act"><button type="button" data-more hidden>Читать дальше</button>`
     + (p.paras?.length ? `${p.ar ? '<button type="button" data-ar>Оригинал</button>' : ""}<button type="button" data-copy>Копировать</button>` : p.start != null ? '<button type="button" data-tr>Перевести</button>' : "")
-    + `</div></article>`;
+    + `</div>${p.id && p.paras?.length ? TO_REEL : ""}</article>`;
+}
+const TO_REEL = '<button type="button" class="go" data-reel><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.8 9.4v5.2l3.9-2.6z"/></svg><span>В ролик</span></button>';
+/** «В ролик»: место становится постом с аятами и текстом, и открывается телефон с готовым предпросмотром. */
+async function toReel(el, p, ayahs) {
+  const btn = el.querySelector("[data-reel]"), label = btn.querySelector("span");
+  btn.disabled = true; label.textContent = "Открываю…";
+  try {
+    const r = await call("/factory/from-library", { method: "POST", body: { id: p.id, ...(ayahs ?? {}) } });
+    try { sessionStorage.setItem(LAST, JSON.stringify({ ...S, card: p.id })); } catch { /* закрытое хранилище */ }
+    // Первый раз у ленты ещё нет вида: сначала его выбирают, потом открывается этот же пост.
+    goPage(`/app/quran/?cycle=${encodeURIComponent(r.cycle)}&post=${encodeURIComponent(r.post)}${r.hasTemplate ? "" : "&tpl=1"}`);
+  } catch (e) { btn.disabled = false; label.textContent = "В ролик"; toast(e.message); }
+}
+/** Вверху выбраны другие аяты, чем у самого места: что прочтёт чтец, решает владелец. */
+function askAyahs(el, p) {
+  const own = { from: p.ayah, to: p.to ?? p.ayah }, at = R?.at;
+  if (!at || at.surah !== p.surah || (at.from === own.from && at.to === own.to) || at.to - at.from >= 30) return toReel(el, p);
+  if (el.querySelector(".rd")) return el.querySelector(".rd").remove();
+  const line = (ref, small) => `<button type="button" class="li"><span class="nm">${name(ref)}<small>${small}</small></span><i class="chev"></i></button>`;
+  el.insertAdjacentHTML("beforeend", `<div class="rd"><div class="sec">Какие аяты прочтёт чтец</div><div class="grp">${line(at.ref, at.to > at.from ? "выбраны вверху" : "выбран вверху")}${line(p.ref, `к ${own.to > own.from ? "ним" : "нему"} относится это место`)}</div></div>`);
+  el.querySelectorAll(".rd .li").forEach((b, i) => { b.onclick = () => { buzz(); el.querySelector(".rd").remove(); toReel(el, p, i ? own : { from: at.from, to: at.to }); }; });
+  el.querySelector(".rd").scrollIntoView({ block: "nearest" });
 }
 /** Кнопки карточек: одна карточка — один объект места. */
 function wire(box, list) {
@@ -108,6 +187,8 @@ function one(el, p) {
   if (copy) copy.onclick = () => take(`${p.paras.join("\n\n").replace(/\*\*/g, "")}\n\n${p.title}${p.name && p.name !== p.title ? `, «${p.name}»` : ""}, ${p.ref}`, "Скопировано");
   const stamp = el.querySelector("[data-stamp]");
   if (stamp) stamp.onclick = () => { buzz(); take(p.by ? `${p.stamp}\n${cap(p.by)}` : p.stamp, "Короткая фраза скопирована"); };
+  const reel = el.querySelector("[data-reel]");
+  if (reel) reel.onclick = () => { buzz(); askAyahs(el, p); };
   const tr = el.querySelector("[data-tr]");
   if (tr) tr.onclick = async () => {
     tr.disabled = true; tr.textContent = "Перевожу…";
@@ -122,19 +203,20 @@ function one(el, p) {
 }
 
 // ---------- арабские книги ----------
+const arabic = () => M.books.filter((b) => b.lang !== "ru" && (!S.book || b.id === S.book));
 /** Что уже просмотрено: вопрос → книга → места. Вернулись к разделу — ответ сразу. */
 const seen = new Map();
 async function scan(my) {
   const at = R.at, box = $("lbBooks");
   if (!at || !box) return;
-  const books = M.books.filter((b) => b.lang !== "ru"), key = `${at.surah}:${at.from}-${at.to}|${R.section || S.section}|${R.theme || S.theme}`;
+  const books = arabic(), key = `${at.surah}:${at.from}-${at.to}|${R.section || S.section}|${R.theme || S.theme}`;
   if (!seen.has(key)) seen.set(key, new Map());
   const got = seen.get(key), what = R.theme || S.theme ? `theme=${R.theme || S.theme}` : `section=${sectionNow()}`;
   const paint = () => {
     if (my !== turn) return;
     const done = got.size, found = books.filter((b) => got.get(b.id)?.places?.length), none = books.filter((b) => got.get(b.id) && !got.get(b.id).error && !got.get(b.id).places.length), bad = books.filter((b) => got.get(b.id)?.error);
     const open = new Set([...box.querySelectorAll('[aria-expanded="true"]')].map((x) => x.dataset.book));
-    const head = done < books.length ? `Просматриваю книги: ${done} из ${books.length}` : found.length ? `Есть в ${many(found.length, "книге", "книгах", "книгах")} из ${books.length}. Текст пока арабский, нужное место можно перевести.` : "Ни в одной арабской книге к этим аятам такого не нашлось.";
+    const head = done < books.length ? `Просматриваю книги: ${done} из ${books.length}` : S.book ? (found.length ? "Текст пока арабский, нужное место можно перевести." : "В этой книге к этим аятам такого не нашлось.") : found.length ? `Есть в ${many(found.length, "книге", "книгах", "книгах")} из ${books.length}. Текст пока арабский, нужное место можно перевести.` : "Ни в одной арабской книге к этим аятам такого не нашлось.";
     // Раскрытая книга не перерисовывается: в ней уже могут читать или ждать перевода.
     if (open.size && box.querySelector(".cnt")) box.querySelector(".cnt").textContent = head;
     else {
@@ -181,10 +263,25 @@ function home() {
   const c = M.counts;
   root.innerHTML = `<p class="cnt">${c.places ? `В библиотеке ${places(c.places)}${c.read ? `, вычитано ${c.read.toLocaleString("ru-RU")}` : ""}.` : "Библиотека только наполняется."}${M.filled < 100 ? ` Сейчас она наполняется сама: готово ${M.filled} %.` : ""} Поиск бесплатный: ищет программа, а не нейросеть.</p>`
     + (c.read ? `<div class="sec">Вычитано</div><p class="note top">Прочитано по-арабски и переведено целыми мыслями. У каждой есть короткая фраза для подписи под аятом.</p><div class="grp">${M.read.map((r) => `<button type="button" class="li" data-read="${r.q}"><span class="nm">${name(r.name)}${r.part ? `<small>${r.part}</small>` : ""}</span><span class="val">${r.places}</span><i class="chev"></i></button>`).join("")}</div>` : "")
+    + shelfOfBooks()
     + `<div class="sec">Например</div><div class="grp">${EXAMPLES.map(([t, w], i) => `<button type="button" class="li" data-ex="${i}"><span class="nm">${escAr(t)}</span><span class="val">${esc(w)}</span></button>`).join("")}</div>`
     + `<p class="note">Введите аят или несколько подряд и нажмите раздел: бот покажет, что об этом сказано в русских книгах, и просмотрит все арабские.</p>`;
   for (const b of root.querySelectorAll("[data-ex]")) b.onclick = () => set(EXAMPLES[b.dataset.ex][0]);
   for (const b of root.querySelectorAll("[data-read]")) b.onclick = () => { buzz(); set(b.dataset.read); };
+  for (const b of root.querySelectorAll("[data-bk]")) b.onclick = () => { buzz(); S.book = b.dataset.bk; scrollTo(0, 0); ask(); };
+  if ($("lbAll")) $("lbAll").onclick = () => { buzz(); allBooks = true; const y = scrollY; home(); scrollTo(0, y); };
+}
+/** Счёт по книгам (Mi 2026-12-22: «какие комментарии мы больше всего используем»): сначала те, что чаще в роликах. */
+let allBooks = false;
+const BOOKS_FIRST = 6;
+function shelfOfBooks() {
+  const list = M.books.filter((b) => b.reels || b.places).sort((a, b) => b.reels - a.reels || b.read - a.read || b.places - a.places), left = M.books.length - list.length;
+  if (!list.length) return "";
+  const inReels = list.filter((b) => b.reels).length;
+  return `<div class="sec">Книги в роликах</div><p class="note top">${inReels ? `В ролики уже ${inReels % 10 === 1 && inReels % 100 !== 11 ? "вошла" : "вошли"} ${many(inReels, "книга", "книги", "книг")}. Чем чаще книга в роликах, тем она выше.` : "Здесь появится счёт: из каких книг выходят ролики чаще."}</p><div class="grp">`
+    + (allBooks ? list : list.slice(0, BOOKS_FIRST)).map((b) => `<button type="button" class="li" data-bk="${b.id}"><span class="nm">${name(b.title)}<small>${b.places ? `${places(b.places)}${b.read ? `, вычитано ${b.read.toLocaleString("ru-RU")}` : ""}` : "мест в библиотеке пока нет"}</small></span>${b.reels ? `<span class="val">${many(b.reels, "ролик", "ролика", "роликов")}</span>` : ""}<i class="chev"></i></button>`).join("")
+    + (!allBooks && list.length > BOOKS_FIRST ? `<button type="button" class="li gold" id="lbAll"><span class="nm">Показать все книги</span><span class="val">${list.length}</span></button>` : "")
+    + `</div>${allBooks && left > 0 ? `<p class="note">Ещё ${many(left, "книга открывается", "книги открываются", "книг открываются")} по вопросу об аятах, но своих мест в библиотеке у ${left === 1 ? "неё" : "них"} пока нет.</p>` : ""}`;
 }
 /** Нажат раздел, а вопроса ещё нет: не вся библиотека подряд, а темы раздела. */
 function shelf() {
@@ -196,18 +293,18 @@ function shelf() {
 function paint(my) {
   const at = R.at, sec = sectionNow(), th = R.theme || S.theme;
   const about = th ? themeTitle.get(th) : sec ? M.sections.find((s) => s.id === sec)?.title : "";
-  const canScan = Boolean(at && (sec || th) && !R.words);
+  const canScan = Boolean(at && (sec || th) && !R.words && arabic().length);
   let html = "";
   if (R.topics?.length) html += `<div class="sec">Темы Корана</div><div class="grp">${R.topics.map((t, i) => `<button type="button" class="li" data-topic="${i}"><span class="nm">${esc(t.name)}<small>${name(t.ref)}</small></span><i class="chev"></i></button>`).join("")}</div>`;
-  const where = [at ? name(at.ref) : "", about ? esc(about) : ""].filter(Boolean).join(", "), rest = R.total - R.read;
+  const where = [at ? name(at.ref) : "", about ? esc(about) : "", S.book ? name(bookOf.get(S.book)?.title ?? "") : ""].filter(Boolean).join(", "), rest = R.total - R.read;
   html += `<div class="${R.topics?.length ? "sec" : "cnt"}">${R.read ? `${where ? `${where}: вычитано` : "Вычитано"} ${places(R.read)}` : R.total ? `${where ? `${where}: ` : ""}${places(R.total)}${canScan ? " в русских книгах и переводах" : ""}` : canScan ? `${where}: в русских книгах и переводах об этом нет` : "Ничего не нашлось"}${R.total && !R.words && !at ? ", по порядку Корана" : ""}</div>`;
   if (!R.read && R.total) html += `<p class="note top">${RAW}</p>`;
   if (R.loose) html += `<p class="note" style="padding:0 4px 10px">Всех слов вместе нигде нет, показаны места с частью слов.</p>`;
-  if (!R.total && !canScan) html += `<p class="note" style="padding-top:0">Попробуйте другое слово${S.section || S.theme ? " или раздел «Все»" : ""}. Аяты пишутся так: 73:1-5 или «Аль-Бакара 255».</p>`;
+  if (!R.total && !canScan) html += `<p class="note" style="padding-top:0">Попробуйте другое слово${S.section || S.theme ? " или раздел «Все»" : ""}${S.book ? " или «Все книги»" : ""}. Аяты пишутся так: 73:1-5 или «Аль-Бакара 255».</p>`;
   html += `<div id="lbCards"></div><div id="lbMore"></div>`;
   if (R.read && rest) html += `<div class="sec">Ещё не вычитано</div><p class="note top">${RAW}</p><div id="lbRest"></div><div id="lbRestMore"><button type="button" class="gl">Показать ${places(rest)}</button></div>`;
   if (canScan) html += at.to - at.from >= M.scanAyahs ? `<p class="note" style="padding-top:16px">Чтобы просмотреть и арабские тафсиры, выберите не больше ${M.scanAyahs} аятов.</p>` : `<div id="lbBooks"></div>`;
-  else if (at && !R.words) html += `<p class="note" style="padding-top:16px">Нажмите раздел выше, например «Фикх»: бот просмотрит и ${many(M.books.filter((b) => b.lang !== "ru").length, "арабскую книгу", "арабские книги", "арабских книг")}.</p>`;
+  else if (at && !R.words && arabic().length) html += `<p class="note" style="padding-top:16px">Нажмите раздел выше, например «Фикх»: бот просмотрит и ${S.book ? "саму арабскую книгу" : many(arabic().length, "арабскую книгу", "арабские книги", "арабских книг")}.</p>`;
   root.innerHTML = html;
   for (const b of root.querySelectorAll("[data-topic]")) b.onclick = () => set(R.topics[b.dataset.topic].q);
   const first = R.read || R.total;
@@ -245,19 +342,20 @@ function feed(box, more, skip, total) {
 async function ask() {
   const my = ++turn;
   remember();
-  if (!S.q && !S.section && !S.theme) { R = null; paintChips(); return home(); }
-  if (!S.q && !S.theme) { R = null; paintChips(); return shelf(); }
+  if (!S.q && !S.section && !S.theme && !S.book) { R = null; paintChips(); paintPick(); return home(); }
+  if (!S.q && !S.theme && !S.book) { R = null; paintChips(); paintPick(); return shelf(); }
   if (R) R = { ...R, section: undefined, theme: undefined };
-  paintChips();
+  paintChips(); paintPick();
   const wait = setTimeout(() => { if (my === turn) root.innerHTML = '<div class="load"><i></i></div>'; }, 250);
   try {
     const r = await api(`/search?${query()}`);
     if (my !== turn) return;
-    R = r; clearTimeout(wait); paintChips(); paint(my);
+    R = r; clearTimeout(wait); paintChips(); paintPick(); paint(my);
+    if (back) { const card = root.querySelector(`.pc[data-id="${CSS.escape(back.card ?? "")}"]`); back = null; card?.scrollIntoView({ block: "center" }); }
   } catch (e) { clearTimeout(wait); if (my === turn) root.innerHTML = `<p class="empty">${esc(e.message)}</p>`; }
 }
 /** Новый вопрос с начала (пример, тема Корана, аят карточки). */
-function set(text) { S.q = text; S.section = ""; S.theme = ""; R = null; field.value = text; $("lbClear").hidden = !text; scrollTo(0, 0); ask(); }
+function set(text) { put(text); S.section = ""; S.theme = ""; S.book = ""; R = null; scrollTo(0, 0); ask(); }
 
 let typing = 0;
 field.addEventListener("input", () => {
@@ -267,6 +365,10 @@ field.addEventListener("input", () => {
 });
 $("lbForm").addEventListener("submit", (e) => { e.preventDefault(); clearTimeout(typing); field.blur(); if (field.value.trim() !== S.q) { S.q = field.value.trim(); ask(); } });
 $("lbClear").onclick = () => { set(""); field.focus(); };
+$("lbAyah").onclick = withTools($("lbAyah"), openDrum);
+// Темы Корана: руку, подтемы и отрывки аз-Зухайли, сура за сурой. Тема ставит свои аяты.
+$("lbTopic").onclick = withTools($("lbTopic"), ([, T]) => { field.blur(); T.openThemes({ api: call, toast, surahs: M.surahs, rows: () => (R?.at ? [R.at] : []), onAyahs: (rows) => useAyahs(rows[0]), onUse: (x) => { const r = x.ranges?.[0]; if (r) useAyahs(r); } }); });
+$("lbBook").onchange = () => { buzz(); S.book = $("lbBook").value; scrollTo(0, 0); ask(); };
 
 // ---------- открытие ----------
 async function start() {
@@ -277,8 +379,9 @@ async function start() {
     M = await api("/meta");
     for (const s of M.sections) for (const t of s.themes) themeTitle.set(t.id, t.title);
     for (const b of M.books) bookOf.set(b.id, b);
-    field.value = S.q; $("lbClear").hidden = !S.q;
+    put(S.q); $("lbPick").hidden = false;
     await ask();
+    setTimeout(() => void loadTools().catch(() => {}), 600);
   } catch (e) {
     if (e.code === "unauthorized" && !tg?.initData) return showLogin();
     root.innerHTML = `<p class="empty">${esc(e.message)}</p>`;

@@ -1,4 +1,4 @@
-import { AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, type ZoneKey, type ZoneUnit } from "@montazher/shared";
+import { SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, type ZoneKey, type ZoneUnit } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -477,6 +477,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const tall = (l: Layer) => lineH(l) * ((l.fx.scaleY || 100) / 100);
   /** Where the zone pass put the captions (px); null = where the style puts them. */
   let labelTop: number | null = null, headBottom: number | null = null, topicTop: number | null = null, recBottom: number | null = null;
+  /** «Источник» (Mi 2026-12-22): the footnote stands at its own place, or where the zone pass put it. */
+  const srcCap = (opts.labels ?? []).find((l) => l.kind === "source" && l.rows?.length), srcAt = sourcePlace(s.deco, W, H);
+  let srcBottom = srcAt.bottom;
   let labelPlace = ls.place, fixedLineY = s.deco.positionY * H;
   /**
    * Quran single screen (Mi 2026-12-18: «все слои регулируются: тему, номер аята, чтеца, заголовок, логотип можно
@@ -550,6 +553,10 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     if (all.some((l) => l.kind === "reciter" && assText(l.text))) {
       const h = tall(reciter), p = spot("rec", zOf(rs.positionY), rs.positionY * H - h, h);
       units.push({ id: "rec", ...p, bottom: p.top + h, h, put: (dy) => { recBottom = p.top + h + dy; } });
+    }
+    if (srcCap) {
+      const h = sourceHeight({ rows: srcCap.rows! }), p = spot("src", "bottom", srcAt.bottom - h, h);
+      units.push({ id: "src", ...p, bottom: p.top + h, h, put: (dy) => { srcBottom = Math.round(p.top + h + dy); } });
     }
     stackZones(units, H, 0).forEach((dy, i) => units[i]!.put(dy));
     if (headBottom !== null) {
@@ -816,6 +823,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     styleLine("Topic", topic, topicAlign, topicMv, active, Math.max(0, titleMl + titleShift), Math.max(0, titleMr - titleShift)),
     styleLine("Label", label, 8, Math.round(ls.positionY * H), active),
     styleLine("Reciter", reciter, 2, Math.round(H - (recBottom ?? rs.positionY * H)), active),
+    `Style: Source,${SOURCE_LOOK.text},${r1(SOURCE_LOOK.em * SOURCE_LOOK.lh)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,-1`,
     // Shapes (lines, bars, the card): drawn with \\p1 at their own place, no outline or shadow of their own.
     "Style: Deco,Arial,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,-1",
     "",
@@ -904,6 +912,21 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       const words_ = (rs.uppercase ? text.toUpperCase() : text).split(/\s+/);
       if (glow) lines.push(`Dialogue: 8,${assTime(l.start)},${assTime(l.end)},Reciter,,0,0,0,,{\\fad(400,0)${fx}${glow}}${markWords(words_, reciter, s.arabicFont, fx + glow)}`);
       lines.push(`Dialogue: 9,${assTime(l.start)},${assTime(l.end)},Reciter,,0,0,0,,{\\fad(400,0)${fx}}${markWords(words_, reciter, s.arabicFont, fx)}`);
+    }
+    else if (l.kind === "source") {
+      // The footnote: a short thin line, then its rows one under another, each at its own place (no line breaks here).
+      // A soft dark halo under the letters keeps them readable on a bright picture.
+      const L = SOURCE_LOOK, rows = l.rows ?? [], at = `${assTime(l.start)},${assTime(l.end)}`, fade = `\\fad(${L.fadeMs},${L.fadeMs})`;
+      const c = (hex: string) => `\\1c${assColor(hex).replace("&H00", "&H")}&`;
+      let y = srcBottom - sourceHeight({ rows });
+      lines.push(`Dialogue: 9,${at},Deco,,0,0,0,,{${fade}\\an7\\pos(${srcAt.x},${y})${c(sourceRuleColor(s.deco))}\\bord0\\p1}m 0 0 l ${L.rule.w} 0 ${L.rule.w} ${L.rule.h} 0 ${L.rule.h}{\\p0}`);
+      y += L.rule.h + L.rule.gap;
+      for (const r of rows) {
+        const tags = `${fade}\\an7\\q2\\pos(${srcAt.x},${y})\\fs${r1(r.em * L.lh)}`;
+        const runs = r.runs.map((x) => `{\\fn${x.b ? L.bold : L.text}${c(x.b ? L.color : L.dim)}}${x.t.replace(/[\\{}\r\n]/g, "")}`).join("");
+        lines.push(`Dialogue: 8,${at},Source,,0,0,0,,{${tags}\\1a&HFF&\\3c&H000000&\\3a&H50&\\bord4\\blur6}${runs}`, `Dialogue: 9,${at},Source,,0,0,0,,{${tags}}${runs}`);
+        y += Math.round(r.em * L.lh) + L.gap;
+      }
     }
     else {
       // «Над текстом» / «Под текстом»: right over the ayah (or the translation over it) or right under the lowest line,

@@ -234,6 +234,17 @@ test("вычитанное руками: лежит в базе само, сто
   const meta = await json("/library/meta");
   assert.deepEqual(meta.read.map((x: any) => Number(x.q.split(":")[0])), READ_SURAHS); assert.equal(meta.read.reduce((n: number, x: any) => n + x.places, 0), READ_PLACES.length);
 
+  // Свой номер у каждого вычитанного места (Mi 2026-12-22: «их надо как-то для себя пронумеровать»), «№ 5» находит его.
+  const nos = db.prepare("SELECT no FROM tafsir_numbers ORDER BY no").all().map((x: any) => x.no);
+  assert.equal(nos.length, READ_PLACES.length); assert.equal(nos[0], 1);
+  const five = await json("/library/search?q=" + encodeURIComponent("№ 5"));
+  assert.equal(five.total, 1); assert.equal(five.cards[0].no, 5);
+  // «2 5» рукой, книга из списка, слова рядом с аятами.
+  const typed = await json("/library/search?q=" + encodeURIComponent("73 5 тяжело") + "&book=ar-tafsir-al-baghawi");
+  assert.deepEqual([typed.at.surah, typed.at.from, typed.said], [73, 5, "тяжело"]); assert.ok(typed.total > 0 && typed.cards.every((x: any) => x.book === "ar-tafsir-al-baghawi"));
+  const book = meta.books.find((b: any) => b.id === "ar-tafsir-al-baghawi");
+  assert.ok(book.places > 0 && book.read === book.places && book.reels === 0); assert.equal(meta.surahs.length, 114);
+
   // В базе осталось прошлое чтение суры: она кладётся заново, без старых мест и без вторых копий.
   const was = (await json("/library/search?q=112:1-4")).read;
   db.exec(`UPDATE tafsir_places SET ru = 'Старый перевод.' WHERE origin = 'read' AND surah = 112; UPDATE tafsir_lib_state SET v = json_set(v, '$.112', 'old', '$.50', 'gone') WHERE k = 'read'`);
@@ -242,6 +253,7 @@ test("вычитанное руками: лежит в базе само, сто
   assert.equal((await json("/library/search?q=112:1-4")).read, was);
   assert.equal((db.prepare("SELECT COUNT(*) AS x FROM tafsir_places WHERE ru IN ('Старый перевод.', 'Убрали из кода.')").get() as any).x, 0);
   assert.equal((db.prepare("SELECT COUNT(*) AS x FROM tafsir_fts").get() as any).x, READ_PLACES.length + 1);
+  assert.equal((await json("/library/search?q=" + encodeURIComponent("№ 5"))).cards[0].id, five.cards[0].id, "номер остаётся за местом и после новой раскладки");
   sent.length = 0; await kickLibrary(env);
   assert.deepEqual(sent, [], "всё на месте: очереди делать нечего");
 });

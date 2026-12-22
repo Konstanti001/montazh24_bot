@@ -16,6 +16,8 @@ import { cutArgs, keptParts, wordSegments } from "../../media-engine/src/align.t
 import { recStyles } from "../../media-engine/src/recording.ts";
 import { quran } from "../../apps/worker/src/api/quran.ts";
 import { factory } from "../../apps/worker/src/factory/api.ts";
+import { library } from "../../apps/worker/src/api/library.ts";
+import { runLibraryMessage } from "../../apps/worker/src/lib/tafsir-library.ts";
 import { runFactoryMessage } from "../../apps/worker/src/factory/engine.ts";
 import { handleRecCallback, recJobId, type RecRow } from "../../apps/worker/src/lib/recordings.ts";
 import { callbackToken } from "../../apps/worker/src/lib/crypto.ts";
@@ -38,7 +40,7 @@ const stmt = (sql: string, args: unknown[] = []) => ({
   bind: (...a: unknown[]) => stmt(sql, a),
   async all() { return { results: db.prepare(sql).all(...(args as never[])) }; },
   async first() { return db.prepare(sql).get(...(args as never[])) ?? null; },
-  async run() { const r = db.prepare(sql).run(...(args as never[])); return { meta: { changes: Number(r.changes) } }; },
+  async run() { const p = db.prepare(sql); if (/^\s*SELECT/i.test(sql)) return { results: p.all(...(args as never[])), meta: { changes: 0 } }; return { meta: { changes: Number(p.run(...(args as never[])).changes) } }; },
 });
 const stored = new Map<string, string | Uint8Array | ArrayBuffer>();
 const body = (v: string | Uint8Array | ArrayBuffer) => ({
@@ -111,7 +113,7 @@ const env = {
   DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
   ADMIN_IDS: String(USER), TELEGRAM_BOT_TOKEN: "1:x", R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
   // «Контент-завод»: очереди на стенде нет, пост готовится сразу (ИИ подделан ниже).
-  BUCKET, RENDER_QUEUE: { send: async (m: { rec?: string; factory?: string }) => { if (m.rec) void fakeRecording(m.rec); if (m.factory) setTimeout(() => void runFactoryMessage(env as never, m.factory!), 1500); } },
+  BUCKET, RENDER_QUEUE: { send: async (m: { rec?: string; factory?: string; lib?: string }) => { if (m.rec) void fakeRecording(m.rec); if (m.factory) setTimeout(() => void runFactoryMessage(env as never, m.factory!), 1500); } },
   OWNER_ID: String(USER), INTERNAL_SECRET: "stand", PUBLIC_URL: "http://localhost", QURAN_OWN_REC: "all", ANTHROPIC_API_KEY: "stand",
 };
 
@@ -263,6 +265,7 @@ api.use("*", async (c, next) => { c.set("user", { id: USER }); await next(); });
 api.post("/quran/timeline", (c) => c.json({ error: "stand" }, 502));
 api.route("/quran", quran);
 api.route("/factory", factory);
+api.route("/library", library);
 api.get("/fonts", (c) => c.json(JSON.parse(fs.readFileSync(path.join(here, "page/fonts.json"), "utf8"))));
 api.get("/text-style", (c) => c.json({ style: null }));
 api.get("/text-presets", (c) => c.json(MY_STYLES));
@@ -286,6 +289,8 @@ api.post("/jobs/:id/cancel", async (c) => {
   if (!j) return c.json({ error: "not_found" }, 404);
   return c.json(await cancelJob(env as never, j, async () => {}));
 });
+// Что ушло бы в сборку: настройки кадра и задание. Нужно, чтобы нарисовать настоящий кадр libass и сверить с карточкой.
+api.get("/stand/jobs", (c) => c.json(db.prepare(`SELECT id, status, brandbook, text_spec FROM jobs ORDER BY created_at DESC LIMIT 20`).all()));
 api.all("*", (c) => c.json({}));
 
 // Шрифты страницы: вместо Google Fonts свои файлы из media-engine/fonts.
@@ -294,12 +299,19 @@ const FONTS: [string, number, string][] = [
   ["Aref Ruqaa", 700, "ArefRuqaa-Bold.ttf"], ["Amiri", 700, "Amiri-Bold.ttf"], ["Amiri Quran", 400, "AmiriQuran-Regular.ttf"],
   ["Scheherazade New", 700, "ScheherazadeNew-Bold.ttf"], ["Noto Naskh Arabic", 700, "NotoNaskhArabic-Bold.ttf"], ["Lateef", 700, "Lateef-Bold.ttf"],
   ["Noto Kufi Arabic", 800, "NotoKufiArabic-ExtraBold.ttf"], ["Tenor Sans", 400, "TenorSans-Regular.ttf"],
+  // Сноска «Источник».
+  ["Golos Text", 500, "GolosText-Medium.ttf"], ["Golos Text", 700, "GolosText-Bold.ttf"],
   // QR-код и «Настройки → QR-код».
   ["Oswald", 600, "Oswald-SemiBold.ttf"], ["Reem Kufi", 700, "ReemKufi-Bold.ttf"], ["El Messiri", 700, "ElMessiri-Bold.ttf"], ["Cairo", 800, "Cairo-ExtraBold.ttf"],
   ["Roboto Condensed", 800, "RobotoCondensed-ExtraBold.ttf"], ["PT Sans Narrow", 700, "PTSansNarrow-Bold.ttf"], ["Montserrat", 800, "Montserrat-ExtraBold.ttf"],
 ];
 const fontsCss = FONTS.filter(([, , f]) => fs.existsSync(path.join(fontsDir, f)))
   .map(([family, weight, f]) => `@font-face{font-family:"${family}";font-weight:${weight};src:url("/stand/fonts/${f}");font-display:swap}`).join("\n");
+
+// «Библиотека тафсиров»: места, вычитанные руками, лежат в коде; русские книги целиком на стенде не наполняются.
+await runLibraryMessage(env as never, 0);
+/** Работа «после ответа» (waitUntil) на стенде идёт сама. */
+const CTX = { waitUntil: (p: Promise<unknown>) => void p.catch((e) => console.warn("стенд, после ответа:", e)), passThroughOnException() {}, props: {} };
 
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".otf": "font/otf", ".ttf": "font/ttf" };
 const send = (res: http.ServerResponse, code: number, type: string, data: string | Buffer) => { res.writeHead(code, { "content-type": type, "cache-control": "no-store" }); res.end(data); };
@@ -336,7 +348,7 @@ http.createServer(async (req, res) => {
     if (u.startsWith("/api/")) {
       const chunks: Buffer[] = [];
       for await (const c of req) chunks.push(c as Buffer);
-      const r = await api.request(u.slice(4) + url.search, { method: req.method, headers: { "content-type": "application/json" }, body: chunks.length ? Buffer.concat(chunks) : undefined }, env);
+      const r = await api.request(u.slice(4) + url.search, { method: req.method, headers: { "content-type": "application/json" }, body: chunks.length ? Buffer.concat(chunks) : undefined }, env, CTX);
       let out = Buffer.from(await r.arrayBuffer());
       if ((r.headers.get("content-type") ?? "").includes("json")) {
         out = Buffer.from(String(out).replace(/https:\/\/acc\.r2\.cloudflarestorage\.com\/b\/([^"?]+)\?[^"]*/g, (_, k: string) => `/stand-r2/${decodeURIComponent(k)}`));
