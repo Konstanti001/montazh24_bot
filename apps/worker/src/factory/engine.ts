@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  ayahsByArabic, cleanAyahPick, findFocus, FIND_MAX, FIND_AYAHS_MAX, type FactoryPoolItem,
+  ayahsByArabic, cleanAyahPick, findFocus, libraryWish, FIND_MAX, FIND_AYAHS_MAX, type FactoryPoolItem,
   autoChars, ayahId, cycleMode, isAutoSize, selectionRefs, SIZE_AUTO, type CycleSettings, type FactoryQuote,
   byCycleTags, cleanSelection, READ_ADD_SEC, readNeedsSense, rukuOf, withRefs, rukuRange, surahFitsReel, SURAH_AYAHS, questionTheme, talkChars, partPiece, reelChars, cleanThemes, cycleBooks, reciteSec, themeChars, themeLines, themeHints, themesSystem, themesUser, cycleReserve, factoryCandidates, fitPost, nextUnit, notebookChars, NotebookSchema, NOTEBOOK_MAX_ITEMS, NOTEBOOK_PARTS_MAX, poolFromParts, poolOf, QUOTE_BOOKS, QUOTE_MODES, selectionSystem, selectionUser,
   cleanHadithPick, HADITH_PICK_SYSTEM, writerText,
@@ -159,7 +159,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean 
       if (fresh >= FRESH_PER_STEP || Date.now() > until) { cut = true; return; }
       const [book, ayah] = pairs[i]!;
       try {
-        const r = await findQuotes(env, book, post.surah, ayah, fetch, env.BUCKET, mode, focus);
+        const r = await findQuotes(env, book, post.surah, ayah, fetch, env.BUCKET, mode, focus, s.lib === false ? undefined : libraryWish(post, theme));
         if (!r.cached && !r.empty) fresh++;
         for (const q of r.quotes) if (q.surah === post.surah && q.ayah >= post.from && q.ayah <= post.to) quotes.set(q.id, q);
       } catch (e) {
@@ -442,7 +442,7 @@ export async function findForPost(env: Env, cycle: Cycle, post: Post, question: 
       if (Date.now() > until) { cut = true; return; }
       const [book, ayah] = pairs[i]!;
       try {
-        const r = await findQuotes(env, book, post.surah, ayah, fetch, env.BUCKET, mode, findFocus(question, ayah));
+        const r = await findQuotes(env, book, post.surah, ayah, fetch, env.BUCKET, mode, findFocus(question, ayah), s.lib === false ? undefined : libraryWish(post, questionTheme(question, ayah, ayah)));
         for (const q of r.quotes) if (q.surah === post.surah && q.ayah >= post.from && q.ayah <= post.to) found.push(q);
       } catch (e) { console.error("factory find", book, `${post.surah}:${ayah}`, say(e)); }
     }

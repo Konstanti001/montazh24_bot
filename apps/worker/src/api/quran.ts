@@ -10,6 +10,7 @@ import type { Env } from "../env.ts";
 import { autoPickFor, cleanTitle, consumeRender, isAdmin, isOwner, quranExtras, readUiPrefs, tafsirLib, type UserRow } from "../lib/db.ts";
 import { MAX_TRANSLATE_CHARS, TranslateError, translateParts, translateTafsir } from "../lib/tafsir-translate.ts";
 import { findQuotes, quotesAllowed } from "../lib/tafsir-quotes.ts";
+import { keepTranslation } from "../lib/tafsir-library.ts";
 import { analysisPromptKey, makeAnalysis } from "../lib/ayah-analysis.ts";
 import { saveDalil } from "../lib/dalil.ts";
 import { reelAyahs } from "../lib/publish-caption.ts";
@@ -969,6 +970,8 @@ quran.post("/tafsir/translate", async (c) => {
     throw e;
   }
   await c.env.BUCKET.put(key, JSON.stringify({ text: out }), { httpMetadata: { contentType: "application/json" } }).catch((e) => console.error("translate keep failed", e));
+  // «Библиотека тафсиров»: the same words, with their themes, for the search (hadiths of Quran.Foundation are not kept).
+  if (job.range && isQuoteBook(slug)) await keepTranslation(c.env, slug, job.range, out, job.i).catch((e) => console.error("library keep failed", e));
   await logEvent(c.env, user.id, "quran_tafsir_translate", { detail: { slug, chars: job.text.length, out: out.length, part, parts: plan.length, ref: jobRef } });
   return c.json({ text: out, part, parts: plan.length });
 });

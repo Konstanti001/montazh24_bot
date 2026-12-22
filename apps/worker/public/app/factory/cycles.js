@@ -56,7 +56,9 @@ async function showList() {
   const onceRow = (c) => `<a class="li" href="${c.hasTemplate ? `/app/quran/?cycle=${esc(c.id)}` : `/app/quran/?cycle=${esc(c.id)}&tpl=1`}"><span class="nm">${escAr(c.name)}<small>${esc(c.counts.preparing ? "готовится" : c.counts.check ? "на проверке" : c.counts.ready ? "смонтирован" : c.counts.failed ? "не получилось" : c.hasTemplate ? "открыть" : "выберите вид")}</small></span><i class="chev"></i></a>`;
   root.innerHTML = `<h1>Контент-завод</h1><p class="lead">Тред — серия Коран-рилсов по порядку аятов: бот сам готовит посты про запас. Разовый ролик — один рилс на нужные аяты с разъяснением вашего вопроса.</p>`
     // Куда и когда выходят смонтированные ролики (Mi 2026-12-22): соцсети, галочки, очередь — отдельный экран.
-    + `<div class="grp"><a class="li" href="/app/publish/?from=factory"><span class="nm">Публикации<small>соцсети, расписание и очередь роликов</small></span><i class="chev"></i></a></div>`
+    + `<div class="grp"><a class="li" href="/app/publish/?from=factory"><span class="nm">Публикации<small>соцсети, расписание и очередь роликов</small></span><i class="chev"></i></a>`
+    // «Библиотека тафсиров» (Mi 2026-12-22): всё прочитанное и переведённое, с метками и поиском без нейросети.
+    + `<a class="li" href="/app/library/?from=factory"><span class="nm">Библиотека тафсиров<small>поиск по аяту, теме и разделу: фикх, хадисы, язык</small></span><i class="chev"></i></a></div>`
     // «Разовый ролик» (Mi 2026-12-20): сура, аяты, что разъяснить и на сколько минут. Выше циклов: он нужен чаще и сразу.
     + `<div class="sec">Разовый ролик</div><div class="grp">`
     + `<label class="li"><span class="nm">Сура</span><select id="oSurah">${opt(surahs, last.surah || 73)}</select></label>`
@@ -200,7 +202,9 @@ async function showCycle(id) {
     + `<div class="note" id="stepNote">${started ? "Начало треда уже не меняется: первый пост создан. " : ""}Руку — смысловой отрывок суры. «По темам»: ИИ сначала делит руку на темы (например, Ан-Наба 1–30 на три), и на каждую тему выходит свой рилс до 3 минут; в тафсирах ищется главная мысль темы и почему так сказано.</div>`
     + `<div id="booksPart"><div class="sec">Книги</div>`
     + GROUPS.map(([g, t]) => { const list = M.books.filter((b) => b.group === g); return list.length ? `<div${g === LESSON ? ` id="lessonPart"` : ""}><div class="note" style="padding:8px 4px 6px">${t}</div><div class="grp">${list.map((b) => `<label class="li"><span class="nm">${esc(b.title)}<small class="book">${esc(b.line || b.book)}</small>${b.fame ? `<small class="fame">${esc(b.fame)}</small>` : ""}</span><input type="checkbox" ${g === LESSON ? `data-lesson="${esc(b.id)}"${(s.lessonBooks || []).includes(b.id) ? " checked" : ""}` : `data-book="${esc(b.id)}"${books.has(b.id) ? " checked" : ""}`} /></label>`).join("")}</div></div>` : ""; }).join("")
-    + `<div class="note">Чем больше книг, тем дольше и дороже готовится каждый пост. Обычно хватает трёх или четырёх.</div></div>`
+    + `<div class="note">Чем больше книг, тем дольше и дороже готовится каждый пост. Обычно хватает трёх или четырёх.</div>`
+    // Mi 2026-12-22: «чтобы этот перевод не терять и не тратить дальше токены».
+    + `<div class="grp" style="margin-top:12px"><label class="li"><span class="nm">Сначала из библиотеки<small>если книгу к этим аятам уже читали и нужное в ней есть, ИИ не читает и не переводит её снова</small></span><input id="lib" type="checkbox"${s.lib === false ? "" : " checked"} /></label></div></div>`
     + `<div class="sec">Расписание и запас</div><div class="grp">`
     + `<label class="li"><span class="nm">Роликов в день</span><select id="perDay">${opt([[1, "1"], [2, "2"]], s.times.length)}</select></label>`
     + `<label class="li"><span class="nm">Время выхода</span><input id="t1" type="time" value="${esc(s.times[0])}" /></label>`
@@ -273,7 +277,7 @@ async function showCycle(id) {
       end: eS ? { surah: eS, ayah: Number($("eAyah").value) || M.surahs[eS - 1].ayahs } : null,
       times: $("perDay").value === "2" ? [$("t1").value || "12:00", $("t2").value || "20:00"] : [$("t1").value || "12:00"],
       // Время выхода — часы этого телефона: в «Публикациях» ролики стоят по нему же (Mi 2026-12-22).
-      tz: -new Date().getTimezoneOffset(), ahead: Number($("ahead").value) || 7, once: null, read,
+      tz: -new Date().getTimezoneOffset(), ahead: Number($("ahead").value) || 7, once: null, read, lib: $("lib").checked,
     };
   };
   $("draft").onclick = async () => {

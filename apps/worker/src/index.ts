@@ -11,6 +11,7 @@ import { webPassFromLink } from "./lib/webpass.ts";
 import { handleAlignCallback, kickAlign, runAlignMessage, type AlignCallback } from "./lib/own-reciters.ts";
 import { handleRecCallback, kickRecordings, runRecMessage, type RecCallback } from "./lib/recordings.ts";
 import { sendTrends } from "./lib/yt-trends.ts";
+import { kickLibrary, runLibraryMessage } from "./lib/tafsir-library.ts";
 import { elevenBillTick } from "./lib/eleven-plan.ts";
 import { dalilPage, loadDalil } from "./lib/dalil.ts";
 import { finishOAuth, oauthPage, platformFromCode, pubFileResponse, runPublication } from "./lib/publish.ts";
@@ -117,6 +118,8 @@ export default {
     await factoryTick(env).catch((e) => console.error("factory tick", e));
     // «Публикации»: the reels whose time comes in the next ten minutes go out.
     if (event.cron === ALIGN_CRON) await publishTick(env).catch((e) => console.error("publish tick", e));
+    // «Библиотека тафсиров»: наполняется сама, пока есть чем.
+    if (event.cron === ALIGN_CRON) await kickLibrary(env).catch((e) => console.error("library kick", e));
     // ElevenLabs: за три дня до списания владельцу приходит напоминание (раз в день, внутри своя проверка часа).
     if (event.cron === ALIGN_CRON) await elevenBillTick(env).catch((e) => console.error("eleven bill", e));
     if (event.cron === ALIGN_CRON) return;
@@ -130,6 +133,11 @@ export default {
       if (msg.body.factory !== undefined) {
         // «Контент-завод»: a step that failed counts its own tries and puts itself back in line.
         await runFactoryMessage(env, msg.body.factory).catch((e) => console.error("factory crashed", e));
+        msg.ack();
+        continue;
+      }
+      if (msg.body.lib !== undefined) {
+        await runLibraryMessage(env).catch((e) => console.error("library crashed", e));
         msg.ack();
         continue;
       }

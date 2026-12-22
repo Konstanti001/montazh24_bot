@@ -7,6 +7,7 @@ import {
 import type { Env } from "../env.ts";
 import { isAdmin, isOwner, quranExtras, type UserRow } from "./db.ts";
 import { fetchAyahs, fetchTafsir, QuranError, sha16, type Store } from "./quran.ts";
+import { fromLibrary, keepReading, type LibraryWish } from "./tafsir-library.ts";
 
 /**
  * «Цитаты из тафсиров» is in development (Mi 2026-12-19: «открыть только мне»): the owner (`isOwner`, written into the
@@ -27,6 +28,8 @@ const MODE_V: Record<QuoteModeId, string> = { key: PROMPT_V, logic: "l1", words:
 const FIND_V = "s3";
 const bookFind = (mode: QuoteModeId, book: QuoteBookId): string => (mode === "sense" && BOOK_STRENGTHS[book]?.find) || "";
 const quoteKey = (mode: QuoteModeId, book: QuoteBookId, hash: string) => (mode === "key" ? `quran-cache/quotes/${PROMPT_V}/${book}/${hash}.json` : `quran-cache/quotes/${mode}/${bookFind(mode, book) ? FIND_V : MODE_V[mode]}/${book}/${hash}.json`);
+/** Which prompt read the book, for the library: «sense/s3». The same as the folders of the shared base. */
+const passOf = (mode: QuoteModeId, book: QuoteBookId): string => `${mode}/${bookFind(mode, book) ? FIND_V : MODE_V[mode]}`;
 /** Ayahs around the asked one the AI sees: a tafsir often explains several ayahs in one text (Ibn Kathir 46:21–28). */
 const WINDOW = 8;
 /** «Польза и уроки»: such a book gives one text for a whole page of the Quran, up to 25 ayahs of a short surah. */
@@ -73,19 +76,24 @@ function systemPrompt(book: QuoteBookId, max: number, mode: QuoteModeId): string
   ].join("\n");
 }
 
-export interface QuotesResult { book: QuoteBookId; hash: string; quotes: TafsirQuote[]; empty: boolean; cached?: boolean }
+export interface QuotesResult {
+  book: QuoteBookId; hash: string; quotes: TafsirQuote[]; empty: boolean; cached?: boolean;
+  /** Taken from the library of tafsirs: this text was read before with another theme, and what it gave is enough. */
+  lib?: boolean;
+}
 
 /**
  * Passages of one book for one ayah. The text the source gives for that ayah is cut into sentences, the AI names the
  * passages, the program cuts them from the text and finds their ayah by the book's own quotes of the ayah (else the
  * AI's ayah, else the asked one). Kept in the shared base by the text itself: the same text (several ayahs explained
- * together) is worked once for everyone.
+ * together) is worked once for everyone. With `wish` («Контент-завод») a text already read with another theme is not
+ * read again when the library has enough passages for this one (Mi 2026-12-22: «чтобы не тратить дальше токены»).
  */
-export async function findQuotes(env: Env, book: QuoteBookId, surah: number, ayah: number, f: typeof fetch = fetch, store?: Store, mode: QuoteModeId = "key", focus?: string): Promise<QuotesResult> {
+export async function findQuotes(env: Env, book: QuoteBookId, surah: number, ayah: number, f: typeof fetch = fetch, store?: Store, mode: QuoteModeId = "key", focus?: string, wish?: LibraryWish): Promise<QuotesResult> {
   const b = QUOTE_BOOKS[book];
   const m = QUOTE_MODES[mode];
-  // «Асбаб ан-нузуль» has no file for an ayah without an occasion: that is an empty text, not a failure.
-  const raw = await fetchTafsir(book, surah, ayah, f, store).catch((e) => { if (b.lang === "en") return ""; throw e; });
+  // A book may have no file for an ayah («Асбаб ан-нузуль» without an occasion): that is an empty text, not a failure.
+  const raw = await fetchTafsir(book, surah, ayah, f, store).catch((e) => { if (b.lang === "en" || (e instanceof QuranError && e.code === "no_tafsir")) return ""; throw e; });
   const text = cleanBookText(raw, b.lang);
   if (!text) return { book, hash: "", quotes: [], empty: true };
   const hash = await sha16(`${book}|${text}`);
@@ -95,6 +103,11 @@ export async function findQuotes(env: Env, book: QuoteBookId, surah: number, aya
   if (store) {
     const hit = await store.get(key).then((o) => o?.json<{ quotes?: TafsirQuote[] }>()).catch(() => null);
     if (hit?.quotes) return { book, hash, quotes: hit.quotes, empty: false, cached: true };
+  }
+  const reading = { key, book, src: hash, pass: passOf(mode, book), focus: fh };
+  if (wish && env.DB) {
+    const kept = await fromLibrary(env, reading, mode, surah, text.length, wish).catch((e) => { console.error("library ask failed", e); return null; });
+    if (kept) return { book, hash, quotes: kept, empty: false, cached: true, lib: true };
   }
   if (!env.ANTHROPIC_API_KEY) throw new QuranError("no_ai", 409);
   const max = SURAH_AYAHS[surah - 1] ?? ayah;
@@ -137,5 +150,7 @@ export async function findQuotes(env: Env, book: QuoteBookId, surah: number, aya
     };
   });
   if (store) await store.put(key, JSON.stringify({ quotes }), { httpMetadata: { contentType: "application/json" } }).catch((e) => console.error("quotes keep failed", e));
+  // «Библиотека тафсиров»: найденное и переведённое сразу ложится и туда, с метками, для поиска.
+  if (store && env.DB) await keepReading(env, reading, quotes, { surah, ayah, text }).catch((e) => console.error("library keep failed", e));
   return { book, hash, quotes, empty: false };
 }
