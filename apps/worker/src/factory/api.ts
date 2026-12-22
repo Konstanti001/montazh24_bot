@@ -5,7 +5,7 @@ import {
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
-import { addSubtopic, isOwner, laneChanged, notebookKey, putLane, queueReel, QuranError, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, isOwner, laneChanged, notebookKey, putLane, queueReel, QuranError, reelTitle, type Env, type UserRow } from "./bridge.ts";
 import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
@@ -32,6 +32,7 @@ factory.onError((e, c) => {
 const MAX_CYCLES = 30, MAX_ONCE = 200, TEMPLATE_BYTES = 120_000;
 const cleanName = (x: unknown) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, FACTORY_NAME_MAX);
 const title = (p: { surah: number; from: number; to: number }) => `${SURAH_NAMES[p.surah - 1] ?? ""} ${unitLabel(p).split(":")[1]}`;
+const unitAyahs = (p: { surah: number; from: number; to: number }) => Array.from({ length: p.to - p.from + 1 }, (_, i) => ({ key: `${p.surah}:${p.from + i}` }));
 
 async function cycleView(env: Env, c: Cycle) {
   const counts = await postCounts(env, c.id);
@@ -153,14 +154,15 @@ factory.put("/cycles/:id", async (c) => {
 const laneOf = (cy: Pick<Cycle, "name" | "settings">) => ({ name: cy.name, times: cy.settings.times, tz: cy.settings.tz });
 /**
  * «Смонтировать» нажата (Mi 2026-12-22): ролик поста встаёт в очередь публикаций своего треда, по номеру поста. Разовый
- * ролик идёт в общую полосу разовых. Название — тема поста, оно видно в очереди и правится там.
+ * ролик идёт в общую полосу разовых. Название — тема поста, оно видно в очереди и правится там; без темы его даёт
+ * подпись ролика (`quranPost`).
  */
 async function queuePost(env: Env, p: Post, jobId: string) {
   const cy = (await getCycle(env, p.cycleId, null))!;
   const once = Boolean(cy.settings.once);
   if (!once) await putLane(env, p.userId, cy.id, laneOf(cy));
   const theme = once ? "" : p.content.theme?.title ?? "";
-  await queueReel(env, p.userId, jobId, { postId: p.id, title: theme ? `${theme} · ${title(p)}` : `Сура ${title(p)}`, ...(once ? {} : { lane: cy.id, ord: p.n }) });
+  await queueReel(env, p.userId, jobId, { postId: p.id, title: theme ? reelTitle(theme, unitAyahs(p)) : null, ...(once ? {} : { lane: cy.id, ord: p.n }) });
 }
 /** «Одобрить вид»: the choices of the «Reels Коран» page become the cycle's template (without what belongs to one post). */
 factory.put("/cycles/:id/template", async (c) => {

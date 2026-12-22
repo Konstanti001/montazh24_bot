@@ -563,6 +563,8 @@ export const QuranPartSchema = z.object({
    * dalil.ts). The reel then carries a small QR code with `dalilLink(id)`, and the description the same link.
    */
   dalil: z.string().regex(/^[a-z0-9]{8}$/).optional(),
+  /** Whose tafsirs the reel's text is made of («ат-Табари», «Ибн Касир»), the most used first: named in the caption. */
+  books: z.array(z.string().max(60)).max(20).optional(),
   /**
    * The «QR-код» capsule is on but the reel has no page of sources (no tafsir from «Цитаты»): the QR code leads to the
    * bot, with the call «Создай свой ролик» (`REELS_QR_LINK` in dalil.ts). Ignored when `dalil` is set.

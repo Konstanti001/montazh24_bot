@@ -5,6 +5,7 @@
  */
 import { frameSize, parseBrandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
+import { wordLinks } from "./publish-caption.ts";
 import { PublishError } from "./publish-types.ts";
 import { escapeHtml, Telegram, TG_UPLOAD_LIMIT } from "./telegram.ts";
 
@@ -46,7 +47,7 @@ export async function sendToChannel(env: Env, acc: { remote_id: string | null; h
   const chat = Number(acc.remote_id);
   if (!chat) throw new PublishError("Канал не выбран. Подключите его заново.", "reauth");
   if (file.size >= TG_UPLOAD_LIMIT) throw new PublishError("Файл больше 50 МБ: Telegram не принимает такие от бота. Соберите ролик покороче или выложите его в канал сами.");
-  const caption = `<b>${escapeHtml(texts.title)}</b>${texts.description ? `\n\n${escapeHtml(texts.description)}` : ""}`;
+  const caption = `<b>${escapeHtml(texts.title)}</b>${texts.description ? `\n\n${wordLinks(escapeHtml(texts.description))}` : ""}`;
   let m: { message_id: number };
   try {
     m = await Telegram.from(env).sendVideo(chat, new Blob([await file.bytes()], { type: "video/mp4" }), caption, undefined,

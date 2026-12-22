@@ -11,11 +11,11 @@
  * Токены лежат в D1 зашифрованными (AES-GCM, ключ из INTERNAL_SECRET). Состояние входа подписано HMAC
  * и живёт 30 минут, поэтому чужая ссылка входа не привяжет аккаунт к другому человеку.
  */
-import { isShorts, isTall, SHORTS_MAX_SEC, DALIL_BOT, type LinkSource } from "@montazher/shared";
+import { isShorts, isTall, SHORTS_MAX_SEC, type LinkSource } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { hmacSha256, safeEqual, toHex } from "./crypto.ts";
 import { isAdmin, isOwner, type JobRow } from "./db.ts";
-import { quranCaption } from "./quran.ts";
+import { markLinks, plainLinks, quranPost, TITLE_MAX, type PostText } from "./publish-caption.ts";
 import { frameOf, sendToChannel } from "./publish-channel.ts";
 import { instagramCode, instagramMe, uploadInstagram, INSTAGRAM_AUTH } from "./publish-instagram.ts";
 import { APPS, PublishError, type Tokens } from "./publish-types.ts";
@@ -280,32 +280,21 @@ export async function disconnect(env: Env, userId: number, p: Platform, f: Fetch
 
 // ---------- texts ----------
 
-/** Title and description of the post: the project's title, or for a Quran reel its ayahs, reciter and translation. */
-export function postTexts(projectTitle: string | null, quran: string | null, p: Platform, own: { title?: string | null; description?: string | null; short?: boolean } = {}): { title: string; description: string } {
+export interface PostOwn { title?: string | null; description?: string | null; short?: boolean; /** The Telegram channel the reel goes to as well («@name»): where its sources can be found. */ channel?: string | null }
+/** Title and description of the post: the project's title, or for a Quran reel its own caption (`quranPost`). */
+export function postTexts(projectTitle: string | null, quran: PostText | null, p: Platform, own: PostOwn = {}): PostText {
   const clean = (s: string) => s.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
-  let title: string, desc: string[] = [];
-  if (quran) {
-    const lines = quran.split("\n").filter((l) => !l.startsWith("Изменить"));
-    title = clean(lines[0].replace(/^📖\s*/, ""));
-    desc = lines.slice(1);
-  } else {
-    title = clean(projectTitle ?? "") || "Новый ролик";
-  }
-  // The owner's own words for this reel (the panel), with the platform's mark in the bot's links.
-  if (own.title?.trim()) title = clean(own.title);
-  if (own.description != null) desc = markLinks(own.description.replace(/[<>]/g, ""), PLATFORM_LINKS[p]).trim().split("\n");
-  title = title.slice(0, 100);
+  // The owner's own words for this reel (the panel) stand instead of ours.
+  const title = clean(own.title ?? "") || clean(quran?.title ?? projectTitle ?? "") || "Новый ролик";
+  let text = markLinks((own.description ?? quran?.description ?? "").replace(/[<>]/g, ""), PLATFORM_LINKS[p]).trim();
+  // Addresses can be pressed in a Telegram channel and under a usual YouTube video, not in Shorts, Instagram and Pinterest.
+  if (p !== "telegram" && !(p === "youtube" && own.short === false)) text = plainLinks(text, own.channel);
   // Only for a reel that YouTube will really put among Shorts: on a long or wide one the tag would be untrue.
-  if (p === "youtube" && own.short !== false && !desc.some((l) => /#shorts\b/i.test(l))) desc.push("#Shorts");
-  return { title, description: desc.join("\n").trim().slice(0, DESCRIPTION_MAX[p]) };
+  if (p === "youtube" && own.short !== false && !/#shorts\b/i.test(text)) text += `${/(^|\n)#[^\n]*$/.test(text) ? " " : "\n\n"}#Shorts`;
+  return { title: title.slice(0, TITLE_MAX), description: text.trim().slice(0, DESCRIPTION_MAX[p]) };
 }
 /** What each platform takes: YouTube 5 000, Pinterest 800, Instagram 2 200 with the title, a Telegram caption 1 024 with it. */
 const DESCRIPTION_MAX: Record<Platform, number> = { youtube: 5000, pinterest: 800, instagram: 2090, telegram: 900 };
-/** The bot's links in a text written once for all platforms get the mark of the platform the text goes to. */
-export function markLinks(text: string, src: LinkSource): string {
-  return text.replace(new RegExp(`(https://t\\.me/${DALIL_BOT}\\?start=)(d_[a-z0-9]{8})?(-?[a-z]+)?`, "g"),
-    (m, head: string, id?: string, mark?: string) => (id ? `${head}${id}-${src}` : mark && /^(yt|pin|tg|ig|ch)$/.test(mark) ? `${head}${src}` : m));
-}
 /** A caption where the platform has one text instead of a title and a description. */
 export const captionOf = (t: { title: string; description: string }) => (t.description ? `${t.title}\n\n${t.description}` : t.title);
 
@@ -531,7 +520,7 @@ export async function sendConfirm(env: Env, pub: PublicationRow, acc: AccountRow
   const tg = Telegram.from(env);
   const job = await env.DB.prepare(`SELECT j.duration_sec, j.text_spec, p.title, json_extract(j.brandbook, '$.format') AS format FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?`)
     .bind(pub.job_id).first<{ duration_sec: number | null; text_spec: string | null; title: string | null; format: string | null }>();
-  const { title } = postTexts(job?.title ?? null, job ? quranCaption(job) : null, pub.platform);
+  const { title } = postTexts(job?.title ?? null, job ? quranPost(job, PLATFORM_LINKS[pub.platform]) : null, pub.platform);
   const who = acc.account_name ? ` (${escapeHtml(acc.account_name)})` : "";
   // The queue or an earlier tap may have posted this reel already: say so before a second post.
   const before = await env.DB.prepare(`SELECT url FROM publications WHERE job_id = ? AND platform = ? AND status = 'done' AND id != ? ORDER BY updated_at DESC LIMIT 1`)
@@ -616,12 +605,21 @@ export async function onPublishChoice(env: Env, userId: number, pubId: string, o
 
 type PubJob = JobRow & { project_title: string | null; own_title: string | null; own_description: string | null };
 
+/** The open Telegram channel this very reel goes to or is already in; null: nowhere to send for its sources. */
+async function channelOf(env: Env, pub: Pick<PublicationRow, "user_id" | "job_id">): Promise<string | null> {
+  const r = await env.DB.prepare(`SELECT a.handle FROM social_accounts a WHERE a.user_id = ? AND a.platform = 'telegram' AND a.error IS NULL
+    AND EXISTS (SELECT 1 FROM publications p WHERE p.user_id = a.user_id AND p.job_id = ? AND p.platform = 'telegram' AND p.status IN ('queued', 'uploading', 'done'))`)
+    .bind(pub.user_id, pub.job_id).first<{ handle: string | null }>();
+  return r?.handle ?? null;
+}
+
 /** The upload itself, by platform. Returns the post's id and address. */
 async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountRow, f: Fetch): Promise<{ remoteId: string; url: string }> {
   const { w, h, format } = frameOf(job.brandbook);
   const short = isShorts(job.duration_sec, format);
   // The links in the description carry the platform's mark: the admin counts who came from YouTube or Pinterest.
-  const texts = postTexts(job.project_title, quranCaption(job, PLATFORM_LINKS[pub.platform]), pub.platform, { title: job.own_title, description: job.own_description, short });
+  const texts = postTexts(job.project_title, quranPost(job, PLATFORM_LINKS[pub.platform]), pub.platform,
+    { title: job.own_title, description: job.own_description, short, channel: pub.platform === "telegram" ? null : await channelOf(env, pub) });
   const access = pub.platform === "telegram" ? "" : await accessToken(env, acc, f);
   if (pub.platform === "instagram") {
     // Instagram takes the file by its address, not from our hands: a signed link to this very file, for three hours.

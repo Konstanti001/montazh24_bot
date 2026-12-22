@@ -232,6 +232,26 @@ test("«Опубликовать сейчас»: в канал с подпись
   } finally { net.stop(); }
 });
 
+test("подпись Коран-ролика: в канал — слова-ссылки, в Shorts — адреса канала и бота; без канала — ссылка на источники", async () => {
+  const s = setup();
+  await s.channel(); await s.youtube();
+  const spec = { quran: { reciter: "ar.alafasy", translation: "ru.kuliev", ayahs: [{ key: "2:255", n: 262, ar: "x", tr: "y" }], tafsir: { slug: "ar-tafsir-ibn-kathir", text: "Величайший аят." }, dalil: "ab12cd34", books: ["Ибн Касир"] } };
+  for (const id of ["a", "b"]) { s.reel(id); s.db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(JSON.stringify(spec), id); }
+  assert.equal((await s.json()).ready[0].title, "Аят аль-Курси · Сура Аль-Бакара, аят 255");
+  const yt: any[] = [];
+  const net = withNet((url, init) => (url.includes("youtube/v3/videos") ? (yt.push(JSON.parse(String(init!.body)).snippet), Response.json({}, { status: 400 })) : undefined));
+  try {
+    await s.json("/queue", { jobId: "a", now: true });
+    await s.json("/queue", { jobId: "b", targets: ["youtube"], now: true });
+    for (const m of s.sent.filter((x) => x.msg.publishId)) await runPublication(s.env, m.msg.publishId);
+    const cap = net.chat.find((c) => c.method === "sendVideo")!.body.caption;
+    assert.match(cap, /^<b>Аят аль-Курси · Сура Аль-Бакара, аят 255<\/b>\n\nВеличайший аят\.\n\nЧтец: /);
+    assert.match(cap, /\n<a href="https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-ch">Источники и цитаты из книг<\/a>\n<a href="https:\/\/t\.me\/montazh24_bot\?start=ch">Сделать свой ролик/);
+    assert.match(yt[0].description, /книг: t\.me\/basair_tafsir\n.*: t\.me\/montazh24_bot\n\n#Коран #Тафсир #АльБакара #Ислам #Shorts$/);
+    assert.match(yt[1].description, /книг: https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-yt\n/, "в канал этот ролик не идёт: источники по прямой ссылке");
+  } finally { net.stop(); }
+});
+
 test("Shorts: что уйдёт в Shorts, а что нет", async () => {
   const s = setup();
   s.reel("ok"); s.reel("long", { sec: 200 }); s.reel("wide", { format: "16:9" });

@@ -53,6 +53,12 @@ export function reelQr(q: { dalil?: string; qr?: "bot"; ayahs?: readonly { key: 
   const x = typeof q!.qrX === "number" && q!.qrX >= 0 && q!.qrX <= 1 ? q!.qrX : undefined;
   return { ...base, ...(info ? { info } : {}), when, ...(x !== undefined ? { x } : {}), style };
 }
+/** Whose books the passages are from, the most used first, each once: «ат-Табари», «Ибн Касир» (without «(рус.)»). */
+export function dalilBooks(sources: readonly Pick<DalilSource, "title">[]): string[] {
+  const n = new Map<string, number>();
+  for (const s of sources) { const t = s.title.replace(/\s*\(.*\)$/, ""); n.set(t, (n.get(t) ?? 0) + 1); }
+  return [...n].sort((a, b) => b[1] - a[1]).map(([t]) => t).slice(0, 20);
+}
 /** The passport id in a «/start d_<id>» message, or null. */
 export function dalilFromStart(text: string | undefined): string | null {
   const m = /^\/start(?:@\w+)?\s+d_([a-z0-9]{8})(?:-(?:yt|pin|tg|ig|ch))?\s*$/.exec(text ?? "");
