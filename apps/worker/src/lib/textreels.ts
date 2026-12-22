@@ -66,6 +66,58 @@ async function fetchElevenVoices(env: Env): Promise<VoiceInfo[]> {
     });
 }
 
+/** A voice of the ElevenLabs library: found and listened to in the app, added to the account with one tap (Mi 2026-12-22). */
+export interface LibraryVoice { id: string; owner: string; name: string; gender: string; note: string; preview: string }
+
+/** What the library says about a voice, in Russian; a word it does not know is left out. */
+const LIB_WORDS: Record<string, string> = {
+  calm: "спокойный", confident: "уверенный", deep: "глубокий", warm: "тёплый", soft: "мягкий", gentle: "мягкий", pleasant: "приятный", relaxed: "расслабленный",
+  mature: "зрелый", casual: "разговорный", professional: "деловой", formal: "строгий", serious: "серьёзный", wise: "мудрый", upbeat: "бодрый", excited: "живой", crisp: "чёткий",
+  young: "молодой", middle_aged: "средних лет", old: "пожилой", moscow: "московский выговор",
+};
+
+/**
+ * Russian voices of the library, the most used first: made for narration, kept at least a year after their owner takes
+ * them away, without extra price. The sample plays from ElevenLabs and costs nothing.
+ */
+export async function elevenLibrary(env: Env, o: { gender: "male" | "female"; calm: boolean; search: string; page: number }): Promise<{ voices: LibraryVoice[]; more: boolean }> {
+  const u = new URL("https://api.elevenlabs.io/v1/shared-voices");
+  const p = u.searchParams;
+  p.set("page_size", "20"); p.set("page", String(o.page)); p.set("language", "ru"); p.set("gender", o.gender);
+  p.set("sort", "usage_character_count_1y"); p.set("include_custom_rates", "false"); p.set("min_notice_period_days", "365");
+  // A search by name looks through all of them, not only the narrators.
+  if (o.search) p.set("search", o.search); else p.set("use_cases", "narrative_story");
+  if (o.calm) p.set("descriptives", "calm");
+  const res = await fetch(u, { headers: { "xi-api-key": env.ELEVENLABS_API_KEY! }, signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`ElevenLabs library ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const j = (await res.json()) as { has_more?: boolean; voices?: {
+    voice_id: string; public_owner_id: string; name: string; gender?: string; age?: string; accent?: string; descriptive?: string; preview_url?: string;
+    verified_languages?: { language?: string; preview_url?: string }[] | null;
+  }[] };
+  const voices = (j.voices ?? []).filter((v) => LIB_ID.test(v.voice_id) && LIB_ID.test(v.public_owner_id)).map((v) => {
+    // The sample in Russian, when the voice has one of its own for each language.
+    const preview = v.verified_languages?.find((l) => l.language === "ru" && l.preview_url)?.preview_url ?? v.preview_url ?? "";
+    return {
+      id: v.voice_id, owner: v.public_owner_id, name: v.name.split(" - ")[0]!.slice(0, 40), gender: v.gender === "female" ? "female" : "male",
+      note: [v.descriptive, v.age, v.accent].map((x) => LIB_WORDS[(x ?? "").toLowerCase()]).filter(Boolean).join(", "),
+      preview: /^https:\/\//.test(preview) ? preview : "",
+    };
+  });
+  return { voices, more: Boolean(j.has_more) };
+}
+export const LIB_ID = /^[\w-]{1,128}$/;
+
+/** «Добавить»: the library voice goes to the account (as «+» on the site) and can be voiced with. Returns its id there. */
+export async function addLibraryVoice(env: Env, owner: string, id: string, name: string): Promise<string> {
+  const res = await fetch(`https://api.elevenlabs.io/v1/voices/add/${encodeURIComponent(owner)}/${encodeURIComponent(id)}`, {
+    method: "POST", headers: { "xi-api-key": env.ELEVENLABS_API_KEY!, "Content-Type": "application/json" },
+    body: JSON.stringify({ new_name: name, bookmarked: true }), signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`ElevenLabs add ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  forgetElevenVoices();
+  return ((await res.json().catch(() => ({}))) as { voice_id?: string }).voice_id ?? id;
+}
+
 /** Every voice the user can pick, ready-made ones first by provider, then the user's own. */
 export async function voiceCatalog(env: Env, userId: number) {
   const allowed = elevenAllowed(env, userId);

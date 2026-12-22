@@ -215,3 +215,52 @@ test("voiced pieces: another model does not re-voice other services, v4 is kept 
   assert.equal(await key("elevenlabs", "eleven_v4", 1), await key("elevenlabs", "eleven_v4", 1.3));
   assert.notEqual(await key("elevenlabs", "eleven_v4", 1), await key("elevenlabs", "eleven_multilingual_v2", 1));
 });
+
+test("«Найти голос в ElevenLabs»: Russian voices of the library, samples in Russian, one tap adds a voice", async () => {
+  const prev = globalThis.fetch;
+  const asked: { url: string; method: string; body?: any }[] = [];
+  let account = [{ voice_id: "rachel", name: "Rachel", category: "premade" }];
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    const url = String(u);
+    if (!url.includes("api.elevenlabs.io")) return prev(u as string, init);
+    asked.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url.includes("/shared-voices")) return Response.json({ has_more: true, voices: [
+      { voice_id: "stan", public_owner_id: "own1", name: "Stanislav - Deep and Warm", gender: "male", age: "middle_aged", descriptive: "calm", accent: "moscow", preview_url: "https://x/en.mp3", verified_languages: [{ language: "ru", preview_url: "https://x/ru.mp3" }] },
+      { voice_id: "bad/../id", public_owner_id: "own1", name: "Bad" },
+      { voice_id: "oraz", public_owner_id: "own2", name: "Oraz - Deep", descriptive: "resonant", preview_url: "javascript:x", verified_languages: null },
+    ] });
+    if (url.includes("/voices/add/")) { account = [...account, { voice_id: "stan", name: "Stanislav", category: "professional" }]; return Response.json({ voice_id: "stan" }); }
+    return Response.json({ voices: account });
+  }) as typeof fetch;
+  try {
+    const { forgetElevenVoices } = await import("../src/lib/textreels.ts");
+    forgetElevenVoices();
+    const s = setup({ TEXT_REELS: "all", ELEVENLABS_API_KEY: "k9" });
+    const r = (await (await s.call("/text-reels/voices/library?gender=male&calm=1&page=2", OWNER)).json()) as any;
+    assert.deepEqual(r.voices, [
+      { id: "stan", owner: "own1", name: "Stanislav", gender: "male", note: "спокойный, средних лет, московский выговор", preview: "https://x/ru.mp3" },
+      { id: "oraz", owner: "own2", name: "Oraz", gender: "male", note: "", preview: "" },
+    ]);
+    assert.equal(r.more, true);
+    const p = new URL(asked[0]!.url).searchParams;
+    assert.deepEqual([p.get("language"), p.get("page"), p.get("descriptives"), p.get("use_cases"), p.get("include_custom_rates")], ["ru", "2", "calm", "narrative_story", "false"]);
+    assert.equal((await s.call("/text-reels/voices/library", USER)).status, 403);
+    assert.equal((await s.call("/text-reels/voices/library", USER, { id: "stan", owner: "own1", name: "x" })).status, 403);
+    assert.equal((await s.call("/text-reels/voices/library", OWNER, { id: "../x", owner: "own1", name: "x" })).status, 400);
+    assert.equal((await setup().call("/text-reels/voices/library", OWNER)).status, 409); // no key yet
+
+    // The list is remembered for ten minutes; a voice added elsewhere and chosen makes it ask again.
+    assert.equal(((await (await s.call("/text-reels/config", OWNER)).json()) as any).voices.length, 1);
+    account.push({ voice_id: "stan", name: "Stanislav", category: "professional" });
+    await s.call("/text-reels/voice-prefs", OWNER, { voice: { provider: "elevenlabs", id: "stan" }, arabicVoice: null, style: "calm", speed: 1, pauseSec: 0.3, elevenModel: "eleven_v4", previewText: "" }, "PUT");
+    assert.equal(((await (await s.call("/text-reels/config", OWNER)).json()) as any).voices[0].id, "stan");
+
+    account.pop();
+    const add = (await (await s.call("/text-reels/voices/library", OWNER, { id: "stan", owner: "own1", name: "Stanislav" })).json()) as any;
+    assert.equal(add.id, "stan");
+    const post = asked.find((a) => a.method === "POST")!;
+    assert.match(post.url, /\/v1\/voices\/add\/own1\/stan$/);
+    assert.deepEqual(post.body, { new_name: "Stanislav", bookmarked: true });
+    assert.equal(((await (await s.call("/text-reels/config", OWNER)).json()) as any).voices[0].name, "Stanislav");
+  } finally { globalThis.fetch = prev; }
+});

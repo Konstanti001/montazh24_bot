@@ -12,7 +12,7 @@ import { keys, presign } from "../lib/r2.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { quranEnabled } from "../lib/quran.ts";
 import { textStyleFor } from "../lib/textstyle.ts";
-import { cloneHelp, elevenAllowed, ownVoiceIds, usesEleven, refreshTraining, shortenText, standardVoicePrefs, textReelsEnabled, TextReelError, ttsKeys, voiceCatalog } from "../lib/textreels.ts";
+import { addLibraryVoice, cloneHelp, elevenAllowed, elevenLibrary, forgetElevenVoices, LIB_ID, ownVoiceIds, usesEleven, refreshTraining, shortenText, standardVoicePrefs, textReelsEnabled, TextReelError, ttsKeys, voiceCatalog } from "../lib/textreels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 
@@ -41,7 +41,13 @@ textReels.onError((e, c) => {
 textReels.get("/config", async (c) => {
   const user = c.get("user");
   await refreshTraining(c.env, user.id).catch(() => undefined);
-  const [catalog, [music], prefs] = await Promise.all([voiceCatalog(c.env, user.id), listMusic(c.env, user.id), getVoicePrefs(c.env, user.id)]);
+  let [catalog, [music], prefs] = await Promise.all([voiceCatalog(c.env, user.id), listMusic(c.env, user.id), getVoicePrefs(c.env, user.id)]);
+  // The chosen voice was added a moment ago and this Worker still remembers the older list: ask ElevenLabs again.
+  const chosen = [prefs.voice, prefs.arabicVoice].filter((v) => v?.provider === "elevenlabs");
+  if (catalog.providers.elevenlabs && !catalog.elevenError && chosen.some((v) => !catalog.voices.some((x) => x.provider === "elevenlabs" && x.id === v!.id))) {
+    forgetElevenVoices();
+    catalog = await voiceCatalog(c.env, user.id);
+  }
   return c.json({
     ...catalog,
     isAdmin: isAdmin(c.env, user.id),
@@ -351,6 +357,35 @@ textReels.get("/jobs/:id", async (c) => {
     .bind(c.req.param("id"), c.get("user").id).first<{ text_spec: string; brandbook: string; project_id: string }>();
   if (!row) return c.json({ error: "not_found" }, 404);
   return c.json({ spec: JSON.parse(row.text_spec), brandbook: JSON.parse(row.brandbook), projectId: row.project_id });
+});
+
+/** «Найти голос в ElevenLabs»: Russian voices of the library, their samples and «Добавить». */
+textReels.get("/voices/library", async (c) => {
+  if (!elevenAllowed(c.env, c.get("user").id)) throw new TextReelError("eleven_closed", 403);
+  if (!c.env.ELEVENLABS_API_KEY) return c.json({ error: "no_eleven", detail: "Ключ ElevenLabs ещё не добавлен." }, 409);
+  const q = c.req.query();
+  try {
+    return c.json(await elevenLibrary(c.env, {
+      gender: q.gender === "female" ? "female" : "male", calm: q.calm === "1", search: String(q.search ?? "").trim().slice(0, 60),
+      page: Math.min(200, Math.max(0, Math.floor(Number(q.page)) || 0)),
+    }));
+  } catch (e) {
+    console.error("eleven library", e);
+    return c.json({ error: "library_failed", detail: ttsErrorText("elevenlabs", e).slice(0, 200) }, 502);
+  }
+});
+
+textReels.post("/voices/library", async (c) => {
+  if (!elevenAllowed(c.env, c.get("user").id)) throw new TextReelError("eleven_closed", 403);
+  if (!c.env.ELEVENLABS_API_KEY) return c.json({ error: "no_eleven", detail: "Ключ ElevenLabs ещё не добавлен." }, 409);
+  const b = await c.req.json<{ id?: unknown; owner?: unknown; name?: unknown }>().catch(() => ({} as never));
+  if (!LIB_ID.test(String(b.id ?? "")) || !LIB_ID.test(String(b.owner ?? ""))) return c.json({ error: "bad_request" }, 400);
+  try {
+    return c.json({ id: await addLibraryVoice(c.env, String(b.owner), String(b.id), cleanTitle(typeof b.name === "string" ? b.name : undefined) ?? "Голос") });
+  } catch (e) {
+    console.error("eleven add", e);
+    return c.json({ error: "library_failed", detail: ttsErrorText("elevenlabs", e).slice(0, 200) }, 502);
+  }
 });
 
 /** Start recording an own voice: the bot asks for voice messages. */
