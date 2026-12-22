@@ -38,9 +38,14 @@ export interface QuoteBook {
   book: string;
   /** The author and when he died (hijri), for the translator's prompt. */
   author: string;
-  lang: "ar" | "ru";
-  /** Where the book stands on the page: classical tafsirs, the logic of the ayahs, more classical tafsirs, language, Russian. */
-  group: "classic" | "logic" | "more" | "lang" | "ru";
+  lang: "ar" | "ru" | "en";
+  /**
+   * Where the book stands on the page: classical tafsirs, the logic of the ayahs, more classical tafsirs, language,
+   * Russian; "lesson": the books of occasions and benefits, read only for «Контент-завод» (`LESSON_BOOKS`).
+   */
+  group: "classic" | "logic" | "more" | "lang" | "ru" | "lesson";
+  /** How this book is built, for the AI that reads it (English): where the wanted places stand and what to leave out. */
+  hint?: string;
 }
 
 /**
@@ -87,9 +92,40 @@ export const QUOTE_BOOKS = {
   "ru-tafseer-al-saddi": { title: "ас-Саади (по аятам)", book: "Тафсир ас-Саади", author: "Абд ар-Рахман ас-Саади", lang: "ru", group: "ru" },
   "ru-tafsir-ibne-kahtir": { title: "Ибн Касир (рус.)", book: "Тафсир Ибн Касира", author: "Исмаил ибн Касир", lang: "ru", group: "ru" },
   "russian-mokhtasar": { title: "аль-Мухтасар", book: "аль-Мухтасар фи тафсир аль-Куран", author: "Центр тафсира", lang: "ru", group: "ru" },
+  // «Польза и уроки аятов» (Mi 2026-12-22: «возможно, есть такие тафсиры, которые извлекают пользу, не просто голый
+  // пересказ… постараться один аят растолковать другим»). Checked by the text itself on 2026-12-22 (73:1–5, 78:6, 60
+  // random ayahs): the first two answer for every ayah, Adwa al-Bayan for about half of them.
+  // «Причина ниспослания» (Mi 2026-12-22: «Ибн Аббас говорит, этот аят был ниспослан по такому-то поводу»). The source has
+  // al-Wahidi's book only in English; it answers for about 590 ayahs, the rest have no text (checked on 2026-12-22).
+  "en-asbab-al-nuzul-by-al-wahidi": {
+    title: "аль-Вахиди «Асбаб ан-нузуль»", book: "Асбаб ан-нузуль", author: "Абу-ль-Хасан Али аль-Вахиди (ум. 468 г. х.); с английского издания", lang: "en", group: "lesson",
+    hint: [
+      "This book tells on what occasion the ayahs were revealed: tag every passage nuzul. Choose the report that shows the occasion most clearly; one, two at most if they tell of different occasions.",
+      "A report begins with a long chain of narrators («X informed us> Y> Z> Ibn 'Abbas who said: …»): the sentence may hold it, but in ru leave the chain out and begin with the Companion or the Follower who tells it («Ибн Аббас рассказывал: …»).",
+      "The book itself does not judge the reports. If the text says that al-Bukhari or Muslim relates the report, end ru with it («передаёт аль-Бухари»). Leave out a report told only by al-Kalbi, Muqatil or Juwaybir, and one that begins only with «the commentators said» when another report stands beside it.",
+    ].join(" "),
+  },
+  "tadabbur-wa-amal": {
+    title: "Тадаббур ва амаль", book: "аль-Куран тадаббур ва амаль", author: "современные составители, по книгам классических муфассиров", lang: "ar", group: "lesson",
+    hint: [
+      "This book is a page of the Quran at a time. Under «الوقفات التدبرية» each numbered reflection on an ayah is taken from an earlier scholar, named in square brackets at its end ([القرطبي: ٢١/٣١٦], [ابن كثير: …], [السعدي: …]): include the bracket in the passage, but in ru begin with that scholar's name («Аль-Куртуби: …») and leave the volume and the page out.",
+      "«التوجيهات» are the lessons of the page and «العمل بالآيات» are the deeds the ayahs lead to: these are the benefit, tag them lesson; a lesson with its ayah may be short.",
+      "Leave out the questions («السؤال: …») and the list «معاني الكلمات».",
+    ].join(" "),
+  },
+  "abu-bakr-jabir-al-jazairi": {
+    title: "аль-Джазаири", book: "Айсар ат-тафасир", author: "Абу Бакр Джабир аль-Джазаири (ум. 1439 г. х.), Медина", lang: "ar", group: "lesson",
+    hint: "The benefit stands at the end of each text, under «من هداية الآيات» (the guidance of the ayahs), as a numbered list: take the lessons from there first (tag lesson; one or two neighbouring points make a passage), then from «معنى الآيات». Leave out the glossary «شرح الكلمات» and every remark on modern politics, states and peoples.",
+  },
+  "adwa-al-bayan": {
+    title: "аш-Шанкыти", book: "Адва аль-баян фи идах аль-Куран би-ль-Куран", author: "Мухаммад аль-Амин аш-Шанкыти (ум. 1393 г. х.); конец книги дописал его ученик Атыя Салим", lang: "ar", group: "lesson",
+    hint: "This book explains the Quran by the Quran. Choose first the places where another ayah makes the meaning of this one clear (tag quran), and name that ayah in ru as the author does («сура, аят»). Leave out long discussions of fiqh.",
+  },
 } as const satisfies Record<string, QuoteBook>;
 export type QuoteBookId = keyof typeof QUOTE_BOOKS;
 export const isQuoteBook = (x: unknown): x is QuoteBookId => typeof x === "string" && Object.hasOwn(QUOTE_BOOKS, x);
+/** Read beside the chosen books (Mi 2026-12-22): the occasions of revelation and the books where scholars write the benefit down. */
+export const LESSON_BOOKS = ["en-asbab-al-nuzul-by-al-wahidi", "tadabbur-wa-amal", "abu-bakr-jabir-al-jazairi", "adwa-al-bayan"] as const satisfies readonly QuoteBookId[];
 /** Books ticked when the page opens for the first time. */
 export const QUOTE_BOOKS_DEFAULT: QuoteBookId[] = ["ar-tafsir-al-tabari", "ar-tafsir-ibn-kathir", "ar-tafseer-al-qurtubi", "tafsir-as-saadi-russian"];
 
@@ -159,22 +195,31 @@ export const QUOTE_MODES = {
   // бывает в самом порядке аятов (сотворение Адама); аят бывает доводом в споре о вероубеждении.
   sense: {
     title: "Суть и доводы",
-    about: "Суть аятов и почему сказано именно так, потом доводы: значение слов, грамматика, порядок аятов, вероубеждение",
+    about: "Причина ниспослания, суть аятов и почему сказано именно так, доводы (достоверный хадис, другой аят, слово, порядок аятов) и размышление: что это даёт верующему сегодня",
     focus: [
-      "The reader wants the point of these ayahs first and its proof after. Choose two kinds of places.",
+      "The reader wants to know on what occasion these ayahs came, what they mean and why it is said so, what proves it, and what a believer takes from them. Choose four kinds of places.",
+      // Mi 2026-12-22: «аят, причина ниспослания, хадис, сунна, сира, а потом вывод, польза».
+      "(0) The occasion (tag nuzul): on what occasion or in answer to whom the ayahs were revealed, as a Companion or a Follower tells it: the whole small story, who tells it, and what the author says of its strength (al-Bukhari, Muslim, authentic, weak). If there is no such report but the text tells what was happening in the life of the Prophet ﷺ when the ayahs came, take that (tag history).",
       "(1) The point: where the author says what these ayahs are about and WHY it is said so: the purpose of the command or the statement, how one ayah gives the reason for another (ta'lil), what links the ayahs and why they stand in this order (munasaba, tartib), what the passage prepares the listener for, or what an ayah proves in a matter of creed that people dispute. For example: the night prayer is ordered because a weighty word is about to be sent down, and the night makes the heart firm for the work of the day. The ayahs may share one point or hold several themes; the point of several ayahs is often stated where the last of them is explained.",
       "(2) The proof: where the author shows what such a point rests on: the meaning of a word as the Arabs understood it and its root, why this word or form was chosen and not another, what the grammar of the construction tells (i'rab, the order of words, an omitted word, a particle), the sayings of the Companions and the early scholars about the word, a hadith or another ayah that confirms the meaning, how the ayah answers those who dispute the matter of creed.",
-      "A good passage holds a conclusion together with its reason in one complete thought. Leave out: a plain retelling of the ayah, lists of sayings that end in no conclusion, chains of narrators, rulings of fiqh, variant readings without a difference in meaning, and grammar that changes nothing in the meaning. If the text has neither kind, return [].",
+      // Mi 2026-12-22: «не просто голый пересказ… постараться извлечь пользу… один аят растолковать другим».
+      "(3) The benefit (tag lesson): where the author himself draws from the ayahs what they teach and what a believer does with it: a lesson (fa'ida, 'ibra, hidaya, irshad), the wisdom of a command and what it gives to the one who keeps it, what the word to the Prophet ﷺ means for his community, how the Prophet ﷺ, the Companions and the early scholars lived by it. Such places are the rarest and the most wanted: take every one the text really has.",
+      "A hadith (tag hadith) is worth taking only when it explains these ayahs and the text says where it comes from (al-Bukhari, Muslim) or that it is authentic: keep that in the passage. Another ayah that makes this one clear has the tag quran: keep the name of its surah or its number if the text gives it.",
+      "A good passage holds a conclusion together with its reason in one complete thought. Leave out: a plain retelling of the ayah, lists of sayings that end in no conclusion, chains of narrators, weak hadiths, rulings of fiqh, variant readings without a difference in meaning, and grammar that changes nothing in the meaning. If the text has none of these kinds, return [].",
     ].join(" "),
-    tags: ["why", "link", "order", "accent", "aqida", "word", "gram", "lang", "meaning", "hadith"],
-    defaults: ["ar-tafseer-tahrir-al-tanwir", "tafsir-al-razi", "ar-tafsir-al-tabari", "ar-tafsir-al-baghawi", "tafsir-as-saadi-russian"],
+    tags: ["nuzul", "history", "why", "link", "order", "accent", "aqida", "word", "gram", "lang", "meaning", "lesson", "hadith", "quran"],
+    // Ибн Касир добавлен 2026-12-22: он приводит причину ниспослания и хадисы и говорит, насколько они достоверны.
+    defaults: ["ar-tafseer-tahrir-al-tanwir", "tafsir-al-razi", "ar-tafsir-al-tabari", "ar-tafsir-al-baghawi", "ar-tafsir-ibn-kathir", "tafsir-as-saadi-russian"],
     explain: false,
     max: 12,
     compose: [
-      "Build the commentary as a point and its proof, not ayah by ayah.",
+      "Build the commentary as a chain: the occasion of revelation, the point, its proof, the benefit; not ayah by ayah.",
+      "The passages come from many books and most of them must stay out. Before you choose, find the ONE find: the thought or the story in these passages that the viewer has most likely never heard and that opens the ayahs for him (why this very word was said, what happened that day, what a scholar noticed in the order of the ayahs). Build the choice around it: every piece leads to it or follows from it.",
       "First read all the passages and decide how many points these ayahs hold. Often all the ayahs share ONE point (it may be stated only where the last ayah is explained): then the commentary is one block. Sometimes the ayahs hold two or three separate themes (a meaning in the very order of the ayahs, an ayah that is a proof in a disputed matter of creed, a command and its reason): then make a block for each theme, the blocks in the order of the ayahs. Do not split one point into several blocks and do not make a block for every ayah.",
-      'Each block: FIRST one piece (two at most) that states the point: what is said and why it is said so. Mark it with "point":true. Choose the clearest and shortest statement; if two books say the same, take one. THEN the pieces that prove this point, each resting on something different: the meaning of a word as the Arabs understood it, the grammar of the construction, the order of the ayahs, the words of the Companions and the early scholars, a hadith or another ayah.',
-      'Give every piece the number of its block in "g" (1, 2, 3). Take a proof only if it supports the point of its block; leave out anything beside it, however interesting. Within a block the proofs go in the order of the ayahs.',
+      "The occasion: if a passage tells on what occasion the ayahs were revealed (theme «Причина ниспослания») or what was happening then (theme «История и сира»), take the clearest one, the best attested if there are several. If the books give no occasion, do without it: never take a guess in its place. If the books give an occasion but state no point outright, the occasion alone can carry the block, with its benefit.",
+      'Each block after the occasion: FIRST one piece (two at most) that states the point: what is said and why it is said so. Mark it with "point":true. Choose the clearest and shortest statement; if two books say the same, take one. THEN the pieces that prove this point, each resting on something different: the meaning of a word as the Arabs understood it, the grammar of the construction, the order of the ayahs, the words of the Companions and the early scholars, an authentic hadith or another ayah. LAST the benefit: one or two pieces where a scholar himself says what these ayahs teach a believer or what the deed gives him (theme «Назидание» or wherever such a thought stands). The benefit matters most to the viewer: if the passages hold it, the choice must have it.',
+      'A hadith is taken only from al-Bukhari, Muslim or where the passage itself calls it authentic; a passage headed with the name of a hadith collection and a number is better than the same hadith retold in a tafsir.',
+      'Give every piece the number of its block in "g" (1, 2, 3). Take a proof only if it supports the point of its block; leave out anything beside it, however interesting. Within a block the proofs go in the order of the ayahs, the benefit after them.',
       "If no passage states a point outright, begin the block with the piece that comes closest to it. If the room is short, a full first block is better than several thin ones.",
     ].join(" "),
   },
@@ -198,7 +243,7 @@ export function withoutPageMarks(text: string): string {
  * The book's text without what is not the author's words: the publisher's notes «[[في ت، م: …]]» and the «* *»
  * separators. Russian OCR line-break hyphens («пре- дел») are joined back. Nothing else changes.
  */
-export function cleanBookText(text: string, lang: "ar" | "ru"): string {
+export function cleanBookText(text: string, lang: "ar" | "ru" | "en"): string {
   let t = withoutPageMarks(text).replace(/\[\[[\s\S]*?\]\]/g, "").replace(/^[ \t]*[*⁕][ *⁕]*$/gm, "").replace(/⁕/g, "");
   if (lang === "ru") t = t.replace(/(\p{Ll})- (\p{Ll})/gu, "$1$2");
   return t.replace(/[ \t]+/g, " ").replace(/ +([،,.:؛])/g, "$1").replace(/\n[ \t]*\n[\s]*/g, "\n\n").trim();

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { proofInfo } from "./proofs.ts";
 import { isQuoteBook, QUOTE_BOOKS, QUOTE_TAGS, isQuoteTag, NOTEBOOK_MAX_TEXT } from "./tafsir-quotes.ts";
 import { qrInfo, QR_WHEN, type QrInfo, type QrKind, type QrWhen } from "./qrlook.ts";
 import { qrStyleOf, type QrStyle } from "./qrstyle.ts";
@@ -139,7 +140,7 @@ export interface DalilDoc {
 }
 
 /**
- * The passages for the passport: only books we know (their names come from QUOTE_BOOKS, never from the page), at most
+ * The passages for the passport: only sources we know (their names come from QUOTE_BOOKS or `proofInfo`, never from the page), at most
  * MAX_DALIL_SOURCES, the same passage once.
  */
 export function dalilSources(input: unknown): DalilSource[] {
@@ -148,19 +149,24 @@ export function dalilSources(input: unknown): DalilSource[] {
   const seen = new Set<string>();
   for (const x of input.slice(0, MAX_DALIL_SOURCES * 2)) {
     const p = DalilSourceInSchema.safeParse(x);
-    if (!p.success || !isQuoteBook(p.data.book)) continue;
-    const s = p.data, b = QUOTE_BOOKS[p.data.book];
+    if (!p.success) continue;
+    // A hadith or another ayah of a factory post («hadith:bukhari:1145»): its name is made from the id as well.
+    const s = p.data, proof = proofInfo(s.book);
+    const b = proof ? { ...proof, lang: "proof" as const } : isQuoteBook(s.book) ? QUOTE_BOOKS[s.book] : null;
+    if (!b) continue;
     const sig = `${s.k}|${s.book}|${s.text}`;
     if (seen.has(sig)) continue;
     seen.add(sig);
     out.push({ k: s.k, book: s.book, title: b.title, bookName: b.book, author: b.author, tag: isQuoteTag(s.tag) ? QUOTE_TAGS[s.tag] : "",
-      ru: s.text, ar: b.lang === "ar" ? (s.ar ?? "").trim() : "", translated: b.lang === "ar" && s.translated !== false });
+      ru: s.text, ar: b.lang === "ar" || b.lang === "proof" ? (s.ar ?? "").trim() : "", translated: (b.lang === "ar" || b.lang === "en") && s.translated !== false });
     if (out.length >= MAX_DALIL_SOURCES) break;
   }
   return out;
 }
 
+/** The language the passage was translated from («Асбаб ан-нузуль» of al-Wahidi comes in English). */
+export const translatedFrom = (book: string): string => (isQuoteBook(book) && QUOTE_BOOKS[book].lang === "en" ? "английского" : "арабского");
 /** «Ибн Касир: …» text of one passage with its source, for copying (the same shape as the cards' «Копировать»). */
 export function dalilCite(s: DalilSource): string {
-  return `${s.ru}\n\n${s.ar ? `${s.ar}\n\n` : ""}— ${s.author}, «${s.bookName}», к аяту ${s.k}${s.translated ? " (перевод с арабского)" : ""}`;
+  return `${s.ru}\n\n${s.ar ? `${s.ar}\n\n` : ""}— ${s.author}, «${s.bookName}», к аяту ${s.k}${s.translated ? ` (перевод с ${translatedFrom(s.book)})` : ""}`;
 }

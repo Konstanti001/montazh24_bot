@@ -3,12 +3,16 @@ import assert from "node:assert/strict";
 import {
   cleanSelection, composeParts, readNeedsSense, surahFitsReel, ayahsByArabic, cleanAyahPick, arPlain, questionTheme, talkChars, ONCE_TALKS, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_BOOKS, QUOTE_MODES,
   quoteSentences, readCycleSettings, themeHints, reelChars, cleanThemes, reciteSec, themeChars, themeLines, themesSystem, themesUser, byCycleTags, fitPost, notebookChars, writeSystem, writeUser, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
+  autoChars, isAutoSize, LESSON_BOOKS, pieceTag, proofInfo, selectionRefs, sourceLabel, sourceTitle, withRefs, type FactoryPart,
 } from "./index.ts";
 
 test("настройки цикла: значения по умолчанию, книги режима, запас", () => {
   const s = parseCycleSettings({});
   assert.equal(s.mode, "sense"); assert.equal(s.step, "themes"); assert.equal(s.maxChars, 1500); assert.equal(s.ahead, 7);
-  assert.deepEqual(cycleBooks(s), [...QUOTE_MODES.sense.defaults]);
+  assert.deepEqual(cycleBooks(s), [...QUOTE_MODES.sense.defaults, ...LESSON_BOOKS], "вместе с книгами причин ниспослания и пользы (Mi 2026-12-22)");
+  assert.deepEqual(cycleBooks({ ...s, lessonBooks: [] }), [...QUOTE_MODES.sense.defaults], "их можно снять");
+  assert.deepEqual(cycleBooks({ ...s, mode: "words" }), [...QUOTE_MODES.words.defaults], "слова и грамматика идут без них");
+  assert.ok(cycleBooks({ ...s, mode: "words", once: { question: "что", talk: 0 } }).includes("tadabbur-wa-amal"), "разовый ролик всегда идёт по связке");
   assert.deepEqual(cycleBooks({ mode: "key", books: ["tafsir-as-saadi-russian"] }), ["tafsir-as-saadi-russian"]);
   assert.equal(cycleReserve({ times: ["09:00", "21:00"], ahead: 7 }), 14);
   assert.throws(() => parseCycleSettings({ start: { surah: 108, ayah: 4 } }), "в суре 108 три аята");
@@ -106,7 +110,7 @@ test("промпт выбора: уровень, число слов, наказ
 
 test("«Суть и доводы» (Mi 2026-12-20): сначала суть аятов, потом доводы, что бы ни ответил ИИ", () => {
   const sense = selectionSystem(parseCycleSettings({ words: 1 }), "Смыслы");
-  assert.ok(sense.includes("Build the commentary as a point and its proof") && sense.includes('"point":true'));
+  assert.ok(sense.includes("Build the commentary as a chain: the occasion of revelation, the point, its proof, the benefit") && sense.includes("find the ONE find") && sense.includes('"point":true'));
   assert.ok(sense.includes("the point rests on: at most about 1 for each ayah") && !sense.includes("Go in the order of the ayahs. Do not"), "порядок задаёт режим, а не номера аятов");
   const words = selectionSystem(parseCycleSettings({ mode: "words" }), "Слова");
   assert.ok(!words.includes('"point"') && words.includes("Go in the order of the ayahs."), "прежние режимы идут по аятам");
@@ -233,4 +237,61 @@ test("«Найти в тафсирах»: аяты вопроса по араб�
   assert.equal(arPlain("ٱلْقُرْءَانَ"), "القرءان");
   assert.deepEqual(cleanAyahPick("1, 3, 3, 99", [1, 2, 3, 4, 5]), [1, 3]);
   assert.deepEqual(cleanAyahPick("1,2,3,4", [1, 2, 3, 4]), [1, 2, 3], "не больше трёх аятов");
+});
+
+test("связка (Mi 2026-12-22): причина ниспослания → суть → доводы → размышление; места мало — уходит довод, а не польза", () => {
+  const q = (id: string, tag: TafsirQuote["tag"], ru: string) => ({ ...quote(id, "ar-tafsir-ibn-kathir", 1, ru), tag });
+  const cands = factoryCandidates([
+    q("l", "lesson", "Урок: кому тяжело днём, тот ищет силы ночью в молитве."),
+    q("p", "why", "Ночная молитва велена, потому что впереди тяжёлое слово."),
+    q("w", "word", "Слово «муззаммиль» значит закутавшийся в одежду, так говорили арабы."),
+    q("n", "nuzul", "Передают, что курайшиты назвали его колдуном, и он закутался."),
+  ]);
+  assert.ok(selectionUser([], 73, cands).includes("к аяту 1 · Причина ниспослания") && selectionUser([], 73, cands).includes("к аяту 1 · Назидание"), "ИИ видит тему каждого места");
+  const reply = '[{"q":1,"s":1,"e":1},{"q":2,"s":1,"e":1,"point":true},{"q":3,"s":1,"e":1},{"q":4,"s":1,"e":1}]';
+  assert.deepEqual(cleanSelection(reply, cands, 1500).map((p) => p.tag), ["nuzul", "why", "word", "lesson"]);
+  assert.deepEqual(cleanSelection(reply, cands, 230).map((p) => p.tag), ["nuzul", "why", "lesson"], "довод не поместился");
+  // Режим без сути («Слова и грамматика») идёт в порядке ИИ.
+  assert.deepEqual(cleanSelection('[{"q":1,"s":1,"e":1},{"q":4,"s":1,"e":1}]', cands, 1500).map((p) => p.tag), ["lesson", "nuzul"]);
+  const parts = cleanSelection(reply, cands, 1500);
+  const ref: FactoryPart = { src: "quran:54:17", pid: "quran:54:17", k: "73:1", text: "Мы облегчили Коран для поминания.", tag: "quran" };
+  assert.deepEqual(withRefs(parts, [ref]).map((p) => p.tag), ["nuzul", "why", "word", "quran", "lesson"], "другой аят — довод, встаёт перед пользой");
+  const user = writeUser([], 73, withRefs(parts, [ref]));
+  assert.ok(user.includes("к аяту 1 · причина ниспослания") && user.includes("· суть\n") && user.includes("· размышление\n"));
+  assert.ok(user.includes("Другой аят Корана, сура «Аль-Камар», аят 17 (перевод дословно)"), user);
+  assert.deepEqual(["nuzul", "lesson", "lang", undefined].map((t) => pieceTag(t)), ["Причина ниспослания", "Размышление", "Язык", ""]);
+});
+
+test("наказ для текста (Mi 2026-12-22): связка, одна находка, слово сначала по-арабски, размышление, а не философия", () => {
+  const w = writeSystem({ prompt: "", level: "mid", maxChars: 1260 }, "Цикл");
+  for (const x of ["1. The occasion.", "2. The meaning", "3. What opens it.", "4. The reflection (размышление, تدبر)", "never guess one", "Choose the ONE find", "FIRST write it in Arabic exactly as it stands in the ayah", "THEN say where it stands", "Do not list opinions", "«Передают, что…»"]) assert.ok(w.includes(x), x);
+  assert.ok(w.indexOf("1. The occasion.") < w.indexOf("2. The meaning") && w.indexOf("3. What opens it.") < w.indexOf("4. The reflection"));
+  // Длина: точная, короткая и «Авто» (сколько нужно теме, без сжатия).
+  assert.ok(w.includes("from 1008 to 1260 characters"));
+  assert.ok(writeSystem({ prompt: "", level: "mid", maxChars: 420 }, "Цикл").includes("Leave out the proof before you leave out the reflection"));
+  const auto = writeSystem({ prompt: "", level: "mid", maxChars: 1680, auto: true }, "Цикл");
+  assert.ok(auto.includes("as much as this theme needs") && auto.includes("Do not squeeze") && !auto.includes("the owner chose about"));
+});
+
+test("длина «Авто»: у разового ролика до двух минут речи, у треда — остаток трёх минут", () => {
+  const once = parseCycleSettings({ once: { question: "что", talk: 0 } });
+  assert.equal(once.once!.talk, 0);
+  assert.equal(isAutoSize(once), true); assert.equal(isAutoSize(once, 60), false);
+  assert.equal(autoChars(once, 30), 120 * 14);
+  const cycle = parseCycleSettings({});
+  assert.equal(isAutoSize(cycle), true); assert.equal(isAutoSize(cycle, 2), false); assert.equal(isAutoSize(cycle, 0), true);
+  assert.equal(autoChars(cycle, 60), themeChars(60, cycle.maxChars));
+  assert.equal(isAutoSize(parseCycleSettings({ read: true })), false, "у чтения по руку разъяснение своё, короткое");
+});
+
+test("хадис и другой аят в блокноте: имя берётся из номера, выдуманный номер ничего не значит", () => {
+  assert.equal(sourceTitle({ src: "hadith:bukhari:1142" }), "аль-Бухари, № 1142");
+  assert.equal(sourceLabel({ src: "hadith:muslim:746a" }), "Достоверный хадис, Муслим, № 746a");
+  assert.equal(sourceTitle({ src: "quran:54:17" }), "Коран 54:17");
+  assert.equal(sourceTitle({ book: "ar-tafsir-ibn-kathir" }), "Ибн Касир");
+  for (const id of ["hadith:tirmidhi:1", "hadith:bukhari:0x1", "quran:115:1", "quran:112:5", "quran:0:1", "x", undefined]) assert.equal(proofInfo(id), null, String(id));
+  // Аяты, которые назвал ИИ: только настоящие, не из этого ролика, не больше двух.
+  const post = { surah: 73, from: 1, to: 5 };
+  assert.deepEqual(selectionRefs('[{"q":1,"s":1,"e":1},{"ref":"54:17"},{"ref":"73:3"},{"ref":"200:1"},{"ref":"2:45"},{"ref":"2:46"}]', post), ["54:17", "2:45"]);
+  assert.deepEqual(selectionRefs("не JSON", post), []);
 });

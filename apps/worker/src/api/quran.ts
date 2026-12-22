@@ -1501,7 +1501,7 @@ quran.post("/render", async (c) => {
         // «Тема» (Mi 2026-12-17): the theme of each ayah, with the admins' names; only where «Аяты по темам» is open.
         // The markup is the one the theme was picked from in the search (ruku or az-Zuhayli).
         ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc), await subtopicEdits(c.env)) } : {}),
-        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId, books: dalilBooks(sources) } : {}), ...(qrBot ? { qr: "bot" as const } : {}),
+        ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId, books: dalilBooks(sources.filter((s) => isQuoteBook(s.book))) } : {}), ...(qrBot ? { qr: "bot" as const } : {}),
         // The QR code «Стекло» (Mi 2026-12-21): moved across by hand on the card, and when it shows.
         ...(dalilId || qrBot ? { ...qrPlace(body.subtitles?.qrX, body.qrWhen ?? qrStyle?.when), qrStyle } : {}),
         ...(stopFade ? { stopFade } : {}) },

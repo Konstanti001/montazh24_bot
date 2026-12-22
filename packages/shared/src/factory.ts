@@ -5,7 +5,8 @@ import { SURAH_AYAHS } from "./quran.ts";
 export const FACTORY_MAX_AYAHS = 30;
 import { rukuName, rukuOf, rukuRange, subtopicsOfRuku, type SubtopicEdits } from "./quran-themes.ts";
 import { ZUH_BASE, ZUHAYLI } from "./quran-zuhayli.ts";
-import { isQuoteBook, isQuoteMode, isQuoteTag, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
+import { sourceLabel, sourceTitle } from "./proofs.ts";
+import { isQuoteBook, isQuoteMode, isQuoteTag, LESSON_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
 
 /**
  * «Контент-завод» (Mi 2026-12-19): a cycle is a series of Quran reels that goes through the ayahs in order. Each post
@@ -30,6 +31,13 @@ export const FACTORY_PROMPT_MAX = 4000;
 export const ONCE_QUESTION_MAX = 600;
 /** «Разъяснение» of a one-off reel: how long the narrator speaks, in seconds (Mi: «на минуту-полторы… больше-меньше»). */
 export const ONCE_TALKS = [30, 60, 90, 120, 180] as const;
+/**
+ * «Авто» (Mi 2026-12-22: «не нужно сжимать автоматически всё по 30 секунд: кому-то хватит 30 секунд, кому-то минута,
+ * кому-то полторы, чтобы открыть смысл»): the writer takes as much as the theme needs. The number of this length among
+ * the tabs, and the most it may take in a one-off reel, in seconds.
+ */
+export const SIZE_AUTO = 0;
+export const AUTO_TALK_MAX = 120;
 /** Characters of the commentary for `sec` seconds of speech (about 14 a second, as `estimateSeconds`). */
 export const talkChars = (sec: number) => Math.max(300, Math.min(6000, Math.round(sec * 14)));
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -58,6 +66,8 @@ export const CycleSettingsSchema = z.object({
   maxChars: z.number().int().min(300).max(6000).default(FACTORY_MAX_CHARS),
   /** The books to read; empty: the books of the mode. */
   books: z.array(z.string().refine(isQuoteBook)).max(8).default([]),
+  /** «Польза и уроки аятов»: books read beside them, where scholars write the benefit down (Mi 2026-12-22). */
+  lessonBooks: z.array(z.enum(LESSON_BOOKS)).max(LESSON_BOOKS.length).default([...LESSON_BOOKS]),
   start: place.default({ surah: 78, ayah: 1 }),
   /** The last ayah of the cycle (none: to the end of the Quran). */
   end: place.nullable().default(null),
@@ -69,9 +79,9 @@ export const CycleSettingsSchema = z.object({
   ahead: z.number().int().min(1).max(30).default(7),
   /**
    * «Разовый ролик» (Mi 2026-12-20): one reel on the ayahs from `start` to `end` that answers the owner's question
-   * («первые 5 аятов и разъяснить, что такое قَوْلًا ثَقِيلًا»), with an explanation of about `talk` seconds.
+   * («первые 5 аятов и разъяснить, что такое قَوْلًا ثَقِيلًا»), with an explanation of about `talk` seconds (0: «Авто»).
    */
-  once: z.object({ question: z.string().trim().min(1).max(ONCE_QUESTION_MAX), talk: z.number().int().min(20).max(300) }).nullable().default(null),
+  once: z.object({ question: z.string().trim().min(1).max(ONCE_QUESTION_MAX), talk: z.number().int().min(0).max(300).refine((x) => x === SIZE_AUTO || x >= 20) }).nullable().default(null),
   /**
    * «Чтение по руку» (Mi 2026-12-20: «просто читается Коран по руку и всё»): the reel is only the recitation of a ruku,
    * no commentary. A short surah is one reel whole, even with several ruku («Аль-Фатиха… можно один ролик»); a very
@@ -91,8 +101,14 @@ export function readCycleSettings(x: unknown): CycleSettings {
   }
   return CycleSettingsSchema.parse(out);
 }
-export const cycleBooks = (s: Pick<CycleSettings, "mode" | "books">): QuoteBookId[] =>
-  (s.books.length ? s.books : [...QUOTE_MODES[s.mode as QuoteModeId].defaults]) as QuoteBookId[];
+/** What the AI looks for: a one-off reel answers a question, so it always goes by the point, its proof and its benefit. */
+export const cycleMode = (s: Pick<CycleSettings, "mode"> & { once?: CycleSettings["once"] }): QuoteModeId => (s.once ? "sense" : s.mode as QuoteModeId);
+/** A mode that looks for lessons also reads the books of benefits. */
+export const modeTakesLessons = (mode: QuoteModeId): boolean => (QUOTE_MODES[mode].tags as readonly string[]).includes("lesson");
+export const cycleBooks = (s: Pick<CycleSettings, "mode" | "books"> & Partial<Pick<CycleSettings, "lessonBooks" | "once" | "read">>): QuoteBookId[] => [...new Set([
+  ...(s.books.length ? s.books : QUOTE_MODES[s.mode as QuoteModeId].defaults),
+  ...(!s.read && modeTakesLessons(cycleMode(s)) ? s.lessonBooks ?? [] : []),
+])] as QuoteBookId[];
 /** How many posts must be ready ahead. */
 export const cycleReserve = (s: Pick<CycleSettings, "times" | "ahead">): number => s.times.length * s.ahead;
 
@@ -141,10 +157,12 @@ export function quoteSentences(text: string): string[] {
   return out;
 }
 
-export interface FactoryCandidate { quote: TafsirQuote; sentences: string[] }
+/** A passage a post can take: from a tafsir, or a proof of its own (`src`: an authentic hadith, another ayah). */
+export type FactoryQuote = Omit<TafsirQuote, "book"> & { book?: QuoteBookId; src?: string };
+export interface FactoryCandidate { quote: FactoryQuote; sentences: string[] }
 /** The passages the cycle's themes let through (all, when the cycle has no themes). */
 export const byCycleTags = <T extends { tag?: string }>(list: readonly T[], tags: readonly string[]): T[] => (tags.length ? list.filter((q) => !!q.tag && tags.includes(q.tag)) : [...list]);
-export const factoryCandidates = (quotes: readonly TafsirQuote[]): FactoryCandidate[] =>
+export const factoryCandidates = (quotes: readonly FactoryQuote[]): FactoryCandidate[] =>
   quotes.filter((q) => q.ru.trim()).map((quote) => ({ quote, sentences: quoteSentences(quote.ru) })).filter((c) => c.sentences.length);
 
 /** The instruction for the AI that composes a post from the found passages. It never writes: it names sentences. */
@@ -156,7 +174,7 @@ export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "wor
     "You get the ayahs of one video and the passages found in the books. Each passage has a number and is cut into numbered sentences, like [3.1] [3.2].",
     "You never write or change the text. You choose which consecutive sentences of which passages go into the commentary, and in what order; the program cuts the exact words.",
     notebook
-      ? `Your choice goes into a notebook: then a writer makes from it a commentary of at most ${s.maxChars} characters (2–3 thoughts). Give the writer more than he needs, so he can choose the deepest, but only what is worth reading: at most ${notebook} characters together (the name of the author is added before each piece). Prefer complete thoughts; one to three sentences of a passage are usually enough.`
+      ? `Your choice goes into a notebook: then a writer makes from it a commentary of at most ${s.maxChars} characters: what the ayahs mean and why it is said so, what proves it, and what benefit a believer takes from it today. Give the writer more than he needs for each of these, so he can choose the deepest, but only what is worth reading: at most ${notebook} characters together (the name of the author is added before each piece). Prefer complete thoughts; one to three sentences of a passage are usually enough.`
       : `The whole commentary must be at most ${s.maxChars} characters (the name of the author is added before each piece). Prefer short, complete thoughts; one or two sentences of a passage are usually enough.`,
     FACTORY_LEVELS[s.level].ai,
     ...(compose ? [compose] : []),
@@ -166,6 +184,7 @@ export function selectionSystem(s: Pick<CycleSettings, "prompt" | "level" | "wor
         : `Explain the hardest words or expressions of the ayahs: about ${s.words} for each ayah (fewer when the ayahs are many and the room is short, and only where the books really explain the word). For a piece that explains a word, give that word in "word" exactly as it stands in the ayah, with its vowel marks.`
       : 'Where a piece explains one word or expression of the ayah, give it in "word" exactly as it stands in the ayah.',
     `${compose ? "" : "Go in the order of the ayahs. "}Do not repeat the same thought from two books. Each piece must read complete on its own. Never take a sentence that only refers to something left out.`,
+    ...(notebook ? [`One ayah is best explained by another. If another ayah of the Quran makes these ayahs clear (a passage names it, or you know it for certain), add it to the array as {"ref":"39:22"} (surah:ayah); the program puts its translation into the notebook. At most ${REFS_MAX}, short ones, only where they really open the meaning; never an ayah of this video.`] : []),
     ...themeLines(theme),
     ...(s.tags?.length ? [`This series is about these themes only (in Russian): ${s.tags.filter(isQuoteTag).map((t) => QUOTE_TAGS[t]).join(", ")}. Every passage you get is marked with one of them; choose with this direction in mind.`] : []),
     ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian). Follow it in what to choose:", s.prompt.trim()] : []),
@@ -181,13 +200,15 @@ export function selectionUser(ayahs: readonly { n: number; ar: string; tr: strin
     ...ayahs.map((a) => `${a.n}: ${a.ar} — ${a.tr}`),
     "",
     "Найденные места из книг:",
-    ...cands.map((c, i) => `Место ${i + 1} · ${QUOTE_BOOKS[c.quote.book].title} · к аяту ${c.quote.ayah}\n${c.sentences.map((t, j) => `[${i + 1}.${j + 1}] ${t}`).join("\n")}`),
+    ...cands.map((c, i) => `Место ${i + 1} · ${sourceLabel(c.quote)} · к аяту ${c.quote.ayah}${isQuoteTag(c.quote.tag) ? ` · ${QUOTE_TAGS[c.quote.tag]}` : ""}\n${c.sentences.map((t, j) => `[${i + 1}.${j + 1}] ${t}`).join("\n")}`),
   ].join("\n");
 }
 
 export interface FactoryPart {
-  /** The book of the piece; none for the owner's own note. */
+  /** The book of the piece; none for the owner's own note and for a proof (`src`). */
   book?: QuoteBookId;
+  /** A proof that comes from no tafsir: an authentic hadith or another ayah (`proofInfo`). */
+  src?: string;
   /** The passage of the post's set («Набор») the piece was cut from. */
   pid?: string;
   /** The owner's own thought in the notebook (not a source: it never goes to the page of sources). */
@@ -208,7 +229,7 @@ export interface FactoryPart {
   ar?: string;
 }
 const HAS_AR = /[\u0600-\u06FF]/;
-export const partPiece = (p: Pick<FactoryPart, "book" | "text" | "word">) => `${p.word ? `«${p.word}». ` : ""}${p.book ? `${QUOTE_BOOKS[p.book].title}: ` : ""}${p.text}`;
+export const partPiece = (p: Pick<FactoryPart, "book" | "src" | "text" | "word">) => `${p.word ? `«${p.word}». ` : ""}${p.book || p.src ? `${sourceTitle(p)}: ` : ""}${p.text}`;
 /** The text of the post: the pieces in order, each with its author, as «＋ В ролик» of the notebook writes them. */
 export const composeParts = (parts: readonly FactoryPart[]) => parts.map(partPiece).join("\n\n");
 
@@ -229,10 +250,17 @@ export function cleanSelection(reply: string, cands: readonly FactoryCandidate[]
   const list = (raw as Record<string, unknown>[]).filter((x) => x && typeof x === "object");
   const block = (x: Record<string, unknown>) => (Number.isInteger(x.g) && (x.g as number) >= 1 && (x.g as number) <= 9 ? (x.g as number) : 1);
   const isPoint = (x: Record<string, unknown>) => x.point === true;
-  const place = new Map(list.map((x, i) => [x, block(x) * 1e4 + (isPoint(x) ? 0 : 5e3) + i]));
-  const ordered = [...list].sort((x, y) => place.get(x)! - place.get(y)!);
+  // The chain Mi asked for on 2026-12-22 («аят, причина ниспослания, хадис, сунна, сира, а потом вывод, польза»): a block
+  // is read as occasion → point → proofs → benefit. It is filled in another order (the point, the benefit, the occasion,
+  // then the proofs), so when the room is short a proof stays out and not the benefit.
+  const tagOf = (x: Record<string, unknown>) => cands[Number(x.q) - 1]?.quote.tag;
+  const chain = list.some(isPoint);
+  const kind = (x: Record<string, unknown>): "point" | "nuzul" | "lesson" | "" => (isPoint(x) ? "point" : chain && tagOf(x) === "nuzul" ? "nuzul" : chain && tagOf(x) === "lesson" ? "lesson" : "");
+  const FILL = { point: 0, lesson: 1e3, nuzul: 2e3, "": 3e3 }, READ = { nuzul: 0, point: 1e3, "": 2e3, lesson: 3e3 };
+  const rank = (x: Record<string, unknown>, by: Record<ReturnType<typeof kind>, number>) => block(x) * 1e4 + by[kind(x)] + list.indexOf(x);
+  const ordered = [...list].sort((x, y) => rank(x, FILL) - rank(y, FILL));
   const blocks = new Set(list.map(block)).size;
-  const out: FactoryPart[] = [];
+  const out: { x: Record<string, unknown>; part: FactoryPart }[] = [];
   for (const x of ordered) {
     const q = Number(x.q), s = Number(x.s);
     let e = Number(x.e ?? x.s);
@@ -242,7 +270,7 @@ export function cleanSelection(reply: string, cands: readonly FactoryCandidate[]
     if (taken.some(([ts, te]) => s <= te && e >= ts)) continue;
     const word = typeof x.word === "string" && HAS_AR.test(x.word) && x.word.trim().length <= 60 ? x.word.trim().replace(/[«»"]/g, "") : undefined;
     const make = (end: number): FactoryPart => ({
-      book: c.quote.book, pid: c.quote.id, k: `${c.quote.surah}:${c.quote.ayah}`, text: c.sentences.slice(s - 1, end).join(" "),
+      ...(c.quote.src ? { src: c.quote.src } : { book: c.quote.book! }), pid: c.quote.id, k: `${c.quote.surah}:${c.quote.ayah}`, text: c.sentences.slice(s - 1, end).join(" "),
       ...(word ? { word } : {}), ...(isPoint(x) ? { point: true } : {}), ...(blocks > 1 ? { g: block(x) } : {}), tag: c.quote.tag, ...(c.quote.translated ? { translated: true } : {}), ...(c.quote.ar ? { ar: c.quote.ar } : {}),
     });
     let part = make(e);
@@ -251,9 +279,28 @@ export function cleanSelection(reply: string, cands: readonly FactoryCandidate[]
     if (partPiece(part).length > room()) continue;
     taken.push([s, e]); used.set(q, taken);
     len += partPiece(part).length + (out.length ? 2 : 0);
-    out.push(part);
+    out.push({ x, part });
   }
-  return out;
+  return out.sort((a, b) => rank(a.x, READ) - rank(b.x, READ)).map((o) => o.part);
+}
+/** Other ayahs the AI named join the notebook as proofs: before the benefit that closes it. */
+export function withRefs(parts: readonly FactoryPart[], refs: readonly FactoryPart[]): FactoryPart[] {
+  let i = parts.length;
+  while (i > 0 && parts[i - 1]!.tag === "lesson") i--;
+  return [...parts.slice(0, i), ...refs, ...parts.slice(i)];
+}
+
+/** At most this many other ayahs in one notebook. */
+export const REFS_MAX = 2;
+/** The other ayahs the editor asked for («один аят растолковать другим», Mi 2026-12-22): real ones, not of this post. */
+export function selectionRefs(reply: string, post: { surah: number; from: number; to: number }): string[] {
+  const out = new Set<string>();
+  for (const m of reply.matchAll(/"ref"\s*:\s*"(\d{1,3}):(\d{1,3})"/g)) {
+    const s = Number(m[1]), a = Number(m[2]);
+    if (a < 1 || a > (SURAH_AYAHS[s - 1] ?? 0) || (s === post.surah && a >= post.from && a <= post.to)) continue;
+    out.add(`${s}:${a}`);
+  }
+  return [...out].slice(0, REFS_MAX);
 }
 
 // ---------- three steps: the set, the notebook, the post (Mi 2026-12-20) ----------
@@ -264,14 +311,14 @@ export function cleanSelection(reply: string, cands: readonly FactoryCandidate[]
 // from the notebook only. The page of sources (QR code) is made from the notebook.
 
 /** A passage of the post's set, as it is kept (R2) and shown. */
-export interface FactoryPoolItem { id: string; book: QuoteBookId; k: string; ru: string; ar?: string; tag?: string; translated?: boolean }
+export interface FactoryPoolItem { id: string; book?: QuoteBookId; src?: string; k: string; ru: string; ar?: string; tag?: string; translated?: boolean }
 export const FACTORY_POOL_MAX = 400;
-export const poolOf = (quotes: readonly TafsirQuote[]): FactoryPoolItem[] => quotes.filter((q) => q.ru.trim()).slice(0, FACTORY_POOL_MAX).map((q) => ({
-  id: q.id, book: q.book, k: `${q.surah}:${q.ayah}`, ru: q.ru.trim(), ...(q.ar ? { ar: q.ar.slice(0, 8000) } : {}), ...(q.tag ? { tag: q.tag } : {}), ...(q.translated ? { translated: true } : {}),
+export const poolOf = (quotes: readonly FactoryQuote[]): FactoryPoolItem[] => quotes.filter((q) => q.ru.trim()).slice(0, FACTORY_POOL_MAX).map((q) => ({
+  id: q.id, ...(q.src ? { src: q.src } : { book: q.book! }), k: `${q.surah}:${q.ayah}`, ru: q.ru.trim(), ...(q.ar ? { ar: q.ar.slice(0, 8000) } : {}), ...(q.tag ? { tag: q.tag } : {}), ...(q.translated ? { translated: true } : {}),
 }));
 /** Posts made before the set was kept: their own pieces are the set. */
-export const poolFromParts = (parts: readonly FactoryPart[]): FactoryPoolItem[] => parts.flatMap((p, i) => (p.book && !p.note ? [{
-  id: p.pid ?? `p${i + 1}`, book: p.book, k: p.k, ru: p.text, ...(p.ar ? { ar: p.ar } : {}), ...(p.tag ? { tag: p.tag } : {}), ...(p.translated ? { translated: true } : {}),
+export const poolFromParts = (parts: readonly FactoryPart[]): FactoryPoolItem[] => parts.flatMap((p, i) => ((p.book || p.src) && !p.note ? [{
+  id: p.pid ?? `p${i + 1}`, ...(p.src ? { src: p.src } : { book: p.book! }), k: p.k, ru: p.text, ...(p.ar ? { ar: p.ar } : {}), ...(p.tag ? { tag: p.tag } : {}), ...(p.translated ? { translated: true } : {}),
 }] : []));
 /** How much the AI puts in the notebook: more than the post needs, so there is a choice (≈2.5 posts). */
 export const notebookChars = (maxChars: number) => Math.min(6000, Math.max(2500, Math.round(maxChars * 2.5)));
@@ -308,37 +355,61 @@ export function notebookFromInput(input: readonly NotebookPartIn[], pool: readon
     }
     const src = x.pid ? byId.get(x.pid) : undefined;
     if (!src) continue;
-    out.push({ book: src.book, pid: src.id, k: src.k, text, ...extra, ...(src.tag ? { tag: src.tag } : {}), ...(src.translated ? { translated: true } : {}), ...(src.ar ? { ar: src.ar } : {}) });
+    out.push({ ...(src.src ? { src: src.src } : { book: src.book! }), pid: src.id, k: src.k, text, ...extra, ...(src.tag ? { tag: src.tag } : {}), ...(src.translated ? { translated: true } : {}), ...(src.ar ? { ar: src.ar } : {}) });
   }
   return out;
 }
 
-/** The instruction for the AI that writes the post from the notebook (step 3). */
-export function writeSystem(s: Pick<CycleSettings, "prompt" | "level" | "maxChars">, name: string, theme?: FactoryTheme): string {
+/**
+ * The instruction for the AI that writes the post from the notebook (step 3). Mi 2026-12-22: not a retelling of what the
+ * scholars said but a sharh: the meaning, why it is said in the Quran, the benefit a believer takes from it today, an
+ * authentic hadith if there is one, a comparison that opens it; no lists of opinions; «слишком размышлять,
+ * философствовать тоже нельзя: основа — тафсир». `auto`: the length is what the theme needs.
+ */
+export function writeSystem(s: Pick<CycleSettings, "prompt" | "level" | "maxChars"> & { auto?: boolean }, name: string, theme?: FactoryTheme): string {
   const min = Math.round(s.maxChars / 14 / 60 * 10) / 10;
   return [
     `You write the commentary for one short Islamic video of the series «${name}», in Russian. The reciter reads the ayahs, then a narrator reads your text (at most ${s.maxChars} characters, about ${min} min of speech).`,
-    "The owner collected a notebook for these ayahs: passages from the books of tafsir (translated into Russian) and maybe his own notes. Write ONLY from this notebook.",
-    theme?.ask
-      ? "Content: the answer to the owner's question below, in two or three thoughts. Begin with the answer in essence, in one or two sentences; then support it with proofs from the notebook: the meaning of a word as the Arabs understood it, the grammar of the construction, the explanation of the scholar, how it fits the ayahs around it. Keep to the question; leave out the rest, however interesting."
-      : "Content: two or three thoughts, not more. Begin with the essence: what these ayahs are about and why Allah said it so — the wisdom of the wording, of the order of the ayahs and of how they are linked, as the scholars explain it. Then support each thought with proofs from the notebook: the meaning of a word as the Arabs understood it, the grammar of the construction, the explanation of the scholar. Choose the deepest thoughts and leave out the rest, however interesting.",
-    "Faithfulness comes first. Add nothing that is not in the notebook: no hadith, ruling, story, number, name or claim of your own. Keep the meaning of every scholar exactly. When a thought is a scholar's, name him naturally («Ибн Ашур объясняет, что…», «как пишет ар-Рази…»). Never put words in the mouth of Allah or the Prophet ﷺ beyond what the notebook quotes. The owner's notes show what he wants to stress: follow them, but do not attribute them to a scholar.",
+    "The owner collected a notebook for these ayahs: passages from the books of tafsir (translated into Russian), sometimes the occasion of revelation, an authentic hadith or another ayah of the Quran, and maybe his own notes. Write ONLY from this notebook (what you may add yourself is only what steps 4 and 5 below allow).",
+    "The viewer has just heard the ayahs and read their translation. A retelling gives him nothing. Give him a sharh, an opening: after your text he understands why Allah said this and sees that it is about his own life too.",
+    "The notebook holds more than fits and more than is needed. Choose the ONE find in it: the thought or the story the viewer has most likely never heard and that opens these ayahs. Build the text around it and leave the rest out, however good it is.",
+    "Write one connected thought that goes this way:",
+    `1. The occasion. ${theme?.ask ? "Begin with the answer in essence, to the owner's question below; then the occasion, only if it helps the answer. The occasion is" : "If the notebook tells on what occasion the ayahs were revealed, begin with it:"} a small living scene in two or three sentences, what happened and then the words of the ayah that came. If there is no occasion but a piece tells what was happening in the life of the Prophet ﷺ then (сира), take that. If there is neither, go to the meaning at once; never say that the occasion is unknown and never guess one.`,
+    `2. The meaning, in one or two sentences: ${theme?.ask ? "why Allah said it so" : "what these ayahs are about and why Allah said it so"}. Give one meaning, the one the notebook supports best, told as settled understanding. Do not list opinions («одни говорят… другие говорят…») and do not string names together: name a scholar once, twice at most, where the thought is his own. If the notebook gives an occasion but no clear meaning, let the occasion itself carry the thought and go on to the reflection.`,
+    "3. What opens it. One or two proofs that make the meaning felt, the strongest in the notebook: an authentic hadith, another ayah that explains this one, a word as the Arabs understood it, how one ayah gives the reason for another. Say in plain words what the proof shows.",
+    "4. The reflection (размышление, تدبر). What is this said in the Quran for, to everyone who will read it? What does it give a believer, and how does he live by it today, in an ordinary day? Take it first from the notebook: what a scholar himself draws from the ayahs, a lesson, a deed. If there is none, take what a hadith or another ayah of the notebook shows. Only if there is none of these either, draw one careful conclusion yourself: one step from the meaning the scholars explained, in the wording of a reflection («отсюда видно», «это подсказка и нам»), never as a ruling and never as the words of a scholar. Be concrete; no philosophy and no general phrases that would fit any ayah.",
+    "5. A comparison, if it makes the thought clearer: at most one, short, from everyday life, plainly a comparison («словно», «как»). Never compare Allah, His attributes, His words or the unseen with anything, and do not give the comparison to a scholar.",
+    "6. The end: one sentence that leaves the viewer with the thought. A hint, not a slogan, not a threat.",
+    // Mi 2026-12-22: «сначала по-арабски произносится, а потом идёт разъяснение, чтобы было понятно, о чём речь и где это место в аяте».
+    "A word of the ayah. When you explain a word or an expression, FIRST write it in Arabic exactly as it stands in the ayah, with its vowel marks, as a short sentence of its own, so the narrator says it aloud; THEN say where it stands («этими словами кончается пятый аят», «с этого обращения начинается сура») and how it is translated; only then explain it. For example: «قَوْلًا ثَقِيلًا. Этими словами кончается пятый аят: «весомые слова». …». Explain only a word the notebook explains; at most two in the whole text, never a word in Russian letters («каулян сакыля»).",
+    "An example of the manner, for ad-Duha 1–3 (take the turn of thought, never the words): «Пророк ﷺ заболел и две или три ночи не вставал на молитву. Одна женщина сказала ему: «Надеюсь, твой шайтан тебя покинул». Это передаёт аль-Бухари. И пришёл ответ: «Не покинул тебя твой Господь и не возненавидел». А перед ответом Аллах клянётся утром и ночью: как после ночи приходит утро, так после молчания снова пришло откровение. Подсказка и нам: тишина ещё не значит, что тебя оставили. Ночь не отменяет утра, она к нему ведёт».",
+    s.auto
+      ? `Length: as much as this theme needs, and no more. One clear thought is opened in 30–45 seconds (450–650 characters), most themes take about a minute (700–1000), a deep one more, up to ${s.maxChars}. Do not squeeze: a meaning without its why and its reflection is not finished. Do not pad: when the reflection is said, stop.`
+      : s.maxChars < 600
+        ? `Length: the room is small, at most ${s.maxChars} characters: one thought only. The occasion in one sentence or the meaning in one or two, one short proof at most, then the reflection. Leave out the proof before you leave out the reflection.`
+        : `Length: the owner chose about ${min} min, so use the room well: from ${Math.round(s.maxChars * 0.8)} to ${s.maxChars} characters. More room means a fuller occasion, a deeper proof and a fuller reflection, not more themes.`,
+    "Faithfulness comes first. Everything about the religion (meanings, reports, rulings, reward and punishment, names, numbers) is only from the notebook, with its meaning kept exactly. Do not make it stronger than it is: what is voluntary does not become an obligation, and do not judge those who leave it. Never put words in the mouth of Allah or the Prophet ﷺ beyond what the notebook quotes. The owner's notes show what he wants to stress: follow them, but do not attribute them to a scholar.",
+    "The occasion: tell it plainly as a fact only when the notebook gives it from al-Bukhari or Muslim or calls it authentic, and say who relates it. Otherwise begin with «Передают, что…» and do not rest the whole text on it. If the notebook itself says a report is weak and there is another occasion, take the other one.",
+    "A hadith: only one the notebook gives from a hadith collection (al-Bukhari, Muslim, Abu Dawud) or calls authentic; tell it briefly and close to its words, say who relates it («передаёт аль-Бухари»), without a number. If there is none, do without. Another ayah: only from the notebook, word for word in «», with the name of its surah.",
     ...themeLines(theme),
-    "Arabic words of the ayah only where the notebook explains them, with their vowel marks, at most three in the whole text.",
-    "Style: clear, warm and serious Russian, written to be heard: short sentences, one thought leads to the next. No headings, lists, emojis, hashtags, greetings, questions to the viewer or calls to subscribe; do not say «в этом видео» and do not retell the translation of the ayahs (the viewer sees it).",
+    "Style: clear, warm and serious Russian, written to be heard: short sentences, one thought leads to the next. No headings, lists, emojis, hashtags, greetings or calls to subscribe; at most one question in the whole text, and only one you answer at once; do not say «в этом видео»; no politics.",
     FACTORY_LEVELS[(s.level in FACTORY_LEVELS ? s.level : "mid") as FactoryLevel].ai,
     ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian):", s.prompt.trim()] : []),
     `Return ONLY the text for the narrator, at most ${s.maxChars} characters, paragraphs divided by an empty line.`,
   ].join("\n");
 }
 /** What the writer reads: the ayahs and the notebook. */
+/** The blocks of the chain by the theme of a piece; the last one is the word of the ayah Mi quoted (47:24, تدبر). */
+export const BLOCK_NAMES = { nuzul: "Причина ниспослания", history: "История и сира", lesson: "Размышление" } as const;
+/** The theme of a piece on the pages of «Контент-завод»: the blocks of the chain by their own names, «» for none. */
+export const pieceTag = (tag?: string): string => (tag && Object.hasOwn(BLOCK_NAMES, tag) ? BLOCK_NAMES[tag as keyof typeof BLOCK_NAMES] : isQuoteTag(tag) ? QUOTE_TAGS[tag] : "");
 export function writeUser(ayahs: readonly { n: number; ar: string; tr: string }[], surah: number, parts: readonly FactoryPart[]): string {
   return [
     `Сура ${surah}. Аяты ролика (номер: арабский текст — перевод Кулиева):`,
     ...ayahs.map((a) => `${a.n}: ${a.ar} — ${a.tr}`),
     "",
     "Блокнот:",
-    ...parts.map((p, i) => `${i + 1}. ${p.note ? "Заметка владельца" : QUOTE_BOOKS[p.book!]?.title ?? ""} · к аяту ${p.k.split(":")[1]}${p.word ? ` · слово ${p.word}` : ""}${p.point ? " · суть" : ""}\n${p.text}`),
+    ...parts.map((p, i) => `${i + 1}. ${p.note ? "Заметка владельца" : sourceLabel(p)} · к аяту ${p.k.split(":")[1]}${p.word ? ` · слово ${p.word}` : ""}${p.point ? " · суть" : ""}${p.tag && Object.hasOwn(BLOCK_NAMES, p.tag) ? ` · ${pieceTag(p.tag).toLowerCase()}` : ""}\n${p.text}`),
   ].join("\n");
 }
 /** The writer's answer as the narrator reads it: no markdown, within `max` (cut at the last whole sentence). */
@@ -364,6 +435,10 @@ const CHARS_PER_SEC = 14;
 export const reciteSec = (ar: string) => (ar.match(/[\u0621-\u064A]/g) ?? []).length / 7 + 1.2;
 /** Room for the commentary of a theme whose ayahs take `recite` seconds: what is left of 3 minutes, within `maxChars`. */
 export const themeChars = (recite: number, maxChars: number) => Math.max(300, Math.min(maxChars, Math.round((FACTORY_REEL_SEC - recite - 5) * CHARS_PER_SEC)));
+/** «Авто»: the most a post may take (the writer takes what the theme needs): two minutes in a one-off reel, in a cycle what is left of the reel. */
+export const autoChars = (s: Pick<CycleSettings, "maxChars" | "once">, recite: number) => (s.once ? talkChars(AUTO_TALK_MAX) : themeChars(recite, s.maxChars));
+/** Is the open text of the post of «Авто» length? A new post is, unless the owner chose the seconds of a one-off reel; «Чтение по руку» has its own short one. */
+export const isAutoSize = (s: Pick<CycleSettings, "once" | "read">, size?: number) => (size !== undefined ? size === SIZE_AUTO : s.once ? s.once.talk === SIZE_AUTO : !s.read);
 /** Room for the commentary of a reel of `min` minutes whose ayahs take `recite` seconds («Длина ролика», Mi 2026-12-20). */
 export const reelChars = (min: number, recite: number) => Math.max(300, Math.min(6000, Math.round((min * 60 - recite - 5) * CHARS_PER_SEC)));
 /** A theme is «short» when its ayahs leave more than half of the reel for the commentary: it is widened. */
@@ -396,7 +471,7 @@ export interface FactoryTheme {
 /** The theme of a one-off reel: the owner's question about its ayahs. */
 export const questionTheme = (question: string, from: number, to: number): FactoryTheme => ({
   from, to, title: question.replace(/\s+/g, " ").trim().slice(0, ONCE_QUESTION_MAX), wide: true, ask: true,
-  focus: "места, где муфассиры прямо отвечают на этот вопрос: суть ответа, значение слов, как их понимали арабы, грамматика, почему сказано именно так",
+  focus: "места, где муфассиры прямо отвечают на этот вопрос: суть ответа, значение слов, как их понимали арабы, грамматика, почему сказано именно так; и какую пользу и какой урок для верующего они отсюда извлекают",
 });
 /** A division of the ruku we already have (Mi 2026-12-20: «смотрит на темы, если там разбивка»). */
 export interface ThemeHint { src: "руку" | "подтема" | "аз-Зухайли" | "своя"; from: number; to: number; name: string }
@@ -408,7 +483,7 @@ export function themesSystem(s: Pick<CycleSettings, "prompt" | "level">, name: s
     "Do not split one thought; do not make a theme for every ayah. A short ruku with one meaning is ONE theme. The themes cover all the ayahs of the ruku, in order, without gaps or overlaps.",
     "You may also get our existing divisions of this ruku: its name, our subtopics, the sections of az-Zuhayli's «al-Munir». First weigh them against the ayahs themselves. If they fit, take them as the basis as they are (change: keep): a change is not required. Propose a change only for a real flaw or omission — a vague name (rename), a long subtopic that holds several meanings or is too long for one reel (split), two that share one meaning (join), ayahs that no subtopic covers (new). Mark each theme with change: keep | rename | split | join | new; the owner approves or declines each proposal.",
     "title — in Russian, short and clear, in the manner of the Quran itself and of the headings in a translation of its meanings: 2–6 plain words that say what the ayahs tell (e.g. «Великая весть», «Земля — ложе, горы — колья», «День решения»). No flowery or modern words, no questions, no quotes.",
-    "For each theme write in Russian: title (as above); focus — 1–3 sentences: what to look for in the tafsirs for this reel: the main point and WHY it is said so (the purpose, why Allah began so, why this order and this word, how the ayahs are linked), and what to stress here — creed, the story, the reason of revelation, a ruling, the meaning of a word — whatever these ayahs are about.",
+    "For each theme write in Russian: title (as above); focus — 1–3 sentences: what to look for in the tafsirs for this reel: the main point and WHY it is said so (the purpose, why Allah began so, why this order and this word, how the ayahs are linked), what benefit a believer takes from them, and what to stress here — creed, the story, the reason of revelation, a ruling, the meaning of a word — whatever these ayahs are about.",
     FACTORY_LEVELS[(s.level in FACTORY_LEVELS ? s.level : "mid") as FactoryLevel].ai,
     ...(s.prompt.trim() ? ["The owner's instruction for this series (in Russian):", s.prompt.trim()] : []),
     'Return ONLY a JSON array like [{"from":1,"to":5,"title":"…","focus":"…","change":"split"},{"from":6,"to":16,"title":"…","focus":"…","change":"new"}].',
@@ -467,14 +542,14 @@ export function themeLines(t: Pick<FactoryTheme, "title" | "focus" | "wide" | "a
   if (t.ask) {
     return [
       `This reel answers the owner's question about these ayahs (in Russian): «${t.title}».`,
-      `The ayahs are recited for the context; the commentary is the answer to this question. Look for ${t.focus ? `(in Russian) ${t.focus}` : "what answers it"}. Take what the books say about other things in these ayahs only where it helps the answer.`,
+      `The ayahs are recited for the context; the commentary is the answer to this question. Look for ${t.focus ? `(in Russian) ${t.focus}` : "what answers it"}. Take what the books say about other things in these ayahs only where it helps the answer or shows its benefit.`,
     ];
   }
   return [
     `This reel is about one theme of the ruku${t.title ? `: «${t.title}»` : ""}.${t.focus ? ` What to look for (in Russian): ${t.focus}` : ""}`,
     t.wide
-      ? "The ayahs of this reel are few, so there is room: after the main point and why it is said so, widen it with what the books give — the meaning of a word and its grammar, a hadith, the reason of revelation, the words of the Companions."
-      : "The ayahs of this reel are many and the room is short: take only the main point, why it is said so, and its strongest proof.",
+      ? "The ayahs of this reel are few, so there is room: after the main point and why it is said so, widen it with what the books give — the meaning of a word and its grammar, a hadith, the reason of revelation, the words of the Companions — and end with the benefit a believer takes from it."
+      : "The ayahs of this reel are many and the room is short: take only the main point, why it is said so, its strongest proof and the benefit a believer takes from it.",
   ];
 }
 

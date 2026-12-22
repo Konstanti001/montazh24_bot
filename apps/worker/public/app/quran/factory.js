@@ -10,7 +10,7 @@
 
 /** Пропуск владельца для входа без Telegram (общий для всего приложения, ../webpass.js). */
 export { webPass } from "../webpass.js";
-import { sayFree } from "./say.js?v=20261222sizes";
+import { sayFree } from "./say.js?v=20261222sharh";
 
 /** То, что принадлежит одному посту; остальной выбор страницы — шаблон цикла (как POST_PREF_KEYS в shared/factory.ts). */
 const POST_KEYS = ["rows", "tafsirText", "tafsirFor", "picked"];
@@ -192,7 +192,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
     const p = cur; if (!p) return;
     page.screen().pause();
     // Место текста меняется кнопками длины: считаем его заново при каждом показе.
-    const maxOf = () => p.maxChars || (once ? once.talk * 14 : cycle.settings.maxChars);
+    const maxOf = () => p.maxChars || (once ? (once.talk || 120) * 14 : cycle.settings.maxChars);
     const ok = p.state === "review" || p.state === "voiced", canNb = ok || p.state === "failed";
     const st = { tab, pool: null, poolErr: "", openAr: new Set(), writing: false, nbT: 0, found: null, finding: false, to: null, dirty: false, nbDirty: false, saving: Promise.resolve(true), say: null };
     const sh = page.screen().sheet("Текст поста", `№${p.n} · ${p.title}`, `<div class="sg wide fz-seg" role="tablist"></div><div class="fz-pane"></div>`, true);
@@ -274,13 +274,15 @@ export async function openFactory({ id, tpl, page, prefs }) {
     // Выбранная длина — по месту текста (maxChars), а не по длине написанного: ИИ может уложиться короче.
     const talkNow = () => { const sec = maxOf() / 14; return TALKS.reduce((a, [v]) => (Math.abs(v - sec) < Math.abs(a - sec) ? v : a), TALKS[0][0]); };
     // Длины — вкладки (Mi 2026-12-22): открытую помнит сервер, у готовых точка, они открываются с последними правками.
-    const sizeNow = () => p.size || (once ? talkNow() : lenNow());
+    // 0 — «Авто» (Mi 2026-12-22: «не нужно сжимать автоматически всё по 30 секунд»): ИИ берёт столько, сколько нужно теме.
+    const AUTO = 0;
+    const sizeNow = () => p.size ?? (once ? (once.talk === AUTO ? AUTO : talkNow()) : read ? lenNow() : AUTO);
     const sizeReady = (v) => v === sizeNow() || (p.sizes || []).includes(v);
     const lenBtn = ([v, title]) => {
-      const to = st.to && st.to.size, on = (to || sizeNow()) === v;
+      const to = st.to?.size ?? null, on = (to ?? sizeNow()) === v;
       return `<button type="button" data-len="${v}" class="${on ? "on" : ""}${sizeReady(v) ? " rd" : ""}" aria-pressed="${on}" aria-label="${title}${sizeReady(v) ? ", готово" : ""}"${st.writing ? " disabled" : ""}>${to === v ? st.to.label : title}</button>`;
     };
-    const lenNote = `<div class="os-note">У каждой длины свой текст и блокнот. С точкой — уже готовые: откроются сразу, с вашими последними правками.</div>`;
+    const lenNote = `<div class="os-note">«Авто»: ИИ берёт столько, сколько нужно, чтобы раскрыть смысл. У каждой длины свой текст и блокнот, с точкой — уже готовые: откроются сразу, с вашими последними правками.</div>`;
     // «Найти в тафсирах» (Mi 2026-12-20: «прям там же, в модерационном окошке, должно быть поле… найди тафсир, что значит
     // алиф лям мим»): до 10 мест из книг треда, они встают наверх «Набора», нужные — «＋ В блокнот», потом «Создать текст».
     const findBox = () => (canNb ? `<div class="os-sec">Найти в тафсирах</div><div class="os-grp"><label class="li"><input type="text" class="fz-find" dir="auto" maxlength="300" placeholder="Например: что значит الٓمٓ" aria-label="Что найти в тафсирах к этим аятам" value="${esc(st.found ? st.found.q : "")}"${st.finding ? " disabled" : ""} /></label></div>`
@@ -291,15 +293,15 @@ export async function openFactory({ id, tpl, page, prefs }) {
         + (p.stale && ok ? `<button type="button" class="os-note fz-stale" data-a="tonb">Блокнот поменялся после того, как текст был написан. Откройте «Блокнот» и нажмите «Создать текст».</button>` : "")
         // «Руку по темам» (Mi 2026-12-20): видно, на какую тему руку этот пост и что искали в тафсирах.
         + (p.theme && p.theme.ask ? `<div class="fz-theme"><b>Разъяснить: ${esc(p.theme.title).replace(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:\s+[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+)*/g, (m) => `<bdi dir="rtl" lang="ar">${m}</bdi>`)}</b><span>Аяты стоят в ролике, разъяснение отвечает на этот вопрос по тафсирам.</span></div>` : "")
-        + (p.theme && p.theme.title && !p.theme.ask ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}${p.theme.change && CHANGE[p.theme.change] ? `<span>${CHANGE[p.theme.change]}</span>` : ""}${themeAsk()}<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания." : "Аятов много: только главная мысль и её главный довод."} Ролик до 3 минут.</span></div>` : "")
+        + (p.theme && p.theme.title && !p.theme.ask ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}${p.theme.change && CHANGE[p.theme.change] ? `<span>${CHANGE[p.theme.change]}</span>` : ""}${themeAsk()}<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания, в конце польза." : "Аятов много: главная мысль, её главный довод и польза."} Ролик до 3 минут.</span></div>` : "")
         // Тред чтения: основа — чистое чтение; разъяснение можно убрать или добавить найденное в тафсирах.
         + (read && !p.text && ok ? `<div class="fz-theme"><b>Только чтение</b><span>Разъяснения нет: ролик — одно чтение руку, «Смонтировать» доступна сразу. Чтобы добавить пояснение, найдите его в тафсирах ниже.</span></div>` : "")
         + (read && !p.text ? "" : `<textarea class="fz-text" maxlength="6000" aria-label="Текст поста, который прочитает диктор"${ok && !st.writing ? "" : " disabled"}>${esc(p.text)}</textarea>`)
         + `<div class="fz-mrow"><div class="fz-meta"></div>${p.text && ok ? `<button type="button" class="fz-say" data-a="say" aria-label="Прослушать текст пробным голосом, бесплатно"></button>` : ""}</div>`
         // «Длина ролика» (Mi 2026-12-20): длиннее — ИИ добирает из набора в блокнот и пишет пост заново.
         + (ok && p.parts.length ? (once
-          ? `<div class="fz-len col"><span>Разъяснение</span><div class="sg" role="group" aria-label="Длина разъяснения">${TALKS.map(lenBtn).join("")}</div></div>${lenNote}`
-          : `<div class="fz-len"><span>Длина ролика</span><div class="sg" role="group" aria-label="Длина ролика">${[1, 2, 3].map((m) => lenBtn([m, `${m} мин`])).join("")}</div></div>${lenNote}`) : "")
+          ? `<div class="fz-len col"><span>Разъяснение</span><div class="sg" role="group" aria-label="Длина разъяснения">${[[AUTO, "Авто"], ...TALKS].map(lenBtn).join("")}</div></div>${lenNote}`
+          : `<div class="fz-len"><span>Длина ролика</span><div class="sg" role="group" aria-label="Длина ролика">${[...(read ? [] : [[AUTO, "Авто"]]), ...[1, 2, 3].map((m) => [m, `${m} мин`])].map(lenBtn).join("")}</div></div>${lenNote}`) : "")
         + (words ? `<div class="os-sec">Разбор слов</div><div class="fz-words">${words}</div>` : "")
         + findBox()
         + `<div class="os-sec">Пост</div><div class="os-grp">`
@@ -315,7 +317,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
       const count = () => {
         const n = ta.value.trim().length;
         const max = maxOf();
-        meta.textContent = `${n.toLocaleString("ru")} из ${max.toLocaleString("ru")} знаков${n ? ` · ≈ ${fmtSec(n / 14)}` : ""}`;
+        meta.textContent = `${n.toLocaleString("ru")}${sizeNow() === AUTO ? "" : ` из ${max.toLocaleString("ru")}`} знаков${n ? ` · ≈ ${fmtSec(n / 14)}` : ""}`;
         meta.classList.toggle("over", n > max);
       };
       count();
@@ -366,7 +368,8 @@ export async function openFactory({ id, tpl, page, prefs }) {
     function poolPane() {
       if (!st.pool) { pane.innerHTML = `<div class="os-note">${st.poolErr ? esc(st.poolErr) : "Загружаю всё, что ИИ нашёл в книгах…"}</div>`; loadPool(); return; }
       const inNb = new Set(p.parts.map((x) => x.pid).filter(Boolean));
-      const books = new Set(st.pool.map((x) => x.book)).size;
+      const proofs = st.pool.filter((x) => x.proof).length;
+      const books = new Set(st.pool.filter((x) => !x.proof).map((x) => x.book)).size;
       const by = new Map();
       for (const x of st.pool) { if (!by.has(x.k)) by.set(x.k, []); by.get(x.k).push(x); }
       const card = (x) => {
@@ -379,7 +382,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
       pane.innerHTML = findBox()
         + (st.found ? `<div class="os-sec">Найдено · ${hits.length}</div><div class="os-note fz-q">${bidi(st.found.q)}</div>` + (hits.length ? hits.map(card).join("") : `<div class="os-note fz-empty">В книгах треда к этим аятам ничего не нашлось. Спросите иначе.</div>`)
           + (hits.length ? `<div class="os-note">Отметьте «＋ В блокнот» то, что понравилось, потом в «Блокноте» нажмите «Создать текст».</div>` : "") : "")
-        + `<div class="os-note">${st.kept ? `Всё, что ИИ нашёл и перевёл к этим аятам: ${st.pool.length} ${st.pool.length % 10 === 1 && st.pool.length % 100 !== 11 ? "кусочек" : "кусочков"} из ${books} ${books === 1 ? "книги" : "книг"}. «＋ В блокнот» переносит кусочек целиком, лишнее можно убрать уже в блокноте.` : "Этот пост собран до того, как набор стал сохраняться: здесь только кусочки его блокнота. «Собрать всё заново» на вкладке «Пост» сохранит полный набор."}</div>`
+        + `<div class="os-note">${st.kept ? `Всё, что ИИ нашёл и перевёл к этим аятам: ${st.pool.length} ${st.pool.length % 10 === 1 && st.pool.length % 100 !== 11 ? "кусочек" : "кусочков"} из ${books} ${books === 1 ? "книги" : "книг"}${proofs ? ", вместе с достоверными хадисами и другими аятами" : ""}. «＋ В блокнот» переносит кусочек целиком, лишнее можно убрать уже в блокноте.` : "Этот пост собран до того, как набор стал сохраняться: здесь только кусочки его блокнота. «Собрать всё заново» на вкладке «Пост» сохранит полный набор."}</div>`
         + [...by].map(([k, list]) => `<div class="os-sec">Аят ${esc(ayahNo(k))} · ${list.length}</div>` + list.map(card).join("")).join("");
     }
 
@@ -427,10 +430,11 @@ export async function openFactory({ id, tpl, page, prefs }) {
         const size = Number(lb.dataset.len), was = sizeNow(), has = sizeReady(size);
         if (size === was) return;
         const kept = flush();
-        wait({ size, label: has ? "Открываю…" : size > was ? "Дополняю…" : "Сокращаю…" }, kept.then(async (saved) => {
+        wait({ size, label: has ? "Открываю…" : size === AUTO || was === AUTO ? "Пишу…" : size > was ? "Дополняю…" : "Сокращаю…" }, kept.then(async (saved) => {
           if (!saved) return; // правка не сохранилась (подсказка уже показана): длину не меняем, чтобы её не потерять
           take(await api(`/factory/posts/${p.id}/length`, { method: "POST", body: JSON.stringify(once ? { talk: size } : { min: size }) }));
-          if (!has) page.toast(once ? `Разъяснение на ${TALKS.find(([v]) => v === size)?.[1] || `${size} с`} готово${size > was ? ": блокнот дополнен из набора" : ""}` : `Пост на ${size} мин готов${size > was ? ": блокнот дополнен из набора" : ""}`);
+          const more = was !== AUTO && size > was ? ": блокнот дополнен из набора" : "";
+          if (!has) page.toast(size === AUTO ? "Текст готов: длина по теме" : once ? `Разъяснение на ${TALKS.find(([v]) => v === size)?.[1] || `${size} с`} готово${more}` : `Пост на ${size} мин готов${more}`);
         }));
         return;
       }

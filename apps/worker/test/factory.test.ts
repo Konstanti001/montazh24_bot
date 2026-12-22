@@ -125,7 +125,7 @@ test("подготовка поста в три шага: набор из кни
     const { json, call, sent, env } = setup();
     const c = await json("/factory/cycles", { name: "Слова Фатихи" });
     await json(`/factory/cycles/${c.id}/template`, { prefs: { pin: "gold" } }, "PUT");
-    await json(`/factory/cycles/${c.id}`, { settings: { mode: "key", step: "ayahs", stepN: 1, books: ["tafsir-as-saadi-russian"], start: { surah: 1, ayah: 1 }, prompt: "Только слова.", level: "beginner", ahead: 1 } }, "PUT");
+    await json(`/factory/cycles/${c.id}`, { settings: { mode: "key", step: "ayahs", stepN: 1, books: ["tafsir-as-saadi-russian"], lessonBooks: [], start: { surah: 1, ayah: 1 }, prompt: "Только слова.", level: "beginner", ahead: 1 } }, "PUT");
     assert.equal(sent.length, 1);
     await runFactoryMessage(env, sent[0]!.factory!);
     let feed = await json(`/factory/cycles/${c.id}/feed`);
@@ -480,5 +480,69 @@ test("смонтированный пост сам встаёт в очеред�
     // Время треда поменяли — ролик в очереди переехал.
     await json(`/factory/cycles/${c.id}`, { settings: { ...settings, times: ["21:00"] } }, "PUT");
     assert.equal(hhmm((db.prepare(`SELECT slot_at FROM publish_queue`).get() as any).slot_at), "21:00");
+  } finally { restore(); }
+});
+
+test("связка поста (Mi 2026-12-22): причина ниспослания из «Асбаб ан-нузуль», достоверный хадис, другой аят, длина «Авто»", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[], user: [] as string[] } as any;
+  const restore = withFetch(asked);
+  const base = globalThis.fetch;
+  const read = new Set<string>();
+  let pickUser = "";
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    const s = String(u);
+    const book = /\/tafsir\/([^/]+)\//.exec(s)?.[1];
+    if (book) {
+      read.add(book);
+      if (book === "en-asbab-al-nuzul-by-al-wahidi") return /\/1\/1\.json/.test(s) ? Response.json({ text: "(Praise be to Allah) [1:1]. Abu X informed us> Ibn 'Abbas who said: the Prophet rose in Mecca and recited it. Quraysh said: what is this? This was revealed about them." }) : new Response("no", { status: 404 });
+    }
+    if (s.includes("oauth2.quran.foundation")) return Response.json({ access_token: "t", expires_in: 3600 });
+    if (s.includes("/hadith_references/by_ayah/")) return s.includes("/1:1/") ? Response.json({ hadiths: [{ collection: "bukhari", hadithNumber: "1142", hadith: [{ lang: "ar", body: "<p>x</p>" }] }, { collection: "tirmidhi", hadithNumber: "5", hadith: [{ lang: "ar", body: "<p>y</p>", grades: [{ graded_by: "Al-Albani", grade: "Daif" }] }] }] }) : new Response("", { status: 404 });
+    if (s.includes("rus-bukhari/1142")) return Response.json({ hadiths: [{ text: "Кто проснётся ночью и помолится, встанет утром бодрым." }] });
+    if (s.includes("api.anthropic.com")) {
+      const body = JSON.parse(String(init?.body)) as { system: string; messages: { content: string }[] };
+      if (body.system.includes("«Асбаб ан-нузуль»")) { asked.quotes++; assert.ok(body.system.includes("leave the chain out") && body.system.includes("ru is a faithful Russian translation")); return Response.json({ content: [{ type: "text", text: '[{"s":1,"e":3,"tag":"nuzul","ayah":1,"ru":"Ибн Аббас рассказывал: Пророк ﷺ встал в Мекке и прочёл её, а курайшиты спросили: что это?"}]' }], stop_reason: "end_turn" }); }
+      if (body.system.startsWith("You are the editor")) {
+        pickUser = body.messages[0]!.content;
+        const n = (x: string) => Number(/Место (\d+)[^\n]*$/m.exec(pickUser.split("\n").find((l) => l.includes(x)) ?? "")?.[1]);
+        const [h, b, a] = [n("Достоверный хадис, аль-Бухари, № 1142"), n("ас-Саади"), n("аль-Вахиди «Асбаб ан-нузуль»")];
+        return Response.json({ content: [{ type: "text", text: `[{"q":${h},"s":1,"e":1},{"q":${b},"s":1,"e":1,"point":true},{"q":${a},"s":1,"e":1},{"ref":"1:6"},{"ref":"1:2"}]` }], stop_reason: "end_turn" });
+      }
+    }
+    return base(u, init);
+  }) as typeof fetch;
+  try {
+    const { json, call, sent, env } = setup({ QF_CLIENT_ID: "id-chain", QF_CLIENT_SECRET: "s" });
+    const meta = await json("/factory/meta");
+    assert.ok(meta.books.some((b: any) => b.id === "en-asbab-al-nuzul-by-al-wahidi" && b.group === "lesson"));
+    assert.ok(meta.modes.find((m: any) => m.id === "sense").tags.some((t: any) => t.id === "lesson" && t.title === "Размышление"));
+    const o = await json("/factory/once", { surah: 1, from: 1, to: 2, question: "Почему сура начата с хвалы", talk: 0 });
+    assert.equal(o.settings.once.talk, 0);
+    await json(`/factory/cycles/${o.id}`, { settings: { ...o.settings, books: ["tafsir-as-saadi-russian"], lessonBooks: ["en-asbab-al-nuzul-by-al-wahidi"] } }, "PUT");
+    await json(`/factory/cycles/${o.id}/template`, { prefs: {} }, "PUT");
+    await runFactoryMessage(env, sent.at(-1)!.factory!);
+    const p = (await json(`/factory/cycles/${o.id}/feed`)).posts[0];
+    assert.equal(p.state, "review", p.error);
+    assert.deepEqual([...read].sort(), ["en-asbab-al-nuzul-by-al-wahidi", "tafsir-as-saadi-russian"]);
+    assert.deepEqual(p.parts.map((x: any) => [x.book, x.tag]), [["аль-Вахиди «Асбаб ан-нузуль»", "Причина ниспослания"], ["ас-Саади", p.parts[1].tag], ["аль-Бухари, № 1142", "Хадис"], ["Коран 1:6", "Коран Кораном"]]);
+    assert.equal(p.parts[3].text, "Аят 6", "другой аят слово в слово из источника");
+    assert.ok(!pickUser.includes("№ 5"), "слабый хадис в набор не идёт");
+    const w = asked.system.find((x: string) => x.startsWith("You write the commentary"))!;
+    assert.ok(w.includes("as much as this theme needs") && w.includes("Begin with the answer in essence"));
+    assert.ok(asked.user.at(-1).includes("Достоверный хадис, аль-Бухари, № 1142") && asked.user.at(-1).includes("· причина ниспослания"));
+    // Набор: хадис первым, другой аят добавлен; вкладка «Авто» открыта и держится.
+    const pool = await json(`/factory/posts/${p.id}/pool`);
+    assert.ok(pool.items.some((x: any) => x.proof && x.book === "Коран 1:6") && pool.items.some((x: any) => x.proof && x.book === "аль-Бухари, № 1142"));
+    const len = await json(`/factory/posts/${p.id}/length`, { talk: 60 });
+    assert.deepEqual([len.size, len.sizes], [60, [0, 60]]);
+    const back = await json(`/factory/posts/${p.id}/length`, { talk: 0 });
+    assert.deepEqual([back.size, back.text], [0, p.text], "«Авто» открывается как было");
+    assert.equal((await call(`/factory/posts/${p.id}/length`, OWNER, { talk: null })).status, 400);
+    // Страница источников: имена и номера, у перевода с английского арабского оригинала нет.
+    const src = await json(`/factory/posts/${p.id}/sources`);
+    assert.deepEqual(src.sources.map((x: any) => x.book), ["en-asbab-al-nuzul-by-al-wahidi", "tafsir-as-saadi-russian", "hadith:bukhari:1142", "quran:1:6"]);
+    assert.equal(src.sources[0].ar, undefined);
+    // В блокнот владельца («Цитаты из тафсиров») идут только книги.
+    assert.deepEqual(JSON.parse(env.BUCKET.stored.get(`users/${OWNER}/quran/notebook.json`)).items.map((x: any) => x.book), ["en-asbab-al-nuzul-by-al-wahidi", "tafsir-as-saadi-russian"]);
   } finally { restore(); }
 });

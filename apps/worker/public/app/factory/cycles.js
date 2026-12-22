@@ -39,7 +39,8 @@ let META = null;
 const meta = async () => (META ||= await api("/factory/meta"));
 
 // ---------- список циклов и разовые ролики ----------
-const TALKS = [[30, "30 секунд"], [60, "1 минута"], [90, "1,5 минуты"], [120, "2 минуты"], [180, "3 минуты"]];
+// 0 — «Авто» (Mi 2026-12-22): ИИ берёт столько, сколько нужно, чтобы раскрыть смысл.
+const TALKS = [[0, "сколько нужно теме"], [30, "30 секунд"], [60, "1 минута"], [90, "1,5 минуты"], [120, "2 минуты"], [180, "3 минуты"]];
 const isOnce = (c) => !!c.settings?.once;
 const ONCE_LAST = "factoryOnce";
 async function showList() {
@@ -61,7 +62,7 @@ async function showList() {
     + `<label class="li"><span class="nm">Сура</span><select id="oSurah">${opt(surahs, last.surah || 73)}</select></label>`
     + `<label class="li"><span class="nm">С аята</span><input id="oFrom" type="number" inputmode="numeric" min="1" max="286" value="${last.from || 1}" /></label>`
     + `<label class="li"><span class="nm">По аят</span><input id="oTo" type="number" inputmode="numeric" min="1" max="286" value="${last.to || 5}" /></label>`
-    + `<label class="li"><span class="nm">Длина разъяснения</span><select id="oTalk">${opt(TALKS, last.talk || 90)}</select></label>`
+    + `<label class="li"><span class="nm">Длина разъяснения</span><select id="oTalk">${opt(TALKS, last.len ?? 0)}</select></label>`
     // Mi 2026-12-20: «Вид — как «Джуз 30…»» было непонятно. Строка берёт у выбранного треда или ролика его оформление
     // (шрифт, фон, чтец) и книги тафсира; подпись под названием говорит это прямо, в списке — только имя, по группам.
     + (looks.length ? `<label class="li"><span class="nm">Оформление<small>шрифт, фон, чтец и книги берутся оттуда</small></span><select id="oLike">${likeOpts(series.filter((c) => c.hasTemplate), onces.filter((c) => c.hasTemplate), looks.some((c) => c.id === last.like) ? last.like : looks[0].id)}</select></label>` : "")
@@ -69,7 +70,7 @@ async function showList() {
     + `<div class="note" style="padding-bottom:6px">Что разъяснить: вопрос или слово, на которое ответит ролик.</div>`
     + `<textarea id="oAsk" maxlength="600" placeholder="Например: что значит قَوْلًا ثَقِيلًا, почему Коран назван тяжёлым словом"></textarea>`
     + `<button type="button" id="oMake" class="make">Сделать ролик</button>`
-    + `<div class="note">Аяты встанут в предпросмотр, ИИ найдёт ответ в тафсирах и напишет разъяснение на выбранное время. Длину потом можно поменять в ленте.</div>`
+    + `<div class="note">Аяты встанут в предпросмотр, ИИ найдёт в тафсирах ответ и пользу для верующего и напишет разъяснение. Длину потом можно поменять в ленте.</div>`
     + (onces.length ? `<div class="sec">Разовые ролики</div><div class="grp">${onces.slice(0, 12).map(onceRow).join("")}</div>` : "")
     + `<div class="sec">Треды</div>`
     + (series.length ? `<div class="grp">${series.map((c) => `<a class="li" href="?cycle=${esc(c.id)}"><i class="dot ${STATUS[c.status][0]}"></i><span class="nm">${esc(c.name)}<small>${esc([STATUS[c.status][1], countsLine(c)].filter(Boolean).join(" · "))}</small></span><i class="chev"></i></a>`).join("")}</div>`
@@ -94,7 +95,7 @@ async function showList() {
     if (!question) { $("oAsk").focus(); return toast("Напишите, что разъяснить"); }
     const like = $("oLike") ? $("oLike").value : "";
     const talk = Number($("oTalk").value);
-    try { localStorage.setItem(ONCE_LAST, JSON.stringify({ surah, talk, like })); } catch { /* закрытое хранилище */ }
+    try { localStorage.setItem(ONCE_LAST, JSON.stringify({ surah, len: talk, like })); } catch { /* закрытое хранилище */ }
     $("oMake").disabled = true; $("oMake").textContent = "Создаю…";
     try {
       const c = await api("/factory/once", { method: "POST", body: JSON.stringify({ surah, from, to, question, talk, like: like || null }) });
@@ -124,7 +125,7 @@ async function showOnce(c) {
     + `</div><div class="sec">Что спросили</div><div class="grp">`
     + `<div class="li"><span class="nm">Аяты<small>${esc(`${M_NAME(s.start.surah)} ${s.start.ayah}${s.end && s.end.ayah > s.start.ayah ? `–${s.end.ayah}` : ""}`)}</small></span></div>`
     + `<div class="li"><span class="nm">Разъяснить<small>${escAr(o.question)}</small></span></div>`
-    + `<div class="li"><span class="nm">Разъяснение<small>${esc(talk)}, в ленте можно сделать длиннее или короче</small></span></div></div>`
+    + `<div class="li"><span class="nm">Разъяснение<small>${esc(o.talk ? talk : `длина: ${talk}`)}, в ленте можно сделать длиннее или короче</small></span></div></div>`
     + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить ролик</span></button></div>`;
   $("back").onclick = () => goPage("/app/factory/");
   $("del").onclick = () => {
@@ -144,7 +145,9 @@ const likeOpts = (series, onces, cur) => {
 };
 const opt = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(cur) ? " selected" : ""}>${esc(t)}</option>`).join("");
 const STEPS = [["themes", "Руку по темам (ИИ делит)"], ["ruku", "Руку целиком"], ["1", "По 1 аяту"], ["2", "По 2 аята"], ["3", "По 3 аята"], ["5", "По 5 аятов"], ["10", "По 10 аятов"]];
-const GROUPS = [["classic", "Классические тафсиры"], ["logic", "Смысл и логика аятов"], ["more", "Ещё классические тафсиры"], ["lang", "Язык и грамматика"], ["ru", "На русском"]];
+/** Книги, где учёные сами выписывают пользу из аятов (Mi 2026-12-22): отдельным блоком, в «не больше восьми» не входят. */
+const LESSON = "lesson";
+const GROUPS = [[LESSON, "Причины ниспослания и польза: читаются вместе с выбранными ниже"], ["classic", "Классические тафсиры"], ["logic", "Смысл и логика аятов"], ["more", "Ещё классические тафсиры"], ["lang", "Язык и грамматика"], ["ru", "На русском"]];
 /** Последний аят джуза j (1…30): аят перед началом следующего. */
 function juzEnd(M, j) {
   const next = M.juz[j];
@@ -196,7 +199,7 @@ async function showCycle(id) {
     + `<label class="li" id="stepRow"><span class="nm">Шаг</span><select id="step">${opt(STEPS, stepVal)}</select></label></div>`
     + `<div class="note" id="stepNote">${started ? "Начало треда уже не меняется: первый пост создан. " : ""}Руку — смысловой отрывок суры. «По темам»: ИИ сначала делит руку на темы (например, Ан-Наба 1–30 на три), и на каждую тему выходит свой рилс до 3 минут; в тафсирах ищется главная мысль темы и почему так сказано.</div>`
     + `<div id="booksPart"><div class="sec">Книги</div>`
-    + GROUPS.map(([g, t]) => { const list = M.books.filter((b) => b.group === g); return list.length ? `<div class="note" style="padding:8px 4px 6px">${t}</div><div class="grp">${list.map((b) => `<label class="li"><span class="nm">${esc(b.title)}<small class="book">${esc(b.line || b.book)}</small>${b.fame ? `<small class="fame">${esc(b.fame)}</small>` : ""}</span><input type="checkbox" data-book="${esc(b.id)}"${books.has(b.id) ? " checked" : ""} /></label>`).join("")}</div>` : ""; }).join("")
+    + GROUPS.map(([g, t]) => { const list = M.books.filter((b) => b.group === g); return list.length ? `<div${g === LESSON ? ` id="lessonPart"` : ""}><div class="note" style="padding:8px 4px 6px">${t}</div><div class="grp">${list.map((b) => `<label class="li"><span class="nm">${esc(b.title)}<small class="book">${esc(b.line || b.book)}</small>${b.fame ? `<small class="fame">${esc(b.fame)}</small>` : ""}</span><input type="checkbox" ${g === LESSON ? `data-lesson="${esc(b.id)}"${(s.lessonBooks || []).includes(b.id) ? " checked" : ""}` : `data-book="${esc(b.id)}"${books.has(b.id) ? " checked" : ""}`} /></label>`).join("")}</div></div>` : ""; }).join("")
     + `<div class="note">Чем больше книг, тем дольше и дороже готовится каждый пост. Обычно хватает трёх или четырёх.</div></div>`
     + `<div class="sec">Расписание и запас</div><div class="grp">`
     + `<label class="li"><span class="nm">Роликов в день</span><select id="perDay">${opt([[1, "1"], [2, "2"]], s.times.length)}</select></label>`
@@ -216,6 +219,7 @@ async function showCycle(id) {
   const paint = () => {
     const lv = M.levels.find((l) => l.id === $("level").value);
     $("modeAbout").textContent = [M.modes.find((m) => m.id === $("mode").value)?.about, lv ? `Зритель: ${lv.title.toLowerCase()}, ${lv.about}` : ""].filter(Boolean).join(". ");
+    $("lessonPart").style.display = M.modes.find((m) => m.id === $("mode").value)?.tags.some((t) => t.id === LESSON) ? "" : "none";
     $("t2row").style.display = $("perDay").value === "2" ? "" : "none";
     $("eAyah").disabled = !$("eSurah").value;
     const read = $("kind").value === "read";
@@ -264,7 +268,7 @@ async function showCycle(id) {
     return {
       mode: $("mode").value, tags: [...tags], prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
       step: step === "ruku" || step === "themes" ? step : "ayahs", stepN: step === "ruku" || step === "themes" ? 1 : Number(step),
-      books: booksTouched ? picked : [],
+      books: booksTouched ? picked : [], lessonBooks: [...root.querySelectorAll("[data-lesson]")].filter((b) => b.checked).map((b) => b.dataset.lesson),
       start: { surah: Number($("sSurah").value), ayah: Number($("sAyah").value) || 1 },
       end: eS ? { surah: eS, ayah: Number($("eAyah").value) || M.surahs[eS - 1].ayahs } : null,
       times: $("perDay").value === "2" ? [$("t1").value || "12:00", $("t2").value || "20:00"] : [$("t1").value || "12:00"],
