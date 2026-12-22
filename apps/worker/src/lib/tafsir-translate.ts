@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { QURAN_TAFSIRS, type QuranAyah, type QuranTafsir } from "@montazher/shared";
+import { QUOTE_BOOKS, QURAN_TAFSIRS, type QuoteBookId, type QuranAyah, type QuranTafsir } from "@montazher/shared";
 import type { Env } from "../env.ts";
 
 /**
@@ -47,7 +47,7 @@ export function translateParts(text: string, max = TRANSLATE_PART_CHARS): string
 }
 
 export interface TranslateInput {
-  slug: QuranTafsir;
+  slug: QuranTafsir | QuoteBookId;
   text: string;
   /** «Аль-Бакара 255» etc. */
   ref: string;
@@ -61,7 +61,8 @@ export interface TranslateInput {
 }
 
 export function translateSystem(i: Pick<TranslateInput, "slug" | "ref" | "topics">): string {
-  const book = QURAN_TAFSIRS[i.slug] as { title: string; author?: string; manner?: string };
+  // The books of occasions and benefits are only in the list of the library and of «Контент-завод».
+  const book: { title: string; author?: string; manner?: string } = i.slug in QURAN_TAFSIRS ? QURAN_TAFSIRS[i.slug as QuranTafsir] : { title: QUOTE_BOOKS[i.slug as QuoteBookId].book, author: QUOTE_BOOKS[i.slug as QuoteBookId].author };
   return [
     "You translate classical Sunni Islamic scholarship from Arabic into Russian. The translation is read aloud in a short video right after the recitation of the ayahs, and it is shown on screen.",
     `The text is from «${book.title}»${book.author ? `, by ${book.author}` : ""}. It explains the ayahs ${i.ref || "given below"}${i.topics.length ? ` (theme: ${i.topics.join("; ")})` : ""}.`,

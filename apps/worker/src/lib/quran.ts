@@ -231,7 +231,7 @@ export async function countAyahs(env: Pick<Env, "DB">, ayahKeys: string[], what:
 /** Keys like "2:255" for ranges. */
 export const rangeKeys = (ranges: QuranRange[]) => ranges.flatMap((r) => Array.from({ length: r.to - r.from + 1 }, (_, i) => `${r.surah}:${r.from + i}`));
 
-const TAFSIR_BASES = ["https://raw.githubusercontent.com/spa5k/tafsir_api/main", "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main"];
+export const TAFSIR_BASES = ["https://raw.githubusercontent.com/spa5k/tafsir_api/main", "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main"];
 
 /** One tafsir for one ayah, as the source gives it (plain text). */
 export async function fetchTafsir(slug: QuranTafsir | QuoteBookId, surah: number, ayah: number, f: Fetcher = fetch, store?: Store, env?: Env): Promise<string> {
@@ -249,14 +249,20 @@ export async function fetchTafsir(slug: QuranTafsir | QuoteBookId, surah: number
   // jsDelivr refuses this repository (larger than its 50 MB limit for GitHub repos), so the files come straight
   // from GitHub; jsDelivr stays as the spare.
   let last: unknown;
+  let missing = false;
   for (const base of TAFSIR_BASES) {
     try {
       const r = await getJson<{ text?: string; surah?: number; ayah?: number }>(f, `${base}/tafsir/${slug}/${surah}/${ayah}.json`);
       const text = String(r.text ?? "").trim();
       if (store) await keep(store, key, JSON.stringify({ text }), "application/json");
       return text;
-    } catch (e) { last = e; }
+    } catch (e) {
+      last = e;
+      missing ||= (e as Error)?.message === "source 404";
+    }
   }
+  // The source has no file for this ayah: the author says nothing of it apart (it stands under a neighbour ayah).
+  if (missing) throw new QuranError("no_tafsir", 404);
   throw last;
 }
 

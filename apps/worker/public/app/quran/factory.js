@@ -10,7 +10,7 @@
 
 /** Пропуск владельца для входа без Telegram (общий для всего приложения, ../webpass.js). */
 export { webPass } from "../webpass.js";
-import { sayFree } from "./say.js?v=20261222sharh";
+import { sayFree } from "./say.js?v=20261222lib";
 
 /** То, что принадлежит одному посту; остальной выбор страницы — шаблон цикла (как POST_PREF_KEYS в shared/factory.ts). */
 const POST_KEYS = ["rows", "tafsirText", "tafsirFor", "picked"];
@@ -370,6 +370,8 @@ export async function openFactory({ id, tpl, page, prefs }) {
       const inNb = new Set(p.parts.map((x) => x.pid).filter(Boolean));
       const proofs = st.pool.filter((x) => x.proof).length;
       const books = new Set(st.pool.filter((x) => !x.proof).map((x) => x.book)).size;
+      // «Сначала из библиотеки» (Mi 2026-12-22): эти места уже были переведены раньше, ИИ за них не платили второй раз.
+      const kept = st.pool.filter((x) => x.lib).length;
       const by = new Map();
       for (const x of st.pool) { if (!by.has(x.k)) by.set(x.k, []); by.get(x.k).push(x); }
       const card = (x) => {
@@ -382,7 +384,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
       pane.innerHTML = findBox()
         + (st.found ? `<div class="os-sec">Найдено · ${hits.length}</div><div class="os-note fz-q">${bidi(st.found.q)}</div>` + (hits.length ? hits.map(card).join("") : `<div class="os-note fz-empty">В книгах треда к этим аятам ничего не нашлось. Спросите иначе.</div>`)
           + (hits.length ? `<div class="os-note">Отметьте «＋ В блокнот» то, что понравилось, потом в «Блокноте» нажмите «Создать текст».</div>` : "") : "")
-        + `<div class="os-note">${st.kept ? `Всё, что ИИ нашёл и перевёл к этим аятам: ${st.pool.length} ${st.pool.length % 10 === 1 && st.pool.length % 100 !== 11 ? "кусочек" : "кусочков"} из ${books} ${books === 1 ? "книги" : "книг"}${proofs ? ", вместе с достоверными хадисами и другими аятами" : ""}. «＋ В блокнот» переносит кусочек целиком, лишнее можно убрать уже в блокноте.` : "Этот пост собран до того, как набор стал сохраняться: здесь только кусочки его блокнота. «Собрать всё заново» на вкладке «Пост» сохранит полный набор."}</div>`
+        + `<div class="os-note">${st.kept ? `Всё, что ИИ нашёл и перевёл к этим аятам: ${st.pool.length} ${st.pool.length % 10 === 1 && st.pool.length % 100 !== 11 ? "кусочек" : "кусочков"} из ${books} ${books === 1 ? "книги" : "книг"}${proofs ? ", вместе с достоверными хадисами и другими аятами" : ""}.${kept ? ` Из библиотеки тафсиров, без нового перевода: ${kept}.` : ""} «＋ В блокнот» переносит кусочек целиком, лишнее можно убрать уже в блокноте.` : "Этот пост собран до того, как набор стал сохраняться: здесь только кусочки его блокнота. «Собрать всё заново» на вкладке «Пост» сохранит полный набор."}</div>`
         + [...by].map(([k, list]) => `<div class="os-sec">Аят ${esc(ayahNo(k))} · ${list.length}</div>` + list.map(card).join("")).join("");
     }
 

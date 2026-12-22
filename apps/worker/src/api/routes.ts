@@ -23,6 +23,7 @@ import { quranEnabled } from "../lib/quran.ts";
 import { quotesAllowed } from "../lib/tafsir-quotes.ts";
 import { factory } from "../factory/api.ts";
 import { publish } from "./publish.ts";
+import { library } from "./library.ts";
 import { publishEnabled } from "../lib/publish.ts";
 import { renewWebPass, webOwner } from "../lib/webpass.ts";
 
@@ -53,6 +54,7 @@ api.route("/text-reels", textReels);
 api.route("/quran", quran);
 api.route("/factory", factory);
 api.route("/publish", publish);
+api.route("/library", library);
 
 api.onError((e, c) => {
   if (e instanceof BrandbookError) return c.json({ error: "invalid_brandbook", detail: e.message }, 400);

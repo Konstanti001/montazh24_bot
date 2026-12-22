@@ -316,7 +316,7 @@ factory.post("/posts/:id/write", async (c) => {
 });
 /** Набор в виде, который читает страница (название книги, тема по-русски). */
 const poolView = (x: { id: string; k: string; book?: string; src?: string; ru: string; ar?: string; tag?: string; translated?: boolean }) => ({
-  id: x.id, k: x.k, book: sourceTitle(x), ...(x.src ? { proof: true } : {}), text: x.ru, ar: x.ar ?? "", tag: pieceTag(x.tag), translated: Boolean(x.translated),
+  id: x.id, k: x.k, book: sourceTitle(x), ...(x.src ? { proof: true } : {}), text: x.ru, ar: x.ar ?? "", tag: pieceTag(x.tag), translated: Boolean(x.translated), ...(x.id.startsWith("lib-") ? { lib: true } : {}),
 });
 /**
  * «Найти в тафсирах» (Mi 2026-12-20): вопрос к аятам поста прямо в окошке проверки — до 10 мест из книг треда; они

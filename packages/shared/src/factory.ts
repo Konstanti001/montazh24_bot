@@ -68,6 +68,8 @@ export const CycleSettingsSchema = z.object({
   books: z.array(z.string().refine(isQuoteBook)).max(8).default([]),
   /** «Польза и уроки аятов»: books read beside them, where scholars write the benefit down (Mi 2026-12-22). */
   lessonBooks: z.array(z.enum(LESSON_BOOKS)).max(LESSON_BOOKS.length).default([...LESSON_BOOKS]),
+  /** «Сначала из библиотеки» (Mi 2026-12-22): a text read before with another theme is not read and translated again when the library has enough on this one. */
+  lib: z.boolean().default(true),
   start: place.default({ surah: 78, ayah: 1 }),
   /** The last ayah of the cycle (none: to the end of the Quran). */
   end: place.nullable().default(null),
@@ -524,6 +526,9 @@ export const questionTheme = (question: string, from: number, to: number): Facto
   from, to, title: question.replace(/\s+/g, " ").trim().slice(0, ONCE_QUESTION_MAX), wide: true, ask: true,
   focus: "места, где муфассиры прямо отвечают на этот вопрос: суть ответа, значение слов, как их понимали арабы, грамматика, почему сказано именно так; и какую пользу и какой урок для верующего они отсюда извлекают",
 });
+/** What a post asks the library of tafsirs for: its ayahs and, in words, its theme or the owner's question. */
+export const libraryWish = (at: { from: number; to: number }, theme?: Pick<FactoryTheme, "title" | "focus" | "ask"> | null): { from: number; to: number; about?: string; ask?: boolean } =>
+  ({ from: at.from, to: at.to, ...(theme ? { about: theme.ask ? theme.title : `${theme.title} ${theme.focus}`, ...(theme.ask ? { ask: true } : {}) } : {}) });
 /** A division of the ruku we already have (Mi 2026-12-20: «смотрит на темы, если там разбивка»). */
 export interface ThemeHint { src: "руку" | "подтема" | "аз-Зухайли" | "своя"; from: number; to: number; name: string }
 
