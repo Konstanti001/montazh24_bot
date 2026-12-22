@@ -8,7 +8,7 @@ const tg = window.Telegram?.WebApp;
 export const PROV = { openai: "OpenAI", elevenlabs: "ElevenLabs", gemini: "Gemini", google: "Google", own: "Мой голос" };
 const GENDER = { male: "муж.", female: "жен.", neutral: "нейтр." };
 const LANGS = [["ru", "Русский"], ["ar", "Арабский"], ["en", "Английский"]];
-export const DEFAULT_PREFS = { voice: null, arabicVoice: null, style: "calm", speed: 1, pauseSec: 0.35, elevenModel: "eleven_multilingual_v2", previewText: "" };
+export const DEFAULT_PREFS = { voice: null, arabicVoice: null, style: "calm", speed: 1, pauseSec: 0.35, elevenModel: "eleven_v4", previewText: "" };
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const same = (a, b) => Boolean(a && b && a.provider === b.provider && a.id === b.id);
@@ -74,8 +74,9 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
         <button type="button" data-v="own">Мои голоса</button>
       </div>
       <div class="vs-chips" data-prov></div>
+      <p class="muted hidden" data-elerr></p>
       <div class="vs-voices" data-voices></div>
-      <p class="muted hidden" data-none>Нет подключённых голосов. Нужен ключ OpenAI, ElevenLabs или Gemini.</p>
+      <p class="muted hidden" data-none>Нет подключённых голосов. Нужен ключ ElevenLabs, Gemini или Google.</p>
       <label>Фраза для прослушивания
         <input data-k="previewText" type="text" maxlength="220" placeholder="Оставьте пустым для стандартной фразы" />
       </label>
@@ -99,7 +100,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
         <select data-k="arabicVoice"></select>
       </label>
       <p class="muted">Арабские слова внутри русского или английского текста читаются по-арабски этим голосом.</p>
-      <details data-own>
+      <details data-own${cfg.canClone === false ? " hidden" : ""}>
         <summary>🎤 Свой голос <small class="beta">💎 в будущем платно</small></summary>
         <p class="muted">Голос клонируется в ElevenLabs. Запись делается прямо в боте голосовыми сообщениями.</p>
         <label>Название голоса <input data-k="ownName" type="text" maxlength="60" placeholder="Например: Мой голос" /></label>
@@ -116,6 +117,9 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
   // Titles are set as text, never as HTML.
   (cfg.styles || []).forEach((s, i) => { k("style").options[i].textContent = s.title; });
   (cfg.elevenModels || []).forEach((m, i) => { k("elevenModel").options[i].textContent = m.title; });
+
+  // The key is there, but the voices did not come: say why (a wrong key, a missing permission).
+  if (cfg.elevenError) { q("[data-elerr]").textContent = `ElevenLabs: ${cfg.elevenError}`; q("[data-elerr]").classList.remove("hidden"); }
 
   k("previewText").value = st.previewText;
   k("lang").value = st.lang;
@@ -184,9 +188,11 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
         text: k("previewText").value, speed: Number(k("speed").value),
       });
       // Links live an hour on the server; after 50 minutes a fresh one is asked for (the sample itself is not made again).
-      let url = heard.get(body)?.at > Date.now() - 50 * 60_000 ? heard.get(body).url : null;
-      if (!url) { url = (await api("/text-reels/preview", { method: "POST", body })).url; heard.set(body, { url, at: Date.now() }); }
-      const p = q("[data-player]"); p.src = url; p.classList.remove("hidden");
+      let got = heard.get(body)?.at > Date.now() - 50 * 60_000 ? heard.get(body) : null;
+      if (!got) { const r = await api("/text-reels/preview", { method: "POST", body }); got = { url: r.url, rate: r.rate || 1, at: Date.now() }; heard.set(body, got); }
+      const p = q("[data-player]"); p.src = got.url; p.classList.remove("hidden");
+      // The speed the service does not do itself, as in the reel (the pitch is kept). Loading resets playbackRate, not the default.
+      p.defaultPlaybackRate = got.rate; p.playbackRate = got.rate;
       p.play().catch(() => {});
     } catch (e) { toast(e.message); }
     finally { btn.textContent = "▶"; btn.disabled = false; }
@@ -257,7 +263,7 @@ export async function openVoiceSettings({ api, toast, cfg, prefs, language = "ru
   // Like the subtitle style: every change is saved by itself a moment later (and when the sheet closes).
   const body = () => ({
     voice: st.voice, arabicVoice: st.arabicVoice, style: k("style").value, speed: Number(k("speed").value),
-    pauseSec: Number(k("pauseSec").value), elevenModel: k("elevenModel").value || "eleven_multilingual_v2", previewText: k("previewText").value.trim(),
+    pauseSec: Number(k("pauseSec").value), elevenModel: k("elevenModel").value || "eleven_v4", previewText: k("previewText").value.trim(),
   });
   let sent = JSON.stringify(body()), timer = null;
   const mark = (t) => { q("[data-saved]").textContent = t; };

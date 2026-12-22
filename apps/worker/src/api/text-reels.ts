@@ -2,8 +2,8 @@ import { numberProject, projectNo } from "../lib/drafts.ts";
 import { listMusic, useTrack } from "../lib/music.ts";
 import { Hono } from "hono";
 import {
-  ELEVEN_MODELS, estimateSeconds, FREE_MP3_SEC, FREE_REEL_SEC, getPreset, MAX_MP3_SEC, parseBrandbook, parseTextReelSpec, patchBrandbook, PHOTO_MOTIONS,
-  READING_STYLES, REEL_SECONDS, SHOT_TRANSITIONS, STOCK_THEMES, ttsErrorText, ttsPiece, VoiceRefSchema, parseVoicePrefs, type VoicePrefs, type ApiTtsProvider, type Brandbook, type TextReelSpec, type TextStyle,
+  ELEVEN_DEFAULT, ELEVEN_MODELS, elevenTakesSpeed, restSpeed, estimateSeconds, FREE_MP3_SEC, FREE_REEL_SEC, getPreset, MAX_MP3_SEC, parseBrandbook, parseTextReelSpec, patchBrandbook, PHOTO_MOTIONS,
+  READING_STYLES, REEL_SECONDS, SHOT_TRANSITIONS, STOCK_THEMES, ttsErrorText, ttsPiece, VoiceRefSchema, parseVoicePrefs, type VoicePrefs, type ApiTtsProvider, type ElevenModel, type Brandbook, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { cleanTitle, consumeRender, isAdmin, type UserRow } from "../lib/db.ts";
@@ -12,7 +12,7 @@ import { keys, presign } from "../lib/r2.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { quranEnabled } from "../lib/quran.ts";
 import { textStyleFor } from "../lib/textstyle.ts";
-import { cloneHelp, ownVoiceIds, refreshTraining, shortenText, standardVoicePrefs, textReelsEnabled, TextReelError, ttsKeys, voiceCatalog } from "../lib/textreels.ts";
+import { cloneHelp, elevenAllowed, ownVoiceIds, usesEleven, refreshTraining, shortenText, standardVoicePrefs, textReelsEnabled, TextReelError, ttsKeys, voiceCatalog } from "../lib/textreels.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 
@@ -78,6 +78,7 @@ textReels.put("/voice-prefs", async (c) => {
   const body = await c.req.json().catch(() => null);
   let prefs: VoicePrefs;
   try { prefs = parseVoicePrefs(body, true); } catch (e) { return c.json({ error: "bad_prefs", detail: String((e as Error).message).slice(0, 200) }, 400); }
+  if (usesEleven(prefs.voice, prefs.arabicVoice) && !elevenAllowed(c.env, user.id)) throw new TextReelError("eleven_closed", 403);
   // An own voice must be one of this user's voices.
   for (const v of [prefs.voice, prefs.arabicVoice]) {
     if (v?.provider !== "own") continue;
@@ -118,8 +119,9 @@ textReels.post("/prepare", async (c) => {
 textReels.post("/preview", async (c) => {
   const b = await c.req.json<{ voice?: unknown; style?: string; elevenModel?: string; language?: string; text?: string; speed?: number }>().catch(() => ({} as never));
   const voice = VoiceRefSchema.parse(b.voice);
+  if (usesEleven(voice) && !elevenAllowed(c.env, c.get("user").id)) throw new TextReelError("eleven_closed", 403);
   const style = (b.style && b.style in READING_STYLES ? b.style : "calm") as keyof typeof READING_STYLES;
-  const model = (b.elevenModel && b.elevenModel in ELEVEN_MODELS ? b.elevenModel : "eleven_multilingual_v2") as keyof typeof ELEVEN_MODELS;
+  const model = (b.elevenModel && b.elevenModel in ELEVEN_MODELS ? b.elevenModel : ELEVEN_DEFAULT) as keyof typeof ELEVEN_MODELS;
   const sample = String(b.text ?? "").trim().slice(0, 220) || SAMPLE[(b.language as keyof typeof SAMPLE) ?? "ru"] || SAMPLE.ru;
   const speed = previewSpeed(b.speed);
   const hash = await sha(previewKeyParts(voice.provider, voice.id, style, model, speed, sample));
@@ -140,7 +142,8 @@ textReels.post("/preview", async (c) => {
       return c.json({ error: "preview_failed", detail: ttsErrorText(provider, e).slice(0, 200) }, 502);
     }
   }
-  return c.json({ url: await presign(c.env, key, "GET", 3600) });
+  // The speed the service did not do itself is done by the player, as in the reel.
+  return c.json({ url: await presign(c.env, key, "GET", 3600), rate: restSpeed(usesEleven(voice) ? "elevenlabs" : (voice.provider as ApiTtsProvider), model, speed) });
 });
 
 /** Preview speed: the settings slider (0.7–1.3, step 0.05); anything else is 1. */
@@ -151,11 +154,11 @@ export function previewSpeed(x: unknown): number {
 
 /**
  * What makes two previews sound the same: the ElevenLabs model only matters for ElevenLabs and own voices,
- * the reading manner not for Google (Chirp 3 HD takes no style). So switching the model does not re-order a Gemini sample.
+ * the reading manner not for Google (Chirp 3 HD takes no style), the speed not for ElevenLabs v3/v4. So switching the model does not re-order a Gemini sample.
  */
 export function previewKeyParts(provider: string, id: string, style: string, model: string, speed: number, sample: string): string {
   const eleven = provider === "elevenlabs" || provider === "own";
-  return `${provider}|${id}|${provider === "google" ? "-" : style}|${eleven ? model : "-"}|${speed.toFixed(2)}|${sample}`;
+  return `${provider}|${id}|${provider === "google" ? "-" : style}|${eleven ? model : "-"}|${(eleven && !elevenTakesSpeed(model as ElevenModel) ? 1 : speed).toFixed(2)}|${sample}`;
 }
 
 const SAMPLE = {
@@ -265,7 +268,7 @@ textReels.post("/render", async (c) => {
   const est = estimateSeconds(spec.text, spec.speed, spec.pauseSec);
   if (est > MAX_MP3_SEC) return c.json({ error: "too_long" }, 400);
   // Paid limits are only marked for now: everything is free during the trial.
-  if (spec.voice.provider === "own" || spec.arabicVoice?.provider === "own") await ownVoiceIds(c.env, user.id, spec);
+  if (usesEleven(spec.voice, spec.arabicVoice)) await ownVoiceIds(c.env, user.id, spec);
 
   // «Моя музыка»: the newest track of the collection (or the one the page names), remembered for this video.
   const myTrackId = body.music?.on
@@ -353,6 +356,7 @@ textReels.get("/jobs/:id", async (c) => {
 /** Start recording an own voice: the bot asks for voice messages. */
 textReels.post("/voices", async (c) => {
   const user = c.get("user");
+  if (!elevenAllowed(c.env, user.id)) throw new TextReelError("eleven_closed", 403);
   const b = await c.req.json<{ name?: string; kind?: string }>().catch(() => ({} as never));
   const kind = b.kind === "pro" ? "pro" : "quick";
   const name = cleanTitle(b.name) ?? "Мой голос";

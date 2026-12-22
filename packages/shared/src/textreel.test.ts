@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateSeconds, findAudioData, GOOGLE_VOICES, googleVoiceName, parseTextReelSpec, parseVoicePrefs, splitSentences, spreadWords, textPieces, ttsErrorText, ttsPiece, wordsFromAlignment } from "./textreel.ts";
+import { elevenSettings, estimateSeconds, ownSpeed, restSpeed, findAudioData, GOOGLE_VOICES, googleVoiceName, parseTextReelSpec, parseVoicePrefs, splitSentences, spreadWords, textPieces, ttsErrorText, ttsPiece, wordsFromAlignment } from "./textreel.ts";
 
 test("sentences are split and long ones cut at commas", () => {
   assert.deepEqual(splitSentences("Первое. Второе! Третье?\nЧетвёртое"), ["Первое.", "Второе!", "Третье?", "Четвёртое"]);
@@ -105,11 +105,59 @@ test("a timeout is explained in Russian with the service name", () => {
 
 test("saved voice settings always fit a text reel; broken ones fall back to the defaults", () => {
   const d = parseVoicePrefs(null);
-  assert.deepEqual(d, { voice: null, arabicVoice: null, style: "calm", speed: 1, pauseSec: 0.35, elevenModel: "eleven_multilingual_v2", previewText: "" });
+  assert.deepEqual(d, { voice: null, arabicVoice: null, style: "calm", speed: 1, pauseSec: 0.35, elevenModel: "eleven_v4", previewText: "" });
   assert.deepEqual(parseVoicePrefs({ speed: 9 }), d);
   assert.throws(() => parseVoicePrefs({ speed: 9 }, true));
   assert.throws(() => parseVoicePrefs({ previewText: "x".repeat(300) }, true));
   const p = parseVoicePrefs({ voice: { provider: "gemini", id: "Kore" }, style: "story", speed: 1.2, pauseSec: 0 });
   const spec = parseTextReelSpec({ text: "Тест.", voice: p.voice, arabicVoice: p.arabicVoice, style: p.style, speed: p.speed, pauseSec: p.pauseSec, elevenModel: p.elevenModel });
   assert.equal(spec.style, "story");
+});
+
+test("ElevenLabs: each model gets only the settings it knows, the rest of the speed is ours", () => {
+  assert.deepEqual(elevenSettings("eleven_v4", "calm", 1.3), { stability: 0.7, similarity_boost: 0.8 });
+  assert.deepEqual(elevenSettings("eleven_v3", "calm", 1.3), { stability: 0.5 }); // only 0, 0.5 or 1
+  assert.deepEqual(elevenSettings("eleven_multilingual_v2", "calm", 1.3), { stability: 0.7, similarity_boost: 0.8, style: 0, use_speaker_boost: true, speed: 1.2 });
+  assert.equal(restSpeed("elevenlabs", "eleven_v4", 1.3), 1.3);
+  assert.equal(restSpeed("elevenlabs", "eleven_multilingual_v2", 1.1), 1);
+  assert.equal(restSpeed("elevenlabs", "eleven_multilingual_v2", 1.3), 1.083); // 1.2 there, the rest here
+  assert.equal(restSpeed("google", "eleven_v4", 1.3), 1); // Google reads at the chosen speed: never sped up twice
+  assert.equal(restSpeed("gemini", "eleven_v4", 1.3), 1.3);
+  assert.equal(ownSpeed("openai", "eleven_v4", 1.3), 1);
+});
+
+test("ElevenLabs: a busy service is asked again, refused settings are left out, other errors are not repeated", async () => {
+  const real = globalThis.fetch;
+  const o = { style: "calm" as const, speed: 1, elevenModel: "eleven_v4" as const, arabic: true, keys: { elevenlabs: "k" } };
+  const sent: Record<string, unknown>[] = [];
+  const answers: Response[] = [];
+  globalThis.fetch = (async (_u: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); return answers.shift()!; }) as typeof fetch;
+  const ok = () => Response.json({ audio_base64: btoa("ID3abc"), alignment: null });
+  try {
+    answers.push(new Response('{"detail":{"code":"concurrent_limit_exceeded"}}', { status: 429 }), ok());
+    assert.equal((await ttsPiece("elevenlabs", "v1", "بسم الله", o)).format, "mp3");
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0]!.model_id, "eleven_v4");
+    assert.equal(sent[0]!.language_code, "ar");
+    sent.length = 0;
+    answers.push(new Response('{"detail":{"code":"invalid_voice_settings"}}', { status: 400 }), ok());
+    await ttsPiece("elevenlabs", "v1", "Привет", { ...o, arabic: false });
+    assert.ok(sent[0]!.voice_settings && !sent[1]!.voice_settings);
+    assert.equal(sent[1]!.language_code, undefined);
+    sent.length = 0;
+    answers.push(new Response('{"detail":{"code":"insufficient_credits"}}', { status: 402 }));
+    await assert.rejects(ttsPiece("elevenlabs", "v1", "Привет", o), /402/);
+    assert.equal(sent.length, 1);
+  } finally { globalThis.fetch = real; }
+});
+
+test("ElevenLabs refusals are explained in plain words", () => {
+  const t = (m: string) => ttsErrorText("elevenlabs", new Error(m));
+  assert.match(t('ElevenLabs 401: {"detail":{"status":"invalid_api_key"}}'), /Ключ ElevenLabs не подошёл/);
+  assert.match(t('ElevenLabs voices 401: {"detail":{"status":"missing_permissions"}}'), /не хватает разрешений/);
+  assert.match(t('ElevenLabs 403: {"detail":{"code":"insufficient_permissions"}}'), /не хватает разрешений/);
+  assert.match(t('ElevenLabs 401: {"detail":{"status":"quota_exceeded"}}'), /Знаки ElevenLabs/);
+  assert.match(t('ElevenLabs 402: {"detail":{"code":"paid_plan_required","message":"Free users cannot use library voices via the API"}}'), /платном тарифе/);
+  assert.match(t('ElevenLabs 403: {"detail":{"code":"subscription_required"}}'), /платном тарифе/);
+  assert.match(t('ElevenLabs 429: {"detail":{"code":"concurrent_limit_exceeded"}}'), /Подождите минуту/);
 });

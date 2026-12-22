@@ -135,6 +135,35 @@ export function trackPos(segs, t) {
   return next ? Math.min(p, next.start) : p;
 }
 
+/**
+ * Быстрее или медленнее без смены высоты голоса (как atempo в ролике и playbackRate у <audio>): запись режется на
+ * окна по 40 мс, окна ставятся встык внахлёст, а место каждого подбирается так, чтобы волны совпали (WSOLA).
+ * Простой пересчёт отсчётов поднимал голос («мультяшный» диктор на 1,3×).
+ */
+export function stretch(x, speed, rate) {
+  if (!(speed > 0) || Math.abs(speed - 1) < 0.01 || x.length < rate * 0.1) return x;
+  const N = 2 * Math.round(rate * 0.02), H = N / 2, seek = Math.round(rate * 0.01), step = Math.max(1, Math.round(rate / 11025));
+  const total = Math.floor(x.length / speed), out = new Float32Array(total + N);
+  const win = Float32Array.from({ length: N }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+  const at = (i) => (i >= 0 && i < x.length ? x[i] : 0);
+  let prev = 0;
+  for (let o = 0; o < total; o += H) {
+    let a = Math.round(o * speed);
+    if (o) {
+      // Естественное продолжение прошлого окна: ищем рядом с нужным местом самое похожее.
+      const want = prev + H, mid = a;
+      const score = (p, st) => { let c = 0, e = 1e-9; for (let i = 0; i < H; i += st) { const v = at(p + i); c += v * at(want + i); e += v * v; } return c / Math.sqrt(e); };
+      let best = -Infinity;
+      for (let p = mid - seek; p <= mid + seek; p += step) { const c = score(p, step * 2); if (c > best) { best = c; a = p; } }
+      const near = a; best = -Infinity;
+      for (let p = near - step; p <= near + step; p++) { const c = score(p, step); if (c > best) { best = c; a = p; } }
+    }
+    for (let i = 0; i < N; i++) out[o + i] += at(a + i) * (o === 0 && i < H ? 1 : win[i]);
+    prev = a;
+  }
+  return out.slice(0, total);
+}
+
 /** Куски одной записи (моно) → 16-бит WAV. */
 export function wavMono(ch, rate) {
   const n = ch.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
@@ -201,11 +230,10 @@ export function timelineVoice({ list, narration = async () => null, fetcher = (u
         const { a, z } = pieceRange(chs, rate, x.audio.length, x.g, { trim: true });
         return { d: chs[0].subarray(a, z), pause: i < got.length - 1 ? Math.round((Number(parts[i].pause) || 0) * rate) : 0 };
       });
-      // Скорость «Диктора» (rate) — как у «Прослушать перевод»: растягиваем простым пересчётом отсчётов.
-      const speed = n.rate || 1;
+      // Скорость «Диктора» (rate) — как у «Прослушать перевод» и в ролике: быстрее, но тем же голосом.
       const raw = new Float32Array(bits.reduce((x, b) => x + b.d.length + b.pause, 0));
       let o = 0; for (const b of bits) { raw.set(b.d, o); o += b.d.length + b.pause; }
-      const out = speed === 1 ? raw : Float32Array.from({ length: Math.floor(raw.length / speed) }, (_, i) => raw[Math.min(raw.length - 1, Math.round(i * speed))]);
+      const out = stretch(raw, n.rate || 1, rate);
       applyFades([out], Math.round(EDGE_FADE_SEC * rate), Math.round(EDGE_FADE_SEC * rate));
       return out;
     }
