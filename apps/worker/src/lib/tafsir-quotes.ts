@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  ayahOfPassage, ayahOfRuMark, cleanBookText, cleanQuotePicks, passageText, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, QUOTE_WHY_CHARS, quoteBudget, bookSentences, SURAH_AYAHS,
+  ayahOfPassage, ayahOfRuMark, BOOK_STRENGTHS, cleanBookText, cleanQuotePicks, passageText, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, QUOTE_WHY_CHARS, quoteBudget, bookSentences, SURAH_AYAHS,
   type QuoteBookId, type QuoteModeId, type TafsirQuote,
   withoutRuMarks,
 } from "@montazher/shared";
@@ -23,7 +23,10 @@ export function quotesAllowed(env: Pick<Env, "ADMIN_IDS" | "OWNER_ID" | "TAFSIR_
 const PROMPT_V = "q2";
 /** «Ключевые цитаты» keep their old place in the shared base; every other mode has its own folder (and its own PROMPT_V). */
 const MODE_V: Record<QuoteModeId, string> = { key: PROMPT_V, logic: "l1", words: "w1", sense: "s2" };
-const quoteKey = (mode: QuoteModeId, book: string, hash: string) => (mode === "key" ? `quran-cache/quotes/${PROMPT_V}/${book}/${hash}.json` : `quran-cache/quotes/${mode}/${MODE_V[mode]}/${book}/${hash}.json`);
+/** «Суть и доводы»: a book read for what it does best (`BOOK_STRENGTHS.find`, Mi 2026-12-22) is kept apart, the other books need not be read again. */
+const FIND_V = "s3";
+const bookFind = (mode: QuoteModeId, book: QuoteBookId): string => (mode === "sense" && BOOK_STRENGTHS[book]?.find) || "";
+const quoteKey = (mode: QuoteModeId, book: QuoteBookId, hash: string) => (mode === "key" ? `quran-cache/quotes/${PROMPT_V}/${book}/${hash}.json` : `quran-cache/quotes/${mode}/${bookFind(mode, book) ? FIND_V : MODE_V[mode]}/${book}/${hash}.json`);
 /** Ayahs around the asked one the AI sees: a tafsir often explains several ayahs in one text (Ibn Kathir 46:21–28). */
 const WINDOW = 8;
 /** «Польза и уроки»: such a book gives one text for a whole page of the Quran, up to 25 ayahs of a short surah. */
@@ -52,6 +55,7 @@ function systemPrompt(book: QuoteBookId, max: number, mode: QuoteModeId): string
     `Choose up to ${max} passages. ${m.focus}`,
     "Each passage: consecutive sentences, 1 to 10 of them, about 80 to 900 characters; it must read complete on its own (it starts at the beginning of a thought, not with a word that refers to something left out).",
     ...("hint" in b ? [b.hint] : []),
+    ...(bookFind(mode, book) ? [bookFind(mode, book)] : []),
     "Leave out chains of narrators: start the passage where the words of the Companion, the Follower or the scholar begin (a sentence like «قال ابن عباس:» may be the first one). Leave out variant readings of manuscripts, long poetry, repetition. Passages never overlap. Prefer variety, and spread the passages over all the ayahs the text explains.",
     `tag is one of: ${tagHelp(mode)}.`,
     "ayah is the number of the ayah (from the list given) the passage explains.",

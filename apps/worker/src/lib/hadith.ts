@@ -16,11 +16,16 @@ const HADITH_SCOPE = "content.hadith.read";
 export const HADITH_TTL_MS = 7 * 86_400_000;
 /** At most this many hadiths per ayah (5 a page). */
 export const HADITHS_PER_AYAH = 10;
+/**
+ * For a post of «Контент-завод» more are looked through: the list goes by the numbers of the collection, not by worth, and
+ * for 73:2 the first ten are about how many rak'ats and the toothbrush, while «кто проснётся ночью…» stands further on.
+ */
+export const SAHIH_LOOK = 30;
 const RU_BASE = "https://raw.githubusercontent.com/fawazahmed0/hadith-api/1/editions";
 
 export const hadithKeys = {
   byAyah: (surah: number, ayah: number) => `quran-cache/hadith/by-ayah/${surah}/${ayah}.json`,
-  sahih: (surah: number, ayah: number) => `quran-cache/hadith/sahih/${surah}/${ayah}.json`,
+  sahih: (surah: number, ayah: number) => `quran-cache/hadith/sahih30/${surah}/${ayah}.json`,
   ru: (edition: string, n: number) => `quran-cache/hadith/ru/${edition}/${n}.json`,
 };
 
@@ -106,10 +111,10 @@ interface QfPage { hadiths?: QfHadith[]; has_more?: boolean; hasMore?: boolean }
 /** One hadith as it goes into the text: who, number, grade, text (Russian when there is one). */
 export interface AyahHadith { collection: string; number: string; grade: string; text: string; lang: "ru" | "ar" | "en" }
 
-/** The hadiths Quran.Foundation links to one ayah (up to `HADITHS_PER_AYAH`). */
-async function qfHadiths(env: Env, key: string, f: Fetcher): Promise<QfHadith[]> {
+/** The hadiths Quran.Foundation links to one ayah (up to `max`). */
+async function qfHadiths(env: Env, key: string, f: Fetcher, max: number): Promise<QfHadith[]> {
   const out: QfHadith[] = [];
-  for (let page = 1; out.length < HADITHS_PER_AYAH && page <= Math.ceil(HADITHS_PER_AYAH / 5); page++) {
+  for (let page = 1; out.length < max && page <= Math.ceil(max / 5); page++) {
     const token = await qfScopedToken(env, HADITH_SCOPE, f);
     const res = await f(`${QF_API}/hadith_references/by_ayah/${key}/hadiths?language=ar&page=${page}&limit=5`, {
       headers: { "x-auth-token": token, "x-client-id": env.QF_CLIENT_ID!.trim(), "User-Agent": QF_UA, Accept: "application/json" },
@@ -122,12 +127,12 @@ async function qfHadiths(env: Env, key: string, f: Fetcher): Promise<QfHadith[]>
     out.push(...(body.hadiths ?? []));
     if (!(body.has_more ?? body.hasMore)) break;
   }
-  return out.slice(0, HADITHS_PER_AYAH);
+  return out.slice(0, max);
 }
 
 /** The hadiths to one ayah with their Russian text where there is one. */
-export async function ayahHadiths(env: Env, surah: number, ayah: number, f: Fetcher = fetch, store?: Store): Promise<AyahHadith[]> {
-  const list = await qfHadiths(env, `${surah}:${ayah}`, f);
+export async function ayahHadiths(env: Env, surah: number, ayah: number, f: Fetcher = fetch, store?: Store, max = HADITHS_PER_AYAH): Promise<AyahHadith[]> {
+  const list = await qfHadiths(env, `${surah}:${ayah}`, f, max);
   return Promise.all(list.map(async (h) => {
     const collection = String(h.collection ?? "").toLowerCase();
     const number = String(h.hadithNumber ?? h.hadith_number ?? "").trim();
@@ -177,7 +182,7 @@ export async function sahihHadiths(env: Env, surah: number, ayah: number, f: Fet
     const hit = await readCached<{ list?: SahihHadith[]; at?: number }>(store, key);
     if (Array.isArray(hit?.list) && Date.now() - (hit.at ?? 0) < HADITH_TTL_MS) return hit.list;
   }
-  const list = (await ayahHadiths(env, surah, ayah, f, store)).flatMap((h) =>
+  const list = (await ayahHadiths(env, surah, ayah, f, store, SAHIH_LOOK)).flatMap((h) =>
     h.lang === "ru" && isHadithSet(h.collection) && isSahih(h) && proofInfo(hadithId(h.collection, h.number)) ? [{ id: hadithId(h.collection, h.number), ru: h.text.replace(/\s*\n\s*/g, " ").trim() }] : []);
   if (store) await store.put(key, JSON.stringify({ list, at: Date.now() }), { httpMetadata: { contentType: "application/json" } }).catch(() => null);
   return list;

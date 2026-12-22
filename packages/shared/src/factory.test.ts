@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   cleanSelection, composeParts, readNeedsSense, surahFitsReel, ayahsByArabic, cleanAyahPick, arPlain, questionTheme, talkChars, ONCE_TALKS, cycleBooks, cycleReserve, factoryCandidates, JUZ_STARTS, nextUnit, parseCycleSettings, partPiece, QUOTE_BOOKS, QUOTE_MODES,
   quoteSentences, readCycleSettings, themeHints, reelChars, cleanThemes, reciteSec, themeChars, themeLines, themesSystem, themesUser, byCycleTags, fitPost, notebookChars, writeSystem, writeUser, rukuOf, selectionSystem, selectionUser, SURAH_AYAHS, templatePrefs, unitLabel, type TafsirQuote,
+  BOOK_STRENGTHS, cleanHadithPick, writerText,
   autoChars, isAutoSize, LESSON_BOOKS, pieceTag, proofInfo, selectionRefs, sourceLabel, sourceTitle, withRefs, type FactoryPart,
 } from "./index.ts";
 
@@ -110,7 +111,7 @@ test("промпт выбора: уровень, число слов, наказ
 
 test("«Суть и доводы» (Mi 2026-12-20): сначала суть аятов, потом доводы, что бы ни ответил ИИ", () => {
   const sense = selectionSystem(parseCycleSettings({ words: 1 }), "Смыслы");
-  assert.ok(sense.includes("Build the commentary as a chain: the occasion of revelation, the point, its proof, the benefit") && sense.includes("find the ONE find") && sense.includes('"point":true'));
+  assert.ok(["Build the commentary as ONE short story", "THE SCENE. Look for it first", "THE ANSWER.", "WHAT MAKES IT FELT.", "THE HADITH.", "THE BENEFIT.", "find the ONE find"].every((x) => sense.includes(x)) && sense.includes('"point":true'));
   assert.ok(sense.includes("the point rests on: at most about 1 for each ayah") && !sense.includes("Go in the order of the ayahs. Do not"), "порядок задаёт режим, а не номера аятов");
   const words = selectionSystem(parseCycleSettings({ mode: "words" }), "Слова");
   assert.ok(!words.includes('"point"') && words.includes("Go in the order of the ayahs."), "прежние режимы идут по аятам");
@@ -225,7 +226,7 @@ test("разовый ролик: все аяты одним постом, воп
   const lines = themeLines(t).join("\n");
   assert.ok(lines.includes("answers the owner's question") && lines.includes("«что такое قَوْلًا ثَقِيلًا»") && !lines.includes("theme of the ruku"));
   const w = writeSystem({ prompt: "", level: "mid", maxChars: 1260 }, "Разовый", t);
-  assert.ok(w.includes("Begin with the answer in essence") && !w.includes("what these ayahs are about"));
+  assert.ok(w.includes("does not cancel the scene") && w.includes("begin with the answer in essence") && !w.includes("what these ayahs are about"));
   assert.ok(writeSystem({ prompt: "", level: "mid", maxChars: 1260 }, "Цикл").includes("what these ayahs are about"));
 });
 
@@ -264,8 +265,8 @@ test("связка (Mi 2026-12-22): причина ниспослания → с
 
 test("наказ для текста (Mi 2026-12-22): связка, одна находка, слово сначала по-арабски, размышление, а не философия", () => {
   const w = writeSystem({ prompt: "", level: "mid", maxChars: 1260 }, "Цикл");
-  for (const x of ["1. The occasion.", "2. The meaning", "3. What opens it.", "4. The reflection (размышление, تدبر)", "never guess one", "Choose the ONE find", "FIRST write it in Arabic exactly as it stands in the ayah", "THEN say where it stands", "Do not list opinions", "«Передают, что…»"]) assert.ok(w.includes(x), x);
-  assert.ok(w.indexOf("1. The occasion.") < w.indexOf("2. The meaning") && w.indexOf("3. What opens it.") < w.indexOf("4. The reflection"));
+  for (const x of ["1. The scene.", "2. The answer", "3. What makes it felt.", "4. The reflection (размышление, تدبر)", "never guess one", "What kills it: a lecture", "never give it as the speech of Allah", "Choose the ONE find", "FIRST write it in Arabic exactly as it stands in the ayah", "THEN say where it stands", "Do not list opinions", "«Передают, что…»"]) assert.ok(w.includes(x), x);
+  assert.ok(w.indexOf("1. The scene.") < w.indexOf("2. The answer") && w.indexOf("3. What makes it felt.") < w.indexOf("4. The reflection"));
   // Длина: точная, короткая и «Авто» (сколько нужно теме, без сжатия).
   assert.ok(w.includes("from 1008 to 1260 characters"));
   assert.ok(writeSystem({ prompt: "", level: "mid", maxChars: 420 }, "Цикл").includes("Leave out the proof before you leave out the reflection"));
@@ -273,11 +274,37 @@ test("наказ для текста (Mi 2026-12-22): связка, одна н�
   assert.ok(auto.includes("as much as this theme needs") && auto.includes("Do not squeeze") && !auto.includes("the owner chose about"));
 });
 
-test("длина «Авто»: у разового ролика до двух минут речи, у треда — остаток трёх минут", () => {
+test("у каждой книги своя сильная сторона (Mi 2026-12-22): ИИ видит её для книг поста, аль-Бикаи среди книг по умолчанию", () => {
+  const s = parseCycleSettings({});
+  assert.ok(cycleBooks(s).includes("nazam-al-durar-al-biqa-i"));
+  const sys = selectionSystem({ ...s, books: cycleBooks(s) }, "Смыслы", 3150);
+  assert.ok(sys.includes("Where each book is strongest: Ибн Ашур: the answer") && sys.includes("аль-Бикаи: the answer and the benefit") && sys.includes("Ибн Касир: the scene"));
+  assert.ok(!selectionSystem({ ...s, books: ["tafsir-as-saadi-russian"] }, "x").includes("Ибн Ашур:"), "только книги этого поста");
+  assert.ok(!selectionSystem({ ...s, mode: "words", books: cycleBooks(s) }, "x").includes("Where each book is strongest"), "«Слова и грамматика» идут по-прежнему");
+  assert.ok(selectionSystem(s, "x", 3150, questionTheme("о чём эти аяты", 1, 5)).includes("The scene and the benefit belong to the answer"));
+  for (const id of Object.keys(BOOK_STRENGTHS)) assert.ok(Object.hasOwn(QUOTE_BOOKS, id), id);
+});
+
+test("ответ писателя: план в ролик не идёт, текст без меток берётся целиком", () => {
+  assert.equal(writerText("<plan>находка: 1; сцена: 2</plan>\n<text>\nПервая мысль.\n\nВторая.\n</text>"), "Первая мысль.\n\nВторая.");
+  assert.equal(writerText("<plan>находка</plan>\nТекст без меток."), "Текст без меток.");
+  assert.equal(writerText("Просто текст."), "Просто текст.");
+  assert.equal(writerText("<plan>план</plan><text>Оборванный ответ."), "Оборванный ответ.");
+  assert.equal(writerText("<plan>только план, ответ оборвался"), "", "план вместо текста в ролик не попадёт");
+});
+
+test("хадисы к аятам: из многих ИИ называет подходящие номера, выдуманные отбрасываются", () => {
+  assert.deepEqual(cleanHadithPick("Вот: [4, 1, 4, 99, 0]", 12), [3, 0]);
+  assert.deepEqual(cleanHadithPick("[1,2,3,4,5,6,7,8]", 12), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(cleanHadithPick("[]", 12), [], "ни один не подходит");
+  assert.equal(cleanHadithPick("не знаю", 12), null);
+});
+
+test("длина «Авто»: у разового ролика до полутора минут речи, у треда — остаток трёх минут", () => {
   const once = parseCycleSettings({ once: { question: "что", talk: 0 } });
   assert.equal(once.once!.talk, 0);
   assert.equal(isAutoSize(once), true); assert.equal(isAutoSize(once, 60), false);
-  assert.equal(autoChars(once, 30), 120 * 14);
+  assert.equal(autoChars(once, 30), 90 * 14);
   const cycle = parseCycleSettings({});
   assert.equal(isAutoSize(cycle), true); assert.equal(isAutoSize(cycle, 2), false); assert.equal(isAutoSize(cycle, 0), true);
   assert.equal(autoChars(cycle, 60), themeChars(60, cycle.maxChars));
