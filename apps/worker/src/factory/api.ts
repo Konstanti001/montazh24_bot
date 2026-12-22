@@ -10,8 +10,9 @@ import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
 } from "./db.ts";
-import { draftPrompt, findForPost, queueStart, keepInNotebook, postChars, postAyahs, resizePost, writePost } from "./engine.ts";
+import { draftPrompt, findForPost, queueStart, keepInNotebook, postChars, postAyahs, reciteOf, resizePost, writePost } from "./engine.ts";
 import { loadPool, poolKey } from "./pool.ts";
+import { keepSize, openSize, savedSize, sizeKeys } from "./sizes.ts";
 
 /**
  * The pages of «Контент-завод» talk to these addresses. Only the owner: the cycles spend the AI and publish under his
@@ -51,7 +52,7 @@ const postView = (p: Post) => ({
     ...(x.note ? { note: true } : { pid: x.pid ?? `p${i + 1}` }), ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}), ...(x.ar ? { hasAr: true } : {}),
   })),
   poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "", pool: Boolean(p.content.pool), stale: Boolean(p.content.stale),
-  theme: p.content.theme ? { title: p.content.theme.title, focus: p.content.theme.focus, wide: p.content.theme.wide, change: p.content.theme.change ?? null, verdict: p.content.theme.verdict ?? null, ask: Boolean(p.content.theme.ask) } : null, maxChars: p.content.maxChars ?? null, recite: p.content.recite ?? null,
+  theme: p.content.theme ? { title: p.content.theme.title, focus: p.content.theme.focus, wide: p.content.theme.wide, change: p.content.theme.change ?? null, verdict: p.content.theme.verdict ?? null, ask: Boolean(p.content.theme.ask) } : null, maxChars: p.content.maxChars ?? null, recite: p.content.recite ?? null, size: p.content.size ?? null, sizes: p.content.sizes ?? [],
 });
 
 /** What the pages need to draw the settings: the modes, the levels, the books, the surahs and the juz. */
@@ -352,7 +353,10 @@ factory.get("/posts/:id/sources", async (c) => {
   const sources = (p.content.parts ?? []).filter((x) => x.book && !x.note).map((x) => ({ k: x.k, book: x.book!, text: x.text, ...(x.ar ? { ar: x.ar } : {}), ...(x.translated ? { translated: true } : {}), ...(x.tag ? { tag: x.tag } : {}) }));
   return c.json({ sources });
 });
-/** «Длина ролика»: 1, 2 или 3 минуты; длиннее — ИИ добирает из набора в блокнот и пишет пост заново. */
+/**
+ * «Длина ролика»: 1, 2 или 3 минуты; длиннее — ИИ добирает из набора в блокнот и пишет пост заново. Длины работают
+ * вкладками (Mi 2026-12-22): уходя, прежняя сохраняется с правками владельца, готовая открывается без ИИ и без озвучки.
+ */
 factory.post("/posts/:id/length", async (c) => {
   const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
   if (!p) return c.json({ error: "not_found" }, 404);
@@ -362,8 +366,23 @@ factory.post("/posts/:id/length", async (c) => {
   // «Разовый ролик»: длина разъяснения в секундах (30 с … 3 мин); цикл: длина ролика 1, 2 или 3 минуты.
   if (b.talk !== undefined ? !(ONCE_TALKS as readonly number[]).includes(talk) : ![1, 2, 3].includes(min)) return c.json({ error: "bad_request" }, 400);
   const cy = (await getCycle(c.env, p.cycleId, null))!;
-  const r = await resizePost(c.env, cy, p, b.talk !== undefined ? { talk } : { min });
-  await updatePost(c.env, p.id, { state: "review", error: null, edited: false, content: { ...p.content, parts: r.parts, text: r.text, maxChars: r.maxChars, recite: r.recite, stale: false } });
+  const size = b.talk !== undefined ? talk : min;
+  const recite = p.content.recite ?? Math.round(await reciteOf(c.env, p));
+  if (openSize(cy, p, recite) === size) {
+    if (!p.content.size) await updatePost(c.env, p.id, { content: { ...p.content, size, recite } });
+    return c.json(postView((await getPost(c.env, p.id, null))!));
+  }
+  const saved = await savedSize(c.env, p, size);
+  const r = saved ?? await resizePost(c.env, cy, p, b.talk !== undefined ? { talk } : { min });
+  // ИИ пишет до минуты: прежняя длина сохраняется такой, какой она стала к этому времени.
+  const now = await getPost(c.env, p.id, null);
+  if (!now || !EDITABLE.includes(now.state)) return c.json({ error: "bad_state" }, 409);
+  const was = openSize(cy, now, recite), kept = was !== size && await keepSize(c.env, now, was);
+  const sizes = [...new Set([...(now.content.sizes ?? []), ...(kept ? [was] : []), size])].sort((x, y) => x - y);
+  await updatePost(c.env, p.id, {
+    state: saved?.voiced ? "voiced" : "review", error: null, edited: Boolean(saved?.edited),
+    content: { ...now.content, parts: r.parts, text: r.text, maxChars: r.maxChars, recite, stale: Boolean(saved?.stale), size, sizes },
+  });
   await keepInNotebook(c.env, p.id, p.userId, r.parts).catch((e) => console.error("factory notebook", e));
   return c.json(postView((await getPost(c.env, p.id, null))!));
 });
@@ -398,7 +417,7 @@ factory.post("/cycles/:id/restart", async (c) => {
   if (gone.length) {
     const first = gone.reduce((a, b) => (b.surah < a.surah || (b.surah === a.surah && b.from < a.from) ? b : a));
     await updateCycle(c.env, cy.id, { cursor: { surah: first.surah, ayah: first.from }, ...(cy.status === "done" ? { status: "active" as const } : {}) });
-    await Promise.all(gone.map((p) => Promise.resolve().then(() => c.env.BUCKET.delete(poolKey(p.id))).catch(() => {})));
+    await Promise.all(gone.map((p) => Promise.resolve().then(() => c.env.BUCKET.delete([poolKey(p.id), ...sizeKeys(p)])).catch(() => {})));
     const ids = new Set(gone.map((p) => `fz-${p.id}-`));
     const key = notebookKey(cy.userId);
     const nb = await c.env.BUCKET.get(key).then((o) => o?.json<{ items: { id: string }[] }>()).catch(() => null);

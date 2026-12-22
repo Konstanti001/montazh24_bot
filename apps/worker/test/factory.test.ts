@@ -264,6 +264,26 @@ test("«Разовый ролик»: сура, аяты и вопрос — од
     const len = await json(`/factory/posts/${p.id}/length`, { talk: 180 });
     assert.equal(len.maxChars, 180 * 14);
     assert.equal((await call(`/factory/posts/${p.id}/length`, OWNER, { talk: 100 })).status, 400);
+    // Длины — вкладки (Mi 2026-12-22): уходя, длина сохраняется с правками, готовая открывается без ИИ и не теряет озвучку.
+    assert.deepEqual([len.size, len.sizes], [180, [90, 180]]);
+    await json(`/factory/posts/${p.id}`, { text: "Моя правка на три минуты." }, "PUT");
+    await json(`/factory/posts/${p.id}/notebook`, { parts: [...len.parts, { note: true, k: "1:2", text: "Моя мысль." }] }, "PUT");
+    await json(`/factory/posts/${p.id}`, { state: "voiced" }, "PUT");
+    const calls = asked.write + asked.pick;
+    const back = await json(`/factory/posts/${p.id}/length`, { talk: 90 });
+    assert.deepEqual([back.text, back.parts, back.maxChars, back.state, back.size], [p.text, p.parts, 90 * 14, "review", 90], "прежний текст и блокнот, как были");
+    const again = await json(`/factory/posts/${p.id}/length`, { talk: 180 });
+    assert.deepEqual([again.text, again.state, again.stale, again.edited, again.maxChars], ["Моя правка на три минуты.", "voiced", true, true, 180 * 14], "последнее сохранение владельца");
+    assert.equal(again.parts.at(-1).text, "Моя мысль."); assert.equal(again.parts.length, len.parts.length + 1);
+    assert.equal(asked.write + asked.pick, calls, "вкладки переключаются без ИИ");
+    // Правка, которую сохранили, пока ИИ писал другую длину, остаётся в своей.
+    const slow = globalThis.fetch;
+    globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+      if (String(u).includes("api.anthropic.com") && String(init?.body).includes("You write the commentary")) { globalThis.fetch = slow; await json(`/factory/posts/${p.id}`, { text: "Успел поправить." }, "PUT"); }
+      return slow(u, init);
+    }) as typeof fetch;
+    assert.equal((await json(`/factory/posts/${p.id}/length`, { talk: 30 })).size, 30);
+    assert.equal((await json(`/factory/posts/${p.id}/length`, { talk: 180 })).text, "Успел поправить.");
     // «Собрать всё заново» держит выбранную длину.
     await json(`/factory/posts/${p.id}/redo`, {});
     await runFactoryMessage(env, p.id);

@@ -461,7 +461,10 @@ test("прослушать тафсир: куски озвучиваются о�
     };
     const { call } = setup({ BUCKET: bucket as never, OPENAI_API_KEY: "sk" } as never);
     const body = { slug: "tafsir-as-saadi-russian", text: "Первое предложение. Второе предложение.", voice: { voice: { provider: "openai", id: "onyx" }, speed: 1.2 } };
-    let res = await call("/quran/tafsir/voice", OWNER, body);
+    // Предпросмотр просит только готовую запись: диктор платный, без «Озвучить» он не читает (Mi 2026-12-22).
+    let res = await call("/quran/tafsir/voice", OWNER, { ...body, kept: true });
+    assert.equal(res.status, 409); assert.equal(((await res.json()) as any).error, "not_voiced"); assert.equal(tts, 0);
+    res = await call("/quran/tafsir/voice", OWNER, body);
     assert.equal(res.status, 200);
     const r = (await res.json()) as any;
     assert.equal(r.parts.length, 2);
@@ -469,6 +472,7 @@ test("прослушать тафсир: куски озвучиваются о�
     assert.equal(tts, 2);
     res = await call("/quran/tafsir/voice", OWNER, body);
     assert.equal(tts, 2, "второй раз не платим");
+    assert.equal((await call("/quran/tafsir/voice", OWNER, { ...body, kept: true })).status, 200);
 
     // The container gets the same pieces (and voices only what is missing).
     const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "onyx" }, speed: 1.2, quran: { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 1 }], ayahs: [{ key: "1:1", n: 1, ar: "x" }], tafsir: { slug: "tafsir-as-saadi-russian", text: body.text } } });

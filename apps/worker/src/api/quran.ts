@@ -1099,7 +1099,7 @@ async function traceVoice(env: Env, userId: number, projectId: unknown, vp: Retu
  */
 quran.post("/tafsir/voice", async (c) => {
   const user = c.get("user");
-  const b = await c.req.json<{ slug?: unknown; text?: unknown; voice?: unknown; ranges?: unknown; projectId?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ slug?: unknown; text?: unknown; voice?: unknown; ranges?: unknown; projectId?: unknown; kept?: unknown }>().catch(() => ({} as never));
   if (typeof b.slug !== "string" || !(b.slug in QURAN_TAFSIRS)) return c.json({ error: "bad_request" }, 400);
   if (!tafsirAllowed(c.env, user, b.slug)) return c.json({ error: "no_lib" }, 403);
   const text = String(b.text ?? "").trim();
@@ -1111,6 +1111,8 @@ quran.post("/tafsir/voice", async (c) => {
   try { spec = tafsirOnlySpec(b.slug as QuranTafsir, text, vp, rr.ok ? rr.ranges : null); } catch (e) { return c.json({ error: "bad_request", detail: String((e as Error).message).slice(0, 200) }, 400); }
   let plan: TafsirPiece[];
   try { plan = await tafsirPlan(c.env, user.id, rr.ok ? spec : { ...spec, quran: { ...spec.quran!, ranges: [] } }); } catch { return c.json({ error: "voice_not_ready" }, 409); }
+  // `kept`: only a recording made before (Mi 2026-12-22: the narrator is paid, he reads only on «Озвучить»).
+  if (b.kept === true && !(await Promise.all(plan.map((p) => c.env.BUCKET.head(p.key)))).every(Boolean)) return c.json({ error: "not_voiced", detail: "Этот текст ещё не озвучен этим голосом: нажмите «Озвучить»." }, 409);
   const failed = await voicePieces(c.env, plan, spec);
   if (failed) return c.json({ error: "voice_failed", detail: failed }, 502);
   await traceVoice(c.env, user.id, b.projectId, vp);

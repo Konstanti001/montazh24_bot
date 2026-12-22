@@ -82,6 +82,8 @@ async function planThemes(env: Env, c: Cycle, unit: { surah: number; from: numbe
 }
 /** Room for the commentary of the post: a theme gets what is left of 3 minutes after the reciter. */
 export function postChars(s: { maxChars: number; once?: { talk: number } | null; read?: boolean }, post: Pick<Post, "content">, ayahs: { ar: string }[]): number {
+  // Длина, выбранная вкладкой в ленте, держится и после «Собрать всё заново».
+  if (post.content.size && post.content.maxChars) return post.content.maxChars;
   // «Разовый ролик»: длина разъяснения, которую владелец выбрал (или поменял в ленте).
   if (s.once) return post.content.maxChars ?? talkChars(s.once.talk);
   // «Чтение по руку»: к очень короткому ролику — около 30 секунд общего смысла аятов.
@@ -217,7 +219,7 @@ async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean 
   return true;
 }
 
-const reciteOf = async (env: Env, post: Pick<Post, "surah" | "from" | "to">) => (await postAyahs(env, post)).reduce((n, a) => n + reciteSec(a.ar), 0);
+export const reciteOf = async (env: Env, post: Pick<Post, "surah" | "from" | "to">) => (await postAyahs(env, post)).reduce((n, a) => n + reciteSec(a.ar), 0);
 /** «Чтение по руку»: the post is the recitation alone, ready to be made (nothing to voice). */
 async function plainRead(env: Env, post: Post, list?: { n: number; ar: string; tr: string }[]): Promise<boolean> {
   const ayahs = list ?? await postAyahs(env, post);

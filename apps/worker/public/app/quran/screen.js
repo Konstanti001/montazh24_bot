@@ -91,7 +91,8 @@ export function mountScreen(A, H) {
     requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("in")));
     const box = root.querySelector(".os-box");
     let closed = false;
-    const close = () => { if (closed) return; closed = true; release(); root.classList.remove("in"); setTimeout(() => root.remove(), 220); };
+    const ret = { root, close: () => close(), body: root.querySelector(".os-scroll"), onClose: null };
+    const close = () => { if (closed) return; closed = true; ret.onClose?.(); release(); root.classList.remove("in"); setTimeout(() => root.remove(), 220); };
     const release = pushBack(close);
     let y0 = null, t0 = 0, dy = 0;
     root.querySelectorAll(".os-grab, .os-head").forEach((h) => h.addEventListener("pointerdown", (e) => {
@@ -108,7 +109,7 @@ export function mountScreen(A, H) {
     box.addEventListener("pointerup", up); box.addEventListener("pointercancel", up);
     root.querySelector(".os-veil").onclick = close;
     const d = root.querySelector(".os-done"); if (d) d.onclick = close;
-    return { root, close, body: root.querySelector(".os-scroll") };
+    return ret;
   }
   /** Страницы, которые в боте уже есть и остаются как есть: здесь только вход на них. */
   const PAGES = { tafsir: () => H.openTafsir(), voice: () => H.openVoice(), editor: () => H.openEditor(), frames: () => H.openFrames(), logo: () => H.openLogo() };
