@@ -226,7 +226,7 @@ test("вычитанное руками: лежит в базе само, сто
   assert.equal(r.total, r.read + 1); assert.ok(r.read >= 10);
   assert.ok(r.cards.slice(0, r.read).every((x: any) => x.read && x.stamp && x.paras.length && !/\n/.test(x.paras.join(""))));
   assert.ok(r.cards.some((x: any) => x.by) && r.cards.some((x: any) => x.paras.join(" ").includes("**")));
-  const byWord = await searchLibrary(env, { q: "Весах" });
+  const byWord = await searchLibrary(env, { q: "73:5 Весах" });
   assert.ok(byWord.read > 0 && byWord.total > byWord.read); assert.equal(byWord.cards[0]!.read, true); assert.equal(byWord.cards.at(-1)!.origin, "quote");
   // Слово только из подписи тоже находится.
   const p = readOfSurah(112)[0]!;
