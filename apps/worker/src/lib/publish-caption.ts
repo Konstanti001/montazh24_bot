@@ -4,7 +4,7 @@
  * «сура … аят …». Потом начало толкования из самого ролика слово в слово, кто читает, по каким тафсирам, ссылка на
  * источники, приглашение в бот и четыре хэштега (Instagram берёт не больше пяти, пятый на YouTube — #Shorts).
  */
-import { ayahTopics, DALIL_BOT, dalilLink, isDalilId, QURAN_RECITERS, QURAN_TAFSIRS, reelsLink, SURAH_AYAHS, SURAH_NAMES, type LinkSource, type QuranPart, type QuranTafsir } from "@montazher/shared";
+import { ayahTopics, DALIL_BOT, dalilLink, isDalilId, QURAN_RECITERS, QURAN_TAFSIRS, reelsLink, SURAH_AYAHS, SURAH_NAMES, tafsirShown, type LinkSource, type QuranPart, type QuranTafsir } from "@montazher/shared";
 import type { JobRow } from "./db.ts";
 
 export interface PostText { title: string; description: string }
@@ -93,7 +93,8 @@ export function quranPost(job: Pick<JobRow, "text_spec">, src: LinkSource): Post
     if (!q?.ayahs?.length) return null;
     const own = reelAyahs(q.ayahs);
     const parts: string[] = [];
-    const tafsir = q.tafsir?.text ?? "";
+    // What the narrator says («Текст для диктора»), without its marks: a number of someone else's list is not in it.
+    const tafsir = q.tafsir?.text ? tafsirShown(q.tafsir) : "";
     // Without a tafsir the ayahs speak for themselves: their translation as the source gives it, whole or not at all.
     const tr = own.map((a) => (a.tr ?? "").trim()).filter(Boolean).join(" ");
     if (/[а-яё]/i.test(tafsir)) parts.push(leadOf(tafsir));

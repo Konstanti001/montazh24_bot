@@ -35,6 +35,7 @@
 /* Микрофончик у текста: капсула 36 px, поле касания 44 px (HIG), значок 18 px. */
 #app .fz-mrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; margin-top: 8px; }
 #app .fz-mrow .fz-meta { padding-top: 0; }
+#app .fz-said { margin: 12px 0 16px; }
 #app .fz-say { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 10px; border-radius: 18px; background: rgba(118, 118, 128, .24); font-size: 15px; font-weight: 600; color: var(--text); }
 #app .fz-say::before { content: ""; position: absolute; inset: -4px 0; }
 #app .fz-say svg { width: 18px; height: 18px; fill: currentColor; }

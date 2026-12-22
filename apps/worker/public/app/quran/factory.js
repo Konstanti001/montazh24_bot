@@ -308,6 +308,7 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
         + (read && !p.text && ok ? `<div class="fz-theme"><b>Только чтение</b><span>Разъяснения нет: ролик — одно чтение руку, «Смонтировать» доступна сразу. Чтобы добавить пояснение, найдите его в тафсирах ниже.</span></div>` : "")
         + (read && !p.text ? "" : `<textarea class="fz-text" maxlength="6000" aria-label="Текст поста, который прочитает диктор"${ok && !st.writing ? "" : " disabled"}>${esc(p.text)}</textarea>`)
         + `<div class="fz-mrow"><div class="fz-meta"></div>${p.text && ok ? `<button type="button" class="fz-say" data-a="say" aria-label="Прослушать текст пробным голосом, бесплатно"></button>` : ""}</div>`
+        + (p.text && ok ? `<div class="os-grp fz-said"><button type="button" class="li" data-a="said"><span class="nm">Текст для диктора</span><span class="val">${esc(page.sayLabel(p.text))}</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>` : "")
         // «Длина ролика» (Mi 2026-12-20): длиннее — ИИ добирает из набора в блокнот и пишет пост заново.
         + (ok && p.parts.length ? (once
           ? `<div class="fz-len col"><span>Разъяснение</span><div class="sg" role="group" aria-label="Длина разъяснения">${[[AUTO, "Авто"], ...TALKS].map(lenBtn).join("")}</div></div>${lenNote}`
@@ -507,6 +508,8 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
         }));
         return;
       }
+      // Поле сначала сохраняется: диктору показываем тот текст, что в нём сейчас.
+      if (a === "said") { clearTimeout(t); st.saveText?.(); sh.close(); page.openSay(p.text); return; }
       if (a === "redo") {
         clearTimeout(t);
         const wish = pane.querySelector(".fz-redo-wish")?.value.trim() || "";
@@ -582,10 +585,14 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     put(`/factory/posts/${p.id}`, { state: "review" }).catch(() => {});
     if (cur === p) page.screen().refreshTL(false);
   }
-  async function voice() {
+  async function voice(looked) {
     const p = cur; if (!p) return;
     if (player) { stopVoice(); return; }
     page.screen().pause();
+    // Диктор платный: сначала видно, что он прочитает, с ударениями и интонацией (Mi 2026-12-23).
+    if (p.state === "review" && looked !== true) {
+      try { if (await page.unreadSay(p.text)) { if (cur === p) page.openSay(p.text, "Озвучить", () => { if (cur === p) voice(true); }); return; } } catch (e) { page.toast(e.message); return; }
+    }
     voicing = true; paintDock();
     try {
       const text = p.text, r = await page.voice(text, p.state === "voiced");
@@ -661,7 +668,12 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
       paintDock();
     },
     locked: () => !tpl && locked,
-    tail: () => (tpl || !cur || !cur.text ? null : tailLines(cur.text, page.tailSec())),
+    // Строки тафсира на полоске и в кадре — слова, которые прочитает диктор, без ударений и пометок.
+    tail: () => (tpl || !cur || !cur.text ? null : tailLines(page.heard(cur.text), page.tailSec())),
+    /** «Текст для диктора» поменяли: прежняя запись поста больше не подходит. */
+    saidChanged(text) {
+      for (const p of posts) if (p.text === text) { p.voiceRec = null; unvoiced(p); }
+    },
     tailVoiced: () => !tpl && !!cur && !!cur.text && cur.state === "voiced" && !plain(cur),
     tailVoice,
     makeLabel: () => (tpl ? "Одобрить вид" : ""),

@@ -158,6 +158,11 @@ test("тафсир после аята: прослушанные куски не
     // Silence at the start is cut off, the text is spread over the speech.
     assert.ok(mine.duration > 1.9 && mine.duration < 2.6, String(mine.duration));
     assert.equal(mine.words.map((w) => w.w).join(" "), tafsir.text);
+
+    // «Текст для диктора» (Mi 2026-12-23): читается подготовленный текст, в кадре те же слова без знаков и пометок.
+    const said = await voiceTafsir(dir, parseTextReelSpec({ ...spec, quran: { ...spec.quran, tafsir: { ...tafsir, text: `Третье: ${tafsir.text}`, say: "[строго] Пе́рвое предложе́ние толкова́ния. [пауза] Второ́е, после́днее." } } }), {}, { openai: "k" });
+    assert.equal(said.words.map((w) => w.w).join(" "), tafsir.text);
+    assert.ok(said.duration > t.duration + 0.6, `пауза слышна: ${said.duration} и ${t.duration}`);
   } finally {
     globalThis.fetch = realFetch;
     await rm(dir, { recursive: true, force: true });

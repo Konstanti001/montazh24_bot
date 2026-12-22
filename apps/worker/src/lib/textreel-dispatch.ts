@@ -1,7 +1,7 @@
 import { applyLogo } from "./logo.ts";
 import { musicKeyFor } from "./music.ts";
 import { getContainer } from "@cloudflare/containers";
-import { estimateSeconds, quranEstimateSec, parseBrandbook, parseTextReelSpec, STOCK_THEMES, type TextReelMedia, type TextReelRequest } from "@montazher/shared";
+import { estimateSeconds, quranEstimateSec, parseBrandbook, parseTextReelSpec, STOCK_THEMES, tafsirShown, type TextReelMedia, type TextReelRequest } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { callbackToken } from "./crypto.ts";
 import type { JobRow, ProjectRow } from "./db.ts";
@@ -35,19 +35,19 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
       }
     } else if (spec.visuals.stock) {
       const est = spec.quran
-        ? quranEstimateSec(spec.quran.ayahs, spec.quran.read, spec.speed) + (spec.quran.tafsir ? estimateSeconds(spec.quran.tafsir.text, spec.speed, spec.pauseSec) : 0)
+        ? quranEstimateSec(spec.quran.ayahs, spec.quran.read, spec.speed) + (spec.quran.tafsir ? estimateSeconds(tafsirShown(spec.quran.tafsir), spec.speed, spec.pauseSec) : 0)
         : estimateSeconds(spec.text, spec.speed, spec.pauseSec);
       // The Quran in step with the reading (fit "ayah", the default): one frame for each ayah, so each ayah ends with a
       // transition to a new picture (Mi 2026-12-12: «7 аятов, значит 7 фотографий, 6 переходов»); the tafsir adds its own.
       const q0 = spec.quran;
       const need = q0 && spec.visuals.fit === "ayah"
-        ? Math.min(30, Math.max(1, q0.ayahs.length + (q0.tafsir ? Math.ceil(estimateSeconds(q0.tafsir.text, spec.speed, spec.pauseSec) / spec.visuals.shotSec) : 0)))
+        ? Math.min(30, Math.max(1, q0.ayahs.length + (q0.tafsir ? Math.ceil(estimateSeconds(tafsirShown(q0.tafsir), spec.speed, spec.pauseSec) / spec.visuals.shotSec) : 0)))
         : Math.min(30, Math.max(3, Math.ceil(est / spec.visuals.shotSec) - media.length));
       const [w, h] = brandbook.format === "16:9" ? [16, 9] : [9, 16];
       // «По смыслу аятов» (Mi 2026-12-20): each ayah and tafsir sentence its own shot by what it speaks of.
       const byMeaning = q0 && spec.visuals.meaning
         ? await meaningMedia(env, {
-          ayahs: q0.ayahs, read: q0.read, speed: spec.speed, tafsirText: q0.tafsir?.text, source: spec.visuals.source, noPeople: spec.visuals.noPeople,
+          ayahs: q0.ayahs, read: q0.read, speed: spec.speed, tafsirText: q0.tafsir && tafsirShown(q0.tafsir), source: spec.visuals.source, noPeople: spec.visuals.noPeople,
           fallback: spec.visuals.query || (spec.visuals.themes[0] ? STOCK_THEMES[spec.visuals.themes[0]].q : ""),
         }, h > w).catch((e) => { console.error("stock by meaning failed", e); return []; })
         : [];

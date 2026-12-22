@@ -2,8 +2,8 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beatPicks,
-  frameSize, parseBrandbook, spreadWords, textPieces, ttsPiece, wordsFromAlignment,
-  QURAN_RECITERS, QURAN_RECITERS_AR, type BuiltinReciter, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLang, tafsirLines, tafsirPieces, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
+  frameSize, parseBrandbook, pieceWords, spreadWords, textPieces, ttsPiece,
+  QURAN_RECITERS, QURAN_RECITERS_AR, type BuiltinReciter, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLang, tafsirLines, tafsirPieces, tafsirSaid, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText, ttsParallel, restSpeed, reelQr,
   sourceCaptionText,
 } from "@montazher/shared";
@@ -75,7 +75,9 @@ export async function voiceText(
           await toWav(raw, wav, `${tempo === 1 ? "" : `atempo=${tempo.toFixed(3)},`}apad=pad_dur=${(i === pieces.length - 1 ? 0 : p.pause).toFixed(3)}`);
           const dur = (await probe(wav)).duration;
           const speechDur = Math.max(0.1, dur - (i === pieces.length - 1 ? 0 : p.pause));
-          const words = fresh.alignment?.characters?.length ? wordsFromAlignment(fresh.alignment).map((w) => ({ ...w, start: round3(w.start / tempo), end: round3(w.end / tempo) })) : spreadWords(p.text, 0.05, Math.max(0.1, speechDur - 0.1));
+          // The words are shown without the tones and stress marks of «Текст для диктора».
+          const timed = Boolean(fresh.alignment?.characters?.length);
+          const words = pieceWords(p.text, fresh.alignment, 0.05, Math.max(0.1, speechDur - 0.1)).map((w) => (timed ? { ...w, start: round3(w.start / tempo), end: round3(w.end / tempo) } : w));
           done[i] = { path: wav, dur, words };
           lastErr = undefined;
           break;
@@ -625,8 +627,9 @@ export async function voiceTafsir(dir: string, spec: TextReelSpec, job: Pick<Tex
     if (!(duration > 0.5)) throw new Error("Запись тафсира пустая");
     return { path, words: spreadWords(t.text, LEAD_SEC + 0.05, Math.max(0.3, duration - LEAD_SEC - 0.15)), duration };
   }
-  const tspec: TextReelSpec = { ...spec, text: t.text, language: language as TextReelSpec["language"], arabicApart: language !== "ar" };
-  return voiceText(dir, tspec, job.ownVoices ?? {}, keys, { pieces: tafsirPieces(t.text, language, spec.pauseSec), cached: job.tafsirCache, prefix: "tafsir-" });
+  const said = tafsirSaid(t);
+  const tspec: TextReelSpec = { ...spec, text: said, language: language as TextReelSpec["language"], arabicApart: language !== "ar" };
+  return voiceText(dir, tspec, job.ownVoices ?? {}, keys, { pieces: tafsirPieces(said, language, spec.pauseSec), cached: job.tafsirCache, prefix: "tafsir-" });
 }
 
 /**

@@ -4,6 +4,7 @@ import type { Phrase } from "./translate.ts";
 import { CHECKED_SPLITS } from "./quran-checked.ts";
 import { QrStyleSchema } from "./qrstyle.ts";
 import { SourceCaptionSchema } from "./source-look.ts";
+import { MAX_SAY_CHARS, plainSay } from "./say.ts";
 
 /**
  * Ветка «Коран → Reels». Текст аятов, переводы и аудио чтецов берутся из источника как есть:
@@ -469,6 +470,11 @@ export const TAFSIR_LINE_WORDS = 12;
 export const QuranTafsirPartSchema = z.object({
   slug: z.enum(Object.keys(QURAN_TAFSIRS) as [QuranTafsir, ...QuranTafsir[]]),
   text: z.string().trim().min(1).max(MAX_TAFSIR_CHARS),
+  /**
+   * «Текст для диктора» (say.ts): the same text prepared for the voice — stress marks, tones, no numbers of someone
+   * else's list. The narrator reads it, the frame shows it without the marks; the sources are still found by `text`.
+   */
+  say: z.string().trim().min(1).max(MAX_SAY_CHARS).optional(),
   /** "tts": read by the narrator voice of «Настройки → Голос»; "own": the user's own recording. */
   voice: z.enum(["tts", "own"]).default("tts"),
   /** The user's recording (R2 key checked by the Worker). */
@@ -477,6 +483,10 @@ export const QuranTafsirPartSchema = z.object({
   showText: z.boolean().default(true),
 });
 export type QuranTafsirPart = z.infer<typeof QuranTafsirPartSchema>;
+/** What is heard: the prepared text for the narrator, the text itself for the user's own recording. */
+export const tafsirSaid = (t: Pick<QuranTafsirPart, "text" | "voice" | "say">): string => (t.voice === "own" ? t.text : t.say ?? t.text);
+/** The same words as they are shown on screen and counted. */
+export const tafsirShown = (t: Pick<QuranTafsirPart, "text" | "voice" | "say">): string => plainSay(tafsirSaid(t));
 
 /**
  * «Затихание на стыках» (Mi 2026-12-20, с вечера того же дня у всех и включено по умолчанию): где чтец остановился и
