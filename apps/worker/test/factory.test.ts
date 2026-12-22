@@ -570,7 +570,7 @@ test("хадисов к аяту много (Mi 2026-12-22): смотрим да
       const body = JSON.parse(String(init?.body)) as { system: string; output_config?: { effort?: string }; messages: { content: string }[] };
       if (body.system.startsWith("You choose authentic hadiths")) {
         look = body.messages[0]!.content;
-        return fail ? new Response("{}", { status: 400 }) : Response.json({ content: [{ type: "text", text: '{"take":[13],"more":[{"h":"bukhari:1145","word":"треть"},{"h":"bukhari:7","word":"узл"},{"h":"bukhari:1142","word":"хадис"}]}' }], stop_reason: "end_turn" });
+        return fail ? new Response("{}", { status: 400 }) : Response.json({ content: [{ type: "text", text: '{"take":[13],"more":[{"h":"bukhari:1145","words":["небес","треть"]},{"h":"bukhari:7","words":["узлы"]},{"h":"bukhari:1142","words":["хадис"]}]}' }], stop_reason: "end_turn" });
       }
       if (body.system.startsWith("You write the commentary")) { efforts.push(body.output_config!.effort!); return Response.json({ content: [{ type: "text", text: "<plan>находка: хвала; сцены нет</plan>\n<text>\nГотовый текст.\n</text>" }], stop_reason: "end_turn" }); }
     }

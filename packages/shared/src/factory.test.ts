@@ -271,7 +271,7 @@ test("наказ для текста (Mi 2026-12-22): связка, одна н�
   assert.ok(w.includes("from 1008 to 1260 characters"));
   assert.ok(writeSystem({ prompt: "", level: "mid", maxChars: 420 }, "Цикл").includes("Leave out the proof before you leave out the reflection"));
   const auto = writeSystem({ prompt: "", level: "mid", maxChars: 1680, auto: true }, "Цикл");
-  assert.ok(auto.includes("as much as this theme needs") && auto.includes("Do not squeeze") && auto.includes("from 700 to 950 characters is what you aim at") && !auto.includes("the owner chose about"));
+  assert.ok(auto.includes("as much as this theme needs") && auto.includes("Do not squeeze") && auto.includes("Choose one of three sizes") && auto.includes("the size and why a smaller one is not enough") && !auto.includes("the owner chose about"));
 });
 
 test("у каждой книги своя сильная сторона (Mi 2026-12-22): ИИ видит её для книг поста, аль-Бикаи среди книг по умолчанию", () => {
@@ -299,8 +299,8 @@ test("хадисы к аятам: из многих ИИ называет под
   assert.deepEqual(cleanHadithPick('{"take":[]}', 12), { take: [], more: [] }, "ни один не подходит");
   assert.equal(cleanHadithPick("не знаю", 12), null);
   // Названные по номеру: только аль-Бухари и Муслим, с проверочным словом, не больше трёх.
-  assert.deepEqual(cleanHadithPick('{"take":[],"more":[{"h":"Bukhari:1142","word":"Узл"},{"h":"bukhari:1142","word":"узл"},{"h":"tirmidhi:5","word":"ночь"},{"h":"bukhari:2","word":""},{"h":"muslim:746a","word":"нрав"}]}', 0)!.more,
-    [{ id: "hadith:bukhari:1142", word: "узл" }, { id: "hadith:muslim:746a", word: "нрав" }]);
+  assert.deepEqual(cleanHadithPick('{"take":[],"more":[{"h":"Bukhari:1142","words":["Узлы","он","шайтан"]},{"h":"bukhari:1142","words":["узел"]},{"h":"tirmidhi:5","words":["ночь"]},{"h":"bukhari:2","words":[]},{"h":"bukhari:3","word":"ночь"},{"h":"muslim:746a","words":["нрав","нравом"]}]}', 0)!.more,
+    [{ id: "hadith:bukhari:1142", words: ["узлы", "шайтан"] }, { id: "hadith:muslim:746a", words: ["нрав", "нравом"] }]);
   assert.equal(plainRu("Узлы, развяжутся: ВСЁ!"), "узлы развяжутся все");
 });
 
