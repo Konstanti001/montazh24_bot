@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../env.ts";
 import { isAdmin, isOwner, quota, quranExtras, tafsirLib, type UserRow } from "../lib/db.ts";
 import { estimateCostUsd, FUNNEL, STAGE_LABELS, STEP_LABELS, type Step } from "../lib/events.ts";
+import { ELEVEN_BILLING_URL, elevenPlan, planErrorText } from "../lib/eleven-plan.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { reciters } from "./admin-reciters.ts";
@@ -85,6 +86,18 @@ admin.get("/stats", async (c) => {
     daily: daily.results.map((d) => ({ date: new Date(d.day * DAY_MS).toISOString().slice(0, 10), users: d.users, videos: d.videos })),
     links: linkCounts(starts.results),
   });
+});
+
+/** Тариф ElevenLabs: остаток кредитов и следующее списание. Счёт владельца, поэтому другим админам не показываем. */
+admin.get("/eleven", async (c) => {
+  if (!isOwner(c.env, c.get("user").id)) return c.json({ error: "forbidden" }, 403);
+  if (!c.env.ELEVENLABS_API_KEY) return c.json({ connected: false, url: ELEVEN_BILLING_URL });
+  try {
+    return c.json({ connected: true, url: ELEVEN_BILLING_URL, plan: await elevenPlan(c.env) });
+  } catch (e) {
+    console.error("eleven plan", e);
+    return c.json({ connected: true, url: ELEVEN_BILLING_URL, error: planErrorText(e) });
+  }
 });
 
 export interface StartRow { p: string | null; uid: number; n: number; first: number; joined: number | null }

@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow" />
   <title>Админка · ИИ-монтажёр</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="./admin.css?v=20261220meta" />
+  <link rel="stylesheet" href="./admin.css?v=20261222eleven" />
   <!-- Шрифты нашей обложки «Дорожка» (Mi 2026-12-17): Inter для русского и латиницы, Amiri для арабского. -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Amiri:wght@700&amp;display=swap" />
 </head>
@@ -27,6 +27,11 @@
         </label>
       </header>
       <div class="tiles" id="tiles"></div>
+      <!-- Тариф ElevenLabs (Mi 2026-12-22): видит только владелец, остальным сервер отвечает 403 и панель скрыта. -->
+      <div id="elevenBox" class="panel hidden">
+        <h2>Озвучка ElevenLabs</h2>
+        <div id="eleven"></div>
+      </div>
       <div class="panel">
         <h2>Воронка: где отваливаются</h2>
         <div id="funnel"></div>
@@ -179,7 +184,7 @@
     <button data-tab="reciters">Чтецы</button>
     <button data-tab="errors">Ошибки</button>
   </nav>
-  <script src="./admin.js?v=20261221links"></script>
+  <script src="./admin.js?v=20261222eleven"></script>
   <script src="./reciters.js?v=20261220meta"></script>
 </body>
 </html>

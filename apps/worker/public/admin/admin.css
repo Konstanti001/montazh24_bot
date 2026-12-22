@@ -21,6 +21,13 @@ input[type=search] { width: 100%; padding: 12px; }
 .bar { height: 10px; border-radius: 5px; background: var(--line); margin-top: 4px; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 5px; }
 .drop { font-size: 12px; color: var(--bad); margin-top: 3px; }
+/* Строки «подпись — значение» (тариф ElevenLabs). */
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.kv > span:first-child { color: var(--hint); flex: none; }
+.kv > span:last-child { text-align: right; }
+.kv .bad, .bad-text { color: var(--bad); }
+a.tap { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
+.small.flush { margin-top: 0; }
 .daily { display: flex; align-items: flex-end; gap: 4px; height: 120px; overflow-x: auto; }
 .day { flex: 1 0 18px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; height: 100%; }
 .day .u, .day .vv { width: 100%; border-radius: 3px 3px 0 0; min-height: 2px; }
