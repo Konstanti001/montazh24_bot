@@ -346,7 +346,19 @@ body { background: radial-gradient(60% 34% at var(--light-x, 50%) var(--light-y,
 .vs [data-player] { width: 100%; margin-top: 10px; }
 .vs-own { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .vs-own button { width: auto; margin: 0; padding: 4px 10px; font-size: 12px; }
-.vs input[type="text"], .vs select { font-size: 16px; }
+.vs input[type="text"], .vs input[type="search"], .vs select { font-size: 16px; }
+/* «Найти голос в ElevenLabs»: строка 56 px, кнопка прослушивания 44 px (HIG), как строки «Моя музыка» */
+.vs input[type="search"] { display: block; width: 100%; margin-top: 10px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font-family: inherit; -webkit-appearance: none; appearance: none; }
+.vs-lib { margin-top: 8px; }
+.vs-librow { display: flex; align-items: center; gap: 10px; min-height: 56px; border-bottom: 1px solid var(--line); }
+.vs-librow .vt { flex: 1; min-width: 0; }
+.vs-librow .vn { font-size: 16px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-librow .vd { font-size: 13px; color: var(--hint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-librow .vs-pl { flex-shrink: 0; width: 44px; height: 44px; margin: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--card); }
+.vs-pl::before { content: ""; margin-left: 3px; border-style: solid; border-width: 7px 0 7px 11px; border-color: transparent transparent transparent var(--accent-light, var(--accent)); }
+.vs-pl.on::before { width: 4px; height: 14px; margin-left: 0; border-width: 0 4px; border-color: var(--accent-light, var(--accent)); }
+.vs-pl:disabled { opacity: .4; }
+.vs-librow .vs-add { flex-shrink: 0; width: auto; min-height: 36px; margin: 0; padding: 0 14px; font-size: 14px; }
 
 /* «Настройки → Логотип» (logosettings.js) */
 .lg-row { display: flex; gap: 14px; align-items: flex-start; margin: 10px 0 6px; }
