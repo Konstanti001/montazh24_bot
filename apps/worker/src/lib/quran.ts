@@ -1,7 +1,7 @@
 import {
   arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, istiadhaUrls, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, HADITH_TAFSIR, tafsirLang, stripBasmala, SURAH_AYAHS, tafsirPieces,
   type QuranReciter, isQuoteBook, type QuoteBookId,
-  type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
+  elevenTakesSpeed, type ElevenModel, type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
   withoutPageMarks, dalilLink, isDalilId, reelsLink, type LinkSource,
 } from "@montazher/shared";
 import { ownVoiceIds } from "./textreels.ts";
@@ -590,8 +590,13 @@ export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f
  * is paid for once. A text exactly as the source gives it goes to the shared base for everyone; a text the user
  * changed (`owner`) is kept in that user's own folder.
  */
-export async function tafsirPieceKey(v: { provider: string; id: string }, o: { style: string; elevenModel: string; speed: number; arabic: boolean }, text: string, owner?: number): Promise<string> {
-  const hash = await sha16(`${v.provider}|${v.id}|${o.style}|${o.elevenModel}|${o.speed.toFixed(2)}|${o.arabic ? 1 : 0}|${text}`);
+export async function tafsirPieceKey(v: { provider: string; id: string }, o: { style: string; elevenModel: ElevenModel; speed: number; arabic: boolean }, text: string, owner?: number): Promise<string> {
+  // The model matters only to ElevenLabs (others keep the word they were first kept under, so nothing is voiced again);
+  // v3 and v4 do not take the speed: one recording serves every speed.
+  const eleven = v.provider === "elevenlabs";
+  const model = eleven ? o.elevenModel : "eleven_multilingual_v2";
+  const speed = eleven && !elevenTakesSpeed(o.elevenModel) ? 1 : o.speed;
+  const hash = await sha16(`${v.provider}|${v.id}|${o.style}|${model}|${speed.toFixed(2)}|${o.arabic ? 1 : 0}|${text}`);
   return owner ? `users/${owner}/voice-cache/${hash}` : `voice-previews/tafsir/${hash}`;
 }
 

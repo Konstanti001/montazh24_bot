@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  estimateSeconds, isQuoteBook, dalilBooks, ANALYSIS_BOOKS, ANALYSIS_BOOKS_DEFAULT, ANALYSIS_MAX_BOOKS, ANALYSIS_PROMPT_DEFAULT, ANALYSIS_PROMPT_MAX, analysisBookInfo, analysisBooks, analysisPrompt, tafsirBookLine, tafsirBookWhen, TAFSIR_BOOK_NOTES, NotebookSchema, dalilSources, newDalilId, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, ttsErrorText, ttsPiece, VoicePrefsSchema,
+  estimateSeconds, isQuoteBook, dalilBooks, ANALYSIS_BOOKS, ANALYSIS_BOOKS_DEFAULT, ANALYSIS_MAX_BOOKS, ANALYSIS_PROMPT_DEFAULT, ANALYSIS_PROMPT_MAX, analysisBookInfo, analysisBooks, analysisPrompt, tafsirBookLine, tafsirBookWhen, TAFSIR_BOOK_NOTES, NotebookSchema, dalilSources, newDalilId, isQuoteMode, type QuranRange, QUOTE_BOOKS, QUOTE_BOOKS_DEFAULT, QUOTE_MODES, QUOTE_TAGS, MAX_TAFSIR_CHARS, TAFSIR_GAP_SEC, restSpeed, ttsErrorText, ttsParallel, ttsPiece, VoicePrefsSchema,
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, QURAN_REEL_MAX_SEC, QURAN_REEL_SLACK, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitUnit, type JoinedMember, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   frameBars, frameSize,
@@ -1063,7 +1063,7 @@ function tafsirOnlySpec(slug: QuranTafsir, text: string, vp: ReturnType<typeof t
   });
 }
 
-/** Voices the pieces not kept yet (four at a time); an error text, or null when all are there. */
+/** Voices the pieces not kept yet (a few at a time); an error text, or null when all are there. */
 async function voicePieces(env: Env, plan: TafsirPiece[], spec: TextReelSpec): Promise<string | null> {
   let next = 0, failed: string | null = null;
   const worker = async () => {
@@ -1080,7 +1080,7 @@ async function voicePieces(env: Env, plan: TafsirPiece[], spec: TextReelSpec): P
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(4, plan.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(...plan.map((p) => ttsParallel(p.provider)), plan.length) }, worker));
   return failed;
 }
 
@@ -1117,8 +1117,8 @@ quran.post("/tafsir/voice", async (c) => {
   await logEvent(c.env, user.id, "quran_tafsir_voice", { detail: { pieces: plan.length, chars: text.length, provider: vp.voice!.provider } });
   return c.json({
     parts: await Promise.all(plan.map(async (p) => ({ url: await presign(c.env, p.key, "GET", 3600), pause: p.piece.pause }))),
-    // ElevenLabs reads at the chosen speed itself; the others are sped up in the reel, and on the page by the player.
-    rate: plan[0]?.provider === "elevenlabs" ? 1 : spec.speed,
+    // What the service did not do itself is sped up in the reel, and on the page by the player.
+    rate: plan[0] ? restSpeed(plan[0].provider, spec.elevenModel, spec.speed) : 1,
     estSec: Math.round(estimateSeconds(text, spec.speed, spec.pauseSec)),
   });
 });
@@ -1152,7 +1152,8 @@ quran.post("/translation/voice", async (c) => {
   const parts = await Promise.all(plans.flatMap((plan, i) => plan.map(async (p, k) => ({
     url: await presign(c.env, p.key, "GET", 3600), pause: k < plan.length - 1 ? p.piece.pause : i < plans.length - 1 ? AYAH_PAUSE_SEC : 0, key: ayahs[i]!.key,
   }))));
-  return c.json({ parts, rate: plans[0]?.[0]?.provider === "elevenlabs" ? 1 : spec.speed });
+  const first = plans.flat()[0];
+  return c.json({ parts, rate: first ? restSpeed(first.provider, spec.elevenModel, spec.speed) : 1 });
 });
 
 /** Pause between ayahs when the page plays the translation (as AYAH_GAP_SEC in the reel). */

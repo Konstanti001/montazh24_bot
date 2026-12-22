@@ -19,7 +19,7 @@ paths:
   4 ядра и 4 ГБ выпуск отклонил (2026-12-13).
 - Секреты в GitHub: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
   `R2_SECRET_ACCESS_KEY`, `TELEGRAM_BOT_TOKEN`, `STT_API_KEY` (Deepgram), `ANTHROPIC_API_KEY`,
-  `PIXABAY_API_KEY`, `PEXELS_API_KEY`, `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `GEMINI_API_KEY`, по желанию
+  `PIXABAY_API_KEY`, `PEXELS_API_KEY`, `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`, `ELEVEN_VOICES` (`all` открывает голоса ElevenLabs всем, пусто = админам), `GEMINI_API_KEY`, по желанию
   `GEMINI_TTS_MODEL`, `GOOGLE_TTS_API_KEY`, `TEXT_REELS`, `QURAN_REELS`, `TAFSIR_QUOTES` (цитаты из тафсиров: пусто = только владелец), `QF_CLIENT_ID`, `QF_CLIENT_SECRET`, `FREESOUND_API_KEY`, `ADMIN_IDS`, `OWNER_ID` (Telegram id Mi), `TAFSIR_LIB` (библиотека тафсиров: пусто — только владелец, `admins`, `all`), публикация: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
   `INSTAGRAM_APP_SECRET`, `PINTEREST_APP_SECRET`, `PUBLISH` (см. `publish.md`), `YOUTUBE_API_KEY` (отчёт «Что залетает», см. `publish.md`). Новый секрет добавляем и в `deploy.yml`, и в список
   `names` в `cf-deploy.sh`, и в `env.ts`. После того как владелец добавил секрет, перезапускаем выпуск.

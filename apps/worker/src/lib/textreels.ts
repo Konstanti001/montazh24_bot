@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  GEMINI_VOICES, GOOGLE_VOICES, LANG_NAMES, OPENAI_VOICES, STANDARD_VOICE, STANDARD_VOICE_NAME, STOCK_THEMES, parseVoicePrefs, resolveStockSource, stockHost, type TextReelMedia, type TextReelSpec, type VoiceInfo, type VoicePrefs,
+  GEMINI_VOICES, GOOGLE_VOICES, LANG_NAMES, OPENAI_VOICES, STANDARD_VOICE, STANDARD_VOICE_NAME, STOCK_THEMES, parseVoicePrefs, ttsErrorText, resolveStockSource, stockHost, type TextReelMedia, type TextReelSpec, type VoiceInfo, type VoicePrefs,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { isAdmin } from "./db.ts";
@@ -14,6 +14,11 @@ export function textReelsEnabled(env: Env, userId: number): boolean {
 }
 
 export const ttsKeys = (env: Env) => ({ openai: env.OPENAI_API_KEY, elevenlabs: env.ELEVENLABS_API_KEY, gemini: env.GEMINI_API_KEY, geminiModel: env.GEMINI_TTS_MODEL, google: env.GOOGLE_TTS_API_KEY });
+
+/** ElevenLabs is paid by the character from the owner's account: admins only, until ELEVEN_VOICES=all opens it. */
+export function elevenAllowed(env: Env, userId: number): boolean {
+  return env.ELEVEN_VOICES === "all" || isAdmin(env, userId);
+}
 
 // ---------- voices ----------
 
@@ -47,11 +52,13 @@ export function forgetElevenVoices() { elevenCache = null; }
 async function fetchElevenVoices(env: Env): Promise<VoiceInfo[]> {
   if (!env.ELEVENLABS_API_KEY) return [];
   const res = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": env.ELEVENLABS_API_KEY }, signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new Error(`ElevenLabs voices ${res.status}`);
+  if (!res.ok) throw new Error(`ElevenLabs voices ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const j = (await res.json()) as { voices?: { voice_id: string; name: string; category?: string; labels?: Record<string, string>; description?: string }[] };
   // Voices cloned for users of this bot are shown only to their owners (from our own table), not in the common list.
   return (j.voices ?? [])
     .filter((v) => /^[\w-]{1,64}$/.test(v.voice_id) && !(v.labels?.source === "montazh24"))
+    // The voices saved with «+» on the site come before the ready-made English ones every account has.
+    .sort((a, b) => Number(a.category === "premade") - Number(b.category === "premade"))
     .map((v) => {
       const g = (v.labels?.gender ?? "").toLowerCase();
       const note = [v.labels?.accent, v.labels?.description ?? v.labels?.descriptive, v.labels?.use_case ?? v.labels?.use_case].filter(Boolean).join(", ");
@@ -61,13 +68,19 @@ async function fetchElevenVoices(env: Env): Promise<VoiceInfo[]> {
 
 /** Every voice the user can pick, ready-made ones first by provider, then the user's own. */
 export async function voiceCatalog(env: Env, userId: number) {
+  const allowed = elevenAllowed(env, userId);
+  let elevenError: string | null = null;
   const [eleven, own] = await Promise.all([
-    elevenVoices(env).catch((e) => { console.error("eleven voices", e); return [] as VoiceInfo[]; }),
+    allowed ? elevenVoices(env).catch((e) => { console.error("eleven voices", e); elevenError = ttsErrorText("elevenlabs", e); return [] as VoiceInfo[]; }) : [],
     env.DB.prepare(`SELECT * FROM voices WHERE user_id = ? AND status != 'deleted' ORDER BY created_at DESC`).bind(userId).all<OwnVoiceRow>(),
   ]);
   return {
-    providers: { openai: Boolean(env.OPENAI_API_KEY), elevenlabs: Boolean(env.ELEVENLABS_API_KEY), gemini: Boolean(env.GEMINI_API_KEY), google: Boolean(env.GOOGLE_TTS_API_KEY) },
-    voices: [...(env.OPENAI_API_KEY ? OPENAI_VOICES : []), ...(env.GEMINI_API_KEY ? GEMINI_VOICES : []), ...(env.GOOGLE_TTS_API_KEY ? GOOGLE_VOICES : []), ...eleven],
+    providers: { openai: Boolean(env.OPENAI_API_KEY), elevenlabs: allowed && Boolean(env.ELEVENLABS_API_KEY), gemini: Boolean(env.GEMINI_API_KEY), google: Boolean(env.GOOGLE_TTS_API_KEY) },
+    /** Own-voice cloning goes through ElevenLabs too. */
+    canClone: allowed,
+    /** Why the ElevenLabs voices did not come (a wrong key, no permission), in plain words. */
+    elevenError,
+    voices: [...eleven, ...(env.OPENAI_API_KEY ? OPENAI_VOICES : []), ...(env.GEMINI_API_KEY ? GEMINI_VOICES : []), ...(env.GOOGLE_TTS_API_KEY ? GOOGLE_VOICES : [])],
     own: (own.results ?? []).map((v) => ({ id: v.id, name: v.name, kind: v.kind, status: v.status, error: v.error, sampleSec: Math.round(v.sample_sec), samples: v.samples })),
   };
 }
@@ -84,8 +97,9 @@ export async function standardVoicePrefs(env: Env, userId: number): Promise<Voic
   return parseVoicePrefs({ ...STANDARD_VOICE, voice });
 }
 
-/** ElevenLabs voice_id for each of the user's ready own voices used in a spec. */
+/** ElevenLabs voice_id for each of the user's ready own voices used in a spec. Refuses ElevenLabs where it is closed. */
 export async function ownVoiceIds(env: Env, userId: number, spec: TextReelSpec): Promise<Record<string, string>> {
+  if (usesEleven(spec.voice, spec.arabicVoice) && !elevenAllowed(env, userId)) throw new TextReelError("eleven_closed", 403);
   const ids = [spec.voice, spec.arabicVoice].filter((v) => v?.provider === "own").map((v) => v!.id);
   const out: Record<string, string> = {};
   for (const id of ids) {
@@ -95,6 +109,9 @@ export async function ownVoiceIds(env: Env, userId: number, spec: TextReelSpec):
   }
   return out;
 }
+
+/** Own voices are ElevenLabs clones, so they spend the same account. */
+export const usesEleven = (...vs: ({ provider: string } | null | undefined)[]) => vs.some((v) => v?.provider === "elevenlabs" || v?.provider === "own");
 
 export class TextReelError extends Error {
   code: string;
@@ -313,6 +330,7 @@ export async function finishClone(env: Env, userId: number, chatId: number, voic
   if (!v || v.status !== "recording") return void (await tg.sendMessage(chatId, "Эта запись голоса уже закрыта."));
   const kind = v.kind === "pro" ? "pro" : "quick";
   if (v.sample_sec < CLONE_MIN_SEC[kind]) return void (await tg.sendMessage(chatId, "Записи пока мало. Пришлите ещё голосовое сообщение."));
+  if (!elevenAllowed(env, userId)) return void (await tg.sendMessage(chatId, "Свой голос пока доступен только администратору."));
   if (!env.ELEVENLABS_API_KEY) return void (await tg.sendMessage(chatId, "Свой голос заработает, когда подключат ElevenLabs (ключ ELEVENLABS_API_KEY)."));
   await env.DB.prepare(`UPDATE voices SET status = 'creating', updated_at = ? WHERE id = ?`).bind(Date.now(), v.id).run();
   await tg.sendMessage(chatId, kind === "pro" ? "⏳ Отправляю записи на обучение…" : "⏳ Создаю ваш голос, это около минуты…");
@@ -336,7 +354,7 @@ export async function finishClone(env: Env, userId: number, chatId: number, voic
       if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 300)}`);
       voiceId = ((await res.json()) as { voice_id: string }).voice_id;
       await env.DB.prepare(`UPDATE voices SET status = 'ready', provider_voice_id = ?, error = NULL, updated_at = ? WHERE id = ?`).bind(voiceId, Date.now(), v.id).run();
-      await tg.sendMessage(chatId, `✅ Голос «${v.name}» готов. Он появился в приложении в разделе «Текст в Reels» → «Голос» → «Мои голоса».`);
+      await tg.sendMessage(chatId, `✅ Голос «${v.name}» готов. Он появился в приложении в «Настройки → Настройка голоса» → «Мои голоса».`);
     } else {
       const res = await fetch("https://api.elevenlabs.io/v1/voices/pvc", {
         method: "POST", headers: { ...auth, "Content-Type": "application/json" },

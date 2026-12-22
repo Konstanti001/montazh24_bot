@@ -2,7 +2,7 @@
 // микропауз между файлами. Проверяем расчёты без браузера: паузы между кусками, часы полоски, разрез внутри файла.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gapBefore, firstFrom, clockAt, quietNear, pieceRange, sameVoices, layoutSegs, trackPos, wavMono } from "../apps/worker/public/app/quran/tlvoice.js";
+import { gapBefore, firstFrom, clockAt, quietNear, pieceRange, sameVoices, layoutSegs, trackPos, wavMono, stretch } from "../apps/worker/public/app/quran/tlvoice.js";
 import { JOIN_FADE_SEC, KEEP_START, KEEP_END } from "../apps/worker/public/app/quran/seamless.js";
 import { previewTimeline, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC } from "../packages/shared/src/index.ts";
 
@@ -162,4 +162,18 @@ test("«Затихание в начале»: начало куска после
   // Без длины начала (сохранённое раньше) ничего не меняется.
   const same = new Float32Array(10).fill(1); riseFade([same], rate, { db: 30, sec: 0.5 });
   assert.ok(same.every((v) => v === 1));
+});
+
+test("скорость диктора: запись короче, а высота голоса та же", () => {
+  const rate = 44100, hz = 180;
+  const x = Float32Array.from({ length: rate * 3 }, (_, i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / rate) + 0.2 * Math.sin((2 * Math.PI * hz * 2 * i) / rate));
+  const pitch = (y) => { let n = 0; for (let i = 1; i < y.length; i++) if (y[i - 1] < 0 && y[i] >= 0) n++; return n / (y.length / rate); };
+  for (const speed of [1.3, 0.8]) {
+    const y = stretch(x, speed, rate);
+    assert.ok(close(y.length / rate, 3 / speed, 0.01), `${speed}: ${y.length / rate}`);
+    assert.ok(Math.abs(pitch(y) - pitch(x)) < 4, `${speed}: ${pitch(y)} вместо ${pitch(x)}`);
+    // Громкость ровная: ни провалов, ни всплесков на стыках окон.
+    for (let o = 0; o + 2205 < y.length; o += 2205) { let e = 0; for (let i = o; i < o + 2205; i++) e += y[i] * y[i]; assert.ok(close(Math.sqrt(e / 2205), 0.381, 0.03), `${speed} @${o}: ${Math.sqrt(e / 2205)}`); }
+  }
+  assert.equal(stretch(x, 1, rate), x);
 });
