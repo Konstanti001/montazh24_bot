@@ -10,11 +10,14 @@
 
 /** Пропуск владельца для входа без Telegram (общий для всего приложения, ../webpass.js). */
 export { webPass } from "../webpass.js";
+import { sayFree } from "./say.js?v=20261222sizes";
 
 /** То, что принадлежит одному посту; остальной выбор страницы — шаблон цикла (как POST_PREF_KEYS в shared/factory.ts). */
 const POST_KEYS = ["rows", "tafsirText", "tafsirFor", "picked"];
 const CARD = "post:";
 const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const STOP = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
 const UNLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 7.6-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
 /**
@@ -183,13 +186,15 @@ export async function openFactory({ id, tpl, page, prefs }) {
   // Арабские слова внутри русской строки — отдельным островком, иначе строка переворачивается.
   const bidi = (t) => esc(t).replace(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:\s+[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+)*/g, (m) => `<bdi dir="rtl" lang="ar">${m}</bdi>`);
   const ayahNo = (k) => String(k || "").split(":")[1] || "";
+  /** Посты, чей текст ИИ пишет прямо сейчас: шторку могли закрыть и открыть снова, вторая ждёт того же ответа. */
+  const jobs = new Map();
   function openText(tab = "post") {
     const p = cur; if (!p) return;
     page.screen().pause();
     // Место текста меняется кнопками длины: считаем его заново при каждом показе.
     const maxOf = () => p.maxChars || (once ? once.talk * 14 : cycle.settings.maxChars);
     const ok = p.state === "review" || p.state === "voiced", canNb = ok || p.state === "failed";
-    const st = { tab, pool: null, poolErr: "", openAr: new Set(), writing: false, nbT: 0, found: null, finding: false };
+    const st = { tab, pool: null, poolErr: "", openAr: new Set(), writing: false, nbT: 0, found: null, finding: false, to: null, dirty: false, nbDirty: false, saving: Promise.resolve(true), say: null };
     const sh = page.screen().sheet("Текст поста", `№${p.n} · ${p.title}`, `<div class="sg wide fz-seg" role="tablist"></div><div class="fz-pane"></div>`, true);
     const seg = sh.body.querySelector(".fz-seg"), pane = sh.body.querySelector(".fz-pane");
     let t = 0;
@@ -204,6 +209,53 @@ export async function openFactory({ id, tpl, page, prefs }) {
       api(`/factory/posts/${p.id}/pool`).then((r) => { st.pool = r.items || []; st.kept = r.kept; }).catch((e) => { st.poolErr = e.message; })
         .finally(() => { st.poolLoading = false; paintSeg(); if (st.tab !== "post") paint(); });
     };
+    /** Правки уходят на сервер по одной, в том порядке, как их сделали. Промис отвечает, сохранилось ли. */
+    const send = (path, body, done) => (st.saving = st.saving.then(() => put(path, body())).then((r) => { done(r); return true; }, (e) => { page.toast(e.message); return false; }));
+    /** Всё, что ещё не ушло (текст и блокнот), сохраняется сейчас: перед сменой длины и перед «Создать текст». */
+    const flush = async () => {
+      clearTimeout(t); clearTimeout(st.nbT);
+      st.saveText?.();
+      if (st.nbDirty) saveNb(true);
+      await st.saving;
+      return !st.dirty && !st.nbDirty;
+    };
+    /** Ответ ИИ ложится в пост, даже если ленту за это время обновили, а в кадр — только если пост всё ещё открыт. */
+    const take = (r) => {
+      const live = posts.find((x) => x.id === p.id);
+      Object.assign(p, r); if (live && live !== p) Object.assign(live, r);
+      if (cur && cur.id === p.id) { stopVoice(); if (read) { setPost(cur); page.screen().refreshTL(true); } else { page.setText(p.text); page.screen().refreshTL(false); } }
+      paintDock();
+    };
+    /** Пока ИИ пишет, правки закрыты: иначе они попали бы уже в новый текст. */
+    const wait = (to, work) => {
+      st.writing = true; st.to = to; stopSay(); paint();
+      const job = { to, done: work.catch((e) => page.toast(e.message || "Не получилось")).then(() => { if (jobs.get(p.id) === job) jobs.delete(p.id); st.writing = false; st.to = null; if (sh.root.isConnected) paint(); }) };
+      jobs.set(p.id, job);
+      return job.done;
+    };
+
+    // ----- Пробное чтение -----
+    // Mi 2026-12-22: диктор платный и читает только по «Озвучить»; микрофончик у текста читает его бесплатным голосом.
+    const paintSay = () => { const b = pane.querySelector("[data-a=say]"); if (b) { b.classList.toggle("on", !!st.say); b.innerHTML = `${st.say ? STOP : MIC}<span>${st.say ? "Стоп" : "Прослушать"}</span>`; } };
+    function stopSay() { const s = st.say; st.say = null; s?.stop(); paintSay(); }
+    function say() {
+      if (st.say) { stopSay(); return; }
+      const text = pane.querySelector("textarea.fz-text")?.value.trim(); if (!text) return;
+      stopVoice();
+      const end = () => { st.say = null; paintSay(); };
+      const onFail = async () => {
+        // Своего русского голоса у устройства нет: читает бесплатный голос из «Настройки → Голос», если он подключён.
+        const mine = st.say = { stop: () => { mine.off = true; mine.run?.stop(); } };
+        paintSay();
+        try { const r = await page.freeVoice(text); if (!mine.off) mine.run = playParts(r.parts || [], r.rate, end); }
+        catch (e) { if (!mine.off) { end(); page.toast(e.message); } }
+      };
+      st.say = sayFree(text, { onEnd: end, onFail });
+      paintSay();
+    }
+    const away = () => { if (document.hidden) stopSay(); };
+    document.addEventListener("visibilitychange", away);
+    sh.onClose = () => { stopSay(); document.removeEventListener("visibilitychange", away); };
     const arOf = (pid) => st.pool?.find((x) => x.id === pid)?.ar || "";
 
     // ----- Пост -----
@@ -221,7 +273,14 @@ export async function openFactory({ id, tpl, page, prefs }) {
     const TALKS = [[30, "0:30"], [60, "1:00"], [90, "1:30"], [120, "2:00"], [180, "3:00"]];
     // Выбранная длина — по месту текста (maxChars), а не по длине написанного: ИИ может уложиться короче.
     const talkNow = () => { const sec = maxOf() / 14; return TALKS.reduce((a, [v]) => (Math.abs(v - sec) < Math.abs(a - sec) ? v : a), TALKS[0][0]); };
-    const sizeNow = () => (once ? talkNow() : lenNow());
+    // Длины — вкладки (Mi 2026-12-22): открытую помнит сервер, у готовых точка, они открываются с последними правками.
+    const sizeNow = () => p.size || (once ? talkNow() : lenNow());
+    const sizeReady = (v) => v === sizeNow() || (p.sizes || []).includes(v);
+    const lenBtn = ([v, title]) => {
+      const to = st.to && st.to.size, on = (to || sizeNow()) === v;
+      return `<button type="button" data-len="${v}" class="${on ? "on" : ""}${sizeReady(v) ? " rd" : ""}" aria-pressed="${on}" aria-label="${title}${sizeReady(v) ? ", готово" : ""}"${st.writing ? " disabled" : ""}>${to === v ? st.to.label : title}</button>`;
+    };
+    const lenNote = `<div class="os-note">У каждой длины свой текст и блокнот. С точкой — уже готовые: откроются сразу, с вашими последними правками.</div>`;
     // «Найти в тафсирах» (Mi 2026-12-20: «прям там же, в модерационном окошке, должно быть поле… найди тафсир, что значит
     // алиф лям мим»): до 10 мест из книг треда, они встают наверх «Набора», нужные — «＋ В блокнот», потом «Создать текст».
     const findBox = () => (canNb ? `<div class="os-sec">Найти в тафсирах</div><div class="os-grp"><label class="li"><input type="text" class="fz-find" dir="auto" maxlength="300" placeholder="Например: что значит الٓمٓ" aria-label="Что найти в тафсирах к этим аятам" value="${esc(st.found ? st.found.q : "")}"${st.finding ? " disabled" : ""} /></label></div>`
@@ -235,12 +294,12 @@ export async function openFactory({ id, tpl, page, prefs }) {
         + (p.theme && p.theme.title && !p.theme.ask ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}${p.theme.change && CHANGE[p.theme.change] ? `<span>${CHANGE[p.theme.change]}</span>` : ""}${themeAsk()}<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания." : "Аятов много: только главная мысль и её главный довод."} Ролик до 3 минут.</span></div>` : "")
         // Тред чтения: основа — чистое чтение; разъяснение можно убрать или добавить найденное в тафсирах.
         + (read && !p.text && ok ? `<div class="fz-theme"><b>Только чтение</b><span>Разъяснения нет: ролик — одно чтение руку, «Смонтировать» доступна сразу. Чтобы добавить пояснение, найдите его в тафсирах ниже.</span></div>` : "")
-        + (read && !p.text ? "" : `<textarea class="fz-text" maxlength="6000" aria-label="Текст поста, который прочитает диктор"${ok ? "" : " disabled"}>${esc(p.text)}</textarea>`)
-        + `<div class="fz-meta"></div>`
+        + (read && !p.text ? "" : `<textarea class="fz-text" maxlength="6000" aria-label="Текст поста, который прочитает диктор"${ok && !st.writing ? "" : " disabled"}>${esc(p.text)}</textarea>`)
+        + `<div class="fz-mrow"><div class="fz-meta"></div>${p.text && ok ? `<button type="button" class="fz-say" data-a="say" aria-label="Прослушать текст пробным голосом, бесплатно"></button>` : ""}</div>`
         // «Длина ролика» (Mi 2026-12-20): длиннее — ИИ добирает из набора в блокнот и пишет пост заново.
         + (ok && p.parts.length ? (once
-          ? `<div class="fz-len col"><span>Разъяснение</span><div class="sg" role="group" aria-label="Длина разъяснения">${TALKS.map(([v, t]) => `<button type="button" data-len="${v}"${talkNow() === v ? ' class="on"' : ""}>${t}</button>`).join("")}</div></div>`
-          : `<div class="fz-len"><span>Длина ролика</span><div class="sg" role="group" aria-label="Длина ролика">${[1, 2, 3].map((m) => `<button type="button" data-len="${m}"${lenNow() === m ? ' class="on"' : ""}>${m} мин</button>`).join("")}</div></div>`) : "")
+          ? `<div class="fz-len col"><span>Разъяснение</span><div class="sg" role="group" aria-label="Длина разъяснения">${TALKS.map(lenBtn).join("")}</div></div>${lenNote}`
+          : `<div class="fz-len"><span>Длина ролика</span><div class="sg" role="group" aria-label="Длина ролика">${[1, 2, 3].map((m) => lenBtn([m, `${m} мин`])).join("")}</div></div>${lenNote}`) : "")
         + (words ? `<div class="os-sec">Разбор слов</div><div class="fz-words">${words}</div>` : "")
         + findBox()
         + `<div class="os-sec">Пост</div><div class="os-grp">`
@@ -248,8 +307,10 @@ export async function openFactory({ id, tpl, page, prefs }) {
         + `<label class="li"><span class="nm" style="flex:none">Пожелание</span><input type="text" class="fz-redo-wish" maxlength="200" placeholder="короче, больше про слово…" aria-label="Пожелание для ИИ" value="${esc(p.wish || "")}" /></label>`
         + `<button type="button" class="li" data-a="redo"><span class="nm">Собрать всё заново</span></button>`
         + (once ? "" : `<button type="button" class="li" data-a="skip"><span class="nm" style="color:#FF6961">Пропустить этот пост</span></button>`) + `</div>`
-        + `<div class="os-note">«Собрать всё заново»: ИИ снова выберет кусочки из книг в блокнот и напишет пост. Чтобы переписать пост из своего блокнота, откройте «Блокнот». Шрифт и место текста — под замочком, они меняют все посты.</div>`;
+        + `<div class="os-note">«Собрать всё заново»: ИИ снова выберет кусочки из книг в блокнот и напишет пост. Чтобы переписать пост из своего блокнота, откройте «Блокнот». Меняется только открытая длина. Шрифт и место текста — под замочком, они меняют все посты.</div>`;
       const ta = pane.querySelector("textarea.fz-text"), meta = pane.querySelector(".fz-meta");
+      st.saveText = null;
+      paintSay();
       if (!ta) return;
       const count = () => {
         const n = ta.value.trim().length;
@@ -260,11 +321,13 @@ export async function openFactory({ id, tpl, page, prefs }) {
       count();
       const save = () => {
         const text = ta.value.replace(/\r/g, "").trim();
-        if (!ok || !text || text === p.text) return;
-        put(`/factory/posts/${p.id}`, { text }).then((r) => { Object.assign(p, r); paintDock(); }).catch((e) => page.toast(e.message));
+        if (!ok || st.writing || !text || (text === p.text && !st.dirty)) return;
+        st.dirty = true;
         p.text = text;
+        send(`/factory/posts/${p.id}`, () => ({ text }), (r) => { if (p.text === text) { st.dirty = false; Object.assign(p, { state: r.state, edited: r.edited }); } paintDock(); });
         if (cur === p) { stopVoice(); page.setText(text); page.screen().refreshTL(false); }
       };
+      st.saveText = save;
       ta.addEventListener("input", () => { count(); clearTimeout(t); t = setTimeout(save, 900); });
       ta.addEventListener("blur", () => { clearTimeout(t); save(); });
     }
@@ -278,7 +341,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
         + `${!x.note && (x.hasAr || arOf(x.pid)) ? `<button type="button" class="fz-ib${ar ? " on" : ""}" data-a="ar" aria-label="Арабский оригинал">ع</button>` : ""}`
         + `<button type="button" class="fz-ib" data-a="del" aria-label="Убрать из блокнота">✕</button></div>`
         + (x.word ? `<div class="fz-cw" lang="ar" dir="rtl">${esc(x.word)}</div>` : "")
-        + `<textarea class="fz-ct" rows="3" maxlength="8000" aria-label="Текст кусочка"${canNb ? "" : " disabled"}>${esc(x.text)}</textarea>`
+        + `<textarea class="fz-ct" rows="3" maxlength="8000" aria-label="Текст кусочка"${canNb && !st.writing ? "" : " disabled"}>${esc(x.text)}</textarea>`
         + (ar ? `<div class="fz-ar" lang="ar" dir="rtl">${esc(ar)}</div>` : "") + `</div>`;
     };
     function nbPane() {
@@ -293,7 +356,8 @@ export async function openFactory({ id, tpl, page, prefs }) {
     const nbBody = () => p.parts.map((x) => (x.note ? { note: true, k: x.k, text: x.text } : { pid: x.pid, text: x.text, ...(x.word ? { word: x.word } : {}), ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}) }));
     const saveNb = (now) => {
       clearTimeout(st.nbT);
-      const run = () => put(`/factory/posts/${p.id}/notebook`, { parts: nbBody() }).then((r) => { p.stale = r.stale; }).catch((e) => page.toast(e.message));
+      st.nbDirty = true;
+      const run = () => { let sent = ""; return send(`/factory/posts/${p.id}/notebook`, () => { const parts = nbBody(); sent = JSON.stringify(parts); return { parts }; }, (r) => { p.stale = r.stale; if (sent === JSON.stringify(nbBody())) st.nbDirty = false; }); };
       if (now) return run();
       st.nbT = setTimeout(run, 800);
     };
@@ -319,7 +383,7 @@ export async function openFactory({ id, tpl, page, prefs }) {
         + [...by].map(([k, list]) => `<div class="os-sec">Аят ${esc(ayahNo(k))} · ${list.length}</div>` + list.map(card).join("")).join("");
     }
 
-    const paint = () => { paintSeg(); (st.tab === "nb" ? nbPane : st.tab === "pool" ? poolPane : postPane)(); };
+    const paint = () => { st.saveText = null; paintSeg(); (st.tab === "nb" ? nbPane : st.tab === "pool" ? poolPane : postPane)(); };
     async function find() {
       const q = pane.querySelector(".fz-find")?.value.replace(/\s+/g, " ").trim() || "";
       if (q.length < 2) { pane.querySelector(".fz-find")?.focus(); page.toast("Напишите, что найти в тафсирах"); return; }
@@ -341,13 +405,15 @@ export async function openFactory({ id, tpl, page, prefs }) {
     }
     paint();
     if (p.parts.some((x) => x.hasAr)) loadPool();
+    const old = jobs.get(p.id);
+    if (old) { st.writing = true; st.to = old.to; paint(); old.done.then(() => { st.writing = false; st.to = null; if (sh.root.isConnected) paint(); }); }
 
     seg.addEventListener("click", (e) => {
       const b = e.target.closest("[data-tab]"); if (!b || b.dataset.tab === st.tab) return;
-      clearTimeout(t); pane.querySelector(".fz-text")?.blur();
+      clearTimeout(t); pane.querySelector(".fz-text")?.blur(); st.saveText?.(); stopSay();
       st.tab = b.dataset.tab; paint(); sh.body.scrollTop = 0;
     });
-    pane.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.closest(".fz-find")) { e.preventDefault(); find(); } });
+    pane.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.closest(".fz-find")) { e.preventDefault(); if (!st.writing) find(); } });
     pane.addEventListener("input", (e) => {
       const ta = e.target.closest(".fz-ct"); if (!ta) return;
       const x = p.parts[Number(ta.closest("[data-i]").dataset.i)]; if (!x) return;
@@ -358,21 +424,20 @@ export async function openFactory({ id, tpl, page, prefs }) {
     pane.addEventListener("click", (e) => {
       const lb = e.target.closest("[data-len]");
       if (lb && !st.writing) {
-        const min = Number(lb.dataset.len), was = sizeNow();
-        if (min === was) return;
-        st.writing = true;
-        pane.querySelectorAll("[data-len]").forEach((x) => { x.disabled = true; x.classList.toggle("on", x === lb); });
-        lb.textContent = min > was ? "Дополняю…" : "Сокращаю…";
-        api(`/factory/posts/${p.id}/length`, { method: "POST", body: JSON.stringify(once ? { talk: min } : { min }) }).then((r) => {
-          Object.assign(p, r);
-          if (cur === p) { stopVoice(); if (read) { setPost(p); page.screen().refreshTL(true); } else { page.setText(p.text); page.screen().refreshTL(false); } }
-          paintDock(); st.writing = false; paint();
-          page.toast(once ? `Разъяснение на ${TALKS.find(([v]) => v === min)?.[1] || `${min} с`} готово${min > was ? ": блокнот дополнен из набора" : ""}` : `Пост на ${min} мин готов${min > 1 ? ": блокнот дополнен из набора" : ""}`);
-        }).catch((err) => { st.writing = false; paint(); page.toast(err.message || "Не получилось"); });
+        const size = Number(lb.dataset.len), was = sizeNow(), has = sizeReady(size);
+        if (size === was) return;
+        const kept = flush();
+        wait({ size, label: has ? "Открываю…" : size > was ? "Дополняю…" : "Сокращаю…" }, kept.then(async (saved) => {
+          if (!saved) return; // правка не сохранилась (подсказка уже показана): длину не меняем, чтобы её не потерять
+          take(await api(`/factory/posts/${p.id}/length`, { method: "POST", body: JSON.stringify(once ? { talk: size } : { min: size }) }));
+          if (!has) page.toast(once ? `Разъяснение на ${TALKS.find(([v]) => v === size)?.[1] || `${size} с`} готово${size > was ? ": блокнот дополнен из набора" : ""}` : `Пост на ${size} мин готов${size > was ? ": блокнот дополнен из набора" : ""}`);
+        }));
         return;
       }
       const b = e.target.closest("[data-a]"); if (!b || b.disabled) return;
       const a = b.dataset.a, card = b.closest("[data-i]"), i = card ? Number(card.dataset.i) : -1;
+      if (st.writing && !["ar", "par", "tonb", "topool"].includes(a)) { page.toast("Подождите: ИИ ещё пишет текст"); return; }
+      if (a === "say") { say(); return; }
       if (a === "tonb") { st.tab = "nb"; paint(); return; }
       if (a === "find") { find(); return; }
       if (a === "plain") {
@@ -416,19 +481,14 @@ export async function openFactory({ id, tpl, page, prefs }) {
       }
       if (a === "write") {
         const wish = pane.querySelector(".fz-wish")?.value.trim() || "";
-        clearTimeout(st.nbT);
-        st.writing = true; nbPane();
         // Сначала блокнот (вдруг правка ещё не ушла), потом текст.
-        Promise.resolve(put(`/factory/posts/${p.id}/notebook`, { parts: nbBody() }))
-          .then(() => api(`/factory/posts/${p.id}/write`, { method: "POST", body: JSON.stringify({ wish }) }))
-          .then((r) => {
-            Object.assign(p, r);
-            if (cur === p) { stopVoice(); if (read) { setPost(p); page.screen().refreshTL(true); } else { page.setText(p.text); page.screen().refreshTL(false); } }
-            paintDock();
-            st.writing = false; st.tab = "post"; paint(); sh.body.scrollTop = 0;
-            page.toast("Текст написан из блокнота");
-          })
-          .catch((err) => { st.writing = false; if (st.tab === "nb") nbPane(); page.toast(err.message || "Не получилось написать текст"); });
+        st.nbDirty = true;
+        wait(null, flush().then(async (saved) => {
+          if (!saved) return;
+          take(await api(`/factory/posts/${p.id}/write`, { method: "POST", body: JSON.stringify({ wish }) }));
+          st.tab = "post"; sh.body.scrollTop = 0;
+          page.toast("Текст написан из блокнота");
+        }));
         return;
       }
       if (a === "redo") {
@@ -455,20 +515,22 @@ export async function openFactory({ id, tpl, page, prefs }) {
   function stopVoice() {
     if (!player) return;
     try { player.audio.pause(); } catch { /* уже остановлен */ }
-    clearTimeout(player.t); player = null; paintDock();
+    const done = player.done;
+    clearTimeout(player.t); player = null; paintDock(); done?.();
   }
-  function playParts(parts, rate) {
-    const run = { audio: new Audio(), i: 0, t: 0 };
+  function playParts(parts, rate, done) {
+    const run = { audio: new Audio(), i: 0, t: 0, done, stop: () => { if (player === run) stopVoice(); } };
     player = run;
     const step = () => {
       if (player !== run) return;
-      if (run.i >= parts.length) { player = null; paintDock(); return; }
+      if (run.i >= parts.length) { player = null; paintDock(); done?.(); return; }
       run.audio.src = parts[run.i].url; run.audio.playbackRate = rate || 1;
       run.audio.onended = () => { const pause = parts[run.i].pause || 0; run.i++; run.t = setTimeout(step, pause * 1000); };
       run.audio.onerror = () => { run.i++; step(); };
-      run.audio.play().catch(() => { player = null; paintDock(); page.toast("Нажмите «Послушать» ещё раз"); });
+      run.audio.play().catch(() => { if (player !== run) return; player = null; paintDock(); done?.(); page.toast(done ? "Нажмите «Прослушать» ещё раз" : "Нажмите «Послушать» ещё раз"); });
     };
     step(); paintDock();
+    return run;
   }
   /** Голос диктора: тот же, что в «Настройки → Голос»; после смены озвученный пост надо озвучить заново. */
   const showVoiceLine = () => page.narrator().then((t) => { const b = dock?.querySelector(".fz-vline b"); if (b) b.textContent = t; }, () => {});
@@ -487,15 +549,22 @@ export async function openFactory({ id, tpl, page, prefs }) {
   }
   /**
    * Озвучка тафсира поста для полоски предпросмотра: та же, что «Озвучить» (сервер хранит записи, повтор быстрый);
-   * ссылки живут час, поэтому через 50 минут просим заново.
+   * ссылки живут час, поэтому через 50 минут просим заново. Берётся только готовая запись (Mi 2026-12-22: «озвучиваться
+   * только когда нажал озвучить»): если голос с тех пор сменили, пост снова ждёт «Озвучить», а не тратит знаки сам.
    */
   const VOICE_TTL = 50 * 60e3;
   async function tailVoice() {
     const p = cur; if (!p || !p.text) return null;
     if (p.voiceRec?.text === p.text && Date.now() - p.voiceRec.at < VOICE_TTL) return p.voiceRec;
-    const r = await page.voice(p.text);
+    const r = await page.voice(p.text, true).catch((e) => { if (e.code === "not_voiced") unvoiced(p); throw e; });
     p.voiceRec = { text: p.text, parts: r.parts || [], rate: r.rate, at: Date.now() };
     return p.voiceRec;
+  }
+  function unvoiced(p) {
+    if (p.state !== "voiced") return;
+    p.state = "review"; paintDock();
+    put(`/factory/posts/${p.id}`, { state: "review" }).catch(() => {});
+    if (cur === p) page.screen().refreshTL(false);
   }
   async function voice() {
     const p = cur; if (!p) return;
@@ -503,13 +572,15 @@ export async function openFactory({ id, tpl, page, prefs }) {
     page.screen().pause();
     voicing = true; paintDock();
     try {
-      const r = await page.voice(p.text);
-      p.voiceRec = { text: p.text, parts: r.parts || [], rate: r.rate, at: Date.now() };
+      const text = p.text, r = await page.voice(text, p.state === "voiced");
+      // Пока диктор читал, текст поменяли или открыли другую длину: запись останется, но нынешний текст не озвучен.
+      if (p.text !== text) { voicing = false; paintDock(); page.toast("Текст за это время поменялся: нажмите «Озвучить» ещё раз"); return; }
+      p.voiceRec = { text, parts: r.parts || [], rate: r.rate, at: Date.now() };
       if (p.state === "review") Object.assign(p, await put(`/factory/posts/${p.id}`, { state: "voiced" }));
       voicing = false;
       // Полоска предпросмотра пересобирается: озвученный тафсир теперь звучит и в ней, после аятов.
       if (cur === p) { page.screen().refreshTL(false); playParts(r.parts || [], r.rate); }
-    } catch (e) { page.toast(e.message || "Не получилось озвучить"); }
+    } catch (e) { if (e.code === "not_voiced") unvoiced(p); page.toast(e.message || "Не получилось озвучить"); }
     voicing = false; paintDock();
   }
   let building = null;

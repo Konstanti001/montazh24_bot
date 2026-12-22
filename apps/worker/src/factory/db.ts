@@ -30,6 +30,10 @@ export interface PostContent {
   recite?: number;
   /** Room for the commentary of this post (a theme: what is left of 3 minutes after the reciter). */
   maxChars?: number;
+  /** The length that is open: 30…180 s of commentary of a one-off reel, 1…3 min of a cycle's reel (sizes.ts). */
+  size?: number;
+  /** Lengths that have a text already: each opens with its last saved text and notebook. */
+  sizes?: number[];
   /** The post's set («Набор») is kept in R2 (posts made since 2026-12-20). */
   pool?: boolean;
   /** The notebook was changed after the text was written: «Создать текст» makes it anew. */

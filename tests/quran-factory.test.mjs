@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { tailLines, postShots, webPass } from "../apps/worker/public/app/quran/factory.js";
 
+import { pickDeviceVoice, sayFree, speechRuns } from "../apps/worker/public/app/quran/say.js";
+
 const read = (p) => readFileSync(new URL(`../apps/worker/public/app/${p}`, import.meta.url), "utf8");
 const fz = read("quran/factory.js"), js = read("quran/quran.js"), scr = read("quran/screen.js"), frame = read("quran/frame.js");
 const css = read("quran/factory.css"), page = read("quran/index.html"), cyc = read("factory/cycles.js");
@@ -87,4 +89,41 @@ test("главная (Mi 2026-12-20): «Видео» и «Текст» скры�
   assert.match(home, /<button class="tile wide hidden" data-go="video"/);
   assert.match(home, /<button id="tileText" class="tile wide soon hidden" data-go="text"/);
   assert.ok(!existsSync(new URL("../apps/worker/public/app/veil.js", import.meta.url)), "ткань убрана по слову Mi");
+});
+
+test("пробное чтение: предложения русским голосом устройства, арабские слова арабским, ничего не тратится (Mi 2026-12-22)", async () => {
+  const text = "«Тяжёлое слово» — это Коран. Значит, قَوْلًا ثَقِيلًا — это речь. Души Пророка ﷺ, чтобы он вынес.";
+  const runs = speechRuns(text);
+  assert.deepEqual(runs.map((r) => r.lang), ["ru", "ru", "ar", "ru", "ru"]);
+  assert.equal(runs[2].text, "قَوْلًا ثَقِيلًا");
+  assert.match(runs[4].text, /Пророка, да благословит его Аллах и приветствует, чтобы/);
+  assert.ok(speechRuns("слово, ".repeat(120)).every((r) => r.text.length <= 180), "длинное предложение рвётся: голос из сети замолкает");
+  assert.deepEqual(speechRuns(" … «» "), []);
+  const V = (name, lang) => ({ name, lang });
+  assert.equal(pickDeviceVoice([V("Milena", "ru-RU"), V("Milena (Enhanced)", "ru-RU"), V("Majed", "ar-001")], "ru").name, "Milena (Enhanced)");
+  assert.equal(pickDeviceVoice([V("Irina", "ru_RU")], "ar"), null);
+  // Чтение доходит до конца; без русского голоса зовётся запасной путь; после «Стоп» не зовётся никто.
+  const said = [];
+  globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+  const synth = (voices) => ({ getVoices: () => voices, cancel() {}, speak(u) { said.push([u.lang, u.text]); setTimeout(() => { u.onstart(); u.onend(); }, 0); } });
+  const play = (voices) => new Promise((ok) => { globalThis.speechSynthesis = synth(voices); sayFree(text, { onEnd: () => ok("end"), onFail: () => ok("fail") }); });
+  try {
+    assert.equal(await play([V("Milena", "ru-RU"), V("Majed", "ar-001")]), "end");
+    assert.deepEqual(said.map((x) => x[0]), ["ru-RU", "ru-RU", "ar-001", "ru-RU", "ru-RU"]);
+    said.length = 0;
+    assert.equal(await play([V("Irina", "ru-RU")]), "end");
+    assert.ok(said.every((x) => x[0] === "ru-RU"), "арабского голоса нет: арабские слова пропускаются");
+    assert.equal(await play([V("Samantha", "en-US")]), "fail");
+    let after = 0;
+    globalThis.speechSynthesis = synth([V("Milena", "ru-RU")]);
+    sayFree(text, { onEnd: () => after++, onFail: () => after++ }).stop();
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(after, 0);
+  } finally { delete globalThis.speechSynthesis; delete globalThis.SpeechSynthesisUtterance; }
+});
+
+test("платный диктор читает только по «Озвучить»: предпросмотр и «Послушать» берут готовую запись", () => {
+  assert.match(fz, /page\.voice\(p\.text, true\)/);
+  assert.match(fz, /page\.voice\(text, p\.state === "voiced"\)/);
+  assert.match(fz, /data-a="say"/);
 });

@@ -194,9 +194,12 @@ test("своё время, название и текст ролика; прош
   await s.json("/queue", { jobId: "a" });
   const at = Date.now() + 90 * MIN;
   let v = await s.json("/queue", { jobId: "b", at, title: "Терпение", text: "О терпении" });
-  assert.deepEqual([v.queue[0].jobId, v.queue[0].at, v.queue[0].pinned, v.queue[0].title, v.queue[0].text], ["b", at, true, "Терпение", "О терпении"]);
-  assert.equal((await s.call(`/queue/${v.queue[0].id}`, { at: Date.now() - 1000 }, "PUT")).status, 400);
-  v = await s.json(`/queue/${v.queue[0].id}`, { at: null }, "PUT");
+  // Который из двух выйдет раньше, зависит от часа, когда идёт тест: ролик «a» встаёт на ближайшее время расписания.
+  assert.deepEqual(v.queue.map((q: any) => q.at), v.queue.map((q: any) => q.at).sort((x: number, y: number) => x - y));
+  const own = v.queue.find((q: any) => q.jobId === "b");
+  assert.deepEqual([own.at, own.pinned, own.title, own.text], [at, true, "Терпение", "О терпении"]);
+  assert.equal((await s.call(`/queue/${own.id}`, { at: Date.now() - 1000 }, "PUT")).status, 400);
+  v = await s.json(`/queue/${own.id}`, { at: null }, "PUT");
   const b = v.queue.find((q: any) => q.jobId === "b");
   assert.equal(b.pinned, false);
   v = await s.json(`/queue/${b.id}`, undefined, "DELETE");

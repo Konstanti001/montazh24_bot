@@ -6,7 +6,7 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
 import { initFrame } from "./frame.js?v=20261221posnum";
-import { mountScreen } from "./screen.js?v=20261221check";
+import { mountScreen } from "./screen.js?v=20261222sizes";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -20,7 +20,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261222pub";
+import { openFactory, webPass } from "./factory.js?v=20261222sizes";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261221qrfit";
 const KEPT = "quran-config";
 /**
@@ -3094,10 +3094,17 @@ const factoryPage = () => ({
   async narrator() { await loadNarrator().catch(() => {}); return S.tf.vp?.voice ? $("tfVoiceName").textContent : "не выбран"; },
   pickVoice: (after) => pickNarrator(after),
   /** «Озвучить»: диктор из «Настройки → Голос» читает текст по кусочкам; ролик потом берёт ровно эти записи. */
-  async voice(text) {
+  async voice(text, kept = false) {
     await loadNarrator();
-    if (!S.tf.vp?.voice) { pickNarrator(); throw new Error("Выберите голос диктора."); }
-    return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfVoiceSlug(), text, voice: S.tf.vp, ranges: ranges() }) });
+    if (!S.tf.vp?.voice) { if (!kept) pickNarrator(); throw new Error("Выберите голос диктора."); }
+    return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfVoiceSlug(), text, voice: S.tf.vp, ranges: ranges(), ...(kept ? { kept: true } : {}) }) });
+  },
+  /** Пробное чтение, когда у устройства нет русского голоса: бесплатный голос Google или Gemini, если подключён. */
+  async freeVoice(text) {
+    await loadNarrator();
+    const list = S.tf.vcfg?.voices || [], v = ["google", "gemini"].map((s) => list.find((x) => x.provider === s && x.gender === "male")).find(Boolean);
+    if (!v) throw new Error("На этом устройстве нет русского голоса для пробного чтения.");
+    return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfVoiceSlug(), text, voice: { ...S.tf.vp, voice: { provider: v.provider, id: v.id }, arabicVoice: null }, ranges: ranges() }) });
   },
   build: () => go(true),
   building: () => $("go").disabled,
