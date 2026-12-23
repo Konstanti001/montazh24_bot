@@ -29,7 +29,7 @@ publish.onError((e, c) => {
   return c.json({ error: "internal" }, 500);
 });
 
-const TITLE_MAX = 100, TEXT_MAX = 2000, READY_MAX = 12, OUT_MAX = 20;
+const TITLE_MAX = 100, TEXT_MAX = 2000, READY_MAX = 12, OUT_MAX = 20, HIDDEN_MAX = 50;
 const isPlatform = (x: unknown): x is Platform => PLATFORMS.includes(x as Platform);
 const videoUrl = (env: Env, key: string) => presign(env, key, "GET", 6 * 3600);
 
@@ -45,8 +45,8 @@ interface JobBits { job_id: string; duration_sec: number | null; output_bytes: n
 
 async function view(env: Env, uid: number) {
   const items = await syncQueue(env, uid);
-  const [accounts, lanes, auto, posts, ready, out] = await Promise.all([
-    listAccounts(env, uid), lanesOf(env, uid), isAuto(env, uid), postNumbers(env, uid), readyReels(env, uid), outReels(env, uid),
+  const [accounts, lanes, auto, posts, ready, out, removed] = await Promise.all([
+    listAccounts(env, uid), lanesOf(env, uid), isAuto(env, uid), postNumbers(env, uid), readyReels(env, uid), outReels(env, uid), removedCount(env, uid),
   ]);
   const own = ownLane(uid);
   const laneName = (id: string, postId: string | null) => {
@@ -76,7 +76,9 @@ async function view(env: Env, uid: number) {
     }),
     lanes: [...lanes.values()].filter((l) => l.id === own || used.has(l.id)).map((l) => ({ id: l.id === own ? "own" : l.id, name: l.name, times: l.times, tz: l.tz })),
     queue,
-    ready: await Promise.all(ready.map(async (j) => ({ jobId: j.job_id, title: itemTexts(j).title, text: itemTexts(j).description, url: await videoUrl(env, j.output_key!), ...reelFacts(j) }))),
+    ready: await Promise.all(ready.map((j) => readyOut(env, j))),
+    // How many finished reels are taken out of «Готовые» («Убранные»).
+    removed,
     out: await Promise.all(out.map(async (g) => {
       const b = g.rows[0]!;
       return {
@@ -96,17 +98,21 @@ async function postNumbers(env: Env, uid: number): Promise<Map<string, number>> 
 }
 
 /** Finished reels that are neither in the queue nor out: the last version of each project. */
-async function readyReels(env: Env, uid: number): Promise<JobBits[]> {
-  return (await env.DB.prepare(
-    `SELECT j.id AS job_id, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title
-       FROM jobs j JOIN projects p ON p.id = j.project_id
+const FINISHED = `FROM jobs j JOIN projects p ON p.id = j.project_id
       WHERE j.user_id = ?1 AND j.status = 'done' AND j.output_key LIKE '%.mp4'
         AND j.id = (SELECT n.id FROM jobs n WHERE n.project_id = j.project_id AND n.status = 'done' AND n.output_key LIKE '%.mp4' ORDER BY n.created_at DESC LIMIT 1)
         AND NOT EXISTS (SELECT 1 FROM publish_queue q JOIN jobs k ON k.id = q.job_id WHERE k.project_id = j.project_id AND q.status = 'queued')
-        AND NOT EXISTS (SELECT 1 FROM publications b WHERE b.job_id = j.id AND b.status IN ('queued', 'uploading', 'done', 'error'))
-      ORDER BY j.created_at DESC LIMIT ?2`,
-  ).bind(uid, READY_MAX).all<JobBits>()).results;
+        AND NOT EXISTS (SELECT 1 FROM publications b WHERE b.job_id = j.id AND b.status IN ('queued', 'uploading', 'done', 'error'))`;
+const isHidden = `EXISTS (SELECT 1 FROM publish_hidden h WHERE h.job_id = j.id)`;
+/** «Готовые», or with `hidden` the ones the person took out of there («Убранные», Mi 2026-12-23); a new version comes back. */
+async function readyReels(env: Env, uid: number, hidden = false): Promise<JobBits[]> {
+  return (await env.DB.prepare(
+    `SELECT j.id AS job_id, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title
+       ${FINISHED} AND ${hidden ? "" : "NOT "}${isHidden} ORDER BY j.created_at DESC LIMIT ?2`,
+  ).bind(uid, hidden ? HIDDEN_MAX : READY_MAX).all<JobBits>()).results;
 }
+const removedCount = async (env: Env, uid: number) => (await env.DB.prepare(`SELECT COUNT(*) AS n ${FINISHED} AND ${isHidden}`).bind(uid).first<{ n: number }>())?.n ?? 0;
+const readyOut = async (env: Env, j: JobBits) => ({ jobId: j.job_id, title: itemTexts(j).title, text: itemTexts(j).description, url: await videoUrl(env, j.output_key!), ...reelFacts(j) });
 
 type OutRow = PublicationRow & JobBits & { own_title: string | null; description: string | null; lane: string | null; post_id: string | null };
 /** What went out (and what is on its way or failed), by reel; for a platform only its last word. */
@@ -202,6 +208,23 @@ publish.put("/settings", async (c) => {
     if (r.data.auto) await syncQueue(c.env, uid);
     await c.env.DB.prepare(`INSERT INTO publish_settings (user_id, auto, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET auto = excluded.auto, updated_at = excluded.updated_at`)
       .bind(uid, r.data.auto ? 1 : 0, Date.now()).run();
+  }
+  return c.json(await view(c.env, uid));
+});
+
+// ---------- «Готовые» ----------
+
+publish.get("/ready/hidden", async (c) => c.json({ reels: await Promise.all((await readyReels(c.env, c.get("user").id, true)).map((j) => readyOut(c.env, j))) }));
+/** Takes a finished reel out of «Готовые» or puts it back (`jobId` left out: all of them). The reel, its file and project stay. */
+publish.put("/ready", async (c) => {
+  const uid = c.get("user").id;
+  const r = z.object({ hidden: z.boolean(), jobId: z.string().min(1).max(80).optional() }).safeParse(await c.req.json().catch(() => null));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  const { hidden, jobId = null } = r.data;
+  if (hidden) {
+    await c.env.DB.prepare(`INSERT OR IGNORE INTO publish_hidden (job_id, user_id, created_at) SELECT j.id, j.user_id, ?2 ${FINISHED} AND (?3 IS NULL OR j.id = ?3)`).bind(uid, Date.now(), jobId).run();
+  } else {
+    await c.env.DB.prepare(`DELETE FROM publish_hidden WHERE user_id = ?1 AND (?2 IS NULL OR job_id = ?2)`).bind(uid, jobId).run();
   }
   return c.json(await view(c.env, uid));
 });

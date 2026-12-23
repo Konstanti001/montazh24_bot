@@ -123,6 +123,8 @@ export async function enqueue(env: Env, uid: number, jobId: string, o: EnqueueOp
   const id = newPubId();
   await env.DB.prepare(`INSERT INTO publish_queue (id, user_id, lane, ord, job_id, post_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(id, uid, o.lane ?? ownLane(uid), o.ord ?? now, jobId, o.postId ?? null, o.title ?? null, now, now).run();
+  // Taken out of «Готовые» and now wanted again: out of the queue it comes back there.
+  await env.DB.prepare(`DELETE FROM publish_hidden WHERE job_id = ? AND user_id = ?`).bind(jobId, uid).run();
   await syncQueue(env, uid, now);
   return id;
 }
