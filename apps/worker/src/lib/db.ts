@@ -1,4 +1,4 @@
-import { parseUiPrefs, type UiPrefs } from "@montazher/shared";
+import { parseQuranPrefs, parseUiPrefs, type QuranReciter, type UiPrefs } from "@montazher/shared";
 import type { Env } from "../env.ts";
 
 export const PLAN_LIMITS: Record<string, number> = { free: 0, start: 20, pro: 100, business: 300 };
@@ -113,6 +113,12 @@ export function isOwner(env: Pick<Env, "OWNER_ID">, userId: number): boolean {
 export async function readUiPrefs(env: Pick<Env, "DB">, userId: number): Promise<UiPrefs> {
   const row = await env.DB.prepare(`SELECT ui_prefs FROM users WHERE id = ?`).bind(userId).first<{ ui_prefs: string | null }>();
   try { return parseUiPrefs(row?.ui_prefs ? JSON.parse(row.ui_prefs) : null); } catch { return {}; }
+}
+
+/** The reciter of the Quran the user picked last («Кто читает»), or null while nothing was picked. */
+export async function lastReciter(env: Pick<Env, "DB">, userId: number): Promise<QuranReciter | null> {
+  const row = await env.DB.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).bind(userId).first<{ quran_prefs: string | null }>();
+  try { return parseQuranPrefs(JSON.parse(row?.quran_prefs ?? "null")).reciter ?? null; } catch { return null; }
 }
 
 /**

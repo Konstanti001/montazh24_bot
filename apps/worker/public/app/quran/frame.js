@@ -259,7 +259,7 @@ export function initFrame(H) {
   /** Страница поставила свои сохранённые настройки (открытие, ответ сервера, сброс): виды читают их заново. */
   const forget = (id) => { if (id) delete per[id]; else Object.keys(per).forEach((k) => delete per[k]); };
 
-  const recOf = () => D.reciters.find((r) => r.id === S.reciter) || D.reciters[0] || { id: "", title: "", ar: "" };
+  const recOf = () => H.recLost?.() ? { id: "", title: "Выберите чтеца", ar: "", lost: true } : D.reciters.find((r) => r.id === S.reciter) || D.reciters[0] || { id: "", title: "", ar: "" };
   // В строке наверху от длинного имени чтеца остаётся фамилия: «Мишари Рашид аль-Афаси» → «аль-Афаси».
   const shortName = (t) => { const w = String(t || "").split(" "); return w.length > 2 && !/[()]/.test(t) ? w[w.length - 1] : String(t || ""); };
   const surahName = (s) => D.surahs[s - 1]?.name || "";
@@ -344,7 +344,7 @@ export function initFrame(H) {
       // Те же тексты, что у подписи в ролике (ayahLabel / ayahRangeLabel в shared).
       label: { name: `${name} · ${an}`, pipe: `${s} | ${an}`, colon: `${s}:${an}`, bars: `| ${s}:${an} |`, namepipe: `${name} | ${an}`, dash: `${s} — ${an}`, diamond: `${s} ◆ ${an}`, dot: `${s} · ${an}`, arabic: `${digits(s)}:${anAr}`, aya: x.a2 ? `${name}, аяты ${an}` : `${name}, аят ${a}`,
         namecolon: `${name} ${s}:${an}`, slash: `${s} / ${an}`, ayahname: x.a2 ? `Аяты ${an} · ${name}` : `Аят ${a} · ${name}`, surahnum: x.a2 ? `Сура ${s} · аяты ${an}` : `Сура ${s} · аят ${a}` },
-      rec: { ar: rec.ar || rec.title, ru: rec.title }, topic: topicOf(x.key),
+      rec: rec.lost ? { ar: "", ru: "" } : { ar: rec.ar || rec.title, ru: rec.title }, topic: topicOf(x.key),
     };
   }
   const selLabel = () => S.rows.map((r) => rowLabel(r, surahName(r.surah))).join(" · ");

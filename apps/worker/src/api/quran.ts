@@ -317,7 +317,8 @@ quran.get("/config", async (c) => {
 
 /**
  * The page saves what the user chose (not the title): in the project it works in (`?project=`), and as the user's
- * last choice, which a new project starts with.
+ * last choice, which a new project starts with. The reciter of the last choice changes only when the user picked one on
+ * the page (`recPicked`): an old project that was only opened must not hand its reciter to the next reels (Mi 2026-12-23).
  */
 quran.put("/prefs", async (c) => {
   const user = c.get("user");
@@ -325,7 +326,13 @@ quran.put("/prefs", async (c) => {
   const prefs = parseQuranPrefs(raw);
   // The picked frames belong to the project (not to the user's usual choice).
   const picked = parsePicked((raw as { picked?: unknown } | null)?.picked);
-  await c.env.DB.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).bind(JSON.stringify(prefs), user.id).run();
+  const last = { ...prefs };
+  if ((raw as { recPicked?: unknown } | null)?.recPicked === false) {
+    const before = (await readPrefs(c.env, user.id)).reciter;
+    if (before) last.reciter = before;
+    else delete last.reciter;
+  }
+  await c.env.DB.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).bind(JSON.stringify(last), user.id).run();
   const pid = c.req.query("project");
   if (pid) await updateState(c.env, user.id, "quran", pid, (s) => ({ ...s, prefs, ...(picked ? { picked } : {}) }));
   return c.json({ ok: true, prefs });
@@ -1515,7 +1522,9 @@ quran.post("/render", async (c) => {
     // «Эльмир Кулиев (запись)» needs no narrator (Mi 2026-12-14); the tafsir may still bring its own.
     if (!((body.trVoice === "kuliev" || body.trVoice === "kuliev1") && ch.translation === "ru.kuliev")) narrator ??= tafsirVoice(body.narrator);
   }
-  const reciter: QuranReciter = isReciterId(body.reciter) ? body.reciter : "ar.alafasy";
+  // Nobody is put in the place of a reciter that was not picked or is gone (Mi 2026-12-23).
+  if (!isReciterId(body.reciter)) return c.json({ error: "bad_reciter", detail: "Выберите, кто будет читать аяты." }, 400);
+  const reciter: QuranReciter = body.reciter;
   // An own reciter («Свои чтецы») reads only the surahs already uploaded and cut into ayahs.
   // «Своя запись» (Mi 2026-12-16): the user's recording reads only the ayahs found in it, and only for this user.
   // «Аяты по темам»: a recording from the collection reads for everyone who may see it.

@@ -500,11 +500,13 @@ test("«В ролик» (Mi 2026-12-22): место библиотеки — г�
 
     // Вид берётся у треда, где он уже одобрен; своя лента одна на все места.
     const c = await json("/factory/cycles", { name: "Слова" });
-    await json(`/factory/cycles/${c.id}/template`, { prefs: { pin: "night", srcOn: false } }, "PUT");
+    await json(`/factory/cycles/${c.id}/template`, { prefs: { pin: "night", srcOn: false, reciter: "ar.alafasy" } }, "PUT");
+    // Чтец — выбранный владельцем последним, а не чтец чужого треда (Mi 2026-12-23).
+    db.prepare("UPDATE users SET quran_prefs = ? WHERE id = ?").run(JSON.stringify({ reciter: "ar.husary" }), OWNER);
     const r = await json("/factory/from-library", { id: place.id, from: 1, to: 5 });
     assert.deepEqual([r.hasTemplate, r.again], [true, false]);
     const feed = await json(`/factory/cycles/${r.cycle}/feed?post=${r.post}`), p = feed.posts[0];
-    assert.equal(feed.cycle.settings.pick, true); assert.equal(feed.template.pin, "night"); assert.ok(!("srcOn" in feed.template), "сноска в этой ленте включена сама");
+    assert.equal(feed.cycle.settings.pick, true); assert.deepEqual([feed.template.pin, feed.template.reciter], ["night", "ar.husary"]); assert.ok(!("srcOn" in feed.template), "сноска в этой ленте включена сама");
     assert.deepEqual([p.id, p.surah, p.from, p.to, p.state, p.lib], [r.post, 73, 1, 5, "review", place.id]);
     assert.equal(p.text, place.ru.replace(/\*\*/g, ""), "текст книги слово в слово");
     assert.equal(p.caption.tall.rows.map((x: any) => x.runs.map((y: any) => y.t).join("")).at(-1), "слова: Катада");

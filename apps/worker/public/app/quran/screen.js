@@ -1345,7 +1345,7 @@ export function mountScreen(A, H) {
   }
   // «Сделать»: сначала шторка «Ролик» с проверкой, собирает её кнопка (запуск и ход сборки ведёт страница, как раньше).
   // Во время сборки кнопка открывает ход сборки с «Отменить сборку». «Контент-завод» ведёт свою кнопку, как раньше.
-  $("make").onclick = () => { pause(); if (building) H.openBuild(); else if (H.factory()) H.go(); else openCheck(); };
+  $("make").onclick = () => { pause(); if (building) H.openBuild(); else if (H.factory()) H.go(); else if (!H.reciterMissing()) openCheck(); };
 
   // ---------- отсвет кадра за экраном ----------
   const ambs = Array.from(app.querySelectorAll(".amb canvas")); let ambT = 0;
@@ -1405,7 +1405,8 @@ export function mountScreen(A, H) {
     const rec = A.recOf();
     dx.querySelector(".dx-rec span").textContent = rec.title;
     // Свою запись и своего чтеца зовут как назвал человек: их имя не сокращаем до последнего слова.
-    $("hs").textContent = /^own\./.test(rec.id) ? rec.title : A.shortName(rec.title);
+    $("hs").textContent = rec.lost || /^own\./.test(rec.id) ? rec.title : A.shortName(rec.title);
+    $("hs").classList.toggle("lost", Boolean(rec.lost));
     hdrFit();
     dx.querySelector(".dx-th").style.display = H.topicsOn() ? "" : "none";
     dx.querySelector(".dx-two").style.display = H.cfg().extras ? "" : "none";
