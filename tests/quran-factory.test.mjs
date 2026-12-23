@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { tailLines, postShots, webPass } from "../apps/worker/public/app/quran/factory.js";
 
-import { pickDeviceVoice, sayFree, speechRuns } from "../apps/worker/public/app/quran/say.js";
+import { pickDeviceVoice, readFree, sayFree, speechRuns } from "../apps/worker/public/app/quran/say.js";
 
 const read = (p) => readFileSync(new URL(`../apps/worker/public/app/${p}`, import.meta.url), "utf8");
 const fz = read("quran/factory.js"), js = read("quran/quran.js"), scr = read("quran/screen.js"), frame = read("quran/frame.js");
@@ -119,7 +119,17 @@ test("пробное чтение: предложения русским гол�
     sayFree(text, { onEnd: () => after++, onFail: () => after++ }).stop();
     await new Promise((ok) => setTimeout(ok, 20));
     assert.equal(after, 0);
-  } finally { delete globalThis.speechSynthesis; delete globalThis.SpeechSynthesisUtterance; }
+    // «Прослушать бесплатно» (Mi 2026-12-23): голоса нет — причина словами, а не тишина; «Стоп» не считается концом.
+    globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+    const free = (voices, t = text) => new Promise((ok) => { globalThis.speechSynthesis = synth(voices); readFree(t, { service: async () => { throw new Error("нет голоса"); }, onEnd: (e) => ok(e?.message ?? "end") }); });
+    assert.equal(await free([V("Milena", "ru-RU")]), "end");
+    assert.equal(await free([V("Samantha", "en-US")]), "нет голоса");
+    assert.equal(await free([V("Milena", "ru-RU")], "قَوْلًا ثَقِيلًا"), "нет голоса", "один арабский без арабского голоса");
+    globalThis.speechSynthesis = synth([V("Milena", "ru-RU")]);
+    readFree(text, { service: async () => { after++; }, onEnd: () => after++ }).stop();
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(after, 0);
+  } finally { delete globalThis.document; delete globalThis.speechSynthesis; delete globalThis.SpeechSynthesisUtterance; }
 });
 
 test("платный диктор читает только по «Озвучить»: предпросмотр и «Послушать» берут готовую запись", () => {

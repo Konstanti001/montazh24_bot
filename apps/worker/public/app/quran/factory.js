@@ -10,14 +10,12 @@
 
 /** Пропуск владельца для входа без Telegram (общий для всего приложения, ../webpass.js). */
 export { webPass } from "../webpass.js";
-import { sayFree } from "./say.js?v=20261222lib";
+import { MIC, sayFree, STOP } from "./say.js?v=20261223prep";
 
 /** То, что принадлежит одному посту; остальной выбор страницы — шаблон цикла (как POST_PREF_KEYS в shared/factory.ts). */
 const POST_KEYS = ["rows", "tafsirText", "tafsirFor", "picked"];
 const CARD = "post:";
 const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-const STOP = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
 const UNLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 7.6-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
 /**
@@ -295,6 +293,17 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     // алиф лям мим»): до 10 мест из книг треда, они встают наверх «Набора», нужные — «＋ В блокнот», потом «Создать текст».
     const findBox = () => (canNb ? `<div class="os-sec">Найти в тафсирах</div><div class="os-grp"><label class="li"><input type="text" class="fz-find" dir="auto" maxlength="300" placeholder="Например: что значит الٓمٓ" aria-label="Что найти в тафсирах к этим аятам" value="${esc(st.found ? st.found.q : "")}"${st.finding ? " disabled" : ""} /></label></div>`
       + `<button type="button" class="gl fz-findb" data-a="find"${st.finding ? " disabled" : ""}>${st.finding ? "Ищу в книгах… до минуты" : "Найти"}</button>` : "");
+    // «Текст для диктора»: пока его не готовили — золотая кнопка (Mi 2026-12-23), потом строка с состоянием.
+    const saidRow = () => {
+      const prep = page.prepLabel(p.text);
+      return prep ? `<button type="button" class="say-prep" data-a="said" data-start="1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4l1.7 4.6a3 3 0 0 0 1.7 1.7L19 12l-4.6 1.7a3 3 0 0 0-1.7 1.7L11 20l-1.7-4.6a3 3 0 0 0-1.7-1.7L3 12l4.6-1.7a3 3 0 0 0 1.7-1.7zM19 3v4M17 5h4"/></svg><span>${esc(prep)}</span></button>`
+        : `<div class="os-grp"><button type="button" class="li" data-a="said"><span class="nm">Текст для диктора</span><span class="val">${esc(page.sayLabel(p.text))}</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>`;
+    };
+    // Меняется, только когда ответ другой: нажатие на кнопку сначала сохраняет поле, и под пальцем она должна остаться той же.
+    const loadSaid = () => {
+      const text = p.text; if (!text || !ok) return;
+      page.unreadSay(text).then(() => { const box = pane.querySelector(".fz-said"), html = saidRow(); if (box && p.text === text && box.dataset.k !== html) { box.dataset.k = html; box.innerHTML = html; } }, () => {});
+    };
     function postPane() {
       const words = p.parts.filter((x) => x.word).map((x) => `<div class="fz-word"><b lang="ar" dir="rtl">${esc(x.word)}</b><span>${esc(x.book || "Моя мысль")} · аят ${esc(ayahNo(x.k))}</span></div>`).join("");
       pane.innerHTML = (p.state === "failed" ? `<div class="os-note fz-err">${esc(p.error || "Пост не получился")}</div>` : p.state === "preparing" ? `<div class="os-note">ИИ собирает текст из книг. Обычно это несколько минут.</div>` : "")
@@ -308,7 +317,7 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
         + (read && !p.text && ok ? `<div class="fz-theme"><b>Только чтение</b><span>Разъяснения нет: ролик — одно чтение руку, «Смонтировать» доступна сразу. Чтобы добавить пояснение, найдите его в тафсирах ниже.</span></div>` : "")
         + (read && !p.text ? "" : `<textarea class="fz-text" maxlength="6000" aria-label="Текст поста, который прочитает диктор"${ok && !st.writing ? "" : " disabled"}>${esc(p.text)}</textarea>`)
         + `<div class="fz-mrow"><div class="fz-meta"></div>${p.text && ok ? `<button type="button" class="fz-say" data-a="say" aria-label="Прослушать текст пробным голосом, бесплатно"></button>` : ""}</div>`
-        + (p.text && ok ? `<div class="os-grp fz-said"><button type="button" class="li" data-a="said"><span class="nm">Текст для диктора</span><span class="val">${esc(page.sayLabel(p.text))}</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>` : "")
+        + (p.text && ok ? `<div class="fz-said">${saidRow()}</div>` : "")
         // «Длина ролика» (Mi 2026-12-20): длиннее — ИИ добирает из набора в блокнот и пишет пост заново.
         + (ok && p.parts.length ? (once
           ? `<div class="fz-len col"><span>Разъяснение</span><div class="sg" role="group" aria-label="Длина разъяснения">${[[AUTO, "Авто"], ...TALKS].map(lenBtn).join("")}</div></div>${lenNote}`
@@ -339,8 +348,10 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
         p.text = text;
         send(`/factory/posts/${p.id}`, () => ({ text }), (r) => { if (p.text === text) { st.dirty = false; Object.assign(p, { state: r.state, edited: r.edited }); } paintDock(); });
         if (cur === p) { stopVoice(); page.setText(text); page.screen().refreshTL(false); }
+        loadSaid();
       };
       st.saveText = save;
+      loadSaid();
       ta.addEventListener("input", () => { count(); clearTimeout(t); t = setTimeout(save, 900); });
       ta.addEventListener("blur", () => { clearTimeout(t); save(); });
     }
@@ -509,7 +520,7 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
         return;
       }
       // Поле сначала сохраняется: диктору показываем тот текст, что в нём сейчас.
-      if (a === "said") { clearTimeout(t); st.saveText?.(); sh.close(); page.openSay(p.text); return; }
+      if (a === "said") { clearTimeout(t); st.saveText?.(); sh.close(); page.openSay(p.text, "", undefined, !!b.dataset.start); return; }
       if (a === "redo") {
         clearTimeout(t);
         const wish = pane.querySelector(".fz-redo-wish")?.value.trim() || "";

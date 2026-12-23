@@ -14,7 +14,7 @@ const page = html.slice(html.indexOf('<section id="tafsirSec"'), html.indexOf("<
 
 test("страница тафсира: группы строк, все прежние поля на месте (их читают сохранение и сборка)", () => {
   for (const id of ["tafsirOn", "tafsir", "tfList", "tfModeSeg", "tfLen", "tfSummarize", "tafsirEdit", "tafsirMeta", "tafsirReload",
-    "tfVoiceLink", "tfVoiceName", "tfSelf", "tfRec", "tfFile", "tfRecState", "tfListen", "tfPlayer", "tfStop", "tfAudio", "tafsirShow", "tfBack"]) {
+    "tfVoiceLink", "tfVoiceName", "tfSelf", "tfRec", "tfFile", "tfRecState", "tfPrep", "tfSay", "tfFree", "tfListen", "tfPlayer", "tfStop", "tfAudio", "tafsirShow", "tfBack"]) {
     assert.ok(page.includes(`id="${id}"`), id);
   }
   assert.match(page, /<select id="tafsir" hidden/);

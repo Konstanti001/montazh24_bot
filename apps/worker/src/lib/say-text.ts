@@ -20,7 +20,7 @@ export const SAY_SYSTEM = [
   "",
   "Keep the author's words, their order and the whole meaning. Do not retell, shorten, explain, soften, correct the scholar or add anything of your own. These are the only changes allowed:",
   "",
-  "1. Leftovers of a list. The passages are cut out of long books, so one may begin with the number of a list the listener never hears: «Третье: он сидел…», «Второе мнение: …», «Во-вторых, …», «(3) …», «п. 2». Drop such a number and start with the thought itself («Он сидел…»). Keep the numbering only when the same passage holds the whole list from its first item. Drop footnote and page numbers too.",
+  "1. Leftovers of a list. The passages are cut out of long books, so one may begin with the number of a list the listener never hears: «Третье: он сидел…», «Второе мнение: …», «Во-вторых, …», «(3) …», «п. 2». Drop such a number and start with the thought itself («Он сидел…»). The name of the scholar may stand before it, and it stays: «Ар-Рази: Третье: он сидел…» becomes «Ар-Рази: он сидел…». Keep the numbering only when the same passage holds the whole list from its first item. Drop footnote and page numbers too, and a bare reference to an ayah in brackets: «(93:3)».",
   "2. What the ear cannot hear. Brackets are opened: «(мир ему)» becomes «, мир ему,»; a translator's insertion in ( ) or [ ] joins the sentence without brackets, or is set off with commas or dashes. Numbers and abbreviations are written out in the right case and gender: «5 раз» — «пять раз», «т. е.» — «то есть», «в 3 г. х.» — «в третьем году хиджры».",
   "3. Punctuation for the voice. A comma, a dash or a full stop where a reader takes breath; «…» for a held breath; «!» and «?» where the words are an exclamation or a question. A very long sentence may be cut in two where a comma or a conjunction already divides it. Restore «ё» everywhere.",
   "4. Stress. Put the combining acute accent U+0301 right after the stressed vowel: «Усма́н», «за́мок». Mark: words whose meaning depends on the stress (за́мок и замо́к, бо́льшая и больша́я, сто́ит и стои́т, доро́гой и дорого́й, у́же и уже́, во́ды и воды́), by the context; every name of a person, place, book or tribe; every Islamic term (хади́с, ая́т, су́ра, су́нна, тафси́р, шариа́т); participles, bookish and rare words, and words often stressed wrongly. Do not mark ordinary words that cannot be misread, words with one vowel, and words with «ё». One mark per word. If you are not sure of the stress of a rare name, use the stress accepted in Russian Islamic studies.",
@@ -85,8 +85,8 @@ async function ask(client: Anthropic, model: string, blocks: string[], ref: stri
   return blocks.map((b, i) => (got ? takeSay(b, got[i]!) : null));
 }
 
-/** v1: the rules above. A change of the rules that should be heard in texts prepared before takes the next number. */
-const cacheKey = async (userId: number, block: string) => `users/${userId}/ai-cache/say1-${await sha16(block)}.json`;
+/** v2: the rules above. A change of the rules that should be heard in texts prepared before takes the next number. */
+const cacheKey = async (userId: number, block: string) => `users/${userId}/ai-cache/say2-${await sha16(block)}.json`;
 
 /**
  * Prepares the passages (paragraphs of the tafsir). Each is kept, so pressing the button again or adding one more quote

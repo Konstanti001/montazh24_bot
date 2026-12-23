@@ -6,7 +6,7 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
 import { initFrame } from "./frame.js?v=20261223fit";
-import { mountScreen } from "./screen.js?v=20261223say";
+import { mountScreen } from "./screen.js?v=20261223prep";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -20,8 +20,9 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, webPass } from "./factory.js?v=20261223say";
-import { openSay } from "./saytext.js?v=20261223say";
+import { openFactory, webPass } from "./factory.js?v=20261223prep";
+import { openSay } from "./saytext.js?v=20261223prep";
+import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261221qrfit";
 const KEPT = "quran-config";
 /**
@@ -816,10 +817,17 @@ function saySoon() {
   SY.t = setTimeout(() => loadSay(text).then(() => { if (tfText() === text) sayShown(); }, () => {}), 600);
 }
 const sayState = (s) => (!s ? "…" : !s.by ? "не подготовлен" : s.missing.length ? "есть новый кусок" : { ai: "подготовлен", hand: "поправлен", asis: "как есть" }[s.by]);
-function sayRow() { $("tfSayState").textContent = sayState(sayOf()); }
+function sayRow() {
+  const s = sayOf(), b = $("tfPrep");
+  $("tfSayState").textContent = sayState(s);
+  // Пока ответа нет, кнопка стоит как стояла: страница не прыгает.
+  if (!tfText() || S.tf.voice === "own" || tfText().length > tfMax()) b.classList.add("hidden");
+  else if (s) { b.classList.toggle("hidden", !unread(s)); b.querySelector("span").textContent = prepLabel(s); }
+}
+const prepLabel = (s) => (s.missing.length ? "Подготовить новый кусок" : "Подготовить для диктора");
 /** Слова диктора стали известны или поменялись: длина и строки на полоске считаются по ним. */
 function sayShown() { sayRow(); tfMetaText(); summary(); screen?.refreshTL(false); }
-async function sayPage({ text = tfText(), goLabel = "", onGo } = {}) {
+async function sayPage({ text = tfText(), goLabel = "", onGo, start = false } = {}) {
   if (!text) return toast("Текста тафсира нет.");
   if (text.length > tfMax()) return toast(ERRORS.tafsir_too_long);
   stopListen();
@@ -828,7 +836,7 @@ async function sayPage({ text = tfText(), goLabel = "", onGo } = {}) {
   showBusy("Открываю текст…");
   try { [state] = await Promise.all([loadSay(text), loadNarrator().catch(() => {})]); } catch (e) { toast(e.message); return; } finally { hideBusy(); }
   openSay({
-    api, toast: (t) => (screen ? screen.toast(t) : toast(t)), haptic, text, state, ref: tfRef(), goLabel, onGo, secOf: (t) => tfSec(t),
+    api, toast: (t) => (screen ? screen.toast(t) : toast(t)), haptic, text, state, start, ref: tfRef(), goLabel, onGo, secOf: (t) => tfSec(t),
     onState(r) {
       const was = sayOf(text)?.say ?? text, seen = heard(text);
       keepSay(text, r);
@@ -836,6 +844,7 @@ async function sayPage({ text = tfText(), goLabel = "", onGo } = {}) {
       if ((r.say ?? text) !== was) FZ?.saidChanged(text);
       if (tfText() === text) (seen !== r.plain ? sayShown : sayRow)();
     },
+    freeVoice,
     async hear(plain, say) {
       if (!S.tf.vp?.voice) { pickNarrator(); throw new Error("Выберите голос диктора."); }
       return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug, text: plain, say, voice: S.tf.vp, ranges: ranges() }) });
@@ -1040,7 +1049,29 @@ function stopListen() {
   const a = $("tfAudio");
   a.pause(); a.onended = null;
   $("tfPlayer").classList.add("hidden");
-  $("tfListen").textContent = "Прослушать";
+  $("tfListen").textContent = S.tf.voice === "own" ? "Прослушать" : "Озвучить диктором";
+  $("tfFree").classList.toggle("hidden", S.tf.voice === "own");
+  stopFree();
+}
+// Бесплатный диктор (Mi 2026-12-23): голос телефона читает тот же текст, что получит платный, без ударений и интонаций.
+let freeRun = null;
+function paintFree() { $("tfFree").innerHTML = `${freeRun ? STOP : MIC}<span>${freeRun ? "Стоп" : "Прослушать бесплатно"}</span>`; }
+function stopFree() { if (!freeRun) return; const r = freeRun; freeRun = null; r.stop(); paintFree(); }
+function listenFree() {
+  haptic();
+  if (freeRun) return stopFree();
+  const text = heard();
+  if (!text) return toast("Текста тафсира нет.");
+  stopListen();
+  freeRun = readFree(text, { service: freeVoice, onEnd(e) { freeRun = null; paintFree(); if (e) toast(e.message); } });
+  paintFree();
+}
+/** Когда у устройства нет русского голоса: бесплатный голос Google или Gemini, если подключён. */
+async function freeVoice(text) {
+  await loadNarrator();
+  const list = S.tf.vcfg?.voices || [], v = ["google", "gemini"].map((s) => list.find((x) => x.provider === s && x.gender === "male")).find(Boolean);
+  if (!v) throw new Error("На этом устройстве нет русского голоса для пробного чтения.");
+  return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfVoiceSlug(), text, voice: { ...S.tf.vp, voice: { provider: v.provider, id: v.id }, arabicVoice: null }, ranges: ranges() }) });
 }
 function playParts(parts, rate) {
   const run = { parts, i: 0 };
@@ -1056,7 +1087,7 @@ function playParts(parts, rate) {
     a.src = parts[run.i].url;
     a.playbackRate = rate;
     a.onended = () => { const pause = parts[run.i]?.pause || 0; run.i++; setTimeout(step, pause * 1000); };
-    a.play().catch(() => toast("Нажмите «Прослушать» ещё раз."));
+    a.play().catch(() => toast("Нажмите ещё раз."));
   };
   step();
 }
@@ -1209,7 +1240,9 @@ function initTafsir() {
   $("tfSelf").addEventListener("change", () => setTfVoice($("tfSelf").checked ? "own" : "tts"));
   $("tfVoiceLink").onclick = pickNarrator;
   $("tfListen").onclick = () => listenTafsir();
+  $("tfFree").onclick = listenFree;
   $("tfSay").onclick = () => { haptic(); sayPage({ goLabel: "Озвучить", onGo: () => listenTafsir(true) }); };
+  $("tfPrep").onclick = () => { haptic(); sayPage({ goLabel: "Озвучить", onGo: () => listenTafsir(true), start: true }); };
   $("tfStop").onclick = stopListen;
   $("tfRec").onclick = toggleRecord;
   $("tfFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) uploadOwn(f, `Файл «${f.name.slice(0, 40)}»`); };
@@ -3077,7 +3110,7 @@ const H = {
   trace: (m) => trace(m),
   openThemes: () => $("themesBtn").click(),
   listenToggle: () => listenToggle(),
-  stopListen() { if (S.listening) stopReciter(); if (S.trPlay) stopTrListen(); if (S.tf.play) stopListen(); },
+  stopListen() { if (S.listening) stopReciter(); if (S.trPlay) stopTrListen(); if (S.tf.play || freeRun) stopListen(); },
   pickLook: (id, f) => applyLook(id, f, true),
   rowsChanged() { changed(); keepChoice(); },
   go: () => go(),
@@ -3179,7 +3212,9 @@ const factoryPage = () => ({
   heard: (text) => heard(text),
   sayLabel: (text) => sayState(sayOf(text)),
   async unreadSay(text) { return unread(await loadSay(text)); },
-  openSay: (text, goLabel, onGo) => sayPage({ text, goLabel, onGo }),
+  /** Надпись золотой кнопки, пока текст не подготовлен; "" — уже смотрели, null — сервер ещё не ответил. */
+  prepLabel: (text) => { const s = sayOf(text); return !s ? null : unread(s) ? prepLabel(s) : ""; },
+  openSay: (text, goLabel, onGo, start) => sayPage({ text, goLabel, onGo, start }),
   setText(t) { $("tafsirEdit").value = t; S.tf.for = tfSig(); tfMeta(); summary(); },
   /** Завод (Mi 2026-12-20: «как посмотреть, какие настройки озвучки, и отредактировать»): голос диктора строкой под кнопками. */
   async narrator() { await loadNarrator().catch(() => {}); return S.tf.vp?.voice ? $("tfVoiceName").textContent : "не выбран"; },
@@ -3190,13 +3225,7 @@ const factoryPage = () => ({
     if (!S.tf.vp?.voice) { if (!kept) pickNarrator(); throw new Error("Выберите голос диктора."); }
     return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfVoiceSlug(), text, voice: S.tf.vp, ranges: ranges(), ...(kept ? { kept: true } : {}) }) });
   },
-  /** Пробное чтение, когда у устройства нет русского голоса: бесплатный голос Google или Gemini, если подключён. */
-  async freeVoice(text) {
-    await loadNarrator();
-    const list = S.tf.vcfg?.voices || [], v = ["google", "gemini"].map((s) => list.find((x) => x.provider === s && x.gender === "male")).find(Boolean);
-    if (!v) throw new Error("На этом устройстве нет русского голоса для пробного чтения.");
-    return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfVoiceSlug(), text, voice: { ...S.tf.vp, voice: { provider: v.provider, id: v.id }, arabicVoice: null }, ranges: ranges() }) });
-  },
+  freeVoice,
   build: () => go(true),
   building: () => $("go").disabled,
 });
