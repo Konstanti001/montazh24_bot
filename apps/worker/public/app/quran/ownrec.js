@@ -3,10 +3,11 @@
 // находит суру и аяты и режет запись на аяты → «Нашли: Ат-Тауба 128–129», имя чтеца, «Вырезать повторы» → «Готово»
 // ставит эти аяты в шаг 1 и запись чтецом. Если сервер ошибся, аяты можно указать самому.
 import { pushBack } from "../backstack.js";
+import { downloadLink } from "../save.js";
 import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261220fzm";
 import { mountCutPlayer } from "./cutcompare.js?v=20261220sf2";
-import { openRecManual } from "./recmanual.js?v=20261217manual";
+import { openRecManual } from "./recmanual.js?v=20261223mp3";
 import { checkRows, fileFolder, fileSha, fmtDur, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261223tags";
 
 const tg = () => globalThis.Telegram?.WebApp;
@@ -21,6 +22,7 @@ const ICON_PLAY = svg('<path d="M8 5.5v13l10.5-6.5z"/>', "or-ic");
 const ICON_PAUSE = svg('<rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/>', "or-ic");
 const ICON_FILES = svg('<path d="M15 3H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7z"/><path d="M15 3v4h4"/><path d="M3 8v11a2 2 0 0 0 2 2h9"/>', "or-ic");
 const ICON_FOLDER = svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', "or-ic");
+const ICON_SAVE = svg('<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/>', "or-ic");
 const ICON_STACK = svg('<rect x="4" y="9" width="16" height="11" rx="2"/><path d="M6.5 6h11M9 3h6"/>', "or-ic");
 const BACK = svg('<path d="M15 6l-6 6 6 6"/>', "or-backic");
 const ICON_NOTE = svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', "or-noteic");
@@ -84,9 +86,6 @@ const sameCut = (a, b) => CUT_SLIDERS.every(({ k }) => Math.abs((a?.[k] ?? 0) - 
 
 /** Запись с метками медиа запрещённой организации: наши теги не ставим, в «Кто читает» и ролики не идёт. */
 const MARKED_HINT = "запрещённое медиа";
-/** Что было написано в самом файле, одной строкой. */
-export const fileTagsLine = (r) => [...new Set([r?.fileTags?.title, r?.fileTags?.artist, r?.fileTags?.album].filter(Boolean))].map((t) => `\u2068${t}\u2069`).join(" · ");
-
 /** Запись ещё в работе у сервера (ждёт очереди, слушается, режется). */
 const isBusy = (r) => Boolean(r) && (r.status === "queued" || r.status === "finding" || r.status === "cutting");
 
@@ -163,6 +162,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   let recorder = null;
   let list = [];
   let fromBatch = false; // запись открыта из списка «На проверку»: «Принять» возвращает к нему
+  let readerName = ""; // «Чтец» над «Выбрать файл»
   let busyBatch = false; // идёт загрузка пачки: экран не перерисовывается опросом
 
   const section = (title) => { if (title) scroll.append(el("div", "rc-sec", title)); const g = el("div", "rc-grp"); scroll.append(g); return g; };
@@ -185,13 +185,17 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     rec = null;
     fromBatch = false;
     scroll.innerHTML = "";
+    // Чтец до загрузки (Mi 2026-12-23: «поле ввода „Чтец“… он и прописывается в MP3»): подпишет все файлы, что выберут.
+    const who = input(section("Чтец"), readerName, "Например, неизвестный исполнитель");
+    who.dir = "auto";
+    who.oninput = () => { readerName = who.value; };
     const g = section("");
     row(g, { icon: ICON_FILE, text: "Выбрать файл", onClick: () => file.click() });
     row(g, { icon: ICON_FILES, text: "Выбрать много файлов", onClick: () => many.click() });
     if (canDir) row(g, { icon: ICON_FOLDER, text: "Папку целиком", onClick: () => dir.click() });
     const micRow = row(g, { icon: ICON_MIC, text: recorder ? "Стоп" : "Записать голосом", cls: recorder ? "or-rec" : "", onClick: toggleRecord });
     micRow.id = "orMic";
-    note("Сервер сам узнает суру и аяты.");
+    note("Сервер сам узнает суру и аяты. Теги и картинка из файла не берутся.");
     let wait = null, off = 0;
     try {
       const r = await api("/quran/recs");
@@ -336,7 +340,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     try {
       // Хэш файла (Mi 2026-12-17): тот же файл второй раз не грузим, готовый разбор того же файла приходит сразу.
       const sha = await fileSha(blob);
-      const r = await api("/quran/recs/batch", { method: "POST", body: JSON.stringify({ single: true, files: [{ name, bytes: blob.size, sha }] }) });
+      const r = await api("/quran/recs/batch", { method: "POST", body: JSON.stringify({ single: true, name: readerName, files: [{ name, bytes: blob.size, sha }] }) });
       const it = r.items?.[0] || {};
       if (it.kind === "had") {
         toast(`Этот файл уже загружен${it.label ? `: ${it.label}` : ""}.`);
@@ -424,7 +428,6 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     if (rec.marked) {
       mediaHead(false);
       note("В файле метки медиа запрещённой организации. Такая запись не идёт в «Кто читает» и ролики, наши теги на неё не ставятся.", "or-warn");
-      if (fileTagsLine(rec)) note(`В файле: ${fileTagsLine(rec)}`, "or-filetags");
       if (fromBatch) removeRow(section(""));
       return;
     }
@@ -445,11 +448,6 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     const who = section("Чтец");
     const nameRu = input(who, rec.name, "Как подписать чтеца");
     const nameAr = input(who, rec.nameAr, "Имя по-арабски, если нужно", "rtl");
-    // Теги файла в подписи сами не идут (Mi 2026-12-23), но видны; имя чтеца из файла можно взять одним нажатием.
-    if (rec.fileReader && !rec.name && !rec.nameAr) {
-      const take = row(who, { text: `Взять из файла: ${rec.fileReader}`, cls: "or-link", onClick: () => { (/[\u0600-\u06ff]/.test(rec.fileReader) ? nameAr : nameRu).value = rec.fileReader; take.remove(); } });
-    }
-    if (fileTagsLine(rec)) note(`В файле было: ${fileTagsLine(rec)}`, "or-filetags");
     // Склейки: повторы, сглаживание, тишина, вдох. Меняются здесь, «Нарезать заново» режет запись из файла на сервере
     // (загружать снова не нужно), «Послушать» играет аяты записи подряд, как в ролике.
     const opt = section("Склейки");
@@ -521,6 +519,13 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     dirty();
     const lg = section("");
     const lr = row(lg, { icon: ICON_PLAY, text: "Послушать нарезку", cls: "or-listen", onClick: () => toggleListen(lr) });
+    // MP3 с нашими тегами: название, чтец из поля выше и своя картинка (Mi 2026-12-23).
+    if (rec.mp3) row(lg, { icon: ICON_SAVE, text: "Скачать MP3", cls: "or-mp3", onClick: async () => {
+      try {
+        rec = { ...rec, ...(await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ name: nameRu.value, nameAr: nameAr.value, title: title.value }) })) };
+        downloadLink(await api(`/quran/rec/${rec.id}/mp3`));
+      } catch (e) { toast(e.message); }
+    } });
     // Запись пачки ждёт проверки: «Принять» отправляет её в «Кто читает» и возвращает к списку пачки.
     const waiting = Boolean(rec.review) && !rec.hidden;
     const done = el("button", "or-done", rec.hidden ? "Вернуть в «Кто читает»" : waiting ? "Принять" : "Готово");
@@ -685,7 +690,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       haptic();
       go.disabled = true;
       try {
-        const b = await api("/quran/recs/batch", { method: "POST", body: JSON.stringify({ files: metas }) });
+        const b = await api("/quran/recs/batch", { method: "POST", body: JSON.stringify({ files: metas, name: readerName }) });
         await uploadBatch(b.items.filter((x) => x.uploadUrl).map((x) => ({ ...x, file: files[x.i] })));
       } catch (e) { toast(e.message); go.disabled = false; }
     };
@@ -700,7 +705,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   async function uploadBatch(todo) {
     busyBatch = true;
     stopPoll();
-    const failed = [];
+    const failed = [], refused = [];
     let doneBytes = 0;
     const total = todo.reduce((s, x) => s + x.file.size, 0) || 1;
     scroll.innerHTML = "";
@@ -714,12 +719,22 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       try {
         await putFile(x.uploadUrl, x.file, (p) => bar((doneBytes + p * x.file.size) / total));
         await api(`/quran/rec/${x.id}/start`, { method: "POST" });
-      } catch { failed.push(x); }
+      } catch (e) { (e.code === "marked" ? refused : failed).push(x); }
       doneBytes += x.file.size;
       bar(doneBytes / total);
     }
     busyBatch = false;
     if (open !== root) return;
+    // Файл с метками запрещённого медиа сервер не берёт: повторять загрузку нечего, называем файлы.
+    if (refused.length) {
+      scroll.innerHTML = "";
+      note(`Не приняты: ${refused.length} ${plural(refused.length, "файл", "файла", "файлов")}. Причина: метки медиа запрещённой организации.`, "or-strong");
+      note(refused.map((x) => x.file.name).join(", "));
+      const rg = section("");
+      if (failed.length) row(rg, { text: `Загрузить ещё раз остальные (${failed.length})`, onClick: () => uploadBatch(failed) });
+      row(rg, { text: "К пачке", chev: true, onClick: showBatch });
+      return;
+    }
     if (failed.length) {
       scroll.innerHTML = "";
       note(`Не загрузились: ${failed.length} ${plural(failed.length, "файл", "файла", "файлов")}.`, "or-strong");
