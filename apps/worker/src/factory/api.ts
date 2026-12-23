@@ -5,7 +5,7 @@ import {
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
-import { addSubtopic, countUses, isOwner, laneChanged, notebookKey, putLane, queueReel, QuranError, reelTitle, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, countUses, isOwner, laneChanged, notebookKey, putLane, queueReel, queueSummary, QuranError, reelTitle, type Env, type UserRow } from "./bridge.ts";
 import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
@@ -76,6 +76,16 @@ factory.get("/meta", (c) => c.json({
 factory.get("/cycles", async (c) => {
   const list = await listCycles(c.env, c.get("user").id);
   return c.json({ cycles: await Promise.all(list.map((x) => cycleView(c.env, x))) });
+});
+/**
+ * Главная завода (Mi 2026-12-23: «заходишь — и всё на одной странице… каша»): треды, разовые ролики и лента «Из
+ * библиотеки» одним списком и то, что после монтажа: сколько роликов ждёт выхода, когда ближайший и сколько вышло.
+ * Сбой очереди публикаций главную не роняет: без `pipe` она показывает только свои счётчики.
+ */
+factory.get("/home", async (c) => {
+  const uid = c.get("user").id;
+  const [list, pipe] = await Promise.all([listCycles(c.env, uid), queueSummary(c.env, uid).catch((e) => { console.error("factory home: queue", e); return null; })]);
+  return c.json({ cycles: await Promise.all(list.map((x) => cycleView(c.env, x))), pipe });
 });
 factory.post("/cycles", async (c) => {
   const user = c.get("user");

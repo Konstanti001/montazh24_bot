@@ -103,6 +103,37 @@ export async function syncQueue(env: Env, uid: number, now = Date.now()): Promis
   if (save.length) await env.DB.batch(save);
   return items.sort((a, b) => (a.slot_at ?? 0) - (b.slot_at ?? 0) || a.ord - b.ord);
 }
+/**
+ * What comes after the build, for the pages of «Контент-завод» (Mi 2026-12-23: «чтобы был порядок», «довести один тред
+ * до финала»): how many reels wait, when the next one goes out, how many are out, where to, and the same for every lane
+ * (a thread's id, `own` for the reels made one by one). Null where publishing is closed.
+ */
+export interface QueueSummary {
+  auto: boolean; queued: number; nextAt: number | null; out: number; platforms: Platform[];
+  lanes: Record<string, { queued: number; nextAt: number | null }>;
+}
+export async function queueSummary(env: Env, uid: number, now = Date.now()): Promise<QueueSummary | null> {
+  if (!publishEnabled(env, uid)) return null;
+  const items = await syncQueue(env, uid, now);
+  const [auto, accounts, out] = await Promise.all([
+    isAuto(env, uid), listAccounts(env, uid),
+    env.DB.prepare(`SELECT COUNT(DISTINCT job_id) AS n FROM publications WHERE user_id = ? AND status = 'done'`).bind(uid).first<{ n: number }>(),
+  ]);
+  const own = ownLane(uid), lanes: QueueSummary["lanes"] = {};
+  let nextAt: number | null = null;
+  // `items` come sorted by time, so the first reel of a lane that has somewhere to go is the lane's next one.
+  for (const q of items) {
+    const l = (lanes[q.lane === own ? "own" : q.lane] ??= { queued: 0, nextAt: null });
+    l.queued++;
+    if (q.slot_at === null || q.slot_at < now || !targetsOf(q, accounts).length) continue;
+    l.nextAt ??= q.slot_at;
+    nextAt ??= q.slot_at;
+  }
+  return {
+    auto, queued: items.length, nextAt, out: out?.n ?? 0, lanes,
+    platforms: PLATFORMS.filter((p) => accounts.some((a) => a.platform === p && a.enabled === 1 && !a.error)),
+  };
+}
 /** A build ended without a video: the queue is looked at now, not at the engine's next turn. Never throws. */
 export async function jobGone(env: Env, jobId: string): Promise<void> {
   try {

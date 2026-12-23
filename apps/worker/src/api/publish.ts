@@ -11,6 +11,7 @@ import {
   accessToken, APPS, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORMS, platformReady,
   publishEnabled, PublishError, saveAccount, type Platform, type PublicationRow,
 } from "../lib/publish.ts";
+import { reelReciter } from "../lib/publish-caption.ts";
 import { presign } from "../lib/r2.ts";
 
 /**
@@ -41,7 +42,7 @@ function reelFacts(r: { duration_sec: number | null; format: string | null; outp
   return { sec: r.duration_sec, format: r.format ?? "9:16", short: isShorts(r.duration_sec, r.format), issues };
 }
 
-interface JobBits { job_id: string; duration_sec: number | null; output_bytes: number | null; output_key: string | null; text_spec: string | null; format: string | null; project_title: string | null }
+interface JobBits { job_id: string; duration_sec: number | null; output_bytes: number | null; output_key: string | null; text_spec: string | null; format: string | null; project_title: string | null; made?: number }
 
 async function view(env: Env, uid: number) {
   const items = await syncQueue(env, uid);
@@ -57,7 +58,7 @@ async function view(env: Env, uid: number) {
     const t = itemTexts(q);
     return {
       id: q.id, jobId: q.job_id, title: t.title, text: t.description, from: laneName(q.lane, q.post_id), at: q.slot_at, pinned: q.pinned === 1,
-      ready: itemReady(q), url: itemReady(q) ? await videoUrl(env, q.output_key!) : null, ...reelFacts(q),
+      ready: itemReady(q), url: itemReady(q) ? await videoUrl(env, q.output_key!) : null, reciter: reelReciter(q), ...reelFacts(q),
       // null: the platforms switched on in the panel; a list: the reel's own checkboxes.
       targets: q.targets ? (JSON.parse(q.targets) as Platform[]) : null, to: targetsOf(q, accounts),
     };
@@ -76,12 +77,13 @@ async function view(env: Env, uid: number) {
     }),
     lanes: [...lanes.values()].filter((l) => l.id === own || used.has(l.id)).map((l) => ({ id: l.id === own ? "own" : l.id, name: l.name, times: l.times, tz: l.tz })),
     queue,
-    ready: await Promise.all(ready.map(async (j) => ({ jobId: j.job_id, title: itemTexts(j).title, text: itemTexts(j).description, url: await videoUrl(env, j.output_key!), ...reelFacts(j) }))),
+    // «Готовые» (Mi 2026-12-23): у каждого ролика видно, кто читает и когда он собран, чтобы чужой чтец не ушёл в очередь незамеченным.
+    ready: await Promise.all(ready.map(async (j) => ({ jobId: j.job_id, title: itemTexts(j).title, text: itemTexts(j).description, url: await videoUrl(env, j.output_key!), reciter: reelReciter(j), made: j.made ?? null, ...reelFacts(j) }))),
     out: await Promise.all(out.map(async (g) => {
       const b = g.rows[0]!;
       return {
         jobId: b.job_id, title: itemTexts({ ...b, title: b.own_title }).title, from: b.lane ? laneName(b.lane, b.post_id) : "Из чата бота", at: Math.max(...g.rows.map((r) => r.updated_at)),
-        url: b.output_key ? await videoUrl(env, b.output_key) : null, ...reelFacts(b),
+        url: b.output_key ? await videoUrl(env, b.output_key) : null, reciter: reelReciter(b), ...reelFacts(b),
         posts: g.rows.map((r) => ({ id: r.id, platform: r.platform, status: r.status, url: r.url, error: r.error, note: r.note, isShort: r.is_short === null ? null : r.is_short === 1, checked: r.checked_at !== null, privacy: r.privacy })),
       };
     })),
@@ -98,7 +100,7 @@ async function postNumbers(env: Env, uid: number): Promise<Map<string, number>> 
 /** Finished reels that are neither in the queue nor out: the last version of each project. */
 async function readyReels(env: Env, uid: number): Promise<JobBits[]> {
   return (await env.DB.prepare(
-    `SELECT j.id AS job_id, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title
+    `SELECT j.id AS job_id, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, j.created_at AS made
        FROM jobs j JOIN projects p ON p.id = j.project_id
       WHERE j.user_id = ?1 AND j.status = 'done' AND j.output_key LIKE '%.mp4'
         AND j.id = (SELECT n.id FROM jobs n WHERE n.project_id = j.project_id AND n.status = 'done' AND n.output_key LIKE '%.mp4' ORDER BY n.created_at DESC LIMIT 1)
