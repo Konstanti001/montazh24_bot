@@ -174,7 +174,8 @@ test("«наши теги» (Mi 2026-12-23): the file's title, reader and cover 
   x = get();
   const out = recOut(x);
   assert.equal(out.title, "Ат-Тауба 128–129");
-  assert.equal(out.fileReader, "Mishary Alafasy");
+  assert.equal(out.fileReader, "", "the file's tags are not shown");
+  assert.equal("fileTags" in out, false);
   assert.equal(out.foreign, false);
   const [rc] = await recRecitersFor(env, USER);
   assert.equal(rc!.title, "Ат-Тауба 128–129");
@@ -310,7 +311,7 @@ test("«Указать аяты самому»: что услышала нейр
   assert.ok(look.src.startsWith("https://") && look.src.includes(encodeURIComponent(cur.src_key).replace(/%2F/g, "/")));
   assert.deepEqual(look.heard?.words, [[1.2, "قال"], [1.6, "يبني"]]);
   assert.deepEqual(look.guess, [12]);
-  assert.equal(look.tags.artist, "القارئ");
+  assert.equal("tags" in look, false);
   // Before the words were kept: nothing heard, the page offers to run the search again.
   objects.delete(recHeardKey(cur.reciter_id));
   assert.equal((await recLook(env, cur)).heard, null);

@@ -10,6 +10,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { FACTORY_QURAN_STYLE, globalAyah, mergeUiPrefs, QURAN_PIN_LOOKS, QURAN_STD_CARD } from "@montazher/shared";
+import { recMp3Response } from "../../apps/worker/src/lib/rec-mp3.ts";
 import { readUiPrefs } from "../../apps/worker/src/lib/db.ts";
 import { execFileSync } from "node:child_process";
 import { cutArgs, keptParts, wordSegments } from "../../media-engine/src/align.ts";
@@ -50,10 +51,17 @@ const body = (v: string | Uint8Array | ArrayBuffer) => ({
   json: async () => JSON.parse(typeof v === "string" ? v : new TextDecoder().decode(v)),
   arrayBuffer: async () => (typeof v === "string" ? new TextEncoder().encode(v).buffer : v),
 });
+// Поток Cloudflare с известной длиной: на стенде хватает обычного.
+(globalThis as { FixedLengthStream?: unknown }).FixedLengthStream ??= class { constructor() { return new TransformStream(); } };
 const BUCKET = {
-  head: async (k: string) => (stored.has(k) ? {} : null),
-  get: async (k: string) => (stored.has(k) ? body(stored.get(k)!) : null),
-  put: async (k: string, v: string | Uint8Array | ArrayBuffer) => void stored.set(k, v),
+  head: async (k: string) => (stored.has(k) ? { size: Buffer.from(stored.get(k) as string).length } : null),
+  get: async (k: string, o?: { range?: { offset: number; length: number } }) => {
+    if (!stored.has(k)) return null;
+    if (!o?.range) return body(stored.get(k)!);
+    const part = new Uint8Array(Buffer.from(stored.get(k) as string)).slice(o.range.offset, o.range.offset + o.range.length);
+    return { ...body(part), arrayBuffer: async () => part.buffer, body: new Blob([part]).stream() };
+  },
+  put: async (k: string, v: string | Uint8Array | ArrayBuffer | ReadableStream) => void stored.set(k, v instanceof ReadableStream ? new Uint8Array(await new Response(v).arrayBuffer()) : v),
   delete: async (k: string | string[]) => { for (const x of [k].flat()) stored.delete(x); },
   list: async ({ prefix }: { prefix: string }) => ({ objects: [...stored.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }),
 };
@@ -375,6 +383,10 @@ http.createServer(async (req, res) => {
       if (r) stored.set(r.src_key, Buffer.concat(chunks));
       res.writeHead(200, { "access-control-allow-origin": "*" });
       return res.end();
+    }
+    if (u.startsWith("/dl/rec/")) {
+      const r = await recMp3Response(env as never, path.basename(u), Number(url.searchParams.get("e")), url.searchParams.get("s") ?? "", () => {});
+      return send(res, r.status, r.headers.get("content-type") ?? "text/plain", Buffer.from(await r.arrayBuffer()));
     }
     if (u.startsWith("/stand-r2/")) {
       // Ссылки на хранилище (обложки записей) вместо R2.

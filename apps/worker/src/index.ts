@@ -1,4 +1,5 @@
 import { taggedResponse } from "./lib/own-meta.ts";
+import { recMp3Response } from "./lib/rec-mp3.ts";
 import { Hono, type Context } from "hono";
 import type { RenderCallback, Word } from "@montazher/shared";
 import type { Env, RenderMessage } from "./env.ts";
@@ -105,6 +106,8 @@ app.post("/factory-login", webLogin);
 // «Скачать MP3 с данными» своего чтеца (Mi 2026-12-20): ссылку подписывает админка, телефон открывает её без initData.
 app.get("/dl/own/:rid/:surah", (c) =>
   taggedResponse(c.env, c.req.param("rid"), Number(c.req.param("surah")), Number(c.req.query("e")), c.req.query("s") ?? "", (p) => c.executionCtx.waitUntil(p)));
+// «Скачать MP3» своей записи с нашими тегами (Mi 2026-12-23).
+app.get("/dl/rec/:id", (c) => recMp3Response(c.env, c.req.param("id"), Number(c.req.query("e")), c.req.query("s") ?? "", (p) => c.executionCtx.waitUntil(p)));
 app.route("/api", api);
 
 export default {
