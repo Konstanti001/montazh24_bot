@@ -578,6 +578,8 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* Подпись книги, арабской и русской (Mi 2026-12-19): что это за книга. Как подписи книг в «Цитатах»: 13 px серым, тем же цветом, что «1 166 знаков». */
 #tafsirSec #tfList .tf-nm small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.3; color: var(--hint); }
 #tafsirSec .tf-act { justify-content: center; color: var(--accent-light); font-weight: 600; }
+#tafsirSec .tf-act.hidden { display: none; }
+#tafsirSec .tf-act svg { width: 20px; height: 20px; margin-right: -4px; fill: currentColor; }
 #tafsirSec .tf-tick { flex: none; width: 14px; height: 8px; margin: -4px 4px 0 0; border-left: 2.2px solid var(--accent-light); border-bottom: 2.2px solid var(--accent-light); transform: rotate(-45deg); opacity: 0; transition: opacity .15s; }
 #tafsirSec [aria-checked="true"] .tf-tick { opacity: 1; }
 #tafsirSec .tf-li .switch { flex: none; }
@@ -1248,8 +1250,14 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 @media (max-width: 350px) { .sy-h b { font-size: 15px; } }
 .sy-b { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 8px 20px 24px; }
 .sy-b > *, .sy-e > *, .sy-pan > *, .sy-f > * { width: 100%; max-width: 600px; margin-left: auto; margin-right: auto; }
-.sy-top { display: flex; align-items: flex-start; gap: 8px; }
-.sy-state { flex: 1; margin: 0; padding: 12px 0; font-size: 15px; line-height: 1.35; color: var(--hint); }
+/* Бесплатный диктор и «Отменить» всегда под рукой: строка держится сверху, пока текст листают. */
+.sy-top { position: sticky; top: -8px; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: 52px; background: var(--bg); }
+.sy .sy-free { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 10px; border-radius: 18px; font-size: 15px; font-weight: 600; background: rgba(118, 118, 128, .24); }
+.sy .sy-free::before { content: ""; position: absolute; inset: -4px 0; }
+.sy .sy-free svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
+.sy .sy-free.on { color: var(--accent-light); }
+.sy .sy-free:disabled { opacity: .4; }
+.sy-state { margin: 0; padding: 4px 0 12px; font-size: 15px; line-height: 1.35; color: var(--hint); }
 .sy .sy-ic { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -12px; color: var(--accent-light); }
 .sy .sy-ic:disabled { color: rgba(235, 235, 245, .3); opacity: 1; }
 .sy-text { padding: 4px 0 8px; font-size: 19px; line-height: 1.7; overflow-wrap: anywhere; transition: opacity .2s; }
@@ -1303,6 +1311,12 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .sy .sy-go:active { transform: scale(.98); }
 .sy .sy-go:disabled { opacity: .7; }
 .sy .sy-f .sy-link { display: block; width: 100%; font-size: 16px; }
+/* «Подготовить для диктора» под текстом тафсира и поста: та же золотая кнопка, что на самой странице. */
+#app .say-prep, #tafsirSec .say-prep { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 50px; margin: 12px 0 0; padding: 0 12px; border: 0; border-radius: 14px; box-shadow: none;
+  font-size: 17px; font-weight: 600; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); -webkit-tap-highlight-color: transparent; }
+#app .say-prep.hidden, #tafsirSec .say-prep.hidden { display: none; }
+#app .say-prep:active, #tafsirSec .say-prep:active { transform: scale(.98); }
+.say-prep svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sy-spin { width: 18px; height: 18px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: sy-spin .9s linear infinite; }
 @keyframes sy-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .sy { transition: opacity .2s; transform: none; } .sy-pan { animation: none; } }

@@ -6,6 +6,7 @@
 // абзаца, пауза, «Убрать слово», прослушать одно предложение. «Править» — обычное поле с теми же знаками на кнопках.
 // Обычный текст (для кадра, паспорта и сноски) не меняется: подготовленный хранится рядом, правила — shared/say.ts.
 import { pushBack } from "../backstack.js";
+import { MIC, readFree, STOP as SQUARE } from "./say.js?v=20261223prep";
 
 const STRESS = "\u0301";
 const VOWEL = /[аеёиоуыэюя]/i;
@@ -92,9 +93,11 @@ export function letters(s) {
   const n = out.filter((x) => x.v).length;
   return { list: out, free: n > 1 && !/ё/i.test(s) };
 }
-/** Слово вон, вместе со своим двоеточием, если оно начинало фразу («Третье: он сидел» → «Он сидел»). */
+/** Слово вон, вместе со своим двоеточием, если оно начинало фразу («Третье: он сидел» → «Он сидел», «Ар-Рази: Третье: он
+ *  сидел» → «Ар-Рази: он сидел»). */
 export function dropWord(text, word, unit) {
   const before = text.slice(0, word.a), after = text.slice(word.b);
+  if (/:[ \t]*$/.test(before) && /^[ \t]*:/.test(after)) return before + after.replace(/^[ \t]*:[ \t]*/, "");
   const lead = unit.first && !unit.toks.some((t) => t.t === "w" && t.a < word.a);
   if (!lead) return before.replace(/[ \t]+$/, "") + after;
   const rest = after.replace(/^[:,.)\s—–-]+/, "");
@@ -149,7 +152,7 @@ export function changesOf(d) {
 
 /**
  * Открыть страницу. `o`: api, toast, haptic; `text` — обычный текст тафсира, `state` — что о нём знает сервер, `ref` —
- * аяты словами; `goLabel` («Озвучить», «Собрать ролик» или пусто — тогда просто «Готово»), `onGo` — дальше;
+ * аяты словами; `start` — сразу подготовить; `goLabel` («Озвучить», «Собрать ролик» или пусто — тогда просто «Готово»), `onGo` — дальше;
  * `onState(state)` — подготовленный текст поменялся; `hear(text, say)` — диктор читает одно предложение; `secOf(plain)`.
  */
 export function openSay(o) {
@@ -161,7 +164,7 @@ export function openSay(o) {
   root.className = "sy";
   root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "Текст для диктора");
   root.innerHTML = `<div class="tfp-h sy-h"><button type="button" class="tfp-back" data-a="back">Назад</button><b>Текст для диктора</b><button type="button" class="sy-link" data-a="edit">Править</button></div>`
-    + `<div class="sy-b"><div class="sy-top"><p class="sy-state" aria-live="polite"></p><button type="button" class="sy-ic" data-a="undo" aria-label="Отменить">${UNDO}</button></div>`
+    + `<div class="sy-b"><div class="sy-top"><button type="button" class="sy-free" data-a="free"></button><button type="button" class="sy-ic" data-a="undo" aria-label="Отменить">${UNDO}</button></div><p class="sy-state" aria-live="polite"></p>`
     + `<div class="sy-text"></div><p class="sy-note">Нажмите на слово, чтобы поправить ударение, интонацию или паузу. В кадре будет обычный текст, без ударений и пометок.</p><button type="button" class="sy-link sy-src" data-a="source">Вернуть исходный текст</button></div>`
     + `<div class="sy-e" hidden><div class="sy-bar"></div><textarea class="sy-ta" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Текст для диктора"></textarea></div>`
     + `<div class="sy-pan" hidden></div>`
@@ -226,6 +229,7 @@ export function openSay(o) {
     else if (by === "ai" || by === "hand") el.textContent = [by === "ai" ? "Подготовлено" : "Поправлено", ...list].join(" · ");
     else if (by === "asis") el.textContent = "Диктор прочитает текст как есть.";
     else el.textContent = st.ai ? "Нейросеть уберёт чужие номера вроде «Третье:», расставит ударения, огласует арабские слова и отметит интонацию." : "Так диктор прочитает текст. Поправьте ударения и интонацию, если нужно.";
+    paintFree();
     q('[data-a="undo"]').disabled = !past.length || !!busy;
     q('[data-a="source"]').hidden = say === text || !!busy;
   }
@@ -258,7 +262,7 @@ export function openSay(o) {
     pan.innerHTML = `<div class="sy-ph"><span>Слово</span><button type="button" class="sy-ic" data-a="unsel" aria-label="Закрыть">${CROSS}</button></div>${wd}<p class="sy-note">${hint}</p>`
       + `<div class="sy-ph"><span>Интонация</span><div class="sy-seg" role="group" aria-label="На что действует интонация">${[["s", "Фраза"], ["p", "Абзац"]].map(([k, t]) => `<button type="button" data-scope="${k}" class="${scope === k ? "on" : ""}" aria-pressed="${scope === k}">${t}</button>`).join("")}</div></div>`
       + `<div class="sy-chips">${chips.map(([v, t]) => `<button type="button" data-tone="${esc(v)}" class="${v === now ? "on" : ""}" aria-pressed="${v === now}">${esc(t)}</button>`).join("")}</div>`
-      + `<div class="sy-acts"><button type="button" data-a="hear">${run ? STOP : PLAY}<span>${run ? "Стоп" : "Прослушать"}</span></button><button type="button" data-a="pause" class="${pausedAfter(say, w, st.pauses[0]) ? "on" : ""}"><span>Пауза после</span></button><button type="button" data-a="drop" class="red"><span>Убрать слово</span></button></div>`;
+      + `<div class="sy-acts"><button type="button" data-a="hear">${run ? STOP : PLAY}<span>${run ? "Стоп" : "Озвучить"}</span></button><button type="button" data-a="pause" class="${pausedAfter(say, w, st.pauses[0]) ? "on" : ""}"><span>Пауза после</span></button><button type="button" data-a="drop" class="red"><span>Убрать слово</span></button></div>`;
     const row = pan.querySelector(".sy-chips"), on = row.querySelector(".on");
     row.scrollLeft = x0 ?? Math.max(0, on.offsetLeft - row.offsetLeft - 60);
   }
@@ -273,9 +277,20 @@ export function openSay(o) {
   };
 
   // ----- одно предложение голосом диктора -----
+  // Бесплатный диктор: весь текст голосом телефона, до платной озвучки. Ударений и интонаций он не знает, читает слова.
+  let free = null;
+  const paintFree = () => { const b = q('[data-a="free"]'); b.classList.toggle("on", !!free); b.disabled = !!busy; b.innerHTML = `${free ? SQUARE : MIC}<span>${free ? "Стоп" : "Прослушать бесплатно"}</span>`; };
+  const stopFree = () => { if (!free) return; const r = free; free = null; r.stop(); paintFree(); };
+  function listenFree() {
+    if (free) return stopFree();
+    if (run) { stop(); paintPan(); }
+    free = readFree(plainNow(), { service: o.freeVoice, onEnd(e) { free = null; paintFree(); if (e) toast(e.message); } });
+    paintFree();
+  }
   function stop() { if (!run) return; const r = run; run = null; clearTimeout(r.t); r.audio.pause(); }
   async function hear() {
     if (run) { stop(); paintPan(); return; }
+    stopFree();
     const u = tree.units[tree.words[sel].u], mine = tree.units.filter((x) => x.sent === u.sent && x.toks.length);
     const a = mine[0].toks[0].a, last = mine.at(-1).toks.at(-1).b;
     const piece = say.slice(a, last).trim(), plain = plainOf(piece, st.tones, st.pauses);
@@ -294,7 +309,7 @@ export function openSay(o) {
         audio.src = p.url; audio.playbackRate = got.rate || 1;
         audio.onended = () => { r.t = setTimeout(next, i < got.parts.length ? (p.pause || 0) * 1000 : 0); };
         audio.onerror = next;
-        audio.play().catch(() => { if (run === r) { run = null; paintPan(); toast("Нажмите «Прослушать» ещё раз"); } });
+        audio.play().catch(() => { if (run === r) { run = null; paintPan(); toast("Нажмите «Озвучить» ещё раз"); } });
       };
       next();
     } catch (e) { if (run === r) { run = null; paintPan(); } if (!closed) toast(e.message); }
@@ -303,6 +318,7 @@ export function openSay(o) {
   // ----- нейросеть -----
   async function ask() {
     if (busy) return;
+    stopFree();
     const src = blocksOf(text), was = blocksOf(say);
     // Добавили цитату — готовим только её, проверенное раньше остаётся.
     const part = missing.length && was.length === src.length ? missing : null, again = !part && by === "ai";
@@ -348,7 +364,7 @@ export function openSay(o) {
   vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit);
   async function setEdit(on) {
     if (on === edit || busy) return;
-    if (on) { stop(); sel = null; past.push({ say, by, missing }); ta.value = say; }
+    if (on) { stop(); stopFree(); sel = null; past.push({ say, by, missing }); ta.value = say; }
     edit = on;
     q(".sy-e").hidden = !on; q(".sy-b").hidden = on;
     q('[data-a="edit"]').textContent = on ? "Готово" : "Править";
@@ -366,7 +382,7 @@ export function openSay(o) {
   let closing = null;
   const close = () => (closing ??= (async () => {
     if (edit && !ta.value.trim()) { say = past.at(-1).say; by = past.at(-1).by; dirty = false; }
-    closed = true; stop(); vv?.removeEventListener("resize", fit); vv?.removeEventListener("scroll", fit);
+    closed = true; stop(); stopFree(); vv?.removeEventListener("resize", fit); vv?.removeEventListener("scroll", fit);
     const ok = push();
     release();
     root.classList.remove("in");
@@ -400,11 +416,14 @@ export function openSay(o) {
     else if (d.a === "source") { sel = null; change(text, "asis"); }
     else if (d.a === "unsel") select(null);
     else if (d.a === "hear") hear();
+    else if (d.a === "free") { o.haptic?.(); listenFree(); }
     else if (d.a === "pause") change(togglePause(say, word, st.pauses[0]));
     else if (d.a === "drop") { const next = dropWord(say, word, u); if (/\p{L}/u.test(next)) { sel = null; change(next); } }
     else if (d.a === "main" || d.a === "second") { if (d.do === "go") go(); else ask(); }
   });
   paint();
   requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("in")));
+  // Сюда пришли кнопкой «Подготовить для диктора»: второй раз её нажимать не нужно.
+  if (o.start && st.ai && (!by || missing.length)) ask();
   return { close, root };
 }

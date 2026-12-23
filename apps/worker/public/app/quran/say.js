@@ -50,7 +50,8 @@ export function sayFree(text, { onEnd, onFail }) {
   const ru = pickDeviceVoice(voices, "ru"), ar = pickDeviceVoice(voices, "ar");
   if (!synth || !U || (voices.length && !ru)) { setTimeout(() => finish(onFail), 0); return run; }
   const list = speechRuns(text).filter((x) => x.lang === "ru" || !voices.length || ar);
-  if (!list.length) { setTimeout(() => finish(onEnd), 0); return run; }
+  // Один арабский, а арабского голоса нет: молча «дочитать» нельзя, кнопка казалась бы сломанной.
+  if (!list.length) { setTimeout(() => finish(speechRuns(text).length ? onFail : onEnd), 0); return run; }
   synth.cancel();
   // Куски держим у себя: иначе браузер убирает их из памяти и конец чтения не приходит.
   run.parts = list.map((x, i) => {
@@ -66,4 +67,40 @@ export function sayFree(text, { onEnd, onFail }) {
   run.parts.forEach((u) => synth.speak(u));
   timer = setTimeout(() => { if (!started) finish(onFail); }, 3000);
   return run;
+}
+
+export const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+export const STOP = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
+
+/**
+ * Кнопка «Прослушать бесплатно» (Mi 2026-12-23: «сюда его тоже… прослушать перед продакшеном»): читает голос устройства, а
+ * если русского у него нет — бесплатный голос сервиса (`service(text)` → { parts, rate }). Ушли со страницы — замолкает.
+ * `onEnd(error?)` — дочитал или не получилось; после stop не зовётся.
+ */
+export function readFree(text, { service, onEnd }) {
+  let over = false, audio = null, timer = 0;
+  const away = () => { if (document.hidden) finish(); };
+  const finish = (error) => { if (!over) { quiet(); onEnd(error); } };
+  const quiet = () => { over = true; clearTimeout(timer); document.removeEventListener("visibilitychange", away); device.stop(); audio?.pause(); };
+  const onFail = async () => {
+    try {
+      const r = await service(text);
+      if (over) return;
+      audio = new Audio();
+      let i = 0;
+      const next = () => {
+        if (over) return;
+        const p = r.parts[i++];
+        if (!p) return finish();
+        audio.src = p.url; audio.playbackRate = r.rate || 1;
+        audio.onended = () => { timer = setTimeout(next, (p.pause || 0) * 1000); };
+        audio.onerror = next;
+        audio.play().catch(() => finish(new Error("Нажмите «Прослушать бесплатно» ещё раз.")));
+      };
+      next();
+    } catch (e) { finish(e); }
+  };
+  document.addEventListener("visibilitychange", away);
+  const device = sayFree(text, { onEnd: () => finish(), onFail });
+  return { stop: () => { if (!over) quiet(); } };
 }
