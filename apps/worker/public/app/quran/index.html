@@ -39,6 +39,7 @@
   <link rel="modulepreload" href="../tgwindow.js" />
   <link rel="modulepreload" href="../backstack.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="/app/engine.js?v=20261217a"></script>
   <!-- Без Telegram сверху полоса под свою кнопку «назад» (tgwindow.js); класс ставится до первой отрисовки, без скачка. -->
   <script>if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) document.documentElement.classList.add("web");</script>
   <!-- Настройки экрана спрашиваются сразу, пока грузятся модули: раньше запрос уходил, только когда загрузились все они,

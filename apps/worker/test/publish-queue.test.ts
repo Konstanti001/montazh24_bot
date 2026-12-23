@@ -206,6 +206,45 @@ test("своё время, название и текст ролика; прош
   assert.deepEqual([v.queue.map((q: any) => q.jobId), v.ready.map((r: any) => r.jobId)], [["a"], ["b"]]);
 });
 
+test("ролик убирают из «Готовых» и возвращают, сам он цел; новая версия и очередь снова его показывают (Mi 2026-12-23)", async () => {
+  const s = setup();
+  await s.channel();
+  s.reel("a"); s.reel("b"); s.reel("c"); s.reel("alien", { user: OTHER });
+  const ids = (list: any[]) => list.map((r) => r.jobId);
+  const jobs = () => (s.db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE output_key IS NOT NULL`).get() as any).n;
+  let v = await s.json("/ready", { hidden: true, jobId: "b" }, "PUT");
+  assert.deepEqual([ids(v.ready), v.removed], [["c", "a"], 1]);
+  // Чужой ролик не трогается, повтор ничего не меняет.
+  await s.json("/ready", { hidden: true, jobId: "alien" }, "PUT");
+  v = await s.json("/ready", { hidden: true }, "PUT");
+  assert.deepEqual([ids(v.ready), v.removed], [[], 3]);
+  assert.equal((s.db.prepare(`SELECT COUNT(*) AS n FROM publish_hidden WHERE job_id = 'alien'`).get() as any).n, 0);
+  assert.deepEqual(ids((await s.json("/ready/hidden")).reels), ["c", "b", "a"]);
+  assert.equal(jobs(), 4, "ролики и файлы на месте");
+  // Собрали новую версию — она в «Готовых», а поставленный в очередь убранным быть перестаёт.
+  s.reel("a2", { project: "p-a" });
+  await s.json("/queue", { jobId: "b" });
+  v = await s.json();
+  assert.deepEqual([ids(v.ready), ids(v.queue), v.removed], [["a2"], ["b"], 1]);
+  v = await s.json(`/queue/${v.queue[0].id}`, undefined, "DELETE");
+  assert.deepEqual(ids(v.ready), ["a2", "b"]);
+  v = await s.json("/ready", { hidden: false, jobId: "c" }, "PUT");
+  assert.deepEqual([ids(v.ready), v.removed], [["a2", "c", "b"], 0]);
+  assert.equal((await s.call("/ready", {}, "PUT")).status, 400);
+});
+
+test("миграция 0042 убирает из «Готовых» ролики владельца, собранные до 23 декабря, и ничего больше", () => {
+  const s = setup();
+  const sql = readFileSync(new URL("../migrations/0042_publish_hidden.sql", import.meta.url), "utf8");
+  const OWNER_ID = 6568843772, day = 1798068436000;
+  for (const id of [OWNER_ID, 5]) s.db.prepare(`INSERT INTO users (id, period_start, credits, created_at) VALUES (?, 0, 3, 0)`).run(id);
+  s.reel("old", { user: OWNER_ID }); s.reel("new", { user: OWNER_ID }); s.reel("building", { user: OWNER_ID, status: "rendering" }); s.reel("other", { user: 5 });
+  s.db.prepare(`UPDATE jobs SET created_at = ?`).run(day - 1000);
+  s.db.prepare(`UPDATE jobs SET created_at = ? WHERE id = 'new'`).run(day + 1000);
+  s.db.exec(sql.slice(sql.indexOf("INSERT INTO publish_hidden")));
+  assert.deepEqual(s.db.prepare(`SELECT job_id FROM publish_hidden`).all().map((r: any) => r.job_id), ["old"]);
+});
+
 test("«Опубликовать сейчас»: в канал с подписью, один итог в чат, пост отмечен вышедшим; «Повторить» только после ошибки", async () => {
   const s = setup();
   await s.channel(); await s.youtube();

@@ -129,6 +129,7 @@ export async function deleteProject(env: Env, userId: number, id: string) {
   for (let i = 0; i < all.length; i += 500) await env.BUCKET.delete(all.slice(i, i + 500));
 
   await env.DB.batch([
+    env.DB.prepare(`DELETE FROM publish_hidden WHERE job_id IN (SELECT id FROM jobs WHERE project_id = ?)`).bind(id),
     env.DB.prepare(`DELETE FROM jobs WHERE project_id = ?`).bind(id),
     env.DB.prepare(`DELETE FROM text_media WHERE project_id = ?`).bind(id),
     env.DB.prepare(`DELETE FROM photos WHERE project_id = ? AND user_id = ?`).bind(id, userId),

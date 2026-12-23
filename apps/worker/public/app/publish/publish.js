@@ -143,7 +143,9 @@ function timesHtml() {
 const readyHtml = () => (D.ready.length
   ? `<div class="grp" style="margin-top:20px">${D.ready.map((r) => `<div class="reelrow"><button type="button" class="reel" data-r="${esc(r.jobId)}">${thumbBox(r)}<span class="rb"><span class="rt">${name(r.title)}</span><small>${dots([r.reciter, made(r.made), dur(r.sec)])}</small><span class="to">${shortTag(r)}</span></span></button><button type="button" class="pill gold" data-add="${esc(r.jobId)}">В очередь</button></div>`).join("")}</div>`
   + `<div class="note">Здесь готовые ролики, которых нет ни в очереди, ни на площадках.</div>`
-  : `<p class="empty">Все готовые ролики уже в очереди или вышли.</p>`);
+  : `<p class="empty">Здесь пусто. Новый ролик появится сам, когда соберётся.</p>`)
+  // Убранные из списка целы (Mi 2026-12-23: «оставь в проектах»): их видно здесь и можно вернуть.
+  + (D.ready.length || D.removed ? `<div class="grp" style="margin-top:20px">${D.ready.length ? `<button type="button" class="li red" data-clear><span class="nm">Убрать все из «Готовых»</span></button>` : ""}${D.removed ? `<button type="button" class="li" data-removed><span class="nm">Убранные</span><span class="val">${D.removed}</span>${chev}</button>` : ""}</div>` : "");
 const ST = { queued: "ждёт загрузки", uploading: "загружается", done: "вышел", error: "не вышел" };
 const outHtml = () => (D.out.length
   ? `<div class="grp" style="margin-top:20px">${D.out.map((r) => `<button type="button" class="reel" data-o="${esc(r.jobId)}">${thumbBox(r)}<span class="rb"><span class="rt">${name(r.title)}</span><small>${dots([r.from, r.reciter, day(r.at)])}</small>`
@@ -190,6 +192,8 @@ root.addEventListener("click", (e) => {
   if (d.q) return openReel(D.queue.find((x) => x.id === d.q), "queue");
   if (d.r) return openReel(D.ready.find((x) => x.jobId === d.r), "ready");
   if (d.o) return openOut(d.o);
+  if ("clear" in d) return void clearReady();
+  if ("removed" in d) return void openRemoved();
   if (d.add) { b.disabled = true; return void run(api("/queue", { method: "POST", body: { jobId: d.add } }), "Ролик в очереди").catch(quiet); }
 });
 root.addEventListener("change", (e) => {
@@ -307,7 +311,8 @@ function openReel(first, kind) {
       + (kind === "queue"
         ? (r.hold ? `<button type="button" class="make" data-ok ${r.ready ? "" : "disabled"}>Одобрить</button><button type="button" class="gl" data-now ${r.ready ? "" : "disabled"}>Опубликовать сейчас</button>`
           : `<button type="button" class="make" data-now ${r.ready ? "" : "disabled"}>Опубликовать сейчас</button>`) + `<button type="button" class="gl red" data-del>Убрать из очереди</button>`
-        : `<button type="button" class="make" data-add>Поставить в очередь</button><button type="button" class="gl" data-now>Опубликовать сейчас</button>`);
+        : `<button type="button" class="make" data-add>Поставить в очередь</button><button type="button" class="gl" data-now>Опубликовать сейчас</button>`
+          + (D.ready.some((x) => x.jobId === r.jobId) ? `<button type="button" class="gl red" data-hide>Убрать из «Готовых»</button>` : ""));
   };
   const wire = (box) => {
     const r = now();
@@ -339,12 +344,36 @@ function openReel(first, kind) {
     });
     on(box, "[data-ok]", (b) => { b.disabled = true; run(api(`/queue/${first.id}/approve`, { method: "POST" }), "Одобрено: ролик встал в расписание").then(() => sheet?.close()).catch(() => { b.disabled = false; }); });
     on(box, "[data-add]", (b) => { b.disabled = true; run(api("/queue", { method: "POST", body: body() }), "Ролик в очереди").then(() => { show("queue"); }).catch(() => { b.disabled = false; }); });
+    on(box, "[data-hide]", (b) => { b.disabled = true; run(api("/ready", { method: "PUT", body: { hidden: true, jobId: first.jobId } }), "Убран. Ролик остался в «Моих проектах»").then(() => sheet?.close()).catch(() => { b.disabled = false; }); });
     on(box, "[data-del]", async () => {
       if (!(await ask("Убрать ролик из очереди? Сам ролик останется в «Готовых»."))) return;
       run(api(`/queue/${first.id}`, { method: "DELETE" }), "Убран из очереди").then(() => sheet?.close()).catch(quiet);
     });
   };
   openSheet("Ролик", draw, wire);
+}
+
+// ---------- убранные из «Готовых» ----------
+async function clearReady() {
+  if (!(await ask("Убрать все ролики из «Готовых»? Они останутся в «Моих проектах», вернуть их можно в «Убранных»."))) return;
+  run(api("/ready", { method: "PUT", body: { hidden: true } }), "«Готовые» пустые").catch(quiet);
+}
+async function openRemoved() {
+  let list;
+  try { list = (await api("/ready/hidden")).reels; } catch (e) { return toast(e.message); }
+  const back = (b, jobId) => {
+    b.disabled = true;
+    run(api("/ready", { method: "PUT", body: { hidden: false, ...(jobId ? { jobId } : {}) } }), jobId ? "Ролик снова в «Готовых»" : "Ролики снова в «Готовых»")
+      .then(() => { list = jobId ? list.filter((x) => x.jobId !== jobId) : []; sheet?.redraw(); }).catch(() => { b.disabled = false; });
+  };
+  openSheet("Убранные", () => (list.length
+    ? `<div class="grp" style="margin-top:8px">${list.map((r) => `<div class="reelrow"><button type="button" class="reel" data-r="${esc(r.jobId)}">${thumbBox(r)}<span class="rb"><span class="rt">${name(r.title)}</span><small>${esc(dur(r.sec))}</small></span></button><button type="button" class="pill gold" data-back="${esc(r.jobId)}">Вернуть</button></div>`).join("")}</div>`
+      + (list.length > 1 ? `<button type="button" class="gl" data-backall>Вернуть все</button>` : "")
+    : null), (box) => {
+    on(box, "[data-r]", (b) => openReel(list.find((x) => x.jobId === b.dataset.r), "ready"));
+    on(box, "[data-back]", (b) => back(b, b.dataset.back));
+    on(box, "[data-backall]", (b) => back(b));
+  });
 }
 
 // ---------- вышедший ролик: ссылки, ошибки, ещё площадки ----------
@@ -467,7 +496,8 @@ async function start() {
     const job = q.get("job");
     if (job) {
       // Кнопка «Все соцсети» под роликом в чате: сразу окно этого ролика.
-      const w = D.queue.find((x) => x.jobId === job), o = D.out.find((x) => x.jobId === job), r = D.ready.find((x) => x.jobId === job);
+      const w = D.queue.find((x) => x.jobId === job), o = D.out.find((x) => x.jobId === job);
+      const r = D.ready.find((x) => x.jobId === job) ?? (!w && !o && D.removed ? (await api("/ready/hidden")).reels.find((x) => x.jobId === job) : undefined);
       if (w) tab = "queue"; else if (o) tab = "out"; else if (r) tab = "ready";
       paint();
       if (w) openReel(w, "queue"); else if (o) openOut(job); else if (r) openReel(r, "ready"); else toast("Этого ролика уже нет среди последних");

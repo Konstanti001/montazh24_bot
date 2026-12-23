@@ -64,7 +64,7 @@ test("создание цикла: сначала вид на экране «Ree
 test("порядок завода (Mi 2026-12-23): главная с конвейером и разделами, у каждого алгоритма свой экран", () => {
   const pub = read("publish/publish.js");
   assert.match(cyc, /HOME = await api\("\/factory\/home"\)/, "главная берёт треды и очередь одним запросом");
-  assert.match(cyc, /cell\("\?s=check", check, "На проверке", true\)[\s\S]*"В очереди"\)[\s\S]*"Вышло"\)/, "конвейер: на проверке → в очереди → вышло");
+  assert.match(cyc, /cell\("\?s=check", check, "На проверке", true\)[\s\S]*"В очереди", !!pipe\?\.hold\)[\s\S]*"Вышло"\)/, "конвейер: на проверке → в очереди → вышло");
   for (const s of ["threads", "once", "library"]) assert.ok(cyc.includes(`href="?s=${s}"`), `раздел ${s} открывается своим экраном`);
   assert.match(cyc, /if \(s === "threads"\) return q\.get\("new"\) \? showNewThread\(\) : showThreads\(\);/);
   assert.match(cyc, /if \(s === "once"\) return q\.get\("new"\) \? showOnceNew\(\) : showOnceList\(\);/);

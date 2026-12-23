@@ -104,10 +104,12 @@ function showHome() {
     const state = !pipe ? "" : !pipe.platforms.length ? '<span class="warn">Площадки не подключены: роликам некуда выходить</span>'
       : !pipe.auto ? (pipe.queued ? '<span class="warn">Расписание выключено: ролики из очереди сами не выходят</span>' : "Расписание выключено")
         : pipe.nextAt ? `Ближайший выход ${when(pipe.nextAt)}` : "";
+    // Предупреждение стоит своей строкой: в одной строке с остальным оно рвалось посередине.
+    const warn = state.startsWith("<span"), notes = [prep ? `Готовится ${prep} ${plural(prep, "пост", "поста", "постов")}` : "", hold, warn ? "" : state].filter(Boolean);
     const to = !pipe ? "" : pipe.platforms.length ? `${pipe.platforms.map((p) => PLATFORM[p]).join(", ")} · ${pipe.auto ? "по расписанию" : "расписание выключено"}` : "площадки не подключены";
     root.innerHTML = `<h1>Контент-завод</h1>`
       + `<div class="pipe">${cell("?s=check", check, "На проверке", true)}${cell("/app/publish/?from=factory&tab=queue", pipe ? pipe.queued : null, "В очереди", !!pipe?.hold)}${cell("/app/publish/?from=factory&tab=out", pipe ? pipe.out : null, "Вышло")}</div>`
-      + ([prep ? `Готовится ${prep} ${plural(prep, "пост", "поста", "постов")}` : "", hold, state].filter(Boolean).length ? `<div class="note">${[prep ? `Готовится ${prep} ${plural(prep, "пост", "поста", "постов")}` : "", hold, state].filter(Boolean).join(" · ")}</div>` : "")
+      + (notes.length ? `<div class="note">${notes.join(" · ")}</div>` : "") + (warn ? `<div class="note">${state}</div>` : "")
       // Алгоритмы (слово Mi): что выбрал, то и открылось своим разделом. Справа — сколько постов ждёт проверки.
       + `<div class="sec">Алгоритмы</div><div class="grp">`
       + `<a class="li big" href="?s=threads">${IC.threads}<span class="nm">Треды<small>серии роликов по порядку аятов</small></span>${bdg(sum(series, "check"))}${chev}</a>`
