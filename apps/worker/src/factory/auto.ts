@@ -1,0 +1,109 @@
+import type { CycleSettings } from "@montazher/shared";
+import { getUser, putLane, queueReel, QuranError, reelTitle, renderQuran, type Env } from "./bridge.ts";
+import { getCycle, getPost, listPosts, updatePost, type Cycle, type Post } from "./db.ts";
+
+/**
+ * «Автомонтаж» (Mi 2026-12-23: «запустить тред, который будет публиковать ролики на автомате… надо сделать автомонтаж
+ * для тредов… нужно запустить просто Коран»). Тред «Только чтение» с включённым автомонтажом собирает свои ролики сам:
+ * пост готов (аяты нарезаны, текста нет) → сборка ролика → очередь «Публикаций». Ролик собирается теми же настройками,
+ * что и по кнопке «Смонтировать»: страница вида кладёт в шаблон треда готовое тело запроса сборки (`template.render`),
+ * а сюда добавляются только аяты поста. Поэтому ролик автомонтажа и ролик с кнопки одинаковые.
+ *
+ * «Проверка перед выходом» (`settings.check`, включена, пока Mi сам её не выключит): ролик встаёт в очередь с пометкой
+ * «ждёт вашего „да“» и без времени выхода.
+ */
+
+const unitAyahs = (p: { surah: number; from: number; to: number }) => Array.from({ length: p.to - p.from + 1 }, (_, i) => ({ key: `${p.surah}:${p.from + i}` }));
+export const laneOf = (cy: Pick<Cycle, "name" | "settings">) => ({ name: cy.name, times: cy.settings.times, tz: cy.settings.tz });
+
+/** Автомонтаж есть только у треда чтения: в разъяснении есть текст и голос, их Mi проверяет сам. */
+export const autoOn = (s: Pick<CycleSettings, "auto" | "read" | "once" | "pick">): boolean => s.auto && s.read && !s.once && !s.pick;
+
+/** What belongs to one reel and never to the template's build request. */
+const RENDER_POST_KEYS = ["ranges", "tafsir", "title", "projectId", "output"] as const;
+const RENDER_BYTES = 40_000;
+/**
+ * The build request the look's page sends with the template, without what belongs to one post (its ayahs, its text,
+ * its frames, its project). Null: not an object or too big.
+ */
+export function cleanRender(x: unknown): Record<string, unknown> | null {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+  const out: Record<string, unknown> = { ...(x as Record<string, unknown>) };
+  for (const k of RENDER_POST_KEYS) delete out[k];
+  if (out.visuals && typeof out.visuals === "object" && !Array.isArray(out.visuals)) out.visuals = { ...(out.visuals as Record<string, unknown>), picked: [], own: false };
+  return JSON.stringify(out).length <= RENDER_BYTES ? out : null;
+}
+export const templateRender = (cy: Pick<Cycle, "template">): Record<string, unknown> | null => cleanRender(cy.template?.render);
+
+/**
+ * «Смонтировать» нажата или тред собрал ролик сам (Mi 2026-12-22): ролик поста встаёт в очередь публикаций своего
+ * треда, по номеру поста. Разовый ролик идёт в общую полосу разовых. Название — тема поста, оно видно в очереди и
+ * правится там; без темы его даёт подпись ролика (`quranPost`). `hold`: ролик ждёт «да» владельца.
+ */
+export async function queuePost(env: Env, p: Post, jobId: string, hold = false): Promise<void> {
+  const cy = (await getCycle(env, p.cycleId, null))!;
+  const once = Boolean(cy.settings.once);
+  if (!once) await putLane(env, p.userId, cy.id, laneOf(cy));
+  const theme = once ? "" : p.content.theme?.title ?? "";
+  await queueReel(env, p.userId, jobId, { postId: p.id, title: theme ? reelTitle(theme, unitAyahs(p)) : null, ...(once ? {} : { lane: cy.id, ord: p.n }), hold });
+}
+
+/** A reel of this thread is being built right now: the next one waits (one build of a thread at a time). */
+async function building(env: Env, cycleId: string): Promise<boolean> {
+  const r = await env.DB.prepare(
+    `SELECT (SELECT COUNT(*) FROM factory_posts WHERE cycle_id = ? AND state = 'rendering')
+          + (SELECT COUNT(*) FROM publish_queue q JOIN jobs j ON j.id = q.job_id WHERE q.lane = ? AND q.status = 'queued' AND j.status NOT IN ('done', 'error')) AS n`,
+  ).bind(cycleId, cycleId).first<{ n: number }>();
+  return (r?.n ?? 0) > 0;
+}
+
+/** The thread goes (or has walked all its ayahs): on pause and before the start nothing is built. */
+const runs = (cy: Pick<Cycle, "status">) => cy.status === "active" || cy.status === "done";
+const say = (e: unknown) => (e instanceof QuranError ? e.message : String((e as Error)?.message ?? e)).slice(0, 300);
+const DETAIL: Record<string, string> = { no_quota: "Сборки на балансе закончились.", bad_reciter: "Чтеца из вида треда больше нет: выберите другого." };
+
+/**
+ * Builds the reel of a post that is ready to be made. False: not this post's turn (not a reading post, the look has no
+ * build request yet, another reel of the thread is being built). A post that could not be built stays in the feed with
+ * the reason and is not tried again: the owner makes it by hand or skips it.
+ */
+export async function autoBuild(env: Env, cy: Cycle, post: Post): Promise<boolean> {
+  if (!autoOn(cy.settings) || !runs(cy) || post.state !== "review" || post.content.text || post.content.autoTried) return false;
+  const render = templateRender(cy);
+  if (!render || await building(env, cy.id)) return false;
+  const user = await getUser(env, cy.userId);
+  if (!user) return false;
+  // Two turns of the engine may come at once: only the one that takes the post builds it.
+  const took = await env.DB.prepare(`UPDATE factory_posts SET state = 'rendering', updated_at = ? WHERE id = ? AND state = 'review'`).bind(Date.now(), post.id).run();
+  if (!took.meta.changes) return false;
+  const fail = (why: string) => updatePost(env, post.id, { state: "review", error: `Автомонтаж не собрал ролик: ${why}`, content: { ...post.content, autoTried: true } });
+  try {
+    const visuals = { ...((render.visuals ?? {}) as Record<string, unknown>), picked: Array.isArray(post.content.picked) ? post.content.picked.slice(0, 40) : [] };
+    const r = await renderQuran(env, user, { ...render, visuals, ranges: [{ surah: post.surah, from: post.from, to: post.to }], title: `${cy.name} №${post.n}`, output: "reel" });
+    const jobId = r.json.jobId;
+    if (r.status !== 200 || typeof jobId !== "string") { await fail(String(r.json.detail ?? DETAIL[String(r.json.error)] ?? r.json.error ?? "не получилось")); return false; }
+    await updatePost(env, post.id, { state: "ready", error: null });
+    await queuePost(env, post, jobId, cy.settings.check);
+    return true;
+  } catch (e) {
+    console.error("factory auto build", post.id, say(e));
+    await fail(say(e));
+    return false;
+  }
+}
+
+/** The engine's turn for a thread: its first post that waits is built (one at a time; the rest on the next turns). */
+export async function autoTick(env: Env, cy: Cycle): Promise<void> {
+  if (!autoOn(cy.settings) || !runs(cy) || !templateRender(cy)) return;
+  for (const p of await listPosts(env, cy.id, ["review"], 5)) {
+    if (p.content.text || p.content.autoTried) continue;
+    await autoBuild(env, cy, p);
+    return;
+  }
+}
+/** A post has just become ready: its thread builds it at once when nothing else of the thread is being built. */
+export async function autoAfterPrepare(env: Env, postId: string): Promise<void> {
+  const post = await getPost(env, postId, null);
+  const cy = post && await getCycle(env, post.cycleId, null);
+  if (post && cy) await autoBuild(env, cy, post);
+}

@@ -85,7 +85,8 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
   function saveTemplate(all, leaving) {
     const t = { ...all };
     for (const k of POST_KEYS) delete t[k];
-    const body = JSON.stringify({ prefs: t });
+    // Вместе с видом уходит тело запроса сборки: им тред с «Автомонтажом» собирает ролики сам (Mi 2026-12-23).
+    const body = JSON.stringify({ prefs: t, render: page.renderBody?.() });
     if (body === savedTpl) return Promise.resolve();
     savedTpl = body;
     return api(`/factory/cycles/${id}/template`, { method: "PUT", body, keepalive: leaving }).catch((e) => { savedTpl = ""; throw e; });
@@ -651,7 +652,9 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
       const t = { ...(data.template || prefs || {}) };
       if (!tpl) Object.assign(t, { tafsirOn: !(read && !(posts[0] && posts[0].text)), tafsirMode: "quotes", tafsirShow: true, tafsirVoice: "tts", output: "reel" });
       // Шаблон уже есть: на его экране стоит первый аят цикла, а не аяты прошлого ролика.
-      else if (data.template && cycle.settings?.start) t.rows = [{ surah: cycle.settings.start.surah, from: cycle.settings.start.ayah, to: cycle.settings.start.ayah }];
+      // Новый тред по шагам (Mi 2026-12-23): чтец и первый аят выбраны до экрана вида — экран открывается с ними.
+      else if ((data.template || cycle.settings?.reciter) && cycle.settings?.start) t.rows = [{ surah: cycle.settings.start.surah, from: cycle.settings.start.ayah, to: cycle.settings.start.ayah }];
+      if (tpl && !data.template && cycle.settings?.reciter) t.reciter = cycle.settings.reciter;
       return t;
     },
     card: () => (tpl ? "" : first ? cardOf(first) : `${CARD}none`),
@@ -689,7 +692,8 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     tailVoice,
     /** ▶ на телефоне: «Озвучить» замолкает, иначе два голоса звучат разом. */
     hush: () => { if (player) stopVoice(); },
-    makeLabel: () => (tpl ? "Одобрить вид" : ""),
+    // Новый тред по шагам (Mi 2026-12-23): аяты и расписание уже заданы — одобрение вида запускает тред.
+    makeLabel: () => (tpl ? (cycle.status === "draft" && cycle.next && !once ? "Одобрить и запустить" : "Одобрить вид") : ""),
     lead: () => (tpl ? (once ? "Вид ролика" : `Вид треда «${cycle.name}»`) : once && !pick ? "" : cur ? `№${cur.n}` : ""),
     make,
     built,

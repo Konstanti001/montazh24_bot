@@ -26,6 +26,8 @@ export interface LaneRow { id: string; user_id: number; name: string; times: str
 export interface QueueItem {
   id: string; user_id: number; lane: string; ord: number; job_id: string; post_id: string | null; title: string | null; description: string | null;
   targets: string | null; slot_at: number | null; pinned: number; status: string; told: number; created_at: number;
+  /** 1: «Проверка перед выходом» — the reel waits for the owner's «да» (no time, never goes out by itself). */
+  hold: number;
   job_status: string | null; output_key: string | null; output_bytes: number | null; duration_sec: number | null; text_spec: string | null;
   format: string | null; project_title: string | null; newest: string | null; project_id: string | null;
 }
@@ -91,7 +93,13 @@ export async function syncQueue(env: Env, uid: number, now = Date.now()): Promis
   const own = lanes.get(ownLane(uid))!;
   const save = [];
   for (const id of new Set(items.map((q) => q.lane))) {
-    const l = lanes.get(id) ?? own, line = items.filter((q) => q.lane === id);
+    // A reel that waits for the owner's «да» takes no time of the schedule; once approved it stands by its number again.
+    const l = lanes.get(id) ?? own, line = items.filter((q) => q.lane === id && q.hold !== 1);
+    for (const q of items) {
+      if (q.lane !== id || q.hold !== 1 || (q.slot_at === null && q.pinned === 0)) continue;
+      q.slot_at = null; q.pinned = 0;
+      save.push(env.DB.prepare(`UPDATE publish_queue SET slot_at = NULL, pinned = 0 WHERE id = ? AND status = 'queued'`).bind(q.id));
+    }
     const plan = planLane(line.map((q) => ({ id: q.id, slotAt: q.slot_at, pinned: q.pinned === 1 })), l.times.length ? l.times : own.times, l.tz, now, auto);
     for (const q of line) {
       const s = plan.get(q.id);
@@ -101,7 +109,50 @@ export async function syncQueue(env: Env, uid: number, now = Date.now()): Promis
     }
   }
   if (save.length) await env.DB.batch(save);
-  return items.sort((a, b) => (a.slot_at ?? 0) - (b.slot_at ?? 0) || a.ord - b.ord);
+  // The reels that wait for «да» come first (they need the owner), then the rest by their times.
+  return items.sort((a, b) => (b.hold - a.hold) || (a.slot_at ?? 0) - (b.slot_at ?? 0) || a.lane.localeCompare(b.lane) || a.ord - b.ord);
+}
+/** «Одобрить» (one reel, or every waiting reel of the owner): the reel takes its time in the schedule. Returns how many. */
+export async function approve(env: Env, uid: number, id: string | null, now = Date.now()): Promise<number> {
+  const r = id
+    ? await env.DB.prepare(`UPDATE publish_queue SET hold = 0, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'queued' AND hold = 1`).bind(now, id, uid).run()
+    : await env.DB.prepare(`UPDATE publish_queue SET hold = 0, updated_at = ? WHERE user_id = ? AND status = 'queued' AND hold = 1`).bind(now, uid).run();
+  if (r.meta.changes) await syncQueue(env, uid, now);
+  return r.meta.changes ?? 0;
+}
+/**
+ * What comes after the build, for the pages of «Контент-завод» (Mi 2026-12-23: «чтобы был порядок», «довести один тред
+ * до финала»): how many reels wait, when the next one goes out, how many are out, where to, and the same for every lane
+ * (a thread's id, `own` for the reels made one by one). Null where publishing is closed.
+ */
+export interface QueueSummary {
+  auto: boolean; queued: number; nextAt: number | null; out: number; platforms: Platform[];
+  /** How many reels wait for the owner's «да» («Проверка перед выходом»). */
+  hold: number;
+  lanes: Record<string, { queued: number; hold: number; nextAt: number | null }>;
+}
+export async function queueSummary(env: Env, uid: number, now = Date.now()): Promise<QueueSummary | null> {
+  if (!publishEnabled(env, uid)) return null;
+  const items = await syncQueue(env, uid, now);
+  const [auto, accounts, out] = await Promise.all([
+    isAuto(env, uid), listAccounts(env, uid),
+    env.DB.prepare(`SELECT COUNT(DISTINCT job_id) AS n FROM publications WHERE user_id = ? AND status = 'done'`).bind(uid).first<{ n: number }>(),
+  ]);
+  const own = ownLane(uid), lanes: QueueSummary["lanes"] = {};
+  let nextAt: number | null = null;
+  // `items` come sorted by time, so the first reel of a lane that has somewhere to go is the lane's next one.
+  for (const q of items) {
+    const l = (lanes[q.lane === own ? "own" : q.lane] ??= { queued: 0, hold: 0, nextAt: null });
+    l.queued++;
+    if (q.hold === 1) { l.hold++; continue; }
+    if (q.slot_at === null || q.slot_at < now || !targetsOf(q, accounts).length) continue;
+    l.nextAt ??= q.slot_at;
+    nextAt ??= q.slot_at;
+  }
+  return {
+    auto, queued: items.length, hold: items.filter((q) => q.hold === 1).length, nextAt, out: out?.n ?? 0, lanes,
+    platforms: PLATFORMS.filter((p) => accounts.some((a) => a.platform === p && a.enabled === 1 && !a.error)),
+  };
 }
 /** A build ended without a video: the queue is looked at now, not at the engine's next turn. Never throws. */
 export async function jobGone(env: Env, jobId: string): Promise<void> {
@@ -111,7 +162,7 @@ export async function jobGone(env: Env, jobId: string): Promise<void> {
   } catch (e) { console.error("queue after a failed build", e); }
 }
 
-export interface EnqueueOpts { lane?: string; ord?: number; postId?: string; title?: string | null }
+export interface EnqueueOpts { lane?: string; ord?: number; postId?: string; title?: string | null; /** Waits for the owner's «да». */ hold?: boolean }
 /** Puts a reel in the queue (once: a reel that already waits stays where it is). Returns the line's id, or null. */
 export async function enqueue(env: Env, uid: number, jobId: string, o: EnqueueOpts = {}, now = Date.now()): Promise<string | null> {
   const job = await env.DB.prepare(`SELECT id, project_id, status, output_key FROM jobs WHERE id = ? AND user_id = ?`).bind(jobId, uid)
@@ -121,15 +172,15 @@ export async function enqueue(env: Env, uid: number, jobId: string, o: EnqueueOp
     .bind(uid, job.project_id).first<{ id: string }>();
   if (same) return same.id;
   const id = newPubId();
-  await env.DB.prepare(`INSERT INTO publish_queue (id, user_id, lane, ord, job_id, post_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(id, uid, o.lane ?? ownLane(uid), o.ord ?? now, jobId, o.postId ?? null, o.title ?? null, now, now).run();
+  await env.DB.prepare(`INSERT INTO publish_queue (id, user_id, lane, ord, job_id, post_id, title, hold, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id, uid, o.lane ?? ownLane(uid), o.ord ?? now, jobId, o.postId ?? null, o.title ?? null, o.hold ? 1 : 0, now, now).run();
   // Taken out of «Готовые» and now wanted again: out of the queue it comes back there.
   await env.DB.prepare(`DELETE FROM publish_hidden WHERE job_id = ? AND user_id = ?`).bind(jobId, uid).run();
   await syncQueue(env, uid, now);
   return id;
 }
 export const getItem = (env: Env, uid: number, id: string) =>
-  env.DB.prepare(`SELECT * FROM publish_queue WHERE id = ? AND user_id = ?`).bind(id, uid).first<Pick<QueueItem, "id" | "status" | "post_id" | "job_id">>();
+  env.DB.prepare(`SELECT * FROM publish_queue WHERE id = ? AND user_id = ?`).bind(id, uid).first<Pick<QueueItem, "id" | "status" | "post_id" | "job_id" | "hold">>();
 
 /** Where the reel goes: its own choice, or the platforms switched on; only the ones the bot can publish to now. */
 export function targetsOf(q: Pick<QueueItem, "targets">, accounts: readonly AccountRow[]): Platform[] {
@@ -153,17 +204,18 @@ export function itemTexts(q: { title?: string | null; description?: string | nul
  */
 export async function release(env: Env, q: QueueItem, accounts: readonly AccountRow[], now = Date.now()): Promise<number> {
   const to = targetsOf(q, accounts);
-  if (!itemReady(q) || !to.length) return 0;
+  // A reel that waits for the owner's «да» goes nowhere, whoever asks.
+  if (q.hold === 1 || !itemReady(q) || !to.length) return 0;
   const add = to.map((p) => {
     const a = accounts.find((x) => x.platform === p)!;
     return env.DB.prepare(
       `INSERT INTO publications (id, user_id, job_id, chat_id, platform, status, privacy, board_id, queue_id, created_at, updated_at)
        SELECT ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?
-        WHERE EXISTS (SELECT 1 FROM publish_queue WHERE id = ? AND status = 'queued')
+        WHERE EXISTS (SELECT 1 FROM publish_queue WHERE id = ? AND status = 'queued' AND hold = 0)
           AND NOT EXISTS (SELECT 1 FROM publications WHERE job_id = ? AND platform = ? AND status IN ('queued', 'uploading', 'done'))`,
     ).bind(newPubId(), q.user_id, q.job_id, q.user_id, p, p === "youtube" ? a.privacy ?? "public" : "public", a.board_id, q.id, now, now, q.id, q.job_id, p);
   });
-  const done = await env.DB.batch([...add, env.DB.prepare(`UPDATE publish_queue SET status = 'out', slot_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'`).bind(now, now, q.id)]);
+  const done = await env.DB.batch([...add, env.DB.prepare(`UPDATE publish_queue SET status = 'out', slot_at = ?, updated_at = ? WHERE id = ? AND status = 'queued' AND hold = 0`).bind(now, now, q.id)]);
   if (!done[done.length - 1]!.meta.changes) return 0;
   const rows = (await env.DB.prepare(`SELECT id FROM publications WHERE queue_id = ? AND status = 'queued'`).bind(q.id).all<{ id: string }>()).results;
   for (const r of rows) await env.RENDER_QUEUE.send({ publishId: r.id });
@@ -315,6 +367,7 @@ export function slotText(at: number, tz: number): string {
 export async function queueLine(env: Env, job: { id: string; user_id: number }): Promise<string> {
   try {
     const q = (await syncQueue(env, job.user_id)).find((x) => x.job_id === job.id);
+    if (q?.hold === 1) return "🗓 Ролик ждёт вашего «да»: посмотрите его и одобрите в «Публикациях».";
     if (!q || q.slot_at === null) return "";
     if (!(await isAuto(env, job.user_id))) return "🗓 Ролик в очереди на публикацию. Расписание пока выключено.";
     const to = targetsOf(q, await listAccounts(env, job.user_id)).map((p) => PLATFORM_NAMES[p]);

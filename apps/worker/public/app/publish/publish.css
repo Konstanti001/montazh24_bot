@@ -84,3 +84,10 @@
 .pb ol.how li { padding: 4px 0; }
 @media (max-width: 359px) { .fzp .li input[type="datetime-local"] { width: 188px; font-size: 16px; } .pb .acc button.pill { padding: 0 10px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { .pb-box, .pb-veil, .pb button.pb-sw, .pb button.pb-sw::after { transition: none; } .pb-th i { animation-duration: 2.4s; } }
+
+/* Площадки одной строкой: значки подключённых справа, выключенная бледнее; строки раскрываются под ней (.fold из cycles.css). */
+.pb #accs { margin-top: 8px; }
+.pb #accs .icons { display: flex; align-items: center; justify-content: flex-end; gap: 8px; color: var(--hint); }
+.pb #accs .icons .pb-ic.off { opacity: .35; }
+.pb #okAll { width: 100%; height: 44px; margin-top: 8px; border-radius: 12px; }
+.pb .reelrow .pill:disabled { opacity: .4; }

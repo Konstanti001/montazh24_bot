@@ -326,3 +326,22 @@ test("хадис и другой аят в блокноте: имя берётс
   assert.deepEqual(selectionRefs('[{"q":1,"s":1,"e":1},{"ref":"54:17"},{"ref":"73:3"},{"ref":"200:1"},{"ref":"2:45"},{"ref":"2:46"}]', post), ["54:17", "2:45"]);
   assert.deepEqual(selectionRefs("не JSON", post), []);
 });
+
+test("нарезка треда чтения (Mi 2026-12-23): по руку, по темам аз-Зухайли или по N аятов; автомонтаж выключен, проверка включена", () => {
+  const s = parseCycleSettings({});
+  assert.deepEqual([s.cut, s.auto, s.check, s.reciter], ["ruku", false, true, null]);
+  const read = { step: "ruku" as const, stepN: 1, end: null, read: true };
+  // «По темам»: отрывки аз-Зухайли, ИИ не нужен. Ан-Наба: 1–16, 17–30, 31–36, 37–40.
+  const themes = { ...read, cut: "themes" as const };
+  assert.deepEqual(nextUnit({ surah: 78, ayah: 1 }, themes), { surah: 78, from: 1, to: 16, next: { surah: 78, ayah: 17 } });
+  assert.deepEqual(nextUnit({ surah: 78, ayah: 17 }, themes), { surah: 78, from: 17, to: 30, next: { surah: 78, ayah: 31 } });
+  assert.deepEqual(nextUnit({ surah: 78, ayah: 37 }, themes), { surah: 78, from: 37, to: 40, next: { surah: 79, ayah: 1 } });
+  // «По N аятов»: короткая сура целиком не берётся, шаг держится.
+  const two = { ...read, cut: "ayahs" as const, stepN: 2 };
+  assert.deepEqual(nextUnit({ surah: 112, ayah: 1 }, two, true), { surah: 112, from: 1, to: 2, next: { surah: 112, ayah: 3 } });
+  // «По руку» и «по темам»: короткая сура одним роликом.
+  assert.equal(nextUnit({ surah: 112, ayah: 1 }, themes, true)!.to, 4);
+  assert.equal(nextUnit({ surah: 1, ayah: 1 }, { ...read, cut: "ruku" as const }, true)!.to, 7);
+  // Прежние треды чтения (без `cut`) идут по руку, как шли.
+  assert.deepEqual(nextUnit({ surah: 78, ayah: 1 }, read), nextUnit({ surah: 78, ayah: 1 }, { ...read, cut: "ruku" as const }));
+});

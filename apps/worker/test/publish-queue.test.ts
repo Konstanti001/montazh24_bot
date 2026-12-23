@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { publish } from "../src/api/publish.ts";
 import { checkChannel, channelRef } from "../src/lib/publish-channel.ts";
-import { afterPublication, checkYouTube, enqueue, jobGone, ownLane, publishTick, putLane, queueLine, runRelease, slotText, syncQueue } from "../src/lib/publish-queue.ts";
+import { afterPublication, approve, checkYouTube, enqueue, jobGone, queueSummary, ownLane, publishTick, putLane, queueLine, runRelease, slotText, syncQueue } from "../src/lib/publish-queue.ts";
 import { runPublication, saveAccount } from "../src/lib/publish.ts";
 
 const UID = 100, OTHER = 300;
@@ -348,4 +348,49 @@ test("строка о выходе под готовым роликом", async 
   assert.match(await queueLine(s.env, { id: "a", user_id: UID }), /^🗓 Выйдет \d+ [а-я]+ в 18:00: Telegram$/);
   assert.equal(slotText(Date.UTC(2026, 11, 23, 9, 0), 180), "23 декабря в 12:00");
   assert.equal(ownLane(5), "own:5");
+});
+
+test("«Проверка перед выходом» (Mi 2026-12-23): ролик ждёт «да» без времени и не выходит ни сам, ни по «сейчас» чужой рукой; после «да» встаёт по номеру", async () => {
+  const s = setup();
+  await s.channel();
+  await putLane(s.env, UID, "cy", { name: "Чтение", times: ["09:00"], tz: 180 });
+  s.reel("a"); s.reel("b"); s.reel("c");
+  const a = await enqueue(s.env, UID, "a", { lane: "cy", ord: 1, hold: true });
+  const b = await enqueue(s.env, UID, "b", { lane: "cy", ord: 2, hold: true });
+  await enqueue(s.env, UID, "c", { lane: "cy", ord: 3 });
+  await s.auto(true);
+  let v = await s.json();
+  assert.deepEqual(v.queue.map((q: any) => [q.jobId, q.hold, q.at === null]), [["a", true, true], ["b", true, true], ["c", false, false]], "ждущие наверху и без времени; одобренный занял ближайшее время");
+  const sum = (await queueSummary(s.env, UID))!;
+  assert.deepEqual([sum.queued, sum.hold, sum.lanes.cy], [3, 2, { queued: 3, hold: 2, nextAt: v.queue[2].at }]);
+  // Время «пришло» — ждущий ролик всё равно никуда не уходит.
+  s.db.prepare(`UPDATE publish_queue SET slot_at = ? WHERE id = ?`).run(Date.now() - MIN, a!);
+  await publishTick(s.env); await runRelease(s.env, a!);
+  assert.deepEqual(s.pubs(), []);
+  assert.equal((s.db.prepare(`SELECT slot_at FROM publish_queue WHERE id = ?`).get(a!) as any).slot_at, null, "время у ждущего ролика снимается");
+  // «Одобрить» второй: он встаёт перед третьим, по номеру поста.
+  v = await s.json(`/queue/${b}/approve`, {});
+  assert.deepEqual(v.queue.map((q: any) => [q.jobId, q.hold]), [["a", true], ["b", false], ["c", false]]);
+  assert.ok(v.queue[1].at < v.queue[2].at, "порядок треда — по номерам постов");
+  assert.equal((await s.call(`/queue/${b}/approve`, {})).status, 409, "второй раз одобрять нечего");
+  // «Одобрить все».
+  v = await s.json("/queue/all/approve", {});
+  assert.ok(v.queue.every((q: any) => !q.hold && q.at > Date.now()));
+  assert.deepEqual(v.queue.map((q: any) => q.jobId), ["a", "b", "c"]);
+  assert.equal(await approve(s.env, UID, null), 0);
+});
+
+test("«Опубликовать сейчас» и своё время у ждущего ролика — это и есть «да» владельца", async () => {
+  const s = setup();
+  await s.channel();
+  s.reel("a"); s.reel("b");
+  const a = await enqueue(s.env, UID, "a", { hold: true }), b = await enqueue(s.env, UID, "b", { hold: true });
+  const at = Date.now() + 3 * HOUR;
+  let v = await s.json(`/queue/${b}`, { at }, "PUT");
+  assert.deepEqual(v.queue.find((q: any) => q.id === b) && [v.queue.find((q: any) => q.id === b).hold, v.queue.find((q: any) => q.id === b).at], [false, at]);
+  const net = withNet();
+  try {
+    v = await s.json(`/queue/${a}/now`, {});
+    assert.deepEqual(s.pubs(), [{ job_id: "a", platform: "telegram", status: "queued" }]);
+  } finally { net.stop(); }
 });
