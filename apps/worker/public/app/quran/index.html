@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261223prep" />
-  <link rel="modulepreload" href="./frame.js?v=20261223fit" />
-  <link rel="modulepreload" href="./screen.js?v=20261223prep" />
-  <link rel="modulepreload" href="./tlvoice.js?v=20261220sf2" />
+  <link rel="modulepreload" href="./quran.js?v=20261223voiced" />
+  <link rel="modulepreload" href="./frame.js?v=20261223voiced" />
+  <link rel="modulepreload" href="./screen.js?v=20261223voiced" />
+  <link rel="modulepreload" href="./tlvoice.js?v=20261223voiced" />
   <link rel="modulepreload" href="./zones.js?v=20261223fit" />
   <link rel="modulepreload" href="./qrlook.js?v=20261221qrfit" />
   <link rel="modulepreload" href="../subsettings.js?v=20261221qr" />
@@ -31,7 +31,7 @@
   <link rel="modulepreload" href="./cutcompare.js?v=20261220sf2" />
   <link rel="modulepreload" href="./recmanual.js?v=20261217manual" />
   <link rel="modulepreload" href="./themes.js?v=20261220fzm" />
-  <link rel="modulepreload" href="./factory.js?v=20261223prep" />
+  <link rel="modulepreload" href="./factory.js?v=20261223voiced" />
   <link rel="modulepreload" href="./say.js?v=20261223prep" />
   <link rel="modulepreload" href="./saytext.js?v=20261223prep" />
   <link rel="modulepreload" href="../save.js" />
@@ -58,7 +58,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Golos+Text:wght@500;700&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&family=Harmattan:wght@700&family=IBM+Plex+Sans+Arabic:wght@700&family=Noto+Sans+Arabic:wght@700&family=Alice&family=Lora:wght@700&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261223prep" />
+  <link rel="stylesheet" href="./quran.css?v=20261223voiced" />
   <link rel="stylesheet" href="./screen.css?v=20261223fit" />
   <link rel="stylesheet" href="./factory.css?v=20261223prep" />
 </head>
@@ -485,6 +485,11 @@
             <div class="tfpl"><span id="tfPart"></span><button type="button" id="tfStop" class="tflink">■ Стоп</button></div>
             <audio id="tfAudio" preload="auto"></audio>
           </div>
+          <!-- Mi 2026-12-23: «что делать после того, как озвучил, прослушал? Тут тупик» — отсюда сразу в предпросмотр с этим голосом. -->
+          <div id="tfDone" class="tf-done hidden">
+            <div class="tf-doneline"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="m7.2 12.4 3.2 3.2 6.4-7"/></svg><span><b id="tfDoneName">Озвучено</b><small>Голос сохранён, после перезагрузки он на месте. В ролик пойдёт он же.</small></span></div>
+            <button type="button" id="tfWatch" class="say-prep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .92.5l10.6-6.8a.6.6 0 0 0 0-1L8.92 4.7a.6.6 0 0 0-.92.5z" fill="currentColor"/></svg><span>Смотреть предпросмотр</span></button>
+          </div>
 
           <div class="tf-sec">В кадре</div>
           <div class="tf-grp">
@@ -495,6 +500,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261223prep"></script>
+  <script type="module" src="./quran.js?v=20261223voiced"></script>
 </body>
 </html>

@@ -687,6 +687,8 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     },
     tailVoiced: () => !tpl && !!cur && !!cur.text && cur.state === "voiced" && !plain(cur),
     tailVoice,
+    /** ▶ на телефоне: «Озвучить» замолкает, иначе два голоса звучат разом. */
+    hush: () => { if (player) stopVoice(); },
     makeLabel: () => (tpl ? "Одобрить вид" : ""),
     lead: () => (tpl ? (once ? "Вид ролика" : `Вид треда «${cycle.name}»`) : once && !pick ? "" : cur ? `№${cur.n}` : ""),
     make,

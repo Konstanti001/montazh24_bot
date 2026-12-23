@@ -1171,7 +1171,8 @@ quran.post("/tafsir/voice", async (c) => {
   const failed = await voicePieces(c.env, plan, spec);
   if (failed) return c.json({ error: "voice_failed", detail: failed }, 502);
   await traceVoice(c.env, user.id, b.projectId, vp);
-  await logEvent(c.env, user.id, "quran_tafsir_voice", { detail: { pieces: plan.length, chars: text.length, provider: vp.voice!.provider } });
+  // Готовую запись страница спрашивает сама, при каждом открытии: это не прослушивание.
+  if (b.kept !== true) await logEvent(c.env, user.id, "quran_tafsir_voice", { detail: { pieces: plan.length, chars: text.length, provider: vp.voice!.provider } });
   return c.json({
     parts: await Promise.all(plan.map(async (p) => ({ url: await presign(c.env, p.key, "GET", 3600), pause: p.piece.pause }))),
     // What the service did not do itself is sped up in the reel, and on the page by the player.

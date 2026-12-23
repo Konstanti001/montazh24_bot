@@ -36,13 +36,14 @@ test("пропуск входа с компьютера: без хранилищ
 });
 
 test("экран не скопирован: цикл подключается к той же странице крючками, без ?cycle= их нет", () => {
-  assert.match(js, /import \{ openFactory, webPass \} from "\.\/factory\.js\?v=\w+";/);
+  assert.match(js, /import \{ openFactory, tailLines, webPass \} from "\.\/factory\.js\?v=\w+";/);
   assert.match(js, /const cyc = q\.get\("cycle"\);/);
   assert.match(js, /FZ = await openFactory\(\{ id: cyc, tpl: q\.get\("tpl"\) === "1"/);
-  for (const hook of ["posts", "postLook", "postSample", "postShot", "pickPost", "locked", "tailLines", "makeLabel", "sumLead"]) {
+  for (const hook of ["posts", "postLook", "postSample", "postShot", "pickPost", "locked", "makeLabel", "sumLead"]) {
     assert.match(js, new RegExp(`\\b${hook}: \\(?[^\\n]*FZ\\?\\.`), `крючок H.${hook} спрашивает цикл и молчит без него`);
   }
   assert.ok(page.includes('href="./factory.css?v='), "стили ленты подключены");
+  assert.match(js, /tailLines\(\) \{\n    if \(FZ\) return FZ\.tail\(\) \|\| null;/, "у поста хвост даёт цикл");
   assert.match(frame, /H\.tailLines/);
   assert.match(scr, /H\.locked/);
 });
