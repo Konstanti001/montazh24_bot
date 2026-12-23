@@ -96,6 +96,19 @@ test("who sees the collection: admins all of it; others only with QURAN_THEMES=a
   assert.equal((await colReciter(open.env, row2.reciter_id, USER))?.id, row2.id);
 });
 
+test("a copy of a hidden recording is not offered and comes back with it (Mi 2026-12-23)", async () => {
+  const { raw, env, objects } = setup();
+  const row = (await addToCollection(env, readyRec(raw, objects), ADMIN, new Map())) as ColRow;
+  raw.prepare(`UPDATE quran_recordings SET hidden = 1`).run();
+  assert.equal((await listCollection(env, ADMIN)).length, 0);
+  assert.equal(await colReciter(env, row.reciter_id, ADMIN), null);
+  raw.prepare(`UPDATE quran_recordings SET hidden = 0`).run();
+  assert.equal((await listCollection(env, ADMIN)).length, 1);
+  // The recording itself deleted later: its copy stays, as before.
+  raw.prepare(`DELETE FROM quran_recordings`).run();
+  assert.equal((await colReciter(env, row.reciter_id, ADMIN))?.id, row.id);
+});
+
 test("a recording still being cut does not go to the collection; an admin renames a theme", async () => {
   const { raw, env, objects } = setup();
   const rec = { ...readyRec(raw, objects), status: "cutting" as const };

@@ -44,6 +44,8 @@ export interface RecRow {
   dup_of: string | null;
   /** The reciter whose heard letters (logp.npy) this same file reuses: the model does not run again. */
   reused_from: string | null;
+  /** «Скрытые» (Mi 2026-12-23): out of «Кто читает», the files and the analysis stay. */
+  hidden: number;
 }
 
 /** Trial (Mi 2026-12-16): admins first; the secret QURAN_OWN_REC=all opens it to everyone. */
@@ -93,7 +95,7 @@ export function recOut(row: RecRow) {
     id: row.id, reciter: row.reciter_id, name: row.name_ru, nameAr: row.name_ar, title: row.title ?? "", fileName: row.file_name, status: row.status,
     progress: Math.round((row.progress ?? 0) * 100) / 100, found: cleanRecRanges(parse(row.found)) ?? [], ranges: recRanges(row),
     keepRepeats: Boolean(row.keep_repeats), cut: cleanCutOpts(parse(row.cut_opts)), oldCut: row.status === "ready" && parse<{ pause?: unknown }>(row.cut_opts)?.pause === undefined, joins: row.joins ?? 0, repeats: row.repeats ?? 0, duration: row.duration, lowConf: parse<string[]>(row.low_conf) ?? [], error: row.error,
-    batch: row.batch_id ?? null, review: Boolean(row.review), dupOf: row.dup_of ?? null, reused: Boolean(row.reused_from),
+    batch: row.batch_id ?? null, review: Boolean(row.review), dupOf: row.dup_of ?? null, reused: Boolean(row.reused_from), hidden: Boolean(row.hidden),
   };
 }
 
@@ -104,8 +106,8 @@ export async function getRec(env: Pick<Env, "DB">, userId: number, id: string): 
 
 /** The user's ready recordings as reciters for «Кто читает» (with the ayahs each one has). */
 export async function recRecitersFor(env: Env, userId: number) {
-  // Recordings of a batch still waiting in «На проверку» stay out of «Кто читает» until the user accepts them.
-  const rows = await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status = 'ready' AND review = 0 ORDER BY created_at DESC LIMIT 30`)
+  // Recordings of a batch still waiting in «На проверку» stay out of «Кто читает» until the user accepts them, hidden ones too.
+  const rows = await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status = 'ready' AND review = 0 AND hidden = 0 ORDER BY created_at DESC LIMIT 30`)
     .bind(userId).all<RecRow>().catch(() => ({ results: [] as RecRow[] }));
   return Promise.all((rows.results ?? []).map(async (r) => {
     const ranges = recRanges(r);
@@ -119,7 +121,7 @@ export async function recRecitersFor(env: Env, userId: number) {
 /** A recording used as the reciter of a reel: its name and the ayahs it has; null when it is not this user's. */
 export async function recReciter(env: Pick<Env, "DB">, rid: string, userId: number): Promise<{ ru: string; ar: string; ranges: RecRange[] } | null> {
   if (!isRecReciter(rid)) return null;
-  const r = await env.DB.prepare(`SELECT * FROM quran_recordings WHERE reciter_id = ? AND user_id = ? AND status = 'ready'`).bind(rid, userId).first<RecRow>();
+  const r = await env.DB.prepare(`SELECT * FROM quran_recordings WHERE reciter_id = ? AND user_id = ? AND status = 'ready' AND hidden = 0`).bind(rid, userId).first<RecRow>();
   return r ? { ru: r.name_ru || r.name_ar || "Своя запись", ar: r.name_ar, ranges: recRanges(r) } : null;
 }
 
@@ -143,7 +145,7 @@ export async function startRec(env: Env, userId: number, b: { fileName?: unknown
     id, user_id: userId, reciter_id: recReciterId(id), name_ru: cleanName(b.name), name_ar: cleanName(b.nameAr), src_key: recKey(userId, id, ext),
     file_name: fileName, bytes, status: "uploading", progress: 0, attempts: 0, run: 0, found: null, ranges: null, keep_repeats: REC_KEEP_REPEATS,
     duration: null, low_conf: null, error: null, created_at: now, updated_at: now, title: "", tags: null, cover_key: null,
-    cut_opts: null, joins: 0, repeats: 0, sha: null, fp: null, batch_id: null, review: 0, name_guess: "", folder: "", dup_of: null, reused_from: null,
+    cut_opts: null, joins: 0, repeats: 0, sha: null, fp: null, batch_id: null, review: 0, name_guess: "", folder: "", dup_of: null, reused_from: null, hidden: 0,
   };
   await env.DB.prepare(
     `INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, file_name, bytes, status, created_at, updated_at, keep_repeats)
@@ -327,7 +329,7 @@ export async function pumpRecs(env: Pick<Env, "DB" | "RENDER_QUEUE">, now = Date
 
 /** The waiting list «На проверку» with the counts for the summary, the last batch and the names already used. */
 export async function reviewList(env: Env, userId: number) {
-  const rows = (await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND review = 1 ORDER BY created_at LIMIT 500`).bind(userId).all<RecRow>()).results ?? [];
+  const rows = (await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND review = 1 AND hidden = 0 ORDER BY created_at LIMIT 500`).bind(userId).all<RecRow>()).results ?? [];
   const batch = await env.DB.prepare(`SELECT * FROM quran_rec_batches WHERE user_id = ? ORDER BY created_at DESC LIMIT 1`).bind(userId)
     .first<{ id: string; picked: number; same: number; had: number; reused: number; skipped: number; created_at: number }>();
   const names = (await env.DB.prepare(
@@ -367,11 +369,23 @@ export async function acceptRecs(env: Pick<Env, "DB">, userId: number, ids: unkn
   const list = idList(ids);
   if (!confident && !list.length) return 0;
   const r = await env.DB.prepare(
-    `UPDATE quran_recordings SET review = 0 WHERE user_id = ? AND review = 1 AND status = 'ready'
+    `UPDATE quran_recordings SET review = 0 WHERE user_id = ? AND review = 1 AND hidden = 0 AND status = 'ready'
        ${confident ? "AND (low_conf IS NULL OR low_conf = '[]') AND dup_of IS NULL" : ""}
        ${list.length ? "AND id IN (SELECT value FROM json_each(?))" : ""}`,
   ).bind(userId, ...(list.length ? [JSON.stringify(list)] : [])).run();
   return Number(r.meta?.changes ?? 0);
+}
+
+/**
+ * «Скрытые» (Mi 2026-12-23: «просто убери записи», «список пусть будет, я должен проверить»): what is out of «Кто читает»,
+ * with the title, the reciter and the album the file itself carries (its tags as they were), so the user can check them and bring any of them back.
+ */
+export async function hiddenList(env: Env, userId: number) {
+  const rows = (await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND hidden = 1 ORDER BY created_at LIMIT 500`).bind(userId).all<RecRow>()).results ?? [];
+  return Promise.all(rows.map(async (r) => {
+    const tags = parse<{ title?: string; artist?: string; album?: string }>(r.tags) ?? {};
+    return { ...(await recView(env, r)), src: { title: tags.title ?? "", artist: tags.artist ?? "", album: tags.album ?? "" } };
+  }));
 }
 
 /** One name for many recordings (a group of one reciter, signed with one tap). */
