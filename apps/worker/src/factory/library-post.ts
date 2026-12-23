@@ -1,5 +1,5 @@
 import { CycleSettingsSchema, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, paragraphs, poolFromParts, questionTheme, reciteSec, sayOfMarks, sayOfRead, SURAH_AYAHS, type FactoryPart, type QuoteBookId } from "@montazher/shared";
-import { libraryPlace, meaningMedia, placeNo, QuranError, searchLibrary, type Env, type LibraryCard } from "./bridge.ts";
+import { lastReciter, libraryPlace, meaningMedia, placeNo, QuranError, searchLibrary, type Env, type LibraryCard } from "./bridge.ts";
 import { addPost, createCycle, getCycle, listCycles, openLibraryPost, updateCycle, updatePost, type Cycle } from "./db.ts";
 import { keepInNotebook, postAyahs } from "./engine.ts";
 import { poolKey } from "./pool.ts";
@@ -27,6 +27,9 @@ async function threadOf(env: Env, userId: number): Promise<Cycle> {
   // The look of another thread is taken whole, but whether the footnote is shown is this thread's own matter.
   const { srcOn: _, ...look } = all.find((c) => c.template)?.template ?? {};
   if (mine?.template) return mine;
+  // The reciter is the one the owner picked last, not the one of the other thread (Mi 2026-12-23).
+  const reciter = Object.keys(look).length ? await lastReciter(env, userId) : null;
+  if (reciter) look.reciter = reciter;
   const cy = mine ?? await createCycle(env, userId, LIBRARY_THREAD);
   await updateCycle(env, cy.id, {
     ...(mine ? {} : { settings: CycleSettingsSchema.parse({ pick: true, once: { question: LIBRARY_THREAD, talk: 0 }, start: { surah: 1, ayah: 1 }, step: "ayahs", stepN: 1, ahead: 1 }), status: "active" as const }),

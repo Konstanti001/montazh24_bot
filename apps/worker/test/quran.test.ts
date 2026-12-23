@@ -146,7 +146,7 @@ test("ветку видят только админы, пока её не отк
     assert.ok(cfg.reciters.some((r: any) => r.id === "ar.alafasy"));
 
     const { call, db, queue } = setup();
-    assert.equal((await call("/quran/render", OWNER, { ranges: [{ surah: 2, from: 1, to: 300 }] })).status, 400);
+    assert.equal((await call("/quran/render", OWNER, { reciter: "ar.alafasy", ranges: [{ surah: 2, from: 1, to: 300 }] })).status, 400);
     const res = await call("/quran/render", OWNER, { ranges: [{ surah: 2, from: 1, to: 3 }], reciter: "ar.husary", translation: "ru.kuliev", output: "reel" });
     assert.equal(res.status, 200);
     const { jobId, projectId } = (await res.json()) as any;
@@ -162,7 +162,7 @@ test("ветку видят только админы, пока её не отк
     assert.deepEqual(queue, [{ jobId }]);
     // The two switches are independent: only the translation, only the ayah, both.
     const subsOf = async (body: object) => {
-      const r = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], output: "reel", ...body });
+      const r = await call("/quran/render", OWNER, { reciter: "ar.alafasy", ranges: [{ surah: 112, from: 1, to: 1 }], output: "reel", ...body });
       assert.equal(r.status, 200);
       const s = JSON.parse((db.prepare(`SELECT brandbook FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).brandbook).subtitles;
       return { enabled: s.enabled, mainOn: s.mainOn, tr: s.translation.on };
@@ -201,7 +201,7 @@ test("предпросмотр стоков: кадры с картинкой д
     assert.ok(up.projectId && up.uploadUrl);
     assert.equal((await call("/quran/media", USER, { projectId: up.projectId, size: 1000, type: "image" })).status, 404); // not their project
     const res = await call("/quran/render", OWNER, {
-      projectId: up.projectId, ranges: [{ surah: 112, from: 1, to: 1 }], translation: "none",
+      projectId: up.projectId, reciter: "ar.alafasy", ranges: [{ surah: 112, from: 1, to: 1 }], translation: "none",
       visuals: { own: true, picked: [{ url: "https://cdn.pixabay.com/video/v1.mp4", type: "video" }] },
     });
     assert.equal(res.status, 200);
@@ -214,16 +214,40 @@ test("предпросмотр стоков: кадры с картинкой д
     assert.equal(spec.visuals.slowmo, "blend", "короткое видео по умолчанию плавно замедляется");
     assert.equal(spec.visuals.fit, "ayah", "в Коране кадр по умолчанию меняется по аятам");
     const pid = crypto.randomUUID();
-    const withPhoto = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], visuals: { autoShot: false, picked: [{ photo: pid, type: "image" }] } });
+    const withPhoto = await call("/quran/render", OWNER, { reciter: "ar.alafasy", ranges: [{ surah: 112, from: 1, to: 1 }], visuals: { autoShot: false, picked: [{ photo: pid, type: "image" }] } });
     assert.equal(withPhoto.status, 200);
     const s2 = JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(((await withPhoto.json()) as any).jobId) as any).text_spec);
     assert.deepEqual(s2.visuals.picked, [{ photo: pid, type: "image" }]);
     assert.equal(s2.visuals.autoShot, false);
-    const bad = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], visuals: { picked: [{ url: "https://evil.example/x.mp4", type: "video" }] } });
+    const bad = await call("/quran/render", OWNER, { reciter: "ar.alafasy", ranges: [{ surah: 112, from: 1, to: 1 }], visuals: { picked: [{ url: "https://evil.example/x.mp4", type: "video" }] } });
     assert.equal(bad.status, 400);
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("чтеца ролика выбирает только человек: старый проект его не меняет, без чтеца ролик не собирается (Mi 2026-12-23)", async () => {
+  const { call, put, db } = setup({ QURAN_REELS: "all" });
+  const config = async (q = "") => (await (await call(`/quran/config${q}`, OWNER)).json()) as any;
+  const last = () => JSON.parse((db.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).get(OWNER) as any).quran_prefs);
+  const old = await config();
+  const rows = [{ surah: 112, from: 1, to: 4 }];
+  // Человек нажал на имя: это его чтец, и дальше тоже он.
+  await put(`/quran/prefs?project=${old.project.id}`, OWNER, { reciter: "ar.husary", rows, recPicked: true });
+  assert.equal(last().reciter, "ar.husary");
+  assert.ok(!("recPicked" in last()));
+  await put("/quran/prefs", OWNER, { reciter: "ar.abdulsamad", rows, recPicked: true });
+  // Старый проект открыли и поменяли в нём аяты: у проекта его чтец, а следующие ролики читает выбранный последним.
+  await put(`/quran/prefs?project=${old.project.id}`, OWNER, { reciter: "ar.husary", rows: [{ surah: 113, from: 1, to: 5 }], recPicked: false });
+  assert.deepEqual([last().reciter, last().rows[0].surah], ["ar.abdulsamad", 113]);
+  assert.equal((await config(`?project=${old.project.id}`)).prefs.reciter, "ar.husary");
+  // Чтеца нет или он незнакомый: другой вместо него не ставится.
+  for (const reciter of [undefined, "", "ar.nobody"]) {
+    const r = await call("/quran/render", OWNER, { reciter, ranges: rows, output: "mp3" });
+    assert.equal(r.status, 400);
+    assert.equal(((await r.json()) as any).error, "bad_reciter");
+  }
+  assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM jobs`).get() as any).n, 0);
 });
 
 test("выбор на странице Корана сохраняется у пользователя и приходит в /config", async () => {
@@ -249,7 +273,7 @@ test("ролик берёт стиль ровно как в редакторе: 
     const now = { ...saved, styleId: "my:L1", activeWordColor: "#FF66AA", fx: { rotate: -8 } };
     db.prepare(`UPDATE users SET text_presets = ?, text_style = ? WHERE id = ?`).run(JSON.stringify([{ id: "L1", name: "Коран 1", style: saved }]), JSON.stringify(now), OWNER);
     const bbOf = async (body: object) => {
-      const r = await call("/quran/render", OWNER, { ranges: [{ surah: 2, from: 1, to: 1 }], translation: "ru.kuliev", lookId: "L1", ...body });
+      const r = await call("/quran/render", OWNER, { reciter: "ar.alafasy", ranges: [{ surah: 2, from: 1, to: 1 }], translation: "ru.kuliev", lookId: "L1", ...body });
       assert.equal(r.status, 200);
       return JSON.parse((db.prepare(`SELECT brandbook FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).brandbook).subtitles;
     };
@@ -576,7 +600,7 @@ test("черновик раздела: один невидимый проект,
     assert.deepEqual(await listProjects(env as never, OWNER), []);
 
     // The first build numbers the project.
-    r = await call("/quran/render", OWNER, { ranges: [{ surah: 2, from: 6, to: 7 }], projectId: c1.project.id, output: "mp3" });
+    r = await call("/quran/render", OWNER, { reciter: "ar.alafasy", ranges: [{ surah: 2, from: 6, to: 7 }], projectId: c1.project.id, output: "mp3" });
     const b1 = (await r.json()) as any;
     assert.equal(b1.projectId, c1.project.id);
     assert.equal(b1.no, "001");
@@ -588,7 +612,7 @@ test("черновик раздела: один невидимый проект,
     assert.notEqual(c4.project.id, c1.project.id);
     assert.equal(c4.prefs.reciter, "ar.husary", "новый проект начинается с последнего выбора");
     assert.deepEqual(c4.project.heard, [], "следы у каждого проекта свои");
-    r = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], projectId: c4.project.id, output: "mp3" });
+    r = await call("/quran/render", OWNER, { reciter: "ar.alafasy", ranges: [{ surah: 112, from: 1, to: 1 }], projectId: c4.project.id, output: "mp3" });
     assert.equal(((await r.json()) as any).no, "002");
     assert.deepEqual((await listProjects(env as never, OWNER)).map((p) => p.no).sort(), ["001", "002"]);
     // An old project opens with its choice and traces.
@@ -731,7 +755,7 @@ test("«Стандартный» встроен: копий «Коран» бо�
   assert.deepEqual(await names(), [], "в «Мои стили» ничего не добавляется");
   const lookFor = async (lookId: string) => {
     const before = queue.length;
-    const r = await call("/quran/render", USER, { ranges: [{ surah: 112, from: 1, to: 1 }], output: "reel", lookId });
+    const r = await call("/quran/render", USER, { reciter: "ar.alafasy", ranges: [{ surah: 112, from: 1, to: 1 }], output: "reel", lookId });
     assert.equal(r.status, 200, await r.clone().text());
     assert.equal(queue.length, before + 1);
     const row = db.prepare(`SELECT brandbook FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT 1`).get() as any;
@@ -789,7 +813,7 @@ test("кадры фона хранятся в проекте: «Открыть �
     await put(`/quran/prefs?project=${c1.project.id}`, OWNER, { reciter: "ar.husary", picked });
     let c = (await (await call("/quran/config", OWNER)).json()) as any;
     assert.deepEqual(c.project.picked, picked, "черновик помнит кадры в том же порядке");
-    const r = await call("/quran/render", OWNER, { ranges: [{ surah: 112, from: 1, to: 1 }], projectId: c1.project.id, output: "reel",
+    const r = await call("/quran/render", OWNER, { reciter: "ar.alafasy", ranges: [{ surah: 112, from: 1, to: 1 }], projectId: c1.project.id, output: "reel",
       visuals: { picked: picked.map(({ url, type }) => ({ url, type })) } });
     assert.equal(r.status, 200);
     // A new visit is a new draft without these frames; the built project keeps them.
@@ -867,7 +891,7 @@ test("перевод голосом и тафсир только админам 
     // Ролик без доступа — только чтение: тафсир и перевод голосом отбрасываются.
     const narrator = { voice: { provider: "openai", id: "onyx" }, style: "calm", speed: 1.1, pauseSec: 0.4 };
     const res = await call("/quran/render", USER, {
-      ranges: [{ surah: 112, from: 1, to: 1 }], translation: "ru.kuliev", output: "reel", read: "both", narrator,
+      reciter: "ar.alafasy", ranges: [{ surah: 112, from: 1, to: 1 }], translation: "ru.kuliev", output: "reel", read: "both", narrator,
       tafsir: { slug: "tafsir-as-saadi-russian", text: "Толкование.", voice: "tts", narrator },
     });
     assert.equal(res.status, 200);
@@ -994,7 +1018,7 @@ test("паспорт ролика: цитаты из блокнота в рол�
       { k: "2:1", book: "no-such-book", text: "выдумка" },
     ];
     const start = async (body: object, user = OWNER) => {
-      const r = await call("/quran/render", user, { ranges: [{ surah: 2, from: 1, to: 1 }], translation: "ru.kuliev", output: "reel", ...body });
+      const r = await call("/quran/render", user, { reciter: "ar.alafasy", ranges: [{ surah: 2, from: 1, to: 1 }], translation: "ru.kuliev", output: "reel", ...body });
       assert.equal(r.status, 200);
       return JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).text_spec);
     };
@@ -1035,7 +1059,7 @@ test("«Затихание на стыках» идёт в ролик у все�
   try {
     const { call, db } = setup({ OWNER_ID: String(OWNER), ADMIN_IDS: `${OWNER},${USER}` } as never);
     const specOf = async (user: number, stopFade: unknown) => {
-      const r = await call("/quran/render", user, { ranges: [{ surah: 112, from: 1, to: 2 }], output: "reel", stopFade });
+      const r = await call("/quran/render", user, { reciter: "ar.alafasy", ranges: [{ surah: 112, from: 1, to: 2 }], output: "reel", stopFade });
       assert.equal(r.status, 200);
       return JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).text_spec).quran;
     };

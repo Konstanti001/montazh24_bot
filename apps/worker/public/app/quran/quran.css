@@ -874,6 +874,7 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .or-sheet .switch:checked::after { left: 22px; }
 .or-done { margin-top: 20px; min-height: 50px; border-radius: 12px; background: linear-gradient(135deg, #E9CD8C, #C5A059 60%, #AE8B4A); color: var(--accent-text); font: 600 17px/1.3 -apple-system, system-ui, sans-serif; }
 .or-done:disabled { opacity: .5; }
+.or-asrec { width: 100%; color: var(--accent) !important; }
 .or-plain { min-height: 44px; background: none; color: var(--hint); font: 17px/1.3 -apple-system, system-ui, sans-serif; margin-top: 4px; }
 .rc-row.or-add .rc-name { color: var(--accent); }
 /* Обложка записи (из файла, можно сменить): 60 px в шапке, 36 px в списках, скругление 16 % стороны, как у обложек

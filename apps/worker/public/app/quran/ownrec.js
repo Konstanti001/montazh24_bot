@@ -113,12 +113,15 @@ let open = null;
 
 /**
  * Шторка «Своя запись». `api(path, opts)` — запросы страницы; `surahs` — список сур из /config;
- * `onReady(rec)` — запись готова и выбрана (шторка закрывается сама). `onClose()` — шторка закрыта: страница сверяет
+ * `onReady(rec)` — запись выбрана чтецом («Поставить чтецом») или уже была им и её поправили (шторка закрывается сама). `onClose()` — шторка закрыта: страница сверяет
  * свои записи в «Кто читает» с сервером (удалённая здесь запись не должна остаться там и выбранной, Mi 2026-12-17).
  * `reciters()`, `reciter()` — список чтецов страницы и чтец шага 1: из них строка «Сверка» в «Послушать нарезку».
+ * `tip(text)` — короткая подсказка сверху (без окна с кнопкой).
  */
-export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = false, recId = null, onClose = null, reciters = [], reciter = "" }) {
+export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = false, recId = null, onClose = null, reciters = () => [], reciter = () => "", tip = toast }) {
   if (open) return;
+  /** Эта запись сейчас чтец ролика. */
+  const isReader = (r) => Boolean(r.reciter) && reciter() === r.reciter;
   const root = el("div", "rc-sheet or-sheet");
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-label", "Мои записи");
@@ -439,7 +442,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       note("Похоже на повтор: те же аяты и тот же звук, что у другой вашей записи.", "or-warn");
       removeRow(section(""), "Убрать повтор");
     }
-    // «Аяты по темам» (Mi 2026-12-16): тема находится сама по найденным аятам; кнопка «В коллекцию» под «Готово».
+    // «Аяты по темам» (Mi 2026-12-16): тема находится сама по найденным аятам; кнопка «В коллекцию» внизу.
     const themeHost = el("div", "th-host");
     scroll.append(themeHost);
     const who = section("Чтец");
@@ -538,11 +541,27 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
           rec = { ...r, review: false };
           return show();
         }
+        // «Готово» только сохраняет: чтеца ролика меняет отдельная кнопка (Mi 2026-12-23: бот сам чтеца не подставляет).
         close();
-        onReady(r);
+        if (isReader(r)) onReady(r);
+        else tip("Запись сохранена, она в «Кто читает»");
       } catch (e) { toast(e.message); done.disabled = false; }
     };
     scroll.append(done);
+    if (!rec.hidden && !waiting && !isReader(rec)) {
+      const read = el("button", "or-plain or-asrec", "Поставить чтецом");
+      read.type = "button";
+      read.onclick = async () => {
+        haptic();
+        read.disabled = true;
+        try {
+          const r = await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ name: nameRu.value, nameAr: nameAr.value, title: title.value }) });
+          close();
+          onReady(r);
+        } catch (e) { toast(e.message); read.disabled = false; }
+      };
+      scroll.append(read);
+    }
     if (!rec.hidden) {
       const hide = el("button", "or-plain", "Скрыть из «Кто читает»");
       hide.type = "button";
