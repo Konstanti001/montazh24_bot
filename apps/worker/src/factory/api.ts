@@ -5,7 +5,8 @@ import {
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
-import { addSubtopic, countUses, isOwner, laneChanged, notebookKey, putLane, queueReel, queueSummary, QuranError, reelTitle, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, countUses, isOwner, isReciterId, laneChanged, notebookKey, queueSummary, QuranError, reciterList, type Env, type UserRow } from "./bridge.ts";
+import { autoOn, cleanRender, laneOf, queuePost, templateRender } from "./auto.ts";
 import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
@@ -39,11 +40,27 @@ const unitAyahs = (p: { surah: number; from: number; to: number }) => Array.from
 async function cycleView(env: Env, c: Cycle) {
   const counts = await postCounts(env, c.id);
   const sum = (states: readonly PostState[]) => states.reduce((n, s) => n + (counts[s] ?? 0), 0);
+  // «Автомонтаж»: пост чтения, который тред соберёт сам, владельца не ждёт — он «в сборке», а не «на проверке».
+  const wait = autoOn(c.settings) && c.status !== "paused" && templateRender(c) ? await autoWaiting(env, c.id) : 0;
   return {
     id: c.id, name: c.name, about: c.about, status: c.status, settings: c.settings, hasTemplate: !!c.template, books: cycleBooks(c.settings),
     next: c.cursor ? `${c.cursor.surah}:${c.cursor.ayah}` : null, reserve: cycleReserve(c.settings),
-    counts: { check: sum(["review", "voiced"]), preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
+    // Кто читает: чтец вида (шаблона), до первого одобрения вида — выбранный при создании треда.
+    reciter: typeof c.template?.reciter === "string" ? c.template.reciter : c.settings.reciter,
+    // «Автомонтаж»: включён ли, и есть ли у вида всё для сборки (нет — вид надо открыть и одобрить ещё раз).
+    auto: autoOn(c.settings), autoReady: Boolean(templateRender(c)), autoError: autoOn(c.settings) ? await autoError(env, c.id) : null,
+    counts: { check: sum(["review", "voiced"]) - wait, wait, preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
   };
+}
+/** Posts of a reading thread that «Автомонтаж» will build by itself (nothing for the owner to do). */
+async function autoWaiting(env: Env, cycleId: string): Promise<number> {
+  const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM factory_posts WHERE cycle_id = ? AND state = 'review' AND COALESCE(json_extract(content, '$.autoTried'), 0) = 0 AND COALESCE(json_extract(content, '$.text'), '') = ''`).bind(cycleId).first<{ n: number }>();
+  return r?.n ?? 0;
+}
+/** Why «Автомонтаж» could not build a post of the thread (the first such post), or null. */
+async function autoError(env: Env, cycleId: string): Promise<string | null> {
+  const r = await env.DB.prepare(`SELECT error FROM factory_posts WHERE cycle_id = ? AND state = 'review' AND error IS NOT NULL AND json_extract(content, '$.autoTried') = 1 ORDER BY n LIMIT 1`).bind(cycleId).first<{ error: string | null }>();
+  return r?.error ?? null;
 }
 /** The books and hadiths a post stands on: for «Паспорт ролика» and the footnote «Источник». */
 const sourcesOf = (p: Post) => (p.content.parts ?? []).filter((x) => (x.book || x.src) && !x.note).map((x) => ({
@@ -63,12 +80,14 @@ const postView = (p: Post) => ({
 });
 
 /** What the pages need to draw the settings: the modes, the levels, the books, the surahs and the juz. */
-factory.get("/meta", (c) => c.json({
+factory.get("/meta", async (c) => c.json({
   modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, defaults: m.defaults, tags: (m.tags as readonly string[]).map((t) => ({ id: t, title: pieceTag(t) })) })),
   levels: Object.entries(FACTORY_LEVELS).map(([id, l]) => ({ id, title: l.title, about: l.about })),
   books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, lang: b.lang, group: b.group, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
   surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
   juz: JUZ_STARTS,
+  // «Выбрать чтеца из нашего списка» (Mi 2026-12-23): первый шаг нового треда.
+  reciters: await reciterList(c.env),
   defaults: CycleSettingsSchema.parse({}),
   ai: Boolean(c.env.ANTHROPIC_API_KEY),
 }));
@@ -89,11 +108,23 @@ factory.get("/home", async (c) => {
 });
 factory.post("/cycles", async (c) => {
   const user = c.get("user");
-  const b = await c.req.json<{ name?: unknown; read?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ name?: unknown; read?: unknown; settings?: unknown }>().catch(() => ({} as never));
   const name = cleanName(b.name);
   if (!name) return c.json({ error: "bad_request" }, 400);
+  // Новый тред по шагам (Mi 2026-12-23): чтец, начало, нарезка, расписание и выход заданы сразу, до экрана вида.
+  let given: z.infer<typeof CycleSettingsSchema> | null = null;
+  if (b.settings !== undefined) {
+    const r = CycleSettingsSchema.safeParse(b.settings);
+    if (!r.success || r.data.once || r.data.pick) return c.json({ error: "bad_settings", detail: r.success ? "" : r.error.issues[0]?.path.join(".") ?? "" }, 400);
+    if (r.data.reciter !== null && !isReciterId(r.data.reciter)) return c.json({ error: "bad_settings", detail: "reciter" }, 400);
+    given = r.data;
+  }
   if ((await listCycles(c.env, user.id)).filter((x) => !x.settings.once).length >= MAX_CYCLES) return c.json({ error: "too_many" }, 409);
   const cy = await createCycle(c.env, user.id, name);
+  if (given) {
+    await updateCycle(c.env, cy.id, { settings: given, cursor: given.start });
+    return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
+  }
   // «Чтение по руку» (Mi 2026-12-20): тред только с чтением Корана по руку, с первой суры.
   if (b.read === true) {
     const settings = CycleSettingsSchema.parse({ read: true, step: "ruku", start: { surah: 1, ayah: 1 } });
@@ -180,26 +211,16 @@ factory.put("/cycles/:id", async (c) => {
   await start(c.env, cy.id);
   return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
 });
-const laneOf = (cy: Pick<Cycle, "name" | "settings">) => ({ name: cy.name, times: cy.settings.times, tz: cy.settings.tz });
-/**
- * «Смонтировать» нажата (Mi 2026-12-22): ролик поста встаёт в очередь публикаций своего треда, по номеру поста. Разовый
- * ролик идёт в общую полосу разовых. Название — тема поста, оно видно в очереди и правится там; без темы его даёт
- * подпись ролика (`quranPost`).
- */
-async function queuePost(env: Env, p: Post, jobId: string) {
-  const cy = (await getCycle(env, p.cycleId, null))!;
-  const once = Boolean(cy.settings.once);
-  if (!once) await putLane(env, p.userId, cy.id, laneOf(cy));
-  const theme = once ? "" : p.content.theme?.title ?? "";
-  await queueReel(env, p.userId, jobId, { postId: p.id, title: theme ? reelTitle(theme, unitAyahs(p)) : null, ...(once ? {} : { lane: cy.id, ord: p.n }) });
-}
 /** «Одобрить вид»: the choices of the «Reels Коран» page become the cycle's template (without what belongs to one post). */
 factory.put("/cycles/:id/template", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
   if (!cy) return c.json({ error: "not_found" }, 404);
-  const b = await c.req.json<{ prefs?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ prefs?: unknown; render?: unknown }>().catch(() => ({} as never));
   if (!b.prefs || typeof b.prefs !== "object" || Array.isArray(b.prefs)) return c.json({ error: "bad_request" }, 400);
-  const template = templatePrefs(b.prefs as Record<string, unknown>);
+  // «Автомонтаж» (Mi 2026-12-23): со страницы вида приходит и готовое тело запроса сборки — им тред соберёт ролик сам,
+  // точно так же, как страница по кнопке «Смонтировать». Старая страница его не шлёт: остаётся прежнее.
+  const render = cleanRender(b.render) ?? templateRender(cy);
+  const template = { ...templatePrefs(b.prefs as Record<string, unknown>), ...(render ? { render } : {}) };
   if (JSON.stringify(template).length > TEMPLATE_BYTES) return c.json({ error: "too_large" }, 413);
   // The settings were saved before the look (the owner came back to change it): the cycle may start.
   const settled = cy.cursor !== null || cy.status !== "draft";

@@ -5,7 +5,7 @@ import type { Env } from "../env.ts";
 import type { UserRow } from "../lib/db.ts";
 import { checkChannel } from "../lib/publish-channel.ts";
 import {
-  enqueue, getItem, isAuto, itemReady, itemTexts, lanesOf, ownLane, publishMore, putLane, release, syncQueue, targetsOf, type QueueItem,
+  approve, enqueue, getItem, isAuto, itemReady, itemTexts, lanesOf, ownLane, publishMore, putLane, release, syncQueue, targetsOf, type QueueItem,
 } from "../lib/publish-queue.ts";
 import {
   accessToken, APPS, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORMS, platformReady,
@@ -58,6 +58,8 @@ async function view(env: Env, uid: number) {
     const t = itemTexts(q);
     return {
       id: q.id, jobId: q.job_id, title: t.title, text: t.description, from: laneName(q.lane, q.post_id), at: q.slot_at, pinned: q.pinned === 1,
+      // «Проверка перед выходом»: the reel waits for the owner's «да» and has no time yet.
+      hold: q.hold === 1,
       ready: itemReady(q), url: itemReady(q) ? await videoUrl(env, q.output_key!) : null, reciter: reelReciter(q), ...reelFacts(q),
       // null: the platforms switched on in the panel; a list: the reel's own checkboxes.
       targets: q.targets ? (JSON.parse(q.targets) as Platform[]) : null, to: targetsOf(q, accounts),
@@ -221,13 +223,16 @@ async function patchItem(env: Env, id: string, d: z.infer<typeof ReelPatch>): Pr
   const put = (sql: string, ...v: unknown[]) => { set.push(sql); vals.push(...v); };
   if (d.targets !== undefined) put("targets = ?", d.targets ? JSON.stringify(PLATFORMS.filter((p) => d.targets!.includes(p))) : null);
   // null: back to the lane's own times.
-  if (d.at === null) put("slot_at = NULL, pinned = 0"); else if (d.at !== undefined) put("slot_at = ?, pinned = 1", d.at);
+  // A time set by hand is the owner's «да» for a reel that waited for it.
+  if (d.at === null) put("slot_at = NULL, pinned = 0"); else if (d.at !== undefined) put("slot_at = ?, pinned = 1, hold = 0", d.at);
   if (d.title !== undefined) put("title = ?", d.title?.trim() || null);
   if (d.text !== undefined) put("description = ?", d.text === null ? null : d.text.replace(/\r/g, "").trim());
   if (set.length) await env.DB.prepare(`UPDATE publish_queue SET ${set.join(", ")}, updated_at = ? WHERE id = ? AND status = 'queued'`).bind(...vals, Date.now(), id).run();
 }
 /** Sends a waiting reel to its platforms now. Returns the reason why it did not go, or null. */
 async function sendNow(env: Env, uid: number, id: string): Promise<string | null> {
+  // «Опубликовать сейчас» on a reel that waited for «да» is that «да».
+  await approve(env, uid, id);
   const q = (await syncQueue(env, uid)).find((x: QueueItem) => x.id === id);
   if (!q) return "gone";
   if (!itemReady(q)) return "not_ready";
@@ -265,6 +270,12 @@ publish.post("/queue/:id/now", async (c) => {
   const uid = c.get("user").id;
   const why = await sendNow(c.env, uid, c.req.param("id"));
   return why ? c.json({ error: why }, 409) : c.json(await view(c.env, uid));
+});
+/** «Одобрить»: a reel the thread built itself may go out at its time (`all`: every reel that waits for «да»). */
+publish.post("/queue/:id/approve", async (c) => {
+  const uid = c.get("user").id, id = c.req.param("id");
+  if (!(await approve(c.env, uid, id === "all" ? null : id)) && id !== "all") return c.json({ error: "gone" }, 409);
+  return c.json(await view(c.env, uid));
 });
 publish.delete("/queue/:id", async (c) => {
   const uid = c.get("user").id;

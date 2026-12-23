@@ -486,6 +486,101 @@ test("смонтированный пост сам встаёт в очеред�
   } finally { restore(); }
 });
 
+test("главная завода: треды и то, что после монтажа, одним ответом (Mi 2026-12-23)", async () => {
+  const { json, db } = setup();
+  const c = await json("/factory/cycles", { name: "Слова Фатихи" });
+  const now = Date.now();
+  db.prepare(`INSERT INTO projects (id, user_id, source_key, title, created_at) VALUES ('pr', ?, 'k', 'Ролик', ?)`).run(OWNER, now);
+  db.prepare(`INSERT INTO jobs (id, project_id, user_id, status, brandbook, paid_with, created_at, updated_at) VALUES ('job1', 'pr', ?, 'queued', '{}', 'plan', ?, ?)`).run(OWNER, now, now);
+  db.prepare(`INSERT INTO publish_queue (id, user_id, lane, ord, job_id, hold, created_at, updated_at) VALUES ('q1', ?, ?, 1, 'job1', 1, ?, ?)`).run(OWNER, c.id, now, now);
+  const h = await json("/factory/home");
+  assert.deepEqual(h.cycles.map((x: any) => x.id), [c.id]);
+  assert.deepEqual([h.pipe.auto, h.pipe.queued, h.pipe.hold, h.pipe.out, h.pipe.platforms], [false, 1, 1, 0, []]);
+  assert.deepEqual(h.pipe.lanes[c.id], { queued: 1, hold: 1, nextAt: null });
+});
+
+test("«Автомонтаж» (Mi 2026-12-23): тред чтения сам собирает ролик телом запроса из вида, по одному, и ставит в очередь ждать «да»; ИИ не зовёт", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
+  // Короткие аяты: без автомонтажа такой ролик пошёл бы за «30 секундами смысла» к ИИ.
+  const restore = withFetch(asked);
+  try {
+    const { json, call, sent, env, db } = setup();
+    const settings = { read: true, auto: true, cut: "ayahs", stepN: 2, start: { surah: 78, ayah: 1 }, end: { surah: 78, ayah: 6 }, ahead: 2, times: ["09:00"], tz: 180, reciter: "ar.husary" };
+    assert.equal((await call("/factory/cycles", OWNER, { name: "Чтение", settings: { ...settings, reciter: "кто-то" } })).status, 400, "чтец только из нашего списка");
+    const c = await json("/factory/cycles", { name: "Чтение: джуз 30", settings });
+    assert.deepEqual([c.status, c.auto, c.autoReady, c.reciter, c.next, c.settings.check], ["draft", true, false, "ar.husary", "78:1", true], "проверка перед выходом включена сама");
+    assert.ok((await json("/factory/meta")).reciters.some((r: any) => r.id === "ar.husary"));
+    // «Одобрить вид»: с видом приходит тело запроса сборки. Своё у одного ролика (аяты, название, проект, кадры) из него убирается.
+    const render = { reciter: "ar.husary", translation: "ru.kuliev", basmala: false, ranges: [{ surah: 1, from: 1, to: 7 }], title: "чужое", projectId: "x", output: "mp3", format: "9:16",
+      visuals: { stock: true, picked: [{ url: "https://x/y.jpg", type: "photo" }] }, subtitles: { enabled: true, ayahOn: true, trOn: true, label: true } };
+    await json(`/factory/cycles/${c.id}/template`, { prefs: { reciter: "ar.husary" }, render }, "PUT");
+    const cy = await json(`/factory/cycles/${c.id}`);
+    assert.deepEqual([cy.status, cy.autoReady], ["active", true]);
+    const kept = JSON.parse((db.prepare(`SELECT template FROM factory_cycles WHERE id = ?`).get(c.id) as any).template).render;
+    assert.deepEqual([kept.ranges, kept.title, kept.projectId, kept.output, kept.visuals.picked, kept.reciter], [undefined, undefined, undefined, undefined, [], "ar.husary"]);
+    // Старая страница шлёт вид без тела запроса: прежнее тело остаётся.
+    await json(`/factory/cycles/${c.id}/template`, { prefs: { reciter: "ar.husary", dim: 10 } }, "PUT");
+    assert.equal((await json(`/factory/cycles/${c.id}`)).autoReady, true);
+    // Запуск поставил два поста (запас 2 дня): первый готовится и сразу собирается, второй ждёт, пока собирается первый.
+    const posts = sent.filter((m) => m.factory).map((m) => m.factory!);
+    assert.equal(posts.length, 2);
+    for (const id of posts) await runFactoryMessage(env, id);
+    assert.equal(asked.quotes + asked.pick + (asked.write ?? 0), 0, "«просто Коран»: ИИ не зовётся и за коротким смыслом");
+    const rows = () => db.prepare(`SELECT n, state, error FROM factory_posts WHERE cycle_id = ? ORDER BY n`).all(c.id).map((r: any) => [r.n, r.state]);
+    assert.deepEqual(rows(), [[1, "ready"], [2, "review"]]);
+    let jobs = db.prepare(`SELECT id, status, text_spec, project_id FROM jobs ORDER BY created_at`).all() as any[];
+    assert.equal(jobs.length, 1);
+    const spec = JSON.parse(jobs[0].text_spec);
+    assert.deepEqual([spec.quran.reciter, spec.quran.ranges, spec.output, spec.title], ["ar.husary", [{ surah: 78, from: 1, to: 2 }], "reel", "Чтение: джуз 30 №1"]);
+    assert.equal(spec.quran.tafsir, undefined);
+    let q = db.prepare(`SELECT lane, ord, job_id, hold, slot_at FROM publish_queue ORDER BY ord`).all() as any[];
+    assert.deepEqual(q.map((x) => [x.lane, x.ord, x.job_id, x.hold, x.slot_at]), [[c.id, 1, jobs[0].id, 1, null]], "ролик в очереди своего треда и ждёт «да»");
+    // Ход движка, пока первый собирается, второй не трогает; собрался — движок собирает второй.
+    await factoryTick(env);
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM jobs`).get() as any).n, 1);
+    db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/a.mp4' WHERE id = ?`).run(jobs[0].id);
+    await factoryTick(env);
+    jobs = db.prepare(`SELECT id, text_spec FROM jobs ORDER BY created_at`).all() as any[];
+    assert.equal(jobs.length, 2);
+    assert.deepEqual(JSON.parse(jobs[1].text_spec).quran.ranges, [{ surah: 78, from: 3, to: 4 }]);
+    q = db.prepare(`SELECT ord, hold FROM publish_queue ORDER BY ord`).all() as any[];
+    assert.deepEqual(q.map((x) => [x.ord, x.hold]), [[1, 1], [2, 1]]);
+    const h = await json("/factory/home");
+    assert.deepEqual(h.pipe.lanes[c.id], { queued: 2, hold: 2, nextAt: null });
+    // На паузе тред ролики не собирает.
+    await json(`/factory/cycles/${c.id}`, { status: "paused" }, "PUT");
+    db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/b.mp4' WHERE id = ?`).run(jobs[1].id);
+    db.prepare(`UPDATE factory_posts SET state = 'review' WHERE cycle_id = ? AND state = 'preparing'`).run(c.id);
+    await factoryTick(env);
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM jobs`).get() as any).n, 2);
+  } finally { restore(); }
+});
+
+test("автомонтаж без «проверки перед выходом» ставит ролик сразу в расписание; сбой сборки оставляет пост в ленте с причиной и не повторяется", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
+  const restore = withFetch(asked);
+  try {
+    const { json, sent, env, db } = setup();
+    const settings = { read: true, auto: true, check: false, cut: "ayahs", stepN: 1, start: { surah: 112, ayah: 1 }, end: { surah: 112, ayah: 2 }, ahead: 2, times: ["09:00"], tz: 180 };
+    const c = await json("/factory/cycles", { name: "Ихлас", settings });
+    await json(`/factory/cycles/${c.id}/template`, { prefs: {}, render: { reciter: "ar.alafasy", translation: "ru.kuliev", subtitles: { enabled: true } } }, "PUT");
+    const [p1, p2] = sent.filter((m) => m.factory).map((m) => m.factory!) as [string, string];
+    await runFactoryMessage(env, p1);
+    const q = db.prepare(`SELECT hold, slot_at FROM publish_queue`).all() as any[];
+    assert.deepEqual([q.length, q[0].hold, q[0].slot_at > Date.now()], [1, 0, true]);
+    // Второй пост: чтеца из вида больше нет — сборка отвечает ошибкой, пост остаётся на проверке с причиной.
+    db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/a.mp4'`).run();
+    db.prepare(`UPDATE factory_cycles SET template = json_set(template, '$.render.reciter', 'own.r.11111111-1111-4111-8111-111111111111') WHERE id = ?`).run(c.id);
+    await runFactoryMessage(env, p2);
+    const row = db.prepare(`SELECT state, error, json_extract(content, '$.autoTried') AS tried FROM factory_posts WHERE id = ?`).get(p2) as any;
+    assert.deepEqual([row.state, row.tried], ["review", 1]);
+    assert.match(row.error, /^Автомонтаж не собрал ролик: /);
+    assert.match((await json(`/factory/cycles/${c.id}`)).autoError, /^Автомонтаж не собрал ролик: /);
+    await factoryTick(env); await factoryTick(env);
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM jobs`).get() as any).n, 1, "сам второй раз не пробует");
+  } finally { restore(); }
+});
+
 test("«В ролик» (Mi 2026-12-22): место библиотеки — готовый пост с аятами и текстом слово в слово, без ИИ; сноска, счёт по книгам", async () => {
   const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[], user: [] as string[] };
   const restore = withFetch(asked);

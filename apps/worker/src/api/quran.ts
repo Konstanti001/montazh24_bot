@@ -1476,9 +1476,8 @@ function qrPlace(x: unknown, when: unknown): { qrX?: number; qrWhen?: QrWhen } {
   };
 }
 
-quran.post("/render", async (c) => {
-  const user = c.get("user");
-  const body = await c.req.json<{
+/** The choices of a reel as the page sends them (`POST /quran/render`). */
+export interface QuranRenderBody {
     ranges?: unknown; translation?: unknown; basmala?: unknown; istiadha?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; meaning?: boolean; motion?: unknown; transition?: unknown;
       grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; dim?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
@@ -1490,29 +1489,44 @@ quran.post("/render", async (c) => {
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown; sources?: unknown; passport?: unknown; caption?: unknown };
     /** The «QR-код» capsule under the phone is on; when the code shows (all the reel, its start or its end). */
     qr?: unknown; qrWhen?: unknown;
-  }>().catch(() => ({} as never));
+  }
+/** What a build answers: the page gets `json` with this status. */
+export interface QuranRenderAnswer { status: 200 | 400 | 402; json: Record<string, unknown> }
+const answer = (json: Record<string, unknown>, status: QuranRenderAnswer["status"] = 200): QuranRenderAnswer => ({ status, json });
+quran.post("/render", async (c) => {
+  const body = await c.req.json<QuranRenderBody>().catch(() => ({} as never));
+  const r = await renderQuran(c.env, c.get("user"), body, async (p) => { try { c.executionCtx.waitUntil(p); } catch { await p; } });
+  return c.json(r.json, r.status);
+});
+/**
+ * Starts the build of a Quran reel: checks the choices, takes one build from the user's balance, writes the job and
+ * sends it to the queue. The page calls it through `POST /quran/render`; a thread of «Контент-завод» that builds its
+ * reels itself calls it with the body its template keeps (Mi 2026-12-23: «надо сделать автомонтаж для тредов»), so
+ * both give the same reel. `wait` takes what may end after the answer (copying the frames into the project).
+ */
+export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody, wait: (p: Promise<unknown>) => Promise<void> | void = async (p) => { await p; }): Promise<QuranRenderAnswer> {
   const ch = readChoice(body);
-  const user0 = c.get("user");
+  const user0 = user;
   // The tafsir after the ayahs: its text as the user left it, and who reads it.
   // Without access to the translation voice and the tafsir (Mi 2026-12-13) the reel is the recitation only.
-  const extras = quranExtras(c.env, user0);
+  const extras = quranExtras(env, user0);
   // «Тема» in the frame: where «Аяты по темам» is open (admins; QURAN_THEMES=all opens it to everyone).
-  const topicOn = body.subtitles?.topic === true && themesEnabled(c.env, user0.id);
+  const topicOn = body.subtitles?.topic === true && themesEnabled(env, user0.id);
   const tb = extras ? body.tafsir : undefined;
   let tafsir: { slug: QuranTafsir; text: string; say?: string; voice: "tts" | "own"; ownId?: string; showText: boolean } | undefined;
   let narrator: ReturnType<typeof tafsirVoice> | undefined;
   if (tb && typeof tb.slug === "string" && tb.slug in QURAN_TAFSIRS) {
-    if (!tafsirAllowed(c.env, user0, tb.slug)) throw new QuranError("no_lib", 400, "Этот тафсир пока открыт только владельцу.");
+    if (!tafsirAllowed(env, user0, tb.slug)) throw new QuranError("no_lib", 400, "Этот тафсир пока открыт только владельцу.");
     const text = String(tb.text ?? "").trim();
     if (!text) throw new QuranError("tafsir_empty", 400, "Текст тафсира пустой: загрузите его в шаге «Тафсир».");
     if (text.length > MAX_TAFSIR_CHARS) throw new QuranError("tafsir_too_long", 400, `Тафсир длиннее ${MAX_TAFSIR_CHARS} знаков: сократите его или сделайте выжимку.`);
     const own = tb.voice === "own";
     if (own) {
-      if (typeof tb.ownId !== "string" || !/^[0-9a-f-]{36}$/.test(tb.ownId) || !(await c.env.BUCKET.head(tafsirOwnKey(user0.id, tb.ownId)))) {
+      if (typeof tb.ownId !== "string" || !/^[0-9a-f-]{36}$/.test(tb.ownId) || !(await env.BUCKET.head(tafsirOwnKey(user0.id, tb.ownId)))) {
         throw new QuranError("tafsir_no_recording", 400, "Запишите тафсир своим голосом или выберите диктора.");
       }
     } else narrator = tafsirVoice(tb.narrator);
-    const say = own ? undefined : await saidText(c.env, user0.id, text);
+    const say = own ? undefined : await saidText(env, user0.id, text);
     tafsir = { slug: tb.slug as QuranTafsir, text, ...(say ? { say } : {}), voice: own ? "own" : "tts", ...(own ? { ownId: tb.ownId as string } : {}), showText: tb.showText !== false };
   }
   // The translation read aloud needs a translation and the narrator voice (the same one as for the tafsir).
@@ -1523,43 +1537,43 @@ quran.post("/render", async (c) => {
     if (!((body.trVoice === "kuliev" || body.trVoice === "kuliev1") && ch.translation === "ru.kuliev")) narrator ??= tafsirVoice(body.narrator);
   }
   // Nobody is put in the place of a reciter that was not picked or is gone (Mi 2026-12-23).
-  if (!isReciterId(body.reciter)) return c.json({ error: "bad_reciter", detail: "Выберите, кто будет читать аяты." }, 400);
+  if (!isReciterId(body.reciter)) return answer({ error: "bad_reciter", detail: "Выберите, кто будет читать аяты." }, 400);
   const reciter: QuranReciter = body.reciter;
   // An own reciter («Свои чтецы») reads only the surahs already uploaded and cut into ayahs.
   // «Своя запись» (Mi 2026-12-16): the user's recording reads only the ayahs found in it, and only for this user.
   // «Аяты по темам»: a recording from the collection reads for everyone who may see it.
-  const rec = isRecReciter(reciter) ? (await recReciter(c.env, reciter, user.id)) ?? colAsRec(await colReciter(c.env, reciter, user.id)) : null;
-  const reciterTitle = rec ? { ru: rec.ru, ar: rec.ar } : await ownReciterTitle(c.env, reciter);
+  const rec = isRecReciter(reciter) ? (await recReciter(env, reciter, user.id)) ?? colAsRec(await colReciter(env, reciter, user.id)) : null;
+  const reciterTitle = rec ? { ru: rec.ru, ar: rec.ar } : await ownReciterTitle(env, reciter);
   if (isRecReciter(reciter)) {
-    if (!rec) return c.json({ error: "bad_reciter", detail: "Этой записи нет в «Кто читает»: выберите другого чтеца." }, 400);
+    if (!rec) return answer({ error: "bad_reciter", detail: "Этой записи нет в «Кто читает»: выберите другого чтеца." }, 400);
     const need = rangeKeys(ch.ranges).concat(ch.basmala && ch.ranges[0]!.surah !== 1 && ch.ranges[0]!.surah !== 9 ? ["1:1"] : []);
     const missing = recMissing(rec.ranges, need);
     if (missing.length) {
       const bas = missing.includes("1:1") && !rangeKeys(ch.ranges).includes("1:1");
-      return c.json({ error: "reciter_no_surah", detail: bas ? "В записи нет басмалы отдельным аятом: выключите «Басмала»." : `В записи нет аятов: ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? "…" : ""}. В ней есть: ${recRangesLabel(rec.ranges)}.` }, 400);
+      return answer({ error: "reciter_no_surah", detail: bas ? "В записи нет басмалы отдельным аятом: выключите «Басмала»." : `В записи нет аятов: ${missing.slice(0, 6).join(", ")}${missing.length > 6 ? "…" : ""}. В ней есть: ${recRangesLabel(rec.ranges)}.` }, 400);
     }
   } else if (isOwnReciter(reciter)) {
-    if (!reciterTitle) return c.json({ error: "bad_reciter", detail: "Этого чтеца больше нет." }, 400);
+    if (!reciterTitle) return answer({ error: "bad_reciter", detail: "Этого чтеца больше нет." }, 400);
     const need = ch.ranges.map((r) => r.surah).concat(ch.basmala && ch.ranges[0]!.surah !== 1 && ch.ranges[0]!.surah !== 9 ? [1] : []);
-    const missing = await ownMissingSurahs(c.env, reciter, need);
-    if (missing.length) return c.json({ error: "reciter_no_surah", detail: `У чтеца ${reciterTitle.ru} пока нет: ${missing.map((n) => SURAH_NAMES[n - 1]).join(", ")}.` }, 400);
+    const missing = await ownMissingSurahs(env, reciter, need);
+    if (missing.length) return answer({ error: "reciter_no_surah", detail: `У чтеца ${reciterTitle.ru} пока нет: ${missing.map((n) => SURAH_NAMES[n - 1]).join(", ")}.` }, 400);
   }
-  const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
+  const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, env.BUCKET);
   const output = body.output === "mp3" ? "mp3" : "reel";
   const name = cleanTitle(body.title) ?? quranTitle(ayahs);
   // «Паспорт ролика» (Mi 2026-12-19): the passages of «Цитаты» that went into the reel get a page of sources; the reel
   // carries a QR code with a link to it and the description the same link. Where «Цитаты» are open, unless switched off.
-  const sources = tafsir && tb?.passport !== false && quotesAllowed(c.env, user0) ? dalilSources(tb?.sources) : [];
+  const sources = tafsir && tb?.passport !== false && quotesAllowed(env, user0) ? dalilSources(tb?.sources) : [];
   const dalilId = sources.length ? newDalilId() : undefined;
   // «Источник» (Mi 2026-12-22): the footnote with the author, the book and whose words these are, while the tafsir is read.
-  const footnote = tafsir && tb?.caption === true && output === "reel" && quotesAllowed(c.env, user0) ? reelSourceCaption(tb.sources, tafsir.text, body.format !== "1:1" && body.format !== "16:9") : null;
+  const footnote = tafsir && tb?.caption === true && output === "reel" && quotesAllowed(env, user0) ? reelSourceCaption(tb.sources, tafsir.text, body.format !== "1:1" && body.format !== "16:9") : null;
   // The capsule «QR-код» is on but there is no page of sources (no tafsir from «Цитаты»): the QR code leads to the bot
   // with the call «Создай свой ролик» (Mi 2026-12-21: «QR-код включен, но его нету»). Where the capsule is (as «Цитаты»).
-  const qrBot = !dalilId && body.qr === true && output === "reel" && quotesAllowed(c.env, user0);
+  const qrBot = !dalilId && body.qr === true && output === "reel" && quotesAllowed(env, user0);
   // «Настройки → QR-код» (Mi 2026-12-21): вид, размер, место, строки, подпись и шрифты кода — как сейчас в настройках.
-  const qrStyle = dalilId || qrBot ? qrStyleOf((await readUiPrefs(c.env, user0.id)).qr) : undefined;
+  const qrStyle = dalilId || qrBot ? qrStyleOf((await readUiPrefs(env, user0.id)).qr) : undefined;
   const v = body.visuals ?? {};
-  const byMeaning = v.meaning === true && (await autoPickFor(c.env, user.id));
+  const byMeaning = v.meaning === true && (await autoPickFor(env, user.id));
   // «Затихание на стыках» (Mi 2026-12-20 вечером: «открой для всех»).
   const fade = AyahFadeSchema.safeParse(body.stopFade);
   const stopFade = fade.success ? fade.data : undefined;
@@ -1598,24 +1612,24 @@ quran.post("/render", async (c) => {
         subs: ch.translation !== "none" && body.subtitles?.trOn !== false, trText: body.subtitles?.trText !== false, label: body.subtitles?.label === true,
         labelFmt: (LABEL_FORMATS as readonly unknown[]).includes(body.subtitles?.labelFmt) ? body.subtitles!.labelFmt as LabelFormat : "name",
         reciterName: body.subtitles?.reciterName === true, num: body.subtitles?.num === true,
-        hl: body.subtitles?.hl === true && hasWordTimes(c.env, reciter),
+        hl: body.subtitles?.hl === true && hasWordTimes(env, reciter),
         learn: body.subtitles?.learn === true,
         heading: String(body.titleText ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80),
         // «Тема» (Mi 2026-12-17): the theme of each ayah, with the admins' names; only where «Аяты по темам» is open.
         // The markup is the one the theme was picked from in the search (ruku or az-Zuhayli).
-        ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(c.env), cleanThemeSource(body.subtitles?.topicSrc), await subtopicEdits(c.env)) } : {}),
+        ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(env), cleanThemeSource(body.subtitles?.topicSrc), await subtopicEdits(env)) } : {}),
         ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId, books: dalilBooks(sources.filter((s) => isQuoteBook(s.book))) } : {}), ...(footnote ? { source: footnote } : {}), ...(qrBot ? { qr: "bot" as const } : {}),
         // The QR code «Стекло» (Mi 2026-12-21): moved across by hand on the card, and when it shows.
         ...(dalilId || qrBot ? { ...qrPlace(body.subtitles?.qrX, body.qrWhen ?? qrStyle?.when), qrStyle } : {}),
         ...(stopFade ? { stopFade } : {}) },
     });
   } catch (e) {
-    return c.json({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
+    return answer({ error: "bad_spec", detail: String((e as Error).message).slice(0, 300) }, 400);
   }
   // Единый экран (Mi 2026-12-18): у вида из ленты человек мог сменить шрифт аята и перевода, перенести подписи и
   // сдвинуть текст. Свой стиль из редактора собирается как есть: его раскладку задаёт редактор.
   const card = cardLook(body.lookId);
-  const style0 = await lookFor(c.env, user.id, body.lookId);
+  const style0 = await lookFor(env, user.id, body.lookId);
   const style = style0 && card ? quranLookFonts(style0, { arFont: body.subtitles?.arFont, trFont: body.subtitles?.trFont }) : style0;
   let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: v.grade === undefined ? body.color : "none", subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style || ayahIsMain(style), spec.quran!.hl || spec.quran!.learn);
   // «Аят на экране» and «Перевод смыслов» on the page are independent and decide what this reel shows
@@ -1656,9 +1670,9 @@ quran.post("/render", async (c) => {
 
   // Длина ролика (Mi 2026-12-20): не число аятов, а минуты. Считаем, как полоска времени: чтец по его файлам (первые
   // аяты, остальные по его темпу), паузы, перевод голосом, аузу и тафсир. Счёт грубее страницы, поэтому с запасом.
-  const maxSec = reelMaxSec(c.env, user0.id);
+  const maxSec = reelMaxSec(env, user0.id);
   if (maxSec) {
-    const measured = read === "tr" ? [] : await Promise.all(ayahs.slice(0, 12).map((a) => ayahSeconds(c.env, reciter, a.n).catch(() => null)));
+    const measured = read === "tr" ? [] : await Promise.all(ayahs.slice(0, 12).map((a) => ayahSeconds(env, reciter, a.n).catch(() => null)));
     const rec = read === "tr" ? 0 : atReciterPace(ayahs, measured).reduce((x, y) => x + y, 0);
     const tr = read === "ar" ? 0 : ayahs.reduce((x, a) => x + (a.tr.trim() ? estimateSeconds(a.tr.trim(), spec.speed, spec.pauseSec) : 0), 0);
     const sec = rec + tr + ayahs.length * ayahGapFor(reciter, read) + (spec.quran!.istiadha ? 5 : 0)
@@ -1668,17 +1682,17 @@ quran.post("/render", async (c) => {
     }
   }
   // The project already exists when own photos were added; one project is one reel.
-  const projectId = await ensureQuranProject(c.env, user.id, typeof body.projectId === "string" && body.projectId ? body.projectId : undefined, name);
-  const num = await numberProject(c.env, user.id, "quran", projectId);
-  const paidWith = await consumeRender(c.env, user.id);
+  const projectId = await ensureQuranProject(env, user.id, typeof body.projectId === "string" && body.projectId ? body.projectId : undefined, name);
+  const num = await numberProject(env, user.id, "quran", projectId);
+  const paidWith = await consumeRender(env, user.id);
   if (!paidWith) {
-    await logEvent(c.env, user.id, "no_quota", { ok: false, detail: { via: "quran" } });
-    return c.json({ error: "no_quota" }, 402);
+    await logEvent(env, user.id, "no_quota", { ok: false, detail: { via: "quran" } });
+    return answer({ error: "no_quota" }, 402);
   }
   const jobId = crypto.randomUUID();
   const now = Date.now();
   if (dalilId) {
-    await saveDalil(c.env, {
+    await saveDalil(env, {
       v: 1, id: dalilId, at: now, title: quranTitle(ayahs),
       reciter: reciterTitle?.ru ?? (QURAN_RECITERS as Record<string, string>)[reciter] ?? "",
       translation: ch.translation !== "none" ? QURAN_TRANSLATIONS[ch.translation].title : "",
@@ -1686,20 +1700,20 @@ quran.post("/render", async (c) => {
       sources,
     });
   }
-  const m = await Telegram.from(c.env).sendMessage(user.id, "⏳ В очереди: собираю чтение аятов…").catch(() => null);
-  await c.env.DB.prepare(
+  const m = await Telegram.from(env).sendMessage(user.id, "⏳ В очереди: собираю чтение аятов…").catch(() => null);
+  await env.DB.prepare(
     `INSERT INTO jobs (id, project_id, user_id, chat_id, status, brandbook, paid_with, status_message_id, output_key, text_spec, created_at, updated_at)
      VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(jobId, projectId, user.id, user.id, JSON.stringify(brandbook), paidWith, m?.message_id ?? null,
     output === "mp3" ? keys.outputMp3(user.id, jobId) : null, JSON.stringify(spec), now, now).run();
-  await c.env.RENDER_QUEUE.send({ jobId });
-  await logEvent(c.env, user.id, "render_start", { projectId, jobId, detail: { via: "quran", output, reciter, ayahs: ayahs.length, translation: ch.translation, tafsir: tafsir ? `${tafsir.slug}:${tafsir.voice}` : null } });
-  await countAyahs(c.env, rangeKeys(ch.ranges), "built");
+  await env.RENDER_QUEUE.send({ jobId });
+  await logEvent(env, user.id, "render_start", { projectId, jobId, detail: { via: "quran", output, reciter, ayahs: ayahs.length, translation: ch.translation, tafsir: tafsir ? `${tafsir.slug}:${tafsir.voice}` : null } });
+  await countAyahs(env, rangeKeys(ch.ranges), "built");
   // Copying a frame can take a moment: the answer does not wait for it.
-  const kept = keepFrames(c.env, user.id, projectId, parsePicked(spec.visuals.picked) ?? []).catch((e) => console.error("keep frames failed", e));
-  try { c.executionCtx.waitUntil(kept); } catch { await kept; }
-  return c.json({ jobId, projectId, no: projectNo(num, "quran"), estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (spec.quran!.istiadha ? 5 : 0) + (tafsir ? estimateSeconds(tafsirShown(tafsir), spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
-});
+  const kept = keepFrames(env, user.id, projectId, parsePicked(spec.visuals.picked) ?? []).catch((e) => console.error("keep frames failed", e));
+  await wait(kept);
+  return answer({ jobId, projectId, no: projectNo(num, "quran"), estSec: Math.round(quranEstimateSec(ayahs, read, spec.speed) + (spec.quran!.istiadha ? 5 : 0) + (tafsir ? estimateSeconds(tafsirShown(tafsir), spec.speed, spec.pauseSec) + TAFSIR_GAP_SEC : 0)) });
+}
 
 /** Карточка «Стандартный» единого экрана приходит на сервер как вид ленты: «pin:std». */
 const STD_CARD_ID = PIN_PREFIX + QURAN_STD_CARD.id;

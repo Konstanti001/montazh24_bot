@@ -7,8 +7,9 @@ import {
   writeSystem, writeUser, type FactoryPart, type FactoryTheme, type NotebookItem, type QuoteBookId, type TafsirQuote,
 } from "@montazher/shared";
 import { fetchAyahs, findQuotes, meaningMedia, namedHadiths, notebookKey, QuranError, sahihHadiths, subtopicEdits, themeNames, type Env } from "./bridge.ts";
+import { autoAfterPrepare, autoOn, autoTick } from "./auto.ts";
 import { loadPool, poolKey } from "./pool.ts";
-import { activeCycles, addPost, claimCursor, countPosts, getCycle, getPost, RESERVE_STATES, stuckPosts, updateCycle, updatePost, type Cycle, type Post } from "./db.ts";
+import { activeCycles, doneAutoCycles, addPost, claimCursor, countPosts, getCycle, getPost, RESERVE_STATES, stuckPosts, updateCycle, updatePost, type Cycle, type Post } from "./db.ts";
 
 /**
  * The engine of «Контент-завод». Every 10 minutes (the cron the bot already has) each active cycle gets its next post
@@ -100,10 +101,14 @@ export async function factoryTick(env: Env): Promise<void> {
   for (const p of await stuckPosts(env, 20 * 60_000)) await send(env, p.id).catch((e) => console.error("factory requeue", e));
   for (const c of await activeCycles(env)) {
     try {
+      // «Автомонтаж»: готовый пост чтения тред собирает сам, по одному за проход.
+      if (c.template) await autoTick(env, c).catch((e) => console.error("factory auto", c.id, e));
       if (!c.template || !c.cursor) continue;
       if (await countPosts(env, c.id, RESERVE_STATES) < cycleReserve(c.settings)) await createNextPost(env, c);
     } catch (e) { console.error("factory tick", c.id, e); }
   }
+  // Аяты треда кончились, а готовые посты ещё не собраны: автомонтаж доделывает их.
+  for (const c of await doneAutoCycles(env).catch(() => [])) await autoTick(env, c).catch((e) => console.error("factory auto", c.id, e));
 }
 
 const say = (e: unknown) => (e instanceof QuranError ? e.message : String((e as Error)?.message ?? e)).slice(0, 300);
@@ -132,6 +137,7 @@ export async function runFactoryMessage(env: Env, postId: string): Promise<void>
   if (!cycle) return;
   try {
     const done = await preparePost(env, cycle, post);
+    if (done === true) await autoAfterPrepare(env, postId).catch((e) => console.error("factory auto", postId, e));
     if (done === "busy") await send(env, postId, BUSY_WAIT);
     else if (!done) await send(env, postId);
   } catch (e) {
@@ -146,7 +152,8 @@ export async function runFactoryMessage(env: Env, postId: string): Promise<void>
 async function preparePost(env: Env, cycle: Cycle, post: Post): Promise<boolean | "busy"> {
   const s = cycle.settings, mode = cycleMode(s), books = cycleBooks(s);
   // «Чтение по руку»: только чтение, без ИИ; очень короткий ролик (или «Собрать заново» с пожеланием) идёт за смыслом.
-  if (s.read && (!env.ANTHROPIC_API_KEY || !(readNeedsSense(await reciteOf(env, post)) || post.content.wish?.trim()))) return plainRead(env, post);
+  // Тред с автомонтажом — «просто Коран» (Mi 2026-12-23): ИИ к нему не ходит, даже за коротким смыслом.
+  if (s.read && (autoOn(s) || !env.ANTHROPIC_API_KEY || !(readNeedsSense(await reciteOf(env, post)) || post.content.wish?.trim()))) return plainRead(env, post);
   const until = Date.now() + STEP_MS;
   const pairs: [QuoteBookId, number][] = [];
   for (let a = post.from; a <= post.to; a++) for (const b of books) pairs.push([b, a]);

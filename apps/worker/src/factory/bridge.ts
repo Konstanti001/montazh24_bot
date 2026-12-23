@@ -2,10 +2,16 @@
  * «Контент-завод» — отдельный модуль (Mi 2026-12-19: «чтобы легко было переписать именно эту ветку»). Всё, что он берёт
  * у остального бота, проходит через этот файл: поменялся бот — правится только здесь.
  */
+import { isQfOnlyReciter, QURAN_RECITERS } from "@montazher/shared";
+import type { Env } from "../env.ts";
+import { ownRecitersFor } from "../lib/own-reciters.ts";
+import { qfConfigured } from "../lib/quran.ts";
 export type { Env, RenderMessage } from "../env.ts";
 export { getUser, isOwner, lastReciter, type UserRow } from "../lib/db.ts";
 export { findQuotes } from "../lib/tafsir-quotes.ts";
 export { fetchAyahs, QuranError } from "../lib/quran.ts";
+/** «Автомонтаж»: тред собирает ролик тем же кодом, что страница «Reels Коран» по кнопке «Смонтировать». */
+export { renderQuran } from "../api/quran.ts";
 export { namedHadiths, sahihHadiths } from "../lib/hadith.ts";
 export { hmacSha256, safeEqual, toHex } from "../lib/crypto.ts";
 export { webLinkTo, webOwner, webPassFromLink, webPassUser } from "../lib/webpass.ts";
@@ -17,6 +23,19 @@ export { meaningMedia } from "../lib/stock-meaning.ts";
 /** Очередь публикаций (Mi 2026-12-22): смонтированный пост встаёт в неё сам, время выхода — из настроек треда. */
 export { enqueue as queueReel, laneChanged, putLane, queueSummary } from "../lib/publish-queue.ts";
 export { reelTitle } from "../lib/publish-caption.ts";
+
+/**
+ * «Чтец из нашего списка» (Mi 2026-12-23) для нового треда: свои чтецы целыми сурами и встроенные, как в «Кто читает».
+ * Своих записей отдельных аятов здесь нет: тред идёт по Корану подряд, запись читает только свои аяты.
+ */
+export async function reciterList(env: Env): Promise<{ id: string; title: string; own?: true }[]> {
+  const own = await ownRecitersFor(env, true).catch(() => []);
+  return [
+    ...own.map((r) => ({ id: r.id, title: r.title, own: true as const })),
+    ...Object.entries(QURAN_RECITERS).filter(([id]) => !isQfOnlyReciter(id) || qfConfigured(env)).map(([id, title]) => ({ id, title })),
+  ];
+}
+export { isReciterId } from "@montazher/shared";
 
 /** Where the notebook of «Цитаты из тафсиров» is kept (the same file the tafsir page reads). */
 export const notebookKey = (uid: number) => `users/${uid}/quran/notebook.json`;

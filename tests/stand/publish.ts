@@ -69,6 +69,11 @@ if (mode !== "пусто") {
   await enqueue(env, USER, reel("x", { status: "rendering" }), { lane: "cy", ord: 5, postId: post(5), title: "Земля как ложе, горы как колья · Ан-Наба 6–16" });
   await enqueue(env, USER, reel("x", { sec: 212 }), { lane: "cy", ord: 6, postId: post(6), title: "День различения · Ан-Наба 17–30" });
   await enqueue(env, USER, reel("Что значит «тяжёлое слово»"));
+  // «Проверка перед выходом» (Mi 2026-12-23): тред чтения собрал ролики сам, они ждут «да» владельца.
+  await putLane(env, USER, "rd", { name: "Чтение Корана: джуз 30", times: ["09:00"], tz: 180 });
+  await enqueue(env, USER, reel("Ан-Наба 1–16"), { lane: "rd", ord: 1, hold: true });
+  await enqueue(env, USER, reel("Ан-Наба 17–30"), { lane: "rd", ord: 2, hold: true });
+  await enqueue(env, USER, reel("Ан-Наба 31–40", { status: "rendering" }), { lane: "rd", ord: 3, hold: true });
   reel("Терпение Айюба, мир ему");
   // Коран-ролик с тафсиром: подпись собирает сам бот (`quranPost`).
   db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(JSON.stringify({ quran: {
