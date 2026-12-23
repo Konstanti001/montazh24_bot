@@ -6,7 +6,7 @@ import { stackZones } from "./zones.js?v=20261223fit";
 import { mountDrum } from "./drum.js?v=20261221smooth";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
-import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261220sf2";
+import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261223voiced";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -353,8 +353,8 @@ export function mountScreen(A, H) {
   const track = cr.querySelector(".cr-track"), fill = cr.querySelector(".cr-fill"), knobEl = cr.querySelector(".cr-knob"), timeEl = cr.querySelector(".cr-time"), ticks = cr.querySelector(".cr-ticks");
   cr.addEventListener("click", (e) => e.stopPropagation());
   cr.addEventListener("pointerdown", (e) => e.stopPropagation());
-  // Тафсир (Mi 2026-12-19): его длина видна хвостом полоски после аятов. Чтение аятов занимает долю tlK, хвост — тафсир;
-  // проигрывается и листается только чтение (тафсир озвучивается при сборке), хвост показывает, сколько добавит толкование.
+  // Тафсир (Mi 2026-12-19): его длина видна хвостом полоски после аятов. Чтение аятов занимает долю tlK, хвост — тафсир.
+  // Пока тафсир не озвучен, хвост только показывает, сколько он добавит; озвучен — хвост листается и звучит (Mi 2026-12-23).
   let tlK = 1, tfTail = 0;
   function paintTL() {
     const T = A.tl(), tot = T.total;
@@ -368,13 +368,13 @@ export function mountScreen(A, H) {
   let trackW = 0;
   function knob() {
     const tot = A.tl().total;
-    // Хвост тафсира листается только в ленте цикла (`tl().tail`): там бегунок идёт и по нему.
+    // Хвост тафсира листается, когда на нём есть строки (`tl().tail`): у постов цикла и у озвученного тафсира.
     const k = A.tl().tail && S.t > tot ? tlK + clamp((S.t - tot) / tfTail, 0, 1) * (1 - tlK) : clamp(S.t / tot, 0, 1) * tlK;
     if (!trackW) trackW = track.clientWidth;
     fill.style.transform = `scaleX(${k.toFixed(4)})`; knobEl.style.transform = `translateX(${(k * trackW).toFixed(1)}px)`;
     const s = mmss(Math.floor(S.t));
     if (timeEl.textContent !== s) timeEl.textContent = s;
-    track.setAttribute("aria-valuetext", `${mmss(S.t)} из ${mmss(A.limit())}${tfTail ? `, потом тафсир ≈ ${mmss(tfTail)}` : ""}`);
+    track.setAttribute("aria-valuetext", `${mmss(S.t)} из ${mmss(A.limit())}${tfTail && !A.tl().tail ? `, потом тафсир ≈ ${mmss(tfTail)}` : ""}`);
   }
   /** Показать кадр в момент S.t: текст части аята, фон аята, подсветка слова. */
   function renderAt(force) {
@@ -427,7 +427,7 @@ export function mountScreen(A, H) {
     let t = S.t + dt;
     // Полоску пересчитали (пришли настоящие длины, сменили чтеца или перевод): голос встаёт заново с того же места.
     if (!sameVoices(voice.list, voiceList())) voiceStart();
-    // Озвученный тафсир поста (завод) — тоже кусок записи: голос ведёт время и на хвосте полоски.
+    // Озвученный тафсир — тоже кусок записи: голос ведёт время и на хвосте полоски.
     const vt = voice.on && S.t < A.limit() ? tv.time() : null;
     if (vt !== null) t = Math.max(S.t, vt);
     S.t = t;
@@ -1557,7 +1557,13 @@ export function mountScreen(A, H) {
     }
   }
   boot();
-  return { drum, toast, play, pause, layout, sync, repaint, repaintBg, frames, refreshTL, build, listenState, sumPaint, reelSec,
+  /** «Смотреть предпросмотр» со страницы тафсира: ролик играет с начала толкования. Вызывать из нажатия (звук на iPhone). */
+  function watchTail() {
+    closeFloat(); closePlate(); pause();
+    seek(A.tl().tail ? A.tl().total + 0.01 : 0);
+    play();
+  }
+  return { watchTail, drum, toast, play, pause, layout, sync, repaint, repaintBg, frames, refreshTL, build, listenState, sumPaint, reelSec,
     flags: () => { chipsPaint(); dxPaint(); if (S.plate) plateKeep(); },
     /** Набор капсул поменялся (пришли «Цитаты» с сервера: капсула «QR-код»). */
     chips: () => { buildChips(); chipsPaint(); }, openMore, openPlate, closePlate, setFormat, look: () => S.look,

@@ -225,15 +225,17 @@ export function timelineVoice({ list, narration = async () => null, fetcher = (u
       if (!parts?.length) throw new Error("no narration");
       const got = await Promise.all(parts.map((p) => decoded(ctx, p.url)));
       const rate = TRACK_RATE;
-      const bits = got.map((x, i) => {
-        const chs = mono(x.audio);
+      // Скорость «Диктора» (rate) — как у «Прослушать перевод» и в ролике: быстрее, но тем же голосом. Считается по
+      // предложению, с передышкой между ними: минута тафсира одним куском подвешивала бы страницу на полсекунды.
+      const speed = Number(parts[0].rate) || n.rate || 1, bits = [];
+      for (let i = 0; i < got.length; i++) {
+        const x = got[i], chs = mono(x.audio);
         const { a, z } = pieceRange(chs, rate, x.audio.length, x.g, { trim: true });
-        return { d: chs[0].subarray(a, z), pause: i < got.length - 1 ? Math.round((Number(parts[i].pause) || 0) * rate) : 0 };
-      });
-      // Скорость «Диктора» (rate) — как у «Прослушать перевод» и в ролике: быстрее, но тем же голосом.
-      const raw = new Float32Array(bits.reduce((x, b) => x + b.d.length + b.pause, 0));
-      let o = 0; for (const b of bits) { raw.set(b.d, o); o += b.d.length + b.pause; }
-      const out = stretch(raw, n.rate || 1, rate);
+        if (i) await new Promise((r) => setTimeout(r));
+        bits.push({ d: stretch(chs[0].subarray(a, z), speed, rate), pause: i < got.length - 1 ? Math.round(((Number(parts[i].pause) || 0) * rate) / speed) : 0 });
+      }
+      const out = new Float32Array(bits.reduce((x, b) => x + b.d.length + b.pause, 0));
+      let o = 0; for (const b of bits) { out.set(b.d, o); o += b.d.length + b.pause; }
       applyFades([out], Math.round(EDGE_FADE_SEC * rate), Math.round(EDGE_FADE_SEC * rate));
       return out;
     }
@@ -335,7 +337,7 @@ export function timelineVoice({ list, narration = async () => null, fetcher = (u
     run = null;
     if (!el.paused) el.pause();
   }
-  /** Собрать запись заранее (страница открылась, звук ещё не нажимали): первый ▶ тогда звучит сразу. */
-  const warm = () => { const items = list() || []; if (items.length && !items.some((x) => x.tts)) ensure(items).catch(() => {}); };
+  /** Собрать запись заранее (страница открылась, звук ещё не нажимали): первый ▶ тогда звучит сразу. Диктора заранее не зовём, только готовое (`ready`). */
+  const warm = () => { const items = list() || []; if (items.length && !items.some((x) => x.tts && !x.ready)) ensure(items).catch(() => {}); };
   return { play, stop, time, warm };
 }

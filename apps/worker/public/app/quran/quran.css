@@ -1316,6 +1316,16 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
   font-size: 17px; font-weight: 600; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); -webkit-tap-highlight-color: transparent; }
 #app .say-prep.hidden, #tafsirSec .say-prep.hidden { display: none; }
 #app .say-prep:active, #tafsirSec .say-prep:active { transform: scale(.98); }
+/* Тафсир озвучен: зелёная отметка (системный зелёный iOS) и выход в предпросмотр. */
+#tafsirSec .tf-done { margin-top: 8px; padding: 12px 14px 14px; border-radius: 12px; background: var(--card); }
+#tafsirSec .tf-done.hidden { display: none; }
+#tafsirSec .tf-doneline { display: flex; align-items: center; gap: 12px; }
+#tafsirSec .tf-doneline svg { flex: none; width: 28px; height: 28px; }
+#tafsirSec .tf-doneline circle { fill: #30D158; }
+#tafsirSec .tf-doneline path { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+#tafsirSec .tf-doneline b { display: block; font-size: 17px; font-weight: 600; line-height: 1.3; }
+#tafsirSec .tf-doneline small { display: block; margin-top: 1px; font-size: 13px; line-height: 1.35; color: var(--hint); }
+@media (max-width: 350px) { #tafsirSec #tfWatch { font-size: 16px; white-space: nowrap; } }
 .say-prep svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sy-spin { width: 18px; height: 18px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: sy-spin .9s linear infinite; }
 @keyframes sy-spin { to { transform: rotate(360deg); } }

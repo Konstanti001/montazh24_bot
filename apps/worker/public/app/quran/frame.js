@@ -290,11 +290,13 @@ export function initFrame(H) {
     });
     if (!items.length) items.push({ key: "1:1", s: 1, a: 1, t0: 0, fragStart: false });
     TL = { total: Math.max(1, d.duration), items, words: d.words, phrases: d.phrases || [], audio: d.audio || [], real: d === real || (!!ist && !!real && real.duration > 0) };
-    // «Контент-завод»: тафсир листается на полоске после аятов, строка за строкой, как он пойдёт в ролике.
+    // Тафсир листается на полоске после аятов, строка за строкой, как он пойдёт в ролике: у постов «Контент-завода»
+    // всегда, на обычной странице — когда он озвучен (Mi 2026-12-23).
     const tail = H.tailLines && H.tailLines();
     TL.tail = tail && tail.sec > 0 && tail.lines.length ? tail : null;
-    // Пост озвучен: его тафсир звучит на хвосте (страница даёт куски диктора по ключу `fz-tf`, только на ▶).
-    if (TL.tail && H.tailVoiced && H.tailVoiced()) TL.audio = [...TL.audio, { tts: true, key: "fz-tf", url: "", at: TL.total, dur: TL.tail.sec }];
+    // Тафсир озвучен: он звучит на хвосте (страница даёт куски диктора по ключу `fz-tf`). `url` — какая это запись, а не
+    // адрес; `ready` — ссылки уже на руках, звук можно собрать заранее, до ▶.
+    if (TL.tail && H.tailVoiced && H.tailVoiced()) TL.audio = [...TL.audio, { tts: true, key: "fz-tf", url: H.tailId?.() || "", ready: Boolean(H.tailId?.()), at: TL.total, dur: TL.tail.sec }];
   }
   const limit = () => TL.total + (TL.tail ? TL.tail.sec : 0);
   /** Что показывает кадр в момент t: какой аят (от него фон), что на экране (part меняется вместе с текстом) и звучащие слова. */

@@ -14,7 +14,7 @@ const page = html.slice(html.indexOf('<section id="tafsirSec"'), html.indexOf("<
 
 test("страница тафсира: группы строк, все прежние поля на месте (их читают сохранение и сборка)", () => {
   for (const id of ["tafsirOn", "tafsir", "tfList", "tfModeSeg", "tfLen", "tfSummarize", "tafsirEdit", "tafsirMeta", "tafsirReload",
-    "tfVoiceLink", "tfVoiceName", "tfSelf", "tfRec", "tfFile", "tfRecState", "tfPrep", "tfSay", "tfFree", "tfListen", "tfPlayer", "tfStop", "tfAudio", "tafsirShow", "tfBack"]) {
+    "tfVoiceLink", "tfVoiceName", "tfSelf", "tfRec", "tfFile", "tfRecState", "tfPrep", "tfSay", "tfFree", "tfListen", "tfPlayer", "tfStop", "tfAudio", "tfDone", "tfDoneName", "tfWatch", "tafsirShow", "tfBack"]) {
     assert.ok(page.includes(`id="${id}"`), id);
   }
   assert.match(page, /<select id="tafsir" hidden/);
@@ -36,12 +36,26 @@ test("выбор тафсира строками по видам (русские
 
 test("длина тафсира хвостом полоски времени: чтение занимает свою долю, хвост — тафсир", () => {
   assert.match(scr, /tfTail = Math\.max\(0, Number\(H\.tailSec\(\)\) \|\| 0\);\n    tlK = tot \/ \(tot \+ tfTail\);/);
-  // Обычная страница: бегунок и перемотка идут только по чтению. Хвост листается лишь в ленте цикла «Контент-завода»
-  // (`tl().tail`, Mi 2026-12-19): там в хвосте идёт текст тафсира предложениями.
+  // Пока на хвосте нет строк, бегунок и перемотка идут только по чтению. Хвост листается (`tl().tail`) у постов
+  // «Контент-завода» (Mi 2026-12-19) и у озвученного тафсира (Mi 2026-12-23): в нём идёт текст тафсира предложениями.
   assert.match(scr, /: clamp\(S\.t \/ tot, 0, 1\) \* tlK;/);
-  assert.match(scr, /A\.tl\(\)\.tail && x > tlK \? [^\n]* : clamp\(x \/ tlK, 0, 1\) \* A\.tl\(\)\.total\)/, "без цикла листается только чтение");
+  assert.match(scr, /A\.tl\(\)\.tail && x > tlK \? [^\n]* : clamp\(x \/ tlK, 0, 1\) \* A\.tl\(\)\.total\)/, "без строк на хвосте листается только чтение");
   assert.match(scss, /#app \.cr-tf \{/);
   assert.match(js, /function closeTafsir\(\) \{[\s\S]*?screen\?\.refreshTL\(false\);\n\}/, "закрыли тафсир — полоска пересчиталась");
+});
+
+test("озвучил — дальше в предпросмотр с этим голосом, и после перезагрузки голос на месте (Mi 2026-12-23)", () => {
+  assert.match(page, /id="tfDone" class="tf-done hidden"[\s\S]*Голос сохранён[\s\S]*id="tfWatch" class="say-prep"[\s\S]*Смотреть предпросмотр/, "выход — золотая кнопка, а не строка");
+  assert.ok(page.indexOf('id="tfPlayer"') < page.indexOf('id="tfDone"'), "сразу под проигрывателем");
+  assert.match(js, /function watchTafsir\(\) \{\n  haptic\(\);\n  closeTafsir\(\);\n  screen\?\.watchTail\(\);/);
+  assert.match(scr, /function watchTail\(\) \{[\s\S]{0,120}seek\(A\.tl\(\)\.tail \? A\.tl\(\)\.total \+ 0\.01 : 0\);\n    play\(\);/, "звук включается в самом нажатии: iPhone иначе молчит");
+  // Сама страница спрашивает только готовую запись: диктор платный, без «Озвучить» он не читает.
+  const ask = js.slice(js.indexOf("async function askVoiced()"), js.indexOf("async function voicedFresh()"));
+  assert.match(ask, /tafsirVoiceBody\(text, \{ kept: true \}\)/);
+  assert.equal((js.match(/tafsirVoiceBody\(text, \{ projectId/g) || []).length, 1, "платное чтение — в одном месте, по «Озвучить»");
+  assert.match(js, /const voicedKey = [^\n]*tfVoiceSlug\(\), sayKey\(text\), sayOf\(text\)\?\.say \|\| "", S\.tf\.vp\]/, "другой текст, пометки или голос — другая запись");
+  const api = readFileSync(new URL("../apps/worker/src/api/quran.ts", import.meta.url), "utf8");
+  assert.match(api, /if \(b\.kept !== true\) await logEvent\(c\.env, user\.id, "quran_tafsir_voice"/, "тихая проверка не считается прослушиванием");
 });
 
 test("библиотека (Mi 2026-12-19): перевод арабского тафсира ИИ переключателем, только у Mi, выжимка осталась", () => {
