@@ -85,7 +85,7 @@ const sameCut = (a, b) => CUT_SLIDERS.every(({ k }) => Math.abs((a?.[k] ?? 0) - 
 /** Запись с метками медиа запрещённой организации: наши теги не ставим, в «Кто читает» и ролики не идёт. */
 const MARKED_HINT = "запрещённое медиа";
 /** Что было написано в самом файле, одной строкой. */
-export const fileTagsLine = (r) => [...new Set([r?.fileTags?.title, r?.fileTags?.artist, r?.fileTags?.album].filter(Boolean))].join(" · ");
+export const fileTagsLine = (r) => [...new Set([r?.fileTags?.title, r?.fileTags?.artist, r?.fileTags?.album].filter(Boolean))].map((t) => `\u2068${t}\u2069`).join(" · ");
 
 /** Запись ещё в работе у сервера (ждёт очереди, слушается, режется). */
 const isBusy = (r) => Boolean(r) && (r.status === "queued" || r.status === "finding" || r.status === "cutting");
@@ -207,13 +207,13 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     if (!list.length) return;
     // «Наши теги» (Mi 2026-12-23): записи до этого дня ещё подписаны тегами файлов, одно нажатие меняет их на наши.
     const foreign = list.filter((x) => x.foreign).length;
-    if (foreign) row(section(""), { text: "Заменить теги файлов на наши", hint: String(foreign), cls: "or-link or-ours", onClick: async () => {
+    if (foreign) row(section("Теги"), { text: "Заменить теги файлов на наши", hint: String(foreign), cls: "or-link or-ours", onClick: async () => {
       try { const r = await api("/quran/recs/ours", { method: "POST" }); toast(`Готово: ${r.changed} ${plural(r.changed, "запись", "записи", "записей")}.`); showPick(); } catch (e) { toast(e.message); }
     } });
     const lg = section("Загруженные");
     for (const x of list) {
       const label = x.status === "ready" ? rangesLabel(x.ranges, surahs) : x.status === "empty" ? "аяты не найдены" : x.status === "error" ? "ошибка" : "в работе";
-      const b = row(lg, { text: x.title || x.name || x.nameAr || "Своя запись", hint: x.marked ? MARKED_HINT : label === x.title ? x.name || x.nameAr || "" : label, cls: x.marked ? "or-warnrow" : "", onClick: () => { rec = x; show(); if (isBusy(x)) poll(); } });
+      const b = row(lg, { text: x.title || x.name || x.nameAr || shortName(x), hint: x.marked ? MARKED_HINT : label === x.title ? x.name || x.nameAr || "" : label, cls: x.marked ? "or-warnrow" : "", onClick: () => { rec = x; show(); if (isBusy(x)) poll(); } });
       const del = el("span", "or-del");
       del.innerHTML = ICON_X;
       del.setAttribute("role", "button");

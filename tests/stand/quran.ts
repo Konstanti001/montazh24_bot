@@ -61,6 +61,12 @@ const BUCKET = {
 db.prepare(`INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, status, ranges, created_at, updated_at, title)
   VALUES ('standrec', ?, 'own.recstandrec', 'Фаиз аль-Харис', '', 'users/100/quran-rec/standrec.mp3', 'ready', '[{"surah":2,"from":12,"to":20}]', ?, ?, 'Аль-Бакара о лицемерах')`)
   .run(USER, Date.now() - 1000, Date.now() - 1000);
+// «Наши теги» (Mi 2026-12-23): запись, ещё подписанная тегами файла, и запись с метками запрещённого медиа.
+for (const [id, title, artist, album, n] of [["standold", "سورة الملك كاملة", "مشاري راشد العفاسي", "تلاوات", 67], ["standban", "سورة الأعلى", "", "الدولة الإسلامية", 87]] as const) {
+  db.prepare(`INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, status, ranges, created_at, updated_at, title, tags, duration)
+    VALUES (?, ?, ?, '', ?, 'users/100/quran-rec/standrec.mp3', 'ready', ?, 1, 1, ?, ?, 95)`)
+    .run(id, USER, `own.rec${id}`, artist, JSON.stringify([{ surah: n, from: 1, to: 5 }]), title, JSON.stringify({ title, artist, album }));
+}
 // «Послушать нарезку» со шкалой и оригиналом (Mi 2026-12-16): запись Ат-Таубы 128–129 со звуком. «Оригинал» —
 // слоги-тоны 41,5 с с перечитанным куском в первом аяте (8–10 с) и паузами; файлы аятов режет настоящий код контейнера
 // (`cutArgs` + `recStyles`), поэтому шкала на стенде такая же, как у записи в боте. Нужен ffmpeg.
@@ -252,7 +258,7 @@ async function fakeRecording(id: string) {
   // Название, чтец и обложка «из файла» (обложка стенда — logo.png вместо картинки из MP3).
   if (r0.status === "finding" && r0.tags === null) {
     stored.set(`quran-own/${r0.reciter_id}/cover-${r0.created_at.toString(36)}.jpg`, fs.readFileSync(path.join(here, "page/logo.png")));
-    await cb({ status: "tags", title: "الفاتحة وأواخر سورة التوبة", artist: "القارئ المجاهد فايح الحارثي", album: "", cover: true });
+    await cb({ status: "tags", title: "الفاتحة وأواخر سورة التوبة", artist: "مشاري راشد العفاسي", album: "تلاوات", cover: true });
   }
   for (const p of [0.2, 0.5, 0.8]) { await wait(900); await cb({ status: "progress", progress: p }); }
   const ranges = r0.status === "cutting" && r0.ranges ? JSON.parse(r0.ranges) : [{ surah: 9, from: 128, to: 129 }];

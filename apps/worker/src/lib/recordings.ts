@@ -98,11 +98,12 @@ export const MARKED_TEXT = "В файле метки медиа запрещён
 export const recTitle = (row: Pick<RecRow, "title" | "ranges">) => row.title || ourRecTitle(recRanges(row));
 /** The cover taken from the file has the key made at the start; a picture the user set has another. */
 const fileCover = (row: Pick<RecRow, "cover_key" | "reciter_id" | "created_at">) => row.cover_key === recCoverKey(row.reciter_id, row.created_at);
-/** Which of the signatures still are the file's own (recordings from before «наши теги»). */
+/** Which of the signatures still are the file's own (recordings from before «наши теги»).
+ * Without ayahs the title stays: there is none of ours yet, and it helps to name them by hand. */
 export function foreignTags(row: RecRow) {
   const t = recFileTags(row);
   const theirs = (v: string) => Boolean(v) && (v === t.artist || v === row.name_guess);
-  return { title: Boolean(row.title) && row.title === t.title, ru: theirs(row.name_ru), ar: theirs(row.name_ar), cover: fileCover(row) };
+  return { title: Boolean(row.title) && row.title === t.title && recRanges(row).length > 0, ru: theirs(row.name_ru), ar: theirs(row.name_ar), cover: fileCover(row) };
 }
 
 /** «Заменить на наши»: the file's title, reader and cover go from the signatures; what the user typed stays, `tags` too. */
