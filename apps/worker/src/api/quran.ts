@@ -23,6 +23,7 @@ import { addTrace, draftProject, findProject, numberProject, parsePicked, projec
 import { loadSay, prepareSay, SayError, saidText, saveSay, type SayBy } from "../lib/say-text.ts";
 import { photoViews, saveStockPhoto, stockLinkExpires } from "../lib/photos.ts";
 import { keys, presign } from "../lib/r2.ts";
+import { recHasMp3, recMp3Link } from "../lib/rec-mp3.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { meaningMedia } from "../lib/stock-meaning.ts";
 import { Telegram } from "../lib/telegram.ts";
@@ -33,7 +34,7 @@ import {
   acceptRecs, checkBatch, cleanBatchFiles, cleanName, cleanTitle as cleanRecTitle, createBatch, deleteRec, getRec, REC_COVER_MAX, recCompare, recCoverKey, recEnabled, recLook, recReciter,
   recRecitersFor, recView, MARKED_TEXT, oursRecs, recMarked, recRanges, removeRecs, renameRecs, hiddenList, reviewList, runRec, startRec, uploadedRec, type RecRow,
 } from "../lib/recordings.ts";
-import { allSubtopics, ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
+import { allSubtopics, ayahTopics, bannedMedia, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { STOCK_SOURCE_IDS, type StockSource, TRANSLATION_PLACE_Y, JUZ_STARTS, MEDINAN_SURAHS, QR_WHEN, qrStyleOf, SURAH_NAMES_AR, type QrWhen } from "@montazher/shared";
 import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, quranLookFonts, quranStdCardStyle, type LookFont } from "@montazher/shared";
@@ -316,7 +317,8 @@ quran.get("/config", async (c) => {
 
 /**
  * The page saves what the user chose (not the title): in the project it works in (`?project=`), and as the user's
- * last choice, which a new project starts with.
+ * last choice, which a new project starts with. The reciter of the last choice changes only when the user picked one on
+ * the page (`recPicked`): an old project that was only opened must not hand its reciter to the next reels (Mi 2026-12-23).
  */
 quran.put("/prefs", async (c) => {
   const user = c.get("user");
@@ -324,7 +326,13 @@ quran.put("/prefs", async (c) => {
   const prefs = parseQuranPrefs(raw);
   // The picked frames belong to the project (not to the user's usual choice).
   const picked = parsePicked((raw as { picked?: unknown } | null)?.picked);
-  await c.env.DB.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).bind(JSON.stringify(prefs), user.id).run();
+  const last = { ...prefs };
+  if ((raw as { recPicked?: unknown } | null)?.recPicked === false) {
+    const before = (await readPrefs(c.env, user.id)).reciter;
+    if (before) last.reciter = before;
+    else delete last.reciter;
+  }
+  await c.env.DB.prepare(`UPDATE users SET quran_prefs = ? WHERE id = ?`).bind(JSON.stringify(last), user.id).run();
   const pid = c.req.query("project");
   if (pid) await updateState(c.env, user.id, "quran", pid, (s) => ({ ...s, prefs, ...(picked ? { picked } : {}) }));
   return c.json({ ok: true, prefs });
@@ -362,12 +370,16 @@ quran.post("/recs/check", async (c) => {
 });
 
 /** «Загрузить»: rows for the files and links to upload them; `single` — one file from «Выбрать файл» or the microphone. */
+/** Our own fields («Чтец», «Название») do not take the names of banned organisations. */
+const BANNED_NAME = "Такую подпись не сохраняем: в ней название запрещённой организации.";
+
 quran.post("/recs/batch", async (c) => {
-  const b = await c.req.json<{ files?: unknown; single?: unknown }>().catch(() => ({} as { files?: unknown; single?: unknown }));
+  const b = await c.req.json<{ files?: unknown; single?: unknown; name?: unknown }>().catch(() => ({} as { files?: unknown; single?: unknown; name?: unknown }));
   const files = cleanBatchFiles(b.files);
   const single = b.single === true;
   if (!files || (single && files.length !== 1)) return c.json({ error: "bad_request", detail: "Выберите от 1 до 200 файлов." }, 400);
-  const r = await createBatch(c.env, c.get("user").id, files, single);
+  if (bannedMedia(cleanName(b.name))) return c.json({ error: "banned_name", detail: BANNED_NAME }, 400);
+  const r = await createBatch(c.env, c.get("user").id, files, single, b.name);
   if ("error" in r) return c.json({ error: r.error, detail: `Записей слишком много: можно добавить ещё ${r.room}. Удалите старые.` }, 409);
   return c.json(r);
 });
@@ -384,6 +396,7 @@ quran.post("/recs/accept", async (c) => {
 /** One name for a group of recordings (one reciter, signed with one tap). */
 quran.put("/recs/names", async (c) => {
   const b = await c.req.json<{ ids?: unknown; name?: unknown; nameAr?: unknown }>().catch(() => ({} as { ids?: unknown; name?: unknown; nameAr?: unknown }));
+  if (bannedMedia(cleanName(b.name), cleanName(b.nameAr))) return c.json({ error: "banned_name", detail: BANNED_NAME }, 400);
   return c.json({ renamed: await renameRecs(c.env, c.get("user").id, b.ids, b.name, b.nameAr) });
 });
 
@@ -465,8 +478,15 @@ quran.post("/rec/:id/start", async (c) => {
   const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
   if (!row) return c.json({ error: "not_found" }, 404);
   const r = await uploadedRec(c.env, row);
-  if ("fail" in r) return c.json({ error: r.fail, detail: "Файл не дошёл до сервера, загрузите его ещё раз." }, 409);
+  if ("fail" in r) return c.json({ error: r.fail, detail: r.fail === "marked" ? "Файл не принят: в нём метки медиа запрещённой организации." : "Файл не дошёл до сервера, загрузите его ещё раз." }, 409);
   return c.json(await recView(c.env, r));
+});
+
+/** «Скачать MP3»: the recording with our tags (surah and ayahs, the reader typed, the user's own picture). */
+quran.get("/rec/:id/mp3", async (c) => {
+  const row = await getRec(c.env, c.get("user").id, c.req.param("id"));
+  if (!row || !recHasMp3(row)) return c.json({ error: "not_found", detail: "Этой записи нет в MP3." }, 404);
+  return c.json(await recMp3Link(c.env, row));
 });
 
 /**
@@ -480,6 +500,8 @@ quran.put("/rec/:id", async (c) => {
   const b = await c.req.json<{ name?: unknown; nameAr?: unknown; title?: unknown; keepRepeats?: unknown; cut?: unknown; ranges?: unknown; search?: unknown; hidden?: unknown }>().catch(() => ({} as never));
   // Banned media keeps its own signature: ours would only hide where the sound comes from (`recMarked`).
   if ((b.title !== undefined || b.name !== undefined || b.nameAr !== undefined) && recMarked(row)) return c.json({ error: "marked", detail: MARKED_TEXT }, 409);
+  // What is typed into our fields is checked as well (Mi 2026-12-23).
+  if (bannedMedia(cleanRecTitle(b.title), cleanName(b.name), cleanName(b.nameAr))) return c.json({ error: "banned_name", detail: BANNED_NAME }, 400);
   // «Скрыть из «Кто читает»» / «Вернуть» (Mi 2026-12-23): the files, the cuts and the analysis are not touched.
   // «Вернуть» is the user's own word about this recording: a ready one goes straight to the list, past «На проверку».
   if (typeof b.hidden === "boolean") {
@@ -1500,7 +1522,9 @@ quran.post("/render", async (c) => {
     // «Эльмир Кулиев (запись)» needs no narrator (Mi 2026-12-14); the tafsir may still bring its own.
     if (!((body.trVoice === "kuliev" || body.trVoice === "kuliev1") && ch.translation === "ru.kuliev")) narrator ??= tafsirVoice(body.narrator);
   }
-  const reciter: QuranReciter = isReciterId(body.reciter) ? body.reciter : "ar.alafasy";
+  // Nobody is put in the place of a reciter that was not picked or is gone (Mi 2026-12-23).
+  if (!isReciterId(body.reciter)) return c.json({ error: "bad_reciter", detail: "Выберите, кто будет читать аяты." }, 400);
+  const reciter: QuranReciter = body.reciter;
   // An own reciter («Свои чтецы») reads only the surahs already uploaded and cut into ayahs.
   // «Своя запись» (Mi 2026-12-16): the user's recording reads only the ayahs found in it, and only for this user.
   // «Аяты по темам»: a recording from the collection reads for everyone who may see it.

@@ -3,7 +3,7 @@
  * у остального бота, проходит через этот файл: поменялся бот — правится только здесь.
  */
 export type { Env, RenderMessage } from "../env.ts";
-export { getUser, isOwner, type UserRow } from "../lib/db.ts";
+export { getUser, isOwner, lastReciter, type UserRow } from "../lib/db.ts";
 export { findQuotes } from "../lib/tafsir-quotes.ts";
 export { fetchAyahs, QuranError } from "../lib/quran.ts";
 export { namedHadiths, sahihHadiths } from "../lib/hadith.ts";

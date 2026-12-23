@@ -52,7 +52,7 @@ export function reciterGroups(list) {
 /**
  * Свои записи в списке чтецов — как на сервере (Mi 2026-12-17: убранная запись оставалась в «Кто читает» выбранной).
  * `mine` — строки готовых записей, `cur` — выбранный чтец. Запись коллекции и остальные чтецы остаются. Если выбранной
- * больше нет, `next` — Мишари (или первый обычный чтец), `gone` — его надо поставить.
+ * больше нет, `gone`: `next` держит только скрытое поле страницы, а человек видит «Выберите чтеца» (Mi 2026-12-23).
  */
 export function syncRecList(list, mine, cur) {
   const rest = list.filter((r) => !r.rec || r.col);
@@ -88,7 +88,8 @@ function recThumb(r) {
 export function paintReciterField(btn, list, value) {
   const r = list.find((x) => x.id === value);
   btn.innerHTML = "";
-  const name = el("span", "rc-name", r?.title ?? "");
+  // Запомненного чтеца нет в списке: другого сами не ставим (Mi 2026-12-23), строка просит выбрать.
+  const name = el("span", "rc-name", r?.title ?? (value ? "Выберите чтеца" : ""));
   const icons = el("span", "rc-icons");
   if (r?.hl) icons.insertAdjacentHTML("beforeend", ICON_WORDS);
   if (heardRecently().has(value)) icons.insertAdjacentHTML("beforeend", ICON_HEARD);
@@ -145,7 +146,7 @@ export function openReciters({ list, value, onPick, need = [], rows = [], onAddO
       if (r.rec || (r.own && r.cover)) b.append(recThumb(r));
       b.append(el("span", "rc-name", r.title));
       // Своего чтеца без нужной суры не выбрать: тусклая строка и короткая причина справа.
-      // Своя запись выбирается и с другими аятами: «Готово» в её шторке ставит её аяты, здесь ставим их сами.
+      // Своя запись выбирается и с другими аятами: её аяты ставятся вместе с ней (как «Поставить чтецом» в её шторке).
       if (miss && r.rec) b.append(el("span", "rc-miss", rangesShort(r.ranges)));
       else if (miss) { b.disabled = true; b.append(el("span", "rc-miss", "нет этой суры")); }
       const icons = el("span", "rc-icons");

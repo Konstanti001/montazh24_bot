@@ -111,6 +111,11 @@ export async function saveToGallery(api, jobId, button) {
 export async function saveJobFile(api, jobId) {
   let d;
   try { d = await api(`/jobs/${jobId}/download`); } catch (e) { say(e.message || "Файл уже недоступен"); return; }
+  downloadLink(d);
+}
+
+/** Файл по ссылке `{ url, fileName }` окном загрузки Telegram, а в старом — открыть ссылку. */
+export function downloadLink(d) {
   tg?.HapticFeedback?.impactOccurred?.("light");
   if (tg?.downloadFile && tg.isVersionAtLeast?.("8.0")) {
     try {

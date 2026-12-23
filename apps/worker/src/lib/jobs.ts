@@ -4,6 +4,7 @@ import { getContainer } from "@cloudflare/containers";
 import { cleanTimeline, defaultTarget, guessLang, MOTION_EDITS, phraseRanges, QUICK_EDITS, frameSize, parseBrandbook, timelineFits, type MotionTimeline, type Lang, type Phrase, type Brandbook, type BrollClip, type EmojiPick, type RenderCallback, type RenderRequest, type Word, isStockUrl, resolveStockSource, shouldRestartJob, buildId3, stripId3 } from "@montazher/shared";
 import { quranCaption } from "./quran.ts";
 import { quranMp3Meta } from "./own-meta.ts";
+import { recMp3Meta } from "./rec-mp3.ts";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { jobFileName } from "./download.ts";
@@ -434,9 +435,11 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
 
 
 /** The own reciter's data for the MP3 of a Quran reel (null for the other reciters and for other MP3s). */
-function ownQuranMp3(env: Env, job: Pick<JobRow, "text_spec">) {
+async function ownQuranMp3(env: Env, job: Pick<JobRow, "text_spec">): ReturnType<typeof quranMp3Meta> {
   const q = job.text_spec ? (JSON.parse(job.text_spec) as { quran?: { reciter?: string; ayahs?: { key: string }[] } }).quran : undefined;
-  return quranMp3Meta(env, q?.reciter, (q?.ayahs ?? []).map((a) => a.key));
+  const keys = (q?.ayahs ?? []).map((a) => a.key);
+  // Своя запись: наши теги (Mi 2026-12-23), чтец из загруженных целыми сурами — данные из админки.
+  return (await recMp3Meta(env, q?.reciter, keys)) ?? quranMp3Meta(env, q?.reciter, keys);
 }
 
 function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {

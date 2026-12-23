@@ -187,9 +187,7 @@ export function openRecManual({ api, rec, surahs, toast, start = null, onDone })
   function buildInfo() {
     const g = section("Запись");
     const rows = [
-      ["Название", look.title || look.tags.title],
-      ["Исполнитель", look.tags.artist],
-      ["Альбом", look.tags.album],
+      ["Название", look.title],
       ["Файл", look.fileName],
       ["Папка", look.folder],
     ];

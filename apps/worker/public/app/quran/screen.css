@@ -100,6 +100,8 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
    Не входит и так: длинное имя чтеца получает многоточие (.cut), а если ему осталось меньше 76 px, уходит целиком (.tight),
    чтобы не оставалось «ал…» (чтец виден по нажатию). Многоточие у суры (.clip) только когда не входит даже она одна.
    В обычном состоянии обрезки нет вовсе, поэтому доли пикселя не дают лишнего многоточия. */
+/* Чтеца нет в списке: «Выберите чтеца» тем же предупреждающим цветом, что в «Своей записи» (Mi 2026-12-23). */
+#app .hdr .hs.lost { color: #F2B36B; }
 #app .hdr.tight .hd, #app .hdr.tight .hs { display: none; }
 #app .hdr.cut .hs { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #app .hdr.clip .hv { flex: 0 1 auto; }

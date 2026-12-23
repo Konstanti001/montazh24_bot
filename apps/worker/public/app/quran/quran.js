@@ -5,14 +5,14 @@ import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, su
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
-import { initFrame } from "./frame.js?v=20261223voiced";
-import { mountScreen } from "./screen.js?v=20261223voiced";
+import { initFrame } from "./frame.js?v=20261223pick";
+import { mountScreen } from "./screen.js?v=20261223pick";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
-import { openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261220meta";
-import { openOwnRec } from "./ownrec.js?v=20261223tags";
+import { missingAyahs, openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261223pick";
+import { openOwnRec } from "./ownrec.js?v=20261223pick";
 import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220fzm";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
@@ -199,8 +199,8 @@ function setRows(rs) {
   savePrefsSoon();
 }
 /**
- * «Своя запись» готова (Mi 2026-12-16): она становится чтецом в списке (сверху, у этого пользователя), её аяты встают в
- * шаг 1, перевод и остальное как обычно.
+ * «Поставить чтецом» у своей записи (Mi 2026-12-23; раньше чтецом её ставила кнопка «Готово», и чтец ролика менялся без
+ * ведома человека): она выбрана чтецом, перевод и остальное как обычно.
  */
 /** Своя запись (как её отдаёт сервер) — строкой «Кто читает», тем же видом, что в /config (с обложкой). */
 function recEntry(rec) {
@@ -212,28 +212,59 @@ function recEntry(rec) {
 }
 function useRecording(rec) {
   const entry = recEntry(rec);
-  const ranges = entry.ranges;
+  const other = missingAyahs(entry, S.rows).length > 0;
+  // У поста «Контент-завода» аяты свои: запись других аятов его чтецом не встаёт.
+  if (other && FZ?.cards()) { screen?.toast("В этой записи нет аятов поста"); return; }
   S.cfg.reciters = [entry, ...S.cfg.reciters.filter((r) => r.id !== entry.id)];
   fillSelect("reciter", S.cfg.reciters, entry.id);
-  setRows(ranges);
-  $("reciter").value = entry.id;
+  // Выбранные аяты в записи есть — они остаются; нет — встают аяты записи: другие она прочитать не может.
+  if (other) setRows(entry.ranges);
+  pickReciter(entry.id);
+}
+
+// ---------- чтеца выбирает только человек (Mi 2026-12-23: «чтобы не было, что сам подставил») ----------
+/** Чтеца выбрали: нажатие в «Кто читает», «Поставить чтецом» у своей записи, запись коллекции. Других путей сменить его нет. */
+function pickReciter(id) {
+  S.recPicked = true;
+  S.recLost = "";
+  $("reciter").value = id;
   $("reciter").dispatchEvent(new Event("change"));
   savePrefsSoon();
+}
+/**
+ * Показать запомненный выбор. Чтеца больше нет в списке (запись убрали, скрыли) — другого вместо него не ставим: строка
+ * просит «Выберите чтеца», сборка ждёт выбора, а запомненный чтец не затирается и вернётся, если вернётся в список.
+ */
+function showReciter(id) {
+  if (!id) return;
+  const has = [...$("reciter").options].some((o) => o.value === id);
+  if (has) $("reciter").value = id;
+  S.recLost = has ? "" : id;
+}
+/** Чтец не выбран: вместо сборки и «Послушать» открываем «Кто читает». */
+function reciterMissing() {
+  if (!S.recLost) return false;
+  (screen ? screen.toast : toast)("Прежнего чтеца нет в списке. Выберите, кто будет читать.");
+  $("reciterField").click();
+  return true;
 }
 
 /**
  * Шторка «Своя запись» закрыта: свои записи в «Кто читает» — как на сервере (Mi 2026-12-17: запись, убранную там
  * крестиком или «Убрать повтор», страница держала в списке выбранной, без обложки, а её настройки давали «Что-то пошло
- * не так»; принятые из «На проверку» появлялись только после перезахода). Выбранная и убранная — встаёт обычный чтец.
+ * не так»; принятые из «На проверку» появлялись только после перезахода). Выбранную убрали — просим выбрать чтеца.
  */
 async function syncRecs() {
   let data;
   try { data = await api("/quran/recs"); } catch { return; }
   const mine = (data.recordings || []).filter((x) => x.status === "ready").slice(0, 30).map(recEntry);
-  const { list, next, gone } = syncRecList(S.cfg.reciters, mine, $("reciter").value);
+  const cur = S.recLost || $("reciter").value;
+  const { list, next } = syncRecList(S.cfg.reciters, mine, cur);
   S.cfg.reciters = list;
   fillSelect("reciter", S.cfg.reciters, next);
-  if (gone && next) { $("reciter").value = next; $("reciter").dispatchEvent(new Event("change")); savePrefsSoon(); }
+  const lost = S.recLost;
+  showReciter(cur);
+  if (S.recLost !== lost) $("reciter").dispatchEvent(new Event("change"));
   else paintReciters();
 }
 
@@ -244,9 +275,7 @@ function useCollected(item) {
   S.cfg.reciters = [entry, ...S.cfg.reciters.filter((r) => r.id !== entry.id && !(r.col && r.id !== entry.id))];
   fillSelect("reciter", S.cfg.reciters, entry.id);
   setRows(ranges);
-  $("reciter").value = entry.id;
-  $("reciter").dispatchEvent(new Event("change"));
-  savePrefsSoon();
+  pickReciter(entry.id);
 }
 
 // ---------- text, audio, tafsir ----------
@@ -556,6 +585,7 @@ function paintListen(state = "idle") {
 }
 function listenToggle() {
   const run = S.listening;
+  if (!run && reciterMissing()) return;
   if (!run) return listen();
   haptic();
   if (run.paused) { run.resume(); paintListen("playing"); }
@@ -610,7 +640,7 @@ function listen() {
   markHeard(reciter);
 }
 /** «Сверка» в «Послушать нарезку» своей записи: чтецы страницы и чтец шага 1 (берутся в момент открытия плеера). */
-function verifyFrom() { return { reciters: () => S.cfg.reciters, reciter: () => $("reciter").value }; }
+function verifyFrom() { return { reciters: () => S.cfg.reciters, reciter: () => $("reciter").value, tip: (t) => (screen ? screen.toast : toast)(t) }; }
 function stopReciter() { const run = S.listening; S.listening = null; run?.stop(); paintListen("idle"); }
 
 /**
@@ -664,7 +694,7 @@ const ISTIADHA_NONE = "У этого чтеца нет записи аузу: р
 
 // ---------- the project: the choice and the traces of work are kept in it ----------
 /** The «Кто читает» row: the chosen reciter with his marks (word times, heard in the last 10 hours). */
-function paintReciters() { paintReciterField($("reciterField"), S.cfg.reciters, $("reciter").value); }
+function paintReciters() { paintReciterField($("reciterField"), S.cfg.reciters, S.recLost || $("reciter").value); }
 function markHeard(reciter) {
   rememberHeard(reciter);
   paintReciters();
@@ -2511,7 +2541,7 @@ function applyPrefs(p, fromLink) {
   }
   setIf("basmala", p.basmala);
   setIf("istiadha", p.istiadha);
-  setIf("reciter", p.reciter);
+  showReciter(p.reciter);
   if (p.translation === "none") $("trOn").checked = false;
   setIf("trOn", p.trOn);
   // The translation is always Elmir Kuliev's (решение владельца 2026-12-11): a translator saved earlier is not restored.
@@ -2580,7 +2610,7 @@ function applyPrefs(p, fromLink) {
 }
 function collectPrefs() {
   return {
-    rows: ranges(), basmala: $("basmala").checked, istiadha: $("istiadha").checked, reciter: $("reciter").value, translation: $("translation").value, trOn: $("trOn").checked, read: S.read, trWhen: S.trWhen, trVoice: S.trVoice,
+    rows: ranges(), basmala: $("basmala").checked, istiadha: $("istiadha").checked, reciter: S.recLost || $("reciter").value, translation: $("translation").value, trOn: $("trOn").checked, read: S.read, trWhen: S.trWhen, trVoice: S.trVoice,
     tafsirOn: $("tafsirOn").checked, tafsir: $("tafsir").value || undefined,
     // The text is kept with the ayahs it is for; a text longer than the limit is loaded again next time.
     ...(tfText() && tfText().length <= tfMax() && S.tf.for ? { tafsirText: tfText(), tafsirFor: S.tf.for } : {}),
@@ -2627,7 +2657,8 @@ function savePrefs(leaving) {
   // Opened from the kept copy: the project to save into is known once the server has answered.
   if (S.waiting && !leaving) { S.waiting.then(() => { S.waiting = null; savePrefs(false); }); return; }
   const prefs = collectPrefs();
-  const body = JSON.stringify(prefs);
+  // `recPicked`: чтеца в этот заход выбрал человек. Без этого чтец открытого старого проекта не становится чтецом следующих.
+  const body = JSON.stringify({ ...prefs, recPicked: Boolean(S.recPicked) });
   if (body === S.savedPrefs) return;
   S.savedPrefs = body;
   if (S.keep) patchKept(KEPT, (c) => ({ ...c, prefs }));
@@ -2636,6 +2667,7 @@ function savePrefs(leaving) {
 }
 
 async function go(fromFactory) {
+  if (reciterMissing()) return;
   // Шаблон цикла «Контент-завода»: кнопка внизу одобряет вид, а ролики собирает лента цикла своей кнопкой.
   if (FZ && !fromFactory) { FZ.make(); return; }
   // Сборка уже запускается: кнопку «Сделать» нажали второй раз.
@@ -2828,10 +2860,15 @@ function takeFresh(cfg, kept, fromLink) {
   renderFrames();
   if (!same(cfg.looks, kept.looks)) { const v = lookVal(); fillLooks(); setIf("look", v); syncLookRow(); }
   // New reciters (or their marks) came with the server's answer.
-  if (!same(cfg.reciters, kept.reciters)) { const v = $("reciter").value; fillSelect("reciter", cfg.reciters, "ar.alafasy"); setIf("reciter", v); hlRow(); }
+  if (!same(cfg.reciters, kept.reciters)) { const v = S.recLost || $("reciter").value; fillSelect("reciter", cfg.reciters, "ar.alafasy"); showReciter(v); hlRow(); }
   applyFlags();
   if (!S.touched && !same(cfg.prefs, kept.prefs)) { showPrefs(cfg.prefs, fromLink); Q?.restore(cfg.prefs); drum?.refresh(); syncOpts(); summary(); }
-  else paintReciters();
+  else {
+    // Страницу уже трогали, но чтеца не выбирали: верен запомненный на сервере, а не копия с этого телефона.
+    const was = $("reciter").value;
+    if (S.touched && !S.recPicked) showReciter(cfg.prefs?.reciter);
+    if ($("reciter").value !== was) $("reciter").dispatchEvent(new Event("change")); else paintReciters();
+  }
   if (screen) { normLook(); const id = curLook(); screen.sync(id); mirror(id, plain(A.P(id))); }
 }
 
@@ -3183,6 +3220,8 @@ const H = {
   openAdmin: () => openAdmin(),
   openBuild: () => openPage("build", "Ролик"),
   openReciters: () => $("reciterField").click(),
+  recLost: () => Boolean(S.recLost),
+  reciterMissing: () => reciterMissing(),
   trace: (m) => trace(m),
   openThemes: () => $("themesBtn").click(),
   listenToggle: () => listenToggle(),
@@ -3433,14 +3472,14 @@ async function init() {
     requestAnimationFrame(() => pinToFront(S.pin || "", false));
   });
   $("reciterField").onclick = () => (trace("sheet open"), openReciters({
-    list: S.cfg.reciters, value: $("reciter").value, need: S.rows.map((r) => r.surah), rows: S.rows,
+    list: S.cfg.reciters, value: S.recLost || $("reciter").value, need: S.rows.map((r) => r.surah), rows: S.rows,
     // «Своя запись» (Mi 2026-12-16): а запись без выбранных аятов ставит свои аяты.
     // В ленте «Контент-завода» аяты у поста свои: запись других аятов их не меняет и чтецом поста не встаёт.
     onPick: (id, recRanges) => {
       trace(`pick ${id} ranges ${JSON.stringify(recRanges)}`); traceBeat("pick");
       if (recRanges && FZ?.cards()) { screen?.toast("В этой записи нет аятов поста"); return; }
       if (recRanges) setRows(recRanges);
-      $("reciter").value = id; $("reciter").dispatchEvent(new Event("change"));
+      pickReciter(id);
     },
     onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), ...verifyFrom() }) : null,
     onEditOwn: S.cfg.ownRec ? (recId) => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), recId, ...verifyFrom() }) : null,
