@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { callbackToken } from "../src/lib/crypto.ts";
-import { handleRecCallback, kickRecordings, recHeardKey, recJobId, recLogpKey, recLook, recOut, recRanges, recRecitersFor, recReciter, runRec, startRec, uploadedRec, type RecRow } from "../src/lib/recordings.ts";
+import { acceptRecs, oursRecs, recCoverKey, renameRecs, handleRecCallback, kickRecordings, recHeardKey, recJobId, recLogpKey, recLook, recOut, recRanges, recRecitersFor, recReciter, runRec, startRec, uploadedRec, type RecRow } from "../src/lib/recordings.ts";
 import { ownAyahJoins } from "../src/lib/own-reciters.ts";
 import { qcache } from "../src/lib/quran.ts";
 import { cleanCutOpts, cleanRecRanges, globalAyah, isOwnReciter, isRecReciter, ownKeys, ownReciterSlug, recMissing, SURAH_AYAHS } from "@montazher/shared";
@@ -150,47 +150,62 @@ test("recording: nothing found → empty; a stopped container goes again, three 
   assert.equal(cur.status, "error");
 });
 
-test("the file's title, reader and cover fill in once, and never over what the user typed", async () => {
+const tagged = async (tags: Record<string, unknown>, fileName = "a.mp3") => {
   const { raw, env } = setup();
-  const r = (await startRec(env, USER, { fileName: "a.mp3", bytes: 100 })) as { row: RecRow };
+  const r = (await startRec(env, USER, { fileName, bytes: 100 })) as { row: RecRow };
   (env as any).BUCKET.put(r.row.src_key, "x".repeat(100));
   await uploadedRec(env, r.row);
-  const row = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
-  const jobId = recJobId(row), token = await callbackToken("sec", jobId);
-  await handleRecCallback(env, jobId, token, { status: "tags", title: "الفاتحة وأواخر سورة التوبة", artist: "القارئ المجاهد فايح الحارثي", cover: true });
-  let x = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
-  assert.equal(x.title, "الفاتحة وأواخر سورة التوبة");
-  assert.equal(x.name_ar, "القارئ المجاهد فايح الحارثي");
-  assert.equal(x.name_ru, "");
-  assert.match(x.cover_key!, new RegExp(`^quran-own/${r.row.reciter_id}/cover-\\w+\\.jpg$`));
-  // «Кто читает» shows the Arabic name when there is no Russian one, with the cover.
-  const [rc] = await recRecitersFor(env, USER).then((l) => l.length ? l : [null]);
-  assert.equal(rc, null); // not ready yet
-  // A second «tags» (the recording went again) changes nothing.
-  raw.prepare(`UPDATE quran_recordings SET title = 'Моё', cover_key = '' WHERE id = ?`).run(r.row.id);
-  await handleRecCallback(env, jobId, token, { status: "tags", title: "другое", artist: "Latin Name", cover: true });
-  x = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
-  assert.equal(x.title, "Моё");
-  assert.equal(x.cover_key, "");
-  raw.prepare(`UPDATE quran_recordings SET status = 'ready', ranges = '[{"surah":9,"from":128,"to":129}]' WHERE id = ?`).run(r.row.id);
-  const list = await recRecitersFor(env, USER);
-  assert.equal(list[0]!.title, "القارئ المجاهد فايح الحارثي");
-  assert.equal(list[0]!.cover, null);
+  const get = () => raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
+  const jobId = recJobId(get()), token = await callbackToken("sec", jobId);
+  await handleRecCallback(env, jobId, token, { status: "tags", ...tags });
+  const ready = () => raw.prepare(`UPDATE quran_recordings SET status = 'ready', ranges = '[{"surah":9,"from":128,"to":129}]' WHERE id = ?`).run(r.row.id);
+  return { raw, env, get, ready, jobId, token };
+};
+
+test("«наши теги» (Mi 2026-12-23): the file's title, reader and cover are kept aside, the title is ours", async () => {
+  const { env, get, ready, jobId, token } = await tagged({ title: "سورة التوبة", artist: "Mishary Alafasy", album: "Альбом", cover: true });
+  let x = get();
+  assert.deepEqual([x.title, x.name_ru, x.name_ar, x.cover_key], ["", "", "", null]);
+  assert.deepEqual(JSON.parse(x.tags!), { title: "سورة التوبة", artist: "Mishary Alafasy", album: "Альбом" });
+  // Read once: a second «tags» (the recording went again) changes nothing.
+  await handleRecCallback(env, jobId, token, { status: "tags", title: "другое", artist: "X", cover: true });
+  assert.equal(get().tags, x.tags);
+  ready();
+  x = get();
+  const out = recOut(x);
+  assert.equal(out.title, "Ат-Тауба 128–129");
+  assert.equal(out.fileReader, "Mishary Alafasy");
+  assert.equal(out.foreign, false);
+  const [rc] = await recRecitersFor(env, USER);
+  assert.equal(rc!.title, "Ат-Тауба 128–129");
+  assert.equal(rc!.cover, null);
 });
 
-test("a Latin reader's name from the file goes to the Russian name field", async () => {
-  const { raw, env } = setup();
-  const r = (await startRec(env, USER, { fileName: "a.mp3", bytes: 100 })) as { row: RecRow };
-  (env as any).BUCKET.put(r.row.src_key, "x".repeat(100));
-  await uploadedRec(env, r.row);
-  const row = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
-  const jobId = recJobId(row);
-  await handleRecCallback(env, jobId, await callbackToken("sec", jobId), { status: "tags", title: "", artist: "Mishary Alafasy", cover: false });
-  const x = raw.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).get(r.row.id) as unknown as RecRow;
-  assert.equal(x.name_ru, "Mishary Alafasy");
-  assert.equal(x.name_ar, "");
-  assert.equal(x.cover_key, null);
-  assert.ok(x.tags);
+test("«Заменить на наши»: older recordings lose the file's signatures, what the user typed stays", async () => {
+  const { raw, env, get, ready } = await tagged({ title: "سورة التوبة", artist: "القارئ", album: "" });
+  ready();
+  raw.prepare(`UPDATE quran_recordings SET title = 'سورة التوبة', name_ar = 'القارئ', name_ru = 'Моё имя', cover_key = ?`).run(recCoverKey(get().reciter_id, get().created_at));
+  assert.equal(recOut(get()).foreign, true);
+  assert.equal(await oursRecs(env, USER), 1);
+  const x = get();
+  assert.deepEqual([x.title, x.name_ar, x.name_ru, x.cover_key], ["", "", "Моё имя", ""]);
+  assert.ok(x.tags!.includes("القارئ"), "the file's tags are kept");
+  assert.equal(await oursRecs(env, USER), 0);
+});
+
+test("a recording labelled as banned media is not renamed and not used", async () => {
+  const { raw, env, get, ready } = await tagged({ title: "سورة التوبة", artist: "", album: "تلاوات للمجاهدين - الدولة الإسلامية" });
+  ready();
+  raw.prepare(`UPDATE quran_recordings SET title = 'سورة التوبة', review = 1`).run();
+  assert.equal(recOut(get()).marked, true);
+  assert.equal(await oursRecs(env, USER), 0);
+  assert.equal(await renameRecs(env, USER, [get().id], "Чтец", ""), 0);
+  assert.equal(await acceptRecs(env, USER, [get().id]), 0);
+  assert.equal(await acceptRecs(env, USER, [], true), 0);
+  raw.prepare(`UPDATE quran_recordings SET review = 0`).run();
+  assert.deepEqual(await recRecitersFor(env, USER), []);
+  assert.equal(await recReciter(env, get().reciter_id, USER), null);
+  assert.equal(get().title, "سورة التوبة");
 });
 
 test("«Своя запись»: other cut settings cut again from the stored file, the model's letters are reused", async () => {

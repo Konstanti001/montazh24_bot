@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { callbackToken } from "../src/lib/crypto.ts";
 import {
   acceptRecs, checkBatch, cleanBatchFiles, createBatch, deleteRec, handleRecCallback, kickRecordings, pumpRecs, recJobId, recLogpKey, recRecitersFor,
-  removeRecs, renameRecs, reviewCounts, reviewList, uploadedRec, type RecRow,
+  removeRecs, renameRecs, reviewCounts, recOut, reviewList, uploadedRec, type RecRow,
 } from "../src/lib/recordings.ts";
 import { qcache } from "../src/lib/quran.ts";
 import { fpDecode, fpSimilarity, globalAyah, guessReciter, recRangesOverlap, SURAH_AYAHS } from "@montazher/shared";
@@ -147,7 +147,9 @@ test("the line: one batch recording at a time, the known ones first; ready ones 
   // Not in «Кто читает» while waiting for review.
   await finish(env, row(ids[0]), objects, 255, b64(noise(200, 7)));
   assert.equal(row(ids[0]).status, "ready");
-  assert.equal(row(ids[0]).name_ru, "Мишари Рашид");
+  // The reader named by the file is offered, not signed (Mi 2026-12-23).
+  assert.equal(row(ids[0]).name_ru, "");
+  assert.equal(recOut(row(ids[0])).fileReader, "Мишари Рашид");
   assert.equal(row(ids[1]).status, "finding");
   assert.deepEqual(await recRecitersFor(env, USER), []);
   // The second sounds the same (a re-encoded copy) and reads the same ayah: «похоже на повтор».
@@ -157,7 +159,8 @@ test("the line: one batch recording at a time, the known ones first; ready ones 
   // The third: another reading, another sound; its name is Arabic.
   await finish(env, row(ids[2]), objects, 255, b64(noise(200, 99)));
   assert.equal(row(ids[2]).dup_of, null);
-  assert.equal(row(ids[2]).name_ar, "سعد الغامدي");
+  assert.equal(recOut(row(ids[2])).fileReader, "سعد الغامدي");
+  assert.equal(await renameRecs(env, USER, [ids[0]], "Мишари Рашид", ""), 1);
   const list = await reviewList(env, USER);
   assert.deepEqual(list.counts, { total: 3, uploading: 0, queued: 0, working: 0, ready: 2, dup: 1, empty: 0, error: 0, confident: 2 });
   assert.ok(list.names.some((n) => n.ru === "Мишари Рашид"));

@@ -54,3 +54,9 @@ test("время стоит на обложке в «На проверку», «
   assert.match(read("quran.js"), /duration: rec\.duration \?\? null/, "запись, только что разобранная, тоже со временем");
   assert.match(read("quran.css"), /\.or-dur \{[^}]*font: 600 11px\/14px[^}]*tabular-nums/);
 });
+
+test("не подписанные записи собираются по чтецу из файла, запрещённое медиа — без имени (Mi 2026-12-23)", () => {
+  const g = groupByName([{ fileReader: "Мишари" }, { fileReader: "мишари" }, { name: "Саад", fileReader: "X" }, { fileReader: "Y", marked: true }]);
+  assert.deepEqual(g.map((x) => [x.name, x.file ?? "", x.items.length]), [["", "Мишари", 2], ["Саад", "", 1], ["", "", 1]]);
+  assert.equal(reviewHint({ status: "ready", ranges: [], marked: true }, () => "Аль-Бакара 5"), "запрещённое медиа");
+});

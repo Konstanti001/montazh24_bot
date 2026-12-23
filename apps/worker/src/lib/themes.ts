@@ -2,7 +2,7 @@ import { cleanRecRanges, cleanSubtopicParts, cleanThemeName, insertSubtopic, isR
 import type { Env } from "../env.ts";
 import { isAdmin } from "./db.ts";
 import { qcache } from "./quran.ts";
-import { recCover, recRanges, type RecRow } from "./recordings.ts";
+import { recCover, recMarked, recRanges, recTitle, type RecRow } from "./recordings.ts";
 
 /**
  * «Аяты по темам» (Mi 2026-12-16). Коран разбит на 556 тем (руку, `quran-themes.ts`); любые аяты сами получают тему.
@@ -149,6 +149,7 @@ const newId = () => [...crypto.getRandomValues(new Uint8Array(8))].map((v) => "a
  */
 export async function addToCollection(env: Env, rec: RecRow, userId: number, names: Map<number, string>): Promise<ColRow | { error: string }> {
   if (rec.status !== "ready") return { error: "not_ready" };
+  if (recMarked(rec)) return { error: "marked" };
   const ranges = recRanges(rec);
   if (!ranges.length) return { error: "no_ayahs" };
   const count = await env.DB.prepare(`SELECT COUNT(*) AS n FROM quran_collection`).first<{ n: number }>();
@@ -171,7 +172,7 @@ export async function addToCollection(env: Env, rec: RecRow, userId: number, nam
   const cutOpts = (rec as unknown as { cut_opts?: unknown }).cut_opts;
   const settings = JSON.stringify({ keepRepeats: Boolean(rec.keep_repeats), ...(typeof cutOpts === "string" ? { cut: parse(cutOpts) } : {}) });
   const row: ColRow = {
-    id, reciter_id: rid, rec_id: rec.id, user_id: userId, name_ru: rec.name_ru, name_ar: rec.name_ar, title: rec.title ?? "",
+    id, reciter_id: rid, rec_id: rec.id, user_id: userId, name_ru: rec.name_ru, name_ar: rec.name_ar, title: recTitle(rec),
     ranges: JSON.stringify(ranges), themes: JSON.stringify(t.themes.map((x) => x.n)), main_theme: t.main, settings, cover_key: cover, public: 0, created_at: Date.now(),
   };
   await env.DB.prepare(

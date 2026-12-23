@@ -4,7 +4,7 @@ import {
   EVERYAYAH_FOLDERS, parseQuranPrefs, newcomerDefaults, withUserPinFrames, checkRanges, MAX_QURAN_AYAHS, QURAN_REEL_MAX_SEC, QURAN_REEL_SLACK, parseTextReelSpec, patchBrandbook, arabicWords, qfWordTimes, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, tafsirLang, themesFor, quranEstimateSec, SENTENCE_WORDS, splitUnit, type JoinedMember, mergeJoinedAyahs, previewTimeline, bareArabic, kulievAudioUrl,
   SHOT_TRANSITIONS, QURAN_TRANSITIONS, PICTURE_GRADES, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES, SURAH_AYAHS, SURAH_NAMES, PHOTO_MOTIONS, globalAyah,
   frameBars, frameSize,
-  type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
+  ourRecTitle, type Brandbook, type QuranAyah, type QuranReciter, type QuranTafsir, type QuranTranslation, type TextReelSpec, type TextStyle,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { autoPickFor, cleanTitle, consumeRender, isAdmin, isOwner, quranExtras, readUiPrefs, tafsirLib, type UserRow } from "../lib/db.ts";
@@ -31,7 +31,7 @@ import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from 
 import { addToCollection, colOut, colReciter, colReciterEntry, deleteColItem, listCollection, renameTheme, saveSubtopics, subtopicEdits, themeNames, themesEditor, themesEnabled, type ColRow } from "../lib/themes.ts";
 import {
   acceptRecs, checkBatch, cleanBatchFiles, cleanName, cleanTitle as cleanRecTitle, createBatch, deleteRec, getRec, REC_COVER_MAX, recCompare, recCoverKey, recEnabled, recLook, recReciter,
-  recRecitersFor, recView, removeRecs, renameRecs, reviewList, runRec, startRec, uploadedRec, type RecRow,
+  recRecitersFor, recView, MARKED_TEXT, oursRecs, recMarked, recRanges, removeRecs, renameRecs, reviewList, runRec, startRec, uploadedRec, type RecRow,
 } from "../lib/recordings.ts";
 import { allSubtopics, ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
@@ -387,6 +387,9 @@ quran.put("/recs/names", async (c) => {
   return c.json({ renamed: await renameRecs(c.env, c.get("user").id, b.ids, b.name, b.nameAr) });
 });
 
+/** «Заменить на наши» (Mi 2026-12-23): the files' titles, readers and covers go from the signatures of older recordings. */
+quran.post("/recs/ours", async (c) => c.json({ changed: await oursRecs(c.env, c.get("user").id) }));
+
 /** Remove many at once (the repeats found, files that did not go up). */
 quran.post("/recs/remove", async (c) => {
   const b = await c.req.json<{ ids?: unknown }>().catch(() => ({} as { ids?: unknown }));
@@ -468,8 +471,11 @@ quran.put("/rec/:id", async (c) => {
   let row = await getRec(c.env, user.id, c.req.param("id"));
   if (!row) return c.json({ error: "not_found" }, 404);
   const b = await c.req.json<{ name?: unknown; nameAr?: unknown; title?: unknown; keepRepeats?: unknown; cut?: unknown; ranges?: unknown; search?: unknown }>().catch(() => ({} as never));
+  // Banned media keeps its own signature: ours would only hide where the sound comes from (`recMarked`).
+  if ((b.title !== undefined || b.name !== undefined || b.nameAr !== undefined) && recMarked(row)) return c.json({ error: "marked", detail: MARKED_TEXT }, 409);
   if (b.title !== undefined) {
-    const title = cleanRecTitle(b.title);
+    // Our own title (surah and ayahs) is not written down: it follows the ayahs when they change.
+    const typed = cleanRecTitle(b.title), title = typed === ourRecTitle(recRanges(row)) ? "" : typed;
     await c.env.DB.prepare(`UPDATE quran_recordings SET title = ? WHERE id = ?`).bind(title, row.id).run();
     row = { ...row, title };
   }
@@ -615,7 +621,7 @@ quran.post("/rec/:id/collect", async (c) => {
   const names = await themeNames(c.env);
   const r = await addToCollection(c.env, row, user.id, names);
   if ("error" in r) {
-    const detail = r.error === "not_ready" ? "Запись ещё режется: дождитесь конца." : r.error === "too_many" ? "Коллекция полна (500 записей)." : "Не получилось сохранить.";
+    const detail = r.error === "not_ready" ? "Запись ещё режется: дождитесь конца." : r.error === "marked" ? MARKED_TEXT : r.error === "too_many" ? "Коллекция полна (500 записей)." : "Не получилось сохранить.";
     return c.json({ error: r.error, detail }, 409);
   }
   return c.json(await colOut(c.env, r, names));

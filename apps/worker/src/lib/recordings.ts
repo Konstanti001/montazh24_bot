@@ -1,5 +1,5 @@
 import {
-  cleanCutOpts, cleanHeard, cleanRecRanges, FP_SAME, fpDecode, fpSimilarity, globalAyah, guessReciter, type RecCutOpts, isRecReciter, ownKeys, recRangesLabel,
+  bannedMedia, cleanCutOpts, cleanHeard, cleanRecRanges, FP_SAME, fpDecode, fpSimilarity, globalAyah, guessReciter, type RecCutOpts, isRecReciter, ourRecTitle, ownKeys, recRangesLabel,
   recRangesOverlap, recReciterId, REC_MAX_BYTES, SURAH_AYAHS, surahFromFileName, surahsInText, type RecRange,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -21,7 +21,7 @@ export interface RecRow {
   status: "uploading" | "queued" | "finding" | "cutting" | "ready" | "empty" | "error"; progress: number; attempts: number; run: number;
   found: string | null; ranges: string | null; keep_repeats: number; duration: number | null; low_conf: string | null; error: string | null;
   created_at: number; updated_at: number;
-  /** From the file's tags or typed by the user: «الفاتحة وأواخر سورة التوبة». */
+  /** Typed by the user; empty — ours, from the ayahs (`recTitle`). Before 2026-12-23 the file's own title came here. */
   title: string;
   /** What the file said ({title, artist, album}); null — not read yet. */
   tags: string | null;
@@ -82,6 +82,43 @@ export async function recCover(env: Env, row: Pick<RecRow, "cover_key">): Promis
   return presign(env, row.cover_key, "GET", LINK_SEC).catch(() => null);
 }
 
+type TagRow = Pick<RecRow, "tags" | "file_name" | "folder" | "title" | "name_ru" | "name_ar" | "name_guess">;
+/** What the file said about itself, kept as it was. */
+export const recFileTags = (row: Pick<RecRow, "tags">) => {
+  const t = parse<{ title?: string; artist?: string; album?: string }>(row.tags) ?? {};
+  return { title: t.title ?? "", artist: t.artist ?? "", album: t.album ?? "" };
+};
+/** The file is marked as media of a banned organisation: not renamed, not in «Кто читает», reels or the collection. */
+export const recMarked = (row: TagRow): boolean => {
+  const t = recFileTags(row);
+  return bannedMedia(t.title, t.artist, t.album, row.file_name, row.folder, row.title, row.name_ru, row.name_ar, row.name_guess);
+};
+export const MARKED_TEXT = "В файле метки медиа запрещённой организации. Такая запись не идёт в «Кто читает» и ролики.";
+/** «Наши теги» (Mi 2026-12-23): the user's own title, else the surah and ayahs found. */
+export const recTitle = (row: Pick<RecRow, "title" | "ranges">) => row.title || ourRecTitle(recRanges(row));
+/** The cover taken from the file has the key made at the start; a picture the user set has another. */
+const fileCover = (row: Pick<RecRow, "cover_key" | "reciter_id" | "created_at">) => row.cover_key === recCoverKey(row.reciter_id, row.created_at);
+/** Which of the signatures still are the file's own (recordings from before «наши теги»). */
+export function foreignTags(row: RecRow) {
+  const t = recFileTags(row);
+  const theirs = (v: string) => Boolean(v) && (v === t.artist || v === row.name_guess);
+  return { title: Boolean(row.title) && row.title === t.title, ru: theirs(row.name_ru), ar: theirs(row.name_ar), cover: fileCover(row) };
+}
+
+/** «Заменить на наши»: the file's title, reader and cover go from the signatures; what the user typed stays, `tags` too. */
+export async function oursRecs(env: Pick<Env, "DB">, userId: number): Promise<number> {
+  const rows = (await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? LIMIT 500`).bind(userId).all<RecRow>()).results ?? [];
+  let n = 0;
+  for (const row of rows) {
+    const f = foreignTags(row);
+    if (!(f.title || f.ru || f.ar || f.cover) || recMarked(row) || row.hidden) continue;
+    await env.DB.prepare(`UPDATE quran_recordings SET title = ?, name_ru = ?, name_ar = ?, cover_key = ? WHERE id = ?`)
+      .bind(f.title ? "" : row.title, f.ru ? "" : row.name_ru, f.ar ? "" : row.name_ar, f.cover ? "" : row.cover_key, row.id).run();
+    n++;
+  }
+  return n;
+}
+
 /** What the page sees of a recording, with the link to its cover. */
 export async function recView(env: Env, row: RecRow) {
   return { ...recOut(row), cover: await recCover(env, row) };
@@ -90,10 +127,12 @@ export async function recView(env: Env, row: RecRow) {
 /** What the page sees of a recording. */
 export function recOut(row: RecRow) {
   return {
-    id: row.id, reciter: row.reciter_id, name: row.name_ru, nameAr: row.name_ar, title: row.title ?? "", fileName: row.file_name, status: row.status,
+    id: row.id, reciter: row.reciter_id, name: row.name_ru, nameAr: row.name_ar, title: recTitle(row), fileName: row.file_name, status: row.status,
     progress: Math.round((row.progress ?? 0) * 100) / 100, found: cleanRecRanges(parse(row.found)) ?? [], ranges: recRanges(row),
     keepRepeats: Boolean(row.keep_repeats), cut: cleanCutOpts(parse(row.cut_opts)), oldCut: row.status === "ready" && parse<{ pause?: unknown }>(row.cut_opts)?.pause === undefined, joins: row.joins ?? 0, repeats: row.repeats ?? 0, duration: row.duration, lowConf: parse<string[]>(row.low_conf) ?? [], error: row.error,
     batch: row.batch_id ?? null, review: Boolean(row.review), dupOf: row.dup_of ?? null, reused: Boolean(row.reused_from),
+    fileTags: recFileTags(row), fileReader: recFileTags(row).artist || row.name_guess || "", marked: recMarked(row),
+    foreign: !recMarked(row) && !row.hidden && Object.values(foreignTags(row)).some(Boolean),
   };
 }
 
@@ -107,10 +146,10 @@ export async function recRecitersFor(env: Env, userId: number) {
   // Recordings of a batch still waiting in «На проверку» stay out of «Кто читает» until the user accepts them.
   const rows = await env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status = 'ready' AND review = 0 ORDER BY created_at DESC LIMIT 30`)
     .bind(userId).all<RecRow>().catch(() => ({ results: [] as RecRow[] }));
-  return Promise.all((rows.results ?? []).map(async (r) => {
+  return Promise.all((rows.results ?? []).filter((r) => !recMarked(r)).map(async (r) => {
     const ranges = recRanges(r);
     return {
-      id: r.reciter_id, title: r.name_ru || r.name_ar || r.title || "Своя запись", ar: r.name_ar || r.name_ru || "", own: true as const, hl: true as const, rec: true as const,
+      id: r.reciter_id, title: r.name_ru || r.name_ar || recTitle(r) || "Своя запись", ar: r.name_ar || r.name_ru || "", own: true as const, hl: true as const, rec: true as const,
       recId: r.id, ranges, surahs: [...new Set(ranges.map((x) => x.surah))], cover: await recCover(env, r), duration: r.duration,
     };
   }));
@@ -120,7 +159,7 @@ export async function recRecitersFor(env: Env, userId: number) {
 export async function recReciter(env: Pick<Env, "DB">, rid: string, userId: number): Promise<{ ru: string; ar: string; ranges: RecRange[] } | null> {
   if (!isRecReciter(rid)) return null;
   const r = await env.DB.prepare(`SELECT * FROM quran_recordings WHERE reciter_id = ? AND user_id = ? AND status = 'ready'`).bind(rid, userId).first<RecRow>();
-  return r ? { ru: r.name_ru || r.name_ar || "Своя запись", ar: r.name_ar, ranges: recRanges(r) } : null;
+  return r && !recMarked(r) ? { ru: r.name_ru || r.name_ar || "Своя запись", ar: r.name_ar, ranges: recRanges(r) } : null;
 }
 
 // ---------- the page: start, uploaded, change ----------
@@ -359,6 +398,12 @@ export function reviewCounts(rows: Pick<RecRow, "status" | "dup_of" | "low_conf"
 
 const idList = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string" && /^[a-z0-9]{8}$/.test(v)).slice(0, 500) : []);
 
+/** The user's recordings with labels of banned media: never accepted or signed. */
+async function markedIds(env: Pick<Env, "DB">, userId: number): Promise<string[]> {
+  const rows = (await env.DB.prepare(`SELECT id, tags, file_name, folder, title, name_ru, name_ar, name_guess FROM quran_recordings WHERE user_id = ?`).bind(userId).all<TagRow & { id: string }>()).results ?? [];
+  return rows.filter(recMarked).map((r) => r.id);
+}
+
 /**
  * «Принять»: recordings leave «На проверку» and are in «Кто читает». `confident`: all those the search was sure of
  * («принять уверенные разом»): ready, no doubtful ayah, not like another recording.
@@ -366,11 +411,13 @@ const idList = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => 
 export async function acceptRecs(env: Pick<Env, "DB">, userId: number, ids: unknown, confident = false): Promise<number> {
   const list = idList(ids);
   if (!confident && !list.length) return 0;
+  const bad = await markedIds(env, userId);
   const r = await env.DB.prepare(
     `UPDATE quran_recordings SET review = 0 WHERE user_id = ? AND review = 1 AND status = 'ready'
+       AND id NOT IN (SELECT value FROM json_each(?))
        ${confident ? "AND (low_conf IS NULL OR low_conf = '[]') AND dup_of IS NULL" : ""}
        ${list.length ? "AND id IN (SELECT value FROM json_each(?))" : ""}`,
-  ).bind(userId, ...(list.length ? [JSON.stringify(list)] : [])).run();
+  ).bind(userId, JSON.stringify(bad), ...(list.length ? [JSON.stringify(list)] : [])).run();
   return Number(r.meta?.changes ?? 0);
 }
 
@@ -378,8 +425,9 @@ export async function acceptRecs(env: Pick<Env, "DB">, userId: number, ids: unkn
 export async function renameRecs(env: Pick<Env, "DB">, userId: number, ids: unknown, name: unknown, nameAr: unknown): Promise<number> {
   const list = idList(ids);
   if (!list.length) return 0;
-  const r = await env.DB.prepare(`UPDATE quran_recordings SET name_ru = ?, name_ar = ? WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))`)
-    .bind(cleanName(name), cleanName(nameAr), userId, JSON.stringify(list)).run();
+  const r = await env.DB.prepare(`UPDATE quran_recordings SET name_ru = ?, name_ar = ? WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))
+      AND id NOT IN (SELECT value FROM json_each(?))`)
+    .bind(cleanName(name), cleanName(nameAr), userId, JSON.stringify(list), JSON.stringify(await markedIds(env, userId))).run();
   return Number(r.meta?.changes ?? 0);
 }
 
@@ -457,8 +505,7 @@ export async function runRecMessage(env: Env, id: string): Promise<void> {
       sourceUrl: await presign(env, row.src_key, "GET", LINK_SEC),
       quranUrl: await presign(env, await quranWordsKey(env), "GET", LINK_SEC),
       ...(ranges?.length ? { ranges } : {}),
-      // The file's cover only once: after that the user's choice (another picture, none) stands.
-      ...(row.tags === null && row.cover_key === null ? { coverPut: await presign(env, recCoverKey(row.reciter_id, row.created_at), "PUT", LINK_SEC) } : {}),
+      // The file's cover is not asked for (`coverPut`): foreign pictures stay out, as the tags (Mi 2026-12-23).
       // The letters heard at an earlier run: a new cut does not run the model (Mi 2026-12-16: try settings quickly).
       // The very same file of another user (Mi 2026-12-17): its letters are taken, the model does not run at all.
       ...(await logpSource(env, row)),
@@ -685,19 +732,10 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
     return Response.json({ ok: true });
   }
   if (body.status === "tags") {
-    // Once per recording: the file's title, reader and cover fill in only what the user has not typed.
+    // Once per recording, only to remember what the file said: the signatures are ours (Mi 2026-12-23).
     if (row.tags !== null) return Response.json({ ok: true });
-    const title = cleanTitle(body.title), album = cleanTitle(body.album);
-    // No «artist» in the file: the name guessed from the file's name or folder (a batch, Mi 2026-12-17).
-    const artist = cleanName(body.artist) || row.name_guess || "";
-    const arabic = /[\u0600-\u06ff]/.test(artist);
-    const cover = body.cover === true && row.cover_key === null ? recCoverKey(row.reciter_id, row.created_at) : null;
-    await db.prepare(
-      `UPDATE quran_recordings SET tags = ?, title = CASE WHEN title = '' THEN ? ELSE title END,
-         name_ar = CASE WHEN name_ar = '' AND name_ru = '' AND ? = 1 THEN ? ELSE name_ar END,
-         name_ru = CASE WHEN name_ru = '' AND name_ar = '' AND ? = 0 THEN ? ELSE name_ru END,
-         cover_key = COALESCE(cover_key, ?), updated_at = ? WHERE id = ? AND run = ?`,
-    ).bind(JSON.stringify({ title, artist: cleanName(body.artist), album }), title, arabic ? 1 : 0, artist, arabic ? 1 : 0, artist, cover, now, id, run).run();
+    await db.prepare(`UPDATE quran_recordings SET tags = ?, updated_at = ? WHERE id = ? AND run = ?`)
+      .bind(JSON.stringify({ title: cleanTitle(body.title), artist: cleanName(body.artist), album: cleanTitle(body.album) }), now, id, run).run();
     return Response.json({ ok: true });
   }
   if (body.status === "fp") {
@@ -741,11 +779,6 @@ export async function handleRecCallback(env: Env, jobId: string, token: string, 
     // 2026-12-17) has no `pause` in them, and the page offers to cut it again (`oldCut`).
     await db.prepare(`UPDATE quran_recordings SET status = 'ready', progress = 1, low_conf = ?, joins = ?, repeats = ?, cut_opts = ?, error = NULL, updated_at = ? WHERE id = ? AND run = ?`)
       .bind(JSON.stringify(low), count(body.joins), count(body.repeats), JSON.stringify(cleanCutOpts(parse(row.cut_opts))), now, id, run).run();
-    // A batch file without the «artist» tag (its tags were read before, or not at all): the name from its file name.
-    if (row.name_guess && !row.name_ru && !row.name_ar) {
-      const ar = /[\u0600-\u06ff]/.test(row.name_guess);
-      await db.prepare(`UPDATE quran_recordings SET name_ru = ?, name_ar = ? WHERE id = ? AND name_ru = '' AND name_ar = ''`).bind(ar ? "" : row.name_guess, ar ? row.name_guess : "", id).run();
-    }
     // Sounds the same as another recording of this user with the same ayahs: offered to be removed.
     const fresh = await db.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).bind(id).first<RecRow>();
     if (fresh) await db.prepare(`UPDATE quran_recordings SET dup_of = ? WHERE id = ?`).bind(await findDup(env, fresh), id).run();
