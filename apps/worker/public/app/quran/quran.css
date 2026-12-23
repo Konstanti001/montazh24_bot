@@ -1026,6 +1026,10 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .or-sheet .rc-row.or-stat:active { background: none; }
 .or-statn { flex: none; font-size: 17px; color: var(--text); font-variant-numeric: tabular-nums; }
 .or-stath { color: var(--hint); font-size: 15px; }
+/* «Скрытые» (Mi 2026-12-23): название, аяты и альбом из самого файла в столбик, без обрезки. */
+.or-sheet .rc-row.or-hid .rc-name { white-space: normal; padding: 8px 0; }
+.or-hid .rc-name > * { display: block; text-align: left; line-height: 1.35; }
+.or-hid .rc-name > :nth-child(n + 2) { margin-top: 2px; color: var(--hint); font-size: 13px; }
 .or-sheet .rc-row.or-stat:last-child .rc-name, .or-sheet .rc-row.or-stat:last-child .or-statn { color: var(--accent-light); font-weight: 600; }
 .or-details { margin: 8px 4px 0; font-size: 13px; color: var(--hint); }
 .or-details summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: 15px; cursor: pointer; list-style: none; }

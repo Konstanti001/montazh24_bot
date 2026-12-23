@@ -7,7 +7,7 @@ import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261220fzm";
 import { mountCutPlayer } from "./cutcompare.js?v=20261220sf2";
 import { openRecManual } from "./recmanual.js?v=20261217manual";
-import { checkRows, fileFolder, fileSha, fmtDur, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261217dur";
+import { checkRows, fileFolder, fileSha, fmtDur, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261223tags";
 
 const tg = () => globalThis.Telegram?.WebApp;
 const haptic = () => tg()?.HapticFeedback?.selectionChanged?.();
@@ -192,24 +192,29 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     const micRow = row(g, { icon: ICON_MIC, text: recorder ? "Стоп" : "Записать голосом", cls: recorder ? "or-rec" : "", onClick: toggleRecord });
     micRow.id = "orMic";
     note("Сервер сам узнает суру и аяты.");
-    let wait = null;
+    let wait = null, off = 0;
     try {
       const r = await api("/quran/recs");
       list = r.recordings || [];
       wait = r.review;
+      off = r.hidden || 0;
     } catch { list = []; }
-    if (rec || open !== root || scroll.querySelector(".or-batchrow")) return;
+    if (rec || open !== root || scroll.querySelector(".or-batchrow, .or-hiddenrow")) return;
     // Пачка ещё разбирается или ждёт проверки: одна строка над «Мои записи».
     if (wait?.total) {
       const bg = section("Пачка");
       row(bg, { icon: ICON_STACK, text: "На проверку", hint: wait.busy ? `${wait.total} · в работе ${wait.busy}` : String(wait.total), cls: "or-batchrow", chev: true, onClick: showBatch });
     }
-    if (!list.length) return;
     // «Наши теги» (Mi 2026-12-23): записи до этого дня ещё подписаны тегами файлов, одно нажатие меняет их на наши.
     const foreign = list.filter((x) => x.foreign).length;
     if (foreign) row(section("Теги"), { text: "Заменить теги файлов на наши", hint: String(foreign), cls: "or-link or-ours", onClick: async () => {
       try { const r = await api("/quran/recs/ours", { method: "POST" }); toast(`Готово: ${r.changed} ${plural(r.changed, "запись", "записи", "записей")}.`); showPick(); } catch (e) { toast(e.message); }
     } });
+    if (list.length) loadedList();
+    // Скрытые из «Кто читает» (Mi 2026-12-23): одной строкой внизу, внутри список на проверку.
+    if (off) row(section(""), { text: "Скрытые", hint: String(off), cls: "or-hiddenrow", chev: true, onClick: showHidden });
+  }
+  function loadedList() {
     const lg = section("Загруженные");
     for (const x of list) {
       const label = x.status === "ready" ? rangesLabel(x.ranges, surahs) : x.status === "empty" ? "аяты не найдены" : x.status === "error" ? "ошибка" : "в работе";
@@ -370,13 +375,13 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
   }
   function stopPoll() { clearTimeout(timer); timer = null; }
 
-  /** «‹ Вся пачка» сверху записи, открытой из «На проверку». */
+  /** «‹ Вся пачка» сверху записи, открытой из «На проверку»; «‹ Скрытые» — у скрытой. */
   function backToBatch() {
-    if (!fromBatch) return;
+    if (!fromBatch && !rec?.hidden) return;
     const b = el("button", "or-back");
     b.type = "button";
-    b.innerHTML = `${BACK}<span>Вся пачка</span>`;
-    b.onclick = () => { haptic(); showBatch(); };
+    b.innerHTML = `${BACK}<span>${fromBatch ? "Вся пачка" : "Скрытые"}</span>`;
+    b.onclick = () => { haptic(); fromBatch ? showBatch() : showHidden(); };
     scroll.append(b);
   }
   /** Убрать эту запись пачки (повтор, не узнана) и вернуться к списку. */
@@ -517,14 +522,16 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     const lg = section("");
     const lr = row(lg, { icon: ICON_PLAY, text: "Послушать нарезку", cls: "or-listen", onClick: () => toggleListen(lr) });
     // Запись пачки ждёт проверки: «Принять» отправляет её в «Кто читает» и возвращает к списку пачки.
-    const waiting = Boolean(rec.review);
-    const done = el("button", "or-done", waiting ? "Принять" : "Готово");
+    const waiting = Boolean(rec.review) && !rec.hidden;
+    const done = el("button", "or-done", rec.hidden ? "Вернуть в «Кто читает»" : waiting ? "Принять" : "Готово");
     done.type = "button";
     done.onclick = async () => {
       haptic();
       done.disabled = true;
       try {
-        const r = await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ name: nameRu.value, nameAr: nameAr.value, title: title.value }) });
+        const r = await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ name: nameRu.value, nameAr: nameAr.value, title: title.value, ...(rec.hidden ? { hidden: false } : {}) }) });
+        // Скрытая возвращается в список чтецов, но сама чтецом ролика не встаёт: человек выбирает его в «Кто читает».
+        if (rec.hidden) return showHidden();
         if (waiting) {
           await api("/quran/recs/accept", { method: "POST", body: JSON.stringify({ ids: [rec.id] }) });
           if (fromBatch) return showBatch();
@@ -536,7 +543,18 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       } catch (e) { toast(e.message); done.disabled = false; }
     };
     scroll.append(done);
-    if (themes) {
+    if (!rec.hidden) {
+      const hide = el("button", "or-plain", "Скрыть из «Кто читает»");
+      hide.type = "button";
+      hide.onclick = async () => {
+        haptic();
+        hide.disabled = true;
+        try { await api(`/quran/rec/${rec.id}`, { method: "PUT", body: JSON.stringify({ hidden: true }) }); fromBatch ? showBatch() : showPick(); }
+        catch (e) { toast(e.message); hide.disabled = false; }
+      };
+      scroll.append(hide);
+    }
+    if (themes && !rec.hidden) {
       const collectHost = el("div", "th-host");
       scroll.append(collectHost);
       recThemeBlock({ api, rec, surahs, toast, themeHost, collectHost });
@@ -794,6 +812,45 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     }
     scroll.scrollTop = y;
     if (left) schedule();
+  }
+  /**
+   * «Скрытые» (Mi 2026-12-23): записи, убранные из «Кто читает». По чтецам, как «На проверку»; у каждой название, аяты и
+   * альбом из самого файла, чтобы проверить, откуда запись. Запись открывается той же шторкой, внизу «Вернуть».
+   */
+  async function showHidden() {
+    stopPoll();
+    stopListen();
+    rec = null;
+    fromBatch = false;
+    let data;
+    try { data = await api("/quran/recs/hidden"); } catch (e) { toast(e.message); return showPick(); }
+    if (open !== root || rec || busyBatch) return;
+    scroll.innerHTML = "";
+    const top = el("button", "or-back");
+    top.type = "button";
+    top.innerHTML = `${BACK}<span>Мои записи</span>`;
+    top.onclick = () => { haptic(); showPick(); };
+    scroll.append(top);
+    if (!data.items.length) { note("Скрытых записей нет.", "or-strong"); return; }
+    note("Этих записей нет в «Кто читает». Файлы и разбор на месте.");
+    // Для проверки важны подписи самого файла (название, исполнитель, альбом), а не то, как запись назвали у нас.
+    for (const grp of groupByName(data.items.map((x) => (x.src.artist ? { ...x, name: x.src.artist, nameAr: "" } : x)))) {
+      const title = grp.key ? (grp.name || grp.nameAr) : "Без имени";
+      const sec = el("div", "rc-sec");
+      sec.append(el("bdi", "", title), ` · ${grp.items.length}`);
+      scroll.append(sec);
+      const g = el("div", "rc-grp");
+      scroll.append(g);
+      for (const x of grp.items) {
+        const b = row(g, { text: "", cls: "or-hid", chev: true });
+        // Всё в столбик и целиком: по обрезанному арабскому названию запись не узнать.
+        const nm = b.querySelector(".rc-name");
+        nm.append(el("bdi", "", x.src.title || shortName(x, title)), el("span", "", reviewHint(x, (rs) => rangesLabel(rs, surahs))));
+        if (x.src.album) nm.append(el("bdi", "", x.src.album));
+        b.prepend(coverThumb(x.cover, "or-thumb or-thumb-s", x.duration));
+        b.onclick = () => { haptic(); rec = data.items.find((r) => r.id === x.id); show(); scroll.scrollTop = 0; if (isBusy(rec)) poll(); };
+      }
+    }
   }
   /** Пока пачка разбирается, список «На проверку» спрашивает сервер каждые 3 с. */
   function schedule() {

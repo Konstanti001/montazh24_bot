@@ -31,7 +31,7 @@ import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from 
 import { addToCollection, colOut, colReciter, colReciterEntry, deleteColItem, listCollection, renameTheme, saveSubtopics, subtopicEdits, themeNames, themesEditor, themesEnabled, type ColRow } from "../lib/themes.ts";
 import {
   acceptRecs, checkBatch, cleanBatchFiles, cleanName, cleanTitle as cleanRecTitle, createBatch, deleteRec, getRec, REC_COVER_MAX, recCompare, recCoverKey, recEnabled, recLook, recReciter,
-  recRecitersFor, recView, MARKED_TEXT, oursRecs, recMarked, recRanges, removeRecs, renameRecs, reviewList, runRec, startRec, uploadedRec, type RecRow,
+  recRecitersFor, recView, MARKED_TEXT, oursRecs, recMarked, recRanges, removeRecs, renameRecs, hiddenList, reviewList, runRec, startRec, uploadedRec, type RecRow,
 } from "../lib/recordings.ts";
 import { allSubtopics, ayahTopics, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
@@ -406,13 +406,20 @@ quran.post("/rec", async (c) => {
 /** The user's recordings, newest first (the sheet «Своя запись» lists them, also those still being cut). */
 quran.get("/recs", async (c) => {
   if (!recEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
-  const rows = await c.env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status != 'uploading' AND review = 0 ORDER BY created_at DESC LIMIT 60`)
+  const rows = await c.env.DB.prepare(`SELECT * FROM quran_recordings WHERE user_id = ? AND status != 'uploading' AND review = 0 AND hidden = 0 ORDER BY created_at DESC LIMIT 60`)
     .bind(c.get("user").id).all<RecRow>();
   // A batch still being analysed or waiting to be checked: one row «Пачка» above «Мои записи».
   const wait = await c.env.DB.prepare(
-    `SELECT COUNT(*) AS n, SUM(status IN ('queued', 'finding', 'cutting', 'uploading')) AS busy FROM quran_recordings WHERE user_id = ? AND review = 1`,
+    `SELECT COUNT(*) AS n, SUM(status IN ('queued', 'finding', 'cutting', 'uploading')) AS busy FROM quran_recordings WHERE user_id = ? AND review = 1 AND hidden = 0`,
   ).bind(c.get("user").id).first<{ n: number; busy: number | null }>();
-  return c.json({ recordings: await Promise.all((rows.results ?? []).map((r) => recView(c.env, r))), review: { total: wait?.n ?? 0, busy: wait?.busy ?? 0 } });
+  const off = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM quran_recordings WHERE user_id = ? AND hidden = 1`).bind(c.get("user").id).first<{ n: number }>();
+  return c.json({ recordings: await Promise.all((rows.results ?? []).map((r) => recView(c.env, r))), review: { total: wait?.n ?? 0, busy: wait?.busy ?? 0 }, hidden: off?.n ?? 0 });
+});
+
+/** «Скрытые»: the recordings out of «Кто читает» (Mi 2026-12-23), to check them and to bring them back. */
+quran.get("/recs/hidden", async (c) => {
+  if (!recEnabled(c.env, c.get("user").id)) return c.json({ error: "not_enabled" }, 403);
+  return c.json({ items: await hiddenList(c.env, c.get("user").id) });
 });
 
 quran.get("/rec/:id", async (c) => {
@@ -470,9 +477,16 @@ quran.put("/rec/:id", async (c) => {
   const user = c.get("user");
   let row = await getRec(c.env, user.id, c.req.param("id"));
   if (!row) return c.json({ error: "not_found" }, 404);
-  const b = await c.req.json<{ name?: unknown; nameAr?: unknown; title?: unknown; keepRepeats?: unknown; cut?: unknown; ranges?: unknown; search?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ name?: unknown; nameAr?: unknown; title?: unknown; keepRepeats?: unknown; cut?: unknown; ranges?: unknown; search?: unknown; hidden?: unknown }>().catch(() => ({} as never));
   // Banned media keeps its own signature: ours would only hide where the sound comes from (`recMarked`).
   if ((b.title !== undefined || b.name !== undefined || b.nameAr !== undefined) && recMarked(row)) return c.json({ error: "marked", detail: MARKED_TEXT }, 409);
+  // «Скрыть из «Кто читает»» / «Вернуть» (Mi 2026-12-23): the files, the cuts and the analysis are not touched.
+  // «Вернуть» is the user's own word about this recording: a ready one goes straight to the list, past «На проверку».
+  if (typeof b.hidden === "boolean") {
+    const review = !b.hidden && row.status === "ready" ? 0 : row.review;
+    await c.env.DB.prepare(`UPDATE quran_recordings SET hidden = ?, review = ? WHERE id = ?`).bind(b.hidden ? 1 : 0, review, row.id).run();
+    row = { ...row, hidden: b.hidden ? 1 : 0, review };
+  }
   if (b.title !== undefined) {
     // Our own title (surah and ayahs) is not written down: it follows the ayahs when they change.
     const typed = cleanRecTitle(b.title), title = typed === ourRecTitle(recRanges(row)) ? "" : typed;
@@ -1493,7 +1507,7 @@ quran.post("/render", async (c) => {
   const rec = isRecReciter(reciter) ? (await recReciter(c.env, reciter, user.id)) ?? colAsRec(await colReciter(c.env, reciter, user.id)) : null;
   const reciterTitle = rec ? { ru: rec.ru, ar: rec.ar } : await ownReciterTitle(c.env, reciter);
   if (isRecReciter(reciter)) {
-    if (!rec) return c.json({ error: "bad_reciter", detail: "Этой записи больше нет." }, 400);
+    if (!rec) return c.json({ error: "bad_reciter", detail: "Этой записи нет в «Кто читает»: выберите другого чтеца." }, 400);
     const need = rangeKeys(ch.ranges).concat(ch.basmala && ch.ranges[0]!.surah !== 1 && ch.ranges[0]!.surah !== 9 ? ["1:1"] : []);
     const missing = recMissing(rec.ranges, need);
     if (missing.length) {

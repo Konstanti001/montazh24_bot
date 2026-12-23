@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261223voiced" />
+  <link rel="modulepreload" href="./quran.js?v=20261223hidden" />
   <link rel="modulepreload" href="./frame.js?v=20261223voiced" />
   <link rel="modulepreload" href="./screen.js?v=20261223voiced" />
   <link rel="modulepreload" href="./tlvoice.js?v=20261223voiced" />
@@ -26,8 +26,8 @@
   <!-- Модули, которые грузят сами модули выше: без этих строк телефон узнавал о них только по цепочке, ещё два круга
        по сети, и экран ждал их (Mi 2026-12-21: «грузится по 2–3 секунды»). Тест module-versions.test.mjs сверяет список. -->
   <link rel="modulepreload" href="./reciters.js?v=20261220meta" />
-  <link rel="modulepreload" href="./recbatch.js?v=20261217dur" />
-  <link rel="modulepreload" href="./ownrec.js?v=20261220sub" />
+  <link rel="modulepreload" href="./recbatch.js?v=20261223tags" />
+  <link rel="modulepreload" href="./ownrec.js?v=20261223tags" />
   <link rel="modulepreload" href="./cutcompare.js?v=20261220sf2" />
   <link rel="modulepreload" href="./recmanual.js?v=20261217manual" />
   <link rel="modulepreload" href="./themes.js?v=20261220fzm" />
@@ -58,7 +58,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Golos+Text:wght@500;700&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&family=Harmattan:wght@700&family=IBM+Plex+Sans+Arabic:wght@700&family=Noto+Sans+Arabic:wght@700&family=Alice&family=Lora:wght@700&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261223voiced" />
+  <link rel="stylesheet" href="./quran.css?v=20261223hidden" />
   <link rel="stylesheet" href="./screen.css?v=20261223fit" />
   <link rel="stylesheet" href="./factory.css?v=20261223prep" />
 </head>
@@ -500,6 +500,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261223voiced"></script>
+  <script type="module" src="./quran.js?v=20261223hidden"></script>
 </body>
 </html>

@@ -44,7 +44,7 @@ test("время записи на обложке (Mi 2026-12-17): м:сс, от
 test("время стоит на обложке в «На проверку», «Мои записи» и «Кто читает», и у ноты без обложки", () => {
   const read = (f) => readFileSync(new URL(`../apps/worker/public/app/quran/${f}`, import.meta.url), "utf8");
   const own = read("ownrec.js");
-  assert.equal(own.match(/coverThumb\(x\.cover, "or-thumb or-thumb-s", x\.duration\)/g)?.length, 2, "на проверку и мои записи");
+  assert.equal(own.match(/coverThumb\(x\.cover, "or-thumb or-thumb-s", x\.duration\)/g)?.length, 3, "на проверку, мои записи и скрытые");
   const body = own.slice(own.indexOf("export function coverThumb"), own.indexOf("export function coverThumb") + 400);
   assert.match(body, /ICON_NOTE[\s\S]*or-dur/, "у ноты тоже");
   const rc = read("reciters.js");
