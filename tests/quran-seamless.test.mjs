@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   GAP_SEC, TRIM_DB, KEEP_START, KEEP_END, MIN_KEEP_SEC, JOIN_FADE_SEC,
-  mp3Gapless, encoderTrim, edgeTrim, applyFades, nextStart,
+  mp3Gapless, encoderTrim, edgeTrim, applyFades, nextStart, isRecReciter,
 } from "../apps/worker/public/app/quran/seamless.js";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -82,19 +82,40 @@ test("мягкие края и расписание: пауза 0,7 с, связ
   assert.deepEqual(Array.from(c), [0, 0.25, 0.5, 0.75, 1, 1, 0.75, 0.5, 0.25, 0]);
   assert.equal(nextStart(10, false), 10 + GAP_SEC);
   assert.equal(nextStart(10, true), 10 - JOIN_FADE_SEC);
+  // Своя запись: пауза самого чтеца в файлах, своей тишины между аятами нет (Mi 2026-12-17).
+  assert.equal(nextStart(10, false, 0), 10);
+  assert.equal(nextStart(10, true, 0), 10 - JOIN_FADE_SEC);
+  // Узнаёт свою запись так же, как packages/shared REC_RECITER_RE; ▶ у чтеца тогда без обрезки и без паузы.
+  const re = read("packages/shared/src/own-reciters.ts").match(/export const REC_RECITER_RE = (\/.+\/);/)[1];
+  assert.ok(String(isRecReciter).includes(re), re);
+  assert.equal(isRecReciter("own.recab12cd34"), true);
+  assert.equal(isRecReciter("own.husary"), false);
+  assert.match(read("apps/worker/public/app/quran/quran.js"), /isRecReciter\(reciter\) \? \{ url: r\.url, joined, trim: false, gap: 0 \}/);
   assert.ok(JOIN_FADE_SEC <= 0.01, "нахлёст короче 10 мс: на слух шва нет, слова не съедаются");
 });
 
-test("«Послушать нарезку» своей записи тоже играет слитно", () => {
-  const own = read("apps/worker/public/app/quran/ownrec.js");
-  assert.match(own, /import \{ playSeamless \} from "\.\/seamless\.js\?v=\w+";/);
-  assert.match(own, /run\.player = playSeamless\(keys\.length, \{/);
-  assert.match(own, /joined: Boolean\(x\.joined\) && keys\[i \+ 1\] === `\$\{s\}:\$\{a \+ 1\}`/);
-  assert.equal(own.includes("new Audio();\n    const fetchOne"), false, "старого проигрывания по одному файлу нет");
+test("«Послушать нарезку» своей записи тоже играет слитно (плеер со шкалой на тех же кусках)", () => {
+  const cc = read("apps/worker/public/app/quran/cutcompare.js");
+  assert.match(cc, /import \{[^}]*shapePiece[^}]*\} from "\.\/seamless\.js\?v=\w+";/);
+  assert.match(cc, /const s = shapePiece\(ctx, o\.audio, o\.g, \{ trim: false, prevJoined, joined \}\);/);
+  assert.match(read("apps/worker/public/app/quran/ownrec.js"), /mountCutPlayer\(/);
 });
 
 test("метка кеша seamless.js везде одна (Telegram держит старый JS)", () => {
-  const files = ["apps/worker/public/app/quran/quran.js", "apps/worker/public/app/quran/ownrec.js", "apps/worker/public/app/quran/index.html"];
+  const files = ["apps/worker/public/app/quran/quran.js", "apps/worker/public/app/quran/cutcompare.js", "apps/worker/public/app/quran/index.html"];
   const stamps = new Set(files.flatMap((f) => [...read(f).matchAll(/seamless\.js(\?v=\w+)/g)].map((m) => m[1])));
   assert.equal(stamps.size, 1, [...stamps].join(", "));
+});
+
+test("▶, пауза и стоп без писка: громкость плавно, один звуковой контекст на страницу (Mi 2026-12-16)", async () => {
+  const { FADE_MS, SOFT_FADE_MS } = await import("../apps/worker/public/app/quran/seamless.js");
+  assert.ok(FADE_MS >= 20 && FADE_MS <= 60, "быстрый фейд перемотки 20–60 мс: щелчка нет, перескок сразу");
+  assert.equal(SOFT_FADE_MS, 300, "пауза и ▶ гаснут и поднимаются за 0,3 с, это слышно (Mi 2026-12-17)");
+  const js = read("apps/worker/public/app/quran/seamless.js");
+  assert.match(js, /src\.connect\(master\);/, "куски идут через общую громкость");
+  assert.equal(js.includes("src.connect(ctx.destination)"), false);
+  assert.equal(js.includes("ctx.close"), false, "контекст не закрывается и не создаётся заново на каждое нажатие");
+  assert.match(js, /pause\(\) \{\n      run\.paused = true;\n      fade\(ctx, master, 0, SOFT_FADE_MS\);/);
+  assert.match(js, /fade\(ctx, master, 1, SOFT_FADE_MS\)/, "▶ поднимает звук плавно");
+  assert.match(js, /navigator\.audioSession\.type !== "playback"/, "режим звука ставится один раз");
 });

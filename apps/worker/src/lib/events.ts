@@ -12,17 +12,25 @@ export type Step =
   | "done" // the finished video is ready
   | "error" // the render failed
   | "restart" // a render cut off by a deploy was started again (once)
+  | "cancel" // the user pressed «Отменить сборку» while the reel was being built (Mi 2026-12-21)
   | "no_quota" // tried to make a video with no renders left
   | "blocked" // a blocked user tried to use the bot
   | "text_prepare" // «Текст в Reels»: the model shortened a text
   | "voice_clone_start" // «Текст в Reels»: started recording an own voice
   | "voice_prefs" // «Настройки → Голос»: saved the voice settings
   | "quran_tafsir_summary" // «Коран → Reels»: the model made a tafsir summary
+  | "quran_tafsir_translate" // «Коран → Reels»: the model translated an Arabic tafsir into Russian (Mi only, 2026-12-19)
+  | "tafsir_library_translate" // «Библиотека тафсиров»: one Arabic passage translated by its button (Mi only)
+  | "quran_tafsir_quotes" // «Коран → Reels»: the model chose passages of a tafsir («Цитаты из тафсиров»)
+  | "quran_analysis" // «Коран → Reels»: the model wrote the language analysis of an ayah («Языковой разбор»)
+  | "quran_analysis_prompt" // «Коран → Reels»: the user saved their own prompt of the language analysis
+  | "quran_tafsir_say" // «Коран → Reels»: the AI prepared a tafsir text for the narrator (stress, tones)
   | "quran_tafsir_voice" // «Коран → Reels»: listened to the voiced tafsir
   | "quran_translation_voice" // «Коран → Reels»: listened to the translation read by the narrator
   | "logo_prefs" // «Настройки → Логотип»: switched or moved the logo
   | "reset_style" // «Настройки → Сбросить настройки»: the standard look of the text and the logo place are back
-  | "project_delete"; // deleted a project in «Мои проекты»
+  | "project_delete" // deleted a project in «Мои проекты»
+  | "client_trace"; // the owner's Mini App: its last steps before a freeze (Mi 2026-12-20: white screen on iPhone)
 
 /** Steps a Mini App page may report about itself. Everything else is logged by the server only. */
 export const CLIENT_STEPS: ReadonlySet<string> = new Set(["open_app"]);
@@ -48,17 +56,25 @@ export const STEP_LABELS: Record<Step, string> = {
   done: "Получил ролик",
   error: "Ошибка монтажа",
   restart: "Сборку оборвал выпуск, запущена заново",
+  cancel: "Отменил сборку",
   no_quota: "Закончились ролики",
   blocked: "Заблокирован, получил отказ",
   text_prepare: "Текст в Reels: сократил текст",
   voice_clone_start: "Текст в Reels: начал запись своего голоса",
   voice_prefs: "Настройки: сохранил голос",
   quran_tafsir_summary: "Коран: выжимка тафсира",
+  quran_tafsir_translate: "Коран: перевод тафсира нейросетью",
+  tafsir_library_translate: "Библиотека тафсиров: перевод места",
+  quran_tafsir_quotes: "Коран: цитаты из тафсира",
+  quran_analysis: "Коран: языковой разбор аята",
+  quran_analysis_prompt: "Коран: свой промпт разбора",
+  quran_tafsir_say: "Коран: текст подготовлен для диктора",
   quran_tafsir_voice: "Коран: прослушал тафсир",
   quran_translation_voice: "Коран: прослушал перевод голосом",
   logo_prefs: "Настройки: логотип",
   reset_style: "Настройки: сброс вида текста",
   project_delete: "Удалил проект",
+  client_trace: "Шаг страницы (отладка)",
 };
 
 /** Job statuses, as the step on which an error happened. */

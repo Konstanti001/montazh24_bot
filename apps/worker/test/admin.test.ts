@@ -79,6 +79,22 @@ test("funnel, errors and totals come from the step log and jobs", async () => {
   assert.equal(s.daily.length, 1);
 });
 
+test("link counters: clicks, people and newcomers by the «/start» mark of each link and QR code", async () => {
+  const { raw, env, call } = setup();
+  await logEvent(env as never, USER, "start", { detail: { payload: "qr" } });
+  await logEvent(env as never, USER, "start", { detail: { payload: "qr" } });
+  await logEvent(env as never, OWNER, "start", { detail: { payload: "d_ab12cd34-yt" } });
+  await logEvent(env as never, OWNER, "start", { detail: { payload: "d_ab12cd34" } });
+  await logEvent(env as never, OWNER, "start", { detail: { payload: "promo" } });
+  await logEvent(env as never, OWNER, "start");
+  // The owner has been with the bot long before the click: not a newcomer.
+  raw.prepare(`UPDATE users SET created_at = ? WHERE id = ?`).run(Date.now() - 86_400_000, OWNER);
+  const s = (await (await call("/admin/stats?days=7", OWNER)).json()) as any;
+  const by = Object.fromEntries(s.links.map((l: any) => [l.id, [l.clicks, l.users, l.fresh]]));
+  assert.deepEqual(by, { qr: [2, 1, 1], qr_sources: [1, 1, 0], yt: [1, 1, 0], pin: [0, 0, 0], tg: [0, 0, 0], ig: [0, 0, 0], ch: [0, 0, 0], other: [1, 1, 0] });
+  assert.equal(s.links.find((l: any) => l.id === "yt").label, "YouTube, ссылка в описании");
+});
+
 test("user list filters and search", async () => {
   const { call } = setup();
   const all = (await (await call("/admin/users", OWNER)).json()) as any[];
@@ -269,6 +285,21 @@ test("админ открывает и закрывает пользовател
   await call(`/admin/users/${USER}/quran-extras`, OWNER, { method: "POST", body: JSON.stringify({ on: false }) });
   assert.equal((raw.prepare(`SELECT quran_extras FROM users WHERE id = ?`).get(USER) as any).quran_extras, 0);
   assert.equal(((await (await call(`/admin/users/${OWNER}`, OWNER)).json()) as any).user.quranExtras, true, "у админа всегда");
+});
+
+test("«Библиотека тафсиров и цитаты»: админ открывает аккаунту (и страницу тафсира), закрывает", async () => {
+  const { raw, call } = setup();
+  let u = ((await (await call(`/admin/users/${USER}`, OWNER)).json()) as any).user;
+  assert.equal(u.tafsirLib, false);
+  const r = (await (await call(`/admin/users/${USER}/tafsir-lib`, OWNER, { method: "POST", body: JSON.stringify({ on: true }) })).json()) as any;
+  assert.equal(r.tafsirLib, true);
+  assert.equal(r.quranExtras, true, "страница тафсира открылась вместе с библиотекой");
+  const row = raw.prepare(`SELECT tafsir_lib, quran_extras FROM users WHERE id = ?`).get(USER) as any;
+  assert.deepEqual([row.tafsir_lib, row.quran_extras], [1, 1]);
+  assert.equal((await call(`/admin/users/${USER}/tafsir-lib`, USER, { method: "POST", body: JSON.stringify({ on: true }) })).status, 403, "не админ не может");
+  await call(`/admin/users/${USER}/tafsir-lib`, OWNER, { method: "POST", body: JSON.stringify({ on: false }) });
+  u = ((await (await call(`/admin/users/${USER}`, OWNER)).json()) as any).user;
+  assert.equal(u.tafsirLib, false);
 });
 
 test("«Сборки»: stages are kept in order, a deploy restart keeps the first run, medians per branch", async () => {

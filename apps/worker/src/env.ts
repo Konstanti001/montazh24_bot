@@ -24,6 +24,11 @@ export interface Env {
   ANTHROPIC_API_KEY: string;
   /** Comma-separated Telegram user ids with unlimited renders (the owner). */
   ADMIN_IDS?: string;
+  /** The tafsir library (classical tafsirs, hadiths to the ayah, AI translation): unset = only the owner (first of
+   *  ADMIN_IDS), "admins" = the admins, "all" = everyone with the tafsir page. */
+  /** The owner alone (the first /start), set by cf-deploy.sh: sections open only to Mi. */
+  OWNER_ID?: string;
+  TAFSIR_LIB?: string;
   /** Pixabay API key for stock video inserts (optional; without it the inserts are off). */
   PIXABAY_API_KEY?: string;
   /** Pexels API key: a second stock source to compare with Pixabay (optional). */
@@ -32,6 +37,8 @@ export interface Env {
   OPENAI_API_KEY?: string;
   /** ElevenLabs key: premium voices and own-voice cloning in «Текст в Reels». Optional. */
   ELEVENLABS_API_KEY?: string;
+  /** "all" opens the ElevenLabs voices and own-voice cloning to everyone; otherwise only admins (they cost money). */
+  ELEVEN_VOICES?: string;
   /** Google Gemini key: Gemini voices in «Текст в Reels». Optional. */
   GEMINI_API_KEY?: string;
   GEMINI_TTS_MODEL?: string;
@@ -41,6 +48,8 @@ export interface Env {
   TEXT_REELS?: string;
   /** «Коран → Reels» is open to everyone; "admins" closes it back to admins only. */
   QURAN_REELS?: string;
+  /** «Цитаты из тафсиров» (in development): only the owner; "admins" opens it to admins, "extras" to everyone with the Quran extras. */
+  TAFSIR_QUOTES?: string;
   /** Quran.Foundation Content API (optional): client credentials from dev-console.quran.foundation. */
   QF_CLIENT_ID?: string;
   QF_CLIENT_SECRET?: string;
@@ -51,11 +60,12 @@ export interface Env {
   /** Google Cloud OAuth client (YouTube Data API v3): publishing finished videos to YouTube Shorts. */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
-  /** Pinterest developer app: publishing video Pins. */
-  PINTEREST_APP_ID?: string;
+  /** The secret key of the Pinterest app (its id is in `APPS`): publishing video Pins. */
   PINTEREST_APP_SECRET?: string;
-  /** "1" while the Pinterest app has only Trial access: Pins go to the sandbox (visible only to you). */
-  PINTEREST_SANDBOX?: string;
+  /** The secret key of the Meta app (its id is in `APPS`): publishing reels to a professional Instagram account. */
+  INSTAGRAM_APP_SECRET?: string;
+  /** YouTube Data API v3 key (open search): the weekly «Что залетает» report of Quran Shorts, `/trends`. */
+  YOUTUBE_API_KEY?: string;
   /** «Своя запись» в Коране: "all" открывает всем; иначе только админам (проба, Mi 2026-12-16). */
   QURAN_OWN_REC?: string;
   /** «Аяты по темам»: "all" открывает раздел всем (им видны записи коллекции с галочкой «Показывать всем»); иначе админам. */
@@ -64,9 +74,15 @@ export interface Env {
 
 /** The queue carries render jobs and, since 2026-12-15, uploads to YouTube / Pinterest. */
 export type RenderMessage =
-  | { jobId: string; publishId?: undefined; align?: undefined; rec?: undefined }
-  | { publishId: string; jobId?: undefined; align?: undefined; rec?: undefined }
+  | { jobId: string; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined; lib?: undefined }
+  | { publishId: string; jobId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined; lib?: undefined }
   /** «Свои чтецы»: hand one surah to the container to be cut into ayahs (it is already marked «aligning»). */
-  | { align: { rid: string; surah: number }; jobId?: undefined; publishId?: undefined; rec?: undefined }
+  | { align: { rid: string; surah: number }; jobId?: undefined; publishId?: undefined; rec?: undefined; factory?: undefined; release?: undefined; lib?: undefined }
   /** «Своя запись»: hand a user's recording to the container (search for its ayahs, then cut). */
-  | { rec: string; jobId?: undefined; publishId?: undefined; align?: undefined };
+  | { rec: string; jobId?: undefined; publishId?: undefined; align?: undefined; factory?: undefined; release?: undefined; lib?: undefined }
+  /** «Контент-завод»: one step of preparing a post of a cycle (its id). */
+  | { factory: string; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; release?: undefined; lib?: undefined }
+  /** «Публикации»: the time of this line of the publishing queue has come (`publish-queue.ts`). */
+  | { release: string; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; lib?: undefined }
+  /** «Библиотека тафсиров»: the next step of filling it with what is translated already (`tafsir-library.ts`). */
+  | { lib: "fill"; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined };

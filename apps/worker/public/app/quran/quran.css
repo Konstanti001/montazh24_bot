@@ -18,6 +18,17 @@
 .qayah .k { font-size: 12px; color: var(--accent); }
 .qayah .ar { direction: rtl; text-align: right; font-family: "Amiri", "Scheherazade New", serif; font-size: 22px; line-height: 1.9; margin: 6px 0; color: #F0D79A; }
 .qayah .tr { font-size: 14px; line-height: 1.5; }
+/* «Текст аятов» по темам (Mi 2026-12-17): карточки одной темы лежат на своей подложке в тонкой рамке, название темы —
+   прямо на верхней линии, линия под ним прерывается (fieldset + legend: разрыв рисует сам браузер, без заливки под
+   текстом, поэтому подложка видна и под названием). Числа: рамка 1 px (обводка группы, design-foundations), золото .38 —
+   граница ≥ 3:1 к тёмному фону (WCAG 1.4.11); внутренний отступ 8, скругление 22 = 14 карточки + 8 (концентрические
+   углы, HIG Layout); между рамками 16 > 10 между карточками внутри (близость: темы читаются группами, гештальт);
+   название 13 px полужирное (HIG Footnote 13 — нижняя граница читаемости), текст на одной линии с текстом карточек
+   (8 отступ + 4 + 8 поля = 20 = 8 + 12 у карточки). min-width: 0 — иначе fieldset шире экрана на длинной строке. */
+.qayahs.themed { gap: 16px; }
+.qtheme { margin: 0; min-width: 0; padding: 2px 8px 8px; border: 1px solid rgba(240,215,154,.38); border-radius: 22px; background: rgba(240,215,154,.05); }
+.qtheme > legend { margin-left: 4px; padding: 0 8px; max-width: calc(100% - 24px); font-size: 13px; line-height: 1.3; font-weight: 600; color: var(--accent); }
+.qtheme-in { display: grid; gap: 10px; }
 /* Ayahs the reciter read together: one card, a note at its foot (Mi 2026-12-16). */
 .qayah .jnote { margin-top: 10px; font-size: 12px; line-height: 1.4; color: var(--hint); }
 .qtafsir { background: rgba(0,0,0,.22); border-radius: 14px; padding: 12px; margin-top: 10px; white-space: pre-wrap; font-size: 14px; line-height: 1.55; max-height: 60vh; overflow-y: auto; }
@@ -125,7 +136,6 @@
 .qsec { display: flex; align-items: center; gap: 10px; margin: 14px 0 8px; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--hint); }
 .qsec::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 /* ——— Тафсир в ролике (2026-12-04): текст с правкой, выжимка, диктор или свой голос, прослушивание ——— */
-#tafsirSec .seg { margin-top: 0; }
 .tfsum { margin-top: 10px; }
 .tflen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .tflen button { margin: 0; padding: 9px 4px; border-radius: 12px; font-size: 14px; font-weight: 600; background: rgba(0,0,0,.22); color: var(--text); border: 1px solid var(--line); }
@@ -153,7 +163,6 @@
 .tfbar { height: 4px; border-radius: 2px; background: rgba(197,160,89,.18); overflow: hidden; }
 .tfbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent-light)); transition: width .3s linear; }
 .tfpl { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; font-size: 13px; color: var(--hint); }
-#tafsirSec .q.sm { margin-top: 10px; }
 .tfvoice { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0; padding: 12px 14px; border-radius: 14px; text-align: left;
   background: rgba(0,0,0,.22); border: 1px solid var(--line); color: var(--text); font-weight: 500; }
 .tfvoice .tfv-ic { font-size: 18px; }
@@ -182,18 +191,42 @@
 .ayf .w span:nth-child(odd) { opacity: .35; width: 70%; margin: 0 auto; }
 body.picking { overflow: hidden; }
 body.picking .ayf .v { opacity: 0; transition: opacity .12s ease; }
-.qmain { transition: filter .55s cubic-bezier(.2,.8,.2,1), transform .55s cubic-bezier(.2,.8,.2,1), opacity .55s cubic-bezier(.2,.8,.2,1); }
-body.picking .qmain { filter: blur(14px) brightness(.6); transform: scale(.92); opacity: .5; }
+.qmain { transition: transform .55s cubic-bezier(.2,.8,.2,1); }
+/* Без filter: blur и opacity на всём экране: на iPhone от них кончалась память и был белый экран (Mi 2026-12-21). */
+body.picking .qmain { transform: scale(.92); }
 .drum { touch-action: none; overscroll-behavior: contain; --H: 44px; --WH: 252px; --ease: cubic-bezier(.2,.8,.2,1); position: fixed; inset: 0; z-index: 80; visibility: hidden; pointer-events: none; transition: visibility 0s .6s; }
 body.picking .drum { visibility: visible; pointer-events: auto; transition-delay: 0s; }
 .drum .veil { position: absolute; inset: 0; opacity: 0; transition: opacity .5s var(--ease);
-  background: radial-gradient(90% 46% at 50% 50%, rgba(197,160,89,.07), rgba(197,160,89,0) 70%), radial-gradient(120% 70% at 50% 50%, rgba(9,9,11,.86), rgba(3,3,5,.98)); }
+  background: radial-gradient(90% 46% at 50% 50%, rgba(197,160,89,.07), rgba(197,160,89,0) 70%), radial-gradient(120% 70% at 50% 50%, #09090B, #030305); }
 body.picking .drum .veil { opacity: 1; }
 .drum .box { position: absolute; left: 50%; top: 50%; width: min(100% - 32px, 420px); transform: translate(-50%, -50%); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .drum .live { justify-self: center; text-align: center; display: grid; justify-items: center; gap: 2px; opacity: 0; transition: transform .62s var(--ease), opacity .3s ease; will-change: transform; pointer-events: none; }
 body.picking .drum .live { opacity: 1; }
 .drum .ln { font-size: 28px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; background: linear-gradient(100deg, #F6E3AE 0%, #E2C27A 30%, #C5A059 55%, #F0D79A 80%, #B8924A 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: var(--accent-light); }
 .drum .la { font-size: 16px; color: #E3C886; font-variant-numeric: tabular-nums; }
+/* Темы под надписью (Mi 2026-12-19, переделано 2026-12-20): каждая тема своей строкой со знаком разметки, 13 px
+   (на 1 меньше прежних 14, HIG Footnote), шаг строки --TL 21 px (на 1 px плотнее). Полоса растёт резинкой: высота по числу
+   строк (--tr), с 4 тем — барабанчик на 4 строки высотой: средняя строка ярче, по краям половинки гаснут маской.
+   Знаки: руку 18 px (−10 %), подтема и аз-Зухайли 14 px (−30 %) от прежних 20. */
+.drum { --TL: 21px; }
+.drum .tp { justify-self: stretch; max-width: 100%; margin: -10px 0 -2px; padding: 4px 10px; cursor: pointer; border-radius: 12px; outline: none; touch-action: none;
+  font-size: 13px; line-height: 17px; font-weight: 400; color: #CFCBC2; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.drum .tp:focus-visible { box-shadow: 0 0 0 2px var(--accent-light); }
+.drum .tp[hidden] { display: none; }
+.drum .tpv { position: relative; overflow: hidden; height: calc(var(--tr, 2) * var(--TL)); transition: height .32s var(--ease); }
+.drum .tp.whl .tpv { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24%, #000 76%, transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 24%, #000 76%, transparent 100%); }
+.drum .tpr { display: grid; grid-auto-rows: var(--TL); justify-items: start; width: max-content; max-width: 100%; margin: 0 auto; will-change: transform; }
+.drum .tpl { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; white-space: nowrap; transition: color .2s ease; }
+.drum .tp.whl .tpl.on { color: #F1ECE1; }
+.drum .tpl b { font-weight: 400; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.drum .tpm { flex: none; display: inline-grid; place-items: center; width: 18px; color: var(--accent); }
+.drum .tpm .th-mark { width: 18px; height: 18px; }
+.drum .tp[data-src="qul"] .tpm .th-mark, .drum .tp[data-src="zuhayli"] .tpm .th-mark { width: 14px; height: 14px; }
+.drum .tp em { flex: none; font-style: normal; color: var(--hint); font-variant-numeric: tabular-nums; }
+/* Полоса тем выросла или сжалась: название суры уходит вверх на столько же, колёса стоят на месте. */
+.drum.with-tp .box { transform: translate(-50%, calc(-50% - var(--tpx, 0px) / 2)); }
+body.picking .drum.with-tp .box { transition: transform .32s var(--ease); }
+.drum .it.tb::before { content: ""; position: absolute; top: 0; left: 50%; width: 30px; margin-left: -15px; height: 2px; border-radius: 1px; background: var(--accent); opacity: .75; }
 .drum .caps, .drum .wheels { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px; gap: 4px; }
 .drum .caps { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--hint); text-align: center; margin-bottom: -8px; }
 .drum .wz { position: relative; }
@@ -229,8 +262,8 @@ body.picking .drum .col:nth-child(3) { transition-delay: .2s; }
 .drum .cnt { font-size: 13px; color: var(--hint); font-variant-numeric: tabular-nums; }
 .drum .cnt.over { color: #E58A6B; }
 .drum .done { width: auto; margin: 0; min-height: 48px; min-width: 200px; padding: 0 22px; border: 0; border-radius: 16px; cursor: pointer; font-weight: 800; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); box-shadow: 0 12px 30px rgba(197,160,89,.22); }
-.drum .frs, .drum .caps, .drum .foot { opacity: 0; transform: translateY(10px); transition: opacity .25s ease, transform .5s var(--ease); }
-body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot { opacity: 1; transform: none; transition-delay: .32s; }
+.drum .frs, .drum .caps, .drum .foot, .drum .tp { opacity: 0; transform: translateY(10px); transition: opacity .25s ease, transform .5s var(--ease); }
+body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot, body.picking .drum .tp { opacity: 1; transform: none; transition-delay: .32s; }
 @media (prefers-reduced-motion: reduce) { .qmain, .drum *, .drum *::before, .ayf .v { transition-duration: .01s !important; transition-delay: 0s !important; } }
 
 /* «Текст аятов» в режиме «Частями»: части с номерами, как они пойдут в ролике. */
@@ -497,6 +530,8 @@ html.ls-open, html.ls-open body { overflow: hidden; }
 .pk-pv .pk-pline { position: relative; display: block; height: max(1px, .3cqw); margin: 0 auto; background: linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); }
 .pk-pv .pk-pline b { position: absolute; left: 50%; top: 50%; width: 2.4cqw; height: 2.4cqw; background: var(--c); transform: translate(-50%, -50%) rotate(45deg); }
 .pk-pv .pk-prec { line-height: 1.2; }
+/* «Тема» на карточке (виды с темой, 2026-12-17): длинная переносится, как в ролике (комната 920 из 1080). */
+.pk-pv .pk-ptopic { white-space: normal; left: 7.4%; right: 7.4%; text-wrap: balance; }
 .pk-pown { display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 .pk-pown > * { position: relative; }
 .pk-pown .pk-pbg { position: absolute; }
@@ -518,8 +553,143 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .tfp-back { justify-self: start; width: auto; margin: 0; min-height: 44px; padding: 0 8px 0 20px; position: relative; background: none; color: var(--accent); font-size: 17px; font-weight: 400; }
 .tfp-back::before { content: ""; position: absolute; left: 6px; top: 50%; width: 10px; height: 10px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-50%) rotate(45deg); }
 .tfp-b { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 8px 16px 32px; }
-#tafsirSec .q .qt b { font-size: 16px; font-weight: 500; letter-spacing: -.01em; color: var(--text); }
+/* Содержимое страницы как шторки единого экрана (Mi 2026-12-19: «подключи его к новому интерфейсу»): группы строк iOS
+   (inset grouped: строка от 48 pt, текст 17 pt, разделитель 0,5 px с отступом, скругление 12 px; Apple HIG Lists and
+   tables), заголовок группы 13 pt заглавными, переключатель 51×31 как у экрана, сегменты как .sg экрана. */
+#tafsirSec .tfp-b { padding: 4px 16px calc(32px + var(--tg-bottom)); }
+#tafsirSec .tf-grp { margin-top: 8px; background: var(--card); border-radius: 12px; overflow: hidden; }
+#tafsirSec .tf-sec { padding: 18px 4px 0; font-size: 13px; line-height: 1.3; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); }
+#tafsirSec .tf-sec + .tf-grp, #tafsirSec .tf-sec + .seg { margin-top: 6px; }
+#tafsirSec .tf-note { margin: 6px 4px 0; font-size: 13px; line-height: 1.35; color: var(--hint); }
+#tafsirSec .tf-li { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin: 0; padding: 0 14px; border: 0; border-radius: 0;
+  background: none; font-size: 17px; font-weight: 400; line-height: 1.3; text-align: left; color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#tafsirSec .tf-grp > .tf-li + .tf-li::before, #tafsirSec .tf-grp > .reveal + .tf-li::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: .5px; background: rgba(255, 255, 255, .1); }
+#tafsirSec .tf-li:active { background: rgba(255, 255, 255, .05); }
+#tafsirSec .tf-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tafsirSec .tf-val { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; color: var(--hint); font-variant-numeric: tabular-nums; }
+#tafsirSec .tf-chev { flex: none; width: 8px; height: 8px; margin: 0 3px 0 2px; border-right: 2px solid rgba(235, 235, 245, .3); border-bottom: 2px solid rgba(235, 235, 245, .3); transform: rotate(-45deg); }
+#tafsirSec .tf-go.off { opacity: .45; }
+/* Имена тафсиров длинные: в списке переносятся на вторую строку, а не обрезаются многоточием. */
+#tafsirSec #tfList .tf-li { padding-top: 11px; padding-bottom: 11px; }
+/* «Текст для диктора»: на узком экране сокращается состояние справа, а не название строки. */
+#tafsirSec #tfSay .tf-nm { flex: none; }
+#tafsirSec #tfSay .tf-val { flex: 1; min-width: 0; max-width: none; text-align: right; }
+#tafsirSec #tfList .tf-nm { white-space: normal; }
+/* Подпись книги, арабской и русской (Mi 2026-12-19): что это за книга. Как подписи книг в «Цитатах»: 13 px серым, тем же цветом, что «1 166 знаков». */
+#tafsirSec #tfList .tf-nm small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.3; color: var(--hint); }
+#tafsirSec .tf-act { justify-content: center; color: var(--accent-light); font-weight: 600; }
+#tafsirSec .tf-act.hidden { display: none; }
+#tafsirSec .tf-act svg { width: 20px; height: 20px; margin-right: -4px; fill: currentColor; }
+#tafsirSec .tf-tick { flex: none; width: 14px; height: 8px; margin: -4px 4px 0 0; border-left: 2.2px solid var(--accent-light); border-bottom: 2.2px solid var(--accent-light); transform: rotate(-45deg); opacity: 0; transition: opacity .15s; }
+#tafsirSec [aria-checked="true"] .tf-tick { opacity: 1; }
+#tafsirSec .tf-li .switch { flex: none; }
 #tafsirSec .reveal.open > div { padding-bottom: 0; }
+#tafsirSec #tfOwn { padding: 0 14px 12px; }
+#tafsirSec #tfOwn .tf-note { margin: 8px 0 0; }
+/* «Полный текст / Выжимка»: сегменты iOS, как .sg на экране (32 pt, подложка серая, выбранный светлее). */
+#tafsirSec .tf-seg { display: flex; gap: 0; margin: 6px 0 0; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, .26); }
+#tafsirSec .tf-seg button { flex: 1; width: auto; min-height: 32px; margin: 0; padding: 0 6px; border: 0; border-radius: 7px; background: none; font-size: 15px; font-weight: 500; color: rgba(255, 255, 255, .85); box-shadow: none; transition: background .15s; }
+#tafsirSec .tf-seg.many { flex-wrap: wrap; }
+#tafsirSec .tf-seg.many button { flex: 1 1 50%; min-height: 36px; line-height: 1.2; }
+#tafsirSec .tf-seg button.on { background: rgba(255, 255, 255, .2); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); font-weight: 600; color: #fff; }
+#tafsirSec .tflen button { min-height: 36px; border-radius: 9px; background: var(--card); border-color: transparent; }
+#tafsirSec .tflen button.on { background: linear-gradient(135deg, var(--accent-light), var(--accent)); color: var(--accent-text); }
+#tafsirSec #tafsir { display: none; }
+#tafsirSec .tfrec .rec { box-shadow: inset 0 0 0 1px #E2574C; color: #F3B2AA; }
+#tafsirSec .tfrec .secondary, #tafsirSec .tfrec .tffile { min-height: 44px; padding: 0 12px; border: 0 !important; border-radius: 10px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 16px; font-weight: 600; }
+#tafsirSec .tf-again { display: block; width: auto; margin: 6px auto 0; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--accent-light); font-size: 15px; font-weight: 600; }
+#tafsirSec .tfedit { margin-top: 8px; border: 0; border-radius: 12px; background: var(--card); }
+#tafsirSec .tfedit textarea { font-size: 16px; line-height: 1.5; }
+/* Отменить / вернуть / «Скопировать всё» над полем (Mi 2026-12-19): 44 pt под палец (Apple HIG), иконки 22 px, как в Заметках. */
+#tafsirSec .tftools { display: flex; align-items: center; gap: 2px; padding: 0 8px 0 4px; border-bottom: .5px solid rgba(255, 255, 255, .1); }
+#tafsirSec .tftools .grow { flex: 1; }
+#tafsirSec .tfic { display: flex; align-items: center; justify-content: center; width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--accent-light); box-shadow: none; -webkit-tap-highlight-color: transparent; }
+#tafsirSec .tfic:active:not(:disabled) { background: rgba(255, 255, 255, .06); }
+#tafsirSec .tfic:disabled { color: rgba(235, 235, 245, .3); opacity: 1; cursor: default; }
+#tafsirSec .tftools .tflink { min-height: 44px; padding: 0 6px; font-size: 15px; color: var(--accent-light); }
+#tafsirSec .tfedit:focus-within { box-shadow: inset 0 0 0 1px rgba(197, 160, 89, .6); }
+#tafsirSec .tfmeta { border-top: .5px solid rgba(255, 255, 255, .1); }
+#tafsirSec .tfplayer { margin-top: 8px; border: 0; border-radius: 12px; background: var(--card); }
+/* «Цитаты из тафсиров» (Mi 2026-12-19, только владельцу): книги строками, темы капсулами, карточки по аятам. */
+#tafsirSec.tq-mode #tfList { display: none; }
+#tafsirSec .tq-gh { padding: 14px 4px 0; font-size: 13px; line-height: 1.3; color: var(--hint); }
+#tafsirSec .tq-book { padding-top: 9px; padding-bottom: 9px; cursor: pointer; }
+#tafsirSec .tq-book .tf-nm { white-space: normal; }
+#tafsirSec .tq-book small { display: block; margin-top: 1px; font-size: 13px; line-height: 1.3; color: var(--hint); }
+/* Чем книга выдающаяся, отдельной строкой под названием (Mi 2026-12-20). */
+#tafsirSec .tf-nm small.book { color: rgba(235, 235, 245, .78); }
+#tafsirSec .tf-nm small.fame { margin-top: 4px; }
+#tafsirSec .tq-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+#tafsirSec .tq-chip { width: auto; min-height: 36px; margin: 0; padding: 0 14px; border: 0; border-radius: 18px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 15px; font-weight: 500; box-shadow: none; }
+#tafsirSec .tq-chip.on { background: linear-gradient(135deg, var(--accent-light), var(--accent)); color: var(--accent-text); font-weight: 600; }
+#tafsirSec #tqState:empty { display: none; }
+#tafsirSec .tq-picked { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; padding: 0 4px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#tafsirSec .tq-picked.hidden { display: none; }
+#tafsirSec .tq-picked span { flex: 1; min-width: 0; line-height: 1.25; white-space: nowrap; }
+#tafsirSec .tq-picked small { display: block; font-size: 13px; font-weight: 400; color: var(--hint); }
+#tafsirSec .tq-picked .tflink { min-height: 44px; padding: 0 2px; font-size: 15px; color: var(--accent-light); }
+/* Заголовок аята — гармошка (Mi 2026-12-19): вся строка 44 pt под палец (Apple HIG), шеврон как у строк iOS,
+   поворот 0,2 с (Material: короткие переходы 150–200 мс). */
+#tafsirSec .tq-ay { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin: 8px 0 0; padding: 0 4px; border: 0; background: none; box-shadow: none; text-align: left;
+  font-size: 13px; font-weight: 400; line-height: 1.3; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); -webkit-tap-highlight-color: transparent; cursor: pointer; }
+#tafsirSec .tq-ay span { flex: 1; min-width: 0; }
+#tafsirSec .tq-ay small { flex: none; font-size: 13px; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+#tafsirSec .tq-chev { flex: none; width: 8px; height: 8px; margin: 0 6px 3px 2px; border-right: 2px solid rgba(235, 235, 245, .3); border-bottom: 2px solid rgba(235, 235, 245, .3); transform: rotate(45deg); transition: transform .2s; }
+#tafsirSec .tq-ay[aria-expanded="false"] .tq-chev { transform: rotate(-45deg); margin-bottom: 0; }
+#tafsirSec .tq-body.hidden { display: none; }
+/* Блокнот к связке: своя заметка — поле 16 pt (без увеличения страницы в iOS), «＋ Заметка» строкой 44 pt. */
+#tafsirSec .tq-nbsec { color: var(--accent-light); }
+#tafsirSec .tq-note .tq-tag { color: var(--text); }
+#tafsirSec .tq-notetext { display: block; width: 100%; min-height: 72px; margin: 6px 0 0; padding: 8px 10px; border: 0; border-radius: 10px; background: rgba(118, 118, 128, .18); color: var(--text);
+  font-family: inherit; font-size: 16px !important; line-height: 1.5; resize: vertical; }
+#tafsirSec .tq-notetext:focus { outline: none; box-shadow: inset 0 0 0 1px rgba(197, 160, 89, .6); }
+#tafsirSec .tq-addnote { display: block; width: auto; min-height: 44px; margin: 2px 0 0; padding: 0 4px; border: 0; background: none; box-shadow: none; color: var(--accent-light); font-size: 15px; font-weight: 600; text-align: left; }
+#tafsirSec .tq-addnote:active { opacity: .6; }
+#tafsirSec .tq-nball { margin-top: 12px; }
+#tafsirSec .tq-act .tq-del { display: flex; align-items: center; justify-content: center; width: 44px; margin-right: auto; margin-left: -10px; padding: 0; }
+#tafsirSec .tq-nball .tf-act:disabled { color: rgba(235, 235, 245, .3); opacity: 1; }
+/* Поле «Текст для ролика» в 2,2 раза выше прежних 9 строк, около 245 px (Mi 2026-12-19: «расширить в раза 2, может быть 2,5»). */
+#tafsirSec .tfedit textarea { min-height: min(540px, 70vh); max-height: 85vh; }
+#tafsirSec .tq-card { margin-top: 8px; padding: 12px 14px 4px; border-radius: 12px; background: var(--card); transition: box-shadow .15s; }
+#tafsirSec .tq-card.on { box-shadow: inset 0 0 0 1.5px rgba(197, 160, 89, .7); }
+#tafsirSec .tq-top { display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 1.3; color: var(--hint); }
+#tafsirSec .tq-tag { flex: none; color: var(--accent-light); font-weight: 600; }
+#tafsirSec .tq-src { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tafsirSec .tq-sec { flex: none; font-variant-numeric: tabular-nums; }
+#tafsirSec .tq-ru { margin: 6px 0 0; font-size: 16px; line-height: 1.5; color: var(--text); user-select: text; -webkit-user-select: text; }
+#tafsirSec .tq-ar { margin: 10px 0 0; padding-top: 10px; border-top: .5px solid rgba(255, 255, 255, .1); font-family: "Amiri", "Scheherazade New", serif; font-size: 18px; line-height: 1.9; text-align: right; color: #E6E0D0; user-select: text; -webkit-user-select: text; }
+#tafsirSec .tq-ar.hidden { display: none; }
+#tafsirSec .tq-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 2px; margin-top: 2px; }
+#tafsirSec .tq-act button { width: auto; min-height: 44px; margin: 0; padding: 0 8px; white-space: nowrap; border: 0; background: none; box-shadow: none; color: var(--hint); font-size: 15px; font-weight: 500; }
+#tafsirSec .tq-act .tq-pick { color: var(--accent-light); font-weight: 600; }
+#tafsirSec .tq-act button:active { opacity: .6; }
+/* «Смысл и логика аятов» (Mi 2026-12-19: «выдели их отдельным оттенком, чтоб я не потерял»): Ибн Ашур, ар-Рази,
+   аль-Бикаи, Абу Хайян. Свой цвет — бирюзовый systemTeal тёмной темы iOS (#40C8E0, Apple HIG Color), он не спорит
+   с золотом приложения; контраст с карточкой #1c1c1e выше 7:1 (WCAG AAA). Заливка группы 10 %, как подложки iOS. */
+#tafsirSec { --logic: #40C8E0; }
+#tafsirSec .tf-sec.tq-g-logic, #tafsirSec .tq-gh.tq-g-logic { color: var(--logic); font-weight: 600; }
+#tafsirSec .tf-grp.tq-g-logic { background: linear-gradient(rgba(64, 200, 224, .1), rgba(64, 200, 224, .1)), var(--card); box-shadow: inset 0 0 0 .5px rgba(64, 200, 224, .35); }
+#tafsirSec .tf-grp.tq-g-logic .tf-tick { border-color: var(--logic); }
+#tafsirSec .tf-grp.tq-g-logic .switch:checked { background: var(--logic); box-shadow: 0 0 14px rgba(64, 200, 224, .22); }
+#tafsirSec .tq-card.tq-g-logic .tq-tag { color: var(--logic); }
+#tafsirSec .tq-card.tq-g-logic { box-shadow: inset 3px 0 0 rgba(64, 200, 224, .85); }
+#tafsirSec .tq-card.tq-g-logic.on { box-shadow: inset 3px 0 0 rgba(64, 200, 224, .85), inset 0 0 0 1.5px rgba(197, 160, 89, .7); }
+/* «Ещё классические тафсиры» (Mi 2026-12-20: «также отдельным блоком… каким-то цветом»): второй цветной блок, устроен
+   как бирюзовый. Цвет — systemPurple тёмной темы iOS (#BF5AF2, Apple HIG Color): не спорит ни с золотом, ни с бирюзой;
+   контраст с карточкой #1c1c1e 4.8:1 (WCAG AA для подписи 13 pt). */
+#tafsirSec { --more: #BF5AF2; }
+#tafsirSec .tf-sec.tq-g-more, #tafsirSec .tq-gh.tq-g-more { color: var(--more); font-weight: 600; }
+#tafsirSec .tf-grp.tq-g-more { background: linear-gradient(rgba(191, 90, 242, .1), rgba(191, 90, 242, .1)), var(--card); box-shadow: inset 0 0 0 .5px rgba(191, 90, 242, .35); }
+#tafsirSec .tf-grp.tq-g-more .tf-tick { border-color: var(--more); }
+#tafsirSec .tf-grp.tq-g-more .switch:checked { background: var(--more); box-shadow: 0 0 14px rgba(191, 90, 242, .22); }
+#tafsirSec .tq-card.tq-g-more .tq-tag { color: var(--more); }
+#tafsirSec .tq-card.tq-g-more { box-shadow: inset 3px 0 0 rgba(191, 90, 242, .85); }
+#tafsirSec .tq-card.tq-g-more.on { box-shadow: inset 3px 0 0 rgba(191, 90, 242, .85), inset 0 0 0 1.5px rgba(197, 160, 89, .7); }
+/* «Что уловил автор» под кусочком (режим «Логика связки»): подложка 10 % бирюзы, подпись 13 pt, текст 15 pt (iOS subheadline). */
+#tafsirSec .tq-why { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: rgba(64, 200, 224, .1); font-size: 15px; line-height: 1.45; color: var(--text); user-select: text; -webkit-user-select: text; }
+#tafsirSec .tq-why b { display: block; margin-bottom: 3px; font-size: 13px; font-weight: 600; color: var(--logic); }
+#tafsirSec #tqModeAbout:empty { display: none; }
+@media (max-width: 359px) { #tafsirSec .tq-act button { padding: 0 5px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { #tafsirSec.tfp.open { animation: none; } }
 /* «i» on a look card (Mi 2026-12-13: a small plain letter, no circle): the fonts of the look over its picture. */
 .pin .pk-i { position: absolute; z-index: 3; top: 0; left: 0; padding: 9px 18px 18px 11px; font: italic 600 13px/1 Georgia, "Times New Roman", serif; color: rgba(255,255,255,.8); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
@@ -659,6 +829,11 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* Часики сборки: стрелка делает оборот за минуту, время рядом идёт по секундам. */
 #status.qtimer { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; min-height: 28px; font-size: 15px; color: var(--hint); font-variant-numeric: tabular-nums; }
 .qtimer .qc-t { min-width: 3.2em; font-size: 17px; font-weight: 700; color: var(--accent-light); }
+/* «Отменить сборку» (Mi 2026-12-21): под часиками, пока ролик собирается. Красный текст на бледной красной подложке —
+   разрушительное действие iOS (HIG «Buttons»: destructive, systemRed тёмной темы #FF6961 — тот же, что «ИСТОЧНИКИ
+   ТАФСИРА» на QR); высота 50 px, как «Сделать», скругление 14 px. */
+.qcancel { margin-top: 14px; min-height: 50px; border-radius: 14px; background: rgba(255,105,97,.12); color: #FF6961; font-size: 17px; font-weight: 600; }
+.qcancel:active { background: rgba(255,105,97,.2); }
 .qclock { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: var(--accent-light); stroke-width: 1.8; stroke-linecap: round; }
 .qtimer .qc-m { transform-origin: 12px 12px; animation: qcSpin 60s linear infinite; }
 .qtimer .qc-h { transform-origin: 12px 12px; animation: qcSpin 720s linear infinite; }
@@ -699,14 +874,23 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .or-sheet .switch:checked::after { left: 22px; }
 .or-done { margin-top: 20px; min-height: 50px; border-radius: 12px; background: linear-gradient(135deg, #E9CD8C, #C5A059 60%, #AE8B4A); color: var(--accent-text); font: 600 17px/1.3 -apple-system, system-ui, sans-serif; }
 .or-done:disabled { opacity: .5; }
+.or-asrec { width: 100%; color: var(--accent) !important; }
 .or-plain { min-height: 44px; background: none; color: var(--hint); font: 17px/1.3 -apple-system, system-ui, sans-serif; margin-top: 4px; }
 .rc-row.or-add .rc-name { color: var(--accent); }
 /* Обложка записи (из файла, можно сменить): 60 px в шапке, 36 px в списках, скругление 16 % стороны, как у обложек
    в «Музыке» iOS; без картинки — нота на сером. Крестик 22 px, зона нажатия 44 px (HIG). */
 .or-thumb { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 60px; height: 60px; border-radius: 10px; overflow: hidden; background: rgba(255, 255, 255, .08); }
 .or-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.or-thumb-s, .rc-cover { width: 36px; height: 36px; border-radius: 6px; }
-.rc-cover { flex-shrink: 0; object-fit: cover; background: rgba(255, 255, 255, .08); }
+.or-thumb-s { width: 36px; height: 36px; border-radius: 6px; }
+/* Длительность записи поверх обложки, как время на превью видео (Mi 2026-12-17). 11 px — нижняя граница читаемости
+   (HIG Caption 2), допустимая только для меток; цифры одной ширины, чтобы «3:05» и «4:11» стояли ровно. Подложка чёрная 72 %:
+   белый текст даже на белой обложке не слабее 9:1 (WCAG AA просит 4,5:1). Отступ 2 px от угла, скругление 6 − 2 = 4 px
+   (вложенные углы концентричны, HIG). От 10 минут цифр пять: поля и межбуквенный чуть меньше, чтобы метка влезла в 36 px. */
+.or-thumb { position: relative; }
+.or-dur { position: absolute; right: 2px; bottom: 2px; padding: 0 3px; border-radius: 4px; background: rgba(0, 0, 0, .72); color: #fff; font: 600 11px/14px -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.or-dur.or-dur-w { padding: 0 2px; letter-spacing: -.2px; }
+/* Нота без обложки уходит в верхнюю часть квадрата, над временем, и не прячется под подложку. */
+.or-thumb-s:has(.or-dur) .or-noteic { width: 40%; height: 40%; transform: translateY(-7px); }
 .or-noteic { width: 45%; height: 45%; fill: none; stroke: var(--hint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .or-sheet .rc-row.or-media { padding-top: 12px; padding-bottom: 12px; gap: 14px; cursor: default; }
 .or-sheet .rc-row.or-media:active { background: none; }
@@ -759,6 +943,15 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 .th-sheet .th-search input::-webkit-search-cancel-button { filter: invert(.6); }
 .th-sheet .rc-row .rc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-count { color: var(--hint); font-size: 15px; }
+/* Разметки тем (2026-12-19): сегменты «Все · Руку · Подтемы · Зухайли» под поиском, как .tx-seg, но в четыре доли (13 px: iOS segmented control). */
+.th-seg { grid-template-columns: repeat(4, 1fr); margin: 10px 0 2px; }
+.th-seg button { padding: 0 4px; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+/* Знаки разметок (Mi 2026-12-19): контур 24×24, штрих 1.6, золото, как значок книги. В строке — 16 px перед названием,
+   в сегменте — 14 px перед словом (выбранный сегмент тёмный, знак цвета текста). */
+.th-mark { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--accent); stroke-linecap: round; stroke-width: 1.6; stroke-linejoin: round; color: var(--accent); }
+.th-seg .th-mark { width: 14px; height: 14px; }
+.th-seg button.on .th-mark { stroke: currentColor; color: currentColor; }
+.th-sheet .rc-name .th-mark { display: inline-block; vertical-align: -2px; margin-right: 8px; }
 .th-sheet .th-back .or-ic { width: 20px; height: 20px; margin-left: -4px; }
 .th-title { padding: 16px 4px 4px; }
 .th-name { font: 600 22px/1.25 -apple-system, system-ui, sans-serif; color: var(--text); }
@@ -772,3 +965,373 @@ html.tfp-open, html.tfp-open body { overflow: hidden; }
 /* Кнопка настроек своей записи в «Кто читает»: сразу её склейки (Mi 2026-12-16 не нашёл их). Поле касания 44 px. */
 .rc-edit { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 -12px 0 -4px; flex-shrink: 0; cursor: pointer; }
 .rc-tune { width: 22px; height: 22px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; }
+
+/* «Послушать нарезку» со шкалой (Mi 2026-12-16): шкала нарезки, у админов под ней шкала оригинала, ряд кнопок.
+   Волна столбиками 2 px через 1 px, как в «Диктофоне» iOS; дорожка ловит палец на высоте 44 px (Apple HIG), тянуть
+   можно в любом месте. Играет та шкала, на которой подпись золотом; линия-бегунок 2 px золотом, на второй шкале то же
+   место тонкой белой линией. Подписи 13 px (HIG Footnote), время цифрами одной ширины. Кнопки 44×44, ▶ 56 px золотом
+   (главное действие крупнее, как в «Подкастах»), значки линией 1,8 px, как остальные в шторке. Вырезанный повтор
+   на оригинале — бледно-красная полоса (тот же красный, что у записи голосом), паузы и края — просто бледнее. */
+.cc { padding: 6px 14px 10px; }
+.cc-wait { padding: 8px 0 2px; }
+.cc-wait-t { display: block; font-size: 15px; color: var(--hint); font-variant-numeric: tabular-nums; margin-bottom: 10px; }
+.cc-bar { margin: 0; }
+.cc-lane + .cc-lane { margin-top: 6px; }
+.cc-lh { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; min-height: 32px; margin: 0; padding: 6px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--hint); font: 13px/1.3 -apple-system, system-ui, sans-serif; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cc-ln { letter-spacing: .04em; text-transform: uppercase; transition: color .2s; }
+.cc-lt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cc-lane.on .cc-ln { color: var(--accent); }
+.cc-lane.on .cc-lt { color: var(--text); }
+.cc.one .cc-ln { visibility: hidden; }
+.cc-track { position: relative; height: 44px; touch-action: none; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
+.cc-track:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 6px; }
+.cc-track canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cc-head, .cc-ghost { position: absolute; top: -3px; bottom: -3px; left: -1px; width: 2px; border-radius: 1px; pointer-events: none; will-change: transform; }
+.cc-head { background: var(--accent-light); box-shadow: 0 0 6px rgba(240, 215, 154, .55); }
+.cc-head::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent-light); transition: transform .15s cubic-bezier(.2, 0, 0, 1); }
+.cc-lane.drag .cc-head::before { transform: scale(1.4); }
+.cc-ghost { width: 1px; left: -.5px; background: rgba(255, 255, 255, .6); }
+.cc-marks { position: relative; height: 16px; }
+.cc-num { position: absolute; top: 2px; transform: translateX(1px); font-size: 11px; line-height: 1.2; color: var(--hint); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.cc-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #FF6B5E; vertical-align: 1px; margin-right: 5px; }
+.cc-jdot { position: absolute; top: 7px; margin: 0 0 0 -3px; }
+.cc-lane-src .cc-marks { height: 4px; }
+.cc-sum { margin: 6px 0 0; font-size: 13px; line-height: 1.35; color: var(--hint); font-variant-numeric: tabular-nums; }
+.cc-ctl { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding: 0 6px; }
+.cc-b { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .1s, background .1s; }
+.cc-b:active { background: rgba(255, 255, 255, .06); transform: scale(.94); }
+.cc-sp { pointer-events: none; }
+.cc-ic { width: 26px; height: 26px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cc-start .cc-ic { width: 22px; height: 22px; }
+.cc-b.cc-play { width: 56px; height: 56px; background: linear-gradient(135deg, #E9CD8C, #C5A059 60%, #AE8B4A); }
+.cc-b.cc-play:active { background: linear-gradient(135deg, #E9CD8C, #C5A059 60%, #AE8B4A); }
+.cc-play .cc-ic { width: 26px; height: 26px; stroke: none; fill: var(--accent-text); }
+.cc.still .cc-head::before, .cc.still .cc-b { transition: none; }
+
+/* «Тема» в шаге «Ролик» (Mi 2026-12-17): под словом — темы выбранных аятов одной строкой, длинные с многоточием. */
+#topicRow .qt { flex: 1; }
+#topicHint { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#topicHint:empty { display: none; }
+
+/* «Своя запись» пачкой (Mi 2026-12-17): сводки, «На проверку», группы по чтецам.
+   Числа: строки 48 px и шрифт 17 как у списка чтецов (HIG Body 17), подписи 13 (HIG Footnote), касание ≥ 44 px (HIG),
+   скругления групп 12 и плиток 12 (HIG grouped lists), шаг отступов 4/8 (сетка Apple/Material). Красный — системный
+   iOS systemRed тёмной темы #FF6B5E, как у «Стоп» записи; золото только у нажимаемого. */
+.or-back { display: inline-flex; align-items: center; gap: 2px; width: auto; min-height: 44px; margin: 4px 0 0 -6px; padding: 0 8px 0 0;
+  border: 0; background: none; box-shadow: none; color: var(--accent); font: 17px/1.3 -apple-system, system-ui, sans-serif; cursor: pointer; }
+.or-backic { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.or-sheet .rc-row.or-danger .rc-name { color: #FF6B5E; }
+.or-note.or-warn { color: #F2B36B; }
+.or-sheet .rc-row.or-warnrow .rc-miss { color: #F2B36B; }
+.or-sheet .rc-row.or-stat { cursor: default; }
+.or-sheet .rc-row.or-stat:active { background: none; }
+.or-statn { flex: none; font-size: 17px; color: var(--text); font-variant-numeric: tabular-nums; }
+.or-stath { color: var(--hint); font-size: 15px; }
+/* «Скрытые» (Mi 2026-12-23): название, аяты и альбом из самого файла в столбик, без обрезки. */
+.or-sheet .rc-row.or-hid .rc-name { white-space: normal; padding: 8px 0; }
+.or-hid .rc-name > * { display: block; text-align: left; line-height: 1.35; }
+.or-hid .rc-name > :nth-child(n + 2) { margin-top: 2px; color: var(--hint); font-size: 13px; }
+.or-sheet .rc-row.or-stat:last-child .rc-name, .or-sheet .rc-row.or-stat:last-child .or-statn { color: var(--accent-light); font-weight: 600; }
+.or-details { margin: 8px 4px 0; font-size: 13px; color: var(--hint); }
+.or-details summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: 15px; cursor: pointer; list-style: none; }
+.or-details summary::-webkit-details-marker { display: none; }
+.or-details summary::after { content: "›"; margin-left: 6px; transition: transform .2s cubic-bezier(.2, 0, 0, 1); }
+.or-details[open] summary::after { transform: rotate(90deg); }
+.or-dline { display: flex; gap: 8px; padding: 4px 0; line-height: 1.35; }
+.or-dname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.or-dwhy { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.or-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.or-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--bg); min-width: 0; }
+.or-tile b { font-size: 22px; font-weight: 700; line-height: 1.15; color: var(--text); font-variant-numeric: tabular-nums; }
+.or-tile span { font-size: 13px; line-height: 1.25; color: var(--hint); }
+.or-tile.warn b { color: #F2B36B; }
+.or-acceptall { margin-top: 16px; }
+.or-namebox { padding: 4px 14px 12px; }
+.or-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 4px; }
+.or-chip { width: auto; min-height: 36px; margin: 0; padding: 0 14px; border-radius: 18px; border: 1px solid rgba(197, 160, 89, .45); background: none;
+  box-shadow: none; color: var(--accent-light); font: 15px/1.2 -apple-system, system-ui, sans-serif; cursor: pointer; position: relative; }
+.or-chip::before { content: ""; position: absolute; inset: -4px 0; }
+.or-chip:active { background: rgba(197, 160, 89, .12); }
+.or-nameline { display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+.or-nameline input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .12);
+  background: rgba(255, 255, 255, .04); color: var(--text); font: 17px/1.3 -apple-system, system-ui, sans-serif; outline: none; }
+.or-nameline input:focus { border-color: rgba(197, 160, 89, .7); }
+.or-sheet .rc-grp.or-bulk { margin-top: 12px; }
+.or-sheet .rc-sec bdi { text-transform: none; }
+
+/* «Сверка» в «Послушать нарезку» (Mi 2026-12-17): строка как у чтеца в шаге 1 — ▶/❚❚, чтец выпадающим списком,
+   в конце два режима: нота (тот же отрывок читает известный чтец) и книга (текст найденных аятов с подсветкой слова).
+   Режимы — сегменты iOS (UISegmentedControl: высота 32, скругление 9, выбранный светлее фоном, HIG «Segmented controls»);
+   поле касания добрано до 44 px (HIG). Текст раскрывается гармошкой grid-template-rows 0fr → 1fr за 250 мс
+   (крупное появление, design-foundations), закрывается быстрее, 150 мс. */
+.cv { margin-top: 12px; }
+.cv-line { display: flex; align-items: center; gap: 2px; min-height: 44px; }
+.cv-field { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: 44px; color: var(--text); font: 15px/1.3 -apple-system, system-ui, sans-serif; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cv-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-now { flex: none; color: var(--hint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.cv-now:empty { display: none; }
+.cv-chev { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--hint); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Родной список поверх поля, прозрачный: на iPhone открывается колесо выбора. Шрифт 16 px — Safari не увеличивает страницу. */
+.cv-sel { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.cv.book .cv-sel, .cv.book .cv-chev { display: none; }
+.cv.book .cv-field { cursor: default; }
+.cv-seg { flex: none; display: flex; gap: 2px; margin-left: 8px; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, .24); }
+.cv-sb { position: relative; display: grid; place-items: center; width: 40px; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--hint); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color .15s, color .15s; }
+.cv-sb::after { content: ""; position: absolute; inset: -8px 0; }
+.cv-sb[aria-checked="true"] { background: rgba(255, 255, 255, .14); color: var(--accent-light); }
+.cv-sb:disabled { opacity: .35; cursor: default; }
+.cv-sb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cv-ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.cv-acc { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .15s ease-in; }
+.cv.book .cv-acc { grid-template-rows: 1fr; transition: grid-template-rows .25s cubic-bezier(.2, 0, 0, 1); }
+.cv-in { min-height: 0; overflow: hidden; }
+/* Мелкий арабский (19 px против 22 px карточки аята), межстрочный 2: огласовки сверху и снизу не задевают соседнюю строку. */
+.cv-text { max-height: min(40vh, 280px); overflow-y: auto; overscroll-behavior: contain; margin: 4px 0 2px; padding: 6px 4px; font-family: "Amiri", "Scheherazade New", serif; font-size: 19px; line-height: 2; color: rgba(235, 235, 245, .82); text-align: right; opacity: 0; transition: opacity .1s; }
+.cv.book .cv-text { opacity: 1; transition: opacity .2s .05s; }
+.cv-w { border-radius: 6px; cursor: pointer; transition: color .15s, background-color .15s, box-shadow .15s; -webkit-tap-highlight-color: transparent; }
+/* Звучащее слово: золото и мягкая подложка (тенью, чтобы строка не сдвигалась), как подсветка слова в ролике — другим цветом. */
+.cv-w.on { color: var(--accent-light); background: rgba(197, 160, 89, .2); box-shadow: 0 0 0 3px rgba(197, 160, 89, .2); }
+.cv-n { font-family: "KFGQPC Uthmanic Script HAFS", serif; color: var(--accent); margin: 0 .1em; }
+.cv-h { display: block; direction: ltr; text-align: left; margin: 8px 0 0; font: 13px/1.3 -apple-system, system-ui, sans-serif; color: var(--hint); }
+.cv-h:first-child { margin-top: 0; }
+.cc.still .cv-acc, .cc.still .cv-text, .cc.still .cv-w, .cc.still .cv-sb { transition: none; }
+
+/* «Указать аяты» своей записи на весь экран (Mi 2026-12-17: «должно открыться полностью окошко… где можно прослушать
+   оригинал, взять текст, посмотреть описание, зайти в суру и найти место»). Страница как тафсир (.tfp-h), выше шторки
+   (95). Сверху плеер оригинала стоит на месте (HIG «Playback»: управление не уезжает при прокрутке), внизу кнопка
+   «Нарезать» на месте (главное действие внизу, как у Sheet в iOS). Кнопки 44 px, ▶ 56 px как в плеере нарезки (.cc-b). */
+.rm-page { position: fixed; inset: 0; z-index: 97; display: flex; flex-direction: column; background: var(--bg); color: var(--text); padding: var(--tg-top) 0 var(--tg-bottom); opacity: 0; transform: translateY(24px); transition: opacity .2s ease-in, transform .2s ease-in; }
+.rm-page.in { opacity: 1; transform: none; transition: opacity .3s cubic-bezier(.32,.72,0,1), transform .3s cubic-bezier(.32,.72,0,1); }
+.rm-pl { flex: none; padding: 8px 16px 6px; border-bottom: .5px solid rgba(255,255,255,.1); }
+.rm-pl-row { display: flex; align-items: center; gap: 4px; }
+.rm-pl .cc-b.rm-play { width: 56px; height: 56px; margin: 0 4px; }
+.rm-skip .cc-ic { width: 24px; height: 24px; }
+.rm-mid { flex: 1; min-width: 0; padding-left: 10px; }
+/* Полоса 6 px, бегунок 16 px, ловит палец на 44 px (как ползунок под палец в «Вид кадра»). */
+.rm-track { position: relative; height: 44px; touch-action: none; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
+.rm-track:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 6px; }
+.rm-line { position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.14); overflow: hidden; }
+.rm-fill { position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(0); }
+.rm-knob { position: absolute; top: 14px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--accent-light); box-shadow: 0 1px 4px rgba(0,0,0,.4); transition: transform .15s cubic-bezier(.2,0,0,1); pointer-events: none; }
+.rm-drag .rm-knob { transform: scale(1.4); }
+.rm-times { display: flex; justify-content: space-between; margin-top: -8px; font-size: 13px; line-height: 1.3; color: var(--hint); font-variant-numeric: tabular-nums; }
+.rm-b { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 16px 24px; }
+.rm-wait { margin-top: 24px; text-align: center; }
+.rm-kv { cursor: default; align-items: baseline; gap: 12px; min-height: 44px; padding-top: 11px; padding-bottom: 11px; }
+.rm-kv:active { background: none; }
+.rm-k { flex: none; width: 104px; color: var(--hint); font-size: 15px; }
+.rm-v { flex: 1; min-width: 0; font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; text-align: start; }
+.rm-v:dir(rtl) { font-family: "Amiri", "Scheherazade New", serif; font-size: 20px; line-height: 1.5; }
+.rm-none { color: var(--hint); font-size: 15px; }
+/* Услышанное: окошко со своей прокруткой, звучащая строка золотом (как слово в «Сверке», .cv-w.on). */
+.rm-heard { max-height: min(36vh, 260px); overflow-y: auto; overscroll-behavior: contain; margin-top: 8px; border-radius: 12px; background: var(--card); }
+.rm-hl { display: flex; align-items: baseline; gap: 12px; width: 100%; min-height: 44px; margin: 0; padding: 6px 14px; border: 0; border-radius: 0; background: none; box-shadow: none; color: rgba(235,235,245,.82); text-align: right; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color .15s, color .15s; }
+.rm-hl:active { background: rgba(255,255,255,.05); }
+.rm-hl.on { background: rgba(197,160,89,.16); color: var(--accent-light); }
+.rm-ht { flex: none; width: 40px; text-align: left; font: 13px/1.3 -apple-system, system-ui, sans-serif; color: var(--hint); font-variant-numeric: tabular-nums; }
+.rm-hl.on .rm-ht { color: var(--accent); }
+.rm-hx { flex: 1; min-width: 0; font-family: "Amiri", "Scheherazade New", serif; font-size: 19px; line-height: 1.8; }
+.rm-grp.on { box-shadow: 0 0 0 1.5px var(--accent); }
+.rm-add { margin-top: 8px; }
+.rm-thint { margin-top: 0; }
+/* Текст суры: аят строкой списка, номер слева, арабский справа налево, перевод ниже мельче (HIG Subheadline 15). */
+.rm-text { margin-top: 8px; border-radius: 12px; background: var(--card); overflow: hidden; }
+.rm-ay { display: flex; align-items: flex-start; gap: 12px; width: 100%; margin: 0; padding: 12px 14px; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--text); text-align: left; cursor: pointer; position: relative; -webkit-tap-highlight-color: transparent; transition: background-color .15s; }
+.rm-ay + .rm-ay::before { content: ""; position: absolute; top: 0; left: 50px; right: 0; height: .5px; background: rgba(255,255,255,.1); }
+.rm-ay:active { background: rgba(255,255,255,.05); }
+.rm-ay.on { background: rgba(197,160,89,.14); }
+.rm-ay.anchor { box-shadow: inset 3px 0 0 var(--accent); }
+.rm-an { flex: none; width: 24px; padding-top: 4px; font: 600 13px/1.3 -apple-system, system-ui, sans-serif; color: var(--hint); text-align: center; font-variant-numeric: tabular-nums; }
+.rm-ay.on .rm-an { color: var(--accent); }
+.rm-at { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rm-ar { font-family: "Amiri", "Scheherazade New", serif; font-size: 21px; line-height: 1.9; text-align: right; color: #F0D79A; }
+.rm-tr { font: 15px/1.4 -apple-system, system-ui, sans-serif; color: rgba(235,235,245,.7); }
+.rm-foot { flex: none; padding: 8px 16px 12px; border-top: .5px solid rgba(255,255,255,.1); }
+.rm-foot .rm-go { margin: 0; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 16px; }
+@media (prefers-reduced-motion: reduce) { .rm-page, .rm-page.in { transform: none; transition: opacity .15s; } }
+.rm-page .rc-grp { background: var(--card); }
+
+/* «Аяты по темам» → бегунок по сурам (Mi 2026-12-19: до 57-й или 100-й суры долго листать). Как индекс букв в
+   «Контактах» iPhone / List Index Framework7: столбик меток справа, тащишь — список едет к суре, рядом с пальцем
+   пузырь с номером и названием. Поле касания 44 px в ширину (Apple HIG), метки 11 px (как у индекса iOS),
+   пузырь появляется за 160 мс, уходит через 0,45 с после отпускания. Заголовок суры прилипает к верху списка. */
+.th-sheet .rc-grp.th-searchbar { position: sticky; top: 0; z-index: 3; box-shadow: 0 0 0 6px var(--card), 0 -16px 0 var(--card); }
+.th-sheet .th-list .th-sur { position: sticky; top: var(--th-sh, 0px); z-index: 2; background: var(--card); margin: 0 -4px; padding-left: 8px; padding-right: 8px; }
+.th-sheet .rc-box.th-railon .rc-scroll { padding-right: 40px; }
+.th-rail { position: absolute; right: 0; bottom: calc(8px + var(--tg-bottom, 0px)); width: 44px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 4px 0; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; z-index: 3; }
+.th-rail.hidden { display: none; }
+.th-rail span { font: 600 11px/1 -apple-system, system-ui, sans-serif; color: var(--accent); opacity: .8; font-variant-numeric: tabular-nums; pointer-events: none; }
+.th-rail::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 22px; margin-left: -11px; border-radius: 11px; background: rgba(255, 255, 255, 0); transition: background .15s; }
+.th-rail.on::before { background: rgba(255, 255, 255, .08); }
+.th-bubble { position: absolute; top: 0; right: 56px; z-index: 4; min-width: 112px; padding: 10px 16px; border-radius: 14px; background: rgba(44, 44, 48, .94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); text-align: center; pointer-events: none; opacity: 0; transition: opacity .12s ease-in; }
+.th-bubble.on { opacity: 1; transition: opacity .16s cubic-bezier(.2, 0, 0, 1); }
+.th-bubble b { display: block; font: 700 34px/1.1 -apple-system, system-ui, sans-serif; color: var(--accent-light); font-variant-numeric: tabular-nums; }
+.th-bubble span { display: block; margin-top: 2px; font-size: 13px; color: var(--text); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .th-bubble, .th-bubble.on { transition: none; } }
+/* «Языковой разбор аята» (Mi 2026-12-20, по его образцу аль-Фатихи 1:1). Числа: основной текст 16 px (HIG Body 17 −1
+   на плотном экране, как карточки цитат), подписи 13 px (HIG Footnote), арабский 22–24 px Amiri (как «Текст аятов»),
+   карточка 12 px скругления и 14 px поля (группа iOS), разделитель 0.5 px (iOS hairline). */
+#tafsirSec .tf-seg.four button { padding: 0 4px; font-size: 14px; }
+#tafsirSec #taPrompt { font-size: 16px; line-height: 1.45; }
+#tafsirSec #taPromptBox { margin-top: 8px; }
+#tafsirSec #taPromptSave { font-weight: 600; }
+#tafsirSec #taPromptSave:disabled { color: rgba(235, 235, 245, .3); }
+#tafsirSec #taPromptBtn[aria-expanded="true"] .tf-chev { transform: rotate(45deg); }
+#tafsirSec .ta-card { margin-top: 8px; border-radius: 12px; background: var(--card); overflow: hidden; }
+#tafsirSec .ta-top { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; margin: 0; padding: 0 14px; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: left; font-size: 15px; color: #fff; }
+#tafsirSec .ta-top b { flex: 1; font-weight: 600; }
+#tafsirSec .ta-top .tf-chev { transform: rotate(45deg); transition: transform .2s cubic-bezier(.2, 0, 0, 1); }
+#tafsirSec .ta-card.folded .ta-top .tf-chev { transform: rotate(-45deg); }
+#tafsirSec .ta-card.folded .ta-in { display: none; }
+#tafsirSec .ta-in { padding: 0 14px 6px; font-size: 16px; line-height: 1.5; color: rgba(255, 255, 255, .92); }
+#tafsirSec .ta-in p { margin: 0 0 10px; }
+#tafsirSec .ta-lbl { margin: 12px 0 4px; font-size: 13px; color: var(--hint); }
+#tafsirSec .ta-ayah { direction: rtl; text-align: right; font-family: "Amiri", "Scheherazade New", serif; font-size: 24px; line-height: 1.9; color: #F0D79A; }
+#tafsirSec .ta-tr { color: #fff; }
+#tafsirSec .ta-hr { height: 0; margin: 14px 0; border: 0; border-top: .5px solid rgba(255, 255, 255, .12); }
+#tafsirSec .ta-h1 { margin: 16px 0 8px; font-size: 17px; font-weight: 700; color: #fff; }
+#tafsirSec .ta-ph { margin: 14px 0 6px; font-family: "Amiri", "Scheherazade New", serif; font-size: 22px; font-weight: 700; line-height: 1.6; color: #F0D79A; }
+#tafsirSec .ta-h2 { margin: 12px 0 6px; font-size: 15px; font-weight: 600; color: var(--accent-light); }
+#tafsirSec .ta-arl { direction: rtl; text-align: right; font-family: "Amiri", "Scheherazade New", serif; font-size: 22px; line-height: 1.8; color: #F0D79A; }
+#tafsirSec .ta-ul { margin: 0 0 10px; padding-left: 20px; }
+#tafsirSec .ta-ul li { margin: 2px 0; }
+#tafsirSec .ta-src { margin-top: 12px !important; font-size: 13px; line-height: 1.4; color: var(--hint); }
+#tafsirSec .ta-acts { display: flex; flex-wrap: wrap; gap: 0 16px; border-top: .5px solid rgba(255, 255, 255, .1); }
+#tafsirSec .ta-acts .tflink { min-height: 44px; padding: 0; font-size: 15px; color: var(--accent-light); }
+#tafsirSec .ta-acts .tflink:disabled { color: var(--hint); }
+#tafsirSec .ta-n { font-family: -apple-system, system-ui, sans-serif; font-size: 15px; font-weight: 600; color: var(--accent-light); }
+#tafsirSec .ta-in bdi { font-family: "Amiri", "Scheherazade New", serif; font-size: 1.15em; }
+#tafsirSec .ta-ph bdi { font-size: 1em; }
+/* Пометка источника (методология Mi 2026-12-20): тафсир золотом (установленное), язык нейтрально, размышление
+   приглушённо и курсивом — чтобы догадку не спутать с тафсиром. 13 px, как подписи (HIG Footnote). */
+#tafsirSec .ta-src-tag { display: inline-block; margin-right: 2px; padding: 1px 7px; border-radius: 6px; font-size: 13px; font-weight: 600; line-height: 1.5; vertical-align: 1px; }
+#tafsirSec .ta-src-tag.ta-tf { background: rgba(197, 160, 89, .2); color: #F0D79A; }
+#tafsirSec .ta-src-tag.ta-ln { background: rgba(118, 118, 128, .3); color: rgba(255, 255, 255, .85); }
+#tafsirSec .ta-src-tag.ta-th { background: none; box-shadow: inset 0 0 0 1px rgba(235, 235, 245, .3); color: var(--hint); font-style: italic; }
+
+/* Правка подтем руку (админ, Mi 2026-12-20): карточка подтемы — «Аяты [с] – до», название, действия.
+   Поле номера 64 px и кнопки по 44 px высотой (Apple HIG: зона касания не меньше 44 pt). */
+.th-sheet .th-part { margin-top: 12px; }
+.th-sheet .th-part-h { gap: 10px; }
+.th-sheet .th-part-n { flex: none; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: rgba(197, 160, 89, .18); color: var(--accent-light); font: 600 13px/1 -apple-system, system-ui, sans-serif; }
+.th-sheet .th-part-h .rc-name { flex: none; }
+.th-sheet .th-from { width: 64px; min-height: 36px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .08); color: var(--text); text-align: center; font: 17px/1.3 -apple-system, system-ui, sans-serif; -moz-appearance: textfield; }
+.th-sheet .th-from::-webkit-inner-spin-button, .th-sheet .th-from::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.th-sheet .th-from:disabled { background: none; color: var(--text); opacity: 1; }
+.th-sheet .th-part-to { color: var(--hint); font-size: 17px; }
+.th-sheet .th-part-acts { gap: 8px; padding-top: 6px; padding-bottom: 6px; }
+.th-sheet .th-act { min-height: 44px; padding: 0 14px; border-radius: 10px; background: rgba(197, 160, 89, .12); color: var(--accent); font: 15px/1.2 -apple-system, system-ui, sans-serif; }
+/* «Источник:» в конце блока (как в ответах GPT, которые понравились Mi 2026-12-20): мелко и серо, слово жирнее. */
+#tafsirSec .ta-srcline { margin: -2px 0 12px !important; font-size: 13px; line-height: 1.4; color: var(--hint); }
+#tafsirSec .ta-srcline b { font-weight: 600; color: rgba(235, 235, 245, .75); margin-right: 4px; }
+#tafsirSec .ta-emo { color: #fff; font-size: 16px; }
+
+/* «Как менять кадры» и «Если видео короче» строками (Mi 2026-12-20): название 16 px, что оно значит 13 px серым,
+   выбранная строка золотая с галочкой. Строка ≥ 52 px (касание ≥ 44 px, Apple HIG), группа со скруглением 12 px. */
+.qpick { padding: 10px 0 6px; }
+.qpick-t { margin: 0 0 8px; font-size: 15px; font-weight: 600; color: var(--text); }
+.qpick-l { display: grid; border-radius: 12px; overflow: hidden; background: rgba(118, 118, 128, .14); }
+.qpick .qpick-r { position: relative; display: grid; gap: 2px; width: 100%; min-height: 52px; margin: 0; padding: 9px 44px 9px 14px; border: 0; border-radius: 0; background: none; box-shadow: none; text-align: left; color: var(--text); font-weight: 400; cursor: pointer; }
+.qpick .qpick-r + .qpick-r { box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .1); }
+.qpick-n { font-size: 16px; line-height: 1.3; font-weight: 500; }
+.qpick-s { font-size: 13px; line-height: 1.35; color: var(--hint); }
+.qpick-r.on .qpick-n { color: var(--accent-light); }
+.qpick-r.on::after { content: ""; position: absolute; right: 18px; top: 50%; width: 6px; height: 12px; margin-top: -8px; border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(45deg); }
+
+/* «Текст для диктора» (Mi 2026-12-23, saytext.js): страница поверх тафсира и экрана. Текст 19 px с строкой 1,7: по слову
+   попадает палец (высота строки 32 px, у кнопок панели 44); знаки 13 px, поля 16 px. Числа — design-foundations.md. */
+.sy { position: fixed; inset: 0; z-index: 96; display: flex; flex-direction: column; background: var(--bg); color: var(--text); padding: var(--tg-top) 0 var(--tg-bottom);
+  font: 17px/1.35 -apple-system, system-ui, "SF Pro Text", "Segoe UI", Roboto, sans-serif; opacity: 0; transform: translateY(24px); transition: transform .26s cubic-bezier(.32, .72, 0, 1), opacity .2s ease; }
+.sy.in { opacity: 1; transform: none; }
+.sy [hidden] { display: none !important; }
+.sy button { width: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: center; box-shadow: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sy button:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+.sy svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sy .sy-h { flex: none; }
+.sy .tfp-back { min-height: 44px; padding: 0 8px 0 20px; color: var(--accent); }
+.sy .sy-link { min-height: 44px; padding: 0 12px; font-size: 17px; color: var(--accent-light); }
+.sy .sy-h .sy-link { justify-self: end; color: var(--accent); }
+.sy-h b { white-space: nowrap; }
+@media (max-width: 350px) { .sy-h b { font-size: 15px; } }
+.sy-b { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 8px 20px 24px; }
+.sy-b > *, .sy-e > *, .sy-pan > *, .sy-f > * { width: 100%; max-width: 600px; margin-left: auto; margin-right: auto; }
+/* Бесплатный диктор и «Отменить» всегда под рукой: строка держится сверху, пока текст листают. */
+.sy-top { position: sticky; top: -8px; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: 52px; background: var(--bg); }
+.sy .sy-free { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 10px; border-radius: 18px; font-size: 15px; font-weight: 600; background: rgba(118, 118, 128, .24); }
+.sy .sy-free::before { content: ""; position: absolute; inset: -4px 0; }
+.sy .sy-free svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
+.sy .sy-free.on { color: var(--accent-light); }
+.sy .sy-free:disabled { opacity: .4; }
+.sy-state { margin: 0; padding: 4px 0 12px; font-size: 15px; line-height: 1.35; color: var(--hint); }
+.sy .sy-ic { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -12px; color: var(--accent-light); }
+.sy .sy-ic:disabled { color: rgba(235, 235, 245, .3); opacity: 1; }
+.sy-text { padding: 4px 0 8px; font-size: 19px; line-height: 1.7; overflow-wrap: anywhere; transition: opacity .2s; }
+.sy-text.wait { opacity: .4; }
+.sy-text p { margin: 0; }
+.sy-gap { height: 16px; }
+.sy-u { border-radius: 6px; }
+.sy-u.on { background: rgba(255, 255, 255, .06); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.sy-w { padding: 2px 0; border-radius: 6px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sy-w b { font-weight: 600; color: var(--accent-light); }
+.sy-w.on { background: var(--accent-light); color: var(--accent-text); box-shadow: 0 0 0 2px var(--accent-light); }
+.sy-w.on b { color: inherit; }
+.sy-ar .sy-w.on { background: rgba(240, 215, 154, .26); color: var(--accent-light); box-shadow: none; }
+.sy-ar { font-family: "Scheherazade New", "Noto Naskh Arabic", "Amiri", serif; font-size: 26px; line-height: 1.5; }
+.sy .sy-t { display: inline-block; margin: 0 2px; padding: 0 9px; border-radius: 11px; font-size: 13px; font-weight: 600; line-height: 22px; vertical-align: 2px; color: var(--accent-light); background: rgba(240, 215, 154, .14); }
+.sy .sy-t.p { color: rgba(235, 235, 245, .78); background: rgba(118, 118, 128, .28); }
+.sy-note { margin-top: 8px; margin-bottom: 0; font-size: 13px; line-height: 1.35; color: var(--hint); }
+.sy .sy-src { display: block; width: auto; margin: 4px auto 0; font-size: 15px; }
+/* Правка полем: ряд кнопок сверху, под ним поле до низа видимой части окна. */
+.sy-e { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.sy-bar { flex: none; display: flex; gap: 8px; padding: 8px 16px; overflow-x: auto; scrollbar-width: none; border-bottom: .5px solid rgba(255, 255, 255, .1); }
+.sy-bar::-webkit-scrollbar, .sy-chips::-webkit-scrollbar { display: none; }
+.sy .sy-bar button, .sy .sy-chips button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 12px; font-size: 15px; font-weight: 500; white-space: nowrap; background: rgba(118, 118, 128, .24); }
+.sy-bar b { font-size: 19px; color: var(--accent-light); }
+.sy-ta { flex: 1; min-height: 0; margin: 0 auto; padding: 14px 20px; border: 0; outline: 0; border-radius: 0; resize: none; background: none; color: var(--text); font: 17px/1.6 -apple-system, system-ui, sans-serif; }
+/* Слово: панель снизу, как шторка iOS (скругление 16). */
+.sy-pan { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin-bottom: calc(-1 * var(--tg-bottom)); padding: 4px 16px calc(12px + var(--tg-bottom)); border-radius: 16px 16px 0 0; background: var(--card); box-shadow: 0 -.5px 0 rgba(255, 255, 255, .1), 0 -12px 32px rgba(0, 0, 0, .35); animation: sy-up .28s cubic-bezier(.32, .72, 0, 1); }
+@keyframes sy-up { from { transform: translateY(40px); opacity: 0; } }
+.sy-ph { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); }
+.sy-ph .sy-ic { color: var(--hint); margin-right: -8px; }
+.sy-wd { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; font-size: 26px; font-weight: 600; line-height: 44px; }
+.sy .sy-wd button { min-width: 40px; height: 44px; margin: 0 2px; border-radius: 10px; font-weight: 600; background: rgba(118, 118, 128, .24); }
+.sy .sy-wd button.on { background: var(--accent-light); color: var(--accent-text); }
+.sy-wd.ar { font-family: "Scheherazade New", "Noto Naskh Arabic", serif; font-size: 32px; font-weight: 400; line-height: 56px; }
+.sy-pan .sy-note { text-align: center; }
+.sy-seg { display: flex; padding: 2px; border-radius: 9px; background: rgba(118, 118, 128, .26); letter-spacing: 0; text-transform: none; }
+.sy .sy-seg button { position: relative; min-width: 72px; min-height: 32px; padding: 0 10px; border-radius: 7px; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .85); }
+.sy .sy-seg button::before { content: ""; position: absolute; inset: -6px 0; }
+.sy .sy-seg button.on { background: rgba(255, 255, 255, .2); font-weight: 600; color: #fff; }
+.sy-pan .sy-chips { display: flex; gap: 8px; width: auto; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.sy .sy-chips button.on { background: var(--accent-light); color: var(--accent-text); font-weight: 600; }
+@media (min-width: 640px) { .sy-pan .sy-chips { margin: 0 auto; padding: 0; } }
+.sy-acts { display: flex; gap: 8px; margin-top: 12px; }
+.sy .sy-acts button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px; padding: 0 4px; border-radius: 12px; font-size: 14px; font-weight: 600; background: rgba(255, 255, 255, .08); }
+@media (max-width: 350px) { .sy .sy-acts { gap: 6px; } .sy .sy-acts button { font-size: 12px; white-space: nowrap; } }
+.sy .sy-acts svg { width: 18px; height: 18px; fill: currentColor; stroke: none; }
+.sy .sy-acts button.on { color: var(--accent-light); }
+.sy .sy-acts button.red { color: #FF6961; }
+.sy-f { flex: none; padding: 8px 16px 8px; border-top: .5px solid rgba(255, 255, 255, .1); }
+.sy .sy-go { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 50px; border-radius: 14px; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); }
+.sy .sy-go:active { transform: scale(.98); }
+.sy .sy-go:disabled { opacity: .7; }
+.sy .sy-f .sy-link { display: block; width: 100%; font-size: 16px; }
+/* «Подготовить для диктора» под текстом тафсира и поста: та же золотая кнопка, что на самой странице. */
+#app .say-prep, #tafsirSec .say-prep { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 50px; margin: 12px 0 0; padding: 0 12px; border: 0; border-radius: 14px; box-shadow: none;
+  font-size: 17px; font-weight: 600; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); -webkit-tap-highlight-color: transparent; }
+#app .say-prep.hidden, #tafsirSec .say-prep.hidden { display: none; }
+#app .say-prep:active, #tafsirSec .say-prep:active { transform: scale(.98); }
+/* Тафсир озвучен: зелёная отметка (системный зелёный iOS) и выход в предпросмотр. */
+#tafsirSec .tf-done { margin-top: 8px; padding: 12px 14px 14px; border-radius: 12px; background: var(--card); }
+#tafsirSec .tf-done.hidden { display: none; }
+#tafsirSec .tf-doneline { display: flex; align-items: center; gap: 12px; }
+#tafsirSec .tf-doneline svg { flex: none; width: 28px; height: 28px; }
+#tafsirSec .tf-doneline circle { fill: #30D158; }
+#tafsirSec .tf-doneline path { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+#tafsirSec .tf-doneline b { display: block; font-size: 17px; font-weight: 600; line-height: 1.3; }
+#tafsirSec .tf-doneline small { display: block; margin-top: 1px; font-size: 13px; line-height: 1.35; color: var(--hint); }
+@media (max-width: 350px) { #tafsirSec #tfWatch { font-size: 16px; white-space: nowrap; } }
+.say-prep svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sy-spin { width: 18px; height: 18px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: sy-spin .9s linear infinite; }
+@keyframes sy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sy { transition: opacity .2s; transform: none; } .sy-pan { animation: none; } }

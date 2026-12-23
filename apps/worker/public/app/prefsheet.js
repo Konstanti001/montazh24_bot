@@ -34,7 +34,7 @@ export function prefSheetOpen() { return Boolean(current); }
  * Open one of the sheets. `prefs` is the saved set, `save(patch)` stores a part of it and resolves to the new set,
  * `stockSources` says which stock keys the bot has. Every tap saves at once; `onChange(prefs)` gets the result.
  */
-export function openPrefSheet(kind, { prefs = {}, save, stockSources, toast = () => {}, onChange = () => {}, onClose = () => {} } = {}) {
+export function openPrefSheet(kind, { prefs = {}, save, stockSources, owner = false, toast = () => {}, onChange = () => {}, onClose = () => {} } = {}) {
   if (current) return;
   const sheet = el("div", "sheet lg");
   sheet.setAttribute("role", "dialog");
@@ -67,16 +67,25 @@ export function openPrefSheet(kind, { prefs = {}, save, stockSources, toast = ()
     opts.innerHTML = "";
     if (kind === "stock") {
       title.textContent = "🏞 Стоки";
-      const both = stockSources?.pixabay && stockSources?.pexels;
+      const both = stockSources?.pixabay && stockSources?.pexels, any = stockSources?.pixabay || stockSources?.pexels;
       if (!both) {
-        note.textContent = stockSources?.pixabay || stockSources?.pexels
+        note.textContent = any
           ? `Сейчас подключён один сток: ${stockSources.pixabay ? "Pixabay" : "Pexels"}. Кадры для вставок в видео и для роликов из текста берутся из него.`
           : "Стоки пока не подключены, поэтому кадры берутся только из ваших фото и видео.";
-        return;
+      } else {
+        note.textContent = "Откуда брать стоковые кадры: вставки по смыслу в «Видео» и кадры в «Текст или аудио». Выбирается один раз.";
+        const v = cur.stockSource || "pixabay";
+        for (const [id, name, hint] of STOCKS) opts.append(option(v === id, name, hint, () => put({ stockSource: id })));
       }
-      note.textContent = "Откуда брать стоковые кадры: вставки по смыслу в «Видео» и кадры в «Текст или аудио». Выбирается один раз.";
-      const v = cur.stockSource || "pixabay";
-      for (const [id, name, hint] of STOCKS) opts.append(option(v === id, name, hint, () => put({ stockSource: id })));
+      // «Автоподбор» (Mi 2026-12-20): кадры по смыслу каждого аята в «Reels Коран», когда в «Фоне» ничего не выбрано.
+      // Пока только владельцу; по умолчанию включён.
+      if (owner && any) {
+        const on = cur.autoPick !== false;
+        const sw = el("input", "switch"); sw.type = "checkbox"; sw.checked = on; sw.tabIndex = -1; sw.style.pointerEvents = "none"; sw.setAttribute("aria-hidden", "true");
+        const b = option(false, "Автоподбор кадров по смыслу", "Коран: под каждый аят свой кадр (про горы — горы), когда в «Фоне» ничего не выбрано. Пока только у вас", () => put({ autoPick: !on }), sw);
+        b.setAttribute("role", "switch"); b.setAttribute("aria-checked", String(on));
+        opts.append(el("div", "bsec", "Кадры в Коране"), b);
+      }
     } else if (kind === "dub") {
       title.textContent = "Голос перевода видео";
       note.textContent = "Этим голосом озвучивается перевод в ветке «Видео», когда включено «Озвучить перевод». Ваш голос остаётся тихим фоном.";

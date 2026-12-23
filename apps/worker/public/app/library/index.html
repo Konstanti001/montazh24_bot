@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Библиотека тафсиров</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="../factory/icon-192.png" />
+  <meta name="theme-color" content="#08080A" />
+  <link rel="modulepreload" href="./library.js?v=20261222reel" />
+  <link rel="modulepreload" href="../tgwindow.js" />
+  <link rel="modulepreload" href="../backstack.js" />
+  <link rel="modulepreload" href="../webpass.js" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="/app/engine.js?v=20261217a"></script>
+  <!-- Без Telegram сверху полоса под свою кнопку «назад» (tgwindow.js); класс ставится до первой отрисовки, без скачка. -->
+  <script>if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) document.documentElement.classList.add("web");</script>
+  <link rel="stylesheet" href="../styles.css" />
+  <link rel="stylesheet" href="../factory/cycles.css?v=20261220sf" />
+  <link rel="stylesheet" href="./library.css?v=20261222reel" />
+</head>
+<body>
+  <!-- «Библиотека тафсиров» (Mi 2026-12-22): поиск по всему, что бот прочитал и перевёл, и по русским тафсирам целиком,
+       без нейросети. Списки и кнопки те же, что в «Контент-заводе» (cycles.css); здесь своё — поле поиска, выбор под ним, разделы,
+       карточка места и список арабских книг. -->
+  <main class="fzp lb">
+    <h1>Библиотека тафсиров</h1>
+    <form id="lbForm" class="lb-find" role="search">
+      <svg class="lens" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
+      <input id="lbQ" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Аят, тема или слово" aria-label="Поиск по тафсирам" />
+      <button type="button" id="lbClear" class="x" aria-label="Очистить" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
+    </form>
+    <!-- Выбор без набора текста (Mi 2026-12-22): аяты барабаном, темы Корана (руку, подтемы, аз-Зухайли), книга. -->
+    <div id="lbPick" class="lb-pick" role="group" aria-label="Аяты, темы и книга" hidden>
+      <button type="button" id="lbAyah" aria-label="Выбрать аяты"><b>Аяты</b><i class="chev"></i><span id="lbFrom" aria-hidden="true"></span></button>
+      <button type="button" id="lbTopic" aria-label="Выбрать аяты по теме"><b>Темы</b><i class="chev"></i></button>
+      <label><b id="lbBookT">Книга</b><i class="chev"></i><select id="lbBook" aria-label="Книга"></select></label>
+    </div>
+    <div id="lbSec" class="lb-row" role="group" aria-label="Раздел"></div>
+    <div id="lbThemes" class="lb-row sub" role="group" aria-label="Тема раздела"></div>
+    <div id="lb" aria-live="polite"></div>
+  </main>
+  <div id="fzToast" class="fz-toast" role="status"></div>
+  <script type="module" src="./library.js?v=20261222reel"></script>
+</body>
+</html>

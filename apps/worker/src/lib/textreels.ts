@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  GEMINI_VOICES, GOOGLE_VOICES, LANG_NAMES, OPENAI_VOICES, STANDARD_VOICE, STANDARD_VOICE_NAME, STOCK_THEMES, parseVoicePrefs, resolveStockSource, stockHost, type TextReelMedia, type TextReelSpec, type VoiceInfo, type VoicePrefs,
+  GEMINI_VOICES, GOOGLE_VOICES, LANG_NAMES, OPENAI_VOICES, STANDARD_VOICE, STANDARD_VOICE_NAME, STOCK_THEMES, parseVoicePrefs, ttsErrorText, resolveStockSource, stockHost, type TextReelMedia, type TextReelSpec, type VoiceInfo, type VoicePrefs,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { isAdmin } from "./db.ts";
@@ -14,6 +14,11 @@ export function textReelsEnabled(env: Env, userId: number): boolean {
 }
 
 export const ttsKeys = (env: Env) => ({ openai: env.OPENAI_API_KEY, elevenlabs: env.ELEVENLABS_API_KEY, gemini: env.GEMINI_API_KEY, geminiModel: env.GEMINI_TTS_MODEL, google: env.GOOGLE_TTS_API_KEY });
+
+/** ElevenLabs is paid by the character from the owner's account: admins only, until ELEVEN_VOICES=all opens it. */
+export function elevenAllowed(env: Env, userId: number): boolean {
+  return env.ELEVEN_VOICES === "all" || isAdmin(env, userId);
+}
 
 // ---------- voices ----------
 
@@ -43,31 +48,117 @@ export function elevenVoices(env: Env, now = Date.now()): Promise<VoiceInfo[]> {
   return entry.list;
 }
 export function forgetElevenVoices() { elevenCache = null; }
+/**
+ * Cloudflare runs several copies of the Worker, each with its own remembered list: a voice added through one of them was
+ * missing in the others for up to ten minutes (Mi 2026-12-22: «Станислава не видел»). The time of the last change is in
+ * the base, and a list older than it is asked for again.
+ */
+const VOICES_MARK = "eleven_voices";
+async function markElevenChanged(env: Env, now = Date.now()) {
+  forgetElevenVoices();
+  await env.DB.prepare(`INSERT INTO paid_services (service, checked_at) VALUES (?, ?) ON CONFLICT(service) DO UPDATE SET checked_at = excluded.checked_at`).bind(VOICES_MARK, now).run();
+}
+async function currentElevenVoices(env: Env): Promise<VoiceInfo[]> {
+  if (elevenCache) {
+    const row = await env.DB.prepare(`SELECT checked_at FROM paid_services WHERE service = ?`).bind(VOICES_MARK).first<{ checked_at: number }>().catch(() => null);
+    if (row && elevenCache && elevenCache.at <= row.checked_at) forgetElevenVoices();
+  }
+  return elevenVoices(env);
+}
 
 async function fetchElevenVoices(env: Env): Promise<VoiceInfo[]> {
   if (!env.ELEVENLABS_API_KEY) return [];
   const res = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": env.ELEVENLABS_API_KEY }, signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new Error(`ElevenLabs voices ${res.status}`);
+  if (!res.ok) throw new Error(`ElevenLabs voices ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const j = (await res.json()) as { voices?: { voice_id: string; name: string; category?: string; labels?: Record<string, string>; description?: string }[] };
   // Voices cloned for users of this bot are shown only to their owners (from our own table), not in the common list.
   return (j.voices ?? [])
     .filter((v) => /^[\w-]{1,64}$/.test(v.voice_id) && !(v.labels?.source === "montazh24"))
+    // The voices saved with «+» on the site come before the ready-made English ones every account has.
+    .sort((a, b) => Number(a.category === "premade") - Number(b.category === "premade"))
     .map((v) => {
       const g = (v.labels?.gender ?? "").toLowerCase();
-      const note = [v.labels?.accent, v.labels?.description ?? v.labels?.descriptive, v.labels?.use_case ?? v.labels?.use_case].filter(Boolean).join(", ");
-      return { provider: "elevenlabs" as const, id: v.voice_id, name: v.name.split(" - ")[0]!.slice(0, 40), gender: g === "female" ? "female" : g === "male" ? "male" : "neutral", note: note.slice(0, 60) || undefined, paid: true };
+      // An Arabic voice reads Russian too; the mark tells it from the Russian ones in the list.
+      const note = [v.labels?.language === "ar" ? "арабский" : "", v.labels?.accent, v.labels?.description ?? v.labels?.descriptive, v.labels?.use_case ?? v.labels?.use_case].filter(Boolean).join(", ");
+      return { provider: "elevenlabs" as const, id: v.voice_id, name: v.name.split(/\s[-–—]\s/)[0]!.slice(0, 40), gender: g === "female" ? "female" : g === "male" ? "male" : "neutral", note: note.slice(0, 60) || undefined, paid: true };
     });
+}
+
+/** A voice of the ElevenLabs library: found and listened to in the app, added to the account with one tap (Mi 2026-12-22). */
+export interface LibraryVoice { id: string; owner: string; name: string; gender: string; note: string; preview: string }
+
+/** What the library says about a voice, in Russian; a word it does not know is left out. */
+const LIB_WORDS: Record<string, string> = {
+  calm: "спокойный", confident: "уверенный", deep: "глубокий", warm: "тёплый", soft: "мягкий", gentle: "мягкий", pleasant: "приятный", relaxed: "расслабленный",
+  mature: "зрелый", casual: "разговорный", professional: "деловой", formal: "строгий", serious: "серьёзный", wise: "мудрый", upbeat: "бодрый", excited: "живой", crisp: "чёткий",
+  young: "молодой", middle_aged: "средних лет", old: "пожилой", moscow: "московский выговор",
+  "modern standard": "литературный арабский", egyptian: "египетский выговор", saudi: "саудовский выговор", gulf: "выговор Залива", levantine: "левантийский выговор",
+  emirati: "эмиратский выговор", kuwaiti: "кувейтский выговор", qatari: "катарский выговор", bahraini: "бахрейнский выговор", omani: "оманский выговор", iraqi: "иракский выговор",
+  syrian: "сирийский выговор", lebanese: "ливанский выговор", jordanian: "иорданский выговор", palestinian: "палестинский выговор", yemeni: "йеменский выговор",
+  moroccan: "марокканский выговор", algerian: "алжирский выговор", tunisian: "тунисский выговор", libyan: "ливийский выговор", sudanese: "суданский выговор",
+};
+const libWord = (x?: string) => LIB_WORDS[(x ?? "").toLowerCase().replace(/^modern_standard$/, "modern standard")];
+
+/**
+ * Russian or Arabic voices of the library, the most used first: made for narration, kept at least a year after their owner takes
+ * them away, without extra price. The sample plays from ElevenLabs and costs nothing.
+ */
+export async function elevenLibrary(env: Env, o: { lang: "ru" | "ar"; gender: "male" | "female"; calm: boolean; search: string; page: number }): Promise<{ voices: LibraryVoice[]; more: boolean }> {
+  const u = new URL("https://api.elevenlabs.io/v1/shared-voices");
+  const p = u.searchParams;
+  p.set("page_size", "20"); p.set("page", String(o.page)); p.set("language", o.lang); p.set("gender", o.gender);
+  p.set("sort", "usage_character_count_1y"); p.set("include_custom_rates", "false"); p.set("min_notice_period_days", "365");
+  // A search by name looks through all of them, not only the narrators.
+  if (o.search) p.set("search", o.search); else p.set("use_cases", "narrative_story");
+  if (o.calm) p.set("descriptives", "calm");
+  const res = await fetch(u, { headers: { "xi-api-key": env.ELEVENLABS_API_KEY! }, signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`ElevenLabs library ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const j = (await res.json()) as { has_more?: boolean; voices?: {
+    voice_id: string; public_owner_id: string; name: string; gender?: string; age?: string; accent?: string; descriptive?: string; preview_url?: string;
+    verified_languages?: { language?: string; accent?: string; preview_url?: string }[] | null;
+  }[] };
+  const voices = (j.voices ?? []).filter((v) => LIB_ID.test(v.voice_id) && LIB_ID.test(v.public_owner_id)).map((v) => {
+    // The sample and the accent in the language asked for, when the voice has its own for each language.
+    const own = v.verified_languages?.filter((l) => l.language === o.lang) ?? [];
+    const preview = own.find((l) => l.preview_url)?.preview_url ?? v.preview_url ?? "";
+    const accent = own.find((l) => l.accent)?.accent ?? v.accent;
+    return {
+      id: v.voice_id, owner: v.public_owner_id, name: v.name.split(/\s[-–—]\s/)[0]!.slice(0, 40), gender: v.gender === "female" ? "female" : "male",
+      // Arabic voices differ first of all by the accent; the line is cut on a phone, so it stands first.
+      note: (o.lang === "ar" ? [accent, v.descriptive, v.age] : [v.descriptive, v.age, accent]).map(libWord).filter(Boolean).join(", "),
+      preview: /^https:\/\//.test(preview) ? preview : "",
+    };
+  });
+  return { voices, more: Boolean(j.has_more) };
+}
+export const LIB_ID = /^[\w-]{1,128}$/;
+
+/** «Добавить»: the library voice goes to the account (as «+» on the site) and can be voiced with. Returns its id there. */
+export async function addLibraryVoice(env: Env, owner: string, id: string, name: string): Promise<string> {
+  const res = await fetch(`https://api.elevenlabs.io/v1/voices/add/${encodeURIComponent(owner)}/${encodeURIComponent(id)}`, {
+    method: "POST", headers: { "xi-api-key": env.ELEVENLABS_API_KEY!, "Content-Type": "application/json" },
+    body: JSON.stringify({ new_name: name, bookmarked: true }), signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`ElevenLabs add ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  await markElevenChanged(env).catch((e) => console.error("eleven mark", e));
+  return ((await res.json().catch(() => ({}))) as { voice_id?: string }).voice_id ?? id;
 }
 
 /** Every voice the user can pick, ready-made ones first by provider, then the user's own. */
 export async function voiceCatalog(env: Env, userId: number) {
+  const allowed = elevenAllowed(env, userId);
+  let elevenError: string | null = null;
   const [eleven, own] = await Promise.all([
-    elevenVoices(env).catch((e) => { console.error("eleven voices", e); return [] as VoiceInfo[]; }),
+    allowed ? currentElevenVoices(env).catch((e) => { console.error("eleven voices", e); elevenError = ttsErrorText("elevenlabs", e); return [] as VoiceInfo[]; }) : [],
     env.DB.prepare(`SELECT * FROM voices WHERE user_id = ? AND status != 'deleted' ORDER BY created_at DESC`).bind(userId).all<OwnVoiceRow>(),
   ]);
   return {
-    providers: { openai: Boolean(env.OPENAI_API_KEY), elevenlabs: Boolean(env.ELEVENLABS_API_KEY), gemini: Boolean(env.GEMINI_API_KEY), google: Boolean(env.GOOGLE_TTS_API_KEY) },
-    voices: [...(env.OPENAI_API_KEY ? OPENAI_VOICES : []), ...(env.GEMINI_API_KEY ? GEMINI_VOICES : []), ...(env.GOOGLE_TTS_API_KEY ? GOOGLE_VOICES : []), ...eleven],
+    providers: { openai: Boolean(env.OPENAI_API_KEY), elevenlabs: allowed && Boolean(env.ELEVENLABS_API_KEY), gemini: Boolean(env.GEMINI_API_KEY), google: Boolean(env.GOOGLE_TTS_API_KEY) },
+    /** Own-voice cloning goes through ElevenLabs too. */
+    canClone: allowed,
+    /** Why the ElevenLabs voices did not come (a wrong key, no permission), in plain words. */
+    elevenError,
+    voices: [...eleven, ...(env.OPENAI_API_KEY ? OPENAI_VOICES : []), ...(env.GEMINI_API_KEY ? GEMINI_VOICES : []), ...(env.GOOGLE_TTS_API_KEY ? GOOGLE_VOICES : [])],
     own: (own.results ?? []).map((v) => ({ id: v.id, name: v.name, kind: v.kind, status: v.status, error: v.error, sampleSec: Math.round(v.sample_sec), samples: v.samples })),
   };
 }
@@ -84,8 +175,9 @@ export async function standardVoicePrefs(env: Env, userId: number): Promise<Voic
   return parseVoicePrefs({ ...STANDARD_VOICE, voice });
 }
 
-/** ElevenLabs voice_id for each of the user's ready own voices used in a spec. */
+/** ElevenLabs voice_id for each of the user's ready own voices used in a spec. Refuses ElevenLabs where it is closed. */
 export async function ownVoiceIds(env: Env, userId: number, spec: TextReelSpec): Promise<Record<string, string>> {
+  if (usesEleven(spec.voice, spec.arabicVoice) && !elevenAllowed(env, userId)) throw new TextReelError("eleven_closed", 403);
   const ids = [spec.voice, spec.arabicVoice].filter((v) => v?.provider === "own").map((v) => v!.id);
   const out: Record<string, string> = {};
   for (const id of ids) {
@@ -95,6 +187,9 @@ export async function ownVoiceIds(env: Env, userId: number, spec: TextReelSpec):
   }
   return out;
 }
+
+/** Own voices are ElevenLabs clones, so they spend the same account. */
+export const usesEleven = (...vs: ({ provider: string } | null | undefined)[]) => vs.some((v) => v?.provider === "elevenlabs" || v?.provider === "own");
 
 export class TextReelError extends Error {
   code: string;
@@ -155,11 +250,12 @@ export function clipInfo(dur: unknown, fps?: unknown): { dur?: number; fps?: num
 const okPixabay = (u: unknown): u is string => stockHost(u) === "pixabay";
 const okPexels = (u: unknown): u is string => stockHost(u) === "pexels";
 
-type Found = { photos: TextReelMedia[]; clips: TextReelMedia[] };
+export type Found = { photos: TextReelMedia[]; clips: TextReelMedia[] };
 const fetchJson = <T>(u: URL, init: RequestInit = {}): Promise<T | null> =>
   fetch(u, { ...init, signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? (r.json() as Promise<T>) : null)).catch(() => null);
 
-async function pixabayShots(env: Env, q: { q: string; category: string }, per: number, vertical: boolean, noPeople: boolean): Promise<Found> {
+/** `ban`: shots whose tags (or alt text) match are dropped too (the Quran: no churches, idols, wine…, see STOCK_BANNED). */
+export async function pixabayShots(env: Env, q: { q: string; category: string }, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp): Promise<Found> {
   const iu = new URL("https://pixabay.com/api/");
   iu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY!, q: q.q, image_type: "photo", safesearch: "true", per_page: String(per), orientation: vertical ? "vertical" : "horizontal", ...(q.category ? { category: q.category } : {}) }).toString();
   const vu = new URL("https://pixabay.com/api/videos/");
@@ -168,11 +264,13 @@ async function pixabayShots(env: Env, q: { q: string; category: string }, per: n
   const out: Found = { photos: [], clips: [] };
   for (const h of ir?.hits ?? []) {
     if (noPeople && PEOPLE.test(h.tags ?? "")) continue;
+    if (ban?.test(h.tags ?? "")) continue;
     const url = h.largeImageURL ?? h.webformatURL;
     if (okPixabay(url)) out.photos.push({ url, type: "image", ...thumbOf(h.webformatURL, okPixabay) });
   }
   for (const h of vr?.hits ?? []) {
     if (noPeople && PEOPLE.test(h.tags ?? "")) continue;
+    if (ban?.test(h.tags ?? "")) continue;
     if ((h.duration ?? 0) < 3) continue;
     for (const size of ["medium", "small"]) {
       const c = h.videos?.[size];
@@ -186,7 +284,7 @@ async function pixabayShots(env: Env, q: { q: string; category: string }, per: n
 }
 
 /** Pexels has no tags: "without people" is checked on the photo's alt text and the video's page slug. */
-async function pexelsShots(env: Env, q: { q: string }, per: number, vertical: boolean, noPeople: boolean): Promise<Found> {
+export async function pexelsShots(env: Env, q: { q: string }, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp): Promise<Found> {
   const orientation = vertical ? "portrait" : "landscape";
   const pu = new URL("https://api.pexels.com/v1/search");
   pu.search = new URLSearchParams({ query: q.q, per_page: String(per), orientation }).toString();
@@ -198,11 +296,13 @@ async function pexelsShots(env: Env, q: { q: string }, per: number, vertical: bo
   const out: Found = { photos: [], clips: [] };
   for (const p of pr?.photos ?? []) {
     if (noPeople && PEOPLE.test(`${p.alt ?? ""} ${slug(p.url)}`)) continue;
+    if (ban?.test(`${p.alt ?? ""} ${slug(p.url)}`)) continue;
     const url = p.src?.large2x ?? p.src?.large ?? (vertical ? p.src?.portrait : p.src?.landscape);
     if (okPexels(url)) out.photos.push({ url, type: "image", ...thumbOf(p.src?.medium, okPexels) });
   }
   for (const v of videos) {
     if (noPeople && PEOPLE.test(slug(v.url))) continue;
+    if (ban?.test(slug(v.url))) continue;
     if ((v.duration ?? 0) < 3) continue;
     const f = bestPexelsFile(v, 40e6);
     if (f) out.clips.push({ url: f.link, type: "video", ...clipInfo(v.duration, f.fps), ...thumbOf(v.image, okPexels) });
@@ -308,6 +408,7 @@ export async function finishClone(env: Env, userId: number, chatId: number, voic
   if (!v || v.status !== "recording") return void (await tg.sendMessage(chatId, "Эта запись голоса уже закрыта."));
   const kind = v.kind === "pro" ? "pro" : "quick";
   if (v.sample_sec < CLONE_MIN_SEC[kind]) return void (await tg.sendMessage(chatId, "Записи пока мало. Пришлите ещё голосовое сообщение."));
+  if (!elevenAllowed(env, userId)) return void (await tg.sendMessage(chatId, "Свой голос пока доступен только администратору."));
   if (!env.ELEVENLABS_API_KEY) return void (await tg.sendMessage(chatId, "Свой голос заработает, когда подключат ElevenLabs (ключ ELEVENLABS_API_KEY)."));
   await env.DB.prepare(`UPDATE voices SET status = 'creating', updated_at = ? WHERE id = ?`).bind(Date.now(), v.id).run();
   await tg.sendMessage(chatId, kind === "pro" ? "⏳ Отправляю записи на обучение…" : "⏳ Создаю ваш голос, это около минуты…");
@@ -331,7 +432,7 @@ export async function finishClone(env: Env, userId: number, chatId: number, voic
       if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 300)}`);
       voiceId = ((await res.json()) as { voice_id: string }).voice_id;
       await env.DB.prepare(`UPDATE voices SET status = 'ready', provider_voice_id = ?, error = NULL, updated_at = ? WHERE id = ?`).bind(voiceId, Date.now(), v.id).run();
-      await tg.sendMessage(chatId, `✅ Голос «${v.name}» готов. Он появился в приложении в разделе «Текст в Reels» → «Голос» → «Мои голоса».`);
+      await tg.sendMessage(chatId, `✅ Голос «${v.name}» готов. Он появился в приложении в «Настройки → Настройка голоса» → «Мои голоса».`);
     } else {
       const res = await fetch("https://api.elevenlabs.io/v1/voices/pvc", {
         method: "POST", headers: { ...auth, "Content-Type": "application/json" },

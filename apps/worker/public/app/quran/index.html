@@ -1,28 +1,113 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" class="q1">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261217a" />
-  <link rel="modulepreload" href="../subsettings.js?v=20261216r" />
+  <link rel="modulepreload" href="./quran.js?v=20261223pick" />
+  <link rel="modulepreload" href="./frame.js?v=20261223pick" />
+  <link rel="modulepreload" href="./screen.js?v=20261223pick" />
+  <link rel="modulepreload" href="./tlvoice.js?v=20261223voiced" />
+  <link rel="modulepreload" href="./zones.js?v=20261223fit" />
+  <link rel="modulepreload" href="./qrlook.js?v=20261221qrfit" />
+  <link rel="modulepreload" href="../subsettings.js?v=20261221qr" />
   <link rel="modulepreload" href="../logosettings.js" />
   <link rel="modulepreload" href="../voicesettings.js" />
-  <link rel="modulepreload" href="./drum.js" />
-  <link rel="modulepreload" href="./seamless.js?v=20261217a" />
+  <link rel="modulepreload" href="./drum.js?v=20261221smooth" />
+  <link rel="modulepreload" href="./quotes.js?v=20261220more" />
+  <link rel="modulepreload" href="./analysis.js?v=20261220ana2" />
+  <link rel="modulepreload" href="./seamless.js?v=20261220sf2" />
   <link rel="modulepreload" href="./lookstudio.js?v=20261216cut" />
   <link rel="modulepreload" href="./lookmath.js?v=20261215d" />
   <link rel="modulepreload" href="../mediaviewer.js" />
   <link rel="modulepreload" href="../quick.js" />
+  <link rel="modulepreload" href="../webpass.js" />
+  <!-- Модули, которые грузят сами модули выше: без этих строк телефон узнавал о них только по цепочке, ещё два круга
+       по сети, и экран ждал их (Mi 2026-12-21: «грузится по 2–3 секунды»). Тест module-versions.test.mjs сверяет список. -->
+  <link rel="modulepreload" href="./reciters.js?v=20261223pick" />
+  <link rel="modulepreload" href="./recbatch.js?v=20261223tags" />
+  <link rel="modulepreload" href="./ownrec.js?v=20261223pick" />
+  <link rel="modulepreload" href="./cutcompare.js?v=20261220sf2" />
+  <link rel="modulepreload" href="./recmanual.js?v=20261223mp3" />
+  <link rel="modulepreload" href="./themes.js?v=20261220fzm" />
+  <link rel="modulepreload" href="./factory.js?v=20261223voiced" />
+  <link rel="modulepreload" href="./say.js?v=20261223prep" />
+  <link rel="modulepreload" href="./saytext.js?v=20261223prep" />
+  <link rel="modulepreload" href="../save.js" />
+  <link rel="modulepreload" href="../logostyle.js" />
+  <link rel="modulepreload" href="../tgwindow.js" />
+  <link rel="modulepreload" href="../backstack.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="/app/engine.js?v=20261217a"></script>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&display=swap" />
+  <!-- Без Telegram сверху полоса под свою кнопку «назад» (tgwindow.js); класс ставится до первой отрисовки, без скачка. -->
+  <script>if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) document.documentElement.classList.add("web");</script>
+  <!-- Настройки экрана спрашиваются сразу, пока грузятся модули: раньше запрос уходил, только когда загрузились все они,
+       и экран ждал ответа ещё полсекунды-секунду. quran.js берёт этот ответ (earlyConfig) и не спрашивает второй раз.
+       Стоит до шрифтов Google: скрипт после таблицы стилей ждал бы её загрузки. -->
+  <script>
+    (function () {
+      try {
+        var tg = window.Telegram && window.Telegram.WebApp;
+        var init = (tg && tg.initData) || localStorage.getItem("factoryPass") || "";
+        var pid = new URLSearchParams(location.search).get("project");
+        var path = "/quran/config" + (pid ? "?project=" + encodeURIComponent(pid) : "");
+        if (init) window.__qcfg = { path: path, init: init, res: fetch("/api" + path, { headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": init } }) };
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Forum&family=Golos+Text:wght@500;700&family=Tenor+Sans&family=Cormorant+Garamond:wght@600&family=Manrope:wght@700&family=Prata&family=Old+Standard+TT:wght@700&family=El+Messiri:wght@700&family=Ysabeau:wght@600&family=Marcellus&family=Cinzel:wght@600&family=Aref+Ruqaa:wght@700&family=Amiri:wght@400;700&family=Amiri+Quran&family=Scheherazade+New:wght@700&family=Noto+Naskh+Arabic:wght@700&family=Lateef:wght@700&family=Noto+Kufi+Arabic:wght@800&family=Harmattan:wght@700&family=IBM+Plex+Sans+Arabic:wght@700&family=Noto+Sans+Arabic:wght@700&family=Alice&family=Lora:wght@700&display=swap" />
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
-  <link rel="stylesheet" href="./quran.css?v=20261216tune" />
+  <link rel="stylesheet" href="./quran.css?v=20261223pick" />
+  <link rel="stylesheet" href="./screen.css?v=20261223pick" />
+  <link rel="stylesheet" href="./factory.css?v=20261223prep" />
 </head>
-<body>
+<body class="q1">
+  <!-- «Reels Коран» на одном экране (Mi 2026-12-18, одобренная примерка): строка «сура, аяты · чтец» и «⋯», карусель
+       видов с телефоном и полоской времени, капсулы «что на кадре», слова настроек со стеклянной плашкой, сводка,
+       «Ещё» и «Сделать». Рисует screen.js (кадр — frame.js), данные и сборка — quran.js. Стили — screen.css. -->
+  <div id="app">
+    <div class="q1m">
+      <div class="amb" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
+
+      <div class="top">
+        <button type="button" id="hdr" class="hdr" aria-label="Аяты и чтец" aria-haspopup="dialog">
+          <span id="hv" class="hv"></span><span class="hd" aria-hidden="true">·</span><span id="hs" class="hs"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <button type="button" id="menuBtn" class="gbtn" aria-label="Стиль и сброс" aria-haspopup="menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+        </button>
+      </div>
+
+      <div id="stage" class="stage">
+        <div id="deck" class="dk" role="radiogroup" aria-label="Вид ролика"></div>
+      </div>
+
+      <div id="chips" class="caps" role="group" aria-label="Что на кадре"></div>
+      <div id="words" class="words" role="navigation" aria-label="Настройки кадра"></div>
+
+      <div id="dock" class="dock">
+        <button type="button" id="sum" class="sum" aria-label="Данные ролика"></button>
+        <div class="go">
+          <button type="button" id="moreBtn" class="gl">Ещё</button>
+          <button type="button" id="make" class="make"><i></i><span>Сделать</span></button>
+        </div>
+      </div>
+
+      <div id="plate" class="plate" role="region" aria-label="Настройка">
+        <div id="plGrab" class="pl-grab"></div>
+        <div id="plBody" class="pl-body"></div>
+      </div>
+    </div>
+  </div>
+  <!-- Шапка страниц, которые открываются поверх экрана из прежнего раздела: «Кадры и фото», «Перевод голосом», «Ролик». -->
+  <div id="pgTop" class="q1-top"><div class="tfp-h"><button type="button" id="pgBack" class="tfp-back" aria-label="Назад к экрану">Назад</button><b id="pgTitle"></b><span></span></div></div>
+
+  <!-- Прежний раздел с шагами (Mi 2026-12-18: «не удалять, а пока скрыть, какие-то элементы ещё пригодятся»: «Текст
+       аятов» целиком, рамки тем). Разметка и код остаются как были и держат выбор для ролика; на виду раздела нет
+       (правила body.q1 в screen.css), его куски открываются страницами поверх экрана. -->
   <main class="qmain">
     <header class="qtop">
       <a href="/app/" class="qback" aria-label="На главную">‹</a>
@@ -74,7 +159,7 @@
                  предложения» (Mi 2026-12-11). Если на экране ни аята, ни перевода, строки нет: читается только перевод. -->
             <div class="reveal" data-for="readOn"><div>
               <div class="reveal" data-for="anyText"><div>
-                <div class="tx-row"><span class="tx-l">Читать перевод</span><button type="button" id="trWhen" class="tx-flip" data-v="end"><span>в конце</span></button></div>
+                <div class="tx-row"><span class="tx-l">Читать перевод</span><button type="button" id="trWhen" class="tx-flip" data-v="end"><span>в конце всех аятов</span></button></div>
               </div></div>
               <label class="tx-ck tx-ck-sm"><input id="trText" type="checkbox" checked /><i aria-hidden="true"></i><span>Текст перевода на экране</span></label>
               <!-- Голос перевода (Mi 2026-12-14): готовая запись перевода первой (имя переводчика на странице не пишем, правило 2026-12-13), диктор вторым; нажатие переворачивает. -->
@@ -147,13 +232,17 @@
               <label>Переходы <select id="transition"></select></label>
             </div>
             </div>
-            <label>Как менять кадры <select id="fit"></select><small class="sel-hint" id="fitHint"></small></label>
+            <!-- Выбор строками с подписью мелким шрифтом (Mi 2026-12-20: «написать понятно, как смена кадров»). Скрытое меню
+                 хранит выбор, как раньше. -->
+            <div class="qpick"><div class="qpick-t">Как менять кадры</div><div id="fitList" class="qpick-l" role="radiogroup" aria-label="Как менять кадры"></div>
+              <select id="fit" class="hidden" aria-hidden="true" tabindex="-1"></select><small class="sel-hint hidden" id="fitHint"></small></div>
             <label id="autoRow" class="q sm"><span class="qt"><b>Смена кадра сама</b><small id="autoHint"></small></span><input id="autoShot" type="checkbox" class="switch" checked /></label>
             <label id="shotBox" class="hidden">Смена кадра каждые: <b id="shotV">5</b> с
               <input id="shot" type="range" min="2" max="10" step="0.5" value="5" />
             </label>
             <label class="q sm"><span class="qt"><b>Перемешать кадры</b></span><input id="shuffle" type="checkbox" class="switch" /></label>
-            <label>Если видео короче <select id="slowmo"></select><small class="sel-hint" id="slowmoHint"></small></label>
+            <div class="qpick"><div class="qpick-t">Если видео короче своего места</div><div id="slowmoList" class="qpick-l" role="radiogroup" aria-label="Если видео короче"></div>
+              <select id="slowmo" class="hidden" aria-hidden="true" tabindex="-1"></select><small class="sel-hint hidden" id="slowmoHint"></small></div>
           </div></div>
         </div></div></div>
       </section>
@@ -222,6 +311,9 @@
             <div class="reveal" data-for="titleOn"><div>
               <input id="titleText" type="text" maxlength="80" placeholder="Например: Аят аль-Курси" enterkeyhint="done" />
             </div></div>
+            <!-- «Тема» (Mi 2026-12-17): тема аятов в кадре, в виде заголовка; меняется, когда начинаются аяты другой темы,
+                 как номер аята. Под тумблером — какие темы будут. Только там, где открыты «Аяты по темам». -->
+            <label class="q hidden" id="topicRow"><span class="qt"><b>Тема</b><small id="topicHint"></small></span><input id="topicOn" type="checkbox" class="switch" /></label>
             <button type="button" id="logoLink" class="tx-row tx-nav"><span class="tx-l">Логотип</span><span class="tx-v" id="logoName">…</span><span class="tx-go" aria-hidden="true"></span></button>
           </div>
           <input id="name" type="text" maxlength="60" placeholder="Название проекта" />
@@ -235,6 +327,8 @@
       <div id="summary" class="qdata" aria-label="Данные ролика"></div>
       <button id="go" class="primary qgo" type="button">Собрать ролик</button>
       <div id="progress" class="hidden"><div id="status" class="muted"></div></div>
+      <!-- «Отменить сборку» (Mi 2026-12-21: «нажал, а потом уже увидел, что надо что-то добавить»): видна, пока ролик собирается. -->
+      <button id="cancelBuild" class="qcancel hidden" type="button">Отменить сборку</button>
       <div id="result" class="hidden">
         <video id="resVideo" class="hidden" controls playsinline></video>
         <audio id="resAudio" class="hidden" controls></audio>
@@ -257,56 +351,156 @@
       <div id="defaultsNote" class="muted"></div>
     </section>
 
-    <!-- Тафсир (решение Mi 2026-12-13): отдельная страница поверх Корана, как редактор стиля. Открывается строкой «Тафсир»
-         в шаге «Аяты и чтец». Звучит после аята голосом диктора или своим, текст строками на экране. -->
+    <!-- Тафсир (решение Mi 2026-12-13): отдельная страница поверх Корана, как редактор стиля. С 2026-12-19 (Mi: «подключи
+         его к новому интерфейсу») вид как у шторок единого экрана: группы строк iOS, выбор тафсира списком по видам.
+         Звучит после аятов голосом диктора или своим, текст строками на экране. -->
     <section id="tafsirSec" class="tfp" role="dialog" aria-modal="true" aria-labelledby="tfpTitle">
       <div class="tfp-h"><button type="button" id="tfBack" class="tfp-back" aria-label="Назад к Корану">Назад</button><b id="tfpTitle">Тафсир</b><span></span></div>
       <div class="tfp-b">
-          <label class="q"><span class="qt"><b>Тафсир после аята</b></span><input id="tafsirOn" type="checkbox" class="switch" /></label>
-          <div class="reveal" data-for="tafsirOn"><div>
-            <label>Чей тафсир <select id="tafsir"></select></label>
+        <div class="tf-grp">
+          <label class="tf-li"><span class="tf-nm">Тафсир после аятов</span><input id="tafsirOn" type="checkbox" class="switch" /></label>
+        </div>
+        <p class="tf-note">После чтения аятов звучит толкование: голосом диктора или вашим. Текст можно поправить.</p>
+        <div class="reveal" data-for="tafsirOn"><div>
+          <!-- Выбор держит скрытый список (его читают сохранение и сборка); на виду строки #tfList. -->
+          <select id="tafsir" hidden aria-hidden="true" tabindex="-1"></select>
+          <div id="tfList"></div>
 
-            <div class="qsec">Текст</div>
-            <div class="seg" id="tfModeSeg">
-              <button type="button" data-v="full" class="on">Полный текст</button>
-              <button type="button" data-v="summary">Выжимка</button>
+          <div class="tf-sec">Текст</div>
+          <!-- Перевод арабского тафсира нейросетью в манере автора книги (Mi 2026-12-19, пока только у Mi). -->
+          <div id="tfRuGrp" class="hidden">
+            <div class="tf-grp">
+              <label class="tf-li"><span class="tf-nm">На русском (перевод ИИ)</span><input id="tfRu" type="checkbox" class="switch" /></label>
             </div>
-            <div id="tfSumBox" class="tfsum hidden">
-              <div class="tflen" id="tfLen">
-                <button type="button" data-s="30">30 с</button><button type="button" data-s="45">45 с</button><button type="button" data-s="60" class="on">1 мин</button><button type="button" data-s="90">1,5 мин</button>
+            <p class="tf-note">ИИ переводит текст целиком, в манере автора книги. Аяты остаются на арабском. Прочитайте перевод перед сборкой.</p>
+          </div>
+          <div class="seg tf-seg" id="tfModeSeg">
+            <button type="button" data-v="full" class="on">Полный текст</button>
+            <button type="button" data-v="summary">Выжимка</button>
+            <button type="button" data-v="quotes" id="tfQuotesBtn" class="hidden">Цитаты</button>
+            <button type="button" data-v="analysis" id="tfAnaBtn" class="hidden">Разбор</button>
+          </div>
+          <div id="tfSumBox" class="tfsum hidden">
+            <div class="tflen" id="tfLen">
+              <button type="button" data-s="30">30 с</button><button type="button" data-s="45">45 с</button><button type="button" data-s="60" class="on">1 мин</button><button type="button" data-s="90">1,5 мин</button>
+            </div>
+            <button type="button" id="tfSummarize" class="tf-again">Сделать выжимку заново</button>
+            <p class="tf-note">Выжимку делает ИИ только из текста тафсира. Прочитайте её перед сборкой.</p>
+          </div>
+          <!-- «Цитаты из тафсиров» (Mi 2026-12-19, пока только владельцу): дословные кусочки книг, разложенные по аятам. -->
+          <div id="tfQuoteBox" class="hidden">
+            <p class="tf-note">Кусочки берутся из книг слово в слово, ИИ только выбирает их. Арабские книги переведены: оригинал под кнопкой «Оригинал».</p>
+            <!-- Что ищет ИИ (Mi 2026-12-19): «Ключевые цитаты», «Логика связки»; позже грамматика, хадисы и сира. -->
+            <div class="tf-sec">Что искать</div>
+            <div class="seg tf-seg hidden" id="tqModeSeg"></div>
+            <p id="tqModeAbout" class="tf-note"></p>
+            <div class="tf-sec">Книги</div>
+            <div id="tqBooks"></div>
+            <div class="tf-sec">Темы</div>
+            <div id="tqTags" class="tq-tags" role="group" aria-label="Темы цитат"></div>
+            <div class="tf-grp">
+              <label class="tf-li tq-book"><span class="tf-nm">Называть книгу<small>«Ибн Касир: …» перед каждой цитатой</small></span><input id="tqName" type="checkbox" class="switch" checked /></label>
+              <button type="button" id="tqFind" class="tf-li tf-act">Найти цитаты</button>
+            </div>
+            <div id="tqState" class="tf-note" aria-live="polite"></div>
+            <div id="tqList"></div>
+            <!-- «Блокнот к связке аятов» (Mi 2026-12-19): отобранное хранится по аятам навсегда, отсюда — в ролик. -->
+            <div class="tf-sec tq-nbsec" id="tqNbTitle">Блокнот к связке</div>
+            <div id="tqNbHead" class="tq-picked hidden">
+              <span id="tqNbN"></span>
+              <button type="button" id="tqNbUndo" class="tflink hidden">Вернуть</button>
+              <button type="button" id="tqNbCopy" class="tflink">Копировать</button>
+            </div>
+            <div id="tqNb"></div>
+            <div class="tf-grp tq-nball"><button type="button" id="tqNbAll" class="tf-li tf-act">Все цитаты блокнота в ролик</button></div>
+            <!-- «Паспорт ролика» (Mi 2026-12-19): страница источников цитат, QR-код на неё в кадре и ссылка в описании. -->
+            <div class="tf-grp">
+              <label class="tf-li tq-book"><span class="tf-nm">Паспорт ролика<small>QR-код в кадре и ссылка в описании: книги, авторы и арабский оригинал цитат</small></span><input id="tqPassport" type="checkbox" class="switch" checked /></label>
+            </div>
+            <div class="tf-sec">Текст для ролика</div>
+          </div>
+          <!-- «Языковой разбор аята» (Mi 2026-12-20, по его образцу аль-Фатихи 1:1): ИИ по языковым тафсирам, промпт правит Mi. -->
+          <div id="tfAnaBox" class="hidden">
+            <p class="tf-note">ИИ разбирает каждый аят по смысловым словосочетаниям только по текстам отмеченных книг. Аят и перевод Кулиева — из источника, как есть.</p>
+            <div class="tf-sec">Книги</div>
+            <div id="taBooks"></div>
+            <p id="taBooksNote" class="tf-note"></p>
+            <div class="tf-sec">Промпт</div>
+            <div class="tf-grp">
+              <button type="button" id="taPromptBtn" class="tf-li tf-go" aria-expanded="false"><span class="tf-nm">Промпт разбора</span><span class="tf-val" id="taPromptState">…</span><i class="tf-chev" aria-hidden="true"></i></button>
+            </div>
+            <div id="taPromptBox" class="hidden">
+              <div class="tfedit">
+                <div class="tftools">
+                  <button type="button" id="taPromptCopy" class="tflink">Скопировать</button>
+                  <button type="button" id="taPromptPaste" class="tflink">Вставить</button>
+                  <span class="grow"></span>
+                  <button type="button" id="taPromptReset" class="tflink">Исходный</button>
+                </div>
+                <textarea id="taPrompt" rows="16" spellcheck="false" placeholder="Промпт разбора"></textarea>
+                <div class="tfmeta"><span id="taPromptMeta"></span><button type="button" id="taPromptSave" class="tflink" disabled>Сохранить</button></div>
               </div>
-              <button type="button" id="tfSummarize" class="secondary">Заново</button>
-              <p class="muted tfnote">Выжимку делает ИИ из тафсира. Прочитайте её перед сборкой.</p>
+              <p class="tf-note">Вставьте свой промпт и нажмите «Сохранить». Аят, перевод Кулиева и тексты книг программа добавляет к нему сама.</p>
             </div>
-            <div class="tfedit">
-              <textarea id="tafsirEdit" rows="9" spellcheck="false" placeholder="Текст тафсира. Его можно поправить."></textarea>
-              <div class="tfmeta"><span id="tafsirMeta"></span><button type="button" id="tafsirReload" class="tflink">Исходный текст</button></div>
+            <div class="tf-grp"><button type="button" id="taRun" class="tf-li tf-act">Сделать разбор</button></div>
+            <div id="taState" class="tf-note" aria-live="polite"></div>
+            <div id="taList"></div>
+            <div class="tf-grp hidden" id="taNextGrp"><button type="button" id="taNext" class="tf-li tf-act">Далее</button></div>
+            <div class="tf-grp hidden" id="taCopyAllGrp"><button type="button" id="taCopyAll" class="tf-li tf-act">Скопировать весь разбор</button></div>
+            <div class="tf-sec">Текст для ролика</div>
+          </div>
+          <div class="tfedit">
+            <!-- Отменить, вернуть и «Скопировать всё» (Mi 2026-12-19): случайно напечатанные буквы убираются стрелкой. -->
+            <div class="tftools">
+              <button type="button" id="tfUndo" class="tfic" aria-label="Отменить" disabled><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+              <button type="button" id="tfRedo" class="tfic" aria-label="Вернуть" disabled><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+              <span class="grow"></span>
+              <button type="button" id="tfCopy" class="tflink">Скопировать всё</button>
             </div>
+            <textarea id="tafsirEdit" rows="20" spellcheck="false" placeholder="Текст тафсира. Его можно поправить."></textarea>
+            <div class="tfmeta"><span id="tafsirMeta"></span><button type="button" id="tafsirReload" class="tflink">Исходный текст</button></div>
+          </div>
+          <!-- Mi 2026-12-23: «подготовить для диктора не могу увидеть» — кнопка стоит прямо под текстом, пока его не подготовили. -->
+          <button type="button" id="tfPrep" class="say-prep hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4l1.7 4.6a3 3 0 0 0 1.7 1.7L19 12l-4.6 1.7a3 3 0 0 0-1.7 1.7L11 20l-1.7-4.6a3 3 0 0 0-1.7-1.7L3 12l4.6-1.7a3 3 0 0 0 1.7-1.7zM19 3v4M17 5h4"/></svg><span>Подготовить для диктора</span></button>
 
-            <div class="qsec">Голос</div>
-            <!-- Голос диктора настраивается в «Настройки → Настройка голоса» (просьба владельца 2026-12-11); здесь только строка с ним. -->
-            <button type="button" id="tfVoiceLink" class="tx-row tx-nav"><span class="tx-l">Диктор</span><span class="tx-v" id="tfVoiceName">…</span><span class="tx-go" aria-hidden="true"></span></button>
-            <label class="q sm"><span class="qt"><b>Прочитаю сам</b></span><input id="tfSelf" type="checkbox" class="switch" /></label>
+          <div class="tf-sec">Голос</div>
+          <!-- Голос диктора настраивается в «Настройки → Настройка голоса» (просьба владельца 2026-12-11); здесь только строка с ним. -->
+          <div class="tf-grp">
+            <!-- «Текст для диктора» (Mi 2026-12-23): ударения, арабские слова и интонация перед озвучкой, saytext.js. -->
+            <button type="button" id="tfSay" class="tf-li tf-go"><span class="tf-nm">Текст для диктора</span><span class="tf-val" id="tfSayState">…</span><i class="tf-chev" aria-hidden="true"></i></button>
+            <button type="button" id="tfVoiceLink" class="tf-li tf-go"><span class="tf-nm">Диктор</span><span class="tf-val" id="tfVoiceName">…</span><i class="tf-chev" aria-hidden="true"></i></button>
+            <label class="tf-li"><span class="tf-nm">Прочитаю сам</span><input id="tfSelf" type="checkbox" class="switch" /></label>
             <div class="reveal" data-for="tfSelf"><div id="tfOwn">
               <div class="tfrec">
                 <button type="button" id="tfRec" class="secondary"><i class="dot"></i><span>Записать</span></button>
                 <label class="file small tffile"><input id="tfFile" type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus" /><span>Из файла</span></label>
               </div>
-              <div id="tfRecState" class="muted tfnote"></div>
+              <div id="tfRecState" class="tf-note"></div>
             </div></div>
-            <button type="button" id="tfListen" class="secondary">Прослушать</button>
-            <div id="tfPlayer" class="tfplayer hidden">
-              <div class="tfbar"><i id="tfBar"></i></div>
-              <div class="tfpl"><span id="tfPart"></span><button type="button" id="tfStop" class="tflink">■ Стоп</button></div>
-              <audio id="tfAudio" preload="auto"></audio>
-            </div>
+            <!-- Mi 2026-12-23: бесплатный диктор из «Контент-завода» и здесь, «чтобы прослушать перед продакшеном» (say.js). -->
+            <button type="button" id="tfFree" class="tf-li tf-act"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Прослушать бесплатно</span></button>
+            <button type="button" id="tfListen" class="tf-li tf-act">Озвучить диктором</button>
+          </div>
+          <div id="tfPlayer" class="tfplayer hidden">
+            <div class="tfbar"><i id="tfBar"></i></div>
+            <div class="tfpl"><span id="tfPart"></span><button type="button" id="tfStop" class="tflink">■ Стоп</button></div>
+            <audio id="tfAudio" preload="auto"></audio>
+          </div>
+          <!-- Mi 2026-12-23: «что делать после того, как озвучил, прослушал? Тут тупик» — отсюда сразу в предпросмотр с этим голосом. -->
+          <div id="tfDone" class="tf-done hidden">
+            <div class="tf-doneline"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="m7.2 12.4 3.2 3.2 6.4-7"/></svg><span><b id="tfDoneName">Озвучено</b><small>Голос сохранён, после перезагрузки он на месте. В ролик пойдёт он же.</small></span></div>
+            <button type="button" id="tfWatch" class="say-prep"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6a.6.6 0 0 0 .92.5l10.6-6.8a.6.6 0 0 0 0-1L8.92 4.7a.6.6 0 0 0-.92.5z" fill="currentColor"/></svg><span>Смотреть предпросмотр</span></button>
+          </div>
 
-            <label class="q sm"><span class="qt"><b>Текст тафсира на экране</b></span><input id="tafsirShow" type="checkbox" class="switch" checked /></label>
-          </div></div>
+          <div class="tf-sec">В кадре</div>
+          <div class="tf-grp">
+            <label class="tf-li"><span class="tf-nm">Текст тафсира на экране</span><input id="tafsirShow" type="checkbox" class="switch" checked /></label>
+          </div>
+        </div></div>
       </div>
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261217a"></script>
+  <script type="module" src="./quran.js?v=20261223pick"></script>
 </body>
 </html>

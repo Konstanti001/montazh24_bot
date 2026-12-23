@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from align import FRAME, align, cut_points, letters  # noqa: E402
+from align import FRAME, align, cut_points, keep_repeats, letters, pause_cut  # noqa: E402
 
 LET = "ابتثجحخدذرزسشصضطظعغفقكلمنهوي"
 vocab = {"<pad>": 0, "|": 1, "ء": 2}
@@ -68,6 +68,28 @@ for i, a in enumerate(out):
     if i:
         assert out[i - 1]["to"] <= a["from"]
 print("ok", [(a["from"], a["to"]) for a in out])
+
+# «Своя запись» (Mi 2026-12-17): a natural pause between ayahs stays whole, the files meet inside it.
+import copy  # noqa: E402
+own = copy.deepcopy(out)
+for a in own:
+    for k in ("from", "to", "joined", "segments"):
+        a.pop(k, None)
+cut_points(wave, own, None, len(wave) / 16000, keep_pause=2.0)
+for i in range(1, len(own)):
+    assert own[i - 1]["to"] == own[i]["from"], ("pause kept whole", own[i - 1], own[i])
+    assert own[i - 1]["end"] * FRAME <= own[i]["from"] <= own[i]["start"] * FRAME
+# A breath between two silences is a pause too; a long stop is shortened to keepPause, 0.5 s left before the voice.
+assert pause_cut([(10.0, 10.4), (10.6, 11.0)], 2.0) is None
+assert pause_cut([(10.0, 11.5)], 2.0) is None
+to, fr = pause_cut([(10.0, 15.0)], 2.0)
+assert abs(to - 11.5) < 1e-9 and abs(fr - 14.5) < 1e-9, (to, fr)
+to, fr = pause_cut([(10.0, 15.0)], 1.0)
+assert abs((to - 10.0) + (15.0 - fr) - 1.0) < 1e-9, (to, fr)
+# Something read between the silences (more than a breath): it belongs to neither file.
+to, fr = pause_cut([(10.0, 10.5), (12.5, 13.0)], 2.0)
+assert to <= 10.5 and fr >= 12.5, (to, fr)
+print("ok pauses")
 
 # The reciter stops and reads part of an ayah again: each word keeps its last reading, the first one is cut out.
 def synth_seq(items):
@@ -142,3 +164,21 @@ assert res[1]["to"] <= sp[2][0] * FRAME + 0.01, ("first surah ends before the ba
 assert res[2]["from"] >= sp[2][1] * FRAME - 0.01, ("next surah starts after its basmala", res[2]["from"], sp[2][1] * FRAME)
 assert not any(a.get("joined") for a in res), res
 print("juz ok", [(a["from"], a["to"]) for a in res])
+
+# The aligner put an ayah over the one before (Mi 2026-12-17, «-to value smaller than -ss»): every file still runs
+# forward over its own ayah's sound.
+wave = np.zeros(10 * 16000, dtype=np.float32)
+for s, e in ((1.0, 5.0), (3.0, 4.5), (6.0, 8.0)):
+    wave[int(s * 16000):int(e * 16000)] = 0.3 * np.sin(np.arange(int((e - s) * 16000)) / 5)
+wave += 0.001 * rng.standard_normal(len(wave)).astype(np.float32)
+for kp in (0.0, 2.0):
+    over = [{"start": s / FRAME, "end": e / FRAME, "cuts": []} for s, e in ((1.0, 5.0), (3.0, 4.5), (6.0, 8.0))]
+    cut_points(wave, over, None, 10.0, keep_pause=kp)
+    for a in over:
+        assert a["segments"] and all(y > x for x, y in a["segments"]), a
+        assert a["from"] <= a["start"] * FRAME and a["to"] >= a["end"] * FRAME - 0.01, a
+# A repeat kept never moves the ayah's start back over the ayah before it.
+kept = [{"start": 50, "end": 200, "cuts": []}, {"start": 260, "end": 400, "cuts": [(150, 270)]}]
+keep_repeats(kept)
+assert kept[1]["start"] == 200 and not kept[1]["cuts"], kept
+print("ok overlap")

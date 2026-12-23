@@ -7,7 +7,9 @@
   <title>Админка · ИИ-монтажёр</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="/app/engine.js?v=20261217a"></script>
-  <link rel="stylesheet" href="./admin.css?v=20261216a" />
+  <link rel="stylesheet" href="./admin.css?v=20261222eleven" />
+  <!-- Шрифты нашей обложки «Дорожка» (Mi 2026-12-17): Inter для русского и латиницы, Amiri для арабского. -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Amiri:wght@700&amp;display=swap" />
 </head>
 <body>
   <main id="app">
@@ -26,10 +28,20 @@
         </label>
       </header>
       <div class="tiles" id="tiles"></div>
+      <!-- Тариф ElevenLabs (Mi 2026-12-22): видит только владелец, остальным сервер отвечает 403 и панель скрыта. -->
+      <div id="elevenBox" class="panel hidden">
+        <h2>Озвучка ElevenLabs</h2>
+        <div id="eleven"></div>
+      </div>
       <div class="panel">
         <h2>Воронка: где отваливаются</h2>
         <div id="funnel"></div>
         <p class="muted small">Шаги записываются с 28 ноября 2026 года. Более ранние действия видны только в роликах пользователей.</p>
+      </div>
+      <div class="panel">
+        <h2>Переходы по ссылкам и QR-кодам</h2>
+        <div id="links"></div>
+        <p class="muted small">Считаются с 21 декабря 2026 года: у каждой ссылки и QR-кода в ролике своя метка. «Новых» — человек впервые открыл бота по этой ссылке.</p>
       </div>
       <div class="panel">
         <h2>По дням</h2>
@@ -65,9 +77,49 @@
       </div>
       <div id="rcOne" class="hidden">
         <button id="rcBack" class="link">← Чтецы</button>
-        <input id="rcName" class="field big" type="text" maxlength="60" aria-label="Имя чтеца по-русски" />
+        <input id="rcName" class="field big" type="text" maxlength="60" placeholder="Имя по-русски" aria-label="Имя чтеца по-русски" />
         <input id="rcAr" class="field" type="text" maxlength="60" dir="auto" placeholder="Имя по-арабски (для кадра)" aria-label="Имя чтеца по-арабски" />
         <label class="access" for="rcPublic"><span>Показывать всем<small class="muted">Выключено: чтеца видят только админы</small></span><input id="rcPublic" type="checkbox" class="sw" /></label>
+        <!-- Данные записей (Mi 2026-12-20): как подписан каждый файл суры и какая у него обложка, сразу на всех сурах. -->
+        <div id="rcMeta" class="panel meta">
+          <h2>Данные записей</h2>
+          <p class="muted small">Так подписан каждый файл суры: в MP3, который вы скачиваете, в MP3 от бота и в «Кто читает». Меняется сразу у всех сур.</p>
+          <div class="mrow">
+            <div id="rcCoverPrev" class="cprev" aria-hidden="true"></div>
+            <div class="mtext">
+              <div id="rcPrevTitle" class="ptitle"></div>
+              <div id="rcPrevArtist" class="muted"></div>
+              <div id="rcPrevAlbum" class="muted small"></div>
+            </div>
+          </div>
+          <label class="lbl">Кто читает латиницей</label>
+          <input id="rcEn" class="field" type="text" maxlength="60" placeholder="Например: Mishary Rashid Alafasy" aria-label="Имя чтеца латиницей" />
+          <button id="rcTr" class="link">Перевести имя на другие языки</button>
+          <label class="lbl">Язык подписей</label>
+          <div class="chips" id="rcLang">
+            <button data-v="ru" class="chip">Русский</button>
+            <button data-v="ar" class="chip">العربية</button>
+            <button data-v="en" class="chip">English</button>
+          </div>
+          <label class="lbl" for="rcForm">Название файла</label>
+          <select id="rcForm" class="field"></select>
+          <label class="lbl" for="rcAlbum">Альбом</label>
+          <input id="rcAlbum" class="field" type="text" maxlength="80" aria-label="Альбом" />
+          <label class="lbl">Обложка</label>
+          <div class="chips wrap" id="rcCover">
+            <button data-v="ours" class="chip">Наша, с названием суры</button>
+            <button data-v="one" class="chip">Одна картинка на все</button>
+            <button data-v="files" class="chip">Из файлов</button>
+            <button data-v="" class="chip">Без обложки</button>
+          </div>
+          <input id="rcCoverFile" type="file" accept="image/*" class="hidden" />
+          <p id="rcCoverNote" class="muted small"></p>
+          <button id="rcApply" class="primary wide">Применить ко всем сурам</button>
+          <div id="rcApplyBar" class="bar hidden"><i></i></div>
+          <p id="rcApplyNote" class="muted small"></p>
+          <button id="rcTags" class="link">Посмотреть, что вшито в файлах</button>
+          <p id="rcTagsNote" class="muted small"></p>
+        </div>
         <input id="rcFiles" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac" class="hidden" />
         <button id="rcPick" class="primary wide">Выбрать файлы сур или джузов</button>
         <div id="rcPickBox" class="panel hidden">
@@ -109,6 +161,8 @@
       </div>
       <!-- Доступ к пробным частям «Коран → Reels» (решение Mi 2026-12-13): перевод голосом и тафсир. -->
       <label class="access" for="qxOn"><span>Коран: перевод и тафсир<small id="qxNote" class="muted"></small></span><input id="qxOn" type="checkbox" class="sw" /></label>
+      <!-- Библиотека тафсиров и «Цитаты» (Mi 2026-12-19): владелец вшит в код, другим открывает админ. -->
+      <label class="access" for="tlOn"><span>Библиотека тафсиров и цитаты<small id="tlNote" class="muted"></small></span><input id="tlOn" type="checkbox" class="sw" /></label>
       <div id="giveBox" class="give hidden">
         <label for="giveN" class="muted">Сколько роликов начислить (минус, чтобы списать)</label>
         <div class="giverow"><input id="giveN" type="number" value="3" step="1" min="-1000" max="1000" /><button id="giveOk" class="primary">Начислить</button></div>
@@ -131,7 +185,7 @@
     <button data-tab="reciters">Чтецы</button>
     <button data-tab="errors">Ошибки</button>
   </nav>
-  <script src="./admin.js?v=20261215c"></script>
-  <script src="./reciters.js?v=20261216a"></script>
+  <script src="./admin.js?v=20261222eleven"></script>
+  <script src="./reciters.js?v=20261220meta"></script>
 </body>
 </html>

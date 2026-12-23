@@ -4,8 +4,35 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>ИИ-монтажёр</title>
+  <!-- Ярлык на экране «Домой» (Mi 2026-12-21): страница, открытая в браузере по ссылке из бота, ставится как приложение
+       со своей иконкой и названием. В Telegram эти строки ничего не меняют. -->
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-180.png" />
+  <meta name="theme-color" content="#121316" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Firdaws" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <!-- Скрипты главной грузятся сразу, а не по цепочке (app.js → его модули → logostyle.js): два круга по сети меньше
+       (Mi 2026-12-21: «грузится по 2–3 секунды»). Тест module-versions.test.mjs сверяет список с импортами. -->
+  <link rel="modulepreload" href="./app.js?v=20261222pub" />
+  <link rel="modulepreload" href="./webpass.js" />
+  <link rel="modulepreload" href="./voicesettings.js" />
+  <link rel="modulepreload" href="./accordion.js" />
+  <link rel="modulepreload" href="./prefsheet.js" />
+  <link rel="modulepreload" href="./backstack.js" />
+  <link rel="modulepreload" href="./logosettings.js" />
+  <link rel="modulepreload" href="./logostyle.js" />
+  <link rel="modulepreload" href="./subsettings.js?v=20261221qr" />
+  <link rel="modulepreload" href="./quick.js" />
+  <link rel="modulepreload" href="./save.js" />
+  <link rel="modulepreload" href="./tgwindow.js" />
+  <link rel="modulepreload" href="./logofonts.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="/app/engine.js?v=20261217a"></script>
+  <!-- Без Telegram сверху полоса под свою кнопку «назад» (tgwindow.js); класс ставится до первой отрисовки, без скачка. -->
+  <script>if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) document.documentElement.classList.add("web");</script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&amp;text=Firdaws%20Studio&amp;display=swap" />
   <!-- Шрифты логотипа (logofonts.js): только буквы названия на трёх письменностях. -->
@@ -33,10 +60,20 @@
         <div class="logo" id="logo">Firdaws Studio</div>
         <div class="tagline">AI Content Factory</div>
       </header>
-      <div class="tiles">
+      <div class="tiles" id="tiles">
         <button id="tileQuran" class="tile wide gold soon" data-go="quran" type="button"><span class="sheen" aria-hidden="true"></span><span class="glint" aria-hidden="true"></span><span class="medal" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M16 10.5c-2.6-1.9-5.8-2.4-9-2v13c3.2-.4 6.4.1 9 2 2.6-1.9 5.8-2.4 9-2v-13c-3.2-.4-6.4.1-9 2z"/><path d="M16 10.5v13"/></svg></span><span class="tt"><b>Коран → Reels</b><em>Аят, чтец, перевод и красивый фон</em></span><span class="badge" id="quranBadge">Скоро</span></button>
-        <button class="tile wide" data-go="video" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎬</span><span class="tt"><b>Видео → Reels</b><em>Загрузите видео: уберём паузы, добавим субтитры, перевод, музыку и эффекты</em></span></button>
-        <button id="tileText" class="tile wide soon" data-go="text" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎙</span><span class="tt"><b>Текст или аудио → Reels</b><em class="tsub">Озвучим ваш текст или возьмём готовое аудио · скоро</em></span></button>
+        <!-- Mi 2026-12-20: «Видео» и «Текст или аудио» скрыты для всех, даже для владельца. -->
+        <button class="tile wide hidden" data-go="video" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎬</span><span class="tt"><b>Видео → Reels</b><em>Загрузите видео: уберём паузы, добавим субтитры, перевод, музыку и эффекты</em></span></button>
+        <button id="tileText" class="tile wide soon hidden" data-go="text" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🎙</span><span class="tt"><b>Текст или аудио → Reels</b><em class="tsub">Озвучим ваш текст или возьмём готовое аудио · скоро</em></span></button>
+        <!-- «Контент-завод» (Mi 2026-12-20): циклы Коран-рилсов, плитка видна только владельцу; ткань убрана по слову Mi. -->
+        <button id="tileFactory" class="tile wide hidden" data-go="factory" type="button"><span class="sheen" aria-hidden="true"></span><span class="ti">🏭</span><span class="tt"><b>Контент-завод</b><em>Треды Коран-рилсов: посты про запас, проверка, озвучка и монтаж</em></span></button>
+      </div>
+      <!-- Вход без Telegram (браузер, ярлык на экране «Домой»): только когда пропуска нет (app.js, showWebLogin). -->
+      <div id="webLogin" class="web-login hidden">
+        <div class="set-cap">Вход без Telegram</div>
+        <div class="setlist"><input id="webLink" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Вставьте ссылку из бота" aria-label="Ссылка из бота" /></div>
+        <p class="set-foot">В боте: /start → «📲 Ярлык на экран «Домой»». Ссылка действует 10 минут, потом вход запоминается.</p>
+        <button id="webEnter" type="button" class="primary">Войти</button>
       </div>
       <!-- Shown once the user has at least one project. -->
       <button id="allProjects" class="myproj hidden" type="button"><span>📁 Мои проекты</span><b id="projCount"></b><span class="arr">›</span></button>
@@ -266,8 +303,18 @@
       <div class="set-cap">Картинка</div>
       <div class="setlist">
           <button type="button" class="setitem" id="setLogo"><span class="si-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 7.500l1.400 3.100 3.100 1.400-3.100 1.400L12 16.500l-1.400-3.100-3.100-1.400 3.100-1.400z"/></svg></span><span class="si-t"><b>Логотип</b><small class="logoName">Загрузить, включить или выключить</small></span><span class="si-go" aria-hidden="true"></span></button>
+          <!-- «QR-код» (Mi 2026-12-21: «раздел… в настройках, редактор QR-кода»): там, где QR-код есть в роликах Корана. -->
+          <button type="button" class="setitem hidden" id="setQr"><span class="si-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.6"/><path d="M14 14h2.6v2.6H14zM17.9 17.9h2.6v2.6h-2.6zM14 19.2v1.3M20.5 14v1.3"/></svg></span><span class="si-t"><b>QR-код</b><small id="setQrName">Вид, размер, место и подпись кода в роликах</small></span><span class="si-go" aria-hidden="true"></span></button>
           <button type="button" class="setitem" id="setStock"><span class="si-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="8.500" cy="10" r="1.500"/><path d="M3.500 17l5-4.500 3.500 3 3-2.500 5.500 4.500"/></svg></span><span class="si-t"><b>Стоки</b><small id="setStockName">Откуда брать кадры</small></span><span class="si-go" aria-hidden="true"></span></button>
           <button type="button" class="setitem" id="setMotion"><span class="si-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.900 5.100L19 10l-5.100 1.900L12 17l-1.900-5.100L5 10l5.100-1.900zM18.500 15.500l.8 2.200 2.200.8-2.200.8-.8 2.200-.8-2.200-2.200-.8 2.200-.8z"/></svg></span><span class="si-t"><b>Моушн-дизайн</b><small id="setMotionName">Цвета графики</small></span><span class="si-go" aria-hidden="true"></span></button>
+      </div>
+      <!-- «Публикации» (Mi 2026-12-22): соцсети, галочки «куда публиковать» и очередь — отдельный экран /app/publish/.
+           Группа видна тем, кому открыта публикация (me.publish). -->
+      <div id="setPublishGroup" class="hidden">
+      <div class="set-cap">Соцсети</div>
+      <div class="setlist">
+          <button type="button" class="setitem" id="setPublish"><span class="si-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5L10 14M20.5 3.5l-6.5 17-4-6.5-6.5-4z"/></svg></span><span class="si-t"><b>Публикации</b><small id="setPublishName">Куда и когда выходят ролики, очередь</small></span><span class="si-go" aria-hidden="true"></span></button>
+      </div>
       </div>
       <div class="set-cap"><span>Моя музыка</span><span id="libCount"></span></div>
       <div class="setlist">
@@ -301,6 +348,6 @@
     </div>
   </div>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./app.js?v=20261216r"></script>
+  <script type="module" src="./app.js?v=20261222pub"></script>
 </body>
 </html>

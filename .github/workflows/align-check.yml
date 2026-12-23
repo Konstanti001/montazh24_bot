@@ -46,7 +46,7 @@ jobs:
       - name: "«Своя запись»: find the ayahs of real recitation pieces"
         env:
           ALIGN_MODEL: /tmp/align-model
-        run: python media-engine/align/find_check.py ${{ inputs.find || '7:9:128-129 6:1:1-7+9:128-129 7:2:255-255 2:19:1-15 6:5:109-120 7:112:1-4+113:1-5+114:1-6 2:55:13-16 1:55:13-16 7:67:1-5 7:36:1-12 2:3:190-194 4:89:1-10' }}
+        run: python media-engine/align/find_check.py ${{ inputs.find || '7:9:128-129 6:1:1-7+9:128-129 7:2:255-255 2:19:1-15 6:5:109-120 7:112:1-4+113:1-5+114:1-6 2:55:13-16 1:55:13-16 7:67:1-5 7:36:1-12 2:3:190-194 4:89:1-10 7:1:2-7+109:1-6 7:1:2-7+87:1-19' }}
       - name: Real recitations
         env:
           ALIGN_MODEL: /tmp/align-model

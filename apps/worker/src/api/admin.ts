@@ -1,10 +1,12 @@
 import { Hono } from "hono";
 import type { Env } from "../env.ts";
-import { isAdmin, quota, quranExtras, type UserRow } from "../lib/db.ts";
+import { isAdmin, isOwner, quota, quranExtras, tafsirLib, type UserRow } from "../lib/db.ts";
 import { estimateCostUsd, FUNNEL, STAGE_LABELS, STEP_LABELS, type Step } from "../lib/events.ts";
+import { ELEVEN_BILLING_URL, elevenPlan, planErrorText } from "../lib/eleven-plan.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { reciters } from "./admin-reciters.ts";
+import { START_SOURCES, startSource, type StartSource } from "@montazher/shared";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 const DAY_MS = 24 * 3600 * 1000;
@@ -34,13 +36,13 @@ function periodStart(raw: string | undefined, now = Date.now()): { days: number;
 admin.get("/stats", async (c) => {
   const { days, since } = periodStart(c.req.query("days"));
   const db = c.env.DB;
-  const [funnelRows, usersAll, usersNew, active, done, failed, textEdits, errorRows, otherFails, daily] = await Promise.all([
+  const [funnelRows, usersAll, usersNew, active, done, failed, textEdits, errorRows, otherFails, daily, starts] = await Promise.all([
     db.prepare(`SELECT step, COUNT(DISTINCT user_id) AS n FROM events WHERE created_at >= ? GROUP BY step`).bind(since).all<{ step: string; n: number }>(),
     db.prepare(`SELECT COUNT(*) AS n FROM users`).first<{ n: number }>(),
     db.prepare(`SELECT COUNT(*) AS n FROM users WHERE created_at >= ?`).bind(since).first<{ n: number }>(),
     db.prepare(`SELECT COUNT(DISTINCT user_id) AS n FROM events WHERE created_at >= ?`).bind(since).first<{ n: number }>(),
     db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(duration_sec), 0) AS sec FROM jobs WHERE status = 'done' AND updated_at >= ?`).bind(since).first<{ n: number; sec: number }>(),
-    db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'error' AND updated_at >= ?`).bind(since).first<{ n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM jobs WHERE status = 'error' AND COALESCE(error, '') != 'cancelled' AND updated_at >= ?`).bind(since).first<{ n: number }>(),
     db.prepare(`SELECT COUNT(*) AS n FROM events WHERE step = 'edit' AND created_at >= ? AND json_extract(detail, '$.kind') LIKE 'словами%'`).bind(since).first<{ n: number }>(),
     db.prepare(
       `SELECT json_extract(detail, '$.stage') AS stage, json_extract(detail, '$.error') AS error, COUNT(*) AS n, MAX(created_at) AS last
@@ -53,6 +55,13 @@ admin.get("/stats", async (c) => {
               SUM(CASE WHEN step = 'done' THEN 1 ELSE 0 END) AS videos
        FROM events WHERE created_at >= ? GROUP BY day ORDER BY day`,
     ).bind(since).all<{ day: number; users: number; videos: number }>(),
+    // Переходы по ссылкам и QR-кодам (Mi 2026-12-21): «/start» со своей меткой; «новый» — аккаунт появился этим переходом.
+    db.prepare(
+      `SELECT json_extract(e.detail, '$.payload') AS p, e.user_id AS uid, COUNT(*) AS n, MIN(e.created_at) AS first, MIN(u.created_at) AS joined
+       FROM events e LEFT JOIN users u ON u.id = e.user_id
+       WHERE e.step = 'start' AND e.created_at >= ? AND json_extract(e.detail, '$.payload') IS NOT NULL
+       GROUP BY p, uid LIMIT 20000`,
+    ).bind(since).all<StartRow>(),
   ]);
 
   const byStep = new Map(funnelRows.results.map((r) => [r.step, r.n]));
@@ -75,8 +84,39 @@ admin.get("/stats", async (c) => {
       ...otherFails.results.map((r) => ({ step: FAIL_STAGE[r.step] ?? r.step, title: STEP_LABELS[r.step as Step] ?? r.step, count: r.n, last: r.last })),
     ].sort((a, b) => b.count - a.count || b.last - a.last),
     daily: daily.results.map((d) => ({ date: new Date(d.day * DAY_MS).toISOString().slice(0, 10), users: d.users, videos: d.videos })),
+    links: linkCounts(starts.results),
   });
 });
+
+/** Тариф ElevenLabs: остаток кредитов и следующее списание. Счёт владельца, поэтому другим админам не показываем. */
+admin.get("/eleven", async (c) => {
+  if (!isOwner(c.env, c.get("user").id)) return c.json({ error: "forbidden" }, 403);
+  if (!c.env.ELEVENLABS_API_KEY) return c.json({ connected: false, url: ELEVEN_BILLING_URL });
+  try {
+    return c.json({ connected: true, url: ELEVEN_BILLING_URL, plan: await elevenPlan(c.env) });
+  } catch (e) {
+    console.error("eleven plan", e);
+    return c.json({ connected: true, url: ELEVEN_BILLING_URL, error: planErrorText(e) });
+  }
+});
+
+export interface StartRow { p: string | null; uid: number; n: number; first: number; joined: number | null }
+/**
+ * Переходы по меткам: сколько раз открыли бот по ссылке, сколько это людей и сколько из них новые (аккаунт появился не
+ * раньше чем за 2 минуты до первого перехода: бот создаёт его на первом сообщении). Каждый источник есть, даже с нулём.
+ */
+export function linkCounts(rows: readonly StartRow[]): { id: StartSource; label: string; clicks: number; users: number; fresh: number }[] {
+  const acc = new Map<StartSource, { clicks: number; users: Set<number>; fresh: Set<number> }>();
+  for (const id of Object.keys(START_SOURCES) as StartSource[]) acc.set(id, { clicks: 0, users: new Set(), fresh: new Set() });
+  for (const r of rows) {
+    const src = startSource(r.p);
+    if (!src) continue;
+    const a = acc.get(src)!;
+    a.clicks += r.n; a.users.add(r.uid);
+    if (r.joined !== null && r.joined >= r.first - 2 * 60_000) a.fresh.add(r.uid);
+  }
+  return [...acc].map(([id, a]) => ({ id, label: START_SOURCES[id], clicks: a.clicks, users: a.users.size, fresh: a.fresh.size }));
+}
 
 /**
  * «Сборки» (Mi 2026-12-15): the latest builds with how long each part took: waiting in the queue, the server's
@@ -153,7 +193,7 @@ admin.get("/users", async (c) => {
     `SELECT * FROM (
        SELECT u.id, u.username, u.first_name, u.created_at, u.blocked, u.credits,
          (SELECT COUNT(*) FROM jobs j WHERE j.user_id = u.id AND j.status = 'done') AS videos,
-         (SELECT COUNT(*) FROM jobs j WHERE j.user_id = u.id AND j.status = 'error') AS errors,
+         (SELECT COUNT(*) FROM jobs j WHERE j.user_id = u.id AND j.status = 'error' AND COALESCE(j.error, '') != 'cancelled') AS errors,
          COALESCE((SELECT MAX(e.created_at) FROM events e WHERE e.user_id = u.id), (SELECT MAX(j.updated_at) FROM jobs j WHERE j.user_id = u.id), u.created_at) AS last_seen
        FROM users u
      ) WHERE ?1 IS NOT NULL AND ${filter}
@@ -192,10 +232,11 @@ admin.get("/users/:id", async (c) => {
       id: u.id, username: u.username, firstName: u.first_name, language: u.language, createdAt: u.created_at,
       blocked: Boolean(u.blocked), isAdmin: isAdmin(c.env, u.id), credits: u.credits, renderLeft: q.unlimited ? null : q.total,
       quranExtras: quranExtras(c.env, u),
+      tafsirLib: tafsirLib(c.env, u), owner: isOwner(c.env, u.id),
     },
     totals: {
       videos: jobs.results.filter((j) => j.status === "done").length,
-      errors: jobs.results.filter((j) => j.status === "error").length,
+      errors: jobs.results.filter((j) => j.status === "error" && j.error !== "cancelled").length,
       edits: jobs.results.filter((j) => j.paid_with === "edit").length,
     },
     events: await Promise.all(
@@ -297,6 +338,21 @@ admin.post("/users/:id/quran-extras", async (c) => {
   const r = await c.env.DB.prepare(`UPDATE users SET quran_extras = ? WHERE id = ?`).bind(on ? 1 : 0, id).run();
   if (!r.meta.changes) return c.json({ error: "not_found" }, 404);
   return c.json({ ok: true, quranExtras: on || isAdmin(c.env, id) });
+});
+
+/**
+ * «Библиотека тафсиров и цитаты» (Mi 2026-12-19): open or close the tafsir library (classical tafsirs, hadiths, the AI
+ * translation) and the quotes for one account, found in the user list by @username. Opening it also opens the tafsir
+ * page («Коран: перевод и тафсир»). The owner has it always.
+ */
+admin.post("/users/:id/tafsir-lib", async (c) => {
+  const id = Number(c.req.param("id"));
+  const { on } = await c.req.json<{ on?: boolean }>().catch(() => ({ on: undefined }));
+  if (!Number.isSafeInteger(id) || typeof on !== "boolean") return c.json({ error: "bad_request" }, 400);
+  const r = await c.env.DB.prepare(on ? `UPDATE users SET tafsir_lib = 1, quran_extras = 1 WHERE id = ?` : `UPDATE users SET tafsir_lib = 0 WHERE id = ?`).bind(id).run();
+  if (!r.meta.changes) return c.json({ error: "not_found" }, 404);
+  const u = await c.env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(id).first<UserRow>();
+  return c.json({ ok: true, tafsirLib: u ? tafsirLib(c.env, u) : on, quranExtras: u ? quranExtras(c.env, u) : on });
 });
 
 function safeJson(s: string): Record<string, unknown> | null {

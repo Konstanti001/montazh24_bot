@@ -2,8 +2,9 @@
 # + Remotion (headless Chromium) for motion graphics templates.
 FROM node:22-bookworm-slim
 
+# libfribidi0: Pillow (seg/qr.py) joins the Arabic letters of the surah name in the QR code «Стекло» through raqm, which needs it.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core ca-certificates python3 python3-venv curl fonts-noto-color-emoji fonts-hosny-amiri \
+ && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core ca-certificates python3 python3-venv curl fonts-noto-color-emoji fonts-hosny-amiri libfribidi0 \
     libnss3 libdbus-1-3 libatk1.0-0 libgbm1 libasound2 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 \
     libatk-bridge2.0-0 libpango-1.0-0 libcairo2 libcups2 fonts-liberation \
  && rm -rf /var/lib/apt/lists/*

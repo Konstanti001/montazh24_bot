@@ -1,10 +1,11 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { EMOJI, frameSize, isEmojiKey, logoPad, type Brandbook, type Phrase, type ReelLabel, type Word } from "@montazher/shared";
-import { buildAss, type TranslationLine } from "./ass.ts";
+import { EMOJI, frameBars, frameSize, isEmojiKey, logoInStack, logoPad, qrArFont, qrLayoutOfStyle, qrLinesFor, QR_ANIM, QR_LOOK, qrModuleFor, qrRuFont, qrSpan, qrStyleOf, type Brandbook, type Phrase, type QrLayout, type QrPlace, type QrStyle, type ReelLabel, type ReelQr, type Word } from "@montazher/shared";
+import { buildAss, type AssLayout, type TranslationLine } from "./ass.ts";
 import { keepSegments, parseSilences, remapWords, selectExpr, totalLength, wordGaps, type Span } from "./cuts.ts";
 import { probe, run, runOk } from "./ffmpeg.ts";
 import type { MotionClip } from "./motion.ts";
+import qrcode from "qrcode-generator";
 
 export const FPS = 30;
 
@@ -33,6 +34,8 @@ export interface RenderInput {
   keep?: Span[];
   /** Motion graphics: transparent frames drawn by Remotion, laid over the video. */
   motion?: MotionClip[];
+  /** The QR code «Стекло» from `drawQr` (Mi 2026-12-21): its frames, where it stands, when it shows. */
+  qr?: DrawnQr;
   fontsDir: string;
   outputPath: string;
 }
@@ -267,6 +270,99 @@ export function lookFilters(b: Brandbook, cuts: number[]): string[] {
   return f;
 }
 
+/**
+ * The QR code «Стекло» as `drawQr` drew it: the frames of its entrance (the last one is the finished code), the shape of
+ * its glass (the picture under it is blurred), its size and layout, when it shows and where across the frame.
+ */
+export interface DrawnQr { frames: string; mask: string; w: number; h: number; layout: QrLayout; when: ReelQr["when"]; x?: number; place?: QrPlace }
+
+/**
+ * Always a row, the code on the left and the lines on its right, on a window's top edge and in a corner alike (Mi 2026-12-21:
+ * «на примерке он был горизонтально, а сейчас вертикально»). The column stays in `seg/qr.py` for nothing else.
+ */
+export const qrLayoutFor = (_b: Brandbook, _W: number, _H: number, style?: Pick<QrStyle, "look" | "layout">): QrLayout => (style ? qrLayoutOfStyle(style) : "row");
+
+/**
+ * Where the QR code goes (its top left corner, px). A look with a window (Mi 2026-12-21: «QR-код… посередине, чтобы он был
+ * на границе черного и кадра»): its middle on the window's top edge, in the middle across. Otherwise a top corner under the
+ * bar of the Shorts / Reels player (its back arrow, search and «…» take the top ~6 % of a 9:16 frame): the left one (the
+ * logo's usual corner is the right one), or the right one when the logo stands in the top left. Moved across by hand
+ * (`x`, its middle), it keeps its height and stays 4.5 % of the width away from the sides.
+ */
+export function qrSpot(b: Brandbook, W: number, H: number, w: number, h: number, logoY?: number, x?: number, place: QrPlace = "auto"): { x: number; y: number } {
+  const l = b.overlay.logo;
+  const fb = frameBars(b.subtitles.deco, W, H);
+  const mx = Math.round(W * 0.045);
+  // Even places: the 4:2:0 picture under the glass is cut out at even pixels only.
+  const even = (v: number) => 2 * Math.round(v / 2);
+  const side = (cx: number) => even(Math.max(mx, Math.min(W - w - mx, cx - w / 2)));
+  // «Настройки → QR-код» (Mi 2026-12-21): a side picked there; the window's edge keeps its height, the side moves.
+  const picked = place === "auto" ? null : place[1] === "l" ? even(mx) : place[1] === "r" ? even(W - w - mx) : side(W / 2);
+  if (fb.window && fb.top > 0) return { x: x !== undefined ? side(x * W) : picked ?? side(W / 2), y: Math.max(0, even(fb.top * H - h / 2)) };
+  // A logo put into the column of captions (`logoY` from the layout) stands in the middle, out of the way.
+  const logoTopLeft = l.enabled && logoY === undefined && (l.x !== undefined && l.y !== undefined ? l.x < 0.5 && l.y < 0.3 : l.corner === "topLeft");
+  const tall = H / W > 1.5, my = tall ? Math.round(H * 0.075) : mx;
+  // At the bottom: over the player's captions (a 9:16 reel keeps its lowest 14 % for them, as the page's safe zone).
+  const y = place[0] === "b" ? even(H - h - (tall ? Math.round(H * 0.14) : mx)) : even(my);
+  return { x: x !== undefined ? side(x * W) : picked ?? even(logoTopLeft ? W - w - mx : mx), y };
+}
+/** The QR code's top edge as a part of the frame's height, for the logo and the captions that stand under it. */
+export const qrBottom = (spot: { y: number }, h: number, H: number): number => (spot.y + h) / H;
+
+/**
+ * The QR code «Стекло» (seg/qr.py): the code from `qrcode-generator`, version 4 always (one size for any link up to 46
+ * letters), correction Q under a logo (a quarter of the modules may be hidden), M without; the glass, the white tile, the
+ * dots, the logo in the middle, the lines of the surah's facts and the call to action, drawn as the frames of its entrance.
+ */
+export async function drawQr(dir: string, qr: ReelQr, W: number, fontsDir: string, layout: QrLayout, logoPath0?: string): Promise<DrawnQr> {
+  // «Настройки → QR-код» (Mi 2026-12-21): size, lines, caption, fonts, motion, the logo in the middle; older jobs have none.
+  const st = qrStyleOf(qr.style);
+  const logoPath = st.logo ? logoPath0 : undefined;
+  const q = qrcode(QR_LOOK.version as Parameters<typeof qrcode>[0], logoPath ? "Q" : "M");
+  q.addData(qr.text, "Byte");
+  q.make();
+  const n = q.getModuleCount();
+  const rows: string[] = [];
+  for (let r = 0; r < n; r++) { let row = ""; for (let c = 0; c < n; c++) row += q.isDark(r, c) ? "1" : "0"; rows.push(row); }
+  const out = join(dir, "qr");
+  await mkdir(out, { recursive: true });
+  const spec = {
+    rows, mod: qrModuleFor(W, st.size), layout, fonts: fontsDir, logo: logoPath ?? null, look: QR_LOOK, anim: QR_ANIM,
+    lines: qrLinesFor(qr.info, qr.kind, st), fontFiles: { ar: qrArFont(st.arFont).file, ru: qrRuFont(st.ruFont).file }, motion: st.motion,
+  };
+  await writeFile(join(out, "spec.json"), JSON.stringify(spec), "utf8");
+  const python = process.env.SEG_PYTHON ?? "python3";
+  await runOk(python, [join(SEG_DIR, "qr.py"), join(out, "spec.json"), out], "qr");
+  const meta = JSON.parse(await readFile(join(out, "meta.json"), "utf8")) as { w: number; h: number; frames: number };
+  if (!(meta.w > 0 && meta.h > 0 && meta.frames > 0)) throw new Error("qr: no frames");
+  return { frames: join(out, "qr_%03d.png"), mask: join(out, "qrmask.png"), w: meta.w, h: meta.h, layout, when: qr.when, ...(qr.x !== undefined ? { x: qr.x } : {}), place: st.place };
+}
+
+/**
+ * The QR code over the reel (filter graph lines from `[v2]` to `[v2q]`): the picture under the glass blurred inside its
+ * shape (frosted glass), then the frames of the entrance, the last one held to the end; it shows over the whole reel, its
+ * first seconds or its last ones (`qrSpan`), fading in with the glass and out in 300 ms.
+ */
+export function qrFilters(qr: DrawnQr, b: Brandbook, W: number, H: number, dur: number, qrIdx: number, maskIdx: number, logoY?: number): string[] {
+  const { x, y } = qrSpot(b, W, H, qr.w, qr.h, logoY, qr.x, qr.place);
+  const span = qrSpan(qr.when, dur);
+  const to = span.to ?? dur + 1;
+  const out = span.to !== null ? Math.max(span.from + 0.4, span.to - QR_ANIM.outMs / 1000) : null;
+  const fadeOut = out !== null ? `,fade=t=out:st=${out.toFixed(3)}:d=${(QR_ANIM.outMs / 1000).toFixed(3)}:alpha=1` : "";
+  const hold = Math.max(0.1, to - span.from);
+  const sigma = Math.max(4, Math.round(W * 0.011));
+  const cw = Math.min(qr.w, W - x), ch = Math.min(qr.h, H - y);
+  return [
+    `[v2]split[v2m][v2c]`,
+    `[v2c]crop=${cw}:${ch}:${x}:${y},gblur=sigma=${sigma}[qbl0]`,
+    `[${maskIdx}:v]format=gray,crop=${cw}:${ch}:0:0[qmk]`,
+    `[qbl0][qmk]alphamerge,format=rgba,fade=t=in:st=${span.from.toFixed(3)}:d=${(QR_ANIM.plateMs / 1000).toFixed(3)}:alpha=1${fadeOut}[qbl]`,
+    `[v2m][qbl]overlay=${x}:${y}:enable='between(t,${span.from.toFixed(3)},${to.toFixed(3)})'[v2g]`,
+    `[${qrIdx}:v]format=rgba,tpad=stop_mode=clone:stop_duration=${hold.toFixed(3)},setpts=PTS-STARTPTS+${span.from.toFixed(3)}/TB${fadeOut}[qr]`,
+    `[v2g][qr]overlay=${x}:${y}:eof_action=pass[v2q]`,
+  ];
+}
+
 /** Width of the logo picture in the frame: with a shadow the picture is wider than the logo itself. */
 export function logoWidth(l: Brandbook["overlay"]["logo"]): number {
   return Math.round(l.widthPx * (1 + 2 * logoPad(l)));
@@ -371,8 +467,25 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     const m = remapWords([{ w: l.text, start: l.start, end: l.end }], keep)[0];
     return m ? { ...l, start: m.start, end: m.end } : null;
   }).filter((l): l is ReelLabel => Boolean(l));
-  await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText, labels }), "utf8");
+  // A Quran card look puts a logo at its standard middle place into the column of captions (the zone pass of
+  // `buildAss`): it needs the logo's height in the frame and says where the logo's middle goes.
+  const layout: AssLayout = {};
+  const logo0 = b.overlay.logo;
+  let logoH = 0;
+  if (input.logoPath && logo0.enabled && b.subtitles.zones && logoInStack(logo0)) {
+    const li = await probe(input.logoPath).catch(() => null);
+    if (li && li.width > 0 && li.height > 0) logoH = Math.round((logoWidth(logo0) * li.height) / li.width);
+  }
+  // The window's gold thread breaks around the QR code on its edge; a logo at its middle place goes under the code.
+  // The thread breaks only while the code is on screen and where it was moved across.
   const { w: VIDEO_W, h: VIDEO_H } = frameSize(b);
+  let qrBox: { w: number; h: number; layout: QrLayout; x: number; y: number; bottom: boolean; from: number; to: number | null } | undefined;
+  if (input.qr) {
+    const sp = qrSpot(b, VIDEO_W, VIDEO_H, input.qr.w, input.qr.h, undefined, input.qr.x, input.qr.place);
+    const span = qrSpan(input.qr.when, outDur);
+    qrBox = { w: input.qr.w, h: input.qr.h, layout: input.qr.layout, x: sp.x + input.qr.w / 2, y: sp.y, bottom: sp.y + input.qr.h / 2 > VIDEO_H / 2, from: span.from, to: span.to };
+  }
+  await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText, labels, ...(logoH ? { logo: { h: logoH } } : {}), ...(qrBox ? { qr: qrBox } : {}), out: layout }), "utf8");
 
   const args: string[] = ["-hide_banner", "-nostats", "-y", "-i", input.sourcePath];
   let idx = 1;
@@ -407,6 +520,14 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   if (useLogo) {
     args.push("-i", input.logoPath!);
     logoIdx = idx++;
+  }
+  let qrIdx = -1, qrMaskIdx = -1;
+  if (input.qr) {
+    args.push("-framerate", String(QR_ANIM.fps), "-i", input.qr.frames);
+    qrIdx = idx++;
+    // The glass's shape, as long as the reel: the picture under it is blurred inside this shape.
+    args.push("-loop", "1", "-framerate", String(QR_ANIM.fps), "-t", (outDur + 1).toFixed(3), "-i", input.qr.mask);
+    qrMaskIdx = idx++;
   }
   const bgFilter = input.maskPath ? backgroundFilter(b) : null;
   let maskIdx = -1;
@@ -493,12 +614,17 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     vlast = `vm${i}`;
   });
   g.push(`[${vlast}]null[v2]`);
+  let vq = "v2";
+  if (qrIdx >= 0 && input.qr) {
+    g.push(...qrFilters(input.qr, b, VIDEO_W, VIDEO_H, outDur, qrIdx, qrMaskIdx, layout.logoY));
+    vq = "v2q";
+  }
   if (useLogo) {
     const l = b.overlay.logo;
     g.push(`[${logoIdx}:v]scale=${logoWidth(l)}:-1,format=rgba,colorchannelmixer=aa=${l.opacity.toFixed(2)}[lg]`);
-    g.push(`[v2][lg]overlay=${logoPos(l)}:shortest=0,format=yuv420p[vfin]`);
+    g.push(`[${vq}][lg]overlay=${logoPos(layout.logoY !== undefined ? { ...l, y: layout.logoY } : l)}:shortest=0,format=yuv420p[vfin]`);
   } else {
-    g.push(`[v2]format=yuv420p[vfin]`);
+    g.push(`[${vq}]format=yuv420p[vfin]`);
   }
   if (b.loop && outDur > LOOP_SEC * 3) g.push(...loopFilters("vfin", "vout", outDur));
   else g.push(`[vfin]null[vout]`);

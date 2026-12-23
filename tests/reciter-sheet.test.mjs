@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 const mem = new Map();
 globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
-const { HEARD_MS, heardRecently, rememberHeard, reciterGroups } = await import("../apps/worker/public/app/quran/reciters.js");
+const { HEARD_MS, heardRecently, rememberHeard, reciterGroups, syncRecList } = await import("../apps/worker/public/app/quran/reciters.js");
 
 test("значок «слушали» пропадает через 10 часов", () => {
   const t = 1_000_000_000_000;
@@ -29,4 +29,35 @@ test("на странице список шторкой, нативный спи
   assert.match(html, /<select id="reciter" class="hidden"/);
   const js = readFileSync(new URL("../apps/worker/public/app/quran/quran.js", import.meta.url), "utf8");
   assert.doesNotMatch(js, /`• \$\{title\}`/, "точек в списке больше нет");
+});
+
+test("убранная своя запись уходит из «Кто читает» (Mi 2026-12-17)", () => {
+  const old = { id: "own.recaaaa1111", title: "أبو عامر", rec: true, recId: "aaaa1111" };
+  const kept = { id: "own.recbbbb2222", title: "أبو عامر", rec: true, recId: "bbbb2222", cover: "x" };
+  const col = { id: "own.reccccc3333", title: "Из коллекции", rec: true, col: true };
+  const list = [old, kept, col, { id: "own.neizv", title: "Свой чтец", own: true }, { id: "ar.alafasy", title: "Мишари" }];
+  const r = syncRecList(list, [kept], old.id);
+  assert.deepEqual(r.list.map((x) => x.id), [kept.id, col.id, "own.neizv", "ar.alafasy"]);
+  assert.equal(r.gone, true);
+  assert.equal(r.next, "ar.alafasy");
+  // Выбранная запись осталась: ничего не меняем; новая (принятая из «На проверку») появляется сверху.
+  const fresh = { id: "own.recdddd4444", title: "Новая", rec: true, recId: "dddd4444" };
+  const r2 = syncRecList(list, [fresh, kept], kept.id);
+  assert.deepEqual(r2.list.slice(0, 2).map((x) => x.id), [fresh.id, kept.id]);
+  assert.equal(r2.gone, false);
+  assert.equal(r2.next, kept.id);
+});
+
+test("чтеца меняет только нажатие человека; пропавшего из списка никто не подменяет (Mi 2026-12-23)", () => {
+  const read = (n) => readFileSync(new URL(`../apps/worker/public/app/quran/${n}`, import.meta.url), "utf8");
+  const js = read("quran.js"), own = read("ownrec.js");
+  // Выбор ставит одна функция, и зовут её только из трёх мест: «Кто читает», «Поставить чтецом», запись коллекции.
+  assert.equal([...js.matchAll(/S\.recPicked = true/g)].length, 1);
+  assert.equal([...js.matchAll(/(?<!function )pickReciter\(/g)].length, 3);
+  assert.doesNotMatch(js, /setIf\("reciter"/, "запомненный чтец показывается через showReciter");
+  assert.match(js, /async function go\(fromFactory\) \{\n {2}if \(reciterMissing\(\)\) return;/);
+  assert.match(js, /reciter: S\.recLost \|\| \$\("reciter"\)\.value/, "пропавший чтец не затирается в сохранённом выборе");
+  // «Готово» у записи, которая не чтец, чтеца не трогает.
+  assert.match(own, /if \(isReader\(r\)\) onReady\(r\);/);
+  assert.match(own, /"Поставить чтецом"/);
 });

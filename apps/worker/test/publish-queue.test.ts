@@ -1,0 +1,312 @@
+// «Публикации» (Mi 2026-12-22): очередь выхода роликов, расписание, галочки площадок. Главное: ничего не выходит само, пока
+// расписание выключено, и ни один ролик не выходит дважды.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { Hono } from "hono";
+import { publish } from "../src/api/publish.ts";
+import { checkChannel, channelRef } from "../src/lib/publish-channel.ts";
+import { afterPublication, checkYouTube, enqueue, jobGone, ownLane, publishTick, putLane, queueLine, runRelease, slotText, syncQueue } from "../src/lib/publish-queue.ts";
+import { runPublication, saveAccount } from "../src/lib/publish.ts";
+
+const UID = 100, OTHER = 300;
+const MIN = 60_000, HOUR = 60 * MIN;
+
+function setup(extra: Record<string, unknown> = {}) {
+  const db = new DatabaseSync(":memory:");
+  const dir = new URL("../migrations/", import.meta.url);
+  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const stmt = (sql: string, args: unknown[] = []) => ({
+    bind: (...a: unknown[]) => stmt(sql, a),
+    async all() { return { results: db.prepare(sql).all(...(args as never[])) }; },
+    async first() { return db.prepare(sql).get(...(args as never[])) ?? null; },
+    async run() { const r = db.prepare(sql).run(...(args as never[])); return { meta: { changes: Number(r.changes) } }; },
+  });
+  const now = Date.now();
+  for (const id of [UID, OTHER]) db.prepare(`INSERT INTO users (id, period_start, credits, created_at) VALUES (?, ?, 3, ?)`).run(id, now, now);
+  const sent: { msg: any; delay?: number }[] = [];
+  const env: any = {
+    DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
+    ADMIN_IDS: String(UID), OWNER_ID: String(UID), TELEGRAM_BOT_TOKEN: "77:x", INTERNAL_SECRET: "secret", PUBLIC_URL: "https://bot.example",
+    GOOGLE_CLIENT_ID: "gid", GOOGLE_CLIENT_SECRET: "gsec", R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET: "b",
+    BUCKET: { head: async () => ({ size: 3 }), get: async () => ({ size: 3, body: new Response("MP4").body, arrayBuffer: async () => new TextEncoder().encode("MP4").buffer }) },
+    RENDER_QUEUE: { send: async (msg: any, o?: { delaySeconds?: number }) => void sent.push({ msg, delay: o?.delaySeconds }) },
+    ...extra,
+  };
+  const app = new Hono<any>();
+  app.use("*", async (c, next) => { c.set("user", { id: Number(c.req.header("X-User")) }); await next(); });
+  app.route("/publish", publish);
+  const call = (path: string, body?: unknown, method?: string, user = UID) =>
+    app.request(`/publish${path}`, { method: method ?? (body === undefined ? "GET" : "POST"), body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
+  const json = async (path = "", body?: unknown, method?: string) => { const r = await call(path, body, method); assert.equal(r.status, 200, `${path}: ${await r.clone().text()}`); return (await r.json()) as any; };
+  let at = now - 1000;
+  /** Ролик: проект и сборка. */
+  const reel = (id: string, o: { status?: string; sec?: number; format?: string; project?: string; user?: number } = {}) => {
+    at += 1;
+    const project = o.project ?? `p-${id}`, status = o.status ?? "done", user = o.user ?? UID;
+    db.prepare(`INSERT OR IGNORE INTO projects (id, user_id, source_key, title, created_at) VALUES (?, ?, 'k', ?, ?)`).run(project, user, `Ролик ${id}`, at);
+    db.prepare(`INSERT INTO jobs (id, project_id, user_id, chat_id, status, brandbook, paid_with, output_key, output_bytes, duration_sec, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'plan', ?, 1000, ?, ?, ?)`)
+      .run(id, project, user, user, status, JSON.stringify({ format: o.format ?? "9:16" }), status === "done" ? `users/${user}/${id}.mp4` : null, o.sec ?? 60, at, at);
+  };
+  const post = (id: string, n: number, state = "ready") => db.prepare(`INSERT INTO factory_posts (id, cycle_id, user_id, n, surah, ayah_from, ayah_to, state, created_at, updated_at) VALUES (?, 'cy', ?, ?, 1, 1, 7, ?, ?, ?)`).run(id, UID, n, state, now, now);
+  const state = (id: string) => (db.prepare(`SELECT state FROM factory_posts WHERE id = ?`).get(id) as { state: string }).state;
+  const pubs = () => db.prepare(`SELECT job_id, platform, status FROM publications ORDER BY job_id, platform`).all().map((r) => ({ ...r })) as { job_id: string; platform: string; status: string }[];
+  const channel = () => saveAccount(env, UID, "telegram", null, { name: "Басаир", handle: "@BASAIR_tafsir", remoteId: "-1001" });
+  const youtube = () => saveAccount(env, UID, "youtube", { access: "a", refresh: "r", expiresIn: 3600 }, { name: "Басаир", handle: "@basair_tafsir", remoteId: "UC1" });
+  const auto = (on: boolean) => json("/settings", { auto: on }, "PUT");
+  return { db, env, sent, call, json, reel, post, state, pubs, channel, youtube, auto };
+}
+/** Подменяет сеть: Telegram отвечает по методу, остальное — по `f`. Возвращает отправленное в Telegram. */
+function withNet(f: (url: string, init?: RequestInit) => Response | undefined = () => undefined, tg: (method: string, body: any) => unknown = () => ({ message_id: 7 })) {
+  const real = globalThis.fetch;
+  const chat: { method: string; body: any }[] = [];
+  globalThis.fetch = (async (u: string | URL | Request, init?: RequestInit) => {
+    const url = String(u instanceof Request ? u.url : u);
+    const m = /api\.telegram\.org\/bot[^/]+\/(\w+)/.exec(url);
+    if (m) {
+      const body = init?.body instanceof FormData ? Object.fromEntries([...init.body.entries()].filter(([, v]) => typeof v === "string")) : init?.body ? JSON.parse(String(init.body)) : {};
+      chat.push({ method: m[1]!, body });
+      const r = tg(m[1]!, body);
+      return r instanceof Response ? r : Response.json({ ok: true, result: r });
+    }
+    return f(url, init) ?? new Response("blocked in test", { status: 404 });
+  }) as typeof fetch;
+  return { chat, stop: () => { globalThis.fetch = real; } };
+}
+
+test("панель открыта там же, где публикация; чужие ролики в неё не попадают", async () => {
+  const s = setup();
+  assert.equal((await s.call("", undefined, "GET", OTHER)).status, 403);
+  s.reel("mine"); s.reel("alien", { user: OTHER });
+  const v = await s.json();
+  assert.deepEqual(v.ready.map((r: any) => r.jobId), ["mine"]);
+  assert.equal((await s.call("/queue", { jobId: "alien" })).status, 404);
+  assert.deepEqual(v.platforms.map((p: any) => [p.id, p.ready, p.connected]), [["youtube", true, false], ["telegram", true, false], ["instagram", false, false], ["pinterest", false, false]]);
+});
+
+test("расписание выключено: время пришло, но сам ролик не выходит", async () => {
+  const s = setup();
+  await s.channel();
+  s.reel("a");
+  assert.equal((await s.json()).auto, false);
+  const id = await enqueue(s.env, UID, "a");
+  s.db.prepare(`UPDATE publish_queue SET slot_at = ? WHERE id = ?`).run(Date.now() - MIN, id!);
+  await publishTick(s.env);
+  await runRelease(s.env, id!);
+  assert.deepEqual(s.pubs(), []);
+  assert.ok((await s.json()).queue[0].at > Date.now(), "прошедшее время сменилось на следующее");
+});
+
+test("включение расписания не выпускает накопившееся сразу", async () => {
+  const s = setup();
+  await s.channel();
+  s.reel("a");
+  const id = await enqueue(s.env, UID, "a");
+  s.db.prepare(`UPDATE publish_queue SET slot_at = ? WHERE id = ?`).run(Date.now() - 30 * MIN, id!);
+  await s.auto(true);
+  await publishTick(s.env);
+  assert.deepEqual(s.pubs(), []);
+});
+
+test("ролик выходит в своё время один раз на все отмеченные площадки", async () => {
+  const s = setup();
+  await s.channel(); await s.youtube();
+  s.reel("a"); s.reel("b");
+  await enqueue(s.env, UID, "a"); await enqueue(s.env, UID, "b");
+  await s.auto(true);
+  const v = await s.json();
+  assert.deepEqual(v.queue.map((q: any) => q.jobId), ["a", "b"]);
+  assert.ok(v.queue[1].at - v.queue[0].at >= 23 * HOUR, "разовые ролики выходят по одному в день");
+  const t = v.queue[0].at;
+  // За десять минут до выхода движок ставит сообщение ровно на эту минуту.
+  await publishTick(s.env, t - 5 * MIN);
+  assert.deepEqual(s.sent.map((x) => Object.keys(x.msg)[0]), ["release"]);
+  assert.ok(Math.abs(s.sent[0]!.delay! - 301) <= 1);
+  assert.deepEqual(s.pubs(), []);
+  await runRelease(s.env, s.sent[0]!.msg.release, t + 1000);
+  // Повторное сообщение и следующий ход движка ничего не добавляют.
+  await runRelease(s.env, s.sent[0]!.msg.release, t + 2000);
+  await publishTick(s.env, t + 6 * MIN);
+  assert.deepEqual(s.pubs(), [{ job_id: "a", platform: "telegram", status: "queued" }, { job_id: "a", platform: "youtube", status: "queued" }]);
+  assert.equal(s.sent.filter((x) => x.msg.publishId).length, 2);
+});
+
+test("галочки: общая у площадки и своя у ролика", async () => {
+  const s = setup();
+  await s.channel(); await s.youtube();
+  s.reel("a"); s.reel("b");
+  await s.json("/queue", { jobId: "a" });
+  let v = await s.json("/queue", { jobId: "b", targets: ["telegram"] });
+  assert.deepEqual(v.queue.map((q: any) => q.to), [["youtube", "telegram"], ["telegram"]]);
+  v = await s.json("/accounts/telegram", { on: false }, "PUT");
+  assert.deepEqual(v.queue.map((q: any) => q.to), [["youtube"], ["telegram"]], "своя галочка ролика сильнее общей");
+  v = await s.json(`/queue/${v.queue[1].id}`, { targets: null }, "PUT");
+  assert.deepEqual(v.queue[1].to, ["youtube"]);
+  // Площадка просит войти заново: ролик туда не идёт, пока человек не войдёт.
+  s.db.prepare(`UPDATE social_accounts SET error = 'reauth' WHERE platform = 'youtube'`).run();
+  v = await s.json();
+  assert.deepEqual(v.queue[0].to, []);
+  assert.equal(v.platforms[0].reauth, true);
+  assert.equal((await s.call(`/queue/${v.queue[0].id}/now`, {})).status, 409);
+});
+
+test("тред: строго по номерам постов, неготовый первый держит следующих", async () => {
+  const s = setup();
+  await s.channel();
+  await putLane(s.env, UID, "cy", { name: "Джуз Амма", times: ["12:00"], tz: 180 });
+  s.post("p1", 1); s.post("p2", 2);
+  s.reel("two"); s.reel("one", { status: "rendering" });
+  await enqueue(s.env, UID, "two", { lane: "cy", ord: 2, postId: "p2" });
+  await enqueue(s.env, UID, "one", { lane: "cy", ord: 1, postId: "p1" });
+  await s.auto(true);
+  const v = await s.json();
+  assert.deepEqual(v.queue.map((q: any) => [q.jobId, q.from, q.ready]), [["one", "Джуз Амма · №1", false], ["two", "Джуз Амма · №2", true]]);
+  await publishTick(s.env, v.queue[0].at + 1000);
+  assert.deepEqual(s.pubs(), [], "первый ещё собирается, второй ждёт его");
+  s.db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/one.mp4' WHERE id = 'one'`).run();
+  await publishTick(s.env, v.queue[0].at + 20 * MIN);
+  assert.deepEqual(s.pubs().map((p) => p.job_id), ["one"], "готовый в пределах двух часов выходит с опозданием");
+});
+
+test("ролик не собрался: место свободно, пост вернулся в ленту; пересобранный встаёт на место прежнего", async () => {
+  const s = setup();
+  s.post("p1", 1);
+  s.reel("bad", { status: "rendering" }); s.reel("v1");
+  await enqueue(s.env, UID, "bad", { lane: "cy", ord: 1, postId: "p1" });
+  const id = await enqueue(s.env, UID, "v1");
+  s.db.prepare(`UPDATE jobs SET status = 'error' WHERE id = 'bad'`).run();
+  await jobGone(s.env, "bad");
+  assert.equal(s.state("p1"), "voiced");
+  assert.deepEqual((await syncQueue(s.env, UID)).map((q) => q.job_id), ["v1"]);
+  s.reel("v2", { project: "p-v1", status: "rendering" });
+  assert.deepEqual((await syncQueue(s.env, UID)).map((q) => [q.id, q.job_id]), [[id, "v2"]]);
+  // Новая версия не собралась — в очереди остаётся прежний готовый ролик.
+  s.db.prepare(`UPDATE jobs SET status = 'error' WHERE id = 'v2'`).run();
+  await jobGone(s.env, "v2");
+  assert.deepEqual((await syncQueue(s.env, UID)).map((q) => q.job_id), ["v1"]);
+});
+
+test("своё время, название и текст ролика; прошедшее время не принимается", async () => {
+  const s = setup();
+  await s.channel();
+  s.reel("a"); s.reel("b");
+  await s.json("/queue", { jobId: "a" });
+  const at = Date.now() + 90 * MIN;
+  let v = await s.json("/queue", { jobId: "b", at, title: "Терпение", text: "О терпении" });
+  // Который из двух выйдет раньше, зависит от часа, когда идёт тест: ролик «a» встаёт на ближайшее время расписания.
+  assert.deepEqual(v.queue.map((q: any) => q.at), v.queue.map((q: any) => q.at).sort((x: number, y: number) => x - y));
+  const own = v.queue.find((q: any) => q.jobId === "b");
+  assert.deepEqual([own.at, own.pinned, own.title, own.text], [at, true, "Терпение", "О терпении"]);
+  assert.equal((await s.call(`/queue/${own.id}`, { at: Date.now() - 1000 }, "PUT")).status, 400);
+  v = await s.json(`/queue/${own.id}`, { at: null }, "PUT");
+  const b = v.queue.find((q: any) => q.jobId === "b");
+  assert.equal(b.pinned, false);
+  v = await s.json(`/queue/${b.id}`, undefined, "DELETE");
+  assert.deepEqual([v.queue.map((q: any) => q.jobId), v.ready.map((r: any) => r.jobId)], [["a"], ["b"]]);
+});
+
+test("«Опубликовать сейчас»: в канал с подписью, один итог в чат, пост отмечен вышедшим; «Повторить» только после ошибки", async () => {
+  const s = setup();
+  await s.channel(); await s.youtube();
+  s.post("p1", 1); s.reel("a");
+  const id = await enqueue(s.env, UID, "a", { postId: "p1", title: "Хвала Господу миров" });
+  const net = withNet((url) => (url.includes("youtube/v3/videos") ? Response.json({ error: { errors: [{ reason: "uploadLimitExceeded" }] } }, { status: 400 }) : undefined));
+  try {
+    await s.json(`/queue/${id}/now`, {});
+    for (const m of s.sent.filter((x) => x.msg.publishId)) { await runPublication(s.env, m.msg.publishId); await afterPublication(s.env, m.msg.publishId); }
+    const video = net.chat.find((c) => c.method === "sendVideo")!;
+    assert.equal(video.body.chat_id, "-1001");
+    assert.match(video.body.caption, /^<b>Хвала Господу миров<\/b>/);
+    const told = net.chat.filter((c) => c.method === "sendMessage");
+    assert.equal(told.length, 1, "один итог на все площадки");
+    assert.match(told[0]!.body.text, /Вышел ролик/);
+    assert.match(told[0]!.body.text, /https:\/\/t\.me\/BASAIR_tafsir\/7/);
+    assert.match(told[0]!.body.text, /YouTube: .*Попробуйте завтра/);
+    assert.equal(s.state("p1"), "published");
+    const v = await s.json();
+    assert.deepEqual(v.out[0].posts.map((p: any) => [p.platform, p.status]), [["youtube", "error"], ["telegram", "done"]]);
+    assert.equal((await s.call("/more", { jobId: "a", platform: "telegram" })).status, 409, "в канале ролик уже есть");
+    s.sent.length = 0;
+    await s.json("/more", { jobId: "a", platform: "youtube" });
+    assert.equal((await s.call("/more", { jobId: "a", platform: "youtube" })).status, 409);
+    assert.equal(s.sent.length, 1);
+    assert.equal(s.pubs().length, 2, "повтор идёт той же строкой, второй записи нет");
+  } finally { net.stop(); }
+});
+
+test("подпись Коран-ролика: в канал — слова-ссылки, в Shorts — адреса канала и бота; без канала — ссылка на источники", async () => {
+  const s = setup();
+  await s.channel(); await s.youtube();
+  const spec = { quran: { reciter: "ar.alafasy", translation: "ru.kuliev", ayahs: [{ key: "2:255", n: 262, ar: "x", tr: "y" }], tafsir: { slug: "ar-tafsir-ibn-kathir", text: "Величайший аят." }, dalil: "ab12cd34", books: ["Ибн Касир"] } };
+  for (const id of ["a", "b"]) { s.reel(id); s.db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(JSON.stringify(spec), id); }
+  assert.equal((await s.json()).ready[0].title, "Аят аль-Курси · Сура Аль-Бакара, аят 255");
+  const yt: any[] = [];
+  const net = withNet((url, init) => (url.includes("youtube/v3/videos") ? (yt.push(JSON.parse(String(init!.body)).snippet), Response.json({}, { status: 400 })) : undefined));
+  try {
+    await s.json("/queue", { jobId: "a", now: true });
+    await s.json("/queue", { jobId: "b", targets: ["youtube"], now: true });
+    for (const m of s.sent.filter((x) => x.msg.publishId)) await runPublication(s.env, m.msg.publishId);
+    const cap = net.chat.find((c) => c.method === "sendVideo")!.body.caption;
+    assert.match(cap, /^<b>Аят аль-Курси · Сура Аль-Бакара, аят 255<\/b>\n\nВеличайший аят\.\n\nЧтец: /);
+    assert.match(cap, /\n<a href="https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-ch">Источники и цитаты из книг<\/a>\n<a href="https:\/\/t\.me\/montazh24_bot\?start=ch">Сделать свой ролик/);
+    assert.match(yt[0].description, /книг: t\.me\/basair_tafsir\n.*: t\.me\/montazh24_bot\n\n#Коран #Тафсир #АльБакара #Ислам #Shorts$/);
+    assert.match(yt[1].description, /книг: https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-yt\n/, "в канал этот ролик не идёт: источники по прямой ссылке");
+  } finally { net.stop(); }
+});
+
+test("Shorts: что уйдёт в Shorts, а что нет", async () => {
+  const s = setup();
+  s.reel("ok"); s.reel("long", { sec: 200 }); s.reel("wide", { format: "16:9" });
+  const by = Object.fromEntries((await s.json()).ready.map((r: any) => [r.jobId, r.short]));
+  assert.deepEqual(by, { ok: true, long: false, wide: false });
+});
+
+test("проверка на YouTube: в Shorts ли ролик и открыт ли он", async () => {
+  const s = setup();
+  await s.youtube();
+  const pub = { user_id: UID, remote_id: "vid", privacy: "public" };
+  const f = (status: unknown, short: Response) => (async (u: string) => (u.includes("googleapis") ? Response.json({ items: status ? [{ status }] : [] }) : short)) as unknown as typeof fetch;
+  assert.deepEqual(await checkYouTube(s.env, pub, f({ uploadStatus: "processed", privacyStatus: "public" }, new Response(null, { status: 200 }))), { wait: false, short: true, note: null });
+  const moved = new Response(null, { status: 303, headers: { Location: "https://www.youtube.com/watch?v=vid" } });
+  assert.equal((await checkYouTube(s.env, pub, f({ uploadStatus: "processed", privacyStatus: "public" }, moved))).short, false);
+  assert.match((await checkYouTube(s.env, pub, f({ uploadStatus: "processed", privacyStatus: "private" }, new Response(null, { status: 200 })))).note!, /видите только вы/);
+  assert.equal((await checkYouTube(s.env, pub, f({ uploadStatus: "uploaded" }, new Response(null, { status: 429 })))).wait, true);
+  assert.match((await checkYouTube(s.env, pub, f(null, new Response(null, { status: 404 })))).note!, /на канале нет/);
+});
+
+test("прерванная загрузка не повторяется сама: ролик мог уже выйти", async () => {
+  const s = setup();
+  await s.channel(); s.reel("a");
+  const id = await enqueue(s.env, UID, "a");
+  await s.json(`/queue/${id}/now`, {});
+  s.db.prepare(`UPDATE publications SET status = 'uploading', updated_at = ?`).run(Date.now() - 40 * MIN);
+  s.sent.length = 0;
+  const net = withNet();
+  try { await publishTick(s.env); } finally { net.stop(); }
+  assert.deepEqual(s.pubs().map((p) => p.status), ["error"]);
+  assert.equal(s.sent.length, 0);
+});
+
+test("Telegram-канал: адрес в любом виде, бот и человек — администраторы", async () => {
+  for (const x of ["@BASAIR_tafsir", "t.me/BASAIR_tafsir", "https://t.me/BASAIR_tafsir/12", " BASAIR_tafsir "]) assert.equal(channelRef(x), "@BASAIR_tafsir");
+  assert.equal(channelRef("https://example.com/a"), null);
+  const s = setup();
+  const who = (bot: unknown, you: unknown) => (m: string, b: any) => (m === "getChat" ? { id: -1001, type: "channel", title: "Басаир", username: "BASAIR_tafsir" } : b.user_id === 77 ? bot : you);
+  const run = async (bot: unknown, you: unknown) => { const net = withNet(undefined, who(bot, you)); try { return await checkChannel(s.env, "@BASAIR_tafsir", UID); } finally { net.stop(); } };
+  assert.deepEqual(await run({ status: "administrator", can_post_messages: true }, { status: "creator" }), { name: "Басаир", handle: "@BASAIR_tafsir", remoteId: "-1001" });
+  await assert.rejects(() => run({ status: "administrator", can_post_messages: false }, { status: "creator" }), /не может писать/);
+  await assert.rejects(() => run({ status: "administrator", can_post_messages: true }, { status: "member" }), /владелец или администратор/);
+});
+
+test("строка о выходе под готовым роликом", async () => {
+  const s = setup();
+  await s.channel(); s.reel("a");
+  assert.equal(await queueLine(s.env, { id: "a", user_id: UID }), "");
+  await enqueue(s.env, UID, "a");
+  assert.match(await queueLine(s.env, { id: "a", user_id: UID }), /Расписание пока выключено/);
+  await s.auto(true);
+  assert.match(await queueLine(s.env, { id: "a", user_id: UID }), /^🗓 Выйдет \d+ [а-я]+ в 18:00: Telegram$/);
+  assert.equal(slotText(Date.UTC(2026, 11, 23, 9, 0), 180), "23 декабря в 12:00");
+  assert.equal(ownLane(5), "own:5");
+});

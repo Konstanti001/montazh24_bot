@@ -16,20 +16,29 @@
 <main>
 <h1>Политика конфиденциальности</h1>
 <p>«ИИ-монтажёр» — Telegram-бот @montazh24_bot и его мини-приложение. Сервис монтирует короткие вертикальные ролики
-и по вашей команде публикует готовые ролики в ваши аккаунты YouTube и Pinterest.</p>
+и по вашей команде публикует готовые ролики в ваши аккаунты YouTube, Instagram, Pinterest и в ваш Telegram-канал.</p>
 
 <h2>Какие данные мы получаем</h2>
 <ul>
   <li>Ваш Telegram ID, имя и язык из Telegram, чтобы узнавать вас и считать ролики.</li>
   <li>Видео, аудио, тексты и картинки, которые вы загружаете, и готовые ролики.</li>
-  <li>Если вы подключаете YouTube или Pinterest: ключи доступа (токены), которые выдаёт сама площадка после вашего входа.
-    Пароли от YouTube, Google и Pinterest мы не видим и не храним: вход происходит на сайте площадки.</li>
+  <li>Если вы подключаете YouTube, Instagram или Pinterest: ключи доступа (токены), которые выдаёт сама площадка после вашего
+    входа, название и адрес вашего канала или профиля. Пароли мы не видим и не храним: вход происходит на сайте площадки.</li>
+  <li>Если вы подключаете Telegram-канал: его название, адрес и номер.</li>
 </ul>
 
-<h2>Как мы используем доступ к YouTube и Pinterest</h2>
+<h2>Как мы используем доступ к площадкам</h2>
 <ul>
-  <li>YouTube: только право загружать видео (<code>youtube.upload</code>). Ролик загружается, только когда вы нажали
-    «В YouTube» и выбрали, как его опубликовать. Мы не читаем, не меняем и не удаляем ваши видео.</li>
+  <li>Ролик публикуется, только когда вы нажали «Опубликовать» или сами включили расписание в разделе «Публикации».
+    Расписание можно выключить в любой момент, у каждого ролика можно выбрать площадки.</li>
+  <li>YouTube: право загружать видео (<code>youtube.upload</code>) и право чтения (<code>youtube.readonly</code>). Чтение нужно
+    для двух вещей: показать вам название подключённого канала и после загрузки проверить, что ролик, который загрузил сервис,
+    обработан и открыт зрителям. Мы не меняем и не удаляем ваши видео.</li>
+  <li>Instagram: имя профиля и публикация Reels (<code>instagram_basic</code>,
+    <code>instagram_content_publish</code>). Вместе с ними Meta всегда просит и доступ к сообщениям
+    (<code>instagram_manage_messages</code>), убрать его из окна входа нельзя. Сервис им не пользуется: сообщения,
+    комментарии и подписчиков мы не читаем.</li>
+  <li>Telegram-канал: бот, которого вы сделали администратором, публикует в канал ваши ролики.</li>
   <li>Pinterest: чтение списка ваших досок, создание доски и видео-пина по вашей команде, имя профиля для подсказки.</li>
   <li>Токены хранятся в зашифрованном виде и не передаются третьим лицам. Данные, полученные через API Google,
     используются в соответствии с <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
@@ -39,18 +48,21 @@
 </ul>
 
 <h2>Как отключить и удалить</h2>
-<p>Команда <b>/accounts</b> в боте отключает YouTube или Pinterest: бот удаляет токены и просит Google отозвать доступ.
-Доступ можно отозвать и самостоятельно: в Google — <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>,
-в Pinterest — в настройках профиля, раздел «Приложения». Исходные видео удаляются автоматически через 30 дней.
+<p>Раздел «Публикации» в приложении (или команда <b>/accounts</b> в боте) отключает любую площадку: бот удаляет токены и
+просит Google отозвать доступ. Доступ можно отозвать и самостоятельно: в Google —
+<a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>, в Pinterest — в настройках профиля,
+раздел «Приложения», в Instagram — «Настройки» → «Приложения и сайты», в Telegram — уберите бота из администраторов канала. Исходные видео удаляются автоматически через 30 дней.
 Чтобы удалить все свои данные, напишите боту.</p>
 
 <h2>Privacy policy (English summary)</h2>
-<p>AI Montazher (Telegram bot @montazh24_bot) edits short vertical videos and, only when you ask, publishes a finished video
-to your YouTube or Pinterest account. We store the OAuth tokens that YouTube/Pinterest issue after you sign in on their own site,
-encrypted, and use them only to upload the video you chose (YouTube scope <code>youtube.upload</code>; Pinterest boards and pins).
+<p>AI Montazher (Telegram bot @montazh24_bot) edits short vertical videos and publishes a finished video to your YouTube, Instagram or
+Pinterest account or your Telegram channel, only when you press Publish or switch on your own schedule. We store the OAuth tokens
+that the platforms issue after you sign in on their own site, encrypted, and use them only to upload the videos you chose (YouTube
+scope <code>youtube.upload</code>; Instagram Reels; Pinterest boards and pins), to show the name of the connected account, and to
+check that a video uploaded by the service was processed and is visible (YouTube scope <code>youtube.readonly</code>).
 We never see your passwords and never share tokens with third parties. Use of information received from Google APIs adheres to the
-Google API Services User Data Policy, including the Limited Use requirements. You can disconnect at any time with the /accounts
-command or at myaccount.google.com/permissions.</p>
+Google API Services User Data Policy, including the Limited Use requirements. You can disconnect at any time in the Publications
+section of the app, with the /accounts command or at myaccount.google.com/permissions.</p>
 </main>
 </body>
 </html>

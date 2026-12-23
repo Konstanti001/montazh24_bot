@@ -1,3 +1,4 @@
+import { parseQuranPrefs, parseUiPrefs, type QuranReciter, type UiPrefs } from "@montazher/shared";
 import type { Env } from "../env.ts";
 
 export const PLAN_LIMITS: Record<string, number> = { free: 0, start: 20, pro: 100, business: 300 };
@@ -17,6 +18,8 @@ export interface UserRow {
   blocked: number;
   /** 1: «Коран → Reels» shows this user the translation voice and the tafsir (given in the admin panel). */
   quran_extras?: number;
+  /** 1: the tafsir library and the quotes, given by an admin (Mi 2026-12-19). */
+  tafsir_lib?: number;
   created_at: number;
 }
 
@@ -91,8 +94,53 @@ export function isAdmin(env: Pick<Env, "ADMIN_IDS">, userId: number): boolean {
  * «Коран → Reels»: the translation read aloud and the tafsir are in trial (Mi 2026-12-13): admins always, others
  * when an admin gave them access in the admin panel. It is not admin rights: no free renders, no admin panel.
  */
-export function quranExtras(env: Pick<Env, "ADMIN_IDS">, u: Pick<UserRow, "id" | "quran_extras">): boolean {
-  return isAdmin(env, u.id) || u.quran_extras === 1;
+export function quranExtras(env: Pick<Env, "ADMIN_IDS">, u: Pick<UserRow, "id" | "quran_extras" | "tafsir_lib">): boolean {
+  return isAdmin(env, u.id) || u.quran_extras === 1 || u.tafsir_lib === 1 || OWNER_TG_IDS.includes(u.id);
+}
+
+/**
+ * The owner's Telegram account, written into the code at Mi's request (2026-12-19: «чтобы мой аккаунт был прям вшит в
+ * код»): the first /start turned out to be another account. The OWNER_ID secret may name another one.
+ */
+export const OWNER_TG_ID = 6568843772;
+/** Mi's accounts: the main one (from /balance, 2026-12-19) and the one the project notes named first. */
+export const OWNER_TG_IDS: readonly number[] = [OWNER_TG_ID, 1906563788];
+export function isOwner(env: Pick<Env, "OWNER_ID">, userId: number): boolean {
+  return OWNER_TG_IDS.includes(userId) || (env.OWNER_ID ?? "").trim() === String(userId);
+}
+
+/** «Видео» и «Текст или аудио»: what the pages looked like last time, and the settings kept in «Настройки». */
+export async function readUiPrefs(env: Pick<Env, "DB">, userId: number): Promise<UiPrefs> {
+  const row = await env.DB.prepare(`SELECT ui_prefs FROM users WHERE id = ?`).bind(userId).first<{ ui_prefs: string | null }>();
+  try { return parseUiPrefs(row?.ui_prefs ? JSON.parse(row.ui_prefs) : null); } catch { return {}; }
+}
+
+/** The reciter of the Quran the user picked last («Кто читает»), or null while nothing was picked. */
+export async function lastReciter(env: Pick<Env, "DB">, userId: number): Promise<QuranReciter | null> {
+  const row = await env.DB.prepare(`SELECT quran_prefs FROM users WHERE id = ?`).bind(userId).first<{ quran_prefs: string | null }>();
+  try { return parseQuranPrefs(JSON.parse(row?.quran_prefs ?? "null")).reciter ?? null; } catch { return null; }
+}
+
+/**
+ * «Автоподбор» кадров по смыслу аятов (Mi 2026-12-20: «галочка в настройках, в стоках… пока только чтобы срабатывало
+ * для меня»): only the owner, while the box in «Настройки → Стоки» is on (on by default). For everyone else a reel
+ * with nothing picked takes the frames of its look's theme, as before PR 293.
+ */
+export const autoPickOn = (prefs: Pick<UiPrefs, "autoPick">, owner: boolean): boolean => owner && prefs.autoPick !== false;
+export async function autoPickFor(env: Pick<Env, "DB" | "OWNER_ID">, userId: number): Promise<boolean> {
+  return isOwner(env, userId) && autoPickOn(await readUiPrefs(env, userId), true);
+}
+
+/**
+ * The tafsir library in trial (Mi 2026-12-19: «открыть только мне пока»): classical Arabic tafsirs, hadiths to the
+ * ayah, the AI translation. The owner, and the accounts an admin opened it to in the admin panel (`tafsir_lib`); the
+ * secret TAFSIR_LIB=admins opens it to the admins, TAFSIR_LIB=all to everyone with the tafsir page.
+ */
+export function tafsirLib(env: Pick<Env, "ADMIN_IDS" | "OWNER_ID" | "TAFSIR_LIB">, u: Pick<UserRow, "id" | "quran_extras" | "tafsir_lib">): boolean {
+  const mode = (env.TAFSIR_LIB ?? "").trim().toLowerCase();
+  if (mode === "all") return quranExtras(env, u);
+  if (mode === "admins" && isAdmin(env, u.id)) return true;
+  return isOwner(env, u.id) || u.tafsir_lib === 1;
 }
 
 const UNLIMITED = 999;

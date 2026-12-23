@@ -112,8 +112,37 @@ export function applyFades(chs, fin, fout) {
   }
 }
 
-/** Когда ставить следующий кусок: после паузы между аятами, а у связанных внахлёст на JOIN_FADE_SEC. */
-export const nextStart = (end, joined) => (joined ? end - JOIN_FADE_SEC : end + GAP_SEC);
+/**
+ * «Затихание на стыках» (Mi 2026-12-20): последние `fade.sec` секунд куска (не больше половины) затихают до −`fade.db`
+ * дБ ровно по децибелам, как в ролике (`stopFadeFilter` в media-engine, `ayahFadeGain` в shared), а не обрываются на
+ * эхе. Ставится только там, где чтец остановился и дальше пауза.
+ */
+export function stopFade(chs, rate, fade) {
+  if (!fade || !(fade.db > 0) || !(fade.sec > 0)) return;
+  for (const c of chs) {
+    const n = c.length, len = Math.round(Math.min(fade.sec, n / rate / 2) * rate);
+    if (len < 2) continue;
+    const s = n - len;
+    for (let i = s; i < n; i++) c[i] *= Math.pow(10, (-fade.db * ((i - s) / len)) / 20);
+  }
+}
+/** Затухание в начале: первые `fade.inSec` секунд (не больше половины) входят от −`fade.db` дБ до полной, где чтец начал после паузы. */
+export function riseFade(chs, rate, fade) {
+  if (!fade || !(fade.db > 0) || !(fade.inSec > 0)) return;
+  for (const c of chs) {
+    const len = Math.round(Math.min(fade.inSec, c.length / rate / 2) * rate);
+    if (len < 2) continue;
+    for (let i = 0; i < len; i++) c[i] *= Math.pow(10, (-fade.db * (1 - i / len)) / 20);
+  }
+}
+
+/**
+ * Когда ставить следующий кусок: после паузы между аятами, а у связанных внахлёст на JOIN_FADE_SEC. `gap` 0 у своей
+ * записи: её файлы разрезаны посреди родной паузы чтеца и встают встык без обрезки (Mi 2026-12-17, ayahGapFor).
+ */
+export const nextStart = (end, joined, gap = GAP_SEC) => (joined ? end - JOIN_FADE_SEC : end + gap);
+/** Своя запись (`own.rec` + 8 знаков, packages/shared REC_RECITER_RE): между аятами пауза самого чтеца. */
+export const isRecReciter = (r) => /^own\.rec[a-z0-9]{8}$/.test(String(r ?? ""));
 
 // ---------- проигрыватель ----------
 
@@ -129,26 +158,92 @@ function silentWav() {
 }
 let silence = null;
 
-const decode = (ctx, ab) => new Promise((ok, no) => {
+/** Сколько длится подъём и затухание общей громкости на ▶, паузе и стопе (как короткий фейд, без щелчка). */
+export const FADE_MS = 40;
+/**
+ * Затухание на паузе и подъём на ▶ (Mi 2026-12-17: «сделать побольше, чтобы его было слышно»): 0,3 с, как пауза в
+ * плеерах iPhone (звук заметно уходит, но нажатие не кажется запоздалым). Перемотка остаётся быстрой (FADE_MS).
+ */
+export const SOFT_FADE_MS = 300;
+
+// Один звуковой контекст на страницу: новый на каждое нажатие заново настраивал звук iPhone (слышен писк).
+let shared = null, idleTimer = null, active = 0;
+export function audioContext() {
+  clearTimeout(idleTimer);
+  active++;
+  if (!shared || shared.state === "closed") {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    shared = new AC();
+  }
+  shared.resume?.().catch(() => {});
+  return shared;
+}
+/** Когда ничего не играет, контекст засыпает (батарея), следующий ▶ его будит. */
+export function idle() {
+  if (--active > 0) return;
+  active = 0;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => shared?.suspend?.().catch(() => {}), 1500);
+}
+/** Плавно к громкости `to` за `ms` (по умолчанию FADE_MS) от текущего значения. */
+export function fade(ctx, gain, to, ms = FADE_MS) {
+  const t = ctx.currentTime, g = gain.gain;
+  g.cancelScheduledValues(t);
+  g.setValueAtTime(g.value, t);
+  g.linearRampToValueAtTime(to, t + ms / 1000);
+}
+
+/**
+ * Переключатель «Бесшумно» на iPhone глушит Web Audio, но не <audio>: просим режим «воспроизведение» (один раз:
+ * каждая смена режима перестраивает звук телефона), а где этого нельзя, держим в `el` (<audio>) тишину.
+ * Вызывать из нажатия. Возвращает `el`, если в нём крутится тишина (его pause()/play() вместе с Web Audio), иначе null.
+ */
+export function unmuteWebAudio(el) {
+  try { if (navigator.audioSession && navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback"; } catch { /* старый WebKit */ }
+  const keep = !navigator.audioSession && el ? el : null;
+  if (keep) { silence ??= silentWav(); keep.loop = true; keep.src = silence; keep.play().catch(() => {}); }
+  return keep;
+}
+
+export const decode = (ctx, ab) => new Promise((ok, no) => {
   const p = ctx.decodeAudioData(ab, ok, no); // старый Safari знает только вариант с колбэками
   if (p?.then) p.then(ok, no);
 });
 
 /**
- * Играет `count` кусков подряд как один файл. `load(i)` даёт { url, joined } (joined: чтец связал этот кусок со
- * следующим) или отказ; `trim(i)` false — кусок без обрезки краёв. Вызывать прямо из нажатия (iPhone пускает звук только так).
+ * Один расшифрованный кусок, как он звучит на дорожке: без служебной тишины MP3, с обрезанными тихими краями (кроме
+ * стороны связки) и мягкими краями. `g` — заголовок LAME (`mp3Gapless`). Возвращает буфер и где он лежит в файле:
+ * `e0` — первый отсчёт звука файла (после служебной тишины), `a` — первый отсчёт буфера, отсчёты расшифровки.
+ */
+export function shapePiece(ctx, audio, g, { trim = true, prevJoined = false, joined = false, fade = null } = {}) {
+  const rate = audio.sampleRate;
+  const chs = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
+  const [e0, e1] = encoderTrim(g, audio.length, rate);
+  let a = e0, z = e1;
+  if (trim) [a, z] = edgeTrim(chs, rate, a, z, { start: !prevJoined, end: !joined });
+  const buf = ctx.createBuffer(chs.length, z - a, rate);
+  const out = chs.map((c, k) => { const d = c.slice(a, z); buf.copyToChannel ? buf.copyToChannel(d, k) : buf.getChannelData(k).set(d); return buf.getChannelData(k); });
+  applyFades(out, Math.round((prevJoined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate), Math.round((joined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate));
+  if (!joined) stopFade(out, rate, fade);
+  if (!prevJoined) riseFade(out, rate, fade);
+  return { buf, e0, a, z, rate };
+}
+
+/**
+ * Играет `count` кусков подряд как один файл. `load(i)` даёт { url, joined, trim, gap, fade } (fade — «Затихание на стыках»; joined: чтец связал этот кусок со
+ * следующим; trim false — без обрезки краёв; gap — пауза после куска, по умолчанию GAP_SEC) или отказ. Вызывать прямо из нажатия (iPhone пускает звук только так).
  * Кусок, который не скачался или не расшифровался, пропускается (`onSkip`), остальные играют. В конце `onEnd`.
  * Возвращает { pause(), resume(), stop(), paused }.
  */
 export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {}, el = null }) {
-  const AC = window.AudioContext || window.webkitAudioContext;
-  const ctx = new AC();
-  ctx.resume?.().catch(() => {});
-  // Переключатель «Бесшумно» на iPhone глушит Web Audio, но не <audio>: просим режим «воспроизведение»,
-  // а где этого нельзя, держим в <audio> тишину (её не слышно, а звук включается).
-  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* старый WebKit */ }
-  const keep = !navigator.audioSession && el ? el : null;
-  if (keep) { silence ??= silentWav(); keep.loop = true; keep.src = silence; keep.play().catch(() => {}); }
+  const ctx = audioContext();
+  const keep = unmuteWebAudio(el);
+  // Общая громкость: ▶, пауза и стоп плавно поднимают и гасят звук, а не обрывают волну посреди (писк, Mi 2026-12-16).
+  const master = ctx.createGain();
+  master.gain.value = 0;
+  master.connect(ctx.destination);
+  fade(ctx, master, 1, SOFT_FADE_MS);
+  let pauseTimer = null;
 
   const run = { stopped: false, paused: false, sources: [] };
   // Качаем на два куска вперёд, пока расшифровывается текущий.
@@ -159,7 +254,7 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
       const p = Promise.resolve().then(() => load(i)).then(async (x) => {
         const r = await fetch(x.url);
         if (!r.ok) throw new Error(String(r.status));
-        return { joined: Boolean(x.joined), trim: x.trim !== false, bytes: await r.arrayBuffer() };
+        return { joined: Boolean(x.joined), trim: x.trim !== false, gap: typeof x.gap === "number" ? x.gap : GAP_SEC, fade: x.fade || null, bytes: await r.arrayBuffer() };
       });
       p.catch(() => {});
       got.set(i, p);
@@ -192,23 +287,17 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
       }
       got.delete(i);
       if (run.stopped) return;
-      const rate = audio.sampleRate;
-      const chs = Array.from({ length: audio.numberOfChannels }, (_, c) => audio.getChannelData(c));
       const joined = item.joined && i + 1 < count;
-      let [a, z] = encoderTrim(item.g, audio.length, rate);
-      if (item.trim) [a, z] = edgeTrim(chs, rate, a, z, { start: !prevJoined, end: !joined });
-      const buf = ctx.createBuffer(chs.length, z - a, rate);
-      const out = chs.map((c, k) => { const d = c.slice(a, z); buf.copyToChannel ? buf.copyToChannel(d, k) : buf.getChannelData(k).set(d); return buf.getChannelData(k); });
-      applyFades(out, Math.round((prevJoined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate), Math.round((joined ? JOIN_FADE_SEC : EDGE_FADE_SEC) * rate));
+      const { buf } = shapePiece(ctx, audio, item.g, { trim: item.trim, prevJoined, joined, fade: item.fade });
       const src = ctx.createBufferSource();
       src.buffer = buf;
-      src.connect(ctx.destination);
+      src.connect(master);
       // Первый кусок сразу; дальше по расписанию. Если сеть не успела, кусок идёт, как только готов.
       const when = Math.max(cursor, ctx.currentTime + 0.06);
       src.start(when);
       run.sources.push(src);
       src.onended = () => { run.sources = run.sources.filter((s) => s !== src); };
-      cursor = nextStart(when + buf.duration, joined);
+      cursor = nextStart(when + buf.duration, joined, item.gap);
       prevJoined = joined;
       last = src;
     }
@@ -225,14 +314,34 @@ export function playSeamless(count, { load, onSkip = () => {}, onEnd = () => {},
   function stop() {
     if (run.stopped) return;
     run.stopped = true;
-    for (const s of run.sources) { try { s.stop(); } catch { /* уже кончился */ } }
-    ctx.close?.().catch(() => {});
+    clearTimeout(pauseTimer);
+    const sources = run.sources;
+    fade(ctx, master, 0, SOFT_FADE_MS);
+    // Звук сначала гаснет, потом источники останавливаются; контекст остаётся для следующего ▶.
+    setTimeout(() => {
+      for (const s of sources) { try { s.stop(); } catch { /* уже кончился */ } }
+      master.disconnect();
+      idle();
+    }, SOFT_FADE_MS + 30);
     if (keep) { keep.pause(); keep.removeAttribute("src"); keep.load?.(); }
   }
   return {
     get paused() { return run.paused; },
-    pause() { run.paused = true; ctx.suspend?.().catch(() => {}); keep?.pause(); },
-    resume() { run.paused = false; ctx.resume?.().catch(() => {}); keep?.play().catch(() => {}); },
+    pause() {
+      run.paused = true;
+      fade(ctx, master, 0, SOFT_FADE_MS);
+      clearTimeout(pauseTimer);
+      pauseTimer = setTimeout(() => { if (run.paused && !run.stopped) ctx.suspend?.().catch(() => {}); }, SOFT_FADE_MS + 30);
+      keep?.pause();
+    },
+    resume() {
+      run.paused = false;
+      clearTimeout(pauseTimer);
+      const up = () => { if (!run.paused && !run.stopped) fade(ctx, master, 1, SOFT_FADE_MS); };
+      const r = ctx.resume?.();
+      if (r?.then) r.then(up, up); else up();
+      keep?.play().catch(() => {});
+    },
     stop,
   };
 }

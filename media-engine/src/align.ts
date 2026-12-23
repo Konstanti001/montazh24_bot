@@ -39,7 +39,12 @@ export interface AlignedAyah { start: number; end: number; from: number; to: num
 /** The ayah's parts in the source file (one part from `from` to `to` when nothing was read again). */
 export function keptParts(a: AlignedAyah): [number, number][] {
   const s = (a.segments ?? []).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y) && y > x);
-  return s.length ? s : [[a.from, a.to]];
+  if (s.length) return s;
+  // Never backwards (Mi 2026-12-17: «-to value smaller than -ss»): a cut that ended before it began takes the ayah's
+  // own sound instead.
+  if (a.to > a.from) return [[a.from, a.to]];
+  const x = Math.max(0, Math.min(a.from, a.start));
+  return [[x, Math.max(a.to, a.end, x + 0.3)]];
 }
 
 /**
@@ -120,7 +125,8 @@ export function wordSegments(a: AlignedAyah, style?: CutStyle): number[][] {
 
 /** FFmpeg arguments for an ayah's MP3: one part as is; several glued, each with a short fade so the joins don't click. */
 export function cutArgs(src: string, parts: [number, number][], out: string, style?: CutStyle): string[] {
-  const enc = ["-vn", "-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "128k", "-y", out];
+  // No tags of the uploaded file in the ayahs' files (Mi 2026-12-23).
+  const enc = ["-vn", "-map_metadata", "-1", "-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "128k", "-y", out];
   const t0 = parts[0]![0], t1 = parts[parts.length - 1]![1];
   const head = ["-v", "error", "-ss", t0.toFixed(3), "-to", t1.toFixed(3), "-i", src];
   if (style) {

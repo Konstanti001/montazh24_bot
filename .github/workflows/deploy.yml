@@ -52,20 +52,24 @@ jobs:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVEN_VOICES: ${{ secrets.ELEVEN_VOICES }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_TTS_MODEL: ${{ secrets.GEMINI_TTS_MODEL }}
           GOOGLE_TTS_API_KEY: ${{ secrets.GOOGLE_TTS_API_KEY }}
           TEXT_REELS: ${{ secrets.TEXT_REELS }}
+          TAFSIR_QUOTES: ${{ secrets.TAFSIR_QUOTES }}
           QURAN_REELS: ${{ secrets.QURAN_REELS }}
+          TAFSIR_LIB: ${{ secrets.TAFSIR_LIB }}
+          OWNER_ID: ${{ secrets.OWNER_ID }}
           QF_CLIENT_ID: ${{ secrets.QF_CLIENT_ID }}
           QF_CLIENT_SECRET: ${{ secrets.QF_CLIENT_SECRET }}
           FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
           PUBLISH: ${{ secrets.PUBLISH }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          PINTEREST_APP_ID: ${{ secrets.PINTEREST_APP_ID }}
           PINTEREST_APP_SECRET: ${{ secrets.PINTEREST_APP_SECRET }}
-          PINTEREST_SANDBOX: ${{ secrets.PINTEREST_SANDBOX }}
+          INSTAGRAM_APP_SECRET: ${{ secrets.INSTAGRAM_APP_SECRET }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
       # Every successful deploy gets a tag, so the "Rollback" workflow can go back one or more steps.
       - name: Tag this deploy
         run: |

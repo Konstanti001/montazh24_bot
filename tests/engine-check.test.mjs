@@ -3,7 +3,8 @@
 // поставить WebView2. Сам файл обязан быть на старом JavaScript, иначе он тоже не запустится.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 
 const read = (p) => readFileSync(new URL(`../apps/worker/public/${p}`, import.meta.url), "utf8");
 
@@ -17,7 +18,12 @@ test("engine.js написан на ES5: без => ?. ?? let const и шабло
 });
 
 test("engine.js подключён в каждой странице Mini App до её кода", () => {
-  for (const page of ["app/index.html", "app/quran/index.html", "app/text/index.html", "admin/index.html"]) {
+  const root = new URL("../apps/worker/public/", import.meta.url).pathname;
+  const walk = (d) => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : n === "index.html" ? [p] : []; });
+  // Каждая страница со своим кодом (модуль или ./файл.js) — это Mini App.
+  const pages = walk(root).map((p) => relative(root, p)).filter((p) => /<script (?:type="module" )?src="\.\//.test(read(p)));
+  assert.ok(pages.length >= 7, `страниц нашлось мало: ${pages.join(", ")}`);
+  for (const page of pages) {
     const html = read(page);
     const at = html.indexOf('src="/app/engine.js');
     assert.ok(at > 0, `${page}: нет engine.js`);

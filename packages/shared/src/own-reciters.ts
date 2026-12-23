@@ -1,4 +1,4 @@
-import { SURAH_AYAHS, SURAH_NAMES } from "./quran.ts";
+import { AYAH_GAP_SEC, SURAH_AYAHS, SURAH_NAMES } from "./quran.ts";
 
 /**
  * «Свои чтецы» (Mi 2026-12-15): админ загружает файлы целых сур, сервер размечает каждую суру по тексту и режет на
@@ -27,6 +27,14 @@ export const ownKeys = {
     isJuzUnit(unit) ? `quran-own/${rid}/timing/juz-${String(unit - OWN_JUZ_BASE).padStart(2, "0")}.json` : `quran-own/${rid}/timing/${String(unit).padStart(3, "0")}.json`,
   /** Word times of one ayah file, as Quran.Foundation gives them: [[word, startMs, endMs], ...]. */
   words: (rid: string, n: number) => `quran-own/${rid}/words/${n}.json`,
+  /**
+   * Our cover (Mi 2026-12-20): 0 is the reciter's own picture (or the one picture of all surahs), 1..114 a surah's.
+   * A new folder for each time they are drawn, so phones do not show the old picture from their cache.
+   */
+  cover: (rid: string, stamp: number, n: number, thumb = false) => `quran-own/${rid}/cover/${stamp.toString(36)}/${n}${thumb ? ".t" : ""}.jpg`,
+  coverDir: (rid: string) => `quran-own/${rid}/cover/`,
+  /** The picture the surah's file itself carried. */
+  fileCover: (rid: string, surah: number) => `quran-own/${rid}/filecover/${String(surah).padStart(3, "0")}`,
 };
 
 export const SURAH_NAMES_EN = [
@@ -44,7 +52,7 @@ export const SURAH_NAMES_EN = [
   "Al-Masad", "Al-Ikhlaas", "Al-Falaq", "An-Naas",
 ] as const;
 
-const SURAH_NAMES_AR = [
+export const SURAH_NAMES_AR = [
   "الفاتحة", "البقرة", "آل عمران", "النساء", "المائدة", "الأنعام", "الأعراف", "الأنفال", "التوبة", "يونس", "هود", "يوسف", "الرعد", "إبراهيم",
   "الحجر", "النحل", "الإسراء", "الكهف", "مريم", "طه", "الأنبياء", "الحج", "المؤمنون", "النور", "الفرقان", "الشعراء", "النمل", "القصص",
   "العنكبوت", "الروم", "لقمان", "السجدة", "الأحزاب", "سبإ", "فاطر", "يس", "الصافات", "ص", "الزمر", "غافر", "فصلت", "الشورى", "الزخرف",
@@ -103,6 +111,62 @@ export function surahFromFileName(fileName: string): number | null {
   }
   const k = latinKey(base.replace(/[_]+/g, " "));
   return idx.get(k) ?? null;
+}
+
+/**
+ * Surahs a title or a description names (Mi 2026-12-17: «в описании написано „Сура Юсуф“ — зайти и посмотреть суру»):
+ * «ما تيسر من سورة يوسف», «أواخر سورة المائدة», «Сура Юсуф», «Surah Al-Kahf 1-10», «сура 18». In the order written, each once.
+ */
+export function surahsInText(text: string): number[] {
+  const out: number[] = [];
+  const add = (n: number | null | undefined) => { if (n && n >= 1 && n <= 114 && !out.includes(n)) out.push(n); };
+  const idx = names();
+  const t = String(text ?? "").slice(0, 400);
+  // Arabic: the one or two words after «سورة» (آل عمران is two).
+  for (const m of t.matchAll(/سور[ةه]\s+([^\s،,.()\-–—]+)(?:\s+([^\s،,.()\-–—]+))?/gu)) {
+    const two = m[2] ? idx.get(`ar:${arabicKey(`${m[1]} ${m[2]}`)}`) : undefined;
+    add(two ?? idx.get(`ar:${arabicKey(m[1]!)}`));
+  }
+  // Russian or Latin: «сура Юсуф», «Surah Al-Kahf», «сура 18».
+  for (const m of t.matchAll(/(?:^|[^\p{L}])(?:сур[аыуе]|surah?|surat)[\s_.:№-]+(\d{1,3}(?!\d)|[\p{L}'’]+(?:[\s-][\p{L}'’]+)?)/giu)) {
+    const w = m[1]!;
+    if (/^\d+$/.test(w)) { add(Number(w)); continue; }
+    const parts = w.split(/[\s-]+/);
+    add(idx.get(latinKey(w)) ?? idx.get(latinKey(parts.slice(-1)[0]!)) ?? idx.get(latinKey(parts[0]!)));
+  }
+  return out;
+}
+
+/** One word the model heard: [seconds in the recording, Arabic letters]. */
+export type HeardWord = [number, string];
+/** A place weak parts of the recording point to (not sure): surah, ayahs about `ayah`–`to`, from second `t`. */
+export interface HeardHint { surah: number; ayah: number; to: number; t: number; hits: number }
+
+/**
+ * What the model heard in a recording, made safe for keeping and showing (Mi 2026-12-17, ayahs named by hand):
+ * words of Arabic letters with their times, in order, and up to three places it may be. Null when nothing is left.
+ */
+export function cleanHeard(x: unknown): { words: HeardWord[]; hints: HeardHint[] } | null {
+  const o = (x ?? {}) as { heard?: unknown; hints?: unknown };
+  const words: HeardWord[] = [];
+  let last = 0;
+  for (const w of Array.isArray(o.heard) ? o.heard.slice(0, 8000) : []) {
+    if (!Array.isArray(w)) continue;
+    const t = Number(w[0]), s = String(w[1] ?? "");
+    if (!Number.isFinite(t) || t < last - 0.05 || t > 6 * 3600 || !/^[\u0621-\u064a\u0671]{1,40}$/u.test(s)) continue;
+    words.push([Math.round(t * 100) / 100, s]);
+    last = t;
+  }
+  const hints: HeardHint[] = [];
+  for (const h of Array.isArray(o.hints) ? o.hints.slice(0, 3) : []) {
+    const r = h as Partial<HeardHint>;
+    const s = Number(r.surah), a = Number(r.ayah), b = Number(r.to ?? r.ayah), t = Number(r.t), n = Number(r.hits);
+    if (![s, a, b].every(Number.isInteger) || s < 1 || s > 114 || !Number.isFinite(t) || t < 0) continue;
+    const max = SURAH_AYAHS[s - 1]!;
+    const ayah = Math.max(1, Math.min(a, max));
+    hints.push({ surah: s, ayah, to: Math.max(ayah, Math.min(b, max)), t: Math.round(t * 10) / 10, hits: Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0 });
+  }
+  return words.length || hints.length ? { words, hints } : null;
 }
 
 // ---------- juz files (Mi 2026-12-16) ----------
@@ -185,6 +249,12 @@ export function ownReciterSlug(name: string, taken: (id: string) => boolean): st
 export const REC_RECITER_RE = /^own\.rec[a-z0-9]{8}$/;
 export const isRecReciter = (r: unknown): r is `own.${string}` => typeof r === "string" && REC_RECITER_RE.test(r);
 export const recReciterId = (id: string) => `own.rec${id}`;
+/**
+ * Silence between ayahs in the reel. «Своя запись» read alone keeps the reciter's own pause (Mi 2026-12-17: «в
+ * оригинале паузы нету, а в нарезке тишина»): its ayah files are cut in the middle of it (up to 0.4 s at the end of
+ * one, 0.2 s at the start of the next), so they play edge to edge, untrimmed. Everyone else: 0.7 s.
+ */
+export const ayahGapFor = (reciter: unknown, read: string | undefined = "ar"): number => (isRecReciter(reciter) && (read ?? "ar") === "ar" ? 0 : AYAH_GAP_SEC);
 /** Biggest recording file (a quarter of an hour in WAV is about 160 MB). */
 export const REC_MAX_BYTES = 200 * 1024 * 1024;
 /** Most ayahs one recording is cut into. */
@@ -232,12 +302,17 @@ export function recRangesLabel(rs: RecRange[]): string {
  * ayah's file); `gapIn`: seconds of silence where a repeat was cut out; `breath`: seconds of silence between two
  * ayahs the reciter read on without a stop (the reel itself pauses between the others).
  */
-export interface RecCutOpts { smooth: number; gapIn: number; breath: number }
-export const REC_CUT_DEFAULTS: RecCutOpts = { smooth: 80, gapIn: 0, breath: 0 };
+/**
+ * `pause` (Mi 2026-12-17): the reciter's pause between two ayahs stays whole up to this long, a longer stop is
+ * shortened to it (cut inside its silence, a soft fall and rise); nothing of ours is put in its place.
+ */
+export interface RecCutOpts { smooth: number; gapIn: number; breath: number; pause: number }
+export const REC_CUT_DEFAULTS: RecCutOpts = { smooth: 80, gapIn: 0, breath: 0, pause: 2 };
 export const REC_CUT_LIMITS = {
   smooth: { min: 0, max: 300, step: 10 },
   gapIn: { min: 0, max: 0.5, step: 0.05 },
   breath: { min: 0, max: 1.5, step: 0.1 },
+  pause: { min: 0.5, max: 3, step: 0.25 },
 } as const;
 
 /** The settings made safe: each a number on its step inside its range; anything else takes the default. */
@@ -247,8 +322,96 @@ export function cleanCutOpts(x: unknown): RecCutOpts {
     const { min, max, step } = REC_CUT_LIMITS[k];
     const v = Number(o[k]);
     if (o[k] === undefined || o[k] === null || !Number.isFinite(v)) return REC_CUT_DEFAULTS[k];
-    const snapped = Math.round(Math.min(max, Math.max(min, v)) / step) * step;
+    const snapped = min + Math.round((Math.min(max, Math.max(min, v)) - min) / step) * step;
     return Math.round(snapped * 1000) / 1000;
   };
-  return { smooth: one("smooth"), gapIn: one("gapIn"), breath: one("breath") };
+  return { smooth: one("smooth"), gapIn: one("gapIn"), breath: one("breath"), pause: one("pause") };
 }
+
+// ---------- «Своя запись» пачкой (Mi 2026-12-17) ----------
+
+/** Words that name a kind of file or folder, not a reciter («Куран аяты», «Моя запись», «AUD-2023…», «Downloads»). */
+const NOT_A_NAME = /(quran|qur'?an|koran|коран|куран|قرآن|قران|аят|ayat|ayah|آية|آيات|سورة|сура|surah?\b|sura\b|audio|аудио|\baud\b|music|музык|download|загрузк|telegram|телеграм|whatsapp|new folder|новая папка|record|запис|voice|голос|tilawa|تلاوة|تلاوات|track|трек|\bimg\b|unknown|неизвест|\bwa\b|\bptt\b|مقطع|ختمة)/i;
+
+/** A piece of a file or folder name that may be a reciter's name: letters only, not a surah, not a kind of file. */
+function nameLike(p: string): boolean {
+  const t = p.replace(/[()[\]{}«»"'.,]+/g, " ").replace(/\s+/g, " ").trim();
+  if (t.length < 3 || t.length > 60 || /\d/.test(t) || NOT_A_NAME.test(t)) return false;
+  if ((t.match(/\p{L}/gu) ?? []).length < 3) return false;
+  return surahFromFileName(t) === null;
+}
+
+/**
+ * Who reads, guessed from the file's name or its folder when the file has no «artist» tag (Mi 2026-12-17: a batch of
+ * many reciters' files): «Мишари Рашид - Аль-Бакара 255.mp3» → «Мишари Рашид», «02. القارئ فايح الحارثي – الفاتحة.mp3»
+ * → «القارئ فايح الحارثي», a folder «Абдуль-Басит» → «Абдуль-Басит». Empty when nothing looks like a name: the user
+ * signs the group with one tap.
+ */
+export function guessReciter(fileName: string, folder = ""): string {
+  const base = String(fileName).replace(/^.*[\\/]/, "").replace(/\.[a-z0-9]{2,5}$/i, "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
+  const parts = base.split(/\s+[-–—|]\s+|\s*[–—|]\s*/).map((s) => s.replace(/^\d{1,4}[\s.)\-]*/, "").trim()).filter(Boolean);
+  const tidy = (s: string) => s.replace(/[()[\]{}«»"]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (parts.length >= 2) {
+    const hit = parts.find(nameLike);
+    if (hit) return tidy(hit);
+  } else if (parts.length === 1) {
+    // One piece: a name only with two words or more once the numbers go («Mishary Alafasy 002»).
+    const t = parts[0]!.replace(/\d+/g, " ").replace(/\s+/g, " ").trim();
+    if (t.split(" ").length >= 2 && nameLike(t)) return tidy(t);
+  }
+  const dir = String(folder).split(/[\\/]/).filter(Boolean).pop() ?? "";
+  return dir && nameLike(dir) ? tidy(dir) : "";
+}
+
+/** Do two recordings read some of the same ayahs. */
+export function recRangesOverlap(a: RecRange[], b: RecRange[]): boolean {
+  return a.some((x) => b.some((y) => x.surah === y.surah && x.from <= y.to && y.from <= x.to));
+}
+
+const popcount = (x: number) => {
+  x -= (x >>> 1) & 0x55555555;
+  x = (x & 0x33333333) + ((x >>> 2) & 0x33333333);
+  return Math.imul((x + (x >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
+};
+
+/** A Chromaprint fingerprint as the container sends it (base64 of 32-bit numbers, little-endian). */
+export function fpDecode(b64: string | null | undefined): Uint32Array {
+  if (!b64) return new Uint32Array(0);
+  try {
+    const bin = atob(b64);
+    const out = new Uint32Array(Math.floor(bin.length / 4));
+    for (let i = 0; i < out.length; i++) {
+      out[i] = (bin.charCodeAt(i * 4) | (bin.charCodeAt(i * 4 + 1) << 8) | (bin.charCodeAt(i * 4 + 2) << 16) | (bin.charCodeAt(i * 4 + 3) << 24)) >>> 0;
+    }
+    return out;
+  } catch { return new Uint32Array(0); }
+}
+
+/**
+ * How alike two recordings sound, 0..1 (Chromaprint: ~8 numbers a second, 32 bits each). The share of equal bits at
+ * the best shift of one against the other, over at least half of the shorter one (a cut or re-encoded copy fits
+ * inside the longer file; a few seconds of silence alike in two different readings do not count). The same sound
+ * gives 0.9 and more, different readings about 0.5–0.6.
+ */
+export function fpSimilarity(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  const short = Math.min(a.length, b.length);
+  const need = Math.max(40, Math.ceil(short * 0.5));
+  if (short < 40) return 0;
+  let best = 0;
+  for (let off = need - b.length; off <= a.length - need; off++) {
+    const i0 = Math.max(0, off), i1 = Math.min(a.length, b.length + off);
+    const n = i1 - i0;
+    if (n < need) continue;
+    let bits = 0;
+    for (let i = i0; i < i1; i++) bits += popcount((a[i]! ^ b[i - off]!) >>> 0);
+    const s = 1 - bits / (32 * n);
+    if (s > best) best = s;
+  }
+  return best;
+}
+/**
+ * From this share of equal bits two recordings are one sound. Measured on speech (12 s, LibriSpeech): a cut copy
+ * re-encoded to AAC 40 kbit/s 0.97, the same with the bass cut off and quieter 0.78, another speaker 0.59. It only
+ * offers «похоже на повтор», the user decides.
+ */
+export const FP_SAME = 0.75;

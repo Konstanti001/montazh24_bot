@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { COLOR_LOOKS } from "./brandbook.ts";
-import { isReciterId, LABEL_FORMATS, MAX_TAFSIR_CHARS, type QuranReciter, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
+import { AyahFadeSchema, isReciterId, LABEL_FORMATS, MAX_TAFSIR_CHARS, type QuranReciter, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
+import { QuranZonesSchema } from "./zones.ts";
+import { QR_WHEN } from "./qrlook.ts";
 import { PHOTO_MOTIONS, PICTURE_GRADES, SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES } from "./textreel.ts";
 
 const keys = <T extends Record<string, unknown>>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
@@ -19,6 +21,26 @@ const PinFrameSchema = z.object({
   grain: z.boolean(),
   motion: z.enum(keys(PHOTO_MOTIONS)),
   transition: z.enum(keys(SHOT_TRANSITIONS)),
+  // Единый экран (Mi 2026-12-18): у каждого вида свои подписи, затемнение, место текста, шрифты и переносы подписей.
+  // Поля необязательные: карточка, сохранённая до единого экрана, читается как раньше, а одно сломанное поле
+  // отбрасывается само и не стирает остальные.
+  /** Номер аята «۝٤», подпись суры и аята, имя чтеца, тема аятов. */
+  num: opt(z.boolean()),
+  label: opt(z.boolean()),
+  reciter: opt(z.boolean()),
+  topic: opt(z.boolean()),
+  numMark: opt(z.enum(["mushaf", "ring", "rosette"])),
+  /** «Затемнение фона», %. */
+  dim: opt(z.number().int().min(0).max(80)),
+  /** Блок аята с переводом сдвинут пальцем: доля высоты кадра, плюс — вниз. */
+  dy: opt(z.number().min(-0.5).max(0.5)),
+  /** Шрифт аята и перевода, выбранный вместо шрифта вида ("" = как в виде): только из `QURAN_AR_PICKS` и `QURAN_TR_PICKS`. */
+  arFont: opt(z.string().max(48)),
+  trFont: opt(z.string().max(48)),
+  /** Куда перенесены подписи кадра (зоны). */
+  at: opt(QuranZonesSchema),
+  /** QR-код «Стекло» перенесён пальцем влево-вправо (Mi 2026-12-21): его середина, доля ширины кадра. */
+  qrX: opt(z.number().min(0).max(1)),
 });
 export type PinFrame = z.infer<typeof PinFrameSchema>;
 /** Одна сломанная карточка не стирает настройки остальных: отбрасывается только она. */
@@ -45,8 +67,18 @@ export const QuranPrefsSchema = z.object({
   tafsirText: opt(z.string().max(MAX_TAFSIR_CHARS)),
   tafsirFor: opt(z.string().max(200)),
   /** "full": the source's text; "summary": a summary of about `tafsirSec` seconds, made again for new ayahs. */
-  tafsirMode: opt(z.enum(["full", "summary"])),
+  tafsirMode: opt(z.enum(["full", "summary", "quotes", "analysis"])),
+  /** «Цитаты из тафсиров» (Mi 2026-12-19): the books ticked on the tafsir page, and whether a quote starts with its book. */
+  quoteBooks: opt(z.array(z.string().max(60)).max(40)),
+  /** What the AI looks for («Ключевые цитаты», «Логика связки», …) and the books ticked in each mode but the first. */
+  quoteMode: opt(z.string().max(20)),
+  quoteModeBooks: opt(z.record(z.string().max(20), z.array(z.string().max(60)).max(40))),
+  quoteName: opt(z.boolean()),
+  /** «Паспорт ролика» (Mi 2026-12-19): QR code in the reel and a link in its description to the page of the quotes' sources. */
+  quotePassport: opt(z.boolean()),
   tafsirSec: opt(z.number().int().min(10).max(300)),
+  /** «На русском (перевод ИИ)» for an Arabic tafsir (Mi 2026-12-19, only Mi for now). */
+  tafsirRu: opt(z.boolean()),
   tafsirVoice: opt(z.enum(["tts", "own"])),
   tafsirOwn: opt(z.string().uuid()),
   tafsirShow: opt(z.boolean()),
@@ -72,6 +104,8 @@ export const QuranPrefsSchema = z.object({
   autoShot: opt(z.boolean()),
   shotSec: opt(z.number().min(1.5).max(10)),
   color: opt(z.enum(COLOR_LOOKS)),
+  /** «Тема» в кадре (Mi 2026-12-17): тема аятов в виде заголовка, меняется вместе с аятами. */
+  topicOn: opt(z.boolean()),
   subsOn: opt(z.boolean()),
   subPlace: opt(z.number().min(0).max(1)),
   look: opt(z.string().max(64)),
@@ -105,6 +139,15 @@ export const QuranPrefsSchema = z.object({
   pinFrames: opt(z.preprocess(keepGoodFrames, z.record(z.string().max(20), PinFrameSchema).refine((o) => Object.keys(o).length <= 16))),
   /** The ayah number's sign: the mushaf's ornament, our ring or the «узор» (Scheherazade New's ornament). */
   numMark: opt(z.enum(["mushaf", "ring", "rosette"])),
+  /** Единый экран (Mi 2026-12-18): «глаз» на телефоне — трафарет соцсети поверх кадра (только на странице, в ролик не идёт). */
+  stencil: opt(z.boolean()),
+  /** «Затихание на стыках» (Mi 2026-12-20, у всех): включено ли, сила (дБ), затухание в конце и в начале (с). */
+  stopFade: opt(AyahFadeSchema.extend({ on: z.boolean() })),
+  /** Когда виден QR-код «Стекло» в ролике (Mi 2026-12-21): весь ролик, в начале или в конце. С «Редактором QR-кода»
+   *  это поле только для прежних настроек: теперь «Когда» хранится в ui-prefs `qr.when`. */
+  qrWhen: opt(z.enum(QR_WHEN)),
+  /** Когда QR-код последний раз двигали пальцем (мс): место из «Редактора QR-кода» новее — сдвиги карточек забываются. */
+  qrDragAt: opt(z.number().int().min(0)),
 });
 export type QuranPrefs = z.infer<typeof QuranPrefsSchema>;
 
@@ -122,7 +165,7 @@ export function parseQuranPrefs(x: unknown): QuranPrefs {
  */
 export function newcomerDefaults(own: QuranPrefs): QuranPrefs {
   const { rows: _r, tafsirOn: _t1, tafsir: _t2, tafsirAyah: _t3, tafsirText: _t4, tafsirFor: _t5, tafsirMode: _t6, tafsirSec: _t7,
-    tafsirVoice: _t8, tafsirOwn: _t9, tafsirShow: _t10, myOn: _m, query: _q, pinFrames, trVoice: _v, trWhen: _w, ...rest } = own;
+    tafsirVoice: _t8, tafsirOwn: _t9, tafsirShow: _t10, quoteBooks: _t11, quoteName: _t12, quotePassport: _t13, myOn: _m, query: _q, stopFade: _sf, pinFrames, trVoice: _v, trWhen: _w, ...rest } = own;
   const out: QuranPrefs = { ...rest, read: "ar", trOn: true, subsOn: true, myOn: false, stock: true, output: "reel" };
   if (!out.translation || out.translation === "none") out.translation = "ru.kuliev";
   // Only the chosen card's frame look goes along: the other cards keep their own.

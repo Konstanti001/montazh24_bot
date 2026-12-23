@@ -1,9 +1,11 @@
 import {
-  arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, istiadhaUrls, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, stripBasmala, SURAH_AYAHS, tafsirPieces,
-  type QuranReciter,
-  type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
+  arabicWords, AYAH_AUDIO_BITRATES, ayahAudioUrl, globalAyah, isOwnReciter, istiadhaUrls, isQfOnlyReciter, QF_WORD_RECITERS, QURAN_RECITERS, QURAN_TAFSIRS, QURAN_TRANSLATIONS, HADITH_TAFSIR, tafsirLang, stripBasmala, SURAH_AYAHS, tafsirPieces, tafsirSaid,
+  type QuranReciter, isQuoteBook, type QuoteBookId,
+  elevenTakesSpeed, type ElevenModel, type ApiTtsProvider, type Piece, type QuranAyah, type QuranRange, type QuranTafsir, type QuranTranslation, type TextReelSpec, type VoiceRef,
+  withoutPageMarks, dalilLink, isDalilId, reelsLink, type LinkSource,
 } from "@montazher/shared";
 import { ownVoiceIds } from "./textreels.ts";
+import { ayahTitle, hadithTafsir } from "./hadith.ts";
 import { ownAyahWords } from "./own-reciters.ts";
 import type { Env } from "../env.ts";
 import { isAdmin, type JobRow } from "./db.ts";
@@ -229,11 +231,16 @@ export async function countAyahs(env: Pick<Env, "DB">, ayahKeys: string[], what:
 /** Keys like "2:255" for ranges. */
 export const rangeKeys = (ranges: QuranRange[]) => ranges.flatMap((r) => Array.from({ length: r.to - r.from + 1 }, (_, i) => `${r.surah}:${r.from + i}`));
 
-const TAFSIR_BASES = ["https://raw.githubusercontent.com/spa5k/tafsir_api/main", "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main"];
+export const TAFSIR_BASES = ["https://raw.githubusercontent.com/spa5k/tafsir_api/main", "https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@main"];
 
 /** One tafsir for one ayah, as the source gives it (plain text). */
-export async function fetchTafsir(slug: QuranTafsir, surah: number, ayah: number, f: Fetcher = fetch, store?: Store): Promise<string> {
-  if (!(slug in QURAN_TAFSIRS)) throw new QuranError("bad_tafsir");
+export async function fetchTafsir(slug: QuranTafsir | QuoteBookId, surah: number, ayah: number, f: Fetcher = fetch, store?: Store, env?: Env): Promise<string> {
+  if (!(slug in QURAN_TAFSIRS) && !isQuoteBook(slug)) throw new QuranError("bad_tafsir");
+  // «Хадисы к аяту» are not a book of spa5k: Quran.Foundation tells which hadiths go with the ayah.
+  if (slug === HADITH_TAFSIR) {
+    if (!env) throw new QuranError("qf_not_configured", 409);
+    return hadithTafsir(env, surah, ayah, f, store);
+  }
   const key = qcache.tafsir(slug, surah, ayah);
   if (store) {
     const hit = await readJson<{ text?: unknown }>(store, key);
@@ -242,14 +249,20 @@ export async function fetchTafsir(slug: QuranTafsir, surah: number, ayah: number
   // jsDelivr refuses this repository (larger than its 50 MB limit for GitHub repos), so the files come straight
   // from GitHub; jsDelivr stays as the spare.
   let last: unknown;
+  let missing = false;
   for (const base of TAFSIR_BASES) {
     try {
       const r = await getJson<{ text?: string; surah?: number; ayah?: number }>(f, `${base}/tafsir/${slug}/${surah}/${ayah}.json`);
       const text = String(r.text ?? "").trim();
       if (store) await keep(store, key, JSON.stringify({ text }), "application/json");
       return text;
-    } catch (e) { last = e; }
+    } catch (e) {
+      last = e;
+      missing ||= (e as Error)?.message === "source 404";
+    }
   }
+  // The source has no file for this ayah: the author says nothing of it apart (it stands under a neighbour ayah).
+  if (missing) throw new QuranError("no_tafsir", 404);
   throw last;
 }
 
@@ -257,11 +270,11 @@ export async function fetchTafsir(slug: QuranTafsir, surah: number, ayah: number
 
 const QF_TOKEN_URL = "https://oauth2.quran.foundation/oauth2/token";
 const QF_PRELIVE_TOKEN_URL = "https://prelive-oauth2.quran.foundation/oauth2/token";
-const QF_API = "https://apis.quran.foundation/content/api/v4";
+export const QF_API = "https://apis.quran.foundation/content/api/v4";
 /** Tried in turn: the scopes we will use, then only the Quran text (the one every content key has), then the old single scope. */
 const QF_SCOPE_TRIES = ["content.quran.read content.translations.read content.tafsirs.read content.audio.read", "content.quran.read", "content"];
 /** Cloudflare in front of the API blocks requests without a User-Agent (error 1010). */
-const QF_UA = "montazh24-bot/1.0 (+https://t.me/montazh24_bot)";
+export const QF_UA = "montazh24-bot/1.0 (+https://t.me/montazh24_bot)";
 let qfToken: { token: string; until: number; id: string } | null = null;
 
 export const qfConfigured = (env: Env) => Boolean(env.QF_CLIENT_ID && env.QF_CLIENT_SECRET);
@@ -319,6 +332,38 @@ async function qfNewToken(env: Env, f: Fetcher): Promise<string> {
   qfToken = { token: body.access_token!, until: Date.now() + Math.max(60, (body.expires_in ?? 3600) - 120) * 1000, id: env.QF_CLIENT_ID! };
   return qfToken.token;
 }
+
+/**
+ * A token for one more scope asked on its own (hadiths: `content.hadith.read`), so a scope the key does not have
+ * never takes the main token's scopes away. Kept for its hour, like the main one.
+ */
+const qfScoped = new Map<string, { token: string; until: number; id: string }>();
+export async function qfScopedToken(env: Env, scope: string, f: Fetcher = fetch): Promise<string> {
+  if (!qfConfigured(env)) throw new QuranError("qf_not_configured", 409);
+  const had = qfScoped.get(scope);
+  if (had && had.id === env.QF_CLIENT_ID && had.until > Date.now()) return had.token;
+  const id = env.QF_CLIENT_ID!.trim(), secret = env.QF_CLIENT_SECRET!.trim();
+  const ask = async (inBody: boolean) => {
+    const form = new URLSearchParams({ grant_type: "client_credentials", scope });
+    if (inBody) { form.set("client_id", id); form.set("client_secret", secret); }
+    const res = await f(QF_TOKEN_URL, {
+      method: "POST",
+      headers: { ...(inBody ? {} : { Authorization: `Basic ${btoa(`${id}:${secret}`)}` }), "Content-Type": "application/x-www-form-urlencoded", "User-Agent": QF_UA, Accept: "application/json" },
+      body: form.toString(),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const body = await res.json<{ access_token?: string; expires_in?: number; error?: string }>().catch(() => ({} as { access_token?: string; expires_in?: number; error?: string }));
+    return { res, body };
+  };
+  let { res, body } = await ask(false);
+  if (body.error === "invalid_client") ({ res, body } = await ask(true));
+  if (body.error === "invalid_scope") throw new QuranError("qf_no_scope", 409, `ключу Quran.Foundation не открыто право ${scope}`);
+  if (!res.ok || !body.access_token) throw new QuranError("qf_auth_failed", 502, `токен ${scope}: HTTP ${res.status} ${body.error ?? ""}`.trim());
+  qfScoped.set(scope, { token: body.access_token, until: Date.now() + Math.max(60, (body.expires_in ?? 3600) - 120) * 1000, id: env.QF_CLIENT_ID! });
+  return body.access_token;
+}
+/** Forget a scoped token the API refused (401). */
+export const qfDropScoped = (scope: string) => { qfScoped.delete(scope); };
 
 /** Admin check that the key works: a token and the list of surahs. */
 export async function qfCheck(env: Env, f: Fetcher = fetch): Promise<{ ok: boolean; detail: string }> {
@@ -476,20 +521,26 @@ export async function qfWordsCheck(env: Env, f: Fetcher = fetch, store?: Store):
   }
 }
 
-/** «Коран → Reels»: which ayahs, reciter and translation (names from the fixed lists), or null for other jobs. */
-export function quranCaption(job: Pick<JobRow, "text_spec">): string | null {
+/**
+ * «Коран → Reels»: the bot's own words under the finished reel in the chat (which ayahs and reciter), or null for other
+ * jobs. The translator is not named (Mi 2026-12-22): the page of sources names him. `src`: the mark in the links, so the
+ * admin sees how many came from where (Mi 2026-12-21). The caption for the social networks is `quranPost`.
+ */
+export function quranCaption(job: Pick<JobRow, "text_spec">, src: LinkSource = "tg"): string | null {
   if (!job.text_spec) return null;
   try {
-    const q = (JSON.parse(job.text_spec) as { quran?: { reciter?: string; translation?: string; ayahs?: { key: string }[]; tafsir?: { slug?: string; voice?: string } } }).quran;
+    const q = (JSON.parse(job.text_spec) as { quran?: { reciter?: string; ayahs?: { key: string }[]; tafsir?: { slug?: string; voice?: string }; dalil?: string; qr?: string } }).quran;
     if (!q?.ayahs?.length) return null;
     const keys = q.ayahs.map((a) => a.key);
     const reciter = QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? "";
-    const tr = QURAN_TRANSLATIONS[q.translation as keyof typeof QURAN_TRANSLATIONS];
     const lines = [`📖 Коран ${keys[0] === keys[keys.length - 1] ? keys[0] : `${keys[0]} – ${keys[keys.length - 1]}`}`];
     if (reciter) lines.push(`Чтец: ${reciter}`);
-    if (tr && q.translation !== "none") lines.push(`Перевод смыслов: ${tr.title}`);
     const tf = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir] : undefined;
-    if (tf) lines.push(`Тафсир: ${tf.title}${q.tafsir!.voice === "own" ? " (свой голос)" : ""}`);
+    // «Паспорт ролика» (Mi 2026-12-19): the passages come from several books, all named on the page of sources.
+    if (isDalilId(q.dalil)) lines.push(`📜 Источники тафсира (книги, цитаты и оригинал): ${dalilLink(q.dalil, src)}`);
+    else if (tf) lines.push(`Тафсир: ${tf.title}${q.tafsir!.voice === "own" ? " (свой голос)" : ""}`);
+    // The reel's QR code leads to the bot with «Создай свой ролик»: the description says the same, with its own mark.
+    if (!isDalilId(q.dalil) && q.qr === "bot") lines.push(`🎬 Создай свой ролик с аятами: ${reelsLink(src)}`);
     lines.push("Изменить и собрать заново: Mini App → «Коран → Reels».");
     return lines.join("\n");
   } catch { return null; }
@@ -504,25 +555,40 @@ export const MAX_TAFSIR_AYAHS = 30;
  * The tafsir of all chosen ayahs as one text, as the source gives it. Ayahs explained together share one text
  * in some tafsirs (Ibn Kathir): a text equal to the one before is not repeated.
  */
-export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f: Fetcher = fetch, store?: Store): Promise<{ text: string; ayahs: number; empty: number }> {
+/** One text of the joined tafsir and the ayahs it explains (several when the book explains them together). */
+export interface TafsirPieceText { text: string; surah: number; from: number; to: number }
+
+export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f: Fetcher = fetch, store?: Store, env?: Env): Promise<{ text: string; ayahs: number; empty: number; pieces: TafsirPieceText[] }> {
   const list: [number, number][] = [];
   for (const r of ranges) for (let a = r.from; a <= r.to && list.length < MAX_TAFSIR_AYAHS; a++) list.push([r.surah, a]);
   const texts: string[] = new Array(list.length).fill("");
   let next = 0;
   const worker = async () => {
-    for (let i = next++; i < list.length; i = next++) texts[i] = await fetchTafsir(slug, list[i]![0], list[i]![1], f, store).catch(() => "");
+    for (let i = next++; i < list.length; i = next++) texts[i] = await fetchTafsir(slug, list[i]![0], list[i]![1], f, store, env).catch((e) => { failed ??= e; return ""; });
   };
-  await Promise.all(Array.from({ length: Math.min(6, list.length) }, worker));
+  let failed: unknown = null;
+  // Quran.Foundation answers slower and limits requests: hadiths go three ayahs at a time.
+  await Promise.all(Array.from({ length: Math.min(slug === HADITH_TAFSIR ? 3 : 6, list.length) }, worker));
   const out: string[] = [];
-  let empty = 0;
-  for (const t of texts) {
-    const clean = t.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
-    if (!clean) { empty++; continue; }
-    if (out.at(-1) === clean) continue;
+  const pieces: TafsirPieceText[] = [];
+  let empty = 0, prev = "";
+  const several = list.length > 1;
+  texts.forEach((t, i) => {
+    let clean = withoutPageMarks(t).replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();
+    if (!clean) { empty++; return; }
+    const [surah, ayah] = list[i]!;
+    // The same text as the ayah before: the book explains them together.
+    if (prev === clean && pieces.at(-1)?.surah === surah) { pieces.at(-1)!.to = ayah; return; }
+    prev = clean;
+    // Hadiths of several ayahs: each ayah's hadiths under its name, so it is clear which ayah they explain.
+    if (slug === HADITH_TAFSIR && several) clean = `${ayahTitle(surah, ayah)}.\n\n${clean}`;
     out.push(clean);
-  }
+    pieces.push({ text: clean, surah, from: ayah, to: ayah });
+  });
+  // A key without the hadith right is a reason to tell, not «no tafsir here».
+  if (!out.length && failed instanceof QuranError && failed.code.startsWith("qf_")) throw failed;
   if (!out.length && empty) throw new QuranError("no_tafsir", 404);
-  return { text: out.join("\n\n"), ayahs: list.length, empty };
+  return { text: out.join("\n\n"), ayahs: list.length, empty, pieces };
 }
 
 /**
@@ -530,8 +596,13 @@ export async function fetchTafsirText(slug: QuranTafsir, ranges: QuranRange[], f
  * is paid for once. A text exactly as the source gives it goes to the shared base for everyone; a text the user
  * changed (`owner`) is kept in that user's own folder.
  */
-export async function tafsirPieceKey(v: { provider: string; id: string }, o: { style: string; elevenModel: string; speed: number; arabic: boolean }, text: string, owner?: number): Promise<string> {
-  const hash = await sha16(`${v.provider}|${v.id}|${o.style}|${o.elevenModel}|${o.speed.toFixed(2)}|${o.arabic ? 1 : 0}|${text}`);
+export async function tafsirPieceKey(v: { provider: string; id: string }, o: { style: string; elevenModel: ElevenModel; speed: number; arabic: boolean }, text: string, owner?: number): Promise<string> {
+  // The model matters only to ElevenLabs (others keep the word they were first kept under, so nothing is voiced again);
+  // v3 and v4 do not take the speed: one recording serves every speed.
+  const eleven = v.provider === "elevenlabs";
+  const model = eleven ? o.elevenModel : "eleven_multilingual_v2";
+  const speed = eleven && !elevenTakesSpeed(o.elevenModel) ? 1 : o.speed;
+  const hash = await sha16(`${v.provider}|${v.id}|${o.style}|${model}|${speed.toFixed(2)}|${o.arabic ? 1 : 0}|${text}`);
   return owner ? `users/${owner}/voice-cache/${hash}` : `voice-previews/tafsir/${hash}`;
 }
 
@@ -568,8 +639,8 @@ export async function tafsirPlan(env: Env, userId: number, spec: TextReelSpec, f
   const t = spec.quran?.tafsir;
   if (!t) return [];
   const own = await ownVoiceIds(env, userId, spec);
-  const source = await fetchTafsirText(t.slug, spec.quran!.ranges, f, env.BUCKET).then((r) => r.text).catch(() => null);
-  return piecePlan(env, userId, spec, t.text, QURAN_TAFSIRS[t.slug].lang, source, own);
+  const source = await fetchTafsirText(t.slug, spec.quran!.ranges, f, env.BUCKET, env).then((r) => r.text).catch(() => null);
+  return piecePlan(env, userId, spec, tafsirSaid(t), tafsirLang(t.slug, t.text), source, own);
 }
 
 /**

@@ -1,21 +1,35 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261216r";
+import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261221qr";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { mountDrum } from "./drum.js";
-import { playSeamless } from "./seamless.js?v=20261217a";
+import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
+import { initFrame } from "./frame.js?v=20261223pick";
+import { mountScreen } from "./screen.js?v=20261223pick";
+import { logoBody } from "../logostyle.js";
+import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
-import { openReciters, paintReciterField, rememberHeard } from "./reciters.js?v=20261216tune";
-import { openOwnRec } from "./ownrec.js?v=20261217a";
-import { ICON_THEMES, openThemes } from "./themes.js?v=20261216th";
+import { missingAyahs, openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261223pick";
+import { openOwnRec } from "./ownrec.js?v=20261223pick";
+import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220fzm";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { openViewer } from "../mediaviewer.js";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
+import { initQuotes } from "./quotes.js?v=20261220more";
+import { initAnalysis } from "./analysis.js?v=20261220ana2";
+import { openFactory, tailLines, webPass } from "./factory.js?v=20261223voiced";
+import { openSay } from "./saytext.js?v=20261223prep";
+import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
+import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261221qrfit";
 const KEPT = "quran-config";
+/**
+ * До какой поры (мс от открытия страницы) ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне.
+ * Запрос уходит ещё из index.html, пока грузятся модули, поэтому обычно ответ уже здесь и ждать не приходится.
+ */
+const FRESH_WAIT_MS = 1200;
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
 // Кнопка Telegram «Назад» и «‹» в шапке ведут на главную, не оставляя следа в истории окна
@@ -25,13 +39,14 @@ setPageBack(goHome);
 for (const a of document.querySelectorAll('a[href="/app/"]')) a.addEventListener("click", (e) => { e.preventDefault(); goHome(); });
 
 const $ = (id) => document.getElementById(id);
-const initData = tg?.initData ?? "";
-const S = { durs: new Map(), trWhen: "end", trVoice: "kuliev", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", bgLook: "cinema", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
+// С компьютера, без Telegram, вместо initData идёт пропуск владельца «Контент-завода» (ссылка из бота /zavod).
+const initData = tg?.initData || webPass();
+const S = { durs: new Map(), qrStyle: qrStyleOf(null), qrDragAt: 0, trWhen: "end", trVoice: "kuliev", cfg: null, rows: [{ surah: 1, from: 1, to: 7 }], output: "reel", bgLook: "cinema", format: "9:16", themes: new Set(["nature", "sky"]), ayahs: null, polling: null,
   // The project the page works in (the section's draft until the first build); `heard`: reciters listened to in it.
   projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
   // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
   read: "ar",
-  tf: { full: "", for: "", mode: "full", sec: 60, voice: "tts", ownId: null, ownUrl: null, vcfg: null, vp: null, loading: null } };
+  tf: { full: "", tr: "", trOf: "", for: "", mode: "full", sec: 60, voice: "tts", ownId: null, ownUrl: null, vcfg: null, vp: null, loading: null } };
 const STATUS = {
   // Рядом идут часики, поэтому без многоточий и эмодзи (Mi 2026-12-15).
   queued: "В очереди", starting: "Запускаю", voicing: "Озвучиваю тафсир", transcribing: "Готовлю",
@@ -41,6 +56,8 @@ const ERRORS = {
   not_enabled: "Раздел пока доступен только администратору.",
   no_quota: "Закончились бесплатные ролики.",
   source_failed: "Источник текста Корана сейчас не ответил. Попробуйте ещё раз через минуту.",
+  recitation_failed: "Не получилось загрузить чтение. Попробуйте ещё раз.",
+  not_cut: "Этот аят у чтеца ещё не нарезан.",
   unauthorized: "Откройте страницу из Telegram-бота.",
   bad_size: "Файл слишком большой (фото до 40 МБ, видео до 400 МБ).",
   too_many_media: "Можно добавить до 40 файлов.",
@@ -49,12 +66,46 @@ const ERRORS = {
   no_tafsir: "В этом тафсире нет текста к выбранным аятам. Выберите другой тафсир.",
   tafsir_too_long: "Текст тафсира слишком длинный: сократите его или сделайте выжимку.",
   voice_not_ready: "Свой голос диктора ещё не готов. Выберите другой голос.",
+  eleven_closed: "Голоса ElevenLabs пока доступны только администратору. Выберите голос другого сервиса.",
+  no_lib: "Этот тафсир пока открыт только владельцу.",
+  qf_no_scope: "Хадисы к аяту: ключу Quran.Foundation не открыт доступ к хадисам. Его включают в кабинете Quran.Foundation.",
+  qf_not_configured: "Хадисы к аяту: не подключён ключ Quran.Foundation.",
+  translate_too_long: "Для перевода текст длинноват (больше 60 000 знаков): выберите меньше аятов или сделайте выжимку.",
+  translate_failed: "Перевод не получился. Попробуйте ещё раз.",
+  refused: "ИИ отказался работать с этим текстом.",
+  say_strayed: "Нейросеть слишком изменила слова, поэтому её текст не взят. Попробуйте ещё раз или поправьте руками.",
+  say_too_long: "Текст для диктора слишком длинный: уберите часть.",
+  say_empty: "Текст для диктора пустой.",
 };
 
 async function api(path, opts = {}) {
-  const res = await fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...(opts.headers || {}) } });
+  const go = () => fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...(opts.headers || {}) } });
+  let res;
+  try { res = await go(); } catch (e) {
+    // Обрыв сети (на iPhone «Load failed»): чтение пробуем ещё раз, а вместо английского «Load failed» — понятные слова (Mi 2026-12-20).
+    if (opts.signal?.aborted) throw e;
+    if ((opts.method || "GET") === "GET") { await new Promise((ok) => setTimeout(ok, 700)); try { res = await go(); } catch { /* ниже */ } }
+    if (!res) throw new Error("Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.");
+  }
+  return apiBody(res);
+}
+/**
+ * Настройки экрана (/quran/config): ответ на запрос, который index.html отправил сразу при открытии, пока грузились
+ * модули (Mi 2026-12-21: «грузится по 2–3 секунды»). Не тот адрес или обрыв сети — обычный запрос, с повтором.
+ */
+function earlyConfig(path) {
+  const e = window.__qcfg;
+  window.__qcfg = null;
+  if (!e || e.path !== path || e.init !== initData) return api(path);
+  return e.res.then(apiBody, () => api(path));
+}
+async function apiBody(res) {
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error === "bad_ranges" && body.detail ? body.detail : ERRORS[body.error] || body.detail || "Что-то пошло не так");
+  if (!res.ok) {
+    const err = new Error(body.error === "bad_ranges" && body.detail ? body.detail : ERRORS[body.error] || body.detail || "Что-то пошло не так");
+    err.code = body.error;
+    throw err;
+  }
   return body;
 }
 /** «Подсветка слова» is offered only for reciters whose words have times at Quran.Foundation. */
@@ -70,7 +121,13 @@ function fmt(sec) { const s = Math.round(sec); return s >= 60 ? `${Math.floor(s 
 // ---------- ayah rows ----------
 const maxOf = (surah) => S.cfg.surahs[surah - 1]?.ayahs ?? 1;
 let drum = null;
-const renderRows = () => drum?.refresh();
+// Карточки своих стилей в ленте единого экрана: «own~<id>»; «Последний вариант», раз показанный, остаётся до закрытия страницы.
+const OWN_PRE = "own~";
+let lastCard = false;
+// Единый экран (Mi 2026-12-18): A — данные карточек (frame.js), screen — сам экран (screen.js); null на прежней странице.
+let A = null, screen = null, openEditorFn = null, logoShow = () => {}, themesAsked = false, framesT = 0, pgUnback = null, stdNew = false;
+/** Аяты поменяли снаружи (своя запись, темы): колёса, полоска времени и строка наверху экрана. */
+const renderRows = () => { drum?.refresh(); if (screen) { screen.refreshTL(true); screen.flags(); } };
 const count = () => S.rows.reduce((s, r) => s + (r.to - r.from + 1), 0);
 /** «Аль-Бакара 1» or «Аль-Бакара 1–5»: the first chosen fragment, put into the title until the user writes their own. */
 function autoTitle() {
@@ -78,16 +135,37 @@ function autoTitle() {
   if (!r) return "";
   return `${S.cfg.surahs[r.surah - 1]?.name ?? ""} ${r.from}${r.to > r.from ? `–${r.to}` : ""}`.trim();
 }
-function fillTitle(force) {
+function fillTitle() {
   const v = $("titleText").value.trim();
-  // Only our own text follows the ayahs; once the user changes it, it stays theirs.
-  if (force ? !v : v === S.titleAuto) { S.titleAuto = autoTitle(); $("titleText").value = S.titleAuto; }
+  // Only our own text follows the ayahs; once the user changes it, it stays theirs. Our text follows them while the
+  // title is hidden too: a factory post 31–40 opened after post 1–30 must not show «1–30» when the title goes on.
+  if (!v || v === S.titleAuto) { S.titleAuto = autoTitle(); $("titleText").value = S.titleAuto; }
+}
+const topicOn = () => Boolean(S.cfg?.ayahThemes) && $("topicOn").checked;
+/**
+ * Темы в разметке, из которой человек выбрал тему в поиске (Mi 2026-12-19): руку или отрывки аз-Зухайли. По ней идут
+ * подпись «Тема» в ролике и рамки «Текста аятов»; null, пока темы не загружены.
+ */
+const themeList = () => themesBySrc(S.themeData, S.topicSrc);
+/** Подпись под тумблером: «Лицемеры → Призыв поклоняться…»; темы грузятся один раз, когда тумблер включён. */
+function paintTopics() {
+  if (!S.cfg?.ayahThemes) return;
+  if (!topicOn()) { $("topicHint").textContent = ""; return; }
+  if (!themeList()) {
+    $("topicHint").textContent = "…";
+    loadThemes(api).then((d) => { S.themeData = d; paintTopics(); summary(); }).catch(() => { $("topicHint").textContent = ""; });
+    return;
+  }
+  const names = rowTopics(themeList(), S.rows);
+  const by = { zuhayli: " · по аз-Зухайли", qul: " · подтемы" }[S.topicSrc] || "";
+  $("topicHint").textContent = names.length > 1 ? `Меняется: ${names.join(" → ")}${by}` : names[0] ? names[0] + by : "";
 }
 function changed() {
   haptic();
   // Other ayahs (or the basmala switched): ▶ starts over with the new choice.
   if (S.listening) stopReciter();
-  if ($("titleOn").checked) fillTitle(false);
+  fillTitle();
+  paintTopics();
   refreshAyahs(true);
   const n = count();
   const over = n > S.cfg.maxAyahs;
@@ -99,15 +177,21 @@ function changed() {
 }
 function ranges() { return S.rows.map((r) => ({ surah: r.surah, from: r.from, to: r.to })); }
 /** Fragments set from outside (the ayahs of an own recording): at most the reel's limits, then the usual refresh. */
+/**
+ * Аяты темы из поиска встают в фрагмент, который сейчас правят колёса (или в последний), остальные фрагменты остаются:
+ * так в один ролик собираются темы из разных мест Корана (Mi 2026-12-19, пример: Адам, Муса).
+ */
+function themeToRow(r) {
+  const d = screen?.drum || drum;
+  if (!d || !r) { if (r) setRows([r]); return; }
+  const i = Math.min(d.current(), S.rows.length - 1);
+  const next = themeInto(S.rows, i, r, S.cfg.maxAyahs);
+  if (!next) { toast(`Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`); return; }
+  d.setRange(next[i]);
+  if (!screen) renderRows();
+}
 function setRows(rs) {
-  const out = [];
-  let left = S.cfg.maxAyahs;
-  for (const r of rs.slice(0, 6)) {
-    if (left <= 0) break;
-    const to = Math.min(r.to, r.from + left - 1);
-    out.push({ surah: r.surah, from: r.from, to });
-    left -= to - r.from + 1;
-  }
+  const out = capRows(rs, S.cfg.maxAyahs);
   if (!out.length) return;
   S.rows = out;
   renderRows();
@@ -115,18 +199,73 @@ function setRows(rs) {
   savePrefsSoon();
 }
 /**
- * «Своя запись» готова (Mi 2026-12-16): она становится чтецом в списке (сверху, у этого пользователя), её аяты встают в
- * шаг 1, перевод и остальное как обычно.
+ * «Поставить чтецом» у своей записи (Mi 2026-12-23; раньше чтецом её ставила кнопка «Готово», и чтец ролика менялся без
+ * ведома человека): она выбрана чтецом, перевод и остальное как обычно.
  */
-function useRecording(rec) {
+/** Своя запись (как её отдаёт сервер) — строкой «Кто читает», тем же видом, что в /config (с обложкой). */
+function recEntry(rec) {
   const ranges = rec.ranges || [];
-  const entry = { id: rec.reciter, title: rec.name || "Своя запись", ar: rec.nameAr || rec.name || "", own: true, hl: true, rec: true, recId: rec.id, ranges, surahs: [...new Set(ranges.map((r) => r.surah))] };
+  return {
+    id: rec.reciter, title: rec.name || rec.nameAr || rec.title || "Своя запись", ar: rec.nameAr || rec.name || "", own: true, hl: true, rec: true,
+    recId: rec.id, ranges, surahs: [...new Set(ranges.map((r) => r.surah))], cover: rec.cover || null, duration: rec.duration ?? null,
+  };
+}
+function useRecording(rec) {
+  const entry = recEntry(rec);
+  const other = missingAyahs(entry, S.rows).length > 0;
+  // У поста «Контент-завода» аяты свои: запись других аятов его чтецом не встаёт.
+  if (other && FZ?.cards()) { screen?.toast("В этой записи нет аятов поста"); return; }
   S.cfg.reciters = [entry, ...S.cfg.reciters.filter((r) => r.id !== entry.id)];
   fillSelect("reciter", S.cfg.reciters, entry.id);
-  setRows(ranges);
-  $("reciter").value = entry.id;
+  // Выбранные аяты в записи есть — они остаются; нет — встают аяты записи: другие она прочитать не может.
+  if (other) setRows(entry.ranges);
+  pickReciter(entry.id);
+}
+
+// ---------- чтеца выбирает только человек (Mi 2026-12-23: «чтобы не было, что сам подставил») ----------
+/** Чтеца выбрали: нажатие в «Кто читает», «Поставить чтецом» у своей записи, запись коллекции. Других путей сменить его нет. */
+function pickReciter(id) {
+  S.recPicked = true;
+  S.recLost = "";
+  $("reciter").value = id;
   $("reciter").dispatchEvent(new Event("change"));
   savePrefsSoon();
+}
+/**
+ * Показать запомненный выбор. Чтеца больше нет в списке (запись убрали, скрыли) — другого вместо него не ставим: строка
+ * просит «Выберите чтеца», сборка ждёт выбора, а запомненный чтец не затирается и вернётся, если вернётся в список.
+ */
+function showReciter(id) {
+  if (!id) return;
+  const has = [...$("reciter").options].some((o) => o.value === id);
+  if (has) $("reciter").value = id;
+  S.recLost = has ? "" : id;
+}
+/** Чтец не выбран: вместо сборки и «Послушать» открываем «Кто читает». */
+function reciterMissing() {
+  if (!S.recLost) return false;
+  (screen ? screen.toast : toast)("Прежнего чтеца нет в списке. Выберите, кто будет читать.");
+  $("reciterField").click();
+  return true;
+}
+
+/**
+ * Шторка «Своя запись» закрыта: свои записи в «Кто читает» — как на сервере (Mi 2026-12-17: запись, убранную там
+ * крестиком или «Убрать повтор», страница держала в списке выбранной, без обложки, а её настройки давали «Что-то пошло
+ * не так»; принятые из «На проверку» появлялись только после перезахода). Выбранную убрали — просим выбрать чтеца.
+ */
+async function syncRecs() {
+  let data;
+  try { data = await api("/quran/recs"); } catch { return; }
+  const mine = (data.recordings || []).filter((x) => x.status === "ready").slice(0, 30).map(recEntry);
+  const cur = S.recLost || $("reciter").value;
+  const { list, next } = syncRecList(S.cfg.reciters, mine, cur);
+  S.cfg.reciters = list;
+  fillSelect("reciter", S.cfg.reciters, next);
+  const lost = S.recLost;
+  showReciter(cur);
+  if (S.recLost !== lost) $("reciter").dispatchEvent(new Event("change"));
+  else paintReciters();
 }
 
 /** Запись из коллекции «Аяты по темам»: чтецом (в «Кто читает», пока выбрана) и её аяты в шаг 1. */
@@ -136,9 +275,7 @@ function useCollected(item) {
   S.cfg.reciters = [entry, ...S.cfg.reciters.filter((r) => r.id !== entry.id && !(r.col && r.id !== entry.id))];
   fillSelect("reciter", S.cfg.reciters, entry.id);
   setRows(ranges);
-  $("reciter").value = entry.id;
-  $("reciter").dispatchEvent(new Event("change"));
-  savePrefsSoon();
+  pickReciter(entry.id);
 }
 
 // ---------- text, audio, tafsir ----------
@@ -158,19 +295,40 @@ function timelineBody() {
  * чтецы»): the server counts it from the chosen reciter's real files (the timeline), with the basmala and the read
  * translation. Until it answers, the estimate by the letters stands.
  */
-let lenTimer = 0, lenAsked = "";
+let lenTimer = 0, lenAsked = "", lenPending = "";
+/**
+ * Посчитанная длина последнего выбора хранится в телефоне, как и текст аятов: при следующем открытии полоска времени
+ * сразу точная, без скачка от прикидки к точной длине. Не для своих чтецов и записей (их нарезка может поменяться).
+ */
+const KEPT_LEN = "quran-timeline-1";
+const ownReciterIn = (body) => /"reciter":"(own|rec|col)\./.test(body);
 function refreshLength() {
   let body;
   try { body = timelineBody(); } catch { return; } // the page is not ready yet
   if (!S.cfg) return;
-  if (body === lenAsked || S.real?.body === body || !S.rows?.length) return;
+  // Тот же выбор уже ждёт своей очереди: повторный вызов его не откладывает. Раньше каждая перерисовка при открытии
+  // сдвигала запрос ещё на 0,7 с, и полоска времени получала точную длину через 1–2 с после экрана.
+  if (body === lenAsked || body === lenPending || S.real?.body === body || !S.rows?.length) return;
+  const kept = recall(KEPT_LEN);
+  if (kept?.body === body && kept.sec > 0 && kept.data) {
+    S.real = kept;
+    queueMicrotask(() => { if (S.real === kept && timelineBody() === body) { summary(); screen?.refreshTL(false); } });
+    return;
+  }
   clearTimeout(lenTimer);
+  lenPending = body;
+  // Пока страница открывается, длина спрашивается сразу (ожидание нужно, только пока крутят колёса).
   lenTimer = setTimeout(() => {
+    lenPending = "";
     lenAsked = body;
     api("/quran/timeline", { method: "POST", body }).then((r) => {
-      if (r?.duration > 0) { S.real = { body, sec: Math.round(r.duration), rec: Number(r.recSec) || 0, tr: Number(r.trSec) || 0 }; if (timelineBody() === body) summary(); }
+      if (r?.duration > 0) {
+        S.real = { body, sec: Math.round(r.duration), rec: Number(r.recSec) || 0, tr: Number(r.trSec) || 0, data: r };
+        if (!ownReciterIn(body)) remember(KEPT_LEN, S.real);
+        if (timelineBody() === body) { summary(); screen?.refreshTL(false); }
+      }
     }).catch(() => {}).finally(() => { if (lenAsked === body) lenAsked = ""; });
-  }, 700);
+  }, S.opened ? 700 : 0);
 }
 /** Seconds of the reel without the tafsir: the counted length when it is for the choice on screen, else the estimate. */
 const lenSec = () => { try { return S.real?.body === timelineBody() ? S.real.sec : S.estSec; } catch { return S.estSec; } };
@@ -179,33 +337,59 @@ function ayahsBody() {
   // The reciter too: an own reciter's ayahs read on without a stop come marked (`joined`), «Текст аятов» shows them together.
   return JSON.stringify({ ranges: ranges(), translation: $("translation").value || trValue(), basmala: $("basmala").checked, read: readEff(), reciter: $("reciter").value, peek: true });
 }
+/**
+ * Текст последних открытых аятов хранится в телефоне: при следующем открытии карточка показывает аят сразу, не дожидаясь
+ * сервера (Mi 2026-12-21: «грузится по 2–3 секунды»). Только для того же выбора (тело запроса совпадает) и не для своих
+ * чтецов и записей: у них склейки аятов могут поменяться после новой нарезки.
+ */
+// Ответ сервера поменял вид — новая метка, и старые копии не берутся.
+const KEPT_AYAHS = "quran-ayahs-1";
+const keptAyahs = (body) => { const k = recall(KEPT_AYAHS); return k?.body === body && Array.isArray(k.ayahs) && k.ayahs.length ? k : null; };
+const keepAyahs = (body, r) => { if (Array.isArray(r?.ayahs) && r.ayahs.length && !ownReciterIn(body)) remember(KEPT_AYAHS, { body, ayahs: r.ayahs, estSec: r.estSec }); };
 async function loadAyahs() {
   if (S.ayahs) return S.ayahs;
   const body = ayahsBody();
+  const kept = keptAyahs(body);
+  if (kept) {
+    S.ayahs = kept.ayahs; S.estSec = kept.estSec;
+    // Перерисовка — после того, кто спросил текст (как и с ответом сервера, который приходит позже).
+    queueMicrotask(() => { if (S.ayahs === kept.ayahs) { paintPins(); summary(); screen?.refreshTL(false); } });
+    return S.ayahs;
+  }
   if (ayahsReq?.body !== body) {
     const req = { body, p: null };
     req.p = api("/quran/ayahs", { method: "POST", body }).then((r) => {
+      keepAyahs(body, r);
       // The choice may have changed while the text was on its way: then it is not this choice's text.
-      if (ayahsReq === req && ayahsBody() === body) { S.ayahs = r.ayahs; S.estSec = r.estSec; paintPins(); summary(); }
+      if (ayahsReq === req && ayahsBody() === body) { S.ayahs = r.ayahs; S.estSec = r.estSec; paintPins(); summary(); screen?.refreshTL(false); }
       return r.ayahs;
     }).finally(() => { if (ayahsReq === req) ayahsReq = null; });
     ayahsReq = req;
   }
   return ayahsReq.p;
 }
-let aheadTimer = null;
+let aheadTimer = null, aheadPending = false;
 function loadAyahsAhead() {
+  // Пока страница открывается, повторные вызовы не откладывают уже назначенный запрос текста.
+  if (aheadPending && !S.opened) return;
   clearTimeout(aheadTimer);
-  aheadTimer = setTimeout(() => { if (!S.ayahs && S.cfg) loadAyahs().catch(() => {}); }, 400);
+  aheadPending = true;
+  aheadTimer = setTimeout(() => { aheadPending = false; if (!S.ayahs && S.cfg) loadAyahs().catch(() => {}); }, S.opened ? 400 : 0);
 }
 async function showAyahs() {
   // Nothing on screen: there is nothing to preview.
   if (!$("subsOn").checked && !$("trOn").checked) return toast("Включите аят или перевод на экране.");
   // The popularity of ayahs counts the text opened, not the text loaded ahead.
   api("/quran/opened", { method: "POST", body: JSON.stringify({ ranges: ranges() }) }).catch(() => {});
+  themesForFrames();
   if (S.ayahs) { S.preview = true; drawAyahs(); return; }
   showBusy("Загружаю аяты…");
   try { await loadAyahs(); S.preview = true; drawAyahs(); } catch (e) { toast(e.message); } finally { hideBusy(); }
+}
+/** The themes for the frames of «Текст аятов»: loaded once, the open text is framed as soon as they come. */
+function themesForFrames() {
+  if (!S.cfg?.ayahThemes || S.themeData) return;
+  loadThemes(api).then((d) => { S.themeData = d; if (S.preview) drawAyahs(); }).catch(() => {});
 }
 /**
  * «Текст аятов» stays open while the switches change and shows what will be on screen: the Arabic, the
@@ -294,6 +478,26 @@ function drawAyah(card, a, split) {
     if (a.tr) card.append(line("tr", a.tr));
   }
 }
+let drawnThemes = null;
+/** The theme list when «Текст аятов» frames the ayahs by theme: only where «Аяты по темам» is open. */
+const themeFrames = () => (S.cfg?.ayahThemes && themeList()) || null;
+/**
+ * «Текст аятов» по темам (Mi 2026-12-17): the cards of one theme lie on their own backing in a thin frame, the theme's
+ * name written right on its top line (the line breaks for it, as a fieldset's legend). Without the themes: cards as before.
+ */
+function framedByTheme(list, cards) {
+  const themes = themeFrames();
+  list.classList.toggle("themed", Boolean(themes));
+  if (!themes) { list.append(...cards.map((c) => c.card)); return; }
+  for (const run of themeRuns(themes, cards.map((c) => c.key))) {
+    const frame = el("fieldset", "qtheme");
+    if (run.name) frame.append(el("legend", "", run.name));
+    const inner = el("div", "qtheme-in");
+    inner.append(...run.items.map((i) => cards[i].card));
+    frame.append(inner);
+    list.append(frame);
+  }
+}
 function drawAyahs() {
   const ar = $("subsOn").checked, tr = $("trOn").checked;
   const box = $("ayahs");
@@ -305,15 +509,17 @@ function drawAyahs() {
   const split = $("show").value !== "ayah" ? $("show").value : false;
   // Joined ayahs are drawn as the reel builds them: with the inner number only when numbers are shown.
   const join = `${joinTogether()}|${$("numOn").checked}`;
-  if (drawn !== S.ayahs || drawnSplit !== split || drawnJoin !== join) {
+  if (drawn !== S.ayahs || drawnSplit !== split || drawnJoin !== join || drawnThemes !== themeFrames()) {
     // Only «Разбить на предложения» changed: the same text is cut at once (no request) and the parts slide in one by one.
     const resplit = drawn === S.ayahs && drawnSplit !== null && drawnSplit !== split;
-    drawn = S.ayahs; drawnSplit = split; drawnJoin = join;
+    drawn = S.ayahs; drawnSplit = split; drawnJoin = join; drawnThemes = themeFrames();
     const list = $("ayahsIn"); list.innerHTML = "";
+    // The cards in order, each with the key of its first ayah: the themes frame them below.
+    const cards = [];
     for (const group of joinedRuns(S.ayahs ?? [], joinTogether())) {
       const block = group.length > 1 ? group[0].block?.[$("numOn").checked ? "num" : "plain"] : null;
       if (!block) {
-        for (const a of group) { const card = el("div", "qayah"); card.append(el("div", "k", a.key)); drawAyah(card, a, split); list.append(card); }
+        for (const a of group) { const card = el("div", "qayah"); card.append(el("div", "k", a.key)); drawAyah(card, a, split); cards.push({ key: a.key, card }); }
         continue;
       }
       // Ayahs the reciter read on without a stop (Mi 2026-12-16): one card exactly as the reel's frame, one Arabic text
@@ -323,8 +529,9 @@ function drawAyahs() {
       card.append(el("div", "k", `${group[0].key}–${last.key.split(":")[1]} *`));
       drawAyah(card, { ...block, key: last.key }, split);
       card.append(el("div", "jnote", "* Чтец прочитал аяты вместе, без остановки: в ролике они в одном кадре"));
-      list.append(card);
+      cards.push({ key: group[0].key, card });
     }
+    framedByTheme(list, cards);
     if (resplit && !reduceMotion()) {
       list.querySelectorAll(split ? ".qpart" : ".qayah > .qln").forEach((r, i) => r.animate?.(
         [{ opacity: 0, transform: "translateY(14px)", filter: "blur(3px)" }, { opacity: 1, transform: "none", filter: "none" }],
@@ -374,9 +581,11 @@ function paintListen(state = "idle") {
   b.classList.toggle("on", state !== "idle");
   b.setAttribute("aria-pressed", String(playing));
   b.setAttribute("aria-label", playing ? "Пауза" : state === "paused" ? "Продолжить" : "Послушать выбранные аяты");
+  screen?.listenState(playing);
 }
 function listenToggle() {
   const run = S.listening;
+  if (!run && reciterMissing()) return;
   if (!run) return listen();
   haptic();
   if (run.paused) { run.resume(); paintListen("playing"); }
@@ -386,12 +595,13 @@ function listenToggle() {
 function listenList() {
   const list = ayahKeys().map((k) => ({ k }));
   const r0 = S.rows[0];
-  if ($("basmala").checked && r0 && r0.surah !== 1 && r0.surah !== 9) list.unshift({ k: "1:1" });
+  if ($("basmala").checked && r0 && r0.surah !== 1 && r0.surah !== 9) list.unshift({ k: "1:1", basmala: true });
   if (istiadhaOn()) list.unshift({ k: "istiadha" });
   return list;
 }
 function listen() {
   haptic();
+  screen?.pause();
   const reciter = $("reciter").value;
   const list = listenList();
   const together = joinTogether();
@@ -400,11 +610,15 @@ function listen() {
   // Не скачался аят (свой чтец без этой суры) — он пропускается, остальные играют.
   const load = (i) => {
     const x = list[i];
-    if (x.k === "istiadha") return istiadhaUrl(reciter).then((u) => u ? { url: u } : Promise.reject(new Error("нет аузу")));
-    return api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(x.k)}`).then((r) => {
+    if (x.k === "istiadha") return istiadhaUrl(reciter).then((u) => u ? { url: u, fade: stopFadeOn() } : Promise.reject(new Error("нет аузу")));
+    // Сбой сети или источника: ещё одна попытка через секунду; «не нарезан» у своего чтеца повторять незачем.
+    const get = () => api(`/quran/recitation?reciter=${encodeURIComponent(reciter)}&key=${encodeURIComponent(x.k)}`);
+    return get().catch((e) => e.code === "not_cut" ? Promise.reject(e) : new Promise((ok) => setTimeout(ok, 1000)).then(get)).then((r) => {
       const [s, a] = x.k.split(":").map(Number);
       // Связка только с соседним аятом той же суры, и только там, где ролик тоже связывает.
-      return { url: r.url, joined: Boolean(r.joined) && together && list[i + 1]?.k === `${s}:${a + 1}` };
+      const joined = Boolean(r.joined) && together && list[i + 1]?.k === `${s}:${a + 1}`;
+      // Своя запись: пауза самого чтеца из файлов, без нашей обрезки и 0,7 с (как ролик, Mi 2026-12-17).
+      return isRecReciter(reciter) ? { url: r.url, joined, trim: false, gap: 0 } : { url: r.url, joined, fade: stopFadeOn() };
     });
   };
   let failed = false;
@@ -413,8 +627,11 @@ function listen() {
     el: $("player"),
     onSkip: (e, i) => {
       if (S.listening !== run || list[i].k === "istiadha" || failed) return;
+      // Своя запись без басмалы (запись с середины суры): басмала просто не звучит, как и в ролике, окна нет.
+      if (list[i].basmala && e?.code === "not_cut") return;
       failed = true;
-      toast(/[а-яё]/i.test(e?.message ?? "") ? e.message : "Не получилось загрузить чтение.");
+      toast(e?.code === "not_cut" ? `Аят ${list[i].k} у этого чтеца ещё не нарезан: пропускаю его.`
+        : /[а-яё]/i.test(e?.message ?? "") ? e.message : "Не получилось загрузить чтение.");
     },
     onEnd: () => { if (S.listening === run) { S.listening = null; paintListen("idle"); } },
   });
@@ -422,6 +639,8 @@ function listen() {
   paintListen("playing");
   markHeard(reciter);
 }
+/** «Сверка» в «Послушать нарезку» своей записи: чтецы страницы и чтец шага 1 (берутся в момент открытия плеера). */
+function verifyFrom() { return { reciters: () => S.cfg.reciters, reciter: () => $("reciter").value, tip: (t) => (screen ? screen.toast : toast)(t) }; }
 function stopReciter() { const run = S.listening; S.listening = null; run?.stop(); paintListen("idle"); }
 
 /**
@@ -440,6 +659,23 @@ function istiadhaUrl(reciter) {
 /** Whether the reciter has an isti'adha: true / false, or undefined while it is being checked. */
 S.istiadhaHas = undefined;
 function istiadhaOn() { return $("istiadha").checked && S.istiadhaHas !== false; }
+/**
+ * «Затихание на стыках» (Mi 2026-12-20; вечером того же дня у всех и включено по умолчанию): где чтец остановился и
+ * дальше пауза, конец аята затихает, а не обрывается, а начало после паузы плавно входит. `S.stopFade` = { on, db, sec,
+ * inSec } (сохраняется в настройках; нет — значения по умолчанию); в ролик, ▶ у чтеца и полоску идёт { db, sec, inSec }
+ * или null (выключено).
+ */
+const FADE_DEF = { on: true, db: 30, sec: 0.3, inSec: 0.1 };
+function stopFadeOn() {
+  const f = { ...FADE_DEF, ...(S.stopFade || {}) };
+  return f.on ? { db: f.db, sec: f.sec, inSec: f.inSec } : null;
+}
+/** Сохранённое до «затухания в начале» (без inSec): прежняя длина по умолчанию 0,5 с становится новой 0,3 с. */
+function fadeFromPrefs(f) {
+  const out = { ...FADE_DEF, ...f };
+  if (f.inSec === undefined && f.sec === 0.5) out.sec = FADE_DEF.sec;
+  return out;
+}
 function checkIstiadha() {
   const reciter = $("reciter").value;
   S.istiadhaHas = String(reciter).startsWith("own.") ? false : undefined;
@@ -452,12 +688,13 @@ function paintIstiadha() {
   $("istiadhaRow").classList.toggle("off", off);
   $("istiadha").disabled = off;
   $("istiadhaRow").title = off ? ISTIADHA_NONE : "";
+  screen?.flags();
 }
 const ISTIADHA_NONE = "У этого чтеца нет записи аузу: ролик начнётся с аятов.";
 
 // ---------- the project: the choice and the traces of work are kept in it ----------
 /** The «Кто читает» row: the chosen reciter with his marks (word times, heard in the last 10 hours). */
-function paintReciters() { paintReciterField($("reciterField"), S.cfg.reciters, $("reciter").value); }
+function paintReciters() { paintReciterField($("reciterField"), S.cfg.reciters, S.recLost || $("reciter").value); }
 function markHeard(reciter) {
   rememberHeard(reciter);
   paintReciters();
@@ -533,37 +770,266 @@ async function listenTranslation() {
     step();
   } catch (e) { hideBusy(); toast(e.message); }
 }
+/**
+ * The narrator's voice («Диктор») for the play button under the timeline (Mi 2026-12-19): the same pieces as «Прослушать
+ * перевод» (kept in the shared base: voiced once), asked only when ▶ is pressed and remembered for this choice for 50 min
+ * (the links live an hour). Null when no narrator is chosen: the timeline then plays without the translation's voice.
+ */
+async function trNarration() {
+  if (S.trVoice !== "tts" || readEff() === "ar") return null;
+  await loadNarrator();
+  if (!S.tf.vp?.voice) return null;
+  const body = JSON.stringify({ ranges: ranges(), translation: $("translation").value, basmala: $("basmala").checked, voice: S.tf.vp, projectId: S.projectId || undefined });
+  if (S.trNar?.body === body && Date.now() - S.trNar.at < 50 * 60e3) return S.trNar.r;
+  const r = await api("/quran/translation/voice", { method: "POST", body });
+  S.trNar = { body, r, at: Date.now() };
+  return r;
+}
 // ---------- tafsir: after the ayahs, read by the narrator or the user, its text on screen ----------
 const tfSlug = () => $("tafsir").value;
-const tfLang = () => S.cfg.tafsirs.find((t) => t.id === tfSlug())?.lang || "ru";
-/** Which tafsir and ayahs the text in the box belongs to. */
-const tfSig = () => `${tfSlug()}|${ranges().map((r) => `${r.surah}:${r.from}-${r.to}`).join(",")}`;
+const tfInfo = () => S.cfg.tafsirs.find((t) => t.id === tfSlug());
+/** The language of the text in the box: an Arabic tafsir translated by the AI is Russian (Mi 2026-12-19). */
+function tfLang(text = tfText()) {
+  const ar = (text.match(/[؀-ۿ]/g) || []).length, cyr = (text.match(/[Ѐ-ӿ]/g) || []).length;
+  return ar + cyr ? (cyr >= ar ? "ru" : "ar") : tfInfo()?.lang || "ru";
+}
+/** «На русском (перевод ИИ)»: only Mi for now, for an Arabic tafsir and the hadiths (some have no Russian text). */
+const tfCanRu = () => Boolean(S.cfg?.canTranslate) && (tfInfo()?.lang === "ar" || tfInfo()?.group === "sunnah");
+const tfRuOn = () => tfCanRu() && $("tfRu").checked;
+/** Which tafsir and ayahs the text in the box belongs to (and whether it is the Russian translation). */
+const tfSig = () => `${tfSlug()}|${ranges().map((r) => `${r.surah}:${r.from}-${r.to}`).join(",")}${tfRuOn() ? "|ru" : ""}`;
 const tfText = () => $("tafsirEdit").value.trim();
+/** «Цитаты из тафсиров» (только владельцу): модуль страницы, если сервер их открыл. */
+let Q = null;
+const tfQuotes = () => S.tf.mode === "quotes" && !!Q;
+/** «Языковой разбор аята» (Mi 2026-12-20, там же, где «Цитаты»): разбор по карточкам, текст ролика собирается из них. */
+let AN = null;
+const tfAna = () => S.tf.mode === "analysis" && !!AN;
+/** Текст в поле собирает сама страница (цитаты или разбор), а не книга целиком; он русский. */
+const tfOwnText = () => tfQuotes() || tfAna();
+/**
+ * Чей текст читает диктор и сборка: в режиме «Цитаты» текст русский (переводы цитат), поэтому голос и ролик
+ * берут русский тафсир — выбранный, если он русский, иначе ас-Саади.
+ */
+const tfVoiceSlug = () => (tfOwnText() && tfLang() !== "ru" ? "tafsir-as-saadi-russian" : tfSlug());
+const tfVoiceLang = () => (tfOwnText() ? "ru" : tfLang());
 const tfMax = () => S.cfg.maxTafsirChars || 6000;
 function tfRef() {
   return S.rows.map((r) => `${r.surah}:${r.from}${r.to > r.from ? `–${r.to}` : ""}`).join(", ");
 }
+/**
+ * «Текст для диктора» (Mi 2026-12-23): диктор читает подготовленный текст — с ударениями, интонацией и без номеров чужого
+ * списка. Сервер хранит его по самому тексту тафсира: поменяли текст — подготовка к нему уже своя. Здесь — то, что
+ * страница о текстах уже знает: `plain` — слова, которые прозвучат и встанут в кадр, без знаков и пометок.
+ */
+const SY = { map: new Map(), wait: new Map(), t: 0 };
+const sayKey = (text) => text.replace(/\s+/g, " ").trim();
+const sayOf = (text = tfText()) => (S.tf.voice === "own" ? null : SY.map.get(sayKey(text)) || null);
+const heard = (text = tfText()) => sayOf(text)?.plain || text;
+/** Текст ещё никто не смотрел (или к нему добавили новый кусок): перед озвучкой его показываем. */
+const unread = (s) => !s?.by || s.missing.length > 0;
+function keepSay(text, r) {
+  SY.map.delete(sayKey(text)); SY.map.set(sayKey(text), r);
+  if (SY.map.size > 60) SY.map.delete(SY.map.keys().next().value);
+}
+function loadSay(text) {
+  const k = sayKey(text);
+  if (SY.map.has(k)) return Promise.resolve(SY.map.get(k));
+  if (!SY.wait.has(k)) SY.wait.set(k, api("/quran/tafsir/say", { method: "POST", body: JSON.stringify({ text }) }).then((r) => { keepSay(text, r); return r; }).finally(() => SY.wait.delete(k)));
+  return SY.wait.get(k);
+}
+/** Подготовка нынешнего текста подгружается, когда он перестал меняться. */
+function saySoon() {
+  clearTimeout(SY.t);
+  const text = tfText();
+  sayRow();
+  if (!text || !S.cfg?.extras || !$("tafsirOn").checked || S.tf.voice === "own" || text.length > tfMax() || sayOf(text)) return;
+  SY.t = setTimeout(() => loadSay(text).then(() => { if (tfText() === text) sayShown(); }, () => {}), 600);
+}
+const sayState = (s) => (!s ? "…" : !s.by ? "не подготовлен" : s.missing.length ? "есть новый кусок" : { ai: "подготовлен", hand: "поправлен", asis: "как есть" }[s.by]);
+function sayRow() {
+  const s = sayOf(), b = $("tfPrep");
+  $("tfSayState").textContent = sayState(s);
+  // Пока ответа нет, кнопка стоит как стояла: страница не прыгает.
+  if (!tfText() || S.tf.voice === "own" || tfText().length > tfMax()) b.classList.add("hidden");
+  else if (s) { b.classList.toggle("hidden", !unread(s)); b.querySelector("span").textContent = prepLabel(s); }
+  voicedSoon();
+}
+const prepLabel = (s) => (s.missing.length ? "Подготовить новый кусок" : "Подготовить для диктора");
+/** Слова диктора стали известны или поменялись: длина и строки на полоске считаются по ним. */
+function sayShown() { sayRow(); tfMetaText(); summary(); screen?.refreshTL(false); }
+async function sayPage({ text = tfText(), goLabel = "", onGo, start = false } = {}) {
+  if (!text) return toast("Текста тафсира нет.");
+  if (text.length > tfMax()) return toast(ERRORS.tafsir_too_long);
+  stopListen();
+  const slug = tfVoiceSlug();
+  let state;
+  showBusy("Открываю текст…");
+  try { [state] = await Promise.all([loadSay(text), loadNarrator().catch(() => {})]); } catch (e) { toast(e.message); return; } finally { hideBusy(); }
+  openSay({
+    api, toast: (t) => (screen ? screen.toast(t) : toast(t)), haptic, text, state, start, ref: tfRef(), goLabel, onGo, secOf: (t) => tfSec(t),
+    onState(r) {
+      const was = sayOf(text)?.say ?? text, seen = heard(text);
+      keepSay(text, r);
+      // Запись прежнего текста больше не подходит: пост «Контент-завода» снова ждёт «Озвучить».
+      if ((r.say ?? text) !== was) FZ?.saidChanged(text);
+      if (tfText() === text) (seen !== r.plain ? sayShown : sayRow)();
+    },
+    freeVoice,
+    async hear(plain, say) {
+      if (!S.tf.vp?.voice) { pickNarrator(); throw new Error("Выберите голос диктора."); }
+      VR.none.clear();
+      return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug, text: plain, say, voice: S.tf.vp, ranges: ranges() }) });
+    },
+  });
+}
+/**
+ * Озвученный тафсир (Mi 2026-12-23: «что делать после того, как озвучил, прослушал? Тут тупик какой-то… на предпросмотр
+ * выйти… если перезагружу, куда уйдёт этот голос, который уже озвучил ElevenLabs»). Записи диктора хранит сервер, каждое
+ * предложение отдельно, и ролик берёт их же. Здесь — ссылки на запись нынешнего текста нынешним голосом: с ними тафсир
+ * звучит в предпросмотре, на золотом хвосте полоски. После перезагрузки страница сама спрашивает готовую запись
+ * (`kept`: диктора сервер не зовёт, денег это не стоит). У постов «Контент-завода» свой учёт (factory.js).
+ */
+const VR = { map: new Map(), none: new Set(), t: 0, n: 0, shown: "" };
+/** Ссылки на записи живут час: через 50 минут просим новые. */
+const LINK_TTL = 50 * 60e3;
+const voicedKey = (text = tfText()) => JSON.stringify([tfVoiceSlug(), sayKey(text), sayOf(text)?.say || "", S.tf.vp]);
+/** Запись нынешнего текста (диктора или своя), null — ещё не озвучен. */
+function voicedRec() {
+  if (FZ || !S.cfg || !tfOn() || !tfText()) return null;
+  if (S.tf.voice !== "own") return VR.map.get(voicedKey()) || null;
+  return S.tf.ownUrl ? { id: `own${S.tf.ownId}`, parts: [{ url: S.tf.ownUrl, pause: 0 }], rate: 1, at: S.tf.ownUrl.startsWith("blob:") ? Infinity : S.tf.ownAt } : null;
+}
+function keepVoiced(key, r) {
+  const rec = { id: VR.map.get(key)?.id || ++VR.n, parts: r.parts || [], rate: Number(r.rate) || 1, at: Date.now() };
+  VR.map.delete(key); VR.map.set(key, rec); VR.none.delete(key);
+  if (VR.map.size > 20) VR.map.delete(VR.map.keys().next().value);
+  return rec;
+}
+const tafsirVoiceBody = (text, more) => JSON.stringify({ slug: tfVoiceSlug(), text, voice: S.tf.vp, ranges: ranges(), ...more });
+/** Готовая запись нынешнего текста с сервера. Диктор не читает: нет записи — ошибка `not_voiced`. */
+async function askVoiced() {
+  const text = tfText(), key = voicedKey(text), had = VR.map.get(key);
+  try { return keepVoiced(key, await api("/quran/tafsir/voice", { method: "POST", body: tafsirVoiceBody(text, { kept: true }) })); }
+  catch (e) { if (e.code === "not_voiced" && VR.map.get(key) === had) { VR.map.delete(key); VR.none.add(key); } throw e; }
+  finally { voicedShown(); }
+}
+/** Запись со свежими ссылками или null, если текст ещё не озвучен. */
+async function voicedFresh() {
+  const rec = voicedRec();
+  if (!rec || Date.now() - rec.at < LINK_TTL) return rec;
+  if (S.tf.voice !== "own") return askVoiced();
+  await ownFromPrefs(S.tf.ownId);
+  return voicedRec();
+}
+/** Текст, подготовка или голос поменялись: узнаём, есть ли к ним готовая запись. */
+function voicedSoon() {
+  clearTimeout(VR.t);
+  voicedShown();
+  if (FZ || S.tf.voice === "own" || !S.cfg || !tfOn() || !tfText() || tfText().length > tfMax() || !sayOf() || !S.tf.vp?.voice) return;
+  const key = voicedKey();
+  if (VR.map.has(key) || VR.none.has(key)) return;
+  VR.t = setTimeout(() => { if (voicedKey() === key) askVoiced().catch(() => {}); }, 700);
+}
+const listenLabel = () => (S.tf.voice === "own" ? "Прослушать" : voicedRec() ? "Прослушать озвучку" : "Озвучить диктором");
+/** Озвучен ли нынешний текст: на странице тафсира (выход в предпросмотр) и на полоске телефона (тафсир звучит на хвосте). */
+function voicedShown() {
+  const rec = voicedRec(), own = S.tf.voice === "own", id = String(rec?.id || "");
+  $("tfDone").classList.toggle("hidden", !rec);
+  $("tfWatch").classList.toggle("hidden", !screen);
+  $("tfDoneName").textContent = own ? "Ваша запись готова" : "Озвучено";
+  // Настоящий голос уже слушается бесплатно: пробный голос телефона больше не нужен.
+  $("tfFree").classList.toggle("hidden", own || Boolean(rec));
+  if (!S.tf.play) $("tfListen").textContent = listenLabel();
+  if (VR.shown === id) return;
+  VR.shown = id;
+  screen?.refreshTL(false);
+}
+/** «Смотреть предпросмотр»: тафсир закрывается, ролик на телефоне играет с начала толкования, с этим голосом. */
+function watchTafsir() {
+  haptic();
+  closeTafsir();
+  screen?.watchTail();
+}
 /** Seconds of reading: about 14 letters a second (11 in Arabic), slower or faster with the voice. */
-function tfSec(text = tfText()) {
+function tfSec(text = heard()) {
   if (!text) return 0;
   const ar = (text.match(/[؀-ۿ]/g) || []).length;
   const sentences = (text.match(/[.!?…؟]+/g) || []).length;
   const speed = S.tf.voice === "tts" ? Number(S.tf.vp?.speed) || 1 : 1;
   return (ar / 11 + (text.length - ar) / 14 + sentences * (Number(S.tf.vp?.pauseSec) || 0.35)) / speed;
 }
-function tfMeta() {
+function tfMetaText() {
   const t = tfText();
   const over = t.length > tfMax();
   const m = $("tafsirMeta");
-  m.textContent = !t ? (S.tf.loading ? "Загружаю тафсир…" : "Текста пока нет")
-    : over ? `${t.length.toLocaleString("ru")} из ${tfMax().toLocaleString("ru")} знаков: сократите или сделайте выжимку`
-    : `${t.length.toLocaleString("ru")} знаков · ≈ ${fmt(tfSec(t))}`;
+  m.textContent = !t ? (S.tf.loading ? S.tf.stage || "Загружаю тафсир…" : "Текста пока нет")
+    : over ? `${t.length.toLocaleString("ru")} из ${tfMax().toLocaleString("ru")} знаков: ${tfQuotes() ? "оставьте главное, остальное ждёт в блокноте" : "сократите или сделайте выжимку"}`
+    : `${t.length.toLocaleString("ru")} знаков · ≈ ${fmt(tfSec(heard(t)))}`;
   m.classList.toggle("over", over);
-  $("tafsirReload").classList.toggle("hidden", !S.tf.full || t === S.tf.full);
-  $("tafsirEdit").classList.toggle("ar", tfLang() === "ar");
+}
+function tfMeta() {
+  const t = tfText();
+  tfMetaText();
+  saySoon();
+  $("tafsirReload").classList.toggle("hidden", tfOwnText() || !S.tf.full || t === tfBaseNow());
+  $("tafsirEdit").classList.toggle("ar", !tfOwnText() && tfLang() === "ar");
+  $("tfRuGrp").classList.toggle("hidden", tfOwnText() || !tfCanRu());
+  tfHist.sync();
+  if (tfQuotes()) Q.textChanged();
+}
+/**
+ * Отменить и вернуть в поле тафсира (Mi 2026-12-19). Своя история: штатная отмена iPhone (встряхнуть) теряется, когда
+ * текст подставляет страница. Печать подряд (паузы меньше 0.8 с) — один шаг; подстановка страницей (книга, выжимка,
+ * «Исходный текст») — тоже шаг, её ловит tfMeta.
+ */
+const tfHist = {
+  list: [], i: -1, at: 0,
+  sync() {
+    const v = $("tafsirEdit").value;
+    if (this.list[this.i] !== v) this.push(v);
+    this.paint();
+  },
+  push(v) {
+    this.list.length = this.i + 1;
+    this.list.push(v);
+    if (this.list.length > 100) this.list.shift();
+    this.i = this.list.length - 1;
+    this.at = 0;
+  },
+  typed() {
+    const v = $("tafsirEdit").value, now = Date.now();
+    if (this.at && now - this.at < 800 && this.i === this.list.length - 1 && this.i > 0) this.list[this.i] = v;
+    else this.push(v);
+    this.at = now;
+  },
+  go(d) {
+    const j = this.i + d;
+    if (j < 0 || j >= this.list.length) return;
+    haptic();
+    this.i = j; this.at = 0;
+    $("tafsirEdit").value = this.list[j];
+    stopListen(); tfMeta(); summary(); savePrefsSoon();
+  },
+  paint() {
+    $("tfUndo").disabled = this.i <= 0;
+    $("tfRedo").disabled = this.i >= this.list.length - 1;
+  },
+};
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const t = document.createElement("textarea");
+    t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.append(t); t.select();
+    try { document.execCommand("copy"); } finally { t.remove(); }
+  }
 }
 /** The ayahs or the tafsir changed: the text in the box no longer fits them. */
 function tafsirStale() {
+  Q?.refresh();
+  AN?.refresh();
+  if (tfOwnText()) return;
   if (!S.cfg || !$("tafsirOn").checked || S.tf.for === tfSig()) return;
   clearTimeout(S.tf.staleTimer);
   // Loaded again a moment later, so going through the ayah lists does not load each one.
@@ -572,16 +1038,19 @@ function tafsirStale() {
 }
 /** The text for the chosen tafsir and ayahs: loaded from the source, and summarised again in «Выжимка» mode. */
 async function ensureTafsir(force = false) {
+  // «Цитаты»: текст собирают отмеченные кусочки, книга целиком не подгружается.
+  if (tfOwnText()) return tfText();
   const sig = tfSig();
   if (!force && S.tf.for === sig && tfText()) return tfText();
   if (S.tf.loading && S.tf.loadingSig === sig && !force) return S.tf.loading;
   S.tf.loadingSig = sig;
   S.tf.loading = (async () => {
     tfMeta();
+    S.tf.stage = "Загружаю тафсир…";
     const r = await api("/quran/tafsir/text", { method: "POST", body: JSON.stringify({ slug: tfSlug(), ranges: ranges() }) });
     S.tf.full = String(r.text || "");
-    let text = r.text;
-    if (S.tf.mode === "summary" && S.cfg.canSummarize) text = await summarize(r.text);
+    // «Выжимка» with «На русском»: straight from the Arabic into Russian (a translation made earlier is used if there is one).
+    const text = S.tf.mode === "summary" && S.cfg.canSummarize ? await summarize(tfBaseNow()) : await tfBase();
     if (tfSig() !== sig) return tfText(); // the choice changed meanwhile: a newer load follows
     $("tafsirEdit").value = text;
     S.tf.for = sig;
@@ -591,8 +1060,29 @@ async function ensureTafsir(force = false) {
   })();
   try { return await S.tf.loading; } finally { if (S.tf.loadingSig === sig) S.tf.loading = null; tfMeta(); }
 }
+/** The text as the source gives it, or its Russian translation when «На русском» is on. */
+const tfBaseNow = () => (tfRuOn() && S.tf.tr && S.tf.trOf === S.tf.full ? S.tf.tr : S.tf.full);
+async function tfBase() {
+  if (!tfRuOn() || !S.tf.full) return S.tf.full;
+  if (S.tf.tr && S.tf.trOf === S.tf.full) return S.tf.tr;
+  const source = S.tf.full;
+  // A long text goes in parts (about 5 000 letters, a minute each), three at a time; each part is kept on the server.
+  const ask = (part) => api("/quran/tafsir/translate", { method: "POST", body: JSON.stringify({ text: source, slug: tfSlug(), ref: tfRef(), ranges: ranges(), part }) });
+  const stage = (done, n) => { S.tf.stage = n > 1 ? `Перевожу на русский… ${done} из ${n} частей` : "Перевожу на русский… это до минуты"; tfMeta(); if (!$("busy").classList.contains("hidden")) $("busyText").textContent = S.tf.stage; };
+  stage(0, 1);
+  const first = await ask(0);
+  const out = [first.text];
+  let done = 1, next = 1;
+  stage(done, first.parts);
+  const worker = async () => { for (let i = next++; i < first.parts; i = next++) { out[i] = (await ask(i)).text; stage(++done, first.parts); } };
+  await Promise.all(Array.from({ length: Math.min(3, first.parts - 1) }, worker));
+  const text = out.map((x) => String(x || "").trim()).filter(Boolean).join("\n\n");
+  if (!text) throw new Error(ERRORS.translate_failed);
+  S.tf.tr = text; S.tf.trOf = source;
+  return text;
+}
 async function summarize(source) {
-  const r = await api("/quran/tafsir/summary", { method: "POST", body: JSON.stringify({ text: source, targetSec: S.tf.sec, slug: tfSlug(), ref: tfRef(), ranges: ranges() }) });
+  const r = await api("/quran/tafsir/summary", { method: "POST", body: JSON.stringify({ text: source, targetSec: S.tf.sec, slug: tfSlug(), ref: tfRef(), ranges: ranges(), ...(tfRuOn() ? { lang: "ru" } : {}) }) });
   if (typeof r.text !== "string" || !r.text.trim()) throw new Error("Выжимка не получилась. Попробуйте ещё раз.");
   return r.text;
 }
@@ -601,21 +1091,29 @@ async function remakeSummary() {
   showBusy("Делаю выжимку…");
   try {
     if (!S.tf.full || S.tf.for !== tfSig()) { S.tf.mode = "full"; await ensureTafsir(true); S.tf.mode = "summary"; }
-    $("tafsirEdit").value = await summarize(S.tf.full || tfText());
+    $("tafsirEdit").value = await summarize(tfBaseNow() || tfText());
     S.tf.for = tfSig();
     stopListen(); tfMeta(); summary(); savePrefsSoon();
   } catch (e) { toast(e.message); } finally { hideBusy(); }
 }
 function setTfMode(v) {
+  if ((v === "quotes" && !Q) || (v === "analysis" && !AN)) v = "full";
   S.tf.mode = v;
+  $("tfQuoteBox").classList.toggle("hidden", v !== "quotes");
+  $("tfAnaBox").classList.toggle("hidden", v !== "analysis");
+  // В «Цитатах» и «Разборе» книги выбираются своим списком: общий выбор тафсира прячется.
+  $("tafsirSec").classList.toggle("tq-mode", v === "quotes" || v === "analysis");
   $("tfModeSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === v));
   $("tfSumBox").classList.toggle("hidden", v !== "summary");
+  screen?.repaint();
 }
 /** «Прочитаю сам» on: the user's recording reads the tafsir; off: the narrator of «Настройки → Настройка голоса». */
 function setTfVoice(v) {
   S.tf.voice = v;
   $("tfSelf").checked = v === "own";
   $("tfVoiceLink").classList.toggle("off", v === "own");
+  // Свою запись владелец читает сам: знаки для диктора ей не нужны.
+  $("tfSay").classList.toggle("hidden", v === "own");
   syncOpts();
   stopListen(); tfMeta(); summary();
 }
@@ -635,13 +1133,13 @@ function showNarrator() {
   const v = voiceSummary(S.tf.vcfg, S.tf.vp);
   $("tfVoiceName").textContent = S.tf.vp?.voice ? `${v.name} · ${Number(S.tf.vp.speed).toFixed(2)}×` : "Голос не выбран";
   $("readVoiceName").textContent = $("tfVoiceName").textContent;
-  summary();
+  summary(); voicedSoon();
 }
-async function pickNarrator() {
+async function pickNarrator(after) {
   haptic();
   try {
     const cfg = await loadNarrator();
-    await openVoiceSettings({ api, toast, cfg, prefs: S.tf.vp, language: tfLang(), onSave: (p, c) => { S.tf.vcfg = c; S.tf.vp = p; stopListen(); stopTrListen(); showNarrator(); tfMeta(); } });
+    await openVoiceSettings({ api, toast, cfg, prefs: S.tf.vp, language: tfVoiceLang(), onSave: (p, c) => { S.tf.vcfg = c; S.tf.vp = p; stopListen(); stopTrListen(); showNarrator(); tfMeta(); if (typeof after === "function") after(); } });
   } catch (e) { toast(e.message); }
 }
 
@@ -651,7 +1149,28 @@ function stopListen() {
   const a = $("tfAudio");
   a.pause(); a.onended = null;
   $("tfPlayer").classList.add("hidden");
-  $("tfListen").textContent = "Прослушать";
+  $("tfListen").textContent = listenLabel();
+  stopFree();
+}
+// Бесплатный диктор (Mi 2026-12-23): голос телефона читает тот же текст, что получит платный, без ударений и интонаций.
+let freeRun = null;
+function paintFree() { $("tfFree").innerHTML = `${freeRun ? STOP : MIC}<span>${freeRun ? "Стоп" : "Прослушать бесплатно"}</span>`; }
+function stopFree() { if (!freeRun) return; const r = freeRun; freeRun = null; r.stop(); paintFree(); }
+function listenFree() {
+  haptic();
+  if (freeRun) return stopFree();
+  const text = heard();
+  if (!text) return toast("Текста тафсира нет.");
+  stopListen();
+  freeRun = readFree(text, { service: freeVoice, onEnd(e) { freeRun = null; paintFree(); if (e) toast(e.message); } });
+  paintFree();
+}
+/** Когда у устройства нет русского голоса: бесплатный голос Google или Gemini, если подключён. */
+async function freeVoice(text) {
+  await loadNarrator();
+  const list = S.tf.vcfg?.voices || [], v = ["google", "gemini"].map((s) => list.find((x) => x.provider === s && x.gender === "male")).find(Boolean);
+  if (!v) throw new Error("На этом устройстве нет русского голоса для пробного чтения.");
+  return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfVoiceSlug(), text, voice: { ...S.tf.vp, voice: { provider: v.provider, id: v.id }, arabicVoice: null }, ranges: ranges() }) });
 }
 function playParts(parts, rate) {
   const run = { parts, i: 0 };
@@ -667,11 +1186,11 @@ function playParts(parts, rate) {
     a.src = parts[run.i].url;
     a.playbackRate = rate;
     a.onended = () => { const pause = parts[run.i]?.pause || 0; run.i++; setTimeout(step, pause * 1000); };
-    a.play().catch(() => toast("Нажмите «Прослушать» ещё раз."));
+    a.play().catch(() => toast("Нажмите ещё раз."));
   };
   step();
 }
-async function listenTafsir() {
+async function listenTafsir(looked) {
   haptic();
   if (S.tf.voice === "own") {
     if (!S.tf.ownUrl) return toast("Сначала запишите тафсир или выберите файл.");
@@ -684,10 +1203,18 @@ async function listenTafsir() {
     if (text.length > tfMax()) return toast(ERRORS.tafsir_too_long);
     await loadNarrator();
     if (!S.tf.vp?.voice) return pickNarrator();
-    showBusy(`Озвучиваю тафсир (≈ ${fmt(tfSec(text))})…`);
-    const r = await api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfSlug(), text, voice: S.tf.vp, ranges: ranges(), projectId: S.projectId || undefined }) });
+    // Уже озвучен: играет готовая запись, без ожидания и без платы.
+    const kept = await voicedFresh().catch(() => null);
+    if (kept) return playParts(kept.parts, kept.rate);
+    // Диктор платный: сначала показываем, что именно он прочитает (Mi 2026-12-23).
+    if (looked !== true && unread(await loadSay(text))) return sayPage({ text, goLabel: "Озвучить", onGo: () => listenTafsir(true) });
+    showBusy(`Озвучиваю тафсир (≈ ${fmt(tfSec())})…`);
+    const key = voicedKey(text), rec = keepVoiced(key, await api("/quran/tafsir/voice", { method: "POST", body: tafsirVoiceBody(text, { projectId: S.projectId || undefined }) }));
     hideBusy();
-    playParts(r.parts, r.rate || 1);
+    playParts(rec.parts, rec.rate);
+    voicedShown();
+    // Дальше — в предпросмотр: кнопка под проигрывателем сразу на виду, откуда бы ни нажали «Озвучить».
+    $("tfDone").scrollIntoView({ block: "center", behavior: "smooth" });
   } catch (e) { hideBusy(); toast(e.message); }
 }
 
@@ -701,7 +1228,7 @@ async function uploadOwn(blob, name) {
     if (S.tf.ownUrl?.startsWith("blob:")) URL.revokeObjectURL(S.tf.ownUrl);
     S.tf.ownUrl = URL.createObjectURL(blob);
     $("tfRecState").textContent = `✅ ${name} сохранена. Нажмите «Прослушать», чтобы проверить.`;
-    savePrefsSoon(); summary();
+    savePrefsSoon(); summary(); voicedShown();
   } catch (e) { $("tfRecState").textContent = ""; toast(e.message); }
 }
 async function toggleRecord() {
@@ -734,8 +1261,8 @@ async function toggleRecord() {
   tick(); S.tf.recTimer = setInterval(tick, 500);
 }
 async function ownFromPrefs(id) {
-  try { const r = await api(`/quran/tafsir/own/${id}`); S.tf.ownId = r.id; S.tf.ownUrl = r.url; $("tfRecState").textContent = "✅ Ваша прошлая запись сохранена."; }
-  catch { S.tf.ownId = null; }
+  try { const r = await api(`/quran/tafsir/own/${id}`); S.tf.ownId = r.id; S.tf.ownUrl = r.url; S.tf.ownAt = Date.now(); $("tfRecState").textContent = "✅ Ваша прошлая запись сохранена."; voicedShown(); }
+  catch (e) { if (e.code === "not_found") S.tf.ownId = S.tf.ownUrl = null; }
 }
 /** What goes into the reel, or a reason it cannot be built yet. */
 async function tafsirForBuild() {
@@ -748,13 +1275,49 @@ async function tafsirForBuild() {
     await loadNarrator();
     if (!S.tf.vp?.voice) { pickNarrator(); throw new Error("Выберите голос диктора."); }
   }
-  return { slug: tfSlug(), text, voice: S.tf.voice, ownId: S.tf.ownId || undefined, showText: $("tafsirShow").checked, narrator: S.tf.voice === "tts" ? S.tf.vp : undefined };
+  return { slug: tfVoiceSlug(), text, voice: S.tf.voice, ownId: S.tf.ownId || undefined, showText: $("tafsirShow").checked, narrator: S.tf.voice === "tts" ? S.tf.vp : undefined,
+    // «Паспорт ролика» (Mi 2026-12-19): the quotes in the text get a page of sources, a QR code and a link.
+    ...(S.tf.mode === "quotes" && Q ? Q.passport() : {}),
+    // Пост «Контент-завода»: текст пишет ИИ из блокнота поста, источники паспорта — этот блокнот.
+    ...(FZ?.sources ? await FZ.sources() : {}), ...(H.srcOn() ? { caption: true } : {}) };
+}
+/**
+ * Выбор тафсира строками (Mi 2026-12-19, тафсир в виде единого экрана): по видам, у выбранного галочка. Библиотека
+ * (Mi 2026-12-19: классические тафсиры, хадисы к аяту, фикх, ещё один языковой; пока только у Mi) — своими группами.
+ * Значение держит скрытый #tafsir, как раньше: его читают сохранение и сборка.
+ */
+const TF_KINDS = [["ru", "Смысловые · на русском"], ["sunnah", "Сунна · хадисы к аяту"], ["logic", "Смысл и логика аятов · на арабском"], ["naql", "Классические тафсиры · на арабском"], ["more", "Ещё классические тафсиры · на арабском"], ["fiqh", "С разбором фикха · на арабском"], ["lang", "Языковой разбор · на арабском"]];
+const tfGroup = (t) => t.group || (t.lang === "ar" ? "lang" : "ru");
+function renderTfList() {
+  const box = $("tfList"), list = S.cfg?.tafsirs || [];
+  box.innerHTML = TF_KINDS.map(([kind, head]) => {
+    const items = list.filter((t) => tfGroup(t) === kind);
+    return items.length ? `<div class="tf-sec tq-g-${kind}">${head}</div><div class="tf-grp tq-g-${kind}" role="radiogroup" aria-label="${head}">`
+      + items.map((t) => `<button type="button" class="tf-li" role="radio" aria-checked="false" data-id="${esc(t.id)}"><span class="tf-nm">${esc(t.title.replace(/\s*\((языковой разбор|языковой)\)$/, ""))}${t.sub ? `<small class="book">${esc(t.sub)}</small>` : ""}${t.about ? `<small${t.sub ? ' class="fame"' : ""}>${esc(t.about)}</small>` : ""}</span><i class="tf-tick" aria-hidden="true"></i></button>`).join("")
+      + `</div>` : "";
+  }).join("");
+  paintTfList();
+}
+function paintTfList() {
+  const v = $("tafsir").value;
+  $("tfList").querySelectorAll("[data-id]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === v)));
 }
 function initTafsir() {
+  $("tfList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-id]"); if (!b || b.dataset.id === $("tafsir").value) return;
+    haptic();
+    $("tafsir").value = b.dataset.id;
+    $("tafsir").dispatchEvent(new Event("change"));
+    paintTfList(); stopListen(); tfMeta(); summary(); savePrefsSoon();
+    if ($("tafsirOn").checked) ensureTafsir().catch((er) => toast(er.message));
+  });
   seg("tfModeSeg", (v) => {
+    const was = S.tf.mode;
     setTfMode(v);
     if (v === "summary" && S.tf.full && tfText() === S.tf.full) remakeSummary();
-    else if (v === "full" && S.tf.full && S.tf.for === tfSig()) { $("tafsirEdit").value = S.tf.full; stopListen(); tfMeta(); }
+    else if (v === "full" && S.tf.full && S.tf.for === tfSig()) { $("tafsirEdit").value = tfBaseNow(); stopListen(); tfMeta(); }
+    else if (v === "full" && (was === "quotes" || was === "analysis")) ensureTafsir(true).catch((e) => toast(e.message));
+    else if (v === "quotes" || v === "analysis") { stopListen(); tfMeta(); }
     summary();
   });
   $("tfLen").querySelectorAll("button").forEach((b) => (b.onclick = () => {
@@ -764,16 +1327,40 @@ function initTafsir() {
     remakeSummary();
   }));
   $("tfSummarize").onclick = remakeSummary;
-  $("tafsirEdit").addEventListener("input", () => { stopListen(); tfMeta(); summary(); savePrefsSoon(); });
-  $("tafsirReload").onclick = () => { if (!S.tf.full) return; $("tafsirEdit").value = S.tf.full; setTfMode("full"); stopListen(); tfMeta(); summary(); savePrefsSoon(); };
+  $("tafsirEdit").addEventListener("input", () => { tfHist.typed(); stopListen(); tfMeta(); summary(); savePrefsSoon(); });
+  // Кнопки над полем не забирают фокус: клавиатура остаётся открытой.
+  for (const id of ["tfUndo", "tfRedo", "tfCopy"]) $(id).addEventListener("pointerdown", (e) => e.preventDefault());
+  $("tfUndo").onclick = () => tfHist.go(-1);
+  $("tfRedo").onclick = () => tfHist.go(1);
+  // Ответ в самой кнопке на 1.5 с, без окна поверх страницы.
+  $("tfCopy").onclick = async () => {
+    const b = $("tfCopy"), t = $("tafsirEdit").value;
+    if (!t.trim()) return;
+    haptic();
+    await copyText(t);
+    b.textContent = "Скопировано ✓";
+    clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = "Скопировать всё"; }, 1500);
+  };
+  $("tafsirReload").onclick = () => { if (!S.tf.full) return; $("tafsirEdit").value = tfBaseNow(); setTfMode("full"); stopListen(); tfMeta(); summary(); savePrefsSoon(); };
   $("tfSelf").addEventListener("change", () => setTfVoice($("tfSelf").checked ? "own" : "tts"));
   $("tfVoiceLink").onclick = pickNarrator;
-  $("tfListen").onclick = listenTafsir;
+  $("tfListen").onclick = () => listenTafsir();
+  $("tfFree").onclick = listenFree;
+  $("tfSay").onclick = () => { haptic(); sayPage({ goLabel: "Озвучить", onGo: () => listenTafsir(true) }); };
+  $("tfPrep").onclick = () => { haptic(); sayPage({ goLabel: "Озвучить", onGo: () => listenTafsir(true), start: true }); };
   $("tfStop").onclick = stopListen;
+  $("tfWatch").onclick = watchTafsir;
   $("tfRec").onclick = toggleRecord;
   $("tfFile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) uploadOwn(f, `Файл «${f.name.slice(0, 40)}»`); };
   $("tafsir").addEventListener("change", () => { S.tf.full = ""; tafsirStale(); });
-  $("tafsirOn").addEventListener("change", () => { if ($("tafsirOn").checked) { loadNarrator().catch(() => {}); ensureTafsir().catch((e) => toast(e.message)); } });
+  // «На русском (перевод ИИ)»: the text is made again from the source, translated or not; the translation is kept.
+  $("tfRu").addEventListener("change", async () => {
+    haptic(); stopListen(); savePrefsSoon();
+    if (!$("tafsirOn").checked) return tfMeta();
+    if (tfRuOn()) showBusy(S.tf.mode === "summary" ? "Делаю выжимку на русском…" : "Перевожу на русский…");
+    try { await ensureTafsir(true); } catch (e) { toast(e.message); } finally { hideBusy(); }
+  });
+  $("tafsirOn").addEventListener("change", () => { saySoon(); if ($("tafsirOn").checked) { loadNarrator().catch(() => {}); ensureTafsir().catch((e) => toast(e.message)); } });
   $("tafsirLink").onclick = () => { haptic(); openTafsir(); };
   $("tfBack").onclick = () => closeTafsir();
   tfMeta();
@@ -787,6 +1374,7 @@ function openTafsir() {
   const page = $("tafsirSec");
   if (page.classList.contains("open")) return;
   page.classList.add("open");
+  paintTfList(); voicedShown();
   page.querySelector(".tfp-b").scrollTop = 0;
   document.documentElement.classList.add("tfp-open");
   tfUnback = pushBack(closeTafsir);
@@ -800,6 +1388,8 @@ function closeTafsir() {
   document.documentElement.classList.remove("tfp-open");
   tfUnback?.(); tfUnback = null;
   summary();
+  // Длина тафсира видна хвостом полоски времени на экране: включили, сменили тафсир или текст — полоска пересчитывается.
+  screen?.refreshTL(false);
 }
 
 // ---------- frames: «Мои фото», uploads and the stock gallery share one ordered choice ----------
@@ -850,7 +1440,7 @@ function shortOfVideo() {
     if (!a && e.target !== box) return;
     box.remove();
     if (!a) return;
-    openStep($("pinSec"), true);
+    if (screen) openFrames(); else openStep($("pinSec"), true);
     const sw = $(a === "add" ? "myOn" : "fineOn");
     if (!sw.checked) { sw.checked = true; sw.dispatchEvent(new Event("change", { bubbles: true })); }
     setTimeout(() => (a === "add" ? sw : $("fit")).scrollIntoView({ block: "center", behavior: "smooth" }), 480);
@@ -943,6 +1533,7 @@ function renderPicked() {
   $("pickedNote").textContent = `Выбрано кадров: ${S.picked.length}${vids ? ` · видео ${fmtDur(vids)}` : ""}`;
   probeDurations();
   autoHint();
+  framesSoon();
 }
 
 // «Мои фото»: kept in the profile, like «Моя музыка».
@@ -966,6 +1557,7 @@ function renderPhotos() {
   $("photoNote").textContent = S.photos.length
     ? ""
     : "Пока пусто.";
+  framesSoon();
 }
 function ask(text) {
   return new Promise((resolve) => (tg?.showConfirm ? tg.showConfirm(text, resolve) : resolve(confirm(text))));
@@ -1060,6 +1652,7 @@ function renderStock() {
     ? "Кружок в углу берёт кадр в ролик, нажатие открывает его крупно. 💾 сохраняет в «Мои фото»."
     : "";
   $("moreStock").classList.toggle("hidden", !S.shots.length || S.shots.length >= 60);
+  framesSoon();
 }
 /** How long each frame stays when the change is automatic. */
 function autoHint() {
@@ -1114,6 +1707,36 @@ const SLOWMO_HINTS = {
 function selHints() {
   $("fitHint").textContent = FIT_HINTS[$("fit").value] || "";
   $("slowmoHint").textContent = SLOWMO_HINTS[$("slowmo").value] || "";
+  pickRows("fit", FIT_ROWS); pickRows("slowmo", SLOWMO_ROWS);
+}
+// «Как менять кадры» строками: название и что оно значит мелким шрифтом (Mi 2026-12-20: «написать понятно, как смена
+// кадров: равномерно по времени или …, можно подписи мелким шрифтом»). Порядок — от самого частого.
+const FIT_ROWS = [
+  ["ayah", "С каждым аятом", "Новый кадр начинается вместе с каждым аятом"],
+  ["equal", "Равномерно по времени", "Ролик делится на все кадры поровну"],
+  ["length", "Подряд, длинные подрезать", "Видео идут одно за другим, лишнее срезается с самых длинных"],
+  ["last", "Каждое видео целиком", "Видео идут до конца, одно за другим"],
+];
+const SLOWMO_ROWS = [
+  ["blend", "Замедлить", "Видео растянется на своё место, сборка быстрая"],
+  ["flow", "Замедлить чётче", "Растянется плавнее, сборка дольше"],
+  ["off", "Повторять с начала", "Видео дойдёт до конца и начнётся снова"],
+];
+function pickRows(id, rows) {
+  const sel = $(id), box = $(`${id}List`);
+  if (!box) return;
+  const have = new Set([...sel.options].map((o) => o.value)), cur = sel.value;
+  const key = `${cur}|${[...have].join(",")}`;
+  if (box.dataset.k === key) return;
+  box.dataset.k = key; box.textContent = "";
+  for (const [v, title, sub] of rows) {
+    if (!have.has(v)) continue;
+    const b = el("button", `qpick-r${v === cur ? " on" : ""}`);
+    b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(v === cur));
+    b.append(el("span", "qpick-n", title), el("small", "qpick-s", sub));
+    b.onclick = () => { if (sel.value === v) return; haptic(); sel.value = v; sel.dispatchEvent(new Event("change", { bubbles: true })); };
+    box.append(b);
+  }
 }
 function fillSelect(id, items, value) {
   const s = $(id); s.innerHTML = "";
@@ -1124,7 +1747,7 @@ function fillSelect(id, items, value) {
 // A card draws the look over the user's first picked frame (or a calm picture of its own): the ayah 94:5 in the
 // mushaf's letters, Kuliev's translation, the label, the reciter's name, lines, bars and the card, as the reel has them.
 const PIN_AR = "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا", PIN_TR = "Воистину, за каждой тягостью наступает облегчение.";
-const PIN_LABEL = { name: "Аш-Шарх · 5", pipe: "94 | 5", colon: "94:5", bars: "| 94:5 |", namepipe: "Аш-Шарх | 5", dash: "94 — 5", diamond: "94 ◆ 5", dot: "94 · 5", arabic: "٩٤:٥" };
+const PIN_LABEL = { name: "Аш-Шарх · 5", pipe: "94 | 5", colon: "94:5", bars: "| 94:5 |", namepipe: "Аш-Шарх | 5", dash: "94 — 5", diamond: "94 ◆ 5", dot: "94 · 5", arabic: "٩٤:٥", aya: "Аш-Шарх, аят 5", namecolon: "Аш-Шарх 94:5", slash: "94 / 5", ayahname: "Аят 5 · Аш-Шарх", surahnum: "Сура 94 · аят 5" };
 const PIN_BG = {
   night: "radial-gradient(ellipse at 50% 30%,#1d2a44 0%,#0b1020 55%,#04060c 100%)",
   cinema: "linear-gradient(#2c3e50 0%,#4b6378 45%,#7a6a58 70%,#2a221c 100%)",
@@ -1132,7 +1755,8 @@ const PIN_BG = {
   warm: "linear-gradient(#f3c48a 0%,#e59a62 38%,#b8643f 60%,#5a2c22 100%)",
   bw: "linear-gradient(#9a9a9a 0%,#5c5c5c 55%,#1c1c1c 100%)",
 };
-const pinOf = (id) => (S.cfg.pins || []).find((p) => p.id === id);
+// «std» — карточка «Стандартный» единого экрана (Mi 2026-12-18): стандартный стиль Корана в раскладке готовых видов.
+const pinOf = (id) => (id === "std" ? S.cfg.std || null : (S.cfg.pins || []).find((p) => p.id === id));
 /**
  * The free photo of each look (Mi 2026-12-13: горы, море, цветы, Мекка, Медина, лес): the card shows it while nothing
  * is picked, and the reel takes its frames from the same theme. Comes once from the server's shared base.
@@ -1145,8 +1769,18 @@ async function loadLookBgs() {
 /** The stock search of the reel: the look's theme while nothing is picked and no own query is typed. */
 function lookTheme() {
   const pin = S.pin ? pinOf(S.pin) : null, q = $("query").value.trim();
+  // «По смыслу аятов» (Mi 2026-12-20): nothing picked and no own words — each ayah gets its own shot by what it speaks of
+  // (горы → горы, пчёлы → пчела); the look's theme is then only for a piece nothing was found for.
+  // Только при галочке «Автоподбор» в «Настройки → Стоки» (пока у владельца).
+  if (S.cfg?.autoPick && !S.picked.length && !q && !S.themes.size) return { themes: [], query: pin?.bg?.q || "", meaning: true };
   if (!S.picked.length && pin?.bg && !q) return { themes: [], query: pin.bg.q };
   return { themes: [...S.themes], query: q };
+}
+/** The shots by meaning for the chosen ayahs (what the reel takes when nothing is picked), and the choice they are for. */
+function meaningSig() { return JSON.stringify([ranges(), $("basmala").checked, S.format, readEff()]); }
+function meaningShots() {
+  const pin = S.pin ? pinOf(S.pin) : null;
+  return api("/quran/meaning-shots", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: "ru.kuliev", basmala: $("basmala").checked, read: readEff(), format: S.format, source: $("stockSource").value || "both", fallback: pin?.bg?.q || "" }) }).then((r) => r.shots || []);
 }
 /** Frame pixels (of 1080) as container units of the small card. */
 const cq = (px) => `${(px / 10.8).toFixed(2)}cqw`;
@@ -1168,7 +1802,7 @@ function pinSample() {
     // The mushaf's font draws two Tanzil signs as dotted circles: the same signs as the reel draws them (shared mushafText).
     ar: a ? a.ar.replace(/\s*\u06DD[\u0660-\u0669]+$/, "").replace(/\u06DF/g, "\u06E0").replace(/\u06ED/g, "") : PIN_AR, tr: a ? a.tr || "" : PIN_TR, num: digits(a ? an : 5),
     // The same texts as the reel's label (shared `ayahLabel`); a diamond and the mushaf's Eastern digits since 2026-12-16.
-    label: { name: `${name} · ${an}`, pipe: `${sn} | ${an}`, colon: `${sn}:${an}`, bars: `| ${sn}:${an} |`, namepipe: `${name} | ${an}`, dash: `${sn} — ${an}`, diamond: `${sn} ◆ ${an}`, dot: `${sn} · ${an}`, arabic: `${digits(sn)}:${digits(an)}` },
+    label: { name: `${name} · ${an}`, pipe: `${sn} | ${an}`, colon: `${sn}:${an}`, bars: `| ${sn}:${an} |`, namepipe: `${name} | ${an}`, dash: `${sn} — ${an}`, diamond: `${sn} ◆ ${an}`, dot: `${sn} · ${an}`, arabic: `${digits(sn)}:${digits(an)}`, aya: `${name}, аят ${an}`, namecolon: `${name} ${sn}:${an}`, slash: `${sn} / ${an}`, ayahname: `Аят ${an} · ${name}`, surahnum: `Сура ${sn} · аят ${an}` },
     rec: { ar: rec?.ar || "مشاري العفاسي", ru: rec?.title || "Мишари Рашид аль-Афаси" },
   };
 }
@@ -1230,11 +1864,41 @@ function pinFrame(p, smp, bare = false) {
   ].join("");
   const plate = d.plate ? `background:${d.plateColor}${Math.round(d.plate * 2.55).toString(16).padStart(2, "0")};border:1px solid rgba(255,255,255,.35);border-radius:${cq(40)};padding:${cq(36)} ${cq(30)};left:5%;right:5%;` : "";
   return `${bare ? "" : pinBack(p)}<div class="pk-pdim" style="background:rgba(0,0,0,${page.dim / 100})"></div>`
-    + (d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")
+    // Виды с окном (2026-12-21) рисуют свои полосы: верх и низ разной высоты (прежняя лента всегда 9:16).
+    + ((d.barTop || d.barBottom) ? `<i class="pk-pbar" style="top:0;height:${(d.barTop || 0) * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${(d.barBottom || 0) * 100}%"></i>`
+      : d.bars ? `<i class="pk-pbar" style="top:0;height:${d.bars * 100}%"></i><i class="pk-pbar" style="bottom:0;height:${d.bars * 100}%"></i>` : "")
     + (pv.label.place === "top" && lab ? `<div class="pk-pabs" style="top:${pv.label.y * 100}%">${lab}</div>` : "")
     + `<div class="pk-pblock" style="${d.center ? "top:50%;transform:translateY(-50%)" : `bottom:${(1 - pv.ar.y) * 100}%`};${plate}">${block}</div>`
     + (d.line === "fixed" ? `<div class="pk-pabs" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
+    + topicLine(p)
     + (page.reciter ? `<div class="pk-pabs pk-prec" style="bottom:${(1 - pv.rec.y) * 100}%;${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? "text-shadow:0 0 1.2cqw rgba(255,255,255,.55);" : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div>` : "");
+}
+/**
+ * «Тема» на карточке вида (Mi 2026-12-17: виды с включённой темой): слой заголовка вида, как в ролике — одна тема на месте
+ * заголовка его размером, с заголовком — строкой под ним (TOPIC_SCALE 0.6, не мельче 30, зазор 0.2), длинная растёт вверх.
+ * У выбранной карточки — как стоит тумблер «Тема», у остальных — включена ли тема у вида.
+ */
+function topicLine(p) {
+  const t = p.pv.title;
+  if (!t || !S.cfg.ayahThemes) return "";
+  const on = (p.id === (S.pin || "")) ? topicOn() : !!p.page.topic;
+  const text = on ? cardTopic() : "";
+  if (!text) return "";
+  const head = $("titleOn").checked ? $("titleText").value.trim() : "";
+  const glow = t.glow ? `text-shadow:0 0 ${cq(10)} ${t.glow};` : `text-shadow:0 ${cq(2)} ${cq(4)} rgba(0,0,0,.45);`;
+  const css = (size) => fontCss(t, size, `color:${t.color};letter-spacing:${cq(t.spacing || 0)};${t.upper ? "text-transform:uppercase;" : ""}${glow}`);
+  const small = Math.max(30, Math.round(t.size * 0.6));
+  return `<div class="pk-pabs pk-ptopic" style="bottom:${(1 - t.y) * 100}%;${css(t.size)}">${esc(head || text)}</div>`
+    + (head ? `<div class="pk-pabs pk-ptopic" style="top:calc(${t.y * 100}% + ${cq(small * 0.2)});${css(small)}">${esc(text)}</div>` : "");
+}
+/** Тема первых выбранных аятов для карточек; список тем грузится один раз (только где открыты «Аяты по темам»). */
+function cardTopic() {
+  if (themeList()) return rowTopics(themeList(), S.rows)[0] || "";
+  if (!S.themesLoading) {
+    S.themesLoading = true;
+    loadThemes(api).then((d) => { S.themeData = d; paintPins(); }).catch(() => {});
+  }
+  return "";
 }
 function esc(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 /**
@@ -1256,6 +1920,8 @@ const hasOwnLook = () => (S.cfg.looks || []).length > 0;
 // Шестерёнка на выбранной карточке (Mi 2026-12-14): только подсказка, нажатие работает по всей карточке.
 const GEAR = `<span class="pk-gear" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2h-4l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z"/></svg></span>`;
 function paintPins() {
+  // Единый экран рисует карточки сам: прежняя лента скрыта вместе с разделом.
+  if (q1()) { screen?.repaint(); return; }
   const box = $("pins");
   if (!box || !S.cfg?.pins) return;
   const cur = S.pin || "";
@@ -1295,7 +1961,7 @@ function openPinFonts(p, smp) {
     const v = p.pv[f.layer] || {};
     if (f.layer === "ar") return `<div class="pf-smp pf-ar" dir="rtl" style="font-family:'${v.family || "KFGQPC Uthmanic Script HAFS"}';font-weight:${v.weight || 400}">${esc(words(smp.ar, 4))}</div>`;
     if (f.layer === "rec" && v.lang === "ar") return `<div class="pf-smp" dir="rtl" style="font-family:'${v.family}';font-weight:${v.weight}">${esc(smp.rec.ar)}</div>`;
-    const t = f.layer === "rec" ? smp.rec.ru : f.layer === "label" ? smp.label[p.page.label] || smp.label.name : words(smp.tr, 4) || "Во имя Аллаха";
+    const t = f.layer === "title" ? (themeList() && rowTopics(themeList(), S.rows)[0]) || "Облегчение после тягости" : f.layer === "rec" ? smp.rec.ru : f.layer === "label" ? smp.label[p.page.label] || smp.label.name : words(smp.tr, 4) || "Во имя Аллаха";
     return `<div class="pf-smp" style="font-family:'${v.family}';font-weight:${v.weight};${v.upper ? "text-transform:uppercase;letter-spacing:.06em;" : ""}">${esc(t)}</div>`;
   };
   const root = document.createElement("div");
@@ -1304,7 +1970,8 @@ function openPinFonts(p, smp) {
   root.setAttribute("aria-label", `Шрифты вида «${p.title}»`);
   root.innerHTML = `<div class="rc-veil"></div><div class="rc-box"><div class="rc-grab"></div>`
     + `<div class="rc-head pf-head"><span>Шрифты</span><small>${esc(p.title)}</small><button type="button" class="pf-done">Готово</button></div>`
-    + `<div class="rc-scroll">${p.fonts.map((f) => `<div class="rc-sec">${esc(f.role)} · ${esc(f.use)}</div>`
+    // «Шрифт темы» — только там, где тема есть («Аяты по темам» открыты).
+    + `<div class="rc-scroll">${p.fonts.filter((f) => f.layer !== "title" || S.cfg.ayahThemes).map((f) => `<div class="rc-sec">${esc(f.role)} · ${esc(f.use)}</div>`
       + `<div class="rc-grp pf-grp">${sample(f)}<div class="pf-name">${esc(f.name)}</div><div class="pf-about">${esc(f.about)}</div></div>`).join("")}</div></div>`;
   document.body.append(root);
   document.body.classList.add("noscroll");
@@ -1404,7 +2071,11 @@ function pickPin(id, fromUser) {
       $("labelOn").checked = !!p.page.label; S.labelFmt = p.page.label || "name";
       S.reciterOn = p.page.reciter; S.dim = p.page.dim;
       if ($("numOn").checked !== p.page.num) { $("numOn").checked = p.page.num; $("numOn").dispatchEvent(new Event("change")); }
+      // Виды с темой (Mi 2026-12-17): знак номера вида и тумблер «Тема». Тему, включённую видом, другой вид выключает.
+      if (p.page.numMark) { S.numMark = p.page.numMark; showNumMark(false); }
+      setPinTopic(!!p.page.topic);
     } else {
+      setPinTopic(false);
       // «Свой стиль» тоже держит свой вид кадра (ключ own, Mi 2026-12-16).
       if (S.pinFrames?.own) setFrame(S.pinFrames.own);
       $("labelOn").checked = false; S.reciterOn = false; S.dim = 0;
@@ -1414,6 +2085,15 @@ function pickPin(id, fromUser) {
   syncLookRow();
   paintPins();
   summary();
+}
+/** Тумблер «Тема» по виду: вид с темой включает её; вид без темы выключает только ту, что включил вид. */
+function setPinTopic(want) {
+  if (!S.cfg?.ayahThemes) return;
+  const box = $("topicOn");
+  if (want && !box.checked) { box.checked = true; S.topicByPin = true; }
+  else if (!want && S.topicByPin && box.checked) { box.checked = false; S.topicByPin = false; }
+  else if (!want) S.topicByPin = false;
+  paintTopics();
 }
 /** «Знак номера» by tap, in turn: the mushaf's ornament (default, Mi 2026-12-13), our ring, the «узор» (Mi 2026-12-16). */
 const NUM_MARKS = { mushaf: "мусхаф", ring: "кольцо", rosette: "узор" };
@@ -1507,7 +2187,7 @@ function pickFormat(f) {
  * «Озвучить перевод» (Mi 2026-12-11): when the narrator reads it — at the end (by default), after each ayah or after each
  * sentence; one row that flips through the three on a tap. With nothing on screen there is no «when»: only the translation is read.
  */
-const TR_WHEN = { end: "в конце", ayah: "после аята", part: "после предложения" };
+const TR_WHEN = { end: "в конце всех аятов", ayah: "после аята", part: "после предложения" };
 const TR_NEXT = { end: "ayah", ayah: "part", part: "end" };
 const SPLIT_NAME = { ayah: "целиком", parts: "по предложениям", lines: "в одну строку" };
 const SPLIT_NEXT = { ayah: "parts", parts: "lines", lines: "ayah" };
@@ -1581,7 +2261,7 @@ function summary() {
   else {
     const m = textMode(), how = `, ${SPLIT_NAME[$("show").value] ?? "целиком"}`;
     bits.push(m === "both" ? `💬 Аят + ${tr.title}${how}` : m === "ayah" ? `💬 Аят на экране${how}` : m === "tr" ? `💬 Только перевод: ${tr.title}` : "Без текста");
-    bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : S.cfg.stock ? "🏞 Кадры подберутся сами" : "🌙 Спокойный фон");
+    bits.push(S.picked.length ? `🖼 Кадров: ${S.picked.length}` : S.cfg.stock ? "🏞 Кадры по смыслу аятов" : "🌙 Спокойный фон");
     bits.push(`🎬 Reels ${S.format}`);
   }
   const tfIn = tfOn();
@@ -1591,6 +2271,7 @@ function summary() {
   reelData(n, tfIn);
   autoHint();
   if (!S.building) stepSums(rec, tr);
+  screen?.sumPaint();
 }
 /**
  * «Данные ролика» над кнопкой (Mi 2026-12-15): сколько идёт чтение Корана, чтение перевода, тафсир, паузы и общая длина.
@@ -1641,7 +2322,7 @@ function framesData(n, total, el) {
   const head = el("div", "qd-h qd-sec");
   const picked = S.picked;
   if (!picked.length) {
-    head.append(el("span", "", "Кадры"), el("span", "", S.cfg.stock ? "подберутся со стоков" : "спокойный фон"));
+    head.append(el("span", "", "Кадры"), el("span", "", S.cfg.stock ? "по смыслу каждого аята" : "спокойный фон"));
     return [head];
   }
   const vids = picked.filter((p) => p.type === "video").length, photos = picked.length - vids;
@@ -1676,16 +2357,16 @@ function stepSums(rec, tr) {
   // «Вид и фон»: the look and what the frames are (без «вид кадра: …», Mi 2026-12-14: путал с выбранным видом).
   const themes = S.cfg.themes.filter((t) => S.themes.has(t.id)).map((t) => t.title.toLowerCase());
   const bg = S.picked.length ? `кадров: ${S.picked.length}` : !S.cfg.stock ? "тёмный фон"
-    : pin?.bg ? `фон: ${pin.bg.title}` : themes.length ? `стоки: ${themes.slice(0, 2).join(", ")}` : "кадры подберутся сами";
+    : themes.length ? `стоки: ${themes.slice(0, 2).join(", ")}` : $("query").value.trim() ? `стоки: ${$("query").value.trim()}` : "кадры по смыслу аятов";
   setSum("sumLook", [pin ? pin.title : `Свой стиль: ${lookName}`, bg]);
   const m = textMode();
   setSum("sumText", m === "none" ? ["Без текста на экране"]
     : m === "tr" ? ["Только перевод", tr.title, lookName]
     : [`Аят ${SPLIT_NAME[$("show").value] ?? "целиком"}`, m === "both" ? `перевод: ${tr.title}` : "без перевода", lookName]);
-  setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? `заголовок: ${$("titleText").value.trim()}` : "без заголовка"]);
+  setSum("sumReel", S.output === "mp3" ? ["Только MP3"] : [`Reels ${S.format}`, $("titleOn").checked && $("titleText").value.trim() ? `заголовок: ${$("titleText").value.trim()}` : "без заголовка", ...(topicOn() ? ["тема"] : [])]);
   // Строка «Тафсир» в первом шаге: выключен — «выкл», включён — чей тафсир и примерная длина.
   const sec = tfSec();
-  setSum("tafsirName", $("tafsirOn").checked ? [$("tafsir").selectedOptions[0]?.textContent.replace(/ · араб\.$/, "") ?? "", S.tf.mode === "summary" ? "выжимка" : null, sec ? `≈ ${fmt(sec)}` : null] : ["выкл"]);
+  setSum("tafsirName", $("tafsirOn").checked ? [tfQuotes() ? "Цитаты из тафсиров" : tfAna() ? "Языковой разбор" : $("tafsir").selectedOptions[0]?.textContent.replace(/ · араб\.$/, "") ?? "", S.tf.mode === "summary" ? "выжимка" : null, sec ? `≈ ${fmt(sec)}` : null] : ["выкл"]);
 }
 function setSum(id, parts) { $(id).textContent = parts.filter(Boolean).join(" · "); }
 
@@ -1755,9 +2436,11 @@ function buildClock(text) {
   box.classList.add("qtimer");
   box.querySelector(".qc-s").textContent = text;
   box.querySelector(".qc-t").textContent = fmtDur((Date.now() - S.buildT0) / 1000);
+  screen?.build(`${text || STATUS.rendering} · ${fmtDur((Date.now() - S.buildT0) / 1000)}`);
 }
 function stopClock(done) {
   clearInterval(S.clockTimer);
+  screen?.build("");
   const box = $("status");
   box.classList.remove("qtimer");
   const took = fmtDur((Date.now() - S.buildT0) / 1000);
@@ -1767,6 +2450,7 @@ function stopClock(done) {
 }
 function startBuild() {
   S.building = true; S.railDone = false; S.buildAt = -1;
+  $("cancelBuild").classList.remove("hidden");
   S.buildT0 = Date.now(); S.buildText = STATUS.queued;
   $("status").classList.remove("qdone-t");
   clearInterval(S.clockTimer);
@@ -1774,6 +2458,7 @@ function startBuild() {
   S.clockTimer = setInterval(() => buildClock(S.buildText), 1000);
   document.querySelector("main").classList.add("building");
   openStep(null, false);
+  if (screen) openPage("build", "Ролик");
   for (const st of steps()) { st.classList.remove("run", "fin"); fillRail(st, 0, 0); }
   showBuild("queued");
 }
@@ -1808,7 +2493,9 @@ function lookItems(looks) {
 }
 /** Back from the editor: the list of «Мои стили» may have changed; the look shown there is the one used. */
 function afterEditor() {
-  const looks = myStyles().map((m) => ({ id: m.id, name: m.name }));
+  const was = screen ? curLook() : null;
+  const old = new Map((S.cfg.looks || []).map((l) => [l.id, l.pv]));
+  const looks = myStyles().map((m) => ({ id: m.id, name: m.name, pv: old.get(m.id) ?? null }));
   S.cfg.looks = looks;
   fillSelect("look", lookItems(looks), currentMyStyle() || "");
   S.fromStudio = true;
@@ -1816,6 +2503,18 @@ function afterEditor() {
   if (S.pin) { S.pin = ""; paintPins(); savePrefsSoon(); }
   syncLookRow();
   summary();
+  if (screen) {
+    // Карточка ленты, открытая в редакторе, стала своим стилем: её вид кадра и подписи остаются с ним (переносы подписей,
+    // сдвиг текста и шрифты на выбор — только у карточек ленты, свой стиль раскладывает редактор).
+    if (was && was !== "own") {
+      const { at, dy, arFont, trFont, ...rest } = S.pinFrames?.[was] || plain(A.P(was));
+      S.pinFrames = { ...S.pinFrames, own: rest };
+      keepChoice();
+    }
+    screen.sync("own");
+    mirror("own", plain(A.P("own")));
+    freshOwnLooks();
+  }
 }
 function fillLooks() {
   fillSelect("look", lookItems(S.cfg.looks || []), "std");
@@ -1832,15 +2531,17 @@ function setIf(id, v, ok = true) {
 /** The last choice comes back; a link with ayahs (?s=…) keeps its ayahs. */
 function applyPrefs(p, fromLink) {
   if (!fromLink && Array.isArray(p.rows) && p.rows.length) {
-    S.rows = p.rows.map((r) => {
+    // Сохранённый выбор сверх предела ролика (барабан давал закрыть его с перебором) открывается в пределе: иначе текст
+    // аятов не грузится, и карточка показывает 94:5 под строкой с другими аятами (Mi 2026-12-20).
+    S.rows = capRows(p.rows.map((r) => {
       const n = maxOf(r.surah);
       const from = Math.min(Math.max(1, r.from), n);
       return { surah: r.surah, from, to: Math.min(Math.max(from, r.to), n) };
-    });
+    }), S.cfg?.maxAyahs || 30);
   }
   setIf("basmala", p.basmala);
   setIf("istiadha", p.istiadha);
-  setIf("reciter", p.reciter);
+  showReciter(p.reciter);
   if (p.translation === "none") $("trOn").checked = false;
   setIf("trOn", p.trOn);
   // The translation is always Elmir Kuliev's (решение владельца 2026-12-11): a translator saved earlier is not restored.
@@ -1850,13 +2551,16 @@ function applyPrefs(p, fromLink) {
   setIf("tafsirOn", p.tafsirOn);
   setIf("tafsir", p.tafsir);
   setIf("tafsirShow", p.tafsirShow);
+  Q?.restore(p);
   if (p.tafsirMode) setTfMode(p.tafsirMode);
   if (p.tafsirSec) { S.tf.sec = p.tafsirSec; $("tfLen").querySelectorAll("button").forEach((x) => x.classList.toggle("on", Number(x.dataset.s) === p.tafsirSec)); }
   if (p.tafsirVoice) setTfVoice(p.tafsirVoice);
   if (p.tafsirOwn) ownFromPrefs(p.tafsirOwn);
+  if (typeof p.tafsirRu === "boolean") $("tfRu").checked = p.tafsirRu;
   if (typeof p.tafsirText === "string" && p.tafsirFor) { $("tafsirEdit").value = p.tafsirText; S.tf.for = p.tafsirFor; }
   if (p.output) S.output = p.output;
   if (p.format) S.format = p.format;
+  S.stencil = p.stencil === true;
   // «Мои фото и видео» и «Кадры со стоков» только раскрывают загрузку и галерею над лентой видов (Mi 2026-12-13):
   // страница открывается с ними сложенными, чтобы карточки видов были сразу на виду. Ролик берёт стоки всегда.
   if (Array.isArray(p.themes)) S.themes = new Set(p.themes);
@@ -1881,6 +2585,9 @@ function applyPrefs(p, fromLink) {
   setIf("numOn", p.numOn);
   setIf("hlOn", p.hlOn);
   setIf("learnOn", p.learnOn);
+  setIf("topicOn", p.topicOn);
+  if (["ruku", "qul", "zuhayli"].includes(p.topicSrc)) S.topicSrc = p.topicSrc;
+  paintTopics();
   hlRow();
   // «Название суры и аята» убрано со страницы (2026-12-11): старый выбор не поднимаем, слой выключен.
   setIf("look", p.look);
@@ -1890,35 +2597,68 @@ function applyPrefs(p, fromLink) {
   if (S.pin) setIf("labelOn", p.labelOn);
   syncLookRow();
   S.numMark = numMarkOf(p.numMark);
+  if (typeof p.srcOn === "boolean") S.srcOn = p.srcOn;
+  if (p.stopFade && typeof p.stopFade === "object") S.stopFade = fadeFromPrefs(p.stopFade);
+  // «Настройки → QR-код» (Mi 2026-12-21): вид кода в настройках человека; «Когда», выбранный до редактора, переходит туда.
+  S.qrStyle = qrStyleOf(S.cfg?.qr?.style);
+  if (!S.cfg?.qr?.styleSet && ["start", "end"].includes(p.qrWhen)) S.qrStyle.when = p.qrWhen;
+  S.qrDragAt = Number.isInteger(p.qrDragAt) ? p.qrDragAt : 0;
+  // Место, выбранное в редакторе после сдвига пальцем, сильнее сдвига: тот забывается у всех карточек.
+  if (S.qrStyle.placeAt > S.qrDragAt) clearQrDrags();
   showNumMark(false);
   paintPins();
 }
 function collectPrefs() {
   return {
-    rows: ranges(), basmala: $("basmala").checked, istiadha: $("istiadha").checked, reciter: $("reciter").value, translation: $("translation").value, trOn: $("trOn").checked, read: S.read, trWhen: S.trWhen, trVoice: S.trVoice,
+    rows: ranges(), basmala: $("basmala").checked, istiadha: $("istiadha").checked, reciter: S.recLost || $("reciter").value, translation: $("translation").value, trOn: $("trOn").checked, read: S.read, trWhen: S.trWhen, trVoice: S.trVoice,
     tafsirOn: $("tafsirOn").checked, tafsir: $("tafsir").value || undefined,
     // The text is kept with the ayahs it is for; a text longer than the limit is loaded again next time.
     ...(tfText() && tfText().length <= tfMax() && S.tf.for ? { tafsirText: tfText(), tafsirFor: S.tf.for } : {}),
-    tafsirMode: S.tf.mode, tafsirSec: S.tf.sec, tafsirVoice: S.tf.voice, tafsirOwn: S.tf.ownId || undefined, tafsirShow: $("tafsirShow").checked,
+    ...(Q ? Q.prefs() : {}),
+    tafsirMode: S.tf.mode, tafsirSec: S.tf.sec, tafsirRu: $("tfRu").checked || undefined, tafsirVoice: S.tf.voice, tafsirOwn: S.tf.ownId || undefined, tafsirShow: $("tafsirShow").checked,
     output: S.output, format: S.format, myOn: $("myOn").checked, stock: $("stock").checked, source: $("stockSource").value,
     themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
     transition: $("transition").value, slowmo: $("slowmo").value || undefined, fit: $("fit").value || undefined, autoShot: $("autoShot").checked, shotSec: Number($("shot").value),
     bgLook: S.bgLook, ...bgLookParts(),
-    subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked,
-    pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf",
+    subsOn: $("subsOn").checked, look: lookVal(), show: $("show").value, trText: $("trText").checked, numOn: $("numOn").checked, hlOn: $("hlOn").checked, learnOn: $("learnOn").checked, labelOn: $("labelOn").checked, topicOn: $("topicOn").checked, topicSrc: S.topicSrc || "ruku",
+    pin: S.pin || "", pinFrames: S.pinFrames && Object.keys(S.pinFrames).length ? S.pinFrames : undefined, dim: S.dim || 0, labelFmt: S.labelFmt || "name", reciterOn: !!S.reciterOn, numMark: S.numMark || "mushaf", stencil: !!S.stencil,
+    ...(S.stopFade ? { stopFade: S.stopFade } : {}),
+    ...(typeof S.srcOn === "boolean" ? { srcOn: S.srcOn } : {}),
+    ...(S.qrDragAt ? { qrDragAt: S.qrDragAt } : {}),
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
   };
 }
 let saveTimer = null;
+// Шаги страницы с телефона владельца (Mi 2026-12-20: «посмотри лог, где он виснет»; белый экран при выборе чтеца на
+// iPhone, на стенде не повторяется). Каждый шаг уходит сразу: если страница зависнет, последний дошедший шаг и есть место.
+let trBeat = 0;
+function trace(msg) {
+  if (!S.cfg?.owner) return;
+  try {
+    fetch("/api/track", { method: "POST", keepalive: true, body: JSON.stringify({ step: "client_trace", detail: `${(performance.now() / 1000).toFixed(2)} ${msg}` }), headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } }).catch(() => {});
+  } catch { /* запись шагов не мешает странице */ }
+}
+/** Пульс на 20 с после выбора: где он оборвался, там страница и встала. */
+function traceBeat(what) {
+  clearInterval(trBeat);
+  let n = 0;
+  trBeat = setInterval(() => { trace(`beat ${what} ${++n}`); if (n >= 10) clearInterval(trBeat); }, 2000);
+}
+addEventListener("error", (e) => trace(`error ${e.message} @ ${String(e.filename || "").split("/").pop()}:${e.lineno}`));
+addEventListener("unhandledrejection", (e) => trace(`reject ${String(e.reason?.message || e.reason).slice(0, 200)}`));
+addEventListener("pagehide", () => trace("pagehide"));
 function savePrefsSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(() => savePrefs(false), 1200); }
 function savePrefs(leaving) {
   if (!S.cfg) return;
   clearTimeout(saveTimer);
+  // Цикл «Контент-завода»: выбор страницы — шаблон цикла и пост, а не обычный выбор раздела.
+  if (FZ) { FZ.save(collectPrefs(), leaving); return; }
   // Opened from the kept copy: the project to save into is known once the server has answered.
   if (S.waiting && !leaving) { S.waiting.then(() => { S.waiting = null; savePrefs(false); }); return; }
   const prefs = collectPrefs();
-  const body = JSON.stringify(prefs);
+  // `recPicked`: чтеца в этот заход выбрал человек. Без этого чтец открытого старого проекта не становится чтецом следующих.
+  const body = JSON.stringify({ ...prefs, recPicked: Boolean(S.recPicked) });
   if (body === S.savedPrefs) return;
   S.savedPrefs = body;
   if (S.keep) patchKept(KEPT, (c) => ({ ...c, prefs }));
@@ -1926,8 +2666,18 @@ function savePrefs(leaving) {
     .catch(() => { S.savedPrefs = null; });
 }
 
-async function go() {
+async function go(fromFactory) {
+  if (reciterMissing()) return;
+  // Шаблон цикла «Контент-завода»: кнопка внизу одобряет вид, а ролики собирает лента цикла своей кнопкой.
+  if (FZ && !fromFactory) { FZ.make(); return; }
+  // Сборка уже запускается: кнопку «Сделать» нажали второй раз.
+  if ($("go").disabled) return;
   if (count() > S.cfg.maxAyahs) return toast(`Не больше ${S.cfg.maxAyahs} аятов в одном ролике.`);
+  // Ролик до 3 минут (Mi 2026-12-20), у админов без предела: длина та же, что в сводке под телефоном.
+  if (S.cfg.maxSec) {
+    const sec = screen?.reelSec ? screen.reelSec() : lenSec() + (tfOn() ? tfSec() + 1 : 0);
+    if (sec > S.cfg.maxSec + 1) return toast(`Ролик выходит ≈ ${fmt(sec)}, а можно до ${S.cfg.maxSec / 60} мин. Уберите часть аятов.`);
+  }
   if (S.photos.some((m) => m.pct != null && m.pct < 1)) return toast("Дождитесь загрузки фото и видео.");
   if (shortOfVideo()) return;
   $("go").disabled = true;
@@ -1935,6 +2685,11 @@ async function go() {
     // The tafsir follows the ayahs chosen now: a text for other ayahs is loaded (and summarised) again first.
     if (tfOn() && S.tf.for !== tfSig()) showBusy("Готовлю тафсир к новым аятам…");
     const tafsir = await tafsirForBuild().finally(hideBusy);
+    // Текст диктора ещё не смотрели: сначала он, потом сборка той же кнопкой (Mi 2026-12-23). Пост «Контент-завода» уже озвучен.
+    if (tafsir?.voice === "tts" && !fromFactory && unread(await loadSay(tafsir.text))) {
+      $("go").disabled = false;
+      return sayPage({ text: tafsir.text, goLabel: S.output === "mp3" ? "Собрать MP3" : "Собрать ролик", onGo: () => go() });
+    }
     // The translation read aloud takes the narrator of «Настройки → Настройка голоса».
     if (readEff() !== "ar") {
       await loadNarrator();
@@ -1944,6 +2699,8 @@ async function go() {
       tafsir,
       ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, istiadha: istiadhaOn(), reciter: $("reciter").value, show: $("show").value,
       read: readEff(), trWhen: S.trWhen, trVoice: S.trVoice, narrator: readEff() !== "ar" && S.trVoice === "tts" ? S.tf.vp : undefined,
+      stopFade: stopFadeOn() || undefined,
+      qr: (S.output !== "mp3" && H.qrShown()) || undefined, qrWhen: S.output !== "mp3" && H.qrShown() ? S.qrStyle.when : undefined,
       output: S.output, title: $("name").value.trim() || undefined, format: S.format,
       projectId: S.projectId || undefined,
       visuals: {
@@ -1959,33 +2716,64 @@ async function go() {
       // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
       titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.pin ? `pin:${S.pin}` : S.fromStudio ? undefined : $("look").value || undefined,
       subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked, labelFmt: S.labelFmt || "name",
-        reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked },
+        reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked, topic: topicOn(), topicSrc: S.topicSrc || "ruku", ...cardFields() },
     }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The project is now numbered and saved in «Мои проекты»; building again here adds a version to it.
     // The next visit to the section starts a new project.
     S.projectId = r.projectId || S.projectId;
     if (r.no) { S.projectNo = r.no; showProject(); }
+    FZ?.built(r);
     $("result").classList.add("hidden");
     $("progress").classList.remove("hidden");
     $("status").textContent = "";
+    S.jobId = r.jobId;
     startBuild();
     poll(r.jobId);
   } catch (e) { toast(e.message); $("go").disabled = false; }
+}
+/**
+ * «Отменить сборку» (Mi 2026-12-21): сервер останавливает сборку и возвращает попытку, страница возвращается к экрану,
+ * чтобы поправить и собрать снова. Ролик успел собраться — отмены нет, опрос покажет готовый файл.
+ */
+async function cancelBuild() {
+  const id = S.jobId, b = $("cancelBuild");
+  if (!id || b.disabled) return;
+  b.disabled = true;
+  try {
+    const r = await api(`/jobs/${id}/cancel`, { method: "POST" });
+    if (!r.ok) return;
+    buildCancelled();
+    if (screen) closePage();
+    (screen ? screen.toast : toast)("Сборка отменена, попытка не списана");
+  } catch (e) { (screen ? screen.toast : toast)(e.message); } finally { b.disabled = false; }
+}
+/** Сборка отменена (здесь или с другого устройства): часики, нить и кнопка — как до сборки. */
+function buildCancelled() {
+  clearInterval(S.polling); S.jobId = null;
+  stopClock(false);
+  $("status").textContent = "Сборка отменена";
+  $("go").disabled = false;
+  $("cancelBuild").classList.add("hidden");
+  endBuild(false);
 }
 function poll(jobId) {
   clearInterval(S.polling);
   const tick = async () => {
     try {
       const j = await api(`/jobs/${jobId}`);
+      if (j.status === "cancelled") { if (S.jobId === jobId) buildCancelled(); else clearInterval(S.polling); return; }
       if (j.status === "done") stopClock(true);
       else if (j.status === "error") { stopClock(false); $("status").textContent = j.errorDetail ? `Ошибка: ${j.errorDetail}` : "Не получилось собрать ролик"; }
       else { S.buildText = STATUS[j.status] || j.status; buildClock(S.buildText); }
       if (j.status !== "error") showBuild(j.status);
       if (j.status === "done" || j.status === "error") {
-        clearInterval(S.polling); $("go").disabled = false;
+        clearInterval(S.polling); $("go").disabled = false; S.jobId = null;
+        $("cancelBuild").classList.add("hidden");
         endBuild(j.status === "done");
         if (j.status === "done" && j.downloadUrl) { S.doneJob = jobId; S.doneFile = j.file; S.doneBuild = j.buildSec; showResult(j.downloadUrl, S.output); }
+        // Готовый ролик (или ошибка) на странице «Ролик», даже если её закрыли во время сборки.
+        if (screen) openPage("build", "Ролик");
       }
     } catch {}
   };
@@ -2015,6 +2803,32 @@ function applyFlags() {
   mb.onclick = (e) => { e.stopPropagation(); haptic(); setMenu(menu.classList.contains("hidden")); };
   document.addEventListener("click", (e) => { if (!menu.classList.contains("hidden") && !menu.contains(e.target)) setMenu(false); });
   $("qExtras").classList.toggle("hidden", !extras());
+  // «Цитаты из тафсиров» (Mi 2026-12-19): пока только владельцу, сервер присылает список книг лишь ему.
+  $("tfQuotesBtn").classList.toggle("hidden", !S.cfg.quotes);
+  if (S.cfg.quotes && !Q) {
+    Q = initQuotes({
+      $, api, toast, haptic, esc, cfg: S.cfg.quotes, getRanges: ranges, getText: tfText, save: savePrefsSoon,
+      onText: (t) => { $("tafsirEdit").value = t; S.tf.for = tfSig(); stopListen(); tfMeta(); summary(); savePrefsSoon(); },
+    });
+    Q.init();
+    Q.restore(S.cfg.prefs || {});
+    // Слой «QR-код» на карточке следует за тумблером «Паспорт ролика» и за тем, включён ли тафсир.
+    $("tqPassport").addEventListener("change", () => screen?.repaint());
+    $("tafsirOn").addEventListener("change", () => screen?.repaint());
+    screen?.chips?.(); screen?.repaint();
+    if (S.cfg.prefs?.tafsirMode === "quotes") setTfMode("quotes");
+  }
+  // «Языковой разбор аята» (Mi 2026-12-20): там же, где «Цитаты»; четыре кнопки сегмента — шрифт чуть меньше.
+  $("tfAnaBtn").classList.toggle("hidden", !S.cfg.analysis);
+  $("tfModeSeg").classList.toggle("four", Boolean(S.cfg.analysis && S.cfg.quotes));
+  if (S.cfg.analysis && !AN) {
+    AN = initAnalysis({
+      $, api, toast, haptic, esc, copyText, cfg: S.cfg.analysis, getRanges: ranges, getText: tfText,
+      onText: (t) => { $("tafsirEdit").value = t; S.tf.for = tfSig(); stopListen(); tfMeta(); summary(); savePrefsSoon(); },
+    });
+    AN.init();
+    if (S.cfg.prefs?.tafsirMode === "analysis") setTfMode("analysis");
+  }
 }
 /** The saved choice on the page. */
 function showPrefs(p, fromLink) {
@@ -2040,27 +2854,560 @@ function takeProject(cfg) {
  */
 function takeFresh(cfg, kept, fromLink) {
   S.cfg = cfg;
+  // «Настройки → QR-код» могли поменять, пока страница была закрыта: вид кода — из свежего ответа.
+  if (cfg.qr?.styleSet) S.qrStyle = qrStyleOf(cfg.qr.style);
   takeProject(cfg);
   renderFrames();
   if (!same(cfg.looks, kept.looks)) { const v = lookVal(); fillLooks(); setIf("look", v); syncLookRow(); }
   // New reciters (or their marks) came with the server's answer.
-  if (!same(cfg.reciters, kept.reciters)) { const v = $("reciter").value; fillSelect("reciter", cfg.reciters, "ar.alafasy"); setIf("reciter", v); hlRow(); }
+  if (!same(cfg.reciters, kept.reciters)) { const v = S.recLost || $("reciter").value; fillSelect("reciter", cfg.reciters, "ar.alafasy"); showReciter(v); hlRow(); }
   applyFlags();
-  if (!S.touched && !same(cfg.prefs, kept.prefs)) { showPrefs(cfg.prefs, fromLink); drum?.refresh(); syncOpts(); summary(); }
-  else paintReciters();
+  if (!S.touched && !same(cfg.prefs, kept.prefs)) { showPrefs(cfg.prefs, fromLink); Q?.restore(cfg.prefs); drum?.refresh(); syncOpts(); summary(); }
+  else {
+    // Страницу уже трогали, но чтеца не выбирали: верен запомненный на сервере, а не копия с этого телефона.
+    const was = $("reciter").value;
+    if (S.touched && !S.recPicked) showReciter(cfg.prefs?.reciter);
+    if ($("reciter").value !== was) $("reciter").dispatchEvent(new Event("change")); else paintReciters();
+  }
+  if (screen) { normLook(); const id = curLook(); screen.sync(id); mirror(id, plain(A.P(id))); }
+}
+
+// ---------- единый экран «Reels Коран» (Mi 2026-12-18) ----------
+// Экран (screen.js, frame.js) показывает выбор страницы карточками видов, полоской времени и плашками. Страница остаётся
+// движком: её поля держат выбор для сохранения и для сборки ролика, как раньше. Прежний раздел с шагами не удалён, а
+// скрыт (Mi 2026-12-18: «можно не удалять, а пока скрыть»): его части открываются страницами поверх экрана
+// («Кадры и фото», «Перевод голосом», «Ролик»), тафсир, редактор стиля и служебное меню — как раньше.
+function q1() { return document.body.classList.contains("q1"); }
+function plain(x) { return JSON.parse(JSON.stringify(x)); }
+/** Выбор поменяли на экране (клики прежнего раздела запоминаются и так): запомнить на сервере. */
+function keepChoice() { S.touched = true; savePrefsSoon(); }
+/** Карточка ленты, которая соответствует выбору страницы: «std», готовый вид или «own» («Мой стиль»). */
+function curLook() { return S.pin && pinOf(S.pin) ? S.pin : "own"; }
+function cardOf(id) { return id === "own" ? null : pinOf(id); }
+/** «Стандартный» раньше выбирался строкой «Стиль текста» при карточке «Свой стиль»: на едином экране у него своя карточка. */
+/** Карточка «Стандартный» после такой замены начинает со своих настроек: поля страницы были от «Своего стиля». */
+function normLook() { if (q1() && !S.pin && !S.fromStudio && lookVal() === "std" && S.cfg.std) { S.pin = "std"; stdNew = true; } }
+
+/**
+ * Настройки карточки, сохранённые раньше (вид кадра, подписи, затемнение, место текста, шрифты, переносы подписей).
+ * У выбранной карточки, сохранённой до единого экрана, вид кадра и подписи жили в полях страницы: они и становятся её
+ * настройками, чтобы ролик выглядел как вчера.
+ */
+function savedFrame(id) {
+  const f = S.pinFrames?.[id] || null;
+  if (id !== curLook() || (f && f.num !== undefined) || (id === "std" && stdNew)) return f;
+  const page = { bgLook: S.bgLook, gradeAmt: Number($("gradeAmt").value) || 0, vignette: Number($("vignette").value) || 0, grain: $("grain").checked, motion: $("motion").value || "auto", transition: $("transition").value || "fade" };
+  const text = { num: $("numOn").checked, numMark: numMarkOf(S.numMark), ...(id === "own" ? {} : { label: $("labelOn").checked, reciter: !!S.reciterOn, dim: S.dim || 0, topic: topicOn() }) };
+  return { ...page, ...(f || {}), ...text };
+}
+/** Экран поменял настройки карточки: страница запоминает их за карточкой, а у выбранной ставит в поля для ролика. */
+function saveFrame(id, f) {
+  S.pinFrames = { ...S.pinFrames, [id]: f };
+  if (id === curLook()) mirror(id, f);
+  keepChoice(); summary();
+}
+/** Настройки выбранной карточки — в поля страницы, из которых собирается ролик (без событий: экран уже всё нарисовал). */
+function mirror(id, f) {
+  setFrame(f);
+  $("numOn").checked = !!f.num;
+  $("labelOn").checked = !!f.label;
+  S.labelFmt = cardOf(id)?.page?.label || "name";
+  S.reciterOn = !!f.reciter;
+  S.dim = f.dim || 0;
+  S.numMark = numMarkOf(f.numMark);
+  showNumMark(false);
+  if (S.cfg.ayahThemes && $("topicOn").checked !== !!f.topic) { $("topicOn").checked = !!f.topic; S.topicByPin = false; paintTopics(); }
+}
+/** Карточка выбрана на экране (лента встала): она становится видом ролика вместе со своими настройками. */
+function applyLook(id, f, user) {
+  // Карточка своего стиля («own~<id>», у «Последнего варианта» «own~»): для страницы это «own» с этим стилем.
+  const sid = String(id).startsWith(OWN_PRE) ? id.slice(OWN_PRE.length) : null;
+  if (sid !== null) id = "own";
+  if (user) {
+    if (id === "own") {
+      S.pin = ""; syncLookRow();
+      // «Мой стиль» — стиль из редактора, а не «Стандартный» (у того теперь своя карточка).
+      if (sid !== null) setIf("look", sid);
+      if (lookVal() === "std") setIf("look", "");
+    } else { S.pin = id; S.fromStudio = false; syncLookRow(); }
+  }
+  if (f) mirror(id, f);
+  if (user) keepChoice();
+  summary();
+}
+/** «Последний вариант» или стиль из «Мои стили» в меню «⋯»: карточка «Мой стиль» с этим стилем. */
+function pickOwnStyle(id) {
+  S.pin = ""; S.fromStudio = false; syncLookRow();
+  setIf("look", id);
+  keepChoice(); summary();
+  screen.sync("own");
+  mirror("own", plain(A.P("own")));
+}
+/**
+ * «Мои стили» карточками в ленте (Mi 2026-12-20): каждый сохранённый стиль, в конце «Последний вариант» — стиль, оставленный
+ * в редакторе, когда он в работе (пришли из редактора или он выбран); показанный раз, он остаётся в ленте до закрытия страницы.
+ */
+function ownCards() {
+  const looks = S.cfg.looks || [];
+  if (S.fromStudio || (curLook() === "own" && ownSel() === "")) lastCard = true;
+  const out = looks.map((l) => ({ sid: l.id, title: l.name, pv: l.pv || null }));
+  if (lastCard) out.push({ sid: "", title: "Последний вариант", pv: S.cfg.lastPv || null });
+  return out;
+}
+/** Какой свой стиль выбран: сохранённый или «Последний вариант» (""). */
+function ownSel() { const v = lookVal(); return (S.cfg.looks || []).some((l) => l.id === v) ? v : ""; }
+/** После редактора стили могли поменяться: их карточки рисуются заново по свежим стилям с сервера. */
+async function freshOwnLooks() {
+  try {
+    const r = await api("/quran/own-looks");
+    const pv = new Map((r.looks || []).map((l) => [l.id, l.pv]));
+    S.cfg.looks = (S.cfg.looks || []).map((l) => ({ ...l, pv: pv.get(l.id) ?? null }));
+    S.cfg.lastPv = r.lastPv || null;
+    if (screen) { const id = curLook(); screen.sync(id); }
+  } catch { /* карточки остаются со входом в редактор */ }
+}
+function ownStyles() {
+  const own = curLook() === "own", v = lookVal();
+  return [{ id: "", title: "Последний вариант", sub: "как в редакторе стиля" }, ...(S.cfg.looks || []).map((l) => ({ id: l.id, title: l.name, sub: "мой стиль" }))]
+    .map((x) => ({ ...x, on: own && v === x.id }));
+}
+/** «Сбросить настройки»: вид, текст и фон стандартные; аяты, чтец и логотип (он общий для всех роликов) остаются. */
+function resetOne() {
+  if (S.listening) stopReciter();
+  S.pinFrames = {};
+  $("subsOn").checked = true; $("trOn").checked = true;
+  $("titleOn").checked = false; $("titleText").value = ""; S.titleAuto = "";
+  $("show").value = "ayah"; showSplit(false);
+  $("hlOn").checked = true; $("learnOn").checked = false;
+  if (S.cfg.ayahThemes) { $("topicOn").checked = false; S.topicByPin = false; paintTopics(); }
+  S.picked = []; S.shots = []; $("query").value = ""; S.stencil = false;
+  pickFormat("9:16"); setOutput("reel");
+  $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === "reel"));
+  S.fromStudio = false;
+  pickPin("std", true);
+  renderFrames(); syncOpts(); refreshAyahs(false);
+  keepChoice();
+  screen.sync("std");
+  mirror("std", plain(A.P("std")));
+}
+/** Логотип с экрана: включить или выключить для всех роликов, как в «Настройки → Логотип». Не загружен — открыть настройку. */
+async function setLogoOn(v) {
+  const info = S.logo;
+  if (!info?.has) { if (v) openLogo(); return; }
+  S.logo = { ...info, enabled: !!v }; screen?.repaint(); screen?.flags();
+  try { logoShow(await api("/logo", { method: "PUT", body: JSON.stringify(logoBody({ ...info, enabled: !!v })) })); }
+  catch (e) { logoShow(info); toast(e.message); }
+}
+function openLogo() { openLogoSettings({ api, toast, onChange: (x) => logoShow(x) }).catch((e) => toast(e.message)); }
+/** Кадры со стоков по своему запросу из плашки «Фон»: только запрос, без тем страницы; пустой запрос — снова кадры вида. */
+async function plateStock(q, more) {
+  if (q != null) { $("query").value = q; S.shots = []; S.dropped.clear(); renderStock(); keepChoice(); }
+  const query = $("query").value.trim();
+  if (!query) return;
+  if (!more) showBusy("Ищу кадры…");
+  try {
+    const r = await api("/quran/stock", { method: "POST", body: JSON.stringify({
+      themes: [], query, noPeople: true, source: $("stockSource").value, format: S.format,
+      count: more ? Math.min(60, S.shots.length + S.dropped.size + 24) : 24,
+    }) });
+    const fresh = (r.shots || []).filter((x) => !S.dropped.has(x.url));
+    S.shots = more ? [...S.shots, ...fresh.filter((x) => !S.shots.some((y) => y.url === x.url))] : fresh;
+    renderStock();
+    if (!S.shots.length) screen?.toast("Ничего не нашлось. Попробуйте другой запрос, лучше по-английски");
+  } catch (e) { toast(e.message); } finally { if (!more) hideBusy(); }
+}
+/** Выбранные кадры, «Мои фото» или выдача стоков поменялись: экран перерисует фон и плашку (не чаще раза в 60 мс). */
+function framesSoon() { if (!screen || framesT) return; framesT = setTimeout(() => { framesT = 0; screen?.frames(); }, 60); }
+
+/**
+ * Аузу на полоске времени: сервер считает ролик без неё (её длину знает только файл), поэтому длину файла узнаёт
+ * страница, один раз на чтеца. Пока она неизвестна, полоска начинается с аятов, потом встаёт как в ролике.
+ */
+const istUrls = new Map(), istSecs = new Map();
+function istiadhaLead() {
+  if (!istiadhaOn()) return null;
+  const reciter = $("reciter").value;
+  if (!istUrls.has(reciter)) {
+    istUrls.set(reciter, null);
+    istiadhaUrl(reciter).then((u) => { if (u) { istUrls.set(reciter, u); istLen(u); } });
+    return null;
+  }
+  const url = istUrls.get(reciter), sec = url ? istSecs.get(url) : 0;
+  if (url && sec === undefined) istLen(url);
+  return url && sec > 0 ? { sec, url } : null;
+}
+function istLen(url) {
+  if (istSecs.has(url)) return;
+  istSecs.set(url, undefined);
+  const a = new Audio();
+  a.preload = "metadata";
+  a.onloadedmetadata = () => { istSecs.set(url, Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0); a.removeAttribute("src"); a.load(); screen?.refreshTL(false); };
+  a.onerror = () => { istSecs.set(url, 0); };
+  a.src = url;
+}
+
+/** Страницы прежнего раздела поверх экрана. Блоки стоят на своих местах в разметке, страницей их делает стиль (screen.css). */
+const PAGE_BOX = { frames: () => $("pinSec"), voice: () => document.querySelector('#acc > .step[data-step="ayahs"]'), build: () => document.querySelector("main.qmain > .qfoot") };
+function openPage(name, title) {
+  const cur = document.body.dataset.pg;
+  if (cur === name) return;
+  if (cur) closePage();
+  screen?.pause();
+  const box = PAGE_BOX[name]();
+  // Шаг прежнего раздела раскрыт, иначе его содержимое сложено.
+  if (name !== "build") box.classList.add("open");
+  document.body.dataset.pg = name;
+  $("pgTitle").textContent = title;
+  box.scrollTop = 0;
+  pgUnback = pushBack(closePage);
+}
+function closePage() {
+  const name = document.body.dataset.pg;
+  if (!name) return;
+  delete document.body.dataset.pg;
+  if (name !== "build") PAGE_BOX[name]().classList.remove("open");
+  if (name === "voice" && S.trPlay) stopTrListen();
+  pgUnback?.(); pgUnback = null;
+  summary();
+  if (screen) { screen.flags(); if (name === "voice") screen.refreshTL(false); }
+}
+function openFrames() {
+  openPage("frames", "Кадры и фото");
+  // Свои фото и стоки здесь раскрыты сразу: ради них страницу и открыли.
+  for (const id of ["myOn", ...(S.cfg.stock ? ["stock"] : [])]) {
+    const x = $(id);
+    if (!x.checked) { x.checked = true; x.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
+}
+/** «Инструменты админа» из меню «⋯»: прежнее служебное меню. Открывается после клика, иначе тот же клик его и закроет. */
+function openAdmin() {
+  setTimeout(() => {
+    const m = $("adminSec");
+    m.classList.remove("hidden");
+    const back = pushBack(() => m.classList.add("hidden"));
+    const watch = new MutationObserver(() => { if (m.classList.contains("hidden")) { watch.disconnect(); back(); } });
+    watch.observe(m, { attributes: true, attributeFilter: ["class"] });
+  }, 0);
+}
+/** В ролик: куда перенесены подписи, сдвиг текста и шрифты на выбор у карточки ленты (у «Моего стиля» шрифты задаёт редактор,
+ *  а подписи и текст на его карточке переносятся так же, Mi 2026-12-20). */
+function cardFields() {
+  const id = curLook();
+  if (!A) return {};
+  const f = S.pinFrames?.[id] || plain(A.P(id));
+  // Где QR-код (его середина долей ширины), если его переносили пальцем.
+  const qrX = typeof f.qrX === "number" ? f.qrX : undefined;
+  if (id === "own") return { at: f.at, dy: f.dy || 0, qrX };
+  return { at: f.at, dy: f.dy || 0, arFont: f.arFont || undefined, trFont: f.trFont || undefined, qrX };
+}
+
+// ---------- «Настройки → QR-код» (Mi 2026-12-21) ----------
+/** Сдвиги QR-кода пальцем забываются у всех карточек: место выбрано в редакторе. */
+function clearQrDrags() {
+  for (const id of Object.keys(S.pinFrames || {})) {
+    const f = S.pinFrames[id];
+    if (!f || typeof f.qrX !== "number") continue;
+    if (A) delete A.P(id).qrX;
+    else { const { qrX, ...rest } = f; S.pinFrames = { ...S.pinFrames, [id]: rest }; }
+  }
+}
+let qrSaveTimer = 0;
+/** «Когда» из меню кода на карточке — в те же настройки, что у редактора. */
+function saveQrStyle() {
+  clearTimeout(qrSaveTimer);
+  qrSaveTimer = setTimeout(() => api("/ui-prefs", { method: "PUT", body: JSON.stringify({ qr: S.qrStyle }) }).catch((e) => toast(`QR-код не сохранился: ${e.message}`)), 400);
+}
+/** Редактор QR-кода поверх экрана: образец с сурой первого аята, и карточка меняется вместе с ним. */
+async function openQrEditor() {
+  const { openQrSettings } = await import("../qrsettings.js?v=20261221qrfit");
+  const row = S.rows[0];
+  const info = (row && qrInfo(`${row.surah}:${row.from}`, S.cfg?.qr, (S.cfg?.surahs || []).map((x) => x.name))) || undefined;
+  const lg = S.logo, logoUrl = lg && lg.has && lg.enabled && lg.url ? lg.url : null;
+  let placeAt = S.qrStyle.placeAt;
+  await openQrSettings({
+    api, toast, style: S.qrStyle, info, kind: H.qrSources() ? "sources" : "bot", logoUrl,
+    onChange: (st) => {
+      S.qrStyle = qrStyleOf(st);
+      if (S.qrStyle.placeAt !== placeAt) { placeAt = S.qrStyle.placeAt; clearQrDrags(); }
+      screen?.repaint();
+    },
+  });
+}
+
+/** Что экран берёт у страницы и что ей поручает (описание полей: frame.js и screen.js). */
+const H = {
+  cfg: () => S.cfg,
+  // «Затихание на стыках»: что стоит сейчас и смена из «Ещё».
+  stopFade: () => ({ ...FADE_DEF, ...(S.stopFade || {}) }),
+  stopFadeOn,
+  setStopFade(v) { S.stopFade = { ...FADE_DEF, ...(S.stopFade || {}), ...v }; savePrefsSoon(); },
+  rows: () => S.rows,
+  ayahs: () => S.ayahs,
+  timeline() { try { return S.real?.data && S.real.body === timelineBody() ? S.real.data : null; } catch { return null; } },
+  // Темы той разметки, что пойдёт в ролик (руку, подтемы или аз-Зухайли: `S.topicSrc`), чтобы карточка и кадр совпадали.
+  themeList() {
+    if (S.cfg?.ayahThemes && !S.themeData && !themesAsked) {
+      themesAsked = true;
+      loadThemes(api).then((d) => { S.themeData = d; screen?.repaint(); }).catch(() => { themesAsked = false; });
+    }
+    return themeList();
+  },
+  topicsOn: () => Boolean(S.cfg?.ayahThemes),
+  // «Паспорт ролика» (Mi 2026-12-19): слой «QR-код» там, где открыты «Цитаты»; галочка та же, что тумблер на странице тафсира.
+  quotesOn: () => Boolean(S.cfg?.quotes && Q),
+  qrOn: () => Boolean(Q && $("tqPassport").checked),
+  setQrOn(v) { const x = $("tqPassport"); if (x.checked === !!v) return; x.checked = !!v; x.dispatchEvent(new Event("change", { bubbles: true })); },
+  // Капсула включена — QR-код в кадре есть всегда (Mi 2026-12-21: «QR-код включен, но его нету»): с тафсиром из «Цитат»
+  // он ведёт на источники («Источники»), без него — в бот (без последней строки, Mi 2026-12-21).
+  qrShown: () => Boolean(S.cfg?.quotes && Q && $("tqPassport").checked),
+  // Когда виден QR-код в ролике (Mi 2026-12-21): весь ролик, в начале или в конце.
+  qrWhen: () => S.qrStyle.when,
+  setQrWhen(v) { if (!["all", "start", "end"].includes(v) || S.qrStyle.when === v) return; S.qrStyle = { ...S.qrStyle, when: v }; saveQrStyle(); },
+  // «Настройки → QR-код» (Mi 2026-12-21): вид, размер, место, строки, подпись, шрифты, анимация, логотип в центре.
+  qrStyle: () => S.qrStyle,
+  qrDragged() { S.qrDragAt = Date.now(); savePrefsSoon(); },
+  openQrSettings: () => openQrEditor(),
+  qrSources: () => Boolean(tfOn() && S.tf.mode === "quotes"),
+  // Разметка тем (руку, подтемы, аз-Зухайли): строка темы в барабане меняет её так же, как выбор темы в поиске.
+  topicSrc: () => S.topicSrc || "ruku",
+  setTopicSrc(v) { S.topicSrc = ["qul", "zuhayli"].includes(v) ? v : "ruku"; keepChoice(); paintTopics(); screen?.repaint(); },
+  picked: () => S.picked,
+  lookBg: (id) => lookBg(id),
+  logo: () => S.logo || null,
+  setLogoOn: (v) => { setLogoOn(v); },
+  format: () => (S.output === "mp3" ? "mp3" : S.format),
+  setFormat(f) {
+    if (f === "mp3") setOutput("mp3");
+    else { pickFormat(f); if (S.output !== "reel") setOutput("reel"); }
+    $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.output));
+    keepChoice(); summary();
+  },
+  stencil: () => !!S.stencil,
+  setStencil(v) { S.stencil = !!v; keepChoice(); },
+  setTitle(v) {
+    const t = String(v || "").trim();
+    // Пустой заголовок — название суры и аятов, как предлагает страница; своё остаётся своим.
+    if (t) { $("titleText").value = t; S.titleAuto = ""; } else { S.titleAuto = autoTitle(); $("titleText").value = S.titleAuto; }
+    keepChoice(); summary();
+  },
+  autoTitle: () => autoTitle(),
+  ownCards: () => ownCards(),
+  ownSel: () => ownSel(),
+  ownName: () => ownLookName(),
+  savedFrame,
+  saveFrame,
+  istiadha: () => istiadhaLead(),
+  istiadhaHas: () => S.istiadhaHas,
+  istiadhaWhy: () => ISTIADHA_NONE,
+  hlCan: () => hlAvailable(),
+  joinTogether: () => joinTogether(),
+  numOn: () => $("numOn").checked,
+  fetchPic: (u) => fetch(`/api/quran/pic?u=${encodeURIComponent(u)}`, { headers: { "X-Telegram-Init-Data": initData } }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("pic")))),
+  repaint: () => screen?.repaint(),
+  repaintBg: () => screen?.repaintBg(),
+  openTafsir: () => openTafsir(),
+  openVoice: () => openPage("voice", "Перевод голосом"),
+  openEditor: () => openEditorFn?.(),
+  openFrames: () => openFrames(),
+  // «Смена кадров» на плашке «Фон» (Mi 2026-12-20): страница «Кадры и фото» сразу с раскрытыми «Ещё настройками» у выбора.
+  openShots() {
+    openFrames();
+    const sw = $("fineOn");
+    if (!sw.checked) { sw.checked = true; sw.dispatchEvent(new Event("change", { bubbles: true })); }
+    setTimeout(() => $("fitList").parentElement.scrollIntoView({ block: "center", behavior: "smooth" }), 480);
+  },
+  openLogo: () => openLogo(),
+  openAdmin: () => openAdmin(),
+  openBuild: () => openPage("build", "Ролик"),
+  openReciters: () => $("reciterField").click(),
+  recLost: () => Boolean(S.recLost),
+  reciterMissing: () => reciterMissing(),
+  trace: (m) => trace(m),
+  openThemes: () => $("themesBtn").click(),
+  listenToggle: () => listenToggle(),
+  stopListen() { if (S.listening) stopReciter(); if (S.trPlay) stopTrListen(); if (S.tf.play || freeRun) stopListen(); FZ?.hush(); },
+  pickLook: (id, f) => applyLook(id, f, true),
+  rowsChanged() { changed(); keepChoice(); },
+  go: () => go(),
+  reset: () => resetOne(),
+  useStyle: (id) => pickOwnStyle(id),
+  styles: () => ownStyles(),
+  projectLabel: () => (S.projectNo ? `Проект ${S.projectNo}` : ""),
+  query: () => $("query").value.trim(),
+  shots: () => S.shots,
+  findStock: (q, more) => plateStock(q, more),
+  lookShots: (id) => api(`/quran/look-shots?look=${encodeURIComponent(id)}&format=${encodeURIComponent(S.format)}`).then((r) => r.shots || []),
+  autoPick: () => Boolean(S.cfg?.autoPick),
+  meaningSig: () => meaningSig(),
+  meaningShots: () => meaningShots(),
+  stockSearch: (q, count) => api("/quran/stock", { method: "POST", body: JSON.stringify({ themes: [], query: q, noPeople: true, source: $("stockSource").value, format: S.format, count }) }).then((r) => r.shots || []),
+  photos: () => S.photos,
+  photoItem: (m) => photoItem(m),
+  pickedAt: (item) => pickedAt(keyOf(item)),
+  togglePick(item) { togglePick(item); keepChoice(); },
+  addPhotos: () => $("photoFiles").click(),
+  tailSec: () => (tfOn() ? tfSec() + 1 : 0),
+  // «Контент-завод»: лента цикла. Карточки — посты, вид у всех один (шаблон), замочек, тафсир строками на полоске.
+  posts: () => FZ?.cards() || null,
+  postLook: (id) => (FZ?.isCard(id) ? curLook() : ""),
+  postSample: (id) => FZ?.sample(id) || null,
+  postShot: (id) => FZ?.shot(id) || null,
+  pickPost: (id) => FZ?.pick(id),
+  locked: () => Boolean(FZ?.locked()),
+  // На обычной странице хвост с тафсиром листается и играет, когда тафсир озвучен (Mi 2026-12-23: «на предпросмотр выйти»).
+  // «Текст тафсира на экране» выключен — на хвосте только голос.
+  tailLines() {
+    if (FZ) return FZ.tail() || null;
+    if (!voicedRec()) return null;
+    const sec = H.tailSec();
+    return $("tafsirShow").checked ? tailLines(heard(), sec) : { sec, lines: [{ t0: 0, text: "" }] };
+  },
+  // «Источник» (Mi 2026-12-22: «ещё один слой: кто сказал… внизу как сноска»): есть у постов «Контент-завода». Пока его
+  // не трогали, включён в треде «Из библиотеки» и выключен у остальных тредов: их вид владелец уже одобрил.
+  srcCan: () => Boolean(FZ?.srcCan()),
+  srcOn: () => Boolean(FZ?.srcCan() && (S.srcOn ?? FZ.srcDefault())),
+  setSrcOn(v) { S.srcOn = Boolean(v); savePrefsSoon(); },
+  source: (tall) => FZ?.caption(tall) || null,
+  makeLabel: () => FZ?.makeLabel() || "",
+  sumLead: () => FZ?.lead() || "",
+  trNarration: () => trNarration(),
+  // «Контент-завод» (Mi 2026-12-20: «текст озвучился, но не попал в предпросмотр»): озвученный тафсир поста звучит на
+  // полоске после аятов — кусок `fz-tf` идёт вместе с озвучкой перевода, тем же диктором.
+  tailVoiced: () => (FZ ? Boolean(FZ.tailVoiced()) : Boolean(voicedRec())),
+  /** Какая запись на хвосте: сменили голос или текст — запись полоски собирается заново. Пусто — у постов завода. */
+  tailId: () => (FZ ? "" : String(voicedRec()?.id || "")),
+  async narration() {
+    const tail = FZ ? (FZ.tailVoiced() ? FZ.tailVoice() : null) : voicedFresh();
+    const [tr, tf] = await Promise.all([trNarration().catch(() => null), Promise.resolve(tail).catch(() => null)]);
+    if (!tf?.parts?.length) return tr;
+    return { parts: [...(tr?.parts || []), ...tf.parts.map((x) => ({ ...x, key: "fz-tf", rate: Number(tf.rate) || 1 }))], rate: Number(tr?.rate) || 1 };
+  },
+  // Аудио чужих CDN (запись перевода Кулиева, файлы Quran.Foundation) — через наш адрес: у них нет разрешения CORS для страницы.
+  fetchAudio: (u) => fetch(`/api/quran/audio?u=${encodeURIComponent(u)}`, { headers: { "X-Telegram-Init-Data": initData } }),
+  reelData() { summary(); return $("summary").innerHTML; },
+  voiceLabel: () => (readEff() === "ar" ? "выкл" : `${TR_VOICES[S.trVoice] || ""} · ${readEff() === "tr" ? "вместо чтеца" : TR_WHEN[S.trWhen]}`),
+  tafsirLabel: () => (tfOn() ? $("tafsirName").textContent || "вкл" : "выкл"),
+  // «Текст для диктора» строкой в проверке «Ролик»: пусто — тафсира нет или его читает сам владелец.
+  sayLabel: () => (tfOn() && S.tf.voice === "tts" ? `${sayState(sayOf())}${voicedRec() ? " · озвучен" : ""}` : ""),
+  openSay: () => sayPage(),
+  // «Ролик» перед сборкой (Mi 2026-12-21: «я хотел отключить тафсир»): тумблер тафсира прямо в проверке. Включили — текст
+  // тафсира к выбранным аятам грузится, промис ждёт его, чтобы длина в проверке стала точной.
+  setTafsir(v) {
+    const x = $("tafsirOn");
+    if (x.checked !== !!v) { x.checked = !!v; x.dispatchEvent(new Event("change", { bubbles: true })); savePrefsSoon(); }
+    return v ? ensureTafsir().then(() => summary(), (e) => toast(e.message)) : Promise.resolve();
+  },
+  // «Контент-завод» ведёт кнопку внизу сам (одобрить вид, собрать пост): проверки «Ролик» там нет.
+  factory: () => Boolean(FZ),
+  logoLabel: () => logoSummary(S.logo).split(":")[0],
+};
+// ---------- «Контент-завод» (Mi 2026-12-19) ----------
+// Цикл открывает эту же страницу: с ?cycle=<id>&tpl=1 она правит шаблон цикла (вид для всех его постов), с ?cycle=<id>
+// показывает ленту постов — те же карточки-телефоны, только каждая карточка — пост. Вся логика цикла в factory.js;
+// здесь только то, что он берёт у страницы.
+let FZ = null;
+const factoryPage = () => ({
+  $, api, toast: (t) => (screen ? screen.toast(t) : toast(t)), esc, goPage, setPageBack, inTelegram: Boolean(tg?.initData),
+  look: () => curLook(),
+  screen: () => screen,
+  // Замочек закрывается: выбор, сделанный под ним, уходит в шаблон сразу, не дожидаясь паузы в 1,2 с.
+  saveNow: () => savePrefs(false),
+  frame: () => A,
+  ayahsReady: () => Boolean(S.ayahs),
+  tailSec: () => H.tailSec(),
+  lookShots: (id) => H.lookShots(id),
+  format: () => S.format,
+  busy: showBusy, unbusy: hideBusy,
+  /** Пост встаёт в поля страницы: его аяты, текст тафсира и кадры. Вид, чтец и голос остаются от шаблона. */
+  setPost(p) {
+    if (S.listening) stopReciter();
+    S.rows = p.rows.map((r) => ({ ...r }));
+    S.projectId = null; S.projectNo = null;
+    S.picked = (p.picked || []).map((x) => ({ ...x }));
+    // Пост «Чтения по руку» без текста — ролик без тафсира (только чтение).
+    $("tafsirOn").checked = p.tafsir !== false; $("tafsirShow").checked = true;
+    setTfMode("quotes"); setTfVoice("tts");
+    $("tafsirEdit").value = p.text || ""; S.tf.for = tfSig(); saySoon();
+    $("name").value = p.name || "";
+    renderRows(); changed(); loadAyahs().catch(() => {});
+    renderFrames(); drum?.refresh(); syncOpts(); summary();
+  },
+  setPicked(list) { S.picked = list.map((x) => ({ ...x })); renderFrames(); },
+  /** «Текст для диктора» поста: что прозвучит, смотрел ли его владелец, и сама страница правки. */
+  heard: (text) => heard(text),
+  sayLabel: (text) => sayState(sayOf(text)),
+  async unreadSay(text) { return unread(await loadSay(text)); },
+  /** Надпись золотой кнопки, пока текст не подготовлен; "" — уже смотрели, null — сервер ещё не ответил. */
+  prepLabel: (text) => { const s = sayOf(text); return !s ? null : unread(s) ? prepLabel(s) : ""; },
+  openSay: (text, goLabel, onGo, start) => sayPage({ text, goLabel, onGo, start }),
+  setText(t) { $("tafsirEdit").value = t; S.tf.for = tfSig(); tfMeta(); summary(); },
+  /** Завод (Mi 2026-12-20: «как посмотреть, какие настройки озвучки, и отредактировать»): голос диктора строкой под кнопками. */
+  async narrator() { await loadNarrator().catch(() => {}); return S.tf.vp?.voice ? $("tfVoiceName").textContent : "не выбран"; },
+  pickVoice: (after) => pickNarrator(after),
+  /** «Озвучить»: диктор из «Настройки → Голос» читает текст по кусочкам; ролик потом берёт ровно эти записи. */
+  async voice(text, kept = false) {
+    await loadNarrator();
+    if (!S.tf.vp?.voice) { if (!kept) pickNarrator(); throw new Error("Выберите голос диктора."); }
+    return api("/quran/tafsir/voice", { method: "POST", body: JSON.stringify({ slug: tfVoiceSlug(), text, voice: S.tf.vp, ranges: ranges(), ...(kept ? { kept: true } : {}) }) });
+  },
+  freeVoice,
+  build: () => go(true),
+  building: () => $("go").disabled,
+});
+
+/** Единый экран на месте прежнего раздела. Не собрался (старый браузер, ошибка) — открывается прежняя страница с шагами. */
+function mountOne() {
+  if (!q1()) return mountOldDrum();
+  try {
+    A = initFrame(H);
+    A.S.look = FZ?.card() || curLook();
+    screen = mountScreen(A, H);
+    drum = screen.drum;
+    $("pgBack").onclick = () => closePage();
+    mirror(curLook(), plain(A.P(A.S.look)));
+    FZ?.mounted();
+    summary();
+  } catch (err) {
+    console.error(err);
+    screen = null; A = null;
+    document.documentElement.classList.remove("q1"); document.body.classList.remove("q1");
+    paintPins();
+    mountOldDrum();
+  }
+}
+function mountOldDrum() {
+  drum = mountDrum({ field: $("ayahField"), surahs: S.cfg.surahs, rows: () => S.rows, maxAyahs: S.cfg.maxAyahs, onChange: () => { changed(); savePrefsSoon(); } });
 }
 
 async function init() {
   const q = new URLSearchParams(location.search);
   // «Открыть и изменить» in «Мои проекты» opens that project; otherwise the section's draft.
   const pid = q.get("project");
-  const fresh = api(`/quran/config${pid ? `?project=${encodeURIComponent(pid)}` : ""}`);
+  // Цикл «Контент-завода»: страница держит не выбор раздела, а шаблон цикла и его посты.
+  const cyc = q.get("cycle");
+  const fresh = earlyConfig(`/quran/config${pid ? `?project=${encodeURIComponent(pid)}` : ""}`);
   // The draft opens at once from the copy kept on this phone; a project from «Мои проекты» waits for its own data.
-  const kept = pid ? null : recall(KEPT);
-  S.keep = !pid;
+  const kept0 = pid || cyc ? null : recall(KEPT);
+  // Копия прошлой версии страницы (без карточки «Стандартный») единому экрану не годится: ждём ответ сервера.
+  // Свежий ответ обычно приходит быстрее секунды: ждём его, и экран рисуется один раз. Копия в телефоне — только когда
+  // сеть медленная. Раньше экран всегда рисовался из копии, а через миг из ответа сервера, и всё, что между ними
+  // поменялось (QR-код, капсулы, подписи, фон), моргало (Mi 2026-12-20).
+  let kept = kept0?.std ? kept0 : null;
+  if (kept) {
+    const wait = Math.max(0, FRESH_WAIT_MS - performance.now());
+    const quick = await Promise.race([fresh.catch(() => null), new Promise((ok) => setTimeout(() => ok(null), wait))]);
+    if (quick) { S.cfg = quick; kept = null; }
+  }
+  S.keep = !pid && !cyc;
   try {
-    S.cfg = kept || await fresh;
+    S.cfg = S.cfg || kept || await fresh;
+    if (cyc) {
+      FZ = await openFactory({ id: cyc, tpl: q.get("tpl") === "1", post: q.get("post") || "", page: factoryPage(), prefs: S.cfg.prefs });
+      S.cfg = { ...S.cfg, prefs: FZ.prefs(), project: null };
+    }
   } catch (e) {
+    // Единый экран без данных не нарисовать: ошибка видна на прежней странице.
+    document.documentElement.classList.remove("q1"); document.body.classList.remove("q1");
     document.querySelector("main").innerHTML = "";
     document.querySelector("main").append(el("p", null, e.message), Object.assign(el("a", "back", "← На главную"), { href: "/app/", onclick: (e) => { e.preventDefault(); goHome(); } }));
     return;
@@ -2073,12 +3420,13 @@ async function init() {
   if (s >= 1 && s <= 114) {
     const [a, b] = String(q.get("a") || "1").split("-").map(Number);
     const from = Math.min(Math.max(1, a || 1), maxOf(s));
-    S.rows = [{ surah: s, from, to: Math.min(Math.max(from, b || from), maxOf(s)) }];
+    S.rows = capRows([{ surah: s, from, to: Math.min(Math.max(from, b || from), maxOf(s)) }], S.cfg.maxAyahs);
   }
   fillSelect("reciter", S.cfg.reciters, "ar.alafasy");
   showProject();
   fillSelect("translation", S.cfg.translations.filter((t) => t.id !== "none"), "ru.kuliev");
   fillSelect("tafsir", S.cfg.tafsirs.map((t) => ({ id: t.id, title: `${t.title}${t.lang === "ar" ? " · араб." : ""}` })), S.cfg.tafsirs[0]?.id);
+  renderTfList();
   fillSelect("transition", S.cfg.transitions, "fade");
   fillSelect("motion", S.cfg.motions || [], "auto");
   fillSelect("slowmo", S.cfg.slowmos || [], "blend");
@@ -2087,24 +3435,33 @@ async function init() {
   applyFlags();
   showPrefs(S.cfg.prefs, s >= 1 && s <= 114);
 
-  drum = mountDrum({ field: $("ayahField"), surahs: S.cfg.surahs, rows: () => S.rows, maxAyahs: S.cfg.maxAyahs, onChange: () => { changed(); savePrefsSoon(); } });
-  if (kept) fresh.then((c) => takeFresh(c, kept, s >= 1 && s <= 114)).catch((e) => toast(e.message));
+  normLook();
+  // Свежий ответ не пришёл (обрыв сети): экран остаётся на копии из телефона, без окна с ошибкой поверх.
+  if (kept) fresh.then((c) => takeFresh(c, kept, s >= 1 && s <= 114)).catch(() => {});
   $("basmala").onchange = changed;
   $("translation").onchange = () => { refreshAyahs(true); summary(); };
   for (const id of ["trOn", "subsOn", "numOn"]) $(id).addEventListener("change", () => refreshAyahs(false));
   for (const id of ["subsOn", "trOn", "stock", "myOn", "show", "tafsirOn", "tafsir", "look", "titleOn", "slowmo", "fit", "trText", "numOn", "hlOn", "learnOn", "labelOn"]) $(id).addEventListener("change", summary);
   $("readOn").addEventListener("change", syncOpts);
   $("titleText").addEventListener("input", summary);
-  $("titleOn").addEventListener("change", () => { if ($("titleOn").checked) { fillTitle(true); summary(); } });
+  $("titleOn").addEventListener("change", () => { if ($("titleOn").checked) { fillTitle(); summary(); } });
+  // Заголовок на карточках видов с темой: тема под ним меньшей строкой, как в ролике.
+  for (const [id, ev] of [["titleOn", "change"], ["titleText", "change"]]) $(id).addEventListener(ev, () => { if (S.cfg.ayahThemes) paintPins(); });
+  $("topicOn").addEventListener("change", () => { haptic(); S.topicByPin = false; paintTopics(); paintPins(); summary(); savePrefsSoon(); });
   initAccordion();
   initTafsir();
   // The narrator line shows the voice at once (not «…»), whatever is switched on.
   loadNarrator().catch(() => {});
   loadLookBgs();
   // Нет своего сохранённого стиля, а карточка вида не выбрана: выбрана первая готовая (карточки «Свой стиль» нет).
-  if (!S.pin && !hasOwnLook() && S.cfg.pins?.length) pickPin(S.cfg.pins[0].id, true);
+  // На едином экране — карточка «Стандартный», первая в ленте (Mi 2026-12-18).
+  if (!S.pin && !hasOwnLook() && S.cfg.pins?.length) pickPin(q1() && S.cfg.std ? "std" : S.cfg.pins[0].id, true);
   $("reciter").onchange = () => {
-    stopReciter(); checkIstiadha(); hlRow(); paintReciters(); paintPins(); summary();
+    trace(`reciter change ${$("reciter").value} rows ${JSON.stringify(S.rows)}`);
+    stopReciter(); trace("stopReciter"); checkIstiadha(); trace("checkIstiadha"); hlRow(); paintReciters(); trace("paintReciters");
+    paintPins(); trace("paintPins"); summary(); trace("summary"); screen?.refreshTL(false); trace("refreshTL"); screen?.flags(); trace("flags");
+    // Чтеца меняют и из шторки экрана (её событие не всплывает до <main>): выбор сохраняется сам.
+    S.touched = true; savePrefsSoon();
     // An own reciter marks the ayahs he read together: the text is asked again (from the shared base, at once).
     if (String($("reciter").value).startsWith("own.") || S.ayahs?.some((a) => a.joined)) refreshAyahs(true);
   };
@@ -2114,19 +3471,26 @@ async function init() {
     loadAyahs().catch(() => {});
     requestAnimationFrame(() => pinToFront(S.pin || "", false));
   });
-  $("reciterField").onclick = () => openReciters({
-    list: S.cfg.reciters, value: $("reciter").value, need: S.rows.map((r) => r.surah), rows: S.rows,
+  $("reciterField").onclick = () => (trace("sheet open"), openReciters({
+    list: S.cfg.reciters, value: S.recLost || $("reciter").value, need: S.rows.map((r) => r.surah), rows: S.rows,
     // «Своя запись» (Mi 2026-12-16): а запись без выбранных аятов ставит свои аяты.
-    onPick: (id, recRanges) => { if (recRanges) setRows(recRanges); $("reciter").value = id; $("reciter").dispatchEvent(new Event("change")); },
-    onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, themes: Boolean(S.cfg.ayahThemes) }) : null,
-    onEditOwn: S.cfg.ownRec ? (recId) => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, themes: Boolean(S.cfg.ayahThemes), recId }) : null,
-  });
+    // В ленте «Контент-завода» аяты у поста свои: запись других аятов их не меняет и чтецом поста не встаёт.
+    onPick: (id, recRanges) => {
+      trace(`pick ${id} ranges ${JSON.stringify(recRanges)}`); traceBeat("pick");
+      if (recRanges && FZ?.cards()) { screen?.toast("В этой записи нет аятов поста"); return; }
+      if (recRanges) setRows(recRanges);
+      pickReciter(id);
+    },
+    onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), ...verifyFrom() }) : null,
+    onEditOwn: S.cfg.ownRec ? (recId) => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), recId, ...verifyFrom() }) : null,
+  }));
   // «Аяты по темам» (Mi 2026-12-16): значок книги в конце строки аятов; тема выбирает аяты, запись коллекции — и чтеца.
   if (S.cfg.ayahThemes) {
+    $("topicRow").classList.remove("hidden");
     const tb = $("themesBtn");
     tb.innerHTML = ICON_THEMES;
     tb.classList.remove("hidden");
-    tb.onclick = () => { haptic(); openThemes({ api, toast, surahs: S.cfg.surahs, rows: () => S.rows, onAyahs: setRows, onUse: useCollected }); };
+    tb.onclick = () => { haptic(); openThemes({ api, toast, surahs: S.cfg.surahs, rows: () => S.rows, onAyahs: (rs, src) => { S.topicSrc = ["qul", "zuhayli"].includes(src) ? src : "ruku"; themeToRow(rs[0]); }, onUse: useCollected }); };
   }
   hlRow();
   $("trListen").onclick = listenTranslation;
@@ -2155,10 +3519,13 @@ async function init() {
   $("look").addEventListener("change", () => { if (S.pin && $("look").value !== PIN_OPT) pickPin("", true); else paintPins(); });
   $("show").addEventListener("change", () => refreshAyahs(false));
   document.querySelectorAll(".switch").forEach((x) => x.addEventListener("change", syncOpts));
+  // «Ещё настройки» — стрелка, а не тумблер (класса .switch у неё нет): без этого блок раскрывался пустым (Mi 2026-12-20).
+  $("fineOn").addEventListener("change", syncOpts);
   document.querySelectorAll("#formats button").forEach((b) => (b.onclick = () => { pickFormat(b.dataset.f); summary(); }));
   $("shot").addEventListener("input", () => { $("shotV").textContent = $("shot").value; });
   for (const id of ["gradeAmt", "vignette"]) $(id).addEventListener("input", bgLookLabels);
   $("go").onclick = go;
+  $("cancelBuild").onclick = cancelBuild;
   $("photoFiles").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
   $("findStock").onclick = () => findStock(false);
   $("moreStock").onclick = () => findStock(true);
@@ -2223,6 +3590,10 @@ async function init() {
     const title = ($("titleOn").checked && $("titleText").value.trim()) || autoTitle();
     const rec = S.cfg.reciters.find((r) => r.id === $("reciter").value);
     if (title) sample = { ...sample, title };
+    // «Тема» (Mi 2026-12-17): a layer with its tick in the editor's «Слои», the page's own switch; the frame shows the
+    // first theme under the title (or in its place), as the reel draws it.
+    if (S.cfg.ayahThemes && !S.themeData) S.themeData = await loadThemes(api).catch(() => null);
+    const topics = () => (themeList() ? rowTopics(themeList(), S.rows) : []);
     await openSubSettings({
       tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
       // The timeline of this reel (Mi 2026-12-12): counted as the render counts it, with the reciter's real lengths.
@@ -2234,6 +3605,19 @@ async function init() {
         on: () => !!S.reciterOn, ar: rec?.ar || "", ru: rec?.title || "",
         onToggle: (v) => { S.reciterOn = v; S.touched = true; summary(); savePrefsSoon(); },
       },
+      infoLayers: [...(S.cfg.ayahThemes ? [{
+        id: "topic", name: "Тема", on: topicOn, text: () => topics()[0] || "",
+        sub: () => { const t = topics(); return t.length > 1 ? `${t[0]} → …` : t[0] || ""; },
+        onToggle: (v) => { $("topicOn").checked = v; S.topicByPin = false; paintTopics(); paintPins(); summary(); savePrefsSoon(); },
+      }] : []),
+      // QR-код «Стекло» (Mi 2026-12-21: «добавить в наш продвинутый режим, как слой… включать-выключать»): галочка — та же
+      // капсула «QR-код» на экране; в кадре редактора он стоит, где будет в ролике.
+      ...(S.cfg.quotes && Q ? [{
+        id: "qr", name: "QR-код", on: () => H.qrOn(),
+        sub: () => `${H.qrSources() ? "Источники тафсира" : "Ссылка на бот"} · ${{ all: "весь ролик", start: "в начале", end: "в конце" }[S.qrStyle.when]}`,
+        onToggle: (v) => H.setQrOn(v),
+        frame: (W, Hh, k, st) => (A && screen ? A.qrLayer(A.lookOf(curLook()), { F: { w: W, h: Hh }, deco: st.deco, cq: (px) => `${(px * k).toFixed(2)}px` }) : null),
+      }] : [])],
       reelInfo: { caption: $("name").value.trim() || title || "", sound: S.cfg.reciters.find((r) => r.id === $("reciter").value)?.title || "" },
       // The two line switches here and the layer ticks in the editor are one choice.
       // The title typed in the editor (the pencil in «Слои») is the title of this reel.
@@ -2247,12 +3631,16 @@ async function init() {
       layers: { main: $("subsOn").checked, tr: $("trOn").checked, title: $("titleOn").checked },
       onLayers: (l) => {
         $("subsOn").checked = l.main; $("trOn").checked = l.tr;
-        if (typeof l.title === "boolean" && l.title !== $("titleOn").checked) { $("titleOn").checked = l.title; if (l.title) fillTitle(true); }
+        if (typeof l.title === "boolean" && l.title !== $("titleOn").checked) { $("titleOn").checked = l.title; if (l.title) fillTitle(); }
         syncOpts(); refreshAyahs(false); summary(); savePrefsSoon();
       },
     });
   };
   $("subLink").onclick = openEditor;
+  openEditorFn = openEditor;
+  mountOne();
+  // Страница открылась: текст аятов и длина ролика спрошены сразу, дальше их запросы ждут, пока крутят колёса.
+  S.opened = true;
   $("look").onchange = () => { S.fromStudio = false; };
   try {
     await initSubStyle(api);
@@ -2263,7 +3651,8 @@ init();
 
 // The logo is set once in «Настройки → Логотип» (logosettings.js); here only its state and a way there.
 function initLogo() {
-  const show = (info) => { $("logoName").textContent = logoSummary(info).split(":")[0]; };
+  const show = (info) => { S.logo = info; $("logoName").textContent = logoSummary(info).split(":")[0]; screen?.repaint(); screen?.flags(); };
+  logoShow = show;
   $("logoLink").onclick = () => openLogoSettings({ api, toast, onChange: show }).catch((e) => toast(e.message));
   api("/logo").then(show).catch(() => { $("logoName").textContent = "Настраивается в «Настройки → Логотип»"; });
 }

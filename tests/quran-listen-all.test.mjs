@@ -27,8 +27,8 @@ test("ключи аятов идут по фрагментам по порядк
 });
 
 test("аяты звучат слитно, как дорожка ролика: связка только с соседним аятом и там, где ролик связывает (Mi 2026-12-16)", () => {
-  assert.match(js, /import \{ playSeamless \} from "\.\/seamless\.js\?v=\w+";/);
+  assert.match(js, /import \{ isRecReciter, playSeamless \} from "\.\/seamless\.js\?v=\w+";/);
   assert.match(body, /const together = joinTogether\(\);/);
-  assert.match(body, /joined: Boolean\(r\.joined\) && together && list\[i \+ 1\]\?\.k === `\$\{s\}:\$\{a \+ 1\}`/);
+  assert.match(body, /const joined = Boolean\(r\.joined\) && together && list\[i \+ 1\]\?\.k === `\$\{s\}:\$\{a \+ 1\}`/);
   assert.match(body, /el: \$\("player"\)/, "тишина в <audio> не даёт переключателю «Бесшумно» заглушить звук на старых iPhone");
 });

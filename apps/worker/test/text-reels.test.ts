@@ -165,4 +165,114 @@ test("voice samples are shared and keyed only by what changes the sound", () => 
   // ElevenLabs: the model matters; Google: the manner does not.
   assert.notEqual(previewKeyParts("elevenlabs", "v1", "calm", "eleven_v3", 1, "x"), previewKeyParts("elevenlabs", "v1", "calm", "eleven_multilingual_v2", 1, "x"));
   assert.equal(previewKeyParts("google", "Charon", "calm", "-", 1, "x"), previewKeyParts("google", "Charon", "story", "-", 1, "x"));
+  // ElevenLabs v3/v4 read at their own pace: one sample for every speed.
+  assert.equal(previewKeyParts("elevenlabs", "v1", "calm", "eleven_v4", 1, "x"), previewKeyParts("elevenlabs", "v1", "calm", "eleven_v4", 1.3, "x"));
+  assert.notEqual(previewKeyParts("elevenlabs", "v1", "calm", "eleven_multilingual_v2", 1, "x"), previewKeyParts("elevenlabs", "v1", "calm", "eleven_multilingual_v2", 1.1, "x"));
+});
+
+test("ElevenLabs is paid from the owner's account: only admins see and use it until ELEVEN_VOICES=all", async () => {
+  const prev = globalThis.fetch;
+  let reply = () => Response.json({ voices: [
+    { voice_id: "rachel", name: "Rachel", category: "premade", labels: { gender: "female" } },
+    { voice_id: "stan", name: "Stanislav - Deep and Warm", category: "professional", labels: { gender: "male" } },
+  ] });
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => (String(u).includes("api.elevenlabs.io/v1/voices") ? reply() : prev(u as string, init))) as typeof fetch;
+  const eleven = { provider: "elevenlabs", id: "stan" };
+  const prefs = { voice: eleven, arabicVoice: null, style: "calm", speed: 1, pauseSec: 0.3, elevenModel: "eleven_v4", previewText: "" };
+  try {
+    const { forgetElevenVoices } = await import("../src/lib/textreels.ts");
+    forgetElevenVoices();
+    const s = setup({ TEXT_REELS: "all", ELEVENLABS_API_KEY: "k1", OPENAI_API_KEY: "o" });
+    const mine = (await (await s.call("/text-reels/config", OWNER)).json()) as any;
+    // Voices saved with «+» go first, then the ready-made ones, then other services.
+    assert.deepEqual(mine.voices.slice(0, 3).map((v: any) => v.name), ["Stanislav", "Rachel", "Марин"]);
+    assert.equal(mine.canClone, true);
+    assert.equal(mine.elevenModels[0].id, "eleven_v4");
+    const theirs = (await (await s.call("/text-reels/config", USER)).json()) as any;
+    assert.equal(theirs.voices.some((v: any) => v.provider === "elevenlabs"), false);
+    assert.equal(theirs.providers.elevenlabs, false);
+    assert.equal(theirs.canClone, false);
+    assert.equal((await s.call("/text-reels/preview", USER, { voice: eleven })).status, 403);
+    assert.equal((await s.call("/text-reels/voice-prefs", USER, prefs, "PUT")).status, 403);
+    assert.equal((await s.call("/text-reels/voices", USER, { kind: "quick" })).status, 403);
+    assert.equal((await s.call("/text-reels/render", USER, { spec: { text: "x", output: "mp3", voice: eleven } })).status, 403);
+    assert.equal((await s.call("/text-reels/voice-prefs", OWNER, prefs, "PUT")).status, 200);
+    const all = setup({ TEXT_REELS: "all", ELEVENLABS_API_KEY: "k1", ELEVEN_VOICES: "all" });
+    assert.equal((await all.call("/text-reels/voice-prefs", USER, prefs, "PUT")).status, 200);
+    // A key that does not work: other voices stay, and the reason is told.
+    reply = () => new Response('{"detail":{"status":"missing_permissions"}}', { status: 401 });
+    const bad = (await (await setup({ ELEVENLABS_API_KEY: "k2", OPENAI_API_KEY: "o" }).call("/text-reels/config", OWNER)).json()) as any;
+    assert.match(bad.elevenError, /разрешений/);
+    assert.ok(bad.voices.length > 5);
+  } finally { globalThis.fetch = prev; }
+});
+
+test("voiced pieces: another model does not re-voice other services, v4 is kept once for every speed", async () => {
+  const { tafsirPieceKey } = await import("../src/lib/quran.ts");
+  const key = (provider: string, elevenModel: any, speed: number) => tafsirPieceKey({ provider, id: "v" }, { style: "calm", elevenModel, speed, arabic: false }, "Текст.");
+  assert.equal(await key("gemini", "eleven_v4", 1), await key("gemini", "eleven_multilingual_v2", 1));
+  assert.notEqual(await key("gemini", "eleven_v4", 1), await key("gemini", "eleven_v4", 1.3));
+  assert.equal(await key("elevenlabs", "eleven_v4", 1), await key("elevenlabs", "eleven_v4", 1.3));
+  assert.notEqual(await key("elevenlabs", "eleven_v4", 1), await key("elevenlabs", "eleven_multilingual_v2", 1));
+});
+
+test("«Найти голос в ElevenLabs»: Russian voices of the library, samples in Russian, one tap adds a voice", async () => {
+  const prev = globalThis.fetch;
+  const asked: { url: string; method: string; body?: any }[] = [];
+  let account = [{ voice_id: "rachel", name: "Rachel", category: "premade" }];
+  globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
+    const url = String(u);
+    if (!url.includes("api.elevenlabs.io")) return prev(u as string, init);
+    asked.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url.includes("/shared-voices")) return Response.json({ has_more: true, voices: [
+      { voice_id: "stan", public_owner_id: "own1", name: "Stanislav - Deep and Warm", gender: "male", age: "middle_aged", descriptive: "calm", accent: "moscow", preview_url: "https://x/en.mp3", verified_languages: [{ language: "ru", preview_url: "https://x/ru.mp3" }, { language: "ar", accent: "modern standard", preview_url: "https://x/ar.mp3" }] },
+      { voice_id: "bad/../id", public_owner_id: "own1", name: "Bad" },
+      { voice_id: "oraz", public_owner_id: "own2", name: "Oraz - Deep", descriptive: "resonant", preview_url: "javascript:x", verified_languages: null },
+    ] });
+    if (url.includes("/voices/add/")) { account = [...account, { voice_id: "stan", name: "Stanislav", category: "professional" }]; return Response.json({ voice_id: "stan" }); }
+    return Response.json({ voices: account });
+  }) as typeof fetch;
+  try {
+    const { forgetElevenVoices } = await import("../src/lib/textreels.ts");
+    forgetElevenVoices();
+    const s = setup({ TEXT_REELS: "all", ELEVENLABS_API_KEY: "k9" });
+    const r = (await (await s.call("/text-reels/voices/library?gender=male&calm=1&page=2", OWNER)).json()) as any;
+    assert.deepEqual(r.voices, [
+      { id: "stan", owner: "own1", name: "Stanislav", gender: "male", note: "спокойный, средних лет, московский выговор", preview: "https://x/ru.mp3" },
+      { id: "oraz", owner: "own2", name: "Oraz", gender: "male", note: "", preview: "" },
+    ]);
+    assert.equal(r.more, true);
+    const p = new URL(asked[0]!.url).searchParams;
+    assert.deepEqual([p.get("language"), p.get("page"), p.get("descriptives"), p.get("use_cases"), p.get("include_custom_rates")], ["ru", "2", "calm", "narrative_story", "false"]);
+    // «Арабские»: the same search in Arabic, with the Arabic sample and accent.
+    const ar = (await (await s.call("/text-reels/voices/library?lang=ar", OWNER)).json()) as any;
+    assert.deepEqual([ar.voices[0].preview, ar.voices[0].note], ["https://x/ar.mp3", "литературный арабский, спокойный, средних лет"]);
+    assert.equal(new URL(asked.at(-1)!.url).searchParams.get("language"), "ar");
+    assert.equal((await s.call("/text-reels/voices/library", USER)).status, 403);
+    assert.equal((await s.call("/text-reels/voices/library", USER, { id: "stan", owner: "own1", name: "x" })).status, 403);
+    assert.equal((await s.call("/text-reels/voices/library", OWNER, { id: "../x", owner: "own1", name: "x" })).status, 400);
+    assert.equal((await setup().call("/text-reels/voices/library", OWNER)).status, 409); // no key yet
+
+    // The list is remembered for ten minutes; a voice added elsewhere and chosen makes it ask again.
+    assert.equal(((await (await s.call("/text-reels/config", OWNER)).json()) as any).voices.length, 1);
+    account.push({ voice_id: "stan", name: "Stanislav", category: "professional" });
+    await s.call("/text-reels/voice-prefs", OWNER, { voice: { provider: "elevenlabs", id: "stan" }, arabicVoice: null, style: "calm", speed: 1, pauseSec: 0.3, elevenModel: "eleven_v4", previewText: "" }, "PUT");
+    assert.equal(((await (await s.call("/text-reels/config", OWNER)).json()) as any).voices[0].id, "stan");
+
+    account.pop();
+    const add = (await (await s.call("/text-reels/voices/library", OWNER, { id: "stan", owner: "own1", name: "Stanislav" })).json()) as any;
+    assert.equal(add.id, "stan");
+    const post = asked.find((a) => a.method === "POST")!;
+    assert.match(post.url, /\/v1\/voices\/add\/own1\/stan$/);
+    assert.deepEqual(post.body, { new_name: "Stanislav", bookmarked: true });
+    assert.equal(((await (await s.call("/text-reels/config", OWNER)).json()) as any).voices[0].name, "Stanislav");
+
+    // Added through another copy of the Worker: this one still remembers the old list, the mark in the base says so.
+    account = [{ voice_id: "oraz", name: "Oraz", category: "professional" }, ...account];
+    const mark = (at: number) => s.db.prepare(`UPDATE paid_services SET checked_at = ? WHERE service = 'eleven_voices'`).run(at);
+    mark(0);
+    assert.equal(((await (await s.call("/text-reels/config", OWNER)).json()) as any).voices[0].id, "stan");
+    mark(Date.now() + 5);
+    assert.equal(((await (await s.call("/text-reels/config", OWNER)).json()) as any).voices[0].id, "oraz");
+  } finally { globalThis.fetch = prev; }
 });

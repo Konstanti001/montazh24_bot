@@ -41,3 +41,32 @@ test("текст аятов спрашивается с чтецом, серве
   assert.match(api, /isOwnReciter\(b\.reciter\)\s*\? await ownAyahJoins\(c\.env, b\.reciter/);
   assert.match(api, /joins\?\.\[i\] \? \{ joined: true \} : \{\}/);
 });
+
+test("единый экран: до ответа сервера связанные аяты — один кадр с подписью «1:3–4» (Mi 2026-12-19)", async () => {
+  const { joinRough, roughTimeline } = await import("../apps/worker/public/app/quran/frame.js");
+  const ayahs = [
+    { key: "1:3", ar: "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ", tr: "Милостивому,", joined: true,
+      block: { num: { ar: "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ۝٣ مَٰلِكِ يَوْمِ ٱلدِّينِ", tr: "Милостивому, Властелину" }, plain: { ar: "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ مَٰلِكِ يَوْمِ ٱلدِّينِ", tr: "Милостивому, Властелину" } } },
+    { key: "1:4", ar: "مَٰلِكِ يَوْمِ ٱلدِّينِ", tr: "Властелину" },
+    { key: "1:5", ar: "إِيَّاكَ نَعْبُدُ", tr: "Тебе" },
+  ];
+  const j = joinRough(ayahs, true, true);
+  assert.equal(j.length, 2);
+  assert.equal(j[0].key, "1:4");
+  assert.equal(j[0].first, "1:3");
+  assert.match(j[0].ar, /۝٣/);
+  const t = roughTimeline(j, "ayah");
+  assert.deepEqual(t.labels.map((x) => [x.key, x.to]), [["1:3", "1:4"], ["1:5", undefined]]);
+  assert.match(t.words[0].w, /ٱلدِّينِ ۝٤$/);
+  // Не связывать (перевод после каждого предложения или только перевод) — аяты по одному.
+  assert.equal(joinRough(ayahs, false, true), ayahs);
+});
+
+test("единый экран: сервер связывает аяты на полоске, кадр подписывает блок двумя номерами", () => {
+  assert.match(api, /trSec: narrate, wordTimes, hl, learn, gap: ayahGapFor\(reciter, read\), joins,/);
+  assert.match(api, /labels: timelineLabels\(ayahs, t\)/);
+  const frame = readFileSync(new URL("../apps/worker/public/app/quran/frame.js", import.meta.url), "utf8");
+  assert.match(frame, /const an = x\.a2 \? `\$\{a\}–\$\{x\.a2\}`/);
+  assert.match(frame, /innerNum\(p, w, mk\) \?\? esc\(w\)/);
+  assert.match(js, /joinTogether: \(\) => joinTogether\(\),/);
+});

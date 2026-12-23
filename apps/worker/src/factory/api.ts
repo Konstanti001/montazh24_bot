@@ -1,0 +1,451 @@
+import { Hono } from "hono";
+import {
+  CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
+  SURAH_NAMES, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, captionSources, sourceCaption, type QuoteModeId,
+} from "@montazher/shared";
+import { z } from "zod";
+import { cleanThemeName } from "@montazher/shared";
+import { addSubtopic, countUses, isOwner, laneChanged, notebookKey, putLane, queueReel, QuranError, reelTitle, type Env, type UserRow } from "./bridge.ts";
+import {
+  countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
+  type Cycle, type Post, type PostState,
+} from "./db.ts";
+import { draftPrompt, findForPost, queueStart, keepInNotebook, postChars, postAyahs, reciteOf, resizePost, writePost } from "./engine.ts";
+import { postFromLibrary } from "./library-post.ts";
+import { loadPool, poolKey } from "./pool.ts";
+import { keepSize, openSize, savedSize, sizeKeys } from "./sizes.ts";
+
+/**
+ * The pages of «Контент-завод» talk to these addresses. Only the owner: the cycles spend the AI and publish under his
+ * name (Mi 2026-12-19: «доступ только мне»).
+ */
+type Ctx = { Bindings: Env; Variables: { user: UserRow } };
+export const factory = new Hono<Ctx>();
+factory.use("*", async (c, next) => {
+  if (!isOwner(c.env, c.get("user").id)) return c.json({ error: "forbidden" }, 403);
+  await next();
+});
+factory.onError((e, c) => {
+  if (e instanceof QuranError) return c.json({ error: e.message }, e.status as 400);
+  console.error("factory api", e);
+  return c.json({ error: "internal" }, 500);
+});
+
+const MAX_CYCLES = 30, MAX_ONCE = 200, TEMPLATE_BYTES = 120_000;
+const cleanName = (x: unknown) => String(x ?? "").replace(/\s+/g, " ").trim().slice(0, FACTORY_NAME_MAX);
+const title = (p: { surah: number; from: number; to: number }) => `${SURAH_NAMES[p.surah - 1] ?? ""} ${unitLabel(p).split(":")[1]}`;
+const unitAyahs = (p: { surah: number; from: number; to: number }) => Array.from({ length: p.to - p.from + 1 }, (_, i) => ({ key: `${p.surah}:${p.from + i}` }));
+
+async function cycleView(env: Env, c: Cycle) {
+  const counts = await postCounts(env, c.id);
+  const sum = (states: readonly PostState[]) => states.reduce((n, s) => n + (counts[s] ?? 0), 0);
+  return {
+    id: c.id, name: c.name, about: c.about, status: c.status, settings: c.settings, hasTemplate: !!c.template, books: cycleBooks(c.settings),
+    next: c.cursor ? `${c.cursor.surah}:${c.cursor.ayah}` : null, reserve: cycleReserve(c.settings),
+    counts: { check: sum(["review", "voiced"]), preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
+  };
+}
+/** The books and hadiths a post stands on: for «Паспорт ролика» and the footnote «Источник». */
+const sourcesOf = (p: Post) => (p.content.parts ?? []).filter((x) => (x.book || x.src) && !x.note).map((x) => ({
+  k: x.k, book: x.src ?? x.book!, text: x.text, ...(x.ar ? { ar: x.ar } : {}), ...(x.translated ? { translated: true } : {}), ...(x.tag ? { tag: x.tag } : {}), ...(x.say ? { say: x.say } : {}),
+}));
+/** «Источник» as the reel will draw it, laid out for a tall frame and for the others. */
+const captionOf = (p: Post) => { const s = captionSources(sourcesOf(p), p.content.text ?? ""); return { tall: sourceCaption(s, true), wide: sourceCaption(s, false) }; };
+const postView = (p: Post) => ({
+  id: p.id, n: p.n, surah: p.surah, from: p.from, to: p.to, title: title(p), state: p.state, text: p.content.text ?? "", edited: p.edited,
+  // Блокнот поста: у кусочка книги — номер места в «Наборе» (pid), у своей мысли — note.
+  parts: (p.content.parts ?? []).map((x, i) => ({
+    k: x.k, book: sourceTitle(x), bookId: x.book ?? x.src ?? "", word: x.word ?? "", text: x.text, tag: pieceTag(x.tag),
+    ...(x.note ? { note: true } : { pid: x.pid ?? `p${i + 1}` }), ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}), ...(x.ar ? { hasAr: true } : {}),
+  })),
+  poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "", pool: Boolean(p.content.pool), stale: Boolean(p.content.stale), caption: captionOf(p), ...(p.content.lib ? { lib: p.content.lib } : {}),
+  theme: p.content.theme ? { title: p.content.theme.title, focus: p.content.theme.focus, wide: p.content.theme.wide, change: p.content.theme.change ?? null, verdict: p.content.theme.verdict ?? null, ask: Boolean(p.content.theme.ask) } : null, maxChars: p.content.maxChars ?? null, recite: p.content.recite ?? null, size: p.content.size ?? null, sizes: p.content.sizes ?? [],
+});
+
+/** What the pages need to draw the settings: the modes, the levels, the books, the surahs and the juz. */
+factory.get("/meta", (c) => c.json({
+  modes: Object.entries(QUOTE_MODES).map(([id, m]) => ({ id, title: m.title, about: m.about, defaults: m.defaults, tags: (m.tags as readonly string[]).map((t) => ({ id: t, title: pieceTag(t) })) })),
+  levels: Object.entries(FACTORY_LEVELS).map(([id, l]) => ({ id, title: l.title, about: l.about })),
+  books: Object.entries(QUOTE_BOOKS).map(([id, b]) => ({ id, title: b.title, book: b.book, lang: b.lang, group: b.group, line: tafsirBookLine(id), fame: TAFSIR_BOOK_NOTES[id]?.fame ?? "" })),
+  surahs: SURAH_NAMES.map((name, i) => ({ n: i + 1, name, ayahs: SURAH_AYAHS[i] })),
+  juz: JUZ_STARTS,
+  defaults: CycleSettingsSchema.parse({}),
+  ai: Boolean(c.env.ANTHROPIC_API_KEY),
+}));
+
+factory.get("/cycles", async (c) => {
+  const list = await listCycles(c.env, c.get("user").id);
+  return c.json({ cycles: await Promise.all(list.map((x) => cycleView(c.env, x))) });
+});
+factory.post("/cycles", async (c) => {
+  const user = c.get("user");
+  const b = await c.req.json<{ name?: unknown; read?: unknown }>().catch(() => ({} as never));
+  const name = cleanName(b.name);
+  if (!name) return c.json({ error: "bad_request" }, 400);
+  if ((await listCycles(c.env, user.id)).filter((x) => !x.settings.once).length >= MAX_CYCLES) return c.json({ error: "too_many" }, 409);
+  const cy = await createCycle(c.env, user.id, name);
+  // «Чтение по руку» (Mi 2026-12-20): тред только с чтением Корана по руку, с первой суры.
+  if (b.read === true) {
+    const settings = CycleSettingsSchema.parse({ read: true, step: "ruku", start: { surah: 1, ayah: 1 } });
+    await updateCycle(c.env, cy.id, { settings, cursor: settings.start });
+    return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
+  }
+  return c.json(await cycleView(c.env, cy));
+});
+/**
+ * «Разовый ролик» (Mi 2026-12-20): «указываю суру, первые 5 аятов и разъяснить, что такое قَوْلًا ثَقِيلًا» — один
+ * пост на эти аяты, разъяснение отвечает на вопрос. Вид и книги берутся у выбранного цикла или ролика (`like`); без него
+ * страница сначала ведёт на выбор вида. Это цикл с `settings.once`: тот же движок, лента, озвучка и монтаж.
+ */
+const isTalk = (x: number) => x === SIZE_AUTO || (ONCE_TALKS as readonly number[]).includes(x);
+const OnceSchema = z.object({
+  surah: z.number().int().min(1).max(114), from: z.number().int().min(1).max(286), to: z.number().int().min(1).max(286),
+  question: z.string().trim().min(1).max(ONCE_QUESTION_MAX), talk: z.number().int().refine(isTalk),
+  like: z.string().max(80).nullable().optional(),
+});
+factory.post("/once", async (c) => {
+  const user = c.get("user");
+  const r = OnceSchema.safeParse(await c.req.json().catch(() => null));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  const o = r.data, max = SURAH_AYAHS[o.surah - 1]!;
+  if (o.from > max || o.to > max || o.to < o.from) return c.json({ error: "bad_ayahs" }, 400);
+  if (o.to - o.from + 1 > FACTORY_MAX_AYAHS) return c.json({ error: "too_many_ayahs" }, 400);
+  const all = await listCycles(c.env, user.id);
+  if (all.length >= MAX_CYCLES + MAX_ONCE) return c.json({ error: "too_many" }, 409);
+  const like = o.like ? all.find((x) => x.id === o.like) ?? null : null;
+  const settings = CycleSettingsSchema.parse({
+    ...(like ? { level: like.settings.level, books: like.settings.books, lessonBooks: like.settings.lessonBooks, mode: like.settings.mode } : {}),
+    start: { surah: o.surah, ayah: o.from }, end: { surah: o.surah, ayah: o.to }, step: "ayahs", stepN: 1, ahead: 1,
+    once: { question: o.question, talk: o.talk },
+  });
+  const short = o.question.replace(/\s+/g, " ").trim();
+  const head = `${SURAH_NAMES[o.surah - 1]} ${o.from}${o.to > o.from ? `–${o.to}` : ""}`;
+  const name = cleanName(`${head} · ${short}`.length <= FACTORY_NAME_MAX ? `${head} · ${short}` : `${head} · ${short.slice(0, FACTORY_NAME_MAX - head.length - 4).trim()}…`);
+  const cy = await createCycle(c.env, user.id, name);
+  await updateCycle(c.env, cy.id, { settings, cursor: settings.start, ...(like?.template ? { template: like.template, status: "active" as const } : {}) });
+  await start(c.env, cy.id);
+  return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
+});
+
+/** «В ролик» на кусочке «Библиотеки тафсиров» (Mi 2026-12-22): пост с его аятами и текстом слово в слово, без ИИ. */
+const FromLibrarySchema = z.object({ id: z.string().regex(/^[0-9a-z]{1,10}$/), from: z.number().int().min(1).max(286).optional(), to: z.number().int().min(1).max(286).optional() });
+factory.post("/from-library", async (c) => {
+  const r = FromLibrarySchema.safeParse(await c.req.json().catch(() => null));
+  if (!r.success || (r.data.from === undefined) !== (r.data.to === undefined)) return c.json({ error: "bad_request" }, 400);
+  const { id, from, to } = r.data;
+  const x = await postFromLibrary(c.env, c.get("user").id, id, from === undefined ? undefined : { from, to: to! }, (p) => { try { c.executionCtx.waitUntil(p); } catch { /* без контекста (тесты) работа идёт сама */ } });
+  return c.json({ cycle: x.cycle.id, post: x.postId, hasTemplate: Boolean(x.cycle.template), again: x.again });
+});
+
+factory.get("/cycles/:id", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  return cy ? c.json(await cycleView(c.env, cy)) : c.json({ error: "not_found" }, 404);
+});
+
+/** The first posts: the queue makes them (the AI divides the ruku), the page does not wait (Mi 2026-12-20). */
+async function start(env: Env, id: string) {
+  const cy = await getCycle(env, id, null);
+  if (cy?.status === "active" && cy.template && cy.cursor && await countPosts(env, cy.id, RESERVE_STATES) < Math.min(2, cycleReserve(cy.settings))) await queueStart(env, id);
+}
+factory.put("/cycles/:id", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ name?: unknown; about?: unknown; settings?: unknown; status?: unknown }>().catch(() => ({} as never));
+  const patch: Parameters<typeof updateCycle>[2] = {};
+  if (b.name !== undefined) { const name = cleanName(b.name); if (!name) return c.json({ error: "bad_request" }, 400); patch.name = name; }
+  if (b.about !== undefined) patch.about = String(b.about ?? "").trim().slice(0, 600);
+  if (b.settings !== undefined) {
+    const r = CycleSettingsSchema.safeParse(b.settings);
+    if (!r.success) return c.json({ error: "bad_settings", detail: r.error.issues[0]?.path.join(".") ?? "" }, 400);
+    patch.settings = r.data;
+    // Where the cycle starts can be moved until its first post exists; after that the walk goes on from where it is.
+    const any = Object.keys(await postCounts(c.env, cy.id)).length > 0;
+    if (!any) patch.cursor = r.data.start;
+    if (cy.status === "draft" && cy.template) patch.status = "active";
+  }
+  if (b.status === "paused" && cy.status === "active") patch.status = "paused";
+  if (b.status === "active" && cy.status === "paused") patch.status = cy.cursor ? "active" : "done";
+  await updateCycle(c.env, cy.id, patch);
+  if (patch.settings || patch.name) await laneChanged(c.env, cy.userId, cy.id, laneOf({ ...cy, name: patch.name ?? cy.name, settings: patch.settings ?? cy.settings }));
+  await start(c.env, cy.id);
+  return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
+});
+const laneOf = (cy: Pick<Cycle, "name" | "settings">) => ({ name: cy.name, times: cy.settings.times, tz: cy.settings.tz });
+/**
+ * «Смонтировать» нажата (Mi 2026-12-22): ролик поста встаёт в очередь публикаций своего треда, по номеру поста. Разовый
+ * ролик идёт в общую полосу разовых. Название — тема поста, оно видно в очереди и правится там; без темы его даёт
+ * подпись ролика (`quranPost`).
+ */
+async function queuePost(env: Env, p: Post, jobId: string) {
+  const cy = (await getCycle(env, p.cycleId, null))!;
+  const once = Boolean(cy.settings.once);
+  if (!once) await putLane(env, p.userId, cy.id, laneOf(cy));
+  const theme = once ? "" : p.content.theme?.title ?? "";
+  await queueReel(env, p.userId, jobId, { postId: p.id, title: theme ? reelTitle(theme, unitAyahs(p)) : null, ...(once ? {} : { lane: cy.id, ord: p.n }) });
+}
+/** «Одобрить вид»: the choices of the «Reels Коран» page become the cycle's template (without what belongs to one post). */
+factory.put("/cycles/:id/template", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ prefs?: unknown }>().catch(() => ({} as never));
+  if (!b.prefs || typeof b.prefs !== "object" || Array.isArray(b.prefs)) return c.json({ error: "bad_request" }, 400);
+  const template = templatePrefs(b.prefs as Record<string, unknown>);
+  if (JSON.stringify(template).length > TEMPLATE_BYTES) return c.json({ error: "too_large" }, 413);
+  // The settings were saved before the look (the owner came back to change it): the cycle may start.
+  const settled = cy.cursor !== null || cy.status !== "draft";
+  await updateCycle(c.env, cy.id, { template, ...(cy.status === "draft" && settled ? { status: "active" as const } : {}) });
+  await start(c.env, cy.id);
+  return c.json({ ok: true });
+});
+factory.delete("/cycles/:id", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  await deleteCycle(c.env, cy.id);
+  return c.json({ ok: true });
+});
+factory.post("/cycles/:id/prompt", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ name?: unknown; about?: unknown; mode?: unknown; level?: unknown; tags?: unknown }>().catch(() => ({} as never));
+  const s = readCycleSettings({ mode: b.mode, level: b.level, tags: b.tags });
+  const themes = s.tags.length ? ` Темы: ${s.tags.map(pieceTag).join(", ")}.` : "";
+  return c.json({ prompt: await draftPrompt(c.env, cleanName(b.name) || cy.name, String(b.about ?? cy.about), `${QUOTE_MODES[s.mode as QuoteModeId].title}. ${QUOTE_MODES[s.mode as QuoteModeId].about}.${themes}`, `${FACTORY_LEVELS[s.level].title} (${FACTORY_LEVELS[s.level].about})`) });
+});
+/** «Подготовить ещё один»: the next post now, without waiting for the engine's turn. */
+factory.post("/cycles/:id/more", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  if (!cy.template || cy.status === "draft") return c.json({ error: "not_ready" }, 409);
+  if (await countPosts(c.env, cy.id, ["preparing"]) >= 3) return c.json({ error: "busy" }, 409);
+  if (!cy.cursor) return c.json({ error: "done" }, 409);
+  await queueStart(c.env, cy.id, true);
+  return c.json({ ok: true });
+});
+
+/** The feed: the cycle's template and the posts that wait for the owner, in order. */
+factory.get("/cycles/:id/feed", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  // «Из библиотеки»: the place sent last stands first; the post named in the address is there however old it is.
+  const posts = await listPosts(c.env, cy.id, FEED_STATES, 24, cy.settings.pick), want = c.req.query("post");
+  if (want && !posts.some((p) => p.id === want)) {
+    const p = await getPost(c.env, want, c.get("user").id);
+    if (p && p.cycleId === cy.id && FEED_STATES.includes(p.state)) posts.push(p);
+  }
+  return c.json({ cycle: await cycleView(c.env, cy), template: cy.template, posts: posts.map(postView) });
+});
+
+const OWNER_STATES: Record<string, readonly PostState[]> = {
+  // what the owner may do to a post from the page: from → to
+  skipped: ["review", "voiced", "failed"], review: ["skipped", "voiced"], voiced: ["review"], ready: ["review", "voiced"],
+};
+factory.put("/posts/:id", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ text?: unknown; state?: unknown; picked?: unknown; jobId?: unknown }>().catch(() => ({} as never));
+  const patch: Parameters<typeof updatePost>[2] = {};
+  const content = { ...p.content };
+  if (typeof b.text === "string") {
+    const text = b.text.replace(/\r/g, "").trim();
+    if (!text) return c.json({ error: "empty" }, 400);
+    if (text.length > MAX_TAFSIR_CHARS) return c.json({ error: "tafsir_too_long" }, 400);
+    if (text !== (p.content.text ?? "")) {
+      content.text = text; patch.content = content; patch.edited = true;
+      // A changed text has to be voiced again before the reel is made.
+      if (p.state === "voiced") patch.state = "review";
+    }
+  }
+  if (Array.isArray(b.picked)) { content.picked = b.picked.slice(0, 40); patch.content = content; }
+  if (typeof b.state === "string") {
+    if (!OWNER_STATES[b.state]?.includes(patch.state ?? p.state)) return c.json({ error: "bad_state" }, 409);
+    patch.state = b.state as PostState;
+  }
+  await updatePost(c.env, p.id, patch);
+  if (patch.state === "ready") await countUses(c.env, p, content.parts ?? []).catch((e) => console.error("factory uses", e));
+  if (patch.state === "ready" && typeof b.jobId === "string") await queuePost(c.env, p, b.jobId).catch((e) => console.error("factory queue", e));
+  return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/** «Собрать заново»: the AI composes the text again, with the owner's wish for this post. */
+factory.post("/posts/:id/redo", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!["review", "voiced", "failed", "skipped"].includes(p.state)) return c.json({ error: "bad_state" }, 409);
+  const b = await c.req.json<{ wish?: unknown }>().catch(() => ({} as never));
+  const wish = String(b.wish ?? "").trim().slice(0, 600);
+  await updatePost(c.env, p.id, { state: "preparing", tries: 0, error: null, content: { ...p.content, ...(wish ? { wish } : {}) } });
+  await c.env.RENDER_QUEUE.send({ factory: p.id });
+  return c.json({ ok: true });
+});
+
+/**
+ * «В подтемы»: the theme the AI found in the ruku goes into our subtopics of «Аяты по темам», if there is none with these
+ * ayahs (Mi 2026-12-20: «эти темы можно будет вписать в наши подтемы, если их нету»).
+ */
+factory.post("/posts/:id/subtopic", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  const t = p?.content.theme;
+  if (!p || !t?.title) return c.json({ error: "not_found" }, 404);
+  const r = await addSubtopic(c.env, { surah: p.surah, from: t.from, to: t.to, name: t.title }, c.get("user").id);
+  if (!r.ok) {
+    return r.error === "exists"
+      ? c.json({ ok: true, exists: true, name: r.theme?.name ?? "" })
+      : c.json({ error: "bad_request", detail: "Аяты темы в разных руку: такую подтему не вписать." }, 400);
+  }
+  return c.json({ ok: true, exists: false, name: r.theme.name, parts: r.parts.map((x) => ({ from: x.from, to: x.to, name: x.name })) });
+});
+
+// ---------- три шага поста: «Набор» → «Блокнот» → «Пост» (Mi 2026-12-20) ----------
+
+/** «Набор»: всё, что ИИ нашёл в книгах к аятам поста, с арабскими оригиналами. */
+factory.get("/posts/:id/pool", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  const pool = await loadPool(c.env, p);
+  return c.json({
+    kept: Boolean(p.content.pool),
+    items: pool.map(poolView),
+  });
+});
+const EDITABLE: readonly PostState[] = ["review", "voiced", "failed"];
+/** Блокнот после правки владельца: удалил, переписал, добавил из набора или свою мысль. Текст поста не трогается. */
+factory.put("/posts/:id/notebook", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!EDITABLE.includes(p.state)) return c.json({ error: "bad_state" }, 409);
+  const b = await c.req.json<{ parts?: unknown }>().catch(() => ({} as never));
+  const r = z.array(NotebookPartInSchema).max(NOTEBOOK_PARTS_MAX).safeParse(b.parts);
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  const parts = notebookFromInput(r.data, await loadPool(c.env, p), p);
+  await updatePost(c.env, p.id, { content: { ...p.content, parts, stale: true } });
+  await keepInNotebook(c.env, p.id, p.userId, parts).catch((e) => console.error("factory notebook", e));
+  return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/** «Создать текст»: ИИ пишет пост из блокнота. Озвученный пост после нового текста снова ждёт озвучки. */
+factory.post("/posts/:id/write", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!EDITABLE.includes(p.state)) return c.json({ error: "bad_state" }, 409);
+  const parts = p.content.parts ?? [];
+  if (!parts.length) return c.json({ error: "empty_notebook" }, 400);
+  const cy = (await getCycle(c.env, p.cycleId, null))!;
+  const b = await c.req.json<{ wish?: unknown }>().catch(() => ({} as never));
+  const wish = String(b.wish ?? "").trim().slice(0, 600);
+  // Тред чтения: у поста без своей длины разъяснение короткое (≈30 с), длину потом можно поменять.
+  const maxChars = cy.settings.read && !p.content.maxChars ? postChars(cy.settings, p, await postAyahs(c.env, p)) : p.content.maxChars;
+  const post = maxChars ? { ...p, content: { ...p.content, maxChars } } : p;
+  const text = await writePost(c.env, cy, post, parts, undefined, wish || undefined);
+  await updatePost(c.env, p.id, { state: "review", error: null, edited: false, content: { ...post.content, text, stale: false, ...(wish ? { wish } : {}) } });
+  return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/** Набор в виде, который читает страница (название книги, тема по-русски). */
+const poolView = (x: { id: string; k: string; book?: string; src?: string; ru: string; ar?: string; tag?: string; translated?: boolean }) => ({
+  id: x.id, k: x.k, book: sourceTitle(x), ...(x.src ? { proof: true } : {}), text: x.ru, ar: x.ar ?? "", tag: pieceTag(x.tag), translated: Boolean(x.translated), ...(x.id.startsWith("lib-") ? { lib: true } : {}),
+});
+/**
+ * «Найти в тафсирах» (Mi 2026-12-20): вопрос к аятам поста прямо в окошке проверки — до 10 мест из книг треда; они
+ * ложатся в «Набор», владелец переносит нужные в блокнот и пишет текст.
+ */
+factory.post("/posts/:id/find", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!EDITABLE.includes(p.state)) return c.json({ error: "bad_state" }, 409);
+  const b = await c.req.json<{ question?: unknown }>().catch(() => ({} as never));
+  const question = String(b.question ?? "").replace(/\s+/g, " ").trim().slice(0, FIND_QUESTION_MAX);
+  if (question.length < 2) return c.json({ error: "bad_request" }, 400);
+  const cy = (await getCycle(c.env, p.cycleId, null))!;
+  const r = await findForPost(c.env, cy, p, question);
+  return c.json({ items: r.items.map(poolView), ayahs: r.ayahs, more: r.more });
+});
+/**
+ * «Только чтение» (Mi 2026-12-20: «если тафсир слабый, его можно убрать»): у поста треда чтения разъяснение убирается,
+ * ролик — одно чтение, монтировать можно сразу.
+ */
+factory.post("/posts/:id/plain", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!EDITABLE.includes(p.state)) return c.json({ error: "bad_state" }, 409);
+  const cy = (await getCycle(c.env, p.cycleId, null))!;
+  if (!cy.settings.read) return c.json({ error: "bad_state" }, 409);
+  await updatePost(c.env, p.id, { state: "review", error: null, edited: false, content: { ...p.content, text: "", parts: [], stale: false } });
+  await keepInNotebook(c.env, p.id, p.userId, []).catch((e) => console.error("factory notebook", e));
+  return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/** Источники для «Паспорта ролика» (QR-код): кусочки книг из блокнота поста, с арабским оригиналом. */
+factory.get("/posts/:id/sources", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  return c.json({ sources: sourcesOf(p) });
+});
+/**
+ * «Длина ролика»: 1, 2 или 3 минуты; длиннее — ИИ добирает из набора в блокнот и пишет пост заново. Длины работают
+ * вкладками (Mi 2026-12-22): уходя, прежняя сохраняется с правками владельца, готовая открывается без ИИ и без озвучки.
+ */
+factory.post("/posts/:id/length", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p) return c.json({ error: "not_found" }, 404);
+  if (!EDITABLE.includes(p.state) || !(p.content.parts ?? []).length) return c.json({ error: "bad_state" }, 409);
+  const b = await c.req.json<{ min?: unknown; talk?: unknown }>().catch(() => ({} as never));
+  // «Разовый ролик»: длина разъяснения в секундах (30 с … 3 мин); цикл: длина ролика 1, 2 или 3 минуты. 0 — «Авто».
+  const min = typeof b.min === "number" ? b.min : NaN, talk = typeof b.talk === "number" ? b.talk : NaN;
+  if (b.talk !== undefined ? !isTalk(talk) : ![SIZE_AUTO, 1, 2, 3].includes(min)) return c.json({ error: "bad_request" }, 400);
+  const cy = (await getCycle(c.env, p.cycleId, null))!;
+  const size = b.talk !== undefined ? talk : min;
+  const recite = p.content.recite ?? Math.round(await reciteOf(c.env, p));
+  if (openSize(cy, p, recite) === size) {
+    if (p.content.size === undefined) await updatePost(c.env, p.id, { content: { ...p.content, size, recite } });
+    return c.json(postView((await getPost(c.env, p.id, null))!));
+  }
+  const saved = await savedSize(c.env, p, size);
+  const r = saved ?? await resizePost(c.env, cy, p, b.talk !== undefined ? { talk } : { min });
+  // ИИ пишет до минуты: прежняя длина сохраняется такой, какой она стала к этому времени.
+  const now = await getPost(c.env, p.id, null);
+  if (!now || !EDITABLE.includes(now.state)) return c.json({ error: "bad_state" }, 409);
+  const was = openSize(cy, now, recite), kept = was !== size && await keepSize(c.env, now, was);
+  const sizes = [...new Set([...(now.content.sizes ?? []), ...(kept ? [was] : []), size])].sort((x, y) => x - y);
+  await updatePost(c.env, p.id, {
+    state: saved?.voiced ? "voiced" : "review", error: null, edited: Boolean(saved?.edited),
+    content: { ...now.content, parts: r.parts, text: r.text, maxChars: r.maxChars, recite, stale: Boolean(saved?.stale), size, sizes },
+  });
+  await keepInNotebook(c.env, p.id, p.userId, r.parts).catch((e) => console.error("factory notebook", e));
+  return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/**
+ * Предложение темы (Mi 2026-12-20): «одобрить, отклонить или одобрить со своей подправкой». Одобренная тема
+ * вписывается в нашу базу подтем (`addSubtopic` треда «Аяты по темам»: подтемы внутри темы вливаются в неё); название поста меняется сразу.
+ */
+factory.put("/posts/:id/theme", async (c) => {
+  const p = await getPost(c.env, c.req.param("id"), c.get("user").id);
+  if (!p?.content.theme) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ title?: unknown; verdict?: unknown }>().catch(() => ({} as never));
+  if (b.verdict !== "approved" && b.verdict !== "declined") return c.json({ error: "bad_request" }, 400);
+  const title = b.title === undefined ? p.content.theme.title : cleanThemeName(b.title);
+  if (!title) return c.json({ error: "bad_request" }, 400);
+  const theme = { ...p.content.theme, title, verdict: b.verdict as "approved" | "declined" };
+  if (b.verdict === "approved") {
+    const r = await addSubtopic(c.env, { surah: p.surah, from: theme.from, to: theme.to, name: title }, c.get("user").id);
+    if (!r.ok && r.error === "bad") return c.json({ error: "bad_request", detail: "Аяты темы в разных руку: такую подтему не вписать." }, 400);
+  }
+  await updatePost(c.env, p.id, { content: { ...p.content, theme } });
+  return c.json(postView((await getPost(c.env, p.id, null))!));
+});
+/**
+ * «Пересобрать посты» (Mi 2026-12-20: «как эту очередь сбросить… и запустить по-новому»): посты, которые ещё не ушли
+ * на монтаж, удаляются, цикл встаёт на первый аят первого из них и готовит посты заново по нынешним настройкам
+ * (шаг «Руку по темам», три шага, темы). Готовые к выходу ролики не трогаются.
+ */
+factory.post("/cycles/:id/restart", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const gone = await dropPosts(c.env, cy.id);
+  if (gone.length) {
+    const first = gone.reduce((a, b) => (b.surah < a.surah || (b.surah === a.surah && b.from < a.from) ? b : a));
+    await updateCycle(c.env, cy.id, { cursor: { surah: first.surah, ayah: first.from }, ...(cy.status === "done" ? { status: "active" as const } : {}) });
+    await Promise.all(gone.map((p) => Promise.resolve().then(() => c.env.BUCKET.delete([poolKey(p.id), ...sizeKeys(p)])).catch(() => {})));
+    const ids = new Set(gone.map((p) => `fz-${p.id}-`));
+    const key = notebookKey(cy.userId);
+    const nb = await c.env.BUCKET.get(key).then((o) => o?.json<{ items: { id: string }[] }>()).catch(() => null);
+    if (nb?.items) await c.env.BUCKET.put(key, JSON.stringify({ items: nb.items.filter((x) => ![...ids].some((pre) => x.id.startsWith(pre))) }), { httpMetadata: { contentType: "application/json" } });
+  }
+  await start(c.env, cy.id);
+  return c.json({ dropped: gone.length, cycle: await cycleView(c.env, (await getCycle(c.env, cy.id, null))!) });
+});

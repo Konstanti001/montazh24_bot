@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { addToCollection, colOfRec, colOut, colReciter, deleteColItem, listCollection, renameTheme, themeNames, type ColRow } from "../src/lib/themes.ts";
+import { addSubtopic, addToCollection, colOfRec, colOut, colReciter, deleteColItem, listCollection, renameTheme, saveSubtopics, subtopicEdits, themeNames, type ColRow } from "../src/lib/themes.ts";
 import { qcache } from "../src/lib/quran.ts";
-import { globalAyah, rukuOf } from "@montazher/shared";
+import { globalAyah, rukuOf, subEditNumber, subtopicsOfRuku, themeOf } from "@montazher/shared";
 import type { RecRow } from "../src/lib/recordings.ts";
 
 /** D1 over SQLite with the real migrations, as in recordings.test.ts. */
@@ -96,6 +96,19 @@ test("who sees the collection: admins all of it; others only with QURAN_THEMES=a
   assert.equal((await colReciter(open.env, row2.reciter_id, USER))?.id, row2.id);
 });
 
+test("a copy of a hidden recording is not offered and comes back with it (Mi 2026-12-23)", async () => {
+  const { raw, env, objects } = setup();
+  const row = (await addToCollection(env, readyRec(raw, objects), ADMIN, new Map())) as ColRow;
+  raw.prepare(`UPDATE quran_recordings SET hidden = 1`).run();
+  assert.equal((await listCollection(env, ADMIN)).length, 0);
+  assert.equal(await colReciter(env, row.reciter_id, ADMIN), null);
+  raw.prepare(`UPDATE quran_recordings SET hidden = 0`).run();
+  assert.equal((await listCollection(env, ADMIN)).length, 1);
+  // The recording itself deleted later: its copy stays, as before.
+  raw.prepare(`DELETE FROM quran_recordings`).run();
+  assert.equal((await colReciter(env, row.reciter_id, ADMIN))?.id, row.id);
+});
+
 test("a recording still being cut does not go to the collection; an admin renames a theme", async () => {
   const { raw, env, objects } = setup();
   const rec = { ...readyRec(raw, objects), status: "cutting" as const };
@@ -106,4 +119,30 @@ test("a recording still being cut does not go to the collection; an admin rename
   assert.ok(await renameTheme(env, n, "", ADMIN));
   assert.equal((await themeNames(env)).has(n), false);
   assert.equal(await renameTheme(env, 999, "x", ADMIN), false);
+});
+
+test("подтемы под своим контролем: Ан-Наба 1–30 на три, переименование, тема завода, назад к QUL", async () => {
+  const { env } = setup();
+  const r = rukuOf(78, 1);
+  // Наши подтемы Ан-Наба уже лежат миграциями 0034–0035 (просьба Mi 2026-12-20).
+  assert.deepEqual(subtopicsOfRuku(r, await subtopicEdits(env)).map((t) => [t.from, t.to, t.name]), [[1, 5, "Спор о великой вести"], [6, 16, "Знамения творения земли"], [17, 30, "День воздаяния"]]);
+  assert.equal(await saveSubtopics(env, r, [{ from: 1, name: "Великая весть" }, { from: 6, name: "Посмотри вокруг" }, { from: 17, name: "День разделения" }], ADMIN), true);
+  let edits = await subtopicEdits(env);
+  assert.deepEqual(subtopicsOfRuku(r, edits).map((t) => [t.from, t.to, t.name]), [[1, 5, "Великая весть"], [6, 16, "Посмотри вокруг"], [17, 30, "День разделения"]]);
+  // Кривое деление не сохраняется.
+  assert.equal(await saveSubtopics(env, r, [{ from: 3, name: "x" }], ADMIN), false);
+  // Имя своей подтемы правится той же кнопкой, что и любое название темы.
+  assert.equal(await renameTheme(env, subEditNumber(r, 2), "Знаки творения", ADMIN), true);
+  edits = await subtopicEdits(env);
+  assert.equal(themeOf(subEditNumber(r, 2), undefined, edits)!.name, "Знаки творения");
+  // Тема завода: такая уже есть — ничего не меняет; новая — вписывается.
+  const same = await addSubtopic(env, { surah: 78, from: 6, to: 16, name: "Другое" }, ADMIN);
+  assert.equal(same.ok, false);
+  const add = await addSubtopic(env, { surah: 78, from: 17, to: 20, name: "Трубный глас" }, ADMIN);
+  assert.ok(add.ok);
+  if (add.ok) assert.deepEqual(add.parts.map((t) => [t.from, t.to, t.name]), [[1, 5, "Великая весть"], [6, 16, "Знаки творения"], [17, 20, "Трубный глас"], [21, 30, "День разделения"]]);
+  assert.equal((await addSubtopic(env, { surah: 78, from: 28, to: 35, name: "x" }, ADMIN)).ok, false);
+  // Назад к QUL.
+  await saveSubtopics(env, r, null, ADMIN);
+  assert.equal((await subtopicEdits(env)).size, 0);
 });

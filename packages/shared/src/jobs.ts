@@ -2,6 +2,8 @@ import type { Brandbook } from "./brandbook.ts";
 import type { EmojiPick } from "./emoji.ts";
 import type { MotionTimeline } from "./motion.ts";
 import type { Phrase } from "./translate.ts";
+import type { ReelQr } from "./dalil.ts";
+import type { SourceRow } from "./source-look.ts";
 
 export type JobStatus = "queued" | "starting" | "voicing" | "transcribing" | "rendering" | "uploading" | "done" | "error";
 
@@ -11,6 +13,16 @@ export interface Word {
   end: number; // seconds
   /** Quran with word highlight: this word starts a new on-screen part (the parts come from the ayah split, not from counting words). */
   brk?: boolean;
+  /**
+   * Quran, the translation read after the ayah while it is already under the ayah (Mi 2026-12-17): an empty word
+   * that keeps the part before it on screen, the same card and the same shot, with no word highlighted.
+   */
+  hold?: boolean;
+  /**
+   * Quran, a part of a cut ayah shown again while the narrator reads the whole translation after the ayah (Mi
+   * 2026-12-20): each part with its own piece of the translation, a group of its own, no word lit, the same shot.
+   */
+  again?: boolean;
 }
 
 /** A stock clip shown from `start` (seconds, source timeline). The url is a Pixabay or Pexels CDN mp4. */
@@ -24,7 +36,8 @@ export interface BrollClip {
  * A text over the reel with its own time: the small surah and ayah label, `big` = the reel's title (Quran «Заголовок»),
  * kind "reciter" = the reciter's name.
  */
-export interface ReelLabel { text: string; start: number; end: number; big?: boolean; kind?: "reciter" }
+/** A text over part of a reel: the surah label, the title (`big`), the reciter, the theme of the ayahs read now («Тема»). */
+export interface ReelLabel { text: string; start: number; end: number; big?: boolean; kind?: "reciter" | "topic" | "source"; /** `source`: the footnote's rows (`text` is the same in one line). */ rows?: SourceRow[] }
 
 export interface RenderRequest {
   jobId: string;
@@ -52,6 +65,11 @@ export interface RenderRequest {
   fitText?: boolean;
   /** Text over the whole reel at the top (Quran: «Аль-Бакара · 23»), each with its own time. */
   labels?: ReelLabel[];
+  /**
+   * «Паспорт ролика» (Mi 2026-12-19) and the QR code «Стекло» (2026-12-21): the link (the page of sources or the bot),
+   * the call to action, the surah's facts, when it shows and where across the frame (`reelQr` in dalil.ts).
+   */
+  qr?: ReelQr;
   brandbook: Brandbook;
   callbackUrl: string;
   callbackToken: string;

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { parseBrandbook, parseTextReelSpec, TAFSIR_GAP_SEC } from "@montazher/shared";
 import { parseRate, probe } from "../src/ffmpeg.ts";
-import { autoMotion, autoShotSec, glowFilter, gradeFilter, lookChain, overlapFor, beatDurations, buildMp3, buildSource, joinTafsir, lastDurations, naturalDurations, tafsirSentenceStarts, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
+import { LEAD_SEC, autoMotion, autoShotSec, glowFilter, gradeFilter, lookChain, overlapFor, beatDurations, buildMp3, buildSource, joinTafsir, lastDurations, naturalDurations, tafsirSentenceStarts, photoFilter, pingpongParts, shotPlan, slowFilter, stretchPlan, voiceTafsir, voiceText, xfadeOffsets } from "../src/textreel.ts";
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const ff = (...a: string[]) => { const r = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]); if (r.status !== 0) throw new Error(String(r.stderr)); };
@@ -83,6 +83,13 @@ test("text is voiced piece by piece and turned into a video and an MP3", { skip:
     for (let i = 1; i < v.words.length; i++) assert.ok(v.words[i]!.start >= v.words[i - 1]!.start, "words in order");
     assert.ok(v.duration > 3.5 && v.duration < 5, String(v.duration));
 
+    // ElevenLabs v4 reads at its own pace: the reel speeds the voice up itself, and the words go with it.
+    const one = { ...spec, text: "Это хадис", voice: { provider: "elevenlabs" as const, id: "abc123" }, arabicVoice: null, elevenModel: "eleven_v4" as const };
+    const slow = await voiceText(dir, { ...one, speed: 1 }, {}, { elevenlabs: "k" });
+    const fast = await voiceText(dir, { ...one, speed: 1.25 }, {}, { elevenlabs: "k" });
+    assert.ok(Math.abs((fast.duration - LEAD_SEC) * 1.25 - (slow.duration - LEAD_SEC)) < 0.08, `${fast.duration} vs ${slow.duration}`);
+    assert.ok(Math.abs((fast.words[1]!.start - LEAD_SEC) * 1.25 - (slow.words[1]!.start - LEAD_SEC)) < 0.01);
+
     ff("-f", "lavfi", "-i", "testsrc2=s=800x600:d=1", "-frames:v", "1", join(dir, "a.png"));
     ff("-f", "lavfi", "-i", "smptebars=s=600x900:d=1", "-frames:v", "1", join(dir, "b.jpg"));
     ff("-f", "lavfi", "-i", "testsrc=s=640x360:d=3:r=25", "-pix_fmt", "yuv420p", join(dir, "c.mp4"));
@@ -151,6 +158,11 @@ test("тафсир после аята: прослушанные куски не
     // Silence at the start is cut off, the text is spread over the speech.
     assert.ok(mine.duration > 1.9 && mine.duration < 2.6, String(mine.duration));
     assert.equal(mine.words.map((w) => w.w).join(" "), tafsir.text);
+
+    // «Текст для диктора» (Mi 2026-12-23): читается подготовленный текст, в кадре те же слова без знаков и пометок.
+    const said = await voiceTafsir(dir, parseTextReelSpec({ ...spec, quran: { ...spec.quran, tafsir: { ...tafsir, text: `Третье: ${tafsir.text}`, say: "[строго] Пе́рвое предложе́ние толкова́ния. [пауза] Второ́е, после́днее." } } }), {}, { openai: "k" });
+    assert.equal(said.words.map((w) => w.w).join(" "), tafsir.text);
+    assert.ok(said.duration > t.duration + 0.6, `пауза слышна: ${said.duration} и ${t.duration}`);
   } finally {
     globalThis.fetch = realFetch;
     await rm(dir, { recursive: true, force: true });
@@ -252,6 +264,8 @@ test("«По аятам»: кадр меняется на начале аята,
   assert.equal(d[0], 5);
   // Длинный кусок 5–20 (15 с) делится на 2 у начала слова рядом с серединой.
   assert.deepEqual(beatDurations([0, 5, 20], 30, 0, [12.1, 13], 12), [5, 7.1, 7.9, 10]);
+  // Пока читают перевод, который уже под аятом, кадр не меняется (Mi 2026-12-17): ни у начала перевода, ни внутри.
+  assert.deepEqual(beatDurations([0, 5, 20], 30, 0, [12.1, 13], 12, [[10.6, 19]]), [5, 15, 10]);
   // С переходом каждый кадр, кроме последнего, длиннее на переход: итог совпадает с роликом.
   const ov = beatDurations([0, 8, 16], 24, 0.6);
   assert.ok(Math.abs(ov.reduce((a, b) => a + b, 0) - (ov.length - 1) * 0.6 - 24) < 1e-6);

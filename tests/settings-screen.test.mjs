@@ -19,6 +19,14 @@ test("все пункты настроек на месте, у каждого з
   assert.ok(view.includes('class="logoName"'));
 });
 
+test("«Соцсети → Публикации»: строка скрыта, пока сервер не сказал, что публикация открыта", () => {
+  const group = view.slice(view.indexOf('id="setPublishGroup"')).split("</button>")[0];
+  assert.match(group, /^id="setPublishGroup" class="hidden">/);
+  assert.match(group, /id="setPublish"><span class="si-ic"><svg /);
+  assert.match(js, /\$\("setPublishGroup"\)\.classList\.toggle\("hidden", !me\.publish\)/);
+  assert.match(js, /\$\("setPublish"\)\.onclick = \(\) => goPage\("\/app\/publish\/"\)/);
+});
+
 test("на экране нет эмодзи, группы подписаны", () => {
   assert.equal(/\p{Extended_Pictographic}/u.test(view), false);
   for (const cap of ["Текст", "Голос", "Картинка", "Моя музыка"]) assert.ok(view.includes(cap), cap);

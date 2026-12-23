@@ -1,6 +1,6 @@
-import { writeFile } from "node:fs/promises";
+import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { arabicWords, AYAH_AUDIO_BITRATES, ayahNumberMark, mergeJoinedAyahs, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, ISTIADHA_AR, ISTIADHA_RU, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
+import { arabicWords, ayahFadeInLen, ayahFadeLen, type AyahFade, joinedRuns, AYAH_AUDIO_BITRATES, ayahGapFor, ayahNumberMark, mergeJoinedAyahs, ayahRangeLabel, kulievAudioUrl, AYAH_CHUNK_WORDS, AYAH_GAP_SEC, AYAH_TR_GAP_SEC, END_TR_GAP_SEC, ayahAudioUrl, ayahLabel, ISTIADHA_AR, ISTIADHA_RU, partBorders, qfWordTimes, quranTimeline, SENTENCE_WORDS, splitAyah, type Phrase, type QuranPart, type Word } from "@montazher/shared";
 import { probe, run, runOk } from "./ffmpeg.ts";
 
 const MAX_AYAH_BYTES = 30 * 1024 * 1024;
@@ -70,6 +70,34 @@ export async function trimmedWav(src: string, wav: string, what: string, trim: b
   }
   await conv("aresample=48000");
   return (await probe(wav)).duration;
+}
+
+/**
+ * «Затихание на стыках» (Mi 2026-12-20): the ffmpeg filter that makes the last seconds of a file `dur` seconds long die
+ * away to −`db` dB, evenly in decibels (the shared `ayahFadeGain`), instead of stopping dead on the echo, and (`start`)
+ * its first `inSec` seconds rise from −`db` dB to full after a pause. Frames of 64 samples (1.3 ms) keep the steps of
+ * the volume inaudible. Only numbers go into it.
+ */
+export function stopFadeFilter(dur: number, f: AyahFade, edges: { start?: boolean; end?: boolean } = { end: true }): string | null {
+  if (!(f.db > 0)) return null;
+  const len = edges.end === false ? 0 : ayahFadeLen(dur, f);
+  const inLen = edges.start ? ayahFadeInLen(dur, f) : 0;
+  const out = len >= 0.02, rise = inLen >= 0.02;
+  if (!out && !rise) return null;
+  const db = Number(f.db).toFixed(2);
+  const s = Math.max(0, dur - len).toFixed(4), l = len.toFixed(4), il = inLen.toFixed(4);
+  const tail = out ? `if(lt(t,${s}),1,pow(10,-${db}*min(1,(t-${s})/${l})/20))` : "1";
+  const expr = rise ? `if(lt(t,${il}),pow(10,-${db}*(1-t/${il})/20),${tail})` : tail;
+  return `asetnsamples=n=64:p=0,volume=eval=frame:volume='${expr}'`;
+}
+
+/** The WAV `wav` (`dur` seconds) with its ends faded as `stopFadeFilter` says; the length stays the same. */
+export async function fadeStop(wav: string, dur: number, f: AyahFade | undefined, edges: { start?: boolean; end?: boolean } = { end: true }): Promise<void> {
+  const af = f ? stopFadeFilter(dur, f, edges) : null;
+  if (!af) return;
+  const tmp = wav.replace(/\.wav$/, "") + "-fade.wav";
+  await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-i", wav, "-af", af, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", tmp], "fade ayah end");
+  await rename(tmp, wav);
 }
 
 /**
@@ -150,6 +178,7 @@ type Recited = { path: string; duration: number; pauses: number[]; times?: [numb
 /** Download the reciter's files and trim the near-silence they start and end with. */
 async function recitation(dir: string, q: QuranPart, cached: (string | null)[] = [], qf: AyahWords[] = [], joins: boolean[] = []): Promise<Recited[]> {
   const ayahs = q.ayahs;
+  const natural = ayahGapFor(q.reciter, q.read) === 0;
   let order: number[] = [...AYAH_AUDIO_BITRATES];
   // The first ayah finds the bitrate this reciter has, the rest go in parallel.
   const raw = ayahs.map((_, i) => join(dir, `ayah-${i}.mp3`));
@@ -180,7 +209,12 @@ async function recitation(dir: string, q: QuranPart, cached: (string | null)[] =
     // from its start, and cutting by them or by its silence swallowed the reciter's first and last words.
     // Where the reciter joined this ayah to the next one (or the one before to this), that end is not trimmed: the two
     // files were cut at the same moment and play on into each other.
-    const duration = await trimmedWav(src, wav, "ayah audio", times ? false : { start: !joins[i - 1], end: !joins[i] });
+    // «Своя запись» read alone keeps the reciter's own pauses (`ayahGapFor` 0): its files are cut inside them and play
+    // edge to edge, so nothing is trimmed (Mi 2026-12-17: a breath of 0.2 s became 0.7 s of dead silence).
+    const duration = await trimmedWav(src, wav, "ayah audio", times || natural ? false : { start: !joins[i - 1], end: !joins[i] });
+    // «Затихание на стыках»: where the reciter stops and a pause follows the end fades out, where he starts after a
+    // pause the start fades in (not joined, not «Своя запись» edge to edge).
+    if (q.stopFade && !natural && (!joins[i] || !joins[i - 1])) await fadeStop(wav, duration, q.stopFade, { start: !joins[i - 1], end: !joins[i] });
     const shifted = times ? times.map(([s, e]) => [Math.min(duration * 1000, s), Math.min(duration * 1000, e)] as [number, number]) : null;
     out.push({ path: wav, duration, pauses: q.show !== "ayah" && !shifted ? await pausesIn(wav) : [], times: shifted });
   }
@@ -245,7 +279,7 @@ export type Timed = { words: Word[]; phrases: Phrase[]; spans: { start: number; 
  * `read`: the reciter ("ar"), the translation read by the narrator ("tr"), or both; with both, `trWhen` says when
  * the translation is read: after each ayah ("ayah"), after each sentence of it ("part") or all at the end ("end").
  */
-export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[], ayahWords?: AyahWords[], ayahJoin?: boolean[], istiadhaAudio?: string): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number; labels: { text: string; start: number; end: number }[]; spans: { start: number; end: number }[] }> {
+export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voiceTr?: VoiceTranslation, ayahAudio?: (string | null)[], ayahWords?: AyahWords[], ayahJoin?: boolean[], istiadhaAudio?: string): Promise<{ path: string; words: Word[]; phrases: Phrase[]; duration: number; labels: { text: string; start: number; end: number }[]; topics: { text: string; start: number; end: number }[]; spans: { start: number; end: number }[]; groups: number[][] }> {
   const read = q.read ?? "ar";
   const when = read === "both" ? q.trWhen ?? "ayah" : "ayah";
   // Ayahs the reciter read on without a stop (Mi 2026-12-16: «где чтец связал аяты, и мы их связываем»): one block,
@@ -270,7 +304,7 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
     };
   }
   // «Начать с аузу» (Mi 2026-12-16): the reciter's isti'adha first; if its file can't be had, the reel starts with the ayahs.
-  const pre = q.istiadha && read !== "tr" && istiadhaAudio ? await fetchIstiadha(dir, istiadhaAudio) : null;
+  const pre = q.istiadha && read !== "tr" && istiadhaAudio ? await fetchIstiadha(dir, istiadhaAudio, q.stopFade) : null;
   const r = await reciteUnits(dir, unitQ, lead, unitVoice, unitRec, pre);
   // The surah and ayah name: each block's from its start to the next one's, the first from the very start; joined
   // ayahs carry both numbers («1:3–4»). The basmala put before another surah carries the label of the ayah after it.
@@ -284,11 +318,21 @@ export async function reciteAyahs(dir: string, q: QuranPart, lead: number, voice
     const text = g.length > 1 ? ayahRangeLabel(q.ayahs[g[0]!]!.key, q.ayahs[g[g.length - 1]!]!.key, q.labelFmt) : ayahLabel(keyAt(u), q.labelFmt);
     return { text, start: u ? s.start : 0, end: r.spans[u + 1]?.start ?? r.duration };
   }) : [];
-  return { ...r, labels };
+  // «Тема» (Mi 2026-12-17): the theme of the ayahs read now, changing when the ayahs of another theme begin, as the
+  // label; joined ayahs show the theme of the first. One stretch per theme, so the text does not blink between ayahs.
+  const topics: { text: string; start: number; end: number }[] = [];
+  if (q.topics?.length) r.spans.forEach((s, u) => {
+    const text = (q.topics![groups[u]![0]!] ?? "").trim();
+    const end = r.spans[u + 1]?.start ?? r.duration;
+    const last = topics.at(-1);
+    if (last && last.text === text) last.end = end;
+    else if (text) topics.push({ text, start: u ? s.start : 0, end });
+  });
+  return { ...r, labels, topics, groups };
 }
 
 /** The isti'adha's file as trimmed WAV, or null (logged) when it can't be downloaded. */
-async function fetchIstiadha(dir: string, url: string): Promise<{ path: string; duration: number } | null> {
+async function fetchIstiadha(dir: string, url: string, fade?: AyahFade): Promise<{ path: string; duration: number } | null> {
   const mp3 = join(dir, "istiadha.mp3"), wav = join(dir, "istiadha.wav");
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -297,7 +341,9 @@ async function fetchIstiadha(dir: string, url: string): Promise<{ path: string; 
       const buf = Buffer.from(await res.arrayBuffer());
       if (buf.length < 500 || buf.length > MAX_AYAH_BYTES) throw new Error("istiadha size");
       await writeFile(mp3, buf);
-      return { path: wav, duration: await trimmedWav(mp3, wav, "istiadha audio") };
+      const duration = await trimmedWav(mp3, wav, "istiadha audio");
+      await fadeStop(wav, duration, fade, { start: true, end: true });
+      return { path: wav, duration };
     } catch (e) {
       console.warn("istiadha audio", (e as Error).message);
       await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
@@ -321,15 +367,8 @@ export function withIstiadha(t: Timed, lead: number, dur: number, shown: { subs:
   };
 }
 
-/** Runs of ayahs joined one to the next (`join[i]`: ayah i goes on into i + 1), as lists of ayah indices. */
-export function joinedGroups(n: number, join: boolean[]): number[][] {
-  const out: number[][] = [];
-  for (let i = 0; i < n; i++) {
-    if (i && join[i - 1]) out[out.length - 1]!.push(i);
-    else out.push([i]);
-  }
-  return out;
-}
+/** Runs of ayahs joined one to the next: the shared `joinedRuns`, the same the editor's timeline groups by. */
+export const joinedGroups = joinedRuns;
 
 /** Joined ayahs as one block: the shared `mergeJoinedAyahs`, the same the page's «Текст аятов» shows. */
 export const mergeAyahs = (members: QuranPart["ayahs"], num: boolean): QuranPart["ayahs"][number] => mergeJoinedAyahs(members, num);
@@ -441,15 +480,17 @@ async function reciteUnits(dir: string, q: QuranPart, lead0: number, voiceTr: Vo
     const trs = read !== "ar" ? await voiceTr!(ayahs.map((a) => a.tr.trim()), ayahs.map((_, i) => i)) : [];
     if (read !== "ar" && trs.length !== ayahs.length) throw new Error("Перевод озвучен не полностью");
     const durs: number[] = [];
+    // «Своя запись» read alone: no silence of ours between the ayahs, the reciter's own pause is in the files.
+    const between = ayahGapFor(q.reciter, read);
     ayahs.forEach((_, i) => {
       const parts = read === "ar" ? [rec[i]!] : read === "tr" ? [trs[i]!] : [rec[i]!, trs[i]!];
       files.push(...parts.flatMap((p, k) => (k ? [mid, p.path] : [p.path])));
       durs.push(parts.reduce((x, p) => x + p.duration, 0) + (parts.length - 1) * AYAH_TR_GAP_SEC);
-      if (i < ayahs.length - 1) files.push(gap);
+      if (i < ayahs.length - 1 && between > 0) files.push(gap);
     });
     // The Arabic parts follow the reciter: only over the recitation (not the translation read after it), changing at its pauses.
     // With the translation read after each ayah, the ayah leaves the screen as the narrator starts: then only the translation's text.
-    timed = quranTimeline(ayahs, durs, lead, AYAH_GAP_SEC, maxWords,
+    timed = quranTimeline(ayahs, durs, lead, between, maxWords,
       read === "tr" ? shown : { arDurs: rec.map((r) => r.duration), pauses: rec.map((r) => r.pauses), ...(read === "both" ? { trGap: AYAH_TR_GAP_SEC } : {}), ...shown, ...(wordTimes ? { wordTimes } : {}) });
   }
 

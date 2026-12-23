@@ -132,7 +132,7 @@ test("translation: phrases follow the cuts and sit under the main line", () => {
 test("ass: every style lets libass pick the text direction, so Arabic words keep their order when one is highlighted", () => {
   const ass = buildAss([{ w: "هذا", start: 0, end: 0.4 }, { w: "سيغير", start: 0.45, end: 0.9 }], parseBrandbook({}), { to: "ar", lines: [{ start: 0, end: 1, text: "x" }] });
   const styles = ass.split("\n").filter((l) => l.startsWith("Style: "));
-  assert.equal(styles.length, 6);
+  assert.equal(styles.length, 8);
   for (const s of styles) assert.match(s, /,-1$/);
 });
 
@@ -443,6 +443,33 @@ test("ass: the title is a layer of its own: place, look, on/off; left alone it f
   assert.equal(off.split("\n").filter((l) => l.includes(",Title,,")).length, 0);
 });
 
+test("ass: «Тема» in the title's look: under the title, or in its place alone; it changes with the ayahs", () => {
+  const style = (ass: string) => ass.split("\n").find((l) => l.startsWith("Style: Topic,"))!;
+  const events = (ass: string) => ass.split("\n").filter((l) => l.includes(",Topic,,"));
+  const b = parseBrandbook({ subtitles: { font: "Montserrat ExtraBold", sizePx: 80, uppercase: false, title: { sizePx: 100 } } });
+  const topics = [{ text: "Лицемеры", start: 0, end: 6, kind: "topic" as const }, { text: "Сотворение Адама", start: 6, end: 12, kind: "topic" as const }];
+  // With the title: 0.6 of its size, top edge 0.2 of its height under the title's line.
+  const both = buildAss([], b, undefined, { labels: [{ text: "Аль-Бакара 8–30", start: 0, end: 12, big: true }, ...topics] });
+  const fsTitle = Number(both.split("\n").find((l) => l.startsWith("Style: Title,"))!.split(",")[2]);
+  const [, , fs, , , , , , , , , , , , , , , , align, , , mv] = style(both).split(",");
+  assert.equal(Number(fs), Math.round(fsTitle * 0.6), "0.6 размера заголовка");
+  assert.equal(align, "8", "сверху вниз от строки заголовка");
+  assert.equal(Number(mv), 1920 - 1574 + Math.round(60 * 0.2));
+  const ev = events(both);
+  assert.equal(ev.length, 2);
+  assert.match(ev[0]!, /^Dialogue: 11,0:00:00\.00,0:00:06\.00,Topic,.*\\fad\(150,90\).*Лицемеры/, "первая приходит с роликом, гаснет перед сменой");
+  assert.match(ev[1]!, /0:00:06\.00,0:00:12\.00,Topic,.*\\fad\(210,0\).*Сотворение Адама/, "новая проявляется, последняя держится до конца");
+  // Alone: the title's place and size.
+  const alone = buildAss([], b, undefined, { labels: topics });
+  const sTitle = both.split("\n").find((l) => l.startsWith("Style: Title,"))!.split(",");
+  const sTopic = style(alone).split(",");
+  assert.deepEqual([sTopic[2], sTopic[18], sTopic[21]], [sTitle[2], sTitle[18], sTitle[21]], "на месте заголовка его размером");
+  // The title layer off in the style: the theme still shows, in the title's place.
+  const off = buildAss([], parseBrandbook({ subtitles: { title: { on: false } } }), undefined, { labels: [{ text: "Заголовок", start: 0, end: 5, big: true }, ...topics] });
+  assert.equal(events(off).length, 2);
+  assert.equal(style(off).split(",")[18], "2");
+});
+
 test("logo: its corner, or the place set by hand in the style editor", () => {
   const logo = (o: object) => parseBrandbook({ overlay: { logo: { enabled: true, ...o } } }).overlay.logo;
   assert.equal(logoPos(logo({ corner: "bottomLeft" })), "x=48:y=H-h-160");
@@ -521,7 +548,7 @@ test("Quran looks: cinema bars, a line between the ayah and the translation, a c
   const tr = { to: "ru", lines: [{ text: "Воистину, за каждой тягостью наступает облегчение.", start: 0.1, end: 3.5 }] };
   const look = (id: string) => patchBrandbook(parseBrandbook({}), { subtitles: { ...QURAN_PIN_LOOKS.find((l) => l.id === id)!.style, wordsOnScreen: 1 } as never });
   // Mi's seven looks (2026-12-13), in his order.
-  assert.deepEqual(QURAN_PIN_LOOKS.map((l) => l.id), ["night", "notebook", "letterbox", "diamond", "air", "glass", "band"]);
+  assert.deepEqual(QURAN_PIN_LOOKS.map((l) => l.id), ["night", "notebook", "letterbox", "diamond", "air", "glass", "band", "chapter", "mono", "caption", "window", "kino", "subs", "topbar"]);
   const bars = buildAss(words, look("letterbox"), tr, { fit: true });
   assert.match(bars, /Style: Deco,/);
   assert.match(bars, /Dialogue: 0,0:00:00\.00,[^,]+,Deco,.*\\p1\}m 0 0 l 1080 0 1080 230 0 230 m 0 1690/);
@@ -541,6 +568,233 @@ test("Quran looks: cinema bars, a line between the ayah and the translation, a c
   // The reciter's name in Russian capitals with spaced letters («Кинотитры»).
   const rec = buildAss(words, look("letterbox"), tr, { fit: true, labels: [{ text: "Мишари Рашид аль-Афаси", start: 0, end: 3.5, kind: "reciter" }] });
   assert.match(rec, /Reciter,,0,0,0,,.*МИШАРИ РАШИД АЛЬ-АФАСИ/);
+});
+
+test("Quran looks with a window between black bars (Mi 2026-12-21): bars of their own in 9:16 only, edge, shade, the block in the window", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS } = await import("@montazher/shared");
+  const words = [{ w: "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا ۝٥", start: 0.1, end: 3.5 }];
+  const tr = { to: "ru", lines: [{ text: "Воистину, за каждой тягостью наступает облегчение.", start: 0.1, end: 3.5 }] };
+  const look = (id: string, format = "9:16") => patchBrandbook(parseBrandbook({ format }), { subtitles: { ...QURAN_PIN_LOOKS.find((l) => l.id === id)!.style, wordsOnScreen: 1 } as never });
+  const decos = (ass: string) => ass.split("\n").filter((l) => /^Dialogue: 0,[^\n]*,Deco,/.test(l));
+  // «Окно Shorts»: 220 px on top and 350 at the bottom of 1920, one shape for both bars.
+  const win = buildAss(words, look("window"), tr, { fit: true });
+  assert.match(win, /\\p1\}m 0 0 l 1080 0 1080 220 0 220 m 0 1570 l 1080 1570 1080 1920 0 1920\{/);
+  // The block stands in the window's middle (895 px): the ayah's top and the translation's bottom around it.
+  const subMv = Number(/Sub,,0,0,(\d+),/.exec(win)![1]), trMv = Number(/Tr,,0,0,(\d+),/.exec(win)![1]);
+  const mid = (1920 - subMv - Number(/Style: Sub,[^,]+,(\d+),/.exec(win)![1]) * 1.65 + (1920 - trMv)) / 2;
+  assert.ok(Math.abs(mid - 895) < 40, `block middle ${mid}`);
+  // In 4:5 and 1:1 the look has no bars: the whole frame is the picture.
+  for (const f of ["4:5", "1:1"]) assert.equal(decos(buildAss(words, look("window", f), tr, { fit: true })).length, 0, f);
+  // «Кино 4:5»: the gold thread at both edges, cut around a QR plate on the top edge.
+  const kino = buildAss(words, look("kino"), tr, { fit: true, qr: { w: 396 } });
+  const gold = decos(kino).filter((l) => l.includes("\\c&H006AC3E8&"));
+  assert.ok(gold.length >= 10, "thread pieces");
+  const topRuns = gold.map((l) => /\}m (\d+) (\d+) l (\d+)/.exec(l)!).filter((m) => Math.abs(Number(m[2]) - 284) <= 2);
+  assert.ok(topRuns.every((m) => Number(m[3]) <= 540 - 198 - 23 || Number(m[1]) >= 540 + 198 + 23), "no thread under the QR code");
+  // Moved across by hand (its middle at 300 px) and shown in the first seconds only: the thread breaks around the code
+  // while it shows, and is whole again after it leaves.
+  const moved = buildAss(words, look("kino"), tr, { fit: true, qr: { w: 396, x: 300, from: 0.3, to: 2 } });
+  const runs = decos(moved).filter((l) => l.includes("\\c&H006AC3E8&")).map((l) => ({ t: /^Dialogue: 0,([^,]+),([^,]+),/.exec(l)!, m: /\}m (\d+) (\d+) l (\d+)/.exec(l)! }))
+    .filter((r) => Math.abs(Number(r.m[2]) - 284) <= 2);
+  const during = runs.filter((r) => r.t[1] === "0:00:00.30");
+  assert.ok(during.length > 0 && during.every((r) => Number(r.m[3]) <= 300 - 198 - 23 || Number(r.m[1]) >= 300 + 198 + 23), "cut around the moved code");
+  assert.ok(runs.some((r) => r.t[1] === "0:00:02.00" && Number(r.m[1]) < 300 && Number(r.m[3]) > 300), "whole thread after the code leaves");
+  // Where the code stands: in the middle of the window's top edge, or moved, never closer than 4.5 % to the sides.
+  const { qrSpot, qrLayoutFor } = await import("../src/pipeline.ts");
+  const wb = look("window");
+  assert.equal(qrLayoutFor(wb, 1080, 1920), "row");
+  assert.equal(qrLayoutFor(look("window", "4:5"), 1080, 1350), "row");
+  assert.equal(qrLayoutFor(look("night"), 1080, 1920), "row");
+  assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218), { x: 320, y: 112 });
+  assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, 0), { x: 50, y: 112 });
+  assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, 1), { x: 592, y: 112 });
+  // «Настройки → QR-код» (Mi 2026-12-21): a side and the top or the bottom; a window keeps its edge, only the side moves.
+  assert.deepEqual(qrSpot(look("night"), 1080, 1920, 446, 218, undefined, undefined, "bl"), { x: 50, y: 1434 });
+  assert.deepEqual(qrSpot(look("night"), 1080, 1920, 446, 218, undefined, undefined, "tr"), { x: 586, y: 144 });
+  assert.deepEqual(qrSpot(look("night"), 1080, 1920, 446, 218, undefined, 0.5, "bc"), { x: 318, y: 1434 });
+  assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, undefined, "bl"), { x: 50, y: 112 });
+  assert.equal(qrLayoutFor(wb, 1080, 1920, { look: "code", layout: "row" }), "column");
+  assert.equal(qrLayoutFor(wb, 1080, 1920, { look: "info", layout: "column" }), "column");
+  assert.deepEqual(qrSpot(look("night"), 1080, 1920, 218, 400), { x: 50, y: 144 });
+  // «Полоса сверху»: the bar on top only, a soft edge into the picture and the shade at the bottom.
+  const top = buildAss(words, look("topbar"), tr, { fit: true });
+  assert.match(top, /\\p1\}m 0 0 l 1080 0 1080 260 0 260\{/);
+  assert.ok(decos(top).length > 100, "soft edge and shade strips");
+  // «Квадрат и титры»: the translation is a layer of its own on the black under the window.
+  const subs = buildAss(words, look("subs"), tr, { fit: true });
+  assert.ok(1920 - Number(/Tr,,0,0,(\d+),/.exec(subs)![1]) > 1340, "translation under the window");
+});
+
+test("Quran looks with the theme (Mi 2026-12-17): the theme in the look's title layer, clear of the ayah block", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS, fontInfo } = await import("@montazher/shared");
+  const words = [{ w: "يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُوا۟ ٱسْتَعِينُوا۟ بِٱلصَّبْرِ وَٱلصَّلَوٰةِ", start: 0.1, end: 3.5 }];
+  const tr = { to: "ru", lines: [{ text: "О те, которые уверовали! Обратитесь за помощью к терпению и намазу.", start: 0.1, end: 3.5 }] };
+  const withTopic = QURAN_PIN_LOOKS.filter((l) => l.page.topic);
+  assert.deepEqual(withTopic.map((l) => l.id), ["chapter", "mono", "caption"]);
+  for (const l of withTopic) {
+    const b = patchBrandbook(parseBrandbook({}), { subtitles: { ...l.style, wordsOnScreen: 1, ...(l.page.numMark ? { numMark: l.page.numMark } : {}) } as never });
+    const ass = buildAss(words, b, tr, { fit: true, labels: [{ text: "Терпение и намаз в испытаниях", start: 0, end: 3.5, kind: "topic" }] });
+    const st = new RegExp(`Style: Topic,${fontInfo(l.style.title.font).id},(\\d+),`).exec(ass);
+    assert.ok(st, `${l.id}: the theme is drawn in the look's own title font`);
+    assert.equal(Number(st![1]), Math.round(l.style.title.sizePx * fontInfo(l.style.title.font).k), `${l.id}: at the title's size`);
+    assert.match(ass, /Dialogue: 1[12],[^\n]*Topic,/, `${l.id}: the theme line`);
+    assert.ok(fontInfo(l.style.title.font).scripts.includes("cyr"), `${l.id}: Russian letters for the theme`);
+    // The theme stands above the block (from 0.62 of the frame's height down to 0.38 is the ayah room of a long ayah)
+    // or under it at the bottom («Подпись внизу»: two lines of a long theme still end under the gold line at 0.835).
+    const y = l.style.title.positionY;
+    assert.ok(y <= 0.27 || y >= 0.85, `${l.id}: theme at ${y}`);
+  }
+});
+
+test("Quran looks: «Тема» never runs into the surah label at the top, in 9:16 and in a lower frame (Mi 2026-12-17)", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS, fontInfo, LABEL_HEAD_GAP_EM } = await import("@montazher/shared");
+  const words = [{ w: "وَمِنَ ٱلنَّاسِ مَن يَعْبُدُ ٱللَّهَ عَلَىٰ حَرْفٍ", start: 0.1, end: 3.5 }];
+  const tr = { to: "ru", lines: [{ text: "Среди людей есть и такой, который поклоняется Аллаху, находясь на грани между верой и неверием.", start: 0.1, end: 3.5 }] };
+  const topic = { text: "Поклоняющийся на грани", start: 0, end: 3.5, kind: "topic" as const };
+  const label = { text: "Аль-Хадж | 11", start: 0, end: 3.5 };
+  const field = (ass: string, name: string) => ass.split("\n").find((l) => l.startsWith(`Style: ${name},`))!.split(",");
+  // Each look has a theme font of its own, with Russian letters, named in its «i» sheet.
+  const fonts = QURAN_PIN_LOOKS.map((l) => l.style.title.font);
+  assert.equal(new Set(fonts).size, fonts.length, `свой шрифт темы у каждого вида: ${fonts.join(", ")}`);
+  for (const l of QURAN_PIN_LOOKS) {
+    const f = fontInfo(l.style.title.font);
+    assert.equal(f.id, l.style.title.font, `${l.id}: шрифт из каталога`);
+    assert.ok(f.scripts.includes("cyr"), `${l.id}: русские буквы`);
+    assert.ok(l.fonts.some((x) => x.name === f.label && (x.layer === "title" || /тема/i.test(x.use))), `${l.id}: шрифт темы в окошке «i»`);
+    if (!l.style.title.uppercase) assert.ok((l.style.title.fx?.spacing ?? 0) <= 1, `${l.id}: строчные без разрядки`);
+  }
+  for (const format of ["9:16", "4:5", "1:1"] as const) {
+    for (const l of QURAN_PIN_LOOKS.filter((x) => x.style.label.place === "top")) {
+      const b = patchBrandbook(parseBrandbook({ format }), { subtitles: { ...l.style, wordsOnScreen: 1 } as never });
+      const H = { "9:16": 1920, "4:5": 1350, "1:1": 1080 }[format];
+      const ass = buildAss(words, b, tr, { fit: true, labels: [label, topic] });
+      const t = field(ass, "Topic"), lb = field(ass, "Label");
+      const tFs = Number(t[2]), tMv = Number(t[21]), lFs = Number(lb[2]), lMv = Number(lb[21]);
+      assert.equal(t[18], "2", `${l.id} ${format}: тема от своей строки вверх`);
+      const top = H - tMv - tFs, bottom = H - tMv, labTop = lMv, labBottom = lMv + lFs;
+      const gap = Math.round(l.style.label.sizePx * LABEL_HEAD_GAP_EM);
+      assert.ok(bottom <= labTop - gap || top >= labBottom + gap, `${l.id} ${format}: тема ${top}–${bottom}, подпись ${labTop}–${labBottom}`);
+      // 9:16 is what the card and the editor show: there the theme keeps the look's own place.
+      if (format === "9:16") assert.equal(tMv, Math.round((1 - l.style.title.positionY) * H), `${l.id}: место вида в 9:16`);
+      // Where the label stands at the top, the theme goes under it (Mi: «тему вниз поставить»).
+      if (l.style.label.positionY < 0.5) assert.ok(top >= labBottom, `${l.id} ${format}: тема под подписью`);
+    }
+  }
+  // With the title on as well: the title and its theme under the label together, the theme right under the title.
+  const glass = QURAN_PIN_LOOKS.find((l) => l.id === "glass")!;
+  const b = patchBrandbook(parseBrandbook({ format: "4:5" }), { subtitles: { ...glass.style, wordsOnScreen: 1 } as never });
+  const ass = buildAss(words, b, tr, { fit: true, labels: [label, { text: "Коран 22:11", start: 0, end: 3.5, big: true }, topic] });
+  const ti = field(ass, "Title"), lb = field(ass, "Label");
+  assert.ok(1350 - Number(ti[21]) - Number(ti[2]) >= Number(lb[21]) + Number(lb[2]), "заголовок под подписью");
+});
+
+test("Quran single screen (Mi 2026-12-18): the reel lays the captions out like the card, moved captions, the text moved with a finger", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS, FACTORY_QURAN_STYLE, quranStdCardStyle, logoDesignY } = await import("@montazher/shared");
+  const words = [{ w: "وَمِنَ ٱلنَّاسِ مَن يَعْبُدُ ٱللَّهَ عَلَىٰ حَرْفٍ", start: 0.1, end: 3.5 }];
+  const tr = { to: "ru", lines: [{ text: "Среди людей есть и такой, который поклоняется Аллаху, находясь на грани.", start: 0.1, end: 3.5 }] };
+  const label = { text: "Аль-Хадж | 11", start: 0, end: 3.5 };
+  const head = { text: "Аль-Хадж 11", start: 0, end: 3.5, big: true };
+  const topic = { text: "Поклоняющийся на грани", start: 0, end: 3.5, kind: "topic" as const };
+  const rec = { text: "Мишари Рашид аль-Афаси", start: 0, end: 3.5, kind: "reciter" as const };
+  const H = 1920;
+  const look = (id: string, sub: Record<string, unknown> = {}, format = "9:16") =>
+    patchBrandbook(parseBrandbook({ format }), { subtitles: { ...QURAN_PIN_LOOKS.find((l) => l.id === id)!.style, wordsOnScreen: 1, ...sub } as never });
+  const field = (ass: string, name: string) => ass.split("\n").find((l) => l.startsWith(`Style: ${name},`))!.split(",");
+  const event = (ass: string, style: string) => ass.split("\n").find((l) => l.includes(`,${style},,0,0,`))!.split(",");
+  /** Top and bottom of a style's one line (px): bottom-aligned styles stand on their MarginV, top-aligned hang from it. */
+  const box = (ass: string, style: string, mv = Number(field(ass, style)[21])) => {
+    const f = field(ass, style), size = Number(f[2]) * (Number(f[12]) / 100), an = Number(f[18]);
+    return an >= 7 ? [mv, mv + size] : [H - mv - size, H - mv];
+  };
+  const apart = (a: number[], b: number[]) => a[1]! <= b[0]! || b[1]! <= a[0]!;
+
+  // The seven looks Mi approved keep their places in 9:16: with nothing moved the card's pass changes nothing there.
+  for (const id of ["night", "notebook", "letterbox", "diamond", "air", "glass", "band"]) {
+    for (const labels of [[label, rec], [label, rec, head], [label, rec, topic], [label, rec, head, topic]]) {
+      assert.equal(buildAss(words, look(id, { zones: {} }), tr, { fit: true, labels }), buildAss(words, look(id), tr, { fit: true, labels }), `${id}: 9:16 как было`);
+    }
+  }
+
+  // The surah label moved under the ayah: its bottom edge where it was put.
+  const lab = buildAss(words, look("glass", { zones: { label: { z: "bottom", y: 0.8 } } }), tr, { fit: true, labels: [label] });
+  assert.equal(Number(event(lab, "Label")[7]), Math.round(0.8 * H - Number(field(lab, "Label")[2])));
+
+  // The title moved down to the reciter: one column from the bottom up, never on each other.
+  const low = buildAss(words, look("glass", { zones: { head: { z: "bottom", y: 0.9 } } }), tr, { fit: true, labels: [label, rec, head] });
+  assert.ok(apart(box(low, "Title"), box(low, "Reciter")), `заголовок ${box(low, "Title")}, чтец ${box(low, "Reciter")}`);
+  assert.ok(box(low, "Title")[0]! > H / 2 && box(low, "Reciter")[0]! > H / 2, "оба под аятом");
+
+  // Put up by the menu (no height): the reciter joins the column over the ayah, under the label.
+  const up = buildAss(words, look("glass", { zones: { rec: { z: "top", y: null } } }), tr, { fit: true, labels: [label, rec] });
+  const lb = [Number(event(up, "Label")[7]), Number(event(up, "Label")[7]) + Number(field(up, "Label")[2])];
+  assert.ok(box(up, "Reciter")[0]! >= lb[1]!, `чтец ${box(up, "Reciter")} под подписью ${lb}`);
+  assert.ok(box(up, "Reciter")[1]! < H / 2, "чтец над аятом");
+
+  // The theme moved apart from its title stands where it was put, the title keeps its place.
+  const sep = buildAss(words, look("glass", { zones: { topic: { z: "bottom", y: 0.85 } } }), tr, { fit: true, labels: [label, rec, head, topic] });
+  assert.equal(field(sep, "Topic")[18], "8", "тема висит от своей строки");
+  assert.ok(Math.abs(box(sep, "Topic")[1]! - 0.85 * H) < 2, `тема ${box(sep, "Topic")}`);
+  assert.ok(apart(box(sep, "Topic"), box(sep, "Reciter")), "тема и чтец не наезжают");
+  assert.equal(field(sep, "Title")[21], field(buildAss(words, look("glass", { zones: {} }), tr, { fit: true, labels: [label, rec, head, topic] }), "Title")[21], "заголовок на своём месте");
+  // Mi 2026-12-20: «ставлю заголовок — тема уменьшается». Moved apart, the theme is no subheading: the title leaves its
+  // size alone; hanging right under the title it stays the smaller line.
+  const sepAlone = buildAss(words, look("glass", { zones: { topic: { z: "bottom", y: 0.85 } } }), tr, { fit: true, labels: [label, rec, topic] });
+  assert.equal(field(sep, "Topic")[2], field(sepAlone, "Topic")[2], "заголовок не меняет размер перенесённой темы");
+  const hung = buildAss(words, look("glass", { zones: {} }), tr, { fit: true, labels: [label, rec, head, topic] });
+  assert.ok(Number(field(hung, "Topic")[2]) < Number(field(sepAlone, "Topic")[2]), "под заголовком тема — строка поменьше");
+
+  // «Источник» (Mi 2026-12-22): the footnote stands at the bottom left with its thin line, each row by itself, only in
+  // its own time; nothing of the user's text reaches the ASS as a command.
+  const src = { text: "x", kind: "source" as const, start: 2, end: 9, rows: [{ em: 40, runs: [{ t: "ар-Рази", b: true }, { t: ", «Мафатих{\\b1} аль-гайб»" }] }, { em: 34, runs: [{ t: "слова: Ибн Аббас, Ата" }] }] };
+  const foot = buildAss(words, look("night", { zones: {} }), tr, { fit: true, labels: [label, rec, src] });
+  const rows = foot.split("\n").filter((l) => /^Dialogue: 9,.*,Source,/.test(l));
+  assert.equal(rows.length, 2); assert.ok(rows.every((l) => l.includes(",0:00:02.00,0:00:09.00,")));
+  const ys = rows.map((l) => Number(/\\pos\([\d.]+,([\d.]+)\)/.exec(l)![1]));
+  assert.ok(ys[0]! < ys[1]! && ys[1]! <= 0.86 * 1920, `строки ${ys}`);
+  assert.ok(!/\{\\b1\}/.test(rows[0]!), "разметка из текста не проходит");
+  assert.equal(foot.split("\n").filter((l) => !/Source|\\p1/.test(l)).join("\n"), buildAss(words, look("night", { zones: {} }), tr, { fit: true, labels: [label, rec] }).split("\n").filter((l) => !/Source|\\p1/.test(l)).join("\n"), "остальное стоит как без сноски");
+
+  // A QR code in the top corner (Mi 2026-12-21: a row, 446×218 under the player's bar): it stays put and the label and
+  // the title with its theme go under it; on a window's edge it leaves the captions alone.
+  const qr = { w: 446, h: 218, y: 144 };
+  const withQr = buildAss(words, look("glass", { zones: {} }), tr, { fit: true, labels: [label, rec, head, topic], qr });
+  const lbTop = Number(event(withQr, "Label")[7]);
+  assert.ok(lbTop >= 144 + 218, `подпись ${lbTop} под кодом`);
+  assert.ok(box(withQr, "Title")[0]! > lbTop, "заголовок под подписью");
+  assert.equal(buildAss(words, look("window", { zones: {} }), tr, { fit: true, labels: [label, rec], qr }), buildAss(words, look("window", { zones: {} }), tr, { fit: true, labels: [label, rec], qr: { w: 446, h: 218 } }), "у окна подписи на месте");
+
+  // The text moved down with a finger: the centred block and its card go down by the same share of the frame.
+  const mvOf = (ass: string) => Number(event(ass, "Sub")[7]);
+  const still = buildAss(words, look("glass", { zones: {} }), tr, { fit: true, labels: [] });
+  const down = buildAss(words, look("glass", { zones: {}, blockDy: 0.1 }), tr, { fit: true, labels: [] });
+  assert.equal(mvOf(still) - mvOf(down), 192);
+  const plateY = (ass: string) => Number(/Deco,,0,0,0,,\{[^}]*\}m \d+ (\d+)/.exec(ass.split("\n").filter((l) => l.includes("Deco,,")).at(-1)!)![1]);
+  assert.equal(plateY(down) - plateY(still), 192, "карточка за текстом едет вместе с ним");
+  // Far down it stops inside the frame; without the card look nothing moves.
+  assert.ok(mvOf(buildAss(words, look("glass", { zones: {}, blockDy: 0.5 }), tr, { fit: true, labels: [] })) >= H * 0.02 - 1);
+  assert.equal(buildAss(words, look("glass", { blockDy: 0.1 }), tr, { fit: true, labels: [] }), buildAss(words, look("glass"), tr, { fit: true, labels: [] }));
+  // A block at its own place (not centred) moves its lines the same way.
+  const ownMv = (ass: string) => Number(field(ass, "Sub")[21]);
+  const own = (dy: number) => buildAss(words, look("glass", { zones: {}, blockDy: dy, deco: { center: false } }), tr, { fit: true, labels: [] });
+  assert.equal(ownMv(own(0)) - ownMv(own(-0.05)), -96);
+
+  // The logo at its standard middle place stands in the column, under a label at the very top; elsewhere it is left alone.
+  const withLogo = patchBrandbook(look("glass", { zones: {} }), { overlay: { logo: { enabled: true, x: 0.5, y: 0.11, widthPx: 120 } } });
+  const out: { logoY?: number } = {};
+  const lg = buildAss(words, withLogo, tr, { fit: true, labels: [label], logo: { h: 120 }, out });
+  assert.ok(out.logoY !== undefined, "логотип в столбике");
+  const gl = QURAN_PIN_LOOKS.find((l) => l.id === "glass")!.style;
+  assert.ok(Math.abs(out.logoY! - logoDesignY(0.11, gl.label.positionY, gl.deco.bars)) < 0.03, `логотип ${out.logoY}`);
+  const lbl = [Number(event(lg, "Label")[7]), Number(event(lg, "Label")[7]) + Number(field(lg, "Label")[2])];
+  assert.ok(apart([out.logoY! * H - 60, out.logoY! * H + 60], lbl), `логотип ${out.logoY! * H} и подпись ${lbl}`);
+  const corner: { logoY?: number } = {};
+  buildAss(words, patchBrandbook(withLogo, { overlay: { logo: { x: 0.85 } } }), tr, { fit: true, labels: [label], logo: { h: 120 }, out: corner });
+  assert.equal(corner.logoY, undefined, "логотип на своём месте не в столбике");
+
+  // «Стандартный» stretches its ayah, the card draws the surah label straight, and so does the reel.
+  const std = patchBrandbook(parseBrandbook({}), { subtitles: { ...quranStdCardStyle(FACTORY_QURAN_STYLE), wordsOnScreen: 1, zones: {} } as never });
+  const sl = field(buildAss(words, std, tr, { fit: true, labels: [label] }), "Label");
+  assert.deepEqual([sl[11], sl[12]], ["100", "100"]);
 });
 
 test("Quran looks: the ayah size fits a typical «в одну строку» piece in one line of the 1000 px row (Mi 2026-12-13)", async () => {

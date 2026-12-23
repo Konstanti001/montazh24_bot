@@ -425,8 +425,15 @@
 /* The logo in the frame: a layer kept in «Настройки → Логотип»; dragged by hand, the round handle changes its width. */
 .fs-rec { position: absolute; left: 0; right: 0; z-index: 1; text-align: center; white-space: nowrap; line-height: 1; pointer-events: none; }
 .fs-rec.hidden { display: none; }
+/* Тема и чтец переносятся пальцем (тема — вместе с заголовком). */
+.fs-line.tp .fs-txt, .fs-rec { pointer-events: auto; touch-action: none; cursor: grab; }
+.fs-line.tp .fs-txt { position: relative; }
+.fs-line.tp .fs-txt::before, .fs-rec::before { content: ""; position: absolute; left: 0; right: 0; top: -10px; bottom: -10px; }
 .fs-logo { position: absolute; z-index: 2; touch-action: none; cursor: grab; border: 1px solid transparent; border-radius: 6px; }
 .fs-logo.hidden { display: none; }
+/* Картинка подписи-сведения в кадре (QR-код «Стекло» из Корана, вид в quran/screen.css): только показывает, пальцы мимо. */
+.fs-infopic { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.fs-infopic.hidden { display: none; }
 .fs-logo img { display: block; width: 100%; height: auto; pointer-events: none; user-select: none; -webkit-user-drag: none; }
 .fs-logo.act { border-color: rgba(255,255,255,.55); box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 6px 18px rgba(0,0,0,.35); }
 .fs-lh { display: none; position: absolute; right: -13px; bottom: -13px; width: 22px; height: 22px; border-radius: 50%; cursor: nwse-resize; touch-action: none;

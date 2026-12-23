@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   splitAyah, splitTranslation, checkedSplit, CHECKED_SPLITS, ayahNumberMark, ayahTextSum,
-  AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, ayahRangeLabel, mergeJoinedAyahs, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, stripBasmala,
-  SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines,
+  AYAH_GAP_SEC, ayahAudioUrl, ayahLabel, ayahRangeLabel, LABEL_WORD_FORMATS, mergeJoinedAyahs, bareArabic, checkRanges, chunkAyah, globalAyah, parseTextReelSpec, quranTimeline, timelineAt, stripBasmala,
+  SURAH_AYAHS, SURAH_NAMES, MAX_QURAN_AYAHS, MAX_TAFSIR_CHARS, parseQuranPrefs, partBorders, QuranPartSchema, TAFSIR_LINE_WORDS, tafsirLines, SENTENCE_WORDS, splitUnit,
 } from "./index.ts";
 
 test("114 сур, 6236 аятов", () => {
@@ -23,7 +23,10 @@ test("проверка диапазонов", () => {
   assert.deepEqual(checkRanges([{ surah: 2, from: 255, to: 257 }]), { ok: true, ranges: [{ surah: 2, from: 255, to: 257 }], count: 3 });
   assert.equal(checkRanges([{ surah: 1, from: 1, to: 8 }]).ok, false);
   assert.equal(checkRanges([{ surah: 2, from: 5, to: 3 }]).ok, false);
-  assert.equal(checkRanges([{ surah: 2, from: 1, to: MAX_QURAN_AYAHS + 1 }]).ok, false);
+  // Предел теперь длина ролика, а не 30 аятов (Mi 2026-12-20): «Ан-Наба» 1–40 проходит, предел аятов только технический.
+  assert.equal(checkRanges([{ surah: 78, from: 1, to: 40 }]).ok, true);
+  assert.ok(MAX_QURAN_AYAHS >= 286, "целая самая длинная сура помещается");
+  assert.equal(checkRanges([{ surah: 2, from: 1, to: 286 }, { surah: 3, from: 1, to: MAX_QURAN_AYAHS - 285 }]).ok, false);
   assert.equal(checkRanges([]).ok, false);
   assert.equal(checkRanges("1:1").ok, false);
 });
@@ -173,16 +176,32 @@ test("части аята меняются на паузах чтеца и то�
   assert.ok(Math.abs(words.at(-1)!.end - (0.25 + 7.4 - 0.05)) < 0.01);
 });
 
-test("перевод после аята: аят уходит, когда чтец закончил, а пока читают перевод — только его текст", () => {
+test("перевод после аята: если перевод уже под аятом, кадр не меняется; без него перевод один, вместо аята", () => {
   const ayahs = [{ ar: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый»." }];
   // The reciter reads 3 s, a 0.4 s pause, the narrator reads 2.6 s: the block is 6 s.
+  // Mi 2026-12-17: the translation is already under the ayah — the ayah and its translation stay while it is read.
   const r = quranTimeline(ayahs, [6], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [3], trGap: 0.4 });
   assert.equal(r.words.length, 2);
-  assert.ok(r.words[0]!.end <= 0.25 + 3.05, "аят не застывает на время перевода");
+  assert.ok(r.words[0]!.end <= 0.25 + 3.05, "подсветка не стоит на последнем слове, пока читают перевод");
   assert.equal(r.words[1]!.w, "");
-  assert.ok(Math.abs(r.words[1]!.start - (0.25 + 3.4)) < 0.01);
-  assert.deepEqual(r.phrases.map((p) => p.text), ["Скажи: «Он — Аллах Единый».", "Скажи: «Он — Аллах Единый»."]);
+  assert.equal(r.words[1]!.hold, true);
+  assert.ok(Math.abs(r.words[1]!.start - r.words[0]!.end) < 0.001, "аят не пропадает между чтецом и переводом");
+  assert.ok(Math.abs(r.words[1]!.end - (0.25 + 6 - 0.05)) < 0.01);
+  assert.deepEqual(r.phrases, [{ i0: 0, i1: 1, text: "Скажи: «Он — Аллах Единый»." }]);
   assert.deepEqual(r.spans, [{ start: 0.25, end: 6.25 }]);
+  assert.deepEqual(timelineAt(r, 5), { main: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", tr: "Скажи: «Он — Аллах Единый».", i: 1 });
+  // Без русских субтитров под аятом: аят уходит, когда чтец закончил, и пока читают перевод — только его текст.
+  const solo = quranTimeline(ayahs, [6], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [3], trGap: 0.4, subs: false });
+  assert.equal(solo.words.length, 2);
+  assert.equal(solo.words[1]!.w, "");
+  assert.equal(solo.words[1]!.hold, undefined);
+  assert.ok(Math.abs(solo.words[1]!.start - (0.25 + 3.4)) < 0.01);
+  assert.deepEqual(solo.phrases, [{ i0: 1, i1: 1, text: "Скажи: «Он — Аллах Единый»." }]);
+  // С подсветкой слова: держится вся часть, ни одно слово не горит (hold после последнего слова).
+  const hl = quranTimeline(ayahs, [6], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [3], trGap: 0.4, wordTimes: [[[0, 600], [600, 1200], [1200, 2000], [2000, 2900]]] });
+  assert.equal(hl.words.length, 5);
+  assert.equal(hl.words[4]!.hold, true);
+  assert.deepEqual(hl.phrases, [{ i0: 0, i1: 4, text: "Скажи: «Он — Аллах Единый»." }]);
   // Без русских субтитров под аятом и без текста перевода: строк перевода нет.
   assert.equal(quranTimeline(ayahs, [6], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [3], trGap: 0.4, subs: false, trText: false }).phrases.length, 0);
   assert.equal(ayahLabel("2:23"), "Аль-Бакара · 23");
@@ -190,6 +209,48 @@ test("перевод после аята: аят уходит, когда чте
   assert.equal(ayahLabel("20:46", "colon"), "20:46");
   assert.equal(ayahLabel("19:95", "bars"), "| 19:95 |");
   assert.equal(ayahLabel("2:67", "namepipe"), "Аль-Бакара | 67");
+});
+
+test("связанные аяты по предложениям режутся по границе каждого аята, перевод на своём месте (78:37–38)", () => {
+  const a37 = { key: "78:37", ar: "رَّبِّ ٱلسَّمَٰوَٰتِ وَٱلْأَرْضِ وَمَا بَيْنَهُمَا ٱلرَّحْمَٰنِ ۖ لَا يَمْلِكُونَ مِنْهُ خِطَابًۭا", tr: "Господа небес и земли и того, что между ними, Милостивого, с Которым они не посмеют даже заговорить." };
+  const a38 = { key: "78:38", ar: "يَوْمَ يَقُومُ ٱلرُّوحُ وَٱلْمَلَٰٓئِكَةُ صَفًّۭا ۖ لَّا يَتَكَلَّمُونَ إِلَّا مَنْ أَذِنَ لَهُ ٱلرَّحْمَٰنُ وَقَالَ صَوَابًۭا", tr: "В тот день, когда Дух (Джибрил) и ангелы станут рядами, не будет говорить никто, кроме тех, кому позволит Милостивый, и говорить они будут правду." };
+  const m = mergeJoinedAyahs([a37, a38], true);
+  const sp = splitUnit(m, SENTENCE_WORDS, "sentences");
+  const s37 = splitAyah(a37.ar, a37.tr, SENTENCE_WORDS, a37.key, "sentences"), s38 = splitAyah(a38.ar, a38.tr, SENTENCE_WORDS, a38.key, "sentences");
+  assert.deepEqual(sp.tr, [...s37.tr, ...s38.tr]);
+  assert.equal(sp.ar.length, sp.tr.length);
+  // Номер 37 закрывает свою часть, ни одна часть не держит конец 37 и начало 38.
+  assert.ok(sp.ar[s37.ar.length - 1]!.endsWith(ayahNumberMark("78:37")));
+  assert.ok(sp.ar.every((x) => !/\u06DD[\u0660-\u0669]+\s+\S/.test(x)));
+  assert.equal(sp.ar.join(" "), m.ar);
+  // Без номеров — те же части, без знака.
+  assert.equal(splitUnit(mergeJoinedAyahs([a37, a38], false), SENTENCE_WORDS, "sentences").ar.join(" "), `${a37.ar} ${a38.ar}`);
+  // Одиночный аят режется как раньше.
+  assert.deepEqual(splitUnit({ ...a38 }, SENTENCE_WORDS, "sentences"), s38);
+});
+
+test("перевод после разбитого аята: части возвращаются под своими кусками перевода, плашки без арабского нет (78:38)", () => {
+  // Mi 2026-12-20: Ан-Наба 38 по предложениям, диктор читает перевод после аята — была плашка с одним переводом.
+  const ar = "يَوْمَ يَقُومُ ٱلرُّوحُ وَٱلْمَلَٰٓئِكَةُ صَفًّا ۖ لَّا يَتَكَلَّمُونَ إِلَّا مَنْ أَذِنَ لَهُ ٱلرَّحْمَٰنُ وَقَالَ صَوَابًۭا";
+  const tr = "В тот день, когда Дух (Джибрил) и ангелы станут рядами, не будет говорить никто, кроме тех, кому позволит Милостивый, и говорить они будут правду.";
+  const r = quranTimeline([{ ar, tr, key: "78:38" }], [16], 0.25, AYAH_GAP_SEC, SENTENCE_WORDS, { arDurs: [6], trGap: 0.4, mode: "sentences", num: true });
+  const sp = splitAyah(ar, tr, SENTENCE_WORDS, "78:38", "sentences");
+  assert.equal(sp.ar.length, 2);
+  assert.ok(r.words.every((w) => w.w), "нет пустого слова: арабский не уходит, пока читают перевод");
+  const again = r.words.filter((w) => w.again);
+  assert.equal(again.length, 2);
+  assert.deepEqual(again.map((w) => w.w), r.words.filter((w) => !w.again).map((w) => w.w), "те же части, с номером в конце");
+  assert.ok(Math.abs(again[0]!.start - r.words[1]!.end) < 0.001, "без провала между чтецом и переводом");
+  assert.ok(Math.abs(again[1]!.end - (0.25 + 16 - 0.05)) < 0.01);
+  assert.ok(again[0]!.end > again[0]!.start && Math.abs(again[0]!.end - again[1]!.start) < 0.001);
+  // Под каждой частью свой кусок перевода, и в чтении, и пока читает диктор.
+  assert.deepEqual(r.phrases.map((p) => p.text), [...sp.tr, ...sp.tr]);
+  assert.deepEqual(timelineAt(r, 8).tr, sp.tr[0]);
+  assert.deepEqual(timelineAt(r, 14).tr, sp.tr[1]);
+  // Без русских субтитров под аятом — как прежде: арабский уходит, перевод один.
+  const solo = quranTimeline([{ ar, tr, key: "78:38" }], [16], 0.25, AYAH_GAP_SEC, SENTENCE_WORDS, { arDurs: [6], trGap: 0.4, mode: "sentences", subs: false });
+  assert.ok(!solo.words.some((w) => w.again));
+  assert.equal(solo.words.at(-1)!.w, "");
 });
 
 test("аят без знаков остановки режется там, где начинается новая часть фразы, и перевод совпадает (2:23)", () => {
@@ -304,6 +365,15 @@ test("шкала времени редактора: те же части и вр
   const late = timelineAt(p, 14);
   assert.equal(late.main, p.words.at(-1)!.w);
   assert.ok(late.tr.length > 0);
+  // «Своя запись» read alone: the reciter's own pause is in the files, no 0.7 s of ours (Mi 2026-12-17).
+  const { ayahGapFor } = await import("./index.ts");
+  assert.equal(ayahGapFor("own.recab12cd34"), 0);
+  assert.equal(ayahGapFor("own.recab12cd34", "both"), AYAH_GAP_SEC);
+  assert.equal(ayahGapFor("own.husary"), AYAH_GAP_SEC);
+  assert.equal(ayahGapFor("alafasy"), AYAH_GAP_SEC);
+  const nat = previewTimeline(ayahs, [7, 8], { show: "lines", gap: 0 });
+  assert.equal(nat.duration, 0.25 + 7 + 8);
+  assert.equal(nat.spans[1]!.start, 0.25 + 7);
   // The translation read at the end: the ayahs leave, then only the translation's text, and the reel is longer.
   const end = previewTimeline(ayahs, [7, 8], { read: "both", trWhen: "end", trSec: () => 5 });
   assert.equal(end.words.at(-1)!.w, "");
@@ -408,6 +478,8 @@ test("связанные аяты под одной подписью: «Аль-�
   assert.equal(ayahRangeLabel("1:3", "1:4", "pipe"), "1 | 3–4");
   assert.equal(ayahRangeLabel("1:3", "1:4", "bars"), "| 1:3–4 |");
   assert.equal(ayahRangeLabel("2:1", "2:3", "namepipe"), "Аль-Бакара | 1–3");
+  assert.equal(ayahLabel("2:153", "aya"), "Аль-Бакара, аят 153");
+  assert.equal(ayahRangeLabel("2:12", "2:20", "aya"), "Аль-Бакара, аяты 12–20");
   assert.equal(ayahRangeLabel("1:7", "2:1", "colon"), "1:7", "разные суры: подпись первого аята");
 });
 
@@ -423,8 +495,16 @@ test("у каждого вида Корана свой русский шрифт
     // Every font is a real catalog font (fontInfo falls back to Montserrat for an unknown id).
     for (const id of [l.style.translation.font, l.style.label.font]) assert.equal(fontInfo(id).id, id, `${l.id}: ${id}`);
     // A label with the surah's name needs Russian letters in its font.
-    if (l.page.label === "name" || l.page.label === "namepipe") assert.ok(fontInfo(l.style.label.font).scripts.includes("cyr"), l.id);
+    if (l.page.label && LABEL_WORD_FORMATS.includes(l.page.label)) assert.ok(fontInfo(l.style.label.font).scripts.includes("cyr"), l.id);
   }
+  assert.equal(ayahLabel("94:5", "namecolon"), "Аш-Шарх 94:5");
+  assert.equal(ayahLabel("94:5", "slash"), "94 / 5");
+  assert.equal(ayahLabel("94:5", "ayahname"), "Аят 5 · Аш-Шарх");
+  assert.equal(ayahLabel("94:5", "surahnum"), "Сура 94 · аят 5");
+  assert.equal(ayahRangeLabel("94:5", "94:6", "namecolon"), "Аш-Шарх 94:5–6");
+  assert.equal(ayahRangeLabel("94:5", "94:6", "slash"), "94 / 5–6");
+  assert.equal(ayahRangeLabel("94:5", "94:6", "ayahname"), "Аяты 5–6 · Аш-Шарх");
+  assert.equal(ayahRangeLabel("94:5", "94:6", "surahnum"), "Сура 94 · аяты 5–6");
   assert.equal(ayahLabel("2:255", "dash"), "2 — 255");
   assert.equal(ayahLabel("2:255", "dot"), "2 · 255");
   assert.equal(ayahLabel("2:255", "diamond"), "2 ◆ 255");
@@ -446,4 +526,67 @@ test("связанные аяты одним блоком: текст с вну�
   // Внутренний номер держится за словом перед ним: части режутся по словам, номер не уходит в начало строки.
   const sp = splitAyah(a.ar, a.tr, 3, a.key, "lines");
   assert.ok(sp.ar.every((p) => !p.startsWith("۝")));
+});
+
+test("шкала времени: связанные аяты чтеца — один кадр, без паузы, перевод после блока (как в ролике)", async () => {
+  const { previewTimeline, timelineAt, mergeJoinedAyahs, joinedRuns, quranTimeline: qt, AYAH_TR_GAP_SEC } = await import("./index.ts");
+  const ayahs = [
+    { key: "1:3", ar: "ٱلرَّحْمَٰنِ ٱلرَّحِيمِ", tr: "Милостивому, Милосердному," },
+    { key: "1:4", ar: "مَٰلِكِ يَوْمِ ٱلدِّينِ", tr: "Властелину Дня воздаяния!" },
+    { key: "1:5", ar: "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ", tr: "Тебе одному мы поклоняемся и Тебя одного молим о помощи." },
+  ];
+  assert.deepEqual(joinedRuns(3, [true, false]), [[0, 1], [2]]);
+  const joins = [true, false, false];
+  // Только чтец: блок 1:3–4 читается встык, 1:5 после обычной паузы; на экране один текст с внутренним номером.
+  const p = previewTimeline(ayahs, [3, 4, 5], { joins, num: true });
+  assert.deepEqual(p.groups, [[0, 1], [2]]);
+  const block = mergeJoinedAyahs(ayahs.slice(0, 2), true);
+  const r = qt([block, ayahs[2]!], [7, 5], 0.25, AYAH_GAP_SEC, Infinity, { arDurs: [7, 5], pauses: [[3], []], subs: true, trText: true, num: true, mode: "sentences" });
+  assert.deepEqual(p.words, r.words, "те же слова и время, что у ролика со склеенным блоком");
+  assert.match(timelineAt(p, 1).main, /ٱلرَّحِيمِ ۝٣ مَٰلِكِ/);
+  assert.equal(timelineAt(p, 1).tr, "Милостивому, Милосердному, Властелину Дня воздаяния!");
+  assert.equal(p.duration, 0.25 + 3 + 4 + AYAH_GAP_SEC + 5);
+  assert.deepEqual(p.spans[0], p.spans[1]);
+  // Голос: файлы аятов блока встык, каждый своим куском.
+  assert.deepEqual(p.voice.map((v) => [v.kind, v.i, v.at, v.dur]), [["ar", 0, 0.25, 3], ["ar", 1, 3.25, 4], ["ar", 2, 7.95, 5]]);
+  // Чтец и перевод после аята: перевод каждого аята блока — после обоих, с обычным коротким промежутком.
+  const both = previewTimeline(ayahs, [3, 4, 5], { joins, read: "both", trSec: () => 2 });
+  const v = both.voice.map((x) => [x.kind, x.i, x.at]);
+  assert.deepEqual(v.slice(0, 4), [["ar", 0, 0.25], ["ar", 1, 3.25], ["tr", 0, 0.25 + 7 + AYAH_TR_GAP_SEC], ["tr", 1, 0.25 + 7 + AYAH_TR_GAP_SEC * 2 + 2]]);
+  assert.equal(both.spans[2]!.start, 0.25 + 7 + AYAH_TR_GAP_SEC + 2 * 2 + AYAH_TR_GAP_SEC + AYAH_GAP_SEC);
+  // Перевод в конце: блок тоже вместе, перевод блока одной строкой.
+  const end = previewTimeline(ayahs, [3, 4, 5], { joins, read: "both", trWhen: "end", trSec: () => 2 });
+  assert.deepEqual(end.groups, [[0, 1], [2]]);
+  assert.equal(end.voice.filter((x) => x.kind === "tr").length, 3);
+  // Как ролик: не связывает после каждого предложения и когда звучит только перевод.
+  assert.equal(previewTimeline(ayahs, [3, 4, 5], { joins, read: "both", trWhen: "part", trSec: () => 2 }).groups, undefined);
+  assert.equal(previewTimeline(ayahs, [3, 4, 5], { joins, read: "tr", trSec: () => 2 }).groups, undefined);
+  assert.equal(previewTimeline(ayahs, [3, 4, 5], { joins: [false, false, false] }).groups, undefined);
+});
+
+test("«Затихание на стыках»: схема, настройки страницы и формула громкости (Mi 2026-12-20)", async () => {
+  const { AyahFadeSchema, ayahFadeGain, ayahFadeLen, ayahFadeInLen, AYAH_FADE_SEC, AYAH_FADE_IN_SEC, parseQuranPrefs, newcomerDefaults } = await import("./index.ts");
+  // По умолчанию (Mi 2026-12-20 вечером): в начале 0,1 с, в конце 0,3 с.
+  assert.equal(AYAH_FADE_IN_SEC.def, 0.1);
+  assert.equal(AYAH_FADE_SEC.def, 0.3);
+  assert.equal(AyahFadeSchema.safeParse({ db: 30, sec: 0.3, inSec: 0 }).success, true);
+  assert.equal(AyahFadeSchema.safeParse({ db: 30, sec: 0.3, inSec: 3 }).success, false);
+  assert.equal(ayahFadeInLen(0.1, { db: 30, sec: 0.3, inSec: 1 }), 0.05);
+  assert.equal(ayahFadeInLen(4, { db: 30, sec: 0.3 }), 0);
+  assert.equal(AyahFadeSchema.safeParse({ db: 30, sec: 0.5 }).success, true);
+  assert.equal(AyahFadeSchema.safeParse({ db: 90, sec: 0.5 }).success, false);
+  assert.equal(AyahFadeSchema.safeParse({ db: 30, sec: 5 }).success, false);
+  assert.equal(AyahFadeSchema.safeParse({ db: "30); drop", sec: 0.5 }).success, false);
+  const base = { reciter: "ar.alafasy", ranges: [{ surah: 1, from: 1, to: 2 }], ayahs: [{ key: "1:1", n: 1, ar: "بِسْمِ", tr: "" }] };
+  assert.deepEqual(QuranPartSchema.parse({ ...base, stopFade: { db: 24, sec: 1 } }).stopFade, { db: 24, sec: 1 });
+  assert.equal(QuranPartSchema.parse(base).stopFade, undefined);
+  // Настройка владельца сохраняется у него, но новичкам по умолчанию не достаётся.
+  assert.deepEqual(parseQuranPrefs({ stopFade: { on: true, db: 30, sec: 0.5 } }).stopFade, { on: true, db: 30, sec: 0.5 });
+  assert.equal(parseQuranPrefs({ stopFade: { on: true, db: 300, sec: 0.5 } }).stopFade, undefined);
+  assert.equal(newcomerDefaults({ stopFade: { on: true, db: 30, sec: 0.5 } }).stopFade, undefined);
+  // Громкость падает ровно по децибелам: середина −15 дБ, конец −30 дБ; не дольше половины аята.
+  assert.ok(Math.abs(20 * Math.log10(ayahFadeGain(0.5, 30)) + 15) < 1e-9);
+  assert.ok(Math.abs(20 * Math.log10(ayahFadeGain(1, 30)) + 30) < 1e-9);
+  assert.equal(ayahFadeGain(0, 30), 1);
+  assert.equal(ayahFadeLen(0.8, { db: 30, sec: 2 }), 0.4);
 });

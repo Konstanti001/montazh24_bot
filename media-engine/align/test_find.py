@@ -58,7 +58,7 @@ def main():
     corpus = F.Corpus(quran, vocab, fine, coarse, nc)
     rng = np.random.default_rng(7)
 
-    def noisy(words, err):
+    def noisy(words, err, rng=rng):
         out = []
         for w in words:
             for t in A.letters(w, vocab):
@@ -89,16 +89,22 @@ def main():
                 rows.append(np.log(p))
         return np.array(rows, dtype=np.float32)
 
-    def passage(s, a, b, err=0.25):
-        return noisy([w for k in range(a, b + 1) for w in quran["surahs"][s - 1]["ayahs"][k - 1]], err)
+    def passage(s, a, b, err=0.25, rng=rng):
+        return noisy([w for k in range(a, b + 1) for w in quran["surahs"][s - 1]["ayahs"][k - 1]], err, rng)
 
     istiadha = noisy("أعوذ بالله من الشيطان الرجيم".split(), 0.1)
     basm = noisy(quran["surahs"][1]["basmala"], 0.1)
+    r2 = np.random.default_rng(11)  # its own randomness: the other cases keep the letters they always had
+    amin = noisy(["آمين"], 0.05, r2)
     junk = lambda n: [int(rng.integers(2, V)) for _ in range(n)]  # noqa: E731
     cases = [
         ("Ат-Тауба 128–129", [passage(9, 128, 129)], [(9, 128, 129)]),
         ("истиаза, басмала, Марьям 1–15", [istiadha, basm, passage(19, 1, 15, 0.35)], [(19, 1, 15)]),
         ("Аль-Фатиха и конец Ат-Таубы", [istiadha, basm, passage(1, 2, 7), basm, passage(9, 128, 129)], [(1, 1, 7), (9, 128, 129)]),
+        # Prayer (Mi 2026-12-17): Al-Fatiha, «آمين», then a surah. «آمين» sounds like «الم» right after Al-Fatiha 7.
+        ("Аль-Фатиха, «Амин», Аль-Кафирун", [passage(1, 2, 7, 0.25, r2), amin, passage(109, 1, 6, 0.25, r2)], [(1, 2, 7), (109, 1, 6)]),
+        ("Аль-Фатиха, «Амин», Аль-Аля", [passage(1, 2, 7, 0.15, r2), amin, passage(87, 1, 19, 0.25, r2)], [(1, 2, 7), (87, 1, 19)]),
+        ("Аль-Фатиха и начало Аль-Бакары", [passage(1, 2, 7, 0.25, r2), amin, basm, passage(2, 1, 5, 0.25, r2)], [(1, 2, 7), (2, 1, 5)]),
         ("три последние суры подряд", [basm, passage(112, 1, 4), basm, passage(113, 1, 5), basm, passage(114, 1, 6)],
          [(112, 1, 4), (113, 1, 5), (114, 1, 6)]),
         ("Аят аль-Курси", [passage(2, 255, 255)], [(2, 255, 255)]),
@@ -127,6 +133,20 @@ def main():
     print("noise found as Quran:", fp)
     if fp:
         bad.append("noise")
+    # Heard so badly that nothing is found (Mi 2026-12-17): the weak windows still point to the place, and the words the
+    # model heard are given for reading. Each noisy word is one heard word.
+    for err in (0.45, 0.55, 0.65):
+        lp = logp_of([passage(12, 4, 8, err)])
+        hints = []
+        res = F.find(lp, vocab, 0, quran, corpus, hints=hints)
+        words = F.heard_words(lp, vocab, 0)
+        near = any(h["surah"] == 12 and 1 <= h["ayah"] <= 11 for h in hints)
+        print("weak", err, [(p["surah"], p["from"], p["to"]) for p in res], hints[:3], len(words), "words")
+        if not res and not near:
+            bad.append(f"hints {err}")
+        if not words or not all(isinstance(t, float) and w for t, w in words) or any(b[0] < a[0] for a, b in zip(words, words[1:])):
+            bad.append(f"heard {err}")
+    assert not F.heard_words(logp_of([[]]), vocab, 0)
     assert not bad, bad
     print("find ok")
 

@@ -1,4 +1,4 @@
-import { AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word } from "@montazher/shared";
+import { SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, type ZoneKey, type ZoneUnit } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -23,6 +23,8 @@ export function assText(s: string): string {
 }
 
 const SENTENCE_END = /[.!?…]$/;
+/** The ayah fading out and the translation read alone fading in, in the same card (ms; NN/g: 200–300 ms for a change of content). */
+export const SWAP_FADE_MS = 250;
 
 /** Split words into on-screen groups: at most n words, break on long gaps and sentence ends. */
 export function groupWords(words: Word[], n: number, maxGapSec = 0.6): Word[][] {
@@ -32,7 +34,15 @@ export function groupWords(words: Word[], n: number, maxGapSec = 0.6): Word[][] 
   const marked = words.some((w) => w.brk);
   for (const w of words) {
     const prev = cur.at(-1);
-    if (marked ? cur.length > 0 && w.brk : cur.length >= n || (prev && (w.start - prev.end > maxGapSec || SENTENCE_END.test(prev.w)))) {
+    // Quran: a held part stays on screen with its group; an empty word (the translation shown alone, the tafsir) is a
+    // group of its own, so the ayah's room is not kept for it.
+    if (w.hold && cur.length) { cur.push(w); continue; }
+    const empty = (x: Word | undefined) => !!x && !x.w && !x.hold;
+    // A part shown again while the translation is read (`again`) is a group of its own, as the part was.
+    if (cur.length > 0 && (empty(w) || empty(prev) || w.again)) {
+      groups.push(cur);
+      cur = [];
+    } else if (marked ? cur.length > 0 && w.brk : cur.length >= n || (prev && (w.start - prev.end > maxGapSec || SENTENCE_END.test(prev.w)))) {
       groups.push(cur);
       cur = [];
     }
@@ -224,6 +234,15 @@ const ADV: Record<string, [number, number]> = {
   "Amiri Bold": [0.347, 0.347], "Scheherazade New Bold": [0.393, 0.393], "Noto Naskh Arabic Bold": [0.384, 0.384],
   "Lateef Bold": [0.262, 0.262], "Noto Kufi Arabic ExtraBold": [0.539, 0.539],
   "Tenor Sans": [0.544, 0.693], Forum: [0.447, 0.53], "Cormorant Garamond SemiBold": [0.435, 0.605],
+  // Looks with the theme (2026-12-17), the same HarfBuzz count.
+  "Harmattan Bold": [0.355, 0.355], "IBM Plex Sans Arabic Bold": [0.415, 0.415], "Noto Sans Arabic Bold": [0.451, 0.451],
+  "Alice Regular": [0.5, 0.604], "Lora Bold": [0.54, 0.64],
+  // The translations of the looks from 2026-12-16 and the fonts to pick on the single screen (2026-12-19, HarfBuzz with
+  // kerning on a Kuliev sample; the same count gives the entries above within 1–2 %). Without them a short translation was
+  // measured as two lines and the block stood half a line off the card.
+  "Prata Regular": [0.54, 0.69], "Old Standard TT Bold": [0.489, 0.663], "El Messiri Bold": [0.493, 0.597], "Ysabeau SemiBold": [0.462, 0.617],
+  // The translations of the looks with black bars (2026-12-21, PIL + raqm on a Kuliev sample, as above).
+  "Golos Text Bold": [0.538, 0.634], "Playfair Display Bold": [0.525, 0.634], "Rubik Bold": [0.547, 0.625], "Jost Bold": [0.52, 0.639],
 };
 /**
  * «Узор» (Mi 2026-12-16): the end-of-ayah ornament of Scheherazade New Bold with the number inside, a glyph per number
@@ -291,12 +310,31 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
   return runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" ");
 }
 
-export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: ReelLabel[] } = {}): string {
+/**
+ * What the reel's layout says back to the caller: where the logo's middle went (share of the frame's height) when it
+ * stands in the column of captions of a Quran card look (see the zone pass in `buildAss`).
+ */
+export interface AssLayout {
+  logoY?: number;
+}
+
+/**
+ * `opts.logo`: the height of the logo picture in the frame (px), when the logo is drawn over the reel; a Quran card look
+ * puts a logo at its standard middle place into the column of captions, and `opts.out.logoY` then says where it goes.
+ */
+export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: ReelLabel[]; logo?: { h: number }; qr?: { w: number; h?: number; layout?: string; x?: number; y?: number; bottom?: boolean; from?: number; to?: number | null }; out?: AssLayout } = {}): string {
   const s = b.subtitles;
+  /**
+   * A look of the Quran single screen (Mi 2026-12-18; the server sets `zones`, empty when nothing was moved): its
+   * captions are laid out like the card on the page (zone pass below) and the text block may be moved up or down.
+   */
+  const Z = s.zones;
   // Layers switched off in the style editor are not drawn (and leave no room for themselves).
   const translation = translationIn && s.translation.on ? translationIn : undefined;
   const mainOn = s.enabled && s.mainOn;
   const { w: W, h: H } = frameSize(b);
+  /** The look's black bars: the window's own top and bottom in a tall frame (Mi 2026-12-21), or the cinema bars. */
+  const fb = frameBars(s.deco, W, H);
   let marginV = Math.round((1 - s.positionY) * H);
   // Across the frame: the text is centred between the side margins, so uneven margins move its middle.
   const { cx, ml, mr } = lineBox(s.positionX, s.lineW, W);
@@ -319,16 +357,29 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const headRaw = s.headLook === "translation" ? { uppercase: t.uppercase, fx: t.fx } : { uppercase: s.uppercase, fx: s.fx };
   const tt = titleLook(s.title, { ...head_, ...headRaw });
   const title: Layer = { font: tt.font, sizePx: tt.sizePx, color: tt.color, outlineColor: tt.outlineColor, outlinePx: tt.outlinePx, shadow: s.title.shadow ?? s.shadow, fx: shearFx(cameraFx(tt.fx)) };
-  const titleMv = Math.round((1 - s.title.positionY) * H);
+  let titleMv = Math.round((1 - s.title.positionY) * H);
   const { cx: titleCx, ml: titleMl, mr: titleMr } = lineBox(s.title.positionX, s.title.lineW, W);
-  const titleOrg = { x: titleCx, y: H - titleMv - title.sizePx * 0.5 };
+  let titleOrg = { x: titleCx, y: H - titleMv - title.sizePx * 0.5 };
   const titleText = (text: string) => (tt.uppercase ? text.toUpperCase() : text).split(/\s+/);
+  // «Тема» (Mi 2026-12-17): the title's look. Alone it stands in the title's place at its size; with the title on
+  // screen, a smaller line right under the title's last line (the title grows upwards from its baseline, so under it
+  // there is always room it does not take). Numbers: `topicSizePx` and its note in @montazher/shared. A theme moved
+  // apart from the title on the single screen (`Z.topic`) is no subheading any more and keeps its own size (Mi 2026-12-20).
+  const headOn = s.title.on && (opts.labels ?? []).some((l) => l.big && assText(l.text));
+  const topicPx = topicSizePx(title.sizePx, headOn && !Z?.topic);
+  const topic: Layer = { ...title, sizePx: topicPx, outlinePx: topicPx !== title.sizePx ? Math.round(title.outlinePx * (topicPx / title.sizePx) * 10) / 10 : title.outlinePx };
+  const topicGap = Math.round(topicPx * TOPIC_GAP_EM);
+  const topicAlign = headOn ? assAlign(s.title.align) + 6 : assAlign(s.title.align);
+  let topicMv = headOn ? H - titleMv + topicGap : titleMv;
+  let topicOrg = headOn ? { x: titleCx, y: H - titleMv + topicGap + topicPx * 0.5 } : titleOrg;
   // The surah and ayah name: small, straight; the style may give it its own font, size, colour and spaced letters.
   const ls = s.label;
   const labelFx0 = cameraFx(s.headLook === "translation" ? t.fx : s.fx);
   const label: Layer = {
     ...head_, font: ls.font !== "auto" ? ls.font : head_.font, sizePx: ls.sizePx || Math.max(28, Math.round(head_.sizePx * 0.55)), color: ls.color || head_.color,
-    fx: { ...labelFx0, rotate: 0, tilt: 0, turn: 0, skewY: 0, slant: 0, ...(ls.spacing ? { spacing: ls.spacing } : {}) },
+    fx: { ...labelFx0, rotate: 0, tilt: 0, turn: 0, skewY: 0, slant: 0, ...(ls.spacing ? { spacing: ls.spacing } : {}),
+      // The card draws the name straight even when the ayah is stretched («Стандартный»: 125 × 150 %), so the reel does too.
+      ...(Z ? { scaleX: 100, scaleY: 100 } : {}) },
   };
   const labelUpper = ls.uppercase ?? false;
   // The reciter's name: its own small layer, in the main line's outline colour for its glow.
@@ -349,7 +400,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   // Long text is measured closer to the real width (measured on Ayat al-Kursi: Arabic letters are narrow), with a small reserve.
   const per = (text: string) => (!opts.fit ? 0.5 : /[\u0600-\u06FF]/.test(text) ? 0.34 : 0.44);
   const linesOf = (text: string, l: Layer, room = avail) => Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * l.sizePx * per(text) * (l.fx.scaleX / 100)) / room));
-  const groups0 = groupWords(words, s.wordsOnScreen).map((g) => g.map((w) => w.w).join(" "));
+  /** The text a group of words shows (a held part's empty word adds nothing). */
+  const groupText = (g: Word[]) => g.map((w) => w.w).filter(Boolean).join(" ");
+  const groups0 = groupWords(words, s.wordsOnScreen).map(groupText).filter(Boolean);
   // Arabic with vowel marks needs taller lines.
   const mainLead = opts.fit ? 1.65 : 1.3;
   let trLines = 1, mainLines = 1, trH = 0, mainH = 0;
@@ -385,20 +438,35 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     }
     if (ownY === null || place === "below" || place === "above" || !translation || !mainOn) marginV = Math.round(Math.max(H * 0.05, Math.min(marginV, H * 0.94 - total())));
   }
-  const subMarginV = translation && place === "below" ? marginV + trH : marginV;
-  const trMarginV = place === "below" ? marginV : place === "above" ? marginV + (mainOn ? mainH : 0) : Math.round((1 - (place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place])) * H);
-  // A free translation is a layer of its own: its middle across the frame is its own too.
-  const trCx = place === "free" ? ownBox.cx : cx;
-  const trMl = place === "free" ? ownBox.ml : ml, trMr = place === "free" ? ownBox.mr : mr;
-
-  /** Where the label of [start, end) goes: ASS alignment, MarginV and the middle of its line (for its \\org). */
-  const timedGroups = groupWords(words, s.wordsOnScreen);
   /**
    * The block in the very middle of the frame (Quran looks, Mi 2026-12-13: «если 9/16, то 16 на 2 разделить и всё
    * центрировать»). Each moment is measured on its own text with the letter widths measured on the fonts, and the
    * ayah, the translation, the label, the line and the card all take their places from it.
    */
   const centered = !!s.deco?.center && (!translation || place === "below");
+  /**
+   * The text moved up or down with a finger on the card (Quran single screen, `blockDy`: share of the frame's height,
+   * + = down): the ayah, the translation and everything that follows them (the label at the block, the card, the line)
+   * move together, and the block stays inside the frame.
+   */
+  const blockDy = Z ? Math.round((s.blockDy ?? 0) * H) : 0;
+  let trOwnDy = 0;
+  if (blockDy && !centered) {
+    const tied = translation && (place === "below" || place === "above") ? trH : 0;
+    const room = (mainOn ? mainH : 0) + tied;
+    const mv = Math.round(Math.max(H * 0.02, Math.min(marginV - blockDy, H * 0.98 - room)));
+    trOwnDy = marginV - mv;
+    marginV = mv;
+  }
+  const subMarginV = translation && place === "below" ? marginV + trH : marginV;
+  const trMarginV = place === "below" ? marginV : place === "above" ? marginV + (mainOn ? mainH : 0)
+    : Math.max(0, Math.round((1 - (place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place])) * H) - trOwnDy);
+  // A free translation is a layer of its own: its middle across the frame is its own too.
+  const trCx = place === "free" ? ownBox.cx : cx;
+  const trMl = place === "free" ? ownBox.ml : ml, trMr = place === "free" ? ownBox.mr : mr;
+
+  /** Where the label of [start, end) goes: ASS alignment, MarginV and the middle of its line (for its \\org). */
+  const timedGroups = groupWords(words, s.wordsOnScreen);
   const visLines = (text: string, l: Layer, room: number, upper: boolean) => {
     const f = fontInfo(l.font), a = ADV[f.id];
     const px = a ? a[upper ? 1 : 0]! * f.k * f.css * l.sizePx : 0.5 * l.sizePx;
@@ -406,15 +474,153 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   };
   /** libass gives every line of a layer the height of its font size. */
   const lineH = (l: Layer) => fontSize(l.font, l.sizePx);
+  const tall = (l: Layer) => lineH(l) * ((l.fx.scaleY || 100) / 100);
+  /** Where the zone pass put the captions (px); null = where the style puts them. */
+  let labelTop: number | null = null, headBottom: number | null = null, topicTop: number | null = null, recBottom: number | null = null;
+  /** «Источник» (Mi 2026-12-22): the footnote stands at its own place, or where the zone pass put it. */
+  const srcCap = (opts.labels ?? []).find((l) => l.kind === "source" && l.rows?.length), srcAt = sourcePlace(s.deco, W, H);
+  let srcBottom = srcAt.bottom;
+  let labelPlace = ls.place, fixedLineY = s.deco.positionY * H;
+  /**
+   * Quran single screen (Mi 2026-12-18: «все слои регулируются: тему, номер аята, чтеца, заголовок, логотип можно
+   * перенести вверх или вниз»): the captions stand in two zones, over the ayah and under it, each at its own place or
+   * where the person put it, and never on each other. The same pass as the card on the page (`stackZones` in
+   * packages/shared/src/zones.ts; the page measures its lines, the reel takes the font sizes), the same captions as
+   * there: «lb» the surah and ayah label, «ln» the line at its own height, «hd» the title with its theme hanging under
+   * it (or the theme alone in the title's place), «tp» the theme moved apart, «logo», «rec» the reciter's name.
+   */
+  if (Z) {
+    const all = opts.labels ?? [];
+    const zOf = (y: number): "top" | "bottom" => (y < 0.5 ? "top" : "bottom");
+    const labTexts = all.filter((l) => !l.big && !l.kind).map((l) => assText(l.text)).filter(Boolean);
+    const headTexts = s.title.on ? all.filter((l) => l.big).map((l) => assText(l.text)).filter(Boolean) : [];
+    const topicTexts = all.filter((l) => l.kind === "topic").map((l) => assText(l.text)).filter(Boolean);
+    const room = Math.max(200, W - titleMl - titleMr);
+    const rows = (texts: string[], l: Layer) => Math.max(1, ...texts.map((x) => visLines(x, l, room, !!tt.uppercase)));
+    /** A moved caption keeps its top edge in the upper zone and its bottom edge in the lower one; without a height it
+     *  joins the column from the ayah's side (the 10 % here only tell the pass the side, as on the card). */
+    const spot = (k: ZoneKey, natural: "top" | "bottom", top: number, h: number) => {
+      const a = Z[k];
+      if (!a || a.z === "ayah") return { z: natural, moved: false, inner: false, top };
+      if (a.y === null) return { z: a.z, moved: true, inner: true, top: a.z === "top" ? 0.1 * H : 0.9 * H - h };
+      return { z: a.z, moved: true, inner: false, top: a.z === "top" ? a.y * H : a.y * H - h };
+    };
+    const units: (ZoneUnit & { put: (dy: number) => void })[] = [];
+    // A QR code in a top corner (not on a window's edge) stays put; captions that would run into it go under it. Put at
+    // the bottom («Настройки → QR-код»), it stays put there and the captions of the bottom go over it.
+    const qz = opts.qr;
+    if (qz?.h && qz.y !== undefined && !(fb.window && fb.top > 0)) units.push({ id: "qr", z: qz.bottom ? "bottom" : "top", fixed: true, top: qz.y, bottom: qz.y + qz.h, h: qz.h, put: () => {} });
+    const d = s.deco;
+    // The card's line is 0.3 % of the frame's width thick; the reel draws its own, about as thick, at the same height.
+    const lineTh = Math.max(1, 0.003 * W);
+    const hasHead = headTexts.length > 0 || topicTexts.length > 0;
+    // «Подпись внизу»: the gold line over the theme at the bottom goes wherever the theme goes.
+    const lineWithHead = d.line === "fixed" && s.title.positionY >= 0.5 && d.positionY < s.title.positionY && hasHead;
+    const lz = labTexts.length ? (Z.label ? Z.label.z : ls.place === "top" ? zOf(ls.positionY) : "ayah") : null;
+    if (lz === "ayah" && ls.place === "top") labelPlace = "below";
+    if (lz && lz !== "ayah") {
+      const h = tall(label), p = spot("label", lz, ls.positionY * H, h);
+      units.push({ id: "lb", ...p, bottom: p.top + h, h, put: (dy) => { labelTop = p.top + dy; } });
+    }
+    if (d.line === "fixed" && !lineWithHead) {
+      const y = d.positionY * H;
+      units.push({ id: "ln", z: zOf(d.positionY), top: y, bottom: y + lineTh, h: lineTh, put: (dy) => { fixedLineY = y + dy; } });
+    }
+    const sepTopic = headTexts.length > 0 && topicTexts.length > 0 && !!Z.topic;
+    const topicH = tall(topic) * rows(topicTexts, topic);
+    if (hasHead) {
+      const own = headTexts.length ? title : topic;
+      const headH = tall(own) * rows(headTexts.length ? headTexts : topicTexts, own);
+      const hang = headTexts.length > 0 && topicTexts.length > 0 && !sepTopic;
+      const p = spot(headTexts.length ? "head" : "topic", zOf(s.title.positionY), s.title.positionY * H - headH, headH);
+      const lineOff = lineWithHead ? (s.title.positionY - d.positionY) * H : 0;
+      units.push({ id: "hd", ...p, top: Math.min(p.top, p.top + headH - lineOff), bottom: p.top + headH + (hang ? topicGap + topicH : 0), h: headH,
+        put: (dy) => { headBottom = p.top + headH + dy; if (lineWithHead) fixedLineY = headBottom - lineOff; } });
+    }
+    if (sepTopic) {
+      const p = spot("topic", zOf(s.title.positionY), 0, topicH);
+      units.push({ id: "tp", ...p, bottom: p.top + topicH, h: topicH, put: (dy) => { topicTop = p.top + dy; } });
+    }
+    const lg = b.overlay.logo;
+    if (opts.logo && opts.logo.h > 0 && lg.enabled && logoInStack(lg)) {
+      const h = opts.logo.h, base = logoBaseY(lg, H, h);
+      // A QR code on the window's top edge stands in the logo's middle place: the logo goes under it.
+      const edge = opts.qr?.h && fb.window && fb.top > 0 ? fb.top + opts.qr.h / 2 / H : fb.top;
+      const y = logoDesignY(base, ls.place === "top" && labTexts.length ? ls.positionY : null, edge);
+      const p = spot("logo", zOf(base), y * H - h / 2, h);
+      units.push({ id: "logo", ...p, bottom: p.top + h, h, put: (dy) => { if (opts.out) opts.out.logoY = Math.round(((p.top + dy + h / 2) / H) * 10000) / 10000; } });
+    }
+    if (all.some((l) => l.kind === "reciter" && assText(l.text))) {
+      const h = tall(reciter), p = spot("rec", zOf(rs.positionY), rs.positionY * H - h, h);
+      units.push({ id: "rec", ...p, bottom: p.top + h, h, put: (dy) => { recBottom = p.top + h + dy; } });
+    }
+    if (srcCap) {
+      const h = sourceHeight({ rows: srcCap.rows! }), p = spot("src", "bottom", srcAt.bottom - h, h);
+      units.push({ id: "src", ...p, bottom: p.top + h, h, put: (dy) => { srcBottom = Math.round(p.top + h + dy); } });
+    }
+    stackZones(units, H, 0).forEach((dy, i) => units[i]!.put(dy));
+    if (headBottom !== null) {
+      if (headOn) {
+        titleMv = Math.round(H - headBottom);
+        titleOrg = { x: titleCx, y: headBottom - title.sizePx * 0.5 };
+        if (!sepTopic) {
+          topicMv = Math.round(headBottom + topicGap);
+          topicOrg = { x: titleCx, y: headBottom + topicGap + topicPx * 0.5 };
+        }
+      } else {
+        topicMv = Math.round(H - headBottom);
+        topicOrg = { x: titleCx, y: headBottom - topicPx * 0.5 };
+      }
+    }
+    if (topicTop !== null) {
+      topicMv = Math.round(topicTop);
+      topicOrg = { x: titleCx, y: topicTop + topicPx * 0.5 };
+    }
+  }
+  /**
+   * The title and «Тема» never run into the surah and ayah label standing at its own height (Mi 2026-12-17: «тема на
+   * заголовок налезла… тему вниз поставить»). The looks keep them apart in 9:16; a lower frame (4:5, 1:1, 16:9) has
+   * less height for the same letters, and then the title with its theme moves right under the label.
+   * (A look of the single screen has the zone pass above instead.)
+   */
+  const headShift = Z ? 0 : (() => {
+    const all = opts.labels ?? [];
+    if (ls.place !== "top" || !all.some((l) => !l.big && !l.kind && assText(l.text))) return 0;
+    const room = Math.max(200, W - titleMl - titleMr);
+    const heads = s.title.on ? [...all.filter((l) => l.big).map((l) => l.text), b.overlay.titleCard.text].map(assText).filter(Boolean) : [];
+    const topics = all.filter((l) => l.kind === "topic").map((l) => assText(l.text)).filter(Boolean);
+    if (!heads.length && !topics.length) return 0;
+    const linesOf_ = (texts: string[], l: Layer) => Math.max(0, ...texts.map((x) => visLines(x, l, room, !!tt.uppercase)));
+    const base = H - titleMv;
+    const headH = tall(title) * linesOf_(heads, title);
+    const topicH = tall(topic) * linesOf_(topics, topic);
+    // The head block: the title over its baseline and the theme right under it, or the theme alone in the title's place.
+    const top = headOn ? base - headH : base - topicH;
+    const bottom = headOn ? base + (topicH ? topicGap + topicH : 0) : base;
+    const labTop = ls.positionY * H, labBottom = labTop + tall(label), gap = Math.round(label.sizePx * LABEL_HEAD_GAP_EM);
+    if (bottom <= labTop - gap || top >= labBottom + gap) return 0;
+    return Math.round(labBottom + gap - top);
+  })();
+  if (headShift) {
+    titleMv -= headShift;
+    titleOrg = { ...titleOrg, y: titleOrg.y + headShift };
+    topicMv = headOn ? topicMv + headShift : titleMv;
+    topicOrg = headOn ? { ...topicOrg, y: topicOrg.y + headShift } : titleOrg;
+  }
   const geomAt = (a: number, b: number): { main: [number, number] | null; tr: [number, number] | null; subMV: number; trMV: number; oneMain: boolean; oneTr: boolean } => {
     const t0 = (a + b) / 2;
     const g = mainOn ? timedGroups.find((x, i) => x[0]!.start <= t0 && t0 < Math.min(x.at(-1)!.end + 0.25, timedGroups[i + 1]?.[0]?.start ?? Infinity)) : undefined;
     const tl = translation?.lines.find((x) => x.start <= t0 && t0 < x.end + 0.3);
-    const mL = g ? visLines(g.map((w) => w.w).join(" "), main, W - ml - mr, s.uppercase) : 0;
+    // The translation read alone (an empty first line): no room for the ayah, the translation alone in the middle.
+    const gt = g ? groupText(g) : "";
+    const mL = gt ? visLines(gt, main, W - ml - mr, s.uppercase) : 0;
     const tL = tl ? visLines(tl.text, tr, W - trMl - trMr, !!t.uppercase) : 0;
     const mh = lineH(main) * mL, th = lineH(tr) * tL;
     const gap = mh && th ? tr.sizePx * (s.deco.line === "between" ? 1.1 : 0.45) : 0;
-    const top = (H - mh - gap - th) / 2;
+    // Moved with a finger on the card (`blockDy`), the block keeps its moment-by-moment centring and stays inside the frame.
+    // In a window between bars of its own the block stands in the window's middle (`centerY`), else in the frame's.
+    const mid = fb.centerY * H - (mh + gap + th) / 2;
+    const top = blockDy ? Math.max(Math.min(mid, H * 0.02), Math.min(mid + blockDy, Math.max(mid, H * 0.98 - mh - gap - th))) : mid;
     return {
       main: mh ? [top, top + mh] : null, tr: th ? [top + mh + gap, top + mh + gap + th] : null,
       subMV: Math.round(H - top - mh), trMV: Math.round(H - top - mh - gap - th), oneMain: mL === 1, oneTr: tL === 1,
@@ -441,9 +647,9 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       }
     }
     const during = (a: number, b: number) => a < end && b > start;
-    const mg = timedGroups.filter((g) => during(g[0]!.start, g.at(-1)!.end));
+    const mg = timedGroups.filter((g) => during(g[0]!.start, g.at(-1)!.end) && groupText(g));
     const tl = translation ? translation.lines.filter((x) => during(x.start, x.end)) : [];
-    const mainL = Math.max(1, ...mg.map((g) => linesOf(g.map((w) => w.w).join(" "), main)));
+    const mainL = Math.max(1, ...mg.map((g) => linesOf(groupText(g), main)));
     const trL = Math.max(1, ...tl.map((x) => linesOf(x.text, tr, trAvail())));
     const mainBottom = H - subMarginV, trBottom = H - trMarginV;
     return {
@@ -453,12 +659,14 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   };
   const labelAt = (start: number, end: number): { an: number; mv: number; y: number } => {
     const gap = Math.round(label.sizePx * 0.7);
-    if (ls.place === "top") return { an: 8, mv: Math.round(ls.positionY * H), y: ls.positionY * H + label.sizePx * 0.5 };
+    // In the column of captions of a single screen look: where the zone pass put it.
+    if (labelTop !== null) return { an: 8, mv: Math.round(labelTop), y: labelTop + label.sizePx * 0.5 };
+    if (labelPlace === "top") return { an: 8, mv: Math.round(ls.positionY * H), y: ls.positionY * H + label.sizePx * 0.5 };
     const bk = blockAt(start, end, true);
     const boxes = [bk.main, bk.tr].filter((x): x is [number, number] => !!x);
     const tops = boxes.map((x) => x[0]), bottoms = boxes.map((x) => x[1]);
     if (!tops.length) return { an: 8, mv: Math.round(ls.positionY * H), y: ls.positionY * H + label.sizePx * 0.5 };
-    if (ls.place === "above") {
+    if (labelPlace === "above") {
       const bottom = Math.max(label.sizePx * 1.3, Math.min(...tops) - gap * 0.4);
       return { an: 2, mv: Math.round(H - bottom), y: bottom - label.sizePx * 0.5 };
     }
@@ -476,9 +684,55 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const fill = (hex: string, opacity: number) => `\\c${assColor(hex)}&\\1a&H${Math.round((1 - opacity) * 255).toString(16).padStart(2, "0").toUpperCase()}&\\bord0\\shad0`;
     const rect = (x1: number, y1: number, x2: number, y2: number) => `m ${Math.round(x1)} ${Math.round(y1)} l ${Math.round(x2)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y2)} ${Math.round(x1)} ${Math.round(y2)}`;
     // Cinema bars: over the picture for the whole reel, under all the text (the label and the name sit on them).
-    if (d.bars > 0) {
-      const bh = Math.round(d.bars * H);
-      shape(0, reelEnd, 0, fill("#000000", 1), `${rect(0, 0, W, bh)} ${rect(0, H - bh, W, H)}`);
+    if (fb.top > 0 || fb.bottom > 0) {
+      const tb = Math.round(fb.top * H), bb = Math.round(fb.bottom * H);
+      shape(0, reelEnd, 0, fill("#000000", 1), [tb ? rect(0, 0, W, tb) : "", bb ? rect(0, H - bb, W, H) : ""].filter(Boolean).join(" "));
+      // The window's edge (Mi 2026-12-21): a soft fade of the black into the picture, 150 px in 50 steps of 3 px
+      // (2 % of opacity each: no bands), or a thin gold thread fading out at the frame's sides, cut around the QR code
+      // that stands in the middle of the top edge.
+      if (fb.window && fb.edge === "soft") {
+        const n = 50, step = Math.round(H * 0.0016 * 0.9) || 3;
+        for (let i = 0; i < n; i++) {
+          const op = 1 - (i + 0.5) / n;
+          if (tb) shape(0, reelEnd, 0, fill("#000000", op), rect(0, tb + i * step, W, tb + (i + 1) * step));
+          if (bb) shape(0, reelEnd, 0, fill("#000000", op), rect(0, H - bb - (i + 1) * step, W, H - bb - i * step));
+        }
+      }
+      if (fb.window && fb.edge === "gold") {
+        const th = Math.max(2, Math.round(H * 0.0016));
+        const thread = (y: number, cut: number, mid: number, t0: number, t1: number) => {
+          if (t1 <= t0) return;
+          const runs: [number, number][] = cut ? [[0, mid - cut], [mid + cut, W]] : [[0, W]];
+          const ramp = W * 0.1;
+          for (const [a, b] of runs) {
+            if (b <= a) continue;
+            // Bright in the middle, fading to nothing over the outer tenth of the frame (four steps).
+            const mid1 = Math.max(a, ramp), mid2 = Math.min(b, W - ramp);
+            if (mid2 > mid1) shape(t0, t1, 0, fill(d.color, 1), rect(mid1, y - th / 2, mid2, y + th / 2));
+            for (let k = 0; k < 4; k++) {
+              const op = (k + 0.5) / 4, x1 = (k * ramp) / 4, x2 = ((k + 1) * ramp) / 4;
+              if (x2 > a && x1 < b) shape(t0, t1, 0, fill(d.color, op), rect(Math.max(a, x1), y - th / 2, Math.min(b, x2), y + th / 2));
+              if (W - x1 > a && W - x2 < b) shape(t0, t1, 0, fill(d.color, op), rect(Math.max(a, W - x2), y - th / 2, Math.min(b, W - x1), y + th / 2));
+            }
+          }
+        };
+        // The thread breaks around the QR code only while the code is on screen (all the reel, its start or its end),
+        // wherever across the frame it was moved.
+        const q = opts.qr && opts.qr.w > 0 ? opts.qr : null;
+        if (tb && q) {
+          const from = Math.max(0, q.from ?? 0), to = Math.min(reelEnd, q.to ?? reelEnd);
+          const cut = q.w / 2 + Math.round(W * 0.022), mid = q.x ?? cx;
+          thread(tb, 0, cx, 0, from);
+          thread(tb, cut, mid, from, to);
+          thread(tb, 0, cx, to, reelEnd);
+        } else if (tb) thread(tb, 0, cx, 0, reelEnd);
+        if (bb) thread(H - bb, 0, cx, 0, reelEnd);
+      }
+    }
+    // A window open at the bottom: the picture darkens under the player's captions (72 % at the bottom edge, a soft curve).
+    if (fb.shade > 0) {
+      const y0 = Math.round(H * (1 - fb.shade)), n = 60, step = (H - y0) / n;
+      for (let i = 0; i < n; i++) shape(0, reelEnd, 0, fill("#000000", 0.72 * Math.pow((i + 0.5) / n, 1.3)), rect(0, y0 + i * step, W, y0 + (i + 1) * step));
     }
     // A line, brighter in the middle and fading to the ends, with a small diamond on it.
     const line = (start: number, end: number, y: number, fade: string) => {
@@ -492,11 +746,11 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
         shape(start, end, 3, fade + fill(d.color, 1), `m ${Math.round(cx)} ${Math.round(y - r)} l ${Math.round(cx + r)} ${Math.round(y)} ${Math.round(cx)} ${Math.round(y + r)} ${Math.round(cx - r)} ${Math.round(y)}`);
       }
     };
-    if (d.line === "fixed") line(0, reelEnd, d.positionY * H, "\\fad(400,0)");
+    if (d.line === "fixed") line(0, reelEnd, fixedLineY, "\\fad(400,0)");
     if (d.plate === 0 && (d.line === "none" || d.line === "fixed")) return;
     // The text changes over time: the card and the line follow what is on screen, piece by piece.
     const times = cutTimes();
-    type Piece = { start: number; end: number; key: string; top: number; bottom: number; lineY: number | null };
+    type Piece = { start: number; end: number; key: string; top: number; bottom: number; lineY: number | null; ar?: boolean; solo?: boolean };
     const pieces: Piece[] = [];
     for (let i = 0; i + 1 < times.length; i++) {
       const a = times[i]!, b = times[i + 1]!;
@@ -520,7 +774,18 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       const key = `${Math.round(top)}:${Math.round(bottom)}:${lineY === null ? "" : Math.round(lineY)}`;
       const last = pieces.at(-1);
       if (last && last.key === key && Math.abs(last.end - a) < 0.01) last.end = b;
-      else pieces.push({ start: a, end: b, key, top, bottom, lineY });
+      else pieces.push({ start: a, end: b, key, top, bottom, lineY, ar: !!bk.main, solo: !bk.main && !!bk.tr });
+    }
+    // The ayah and then its translation read alone (Mi 2026-12-17: «плашку не рисовать вторую … в этой же плашке
+    // подменить арабский текст на русский»): one card over both, as big as the bigger of the two, so only the text changes.
+    for (let i = 0; i + 1 < pieces.length; i++) {
+      const p = pieces[i]!, q = pieces[i + 1]!;
+      if (!p.ar || !q.solo || q.start - p.end > 1 || p.lineY !== null || q.lineY !== null) continue;
+      let k = i + 1;
+      while (pieces[k + 1]?.solo && pieces[k + 1]!.start - pieces[k]!.end < 0.05) k++;
+      const run = pieces.slice(i, k + 1);
+      const top = Math.min(...run.map((x) => x.top)), bottom = Math.max(...run.map((x) => x.bottom));
+      pieces.splice(i, k - i + 1, { ...p, end: pieces[k]!.end, top, bottom, key: `${Math.round(top)}:${Math.round(bottom)}:`, ar: false, solo: false });
     }
     pieces.forEach((p, i) => {
       const fade = `\\fad(${i && Math.abs(pieces[i - 1]!.end - p.start) < 0.01 ? 0 : 250},${pieces[i + 1] && Math.abs(pieces[i + 1]!.start - p.end) < 0.01 ? 0 : 200})`;
@@ -555,8 +820,10 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     styleLine("Sub", main, assAlign(s.align), subMarginV, active, Math.max(0, ml + subShift), Math.max(0, mr - subShift)),
     styleLine("Tr", tr, assAlign(t.align), trMarginV, active, Math.max(0, trMl + trShift), Math.max(0, trMr - trShift)),
     styleLine("Title", title, assAlign(s.title.align), titleMv, active, Math.max(0, titleMl + titleShift), Math.max(0, titleMr - titleShift)),
+    styleLine("Topic", topic, topicAlign, topicMv, active, Math.max(0, titleMl + titleShift), Math.max(0, titleMr - titleShift)),
     styleLine("Label", label, 8, Math.round(ls.positionY * H), active),
-    styleLine("Reciter", reciter, 2, Math.round((1 - rs.positionY) * H), active),
+    styleLine("Reciter", reciter, 2, Math.round(H - (recBottom ?? rs.positionY * H)), active),
+    `Style: Source,${SOURCE_LOOK.text},${r1(SOURCE_LOOK.em * SOURCE_LOOK.lh)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,-1`,
     // Shapes (lines, bars, the card): drawn with \\p1 at their own place, no outline or shadow of their own.
     "Style: Deco,Arial,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,-1",
     "",
@@ -585,8 +852,10 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const gm = centered ? geomAt(start, end) : null;
     const mv = gm ? (style === "Sub" ? gm.subMV : gm.trMV) : 0;
     // A line measured as one line stays one line (libass would otherwise break a line that is a little longer than
-    // measured, and the block would no longer be where the card, the line and the label are).
-    if (gm && (style === "Sub" ? gm.oneMain : gm.oneTr)) extra = `\\q2${extra}`;
+    // measured, and the block would no longer be where the card, the line and the label are). A window look with the
+    // translation on the black («Квадрат и титры») is measured the same way, though its block is not centred.
+    const g1 = gm ?? (fb.window && opts.fit ? geomAt(start, end) : null);
+    if (g1 && (style === "Sub" ? g1.oneMain : g1.oneTr)) extra = `\\q2${extra}`;
     const org = style === "Sub" ? { x: cx, y: H - (mv || subMarginV) - l.sizePx * 0.5 } : { x: trCx, y: H - (mv || trMarginV) - l.sizePx * 0.5 };
     const base0 = fxTags(l, org);
     const fx = base0 + (at ? animTags(a, l, at) : "");
@@ -628,11 +897,36 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       if (glow) lines.push(`Dialogue: 6,${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{${f0}${fx}${ag}${glow}}${markWords(titleText(text), title, s.arabicFont, fx + ag + glow)}`);
       lines.push(`Dialogue: ${glow ? 7 : 6},${assTime(l.start)},${assTime(l.end)},Title,,0,0,0,,{${f0}${fx}${a}}${markWords(titleText(text), title, s.arabicFont, fx + a)}`);
     }
+    else if (l.kind === "topic") {
+      // One theme after another: the old one fades out, the new one fades in («Fade through»); the first comes in
+      // with the reel, the last stays to the end.
+      const first = l.start <= 0.05, last = !(opts.labels ?? []).some((o) => o.kind === "topic" && o.start >= l.end - 0.01 && o !== l);
+      const f0 = `\\fad(${first ? 150 : TOPIC_FADE_IN_MS},${last ? 0 : TOPIC_FADE_OUT_MS})`;
+      const fx = fxTags(topic, topicOrg), glow = glowTags(topic);
+      const words_ = titleText(text);
+      if (glow) lines.push(`Dialogue: 11,${assTime(l.start)},${assTime(l.end)},Topic,,0,0,0,,{${f0}${fx}${glow}}${markWords(words_, topic, s.arabicFont, fx + glow)}`);
+      lines.push(`Dialogue: ${glow ? 12 : 11},${assTime(l.start)},${assTime(l.end)},Topic,,0,0,0,,{${f0}${fx}}${markWords(words_, topic, s.arabicFont, fx)}`);
+    }
     else if (l.kind === "reciter") {
-      const glow = glowTags(reciter), fx = fxTags(reciter, { x: W / 2, y: rs.positionY * H });
+      const glow = glowTags(reciter), fx = fxTags(reciter, { x: W / 2, y: recBottom ?? rs.positionY * H });
       const words_ = (rs.uppercase ? text.toUpperCase() : text).split(/\s+/);
       if (glow) lines.push(`Dialogue: 8,${assTime(l.start)},${assTime(l.end)},Reciter,,0,0,0,,{\\fad(400,0)${fx}${glow}}${markWords(words_, reciter, s.arabicFont, fx + glow)}`);
       lines.push(`Dialogue: 9,${assTime(l.start)},${assTime(l.end)},Reciter,,0,0,0,,{\\fad(400,0)${fx}}${markWords(words_, reciter, s.arabicFont, fx)}`);
+    }
+    else if (l.kind === "source") {
+      // The footnote: a short thin line, then its rows one under another, each at its own place (no line breaks here).
+      // A soft dark halo under the letters keeps them readable on a bright picture.
+      const L = SOURCE_LOOK, rows = l.rows ?? [], at = `${assTime(l.start)},${assTime(l.end)}`, fade = `\\fad(${L.fadeMs},${L.fadeMs})`;
+      const c = (hex: string) => `\\1c${assColor(hex).replace("&H00", "&H")}&`;
+      let y = srcBottom - sourceHeight({ rows });
+      lines.push(`Dialogue: 9,${at},Deco,,0,0,0,,{${fade}\\an7\\pos(${srcAt.x},${y})${c(sourceRuleColor(s.deco))}\\bord0\\p1}m 0 0 l ${L.rule.w} 0 ${L.rule.w} ${L.rule.h} 0 ${L.rule.h}{\\p0}`);
+      y += L.rule.h + L.rule.gap;
+      for (const r of rows) {
+        const tags = `${fade}\\an7\\q2\\pos(${srcAt.x},${y})\\fs${r1(r.em * L.lh)}`;
+        const runs = r.runs.map((x) => `{\\fn${x.b ? L.bold : L.text}${c(x.b ? L.color : L.dim)}}${x.t.replace(/[\\{}\r\n]/g, "")}`).join("");
+        lines.push(`Dialogue: 8,${at},Source,,0,0,0,,{${tags}\\1a&HFF&\\3c&H000000&\\3a&H50&\\bord4\\blur6}${runs}`, `Dialogue: 9,${at},Source,,0,0,0,,{${tags}}${runs}`);
+        y += Math.round(r.em * L.lh) + L.gap;
+      }
     }
     else {
       // «Над текстом» / «Под текстом»: right over the ayah (or the translation over it) or right under the lowest line,
@@ -646,11 +940,15 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   if (mainOn) {
     const clean = words
       .map((w) => ({ ...w, w: assText(s.uppercase ? w.w.toUpperCase() : w.w) }))
-      .filter((w) => w.w.length > 0 && w.end > w.start);
-    const groups = groupWords(clean, s.wordsOnScreen);
+      .filter((w) => (w.w.length > 0 || w.hold) && w.end > w.start);
+    const groups = groupWords(clean, s.wordsOnScreen).filter((g) => g.some((w) => w.w));
     groups.forEach((g, gi) => {
       const nextGroupStart = groups[gi + 1]?.[0]?.start ?? Infinity;
       const groupEnd = Math.min(g.at(-1)!.end + 0.25, nextGroupStart);
+      const shownWords = g.filter((w) => w.w).map((x) => x.w);
+      // The ayah's last part gives its place to the translation read alone (Mi 2026-12-17: «арабский плавно исчезает,
+      // русский плавно появляется»): a soft fade-out, unless the style has its own.
+      const swap = !g.at(-1)!.hold && words.some((w) => !w.w && !w.hold && w.start >= g.at(-1)!.end - 0.01 && w.start - g.at(-1)!.end < 1);
       g.forEach((w, i) => {
         const start = w.start;
         const end = i < g.length - 1 ? g[i + 1]!.start : groupEnd;
@@ -658,10 +956,11 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
         // The entrance starts on the first line of a group and goes on over the next ones while it lasts;
         // the fade-out takes the end of the group. A growing entrance takes the place of the active word's pop.
         const off = (start - g[0]!.start) * 1000, live = off < animMs;
-        const out = outAt(s, g[0]!.start, groupEnd, start, end);
+        const out = outAt(swap && !(s.animOutMs ?? 0) ? { ...s, animOutMs: SWAP_FADE_MS } : s, g[0]!.start, groupEnd, start, end);
         const at = live || out ? { off, out } : undefined;
         const pop = s.popActiveWord && !(live && (s.anim === "zoom" || s.anim === "bounce" || s.anim === "cinema" || s.anim === "shihab" || s.anim === "away"));
-        push(start, end, "Sub", main, (after) => markWords(g.map((x) => x.w), main, s.arabicFont, after, { i, color: active, pop }), "", at);
+        // A held part (or one shown again): the same words, none of them lit, while its translation is read.
+        push(start, end, "Sub", main, (after) => markWords(shownWords, main, s.arabicFont, after, { i: w.hold || w.again ? -1 : i, color: active, pop }), "", at);
       });
     });
   }
@@ -671,8 +970,11 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     tl.forEach((l, i) => {
       const end = Math.min(l.end + 0.3, tl[i + 1]?.start ?? Infinity);
       const text = assText(t.uppercase ? l.text.toUpperCase() : l.text);
-      const out = outAt(trAnim, l.start, end, l.start, end);
-      if (end > l.start) push(l.start, end, "Tr", tr, (after) => markWords(text.split(/\s+/), tr, s.arabicFont, after), "", trAnim.anim !== "none" || out ? { off: 0, out } : undefined, trAnim);
+      // The translation read alone takes the ayah's place softly (Mi 2026-12-17), unless the style has its own entrance.
+      const alone = trAnim.anim === "none" && words.some((w) => !w.w && !w.hold && Math.abs(w.start - l.start) < 0.02);
+      const a = alone ? { ...trAnim, anim: "fade" as const, animMs: SWAP_FADE_MS } : trAnim;
+      const out = outAt(a, l.start, end, l.start, end);
+      if (end > l.start) push(l.start, end, "Tr", tr, (after) => markWords(text.split(/\s+/), tr, s.arabicFont, after), "", a.anim !== "none" || out ? { off: 0, out } : undefined, a);
     });
   }
 

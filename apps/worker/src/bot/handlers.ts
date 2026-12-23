@@ -1,7 +1,8 @@
-import { PRESETS, applyMotionEdit, applyQuickEdit, getPreset, isMotionEdit, isQuickEdit, parseBrandbook } from "@montazher/shared";
+import { PRESETS, applyMotionEdit, dalilFromStart, startSource, applyQuickEdit, getPreset, isMotionEdit, isQuickEdit, parseBrandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { createProject, getJob, isAdmin, lastDoneJob, quota, upsertUser } from "../lib/db.ts";
+import { createProject, getJob, isAdmin, isOwner, lastDoneJob, quota, upsertUser } from "../lib/db.ts";
 import { logEvent } from "../lib/events.ts";
+import { sendDalil } from "../lib/dalil.ts";
 import { createJob, jobTimeline, QuotaError, SourceGoneError } from "../lib/jobs.ts";
 import { withTextStyle } from "../lib/textstyle.ts";
 import { editBrandbookWithText } from "../lib/llm.ts";
@@ -12,6 +13,9 @@ import { escapeHtml, Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "..
 import { quranEnabled } from "../lib/quran.ts";
 import { addVoiceSample, finishClone, recordingVoice, textReelsEnabled } from "../lib/textreels.ts";
 import { disconnect, onPublishChoice, platformFromCode, PLATFORM_NAMES, sendAccounts, startPublish } from "../lib/publish.ts";
+import { sendTrends } from "../lib/yt-trends.ts";
+import { zavodMessage, zavodWebMessage } from "../factory/web.ts";
+import { appWebButton, appWebMessage, webLinkTo } from "../lib/webpass.ts";
 import { moreButtonData, pickRandomTheme, searchSounds, soundQuery, SOUND_THEMES } from "../lib/sounds.ts";
 
 interface TgFrom { id: number; username?: string; first_name?: string; language_code?: string }
@@ -48,13 +52,31 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
 
   if (msg.text?.startsWith("/start")) {
     await logEvent(env, user.id, "start", { detail: { payload: msg.text.slice(7, 70) || undefined } });
+    // «Паспорт ролика» (Mi 2026-12-19): the QR code in a reel or the link in its description opens the reel's sources.
+    const dalil = dalilFromStart(msg.text);
+    if (dalil) {
+      await sendDalil(env, msg.chat.id, dalil);
+      return;
+    }
     const q = quota(env, user);
+    // Пришли по QR-коду «Создай свой ролик» или по ссылке из описания ролика (Mi 2026-12-21): сразу вход в Коран.
+    const src = startSource(msg.text.slice(7, 70));
+    if (src && src !== "other" && src !== "qr_sources" && quranEnabled(env, user.id)) {
+      await tg.sendMessage(
+        msg.chat.id,
+        `Здравствуйте! Здесь можно собрать такой же ролик с аятами: выберите аяты, чтеца и вид, бот смонтирует сам.\n\n` +
+          (q.unlimited ? `Доступно роликов: <b>без ограничений</b> ♾` : `Доступно роликов: <b>${q.total}</b>`),
+        [[{ text: "📖 Создать ролик с аятами", web_app: { url: `${env.PUBLIC_URL}/app/quran/` } }]],
+      );
+      return;
+    }
     await tg.sendMessage(
       msg.chat.id,
       `Привет! Я монтирую короткие вертикальные ролики: вырезаю паузы, делаю субтитры, наезды и музыку.\n\n` +
         `Откройте приложение, чтобы выбрать стиль и загрузить видео, или просто пришлите видео сюда (до 20 МБ).\n\n` +
         (q.unlimited ? `Доступно роликов: <b>без ограничений</b> ♾` : `Доступно роликов: <b>${q.total}</b>`),
-      openAppKeyboard(env),
+      // Владельцу ещё ссылка на всё приложение для ярлыка на экране «Домой» (Mi 2026-12-21).
+      isOwner(env, user.id) ? [...openAppKeyboard(env), [appWebButton]] : openAppKeyboard(env),
     );
     return;
   }
@@ -73,6 +95,18 @@ export async function handleUpdate(env: Env, update: TgUpdate): Promise<void> {
   if (/^\/sounds?(@\w+)?(\s|$)/.test(msg.text ?? "") && isAdmin(env, user.id)) {
     const words = msg.text!.replace(/^\/sounds?(@\w+)?/, "").trim();
     await sendSounds(env, msg.chat.id, words || null, 1);
+    return;
+  }
+  if (/^\/trends(@\w+)?(\s|$)/.test(msg.text ?? "") && (isOwner(env, user.id) || isAdmin(env, user.id))) {
+    await tg.sendMessage(msg.chat.id, "📈 Собираю, что залетает на YouTube за неделю. Это займёт около минуты.");
+    await sendTrends(env, [msg.chat.id]);
+    return;
+  }
+  // «Контент-завод» (Mi 2026-12-19): только владельцу. Кнопка открывает циклы в Telegram, ссылка — в браузере компьютера.
+  if (/^\/zavod(@\w+)?(\s|$)/.test(msg.text ?? "") && isOwner(env, user.id)) {
+    // Mi 2026-12-20: главный вход — внутри бота (кнопка и плитка на главной); браузер — запасной и для ярлыка.
+    const z = zavodMessage(env);
+    await tg.sendMessage(msg.chat.id, z.text, z.keyboard);
     return;
   }
   if (/^\/accounts(@\w+)?(\s|$)/.test(msg.text ?? "")) {
@@ -175,6 +209,20 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
   }
   try {
     if (kind === "pub" || kind === "pc" || kind === "ac") return void (await onPublishCallback(env, cq.id, cq.from.id, chatId, kind, id, arg));
+    if (kind === "aw") {
+      // «Ярлык на экран «Домой»»: ссылка на всё приложение отдельным сообщением, только владельцу.
+      await tg.answerCallback(cq.id);
+      const text = await appWebMessage(env, cq.from.id);
+      if (text) await tg.sendMessage(chatId, text);
+      return;
+    }
+    if (kind === "fz") {
+      // «Контент-завод»: ссылка для браузера отдельным сообщением, только владельцу.
+      await tg.answerCallback(cq.id);
+      const text = await zavodWebMessage(env, cq.from.id);
+      if (text) await tg.sendMessage(chatId, text);
+      return;
+    }
     if (kind === "sx") {
       // «Ещё звуки» под пробным поиском Freesound (только админы).
       await tg.answerCallback(cq.id);
@@ -244,6 +292,12 @@ async function onPublishCallback(env: Env, cqId: string, userId: number, chatId:
   }
   if (kind === "pc") {
     await tg.answerCallback(cqId, await onPublishChoice(env, userId, id, arg));
+    return;
+  }
+  if (id === "web") {
+    // «Публикации» с компьютера: ссылка отдельным сообщением, только владельцу (как у «Контент-завода»).
+    await tg.answerCallback(cqId);
+    if (isOwner(env, userId)) await tg.sendMessage(chatId, `Ссылка на «Публикации» для браузера. Действует 10 минут, потом браузер запомнит вход на 30 дней.\n\n${await webLinkTo(env, userId, "/app/publish/")}`);
     return;
   }
   const p = platformFromCode(id);

@@ -8,6 +8,8 @@
  * Запись «Своя запись» (или любые выбранные аяты) сама получает тему: отрывок руку, в который попали её аяты.
  */
 import { SURAH_AYAHS } from "./quran.ts";
+import { ZUHAYLI_COUNT, ZUH_BASE, zuhOf, zuhSegment } from "./quran-zuhayli.ts";
+import { isSubtopic, SUBTOPICS, QUL_BASE, subtopicOf, subtopicSegment } from "./quran-subtopics.ts";
 
 /** Начало каждого руку: [сура, аят], по порядку. Руку n (с 1) = RUKU_STARTS[n - 1] … до начала следующего в той же суре. */
 export const RUKU_STARTS: readonly (readonly [number, number])[] = [
@@ -33,7 +35,7 @@ export const RUKU_STARTS: readonly (readonly [number, number])[] = [
   [19,51], [19,66], [19,83], [20,1], [20,25], [20,55], [20,77], [20,90], [20,105], [20,116], [20,129], [21,1], [21,11], [21,30],
   [21,42], [21,51], [21,76], [21,94], [22,1], [22,11], [22,23], [22,26], [22,34], [22,39], [22,49], [22,58], [22,65], [22,73],
   [23,1], [23,23], [23,33], [23,51], [23,78], [23,93], [24,1], [24,11], [24,21], [24,27], [24,35], [24,41], [24,51], [24,58],
-  [24,62], [25,1], [25,10], [25,21], [25,35], [25,45], [25,61], [26,1], [26,10], [26,34], [26,53], [26,70], [26,105], [26,123],
+  [24,62], [25,1], [25,10], [25,21], [25,35], [25,45], [25,61], [26,1], [26,10], [26,34], [26,52], [26,69], [26,105], [26,123],
   [26,141], [26,160], [26,176], [26,192], [27,1], [27,15], [27,32], [27,45], [27,59], [27,67], [27,83], [28,1], [28,14], [28,22],
   [28,29], [28,43], [28,51], [28,61], [28,76], [29,1], [29,14], [29,23], [29,31], [29,45], [29,52], [29,64], [30,1], [30,11],
   [30,20], [30,28], [30,41], [30,54], [31,1], [31,12], [31,20], [32,1], [32,12], [32,23], [33,1], [33,9], [33,21], [33,28],
@@ -56,7 +58,7 @@ export const RUKU_STARTS: readonly (readonly [number, number])[] = [
 /** Русское название каждого руку (по тому же номеру). */
 export const RUKU_NAMES_RU: readonly string[] = [
   "Открывающая: хвала и мольба о прямом пути",
-  "Богобоязненные и неверующие",
+  "Богобоязненные верующие",
   "Лицемеры",
   "Призыв поклоняться Единому Творцу",
   "Сотворение Адама",
@@ -613,12 +615,34 @@ export const RUKU_NAMES_RU: readonly string[] = [
   "Люди: защита от наущения",
 ];
 
-export const RUKU_COUNT = RUKU_STARTS.length;
+/**
+ * Наши деления традиционных руку (просьба Mi 2026-12-19): где в одном руку рядом стоят разные группы людей, руку
+ * делим, чтобы, например, верующие и неверующие не были одной темой (Аль-Бакара 1–5 и 6–7; так же делят подтемы QUL и
+ * аз-Зухайли). Новая часть получает номер после традиционных (557…), поэтому прежние номера тем (правки названий
+ * админом, коллекция записей) не сдвигаются. [сура, аят начала части, название]; первая часть остаётся под своим номером.
+ */
+export const RUKU_SPLITS: readonly (readonly [number, number, string])[] = [
+  [2, 6, "Неверующие"],
+];
+
+/** Сколько тем первого уровня: традиционные руку и наши части. Номера 1…RUKU_COUNT, все заняты. */
+export const RUKU_COUNT = RUKU_STARTS.length + RUKU_SPLITS.length;
+
+/** Начала всех тем первого уровня по порядку аятов, с номерами. */
+const ALL: readonly { s: number; a: number; n: number }[] = [
+  ...RUKU_STARTS.map(([s, a], i) => ({ s, a, n: i + 1 })),
+  ...RUKU_SPLITS.map(([s, a], k) => ({ s, a, n: RUKU_STARTS.length + k + 1 })),
+].sort((x, y) => x.s - y.s || x.a - y.a);
+const POS = new Map(ALL.map((e, i) => [e.n, i]));
+/** Номера тем первого уровня в порядке аятов (наши части стоят на своих местах, а не в конце). */
+export const RUKU_ORDER: readonly number[] = ALL.map((e) => e.n);
+/** Наше название руку n (без правок админа). */
+export const rukuName = (n: number): string => (n <= RUKU_STARTS.length ? RUKU_NAMES_RU[n - 1] : RUKU_SPLITS[n - RUKU_STARTS.length - 1]?.[2]) ?? "";
 /** Самое длинное название темы, которое админ может задать. */
 export const THEME_NAME_MAX = 80;
 
 export interface QuranTheme {
-  /** Номер руку, 1…556. */
+  /** Номер темы: руку 1…RUKU_COUNT (наши части руку после 556), аз-Зухайли ZUH_BASE + 1… (quran-zuhayli.ts), подтемы QUL_BASE + 1… (quran-subtopics.ts). */
   n: number;
   surah: number;
   from: number;
@@ -626,36 +650,138 @@ export interface QuranTheme {
   name: string;
 }
 
-/** Первый руку каждой суры (индекс в RUKU_STARTS), чтобы искать без перебора всего списка. */
+/** Первая тема каждой суры (индекс в ALL), чтобы искать без перебора всего списка. */
 const FIRST: number[] = (() => {
   const f: number[] = [];
-  RUKU_STARTS.forEach(([s], i) => { if (f[s] === undefined) f[s] = i; });
+  ALL.forEach(({ s }, i) => { if (f[s] === undefined) f[s] = i; });
   return f;
 })();
 
-/** Границы руку n (1…556), или null. */
+/** Границы руку n (1…RUKU_COUNT), или null. */
 export function rukuRange(n: number): { surah: number; from: number; to: number } | null {
-  if (!Number.isInteger(n) || n < 1 || n > RUKU_COUNT) return null;
-  const [surah, from] = RUKU_STARTS[n - 1]!;
-  const next = RUKU_STARTS[n];
-  const to = next && next[0] === surah ? next[1] - 1 : SURAH_AYAHS[surah - 1]!;
+  const i = POS.get(n);
+  if (i === undefined) return null;
+  const { s: surah, a: from } = ALL[i]!;
+  const next = ALL[i + 1];
+  const to = next && next.s === surah ? next.a - 1 : SURAH_AYAHS[surah - 1]!;
   return { surah, from, to };
 }
 
-/** В каком руку аят (номер 1…556), или 0 для несуществующего аята. */
+/** В каком руку аят (номер 1…RUKU_COUNT), или 0 для несуществующего аята. */
 export function rukuOf(surah: number, ayah: number): number {
   if (!Number.isInteger(surah) || surah < 1 || surah > 114) return 0;
   if (!Number.isInteger(ayah) || ayah < 1 || ayah > SURAH_AYAHS[surah - 1]!) return 0;
   let i = FIRST[surah]!;
-  while (i + 1 < RUKU_COUNT && RUKU_STARTS[i + 1]![0] === surah && RUKU_STARTS[i + 1]![1] <= ayah) i++;
-  return i + 1;
+  while (i + 1 < ALL.length && ALL[i + 1]!.s === surah && ALL[i + 1]!.a <= ayah) i++;
+  return ALL[i]!.n;
 }
 
-/** Тема n со своим названием (`names` — правки админа поверх наших). */
-export function themeOf(n: number, names?: ReadonlyMap<number, string>): QuranTheme | null {
+/** Тема n со своим названием (`names` — правки админа поверх наших, `edits` — наши правки подтем). */
+export function themeOf(n: number, names?: ReadonlyMap<number, string>, edits?: SubtopicEdits): QuranTheme | null {
+  if (isSubEdit(n)) {
+    const r = Math.floor((n - SUBEDIT_BASE) / 100);
+    return subtopicsOfRuku(r, edits, names).find((t) => t.n === n) ?? null;
+  }
+  const z = zuhSegment(n) ?? subtopicSegment(n);
+  if (z) return { n, surah: z.surah, from: z.from, to: z.to, name: names?.get(n) || z.name };
   const r = rukuRange(n);
-  return r ? { n, ...r, name: names?.get(n) || RUKU_NAMES_RU[n - 1]! } : null;
+  return r ? { n, ...r, name: names?.get(n) || rukuName(n) } : null;
 }
+
+/**
+ * Разметки тем (Mi 2026-12-19): «ruku» — наши руку (556 и наши части), «qul» — подтемы внутри руку, «zuhayli» — отрывки тафсира
+ * аз-Зухайли. Поиск показывает все; какую человек выбрал в поиске, по той и подписывается «Тема» в ролике.
+ */
+export const THEME_SOURCES = ["ruku", "qul", "zuhayli"] as const;
+export type ThemeSource = (typeof THEME_SOURCES)[number];
+export const cleanThemeSource = (x: unknown): ThemeSource => (x === "zuhayli" || x === "qul" ? x : "ruku");
+
+/** Тема аята в разметке `src` (номер темы, 0 — нет такого аята); подтемы — с нашими правками `edits`. */
+export const themeAt = (surah: number, ayah: number, src: ThemeSource = "ruku", edits?: SubtopicEdits): number => {
+  if (src === "zuhayli") return zuhOf(surah, ayah);
+  if (src !== "qul") return rukuOf(surah, ayah);
+  const r = rukuOf(surah, ayah);
+  if (r && edits?.get(r)?.length) return subtopicsOfRuku(r, edits).find((t) => ayah >= t.from && ayah <= t.to)?.n ?? 0;
+  return subtopicOf(surah, ayah);
+};
+
+// ---------- наши правки подтем (просьба Mi 2026-12-20) ----------
+//
+// Mi: «взять подтемы под свой контроль и постепенно дорабатывать»: из одной подтемы 1–30 сделать три, сдвинуть границу,
+// переименовать, дописать; темы, которые нашёл ИИ «Контент-завода», вписать в подтемы, если таких нет. Правка лежит на
+// целом руку: его подтемы по порядку [аят начала, название] вместо подтем QUL (таблица quran_subtopic_edits). Номер такой
+// подтемы — SUBEDIT_BASE + руку·100 + k (k = 1…99): по номеру видно руку, номера QUL и руку не меняются.
+
+/** Руку → его подтемы [аят начала, название] по порядку (первая начинается с начала руку). */
+export type SubtopicEdits = ReadonlyMap<number, readonly (readonly [number, string])[]>;
+export const SUBEDIT_BASE = 30000;
+/** Сколько подтем может быть в одном руку. */
+export const SUBEDIT_MAX = 99;
+export const subEditNumber = (ruku: number, k: number): number => SUBEDIT_BASE + ruku * 100 + k;
+export const isSubEdit = (n: number): boolean => {
+  if (!Number.isInteger(n) || n <= SUBEDIT_BASE) return false;
+  const r = Math.floor((n - SUBEDIT_BASE) / 100), k = n % 100;
+  return r >= 1 && r <= RUKU_COUNT && k >= 1 && k <= SUBEDIT_MAX;
+};
+
+/** Подтемы QUL каждого руку (номера по порядку). */
+const QUL_IN: Map<number, number[]> = (() => {
+  const m = new Map<number, number[]>();
+  SUBTOPICS.forEach((z, i) => { const r = rukuOf(z.surah, z.from); if (!m.has(r)) m.set(r, []); m.get(r)!.push(QUL_BASE + i + 1); });
+  return m;
+})();
+
+/** Подтемы руку r: наши, если руку правили, иначе QUL (с правками названий админа). */
+export function subtopicsOfRuku(r: number, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): QuranTheme[] {
+  const rr = rukuRange(r);
+  if (!rr) return [];
+  const e = edits?.get(r);
+  if (e?.length) return e.map(([from, name], k) => ({ n: subEditNumber(r, k + 1), surah: rr.surah, from, to: k + 1 < e.length ? e[k + 1]![0] - 1 : rr.to, name }));
+  return (QUL_IN.get(r) ?? []).map((n) => themeOf(n, names)!);
+}
+/** Все подтемы по порядку аятов, с нашими правками. */
+export const allSubtopics = (edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): QuranTheme[] => RUKU_ORDER.flatMap((r) => subtopicsOfRuku(r, edits, names));
+
+/**
+ * Подтемы руку r от человека (страница правки): [{ from, name }] → [аят начала, название] или null. Первая начинается
+ * с начала руку, начала идут по возрастанию внутри руку, не больше SUBEDIT_MAX; пустое название — «Часть k».
+ */
+export function cleanSubtopicParts(r: number, raw: unknown): [number, string][] | null {
+  const rr = rukuRange(r);
+  if (!rr || !Array.isArray(raw) || !raw.length || raw.length > SUBEDIT_MAX) return null;
+  const out: [number, string][] = [];
+  for (const [k, x] of raw.entries()) {
+    const from = Number((x as { from?: unknown })?.from);
+    if (!Number.isInteger(from) || from < rr.from || from > rr.to) return null;
+    if (k === 0 ? from !== rr.from : from <= out[k - 1]![0]) return null;
+    out.push([from, cleanThemeName((x as { name?: unknown }).name) || `Часть ${k + 1}`]);
+  }
+  return out;
+}
+
+/**
+ * Вписать тему (аяты from–to суры, одного руку) в подтемы (Mi 2026-12-20: темы ИИ завода — в наши подтемы, «если их нет»).
+ * Подтемы, начинавшиеся внутри темы, вливаются в неё; часть подтемы после темы сохраняет своё название.
+ * null — такой подтемы быть не может (аяты в разных руку) или она уже есть (`exists`).
+ */
+export function insertSubtopic(surah: number, from: number, to: number, name: string, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>):
+  { ruku: number; parts: [number, string][] } | { error: "bad" | "exists"; theme?: QuranTheme } {
+  const r = rukuOf(surah, from);
+  if (!r || rukuOf(surah, to) !== r || to < from) return { error: "bad" };
+  const rr = rukuRange(r)!;
+  const cur = subtopicsOfRuku(r, edits, names);
+  const same = cur.find((t) => t.from === from && t.to === to);
+  if (same) return { error: "exists", theme: same };
+  const nameAt = (a: number) => cur.find((t) => a >= t.from && a <= t.to)?.name ?? "";
+  const starts = new Map<number, string>();
+  for (const t of cur) if (t.from < from || t.from > to) starts.set(t.from, t.name);
+  starts.set(from, cleanThemeName(name) || "Новая подтема");
+  if (to < rr.to && !starts.has(to + 1)) starts.set(to + 1, nameAt(to + 1));
+  return { ruku: r, parts: [...starts.entries()].sort((a, b) => a[0] - b[0]).slice(0, SUBEDIT_MAX) };
+}
+
+/** Номер темы, которую админ может переименовать: руку, подтема или аз-Зухайли. */
+export const isThemeNumber = (n: number): boolean => Number.isInteger(n) && ((n >= 1 && n <= RUKU_COUNT) || (n > ZUH_BASE && n <= ZUH_BASE + ZUHAYLI_COUNT) || isSubtopic(n));
 
 /**
  * Темы, которых касаются аяты (отрывки записи или выбор в шаге 1): по порядку, без повторов. Самая «весомая» тема
@@ -664,10 +790,10 @@ export function themeOf(n: number, names?: ReadonlyMap<number, string>): QuranTh
 export function themesFor(ranges: readonly { surah: number; from: number; to: number }[], names?: ReadonlyMap<number, string>): { themes: QuranTheme[]; main: number } {
   const count = new Map<number, number>();
   for (const r of ranges ?? []) {
-    const a = rukuOf(r.surah, r.from), b = rukuOf(r.surah, r.to);
-    if (!a || !b) continue;
-    for (let n = a; n <= b; n++) {
-      const t = rukuRange(n)!;
+    const a = POS.get(rukuOf(r.surah, r.from)), b = POS.get(rukuOf(r.surah, r.to));
+    if (a === undefined || b === undefined) continue;
+    for (let i = a; i <= b; i++) {
+      const n = ALL[i]!.n, t = rukuRange(n)!;
       const hit = Math.min(t.to, r.to) - Math.max(t.from, r.from) + 1;
       if (hit > 0) count.set(n, (count.get(n) ?? 0) + hit);
     }
@@ -683,4 +809,46 @@ export function themesFor(ranges: readonly { surah: number; from: number; to: nu
 export function cleanThemeName(x: unknown): string {
   if (typeof x !== "string") return "";
   return x.replace(/[<>{}\\\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, THEME_NAME_MAX);
+}
+
+/**
+ * «Тема» в кадре ролика (просьба Mi 2026-12-17): название темы у каждого аята ролика, по порядку (`ayahs` — как в
+ * задании, с бисмиллой; `src` — разметка, которую человек выбрал в поиске). Бисмилла перед другой сурой («1:1», за которой идёт не «1:2») берёт тему следующего аята:
+ * подпись не мелькает темой «Аль-Фатихи» перед чужой сурой.
+ */
+export function ayahTopics(ayahs: readonly { key: string }[], names?: ReadonlyMap<number, string>, src: ThemeSource = "ruku", edits?: SubtopicEdits): string[] {
+  const at = (key: string) => {
+    const [s, a] = key.split(":").map(Number);
+    const n = themeAt(s!, a!, src, edits);
+    return n ? themeOf(n, names, edits)?.name ?? "" : "";
+  };
+  return ayahs.map((x, i) => {
+    const next = ayahs[i + 1];
+    return x.key === "1:1" && next && next.key !== "1:2" ? at(next.key) : at(x.key);
+  });
+}
+
+/**
+ * Как «Тема» стоит в кадре (Mi 2026-12-17: «так же, как заголовок»): тот же вид, что у заголовка (шрифт, цвет, обводка,
+ * свечение, выравнивание). Одна, без заголовка, она встаёт на его место его размером. С заголовком — строкой под ним,
+ * меньше: 0.6 размера заголовка, как подзаголовок под заголовком в шкалах iOS (Title 2 22 pt → Footnote 13 pt) и
+ * Material 3 (Headline Small 24 → Title Small 14); зазор 0.2 её высоты: строки держатся парой (близость, гештальт), а не двумя отдельными надписями.
+ * Тема, перенесённая на едином экране отдельно от заголовка (вниз, в другую зону), уже не подзаголовок: она держит свой
+ * размер, как без заголовка (Mi 2026-12-20: «ставлю заголовок — тема уменьшается»).
+ * Смена темы — «Fade through» Material: старая гаснет за 90 мс, новая проявляется за 210 мс.
+ * Те же числа у редактора стиля (fontstudio.js), чтобы кадр и редактор совпадали.
+ */
+export const TOPIC_SCALE = 0.6;
+export const TOPIC_GAP_EM = 0.2;
+/**
+ * The least room between the surah and ayah label standing at its own height and the title or «Тема», in the label's
+ * size (Mi 2026-12-17: «тема на заголовок налезла»): half a line, as between lines of one block (Apple HIG: related
+ * items closer than unrelated ones), so the two read as two lines, not one run into the other.
+ */
+export const LABEL_HEAD_GAP_EM = 0.5;
+export const TOPIC_FADE_IN_MS = 210;
+export const TOPIC_FADE_OUT_MS = 90;
+/** Размер «Темы» по размеру заголовка (px кадра 1080×1920), с заголовком в кадре и без него. */
+export function topicSizePx(titlePx: number, withTitle: boolean): number {
+  return withTitle ? Math.max(30, Math.round(titlePx * TOPIC_SCALE)) : titlePx;
 }

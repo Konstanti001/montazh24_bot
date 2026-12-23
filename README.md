@@ -12,6 +12,9 @@ apps/worker/            Cloudflare Worker (TypeScript, Hono)
   src/api/              API для Mini App (проверка initData Telegram)
   src/lib/jobs.ts       задачи на монтаж: лимиты, очередь, запуск контейнера, приём результата
   src/lib/llm.ts        Claude: правка стиля по тексту и создание стиля по описанию
+  src/factory/          «Контент-завод»: циклы Коран-рилсов (отдельный модуль, остальной код берёт через bridge.ts)
+  src/lib/tafsir-library.ts  «Библиотека тафсиров»: база мест с темами и поиском без нейросети (страница public/app/library/)
+  src/factory/library-post.ts  «В ролик»: место библиотеки становится постом ленты «Из библиотеки»
   src/container.ts      Durable Object, который управляет контейнером монтажа
   public/app/           Telegram Mini App (обычный HTML/JS, без сборки)
   migrations/           схема базы D1
@@ -21,6 +24,7 @@ media-engine/           контейнер монтажа (Docker): FFmpeg + Nod
   src/stt.ts            распознавание речи: Deepgram (nova-3) или OpenAI (whisper-1)
   fonts/                шрифты с кириллицей (лицензия OFL)
 packages/shared/        общая схема «брендбука» (стиля), готовые стили, быстрые правки
+data/tafsir-read/       вычитанные места тафсиров: перевод и короткая фраза; scripts/tafsir-read.ts собирает их в packages/shared
 ```
 
 Как проходит один ролик:

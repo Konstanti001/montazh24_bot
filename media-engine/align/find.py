@@ -34,6 +34,7 @@ STEP = 60
 BIN = 24  # diagonal tolerance of one window (letters inserted or lost)
 CAP = 400  # a seed found more often than this in the Quran says nothing about the place
 MATCH, NEAR, MISS, GAP = 2.0, 0.5, -1.0, -1.5
+EDGE_AYAH = 0.8  # share of a lone ayah over a surah's edge that must be heard
 BACK = 400  # how far back (letters) a reciter may go to read a part again inside a passage
 
 
@@ -67,6 +68,37 @@ def heard(logp, vocab, blank):
     keep &= ~np.isin(best, marks)
     frames = np.nonzero(keep)[0]
     return best[frames], frames
+
+
+def heard_words(logp, vocab, blank, gap=0.3, cap=6000):
+    """
+    What the model heard, as words for the person to read (Mi 2026-12-17: «приложить текст, который нейросеть
+    распознала», when the ayahs were not found): [[seconds, word], ...]. A word ends at the model's word mark or at a
+    pause longer than `gap` seconds. Letters as the model writes them, without vowels and with its mistakes.
+    """
+    toks, frames = heard(logp, vocab, blank)
+    inv = {v: k for k, v in vocab.items()}
+    delim = vocab.get("|")
+    out, cur, t0, last = [], "", 0.0, -1
+    for t, f in zip(toks.tolist(), frames.tolist()):
+        ch = inv.get(int(t), "")
+        if last >= 0 and (f - last) * A.FRAME > gap and cur:
+            out.append([round(t0, 2), cur])
+            cur = ""
+        last = f
+        if t == delim or not ("ء" <= ch <= "ي" or ch == "ٱ"):
+            if cur:
+                out.append([round(t0, 2), cur])
+                cur = ""
+            continue
+        if not cur:
+            t0 = f * A.FRAME
+        cur += ch
+        if len(out) >= cap:
+            break
+    if cur and len(out) < cap:
+        out.append([round(t0, 2), cur])
+    return out[:cap]
 
 
 def _collapse(seq, *rest):
@@ -239,8 +271,32 @@ def _time_at(g, c, frames, n):
     return float(frames[q] * A.FRAME)
 
 
-def find(logp, vocab, blank, quran, corpus=None, min_hits=6):
-    """The passages the recording reads, in the order heard."""
+def _hints(corpus, weak, frames, top=3):
+    """
+    The places weak windows point to, best first: [{surah, ayah, to, t, hits}]. Windows that follow each other in one
+    part of a surah make one place and add up; a lone window counts only when it is strong (noise makes lone windows
+    of up to ~10 seeds in five minutes of talk).
+    """
+    groups = []
+    for hits, a, off in sorted(weak, key=lambda x: x[1]):
+        c = max(0, min(len(corpus.ayah) - 1, a + off))
+        s, ay = corpus.keys[int(corpus.ayah[c])]
+        g = next((g for g in reversed(groups) if g["surah"] == s and -2 <= ay - g["to"] <= 6), None)
+        if g:
+            g["to"], g["hits"], g["n"] = max(g["to"], ay), g["hits"] + hits, g["n"] + 1
+        else:
+            groups.append({"surah": int(s), "ayah": int(ay), "to": int(ay), "hits": int(hits), "n": 1,
+                           "t": round(float(frames[min(a, len(frames) - 1)]) * A.FRAME, 1)})
+    good = [g for g in groups if (g["n"] >= 2 and g["hits"] >= 12) or g["hits"] >= 14]
+    good.sort(key=lambda g: -g["hits"])
+    return [{k: g[k] for k in ("surah", "ayah", "to", "t", "hits")} for g in good[:top]]
+
+
+def find(logp, vocab, blank, quran, corpus=None, min_hits=6, hints=None):
+    """
+    The passages the recording reads, in the order heard. `hints`, a list: gets the places weak windows point to
+    ([{surah, ayah, t, hits}], best first), so a person who names the ayahs by hand knows where to look.
+    """
     fine, coarse, ncoarse = classes(vocab)
     corpus = corpus or Corpus(quran, vocab, fine, coarse, ncoarse)
     toks, frames = heard(logp, vocab, blank)
@@ -257,11 +313,16 @@ def find(logp, vocab, blank, quran, corpus=None, min_hits=6):
     # A short recording (one short ayah) is one window: fewer seeds can agree.
     need = min_hits if n > WIN else max(3, min(min_hits, n // 6))
     # 1. Each window of heard letters: where it may sit in the Quran (or nowhere: talk, a dua, noise).
-    wins = []
+    wins, weak = [], []
     for a in range(0, max(1, n - WIN // 2), STEP):
-        cands = [(off - a, hits) for off, hits in place(corpus, qc[a: a + WIN]) if hits >= need]
+        found = place(corpus, qc[a: a + WIN])
+        cands = [(off - a, hits) for off, hits in found if hits >= need]
         if cands:
             wins.append((a, min(n, a + WIN), cands))
+        if found and found[0][1] >= max(3, need // 2):
+            weak.append((found[0][1], a, found[0][0]))
+    if hints is not None:
+        hints.extend(_hints(corpus, weak, frames))
     # 2. Windows that follow each other in the Quran make one passage. Going back a little is a part read again.
     def follows(w, a, b, off):
         pa, pb, poff, _ = w
@@ -366,17 +427,40 @@ def find(logp, vocab, blank, quran, corpus=None, min_hits=6):
         if covered < 0.5 * sum(ln(k) for k in range(a_first, a_last + 1)):
             continue
         # A passage may run on from one surah into the next: one piece per surah.
+        spans = []
         k = a_first
         while k <= a_last:
             s = corpus.keys[k][0]
             e = k
             while e + 1 <= a_last and corpus.keys[e + 1][0] == s:
                 e += 1
+            spans.append((k, e))
+            k = e + 1
+        # Over a surah's edge one lone ayah must be heard almost whole (Mi 2026-12-17, prayer recordings): «آمين» after
+        # Al-Fatiha 7 sounds like «الم» (Al-Baqara 1), and the end of the surah before (86:17) leaks in front of Al-A'la 1.
+        if len(spans) > 1:
+            k, e = spans[-1]
+            if k == e and (c1 - corpus.first[k]) < EDGE_AYAH * ln(k):
+                spans.pop()
+            k, e = spans[0]
+            if len(spans) > 1 and k == e and (corpus.last[k] + 1 - c0) < EDGE_AYAH * ln(k):
+                spans.pop(0)
+        for k, e in spans:
+            s = corpus.keys[k][0]
             t0 = _time_at(g, max(c0, int(corpus.first[k])), frames, n)
             t1 = _time_at(g, min(c1, int(corpus.last[e]) + 1) - 1, frames, n) + A.FRAME
             out.append({"surah": s, "from": corpus.keys[k][1], "to": corpus.keys[e][1], "start": round(t0, 2), "end": round(t1, 2),
                         "score": round(hits / max(1, len(g)), 1)})
-            k = e + 1
+    # A short piece heard inside the time of a longer passage is that passage's edge read again from another place
+    # (the letters of «آمين» and of the next surah's start, aligned to Al-Baqara 1–2), not a passage of its own.
+    def size(p):
+        return p["to"] - p["from"]
+
+    def inside(p, q):
+        bigger = size(q) > size(p) or (size(p) == 0 and size(q) == 0)
+        return q is not p and bigger and q["start"] - 0.3 <= p["start"] and p["end"] <= q["end"] + 0.3
+
+    out = [p for p in out if not any(inside(p, q) for q in out)]
     # The basmala before a surah sounds like Al-Fatiha 1 on its own: not a passage of its own.
     res = []
     for i, p in enumerate(out):

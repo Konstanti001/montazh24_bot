@@ -1,0 +1,103 @@
+/* «Библиотека тафсиров» (Mi 2026-12-22). Группы, строки, кнопки, капсулы — из factory/cycles.css; числа из
+   design-foundations: касание от 44 px, текст для чтения 17 px с шагом 1,5, подписи 13 px, поле 16 px и больше (iPhone
+   не увеличивает страницу), скругление 12 px, расстояние между карточками 12 px, внутри 16 px. */
+.lb h1 { margin-bottom: 12px; }
+/* Сброс кнопок «завода» точнее атрибута hidden: спрятанная кнопка осталась бы видна. */
+.fzp.lb [hidden], .fzp.lb .lb-find [hidden] { display: none; }
+/* Поле поиска стоит на месте, пока листают ответ: вопрос виден и его можно поправить. */
+.fzp .lb-find { position: sticky; top: var(--tg-top); z-index: 5; display: flex; align-items: center; margin: 0 -16px; padding: 8px 16px; background: #08080A; }
+/* Полоса над прилипшим полем закрыта фоном: строки не проезжают под кнопкой «назад». */
+.lb::before { content: ""; position: fixed; z-index: 5; left: 0; right: 0; top: 0; height: var(--tg-top); background: #08080A; }
+.lb-find .lens { position: absolute; left: 28px; width: 20px; height: 20px; fill: none; stroke: rgba(235, 235, 245, .6); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.fzp .lb-find input { flex: 1; min-width: 0; width: 100%; height: 44px; margin: 0; padding: 0 44px 0 42px; border: 0; outline: 0; border-radius: 12px; background: rgba(118, 118, 128, .24); color: var(--text); font: 17px/1.3 -apple-system, system-ui, sans-serif; -webkit-appearance: none; appearance: none; }
+.fzp .lb-find input::placeholder { color: rgba(235, 235, 245, .6); }
+.fzp .lb-find input:focus { box-shadow: inset 0 0 0 1px var(--accent); }
+.fzp .lb-find .x { position: absolute; right: 16px; width: 44px; height: 44px; display: grid; place-items: center; }
+.lb-find .x svg { width: 18px; height: 18px; padding: 2px; border-radius: 50%; background: rgba(235, 235, 245, .4); fill: none; stroke: #1c1c1e; stroke-width: 2.6; stroke-linecap: round; box-sizing: border-box; }
+/* «Аяты», «Темы», «Книга» (Mi 2026-12-22): три поля выбора того же вида, что поле поиска; выбранное — золотом. Касание
+   44 px, текст 15 px. Место между полями по содержанию: название книги длиннее, ей достаётся остаток строки. */
+.lb-pick { display: flex; gap: 8px; margin: 0 0 4px; }
+.fzp .lb-pick button, .fzp .lb-pick label { position: relative; flex: 0 1 auto; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; height: 44px; margin: 0; padding: 0 12px; border-radius: 12px; background: rgba(118, 118, 128, .24); font-size: 15px; }
+.fzp .lb-pick button { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.fzp .lb-pick label { flex: 1 1 0; }
+.lb-pick b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.lb-pick .chev { flex: none; width: 7px; height: 7px; margin-top: -4px; border-right: 1.5px solid var(--hint); border-bottom: 1.5px solid var(--hint); transform: rotate(45deg); }
+.fzp .lb-pick .on { background: rgba(197, 160, 89, .18); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent-light); }
+.fzp .lb-pick button:disabled { opacity: .6; }
+.lb-pick select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; font-size: 16px; }
+.lb-pick select option { color: #111; }
+.fzp .lb-pick label:focus-within { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+/* Отсюда вылетает и сюда возвращается золотая надпись барабана (drum.js). */
+#lbFrom { position: absolute; inset: 0; visibility: hidden; overflow: hidden; }
+/* Здесь аяты для вопроса, а не для ролика: отрывок один, строки «ещё фрагмент» у барабана нет. */
+body .drum .frs { display: none; }
+/* Разделы и темы: одна строка капсул, листается вбок; край уходит за экран, значит дальше есть ещё. */
+.lb-row { display: flex; gap: 8px; margin: 4px -16px 0; padding: 4px 16px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.lb-row::-webkit-scrollbar { display: none; }
+.lb-row:empty { display: none; }
+.fzp .lb-row button { position: relative; flex: none; min-height: 36px; padding: 0 14px; border-radius: 18px; background: rgba(118, 118, 128, .24); font-size: 15px; font-weight: 500; white-space: nowrap; }
+.fzp .lb-row button::before { content: ""; position: absolute; inset: -4px 0; }
+.fzp .lb-row button.on { background: linear-gradient(135deg, var(--accent-light), var(--accent)); color: var(--accent-text); font-weight: 600; }
+.fzp .lb-row button i { margin-left: 6px; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; opacity: .6; }
+.fzp .lb-row button:disabled { opacity: .4; }
+.fzp .lb-row.sub { margin-top: 0; }
+.fzp .lb-row.sub button { background: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.fzp .lb-row.sub button.on { background: rgba(197, 160, 89, .18); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent-light); }
+.lb .cnt { padding: 14px 4px 8px; font-size: 13px; line-height: 1.35; color: var(--hint); }
+.lb .day { padding: 16px 4px 8px; font-size: 17px; font-weight: 600; line-height: 1.3; }
+.lb .day small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: var(--hint); }
+/* Место книги. */
+.lb .pc { padding: 14px 16px 6px; border-radius: 12px; background: var(--card); }
+.lb .pc + .pc, .lb .grp + .pc, .lb .pc + .grp { margin-top: 12px; }
+.lb .pc .tp { display: flex; align-items: baseline; gap: 10px; font-size: 13px; line-height: 1.35; color: var(--hint); }
+.lb .pc .tp b { flex: 1; min-width: 0; font-weight: 600; color: var(--accent-light); }
+.lb .pc .tp b span { font-weight: 400; color: var(--hint); }
+.fzp .pc .tp button { flex: none; position: relative; font-size: 13px; color: var(--hint); font-variant-numeric: tabular-nums; }
+.fzp .pc .tp button::before { content: ""; position: absolute; inset: -14px -12px; }
+.lb .pc .wd { margin-top: 6px; font: 400 24px/1.7 "Amiri", "Noto Naskh Arabic", serif; color: #F0D79A; }
+.lb .pc .tx { margin-top: 8px; -webkit-user-select: text; user-select: text; overflow-wrap: break-word; }
+.lb .pc .tx p { margin: 0; font-size: 17px; line-height: 1.5; }
+.lb .pc .tx p + p { margin-top: 10px; }
+.lb .pc .tx bdi { font-family: "Amiri", "Noto Naskh Arabic", serif; font-size: 20px; line-height: 1.6; color: #F0D79A; }
+.lb .pc .tx.cut { max-height: 306px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
+.lb .pc .ar { margin: 10px 0 0; font: 400 20px/1.9 "Amiri", "Noto Naskh Arabic", serif; text-align: right; color: #E6E0D0; -webkit-user-select: text; user-select: text; white-space: pre-line; }
+.lb .pc .tx + .ar { padding-top: 10px; border-top: .5px solid rgba(255, 255, 255, .1); }
+.lb .pc .ar.cut { max-height: 266px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
+.lb .pc .why { margin: 10px 0 0; padding-left: 12px; border-left: 2px solid var(--accent); font-size: 15px; line-height: 1.45; color: rgba(235, 235, 245, .78); }
+.lb .pc .from { margin-top: 10px; font-size: 13px; line-height: 1.4; color: var(--hint); }
+.lb .pc .from b { font-weight: 600; color: rgba(235, 235, 245, .85); }
+.lb .pc .from .ok { color: #6FD79B; }
+.lb .pc .from .warn { color: #E9A15B; }
+.lb .pc .from .no { display: block; margin-top: 4px; font-variant-numeric: tabular-nums; }
+/* «В ролик»: главное действие места. Кнопка на всю ширину карточки, мягкой заливкой: в ленте из двадцати мест золотой
+   градиент на каждой спорил бы с текстом. */
+.fzp .pc .go { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 44px; margin: 4px 0 8px; border-radius: 12px; background: rgba(197, 160, 89, .18); color: var(--accent-light); font-size: 17px; font-weight: 600; }
+.fzp .pc .go:active { background: rgba(197, 160, 89, .3); }
+.fzp .pc .go:disabled { opacity: .6; }
+.lb .pc .go svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.lb .pc .go svg path { fill: currentColor; stroke: none; }
+.lb .pc .rd .sec { padding: 8px 0 6px; }
+.lb .pc .rd .grp { margin-bottom: 8px; background: rgba(255, 255, 255, .06); font-variant-numeric: tabular-nums; }
+.lb .pc .act { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 2px; }
+.fzp .pc .act button { min-height: 44px; font-size: 15px; color: var(--accent-light); }
+.fzp .pc .act button:disabled { opacity: .5; }
+/* Вычитанное место: короткая фраза для подписи под аятом стоит заголовком, рядом «скопировать»; главное слово — золотом. */
+.lb .pc .st { display: flex; align-items: flex-start; gap: 4px; margin-top: 6px; }
+.lb .pc .st p { flex: 1; min-width: 0; margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; overflow-wrap: break-word; -webkit-user-select: text; user-select: text; }
+.lb .pc .st small { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; line-height: 1.35; color: var(--hint); }
+.fzp .pc .st button { flex: none; width: 44px; height: 44px; margin: -9px -12px -9px 0; display: grid; place-items: center; }
+.lb .pc .st svg { width: 20px; height: 20px; fill: none; stroke: var(--accent-light); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lb .pc .tx b { font-weight: 600; color: #F0D79A; }
+.lb .note.top { margin-top: 0; padding-top: 0; padding-bottom: 10px; }
+/* Арабские книги: строка книги раскрывается местами под ней. */
+.lb .bk-n { flex: none; min-width: 28px; padding: 2px 8px; border-radius: 10px; background: rgba(197, 160, 89, .18); color: var(--accent-light); font-size: 15px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.fzp button.li .chev { transition: transform .2s; }
+.fzp button.li[aria-expanded="true"] .chev { transform: rotate(135deg); }
+.lb .grp.open { border-radius: 12px; }
+.lb .inbk { padding: 12px 10px; background: rgba(0, 0, 0, .28); }
+.lb .bar { height: 3px; margin: 10px 4px 0; border-radius: 2px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.lb .bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .3s; }
+.lb .load { min-height: 120px; display: grid; place-items: center; }
+.lb .load i { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .18); border-top-color: var(--accent); animation: lbspin .9s linear infinite; }
+@keyframes lbspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .lb .bar i, .fzp button.li .chev { transition: none; } .lb .load i { animation-duration: 2.4s; } }

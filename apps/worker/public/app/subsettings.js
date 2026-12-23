@@ -58,6 +58,17 @@ export function lookStyle(look, lang, keep) {
   };
 }
 
+/** The font list as the page needs it: fonts, the base look and the ready-made looks. */
+export const fullCat = (c) => Array.isArray(c?.fonts) && c.fonts.length > 0 && Boolean(c.base) && Array.isArray(c.looks);
+/** The font list from the server, kept on the phone only when it came whole. */
+function freshCat() {
+  return S.api("/fonts").then((c) => {
+    if (!fullCat(c)) throw new Error("список шрифтов пришёл не целиком, откройте раздел ещё раз");
+    remember("fonts", c);
+    return c;
+  });
+}
+
 /** Load the catalog and the user's look once per page. Without a saved look: the standard one (factoryStyle). */
 export function initSubStyle(api) {
   if (S.ready) return S.ready;
@@ -65,8 +76,9 @@ export function initSubStyle(api) {
   S.ready = (async () => {
     // All three at once; the font list (the same for everyone, changes only with a new release) opens from the copy
     // kept on this phone and is refreshed quietly for next time.
-    const kept = recall("fonts");
-    const cat = api("/fonts").then((c) => { remember("fonts", c); return c; });
+    // A kept copy without the list (an answer cut off halfway) is not used; a broken answer is asked once more.
+    const kept = [recall("fonts")].find(fullCat);
+    const cat = freshCat().catch(() => freshCat());
     const [c, saved, my] = await Promise.all([
       kept ? Promise.resolve(kept) : cat,
       api("/text-style").then((r) => r.style).catch(() => null),
@@ -108,7 +120,7 @@ export async function resetSubStyle() {
   clearTimeout(S.timer);
   const r = await S.api("/reset-style", { method: "POST" });
   // the font list kept on the phone may be older than the standard look: take it afresh
-  S.cat = await S.api("/fonts").then((c) => { remember("fonts", c); return c; }).catch(() => S.cat);
+  S.cat = await freshCat().catch(() => S.cat);
   if (Array.isArray(r.looks)) S.my = r.looks;
   S.style = standardStyle();
   for (const cb of S.listeners) cb(clone(S.style));
@@ -316,7 +328,7 @@ export function paint(mainEl, trEl, s, scale, text, trText, mainLang, trLang, ac
  */
 export async function openSubSettings(opts = {}) {
   await S.ready;
-  const m = await import("./fontstudio.js?v=20261216r");
+  const m = await import("./fontstudio.js?v=20261221qr");
   return m.openFontStudio(opts);
 }
 

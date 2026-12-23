@@ -1,0 +1,140 @@
+// «Контент-завод» на экране «Reels Коран» (Mi 2026-12-19): лента постов цикла на том же экране, замочек, хвост тафсира.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { tailLines, postShots, webPass } from "../apps/worker/public/app/quran/factory.js";
+
+import { pickDeviceVoice, readFree, sayFree, speechRuns } from "../apps/worker/public/app/quran/say.js";
+
+const read = (p) => readFileSync(new URL(`../apps/worker/public/app/${p}`, import.meta.url), "utf8");
+const fz = read("quran/factory.js"), js = read("quran/quran.js"), scr = read("quran/screen.js"), frame = read("quran/frame.js");
+const css = read("quran/factory.css"), page = read("quran/index.html"), cyc = read("factory/cycles.js");
+
+test("хвост тафсира идёт строками: предложение или до 12 слов, время строки по числу знаков", () => {
+  const t = tailLines("Первое предложение. Второе, оно длиннее первого и продолжается, пока не кончится совсем! Третье", 30);
+  assert.equal(t.sec, 30);
+  assert.equal(t.lines[0].text, "Первое предложение.");
+  assert.equal(t.lines[0].t0, 0);
+  assert.ok(t.lines.every((l) => l.text.split(" ").length <= 12));
+  assert.ok(t.lines.every((l, i) => i === 0 || l.t0 > t.lines[i - 1].t0), "строки идут по порядку времени");
+  assert.ok(t.lines.at(-1).t0 < 30);
+  assert.equal(t.lines.map((l) => l.text).join(" "), "Первое предложение. Второе, оно длиннее первого и продолжается, пока не кончится совсем! Третье", "текст не теряется");
+  assert.deepEqual(tailLines("", 10).lines, []);
+});
+
+test("кадры поста: по одному на аят из подборки вида, у соседних постов разные", () => {
+  const shots = Array.from({ length: 10 }, (_, i) => ({ url: `u${i}` }));
+  assert.deepEqual(postShots(shots, 1, 3).map((x) => x.url), ["u0", "u1", "u2"]);
+  assert.deepEqual(postShots(shots, 2, 3).map((x) => x.url), ["u3", "u4", "u5"]);
+  assert.deepEqual(postShots(shots, 4, 3).map((x) => x.url), ["u9", "u0", "u1"], "подборка идёт по кругу");
+  assert.equal(postShots(shots, 1, 40).length, 10, "не больше, чем кадров в подборке");
+  assert.deepEqual(postShots([], 1, 3), []);
+});
+
+test("пропуск входа с компьютера: без хранилища пустой, страница не падает", () => {
+  assert.equal(webPass(), "");
+});
+
+test("экран не скопирован: цикл подключается к той же странице крючками, без ?cycle= их нет", () => {
+  assert.match(js, /import \{ openFactory, tailLines, webPass \} from "\.\/factory\.js\?v=\w+";/);
+  assert.match(js, /const cyc = q\.get\("cycle"\);/);
+  assert.match(js, /FZ = await openFactory\(\{ id: cyc, tpl: q\.get\("tpl"\) === "1"/);
+  for (const hook of ["posts", "postLook", "postSample", "postShot", "pickPost", "locked", "makeLabel", "sumLead"]) {
+    assert.match(js, new RegExp(`\\b${hook}: \\(?[^\\n]*FZ\\?\\.`), `крючок H.${hook} спрашивает цикл и молчит без него`);
+  }
+  assert.ok(page.includes('href="./factory.css?v='), "стили ленты подключены");
+  assert.match(js, /tailLines\(\) \{\n    if \(FZ\) return FZ\.tail\(\) \|\| null;/, "у поста хвост даёт цикл");
+  assert.match(frame, /H\.tailLines/);
+  assert.match(scr, /H\.locked/);
+});
+
+test("замочек: закрыт — три кнопки и никаких настроек, открыт — настройки шаблона (Mi 2026-12-19)", () => {
+  assert.match(fz, /locked = true/, "лента открывается с закрытым замочком");
+  assert.match(fz, /data-a="text">Текст<[\s\S]*data-a="voice">Озвучить<[\s\S]*data-a="make"><i><\/i><span>Смонтировать</);
+  assert.match(fz, /bMake\.disabled = \(bare \? !ready : st !== "voiced"\) \|\| page\.building\(\);/, "«Смонтировать» ждёт озвучки (у чистого чтения озвучивать нечего)");
+  assert.match(css, /#app\.fz-locked \.caps, #app\.fz-locked \.words \{ opacity: 0; pointer-events: none; \}/);
+  assert.match(css, /#app\.fz-locked \.fz-row\.un, #app\.fz:not\(\.fz-locked\) \.fz-row\.lk \{ display: none; \}/);
+});
+
+test("создание цикла: сначала вид на экране «Reels Коран», потом настройки", () => {
+  assert.match(cyc, /\/app\/quran\/\?cycle=\$\{[^}]+\}&tpl=1/);
+  assert.match(fz, /makeLabel: \(\) => \(tpl \? "Одобрить вид" : ""\)/);
+});
+
+test("вход внутри бота: плитка на главной только владельцу; в браузере — ярлык с иконкой и вход по вставленной ссылке (Mi 2026-12-20)", () => {
+  const home = read("index.html"), app = read("app.js"), fpage = read("factory/index.html");
+  assert.match(home, /<button id="tileFactory" class="tile wide hidden" data-go="factory"/, "плитка скрыта, пока сервер не сказал, что это владелец");
+  assert.match(app, /\$\("tileFactory"\)\.classList\.toggle\("hidden", !me\.factory\);/);
+  assert.match(app, /if \(go === "factory"\) return void \(state\.factory && goPage\("\/app\/factory\/"\)\);/);
+  const man = JSON.parse(read("factory/manifest.json"));
+  assert.equal(man.name, "Контент-завод"); assert.equal(man.display, "standalone"); assert.equal(man.start_url, "/app/factory/");
+  assert.equal(man.scope, "/app/", "лента и вид цикла (/app/quran/) открываются в том же окне ярлыка");
+  for (const i of man.icons) assert.ok(existsSync(new URL(`../apps/worker/public${i.src}`, import.meta.url)), `нет файла ${i.src}`);
+  assert.ok(fpage.includes('<link rel="manifest" href="./manifest.json" />') && fpage.includes('<link rel="apple-touch-icon" href="./icon-180.png" />'));
+  assert.ok(existsSync(new URL("../apps/worker/public/app/factory/icon-180.png", import.meta.url)));
+  assert.match(cyc, /if \(e\.code === "unauthorized" && !tg\?\.initData\) return showLogin\(\);/, "у ярлыка своя память: ссылку из бота можно вставить");
+  assert.match(cyc, /const ok = await webLogin\(raw\)/, "вход общий для всего приложения (webpass.js), годится вся ссылка, а не только ключ");
+  // Своя кнопка «назад» вне Telegram теперь общая для всего приложения (backstack.js, Mi 2026-12-21), у ленты своей нет.
+  assert.ok(!/webBack|fz-back/.test(fz + css), "у ленты нет второй кнопки «назад»");
+  assert.match(fz, /page\.setPageBack\(home\);/);
+});
+
+test("пост завода без своих кадров идёт с кадрами по смыслу: лента не ставит кадры вида в выбор (Mi 2026-12-20)", () => {
+  const src = readFileSync(new URL("../apps/worker/public/app/quran/factory.js", import.meta.url), "utf8");
+  assert.match(src, /const picked = ownPicked\(p\);/);
+  assert.doesNotMatch(src, /page\.setPicked\(/);
+});
+
+test("главная (Mi 2026-12-20): «Видео» и «Текст» скрыты для всех", () => {
+  const home = read("index.html");
+  assert.match(home, /<button class="tile wide hidden" data-go="video"/);
+  assert.match(home, /<button id="tileText" class="tile wide soon hidden" data-go="text"/);
+  assert.ok(!existsSync(new URL("../apps/worker/public/app/veil.js", import.meta.url)), "ткань убрана по слову Mi");
+});
+
+test("пробное чтение: предложения русским голосом устройства, арабские слова арабским, ничего не тратится (Mi 2026-12-22)", async () => {
+  const text = "«Тяжёлое слово» — это Коран. Значит, قَوْلًا ثَقِيلًا — это речь. Души Пророка ﷺ, чтобы он вынес.";
+  const runs = speechRuns(text);
+  assert.deepEqual(runs.map((r) => r.lang), ["ru", "ru", "ar", "ru", "ru"]);
+  assert.equal(runs[2].text, "قَوْلًا ثَقِيلًا");
+  assert.match(runs[4].text, /Пророка, да благословит его Аллах и приветствует, чтобы/);
+  assert.ok(speechRuns("слово, ".repeat(120)).every((r) => r.text.length <= 180), "длинное предложение рвётся: голос из сети замолкает");
+  assert.deepEqual(speechRuns(" … «» "), []);
+  const V = (name, lang) => ({ name, lang });
+  assert.equal(pickDeviceVoice([V("Milena", "ru-RU"), V("Milena (Enhanced)", "ru-RU"), V("Majed", "ar-001")], "ru").name, "Milena (Enhanced)");
+  assert.equal(pickDeviceVoice([V("Irina", "ru_RU")], "ar"), null);
+  // Чтение доходит до конца; без русского голоса зовётся запасной путь; после «Стоп» не зовётся никто.
+  const said = [];
+  globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+  const synth = (voices) => ({ getVoices: () => voices, cancel() {}, speak(u) { said.push([u.lang, u.text]); setTimeout(() => { u.onstart(); u.onend(); }, 0); } });
+  const play = (voices) => new Promise((ok) => { globalThis.speechSynthesis = synth(voices); sayFree(text, { onEnd: () => ok("end"), onFail: () => ok("fail") }); });
+  try {
+    assert.equal(await play([V("Milena", "ru-RU"), V("Majed", "ar-001")]), "end");
+    assert.deepEqual(said.map((x) => x[0]), ["ru-RU", "ru-RU", "ar-001", "ru-RU", "ru-RU"]);
+    said.length = 0;
+    assert.equal(await play([V("Irina", "ru-RU")]), "end");
+    assert.ok(said.every((x) => x[0] === "ru-RU"), "арабского голоса нет: арабские слова пропускаются");
+    assert.equal(await play([V("Samantha", "en-US")]), "fail");
+    let after = 0;
+    globalThis.speechSynthesis = synth([V("Milena", "ru-RU")]);
+    sayFree(text, { onEnd: () => after++, onFail: () => after++ }).stop();
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(after, 0);
+    // «Прослушать бесплатно» (Mi 2026-12-23): голоса нет — причина словами, а не тишина; «Стоп» не считается концом.
+    globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
+    const free = (voices, t = text) => new Promise((ok) => { globalThis.speechSynthesis = synth(voices); readFree(t, { service: async () => { throw new Error("нет голоса"); }, onEnd: (e) => ok(e?.message ?? "end") }); });
+    assert.equal(await free([V("Milena", "ru-RU")]), "end");
+    assert.equal(await free([V("Samantha", "en-US")]), "нет голоса");
+    assert.equal(await free([V("Milena", "ru-RU")], "قَوْلًا ثَقِيلًا"), "нет голоса", "один арабский без арабского голоса");
+    globalThis.speechSynthesis = synth([V("Milena", "ru-RU")]);
+    readFree(text, { service: async () => { after++; }, onEnd: () => after++ }).stop();
+    await new Promise((ok) => setTimeout(ok, 20));
+    assert.equal(after, 0);
+  } finally { delete globalThis.document; delete globalThis.speechSynthesis; delete globalThis.SpeechSynthesisUtterance; }
+});
+
+test("платный диктор читает только по «Озвучить»: предпросмотр и «Послушать» берут готовую запись", () => {
+  assert.match(fz, /page\.voice\(p\.text, true\)/);
+  assert.match(fz, /page\.voice\(text, p\.state === "voiced"\)/);
+  assert.match(fz, /data-a="say"/);
+});

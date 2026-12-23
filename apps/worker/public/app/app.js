@@ -4,17 +4,19 @@ import { mountAccordion, sumLine, syncReveals } from "./accordion.js";
 import { PALETTES, dubName, openPrefSheet, paletteName, stockName, textOn } from "./prefsheet.js";
 import { goPage, setPageBack } from "./backstack.js";
 import { logoSummary, openLogoSettings } from "./logosettings.js";
-import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, resetSubStyle, subStyle, subStyleName } from "./subsettings.js?v=20261216r";
+import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, resetSubStyle, subStyle, subStyleName } from "./subsettings.js?v=20261221qr";
 import { patchKept, recall, remember, same } from "./quick.js";
 import { bindSaveButtons, canShareVideo, saveJobFile, saveToGallery, sendJobToChat } from "./save.js";
 import { initTelegramWindow } from "./tgwindow.js";
 import { LOGO_EFFECTS, LOGO_TEXT, logoRoulette, nextLogoFont, pickLogoEffect } from "./logofonts.js";
+import { authHeader, webLogin, webPass, webReady } from "./webpass.js";
 const KEPT = "video-page";
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
 
 const $ = (id) => document.getElementById(id);
-const initData = tg?.initData ?? "";
+// В Telegram — initData; в браузере и ярлыке на экране «Домой» — пропуск владельца по ссылке из бота (webpass.js).
+const inTelegram = Boolean(tg?.initData);
 const state = { presets: [], saved: [], selected: null, brandbook: null, file: null, left: null, tracks: [], musicTouched: false, format: "9:16", ui: {}, me: null, baseStyle: "", cutCustom: false, prefsReady: false };
 let acc = null;
 const FORMATS = ["9:16", "4:5", "3:4", "1:1", "16:9"];
@@ -42,12 +44,17 @@ const ERRORS = {
 };
 
 async function api(path, opts = {}) {
+  await webReady;
   const res = await fetch(`/api${path}`, {
     ...opts,
-    headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData, ...(opts.headers || {}) },
+    headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": authHeader(), ...(opts.headers || {}) },
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(ERRORS[body.error] ? ERRORS[body.error] + (body.detail ? `\n${body.detail}` : "") : body.detail || "Что-то пошло не так");
+  if (!res.ok) {
+    const err = new Error(ERRORS[body.error] ? ERRORS[body.error] + (body.detail ? `\n${body.detail}` : "") : body.detail || "Что-то пошло не так");
+    err.code = body.error;
+    throw err;
+  }
   return body;
 }
 
@@ -433,7 +440,7 @@ function savePrefs(leaving) {
   if (body === state.savedPrefs) return;
   state.savedPrefs = body; state.ui.video = video;
   patchKept(KEPT, (d) => ({ ...d, ui: { ...d.ui, video } }));
-  fetch("/api/ui-prefs", { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } })
+  fetch("/api/ui-prefs", { method: "PUT", body, keepalive: leaving, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": authHeader() } })
     .catch(() => { state.savedPrefs = null; });
 }
 /** Settings kept in «⚙ Настройки»: stock source, voice of the translation, colours of motion graphics. */
@@ -450,7 +457,7 @@ function showUiNames() {
   sums();
 }
 function openPref(kind) {
-  openPrefSheet(kind, { prefs: state.ui, save: saveUi, stockSources: state.me?.stockSources, toast, onChange: showUiNames, onClose: () => { showUiNames(); syncBack(); } });
+  openPrefSheet(kind, { prefs: state.ui, save: saveUi, stockSources: state.me?.stockSources, owner: Boolean(state.factory), toast, onChange: showUiNames, onClose: () => { showUiNames(); syncBack(); } });
 }
 
 function bindEffects() {
@@ -462,6 +469,8 @@ function bindEffects() {
   $("setFonts").onclick = () => openSubs("fonts");
   $("setVoice").onclick = openVoice;
   $("setLogo").onclick = openLogo;
+  $("setQr").onclick = openQr;
+  $("setPublish").onclick = () => goPage("/app/publish/");
   $("setReset").onclick = resetSettings;
   $("logoLink").onclick = openLogo;
   $("setMotion").onclick = () => openPref("motion");
@@ -601,10 +610,15 @@ async function loadMe() {
     const me = await api("/me");
     remember("me", me);
     if (!kept || !same(me, kept)) showMe(me);
-  } catch (e) { $("quota").textContent = e.message; }
+  } catch (e) {
+    // Пропуск истёк или не подошёл: в браузере вход по новой ссылке из бота.
+    if (e.code === "unauthorized" && !inTelegram) return showWebLogin();
+    $("quota").textContent = e.message;
+  }
 }
 function showMe(me) {
   state.me = me;
+  if (!inTelegram) renderMe(me);
   state.left = me.quota.unlimited ? Infinity : me.quota.total;
   state.isAdmin = Boolean(me.isAdmin);
   state.textReels = Boolean(me.textReels);
@@ -614,6 +628,10 @@ function showMe(me) {
   $("setVoice").classList.toggle("soon", !me.textReels && !me.quran);
   state.quran = Boolean(me.quran);
   $("tileQuran").classList.toggle("soon", !me.quran);
+  state.factory = Boolean(me.factory);
+  $("tileFactory").classList.toggle("hidden", !me.factory);
+  $("setQr").classList.toggle("hidden", !me.qr);
+  $("setPublishGroup").classList.toggle("hidden", !me.publish);
   $("quranBadge").hidden = !!me.quran; // метку «Проба» владелец попросил убрать; «Скоро» видят те, кому ветка ещё закрыта
   if (!me.textReels && !me.quran) $("setVoiceName").textContent = "Скоро, вместе с «Текст или аудио → Reels»";
   $("brollFx").classList.toggle("hidden", !me.broll);
@@ -694,14 +712,16 @@ function openTile(go) {
   }
   if (go === "text" && state.textReels) return void (goPage("/app/text/"));
   if (go === "quran" && state.quran) return void (goPage("/app/quran/"));
+  if (go === "factory") return void (state.factory && goPage("/app/factory/"));
   toast("Этот сценарий скоро появится. Мы сообщим в боте.");
 }
 
 // ---------- Главная: кабинет, логотип, живые плитки (по референсу Firdaws Studio) ----------
 const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-function renderMe() {
-  const u = tg?.initDataUnsafe?.user;
+/** Кабинет наверху главной. В Telegram — из Telegram; в браузере — из ответа сервера (`me`), пока его нет — «Гость». */
+function renderMe(me) {
+  const u = tg?.initDataUnsafe?.user || (me?.id ? { id: me.id, first_name: me.firstName } : null);
   const name = u ? [u.first_name, u.last_name].filter(Boolean).join(" ") : "Гость";
   $("meName").textContent = name || "Гость";
   $("meId").textContent = u?.id ? String(u.id) : "—";
@@ -781,10 +801,17 @@ function onLogoTap() {
   goPage("/admin/");
 }
 
-/** Плитка ловит свет под пальцем или мышью, чуть наклоняется и пружинит обратно. */
+/**
+ * Плитка ловит свет под пальцем или мышью, чуть наклоняется и пружинит обратно.
+ * Движения пальца копятся и рисуются один раз за кадр (requestAnimationFrame): сначала одно чтение размеров, потом запись.
+ * --light-x/--light-y ненаследуемые (@property в styles.css): их запись на body пересчитывает только фон body.
+ */
 function bindTileLight(tile) {
   const sheen = tile.querySelector(".sheen");
-  const move = (e) => {
+  let last = null, raf = 0;
+  const draw = () => {
+    raf = 0;
+    const e = last; if (!e) return;
     const r = tile.getBoundingClientRect();
     const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
     const y = Math.min(Math.max(e.clientY - r.top, 0), r.height);
@@ -797,7 +824,13 @@ function bindTileLight(tile) {
     document.body.style.setProperty("--light-x", `${((e.clientX / innerWidth) * 100).toFixed(1)}%`);
     document.body.style.setProperty("--light-y", `${((e.clientY / innerHeight) * 100).toFixed(1)}%`);
   };
+  const move = (e) => {
+    last = { clientX: e.clientX, clientY: e.clientY };
+    if (!raf) raf = requestAnimationFrame(draw);
+  };
   const leave = () => {
+    last = null;
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
     tile.classList.remove("lit");
     tile.style.setProperty("--rx", "0deg");
     tile.style.setProperty("--ry", "0deg");
@@ -865,8 +898,8 @@ const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a 
 
 function statusPill(status) {
   const s = document.createElement("span");
-  s.className = "pill " + (status === "done" ? "ok" : status === "error" ? "bad" : status === "draft" ? "" : "run");
-  s.textContent = status === "done" ? "Готов" : status === "error" ? "Ошибка" : status === "draft" ? "📝 Черновик" : (STATUS[status] || "В работе").replace("…", "");
+  s.className = "pill " + (status === "done" ? "ok" : status === "error" ? "bad" : status === "draft" || status === "cancelled" ? "" : "run");
+  s.textContent = status === "done" ? "Готов" : status === "error" ? "Ошибка" : status === "draft" ? "📝 Черновик" : status === "cancelled" ? "Отменён" : (STATUS[status] || "В работе").replace("…", "");
   return s;
 }
 
@@ -1113,8 +1146,23 @@ function openLogo() {
   openLogoSettings({ api, toast, onChange: showLogoName, onClose: syncBack }).catch((e) => toast(e.message));
 }
 
+// «Настройки → QR-код» (Mi 2026-12-21): вид QR-кода в роликах «Коран → Reels» (qrsettings.js, грузится по требованию).
+const qrModule = () => import("./qrsettings.js?v=20261221qrfit");
+function showQrName() {
+  if (!state.me?.qr) return;
+  qrModule().then((m) => { $("setQrName").textContent = m.qrSummary(state.ui?.qr); }).catch(() => {});
+}
+function openQr() {
+  qrModule().then((m) => m.openQrSettings({
+    api, toast,
+    onChange: (qr) => { state.ui = { ...state.ui, qr }; patchKept(KEPT, (d) => ({ ...d, ui: state.ui })); showQrName(); },
+    onClose: syncBack,
+  })).catch((e) => toast(e.message));
+}
+
 function renderLibrary() {
   loadLogo();
+  showQrName();
   showUiNames();
   if (state.textReels || state.quran) voiceCfg().then(showVoiceName).catch(() => {});
   const ul = $("libList"); ul.innerHTML = "";
@@ -1316,7 +1364,32 @@ function showStyles(d) {
   state.prefsReady = true;
 }
 
+/**
+ * Вход в браузере и в ярлыке на экране «Домой» (Mi 2026-12-21). Ярлык на iPhone обычно получает вход из Safari
+ * (webpass.js, кука), а если нет — ссылку из бота можно вставить прямо сюда.
+ */
+function showWebLogin() {
+  $("tiles").classList.add("hidden");
+  $("allProjects").classList.add("hidden");
+  $("tabbar").classList.add("hidden");
+  $("webLogin").classList.remove("hidden");
+  $("meName").textContent = "Гость";
+  $("quota").textContent = "Вход по ссылке из бота";
+  const enter = async () => {
+    const raw = $("webLink").value.trim();
+    if (!raw) { $("webLink").focus(); return; }
+    $("webEnter").disabled = true;
+    if (await webLogin(raw).catch(() => false)) return void location.replace("/app/");
+    $("webEnter").disabled = false;
+    toast("Ссылка не подошла или устарела. Возьмите новую: в боте /start → «📲 Ярлык на экран «Домой»».");
+  };
+  $("webEnter").onclick = enter;
+  $("webLink").onkeydown = (e) => { if (e.key === "Enter") enter(); };
+}
+
 async function init() {
+  await webReady;
+  if (!inTelegram && !webPass()) { bindHome(); return showWebLogin(); }
   bindSaveButtons(api, () => state.doneJob);
   $("file").onclick = () => { $("file").value = ""; };
   acc = mountAccordion($("vAcc"), { build: BUILD, onClear: sums, haptic: () => tg?.HapticFeedback?.selectionChanged?.() });

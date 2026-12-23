@@ -1,5 +1,7 @@
 /**
- * Публикация готового ролика в YouTube Shorts и Pinterest (Mi 2026-12-15).
+ * Публикация готового ролика: YouTube Shorts и Pinterest (Mi 2026-12-15), Telegram-канал и Instagram (Mi 2026-12-22).
+ * Панель, галочки площадок и очередь выхода — `publish-queue.ts` и страница `/app/publish/`; здесь площадки: вход,
+ * токены, тексты и сама загрузка.
  *
  * Путь человека: под готовым роликом в чате кнопки «▶️ В YouTube» и «📌 В Pinterest». Первый раз бот присылает
  * кнопку входа (OAuth: человек сам входит на сайте площадки и разрешает загрузку, пароль нам не попадает).
@@ -9,36 +11,48 @@
  * Токены лежат в D1 зашифрованными (AES-GCM, ключ из INTERNAL_SECRET). Состояние входа подписано HMAC
  * и живёт 30 минут, поэтому чужая ссылка входа не привяжет аккаунт к другому человеку.
  */
+import { isShorts, isTall, SHORTS_MAX_SEC, type LinkSource } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { hmacSha256, safeEqual, toHex } from "./crypto.ts";
-import { isAdmin, type JobRow } from "./db.ts";
-import { quranCaption } from "./quran.ts";
+import { isAdmin, isOwner, type JobRow } from "./db.ts";
+import { markLinks, plainLinks, quranPost, TITLE_MAX, type PostText } from "./publish-caption.ts";
+import { frameOf, sendToChannel } from "./publish-channel.ts";
+import { instagramCode, instagramMe, uploadInstagram, INSTAGRAM_AUTH } from "./publish-instagram.ts";
+import { APPS, PublishError, type Tokens } from "./publish-types.ts";
 import { escapeHtml, Telegram, type InlineButton, type InlineKeyboard } from "./telegram.ts";
+export { APPS, PublishError, type Tokens } from "./publish-types.ts";
+export { SHORTS_MAX_SEC } from "@montazher/shared";
 
-export type Platform = "youtube" | "pinterest";
-export const PLATFORMS: readonly Platform[] = ["youtube", "pinterest"];
-export const PLATFORM_NAMES: Record<Platform, string> = { youtube: "YouTube", pinterest: "Pinterest" };
+export type Platform = "youtube" | "telegram" | "instagram" | "pinterest";
+/** In the order the panel shows them. */
+export const PLATFORMS: readonly Platform[] = ["youtube", "telegram", "instagram", "pinterest"];
+export const PLATFORM_NAMES: Record<Platform, string> = { youtube: "YouTube", telegram: "Telegram", instagram: "Instagram", pinterest: "Pinterest" };
 /** Short codes for Telegram buttons (callback_data is at most 64 bytes). */
-export const PLATFORM_CODES: Record<Platform, string> = { youtube: "yt", pinterest: "pin" };
+export const PLATFORM_CODES: Record<Platform, string> = { youtube: "yt", telegram: "tg", instagram: "ig", pinterest: "pin" };
+/** The mark in the bot's links of a description: the admin counts who came from where. */
+export const PLATFORM_LINKS: Record<Platform, LinkSource> = { youtube: "yt", telegram: "ch", instagram: "ig", pinterest: "pin" };
 export function platformFromCode(code: string): Platform | null {
   return (PLATFORMS.find((p) => PLATFORM_CODES[p] === code || p === code)) ?? null;
 }
 
-/** YouTube treats a vertical video up to 3 minutes as a Short. */
-export const SHORTS_MAX_SEC = 180;
-
 type Fetch = typeof fetch;
-type PublishEnv = Pick<Env, "ADMIN_IDS" | "PUBLISH" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "PINTEREST_APP_ID" | "PINTEREST_APP_SECRET" | "PINTEREST_SANDBOX" | "PUBLIC_URL">;
+type PublishEnv = Pick<Env, "ADMIN_IDS" | "PUBLISH" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "PINTEREST_APP_SECRET" | "INSTAGRAM_APP_SECRET" | "PUBLIC_URL">;
 
 /** Trial like «Текст в Reels»: admins first; the `PUBLISH=all` secret opens it to everyone. */
 export function publishEnabled(env: Pick<Env, "ADMIN_IDS" | "PUBLISH">, userId: number): boolean {
   return env.PUBLISH === "all" || isAdmin(env, userId);
 }
 
-/** A platform shows up only once the owner has put its app keys into the secrets. */
+/** A platform can be connected only once the owner has put its app keys into the secrets; a channel needs only the bot. */
 export function platformReady(env: PublishEnv, p: Platform): boolean {
-  return p === "youtube" ? Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) : Boolean(env.PINTEREST_APP_ID && env.PINTEREST_APP_SECRET);
+  if (p === "telegram") return true;
+  if (p === "youtube") return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+  if (p === "instagram") return Boolean(env.INSTAGRAM_APP_SECRET);
+  return Boolean(env.PINTEREST_APP_SECRET);
 }
+
+/** The page of accounts, checkboxes and the queue («Публикации», Mi 2026-12-22). */
+export const panelUrl = (env: Pick<Env, "PUBLIC_URL">, jobId?: string) => `${env.PUBLIC_URL}/app/publish/${jobId ? `?job=${jobId}` : ""}`;
 
 /** The «▶️ В YouTube · 📌 В Pinterest» row under a finished video, or null when there is nothing to show. */
 export function publishRow(env: PublishEnv, userId: number, jobId: string): InlineButton[] | null {
@@ -48,10 +62,17 @@ export function publishRow(env: PublishEnv, userId: number, jobId: string): Inli
   if (platformReady(env, "pinterest")) row.push({ text: "📌 В Pinterest", callback_data: `pub:${jobId}:pin` });
   return row.length ? row : null;
 }
+/** All the publishing buttons under a video: the quick ones and «куда и когда» in the panel (Telegram takes such a button only in a private chat). */
+export function publishRows(env: PublishEnv, userId: number, jobId: string, chatId = userId): InlineKeyboard {
+  if (!publishEnabled(env, userId)) return [];
+  const row = publishRow(env, userId, jobId);
+  return [...(row ? [row] : []), ...(chatId > 0 ? [[{ text: "📣 Все соцсети: куда и когда", web_app: { url: panelUrl(env, jobId) } }]] : [])];
+}
 
 // ---------- signed OAuth state ----------
 
-export interface OAuthState { u: number; p: Platform; pub?: string; exp: number }
+/** `w`: the sign-in was started in the panel opened in a browser, so the last page leads back to it. */
+export interface OAuthState { u: number; p: Platform; pub?: string; w?: 1; exp: number }
 
 function b64url(bytes: Uint8Array): string {
   let s = "";
@@ -104,15 +125,19 @@ export async function openToken(secret: string, sealed: string): Promise<string>
 
 const GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
-/** Only the upload right: the bot can add videos to the channel and nothing else (no reading, no deleting). */
-export const YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
+const YT_UPLOAD = "https://www.googleapis.com/auth/youtube.upload";
+/**
+ * The upload right and reading the channel (Mi 2026-12-22: «чтобы было понятно, куда публикуется»): the panel shows the
+ * channel's name, and after an upload the bot checks that the reel is open to everyone. No deleting, no changing.
+ */
+export const YOUTUBE_SCOPE = `${YT_UPLOAD} https://www.googleapis.com/auth/youtube.readonly`;
 const PINTEREST_AUTH = "https://www.pinterest.com/oauth/";
 /** Pinterest wants the read scopes too to create a Pin on a board. */
 export const PINTEREST_SCOPES = "boards:read,boards:write,pins:read,pins:write,user_accounts:read";
 
-/** Pinterest's Trial access works only in the sandbox (`PINTEREST_SANDBOX=1`); Standard access uses the real API. */
-export function pinterestApi(env: Pick<Env, "PINTEREST_SANDBOX">): string {
-  return env.PINTEREST_SANDBOX && env.PINTEREST_SANDBOX !== "0" ? "https://api-sandbox.pinterest.com/v5" : "https://api.pinterest.com/v5";
+/** Pinterest's Trial access works only in the sandbox (`APPS.pinterest.trial`); Standard access uses the real API. */
+export function pinterestApi(trial: boolean = APPS.pinterest.trial): string {
+  return trial ? "https://api-sandbox.pinterest.com/v5" : "https://api.pinterest.com/v5";
 }
 
 export function redirectUri(env: Pick<Env, "PUBLIC_URL">, p: Platform): string {
@@ -120,9 +145,9 @@ export function redirectUri(env: Pick<Env, "PUBLIC_URL">, p: Platform): string {
 }
 
 export function authUrl(env: PublishEnv, p: Platform, state: string): string {
-  const u = new URL(p === "youtube" ? GOOGLE_AUTH : PINTEREST_AUTH);
+  const u = new URL(p === "youtube" ? GOOGLE_AUTH : p === "instagram" ? INSTAGRAM_AUTH : PINTEREST_AUTH);
   const q = u.searchParams;
-  q.set("client_id", (p === "youtube" ? env.GOOGLE_CLIENT_ID : env.PINTEREST_APP_ID) ?? "");
+  q.set("client_id", p === "youtube" ? env.GOOGLE_CLIENT_ID ?? "" : p === "instagram" ? APPS.instagram.id : APPS.pinterest.id);
   q.set("redirect_uri", redirectUri(env, p));
   q.set("response_type", "code");
   q.set("state", state);
@@ -131,18 +156,16 @@ export function authUrl(env: PublishEnv, p: Platform, state: string): string {
     // offline + consent: Google gives a refresh token, so the bot can upload later without a new sign-in.
     q.set("access_type", "offline");
     q.set("prompt", "consent");
+  } else if (p === "instagram") {
+    // As in the link Meta itself makes for the app: the rights are listed in its configuration, and the code comes only
+    // with the override. login: always offer both Instagram and Facebook to sign in with.
+    q.set("config_id", APPS.instagram.config);
+    q.set("override_default_response_type", "true");
+    q.set("prompt", "login");
   } else {
     q.set("scope", PINTEREST_SCOPES);
   }
   return u.toString();
-}
-
-export interface Tokens { access: string; refresh?: string; expiresIn: number }
-
-export class PublishError extends Error {
-  userText: string;
-  code: string;
-  constructor(userText: string, code = "failed") { super(userText); this.userText = userText; this.code = code; }
 }
 
 async function tokenCall(env: PublishEnv, p: Platform, params: Record<string, string>, f: Fetch): Promise<Tokens> {
@@ -154,22 +177,23 @@ async function tokenCall(env: PublishEnv, p: Platform, params: Record<string, st
       body: new URLSearchParams({ ...params, client_id: env.GOOGLE_CLIENT_ID ?? "", client_secret: env.GOOGLE_CLIENT_SECRET ?? "" }),
     });
   } else {
-    res = await f(`${pinterestApi(env)}/oauth/token`, {
+    res = await f(`${pinterestApi()}/oauth/token`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${btoa(`${env.PINTEREST_APP_ID}:${env.PINTEREST_APP_SECRET}`)}` },
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${btoa(`${APPS.pinterest.id}:${env.PINTEREST_APP_SECRET}`)}` },
       body: new URLSearchParams(params),
     });
   }
-  const j = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; expires_in?: number; error?: string; message?: string };
+  const j = (await res.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string; error?: string; message?: string };
   if (!res.ok || !j.access_token) {
     // invalid_grant: the person took the access back (or it ran out): a new sign-in is needed.
     if (j.error === "invalid_grant" || res.status === 401) throw new PublishError(`Доступ к ${PLATFORM_NAMES[p]} закрыт или устарел. Подключите аккаунт заново.`, "reauth");
     throw new PublishError(`${PLATFORM_NAMES[p]} не выдал доступ (${res.status} ${j.error ?? j.message ?? ""}).`.trim());
   }
-  return { access: j.access_token, refresh: j.refresh_token, expiresIn: Number(j.expires_in) || 3600 };
+  return { access: j.access_token, refresh: j.refresh_token, expiresIn: Number(j.expires_in) || 3600, ...(j.scope ? { scope: j.scope } : {}) };
 }
 
 export function exchangeCode(env: PublishEnv, p: Platform, code: string, f: Fetch = fetch): Promise<Tokens> {
+  if (p === "instagram") return instagramCode(env, code, redirectUri(env, p), f);
   const params: Record<string, string> = { grant_type: "authorization_code", code, redirect_uri: redirectUri(env, p) };
   // Pinterest: a refresh token that renews itself (apps made after 2025-09-25 get it anyway).
   if (p === "pinterest") params.continuous_refresh = "true";
@@ -185,27 +209,57 @@ export function refreshTokens(env: PublishEnv, p: Platform, refresh: string, f: 
 export interface AccountRow {
   user_id: number; platform: Platform; account_name: string | null; refresh_enc: string; access_enc: string | null;
   access_expires: number | null; board_id: string | null; board_name: string | null;
+  /** YouTube channel id, Instagram account id, Telegram chat id. */
+  remote_id: string | null;
+  /** «@basair_tafsir», the Instagram or Pinterest name. */
+  handle: string | null;
+  /** 1: new reels of the queue go here unless the reel has its own choice. */
+  enabled: number;
+  privacy: string | null;
+  /** «reauth»: the platform no longer takes the access, the person has to sign in again. */
+  error: string | null;
 }
+/** Who the account is on its platform. */
+export interface Who { name: string | null; handle?: string | null; remoteId?: string | null }
 
 export function getAccount(env: Env, userId: number, p: Platform) {
   return env.DB.prepare(`SELECT * FROM social_accounts WHERE user_id = ? AND platform = ?`).bind(userId, p).first<AccountRow>();
 }
 
-export async function saveAccount(env: Env, userId: number, p: Platform, t: Tokens, name: string | null): Promise<void> {
+/** The account the bot can publish with right now: connected and not waiting for a new sign-in. */
+export async function liveAccount(env: Env, userId: number, p: Platform): Promise<AccountRow | null> {
+  const acc = await getAccount(env, userId, p);
+  return acc && !acc.error ? acc : null;
+}
+export async function listAccounts(env: Env, userId: number): Promise<AccountRow[]> {
+  return (await env.DB.prepare(`SELECT * FROM social_accounts WHERE user_id = ?`).bind(userId).all<AccountRow>()).results;
+}
+
+/** Saves a sign-in. The checkbox and the privacy stay as the person left them; the board stays only with the same account. */
+export async function saveAccount(env: Env, userId: number, p: Platform, t: Tokens | null, who: Who): Promise<void> {
   const now = Date.now();
-  const refresh = await sealToken(env.INTERNAL_SECRET, t.refresh ?? t.access);
-  const access = await sealToken(env.INTERNAL_SECRET, t.access);
+  // A Telegram channel has no tokens: the bot itself is its administrator.
+  const refresh = t ? await sealToken(env.INTERNAL_SECRET, t.refresh ?? t.access) : "";
+  const access = t ? await sealToken(env.INTERNAL_SECRET, t.access) : null;
   await env.DB.prepare(
-    `INSERT INTO social_accounts (user_id, platform, account_name, refresh_enc, access_enc, access_expires, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id, platform) DO UPDATE SET account_name = excluded.account_name, refresh_enc = excluded.refresh_enc,
-       access_enc = excluded.access_enc, access_expires = excluded.access_expires, updated_at = excluded.updated_at`,
-  ).bind(userId, p, name, refresh, access, now + t.expiresIn * 1000, now, now).run();
+    `INSERT INTO social_accounts (user_id, platform, account_name, handle, remote_id, refresh_enc, access_enc, access_expires, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, platform) DO UPDATE SET account_name = excluded.account_name, handle = excluded.handle, remote_id = excluded.remote_id,
+       board_id = CASE WHEN social_accounts.handle IS excluded.handle THEN social_accounts.board_id END,
+       board_name = CASE WHEN social_accounts.handle IS excluded.handle THEN social_accounts.board_name END,
+       refresh_enc = excluded.refresh_enc, access_enc = excluded.access_enc, access_expires = excluded.access_expires, error = NULL, updated_at = excluded.updated_at`,
+  ).bind(userId, p, who.name, who.handle ?? null, who.remoteId ?? null, refresh, access, t ? now + t.expiresIn * 1000 : null, now, now).run();
+}
+/** The platform no longer takes the access: the account stays in the panel with «Войдите заново». */
+export function markReauth(env: Env, userId: number, p: Platform) {
+  return env.DB.prepare(`UPDATE social_accounts SET error = 'reauth', updated_at = ? WHERE user_id = ? AND platform = ?`).bind(Date.now(), userId, p).run();
 }
 
 /** A working access token: the saved one while it is fresh, otherwise a new one from the refresh token. */
 export async function accessToken(env: Env, acc: AccountRow, f: Fetch = fetch): Promise<string> {
   if (acc.access_enc && (acc.access_expires ?? 0) > Date.now() + 5 * 60_000) return openToken(env.INTERNAL_SECRET, acc.access_enc);
+  // Instagram's access has no end by itself; one that ran out can only be given again by the person.
+  if (acc.platform === "instagram") throw new PublishError("Доступ к Instagram устарел. Подключите аккаунт заново.", "reauth");
   const t = await refreshTokens(env, acc.platform, await openToken(env.INTERNAL_SECRET, acc.refresh_enc), f);
   const now = Date.now();
   await env.DB.prepare(`UPDATE social_accounts SET access_enc = ?, access_expires = ?, refresh_enc = COALESCE(?, refresh_enc), updated_at = ? WHERE user_id = ? AND platform = ?`)
@@ -226,21 +280,23 @@ export async function disconnect(env: Env, userId: number, p: Platform, f: Fetch
 
 // ---------- texts ----------
 
-/** Title and description of the post: the project's title, or for a Quran reel its ayahs, reciter and translation. */
-export function postTexts(projectTitle: string | null, quran: string | null, p: Platform): { title: string; description: string } {
+export interface PostOwn { title?: string | null; description?: string | null; short?: boolean; /** The Telegram channel the reel goes to as well («@name»): where its sources can be found. */ channel?: string | null }
+/** Title and description of the post: the project's title, or for a Quran reel its own caption (`quranPost`). */
+export function postTexts(projectTitle: string | null, quran: PostText | null, p: Platform, own: PostOwn = {}): PostText {
   const clean = (s: string) => s.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
-  let title: string, desc: string[] = [];
-  if (quran) {
-    const lines = quran.split("\n").filter((l) => !l.startsWith("Изменить"));
-    title = clean(lines[0].replace(/^📖\s*/, ""));
-    desc = lines.slice(1);
-  } else {
-    title = clean(projectTitle ?? "") || "Новый ролик";
-  }
-  title = title.slice(0, 100);
-  if (p === "youtube") desc.push("#Shorts");
-  return { title, description: desc.join("\n").slice(0, p === "youtube" ? 5000 : 800) };
+  // The owner's own words for this reel (the panel) stand instead of ours.
+  const title = clean(own.title ?? "") || clean(quran?.title ?? projectTitle ?? "") || "Новый ролик";
+  let text = markLinks((own.description ?? quran?.description ?? "").replace(/[<>]/g, ""), PLATFORM_LINKS[p]).trim();
+  // Addresses can be pressed in a Telegram channel and under a usual YouTube video, not in Shorts, Instagram and Pinterest.
+  if (p !== "telegram" && !(p === "youtube" && own.short === false)) text = plainLinks(text, own.channel);
+  // Only for a reel that YouTube will really put among Shorts: on a long or wide one the tag would be untrue.
+  if (p === "youtube" && own.short !== false && !/#shorts\b/i.test(text)) text += `${/(^|\n)#[^\n]*$/.test(text) ? " " : "\n\n"}#Shorts`;
+  return { title: title.slice(0, TITLE_MAX), description: text.trim().slice(0, DESCRIPTION_MAX[p]) };
 }
+/** What each platform takes: YouTube 5 000, Pinterest 800, Instagram 2 200 with the title, a Telegram caption 1 024 with it. */
+const DESCRIPTION_MAX: Record<Platform, number> = { youtube: 5000, pinterest: 800, instagram: 2090, telegram: 900 };
+/** A caption where the platform has one text instead of a title and a description. */
+export const captionOf = (t: { title: string; description: string }) => (t.description ? `${t.title}\n\n${t.description}` : t.title);
 
 // ---------- uploads ----------
 
@@ -282,8 +338,9 @@ async function ytError(res: Response): Promise<PublishError> {
   return new PublishError(YT_REASONS[reason] ?? `YouTube ответил ошибкой ${res.status}${reason ? ` (${reason})` : ""}.`);
 }
 
-/** Resumable upload: first the video's details, then the file itself, streamed. Returns the video id. */
-export async function uploadYouTube(access: string, file: VideoFile, meta: { title: string; description: string; privacy: "public" | "unlisted" | "private" }, f: Fetch = fetch): Promise<string> {
+export interface YouTubeVideo { id: string; channelId?: string; channelTitle?: string }
+/** Resumable upload: first the video's details, then the file itself, streamed. */
+export async function uploadYouTube(access: string, file: VideoFile, meta: { title: string; description: string; privacy: "public" | "unlisted" | "private" }, f: Fetch = fetch): Promise<YouTubeVideo> {
   const start = await f("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
     method: "POST",
     headers: {
@@ -306,13 +363,23 @@ export async function uploadYouTube(access: string, file: VideoFile, meta: { tit
     body: joinedStream([file.body], file.size),
   });
   if (!put.ok) throw await ytError(put);
-  const v = (await put.json()) as { id?: string };
+  const v = (await put.json()) as { id?: string; snippet?: { channelId?: string; channelTitle?: string } };
   if (!v.id) throw new PublishError("YouTube принял файл, но не вернул ссылку.");
-  return v.id;
+  return { id: v.id, channelId: v.snippet?.channelId, channelTitle: v.snippet?.channelTitle };
 }
 
-async function pinCall<T>(env: PublishEnv, access: string, path: string, init: RequestInit, f: Fetch): Promise<T> {
-  const res = await f(`${pinterestApi(env)}${path}`, {
+/** Which channel the access belongs to (needs `youtube.readonly`); null when Google does not say. */
+export async function youtubeChannel(access: string, f: Fetch = fetch): Promise<Who | null> {
+  try {
+    const res = await f("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", { headers: { Authorization: `Bearer ${access}` } });
+    if (!res.ok) return null;
+    const c = ((await res.json()) as { items?: { id?: string; snippet?: { title?: string; customUrl?: string } }[] }).items?.[0];
+    return c?.id ? { remoteId: c.id, name: c.snippet?.title ?? null, handle: c.snippet?.customUrl ?? null } : null;
+  } catch { return null; }
+}
+
+async function pinCall<T>(access: string, path: string, init: RequestInit, f: Fetch): Promise<T> {
+  const res = await f(`${pinterestApi()}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json", ...(init.headers as Record<string, string> | undefined) },
   });
@@ -328,19 +395,19 @@ async function pinCall<T>(env: PublishEnv, access: string, path: string, init: R
 
 export interface Board { id: string; name: string }
 
-export async function listBoards(env: PublishEnv, access: string, f: Fetch = fetch): Promise<Board[]> {
-  const j = await pinCall<{ items?: { id: string; name: string }[] }>(env, access, "/boards?page_size=50", { method: "GET" }, f);
+export async function listBoards(access: string, f: Fetch = fetch): Promise<Board[]> {
+  const j = await pinCall<{ items?: { id: string; name: string }[] }>(access, "/boards?page_size=50", { method: "GET" }, f);
   return (j.items ?? []).map((b) => ({ id: String(b.id), name: String(b.name) }));
 }
 
-export async function createBoard(env: PublishEnv, access: string, name: string, f: Fetch = fetch): Promise<Board> {
-  const b = await pinCall<{ id: string; name: string }>(env, access, "/boards", { method: "POST", body: JSON.stringify({ name }) }, f);
+export async function createBoard(access: string, name: string, f: Fetch = fetch): Promise<Board> {
+  const b = await pinCall<{ id: string; name: string }>(access, "/boards", { method: "POST", body: JSON.stringify({ name }) }, f);
   return { id: String(b.id), name: String(b.name) };
 }
 
-export async function pinterestUser(env: PublishEnv, access: string, f: Fetch = fetch): Promise<string | null> {
+export async function pinterestUser(access: string, f: Fetch = fetch): Promise<string | null> {
   try {
-    const u = await pinCall<{ username?: string }>(env, access, "/user_account", { method: "GET" }, f);
+    const u = await pinCall<{ username?: string }>(access, "/user_account", { method: "GET" }, f);
     return u.username ?? null;
   } catch { return null; }
 }
@@ -357,9 +424,9 @@ export function multipartParts(fields: Record<string, string>, fileName: string,
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Register the video, send it to Pinterest's storage, wait until it is processed, then make the Pin. Returns the Pin id. */
-export async function uploadPinterest(env: PublishEnv, access: string, file: VideoFile, meta: { title: string; description: string; boardId: string },
+export async function uploadPinterest(access: string, file: VideoFile, meta: { title: string; description: string; boardId: string },
   f: Fetch = fetch, wait: (ms: number) => Promise<unknown> = sleep): Promise<string> {
-  const media = await pinCall<{ media_id: string; upload_url: string; upload_parameters: Record<string, string> }>(env, access, "/media",
+  const media = await pinCall<{ media_id: string; upload_url: string; upload_parameters: Record<string, string> }>(access, "/media",
     { method: "POST", body: JSON.stringify({ media_type: "video" }) }, f);
   const boundary = `----montazher${crypto.randomUUID().replace(/-/g, "")}`;
   const { head, tail } = multipartParts(media.upload_parameters ?? {}, "video.mp4", boundary);
@@ -372,13 +439,13 @@ export async function uploadPinterest(env: PublishEnv, access: string, file: Vid
   if (!up.ok) throw new PublishError(`Pinterest не принял файл (${up.status}).`);
   // Processing usually takes seconds; give it up to 10 minutes.
   for (let i = 0; ; i++) {
-    const st = await pinCall<{ status?: string }>(env, access, `/media/${media.media_id}`, { method: "GET" }, f);
+    const st = await pinCall<{ status?: string }>(access, `/media/${media.media_id}`, { method: "GET" }, f);
     if (st.status === "succeeded") break;
     if (st.status === "failed") throw new PublishError("Pinterest не смог обработать видео.");
     if (i >= 120) throw new PublishError("Pinterest слишком долго обрабатывает видео. Попробуйте позже.");
     await wait(5000);
   }
-  const pin = await pinCall<{ id: string }>(env, access, "/pins", {
+  const pin = await pinCall<{ id: string }>(access, "/pins", {
     method: "POST",
     body: JSON.stringify({
       board_id: meta.boardId,
@@ -395,9 +462,12 @@ export async function uploadPinterest(env: PublishEnv, access: string, file: Vid
 export interface PublicationRow {
   id: string; user_id: number; job_id: string; chat_id: number; platform: Platform; status: string;
   privacy: string | null; board_id: string | null; remote_id: string | null; url: string | null; error: string | null;
+  /** The line of the queue it went out from; null: a button in the chat. */
+  queue_id: string | null; checked_at: number | null; is_short: number | null; note: string | null;
+  created_at: number; updated_at: number;
 }
 
-function newPubId(): string {
+export function newPubId(): string {
   return toHex(crypto.getRandomValues(new Uint8Array(8)).buffer as ArrayBuffer);
 }
 
@@ -405,21 +475,27 @@ export function getPublication(env: Env, id: string) {
   return env.DB.prepare(`SELECT * FROM publications WHERE id = ?`).bind(id).first<PublicationRow>();
 }
 
+/** The address of the platform's sign-in page, good for 30 minutes. */
+export async function connectLink(env: Env, userId: number, p: Platform, o: { pub?: string; web?: boolean } = {}): Promise<string> {
+  return authUrl(env, p, await signState(env.INTERNAL_SECRET, { u: userId, p, ...(o.pub ? { pub: o.pub } : {}), ...(o.web ? { w: 1 as const } : {}), exp: Date.now() + 30 * 60_000 }));
+}
 async function connectKeyboard(env: Env, userId: number, p: Platform, pubId?: string): Promise<InlineKeyboard> {
-  const state = await signState(env.INTERNAL_SECRET, { u: userId, p, pub: pubId, exp: Date.now() + 30 * 60_000 });
-  return [[{ text: `🔑 Войти в ${PLATFORM_NAMES[p]}`, url: authUrl(env, p, state) }]];
+  // A channel is chosen in the panel: Telegram has no sign-in page for it.
+  if (p === "telegram") return [[{ text: "✈️ Выбрать канал", web_app: { url: panelUrl(env) } }]];
+  return [[{ text: `🔑 Войти в ${PLATFORM_NAMES[p]}`, url: await connectLink(env, userId, p, { pub: pubId }) }]];
 }
 
 /** «▶️ В YouTube» / «📌 В Pinterest» pressed under a video. */
 export async function startPublish(env: Env, userId: number, chatId: number, job: JobRow, p: Platform): Promise<string | undefined> {
   if (!publishEnabled(env, userId)) return "Публикация пока в пробном доступе";
+  if (p !== "youtube" && p !== "pinterest") return "Откройте «Все соцсети» под роликом";
   if (!platformReady(env, p)) return `${PLATFORM_NAMES[p]} ещё не подключён к боту`;
   if (job.user_id !== userId || job.status !== "done" || !job.output_key || job.output_key.endsWith(".mp3")) return "Ролик не найден";
   const id = newPubId();
   const now = Date.now();
   await env.DB.prepare(`INSERT INTO publications (id, user_id, job_id, chat_id, platform, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)`)
     .bind(id, userId, job.id, chatId, p, now, now).run();
-  const acc = await getAccount(env, userId, p);
+  const acc = await liveAccount(env, userId, p);
   if (!acc) {
     const tg = Telegram.from(env);
     await tg.sendMessage(chatId,
@@ -433,18 +509,26 @@ export async function startPublish(env: Env, userId: number, chatId: number, job
   return undefined;
 }
 
+/** Where YouTube will put the reel (Mi 2026-12-22: «как понять, что будет публиковаться именно в Shorts?»). */
+export function shortsLine(sec: number | null | undefined, format: string | null | undefined): string {
+  if (isShorts(sec, format)) return "Выйдет в Shorts: ролик вертикальный и не длиннее 3 минут.";
+  return isTall(format) ? "Ролик длиннее 3 минут: YouTube покажет его как обычное видео, а не Shorts." : "Ролик горизонтальный: YouTube покажет его как обычное видео, а не Shorts.";
+}
+
 /** The question before the upload: YouTube for everyone or by link; Pinterest on which board. */
 export async function sendConfirm(env: Env, pub: PublicationRow, acc: AccountRow, f: Fetch = fetch): Promise<void> {
   const tg = Telegram.from(env);
-  const job = await env.DB.prepare(`SELECT j.duration_sec, j.text_spec, p.title FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?`)
-    .bind(pub.job_id).first<{ duration_sec: number | null; text_spec: string | null; title: string | null }>();
-  const { title } = postTexts(job?.title ?? null, job ? quranCaption(job) : null, pub.platform);
+  const job = await env.DB.prepare(`SELECT j.duration_sec, j.text_spec, p.title, json_extract(j.brandbook, '$.format') AS format FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?`)
+    .bind(pub.job_id).first<{ duration_sec: number | null; text_spec: string | null; title: string | null; format: string | null }>();
+  const { title } = postTexts(job?.title ?? null, job ? quranPost(job, PLATFORM_LINKS[pub.platform]) : null, pub.platform);
   const who = acc.account_name ? ` (${escapeHtml(acc.account_name)})` : "";
+  // The queue or an earlier tap may have posted this reel already: say so before a second post.
+  const before = await env.DB.prepare(`SELECT url FROM publications WHERE job_id = ? AND platform = ? AND status = 'done' AND id != ? ORDER BY updated_at DESC LIMIT 1`)
+    .bind(pub.job_id, pub.platform, pub.id).first<{ url: string | null }>();
+  const again = before ? `\n⚠️ Этот ролик там уже вышел${before.url ? `: <a href="${escapeHtml(before.url)}">${escapeHtml(before.url)}</a>` : ""}. Опубликуется ещё раз.\n` : "";
   if (pub.platform === "youtube") {
-    const long = (job?.duration_sec ?? 0) > SHORTS_MAX_SEC;
     await tg.sendMessage(pub.chat_id,
-      `▶️ <b>Публикация в YouTube</b>${who}\nНазвание: «${escapeHtml(title)}»\n` +
-      (long ? `\nРолик длиннее 3 минут, поэтому YouTube покажет его как обычное видео, а не Shorts.\n` : "") +
+      `▶️ <b>Публикация в YouTube</b>${who}\nНазвание: «${escapeHtml(title)}»\n` + again + `\n${shortsLine(job?.duration_sec, job?.format)}\n` +
       `\nКак опубликовать?`,
       [[{ text: "🌍 Открыто всем", callback_data: `pc:${pub.id}:public` }, { text: "🔗 По ссылке", callback_data: `pc:${pub.id}:unlisted` }],
        [{ text: "✖️ Отмена", callback_data: `pc:${pub.id}:cancel` }]]);
@@ -453,7 +537,7 @@ export async function sendConfirm(env: Env, pub: PublicationRow, acc: AccountRow
   let board = pub.board_id ? { id: pub.board_id, name: pub.board_id === acc.board_id ? acc.board_name ?? "" : "" } : acc.board_id ? { id: acc.board_id, name: acc.board_name ?? "" } : null;
   if (!board) {
     try {
-      const boards = await listBoards(env, await accessToken(env, acc, f), f);
+      const boards = await listBoards(await accessToken(env, acc, f), f);
       if (boards[0]) board = boards[0];
     } catch (e) {
       if (e instanceof PublishError) return void (await tg.sendMessage(pub.chat_id, `😔 ${escapeHtml(e.userText)}`, e.code === "reauth" ? await connectKeyboard(env, pub.user_id, "pinterest", pub.id) : undefined));
@@ -462,7 +546,7 @@ export async function sendConfirm(env: Env, pub: PublicationRow, acc: AccountRow
   }
   if (board) await env.DB.prepare(`UPDATE publications SET board_id = ? WHERE id = ?`).bind(board.id, pub.id).run();
   await tg.sendMessage(pub.chat_id,
-    `📌 <b>Публикация в Pinterest</b>${who}\nНазвание: «${escapeHtml(title)}»\n` +
+    `📌 <b>Публикация в Pinterest</b>${who}\nНазвание: «${escapeHtml(title)}»\n` + again +
     `Доска: ${board ? `«${escapeHtml(board.name || "выбранная")}»` : "«ИИ-монтажёр» (создам новую)"}`,
     [[{ text: "📌 Опубликовать", callback_data: `pc:${pub.id}:go` }, { text: "🗂 Другая доска", callback_data: `pc:${pub.id}:boards` }],
      [{ text: "✖️ Отмена", callback_data: `pc:${pub.id}:cancel` }]]);
@@ -479,14 +563,14 @@ export async function onPublishChoice(env: Env, userId: number, pubId: string, o
     await env.DB.prepare(`UPDATE publications SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'draft'`).bind(now, pub.id).run();
     return "Отменено";
   }
-  const acc = await getAccount(env, userId, pub.platform);
+  const acc = await liveAccount(env, userId, pub.platform);
   if (!acc) {
     await tg.sendMessage(pub.chat_id, `Аккаунт ${PLATFORM_NAMES[pub.platform]} не подключён.`, await connectKeyboard(env, userId, pub.platform, pub.id));
     return undefined;
   }
   if (pub.platform === "pinterest" && (opt === "boards" || /^b\d+$/.test(opt))) {
     let boards: Board[];
-    try { boards = await listBoards(env, await accessToken(env, acc, f), f); } catch (e) {
+    try { boards = await listBoards(await accessToken(env, acc, f), f); } catch (e) {
       if (e instanceof PublishError) return e.userText.slice(0, 190);
       throw e;
     }
@@ -519,105 +603,179 @@ export async function onPublishChoice(env: Env, userId: number, pubId: string, o
   return "Загружаю…";
 }
 
-/** The queue's part: the upload itself. Never throws: the outcome goes to the chat. */
+type PubJob = JobRow & { project_title: string | null; own_title: string | null; own_description: string | null };
+
+/** The open Telegram channel this very reel goes to or is already in; null: nowhere to send for its sources. */
+async function channelOf(env: Env, pub: Pick<PublicationRow, "user_id" | "job_id">): Promise<string | null> {
+  const r = await env.DB.prepare(`SELECT a.handle FROM social_accounts a WHERE a.user_id = ? AND a.platform = 'telegram' AND a.error IS NULL
+    AND EXISTS (SELECT 1 FROM publications p WHERE p.user_id = a.user_id AND p.job_id = ? AND p.platform = 'telegram' AND p.status IN ('queued', 'uploading', 'done'))`)
+    .bind(pub.user_id, pub.job_id).first<{ handle: string | null }>();
+  return r?.handle ?? null;
+}
+
+/** The upload itself, by platform. Returns the post's id and address. */
+async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountRow, f: Fetch): Promise<{ remoteId: string; url: string }> {
+  const { w, h, format } = frameOf(job.brandbook);
+  const short = isShorts(job.duration_sec, format);
+  // The links in the description carry the platform's mark: the admin counts who came from YouTube or Pinterest.
+  const texts = postTexts(job.project_title, quranPost(job, PLATFORM_LINKS[pub.platform]), pub.platform,
+    { title: job.own_title, description: job.own_description, short, channel: pub.platform === "telegram" ? null : await channelOf(env, pub) });
+  const access = pub.platform === "telegram" ? "" : await accessToken(env, acc, f);
+  if (pub.platform === "instagram") {
+    // Instagram takes the file by its address, not from our hands: a signed link to this very file, for three hours.
+    const remote = await uploadInstagram(access, acc.remote_id ?? "", { videoUrl: await pubFileUrl(env, pub.id), caption: captionOf(texts) }, f);
+    return { remoteId: remote.id, url: remote.permalink ?? `https://www.instagram.com/${acc.handle ?? ""}` };
+  }
+  const obj = await env.BUCKET.get(job.output_key!);
+  if (!obj) throw new PublishError("Готовый файл уже удалён из хранилища.");
+  if (pub.platform === "telegram") {
+    return sendToChannel(env, acc, { bytes: () => obj.arrayBuffer(), size: obj.size, width: w, height: h, duration: job.duration_sec }, texts);
+  }
+  if (pub.platform === "youtube") {
+    const v = await uploadYouTube(access, { body: obj.body, size: obj.size }, { ...texts, privacy: pub.privacy === "unlisted" ? "unlisted" : "public" }, f);
+    // An account connected before the panel had no name: the upload itself says which channel it is.
+    if (!acc.account_name && v.channelTitle) {
+      await env.DB.prepare(`UPDATE social_accounts SET account_name = ?, remote_id = COALESCE(remote_id, ?) WHERE user_id = ? AND platform = 'youtube'`).bind(v.channelTitle, v.channelId ?? null, pub.user_id).run();
+    }
+    return { remoteId: v.id, url: short ? `https://youtube.com/shorts/${v.id}` : `https://youtu.be/${v.id}` };
+  }
+  let boardId = pub.board_id;
+  if (!boardId) {
+    const boards = await listBoards(access, f);
+    const b = boards.find((x) => x.name === "ИИ-монтажёр") ?? await createBoard(access, "ИИ-монтажёр", f);
+    boardId = b.id;
+    await env.DB.prepare(`UPDATE social_accounts SET board_id = ?, board_name = ? WHERE user_id = ? AND platform = 'pinterest'`).bind(b.id, b.name, pub.user_id).run();
+  }
+  const remoteId = await uploadPinterest(access, { body: obj.body, size: obj.size }, { ...texts, boardId }, f);
+  return { remoteId, url: `https://www.pinterest.com/pin/${remoteId}/` };
+}
+
+/**
+ * The queue's part: the upload itself. Never throws. The outcome of a button in the chat goes to the chat from here; a
+ * reel of the publishing queue is reported once for all its platforms (`afterPublication` in `publish-queue.ts`).
+ */
 export async function runPublication(env: Env, pubId: string, f: Fetch = fetch): Promise<void> {
-  const claimed = await env.DB.prepare(`UPDATE publications SET status = 'uploading', updated_at = ? WHERE id = ? AND status = 'queued'`).bind(Date.now(), pubId).run();
+  const claimed = await env.DB.prepare(`UPDATE publications SET status = 'uploading', error = NULL, updated_at = ? WHERE id = ? AND status = 'queued'`).bind(Date.now(), pubId).run();
   if (!claimed.meta.changes) return; // already taken (a repeated queue message)
   const pub = (await getPublication(env, pubId))!;
-  const tg = Telegram.from(env);
   const name = PLATFORM_NAMES[pub.platform];
+  const say = async (text: string, keyboard?: InlineKeyboard) => { if (!pub.queue_id) await Telegram.from(env).sendMessage(pub.chat_id, text, keyboard).catch((e) => console.error("publish message", e)); };
   try {
-    const job = await env.DB.prepare(`SELECT j.*, p.title AS project_title FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?`)
-      .bind(pub.job_id).first<JobRow & { project_title: string | null }>();
+    const job = await env.DB.prepare(`SELECT j.*, p.title AS project_title, q.title AS own_title, q.description AS own_description
+        FROM jobs j JOIN projects p ON p.id = j.project_id LEFT JOIN publish_queue q ON q.id = ? WHERE j.id = ?`)
+      .bind(pub.queue_id, pub.job_id).first<PubJob>();
     if (!job?.output_key) throw new PublishError("Готовый файл не найден.");
-    const acc = await getAccount(env, pub.user_id, pub.platform);
+    const acc = await liveAccount(env, pub.user_id, pub.platform);
     if (!acc) throw new PublishError(`Аккаунт ${name} не подключён.`, "reauth");
-    const access = await accessToken(env, acc, f);
-    const obj = await env.BUCKET.get(job.output_key);
-    if (!obj) throw new PublishError("Готовый файл уже удалён из хранилища.");
-    const texts = postTexts(job.project_title, quranCaption(job), pub.platform);
-    let remoteId: string, url: string;
-    if (pub.platform === "youtube") {
-      remoteId = await uploadYouTube(access, { body: obj.body, size: obj.size }, { ...texts, privacy: pub.privacy === "unlisted" ? "unlisted" : "public" }, f);
-      url = (job.duration_sec ?? 0) <= SHORTS_MAX_SEC ? `https://youtube.com/shorts/${remoteId}` : `https://youtu.be/${remoteId}`;
-    } else {
-      let boardId = pub.board_id;
-      if (!boardId) {
-        const boards = await listBoards(env, access, f);
-        const b = boards.find((x) => x.name === "ИИ-монтажёр") ?? await createBoard(env, access, "ИИ-монтажёр", f);
-        boardId = b.id;
-        await env.DB.prepare(`UPDATE social_accounts SET board_id = ?, board_name = ? WHERE user_id = ? AND platform = 'pinterest'`).bind(b.id, b.name, pub.user_id).run();
-      }
-      remoteId = await uploadPinterest(env, access, { body: obj.body, size: obj.size }, { ...texts, boardId }, f);
-      url = `https://www.pinterest.com/pin/${remoteId}/`;
-    }
+    const { remoteId, url } = await deliver(env, pub, job, acc, f);
     await env.DB.prepare(`UPDATE publications SET status = 'done', remote_id = ?, url = ?, updated_at = ? WHERE id = ?`).bind(remoteId, url, Date.now(), pub.id).run();
-    await tg.sendMessage(pub.chat_id,
-      `✅ Опубликовано в ${name}: <a href="${escapeHtml(url)}">${escapeHtml(url)}</a>` +
+    await say(`✅ Опубликовано в ${name}: <a href="${escapeHtml(url)}">${escapeHtml(url)}</a>` +
       (pub.platform === "youtube" ? `\nYouTube ещё несколько минут обрабатывает видео, потом оно откроется по ссылке.` : "") +
-      (pub.platform === "pinterest" && pinterestApi(env).includes("sandbox") ? `\n(Пробный режим Pinterest: пин виден только вам.)` : ""));
+      (pub.platform === "pinterest" && APPS.pinterest.trial ? `\n(Пробный режим Pinterest: пин виден только вам.)` : ""));
   } catch (e) {
     const err = e instanceof PublishError ? e : new PublishError(`Не получилось загрузить: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
     console.error("publish failed", pub.id, e);
     await env.DB.prepare(`UPDATE publications SET status = 'error', error = ?, updated_at = ? WHERE id = ?`).bind(err.message.slice(0, 500), Date.now(), pub.id).run();
-    if (err.code === "reauth") await env.DB.prepare(`DELETE FROM social_accounts WHERE user_id = ? AND platform = ?`).bind(pub.user_id, pub.platform).run();
-    await tg.sendMessage(pub.chat_id, `😔 Не получилось опубликовать в ${name}. ${escapeHtml(err.userText)}`,
-      err.code === "reauth" ? await connectKeyboard(env, pub.user_id, pub.platform) : undefined).catch(() => undefined);
+    if (err.code === "reauth") await markReauth(env, pub.user_id, pub.platform);
+    await say(`😔 Не получилось опубликовать в ${name}. ${escapeHtml(err.userText)}`, err.code === "reauth" ? await connectKeyboard(env, pub.user_id, pub.platform) : undefined);
   }
 }
 
-/** The sign-in came back to `/oauth/<platform>/callback`. Returns the text of the page the person sees. */
-export async function finishOAuth(env: Env, p: Platform, q: { code?: string; state?: string; error?: string }, f: Fetch = fetch): Promise<{ ok: boolean; text: string }> {
+// ---------- the file for Instagram ----------
+
+const pubFileSig = async (env: Pick<Env, "INTERNAL_SECRET">, id: string, exp: number) => toHex(await hmacSha256(env.INTERNAL_SECRET, `pub-file|${id}|${exp}`)).slice(0, 40);
+/** The address Instagram downloads the reel from: signed, for one publication, three hours. */
+export async function pubFileUrl(env: Pick<Env, "INTERNAL_SECRET" | "PUBLIC_URL">, pubId: string, now = Date.now()): Promise<string> {
+  const exp = now + 3 * 3600_000;
+  return `${env.PUBLIC_URL}/dl/pub/${pubId}/video.mp4?e=${exp}&s=${await pubFileSig(env, pubId, exp)}`;
+}
+/** The file by that address, whole or in parts (`Range`): R2's own signed links allow only one method each. */
+export async function pubFileResponse(env: Env, req: { method: string; range: string | null }, pubId: string, exp: number, sig: string, now = Date.now()): Promise<Response> {
+  if (!Number.isFinite(exp) || exp < now || !safeEqual(sig, await pubFileSig(env, pubId, exp))) return new Response("expired", { status: 403 });
+  const row = await env.DB.prepare(`SELECT j.output_key FROM publications b JOIN jobs j ON j.id = b.job_id WHERE b.id = ?`).bind(pubId).first<{ output_key: string | null }>();
+  const head = row?.output_key ? await env.BUCKET.head(row.output_key) : null;
+  if (!head) return new Response("not found", { status: 404 });
+  const h: Record<string, string> = { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Cache-Control": "private, no-store" };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.range ?? "");
+  if (m && (m[1] || m[2])) {
+    const from = m[1] ? Number(m[1]) : Math.max(0, head.size - Number(m[2])), to = m[1] && m[2] ? Math.min(Number(m[2]), head.size - 1) : head.size - 1;
+    if (from > to) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${head.size}` } });
+    const part = { ...h, "Content-Range": `bytes ${from}-${to}/${head.size}`, "Content-Length": String(to - from + 1) };
+    if (req.method === "HEAD") return new Response(null, { status: 206, headers: part });
+    const obj = await env.BUCKET.get(row!.output_key!, { range: { offset: from, length: to - from + 1 } });
+    return obj ? new Response(obj.body, { status: 206, headers: part }) : new Response("not found", { status: 404 });
+  }
+  if (req.method === "HEAD") return new Response(null, { headers: { ...h, "Content-Length": String(head.size) } });
+  const obj = await env.BUCKET.get(row!.output_key!);
+  return obj ? new Response(obj.body, { headers: { ...h, "Content-Length": String(head.size) } }) : new Response("not found", { status: 404 });
+}
+
+/** The sign-in came back to `/oauth/<platform>/callback`. `text` is the page the person sees, `back` — its button. */
+export async function finishOAuth(env: Env, p: Platform, q: { code?: string; state?: string; error?: string }, f: Fetch = fetch): Promise<{ ok: boolean; text: string; back?: string }> {
   const st = q.state ? await readState(env.INTERNAL_SECRET, q.state) : null;
-  if (!st || st.p !== p) return { ok: false, text: "Ссылка для входа устарела. Вернитесь в Telegram и нажмите кнопку публикации ещё раз." };
-  if (q.error || !q.code) return { ok: false, text: `Вход в ${PLATFORM_NAMES[p]} отменён. Вернитесь в Telegram.` };
-  if (!platformReady(env, p)) return { ok: false, text: `${PLATFORM_NAMES[p]} ещё не подключён к боту.` };
+  if (!st || st.p !== p) return { ok: false, text: "Ссылка для входа устарела. Откройте «Публикации» и нажмите «Подключить» ещё раз." };
+  // In a browser the page can lead straight back to the panel; inside Telegram the panel is still open behind.
+  const back = st.w ? panelUrl(env) : undefined;
+  const home = st.w ? "" : " Вернитесь в Telegram.";
+  if (q.error || !q.code) return { ok: false, text: `Вход в ${PLATFORM_NAMES[p]} отменён.${home}`, back };
+  if (!platformReady(env, p)) return { ok: false, text: `${PLATFORM_NAMES[p]} ещё не подключён к боту.`, back };
   let t: Tokens;
   try { t = await exchangeCode(env, p, q.code, f); } catch (e) {
-    return { ok: false, text: e instanceof PublishError ? e.userText : `${PLATFORM_NAMES[p]} не выдал доступ. Попробуйте ещё раз.` };
+    return { ok: false, text: e instanceof PublishError ? e.userText : `${PLATFORM_NAMES[p]} не выдал доступ. Попробуйте ещё раз.`, back };
   }
-  if (p === "youtube" && !t.refresh) return { ok: false, text: "Google не выдал постоянный доступ. Попробуйте войти ещё раз." };
-  const name = p === "pinterest" ? await pinterestUser(env, t.access, f) : null;
-  await saveAccount(env, st.u, p, t, name);
-  const tg = Telegram.from(env);
-  await tg.sendMessage(st.u, `✅ ${PLATFORM_NAMES[p]} подключён${name ? ` (${escapeHtml(name)})` : ""}. Отключить можно командой /accounts.`).catch(() => undefined);
+  if (p === "youtube" && !t.refresh) return { ok: false, text: "Google не выдал постоянный доступ. Попробуйте войти ещё раз.", back };
+  // Google lets the person untick a right on its page; without the upload one nothing can be published.
+  if (p === "youtube" && t.scope && !t.scope.split(" ").includes(YT_UPLOAD)) return { ok: false, text: "На странице Google осталась снята галочка «загрузка видео». Войдите ещё раз и отметьте все галочки.", back };
+  let who: Who | null = null;
+  if (p === "youtube") who = await youtubeChannel(t.access, f);
+  else if (p === "instagram") {
+    try { who = await instagramMe(t.access, f); } catch (e) {
+      return { ok: false, text: e instanceof PublishError ? e.userText : "Instagram не назвал аккаунт. Войдите ещё раз.", back };
+    }
+  }
+  else { const name = await pinterestUser(t.access, f); who = { name, handle: name }; }
+  await saveAccount(env, st.u, p, t, who ?? { name: null });
+  const shown = whoLine(who);
+  if (!st.w) {
+    await Telegram.from(env).sendMessage(st.u, `✅ ${PLATFORM_NAMES[p]} подключён${shown ? `: ${escapeHtml(shown)}` : ""}. Куда и когда выходят ролики — в «Публикациях».`,
+      [[{ text: "📣 Открыть публикации", web_app: { url: panelUrl(env) } }]]).catch(() => undefined);
+  }
   if (st.pub) {
     const pub = await getPublication(env, st.pub);
     const acc = await getAccount(env, st.u, p);
     if (pub && acc && pub.user_id === st.u && pub.status === "draft") await sendConfirm(env, pub, acc, f).catch((e) => console.error("confirm after sign-in", e));
   }
-  return { ok: true, text: `${PLATFORM_NAMES[p]} подключён. Вернитесь в Telegram: бот уже прислал сообщение.` };
+  return { ok: true, text: `${PLATFORM_NAMES[p]} подключён${shown ? `: ${shown}` : ""}.${home}`, back };
 }
+/** «Басаир (@basair_tafsir)». */
+export const whoLine = (w: { name?: string | null; handle?: string | null } | null | undefined): string =>
+  !w ? "" : w.name && w.handle && w.name !== w.handle ? `${w.name} (${w.handle.startsWith("@") ? w.handle : `@${w.handle}`})` : w.name || w.handle || "";
 
-/** `/accounts`: which accounts are connected, with «Подключить» / «Отключить». */
+/** «Ссылка для браузера» под ответом на /accounts: панель с компьютера, только владельцу (пропуск — `webpass.ts`). */
+export const PANEL_WEB = "ac:web:link";
+/** `/accounts`: what is connected, and the button to the panel where it is connected, switched on and off. */
 export async function sendAccounts(env: Env, userId: number, chatId: number): Promise<void> {
   const tg = Telegram.from(env);
-  const ready = PLATFORMS.filter((p) => platformReady(env, p));
-  if (!publishEnabled(env, userId) || !ready.length) {
+  if (!publishEnabled(env, userId)) {
     await tg.sendMessage(chatId, "Публикация в соцсети пока не подключена.");
     return;
   }
-  const lines: string[] = ["<b>Соцсети для публикации</b>"];
-  const rows: InlineKeyboard = [];
-  for (const p of ready) {
-    const acc = await getAccount(env, userId, p);
-    if (acc) {
-      lines.push(`${PLATFORM_NAMES[p]}: подключён${acc.account_name ? ` (${escapeHtml(acc.account_name)})` : ""}${p === "pinterest" && acc.board_name ? `, доска «${escapeHtml(acc.board_name)}»` : ""}`);
-      rows.push([{ text: `Отключить ${PLATFORM_NAMES[p]}`, callback_data: `ac:${PLATFORM_CODES[p]}:off` }]);
-    } else {
-      lines.push(`${PLATFORM_NAMES[p]}: не подключён`);
-      rows.push(...(await connectKeyboard(env, userId, p)));
-    }
-  }
-  lines.push("", "Публиковать: кнопки «▶️ В YouTube» и «📌 В Pinterest» под готовым роликом.");
-  await tg.sendMessage(chatId, lines.join("\n"), rows);
+  const accs = new Map((await listAccounts(env, userId)).map((a) => [a.platform, a]));
+  const lines = PLATFORMS.map((p) => {
+    const a = accs.get(p);
+    const state = !a ? (platformReady(env, p) ? "не подключён" : "нужны ключи приложения") : a.error ? "нужно войти заново" : `${whoLine({ name: a.account_name, handle: a.handle }) || "подключён"}${a.enabled ? "" : ", публикация выключена"}`;
+    return `${PLATFORM_NAMES[p]}: ${escapeHtml(state)}`;
+  });
+  await tg.sendMessage(chatId, `<b>Соцсети для публикации</b>\n${lines.join("\n")}\n\nПодключить, отключить, выбрать площадки и посмотреть очередь — в «Публикациях».`,
+    [[{ text: "📣 Открыть публикации", web_app: { url: panelUrl(env) } }], ...(isOwner(env, userId) ? [[{ text: "💻 Ссылка для браузера", callback_data: PANEL_WEB }]] : [])]);
 }
 
 /** The small page shown in the browser after a sign-in. */
-export function oauthPage(ok: boolean, text: string): string {
+export function oauthPage(ok: boolean, text: string, back?: string): string {
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ИИ-монтажёр</title><style>body{font:17px/1.47 -apple-system,system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f2f2f7;color:#1c1c1e}
 main{max-width:360px;margin:24px;padding:28px 24px;background:#fff;border-radius:16px;text-align:center}h1{font-size:22px;margin:0 0 8px}p{margin:0;color:#3c3c43}
+a{display:block;margin-top:20px;padding:14px;border-radius:14px;background:#c5a059;color:#16130d;font-weight:600;text-decoration:none}
 @media(prefers-color-scheme:dark){body{background:#000;color:#fff}main{background:#1c1c1e}p{color:#ebebf5}}</style></head>
-<body><main><h1>${ok ? "✅ Готово" : "Не получилось"}</h1><p>${escapeHtml(text)}</p></main></body></html>`;
+<body><main><h1>${ok ? "✅ Готово" : "Не получилось"}</h1><p>${escapeHtml(text)}</p>${back ? `<a href="${escapeHtml(back)}">Открыть публикации</a>` : ""}</main></body></html>`;
 }

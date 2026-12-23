@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   globalAyah, isJuzUnit, isOwnReciter, isReciterId, juzAyahs, juzFromFileName, juzSurahs, ownAudioExt, ownKeys, ownReciterSlug, parseQuranPrefs,
-  QuranPartSchema, surahFromFileName,
+  QuranPartSchema, surahFromFileName, surahsInText, cleanHeard,
 } from "./index.ts";
 
 test("surah from a file name: numbers first, then the name", () => {
@@ -63,4 +63,24 @@ test("juz (Mi 2026-12-16): what each holds, file names, keys", () => {
   assert.equal(ownKeys.source("own.a", 25, "mp3"), "quran-own/own.a/surah/025.mp3");
   assert.equal(ownKeys.timing("own.a", 218), "quran-own/own.a/timing/juz-18.json");
   assert.equal(ownKeys.timing("own.a", 25), "quran-own/own.a/timing/025.json");
+});
+
+test("surahs a title names: Arabic «سورة …», Russian, Latin, a number (Mi 2026-12-17)", () => {
+  const cases: [string, number[]][] = [
+    ["ما تيسر من سورة يوسف", [12]], ["أواخر سورة المائدة", [5]], ["ما تيسر من سورة مريم", [19]], ["سورة آل عمران كاملة", [3]],
+    ["سورة الفاتحة وأواخر سورة التوبة", [1, 9]], ["Сура Юсуф, аяты 4–10", [12]], ["Surah Al-Kahf 1-10", [18]], ["сура 18", [18]],
+    ["مثل الجنة التي وعد المتقون", []], ["Красивое чтение", []], ["", []],
+  ];
+  for (const [t, want] of cases) assert.deepEqual(surahsInText(t), want, t);
+});
+
+test("what the model heard is kept safe: Arabic words in time order, hints inside the surah", () => {
+  const h = cleanHeard({
+    heard: [[0.5, "قال"], [0.9, "يوسف"], [0.7, "back"], [1.2, "<b>"], [1.3, "لابيه"], ["x", "يا"]],
+    hints: [{ surah: 12, ayah: 4, to: 400, t: 1.23, hits: 25 }, { surah: 200, ayah: 1, t: 0 }, { surah: 1, ayah: 9, to: 2, t: 3 }],
+  });
+  assert.deepEqual(h?.words, [[0.5, "قال"], [0.9, "يوسف"], [1.3, "لابيه"]]);
+  assert.deepEqual(h?.hints, [{ surah: 12, ayah: 4, to: 111, t: 1.2, hits: 25 }, { surah: 1, ayah: 7, to: 7, t: 3, hits: 0 }]);
+  assert.equal(cleanHeard({ heard: [], hints: [] }), null);
+  assert.equal(cleanHeard(null), null);
 });

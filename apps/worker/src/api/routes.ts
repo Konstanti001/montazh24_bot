@@ -1,11 +1,12 @@
 import { Hono } from "hono";
-import { ALL_LOOKS, FACTORY_STYLE, FONT_CATALOG, PRESETS, mergeUiPrefs, parseUiPrefs, TextStyleSchema, getPreset, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, STOCK_SOURCES, type Brandbook } from "@montazher/shared";
+import { ALL_LOOKS, FACTORY_STYLE, FONT_CATALOG, PRESETS, mergeUiPrefs, TextStyleSchema, getPreset, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, STOCK_SOURCES, type Brandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { createProject, getJob, isAdmin, quota, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
+import { createProject, getJob, isAdmin, isOwner, quota, readUiPrefs, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
 import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
 import { admin } from "./admin.ts";
 import { validateInitData } from "../lib/initData.ts";
 import { createJob, QuotaError, SourceGoneError, sendResultCopy, stockKeys } from "../lib/jobs.ts";
+import { cancelJob, JOB_CANCELLED } from "../lib/job-cancel.ts";
 import { jobFileInfo, jobFileName } from "../lib/download.ts";
 import { brandbookFromDescription } from "../lib/llm.ts";
 import { deleteTrack, finishUpload as finishMusicUpload, listMusic, MusicError, startUpload as startMusicUpload, useTrack } from "../lib/music.ts";
@@ -19,6 +20,12 @@ import { addMyLook, clearTextStyle, deleteMyLook, getTextStyle, listMyLooks, qur
 import { textReels } from "./text-reels.ts";
 import { quran } from "./quran.ts";
 import { quranEnabled } from "../lib/quran.ts";
+import { quotesAllowed } from "../lib/tafsir-quotes.ts";
+import { factory } from "../factory/api.ts";
+import { publish } from "./publish.ts";
+import { library } from "./library.ts";
+import { publishEnabled } from "../lib/publish.ts";
+import { renewWebPass, webOwner } from "../lib/webpass.ts";
 
 type Ctx = { Bindings: Env; Variables: { user: UserRow } };
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024;
@@ -28,9 +35,12 @@ export const api = new Hono<Ctx>();
 // Every API call carries Telegram initData; we trust only the user id inside it.
 api.use("*", async (c, next) => {
   const initData = c.req.header("X-Telegram-Init-Data") ?? "";
-  const tgUser = await validateInitData(initData, c.env.TELEGRAM_BOT_TOKEN);
-  if (!tgUser) return c.json({ error: "unauthorized" }, 401);
-  const user = await upsertUser(c.env, tgUser);
+  // Без Telegram (компьютер, ярлык на экране «Домой»): вместо initData приходит пропуск владельца, выданный по ссылке
+  // из бота (кнопка «Ярлык на экран «Домой»» под /start, «Ссылка для браузера» в /zavod). См. lib/webpass.ts.
+  const webUser = await webOwner(c.env, initData);
+  const tgUser = webUser ? null : await validateInitData(initData, c.env.TELEGRAM_BOT_TOKEN);
+  if (!webUser && !tgUser) return c.json({ error: "unauthorized" }, 401);
+  const user = webUser ?? await upsertUser(c.env, tgUser!);
   if (user.blocked) {
     await logEvent(c.env, user.id, "blocked", { ok: false, detail: { via: "app" } });
     return c.json({ error: "blocked" }, 403);
@@ -42,6 +52,9 @@ api.use("*", async (c, next) => {
 api.route("/admin", admin);
 api.route("/text-reels", textReels);
 api.route("/quran", quran);
+api.route("/factory", factory);
+api.route("/publish", publish);
+api.route("/library", library);
 
 api.onError((e, c) => {
   if (e instanceof BrandbookError) return c.json({ error: "invalid_brandbook", detail: e.message }, 400);
@@ -55,11 +68,9 @@ api.onError((e, c) => {
   return c.json({ error: "internal" }, 500);
 });
 
-/** «Видео» и «Текст или аудио»: what the pages looked like last time, and the settings kept in «Настройки». */
-async function readUiPrefs(env: Env, userId: number) {
-  const row = await env.DB.prepare(`SELECT ui_prefs FROM users WHERE id = ?`).bind(userId).first<{ ui_prefs: string | null }>();
-  try { return parseUiPrefs(row?.ui_prefs ? JSON.parse(row.ui_prefs) : null); } catch { return {}; }
-}
+/** Пропуск без Telegram старше суток меняется на свежий: ярлык, который открывают, не просит входить заново. */
+api.post("/web-pass", async (c) => c.json({ pass: await renewWebPass(c.env, c.req.header("X-Telegram-Init-Data") ?? "") }));
+
 api.get("/ui-prefs", async (c) => c.json(await readUiPrefs(c.env, c.get("user").id)));
 /** A partial save: the page sends only its own part. */
 api.put("/ui-prefs", async (c) => {
@@ -74,12 +85,24 @@ api.get("/me", async (c) => {
   return c.json({
     id: u.id, firstName: u.first_name, quota: quota(c.env, u), isAdmin: isAdmin(c.env, u.id), broll: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY), stockSources: stockKeys(c.env), voices: Boolean(c.env.OPENAI_API_KEY),
     textReels: textReelsEnabled(c.env, u.id), quran: quranEnabled(c.env, u.id),
+    // «Контент-завод» (Mi 2026-12-20: «должна быть интеграция в боте»): плитка на главной, только владельцу.
+    factory: isOwner(c.env, u.id),
+    // «Настройки → Публикации» (Mi 2026-12-22): соцсети и очередь, там же, где открыта публикация.
+    publish: publishEnabled(c.env, u.id),
+    // «Настройки → QR-код» (Mi 2026-12-21): там же, где QR-код в роликах Корана (где открыты «Цитаты»).
+    qr: Boolean(quotesAllowed(c.env, u) && c.env.ANTHROPIC_API_KEY),
   });
 });
 
 /** The Mini App reports a few steps about itself (for the admin's funnel). */
 api.post("/track", async (c) => {
-  const { step } = await c.req.json<{ step?: string }>().catch(() => ({ step: undefined }));
+  const { step, detail } = await c.req.json<{ step?: string; detail?: unknown }>().catch(() => ({ step: undefined, detail: undefined }));
+  // Шаги страницы с телефона владельца (Mi 2026-12-20: белый экран при выборе чтеца на iPhone, на стенде не повторяется).
+  if (step === "client_trace") {
+    if (!isOwner(c.env, c.get("user").id)) return c.json({ error: "forbidden" }, 403);
+    await logEvent(c.env, c.get("user").id, "client_trace", { detail: { t: String(detail ?? "").slice(0, 1500) } });
+    return c.json({ ok: true });
+  }
   if (!step || !CLIENT_STEPS.has(step)) return c.json({ error: "bad_step" }, 400);
   await logEvent(c.env, c.get("user").id, step as Step);
   return c.json({ ok: true });
@@ -385,6 +408,13 @@ api.post("/jobs/:id/send", async (c) => {
   }
 });
 
+/** «Отменить сборку»: ролик ещё не готов — сборка останавливается, попытка возвращается (Mi 2026-12-21). */
+api.post("/jobs/:id/cancel", async (c) => {
+  const job = await getJob(c.env, c.req.param("id"));
+  if (!job || job.user_id !== c.get("user").id) return c.json({ error: "not_found" }, 404);
+  return c.json(await cancelJob(c.env, job));
+});
+
 /** Only the settings of a video, for "Пересобрать": one quick database read, no storage calls. */
 api.get("/jobs/:id/settings", async (c) => {
   const row = await c.env.DB.prepare(`SELECT brandbook FROM jobs WHERE id = ? AND user_id = ?`).bind(c.req.param("id"), c.get("user").id).first<{ brandbook: string }>();
@@ -398,9 +428,11 @@ api.get("/jobs/:id", async (c) => {
   const downloadUrl = job.status === "done" && job.output_key ? await presign(c.env, job.output_key, "GET", 24 * 3600) : null;
   const project = await c.env.DB.prepare(`SELECT source_key FROM projects WHERE id = ?`).bind(job.project_id).first<{ source_key: string }>();
   const sourceUrl = project && (await c.env.BUCKET.head(project.source_key)) ? await presign(c.env, project.source_key, "GET", 24 * 3600) : null;
-  return c.json({ id: job.id, status: job.status, error: job.status === "error" ? "render_failed" : null,
+  // Отменённая сборка («Отменить сборку») — не ошибка: у неё свой статус.
+  const cancelled = job.status === "error" && job.error === JOB_CANCELLED;
+  return c.json({ id: job.id, status: cancelled ? "cancelled" : job.status, error: job.status === "error" && !cancelled ? "render_failed" : null,
     // Why it failed: only admins see it on the page (Mi 2026-12-12, «Ошибка 😔» without a reason).
-    errorDetail: job.status === "error" && isAdmin(c.env, c.get("user").id) ? job.error ?? null : null, durationSec: job.duration_sec, downloadUrl, sourceUrl,
+    errorDetail: job.status === "error" && !cancelled && isAdmin(c.env, c.get("user").id) ? job.error ?? null : null, durationSec: job.duration_sec, downloadUrl, sourceUrl,
     file: await jobFileInfo(c.env, job), brandbook: JSON.parse(job.brandbook),
     // How long the build took, from «Собрать» to the finished file: only admins see it (Mi's statistics).
     buildSec: job.status === "done" && isAdmin(c.env, c.get("user").id) ? Math.max(0, Math.round((job.updated_at - job.created_at) / 1000)) : null });

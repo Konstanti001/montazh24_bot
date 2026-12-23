@@ -2,10 +2,11 @@
 import { bindSaveButtons } from "../save.js";
 import { DEFAULT_PREFS, fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
-import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "../subsettings.js?v=20261216r";
+import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, subStyle, subStyleName } from "../subsettings.js?v=20261221qr";
 import { mountAccordion, sumLine, syncReveals } from "../accordion.js";
 import { patchKept, recall, remember, same } from "../quick.js";
 import { initTelegramWindow } from "../tgwindow.js";
+import { authHeader } from "../webpass.js";
 import { goPage, setPageBack } from "../backstack.js";
 const KEPT = "text-page";
 const tg = window.Telegram?.WebApp;
@@ -17,7 +18,8 @@ setPageBack(goHome);
 for (const a of document.querySelectorAll('a[href="/app/"]')) a.addEventListener("click", (e) => { e.preventDefault(); goHome(); });
 
 const $ = (id) => document.getElementById(id);
-const initData = tg?.initData ?? "";
+// В Telegram — initData; без Telegram — пропуск владельца по ссылке из бота (../webpass.js).
+const initData = authHeader();
 const S = {
   cfg: null, mode: "asis", output: "reel", targetSec: 60, vs: { ...DEFAULT_PREFS },
   format: "9:16", projectId: null, media: [], themes: new Set(["nature"]), presets: [], polling: null, tracks: [],
@@ -35,6 +37,7 @@ const ERRORS = {
   too_long: "Текст слишком длинный.",
   no_ai: "Нет ключа ИИ для сокращения текста.",
   voice_not_ready: "Ваш голос ещё не готов.",
+  eleven_closed: "Голоса ElevenLabs пока доступны только администратору. Выберите голос другого сервиса.",
   preview_failed: "Не получилось озвучить пример.",
   bad_prefs: "Не получилось сохранить голос: проверьте выбор.",
   bad_size: "Файл слишком большой (фото до 40 МБ, видео до 400 МБ).",
@@ -244,7 +247,7 @@ function readSpec() {
     style: S.vs.style,
     speed: Number(S.vs.speed),
     pauseSec: Number(S.vs.pauseSec),
-    elevenModel: S.vs.elevenModel || "eleven_multilingual_v2",
+    elevenModel: S.vs.elevenModel || "eleven_v4",
     title: $("name").value.trim(),
     visuals: {
       own: $("ownMedia").checked, stock: $("stock").checked, source: S.ui.stockSource || "pixabay", themes: [...S.themes], query: $("query").value.trim(), noPeople: $("noPeople").checked,
