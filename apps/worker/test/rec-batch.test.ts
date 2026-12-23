@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { callbackToken } from "../src/lib/crypto.ts";
 import {
-  acceptRecs, checkBatch, cleanBatchFiles, createBatch, deleteRec, handleRecCallback, kickRecordings, pumpRecs, recJobId, recLogpKey, recRecitersFor,
+  acceptRecs, checkBatch, cleanBatchFiles, createBatch, deleteRec, handleRecCallback, hiddenList, kickRecordings, pumpRecs, recJobId, recLogpKey, recReciter, recRecitersFor,
   removeRecs, renameRecs, reviewCounts, reviewList, uploadedRec, type RecRow,
 } from "../src/lib/recordings.ts";
 import { qcache } from "../src/lib/quran.ts";
@@ -174,6 +174,54 @@ test("the line: one batch recording at a time, the known ones first; ready ones 
   assert.equal(row(ids[1]), undefined);
   assert.ok(row(ids[0]));
   assert.equal(raw.prepare(`SELECT COUNT(*) AS n FROM quran_recordings`).get()!.n, 3 - 1);
+});
+
+test("«Скрытые» (Mi 2026-12-23): out of «Кто читает» and of «На проверку», the files stay, back with one flag", async () => {
+  const { env, objects, row, raw } = setup();
+  const b = (await createBatch(env, USER, [1, 2].map((i) => ({ name: `${i}.mp3`, bytes: 10, sha: sha(String(i)), folder: "" })))) as any;
+  const [a, z] = b.items.map((x: any) => x.id as string) as [string, string];
+  for (const id of [a, z]) { objects.set(row(id).src_key, "x"); await uploadedRec(env, row(id)); await finish(env, row(id), objects, id === a ? 255 : 256); }
+  await acceptRecs(env, USER, [a]);
+  assert.equal((await recRecitersFor(env, USER)).length, 1);
+  const files = [...objects.keys()].sort();
+  raw.prepare(`UPDATE quran_recordings SET hidden = 1, tags = ? WHERE user_id = ?`).run(JSON.stringify({ title: "سورة ق", artist: "قارئ", album: "ألبوم" }), USER);
+  assert.equal((await recRecitersFor(env, USER)).length, 0);
+  // A page opened before still has the reciter: a new reel with it is refused.
+  assert.equal(await recReciter(env, USER, row(a).reciter_id), null);
+  assert.equal((await reviewList(env, USER)).items.length, 0);
+  assert.equal(await acceptRecs(env, USER, [z]), 0);
+  const list = await hiddenList(env, USER);
+  assert.deepEqual(list.map((x) => x.id).sort(), [a, z].sort());
+  assert.deepEqual(list[0]!.src, { title: "سورة ق", artist: "قارئ", album: "ألبوم" });
+  assert.equal(list[0]!.hidden, true);
+  assert.equal((await hiddenList(env, OTHER)).length, 0);
+  assert.deepEqual([...objects.keys()].sort(), files);
+  raw.prepare(`UPDATE quran_recordings SET hidden = 0 WHERE id = ?`).run(a);
+  assert.equal((await recRecitersFor(env, USER))[0]!.id, row(a).reciter_id);
+});
+
+test("migration 0041 hides the owner's batch of 17 December 2026 and the same albums uploaded singly, nothing else", () => {
+  const db = new DatabaseSync(":memory:");
+  const dir = new URL("../migrations/", import.meta.url);
+  const all = readdirSync(dir).sort();
+  for (const f of all.filter((f) => f < "0041")) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const OWNER = 6568843772, day = Date.UTC(2026, 11, 17);
+  const batch = db.prepare(`INSERT INTO quran_rec_batches (id, user_id, picked, created_at) VALUES (?, ?, 1, ?)`);
+  batch.run("b17", OWNER, day + 5e6); batch.run("b18", OWNER, day + 864e5); batch.run("other", 7, day + 5e6);
+  const ins = db.prepare(`INSERT INTO quran_recordings (id, user_id, reciter_id, src_key, status, created_at, updated_at, batch_id, tags) VALUES (?, ?, ?, 'k', 'ready', ?, ?, ?, ?)`);
+  const add = (id: string, user: number, b: string | null, tags: string | null) => ins.run(id, user, `own.rec${id}`, day, day, b, tags);
+  add("inbatch", OWNER, "b17", JSON.stringify({ album: "Альбом пачки" }));
+  add("inbatch2", OWNER, "b17", JSON.stringify({ album: "" }));
+  add("single", OWNER, null, JSON.stringify({ album: "Альбом пачки" }));
+  add("mine", OWNER, null, JSON.stringify({ album: "Мой альбом" }));
+  add("notags", OWNER, null, null);
+  add("emptyalbum", OWNER, null, JSON.stringify({ album: "" }));
+  add("broken", OWNER, null, "не JSON");
+  add("later", OWNER, "b18", null);
+  add("foreign", 7, "other", null);
+  db.exec(readFileSync(new URL(all.find((f) => f.startsWith("0041"))!, dir), "utf8"));
+  assert.deepEqual(db.prepare(`SELECT id FROM quran_recordings WHERE hidden = 1 ORDER BY id`).all().map((r) => r.id), ["inbatch", "inbatch2", "single"]);
+  assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM quran_recordings`).get()!.n, 9);
 });
 
 test("a stuck line moves on with the cron", async () => {

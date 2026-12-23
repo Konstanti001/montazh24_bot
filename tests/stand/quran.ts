@@ -109,6 +109,12 @@ seedCompare();
   db.prepare(`INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, bytes, status, found, created_at, updated_at, title, duration, tags, file_name, folder)
     VALUES ('standemp', ?, 'own.recstandemp', '', 'القارئ فايح الحارثي', 'users/100/quran-rec/standcmp.mp3', 1, 'empty', '[]', ?, ?, 'ما تيسر من سورة يوسف', 41.5, ?, 'yusuf_alharthi.mp3', 'Фаиз аль-Харис')`)
     .run(USER, Date.now() - 300, Date.now() - 300, JSON.stringify({ title: "ما تيسر من سورة يوسف", artist: "القارئ فايح الحارثي", album: "تلاوات خاشعة" }));
+  // «Скрытые» (Mi 2026-12-23): две записи убраны из «Кто читает», с длинным названием и альбомом из файла и без подписей.
+  const hid = db.prepare(`INSERT INTO quran_recordings (id, user_id, reciter_id, name_ru, name_ar, src_key, bytes, status, ranges, created_at, updated_at, title, duration, tags, file_name, review, hidden)
+    VALUES (?, ?, ?, ?, '', 'users/100/quran-rec/standcmp.mp3', 1, 'ready', ?, ?, ?, ?, 185, ?, ?, ?, 1)`);
+  hid.run("standhd1", USER, "own.recstandhd1", "Наше имя", '[{"surah":9,"from":60,"to":64}]', Date.now() - 200, Date.now() - 200, "Ат-Тауба 60–64",
+    JSON.stringify({ title: "إنما الصدقات للفقراء والمساكين والعاملين عليها", artist: "القارئ فلان بن فلان", album: "تلاوات خاشعة - المجموعة الأولى من صلاة التراويح" }), "sadaqat.mp3", 1);
+  hid.run("standhd2", USER, "own.recstandhd2", "", '[{"surah":2,"from":255,"to":255},{"surah":112,"from":1,"to":4}]', Date.now() - 100, Date.now() - 100, "", null, "telawa_12.mp3", 0);
 }
 const env = {
   DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },

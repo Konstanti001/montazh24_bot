@@ -21,6 +21,8 @@ export const themesEnabled = (env: Env, userId: number) => env.QURAN_THEMES === 
 export const themesEditor = (env: Env, userId: number) => isAdmin(env, userId);
 
 const MAX_ITEMS = 500;
+/** A copy of a recording that is hidden now («Скрытые», Mi 2026-12-23) is not offered either; it is back with the recording. */
+const SHOWN = "NOT EXISTS (SELECT 1 FROM quran_recordings r WHERE r.id = quran_collection.rec_id AND r.hidden = 1)";
 const parse = <T>(s: string | null): T | null => { try { return s ? (JSON.parse(s) as T) : null; } catch { return null; } };
 
 /** Admins' names of themes over ours. */
@@ -103,7 +105,7 @@ export async function colOut(env: Env, row: ColRow, names: Map<number, string>) 
 /** The collection as this user may see it: everything for admins, the items shown to everyone for the rest. */
 export async function listCollection(env: Env, userId: number): Promise<ColRow[]> {
   const all = themesEditor(env, userId);
-  const rows = await env.DB.prepare(`SELECT * FROM quran_collection ${all ? "" : "WHERE public = 1"} ORDER BY main_theme, created_at LIMIT ${MAX_ITEMS}`)
+  const rows = await env.DB.prepare(`SELECT * FROM quran_collection WHERE ${SHOWN} ${all ? "" : "AND public = 1"} ORDER BY main_theme, created_at LIMIT ${MAX_ITEMS}`)
     .all<ColRow>().catch(() => ({ results: [] as ColRow[] }));
   return rows.results ?? [];
 }
@@ -111,7 +113,7 @@ export async function listCollection(env: Env, userId: number): Promise<ColRow[]
 /** A collection item used as the reciter (any user who may see it); null otherwise. */
 export async function colReciter(env: Env, rid: string, userId: number): Promise<ColRow | null> {
   if (!isRecReciter(rid) || !themesEnabled(env, userId)) return null;
-  const row = await env.DB.prepare(`SELECT * FROM quran_collection WHERE reciter_id = ?`).bind(rid).first<ColRow>().catch(() => null);
+  const row = await env.DB.prepare(`SELECT * FROM quran_collection WHERE reciter_id = ? AND ${SHOWN}`).bind(rid).first<ColRow>().catch(() => null);
   return row && (row.public || themesEditor(env, userId)) ? row : null;
 }
 
