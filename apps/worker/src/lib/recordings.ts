@@ -6,6 +6,7 @@ import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { isAdmin } from "./db.ts";
 import { presign } from "./r2.ts";
+import { cleanUploaded, recHasMp3 } from "./rec-mp3.ts";
 import { qcache, surahWords } from "./quran.ts";
 
 /**
@@ -100,6 +101,8 @@ export const MARKED_TEXT = "В файле метки медиа запрещён
 export const recTitle = (row: Pick<RecRow, "title" | "ranges">) => row.title || ourRecTitle(recRanges(row));
 /** The cover taken from the file has the key made at the start; a picture the user set has another. */
 const fileCover = (row: Pick<RecRow, "cover_key" | "reciter_id" | "created_at">) => row.cover_key === recCoverKey(row.reciter_id, row.created_at);
+/** The picture the user set himself; the one an older recording took from its file does not count. */
+export const ownCoverKey = (row: Pick<RecRow, "cover_key" | "reciter_id" | "created_at">) => (row.cover_key && !fileCover(row) ? row.cover_key : null);
 /** Which of the signatures still are the file's own (recordings from before «наши теги»).
  * Without ayahs the title stays: there is none of ours yet, and it helps to name them by hand. */
 export function foreignTags(row: RecRow) {
@@ -134,7 +137,8 @@ export function recOut(row: RecRow) {
     progress: Math.round((row.progress ?? 0) * 100) / 100, found: cleanRecRanges(parse(row.found)) ?? [], ranges: recRanges(row),
     keepRepeats: Boolean(row.keep_repeats), cut: cleanCutOpts(parse(row.cut_opts)), oldCut: row.status === "ready" && parse<{ pause?: unknown }>(row.cut_opts)?.pause === undefined, joins: row.joins ?? 0, repeats: row.repeats ?? 0, duration: row.duration, lowConf: parse<string[]>(row.low_conf) ?? [], error: row.error,
     batch: row.batch_id ?? null, review: Boolean(row.review), dupOf: row.dup_of ?? null, reused: Boolean(row.reused_from), hidden: Boolean(row.hidden),
-    fileTags: recFileTags(row), fileReader: recFileTags(row).artist || row.name_guess || "", marked: recMarked(row),
+    // The reader as the file's name or folder has him, to sign a group with one tap. The file's tags are not shown at all.
+    fileReader: row.name_guess || "", marked: recMarked(row), mp3: recHasMp3(row),
     foreign: !recMarked(row) && !row.hidden && Object.values(foreignTags(row)).some(Boolean),
   };
 }
@@ -220,7 +224,19 @@ export async function uploadedRec(env: Env, row: RecRow): Promise<RecRow | { fai
   if (row.status !== "uploading" && row.status !== "error" && row.status !== "empty") return row;
   const head = await env.BUCKET.head(row.src_key);
   if (!head) return { fail: "not_uploaded" };
-  await env.DB.prepare(`UPDATE quran_recordings SET attempts = 0, bytes = ? WHERE id = ?`).bind(Number(head.size) || row.bytes, row.id).run();
+  let size = Number(head.size) || row.bytes;
+  if (row.status === "uploading") {
+    // «Загружать без каких-либо тегов» (Mi 2026-12-23): the MP3 is kept as bare sound. The tags are read once, for labels
+    // of banned media: such a file is not taken. If the cleaning breaks, the container still sees the labels.
+    const r = await cleanUploaded(env, row.src_key, size).catch((e) => { console.error("rec clean", row.id, e); return { banned: false, size }; });
+    if (r.banned || recMarked(row)) {
+      await deleteRec(env, row);
+      return { fail: "marked" };
+    }
+    size = r.size;
+    row = { ...row, bytes: size };
+  }
+  await env.DB.prepare(`UPDATE quran_recordings SET attempts = 0, bytes = ? WHERE id = ?`).bind(size, row.id).run();
   const ranges = row.status === "uploading" ? null : (cleanRecRanges(parse(row.ranges)) ?? null);
   if (row.batch_id) {
     // A batch goes through the line one recording at a time (Mi 2026-12-17), not all at once.
@@ -275,7 +291,7 @@ export async function checkBatch(env: Pick<Env, "DB">, userId: number, files: Ba
   const shas = [...new Set(files.flatMap((f) => (f.sha ? [f.sha] : [])))];
   const mine = new Map<string, RecRow>(), theirs = new Map<string, RecRow>();
   for (const r of await bySha(env, shas, `SELECT * FROM quran_recordings WHERE user_id = ? AND status != 'uploading'`, [userId])) if (!mine.has(r.sha!)) mine.set(r.sha!, r);
-  for (const r of await bySha(env, shas, `SELECT * FROM quran_recordings WHERE user_id != ? AND status = 'ready'`, [userId])) if (!theirs.has(r.sha!)) theirs.set(r.sha!, r);
+  for (const r of await bySha(env, shas, `SELECT * FROM quran_recordings WHERE user_id != ? AND status = 'ready'`, [userId])) if (!theirs.has(r.sha!) && !recMarked(r)) theirs.set(r.sha!, r);
   const first = new Map<string, number>();
   const items: BatchItem[] = files.map((f, i) => {
     if (f.skip || !(f.bytes > 0) || f.bytes > REC_MAX_BYTES || NOT_AUDIO.test(f.name)) return { i, kind: "skip" };
@@ -308,11 +324,13 @@ const newRecId = async (env: Pick<Env, "DB">) => {
  * already in the base (they go in line at once, to be cut with this user's settings). `single`: one file from «Выбрать
  * файл» or the microphone: no batch, no review, cut at once.
  */
-export async function createBatch(env: Env, userId: number, files: BatchFile[], single = false) {
+export async function createBatch(env: Env, userId: number, files: BatchFile[], single = false, name: unknown = "") {
   const { items, counts, donors } = await checkBatch(env, userId, files);
   const adding = counts.upload + counts.ready;
   const have = await env.DB.prepare(`SELECT COUNT(*) AS n FROM quran_recordings WHERE user_id = ?`).bind(userId).first<{ n: number }>();
   if ((have?.n ?? 0) + adding > MAX_RECORDINGS) return { error: "too_many" as const, room: Math.max(0, MAX_RECORDINGS - (have?.n ?? 0)) };
+  // «Чтец» typed before the upload (Mi 2026-12-23) signs every file of it.
+  const reader = cleanName(name), arabic = /[\u0600-\u06ff]/.test(reader);
   const now = Date.now();
   const batchId = single ? null : await newRecId(env);
   if (batchId) {
@@ -333,11 +351,11 @@ export async function createBatch(env: Env, userId: number, files: BatchFile[], 
     const donor = it.kind === "ready" ? donors.get(f.sha!)! : null;
     await env.DB.prepare(
       `INSERT INTO quran_recordings (id, user_id, reciter_id, src_key, file_name, bytes, status, ranges, found, duration, created_at, updated_at,
-         sha, fp, batch_id, review, name_guess, folder, reused_from, keep_repeats)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         sha, fp, batch_id, review, name_guess, folder, reused_from, keep_repeats, name_ru, name_ar)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, userId, rid, donor ? donor.src_key : recKey(userId, id, ext), f.name, f.bytes, donor ? "queued" : "uploading",
       donor?.ranges ?? null, donor?.found ?? null, donor?.duration ?? null, at, at,
-      f.sha, donor?.fp ?? null, batchId, single ? 0 : 1, guess, f.folder, donor?.reciter_id ?? null, REC_KEEP_REPEATS).run();
+      f.sha, donor?.fp ?? null, batchId, single ? 0 : 1, guess, f.folder, donor?.reciter_id ?? null, REC_KEEP_REPEATS, arabic ? "" : reader, arabic ? reader : "").run();
     if (donor) {
       if (single) {
         const row = (await env.DB.prepare(`SELECT * FROM quran_recordings WHERE id = ?`).bind(id).first<RecRow>())!;
@@ -715,17 +733,15 @@ export async function recCompare(env: Env, row: RecRow, admin: boolean) {
  * name, title and tags, what the model heard, and the surahs the title or the file name names.
  */
 export async function recLook(env: Env, row: RecRow) {
-  const tags = parse<{ title?: string; artist?: string; album?: string }>(row.tags) ?? {};
   const o = await env.BUCKET.get(recHeardKey(row.reciter_id)).catch(() => null);
   const kept = o ? ((await o.json().catch(() => null)) as { words?: unknown; hints?: unknown } | null) : null;
   const heard = kept ? cleanHeard({ heard: kept.words, hints: kept.hints }) : null;
   const fileGuess = surahFromFileName(row.file_name ?? "");
-  const named = [row.title, tags.title, tags.album, row.file_name, row.folder].flatMap((t) => surahsInText(t ?? ""));
+  const named = [row.title, row.file_name, row.folder].flatMap((t) => surahsInText(t ?? ""));
   const guess = [...new Set([...named, ...(fileGuess ? [fileGuess] : [])])].slice(0, 4);
   return {
     src: await presign(env, row.src_key, "GET", LINK_SEC),
     duration: row.duration, fileName: row.file_name, folder: row.folder ?? "", title: row.title ?? "",
-    tags: { title: tags.title ?? "", artist: tags.artist ?? "", album: tags.album ?? "" },
     // A search made before the words were kept (2026-12-17) has none: the page offers to run it again.
     heard, guess,
   };

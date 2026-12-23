@@ -9,7 +9,7 @@ test("our title of a recording is its surah and ayahs", () => {
 });
 
 test("labels of banned media are found with any spelling of alef, vowel marks and separators", () => {
-  for (const t of ["تلاوات للمجاهدين - الدولة الإسلامية", "مؤسسة صرح الخلافة", "تلاوة لأحد المجاهدين", "الدَّوْلَة_الاسلامية", "القارئ المجاهد فايح الحارثي", "Usama Bin-Laden.mp3", "ختمة الصادرة عن أجناد"]) assert.equal(bannedMedia(t), true, t);
+  for (const t of ["تلاوات للمجاهدين - الدولة الإسلامية", "مؤسسة صرح الخلافة", "تلاوة لأحد المجاهدين", "الدَّوْلَة_الاسلامية", "القارئ المجاهد فايح الحارثي", "Usama Bin-Laden.mp3", "ختمة الصادرة عن أجناد", "ИГИЛ", "Чтец из ДАИШ", "داعش"]) assert.equal(bannedMedia(t), true, t);
 });
 
 test("ordinary recordings pass: surah al-Furqan, 4:95, the name Mujahid, well-known reciters", () => {
