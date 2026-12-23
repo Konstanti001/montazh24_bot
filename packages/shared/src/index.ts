@@ -31,6 +31,7 @@ export * from "./factory.ts";
 export * from "./tafsir-books.ts";
 export * from "./ayah-analysis.ts";
 export * from "./id3.ts";
+export * from "./rec-tags.ts";
 export * from "./own-meta.ts";
 export * from "./publish-plan.ts";
 export * from "./tafsir-themes.ts";

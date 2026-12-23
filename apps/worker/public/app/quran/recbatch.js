@@ -48,8 +48,10 @@ export const nameKey = (r) => `${r.name || ""}|${r.nameAr || ""}`.toLowerCase().
 export function groupByName(items) {
   const m = new Map();
   for (const r of items) {
-    const k = r.name || r.nameAr ? nameKey(r) : "";
-    if (!m.has(k)) m.set(k, { key: k, name: r.name || "", nameAr: r.nameAr || "", items: [] });
+    // Не подписанные — по чтецу из файла (Mi 2026-12-23: сам он в подпись не идёт), «Подписать всех» его предложит.
+    const file = r.name || r.nameAr || r.marked ? "" : r.fileReader || "";
+    const k = r.name || r.nameAr ? nameKey(r) : file ? `file:${nameKey({ name: file })}` : "";
+    if (!m.has(k)) m.set(k, { key: k, name: r.name || "", nameAr: r.nameAr || "", ...(file ? { file } : {}), items: [] });
     m.get(k).items.push(r);
   }
   return [...m.values()].sort((a, b) => (!a.key) - (!b.key) || b.items.length - a.items.length || a.name.localeCompare(b.name));
@@ -63,6 +65,7 @@ export function reviewHint(r, label) {
   if (r.status === "cutting") return "режу…";
   if (r.status === "empty") return "не узнана";
   if (r.status === "error") return "ошибка";
+  if (r.marked) return "запрещённое медиа";
   if (r.dupOf) return "похожа на повтор";
   return label(r.ranges) + (r.lowConf?.length ? " · проверить" : "");
 }

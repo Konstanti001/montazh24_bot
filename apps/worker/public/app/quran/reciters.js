@@ -3,7 +3,7 @@
 // у них значок «волна со словом». Значок наушников у чтеца, которого слушали за последние 10 часов.
 // Нативный <select id="reciter"> остаётся скрытым носителем значения: остальной код читает его и слушает change.
 import { pushBack } from "../backstack.js";
-import { fmtDur } from "./recbatch.js?v=20261217dur";
+import { fmtDur } from "./recbatch.js?v=20261223tags";
 
 const tg = () => globalThis.Telegram?.WebApp;
 /** Как долго держится значок «слушали» (Mi: «через 10 часов пропадает»). */

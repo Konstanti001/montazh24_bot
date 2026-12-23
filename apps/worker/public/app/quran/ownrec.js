@@ -7,7 +7,7 @@ import { mountSlider, sliderHtml } from "./lookstudio.js?v=20261216cut";
 import { recThemeBlock } from "./themes.js?v=20261220fzm";
 import { mountCutPlayer } from "./cutcompare.js?v=20261220sf2";
 import { openRecManual } from "./recmanual.js?v=20261217manual";
-import { checkRows, fileFolder, fileSha, fmtDur, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261217dur";
+import { checkRows, fileFolder, fileSha, fmtDur, groupByName, isAudioFile, plural, reviewHint, reviewStats, shortName } from "./recbatch.js?v=20261223tags";
 
 const tg = () => globalThis.Telegram?.WebApp;
 const haptic = () => tg()?.HapticFeedback?.selectionChanged?.();
@@ -81,6 +81,11 @@ export const CUT_SLIDERS = [
 const CUT_DEFAULTS = { smooth: 80, gapIn: 0, breath: 0, pause: 2 };
 const CUT_REPEATS_DEFAULT = false;
 const sameCut = (a, b) => CUT_SLIDERS.every(({ k }) => Math.abs((a?.[k] ?? 0) - (b?.[k] ?? 0)) < 1e-6);
+
+/** Запись с метками медиа запрещённой организации: наши теги не ставим, в «Кто читает» и ролики не идёт. */
+const MARKED_HINT = "запрещённое медиа";
+/** Что было написано в самом файле, одной строкой. */
+export const fileTagsLine = (r) => [...new Set([r?.fileTags?.title, r?.fileTags?.artist, r?.fileTags?.album].filter(Boolean))].map((t) => `\u2068${t}\u2069`).join(" · ");
 
 /** Запись ещё в работе у сервера (ждёт очереди, слушается, режется). */
 const isBusy = (r) => Boolean(r) && (r.status === "queued" || r.status === "finding" || r.status === "cutting");
@@ -200,6 +205,11 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       const bg = section("Пачка");
       row(bg, { icon: ICON_STACK, text: "На проверку", hint: wait.busy ? `${wait.total} · в работе ${wait.busy}` : String(wait.total), cls: "or-batchrow", chev: true, onClick: showBatch });
     }
+    // «Наши теги» (Mi 2026-12-23): записи до этого дня ещё подписаны тегами файлов, одно нажатие меняет их на наши.
+    const foreign = list.filter((x) => x.foreign).length;
+    if (foreign) row(section("Теги"), { text: "Заменить теги файлов на наши", hint: String(foreign), cls: "or-link or-ours", onClick: async () => {
+      try { const r = await api("/quran/recs/ours", { method: "POST" }); toast(`Готово: ${r.changed} ${plural(r.changed, "запись", "записи", "записей")}.`); showPick(); } catch (e) { toast(e.message); }
+    } });
     if (list.length) loadedList();
     // Скрытые из «Кто читает» (Mi 2026-12-23): одной строкой внизу, внутри список на проверку.
     if (off) row(section(""), { text: "Скрытые", hint: String(off), cls: "or-hiddenrow", chev: true, onClick: showHidden });
@@ -208,7 +218,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     const lg = section("Загруженные");
     for (const x of list) {
       const label = x.status === "ready" ? rangesLabel(x.ranges, surahs) : x.status === "empty" ? "аяты не найдены" : x.status === "error" ? "ошибка" : "в работе";
-      const b = row(lg, { text: x.title || x.name || x.nameAr || "Своя запись", hint: label, onClick: () => { rec = x; show(); if (isBusy(x)) poll(); } });
+      const b = row(lg, { text: x.title || x.name || x.nameAr || shortName(x), hint: x.marked ? MARKED_HINT : label === x.title ? x.name || x.nameAr || "" : label, cls: x.marked ? "or-warnrow" : "", onClick: () => { rec = x; show(); if (isBusy(x)) poll(); } });
       const del = el("span", "or-del");
       del.innerHTML = ICON_X;
       del.setAttribute("role", "button");
@@ -411,6 +421,13 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       else row(g, { text: "Другая запись", chev: true, onClick: showPick });
       return;
     }
+    if (rec.marked) {
+      mediaHead(false);
+      note("В файле метки медиа запрещённой организации. Такая запись не идёт в «Кто читает» и ролики, наши теги на неё не ставятся.", "or-warn");
+      if (fileTagsLine(rec)) note(`В файле: ${fileTagsLine(rec)}`, "or-filetags");
+      if (fromBatch) removeRow(section(""));
+      return;
+    }
     // Готово: обложка и название, что нашли, имя чтеца, повторы.
     const title = mediaHead(true);
     const found = section("Нашли");
@@ -428,6 +445,11 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     const who = section("Чтец");
     const nameRu = input(who, rec.name, "Как подписать чтеца");
     const nameAr = input(who, rec.nameAr, "Имя по-арабски, если нужно", "rtl");
+    // Теги файла в подписи сами не идут (Mi 2026-12-23), но видны; имя чтеца из файла можно взять одним нажатием.
+    if (rec.fileReader && !rec.name && !rec.nameAr) {
+      const take = row(who, { text: `Взять из файла: ${rec.fileReader}`, cls: "or-link", onClick: () => { (/[\u0600-\u06ff]/.test(rec.fileReader) ? nameAr : nameRu).value = rec.fileReader; take.remove(); } });
+    }
+    if (fileTagsLine(rec)) note(`В файле было: ${fileTagsLine(rec)}`, "or-filetags");
     // Склейки: повторы, сглаживание, тишина, вдох. Меняются здесь, «Нарезать заново» режет запись из файла на сервере
     // (загружать снова не нужно), «Послушать» играет аяты записи подряд, как в ролике.
     const opt = section("Склейки");
@@ -773,17 +795,17 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
       }
     }
     for (const grp of groupByName(data.items)) {
-      const title = grp.key ? (grp.name || grp.nameAr) : "Без имени";
+      const title = grp.name || grp.nameAr || (grp.file ? `В файле: ${grp.file}` : "Без имени");
       // Имя отдельным куском (bdi): арабское имя не переворачивает «· 2» в начало строки.
       const sec = el("div", "rc-sec");
       sec.append(el("bdi", "", title), ` · ${grp.items.length}`);
       scroll.append(sec);
       const g = el("div", "rc-grp");
       scroll.append(g);
-      const sign = row(g, { text: grp.key ? "Подписать иначе" : "Подписать всех", cls: "or-link", chev: true });
+      const sign = row(g, { text: grp.name || grp.nameAr ? "Подписать иначе" : "Подписать всех", cls: "or-link", chev: true });
       sign.onclick = () => { haptic(); nameBox(sign, grp, data.names); };
       for (const x of grp.items) {
-        const b = row(g, { text: shortName(x, title), hint: reviewHint(x, (rs) => rangesLabel(rs, surahs)), cls: x.dupOf || x.status === "empty" || x.status === "error" ? "or-warnrow" : "" });
+        const b = row(g, { text: shortName(x, title), hint: reviewHint(x, (rs) => rangesLabel(rs, surahs)), cls: x.marked || x.dupOf || x.status === "empty" || x.status === "error" ? "or-warnrow" : "" });
         b.prepend(coverThumb(x.cover, "or-thumb or-thumb-s", x.duration));
         b.onclick = () => { haptic(); rec = x; fromBatch = true; show(); scroll.scrollTop = 0; if (isBusy(x)) poll(); };
       }
@@ -859,7 +881,7 @@ export function openOwnRec({ api, putFile, surahs, onReady, toast, themes = fals
     inp.maxLength = 60;
     inp.dir = "auto";
     inp.placeholder = "Новое имя";
-    inp.value = grp.name || grp.nameAr || "";
+    inp.value = grp.name || grp.nameAr || grp.file || "";
     const ok = el("button", "or-apply", `Всем ${grp.items.length}`);
     ok.type = "button";
     ok.onclick = () => {
