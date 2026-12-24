@@ -6,7 +6,8 @@
 // отдельными файлами. Сура на стыке двух джузов (25 = джуз 18 + 19) готова, когда загружены оба.
 // Общие помощники (api, el, $, alertMsg, confirmMsg) приходят из admin.js.
 (function () {
-  const R = { id: null, data: null, picked: [], uploading: false, timer: null };
+  // `direct` — чтец, на котором страницу открыли из «Кто читает»: «Назад» от него ведёт сразу обратно, а не к списку.
+  const R = { id: null, data: null, picked: [], uploading: false, timer: null, direct: null };
   const MB = 1048576;
   const fmtMb = (b) => (b >= 1024 * MB ? `${(b / 1024 / MB).toFixed(1)} ГБ` : `${Math.max(0.1, b / MB).toFixed(b < 10 * MB ? 1 : 0)} МБ`);
   const fmtMin = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} ч ${Math.round((s % 3600) / 60)} мин` : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
@@ -609,28 +610,60 @@
     };
   }
 
-  async function saveReciter(patch) {
-    try { await api(`/reciters/${encodeURIComponent(R.id)}`, { method: "PATCH", body: JSON.stringify(patch) }); }
-    catch (e) { alertMsg(`Не сохранилось: ${e.message}`); }
+  // Имя чтеца сохраняется, пока его пишут (Mi 2026-12-24 переименовывает чтеца): кнопка «Назад» Telegram не снимает
+  // курсор с поля, и по одному `change` новое имя терялось. Короче двух букв не шлём: это ещё набирают.
+  let namesTimer = 0, savedTimer = 0, saving = Promise.resolve();
+  function namesSoon() { clearTimeout(namesTimer); namesTimer = setTimeout(saveNames, 700); }
+  /** Сохранить имена, если они поменялись; обещание выполняется, когда сервер ответил и на прошлое сохранение. */
+  function saveNames() {
+    clearTimeout(namesTimer);
+    const r = R.data?.reciter;
+    if (!R.id || !r || r.id !== R.id) return saving;
+    const name = $("rcName").value.trim(), nameAr = $("rcAr").value.trim(), patch = {};
+    if (name.length >= 2 && name !== r.name) patch.name = name;
+    if (nameAr !== r.nameAr) patch.nameAr = nameAr;
+    if (!Object.keys(patch).length) return saving;
+    const was = { name: r.name, nameAr: r.nameAr }, id = R.id;
+    Object.assign(r, patch);
+    return (saving = saving.then(() => saveReciter(patch, id)).then((ok) => {
+      if (!ok) { Object.assign(r, was); return; }
+      $("rcSaved").textContent = "Сохранено";
+      clearTimeout(savedTimer);
+      savedTimer = setTimeout(() => { $("rcSaved").textContent = ""; }, 2500);
+    }));
+  }
+
+  async function saveReciter(patch, id = R.id) {
+    try { await api(`/reciters/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }); return true; }
+    catch (e) { alertMsg(`Не сохранилось: ${e.message}`); return false; }
   }
 
   // Buttons are wired here, when this file has loaded: admin.js runs its init() before this file exists
   // (2026-12-15: «Добавить» did nothing because init() called window.initReciters too early).
   function initReciters() {
     $("rcAdd").onclick = addReciter;
-    $("rcBack").onclick = () => { if (R.uploading || M.busy) return alertMsg("Дождитесь конца загрузки"); R.id = null; M.for = null; R.picked = []; loadReciters(); };
+    $("rcBack").onclick = () => { if (R.uploading || M.busy) return alertMsg("Дождитесь конца загрузки"); toList(); };
     $("rcFiles").onchange = (e) => { pickFiles(e.target.files); e.target.value = ""; };
     $("rcPick").onclick = () => $("rcFiles").click();
     $("rcUpload").onclick = uploadAll;
     $("rcClear").onclick = () => { if (!R.uploading) { R.picked = []; paintPicked(); } };
-    $("rcName").onchange = () => { saveReciter({ name: $("rcName").value }); metaChanged(); };
-    $("rcAr").onchange = () => { saveReciter({ nameAr: $("rcAr").value }); metaChanged(); };
+    for (const id of ["rcName", "rcAr"]) {
+      $(id).addEventListener("input", namesSoon);
+      // Пустое имя не сохраняем: возвращается прежнее.
+      $(id).onchange = () => { if (id === "rcName" && $(id).value.trim().length < 2) $(id).value = R.data?.reciter.name || ""; saveNames(); metaChanged(); };
+    }
     $("rcPublic").onchange = () => saveReciter({ public: $("rcPublic").checked });
     initMeta();
   }
   initReciters();
+  async function toList() { await saveNames(); R.id = null; R.direct = null; M.for = null; R.picked = []; loadReciters(); }
+  /** Страницу открыли из приложения сразу на этом чтеце (пусто — на списке). */
+  window.startReciter = (id) => { if (/^own\.\w+$/.test(id)) { R.id = id; R.direct = id; } };
+  /** «Назад» Telegram: true — остались в разделе, false — уходим из админки. */
   window.recitersBack = function recitersBack() {
-    if (R.id && !R.uploading) { R.id = null; M.for = null; R.picked = []; loadReciters(); return true; }
-    return R.uploading;
+    if (R.uploading) { alertMsg("Дождитесь конца загрузки"); return true; }
+    if (R.id && R.id !== R.direct) { toList(); return true; }
+    return false;
   };
+  window.recitersSaved = () => saveNames();
 })();

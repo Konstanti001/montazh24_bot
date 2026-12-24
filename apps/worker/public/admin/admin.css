@@ -1,7 +1,8 @@
 :root { --bg: #0e1014; --card: #181b21; --line: #252a32; --text: #f2f3f5; --hint: #a7adb8; --accent: #f5b544; --ok: #7bc79a; --bad: #f08a6b; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
-main { max-width: 640px; margin: 0 auto; padding: 16px 16px 96px; }
+/* Telegram во весь экран: сверху его кнопки, как --tg-top в app/styles.css. */
+main { max-width: 640px; margin: 0 auto; padding: calc(16px + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)) 16px 96px; }
 h1 { font-size: 22px; margin: 0; }
 h2 { font-size: 15px; margin: 0 0 12px; }
 .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 12px; }
@@ -134,8 +135,10 @@ input, select, textarea { font-size: 16px !important; }
 
 /* «Чтецы»: свои чтецы целыми сурами. Поля 16 px (iPhone не приближает), строки сур без рамок, линия между ними. */
 .field { display: block; width: 100%; margin-top: 8px; background: var(--bg); color: var(--text); border: 1px solid #333944; border-radius: 12px; padding: 12px; font: inherit; }
-.field.big { font-size: 20px !important; font-weight: 600; background: transparent; border-color: transparent; padding: 6px 0; margin-top: 0; }
-.field.big:focus { border-color: #333944; padding: 6px 10px; }
+/* Имя чтеца: видно, что это поле и его можно переписать; сохраняется само, об этом говорит «Сохранено». */
+.field.big { font-size: 20px !important; font-weight: 600; padding: 10px 12px; margin-top: 6px; }
+#rcOne > .lbl { display: flex; justify-content: space-between; margin-top: 4px; font-size: 13px; color: var(--hint); }
+.saved { color: var(--ok); }
 .wide { width: 100%; margin-top: 12px; }
 .primary:disabled { opacity: .5; }
 #tab-reciters .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }

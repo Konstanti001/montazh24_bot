@@ -233,12 +233,16 @@ async function showNewTopics() {
 const TOPICS_AHEAD = 3;
 
 // ---------- треды ----------
+/** Два своих чтеца с одним именем различаются числом готовых сур. */
+const reciterName = (M, r) => (r.surahs && M.reciters.some((x) => x !== r && x.title === r.title) ? `${r.title} · ${r.surahs} ${plural(r.surahs, "сура", "суры", "сур")}` : r.title);
 /** Строка «Кто читает» у нового треда: с последним выбранным чтецом. */
 function reciterRow(M) {
   let last = {};
   try { last = JSON.parse(localStorage.getItem(NEW_LAST) || "{}"); } catch { /* закрытое хранилище */ }
   const reciter = M.reciters.some((r) => r.id === last.reciter) ? last.reciter : M.reciters.find((r) => r.id === "ar.alafasy")?.id || M.reciters[0]?.id || "";
-  return `<div class="sec">Чтец</div><div class="grp"><label class="li wide"><span class="nm">Кто читает</span><select id="nReciter">${opt(M.reciters.map((r) => [r.id, r.title]), reciter)}</select></label></div>`;
+  return `<div class="sec">Чтец</div><div class="grp"><label class="li wide"><span class="nm">Кто читает</span><select id="nReciter">${opt(M.reciters.map((r) => [r.id, reciterName(M, r)]), reciter)}</select></label>`
+    // Загрузка своего чтеца и его имя — раздел «Чтецы» админки (Mi 2026-12-24: «пропала функция загрузить чтецов»).
+    + (M.admin ? `<a class="li" href="/admin/?tab=reciters&back=${encodeURIComponent(location.pathname + location.search)}"><span class="nm">Загрузить чтеца<small>целые суры, имя, обложка</small></span>${chev}</a>` : "") + `</div>`;
 }
 const keepReciter = (reciter) => { try { localStorage.setItem(NEW_LAST, JSON.stringify({ reciter })); } catch { /* закрытое хранилище */ } };
 /** Строки расписания: сколько роликов в день и во сколько (`planOf` их читает). */

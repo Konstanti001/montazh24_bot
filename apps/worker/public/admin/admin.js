@@ -32,8 +32,9 @@ function el(tag, cls, text) {
 }
 const fmtDate = (ms) => new Date(ms).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const fmtDay = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("ru-RU", { day: "numeric", month: "numeric" });
-const alertMsg = (m) => (tg?.showAlert ? tg.showAlert(m) : alert(m));
-const confirmMsg = (m) => new Promise((r) => (tg?.showConfirm ? tg.showConfirm(m, r) : r(confirm(m))));
+// Вне Telegram (компьютер, ярлык) окна Telegram бросают ошибку: там обычные окна браузера.
+const alertMsg = (m) => (tg?.initData && tg.showAlert ? tg.showAlert(m) : alert(m));
+const confirmMsg = (m) => new Promise((r) => (tg?.initData && tg.showConfirm ? tg.showConfirm(m, r) : r(confirm(m))));
 function openOutside(url) { if (tg?.openLink) tg.openLink(url); else window.open(url, "_blank"); }
 function link(text, url) {
   const a = el("a", "", text);
@@ -90,8 +91,21 @@ function fillAvatar(box, u) {
 function userName(u) { return u.firstName || (u.username ? "@" + u.username : "ID " + u.id); }
 
 // ---------- выход в приложение ----------
-const APP_URL = "/app/";
-function exitAdmin() { tg?.BackButton?.hide?.(); location.replace(APP_URL); } // без следа в истории: на главной будет «Закрыть»
+/**
+ * Вход прямо в раздел с экранов приложения (Mi 2026-12-24: «пропала функция загрузить чтецов»): «Кто читает» и
+ * «Контент-завод» открывают `/admin/?tab=reciters[&id=own.…]&back=<откуда пришли>`, и «Назад» ведёт туда же.
+ * `back` — только страница самого приложения.
+ */
+const entry = new URLSearchParams(location.search);
+const START_TAB = entry.get("tab") === "reciters" ? "reciters" : "stats";
+const BACK = entry.get("back") || "";
+const APP_URL = /^\/app\/[\w./?=&%~:-]*$/.test(BACK) ? BACK : "/app/";
+async function exitAdmin() {
+  // Имя чтеца, которое только что дописали, уходит на сервер до перехода (но не дольше 3 с).
+  await Promise.race([window.recitersSaved?.(), new Promise((r) => setTimeout(r, 3000))]);
+  tg?.BackButton?.hide?.();
+  location.replace(APP_URL); // без следа в истории: на главной будет «Закрыть»
+}
 /** Системная кнопка «Назад» Telegram: из карточки человека к списку, иначе в приложение. */
 function onTgBack() {
   if (state.tab === "user") show("users");
@@ -445,10 +459,15 @@ async function init() {
     };
   }
   try {
-    await loadStats();
+    if (START_TAB === "reciters") {
+      await api("/reciters"); // не админу раздел не открывается: 403 показывает заставка
+      // reciters.js стоит в странице после этого файла: ждём, пока он загрузится.
+      if (document.readyState === "loading") await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
+      window.startReciter?.(entry.get("id") || "");
+    } else await loadStats();
     $("gate").classList.add("hidden");
     $("nav").classList.remove("hidden");
-    show("stats");
+    show(START_TAB);
   } catch (e) {
     $("gate").textContent = e.status === 403 || e.status === 401
       ? "Эта страница только для администраторов. Откройте её из бота с аккаунта администратора."

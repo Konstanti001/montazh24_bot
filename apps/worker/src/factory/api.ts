@@ -5,7 +5,7 @@ import {
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
-import { addSubtopic, countUses, isOwner, isReciterId, laneChanged, notebookKey, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, countUses, isAdmin, isOwner, isReciterId, laneChanged, notebookKey, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
 import { autoOn, cleanRender, laneOf, queuePost, templateRender } from "./auto.ts";
 import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
@@ -95,6 +95,8 @@ factory.get("/meta", async (c) => c.json({
   juz: JUZ_STARTS,
   // «Выбрать чтеца из нашего списка» (Mi 2026-12-23): первый шаг нового треда.
   reciters: await reciterList(c.env),
+  // Вход в «Чтецы» админки (загрузить чтеца, его имя) у строки «Кто читает»: только тем, кого админка пустит.
+  admin: isAdmin(c.env, c.get("user").id),
   defaults: CycleSettingsSchema.parse({}),
   ai: Boolean(c.env.ANTHROPIC_API_KEY),
 }));
