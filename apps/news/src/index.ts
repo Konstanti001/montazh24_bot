@@ -1,9 +1,10 @@
 import { Hono, type Context } from "hono";
 import { connectChannel, site, SiteError, UserError, type Who } from "./channel.ts";
-import { applyEdit, onButton, onText, sync, type Edit } from "./chat.ts";
+import { applyEdit, onButton, onText, showNew, sync, type Edit } from "./chat.ts";
 import { getPost, getSetting, lastRun, listPosts, movePost, setSetting, spentSince, type PostRow } from "./db.ts";
 import type { Env } from "./env.ts";
-import { BODY_MAX, renderHtml, RUBRICS, TITLE_MAX } from "./post.ts";
+import { cardKey, cardSvg, lookOf, postSvg } from "./card.ts";
+import { BODY_MAX, cleanOpinion, OPINION_MAX, RUBRICS, TITLE_MAX } from "./post.ts";
 import { ensureChannel, publish, realDeps, settle, story, tick } from "./tick.ts";
 
 type App = { Bindings: Env; Variables: { who: Who } };
@@ -25,10 +26,22 @@ app.onError((e, c) => {
   return c.json({ error: "Что-то сломалось. Попробуйте ещё раз." }, 500);
 });
 
-const card = (p: PostRow) => ({
-  id: p.id, rubric: RUBRICS[p.rubric], title: p.title, body: p.body, status: p.status, warning: p.warning, sourceLabel: p.source_label, sourceUrl: p.source_url, url: p.url,
+/**
+ * Картинка к посту. Адрес открыт (её забирает Telegram), но подобрать его нельзя: в нём отпечаток вида и заголовка.
+ * `sample` это проба для выпуска: рисуется ли картинка вообще.
+ */
+app.get("/card/:file", async (c) => {
+  const m = /^(\d+)-([0-9a-f]{16})\.png$/.exec(c.req.param("file")), p = m && await getPost(c.env, Number(m[1]));
+  const svg = p && await cardKey(p) === m![2] ? postSvg(p) : c.req.param("file") === "sample.png" ? cardSvg("news", "Проверка картинки") : null;
+  if (!svg) return c.text("Нет такой картинки", 404);
+  const [{ renderPng }, { FILES }] = await Promise.all([import("./render.ts"), import("./files.ts")]);
+  return new Response(await renderPng(svg, FILES), { headers: { "content-type": "image/png", "cache-control": "public, max-age=31536000, immutable" } });
+});
+
+const card = async (env: Env, p: PostRow) => ({
+  id: p.id, rubric: RUBRICS[p.rubric], title: p.title, body: p.body, opinion: p.opinion ?? "", status: p.status, warning: p.warning, sourceLabel: p.source_label, sourceUrl: p.source_url, url: p.url,
   at: p.published_at ?? p.created_at,
-  html: renderHtml({ title: p.title, body: p.body, sourceLabel: p.source_label, sourceUrl: p.source_url }),
+  html: (await lookOf(env, p)).rich,
 });
 
 async function state(env: Env, who: Who) {
@@ -37,7 +50,7 @@ async function state(env: Env, who: Who) {
     ensureChannel(env, site(env), who), getSetting(env, "auto"), getSetting(env, "want"), listPosts(env, ["draft", "publishing", "unsure"], 30), listPosts(env, ["published"], 15), lastRun(env),
     spentSince(env, Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
   ]);
-  return { channel, auto: auto === "1", searching: want === "1" || !!(run && !run.ended_at && Date.now() - run.started_at < 900_000), drafts: drafts.map(card), done: done.map(card), run, usd };
+  return { channel, auto: auto === "1", searching: want === "1" || !!(run && !run.ended_at && Date.now() - run.started_at < 900_000), drafts: await Promise.all(drafts.map((p) => card(env, p))), done: done.map((p) => ({ title: p.title, url: p.url, at: p.published_at ?? p.created_at })), run, usd };
 }
 
 app.get("/api/state", async (c) => c.json(await state(c.env, c.get("who"))));
@@ -47,19 +60,20 @@ const str = (v: unknown) => (typeof v === "string" ? v.replace(/\r/g, "").trim()
 const id = (c: Context) => { const n = Number(c.req.param("id")); if (!Number.isInteger(n) || n < 1) throw new UserError("Такого поста нет"); return n; };
 
 app.post("/api/posts/:id/save", async (c) => {
-  const b = await json(c), title = str(b.title), body = str(b.body), n = id(c);
+  const b = await json(c), title = str(b.title), body = str(b.body), opinion = cleanOpinion(str(b.opinion)), n = id(c);
   if (!title || !body) throw new UserError("Заголовок и текст не должны быть пустыми");
   if (title.length > TITLE_MAX) throw new UserError(`Заголовок длиннее ${TITLE_MAX} знаков`);
   if (body.length > BODY_MAX) throw new UserError(`Текст длиннее ${BODY_MAX} знаков`);
-  // Mi прочитал и поправил сам: замечание редактора снято.
-  const r = await c.env.DB.prepare("UPDATE posts SET title = ?, body = ?, edited = 1, warning = NULL WHERE id = ? AND status = 'draft'").bind(title, body, n).run();
+  if (opinion.length > OPINION_MAX) throw new UserError(`Мнение длиннее ${OPINION_MAX} знаков`);
+  // Mi прочитал и поправил сам: замечание редактора снято. Заголовок другой: на картинке теперь он. В чат придёт новая версия.
+  const r = await c.env.DB.prepare("UPDATE posts SET cover = CASE WHEN title = ?1 THEN cover END, title = ?1, body = ?2, opinion = ?3, edited = 1, warning = NULL, chat_message = -ABS(chat_message) WHERE id = ?4 AND status = 'draft'").bind(title, body, opinion || null, n).run();
   if (!r.meta.changes) throw new UserError("Этот пост уже не на проверке");
-  await sync(c.env, realDeps(c.env), n, true);
-  return c.json(card((await getPost(c.env, n))!));
+  await showNew(c.env, realDeps(c.env)).catch((e: Error) => console.log("show:", e.message));
+  return c.json(await card(c.env, (await getPost(c.env, n))!));
 });
 app.post("/api/posts/:id/publish", async (c) => {
   const n = id(c), d = realDeps(c.env);
-  try { return c.json(card(await publish(c.env, d, n))); } finally { await sync(c.env, d, n); }
+  try { await publish(c.env, d, n); return c.json({ ok: true }); } finally { await sync(c.env, d, n); }
 });
 app.post("/api/posts/:id/reject", async (c) => {
   const n = id(c);
@@ -91,7 +105,7 @@ app.post("/api/story", async (c) => {
   const words = str((await json(c)).text);
   if (words.length < 40) throw new UserError("Расскажите чуть подробнее: что было, что сделали, что получилось");
   const n = await story(c.env, realDeps(c.env), words.slice(0, 8000));
-  return c.json(card((await getPost(c.env, n))!));
+  return c.json(await card(c.env, (await getPost(c.env, n))!));
 });
 app.all("/api/*", (c) => c.json({ error: "Нет такого адреса" }, 404));
 

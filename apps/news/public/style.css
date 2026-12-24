@@ -39,8 +39,16 @@ a { color: var(--link); }
 .empty { color: var(--muted); padding: 8px 0; }
 
 .meta { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; margin: 0 0 8px; }
-.post { white-space: pre-wrap; }
-.post b { font-weight: 600; }
+/* Пост как в Telegram: картинка, заголовок, подзаголовки, мнение цитатой */
+.post img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 12px; background: var(--soft); margin: 0 0 12px; }
+.post h2 { font-size: 20px; margin: 0 0 8px; }
+.post h3 { font-size: 17px; line-height: 1.3; font-weight: 600; margin: 16px 0 4px; }
+.post p { margin: 0 0 8px; }
+.post ul { margin: 0 0 8px; padding-left: 20px; }
+.post code { font: 400 15px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.post blockquote { margin: 0 0 16px; padding: 8px 12px; border-left: 3px solid var(--accent); border-radius: 4px 8px 8px 4px; background: var(--soft); }
+.post cite { display: block; margin-top: 4px; font-style: normal; font-size: 15px; color: var(--muted); }
+.post footer { font-size: 15px; color: var(--muted); }
 .warn { margin: 16px 0 0; padding: 12px; border-radius: 12px; background: var(--soft); font-size: 15px; white-space: pre-wrap; }
 .warn b { display: block; margin-bottom: 4px; }
 

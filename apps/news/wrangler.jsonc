@@ -9,6 +9,9 @@
   // Страница проверки постов (Mini App, открывается из бота сайта Mi)
   "assets": { "directory": "./public", "binding": "ASSETS" },
 
+  // Шрифты картинки к посту (assets/) едут внутри воркера байтами
+  "rules": [{ "type": "Data", "globs": ["**/*.otf"], "fallthrough": true }],
+
   "d1_databases": [
     { "binding": "DB", "database_name": "news-kanal", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }
   ],

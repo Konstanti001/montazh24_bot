@@ -1,11 +1,16 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-/** D1 поверх node:sqlite, с настоящими миграциями. */
-export function makeD1() {
-  const db = new DatabaseSync(":memory:");
+/** Миграции по порядку. `from` и `to` это их номера: так видно, что новая делает с уже накопленным. */
+export function migrate(db: DatabaseSync, from = 0, to = Infinity) {
   const dir = new URL("../migrations/", import.meta.url);
-  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  for (const f of readdirSync(dir).sort()) if (Number(f.slice(0, 4)) >= from && Number(f.slice(0, 4)) <= to) db.exec(readFileSync(new URL(f, dir), "utf8"));
+}
+
+/** D1 поверх node:sqlite, с настоящими миграциями. */
+export function makeD1(to?: number) {
+  const db = new DatabaseSync(":memory:");
+  migrate(db, 0, to);
   const stmt = (sql: string, args: unknown[] = []) => ({
     bind: (...a: unknown[]) => stmt(sql, a),
     async all() { return { results: db.prepare(sql).all(...(args as never[])) }; },

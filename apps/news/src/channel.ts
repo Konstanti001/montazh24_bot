@@ -17,14 +17,18 @@ export class SiteError extends Error {
 export interface Channel { id: number; title: string; handle: string | null }
 /** Кто владелец бота, кто открыл страницу (0, если подпись Telegram не сошлась) и какой канал подключён. */
 export interface Who { owner: number; person: number; channel: Channel | null }
+/** `rich` это новый вид сообщений Telegram; не принял его, и сайт сам шлёт `photo` с `html` в подписи или просто `html`. */
+interface Look { html: string; rich?: string; photo?: string }
+/** `look`: каким видом сообщение ушло, `why`: почему не лучшим. */
+interface Sent { message: number; look?: "rich" | "photo" | "text"; why?: string }
 interface Actions {
   who: [{ initData?: string }, Who];
   connect: [{ ref: string }, { channel: Channel }];
-  /** Сообщение Mi: с кнопками или с полем ответа (`ask` это подсказка в нём). */
-  message: [{ html: string; buttons?: Button[][]; ask?: string }, { message: number }];
-  /** Другие кнопки под прежним сообщением, а с `html` и другой текст. */
-  edit: [{ message: number; buttons: Button[][]; html?: string }, object];
-  publish: [{ html: string }, { message: number }];
+  /** Сообщение Mi: пост с кнопками, вопрос с полем ответа (`ask` это подсказка в нём) или просто слова. */
+  message: [Look & { buttons?: Button[][]; ask?: string }, Sent];
+  /** Другие кнопки под прежним сообщением. */
+  edit: [{ message: number; buttons: Button[][] }, object];
+  publish: [Look, Sent];
   menu: [{ button: { text: string; url: string } }, object];
 }
 /** `data` это действие с постом, `url` ссылка, `page` страница внутри Telegram. */

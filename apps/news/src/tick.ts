@@ -4,7 +4,8 @@ import { showNew, sync } from "./chat.ts";
 import { connectChannel, messageUrl, site, SiteError, UserError, type Channel, type Site, type Who } from "./channel.ts";
 import { IDEAS } from "./ideas.ts";
 import { AskError, claude, type Ask } from "./llm.ts";
-import { escapeHtml, renderHtml } from "./post.ts";
+import { lookOf } from "./card.ts";
+import { escapeHtml } from "./post.ts";
 import { FRESH_DAYS, readAll, readDetails, type Fetch } from "./sources.ts";
 import { FIT_SCORE, pickNews, writeIdea, writeNews, writeStory } from "./write.ts";
 
@@ -13,7 +14,8 @@ const HOUR = 3_600_000, DAY = 24 * HOUR;
 export const COLLECT_HOUR = 7, AUTO_HOUR = 9;
 /** Не проверено столько постов: новых не пишем, чтобы не копить и не тратить деньги впустую. */
 export const MAX_WAITING = 6;
-const NEWS_PER_WEEK = 3, IDEAS_PER_WEEK = 1;
+/** Идей столько же, сколько новостей: сами по себе новости читателя не держат (Mi 2026-12-24). */
+const NEWS_PER_WEEK = 2, IDEAS_PER_WEEK = 2;
 
 export interface Deps { now: () => number; fetcher: Fetch; ask: Ask | null; site: Site }
 export const realDeps = (env: Env): Deps => ({ now: () => Date.now(), fetcher: (u, i) => fetch(u, i), ask: env.ANTHROPIC_API_KEY ? claude(env) : null, site: site(env) });
@@ -87,6 +89,9 @@ export async function story(env: Env, d: Deps, words: string): Promise<number> {
   }
 }
 
+/** Каким видом Telegram принял пост в последний раз: видно в «News status», если новый вид перестал проходить. */
+export const noteLook = (env: Env, where: "chat" | "channel", sent: { look?: string; why?: string }) => setSetting(env, `look_${where}`, [sent.look ?? "text", sent.why?.trim()].filter(Boolean).join(" · ").slice(0, 400));
+
 /** Пост в канал. Нажали дважды или совпало с автовыходом: в канал уйдёт один раз. */
 export async function publish(env: Env, d: Deps, id: number): Promise<PostRow> {
   // Канал мог не подключиться сразу (бот ещё не был администратором): пробуем снова и говорим причину.
@@ -97,7 +102,9 @@ export async function publish(env: Env, d: Deps, id: number): Promise<PostRow> {
   if (!(await movePost(env, id, "draft", "publishing"))) throw new UserError(post.status === "published" ? "Этот пост уже в канале" : "Этот пост сейчас не на проверке");
   let messageId: number;
   try {
-    messageId = (await d.site("publish", { html: renderHtml({ title: post.title, body: post.body, sourceLabel: post.source_label, sourceUrl: post.source_url }) })).message;
+    const sent = await d.site("publish", await lookOf(env, post));
+    messageId = sent.message;
+    await noteLook(env, "channel", sent);
   } catch (e) {
     const why = String((e as Error)?.message ?? e);
     // Отказ: в канал ничего не вышло. Иначе связь оборвалась, и пост мог выйти: второй раз сам не шлём.
@@ -118,7 +125,10 @@ export async function settle(env: Env, id: number, out: boolean, now: number): P
   if (!r.meta.changes) throw new UserError("Этот пост уже разобран");
 }
 
-/** Автовыход: выключен, пока Mi не включит. Не больше поста в день, без замечаний, и у Mi было три часа посмотреть. */
+/**
+ * Автовыход: выключен, пока Mi не включит. Не больше поста в день, без замечаний, и у Mi было три часа посмотреть.
+ * Мнение, которого Mi не подтверждал, само не выходит: пост идёт без него.
+ */
 export async function autoPublish(env: Env, d: Deps): Promise<number | null> {
   if ((await getSetting(env, "auto")) !== "1" || !(await d.site("who", {})).channel) return null;
   const now = d.now();
@@ -127,6 +137,7 @@ export async function autoPublish(env: Env, d: Deps): Promise<number | null> {
   const next = await env.DB.prepare("SELECT id FROM posts WHERE status = 'draft' AND warning IS NULL AND rubric <> 'story' AND created_at BETWEEN ? AND ? ORDER BY created_at LIMIT 1")
     .bind(now - FRESH_DAYS * DAY, now - 3 * HOUR).first<{ id: number }>();
   if (!next || !(await claim(env, "auto_day", day(now)))) return null;
+  await env.DB.prepare("UPDATE posts SET opinion = NULL WHERE id = ? AND edited = 0 AND status = 'draft'").bind(next.id).run();
   try { await publish(env, d, next.id); } finally { await sync(env, d, next.id); }
   return next.id;
 }
@@ -145,7 +156,7 @@ export async function greet(env: Env, d: Deps): Promise<boolean> {
   const { channel, why } = await ensureChannel(env, d.site, who);
   await d.site("menu", { button: { text: "Посты", url: `${env.PUBLIC_URL}/` } });
   await d.site("message", {
-    html: `${channel ? `Канал «${escapeHtml(channel.title)}» подключён.` : `Канал пока не подключён. ${escapeHtml(why)}`.trim()}\n\nПосты на проверку буду присылать сюда. Каждый выглядит так же, как в канале. «Опубликовать» сразу отправит его в канал, «Изменить пост» спросит, что поправить. Без вашей кнопки в канал ничего не уйдёт.`,
+    html: `${channel ? `Канал «${escapeHtml(channel.title)}» подключён.` : `Канал пока не подключён. ${escapeHtml(why)}`.trim()}\n\nПосты на проверку буду присылать сюда. Каждый выглядит так же, как в канале. «Опубликовать» сразу отправит его в канал. «Изменить текст» и «Экспертное мнение» спросят, что поправить. Мнение предлагает нейросеть, решаете вы. Без вашей кнопки в канал ничего не уйдёт.`,
   });
   await setSetting(env, "greeted", String(who.owner));
   return true;

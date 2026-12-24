@@ -42,9 +42,9 @@ test("Правка, отказ и возврат поста; автовыход 
   const e = env(), me = "77";
   const id = await addPost(e, { rubric: "news", title: "Т", body: "Текст", warning: "проверьте", sourceLabel: null, sourceUrl: null }, Date.now());
   const post = (path: string, body: object = {}) => call(e, path, me, { method: "POST", body: JSON.stringify(body) });
-  const saved = await (await post(`posts/${id}/save`, { title: "Новый", body: "Что учесть. Да" })).json() as { warning: null; html: string };
+  const saved = await (await post(`posts/${id}/save`, { title: "Новый", body: "Что учесть. Да", opinion: "Советую подождать." })).json() as { warning: null; html: string };
   assert.equal(saved.warning, null);
-  assert.equal(saved.html, "<b>Новый</b>\n\n<b>Что учесть.</b> Да");
+  assert.match(saved.html, /^<img src="https:\/\/n\.example\/card\/\d+-[0-9a-f]{16}\.png"\/><h2>Новый<\/h2><h3>Что учесть<\/h3><p>Да<\/p><h3>Экспертное мнение<\/h3><blockquote>Советую подождать\./);
   assert.equal((await post(`posts/${id}/save`, { title: "", body: "x" })).status, 400);
   assert.equal((await post(`posts/${id}/reject`)).status, 200);
   assert.equal((await post(`posts/${id}/reject`)).status, 400);
