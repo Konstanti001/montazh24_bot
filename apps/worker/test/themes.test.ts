@@ -124,7 +124,7 @@ test("a recording still being cut does not go to the collection; an admin rename
 test("подтемы под своим контролем: Ан-Наба 1–30 на три, переименование, тема завода, назад к нашему делению", async () => {
   const { env } = setup();
   const r = rukuOf(78, 1);
-  // Наши подтемы Ан-Наба уже лежат миграциями 0034–0035 (просьба Mi 2026-12-20), Геенна отдельно — 0044 (2026-12-24).
+  // Наши подтемы Ан-Наба уже лежат миграциями 0034–0035 (просьба Mi 2026-12-20), Геенна отдельно — 0045 (2026-12-24).
   assert.deepEqual(subtopicsOfRuku(r, await subtopicEdits(env)).map((t) => [t.from, t.to, t.name]), [[1, 5, "Спор о великой вести"], [6, 16, "Знамения творения земли"], [17, 20, "День воздаяния"], [21, 30, "Геенна для преступивших"]]);
   assert.equal(await saveSubtopics(env, r, [{ from: 1, name: "Великая весть" }, { from: 6, name: "Посмотри вокруг" }, { from: 17, name: "День разделения" }], ADMIN), true);
   let edits = await subtopicEdits(env);
