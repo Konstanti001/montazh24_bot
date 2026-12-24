@@ -132,6 +132,13 @@ export const CycleSettingsSchema = z.object({
    * («Коран по темам: …») and the common template of «Публикации». Changed by its own request, not with the settings.
    */
   post: z.object({ title: z.string().max(POST_TITLE_MAX).nullable(), text: z.string().max(POST_TEXT_MAX).nullable() }).nullable().default(null),
+  /**
+   * «Автоподбор фото» (Mi 2026-12-24: «зашёл один раз, поставил кадры по смыслу, вышел, и в следующий раз… чтобы я уже туда
+   * не заходил и фон не настраивал»): every reel of the thread finds a frame by the meaning of each of its ayahs. The same
+   * switch as «Подбор кадров по смыслу» in «Фон» of the thread's look. null: never touched, the look decides. Changed by
+   * its own request, like `post`.
+   */
+  meaning: z.boolean().nullable().default(null),
 });
 export type CycleSettings = z.infer<typeof CycleSettingsSchema>;
 export const parseCycleSettings = (x: unknown): CycleSettings => CycleSettingsSchema.parse(x ?? {});
@@ -690,7 +697,7 @@ export function themeLines(t: Pick<FactoryTheme, "title" | "focus" | "wide" | "a
  * The page of «Reels Коран» keeps one set of choices. In a cycle it is split in two: what belongs to one post (its
  * ayahs, its text, its frames) and everything else, which is the cycle's template and changes all posts at once.
  */
-export const POST_PREF_KEYS = ["rows", "tafsirText", "tafsirFor", "picked"] as const;
+export const POST_PREF_KEYS = ["rows", "tafsirText", "tafsirFor", "picked", "placed", "refused"] as const;
 export function templatePrefs(prefs: Record<string, unknown>): Record<string, unknown> {
   const out = { ...prefs };
   for (const k of POST_PREF_KEYS) delete out[k];

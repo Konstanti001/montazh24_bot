@@ -10,8 +10,8 @@ import { authHeader, webLogin, webReady } from "../webpass.js";
 import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?v=20261224perday";
 import { fillForm, loadForm, readForm, saveForm } from "./draft.js?v=20261224draft";
 import { postTexts } from "./posttexts.js?v=20261224name";
-import { buildRun, paintRun, reelStep, wireReel } from "./trialreel.js?v=20261224run";
-import { openSend, outNames, publicTrials, trialPosts } from "./trialsend.js?v=20261224trial";
+import { buildRun, paintRun, reelStep, wireReel } from "./trialreel.js?v=20261224auto";
+import { openSend, outNames, publicTrials, trialPosts } from "./trialsend.js?v=20261224auto";
 import { NAMES as PLATFORM } from "../platforms.js?v=20261224trial";
 
 const tg = window.Telegram?.WebApp;
@@ -602,8 +602,11 @@ function lookStep(c, M) {
  */
 function trialRoad(c, M) {
   const t = c.trial, [mk, text] = TRIAL_STEP[t.step], words = esc(text(t.error, t));
+  // Вид, чтец или кадры поменяли после сборки (Mi 2026-12-24: «внутри сохранённые, но в дальнейшем показываются старые»).
+  const old = !!t.reel?.old && t.step !== "sending", was = '<span class="warn">собран до смены вида</span>';
+  const now = !old || t.step === "error" ? words : t.step === "out" ? `${words} · ${was}` : was;
   return `<div class="road">${lookStep(c, M)}${buildRun}`
-    + (t.reel ? reelStep(esc(t.reel.job), stepHead(mk, "Пробный ролик", words)) : step(mk, "Пробный ролик", words))
+    + (t.reel ? reelStep(esc(t.reel.job), stepHead(old && t.step === "ready" ? "warn" : mk, "Пробный ролик", now), old) : step(mk, "Пробный ролик", words))
     + step(t.step === "out" ? "now" : "", "Запуск", `<span data-plan>${planLine(c.settings.times)}</span>`)
     + `</div>`;
 }
@@ -650,7 +653,8 @@ function paintRoad(road, html) {
     const was = now[i];
     if (el.matches(".run")) return;
     if (!el.dataset.reel || el.dataset.reel !== was.dataset.reel) { if (el.outerHTML !== was.outerHTML) was.replaceWith(el); return; }
-    was.firstElementChild.innerHTML = el.firstElementChild.innerHTML;
+    was.children[0].innerHTML = el.children[0].innerHTML;
+    was.children[1].hidden = el.children[1].hidden;
     Object.assign(was.dataset, el.dataset);
   });
 }
@@ -754,6 +758,9 @@ async function showCycle(id) {
       + `<div class="note">Чем больше книг, тем дольше и дороже готовится каждый пост. Обычно хватает трёх или четырёх.</div>`
       // Mi 2026-12-22: «чтобы этот перевод не терять и не тратить дальше токены».
       + `<label class="li"><span class="nm">Сначала из библиотеки<small>если книгу к этим аятам уже читали и нужное в ней есть, ИИ не читает и не переводит её снова</small></span><input id="lib" type="checkbox"${s.lib === false ? "" : " checked"} /></label>`) + `</div>`
+    // «Название треда, темы, расписание… где-то вот между этих настроек поставить автоподбор фото» (Mi 2026-12-24): та же
+    // настройка, что «Подбор кадров по смыслу» в «Фоне» вида. Включили один раз — каждый ролик подбирает кадры сам.
+    + (topics && M.stock ? `<div class="grp">${toggle("meaning", c.meaning, "Автоподбор фото")}</div>` : "")
     + fold("plan", "Расписание",
       // «Пробный ролик» здесь тот же, что в форме нового треда (Mi 2026-12-24: «здесь, наверное, тоже надо добавить»).
       planRows(s.times, c.canTrial, trial)
@@ -888,8 +895,22 @@ async function showCycle(id) {
     } catch (e) { toast(e.message); }
     b.disabled = false; b.textContent = "Написать за меня";
   };
-  /** Настройки уходят к боту: `on` — тред собирает пробный ролик, иначе идёт сериями по расписанию. */
-  const commit = async (on) => {
+  // «Автоподбор фото» сохраняется сразу, как выключатели в «Настройках» телефона. Пока запрос в пути, ответ, взятый раньше
+  // него, переключатель назад не возвращает.
+  const auto = $("meaning"); let sending = 0;
+  if (auto) auto.onchange = async () => {
+    const on = auto.checked; sending++;
+    try {
+      update(await api(`/factory/cycles/${id}/meaning`, { method: "PUT", body: JSON.stringify({ on }) }), HOME?.pipe ?? null);
+      toast(on ? "Каждый ролик сам подберёт фото под свои аяты" : "Автоподбор выключен: фото берутся из «Фона»");
+    } catch (e) { if (sending === 1) auto.checked = !on; toast(e.message); }
+    sending--;
+  };
+  /**
+   * Настройки уходят к боту: `on` — тред собирает пробный ролик, иначе идёт сериями по расписанию. `sure` — пробный собран
+   * до смены вида, и «Собрать заново» нажали прямо под этими словами: ещё раз не спрашиваем.
+   */
+  const commit = async (on, sure = false) => {
     const st = collect(on);
     if (!st.read && booksTouched && !st.books.length) return toast("Отметьте хотя бы одну книгу");
     if (st.books.length > 8) return toast("Не больше восьми книг");
@@ -897,7 +918,7 @@ async function showCycle(id) {
     // Пробный ещё стоит там, где его видят люди: серия начнётся с той же темы, и роликов на неё станет два.
     const still = made && !on ? publicTrials(c.trial) : [];
     if (made && !on && !(await ask(`Запустить тред? ${planLine(st.times)}. ${st.check ? "Каждый ролик ждёт вашего «да» в «Публикациях»." : "Ролики выходят сами, без вашего «да»."}${still.length ? ` Пробный ещё стоит в ${still.join(" и ")}: серия начнётся с той же темы.` : ""}`))) return;
-    if (made && on && c.trial.reel && !(await ask("Собрать пробный ролик ещё раз? На этой странице новый встанет вместо нынешнего."))) return;
+    if (made && on && c.trial.reel && !sure && !(await ask("Собрать пробный ролик ещё раз? На этой странице новый встанет вместо нынешнего."))) return;
     if (st.trial && !idle && !(await ask("Вернуть тред к пробному ролику? Ролики серии, которые ждут вашего «да» или ещё собираются, уйдут. Понравится пробный — запустите тред снова, он пойдёт с первой темы."))) return;
     if (!c.hasTemplate && fresh) toast(`Настройки сохранены. Теперь выберите вид: ${st.trial ? "пробный ролик соберётся" : "тред запустится"} после этого`);
     lock(true);
@@ -925,7 +946,7 @@ async function showCycle(id) {
     } catch (e) { toast(e.message); return false; }
   };
   /** «Отправить пробный»: сначала выбор площадок (`trialsend.js`), сам ролик никуда не уходит. */
-  const choose = () => openSend({ trial: () => c.trial, publish, connect: (p) => {
+  const choose = () => openSend({ trial: () => c.trial, publish, rebuild: () => commit(true, true), connect: (p) => {
     // «Назад» из «Публикаций» возвращает сюда же, к открытой шторке.
     history.replaceState(null, "", `?cycle=${encodeURIComponent(id)}&send=1`);
     leave(`/app/publish/?from=factory&acc=${p}`);
@@ -962,7 +983,7 @@ async function showCycle(id) {
   const wireRoad = (reel) => {
     // Готовый пробный раскрывается под своей строкой; уже раскрытый не трогаем.
     const x = root.querySelector(".rsx");
-    if (x && reel && !x.dataset.on) { x.dataset.on = "1"; wireReel(x, reel, { api, when, post }); x.addEventListener("click", placePost, { once: true }); }
+    if (x && reel && !x.dataset.on) { x.dataset.on = "1"; x.querySelector("[data-rebuild]").onclick = () => commit(true, true); wireReel(x, reel, { api, when, post }); x.addEventListener("click", placePost, { once: true }); }
     placePost();
     // Mi 2026-12-20: пауза сразу под рукой, в строке состояния.
     act("pauseTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); toast("Тред на паузе: новые посты не готовятся, готовые остались в ленте"); await again(); });
@@ -972,7 +993,8 @@ async function showCycle(id) {
   if (trial) paintRun(root.querySelector(".road"), c.trial);
   /** Новое с сервера: путь, текущая тема и кнопки внизу; настройки не трогаются. */
   function update(c2, pipe) {
-    c.trial = c2.trial;
+    c.trial = c2.trial; c.meaning = c2.meaning;
+    if (auto && !sending) auto.checked = c.meaning;
     if (topics && JSON.stringify(c2.topics) !== JSON.stringify(c.topics)) { c.topics = c2.topics; $("topicNow").innerHTML = topicNow(c); $("topicsNext").innerHTML = topicsNext(c); }
     const html = roadHtml(c2, pipe, M);
     if (html !== road) { paintRoad(root.querySelector(".road"), road = html); wireRoad(c.trial?.reel); }

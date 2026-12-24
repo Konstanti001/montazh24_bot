@@ -11,7 +11,7 @@ import { qfConfigured } from "../lib/quran.ts";
 export type { Env, RenderMessage } from "../env.ts";
 export { getUser, isAdmin, isOwner, lastReciter, type UserRow } from "../lib/db.ts";
 export { findQuotes } from "../lib/tafsir-quotes.ts";
-export { fetchAyahs, QuranError } from "../lib/quran.ts";
+export { fetchAyahs, QuranError, sha16 } from "../lib/quran.ts";
 /** «Автомонтаж»: тред собирает ролик тем же кодом, что страница «Reels Коран» по кнопке «Смонтировать». */
 export { renderQuran } from "../api/quran.ts";
 export { namedHadiths, sahihHadiths } from "../lib/hadith.ts";

@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  GEMINI_VOICES, GOOGLE_VOICES, LANG_NAMES, OPENAI_VOICES, STANDARD_VOICE, STANDARD_VOICE_NAME, STOCK_THEMES, parseVoicePrefs, ttsErrorText, resolveStockSource, stockHost, stockSearchOf, type TextReelMedia, type TextReelSpec, type VoiceInfo, type VoicePrefs,
+  GEMINI_VOICES, GOOGLE_VOICES, LANG_NAMES, OPENAI_VOICES, STANDARD_VOICE, STANDARD_VOICE_NAME, STOCK_THEMES, parseVoicePrefs, ttsErrorText, pixabayId, resolveStockSource, stockHost, stockSearchOf, type TextReelMedia, type TextReelSpec, type VoiceInfo, type VoicePrefs,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { isAdmin } from "./db.ts";
@@ -232,7 +232,7 @@ export async function shortenText(env: Env, text: string, task: string, targetSe
 
 const PEOPLE = /\b(people|person|man|men|woman|women|girl|boy|child|children|kid|baby|face|portrait|model|couple|family|lady|guy|human|muslim woman|hijab|selfie|crowd|bride)\b/i;
 
-interface PixImage { largeImageURL?: string; webformatURL?: string; tags?: string; imageWidth?: number; imageHeight?: number }
+interface PixImage { id?: number; largeImageURL?: string; webformatURL?: string; tags?: string; imageWidth?: number; imageHeight?: number }
 interface PixVideo { tags?: string; duration?: number; videos?: Record<string, { url?: string; width?: number; size?: number; thumbnail?: string }> }
 interface PexPhoto { alt?: string | null; url?: string; src?: { large2x?: string; large?: string; medium?: string; portrait?: string; landscape?: string } }
 /** A preview picture only when it comes from the same service. */
@@ -257,9 +257,24 @@ const fetchJson = <T>(u: URL, init: RequestInit = {}): Promise<T | null> =>
 /** The words of a search and their language: both services take English by default, and Russian when they are told so. */
 export interface StockWords { q: string; lang?: "en" | "ru" }
 
+/** A Pixabay photo: its links live about a day, so it is known by its number (`frameId`). */
+function pixabayPhotoOf(h: PixImage): TextReelMedia | null {
+  const url = h.largeImageURL ?? h.webformatURL, id = pixabayId(h.id);
+  return okPixabay(url) ? { url, type: "image", ...(id ? { id } : {}), ...thumbOf(h.webformatURL, okPixabay) } : null;
+}
+/** The same photo with links that work now, by its number; null: the service has it no more or does not answer. */
+export async function pixabayPhoto(env: Env, id: string): Promise<TextReelMedia | null> {
+  const n = /^pb-(\d+)$/.exec(id)?.[1];
+  if (!n || !env.PIXABAY_API_KEY) return null;
+  const u = new URL("https://pixabay.com/api/");
+  u.search = new URLSearchParams({ key: env.PIXABAY_API_KEY, id: n }).toString();
+  const h = (await fetchJson<{ hits?: PixImage[] }>(u))?.hits?.find((x) => String(x.id) === n);
+  return h ? pixabayPhotoOf(h) : null;
+}
+
 /** `ban`: shots whose tags (or alt text) match are dropped too (the Quran: no churches, idols, wine…, see STOCK_BANNED). */
-export async function pixabayShots(env: Env, q: StockWords & { category: string }, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp): Promise<Found> {
-  const more = { ...(q.category ? { category: q.category } : {}), ...(q.lang === "ru" ? { lang: "ru" } : {}) };
+export async function pixabayShots(env: Env, q: StockWords & { category: string }, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp, page = 1): Promise<Found> {
+  const more = { ...(q.category ? { category: q.category } : {}), ...(q.lang === "ru" ? { lang: "ru" } : {}), ...(page > 1 ? { page: String(page) } : {}) };
   const iu = new URL("https://pixabay.com/api/");
   iu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY!, q: q.q, image_type: "photo", safesearch: "true", per_page: String(per), orientation: vertical ? "vertical" : "horizontal", ...more }).toString();
   const vu = new URL("https://pixabay.com/api/videos/");
@@ -269,8 +284,8 @@ export async function pixabayShots(env: Env, q: StockWords & { category: string 
   for (const h of ir?.hits ?? []) {
     if (noPeople && PEOPLE.test(h.tags ?? "")) continue;
     if (ban?.test(h.tags ?? "")) continue;
-    const url = h.largeImageURL ?? h.webformatURL;
-    if (okPixabay(url)) out.photos.push({ url, type: "image", ...thumbOf(h.webformatURL, okPixabay) });
+    const m = pixabayPhotoOf(h);
+    if (m) out.photos.push(m);
   }
   for (const h of vr?.hits ?? []) {
     if (noPeople && PEOPLE.test(h.tags ?? "")) continue;
@@ -288,13 +303,13 @@ export async function pixabayShots(env: Env, q: StockWords & { category: string 
 }
 
 /** Pexels has no tags: "without people" is checked on the photo's alt text and the video's page slug. */
-export async function pexelsShots(env: Env, q: StockWords, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp): Promise<Found> {
+export async function pexelsShots(env: Env, q: StockWords, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp, page = 1): Promise<Found> {
   const orientation = vertical ? "portrait" : "landscape", locale = q.lang === "ru" ? "ru-RU" : undefined;
   const pu = new URL("https://api.pexels.com/v1/search");
-  pu.search = new URLSearchParams({ query: q.q, per_page: String(per), orientation, ...(locale ? { locale } : {}) }).toString();
+  pu.search = new URLSearchParams({ query: q.q, per_page: String(per), orientation, ...(locale ? { locale } : {}), ...(page > 1 ? { page: String(page) } : {}) }).toString();
   const [pr, videos] = await Promise.all([
     fetchJson<{ photos?: PexPhoto[] }>(pu, { headers: { Authorization: env.PEXELS_API_KEY! } }),
-    pexelsVideos(env, q.q, per, orientation, locale).catch(() => [] as PexelsVideo[]),
+    pexelsVideos(env, q.q, per, orientation, locale, page).catch(() => [] as PexelsVideo[]),
   ]);
   const slug = (u?: string) => (u ?? "").replace(/[-/_]+/g, " ");
   const out: Found = { photos: [], clips: [] };

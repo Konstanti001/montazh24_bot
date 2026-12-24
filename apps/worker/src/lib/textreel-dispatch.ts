@@ -11,6 +11,7 @@ import { ownVoiceIds, stockMedia } from "./textreels.ts";
 import { meaningMedia } from "./stock-meaning.ts";
 import { quranStock } from "./stock-shared.ts";
 import { photoMedia } from "./photos.ts";
+import { placedMedia } from "./placed-media.ts";
 import { istiadhaKey, qfAyahWords, recitationKey, tafsirOwnKey, tafsirPlan, translationPlan, type TafsirPiece } from "./quran.ts";
 import { ownAyahJoins } from "./own-reciters.ts";
 
@@ -50,6 +51,8 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
         ? await meaningMedia(env, {
           ayahs: q0.ayahs, read: q0.read, speed: spec.speed, tafsirText: q0.tafsir && tafsirShown(q0.tafsir), source: spec.visuals.source, noPeople: spec.visuals.noPeople,
           fallback: spec.visuals.query || (spec.visuals.themes[0] ? STOCK_THEMES[spec.visuals.themes[0]].q : ""),
+          // The frames the person has changed stand where they were put, the ones turned down never come back (Mi 2026-12-24).
+          placed: await placedMedia(env, spec.visuals.placed, (ids) => photoMedia(env, job.user_id, ids)), refused: spec.visuals.refused,
         }, h > w).catch((e) => { console.error("stock by meaning failed", e); return []; })
         : [];
       if (byMeaning.length) media.push(...byMeaning.map((m) => ({ url: m.url, type: m.type, ...(m.beat !== undefined ? { beat: m.beat } : {}) })));

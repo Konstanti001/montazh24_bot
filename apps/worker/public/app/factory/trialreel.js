@@ -9,9 +9,10 @@ import { buildLine, canShareVideo, fileLine, fmtMb, saveJobFile, saveToGallery }
 
 /**
  * Шаг пути, который раскрывается: `head` — отметка и слова строки, ниже место для ролика. Ролик ставится при первом
- * раскрытии и живёт отдельно от слов: они меняются, а он играет дальше (`paintRoad` в cycles.js).
+ * раскрытии и живёт отдельно от слов: они меняются, а он играет дальше (`paintRoad` в cycles.js). `old` — ролик собран до
+ * смены вида: под словами сразу «Собрать заново».
  */
-export const reelStep = (job, head) => `<div class="rsx" data-reel="${job}"><button type="button" class="rs" aria-expanded="false">${head}<i class="chev"></i></button><div class="fold-b" inert><div class="rv"></div></div></div>`;
+export const reelStep = (job, head, old) => `<div class="rsx" data-reel="${job}"><button type="button" class="rs" aria-expanded="false">${head}<i class="chev"></i></button><div class="rs-old"${old ? "" : " hidden"}><button type="button" class="pill" data-rebuild>Собрать заново</button></div><div class="fold-b" inert><div class="rv"></div></div></div>`;
 
 /**
  * Линия прогресса (Mi 2026-12-24: «чтобы какая-то полосочка ползла от галочки „Чтец и вид“ до „Пробный ролик“»): нить между

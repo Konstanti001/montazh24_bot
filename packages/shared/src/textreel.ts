@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Word } from "./jobs.ts";
 import { isStockUrl, STOCK_SOURCE_IDS } from "./stock.ts";
+import { PlacedFrameSchema, REEL_PLACED, RefusedSchema } from "./placed-frames.ts";
 import { QuranPartSchema } from "./quran.ts";
 import { hasMarks, holdTones, plainSay, serviceText, splitPauses } from "./say.ts";
 
@@ -267,6 +268,9 @@ export const TextReelSpecSchema = z.object({
      * then only the fallback when nothing is found. Quran only.
      */
     meaning: z.boolean().default(false),
+    /** By meaning, with the person's own hand (Mi 2026-12-24): the frames that stand at their places, and the stock frames turned down. */
+    placed: z.array(PlacedFrameSchema).max(REEL_PLACED).default([]),
+    refused: RefusedSchema.default([]),
     motion: z.enum(Object.keys(PHOTO_MOTIONS) as [PhotoMotion, ...PhotoMotion[]]).default("mix"),
     transition: z.enum(Object.keys(SHOT_TRANSITIONS) as [ShotTransition, ...ShotTransition[]]).default("mix"),
     /** «Вид кадра»: colour grade of the pictures, its strength, dark edges and film grain. */
@@ -294,7 +298,7 @@ export const TextReelSpecSchema = z.object({
     skip: z.number().int().min(0).max(100_000).default(0),
     /** Pick the shot length from the reel length and the number of shots, so every shot is seen once. */
     autoShot: z.boolean().default(false),
-  }).default({ picked: [], skip: 0, autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, meaning: false, motion: "mix", transition: "mix", grade: "none", gradeAmt: 60, vignette: 0, grain: false, dim: 0, shotSec: 4, shuffle: false, slowmo: "blend", fit: "equal" }),
+  }).default({ picked: [], skip: 0, autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, meaning: false, placed: [], refused: [], motion: "mix", transition: "mix", grade: "none", gradeAmt: 60, vignette: 0, grain: false, dim: 0, shotSec: 4, shuffle: false, slowmo: "blend", fit: "equal" }),
   /** MP3: title written into the file. */
   title: z.string().max(80).default(""),
   /** «Коран → Reels»: ayahs and a reciter instead of a voiced text (the voice above is then not used). */
@@ -355,6 +359,11 @@ export interface TextReelMedia {
   beat?: number;
   /** The words it was found by (for the page). */
   q?: string;
+  /** The number of a stock frame in its service, when its link does not tell it (`frameId`). */
+  id?: string;
+  /** The place it stands at (`ayahPlaces`), and the photo of «Мои фото» it is: for the page. */
+  at?: string;
+  photo?: string;
 }
 
 /** What the Worker sends to the container for a text job. */

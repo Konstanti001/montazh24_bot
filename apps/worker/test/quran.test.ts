@@ -186,15 +186,17 @@ test("предпросмотр стоков: кадры с картинкой д
     if (s.includes("api.telegram.org")) return Response.json({ ok: true, result: { message_id: 7 } });
     if (s.includes("alquran.cloud")) return source(u, init);
     if (s.startsWith("https://pixabay.com/api/videos/")) { asked.push(s); return Response.json({ hits: [{ tags: "sky", duration: 10, videos: { medium: { url: "https://cdn.pixabay.com/video/v1.mp4", width: 1080, size: 1e6, thumbnail: "https://cdn.pixabay.com/video/v1.jpg" } } }] }); }
-    if (s.startsWith("https://pixabay.com/api/")) { asked.push(s); return Response.json({ hits: [{ tags: "sky clouds", largeImageURL: "https://pixabay.com/get/p1.jpg", webformatURL: "https://pixabay.com/get/p1_640.jpg" }, { tags: "woman", largeImageURL: "https://pixabay.com/get/p2.jpg" }] }); }
+    if (s.startsWith("https://pixabay.com/api/")) { asked.push(s); return Response.json({ hits: [{ id: 195893, tags: "sky clouds", largeImageURL: "https://pixabay.com/get/p1.jpg", webformatURL: "https://pixabay.com/get/p1_640.jpg" }, { tags: "woman", largeImageURL: "https://pixabay.com/get/p2.jpg" }] }); }
     return realFetch(u, init);
   }) as typeof fetch;
   try {
     const { call, db } = setup({ PIXABAY_API_KEY: "k" });
     const r = (await (await call("/quran/stock", OWNER, { themes: ["sky"], noPeople: true, source: "pixabay" })).json()) as any;
+    // Номер у каждого кадра: по нему страница не предложит кадр, который человек уже забраковал.
+    assert.match(r.shots[0].id, /^u-/); delete r.shots[0].id;
     assert.deepEqual(r.shots, [
       { url: "https://cdn.pixabay.com/video/v1.mp4", type: "video", dur: 10, thumb: "https://cdn.pixabay.com/video/v1.jpg" },
-      { url: "https://pixabay.com/get/p1.jpg", type: "image", thumb: "https://pixabay.com/get/p1_640.jpg" },
+      { id: "pb-195893", url: "https://pixabay.com/get/p1.jpg", type: "image", thumb: "https://pixabay.com/get/p1_640.jpg" },
     ]);
     assert.ok(asked.length === 2);
 
@@ -1121,7 +1123,7 @@ test("«Подбор кадров по смыслу» (Mi 2026-12-24): реша�
   assert.equal(autoPickOn({ autoPick: false }, true), false, "прежняя общая галочка была снята");
   assert.equal(autoPickOn({ autoPick: true }, false), false, "у остальных нет");
   const restore = withFetch((u) => (u.startsWith("https://pixabay.com/api/videos/") ? Response.json({ hits: [] })
-    : u.startsWith("https://pixabay.com/api/") ? Response.json({ hits: [1, 2, 3, 4, 5, 6].map((n) => ({ tags: "sky", largeImageURL: `https://pixabay.com/get/${n}.jpg` })) }) : null));
+    : u.startsWith("https://pixabay.com/api/") ? Response.json({ hits: [1, 2, 3, 4, 5, 6].map((n) => ({ id: n, tags: "sky", largeImageURL: `https://pixabay.com/get/${n}.jpg` })) }) : null));
   try {
     const { call, db } = setup({ OWNER_ID: String(OWNER), ADMIN_IDS: `${OWNER},${USER}`, PIXABAY_API_KEY: "k" });
     // Общая галочка снята, а в этом треде переключатель включён: главный он.
@@ -1141,7 +1143,19 @@ test("«Подбор кадров по смыслу» (Mi 2026-12-24): реша�
     assert.deepEqual([other.meaning, other.fit], [false, "length"], "пока только у владельца");
     const ask = { ranges: [{ surah: 112, from: 1, to: 3 }], translation: "ru.kuliev" };
     assert.deepEqual(((await (await call("/quran/meaning-shots", USER, ask)).json()) as any).shots, []);
-    assert.deepEqual(((await (await call("/quran/meaning-shots", OWNER, ask)).json()) as any).shots.map((x: any) => x.ayah), ["112:1", "112:2", "112:3"], "кадры видны и при снятой общей галочке");
+    const shots = async (more: object = {}) => ((await (await call("/quran/meaning-shots", OWNER, { ...ask, ...more })).json()) as any).shots as any[];
+    const all = await shots();
+    assert.deepEqual(all.map((x) => x.ayah), ["112:1", "112:2", "112:3"], "кадры видны и при снятой общей галочке");
+    // «Обновить» (Mi 2026-12-24): заменился только отмеченный, у каждого кадра есть место и номер на стоке.
+    assert.deepEqual(all.map((x) => [x.at, x.id]), [["112:1", "pb-1"], ["112:2", "pb-2"], ["112:3", "pb-3"]]);
+    const next = await shots({ placed: [all[0], all[2]], refused: ["pb-2"], turns: { "112:2": 1 } });
+    assert.deepEqual(next.map((x) => [x.at, x.id]), [["112:1", "pb-1"], ["112:2", "pb-4"], ["112:3", "pb-3"]]);
+    // Ролик собирается с теми же кадрами; пока подбор не действует, правок в нём нет.
+    const placed = [{ at: "112:2", url: "https://pixabay.com/get/4.jpg", type: "image", id: "pb-4" }];
+    const mine = await visuals(OWNER, { meaning: true, placed, refused: ["pb-2", "мусор"] });
+    assert.deepEqual([mine.placed, mine.refused], [placed, ["pb-2"]]);
+    const none = await visuals(OWNER, { query: "Небо", placed, refused: ["pb-2"] });
+    assert.deepEqual([none.placed, none.refused], [[], []]);
     // Темы «Что в кадре» приходят странице названиями; переключатель запоминается с выбором раздела.
     const cfg = (await (await call("/quran/config", OWNER)).json()) as any;
     assert.ok(cfg.stockTopics.some((g: any) => g.items.includes("Горы")) && cfg.stockTopics.some((g: any) => g.items.includes("Мечети")));

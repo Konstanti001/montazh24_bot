@@ -90,14 +90,14 @@ test("автомонтаж: вид отдаёт треду готовое тел
   assert.match(js, /body: JSON\.stringify\(\{ tafsir, \.\.\.renderBody\(false\) \}\)/, "кнопка «Собрать» и автомонтаж берут одно тело запроса");
   assert.match(js, /renderBody: \(\) => \{ try \{ return renderBody\(true\); \}/);
   assert.match(js, /\.\.\.\(tpl \? \{\} : \{ ranges: ranges\(\), title:/, "в шаблон не идут аяты, название и проект одного ролика");
-  assert.match(fz, /JSON\.stringify\(\{ prefs: t, render: page\.renderBody\?\.\(\), .*\.\.\.\(approved \? \{\} : \{ approved: false \}\) \}\)/);
-  assert.match(fz, /async function approve\(\) \{[\s\S]{0,120}saveTemplate\(lastPrefs \|\| prefs \|\| \{\}, false, true\)/, "тред запускает только «Одобрить и запустить», а не первая правка вида и не «назад»");
+  assert.match(fz, /JSON\.stringify\(\{ prefs: t, render: page\.renderBody\?\.\(\), [\s\S]{0,220}\.\.\.\(approved \? \{\} : \{ approved: false \}\) \}\)/);
+  assert.match(fz, /async function approve\(\) \{[\s\S]{0,120}saveTemplate\(page\.prefs\(\), false, true\)/, "тред запускает только «Одобрить и запустить», а не первая правка вида и не «назад»");
   assert.equal([...fz.matchAll(/, true\);? if \(pick\)/g)].length, 1, "других одобрений вида нет");
 });
 
 test("свои кадры треда (Mi 2026-12-24): выбраны на странице вида, берут их все ролики по очереди", () => {
   const scr = read("quran/screen.js");
-  assert.match(fz, /\.\.\.\(tpl \? \{ frames: all\.picked \|\| \[\] \} : \{\}\)/, "лента под открытым замочком выбирает кадры поста, а не треда");
+  assert.match(fz, /\.\.\.\(tpl \? \{ frames: own\.length \|\| !topics \? own : page\.pickedWas\(\) \} : \{\}\)/, "лента под открытым замочком выбирает кадры поста, а не треда");
   assert.match(fz, /frames: \(\) => \(tpl \? data\.frames \|\| \[\] : \[\]\)/);
   assert.match(js, /S\.cfg = \{ \.\.\.S\.cfg, prefs: FZ\.prefs\(\), project: null \};\s+S\.picked = FZ\.frames\(\);/, "страница вида открывается с выбранными кадрами");
   assert.match(fz, /const ownPicked = \(p\) => p\.picked \|\| p\.frames \|\| \[\];/, "кадры, выбранные самому посту, сильнее подборки; снял все — их и нет");
@@ -305,7 +305,7 @@ test("готовый «Пробный ролик» раскрывается пр
   const tr = read("factory/trialreel.js"), mv = read("mediaviewer.js"), css = read("factory/cycles.css");
   assert.match(cyc, /t\.reel \? reelStep\(esc\(t\.reel\.job\), stepHead\(/, "есть готовый ролик — строка раскрывается");
   assert.match(cyc, /: step\(mk, "Пробный ролик", words\)\)/, "ещё собирается или ролика уже нет — обычная строка");
-  assert.match(tr, /<button type="button" class="rs" aria-expanded="false">\$\{head\}<i class="chev"><\/i><\/button><div class="fold-b" inert>/, "та же строка, что у «Чтец и вид», закрытая часть недоступна");
+  assert.match(tr, /<button type="button" class="rs" aria-expanded="false">\$\{head\}<i class="chev"><\/i><\/button><div class="rs-old"[^\n]+<\/div><div class="fold-b" inert>/, "та же строка, что у «Чтец и вид», закрытая часть недоступна");
   // Файл играет из хранилища по ссылке: предел Telegram (50 МБ) ему не мешает.
   assert.match(tr, /api\(`\/jobs\/\$\{reel\.job\}`\)/); assert.match(tr, /mountPlayer\(v, \{ url: j\.downloadUrl, sec, layer: tall \? post\(\)\.layer : null \}\)/, "у вертикального ролика поверх — экран YouTube");
   assert.match(tr, /if \(!open\) return void video\?\.pause\(\);/, "закрытый шаг молчит");
@@ -382,8 +382,55 @@ test("пробный отправляют на выбранные площадк
   assert.match(cyc, /Пробный ещё стоит в \$\{still\.join\(" и "\)\}: серия начнётся с той же темы\./); assert.ok(ask.length <= 256, String(ask.length));
 });
 
+test("пробный собран до смены вида (Mi 2026-12-24: «тогда старый опубликуется, да?»): видно в пути треда и там, где отправляют, рядом «Собрать заново»", () => {
+  const send = read("factory/trialsend.js"), showCycle = cyc.slice(cyc.indexOf("async function showCycle("), cyc.indexOf("// ---------- переходы ----------"));
+  const road = new Function("esc", "plural", "listTimes", "outNames", "buildRun", [
+    /const reelStep = [^\n]+/.exec(read("factory/trialreel.js"))[0], /const TRIAL_STEP = \{[\s\S]+?\n\};/.exec(cyc)[0], /const chev = [^\n]+/.exec(cyc)[0], /const planLine = [^\n]+/.exec(cyc)[0],
+    cyc.slice(cyc.indexOf("const stepHead ="), cyc.indexOf("function roadHtml(")), "return trialRoad;"].join("\n"))((t) => t ?? "", (n, x) => x, listTimes, () => "YouTube", "");
+  const at = (step, old, reel = true) => road({ id: "c1", hasTemplate: true, settings: { times: ["12:00"] }, trial: { step, error: null, reel: reel ? { job: "j1", old } : null } }, null);
+  const words = (html) => /Пробный ролик<small>(.*?)<\/small>/.exec(html)[1].replace(/<[^>]+>/g, ""), hidden = (html) => /class="rs-old" hidden/.test(html);
+  const mark = (html) => /<i class="mk (\w*)"><\/i><span class="nm">Пробный ролик/.exec(html)[1];
+  assert.deepEqual([words(at("ready", false)), hidden(at("ready", false))], ["готов: посмотрите его здесь", true]);
+  assert.deepEqual([words(at("ready", true)), hidden(at("ready", true)), mark(at("ready", true))], ["собран до смены вида", false, "warn"]);
+  assert.deepEqual([words(at("out", true)), hidden(at("out", true)), mark(at("out", true))], ["опубликован: YouTube · собран до смены вида", false, "done"], "где он вышел, видно по-прежнему");
+  assert.deepEqual([words(at("error", true)), hidden(at("error", true))], ["не опубликовался, причина ниже", false]);
+  assert.equal(hidden(at("sending", true)), true, "пока публикуется, собирать заново нечего");
+  assert.ok(!/rs-old/.test(at("build", true, false)), "ролика ещё нет");
+  // Кнопка собирает сразу: слова над ней уже сказали, зачем. «Собрать пробный ещё раз» внизу по-прежнему спрашивает.
+  assert.match(showCycle, /x\.querySelector\("\[data-rebuild\]"\)\.onclick = \(\) => commit\(true, true\);/);
+  assert.match(showCycle, /if \(made && on && c\.trial\.reel && !sure && !\(await ask\("Собрать пробный ролик ещё раз\?/);
+  assert.match(showCycle, /openSend\(\{ trial: \(\) => c\.trial, publish, rebuild: \(\) => commit\(true, true\), /);
+  // В шторке золотая кнопка собирает заново, прежний ролик уходит только второй, и это на ней написано.
+  assert.match(send, /<div class="note was"><span class="warn">Ролик собран до смены вида<\/span><\/div>/);
+  assert.match(send, /old\(\) \? '<button type="button" class="make" data-new>Собрать заново<\/button><button type="button" class="make quiet" data-go><\/button>' : '<button type="button" class="make" data-go><\/button>'/);
+  assert.match(send, /anew \? "Опубликовать прежний" : "Опубликовать"/);
+  assert.match(send, /anew\.onclick = \(\) => \{ sheet\?\.close\(\); rebuild\(\); \};/);
+});
+
+test("«Автоподбор фото» стоит в настройках треда между темами и расписанием (Mi 2026-12-24: «где-то вот между этих настроек поставить») и сохраняется сразу", async () => {
+  const page = cyc.slice(cyc.indexOf("async function showCycle("), cyc.indexOf("// ---------- переходы ----------"));
+  const at = ['fold("ayahs", topics ? `Темы', '(topics && M.stock ? `<div class="grp">${toggle("meaning", c.meaning, "Автоподбор фото")}</div>` : "")', 'fold("plan", "Расписание"'].map((x) => page.indexOf(x));
+  assert.ok(at.every((x) => x > 0) && at[0] < at[1] && at[1] < at[2], String(at));
+  const src = page.slice(page.indexOf('const auto = $("meaning");'), page.indexOf("  /**\n   * Настройки уходят к боту")), update = /function update\(c2, pipe\) \{\n([\s\S]+?)\n    if \(topics/.exec(page)[1];
+  const open = (answer) => {
+    const w = { sent: [], said: [], box: { checked: true }, c: { meaning: true } };
+    w.update = new Function("$", "id", "api", "toast", "HOME", "c", `${src}\nfunction update(c2) { ${update} }\nreturn update;`)(() => w.box, "c1",
+      async (path, o) => { w.sent.push([o.method, path, JSON.parse(o.body)]); return answer(JSON.parse(o.body).on, w); }, (t) => w.said.push(t), null, w.c);
+    w.tap = () => { w.box.checked = !w.box.checked; return w.box.onchange(); };
+    return w;
+  };
+  const w = open((on, x) => { x.update({ trial: null, meaning: true }); return { trial: null, meaning: on }; });
+  await w.tap();
+  assert.deepEqual([w.sent, w.box.checked, w.c.meaning, w.said.length], [[["PUT", "/factory/cycles/c1/meaning", { on: false }]], false, false, 1], "ответ, взятый до сохранения, переключатель назад не вернул");
+  await w.tap(); assert.deepEqual([w.sent.length, w.sent[1][2], w.box.checked], [2, { on: true }, true]);
+  // Поменяли в «Фоне» вида — страница треда показывает то же.
+  w.update({ trial: null, meaning: false }); assert.equal(w.box.checked, false);
+  const bad = open(() => { throw new Error("Нет связи"); });
+  await bad.tap(); assert.deepEqual([bad.box.checked, bad.said], [true, ["Нет связи"]], "не сохранилось — переключатель стоит как был");
+});
+
 test("путь треда обновляется по шагам: раскрытый ролик остаётся на странице и играет дальше, меняются только слова", () => {
-  const el = (html, dataset = {}) => ({ outerHTML: html, dataset, firstElementChild: { innerHTML: html }, matches: () => html.startsWith("линия"), replaceWith(x) { this.gone = x; } });
+  const el = (html, dataset = {}, old = false) => ({ outerHTML: html, dataset, children: [{ innerHTML: html }, { hidden: !old }], matches: () => html.startsWith("линия"), replaceWith(x) { this.gone = x; } });
   const paint = (now, next) => {
     const road = { children: now, replaceWith(x) { this.gone = x; } }, fresh = { children: next };
     new Function("document", `${cyc.slice(cyc.indexOf("function paintRoad("), cyc.indexOf("/**\n * Ближайшие темы треда"))}; return paintRoad;`)({ createElement: () => ({ content: { firstElementChild: fresh } }) })(road, "");
@@ -393,8 +440,12 @@ test("путь треда обновляется по шагам: раскрыт
   const next = [el("вид"), el("вышел", { reel: "j1", step: "out" }), el("запуск, пора")];
   assert.equal(paint([look, reel, launch], next).gone, undefined);
   assert.deepEqual([look.gone, reel.gone, launch.gone], [undefined, undefined, next[2]], "заменён только шаг с другими словами");
-  assert.equal(reel.firstElementChild.innerHTML, "вышел");
+  assert.equal(reel.children[0].innerHTML, "вышел");
   assert.deepEqual(reel.dataset, { reel: "j1", step: "out", on: "1" }, "второй раз ролик не ставится");
+  // Поменяли вид: у того же раскрытого ролика под словами появляется «Собрать заново», вернули вид — кнопка уходит.
+  paint([look, reel, launch], [el("вид"), el("собран до смены вида", { reel: "j1", step: "ready" }, true), el("запуск")]);
+  assert.deepEqual([reel.gone, reel.children[0].innerHTML, reel.children[1].hidden], [undefined, "собран до смены вида", false]);
+  paint([look, reel, launch], [el("вид"), el("готов", { reel: "j1", step: "ready" }), el("запуск")]); assert.equal(reel.children[1].hidden, true);
   // Собирают ещё раз: прежний ролик уходит вместе со своим шагом; готов другой ролик — это новый шаг.
   const build = el("собирается"), other = el("готов, другой", { reel: "j2", step: "ready" });
   paint([look, reel, launch], [el("вид"), build, el("запуск")]); assert.equal(reel.gone, build);

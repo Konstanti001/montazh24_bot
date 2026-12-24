@@ -153,8 +153,16 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .rsx > .rs::before { top: 0; bottom: 0; }
 .fzp .rsx > .rs .chev { transform: rotate(135deg); margin: -4px 2px 0 0; transition: transform .2s cubic-bezier(.2, 0, 0, 1); }
 .fzp .rsx.open > .rs .chev { transform: rotate(-45deg); margin-top: 4px; }
-.fzp .rsx > .fold-b { position: relative; }
-.fzp .rsx > .fold-b::before { content: ""; position: absolute; left: 23.25px; top: 0; bottom: 0; width: 1.5px; background: rgba(255, 255, 255, .12); }
+/* Пробный собран до смены вида: «Собрать заново» под словами шага, капсула 36 px с зоной нажатия 44 px. */
+.fzp .rs-old { padding: 0 14px 12px 46px; }
+.fzp .rs-old[hidden] { display: none; }
+.fzp .rs-old .pill { position: relative; min-height: 36px; padding: 0 16px; border-radius: 18px; background: var(--accent); color: var(--accent-text); font-size: 15px; font-weight: 600; }
+.fzp .rs-old .pill::before { content: ""; position: absolute; inset: -4px 0; }
+.fzp .rs-old .pill:active { opacity: .7; }
+/* То же в шторке «Куда отправить»: слова над площадками. */
+.pb-scroll > .note.was { padding: 2px 4px 10px; font-size: 15px; text-align: center; }
+.fzp .rsx > .fold-b, .fzp .rs-old { position: relative; }
+.fzp .rsx > .fold-b::before, .fzp .rs-old::before { content: ""; position: absolute; left: 23.25px; top: 0; bottom: 0; width: 1.5px; background: rgba(255, 255, 255, .12); }
 .fzp .rsx.open > .fold-b { grid-template-rows: 1fr; }
 .fzp .rv { min-height: 0; overflow: hidden; }
 .fzp .rv-in { padding: 0 14px 14px 46px; }

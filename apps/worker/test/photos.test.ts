@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { parseTextReelSpec } from "@montazher/shared";
-import { deletePhoto, finishPhotoUpload, listPhotos, MAX_PHOTOS, photoMedia, PhotoError, saveStockPhoto, startPhotoUpload } from "../src/lib/photos.ts";
+import { deletePhoto, finishPhotoUpload, listPhotos, MAX_PHOTOS, MAX_POSTER_BYTES, photoMedia, PhotoError, photoViews, savePoster, saveStockPhoto, startPhotoUpload } from "../src/lib/photos.ts";
 
 const A = 111, B = 222;
 
@@ -51,6 +51,21 @@ test("«Мои фото»: загрузка с телефона, список т
   assert.equal((await listPhotos(env, A)).length, 0);
   assert.equal(files.size, 0);
   assert.ok(MAX_PHOTOS >= 100);
+});
+
+test("у своего видео есть картинка: без неё телефон «Reels Коран» его не покажет", async () => {
+  const { env, files } = setup(), jpg = (n = 500) => { const b = new Uint8Array(n); b.set([0xff, 0xd8]); return b.buffer; };
+  const add = async (type: string) => { const up = await startPhotoUpload(env, A, { type, size: 5000 }); files.set(`users/${A}/photos/${up.id}`, 5000); await finishPhotoUpload(env, A, up.id); return up.id; };
+  const clip = await add("video"), pic = await add("image"), code = (c: string) => (e: PhotoError) => e.code === c;
+  assert.equal((await photoViews(env, A, [clip])).get(clip)!.thumb, null);
+  assert.match((await savePoster(env, A, clip, jpg())).thumb, new RegExp(`users/111/photos/${clip}\\.thumb`));
+  assert.match((await photoViews(env, A, [clip])).get(clip)!.thumb!, /\.thumb/);
+  await assert.rejects(savePoster(env, B, clip, jpg()), code("not_found"), "чужое видео");
+  await assert.rejects(savePoster(env, A, pic, jpg()), code("not_found"), "у фото картинка своя");
+  await assert.rejects(savePoster(env, A, clip, new Uint8Array(500).buffer), code("bad_type"), "только JPEG");
+  await assert.rejects(savePoster(env, A, clip, jpg(MAX_POSTER_BYTES + 1)), code("bad_size"));
+  await deletePhoto(env, A, clip);
+  assert.deepEqual([...files.keys()], [`users/${A}/photos/${pic}`], "удаляется вместе с видео");
 });
 
 test("кадр со стока сохраняется в «Мои фото» один раз, вместе с картинкой видео", async () => {

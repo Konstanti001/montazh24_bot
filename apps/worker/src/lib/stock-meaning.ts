@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  STOCK_BANNED, dictQuery, parseMeaningReply, quranEstimateSec, resolveStockSource, shotsForPiece, stockSearchOf, tafsirSentences,
+  ayahPlaces, STOCK_BANNED, dictQuery, frameId, parseMeaningReply, quranEstimateSec, resolveStockSource, shotPlace, shotsForPiece, stockHost, stockSearchOf, tafsirSentences,
   type QuranAyah, type StockSource, type TextReelMedia,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -102,17 +102,22 @@ export async function tafsirQueries(env: Env, text: string): Promise<string[][]>
   return q;
 }
 
+/** A Pixabay photo kept before the frames got their numbers: such a result is searched for again. */
+const unnumbered = (f: Found) => f.photos.some((m) => !m.id && stockHost(m.url) === "pixabay");
 /** One service's shots for a query, kept in the shared base for 12 hours (the same words come up again and again). */
-async function findOn(env: Env, svc: "pixabay" | "pexels", q: string, vertical: boolean, noPeople: boolean): Promise<Found> {
-  const key = `quran-cache/stock-find/${vertical ? "v" : "h"}-${svc}${noPeople ? "" : "-p"}-${q.replace(/[^a-z]+/g, "_").slice(0, 50)}.json`;
+async function findOn(env: Env, svc: "pixabay" | "pexels", q: string, vertical: boolean, noPeople: boolean, page = 1): Promise<Found> {
+  const key = `quran-cache/stock-find/${vertical ? "v" : "h"}-${svc}${noPeople ? "" : "-p"}-${q.replace(/[^a-z]+/g, "_").slice(0, 50)}${page > 1 ? `-${page}` : ""}.json`;
   const hit = await env.BUCKET.get(key).then((o) => o?.json<{ at: number; f: Found }>()).catch(() => null);
-  if (hit && Date.now() - hit.at < FIND_TTL && hit.f) return hit.f;
+  if (hit && Date.now() - hit.at < FIND_TTL && hit.f && !unnumbered(hit.f)) return hit.f;
   const f = svc === "pixabay"
-    ? await pixabayShots(env, { q, category: "" }, 10, vertical, noPeople, STOCK_BANNED)
-    : await pexelsShots(env, { q }, 10, vertical, noPeople, STOCK_BANNED);
+    ? await pixabayShots(env, { q, category: "" }, 10, vertical, noPeople, STOCK_BANNED, page)
+    : await pexelsShots(env, { q }, 10, vertical, noPeople, STOCK_BANNED, page);
   await env.BUCKET.put(key, JSON.stringify({ at: Date.now(), f }), { httpMetadata: { contentType: "application/json" } }).catch(() => {});
   return f;
 }
+const NONE: Found = { photos: [], clips: [] };
+/** How far «Обновить» goes for the same words when their frames are used up. */
+const MORE_PAGES = 3;
 
 export interface MeaningInput {
   ayahs: Pick<QuranAyah, "key" | "ar" | "tr">[];
@@ -123,19 +128,26 @@ export interface MeaningInput {
   noPeople: boolean;
   /** Words for a piece with nothing found (the look's theme or the user's own words). */
   fallback: string;
+  /** The frames that stand at their places already (`placedMedia`): the search only fills the others. */
+  placed?: ReadonlyMap<string, TextReelMedia>;
+  /** Stock frames the person turned down, by their numbers: they never come back. */
+  refused?: readonly string[];
+  /** «Обновить»: how many frames in a row the person has turned down at a place. */
+  turns?: Readonly<Record<string, number>>;
 }
 
 /**
  * The shots of the reel by meaning, in the order of the reading: each carries `beat` (ayah i, tafsir sentence
- * `ayahs.length + k`) and its words. A long ayah gets one shot per 12 s; clips and photos take turns; no shot twice.
+ * `ayahs.length + k`), its place and its words. A long ayah gets one shot per 12 s; clips and photos take turns; no shot twice.
  */
 export async function meaningMedia(env: Env, inp: MeaningInput, vertical: boolean): Promise<TextReelMedia[]> {
   const source = resolveStockSource(inp.source, { pixabay: Boolean(env.PIXABAY_API_KEY), pexels: Boolean(env.PEXELS_API_KEY) });
-  if (!source) return [];
+  const placed = inp.placed ?? new Map<string, TextReelMedia>(), places = ayahPlaces(inp.ayahs);
+  if (!source && !placed.size) return [];
   const spare = stockSearchOf(inp.fallback), fallback = (spare.lang === "en" ? spare.q : spare.backup) || "nature landscape";
-  const pieces: { beat: number; qs: string[]; n: number }[] = [];
+  const pieces: { beat: number; at?: string; qs: string[]; n: number }[] = [];
   const aq = await ayahQueries(env, inp.ayahs);
-  inp.ayahs.forEach((a, i) => pieces.push({ beat: i, qs: aq[i]!, n: shotsForPiece(quranEstimateSec([a], inp.read, inp.speed)) }));
+  inp.ayahs.forEach((a, i) => pieces.push({ beat: i, at: places[i]!, qs: aq[i]!, n: shotsForPiece(quranEstimateSec([a], inp.read, inp.speed)) }));
   if (inp.tafsirText?.trim()) {
     const tq = await tafsirQueries(env, inp.tafsirText);
     tq.forEach((qs, k) => pieces.push({ beat: inp.ayahs.length + k, qs, n: 1 }));
@@ -143,44 +155,58 @@ export async function meaningMedia(env: Env, inp: MeaningInput, vertical: boolea
   // At most 30 shots: first one per piece, then the extra shots of long ayahs.
   if (pieces.reduce((s, p) => s + p.n, 0) > MAX_SHOTS) pieces.forEach((p) => { p.n = 1; });
   const use = pieces.slice(0, MAX_SHOTS);
+  /** The frame that stands at this place already. */
+  const standing = (p: (typeof use)[number], k: number) => (p.at ? placed.get(shotPlace(p.at, k)) : undefined);
 
   // Both services take turns by query; the other one is asked when the first finds nothing.
   const order = [...new Set(use.flatMap((p) => p.qs))];
+  const svcsOf = (q: string): ("pixabay" | "pexels")[] => (source === "both" ? (order.indexOf(q) % 2 ? ["pexels", "pixabay"] : ["pixabay", "pexels"]) : source ? [source] : []);
+  const ask = (s: "pixabay" | "pexels", q: string, page?: number) => findOn(env, s, q, vertical, inp.noPeople, page).catch(() => NONE);
   const memo = new Map<string, Promise<Found>>();
   const find = (q: string) => {
     let m = memo.get(q);
     if (!m) {
-      const k = order.indexOf(q);
-      const svcs: ("pixabay" | "pexels")[] = source === "both" ? (k % 2 ? ["pexels", "pixabay"] : ["pixabay", "pexels"]) : [source];
       m = (async () => {
-        for (const s of svcs) {
-          const f = await findOn(env, s, q, vertical, inp.noPeople).catch(() => ({ photos: [], clips: [] }) as Found);
+        for (const s of svcsOf(q)) {
+          const f = await ask(s, q);
           if (f.photos.length || f.clips.length) return f;
         }
-        return { photos: [], clips: [] } as Found;
+        return NONE;
       })();
       memo.set(q, m);
     }
     return m;
   };
   // The first words of every piece are searched together, four at a time.
-  const first = [...new Set(use.map((p) => p.qs[0]).filter((x): x is string => !!x))];
+  const first = [...new Set(use.filter((p) => !standing(p, 0)).map((p) => p.qs[0]).filter((x): x is string => !!x))];
   for (let i = 0; i < first.length; i += 4) await Promise.all(first.slice(i, i + 4).map(find));
 
-  const used = new Set<string>();
+  const refused = new Set(inp.refused), used = new Set([...placed.values()].map(frameId));
+  const free = (f: Found, clip: boolean) => (clip ? [...f.clips, ...f.photos] : [...f.photos, ...f.clips]).find((m) => { const id = frameId(m); return !used.has(id) && !refused.has(id); });
+  /** A frame by these words. The person turned some down: when the first ones are used up, the other service and the next pages follow. */
+  const pick = async (q: string, clip: boolean): Promise<TextReelMedia | undefined> => {
+    const got = free(await find(q), clip);
+    if (got || !refused.size) return got;
+    for (let page = 1; page <= MORE_PAGES; page++) {
+      for (const s of svcsOf(q)) { const more = free(await ask(s, q, page), clip); if (more) return more; }
+    }
+    return undefined;
+  };
+  /** «Обновить» shows something else, not one kind of picture for ever: every third frame of a place is by the ayah's second words. */
+  const words = (qs: string[], at?: string) => (at && qs.length > 1 && (inp.turns?.[at] ?? 0) % 3 === 2 ? [qs[1]!, qs[0]!] : qs);
   const out: TextReelMedia[] = [];
   for (const p of use) {
-    for (let s = 0; s < p.n; s++) {
+    for (let k = 0; k < p.n; k++) {
+      const at = p.at && shotPlace(p.at, k), here = standing(p, k);
+      if (here) { out.push({ ...here, beat: p.beat, at, q: here.q ?? p.qs[0] }); continue; }
       const clip = out.length % 2 === 0;
       let got: TextReelMedia | undefined;
-      for (const q of [...p.qs, fallback]) {
-        const f = await find(q);
-        const list = clip ? [...f.clips, ...f.photos] : [...f.photos, ...f.clips];
-        got = list.find((m) => !used.has(m.url));
-        if (got) { got = { ...got, beat: p.beat, q }; break; }
+      for (const q of [...words(p.qs, at), fallback]) {
+        got = await pick(q, clip);
+        if (got) { got = { ...got, beat: p.beat, q, ...(at ? { at } : {}) }; break; }
       }
-      if (!got) break;
-      used.add(got.url);
+      if (!got) continue;
+      used.add(frameId(got));
       out.push(got);
     }
   }
