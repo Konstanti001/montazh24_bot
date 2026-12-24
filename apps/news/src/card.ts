@@ -1,24 +1,29 @@
 /**
- * Картинка к посту: градиент, внизу рубрика, короткий заголовок, линия, слоган и адрес сайта. Шаблон один на все посты, вид целиком
- * лежит в `STYLE`: другой градиент, адрес, слоган или узор меняются там, раскладка остаётся. Чужих картинок здесь нет.
+ * Картинка к посту: градиент, внизу рубрика, короткий заголовок, линия, знак, слоган и адрес сайта. Шаблон один на все посты, вид целиком
+ * лежит в `STYLE`: другой градиент, адрес, слоган, знак или узор меняются там, раскладка остаётся. Чужих картинок здесь нет.
  */
 import type { PostRow } from "./db.ts";
 import { escapeHtml, renderHtml, renderRich, RUBRICS, type Rubric } from "./post.ts";
+import { MARK } from "./mark.ts";
 import { WIDTHS } from "./widths.ts";
 
 export const W = 1280, H = 720;
 /** Раскладка шаблона «Подпись внизу» (файлы проекта, `avatar/kanal/shablon-kartinki/chistovoi/CHITAI.md`), в пикселях картинки. */
 const LEFT = 64, COLUMN = W - LEFT * 2, TITLE_BOTTOM = 570, LINE = 602, SIGN = 664;
+/** Знак слева от слогана: квадрат 56, середина на середине строки, до слов 16. */
+const MARK_SIZE = 56, MARK_TOP = 623;
 const SMALL = 34, SIZES = [92, 84, 76, 70];
 const MAX_LINES = 3, LEADING = 1.06, TRACKING = -0.018;
 
-/** Выбор Mi 2026-12-24: «графит», «первый вариант, подпись внизу», серьёзно; имени «Абу Шаддад» на картинке нет. */
+/** Выбор Mi 2026-12-24: «графит», «первый вариант, подпись внизу», серьёзно, знак «Кубики»; имени «Абу Шаддад» нет. */
 export const STYLE = {
   ink: "#ffffff",
   /** Из угла в угол, как `linear-gradient(135deg, первый 25%, второй 100%)`. */
   gradient: ["#111316", "#454c57"],
   /** Mi: «может быть, какой-то слоган». Этот предложен, Mi ещё не подтвердил(а). Пусто: адрес встанет слева. */
   slogan: "От идеи до программы",
+  /** Знак слева от слогана, SVG в квадрате 512×512. Пусто: слоган встанет к краю. */
+  mark: MARK,
   /** Mi купит свой домен: тогда адрес меняется только здесь. */
   site: "lichnyi-brend.myrsaljat.workers.dev",
   /** Узор поверх градиента: SVG без внешнего тега. Пусто, пока Mi не попросит. */
@@ -73,6 +78,7 @@ export function cardSvg(rubric: Rubric, cover: string): string {
   const { size, lines } = fitTitle(cover);
   // Заголовок стоит на линии и растёт вверх: у Inter от низа строки до опорной линии 0,166 размера.
   const base = (i: number) => TITLE_BOTTOM - size * (0.166 + (lines.length - 1 - i) * LEADING);
+  const words = STYLE.mark ? LEFT + MARK_SIZE + 16 : LEFT;
   const top = TITLE_BOTTOM - lines.length * size * LEADING;
   const text = (x: number, y: number, px: number, weight: number, words: string, more = "") => `<text x="${x}" y="${y.toFixed(1)}" font-size="${px}" font-weight="${weight}"${more}>${escapeHtml(words)}</text>`;
   // Линия градиента под 135° в CSS: через середину кадра, длина (ширина + высота) / √2.
@@ -83,7 +89,8 @@ export function cardSvg(rubric: Rubric, cover: string): string {
     `<g font-family="Inter" fill="${STYLE.ink}">${text(LEFT, top - 28, SMALL, 600, RUBRICS[rubric])}` +
     lines.map((l, i) => text(LEFT, base(i), size, 700, l, ` letter-spacing="${(size * TRACKING).toFixed(2)}"`)).join("") +
     `<rect x="${LEFT}" y="${LINE}" width="${COLUMN}" height="2" opacity=".38"/>` +
-    (STYLE.slogan ? text(LEFT, SIGN, 36, 600, STYLE.slogan) + text(W - LEFT, SIGN, SMALL, 600, STYLE.site, ' text-anchor="end" opacity=".88"') : text(LEFT, SIGN, SMALL, 600, STYLE.site)) +
+    (STYLE.mark && `<g transform="translate(${LEFT} ${MARK_TOP}) scale(${MARK_SIZE / 512})">${STYLE.mark}</g>`) +
+    (STYLE.slogan ? text(words, SIGN, 36, 600, STYLE.slogan) + text(W - LEFT, SIGN, SMALL, 600, STYLE.site, ' text-anchor="end" opacity=".88"') : text(words, SIGN, SMALL, 600, STYLE.site)) +
     "</g></svg>";
 }
 

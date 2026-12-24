@@ -24,8 +24,8 @@ test("Заголовок на картинке: крупно, в колонке,
 test("Картинка рисуется целиком: размер, градиент и буквы на месте, разметка из заголовка не проходит", async () => {
   const svg = cardSvg("news", "<image href='x'/>");
   assert.doesNotMatch(svg, /<image href='x'/);
-  for (const always of [STYLE.site, STYLE.slogan, ...STYLE.gradient, "Что вышло"]) assert.ok(svg.includes(always), always);
-  assert.ok(textWidth(STYLE.site, 34) + 40 + textWidth(STYLE.slogan, 36) < W - 128, "адрес помещается рядом со слоганом");
+  for (const always of [STYLE.site, STYLE.slogan, STYLE.mark, ...STYLE.gradient, "Что вышло"]) assert.ok(svg.includes(always), always);
+  assert.ok(textWidth(STYLE.site, 34) + 40 + textWidth(STYLE.slogan, 36) + 72 < W - 128, "адрес помещается рядом со знаком и слоганом");
   const files = diskFiles(), size = (png: Uint8Array, at: number) => new DataView(png.buffer, png.byteOffset).getUint32(at);
   const full = await renderPng(cardSvg("idea", "Калькулятор в сообщении бота"), files);
   assert.deepEqual([size(full, 16), size(full, 20)], [W, H]);
