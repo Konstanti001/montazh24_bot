@@ -2,6 +2,7 @@
 // Нормы и что делать, если не укладываемся, — `.claude/rules/speed.md`.
 //   NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt node tests/stand/speed.mjs [ключи]
 //   --only=home,quran,tap,swipe,…  только эти замеры        --cpu=6    во сколько раз медленнее процессор (6 — слабый Android)
+//   --size=480x1066@1.5            экран телефона: так выглядит недорогой Android с HD-экраном (обычный — 384x832@2.8125)
 //   --net=4g|slow4g                сеть                     --class=LOW|AVERAGE|HIGH  класс телефона в User-Agent Telegram
 //   --photos=<папка>               свои фото видов (pNN.jpg и миниатюры tNN.jpg; иначе их нарисует ffmpeg)
 //   --runs=3                       сколько раз открывать (берётся середина)            --json=<файл>  записать числа
@@ -31,6 +32,7 @@ const APP = path.resolve(arg("base", path.join(here, "../../apps/worker/public/a
 // Сеть: 4g — обычный мобильный интернет 2026 года (P75 у Алекса Рассела), slow4g — как мерит Lighthouse.
 const NET = { "4g": { rtt: 100, mbps: 9 }, slow4g: { rtt: 150, mbps: 1.6 } }[arg("net", "4g")];
 const RUNS = Number(arg("runs", "3"));
+const [VW, VH, DPR] = arg("size", "384x832@2.8125").split(/[x@]/).map(Number);
 const cache = path.join(os.tmpdir(), "speed-stand"); fs.mkdirSync(cache, { recursive: true });
 /** Фото видов размером и весом как со стока (1080×1620, около 150 КБ, и миниатюра 280×420): рисует ffmpeg, один раз. */
 function madePhotos() {
@@ -187,7 +189,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const env = { ...process.env }; for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy"]) delete env[k];
 const browser = await chromium.launch({ channel: "chromium", env, args: ["--no-proxy-server", `--ignore-certificate-errors-spki-list=${spki}`, `--host-resolver-rules=${Object.entries(HOSTS).map(([h, ip]) => `MAP ${h}:443 ${ip}:${PORT}`).join(",")}`,
   "--use-gl=angle", "--use-angle=swiftshader", "--use-vulkan=swiftshader", "--enable-features=Vulkan", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization", "--disable-features=PaintHolding,HttpsUpgrades,LocalNetworkAccessChecks"] });
-const phone = () => browser.newContext({ viewport: { width: 384, height: 832 }, deviceScaleFactor: 2.8125, isMobile: true, hasTouch: true, locale: "ru-RU",
+const phone = () => browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: DPR || 1, isMobile: true, hasTouch: true, locale: "ru-RU",
   userAgent: `Mozilla/5.0 (Linux; Android 15; K) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0.0.0 Mobile Safari/537.36 ${UA_TG}` });
 const WATCH = () => {
   const m = window.__m = { long: [], shifts: [], cls: 0, lcp: 0, fcp: 0 };
@@ -344,7 +346,7 @@ const T = {
   /** Барабан аятов: открыть, прокрутить колесо, закрыть. */
   async drum() { const p = await opened("quran"); const r = await record(p.page, async () => { await p.page.tap("#hdr"); await wait(900); for (let i = 0; i < 3; i++) { await swipe(p.cdp, 90, 300, 0, -110); await wait(500); } }); await p.done(); return r; },
   /** Клавиатура выехала и ушла (окно меняет высоту шагами). */
-  async keyboard() { const p = await opened("quran"); const r = await record(p.page, async () => { for (const h of [760, 680, 600, 540, 600, 680, 760, 832]) { await p.page.setViewportSize({ width: 384, height: h }); await wait(60); } }); await p.done(); return r; },
+  async keyboard() { const p = await opened("quran"); const r = await record(p.page, async () => { for (const h of [760, 680, 600, 540, 600, 680, 760, VH]) { await p.page.setViewportSize({ width: VW, height: h }); await wait(60); } }); await p.done(); return r; },
   /** Снимки «Reels Коран» в разных состояниях (`--only=look --shots=папка`): сверить вид до и после правки. Скорость не меряется. */
   async look() {
     const dir = arg("shots", ""); if (!dir || !only.includes("look")) return "нужен --only=look --shots=папка";
@@ -352,6 +354,11 @@ const T = {
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
     const snap = async (name) => { await page.waitForTimeout(600); await page.screenshot({ path: path.join(dir, `${name}.png`), scale: "css" }); at.push(`${name}: ${await page.evaluate(() => document.querySelector("#deck .ph.on")?.dataset.id)}`); };
     await snap("01-open");
+    // Палец лежит на телефоне: Android подсвечивает нажатое прямоугольником, если подсветка не снята (Mi 2026-12-24: «появляются углы»).
+    const at0 = [{ x: VW / 2, y: VH * 0.4 }];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at0 }); await wait(250);
+    await page.screenshot({ path: path.join(dir, "01-press.png"), scale: "css" });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
     for (let i = 0; i < 20; i++) { await swipe(cdp, 300, 400, -230, 6); await snap(`02-swipe-${String(i + 1).padStart(2, "0")}`); }
     for (let i = 0; i < 4; i++) { await swipe(cdp, 100, 400, 230, 6); await wait(500); }
     await snap("03-back");

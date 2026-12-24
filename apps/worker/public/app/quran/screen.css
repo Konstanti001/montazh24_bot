@@ -54,6 +54,10 @@ body.q1 #adminSec.qmenu { position: fixed; left: 12px; right: 12px; top: calc(va
 /* styles.css делает каждую кнопку широкой плиткой (display: block; width: 100%; padding: 12px; margin-top: 10px…),
    а подпись label — блоком с отступом. На экране кнопки и подписи голые, вид им дают правила ниже. */
 #app, .q1-toast, .drum .dx { font: 17px/1.3 -apple-system, system-ui, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* Android подсвечивает нажатое голубым прямоугольником по всему блоку: у скруглённого телефона он торчал углами из-под рамки
+   (Mi 2026-12-24: «когда нажимаешь на телефончик, появляются углы»). Свойство наследуется, поэтому стоит на самом экране и
+   барабане: ни одна новая карточка внутри прямоугольника уже не покажет. Отклик на нажатие рисуем сами (:active, вспышка ▶). */
+#app, .drum { -webkit-tap-highlight-color: transparent; }
 #app button, :where(.drum .dx) button { display: inline-block; width: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; font-weight: inherit; color: inherit; text-align: center; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 #app button:disabled { opacity: 1; }
 #app button:focus-visible, #app [tabindex]:focus-visible, .drum .dx button:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
@@ -61,11 +65,14 @@ body.q1 #adminSec.qmenu { position: fixed; left: 12px; right: 12px; top: calc(va
 #app label { margin: 0; font-size: inherit; }
 #app .ic, .drum .dx .ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Экран: на телефоне во всё окно, на компьютере колонка шириной с iPhone. Всё, что «прибито» к экрану, держится её рамок. */
+/* Экран: на телефоне во всё окно, на компьютере колонка шириной с iPhone. Всё, что «прибито» к экрану, держится её рамок.
+   Телефон — всё у́же 600 px (граница Android «compact», Material window size classes): недорогой Android с HD-экраном даёт
+   480 px, и прежний предел 430 px оставлял на нём тёмные полосы (Mi 2026-12-24: «есть какая-то рамка по бокам»). */
 /* overflow: clip (а не hidden): экран нельзя прокрутить даже программно. Иначе браузер, показывая спрятанную внизу плашку
    (клавиша Tab, экранная клавиатура), сдвигал весь экран вверх, и он так и оставался. hidden стоит запасным для старых браузеров. */
-#app { position: relative; width: min(100vw, 430px); height: 100dvh; margin: 0 auto; overflow: hidden; overflow: clip; background: var(--bg); container-type: inline-size; }
-@media (min-width: 520px) and (min-height: 700px) {
+#app { position: relative; width: 100%; height: 100dvh; margin: 0 auto; overflow: hidden; overflow: clip; background: var(--bg); container-type: inline-size; }
+@media (min-width: 600px) { #app { width: 430px; } }
+@media (min-width: 600px) and (min-height: 700px) {
   #app { height: min(100dvh - 32px, 880px); margin-top: max(16px, calc((100dvh - 880px) / 2)); border-radius: 30px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 30px 80px rgba(0, 0, 0, .6); }
 }
 #app .q1m { position: absolute; inset: 0; display: flex; flex-direction: column; padding-top: var(--tg-top); padding-bottom: var(--tg-bottom); }
@@ -282,7 +289,8 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .cr-eye { top: 38px; right: 7px; width: 26px; height: 26px; border-radius: 50%; }
 #app .cr-eye svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 #app .cr-eye.on { background: var(--paper); color: #1b1812; }
-#app .cr-tl { left: 0; right: 0; bottom: 0; height: 34px; display: flex; align-items: flex-end; padding: 0 13px 0 5px; background: linear-gradient(transparent, rgba(0, 0, 0, .5)); }
+/* Справа отступ растёт вместе с телефоном: у него растёт и скругление (14 % ширины, процент здесь тоже от неё), и на широком Android оно срезало «0:00». */
+#app .cr-tl { left: 0; right: 0; bottom: 0; height: 34px; display: flex; align-items: flex-end; padding: 0 max(13px, calc(12% - 17.5px)) 0 5px; background: linear-gradient(transparent, rgba(0, 0, 0, .5)); }
 /* Полоска стоит у самого низа телефона, как в Reels: над ней остаётся место подписям кадра (имя чтеца стоит на 0.95 высоты). */
 #app .cr-play { flex: none; width: 26px; height: 22px; display: grid; place-items: center; color: #fff; }
 #app .cr-play::before { content: ""; position: absolute; left: 0; bottom: 0; width: 34px; height: 34px; }

@@ -669,13 +669,14 @@ export function mountScreen(A, H) {
   }
   /**
    * Размер телефона: сколько позволяет место между строкой наверху и капсулами (с воздухом сверху и снизу), но не шире
-   * 64 % ленты, чтобы соседи оставались видны. На низком экране и под открытой плашкой телефон уменьшается целиком.
+   * 64 % ленты, чтобы соседи оставались видны, и не шире 320 px: дальше растёт скругление, и угол срезает «i» и ▶ (раскладной
+   * телефон, 599 px). На низком экране и под открытой плашкой телефон уменьшается целиком.
    */
   let laid = "";
   function layout(forcePw) {
     const W = pins.clientWidth, sh = stage.clientHeight;
     const air = clamp((sh - 300) * 0.08, 4, 24);
-    const pw = forcePw > 0 ? forcePw : Math.max(110, Math.floor(Math.min(W * 0.64, ((sh - 9 - 12 - 8 - 19 - 2 * air) * 9) / 16)));
+    const pw = forcePw > 0 ? forcePw : Math.max(110, Math.floor(Math.min(W * 0.64, 320, ((sh - 9 - 12 - 8 - 19 - 2 * air) * 9) / 16)));
     ambSize = { w: W * 1.24, h: app.clientHeight * 1.24 }; // .amb: на 12 % шире экрана с каждой стороны
     putPw(pw); laid = `${W}x${sh}`;
     geo = null; trackW = 0; frH = 0;
