@@ -3,7 +3,7 @@ import { SURAH_AYAHS } from "./quran.ts";
 
 /** Ayahs in one reel of the factory (the reel the old 30-ayah limit was made for; the main screen now limits by length). */
 export const FACTORY_MAX_AYAHS = 30;
-import { rukuName, rukuOf, rukuRange, subtopicsOfRuku, type SubtopicEdits } from "./quran-themes.ts";
+import { ownParts, rukuName, rukuOf, rukuRange, subtopicsOfRuku, type SubtopicEdits } from "./quran-themes.ts";
 import { ZUH_BASE, ZUHAYLI, zuhOf, zuhSegment } from "./quran-zuhayli.ts";
 import { proofInfo, sourceLabel, sourceTitle } from "./proofs.ts";
 import type { SourceSay } from "./source-caption.ts";
@@ -586,8 +586,8 @@ export function themeHints(u: { surah: number; from: number; to: number }, names
   const r = rukuOf(u.surah, u.from), rr = rukuRange(r);
   if (rr) out.push({ src: "руку", from: rr.from, to: rr.to, name: names?.get(r) || rukuName(r) });
   const touch = (x: { surah: number; from: number; to: number }) => x.surah === u.surah && x.to >= u.from && x.from <= u.to;
-  // Подтемы с правками Mi (тред «Аяты по темам», quran_subtopic_edits), иначе QUL.
-  for (const x of subtopicsOfRuku(r, edits, names)) if (touch(x)) out.push({ src: edits?.has(r) ? "своя" : "подтема", from: x.from, to: x.to, name: x.name });
+  // Подтемы с правками Mi (тред «Аяты по темам», quran_subtopic_edits) или наше деление, иначе QUL.
+  for (const x of subtopicsOfRuku(r, edits, names)) if (touch(x)) out.push({ src: ownParts(r, edits) ? "своя" : "подтема", from: x.from, to: x.to, name: x.name });
   ZUHAYLI.forEach((x, i) => { if (touch(x)) out.push({ src: "аз-Зухайли", from: x.from, to: x.to, name: names?.get(ZUH_BASE + i + 1) || x.name }); });
   return out;
 }

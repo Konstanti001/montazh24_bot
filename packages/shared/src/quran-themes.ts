@@ -10,6 +10,7 @@
 import { SURAH_AYAHS } from "./quran.ts";
 import { ZUHAYLI_COUNT, ZUH_BASE, zuhOf, zuhSegment } from "./quran-zuhayli.ts";
 import { isSubtopic, SUBTOPICS, QUL_BASE, subtopicOf, subtopicSegment } from "./quran-subtopics.ts";
+import { OUR_SUBTOPICS } from "./quran-subtopics-ours.ts";
 
 /** Начало каждого руку: [сура, аят], по порядку. Руку n (с 1) = RUKU_STARTS[n - 1] … до начала следующего в той же суре. */
 export const RUKU_STARTS: readonly (readonly [number, number])[] = [
@@ -701,14 +702,15 @@ export const themeAt = (surah: number, ayah: number, src: ThemeSource = "ruku", 
   if (src === "zuhayli") return zuhOf(surah, ayah);
   if (src !== "qul") return rukuOf(surah, ayah);
   const r = rukuOf(surah, ayah);
-  if (r && edits?.get(r)?.length) return subtopicsOfRuku(r, edits).find((t) => ayah >= t.from && ayah <= t.to)?.n ?? 0;
+  if (r && ownParts(r, edits)) return subtopicsOfRuku(r, edits).find((t) => ayah >= t.from && ayah <= t.to)?.n ?? 0;
   return subtopicOf(surah, ayah);
 };
 
 // ---------- наши правки подтем (просьба Mi 2026-12-20) ----------
 //
 // Mi: «взять подтемы под свой контроль и постепенно дорабатывать»: из одной подтемы 1–30 сделать три, сдвинуть границу,
-// переименовать, дописать; темы, которые нашёл ИИ «Контент-завода», вписать в подтемы, если таких нет. Правка лежит на
+// переименовать, дописать; темы, которые нашёл ИИ «Контент-завода», вписать в подтемы, если таких нет. Там, где правки нет,
+// стоит наше деление `OUR_PARTS` (Mi 2026-12-24: перечитать темы и разбить склеенные), а где нет и его — QUL. Правка лежит на
 // целом руку: его подтемы по порядку [аят начала, название] вместо подтем QUL (таблица quran_subtopic_edits). Номер такой
 // подтемы — SUBEDIT_BASE + руку·100 + k (k = 1…99): по номеру видно руку, номера QUL и руку не меняются.
 
@@ -731,12 +733,22 @@ const QUL_IN: Map<number, number[]> = (() => {
   return m;
 })();
 
-/** Подтемы руку r: наши, если руку правили, иначе QUL (с правками названий админа). */
+/** Наше деление руку, вычитанное вручную (Mi 2026-12-24, `quran-subtopics-ours.ts`): руку → [аят начала, название]. */
+export const OUR_PARTS: SubtopicEdits = (() => {
+  const m = new Map<number, [number, string][]>();
+  for (const [s, a, name] of OUR_SUBTOPICS) { const r = rukuOf(s, a); if (!m.has(r)) m.set(r, []); m.get(r)!.push([a, name]); }
+  return m;
+})();
+/** Своё деление руку r: правка админа в приложении, иначе вычитанное нами; undefined — подтемы QUL как есть. */
+export const ownParts = (r: number, edits?: SubtopicEdits): readonly (readonly [number, string])[] | undefined =>
+  (edits?.get(r)?.length ? edits.get(r) : OUR_PARTS.get(r));
+
+/** Подтемы руку r: правка админа, наше деление, иначе QUL (с правками названий админа). */
 export function subtopicsOfRuku(r: number, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): QuranTheme[] {
   const rr = rukuRange(r);
   if (!rr) return [];
-  const e = edits?.get(r);
-  if (e?.length) return e.map(([from, name], k) => ({ n: subEditNumber(r, k + 1), surah: rr.surah, from, to: k + 1 < e.length ? e[k + 1]![0] - 1 : rr.to, name }));
+  const e = ownParts(r, edits);
+  if (e) return e.map(([from, name], k) => ({ n: subEditNumber(r, k + 1), surah: rr.surah, from, to: k + 1 < e.length ? e[k + 1]![0] - 1 : rr.to, name }));
   return (QUL_IN.get(r) ?? []).map((n) => themeOf(n, names)!);
 }
 /** Все подтемы по порядку аятов, с нашими правками. */
