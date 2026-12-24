@@ -6,7 +6,8 @@
 // отдельными файлами. Сура на стыке двух джузов (25 = джуз 18 + 19) готова, когда загружены оба.
 // Общие помощники (api, el, $, alertMsg, confirmMsg) приходят из admin.js.
 (function () {
-  const R = { id: null, data: null, picked: [], uploading: false, timer: null };
+  // `direct` — чтец, на котором страницу открыли из «Кто читает»: «Назад» от него ведёт сразу обратно, а не к списку.
+  const R = { id: null, data: null, picked: [], uploading: false, timer: null, direct: null };
   const MB = 1048576;
   const fmtMb = (b) => (b >= 1024 * MB ? `${(b / 1024 / MB).toFixed(1)} ГБ` : `${Math.max(0.1, b / MB).toFixed(b < 10 * MB ? 1 : 0)} МБ`);
   const fmtMin = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} ч ${Math.round((s % 3600) / 60)} мин` : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`);
@@ -61,6 +62,8 @@
     const r = R.data.reciter;
     if (document.activeElement !== $("rcName")) $("rcName").value = r.name;
     if (document.activeElement !== $("rcAr")) $("rcAr").value = r.nameAr;
+    if (document.activeElement !== $("rcEn")) $("rcEn").value = r.nameEn || "";
+    paintSave();
     $("rcPublic").checked = r.public;
     fillMeta();
     paintSurahs();
@@ -297,7 +300,6 @@
     // Страница перечитывает чтеца каждые 10 с, пока режутся суры: не сбрасывать то, что админ ещё не применил.
     if (M.for === r.id) { paintMeta(); return; }
     M.for = r.id;
-    if (document.activeElement !== $("rcEn")) $("rcEn").value = r.nameEn || "";
     if (document.activeElement !== $("rcAlbum")) $("rcAlbum").value = r.album || "";
     M.lang = r.lang; M.form = r.titleForm; M.cover = r.coverMode; M.oneImg = null;
     paintMeta();
@@ -461,7 +463,7 @@
       b.onclick = () => {
         const f = /[\u0600-\u06ff]/.test(v) ? "rcAr" : /[а-яё]/i.test(v) ? "rcName" : "rcEn";
         $(f).value = v.slice(0, 60);
-        if (f !== "rcEn") saveReciter(f === "rcAr" ? { nameAr: $(f).value } : { name: $(f).value });
+        saveNames();
         paintMeta();
       };
       box.append(b);
@@ -480,7 +482,8 @@
       if (!empty.length && changes.length && !(await confirmMsg(`Заменить имя?\n${changes.map(([, v]) => v).join("\n")}`))) return;
       for (const [f, v] of changes) $(f).value = v;
       await api(`/reciters/${encodeURIComponent(R.id)}`, { method: "PATCH", body: JSON.stringify({ name: $("rcName").value, nameAr: $("rcAr").value, nameEn: $("rcEn").value }) });
-      R.data.reciter.nameEn = $("rcEn").value.trim();
+      Object.assign(R.data.reciter, { name: $("rcName").value.trim(), nameAr: $("rcAr").value.trim(), nameEn: $("rcEn").value.trim() });
+      paintSave();
       paintMeta();
     } catch (e) { alertMsg(e.message); }
     finally { btn.disabled = false; btn.textContent = "Перевести имя на другие языки"; }
@@ -595,10 +598,7 @@
       img.src = URL.createObjectURL(f);
     };
     $("rcForm").onchange = () => { M.form = $("rcForm").value; paintMeta(); };
-    $("rcEn").oninput = metaChanged;
     $("rcAlbum").oninput = metaChanged;
-    $("rcName").addEventListener("input", metaChanged);
-    $("rcAr").addEventListener("input", metaChanged);
     $("rcTr").onclick = translateName;
     $("rcApply").onclick = applyMeta;
     $("rcTags").onclick = async () => {
@@ -609,28 +609,70 @@
     };
   }
 
-  async function saveReciter(patch) {
-    try { await api(`/reciters/${encodeURIComponent(R.id)}`, { method: "PATCH", body: JSON.stringify(patch) }); }
-    catch (e) { alertMsg(`Не сохранилось: ${e.message}`); }
+  // Имена чтеца (Mi 2026-12-24: «попробовал изменить имя, но оно не изменяется»). Поменяли — появляется «Сохранить имя».
+  // Без кнопки имя тоже не теряется: сохраняется, когда ушли с поля, со страницы или свернули приложение («Назад»
+  // Telegram не снимает курсор с поля, и `change` не приходил). По буквам, пока набирают, не шлём.
+  let namesTimer = 0, savedTimer = 0, saving = Promise.resolve();
+  const NAMES = [["rcName", "name"], ["rcAr", "nameAr"], ["rcEn", "nameEn"]];
+  function namesPatch() {
+    const r = R.data?.reciter, patch = {};
+    if (!R.id || !r || r.id !== R.id) return patch;
+    for (const [f, k] of NAMES) { const v = $(f).value.trim(); if (v !== (r[k] || "") && (k !== "name" || v.length >= 2)) patch[k] = v; }
+    return patch;
+  }
+  function paintSave() {
+    const dirty = Object.keys(namesPatch()).length > 0;
+    $("rcSave").classList.toggle("hidden", !dirty);
+    if (dirty) $("rcSaved").textContent = "";
+  }
+  /** Сохранить имена, если они поменялись; обещание выполняется, когда сервер ответил и на прошлое сохранение. */
+  function saveNames() {
+    clearTimeout(namesTimer);
+    const patch = namesPatch(), r = R.data?.reciter, id = R.id;
+    if (!Object.keys(patch).length) return saving;
+    const was = Object.fromEntries(Object.keys(patch).map((k) => [k, r[k]]));
+    Object.assign(r, patch);
+    return (saving = saving.then(() => saveReciter(patch, id)).then((ok) => {
+      if (!ok) Object.assign(r, was);
+      else { $("rcSaved").textContent = "Сохранено"; clearTimeout(savedTimer); savedTimer = setTimeout(() => { $("rcSaved").textContent = ""; }, 4000); }
+      if (R.id === id) { paintSave(); paintMeta(); }
+    }));
+  }
+
+  async function saveReciter(patch, id = R.id) {
+    try { await api(`/reciters/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch), keepalive: true }); return true; }
+    catch (e) { alertMsg(`Не сохранилось: ${e.message}`); return false; }
   }
 
   // Buttons are wired here, when this file has loaded: admin.js runs its init() before this file exists
   // (2026-12-15: «Добавить» did nothing because init() called window.initReciters too early).
   function initReciters() {
     $("rcAdd").onclick = addReciter;
-    $("rcBack").onclick = () => { if (R.uploading || M.busy) return alertMsg("Дождитесь конца загрузки"); R.id = null; M.for = null; R.picked = []; loadReciters(); };
+    $("rcBack").onclick = () => { if (R.uploading || M.busy) return alertMsg("Дождитесь конца загрузки"); toList(); };
     $("rcFiles").onchange = (e) => { pickFiles(e.target.files); e.target.value = ""; };
     $("rcPick").onclick = () => $("rcFiles").click();
     $("rcUpload").onclick = uploadAll;
     $("rcClear").onclick = () => { if (!R.uploading) { R.picked = []; paintPicked(); } };
-    $("rcName").onchange = () => { saveReciter({ name: $("rcName").value }); metaChanged(); };
-    $("rcAr").onchange = () => { saveReciter({ nameAr: $("rcAr").value }); metaChanged(); };
+    for (const [id] of NAMES) {
+      $(id).addEventListener("input", () => { clearTimeout(namesTimer); paintSave(); metaChanged(); });
+      // Пустое имя не сохраняем: возвращается прежнее. Чуть позже, чем ушли с поля: нажатие на кнопку приходит первым.
+      $(id).onchange = () => { if (id === "rcName" && $(id).value.trim().length < 2) $(id).value = R.data?.reciter.name || ""; clearTimeout(namesTimer); namesTimer = setTimeout(saveNames, 300); };
+      $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+    }
+    $("rcSave").onclick = saveNames;
+    document.addEventListener("visibilitychange", () => { if (document.hidden) saveNames(); });
     $("rcPublic").onchange = () => saveReciter({ public: $("rcPublic").checked });
     initMeta();
   }
   initReciters();
+  async function toList() { await saveNames(); R.id = null; R.direct = null; M.for = null; R.picked = []; loadReciters(); }
+  /** Страницу открыли из приложения сразу на этом чтеце (пусто — на списке). */
+  window.startReciter = (id) => { if (/^own\.\w+$/.test(id)) { R.id = id; R.direct = id; } };
+  /** «Назад» Telegram: true — остались в разделе, false — уходим из админки. */
   window.recitersBack = function recitersBack() {
-    if (R.id && !R.uploading) { R.id = null; M.for = null; R.picked = []; loadReciters(); return true; }
-    return R.uploading;
+    if (R.uploading) { alertMsg("Дождитесь конца загрузки"); return true; }
+    if (R.id && R.id !== R.direct) { toList(); return true; }
+    return false;
   };
+  window.recitersSaved = () => saveNames();
 })();

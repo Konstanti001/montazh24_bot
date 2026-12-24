@@ -7,7 +7,7 @@
   <title>Админка · ИИ-монтажёр</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="/app/engine.js?v=20261217a"></script>
-  <link rel="stylesheet" href="./admin.css?v=20261222eleven" />
+  <link rel="stylesheet" href="./admin.css?v=20261224chtets" />
   <!-- Шрифты нашей обложки «Дорожка» (Mi 2026-12-17): Inter для русского и латиницы, Amiri для арабского. -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Amiri:wght@700&amp;display=swap" />
 </head>
@@ -77,9 +77,25 @@
       </div>
       <div id="rcOne" class="hidden">
         <button id="rcBack" class="link">← Чтецы</button>
-        <input id="rcName" class="field big" type="text" maxlength="60" placeholder="Имя по-русски" aria-label="Имя чтеца по-русски" />
-        <input id="rcAr" class="field" type="text" maxlength="60" dir="auto" placeholder="Имя по-арабски (для кадра)" aria-label="Имя чтеца по-арабски" />
+        <!-- Все имена вместе и сверху (Mi 2026-12-24: писал имя в «Данные записей», в поле латиницы, а чтец оставался прежним). -->
+        <label class="lbl" for="rcName">Имя чтеца<span id="rcSaved" class="saved" role="status"></span></label>
+        <input id="rcName" class="field big" type="text" maxlength="60" placeholder="Имя по-русски" />
+        <label class="lbl" for="rcAr">По-арабски, для кадра</label>
+        <input id="rcAr" class="field" type="text" maxlength="60" dir="auto" placeholder="Например: مشاري راشد العفاسي" />
+        <label class="lbl" for="rcEn">Латиницей, для подписей MP3</label>
+        <input id="rcEn" class="field" type="text" maxlength="60" placeholder="Например: Mishary Rashid Alafasy" />
+        <button id="rcSave" class="primary wide hidden">Сохранить имя</button>
+        <button id="rcTr" class="link">Перевести имя на другие языки</button>
         <label class="access" for="rcPublic"><span>Показывать всем<small class="muted">Выключено: чтеца видят только админы</small></span><input id="rcPublic" type="checkbox" class="sw" /></label>
+        <!-- Загрузка сур сразу под именем: за ней сюда и приходят (Mi 2026-12-24), «Данные записей» ниже. -->
+        <input id="rcFiles" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac" class="hidden" />
+        <button id="rcPick" class="primary wide">Выбрать файлы сур или джузов</button>
+        <div id="rcPickBox" class="panel hidden">
+          <div class="row"><h2 id="rcPickSum"></h2><button id="rcClear" class="link">Очистить</button></div>
+          <p class="muted small">Сура узнаётся по имени файла (002.mp3, Al-Baqarah.mp3), джуз тоже (Juz 18.mp3): из джуза возьмём суры, которых нет отдельными файлами. Не закрывайте страницу, пока идёт загрузка.</p>
+          <ul id="rcPicked" class="list plain"></ul>
+          <button id="rcUpload" class="primary wide"></button>
+        </div>
         <!-- Данные записей (Mi 2026-12-20): как подписан каждый файл суры и какая у него обложка, сразу на всех сурах. -->
         <div id="rcMeta" class="panel meta">
           <h2>Данные записей</h2>
@@ -92,9 +108,6 @@
               <div id="rcPrevAlbum" class="muted small"></div>
             </div>
           </div>
-          <label class="lbl">Кто читает латиницей</label>
-          <input id="rcEn" class="field" type="text" maxlength="60" placeholder="Например: Mishary Rashid Alafasy" aria-label="Имя чтеца латиницей" />
-          <button id="rcTr" class="link">Перевести имя на другие языки</button>
           <label class="lbl">Язык подписей</label>
           <div class="chips" id="rcLang">
             <button data-v="ru" class="chip">Русский</button>
@@ -119,14 +132,6 @@
           <p id="rcApplyNote" class="muted small"></p>
           <button id="rcTags" class="link">Посмотреть, что вшито в файлах</button>
           <p id="rcTagsNote" class="muted small"></p>
-        </div>
-        <input id="rcFiles" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac" class="hidden" />
-        <button id="rcPick" class="primary wide">Выбрать файлы сур или джузов</button>
-        <div id="rcPickBox" class="panel hidden">
-          <div class="row"><h2 id="rcPickSum"></h2><button id="rcClear" class="link">Очистить</button></div>
-          <p class="muted small">Сура узнаётся по имени файла (002.mp3, Al-Baqarah.mp3), джуз тоже (Juz 18.mp3): из джуза возьмём суры, которых нет отдельными файлами. Не закрывайте страницу, пока идёт загрузка.</p>
-          <ul id="rcPicked" class="list plain"></ul>
-          <button id="rcUpload" class="primary wide"></button>
         </div>
         <div class="panel">
           <h2 id="rcSum"></h2>
@@ -185,7 +190,7 @@
     <button data-tab="reciters">Чтецы</button>
     <button data-tab="errors">Ошибки</button>
   </nav>
-  <script src="./admin.js?v=20261222eleven"></script>
-  <script src="./reciters.js?v=20261220meta"></script>
+  <script src="./admin.js?v=20261224chtets"></script>
+  <script src="./reciters.js?v=20261224chtets"></script>
 </body>
 </html>

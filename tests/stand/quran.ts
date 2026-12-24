@@ -17,6 +17,7 @@ import { cutArgs, keptParts, wordSegments } from "../../media-engine/src/align.t
 import { recStyles } from "../../media-engine/src/recording.ts";
 import { quran } from "../../apps/worker/src/api/quran.ts";
 import { factory } from "../../apps/worker/src/factory/api.ts";
+import { admin } from "../../apps/worker/src/api/admin.ts";
 import { textReels } from "../../apps/worker/src/api/text-reels.ts";
 import { library } from "../../apps/worker/src/api/library.ts";
 import { runLibraryMessage } from "../../apps/worker/src/lib/tafsir-library.ts";
@@ -299,6 +300,17 @@ for (const [i, l] of CARDS.entries()) for (const f of ["v", "h"]) {
 for (let n = 1; n <= 7; n++) for (const r of ["ar.alafasy", "own.stand"]) stored.set(`quran-cache/audio/${r}/${n}.mp3`, fs.readFileSync(path.join(here, "page/ayah.mp3")));
 stored.set("quran-own/own.stand/timing/001.json", JSON.stringify({ ayahs: Array.from({ length: 7 }, (_, i) => ({ from: i * 5, to: i * 5 + 5, start: i * 5 + 0.2, end: i * 5 + 4.8, joined: i === 2 })) }));
 
+// «Свои чтецы» (загрузка в админке, `/admin/?tab=reciters`): с STAND_RECITERS=1 два чтеца с готовыми сурами, имена почти
+// одинаковые; у второго нет Аль-Фатихи.
+if (process.env.STAND_RECITERS) {
+  const rec = db.prepare(`INSERT INTO own_reciters (id, name_ru, name_ar, public, created_by, created_at) VALUES (?, ?, '', 0, ?, ?)`);
+  const sur = db.prepare(`INSERT INTO own_reciter_surahs (reciter_id, surah, src_key, file_name, bytes, status, duration, updated_at) VALUES (?, ?, ?, ?, 5000000, 'ready', 600, 1)`);
+  for (const [id, name, from] of [["own.stand", "Неизвестный исполнитель", 1], ["own.standtwo", "Неизвестный исполнитель 2", 78]] as const) {
+    rec.run(id, name, USER, from);
+    for (let s = from; s <= 114; s++) sur.run(id, s, `quran-own/${id}/surah/${String(s).padStart(3, "0")}.mp3`, `${String(s).padStart(3, "0")}.mp3`);
+  }
+}
+
 // «Мои стили» карточками в ленте (Mi 2026-12-20): с STAND_MY_STYLES=1 у человека два своих стиля — «Мой 22» (готовый вид
 // с другим цветом и обводкой), «Перевод сверху» (перевод над аятом, блок не по центру) и «Из стандартного» (стандартный стиль
 // Корана, как его сохраняет редактор: блок не по центру, перевод под аятом), как их сохраняет редактор.
@@ -318,6 +330,7 @@ api.use("*", async (c, next) => { c.set("user", { id: USER }); await next(); });
 api.post("/quran/timeline", (c) => c.json({ error: "stand" }, 502));
 api.route("/quran", quran);
 api.route("/factory", factory);
+api.route("/admin", admin);
 api.route("/library", library);
 api.route("/text-reels", textReels);
 api.get("/fonts", (c) => c.json(JSON.parse(fs.readFileSync(path.join(here, "page/fonts.json"), "utf8"))));
@@ -426,6 +439,7 @@ http.createServer(async (req, res) => {
     const file = u.startsWith("/stand/fonts/") ? path.join(fontsDir, path.basename(u))
       : u.startsWith("/stand/") ? path.join(here, "page", path.basename(u))
       : u.startsWith("/photos/") && photosDir ? path.join(photosDir, path.basename(u))
+      : u.startsWith("/admin/") ? path.join(app, "../admin", u.endsWith("/") ? "index.html" : path.basename(u))
       : u.startsWith("/app/") ? path.join(app, path.normalize(u.slice(5)).replace(/^(\.\.[/\\])+/, ""), u.endsWith("/") ? "index.html" : "")
       : null;
     if (!file || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, "text/plain", "not found");

@@ -20,6 +20,13 @@ const ICON_TUNE = '<svg class="rc-tune" viewBox="0 0 24 24" aria-hidden="true"><
 const ICON_NOTE = svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', "or-noteic");
 const ICON_CHECK = svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', "rc-ck");
 
+const OWN_GROUP = "Свои чтецы";
+/** «114 сур», «1 сура», «42 суры»: сколько сур готово у своего чтеца. По числу видно, кто есть кто, если имена одинаковы. */
+export function surahCount(n) {
+  const d = n % 10, h = n % 100;
+  return `${n} ${h > 10 && h < 20 ? "сур" : d === 1 ? "сура" : d > 1 && d < 5 ? "суры" : "сур"}`;
+}
+
 /** Чтецы, которых слушали за последние 10 часов (на этом устройстве). */
 export function heardRecently(now = Date.now()) {
   try {
@@ -36,17 +43,22 @@ export function rememberHeard(id, now = Date.now()) {
   } catch { /* приватный режим: значок просто не появится */ }
 }
 
-/** Порядок в шторке: сначала чтецы со временем слов, внутри групп как в списке сервера. */
-export function reciterGroups(list) {
+/**
+ * Порядок в шторке: сначала чтецы со временем слов, внутри групп как в списке сервера. `ownGroup` — свои чтецы (целые
+ * суры, загружены в админке) отдельной группой: у кого есть их загрузка (Mi 2026-12-24: «пропала функция загрузить чтецов»).
+ */
+export function reciterGroups(list, ownGroup = false) {
   // «Своя запись» (Mi 2026-12-16): записи пользователя отдельной группой сверху.
   // Запись из коллекции «Аяты по темам» — своей группой (она в списке, только пока выбрана).
-  const recs = list.filter((r) => r.rec && !r.col), cols = list.filter((r) => r.col), rest = list.filter((r) => !r.rec);
+  const recs = list.filter((r) => r.rec && !r.col), cols = list.filter((r) => r.col);
+  const own = ownGroup ? list.filter((r) => r.own && !r.rec) : [], rest = list.filter((r) => !r.rec && !own.includes(r));
   return [
     { title: "Мои записи", items: recs },
     { title: "Из коллекции", items: cols },
+    { title: OWN_GROUP, items: own },
     { title: "С подсветкой слова", items: rest.filter((r) => r.hl) },
     { title: rest.some((r) => r.hl) ? "Остальные" : recs.length ? "Чтецы" : "", items: rest.filter((r) => !r.hl) },
-  ].filter((g) => g.items.length);
+  ].filter((g) => g.items.length || (ownGroup && g.title === OWN_GROUP));
 }
 
 /**
@@ -112,9 +124,10 @@ export function missingSurahs(r, need = []) {
 /**
  * Шторка со списком. `onPick(id)` — выбран чтец (шторка закрывается сама). `need` — суры выбранных аятов, `rows` — сами
  * аяты (для своих записей). `onAddOwn` — есть «＋ Своя запись» (открывает свою шторку). `onEditOwn(recId)` — кнопка
- * настроек у своей записи: её шторка сразу на записи (имя, склейки, «Послушать нарезку»).
+ * настроек у своей записи: её шторка сразу на записи (имя, склейки, «Послушать нарезку»). `onReciters(id)` — раздел
+ * «Чтецы» админки (только админам): без id загрузить нового чтеца, с id — его имя, обложка и догрузка сур.
  */
-export function openReciters({ list, value, onPick, need = [], rows = [], onAddOwn = null, onEditOwn = null }) {
+export function openReciters({ list, value, onPick, need = [], rows = [], onAddOwn = null, onEditOwn = null, onReciters = null }) {
   if (open) return;
   const heard = heardRecently();
   const root = el("div", "rc-sheet");
@@ -125,18 +138,20 @@ export function openReciters({ list, value, onPick, need = [], rows = [], onAddO
   const grab = el("div", "rc-grab");
   const head = el("div", "rc-head", "Кто читает");
   const scroll = el("div", "rc-scroll");
-  const groups = reciterGroups(list);
+  const groups = reciterGroups(list, Boolean(onReciters));
   if (onAddOwn && !groups.some((g) => g.title === "Мои записи")) groups.unshift({ title: "Мои записи", items: [] });
   for (const g of groups) {
     if (g.title) scroll.append(el("div", "rc-sec", g.title));
     const grp = el("div", "rc-grp");
-    if (g.title === "Мои записи" && onAddOwn) {
+    const addRow = (text, sub, run) => {
       const add = el("button", "rc-row or-add");
       add.type = "button";
-      add.append(el("span", "rc-name", "＋ Добавить запись"));
-      add.onclick = () => { tg()?.HapticFeedback?.selectionChanged?.(); close(); onAddOwn(); };
+      add.append(el("span", "rc-name", text), el("span", "rc-miss", sub));
+      add.onclick = () => { tg()?.HapticFeedback?.selectionChanged?.(); close(); run(); };
       grp.append(add);
-    }
+    };
+    if (g.title === "Мои записи" && onAddOwn) addRow("＋ Добавить запись", "отдельные аяты", onAddOwn);
+    if (g.title === OWN_GROUP) addRow("＋ Загрузить чтеца", "целые суры", () => onReciters(""));
     for (const r of g.items) {
       const miss = (r.rec ? missingAyahs(r, rows) : missingSurahs(r, need)).length > 0;
       const b = el("button", `rc-row${r.id === value ? " on" : ""}${miss ? " off" : ""}`);
@@ -144,26 +159,38 @@ export function openReciters({ list, value, onPick, need = [], rows = [], onAddO
       // Своя запись — с обложкой из файла (или той, что поставил пользователь), без неё нота; время записи в углу.
       // Свой чтец со своей обложкой из админки (Mi 2026-12-20) — тоже квадратик слева.
       if (r.rec || (r.own && r.cover)) b.append(recThumb(r));
-      b.append(el("span", "rc-name", r.title));
+      const name = el("span", "rc-name", r.title);
+      b.append(name);
+      // В «Своих чтецах» под именем видно, сколько сур готово: у двух чтецов с одним именем иначе не понять, кто есть кто.
+      const manage = r.own && !r.rec && onReciters;
+      const sub = manage ? el("small", "", surahCount((r.surahs || []).length) + (miss ? " · нет этой суры" : "")) : null;
+      if (sub) { b.classList.add("rc-two"); name.append(sub); }
       // Своего чтеца без нужной суры не выбрать: тусклая строка и короткая причина справа.
       // Своя запись выбирается и с другими аятами: её аяты ставятся вместе с ней (как «Поставить чтецом» в её шторке).
       if (miss && r.rec) b.append(el("span", "rc-miss", rangesShort(r.ranges)));
-      else if (miss) { b.disabled = true; b.append(el("span", "rc-miss", "нет этой суры")); }
+      // Строка с шестерёнкой не выключается: через неё недостающую суру и догружают (нажатие на имя ничего не выбирает).
+      else if (miss && !manage) { b.disabled = true; b.append(el("span", "rc-miss", "нет этой суры")); }
       const icons = el("span", "rc-icons");
       if (r.hl) icons.insertAdjacentHTML("beforeend", ICON_WORDS);
       if (heard.has(r.id)) icons.insertAdjacentHTML("beforeend", ICON_HEARD);
-      b.append(icons);
+      (sub || b).append(icons); // у своего чтеца значки в строке под именем: имени остаётся вся ширина
       b.insertAdjacentHTML("beforeend", r.id === value ? ICON_CHECK : '<span class="rc-ck"></span>');
       // Настройки своей записи (Mi 2026-12-16 не нашёл «Склейки»): ползунки, справа от галочки, поле касания 44 px.
-      if (r.rec && r.recId && onEditOwn) {
+      const edit = r.rec && r.recId && onEditOwn ? ["Настройки записи: имя, склейки", () => onEditOwn(r.recId)]
+        : manage ? ["Настройки чтеца: имя, обложка, суры", () => onReciters(r.id)] : null;
+      if (edit) {
         const gear = el("span", "rc-edit");
         gear.innerHTML = ICON_TUNE;
         gear.setAttribute("role", "button");
-        gear.setAttribute("aria-label", "Настройки записи: имя, склейки");
-        gear.onclick = (e) => { e.stopPropagation(); tg()?.HapticFeedback?.selectionChanged?.(); close(); onEditOwn(r.recId); };
+        gear.setAttribute("aria-label", edit[0]);
+        gear.onclick = (e) => { e.stopPropagation(); tg()?.HapticFeedback?.selectionChanged?.(); close(); edit[1](); };
         b.append(gear);
       }
-      b.onclick = () => { tg()?.HapticFeedback?.selectionChanged?.(); close(); if (r.id !== value || miss) onPick(r.id, miss && r.rec ? r.ranges : null); };
+      b.onclick = () => {
+        if (miss && !r.rec) return;
+        tg()?.HapticFeedback?.selectionChanged?.(); close();
+        if (r.id !== value || miss) onPick(r.id, miss && r.rec ? r.ranges : null);
+      };
       grp.append(b);
     }
     scroll.append(grp);

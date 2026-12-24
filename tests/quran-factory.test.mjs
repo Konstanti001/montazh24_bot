@@ -76,7 +76,8 @@ test("порядок завода (Mi 2026-12-23): главная с конве�
 
 test("новый тред по семи шагам Mi (2026-12-23): чтец, начало, нарезка, расписание, выход с проверкой — до экрана вида", () => {
   for (const id of ["nReciter", "juz", "sSurah", "nCut", "perDay", "nAuto", "nCheck"]) assert.ok(cyc.includes(`id="${id}"`) || cyc.includes(`toggle("${id}"`), `нет поля ${id}`);
-  assert.match(cyc, /opt\(M\.reciters\.map\(\(r\) => \[r\.id, r\.title\]\), reciter\)/, "чтец из нашего списка");
+  assert.match(cyc, /opt\(M\.reciters\.map\(\(r\) => \[r\.id, reciterName\(M, r\)\]\), reciter\)/, "чтец из нашего списка");
+  assert.match(cyc, /M\.admin \? `<a class="li" href="\/admin\/\?tab=reciters&back=/, "под чтецом вход в загрузку своего чтеца (Mi 2026-12-24)");
   assert.match(cyc, /toggle\("nAuto", true, "Автомонтаж"/, "автомонтаж у треда чтения включён сразу");
   assert.match(cyc, /toggle\("nCheck", true, "Проверка перед выходом"/, "проверка перед выходом включена, пока Mi сам её не выключит");
   assert.match(cyc, /api\("\/factory\/cycles", \{ method: "POST", body: JSON\.stringify\(\{ name, settings: st \}\) \}\)/);
