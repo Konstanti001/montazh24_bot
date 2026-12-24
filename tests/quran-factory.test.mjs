@@ -175,3 +175,16 @@ test("платный диктор читает только по «Озвучи�
   assert.match(fz, /page\.voice\(text, p\.state === "voiced"\)/);
   assert.match(fz, /data-a="say"/);
 });
+
+test("просмотр ролика (Mi 2026-12-24): свои кнопки вместо системных — пауза нажатием и удержанием, полоска времени, звук", () => {
+  const mv = read("mediaviewer.js"), pub = read("publish/publish.js");
+  assert.match(pub, /on\(box, "\[data-play\]", \(\) => openViewer\(/, "ролик в «Публикациях» открывается общим просмотром");
+  assert.match(mv, /controls: false/, "системные кнопки видео выключены: в Telegram на iPhone они не показывались");
+  assert.match(mv, /else if \(tap && vc\) \{ vc\.toggle\(\);/, "нажатие на кадр ставит паузу и снимает её");
+  assert.match(mv, /held = \{ play: !media\.paused \}; root\.classList\.add\("held"\); media\.pause\(\);/, "палец задержан — пауза");
+  assert.match(mv, /if \(play && media\?\.tagName === "VIDEO"\) media\.play\(\)/, "отпустил — играет дальше, если играло");
+  assert.match(mv, /\.mv\.held \.mv-top, \.mv\.held \.mv-ctl, \.mv\.held \.mv-big \{ opacity: 0; \}/, "пока палец держит паузу, на кадре ничего лишнего");
+  for (const c of ["mv-pp", "mv-seek", "mv-t", "mv-snd"]) assert.ok(mv.includes(`class="${c}"`), `нет ${c}`);
+  assert.match(mv, /\.mv-ctl button \{[^}]*width: 44px; height: 44px;/, "кнопки под палец: 44 px");
+  assert.match(mv, /fill\.style\.transform = `scaleX\(\$\{k\}\)`/, "полоска двигается только transform");
+});
