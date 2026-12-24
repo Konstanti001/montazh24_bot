@@ -42,6 +42,8 @@ export const AUTO_TALK_MAX = 90;
 /** Characters of the commentary for `sec` seconds of speech (about 14 a second, as `estimateSeconds`). */
 export const talkChars = (sec: number) => Math.max(300, Math.min(6000, Math.round(sec * 14)));
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+/** A thread's own title and description of its posts, with the insertions in braces (`publish-template.ts`). */
+export const POST_TITLE_MAX = 200, POST_TEXT_MAX = 900;
 /** How many reels a day a thread may put out (Mi 2026-12-24: «там надо сделать выбор»): 2053 topics are 13–14 months at five a day. */
 export const PER_DAY_MAX = 5;
 const place = z.object({ surah: z.number().int().min(1).max(114), ayah: z.number().int().min(1).max(286) })
@@ -124,6 +126,12 @@ export const CycleSettingsSchema = z.object({
    * when the owner presses the button; started, the thread goes from its first topic as if there were no trial.
    */
   trial: z.boolean().default(false),
+  /**
+   * How the thread's reels are called and described in the social networks (Mi 2026-12-24: «отредактировать название в
+   * соцсетях, описание… чтобы подстановки были»): one text with insertions for all of them. null: our own title
+   * («Коран по темам: …») and the common template of «Публикации». Changed by its own request, not with the settings.
+   */
+  post: z.object({ title: z.string().max(POST_TITLE_MAX).nullable(), text: z.string().max(POST_TEXT_MAX).nullable() }).nullable().default(null),
 });
 export type CycleSettings = z.infer<typeof CycleSettingsSchema>;
 export const parseCycleSettings = (x: unknown): CycleSettings => CycleSettingsSchema.parse(x ?? {});

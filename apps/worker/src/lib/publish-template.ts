@@ -4,7 +4,7 @@
  * одобрил Mi: сначала сура и мысль ролика, потом источники, чтец и тафсиры, и только в конце короткий блок о себе.
  * Значения вставок считает `quranPost` (`publish-caption.ts`), правится шаблон в «Публикациях».
  */
-import { DALIL_BOT } from "@montazher/shared";
+import { DALIL_BOT, POST_TITLE_MAX } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { isOwner } from "./db.ts";
 import { PublishError } from "./publish-types.ts";
@@ -14,6 +14,7 @@ export interface PostTemplate { text: string; /** The person's own link for {с�
 /** The insertions, in the order the panel offers them. */
 export const TEMPLATE_FIELDS = [
   { id: "сура", name: "Сура и аяты" },
+  { id: "тема", name: "Тема" },
   { id: "мысль", name: "О чём ролик" },
   { id: "источники", name: "Источники" },
   { id: "чтец", name: "Чтец" },
@@ -22,8 +23,24 @@ export const TEMPLATE_FIELDS = [
   { id: "бот", name: "Ссылка на бота" },
   { id: "хэштеги", name: "Хэштеги" },
 ] as const;
-export type TemplateField = (typeof TEMPLATE_FIELDS)[number]["id"];
+/**
+ * The insertions of a title (Mi 2026-12-24: «чтобы подстановки были, чтобы можно было выбрать»): every one stands by itself
+ * («Сура 78», «Ан-Наба», «аяты 1–5»), so any of them can be left out. The page keeps the same order (`posttitle.js`).
+ */
+export const TITLE_FIELDS = [
+  { id: "тема", name: "Тема" },
+  { id: "номер суры", name: "Номер суры" },
+  { id: "название суры", name: "Название суры" },
+  { id: "аяты", name: "Аяты" },
+  { id: "чтец", name: "Чтец" },
+] as const;
+export type PostField = (typeof TEMPLATE_FIELDS)[number]["id"] | (typeof TITLE_FIELDS)[number]["id"];
+export type PostValues = Record<PostField, string>;
 export const TEMPLATE_MAX = 900, SITE_MAX = 200;
+/** YouTube takes 100 letters of a title; the other platforms are given the same one. */
+export const TITLE_MAX = 100;
+/** The title of every reel of a «Коран по темам» thread until the owner writes another one (Mi 2026-12-24: «везде в ролике должно быть название „Коран по темам“»). */
+export const TOPICS_TITLE = "Коран по темам: {тема} · {номер суры} {название суры}, {аяты}";
 
 const HEAD = "{сура}\n{мысль}\n\nИсточники и тафсир этого ролика: {источники}\n\nЧтец: {чтец}\n{тафсир}";
 /** Anyone's channel: nothing about the owner of the bot. */
@@ -40,12 +57,15 @@ export const OWNER_TEMPLATE: PostTemplate = {
 export const defaultTemplate = (env: Pick<Env, "OWNER_ID">, uid: number): PostTemplate => (isOwner(env, uid) ? OWNER_TEMPLATE : PLAIN_TEMPLATE);
 
 const FIELD = /\{([^{}\n]*)\}/g;
-const fieldId = (s: string): TemplateField | null => {
-  const t = s.trim().toLowerCase().replace(/ё/g, "е");
-  return TEMPLATE_FIELDS.find((f) => f.id === t)?.id ?? null;
+const KNOWN: readonly PostField[] = [...TEMPLATE_FIELDS, ...TITLE_FIELDS].map((f) => f.id);
+const fieldId = (s: string): PostField | null => {
+  const t = s.trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ");
+  return KNOWN.find((id) => id === t) ?? null;
 };
+/** A text no longer than `max`, cut between words. */
+export const cut = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1).replace(/\s+\S*$/, "").replace(/[\s,.;:—–-]+$/, "")}…`);
 /** The text with the insertions filled in; a line with an empty one is left out, and no more than one blank line stays. */
-export function fillTemplate(text: string, values: Record<TemplateField, string>): string {
+export function fillTemplate(text: string, values: PostValues): string {
   return text.split("\n").flatMap((line) => {
     let empty = false;
     const out = line.replace(FIELD, (m, name: string) => {
@@ -58,13 +78,57 @@ export function fillTemplate(text: string, values: Record<TemplateField, string>
   }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+/** What parts of a title stand between: «: », « · », «, », « — »; two of them in a row lose a space, so it is put back. */
+const TITLE_SEP = /(\s*[·•|;]\s*|:\s+|,\s*|\s+[-–—]\s+)/;
+const spaced = (sep: string) => sep.trim().replace(/[·•|–—-]/, " $&") + " ";
+/**
+ * The title with the insertions filled in. A part between two separators whose insertions are all empty is left out with
+ * its separator, as a line of a description is («…, {аяты}» of a whole surah). Too long a title gets a shorter theme.
+ * The page counts the same while the owner types (`fillTitle` in posttitle.js; `tests/post-title.test.mjs` compares them).
+ */
+export function fillTitle(text: string, values: Partial<PostValues>, max = TITLE_MAX): string {
+  const make = (v: Partial<PostValues>): string => {
+    const parts = text.split(TITLE_SEP);
+    let out = "";
+    for (let i = 0; i < parts.length; i += 2) {
+      let has = 0, full = 0;
+      const part = parts[i]!.replace(FIELD, (m, name: string) => {
+        const id = fieldId(name);
+        if (!id) return m;
+        has++;
+        if (v[id]) full++;
+        return v[id] ?? "";
+      }).replace(/\(\s*\)|«\s*»|"\s*"/g, "").replace(/\s+/g, " ").trim();
+      if (part && (full || !has)) out += (out ? spaced(parts[i - 1]!) : "") + part;
+    }
+    // A bracket whose pair went away with an empty part.
+    const n = (c: string) => out.split(c).length;
+    return `${out}${")".repeat(Math.max(0, n("(") - n(")")))}${"»".repeat(Math.max(0, n("«") - n("»")))}`;
+  };
+  const whole = make(values), theme = values["тема"] ?? "", room = max - (whole.length - theme.length);
+  if (whole.length <= max) return whole;
+  return cut(theme && room >= 12 ? make({ ...values, "тема": cut(theme, room) }) : whole, max);
+}
+
+/** Insertions that are not on the list are named: a slip of the finger would go out as it is. */
+function checkFields(text: string, list: readonly { id: PostField }[], known: readonly PostField[] = list.map((f) => f.id)): void {
+  for (const m of text.matchAll(FIELD)) {
+    const id = fieldId(m[1]!);
+    if (!id || !known.includes(id)) throw new PublishError(`Такой вставки нет: ${m[0]}. Есть ${list.map((f) => `{${f.id}}`).join(", ")}.`);
+  }
+}
 /** The person's template as it may be kept: null for an empty one (the original comes back); a wrong insertion is named. */
 export function cleanTemplate(raw: string): string | null {
   const text = raw.replace(/\r/g, "").replace(/[<>]/g, "").trim();
   if (text.length > TEMPLATE_MAX) throw new PublishError(`Шаблон длиннее ${TEMPLATE_MAX} знаков: описание не поместится в Telegram и Pinterest.`);
-  for (const m of text.matchAll(FIELD)) {
-    if (!fieldId(m[1]!)) throw new PublishError(`Такой вставки нет: ${m[0]}. Есть ${TEMPLATE_FIELDS.map((f) => `{${f.id}}`).join(", ")}.`);
-  }
+  checkFields(text, TEMPLATE_FIELDS, KNOWN);
+  return text || null;
+}
+/** The title of a thread's reels as it may be kept: one line, null for an empty one (the original comes back). */
+export function cleanTitle(raw: string): string | null {
+  const text = raw.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
+  if (text.length > POST_TITLE_MAX) throw new PublishError("Название слишком длинное: YouTube берёт 100 знаков.");
+  checkFields(text, TITLE_FIELDS);
   return text || null;
 }
 /** «@name», «t.me/name», «site.ru/page» → a whole https address; null for an empty one. */

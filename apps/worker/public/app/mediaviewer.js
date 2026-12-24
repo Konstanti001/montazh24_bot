@@ -12,6 +12,9 @@
 // its `at` second; `onClose(second)` gets the place it was closed at.
 //
 // mountPlayer(box, { url, sec }): the same controls on a page, in the clip's own frame.
+//
+// Both take `layer`, the screen of a social network over the clip (`shortsLayer` in ytlayer.js). It is put into the clip's
+// frame and dresses the frame itself; in the viewer a capsule beside ✕ switches it.
 import { pushBack } from "./backstack.js";
 
 const tg = window.Telegram?.WebApp;
@@ -20,12 +23,17 @@ const CSS = `
 .mv { position: fixed; inset: 0; z-index: 1000; background: #000; display: flex; flex-direction: column;
   touch-action: none; user-select: none; -webkit-user-select: none; animation: mvIn .18s ease-out; }
 @keyframes mvIn { from { opacity: 0; } to { opacity: 1; } }
-.mv-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between;
+.mv-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px;
   padding: calc(max(env(safe-area-inset-top, 0px), var(--tg-top, 0px)) + 10px) 12px 10px; z-index: 2; background: linear-gradient(rgba(0,0,0,.6), transparent); }
-.mv-top .mv-n { color: #fff; font-size: 14px; opacity: .8; }
+.mv-top .mv-n { margin-right: auto; color: #fff; font-size: 14px; opacity: .8; }
+.mv-top .mv-lay { width: auto; height: 40px; margin: 0; padding: 0 14px; border: 0; border-radius: 20px; background: rgba(255,255,255,.14); color: #fff; font-size: 14px; font-weight: 600; }
+.mv-top .mv-lay[aria-pressed="true"] { background: #fff; color: #0F0F0F; }
 .mv-x { width: 40px; height: 40px; margin: 0; padding: 0; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; font-size: 20px; line-height: 1; border: 0; }
 .mv-stage { flex: 1; position: relative; overflow: hidden; display: grid; place-items: center; }
 .mv-stage img, .mv-stage video { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: 0 0; will-change: transform; }
+.mv.lay .mv-stage { container-type: size; }
+.mv-fr { position: relative; display: grid; place-items: center; width: 100%; height: 100%; }
+.mv-fr.yt { width: min(100cqw, 100cqh * 440 / 956); height: auto; }
 .mv-load { position: absolute; color: #fff; opacity: .6; font-size: 14px; }
 .mv-bar, .mv-bar button { box-sizing: border-box; }
 .mv-bar { display: flex; gap: 8px; padding: 10px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); background: rgba(0,0,0,.75); }
@@ -139,7 +147,7 @@ function videoControls(root, stage, v, { sec = 0, ready = () => v.readyState >= 
  * button in the top right corner opens the viewer from the same second and brings the place back. Nothing plays by
  * itself; the page pauses the returned <video> when it hides it. `sec`: the length, when the page already knows it.
  */
-export function mountPlayer(box, { url, sec = 0 }) {
+export function mountPlayer(box, { url, sec = 0, layer = null }) {
   addCss();
   box.classList.add("mv-in");
   box.innerHTML = `<video playsinline webkit-playsinline preload="metadata"></video><i class="mv-wait"></i><button type="button" class="mv-full" aria-label="На весь экран">${IC.full}</button>`;
@@ -157,21 +165,22 @@ export function mountPlayer(box, { url, sec = 0 }) {
   v.addEventListener("play", () => wait(v.readyState < 3));
   v.addEventListener("waiting", () => wait(!v.paused));
   for (const ev of ["playing", "pause", "error"]) v.addEventListener(ev, () => wait(false));
-  v.onclick = vc.toggle;
+  v.onclick = () => { if (!layer?.about(false)) vc.toggle(); };
+  layer?.mount(box);
   box.querySelector(".mv-full").onclick = () => {
     v.pause();
-    openViewer({ list: () => [{ url, type: "video", at: begun ? v.currentTime : 0 }], onClose: (t) => { begun = true; v.currentTime = t; } });
+    openViewer({ list: () => [{ url, type: "video", at: begun ? v.currentTime : 0 }], layer, onClose: (t) => { begun = true; v.currentTime = t; } });
   };
   v.src = `${url}#t=0.9`;
   return v;
 }
 
-export function openViewer({ list, index = 0, key = (x) => x.url, actions = () => [], onClose = () => {} }) {
+export function openViewer({ list, index = 0, key = (x) => x.url, actions = () => [], layer = null, onClose = () => {} }) {
   addCss();
   let i = index;
   let curKey = key(list()[i] ?? {});
-  const root = document.createElement("div"); root.className = "mv";
-  root.innerHTML = `<div class="mv-top"><span class="mv-n"></span><button type="button" class="mv-x" aria-label="Закрыть">✕</button></div>
+  const root = document.createElement("div"); root.className = layer ? "mv lay" : "mv";
+  root.innerHTML = `<div class="mv-top"><span class="mv-n"></span>${layer ? `<button type="button" class="mv-lay">${layer.name}</button>` : ""}<button type="button" class="mv-x" aria-label="Закрыть">✕</button></div>
     <div class="mv-stage"></div><div class="mv-bar"></div>
     <button type="button" class="mv-nav l" aria-label="Назад">‹</button><button type="button" class="mv-nav r" aria-label="Дальше">›</button>`;
   const stage = root.querySelector(".mv-stage"), bar = root.querySelector(".mv-bar"), num = root.querySelector(".mv-n");
@@ -183,8 +192,11 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
   const releaseBack = pushBack(onBack);
   document.body.append(root);
 
-  let media = null, z = { s: 1, x: 0, y: 0 }, vc = null;
-  const apply = () => { if (media) media.style.transform = `translate(${z.x}px, ${z.y}px) scale(${z.s})`; };
+  // `frame`: what the fingers move — the picture itself, or the clip together with the layer over it.
+  let media = null, frame = null, z = { s: 1, x: 0, y: 0 }, vc = null, unlayer = null;
+  const apply = () => { if (media) frame.style.transform = `translate(${z.x}px, ${z.y}px) scale(${z.s})`; };
+  const lay = root.querySelector(".mv-lay");
+  if (lay) lay.onclick = () => layer.toggle();
 
   function show() {
     const items = list();
@@ -196,6 +208,7 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
     root.querySelector(".mv-nav.l").style.visibility = i > 0 ? "" : "hidden";
     root.querySelector(".mv-nav.r").style.visibility = i < items.length - 1 ? "" : "hidden";
     if (!media || media.dataset.key !== curKey) {
+      unlayer?.(); unlayer = null;
       stage.innerHTML = ""; vc = null; root.classList.remove("paused", "held");
       const load = document.createElement("div"); load.className = "mv-load"; load.textContent = "Загружаю…";
       stage.append(load);
@@ -217,9 +230,12 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
       media.onerror = () => { load.textContent = "Не удалось открыть"; };
       media.dataset.key = curKey;
       if (!media.src) media.src = it.at ? `${it.url}#t=${it.at.toFixed(2)}` : it.url;
-      stage.append(media);
+      frame = media;
+      if (layer && it.type === "video") { frame = document.createElement("div"); frame.className = "mv-fr"; frame.append(media); }
+      stage.append(frame);
       // The tap that opened the viewer lets the clip play with sound, whatever the phone thinks of autoplay.
-      if (it.type === "video") { vc = videoControls(root, stage, media); media.play().catch(() => {}); }
+      if (it.type === "video") { vc = videoControls(root, frame === media ? stage : frame, media); media.play().catch(() => {}); }
+      if (frame !== media) unlayer = layer.mount(frame, { full: true, onChange: (on) => lay.setAttribute("aria-pressed", String(on)) });
       z = { s: 1, x: 0, y: 0 }; apply();
     }
     bar.innerHTML = "";
@@ -233,13 +249,14 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
   }
   function go(d) {
     const items = list(), n = i + d;
-    if (n < 0 || n >= items.length) { media && (media.style.transition = "transform .2s"); z.x = 0; apply(); return; }
+    if (n < 0 || n >= items.length) { media && (frame.style.transition = "transform .2s"); z.x = 0; apply(); return; }
     try { tg?.HapticFeedback?.selectionChanged?.(); } catch { /* old Telegram */ }
     i = n; curKey = key(items[n]); show();
   }
   function close() {
     clearTimeout(holdT);
     const at = media?.tagName === "VIDEO" ? media.currentTime : 0;
+    unlayer?.(); layer?.about(false);
     root.remove();
     document.body.style.cssText = body; window.scrollTo(0, y);
     releaseBack();
@@ -286,10 +303,10 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
     z.s = Math.max(1, Math.min(5, s)); z.x = px - lx * z.s; z.y = py - ly * z.s;
   };
   stage.addEventListener("pointerdown", (e) => {
-    if (e.target.closest(".mv-ctl")) return; // our controls of the clip work by themselves
+    if (e.target.closest(".mv-ctl, [data-own]")) return; // our controls of the clip and the layer's own work by themselves
     stage.setPointerCapture?.(e.pointerId);
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (media) media.style.transition = "";
+    if (media) frame.style.transition = "";
     if (pts.size === 1) start = { x: e.clientX, y: e.clientY, z: { ...z }, t: Date.now(), mode: null };
     clearTimeout(holdT); holdT = 0;
     if (pts.size === 1 && media?.tagName === "VIDEO") {
@@ -325,16 +342,16 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
     pts.delete(e.pointerId);
     if (holdEnd()) { start = null; return; }
     if (!start || !media) return;
-    if (start.mode === "pinch") { if (pts.size === 0) { clampPan(); media.style.transition = "transform .2s"; apply(); start = null; } return; }
+    if (start.mode === "pinch") { if (pts.size === 0) { clampPan(); frame.style.transition = "transform .2s"; apply(); start = null; } return; }
     const dx = e.clientX - start.x, dy = e.clientY - start.y;
-    media.style.transition = "transform .2s";
+    frame.style.transition = "transform .2s";
     const tap = Math.hypot(dx, dy) < 10 && Date.now() - start.t < 300;
     if (tap && media.tagName === "IMG") {
       // double tap: zoom in where tapped, or back out
       if (Date.now() - lastTap < 320) { lastTap = 0; if (z.s > 1) z = { s: 1, x: 0, y: 0 }; else zoomAt(2.5, e.clientX, e.clientY); clampPan(); }
       else lastTap = Date.now();
       apply();
-    } else if (tap && vc) { vc.toggle(); z = { s: 1, x: 0, y: 0 }; apply(); }
+    } else if (tap && vc) { if (!layer?.about(false)) vc.toggle(); z = { s: 1, x: 0, y: 0 }; apply(); }
     else if (z.s > 1) { clampPan(); apply(); }
     else if (start.mode === "h" && Math.abs(dx) > 60) go(dx < 0 ? 1 : -1);
     else if (start.mode === "v" && dy > 100) return close();

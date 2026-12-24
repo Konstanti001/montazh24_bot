@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dalilBooks, SURAH_AYAHS, SURAH_NAMES } from "@montazher/shared";
 import { markLinks, phraseOf, placeName, plainLinks, quranPost, reelTitle, underTitle, wordLinks } from "../src/lib/publish-caption.ts";
-import { cleanSite, cleanTemplate, defaultTemplate, fillTemplate, OWNER_TEMPLATE, TEMPLATE_FIELDS } from "../src/lib/publish-template.ts";
+import { cleanSite, cleanTemplate, cleanTitle, defaultTemplate, fillTemplate, fillTitle, OWNER_TEMPLATE, TEMPLATE_FIELDS, TOPICS_TITLE } from "../src/lib/publish-template.ts";
 import { captionOf, PLATFORMS, postTexts } from "../src/lib/publish.ts";
 
 const keys = (s: number, ...n: number[]) => n.map((a) => ({ key: `${s}:${a}` }));
@@ -31,6 +31,36 @@ test("название: тема аятов впереди, для любого 
     }
   });
   assert.ok(reelTitle("слово ".repeat(40), keys(2, 255)).length <= 100);
+});
+
+test("название из вставок (Mi 2026-12-24): пустая вставка уходит со своим знаком, длинная тема сокращается, 100 знаков не превышены", () => {
+  const v = { "тема": "Спор о великой вести", "номер суры": "Сура 78", "название суры": "Ан-Наба", "аяты": "аяты 1–5", "чтец": "Мишари" };
+  const t = (text: string, more = {}) => fillTitle(text, { ...v, ...more });
+  assert.equal(t(TOPICS_TITLE), "Коран по темам: Спор о великой вести · Сура 78 Ан-Наба, аяты 1–5");
+  assert.equal(t(TOPICS_TITLE, { "аяты": "" }), "Коран по темам: Спор о великой вести · Сура 78 Ан-Наба", "целая сура");
+  assert.equal(t(TOPICS_TITLE, { "тема": "" }), "Коран по темам · Сура 78 Ан-Наба, аяты 1–5");
+  assert.equal(t("{чтец} — {тема}", { "чтец": "" }), "Спор о великой вести");
+  assert.equal(t("«{тема}» ({аяты})", { "аяты": "" }), "«Спор о великой вести»");
+  assert.equal(t("Сура ({название суры}, {аяты})", { "аяты": "" }), "Сура (Ан-Наба)");
+  assert.equal(t("Просто слова"), "Просто слова");
+  const long = t(TOPICS_TITLE, { "тема": "слово ".repeat(30).trim() });
+  assert.ok(long.length <= 100 && /^Коран по темам: слово слово.*слово… · Сура 78 Ан-Наба, аяты 1–5$/.test(long), long);
+  assert.ok(t("слово ".repeat(33)).length <= 100, "и без вставок");
+  assert.equal(cleanTitle(" Коран  по темам\n{Тема} <b> "), "Коран по темам {Тема} b");
+  assert.equal(cleanTitle("  "), null);
+  assert.throws(() => cleanTitle("{источники}"), (e: any) => /Такой вставки нет: \{источники\}/.test(e.userText));
+});
+
+test("ролик треда «Коран по темам» называется и описывается так, как написано у треда; под таким названием сура второй раз не пишется", () => {
+  const reel = (post: object) => ({ ...job({ ayahs: keys(78, 1, 2, 3, 4, 5).map((k) => ({ ...k, n: 1, ar: "x", tr: "" })) }), thread_now: JSON.stringify({ theme: "Спор о великой вести", title: null, text: null, ...post }) });
+  const usual = quranPost(reel({}), "yt")!;
+  assert.equal(usual.title, "Коран по темам: Спор о великой вести · Сура 78 Ан-Наба, аяты 1–5");
+  assert.match(usual.description, /^Сура Ан-Наба, аяты 1–5\n/);
+  assert.match(underTitle(usual), /^Чтец: /, "в Telegram название и текст стоят рядом");
+  assert.deepEqual(quranPost(reel({ title: "{тема}", text: "{тема}\n{хэштеги}" }), "yt"), { title: "Спор о великой вести", description: "Спор о великой вести\n#Коран #АнНаба #Ислам" });
+  assert.match(underTitle(quranPost(reel({ title: "{тема}" }), "yt")!), /^Сура Ан-Наба, аяты 1–5\n/);
+  assert.equal(quranPost(reel({ title: "{чтец}", }), "yt")!.title, "Мишари Рашид аль-Афаси");
+  assert.equal(quranPost(reel({ theme: null }), "yt")!.title, "Коран по темам: О суде и воскресении · Сура 78 Ан-Наба, аяты 1–5".replace("О суде и воскресении", quranPost(job({ ayahs: keys(78, 1, 2, 3, 4, 5) }), "yt")!.title.split(" · ")[0]!), "темы у поста нет — берётся наша разметка");
 });
 
 test("описание по шаблону: сура и мысль, источники, чтец и тафсиры, блок о себе, хэштеги; переводчика нет", () => {

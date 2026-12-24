@@ -16,7 +16,7 @@ import { missingAyahs, openReciters, paintReciterField, rememberHeard, syncRecLi
 import { openOwnRec } from "./ownrec.js?v=20261223pick";
 import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220fzm";
 import { patchKept, recall, remember, same } from "../quick.js";
-import { openViewer } from "../mediaviewer.js?v=20261224inpage";
+import { openViewer } from "../mediaviewer.js?v=20261224post";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";

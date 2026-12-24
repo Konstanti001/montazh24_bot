@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import { publish } from "../src/api/publish.ts";
 import { checkChannel, channelRef } from "../src/lib/publish-channel.ts";
 import { afterPublication, approve, checkYouTube, enqueue, jobGone, queueSummary, ownLane, publishTick, putLane, queueLine, runRelease, slotText, syncQueue } from "../src/lib/publish-queue.ts";
-import { freeBox, onPublishChoice, runPublication, saveAccount } from "../src/lib/publish.ts";
+import { channelCard, freeBox, onPublishChoice, runPublication, saveAccount } from "../src/lib/publish.ts";
 import { addTrial, reelRows, TRIAL_BIG, TRIAL_LINE } from "../src/lib/publish-trial.ts";
 import { callbackToken } from "../src/lib/crypto.ts";
 
@@ -437,11 +437,11 @@ const { handleCallback } = await import("../src/lib/jobs.ts");
 
 /** YouTube принимает загрузку: что попросили и какой файл пришёл. */
 function youtubeNet(fail?: () => Response | undefined) {
-  const calls: { url: string; status: any; size: string }[] = [], files: Promise<Uint8Array>[] = [];
+  const calls: { url: string; status: any; snippet: any; size: string }[] = [], files: Promise<Uint8Array>[] = [];
   const net = withNet((url, init) => {
     if (url.includes("/upload/youtube/v3/videos")) {
       const bad = fail?.(); if (bad) return bad;
-      calls.push({ url, status: JSON.parse(String(init?.body)).status, size: (init?.headers as Record<string, string>)["X-Upload-Content-Length"]! });
+      calls.push({ url, ...JSON.parse(String(init?.body)), size: (init?.headers as Record<string, string>)["X-Upload-Content-Length"]! });
       return new Response("", { headers: { Location: "https://upload.example/s1" } });
     }
     if (url === "https://upload.example/s1") { files.push(new Response(init?.body as BodyInit).arrayBuffer().then((b) => new Uint8Array(b))); return Response.json({ id: `vid${files.length}` }); }
@@ -507,6 +507,75 @@ test("«Пробный ролик» (Mi 2026-12-24): приходит в чат 
     assert.deepEqual([...await net.files[1]!], [...new TextEncoder().encode("MP4")], "обычный ролик уходит как есть");
     assert.equal((await queueSummary(s.env, UID))!.out, 1);
   } finally { net.stop(); }
+});
+
+test("название и описание из треда «Коран по темам» (Mi 2026-12-24): у пробного, у ролика в очереди и у вышедшего; вышедшему новое название не достаётся", async () => {
+  const s = setup();
+  await s.channel(); await s.youtube();
+  const now = Date.now(), thread = (post: object | null, more = {}) => s.db.prepare(`INSERT INTO factory_cycles (id, user_id, name, settings, created_at, updated_at) VALUES ('cy', ?, 'Т', ?, 1, 1) ON CONFLICT(id) DO UPDATE SET settings = excluded.settings`)
+    .run(UID, JSON.stringify({ read: true, cut: "topics", trial: true, post, ...more }));
+  s.db.prepare(`INSERT INTO factory_posts (id, cycle_id, user_id, n, surah, ayah_from, ayah_to, state, content, created_at, updated_at) VALUES ('p1', 'cy', ?, 1, 78, 1, 5, 'ready', '{"theme":{"title":"Спор о великой вести"}}', ?, ?)`).run(UID, now, now);
+  const spec = JSON.stringify({ quran: { reciter: "ar.alafasy", ayahs: [1, 2, 3, 4, 5].map((n) => ({ key: `78:${n}`, n: 1, ar: "x", tr: "" })) } });
+  for (const id of ["a", "b"]) { s.reel(id, { sec: 25 }); s.db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(spec, id); }
+  await addTrial(s.env, UID, "a", "cy");
+  thread({ title: "{тема} · {номер суры}", text: "Чтец: {чтец}" });
+  const net = youtubeNet(), go = async (id: string) => { await runPublication(s.env, id); await afterPublication(s.env, id); };
+  try {
+    const trial = (s.db.prepare(`SELECT id FROM publications`).get() as any).id;
+    await onPublishChoice(s.env, UID, trial, "unlisted"); await go(trial);
+    assert.deepEqual([net.calls[0]!.snippet.title, net.calls[0]!.snippet.description], ["Спор о великой вести · Сура 78", "Чтец: Мишари Рашид аль-Афаси\n\n#Shorts"]);
+
+    // Серия: ролик стоит в очереди без своего названия и называется так, как написано у треда сейчас.
+    thread(null, { trial: false });
+    const q = await enqueue(s.env, UID, "b", { lane: "cy", postId: "p1", ord: 1 });
+    const shown = async () => (await s.json()).queue[0].title;
+    assert.equal(await shown(), "Коран по темам: Спор о великой вести · Сура 78 Ан-Наба, аяты 1–5");
+    thread({ title: "Тема: {тема}", text: null }, { trial: false });
+    assert.equal(await shown(), "Тема: Спор о великой вести");
+    s.sent.length = 0;
+    await s.json(`/queue/${q}/now`, {});
+    for (const m of s.sent.filter((x) => x.msg.publishId)) await go(m.msg.publishId);
+    assert.equal(net.calls[1]!.snippet.title, "Тема: Спор о великой вести");
+    // Вышедший остаётся при своём названии, что бы ни написали у треда потом.
+    thread({ title: "Другое", text: null }, { trial: false });
+    assert.equal((await s.json()).out[0].title, "Тема: Спор о великой вести");
+  } finally { net.stop(); }
+});
+
+test("картинка канала для «Как в YouTube»: спрашивается раз в неделю, YouTube не ответил — остаётся известное", async () => {
+  const s = setup();
+  assert.equal(await channelCard(s.env, UID), null, "канал не подключён");
+  await s.youtube();
+  let asked = 0, answer: Response | null = null;
+  const f = (async (u: string | URL) => { if (!/youtube\/v3\/channels/.test(String(u))) return new Response("", { status: 404 }); asked++; return answer ?? new Response("", { status: 500 }); }) as typeof fetch;
+  const DAY = 24 * HOUR, at = Date.now();
+  assert.deepEqual(await channelCard(s.env, UID, f, at), { name: "Басаир", handle: "@basair_tafsir", avatar: null });
+  await channelCard(s.env, UID, f, at + 10 * MIN);
+  assert.equal(asked, 1, "не ответил — следующая попытка через час");
+  const channel = (id: string, title: string) => Response.json({ items: [{ id, snippet: { title, customUrl: "@basair_tafsir", thumbnails: { medium: { url: `https://yt3.ggpht.com/${id}` } } } }] });
+  answer = channel("UC1", "Басаир · тафсир");
+  const card = { name: "Басаир · тафсир", handle: "@basair_tafsir", avatar: "https://yt3.ggpht.com/UC1" };
+  assert.deepEqual(await channelCard(s.env, UID, f, at + 61 * MIN), card);
+  assert.deepEqual(await channelCard(s.env, UID, f, at + 6 * DAY), card);
+  assert.equal(asked, 2, "неделю берётся из базы");
+  answer = channel("UC2", "Чужой");
+  assert.deepEqual(await channelCard(s.env, UID, f, at + 9 * DAY), card, "другой канал под тем же входом сюда не попадает");
+  assert.equal(asked, 3);
+});
+
+test("миграция 0049: у роликов «Коран по темам» в очереди прежнее автоматическое название уходит, вписанное руками остаётся", () => {
+  const db = new DatabaseSync(":memory:"), dir = new URL("../migrations/", import.meta.url), files = readdirSync(dir).sort();
+  for (const f of files.filter((x) => x < "0049")) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const cycle = db.prepare(`INSERT INTO factory_cycles (id, user_id, name, settings, created_at, updated_at) VALUES (?, 1, 'Т', ?, 1, 1)`);
+  cycle.run("topics", JSON.stringify({ read: true, cut: "topics" })); cycle.run("ruku", JSON.stringify({ read: true, cut: "ruku" }));
+  const add = (id: string, lane: string, title: string, status = "queued") => {
+    db.prepare(`INSERT INTO factory_posts (id, cycle_id, user_id, n, surah, ayah_from, ayah_to, state, content, created_at, updated_at) VALUES (?, ?, 1, ?, 78, 1, 5, 'ready', '{"theme":{"title":"Спор"}}', 1, 1)`).run(`p${id}`, lane, Number(id));
+    db.prepare(`INSERT INTO publish_queue (id, user_id, job_id, lane, post_id, ord, title, status, created_at, updated_at) VALUES (?, 1, ?, ?, ?, 1, ?, ?, 1, 1)`).run(id, `j${id}`, lane, `p${id}`, title, status);
+  };
+  const auto = "Спор · Сура Ан-Наба, аяты 1–5";
+  add("1", "topics", auto); add("2", "topics", "Моё название"); add("3", "ruku", auto); add("4", "topics", auto, "out");
+  for (const f of files.filter((x) => x >= "0049")) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  assert.deepEqual(db.prepare(`SELECT title FROM publish_queue ORDER BY id`).all().map((r: any) => r.title), [null, "Моё название", auto, auto]);
 });
 
 test("«Пробный ролик» больше 50 МБ (Mi 2026-12-24: «в бот они уже не уйдут»): в чат приходит сообщение с теми же кнопками, где сказано, что смотреть его можно в треде", async () => {
