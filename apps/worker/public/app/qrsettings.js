@@ -8,7 +8,7 @@ import { pushBack } from "./backstack.js";
 import {
   QR_AR_FONTS, QR_CTA_COLORS, QR_RU_FONTS, QR_STYLE_DEFAULT, qrArFont, qrGeom, qrHTML, qrLayoutOfStyle, qrLinesFor, qrMeasure,
   qrModuleFor, qrRuFont, qrSpot, qrStyleOf,
-} from "./quran/qrlook.js?v=20261224speed";
+} from "./quran/qrlook.js?v=20261224fx";
 
 const tg = window.Telegram?.WebApp;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };

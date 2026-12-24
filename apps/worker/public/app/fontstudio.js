@@ -12,7 +12,7 @@ import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, STD_ID, STD_NAME, clone, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261224text";
+} from "./subsettings.js?v=20261224fx";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -102,7 +102,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261224text", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261224fx", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -2118,7 +2118,9 @@ export async function openFontStudio(opts = {}) {
     root.addEventListener("pointermove", (e) => {
       if (!sl || e.pointerId !== sl.id) return;
       if (!sl.on) {
-        if (Math.abs(e.clientX - sl.x) < 4) return;
+        // a finger that goes up or down is scrolling the panel: the slider waits for a sideways move
+        const dx = Math.abs(e.clientX - sl.x);
+        if (dx < 4 || dx < Math.abs(e.clientY - sl.y)) return;
         sl.on = true;
         sl.box.classList.add("drag");
         try { sl.box.setPointerCapture(sl.id); } catch { /* a pointer that is already gone */ }
