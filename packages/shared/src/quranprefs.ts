@@ -2,6 +2,7 @@ import { z } from "zod";
 import { COLOR_LOOKS } from "./brandbook.ts";
 import { AyahFadeSchema, isReciterId, LABEL_FORMATS, MAX_TAFSIR_CHARS, type QuranReciter, QURAN_TAFSIRS, QURAN_TRANSLATIONS, QuranRangeSchema } from "./quran.ts";
 import { STOCK_SOURCE_IDS } from "./stock.ts";
+import { QURAN_TR_PX } from "./quran-looks.ts";
 import { QuranZonesSchema } from "./zones.ts";
 import { QR_WHEN } from "./qrlook.ts";
 import { PHOTO_MOTIONS, PICTURE_GRADES, SHOT_TRANSITIONS, SHOT_FITS, SLOW_MOTIONS, STOCK_THEMES } from "./textreel.ts";
@@ -37,6 +38,14 @@ const PinFrameSchema = z.object({
   /** Шрифт аята и перевода, выбранный вместо шрифта вида ("" = как в виде): только из `QURAN_AR_PICKS` и `QURAN_TR_PICKS`. */
   arFont: opt(z.string().max(48)),
   trFont: opt(z.string().max(48)),
+  /** «Заглавные» и размер перевода с плашки «Текст» (Mi 2026-12-24): вместо того, что задано в виде. */
+  trCaps: opt(z.boolean()),
+  trPx: opt(z.number().int().min(QURAN_TR_PX.min).max(QURAN_TR_PX.max)),
+  /** Перевод перенесён пальцем отдельно от аята (Mi 2026-12-24): над аятом или под ним и насколько дальше обычного (доля высоты). */
+  trUp: opt(z.boolean()),
+  trGap: opt(z.number().min(0).max(0.8)),
+  /** Перевод, у которого в виде своё место («Квадрат и титры»): низ его строки, доля высоты кадра. */
+  trY: opt(z.number().min(0.1).max(0.95)),
   /** Куда перенесены подписи кадра (зоны). */
   at: opt(QuranZonesSchema),
   /** QR-код «Стекло» перенесён пальцем влево-вправо (Mi 2026-12-21): его середина, доля ширины кадра. */

@@ -590,3 +590,26 @@ test("«Затихание на стыках»: схема, настройки �
   assert.equal(ayahFadeGain(0, 30), 1);
   assert.equal(ayahFadeLen(0.8, { db: 30, sec: 2 }), 0.4);
 });
+
+test("перевод карточки, настроенный человеком (Mi 2026-12-24): заглавные, размер и своё место; лишнее ничего не меняет", async () => {
+  const { QURAN_PIN_LOOKS, QURAN_TR_PX, quranLookTr } = await import("./quran-looks.ts");
+  const { parseQuranPrefs } = await import("./index.ts");
+  const glass = QURAN_PIN_LOOKS.find((l) => l.id === "glass")!.style, subs = QURAN_PIN_LOOKS.find((l) => l.id === "subs")!.style;
+  assert.equal(quranLookTr(glass, {}), glass, "ничего не настроено — тот же стиль");
+  assert.equal(quranLookTr(glass, { trCaps: "yes", trPx: "99", trGap: NaN, trY: 0.5 }), glass, "неверное и чужое (своё место у перевода под аятом) не берём");
+  const big = quranLookTr(glass, { trCaps: true, trPx: 500 }).translation;
+  assert.deepEqual([big.uppercase, big.sizePx, big.place], [true, QURAN_TR_PX.max, glass.translation.place]);
+  assert.equal(quranLookTr(glass, { trPx: 1 }).translation.sizePx, QURAN_TR_PX.min);
+  const up = quranLookTr(glass, { trUp: true, trGap: 0.1 }).translation;
+  assert.deepEqual([up.place, up.gap], ["above", 0.1]);
+  assert.equal(quranLookTr(glass, { trUp: true }).font, glass.font, "аят не меняется");
+  // Вид, где у перевода своё место («Квадрат и титры»): двигается его высота.
+  assert.notEqual(subs.translation.place, "below");
+  const low = quranLookTr(subs, { trY: 0.7, trUp: true, trGap: 0.3 }).translation;
+  assert.deepEqual([low.place, low.positionY], ["free", 0.7]);
+  // Помнятся у своей карточки (`pinFrames`), сломанное поле отбрасывается одно.
+  const frame = { bgLook: "clean", gradeAmt: 100, vignette: 0, grain: false, motion: "pan", transition: "fade" }, kept = (x: object) => parseQuranPrefs({ pinFrames: { glass: { ...frame, ...x } } }).pinFrames?.glass;
+  const moved = { trCaps: true, trPx: 72, trUp: true, trGap: 0.1, trY: 0.7 };
+  assert.deepEqual(kept(moved), { ...frame, ...moved });
+  assert.deepEqual(JSON.parse(JSON.stringify(kept({ trCaps: 1, trPx: 500, trUp: false }))), { ...frame, trUp: false });
+});

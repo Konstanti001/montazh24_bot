@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { ALL_LOOKS, FACTORY_STYLE, FONT_CATALOG, PRESETS, mergeUiPrefs, TextStyleSchema, getPreset, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, STOCK_SOURCES, type Brandbook } from "@montazher/shared";
+import { PRESETS, mergeUiPrefs, getPreset, parseBrandbook, parseTextStyle, patchBrandbook, BrandbookError, STOCK_SOURCES, type Brandbook } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { createProject, getJob, isAdmin, isOwner, quota, readUiPrefs, SOURCE_KEEP_MS, upsertUser, type UserRow } from "../lib/db.ts";
 import { CLIENT_STEPS, logEvent, type Step } from "../lib/events.ts";
@@ -16,7 +16,7 @@ import { deletePhoto, finishPhotoUpload, listPhotos, PhotoError, saveStockPhoto,
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 import { textReelsEnabled } from "../lib/textreels.ts";
-import { addMyLook, clearTextStyle, deleteMyLook, getTextStyle, listMyLooks, quranStandardLook, resetQuranLook, resetVoiceAndPrefs, saveTextStyle, updateMyLook, withTextStyle } from "../lib/textstyle.ts";
+import { addMyLook, clearTextStyle, deleteMyLook, fontsAnswer, getTextStyle, listMyLooks, resetQuranLook, resetVoiceAndPrefs, saveTextStyle, updateMyLook, withTextStyle } from "../lib/textstyle.ts";
 import { textReels } from "./text-reels.ts";
 import { quran } from "./quran.ts";
 import { quranEnabled } from "../lib/quran.ts";
@@ -110,9 +110,8 @@ api.post("/track", async (c) => {
 
 api.get("/presets", (c) => c.json(PRESETS.map(({ id, title, description, emoji, brandbook }) => ({ id, title, description, emoji, brandbook }))));
 
-/** Subtitle fonts and ready-made text looks, for the subtitle settings. The app turns a look into a style like lookStyle(). */
-// factory / factoryQuran: «Стандартный» outside and inside the Quran (an admin may have chosen the Quran one).
-api.get("/fonts", async (c) => c.json({ fonts: FONT_CATALOG, base: TextStyleSchema.parse({}), looks: ALL_LOOKS, factory: FACTORY_STYLE, factoryQuran: await quranStandardLook(c.env) }));
+/** Subtitle fonts and ready-made text looks, for the subtitle settings. */
+api.get("/fonts", async (c) => c.json(await fontsAnswer(c.env)));
 
 /** «Мои стили»: the user's own named looks. */
 api.get("/text-presets", async (c) => c.json(await listMyLooks(c.env, c.get("user").id)));

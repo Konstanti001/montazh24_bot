@@ -49,7 +49,7 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
   const home = () => page.goPage(`/app/factory/?cycle=${encodeURIComponent(id)}`);
   page.setPageBack(home);
   const data = tpl ? { cycle: await api(`/factory/cycles/${id}`), template: null, posts: [] } : await api(`/factory/cycles/${id}/feed${post ? `?post=${encodeURIComponent(post)}` : ""}`);
-  if (tpl) data.template = (await api(`/factory/cycles/${id}/feed`)).template;
+  if (tpl) { const f = await api(`/factory/cycles/${id}/feed`); data.template = f.template; data.look = f.look; }
   // В ленту без одобренного вида не попасть: сначала шаблон.
   if (!tpl && !data.template) { page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}&tpl=1`); await new Promise(() => {}); }
 
@@ -675,6 +675,8 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
       }
       return t;
     },
+    /** Вид шаблона, каким его одобрили (снимок): правки вида, сделанные потом, этот тред не меняют. Нового треда — нет. */
+    look: () => (data.template ? { id: data.template.pin || "", look: data.look || null } : null),
     /** Тред «Коран по темам»: «Тема» включена на каждом виде ленты, пока её не сняли (quran.js, savedFrame). */
     byTopic: () => topics,
     card: () => (tpl ? "" : first ? cardOf(first) : `${CARD}none`),

@@ -4,7 +4,7 @@ import {
   SURAH_NAMES, allSubtopics, isTopicsThread, topicsAhead, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, captionSources, sourceCaption, type QuoteModeId,
 } from "@montazher/shared";
 import { z } from "zod";
-import { cleanThemeName } from "@montazher/shared";
+import { cleanThemeName, parseTextStyle, pinPreview } from "@montazher/shared";
 import { addSubtopic, countUses, isAdmin, isOwner, isReciterId, laneChanged, notebookKey, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
 import { autoOn, cleanRender, laneOf, queuePost, templateRender } from "./auto.ts";
 import {
@@ -296,7 +296,9 @@ factory.get("/cycles/:id/feed", async (c) => {
     const p = await getPost(c.env, want, c.get("user").id);
     if (p && p.cycleId === cy.id && FEED_STATES.includes(p.state)) posts.push(p);
   }
-  return c.json({ cycle: await cycleView(c.env, cy), template: cy.template, posts: posts.map(postView) });
+  // Вид шаблона с правками владельца: снимок, с которым тред одобрен (Mi 2026-12-24: свои правки готовых видов).
+  const snap = parseTextStyle(templateRender(cy)?.lookStyle);
+  return c.json({ cycle: await cycleView(c.env, cy), template: cy.template, look: snap ? { style: snap, pv: pinPreview(snap) } : null, posts: posts.map(postView) });
 });
 
 const OWNER_STATES: Record<string, readonly PostState[]> = {

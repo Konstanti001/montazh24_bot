@@ -991,3 +991,27 @@ test("«Пробный ролик» не собрался: причина вид
     assert.equal((await step()).step, "ready");
   } finally { restore(); }
 });
+
+test("вид, отредактированный человеком (Mi 2026-12-24), тред хранит у себя: пробный ролик и лента берут снимок, даже если вид вернули к исходному", async () => {
+  const restore = withFetch({ quotes: 0, pick: 0, write: 0, system: [] });
+  try {
+    const { json, sent, env, db } = setup();
+    const { QURAN_PIN_LOOKS, TextStyleSchema } = await import("@montazher/shared");
+    const night = QURAN_PIN_LOOKS.find((l) => l.id === "night")!.style;
+    const mine = TextStyleSchema.parse({ ...night, sizePx: 90, translation: { ...night.translation, uppercase: true, sizePx: 70 } });
+    const settings = { read: true, auto: true, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 79, ayah: 46 }, ahead: 1, times: ["12:00"], tz: 180, reciter: "ar.husary" };
+    const c = await json("/factory/cycles", { name: "Коран по темам", settings });
+    const render = { reciter: "ar.husary", translation: "ru.kuliev", format: "9:16", lookId: "pin:night", subtitles: { enabled: true, trOn: true } };
+    const feed = () => json(`/factory/cycles/${c.id}/feed`);
+    await json(`/factory/cycles/${c.id}/template`, { prefs: { reciter: "ar.husary", look: "pin:night" }, render }, "PUT");
+    assert.equal((await feed()).look, null, "вид без правок: снимка нет");
+    await json(`/factory/cycles/${c.id}/template`, { prefs: { reciter: "ar.husary", look: "pin:night" }, render: { ...render, lookStyle: mine } }, "PUT");
+    const f = await feed();
+    assert.deepEqual([f.look.style.sizePx, f.look.style.translation.uppercase, Boolean(f.look.pv)], [90, true, true]);
+    // Человек вернул вид к исходному: у треда своя копия, ролик собирается по ней.
+    db.prepare(`DELETE FROM user_quran_looks`).run();
+    for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory);
+    const sub = JSON.parse((db.prepare(`SELECT brandbook FROM jobs ORDER BY created_at LIMIT 1`).get() as any).brandbook).subtitles;
+    assert.deepEqual([sub.sizePx, sub.translation.uppercase, sub.translation.sizePx], [90, true, 70]);
+  } finally { restore(); }
+});

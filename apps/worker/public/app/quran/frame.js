@@ -8,7 +8,8 @@ import { cover, paintShot } from "./shotcolor.js?v=20261224speed";
 import { shotPainter } from "./shotpaint.js?v=20261224speed";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
 import { rowLabel } from "./drum.js?v=20261224speed";
-import { frameBars, logoBaseY, logoDesignY, SOURCE_LOOK, sourcePlace, sourceRuleColor } from "./zones.js?v=20261223fit";
+import { frameBars, logoBaseY, logoDesignY, SOURCE_LOOK, sourcePlace, sourceRuleColor } from "./zones.js?v=20261224look";
+import { fitLen, fitTexts, realLines, roughLines, stackOf, wrapAt } from "./textfit.js?v=20261224look";
 import { logoPad } from "../logostyle.js";
 import { qrArFont, qrGen, qrGeom, qrHTML, qrInfo, qrLayoutOfStyle, qrLinesFor, qrMeasure, qrModuleFor, qrRuFont, qrSpot } from "./qrlook.js?v=20261224speed";
 
@@ -171,7 +172,7 @@ export function initFrame(H) {
   const cfg = () => H.cfg();
   // «Мои стили» в ленте (Mi 2026-12-20: «мои стили тоже должны находиться в списке и отображаться… здесь было бы удобно
   // сравнить»): у каждого сохранённого стиля своя карточка «own~<id>», у «Последнего варианта» — «own~». Текст карточки
-  // рисуется по стилю (`pv` с сервера, ownPreview). Вид кадра у всех своих стилей общий (настройки «own», как раньше),
+  // рисуется по стилю (`pv` с сервера, pinPreview). Вид кадра у всех своих стилей общий (настройки «own», как раньше),
   // страница по-прежнему знает один «own» и какой стиль выбран (`H.ownSel`).
   const OWN_PRE = "own~";
   const isOwnId = (id) => String(id).startsWith(OWN_PRE);
@@ -296,10 +297,31 @@ export function initFrame(H) {
     // всегда, на обычной странице — когда он озвучен (Mi 2026-12-23).
     const tail = H.tailLines && H.tailLines();
     TL.tail = tail && tail.sec > 0 && tail.lines.length ? tail : null;
+    TL.longest = longestOf(TL);
     // Тафсир озвучен: он звучит на хвосте (страница даёт куски диктора по ключу `fz-tf`). `url` — какая это запись, а не
     // адрес; `ready` — ссылки уже на руках, звук можно собрать заранее, до ▶.
     if (TL.tail && H.tailVoiced && H.tailVoiced()) TL.audio = [...TL.audio, { tts: true, key: "fz-tf", url: H.tailId?.() || "", ready: Boolean(H.tailId?.()), at: TL.total, dur: TL.tail.sec }];
   }
+  /**
+   * Самый длинный аят и самый длинный перевод ролика, как они стоят на экране: ролик ставит всему один размер, при
+   * котором умещается самый длинный кусок (fitTexts), и карточка делает так же.
+   */
+  function longestOf(tl) {
+    const max = (list) => list.reduce((a, x) => (fitLen(x || "") > fitLen(a) ? x : a), "");
+    const cut = tl.words.some((w) => w.brk), parts = [];
+    let one = "";
+    for (const w of tl.words) {
+      if (!cut || w.brk || !w.w) { if (one) parts.push(one); one = ""; }
+      if (w.w && !w.hold) one = one ? `${one} ${w.w}` : w.w;
+      if (!cut && one) { parts.push(one); one = ""; }
+    }
+    if (one) parts.push(one);
+    return { ar: max(parts), tr: max([...tl.phrases.map((x) => x.text), ...(tl.tail ? tl.tail.lines.map((x) => x.text) : [])]) };
+  }
+  /** Та же полоска для редактора стиля: он открывается на том же месте ролика и листает те же строки. Хвост с тафсиром — экрана. */
+  const editorTL = () => ({ duration: TL.total, words: TL.words, phrases: TL.phrases, audio: TL.audio.filter((x) => x.key !== "fz-tf") });
+  /** Аят, который на экране в момент t. */
+  const itemAt = (t) => { let i = 0; while (i < TL.items.length - 1 && t >= TL.items[i + 1].t0) i++; return i; };
   const limit = () => TL.total + (TL.tail ? TL.tail.sec : 0);
   /** Что показывает кадр в момент t: какой аят (от него фон), что на экране (part меняется вместе с текстом) и звучащие слова. */
   function at(t) {
@@ -325,7 +347,15 @@ export function initFrame(H) {
     "9:16": { w: 1080, h: 1920, sub: "Reels и Shorts" }, "4:5": { w: 1080, h: 1350, sub: "лента Instagram" }, "1:1": { w: 1080, h: 1080, sub: "квадрат" },
     "16:9": { w: 1920, h: 1080, sub: "YouTube" }, mp3: { w: 1080, h: 1920, sub: "только звук, без видео" },
   };
-  const fmtOf = () => FMT[S.format] || FMT["9:16"];
+  // Сцена редактора стиля может стоять в другом формате, чем телефон: на время её отрисовки (`framed`) формат её.
+  // Логотип в ней — тот, что двигают в редакторе прямо сейчас.
+  let sceneFmt = "", sceneLogo = null;
+  const fmtOf = () => FMT[sceneFmt || S.format] || FMT["9:16"];
+  function framed(fmt, fn, logo) {
+    const was = [sceneFmt, sceneLogo]; sceneFmt = fmt || ""; sceneLogo = logo || null;
+    try { return fn(); } finally { [sceneFmt, sceneLogo] = was; }
+  }
+  const logoNow = () => sceneLogo || H.logo();
   /** Где кадр стоит на экране телефона: доля высоты сверху и высота, в процентах. Телефон при этом не меняется. */
   function geom() {
     const F = fmtOf(), h = ((F.h / F.w) / (16 / 9)) * 100;
@@ -334,7 +364,7 @@ export function initFrame(H) {
     return { top, h, bottom: 100 - top - h };
   }
   /** Что показать на карточках сейчас: текст части аята под ползунком времени, подписи, чтец, тема. */
-  const sample = () => sampleFor(TL.items[cur.i] || TL.items[0], cur.ar, cur.tr, cur.tf);
+  const sample = () => ({ ...sampleFor(TL.items[cur.i] || TL.items[0], cur.ar, cur.tr, cur.tf), longest: TL.longest });
   /** То же для любого аята и текста: карточка поста, который не открыт, показывает свой первый аят. */
   function sampleFor(x, ar, tr, tf) {
     const s = x.s, a = x.a, name = surahName(s), rec = recOf();
@@ -354,23 +384,25 @@ export function initFrame(H) {
   const headText = () => (S.titleText.trim() || H.autoTitle());
   /**
    * Размеры знаков номера в em строки аята, как их рисует ролик (ass.ts markWords): кольцо — «۝» Noto Naskh Arabic Bold
-   * в 0,85 размера строки, узор — шрифт Firdaws Ayah Rosette размером Scheherazade New при размере строки. Оба ровные:
-   * растяжение строки по высоте (свой стиль) знак не вытягивает, он целиком меняется вместе с высотой букв.
+   * в 0,85 размера строки, узор — шрифт Firdaws Ayah Rosette размером Scheherazade New при размере строки. Все ровные:
+   * растяжение и наклоны строки знак не меняют, он целиком растёт вместе с высотой букв (`keep` у wordHtml в subsettings.js).
    */
   function markSizes(arF, pv) {
     const em = (family, dflt) => D.arFonts.find((f) => f.family === family)?.em || dflt;
-    const line = arF.em || 0.603, sx = (pv.ar.sx || 100) / 100, sy = (pv.ar.sy || 100) / 100;
-    // Строка своего стиля вытянута по высоте (`tall` в textHTML): знак вытягивается обратно, остаётся круглым.
-    const back = Math.abs(sy / sx - 1) > 0.001 ? `transform:scaleY(${(sx / sy).toFixed(4)});` : "";
-    return { ring: (0.85 * em("Noto Naskh Arabic", 0.629) * sy) / (line * sx), rose: (em("Scheherazade New", 0.606) * sy) / (line * sx), back };
+    // Мусхаф Медины обводит цифры сам: номер — часть строки, её размером и с её растяжением (`ownMark` в ass.ts).
+    const MUSHAF = "KFGQPC Uthmanic Script HAFS", own = arF.family === MUSHAF;
+    const line = arF.em || 0.603, fx = pv.ar.fx || {}, sx = (fx.sx || 100) / 100, sy = (fx.sy || 100) / 100;
+    const back = sx !== 1 || sy !== 1 || fx.skewY || fx.slant
+      ? `display:inline-block;transform:scale(${(1 / sx).toFixed(4)},${(1 / sy).toFixed(4)})${fx.skewY ? ` skewY(${-fx.skewY}deg)` : ""}${fx.slant ? ` skewX(${fx.slant}deg)` : ""} scale(${sy});` : "";
+    return { ring: (0.85 * em("Noto Naskh Arabic", 0.629)) / line, rose: em("Scheherazade New", 0.606) / line, mushaf: own ? 1 : (0.9 * em(MUSHAF, 0.603)) / line, back, own };
   }
-  function numMark(p, smp, mk = { ring: 0.885, rose: 1, back: "" }) {
+  function numMark(p, smp, mk) {
     const n = smp.a;
     // Узор и кольцо видны на карточке всегда (Mi 2026-12-21): раньше узор прятало правило списка аятов `.anum-r { display:none }`
     // (quran.css), а цифры кольца шрифт мусхафа обводил своим маленьким узором. Кольцо — свой вид, как в ролике (screen.css).
-    if (p.numMark === "rosette" && n >= 1 && n <= 286) return ` <span class="anum-r" data-k="num" style="font-size:${mk.rose.toFixed(3)}em;${mk.back ? `display:inline-block;${mk.back}` : ""}">${String.fromCodePoint(0xE000 + n)}</span>`;
+    if (p.numMark === "rosette" && n >= 1 && n <= 286) return ` <span class="anum-r" data-k="num" style="font-size:${mk.rose.toFixed(3)}em;${mk.back}">${String.fromCodePoint(0xE000 + n)}</span>`;
     if (p.numMark === "ring") return ` <span class="anum" data-k="num" style="font-size:${mk.ring.toFixed(3)}em;${mk.back}"><span class="anum-d">${[...smp.num].map((d) => `<i>${d}</i>`).join("")}</span></span>`;
-    return ` <span class="pk-pnum" data-k="num">${smp.num}</span>`;
+    return ` <span class="pk-pnum" data-k="num" style="font-size:${mk.mushaf.toFixed(3)}em;${mk.own ? "" : mk.back}">${smp.num}</span>`;
   }
   /** Внутренний номер блока связанных аятов («۝٣» в тексте) — тем же знаком, что номер в конце, как в ролике. */
   function innerNum(p, w, mk) {
@@ -379,7 +411,131 @@ export function initFrame(H) {
     const n = Number(m[1].replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660)));
     return numMark(p, { a: n, num: m[1] }, mk).trim();
   }
+  /** Настройки перевода карточки: «Заглавные», размер, над аятом ли, насколько дальше обычного, своё место. */
+  const TR_KEYS = ["trCaps", "trPx", "trUp", "trGap", "trY"], r4 = (v) => Math.round(v * 1e4) / 1e4;
   const fontBy = (list, id) => (id ? list.find((f) => f.id === id) : undefined);
+
+  // ---------- буквы, как их ставит ролик ----------
+  // Браузер ставит строку по своим числам шрифта (подъём и спуск), а ролик (libass) — на `wd` выше низа строки. Разница
+  // меряется холстом один раз на шрифт, когда он пришёл: без неё у части шрифтов текст карточки стоял на 5–15 px мимо.
+  // Шрифт приходит с Google Fonts частями, высоту строки задаёт часть с пробелом: пока её нет, мерка не запоминается (у
+  // запасных шрифтов пробел разной ширины), а холст каждый раз новый, потому что Safari не перечитывает шрифт старого.
+  const baseShift = new Map();
+  function baseline(f) {
+    if (!f || f.wd === undefined || !f.lh) return 0;
+    const face = `${f.weight} 100px '${f.family}'`, key = `${face}|${f.wd}`;
+    if (baseShift.has(key)) return baseShift.get(key);
+    const c = document.createElement("canvas").getContext("2d");
+    c.font = `${face}, monospace`; const mono = c.measureText(" ").width;
+    c.font = `${face}, serif`; const m = c.measureText(" ");
+    if (Math.abs(mono - m.width) > 0.01 || m.fontBoundingBoxAscent === undefined) return 0;
+    const v = (f.lh - (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 100) / 2 - f.wd;
+    baseShift.set(key, v);
+    return v;
+  }
+  /**
+   * Пришли ли буквы текста. `document.fonts.check` тут не годится: шрифт, описанный в двух таблицах стилей (у страницы и у
+   * списка шрифтов), он считает незагруженным всегда, а неизвестный — готовым. Поэтому: у каждой части алфавита, которая
+   * нужна тексту, загружена хотя бы одна из её копий.
+   */
+  const parts = { n: -1, by: new Map() };
+  const weightOf = (w) => (w === "normal" ? "400" : w === "bold" ? "700" : String(w));
+  function lettersIn(family, weight, text) {
+    const all = document.fonts;
+    if (!all || !all.forEach) return true;
+    if (parts.n !== all.size) {
+      parts.n = all.size; parts.by.clear();
+      all.forEach((f) => {
+        const k = `${f.family.replace(/["']/g, "")}|${weightOf(f.weight)}`, m = parts.by.get(k) || new Map(), u = f.unicodeRange || "U+0-10FFFF";
+        if (!m.has(u)) m.set(u, { r: u.split(",").map((x) => x.trim().replace(/^U\+/i, "").split("-")).map(([a, b]) => (a.includes("?") ? [parseInt(a.replace(/\?/g, "0"), 16), parseInt(a.replace(/\?/g, "F"), 16)] : [parseInt(a, 16), parseInt(b || a, 16)])), faces: [] });
+        m.get(u).faces.push(f); parts.by.set(k, m);
+      });
+    }
+    const m = parts.by.get(`${family}|${weightOf(weight || 400)}`);
+    if (!m) return false; // таблица стилей ещё не пришла
+    const codes = [...text].map((c) => c.codePointAt(0));
+    for (const g of m.values()) if (!g.faces.some((f) => f.status === "loaded") && codes.some((c) => g.r.some(([a, b]) => c >= a && c <= b))) return false;
+    return true;
+  }
+  /** Ширина слова в размерах шрифта, холстом; NaN, пока шрифт этих букв не пришёл (мерка запасным шрифтом неверна). */
+  const wordW = new Map();
+  let ruler = null;
+  function emWidth(family, weight, text) {
+    const face = `${weight || 400} 100px '${family}'`, key = `${face}|${text}`;
+    if (wordW.has(key)) return wordW.get(key);
+    if (!lettersIn(family, weight, text)) { ruler = null; return NaN; }
+    if (!ruler) ruler = document.createElement("canvas").getContext("2d");
+    if (ruler.font !== face) ruler.font = face;
+    const v = ruler.measureText(text).width / 100;
+    if (wordW.size > 6000) wordW.clear();
+    wordW.set(key, v); return v;
+  }
+  /**
+   * Строки слоя, как их перенесёт ролик (`wrapAt`): номера слов, с которых они начинаются; null, пока шрифт не пришёл
+   * (тогда делит браузер). `px` — размер буквы в пикселях кадра, `own(i)` — ширина слова, которое рисует другой шрифт.
+   */
+  function breaksOf(f, px, fx, words, room, own) {
+    const x = fx || {}, sx = (x.sx || 100) / 100, em = px * (f.em || 1), arab = (t) => /[\u0600-\u06FF]/.test(t);
+    const w = words.map((t, i) => own?.(i) ?? (emWidth(f.family, f.weight, t) * em + (x.sp && !arab(t) ? x.sp * [...t].length : 0)) * sx);
+    const sp = (emWidth(f.family, f.weight, " ") * em + (x.sp && !words.some(arab) ? x.sp : 0)) * sx;
+    return w.some(Number.isNaN) || Number.isNaN(sp) ? null : wrapAt(w, sp, room);
+  }
+  const NUM_FACE = { ring: null, rosette: ["Firdaws Ayah Rosette", 700], mushaf: ["KFGQPC Uthmanic Script HAFS", 400] };
+  /** Ширина знака номера аята, пиксели кадра: он своим шрифтом и растяжению строки не поддаётся (`back` в markSizes). */
+  function numWidth(p, digits, n, mk, em, fx) {
+    const kind = p.numMark === "ring" ? "ring" : p.numMark === "rosette" && n >= 1 && n <= 286 ? "rosette" : "mushaf";
+    const face = NUM_FACE[kind], w = face ? emWidth(face[0], face[1], kind === "rosette" ? String.fromCodePoint(0xE000 + n) : digits) : 1.338;
+    return w * em * (kind === "ring" ? mk.ring : kind === "rosette" ? mk.rose : mk.mushaf) * ((kind === "mushaf" && mk.own ? fx?.sx : fx?.sy) || 100) / 100;
+  }
+  /** Строка текста с её эффектами: обёртка внутри блока строки держит сдвиг базовой линии и подложку букв. `flat` — без
+   *  сдвига: в сцене редактора эту строку рисует рамка слоя, базовую линию она ставит сама (fitPlate). */
+  function lineHTML(f, fx, html, flat) {
+    const top = flat ? 0 : baseline(f), n = fx && fx.box ? parseInt(fx.box[0].slice(1), 16) : 0;
+    const css = `${Math.abs(top) > 0.004 ? `position:relative;top:${top.toFixed(3)}em;` : ""}${fx && fx.box ? `background:rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${fx.box[1]});padding:.1em .4em;border-radius:.12em;-webkit-box-decoration-break:clone;box-decoration-break:clone;` : ""}`;
+    return css ? `<span style="${css}">${html}</span>` : html;
+  }
+  /** Обводка, тень и свечение слоя (`fxOut` в lookpv.js) теми же числами, что у редактора (lineCss) и ролика. */
+  function fxCss(fx, cq, arabic) {
+    const x = fx || {}, sh = [];
+    if (x.sh) sh.push(`${cq(x.sh[0])} ${cq(x.sh[1])} ${cq(x.sh[2] * 2)} rgba(0,0,0,.75)`);
+    if (x.gl) sh.push(`0 0 ${cq(x.gl[0] * 3)} ${x.gl[1]}`, `0 0 ${cq(x.gl[0] * 6)} ${x.gl[1]}`);
+    return `text-shadow:${sh.length ? sh.join(",") : "none"};${x.ol ? `-webkit-text-stroke:${cq(x.ol[0] * 2)} ${x.ol[1]};paint-order:stroke fill;` : ""}${x.sp && !arabic ? `letter-spacing:${cq(x.sp)};` : ""}`;
+  }
+  /**
+   * Повороты, наклоны, 3D и растяжение слоя в том же порядке, что у редактора (lineTransform). Буквы растут вверх от низа
+   * строки, а строка переносится в комнате, поделённой на растяжение по ширине (так делает libass).
+   */
+  function shapeCss(fx, cq, al) {
+    const x = fx || {}, sx = (x.sx || 100) / 100, sy = (x.sy || 100) / 100, t = [];
+    if (x.tilt || x.turn) t.push(`perspective(${cq(600)})`);
+    if (x.turn) t.push(`rotateY(${x.turn}deg)`);
+    if (x.tilt) t.push(`rotateX(${x.tilt}deg)`);
+    if (x.rotate) t.push(`rotate(${x.rotate}deg)`);
+    if (x.slant) t.push(`skewX(${-x.slant}deg)`);
+    if (x.skewY) t.push(`skewY(${x.skewY}deg)`);
+    if (sy !== 1) t.push(`translateY(${(-(sy - 1) * 50).toFixed(2)}%)`);
+    if (sx !== 1 || sy !== 1) t.push(`scale(${sx},${sy})`);
+    const w = `${(100 / sx).toFixed(2)}%`;
+    return `${al || sx < 1 ? `width:${w};margin-left:${((100 - 100 / sx) / 2).toFixed(2)}%;align-self:flex-start;` : sx > 1 ? `max-width:${w};` : ""}${al ? `text-align:${al};` : ""}${t.length ? `transform:${t.join(" ")};` : ""}`;
+  }
+  /** Комната строк слоя, px кадра (lineBox в stylelayers.js): слева и справа до края. */
+  function roomPx(o, W) {
+    const cx = Math.round((o?.x ?? 0.5) * W), side = Math.min(cx, W - cx), w = o?.w;
+    const half = w === undefined ? Math.max(160, side - 80) : Math.max(40, Math.min(Math.round((w * W) / 2), side));
+    return { l: Math.max(0, cx - half), r: Math.max(0, W - cx - half) };
+  }
+  /**
+   * Перевод карточки с тем, что настроено на экране (Mi 2026-12-24): «Заглавные» и размер с плашки «Текст», место, куда его
+   * перенесли отдельно от аята. Те же правила, что у ролика (`quranLookTr` в shared/quran-looks.ts). У своих стилей
+   * настройки кадра общие, поэтому размер и буквы у них задаёт только редактор.
+   */
+  function trOf(l, p) {
+    const t = l.pv.tr, own = !!l.own;
+    const o = { size: (!own && p.trPx) || t.size, upper: !own && typeof p.trCaps === "boolean" ? p.trCaps : !!t.upper };
+    if (t.place === "free") return { ...o, place: "free", y: typeof p.trY === "number" ? p.trY : t.y, gap: 0, set: false };
+    const up = typeof p.trUp === "boolean", gap = typeof p.trGap === "number" ? p.trGap : t.gap;
+    return { ...o, place: (up ? p.trUp : t.place === "above") ? "above" : "below", y: 0, gap: gap || 0, set: up || gap !== undefined };
+  }
 
   // ---------- логотип: настоящая картинка из «Настройки → Логотип» ----------
   const logoDims = new Map();
@@ -395,7 +551,7 @@ export function initFrame(H) {
   }
   /** Логотип в кадре: ширина и высота в px кадра (с местом под тень, как logoWidth в сборке) и стоит ли он в столбике подписей. */
   function logoBox() {
-    const lg = H.logo();
+    const lg = logoNow();
     if (!lg || !lg.has || !lg.enabled || !lg.url) return null;
     const w = Math.round(lg.widthPx * (1 + 2 * logoPad(lg))), dim = logoDim(lg.url), h = dim ? (w * dim.h) / dim.w : w;
     return { lg, w, h, stack: logoInStack(lg) };
@@ -485,29 +641,136 @@ export function initFrame(H) {
     const F = o.F || fmtOf(), W = F.w, fb = frameBars(ed ? o.deco : l.pv.deco, W, F.h), Q = qrOf(l, fb, F, ed ? null : logoBox());
     if (!Q) return null;
     const cq = o.cq || ((px) => `${(px / (W / 100)).toFixed(2)}cqw`);
-    const lg = H.logo(), logoUrl = Q.st.logo && lg && lg.has && lg.enabled && lg.url ? lg.url : "";
+    const lg = logoNow(), logoUrl = Q.st.logo && lg && lg.has && lg.enabled && lg.url ? lg.url : "";
     const label = H.qrSources() ? "QR-код: источники тафсира" : "QR-код: ссылка на бот";
     // `key` — чем этот код отличается от уже стоящего на карточке; саму разметку (`html`) берут, только когда он другой.
     // `same` — тот же код без оглядки на пришедшие шрифты.
     return { key: `${l.id}|${logoUrl}|${Q.key}`, same: `${l.id}|${logoUrl}${Q.same}`, get html() { return qrHTML({ g: Q.g, W, uid: l.id, logoUrl, cq, label, fonts: Q.fonts, still: !Q.st.motion }); }, left: cq(Q.spot.x), top: cq(Q.spot.y), x: Q.spot.x, y: Q.spot.y, w: Q.g.w, h: Q.g.h, W, Hf: F.h, win: Q.win, bottom: Q.spot.y + Q.g.h / 2 > F.h / 2 };
   }
 
+  /**
+   * Где стоят аят и перевод и какого они размера, px кадра: тот же счёт, что в ролике (buildAss в media-engine/src/ass.ts:
+   * уменьшение длинного текста, середина кадра или своя высота, перенос перевода отдельно от аята), Mi 2026-12-24:
+   * «шрифт, положение, всё должно открываться точно так же». Меняя раскладку там, меняйте и здесь.
+   */
+  function layout(l, p, smp, F, arF, trF, arBase, fb) {
+    const pv = l.pv, d = pv.deco, W = F.w, H = F.h, t = trOf(l, p), arX = pv.ar.fx || {}, trX = pv.tr.fx || {};
+    const mainOn = S.arOn && pv.mainOn !== false, trUse = pv.tr.on !== false && (S.trOn || smp.tf || !!TL.tail);
+    const room = roomPx(pv.ar, W), own = roomPx(pv.tr.room, W);
+    const avail = Math.max(200, W - room.l - room.r - 40);
+    let place = t.place;
+    const trAvail = () => (place === "free" ? Math.max(200, W - own.l - own.r - 40) : avail);
+    const A1 = { px: Math.round(arBase), em: arF.em || 0.603, k: arF.k || 1, adv: arF.adv, sx: arX.sx || 100, sy: arX.sy || 100, sp: arX.sp || 0, box: !!arX.box, upper: false };
+    const T1 = { px: t.size || 40, em: trF.em || 1, k: trF.k || 1, adv: trF.adv, sx: trX.sx || 100, sy: trX.sy || 100, sp: trX.sp || 0, box: !!trX.box, upper: t.upper };
+    // Строка аята, как она стоит в ролике: со знаком номера, если он включён.
+    const now = smp.words.join(" ") + (smp.words.length && smp.last && p.num ? ` \u06DD${smp.num}` : "");
+    const far = smp.longest || { ar: "", tr: "" }, farAr = p.num ? far.ar : far.ar.replace(NUM_RE, "");
+    const mainTexts = [now, farAr].filter(Boolean), trTexts = [smp.tr, far.tr].filter(Boolean);
+    const inMiddle = () => !!d.center && (!trUse || place === "below" || (place === "above" && t.set));
+    const f = fitTexts({ H, main: mainOn ? A1 : null, tr: trUse ? T1 : null, mainTexts, trTexts, mainRoom: avail, trRoom: trAvail(), centered: inMiddle(), between: d.line === "between" });
+    A1.px = f.main || A1.px; T1.px = f.tr || T1.px;
+    const most = (list, n) => Math.min(n, Math.max(1, ...list));
+    const mainH = mainOn ? Math.round(A1.px * 1.65 * stackOf(most(mainTexts.map((x) => roughLines(x, A1, avail)), 10), A1.sy) + (A1.box ? A1.px * 0.4 : 0)) : 0;
+    const trHOf = () => (trUse ? Math.round(T1.px * 1.5 * stackOf(most(trTexts.map((x) => roughLines(x, T1, trAvail())), 14), T1.sy) + (T1.box ? T1.px * 0.4 : 0)) : 0);
+    let trH = trHOf(), mv = Math.round((1 - pv.ar.y) * H);
+    const pushed = (h) => (trUse && mainOn && place !== "free" ? Math.max(0, Math.min(Math.round(t.gap * H), Math.round(H * 0.94 - h))) : 0);
+    // Перевод на своём месте держит его, пока не наезжает на аят; наехал — встаёт вплотную к нему, со своей стороны.
+    if (trUse && mainOn && place === "free") {
+      const m = Math.round(Math.max(H * 0.05, Math.min(mv, H * 0.94 - mainH))), bottom = Math.round(t.y * H), top = bottom - trH;
+      if ((bottom <= H - m - mainH || top >= H - m) && top >= H * 0.03) mv = m;
+      else { place = t.y < pv.ar.y ? "above" : "below"; trH = trHOf(); }
+    }
+    if (place !== "free" || !trUse || !mainOn) mv = Math.round(Math.max(H * 0.05, Math.min(mv, H * 0.94 - mainH - trH - pushed(mainH + trH))));
+    const centered = inMiddle(), arOn = mainOn && smp.words.length > 0, trOn = trUse && !!smp.tr;
+    const mL = arOn ? realLines(now, A1, W - room.l - room.r) : 0, tL = trOn ? realLines(smp.tr, T1, place === "free" ? W - own.l - own.r : W - room.l - room.r) : 0;
+    const lineA = Math.round(A1.px * A1.k), lineT = Math.round(T1.px * T1.k);
+    const out = { ar: A1.px, tr: T1.px, upper: t.upper, place, centered, room, own, arOn, trOn, lineA, lineT };
+    // Строка, посчитанная одной, не переносится и в ролике (\q2).
+    const strict = centered || fb.window;
+    out.arOne = strict && mL === 1; out.trOne = strict && tL === 1;
+    if (centered) {
+      const mh = lineA * stackOf(mL, A1.sy), th = lineT * stackOf(tL, T1.sy), gap0 = mh && th ? T1.px * (d.line === "between" ? 1.1 : 0.45) : 0, gap = gap0 ? gap0 + pushed(mh + gap0 + th) : 0;
+      const h = mh + gap + th, mid = fb.centerY * H - h / 2, top = fb.window ? mid : Math.max(H * 0.02, Math.min(mid, H * 0.98 - h));
+      const above = place === "above", arT = top + (above ? th + gap : 0), trT = top + (above ? 0 : mh + gap);
+      Object.assign(out, { arT, arB: arT + mh, trT, trB1: trT + th, arH: mh, trH: th, gap, h, top, gapMax: gap0 ? Math.max(0, H * 0.94 - mh - gap0 - th) : 0, dyMin: Math.min(0, H * 0.02 - top), dyMax: Math.max(0, H * 0.98 - h - top) });
+    } else {
+      const tied = place !== "free" && trUse, push = pushed(mainH + trH), all = mainH + (tied ? trH + push : 0);
+      const mh = arOn ? A1.px * 1.65 * stackOf(Math.min(10, roughLines(now, A1, avail)), A1.sy) : 0, th = trOn ? T1.px * 1.5 * stackOf(Math.min(14, roughLines(smp.tr, T1, trAvail())), T1.sy) : 0;
+      // Низ блока: у перевода под аятом — низ перевода, место перевода держится по самому длинному в ролике.
+      const mainB = place === "below" && trUse ? mv + trH + push : mv, trB = place === "free" ? Math.max(0, Math.round((1 - t.y) * H)) : place === "above" ? mv + mainH + push : mv;
+      Object.assign(out, { arT: H - mainB - mh, arB: H - mainB, trT: H - trB - th, trB1: H - trB, arH: mh, trH: th, bottom: mv, mainB, trB, gapMax: tied && mainOn ? Math.max(0, H * 0.94 - mainH - trH) : 0, dyMin: Math.min(0, mv - (H * 0.98 - all)), dyMax: Math.max(0, mv - H * 0.02) });
+    }
+    return out;
+  }
+  /**
+   * Настройки, шрифты и формат, с которыми рисуются аят и перевод карточки. В сцене редактора шрифты и перевод готового
+   * вида уже вписаны в стиль, который правят, поэтому выбранное на плашке «Текст» второй раз не прикладывается.
+   */
+  function textBase(l) {
+    const own = !!l.own, pv = l.pv, F = fmtOf();
+    // Свой стиль: шрифты задаёт редактор; подписи и текст на карточке переносятся пальцем, как у готовых видов (Mi 2026-12-20).
+    const p = { ...P(l.id) };
+    if (own || l.scene) p.arFont = p.trFont = "";
+    if (l.scene && !own) for (const k of TR_KEYS) delete p[k];
+    const arPick = fontBy(D.arFonts, p.arFont), arF = Object.assign({}, pv.ar, arPick || {}), trF = Object.assign({}, pv.tr, fontBy(D.trFonts, p.trFont) || {});
+    // Другой шрифт аята: размер пересчитывается, чтобы строка осталась той же ширины (правило «Строка 1000 px»).
+    const arBase = arPick ? ayahSizeFor(pv.ar.size, D.arFonts.find((f) => f.family === pv.ar.family && String(f.weight) === String(pv.ar.weight))?.px, arPick.px) : pv.ar.size;
+    return { p, F, arF, trF, arBase, fb: frameBars(pv.deco, F.w, F.h) };
+  }
+  /**
+   * Стиль вида вместе с тем, что выбрано на его карточке: шрифты, «Заглавные», размер и место перевода. С ним открывается
+   * редактор стиля; те же правила на сервере (quranLookFonts и quranLookTr в shared/quran-looks.ts).
+   */
+  function lookStyle(l) {
+    const p = P(l.id), st = JSON.parse(JSON.stringify(l.style)), t = st.translation, o = trOf(l, p);
+    if (fontBy(D.arFonts, p.arFont) && p.arFont !== st.font) { st.sizePx = Math.round(textBase(l).arBase); st.font = st.arabicFont = p.arFont; }
+    if (fontBy(D.trFonts, p.trFont)) t.font = p.trFont;
+    if (typeof p.trCaps === "boolean") t.uppercase = p.trCaps;
+    if (p.trPx) t.sizePx = p.trPx;
+    if (o.set) { t.place = o.place; t.gap = o.gap; }
+    if (o.place === "free" && typeof p.trY === "number") { t.place = "free"; t.positionY = p.trY; }
+    return st;
+  }
+  /** Раскладка карточки с этим текстом; `over` — другие настройки перевода (куда его несут пальцем). */
+  function measure(l, smp, over) {
+    const b = textBase(l);
+    return layout(l, { ...b.p, ...over }, smp, b.F, b.arF, b.trF, b.arBase, b.fb);
+  }
+  /**
+   * Перенос перевода пальцем отдельно от аята (Mi 2026-12-24: «я не могу передвинуть перевод»), карточка и редактор одним
+   * счётом. Аят остаётся где стоял: блок собирается заново с новым промежутком, а его сдвиг (`dy`) это возмещает.
+   * Перевод уехал выше аята — встаёт над ним. Ответ `to(d)`: d — ход пальца, доля высоты кадра.
+   *  {y} — у перевода со своим местом, {up, gap, dy} — у стоящего при аяте; `home` — он снова там, где задумано в виде
+   *  (к этому месту и вплотную к аяту перевод прилипает на 1,2 % высоты кадра).
+   */
+  function trDrag(l, smp) {
+    const H1 = fmtOf().h, dy0 = P(l.id).dy || 0, A0 = measure(l, smp), clampDy = (L, v) => clamp(v, L.dyMin / H1, L.dyMax / H1);
+    if (!A0.trOn) return null;
+    if (l.pv.tr.place === "free") { const y0 = A0.trB1 / H1; return { free: true, to: (d) => ({ y: r4(clamp(y0 + d, 0.05, 0.98)) }) }; }
+    // Аята на экране нет: перевод и есть весь текст, он двигается блоком.
+    if (!A0.arOn) return { block: true, to: (d) => ({ dy: r4(clampDy(A0, clampDy(A0, dy0) + d)) }) };
+    const sh = clampDy(A0, dy0) * H1, ar = { t: A0.arT + sh, b: A0.arB + sh }, trT = A0.trT + sh, th = A0.trB1 - A0.trT;
+    const near = [false, true].map((up) => measure(l, smp, { trUp: up, trGap: 0 })), homeUp = l.pv.tr.place === "above", homeGap = l.pv.tr.gap || 0;
+    return {
+      to(d) {
+        const t = trT + d * H1, up = t + th / 2 < (ar.t + ar.b) / 2, L0 = near[up ? 1 : 0], touch = up ? L0.arT - L0.trB1 : L0.trT - L0.arB;
+        let gap = clamp(((up ? ar.t - t - th : t - ar.b) - touch) / H1, 0, Math.min(0.8, L0.gapMax / H1));
+        const home = up === homeUp && Math.abs(gap - homeGap) < 0.012;
+        gap = home ? homeGap : gap < 0.012 ? 0 : r4(gap);
+        const L = measure(l, smp, home ? { trUp: undefined, trGap: undefined } : { trUp: up, trGap: gap });
+        return { up, gap, home, dy: r4(clampDy(L, (ar.b - L.arB) / H1)) };
+      },
+    };
+  }
   /** Слои текста карточки вида: перенос `pinFrame` прежней ленты (те же единицы, размеры, места), плюс включение слоёв,
    *  формат и перенос подписей. Каждая подпись — обёртка [data-u] (её место) с самой надписью [data-k] внутри. */
   function textHTML(l, smp) {
     if (l.own && !l.pv) return ownHTML();
     const own = !!l.own;
-    // Свой стиль: шрифты задаёт редактор; подписи и текст на карточке переносятся пальцем, как у готовых видов (Mi 2026-12-20).
-    const p = own ? { ...P(l.id), arFont: "", trFont: "" } : P(l.id), pv = l.pv, d = pv.deco, F = fmtOf(), W = F.w, at = p.at || {}, Z = zonesOf(l);
-    // Чёрные полосы вида: своё «окно» в 9:16 (виды с полосами, Mi 2026-12-21) или полосы «Кинотитров»; как frameBars в ролике.
-    const fb = frameBars(d, W, F.h);
+    // Чёрные полосы вида (`fb`): своё «окно» в 9:16 (виды с полосами, Mi 2026-12-21) или полосы «Кинотитров»; как frameBars в ролике.
+    const { p, F, arF, trF, arBase, fb } = textBase(l), pv = l.pv, d = pv.deco, W = F.w, at = p.at || {}, Z = zonesOf(l), flat = !!l.scene;
     const cq = (px) => `${(px / (W / 100)).toFixed(2)}cqw`;
-    const stroke = (o) => (o ? `-webkit-text-stroke:${cq(o.px * 2)} ${o.color};paint-order:stroke fill;` : "");
-    const side = `${(((W - 920) / 2 / W) * 100).toFixed(2)}%`;
     const fontCss = (f, size, extra = "") => `font-family:'${f.family}';font-weight:${f.weight};font-size:${cq(size * (f.em || 1))};line-height:${(f.lh || 1.25).toFixed(3)};${extra}`;
-    const arPick = fontBy(D.arFonts, p.arFont), arF = Object.assign({}, pv.ar, arPick || {}), trF = Object.assign({}, pv.tr, fontBy(D.trFonts, p.trFont) || {});
-    // Другой шрифт аята: размер пересчитывается, чтобы строка осталась той же ширины (правило «Строка 1000 px»).
-    const arBase = arPick ? ayahSizeFor(pv.ar.size, D.arFonts.find((f) => f.family === pv.ar.family && String(f.weight) === String(pv.ar.weight))?.px, arPick.px) : pv.ar.size;
     // Место обёртки: как задумано в виде, или куда подпись перенесли (до раскладки столбиком, её делает страница).
     const spot = (k, designed) => {
       const a = at[k];
@@ -523,51 +786,74 @@ export function initFrame(H) {
     // ролик (labelAt в ass.ts: под текстом через 0,7 её размера, над ним через 0,28), карточка не уводит текст вверх.
     const labAt = (where) => where === "above" ? `position:absolute;left:0;right:0;bottom:calc(100% - ${cq(plateBox.top)});margin-bottom:${cq((pv.label.size || 30) * 0.28)};`
       : `position:absolute;left:0;right:0;top:calc(100% - ${cq(plateBox.bottom)});margin-top:${cq((pv.label.size || 30) * 0.7)};`;
-    const lab = (inBlock) => `<div class="pk-pl" data-k="label"${inBlock ? ' data-u="lb"' : ""} style="${inBlock ? labAt(inBlock) : ""}${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label).replace("◆", '<b class="pk-dia">◆</b>')}</div>`;
-    const glow = pv.ar.glow ? `text-shadow:0 0 ${cq(10)} ${pv.ar.glow},0 0 ${cq(28)} ${pv.ar.glow};` : `text-shadow:0 ${cq(3)} ${cq(8)} rgba(0,0,0,.5);`;
-    // Длинный аят рисуется мельче, как ролик умещает аят целиком (короткий держит размер вида).
-    const n = letters(smp.words.join("")), fitAr = clamp(Math.sqrt(26 / Math.max(1, n)), 0.42, 1), fitTr = clamp(Math.sqrt(70 / Math.max(1, smp.tr.length)), 0.6, 1);
+    const lab = (inBlock) => `<div class="pk-pl" data-k="label"${inBlock ? ' data-u="lb"' : ""} style="${inBlock ? labAt(inBlock) : ""}${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};${pv.label.upper ? "text-transform:uppercase;" : ""}${fxCss(pv.label.fx, cq)}`)}">${lineHTML(pv.label, pv.label.fx, esc(label).replace("◆", '<b class="pk-dia">◆</b>'))}</div>`;
+    // Размеры и места аята и перевода — как в ролике (`layout`).
+    const Y = layout(l, p, smp, F, arF, trF, arBase, fb);
     // Карточка за текстом («Стеклянная карточка») с теми же полями, что рисует ролик (decoLines в ass.ts): поле — 0,32
     // размера аята, у блока по центру сверху и снизу его 0,55, по бокам карточка на полполя шире строки, но не ближе 4 %
     // к краю кадра; скругление 48. Подпись у аята ролик ставит от текста, а не от карточки (plateBox).
-    const platePad = d.plate ? Math.round(arBase * fitAr * 0.32) : 0, sidePx = (W - 920) / 2;
-    const plateBox = { top: platePad * (d.center ? 0.55 : 1), bottom: platePad * (d.center ? 0.55 : 0.6), left: Math.max(W * 0.04, sidePx - platePad * 0.5) };
-    // Свой стиль: libass вытягивает буквы вверх от низа строки (как редактор, lineTransform), а не от середины.
-    const tall = pv.ar.sy && pv.ar.sy !== 100 ? `transform:scaleY(${(pv.ar.sy / pv.ar.sx).toFixed(3)});${own ? "transform-origin:50% 100%;" : ""}` : "";
-    const arSize = arBase * (arF.em || 0.603) * fitAr * ((pv.ar.sx || 100) / 100);
-    const mk = markSizes(arF, pv);
+    const platePad = d.plate ? Math.round(Y.ar * 0.32) : 0;
+    const plateBox = { top: platePad * (Y.centered ? 0.55 : 1), bottom: platePad * (Y.centered ? 0.55 : 0.6), left: Math.max(W * 0.04, Y.room.l - platePad * 0.5), right: Math.max(W * 0.04, Y.room.r - platePad * 0.5) };
+    const mk = markSizes(arF, pv), arX = pv.ar.fx || {}, trX = pv.tr.fx || {};
     const line = (w) => `<i class="pk-pline" style="width:${w * 100}%;--c:${d.color}">${d.diamond ? "<b></b>" : ""}</i>`;
     // Строка тафсира (хвост полоски в ленте цикла) стоит на месте перевода и видна, даже когда перевод выключен.
-    const arOn = S.arOn && smp.words.length && pv.mainOn !== false, trOn = (S.trOn || smp.tf) && smp.tr && pv.tr.on !== false;
-    const ar = arOn ? `<div class="pk-par" data-k="ar" style="font-family:'${arF.family}';font-weight:${arF.weight || 400};font-size:${cq(arSize)};line-height:${(arF.lh || 1.76).toFixed(3)};color:${pv.ar.color};${glow}${tall}${stroke(pv.ar.ol)}">${smp.words.map((w, i) => `<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w, mk) ?? esc(w)}</span>`).join(" ")}${p.num && smp.last ? numMark(p, smp, mk) : ""}</div>` : "";
-    // Перевод своего стиля может стоять над аятом или на своём месте в кадре; у готовых видов он под аятом, а у «Квадрата
-    // и титров» — своим местом, титрами на чёрном.
-    const trPlace = (own && pv.tr.place) || (pv.tr.place === "free" ? "free" : "below");
-    const trHTML = trOn ? `<div class="pk-ptr" data-k="tr" style="${fontCss(trF, (pv.tr.size || 40) * fitTr, `color:${pv.tr.color};${pv.tr.upper ? "text-transform:uppercase;" : ""}${stroke(pv.tr.ol)}`)}">${esc(smp.tr)}</div>` : "";
-    const tr = trPlace === "free" ? "" : trHTML;
-    const between = d.line === "between" && arOn && trOn && trPlace !== "free" ? line(d.width) : "";
-    const block = [labIn === "above" ? lab("above") : "", ...(trPlace === "above" ? [tr, between, ar] : [ar, between, tr]), labIn === "below" ? lab("below") : "", d.line === "under" ? line(d.width) : ""].join("");
-    const plateX = `${((plateBox.left / W) * 100).toFixed(2)}%`;
-    const plate = d.plate ? `background:${d.plateColor}${Math.round(d.plate * 2.55).toString(16).padStart(2, "0")};border:${cq(2)} solid rgba(255,255,255,.35);border-radius:${cq(48)};padding:${cq(plateBox.top)} ${cq(sidePx - plateBox.left)} ${cq(plateBox.bottom)};left:${plateX};right:${plateX};` : `left:${side};right:${side};`;
-    const place = d.center ? `top:${(fb.centerY * 100).toFixed(2)}%;transform:translateY(calc(-50% + var(--dy, 0px)))` : `bottom:${((1 - pv.ar.y) * 100).toFixed(2)}%`;
+    const { arOn, trOn } = Y;
+    /** Строки слоя: место по счёту ролика (`h`), низ текста на низу места, как MarginV у libass. */
+    const slot = (h, one, html, css = "") => `<div class="pk-ln${one ? " one" : ""}" style="height:${cq(h)};${css}">${html}</div>`;
+    // Переносы ставит тот же счёт, что у libass (`wrapAt`): строки карточки, редактора и ролика кончаются одним словом.
+    const numOn = p.num && smp.last, arEm = Y.ar * (arF.em || 1);
+    const arBr = arOn && !Y.arOne ? breaksOf(arF, Y.ar, arX, numOn ? [...smp.words, "\u06DD"] : smp.words, W - Y.room.l - Y.room.r, (i) => {
+      if (i === smp.words.length) return numWidth(p, smp.num, smp.a, mk, arEm, arX);
+      const m = /^\u06DD([\u0660-\u0669]+)$/.exec(smp.words[i]);
+      return m ? numWidth(p, m[1], Number(m[1].replace(/./g, (d) => String(d.charCodeAt(0) - 0x0660))), mk, arEm, arX) : null;
+    }) : null;
+    const trW = trOn ? smp.tr.split(/\s+/).filter(Boolean) : [], trRoom = Y.place === "free" ? W - Y.own.l - Y.own.r : W - Y.room.l - Y.room.r;
+    const trBr = trOn && !Y.trOne ? breaksOf(trF, Y.tr, trX, Y.upper ? trW.map((x) => x.toUpperCase()) : trW, trRoom) : null;
+    Y.arOne = Y.arOne || !!arBr; Y.trOne = Y.trOne || !!trBr;
+    const sepOf = (br, i) => (br && br.includes(i) ? "<br>" : " ");
+    const arHTML = () => smp.words.map((w, i) => `${i ? sepOf(arBr, i) : ""}<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w, mk) ?? esc(w)}</span>`).join("")
+      + (numOn ? sepOf(arBr, smp.words.length) + numMark(p, smp, mk).trim() : "");
+    const trText = trBr ? trW.map((w, i) => (i ? sepOf(trBr, i) : "") + esc(w)).join("") : esc(smp.tr);
+    const ar = arOn ? `<div class="pk-par" data-k="ar" style="${fontCss(arF, Y.ar, `color:${pv.ar.color};${fxCss(arX, cq, true)}${shapeCss(arX, cq, pv.ar.al)}`)}">${lineHTML(arF, arX, arHTML(), flat)}</div>` : "";
+    const tr = trOn ? `<div class="pk-ptr" data-k="tr" style="${fontCss(trF, Y.tr, `color:${pv.tr.color};${Y.upper ? "text-transform:uppercase;" : ""}${fxCss(trX, cq)}${shapeCss(trX, cq, pv.tr.al)}`)}">${lineHTML(trF, trX, trText, flat)}</div>` : "";
+    // Линия между аятом и переводом стоит серединой промежутка (decoLines в ass.ts).
+    const between = d.line === "between" && arOn && trOn && Y.place !== "free" ? line(d.width) : "";
+    const under = d.line === "under" ? `<div class="pk-under" style="top:calc(100% - ${cq(plateBox.bottom - Y.tr * 0.6)})">${line(d.width)}</div>` : "";
+    const frees = Y.place === "free" && trOn;
+    let rows = "", place;
+    if (Y.centered) {
+      const gap = Y.gap ? `<div class="pk-gap" style="height:${cq(Y.gap)}">${between}</div>` : "";
+      const a1 = arOn ? slot(Y.arH, Y.arOne, ar) : "", t1 = trOn ? slot(Y.trH, Y.trOne, tr) : "";
+      rows = Y.place === "above" ? t1 + gap + a1 : a1 + gap + t1;
+      place = `top:${(((Y.top + Y.h / 2) / F.h) * 100).toFixed(2)}%;transform:translateY(calc(-50% + var(--dy, 0px)))`;
+    } else {
+      // Места считаются снизу, как у ролика: между строками остаётся запас под самый длинный текст.
+      const lo = !arOn ? Y.trB : frees || !trOn ? Y.mainB : Math.min(Y.mainB, Y.trB), a1 = arOn ? slot(Y.arH, Y.arOne, ar) : "", t1 = trOn && !frees ? slot(Y.trH, Y.trOne, tr) : "";
+      const gap = a1 && t1 ? Math.max(0, Y.place === "above" ? Y.trB - Y.mainB - Y.arH : Y.mainB - Y.trB - Y.trH) : 0;
+      const mid = gap || between ? `<div class="pk-gap" style="height:${cq(gap)}">${between}</div>` : "";
+      rows = Y.place === "above" ? t1 + mid + a1 : a1 + mid + t1;
+      place = `bottom:${cq(lo - plateBox.bottom - (d.plate ? 2 : 0))}`;
+    }
+    const block = rows ? [labIn === "above" ? lab("above") : "", rows, labIn === "below" ? lab("below") : "", under].join("") : "";
+    const plate = d.plate ? `background:${d.plateColor}${Math.round(d.plate * 2.55).toString(16).padStart(2, "0")};border:${cq(2)} solid rgba(255,255,255,.35);border-radius:${cq(48)};padding:${cq(plateBox.top)} ${cq(Y.room.r - plateBox.right)} ${cq(plateBox.bottom)} ${cq(Y.room.l - plateBox.left)};left:${cq(plateBox.left)};right:${cq(plateBox.right)};` : `left:${cq(Y.room.l)};right:${cq(Y.room.r)};`;
     // Заголовок и «Тема»: слой заголовка вида. Одна тема стоит на месте заголовка, с заголовком — строкой под ним
     // (висит под заголовком и переезжает вместе с ним, пока её не перенесли отдельно). Перенесённая отдельно тема уже не
     // подзаголовок и держит свой размер, заголовок её не уменьшает (Mi 2026-12-20; так же ass.ts).
     const t = pv.title, head = S.titleOn ? headText() : "", topic = p.topic && H.topicsOn() ? smp.topic : "";
-    const tg = t.glow ? `text-shadow:0 0 ${cq(10)} ${t.glow};` : `text-shadow:0 ${cq(2)} ${cq(4)} rgba(0,0,0,.45);`;
-    const tcss = (size) => fontCss(t, size, `color:${t.color};letter-spacing:${cq(t.spacing || 0)};${t.upper ? "text-transform:uppercase;" : ""}${tg}`);
+    const hf = t.fx || {}, tRoom = roomPx(t, W);
+    const tcss = (size) => fontCss(t, size, `color:${t.color};${t.upper ? "text-transform:uppercase;" : ""}${fxCss(size === t.size || !hf.ol ? hf : { ...hf, ol: [hf.ol[0] * (size / t.size), hf.ol[1]] }, cq)}${shapeCss(hf, cq, t.al)}`);
     const small = Math.max(30, Math.round(t.size * 0.6));
     const sepTopic = !!(head && topic && at.topic);
     const hk = head ? "head" : "topic";
     // Золотая линия «Подписи внизу» стоит над темой и переезжает вместе с ней.
     const lineWithHead = d.line === "fixed" && Z.head === "bottom" && d.positionY < t.y;
-    const X = (((W - 920) / 2 / W) * 100 - 4).toFixed(3);
+    const X = ((tRoom.l / W) * 100 - 4).toFixed(3), sides = `left:${cq(tRoom.l)};right:${cq(tRoom.r)}`;
     let heads = "";
     if (head || topic) {
-      const hang = topic && head && !sepTopic ? `<div class="pk-ptopic hd2" data-k="topic" data-u="tp" style="margin-top:${cq(small * 0.2)};${tcss(small)}">${esc(topic)}</div>` : "";
+      const hang = topic && head && !sepTopic ? `<div class="pk-ptopic hd2" data-k="topic" data-u="tp" style="margin-top:${cq(small * 0.2)};${tcss(small)}">${lineHTML(t, hf, esc(topic))}</div>` : "";
       const ln = lineWithHead ? `<div class="hang" style="left:${-X}cqw;right:${-X}cqw;bottom:calc(${(((t.y - d.positionY) * F.h) / F.w * 100).toFixed(2)}cqw - max(1px, .3cqw))">${line(d.width)}</div>` : "";
-      heads = `<div class="pk-pabs hdg" data-u="hd" ${spot(hk, `bottom:${((1 - t.y) * 100).toFixed(2)}%`)};left:${side};right:${side}">${ln}<div class="pk-ptopic hd" data-k="${hk}" style="${tcss(t.size)}">${esc(head || topic)}</div>${hang}</div>`;
-      if (sepTopic) heads += `<div class="pk-pabs" data-u="tp" ${spot("topic", `bottom:${((1 - t.y) * 100).toFixed(2)}%`)};left:${side};right:${side}"><div class="pk-ptopic" data-k="topic" style="${tcss(t.size)}">${esc(topic)}</div></div>`;
+      heads = `<div class="pk-pabs hdg" data-u="hd" ${spot(hk, `bottom:${((1 - t.y) * 100).toFixed(2)}%`)};${sides}">${ln}<div class="pk-ptopic hd" data-k="${hk}" style="${tcss(t.size)}">${lineHTML(t, hf, esc(head || topic), flat && !!head)}</div>${hang}</div>`;
+      if (sepTopic) heads += `<div class="pk-pabs" data-u="tp" ${spot("topic", `bottom:${((1 - t.y) * 100).toFixed(2)}%`)};${sides}"><div class="pk-ptopic" data-k="topic" style="${tcss(t.size)}">${lineHTML(t, hf, esc(topic))}</div></div>`;
     }
     // Логотип: настоящая картинка своей ширины. На стандартном месте (посередине) он стоит в столбике подписей: под
     // подписью суры, если она у самого верха, и целиком на картинке, если у вида чёрные полосы; его можно перенести.
@@ -593,7 +879,7 @@ export function initFrame(H) {
     // QR-код рисует свой слой карточки (qrLayer, screen.js): его появление не повторяется, когда меняется текст.
     // Здесь только то, что от него зависит: нить окна прерывается вокруг него, логотип встаёт под ним.
     const qrCut = Q && Q.win ? { mid: Q.spot.x + Q.g.w / 2, half: Q.g.w / 2 + Math.round(W * 0.022) } : null;
-    const recEl = p.reciter ? `<div class="pk-pabs" data-u="rec" ${spot("rec", `bottom:${((1 - pv.rec.y) * 100).toFixed(2)}%`)}"><div class="pk-prec" data-k="rec" style="${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;letter-spacing:.12em;" : ""}`)}${pv.rec.lang === "ar" ? `text-shadow:0 0 ${cq(13)} rgba(255,255,255,.55);` : ""}">${esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru)}</div></div>` : "";
+    const recEl = p.reciter ? `<div class="pk-pabs" data-u="rec" ${spot("rec", `bottom:${((1 - pv.rec.y) * 100).toFixed(2)}%`)}"><div class="pk-prec" data-k="rec" style="${fontCss(pv.rec, pv.rec.size, `color:${pv.rec.color};${pv.rec.upper ? "text-transform:uppercase;" : ""}${fxCss(pv.rec.fx, cq, pv.rec.lang === "ar")}`)}">${lineHTML(pv.rec, null, esc(pv.rec.lang === "ar" ? smp.rec.ar : smp.rec.ru))}</div></div>` : "";
     // «Источник» (Mi 2026-12-22): сноска внизу, пока звучит разъяснение: тонкая линия, автор и книга, чьи слова. Строки
     // пришли с сервера уже разложенными, те же уйдут в ролик (ass.ts, kind "source"), поэтому здесь ничего не переносится.
     const src = smp.tf && S.srcOn ? H.source(F.h / F.w > 1.5) : null;
@@ -605,8 +891,8 @@ export function initFrame(H) {
     }
     return barsHTML(fb, F, d.color, qrCut, cq)
       + (label && !labIn ? `<div class="pk-pabs lb" data-u="lb" ${spot("label", `top:${(pv.label.y * 100).toFixed(2)}%`)}">${lab(false)}</div>` : "")
-      + (block ? `<div class="pk-pblock" style="${place};${plate}">${block}</div>` : "")
-      + (trPlace === "free" && trHTML ? `<div class="pk-pabs" style="position:absolute;white-space:normal;bottom:${((1 - pv.tr.y) * 100).toFixed(2)}%;left:${side};right:${side}">${trHTML}</div>` : "")
+      + (block ? `<div class="pk-pblock" data-dy="${(Y.dyMin / F.h).toFixed(4)},${(Y.dyMax / F.h).toFixed(4)}" data-gap="${(Y.gapMax / F.h).toFixed(4)}" style="${place};${plate}">${block}</div>` : "")
+      + (frees ? `<div class="pk-pabs pk-free" style="bottom:${cq(Y.trB)};left:${cq(Y.own.l)};right:${cq(Y.own.r)}">${slot(Y.trH, Y.trOne, tr)}</div>` : "")
       + (d.line === "fixed" && !(lineWithHead && (head || topic)) ? `<div class="pk-pabs" data-u="ln" data-fixed="1" data-z="${d.positionY < 0.5 ? "top" : "bottom"}" style="top:${d.positionY * 100}%">${line(d.width)}</div>` : "")
       + heads + logo + recEl + srcEl;
   }
@@ -730,6 +1016,6 @@ export function initFrame(H) {
   }
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
-    buildTL, tl: () => TL, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, geom, sample, sampleFor, selLabel, headText, textHTML, qrLayer, zonesOf, zoneOf,
+    buildTL, tl: () => TL, editorTL, itemAt, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, framed, geom, sample, sampleFor, selLabel, headText, textHTML, lookStyle, measure, trDrag, qrLayer, zonesOf, zoneOf,
     GRAIN_URL, vigUrl, shotsOf, shotAt, drawShot, cookShot, dropShot: painter.drop, drawCover, shotKey, fontBy, logoBox, cardId };
 }

@@ -2,12 +2,13 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261223fit";
+import { stackZones } from "./zones.js?v=20261224look";
 import { mountDrum } from "./drum.js?v=20261224speed";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { softGlow } from "./softglow.js?v=20261224speed";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261223voiced";
+import { pinPreview } from "./lookpv.js?v=20261224look";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -19,6 +20,8 @@ export function mountScreen(A, H) {
   const pinsAll = () => Array.from(pins.querySelectorAll(".ph"));
   const curPin = () => pins.querySelector(`.ph[data-id="${S.look}"]`);
   const look = () => A.lookOf(S.look);
+  /** Вид карточки; у сцены редактора стиля (`scene`) — тот, который правят прямо сейчас. */
+  const lookAt = (pin) => pin._look || A.lookOf(pin.dataset.id);
 
   // ---------- мелочи: подсказка, окно-вопрос, меню, шторка, страница ----------
   let toastT = 0;
@@ -123,11 +126,12 @@ export function mountScreen(A, H) {
    * клавиатура ушла, а телефон так и стоял маленьким (Mi 2026-12-22).
    */
   function putPw(pw) { pwNow = pw; pins.querySelectorAll(".sp, .ph, .pv").forEach((e) => { e.style.setProperty("--pw", `${pw}px`); }); }
+  const FRAME = `<span class="pk-pbg"><span class="shot on"><canvas></canvas></span><span class="shot"><canvas></canvas></span><i class="fxv"></i></span>`
+    + `<i class="pk-pfx vig"></i><i class="pk-pfx pk-pgrain"></i><span class="pk-pdim"></span><span class="txt"></span><span class="qrl"></span><i class="guide"></i>`;
   function buildPins() {
     const edge = `<i class="sp" aria-hidden="true"></i>`;
     pins.innerHTML = edge + A.looks().map((l) => `<div class="ph" data-id="${l.id}" role="radio" tabindex="0" aria-checked="false" aria-label="Вид «${esc(l.title)}»">`
-      + `<span class="pv"><span class="scr"><span class="fr"><span class="pk-pbg"><span class="shot on"><canvas></canvas></span><span class="shot"><canvas></canvas></span><i class="fxv"></i></span>`
-      + `<i class="pk-pfx vig"></i><i class="pk-pfx pk-pgrain"></i><span class="pk-pdim"></span><span class="txt"></span><span class="qrl"></span><i class="guide"></i></span><i class="fld t"></i><i class="fld b"></i><span class="sten"></span></span></span>`
+      + `<span class="pv"><span class="scr"><span class="fr">${FRAME}</span><i class="fld t"></i><i class="fld b"></i><span class="sten"></span></span></span>`
       + `<span class="pk-pn">${esc(l.title)}</span></div>`).join("") + edge;
     if (pwNow) putPw(pwNow);
   }
@@ -210,8 +214,10 @@ export function mountScreen(A, H) {
    * (ошибка WebKit 325900) оставляет у такого блока прежнее значение, и на iPhone аят не двигался ни пальцем, ни кнопками
    * «Положение» (Mi 2026-12-21). Блок создаётся заново с новым текстом, поэтому paintText ставит сдвиг каждый раз.
    */
-  function putDy(fr, px) {
-    const b = fr.querySelector(".txt > .pk-pblock"), v = `${px.toFixed(1)}px`;
+  function putDy(fr, px, h = frameH() || fr.offsetHeight) {
+    const b = fr.querySelector(".txt > .pk-pblock");
+    // Текст не уезжает за край кадра: те же границы, что у ролика (`dyMin`, `dyMax` в frame.js `layout`).
+    const [lo, hi] = b && b.dataset.dy ? b.dataset.dy.split(",").map(Number) : [-1, 1], v = `${clamp(px, lo * h, hi * h).toFixed(1)}px`;
     if (b && b._dy !== v) { b._dy = v; b.style.setProperty("--dy", v); }
   }
   // Высота кадра у всех карточек одна: меряем раз после раскладки, а не у каждой на каждую смену текста.
@@ -222,9 +228,9 @@ export function mountScreen(A, H) {
   /** Надписи карточек `list`: одна запись, одно измерение, одна запись на всех. */
   function paintTexts(list, smp) {
     const jobs = list.map((pin) => {
-      const l = A.lookOf(pin.dataset.id), p = P(l.id), fr = pin.querySelector(".fr");
+      const l = lookAt(pin), p = P(l.id), fr = pin.querySelector(".fr");
       pin._old &= ~OLD_TEXT;
-      const fresh = setTxt(fr.querySelector(".txt"), A.textHTML(l, (H.postSample && H.postSample(pin.dataset.id)) || smp));
+      const fresh = setTxt(fr.querySelector(".txt"), A.textHTML(l, (!pin._look && H.postSample && H.postSample(pin.dataset.id)) || smp));
       const q = paintQr(pin, l);
       // Цвет звучащего слова — как в ролике: второй цвет вида, а если он равен цвету аята, золото (`pv.ar.hl` с сервера).
       const hl = (l.pv && l.pv.ar.hl) || "#F5C451", dim = `rgba(0,0,0,${p.dim / 100})`;
@@ -234,8 +240,8 @@ export function mountScreen(A, H) {
       // QR-код в углу: подписи своего стиля тоже встают под ним (сервер шлёт ролику зоны так же).
       return { fr, q, p, fresh, stack: !l.own || ownMoved(p) || !!(q && !q.win) };
     });
-    const h = frameH();
-    jobs.forEach(({ fr, p }) => putDy(fr, p.dy * h));
+    const h = list[0]?._look ? jobs[0].fr.offsetHeight : frameH();
+    jobs.forEach(({ fr, p }) => putDy(fr, p.dy * h, h));
     // Подписи меряются, только если поменялось то, от чего зависит их место.
     fixHeads(jobs.filter((j) => {
       const { fr, q, stack } = j, sig = stack ? `${pwNow}|${h}|${fontGen}|${q && !q.win ? `${q.y}|${q.h}|${q.Hf}|${q.bottom}` : ""}` : "";
@@ -244,7 +250,7 @@ export function mountScreen(A, H) {
       return stack;
     }));
   }
-  const paintText = (pin, smp) => paintTexts([pin], smp || A.sample());
+  const paintText = (pin, smp) => (pin._paint ? pin._paint() : paintTexts([pin], smp || A.sample()));
 
   // ---------- рисуется то, что видно ----------
   // В ленте около двадцати карточек, а на экране три: выбранная и края соседних. Раньше каждая новость (текст аята, шрифт,
@@ -322,13 +328,13 @@ export function mountScreen(A, H) {
   }
   /** Фон карточки: кадр idx с видом кадра; how — переход от прошлого кадра (для выбранной карточки при проигрывании). */
   function paintBg(pin, idx, how) {
-    const l = A.lookOf(pin.dataset.id), p = P(l.id), shot = (H.postShot && H.postShot(pin.dataset.id)) || A.shotAt(l, idx || 0);
+    const l = lookAt(pin), p = P(l.id), shot = (H.postShot && H.postShot(pin.dataset.id)) || A.shotAt(l, idx || 0);
     const layers = pin.querySelectorAll(".shot"), on = pin.querySelector(".shot.on"), off = on === layers[0] ? layers[1] : layers[0];
     // Выбранная карточка рисует полное фото, соседние — миниатюру (её хватает на их размер).
-    const sharp = pin === curPin();
+    const sharp = pin === curPin() || !!pin._look;
     if (how === "soft" && on.firstChild._key === A.shotKey(shot, p, sharp)) { paintFx(pin); return; }
     paintFx(pin);
-    const cur = sharp ? ambientSoon : null;
+    const cur = pin === curPin() ? ambientSoon : null;
     // Прямо на видимый холст: то, что готовилось для перехода, уже не нужно.
     if (!how || calm) { A.dropShot(off.firstChild); A.drawShot(on.firstChild, shot, p, sharp, { done: cur }); return; }
     // «soft» — та же карточка чётче или в новом цвете: проявляется, когда картинка готова. Переход ролика начинается сразу.
@@ -726,7 +732,7 @@ export function mountScreen(A, H) {
     const pin = e.target.closest(".ph"), on = pin && pin.classList.contains("on") && S.format !== "mp3" && !(H.locked && H.locked()) && !!A.lookOf(pin.dataset.id).pv;
     const lay = on ? e.target.closest(".txt [data-u]:not([data-fixed])") : null;
     g = { id: e.pointerId, x: e.clientX, y: e.clientY, left: pins.scrollLeft, mode: "", pin, mouse: e.pointerType === "mouse", lay,
-      blk: on && !lay ? e.target.closest(".pk-pblock") : null, qr: on ? e.target.closest(".qrl .pk-qr") : null };
+      tr: on && !lay && !!e.target.closest(".pk-ln")?.querySelector('[data-k="tr"]'), blk: on && !lay ? e.target.closest(".pk-pblock") : null, qr: on ? e.target.closest(".qrl .pk-qr") : null };
   });
   pins.addEventListener("pointermove", (e) => {
     if (!g || e.pointerId !== g.id) return;
@@ -737,19 +743,21 @@ export function mountScreen(A, H) {
         g.mode = "qr"; qrStart(g);
         try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ }
       }
-      else if ((g.lay || g.blk) && Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx)) {
-        if (g.lay) { g.mode = "layer"; layerStart(g); } else { g.mode = "text"; textStart(g); }
+      else if ((g.lay || g.blk || g.tr) && Math.abs(dy) > 6 && Math.abs(dy) > Math.abs(dx)) {
+        // За перевод двигается один перевод, за аят — весь блок (Mi 2026-12-24: «я не могу передвинуть, например, перевод»).
+        if (g.lay) { g.mode = "layer"; layerStart(g); } else if (g.tr && trStart(g)) g.mode = "tr"; else if (g.blk) { g.mode = "text"; textStart(g); } else return;
         try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ }
       }
       else if (g.mouse && Math.abs(dx) > 5 && S.format !== "mp3") { g.mode = "scroll"; pins.classList.add("drag"); try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ } }
       else return;
     }
-    if (g.mode === "text") textMove(g, dy); else if (g.mode === "layer") layerMove(g, dy); else if (g.mode === "qr") qrMove(g, dx); else pins.scrollLeft = g.left - dx / scaleOf(pins);
+    if (g.mode === "text") textMove(g, dy); else if (g.mode === "tr") trMove(g, dy); else if (g.mode === "layer") layerMove(g, dy); else if (g.mode === "qr") qrMove(g, dx); else pins.scrollLeft = g.left - dx / scaleOf(pins);
   });
   const gEnd = (e) => {
     if (!g || e.pointerId !== g.id) return;
     const m = g; g = null;
     if (m.mode === "text") textEnd(m);
+    if (m.mode === "tr") trEnd(m);
     if (m.mode === "layer") layerEnd(m);
     if (m.mode === "qr") qrEnd(m);
     if (m.mode === "scroll") { pins.classList.remove("drag"); scrollToPin(curPin()); }
@@ -781,7 +789,7 @@ export function mountScreen(A, H) {
   // Код едет за пальцем 1:1, не ближе 4,5 % ширины кадра к краям (как qrSpot в сборке), у середины кадра прилипает
   // (±2 % ширины) и показывает направляющую; место — середина кода долей ширины (`qrX` вида).
   function qrStart(m) {
-    const l = A.lookOf(m.pin.dataset.id), q = A.qrLayer(l);
+    const l = lookAt(m.pin), q = A.qrLayer(l);
     if (!q) { m.mode = "none"; return; }
     m.fr = m.pin.querySelector(".fr"); m.l = l; m.q = q; m.nx = q.x;
     m.ppf = m.fr.getBoundingClientRect().width / q.W;
@@ -839,6 +847,30 @@ export function mountScreen(A, H) {
     m.fr.classList.remove("moving"); m.fr.querySelector(".guide").classList.remove("on");
     if (S.plate === "text") plateFill();
   }
+  // ---------- перетаскивание перевода отдельно от аята ----------
+  function trStart(m) {
+    const fr = m.pin.querySelector(".fr"), drag = A.trDrag(lookAt(m.pin), A.sample());
+    // Аята на экране нет — двигается весь блок, как раньше.
+    if (!drag || drag.block) return false;
+    m.fr = fr; m.fh = fr.getBoundingClientRect().height; m.drag = drag;
+    fr.classList.add("moving");
+    return true;
+  }
+  function trMove(m, dy) {
+    m.d = dy / m.fh;
+    if (!m.raf) m.raf = requestAnimationFrame(() => { m.raf = 0; trPut(m); });
+  }
+  function trPut(m) {
+    const r = m.drag.to(m.d), p = P(lookAt(m.pin).id);
+    if (r.y !== undefined) p.trY = r.y;
+    else if (r.home) { delete p.trUp; delete p.trGap; p.dy = r.dy; } else { p.trUp = r.up; p.trGap = r.gap; p.dy = r.dy; }
+    paintText(m.pin); hlWord();
+  }
+  function trEnd(m) {
+    if (m.raf) { cancelAnimationFrame(m.raf); trPut(m); }
+    m.fr.classList.remove("moving");
+    if (S.plate === "text") plateKeep();
+  }
   // ---------- перенос подписей пальцем и кнопкой ----------
   /** Сама надпись подписи: обёртка держит место, надпись внутри неё (у подписи внутри блока аята это она сама). */
   const mainOf = (u) => (u.matches("[data-k]") ? u : u.querySelector(":scope > [data-k]"));
@@ -865,7 +897,7 @@ export function mountScreen(A, H) {
     const blk = m.fr.querySelector(".pk-pblock"), b = blk ? blk.getBoundingClientRect() : null, bc = b ? (b.top + b.bottom) / 2 : f.top + f.height / 2;
     let z = cy < bc ? "top" : "bottom";
     if (m.key === "label" && b && cy > b.top && cy < b.bottom) z = "ayah";
-    const l = A.lookOf(m.pin.dataset.id), p = P(l.id); p.at = Object.assign({}, p.at);
+    const l = lookAt(m.pin), p = P(l.id); p.at = Object.assign({}, p.at);
     if (z === "ayah") { if (A.zonesOf(l).label === "ayah") delete p.at.label; else p.at.label = { z, y: null }; }
     else p.at[m.key] = { z, y: clamp(((z === "top" ? top : bottom) - f.top) / f.height, z === "top" ? 0.03 : 0.3, z === "top" ? 0.7 : 0.97) };
     flipText(m.pin, () => paintText(m.pin)); hlWord();
@@ -942,6 +974,98 @@ export function mountScreen(A, H) {
   }
   function editTitle() {
     ask("Заголовок", "Строка над аятом. Пустая строка вернёт название суры и аяты.", [["Отмена"], ["Готово", (v) => { S.titleText = (v || "").trim(); S.titleOn = true; paintAllText(); chipsPaint(); }]], A.headText());
+  }
+
+  // ---------- сцена редактора стиля ----------
+  // Mi 2026-12-24: «шрифт, положение, всё должно открываться в редакторе стиля точно так же, как вот в стилях». Кадр
+  // редактора — эта же карточка: тот же фон с видом кадра, полосы, подписи и QR-код, тот же счёт мест (frame.js `layout`),
+  // тот же аят на том же месте полоски. Редактор кладёт поверх свои рамки слоёв с тем же текстом (fontstudio.js `draw`).
+  let sc = null;
+  /**
+   * `id` — карточка, чей стиль правят, `fontInfo` — шрифт из списка редактора. Места в ответах — доли высоты кадра.
+   */
+  function scene({ id, fontInfo }) {
+    const pin = mk("div", "fs-scene", `<span class="fr">${FRAME}</span>`), fr = pin.firstChild;
+    pin.dataset.id = id;
+    let lookId = id, now = null, smp = null, Y = null, m = null;
+    const p = () => P(lookId), Fh = () => FMT[now.fmt].h, inFrame = (fn) => A.framed(now.fmt, fn, now.logo);
+    const r4 = (v) => Math.round(v * 1e4) / 1e4;
+    /** Строка слоя: её элемент (рамка редактора берёт из него буквы), низ строки и переносится ли она. */
+    const lineOf = (k, R) => {
+      const el = fr.querySelector(`.txt [data-k="${k}"]`), slot = el && (k === "head" ? el.parentElement : el.closest(".pk-ln"));
+      return slot ? { el, y: (slot.getBoundingClientRect().bottom - R.top) / R.height, one: slot.classList.contains("one") } : null;
+    };
+    const api = {
+      mount(box, before, redraw) { box.insertBefore(pin, before); sc = pin; pin._paint = redraw; },
+      unmount() { if (sc === pin) sc = null; pin.remove(); },
+      /** Стиль стал своим (выбран в «Мои» или сохранён под новым именем): вид кадра и подписи — своих стилей. */
+      useOwn() { lookId = "own"; },
+      /**
+       * Нарисовать кадр: `style` — стиль, который правят, `ar`, `tr`, `act` — строки и звучащие слова в момент `t` (нет — как на
+       * экране сейчас), `logo` — логотип, который двигают. Ответ: где встали строки слоёв и логотип.
+       */
+      paint(o) {
+        now = o;
+        const base = A.lookOf(lookId), T = A.tl(), c = A.cur(), i = o.t == null ? c.i : A.itemAt(o.t);
+        const l = pin._look = { ...base, pv: pinPreview(o.style, fontInfo), scene: true };
+        return inFrame(() => {
+          smp = { ...A.sampleFor(T.items[i] || T.items[0], o.ar ?? c.ar, o.tr ?? c.tr, false), longest: T.longest };
+          paintTexts([pin], smp);
+          paintBg(pin, i, pin._bg ? "soft" : null); pin._bg = true;
+          fr.querySelectorAll(".w.hl").forEach((w) => w.classList.remove("hl"));
+          if (o.act) for (let n = o.act[0]; n <= o.act[1]; n++) fr.querySelector(`.w[data-w="${n}"]`)?.classList.add("hl");
+          // Тема без заголовка стоит на его месте и переносится сама; под заголовком она висит на нём.
+          fr.querySelector('.txt > [data-u="hd"]')?.classList.toggle("topic", !S.titleOn);
+          Y = A.measure(l, smp);
+          const R = fr.getBoundingClientRect(), lg = fr.querySelector('.txt [data-k="logo"]')?.getBoundingClientRect(), k = FMT[o.fmt].w / R.width;
+          return {
+            ar: lineOf("ar", R), tr: lineOf("tr", R), head: lineOf("head", R), hl: fr._hl,
+            px: { ar: Y.ar, tr: Y.tr }, room: Y.room, own: Y.own, tied: Y.place !== "free", centered: Y.centered, mid: Y.centered ? (Y.top + Y.h / 2) / Fh() + clamp(p().dy || 0, Y.dyMin / Fh(), Y.dyMax / Fh()) : 0,
+            logo: lg ? { x: (lg.left - R.left) * k, y: (lg.top - R.top) * k, w: lg.width * k, h: lg.height * k } : null,
+          };
+        });
+      },
+      /** Сдвиг блока аята от места вида — тот же, что пальцем на карточке. */
+      dy: () => p().dy || 0,
+      setDy(v, whole) { p().dy = r4(whole ? v : clamp(v, Y.dyMin / Fh(), Y.dyMax / Fh())); },
+      /** Останется ли перевод этого стиля своим местом: рядом с аятом ролик снова ставит его вплотную. */
+      free: (style) => inFrame(() => A.measure({ ...pin._look, pv: pinPreview(style, fontInfo) }, smp).place === "free"),
+      /** Перенос перевода отдельно от аята: тот же счёт, что пальцем на карточке. */
+      trDrag() { const t = inFrame(() => A.trDrag(pin._look, smp)); return t && { ...t, to: (d) => inFrame(() => t.to(d)) }; },
+      /** Место перевода, выбранное на карточке, переходит в стиль: дальше его ведёт редактор. `flip` — главный слой стиля и
+       *  есть перевод, а слой перевода — аят. */
+      takeTr(style, flip) {
+        const f = p(), t = style.translation, free = t.place === "free";
+        const has = typeof f.trUp === "boolean" || typeof f.trGap === "number" || typeof f.trY === "number";
+        if (free && typeof f.trY === "number") (flip ? style : t).positionY = f.trY;
+        if (!free && typeof f.trUp === "boolean") t.place = f.trUp !== !!flip ? "above" : "below";
+        if (!free && typeof f.trGap === "number") t.gap = f.trGap;
+        delete f.trUp; delete f.trGap; delete f.trY;
+        return has;
+      },
+      /** Подпись, перенесённая на карточке, снова стоит, где велит стиль: её двигают в редакторе. */
+      home(k) { const at = { ...p().at }; if (at[k]) { delete at[k]; p().at = at; } },
+      /** Подписи сцены переносятся тем же жестом, что на карточке. */
+      grab(e) {
+        const qr = e.target.closest(".qrl .pk-qr"), lay = qr ? null : e.target.closest(".txt [data-u]:not([data-fixed])");
+        if (!pin.contains(qr || lay)) return false;
+        m = { pin, qr, lay, x: e.clientX, y: e.clientY, mode: "" };
+        return true;
+      },
+      drag(e) {
+        const dx = e.clientX - m.x, dy = e.clientY - m.y;
+        inFrame(() => {
+          if (!m.mode && Math.abs(m.qr ? dx : dy) > 6) { m.mode = m.qr ? "qr" : "layer"; (m.qr ? qrStart : layerStart)(m); }
+          if (m.mode === "layer") layerMove(m, dy); else if (m.mode === "qr") qrMove(m, dx);
+        });
+      },
+      drop() {
+        const g1 = m; m = null;
+        if (g1?.mode) inFrame(() => (g1.mode === "layer" ? layerEnd : qrEnd)(g1));
+        return !!g1?.mode;
+      },
+    };
+    return api;
   }
 
   // ---------- капсулы «что на кадре» ----------
@@ -1640,6 +1764,8 @@ export function mountScreen(A, H) {
       ...mine.map((s) => ({ label: s.title, sub: s.sub, tick: !!A.lookOf(S.look).own && s.on, fn: () => H.useStyle(s.id) })),
       "sep",
       { label: "Редактор стиля", sub: "шрифты, слои, анимации", fn: () => { pause(); H.openEditor(); } },
+      // Готовые виды — стили самого пользователя (Mi 2026-12-24): правки остаются в виде, а вернуть его можно отсюда.
+      ...(H.lookEdited() ? [{ label: "Вернуть исходный вид", sub: `«${look().title}», как был`, fn: () => ask(`Вернуть вид «${look().title}»?`, "Шрифты, цвета, места и вид кадра станут как были. Ролики, которые уже собраны, не изменятся.", [["Отмена"], ["Вернуть", () => H.resetLook()]]) }] : []),
       { label: "Сбросить настройки", red: true, fn: () => ask("Сбросить настройки?", "Вид, текст и фон вернутся к стандартным. Аяты и чтец останутся.", [["Отмена"], ["Сбросить", () => { H.reset(); toast("Настройки сброшены"); }]]) },
       ...(H.cfg().isAdmin ? ["sep", { label: "Инструменты админа", fn: () => H.openAdmin() }] : []),
     ]);
@@ -1677,14 +1803,14 @@ export function mountScreen(A, H) {
   /** Поменялось то, что написано в кадре (текст аятов, темы, логотип, заголовок): перерисовать надписи, не чаще кадра экрана. */
   function repaint() {
     if (txRaf) return;
-    txRaf = requestAnimationFrame(() => { txRaf = 0; paintAllText(); chipsPaint(); if (drum.isOpen()) drum.marks(); });
+    txRaf = requestAnimationFrame(() => { txRaf = 0; paintAllText(); sc?._paint(); chipsPaint(); if (drum.isOpen()) drum.marks(); });
   }
   /** Пришла картинка кадра или поменялись выбранные кадры: фон карточек, обложка MP3, отсвет. */
   function repaintBg() {
     if (bgRaf) return;
     bgRaf = requestAnimationFrame(() => {
       bgRaf = 0;
-      paintAllBg("soft"); if (S.playing) cookNext(A.cur().i + 1);
+      paintAllBg("soft"); sc?._paint(); if (S.playing) cookNext(A.cur().i + 1);
       if (S.format === "mp3") showMp3();
       ambientSoon();
     });
@@ -1715,7 +1841,7 @@ export function mountScreen(A, H) {
     document.addEventListener("focusout", () => setTimeout(home, 80));
     // Шрифты видов догружаются после первого показа: тогда надписи встают заново, уже по своим размерам.
     if (document.fonts) {
-      const again = () => { fontGen++; paintAllText(); };
+      const again = () => { fontGen++; paintAllText(); sc?._paint(); };
       if (document.fonts.ready) document.fonts.ready.then(again);
       let ft = 0;
       if (document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { clearTimeout(ft); ft = setTimeout(again, 80); });
@@ -1734,5 +1860,5 @@ export function mountScreen(A, H) {
     /** Набор капсул поменялся (пришли «Цитаты» с сервера: капсула «QR-код»). */
     chips: () => { buildChips(); chipsPaint(); }, openMore, openPlate, closePlate, setFormat, look: () => S.look,
     // Для ленты цикла «Контент-завода»: шторка и окно-вопрос экрана, чтобы его панели выглядели так же.
-    sheet, ask, seek };
+    sheet, ask, seek, scene };
 }

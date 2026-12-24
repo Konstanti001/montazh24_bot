@@ -55,6 +55,13 @@
 .fs-stage[data-fmt="9:16"] { border-radius: 30px; }
 .fs-island { display: none; position: absolute; z-index: 1; left: 50%; top: 9px; width: 24%; height: 15px; margin-left: -12%; border-radius: 99px; background: rgba(255,255,255,.82); box-shadow: 0 1px 4px rgba(0,0,0,.35); pointer-events: none; }
 .fs-stage[data-fmt="9:16"] .fs-island { display: block; }
+/* Сцена (Mi 2026-12-24): в кадре стоит карточка вида, буквы её слоёв лежат в рамках редактора. Размеры карточки — в долях
+   ширины кадра (cqw), строка слоя — ровно комната строк, без рамки плашки. */
+.fs.scn .fs-stage { container-type: inline-size; }
+.fs.scn .fs-island { display: none; }
+.fs.scn .fs-sel { margin-left: -1px; margin-right: -1px; }
+.fs-txt.fs-mir { display: block; letter-spacing: normal; }
+.fs-min .fs-txt { white-space: normal !important; }
 /* Special effects: the photo leaves and the text stands in a studio (the owner's idea, 2026-12-12):
    a dark stage with a lamp from above, a soft violet and gold haze and a floor grid that fades away. */
 .fs-bg { transition: opacity .28s ease; }
@@ -346,6 +353,7 @@
 .fs-myname small { font-size: 11px; color: var(--hint); }
 .fs-myname input { font-size: 16px; padding: 6px 8px; border-radius: 9px; background: var(--fs-in); border: 1px solid var(--accent); color: var(--text); width: 100%; -webkit-user-select: text; user-select: text; }
 .fs-mb { width: 34px !important; height: 34px; border-radius: 10px; background: var(--fs-in) !important; border: 1px solid var(--line) !important; color: var(--hint) !important; font-size: 14px !important; flex-shrink: 0; }
+.fs-mb.fs-back { width: auto !important; padding: 0 11px !important; white-space: nowrap; font-size: 12.5px !important; font-weight: 600 !important; color: var(--accent-light) !important; }
 .fs-mb.ok { width: auto !important; padding: 0 12px !important; color: var(--accent-text) !important; background: var(--accent) !important; font-weight: 700 !important; }
 .fs-reset { width: 100% !important; margin-top: 12px !important; padding: 11px !important; border-radius: 12px; border: 1px solid rgba(197,160,89,.45) !important; color: var(--accent-light) !important; background: rgba(197,160,89,.06) !important; font-weight: 700 !important; font-size: 13px !important; }
 

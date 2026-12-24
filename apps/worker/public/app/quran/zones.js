@@ -67,12 +67,12 @@ export const WINDOW_MIN_ASPECT = 1.6;
  * в packages/shared/src/zones.ts.
  */
 export function frameBars(d, W, H) {
-  const win = !!d && H / W >= WINDOW_MIN_ASPECT && ((d.barTop ?? 0) > 0 || (d.barBottom ?? 0) > 0 || (d.shade ?? 0) > 0);
+  const bars = !!d && ((d.barTop ?? 0) > 0 || (d.barBottom ?? 0) > 0 || (d.shade ?? 0) > 0), win = bars && H / W >= WINDOW_MIN_ASPECT;
   if (win) {
     const edge = d.barEdge === "gold" || d.barEdge === "soft" ? d.barEdge : "hard";
     return { top: d.barTop ?? 0, bottom: d.barBottom ?? 0, shade: d.shade ?? 0, window: true, edge, centerY: d.centerY ?? 0.5 };
   }
-  return { top: d?.bars ?? 0, bottom: d?.bars ?? 0, shade: 0, window: false, edge: "hard", centerY: 0.5 };
+  return { top: d?.bars ?? 0, bottom: d?.bars ?? 0, shade: 0, window: false, edge: "hard", centerY: bars ? 0.5 : d?.centerY ?? 0.5 };
 }
 /** Высота логотипа из «Настройки → Логотип», когда человек сам его не двигал: место угла, как его ставит ролик. */
 export function logoBaseY(logo, frameH, logoH) {

@@ -1,4 +1,4 @@
-import { FACTORY_QURAN_STYLE, parseTextStyle, patchBrandbook, type Brandbook, type TextStyle } from "@montazher/shared";
+import { ALL_LOOKS, FACTORY_QURAN_STYLE, FACTORY_STYLE, FONT_ADV, FONT_CATALOG, parseTextStyle, patchBrandbook, TextStyleSchema, type Brandbook, type TextStyle } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { standardVoicePrefs } from "./textreels.ts";
 
@@ -92,6 +92,40 @@ export async function quranStandardLook(env: Env): Promise<TextStyle> {
     try { const style = parseTextStyle(JSON.parse(await o.text())); if (style) return style; } catch { /* broken: the built-in one */ }
   }
   return FACTORY_QURAN_STYLE;
+}
+
+/**
+ * What the style editor needs (`GET /api/fonts`): the fonts with their letter widths (`adv`, for the count of the lines
+ * as in the reel), the ready-made looks (the app turns one into a style like lookStyle()), and «Стандартный» outside and
+ * inside the Quran (an admin may have chosen the Quran one).
+ */
+export async function fontsAnswer(env: Env) {
+  return {
+    fonts: FONT_CATALOG.map((f) => ({ ...f, ...(FONT_ADV[f.id] ? { adv: FONT_ADV[f.id] } : {}) })), base: TextStyleSchema.parse({}), looks: ALL_LOOKS,
+    factory: FACTORY_STYLE, factoryQuran: await quranStandardLook(env),
+  };
+}
+
+/**
+ * Ready looks of the Quran feed as the user has edited them (Mi 2026-12-24: «это стили уже пользователя, он их может
+ * менять»): look id («std» or a ready look's) → its style. Only the user's own copy changes; without one the look is
+ * the ready one from the code.
+ */
+export async function userQuranLooks(env: Env, userId: number): Promise<Map<string, TextStyle>> {
+  const rows = (await env.DB.prepare(`SELECT look_id, style FROM user_quran_looks WHERE user_id = ?`).bind(userId).all<{ look_id: string; style: string }>()).results ?? [];
+  return new Map(rows.flatMap((r) => {
+    try { const st = parseTextStyle(JSON.parse(r.style)); return st ? [[r.look_id, st] as const] : []; } catch { return []; }
+  }));
+}
+export async function saveUserQuranLook(env: Env, userId: number, lookId: string, style: TextStyle): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO user_quran_looks (user_id, look_id, style, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id, look_id) DO UPDATE SET style = excluded.style, updated_at = excluded.updated_at`,
+  ).bind(userId, lookId, JSON.stringify(style), Date.now()).run();
+}
+/** «Вернуть исходный вид». */
+export async function dropUserQuranLook(env: Env, userId: number, lookId: string): Promise<void> {
+  await env.DB.prepare(`DELETE FROM user_quran_looks WHERE user_id = ? AND look_id = ?`).bind(userId, lookId).run();
 }
 
 /**

@@ -1,12 +1,13 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261221qr";
+import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyle, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261224look";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
-import { initFrame } from "./frame.js?v=20261224speed";
-import { mountScreen } from "./screen.js?v=20261224mouse";
+import { initFrame } from "./frame.js?v=20261224look";
+import { mountScreen } from "./screen.js?v=20261224look";
+import { pinPreview } from "./lookpv.js?v=20261224look";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -20,7 +21,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, tailLines, webPass } from "./factory.js?v=20261224proba";
+import { openFactory, tailLines, webPass } from "./factory.js?v=20261224look";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224speed";
@@ -1848,8 +1849,8 @@ function pinBack(p) {
 function pinFrame(p, smp, bare = false) {
   const pv = p.pv, page = p.page, d = pv.deco;
   const label = page.label ? (S.ayahs ? smp.label[page.label] : PIN_LABEL[page.label]) : "";
-  const lab = label ? `<div class="pk-pl" style="${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};letter-spacing:${cq(pv.label.spacing)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label).replace("◆", "<b class=\"pk-dia\">◆</b>")}</div>` : "";
-  const glow = pv.ar.glow ? `text-shadow:0 0 ${cq(10)} ${pv.ar.glow},0 0 ${cq(28)} ${pv.ar.glow};` : `text-shadow:0 ${cq(3)} ${cq(8)} rgba(0,0,0,.5);`;
+  const lab = label ? `<div class="pk-pl" style="${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};letter-spacing:${cq(pv.label.fx?.sp || 0)};${pv.label.upper ? "text-transform:uppercase;" : ""}`)}">${esc(label).replace("◆", "<b class=\"pk-dia\">◆</b>")}</div>` : "";
+  const gl = pv.ar.fx?.gl?.[1], glow = gl ? `text-shadow:0 0 ${cq(10)} ${gl},0 0 ${cq(28)} ${gl};` : `text-shadow:0 ${cq(3)} ${cq(8)} rgba(0,0,0,.5);`;
   const num = page.num ? ` <span class="pk-pnum">${smp.num}</span>` : "";
   // A long ayah is drawn smaller, as the reel makes a whole ayah fit (a short one keeps the look's size).
   const letters = smp.ar.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\s]/g, "").length;
@@ -1887,8 +1888,8 @@ function topicLine(p) {
   const text = on ? cardTopic() : "";
   if (!text) return "";
   const head = $("titleOn").checked ? $("titleText").value.trim() : "";
-  const glow = t.glow ? `text-shadow:0 0 ${cq(10)} ${t.glow};` : `text-shadow:0 ${cq(2)} ${cq(4)} rgba(0,0,0,.45);`;
-  const css = (size) => fontCss(t, size, `color:${t.color};letter-spacing:${cq(t.spacing || 0)};${t.upper ? "text-transform:uppercase;" : ""}${glow}`);
+  const gl = t.fx?.gl?.[1], glow = gl ? `text-shadow:0 0 ${cq(10)} ${gl};` : `text-shadow:0 ${cq(2)} ${cq(4)} rgba(0,0,0,.45);`;
+  const css = (size) => fontCss(t, size, `color:${t.color};letter-spacing:${cq(t.fx?.sp || 0)};${t.upper ? "text-transform:uppercase;" : ""}${glow}`);
   const small = Math.max(30, Math.round(t.size * 0.6));
   return `<div class="pk-pabs pk-ptopic" style="bottom:${(1 - t.y) * 100}%;${css(t.size)}">${esc(head || text)}</div>`
     + (head ? `<div class="pk-pabs pk-ptopic" style="top:calc(${t.y * 100}% + ${cq(small * 0.2)});${css(small)}">${esc(text)}</div>` : "");
@@ -2493,12 +2494,31 @@ function endBuild(ok) {
 function lookItems(looks) {
   return [{ id: "std", title: "Стандартный" }, { id: "", title: "Последний вариант" }, ...looks.map((l) => ({ id: l.id, title: `⭐ ${l.name}` }))];
 }
+/** Вид кадра и подписи карточки `id` переходят своему стилю; текст при этом расставляет сам стиль. */
+function frameToOwn(id) {
+  const { at, dy, arFont, trFont, trCaps, trPx, trUp, trGap, trY, ...rest } = S.pinFrames?.[id] || plain(A.P(id));
+  // Перенесённые подписи стоят, где стояли; место заголовка уже в стиле.
+  const { head, ...own } = at || {};
+  S.pinFrames = { ...S.pinFrames, own: { ...rest, ...(Object.keys(own).length ? { at: own } : {}) } };
+  A.forget("own");
+  keepChoice();
+}
 /** Back from the editor: the list of «Мои стили» may have changed; the look shown there is the one used. */
 function afterEditor() {
   const was = screen ? curLook() : null;
   const old = new Map((S.cfg.looks || []).map((l) => [l.id, l.pv]));
   const looks = myStyles().map((m) => ({ id: m.id, name: m.name, pv: old.get(m.id) ?? null }));
   S.cfg.looks = looks;
+  if (!lookEdit || lookEdit.left) ownLive();
+  if (lookEdit && !lookEdit.left) {
+    // Правили готовый вид: он и остаётся выбранным, правки уже в нём.
+    lookEdit.flush(); lookEdit = null;
+    fillSelect("look", lookItems(looks), lookVal()); syncLookRow();
+    screen.repaint(); screen.repaintBg(); screen.flags();
+    summary(); keepChoice();
+    return;
+  }
+  const left = lookEdit; lookEdit = null;
   fillSelect("look", lookItems(looks), currentMyStyle() || "");
   S.fromStudio = true;
   // The editor makes the user's own look: a ready one picked before gives way to it, its frame settings stay.
@@ -2508,11 +2528,7 @@ function afterEditor() {
   if (screen) {
     // Карточка ленты, открытая в редакторе, стала своим стилем: её вид кадра и подписи остаются с ним (переносы подписей,
     // сдвиг текста и шрифты на выбор — только у карточек ленты, свой стиль раскладывает редактор).
-    if (was && was !== "own") {
-      const { at, dy, arFont, trFont, ...rest } = S.pinFrames?.[was] || plain(A.P(was));
-      S.pinFrames = { ...S.pinFrames, own: rest };
-      keepChoice();
-    }
+    if (was && was !== "own" && !left) frameToOwn(was);
     screen.sync("own");
     mirror("own", plain(A.P("own")));
     freshOwnLooks();
@@ -2701,6 +2717,7 @@ function renderBody(tpl) {
       ...bgLookParts(), dim: S.dim || 0,
     },
     // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
+    lookStyle: (S.pin && pinOf(S.pin)?.edited && pinOf(S.pin).style) || undefined,
     titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.pin ? `pin:${S.pin}` : S.fromStudio ? undefined : $("look").value || undefined,
     subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked, labelFmt: S.labelFmt || "name",
       reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked, topic: topicOn(), topicSrc: S.topicSrc || "ruku", ...cardFields() },
@@ -2976,6 +2993,17 @@ function ownCards() {
 }
 /** Какой свой стиль выбран: сохранённый или «Последний вариант» (""). */
 function ownSel() { const v = lookVal(); return (S.cfg.looks || []).some((l) => l.id === v) ? v : ""; }
+/**
+ * Стиль, который сейчас правят, и «Последний вариант» — тот же стиль, что на экране: их карточки рисует страница сама, не
+ * дожидаясь, пока правка дойдёт до сервера (иначе после быстрого закрытия редактора карточка показывала прошлый шаг).
+ */
+function ownLive() {
+  const st = subStyle(), cur = currentMyStyle();
+  if (!st) return;
+  let pv; try { pv = pinPreview(st, fontOf); } catch { return; }
+  S.cfg.looks = (S.cfg.looks || []).map((l) => (l.id === cur ? { ...l, pv } : l));
+  S.cfg.lastPv = pv;
+}
 /** После редактора стили могли поменяться: их карточки рисуются заново по свежим стилям с сервера. */
 async function freshOwnLooks() {
   try {
@@ -2983,6 +3011,7 @@ async function freshOwnLooks() {
     const pv = new Map((r.looks || []).map((l) => [l.id, l.pv]));
     S.cfg.looks = (S.cfg.looks || []).map((l) => ({ ...l, pv: pv.get(l.id) ?? null }));
     S.cfg.lastPv = r.lastPv || null;
+    ownLive();
     if (screen) { const id = curLook(); screen.sync(id); }
   } catch { /* карточки остаются со входом в редактор */ }
 }
@@ -2994,7 +3023,9 @@ function ownStyles() {
 /** «Сбросить настройки»: вид, текст и фон стандартные; аяты, чтец и логотип (он общий для всех роликов) остаются. */
 function resetOne() {
   if (S.listening) stopReciter();
-  S.pinFrames = {};
+  // Виды, которые человек отредактировал, остаются его видами со своими местами; «Стандартный» снова стандартный.
+  if (S.cfg.std?.edited) resetLook("std");
+  S.pinFrames = Object.fromEntries(Object.entries(S.pinFrames || {}).filter(([id]) => id !== "std" && cardOf(id)?.edited));
   $("subsOn").checked = true; $("trOn").checked = true;
   $("titleOn").checked = false; $("titleText").value = ""; S.titleAuto = "";
   $("show").value = "ayah"; showSplit(false);
@@ -3117,8 +3148,75 @@ function cardFields() {
   const f = S.pinFrames?.[id] || plain(A.P(id));
   // Где QR-код (его середина долей ширины), если его переносили пальцем.
   const qrX = typeof f.qrX === "number" ? f.qrX : undefined;
-  if (id === "own") return { at: f.at, dy: f.dy || 0, qrX };
-  return { at: f.at, dy: f.dy || 0, arFont: f.arFont || undefined, trFont: f.trFont || undefined, qrX };
+  // Перевод, перенесённый отдельно от аята (Mi 2026-12-24); «Заглавные» и размер с плашки «Текст» — у видов ленты.
+  const tr = { trUp: f.trUp, trGap: f.trGap, trY: f.trY };
+  if (id === "own") return { at: f.at, dy: f.dy || 0, qrX, ...tr };
+  return { at: f.at, dy: f.dy || 0, arFont: f.arFont || undefined, trFont: f.trFont || undefined, qrX, trCaps: f.trCaps, trPx: f.trPx || undefined, ...tr };
+}
+
+// ---------- готовые виды — стили самого пользователя (Mi 2026-12-24) ----------
+// «Это стили уже пользователя, он их может менять… как он их отредактировал, так они и сохраняются». Редактор пишет правки в
+// сам вид, только у этого человека; в ролик и в шаблон треда «Контент-завода» уходит стиль целиком (`lookStyle`), поэтому
+// собранные ролики и запущенные треды от новой правки не меняются.
+const LOOK_TEXT = ["arFont", "trFont", "trCaps", "trPx", "trUp", "trGap", "trY"];
+let lookEdit = null;
+/** Вид с этим стилем — на карточке сразу. Шрифты и перевод, выбранные на карточке, уже в стиле. */
+function setLook(p, style) {
+  if (!p.edited) { p.base = { pv: p.pv, style: p.style }; p.edited = true; }
+  p.style = style; p.pv = pinPreview(style, fontOf);
+  const f = A.P(p.id);
+  for (const k of LOOK_TEXT) if (k in f) { if (k === "arFont" || k === "trFont") f[k] = ""; else delete f[k]; }
+}
+/** Вид с правками остался в копии экрана, которая открывается с телефона до ответа сервера. */
+const keepLooks = () => { if (S.keep) patchKept(KEPT, (c) => ({ ...c, std: S.cfg.std, pins: S.cfg.pins })); };
+/** Что редактор стиля знает о готовом виде: его стиль, куда писать правки, как вернуть исходный. */
+function lookEditor(p) {
+  let timer = 0, want = null, chain = Promise.resolve();
+  const send = (leaving) => {
+    clearTimeout(timer);
+    if (!want) return;
+    const body = JSON.stringify({ style: want }); want = null;
+    chain = chain.then(() => api(`/quran/looks/${encodeURIComponent(p.id)}`, { method: "PUT", body, keepalive: !!leaving }))
+      .catch((e) => toast(`Вид не сохранился: ${e.message}`));
+  };
+  lookEdit = {
+    left: false, flush: () => { send(true); keepLooks(); },
+    id: p.id, title: p.title, style: A.lookStyle(A.lookOf(p.id)),
+    edited: () => lookEdited(p.id),
+    save(style) { setLook(p, style); want = style; clearTimeout(timer); timer = setTimeout(send, 600); savePrefsSoon(); },
+    reset() { want = null; clearTimeout(timer); resetLook(p.id, (go) => { chain = chain.then(go); }); return p.style; },
+    leave(named) { send(); keepLooks(); lookEdit.left = true; if (named) frameToOwn(p.id); },
+  };
+  return lookEdit;
+}
+/** Вид отличается от исходного: правки стиля или то, что поменяли на самой карточке (места, шрифты, перевод). */
+function lookEdited(id = curLook()) {
+  const p = cardOf(id);
+  if (!p || !A) return false;
+  const f = A.P(id);
+  return !!p.edited || !!f.dy || !!Object.keys(f.at || {}).length || LOOK_TEXT.some((k) => f[k] !== undefined && f[k] !== "");
+}
+/** «Вернуть исходный вид»: стиль и настройки карточки, какими они были из коробки. */
+function resetLook(id = curLook(), queue = (go) => go()) {
+  const p = cardOf(id);
+  if (!p) return;
+  const had = p.edited;
+  if (p.base) { Object.assign(p, p.base, { edited: false }); delete p.base; }
+  const { [id]: _, ...rest } = S.pinFrames || {};
+  S.pinFrames = rest; A.forget(id);
+  if (id === curLook()) mirror(id, plain(A.P(id)));
+  keepLooks(); keepChoice(); summary();
+  screen.repaint(); screen.repaintBg(); screen.flags();
+  if (had) queue(() => api(`/quran/looks/${encodeURIComponent(id)}`, { method: "DELETE" }).catch((e) => toast(`Исходный вид не вернулся: ${e.message}`)));
+}
+/** Тред «Контент-завода» держит свой снимок вида: правки, сделанные позже, его ролики не меняют. */
+function templateLook() {
+  const t = FZ.look();
+  const p = t && (t.id === "std" ? S.cfg.std : S.cfg.pins.find((x) => x.id === t.id));
+  if (!p) return;
+  const base = p.base || { pv: p.pv, style: p.style };
+  delete p.base;
+  Object.assign(p, t.look ? { ...t.look, edited: true, base } : { ...base, edited: false });
 }
 
 // ---------- «Настройки → QR-код» (Mi 2026-12-21) ----------
@@ -3228,6 +3326,8 @@ const H = {
   openTafsir: () => openTafsir(),
   openVoice: () => openPage("voice", "Перевод голосом"),
   openEditor: () => openEditorFn?.(),
+  lookEdited: () => lookEdited(),
+  resetLook: () => resetLook(),
   openFrames: () => openFrames(),
   // «Смена кадров» на плашке «Фон» (Mi 2026-12-20): страница «Кадры и фото» сразу с раскрытыми «Ещё настройками» у выбора.
   openShots() {
@@ -3422,7 +3522,7 @@ async function init() {
   // Свежий ответ обычно приходит быстрее секунды: ждём его, и экран рисуется один раз. Копия в телефоне — только когда
   // сеть медленная. Раньше экран всегда рисовался из копии, а через миг из ответа сервера, и всё, что между ними
   // поменялось (QR-код, капсулы, подписи, фон), моргало (Mi 2026-12-20).
-  let kept = kept0?.std ? kept0 : null;
+  let kept = kept0?.std && kept0.trPx ? kept0 : null;
   if (kept) {
     const wait = Math.max(0, FRESH_WAIT_MS - performance.now());
     const quick = await Promise.race([fresh.catch(() => null), new Promise((ok) => setTimeout(() => ok(null), wait))]);
@@ -3436,6 +3536,7 @@ async function init() {
       if (q.get("tpl") !== "1") $("app").classList.add("fz-locked");
       FZ = await openFactory({ id: cyc, tpl: q.get("tpl") === "1", post: q.get("post") || "", page: factoryPage(), prefs: S.cfg.prefs });
       S.cfg = { ...S.cfg, prefs: FZ.prefs(), project: null };
+      templateLook();
     }
   } catch (e) {
     // Единый экран без данных не нарисовать: ошибка видна на прежней странице.
@@ -3607,8 +3708,12 @@ async function init() {
     haptic();
     const id = lookVal();
     const pin = S.pin ? pinOf(S.pin) : null;
-    if (pin?.style) useStyle(pin.style);
-    else if (id && id !== currentMyStyle()) useMyStyle(id, { quran: true });
+    // Готовый вид правится как стиль самого пользователя, а в кадре редактора стоит его карточка (Mi 2026-12-24).
+    const lk = pin?.style && screen ? lookEditor(pin) : null;
+    if (!lk) {
+      if (pin?.style) useStyle(pin.style);
+      else if (id && id !== currentMyStyle()) useMyStyle(id, { quran: true });
+    }
     const trLang = S.cfg.translations.find((t) => t.id === $("translation").value)?.lang || "ru";
     // The example is the first chosen ayah (its first part, when shown in parts) with the chosen translation.
     let sample;
@@ -3627,21 +3732,26 @@ async function init() {
     // first theme under the title (or in its place), as the reel draws it.
     if (S.cfg.ayahThemes && !S.themeData) S.themeData = await loadThemes(api).catch(() => null);
     const topics = () => (themeList() ? rowTopics(themeList(), S.rows) : []);
+    // Чьи настройки кадра правят: вида, а после «Мои» или «Сохранить как» — своего стиля.
+    const frameOf = () => A.P(lk && !lk.left ? pin.id : "own");
     await openSubSettings({
+      ...(screen ? { scene: screen.scene({ id: lk ? pin.id : "own", fontInfo: fontOf }), at: A.S.t, onLogo: (x) => { if (x) logoShow(x); } } : {}),
+      ...(lk ? { look: lk } : {}),
       tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
       // The timeline of this reel (Mi 2026-12-12): counted as the render counts it, with the reciter's real lengths.
       // The translation is always asked for: its line on and off is the layer's tick, not a new count.
-      timeline: () => api("/quran/timeline", { method: "POST", body: timelineBody() }),
+      // Полоска экрана уже посчитана точно — редактор листает её же и открывается на том же месте.
+      timeline: () => (A?.tl().real ? A.editorTL() : api("/quran/timeline", { method: "POST", body: timelineBody() }).catch((e) => { if (A) return A.editorTL(); throw e; })),
       // The Shorts mask shows this reel's name and its reciter where a player puts the caption and the sound.
       // «Чтец» in the editor's layers (Mi 2026-12-13) is the page's own reciter-name switch.
       reciter: {
-        on: () => !!S.reciterOn, ar: rec?.ar || "", ru: rec?.title || "",
-        onToggle: (v) => { S.reciterOn = v; S.touched = true; summary(); savePrefsSoon(); },
+        on: () => (A ? !!frameOf().reciter : !!S.reciterOn), ar: rec?.ar || "", ru: rec?.title || "",
+        onToggle: (v) => { if (A) frameOf().reciter = v; S.reciterOn = v; S.touched = true; summary(); savePrefsSoon(); },
       },
       infoLayers: [...(S.cfg.ayahThemes ? [{
-        id: "topic", name: "Тема", on: topicOn, text: () => topics()[0] || "",
+        id: "topic", name: "Тема", on: () => (A ? !!frameOf().topic : topicOn()), text: () => topics()[0] || "",
         sub: () => { const t = topics(); return t.length > 1 ? `${t[0]} → …` : t[0] || ""; },
-        onToggle: (v) => { $("topicOn").checked = v; S.topicByPin = false; paintTopics(); paintPins(); summary(); savePrefsSoon(); },
+        onToggle: (v) => { if (A) frameOf().topic = v; $("topicOn").checked = v; S.topicByPin = false; paintTopics(); paintPins(); summary(); savePrefsSoon(); },
       }] : []),
       // QR-код «Стекло» (Mi 2026-12-21: «добавить в наш продвинутый режим, как слой… включать-выключать»): галочка — та же
       // капсула «QR-код» на экране; в кадре редактора он стоит, где будет в ролике.

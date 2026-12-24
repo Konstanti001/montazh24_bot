@@ -157,46 +157,53 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .scr { position: absolute; inset: 0; display: block; }
 
 /* Кадр внутри телефона: телефон стоит на месте, кадр занимает его целиком (9:16) или полосу (4:5, 1:1, 16:9). */
-#app .fr { position: absolute; left: 0; right: 0; z-index: 1; overflow: hidden; container-type: inline-size; background: #000; }
-#app .fr.fr-in { animation: q1-frIn .28s ease backwards; }
+:is(#app, .fs-scene) .fr { position: absolute; left: 0; right: 0; z-index: 1; overflow: hidden; container-type: inline-size; background: #000; }
+:is(#app, .fs-scene) .fr.fr-in { animation: q1-frIn .28s ease backwards; }
 @keyframes q1-frIn { from { opacity: .0; } to { opacity: 1; } }
-#app .fr > * { position: absolute; }
-#app .fr .pk-pbg, #app .fr .pk-pdim { inset: 0; }
-#app .fr .pk-pbg { overflow: hidden; }
-#app .shot { position: absolute; inset: 0; opacity: 0; }
-#app .shot.on { opacity: 1; }
-#app .shot canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 50%; }
+:is(#app, .fs-scene) .fr > * { position: absolute; }
+:is(#app, .fs-scene) .fr .pk-pbg, :is(#app, .fs-scene) .fr .pk-pdim { inset: 0; }
+:is(#app, .fs-scene) .fr .pk-pbg { overflow: hidden; }
+:is(#app, .fs-scene) .shot { position: absolute; inset: 0; opacity: 0; }
+:is(#app, .fs-scene) .shot.on { opacity: 1; }
+:is(#app, .fs-scene) .shot canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 50%; }
 /* Движение камеры и переходы играют только у выбранной карточки: отдельный слой холсту только у неё. Слой у каждого
    холста каждой карточки (две на карточку, их в ленте около двадцати) держал память iPhone впустую (Mi 2026-12-21). */
 #app .ph.on .shot canvas { will-change: transform; }
-#app .fr .pk-pfx { inset: 0; pointer-events: none; }
-#app .fr .pk-pgrain { opacity: .12; background-size: 64px 64px; }
-#app .fr .pk-pbar { left: 0; right: 0; background: #000; }
-#app .fr .pk-pabs { left: 4%; right: 4%; text-align: center; white-space: nowrap; line-height: 1.2; }
+:is(#app, .fs-scene) .fr .pk-pfx { inset: 0; pointer-events: none; }
+:is(#app, .fs-scene) .fr .pk-pgrain { opacity: .12; background-size: 64px 64px; }
+:is(#app, .fs-scene) .fr .pk-pbar { left: 0; right: 0; background: #000; }
+:is(#app, .fs-scene) .fr .pk-pabs { left: 4%; right: 4%; text-align: center; white-space: nowrap; line-height: 1.2; }
 /* Сдвиг текста --dy: screen.js пишет его прямо на блок аятов на каждом кадре перетаскивания пальцем. Ненаследуемый:
    слова внутри не пересчитываются (правило плавности). Не через inherit от кадра: Safari держит такое значение
    старым (ошибка WebKit 325900), и на iPhone аят не двигался. */
 @property --dy { syntax: "*"; inherits: false; }
-#app .fr .pk-pblock { display: flex; flex-direction: column; align-items: center; gap: 2.2cqw; text-align: center; transform: translateY(var(--dy, 0px)); }
-#app .fr .pk-par { padding: 0 .7cqw; font-family: "KFGQPC Uthmanic Script HAFS", serif; direction: rtl; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
-#app .fr .pk-par .w.hl { color: var(--hl, #E8C36A); }
-#app .fr .pk-pnum { font-family: "KFGQPC Uthmanic Script HAFS", serif; font-weight: 400; font-size: .9em; }
-#app .fr .pk-ptr { padding: 0 .7cqw; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
-#app .fr .pk-pl { line-height: 1.2; white-space: nowrap; }
-#app .fr .pk-dia { font: inherit; font-family: "DejaVu Sans", "Segoe UI Symbol", system-ui, sans-serif; font-size: .7em; font-weight: 400; }
-#app .fr .pk-pline { position: relative; display: block; flex: none; height: max(1px, .3cqw); margin: 0 auto; background: linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); }
-#app .fr .pk-pline b { position: absolute; left: 50%; top: 50%; width: 2.4cqw; height: 2.4cqw; background: var(--c); transform: translate(-50%, -50%) rotate(45deg); }
-#app .fr .pk-prec { line-height: 1.2; }
+:is(#app, .fs-scene) .fr .pk-pblock { display: flex; flex-direction: column; align-items: stretch; text-align: center; transform: translateY(var(--dy, 0px)); }
+:is(#app, .fs-scene) .fr .pk-par { font-family: "KFGQPC Uthmanic Script HAFS", serif; direction: rtl; }
+:is(#app .fr .pk-par, .fs-scene .fr .pk-par, .fs-mir) .w.hl { color: var(--hl, #E8C36A); }
+/* Знак номера и «◆» другого шрифта: своей высотой строку не раздвигают (в ролике её задаёт только шрифт строки). */
+:is(#app .fr, .fs-scene .fr, .fs-mir) .pk-pnum { font-family: "KFGQPC Uthmanic Script HAFS", serif; font-weight: 400; font-size: .9em; line-height: 0; }
+/* Строки аята и перевода стоят в месте, которое им посчитал ролик (frame.js `layout`): низ текста на низу места, как у
+   libass; строка, посчитанная одной, не переносится (`one`). Обрезки по числу строк больше нет: длинное уменьшается. */
+:is(#app, .fs-scene) .fr .pk-ln { flex: none; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+:is(#app, .fs-scene) .fr .pk-ln > * { flex: none; max-width: 100%; white-space: normal; text-wrap: balance; }
+:is(#app, .fs-scene) .fr .pk-ln.one > * { white-space: nowrap; max-width: none; }
+:is(#app, .fs-scene) .fr .pk-gap { flex: none; display: flex; align-items: center; }
+:is(#app, .fs-scene) .fr .pk-under { position: absolute; left: 0; right: 0; }
+:is(#app, .fs-scene) .fr .pk-pl { line-height: 1.2; white-space: nowrap; }
+:is(#app, .fs-scene) .fr .pk-dia { font: inherit; font-family: "DejaVu Sans", "Segoe UI Symbol", system-ui, sans-serif; font-size: .7em; font-weight: 400; line-height: 0; }
+:is(#app, .fs-scene) .fr .pk-pline { position: relative; display: block; flex: none; height: max(1px, .3cqw); margin: 0 auto; background: linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); }
+:is(#app, .fs-scene) .fr .pk-pline b { position: absolute; left: 50%; top: 50%; width: 2.4cqw; height: 2.4cqw; background: var(--c); transform: translate(-50%, -50%) rotate(45deg); }
+:is(#app, .fs-scene) .fr .pk-prec { line-height: 1.2; }
 /* Сноска «Источник» (Mi 2026-12-22): слева, строки как разложил сервер; мягкий тёмный ореол, как у ролика (bord 4, blur 6). */
-#app .fr .pk-src { text-align: left; }
-#app .fr .pk-src > div { white-space: pre; text-shadow: 0 0 .7cqw rgba(0,0,0,.62), 0 0 1.1cqw rgba(0,0,0,.5); }
-#app .fr .pk-src i { display: block; }
-#app .fr .pk-ptopic { white-space: normal; text-wrap: balance; }
-#app .fr .pk-logo { display: block; margin: 0 auto; opacity: .9; }
-#app .fr .pk-logo svg { width: 100%; height: 100%; }
+:is(#app, .fs-scene) .fr .pk-src { text-align: left; }
+:is(#app, .fs-scene) .fr .pk-src > div { white-space: pre; text-shadow: 0 0 .7cqw rgba(0,0,0,.62), 0 0 1.1cqw rgba(0,0,0,.5); }
+:is(#app, .fs-scene) .fr .pk-src i { display: block; }
+:is(#app, .fs-scene) .fr .pk-ptopic { white-space: normal; text-wrap: balance; }
+:is(#app, .fs-scene) .fr .pk-logo { display: block; margin: 0 auto; opacity: .9; }
+:is(#app, .fs-scene) .fr .pk-logo svg { width: 100%; height: 100%; }
 /* Знаки номера. «Узор» — свой шрифт, цветом строки, виден всегда (в quran.css `.anum-r` скрыт до выбора в списке аятов,
    на карточке из-за этого узора не было); размер ставит frame.js (markSizes: размер Scheherazade при размере строки). */
-#app .fr .anum-r { display: inline; font-family: "Firdaws Ayah Rosette", serif; font-weight: 700; margin: 0 .1em; unicode-bidi: isolate; }
+:is(#app .fr, .fs-scene .fr, .fs-mir) .anum-r { display: inline; font-family: "Firdaws Ayah Rosette", serif; font-weight: 700; margin: 0 .1em; line-height: 0; unicode-bidi: isolate; }
 /* Кольцо (Mi 2026-12-21: на карточке было пустое, с крошечным узором мусхафа внутри): тот же знак, что в ролике и
    редакторе (ass.ts NUMBER_FONT + markLook, subsettings.js wordHtml) — контур «۝» Noto Naskh Arabic Bold своим видом,
    бумага #F1E4C3 с тёмной кромкой #2A1F14 (штрих 52 из 1327, половина снаружи), цифры Noto Naskh Arabic Bold посередине.
@@ -204,59 +211,70 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
    1,118 × 1,327, низ на 0,271 под базовой линией. Цифры: в ролике шрифт FirdawsAyahNumber уменьшает цифры Noto (0,72),
    а шаг между ними оставляет прежним; замер кадра libass (37:180, 1:1) — цифры 0,435 em знака и по 0,125 em их em с боков
    (каждая цифра своим <i>: letter-spacing браузер у арабских цифр не ставит). */
-#app .fr .anum { position: relative; display: inline-block; width: 1.118em; height: 1.327em; margin: 0 .11em; vertical-align: -.271em;
+:is(#app .fr, .fs-scene .fr, .fs-mir) .anum { position: relative; display: inline-block; width: 1.118em; height: 1.327em; margin: 0 .11em; vertical-align: -.271em;
   line-height: 1; color: #F1E4C3; text-shadow: none; -webkit-text-stroke: 0; }
-#app .fr .anum::before { content: ""; position: absolute; inset: -.026em; -webkit-mask: none; mask: none;
+:is(#app .fr, .fs-scene .fr, .fs-mir) .anum::before { content: ""; position: absolute; inset: -.026em; -webkit-mask: none; mask: none;
   background: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%2745 -1082 1170 1379%27%3E%3Cpath transform=%27scale(1,-1)%27 fill=%27%23F1E4C3%27 stroke=%27%232A1F14%27 stroke-width=%2752%27 stroke-linejoin=%27round%27 paint-order=%27stroke fill%27 d=%27M630 -271Q613 -248 587.0 -223.0Q561 -198 529 -194Q453 -180 390.5 -152.5Q328 -125 277 -86Q225 -48 184.0 1.5Q143 51 111 109Q117 117 129 117Q139 117 148 109Q132 142 117.5 176.0Q103 210 93 245Q83 280 77.0 316.5Q71 353 71 392Q71 467 92.5 536.0Q114 605 148 671Q139 667 129 667Q122 667 119 668Q113 670 111 671Q176 790 286 871Q340 911 401.5 937.5Q463 964 529 973Q560 977 585.5 1004.0Q611 1031 630 1056Q647 1031 674.0 1006.0Q701 981 738 973Q873 944 984 866Q1092 789 1160 671Q1158 670 1155.5 669.5Q1153 669 1151 668Q1148 667 1141 667Q1132 667 1120 671Q1156 605 1172.5 536.5Q1189 468 1189 392Q1189 314 1172.5 245.0Q1156 176 1120 109Q1131 117 1140 117Q1146 117 1151.0 114.5Q1156 112 1160 109Q1094 -7 989.0 -83.5Q884 -160 738 -194Q704 -201 675.5 -224.5Q647 -248 630 -271ZM482 -146Q495 -146 506.5 -141.0Q518 -136 522 -122Q523 -119 523 -115Q523 -105 516.0 -97.5Q509 -90 499 -86Q460 -74 414.5 -51.0Q369 -28 335 -6Q324 5 312 5Q300 5 291.0 -5.5Q282 -16 282 -29Q282 -45 296 -53Q337 -83 383.5 -105.5Q430 -128 482 -146ZM630 -183Q655 -183 670.5 -168.0Q686 -153 686 -130Q686 -107 670.0 -91.5Q654 -76 630 -76Q607 -76 592.5 -91.0Q578 -106 578 -130Q578 -153 592.5 -168.0Q607 -183 630 -183ZM780 -144Q833 -126 879.0 -102.5Q925 -79 965 -51Q980 -40 980 -24Q980 -14 973 -5Q963 7 951 7Q940 7 928 -5Q893 -27 849.0 -49.0Q805 -71 764 -82Q754 -86 746.5 -93.5Q739 -101 739 -112Q739 -130 752.0 -137.0Q765 -144 780 -144ZM716 -57Q727 -57 738 -53Q809 -30 858 -3Q884 12 906.5 30.0Q929 48 950 72Q961 66 980 66Q1015 98 1041.5 135.5Q1068 173 1085 215Q1120 299 1120 392Q1119 491 1085.0 572.5Q1051 654 980 724Q970 719 962.5 717.5Q955 716 950 716Q909 757 852.5 790.0Q796 823 738 834Q722 837 707 837Q680 837 661.5 829.5Q643 822 630 810Q620 821 603.5 829.0Q587 837 561 837Q546 837 529 834Q465 821 409.0 789.5Q353 758 312 716Q308 716 298.5 717.5Q289 719 280 724Q210 654 175.0 572.5Q140 491 140 392Q140 296 175.0 212.5Q210 129 280 66Q289 66 298.0 67.5Q307 69 312 72Q389 -18 529 -53Q540 -56 548 -56Q574 -56 594.0 -45.0Q614 -34 630 -21Q647 -35 669.5 -46.0Q692 -57 716 -57ZM313 779Q326 779 336 790Q371 813 415.5 834.5Q460 856 500 868Q523 878 523 900Q523 904 522 907Q519 921 507.5 925.5Q496 930 483 930Q431 912 385.0 888.5Q339 865 299 836Q284 829 284 809Q284 797 293.5 788.0Q303 779 313 779ZM630 856Q655 856 670.5 871.0Q686 886 686 911Q686 934 670.5 948.5Q655 963 630 963Q607 963 592.5 948.5Q578 934 578 911Q578 886 592.5 871.0Q607 856 630 856ZM952 776Q964 776 973 787Q981 797 981 808Q981 826 967 834Q925 863 879.0 885.5Q833 908 781 927Q767 927 754.0 922.5Q741 918 741 901Q741 890 748.0 879.5Q755 869 765 866Q807 854 850.0 832.5Q893 811 929 787Q940 776 952 776Z%27/%3E%3C/svg%3E") center / 100% 100% no-repeat; }
-#app .fr .anum .anum-d, #app .fr .anum.n3 .anum-d { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+:is(#app .fr, .fs-scene .fr, .fs-mir) :is(.anum, .anum.n3) .anum-d { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   font-family: "Noto Naskh Arabic", serif; font-weight: 700; font-size: .435em; line-height: 1; color: #F1E4C3;
   -webkit-text-stroke: .07em #2A1F14; paint-order: stroke fill; text-shadow: none; }
-#app .fr .anum-d { direction: ltr; }
-#app .fr .anum-d i { font-style: normal; margin: 0 .125em; }
+:is(#app .fr, .fs-scene .fr, .fs-mir) .anum-d { direction: ltr; }
+:is(#app .fr, .fs-scene .fr, .fs-mir) .anum-d i { font-style: normal; margin: 0 .125em; }
 /* Подписи кадра (сура и аят, заголовок, тема, чтец, логотип) переносятся пальцем: на выбранном телефоне они ловят
    вертикальный жест, а зона касания на 9 px выше и ниже строки (строки в маленьком телефоне тонкие). */
-#app .ph.on .fr [data-u]:not([data-fixed]) { cursor: grab; touch-action: pan-x; }
-#app .ph.on .fr .txt > [data-u]:not([data-fixed])::before { content: ""; position: absolute; left: 0; right: 0; top: -9px; bottom: -9px; }
-#app .fr .pk-pl[data-u], #app .fr .hd2[data-u] { position: relative; }
-#app .ph.on .fr .pk-pl[data-u]::before, #app .ph.on .fr .hd2[data-u]::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; bottom: -7px; }
-#app .fr .hd2[data-u] { position: absolute; left: 0; right: 0; top: 100%; }
-#app .fr .hang { position: absolute; }
+:is(#app .ph.on, .fs-scene) .fr [data-u]:not([data-fixed]) { cursor: grab; touch-action: pan-x; }
+:is(#app .ph.on, .fs-scene) .fr .txt > [data-u]:not([data-fixed])::before { content: ""; position: absolute; left: 0; right: 0; top: -9px; bottom: -9px; }
+:is(#app, .fs-scene) .fr .pk-pl[data-u], :is(#app, .fs-scene) .fr .hd2[data-u] { position: relative; }
+:is(#app .ph.on, .fs-scene) .fr .pk-pl[data-u]::before, :is(#app .ph.on, .fs-scene) .fr .hd2[data-u]::before { content: ""; position: absolute; left: 0; right: 0; top: -7px; bottom: -7px; }
+:is(#app, .fs-scene) .fr .hd2[data-u] { position: absolute; left: 0; right: 0; top: 100%; }
+:is(#app, .fs-scene) .fr .hang { position: absolute; }
 /* Поднятая пальцем подпись: лёгкая тень, как у перетаскиваемого значка iOS. */
-#app .fr .lift { filter: drop-shadow(0 3px 7px rgba(0, 0, 0, .7)); cursor: grabbing; }
+:is(#app, .fs-scene) .fr .lift { filter: drop-shadow(0 3px 7px rgba(0, 0, 0, .7)); cursor: grabbing; }
 /* Направляющая при перетаскивании текста. */
-#app .fr .guide { left: 6%; right: 6%; height: 1px; z-index: 5; background: var(--gold); box-shadow: 0 0 6px rgba(232, 195, 106, .7); opacity: 0; transition: opacity .15s; pointer-events: none; }
-#app .fr .guide.on { opacity: .9; }
+:is(#app, .fs-scene) .fr .guide { left: 6%; right: 6%; height: 1px; z-index: 5; background: var(--gold); box-shadow: 0 0 6px rgba(232, 195, 106, .7); opacity: 0; transition: opacity .15s; pointer-events: none; }
+:is(#app, .fs-scene) .fr .guide.on { opacity: .9; }
 /* Направляющая середины кадра, когда QR-код переносят влево-вправо. */
-#app .fr .guide.vert { left: 50%; right: auto; top: 6% !important; bottom: 6%; width: 1px; height: auto; }
+:is(#app, .fs-scene) .fr .guide.vert { left: 50%; right: auto; top: 6% !important; bottom: 6%; width: 1px; height: auto; }
 /* QR-код «Стекло» (Mi 2026-12-21), те же числа, что у ролика (quran/qrlook.js = seg/qr.py): дымчатое стекло (картинка
    под ним размыта, как gblur в сборке; заливка rgba(18,24,38,.47)), светлая кромка, белый квадрат с кодом, строки.
    Появление как в ролике: стекло 350 мс из 0,94, строки по одной через 200 мс с шагом 70 мс, по 400 мс; кривая
    «ease-out cubic» (Material 3 emphasized decelerate). Прозрачность — у самого стекла и у рисунка, а не у обёртки:
    прозрачная обёртка отрезала бы стеклу картинку под ним (backdrop root). */
-#app .fr .qrl { inset: 0; pointer-events: none; }
-#app .fr .qrl.same .pk-qr, #app .fr .qrl.same .pk-qr * { animation: none; }
-#app .fr .pk-qr, .fs-infopic .pk-qr { position: absolute; pointer-events: auto; transform-origin: 50% 50%; animation: q1-qrIn .35s cubic-bezier(.33, 1, .68, 1) backwards; }
-#app .fr .pk-qr .qg, .fs-infopic .pk-qr .qg { position: absolute; inset: 0; border-radius: var(--qr-r); background: rgba(18, 24, 38, .47); -webkit-backdrop-filter: blur(var(--qr-bl)); backdrop-filter: blur(var(--qr-bl)); animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) backwards; }
+:is(#app, .fs-scene) .fr .qrl { inset: 0; pointer-events: none; }
+:is(#app, .fs-scene) .fr .qrl.same .pk-qr, :is(#app, .fs-scene) .fr .qrl.same .pk-qr * { animation: none; }
+:is(#app, .fs-scene) .fr .pk-qr, .fs-infopic .pk-qr { position: absolute; pointer-events: auto; transform-origin: 50% 50%; animation: q1-qrIn .35s cubic-bezier(.33, 1, .68, 1) backwards; }
+:is(#app, .fs-scene) .fr .pk-qr .qg, .fs-infopic .pk-qr .qg { position: absolute; inset: 0; border-radius: var(--qr-r); background: rgba(18, 24, 38, .47); -webkit-backdrop-filter: blur(var(--qr-bl)); backdrop-filter: blur(var(--qr-bl)); animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) backwards; }
 /* Размытие под стеклом — только у выбранной карточки, у соседних стекло плотнее и без размытия. Размытие у кода
    каждой карточки (их в ленте около двадцати) пересчитывалось на каждом кадре, пока лента уменьшается под плашкой
    «Текст», «Цвет» и др., и iPhone падал в белый экран (Mi 2026-12-21). */
 #app .ph:not(.on) .fr .pk-qr .qg { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(18, 24, 38, .8); }
-#app .fr .pk-qr svg, .fs-infopic .pk-qr svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-#app .fr .pk-qr svg > rect, #app .fr .pk-qr .qrc, .fs-infopic .pk-qr svg > rect, .fs-infopic .pk-qr .qrc { animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) backwards; }
-#app .fr .pk-qr .qrr, .fs-infopic .pk-qr .qrr { animation: q1-qrRow .4s cubic-bezier(.33, 1, .68, 1) backwards; }
+:is(#app, .fs-scene) .fr .pk-qr svg, .fs-infopic .pk-qr svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+:is(#app, .fs-scene) .fr .pk-qr svg > rect, :is(#app, .fs-scene) .fr .pk-qr .qrc, .fs-infopic .pk-qr svg > rect, .fs-infopic .pk-qr .qrc { animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) backwards; }
+:is(#app, .fs-scene) .fr .pk-qr .qrr, .fs-infopic .pk-qr .qrr { animation: q1-qrRow .4s cubic-bezier(.33, 1, .68, 1) backwards; }
 /* «Анимация появления» выключена в «Настройки → QR-код»: код со строками проявляется целиком, ничего не едет (как в ролике). */
-#app .fr .pk-qr.still, .fs-infopic .pk-qr.still { animation-name: q1-qrFade; }
-#app .fr .pk-qr.still .qrr, .fs-infopic .pk-qr.still .qrr { animation-name: q1-qrFade; animation-delay: 0s !important; animation-duration: .35s; }
-#app .ph.on .fr .pk-qr { cursor: grab; touch-action: none; }
+:is(#app, .fs-scene) .fr .pk-qr.still, .fs-infopic .pk-qr.still { animation-name: q1-qrFade; }
+:is(#app, .fs-scene) .fr .pk-qr.still .qrr, .fs-infopic .pk-qr.still .qrr { animation-name: q1-qrFade; animation-delay: 0s !important; animation-duration: .35s; }
+:is(#app .ph.on, .fs-scene) .fr .pk-qr { cursor: grab; touch-action: none; }
 .fs-infopic .pk-qr { pointer-events: none; }
-#app .ph.on .fr .pk-qr.lift { cursor: grabbing; filter: none; }
-#app .fr .pk-qr.lift .qg { box-shadow: 0 3px 7px rgba(0, 0, 0, .7); }
+:is(#app .ph.on, .fs-scene) .fr .pk-qr.lift { cursor: grabbing; filter: none; }
+:is(#app, .fs-scene) .fr .pk-qr.lift .qg { box-shadow: 0 3px 7px rgba(0, 0, 0, .7); }
 @keyframes q1-qrIn { from { transform: scale(.94); } }
 @keyframes q1-qrFade { from { opacity: 0; } }
 @keyframes q1-qrRow { from { opacity: 0; transform: translate(var(--qx, 0px), var(--qy, 0px)); } }
-#app .ph.on .pk-pblock { cursor: grab; touch-action: pan-x; }
-#app .ph.on .fr.moving .pk-pblock { cursor: grabbing; }
-#app .fr .tapme { cursor: pointer; }
+#app .ph.on :is(.pk-pblock, .pk-free .pk-ln) { cursor: grab; touch-action: pan-x; }
+#app .ph.on .fr.moving :is(.pk-pblock, .pk-free .pk-ln) { cursor: grabbing; }
+:is(#app, .fs-scene) .fr .tapme { cursor: pointer; }
+/* Сцена редактора стиля (Mi 2026-12-24: «всё должно открываться точно так же, как в стилях»): в кадре редактора стоит эта
+   же карточка (screen.js `scene`). Аят, перевод, заголовок и логотип рисуют рамки редактора поверх, на тех же местах,
+   поэтому здесь они спрятаны; остальное (фон, полосы, подпись суры, тема, чтец, QR-код) видно и переносится пальцем. */
+.fs-scene { --gold: #E8C36A; --paper: #F3EAD6; position: absolute; inset: 0; pointer-events: none; }
+:is(#app, .fs-scene).fs-scene .fr { inset: 0; }
+:is(#app, .fs-scene).fs-scene .fr :is([data-k="ar"], [data-k="tr"], [data-k="head"], [data-k="logo"]) { visibility: hidden; }
+:is(#app, .fs-scene).fs-scene .fr :is([data-u="lb"], [data-u="tp"], [data-u="rec"], [data-u="src"], .topic, .pk-qr) { pointer-events: auto; touch-action: none; }
+:is(#app, .fs-scene).fs-scene .fr .pk-pbg, :is(#app, .fs-scene).fs-scene .fr .pk-pfx, :is(#app, .fs-scene).fs-scene .fr .pk-pdim, :is(#app, .fs-scene).fs-scene .fr .pk-pbar { transition: opacity .28s ease; }
+/* Своё фото из панели «Фото на фон» вместо кадра вида; в студии эффектов остаётся только текст. */
+.fs.has-bg :is(#app, .fs-scene) .fr, .fs.sf :is(#app, .fs-scene) .fr { background: none; }
+.fs.has-bg :is(#app, .fs-scene).fs-scene .fr :is(.pk-pbg, .pk-pfx), .fs.sf :is(#app, .fs-scene).fs-scene .fr :is(.pk-pbg, .pk-pfx, .pk-pdim, .pk-pbar) { opacity: 0; }
 /* Поля над и под кадром (4:5, 1:1, 16:9): шторки, которые съезжаются.
    --ft/--fb ненаследуемые и пишутся прямо на сами шторки (не `inherit` от телефона: Safari держит его старым, WebKit 325900). */
 @property --ft { syntax: "*"; inherits: false; }
@@ -535,10 +553,10 @@ body.picking .drum .dx { opacity: 1; transform: none; transition-delay: .36s; }
 
 /* ---------- добавки ---------- */
 #app .dk { position: relative; }
-#app .fr .txt { inset: 0; }
-#app .fr .txt > * { position: absolute; }
+:is(#app, .fs-scene) .fr .txt { inset: 0; }
+:is(#app, .fs-scene) .fr .txt > * { position: absolute; }
 #app .fxv { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
-#app .fr .vig { background-size: 100% 100%; }
+:is(#app, .fs-scene) .fr .vig { background-size: 100% 100%; }
 #app .cr-ticks { position: absolute; inset: 0; pointer-events: none; }
 /* Всё, что всплывает, живёт в рамках экрана примерки (на компьютере — внутри колонки-телефона). */
 #app .os-sheet, #app .menu, #app .callout, #app .ask, #app .catch { position: absolute; }
@@ -569,7 +587,7 @@ body.q1 .drum.short .la { display: none; }
 #app .dimmed.li { opacity: .45; }
 #app .make.going { pointer-events: auto; }
 /* Карточка «Мой стиль»: текст этого стиля рисует редактор, на карточке вместо него вход в редактор. */
-#app .fr .pk-own { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.6cqw; padding: 0 8cqw; text-align: center; color: #fff; }
+:is(#app, .fs-scene) .fr .pk-own { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.6cqw; padding: 0 8cqw; text-align: center; color: #fff; }
 #app .pk-own-g { width: 15cqw; height: 15cqw; display: grid; place-items: center; border-radius: 50%; background: rgba(20, 18, 14, .5); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .22); }
 #app .pk-own-g svg { width: 8cqw; height: 8cqw; fill: none; stroke: var(--paper); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 #app .pk-own b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(13px, 6.4cqw, 17px); font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
@@ -577,7 +595,7 @@ body.q1 .drum.short .la { display: none; }
 #app .pk-own-go { position: relative; margin-top: 2cqw; min-height: 36px; display: flex; align-items: center; padding: 0 5cqw; border-radius: 999px; font-size: clamp(12px, 5.2cqw, 15px); font-weight: 600; color: var(--accent-text); background: linear-gradient(135deg, #E2C27A, #C5A059 55%, #A98544); cursor: pointer; }
 #app .pk-own-go::after { content: ""; position: absolute; inset: -4px; }
 /* Логотип в углу или на своём месте из «Настройки → Логотип»: стоит там же, где в ролике. */
-#app .fr .pk-lgfix { line-height: 0; }
+:is(#app, .fs-scene) .fr .pk-lgfix { line-height: 0; }
 /* Подсказка стоит в самой странице, поверх тёмного режима с колёсами и страниц бота. */
 .q1-toast { z-index: 110; pointer-events: none; }
 /* Старые версии Safari не знают 100dvh: экран берёт высоту окна. */
@@ -599,7 +617,7 @@ body.q1 .drum.short .la { display: none; }
 
 /* Слабый телефон (html.lite, engine.js): стекло без размытия, поэтому плотнее. */
 html.lite #app .cr-g { background: rgba(20, 18, 14, .78); }
-html.lite #app .fr .pk-qr .qg { background: rgba(18, 24, 38, .8); }
+html.lite :is(#app, .fs-scene) .fr .pk-qr .qg { background: rgba(18, 24, 38, .8); }
 html.lite #app .plate { background: rgba(34, 31, 26, .97); }
 html.lite #app .menu { background: rgba(46, 42, 36, .97); }
 html.lite .ls-pop .ls-body { background: rgba(40, 36, 30, .97); }

@@ -27,7 +27,7 @@ import { recHasMp3, recMp3Link } from "../lib/rec-mp3.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { meaningMedia } from "../lib/stock-meaning.ts";
 import { Telegram } from "../lib/telegram.ts";
-import { getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, STD_LOOK_ID } from "../lib/textstyle.ts";
+import { dropUserQuranLook, getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, saveUserQuranLook, STD_LOOK_ID, userQuranLooks } from "../lib/textstyle.ts";
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
 import { addToCollection, colOut, colReciter, colReciterEntry, deleteColItem, listCollection, renameTheme, saveSubtopics, subtopicEdits, themeNames, themesEditor, themesEnabled, type ColRow } from "../lib/themes.ts";
 import {
@@ -37,7 +37,7 @@ import {
 import { allSubtopics, ayahTopics, bannedMedia, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { STOCK_SOURCE_IDS, type StockSource, TRANSLATION_PLACE_Y, JUZ_STARTS, MEDINAN_SURAHS, QR_WHEN, qrStyleOf, SURAH_NAMES_AR, type QrWhen } from "@montazher/shared";
-import { cleanZones, PIN_PREFIX, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, quranLookFonts, quranStdCardStyle, type LookFont } from "@montazher/shared";
+import { cleanZones, FONT_ADV, PIN_PREFIX, pinPreview, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, QURAN_TR_PX, quranLookFonts, quranLookTr, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { cleanSay, MAX_SAY_CHARS, plainSay, SAY_PAUSES, SAY_TAGS, sayBlocks, sayDiff, tafsirShown } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
 
@@ -203,7 +203,9 @@ quran.put("/default-look", async (c) => {
   const user = c.get("user");
   if (!isAdmin(c.env, user.id)) return c.json({ error: "forbidden" }, 403);
   const b = await c.req.json<{ lookId?: unknown }>().catch(() => ({} as { lookId?: unknown }));
-  const style = await lookFor(c.env, user.id, b.lookId);
+  // Вид ленты берётся таким, каким его отредактировал этот админ.
+  const edited = cardLook(b.lookId) ? (await userQuranLooks(c.env, user.id)).get(String(b.lookId).slice(PIN_PREFIX.length)) : undefined;
+  const style = edited ?? (await lookFor(c.env, user.id, b.lookId));
   if (!style) return c.json({ error: "no_style", message: "Стиль не найден" }, 400);
   await c.env.BUCKET.put(QURAN_LOOK_KEY, JSON.stringify({ ...style, styleId: "" }), { httpMetadata: { contentType: "application/json" } });
   return c.json({ ok: true });
@@ -212,17 +214,38 @@ quran.put("/default-look", async (c) => {
 /**
  * «Мои стили» карточками в ленте видов единого экрана (Mi 2026-12-20: «мои стили тоже должны находиться в списке и
  * отображаться… здесь было бы удобно сравнить»): у каждого сохранённого стиля и у «Последнего варианта» (стиль, оставленный
- * в редакторе) — то, что нужно странице, чтобы нарисовать текст карточки, как его соберёт ролик (`ownPreview`).
+ * в редакторе) — то, что нужно странице, чтобы нарисовать текст карточки, как его соберёт ролик (`pinPreview`).
  */
 async function ownLooksOut(env: Env, userId: number, looks?: Awaited<ReturnType<typeof listMyLooks>>) {
   const [list, current] = await Promise.all([looks ? Promise.resolve(looks) : listMyLooks(env, userId), getTextStyle(env, userId)]);
-  const pv = (st: TextStyle) => { try { return ownPreview(st); } catch { return null; } };
+  const pv = (st: TextStyle) => { try { return pinPreview(st); } catch { return null; } };
   return {
     // Стиль, открытый в редакторе с ещё не сохранёнными правками, рисуется с правками: так его возьмёт ролик (lookFor).
     looks: list.map((l) => ({ id: l.id, name: l.name, pv: pv(current?.styleId === `my:${l.id}` ? current : l.style) })),
     lastPv: current ? pv(current) : null,
   };
 }
+
+/**
+ * Готовые виды — уже стили пользователя (Mi 2026-12-24: «он их может менять… как он их отредактировал, так они и
+ * сохраняются»). Правки из редактора стиля сохраняются в самом виде, только у этого человека; `DELETE` — «Вернуть
+ * исходный вид». Ролик берёт стиль, который прислала страница (`lookStyle`), поэтому собранные ролики и запущенные треды
+ * «Контент-завода» с их шаблоном от новой правки не меняются.
+ */
+quran.put("/looks/:id", async (c) => {
+  const id = c.req.param("id");
+  if (!cardLook(PIN_PREFIX + id)) return c.json({ error: "no_look" }, 404);
+  const style = parseTextStyle((await c.req.json<{ style?: unknown }>().catch(() => ({ style: undefined }))).style);
+  if (!style) return c.json({ error: "bad_style" }, 400);
+  await saveUserQuranLook(c.env, c.get("user").id, id, style);
+  return c.json({ ok: true, style, pv: pinPreview(style) });
+});
+quran.delete("/looks/:id", async (c) => {
+  const id = c.req.param("id");
+  if (!cardLook(PIN_PREFIX + id)) return c.json({ error: "no_look" }, 404);
+  await dropUserQuranLook(c.env, c.get("user").id, id);
+  return c.json({ ok: true });
+});
 
 quran.get("/own-looks", async (c) => c.json(await ownLooksOut(c.env, c.get("user").id)));
 
@@ -233,18 +256,18 @@ quran.get("/config", async (c) => {
   const ownLooks = ownLooksOut(c.env, user.id);
   const ownRecs = ownRecitersFor(c.env, isAdmin(c.env, user.id));
   const recRecs = recEnabled(c.env, user.id) ? recRecitersFor(c.env, user.id) : Promise.resolve([]);
-  const stdLook = quranStandardLook(c.env), autoPick = autoPickFor(c.env, user.id);
+  const stdLook = quranStandardLook(c.env), autoPick = autoPickFor(c.env, user.id), editedLooks = userQuranLooks(c.env, user.id);
   // «Настройки → QR-код» (Mi 2026-12-21): вид кода на карточке — тот же, что в ролике.
   const qrOpen = Boolean(quotesAllowed(c.env, user) && c.env.ANTHROPIC_API_KEY);
   const qrUi = qrOpen ? readUiPrefs(c.env, user.id) : Promise.resolve(null);
   // Отказ одного из них виден в общем Promise.all ниже; здесь только чтобы он не числился «без обработчика».
-  for (const p of [ownLooks, ownRecs, recRecs, stdLook, autoPick, qrUi]) p.catch(() => {});
+  for (const p of [ownLooks, ownRecs, recRecs, stdLook, autoPick, qrUi, editedLooks]) p.catch(() => {});
   const minePrefs = readPrefs(c.env, user.id);
   const [project, mine] = await Promise.all([pageProject(c.env, user.id, c.req.query("project") || undefined, minePrefs), minePrefs]);
   const prefs = withUserPinFrames(parseQuranPrefs(project.state.prefs), mine);
   // «Аяты по темам»: a recording from the collection is in «Кто читает» only while it is the chosen reciter.
   const colEntry = (typeof prefs.reciter === "string" ? colReciter(c.env, prefs.reciter, user.id) : Promise.resolve(null)).then((row) => (row ? colReciterEntry(c.env, row) : null));
-  const [own, projOut, recList, colOne, ownList, std, pick, ui] = await Promise.all([ownLooks, projectOut(c.env, user.id, project), recRecs, colEntry, ownRecs, stdLook, autoPick, qrUi]);
+  const [own, projOut, recList, colOne, ownList, std, pick, ui, edited] = await Promise.all([ownLooks, projectOut(c.env, user.id, project), recRecs, colEntry, ownRecs, stdLook, autoPick, qrUi, editedLooks]);
   return c.json({
     // Вид кадра каждой карточки — последний выбор человека, в любом проекте (Mi 2026-12-16).
     prefs,
@@ -274,10 +297,11 @@ quran.get("/config", async (c) => {
     fits: Object.entries(SHOT_FITS).map(([id, title]) => ({ id, title })),
     looks: own.looks, lastPv: own.lastPv,
     // The ready looks of the «Вид» feed (Mi 2026-12-13), with what the page needs to draw their small cards.
-    pins: QURAN_PIN_LOOKS.map((l) => ({ id: l.id, title: l.title, note: l.note, fonts: l.fonts, page: l.page, bg: l.bg, pv: pinPreview(l.style), style: l.style })),
+    pins: QURAN_PIN_LOOKS.map((l) => ({ id: l.id, title: l.title, note: l.note, fonts: l.fonts, page: l.page, bg: l.bg, ...lookOut(l.style, edited.get(l.id)) })),
     // Единый экран (Mi 2026-12-18): карточка «Стандартный» в ленте видов и шрифты, которые можно поставить вместо
     // шрифта вида (у арабских — размер по правилу «Строка 1000 px», чтобы строка осталась той же ширины).
-    std: stdCard(std),
+    std: { ...stdCard(std), ...lookOut(quranStdCardStyle(std), edited.get(QURAN_STD_CARD.id)) },
+    trPx: QURAN_TR_PX,
     arFonts: QURAN_AR_PICKS.map(pickFont), trFonts: QURAN_TR_PICKS.map(pickFont),
     maxAyahs: MAX_QURAN_AYAHS,
     // Длина ролика (Mi 2026-12-20: «просто 3 минуты»); у админов её нет (null).
@@ -1484,7 +1508,11 @@ export interface QuranRenderBody {
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean; topicSrc?: unknown;
       /** Единый экран: переносы подписей (зоны), сдвиг блока текста и шрифты на выбор у вида из ленты. */
-      at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown; qrX?: unknown };
+      at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown; qrX?: unknown;
+      /** Перевод карточки (Mi 2026-12-24): «Заглавные», размер и место, куда его перенесли отдельно от аята. */
+      trCaps?: unknown; trPx?: unknown; trUp?: unknown; trGap?: unknown; trY?: unknown };
+    /** Вид ленты с правками человека: стиль целиком (снимок). Нет — вид из коробки. */
+    lookStyle?: unknown;
     read?: unknown; trWhen?: unknown; trVoice?: unknown; narrator?: unknown; stopFade?: unknown;
     tafsir?: { slug?: unknown; text?: unknown; voice?: unknown; ownId?: unknown; showText?: unknown; narrator?: unknown; sources?: unknown; passport?: unknown; caption?: unknown };
     /** The «QR-код» capsule under the phone is on; when the code shows (all the reel, its start or its end). */
@@ -1629,9 +1657,14 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
   // Единый экран (Mi 2026-12-18): у вида из ленты человек мог сменить шрифт аята и перевода, перенести подписи и
   // сдвинуть текст. Свой стиль из редактора собирается как есть: его раскладку задаёт редактор.
   const card = cardLook(body.lookId);
-  const style0 = await lookFor(env, user.id, body.lookId);
-  const style = style0 && card ? quranLookFonts(style0, { arFont: body.subtitles?.arFont, trFont: body.subtitles?.trFont }) : style0;
-  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: v.grade === undefined ? body.color : "none", subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style || ayahIsMain(style), spec.quran!.hl || spec.quran!.learn);
+  // Вид, который человек отредактировал («это стили уже пользователя», Mi 2026-12-24), приходит целиком: ролик собирается
+  // по тому, что было на экране, а шаблон треда «Контент-завода» хранит свой снимок вида.
+  const style0 = (card && body.lookStyle !== undefined ? parseTextStyle(body.lookStyle) : null) ?? (await lookFor(env, user.id, body.lookId));
+  // «Заглавные», размер и своё место перевода с карточки (Mi 2026-12-24); у своего стиля с карточки приходит только место.
+  const sub = body.subtitles ?? {}, moveTr = { trUp: sub.trUp, trGap: sub.trGap, trY: sub.trY };
+  const style = style0 && card ? quranLookTr(quranLookFonts(style0, { arFont: sub.arFont, trFont: sub.trFont }), { trCaps: sub.trCaps, trPx: sub.trPx, ...moveTr })
+    : style0 && (moveTr.trUp !== undefined || moveTr.trGap !== undefined || moveTr.trY !== undefined) ? quranLookTr(ayahFirstStyle(style0), moveTr) : style0;
+  let brandbook = quranBrandbook(textBrandbook({ format: body.format, titleText: "", color: v.grade === undefined ? body.color : "none", subtitles: body.subtitles }, spec, style ? ayahFirstStyle(style) : style), ch.translation, !style0 || ayahIsMain(style0), spec.quran!.hl || spec.quran!.learn);
   // «Аят на экране» and «Перевод смыслов» on the page are independent and decide what this reel shows
   // (only the ayah, only the translation, both or nothing); the layer eyes in the style editor don't override them.
   // An old page sends no ayahOn: the ayah then follows «enabled» as before.
@@ -1650,7 +1683,7 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
     // the editor laid it out (`ownMoved` in screen.js draws the card the same way). A QR code in a top corner (Mi
     // 2026-12-21: always a row, as wide as a corner gets) stays put and the captions go under it, the own style too.
     const zones = cleanZones(body.subtitles?.at) ?? {}, dy = Number(body.subtitles?.dy);
-    const moved = Object.keys(zones).length > 0 || (Number.isFinite(dy) && Math.abs(dy) >= 0.002);
+    const moved = Object.keys(zones).length > 0 || (Number.isFinite(dy) && Math.abs(dy) >= 0.002) || (style !== style0);
     const fs = frameSize(brandbook), fb = frameBars(brandbook.subtitles.deco, fs.w, fs.h);
     const qrCorner = !!(dalilId || qrBot) && output === "reel" && !(fb.window && fb.top > 0);
     if (card || moved || qrCorner) brandbook = patchBrandbook(brandbook, { subtitles: { zones, ...(Number.isFinite(dy) && Math.abs(dy) >= 0.002 ? { blockDy: Math.max(-0.5, Math.min(0.5, Math.round(dy * 10000) / 10000)) } : {}) } });
@@ -1722,7 +1755,7 @@ const cardLook = (lookId: unknown): boolean => lookId === STD_CARD_ID || !!pinLo
 /** Шрифт на выбор для страницы: имя, как его рисовать, и выверенный размер аята (у арабских). */
 function pickFont(id: string) {
   const f = fontInfo(id);
-  return { id: f.id, label: f.label === "Мусхаф Медины" ? "Мусхаф" : f.label, family: f.family, weight: f.weight, em: f.k * f.css, lh: 1 / f.css, ...(QURAN_AYAH_FONT_PX[f.id] ? { px: QURAN_AYAH_FONT_PX[f.id] } : {}) };
+  return { id: f.id, label: f.label === "Мусхаф Медины" ? "Мусхаф" : f.label, family: f.family, weight: f.weight, em: f.k * f.css, lh: 1 / f.css, k: f.k, wd: f.wd, ...(FONT_ADV[f.id] ? { adv: FONT_ADV[f.id] } : {}), ...(QURAN_AYAH_FONT_PX[f.id] ? { px: QURAN_AYAH_FONT_PX[f.id] } : {}) };
 }
 /** Карточка «Стандартный»: стандартный стиль Корана (встроенный или выбранный админом) в раскладке готовых видов. */
 function stdCard(std: TextStyle) {
@@ -1734,53 +1767,11 @@ function stdCard(std: TextStyle) {
     { role: "Русский шрифт", use: "Перевод", name: name(tr), about: tr === "Manrope Bold" ? "Чистый современный шрифт без засечек, легко читается." : "", layer: "tr" },
     { role: "Шрифт номера", use: "Сура и аят", name: name(lb), about: "Заглавные с разрядкой над аятом.", layer: "label" },
   ];
-  return { ...QURAN_STD_CARD, fonts, pv: pinPreview(style), style };
+  return { ...QURAN_STD_CARD, fonts };
 }
-
-/** A ready look as its card on the page draws it: fonts as CSS families, colours, the label, the name and the decoration. */
-function pinPreview(st: TextStyle) {
-  // `em`: CSS pixels of 1 em per size unit, as the style editor and libass draw it (k × css), so the card is the reel
-  // in small (Mi 2026-12-13: the card's text was 2–2.7 times the reel's); `lh`: libass line height in em.
-  const fam = (id: string) => { const f = fontInfo(id); return { family: f.family, weight: f.weight, em: f.k * f.css, lh: 1 / f.css }; };
-  const arf = fontInfo(st.font);
-  return {
-    // `sx`, `sy`: буквы аята шире и выше (стандартный вид «Высокий»); у готовых видов 100.
-    // `hl`: цвет звучащего слова, как его ставит ролик (quranBrandbook): второй цвет стиля, а равный цвету аята — золото.
-    ar: { family: arf.family, weight: arf.weight, color: st.color, hl: st.activeWordColor.toLowerCase() === st.color.toLowerCase() ? HL_GOLD : st.activeWordColor, glow: st.fx.glow ? st.outlineColor : "", size: st.sizePx, y: st.positionY, em: arf.k * arf.css, lh: 1 / arf.css, sx: st.fx.scaleX || 100, sy: st.fx.scaleY || 100 },
-    // «Квадрат и титры» (2026-12-21): перевод своим местом, титрами на чёрном под окном (низ строки на `y`).
-    tr: { ...fam(st.translation.font === "auto" ? st.font : st.translation.font), color: st.translation.color, upper: !!st.translation.uppercase, size: st.translation.sizePx,
-      ...(st.translation.place === "free" ? { place: "free", y: st.translation.positionY } : {}) },
-    label: { ...fam(st.label.font === "auto" ? st.font : st.label.font), color: st.label.color || st.color, upper: !!st.label.uppercase, spacing: st.label.spacing, place: st.label.place, y: st.label.positionY, size: st.label.sizePx },
-    rec: { ...fam(st.reciter.font), color: st.reciter.color || st.color, lang: st.reciter.lang, upper: st.reciter.uppercase, y: st.reciter.positionY, size: st.reciter.sizePx },
-    // «Тема» рисуется слоем заголовка (виды с темой, Mi 2026-12-17): шрифт, цвет, размер, разрядка, свечение и линия.
-    title: (() => {
-      const t = st.title;
-      return { ...fam(t.font === "auto" ? st.font : t.font), color: t.color || st.color, upper: t.uppercase ?? st.uppercase, spacing: t.fx?.spacing ?? 0, glow: t.fx?.glow ? t.outlineColor || st.outlineColor : "", y: t.positionY, size: t.sizePx || Math.round(st.sizePx * 0.9) };
-    })(),
-    deco: st.deco,
-  };
-}
-
-/**
- * Свой стиль на карточке ленты: тот же `pinPreview`, но от стиля, каким его соберёт ролик (`ayahFirstStyle`: аят главной
- * строкой), с тем, чего у готовых видов нет: обводка аята и перевода, место перевода (над аятом или своё), размеры «как у
- * основной строки» (0 в стиле) уже посчитаны. По центру блок стоит, только когда перевод под аятом (как `centered` в ass.ts).
- */
-function ownPreview(style: TextStyle) {
-  const st = ayahFirstStyle(style), pv = pinPreview(st), t = st.translation;
-  const trSize = t.sizePx || Math.max(32, Math.round(st.sizePx * 0.7));
-  const trOl = t.outlinePx >= 0 ? t.outlinePx : Math.max(2, Math.round(st.outlinePx * 0.7));
-  const place = t.place === "below" || t.place === "above" ? t.place : "free";
-  const trY = t.place === "free" ? t.positionY : t.place === "below" || t.place === "above" ? 0 : TRANSLATION_PLACE_Y[t.place];
-  const labSize = st.label.sizePx || Math.max(20, Math.round((pv.title.size || st.sizePx) * 0.55));
-  return {
-    ...pv,
-    ar: { ...pv.ar, ol: st.outlinePx > 0 && !st.fx.box ? { px: st.outlinePx, color: st.outlineColor } : null },
-    tr: { ...pv.tr, size: trSize, place, y: trY, on: t.on, ol: trOl > 0 && !t.fx.box ? { px: trOl, color: t.outlineColor || st.outlineColor } : null },
-    label: { ...pv.label, size: labSize },
-    deco: { ...pv.deco, center: !!pv.deco.center && place === "below" },
-    mainOn: st.mainOn !== false,
-  };
+/** Вид ленты, как он у этого человека: из коробки или с его правками (`edited`; `base` — исходный, «Вернуть исходный вид»). */
+function lookOut(base: TextStyle, edited: TextStyle | undefined) {
+  return edited ? { pv: pinPreview(edited), style: edited, edited: true, base: { pv: pinPreview(base), style: base } } : { pv: pinPreview(base), style: base };
 }
 
 /** «2:255» or «2:1–5» or «2:1–5 +1» for several fragments. */
