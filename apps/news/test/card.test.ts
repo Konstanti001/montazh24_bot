@@ -26,13 +26,15 @@ test("Картинка рисуется целиком: размер, гради
   assert.doesNotMatch(svg, /<image href='x'/);
   for (const always of [STYLE.site, STYLE.slogan, STYLE.mark, ...STYLE.gradient, "Что вышло"]) assert.ok(svg.includes(always), always);
   assert.ok(textWidth(STYLE.site, 34) + 40 + textWidth(STYLE.slogan, 36) + 72 < W - 128, "адрес помещается рядом со знаком и слоганом");
-  const code = [...svg.matchAll(/translate\(0 (\d+)\)" opacity="([\d.]+)"/g)].map((m) => ({ y: Number(m[1]), seen: Number(m[2]) }));
-  assert.ok(code.length > 9 && code.every((l) => l.y < 560 && l.seen <= 0.2), "код еле видный и не заходит под слоган");
-  assert.equal(code.at(-1)!.seen, 0.035, "за заголовком код почти исчезает");
+  const code = [...svg.matchAll(/transform="matrix\(([-\d. ]+)\)" fill="#\w+" opacity="([\d.]+)"/g)].map((m) => ({ m: m[1]!.split(" ").map(Number), seen: Number(m[2]) }));
+  assert.ok(code.length > 200 && code.every((w) => w.seen <= 0.3), "мелкого кода много, и он еле видный");
+  assert.ok(code.every((w) => w.m[1]! < 0), "код под наклоном");
+  assert.ok(Math.max(...code.map((w) => w.m[0]!)) > 1.4 * Math.min(...code.map((w) => w.m[0]!)), "код уходит вдаль: дальние буквы мельче");
+  assert.ok(code.every((w) => w.m[5]! < 602), "под слоганом и адресом кода нет");
   const files = diskFiles(), size = (png: Uint8Array, at: number) => new DataView(png.buffer, png.byteOffset).getUint32(at);
-  const full = await renderPng(cardSvg("idea", "Калькулятор в сообщении бота"), files);
+  const bot = cardSvg("idea", "Калькулятор в сообщении бота"), full = await renderPng(bot, files);
   assert.deepEqual([size(full, 16), size(full, 20)], [W, H]);
-  const empty = await renderPng(cardSvg("idea", "\u00a0"), files);
+  const empty = await renderPng(bot.replace(/<text.*?<\/text>/g, ""), files);
   assert.ok(full.length > empty.length + 1000, "буквы есть");
 });
 

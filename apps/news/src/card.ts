@@ -2,7 +2,7 @@
  * Картинка к посту: градиент с еле видным кодом, внизу рубрика, короткий заголовок, линия, знак, слоган и адрес сайта. Шаблон один на все посты, вид целиком
  * лежит в `STYLE`: другой градиент, адрес, слоган, знак или узор меняются там, раскладка остаётся. Чужих картинок здесь нет.
  */
-import { codeBehind } from "./code.ts";
+import { codeBehind, type Box } from "./code.ts";
 import type { PostRow } from "./db.ts";
 import { escapeHtml, renderHtml, renderRich, RUBRICS, type Rubric } from "./post.ts";
 import { MARK } from "./mark.ts";
@@ -82,11 +82,14 @@ export function cardSvg(rubric: Rubric, cover: string): string {
   const words = STYLE.mark ? LEFT + MARK_SIZE + 16 : LEFT;
   const top = TITLE_BOTTOM - lines.length * size * LEADING;
   const text = (x: number, y: number, px: number, weight: number, words: string, more = "") => `<text x="${x}" y="${y.toFixed(1)}" font-size="${px}" font-weight="${weight}"${more}>${escapeHtml(words)}</text>`;
+  // Где слова: вокруг них код на фоне гаснет. От левого края, чтобы рядом с текстом не торчали обрывки строк.
+  const busy: Box[] = [[0, top - 28 - SMALL, LEFT + textWidth(RUBRICS[rubric], SMALL), top - 20],
+    ...lines.map((l, i): Box => [0, base(i) - size * 0.74, LEFT + textWidth(l, size), base(i) + size * 0.2]), [0, LINE, W, H]];
   // Линия градиента под 135° в CSS: через середину кадра, длина (ширина + высота) / √2.
   const reach = (W + H) / 4, at = (n: number, sign: number) => n / 2 + sign * reach;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
     `<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="${at(W, -1)}" y1="${at(H, -1)}" x2="${at(W, 1)}" y2="${at(H, 1)}"><stop offset=".25" stop-color="${STYLE.gradient[0]}"/><stop offset="1" stop-color="${STYLE.gradient[1]}"/></linearGradient>` +
-    `<rect width="${W}" height="${H}" fill="url(#g)"/>${STYLE.pattern(top - 60)}` +
+    `<rect width="${W}" height="${H}" fill="url(#g)"/>${STYLE.pattern(busy)}` +
     `<g font-family="Inter" fill="${STYLE.ink}">${text(LEFT, top - 28, SMALL, 600, RUBRICS[rubric])}` +
     lines.map((l, i) => text(LEFT, base(i), size, 700, l, ` letter-spacing="${(size * TRACKING).toFixed(2)}"`)).join("") +
     `<rect x="${LEFT}" y="${LINE}" width="${COLUMN}" height="2" opacity=".38"/>` +
