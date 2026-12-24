@@ -4,7 +4,7 @@
  * «сура … аят …». Потом начало толкования из самого ролика слово в слово, кто читает, по каким тафсирам, ссылка на
  * источники, приглашение в бот и четыре хэштега (Instagram берёт не больше пяти, пятый на YouTube — #Shorts).
  */
-import { ayahTopics, DALIL_BOT, dalilLink, isDalilId, QURAN_RECITERS, QURAN_TAFSIRS, reelsLink, SURAH_AYAHS, SURAH_NAMES, tafsirShown, type LinkSource, type QuranPart, type QuranTafsir } from "@montazher/shared";
+import { ayahTopics, DALIL_BOT, dalilLink, isDalilId, isNamelessReciter, QURAN_RECITERS, QURAN_TAFSIRS, reelsLink, SURAH_AYAHS, SURAH_NAMES, tafsirShown, type LinkSource, type QuranPart, type QuranTafsir } from "@montazher/shared";
 import type { JobRow } from "./db.ts";
 
 export interface PostText { title: string; description: string }
@@ -116,8 +116,7 @@ export function quranPost(job: Pick<JobRow, "text_spec">, src: LinkSource): Post
 
     const about: string[] = [];
     const reciter = QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? q.reciterTitle?.ru;
-    // «Неизвестный исполнитель 2» — an audio file's empty tag, not a name to show.
-    if (reciter && !/^(неизвестн|unknown)/i.test(reciter) && q.read !== "tr") about.push(`Чтец: ${reciter}`);
+    if (reciter && !isNamelessReciter(reciter) && q.read !== "tr") about.push(`Чтец: ${reciter}`);
     const book = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir]?.title.replace(/\s*\(.*\)$/, "") : undefined;
     if (q.books?.length) about.push(`По тафсирам: ${q.books.slice(0, 4).join(", ")}${q.books.length > 4 ? " и другие" : ""}`);
     else if (book && !isDalilId(q.dalil)) about.push(/^(Тафсир|Хадисы)/.test(book) ? book : `Тафсир: ${book}`);
