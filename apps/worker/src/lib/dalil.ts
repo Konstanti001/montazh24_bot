@@ -1,4 +1,4 @@
-import { DALIL_BOT, dalilArSource, dalilCite, isDalilId, proofInfo, translatedFrom, type DalilDoc } from "@montazher/shared";
+import { ayahNumberMark, DALIL_BOT, dalilArSource, dalilCite, isDalilId, isNamelessReciter, mushafText, proofInfo, translatedFrom, type DalilDoc } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { Telegram } from "./telegram.ts";
 
@@ -58,7 +58,7 @@ function dalilBooks(doc: DalilDoc) {
  */
 export function dalilRichHtml(doc: DalilDoc): string {
   const { books, proofs } = dalilBooks(doc);
-  const lead = [`<b>${esc(doc.title)}</b>`, doc.reciter ? `чтец ${esc(doc.reciter)}` : "", doc.translation ? `перевод смыслов: ${esc(doc.translation)}` : ""];
+  const lead = [`<b>${esc(doc.title)}</b>`, readerOf(doc), doc.translation ? `перевод смыслов: ${esc(doc.translation)}` : ""];
   return `<h2>📜 Источники ролика</h2>` +
     `<p>${lead.filter(Boolean).join(" · ")}</p>` +
     `<p>Цитаты из тафсира в этом ролике взяты из книг учёных. Ниже эти книги, а на странице источников каждая цитата целиком.</p>` +
@@ -95,6 +95,21 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 /** A paragraph break for every blank line, a line break for every single one. */
 const paras = (s: string) => s.trim().split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
 
+/**
+ * An ayah as the mushaf of Medina prints it (Mi 2026-12-24: «там стоят точки. Можно эти точки сделать так, чтобы были
+ * цифры? Как в обычном Коране»). The dots were no ayah ends: the mushaf's font draws a black circle for the signs of the
+ * source it has no picture of, the small meem after a tanween first of all (`mushafText` puts that right, as in the
+ * reel). The ayah's number stands after it: the font frames Arabic digits with the mushaf's sign by itself, so they go
+ * without «۝». The dot under the ra of 11:41 and the one in 12:11 stand under the font's own codes (U+065C, U+06EC);
+ * the small seen of 52:37 it cannot draw at all, so that word takes the phone's font.
+ */
+const mushafAyah = (a: { key: string; ar: string }): string => {
+  const text = mushafText(a.ar.replace(/\s*\u06DD[\u0660-\u0669]*\s*$/, "").trim()).replace(/\u06EA/g, "\u065C").replace(/\u06EB/g, "\u06EC");
+  return esc(text).replace(/\S*\u06E3\S*/g, '<span class="sys">$&</span>') + `\u00A0<span class="num">${ayahNumberMark(a.key).slice(1)}</span>`;
+};
+/** The reciter as the page and the message name them; an unnamed recording has nobody to name. */
+const readerOf = (doc: DalilDoc): string => (doc.reciter && !isNamelessReciter(doc.reciter) ? `чтец ${esc(doc.reciter)}` : "");
+
 /** The order of ayahs as they stand in the Quran: «2:5» before «2:10» before «3:1». */
 const ayahOrder = (k: string) => { const [s, a] = k.split(":").map(Number); return s! * 1000 + a!; };
 
@@ -107,7 +122,7 @@ export function dalilPage(doc: DalilDoc): string {
   const byAyah = new Map<string, number[]>();
   doc.sources.forEach((s, i) => { const l = byAyah.get(s.k) ?? []; l.push(i); byAyah.set(s.k, l); });
   const keys = [...byAyah.keys()].sort((a, b) => ayahOrder(a) - ayahOrder(b));
-  const ayahs = doc.ayahs.map((a) => `<li class="ay"><span class="ref">${esc(a.key)}</span><p class="qa" dir="rtl" lang="ar">${esc(a.ar)}</p>${a.tr ? `<p class="tr">${esc(a.tr)}</p>` : ""}</li>`).join("");
+  const ayahs = doc.ayahs.map((a) => `<li class="ay"><span class="ref">${esc(a.key)}</span><p class="qa" dir="rtl" lang="ar">${mushafAyah(a)}</p>${a.tr ? `<p class="tr">${esc(a.tr)}</p>` : ""}</li>`).join("");
   const cards = keys.map((k) => `<h2>К аяту ${esc(k)}</h2>` + byAyah.get(k)!.map((i) => {
     const s = doc.sources[i]!, a = dalilArSource(s.book);
     return `<article class="card" data-i="${i}">
@@ -141,6 +156,7 @@ ul{list-style:none;margin:0;padding:0;background:var(--card);border-radius:10px;
 .ay{padding:12px 16px;border-top:.5px solid var(--sep)}.ay:first-child{border-top:0}
 .ref{font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
 .qa{margin:4px 0 6px;font:26px/1.9 "KFGQPC Uthmanic Script HAFS","Amiri Quran",serif;text-align:right}
+.qa .num{unicode-bidi:isolate}.qa .sys{font-family:"Geeza Pro","Noto Naskh Arabic",serif}
 .tr{margin:0;font-size:15px;line-height:20px}
 .foot{font-size:13px;line-height:18px;color:var(--sub);margin:7px 16px 0}
 .card{background:var(--card);border-radius:10px;padding:14px 16px 6px;margin-bottom:12px}
@@ -161,7 +177,7 @@ ul{list-style:none;margin:0;padding:0;background:var(--card);border-radius:10px;
 .toast.on{opacity:1}
 </style></head><body><main>
 <h1>Источники</h1>
-<p class="lead">${esc(doc.title)}${doc.reciter ? ` · чтец ${esc(doc.reciter)}` : ""} · ${esc(date)}</p>
+<p class="lead">${esc(doc.title)}${readerOf(doc) ? ` · ${readerOf(doc)}` : ""} · ${esc(date)}</p>
 <h2>Аяты</h2><ul>${ayahs}</ul>
 ${doc.translation ? `<p class="foot">Перевод смыслов: ${esc(doc.translation)}.</p>` : ""}
 ${cards}
