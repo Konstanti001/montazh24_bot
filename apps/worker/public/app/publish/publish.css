@@ -91,3 +91,16 @@
 .pb #accs .icons .pb-ic.off { opacity: .35; }
 .pb #okAll { width: 100%; height: 44px; margin-top: 8px; border-radius: 12px; }
 .pb .reelrow .pill:disabled { opacity: .4; }
+
+/* «Шаблон описания» (Mi 2026-12-24): пример поста на карточке, как «пузырь» текста; отступы 12/14 px и 15 px текста, как у
+   строк групп. Высота держится, чтобы шторка не прыгала, пока пример меняется. */
+.pb .seg .pb-ic { margin: 0 auto; }
+.pb .seg button:not(.on) .pb-ic { opacity: .5; }
+.pb-scroll .seg { margin-top: 0; }
+.pb .pv { min-height: 160px; margin-top: 8px; padding: 12px 14px; border-radius: 12px; background: var(--bg); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.pb .pv b { display: block; font-weight: 600; }
+.pb .pv p { margin: 10px 0 0; white-space: pre-line; }
+.pb .pv p.warn { margin: 0 0 10px; }
+.pb .pv .lnk { color: #6AB3F3; }
+.pb-scroll .chips { margin-top: 10px; }
+.pb-scroll textarea { resize: none; }

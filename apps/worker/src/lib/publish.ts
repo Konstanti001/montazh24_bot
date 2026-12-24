@@ -15,9 +15,10 @@ import { isShorts, isTall, SHORTS_MAX_SEC, type LinkSource } from "@montazher/sh
 import type { Env } from "../env.ts";
 import { hmacSha256, safeEqual, toHex } from "./crypto.ts";
 import { isAdmin, isOwner, type JobRow } from "./db.ts";
-import { markLinks, plainLinks, quranPost, TITLE_MAX, type PostText } from "./publish-caption.ts";
+import { markLinks, plainLinks, quranPost, TITLE_MAX, underTitle, type PostText } from "./publish-caption.ts";
 import { frameOf, sendToChannel } from "./publish-channel.ts";
 import { instagramCode, instagramMe, uploadInstagram, INSTAGRAM_AUTH } from "./publish-instagram.ts";
+import { templateOf } from "./publish-template.ts";
 import { APPS, PublishError, type Tokens } from "./publish-types.ts";
 import { escapeHtml, Telegram, type InlineButton, type InlineKeyboard } from "./telegram.ts";
 export { APPS, PublishError, type Tokens } from "./publish-types.ts";
@@ -296,7 +297,7 @@ export function postTexts(projectTitle: string | null, quran: PostText | null, p
 /** What each platform takes: YouTube 5 000, Pinterest 800, Instagram 2 200 with the title, a Telegram caption 1 024 with it. */
 const DESCRIPTION_MAX: Record<Platform, number> = { youtube: 5000, pinterest: 800, instagram: 2090, telegram: 900 };
 /** A caption where the platform has one text instead of a title and a description. */
-export const captionOf = (t: { title: string; description: string }) => (t.description ? `${t.title}\n\n${t.description}` : t.title);
+export const captionOf = (t: PostText) => { const text = underTitle(t); return text ? `${t.title}\n\n${text}` : t.title; };
 
 // ---------- uploads ----------
 
@@ -618,7 +619,7 @@ async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountR
   const { w, h, format } = frameOf(job.brandbook);
   const short = isShorts(job.duration_sec, format);
   // The links in the description carry the platform's mark: the admin counts who came from YouTube or Pinterest.
-  const texts = postTexts(job.project_title, quranPost(job, PLATFORM_LINKS[pub.platform]), pub.platform,
+  const texts = postTexts(job.project_title, quranPost(job, PLATFORM_LINKS[pub.platform], await templateOf(env, pub.user_id)), pub.platform,
     { title: job.own_title, description: job.own_description, short, channel: pub.platform === "telegram" ? null : await channelOf(env, pub) });
   const access = pub.platform === "telegram" ? "" : await accessToken(env, acc, f);
   if (pub.platform === "instagram") {

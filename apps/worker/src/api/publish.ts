@@ -8,11 +8,13 @@ import {
   approve, enqueue, getItem, isAuto, itemReady, itemTexts, lanesOf, ownLane, publishMore, putLane, release, syncQueue, targetsOf, type QueueItem,
 } from "../lib/publish-queue.ts";
 import {
-  accessToken, APPS, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORMS, platformReady,
-  publishEnabled, PublishError, saveAccount, type Platform, type PublicationRow,
+  accessToken, APPS, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORM_LINKS, PLATFORMS, platformReady,
+  postTexts, publishEnabled, PublishError, saveAccount, type Platform, type PublicationRow,
 } from "../lib/publish.ts";
-import { reelReciter } from "../lib/publish-caption.ts";
+import { quranPost, reelReciter, underTitle, wordLinks } from "../lib/publish-caption.ts";
+import { cleanSite, cleanTemplate, defaultTemplate, loadTemplate, SAMPLE_REEL, saveTemplate, templateOf, type PostTemplate } from "../lib/publish-template.ts";
 import { presign } from "../lib/r2.ts";
+import { escapeHtml } from "../lib/telegram.ts";
 
 /**
  * Страница «Публикации» (Mi 2026-12-22): площадки и галочки, расписание, очередь и то, что вышло. Каждый видит только
@@ -46,8 +48,9 @@ interface JobBits { job_id: string; duration_sec: number | null; output_bytes: n
 
 async function view(env: Env, uid: number) {
   const items = await syncQueue(env, uid);
-  const [accounts, lanes, auto, posts, ready, out, removed] = await Promise.all([
+  const [accounts, lanes, auto, posts, ready, out, removed, { tpl, shown: template }] = await Promise.all([
     listAccounts(env, uid), lanesOf(env, uid), isAuto(env, uid), postNumbers(env, uid), readyReels(env, uid), outReels(env, uid), removedCount(env, uid),
+    loadTemplate(env, uid),
   ]);
   const own = ownLane(uid);
   const laneName = (id: string, postId: string | null) => {
@@ -55,7 +58,7 @@ async function view(env: Env, uid: number) {
     return id === own ? "Разовый ролик" : `${lanes.get(id)?.name || "Тред"}${n ? ` · №${n}` : ""}`;
   };
   const queue = await Promise.all(items.map(async (q) => {
-    const t = itemTexts(q);
+    const t = itemTexts(q, tpl);
     return {
       id: q.id, jobId: q.job_id, title: t.title, text: t.description, from: laneName(q.lane, q.post_id), at: q.slot_at, pinned: q.pinned === 1,
       // «Проверка перед выходом»: the reel waits for the owner's «да» and has no time yet.
@@ -67,7 +70,7 @@ async function view(env: Env, uid: number) {
   }));
   const used = new Set(items.map((q) => q.lane));
   return {
-    auto, now: Date.now(),
+    auto, now: Date.now(), template,
     platforms: PLATFORMS.map((p) => {
       const a = accounts.find((x) => x.platform === p);
       return {
@@ -79,7 +82,7 @@ async function view(env: Env, uid: number) {
     }),
     lanes: [...lanes.values()].filter((l) => l.id === own || used.has(l.id)).map((l) => ({ id: l.id === own ? "own" : l.id, name: l.name, times: l.times, tz: l.tz })),
     queue,
-    ready: await Promise.all(ready.map((j) => readyOut(env, j))),
+    ready: await Promise.all(ready.map((j) => readyOut(env, j, tpl))),
     // How many finished reels are taken out of «Готовые» («Убранные»).
     removed,
     out: await Promise.all(out.map(async (g) => {
@@ -116,7 +119,7 @@ async function readyReels(env: Env, uid: number, hidden = false): Promise<JobBit
 }
 const removedCount = async (env: Env, uid: number) => (await env.DB.prepare(`SELECT COUNT(*) AS n ${FINISHED} AND ${isHidden}`).bind(uid).first<{ n: number }>())?.n ?? 0;
 // «Готовые» (Mi 2026-12-23): у каждого ролика видно, кто читает и когда он собран, чтобы чужой чтец не ушёл в очередь незамеченным.
-const readyOut = async (env: Env, j: JobBits) => ({ jobId: j.job_id, title: itemTexts(j).title, text: itemTexts(j).description, url: await videoUrl(env, j.output_key!), reciter: reelReciter(j), made: j.made ?? null, ...reelFacts(j) });
+const readyOut = async (env: Env, j: JobBits, tpl: PostTemplate) => ({ jobId: j.job_id, title: itemTexts(j).title, text: itemTexts(j, tpl).description, url: await videoUrl(env, j.output_key!), reciter: reelReciter(j), made: j.made ?? null, ...reelFacts(j) });
 
 type OutRow = PublicationRow & JobBits & { own_title: string | null; description: string | null; lane: string | null; post_id: string | null };
 /** What went out (and what is on its way or failed), by reel; for a platform only its last word. */
@@ -216,9 +219,40 @@ publish.put("/settings", async (c) => {
   return c.json(await view(c.env, uid));
 });
 
+// ---------- «Шаблон описания» (Mi 2026-12-24) ----------
+
+const TemplatePatch = z.object({ text: z.string().max(4000).nullable().optional(), site: z.string().max(400).nullable().optional() });
+/** Keeps the template or the link (null: the original). The reels whose text the person did not touch follow it at once. */
+publish.put("/template", async (c) => {
+  const uid = c.get("user").id;
+  const r = TemplatePatch.safeParse(await c.req.json().catch(() => null));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  await saveTemplate(c.env, uid, r.data);
+  return c.json(await view(c.env, uid));
+});
+/** «Как выйдет»: the template as it is being typed, on a sample reel, the way each platform will show it (HTML, escaped). */
+publish.post("/template/preview", async (c) => {
+  const uid = c.get("user").id;
+  const r = TemplatePatch.safeParse(await c.req.json().catch(() => null));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  const accounts = await listAccounts(c.env, uid), d = defaultTemplate(c.env, uid);
+  const tpl = { text: cleanTemplate(r.data.text ?? "") ?? d.text, site: cleanSite(r.data.site ?? "") ?? d.site };
+  const channel = accounts.find((a) => a.platform === "telegram" && !a.error)?.handle ?? null;
+  const texts = PLATFORMS.map((p) => {
+    const t = postTexts(null, quranPost(SAMPLE_REEL, PLATFORM_LINKS[p], tpl), p, { channel, short: true });
+    // Telegram and Instagram have one text, the title is its first line.
+    const text = p === "telegram" || p === "instagram" ? underTitle(t) : t.description;
+    return [p, { title: t.title, html: p === "telegram" ? wordLinks(escapeHtml(text)) : escapeHtml(text) }] as const;
+  });
+  return c.json(Object.fromEntries(texts));
+});
+
 // ---------- «Готовые» ----------
 
-publish.get("/ready/hidden", async (c) => c.json({ reels: await Promise.all((await readyReels(c.env, c.get("user").id, true)).map((j) => readyOut(c.env, j))) }));
+publish.get("/ready/hidden", async (c) => {
+  const [reels, tpl] = await Promise.all([readyReels(c.env, c.get("user").id, true), templateOf(c.env, c.get("user").id)]);
+  return c.json({ reels: await Promise.all(reels.map((j) => readyOut(c.env, j, tpl))) });
+});
 /** Takes a finished reel out of «Готовые» or puts it back (`jobId` left out: all of them). The reel, its file and project stay. */
 publish.put("/ready", async (c) => {
   const uid = c.get("user").id;
