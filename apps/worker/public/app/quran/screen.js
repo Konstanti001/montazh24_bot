@@ -1693,8 +1693,6 @@ export function mountScreen(A, H) {
     };
     app.addEventListener("scroll", home, { passive: true }); window.addEventListener("scroll", home, { passive: true });
     document.addEventListener("focusout", () => setTimeout(home, 80));
-    // На iPhone нажатое состояние кнопок (:active) срабатывает, только когда страница слушает касания.
-    document.addEventListener("touchstart", () => { }, { passive: true });
     // Шрифты видов догружаются после первого показа: тогда надписи встают заново, уже по своим размерам.
     if (document.fonts) {
       const again = () => { fontGen++; paintAllText(); };

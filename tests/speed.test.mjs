@@ -58,11 +58,21 @@ test("Android: экран во всю ширину телефона и без г
   assert.match(css, /\n#app \{ position: relative; width: 100%;/);
   const media = [...css.matchAll(/@media \(min-width: (\d+)px\)[^{]*\{\s*#app \{/g)].map((m) => Number(m[1]));
   assert.deepEqual(media, [600, 600]);
-  // Подсветка нажатия Android — прямоугольник по всему блоку: у скруглённого телефона торчали углы. Свойство наследуется.
-  assert.match(css, /\n#app, \.drum \{ -webkit-tap-highlight-color: transparent; \}/);
-  for (const { f, src } of styles) for (const m of src.matchAll(/-webkit-tap-highlight-color:\s*([^;}]+)/g)) assert.equal(m[1].trim(), "transparent", f);
   // Телефон на экране не шире 320 px: дальше скругление срезает «i» и ▶.
   assert.match(read("quran/screen.js"), /Math\.min\(W \* 0\.64, 320, /);
+});
+
+test("нажатие: голубой прямоугольник Android снят везде, вместо него нажатое бледнеет само (Mi 2026-12-24)", () => {
+  // Свойство наследуется: одного правила на <html> хватает всей странице, поэтому общие стили есть у каждой.
+  const rule = /\nhtml \{ -webkit-tap-highlight-color: transparent; \}\n:where\(button, a\[href\], summary, [^)]*\)?[^{]*:active \{ opacity: /;
+  const admin = readFileSync(join(dir, "../admin/admin.css"), "utf8");
+  assert.match(read("styles.css"), rule);
+  assert.match(admin, rule);
+  for (const { f, src } of styles) if (f.endsWith("index.html")) assert.match(src, /<link rel="stylesheet" href="\.{1,2}\/styles\.css"/, `${f}: нет общих стилей`);
+  assert.match(readFileSync(join(dir, "../../src/lib/dalil.ts"), "utf8"), /html\{-webkit-tap-highlight-color:transparent\}/, "страница источников ролика");
+  for (const { f, src } of [...styles, { f: "admin.css", src: admin }]) for (const m of src.matchAll(/-webkit-tap-highlight-color:\s*([^;}]+)/g)) assert.equal(m[1].trim(), "transparent", f);
+  // На iPhone :active работает, только когда страница слушает касания.
+  assert.match(read("engine.js"), /document\.addEventListener\("touchstart", function \(\) \{\}, \{ passive: true \}\)/);
 });
 
 test("«Reels Коран»: рисуются только карточки на экране, остальные — в покое по одной", () => {

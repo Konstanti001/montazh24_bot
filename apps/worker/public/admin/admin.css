@@ -1,5 +1,8 @@
 :root { --bg: #0e1014; --card: #181b21; --line: #252a32; --text: #f2f3f5; --hint: #a7adb8; --accent: #f5b544; --ok: #7bc79a; --bad: #f08a6b; }
 * { box-sizing: border-box; }
+/* Нажатие: голубой прямоугольник Android снят, нажатое бледнеет само, как во всём приложении (app/styles.css). */
+html { -webkit-tap-highlight-color: transparent; }
+:where(button, a[href], summary, .list:not(.plain) > li):active { opacity: .7; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
 /* Telegram во весь экран: сверху его кнопки, как --tg-top в app/styles.css. */
 main { max-width: 640px; margin: 0 auto; padding: calc(16px + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)) 16px 96px; }
@@ -88,7 +91,7 @@ input, select, textarea { font-size: 16px !important; }
 /* Выход из админки в приложение: круглая кнопка-стрелка слева от заголовка. */
 .title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .exit { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid #333944; background: var(--card); color: var(--accent); font: 600 24px/1 -apple-system, system-ui, sans-serif; padding: 0 0 3px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.exit:active { transform: scale(.94); }
+.exit:active { transform: scale(.94); opacity: 1; }
 
 /* Аватарки: фото из Telegram, а пока его нет или его скрыли, кружок с буквами в тонах «золото на графите». */
 .list > li.urow { align-items: center; }
