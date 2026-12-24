@@ -550,6 +550,22 @@ body.picking .drum .dx { opacity: 1; transform: none; transition-delay: .36s; }
 #app .menu .sep { height: 8px; background: rgba(0, 0, 0, .28); }
 #app .menu .cap { padding: 8px 16px 6px; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); }
 #app .menu .red { color: #FF6B5E; }
+/* «Вид» надписи на кадре (screen.js viewMenu): список с примерами тем же шрифтом и знаки номера. Строка 52 px (пример и
+   название под ним), список прокручивается сам и показывает половину шестой строки: видно, что он длиннее. */
+#app .menu.vm { width: 264px; }
+#app .menu.vm .vm-list { max-height: 288px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+#app .menu.vm .vm-list::-webkit-scrollbar { display: none; }
+#app .menu.vm .vm-list button { min-height: 52px; }
+#app .menu.vm .vm-s { display: block; max-width: 188px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 1.3; font-weight: 400; color: #fff; }
+/* Арабский пример не обрезаем: у Amiri Quran и Мусхафа высокие огласовки, строка под них выше. */
+#app .menu.vm .vm-s.ar { overflow: visible; font-size: 22px; line-height: 38px; height: 38px; text-align: left; }
+#app .menu.vm .vm-list button:has(.vm-s.ar) { min-height: 68px; }
+#app .menu.vm .vm-s.ar + small { margin-top: 3px; }
+#app .menu.vm .cap + .vm-list button:first-child::before, #app .menu.vm .cap + button::before { content: none; }
+#app .menu.vm .vm-marks { display: flex; gap: 8px; padding: 2px 12px 12px; }
+#app .menu.vm .vm-marks .ft.mk { flex: 1 1 0; width: auto; min-width: 0; min-height: 48px; padding: 0; justify-content: center; }
+#app .menu.vm .vm-marks .ft.mk::before { content: none; }
+#app .menu.vm .vm-marks .ft.mk small { font-size: 13px; color: var(--hint); }
 #app .menu .tick { width: 18px; height: 18px; fill: none; stroke: var(--accent-light); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 #app .menu .gly { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--paper); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
 #app .callout { position: fixed; z-index: 91; display: flex; border-radius: 10px; background: rgba(36, 33, 28, .94); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 0 0 .5px rgba(255, 255, 255, .16), 0 8px 24px rgba(0, 0, 0, .45); animation: q1-menuIn .18s var(--ease) backwards; transform-origin: 50% 100%; }
