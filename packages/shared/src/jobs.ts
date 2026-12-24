@@ -91,6 +91,8 @@ export interface RenderCallback {
   interrupted?: boolean;
   /** With «done» or «error»: how long each stage took, [name, ms], for the admin page «Сборки». */
   steps?: [string, number][];
+  /** How much of the build is done, 0…1: such news changes nothing but the line of progress. */
+  progress?: number;
 }
 
 /**

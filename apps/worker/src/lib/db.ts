@@ -47,6 +47,8 @@ export interface JobRow {
   accepted_at?: number | null;
   /** How long each stage of the build took: JSON [name, ms][] (admin page «Сборки»). */
   steps?: string | null;
+  /** How much of the build is done, 0…1, from the container; null before it has begun. */
+  progress?: number | null;
   created_at: number;
   updated_at: number;
 }

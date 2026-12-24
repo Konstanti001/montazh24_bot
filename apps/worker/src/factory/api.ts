@@ -224,6 +224,13 @@ factory.get("/cycles/:id", async (c) => {
   if (cy.settings.trial) behind(c, lookTrial(c.env, cy.userId, cy.id));
   return c.json(await cycleView(c.env, cy));
 });
+/** How far the trial reel is, for the line that fills while it is built: the page asks every few seconds, so nothing else is read. */
+factory.get("/cycles/:id/trial", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy?.settings.trial) return c.json({ error: "not_found" }, 404);
+  const { step, progress } = await trialView(c.env, cy);
+  return c.json({ step, progress });
+});
 /** Goes on after the answer. Without a context (tests) it goes on by itself. */
 function behind(c: { executionCtx: { waitUntil(p: Promise<unknown>): void } }, work: Promise<unknown>) {
   const p = work.catch((e) => console.error("factory: behind", e));
