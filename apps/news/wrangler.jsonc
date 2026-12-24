@@ -12,6 +12,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "news-kanal", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }
   ],
+  // Бот и его ключ живут на сайте Mi (воркер lichnyi-brend, src/kanal.js). Вход внутренний: ключа здесь нет и не нужно.
+  "services": [{ "binding": "SITE", "service": "lichnyi-brend", "entrypoint": "Kanal" }],
   // Правки постов словами: строго по одной (вторая правка ложится на итог первой), со второй неудачи бросаем (Mi напишет ещё раз).
   "queues": {
     "producers": [{ "binding": "EDITS", "queue": "news-kanal-edits" }],
