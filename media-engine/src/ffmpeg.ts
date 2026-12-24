@@ -19,14 +19,19 @@ export interface RunResult {
 
 /**
  * Run a binary with an argument array. Never goes through a shell, so no
- * argument can be interpreted as a command.
+ * argument can be interpreted as a command. `onTime` (FFmpeg only): how many seconds of the output are written so far.
  */
-export function run(bin: string, args: string[], opts: { timeoutMs?: number } = {}): Promise<RunResult> {
+export function run(bin: string, args: string[], opts: { timeoutMs?: number; onTime?: (sec: number) => void } = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const p = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const { onTime } = opts;
+    const p = spawn(bin, onTime ? ["-progress", "pipe:1", ...args] : args, { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
-    p.stdout.on("data", (d) => (stdout += d));
+    p.stdout.on("data", (d) => {
+      if (!onTime) return void (stdout += d);
+      const at = String(d).match(/out_time_us=\d+/g)?.pop();
+      if (at) onTime(Number(at.slice(12)) / 1e6);
+    });
     p.stderr.on("data", (d) => {
       stderr += d;
       if (stderr.length > 4_000_000) stderr = stderr.slice(-2_000_000);
@@ -40,8 +45,8 @@ export function run(bin: string, args: string[], opts: { timeoutMs?: number } = 
   });
 }
 
-export async function runOk(bin: string, args: string[], what: string, timeoutMs = 20 * 60_000): Promise<RunResult> {
-  const r = await run(bin, args, { timeoutMs });
+export async function runOk(bin: string, args: string[], what: string, timeoutMs = 20 * 60_000, onTime?: (sec: number) => void): Promise<RunResult> {
+  const r = await run(bin, args, { timeoutMs, onTime });
   if (r.code !== 0) throw new Error(`${what} failed (code ${r.code}): ${r.stderr.slice(-1500)}`);
   return r;
 }

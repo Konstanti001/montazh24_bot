@@ -38,6 +38,8 @@ export interface RenderInput {
   qr?: DrawnQr;
   fontsDir: string;
   outputPath: string;
+  /** How much of the video is written so far, 0…1. */
+  onPart?: (done: number) => void;
 }
 
 export interface RenderResult {
@@ -691,7 +693,7 @@ export async function render(input: RenderInput): Promise<RenderResult> {
     "-movflags", "+faststart",
     input.outputPath,
   );
-  await runOk("ffmpeg", args, "render");
+  await runOk("ffmpeg", args, "render", undefined, input.onPart && ((sec) => input.onPart!(sec / outDur)));
   return { durationSec: outDur, sourceDurationSec: info.duration, keep };
 }
 

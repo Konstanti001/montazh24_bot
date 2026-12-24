@@ -321,6 +321,27 @@ test("готовый «Пробный ролик» раскрывается пр
   assert.match(cyc, /f\.hidden = !!reel && !\$\("postSlot"\)\.firstChild;/, "пока открыт под роликом, в настройках его нет");
 });
 
+test("пока пробный собирается, золото ползёт от «Чтец и вид» к «Пробному ролику» по настоящему ходу сборки (Mi 2026-12-24: «нужно сделать линию прогресса… чтобы полосочка ползла от галочки»)", () => {
+  const tr = read("factory/trialreel.js"), css = read("factory/cycles.css");
+  assert.match(cyc, /<div class="road">\$\{lookStep\(c, M\)\}\$\{buildRun\}`/, "линия лежит между первой и второй отметкой");
+  assert.match(cyc, /if \(el\.matches\("\.run"\)\) return;/, "новые слова шагов линию не сбрасывают");
+  assert.match(cyc, /if \(c\.trial\?\.step === "build"\) grow\(\); else/, "пока идёт сборка, ход спрашивают раз в 5 секунд одним лёгким запросом");
+  assert.match(cyc, /if \(t\.step !== c\.trial\.step\) return void look\(\);/, "собрался или упал — страница узнаёт всё остальное");
+  // Линия стоит ровно от низа первой отметки до верха второй и сдвигается настолько, насколько ролик собран.
+  const watched = [], node = (o = {}) => ({ style: {}, ...o }), rect = (top, bottom) => () => ({ top, bottom });
+  const { paintRun } = new Function("ResizeObserver", `${tr.slice(tr.indexOf("function placeRun("), tr.indexOf("const OPEN_MS")).replace("export ", "")} return { paintRun };`)(class { observe(x) { watched.push(x); } });
+  const run = node({ firstChild: node() }), row = {}, marks = [{ getBoundingClientRect: rect(110, 134) }, { getBoundingClientRect: rect(174, 198) }];
+  const road = { firstElementChild: row, querySelector: () => run, querySelectorAll: () => marks, getBoundingClientRect: rect(100, 300) }, bar = run.firstChild.style;
+  paintRun(road, { step: "new", progress: 0 }); assert.deepEqual([run.className, bar.transform, run.style.top, run.style.height], ["run", "", "34px", "40px"], "вид не одобрен — линии не видно");
+  paintRun(road, { step: "build", progress: 0.42 }); assert.deepEqual([run.className, bar.transform, bar.transition], ["run live", "translateY(calc(-0.580 * (100% - 8px)))", ""]);
+  paintRun(road, { step: "failed", progress: 0.42 }); assert.deepEqual([run.className, bar.transform], ["run bad", "translateY(calc(-0.580 * (100% - 8px)))"], "сборка упала — линия стоит, где остановилась");
+  paintRun(road, { step: "ready", progress: 1 }); assert.deepEqual([run.className, bar.transform], ["run", "translateY(calc(0.000 * (100% - 8px)))"]);
+  assert.deepEqual(watched, [row], "за ростом первой строки следит один наблюдатель");
+  // Двигается только transform (speed.md), шаг в 5 секунд равен опросу; у кого движение выключено, линия стоит на месте.
+  assert.match(css, /\.fzp \.run\.live b \{ transition: transform 5s linear; \}/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ \.fzp \.run\.live b::after \{ animation: none; \}[^}]*\.fzp \.run\.live b/);
+});
+
 test("пробный отправляют на выбранные площадки, под путём треда ссылки и «Удалить» (Mi 2026-12-24: «тумблеры поставить… нажать „Опубликовать“… в Инстаграм ссылка, напротив удалить»)", async () => {
   const send = read("factory/trialsend.js"), css = read("factory/cycles.css");
   const showCycle = cyc.slice(cyc.indexOf("async function showCycle("), cyc.indexOf("// ---------- переходы ----------"));

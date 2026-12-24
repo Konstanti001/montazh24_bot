@@ -10,6 +10,7 @@ import { beatPicks,
 import { probe, run, runOk, wasInterrupted } from "./ffmpeg.ts";
 import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
 import { edgeTrimFilter, kulievVoicer, reciteAyahs } from "./quran.ts";
+import { Progress, reelShares } from "./progress.ts";
 import { Steps } from "./steps.ts";
 
 /** Seconds of silence before the first word and after the last one. */
@@ -17,8 +18,10 @@ export const LEAD_SEC = 0.25;
 export const TAIL_SEC = 0.8;
 const MAX_PIECES = 500;
 const MAX_MEDIA = 40;
+/** How much of the work on the picture is drawing its shots one by one (13 s of 34); joining them is the rest. */
+const SHOTS_SHARE = 0.4;
 
-export type RenderJob = (job: RenderRequest, opts: { localSource: string; saveWords: boolean; steps: Steps }) => Promise<void>;
+export type RenderJob = (job: RenderRequest, opts: { localSource: string; saveWords: boolean; steps: Steps; progress: Progress }) => Promise<void>;
 
 function keysFromEnv(): TtsKeys {
   return {
@@ -422,7 +425,7 @@ function shuffled<T>(a: T[], seed: number): T[] {
  * Without any picture a dark animated background is used, so the video is still made.
  */
 export async function buildSource(dir: string, media: MediaFile[], voicePath: string, total: number, spec: TextReelSpec, b: Brandbook,
-  timing?: { beats: number[]; words: number[]; holds?: [number, number][]; ids?: number[][] }): Promise<string> {
+  timing?: { beats: number[]; words: number[]; holds?: [number, number][]; ids?: number[][] }, onPart: (done: number) => void = () => {}): Promise<string> {
   const { w: W, h: H } = frameSize(b);
   const v = spec.visuals;
   const overlap = overlapFor(v.transition);
@@ -458,8 +461,12 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
   }
   const clips: string[] = [];
   const used = new Map<string, number>();
+  const all = durs.reduce((a, d) => a + d, 0);
+  let before = 0;
   for (let i = 0; i < durs.length; i++) {
-    const d = durs[i]!;
+    const d = durs[i]!, made = before;
+    before += d;
+    const onTime = (sec: number) => onPart(SHOTS_SHARE * (made + Math.min(sec, d)) / all);
     const out = join(dir, `shot-${i}.mp4`);
     const m = pickAt(i);
     let motion: string = v.motion === "mix" ? MIX_MOTIONS[i % MIX_MOTIONS.length]! : v.motion;
@@ -488,25 +495,26 @@ export async function buildSource(dir: string, media: MediaFile[], voicePath: st
         }
       }
       await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-ss", ss, "-stream_loop", "-1", "-t", d.toFixed(3), "-i", m.path,
-        "-vf", `fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,${grade ? `${grade},` : ""}format=yuv420p`, ...enc], "video shot", 10 * 60_000);
+        "-vf", `fps=${FPS},scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,${grade ? `${grade},` : ""}format=yuv420p`, ...enc], "video shot", 10 * 60_000, onTime);
     } else {
       const r = await run("ffmpeg", ["-hide_banner", "-nostats", "-y", "-loop", "1", "-framerate", String(FPS), "-t", d.toFixed(3), "-i", m.path,
-        "-filter_complex", photoFilter(motion, W, H, d, i, grade), "-map", "[v]", ...enc], { timeoutMs: 10 * 60_000 });
+        "-filter_complex", photoFilter(motion, W, H, d, i, grade), "-map", "[v]", ...enc], { timeoutMs: 10 * 60_000, onTime });
       if (r.code !== 0) {
         // An unusual picture or effect: the plain zoom is the safe way.
         await runOk("ffmpeg", ["-hide_banner", "-nostats", "-y", "-loop", "1", "-framerate", String(FPS), "-t", d.toFixed(3), "-i", m.path,
-          "-filter_complex", photoFilter("zoomin", W, H, d, i, grade), "-map", "[v]", ...enc], "photo shot", 10 * 60_000);
+          "-filter_complex", photoFilter("zoomin", W, H, d, i, grade), "-map", "[v]", ...enc], "photo shot", 10 * 60_000, onTime);
       }
     }
     clips.push(out);
   }
   const path = join(dir, "composed.mp4");
+  const joined = (sec: number) => onPart(SHOTS_SHARE + (1 - SHOTS_SHARE) * sec / total);
   try {
-    await joinShots(clips, durs, overlap, v.transition, voicePath, total, path, v);
+    await joinShots(clips, durs, overlap, v.transition, voicePath, total, path, v, joined);
   } catch (e) {
     if (overlap === 0) throw e;
     console.error("transitions failed, joining with a simple fade:", e);
-    await joinShots(clips, durs, overlap, "fade", voicePath, total, path, v);
+    await joinShots(clips, durs, overlap, "fade", voicePath, total, path, v, joined);
   }
   return path;
 }
@@ -544,7 +552,7 @@ async function stretchedShot(dir: string, i: number, src: string, st: Stretch, d
 }
 
 async function joinShots(clips: string[], durs: number[], overlap: number, transition: string, voicePath: string, total: number, out: string,
-  look: Parameters<typeof lookChain>[0] = {}): Promise<void> {
+  look: Parameters<typeof lookChain>[0] = {}, onTime?: (sec: number) => void): Promise<void> {
   const args = ["-hide_banner", "-nostats", "-y"];
   const g: string[] = [];
   if (overlap === 0 || clips.length === 1) {
@@ -573,7 +581,7 @@ async function joinShots(clips: string[], durs: number[], overlap: number, trans
   await writeFile(graph, g.join(";\n"), "utf8");
   await runOk("ffmpeg", [...args, "-filter_complex_script", graph, "-map", "[vout]", "-map", "[aout]", "-t", total.toFixed(3),
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", String(FPS),
-    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", out], "join shots", 20 * 60_000);
+    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", out], "join shots", 20 * 60_000, onTime);
 }
 
 /** The tafsir begins a shot, and so does each of its sentences (a word after . ! ? or the Arabic ؟). */
@@ -690,8 +698,11 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
   const dir = await mkdtemp(join(tmpdir(), "text-"));
   const steps = new Steps();
   const cb = (c: Omit<RenderCallback, "jobId">) => callback(job, { jobId: job.jobId, ...c, ...(c.status === "done" || c.status === "error" ? { steps: steps.list } : {}) });
+  const progress = new Progress((done) => void cb({ status: "rendering", progress: done }));
   try {
     const spec = job.spec;
+    const share = reelShares(!spec.quran || !!spec.quran.tafsir || (spec.quran.read ?? "ar") !== "ar");
+    progress.stage(share.voice);
     // «Коран → Reels»: the reciter's ayahs take the place of a voiced text; the translation comes from the source.
     let translation: { to: string; phrases: Phrase[] } | undefined;
     let labels: ReelLabel[] | undefined;
@@ -795,8 +806,10 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     }
 
     await cb({ status: "rendering" });
+    progress.stage(share.media);
     const media: MediaFile[] = [];
     for (const [i, m] of job.media.slice(0, MAX_MEDIA).entries()) {
+      progress.part(i / Math.min(job.media.length, MAX_MEDIA));
       const path = join(dir, `media-${i}`);
       try {
         await download(m.url, path, m.type === "video" ? 400 * 1024 * 1024 : 40 * 1024 * 1024);
@@ -808,8 +821,10 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       }
     }
     steps.mark(`Скачать фото и видео (${media.length})`);
-    const source = await buildSource(dir, media, voice.path, total, spec, b, timing);
+    progress.stage(share.picture);
+    const source = await buildSource(dir, media, voice.path, total, spec, b, timing, (x) => progress.part(x));
     steps.mark("Склеить кадры (цвет, камера, переходы)");
+    progress.stage(share.final);
     if (job.sourceUploadUrl) {
       try {
         const buf = await readFile(source);
@@ -826,7 +841,7 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
       words: voice.words, language: spec.language, brandbook: b, translation, fitText: Boolean(spec.quran), labels, callbackUrl: job.callbackUrl, callbackToken: job.callbackToken,
       // «Паспорт ролика»: the QR code to the page of sources, or to the bot («Создай свой ролик») when the reel has none.
       ...(reelQr(spec.quran) ? { qr: reelQr(spec.quran) } : {}),
-    }, { localSource: source, saveWords: true, steps });
+    }, { localSource: source, saveWords: true, steps, progress });
   } catch (e) {
     console.error(job.jobId, e);
     steps.mark("Оборвалось здесь");

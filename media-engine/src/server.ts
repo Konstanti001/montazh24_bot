@@ -10,6 +10,7 @@ import { sttFromEnv } from "./stt.ts";
 import { synthesizeLines } from "./tts.ts";
 import { processTextJob } from "./textreel.ts";
 import { wasInterrupted } from "./ffmpeg.ts";
+import type { Progress } from "./progress.ts";
 import { Steps } from "./steps.ts";
 import { processAlign, validateAlignJob, type AlignJob } from "./align.ts";
 import { processRecording, validateRecJob, type RecJob } from "./recording.ts";
@@ -117,7 +118,7 @@ function validateTextRequest(r: TextReelRequest): TextReelRequest {
  * One render. `localSource`: the source is already here (made by «Текст в Reels»), so nothing is downloaded,
  * and with `saveWords` the given words are sent back to be kept as the transcript.
  */
-async function processJob(job: RenderRequest, opts: { localSource?: string; saveWords?: boolean; steps?: Steps } = {}): Promise<void> {
+async function processJob(job: RenderRequest, opts: { localSource?: string; saveWords?: boolean; steps?: Steps; progress?: Progress } = {}): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "job-"));
   // «Текст в Reels» and «Коран» hand over their own stopwatch, so one build has one list of stages.
   const steps = opts.steps ?? new Steps();
@@ -251,9 +252,10 @@ async function processJob(job: RenderRequest, opts: { localSource?: string; save
     }
     const out = join(dir, "out.mp4");
     if (motion) steps.mark("Моушн-графика");
-    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, qr, maskPath, emoji, broll, translation, fitText: job.fitText, labels: job.labels, dubPaths, keep, motion, fontsDir: FONTS_DIR, outputPath: out });
+    const r = await render({ workDir: dir, sourcePath: src, words, brandbook: job.brandbook, musicPath, logoPath, qr, maskPath, emoji, broll, translation, fitText: job.fitText, labels: job.labels, dubPaths, keep, motion, fontsDir: FONTS_DIR, outputPath: out, onPart: (x) => opts.progress?.part(x) });
 
     steps.mark("Финальный монтаж (субтитры, звук)");
+    opts.progress?.stage(1);
     await cb({ status: "uploading" });
     const bytes = (await stat(out)).size;
     const up = await fetch(job.outputUploadUrl, { method: "PUT", headers: { "Content-Type": "video/mp4", "Content-Length": String(bytes) }, body: await readFile(out) });

@@ -27,6 +27,8 @@ export interface TrialView {
   step: "new" | "build" | "failed" | "ready" | "sending" | "error" | "out";
   /** Why the reel has not been built. */
   error: string | null;
+  /** How much of the reel is built, 0…1 (Mi 2026-12-24: «линия прогресса»); of a build that failed, how far it got. */
+  progress: number;
   reel: TrialReel | null;
   /** Its uploads: the links, «Удалить», what went wrong. */
   posts: TrialPost[];
@@ -36,14 +38,21 @@ export interface TrialView {
 interface TrialRow {
   state: string; why: string | null; tried: number | null; surah: number; ayah_from: number; ayah_to: number; name: string | null;
   status: string | null; job_id: string | null; job: string | null; built: number | null; sec: number | null; bytes: number | null; format: string | null;
+  progress: number | null;
 }
 /** The post of the trial and the newest version of its reel; the uploads of an earlier trial are older than the post. */
 const newest = (env: Env, cycleId: string) => env.DB.prepare(
   `SELECT f.state, f.error AS why, json_extract(f.content, '$.autoTried') AS tried, f.surah, f.ayah_from, f.ayah_to, json_extract(f.content, '$.theme.title') AS name,
-          b.status, b.job_id, j.status AS job, j.updated_at AS built, j.duration_sec AS sec, j.output_bytes AS bytes, json_extract(j.brandbook, '$.format') AS format
+          b.status, b.job_id, j.status AS job, j.progress, j.updated_at AS built, j.duration_sec AS sec, j.output_bytes AS bytes, json_extract(j.brandbook, '$.format') AS format
      FROM factory_posts f LEFT JOIN publications b ON b.trial = f.cycle_id AND b.created_at >= f.created_at LEFT JOIN jobs j ON j.id = b.job_id
     WHERE f.cycle_id = ? ORDER BY f.n DESC, b.created_at DESC, b.rowid DESC LIMIT 1`,
 ).bind(cycleId).first<TrialRow>();
+/**
+ * How far the build is. The work of the container is measured (`Progress` in media-engine); before it the thread makes the post,
+ * the reel waits for its turn, the frames are looked for and the container starts: known steps with a small share of their own.
+ */
+const BUILT = { post: 0.03, queued: 0.05, starting: 0.08 };
+const progressOf = (r: TrialRow | null): number => (!r?.job ? BUILT.post : r.progress ? BUILT.starting + (1 - BUILT.starting) * r.progress : r.job === "queued" ? BUILT.queued : BUILT.starting);
 const jobOf = (r: TrialRow | null): TrialJob | null => (r?.job === "done" && r.job_id ? { id: r.job_id, sec: r.sec, bytes: r.bytes, format: r.format } : null);
 
 export async function trialView(env: Env, cy: Pick<Cycle, "id" | "userId" | "status">, full = false): Promise<TrialView> {
@@ -53,7 +62,8 @@ export async function trialView(env: Env, cy: Pick<Cycle, "id" | "userId" | "sta
     job: job.id, name: r.name ?? "", at: r.built ?? 0,
     place: `${SURAH_NAMES[r.surah - 1] ?? ""} ${unitLabel({ surah: r.surah, from: r.ayah_from, to: r.ayah_to }).split(":")[1]}`.trim(),
   } : null;
-  const at = (step: TrialView["step"], error: string | null = null): TrialView => ({ step, error, reel, posts: full ? posts : [], to });
+  const at = (step: TrialView["step"], error: string | null = null): TrialView =>
+    ({ step, error, progress: step === "new" ? 0 : step === "build" || step === "failed" ? Math.round(progressOf(r) * 1000) / 1000 : 1, reel, posts: full ? posts : [], to });
   if (!r) return at(cy.status === "draft" ? "new" : "build");
   if (!r.status) return r.tried || r.state === "failed" || r.state === "skipped" ? at("failed", r.why?.replace(AUTO_FAILED, "") ?? null) : at("build");
   if (!job) return r.job === "error" || !r.job ? at("failed") : at("build");

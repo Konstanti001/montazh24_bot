@@ -13,6 +13,27 @@ import { buildLine, canShareVideo, fileLine, fmtMb, saveJobFile, saveToGallery }
  */
 export const reelStep = (job, head) => `<div class="rsx" data-reel="${job}"><button type="button" class="rs" aria-expanded="false">${head}<i class="chev"></i></button><div class="fold-b" inert><div class="rv"></div></div></div>`;
 
+/**
+ * Линия прогресса (Mi 2026-12-24: «чтобы какая-то полосочка ползла от галочки „Чтец и вид“ до „Пробный ролик“»): нить между
+ * этими отметками заполняется золотом ровно настолько, насколько ролик собран (`progress`, его присылает сборщик). Ролик
+ * собран — нить золотая целиком; сборка упала — линия стоит там, где остановилась, оранжевая.
+ */
+export const buildRun = '<i class="run" aria-hidden="true"><b></b></i>';
+/** Место линии: от нижнего края первой отметки до верхнего края второй. */
+function placeRun(road, run) {
+  const [a, b] = [...road.querySelectorAll(".mk")].map((x) => x.getBoundingClientRect()), from = a.bottom - road.getBoundingClientRect().top;
+  run.style.top = `${from}px`; run.style.height = `${b.top - a.bottom}px`;
+}
+export function paintRun(road, { step, progress }) {
+  const run = road.querySelector(".run"), first = !run.style.height;
+  placeRun(road, run);
+  if (first) new ResizeObserver(() => { if (run.isConnected) placeRun(road, run); }).observe(road.firstElementChild);
+  run.className = `run${step === "build" ? " live" : step === "failed" ? " bad" : ""}`;
+  // Страницу открыли посреди сборки: линия сразу на своём месте, ползёт она с него. Её конец виден с самого начала (8 px).
+  run.firstChild.style.transition = first ? "none" : "";
+  run.firstChild.style.transform = step === "new" ? "" : `translateY(calc(${(progress - 1).toFixed(3)} * (100% - 8px)))`;
+}
+
 const OPEN_MS = 280; // столько раскрывается .fold-b (cycles.css)
 const GONE = "Ролика уже нет в хранилище. Соберите пробный ещё раз.";
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
