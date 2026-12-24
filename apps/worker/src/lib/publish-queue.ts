@@ -14,6 +14,7 @@ import {
   type AccountRow, type Platform, type PublicationRow,
 } from "./publish.ts";
 import { quranPost } from "./publish-caption.ts";
+import type { PostTemplate } from "./publish-template.ts";
 import { escapeHtml, Telegram } from "./telegram.ts";
 
 /** The lane of the reels made one by one; Mi changes its time in the panel. */
@@ -190,9 +191,9 @@ export function targetsOf(q: Pick<QueueItem, "targets">, accounts: readonly Acco
     return Boolean(a && !a.error && (own ? own.includes(p) : a.enabled));
   });
 }
-/** Title and text of the reel as the panel shows them: one text for all platforms, with whole links (`postTexts` fits them). */
-export function itemTexts(q: { title?: string | null; description?: string | null; project_title: string | null; text_spec: string | null }) {
-  return postTexts(q.project_title, quranPost(q, "ch"), "telegram", { title: q.title, description: q.description });
+/** Title and text of the reel as the panel shows them: one text for all platforms, with whole links (`postTexts` fits them). The title does not depend on the template. */
+export function itemTexts(q: { title?: string | null; description?: string | null; project_title: string | null; text_spec: string | null }, tpl?: PostTemplate) {
+  return postTexts(q.project_title, quranPost(q, "ch", tpl), "telegram", { title: q.title, description: q.description });
 }
 
 // ---------- going out ----------

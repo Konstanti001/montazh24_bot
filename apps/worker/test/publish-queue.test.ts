@@ -287,11 +287,44 @@ test("подпись Коран-ролика: в канал — слова-сс�
     await s.json("/queue", { jobId: "b", targets: ["youtube"], now: true });
     for (const m of s.sent.filter((x) => x.msg.publishId)) await runPublication(s.env, m.msg.publishId);
     const cap = net.chat.find((c) => c.method === "sendVideo")!.body.caption;
-    assert.match(cap, /^<b>Аят аль-Курси · Сура Аль-Бакара, аят 255<\/b>\n\nВеличайший аят\.\n\nЧтец: /);
-    assert.match(cap, /\n<a href="https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-ch">Источники и цитаты из книг<\/a>\n<a href="https:\/\/t\.me\/montazh24_bot\?start=ch">Сделать свой ролик/);
-    assert.match(yt[0].description, /книг: t\.me\/basair_tafsir\n.*: t\.me\/montazh24_bot\n\n#Коран #Тафсир #АльБакара #Ислам #Shorts$/);
-    assert.match(yt[1].description, /книг: https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-yt\n/, "в канал этот ролик не идёт: источники по прямой ссылке");
+    assert.match(cap, /^<b>Аят аль-Курси · Сура Аль-Бакара, аят 255<\/b>\n\nВеличайший аят\.\n\n<a href=/);
+    assert.match(cap, /\n<a href="https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-ch">Источники и тафсир этого ролика<\/a>\n/);
+    assert.match(cap, /\n<a href="https:\/\/t\.me\/abuShddad">Нужен бот или приложение для своего дела\?<\/a>\n\n#Коран/, "блок о себе у каналов владельца");
+    assert.match(yt[0].description, /^Сура Аль-Бакара, аят 255\nВеличайший аят\.\n\nИсточники и тафсир этого ролика: t\.me\/basair_tafsir\n/);
+    assert.match(yt[0].description, /своего дела\? t\.me\/abuShddad\n\n#Коран #Тафсир #АльБакара #Ислам #Shorts$/);
+    assert.match(yt[1].description, /этого ролика: https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-yt\n/, "в канал этот ролик не идёт: источники по прямой ссылке");
   } finally { net.stop(); }
+});
+
+test("шаблон описания (Mi 2026-12-24): виден и правится, ролики сразу следуют ему, свой текст ролика и чужие шаблоны целы", async () => {
+  const s = setup();
+  await s.channel();
+  const spec = { quran: { reciter: "ar.alafasy", ayahs: [{ key: "94:5", n: 1, ar: "x", tr: "Воистину, за каждой тягостью наступает облегчение." }] } };
+  for (const id of ["a", "b"]) { s.reel(id); s.db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(JSON.stringify(spec), id); }
+  const first = await s.json();
+  assert.match(first.template.text, /^\{сура\}\n\{мысль\}\n\n[^]*Абу Шаддад[^]*\{хэштеги\}$/);
+  assert.equal(first.template.own, false);
+  const id = (await s.json("/queue", { jobId: "b", text: "Мой текст." })).added;
+  const v = await s.json("/template", { text: "{ Сура }\n{чтец} · {источники}\n\n\nСайт: {сайт}", site: "lichnyi-brend.myrsaljat.workers.dev/primery/ii-montazher?from=yt" }, "PUT");
+  assert.equal(v.template.own, true);
+  assert.equal(v.ready[0].text, "Сура Аш-Шарх, аят 5\n\nСайт: https://lichnyi-brend.myrsaljat.workers.dev/primery/ii-montazher?from=ch", "строки без данных нет, метка площадки своя");
+  assert.equal(v.queue.find((x: any) => x.id === id).text, "Мой текст.");
+  // Меняется только то, что прислали; ошибка во вставке названа и ничего не портит.
+  const bad = await s.call("/template", { text: "{читец}" }, "PUT");
+  assert.equal(bad.status, 400);
+  assert.match(((await bad.json()) as any).detail, /\{читец\}/);
+  assert.equal((await s.call("/template", { site: "просто слова" }, "PUT")).status, 400);
+  const pv = await s.json("/template/preview", { text: "{сура}\n{мысль}\nСвоё дело? {сайт}", site: "@some_name" });
+  assert.match(pv.telegram.html, /^Это аят аль-Курси[^\n]*\n<a href="https:\/\/t\.me\/some_name">Своё дело\?<\/a>$/);
+  assert.match(pv.youtube.html, /^Сура Аль-Бакара, аят 255\n[^\n]*\nСвоё дело\? t\.me\/some_name\n\n#Shorts$/);
+  assert.equal((await s.json()).template.site, v.template.site, "пример ничего не сохраняет");
+  const back = await s.json("/template", { text: null }, "PUT");
+  assert.equal(back.template.text, first.template.text);
+  assert.equal(back.template.site, v.template.site);
+  // Шаблон не включает расписание, а включённое расписание не стирает шаблон.
+  assert.equal(back.auto, false);
+  assert.equal((await s.auto(true)).template.site, v.template.site);
+  assert.equal((await s.call("/template", { text: "x" }, "PUT", OTHER)).status, 403);
 });
 
 test("Shorts: что уйдёт в Shorts, а что нет", async () => {
