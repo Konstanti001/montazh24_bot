@@ -216,18 +216,20 @@ export function qrGeom(lines, mod, layout, measure) {
 /**
  * Где стоит код (левый верхний угол, px), как qrSpot в сборке: у вида с окном серединой на верхней границе окна,
  * посередине; иначе в верхнем углу под полосой плеера — левом, а правом, если в левом верхнем углу логотип. Сдвинутый
- * пальцем (`x` — его середина, доля ширины) держит свою высоту и не ближе 4,5 % ширины к краям.
+ * пальцем (`x` — его середина, доля ширины) держит свою высоту и не ближе 4,5 % ширины к краям. Перенесённый в любое
+ * место кадра (`y` — его середина, доля высоты; Mi 2026-12-24) стоит там, не ближе тех же 4,5 % ширины к верху и низу.
  */
-export function qrSpot(fb, W, H, w, h, logoTL, x, place = "auto") {
+export function qrSpot(fb, W, H, w, h, logoTL, x, place = "auto", y = null) {
   const mx = Math.round(W * 0.045), even = (v) => 2 * Math.round(v / 2);
   const side = (cx) => even(Math.max(mx, Math.min(W - w - mx, cx - w / 2)));
+  const free = y != null ? even(Math.max(mx, Math.min(H - h - mx, y * H - h / 2))) : null;
   // «Настройки → QR-код»: сторона, выбранная там; у вида с окном высота — граница окна, меняется только сторона.
   const picked = place === "auto" ? null : place[1] === "l" ? even(mx) : place[1] === "r" ? even(W - w - mx) : side(W / 2);
-  if (fb.window && fb.top > 0) return { x: x != null ? side(x * W) : picked ?? side(W / 2), y: Math.max(0, even(fb.top * H - h / 2)) };
+  if (fb.window && fb.top > 0) return { x: x != null ? side(x * W) : picked ?? side(W / 2), y: free ?? Math.max(0, even(fb.top * H - h / 2)) };
   const tall = H / W > 1.5, my = tall ? Math.round(H * 0.075) : mx;
   // Внизу — над подписью плеера: нижние 14 % кадра 9:16 под ней (как безопасная зона страницы).
-  const y = place[0] === "b" ? even(H - h - (tall ? Math.round(H * 0.14) : mx)) : even(my);
-  return { x: x != null ? side(x * W) : picked ?? even(logoTL ? W - w - mx : mx), y };
+  const home = place[0] === "b" ? even(H - h - (tall ? Math.round(H * 0.14) : mx)) : even(my);
+  return { x: x != null ? side(x * W) : picked ?? even(logoTL ? W - w - mx : mx), y: free ?? home };
 }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

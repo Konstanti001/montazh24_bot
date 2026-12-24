@@ -11,10 +11,13 @@
 
 /* top bar */
 .fs-top { display: flex; align-items: center; gap: 8px; padding: 8px 10px 2px; }
-.fs-ib { width: 36px !important; height: 36px; border-radius: 12px; background: var(--fs-raised) !important; border: 1px solid var(--line) !important; font-size: 22px !important; line-height: 1; color: var(--accent-light) !important; }
+/* Round-cornered buttons of the bars: 40 px in sight, 44 px under the finger (Apple HIG: a touch target is 44×44 pt). */
+.fs-ib { position: relative; width: 40px !important; height: 40px; flex-shrink: 0; border-radius: 12px; background: var(--fs-raised) !important; border: 1px solid var(--line) !important; color: var(--accent-light) !important; }
+.fs-ib::before, .fs-tb::before, .fs-x::before, .fs-pen::before, .fs-mb::before { content: ""; position: absolute; inset: -4px; }
+.fs :is(.fs-ib, .fs-tb, .fs-x, .fs-pen, .fs-mb, .fs-fontbtn) svg { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .fs-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.fs-title b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fs-title small { font-size: 11px; color: var(--hint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-title b { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-title small { font-size: 12px; color: var(--hint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fs-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--fs-in); border: 1px solid var(--line); }
 .fs-seg button { padding: 6px 9px !important; border-radius: 9px; font-size: 12px !important; font-weight: 700 !important; color: var(--hint) !important; white-space: nowrap; }
 .fs-seg button.on { background: linear-gradient(180deg, var(--accent-light), var(--accent)) !important; color: var(--accent-text) !important; box-shadow: 0 2px 8px rgba(197,160,89,.35); }
@@ -22,13 +25,17 @@
 .fs-seg.fs-wide button { flex: 1; }
 
 /* tools row: font, colour, I / AA / language */
-.fs-tools { display: flex; align-items: center; gap: 6px; padding: 4px 10px 6px; }
-.fs-fontbtn { flex: 1; min-width: 0; height: 38px; justify-content: space-between !important; padding: 0 12px !important; border-radius: 12px; background: var(--fs-raised) !important; border: 1px solid var(--line) !important; font-weight: 700 !important; font-size: 14px !important; }
+.fs-tools { display: flex; align-items: center; gap: 6px; padding: 6px 10px 8px; }
+.fs-fontbtn { flex: 1; min-width: 0; height: 40px; justify-content: space-between !important; padding: 0 12px !important; border-radius: 12px; background: var(--fs-raised) !important; border: 1px solid var(--line) !important; font-weight: 700 !important; font-size: 14px !important; }
 .fs-fontbtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fs-fontbtn i { font-style: normal; color: var(--accent); margin-left: 6px; }
-.fs-colbtn { width: 38px !important; height: 38px; border-radius: 12px; background: var(--fs-raised) !important; border: 1px solid var(--line) !important; }
+.fs-fontbtn svg { color: var(--accent); margin-left: 6px; }
+/* the quick switches of the chosen layer: colour, italic, capitals, plate, language; each a button of its own */
+.fs-tb { position: relative; width: 40px !important; height: 40px; flex-shrink: 0; border-radius: 12px; background: var(--fs-raised) !important; border: 1px solid var(--line) !important; color: var(--hint) !important; font-size: 13px !important; font-weight: 800 !important; letter-spacing: .02em; transition: background-color .15s, border-color .15s, color .15s; }
+.fs-tb > i { font-family: Georgia, "Times New Roman", serif; font-size: 17px; }
+.fs-tb.on { color: var(--accent-light) !important; border-color: rgba(197,160,89,.7) !important; background: rgba(197,160,89,.14) !important; }
+.fs-tb:active, .fs-ib:active, .fs-fontbtn:active { transform: scale(.97); }
 .fs-colbtn i { width: 20px; height: 20px; border-radius: 50%; border: 3px solid #000; box-shadow: 0 0 0 1px var(--line); }
-.fs-mini button { min-width: 34px; }
+@media (max-width: 345px) { .fs-tools { gap: 4px; } .fs-tb { width: 36px !important; } }
 
 /* the frame */
 .fs-stagewrap { position: relative; flex: 1; min-height: 150px; display: flex; align-items: stretch; padding: 0 8px; gap: 6px; overflow: hidden; }
@@ -238,8 +245,13 @@
 .fs-pop.hidden { display: none !important; }
 @keyframes fs-pop-in { from { opacity: 0; transform: translateY(12px) scale(.985); } }
 .fs-pophead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; flex-shrink: 0; }
-.fs-pophead b { color: var(--accent-light); font-size: 14px; }
-.fs-x { width: 30px !important; height: 30px; border-radius: 10px; background: var(--fs-in) !important; border: 1px solid var(--line) !important; color: var(--hint) !important; font-size: 13px !important; }
+.fs-pophead { min-height: 34px; }
+.fs-pophead > b { color: var(--accent-light); font-size: 15px; }
+/* which layer the panel works on: all the layers that are on, the chosen one in gold */
+.fs-layseg { min-width: 0; }
+.fs-layseg button { min-height: 28px; overflow: hidden; text-overflow: ellipsis; }
+.fs-x { position: relative; width: 34px !important; height: 34px; flex-shrink: 0; margin-left: auto; border-radius: 50%; background: rgba(255,255,255,.08) !important; color: var(--hint) !important; }
+.fs-x svg { width: 15px !important; height: 15px !important; }
 .fs-body { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: 6px; min-height: 0; }
 .fs-pbtn { padding: 8px 10px !important; border-radius: 11px; font-size: 12.5px !important; font-weight: 700 !important; border: 1px solid rgba(197,160,89,.45) !important; color: var(--accent-light) !important; background: rgba(197,160,89,.08) !important; white-space: nowrap; flex-shrink: 0; }
 .fs-pbtn.primary { background: linear-gradient(180deg, var(--accent-light), var(--accent)) !important; color: var(--accent-text) !important; border-color: transparent !important; }
@@ -249,7 +261,8 @@
 .fs-dock { flex: 0 0 auto; display: flex; gap: 2px; margin: 6px 8px calc(6px + env(safe-area-inset-bottom)); padding: 4px; height: var(--fs-dock-h);
   border-radius: 20px; background: linear-gradient(180deg, #202127, #16171b); border: 1px solid rgba(255,255,255,.1); overflow-x: auto; scrollbar-width: none; }
 .fs-dock::-webkit-scrollbar { display: none; }
-.fs-dock button { flex: 1 0 50px; flex-direction: column; gap: 3px; border-radius: 15px; color: var(--hint) !important; font-size: 10.5px !important; font-weight: 700 !important; }
+/* (six tabs share the width; the label shrinks a little on a 320 px screen instead of pushing «Мои» out of sight) */
+.fs-dock button { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 3px; border-radius: 15px; color: var(--hint) !important; font-size: clamp(9.5px, 2.9vw, 11px) !important; font-weight: 700 !important; letter-spacing: -.01em; }
 .fs-dock svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .fs-dock button.on { background: linear-gradient(180deg, rgba(240,215,154,.22), rgba(197,160,89,.12)) !important; color: var(--accent-light) !important; box-shadow: inset 0 0 0 1px rgba(197,160,89,.45); }
 
@@ -261,37 +274,47 @@
 .fs-dlg.hidden { display: none !important; }
 .fs-dlgbox { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 20px; background: var(--fs-panel); border: 1px solid rgba(197,160,89,.35); box-shadow: 0 20px 50px rgba(0,0,0,.6); }
 .fs-dlgbox b { color: var(--accent-light); font-size: 16px; }
-.fs-dlgbox small { color: var(--hint); font-size: 12.5px; line-height: 1.35; }
+.fs-into { padding-top: 4px; border-top: 1px solid var(--line); }
+.fs-into .fs-lbl { margin-top: 8px; }
+.fs-into .fs-ochips { flex-wrap: wrap; overflow: visible; }
 .fs-dlgbox input { font-size: 16px; padding: 10px 12px; border-radius: 12px; background: var(--fs-in); border: 1px solid var(--accent); color: var(--text); -webkit-user-select: text; user-select: text; width: 100%; }
 .fs-dlgbtns { display: flex; gap: 8px; justify-content: flex-end; }
 .fs-dlgbtns .fs-pbtn { padding: 10px 14px !important; font-size: 14px !important; }
 
-.fs-lbl { font-size: 12px; font-weight: 700; color: var(--hint); margin: 10px 0 5px; display: block; }
+.fs-lbl { font-size: 13px; font-weight: 600; color: var(--hint); margin: 12px 0 6px; display: block; }
 .fs-row { display: flex !important; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 !important; }
 .fs-row .fs-lbl { margin: 0; }
 .fs-row select { flex: 1; max-width: 62%; font-size: 16px; padding: 7px 8px; border-radius: 10px; background: var(--fs-in); color: var(--text); border: 1px solid var(--line); }
-.fs-note { font-size: 12px; color: var(--hint); margin: 8px 0 0; line-height: 1.35; }
+.fs-note { font-size: 13px; color: var(--hint); margin: 8px 0 0; line-height: 1.35; }
 .fs-empty { font-size: 13px; color: var(--hint); text-align: center; padding: 14px 6px; }
 .fs-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .fs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; }
 
-/* sliders: label + value over a thin track with a glossy knob */
-.fs-sl { display: block !important; padding: 4px 0 2px; }
-.fs-sl span { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; color: var(--text); }
-.fs-sl span b { color: var(--accent-light); font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
-.fs-sl input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 2px 0 0; background: transparent; }
-.fs-sl input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 3px; background: linear-gradient(90deg, rgba(197,160,89,.65), rgba(255,255,255,.14)); }
-.fs-sl input[type=range]::-moz-range-track { height: 3px; border-radius: 3px; background: rgba(255,255,255,.18); }
-.fs-sl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -7.5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff8dd, var(--accent-light) 35%, var(--accent) 80%); box-shadow: 0 2px 6px rgba(0,0,0,.5); }
-.fs-sl input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--accent); }
+/* Sliders under a finger (design-foundations.md «Ползунок под палец», the numbers of the approved «Вид кадра» slider):
+   the track takes the finger over 44 px, the bar is 6 px, the knob 28 px (UISlider), a tap anywhere puts the knob there.
+   The range input lies unseen inside and keeps the value. Only transform moves: the knob's layer slides, the fill scales. */
+@property --slp { syntax: "<number>"; inherits: false; initial-value: 0; }
+.fs-sl { display: block !important; padding: 2px 0 0; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+.fs-sl > span { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text); }
+.fs-sl > span b { font-weight: 500; color: var(--hint); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fs-slt { position: relative; display: block; height: 44px; cursor: pointer; touch-action: pan-y; }
+.fs-slt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.fs-slr { position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.16); overflow: hidden; }
+.fs-slf { position: absolute; inset: 0; background: linear-gradient(90deg, var(--accent), var(--accent-light)); transform-origin: 0 50%; transform: scaleX(var(--slp)); }
+.fs-slk { position: absolute; left: 0; right: 28px; top: 8px; height: 28px; transform: translateX(calc(var(--slp) * 100%)); pointer-events: none; }
+.fs-slk::before { content: ""; position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4), 0 0 0 .5px rgba(0,0,0,.12); }
+.fs-slk::after { content: ""; position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; box-shadow: 0 0 0 8px rgba(255,255,255,.14); opacity: 0; transition: opacity .15s; }
+.fs-slt.drag .fs-slk::after { opacity: 1; }
+.fs-slt:focus-within .fs-slk::before { box-shadow: 0 0 0 2px var(--accent), 0 1px 4px rgba(0,0,0,.4); }
+[dir=rtl] .fs-slt { direction: ltr; }
 
 /* toggles */
-.fs-tg { display: flex !important; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; margin: 8px 0 0 !important; border-radius: 12px; background: var(--fs-raised); border: 1px solid var(--line); font-size: 13px; font-weight: 600; }
+.fs-tg { display: flex !important; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 4px 0; margin: 4px 0 0 !important; font-size: 15px; font-weight: 500; }
 
 /* colour swatches */
-.fs-sw { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 4px; }
+.fs-sw { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 3px 3px 5px; }
 .fs-sw::-webkit-scrollbar { display: none; }
-.fs-sw > button, .fs-swc { flex: 0 0 28px; width: 28px !important; height: 28px; border-radius: 50%; background: var(--c) !important; border: 2px solid rgba(255,255,255,.14) !important; position: relative; }
+.fs-sw > button, .fs-swc { flex: 0 0 32px; width: 32px !important; height: 32px; border-radius: 50%; background: var(--c) !important; border: 2px solid rgba(255,255,255,.14) !important; position: relative; }
 .fs-sw > button.on, .fs-swc.on { border-color: var(--accent-light) !important; box-shadow: 0 0 0 2px rgba(197,160,89,.45); }
 .fs-swc { display: inline-block; overflow: hidden; background: conic-gradient(#ff4d4d, #ffe600, #2bf0a0, #00b7ff, #7c5cff, #ff7ab6, #ff4d4d) !important; }
 .fs-swc.on { background: var(--c) !important; }
@@ -300,11 +323,18 @@
 /* fonts */
 .fs-fonts { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 4px; }
 .fs-fonts::-webkit-scrollbar { display: none; }
-.fs-fonts button { flex: 0 0 92px; flex-direction: column; align-items: flex-start !important; gap: 1px; padding: 7px 8px !important; border-radius: 12px; background: var(--fs-raised) !important; border: 1.5px solid var(--line) !important; text-align: left; }
+.fs-fonts button { flex: 0 0 88px; height: 62px; flex-direction: column; align-items: center !important; justify-content: center !important; gap: 3px; padding: 0 6px !important; border-radius: 12px; background: var(--fs-raised) !important; border: 1.5px solid transparent !important; }
 .fs-fonts button.on { border-color: var(--accent) !important; background: rgba(197,160,89,.1) !important; }
-.fs-fonts button span { font-size: 22px; line-height: 1.15; color: var(--text); }
-.fs-fonts button b { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.fs-fonts button small { font-size: 9.5px; color: var(--hint); line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fs-fonts button span { font-size: 22px; line-height: 1.2; color: var(--text); white-space: nowrap; }
+.fs-fonts button b { font-size: 11px; font-weight: 500; color: var(--hint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.fs-fonts button.on b { color: var(--accent-light); }
+/* «Оформление аята»: the beginning of the ayah itself in each writing, with the number sign that is chosen; under it
+   the strip of the signs. Wider cards: an ayah is read as a line, not as two letters. */
+.fs-fonts.fs-ayahs button { flex-basis: 148px; height: 76px; }
+.fs-fonts.fs-ayahs button > span { display: block; max-width: 100%; height: 40px; overflow: hidden; font-size: 21px; line-height: 40px; }
+.fs-fonts.fs-nums button { flex-basis: 76px; height: 68px; }
+.fs-fonts.fs-nums button > span { height: 34px; font-size: 26px; line-height: 34px; color: var(--text); }
+.fs-mk { margin: 0 .2em; unicode-bidi: isolate; }
 
 /* ready looks */
 .fs-chips { display: flex; gap: 6px; margin: 4px 0 8px; }
@@ -322,10 +352,11 @@
 
 /* animations */
 .fs-anims { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
-.fs-anims button { overflow: hidden; flex-direction: column; gap: 2px; padding: 8px 6px !important; border-radius: 12px; background: var(--fs-raised) !important; border: 1.5px solid var(--line) !important; }
+.fs-anims button { overflow: hidden; flex-direction: column; gap: 2px; padding: 8px 6px !important; border-radius: 12px; background: var(--fs-raised) !important; border: 1.5px solid transparent !important; }
+.fs-anims + .fs-grid { margin-top: 8px; }
 .fs-anims button.on { border-color: var(--accent) !important; background: rgba(197,160,89,.1) !important; }
-.fs-anims button > b { font-size: 12px; }
-.fs-anims small { font-size: 10px; color: var(--hint); line-height: 1.2; text-align: center; }
+.fs-anims button > b { font-size: 13px; }
+.fs-anims small { font-size: 11px; color: var(--hint); line-height: 1.2; text-align: center; }
 .fs-ademo { height: 34px; display: flex; align-items: center; justify-content: center; }
 .fs-ademo b { font-size: 20px; font-weight: 900; color: var(--accent-light); display: inline-block; }
 .fs-ademo .a-fade { animation: fs-demo-fade 1.6s ease-out infinite; }
@@ -345,79 +376,74 @@
 
 /* my styles */
 .fs-mylist { display: grid; gap: 6px; }
-.fs-my { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 14px; background: var(--fs-raised); border: 1.5px solid var(--line); cursor: pointer; }
+.fs-my { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 14px; background: var(--fs-raised); border: 1.5px solid transparent; cursor: pointer; }
 .fs-my.on { border-color: var(--accent); background: rgba(197,160,89,.08); }
 .fs-my .fs-cprev { flex: 0 0 92px; height: 46px; }
 .fs-myname { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .fs-myname b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fs-myname small { font-size: 11px; color: var(--hint); }
+.fs-myname small { font-size: 12px; color: var(--hint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fs-myname input { font-size: 16px; padding: 6px 8px; border-radius: 9px; background: var(--fs-in); border: 1px solid var(--accent); color: var(--text); width: 100%; -webkit-user-select: text; user-select: text; }
-.fs-mb { width: 34px !important; height: 34px; border-radius: 10px; background: var(--fs-in) !important; border: 1px solid var(--line) !important; color: var(--hint) !important; font-size: 14px !important; flex-shrink: 0; }
+.fs-mb { position: relative; width: 36px !important; height: 36px; border-radius: 50%; background: rgba(255,255,255,.07) !important; color: var(--hint) !important; font-size: 14px !important; flex-shrink: 0; }
+.fs-mb svg { width: 16px !important; height: 16px !important; }
 .fs-mb.fs-back { width: auto !important; padding: 0 11px !important; white-space: nowrap; font-size: 12.5px !important; font-weight: 600 !important; color: var(--accent-light) !important; }
 .fs-mb.ok { width: auto !important; padding: 0 12px !important; color: var(--accent-text) !important; background: var(--accent) !important; font-weight: 700 !important; }
-.fs-reset { width: 100% !important; margin-top: 12px !important; padding: 11px !important; border-radius: 12px; border: 1px solid rgba(197,160,89,.45) !important; color: var(--accent-light) !important; background: rgba(197,160,89,.06) !important; font-weight: 700 !important; font-size: 13px !important; }
+.fs-reset { width: 100% !important; min-height: 44px; margin-top: 10px !important; padding: 0 12px !important; border-radius: 12px; color: var(--accent-light) !important; background: rgba(197,160,89,.1) !important; font-weight: 600 !important; font-size: 15px !important; }
 
 /* the layers drop-down beside the frame */
-.fs-laymenu { position: absolute; z-index: 6; left: 60px; top: 4px; width: min(250px, calc(100% - 76px)); display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 16px;
+.fs-laymenu { position: absolute; z-index: 6; left: 60px; top: 4px; width: min(250px, calc(100% - 76px)); max-height: calc(100% - 12px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; display: flex; flex-direction: column; padding: 8px 10px; border-radius: 16px; transform-origin: 0 0;
   background: rgba(23,24,28,.94); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid rgba(197,160,89,.35); box-shadow: 0 14px 34px rgba(0,0,0,.5); animation: fs-pop-in .16s ease-out; }
 /* The 3×3 places (as the keypad in the reference): a small glass popover by its button in the left column.
    Cells are 44 px (Apple HIG touch target), 6 px apart; the popover grows out of the button in 160 ms. */
-.fs-anmenu { position: absolute; z-index: 6; left: 60px; top: 54px; width: 184px; display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: 16px; transform-origin: 0 0;
+.fs-anmenu { position: absolute; z-index: 6; left: 60px; top: 54px; width: 216px; display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: 16px; transform-origin: 0 0;
   background: rgba(24,27,36,.72); -webkit-backdrop-filter: blur(18px) saturate(1.1); backdrop-filter: blur(18px) saturate(1.1); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 8px 24px rgba(0,0,0,.35); animation: fs-pop-in .16s cubic-bezier(.2,0,0,1); }
 .fs-anmenu > b { font-size: 13px; color: var(--accent-light); padding: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fs-angrid { display: grid; grid-template-columns: repeat(3, 44px); justify-content: center; gap: 6px; }
 .fs-angrid button { width: 44px !important; height: 44px; padding: 0; border: 0 !important; border-radius: 10px; background: rgba(255,255,255,.08) !important; color: #fff !important; font-size: 15px; font-weight: 800; }
 .fs-angrid button:active { transform: scale(.97); }
 .fs-angrid button.on { background: linear-gradient(180deg, var(--accent-light), var(--accent)) !important; color: #17140b !important; }
-.fs-anlen > b { display: block; text-align: center; font-size: 12px; font-weight: 700; color: var(--accent-light); font-variant-numeric: tabular-nums; }
 .fs-anmenu .fs-sl { padding-top: 9px; border-top: 1px solid rgba(255,255,255,.12); }
-.fs-laymenu > b { font-size: 13px; color: var(--accent-light); padding: 0 2px 2px; }
-.fs-laymenu > b.fs-lmh { padding-top: 6px; }
-.fs-laymenu > small { font-size: 11px; color: var(--hint); line-height: 1.3; padding: 2px; }
-.fs-lm { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 12px; background: var(--fs-raised); border: 1.5px solid var(--line); cursor: pointer; }
-.fs-lm.cur { border-color: var(--accent); }
+.fs-laymenu::-webkit-scrollbar { display: none; }
+.fs-laymenu > b { font-size: 13px; font-weight: 600; color: var(--hint); padding: 2px 2px 4px; }
+/* One list of layers (the drop-down beside the frame and the «Слои» panel): rows as in an iOS list, 44 px tall, a hair
+   line between them (HIG «Lists and tables»), a tick on the left; the chosen layer is tinted gold, a layer that is off is dim. */
+.fs-lmh { display: block; font-size: 13px; font-weight: 600; color: var(--hint); padding: 12px 2px 4px; }
+.fs-lm { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 3px 6px; border-radius: 10px; cursor: pointer; }
+.fs-lm + .fs-lm::before { content: ""; position: absolute; left: 38px; right: 0; top: 0; height: 1px; background: rgba(255,255,255,.09); transform: scaleY(.5); }
+.fs-lm.cur { background: rgba(197,160,89,.14); }
+.fs-lm.cur::before, .fs-lm.cur + .fs-lm::before { display: none; }
 .fs-lm span { display: flex; flex-direction: column; min-width: 0; }
-.fs-lm span b { font-size: 13.5px; }
-.fs-lm span small { font-size: 11px; color: var(--hint); }
-.fs-chk { position: relative; flex: 0 0 26px; height: 26px; border-radius: 8px; background: var(--fs-in); border: 1.5px solid rgba(255,255,255,.28); }
-.fs-chk::before { content: ""; position: absolute; inset: -9px; }
+.fs-lm span b { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-lm span small { font-size: 12px; line-height: 1.25; color: var(--hint); }
+.fs-lm.off span { opacity: .5; }
+.fs-chk { position: relative; flex: 0 0 22px; height: 22px; border-radius: 7px; border: 1.5px solid rgba(255,255,255,.3); transition: background-color .15s, border-color .15s; }
+.fs-chk::before { content: ""; position: absolute; inset: -11px; }
 .fs-chk.on { background: linear-gradient(180deg, var(--accent-light), var(--accent)); border-color: transparent; }
-.fs-chk.on::after { content: ""; position: absolute; left: 8px; top: 3px; width: 6px; height: 12px; border: solid var(--accent-text); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+.fs-chk.on::after { content: ""; position: absolute; left: 6.5px; top: 2.5px; width: 5px; height: 10px; border: solid var(--accent-text); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 
-/* which layer the panel works on */
-.fs-laychip { margin-left: auto; padding: 4px 10px; border-radius: 99px; font-size: 11.5px; font-weight: 800; color: var(--accent-text); background: linear-gradient(180deg, var(--accent-light), var(--accent)); cursor: pointer; }
-.fs-laychip.ti { color: #2a1a05; background: linear-gradient(180deg, #ffe2a6, #f0b24a); }
-.fs-laychip.tr { color: #06222a; background: linear-gradient(180deg, #a5f0ea, #45d4cf); }
-.fs-laylist { display: grid; gap: 6px; margin-bottom: 4px; }
-.fs-lay { justify-content: flex-start !important; gap: 8px; padding: 6px !important; border-radius: 14px; background: var(--fs-raised) !important; border: 1.5px solid var(--line) !important; text-align: left; }
-.fs-lay.on { border-color: var(--accent) !important; background: rgba(197,160,89,.08) !important; }
-.fs-lay .fs-cprev { flex: 0 0 92px; height: 46px; }
-.fs-lay { display: flex; align-items: center; cursor: pointer; }
-.fs-lay.off .fs-cprev, .fs-lay.off .fs-myname { opacity: .45; }
-.fs-eye { width: 42px !important; height: 42px; flex-shrink: 0; border-radius: 12px; background: var(--fs-in) !important; border: 1px solid var(--line) !important; color: var(--hint) !important; }
-.fs-eye.on { color: var(--accent-light) !important; border-color: rgba(197,160,89,.45) !important; }
-.fs-eye svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.fs-lay > i { font-style: normal; font-size: 11px; font-weight: 700; color: var(--hint); padding-right: 6px; }
-.fs-lay.on > i { color: var(--accent-light); }
+.fs-laylist { margin: -2px 0 6px; }
 
 /* ready outlines and shapes */
 .fs-ochips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
 .fs-ochips::-webkit-scrollbar { display: none; }
-.fs-ochips button { flex: 0 0 auto; gap: 6px; padding: 6px 11px !important; border-radius: 99px; font-size: 12px !important; font-weight: 600 !important; background: var(--fs-raised) !important; border: 1px solid var(--line) !important; white-space: nowrap; }
+.fs-ochips button { flex: 0 0 auto; gap: 6px; min-height: 34px; padding: 6px 12px !important; border-radius: 99px; font-size: 13px !important; font-weight: 600 !important; background: var(--fs-raised) !important; border: 1px solid var(--line) !important; white-space: nowrap; }
 .fs-ochips button i { width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c), 0 0 0 1px rgba(255,255,255,.3); }
 .fs-ochips button.on { border-color: var(--accent) !important; color: var(--accent-light) !important; }
 /* ready shapes: one ribbon that is swiped sideways */
 .fs-tfp { display: flex; gap: 8px; margin-top: 4px; padding: 2px 0 6px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .fs-tfp::-webkit-scrollbar { display: none; }
 .fs-tfp button { flex: 0 0 84px; scroll-snap-align: start; }
-.fs-tfp button { flex-direction: column; gap: 3px; padding: 6px 2px !important; border-radius: 12px; background: var(--fs-raised) !important; border: 1.5px solid var(--line) !important; min-width: 0; }
+.fs-tfp button { flex-direction: column; gap: 3px; padding: 6px 2px !important; border-radius: 12px; background: var(--fs-raised) !important; border: 1.5px solid transparent !important; min-width: 0; }
 .fs-tfp button.on { border-color: var(--accent) !important; background: rgba(197,160,89,.1) !important; }
 .fs-tfp span { height: 44px; perspective: 120px; display: flex; align-items: center; justify-content: center; }
 .fs-tfp span b { font-size: 20px; font-weight: 900; color: var(--accent-light); display: inline-block; }
-.fs-tfp small { font-size: 10px; color: var(--hint); line-height: 1.15; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.fs-note b.c-g { color: #55d67a; } .fs-note b.c-p { color: #ef5c9d; } .fs-note b.c-b { color: #4d9df7; } .fs-note b.c-v { color: #b88cf0; } .fs-note b.c-y { color: #efbd3c; } .fs-note b.c-c { color: #45d4cf; }
+.fs-tfp small { font-size: 11px; color: var(--hint); line-height: 1.15; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+/* what each lever of the plate changes: a dot of the lever's colour and one word */
+.fs-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: var(--hint); }
+.fs-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.fs-legend span::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--lc); box-shadow: 0 0 6px var(--lc); }
+.fs-legend .c-g { --lc: #55d67a; } .fs-legend .c-p { --lc: #ef5c9d; } .fs-legend .c-b { --lc: #4d9df7; } .fs-legend .c-v { --lc: #b88cf0; } .fs-legend .c-y { --lc: #efbd3c; } .fs-legend .c-c { --lc: #45d4cf; }
 .fs-more { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px; }
-.fs-more summary { font-size: 12.5px; font-weight: 700; color: var(--accent-light); padding: 6px 0; cursor: pointer; }
+.fs-more summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; font-weight: 500; color: var(--accent-light); cursor: pointer; }
 
 /* photos behind the example */
 .fs-bgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
@@ -447,16 +473,15 @@
 .fs-lh { display: none; position: absolute; right: -13px; bottom: -13px; width: 22px; height: 22px; border-radius: 50%; cursor: nwse-resize; touch-action: none;
   background: radial-gradient(circle at 35% 30%, #fff, #45d4cf 55%, #1c8f8b); box-shadow: 0 2px 6px rgba(0,0,0,.5); }
 .fs-logo.act .fs-lh { display: block; }
-.fs-lm.none { opacity: .6; }
-.fs-lay .fs-cprev img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.fs-lm.none { opacity: .5; }
 
 /* the pencil at the end of the «Заголовок» and «Логотип» rows, the title field under its row */
-.fs-pen { width: 34px !important; height: 34px; flex-shrink: 0; margin-left: auto; padding: 0 !important; border-radius: 10px; font-size: 16px !important; background: var(--fs-in) !important; border: 1px solid rgba(197,160,89,.45) !important; color: var(--accent-light) !important; }
-.fs-lay .fs-pen { width: 42px !important; height: 42px; border-radius: 12px; margin-left: 0; }
+.fs-pen { position: relative; width: 36px !important; height: 36px; flex-shrink: 0; margin-left: auto; padding: 0 !important; border-radius: 50%; background: rgba(197,160,89,.14) !important; color: var(--accent-light) !important; }
+.fs-pen svg { width: 16px !important; height: 16px !important; }
 .fs-lm span { flex: 1; }
 .fs-lm span small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fs-tiin { width: 100%; box-sizing: border-box; font-size: 16px; padding: 9px 10px; border-radius: 12px; background: var(--fs-in); color: var(--text); border: 1.5px solid var(--accent); outline: none; }
-.fs-laylist .fs-tiin { margin: -2px 0 6px; }
+.fs-tiin { margin: 2px 0 6px; }
 /* the logo panel */
 .fs-lgtop { display: flex; gap: 8px; align-items: stretch; }
 .fs-lgprev { flex: 0 0 96px; min-height: 96px; display: flex; align-items: center; justify-content: center; padding: 8px; box-sizing: border-box; border-radius: 14px; border: 1px solid var(--line); background: linear-gradient(160deg, #5b6f8f, #2c3a44 60%, #1c242b) center / cover; overflow: hidden; }

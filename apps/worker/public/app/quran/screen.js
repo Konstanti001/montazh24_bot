@@ -738,8 +738,8 @@ export function mountScreen(A, H) {
     if (!g || e.pointerId !== g.id) return;
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (!g.mode) {
-      // QR-код переносится пальцем влево и вправо (Mi 2026-12-21: «смещать влево-вправо… штрих-код»).
-      if (g.qr && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
+      // QR-код переносится пальцем в любое место кадра (Mi 2026-12-24: «перетаскивать пальцем… в любое место»).
+      if (g.qr && Math.hypot(dx, dy) > 6) {
         g.mode = "qr"; qrStart(g);
         try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ }
       }
@@ -751,7 +751,7 @@ export function mountScreen(A, H) {
       else if (g.mouse && Math.abs(dx) > 5 && S.format !== "mp3") { g.mode = "scroll"; pins.classList.add("drag"); try { pins.setPointerCapture(e.pointerId); } catch (_) { /* нет захвата */ } }
       else return;
     }
-    if (g.mode === "text") textMove(g, dy); else if (g.mode === "tr") trMove(g, dy); else if (g.mode === "layer") layerMove(g, dy); else if (g.mode === "qr") qrMove(g, dx); else pins.scrollLeft = g.left - dx / scaleOf(pins);
+    if (g.mode === "text") textMove(g, dy); else if (g.mode === "tr") trMove(g, dy); else if (g.mode === "layer") layerMove(g, dy); else if (g.mode === "qr") qrMove(g, dx, dy); else pins.scrollLeft = g.left - dx / scaleOf(pins);
   });
   const gEnd = (e) => {
     if (!g || e.pointerId !== g.id) return;
@@ -785,33 +785,40 @@ export function mountScreen(A, H) {
     e.preventDefault(); stepPin(s);
   });
 
-  // ---------- перенос QR-кода влево и вправо ----------
-  // Код едет за пальцем 1:1, не ближе 4,5 % ширины кадра к краям (как qrSpot в сборке), у середины кадра прилипает
-  // (±2 % ширины) и показывает направляющую; место — середина кода долей ширины (`qrX` вида).
+  // ---------- перенос QR-кода в любое место кадра ----------
+  // Код едет за пальцем 1:1, не ближе 4,5 % ширины кадра к краям (как qrSpot в сборке). У середины кадра по ширине и у
+  // своей высоты в виде (угол или граница окна) прилипает (±2 % ширины, ±1,5 % высоты) и показывает направляющую. Место —
+  // середина кода долями кадра: `qrX` по ширине и `qrY` по высоте; на высоте вида `qrY` нет, и код снова стоит по виду.
   function qrStart(m) {
     const l = lookAt(m.pin), q = A.qrLayer(l);
     if (!q) { m.mode = "none"; return; }
-    m.fr = m.pin.querySelector(".fr"); m.l = l; m.q = q; m.nx = q.x;
+    m.fr = m.pin.querySelector(".fr"); m.l = l; m.q = q; m.nx = q.x; m.ny = q.y; m.home = true;
     m.ppf = m.fr.getBoundingClientRect().width / q.W;
     qrDragPin = m.pin;
     m.qr.classList.add("lift");
   }
-  function qrMove(m, dx) {
+  function qrMove(m, dx, dy = 0) {
     if (!m.q) return;
-    const { W, w } = m.q, mx = Math.round(W * 0.045), guide = m.fr.querySelector(".guide");
-    let nx = clamp(m.q.x + dx / m.ppf, mx, W - w - mx);
-    const mid = (W - w) / 2, snap = Math.abs(nx - mid) < W * 0.02;
+    const { W, w, h, Hf, home } = m.q, mx = Math.round(W * 0.045), guide = m.fr.querySelector(".guide");
+    let nx = clamp(m.q.x + dx / m.ppf, mx, W - w - mx), ny = clamp(m.q.y + dy / m.ppf, mx, Hf - h - mx);
+    const mid = (W - w) / 2, snap = Math.abs(nx - mid) < W * 0.02, atHome = Math.abs(ny - home) < Hf * 0.015;
     if (snap) nx = mid;
-    m.nx = nx;
-    m.qr.style.left = `${(nx / (W / 100)).toFixed(2)}cqw`;
-    guide.classList.toggle("on", snap); guide.classList.toggle("vert", snap);
+    if (atHome) ny = home;
+    m.nx = nx; m.ny = ny; m.home = atHome;
+    m.qr.style.left = `${(nx / (W / 100)).toFixed(2)}cqw`; m.qr.style.top = `${(ny / (W / 100)).toFixed(2)}cqw`;
+    // Направляющая одна: у середины кадра она стоит вдоль, иначе на своей высоте кода лежит поперёк по его середине.
+    const lie = !snap && atHome && Math.abs(dy) > 6;
+    guide.classList.toggle("on", snap || lie); guide.classList.toggle("vert", snap);
+    if (lie) guide.style.top = `${(((ny + h / 2) / Hf) * 100).toFixed(2)}%`;
   }
   function qrEnd(m) {
     qrDragPin = null;
     if (!m.q) return;
     m.qr.classList.remove("lift");
     const guide = m.fr.querySelector(".guide"); guide.classList.remove("on", "vert");
-    P(m.l.id).qrX = Math.round(((m.nx + m.q.w / 2) / m.q.W) * 1000) / 1000;
+    const p = P(m.l.id);
+    p.qrX = Math.round(((m.nx + m.q.w / 2) / m.q.W) * 1000) / 1000;
+    if (m.home) delete p.qrY; else p.qrY = Math.round(((m.ny + m.q.h / 2) / m.q.Hf) * 1000) / 1000;
     // Сдвиг пальцем сильнее места из «Настройки → QR-код», пока там не выберут место заново.
     H.qrDragged();
     paintText(m.pin);
@@ -824,8 +831,9 @@ export function mountScreen(A, H) {
     m.fr = fr; m.fb = fb; m.k = scaleOf(fr); m.dy0 = p.dy * fb.height;
     let hi = fb.top + z.top * fb.height, lo = fb.bottom - z.bottom * fb.height;
     // QR-код в верхнем или нижнем углу стоит на месте: аят не заезжает на него (подписи так же встают под ним, fixHeads).
+    // Код, поставленный рукой в любое место, аят не держит (как в ролике: там аят стоит, где стоял).
     const q = A.qrLayer(A.lookOf(m.pin.dataset.id));
-    if (q && !q.win) {
+    if (q && !q.win && !q.free) {
       const s = fb.height / q.Hf, gap = fb.height * 0.012;
       if (q.bottom) lo = Math.min(lo, fb.top + q.y * s - gap); else hi = Math.max(hi, fb.top + (q.y + q.h) * s + gap);
     }
@@ -1055,8 +1063,8 @@ export function mountScreen(A, H) {
       drag(e) {
         const dx = e.clientX - m.x, dy = e.clientY - m.y;
         inFrame(() => {
-          if (!m.mode && Math.abs(m.qr ? dx : dy) > 6) { m.mode = m.qr ? "qr" : "layer"; (m.qr ? qrStart : layerStart)(m); }
-          if (m.mode === "layer") layerMove(m, dy); else if (m.mode === "qr") qrMove(m, dx);
+          if (!m.mode && (m.qr ? Math.hypot(dx, dy) : Math.abs(dy)) > 6) { m.mode = m.qr ? "qr" : "layer"; (m.qr ? qrStart : layerStart)(m); }
+          if (m.mode === "layer") layerMove(m, dy); else if (m.mode === "qr") qrMove(m, dx, dy);
         });
       },
       drop() {

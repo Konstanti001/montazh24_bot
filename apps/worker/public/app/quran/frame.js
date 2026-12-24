@@ -632,9 +632,12 @@ export function initFrame(H) {
     const { g, info, fonts } = qrMemo;
     // Логотип в левом верхнем углу (свой угол или место из «Настройки → Логотип») уводит код в правый.
     const lgTL = !!(lb && !lb.stack && (typeof lb.lg.x === "number" && typeof lb.lg.y === "number" ? lb.lg.x < 0.5 && lb.lg.y < 0.3 : lb.lg.corner === "topLeft"));
-    const x = P(l.id).qrX;
-    const spot = qrSpot(fb, W, F.h, g.w, g.h, lgTL, typeof x === "number" ? x : null, st.place);
-    return { g, spot, win: !!(fb.window && fb.top > 0), info, fonts, st, key, same: key.slice(key.indexOf("|")) };
+    // Код, перенесённый пальцем в любое место кадра (`qrY`, Mi 2026-12-24), сошёл с границы окна: `home` — высота вида,
+    // к ней он прилипает при переносе.
+    const x = P(l.id).qrX, y = P(l.id).qrY, fx = typeof x === "number" ? x : null, free = typeof y === "number";
+    const spot = qrSpot(fb, W, F.h, g.w, g.h, lgTL, fx, st.place, free ? y : null);
+    const home = free ? qrSpot(fb, W, F.h, g.w, g.h, lgTL, fx, st.place).y : spot.y;
+    return { g, spot, home, free, win: !!(fb.window && fb.top > 0) && !free, info, fonts, st, key, same: key.slice(key.indexOf("|")) };
   }
   /**
    * Слой QR-кода: разметка (меняется, только когда меняется сам код) и место. Карточка — в единицах карточки; редактор
@@ -651,7 +654,7 @@ export function initFrame(H) {
     const label = H.qrSources() ? "QR-код: источники тафсира" : "QR-код: ссылка на бот";
     // `key` — чем этот код отличается от уже стоящего на карточке; саму разметку (`html`) берут, только когда он другой.
     // `same` — тот же код без оглядки на пришедшие шрифты.
-    return { key: `${l.id}|${logoUrl}|${Q.key}`, same: `${l.id}|${logoUrl}${Q.same}`, get html() { return qrHTML({ g: Q.g, W, uid: l.id, logoUrl, cq, label, fonts: Q.fonts, still: !Q.st.motion }); }, left: cq(Q.spot.x), top: cq(Q.spot.y), x: Q.spot.x, y: Q.spot.y, w: Q.g.w, h: Q.g.h, W, Hf: F.h, win: Q.win, bottom: Q.spot.y + Q.g.h / 2 > F.h / 2 };
+    return { key: `${l.id}|${logoUrl}|${Q.key}`, same: `${l.id}|${logoUrl}${Q.same}`, get html() { return qrHTML({ g: Q.g, W, uid: l.id, logoUrl, cq, label, fonts: Q.fonts, still: !Q.st.motion }); }, left: cq(Q.spot.x), top: cq(Q.spot.y), x: Q.spot.x, y: Q.spot.y, w: Q.g.w, h: Q.g.h, W, Hf: F.h, win: Q.win, free: Q.free, home: Q.home, bottom: Q.spot.y + Q.g.h / 2 > F.h / 2 };
   }
 
   /**

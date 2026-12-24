@@ -585,6 +585,8 @@ export const QuranPartSchema = z.object({
   qr: z.literal("bot").optional(),
   /** Where the QR code stands across the frame (Mi 2026-12-21: «смещать влево-вправо»): its middle; absent = the look's. */
   qrX: z.number().min(0).max(1).optional(),
+  /** Where it stands down the frame when moved by hand to any place (Mi 2026-12-24): its middle; absent = the look's height. */
+  qrY: z.number().min(0).max(1).optional(),
   /** When the QR code shows (Mi 2026-12-21): the whole reel, its first seconds or its last ones (`qrSpan`). */
   qrWhen: z.enum(["all", "start", "end"]).optional(),
   /** «Настройки → QR-код» (Mi 2026-12-21): the look, size, place, lines, caption and fonts of the code; the Worker fills it. */

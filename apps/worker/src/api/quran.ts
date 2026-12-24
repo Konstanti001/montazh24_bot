@@ -1492,10 +1492,13 @@ quran.get("/qf-words", async (c) => {
 });
 
 /** «Собрать»: one render is charged as for a video (admins: free); the job goes to the queue. */
-/** Where across the frame the QR code was moved (its middle, a part of the width) and when it shows; anything else is left out. */
-function qrPlace(x: unknown, when: unknown): { qrX?: number; qrWhen?: QrWhen } {
+/** Where in the frame the QR code was moved (its middle, a part of the width and of the height) and when it shows; anything else is left out. */
+function qrPlace(x: unknown, when: unknown, y?: unknown): { qrX?: number; qrY?: number; qrWhen?: QrWhen } {
+  const part = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1 ? Math.round(v * 1000) / 1000 : undefined);
+  const px = part(x), py = part(y);
   return {
-    ...(typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 1 ? { qrX: Math.round(x * 1000) / 1000 } : {}),
+    ...(px !== undefined ? { qrX: px } : {}),
+    ...(py !== undefined ? { qrY: py } : {}),
     ...((QR_WHEN as readonly unknown[]).includes(when) ? { qrWhen: when as QrWhen } : {}),
   };
 }
@@ -1508,7 +1511,7 @@ export interface QuranRenderBody {
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean; topicSrc?: unknown;
       /** Единый экран: переносы подписей (зоны), сдвиг блока текста и шрифты на выбор у вида из ленты. */
-      at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown; qrX?: unknown;
+      at?: unknown; dy?: unknown; arFont?: unknown; trFont?: unknown; qrX?: unknown; qrY?: unknown;
       /** Перевод карточки (Mi 2026-12-24): «Заглавные», размер и место, куда его перенесли отдельно от аята. */
       trCaps?: unknown; trPx?: unknown; trUp?: unknown; trGap?: unknown; trY?: unknown };
     /** Вид ленты с правками человека: стиль целиком (снимок). Нет — вид из коробки. */
@@ -1648,7 +1651,7 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
         ...(topicOn ? { topics: ayahTopics(ayahs, await themeNames(env), cleanThemeSource(body.subtitles?.topicSrc), await subtopicEdits(env)) } : {}),
         ranges: ch.ranges, ayahs, ...(tafsir ? { tafsir } : {}), ...(dalilId ? { dalil: dalilId, books: dalilBooks(sources.filter((s) => isQuoteBook(s.book))) } : {}), ...(footnote ? { source: footnote } : {}), ...(qrBot ? { qr: "bot" as const } : {}),
         // The QR code «Стекло» (Mi 2026-12-21): moved across by hand on the card, and when it shows.
-        ...(dalilId || qrBot ? { ...qrPlace(body.subtitles?.qrX, body.qrWhen ?? qrStyle?.when), qrStyle } : {}),
+        ...(dalilId || qrBot ? { ...qrPlace(body.subtitles?.qrX, body.qrWhen ?? qrStyle?.when, body.subtitles?.qrY), qrStyle } : {}),
         ...(stopFade ? { stopFade } : {}) },
     });
   } catch (e) {

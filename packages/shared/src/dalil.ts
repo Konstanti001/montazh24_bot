@@ -39,12 +39,12 @@ export const reelsLink = (src: LinkSource): string => `https://t.me/${DALIL_BOT}
  */
 export const REELS_QR_LINK = `https://t.me/${DALIL_BOT}?start=qr`;
 /** What the media engine draws: the link, where it leads (the call to action of the last line), the surah's facts. */
-export interface ReelQr { text: string; kind: QrKind; info?: QrInfo; when: QrWhen; x?: number; style: QrStyle }
+export interface ReelQr { text: string; kind: QrKind; info?: QrInfo; when: QrWhen; x?: number; y?: number; style: QrStyle }
 /**
  * The QR code of a Quran reel: the passport's when the reel has a page of sources, the bot's when asked, else none.
  * The facts are those of the reel's first ayah (a basmala put before another surah is not the reel's first ayah).
  */
-export function reelQr(q: { dalil?: string; qr?: "bot"; ayahs?: readonly { key: string }[]; qrX?: number; qrWhen?: string; qrStyle?: unknown } | undefined): ReelQr | undefined {
+export function reelQr(q: { dalil?: string; qr?: "bot"; ayahs?: readonly { key: string }[]; qrX?: number; qrY?: number; qrWhen?: string; qrStyle?: unknown } | undefined): ReelQr | undefined {
   const base = q?.dalil ? { text: dalilLink(q.dalil), kind: "sources" as const } : q?.qr === "bot" ? { text: REELS_QR_LINK, kind: "bot" as const } : null;
   if (!base) return undefined;
   const a = q!.ayahs ?? [];
@@ -54,7 +54,9 @@ export function reelQr(q: { dalil?: string; qr?: "bot"; ayahs?: readonly { key: 
   const style = qrStyleOf(q!.qrStyle);
   const when = (QR_WHEN as readonly unknown[]).includes(q!.qrWhen) ? (q!.qrWhen as QrWhen) : style.when;
   const x = typeof q!.qrX === "number" && q!.qrX >= 0 && q!.qrX <= 1 ? q!.qrX : undefined;
-  return { ...base, ...(info ? { info } : {}), when, ...(x !== undefined ? { x } : {}), style };
+  // Moved by hand to any place of the frame (Mi 2026-12-24: «перетаскивать пальцем… в любое место»): its middle down the frame.
+  const y = typeof q!.qrY === "number" && q!.qrY >= 0 && q!.qrY <= 1 ? q!.qrY : undefined;
+  return { ...base, ...(info ? { info } : {}), when, ...(x !== undefined ? { x } : {}), ...(y !== undefined ? { y } : {}), style };
 }
 /** Whose books the passages are from, the most used first, each once: «ат-Табари», «Ибн Касир» (without «(рус.)»). */
 export function dalilBooks(sources: readonly Pick<DalilSource, "title">[]): string[] {
