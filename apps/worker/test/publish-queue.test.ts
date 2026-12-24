@@ -798,6 +798,28 @@ test("образцы LIKE и GLOB в миграциях не длиннее 50 �
   }
 });
 
+test("ход сборки (Mi 2026-12-24, линия прогресса): вести сборщика меняют только число, вперёд и без сообщений в чат; готовый ролик они не трогают, пересобранный начинает с нуля", async () => {
+  const s = setup();
+  s.reel("a", { status: "rendering" });
+  s.db.prepare(`UPDATE jobs SET status_message_id = 5`).run();
+  const net = withNet(), row = () => ({ ...(s.db.prepare(`SELECT status, progress FROM jobs WHERE id = 'a'`).get() as object) });
+  const news = async (body: object) => (await handleCallback(s.env, "a", await callbackToken("secret", "a"), body as any)).status;
+  try {
+    assert.equal(await news({ status: "rendering", progress: 0.2 }), 200); assert.deepEqual(row(), { status: "rendering", progress: 0.2 });
+    await news({ status: "rendering", progress: 0.45 }); await news({ status: "rendering", progress: 0.3 });
+    assert.deepEqual(row(), { status: "rendering", progress: 0.45 }, "опоздавшая весть линию назад не тянет");
+    for (const progress of [0, -1, 7, "x", null, NaN]) await news({ status: "rendering", progress });
+    assert.deepEqual([row(), net.chat], [{ status: "rendering", progress: 0.45 }, []], "сообщение в чате раз в три секунды не переписывается");
+    assert.equal((await handleCallback(s.env, "a", "чужой", { status: "rendering", progress: 0.9 } as any)).status, 403);
+    await news({ status: "uploading" }); assert.deepEqual([row(), net.chat.length], [{ status: "uploading", progress: 0.45 }, 1], "смена этапа приходит в чат, как раньше");
+    // Выпуск бота оборвал сборку: она начинается заново, и линия тоже.
+    await news({ status: "error", error: "SIGTERM", interrupted: true }); assert.deepEqual(row(), { status: "queued", progress: null });
+    await news({ status: "rendering", progress: 0.1 }); assert.deepEqual(row(), { status: "queued", progress: 0.1 });
+    s.db.prepare(`UPDATE jobs SET status = 'done'`).run();
+    await news({ status: "rendering", progress: 0.9 }); assert.deepEqual(row(), { status: "done", progress: 0.1 });
+  } finally { net.stop(); }
+});
+
 test("«Пробный ролик» больше 50 МБ (Mi 2026-12-24: «в бот они уже не уйдут»): в чат приходит сообщение с теми же кнопками, где сказано, что смотреть его можно в треде", async () => {
   const s = setup();
   await s.youtube();

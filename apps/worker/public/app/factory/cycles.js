@@ -10,7 +10,7 @@ import { authHeader, webLogin, webReady } from "../webpass.js";
 import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?v=20261224perday";
 import { fillForm, loadForm, readForm, saveForm } from "./draft.js?v=20261224draft";
 import { postTexts } from "./posttexts.js?v=20261224name";
-import { reelStep, wireReel } from "./trialreel.js?v=20261224trial";
+import { buildRun, paintRun, reelStep, wireReel } from "./trialreel.js?v=20261224run";
 import { openSend, outNames, publicTrials, trialPosts } from "./trialsend.js?v=20261224trial";
 import { NAMES as PLATFORM } from "../platforms.js?v=20261224trial";
 
@@ -602,7 +602,7 @@ function lookStep(c, M) {
  */
 function trialRoad(c, M) {
   const t = c.trial, [mk, text] = TRIAL_STEP[t.step], words = esc(text(t.error, t));
-  return `<div class="road">${lookStep(c, M)}`
+  return `<div class="road">${lookStep(c, M)}${buildRun}`
     + (t.reel ? reelStep(esc(t.reel.job), stepHead(mk, "Пробный ролик", words)) : step(mk, "Пробный ролик", words))
     + step(t.step === "out" ? "now" : "", "Запуск", `<span data-plan>${planLine(c.settings.times)}</span>`)
     + `</div>`;
@@ -641,13 +641,14 @@ function roadHtml(c, pipe, M) {
     + step(out[0], "Выход в соцсети", out[1], pipe ? "/app/publish/?from=factory" : "")
     + `</div>`;
 }
-/** Новое на пути: меняются только шаги, где другие слова. Раскрытый ролик остаётся на странице и играет дальше. */
+/** Новое на пути: меняются только шаги, где другие слова. Раскрытый ролик остаётся на странице и играет дальше, линию ведёт `paintRun`. */
 function paintRoad(road, html) {
   const t = document.createElement("template"); t.innerHTML = html;
   const fresh = t.content.firstElementChild, now = [...road.children], next = [...fresh.children];
   if (next.length !== now.length) return road.replaceWith(fresh);
   next.forEach((el, i) => {
     const was = now[i];
+    if (el.matches(".run")) return;
     if (!el.dataset.reel || el.dataset.reel !== was.dataset.reel) { if (el.outerHTML !== was.outerHTML) was.replaceWith(el); return; }
     was.firstElementChild.innerHTML = el.firstElementChild.innerHTML;
     Object.assign(was.dataset, el.dataset);
@@ -968,18 +969,20 @@ async function showCycle(id) {
     act("resumeTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "active" }) }); await again(); });
   };
   wireRoad(c.trial?.reel);
+  if (trial) paintRun(root.querySelector(".road"), c.trial);
   /** Новое с сервера: путь, текущая тема и кнопки внизу; настройки не трогаются. */
   function update(c2, pipe) {
     c.trial = c2.trial;
     if (topics && JSON.stringify(c2.topics) !== JSON.stringify(c.topics)) { c.topics = c2.topics; $("topicNow").innerHTML = topicNow(c); $("topicsNext").innerHTML = topicsNext(c); }
     const html = roadHtml(c2, pipe, M);
     if (html !== road) { paintRoad(root.querySelector(".road"), road = html); wireRoad(c.trial?.reel); }
+    if (trial) paintRun(root.querySelector(".road"), c.trial);
     const out = trialPosts(c.trial);
     if (out !== posts) { $("trialOut").innerHTML = posts = out; wirePosts(); }
     paint();
   }
-  // Путь треда сам узнаёт новое раз в 20 секунд (пост подготовлен, ролик собран, ролик вышел). Пока пробный загружается,
-  // ссылку ждут на этой странице: спрашиваем раз в 5 секунд. Вернулись сюда со входа на площадке или из чата — сразу.
+  // Путь треда сам узнаёт новое раз в 20 секунд (пост подготовлен, ролик собран, ролик вышел). Пока пробный собирается или
+  // загружается, его ждут на этой странице: спрашиваем раз в 5 секунд. Вернулись сюда со входа на площадке или из чата — сразу.
   clearInterval(roadT);
   let ticks = 0;
   const look = async () => {
@@ -991,9 +994,19 @@ async function showCycle(id) {
       update(c2, h2?.pipe ?? null);
     } catch { /* сеть пропала: путь обновится в следующий раз */ }
   };
+  /** Сборка идёт: сколько уже сделано, одним лёгким запросом. Она кончилась или тред запустили — страница узнаёт всё. */
+  const grow = async () => {
+    try {
+      const t = await api(`/factory/cycles/${id}/trial`);
+      if (my !== turn) return;
+      if (t.step !== c.trial.step) return void look();
+      paintRun(root.querySelector(".road"), Object.assign(c.trial, t));
+    } catch (e) { if (e.code === "not_found") look(); }
+  };
   roadT = setInterval(() => {
     if (my !== turn) return clearInterval(roadT);
-    if (!document.hidden && (c.trial?.step === "sending" || ++ticks % 4 === 0)) look();
+    if (document.hidden) return;
+    if (c.trial?.step === "build") grow(); else if (c.trial?.step === "sending" || ++ticks % 4 === 0) look();
   }, 5_000);
   lookNow = () => { if (my === turn) look(); };
   // «Отправить пробный» под роликом в чате ведёт сюда, сразу к выбору площадок.
