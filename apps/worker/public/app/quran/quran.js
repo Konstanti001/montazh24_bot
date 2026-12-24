@@ -11,7 +11,7 @@ import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
 import { vignetteMap } from "./lookmath.js?v=20261215d";
-import { missingAyahs, openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261223pick";
+import { missingAyahs, openReciters, paintReciterField, rememberHeard, syncRecList } from "./reciters.js?v=20261224chtets";
 import { openOwnRec } from "./ownrec.js?v=20261223pick";
 import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220fzm";
 import { patchKept, recall, remember, same } from "../quick.js";
@@ -2650,6 +2650,14 @@ function traceBeat(what) {
 addEventListener("error", (e) => trace(`error ${e.message} @ ${String(e.filename || "").split("/").pop()}:${e.lineno}`));
 addEventListener("unhandledrejection", (e) => trace(`reject ${String(e.reason?.message || e.reason).slice(0, 200)}`));
 addEventListener("pagehide", () => trace("pagehide"));
+/**
+ * «Чтецы» админки: загрузить чтеца целыми сурами (без id) или открыть его имя, обложку и суры (Mi 2026-12-24: «пропала
+ * функция загрузить чтецов»). Выбор страницы сохраняется, «Назад» оттуда ведёт на этот же экран.
+ */
+function openReciterAdmin(id) {
+  savePrefs(true);
+  goPage(`/admin/?tab=reciters${id ? `&id=${encodeURIComponent(id)}` : ""}&back=${encodeURIComponent(location.pathname + location.search)}`);
+}
 function savePrefsSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(() => savePrefs(false), 1200); }
 function savePrefs(leaving) {
   if (!S.cfg) return;
@@ -3507,6 +3515,7 @@ async function init() {
     },
     onAddOwn: S.cfg.ownRec ? () => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), ...verifyFrom() }) : null,
     onEditOwn: S.cfg.ownRec ? (recId) => openOwnRec({ api, putFile, toast, surahs: S.cfg.surahs, onReady: useRecording, onClose: syncRecs, themes: Boolean(S.cfg.ayahThemes), recId, ...verifyFrom() }) : null,
+    onReciters: S.cfg.isAdmin ? openReciterAdmin : null,
   }));
   // «Аяты по темам» (Mi 2026-12-16): значок книги в конце строки аятов; тема выбирает аяты, запись коллекции — и чтеца.
   if (S.cfg.ayahThemes) {

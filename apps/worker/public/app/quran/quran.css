@@ -426,6 +426,11 @@ body.picking .drum .frs, body.picking .drum .caps, body.picking .drum .foot, bod
 /* Свой чтец без суры выбранных аятов: тусклый, не выбирается. */
 .rc-row.off { cursor: default; }
 .rc-row.off .rc-name { color: var(--hint, rgba(255, 255, 255, .45)); }
+/* «Свои чтецы» у админа: имя (в две строки, если длинное: последнее слово или цифра различают чтецов) и под ним число
+   готовых сур, 17 и 13 px, как ячейка iOS с подзаголовком. */
+.rc-row.rc-two { padding-top: 7px; padding-bottom: 7px; }
+.rc-row.rc-two .rc-name { white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
+.rc-row.rc-two .rc-name small { display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 13px; line-height: 1.3; color: var(--hint); }
 .rc-miss { flex: none; font-size: 13px; color: var(--hint, rgba(255, 255, 255, .45)); }
 .rc-ck { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 @media (prefers-reduced-motion: reduce) { .rc-box, .rc-sheet.in .rc-box { transition: opacity .15s; transform: none; } }
