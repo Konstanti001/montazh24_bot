@@ -137,7 +137,7 @@ function queueHtml() {
 function timesHtml() {
   const own = D.lanes.find((l) => l.id === "own"), rest = D.lanes.filter((l) => l.id !== "own");
   return `<div class="sec">Время выхода</div><div class="grp">`
-    + rest.map((l) => `<a class="li" href="/app/factory/?cycle=${esc(l.id)}"><span class="nm">${esc(l.name || "Тред")}<small>тред, каждый день</small></span><span class="val">${l.times.map((t) => here(t, l.tz)).join(" и ")}</span>${chev}</a>`).join("")
+    + rest.map((l) => `<a class="li" href="/app/factory/?cycle=${esc(l.id)}"><span class="nm">${esc(l.name || "Тред")}<small>тред, каждый день</small></span><span class="val">${l.times.length > 2 ? `${l.times.length} в день` : l.times.map((t) => here(t, l.tz)).join(" и ")}</span>${chev}</a>`).join("")
     + `<label class="li"><span class="nm">Разовые ролики<small>по одному в день</small></span><input id="ownTime" type="time" value="${here(own.times[0], own.tz)}" aria-label="Время выхода разовых роликов" /></label></div>`;
 }
 const readyHtml = () => (D.ready.length

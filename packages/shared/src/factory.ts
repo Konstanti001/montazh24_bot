@@ -42,6 +42,8 @@ export const AUTO_TALK_MAX = 90;
 /** Characters of the commentary for `sec` seconds of speech (about 14 a second, as `estimateSeconds`). */
 export const talkChars = (sec: number) => Math.max(300, Math.min(6000, Math.round(sec * 14)));
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+/** How many reels a day a thread may put out (Mi 2026-12-24: «там надо сделать выбор»): 2053 topics are 13–14 months at five a day. */
+export const PER_DAY_MAX = 5;
 const place = z.object({ surah: z.number().int().min(1).max(114), ayah: z.number().int().min(1).max(286) })
   .refine((p) => p.ayah <= SURAH_AYAHS[p.surah - 1]!, "no such ayah");
 
@@ -74,8 +76,8 @@ export const CycleSettingsSchema = z.object({
   start: place.default({ surah: 78, ayah: 1 }),
   /** The last ayah of the cycle (none: to the end of the Quran). */
   end: place.nullable().default(null),
-  /** When the reels come out (local time of the owner), one or two a day. */
-  times: z.array(hhmm).min(1).max(2).default(["12:00"]),
+  /** When the reels come out (local time of the owner), one to five a day; the same time twice is one reel, so it is kept once. */
+  times: z.array(hhmm).min(1).max(PER_DAY_MAX).transform((t) => [...new Set(t)].sort()).default(["12:00"]),
   /** Minutes east of UTC (Moscow by default). */
   tz: z.number().int().min(-720).max(840).default(180),
   /** How many days of posts are kept ready ahead. */

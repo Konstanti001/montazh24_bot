@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { globalAyah, SURAH_AYAHS } from "@montazher/shared";
 import { factory } from "../src/factory/api.ts";
 import { factoryTick, runFactoryMessage } from "../src/factory/engine.ts";
+import { approve } from "../src/lib/publish-queue.ts";
 import { bookStats, runLibraryMessage, searchLibrary } from "../src/lib/tafsir-library.ts";
 import { webLink, webOwner, webPassFromLink, webPassUser, ZAVOD_WEB, zavodMessage, zavodWebMessage } from "../src/factory/web.ts";
 
@@ -793,6 +794,42 @@ test("«Коран по темам» (Mi 2026-12-24): вид, который е�
     // Правка вида на запущенном треде ничего не останавливает.
     await json(`/factory/cycles/${c.id}/template`, { ...look, approved: false }, "PUT");
     assert.equal((await json(`/factory/cycles/${c.id}`)).status, "active");
+  } finally { restore(); }
+});
+
+test("роликов в день больше (Mi 2026-12-24): число меняется и у идущего треда — одобренные ролики встают на новые часы, запас растёт", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
+  const restore = withFetch(asked);
+  try {
+    const { json, call, sent, env, db } = setup();
+    const settings = { read: true, auto: true, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 79, ayah: 46 }, ahead: 1, times: ["12:00"], tz: 180, reciter: "ar.husary" };
+    const c = await json("/factory/cycles", { name: "Коран по темам", settings });
+    await json(`/factory/cycles/${c.id}/template`, { prefs: { reciter: "ar.husary" }, render: { reciter: "ar.husary", translation: "ru.kuliev", format: "9:16", subtitles: { enabled: true } } }, "PUT");
+    const count = () => (db.prepare(`SELECT COUNT(*) AS n FROM factory_posts WHERE cycle_id = ?`).get(c.id) as any).n;
+    const build = async () => {
+      for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory);
+      db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/' || id || '.mp4' WHERE status = 'queued'`).run();
+      await factoryTick(env);
+    };
+    await build(); await build();
+    assert.deepEqual([count(), (await json(`/factory/cycles/${c.id}`)).reserve], [1, 1], "один ролик в день, запас на день — один ролик");
+    assert.equal((await call(`/factory/cycles/${c.id}`, OWNER, { settings: { ...settings, times: ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"] } }, "PUT")).status, 400, "больше пяти в день нельзя");
+    const times = ["08:00", "11:00", "14:00", "17:00", "20:00"];
+    const v = await json(`/factory/cycles/${c.id}`, { settings: { ...settings, times } }, "PUT");
+    assert.deepEqual([v.settings.times, v.reserve, v.status], [times, 5, "active"]);
+    for (let i = 0; i < 8; i++) await build();
+    assert.equal(count(), 5, "тред сам дособрал запас до пяти");
+    const q = db.prepare(`SELECT id, hold FROM publish_queue ORDER BY ord`).all() as any[];
+    assert.deepEqual(q.map((x) => x.hold), [1, 1, 1, 1, 1], "без «да» ни один не выйдет");
+    for (const x of q) assert.equal(await approve(env, OWNER, x.id), 1);
+    const hhmm = (t: number) => new Date(t + 180 * 60_000).toISOString().slice(11, 16);
+    const slots = (db.prepare(`SELECT slot_at FROM publish_queue ORDER BY ord`).all() as any[]).map((x) => x.slot_at);
+    assert.deepEqual(slots.map(hhmm).sort(), times, "за сутки выходят все пять, каждый в своё время");
+    assert.ok(slots.every((t, i) => i === 0 || t > slots[i - 1]) && slots[4] - slots[0] < 24 * 3600_000, "по порядку тем");
+    // Обратно на один в день: те же ролики расходятся по дням.
+    await json(`/factory/cycles/${c.id}`, { settings: { ...settings, times: ["12:00"] } }, "PUT");
+    const days = (db.prepare(`SELECT slot_at FROM publish_queue ORDER BY ord`).all() as any[]).map((x) => x.slot_at);
+    assert.ok(days.every((t, i) => hhmm(t) === "12:00" && (i === 0 || t - days[i - 1] === 24 * 3600_000)));
   } finally { restore(); }
 });
 

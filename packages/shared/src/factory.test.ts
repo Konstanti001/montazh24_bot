@@ -24,6 +24,20 @@ test("настройки цикла: значения по умолчанию, �
   assert.equal(old.mode, "sense"); assert.equal(old.level, "advanced"); assert.equal(old.stepN, 3);
 });
 
+test("роликов в день от одного до пяти (Mi 2026-12-24: «там надо сделать выбор»): по умолчанию один, запас растёт вместе с числом", async () => {
+  const { PER_DAY_MAX } = await import("./factory.ts");
+  assert.equal(PER_DAY_MAX, 5);
+  assert.deepEqual(parseCycleSettings({}).times, ["12:00"], "сам тред выпускает один ролик в день");
+  const five = parseCycleSettings({ times: ["20:00", "08:00", "11:00", "14:00", "17:00"], ahead: 3 });
+  assert.deepEqual(five.times, ["08:00", "11:00", "14:00", "17:00", "20:00"], "по порядку дня");
+  assert.equal(cycleReserve(five), 15, "запас на три дня — пятнадцать роликов");
+  assert.throws(() => parseCycleSettings({ times: ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"] }), "больше пяти нельзя");
+  assert.throws(() => parseCycleSettings({ times: [] }));
+  // Одинаковое время дважды — один выход: расписание ставит на него один ролик, и запас считается по нему же.
+  const twice = parseCycleSettings({ times: ["12:00", "12:00"], ahead: 3 });
+  assert.deepEqual([twice.times, cycleReserve(twice)], [["12:00"], 3]);
+});
+
 test("джузы: тридцать начал по порядку, каждое — настоящий аят", () => {
   assert.equal(JUZ_STARTS.length, 30);
   JUZ_STARTS.forEach(([s, a], i) => {
