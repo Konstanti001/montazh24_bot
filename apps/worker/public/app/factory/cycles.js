@@ -9,8 +9,8 @@ import { goPage, setPageBack } from "../backstack.js";
 import { authHeader, webLogin, webReady } from "../webpass.js";
 import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?v=20261224perday";
 import { fillForm, loadForm, readForm, saveForm } from "./draft.js?v=20261224draft";
-import { postTexts } from "./posttexts.js?v=20261224post";
-import { reelStep, wireReel } from "./trialreel.js?v=20261224post";
+import { postTexts } from "./posttexts.js?v=20261224name";
+import { reelStep, wireReel } from "./trialreel.js?v=20261224name";
 
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -28,7 +28,7 @@ const ask = (text) => new Promise((done) => { if (tg?.showConfirm && tg.initData
 const ERR = {
   unauthorized: "Вход не выполнен. Напишите боту /zavod и откройте ссылку из его ответа.", forbidden: "Этот раздел открыт только владельцу бота.",
   bad_settings: "Проверьте настройки: одно из полей заполнено неверно.", too_many: "Тредов уже слишком много. Удалите ненужный.", busy: "Уже готовятся три поста. Подождите, пока они появятся в ленте.",
-  series_on: "Ролики этого треда уже одобрены или вышли: пробный собирается только до начала серии.", done: "Аяты треда закончились.", bad_ayahs: "Таких аятов в суре нет.", too_many_ayahs: "В одном ролике не больше 30 аятов.", bad_request: "Проверьте, что всё заполнено.", not_ready: "Сначала одобрите вид и сохраните настройки.", no_ai: "Не подключён ключ ИИ.", not_found: "Тред не найден.",
+  series_on: "Ролики этого треда уже одобрены или вышли: пробный собирается только до начала серии.", done: "Аяты треда закончились.", bad_ayahs: "Таких аятов в суре нет.", too_many_ayahs: "В одном ролике не больше 30 аятов.", bad_request: "Проверьте, что всё заполнено.", not_ready: "Сначала одобрите вид и сохраните настройки.", trial_not_ready: "Пробный ролик ещё не собран.", no_ai: "Не подключён ключ ИИ.", not_found: "Тред не найден.",
 };
 async function api(path, opts = {}) {
   await webReady;
@@ -74,7 +74,9 @@ const PLATFORM = { youtube: "YouTube", telegram: "Telegram", instagram: "Instagr
 // Экраны раздела меняются без перезагрузки страницы (адрес при этом обновляется: его можно открыть заново и вернуться
 // из ленты). Главная и списки рисуются сразу из прошлого ответа, свежий подставляется следом.
 let HOME = null, turn = 0, live = false, roadT = 0;
-async function loadHome() { HOME = await api("/factory/home"); return HOME; }
+/** Название треда сохраняется само (`wireWords`): `keepWords` отправляет недописанное, `saving` — последняя такая правка. */
+let keepWords = null, saving = Promise.resolve();
+async function loadHome() { await saving; HOME = await api("/factory/home"); return HOME; }
 /** Экран-список: рисуется из того, что уже есть, и ещё раз, если сервер ответил иначе. */
 async function listView(paint) {
   const my = ++turn; live = true;
@@ -91,8 +93,10 @@ function when(ms) {
   return `${n === 0 ? "сегодня" : n === 1 ? "завтра" : d.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })} в ${t}`;
 }
 const sum = (list, k) => list.reduce((n, c) => n + (c.counts[k] || 0), 0);
+/** Сервер отдаёт новые первыми. Треды стоят наоборот: новый появляется снизу, над «Новым тредом» (Mi 2026-12-24). */
 function split(cycles) {
-  return { topics: cycles.filter(isTopics), series: cycles.filter((c) => !isOnce(c) && !isTopics(c)), onces: cycles.filter((c) => isOnce(c) && !isPick(c)), pick: cycles.find(isPick) || null };
+  const threads = cycles.filter((c) => !isOnce(c)).reverse();
+  return { topics: threads.filter(isTopics), series: threads.filter((c) => !isTopics(c)), onces: cycles.filter((c) => isOnce(c) && !isPick(c)), pick: cycles.find(isPick) || null };
 }
 // «Назад» у каждого экрана одна: кнопка Telegram (в браузере — наша круглая, backstack.js). Своей в заголовке нет.
 /** «Суры 78–114»: диапазон чисел не рвётся на тире. */
@@ -149,6 +153,7 @@ function showCheck() {
 // Mi 2026-12-24: «начать публикацию Корана по темам… если такого треда ещё нету, то надо сделать». Тред чтения с
 // автомонтажом, у которого всё, кроме нужного на запуске, уже выбрано: короткая тема — один ролик, её название стоит в
 // кадре и в подписи. Дальше к нему добавятся слои: перевод, тафсир, ролик без чтения.
+const TOPICS_NAME = "Коран по темам";
 const topicsWait = (c, pipe) => c.counts.check + c.counts.failed + (pipe?.lanes?.[c.id]?.hold || 0) + (c.trial?.step === "ready" ? 1 : 0);
 /**
  * «Пробный ролик» (Mi 2026-12-24: «отправить пробный ролик… к примеру, по закрытой ссылке»): тред, который ещё не
@@ -157,13 +162,19 @@ const topicsWait = (c, pipe) => c.counts.check + c.counts.failed + (pipe?.lanes?
 const TRIAL_STEP = {
   new: ["", () => "соберётся, когда одобрите вид", "ждёт вида"],
   build: ["now", () => "собирается: через несколько минут появится здесь и придёт в чат бота", "собирается"],
-  failed: ["warn", (why) => (why ? `не собрался. ${why}` : "не собрался: нажмите ниже «Собрать пробный ещё раз»"), "не собрался"],
-  ready: ["now", () => "готов: посмотрите его здесь", "готов, посмотрите его"],
-  sending: ["now", () => "загружается на YouTube, ссылку пришлёт бот", "загружается на YouTube"],
-  error: ["warn", (why) => `не загрузился на YouTube.${why ? ` ${why.replace(/[^.!?]$/, "$&.")}` : ""} Повторить можно в чате бота`, "не загрузился на YouTube"],
-  out: ["done", () => "на YouTube, открывается только по ссылке", "на YouTube по ссылке"],
+  failed: ["warn", (why) => (why ? `не собрался. ${why}` : "не собрался, соберите его ещё раз"), "не собрался"],
+  ready: ["now", () => "готов: посмотрите его здесь", "готов"],
+  sending: ["now", () => "загружается на YouTube: ссылка появится здесь и придёт в чат бота", "загружается"],
+  error: ["warn", (why) => `не загрузился на YouTube.${why ? ` ${why.replace(/[^.!?]$/, "$&.")}` : ""}`, "не загрузился"],
+  out: ["done", () => "на YouTube, открывается только по ссылке", "на YouTube"],
 };
-const ofTopics = (n) => plural(n, "темы", "тем", "тем");
+/** Что сделать с пробным сейчас: золотая кнопка внизу страницы треда. */
+const SEND = { ready: "Отправить пробный", error: "Отправить ещё раз", failed: "Собрать ещё раз" };
+/** Строка треда в списке: какие суры и где он сейчас. Названия у тредов могут быть одинаковыми, суры их различают. */
+const topicsLine = (c) => {
+  const out = `вышло ${c.counts.out} из ${c.topics.total}`;
+  return [c.topics.place, c.trial ? `пробный ролик ${TRIAL_STEP[c.trial.step][2]}` : { draft: "не запущен", active: `идёт · ${out}`, paused: `на паузе · ${out}`, done: `темы закончились · ${out}` }[c.status]].join(" · ");
+};
 async function showTopics() {
   setPageBack(() => nav("/app/factory/"));
   const my = ++turn; live = false;
@@ -173,7 +184,7 @@ async function showTopics() {
   if (!split(d.cycles).topics.length) return showNewTopics();
   return listView(({ cycles, pipe }) => {
     root.innerHTML = head("Коран по темам")
-      + `<div class="grp">${split(cycles).topics.map((c) => `<a class="li" href="?cycle=${esc(c.id)}"><i class="dot ${c.trial ? "wait" : STATUS[c.status][0]}"></i><span class="nm">${nb(c.name)}<small>${esc(c.trial ? `Пробный ролик ${TRIAL_STEP[c.trial.step][2]}` : `${STATUS[c.status][1]} · вышло ${c.counts.out} из ${c.topics?.total ?? 0} ${ofTopics(c.topics?.total ?? 0)}`)}</small></span>${bdg(topicsWait(c, pipe))}${chev}</a>`).join("")}</div>`
+      + `<div class="grp">${split(cycles).topics.map((c) => `<a class="li" href="?cycle=${esc(c.id)}"><i class="dot ${c.trial ? "wait" : STATUS[c.status][0]}"></i><span class="nm">${nb(c.name)}<small>${nb(topicsLine(c))}</small></span>${bdg(topicsWait(c, pipe))}${chev}</a>`).join("")}</div>`
       + `<button type="button" class="make" data-nav="?s=topics&new=1">Новый тред</button>`;
   });
 }
@@ -205,6 +216,8 @@ async function showNewTopics() {
   const from = threads.length && first > 1 ? M.juz.filter(([s]) => s <= till).pop()[0] : 78;
   root.innerHTML = head(all.length ? "Новый тред" : "Коран по темам")
     + `<p class="lead">Одна тема — один короткий ролик. Чтец читает её аяты, название темы стоит в кадре.</p>`
+    // С названия треда начинается название каждого его ролика (Mi 2026-12-24: «я создаю тред, который называется…»).
+    + `<div class="sec">Название треда</div><div class="grp"><label class="li"><input id="nName" type="text" maxlength="60" value="${TOPICS_NAME}" placeholder="${TOPICS_NAME}" autocomplete="off" aria-label="Название треда" style="text-align:left" /></label></div>`
     + `<div class="sec">Темы</div><div class="grp">`
     + `<label class="li"><span class="nm">Начать с суры</span><select id="sSurah">${opt(surahs, from)}</select></label>`
     + `<label class="li wide"><span class="nm">С темы</span><select id="sTopic"></select></label>`
@@ -230,7 +243,7 @@ async function showNewTopics() {
   const paint = () => {
     const p = place(), many = paintPlan(), days = Math.ceil(p.n / many), trial = isTrial();
     $("toNote").hidden = !trial;
-    $("goNote").textContent = trial ? "После вида соберётся один ролик. Он появится на странице треда и придёт в чат бота, там под ним кнопка «Отправить пробный». Понравится — выберите, сколько роликов в день, и запустите весь тред."
+    $("goNote").textContent = trial ? "После вида соберётся один ролик. Он появится на странице треда и придёт в чат бота. Понравится — нажмите там «Отправить пробный» или запустите весь тред."
       : "После вида тред запустится сам, первый ролик соберётся через несколько минут.";
     const same = threads.find((c) => c.status !== "done" && seq(c.settings.start) <= seq(p.end) && seq(p.start) <= seq(c.settings.end || { surah: 114, ayah: 6 }));
     $("tNote").innerHTML = !p.n ? '<span class="warn">Последняя сура стоит раньше первой.</span>'
@@ -247,7 +260,7 @@ async function showNewTopics() {
     const p = place(), bad = p.n ? planError() : "Последняя сура стоит раньше первой"; if (bad) return toast(bad);
     const reciter = $("nReciter").value || null;
     const st = { ...M.defaults, ...planOf(), ahead: TOPICS_AHEAD, start: p.start, end: p.e < 114 ? p.end : null, reciter, read: true, step: "ruku", stepN: 1, cut: "topics", auto: true, check: $("nCheck").checked, once: null, pick: false, trial: isTrial() };
-    const name = `Коран по темам: ${p.s === p.e ? M.surahs[p.s - 1].name : `суры ${p.s}–${p.e}`}`;
+    const name = $("nName").value.trim() || TOPICS_NAME;
     keepReciter(reciter);
     $("create").disabled = true;
     try { const c = await api("/factory/cycles", { method: "POST", body: JSON.stringify({ name, settings: st }) }); HOME = null; saveForm("topics"); goPage(`/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`); }
@@ -311,7 +324,9 @@ function paintPlan() {
   slots.forEach((x, i) => { const li = x.closest(".li"); li.hidden = i >= n; li.firstChild.textContent = n > 1 ? `${i + 1}-й ролик` : "Время выхода"; });
   return n;
 }
-const planError = () => { const t = isTrial() ? [] : slotsOf(planN()); return new Set(t).size < t.length ? "Два ролика стоят на одно время. Поменяйте одно из них" : ""; };
+/** «1 ролик в день, в 12:00», «2 ролика в день: 12:00 и 20:00». */
+const planLine = (times) => `${times.length} ${plural(times.length, "ролик", "ролика", "роликов")} в день${times.length > 1 ? ":" : ", в"} ${listTimes(times)}`;
+const planError = (trial = isTrial()) => { const t = trial ? [] : slotsOf(planN()); return new Set(t).size < t.length ? "Два ролика стоят на одно время. Поменяйте одно из них" : ""; };
 function showThreads() {
   setPageBack(() => nav("/app/factory/"));
   return listView(({ cycles }) => {
@@ -529,7 +544,7 @@ function showOnce(c) {
     + `<div class="li"><span class="nm">Разъяснить<small>${escAr(o.question)}</small></span></div>`
     + `<div class="li"><span class="nm">Длина разъяснения<small>в ленте можно сделать длиннее или короче</small></span><span class="val">${esc(talk)}</span></div></div>`
     + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить ролик</span></button></div>`;
-  wireDelete(c, "Удалить этот разовый ролик? Вернуть будет нельзя.", "?s=once");
+  wireDelete(c, () => "Удалить этот разовый ролик? Вернуть будет нельзя.", "?s=once");
 }
 
 // ---------- библиотека тафсиров ----------
@@ -545,13 +560,15 @@ function showLibrary() {
         + (c.hasTemplate ? `<a class="li" href="/app/quran/?cycle=${esc(c.id)}&tpl=1"><span class="nm">Вид роликов<small>один на всю ленту</small></span>${chev}</a>` : "") + `</div>`
         + `<div class="note">Каждый пост — одно место книги: его аяты читает чтец, текст стоит слово в слово. ИИ здесь ничего не пишет.</div>`
         + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить ленту</span></button></div>` : "");
-    if (c) wireDelete(c, "Удалить ленту «Из библиотеки» со всеми постами на проверке? Сами места останутся в библиотеке.", "?s=library");
+    if (c) wireDelete(c, () => "Удалить ленту «Из библиотеки» со всеми постами на проверке? Сами места останутся в библиотеке.", "?s=library");
   });
 }
 function wireDelete(c, text, back) {
   $("del").onclick = async () => {
-    if (!(await ask(text))) return;
-    try { await api(`/factory/cycles/${c.id}`, { method: "DELETE" }); HOME = null; nav(back); } catch (e) { toast(e.message); }
+    if (!(await ask(text()))) return;
+    // Удалённому треду недописанное название уже ни к чему.
+    keepWords = null;
+    try { await api(`/factory/cycles/${c.id}`, { method: "DELETE" }); HOME = null; saveForm(`cycle.${c.id}`); nav(back); } catch (e) { toast(e.message); }
   };
 }
 
@@ -578,14 +595,15 @@ function lookStep(c, M) {
   return step(c.hasTemplate ? "done" : "now", "Чтец и вид", c.hasTemplate ? esc([reciter, "шрифт, фон, подписи"].filter(Boolean).join(" · ")) : "выберите готовый вид и нажмите «Одобрить»", `/app/quran/?cycle=${esc(c.id)}&tpl=1`);
 }
 /**
- * Путь до запуска: вид, один ролик по закрытой ссылке и «Запустить тред» с выбором, сколько роликов в день. Собранный
- * ролик открывается тут же, под своей строкой (Mi 2026-12-24; `trialreel.js`).
+ * Путь до запуска: вид, один ролик по закрытой ссылке и запуск с расписанием, которое стоит ниже (`data-plan`: слова
+ * меняются вместе с ним). Собранный ролик открывается тут же, под своей строкой (Mi 2026-12-24; `trialreel.js`), а
+ * кнопки «Отправить пробный» и «Запустить тред» стоят у нижнего края страницы.
  */
 function trialRoad(c, M) {
   const t = c.trial, [mk, text] = TRIAL_STEP[t.step], url = t.step === "out" && t.url ? esc(t.url) : "";
   return `<div class="road">${lookStep(c, M)}`
-    + (t.reel ? reelStep(esc(t.reel.job), t.step, url, stepHead(mk, "Пробный ролик", esc(text(t.error)))) : step(mk, "Пробный ролик", esc(text(t.error)), url))
-    + step(t.step === "out" ? "now" : "", "Запуск", "выберите ниже, сколько роликов в день, и нажмите «Запустить тред»")
+    + (t.reel ? reelStep(esc(t.reel.job), url, stepHead(mk, "Пробный ролик", esc(text(t.error)))) : step(mk, "Пробный ролик", esc(text(t.error)), url))
+    + step(t.step === "out" ? "now" : "", "Запуск", `<span data-plan>${planLine(c.settings.times)}</span>`)
     + `</div>`;
 }
 function roadHtml(c, pipe, M) {
@@ -634,16 +652,50 @@ function paintRoad(road, html) {
     Object.assign(was.dataset, el.dataset);
   });
 }
-/** Ближайшие темы треда «Коран по темам» по названиям: что соберётся следом. */
-const topicsNext = (c) => (c.topics?.next.length ? `<div class="sub">Следующие темы</div>`
+/**
+ * Ближайшие темы треда «Коран по темам» по названиям: что соберётся следом. Текущей среди них нет (Mi 2026-12-24: «сейчас
+ * текущая тема подписана как следующие»): она стоит мелко под словом «Темы» и видна, даже когда группа свёрнута.
+ */
+const topicsNext = (c) => (c.topics.next.length ? `<div class="sub">${c.topics.now ? "Следующие темы" : "Первые темы"}</div>`
   + c.topics.next.map((t) => `<div class="li"><span class="nm">${esc(t.name)}<small>${esc(`${M_NAME(t.surah)} ${t.from}${t.to > t.from ? `–${t.to}` : ""}`)}</small></span></div>`).join("")
   + `<div class="sub">Откуда и докуда</div>` : "");
+const topicNow = (c) => (c.topics.now ? `<small class="one">текущая: <b>${esc(c.topics.now)}</b></small>` : "");
 /** Сворачиваемая группа настроек: заголовок с коротким итогом справа, под ним строки. */
 const fold = (id, title, body, open, hide) => `<div class="grp fold${open ? " open" : ""}" data-fold="${id}"${hide ? " hidden" : ""}><button type="button" class="li fold-h" aria-expanded="${open ? "true" : "false"}"><span class="nm">${title}</span><span class="val" id="sum-${id}"></span><i class="chev"></i></button><div class="fold-b"${open ? "" : " inert"}><div class="fold-in">${body}</div></div></div>`;
+
+const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5 10 17l8.5-9.5"/></svg>';
+/**
+ * Название и описание треда сохраняются сами по себе, отдельно от настроек (Mi 2026-12-24: «нету кнопки „Сохранить“… делаешь
+ * шаг назад, то не меняется название», «пиктограмму внутри поля поставить»): галочкой в поле, клавишей «Готово», при выходе
+ * из поля и при уходе со страницы. `renamed` — название уже у бота.
+ */
+function wireWords(c, renamed) {
+  const box = $("name"), ok = $("nameOk"), about = $("about"), one = (t) => t.replace(/\s+/g, " ").trim();
+  /** Что набрано и ещё не у бота; пустое название не сохраняется. */
+  const typed = () => ({ ...(one(box.value) && one(box.value) !== c.name ? { name: one(box.value) } : {}), ...(about.value.trim() !== c.about ? { about: about.value.trim() } : {}) });
+  const show = () => { ok.disabled = !typed().name; };
+  const save = (init) => {
+    const d = typed(), was = { name: c.name, about: c.about }, put = () => api(`/factory/cycles/${c.id}`, { method: "PUT", body: JSON.stringify(d), ...init });
+    if (!Object.keys(d).length) return saving;
+    // Заголовок и список меняются сразу, а не после ответа: «Назад» показывает уже новое название.
+    const set = (x) => { for (const t of [c, HOME?.cycles.find((y) => y.id === c.id)]) if (t) Object.assign(t, x); if (box.isConnected) { root.querySelector("h1").innerHTML = nb(c.name); show(); } };
+    set(d);
+    // Страницу закрывают: очереди запросов уже не дождаться.
+    return saving = (init ? put() : saving.then(put)).then(() => { toast(d.name ? "Название сохранено" : "Описание сохранено"); if (d.name) renamed(); }, (e) => { set(was); toast(e.code ? e.message : "Не сохранилось: нет связи. Попробуйте ещё раз."); });
+  };
+  box.oninput = show;
+  box.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); box.blur(); } };
+  box.onblur = () => { if (!one(box.value)) { box.value = c.name; show(); } save(); };
+  about.onblur = () => save();
+  ok.onclick = () => save();
+  keepWords = save;
+}
 
 async function showCycle(id) {
   const my = ++turn; live = false;
   setPageBack(() => nav("?s=threads"));
+  keepWords?.(); keepWords = null;
+  await saving;
   const [M, c, home] = await Promise.all([meta(), api(`/factory/cycles/${id}`), HOME ? Promise.resolve(HOME) : loadHome().catch(() => null)]);
   if (my !== turn) return;
   NAMES = M.surahs.map((x) => x.name);
@@ -653,8 +705,8 @@ async function showCycle(id) {
   const topics = isTopics(c), list = topics ? "?s=topics" : "?s=threads";
   setPageBack(() => nav(list));
   const s = c.settings, fresh = c.status === "draft";
-  // Пробный ролик: тред собирает его до запуска, поэтому страница та же, что у незапущенного, с «Запустить тред».
-  // `made`: вид уже одобрен, и пробный хотя бы раз собирали.
+  // Пробный ролик: тред собирает его до запуска, поэтому страница та же, что у незапущенного. `made`: вид уже одобрен, и
+  // пробный хотя бы раз собирали: внизу стоят «Отправить пробный» и «Запустить тред».
   const trial = !!c.trial, idle = fresh || trial, made = trial && !fresh;
   const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
   const stepVal = s.step === "ayahs" ? String(s.stepN) : s.step;
@@ -665,7 +717,7 @@ async function showCycle(id) {
     + road
     + `<div class="sec">Настройки</div>`
     + fold("name", topics ? "Название треда" : "Название и описание",
-      `<label class="li"><span class="nm" style="flex:none">Название</span><input id="name" type="text" maxlength="60" value="${esc(c.name)}" autocomplete="off" /></label>`
+      `<div class="li"><label class="nm" for="name" style="flex:none">Название</label><input id="name" type="text" maxlength="60" value="${esc(c.name)}" autocomplete="off" enterkeyhint="done" /><button type="button" id="nameOk" class="ok" aria-label="Сохранить название" disabled>${CHECK}</button></div>`
       + `<div class="note">Описание для себя: о чём тред.${topics ? "" : " По нему ИИ пишет наказ."}</div><textarea id="about" maxlength="600" placeholder="Например: разбор трудных слов последнего джуза, что о них сказали муфассиры">${esc(c.about)}</textarea>`)
     // Как ролики называются в соцсетях (Mi 2026-12-24): пока на странице есть пробный, это стоит прямо под ним.
     + (topics ? fold("post", "Название и описание роликов", '<div id="postSlot"></div>', false, true) : "")
@@ -684,8 +736,8 @@ async function showCycle(id) {
       + `<div class="sub">Темы</div><div class="chips" id="tags"></div><div class="note">Какие места брать из книг. «Все» — любые темы режима. К одним аятам можно завести несколько тредов: у каждого свои темы и свой наказ.</div>`
       + `<div class="sub">Наказ для ИИ</div><textarea id="prompt" class="tall" maxlength="4000" placeholder="Что выбирать в этом треде и что не брать. Можно оставить пустым или нажать «Написать за меня».">${esc(s.prompt)}</textarea>`
       + `<button type="button" id="draft" class="gl"${M.ai ? "" : " disabled"}>Написать за меня</button></div>`, false, topics)
-    + fold("ayahs", topics ? "Темы" : "Аяты",
-      topicsNext(c)
+    + fold("ayahs", topics ? `Темы<span id="topicNow">${topicNow(c)}</span>` : "Аяты",
+      (topics ? `<div id="topicsNext">${topicsNext(c)}</div>` : "")
       + `<label class="li"${topics ? " hidden" : ""}><span class="nm">Джуз целиком</span><select id="juz">${opt([["", "не выбран"], ...M.juz.map((_, i) => [i + 1, `Джуз ${i + 1}`])], "")}</select></label>`
       + `<label class="li"><span class="nm">Начать с суры</span><select id="sSurah"${started ? " disabled" : ""}>${opt(surahs, s.start.surah)}</select></label>`
       + `<label class="li"${topics && s.start.ayah === 1 ? " hidden" : ""}><span class="nm">С аята</span><input id="sAyah" type="number" inputmode="numeric" min="1" max="286" value="${s.start.ayah}"${started ? " disabled" : ""} /></label>`
@@ -707,15 +759,18 @@ async function showCycle(id) {
       + `<div id="autoPart">` + toggle("auto", s.auto, "Автомонтаж", "тред сам собирает ролики и ставит их в очередь")
       + toggle("check", s.check !== false, "Проверка перед выходом", "ролик выходит только после вашего «да»") + `</div>`
       + `<div class="note" id="planNote"></div>`, idle)
-    // Главная кнопка делает то, что выбрано в «Роликов в день»: пробный ролик или вся серия.
-    + (idle ? `<button type="button" id="save" class="make"></button><div class="note" id="saveNote"></div>` : `<div class="savebar" id="savebar"><button type="button" id="save" class="make"></button></div>`)
+    + (made ? `<div class="sec">Управление</div><div class="grp" id="manage"><button type="button" class="li" id="again"><span class="nm">Собрать пробный ещё раз<small>первая тема с нынешним видом и чтецом</small></span></button></div>` : "")
     + (idle ? "" : `<div class="sec">Управление</div><div class="grp">`
       + `<button type="button" class="li" id="more"><span class="nm">${topics ? "Собрать ещё один ролик сейчас" : "Подготовить ещё один пост сейчас"}</span></button>`
       + (c.auto
         ? `<button type="button" class="li" id="restart"><span class="nm">Собрать ролики заново<small>те, что ждут вашего «да» или ещё не собраны, выйдут с нынешним видом и чтецом</small></span></button>`
         : `<button type="button" class="li" id="restart"><span class="nm">Пересобрать посты заново<small>посты на проверке удалятся, и тред подготовит их снова по нынешним настройкам</small></span></button>`)
       + `</div>`)
-    + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить тред</span></button></div>`;
+    + `<div class="sec"></div><div class="grp"><button type="button" class="li red" id="del"><span class="nm">Удалить тред</span></button></div>`
+    // Главное действие всегда на виду, у нижнего края (Mi 2026-12-24: «самой кнопки „Отправить“ или „Запустить“ нету»): у
+    // незапущенного треда стоит всё время, у идущего появляется, когда поменяли настройки. Золотая справа, как в Telegram.
+    + `<div class="savebar${idle ? " show" : ""}" id="savebar"><div><button type="button" id="save" class="make"></button><button type="button" id="send" class="make" hidden></button></div></div>`;
+  root.classList.toggle("barred", idle);
 
   const picked = () => [...root.querySelectorAll("[data-book]")].filter((b) => b.checked).map((b) => b.dataset.book);
   const paint = () => {
@@ -728,14 +783,14 @@ async function showCycle(id) {
     // У пробного ролика нет ни времени выхода, ни запаса, и собирает его всегда сам тред.
     for (const elId of ["ahead", "auto"]) $(elId).closest(".li").hidden = tryOut;
     $("planNote").textContent = tryOut ? TRIAL_TO : "Бот держит готовыми ролики на столько дней вперёд. Ролик выходит в это время по часам вашего телефона, если в «Публикациях» включено расписание.";
-    $("save").textContent = tryOut ? (made ? "Собрать пробный ещё раз" : "Собрать пробный ролик") : idle ? "Запустить тред" : "Сохранить настройки";
-    // Собранный пробный пересобирают, только если он не понравился: кнопка тихая, пока ролик не сорвался.
-    $("save").classList.toggle("quiet", tryOut && made && c.trial.step !== "failed");
-    if (idle) {
-      $("saveNote").textContent = tryOut ? `${made ? "Первая тема соберётся ещё раз с нынешним видом и чтецом." : "Соберётся один ролик на первую тему. Он появится здесь и придёт в чат бота, там под ним кнопка «Отправить пробный»."} Понравится — выберите выше, сколько роликов в день, и запустите весь тред.`
-        : made ? "Ролики пойдут с первой темы: пробный её не занимает." : "";
-      $("saveNote").hidden = !$("saveNote").textContent;
-    }
+    // Пробный готов — сначала отправить его; отправлен — запускать тред. Пока есть первое, второе тихое.
+    const next = made && SEND[c.trial.step];
+    $("send").hidden = !next; $("send").textContent = next || "";
+    $("save").textContent = tryOut && !made ? "Собрать пробный ролик" : idle ? "Запустить тред" : "Сохранить настройки";
+    $("save").classList.toggle("quiet", Boolean(next) || (made && c.trial.step === "build"));
+    if (made) $("manage").hidden = $("manage").previousElementSibling.hidden = c.trial.step === "failed";
+    const plan = root.querySelector("[data-plan]");
+    if (plan) plan.textContent = planLine(slotsOf(planN()).sort());
     for (const elId of ["tfPart", "booksPart", "stepRow", "stepNote"]) $(elId).style.display = read ? "none" : "";
     $("autoPart").style.display = read ? "" : "none";
     $("cutRow").style.display = read && !topics ? "" : "none";
@@ -760,21 +815,29 @@ async function showCycle(id) {
     $("tags").innerHTML = `<button type="button" class="chip${tags.size ? "" : " on"}" data-tag="">Все</button>` + list.map((t) => `<button type="button" class="chip${tags.has(t.id) ? " on" : ""}" data-tag="${esc(t.id)}">${esc(t.title)}</button>`).join("");
   };
   let booksTouched = s.books.length > 0;
-  const collect = () => {
+  const collect = (trialOn = isTrial()) => {
     const read = $("kind").value === "read";
     const step = read ? "ruku" : $("step").value;
     return {
-      ...s, ...ayahsOf(M), ...planOf(), ...(read ? cutOf($("cut").value) : {}), auto: read && (isTrial() || $("auto").checked), check: $("check").checked,
+      ...s, ...ayahsOf(M), ...planOf(), ...(read ? cutOf($("cut").value) : {}), auto: read && (trialOn || $("auto").checked), check: $("check").checked,
       mode: $("mode").value, tags: [...tags], prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
       ...(read && !WHOLE_CUTS.includes($("cut").value) ? { step: "ruku" } : { step: step === "ruku" || step === "themes" ? step : "ayahs", stepN: step === "ruku" || step === "themes" ? 1 : Number(step) }),
       books: booksTouched ? picked() : [], lessonBooks: [...root.querySelectorAll("[data-lesson]")].filter((b) => b.checked).map((b) => b.dataset.lesson),
-      once: null, read, lib: $("lib").checked, trial: isTrial(),
+      once: null, read, lib: $("lib").checked, trial: trialOn,
     };
   };
   // «Сохранить» видна, только когда что-то поменяли: сравниваем с тем, что пришло с сервера.
-  const snap = () => JSON.stringify([$("name").value.trim(), $("about").value.trim(), collect()]);
+  const snap = () => JSON.stringify(collect());
   let was = "";
-  const dirty = () => { if (idle) return; const d = snap() !== was; $("savebar").classList.toggle("show", d); root.classList.toggle("dirty", d); };
+  // Настройки незапущенного треда уходят к боту вместе с запуском, а до него их помнит это устройство, как форму нового
+  // треда (draft.js): «Назад» их не сбрасывает.
+  const own = `cycle.${id}`, fields = () => [...root.querySelectorAll('[data-fold="ayahs"] select, [data-fold="ayahs"] input, [data-fold="plan"] select, [data-fold="plan"] input')], plain = JSON.stringify(readForm(fields()));
+  const kept = idle && topics && loadForm(own);
+  if (kept) fillForm(fields(), kept); else saveForm(own);
+  const dirty = () => {
+    if (idle) { if (topics) { const f = readForm(fields()); saveForm(own, JSON.stringify(f) === plain ? null : f); } return; }
+    const d = snap() !== was; $("savebar").classList.toggle("show", d); root.classList.toggle("barred", d);
+  };
   paint(); paintTags(); was = snap();
   root.oninput = () => { paint(); dirty(); };
   root.onchange = () => { paint(); dirty(); };
@@ -823,24 +886,50 @@ async function showCycle(id) {
     } catch (e) { toast(e.message); }
     b.disabled = false; b.textContent = "Написать за меня";
   };
-  $("save").onclick = async () => {
-    const st = collect();
+  /** Настройки уходят к боту: `on` — тред собирает пробный ролик, иначе идёт сериями по расписанию. */
+  const commit = async (on) => {
+    const st = collect(on);
     if (!st.read && booksTouched && !st.books.length) return toast("Отметьте хотя бы одну книгу");
     if (st.books.length > 8) return toast("Не больше восьми книг");
-    const bad = ayahsError(M, st) || planError(); if (bad) return toast(bad);
+    const bad = ayahsError(M, st) || planError(on); if (bad) return toast(bad);
+    if (made && !on && !(await ask(`Запустить тред? ${planLine(st.times)}. ${st.check ? "Каждый ролик ждёт вашего «да» в «Публикациях»." : "Ролики выходят сами, без вашего «да»."}`))) return;
+    if (made && on && c.trial.reel && !(await ask("Собрать пробный ролик ещё раз? На этой странице новый встанет вместо нынешнего."))) return;
     if (st.trial && !idle && !(await ask("Вернуть тред к пробному ролику? Ролики серии, которые ждут вашего «да» или ещё собираются, уйдут. Понравится пробный — запустите тред снова, он пойдёт с первой темы."))) return;
     if (!c.hasTemplate && fresh) toast(`Настройки сохранены. Теперь выберите вид: ${st.trial ? "пробный ролик соберётся" : "тред запустится"} после этого`);
-    $("save").disabled = true;
+    lock(true);
     try {
-      const r = await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ name: $("name").value, about: $("about").value, settings: st }) });
+      await saving;
+      const r = await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ settings: st }) });
       // Пробный уже собирали: с сохранёнными настройками он собирается заново.
       if (st.trial && made) await api(`/factory/cycles/${id}/restart`, { method: "POST", body: "{}" });
       if (st.trial && r.status === "active") toast("Собираю пробный ролик. Через несколько минут он появится здесь и придёт в чат бота");
       else if (trial && r.status === "active") toast("Тред запущен. Первый ролик соберётся через несколько минут");
       else if (fresh && r.status === "active") toast("Тред запущен. Первые посты появятся в ленте через несколько минут"); else if (c.hasTemplate || !fresh) toast("Сохранено");
+      saveForm(own);
       HOME = null; await showCycle(id); window.scrollTo(0, 0);
-    } catch (e) { toast(e.message); $("save").disabled = false; }
+    } catch (e) { toast(e.message); lock(false); }
   };
+  const lock = (on) => { for (const x of ["save", "send", "again"]) if ($(x)) $(x).disabled = on; };
+  /** «Отправить пробный»: то же, что кнопка под роликом в чате бота. */
+  const sendTrial = async () => {
+    if (!(await ask("Отправить пробный ролик на YouTube? Он откроется только по ссылке, подписчики его не увидят."))) return;
+    lock(true);
+    try {
+      // Название и описание, которые только что набрали, уходят вместе с роликом.
+      await Promise.all([saving, texts?.save()]);
+      update(await api(`/factory/cycles/${id}/trial/send`, { method: "POST", body: "{}" }), HOME?.pipe ?? null);
+      toast("Загружаю на YouTube. Ссылка появится здесь и придёт в чат бота");
+    } catch (e) {
+      if (e.code !== "no_youtube") toast(e.message);
+      else if (await ask("YouTube не подключён. Открыть «Публикации», чтобы войти в него?")) return leave("/app/publish/?from=factory");
+    }
+    lock(false);
+  };
+  // У пробного треда внизу две кнопки, и обе делают то, что на них написано, что бы ни стояло в «Роликов в день».
+  $("save").onclick = () => commit(!made && isTrial());
+  $("send").onclick = () => (c.trial.step === "failed" ? commit(true) : sendTrial());
+  if (made) $("again").onclick = () => commit(true);
+  wireWords(c, () => texts?.renamed());
   const act = (elId, fn) => { const b = $(elId); if (b) b.onclick = () => fn().catch((e) => toast(e.message)); };
   const again = () => { HOME = null; return showCycle(id); };
   const wireRoad = (reel) => {
@@ -853,18 +942,29 @@ async function showCycle(id) {
     act("resumeTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "active" }) }); await again(); });
   };
   wireRoad(c.trial?.reel);
-  // Путь треда сам узнаёт новое раз в 20 секунд (пост подготовлен, ролик собран, ролик вышел); настройки не трогаются.
+  /** Новое с сервера: путь, текущая тема и кнопки внизу; настройки не трогаются. */
+  function update(c2, pipe) {
+    c.trial = c2.trial;
+    if (topics && JSON.stringify(c2.topics) !== JSON.stringify(c.topics)) { c.topics = c2.topics; $("topicNow").innerHTML = topicNow(c); $("topicsNext").innerHTML = topicsNext(c); }
+    const html = roadHtml(c2, pipe, M);
+    if (html !== road) { paintRoad(root.querySelector(".road"), road = html); wireRoad(c.trial?.reel); }
+    paint();
+  }
+  // Путь треда сам узнаёт новое раз в 20 секунд (пост подготовлен, ролик собран, ролик вышел). Пока пробный загружается на
+  // YouTube, ссылку ждут на этой странице: спрашиваем раз в 5 секунд.
   clearInterval(roadT);
+  let ticks = 0;
   roadT = setInterval(async () => {
     if (my !== turn) return clearInterval(roadT);
-    if (document.hidden) return;
+    if (document.hidden || (c.trial?.step !== "sending" && ++ticks % 4)) return;
     try {
       const [c2, h2] = await Promise.all([api(`/factory/cycles/${id}`), loadHome()]);
-      const box = root.querySelector(".road"), html = roadHtml(c2, h2?.pipe ?? null, M);
-      if (my !== turn || !box || html === road) return;
-      paintRoad(box, road = html); wireRoad(c2.trial?.reel);
+      if (my !== turn) return;
+      // Тред запустили в другом месте (в чате, на компьютере): страница у него другая.
+      if (Boolean(c2.trial) !== trial) return void again();
+      update(c2, h2?.pipe ?? null);
     } catch { /* сеть пропала: путь обновится в следующий раз */ }
-  }, 20_000);
+  }, 5_000);
   // Mi 2026-12-20: сбросить очередь и собрать посты по-новому (руку по темам, три шага). Готовые к выходу не трогаются.
   const restart = $("restart");
   if (restart) restart.onclick = async () => {
@@ -876,14 +976,16 @@ async function showCycle(id) {
     api(`/factory/cycles/${id}/restart`, { method: "POST", body: "{}" }).then((r) => { toast(c.auto ? (c.status === "paused" ? "Нажмите «Продолжить», и ролики соберутся заново" : "Ролики собираются заново. Первый придёт в чат бота через несколько минут") : `Удалено постов: ${r.dropped}. ${c.status === "paused" ? "Нажмите «Продолжить», и посты начнут собираться заново" : "Новые посты появятся в ленте через несколько минут"}`); return again(); }, (e) => { restart.disabled = false; toast(e.message); });
   };
   act("more", async () => { await api(`/factory/cycles/${id}/more`, { method: "POST", body: "{}" }); toast(topics ? "Собираю ещё один ролик. Через несколько минут он придёт в чат бота" : "Готовлю ещё один пост. Он появится в ленте через несколько минут"); await again(); });
-  wireDelete(c, `Удалить тред «${c.name}» и все его посты? Вернуть будет нельзя.`, list);
+  wireDelete(c, () => `Удалить тред «${c.name}» и все его посты? Вернуть будет нельзя.`, list);
 }
 
 // ---------- переходы ----------
 /** Какой экран стоит за адресом. */
 function route() {
   const q = new URLSearchParams(location.search), s = q.get("s");
-  root.oninput = root.onchange = null; root.classList.remove("dirty");
+  // Уходят со страницы треда: недописанное название сохраняется, списки ждут его ответа (`loadHome`).
+  keepWords?.(); keepWords = null;
+  root.oninput = root.onchange = null; root.classList.remove("barred");
   if (q.get("cycle")) return showCycle(q.get("cycle"));
   if (s === "topics") return q.get("new") ? showNewTopics() : showTopics();
   if (s === "threads") return q.get("new") ? showNewThread() : showThreads();
@@ -938,7 +1040,8 @@ root.addEventListener("click", (e) => {
 // Пока бот готовит посты, списки сами узнают новое раз в 20 секунд; вернулись на страницу — сразу.
 const refresh = () => { if (live && !document.hidden && HOME) route().catch(() => {}); };
 setInterval(() => { if (HOME && sum(HOME.cycles, "preparing") + sum(HOME.cycles, "wait")) refresh(); }, 20_000);
-document.addEventListener("visibilitychange", refresh);
+document.addEventListener("visibilitychange", () => { if (document.hidden) keepWords?.({ keepalive: true }); else refresh(); });
+addEventListener("pagehide", () => keepWords?.({ keepalive: true }));
 
 async function start() {
   // Ссылка из бота (?k=) меняется на пропуск для этого браузера и уходит из адреса (webpass.js).

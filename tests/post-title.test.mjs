@@ -9,13 +9,13 @@ import * as bot from "../apps/worker/src/lib/publish-template.ts";
 const read = (p) => readFileSync(new URL(`../apps/worker/public/app/${p}`, import.meta.url), "utf8");
 const ids = bot.TITLE_FIELDS.map((f) => f.id), all = bot.TEMPLATE_FIELDS.map((f) => f.id);
 const T = bot.TOPICS_TITLE;
-const V = { "тема": "Спор о великой вести", "номер суры": "Сура 78", "название суры": "Ан-Наба", "аяты": "аяты 1–5", "чтец": "Мишари Рашид" };
+const V = { "название треда": "Коран по темам", "тема": "Спор о великой вести", "номер суры": "Сура 78", "название суры": "Ан-Наба", "аяты": "аяты 1–5", "чтец": "Мишари Рашид" };
 const orders = (a) => (a.length < 2 ? [a] : a.flatMap((x, i) => orders([...a.slice(0, i), ...a.slice(i + 1)]).map((p) => [x, ...p])));
 
 test("страница считает название так же, как бот: с любыми вставками, пустыми данными и длинной темой", () => {
-  const titles = [T, "{тема}", "{Тема} — {ЧТЕЦ}", "«{тема}» ({аяты})", "Сура ({название суры}, {аяты})", "{номер суры}: {название суры}; {аяты} | {чтец}", "Без вставок", "{нет такой} · {тема}", "слово ".repeat(33), "Коран, {тема}, {аяты}, конец"];
+  const titles = [T, "{тема}", "{Тема} — {ЧТЕЦ}", "«{тема}» ({аяты})", "Сура ({название суры}, {аяты})", "{номер суры}: {название суры}; {аяты} | {чтец}", "Без вставок", "{нет такой} · {тема}", "слово ".repeat(33), "Коран, {тема}, {аяты}, конец", "{Название  треда} | {тема}", "{тема} — {название треда}"];
   const long = "О том, как человек спорит, сомневается и просит доказательств, хотя знаки вокруг него и в нём самом";
-  for (const t of titles) for (let mask = 0; mask < 32; mask++) for (const theme of [V["тема"], long]) {
+  for (const t of titles) for (let mask = 0; mask < 1 << ids.length; mask++) for (const theme of [V["тема"], long]) {
     const v = Object.fromEntries(ids.map((id, i) => [id, mask >> i & 1 ? "" : id === "тема" ? theme : V[id]]));
     const out = fillTitle(t, v);
     assert.equal(out, bot.fillTitle(t, v), `${t} / ${mask}`);
@@ -26,13 +26,21 @@ test("страница считает название так же, как бо�
 });
 
 test("вставки в названии: снял и поставил в любом порядке — текст прежний, лишних знаков не остаётся", () => {
-  const four = ids.slice(0, 4);
-  for (let mask = 1; mask < 16; mask++) for (const off of orders(four.filter((_, i) => mask >> i & 1))) for (const on of orders(off)) {
+  const five = ids.slice(0, 5);
+  assert.deepEqual(five, ["название треда", "тема", "номер суры", "название суры", "аяты"], "порядок капсул — порядок слов в нашем названии");
+  for (let mask = 1; mask < 32; mask++) for (const off of orders(five.filter((_, i) => mask >> i & 1))) for (const on of orders(off)) {
     const less = off.reduce((t, x) => dropFromTitle(t, x, ids), T);
     assert.doesNotMatch(less, / {2}|^[\s·,:]|[·,]$/, less);
     assert.equal(on.reduce((t, x) => addToTitle(t, x, ids), less), T, `${off} / ${on}`);
   }
-  assert.equal(dropFromTitle(T, "тема", ids), "Коран по темам: {номер суры} {название суры}, {аяты}");
+  assert.equal(dropFromTitle(T, "тема", ids), "{название треда}: {номер суры} {название суры}, {аяты}");
+  assert.equal(dropFromTitle(T, "название треда", ids), "{тема} · {номер суры} {название суры}, {аяты}");
+  // Название треда уже набрано словами: вставка встаёт на их место, а не вторым таким же названием рядом.
+  const name = (t) => addToTitle(t, "название треда", ids, "Коран по темам");
+  assert.equal(name("Коран по темам: {тема}"), "{название треда}: {тема}");
+  assert.equal(name("{тема} · коран  по темам"), "{тема} · {название треда}");
+  assert.equal(name("Коран по темам и сурам: {тема}"), "{название треда}: Коран по темам и сурам: {тема}", "часть чужих слов — не название");
+  assert.equal(name("{тема}"), "{название треда}: {тема}");
   assert.equal(addToTitle(T, "чтец", ids), `${T} · {чтец}`);
   // Свои слова человека остаются.
   assert.equal(dropFromTitle("Читает {чтец}: {тема}", "чтец", ids), "Читает: {тема}");

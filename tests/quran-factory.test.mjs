@@ -133,7 +133,7 @@ test("роликов в день от одного до пяти (Mi 2026-12-24)
   // Те же строки у нового раздела, у «Нового треда» и на странице созданного треда.
   assert.equal([...cyc.matchAll(/planRows\((?:M\.defaults|d|s)\.times[,)]/g)].length, 3);
   assert.match(cyc, /days = Math\.ceil\(p\.n \/ many\)/, "счёт «на сколько дней» идёт по выбранному числу");
-  assert.equal([...cyc.matchAll(/planError\(\)/g)].length, 3, "два ролика на одно время не сохраняются");
+  assert.equal([...cyc.matchAll(/ planError\((?:on)?\)/g)].length, 3, "два ролика на одно время не сохраняются");
 });
 
 test("память формы (Mi 2026-12-24: «то, что я настраиваю, оно сбрасывается»): выбранное остаётся после «Назад» и закрытия", () => {
@@ -209,12 +209,8 @@ test("«Пробный ролик» и в настройках уже созда
   assert.match(page, /planRows\(s\.times, c\.canTrial, trial\)/, "та же строка, что в форме; у пробного треда он и выбран");
   assert.match(cyc, /on \? TRIAL : times\.length\)/);
   assert.match(readFileSync(new URL("../apps/worker/src/factory/api.ts", import.meta.url), "utf8"), /canTrial: c\.settings\.trial \|\| c\.status === "draft" \|\| !\(await seriesOn\(env, c\)\)/, "можно ли его выбрать, решает сервер");
-  assert.match(page, /lib: \$\("lib"\)\.checked, trial: isTrial\(\),/, "что выбрано, то и сохраняется: число снимает пометку, и серия идёт с первой темы");
-  assert.match(page, /auto: read && \(isTrial\(\) \|\| \$\("auto"\)\.checked\)/, "пробный всегда собирает сам тред");
+  assert.match(page, /const collect = \(trialOn = isTrial\(\)\) =>[\s\S]*?auto: read && \(trialOn \|\| \$\("auto"\)\.checked\)[\s\S]*?lib: \$\("lib"\)\.checked, trial: trialOn,/, "что выбрано, то и сохраняется; пробный всегда собирает сам тред");
   assert.match(page, /for \(const elId of \["ahead", "auto"\]\) \$\(elId\)\.closest\("\.li"\)\.hidden = tryOut;/, "вместе со временем убирается и запас");
-  // Главная кнопка говорит и делает то, что выбрано: раньше у пробного треда стояло «1» и «Запустить тред».
-  assert.match(page, /\$\("save"\)\.textContent = tryOut \? \(made \? "Собрать пробный ещё раз" : "Собрать пробный ролик"\) : idle \? "Запустить тред" : "Сохранить настройки";/);
-  assert.equal([...page.matchAll(/id="save"/g)].length, 2, "одна кнопка: под настройками или в полоске внизу у идущего треда");
   assert.match(page, /if \(st\.trial && made\) await api\(`\/factory\/cycles\/\$\{id\}\/restart`/, "не понравился — собирается ещё раз с сохранёнными настройками");
   assert.match(page, /if \(st\.trial && !idle && !\(await ask\("Вернуть тред к пробному ролику\?/, "у идущего треда ролики серии уходят из очереди: сначала вопрос");
   assert.match(cyc, /series_on: "/, "ролик серии одобрили, пока страница была открыта: сказано, почему нельзя");
@@ -222,9 +218,80 @@ test("«Пробный ролик» и в настройках уже созда
   for (const [, text] of page.matchAll(/ask\("([^"]+)"\)/g)) assert.ok(text.length <= 256, `${text.length}: ${text}`);
 });
 
+test("кнопки «Отправить пробный» и «Запустить тред» на странице треда всегда на виду (Mi 2026-12-24: «самой кнопки „Отправить“ или „Запустить“ нету»)", () => {
+  const page = cyc.slice(cyc.indexOf("async function showCycle("), cyc.indexOf("// ---------- переходы ----------"));
+  assert.match(page, /<div class="savebar\$\{idle \? " show" : ""\}" id="savebar"><div><button type="button" id="save" class="make"><\/button><button type="button" id="send" class="make" hidden><\/button>/, "у нижнего края, пока тред не запущен, и золотая справа");
+  assert.match(page, /\$\("save"\)\.textContent = tryOut && !made \? "Собрать пробный ролик" : idle \? "Запустить тред" : "Сохранить настройки";/, "пробный уже собран — запуск виден, что бы ни стояло в «Роликов в день»");
+  assert.match(page, /\$\("save"\)\.onclick = \(\) => commit\(!made && isTrial\(\)\);/);
+  assert.match(page, /\$\("send"\)\.onclick = \(\) => \(c\.trial\.step === "failed" \? commit\(true\) : sendTrial\(\)\);/);
+  // Что предлагается на каждом шаге пробного. Пока он собирается или уже ушёл, отправлять нечего.
+  const send = new Function(`${/const SEND = \{[^}]+\};/.exec(cyc)[0]} return SEND;`)();
+  assert.deepEqual(send, { ready: "Отправить пробный", error: "Отправить ещё раз", failed: "Собрать ещё раз" });
+  // Запуск и отправка видны зрителям или подписчикам: перед ними вопрос, и отправляет только сервер по нажатию.
+  assert.match(page, /if \(made && !on && !\(await ask\(`Запустить тред\? \$\{planLine\(st\.times\)\}/);
+  assert.match(page, /if \(!\(await ask\("Отправить пробный ролик на YouTube\?[^"]+"\)\)\) return;/);
+  assert.equal([...cyc.matchAll(/\/trial\/send/g)].length, 1, "сама страница пробный не отправляет");
+  const line = new Function("plural", "listTimes", `${/const planLine = [^\n]+/.exec(cyc)[0]} return planLine;`)((n, a, b, c) => (n % 10 === 1 ? a : n % 10 < 5 && n % 10 ? b : c), listTimes);
+  assert.deepEqual([["12:00"], ["12:00", "20:00"], DAY_TIMES[4]].map(line), ["1 ролик в день, в 12:00", "2 ролика в день: 12:00 и 20:00", "5 роликов в день: 08:00, 11:00, 14:00, 17:00 и 20:00"]);
+});
+
+test("название треда сохраняется галочкой в поле, клавишей «Готово» и само при «Назад» (Mi 2026-12-24: «нету кнопки „Сохранить“. Когда делаешь шаг назад, то не меняется название»)", async () => {
+  assert.match(cyc, /enterkeyhint="done" \/><button type="button" id="nameOk" class="ok" aria-label="Сохранить название" disabled>\$\{CHECK\}<\/button>/, "значок стоит в самом поле");
+  assert.match(cyc, /function route\(\) \{[\s\S]{0,260}keepWords\?\.\(\); keepWords = null;/, "ушли на другой экран");
+  assert.match(cyc, /async function loadHome\(\) \{ await saving;/, "список ждёт сохранённого названия");
+  assert.match(cyc, /addEventListener\("pagehide", \(\) => keepWords\?\.\(\{ keepalive: true \}\)\);/, "закрыли приложение");
+  const field = (value) => ({ value, isConnected: true, disabled: true, blur() { this.onblur(); } });
+  const open = (answer) => {
+    const els = { name: field("Коран по темам"), nameOk: {}, about: field("") }, h1 = {}, w = {
+      $: (id) => els[id], els, h1, c: { id: "c1", name: "Коран по темам", about: "" }, HOME: { cycles: [{ id: "c1", name: "Коран по темам" }] }, root: { querySelector: () => h1 }, nb: (x) => x,
+      sent: [], said: [], renamed: 0, saving: Promise.resolve(), keepWords: null,
+      api: async (path, init) => { w.sent.push([path, init.method, JSON.parse(init.body), init.keepalive]); await answer?.(); }, toast: (t) => w.said.push(t),
+    };
+    const src = cyc.slice(cyc.indexOf("function wireWords("), cyc.indexOf("async function showCycle("));
+    new Function("w", `with (w) { ${src} wireWords(c, () => { renamed++; }); }`)(w);
+    els.name.type = (t) => { els.name.value = t; els.name.oninput(); };
+    return w;
+  };
+  let w = open();
+  w.els.name.oninput(); assert.equal(w.els.nameOk.disabled, true, "сохранять нечего — значок серый");
+  w.els.name.type("  Коран "); assert.equal(w.els.nameOk.disabled, false);
+  w.els.nameOk.onclick();
+  assert.deepEqual([w.h1.innerHTML, w.HOME.cycles[0].name, w.els.nameOk.disabled], ["Коран", "Коран", true], "заголовок и список меняются сразу");
+  await w.saving;
+  assert.deepEqual([w.sent, w.said, w.renamed], [[["/factory/cycles/c1", "PUT", { name: "Коран" }, undefined]], ["Название сохранено"], 1]);
+  w.els.name.onblur(); await w.saving; assert.equal(w.sent.length, 1, "то же название второй раз не уходит");
+  w.els.name.type("Коран по темам"); w.els.name.onkeydown({ key: "Enter", preventDefault() {} }); await w.saving;
+  assert.equal(w.sent[1][2].name, "Коран по темам", "клавиша «Готово»");
+  w.els.name.type(" "); w.els.name.onblur(); await w.saving;
+  assert.deepEqual([w.els.name.value, w.sent.length], ["Коран по темам", 2], "без названия тред не остаётся");
+  w.els.name.type("Коран каждый день"); w.els.about.value = "для себя"; w.keepWords(); await w.saving;
+  assert.deepEqual(w.sent[2][2], { name: "Коран каждый день", about: "для себя" }, "«Назад» сразу после набора");
+  // Связи нет: на странице снова прежнее, и сказано, что не сохранилось.
+  w = open(async () => { throw new Error("Failed to fetch"); });
+  w.els.name.type("Коран"); w.els.nameOk.onclick(); await w.saving;
+  assert.deepEqual([w.c.name, w.h1.innerHTML, w.els.name.value, w.els.nameOk.disabled, w.said], ["Коран по темам", "Коран по темам", "Коран", false, ["Не сохранилось: нет связи. Попробуйте ещё раз."]]);
+});
+
+test("новые треды появляются снизу, а текущая тема стоит отдельно от следующих (Mi 2026-12-24)", () => {
+  const split = new Function("isOnce", "isTopics", "isPick", `${cyc.slice(cyc.indexOf("function split("), cyc.indexOf("// «Назад» у каждого экрана одна"))} return split;`)((c) => c.once, (c) => c.topics, (c) => c.pick);
+  const newest = [{ id: 4, topics: 1 }, { id: 3 }, { id: 2, topics: 1 }, { id: 1 }, { id: 9, once: 1 }, { id: 8, once: 1 }], ids = (l) => l.map((c) => c.id);
+  const s = split(newest);
+  assert.deepEqual([ids(s.topics), ids(s.series), ids(s.onces)], [[2, 4], [1, 3], [9, 8]], "сервер отдаёт новые первыми");
+  assert.deepEqual(ids(newest), [4, 3, 2, 1, 9, 8], "сам ответ не переставляется");
+  // «Мелким шрифтом написать текущая тема… чтобы она даже не повлияла на разметку».
+  const css = read("factory/cycles.css");
+  assert.match(cyc, /<small class="one">текущая: <b>\$\{esc\(c\.topics\.now\)\}<\/b><\/small>/);
+  assert.match(cyc, /c\.topics\.now \? "Следующие темы" : "Первые темы"/, "у незапущенного треда текущей ещё нет");
+  assert.match(css, /\.fzp \.fold-h:has\(\.one\) \{ padding-top: 0; padding-bottom: 0; \}/, "заголовок остаётся ростом с соседние");
+  // Названия у тредов могут совпасть: строкой ниже стоят суры.
+  const line = new Function("TRIAL_STEP", `${cyc.slice(cyc.indexOf("const topicsLine = "), cyc.indexOf("async function showTopics("))} return topicsLine;`)({ ready: [0, 0, "готов"] });
+  const topics = { place: "Суры 78–114", total: 100 }, counts = { out: 3 };
+  assert.deepEqual([{ topics, counts, trial: { step: "ready" } }, { topics, counts, status: "active" }, { topics, counts, status: "draft" }].map(line), ["Суры 78–114 · пробный ролик готов", "Суры 78–114 · идёт · вышло 3 из 100", "Суры 78–114 · не запущен"]);
+});
+
 test("готовый «Пробный ролик» раскрывается прямо на странице треда (Mi 2026-12-24: «такой же кликабельный раздел… и там был ролик… данные… верхний правый угол можно полностью открыть на весь экран»)", () => {
   const tr = read("factory/trialreel.js"), mv = read("mediaviewer.js"), css = read("factory/cycles.css");
-  assert.match(cyc, /t\.reel \? reelStep\(esc\(t\.reel\.job\), t\.step, url, stepHead\(/, "есть готовый ролик — строка раскрывается");
+  assert.match(cyc, /t\.reel \? reelStep\(esc\(t\.reel\.job\), url, stepHead\(/, "есть готовый ролик — строка раскрывается");
   assert.match(cyc, /: step\(mk, "Пробный ролик", esc\(text\(t\.error\)\), url\)\)/, "ещё собирается или ролика уже нет — обычная строка, вышедший ведёт на YouTube");
   assert.match(tr, /<button type="button" class="rs" aria-expanded="false">\$\{head\}<i class="chev"><\/i><\/button><div class="fold-b" inert>/, "та же строка, что у «Чтец и вид», закрытая часть недоступна");
   // Файл играет из хранилища по ссылке: предел Telegram (50 МБ) ему не мешает.
@@ -246,7 +313,7 @@ test("путь треда обновляется по шагам: раскрыт
   const el = (html, dataset = {}) => ({ outerHTML: html, dataset, firstElementChild: { innerHTML: html }, replaceWith(x) { this.gone = x; } });
   const paint = (now, next) => {
     const road = { children: now, replaceWith(x) { this.gone = x; } }, fresh = { children: next };
-    new Function("document", `${cyc.slice(cyc.indexOf("function paintRoad("), cyc.indexOf("/** Ближайшие темы треда"))}; return paintRoad;`)({ createElement: () => ({ content: { firstElementChild: fresh } }) })(road, "");
+    new Function("document", `${cyc.slice(cyc.indexOf("function paintRoad("), cyc.indexOf("/**\n * Ближайшие темы треда"))}; return paintRoad;`)({ createElement: () => ({ content: { firstElementChild: fresh } }) })(road, "");
     return road;
   };
   const look = el("вид"), reel = el("готов", { reel: "j1", step: "ready", on: "1" }), launch = el("запуск");

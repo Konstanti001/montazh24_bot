@@ -4,7 +4,7 @@
 // что вышло, видно тут же на ролике («Как в YouTube», ../ytlayer.js) или строкой под полем. Кнопки «Сохранить» нет:
 // набранное сохраняется само.
 import { shortsLayer } from "../ytlayer.js?v=20261224post";
-import { addToText, addToTitle, dropFromText, dropFromTitle, fieldsIn, fillTitle, plain, solid, titleLength, wholeFields } from "./posttitle.js?v=20261224post";
+import { addToText, addToTitle, dropFromText, dropFromTitle, fieldsIn, fillTitle, plain, solid, titleLength, wholeFields } from "./posttitle.js?v=20261224name";
 
 const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const SAVE_MS = 700; // пауза в наборе, после которой текст сохраняется
@@ -81,7 +81,10 @@ function pillField({ name, max, line, drop, fields }, edited, left) {
   };
 }
 
-/** `api`, `toast`, `ask` — страницы. Ответ: { el, layer }: сам блок и экран YouTube для проигрывателя. */
+/**
+ * `api`, `toast`, `ask` — страницы. Ответ: сам блок `el` и экран YouTube для проигрывателя `layer`; `save()` — отправить
+ * недописанное сейчас, `renamed()` — у треда новое название: вставка на ролике и в примерах следует за ним.
+ */
 export function postTexts(id, { api, toast, ask }) {
   const el = document.createElement("div"), layer = shortsLayer(), url = `/factory/cycles/${id}/post`;
   el.className = "po";
@@ -154,7 +157,7 @@ export function postTexts(id, { api, toast, ask }) {
       b.onpointerdown = b.onmousedown = (e) => e.preventDefault();
       b.onclick = () => {
         const k = b.dataset.in, x = b.dataset.f, ids = view[k].fields.map((y) => y.id), t = f[k].text, on = f[k].has(x), one = view[k].fields.find((y) => y.id === x);
-        if (k === "title") put(k, on ? dropFromTitle(t, x, ids) : addToTitle(t, x, ids));
+        if (k === "title") put(k, on ? dropFromTitle(t, x, ids) : addToTitle(t, x, ids, one.value));
         else if (on) put(k, dropFromText(t, x, ids)); else put(k, ...addToText(t, x, f[k].caret));
         if (!on && !one.value) toast(`«${one.name}» у этого ролика пусто: бот пропустит эту вставку`);
       };
@@ -180,8 +183,9 @@ export function postTexts(id, { api, toast, ask }) {
       el.lastChild.onclick = load;
     });
   };
+  const renamed = () => (view ? chain = chain.then(() => api(url)).then((v) => { view = v; show(); }, () => { /* без связи покажет в другой раз */ }) : load());
   flush?.(); flush = save;
   load();
   api("/factory/channel").then((r) => layer.update({ channel: r.channel }), () => { /* без канала — его буква */ });
-  return { el, layer };
+  return { el, layer, save, renamed };
 }

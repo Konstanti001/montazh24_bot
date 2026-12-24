@@ -97,15 +97,15 @@ const surahTag = (n: number) => {
  * the posts. Renamed or written anew, the reels that are not out yet still get it.
  */
 export type ReelJob = Pick<JobRow, "text_spec"> & { reciter_now?: string | null; thread_now?: string | null };
-/** The post of a «Коран по темам» thread: the topic of this very reel and the thread's own title and description (null: ours). */
-export interface ThreadPost { theme: string | null; title: string | null; text: string | null }
+/** The post of a «Коран по темам» thread: the topic of this very reel, the thread's name and its own title and description (null: ours). */
+export interface ThreadPost { name: string | null; theme: string | null; title: string | null; text: string | null }
 /** SQL: how the uploaded reciter `id` (an SQL expression) is called now; NULL for ours and for a deleted one. */
 export const reciterNow = (id: string) => `COALESCE((SELECT name_ru FROM own_reciters WHERE id = ${id}),
   (SELECT COALESCE(NULLIF(name_ru, ''), NULLIF(name_ar, ''), 'Своя запись') FROM quran_recordings WHERE reciter_id = ${id}),
   (SELECT COALESCE(NULLIF(name_ru, ''), NULLIF(name_ar, ''), 'Запись из коллекции') FROM quran_collection WHERE reciter_id = ${id}))`;
 /** SQL: the thread a job `j` was made in: by its place in the queue, or by its trial upload. */
 const QUEUED = (col: string) => `(SELECT q.${col} FROM publish_queue q WHERE q.job_id = j.id AND q.post_id IS NOT NULL ORDER BY q.created_at DESC LIMIT 1)`;
-const JOB_THREAD = `(SELECT json_object('title', json_extract(c.settings, '$.post.title'), 'text', json_extract(c.settings, '$.post.text'),
+const JOB_THREAD = `(SELECT json_object('name', c.name, 'title', json_extract(c.settings, '$.post.title'), 'text', json_extract(c.settings, '$.post.text'),
     'theme', COALESCE((SELECT json_extract(f.content, '$.theme.title') FROM factory_posts f WHERE f.id = ${QUEUED("post_id")}),
       CASE WHEN json_extract(c.settings, '$.trial') = 1 THEN (SELECT json_extract(f.content, '$.theme.title') FROM factory_posts f WHERE f.cycle_id = c.id ORDER BY f.n DESC LIMIT 1) END))
   FROM factory_cycles c WHERE c.id = COALESCE(${QUEUED("lane")}, (SELECT t.trial FROM publications t WHERE t.job_id = j.id AND t.trial IS NOT NULL LIMIT 1))
@@ -157,6 +157,7 @@ export function postValues(job: ReelJob, src: LinkSource, site: string | null = 
 
     const named = q.read !== "tr" ? shownReciter(reciterOf(q, job.reciter_now)) : "";
     const book = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir]?.title.replace(/\s*\(.*\)$/, "") : undefined;
+    const thread = threadPost(job);
     const books = q.books?.length ? `По тафсирам: ${q.books.slice(0, 4).join(", ")}${q.books.length > 4 ? " и другие" : ""}`
       : book && !isDalilId(q.dalil) ? (/^(Тафсир|Хадисы)/.test(book) ? book : `Тафсир: ${book}`) : "";
 
@@ -164,7 +165,8 @@ export function postValues(job: ReelJob, src: LinkSource, site: string | null = 
       "сура": placeName(own), "мысль": thought, "источники": isDalilId(q.dalil) ? dalilLink(q.dalil, src) : "", "чтец": named, "тафсир": books,
       "сайт": site ?? reelsLink(src), "бот": reelsLink(src),
       "хэштеги": ["#Коран", ...(tafsir ? ["#Тафсир"] : []), surahTag(at[0]!.n), "#Ислам"].join(" "),
-      "тема": (threadPost(job)?.theme || themeName(q, q.ayahs, own)).replace(/\s+/g, " ").trim(),
+      "название треда": thread?.name ?? "",
+      "тема": (thread?.theme || themeName(q, q.ayahs, own)).replace(/\s+/g, " ").trim(),
       // For a title each part stands by itself; the ayahs of several surahs would not say whose they are.
       "номер суры": `${surahWord(at)} ${at.map((x) => x.n).join(" и ")}`, "название суры": at.map((x) => x.name).join(" и "), "аяты": at.length === 1 ? at[0]!.ayahs : "",
     };

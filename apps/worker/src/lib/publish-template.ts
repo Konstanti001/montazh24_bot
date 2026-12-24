@@ -24,23 +24,31 @@ export const TEMPLATE_FIELDS = [
   { id: "хэштеги", name: "Хэштеги" },
 ] as const;
 /**
+ * The name of the thread the reel was made in (Mi 2026-12-24: «я создаю тред, который называется „Коран по темам“… поменяю
+ * название, просто напишу „Коран“, значит автоподстановка будет „Коран“»). Empty for a reel of no such thread.
+ */
+const THREAD_FIELD = { id: "название треда", name: "Название треда" } as const;
+/**
  * The insertions of a title (Mi 2026-12-24: «чтобы подстановки были, чтобы можно было выбрать»): every one stands by itself
  * («Сура 78», «Ан-Наба», «аяты 1–5»), so any of them can be left out. The page keeps the same order (`posttitle.js`).
  */
 export const TITLE_FIELDS = [
+  THREAD_FIELD,
   { id: "тема", name: "Тема" },
   { id: "номер суры", name: "Номер суры" },
   { id: "название суры", name: "Название суры" },
   { id: "аяты", name: "Аяты" },
   { id: "чтец", name: "Чтец" },
 ] as const;
+/** The insertions of a description a thread has of its own: those of the common template and the thread's name. */
+export const THREAD_TEXT_FIELDS = [THREAD_FIELD, ...TEMPLATE_FIELDS] as const;
 export type PostField = (typeof TEMPLATE_FIELDS)[number]["id"] | (typeof TITLE_FIELDS)[number]["id"];
 export type PostValues = Record<PostField, string>;
 export const TEMPLATE_MAX = 900, SITE_MAX = 200;
 /** YouTube takes 100 letters of a title; the other platforms are given the same one. */
 export const TITLE_MAX = 100;
-/** The title of every reel of a «Коран по темам» thread until the owner writes another one (Mi 2026-12-24: «везде в ролике должно быть название „Коран по темам“»). */
-export const TOPICS_TITLE = "Коран по темам: {тема} · {номер суры} {название суры}, {аяты}";
+/** The title of every reel of a «Коран по темам» thread until the owner writes another one (Mi 2026-12-24: «везде в ролике должно быть название „Коран по темам“»): it begins with the name of the thread. */
+export const TOPICS_TITLE = "{название треда}: {тема} · {номер суры} {название суры}, {аяты}";
 
 const HEAD = "{сура}\n{мысль}\n\nИсточники и тафсир этого ролика: {источники}\n\nЧтец: {чтец}\n{тафсир}";
 /** Anyone's channel: nothing about the owner of the bot. */

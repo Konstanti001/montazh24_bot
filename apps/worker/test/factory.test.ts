@@ -924,8 +924,12 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     await json(`/factory/cycles/${c.id}/template`, look("ru.kuliev"), "PUT");
     let v = await view();
     assert.deepEqual([v.status, v.trial.step, v.topics.left], ["active", "build", 6], "вид одобрен — собирается; тему у серии проба не занимает");
+    // Mi 2026-12-24: «сейчас текущая тема подписана как следующие темы» — она стоит отдельно, следующих видно три.
+    assert.deepEqual([v.topics.place, v.topics.now, v.topics.next.map((t: any) => t.name)], ["Ан-Наба", "Спор о великой вести", ["Знамения творения земли", "День воздаяния", "Геенна для преступивших"]]);
     await build(false);
     assert.deepEqual((await view()).trial, { step: "build", url: null, error: null, reel: null }, "ролика ещё нет — смотреть нечего");
+    const send = (user: number) => call(`/factory/cycles/${c.id}/trial/send`, user, {}), early = await send(OWNER);
+    assert.deepEqual([early.status, ((await early.json()) as any).error, (await send(USER)).status], [409, "trial_not_ready", 403], "отправлять нечего, а чужой и не отправит");
     await build(); await build(); await build();
     assert.deepEqual(posts(), [{ n: 1, at: "78:1", state: "ready" }], "сколько бы движок ни ходил, ролик один");
     assert.equal(asked.quotes + asked.pick + (asked.write ?? 0), 0);
@@ -962,9 +966,12 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     assert.deepEqual([v.status, v.trial, v.settings.trial, v.reserve], ["active", undefined, false, 4]);
     for (let i = 0; i < 8; i++) await build();
     assert.deepEqual(posts().map((p) => p.at), ["78:1", "78:6", "78:17", "78:21"], "первая тема не считается вышедшей");
+    v = await view();
+    assert.deepEqual([v.topics.now, v.topics.next.map((t: any) => `${t.surah}:${t.from}`)], ["Геенна для преступивших", ["78:31", "78:37"]], "у идущего треда текущая — та, которую он взял последней");
     assert.deepEqual(db.prepare(`SELECT title, hold FROM publish_queue ORDER BY ord LIMIT 1`).all().map((r: any) => ({ ...r })), [{ title: null, hold: 1 }]);
     assert.equal(queued(), 4);
     assert.equal(pubs().filter((p) => p.trial).length, 3, "серия новых пробных не заводит");
+    assert.equal((await send(OWNER)).status, 404, "серия идёт: пробного у треда нет");
   } finally { restore(); }
 });
 
@@ -984,8 +991,8 @@ test("«Название и описание роликов» (Mi 2026-12-24: «
 
     // Ролика ещё нет: пример собран на теме, с которой тред начнёт.
     let v = await json(url);
-    assert.deepEqual([v.title.text, v.title.own, v.title.max, v.text.own], ["Коран по темам: {тема} · {номер суры} {название суры}, {аяты}", false, 100, false]);
-    assert.deepEqual(v.title.fields.map((f: any) => [f.id, f.value]), [["тема", "Спор о великой вести"], ["номер суры", "Сура 78"], ["название суры", "Ан-Наба"], ["аяты", "аяты 1–5"], ["чтец", "Махмуд Халиль аль-Хусари"]]);
+    assert.deepEqual([v.title.text, v.title.own, v.title.max, v.text.own], ["{название треда}: {тема} · {номер суры} {название суры}, {аяты}", false, 100, false]);
+    assert.deepEqual(v.title.fields.map((f: any) => [f.id, f.value]), [["название треда", "Коран по темам"], ["тема", "Спор о великой вести"], ["номер суры", "Сура 78"], ["название суры", "Ан-Наба"], ["аяты", "аяты 1–5"], ["чтец", "Махмуд Халиль аль-Хусари"]]);
     assert.equal(v.youtube.title, "Коран по темам: Спор о великой вести · Сура 78 Ан-Наба, аяты 1–5");
     assert.match(v.youtube.description, /^Сура Ан-Наба, аяты 1–5\n[^]*#Коран #АнНаба #Ислам #Shorts$/);
     assert.deepEqual(v.text.fields.filter((f: any) => !f.value).map((f: any) => f.id), ["мысль", "источники", "тафсир"], "чего у ролика нет, видно на странице");
@@ -997,7 +1004,7 @@ test("«Название и описание роликов» (Mi 2026-12-24: «
     // Опечатка во вставке ничего не меняет и называется по имени.
     const bad = await call(url, OWNER, { title: "{имя}" }, "PUT");
     assert.equal(bad.status, 400);
-    assert.match(((await bad.json()) as any).detail, /Такой вставки нет: \{имя\}\. Есть \{тема\}, \{номер суры\}/);
+    assert.match(((await bad.json()) as any).detail, /Такой вставки нет: \{имя\}\. Есть \{название треда\}, \{тема\}, \{номер суры\}/);
     assert.equal((await json(url)).title.text, "Тема: {тема} ({Название суры})");
     assert.equal((await call(url, OWNER, { title: "я".repeat(201) }, "PUT")).status, 400);
     assert.deepEqual([(await call(url, USER)).status, (await call(url, USER, { title: "x" }, "PUT")).status], [403, 403]);
@@ -1018,6 +1025,11 @@ test("«Название и описание роликов» (Mi 2026-12-24: «
     v = await json(url, { title: "", text: null }, "PUT");
     assert.deepEqual([v.title.own, v.text.own, v.youtube.title], [false, false, "Коран по темам: Знамения творения земли · Сура 78 Ан-Наба, аяты 6–16"], "пример — на последнем ролике треда");
     assert.deepEqual((await queue()).map((t) => t.title), ["Моё название", "Коран по темам: Знамения творения земли · Сура 78 Ан-Наба, аяты 6–16"]);
+    // Тред переименовали (Mi 2026-12-24: «просто напишу „Коран“, то значит автоподстановка будет „Коран“»): за ним и ролики.
+    assert.equal((await json(`/factory/cycles/${c.id}`, { name: "Коран" }, "PUT")).name, "Коран");
+    assert.equal((await json(url)).youtube.title, "Коран: Знамения творения земли · Сура 78 Ан-Наба, аяты 6–16");
+    assert.deepEqual((await queue()).map((t) => t.title), ["Моё название", "Коран: Знамения творения земли · Сура 78 Ан-Наба, аяты 6–16"], "вписанное ролику руками остаётся");
+    await json(`/factory/cycles/${c.id}`, { name: "Коран по темам" }, "PUT");
     assert.equal((await json(url, { title: v.title.text, text: v.text.text }, "PUT")).title.own, false, "то же самое, что наше, своим не считается");
 
     // У других тредов названия прежние, и править здесь нечего.

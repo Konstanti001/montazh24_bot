@@ -1,11 +1,11 @@
 import { SURAH_NAMES, unitLabel } from "@montazher/shared";
-import { stopJob, type Env } from "./bridge.ts";
+import { liveAccount, onPublishChoice, platformReady, stopJob, type Env } from "./bridge.ts";
 import { AUTO_FAILED, clearPosts, updateCycle, type Cycle } from "./db.ts";
 
 /**
  * «Пробный ролик» (Mi 2026-12-24: «отправить пробный ролик… к примеру, по закрытой ссылке»): тред с `settings.trial` ещё не
  * запущен. Он собирает один ролик, на свою первую тему, нынешним видом и чтецом; ролик приходит в чат и ждёт кнопки
- * владельца (`lib/publish-trial.ts`), в очередь «Публикаций» не встаёт. «Запустить тред» снимает пометку: пост пробы
+ * владельца, там или на странице треда (`sendTrial`, `lib/publish-trial.ts`), в очередь «Публикаций» не встаёт. «Запустить тред» снимает пометку: пост пробы
  * удаляется, и серия идёт с первой темы, будто пробы не было. Пометку ставят форма нового треда и страница созданного
  * (Mi 2026-12-24: «здесь, наверное, тоже надо добавить»), пока серия не началась (`seriesOn`).
  */
@@ -53,6 +53,21 @@ export async function trialView(env: Env, cy: Pick<Cycle, "id" | "status">): Pro
   if (r.status === "error") return at("error", r.error);
   if (r.status !== "draft") return at("sending");
   return r.job === "done" ? at("ready") : r.job === "error" || !r.job ? at("failed") : at("build");
+}
+
+/**
+ * «Отправить пробный» on the page of the thread (Mi 2026-12-24: «самой кнопки „Отправить“… нету»): the same press as under
+ * the reel in the chat, the link comes there too. Null: the reel is on its way (or has gone already); else why it is not.
+ */
+export async function sendTrial(env: Env, cy: Pick<Cycle, "id" | "userId">): Promise<{ error: string; detail?: string } | null> {
+  const pub = await env.DB.prepare(
+    `SELECT b.id FROM publications b JOIN jobs j ON j.id = b.job_id JOIN factory_posts f ON f.cycle_id = b.trial AND f.created_at <= b.created_at
+      WHERE b.trial = ? AND j.status = 'done' ORDER BY b.created_at DESC, b.rowid DESC LIMIT 1`,
+  ).bind(cy.id).first<{ id: string }>();
+  if (!pub) return { error: "trial_not_ready" };
+  if (!platformReady(env, "youtube") || !(await liveAccount(env, cy.userId, "youtube"))) return { error: "no_youtube" };
+  await onPublishChoice(env, cy.userId, pub.id, "unlisted");
+  return null;
 }
 
 /** The trial leaves its thread: a build that still goes is stopped, its post is deleted. A reel that is in the chat already keeps its button. */
