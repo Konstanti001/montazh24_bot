@@ -1,7 +1,7 @@
 // Telegram Mini App: pick a style, upload a video, start a render, follow its status.
 import { openVoiceSettings, voiceSummary } from "./voicesettings.js";
 import { mountAccordion, sumLine, syncReveals } from "./accordion.js";
-import { PALETTES, dubName, openPrefSheet, paletteName, stockName, textOn } from "./prefsheet.js";
+import { PALETTES, dubName, openPrefSheet, paletteName, stockName, textOn } from "./prefsheet.js?v=20261224topic";
 import { goPage, setPageBack } from "./backstack.js";
 import { logoSummary, openLogoSettings } from "./logosettings.js";
 import { bindStylePicker, initSubStyle, onSubStyle, openSubSettings, resetSubStyle, subStyle, subStyleName } from "./subsettings.js?v=20261224text";
@@ -457,7 +457,7 @@ function showUiNames() {
   sums();
 }
 function openPref(kind) {
-  openPrefSheet(kind, { prefs: state.ui, save: saveUi, stockSources: state.me?.stockSources, owner: Boolean(state.factory), toast, onChange: showUiNames, onClose: () => { showUiNames(); syncBack(); } });
+  openPrefSheet(kind, { prefs: state.ui, save: saveUi, stockSources: state.me?.stockSources, toast, onChange: showUiNames, onClose: () => { showUiNames(); syncBack(); } });
 }
 
 function bindEffects() {

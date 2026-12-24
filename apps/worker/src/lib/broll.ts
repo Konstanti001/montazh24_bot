@@ -83,13 +83,14 @@ export async function searchPixabay(env: Env, query: string): Promise<string | n
   return chooseClip(body.hits ?? []);
 }
 
-/** Pexels video search. The key goes in the Authorization header. */
-export async function pexelsVideos(env: Env, query: string, perPage: number, orientation?: "portrait" | "landscape"): Promise<PexelsVideo[]> {
+/** Pexels video search. The key goes in the Authorization header. `locale`: the language of the words, English without it. */
+export async function pexelsVideos(env: Env, query: string, perPage: number, orientation?: "portrait" | "landscape", locale?: string): Promise<PexelsVideo[]> {
   const u = new URL("https://api.pexels.com/videos/search");
   u.searchParams.set("query", query);
   u.searchParams.set("per_page", String(perPage));
   u.searchParams.set("size", "medium");
   if (orientation) u.searchParams.set("orientation", orientation);
+  if (locale) u.searchParams.set("locale", locale);
   const res = await fetch(u, { headers: { Authorization: env.PEXELS_API_KEY! }, signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`pexels ${res.status}`);
   return ((await res.json()) as { videos?: PexelsVideo[] }).videos ?? [];

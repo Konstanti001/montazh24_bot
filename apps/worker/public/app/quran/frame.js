@@ -937,10 +937,27 @@ export function initFrame(H) {
     clean: ["#7d8a99", 0, "#b9c0c8", 0.45, "#8c949c", 0.7, "#3d4650", 1], warm: ["#f3c48a", 0, "#e59a62", 0.38, "#b8643f", 0.6, "#5a2c22", 1],
     bw: ["#9a9a9a", 0, "#5c5c5c", 0.55, "#1c1c1c", 1],
   };
-  /** Кадры ролика для вида: выбранные человеком по порядку, иначе фото по теме вида. У видео на карточке стоит его обложка. */
+  // Кадры, которые ролик возьмёт сам: по теме «Что в кадре» по порядку или по смыслу, каждый под своим аятом
+  // (`byAyah`). Ставит их экран (screen.js), когда человек выбрал тему или переключатель (Mi 2026-12-24).
+  let live = null;
+  const asShots = (list) => list.map((x) => ({ id: x.photo ? `p:${x.photo}` : x.url, url: x.type === "video" ? "" : x.url, thumb: x.thumb || "", ayah: x.ayah })).filter((x) => x.url || x.thumb);
+  /** @param {{ list: object[], byAyah: boolean } | null} x */
+  function setLive(x) { const list = x ? asShots(x.list) : []; live = list.length ? { list, byAyah: x.byAyah } : null; }
+  function liveShots() {
+    if (!live.byAyah) return live.list;
+    const at = new Map(); for (const x of live.list) if (x.ayah && !at.has(x.ayah)) at.set(x.ayah, x);
+    // Под аятом, для которого кадра не нашлось, остаётся прошлый кадр; до первого аята (аузу) стоит его кадр.
+    let now = live.list[0];
+    return TL.items.map((it) => (now = at.get(it.key) || now));
+  }
+  /**
+   * Кадры ролика для вида: выбранные человеком по порядку, иначе подобранные для ролика, иначе фото по теме вида. У видео
+   * на карточке стоит его обложка.
+   */
   function shotsOf(l) {
-    const pk = S.picked.map((x) => ({ id: x.photo ? `p:${x.photo}` : x.url, url: x.type === "video" ? "" : x.url, thumb: x.thumb || "" })).filter((x) => x.url || x.thumb);
+    const pk = asShots(S.picked);
     if (pk.length) return pk;
+    if (live) return liveShots();
     const b = H.lookBg(l.id);
     return [b ? { id: b.url, url: b.url, thumb: b.thumb || "" } : { id: "calm", url: "", thumb: "" }];
   }
@@ -1026,5 +1043,5 @@ export function initFrame(H) {
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
     buildTL, tl: () => TL, editorTL, itemAt, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, framed, geom, sample, sampleFor, selLabel, headText, textHTML, lookStyle, measure, trDrag, qrLayer, zonesOf, zoneOf,
-    GRAIN_URL, vigUrl, shotsOf, shotAt, drawShot, cookShot, dropShot: painter.drop, drawCover, shotKey, fontBy, logoBox, cardId };
+    GRAIN_URL, vigUrl, setLive, shotAt, drawShot, cookShot, dropShot: painter.drop, drawCover, shotKey, fontBy, logoBox, cardId };
 }

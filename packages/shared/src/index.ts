@@ -13,6 +13,7 @@ export * from "./look-preview.ts";
 export * from "./source-look.ts";
 export * from "./stock.ts";
 export * from "./stock-meaning.ts";
+export * from "./stock-topics.ts";
 export * from "./quran.ts";
 export * from "./quranprefs.ts";
 export * from "./uiprefs.ts";

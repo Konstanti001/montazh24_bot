@@ -26,6 +26,7 @@ import { keys, presign } from "../lib/r2.ts";
 import { recHasMp3, recMp3Link } from "../lib/rec-mp3.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { meaningMedia } from "../lib/stock-meaning.ts";
+import { quranStock, sharedShots } from "../lib/stock-shared.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { dropUserQuranLook, getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, saveUserQuranLook, STD_LOOK_ID, userQuranLooks } from "../lib/textstyle.ts";
 import { ownAyahJoins, ownMissingSurahs, ownReciterTitle, ownRecitersFor } from "../lib/own-reciters.ts";
@@ -36,7 +37,7 @@ import {
 } from "../lib/recordings.ts";
 import { allSubtopics, ayahTopics, bannedMedia, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
-import { STOCK_SOURCE_IDS, type StockSource, TRANSLATION_PLACE_Y, JUZ_STARTS, MEDINAN_SURAHS, QR_WHEN, qrStyleOf, SURAH_NAMES_AR, type QrWhen } from "@montazher/shared";
+import { STOCK_SOURCE_IDS, STOCK_TOPICS, STOCK_UNFIT, type StockSource, TRANSLATION_PLACE_Y, JUZ_STARTS, MEDINAN_SURAHS, QR_WHEN, qrStyleOf, SURAH_NAMES_AR, type QrWhen } from "@montazher/shared";
 import { cleanZones, FONT_ADV, PIN_PREFIX, pinPreview, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, QURAN_TR_PX, quranLookFonts, quranLookTr, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { cleanSay, MAX_SAY_CHARS, plainSay, SAY_PAUSES, SAY_TAGS, sayBlocks, sayDiff, tafsirShown } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
@@ -310,8 +311,10 @@ quran.get("/config", async (c) => {
     stockSources: { pixabay: Boolean(c.env.PIXABAY_API_KEY), pexels: Boolean(c.env.PEXELS_API_KEY) },
     isAdmin: isAdmin(c.env, user.id),
     owner: isOwner(c.env, user.id),
-    // «Автоподбор» кадров по смыслу аятов («Настройки → Стоки», пока только владельцу).
+    // «Подбор кадров по смыслу» в плашке «Фон» (пока только владельцу): включён, пока его не трогали и ничего не выбрано.
     autoPick: pick,
+    // «Что в кадре» (Mi 2026-12-24): готовые темы кадров со стоков. Странице хватает названий, искать умеет сервер.
+    stockTopics: STOCK_TOPICS.map((g) => ({ title: g.title, items: g.items.map((t) => t.title) })),
     // «Озвучить перевод» and «Тафсир» in the first step (admins and those given access).
     extras: quranExtras(c.env, user),
     qf: qfConfigured(c.env),
@@ -1306,7 +1309,8 @@ const MAX_TAFSIR_REC_BYTES = 50 * 1024 * 1024;
 
 /**
  * «Показать кадры»: stock photos and clips for the chosen themes or the user's own words, to pick from.
- * Each press is one search per theme and service (Pixabay allows 100 a minute, Pexels 200 an hour).
+ * Each press is one search per theme and service (Pixabay allows 100 a minute, Pexels 200 an hour); a topic without
+ * themes («Что в кадре»: горы, мечети…) is kept in the shared base, where the reel takes it from too (`quranStock`).
  */
 quran.post("/stock", async (c) => {
   const b = await c.req.json<{ themes?: unknown; query?: unknown; noPeople?: boolean; source?: unknown; format?: unknown; count?: unknown }>().catch(() => ({} as never));
@@ -1322,8 +1326,7 @@ quran.post("/stock", async (c) => {
   }
   const vertical = b.format !== "16:9";
   const count = Math.min(60, Math.max(6, Number(b.count) || 24));
-  const shots = await stockMedia(c.env, spec, count, vertical);
-  return c.json({ shots });
+  return c.json({ shots: await quranStock(c.env, spec, count, vertical) });
 });
 
 /**
@@ -1384,7 +1387,7 @@ quran.get("/look-bgs", async (c) => {
   const bgs: Record<string, Bg> = {};
   await Promise.all(cards.map(async (l) => {
     const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, visuals: { own: false, stock: true, themes: [], query: l.bg.q, noPeople: true, source: "pexels" } });
-    const shots = await stockMedia(c.env, spec, 8, true).catch(() => []);
+    const shots = await stockMedia(c.env, spec, 8, true, STOCK_UNFIT).catch(() => []);
     const ph = shots.find((s) => s.type === "image");
     if (ph) bgs[l.id] = { url: ph.url, thumb: ph.thumb, title: l.bg.title, q: l.bg.q };
   }));
@@ -1397,32 +1400,27 @@ quran.get("/look-bgs", async (c) => {
  * поиска. Подборка общая для всех: один поиск на вид и на форму кадра (вертикальный или горизонтальный), хранится в общей
  * базе 12 часов, как фото видов (ссылка Pixabay живёт около суток); пустая — полчаса, чтобы не искать на каждом открытии.
  */
-const LOOK_SHOTS_TTL = 12 * 3600_000;
 quran.get("/look-shots", async (c) => {
   const card = [QURAN_STD_CARD, ...QURAN_PIN_LOOKS].find((l) => l.id === c.req.query("look"));
   if (!card) return c.json({ error: "bad_look" }, 400);
   const vertical = c.req.query("format") !== "16:9";
-  const key = `quran-cache/look-shots/${card.id}-${vertical ? "v" : "h"}.json`;
-  type Shot = Awaited<ReturnType<typeof stockMedia>>[number];
-  const hit = await c.env.BUCKET.get(key).then((o) => o?.json<{ at: number; shots: Shot[] }>()).catch(() => null);
-  if (hit && Array.isArray(hit.shots) && Date.now() - hit.at < (hit.shots.length ? LOOK_SHOTS_TTL : 30 * 60_000)) return c.json({ shots: hit.shots });
   if (!c.env.PIXABAY_API_KEY && !c.env.PEXELS_API_KEY) return c.json({ shots: [] });
-  // Оба стока по очереди, как у «Свой запрос»; кадры с людьми и лицами отсеиваются всегда.
+  // Оба стока по очереди, как у «Что в кадре»; кадры с людьми и лицами отсеиваются всегда.
   const spec = parseTextReelSpec({ text: "x", voice: { provider: "openai", id: "alloy" }, visuals: { own: false, stock: true, themes: [], query: card.bg.q, noPeople: true, source: "both" } });
-  const shots = await stockMedia(c.env, spec, 24, vertical).catch(() => [] as Shot[]);
-  await c.env.BUCKET.put(key, JSON.stringify({ at: Date.now(), shots }), { httpMetadata: { contentType: "application/json" } });
-  return c.json({ shots });
+  const find = () => stockMedia(c.env, spec, 24, vertical, STOCK_UNFIT).catch(() => []);
+  return c.json({ shots: await sharedShots(c.env, `quran-cache/look-shots/${card.id}-${vertical ? "v" : "h"}.json`, 30 * 60_000, find) });
 });
 
 /**
  * «По смыслу аятов» (Mi 2026-12-20): the shots the reel will take for the chosen ayahs when nothing is picked, each
  * under its ayah (горы → горы, пчёлы → пчела). The words are asked once per ayah for everyone (shared base), the
- * searches are kept 12 hours, so the reel finds the same shots.
+ * searches are kept 12 hours, so the reel finds the same shots. Only for the owner so far; whether a reel takes them
+ * is the switch in «Фон», kept with the page's choice (its own in every thread, Mi 2026-12-24).
  */
 quran.post("/meaning-shots", async (c) => {
   const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; read?: unknown; format?: unknown; source?: unknown; fallback?: unknown }>().catch(() => ({} as never));
   if (!c.env.PIXABAY_API_KEY && !c.env.PEXELS_API_KEY) return c.json({ shots: [] });
-  if (!(await autoPickFor(c.env, c.get("user").id))) return c.json({ shots: [] });
+  if (!isOwner(c.env, c.get("user").id)) return c.json({ shots: [] });
   const ch = readChoice(b);
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
   const source = typeof b.source === "string" && (STOCK_SOURCE_IDS as readonly string[]).includes(b.source) ? b.source as StockSource : "both";
@@ -1604,7 +1602,9 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
   // «Настройки → QR-код» (Mi 2026-12-21): вид, размер, место, строки, подпись и шрифты кода — как сейчас в настройках.
   const qrStyle = dalilId || qrBot ? qrStyleOf((await readUiPrefs(env, user0.id)).qr) : undefined;
   const v = body.visuals ?? {};
-  const byMeaning = v.meaning === true && (await autoPickFor(env, user.id));
+  // «Подбор кадров по смыслу» (Mi 2026-12-24): the switch of the page or of the thread, only for the owner so far. Frames
+  // the person picked come first: then they go as «Смена кадров» says.
+  const byMeaning = v.meaning === true && isOwner(env, user.id) && !(Array.isArray(v.picked) && v.picked.length);
   // «Затихание на стыках» (Mi 2026-12-20 вечером: «открой для всех»).
   const fade = AyahFadeSchema.safeParse(body.stopFade);
   const stopFade = fade.success ? fade.data : undefined;
@@ -1630,10 +1630,12 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
         // «Вид кадра» (Mi 2026-12-12): Кино by default; an old page without it keeps the old mix of motions.
         motion: v.motion ?? (v.grade === undefined ? "mix" : "auto"), transition: v.transition ?? "fade",
         grade: typeof v.grade === "string" && v.grade in PICTURE_GRADES ? v.grade : "none",
-        gradeAmt: clampInt(v.gradeAmt, 0, 200, 60), vignette: clampInt(v.vignette, 0, 100, 0), grain: v.grain === true, dim: clampInt(v.dim, 0, 80, 0), shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false, shuffle: v.shuffle === true,
+        gradeAmt: clampInt(v.gradeAmt, 0, 200, 60), vignette: clampInt(v.vignette, 0, 100, 0), grain: v.grain === true, dim: clampInt(v.dim, 0, 80, 0), shotSec: Number(v.shotSec) || 5, autoShot: v.autoShot !== false,
+        // A frame found for an ayah stands under that ayah: whatever «Смена кадров» and «Перемешать» say.
+        shuffle: v.shuffle === true && !byMeaning,
         slowmo: v.slowmo ?? "blend",
         // In the Quran each clip keeps its own length by default: nothing to slow down or speed up.
-        fit: v.fit ?? "ayah",
+        fit: byMeaning ? "ayah" : v.fit ?? "ayah",
       },
       quran: { reciter, ...(reciterTitle ? { reciterTitle } : {}), translation: ch.translation, basmala: ch.basmala,
         // «Начать с аузу»: only with the reciter heard (the translation alone has no recitation to start).

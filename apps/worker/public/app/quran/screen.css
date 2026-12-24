@@ -414,10 +414,20 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .th.on u { opacity: 1; transform: none; }
 #app .th.add { display: grid; place-items: center; gap: 0; align-content: center; background: rgba(255, 255, 255, .07); color: var(--paper); font-size: 11px; line-height: 1.2; text-align: center; padding: 0 4px; }
 #app .th.add b { display: block; font-size: 22px; font-weight: 300; line-height: 1; margin-bottom: 5px; }
+/* Кадры ищутся: на их местах спокойно дышащие плитки (iOS: заглушка вместо пустоты, меняется только прозрачность). */
+#app .th.sk { background: rgba(255, 255, 255, .07); animation: q1-wait .8s ease-in-out infinite alternate; }
+@keyframes q1-wait { to { opacity: .45; } }
 /* Капсулы выбора (цвет, камера, переход): как в окошке «Вид кадра». */
 #app .opts { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 10px; }
 #app .opt { min-height: 36px; padding: 6px 14px; border-radius: 18px; font-size: 15px; color: var(--text); background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .1); transition: background .15s, color .15s; }
 #app .opt.on { background: var(--accent); color: var(--accent-text); font-weight: 600; box-shadow: none; }
+/* «Что в кадре» (Mi 2026-12-24): своё слово одной строкой над готовыми темами. Поле 44 px и текст 17 px, как строки
+   поиска iOS; меньше 16 px iPhone приближает страницу. */
+#app .tq { display: flex; align-items: center; margin: 2px 0 6px; border-radius: 12px; background: var(--bg); }
+#app .tq input { flex: 1; min-width: 0; width: auto; height: 44px; margin: 0; padding: 0 6px 0 14px; border: 0; border-radius: 12px; outline: 0; background: none; color: var(--text); font: inherit; font-size: 17px; -webkit-appearance: none; appearance: none; -webkit-user-select: text; user-select: text; }
+#app .tq input::placeholder { color: var(--hint); opacity: 1; }
+#app .tq input::-webkit-search-cancel-button { filter: invert(.6); }
+#app .tq button { flex: none; min-height: 44px; padding: 0 14px; font-size: 17px; font-weight: 600; color: var(--accent-light); }
 /* Ползунок под палец из окошка «Вид кадра»: дорожка 44 px, полоска 6 px, кружок 28 px. */
 #app .ls-sl { margin: 0 0 4px; }
 #app .ls-sl-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 15px; color: var(--text); padding-top: 6px; }
@@ -586,7 +596,7 @@ body.q1 .drum.short .la { display: none; }
 #app .th.wait { opacity: .55; }
 #app .th.wait em { left: 0; right: 0; bottom: auto; top: 50%; transform: translateY(-50%); text-align: center; font-size: 13px; }
 #app .li input { display: block; width: auto; margin: 0; padding: 0; border-radius: 0; }
-#app .dimmed.li { opacity: .45; }
+#app .dimmed.li, #app .dimmed.pr { opacity: .45; }
 #app .make.going { pointer-events: auto; }
 /* Карточка «Мой стиль»: текст этого стиля рисует редактор, на карточке вместо него вход в редактор. */
 :is(#app, .fs-scene) .fr .pk-own { inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.6cqw; padding: 0 8cqw; text-align: center; color: #fff; }

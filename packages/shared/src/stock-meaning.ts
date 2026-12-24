@@ -6,7 +6,10 @@
  */
 
 /** Things never shown in a Quran reel, whatever the search finds: checked on the words and on the stock tags. */
-export const STOCK_BANNED = /\b(church|churches|cathedral|chapel|cross|crosses|crucifix|jesus|christ|christian|christmas|easter|santa|nativity|bible|temple|temples|buddha|buddhist|hindu|shiva|ganesh|idol|idols|statue|statues|sculpture|pagoda|shrine|torii|synagogue|menorah|halloween|witch|skull|demon|devil|zodiac|tarot|wine|beer|whisky|whiskey|vodka|cocktail|alcohol|bar|pub|pig|pigs|pork|bacon|casino|gambling|dice|bikini|lingerie|sexy|nude|tattoo|cigarette|smoking|guitar|piano|violin|drum|drums|concert|party|disco|dance|dancing|god|gods|allah|prophet|angel|angels)\b/i;
+const UNFIT = "church|churches|cathedral|chapel|cross|crosses|crucifix|jesus|christ|christian|christmas|easter|santa|nativity|bible|temple|temples|buddha|buddhist|hindu|shiva|ganesh|idol|idols|statue|statues|sculpture|pagoda|shrine|torii|synagogue|menorah|halloween|witch|skull|demon|devil|zodiac|tarot|wine|beer|whisky|whiskey|vodka|cocktail|alcohol|bar|pub|pig|pigs|pork|bacon|casino|gambling|dice|bikini|lingerie|sexy|nude|tattoo|cigarette|smoking|guitar|piano|violin|drum|drums|concert|party|disco|dance|dancing|god|gods|angel|angels";
+export const STOCK_UNFIT = new RegExp(`\\b(${UNFIT})\\b`, "i");
+/** The same for what the model writes and finds: it never asks for the Prophet or by the name of Allah (a tag of a mosque may name them). */
+export const STOCK_BANNED = new RegExp(`\\b(${UNFIT}|allah|prophet)\\b`, "i");
 
 /** One search query from the model: plain English, 1–4 words, nothing banned. Null when it does not pass. */
 export function cleanStockQuery(q: unknown): string | null {

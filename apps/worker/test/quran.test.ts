@@ -1115,14 +1115,40 @@ test("«Затихание на стыках» идёт в ролик у все�
   }
 });
 
-test("«Автоподбор» кадров по смыслу: только владельцу и пока галочка в «Настройки → Стоки» не снята", async () => {
+test("«Подбор кадров по смыслу» (Mi 2026-12-24): решает переключатель раздела или треда, только у владельца; кадр стоит под своим аятом", async () => {
   const { autoPickOn } = await import("../src/lib/db.ts");
-  assert.equal(autoPickOn({}, true), true, "у владельца включён по умолчанию");
-  assert.equal(autoPickOn({ autoPick: false }, true), false, "галочку сняли");
+  assert.equal(autoPickOn({}, true), true, "пока его не трогали, у владельца включён");
+  assert.equal(autoPickOn({ autoPick: false }, true), false, "прежняя общая галочка была снята");
   assert.equal(autoPickOn({ autoPick: true }, false), false, "у остальных нет");
-  const api = readFileSync(new URL("../src/api/quran.ts", import.meta.url), "utf8");
-  assert.match(api, /meaning: byMeaning,/, "сборка берёт подбор по смыслу только с галочкой");
-  assert.match(api, /if \(!\(await autoPickFor\(c\.env, c\.get\("user"\)\.id\)\)\) return c\.json\(\{ shots: \[\] \}\);/, "предпросмотр тоже");
+  const restore = withFetch((u) => (u.startsWith("https://pixabay.com/api/videos/") ? Response.json({ hits: [] })
+    : u.startsWith("https://pixabay.com/api/") ? Response.json({ hits: [1, 2, 3, 4, 5, 6].map((n) => ({ tags: "sky", largeImageURL: `https://pixabay.com/get/${n}.jpg` })) }) : null));
+  try {
+    const { call, db } = setup({ OWNER_ID: String(OWNER), ADMIN_IDS: `${OWNER},${USER}`, PIXABAY_API_KEY: "k" });
+    // Общая галочка снята, а в этом треде переключатель включён: главный он.
+    db.prepare(`UPDATE users SET ui_prefs = ? WHERE id = ?`).run(JSON.stringify({ autoPick: false }), OWNER);
+    const visuals = async (user: number, v: object) => {
+      const r = await call("/quran/render", user, { reciter: "ar.alafasy", ranges: [{ surah: 112, from: 1, to: 3 }], output: "reel", visuals: { stock: true, fit: "length", shuffle: true, ...v } });
+      assert.equal(r.status, 200);
+      return JSON.parse((db.prepare(`SELECT text_spec FROM jobs WHERE id = ?`).get(((await r.json()) as any).jobId) as any).text_spec).visuals;
+    };
+    const on = await visuals(OWNER, { meaning: true, query: "clouds sky" });
+    assert.deepEqual([on.meaning, on.fit, on.shuffle], [true, "ayah", false], "что бы ни стояло в «Смене кадров»");
+    const off = await visuals(OWNER, { query: "Небо" });
+    assert.deepEqual([off.meaning, off.fit, off.shuffle, off.query], [false, "length", true, "Небо"]);
+    const picked = await visuals(OWNER, { meaning: true, picked: [{ url: "https://images.pexels.com/photos/1/a.jpeg", type: "image" }] });
+    assert.deepEqual([picked.meaning, picked.fit, picked.picked.length], [false, "length", 1], "выбранные кадры сильнее подбора");
+    const other = await visuals(USER, { meaning: true, query: "clouds sky" });
+    assert.deepEqual([other.meaning, other.fit], [false, "length"], "пока только у владельца");
+    const ask = { ranges: [{ surah: 112, from: 1, to: 3 }], translation: "ru.kuliev" };
+    assert.deepEqual(((await (await call("/quran/meaning-shots", USER, ask)).json()) as any).shots, []);
+    assert.deepEqual(((await (await call("/quran/meaning-shots", OWNER, ask)).json()) as any).shots.map((x: any) => x.ayah), ["112:1", "112:2", "112:3"], "кадры видны и при снятой общей галочке");
+    // Темы «Что в кадре» приходят странице названиями; переключатель запоминается с выбором раздела.
+    const cfg = (await (await call("/quran/config", OWNER)).json()) as any;
+    assert.ok(cfg.stockTopics.some((g: any) => g.items.includes("Горы")) && cfg.stockTopics.some((g: any) => g.items.includes("Мечети")));
+    assert.equal(cfg.autoPick, false);
+  } finally {
+    restore();
+  }
 });
 
 test("готовые виды — стили пользователя (Mi 2026-12-24): правка остаётся в виде только у него, «Вернуть исходный вид», ролик по стилю с экрана", async () => {

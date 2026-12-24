@@ -26,7 +26,7 @@ test("сила цвета, виньетка, зерно, движение и п�
 });
 
 test("ролик получает вид кадра, сохранённый выбор возвращается", () => {
-  assert.match(js, /slowmo: \$\("slowmo"\)\.value \|\| "blend", fit: \$\("fit"\)\.value \|\| "ayah",\s*\.\.\.bgLookParts\(\),/);
+  assert.match(js, /slowmo: \$\("slowmo"\)\.value \|\| "blend", fit: mean \? "ayah" : \$\("fit"\)\.value \|\| "ayah",\s*\.\.\.bgLookParts\(\),/);
   assert.match(js, /bgLook: S\.bgLook, \.\.\.bgLookParts\(\)/);
   assert.match(js, /pickBgLook\(p\.bgLook \|\| "cinema", true\)/);
 });

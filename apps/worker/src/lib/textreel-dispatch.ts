@@ -9,6 +9,7 @@ import { markAccepted } from "./job-steps.ts";
 import { keys, presign } from "./r2.ts";
 import { ownVoiceIds, stockMedia } from "./textreels.ts";
 import { meaningMedia } from "./stock-meaning.ts";
+import { quranStock } from "./stock-shared.ts";
 import { photoMedia } from "./photos.ts";
 import { istiadhaKey, qfAyahWords, recitationKey, tafsirOwnKey, tafsirPlan, translationPlan, type TafsirPiece } from "./quran.ts";
 import { ownAyahJoins } from "./own-reciters.ts";
@@ -52,7 +53,7 @@ export async function dispatchTextJob(env: Env, job: JobRow, project: ProjectRow
         }, h > w).catch((e) => { console.error("stock by meaning failed", e); return []; })
         : [];
       if (byMeaning.length) media.push(...byMeaning.map((m) => ({ url: m.url, type: m.type, ...(m.beat !== undefined ? { beat: m.beat } : {}) })));
-      else media.push(...(await stockMedia(env, spec, need, h > w).catch((e) => { console.error("stock failed", e); return []; })).map((m) => ({ url: m.url, type: m.type })));
+      else media.push(...(await (q0 ? quranStock : stockMedia)(env, spec, need, h > w).catch((e) => { console.error("stock failed", e); return []; })).map((m) => ({ url: m.url, type: m.type })));
     }
   }
   const musicKey = await musicKeyFor(env, job.user_id, brandbook.audio.music);
