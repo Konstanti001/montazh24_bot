@@ -3412,6 +3412,8 @@ async function init() {
   try {
     S.cfg = S.cfg || kept || await fresh;
     if (cyc) {
+      // Лента открывается под замочком: капсулы и слова видов спрятаны сразу, а не гаснут на глазах, когда лента встала.
+      if (q.get("tpl") !== "1") $("app").classList.add("fz-locked");
       FZ = await openFactory({ id: cyc, tpl: q.get("tpl") === "1", post: q.get("post") || "", page: factoryPage(), prefs: S.cfg.prefs });
       S.cfg = { ...S.cfg, prefs: FZ.prefs(), project: null };
     }
@@ -3648,6 +3650,8 @@ async function init() {
   };
   $("subLink").onclick = openEditor;
   openEditorFn = openEditor;
+  // Текст этого же выбора остался в телефоне с прошлого раза: экран сразу рисуется с ним, а не с образцом аята.
+  if (!cyc && !S.ayahs) { const k = keptAyahs(ayahsBody()); if (k) { S.ayahs = k.ayahs; S.estSec = k.estSec; } }
   mountOne();
   // Страница открылась: текст аятов и длина ролика спрошены сразу, дальше их запросы ждут, пока крутят колёса.
   S.opened = true;

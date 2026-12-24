@@ -219,6 +219,7 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
    «ease-out cubic» (Material 3 emphasized decelerate). Прозрачность — у самого стекла и у рисунка, а не у обёртки:
    прозрачная обёртка отрезала бы стеклу картинку под ним (backdrop root). */
 #app .fr .qrl { inset: 0; pointer-events: none; }
+#app .fr .qrl.same .pk-qr, #app .fr .qrl.same .pk-qr * { animation: none; }
 #app .fr .pk-qr, .fs-infopic .pk-qr { position: absolute; pointer-events: auto; transform-origin: 50% 50%; animation: q1-qrIn .35s cubic-bezier(.33, 1, .68, 1) backwards; }
 #app .fr .pk-qr .qg, .fs-infopic .pk-qr .qg { position: absolute; inset: 0; border-radius: var(--qr-r); background: rgba(18, 24, 38, .47); -webkit-backdrop-filter: blur(var(--qr-bl)); backdrop-filter: blur(var(--qr-bl)); animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) backwards; }
 /* Размытие под стеклом — только у выбранной карточки, у соседних стекло плотнее и без размытия. Размытие у кода

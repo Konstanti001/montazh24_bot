@@ -3,8 +3,11 @@
 //   NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt node tests/stand/speed.mjs [ключи]
 //   --only=home,quran,tap,swipe,…  только эти замеры        --cpu=6    во сколько раз медленнее процессор (6 — слабый Android)
 //   --net=4g|slow4g                сеть                     --class=LOW|AVERAGE|HIGH  класс телефона в User-Agent Telegram
-//   --photos=<папка>               фото видов (pNN.jpg и миниатюры tNN.jpg)            --json=<файл>  записать числа
+//   --photos=<папка>               свои фото видов (pNN.jpg и миниатюры tNN.jpg; иначе их нарисует ffmpeg)
+//   --runs=3                       сколько раз открывать (берётся середина)            --json=<файл>  записать числа
+//   --profile=<папка>              записать работу скриптов (.cpuprofile) каждого замера
 //   --serve                        только стенд, без замеров: для движка iPhone (`webkit.py`)
+//   --film=<папка>                 кадры экрана за время открытия (что человек видит, пока ждёт)
 //   --base=<папка app>             мерить другую копию страниц (например, прошлую версию из git worktree)
 // Что устроено как в жизни: статика отдаётся по HTTP/2 со сжатием, ETag и max-age=0 (как Cloudflare), у каждого сайта
 // (наш, telegram.org, шрифты Google) своё соединение, задержка и скорость сети держатся на уровне TCP, поэтому считаются
@@ -23,12 +26,25 @@ import { execFileSync, spawn } from "node:child_process";
 const here = path.dirname(new URL(import.meta.url).pathname);
 const arg = (n, d) => { const a = process.argv.find((x) => x.startsWith(`--${n}=`)); return a ? a.slice(n.length + 3) : d; };
 const only = arg("only", "").split(",").filter(Boolean);
-const CPU = Number(arg("cpu", "6")), CLASS = arg("class", "LOW"), PHOTOS = arg("photos", ""), OUT = arg("json", "");
+const CPU = Number(arg("cpu", "6")), CLASS = arg("class", "LOW"), OUT = arg("json", "");
 const APP = path.resolve(arg("base", path.join(here, "../../apps/worker/public/app")));
 // Сеть: 4g — обычный мобильный интернет 2026 года (P75 у Алекса Рассела), slow4g — как мерит Lighthouse.
 const NET = { "4g": { rtt: 100, mbps: 9 }, slow4g: { rtt: 150, mbps: 1.6 } }[arg("net", "4g")];
 const RUNS = Number(arg("runs", "3"));
 const cache = path.join(os.tmpdir(), "speed-stand"); fs.mkdirSync(cache, { recursive: true });
+/** Фото видов размером и весом как со стока (1080×1620, около 150 КБ, и миниатюра 280×420): рисует ffmpeg, один раз. */
+function madePhotos() {
+  const dir = path.join(cache, "photos"); fs.mkdirSync(dir, { recursive: true });
+  for (let i = 0; i < 15; i++) {
+    const n = String(i).padStart(2, "0"), hue = i * 24;
+    for (const [k, w, h, q] of [["p", 1080, 1620, 6], ["t", 280, 420, 5]]) {
+      const f = path.join(dir, `${k}${n}.jpg`); if (fs.existsSync(f)) continue;
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", `gradients=s=${w}x${h}:c0=0x203040:c1=0x907050:seed=${i + 1}:n=2:d=1`, "-vf", `hue=h=${hue},noise=alls=${k === "p" ? 14 : 8}:allf=u`, "-frames:v", "1", "-q:v", String(q), f]);
+    }
+  }
+  return dir;
+}
+const PHOTOS = arg("photos", "") || madePhotos();
 
 // ---------- стенды с настоящим API ----------
 const API = 18766, PUB = 18767;
@@ -69,6 +85,9 @@ async function google(host, url) {
 }
 const ME = { id: 100, firstName: "Стенд", quota: { left: null, unlimited: true }, isAdmin: true, broll: true, stockSources: ["pexels"], voices: true, textReels: true, quran: true, factory: true, publish: true, qr: true };
 const PROJECTS = Array.from({ length: 24 }, (_, i) => ({ id: `p${i}`, kind: "quran", no: String(i + 1).padStart(3, "0"), title: `Ан-Наба ${i + 1}–${i + 5}`, createdAt: 1.7981e12 - i * 864e5, versions: 1, keepUntil: 1.8e12, sourceOk: false, last: { at: 1.7981e12 - i * 864e5, status: "done", format: "9:16", durationSec: 74 } }));
+// Лента постов «Контент-завода»: тот же экран, но карточка — пост (24 поста, как отдаёт сервер).
+const POST = (i) => ({ id: `s${i + 1}`, n: i + 1, surah: 78, from: i + 1, to: i + 1, title: `Ан-Наба ${i + 1}`, state: "review", text: "О чём они расспрашивают друг друга? О великой вести, о которой они спорят.", edited: false, parts: [], poster: null, picked: [], error: "", wish: "", pool: false, stale: false, caption: "", theme: null, lib: null, jobId: null });
+const FEED = { cycle: { id: "stand", name: "Джуз Амма", status: "on", settings: { read: false, once: null, pick: false }, counts: { ready: 0, review: 24, voiced: 0, preparing: 0 }, hasTemplate: true }, template: { look: "chapter" }, posts: Array.from({ length: 24 }, (_, i) => POST(i)) };
 const log = { bytes: 0, reqs: 0 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const upstream = (port, req, chunks) => new Promise((ok, no) => {
@@ -96,6 +115,7 @@ const front = http2.createSecureServer({ key: fs.readFileSync(keyf), cert: fs.re
       if (p === "/me") return send(200, "application/json", Buffer.from(JSON.stringify(ME)), "no-store");
       if (p === "/projects") return send(200, "application/json", Buffer.from(JSON.stringify(PROJECTS)), "no-store");
       if (p === "/presets" || p === "/brandbooks" || p === "/music") return send(200, "application/json", Buffer.from("[]"), "no-store");
+      if (p === "/factory/cycles/stand/feed") return send(200, "application/json", Buffer.from(JSON.stringify(FEED)), "no-store");
       const r = await upstream(p.startsWith("/publish") ? PUB : API, req, chunks);
       // Фото видов — с чужого сайта (сток), полное и миниатюра разными файлами, как у Pexels.
       if (PHOTOS && /look-(bgs|shots)/.test(p)) r.body = Buffer.from(String(r.body).replace(/"url":"\/photos\/[pt](\d+)\.jpg","thumb":"\/photos\/[pt]\d+\.jpg"/g, (_, n) => `"url":"https://stock.test/p${n}.jpg","thumb":"https://stock.test/t${n}.jpg"`));
@@ -170,10 +190,10 @@ const browser = await chromium.launch({ channel: "chromium", env, args: ["--no-p
 const phone = () => browser.newContext({ viewport: { width: 384, height: 832 }, deviceScaleFactor: 2.8125, isMobile: true, hasTouch: true, locale: "ru-RU",
   userAgent: `Mozilla/5.0 (Linux; Android 15; K) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0.0.0 Mobile Safari/537.36 ${UA_TG}` });
 const WATCH = () => {
-  const m = window.__m = { long: [], cls: 0, lcp: 0, fcp: 0 };
+  const m = window.__m = { long: [], shifts: [], cls: 0, lcp: 0, fcp: 0 };
   const po = (type, fn) => { try { new PerformanceObserver((l) => l.getEntries().forEach(fn)).observe({ type, buffered: true }); } catch { /* нет такого */ } };
   po("longtask", (e) => m.long.push([e.startTime, e.duration]));
-  po("layout-shift", (e) => { if (!e.hadRecentInput) m.cls += e.value; });
+  po("layout-shift", (e) => { if (!e.hadRecentInput) { m.cls += e.value; m.shifts.push(`  сдвиг ${Math.round(e.startTime)} мс ${e.value.toFixed(3)}: ${e.sources.map((x) => `${x.node?.id || x.node?.className || x.node?.nodeName} ${x.previousRect.y | 0}→${x.currentRect.y | 0}, высота ${x.previousRect.height | 0}→${x.currentRect.height | 0}`).join("; ")}`); } });
   po("largest-contentful-paint", (e) => { m.lcp = e.startTime; });
   po("paint", (e) => { if (e.name === "first-contentful-paint") m.fcp = e.startTime; });
 };
@@ -181,11 +201,12 @@ const WATCH = () => {
 const READY = {
   home: () => { const t = document.querySelector("#tileQuran"); return t && !t.classList.contains("soon"); },
   quran: () => { const c = document.querySelector("#deck .ph.on"); return c && c.querySelector(".txt")?.children.length > 0 && c.querySelector(".shot.on canvas")?._key && document.querySelector("#sum")?.textContent; },
+  feed: () => { const c = document.querySelector("#deck .ph.on"); return c && document.querySelector("#fzLock") && c.querySelector(".txt")?.children.length > 0 && c.querySelector(".shot.on canvas")?._key; },
   factory: () => document.querySelector("main button, main .cy-card, main article, main a") && !document.querySelector("main .load, main .spinner"),
   publish: () => document.querySelectorAll("main button").length > 1,
   library: () => document.querySelectorAll("main button, main article").length > 3,
 };
-const URLS = { home: "/app/", quran: "/app/quran/", factory: "/app/factory/", publish: "/app/publish/", library: "/app/library/" };
+const URLS = { feed: "/app/quran/?cycle=stand", home: "/app/", quran: "/app/quran/", factory: "/app/factory/", publish: "/app/publish/", library: "/app/library/" };
 const med = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const r0 = (x) => Math.round(x);
 async function slow(page, rate = CPU) { const s = await page.context().newCDPSession(page); await s.send("Emulation.setCPUThrottlingRate", { rate }); return s; }
@@ -196,7 +217,7 @@ async function until(page, name, from) {
 async function numbers(page, ready) {
   await page.waitForTimeout(2500);
   // Лестница загрузки: что, когда спросили, когда пришло, мс от открытия; и длинные задачи.
-  if (process.env.DBG) console.error((await page.evaluate((ready) => [...performance.getEntriesByType("resource").filter((e) => e.startTime < ready + 200).map((e) => `  ${Math.round(e.startTime)}–${Math.round(e.responseEnd)} ${e.name.replace(/^https?:\/\//, "").slice(0, 70)} ${Math.round(e.encodedBodySize / 1024)} КБ`), ...window.__m.long.map(([t, d]) => `  занято ${Math.round(t)}–${Math.round(t + d)}`)], ready)).join("\n"));
+  if (process.env.DBG) console.error((await page.evaluate((ready) => [...performance.getEntriesByType("resource").filter((e) => e.startTime < ready + 200).map((e) => `  ${Math.round(e.startTime)}–${Math.round(e.responseEnd)} ${e.name.replace(/^https?:\/\//, "").slice(0, 70)} ${Math.round(e.encodedBodySize / 1024)} КБ`), ...window.__m.shifts, ...window.__m.long.map(([t, d]) => `  занято ${Math.round(t)}–${Math.round(t + d)}`)], ready)).join("\n"));
   return page.evaluate((ready) => { const m = window.__m; return { fcp: m.fcp, lcp: m.lcp, cls: +m.cls.toFixed(3), ready, tbt: m.long.reduce((s, [, d]) => s + Math.max(0, d - 50), 0), longest: Math.max(0, ...m.long.map((x) => x[1])), nodes: document.querySelectorAll("*").length }; }, ready);
 }
 /** Открытие страницы: первый раз (пустая память телефона) и повторно (всё уже скачано), новая вкладка каждый раз, как в Telegram. */
@@ -210,6 +231,8 @@ async function load(name) {
       log.bytes = 0; log.reqs = 0;
       const prof = arg("profile", "") && await page.context().newCDPSession(page);
       if (prof) { await prof.send("Profiler.enable"); await prof.send("Profiler.setSamplingInterval", { interval: 500 }); await prof.send("Profiler.start"); }
+      const film = arg("film", "") && await page.context().newCDPSession(page);
+      if (film) { let t0 = 0; film.on("Page.screencastFrame", (e) => { t0 ||= e.metadata.timestamp; fs.writeFileSync(path.join(arg("film", ""), `${name}-${n}-${String(Math.round((e.metadata.timestamp - t0) * 1000)).padStart(5, "0")}.jpg`), Buffer.from(e.data, "base64")); film.send("Page.screencastFrameAck", { sessionId: e.sessionId }).catch(() => {}); }); await film.send("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: 384, maxHeight: 832 }); }
       await page.goto(`https://app.test${URLS[name]}`, { waitUntil: "commit" });
       const ready = await until(page, name);
       list.push({ ...(await numbers(page, ready)), kb: log.bytes / 1024, reqs: log.reqs });
@@ -229,7 +252,7 @@ const CATS = ["toplevel", "devtools.timeline", "disabled-by-default-devtools.tim
 function digest(trace, ms) {
   const names = new Map(); for (const e of trace) if (e.name === "thread_name") names.set(`${e.pid}:${e.tid}`, e.args.name);
   const th = (e) => names.get(`${e.pid}:${e.tid}`) ?? "";
-  const out = { main: 0, js: 0, style: 0, layout: 0, paint: 0, raster: 0, gpu: 0, long: 0, longest: 0, layouts: 0, frames: 0, dropped: 0 };
+  const out = { main: 0, js: 0, style: 0, layout: 0, paint: 0, raster: 0, gpu: 0, long: 0, longest: 0, layouts: 0 };
   const mains = trace.filter((e) => e.ph === "X" && th(e) === "CrRendererMain");
   // Главный поток страницы — тот, где есть кадры; служебные страницы браузера не считаем.
   const by = new Map(); for (const e of mains) by.set(e.pid, (by.get(e.pid) ?? 0) + (e.dur ?? 0));
@@ -243,9 +266,6 @@ function digest(trace, ms) {
     if (e.name === "RasterTask") out.raster += e.dur / 1000;
     if (th(e) === "CrGpuMain" && e.name === "RunTask" || th(e) === "VizCompositorThread" && e.name === "RunTask") out.gpu += e.dur / 1000;
   }
-  const seen = new Map();
-  for (const e of trace) if (e.name === "PipelineReporter" && e.args?.chrome_frame_reporter) seen.set(e.id2?.local ?? e.id ?? `${e.ts}`, e.args.chrome_frame_reporter);
-  for (const f of seen.values()) { if (f.state === "STATE_NO_UPDATE_DESIRED") continue; out.frames++; if (f.state === "STATE_DROPPED" || f.affects_smoothness === true && f.state !== "STATE_PRESENTED_ALL" && f.state !== "STATE_PRESENTED_PARTIAL") out.dropped++; }
   return Object.fromEntries(Object.entries({ ...out, ms }).map(([k, v]) => [k, r0(v)]));
 }
 async function record(page, act, after = 400) {
@@ -290,7 +310,7 @@ async function layers(page) {
   return { layers: d.length, mb: r0(d.reduce((a, l) => a + l.width * l.height * 2.8125 ** 2 * 4, 0) / 1048576) };
 }
 const T = {
-  home: () => load("home"), quran: () => load("quran"), factory: () => load("factory"), publish: () => load("publish"), library: () => load("library"),
+  home: () => load("home"), quran: () => load("quran"), feed: () => load("feed"), factory: () => load("factory"), publish: () => load("publish"), library: () => load("library"),
   /** Нажатие на плитку «Коран → Reels»: от касания до готового экрана Корана (страницы уже открывали). */
   async tap() {
     const first = [], again = [];
@@ -343,9 +363,19 @@ const T = {
     for (const [i, f] of ["4:5", "1:1", "16:9"].entries()) { await page.tap(".cr-f"); await wait(400); await page.tap(`.menu button >> nth=${i + 1}`); await wait(600); await snap(`10-${f.replace(":", "x")}`); }
     await p.done(); return at.join(", ");
   },
+  async feedSwipe() { const p = await opened("feed"); const r = await record(p.page, async () => { for (let i = 0; i < 5; i++) { await swipe(p.cdp, 300, 400, -230, 6); await wait(650); } }, 700); if (arg("shots", "")) await p.page.screenshot({ path: path.join(arg("shots", ""), "feed-swipe.png") }); await p.done(); return r; },
   async factoryScroll() { const p = await opened("factory"); const r = { ...(await record(p.page, async () => { for (let i = 0; i < 4; i++) { await swipe(p.cdp, 190, 640, 0, i % 2 ? 420 : -420); await wait(350); } })), ...(await layers(p.page)) }; await p.done(); return r; },
   async publishScroll() { const p = await opened("publish"); const r = { ...(await record(p.page, async () => { for (let i = 0; i < 4; i++) { await swipe(p.cdp, 190, 640, 0, i % 2 ? 420 : -420); await wait(350); } })), ...(await layers(p.page)) }; await p.done(); return r; },
 };
+// Наши нормы (откуда каждая — `.claude/rules/speed.md`): мс на этом стенде, процессор медленнее в 6 раз, сеть 4g.
+const OPEN = (cold, warm, longest = 200) => ({ "cold.ready": cold, "cold.lcp": 2500, "cold.cls": 0.1, "warm.ready": warm, "warm.longest": longest });
+const NORMS = {
+  home: OPEN(1500, 1000), quran: OPEN(2500, 1500, 700), feed: OPEN(3000, 2000, 700), factory: OPEN(1500, 1000), publish: OPEN(1500, 1000), library: OPEN(1500, 1000),
+  tap: { first: 2000, again: 1700 }, homeIdle: { main: 500, layouts: 0, layers: 40 }, quranIdle: { main: 500, layouts: 0, layers: 40 },
+  homeScroll: { longest: 50 }, projects: { longest: 50 }, factoryScroll: { longest: 50 }, publishScroll: { longest: 50 }, feedSwipe: { longest: 150, long: 350 }, bg: { longest: 50 },
+  swipe: { longest: 100, long: 100 }, play: { longest: 100, long: 50 }, plate: { longest: 100 }, drum: { longest: 100 }, keyboard: { longest: 200 },
+};
+const over = (name, r) => Object.entries((CPU === 6 && NORMS[name]) || {}).flatMap(([k, max]) => { const v = k.split(".").reduce((o, x) => o?.[x], r); return v > max ? [`${k} ${v}, норма ${max}`] : []; });
 const res = {};
 let running = "";
 for (const [name, fn] of Object.entries(T)) {
@@ -353,6 +383,7 @@ for (const [name, fn] of Object.entries(T)) {
   running = name;
   try { res[name] = await fn(); } catch (e) { res[name] = { error: e.message.split("\n")[0] }; net0.on = true; }
   console.log(name.padEnd(14), JSON.stringify(res[name]));
+  for (const x of over(name, res[name])) console.log("  выше нормы:", x);
 }
 if (OUT) fs.writeFileSync(OUT, JSON.stringify(res, null, 1));
 await browser.close(); stop(); process.exit(0);

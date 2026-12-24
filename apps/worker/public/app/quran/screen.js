@@ -192,7 +192,15 @@ export function mountScreen(A, H) {
     if (!box) return;
     // Разметка кода — десятки килобайт: собирается, только когда поменялся её ключ (`key`), а не на каждую сверку.
     const q = A.qrLayer(l), key = q ? q.key : "";
-    if ((box._key || "") !== key) { box._key = key; box.innerHTML = q ? q.html : ""; }
+    if ((box._key || "") !== key) {
+      box._key = key;
+      const html = q ? q.html : "";
+      if ((box._html || "") !== html) {
+        // Тот же код, только пришёл шрифт и строки встали по нему: появление второй раз не играет, иначе код моргает.
+        box.classList.toggle("same", !!(q && box._same === q.same)); box._same = q ? q.same : "";
+        box._html = html; box.innerHTML = html;
+      }
+    }
     const el = box.firstElementChild;
     if (el && q && qrDragPin !== pin) { el.style.left = q.left; el.style.top = q.top; }
     return q;
@@ -1574,7 +1582,9 @@ export function mountScreen(A, H) {
     if (reset) S.t = 0;
     S.t = Math.min(S.t, A.limit());
     A.setCur(A.at(S.t));
-    paintAllText(); paintTL(); sumPaint(); paintBg(curPin(), A.cur().i);
+    // Одна новость приходит сюда несколько раз подряд (поменялись аяты, пришёл их текст, встал пост): надписи пишутся один раз
+    // в ближайшем кадре.
+    repaint(); paintTL(); sumPaint(); paintBg(curPin(), A.cur().i);
   }
   let dxBack = null;
   const feed = () => Boolean(H.posts && H.posts());

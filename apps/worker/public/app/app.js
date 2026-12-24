@@ -762,10 +762,13 @@ function showLogoFont(x, last) {
 
 async function playLogoIntro() {
   const order = logoRoulette(logoFont, LOGO_DELAYS.length);
+  // Списки шрифтов грузятся в стороне (index.html): пока список не пришёл, браузер шрифта не знает и «загрузит» его мигом.
+  const lists = [...document.querySelectorAll("link.logofont")].filter((l) => l.media === "print")
+    .map((l) => new Promise((r) => { l.addEventListener("load", r, { once: true }); l.addEventListener("error", r, { once: true }); }));
   // Ждём шрифты (только буквы названия, это быстро), но не дольше 1,5 с.
   try {
     await Promise.race([
-      Promise.all(order.map((x) => document.fonts?.load(`27px "${x.f}"`, LOGO_TEXT[x.lang]))),
+      Promise.all(lists).then(() => Promise.all(order.map((x) => document.fonts?.load(`27px "${x.f}"`, LOGO_TEXT[x.lang])))),
       new Promise((r) => setTimeout(r, 1500)),
     ]);
   } catch { /* без шрифта покажется запасной */ }
