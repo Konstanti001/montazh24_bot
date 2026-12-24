@@ -157,7 +157,11 @@ export function plainLinks(text: string, channel?: string | null): string {
   return text.replace(new RegExp(`${LINK}(d_[a-z0-9]{8})?[a-z-]*`, "g"), (m, id?: string) => (id ? (home ? `t.me/${home}` : m) : `t.me/${DALIL_BOT}`))
     .replace(new RegExp(`https://(?!t\\.me/${DALIL_BOT}\\?)(\\S+)`, "g"), (_, rest: string) => rest.replace(/[?&]from=[a-z]+$/, "").replace(/\/$/, ""));
 }
-/** For the Telegram channel (HTML, already escaped): a line «слова: ссылка» or «вопрос? ссылка» becomes the words themselves, pressed. */
+/**
+ * For the Telegram channel (HTML, already escaped): a line «слова: ссылка» or «вопрос? ссылка» becomes the words
+ * themselves, pressed; a link alone on its line is shown by the name of the site («t.me/имя» for Telegram), without the path.
+ */
 export function wordLinks(html: string): string {
-  return html.replace(/^(.{3,80}?)(?::|(\?)) (https:\/\/\S+)$/gm, '<a href="$3">$1$2</a>');
+  return html.replace(/^(.{3,80}?)(?::|(\?)) (https:\/\/\S+)$/gm, '<a href="$3">$1$2</a>')
+    .replace(/^(https:\/\/([^\s"/?#]+)([^\s"?#]*)[^\s"]*)$/gm, (_, href: string, host: string, path: string) => `<a href="${href}">${host === "t.me" ? host + path : host}</a>`);
 }

@@ -289,9 +289,9 @@ test("подпись Коран-ролика: в канал — слова-сс�
     const cap = net.chat.find((c) => c.method === "sendVideo")!.body.caption;
     assert.match(cap, /^<b>Аят аль-Курси · Сура Аль-Бакара, аят 255<\/b>\n\nВеличайший аят\.\n\n<a href=/);
     assert.match(cap, /\n<a href="https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-ch">Источники и тафсир этого ролика<\/a>\n/);
-    assert.match(cap, /\n<a href="https:\/\/lichnyi-brend\.myrsaljat\.workers\.dev\/primery\/ii-montazher\?from=ch">Нужен бот или приложение для своего дела\?<\/a>\n\n#Коран/, "блок о себе у каналов владельца");
+    assert.match(cap, /\n\nС помощью ИИ превращаю ваши идеи в рабочие программы и упрощаю ручную работу\n<a href="https:\/\/lichnyi-brend\.myrsaljat\.workers\.dev\/primery\/ii-montazher\?from=ch">lichnyi-brend\.myrsaljat\.workers\.dev<\/a>\n\n#Коран/, "блок о себе у каналов владельца");
     assert.match(yt[0].description, /^Сура Аль-Бакара, аят 255\nВеличайший аят\.\n\nИсточники и тафсир этого ролика: t\.me\/basair_tafsir\n/);
-    assert.match(yt[0].description, /своего дела\? lichnyi-brend\.myrsaljat\.workers\.dev\/primery\/ii-montazher\n\n#Коран #Тафсир #АльБакара #Ислам #Shorts$/);
+    assert.match(yt[0].description, /упрощаю ручную работу\nlichnyi-brend\.myrsaljat\.workers\.dev\/primery\/ii-montazher\n\n#Коран #Тафсир #АльБакара #Ислам #Shorts$/);
     assert.match(yt[1].description, /этого ролика: https:\/\/t\.me\/montazh24_bot\?start=d_ab12cd34-yt\n/, "в канал этот ролик не идёт: источники по прямой ссылке");
   } finally { net.stop(); }
 });
@@ -302,7 +302,7 @@ test("шаблон описания (Mi 2026-12-24): виден и правит�
   const spec = { quran: { reciter: "ar.alafasy", ayahs: [{ key: "94:5", n: 1, ar: "x", tr: "Воистину, за каждой тягостью наступает облегчение." }] } };
   for (const id of ["a", "b"]) { s.reel(id); s.db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(JSON.stringify(spec), id); }
   const first = await s.json();
-  assert.match(first.template.text, /^\{сура\}\n\{мысль\}\n\n[^]*Абу Шаддад[^]*\{хэштеги\}$/);
+  assert.match(first.template.text, /^\{сура\}\n\{мысль\}\n\n[^]*упрощаю ручную работу\n\{сайт\}\n\n\{хэштеги\}$/);
   assert.equal(first.template.own, false);
   const id = (await s.json("/queue", { jobId: "b", text: "Мой текст." })).added;
   const v = await s.json("/template", { text: "{ Сура }\n{чтец} · {источники}\n\n\nСайт: {сайт}", site: "lichnyi-brend.myrsaljat.workers.dev/primery/ii-montazher?from=yt" }, "PUT");
