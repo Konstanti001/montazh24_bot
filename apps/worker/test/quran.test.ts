@@ -1006,8 +1006,13 @@ test("паспорт ролика: цитаты из блокнота в рол�
   const source = fakeSource();
   const realFetch = globalThis.fetch;
   const sent: string[] = [];
+  let refuseRich = false;
   globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
-    if (String(u).includes("api.telegram.org")) { sent.push(String(init?.body ?? "")); return Response.json({ ok: true, result: { message_id: 7 } }); }
+    if (String(u).includes("api.telegram.org")) {
+      if (refuseRich && String(u).endsWith("/sendRichMessage")) return Response.json({ ok: false, description: "Bad Request: can't parse rich message" });
+      sent.push(String(init?.body ?? ""));
+      return Response.json({ ok: true, result: { message_id: 7 } });
+    }
     if (String(u).includes("alquran.cloud")) return source(u, init);
     return realFetch(u, init);
   }) as typeof fetch;
@@ -1048,10 +1053,27 @@ test("паспорт ролика: цитаты из блокнота в рол�
     assert.equal(await loadDalil(env as never, "../users"), null);
     // The bot answers the QR code with one button that opens the page as a Mini App (Mi 2026-12-23: no «Открыть в
     // браузере»); its address carries the page's revision, so a phone that kept an older copy opens the new page.
+    const botEnv = { ...(env as object), PUBLIC_URL: "https://bot.example", TELEGRAM_BOT_TOKEN: "t" } as never;
+    const button = [[{ text: "📜 Открыть источники", web_app: { url: `https://bot.example/d/${id}?v=${DALIL_PAGE_REV}` } }]];
     sent.length = 0;
-    await sendDalil({ ...(env as object), PUBLIC_URL: "https://bot.example", TELEGRAM_BOT_TOKEN: "t" } as never, 5, id);
-    const kb = JSON.parse(sent.at(-1)!).reply_markup.inline_keyboard;
-    assert.deepEqual(kb, [[{ text: "📜 Открыть источники", web_app: { url: `https://bot.example/d/${id}?v=${DALIL_PAGE_REV}` } }]]);
+    await sendDalil(botEnv, 5, id);
+    const rich = JSON.parse(sent.at(-1)!);
+    assert.deepEqual(rich.reply_markup.inline_keyboard, button);
+    // The message itself is a «rich message» (Mi 2026-12-24): a big heading, the reel in bold, smaller headings, the
+    // book in bold with the number of passages, «Оригинал» underlined in the closing quote.
+    const h = rich.rich_message.html as string;
+    assert.ok(h.startsWith("<h2>📜 Источники ролика</h2><p><b>Коран 2:1</b>"), h);
+    assert.match(h, /<h3>Тафсир по книгам<\/h3><ul><li><b>«Тафсир аль-Куран аль-Азым»<\/b> · [^<]+ · <i>1 цитата<\/i><\/li><\/ul>/);
+    assert.match(h, /<hr\/><blockquote>.*<u>«Оригинал»<\/u>.*<\/blockquote>$/);
+    // A Telegram that refuses it still gets the sources and the button, as an ordinary message.
+    refuseRich = true;
+    sent.length = 0;
+    await sendDalil(botEnv, 5, id);
+    const plainMsg = JSON.parse(sent.at(-1)!);
+    assert.equal(plainMsg.parse_mode, "HTML");
+    assert.match(plainMsg.text, /^📜 <b>Источники ролика<\/b>\nКоран 2:1\n\nТафсир по книгам:\n• .+«Тафсир аль-Куран аль-Азым»/);
+    assert.deepEqual(plainMsg.reply_markup.inline_keyboard, button);
+    refuseRich = false;
   } finally {
     globalThis.fetch = realFetch;
   }

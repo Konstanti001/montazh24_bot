@@ -32,6 +32,51 @@ export const DALIL_PAGE_REV = 2;
 /** The address of the page itself (opens in Telegram as a Mini App and in any browser). */
 export const dalilPageUrl = (env: Pick<Env, "PUBLIC_URL">, id: string) => `${env.PUBLIC_URL}/d/${id}?v=${DALIL_PAGE_REV}`;
 
+/** «1 цитата», «2 цитаты», «5 цитат». */
+const quotesWord = (n: number) => {
+  const d = n % 10, h = n % 100;
+  return `${n} ${d === 1 && h !== 11 ? "цитата" : d >= 2 && d <= 4 && (h < 12 || h > 14) ? "цитаты" : "цитат"}`;
+};
+
+/** The books of the tafsir passages (each once, with how many passages it gave) and the hadiths and ayahs quoted. */
+function dalilBooks(doc: DalilDoc) {
+  const books = new Map<string, { book: string; author: string; n: number }>();
+  for (const s of doc.sources) {
+    if (proofInfo(s.book)) continue;
+    const b = books.get(s.book);
+    if (b) b.n++;
+    else books.set(s.book, { book: s.bookName, author: s.author, n: 1 });
+  }
+  return { books: [...books.values()], proofs: [...new Set(doc.sources.filter((s) => proofInfo(s.book)).map((s) => s.title))] };
+}
+
+/**
+ * The bot's message as a Telegram «rich message» (Mi 2026-12-24: «должно быть оформлено по принципу новых богатых
+ * сообщений в Телеграме… Заголовок, описание… где-то выделено, где-то подчеркнуто, где-то крупным»): a big heading,
+ * the reel in bold, a line of description, smaller headings over the books and the hadiths, the book names in bold,
+ * the number of passages in italics, a divider and a quote saying what the page holds, «Оригинал» underlined.
+ */
+export function dalilRichHtml(doc: DalilDoc): string {
+  const { books, proofs } = dalilBooks(doc);
+  const lead = [`<b>${esc(doc.title)}</b>`, doc.reciter ? `чтец ${esc(doc.reciter)}` : "", doc.translation ? `перевод смыслов: ${esc(doc.translation)}` : ""];
+  return `<h2>📜 Источники ролика</h2>` +
+    `<p>${lead.filter(Boolean).join(" · ")}</p>` +
+    `<p>Цитаты из тафсира в этом ролике взяты из книг учёных. Ниже эти книги, а на странице источников каждая цитата целиком.</p>` +
+    (books.length ? `<h3>Тафсир по книгам</h3><ul>${books.slice(0, 12).map((b) => `<li><b>«${esc(b.book)}»</b> · ${esc(b.author)} · <i>${quotesWord(b.n)}</i></li>`).join("")}` +
+      `${books.length > 12 ? `<li>и ещё ${books.length - 12}</li>` : ""}</ul>` : "") +
+    (proofs.length ? `<h3>Хадисы и другие аяты</h3><ul>${proofs.slice(0, 8).map((p) => `<li>${esc(p)}</li>`).join("")}${proofs.length > 8 ? `<li>и ещё ${proofs.length - 8}</li>` : ""}</ul>` : "") +
+    `<hr/><blockquote>Нажмите <b>«📜 Открыть источники»</b>: там каждая цитата по-русски, а под кнопкой <u>«Оригинал»</u> её арабский текст из книги.</blockquote>`;
+}
+
+/** The same as an ordinary message, for a Telegram that refuses the rich one. */
+export function dalilPlainText(doc: DalilDoc): string {
+  const { books, proofs } = dalilBooks(doc);
+  return `📜 <b>Источники ролика</b>\n${esc(doc.title)}\n\n` +
+    (books.length ? `Тафсир по книгам:\n${books.slice(0, 12).map((b) => `• ${esc(`${b.author}, «${b.book}»`)}`).join("\n")}${books.length > 12 ? `\n• и ещё ${books.length - 12}` : ""}\n\n` : "") +
+    (proofs.length ? `Хадисы и другие аяты: ${esc(proofs.slice(0, 8).join("; "))}\n\n` : "") +
+    `На странице каждая цитата по-русски, а под кнопкой «Оригинал» её арабский текст из книги.`;
+}
+
 /** «/start d_<id>»: the bot answers with the reel's sources and a button that opens their page. */
 export async function sendDalil(env: Env, chatId: number, id: string): Promise<void> {
   const tg = Telegram.from(env);
@@ -40,15 +85,10 @@ export async function sendDalil(env: Env, chatId: number, id: string): Promise<v
     await tg.sendMessage(chatId, "Страница источников не найдена. Проверьте ссылку или QR-код.");
     return;
   }
-  const books = [...new Map(doc.sources.filter((s) => !proofInfo(s.book)).map((s) => [s.book, `${s.author}, «${s.bookName}»`])).values()];
-  const proofs = [...new Set(doc.sources.filter((s) => proofInfo(s.book)).map((s) => s.title))];
-  const text = `📜 <b>Источники ролика</b>\n${esc(doc.title)}\n\n` +
-    (books.length ? `Тафсир по книгам:\n${books.slice(0, 12).map((b) => `• ${esc(b)}`).join("\n")}${books.length > 12 ? `\n• и ещё ${books.length - 12}` : ""}\n\n` : "") +
-    (proofs.length ? `Хадисы и другие аяты: ${esc(proofs.slice(0, 8).join("; "))}\n\n` : "") +
-    `На странице каждая цитата по-русски, а под кнопкой «Оригинал» её арабский текст из книги.`;
   // Only the Mini App (Mi 2026-12-23: «не нужно делать кнопку „Открыть в браузере“… просто открыть источники, и пусть
   // открывается мини-ап»): whoever scanned the code is in Telegram already.
-  await tg.sendMessage(chatId, text, [[{ text: "📜 Открыть источники", web_app: { url: dalilPageUrl(env, id) } }]]);
+  const kb = [[{ text: "📜 Открыть источники", web_app: { url: dalilPageUrl(env, id) } }]];
+  await tg.sendRichMessage(chatId, dalilRichHtml(doc), kb).catch(() => tg.sendMessage(chatId, dalilPlainText(doc), kb));
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
