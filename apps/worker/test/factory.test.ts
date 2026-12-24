@@ -924,20 +924,23 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     let v = await view();
     assert.deepEqual([v.status, v.trial.step, v.topics.left], ["active", "build", 6], "вид одобрен — собирается; тему у серии проба не занимает");
     await build(false);
-    assert.equal((await view()).trial.step, "build");
+    assert.deepEqual((await view()).trial, { step: "build", url: null, error: null, reel: null }, "ролика ещё нет — смотреть нечего");
     await build(); await build(); await build();
     assert.deepEqual(posts(), [{ n: 1, at: "78:1", state: "ready" }], "сколько бы движок ни ходил, ролик один");
     assert.equal(asked.quotes + asked.pick + (asked.write ?? 0), 0);
     assert.equal(queued(), 0, "сам по расписанию пробный не выйдет");
     assert.deepEqual(pubs().map((p) => [p.platform, p.status, p.privacy, p.trial, p.chat_id, p.title]), [["youtube", "draft", "unlisted", c.id, OWNER, "Пробный · Спор о великой вести · Ан-Наба 1–5"]]);
-    assert.equal((await view()).trial.step, "ready");
+    // Готовый ролик открывается прямо на странице треда (Mi 2026-12-24): в чат бот может прислать только файл до 50 МБ.
+    const { job_id: job } = pubs()[0]!, built = (db.prepare(`SELECT updated_at AS at FROM jobs WHERE id = ?`).get(job) as any).at;
+    const reel = { job, name: "Спор о великой вести", place: "Ан-Наба 1–5", at: built };
+    assert.deepEqual((await view()).trial, { step: "ready", url: null, error: null, reel });
     const home = (await json("/factory/home")).cycles.find((x: any) => x.id === c.id);
     assert.equal(home.trial.step, "ready", "и главная знает, что ролик ждёт в чате");
     // Что стало с загрузкой, видно на странице треда.
     const set = (status: string, url: string | null = null, error: string | null = null) => db.prepare(`UPDATE publications SET status = ?, url = ?, error = ?`).run(status, url, error);
-    set("uploading"); assert.equal((await view()).trial.step, "sending");
-    set("error", null, "Попробуйте завтра."); assert.deepEqual((await view()).trial, { step: "error", url: null, error: "Попробуйте завтра." });
-    set("done", "https://youtube.com/shorts/v1"); assert.deepEqual((await view()).trial, { step: "out", url: "https://youtube.com/shorts/v1", error: null });
+    set("uploading"); assert.deepEqual((await view()).trial, { step: "sending", url: null, error: null, reel });
+    set("error", null, "Попробуйте завтра."); assert.deepEqual((await view()).trial, { step: "error", url: null, error: "Попробуйте завтра.", reel });
+    set("done", "https://youtube.com/shorts/v1"); assert.deepEqual((await view()).trial, { step: "out", url: "https://youtube.com/shorts/v1", error: null, reel });
 
     // Не понравился вид: одобрен другой — та же тема собирается ещё раз; отправленный раньше остаётся отправленным.
     await json(`/factory/cycles/${c.id}/template`, { ...look("ru.porokhova"), approved: false }, "PUT");
@@ -945,6 +948,7 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     await json(`/factory/cycles/${c.id}/template`, look("ru.porokhova"), "PUT");
     await build(false);
     assert.deepEqual([posts().map((p) => p.at), (await view()).trial.step, pubs().map((p) => p.status)], [["78:1"], "build", ["done", "draft"]]);
+    assert.equal((await view()).trial.reel, null, "ролик с прежним видом на странице не показывается");
     // «Собрать пробный ещё раз» посреди сборки: прежняя сборка останавливается, новая идёт с начала.
     const old = pubs()[1].job_id;
     await json(`/factory/cycles/${c.id}/restart`, {});
@@ -1057,7 +1061,7 @@ test("«Пробный ролик» не собрался: причина вид
     await json(`/factory/cycles/${c.id}/template`, { prefs: {}, render: { reciter: "ar.husary", translation: "ru.kuliev", subtitles: { enabled: true } } }, "PUT");
     await build();
     db.prepare(`UPDATE jobs SET status = 'error'`).run();
-    assert.equal((await step()).step, "failed");
+    assert.deepEqual([(await step()).step, (await step()).reel], ["failed", null]);
     await json(`/factory/cycles/${c.id}/restart`, {});
     await build();
     db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/' || id || '.mp4' WHERE status = 'queued'`).run();

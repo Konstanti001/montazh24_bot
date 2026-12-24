@@ -1,3 +1,4 @@
+import { SURAH_NAMES, unitLabel } from "@montazher/shared";
 import { stopJob, type Env } from "./bridge.ts";
 import { AUTO_FAILED, clearPosts, updateCycle, type Cycle } from "./db.ts";
 
@@ -15,23 +16,37 @@ export async function seriesOn(env: Env, cy: Pick<Cycle, "id" | "userId">): Prom
     .bind(cy.userId, cy.id).first());
 }
 
+/**
+ * The finished trial reel, to watch it right on the page (Mi 2026-12-24: «не все ролики можно будет отправить в бот…
+ * больше 50 мегабайт»): its file comes from `/api/jobs/<job>`, here is what the page says about it.
+ */
+export interface TrialReel { job: string; name: string; place: string; at: number }
 /** Where the trial reel is now, for the page of the thread. */
 export interface TrialView {
   step: "new" | "build" | "failed" | "ready" | "sending" | "error" | "out";
   /** The address on YouTube (by the link only). */
   url: string | null;
   error: string | null;
+  reel: TrialReel | null;
 }
-interface TrialRow { state: string; why: string | null; tried: number | null; status: string | null; url: string | null; error: string | null; job: string | null }
+interface TrialRow {
+  state: string; why: string | null; tried: number | null; surah: number; ayah_from: number; ayah_to: number; name: string | null;
+  status: string | null; url: string | null; error: string | null; job_id: string | null; job: string | null; built: number | null;
+}
 
 export async function trialView(env: Env, cy: Pick<Cycle, "id" | "status">): Promise<TrialView> {
   // The post of the trial and its newest upload; the ones of an earlier trial are older than the post.
   const r = await env.DB.prepare(
-    `SELECT f.state, f.error AS why, json_extract(f.content, '$.autoTried') AS tried, b.status, b.url, b.error, j.status AS job
+    `SELECT f.state, f.error AS why, json_extract(f.content, '$.autoTried') AS tried, f.surah, f.ayah_from, f.ayah_to, json_extract(f.content, '$.theme.title') AS name,
+            b.status, b.url, b.error, b.job_id, j.status AS job, j.updated_at AS built
        FROM factory_posts f LEFT JOIN publications b ON b.trial = f.cycle_id AND b.created_at >= f.created_at LEFT JOIN jobs j ON j.id = b.job_id
       WHERE f.cycle_id = ? ORDER BY f.n DESC, b.created_at DESC, b.rowid DESC LIMIT 1`,
   ).bind(cy.id).first<TrialRow>();
-  const at = (step: TrialView["step"], error: string | null = null): TrialView => ({ step, url: r?.url ?? null, error });
+  const reel = r?.job === "done" && r.job_id ? {
+    job: r.job_id, name: r.name ?? "", at: r.built ?? 0,
+    place: `${SURAH_NAMES[r.surah - 1] ?? ""} ${unitLabel({ surah: r.surah, from: r.ayah_from, to: r.ayah_to }).split(":")[1]}`.trim(),
+  } : null;
+  const at = (step: TrialView["step"], error: string | null = null): TrialView => ({ step, url: r?.url ?? null, error, reel });
   if (!r) return at(cy.status === "draft" ? "new" : "build");
   if (!r.status) return r.tried || r.state === "failed" || r.state === "skipped" ? at("failed", r.why?.replace(AUTO_FAILED, "") ?? null) : at("build");
   if (r.status === "done") return at("out");

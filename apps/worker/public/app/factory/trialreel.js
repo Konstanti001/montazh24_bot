@@ -1,0 +1,85 @@
+// «Пробный ролик» прямо на странице треда (Mi 2026-12-24: «сделать такой же кликабельный раздел, как «Чтец и вид», и при
+// нажатии чтобы он раскрывался, и там был ролик… данные появляются его… верхний правый угол можно полностью открыть на
+// весь экран»). В чат бот может прислать не всякий ролик: Telegram берёт у ботов файлы до 50 МБ. Здесь ролик играет прямо
+// из хранилища, и размер ему не мешает. Проигрыватель общий с «Публикациями» (../mediaviewer.js), файл сохраняется так же,
+// как под готовым роликом в «Reels Коран» (../save.js).
+import { mountPlayer } from "../mediaviewer.js?v=20261224inpage";
+import { buildLine, canShareVideo, fileLine, fmtMb, saveJobFile, saveToGallery } from "../save.js";
+
+/**
+ * Шаг пути, который раскрывается: `head` — отметка и слова строки, ниже место для ролика. Ролик ставится при первом
+ * раскрытии и живёт отдельно от слов: они меняются, а он играет дальше (`paintRoad` в cycles.js). От `data-step` и
+ * `data-url` зависит, что видно под роликом (cycles.css): куда идти дальше, пока он не отправлен, и ссылка, когда вышел.
+ */
+export const reelStep = (job, at, url, head) => `<div class="rsx" data-reel="${job}" data-step="${at}"${url ? ` data-url="${url}"` : ""}><button type="button" class="rs" aria-expanded="false">${head}<i class="chev"></i></button><div class="fold-b" inert><div class="rv"></div></div></div>`;
+
+const OPEN_MS = 280; // столько раскрывается .fold-b (cycles.css)
+const GONE = "Ролика уже нет в хранилище. Соберите пробный ещё раз.";
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Число не отрывается от своего слова: «в 12:49», «62 МБ», «за 1:47» переходят на новую строку целиком. */
+const keep = (t) => t.replace(/ /g, "\u00a0");
+
+/** `reel` — { job, name, place, at } от сервера, `when` — дата словами страницы, `openOut` — ссылка наружу. */
+export function wireReel(step, reel, { api, when, openOut }) {
+  const head = step.querySelector(".rs"), body = step.querySelector(".fold-b"), box = step.querySelector(".rv");
+  let video = null;
+
+  /** Данные под роликом: что в нём, сколько идёт, какой файл и когда собран. */
+  const data = (len, file, took = "") => box.querySelector(".rv-d").replaceChildren(...[
+    ["Тема", reel.name], ["Аяты", reel.place], ["Длина", len], ["Файл", file], ["Собран", [when(reel.at), took].filter(Boolean).map(keep).join(", ")],
+  ].filter(([, v]) => v).flatMap(([k, v]) => {
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = k; dd.textContent = v;
+    return [dt, dd];
+  }));
+  const draw = () => {
+    box.innerHTML = '<div class="rv-in"><div class="rv-v"></div><dl class="rv-d"></dl><button type="button" class="gl" data-save hidden></button><button type="button" class="gl" data-yt>Открыть на YouTube</button><div class="note">Понравится — нажмите «Отправить&nbsp;пробный» под этим роликом в чате бота.</div></div>';
+    box.querySelector("[data-yt]").onclick = () => openOut(step.dataset.url);
+  };
+  const fail = (text) => {
+    const v = box.querySelector(".rv-v");
+    video = null; v.className = "rv-v no";
+    v.innerHTML = '<span></span><button type="button" class="pill">Ещё раз</button>';
+    v.firstChild.textContent = text;
+    v.lastChild.onclick = load;
+    data("", "");
+    box.querySelector("[data-save]").hidden = true;
+  };
+  async function load() {
+    const v = box.querySelector(".rv-v");
+    v.className = "rv-v load"; v.replaceChildren();
+    data("…", "…");
+    let j;
+    try { j = await api(`/jobs/${reel.job}`); } catch (e) { return fail(e.code === "not_found" ? GONE : e.message); }
+    if (!j.downloadUrl) return fail(GONE);
+    const f = j.file, sec = j.durationSec || 0;
+    if (f?.width && f?.height) { v.style.aspectRatio = `${f.width} / ${f.height}`; v.style.maxWidth = f.width > f.height ? "none" : ""; }
+    v.className = "rv-v";
+    video = mountPlayer(v, { url: j.downloadUrl, sec });
+    // Ссылка живёт сутки: страница стояла открытой дольше — «Ещё раз» берёт новую.
+    video.addEventListener("error", () => fail("Не получилось открыть ролик."));
+    // Длина такая же, как в проигрывателе над ней: целые секунды.
+    data(fileLine({ ext: "", durationSec: Math.floor(sec) }), keep(fileLine(f && { ...f, ext: "", durationSec: 0 })).replace(/·\u00a0/g, "· "), buildLine(j.buildSec).replace("собрано ", ""));
+    const save = box.querySelector("[data-save]"), mb = fmtMb(f?.bytes);
+    save.textContent = canShareVideo() ? "Сохранить в галерею" : `Скачать${mb ? ` · ${mb}` : ""}`;
+    save.onclick = () => (canShareVideo() ? saveToGallery(api, reel.job, save) : saveJobFile(api, reel.job));
+    save.hidden = false;
+  }
+  /** Ролик не поместился под строкой — страница подъезжает ровно настолько, чтобы он был виден целиком. */
+  const reveal = () => {
+    const v = box.querySelector(".rv-v");
+    if (!v || !step.classList.contains("open")) return;
+    // Поля страницы — место под часами и кнопками Telegram сверху и под полоской «домой» снизу.
+    const pad = getComputedStyle(document.body), over = v.getBoundingClientRect().bottom + 12 + parseFloat(pad.paddingBottom) - window.innerHeight;
+    const room = head.getBoundingClientRect().top - parseFloat(pad.paddingTop);
+    if (over > 0 && room > 0) window.scrollBy({ top: Math.min(over, room), behavior: calm() ? "auto" : "smooth" });
+  };
+  head.onclick = () => {
+    const open = step.classList.toggle("open");
+    head.setAttribute("aria-expanded", String(open));
+    body.toggleAttribute("inert", !open);
+    if (!open) return void video?.pause();
+    if (!box.firstChild) { draw(); load(); }
+    setTimeout(reveal, calm() ? 0 : OPEN_MS + 20);
+  };
+}
