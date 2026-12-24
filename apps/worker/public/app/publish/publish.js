@@ -5,7 +5,7 @@
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { authHeader, webLogin, webReady } from "../webpass.js";
-import { openViewer } from "../mediaviewer.js";
+import { openViewer } from "../mediaviewer.js?v=20261224pause";
 
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -83,7 +83,10 @@ const thumbBox = (r) => `<span class="pb-th${/^(\d+):(\d+)$/.test(r.format) && N
 function fillThumbs(box, where = "") { for (const s of box.querySelectorAll(".pb-th[data-job]")) if (!s.querySelector("video")) s.prepend(thumb(where + s.dataset.job, s.dataset.url)); }
 
 // ---------- страница ----------
-let D = null, tab = "queue";
+// Вкладку можно назвать в адресе (?tab=out): так сюда ведёт конвейер «Контент-завода».
+let D = null, tab = ["queue", "ready", "out"].includes(q.get("tab")) ? q.get("tab") : "queue";
+// Площадки свёрнуты в одну строку со значками (Mi 2026-12-23: «каша»); раскрыты сами, пока ни одна не подключена или нужен вход.
+let accOpen = null;
 const conn = () => D.platforms.filter((p) => p.connected && !p.reauth);
 const plat = (id) => D.platforms.find((p) => p.id === id);
 const defaults = () => conn().filter((p) => p.on).map((p) => p.id);
@@ -101,20 +104,35 @@ const accRow = (p) => `<div class="li acc"><button type="button" class="acc-b" d
 
 const shortTag = (r) => (r.sec ? (r.short ? '<span class="tag">Shorts</span>' : `<span class="tag no">${r.sec > 180 ? "Не Shorts: длиннее 3 минут" : "Не Shorts: горизонтальный"}</span>`) : "");
 const toIcons = (list, r) => (list.length ? list.map((p) => (r.issues?.[p] ? `<span class="st error">${icon(p, "s")}</span>` : icon(p, "s"))).join("") : '<span class="warn">Площадки не выбраны</span>');
+/** «собран сегодня в 14:05», «собран 21 декабря» (Mi 2026-12-23: у готового ролика видно, кто читает и когда он собран). */
+function made(ms) {
+  if (!ms) return "";
+  const n = dayNo(ms) - dayNo(Date.now());
+  return `собран ${n === 0 ? `сегодня в ${clock(ms)}` : n === -1 ? `вчера в ${clock(ms)}` : new Date(ms).toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}`;
+}
+/** Ролик, который тред собрал сам и который ждёт «да» владельца («Проверка перед выходом», Mi 2026-12-23). */
+function holdCard(r) {
+  const info = dots([r.from, r.reciter, dur(r.sec)]);
+  return `<div class="reelrow"><button type="button" class="reel" data-q="${esc(r.id)}">${thumbBox(r)}<span class="rb"><span class="rt">${name(r.title)}</span><small>${info}${r.ready ? "" : `${info ? "\u00a0· " : ""}<span class="warn">собирается</span>`}</small>`
+    + `<span class="to">${toIcons(r.to, r)}</span></span></button><button type="button" class="pill gold" data-ok="${esc(r.id)}"${r.ready ? "" : " disabled"}>Одобрить</button></div>`;
+}
 function reelCard(r) {
-  const info = dots([r.from, dur(r.sec)]);
+  const info = dots([r.from, r.reciter, dur(r.sec)]);
   return `<button type="button" class="reel" data-q="${esc(r.id)}">${thumbBox(r)}<span class="rb"><span class="rt">${name(r.title)}</span><small>${info}${r.ready ? "" : `${info ? "\u00a0· " : ""}<span class="warn">собирается</span>`}</small>`
     + `<span class="to">${toIcons(r.to, r)}${r.to.includes("youtube") ? shortTag(r) : ""}</span></span><span class="tm${D.auto ? "" : " plan"}">${clock(r.at)}</span></button>`;
 }
 function queueHtml() {
   if (!D.queue.length) return `<p class="empty">Очередь пустая. Ролик встаёт сюда сам, когда вы нажимаете «Смонтировать» в «Контент-заводе». Любой готовый ролик можно добавить на вкладке «Готовые».</p>`;
-  let html = "", last = null;
+  const hold = D.queue.filter((r) => r.hold);
+  let html = hold.length ? `<div class="day">Ждут вашего «да»</div><div class="grp">${hold.map(holdCard).join("")}</div>`
+    + (hold.filter((r) => r.ready).length > 1 ? `<button type="button" class="gl" id="okAll">Одобрить все</button>` : "") : "", last = null;
   for (const r of D.queue) {
+    if (r.hold) continue;
     const d = day(r.at);
     if (d !== last) { html += `${last === null ? "" : "</div>"}<div class="day">${esc(d)}</div><div class="grp">`; last = d; }
     html += reelCard(r);
   }
-  return `${html}</div>`;
+  return `${html}${last === null ? "" : "</div>"}`;
 }
 function timesHtml() {
   const own = D.lanes.find((l) => l.id === "own"), rest = D.lanes.filter((l) => l.id !== "own");
@@ -123,24 +141,28 @@ function timesHtml() {
     + `<label class="li"><span class="nm">Разовые ролики<small>по одному в день</small></span><input id="ownTime" type="time" value="${here(own.times[0], own.tz)}" aria-label="Время выхода разовых роликов" /></label></div>`;
 }
 const readyHtml = () => (D.ready.length
-  ? `<div class="grp" style="margin-top:20px">${D.ready.map((r) => `<div class="reelrow"><button type="button" class="reel" data-r="${esc(r.jobId)}">${thumbBox(r)}<span class="rb"><span class="rt">${name(r.title)}</span><small>${esc(dur(r.sec))}</small><span class="to">${shortTag(r)}</span></span></button><button type="button" class="pill gold" data-add="${esc(r.jobId)}">В очередь</button></div>`).join("")}</div>`
+  ? `<div class="grp" style="margin-top:20px">${D.ready.map((r) => `<div class="reelrow"><button type="button" class="reel" data-r="${esc(r.jobId)}">${thumbBox(r)}<span class="rb"><span class="rt">${name(r.title)}</span><small>${dots([r.reciter, made(r.made), dur(r.sec)])}</small><span class="to">${shortTag(r)}</span></span></button><button type="button" class="pill gold" data-add="${esc(r.jobId)}">В очередь</button></div>`).join("")}</div>`
   + `<div class="note">Здесь готовые ролики, которых нет ни в очереди, ни на площадках.</div>`
   : `<p class="empty">Здесь пусто. Новый ролик появится сам, когда соберётся.</p>`)
   // Убранные из списка целы (Mi 2026-12-23: «оставь в проектах»): их видно здесь и можно вернуть.
   + (D.ready.length || D.removed ? `<div class="grp" style="margin-top:20px">${D.ready.length ? `<button type="button" class="li red" data-clear><span class="nm">Убрать все из «Готовых»</span></button>` : ""}${D.removed ? `<button type="button" class="li" data-removed><span class="nm">Убранные</span><span class="val">${D.removed}</span>${chev}</button>` : ""}</div>` : "");
 const ST = { queued: "ждёт загрузки", uploading: "загружается", done: "вышел", error: "не вышел" };
 const outHtml = () => (D.out.length
-  ? `<div class="grp" style="margin-top:20px">${D.out.map((r) => `<button type="button" class="reel" data-o="${esc(r.jobId)}">${thumbBox(r)}<span class="rb"><span class="rt">${name(r.title)}</span><small>${dots([r.from, day(r.at)])}</small>`
+  ? `<div class="grp" style="margin-top:20px">${D.out.map((r) => `<button type="button" class="reel" data-o="${esc(r.jobId)}">${thumbBox(r)}<span class="rb"><span class="rt">${name(r.title)}</span><small>${dots([r.from, r.reciter, day(r.at)])}</small>`
     + `<span class="to" style="gap:10px">${r.posts.map((x) => `<span class="st ${x.status === "done" && x.note ? "error" : x.status}" role="img" aria-label="${NAMES[x.platform]}: ${ST[x.status]}">${icon(x.platform, "s")}</span>`).join("")}${r.posts.some((x) => x.status === "error") ? '<span class="bad">есть ошибка</span>' : r.posts.some((x) => x.status !== "done") ? '<span class="warn">публикуется</span>' : ""}</span></span></button>`).join("")}</div>`
   : `<p class="empty">Пока ничего не вышло. Здесь появятся ролики со ссылками на каждую площадку.</p>`);
 
 function paint() {
   const n = D.queue.length, on = defaults();
   const state = D.auto ? (on.length ? "Ролики выходят сами в своё время" : '<span class="warn">Не включена ни одна площадка</span>') : "Выключено: сами ролики не выходят";
+  accOpen ??= !conn().length || D.platforms.some((p) => p.reauth);
+  const live = conn();
   root.innerHTML = `<h1>Публикации</h1>`
-    + `<div class="sec">Куда публиковать</div><div class="grp">${D.platforms.map(accRow).join("")}</div>`
-    + `<div class="sec">Расписание</div><div class="grp"><div class="li acc"><span class="nm">Публиковать по расписанию<small style="white-space:normal">${state}</small></span>${sw(D.auto, "Публиковать по расписанию", 'id="auto"')}</div></div>`
-    + `<div class="seg" role="tablist">${[["queue", `Очередь${n ? ` ${n}` : ""}`], ["ready", "Готовые"], ["out", "Вышло"]].map(([id, t]) => `<button type="button" role="tab" aria-selected="${tab === id}" class="${tab === id ? "on" : ""}" data-tab="${id}">${t}</button>`).join("")}</div>`
+    + `<div class="grp" style="margin-top:8px"><div class="li acc"><span class="nm">Публиковать по расписанию<small style="white-space:normal">${state}</small></span>${sw(D.auto, "Публиковать по расписанию", 'id="auto"')}</div></div>`
+    + `<div class="grp fold${accOpen ? " open" : ""}" id="accs"><button type="button" class="li fold-h" aria-expanded="${accOpen ? "true" : "false"}"><span class="nm">Площадки</span>`
+    + `<span class="val icons">${live.length ? live.map((p) => icon(p.id, `s${p.on ? "" : " off"}`)).join("") : "не подключены"}</span><i class="chev"></i></button>`
+    + `<div class="fold-b"${accOpen ? "" : " inert"}><div class="fold-in">${D.platforms.map(accRow).join("")}</div></div></div>`
+    + `<div class="seg" role="tablist">${[["queue", `Очередь${n ? ` ${n}` : ""}`], ["ready", `Готовые${D.ready.length ? ` ${D.ready.length}` : ""}`], ["out", "Вышло"]].map(([id, t]) => `<button type="button" role="tab" aria-selected="${tab === id}" class="${tab === id ? "on" : ""}" data-tab="${id}">${t}</button>`).join("")}</div>`
     + (tab === "queue" ? queueHtml() + timesHtml() : tab === "ready" ? readyHtml() : outHtml());
   fillThumbs(root);
 }
@@ -156,6 +178,14 @@ root.addEventListener("click", (e) => {
   if (!b || !root.contains(b)) return;
   const d = b.dataset;
   if (d.tab) { tab = d.tab; buzz(); return paint(); }
+  if (b.classList.contains("fold-h")) {
+    // Раскрытие без перерисовки: высота едет через grid-template-rows (cycles.css, .fold).
+    accOpen = !accOpen;
+    const f = b.closest(".fold"); f.classList.toggle("open", accOpen); b.setAttribute("aria-expanded", String(accOpen)); f.querySelector(".fold-b").toggleAttribute("inert", !accOpen);
+    return;
+  }
+  if (d.ok) { b.disabled = true; return void run(api(`/queue/${d.ok}/approve`, { method: "POST" }), "Одобрено: ролик встал в расписание").catch(quiet); }
+  if (b.id === "okAll") return void okAll(b);
   if (d.acc) return openAccount(d.acc);
   if (d.on) { flip(b); return void run(api(`/accounts/${d.on}`, { method: "PUT", body: { on: b.getAttribute("aria-checked") === "true" } })).catch(quiet); }
   if (b.id === "auto") return void switchAuto(b);
@@ -169,12 +199,18 @@ root.addEventListener("click", (e) => {
 root.addEventListener("change", (e) => {
   if (e.target.id === "ownTime" && e.target.value) run(api("/settings", { method: "PUT", body: { times: [e.target.value], tz: -new Date().getTimezoneOffset() } }), "Время сохранено").catch(quiet);
 });
+async function okAll(b) {
+  const n = D.queue.filter((r) => r.hold).length;
+  if (!(await ask(`Одобрить все ролики, которые ждут (${n})? Они встанут в расписание по порядку.`))) return;
+  b.disabled = true;
+  run(api("/queue/all/approve", { method: "POST" }), "Одобрено: ролики встали в расписание").catch(quiet);
+}
 const flip = (b) => { b.setAttribute("aria-checked", b.getAttribute("aria-checked") === "true" ? "false" : "true"); buzz(); };
 async function switchAuto(b) {
   const next = !D.auto;
   if (next) {
     const on = defaults().map((p) => NAMES[p]);
-    const first = D.queue.find((r) => r.to.length);
+    const first = D.queue.find((r) => r.to.length && !r.hold);
     if (!(await ask(on.length ? `Включить? Ролики из очереди начнут выходить сами: ${on.join(", ")}.${first ? ` Первый — ${day(first.at).toLowerCase()} в ${clock(first.at)}.` : ""}` : "Ни одна площадка не включена: ролики никуда не уйдут. Всё равно включить расписание?"))) return;
   }
   flip(b);
@@ -263,17 +299,18 @@ function openReel(first, kind) {
         + (live ? sw(to.includes(p.id), `Публиковать этот ролик в ${NAMES[p.id]}`, `data-to="${p.id}"`) : `<button type="button" class="pill" data-acc="${p.id}">${p.reauth ? "Войти" : "Подключить"}</button>`) + `</div>`;
     }).join("");
     const at = kind === "queue" ? r.at : local.at;
-    return topHtml(r, [dots([r.from, dur(r.sec)]), shortsWords(r), kind === "queue" && !r.ready ? '<span class="warn" style="font-size:inherit">Ролик ещё собирается</span>' : ""])
+    return topHtml(r, [dots([r.from, r.reciter, dur(r.sec)]), shortsWords(r), kind === "queue" && !r.ready ? '<span class="warn" style="font-size:inherit">Ролик ещё собирается</span>' : ""])
       + `<div class="sec">Куда</div><div class="grp">${rows}</div>`
       + `<div class="sec">Когда</div><div class="grp"><label class="li"><span class="nm">Выйдет</span><input type="datetime-local" data-at value="${at ? localValue(at) : ""}" aria-label="Когда выйдет ролик" /></label>`
       + (kind === "queue" && r.pinned ? `<button type="button" class="li gold" data-auto><span class="nm">Вернуть в общий порядок</span></button>` : "") + `</div>`
-      + `<div class="note">${kind === "queue" ? (D.auto ? (r.pinned ? "Это время вы поставили сами." : "Время по расписанию. Если ролик не готов, он выйдет в следующее.") : "Расписание выключено: сам ролик не выйдет.") : "Не выбрано: встанет на ближайшее свободное время разовых роликов."}</div>`
+      + `<div class="note">${r.hold ? "Ролик ждёт вашего «да»: посмотрите его и одобрите. После этого он встанет в расписание. Время, поставленное здесь, тоже считается одобрением." : kind === "queue" ? (D.auto ? (r.pinned ? "Это время вы поставили сами." : "Время по расписанию. Если ролик не готов, он выйдет в следующее.") : "Расписание выключено: сам ролик не выйдет.") : "Не выбрано: встанет на ближайшее свободное время разовых роликов."}</div>`
       + `<div class="sec">Название и текст</div><div class="grp"><label class="li"><input type="text" data-title maxlength="100" style="text-align:left" value="${esc(local.title ?? r.title)}" aria-label="Название" /></label></div>`
       + `<textarea data-text maxlength="2000" style="margin-top:8px" placeholder="Текст под роликом" aria-label="Текст под роликом">${esc(local.text ?? r.text)}</textarea>`
       // Одна подпись на все площадки, а ссылку бот ставит так, как её там можно открыть (`postTexts`, Mi 2026-12-22).
       + (/t\.me\/\w+\?start=/.test(local.text ?? r.text) ? `<div class="note">Ссылки бот поправит сам: в Telegram они спрячутся в слова, а в Shorts и Instagram, где их нельзя нажать, станут короткими адресами канала и бота.</div>` : "")
       + (kind === "queue"
-        ? `<button type="button" class="make" data-now ${r.ready ? "" : "disabled"}>Опубликовать сейчас</button><button type="button" class="gl red" data-del>Убрать из очереди</button>`
+        ? (r.hold ? `<button type="button" class="make" data-ok ${r.ready ? "" : "disabled"}>Одобрить</button><button type="button" class="gl" data-now ${r.ready ? "" : "disabled"}>Опубликовать сейчас</button>`
+          : `<button type="button" class="make" data-now ${r.ready ? "" : "disabled"}>Опубликовать сейчас</button>`) + `<button type="button" class="gl red" data-del>Убрать из очереди</button>`
         : `<button type="button" class="make" data-add>Поставить в очередь</button><button type="button" class="gl" data-now>Опубликовать сейчас</button>`
           + (D.ready.some((x) => x.jobId === r.jobId) ? `<button type="button" class="gl red" data-hide>Убрать из «Готовых»</button>` : ""));
   };
@@ -305,6 +342,7 @@ function openReel(first, kind) {
       const go = kind === "queue" ? api(`/queue/${first.id}/now`, { method: "POST" }) : api("/queue", { method: "POST", body: { ...body(), now: true } });
       run(go, "Публикую. Ссылки появятся во «Вышло» и придут в чат").then(() => { show("out"); }).catch(() => { b.disabled = false; });
     });
+    on(box, "[data-ok]", (b) => { b.disabled = true; run(api(`/queue/${first.id}/approve`, { method: "POST" }), "Одобрено: ролик встал в расписание").then(() => sheet?.close()).catch(() => { b.disabled = false; }); });
     on(box, "[data-add]", (b) => { b.disabled = true; run(api("/queue", { method: "POST", body: body() }), "Ролик в очереди").then(() => { show("queue"); }).catch(() => { b.disabled = false; }); });
     on(box, "[data-hide]", (b) => { b.disabled = true; run(api("/ready", { method: "PUT", body: { hidden: true, jobId: first.jobId } }), "Убран. Ролик остался в «Моих проектах»").then(() => sheet?.close()).catch(() => { b.disabled = false; }); });
     on(box, "[data-del]", async () => {

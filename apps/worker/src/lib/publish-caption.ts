@@ -85,6 +85,20 @@ const surahTag = (n: number) => {
 export const SOURCES_LINE = "Источники и цитаты из книг";
 export const BOT_LINE = "Сделать свой ролик с аятами в нашем Telegram-боте";
 
+/**
+ * Who recites in a Quran reel, for the cards of «Публикации» (Mi 2026-12-23: «почему там разные чтецы, если выбран только
+ * один» — the reciter is now seen on every card, before the reel goes out). Null: not a Quran reel, or no recitation.
+ * The panel is the owner's own, so the name of an uploaded file («Неизвестный исполнитель 2») is shown as it is.
+ */
+export function reelReciter(job: Pick<JobRow, "text_spec">): string | null {
+  if (!job.text_spec) return null;
+  try {
+    const q = (JSON.parse(job.text_spec) as { quran?: Partial<QuranPart> }).quran;
+    if (!q?.ayahs?.length || q.read === "tr") return null;
+    return QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? q.reciterTitle?.ru ?? null;
+  } catch { return null; }
+}
+
 /** Title and text of a Quran reel's post, or null for other jobs. `src`: the platform's mark in the links. */
 export function quranPost(job: Pick<JobRow, "text_spec">, src: LinkSource): PostText | null {
   if (!job.text_spec) return null;

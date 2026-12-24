@@ -58,7 +58,44 @@ test("замочек: закрыт — три кнопки и никаких н�
 
 test("создание цикла: сначала вид на экране «Reels Коран», потом настройки", () => {
   assert.match(cyc, /\/app\/quran\/\?cycle=\$\{[^}]+\}&tpl=1/);
-  assert.match(fz, /makeLabel: \(\) => \(tpl \? "Одобрить вид" : ""\)/);
+  assert.match(fz, /makeLabel: \(\) => \(tpl \? \(cycle\.status === "draft" && cycle\.next && !once \? "Одобрить и запустить" : "Одобрить вид"\) : ""\)/, "у нового треда аяты и расписание уже заданы: одобрение вида его запускает");
+});
+
+test("порядок завода (Mi 2026-12-23): главная с конвейером и разделами, у каждого алгоритма свой экран", () => {
+  const pub = read("publish/publish.js");
+  assert.match(cyc, /HOME = await api\("\/factory\/home"\)/, "главная берёт треды и очередь одним запросом");
+  assert.match(cyc, /cell\("\?s=check", check, "На проверке", true\)[\s\S]*"В очереди", !!pipe\?\.hold\)[\s\S]*"Вышло"\)/, "конвейер: на проверке → в очереди → вышло");
+  for (const s of ["threads", "once", "library"]) assert.ok(cyc.includes(`href="?s=${s}"`), `раздел ${s} открывается своим экраном`);
+  assert.match(cyc, /if \(s === "threads"\) return q\.get\("new"\) \? showNewThread\(\) : showThreads\(\);/);
+  assert.match(cyc, /if \(s === "once"\) return q\.get\("new"\) \? showOnceNew\(\) : showOnceList\(\);/);
+  assert.ok(!/class="bk"/.test(cyc), "своей кнопки «назад» в заголовке нет: одна общая (backstack.js)");
+  assert.match(pub, /tab = \["queue", "ready", "out"\]\.includes\(q\.get\("tab"\)\)/, "конвейер ведёт на нужную вкладку «Публикаций»");
+});
+
+test("новый тред по семи шагам Mi (2026-12-23): чтец, начало, нарезка, расписание, выход с проверкой — до экрана вида", () => {
+  for (const id of ["nReciter", "juz", "sSurah", "nCut", "perDay", "nAuto", "nCheck"]) assert.ok(cyc.includes(`id="${id}"`) || cyc.includes(`toggle("${id}"`), `нет поля ${id}`);
+  assert.match(cyc, /opt\(M\.reciters\.map\(\(r\) => \[r\.id, r\.title\]\), reciter\)/, "чтец из нашего списка");
+  assert.match(cyc, /toggle\("nAuto", true, "Автомонтаж"/, "автомонтаж у треда чтения включён сразу");
+  assert.match(cyc, /toggle\("nCheck", true, "Проверка перед выходом"/, "проверка перед выходом включена, пока Mi сам её не выключит");
+  assert.match(cyc, /api\("\/factory\/cycles", \{ method: "POST", body: JSON\.stringify\(\{ name, settings: st \}\) \}\)/);
+  assert.match(cyc, /goPage\(`\/app\/quran\/\?cycle=\$\{encodeURIComponent\(c\.id\)\}&tpl=1`\)/, "дальше экран вида");
+  assert.match(fz, /if \(tpl && !data\.template && cycle\.settings\?\.reciter\) t\.reciter = cycle\.settings\.reciter;/, "экран вида открывается с выбранным чтецом");
+});
+
+test("автомонтаж: вид отдаёт треду готовое тело запроса сборки, то же, что уходит по кнопке", () => {
+  assert.match(js, /body: JSON\.stringify\(\{ tafsir, \.\.\.renderBody\(false\) \}\)/, "кнопка «Собрать» и автомонтаж берут одно тело запроса");
+  assert.match(js, /renderBody: \(\) => \{ try \{ return renderBody\(true\); \}/);
+  assert.match(js, /\.\.\.\(tpl \? \{\} : \{ ranges: ranges\(\), title:/, "в шаблон не идут аяты, название и проект одного ролика");
+  assert.match(fz, /JSON\.stringify\(\{ prefs: t, render: page\.renderBody\?\.\(\) \}\)/);
+});
+
+test("проверка перед выходом: ролик ждёт «да» наверху очереди, кнопки «Одобрить» и «Одобрить все»", () => {
+  const pub = read("publish/publish.js");
+  assert.match(pub, /Ждут вашего «да»/);
+  assert.match(pub, /data-ok="\$\{esc\(r\.id\)\}"\$\{r\.ready \? "" : " disabled"\}>Одобрить</, "несобранный ролик одобрить нельзя: его ещё не посмотреть");
+  assert.match(pub, /api\(`\/queue\/\$\{d\.ok\}\/approve`, \{ method: "POST" \}\)/);
+  assert.match(pub, /api\("\/queue\/all\/approve", \{ method: "POST" \}\)/);
+  assert.match(pub, /if \(r\.hold\) continue;/, "у ждущего ролика нет времени: в расписание по дням он не встаёт");
 });
 
 test("вход внутри бота: плитка на главной только владельцу; в браузере — ярлык с иконкой и вход по вставленной ссылке (Mi 2026-12-20)", () => {
@@ -137,4 +174,17 @@ test("платный диктор читает только по «Озвучи�
   assert.match(fz, /page\.voice\(p\.text, true\)/);
   assert.match(fz, /page\.voice\(text, p\.state === "voiced"\)/);
   assert.match(fz, /data-a="say"/);
+});
+
+test("просмотр ролика (Mi 2026-12-24): свои кнопки вместо системных — пауза нажатием и удержанием, полоска времени, звук", () => {
+  const mv = read("mediaviewer.js"), pub = read("publish/publish.js");
+  assert.match(pub, /on\(box, "\[data-play\]", \(\) => openViewer\(/, "ролик в «Публикациях» открывается общим просмотром");
+  assert.match(mv, /controls: false/, "системные кнопки видео выключены: в Telegram на iPhone они не показывались");
+  assert.match(mv, /else if \(tap && vc\) \{ vc\.toggle\(\);/, "нажатие на кадр ставит паузу и снимает её");
+  assert.match(mv, /held = \{ play: !media\.paused \}; root\.classList\.add\("held"\); media\.pause\(\);/, "палец задержан — пауза");
+  assert.match(mv, /if \(play && media\?\.tagName === "VIDEO"\) media\.play\(\)/, "отпустил — играет дальше, если играло");
+  assert.match(mv, /\.mv\.held \.mv-top, \.mv\.held \.mv-ctl, \.mv\.held \.mv-big \{ opacity: 0; \}/, "пока палец держит паузу, на кадре ничего лишнего");
+  for (const c of ["mv-pp", "mv-seek", "mv-t", "mv-snd"]) assert.ok(mv.includes(`class="${c}"`), `нет ${c}`);
+  assert.match(mv, /\.mv-ctl button \{[^}]*width: 44px; height: 44px;/, "кнопки под палец: 44 px");
+  assert.match(mv, /fill\.style\.transform = `scaleX\(\$\{k\}\)`/, "полоска двигается только transform");
 });

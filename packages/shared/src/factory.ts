@@ -4,7 +4,7 @@ import { SURAH_AYAHS } from "./quran.ts";
 /** Ayahs in one reel of the factory (the reel the old 30-ayah limit was made for; the main screen now limits by length). */
 export const FACTORY_MAX_AYAHS = 30;
 import { rukuName, rukuOf, rukuRange, subtopicsOfRuku, type SubtopicEdits } from "./quran-themes.ts";
-import { ZUH_BASE, ZUHAYLI } from "./quran-zuhayli.ts";
+import { ZUH_BASE, ZUHAYLI, zuhOf, zuhSegment } from "./quran-zuhayli.ts";
 import { proofInfo, sourceLabel, sourceTitle } from "./proofs.ts";
 import type { SourceSay } from "./source-caption.ts";
 import { BOOK_STRENGTHS, isQuoteBook, isQuoteMode, isQuoteTag, LESSON_BOOKS, QUOTE_BOOKS, QUOTE_MODES, QUOTE_TAGS, type QuoteBookId, type QuoteMode, type QuoteModeId, type TafsirQuote } from "./tafsir-quotes.ts";
@@ -96,6 +96,24 @@ export const CycleSettingsSchema = z.object({
    * short reel gets about 30 seconds of the general sense from the tafsirs («вставить общий тафсир… чисто 30 секунд»).
    */
   read: z.boolean().default(false),
+  /**
+   * How a reading thread is cut (Mi 2026-12-23: «по руку, по темам или другим вариантом из имеющихся разбивок»): by our
+   * ruku, by the passages of az-Zuhayli's tafsir («по темам», the markup the bot already has, no AI), or `stepN` ayahs.
+   */
+  cut: z.enum(["ruku", "themes", "ayahs"]).default("ruku"),
+  /**
+   * «Автомонтаж» (Mi 2026-12-23: «запустить тред, который будет публиковать ролики на автомате… надо сделать автомонтаж
+   * для тредов»): a reading thread builds its reels itself and puts them in the queue of «Публикации». The reel is the
+   * recitation alone: no AI, nothing to check in the text.
+   */
+  auto: z.boolean().default(false),
+  /**
+   * «Проверка перед выходом» (Mi 2026-12-23: «сделай проверку перед выходом пока»): a reel built by the thread itself
+   * waits in the queue for the owner's «да» and takes no time of the schedule until then.
+   */
+  check: z.boolean().default(true),
+  /** The reciter picked when the thread was made: the look's screen starts with him (after that the template holds the reciter). */
+  reciter: z.string().max(80).nullable().default(null),
 });
 export type CycleSettings = z.infer<typeof CycleSettingsSchema>;
 export const parseCycleSettings = (x: unknown): CycleSettings => CycleSettingsSchema.parse(x ?? {});
@@ -127,7 +145,7 @@ const before = (a: FactoryPlace, b: FactoryPlace) => a.surah < b.surah || (a.sur
  * The ayahs of the post that starts at `at`, and where the next one starts (null: the cycle is over).
  * A ruku is taken from `at` to its end; no post goes over the end of its surah, the cycle's last ayah or the reel's limit.
  */
-export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "stepN" | "end"> & { once?: CycleSettings["once"]; read?: boolean }, wholeSurah = false): FactoryUnit | null {
+export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "stepN" | "end"> & { once?: CycleSettings["once"]; read?: boolean; cut?: CycleSettings["cut"] }, wholeSurah = false): FactoryUnit | null {
   const max = SURAH_AYAHS[at.surah - 1];
   if (!max || !Number.isInteger(at.ayah) || at.ayah < 1 || at.ayah > max) return null;
   if (s.end && before(s.end, at)) return null;
@@ -137,7 +155,9 @@ export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "step
     return { surah: at.surah, from: at.ayah, to, next: null };
   }
   // «Чтение по руку»: всегда руку; короткая сура (её чтение помещается в ролик) — одним роликом с первого аята.
-  let to = s.read ? (wholeSurah && at.ayah === 1 ? max : rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah)
+  // Чтение можно резать и по отрывкам аз-Зухайли («по темам») или по `stepN` аятов (Mi 2026-12-23).
+  const readTo = s.cut === "ayahs" ? at.ayah + s.stepN - 1 : s.cut === "themes" ? zuhSegment(zuhOf(at.surah, at.ayah))?.to ?? at.ayah : rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah;
+  let to = s.read ? (wholeSurah && at.ayah === 1 && s.cut !== "ayahs" ? max : readTo)
     : s.step !== "ayahs" ? rukuRange(rukuOf(at.surah, at.ayah))?.to ?? at.ayah : at.ayah + s.stepN - 1;
   to = Math.min(to, max, at.ayah + FACTORY_MAX_AYAHS - 1);
   if (s.end && s.end.surah === at.surah) to = Math.min(to, s.end.ayah);

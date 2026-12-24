@@ -1147,7 +1147,7 @@ function openLogo() {
 }
 
 // «Настройки → QR-код» (Mi 2026-12-21): вид QR-кода в роликах «Коран → Reels» (qrsettings.js, грузится по требованию).
-const qrModule = () => import("./qrsettings.js?v=20261221qrfit");
+const qrModule = () => import("./qrsettings.js?v=20261224speed");
 function showQrName() {
   if (!state.me?.qr) return;
   qrModule().then((m) => { $("setQrName").textContent = m.qrSummary(state.ui?.qr); }).catch(() => {});

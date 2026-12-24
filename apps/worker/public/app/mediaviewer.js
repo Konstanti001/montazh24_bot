@@ -1,5 +1,10 @@
 // Full-screen viewer for photos and clips: the picture in its full stock size with pinch and
-// double-tap zoom, clips play with sound controls, swipe left/right for neighbours, down to close.
+// double-tap zoom, swipe left/right for neighbours, down to close.
+// A clip has our own controls (Mi 2026-12-24: «в предпросмотре нету паузы… нажал — пауза, отпустил, как обычно… крестик
+// только один есть»): the system ones never showed in Telegram on iPhone under our gestures. A tap pauses and plays; a
+// finger held on the picture pauses and hides everything (to catch a QR code with a camera), lifting it plays on; below
+// are play/pause, the time line with the time, and sound. Numbers: touch targets 44 px (HIG), text 13 px, the line moves
+// by transform only.
 // The action bar is drawn by the caller for the current item and redrawn after every action.
 //
 // openViewer({ list: () => items, index, key: (item) => string, actions: (item, i) => [{ label, cls?, run }] })
@@ -29,7 +34,79 @@ const CSS = `
   background: rgba(255,255,255,.08); color: #fff; font-size: 22px; z-index: 2; }
 .mv-nav.l { left: 0; border-radius: 0 12px 12px 0; } .mv-nav.r { right: 0; border-radius: 12px 0 0 12px; }
 @media (hover: none) { .mv-nav { display: none; } }
+.mv { -webkit-touch-callout: none; }
+.mv-bar.hidden { display: none; }
+.mv-top, .mv-ctl, .mv-big { transition: opacity .2s cubic-bezier(.2, 0, 0, 1); }
+.mv.held .mv-top, .mv.held .mv-ctl, .mv.held .mv-big { opacity: 0; }
+.mv-ctl { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 4px; box-sizing: border-box;
+  padding: 24px 8px 4px; background: linear-gradient(transparent, rgba(0,0,0,.65)); color: #fff; }
+.mv.nobar .mv-ctl { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
+.mv-ctl button { flex: none; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: #fff; display: grid; place-items: center; }
+.mv-ctl svg, .mv-big svg { width: 24px; height: 24px; fill: currentColor; }
+.mv-ctl .mv-t { flex: none; min-width: 78px; padding-right: 4px; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; opacity: .9; }
+.mv-seek { flex: 1; min-width: 0; height: 44px; position: relative; touch-action: none; cursor: pointer; }
+.mv-seek::before, .mv-seek i { content: ""; position: absolute; left: 0; right: 0; top: 20px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.3); }
+.mv-seek i { background: #fff; transform-origin: 0 50%; transform: scaleX(0); }
+.mv-seek b { position: absolute; left: -7px; top: 15px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); will-change: transform; }
+.mv-big { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: rgba(0,0,0,.45);
+  color: #fff; display: grid; place-items: center; pointer-events: none; opacity: 0; }
+.mv-big svg { width: 30px; height: 30px; }
+.mv.paused .mv-big { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .mv-top, .mv-ctl, .mv-big { transition: none; } }
 `;
+const IC = {
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.1v13.8a1 1 0 0 0 1.5.9l11.3-6.9a1 1 0 0 0 0-1.8L9.5 4.2A1 1 0 0 0 8 5.1Z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="4.5" height="15" rx="1.2"/><rect x="13.5" y="4.5" width="4.5" height="15" rx="1.2"/></svg>',
+  sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.3 3.7a1 1 0 0 0 1.7-.8V5.6a1 1 0 0 0-1.7-.8L8 8.5H5a1 1 0 0 0-1 1Z"/><path d="M16.5 8.2a5.4 5.4 0 0 1 0 7.6M18.9 5.8a8.8 8.8 0 0 1 0 12.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  mute: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5a1 1 0 0 0 1 1h3l4.3 3.7a1 1 0 0 0 1.7-.8V5.6a1 1 0 0 0-1.7-.8L8 8.5H5a1 1 0 0 0-1 1Z"/><path d="m17 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+};
+const clock = (s) => { const n = Math.max(0, Math.floor(s || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
+
+/** Our controls for a clip: play/pause, the time line, sound. Returns what the gestures need. */
+function videoControls(root, stage, v) {
+  const ctl = document.createElement("div"); ctl.className = "mv-ctl";
+  ctl.innerHTML = `<button type="button" class="mv-pp" aria-label="Пауза">${IC.pause}</button>`
+    + `<div class="mv-seek" role="slider" tabindex="0" aria-label="Время ролика" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><i></i><b></b></div>`
+    + `<span class="mv-t">0:00 / 0:00</span><button type="button" class="mv-snd" aria-label="Выключить звук">${IC.sound}</button>`;
+  const big = document.createElement("div"); big.className = "mv-big"; big.innerHTML = IC.play;
+  stage.append(big, ctl);
+  const pp = ctl.querySelector(".mv-pp"), seek = ctl.querySelector(".mv-seek"), fill = seek.querySelector("i"), knob = seek.querySelector("b"),
+    time = ctl.querySelector(".mv-t"), snd = ctl.querySelector(".mv-snd");
+  let raf = 0, drag = false;
+  const dur = () => (Number.isFinite(v.duration) ? v.duration : 0);
+  const line = (t = v.currentTime) => {
+    const d = dur(), k = d ? Math.min(1, Math.max(0, t / d)) : 0;
+    fill.style.transform = `scaleX(${k})`; knob.style.transform = `translateX(${k * seek.clientWidth}px)`;
+    time.textContent = `${clock(t)} / ${clock(d)}`;
+    seek.setAttribute("aria-valuemax", String(Math.round(d))); seek.setAttribute("aria-valuenow", String(Math.round(t)));
+  };
+  const tick = () => { raf = 0; if (!v.isConnected) return; if (!drag) line(); if (!v.paused) raf = requestAnimationFrame(tick); };
+  const state = () => {
+    root.classList.toggle("paused", v.paused && v.readyState >= 2 && !root.classList.contains("held"));
+    pp.innerHTML = v.paused ? IC.play : IC.pause; pp.setAttribute("aria-label", v.paused ? "Играть" : "Пауза");
+    if (!v.paused && !raf) raf = requestAnimationFrame(tick);
+  };
+  const toggle = () => { if (v.paused) v.play().catch(() => {}); else v.pause(); };
+  for (const ev of ["play", "pause", "loadeddata"]) v.addEventListener(ev, state);
+  for (const ev of ["timeupdate", "durationchange", "loadedmetadata", "seeked"]) v.addEventListener(ev, () => { if (!drag) line(); });
+  v.addEventListener("volumechange", () => { snd.innerHTML = v.muted ? IC.mute : IC.sound; snd.setAttribute("aria-label", v.muted ? "Включить звук" : "Выключить звук"); });
+  pp.onclick = toggle;
+  snd.onclick = () => { v.muted = !v.muted; };
+  // The time line: the finger drags the knob, the picture follows.
+  const at = (e) => { const r = seek.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * dur(); };
+  seek.addEventListener("pointerdown", (e) => { if (!dur()) return; drag = true; seek.setPointerCapture?.(e.pointerId); const t = at(e); line(t); v.currentTime = t; });
+  seek.addEventListener("pointermove", (e) => { if (!drag) return; const t = at(e); line(t); v.currentTime = t; });
+  const drop = () => { drag = false; };
+  seek.addEventListener("pointerup", drop); seek.addEventListener("pointercancel", drop);
+  seek.addEventListener("keydown", (e) => {
+    const d = e.key === "ArrowRight" ? 5 : e.key === "ArrowLeft" ? -5 : 0;
+    if (!d) return;
+    e.preventDefault(); e.stopPropagation(); v.currentTime = Math.min(dur(), Math.max(0, v.currentTime + d));
+  });
+  state(); line();
+  return { toggle, state };
+}
+
 
 export function openViewer({ list, index = 0, key = (x) => x.url, actions = () => [] }) {
   if (!CSS_DONE) { const st = document.createElement("style"); st.textContent = CSS; document.head.append(st); CSS_DONE = true; }
@@ -48,7 +125,7 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
   const releaseBack = pushBack(onBack);
   document.body.append(root);
 
-  let media = null, z = { s: 1, x: 0, y: 0 };
+  let media = null, z = { s: 1, x: 0, y: 0 }, vc = null;
   const apply = () => { if (media) media.style.transform = `translate(${z.x}px, ${z.y}px) scale(${z.s})`; };
 
   function show() {
@@ -61,12 +138,13 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
     root.querySelector(".mv-nav.l").style.visibility = i > 0 ? "" : "hidden";
     root.querySelector(".mv-nav.r").style.visibility = i < items.length - 1 ? "" : "hidden";
     if (!media || media.dataset.key !== curKey) {
-      stage.innerHTML = "";
+      stage.innerHTML = ""; vc = null; root.classList.remove("paused", "held");
       const load = document.createElement("div"); load.className = "mv-load"; load.textContent = "Загружаю…";
       stage.append(load);
       if (it.type === "video") {
         media = document.createElement("video");
-        Object.assign(media, { controls: true, playsInline: true, autoplay: true, loop: true, preload: "auto" });
+        Object.assign(media, { controls: false, playsInline: true, autoplay: true, loop: true, preload: "auto" });
+        media.setAttribute("webkit-playsinline", ""); media.disablePictureInPicture = true;
         media.setAttribute("playsinline", "");
         if (it.thumb) media.poster = it.thumb;
         media.onloadeddata = () => load.remove();
@@ -82,6 +160,7 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
       media.dataset.key = curKey;
       if (!media.src) media.src = it.url;
       stage.append(media);
+      if (it.type === "video") vc = videoControls(root, stage, media);
       z = { s: 1, x: 0, y: 0 }; apply();
     }
     bar.innerHTML = "";
@@ -91,6 +170,7 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
       bar.append(b);
     }
     bar.classList.toggle("hidden", !bar.children.length);
+    root.classList.toggle("nobar", !bar.children.length);
   }
   function go(d) {
     const items = list(), n = i + d;
@@ -99,12 +179,16 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
     i = n; curKey = key(items[n]); show();
   }
   function close() {
+    clearTimeout(holdT);
     root.remove();
     document.body.style.cssText = body; window.scrollTo(0, y);
     releaseBack();
     document.removeEventListener("keydown", onKey);
   }
-  const onKey = (e) => { if (e.key === "Escape") close(); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); };
+  const onKey = (e) => {
+    if (e.key === "Escape") close(); else if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1);
+    else if (e.key === " " && vc && !e.target.closest?.("button")) { e.preventDefault(); vc.toggle(); }
+  };
   document.addEventListener("keydown", onKey);
   root.querySelector(".mv-x").onclick = close;
   root.querySelector(".mv-nav.l").onclick = () => go(-1);
@@ -113,6 +197,18 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
   // ---- gestures: pinch and pan to zoom, double tap, swipe to neighbours or down to close ----
   const pts = new Map();
   let start = null, lastTap = 0;
+  // A finger held on a clip: pause and a clean picture while it is down (Mi: «нажал — пауза, отпустил»).
+  const HOLD_MS = 220;
+  let holdT = 0, held = null;
+  const holdEnd = () => {
+    clearTimeout(holdT); holdT = 0;
+    if (!held) return false;
+    const play = held.play; held = null;
+    root.classList.remove("held");
+    if (play && media?.tagName === "VIDEO") media.play().catch(() => {});
+    vc?.state();
+    return true;
+  };
   const box = () => stage.getBoundingClientRect();
   const clampPan = () => {
     if (!media) return;
@@ -128,13 +224,20 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
     const lx = (px - z.x) / z.s, ly = (py - z.y) / z.s;
     z.s = Math.max(1, Math.min(5, s)); z.x = px - lx * z.s; z.y = py - ly * z.s;
   };
-  const isVideoCtl = (e) => media?.tagName === "VIDEO" && e.target === media && z.s === 1;
   stage.addEventListener("pointerdown", (e) => {
-    if (isVideoCtl(e) && e.clientY > box().bottom - 70) return; // the video's own controls
+    if (e.target.closest(".mv-ctl")) return; // our controls of the clip work by themselves
     stage.setPointerCapture?.(e.pointerId);
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (media) media.style.transition = "";
     if (pts.size === 1) start = { x: e.clientX, y: e.clientY, z: { ...z }, t: Date.now(), mode: null };
+    clearTimeout(holdT); holdT = 0;
+    if (pts.size === 1 && media?.tagName === "VIDEO") {
+      holdT = setTimeout(() => {
+        holdT = 0;
+        if (!media || media.tagName !== "VIDEO" || pts.size !== 1 || start?.mode) return;
+        held = { play: !media.paused }; root.classList.add("held"); media.pause();
+      }, HOLD_MS);
+    }
     if (pts.size === 2) {
       const [a, b] = [...pts.values()];
       start = { d: Math.hypot(a.x - b.x, a.y - b.y), z: { ...z }, mode: "pinch" };
@@ -151,13 +254,15 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
     if (pts.size !== 1 || start.mode === "pinch") return;
     const dx = e.clientX - start.x, dy = e.clientY - start.y;
     if (z.s > 1) { z.x = start.z.x + dx; z.y = start.z.y + dy; apply(); return; }
-    if (!start.mode && Math.hypot(dx, dy) > 10) start.mode = Math.abs(dx) > Math.abs(dy) ? "h" : "v";
+    if (held) return; // the finger holds the pause: the picture stays where it is
+    if (!start.mode && Math.hypot(dx, dy) > 10) { start.mode = Math.abs(dx) > Math.abs(dy) ? "h" : "v"; clearTimeout(holdT); holdT = 0; }
     if (start.mode === "h") { z.x = dx; apply(); }
     if (start.mode === "v" && dy > 0) { z.y = dy; apply(); root.style.background = `rgba(0,0,0,${Math.max(0.3, 1 - dy / 400)})`; }
   });
   const up = (e) => {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
+    if (holdEnd()) { start = null; return; }
     if (!start || !media) return;
     if (start.mode === "pinch") { if (pts.size === 0) { clampPan(); media.style.transition = "transform .2s"; apply(); start = null; } return; }
     const dx = e.clientX - start.x, dy = e.clientY - start.y;
@@ -168,7 +273,8 @@ export function openViewer({ list, index = 0, key = (x) => x.url, actions = () =
       if (Date.now() - lastTap < 320) { lastTap = 0; if (z.s > 1) z = { s: 1, x: 0, y: 0 }; else zoomAt(2.5, e.clientX, e.clientY); clampPan(); }
       else lastTap = Date.now();
       apply();
-    } else if (z.s > 1) { clampPan(); apply(); }
+    } else if (tap && vc) { vc.toggle(); z = { s: 1, x: 0, y: 0 }; apply(); }
+    else if (z.s > 1) { clampPan(); apply(); }
     else if (start.mode === "h" && Math.abs(dx) > 60) go(dx < 0 ? 1 : -1);
     else if (start.mode === "v" && dy > 100) return close();
     else { z = { s: 1, x: 0, y: 0 }; apply(); }

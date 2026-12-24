@@ -35,6 +35,19 @@ export class Telegram {
     });
   }
 
+  /**
+   * Bot API 10.1 «rich messages» (June 2026): headings, lists, quotes and a divider in one message. The content is HTML
+   * of its own kind (https://core.telegram.org/bots/api/rich-messages), the keyboard is the usual one. A refusal throws,
+   * so the caller keeps an ordinary message to send instead.
+   */
+  sendRichMessage(chatId: number, html: string, keyboard?: InlineKeyboard) {
+    return this.call<{ message_id: number }>("sendRichMessage", {
+      chat_id: chatId,
+      rich_message: { html },
+      ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
+    });
+  }
+
   editMessage(chatId: number, messageId: number, text: string) {
     return this.call("editMessageText", { chat_id: chatId, message_id: messageId, text, parse_mode: "HTML" }).catch(() => undefined);
   }

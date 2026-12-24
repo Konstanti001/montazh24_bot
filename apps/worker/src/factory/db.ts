@@ -40,6 +40,8 @@ export interface PostContent {
   stale?: boolean;
   /** The place of «Библиотека тафсиров» the post was made of («В ролик»). */
   lib?: string;
+  /** «Автомонтаж» tried to build this post and could not (the reason is in `error`): it is not tried again by itself. */
+  autoTried?: boolean;
 }
 export interface Post {
   id: string; cycleId: string; userId: number; n: number; surah: number; from: number; to: number;
@@ -63,6 +65,11 @@ export async function listCycles(env: Env, userId: number): Promise<Cycle[]> {
 }
 export async function activeCycles(env: Env): Promise<Cycle[]> {
   const r = await env.DB.prepare(`SELECT * FROM factory_cycles WHERE status = 'active' ORDER BY created_at`).all<CycleRow>();
+  return r.results.map(cycleOf);
+}
+/** Threads that build their reels themselves and have walked all their ayahs: the posts left are still to be built. */
+export async function doneAutoCycles(env: Env): Promise<Cycle[]> {
+  const r = await env.DB.prepare(`SELECT * FROM factory_cycles WHERE status = 'done' AND json_extract(settings, '$.auto') = 1 ORDER BY created_at`).all<CycleRow>();
   return r.results.map(cycleOf);
 }
 /** A cycle of this user (or any, for the engine: `userId` null). */

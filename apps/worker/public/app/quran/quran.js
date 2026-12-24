@@ -15,12 +15,12 @@ import { missingAyahs, openReciters, paintReciterField, rememberHeard, syncRecLi
 import { openOwnRec } from "./ownrec.js?v=20261223pick";
 import { ICON_THEMES, loadThemes, openThemes, rowTopics, themeInto, themeRuns, themesBySrc } from "./themes.js?v=20261220fzm";
 import { patchKept, recall, remember, same } from "../quick.js";
-import { openViewer } from "../mediaviewer.js";
+import { openViewer } from "../mediaviewer.js?v=20261224pause";
 import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, tailLines, webPass } from "./factory.js?v=20261223voiced";
+import { openFactory, tailLines, webPass } from "./factory.js?v=20261223auto";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224speed";
@@ -1767,13 +1767,13 @@ async function loadLookBgs() {
   paintPins(); summary();
 }
 /** The stock search of the reel: the look's theme while nothing is picked and no own query is typed. */
-function lookTheme() {
+function lookTheme(picked = S.picked) {
   const pin = S.pin ? pinOf(S.pin) : null, q = $("query").value.trim();
   // «По смыслу аятов» (Mi 2026-12-20): nothing picked and no own words — each ayah gets its own shot by what it speaks of
   // (горы → горы, пчёлы → пчела); the look's theme is then only for a piece nothing was found for.
   // Только при галочке «Автоподбор» в «Настройки → Стоки» (пока у владельца).
-  if (S.cfg?.autoPick && !S.picked.length && !q && !S.themes.size) return { themes: [], query: pin?.bg?.q || "", meaning: true };
-  if (!S.picked.length && pin?.bg && !q) return { themes: [], query: pin.bg.q };
+  if (S.cfg?.autoPick && !picked.length && !q && !S.themes.size) return { themes: [], query: pin?.bg?.q || "", meaning: true };
+  if (!picked.length && pin?.bg && !q) return { themes: [], query: pin.bg.q };
   return { themes: [...S.themes], query: q };
 }
 /** The shots by meaning for the chosen ayahs (what the reel takes when nothing is picked), and the choice they are for. */
@@ -2666,6 +2666,36 @@ function savePrefs(leaving) {
     .catch(() => { S.savedPrefs = null; });
 }
 
+/**
+ * Тело запроса сборки ролика (без тафсира: его текст готовится отдельно). `tpl`: для шаблона треда «Контент-завода» —
+ * без того, что принадлежит одному ролику (аяты, свои кадры, название, проект). Этим телом тред с «Автомонтажом» собирает
+ * ролики сам (Mi 2026-12-23), поэтому ролик с кнопки «Смонтировать» и ролик автомонтажа получаются одинаковыми.
+ */
+function renderBody(tpl) {
+  const picked = tpl ? [] : S.picked;
+  return {
+    ...(tpl ? {} : { ranges: ranges(), title: $("name").value.trim() || undefined, projectId: S.projectId || undefined }),
+    translation: trValue(), basmala: $("basmala").checked, istiadha: istiadhaOn(), reciter: $("reciter").value, show: $("show").value,
+    read: readEff(), trWhen: S.trWhen, trVoice: S.trVoice, narrator: readEff() !== "ar" && S.trVoice === "tts" ? S.tf.vp : undefined,
+    stopFade: stopFadeOn() || undefined,
+    qr: (S.output !== "mp3" && H.qrShown()) || undefined, qrWhen: S.output !== "mp3" && H.qrShown() ? S.qrStyle.when : undefined,
+    output: S.output, format: S.format,
+    visuals: {
+      // Picked frames go in this order; with none picked the stock frames are chosen automatically.
+      own: false, stock: $("stock").checked && S.cfg.stock, source: $("stockSource").value,
+      picked: picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type })),
+      // Nothing picked under a ready look: the frames come from the look's own theme (its card shows the first of them).
+      ...lookTheme(picked), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
+      transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
+      slowmo: $("slowmo").value || "blend", fit: $("fit").value || "ayah",
+      ...bgLookParts(), dim: S.dim || 0,
+    },
+    // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
+    titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.pin ? `pin:${S.pin}` : S.fromStudio ? undefined : $("look").value || undefined,
+    subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked, labelFmt: S.labelFmt || "name",
+      reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked, topic: topicOn(), topicSrc: S.topicSrc || "ruku", ...cardFields() },
+  };
+}
 async function go(fromFactory) {
   if (reciterMissing()) return;
   // Шаблон цикла «Контент-завода»: кнопка внизу одобряет вид, а ролики собирает лента цикла своей кнопкой.
@@ -2695,29 +2725,7 @@ async function go(fromFactory) {
       await loadNarrator();
       if (!S.tf.vp?.voice) { pickNarrator(); throw new Error("Выберите голос диктора."); }
     }
-    const r = await api("/quran/render", { method: "POST", body: JSON.stringify({
-      tafsir,
-      ranges: ranges(), translation: trValue(), basmala: $("basmala").checked, istiadha: istiadhaOn(), reciter: $("reciter").value, show: $("show").value,
-      read: readEff(), trWhen: S.trWhen, trVoice: S.trVoice, narrator: readEff() !== "ar" && S.trVoice === "tts" ? S.tf.vp : undefined,
-      stopFade: stopFadeOn() || undefined,
-      qr: (S.output !== "mp3" && H.qrShown()) || undefined, qrWhen: S.output !== "mp3" && H.qrShown() ? S.qrStyle.when : undefined,
-      output: S.output, title: $("name").value.trim() || undefined, format: S.format,
-      projectId: S.projectId || undefined,
-      visuals: {
-        // Picked frames go in this order; with none picked the stock frames are chosen automatically.
-        own: false, stock: $("stock").checked && S.cfg.stock, source: $("stockSource").value,
-        picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type })),
-        // Nothing picked under a ready look: the frames come from the look's own theme (its card shows the first of them).
-        ...lookTheme(), noPeople: $("noPeople").checked, shuffle: $("shuffle").checked,
-        transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
-        slowmo: $("slowmo").value || "blend", fit: $("fit").value || "ayah",
-        ...bgLookParts(), dim: S.dim || 0,
-      },
-      // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
-      titleText: $("titleOn").checked ? $("titleText").value : "", lookId: S.pin ? `pin:${S.pin}` : S.fromStudio ? undefined : $("look").value || undefined,
-      subtitles: { enabled: textMode() !== "none", ayahOn: $("subsOn").checked, trOn: $("trOn").checked, trText: $("trText").checked, label: $("labelOn").checked, labelFmt: S.labelFmt || "name",
-        reciterName: !!S.reciterOn, numMark: S.numMark || "mushaf", num: $("numOn").checked, hl: hlAvailable() && $("hlOn").checked, learn: $("learnOn").checked, topic: topicOn(), topicSrc: S.topicSrc || "ruku", ...cardFields() },
-    }) });
+    const r = await api("/quran/render", { method: "POST", body: JSON.stringify({ tafsir, ...renderBody(false) }) });
     tg?.HapticFeedback?.notificationOccurred?.("success");
     // The project is now numbered and saved in «Мои проекты»; building again here adds a version to it.
     // The next visit to the section starts a new project.
@@ -3119,7 +3127,7 @@ function saveQrStyle() {
 }
 /** Редактор QR-кода поверх экрана: образец с сурой первого аята, и карточка меняется вместе с ним. */
 async function openQrEditor() {
-  const { openQrSettings } = await import("../qrsettings.js?v=20261221qrfit");
+  const { openQrSettings } = await import("../qrsettings.js?v=20261224speed");
   const row = S.rows[0];
   const info = (row && qrInfo(`${row.surah}:${row.from}`, S.cfg?.qr, (S.cfg?.surahs || []).map((x) => x.name))) || undefined;
   const lg = S.logo, logoUrl = lg && lg.has && lg.enabled && lg.url ? lg.url : null;
@@ -3309,6 +3317,8 @@ let FZ = null;
 const factoryPage = () => ({
   $, api, toast: (t) => (screen ? screen.toast(t) : toast(t)), esc, goPage, setPageBack, inTelegram: Boolean(tg?.initData),
   look: () => curLook(),
+  // «Автомонтаж»: тело запроса сборки без аятов и кадров поста уходит в шаблон треда вместе с видом.
+  renderBody: () => { try { return renderBody(true); } catch { return undefined; } },
   screen: () => screen,
   // Замочек закрывается: выбор, сделанный под ним, уходит в шаблон сразу, не дожидаясь паузы в 1,2 с.
   saveNow: () => savePrefs(false),
