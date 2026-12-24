@@ -19,7 +19,8 @@ export const BODY_GOAL = 900;
 const clean = (s: string) => s.replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
 export function composeBody(p: Omit<PostParts, "title">): string {
-  const task = clean(p.task).replace(/^[«"]|[»"]$/g, "");
+  // Нейросеть иногда сама ставит кавычки и точку: «…». → …
+  const raw = clean(p.task), task = (/^[«"]/.test(raw) ? raw.replace(/^[«"]/, "").replace(/[»"]\.?$/, "") : raw).replace(/([^.])\.$/, "$1");
   return [
     clean(p.what),
     p.can.trim() && `${LEADS.can} ${clean(p.can)}`,
