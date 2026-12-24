@@ -19,6 +19,8 @@ function toast(text) { const t = $("fzToast"); t.textContent = text; t.classList
 const name = (t) => esc(t).replace(/([а-яё])-(?=[а-яё])/gi, "$1\u2011");
 /** «Тред · №4 · 1:14»: точка остаётся в конце строки, а не начинает новую. */
 const dots = (list) => list.filter(Boolean).map(esc).join(" · ").replace(/ · /g, "\u00a0· ");
+/** «Назад» — ровно на шаг: на тот экран завода, с которого сюда пришли (`back`); это только страница самого приложения. */
+const BACK = /^\/app\/[\w./?=&%~:-]*$/.test(q.get("back") || "") ? q.get("back") : q.get("from") === "factory" ? "/app/factory/" : "/app/";
 const buzz = () => { try { tg?.HapticFeedback?.selectionChanged?.(); } catch { /* старый Telegram */ } };
 /** Вопрос перед действием, которое видят другие или которое не вернуть. */
 const ask = (text) => new Promise((done) => { if (tg?.showConfirm && tg.initData) tg.showConfirm(text, done); else done(window.confirm(text)); });
@@ -606,7 +608,7 @@ setInterval(() => { if (busy()) refresh(); }, 10_000);
 
 async function start() {
   await webReady;
-  setPageBack(() => goPage(q.get("from") === "factory" ? "/app/factory/" : "/app/"));
+  setPageBack(() => goPage(BACK));
   try {
     D = await api();
     const job = q.get("job");

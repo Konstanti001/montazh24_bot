@@ -8,6 +8,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, setPageBack } from "../backstack.js";
 import { authHeader, webLogin, webReady } from "../webpass.js";
 import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?v=20261224perday";
+import { fillForm, loadForm, readForm, saveForm } from "./draft.js?v=20261224draft";
 
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -213,16 +214,16 @@ async function showNewTopics() {
     + `<div class="note" id="toNote">Пробный уйдёт только на YouTube по закрытой ссылке: подписчики его не увидят. На все площадки выходит серия.</div>`
     + `<div class="sec">Выход</div><div class="grp">${toggle("nCheck", true, "Проверка перед выходом", "ролик выходит только после вашего «да»")}</div>`
     + `<button type="button" id="create" class="make">Дальше: выбрать вид</button>`
-    + `<div class="note" id="goNote"></div>`;
+    + `<div class="note" id="goNote"></div>${ANEW}`;
   const place = () => {
-    const s = Number($("sSurah").value), k = Number($("sTopic").value) || 0, e = Number($("eSurah").value);
+    const s = Number($("sSurah").value), e = Number($("eSurah").value), k = Math.max(0, T[s - 1].findIndex(([from]) => from === Number($("sTopic").value)));
     let n = T[s - 1].length - k;
     for (let i = s; i < e; i++) n += T[i].length;
     return { s, k, e, n: e < s ? 0 : n, start: { surah: s, ayah: T[s - 1][k][0] }, end: { surah: e, ayah: M.surahs[e - 1].ayahs } };
   };
   const fillTopics = () => {
     const s = Number($("sSurah").value), list = T[s - 1], last = M.surahs[s - 1].ayahs;
-    $("sTopic").innerHTML = opt(list.map(([from, name], i) => { const till = (list[i + 1]?.[0] ?? last + 1) - 1; return [i, `${from}${till > from ? `–${till}` : ""} · ${name}`]; }), 0);
+    $("sTopic").innerHTML = opt(list.map(([from, name], i) => { const till = (list[i + 1]?.[0] ?? last + 1) - 1; return [from, `${from}${till > from ? `–${till}` : ""} · ${name}`]; }), 1);
   };
   const paint = () => {
     const p = place(), many = paintPlan(), days = Math.ceil(p.n / many), trial = isTrial();
@@ -235,9 +236,11 @@ async function showNewTopics() {
         : `${p.n} ${plural(p.n, "тема", "темы", "тем")} — столько же роликов. ${perDay(many)} хватит на ${howLong(days)}.`)
         + (same ? ` <span class="warn">Часть этих тем уже идёт в треде «${esc(same.name)}».</span>` : "");
   };
-  fillTopics(); paint();
+  fillTopics();
+  const keep = remember("topics", fillTopics);
+  paint(); keep();
   $("sSurah").onchange = fillTopics;
-  root.oninput = root.onchange = paint;
+  root.oninput = root.onchange = () => { paint(); keep(); };
   $("create").onclick = async () => {
     const p = place(), bad = p.n ? planError() : "Последняя сура стоит раньше первой"; if (bad) return toast(bad);
     const reciter = $("nReciter").value || null;
@@ -245,7 +248,7 @@ async function showNewTopics() {
     const name = `Коран по темам: ${p.s === p.e ? M.surahs[p.s - 1].name : `суры ${p.s}–${p.e}`}`;
     keepReciter(reciter);
     $("create").disabled = true;
-    try { const c = await api("/factory/cycles", { method: "POST", body: JSON.stringify({ name, settings: st }) }); HOME = null; goPage(`/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`); }
+    try { const c = await api("/factory/cycles", { method: "POST", body: JSON.stringify({ name, settings: st }) }); HOME = null; saveForm("topics"); goPage(`/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`); }
     catch (e) { toast(e.message); $("create").disabled = false; }
   };
 }
@@ -264,6 +267,22 @@ function reciterRow(M) {
     // Загрузка своего чтеца и его имя — раздел «Чтецы» админки (Mi 2026-12-24: «пропала функция загрузить чтецов»).
     + (M.admin ? `<a class="li" href="/admin/?tab=reciters&back=${encodeURIComponent(location.pathname + location.search)}"><span class="nm">Загрузить чтеца<small>целые суры, имя, обложка</small></span>${chev}</a>` : "") + `</div>`;
 }
+/** Под формой, когда в ней что-то поменяли. */
+const ANEW = '<button type="button" class="gl" id="anew" hidden>Начать заново</button>';
+/**
+ * Память формы (draft.js): ставит в поля то, что выбрали в прошлый раз, и отдаёт `keep`, который запоминает каждое
+ * изменение. `lists` заново наполняет списки, которые зависят от выбранного (темы суры). Всё стандартное — черновика нет.
+ */
+function remember(id, lists) {
+  const fields = () => [...root.querySelectorAll("select, input, textarea")], plain = JSON.stringify(readForm(fields())), was = loadForm(id);
+  if (was) { fillForm(fields(), was); if (lists) { lists(); fillForm(fields(), was); } }
+  $("anew").onclick = async () => {
+    if (!(await ask("Начать заново? Всё, что выбрано в этой форме, сбросится."))) return;
+    saveForm(id);
+    nav(location.pathname + location.search);
+  };
+  return () => { const f = readForm(fields()), same = JSON.stringify(f) === plain; $("anew").hidden = same; saveForm(id, same ? null : f); };
+}
 const keepReciter = (reciter) => { try { localStorage.setItem(NEW_LAST, JSON.stringify({ reciter })); } catch { /* закрытое хранилище */ } };
 /**
  * Строки расписания: сколько роликов в день (Mi 2026-12-24: «там надо сделать выбор») и время каждого. Поменяли число —
@@ -272,7 +291,7 @@ const keepReciter = (reciter) => { try { localStorage.setItem(NEW_LAST, JSON.str
  */
 const TRIAL = "trial";
 const planRows = (times, trial) => `<label class="li wide"><span class="nm">Роликов в день</span><select id="perDay" data-was="${times.length}">${opt([...(trial ? [[TRIAL, "Пробный ролик"]] : []), ...DAY_TIMES.map((_, i) => [i + 1, i + 1])], times.length)}</select></label>`
-  + DAY_TIMES.map((_, i) => `<label class="li"><span class="nm"></span><input data-slot type="time" value="${esc(times[i] || "")}" /></label>`).join("");
+  + DAY_TIMES.map((_, i) => `<label class="li"><span class="nm"></span><input data-slot="${i}" type="time" value="${esc(times[i] || "")}" /></label>`).join("");
 /** Времена, которые стоят в форме; стёртое время — снова наше. */
 const slotsOf = (n) => { const v = [...root.querySelectorAll("[data-slot]")].slice(0, n).map((x) => x.value); return v.every(Boolean) ? v : dayTimes(n, v.filter(Boolean)); };
 const isTrial = () => $("perDay").value === TRIAL;
@@ -324,7 +343,7 @@ async function showNewThread() {
   root.innerHTML = head("Новый тред")
     + `<div class="grp" role="radiogroup" id="kinds">`
     + `<button type="button" class="li" role="radio" aria-checked="true" data-read="1"><span class="nm">Только чтение<small>чтец читает Коран по порядку</small></span><i class="tick"></i></button>`
-    + `<button type="button" class="li" role="radio" aria-checked="false" data-read=""><span class="nm">Чтение и разъяснение<small>после аятов диктор читает разъяснение из тафсиров</small></span><i class="tick"></i></button></div>`
+    + `<button type="button" class="li" role="radio" aria-checked="false" data-read="0"><span class="nm">Чтение и разъяснение<small>после аятов диктор читает разъяснение из тафсиров</small></span><i class="tick"></i></button></div>`
     + reciterRow(M)
     + `<div class="sec">Аяты</div><div class="grp">`
     + `<label class="li"><span class="nm">Джуз целиком</span><select id="juz">${opt([["", "не выбран"], ...M.juz.map((_, i) => [i + 1, `Джуз ${i + 1}`])], "")}</select></label>`
@@ -342,9 +361,11 @@ async function showNewThread() {
     + toggle("nCheck", true, "Проверка перед выходом", "ролик выходит только после вашего «да»") + `</div></div>`
     + `<div class="sec">Название</div><div class="grp"><label class="li"><input id="newName" type="text" maxlength="60" placeholder="${READ_NAME}" autocomplete="off" aria-label="Название треда" style="text-align:left" /></label></div>`
     + `<button type="button" id="create" class="make">Дальше: выбрать вид</button>`
-    + `<div class="note">После вида тред запустится сам.</div>`;
+    + `<div class="note">После вида тред запустится сам.</div><input type="hidden" id="nRead" value="1" />${ANEW}`;
   let read = true;
   const paint = () => {
+    read = $("nRead").value === "1";
+    for (const x of $("kinds").children) x.setAttribute("aria-checked", String(x.dataset.read === $("nRead").value));
     paintPlan();
     $("eAyah").disabled = !$("eSurah").value;
     $("nCut").style.display = read ? "" : "none"; $("nStep").style.display = read ? "none" : "";
@@ -358,13 +379,13 @@ async function showNewThread() {
     $("newName").placeholder = read ? `${READ_NAME}: ${j ? `джуз ${j}` : `с суры ${M.surahs[sS - 1].name}`}` : "Джуз Амма";
   };
   wireAyahs(M, false);
-  paint();
-  root.oninput = root.onchange = paint;
+  const keep = remember("thread");
+  paint(); keep();
+  root.oninput = root.onchange = () => { paint(); keep(); };
   $("kinds").onclick = (e) => {
     const b = e.target.closest("[data-read]"); if (!b) return;
-    read = !!b.dataset.read;
-    for (const x of $("kinds").children) x.setAttribute("aria-checked", String(x === b));
-    paint();
+    $("nRead").value = b.dataset.read;
+    paint(); keep();
   };
   $("create").onclick = async () => {
     const name = $("newName").value.trim() || (read ? $("newName").placeholder : "");
@@ -375,7 +396,7 @@ async function showNewThread() {
     const bad = ayahsError(M, st) || planError(); if (bad) return toast(bad);
     keepReciter(st.reciter);
     $("create").disabled = true;
-    try { const c = await api("/factory/cycles", { method: "POST", body: JSON.stringify({ name, settings: st }) }); HOME = null; goPage(`/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`); }
+    try { const c = await api("/factory/cycles", { method: "POST", body: JSON.stringify({ name, settings: st }) }); HOME = null; saveForm("thread"); goPage(`/app/quran/?cycle=${encodeURIComponent(c.id)}&tpl=1`); }
     catch (e) { toast(e.message); $("create").disabled = false; }
   };
 }
@@ -463,13 +484,16 @@ async function showOnceNew() {
     // (шрифт, фон, чтец) и книги тафсира; подпись под названием говорит это прямо, в списке — только имя, по группам.
     + (looks.length ? `<label class="li"><span class="nm">Оформление<small>шрифт, фон, чтец и книги берутся оттуда</small></span><select id="oLike">${likeOpts(series.filter((c) => c.hasTemplate), onces.filter((c) => c.hasTemplate), looks.some((c) => c.id === last.like) ? last.like : looks[0].id)}</select></label>` : "")
     + `</div><button type="button" id="oMake" class="make">Сделать ролик</button>`
-    + `<div class="note">Аяты встанут в предпросмотр, ИИ найдёт в тафсирах ответ и напишет разъяснение. Длину потом можно поменять в ленте.</div>`;
+    + `<div class="note">Аяты встанут в предпросмотр, ИИ найдёт в тафсирах ответ и напишет разъяснение. Длину потом можно поменять в ленте.</div>${ANEW}`;
   const fitAyahs = () => {
     const max = M.surahs[Number($("oSurah").value) - 1].ayahs;
     for (const el of [$("oFrom"), $("oTo")]) { el.max = max; if (Number(el.value) > max) el.value = max; }
   };
   $("oSurah").onchange = () => { $("oFrom").value = 1; $("oTo").value = Math.min(5, M.surahs[Number($("oSurah").value) - 1].ayahs); fitAyahs(); };
   fitAyahs();
+  const keep = remember("once");
+  fitAyahs(); keep();
+  root.oninput = root.onchange = keep;
   $("oMake").onclick = async () => {
     const surah = Number($("oSurah").value), from = Number($("oFrom").value) || 1, to = Number($("oTo").value) || from;
     const max = M.surahs[surah - 1].ayahs, question = $("oAsk").value.trim();
@@ -483,7 +507,7 @@ async function showOnceNew() {
     $("oMake").disabled = true; $("oMake").textContent = "Создаю…";
     try {
       const c = await api("/factory/once", { method: "POST", body: JSON.stringify({ surah, from, to, question, talk, like: like || null }) });
-      HOME = null; goPage(feedUrl(c));
+      HOME = null; saveForm("once"); goPage(feedUrl(c));
     } catch (e) { toast(e.message); $("oMake").disabled = false; $("oMake").textContent = "Сделать ролик"; }
   };
 }
@@ -828,6 +852,24 @@ function nav(url) {
   root.classList.remove("go"); void root.offsetWidth; root.classList.add("go");
   return render();
 }
+/**
+ * Уход в «Публикации» и админку: «Назад» оттуда — ровно на шаг, на тот же экран (Mi 2026-12-24: «нужно, чтобы уходил на
+ * шаг назад») и на то же место страницы.
+ */
+const TOP = "factoryTop";
+function leave(href) {
+  const here = location.pathname + location.search;
+  try { sessionStorage.setItem(TOP, JSON.stringify([here, window.scrollY])); } catch { /* закрытая память */ }
+  goPage(/[?&]from=factory\b/.test(href) ? `${href}&back=${encodeURIComponent(here)}` : href);
+}
+/** Вернулись: страница стоит там же, где её оставили. */
+function comeBack() {
+  try {
+    const [url, y] = JSON.parse(sessionStorage.getItem(TOP) || "[]");
+    sessionStorage.removeItem(TOP);
+    if (url === location.pathname + location.search) window.scrollTo(0, y);
+  } catch { /* закрытая память */ }
+}
 /** Ссылка наружу (ролик на YouTube): в Telegram страница остаётся открытой под ней. */
 const openOut = (url) => { if (tg?.initData && tg.openLink) tg.openLink(url); else window.open(url, "_blank"); };
 const inside = (href) => href.startsWith("?") || /^\/app\/factory\/(\?|$)/.test(href);
@@ -838,7 +880,7 @@ root.addEventListener("click", (e) => {
   if (!a) return;
   e.preventDefault();
   const href = a.getAttribute("href");
-  if (inside(href)) nav(href); else if (/^https:/.test(href)) openOut(href); else goPage(href);
+  if (inside(href)) nav(href); else if (/^https:/.test(href)) openOut(href); else leave(href);
 });
 // Пока бот готовит посты, списки сами узнают новое раз в 20 секунд; вернулись на страницу — сразу.
 const refresh = () => { if (live && !document.hidden && HOME) route().catch(() => {}); };
@@ -849,6 +891,7 @@ async function start() {
   // Ссылка из бота (?k=) меняется на пропуск для этого браузера и уходит из адреса (webpass.js).
   await webReady;
   await render();
+  comeBack();
 }
 
 // Вход в браузере без Telegram. У ярлыка на экране «Домой» своя память (iPhone не делит её с Safari), поэтому ссылку
