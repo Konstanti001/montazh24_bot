@@ -14,7 +14,7 @@ import {
 import { draftPrompt, findForPost, queueStart, keepInNotebook, postChars, postAyahs, reciteOf, resizePost, writePost } from "./engine.ts";
 import { postFromLibrary } from "./library-post.ts";
 import { loadPool, poolKey } from "./pool.ts";
-import { dropTrial, remakeTrial, trialView } from "./trial.ts";
+import { dropTrial, remakeTrial, seriesOn, trialView } from "./trial.ts";
 import { keepSize, openSize, savedSize, sizeKeys } from "./sizes.ts";
 
 /**
@@ -50,7 +50,8 @@ async function cycleView(env: Env, c: Cycle) {
     reciter: typeof c.template?.reciter === "string" ? c.template.reciter : c.settings.reciter,
     // «Автомонтаж»: включён ли, и есть ли у вида всё для сборки (нет — вид надо открыть и одобрить ещё раз).
     auto: autoOn(c.settings), autoReady: Boolean(templateRender(c)), autoError: autoOn(c.settings) ? await autoError(env, c.id) : null,
-    ...(isTopicsThread(c.settings) ? { topics: await topicsView(env, c) } : {}),
+    // `canTrial`: «Пробный ролик» в настройках треда можно выбрать, пока ни один ролик серии не одобрен и не вышел.
+    ...(isTopicsThread(c.settings) ? { topics: await topicsView(env, c), canTrial: c.settings.trial || c.status === "draft" || !(await seriesOn(env, c)) } : {}),
     // «Пробный ролик»: тред ещё не запущен, здесь — где сейчас его единственный ролик.
     ...(c.settings.trial ? { trial: await trialView(env, c) } : {}),
     counts: { check: sum(["review", "voiced"]) - wait, wait, preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
@@ -219,15 +220,19 @@ factory.put("/cycles/:id", async (c) => {
   if (!cy) return c.json({ error: "not_found" }, 404);
   const b = await c.req.json<{ name?: unknown; about?: unknown; settings?: unknown; status?: unknown }>().catch(() => ({} as never));
   const patch: Parameters<typeof updateCycle>[2] = {};
+  let back = false;
   if (b.name !== undefined) { const name = cleanName(b.name); if (!name) return c.json({ error: "bad_request" }, 400); patch.name = name; }
   if (b.about !== undefined) patch.about = String(b.about ?? "").trim().slice(0, 600);
   if (b.settings !== undefined) {
     const r = CycleSettingsSchema.safeParse(b.settings);
     if (!r.success) return c.json({ error: "bad_settings", detail: r.error.issues[0]?.path.join(".") ?? "" }, 400);
-    // «Запустить тред» после пробного ролика (Mi 2026-12-24): те же настройки становятся серией с первой темы. Обратно,
-    // в пробу, идущий тред не превращается.
+    if (r.data.trial && !autoOn(r.data)) return c.json({ error: "bad_settings", detail: "trial" }, 400);
+    // «Запустить тред» после пробного ролика (Mi 2026-12-24): те же настройки становятся серией с первой темы. И обратно:
+    // «Пробный ролик» выбран у уже созданного треда («здесь, наверное, тоже надо добавить»), пока серия не началась.
     const launch = cy.settings.trial && !r.data.trial;
-    patch.settings = { ...r.data, trial: cy.settings.trial && r.data.trial };
+    back = r.data.trial && !cy.settings.trial && cy.status !== "draft";
+    if (back && await seriesOn(c.env, cy)) return c.json({ error: "series_on" }, 409);
+    patch.settings = r.data;
     if (launch) await dropTrial(c.env, cy.id);
     // Where the cycle starts can be moved until its first post exists; after that the walk goes on from where it is.
     const any = Object.keys(await postCounts(c.env, cy.id)).length > 0;
@@ -237,6 +242,11 @@ factory.put("/cycles/:id", async (c) => {
   if (b.status === "paused" && cy.status === "active") patch.status = "paused";
   if (b.status === "active" && cy.status === "paused") patch.status = cy.cursor ? "active" : "done";
   await updateCycle(c.env, cy.id, patch);
+  if (back) {
+    // Ролики серии, которые ждут «да» или ещё собираются, уходят; остаётся один пробный, на первую тему.
+    await refuseHeld(c.env, cy.userId, cy.id, (jobId) => stopJob(c.env, jobId));
+    await remakeTrial(c.env, { id: cy.id, settings: patch.settings! });
+  }
   if (patch.settings || patch.name) await laneChanged(c.env, cy.userId, cy.id, laneOf({ ...cy, name: patch.name ?? cy.name, settings: patch.settings ?? cy.settings }));
   await start(c.env, cy.id);
   return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
