@@ -9,10 +9,9 @@ import { buildLine, canShareVideo, fileLine, fmtMb, saveJobFile, saveToGallery }
 
 /**
  * Шаг пути, который раскрывается: `head` — отметка и слова строки, ниже место для ролика. Ролик ставится при первом
- * раскрытии и живёт отдельно от слов: они меняются, а он играет дальше (`paintRoad` в cycles.js). `data-url` — ролик
- * вышел: под ним появляется «Открыть на YouTube» (cycles.css).
+ * раскрытии и живёт отдельно от слов: они меняются, а он играет дальше (`paintRoad` в cycles.js).
  */
-export const reelStep = (job, url, head) => `<div class="rsx" data-reel="${job}"${url ? ` data-url="${url}"` : ""}><button type="button" class="rs" aria-expanded="false">${head}<i class="chev"></i></button><div class="fold-b" inert><div class="rv"></div></div></div>`;
+export const reelStep = (job, head) => `<div class="rsx" data-reel="${job}"><button type="button" class="rs" aria-expanded="false">${head}<i class="chev"></i></button><div class="fold-b" inert><div class="rv"></div></div></div>`;
 
 const OPEN_MS = 280; // столько раскрывается .fold-b (cycles.css)
 const GONE = "Ролика уже нет в хранилище. Соберите пробный ещё раз.";
@@ -21,10 +20,10 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const keep = (t) => t.replace(/ /g, "\u00a0");
 
 /**
- * `reel` — { job, name, place, at } от сервера, `when` — дата словами страницы, `openOut` — ссылка наружу, `post()` —
- * название и описание роликов треда с экраном YouTube.
+ * `reel` — { job, name, place, at } от сервера, `when` — дата словами страницы, `post()` — название и описание роликов
+ * треда с экраном YouTube.
  */
-export function wireReel(step, reel, { api, when, openOut, post }) {
+export function wireReel(step, reel, { api, when, post }) {
   const head = step.querySelector(".rs"), body = step.querySelector(".fold-b"), box = step.querySelector(".rv");
   let video = null;
 
@@ -37,8 +36,7 @@ export function wireReel(step, reel, { api, when, openOut, post }) {
     return [dt, dd];
   }));
   const draw = () => {
-    box.innerHTML = '<div class="rv-in"><label class="li rv-sw"><span class="nm">Как в YouTube</span><input type="checkbox" class="sw" /></label><div class="rv-v"></div><div class="rv-post"></div><dl class="rv-d"></dl><button type="button" class="gl" data-save hidden></button><button type="button" class="gl" data-yt>Открыть на YouTube</button></div>';
-    box.querySelector("[data-yt]").onclick = () => openOut(step.dataset.url);
+    box.innerHTML = '<div class="rv-in"><label class="li rv-sw"><span class="nm">Как в YouTube</span><input type="checkbox" class="sw" /></label><div class="rv-v"></div><div class="rv-post"></div><dl class="rv-d"></dl><button type="button" class="gl" data-save hidden></button></div>';
     box.querySelector(".rv-post").append(post().el);
     const sw = box.querySelector(".sw"), { layer } = post();
     sw.checked = layer.on;

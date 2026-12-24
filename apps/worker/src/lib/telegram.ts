@@ -48,18 +48,24 @@ export class Telegram {
     });
   }
 
-  editMessage(chatId: number, messageId: number, text: string) {
-    return this.call("editMessageText", { chat_id: chatId, message_id: messageId, text, parse_mode: "HTML" }).catch(() => undefined);
+  /** Without `keyboard` the message loses its buttons. */
+  editMessage(chatId: number, messageId: number, text: string, keyboard?: InlineKeyboard) {
+    return this.call("editMessageText", {
+      chat_id: chatId, message_id: messageId, text, parse_mode: "HTML",
+      ...(keyboard ? { link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: keyboard } } : {}),
+    }).catch(() => undefined);
   }
 
-  answerCallback(id: string, text?: string) {
-    return this.call("answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) }).catch(() => undefined);
+  /** `alert`: a window the person closes, for what must be read; without it the text shows for a moment. At most 200 characters. */
+  answerCallback(id: string, text?: string, alert = false) {
+    return this.call("answerCallbackQuery", { callback_query_id: id, ...(text ? { text: text.slice(0, 200), ...(alert ? { show_alert: true } : {}) } : {}) }).catch(() => undefined);
   }
 
   /** Size and length let Telegram show the video in its real shape instead of a square with black bars. */
-  async sendVideo(chatId: number, video: Blob, caption: string, keyboard?: InlineKeyboard, meta: { width?: number; height?: number; duration?: number; fileName?: string } = {}) {
+  async sendVideo(chatId: number, video: Blob, caption: string, keyboard?: InlineKeyboard, meta: { width?: number; height?: number; duration?: number; fileName?: string; /** No sound on the phones. */ quiet?: boolean } = {}) {
     const form = new FormData();
     form.set("chat_id", String(chatId));
+    if (meta.quiet) form.set("disable_notification", "true");
     form.set("video", video, meta.fileName ?? "video.mp4");
     form.set("caption", caption);
     form.set("parse_mode", "HTML");

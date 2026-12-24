@@ -9,9 +9,9 @@ import { Hono } from "hono";
 import { publish } from "../src/api/publish.ts";
 import { checkChannel, channelRef } from "../src/lib/publish-channel.ts";
 import { afterPublication, approve, checkYouTube, enqueue, jobGone, queueSummary, ownLane, publishTick, putLane, queueLine, runRelease, slotText, syncQueue } from "../src/lib/publish-queue.ts";
-import { channelCard, freeBox, onPublishChoice, runPublication, saveAccount } from "../src/lib/publish.ts";
-import { addTrial, reelRows, TRIAL_BIG, TRIAL_LINE } from "../src/lib/publish-trial.ts";
-import { sendTrial } from "../src/factory/trial.ts";
+import { channelCard, finishOAuth, freeBox, onPublishChoice, runPublication, saveAccount, signState, YT_EDIT } from "../src/lib/publish.ts";
+import { addTrial, deleteTrial, lookTrial, onTrialButton, reelRows, tellTrial, TRIAL_BIG, TRIAL_LINE } from "../src/lib/publish-trial.ts";
+import { sendTrial, trialView } from "../src/factory/trial.ts";
 import { callbackToken } from "../src/lib/crypto.ts";
 
 const UID = 100, OTHER = 300;
@@ -343,7 +343,7 @@ test("проверка на YouTube: в Shorts ли ролик и открыт �
   await s.youtube();
   const pub = { user_id: UID, remote_id: "vid", privacy: "public" };
   const f = (status: unknown, short: Response) => (async (u: string) => (u.includes("googleapis") ? Response.json({ items: status ? [{ status }] : [] }) : short)) as unknown as typeof fetch;
-  assert.deepEqual(await checkYouTube(s.env, pub, f({ uploadStatus: "processed", privacyStatus: "public" }, new Response(null, { status: 200 }))), { wait: false, short: true, note: null });
+  assert.deepEqual(await checkYouTube(s.env, pub, f({ uploadStatus: "processed", privacyStatus: "public" }, new Response(null, { status: 200 }))), { wait: false, gone: false, short: true, note: null });
   const moved = new Response(null, { status: 303, headers: { Location: "https://www.youtube.com/watch?v=vid" } });
   assert.equal((await checkYouTube(s.env, pub, f({ uploadStatus: "processed", privacyStatus: "public" }, moved))).short, false);
   assert.match((await checkYouTube(s.env, pub, f({ uploadStatus: "processed", privacyStatus: "private" }, new Response(null, { status: 200 })))).note!, /видите только вы/);
@@ -452,46 +452,51 @@ function youtubeNet(fail?: () => Response | undefined) {
 }
 const buttons = (body: any) => ((typeof body.reply_markup === "string" ? JSON.parse(body.reply_markup) : body.reply_markup)?.inline_keyboard ?? []).flat() as { text: string; callback_data?: string; web_app?: { url: string } }[];
 
-test("«Пробный ролик» (Mi 2026-12-24): приходит в чат со своей кнопкой; нажатие отправляет его на YouTube только по ссылке, без оповещения подписчиков, и бот присылает ссылку", async () => {
+/** The trial of the thread «cy»: its post, its reel and the upload that waits for the owner. */
+type Setup = ReturnType<typeof setup>;
+async function trialThread(s: Setup, reel: { status?: string; sec?: number } = {}) {
+  s.post("f1", 1); s.reel("a", { sec: 25, ...reel });
+  await addTrial(s.env, UID, "a", "cy", Date.now() + 5);
+}
+const THREAD = { id: "cy", userId: UID, status: "active" as const };
+const toPlatforms = (s: Setup, ...to: ("youtube" | "telegram" | "instagram" | "pinterest")[]) => sendTrial(s.env, THREAD, to);
+/** What the queue does with the uploads that have been sent to it. */
+async function uploads(s: Setup) {
+  for (const { msg } of s.sent.splice(0)) if (msg.publishId) { await runPublication(s.env, msg.publishId); await afterPublication(s.env, msg.publishId); await tellTrial(s.env, msg.publishId); }
+}
+const idOf = (s: Setup, platform: string) => (s.db.prepare(`SELECT id FROM publications WHERE platform = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(platform) as { id: string }).id;
+const instagram = (s: Setup) => { s.env.INSTAGRAM_APP_SECRET = "isec"; return saveAccount(s.env, UID, "instagram", { access: "i", expiresIn: 1e6 }, { name: "Басаир", handle: "basair_tafsir", remoteId: "17" }); };
+const youtubeFull = (s: Setup) => saveAccount(s.env, UID, "youtube", { access: "a", refresh: "r", expiresIn: 3600, scope: `x ${YT_EDIT}` }, { name: "Басаир", handle: "@basair_tafsir", remoteId: "UC1" });
+
+test("«Пробный ролик» (Mi 2026-12-24): приходит в чат и сам никуда не уходит; «Отправить пробный» ведёт к выбору площадок; на YouTube он только по ссылке и без оповещения подписчиков", async () => {
   const s = setup();
   await s.channel(); await s.youtube();
-  s.reel("a", { status: "rendering", sec: 25 });
-  await addTrial(s.env, UID, "a", "cy");
+  await trialThread(s, { status: "rendering" });
   const net = youtubeNet();
   try {
     // Сборка закончилась: ролик в чате, под ним две его кнопки, публикаций ещё никаких.
     await handleCallback(s.env, "a", await callbackToken("secret", "a"), { status: "done", outputBytes: 3, durationSec: 25 } as any);
     const video = net.chat.find((c) => c.method === "sendVideo")!.body;
     assert.ok(video.caption.endsWith(TRIAL_LINE)); assert.ok(video.caption.length <= 1024, "подпись помещается");
-    const [send, thread] = buttons(video);
-    assert.deepEqual([send!.text, thread!.text, thread!.web_app!.url], ["🔗 Отправить пробный", "🎬 Открыть тред", "https://bot.example/app/factory/?cycle=cy"]);
-    assert.ok(!buttons(video).some((b) => /pub:|pc:.*public|publish/.test(`${b.callback_data ?? ""}${b.web_app?.url ?? ""}`)), "открыто всем пробный под роликом не предлагается");
+    assert.deepEqual(buttons(video).slice(0, 2).map((b) => [b.text, b.web_app?.url]), [["📣 Отправить пробный", "https://bot.example/app/factory/?cycle=cy&send=1"], ["🎬 Открыть тред", "https://bot.example/app/factory/?cycle=cy"]]);
     assert.deepEqual([s.sent.length, net.calls.length], [0, 0], "без нажатия ничего не уходит");
     let v = await s.json();
-    assert.deepEqual([v.ready.length, v.queue.length, v.out.length], [0, 0, 0], "в «Публикациях» его нет: его место — чат");
+    assert.deepEqual([v.ready.length, v.queue.length, v.out.length], [0, 0, 0], "в «Публикациях» его нет: его место — тред");
 
-    const id = send!.callback_data!.split(":")[1]!;
-    assert.equal(send!.callback_data, `pc:${id}:unlisted`);
-    assert.equal(await onPublishChoice(s.env, OTHER, id, "unlisted"), "Публикация не найдена", "чужой не отправит");
-    assert.equal(await onPublishChoice(s.env, UID, id, "public"), "Загружаю…");
-    assert.equal(await onPublishChoice(s.env, UID, id, "unlisted"), "Уже отправлено", "второе нажатие второй загрузки не даёт");
+    assert.equal(await toPlatforms(s, "youtube"), null);
+    const id = idOf(s, "youtube");
     assert.deepEqual(s.sent.map((x) => x.msg), [{ publishId: id }]);
     net.chat.length = 0;
-    await runPublication(s.env, id); await afterPublication(s.env, id); await runPublication(s.env, id);
+    await uploads(s); await runPublication(s.env, id); await tellTrial(s.env, id);
     assert.equal(net.calls.length, 1);
-    assert.equal(net.calls[0]!.status.privacyStatus, "unlisted", "что бы ни стояло в кнопке, открытым всем пробный не бывает");
+    assert.equal(net.calls[0]!.status.privacyStatus, "unlisted");
     assert.match(net.calls[0]!.url, /[?&]notifySubscribers=false(&|$)/);
     // Файл — тот же ролик и пустой блок MP4 в конце: YouTube не примет такой же файл второй раз.
     const file = await net.files[0]!, tail = freeBox(id);
     assert.equal(Number(net.calls[0]!.size), file.length);
     assert.deepEqual([...file], [...new TextEncoder().encode("MP4"), ...tail]);
     assert.deepEqual([new DataView(tail.buffer).getUint32(0), new TextDecoder().decode(tail.slice(4, 8))], [tail.length, "free"]);
-    // Одно сообщение: ссылка и дорога к запуску.
-    assert.equal(net.chat.length, 1);
-    assert.match(net.chat[0]!.body.text, /https:\/\/youtube\.com\/shorts\/vid1/);
-    assert.match(net.chat[0]!.body.text, /только по этой ссылке/);
-    assert.deepEqual(buttons(net.chat[0]!.body).map((b) => b.web_app?.url), ["https://bot.example/app/factory/?cycle=cy"]);
-    assert.deepEqual((await reelRows(s.env, { id: "a", project_id: "p-a", user_id: UID }, UID)).rows.flat().map((b) => b.text), ["🎬 Открыть тред"], "отправленный второй раз не отправить");
+    assert.deepEqual(net.chat.map((c) => c.method), ["sendMessage"], "об итоге одно сообщение, сколько бы раз очередь его ни повторила");
 
     // Выходом проба не считается: ни в счёте, ни в «Вышло», ни в «Готовых».
     v = await s.json();
@@ -500,31 +505,195 @@ test("«Пробный ролик» (Mi 2026-12-24): приходит в чат 
     const q = await enqueue(s.env, UID, "a");
     s.sent.length = 0;
     await s.json(`/queue/${q}/now`, {});
-    for (const m of s.sent.filter((x) => x.msg.publishId)) { await runPublication(s.env, m.msg.publishId); await afterPublication(s.env, m.msg.publishId); }
+    await uploads(s);
     assert.deepEqual(s.db.prepare(`SELECT platform, status, privacy, trial FROM publications ORDER BY trial DESC, platform`).all().map((r: any) => Object.values(r)),
       [["youtube", "done", "unlisted", "cy"], ["telegram", "done", "public", null], ["youtube", "done", "public", null]]);
     assert.equal(net.calls[1]!.status.privacyStatus, "public");
     assert.doesNotMatch(net.calls[1]!.url, /notifySubscribers/);
     assert.deepEqual([...await net.files[1]!], [...new TextEncoder().encode("MP4")], "обычный ролик уходит как есть");
+    const [quiet, usual] = net.chat.filter((c) => c.method === "sendVideo").map((c) => c.body.disable_notification);
+    assert.deepEqual([quiet, usual], [undefined, undefined], "обычный выход в канал со звуком");
     assert.equal((await queueSummary(s.env, UID))!.out, 1);
   } finally { net.stop(); }
 });
 
-test("«Отправить пробный» на странице треда (Mi 2026-12-24: «самой кнопки „Отправить“… нету»): то же нажатие, что под роликом в чате, и второй загрузки не даёт", async () => {
-  const s = setup(), send = (id = "cy") => sendTrial(s.env, { id, userId: UID });
-  assert.deepEqual(await send(), { error: "trial_not_ready" });
-  s.post("f1", 1); s.reel("a", { status: "rendering", sec: 25 });
-  await addTrial(s.env, UID, "a", "cy", Date.now() + 5);
-  assert.deepEqual(await send(), { error: "trial_not_ready" }, "ролик ещё собирается");
-  s.db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/a.mp4'`).run();
-  assert.deepEqual(await send(), { error: "no_youtube" }, "страница предложит войти в YouTube");
-  await s.youtube();
-  assert.deepEqual(await send("other"), { error: "trial_not_ready" }, "ролик другого треда не уходит");
-  assert.equal(s.sent.length, 0);
-  const net = withNet(undefined, () => new Response("", { status: 500 }));
-  try { assert.deepEqual([await send(), await send()], [null, null], "и без сообщения в чат ролик уже в пути"); } finally { net.stop(); }
-  const pub = s.db.prepare(`SELECT id, status, privacy FROM publications`).get() as any;
-  assert.deepEqual([pub.status, pub.privacy, s.sent.map((x) => x.msg)], ["queued", "unlisted", [{ publishId: pub.id }]]);
+test("«Куда отправить пробный» (Mi 2026-12-24: «выбрать тумблеры… нажать „Опубликовать“»): что подключено и что мешает; уходит только на выбранные, второй загрузки не бывает", async () => {
+  const s = setup(), net = withNet(undefined, () => new Response("", { status: 500 }));
+  const to = async () => (await trialView(s.env, THREAD, true)).to.map((x) => [x.id, x.state, x.who, x.issue]);
+  try {
+    assert.equal((await toPlatforms(s, "youtube"))!.error, "trial_not_ready");
+    await trialThread(s, { status: "rendering" });
+    assert.equal((await toPlatforms(s, "youtube"))!.error, "trial_not_ready", "ролик ещё собирается");
+    s.db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/a.mp4', output_bytes = ? WHERE id = 'a'`).run(62 * 1024 * 1024);
+    // Ключей Instagram и Pinterest ещё нет, канал и YouTube не подключены.
+    assert.deepEqual((await to()).map((x) => x[1]), ["off", "off", "keys", "keys"]);
+    assert.deepEqual(await toPlatforms(s, "youtube"), { error: "no_account", detail: "YouTube не подключён. Войдите в него в «Публикациях»." });
+    await s.youtube(); await s.channel(); await instagram(s);
+    s.db.prepare(`UPDATE social_accounts SET error = 'reauth' WHERE platform = 'instagram'`).run();
+    assert.deepEqual(await to(), [["youtube", "ok", "@basair_tafsir", null], ["telegram", "ok", "@BASAIR_tafsir", "Файл больше 50 МБ: бот не может отправить его в канал"], ["instagram", "reauth", "@basair_tafsir", null], ["pinterest", "keys", null, null]]);
+    // Одна из выбранных не примет ролик: не уходит никуда, и причина названа.
+    assert.deepEqual(await toPlatforms(s, "youtube", "telegram"), { error: "bad_reel", detail: "Файл больше 50 МБ: бот не может отправить его в канал." });
+    assert.deepEqual([s.sent.length, s.pubs()], [0, [{ job_id: "a", platform: "youtube", status: "draft" }]]);
+    s.db.prepare(`UPDATE jobs SET output_bytes = 1000`).run();
+    assert.equal((await sendTrial(s.env, { id: "other", userId: UID }, ["youtube"]))!.error, "trial_not_ready", "ролик другого треда не уходит");
+    // Только в канал: YouTube остаётся ждать. Потом оба: в канал второй раз не уходит.
+    assert.equal(await toPlatforms(s, "telegram"), null);
+    assert.deepEqual(s.pubs(), [{ job_id: "a", platform: "telegram", status: "queued" }, { job_id: "a", platform: "youtube", status: "draft" }]);
+    assert.deepEqual([await toPlatforms(s, "youtube", "telegram"), await toPlatforms(s, "telegram", "youtube")], [null, null]);
+    assert.deepEqual([s.sent.length, s.pubs().map((p) => p.status)], [2, ["queued", "queued"]]);
+    assert.deepEqual(s.db.prepare(`SELECT platform, privacy FROM publications ORDER BY platform`).all().map((r: any) => Object.values(r)), [["telegram", "public"], ["youtube", "unlisted"]]);
+    assert.equal(net.chat.length, 0, "чат молчит до отчёта");
+  } finally { net.stop(); }
+});
+
+/** YouTube, Instagram and Pinterest as one: they take reels, delete them and say what is still there. */
+function socials(tg?: (method: string, body: any) => unknown) {
+  const there = new Set<string>(), log: string[] = [], state = { deny: "" };
+  let n = 0;
+  const net = withNet((url, init) => {
+    const u = new URL(url), method = init?.method ?? "GET", id = u.searchParams.get("id");
+    if (u.pathname.includes("/upload/youtube/v3/videos")) return new Response("", { headers: { Location: "https://upload.example/s" } });
+    if (u.host === "upload.example") { there.add(`vid${++n}`); return Response.json({ id: `vid${n}` }); }
+    if (u.host === "www.googleapis.com" && u.pathname.endsWith("/videos")) {
+      if (method !== "DELETE") return Response.json({ items: there.has(id!) ? [{ id, status: { uploadStatus: "processed", privacyStatus: "unlisted" } }] : [] });
+      log.push(`youtube ${id}`);
+      if (state.deny) return Response.json({ error: { errors: [{ reason: state.deny }] } }, { status: 403 });
+      return there.delete(id!) ? new Response(null, { status: 204 }) : Response.json({ error: { errors: [{ reason: "videoNotFound" }] } }, { status: 404 });
+    }
+    if (u.host.endsWith("graph.facebook.com")) {
+      if (u.pathname.endsWith("/17/media") && method === "POST") return Response.json({ id: "box" });
+      if (u.pathname.endsWith("/media_publish")) { there.add("ig1"); return Response.json({ id: "ig1" }); }
+      if (u.pathname.endsWith("/17/media")) return Response.json({ data: there.has("ig1") ? [{ id: "ig1" }] : [] });
+      return Response.json({ status_code: "FINISHED", permalink: "https://www.instagram.com/reel/abc/" });
+    }
+    return undefined;
+  }, tg);
+  return { ...net, there, log, state };
+}
+/** The last thing the chat was told: a new message or an edit of the report. */
+const last = (net: { chat: { method: string; body: any }[] }) => net.chat.filter((c) => c.method === "sendMessage" || c.method === "editMessageText").at(-1)!;
+const labels = (body: any) => ((body.reply_markup?.inline_keyboard ?? []) as { text: string; url?: string; callback_data?: string }[][]).map((r) => r.map((b) => b.text));
+
+test("отчёт о пробном (Mi 2026-12-24: «отчёт в чат с ботом, куда опубликовалось… по ссылке перейти… кнопку удалить»): одно сообщение обо всех площадках, «Удалить» спрашивает и убирает ролик", async () => {
+  const s = setup(), net = socials();
+  await s.channel(); await youtubeFull(s); await instagram(s);
+  await trialThread(s);
+  try {
+    assert.equal(await toPlatforms(s, "youtube", "telegram", "instagram"), null);
+    const [yt, tgm, ig] = ["youtube", "telegram", "instagram"].map((p) => idOf(s, p)) as [string, string, string];
+    // Площадки заканчивают вразнобой: пока хоть одна грузит, чат молчит.
+    await runPublication(s.env, tgm); await tellTrial(s.env, tgm);
+    assert.equal(net.chat.find((c) => c.method === "sendVideo")!.body.disable_notification, "true", "в канал пробный приходит без звука");
+    assert.ok(!net.chat.some((c) => c.method === "sendMessage"));
+    await runPublication(s.env, yt); await runPublication(s.env, ig);
+    await Promise.all([tellTrial(s.env, yt), tellTrial(s.env, ig), tellTrial(s.env, tgm)]);
+    const said = net.chat.filter((c) => c.method === "sendMessage");
+    assert.equal(said.length, 1, "итог один");
+    const { text } = said[0]!.body;
+    assert.match(text, /^✅ <b>Пробный ролик опубликован<\/b>\n\n▶️ <a href="https:\/\/youtube\.com\/shorts\/vid1">YouTube<\/a>: открывается только по ссылке[^\n]*\n✈️ <a href="https:\/\/t\.me\/BASAIR_tafsir\/7">Telegram<\/a>: его видят подписчики канала\n📷 <a href="https:\/\/www\.instagram\.com\/reel\/abc\/">Instagram<\/a>: его видят все, удалить можно только в самом Instagram/);
+    assert.deepEqual(labels(said[0]!.body), [["▶️ YouTube", "🗑 Удалить"], ["✈️ Telegram", "🗑 Удалить"], ["📷 Instagram"], ["🎬 Открыть тред"]]);
+    assert.ok(buttons(said[0]!.body).every((b) => new TextEncoder().encode(b.callback_data ?? "").length <= 64), "Telegram берёт до 64 байт");
+    let v = await trialView(s.env, THREAD, true);
+    assert.deepEqual([v.step, v.posts.map((x) => [x.platform, x.state, x.del, x.old])], ["out", [["youtube", "done", "yes", false], ["telegram", "done", "yes", false], ["instagram", "done", "hand", false]]]);
+
+    // «Удалить» сначала спрашивает на месте, и под тем же пальцем оказывается «Оставить».
+    assert.deepEqual(await onTrialButton(s.env, OTHER, 7, yt, "yes"), { text: "Публикация не найдена" }, "чужой не удалит");
+    assert.deepEqual(await onTrialButton(s.env, UID, 7, yt, "del"), { text: "Удалить из YouTube?" });
+    assert.deepEqual([last(net).method, labels(last(net).body)[0]], ["editMessageText", ["❗️ Точно удалить", "Оставить"]]);
+    await onTrialButton(s.env, UID, 7, yt, "no");
+    assert.deepEqual([labels(last(net).body)[0], net.log.length], [["▶️ YouTube", "🗑 Удалить"], 0], "передумал — всё на месте");
+    assert.deepEqual(await onTrialButton(s.env, UID, 7, yt, "yes"), { text: "Удалён из YouTube" });
+    assert.deepEqual([net.log, net.there.has("vid1")], [["youtube vid1"], false]);
+    assert.match(last(net).body.text, /🗑 YouTube: удалён\n✈️ <a /);
+    assert.deepEqual(labels(last(net).body), [["✈️ Telegram", "🗑 Удалить"], ["📷 Instagram"], ["🎬 Открыть тред"]]);
+    assert.deepEqual([await onTrialButton(s.env, UID, 7, yt, "del"), await onTrialButton(s.env, UID, 7, yt, "yes"), net.log.length], [{ text: "Уже удалён" }, { text: "Удалён из YouTube" }, 1], "второй раз удалять нечего");
+    // Со страницы треда: то же удаление, и отчёт в чате это показывает.
+    assert.equal(await deleteTrial(s.env, UID, tgm), null);
+    assert.deepEqual(net.chat.find((c) => c.method === "deleteMessage")!.body, { chat_id: -1001, message_id: 7 });
+    assert.match(last(net).body.text, /🗑 Telegram: удалён/);
+    assert.equal((await deleteTrial(s.env, UID, ig))!.error, "failed", "Instagram боту удалять не даёт");
+    assert.equal(net.there.has("ig1"), true);
+
+    // В Instagram его удалили руками: страница и отчёт узнают об этом сами, и ролик снова можно отправить куда угодно.
+    net.there.delete("ig1");
+    await lookTrial(s.env, UID, "cy", Date.now() + 1 * MIN);
+    assert.equal((await trialView(s.env, THREAD, true)).step, "out", "только что вышедший ещё не ищем");
+    await lookTrial(s.env, UID, "cy", Date.now() + 3 * MIN);
+    assert.match(last(net).body.text, /^🗑 <b>Пробный ролик удалён<\/b>/);
+    assert.deepEqual(labels(last(net).body), [["🎬 Открыть тред"]]);
+    v = await trialView(s.env, THREAD, true);
+    assert.deepEqual([v.step, v.posts], ["ready", []]);
+    s.sent.length = 0;
+    assert.equal(await toPlatforms(s, "youtube"), null);
+    assert.equal(s.sent.length, 1, "удалённый можно отправить ещё раз");
+    assert.deepEqual(s.pubs().map((p) => `${p.platform} ${p.status}`), ["instagram deleted", "telegram deleted", "youtube deleted", "youtube queued"]);
+  } finally { net.stop(); }
+});
+
+test("пробный на YouTube, вошедшем без права удалять: бот просит войти ещё раз, а после входа удаляет одной кнопкой; права не дали — говорит об этом", async () => {
+  const s = setup(), net = socials();
+  await s.youtube(); await trialThread(s);
+  try {
+    await toPlatforms(s, "youtube"); await uploads(s);
+    const id = idOf(s, "youtube");
+    assert.equal((await trialView(s.env, THREAD, true)).posts[0]!.del, "signin");
+    const no = (await deleteTrial(s.env, UID, id))!;
+    assert.deepEqual([no.error, new URL(no.url!).host, net.log.length], ["signin", "accounts.google.com", 0]);
+    assert.match(no.detail, /войдите в тот же канал ещё раз/);
+    // В чате: вход вместо вопроса «Точно удалить?».
+    net.chat.length = 0;
+    assert.deepEqual(await onTrialButton(s.env, UID, 7, id, "del"), {});
+    assert.deepEqual([net.chat.map((c) => c.method), labels(net.chat[0]!.body)], [["sendMessage"], [["🔑 Войти в YouTube"]]]);
+    // Вошёл из браузера: страница ведёт обратно в тред. Вошёл из чата: бот тут же предлагает удалить.
+    const signIn = (scope: string, w = false) => {
+      const web = globalThis.fetch;
+      globalThis.fetch = (async (u: any, i: any) => /oauth2\.googleapis\.com\/token/.test(String(u)) ? Response.json({ access_token: "a2", refresh_token: "r2", expires_in: 3600, scope })
+        : /youtube\/v3\/channels/.test(String(u)) ? Response.json({ items: [{ id: "UC1", snippet: { title: "Басаир", customUrl: "@basair_tafsir" } }] }) : web(u, i)) as typeof fetch;
+      return signState("secret", { u: UID, p: "youtube", pub: id, ...(w ? { w: 1 as const } : {}), exp: Date.now() + MIN }).then((state) => finishOAuth(s.env, "youtube", { code: "c", state })).finally(() => { globalThis.fetch = web; });
+    };
+    const upload = "https://www.googleapis.com/auth/youtube.upload";
+    net.chat.length = 0;
+    assert.match((await signIn(upload)).text, /удалять пробные бот не сможет/);
+    assert.ok(!net.chat.some((c) => /удалить пробный/.test(c.body.text ?? "")), "права нет — кнопки нет");
+    assert.equal((await signIn(`${upload} ${YT_EDIT}`, true)).back, "https://bot.example/app/factory/?cycle=cy");
+    assert.equal(net.chat.filter((c) => c.method === "sendMessage" && /удалить пробный/.test(c.body.text)).length, 0, "в браузере кнопка на странице");
+    assert.equal((await signIn(`${upload} ${YT_EDIT}`)).ok, true);
+    assert.deepEqual(buttons(last(net).body).map((b) => b.callback_data), [`pt:${id}:yes`]);
+    // YouTube всё равно не дал: сказано, почему, ролик остаётся в отчёте.
+    net.state.deny = "forbidden";
+    const r = await onTrialButton(s.env, UID, 9, id, "yes");
+    assert.deepEqual([r.alert, /YouTube Studio/.test(r.text!)], [true, true]);
+    net.state.deny = "";
+    // Кнопка из другого сообщения: оно говорит об удалении само, отчёт тоже поправлен.
+    net.chat.length = 0;
+    assert.deepEqual(await onTrialButton(s.env, UID, 9, id, "yes"), { text: "Удалён из YouTube" });
+    assert.deepEqual(net.chat.map((c) => [c.method, c.body.message_id, /удалён/.test(c.body.text)]), [["editMessageText", 7, true], ["editMessageText", 9, true]]);
+  } finally { net.stop(); }
+});
+
+test("пробный в канале: удалить можно двое суток, как велит Telegram; ролика там уже нет — это и требовалось; бот больше не администратор — сказано, что делать", async () => {
+  const s = setup();
+  let answer: unknown = true;
+  const net = socials((m) => (m === "deleteMessage" ? answer : { message_id: 7 }));
+  const refuse = (description: string) => { answer = Response.json({ ok: false, description }); };
+  await s.channel(); await trialThread(s);
+  try {
+    await toPlatforms(s, "telegram"); await uploads(s);
+    const id = idOf(s, "telegram"), del = async () => (await trialView(s.env, THREAD, true)).posts[0]!.del;
+    assert.equal(await del(), "yes");
+    refuse("Bad Request: not enough rights to delete a message");
+    assert.match((await deleteTrial(s.env, UID, id))!.detail, /больше не администратор/);
+    s.db.prepare(`UPDATE publications SET updated_at = ? WHERE id = ?`).run(Date.now() - 49 * HOUR, id);
+    assert.equal(await del(), "hand");
+    refuse("Bad Request: message can't be deleted");
+    assert.match((await deleteTrial(s.env, UID, id))!.detail, /первые двое суток/);
+    refuse("Bad Request: message to delete not found");
+    assert.equal(await deleteTrial(s.env, UID, id), null);
+    assert.equal((await trialView(s.env, THREAD, true)).step, "ready");
+    // Обычную публикацию эта кнопка не удаляет никогда.
+    s.db.prepare(`INSERT INTO publications (id, user_id, job_id, chat_id, platform, status, remote_id, created_at, updated_at) VALUES ('real', ?, 'a', ?, 'telegram', 'done', '8', 1, 1)`).run(UID, UID);
+    assert.equal((await deleteTrial(s.env, UID, "real"))!.error, "not_found");
+  } finally { net.stop(); }
 });
 
 test("название и описание из треда «Коран по темам» (Mi 2026-12-24): у пробного, у ролика в очереди и у вышедшего; вышедшему новое название не достаётся", async () => {
@@ -540,7 +709,10 @@ test("название и описание из треда «Коран по т�
   const net = youtubeNet(), go = async (id: string) => { await runPublication(s.env, id); await afterPublication(s.env, id); };
   try {
     const trial = (s.db.prepare(`SELECT id FROM publications`).get() as any).id;
-    await onPublishChoice(s.env, UID, trial, "unlisted"); await go(trial);
+    // Кнопка под пробным, собранным до выбора площадок: по-прежнему на YouTube и только по ссылке, что бы в ней ни стояло.
+    assert.equal(await onPublishChoice(s.env, OTHER, trial, "unlisted"), "Публикация не найдена", "чужой не отправит");
+    await onPublishChoice(s.env, UID, trial, "public"); await go(trial);
+    assert.equal(net.calls[0]!.status.privacyStatus, "unlisted");
     assert.deepEqual([net.calls[0]!.snippet.title, net.calls[0]!.snippet.description], ["Спор о великой вести · Сура 78", "Чтец: Мишари Рашид аль-Афаси\n\n#Shorts"]);
 
     // Серия: ролик стоит в очереди без своего названия и называется так, как написано у треда сейчас.
@@ -640,47 +812,79 @@ test("«Пробный ролик» больше 50 МБ (Mi 2026-12-24: «в б
   try {
     const m = await done("a");
     assert.ok(m.text.includes(TRIAL_LINE) && m.text.includes(TRIAL_BIG)); assert.match(m.text, /<a href="https:[^"]+">Скачать ролик<\/a>$/);
-    assert.deepEqual(buttons(m).slice(0, 2).map((b) => b.text), ["🔗 Отправить пробный", "🎬 Открыть тред"]);
+    assert.deepEqual(buttons(m).slice(0, 2).map((b) => b.text), ["📣 Отправить пробный", "🎬 Открыть тред"]);
     // Обычный большой ролик приходит как раньше: треда у него нет.
     const usual = await done("b");
     assert.match(usual.text, /Файл больше 50 МБ, поэтому вот ссылка \(действует 7 дней\):\n<a href="https:/); assert.ok(!usual.text.includes("Открыть тред"));
   } finally { net.stop(); }
 });
 
-test("«Пробный ролик»: не загрузился — причина и «Повторить»; YouTube не подключён — вход, потом та же кнопка; новая версия ролика забирает отправку себе", async () => {
+test("«Пробный ролик»: не загрузился — причина и «Повторить» напротив площадки; новая версия ролика забирает неотправленное себе, вышедшее остаётся прежней", async () => {
   const s = setup();
-  await s.youtube();
-  s.reel("a");
-  await addTrial(s.env, UID, "a", "cy");
+  await s.channel(); await s.youtube(); await trialThread(s);
   let bad = true;
   const net = youtubeNet(() => (bad ? Response.json({ error: { errors: [{ reason: "uploadLimitExceeded" }] } }, { status: 400 }) : undefined));
-  const send = async (jobId: string) => buttons({ reply_markup: { inline_keyboard: (await reelRows(s.env, { id: jobId, project_id: "p-a", user_id: UID }, UID)).rows } })[0]!.callback_data!.split(":")[1]!;
   try {
-    const id = await send("a");
-    await onPublishChoice(s.env, UID, id, "unlisted");
-    await runPublication(s.env, id);
-    let last = net.chat.at(-1)!.body;
-    assert.match(last.text, /не загрузился.*Попробуйте завтра/);
-    assert.deepEqual(buttons(last).map((b) => [b.text, b.callback_data]), [["🔁 Повторить", `pc:${id}:unlisted`]]);
-    // Ролик собрали заново, пока отправка не удалась: та же отправка берёт новую версию.
+    await toPlatforms(s, "youtube", "telegram"); await uploads(s);
+    const yt = idOf(s, "youtube");
+    assert.match(last(net).body.text, /^✅ <b>Пробный ролик опубликован<\/b>\n\n😔 YouTube: [^\n]*Попробуйте завтра[^\n]*\n✈️ <a /);
+    assert.deepEqual(labels(last(net).body), [["🔁 Повторить: YouTube"], ["✈️ Telegram", "🗑 Удалить"], ["🎬 Открыть тред"]]);
+    assert.equal((await trialView(s.env, THREAD, true)).step, "out");
+    // «Повторить» в чате: загрузка уходит из прежнего отчёта, об её итоге новый.
+    net.chat.length = 0;
+    assert.deepEqual([await onTrialButton(s.env, UID, 7, yt, "again"), await onTrialButton(s.env, UID, 7, yt, "again")], [{ text: "Отправляю…" }, { text: "Уже отправлено" }]);
+    assert.deepEqual([s.sent.length, /YouTube/.test(last(net).body.text)], [1, false]);
+    await uploads(s);
+    assert.match(last(net).body.text, /^😔 <b>Пробный ролик не опубликовался<\/b>/);
+    assert.equal(net.calls.length, 0);
+
+    // Ролик собрали заново: неудавшаяся отправка берёт новую версию, вышедшая в канал остаётся прошлой.
     s.reel("b", { project: "p-a" });
-    assert.equal(await send("b"), id);
-    assert.deepEqual(s.pubs(), [{ job_id: "b", platform: "youtube", status: "draft" }]);
+    assert.deepEqual((await reelRows(s.env, { id: "b", project_id: "p-a", user_id: UID }, UID)).rows.flat().map((b) => b.text), ["📣 Отправить пробный", "🎬 Открыть тред"]);
+    assert.deepEqual(s.pubs(), [{ job_id: "a", platform: "telegram", status: "done" }, { job_id: "b", platform: "youtube", status: "draft" }]);
+    let v = await trialView(s.env, THREAD, true);
+    assert.deepEqual([v.step, v.reel!.job, v.posts.map((x) => [x.platform, x.old])], ["ready", "b", [["telegram", true]]]);
     bad = false;
-    assert.equal(await onPublishChoice(s.env, UID, id, "unlisted"), "Загружаю…");
-    await runPublication(s.env, id);
-    assert.match(net.chat.at(-1)!.body.text, /youtube\.com\/shorts\/vid1/);
-    // Уже отправленный остаётся как есть, у следующей версии своя отправка.
+    await toPlatforms(s, "youtube", "telegram"); await uploads(s);
+    assert.match(last(net).body.text, /youtube\.com\/shorts\/vid1/);
+    v = await trialView(s.env, THREAD, true);
+    assert.deepEqual(v.posts.map((x) => [x.platform, x.state, x.old]), [["youtube", "done", false], ["telegram", "done", false], ["telegram", "done", true]], "прошлая версия ещё в канале, и её тоже можно удалить");
+    // Всё новое уже вышло: у следующей версии своя отправка.
     s.reel("c", { project: "p-a" });
-    const next = await send("c");
-    assert.notEqual(next, id);
-    assert.deepEqual(s.pubs().map((p) => [p.job_id, p.status]), [["b", "done"], ["c", "draft"]]);
-    // Без YouTube кнопка ведёт ко входу, ролик никуда не уходит.
+    await reelRows(s.env, { id: "c", project_id: "p-a", user_id: UID }, UID);
+    assert.deepEqual(s.pubs().filter((p) => p.job_id === "c"), [{ job_id: "c", platform: "youtube", status: "draft" }]);
+
+    // Площадку отключили, пока отправка ждала: «Повторить» превращается во вход.
+    s.db.prepare(`UPDATE publications SET status = 'error', error = 'x', job_id = 'b', report = 7 WHERE job_id = 'c'`).run();
     s.db.prepare(`DELETE FROM social_accounts`).run(); s.sent.length = 0;
-    await onPublishChoice(s.env, UID, next, "unlisted");
-    last = net.chat.at(-1)!.body;
+    await onTrialButton(s.env, UID, 7, (s.db.prepare(`SELECT id FROM publications WHERE status = 'error'`).get() as any).id, "again");
     assert.equal(s.sent.length, 0);
-    assert.ok(buttons(last).length && !buttons(last).some((b) => b.callback_data?.startsWith("pc:")), "предлагается вход");
-    assert.deepEqual(s.pubs().map((p) => p.status), ["done", "draft"]);
+    assert.deepEqual(labels(last(net).body), [["🔑 Войти в YouTube"]]);
   } finally { net.stop(); }
+});
+
+test("о пробном: чат не принял отчёт — он придёт позже; удалённый руками с YouTube не поднимает тревогу; прежние пробные молчат", async () => {
+  const s = setup();
+  let deaf = true;
+  const net = socials((m) => (m === "sendMessage" && deaf ? new Response("", { status: 500 }) : { message_id: 7 }));
+  await s.youtube(); await trialThread(s);
+  try {
+    await toPlatforms(s, "youtube"); await uploads(s);
+    const row = () => s.db.prepare(`SELECT status, report, checked_at FROM publications`).get() as any;
+    assert.deepEqual([row().status, row().report], ["done", null]);
+    deaf = false; net.chat.length = 0;
+    await publishTick(s.env, Date.now() + 11 * MIN); await publishTick(s.env, Date.now() + 12 * MIN);
+    assert.deepEqual([net.chat.filter((c) => c.method === "sendMessage").length, row().report], [1, 7]);
+    // Через четверть часа бот проверяет вышедшее на YouTube: пробного там уже нет, Mi его удалил(а) сам(а).
+    net.there.clear(); net.chat.length = 0;
+    await publishTick(s.env, Date.now() + 16 * MIN);
+    assert.deepEqual([row().status, net.chat.map((c) => c.method)], ["deleted", ["editMessageText"]], "без предупреждения, отчёт поправлен");
+  } finally { net.stop(); }
+  // Миграция 0051: о пробных, которые вышли раньше, бот уже сказал.
+  const db = new DatabaseSync(":memory:"), dir = new URL("../migrations/", import.meta.url), files = readdirSync(dir).sort();
+  for (const f of files.filter((x) => x < "0051")) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  const add = db.prepare(`INSERT INTO publications (id, user_id, job_id, chat_id, platform, status, trial, created_at, updated_at) VALUES (?, 1, 'j', 1, 'youtube', ?, ?, 1, 1)`);
+  add.run("1", "done", "cy"); add.run("2", "draft", "cy"); add.run("3", "done", null);
+  for (const f of files.filter((x) => x >= "0051")) db.exec(readFileSync(new URL(f, dir), "utf8"));
+  assert.deepEqual(db.prepare(`SELECT report FROM publications ORDER BY id`).all().map((r: any) => r.report), [0, null, null]);
 });

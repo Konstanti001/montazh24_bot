@@ -10,12 +10,13 @@ import { planLane } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { postOutcome, reelRefused } from "../factory/outcome.ts";
 import {
-  accessToken, getAccount, getPublication, listAccounts, newPubId, panelUrl, PLATFORM_NAMES, PLATFORMS, postTexts, publishEnabled, tellTrial,
+  accessToken, getAccount, getPublication, listAccounts, newPubId, panelUrl, PLATFORM_ICONS, PLATFORM_NAMES, PLATFORMS, postTexts, publishEnabled,
   type AccountRow, type Platform, type PublicationRow,
 } from "./publish.ts";
 import { JOB_POST, quranPost, type ReelJob } from "./publish-caption.ts";
 import { ownWords } from "./publish-reciter.ts";
 import type { PostTemplate } from "./publish-template.ts";
+import { tellTrial, trialGone } from "./publish-trial.ts";
 import { escapeHtml, Telegram } from "./telegram.ts";
 
 /** The lane of the reels made one by one; Mi changes its time in the panel. */
@@ -287,9 +288,11 @@ async function rescue(env: Env, now: number): Promise<void> {
       .bind("Загрузка прервалась. Проверьте на площадке, вышел ли ролик, и только потом нажмите «Повторить».", now, r.id).run();
     if (u.meta.changes) { await afterPublication(env, r.id); await tellTrial(env, r.id); }
   }
+  // A trial that has ended, and the chat has not heard of it.
+  const untold = (await env.DB.prepare(`SELECT id FROM publications WHERE trial IS NOT NULL AND report IS NULL AND status IN ('done', 'error') AND updated_at < ? AND updated_at > ? LIMIT 5`).bind(now - TICK_MS, now - 24 * 3600_000).all<{ id: string }>()).results;
+  for (const r of untold) await tellTrial(env, r.id);
 }
 
-const ICON: Record<Platform, string> = { youtube: "▶️", telegram: "✈️", instagram: "📷", pinterest: "📌" };
 /** One upload of a reel from the queue has ended. When it was the last one, the chat gets one message about them all. */
 export async function afterPublication(env: Env, pubId: string): Promise<void> {
   const pub = await getPublication(env, pubId);
@@ -303,7 +306,7 @@ export async function afterPublication(env: Env, pubId: string): Promise<void> {
   if (!(await env.DB.prepare(`UPDATE publish_queue SET told = 1 WHERE id = ? AND told = 0`).bind(q.id).run()).meta.changes) return;
   const ok = all.some((x) => x.status === "done");
   const lines = PLATFORMS.flatMap((p) => all.filter((x) => x.platform === p)).map((x) => x.status === "done"
-    ? `${ICON[x.platform]} <a href="${escapeHtml(x.url ?? "")}">${PLATFORM_NAMES[x.platform]}</a>`
+    ? `${PLATFORM_ICONS[x.platform]} <a href="${escapeHtml(x.url ?? "")}">${PLATFORM_NAMES[x.platform]}</a>`
     : `😔 ${PLATFORM_NAMES[x.platform]}: ${escapeHtml(x.error ?? "не получилось")}`);
   await Telegram.from(env).sendMessage(q.user_id, `${ok ? "✅ Вышел ролик" : "😔 Ролик не вышел:"} <b>${escapeHtml(itemTexts(q).title)}</b>\n${lines.join("\n")}`,
     [[{ text: "📣 Публикации", web_app: { url: panelUrl(env) } }]]).catch((e) => console.error("publish summary", e));
@@ -350,12 +353,14 @@ async function checkOut(env: Env, now: number, f: typeof fetch = fetch): Promise
     const r = await checkYouTube(env, pub, f);
     // Still being processed: look again on the next turn, but not for ever.
     if (r.wait && now - pub.updated_at < CHECK_UNTIL) continue;
+    // A trial that is not there any more has been looked at and deleted by hand: nothing to warn about.
+    if (pub.trial && r.gone) { await trialGone(env, pub); continue; }
     await env.DB.prepare(`UPDATE publications SET checked_at = ?, is_short = ?, note = ? WHERE id = ?`).bind(now, r.short === null ? null : r.short ? 1 : 0, r.note, pub.id).run();
     if (r.note) await Telegram.from(env).sendMessage(pub.user_id, `⚠️ YouTube: ${escapeHtml(r.note)}\n${escapeHtml(pub.url ?? "")}`).catch(() => undefined);
   }
 }
-export async function checkYouTube(env: Env, pub: Pick<PublicationRow, "user_id" | "remote_id" | "privacy">, f: typeof fetch = fetch): Promise<{ wait: boolean; short: boolean | null; note: string | null }> {
-  let note: string | null = null, wait = false;
+export async function checkYouTube(env: Env, pub: Pick<PublicationRow, "user_id" | "remote_id" | "privacy">, f: typeof fetch = fetch): Promise<{ wait: boolean; gone: boolean; short: boolean | null; note: string | null }> {
+  let note: string | null = null, wait = false, gone = false;
   try {
     const acc = await getAccount(env, pub.user_id, "youtube");
     if (acc && !acc.error) {
@@ -363,7 +368,7 @@ export async function checkYouTube(env: Env, pub: Pick<PublicationRow, "user_id"
       // 403: the channel was connected before the panel, without the right to read; the check of the address still works.
       if (res.ok) {
         const st = ((await res.json()) as { items?: { status?: { uploadStatus?: string; privacyStatus?: string; rejectionReason?: string; failureReason?: string } }[] }).items?.[0]?.status;
-        if (!st) note = "Ролика на канале нет: его удалили или YouTube его не принял.";
+        if (!st) { gone = true; note = "Ролика на канале нет: его удалили или YouTube его не принял."; }
         else if (st.uploadStatus === "rejected") note = `YouTube отклонил ролик: ${REJECTED[st.rejectionReason ?? ""] ?? st.rejectionReason ?? "причина не названа"}.`;
         else if (st.uploadStatus === "failed") note = `YouTube не смог обработать ролик (${st.failureReason ?? "причина не названа"}).`;
         else if (st.uploadStatus === "uploaded") wait = true;
@@ -377,7 +382,7 @@ export async function checkYouTube(env: Env, pub: Pick<PublicationRow, "user_id"
     if (res.status === 200) short = true;
     else if (res.status >= 300 && res.status < 400 && /\/watch/.test(res.headers.get("Location") ?? "")) short = false;
   } catch { /* YouTube does not say: the panel shows what the rule says */ }
-  return { wait, short, note };
+  return { wait, gone, short, note };
 }
 
 // ---------- the words under a finished video ----------

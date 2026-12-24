@@ -32,9 +32,9 @@ export { cleanTemplate, cleanTitle, TEMPLATE_MAX, templateOf, THREAD_TEXT_FIELDS
 export { PublishError } from "../lib/publish-types.ts";
 /** Канал YouTube, куда уходят ролики: имя и картинка для показа «Как в YouTube». */
 export { channelCard, postTexts } from "../lib/publish.ts";
-/** «Пробный ролик»: ролик ждёт кнопки владельца и уходит на YouTube по ссылке; кнопка есть и в чате, и на странице треда. */
-export { liveAccount, onPublishChoice, platformReady } from "../lib/publish.ts";
-export { addTrial } from "../lib/publish-trial.ts";
+/** «Пробный ролик»: куда его можно отправить, отправка на выбранные площадки, ссылки и «Удалить» на странице треда. */
+export { PLATFORMS, type Platform } from "../lib/publish.ts";
+export { addTrial, deleteTrial, lookTrial, sendTrialTo, trialOut, type TrialJob, type TrialNo, type TrialPlace, type TrialPost } from "../lib/publish-trial.ts";
 
 /**
  * «Чтец из нашего списка» (Mi 2026-12-23) для нового треда: свои чтецы целыми сурами и встроенные, как в «Кто читает».

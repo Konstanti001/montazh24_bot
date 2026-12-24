@@ -68,3 +68,9 @@ export async function uploadInstagram(access: string, igId: string, meta: { vide
   const link = await graph<{ permalink?: string }>(await get(out.id, "permalink"), "").catch(() => null);
   return { id: out.id, permalink: link?.permalink ?? null };
 }
+/** Is this reel among the newest posts of the account? True as well when Instagram does not answer. */
+export async function instagramHas(access: string, igId: string, mediaId: string, f: Fetch = fetch): Promise<boolean> {
+  const res = await f(`${V}/${igId}/media?fields=id&limit=50`, { headers: { Authorization: `Bearer ${access}` } });
+  const list = res.ok ? ((await res.json().catch(() => ({}))) as { data?: { id?: string }[] }).data : undefined;
+  return !Array.isArray(list) || list.some((x) => x.id === mediaId);
+}

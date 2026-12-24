@@ -34,16 +34,18 @@
   <li>YouTube: право загружать видео (<code>youtube.upload</code>) и право чтения (<code>youtube.readonly</code>). Чтение нужно
     для двух вещей: показать вам название подключённого канала и после загрузки проверить, что ролик, который загрузил сервис,
     обработан и открыт зрителям.</li>
-  <li>YouTube: право менять данные роликов (<code>youtube.force-ssl</code>). Оно нужно для одного: если у чтеца в уже вышедшем
-    ролике появилось другое имя, сервис по вашему нажатию «Обновить» заменяет это имя в описании. Остальной текст, сами видео
-    и комментарии мы не меняем, видео не удаляем. Без этого права публикация работает как обычно.</li>
+  <li>YouTube: право менять данные роликов (<code>youtube.force-ssl</code>). Оно нужно для двух вещей, и обе делаются только по
+    вашему нажатию: если у чтеца в уже вышедшем ролике появилось другое имя, кнопка «Обновить» заменяет это имя в описании;
+    кнопка «Удалить» рядом с пробным роликом, который опубликовал сервис, удаляет этот ролик. Остальной текст, другие видео и
+    комментарии мы не меняем и не удаляем. Без этого права публикация работает как обычно.</li>
   <li>Instagram: имя профиля и публикация Reels (<code>instagram_basic</code>,
     <code>instagram_content_publish</code>). Вместе с ними Meta всегда просит и доступ к сообщениям
     (<code>instagram_manage_messages</code>), убрать его из окна входа нельзя. Сервис им не пользуется: сообщения,
     комментарии и подписчиков мы не читаем.</li>
-  <li>Telegram-канал: бот, которого вы сделали администратором, публикует в канал ваши ролики и по вашему нажатию
-    «Обновить» заменяет имя чтеца в подписях к ним.</li>
-  <li>Pinterest: чтение списка ваших досок, создание доски и видео-пина по вашей команде, имя профиля для подсказки.</li>
+  <li>Telegram-канал: бот, которого вы сделали администратором, публикует в канал ваши ролики, а по вашему нажатию
+    заменяет имя чтеца в подписях к ним («Обновить») и удаляет свой пробный ролик («Удалить»).</li>
+  <li>Pinterest: чтение списка ваших досок, создание доски и видео-пина по вашей команде, имя профиля для подсказки, удаление
+    пробного пина, который опубликовал сервис, по вашему нажатию «Удалить».</li>
   <li>Токены хранятся в зашифрованном виде и не передаются третьим лицам. Данные, полученные через API Google,
     используются в соответствии с <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
     включая требования Limited Use.</li>
@@ -65,7 +67,8 @@ that the platforms issue after you sign in on their own site, encrypted, and use
 scope <code>youtube.upload</code>; Instagram Reels; Pinterest boards and pins), to show the name of the connected account, and to
 check that a video uploaded by the service was processed and is visible (YouTube scope <code>youtube.readonly</code>).
 If the reciter named in an already published video gets another name, the service replaces that name in the video's description
-when you press Update (YouTube scope <code>youtube.force-ssl</code>); it changes nothing else and never deletes videos.
+when you press Update, and a trial video that the service itself published is deleted when you press Delete next to it (YouTube
+scope <code>youtube.force-ssl</code>); it changes nothing else and never deletes any other video.
 We never see your passwords and never share tokens with third parties. Use of information received from Google APIs adheres to the
 Google API Services User Data Policy, including the Limited Use requirements. You can disconnect at any time in the Publications
 section of the app, with the /accounts command or at myaccount.google.com/permissions.</p>

@@ -927,9 +927,11 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     // Mi 2026-12-24: «сейчас текущая тема подписана как следующие темы» — она стоит отдельно, следующих видно три.
     assert.deepEqual([v.topics.place, v.topics.now, v.topics.next.map((t: any) => t.name)], ["Ан-Наба", "Спор о великой вести", ["Знамения творения земли", "День воздаяния", "Геенна для преступивших"]]);
     await build(false);
-    assert.deepEqual((await view()).trial, { step: "build", url: null, error: null, reel: null }, "ролика ещё нет — смотреть нечего");
-    const send = (user: number) => call(`/factory/cycles/${c.id}/trial/send`, user, {}), early = await send(OWNER);
+    const trial = async () => { const { to, ...x } = (await view()).trial; assert.deepEqual(to.map((p: any) => p.id), ["youtube", "telegram", "instagram", "pinterest"]); return x; };
+    assert.deepEqual(await trial(), { step: "build", error: null, reel: null, posts: [] }, "ролика ещё нет — смотреть нечего");
+    const send = (user: number, to?: unknown) => call(`/factory/cycles/${c.id}/trial/send`, user, to === undefined ? {} : { to }), early = await send(OWNER);
     assert.deepEqual([early.status, ((await early.json()) as any).error, (await send(USER)).status], [409, "trial_not_ready", 403], "отправлять нечего, а чужой и не отправит");
+    assert.deepEqual([(await send(OWNER, [])).status, (await send(OWNER, ["tiktok"])).status, (await send(OWNER, "youtube")).status], [400, 400, 400]);
     await build(); await build(); await build();
     assert.deepEqual(posts(), [{ n: 1, at: "78:1", state: "ready" }], "сколько бы движок ни ходил, ролик один");
     assert.equal(asked.quotes + asked.pick + (asked.write ?? 0), 0);
@@ -938,14 +940,21 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     // Готовый ролик открывается прямо на странице треда (Mi 2026-12-24): в чат бот может прислать только файл до 50 МБ.
     const { job_id: job } = pubs()[0]!, built = (db.prepare(`SELECT updated_at AS at FROM jobs WHERE id = ?`).get(job) as any).at;
     const reel = { job, name: "Спор о великой вести", place: "Ан-Наба 1–5", at: built };
-    assert.deepEqual((await view()).trial, { step: "ready", url: null, error: null, reel });
+    assert.deepEqual(await trial(), { step: "ready", error: null, reel, posts: [] });
     const home = (await json("/factory/home")).cycles.find((x: any) => x.id === c.id);
-    assert.equal(home.trial.step, "ready", "и главная знает, что ролик ждёт в чате");
+    assert.deepEqual(home.trial, { step: "ready", error: null, reel, posts: [], to: [] }, "и главная знает, что ролик ждёт; ссылки и площадки ей не нужны");
     // Что стало с загрузкой, видно на странице треда.
-    const set = (status: string, url: string | null = null, error: string | null = null) => db.prepare(`UPDATE publications SET status = ?, url = ?, error = ?`).run(status, url, error);
-    set("uploading"); assert.deepEqual((await view()).trial, { step: "sending", url: null, error: null, reel });
-    set("error", null, "Попробуйте завтра."); assert.deepEqual((await view()).trial, { step: "error", url: null, error: "Попробуйте завтра.", reel });
-    set("done", "https://youtube.com/shorts/v1"); assert.deepEqual((await view()).trial, { step: "out", url: "https://youtube.com/shorts/v1", error: null, reel });
+    const set = (status: string, url: string | null = null, error: string | null = null) => db.prepare(`UPDATE publications SET status = ?, url = ?, error = ?, remote_id = 'v1'`).run(status, url, error);
+    const up = { id: pubs()[0].id, platform: "youtube", url: null, error: null, del: null, old: false };
+    set("uploading"); assert.deepEqual(await trial(), { step: "sending", error: null, reel, posts: [{ ...up, state: "sending" }] });
+    set("error", null, "Попробуйте завтра."); assert.deepEqual(await trial(), { step: "error", error: null, reel, posts: [{ ...up, state: "error", error: "Попробуйте завтра." }] });
+    const url = "https://youtube.com/shorts/v1";
+    set("done", url); assert.deepEqual(await trial(), { step: "out", error: null, reel, posts: [{ ...up, state: "done", url, del: "signin" }] });
+    // «Удалить» на странице: только владелец, а без права удалять в YouTube сначала вход.
+    const del = (user: number, id = up.id) => call(`/factory/cycles/${c.id}/trial/posts/${id}/delete`, user, { web: true }), no = await del(OWNER), why = (await no.json()) as any;
+    assert.deepEqual([no.status, why.error, /^https:\/\/accounts\.google\.com\//.test(why.url), (await del(USER)).status, (await del(OWNER, "nope")).status], [409, "signin", true, 403, 404]);
+    db.prepare(`UPDATE publications SET status = 'deleted'`).run(); assert.deepEqual((await trial()).step, "ready", "удалён отовсюду — можно отправить снова");
+    set("done", url);
 
     // Не понравился вид: одобрен другой — та же тема собирается ещё раз; отправленный раньше остаётся отправленным.
     await json(`/factory/cycles/${c.id}/template`, { ...look("ru.porokhova"), approved: false }, "PUT");
@@ -953,7 +962,7 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     await json(`/factory/cycles/${c.id}/template`, look("ru.porokhova"), "PUT");
     await build(false);
     assert.deepEqual([posts().map((p) => p.at), (await view()).trial.step, pubs().map((p) => p.status)], [["78:1"], "build", ["done", "draft"]]);
-    assert.equal((await view()).trial.reel, null, "ролик с прежним видом на странице не показывается");
+    assert.deepEqual(await trial(), { step: "build", error: null, reel: null, posts: [{ ...up, state: "done", url, del: "signin", old: true }] }, "ролик с прежним видом не показывается, но его ссылка и «Удалить» остаются");
     // «Собрать пробный ещё раз» посреди сборки: прежняя сборка останавливается, новая идёт с начала.
     const old = pubs()[1].job_id;
     await json(`/factory/cycles/${c.id}/restart`, {});

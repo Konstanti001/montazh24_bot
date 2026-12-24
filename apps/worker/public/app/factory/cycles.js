@@ -10,7 +10,9 @@ import { authHeader, webLogin, webReady } from "../webpass.js";
 import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?v=20261224perday";
 import { fillForm, loadForm, readForm, saveForm } from "./draft.js?v=20261224draft";
 import { postTexts } from "./posttexts.js?v=20261224name";
-import { reelStep, wireReel } from "./trialreel.js?v=20261224name";
+import { reelStep, wireReel } from "./trialreel.js?v=20261224trial";
+import { openSend, outNames, publicTrials, trialPosts } from "./trialsend.js?v=20261224trial";
+import { NAMES as PLATFORM } from "../platforms.js?v=20261224trial";
 
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -34,7 +36,7 @@ async function api(path, opts = {}) {
   await webReady;
   const res = await fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": authHeader(), ...(opts.headers || {}) } });
   const j = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(j.detail || ERR[j.error] || "Не получилось. Попробуйте ещё раз."); e.code = j.error; throw e; }
+  if (!res.ok) { const e = new Error(j.detail || ERR[j.error] || "Не получилось. Попробуйте ещё раз."); e.code = j.error; e.url = j.url; throw e; }
   return j;
 }
 
@@ -68,12 +70,11 @@ const IC = {
   library: svg('<path d="M12 6.6C10.4 5.4 8.2 4.9 5 4.9v12.6c3.2 0 5.4.5 7 1.7 1.6-1.2 3.8-1.7 7-1.7V4.9c-3.2 0-5.4.5-7 1.7zM12 6.6v12.6"/>'),
   publish: svg('<path d="M12 15V4.5m0 0L8 8.5m4-4 4 4M5 14v3.5A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5V14"/>'),
 };
-const PLATFORM = { youtube: "YouTube", telegram: "Telegram", instagram: "Instagram", pinterest: "Pinterest" };
 
 // ---------- данные и переходы ----------
 // Экраны раздела меняются без перезагрузки страницы (адрес при этом обновляется: его можно открыть заново и вернуться
 // из ленты). Главная и списки рисуются сразу из прошлого ответа, свежий подставляется следом.
-let HOME = null, turn = 0, live = false, roadT = 0;
+let HOME = null, turn = 0, live = false, roadT = 0, lookNow = null;
 /** Название треда сохраняется само (`wireWords`): `keepWords` отправляет недописанное, `saving` — последняя такая правка. */
 let keepWords = null, saving = Promise.resolve();
 async function loadHome() { await saving; HOME = await api("/factory/home"); return HOME; }
@@ -164,9 +165,9 @@ const TRIAL_STEP = {
   build: ["now", () => "собирается: через несколько минут появится здесь и придёт в чат бота", "собирается"],
   failed: ["warn", (why) => (why ? `не собрался. ${why}` : "не собрался, соберите его ещё раз"), "не собрался"],
   ready: ["now", () => "готов: посмотрите его здесь", "готов"],
-  sending: ["now", () => "загружается на YouTube: ссылка появится здесь и придёт в чат бота", "загружается"],
-  error: ["warn", (why) => `не загрузился на YouTube.${why ? ` ${why.replace(/[^.!?]$/, "$&.")}` : ""}`, "не загрузился"],
-  out: ["done", () => "на YouTube, открывается только по ссылке", "на YouTube"],
+  sending: ["now", () => "публикуется, ссылки появятся ниже", "публикуется"],
+  error: ["warn", () => "не опубликовался, причина ниже", "не опубликовался"],
+  out: ["done", (why, t) => `опубликован: ${outNames(t)}`, "опубликован"],
 };
 /** Что сделать с пробным сейчас: золотая кнопка внизу страницы треда. */
 const SEND = { ready: "Отправить пробный", error: "Отправить ещё раз", failed: "Собрать ещё раз" };
@@ -243,7 +244,7 @@ async function showNewTopics() {
   const paint = () => {
     const p = place(), many = paintPlan(), days = Math.ceil(p.n / many), trial = isTrial();
     $("toNote").hidden = !trial;
-    $("goNote").textContent = trial ? "После вида соберётся один ролик. Он появится на странице треда и придёт в чат бота. Понравится — нажмите там «Отправить пробный» или запустите весь тред."
+    $("goNote").textContent = trial ? "После вида соберётся один ролик. Он появится на странице треда и придёт в чат бота. Понравится — отправьте его там на площадки или запустите весь тред."
       : "После вида тред запустится сам, первый ролик соберётся через несколько минут.";
     const same = threads.find((c) => c.status !== "done" && seq(c.settings.start) <= seq(p.end) && seq(p.start) <= seq(c.settings.end || { surah: 114, ayah: 6 }));
     $("tNote").innerHTML = !p.n ? '<span class="warn">Последняя сура стоит раньше первой.</span>'
@@ -306,7 +307,7 @@ const keepReciter = (reciter) => { try { localStorage.setItem(NEW_LAST, JSON.str
  * `on`: он и выбран (страница пробного треда).
  */
 const TRIAL = "trial";
-const TRIAL_TO = "Пробный уйдёт только на YouTube по закрытой ссылке: подписчики его не увидят. На все площадки выходит серия.";
+const TRIAL_TO = "Пробный сам никуда не уходит. Когда он соберётся, вы выберете, на какие площадки его отправить.";
 const planRows = (times, trial, on) => `<label class="li wide"><span class="nm">Роликов в день</span><select id="perDay" data-was="${times.length}">${opt([...(trial ? [[TRIAL, "Пробный ролик"]] : []), ...DAY_TIMES.map((_, i) => [i + 1, i + 1])], on ? TRIAL : times.length)}</select></label>`
   + DAY_TIMES.map((_, i) => `<label class="li"><span class="nm"></span><input data-slot="${i}" type="time" value="${esc(times[i] || "")}" /></label>`).join("");
 /** Времена, которые стоят в форме; стёртое время — снова наше. */
@@ -595,14 +596,14 @@ function lookStep(c, M) {
   return step(c.hasTemplate ? "done" : "now", "Чтец и вид", c.hasTemplate ? esc([reciter, "шрифт, фон, подписи"].filter(Boolean).join(" · ")) : "выберите готовый вид и нажмите «Одобрить»", `/app/quran/?cycle=${esc(c.id)}&tpl=1`);
 }
 /**
- * Путь до запуска: вид, один ролик по закрытой ссылке и запуск с расписанием, которое стоит ниже (`data-plan`: слова
- * меняются вместе с ним). Собранный ролик открывается тут же, под своей строкой (Mi 2026-12-24; `trialreel.js`), а
- * кнопки «Отправить пробный» и «Запустить тред» стоят у нижнего края страницы.
+ * Путь до запуска: вид, один пробный ролик и запуск с расписанием, которое стоит ниже (`data-plan`: слова меняются
+ * вместе с ним). Собранный ролик открывается тут же, под своей строкой (Mi 2026-12-24; `trialreel.js`), его ссылки на
+ * площадках — сразу под путём (`trialsend.js`), а кнопки «Отправить пробный» и «Запустить тред» — у нижнего края страницы.
  */
 function trialRoad(c, M) {
-  const t = c.trial, [mk, text] = TRIAL_STEP[t.step], url = t.step === "out" && t.url ? esc(t.url) : "";
+  const t = c.trial, [mk, text] = TRIAL_STEP[t.step], words = esc(text(t.error, t));
   return `<div class="road">${lookStep(c, M)}`
-    + (t.reel ? reelStep(esc(t.reel.job), url, stepHead(mk, "Пробный ролик", esc(text(t.error)))) : step(mk, "Пробный ролик", esc(text(t.error)), url))
+    + (t.reel ? reelStep(esc(t.reel.job), stepHead(mk, "Пробный ролик", words)) : step(mk, "Пробный ролик", words))
     + step(t.step === "out" ? "now" : "", "Запуск", `<span data-plan>${planLine(c.settings.times)}</span>`)
     + `</div>`;
 }
@@ -712,9 +713,9 @@ async function showCycle(id) {
   const stepVal = s.step === "ayahs" ? String(s.stepN) : s.step;
   const books = new Set(c.books);
   const started = !trial && c.counts.check + c.counts.preparing + c.counts.failed + c.counts.ready + c.counts.out + c.counts.skipped > 0;
-  let road = roadHtml(c, home?.pipe ?? null, M);
+  let road = roadHtml(c, home?.pipe ?? null, M), posts = trialPosts(c.trial);
   root.innerHTML = head(c.name)
-    + road
+    + road + `<div id="trialOut">${posts}</div>`
     + `<div class="sec">Настройки</div>`
     + fold("name", topics ? "Название треда" : "Название и описание",
       `<div class="li"><label class="nm" for="name" style="flex:none">Название</label><input id="name" type="text" maxlength="60" value="${esc(c.name)}" autocomplete="off" enterkeyhint="done" /><button type="button" id="nameOk" class="ok" aria-label="Сохранить название" disabled>${CHECK}</button></div>`
@@ -892,7 +893,9 @@ async function showCycle(id) {
     if (!st.read && booksTouched && !st.books.length) return toast("Отметьте хотя бы одну книгу");
     if (st.books.length > 8) return toast("Не больше восьми книг");
     const bad = ayahsError(M, st) || planError(on); if (bad) return toast(bad);
-    if (made && !on && !(await ask(`Запустить тред? ${planLine(st.times)}. ${st.check ? "Каждый ролик ждёт вашего «да» в «Публикациях»." : "Ролики выходят сами, без вашего «да»."}`))) return;
+    // Пробный ещё стоит там, где его видят люди: серия начнётся с той же темы, и роликов на неё станет два.
+    const still = made && !on ? publicTrials(c.trial) : [];
+    if (made && !on && !(await ask(`Запустить тред? ${planLine(st.times)}. ${st.check ? "Каждый ролик ждёт вашего «да» в «Публикациях»." : "Ролики выходят сами, без вашего «да»."}${still.length ? ` Пробный ещё стоит в ${still.join(" и ")}: серия начнётся с той же темы.` : ""}`))) return;
     if (made && on && c.trial.reel && !(await ask("Собрать пробный ролик ещё раз? На этой странице новый встанет вместо нынешнего."))) return;
     if (st.trial && !idle && !(await ask("Вернуть тред к пробному ролику? Ролики серии, которые ждут вашего «да» или ещё собираются, уйдут. Понравится пробный — запустите тред снова, он пойдёт с первой темы."))) return;
     if (!c.hasTemplate && fresh) toast(`Настройки сохранены. Теперь выберите вид: ${st.trial ? "пробный ролик соберётся" : "тред запустится"} после этого`);
@@ -910,24 +913,47 @@ async function showCycle(id) {
     } catch (e) { toast(e.message); lock(false); }
   };
   const lock = (on) => { for (const x of ["save", "send", "again"]) if ($(x)) $(x).disabled = on; };
-  /** «Отправить пробный»: то же, что кнопка под роликом в чате бота. */
-  const sendTrial = async () => {
-    if (!(await ask("Отправить пробный ролик на YouTube? Он откроется только по ссылке, подписчики его не увидят."))) return;
-    lock(true);
+  /** «Опубликовать» в шторке и «Повторить» у площадки. */
+  const publish = async (to) => {
     try {
       // Название и описание, которые только что набрали, уходят вместе с роликом.
       await Promise.all([saving, texts?.save()]);
-      update(await api(`/factory/cycles/${id}/trial/send`, { method: "POST", body: "{}" }), HOME?.pipe ?? null);
-      toast("Загружаю на YouTube. Ссылка появится здесь и придёт в чат бота");
-    } catch (e) {
-      if (e.code !== "no_youtube") toast(e.message);
-      else if (await ask("YouTube не подключён. Открыть «Публикации», чтобы войти в него?")) return leave("/app/publish/?from=factory");
-    }
-    lock(false);
+      update(await api(`/factory/cycles/${id}/trial/send`, { method: "POST", body: JSON.stringify({ to }) }), HOME?.pipe ?? null);
+      toast("Публикую. Ссылки появятся здесь и придут в чат бота");
+      return true;
+    } catch (e) { toast(e.message); return false; }
   };
+  /** «Отправить пробный»: сначала выбор площадок (`trialsend.js`), сам ролик никуда не уходит. */
+  const choose = () => openSend({ trial: () => c.trial, publish, connect: (p) => {
+    // «Назад» из «Публикаций» возвращает сюда же, к открытой шторке.
+    history.replaceState(null, "", `?cycle=${encodeURIComponent(id)}&send=1`);
+    leave(`/app/publish/?from=factory&acc=${p}`);
+  } });
+  /** «Удалить» напротив площадки. YouTube даёт это только с правом, которого у прежнего входа нет: тогда сначала вход. */
+  const removeTrial = async (b) => {
+    const x = c.trial.posts.find((y) => y.id === b.dataset.del), web = !tg?.initData;
+    if (!x || !(await ask(x.del === "signin" ? `Чтобы бот мог удалить ролик, войдите в ${PLATFORM[x.platform]} ещё раз, в тот же аккаунт, и оставьте все галочки. Открыть вход?` : `Удалить пробный ролик из ${PLATFORM[x.platform]}?`))) return;
+    b.disabled = true;
+    try {
+      update(await api(`/factory/cycles/${id}/trial/posts/${x.id}/delete`, { method: "POST", body: JSON.stringify({ web }) }), HOME?.pipe ?? null);
+      toast(`Удалён из ${PLATFORM[x.platform]}`);
+    } catch (e) {
+      if (!e.url) toast(e.message);
+      else if (web) return goPage(e.url);
+      else { tg.openLink(e.url); toast("Войдите в браузере и вернитесь сюда"); }
+    }
+    b.disabled = false;
+  };
+  const wirePosts = () => {
+    const out = $("trialOut"), all = (q, fn) => { for (const b of out.querySelectorAll(q)) b.onclick = () => fn(b); };
+    all("[data-del]", removeTrial);
+    all("[data-again]", async (b) => { b.disabled = true; if (!(await publish([b.dataset.again]))) b.disabled = false; });
+    all("[data-more]", choose);
+  };
+  wirePosts();
   // У пробного треда внизу две кнопки, и обе делают то, что на них написано, что бы ни стояло в «Роликов в день».
   $("save").onclick = () => commit(!made && isTrial());
-  $("send").onclick = () => (c.trial.step === "failed" ? commit(true) : sendTrial());
+  $("send").onclick = () => (c.trial.step === "failed" ? commit(true) : choose());
   if (made) $("again").onclick = () => commit(true);
   wireWords(c, () => texts?.renamed());
   const act = (elId, fn) => { const b = $(elId); if (b) b.onclick = () => fn().catch((e) => toast(e.message)); };
@@ -935,7 +961,7 @@ async function showCycle(id) {
   const wireRoad = (reel) => {
     // Готовый пробный раскрывается под своей строкой; уже раскрытый не трогаем.
     const x = root.querySelector(".rsx");
-    if (x && reel && !x.dataset.on) { x.dataset.on = "1"; wireReel(x, reel, { api, when, openOut, post }); x.addEventListener("click", placePost, { once: true }); }
+    if (x && reel && !x.dataset.on) { x.dataset.on = "1"; wireReel(x, reel, { api, when, post }); x.addEventListener("click", placePost, { once: true }); }
     placePost();
     // Mi 2026-12-20: пауза сразу под рукой, в строке состояния.
     act("pauseTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); toast("Тред на паузе: новые посты не готовятся, готовые остались в ленте"); await again(); });
@@ -948,15 +974,15 @@ async function showCycle(id) {
     if (topics && JSON.stringify(c2.topics) !== JSON.stringify(c.topics)) { c.topics = c2.topics; $("topicNow").innerHTML = topicNow(c); $("topicsNext").innerHTML = topicsNext(c); }
     const html = roadHtml(c2, pipe, M);
     if (html !== road) { paintRoad(root.querySelector(".road"), road = html); wireRoad(c.trial?.reel); }
+    const out = trialPosts(c.trial);
+    if (out !== posts) { $("trialOut").innerHTML = posts = out; wirePosts(); }
     paint();
   }
-  // Путь треда сам узнаёт новое раз в 20 секунд (пост подготовлен, ролик собран, ролик вышел). Пока пробный загружается на
-  // YouTube, ссылку ждут на этой странице: спрашиваем раз в 5 секунд.
+  // Путь треда сам узнаёт новое раз в 20 секунд (пост подготовлен, ролик собран, ролик вышел). Пока пробный загружается,
+  // ссылку ждут на этой странице: спрашиваем раз в 5 секунд. Вернулись сюда со входа на площадке или из чата — сразу.
   clearInterval(roadT);
   let ticks = 0;
-  roadT = setInterval(async () => {
-    if (my !== turn) return clearInterval(roadT);
-    if (document.hidden || (c.trial?.step !== "sending" && ++ticks % 4)) return;
+  const look = async () => {
     try {
       const [c2, h2] = await Promise.all([api(`/factory/cycles/${id}`), loadHome()]);
       if (my !== turn) return;
@@ -964,7 +990,17 @@ async function showCycle(id) {
       if (Boolean(c2.trial) !== trial) return void again();
       update(c2, h2?.pipe ?? null);
     } catch { /* сеть пропала: путь обновится в следующий раз */ }
+  };
+  roadT = setInterval(() => {
+    if (my !== turn) return clearInterval(roadT);
+    if (!document.hidden && (c.trial?.step === "sending" || ++ticks % 4 === 0)) look();
   }, 5_000);
+  lookNow = () => { if (my === turn) look(); };
+  // «Отправить пробный» под роликом в чате ведёт сюда, сразу к выбору площадок.
+  if (new URLSearchParams(location.search).has("send")) {
+    history.replaceState(null, "", `?cycle=${encodeURIComponent(id)}`);
+    if (made) choose();
+  }
   // Mi 2026-12-20: сбросить очередь и собрать посты по-новому (руку по темам, три шага). Готовые к выходу не трогаются.
   const restart = $("restart");
   if (restart) restart.onclick = async () => {
@@ -1025,13 +1061,13 @@ function comeBack() {
     if (url === location.pathname + location.search) window.scrollTo(0, y);
   } catch { /* закрытая память */ }
 }
-/** Ссылка наружу (ролик на YouTube): в Telegram страница остаётся открытой под ней. */
-const openOut = (url) => { if (tg?.initData && tg.openLink) tg.openLink(url); else window.open(url, "_blank"); };
+/** Ссылка наружу (ролик на площадке): в Telegram страница остаётся открытой под ней, свой канал он открывает сам. */
+const openOut = (url) => { if (!tg?.initData || !tg.openLink) window.open(url, "_blank"); else if (/^https:\/\/t\.me\//.test(url) && tg.openTelegramLink) tg.openTelegramLink(url); else tg.openLink(url); };
 const inside = (href) => href.startsWith("?") || /^\/app\/factory\/(\?|$)/.test(href);
 root.addEventListener("click", (e) => {
   const b = e.target.closest("[data-nav]");
   if (b) return void nav(b.dataset.nav);
-  const a = e.target.closest("a.li, a.cell, a.rs");
+  const a = e.target.closest("a.li, a.cell, a.rs, a.acc-b");
   if (!a) return;
   e.preventDefault();
   const href = a.getAttribute("href");
@@ -1040,7 +1076,7 @@ root.addEventListener("click", (e) => {
 // Пока бот готовит посты, списки сами узнают новое раз в 20 секунд; вернулись на страницу — сразу.
 const refresh = () => { if (live && !document.hidden && HOME) route().catch(() => {}); };
 setInterval(() => { if (HOME && sum(HOME.cycles, "preparing") + sum(HOME.cycles, "wait")) refresh(); }, 20_000);
-document.addEventListener("visibilitychange", () => { if (document.hidden) keepWords?.({ keepalive: true }); else refresh(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) keepWords?.({ keepalive: true }); else { refresh(); lookNow?.(); } });
 addEventListener("pagehide", () => keepWords?.({ keepalive: true }));
 
 async function start() {

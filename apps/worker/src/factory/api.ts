@@ -5,7 +5,7 @@ import {
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName, parseTextStyle, pinPreview } from "@montazher/shared";
-import { addSubtopic, channelCard, countUses, isAdmin, isOwner, isReciterId, laneChanged, notebookKey, PublishError, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, channelCard, countUses, deleteTrial, isAdmin, isOwner, isReciterId, laneChanged, lookTrial, notebookKey, PLATFORMS, PublishError, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
 import { autoOn, cleanRender, laneOf, queuePost, templateRender } from "./auto.ts";
 import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
@@ -41,7 +41,8 @@ const cleanName = (x: unknown) => String(x ?? "").replace(/\s+/g, " ").trim().sl
 const title = (p: { surah: number; from: number; to: number }) => `${SURAH_NAMES[p.surah - 1] ?? ""} ${unitLabel(p).split(":")[1]}`;
 const unitAyahs = (p: { surah: number; from: number; to: number }) => Array.from({ length: p.to - p.from + 1 }, (_, i) => ({ key: `${p.surah}:${p.from + i}` }));
 
-async function cycleView(env: Env, c: Cycle) {
+/** `full`: for the page of the thread itself. The lists need no links and no accounts of its trial. */
+async function cycleView(env: Env, c: Cycle, full = true) {
   const counts = await postCounts(env, c.id);
   const sum = (states: readonly PostState[]) => states.reduce((n, s) => n + (counts[s] ?? 0), 0);
   // «Автомонтаж»: пост чтения, который тред соберёт сам, владельца не ждёт — он «в сборке», а не «на проверке».
@@ -55,8 +56,8 @@ async function cycleView(env: Env, c: Cycle) {
     auto: autoOn(c.settings), autoReady: Boolean(templateRender(c)), autoError: autoOn(c.settings) ? await autoError(env, c.id) : null,
     // `canTrial`: «Пробный ролик» в настройках треда можно выбрать, пока ни один ролик серии не одобрен и не вышел.
     ...(isTopicsThread(c.settings) ? { topics: await topicsView(env, c), canTrial: c.settings.trial || c.status === "draft" || !(await seriesOn(env, c)) } : {}),
-    // «Пробный ролик»: тред ещё не запущен, здесь — где сейчас его единственный ролик.
-    ...(c.settings.trial ? { trial: await trialView(env, c) } : {}),
+    // «Пробный ролик»: тред ещё не запущен, здесь — где сейчас его единственный ролик, его ссылки и куда его можно отправить.
+    ...(c.settings.trial ? { trial: await trialView(env, c, full) } : {}),
     counts: { check: sum(["review", "voiced"]) - wait, wait, preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
   };
 }
@@ -125,7 +126,7 @@ factory.get("/topics", async (c) => {
 
 factory.get("/cycles", async (c) => {
   const list = await listCycles(c.env, c.get("user").id);
-  return c.json({ cycles: await Promise.all(list.map((x) => cycleView(c.env, x))) });
+  return c.json({ cycles: await Promise.all(list.map((x) => cycleView(c.env, x, false))) });
 });
 /**
  * Главная завода (Mi 2026-12-23: «заходишь — и всё на одной странице… каша»): треды, разовые ролики и лента «Из
@@ -135,7 +136,7 @@ factory.get("/cycles", async (c) => {
 factory.get("/home", async (c) => {
   const uid = c.get("user").id;
   const [list, pipe] = await Promise.all([listCycles(c.env, uid), queueSummary(c.env, uid).catch((e) => { console.error("factory home: queue", e); return null; })]);
-  return c.json({ cycles: await Promise.all(list.map((x) => cycleView(c.env, x))), pipe });
+  return c.json({ cycles: await Promise.all(list.map((x) => cycleView(c.env, x, false))), pipe });
 });
 factory.post("/cycles", async (c) => {
   const user = c.get("user");
@@ -213,8 +214,16 @@ factory.post("/from-library", async (c) => {
 
 factory.get("/cycles/:id", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
-  return cy ? c.json(await cycleView(c.env, cy)) : c.json({ error: "not_found" }, 404);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  // The trial may have been deleted on its platform by hand: looked for behind the answer, the page asks again by itself.
+  if (cy.settings.trial) behind(c, lookTrial(c.env, cy.userId, cy.id));
+  return c.json(await cycleView(c.env, cy));
 });
+/** Goes on after the answer. Without a context (tests) it goes on by itself. */
+function behind(c: { executionCtx: { waitUntil(p: Promise<unknown>): void } }, work: Promise<unknown>) {
+  const p = work.catch((e) => console.error("factory: behind", e));
+  try { c.executionCtx.waitUntil(p); } catch { /* no context */ }
+}
 
 /** The first posts: the queue makes them (the AI divides the ruku), the page does not wait (Mi 2026-12-20). */
 async function start(env: Env, id: string) {
@@ -258,12 +267,23 @@ factory.put("/cycles/:id", async (c) => {
   await start(c.env, cy.id);
   return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
 });
-/** «Отправить пробный» на странице треда: то же нажатие, что под роликом в чате. */
+/** «Опубликовать» в «Куда отправить пробный»: выбранные площадки (страница, открытая до обновления, шлёт только на YouTube). */
+const TrialTo = z.object({ to: z.array(z.enum(PLATFORMS)).min(1).max(PLATFORMS.length).default(["youtube"]) });
 factory.post("/cycles/:id/trial/send", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
   if (!cy?.settings.trial) return c.json({ error: "not_found" }, 404);
-  const no = await sendTrial(c.env, cy);
+  const r = TrialTo.safeParse(await c.req.json().catch(() => ({})));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  const no = await sendTrial(c.env, cy, r.data.to);
   return no ? c.json(no, 409) : c.json(await cycleView(c.env, cy));
+});
+/** «Удалить» напротив площадки: ролик уходит с неё сразу. `url` в отказе — вход, без которого площадка удалять не даёт. */
+factory.post("/cycles/:id/trial/posts/:pub/delete", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ web?: unknown }>().catch(() => ({} as never));
+  const no = await deleteTrial(c.env, cy.userId, c.req.param("pub"), b.web === true);
+  return no ? c.json(no, no.error === "not_found" ? 404 : 409) : c.json(await cycleView(c.env, cy));
 });
 // ---------- «Название и описание роликов» в соцсетях (Mi 2026-12-24) ----------
 const PostPatch = z.object({ title: z.string().max(1000).nullable().optional(), text: z.string().max(4000).nullable().optional() });

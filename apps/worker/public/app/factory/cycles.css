@@ -75,6 +75,8 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .li .pill, .fzp .rs .pill { flex: none; min-height: 32px; padding: 0 14px; border-radius: 16px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 15px; font-weight: 600; }
 .fzp .li .pill.gold, .fzp .rs .pill.gold { background: var(--accent); color: var(--accent-text); }
 .fzp .li .pill:active, .fzp .rs .pill:active { opacity: .7; }
+.fzp .li .pill { position: relative; }
+.fzp .li .pill::before { content: ""; position: absolute; inset: -6px 0; }
 /* «Темы» цикла: капсулы как «Темы» на странице тафсира (36 px, скругление 18, 15 px; выбранная — золотая). */
 .fzp .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .fzp .chips .chip { min-height: 36px; padding: 0 14px; border-radius: 18px; background: rgba(118, 118, 128, .24); color: var(--text); font-size: 15px; font-weight: 500; }
@@ -154,7 +156,6 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .rv-d dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .fzp .rv .gl { height: 44px; border-radius: 12px; font-size: 16px; }
 .fzp .rv .gl:active, .fzp .rv-v.no .pill:active { background: rgba(255, 255, 255, .16); }
-.fzp .rsx:not([data-url]) [data-yt] { display: none; }
 
 /* Сворачиваемая группа настроек (Mi 2026-12-04: длинное складываем, чтобы не листать «простыню»). Раскрытие —
    grid-template-rows 0fr → 1fr (design-foundations: высоту не анимируем), 280 мс, кривая шторок iOS. */
@@ -217,6 +218,47 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 @media (max-width: 359px) { .fzp .po .fold-h .val { display: none; } }
 .fzp #postSlot { padding: 0 14px 14px; }
 
+/* Площадка строкой, здесь и в «Публикациях»: значок — плитка 32 px со скруглением 8 px (как в «Настройках» iPhone), в
+   карточке ролика 20 px со скруглением 5 px (то же отношение), строка 60 px. */
+.fzp .li.acc { min-height: 60px; }
+/* Нажимаемая часть строки площадки: всё, кроме тумблера и кнопки. */
+.fzp .acc-b, .fzp button.acc-b { flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.pb-ic { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: #fff; }
+.pb-ic svg { width: 62%; height: 62%; fill: currentColor; }
+.pb-ic.s { width: 20px; height: 20px; border-radius: 5px; }
+.pb-ic.youtube { background: #F03; }
+.pb-ic.telegram { background: #2AABEE; }
+.pb-ic.instagram { background: linear-gradient(45deg, #FA8F21, #D82D7E 55%, #8C3AAA); }
+.pb-ic.pinterest { background: #fff; color: #E60023; }
+.pb-ic.pinterest svg { width: 80%; height: 80%; }
+.pb-ic.off { background: rgba(118, 118, 128, .34); color: rgba(255, 255, 255, .6); }
+/* Куда отправить пробный и где он опубликован (Mi 2026-12-24: «эти тумблеры поставить… ссылка напротив удалить»): рядом с
+   названием имя аккаунта, ниже — кто увидит. Включили площадку, где ролик увидят люди, — эти слова становятся оранжевыми.
+   Название вышедшего — ссылка: золотое, со стрелкой наружу. */
+.fzp .to-l .li { gap: 12px; }
+.fzp .to-l .li + .li.acc::before { left: 58px; }
+.fzp .to-l .nm > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fzp .to-l .nm > span i { margin-left: 6px; font-size: 13px; font-style: normal; color: var(--hint); }
+.fzp .to-l .li:has(input:checked:not(:disabled)) .open { color: #E9A15B; }
+.fzp .to-l a.acc-b .nm > span { color: var(--accent-light); }
+.fzp .to-l a.acc-b svg.out { width: 11px; height: 11px; margin-left: 5px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.fzp .li input.sw:disabled { opacity: .4; cursor: default; }
+.fzp .li .pill.red { color: #FF6961; }
+
+/* Шторка снизу (sheet.js): те же числа, что у шторок экрана Корана (.os-sheet). «Отмена» — слева, как у окон iOS. */
+.pb-sheet { position: fixed; inset: 0; z-index: 95; }
+.pb-veil { position: absolute; inset: 0; background: rgba(0, 0, 0, .4); opacity: 0; transition: opacity .2s ease-in; }
+.pb-box { position: absolute; left: 0; right: 0; bottom: 0; max-width: 560px; margin: 0 auto; max-height: 90%; display: flex; flex-direction: column; background: var(--card); border-radius: 16px 16px 0 0; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); transform: translateY(100%); transition: transform .2s ease-in; padding-bottom: var(--tg-bottom); }
+.pb-sheet.in .pb-veil { opacity: 1; transition: opacity .3s cubic-bezier(.32, .72, 0, 1); }
+.pb-sheet.in .pb-box { transform: none; transition: transform .3s cubic-bezier(.32, .72, 0, 1); }
+.pb-grab { flex: none; width: 36px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .18); margin: 8px auto 4px; }
+.fzp .pb-head { position: relative; flex: none; min-height: 44px; padding: 6px 92px 10px; text-align: center; font-size: 17px; font-weight: 600; line-height: 1.3; touch-action: none; }
+.fzp button.pb-done { position: absolute; right: 8px; top: -4px; min-height: 44px; padding: 0 12px; color: var(--accent-light); font-size: 17px; font-weight: 600; }
+.fzp button.pb-done.no { right: auto; left: 8px; font-weight: 400; }
+.pb-scroll { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 16px 20px; }
+.pb-scroll .grp { background: var(--bg); }
+.pb-scroll > .to-l { margin-top: 4px; }
+
 /* «Аяты: с 1 по 5» одной строкой: два числа в полях 56×36 px. */
 .fzp .li .rng { flex: none; display: flex; align-items: center; gap: 8px; color: var(--hint); font-size: 16px; }
 .fzp .li .rng input[type="number"] { width: 56px; height: 36px; border-radius: 8px; background: rgba(255, 255, 255, .06); text-align: center; }
@@ -234,6 +276,6 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp.barred { padding-bottom: 104px; }
 .fzp.barred ~ .fz-toast { bottom: calc(var(--tg-bottom) + 84px); }
 @media (max-width: 399px) { .fzp .savebar .make { font-size: 16px; } }
-@media (max-width: 359px) { .fzp .savebar .make { padding: 0 4px; font-size: 15px; } }
+@media (max-width: 359px) { .fzp .savebar .make { padding: 0 4px; font-size: 15px; } .fzp .li.acc .pill { padding: 0 10px; font-size: 14px; } }
 @media (max-width: 359px) { .fzp a.cell { padding-left: 12px; } .fzp .cell b { font-size: 24px; } }
-@media (prefers-reduced-motion: reduce) { .fz-toast, .fzp .make, .fzp .fold-b, .fzp .fold-h .chev, .fzp .rsx > .rs .chev, .fzp .savebar { transition: none; } .fzp.go { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fz-toast, .fzp .make, .fzp .fold-b, .fzp .fold-h .chev, .fzp .rsx > .rs .chev, .fzp .savebar, .pb-box, .pb-veil { transition: none; } .fzp.go { animation: none; } }
