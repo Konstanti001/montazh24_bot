@@ -5,6 +5,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { tailLines, postShots, webPass } from "../apps/worker/public/app/quran/factory.js";
 
 import { pickDeviceVoice, readFree, sayFree, speechRuns } from "../apps/worker/public/app/quran/say.js";
+import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "../apps/worker/public/app/factory/daytimes.js";
+import { parseCycleSettings, PER_DAY_MAX } from "../packages/shared/src/index.ts";
 
 const read = (p) => readFileSync(new URL(`../apps/worker/public/app/${p}`, import.meta.url), "utf8");
 const fz = read("quran/factory.js"), js = read("quran/quran.js"), scr = read("quran/screen.js"), frame = read("quran/frame.js");
@@ -102,6 +104,35 @@ test("«Коран по темам» (Mi 2026-12-24): свой раздел, ф�
   assert.match(fz, /t\.topicSrc = "qul";/, "название в кадре — короткая тема, а не руку");
   assert.match(fz, /byTopic: \(\) => topics,/);
   assert.match(js, /if \(FZ\?\.byTopic\(\) && f\?\.topic === undefined\) f = \{ \.\.\.f, topic: true \};/, "«Тема» не гаснет при смене вида");
+});
+
+test("роликов в день от одного до пяти (Mi 2026-12-24): времена ставятся сами, своё время владельца остаётся", () => {
+  assert.equal(DAY_TIMES.length, PER_DAY_MAX, "выбор в форме и предел на сервере одинаковые");
+  DAY_TIMES.forEach((list, i) => {
+    assert.equal(list.length, i + 1);
+    assert.deepEqual([...new Set(list)].sort(), list, "по порядку дня и без повторов");
+    assert.deepEqual(parseCycleSettings({ times: list }).times, list, "сервер берёт их как есть");
+    assert.deepEqual(dayTimes(i + 1), list);
+  });
+  assert.deepEqual(DAY_TIMES[0], parseCycleSettings({}).times, "по умолчанию один ролик в полдень");
+  // Mi поставил своё время: при другом числе роликов оно на месте, рядом с ним второй ролик не встаёт.
+  assert.deepEqual(ownTimes(["10:30"]), ["10:30"]);
+  assert.deepEqual(ownTimes(["12:00", "21:15"]), ["21:15"], "наше время своим не считается");
+  assert.deepEqual(dayTimes(3, ["10:30"]), ["10:30", "14:00", "20:00"]);
+  assert.deepEqual(dayTimes(5, ["10:30", "21:15"]), ["08:00", "10:30", "14:00", "17:00", "21:15"]);
+  assert.deepEqual(dayTimes(1, ["10:30", "21:15"]), ["10:30"], "меньше роликов — остаётся первое своё");
+  for (let n = 1; n <= 5; n++) for (const own of [["12:00"], ["14:00", "14:30"], ["00:00", "23:59", "08:00"]]) {
+    const t = dayTimes(n, own);
+    assert.equal(t.length, n); assert.equal(new Set(t).size, n, `${n}: ${t}`);
+  }
+  assert.equal(listTimes(["12:00"]), "12:00");
+  assert.equal(listTimes(["12:00", "20:00"]), "12:00 и 20:00");
+  assert.equal(listTimes(DAY_TIMES[2]), "09:00, 14:00 и 20:00");
+  assert.deepEqual([1, 2, 5].map(perDay), ["По одному в день", "По два в день", "По пять в день"]);
+  // Те же строки у нового раздела, у «Нового треда» и на странице идущего треда.
+  assert.equal([...cyc.matchAll(/planRows\((?:M\.defaults|d|s)\.times\)/g)].length, 3);
+  assert.match(cyc, /days = Math\.ceil\(p\.n \/ many\)/, "счёт «на сколько дней» идёт по выбранному числу");
+  assert.equal([...cyc.matchAll(/planError\(\)/g)].length, 3, "два ролика на одно время не сохраняются");
 });
 
 test("проверка перед выходом: ролик ждёт «да» наверху очереди, кнопки «Одобрить» и «Одобрить все»", () => {
