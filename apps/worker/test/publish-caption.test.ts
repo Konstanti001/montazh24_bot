@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dalilBooks, SURAH_AYAHS, SURAH_NAMES } from "@montazher/shared";
-import { leadOf, markLinks, placeName, plainLinks, quranPost, reelTitle, wordLinks } from "../src/lib/publish-caption.ts";
+import { markLinks, phraseOf, placeName, plainLinks, quranPost, reelTitle, underTitle, wordLinks } from "../src/lib/publish-caption.ts";
+import { cleanSite, cleanTemplate, defaultTemplate, fillTemplate, OWNER_TEMPLATE, TEMPLATE_FIELDS } from "../src/lib/publish-template.ts";
 import { captionOf, PLATFORMS, postTexts } from "../src/lib/publish.ts";
 
 const keys = (s: number, ...n: number[]) => n.map((a) => ({ key: `${s}:${a}` }));
@@ -32,16 +33,18 @@ test("название: тема аятов впереди, для любого 
   assert.ok(reelTitle("слово ".repeat(40), keys(2, 255)).length <= 100);
 });
 
-test("подпись: начало толкования слово в слово, тафсиры, источники, приглашение в бот; переводчика нет", () => {
-  const { description: d } = quranPost(job(passport), "ch")!;
+test("описание по шаблону: сура и мысль, источники, чтец и тафсиры, блок о себе, хэштеги; переводчика нет", () => {
+  const { description: d } = quranPost(job(passport), "ch", OWNER_TEMPLATE)!;
   assert.equal(d, [
-    TAFSIR,
+    "Сура Аль-Бакара, аят 255\nЭтот аят — величайший в Книге Аллаха.",
+    "Источники и тафсир этого ролика: https://t.me/montazh24_bot?start=d_ab12cd34-ch",
     "Чтец: Мишари Рашид аль-Афаси\nПо тафсирам: Ибн Касир, ат-Табари",
-    "Источники и цитаты из книг: https://t.me/montazh24_bot?start=d_ab12cd34-ch\nСделать свой ролик с аятами в нашем Telegram-боте: https://t.me/montazh24_bot?start=ch",
+    "Я Абу Шаддад, делаю ботов, приложения и автоматизации с помощью ИИ.\nЭтот канал ведёт мой бот: сам монтирует и публикует ролики.\nНужен бот или приложение для своего дела? https://t.me/abuShddad",
     "#Коран #Тафсир #АльБакара #Ислам",
   ].join("\n\n"));
   const plain = quranPost(job({}), "ch")!.description;
-  assert.match(plain, /^«Аллах — нет божества, кроме Него, Живого»\.\n\nЧтец: /, "без тафсира — перевод аята целиком");
+  assert.match(plain, /^Сура Аль-Бакара, аят 255\n«Аллах — нет божества, кроме Него, Живого»\.\n\nЧтец: [^\n]+\n\nСделать свой ролик/, "без тафсира — перевод аята целиком, строк про источники и тафсир нет");
+  assert.doesNotMatch(plain, /Шаддад/, "на чужих каналах блока владельца нет");
   assert.doesNotMatch(d + plain, /Кулиев/);
   assert.doesNotMatch(quranPost(job({ ayahs: [{ key: "2:282", n: 1, ar: "x", tr: "слово ".repeat(100) }] }), "ch")!.description, /слово/, "длинный аят не режем");
   assert.doesNotMatch(quranPost(job({ read: "tr" }), "ch")!.description, /Чтец/);
@@ -52,30 +55,48 @@ test("подпись: начало толкования слово в слово
   assert.equal(quranPost({ text_spec: '{"text":"x"}' }, "ch"), null);
 });
 
-test("начало текста: целые предложения, цитата не обрывается", () => {
-  assert.equal(leadOf("Раз. Два слова. Три.", 16), "Раз. Два слова.");
-  assert.equal(leadOf("Он сказал: «Первое. Второе. Третье». Потом ушёл.", 40), "Он сказал: «Первое. Второе. Третье».");
-  assert.equal(leadOf("Начало. Он сказал: «Первое. Второе. Третье и ещё много слов».", 40), "Начало.");
-  assert.equal(leadOf("Он сказал: «Одно очень длинное предложение без точки", 30), "Он сказал: «Одно очень…»");
-  assert.equal(leadOf("Коротко", 30), "Коротко");
+test("мысль ролика: первое целое предложение слово в слово, цитата и сокращения его не обрывают", () => {
+  assert.equal(phraseOf("Аллах сообщил, что вместе с тягостью приходит облегчение. Потом подтвердил это ещё раз."), "Аллах сообщил, что вместе с тягостью приходит облегчение.");
+  assert.equal(phraseOf("О закутавшийся! Так Аллах обратился к Своему Пророку ﷺ в начале суры. Дальше."), "О закутавшийся! Так Аллах обратился к Своему Пророку ﷺ в начале суры.");
+  assert.equal(phraseOf("Ибн Касир (ум. 774 г. х.) и другие толкователи сказали об этом аяте одно. Второе.", 240, 10), "Ибн Касир (ум. 774 г. х.) и другие толкователи сказали об этом аяте одно.");
+  assert.equal(phraseOf("Он сказал: «Первое. Второе. Третье». Потом ушёл.", 40, 10), "Он сказал: «Первое. Второе. Третье».");
+  assert.equal(phraseOf("Начало. Он сказал: «Первое. Второе. Третье и ещё много слов».", 40, 20), "Начало.");
+  assert.equal(phraseOf("Он сказал: «Одно очень длинное предложение без точки", 30), "Он сказал: «Одно очень…»");
+  assert.equal(phraseOf("Коротко"), "Коротко");
+});
+
+test("шаблон: вставки в любом написании, лишних пустых строк нет, ошибка названа, ссылка в любом виде", () => {
+  const v = Object.fromEntries(TEMPLATE_FIELDS.map((f) => [f.id, f.id === "чтец" ? "" : `<${f.id}>`])) as Parameters<typeof fillTemplate>[1];
+  assert.equal(fillTemplate("{Сура}\n\nЧтец: {чтец}\n\n{ тафсир } и {бот}\n\n{хештеги}", v), "<сура>\n\n<тафсир> и <бот>\n\n{хештеги}");
+  assert.equal(cleanTemplate("  \r\n "), null);
+  assert.throws(() => cleanTemplate("{хештеги}"), /\{хештеги\}/);
+  assert.throws(() => cleanTemplate("а".repeat(901)), /900/);
+  assert.equal(cleanTemplate(OWNER_TEMPLATE.text), OWNER_TEMPLATE.text);
+  for (const [a, b] of [["@abuShddad", "https://t.me/abuShddad"], ["t.me/abuShddad", "https://t.me/abuShddad"], ["http://site.ru/", "https://site.ru"], ["https://site.ru/a?from=yt", "https://site.ru/a?from=yt"], ["", null]] as const) assert.equal(cleanSite(a), b);
+  for (const bad of ["слова", "me@site.ru", "javascript:alert(1)", "site ru.com", "localhost"]) assert.throws(() => cleanSite(bad), undefined, bad);
+  assert.equal(defaultTemplate({ OWNER_ID: "5" }, 5), OWNER_TEMPLATE);
+  assert.notEqual(defaultTemplate({ OWNER_ID: "5" }, 6), OWNER_TEMPLATE);
 });
 
 test("каждой площадке ссылки такие, какие там можно открыть, и подпись помещается", () => {
   const long = { ...passport, tafsir: { ...passport.tafsir, text: "Предложение из книги, довольно длинное. ".repeat(60) }, books: ["Ибн Касир", "ат-Табари", "аль-Куртуби", "ас-Самин аль-Халаби", "ар-Рази"] };
+  const mine = { ...OWNER_TEMPLATE, site: "https://lichnyi-brend.myrsaljat.workers.dev/primery/ii-montazher?from=yt" };
   for (const p of PLATFORMS) {
-    const t = postTexts(null, quranPost(job(long), "ch"), p, { channel: "@BASAIR_tafsir", short: true });
+    const t = postTexts(null, quranPost(job(long), "ch", mine), p, { channel: "@BASAIR_tafsir", short: true });
     assert.match(t.description, /#Ислам( #Shorts)?$/, `${p}: ничего не обрезано`);
     assert.ok((t.description.match(/#/g) ?? []).length <= 5, "Instagram берёт не больше пяти хэштегов");
-    if (p === "telegram") assert.match(t.description, /start=d_ab12cd34-ch/);
+    if (p === "telegram") assert.match(t.description, /start=d_ab12cd34-ch\n[^]*ii-montazher\?from=ch\n/);
     else {
-      assert.match(t.description, /Источники и цитаты из книг: t\.me\/basair_tafsir\n.*Telegram-боте: t\.me\/montazh24_bot\n/);
-      assert.doesNotMatch(t.description, /start=/);
+      assert.match(t.description, /Источники и тафсир этого ролика: t\.me\/basair_tafsir\n[^]*дела\? lichnyi-brend\.myrsaljat\.workers\.dev\/primery\/ii-montazher\n/);
+      assert.doesNotMatch(t.description, /start=|from=|https:/);
     }
+    // Длинный перевод без тафсира тоже помещается.
+    assert.match(postTexts(null, quranPost(job({ ayahs: [{ key: "2:255", n: 1, ar: "x", tr: "слово ".repeat(69) }] }), "ch", mine), p, { short: true }).description, /#Ислам( #Shorts)?$/);
     assert.ok(captionOf(t).length <= 1000);
   }
   // Под обычным видео на YouTube ссылки нажимаются; канала нет — остаётся ссылка на страницу источников.
   assert.match(postTexts(null, quranPost(job(passport), "yt"), "youtube", { short: false }).description, /start=d_ab12cd34-yt/);
-  assert.match(postTexts(null, quranPost(job(passport), "ig"), "instagram").description, /start=d_ab12cd34-ig\n.*: t\.me\/montazh24_bot\n/);
+  assert.match(postTexts(null, quranPost(job(passport), "ig"), "instagram").description, /start=d_ab12cd34-ig\n[^]*: t\.me\/montazh24_bot\n/);
   // Правка Mi в панели проходит тем же путём.
   assert.equal(postTexts(null, null, "instagram", { description: "Мысль. https://t.me/montazh24_bot?start=d_ab12cd34-ch", channel: "@BASAIR_tafsir" }).description, "Мысль. t.me/basair_tafsir");
 });
@@ -85,5 +106,10 @@ test("ссылки: метка площадки, короткий адрес, с
   assert.equal(markLinks("https://t.me/montazh24_bot?start=ref", "yt"), "https://t.me/montazh24_bot?start=ref");
   assert.equal(plainLinks("https://t.me/montazh24_bot?start=ch"), "t.me/montazh24_bot");
   assert.equal(wordLinks("Мысль: да\nИсточники: https://t.me/montazh24_bot?start=d_ab12cd34-ch\nКонец"), 'Мысль: да\n<a href="https://t.me/montazh24_bot?start=d_ab12cd34-ch">Источники</a>\nКонец');
+  assert.equal(wordLinks("Своё дело? https://t.me/abuShddad"), '<a href="https://t.me/abuShddad">Своё дело?</a>');
+  assert.equal(markLinks("https://site.ru/a?from=yt и https://site.ru/b?x=1&from=bot\nhttps://site.ru/c?from=ytx", "ig"), "https://site.ru/a?from=ig и https://site.ru/b?x=1&from=ig\nhttps://site.ru/c?from=ytx");
+  // Название уже говорит, какая это сура: под ним в Telegram и Instagram она второй раз не стоит.
+  assert.equal(captionOf({ title: "Терпение · Сура Аш-Шарх, аят 5", description: "Сура Аш-Шарх, аят 5\nМысль." }), "Терпение · Сура Аш-Шарх, аят 5\n\nМысль.");
+  assert.equal(underTitle({ title: "Терпение", description: "Сура Аш-Шарх, аят 5\nМысль." }), "Сура Аш-Шарх, аят 5\nМысль.");
   assert.deepEqual(dalilBooks([{ title: "ат-Табари" }, { title: "Ибн Касир (рус.)" }, { title: "Ибн Касир" }]), ["Ибн Касир", "ат-Табари"]);
 });

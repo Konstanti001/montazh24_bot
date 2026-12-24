@@ -158,7 +158,8 @@ function paint() {
   accOpen ??= !conn().length || D.platforms.some((p) => p.reauth);
   const live = conn();
   root.innerHTML = `<h1>Публикации</h1>`
-    + `<div class="grp" style="margin-top:8px"><div class="li acc"><span class="nm">Публиковать по расписанию<small style="white-space:normal">${state}</small></span>${sw(D.auto, "Публиковать по расписанию", 'id="auto"')}</div></div>`
+    + `<div class="grp" style="margin-top:8px"><div class="li acc"><span class="nm">Публиковать по расписанию<small style="white-space:normal">${state}</small></span>${sw(D.auto, "Публиковать по расписанию", 'id="auto"')}</div>`
+    + `<button type="button" class="li" data-tpl><span class="nm">Шаблон описания<small>что бот пишет под каждым роликом</small></span>${chev}</button></div>`
     + `<div class="grp fold${accOpen ? " open" : ""}" id="accs"><button type="button" class="li fold-h" aria-expanded="${accOpen ? "true" : "false"}"><span class="nm">Площадки</span>`
     + `<span class="val icons">${live.length ? live.map((p) => icon(p.id, `s${p.on ? "" : " off"}`)).join("") : "не подключены"}</span><i class="chev"></i></button>`
     + `<div class="fold-b"${accOpen ? "" : " inert"}><div class="fold-in">${D.platforms.map(accRow).join("")}</div></div></div>`
@@ -187,6 +188,7 @@ root.addEventListener("click", (e) => {
   if (d.ok) { b.disabled = true; return void run(api(`/queue/${d.ok}/approve`, { method: "POST" }), "Одобрено: ролик встал в расписание").catch(quiet); }
   if (b.id === "okAll") return void okAll(b);
   if (d.acc) return openAccount(d.acc);
+  if ("tpl" in d) return openTemplate();
   if (d.on) { flip(b); return void run(api(`/accounts/${d.on}`, { method: "PUT", body: { on: b.getAttribute("aria-checked") === "true" } })).catch(quiet); }
   if (b.id === "auto") return void switchAuto(b);
   if (d.q) return openReel(D.queue.find((x) => x.id === d.q), "queue");
@@ -351,6 +353,69 @@ function openReel(first, kind) {
     });
   };
   openSheet("Ролик", draw, wire);
+}
+
+// ---------- шаблон описания (Mi 2026-12-24) ----------
+// Сверху «Как выйдет» — пример, который сервер собирает по набранному тексту тем же кодом, что и настоящие описания; ниже
+// сам шаблон, вставки капсулами и своя ссылка. Набранное, но не принятое сервером (опечатка во вставке) не теряется.
+const draft = {};
+let tplShow = "youtube";
+function openTemplate() {
+  let pv = null, bad = "", asked = 0, timer = 0, caret = null;
+  const T = () => D.template, text = () => draft.text ?? T().text, site = () => draft.site ?? T().site;
+  const pvHtml = () => {
+    const x = pv?.[tplShow];
+    // Ссылки в примере только показаны: нажимать их здесь незачем.
+    return (bad ? `<p class="warn">${esc(bad)}</p>` : "") + (x ? `<b>${name(x.title)}</b><p>${x.html.replace(/<a href="[^"]*">/g, '<span class="lnk">').replace(/<\/a>/g, "</span>")}</p>` : "");
+  };
+  const showPv = () => { const box = document.querySelector(".pb-sheet .pv"); if (box) box.innerHTML = pvHtml(); };
+  const look = async () => {
+    const n = ++asked;
+    try { const r = await api("/template/preview", { method: "POST", body: { text: text(), site: site() } }); if (n === asked) { pv = r; bad = ""; showPv(); } }
+    catch (e) { if (n === asked) { bad = e.message; showPv(); } }
+  };
+  const typed = () => { clearTimeout(timer); timer = setTimeout(look, 350); };
+  const keep = (k, v) => {
+    if (v === T()[k]) { delete draft[k]; return; }
+    run(api("/template", { method: "PUT", body: { [k]: v } }).then((d) => { if (draft[k] === v) delete draft[k]; return d; }), k === "text" ? "Шаблон сохранён" : "Ссылка сохранена").then(look).catch(quiet);
+  };
+  openSheet("Шаблон описания", () => `<div class="sec">Как выйдет</div>`
+    + `<div class="seg" role="tablist">${D.platforms.map((p) => `<button type="button" role="tab" aria-selected="${tplShow === p.id}" aria-label="${NAMES[p.id]}" class="${tplShow === p.id ? "on" : ""}" data-pv="${p.id}">${icon(p.id, "s")}</button>`).join("")}</div>`
+    + `<div class="pv" aria-live="polite">${pvHtml()}</div><div class="note">Пример. У каждого ролика бот подставит своё.</div>`
+    + `<div class="sec">Шаблон</div><textarea data-tx class="tall" maxlength="${T().max}" aria-label="Шаблон описания">${esc(text())}</textarea>`
+    + `<div class="chips">${T().fields.map((f) => `<button type="button" class="chip" data-f="${esc(f.id)}">${esc(f.name)}</button>`).join("")}</div>`
+    + `<div class="note">Кнопка вставит в текст слово в скобках, а бот заменит его данными ролика. Если данных нет, например ролик без тафсира, эта строка не выйдет. Тексты, которые вы правили у ролика сами, не меняются.</div>`
+    + `<div class="sec">Моя ссылка</div><div class="grp"><label class="li"><input type="text" data-site style="text-align:left" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="${esc(T().siteDefault)}" value="${esc(site())}" aria-label="Моя ссылка" /></label></div>`
+    + `<div class="note">Сайт или @имя в Telegram. Встанет вместо {сайт}.</div>`
+    + (T().own ? `<button type="button" class="gl" data-reset>Вернуть исходный шаблон</button>` : ""), (box) => {
+    const tx = box.querySelector("[data-tx]"), st = box.querySelector("[data-site]");
+    // Шаблон виден целиком: поле растёт по тексту, прокрутка шторки стоит на месте.
+    const fit = () => { const y = box.scrollTop; tx.style.height = "auto"; tx.style.height = `${tx.scrollHeight}px`; box.scrollTop = y; };
+    fit(); requestAnimationFrame(fit);
+    const edited = () => { draft.text = tx.value; fit(); typed(); };
+    tx.oninput = edited;
+    tx.onblur = () => { caret = [tx.selectionStart, tx.selectionEnd]; keep("text", tx.value.trim()); };
+    st.oninput = () => { draft.site = st.value; typed(); };
+    st.onblur = () => keep("site", st.value.trim());
+    on(box, "[data-pv]", (b) => { tplShow = b.dataset.pv; buzz(); for (const x of box.querySelectorAll("[data-pv]")) { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", String(x === b)); } showPv(); });
+    for (const b of box.querySelectorAll("[data-f]")) {
+      // Клавиатура не прячется: нажатие не забирает фокус у поля.
+      b.onpointerdown = (e) => e.preventDefault();
+      b.onclick = () => {
+        const live = document.activeElement === tx, [from, to] = live ? [tx.selectionStart, tx.selectionEnd] : caret ?? [tx.value.length, tx.value.length];
+        tx.setRangeText(`{${b.dataset.f}}`, from, to, "end");
+        caret = [tx.selectionStart, tx.selectionEnd];
+        edited(); buzz();
+        if (!live) keep("text", tx.value.trim());
+      };
+    }
+    on(box, "[data-reset]", async () => {
+      if (!(await ask("Вернуть исходный шаблон? Ваш текст шаблона сотрётся."))) return;
+      delete draft.text; caret = null;
+      run(api("/template", { method: "PUT", body: { text: null } }), "Исходный шаблон вернулся").then(look).catch(quiet);
+    });
+  });
+  look();
 }
 
 // ---------- убранные из «Готовых» ----------

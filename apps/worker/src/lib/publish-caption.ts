@@ -1,17 +1,21 @@
 /**
  * Подпись к Коран-ролику в соцсетях (Mi 2026-12-22: «подпись нужно продумать», «Кулиева не нужно упоминать», «цель —
  * привести человека в приложение»). Название — тема аятов и место в Коране: в ленте Shorts видно около 40 знаков, а ищут
- * «сура … аят …». Потом начало толкования из самого ролика слово в слово, кто читает, по каким тафсирам, ссылка на
- * источники, приглашение в бот и четыре хэштега (Instagram берёт не больше пяти, пятый на YouTube — #Shorts).
+ * «сура … аят …». Текст собирается по шаблону владельца (Mi 2026-12-24, `publish-template.ts`): здесь считаются его
+ * вставки — сура, мысль ролика слово в слово из толкования, источники, чтец, чьи тафсиры, четыре хэштега (Instagram
+ * берёт не больше пяти, пятый на YouTube — #Shorts).
  */
 import { ayahTopics, DALIL_BOT, dalilLink, isDalilId, isNamelessReciter, QURAN_RECITERS, QURAN_TAFSIRS, reelsLink, SURAH_AYAHS, SURAH_NAMES, tafsirShown, type LinkSource, type QuranPart, type QuranTafsir } from "@montazher/shared";
 import type { JobRow } from "./db.ts";
+import { fillTemplate, PLAIN_TEMPLATE, type PostTemplate } from "./publish-template.ts";
 
 export interface PostText { title: string; description: string }
 /** YouTube takes 100 letters of a title; the other platforms are given the same one. */
 export const TITLE_MAX = 100;
-/** The piece of the tafsir under the reel. With the other lines the caption stays within Telegram's 1 024 letters. */
-const LEAD_MAX = 420;
+/** An ayah's translation stands under the reel whole or not at all: with the other lines it stays within Telegram's 1 024 letters. */
+const TR_MAX = 420;
+/** «Одна фраза, о чём ролик»: a sentence of the tafsir; one shorter than the minimum («О закутавшийся!») takes the next one too. */
+const PHRASE_MIN = 30, PHRASE_MAX = 240;
 
 type Key = { key: string };
 /** The reel's own ayahs: a basmala put before another surah is not one of them. */
@@ -56,18 +60,23 @@ function themeName(q: Pick<Partial<QuranPart>, "topics" | "heading">, all: reado
   return [...n].reduce((best, x) => (x[1] > best[1] ? x : best), ["", 0] as [string, number])[0];
 }
 
-/** The first whole sentences of a text, word for word, up to `max` letters and never stopping inside a quotation. */
-export function leadOf(text: string, max = LEAD_MAX): string {
-  const s = text.replace(/\s+/g, " ").trim();
-  if (s.length <= max) return s;
-  let end = 0;
+/** «ум. 774 г. х.», «т. е.»: a full stop after these does not end a sentence. */
+const ABBR = /(^|[^а-яё])(ум|г|гг|х|с|т|см|ср|стр|др|пр|им|р)\.$/i;
+/** Where the sentences of a text end, never inside a quotation or brackets. */
+function sentenceEnds(s: string): number[] {
+  const out: number[] = [];
+  const closed = (t: string, a: string, b: string) => t.split(a).length === t.split(b).length;
   for (const m of s.matchAll(/[.!?…]+[»")]*(?=\s+[«"(]?[А-ЯЁA-Z0-9])/g)) {
-    const at = m.index + m[0].length;
-    if (at > max) break;
-    const head = s.slice(0, at);
-    if (head.split("«").length === head.split("»").length) end = at;
+    const head = s.slice(0, m.index + m[0].length);
+    if (!ABBR.test(head) && closed(head, "«", "»") && closed(head, "(", ")")) out.push(head.length);
   }
-  if (end) return s.slice(0, end);
+  return [...out, s.length];
+}
+/** The first sentence of a text, word for word: up to `max` letters, with the next ones while it is shorter than `min`. */
+export function phraseOf(text: string, max = PHRASE_MAX, min = PHRASE_MIN): string {
+  const s = text.replace(/\s+/g, " ").trim();
+  const ends = sentenceEnds(s).filter((x) => x <= max);
+  if (ends.length) return s.slice(0, ends.find((x) => x >= min) ?? ends[ends.length - 1]);
   const head = cut(s, max - 1);
   return head.split("«").length > head.split("»").length ? `${head}»` : head;
 }
@@ -80,10 +89,6 @@ const surahTag = (n: number) => {
   // «#Сад», «#Нух» alone mean other things.
   return `#${/-/.test(name) ? "" : "Сура"}${name.replace(/[^а-яёА-ЯЁ]/g, "")}`;
 };
-
-/** The lines with the bot's links: a link that can't be pressed on the platform is replaced later (`plainLinks`). */
-export const SOURCES_LINE = "Источники и цитаты из книг";
-export const BOT_LINE = "Сделать свой ролик с аятами в нашем Telegram-боте";
 
 /**
  * Who recites in a Quran reel, for the cards of «Публикации» (Mi 2026-12-23: «почему там разные чтецы, если выбран только
@@ -99,40 +104,49 @@ export function reelReciter(job: Pick<JobRow, "text_spec">): string | null {
   } catch { return null; }
 }
 
-/** Title and text of a Quran reel's post, or null for other jobs. `src`: the platform's mark in the links. */
-export function quranPost(job: Pick<JobRow, "text_spec">, src: LinkSource): PostText | null {
+/** Title and text of a Quran reel's post, or null for other jobs. `src`: the platform's mark in the links; `tpl`: the owner's template. */
+export function quranPost(job: Pick<JobRow, "text_spec">, src: LinkSource, tpl: PostTemplate = PLAIN_TEMPLATE): PostText | null {
   if (!job.text_spec) return null;
   try {
     const q = (JSON.parse(job.text_spec) as { quran?: Partial<QuranPart> }).quran;
     if (!q?.ayahs?.length) return null;
     const own = reelAyahs(q.ayahs);
-    const parts: string[] = [];
     // What the narrator says («Текст для диктора»), without its marks: a number of someone else's list is not in it.
     const tafsir = q.tafsir?.text ? tafsirShown(q.tafsir) : "";
     // Without a tafsir the ayahs speak for themselves: their translation as the source gives it, whole or not at all.
     const tr = own.map((a) => (a.tr ?? "").trim()).filter(Boolean).join(" ");
-    if (/[а-яё]/i.test(tafsir)) parts.push(leadOf(tafsir));
-    else if (/[а-яё]/i.test(tr) && tr.length <= LEAD_MAX) parts.push(quoted(tr));
+    const thought = /[а-яё]/i.test(tafsir) ? phraseOf(tafsir) : /[а-яё]/i.test(tr) && tr.length <= TR_MAX ? quoted(tr) : "";
 
-    const about: string[] = [];
     const reciter = QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? q.reciterTitle?.ru;
-    if (reciter && !isNamelessReciter(reciter) && q.read !== "tr") about.push(`Чтец: ${reciter}`);
+    // An audio file's empty tag («Неизвестный исполнитель 2») is not a name to show.
+    const named = reciter && !isNamelessReciter(reciter) && q.read !== "tr" ? reciter : "";
     const book = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir]?.title.replace(/\s*\(.*\)$/, "") : undefined;
-    if (q.books?.length) about.push(`По тафсирам: ${q.books.slice(0, 4).join(", ")}${q.books.length > 4 ? " и другие" : ""}`);
-    else if (book && !isDalilId(q.dalil)) about.push(/^(Тафсир|Хадисы)/.test(book) ? book : `Тафсир: ${book}`);
-    if (about.length) parts.push(about.join("\n"));
+    const books = q.books?.length ? `По тафсирам: ${q.books.slice(0, 4).join(", ")}${q.books.length > 4 ? " и другие" : ""}`
+      : book && !isDalilId(q.dalil) ? (/^(Тафсир|Хадисы)/.test(book) ? book : `Тафсир: ${book}`) : "";
 
-    parts.push([...(isDalilId(q.dalil) ? [`${SOURCES_LINE}: ${dalilLink(q.dalil, src)}`] : []), `${BOT_LINE}: ${reelsLink(src)}`].join("\n"));
-    parts.push(["#Коран", ...(tafsir ? ["#Тафсир"] : []), surahTag(Number(own[0]!.key.split(":")[0])), "#Ислам"].join(" "));
-    return { title: reelTitle(themeName(q, q.ayahs, own), own), description: parts.join("\n\n") };
+    const description = fillTemplate(tpl.text, {
+      "сура": placeName(own), "мысль": thought, "источники": isDalilId(q.dalil) ? dalilLink(q.dalil, src) : "", "чтец": named, "тафсир": books,
+      "сайт": tpl.site ?? reelsLink(src), "бот": reelsLink(src),
+      "хэштеги": ["#Коран", ...(tafsir ? ["#Тафсир"] : []), surahTag(Number(own[0]!.key.split(":")[0])), "#Ислам"].join(" "),
+    });
+    return { title: reelTitle(themeName(q, q.ayahs, own), own), description };
   } catch { return null; }
+}
+/** The text under a title that already names the surah and the ayahs: in Telegram and Instagram the two stand together. */
+export function underTitle(t: PostText): string {
+  const [first = "", ...rest] = t.description.split("\n");
+  return first.trim() && t.title.includes(first.trim()) ? rest.join("\n").trim() : t.description;
 }
 
 const LINK = `https://t\\.me/${DALIL_BOT}\\?start=`;
-/** The bot's links in a text written once for all platforms get the mark of the platform the text goes to. */
+/**
+ * The links in a text written once for all platforms get the mark of the platform the text goes to: the bot's «start=»,
+ * and «?from=» of the owner's site when its address was given with one (the page greets the person by it).
+ */
 export function markLinks(text: string, src: LinkSource): string {
   return text.replace(new RegExp(`(${LINK})(d_[a-z0-9]{8})?(-?[a-z]+)?`, "g"),
-    (m, head: string, id?: string, mark?: string) => (id ? `${head}${id}-${src}` : mark && /^(yt|pin|tg|ig|ch)$/.test(mark) ? `${head}${src}` : m));
+    (m, head: string, id?: string, mark?: string) => (id ? `${head}${id}-${src}` : mark && /^(yt|pin|tg|ig|ch)$/.test(mark) ? `${head}${src}` : m))
+    .replace(/(https:\/\/\S+?[?&]from=)(?:yt|pin|tg|ig|ch|bot)(?![\w-])/g, `$1${src}`);
 }
 /**
  * For Shorts, Instagram and Pinterest, where an address in the text can't be pressed: a short one that can be typed. The
@@ -140,9 +154,10 @@ export function markLinks(text: string, src: LinkSource): string {
  */
 export function plainLinks(text: string, channel?: string | null): string {
   const home = channel?.replace(/^@/, "").toLowerCase();
-  return text.replace(new RegExp(`${LINK}(d_[a-z0-9]{8})?[a-z-]*`, "g"), (m, id?: string) => (id ? (home ? `t.me/${home}` : m) : `t.me/${DALIL_BOT}`));
+  return text.replace(new RegExp(`${LINK}(d_[a-z0-9]{8})?[a-z-]*`, "g"), (m, id?: string) => (id ? (home ? `t.me/${home}` : m) : `t.me/${DALIL_BOT}`))
+    .replace(new RegExp(`https://(?!t\\.me/${DALIL_BOT}\\?)(\\S+)`, "g"), (_, rest: string) => rest.replace(/[?&]from=[a-z]+$/, "").replace(/\/$/, ""));
 }
-/** For the Telegram channel (HTML, already escaped): a line «слова: ссылка на бота» becomes the words themselves, pressed. */
+/** For the Telegram channel (HTML, already escaped): a line «слова: ссылка» or «вопрос? ссылка» becomes the words themselves, pressed. */
 export function wordLinks(html: string): string {
-  return html.replace(new RegExp(`^(.{3,80}): (${LINK}[a-z0-9_-]+)$`, "gm"), '<a href="$2">$1</a>');
+  return html.replace(/^(.{3,80}?)(?::|(\?)) (https:\/\/\S+)$/gm, '<a href="$3">$1$2</a>');
 }
