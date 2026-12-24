@@ -107,3 +107,26 @@ test("«Редактор стиля» на виду: капсула со сло�
   assert.match(scr, /#app\.plateopen \.edb, #app\.mp3on \.edb \{ opacity: 0; pointer-events: none; \}/);
   assert.match(fz, /#app\.fz-locked \.edb/);
 });
+
+test("«Вид» у самого текста на карточке: меню с примерами по нажатию на аят, перевод и номер", () => {
+  // Mi 2026-12-24: «тапаешь по нужному тексту… нажимаешь вид, выпадает ещё выпадающее меню с разными видами».
+  const scr = read("quran/screen.css");
+  assert.match(screen, /ar: \[\["Вид", \(\) => viewMenu\("ar", r\)\], \["Скрыть"/);
+  assert.match(screen, /tr: \[\["Вид", \(\) => viewMenu\("tr", r\)\], \["Скрыть"/);
+  assert.match(screen, /num: \[\["Вид", \(\) => viewMenu\("num", r\)\], \["Скрыть"/);
+  const vm = screen.slice(screen.indexOf("function viewMenu(k, r)"), screen.indexOf("/** Когда виден QR-код"));
+  // Те же наборы и те же поля кадра, что у плашки «Текст»: второго места хранения нет.
+  assert.match(vm, /\(ar \? D\.arFonts : D\.trFonts\)/);
+  assert.match(vm, /if \(k === "ar"\) p\.arFont = d\.vf; else p\.trFont = d\.vf;/);
+  assert.match(vm, /p\.numMark = d\.vmk; p\.num = true;/);
+  assert.match(vm, /p\.trCaps = v === !!look\(\)\.pv\.tr\.upper \? undefined : v;/);
+  // Пример пишется словами самого аята и перевода, а не «Аа».
+  assert.match(vm, /words\(smp\.words\.join\(" "\), 2\) : words\(smp\.tr, 3\)/);
+  // Выбор виден сразу, меню не закрывается; у своего стиля шрифты ведёт редактор.
+  assert.match(vm, /paintText\(pin\); hlWord\(\); fill\(\);/);
+  assert.match(vm, /if \("ved" in d\) \{ closeFloat\(\); pause\(\); H\.openEditor\(\); return; \}/);
+  // Строка под палец и текст не мельче 13 px; арабский пример не обрезается.
+  assert.match(scr, /#app \.menu\.vm \.vm-list button \{ min-height: 52px; \}/);
+  assert.match(scr, /#app \.menu\.vm \.vm-s\.ar \{ overflow: visible;/);
+  assert.match(scr, /#app \.menu\.vm \.vm-marks \.ft\.mk small \{ font-size: 13px;/);
+});

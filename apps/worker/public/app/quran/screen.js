@@ -953,10 +953,11 @@ export function mountScreen(A, H) {
     const mv = (key) => { const z = A.zoneOf(look(), P(), key); return z === "top" ? [["Вниз", () => moveLayer(key, "bottom")]] : z === "bottom" ? [["Наверх", () => moveLayer(key, "top")]] : [["Наверх", () => moveLayer(key, "top")], ["Вниз", () => moveLayer(key, "bottom")]]; };
     const acts = {
       // У своего стиля шрифты задаёт редактор.
-      ar: [["Шрифт", () => (look().own ? (pause(), H.openEditor()) : openPlate("text", "arf"))], ["Скрыть", () => setFlag("arOn", false)]],
-      tr: [["Шрифт", () => (look().own ? (pause(), H.openEditor()) : openPlate("text", "trf"))], ["Скрыть", () => setFlag("trOn", false)]],
+      // «Вид» (Mi 2026-12-24): написание, шрифт и знак номера выбирают тут же, у самого текста, списком с примерами.
+      ar: [["Вид", () => viewMenu("ar", r)], ["Скрыть", () => setFlag("arOn", false)]],
+      tr: [["Вид", () => viewMenu("tr", r)], ["Скрыть", () => setFlag("trOn", false)]],
       label: () => [...mv("label"), ["Скрыть", () => setFlag("label", false)]],
-      num: [["Знак", () => { const o = ["mushaf", "ring", "rosette"], p = P(); p.numMark = o[(o.indexOf(p.numMark) + 1) % 3]; paintText(curPin()); hlWord(); if (S.plate === "text") plateFill(); }], ["Скрыть", () => setFlag("num", false)]],
+      num: [["Вид", () => viewMenu("num", r)], ["Скрыть", () => setFlag("num", false)]],
       rec: () => [["Чтец", () => H.openReciters()], ...mv("rec"), ["Скрыть", () => setFlag("reciter", false)]],
       head: () => [["Изменить", editTitle], ...mv("head"), ["Скрыть", () => setFlag("titleOn", false)]],
       topic: () => [...mv("topic"), ["Скрыть", () => setFlag("topic", false)]],
@@ -973,6 +974,63 @@ export function mountScreen(A, H) {
     const c = mk("div", "callout");
     (typeof acts === "function" ? acts() : acts).forEach(([t, fn]) => { const b = mk("button", "", t); b.type = "button"; b.onclick = () => { closeFloat(); fn(); }; c.append(b); });
     floatAt(c, r.left + r.width / 2, r.top, { align: "center", above: true });
+  }
+  /**
+   * «Вид» надписи прямо на кадре (Mi 2026-12-24: «это должно быть на рамке выделения. Тапаешь по нужному тексту… нажимаешь
+   * вид, выпадает ещё выпадающее меню с разными видами»). Аят: написания с первыми словами этого аята и знак номера (тот же
+   * набор, что «Оформление аята» в редакторе и плашка «Текст»). Перевод: шрифты с его первыми словами и «Заглавными».
+   * Номер: знаки. Выбор виден на кадре сразу, меню остаётся открытым, пока не нажмут мимо: можно перебрать несколько.
+   * У своего стиля шрифты задаёт редактор, в меню вход в него.
+   */
+  function viewMenu(k, r) {
+    const m = mk("div", "menu vm"); m.setAttribute("role", "menu");
+    const words = (t, n) => String(t || "").split(/\s+/).filter(Boolean).slice(0, n).join(" ");
+    const tick = svg(I.check, "tick");
+    const fill = () => {
+      const l = look(), p = P(), pv = l.pv, smp = A.sample(), top = m.querySelector(".vm-list")?.scrollTop || 0;
+      let h = "";
+      if (k !== "num" && l.own) {
+        h += `<button type="button" role="menuitem" data-ved><span class="l"><span>Шрифты и размер</span><small>редактор стиля</small></span>${svg(I.right, "gly")}</button>`;
+      } else if (k !== "num") {
+        const ar = k === "ar", cur = ar ? p.arFont : p.trFont, base = pv[k];
+        const caps = !ar && (typeof p.trCaps === "boolean" ? p.trCaps : !!pv.tr.upper);
+        const txt = ar ? words(smp.words.join(" "), 2) : words(smp.tr, 3) || "Во имя Аллаха";
+        const row = (f, own) => {
+          const on = own ? !cur : cur === f.id;
+          return `<button type="button" role="menuitemradio" aria-checked="${on}" data-vf="${own ? "" : esc(f.id)}"><span class="l"><b class="vm-s${ar ? " ar" : ""}"${ar ? ' dir="rtl"' : ""} style="font-family:'${f.family}';font-weight:${f.weight || 400}${caps ? ";text-transform:uppercase" : ""}">${esc(txt)}</b><small>${own ? "как в виде" : esc(f.label)}</small></span>${on ? tick : ""}</button>`;
+        };
+        h += `<div class="cap">${ar ? "Написание аята" : "Шрифт перевода"}</div><div class="vm-list">${row(base, true)}${(ar ? D.arFonts : D.trFonts).filter((f) => f.family !== base.family).map((f) => row(f)).join("")}</div>`;
+        if (!ar) h += `<div class="sep"></div><button type="button" role="menuitemcheckbox" aria-checked="${caps}" data-vcaps><span>Заглавными</span>${caps ? tick : ""}</button>`;
+      }
+      if (k !== "tr") {
+        const dig = "٧", mkT = (v, name, inner) => `<button type="button" class="ft mk${(v ? p.num && p.numMark === v : !p.num) ? " on" : ""}" data-vmk="${v}" aria-label="${name}">${inner}</button>`;
+        h += `<div class="cap">Номер аята</div><div class="vm-marks">`
+          + (k === "ar" ? mkT("", "Без номера", `<small>без</small>`) : "")
+          + mkT("mushaf", "Мусхаф", `<b>${dig}</b>`)
+          + mkT("ring", "Кольцо", `<b style="font-family:'Noto Naskh Arabic'"><span class="anum"><span class="anum-d">${dig}</span></span></b>`)
+          + mkT("rosette", "Узор", `<b style="font-family:'Firdaws Ayah Rosette';font-weight:700">${String.fromCodePoint(0xE007)}</b>`) + `</div>`;
+      }
+      m.innerHTML = h;
+      const list = m.querySelector(".vm-list"); if (list) list.scrollTop = top;
+    };
+    m.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      const p = P(), d = b.dataset, pin = curPin();
+      if ("ved" in d) { closeFloat(); pause(); H.openEditor(); return; }
+      if ("vf" in d) { if (k === "ar") p.arFont = d.vf; else p.trFont = d.vf; }
+      else if ("vcaps" in d) { const v = !(typeof p.trCaps === "boolean" ? p.trCaps : !!look().pv.tr.upper); p.trCaps = v === !!look().pv.tr.upper ? undefined : v; }
+      else if ("vmk" in d) { if (d.vmk) { p.numMark = d.vmk; p.num = true; } else p.num = false; chipsPaint(); }
+      else return;
+      paintText(pin); hlWord(); fill();
+      if (S.plate === "text") plateKeep();
+    });
+    fill();
+    // Под текстом, если там есть место, иначе над ним: выбранный текст остаётся на виду.
+    const ar = app.getBoundingClientRect();
+    app.append(m); const h = m.offsetHeight; m.remove();
+    const below = ar.bottom - r.bottom - 16 >= h || ar.bottom - r.bottom >= r.top - ar.top;
+    floatAt(m, r.left + r.width / 2, below ? r.bottom + 8 : r.top + 1, { align: "center", above: !below });
+    if (!below) m.style.transformOrigin = "var(--ox, 50%) 100%";
   }
   /** Когда виден QR-код: выбранный пункт с галочкой, как меню iOS. */
   const QR_WHEN_NAMES = [["all", "Весь ролик"], ["start", "В начале"], ["end", "В конце"]];
