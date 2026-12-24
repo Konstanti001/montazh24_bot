@@ -200,7 +200,7 @@ export async function runRenames(env: Env, uid: number, f: Fetch = fetch): Promi
       if (r.platform === "youtube" && err && ["quotaExceeded", "rateLimitExceeded", "insufficientPermissions", "reauth"].includes(err.code)) {
         if (err.code === "reauth") await markReauth(env, uid, "youtube");
         if (err.code === "insufficientPermissions") await env.DB.prepare(`UPDATE social_accounts SET scope = NULL WHERE user_id = ? AND platform = 'youtube'`).bind(uid).run();
-        // Google gives about 200 changes a day; the count starts anew at midnight in California.
+        // 10 000 units a day, a change takes 51: about 190 posts. The count starts anew at midnight in California.
         hold.youtube = Date.now() + (err.code === "rateLimitExceeded" ? 10 * MIN : 3 * HOUR);
         await set(r.id, "rename_at = ?", hold.youtube);
         continue;

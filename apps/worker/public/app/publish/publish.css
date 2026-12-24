@@ -104,3 +104,19 @@
 .pb .pv .lnk { color: #6AB3F3; }
 .pb-scroll .chips { margin-top: 10px; }
 .pb-scroll textarea { resize: none; }
+
+/* Чтец получил другое имя (Mi 2026-12-24): вопрос стоит первым на странице, пока на него не ответили. Пояснение видно
+   целиком; значок площадки 20 px и число рядом, как в карточке ролика. */
+.pb .rn { margin-top: 8px; }
+.pb .rn .li { min-height: 52px; }
+.pb .rn .nm small { white-space: normal; }
+.pb .rn .ask { display: block; padding-top: 12px; padding-bottom: 14px; }
+.pb .rn .two-b { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.pb .rn .two-b .pill { height: 44px; text-align: center; }
+.pb .cnts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.pb .cnt { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-variant-numeric: tabular-nums; }
+/* «Поправить самому»: название и причина во всю ширину, действия под ними. */
+.pb .hand { align-items: flex-start; padding-top: 12px; padding-bottom: 12px; }
+.pb .hand .nm small { white-space: normal; }
+.pb .hand .acts { display: flex; gap: 8px; margin-top: 10px; }
+.pb .hand .pill, .pb .hand a.go { display: inline-flex; align-items: center; height: 44px; padding: 0 14px; font-size: 15px; font-weight: 600; text-decoration: none; }

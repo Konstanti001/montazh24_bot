@@ -754,7 +754,8 @@ export async function finishOAuth(env: Env, p: Platform, q: { code?: string; sta
   else { const name = await pinterestUser(t.access, f); who = { name, handle: name }; }
   await saveAccount(env, st.u, p, t, who ?? { name: null });
   // Descriptions that waited for the right to be changed: go on now.
-  if (p === "youtube" && t.scope?.split(" ").includes(YT_EDIT)) {
+  const edits = p !== "youtube" || Boolean(t.scope?.split(" ").includes(YT_EDIT));
+  if (p === "youtube" && edits) {
     const w = await env.DB.prepare(`UPDATE publications SET rename_at = ? WHERE user_id = ? AND platform = 'youtube' AND rename_state = 'wait'`).bind(Date.now(), st.u).run();
     if (w.meta.changes) await env.RENDER_QUEUE.send({ rename: st.u });
   }
@@ -768,7 +769,8 @@ export async function finishOAuth(env: Env, p: Platform, q: { code?: string; sta
     const acc = await getAccount(env, st.u, p);
     if (pub && acc && pub.user_id === st.u && pub.status === "draft") await sendConfirm(env, pub, acc, f).catch((e) => console.error("confirm after sign-in", e));
   }
-  return { ok: true, text: `${PLATFORM_NAMES[p]} подключён${shown ? `: ${shown}` : ""}.${home}`, back };
+  const left = edits ? "" : " Ролики выходить будут, а менять описания вышедших бот не сможет: галочка «просмотр, изменение и удаление видео» осталась снята.";
+  return { ok: true, text: `${PLATFORM_NAMES[p]} подключён${shown ? `: ${shown}` : ""}.${left}${home}`, back };
 }
 /** «Басаир (@basair_tafsir)». */
 export const whoLine = (w: { name?: string | null; handle?: string | null } | null | undefined): string =>
