@@ -1036,6 +1036,8 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     assert.deepEqual([v.status, v.trial.step, v.topics.left], ["active", "build", 6], "вид одобрен — собирается; тему у серии проба не занимает");
     // Mi 2026-12-24: «сейчас текущая тема подписана как следующие темы» — она стоит отдельно, следующих видно три.
     assert.deepEqual([v.topics.place, v.topics.now, v.topics.next.map((t: any) => t.name)], ["Ан-Наба", "Спор о великой вести", ["Знамения творения земли", "День воздаяния", "Геенна для преступивших"]]);
+    // Mi 2026-12-24: «внутри новые кадры, а в пробном старые» — экран вида стоял на следующей теме, а не на теме пробного.
+    assert.deepEqual(v.topics.shown, { surah: 78, from: 1, to: 5, name: "Спор о великой вести" }, "экран вида стоит на теме пробного");
     await build(false);
     const trial = async () => { const { to, ...x } = (await view()).trial; assert.deepEqual(to.map((p: any) => p.id), ["youtube", "telegram", "instagram", "pinterest"]); return x; };
     assert.deepEqual(await trial(), { step: "build", error: null, reel: null, posts: [] }, "ролика ещё нет — смотреть нечего");
@@ -1087,6 +1089,7 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     assert.deepEqual(posts().map((p) => p.at), ["78:1", "78:6", "78:17", "78:21"], "первая тема не считается вышедшей");
     v = await view();
     assert.deepEqual([v.topics.now, v.topics.next.map((t: any) => `${t.surah}:${t.from}`)], ["Геенна для преступивших", ["78:31", "78:37"]], "у идущего треда текущая — та, которую он взял последней");
+    assert.equal(`${v.topics.shown.surah}:${v.topics.shown.from}`, "78:31", "у идущего экран вида стоит на теме, которую он возьмёт следующей");
     assert.deepEqual(db.prepare(`SELECT title, hold FROM publish_queue ORDER BY ord LIMIT 1`).all().map((r: any) => ({ ...r })), [{ title: null, hold: 1 }]);
     assert.equal(queued(), 4);
     assert.equal(pubs().filter((p) => p.trial).length, 3, "серия новых пробных не заводит");

@@ -21,7 +21,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, tailLines, webPass } from "./factory.js?v=20261224pool";
+import { openFactory, tailLines, webPass } from "./factory.js?v=20261224same";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224fx";

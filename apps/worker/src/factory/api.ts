@@ -67,10 +67,13 @@ async function topicsView(env: Env, c: Cycle) {
   const [edits, names] = await Promise.all([subtopicEdits(env), themeNames(env)]);
   // A trial takes no topic from the series: all of them are still ahead, and its own one is the first.
   const { start, end, trial } = c.settings, ahead = topicsAhead(trial ? start : c.cursor, end, trial ? 4 : 3, edits, names);
+  // The page of the look stands on the topic whose reel is made next: the trial's own one while the thread is on trial
+  // (Mi 2026-12-24: the frames of «Фон» and the trial reel have to be of the same ayahs).
+  const shown = ahead.first[0] ?? null;
   // «Текущая тема» (Mi 2026-12-24) is the one the thread took last; the next ones follow it.
   const now = trial ? ahead.first.shift()?.name : (await env.DB.prepare(`SELECT json_extract(content, '$.theme.title') AS name FROM factory_posts WHERE cycle_id = ? ORDER BY n DESC LIMIT 1`).bind(c.id).first<{ name: string | null }>())?.name;
   const last = end?.surah ?? SURAH_NAMES.length;
-  return { place: start.surah === last ? SURAH_NAMES[last - 1] : `Суры ${start.surah}–${last}`, total: topicsAhead(start, end, 0, edits).count, left: ahead.count, now: now ?? null, next: ahead.first };
+  return { place: start.surah === last ? SURAH_NAMES[last - 1] : `Суры ${start.surah}–${last}`, total: topicsAhead(start, end, 0, edits).count, left: ahead.count, now: now ?? null, shown, next: ahead.first };
 }
 /** Posts of a reading thread that «Автомонтаж» will build by itself (nothing for the owner to do). */
 async function autoWaiting(env: Env, cycleId: string): Promise<number> {

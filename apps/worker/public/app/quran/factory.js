@@ -667,10 +667,11 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
       if (tpl && !data.template && cycle.settings?.reciter) t.reciter = cycle.settings.reciter;
       if (topics) {
         // Название в кадре берётся из коротких тем, по которым нарезан тред. Первый раз вид открывается с включённой
-        // «Темой» и одним чтением, на экране стоит первая тема целиком: видно, каким выйдет ролик.
+        // «Темой» и одним чтением, на экране стоит тема ближайшего ролика целиком: видно, каким он выйдет. У пробного это его
+        // же тема, поэтому кадры в «Фоне» — те, что встанут в пробный (Mi 2026-12-24: «внутри новые, а дальше старые»).
         t.topicSrc = "qul";
-        const next = cycle.topics?.next?.[0];
-        if (tpl && next) t.rows = [{ surah: next.surah, from: next.from, to: next.to }];
+        const at = cycle.topics?.shown;
+        if (tpl && at) t.rows = [{ surah: at.surah, from: at.from, to: at.to }];
         if (tpl && !data.template) {
           Object.assign(t, { topicOn: true, read: "ar", tafsirOn: false });
           // Настройки видов приходят из обычного раздела: «Тема», выключенная там, этому треду не указ (byTopic).
