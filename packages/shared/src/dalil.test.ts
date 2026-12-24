@@ -51,6 +51,10 @@ test("the QR code of a reel: sources when there is a page, the bot («Созда
   assert.equal(r.x, 0.3);
   assert.equal(reelQr({ qr: "bot", qrWhen: "later", qrX: 7 })!.when, "all", "только из списка");
   assert.equal(reelQr({ qr: "bot", qrX: 7 })!.x, undefined);
+  // Moved by hand to any place of the frame: its middle down the frame goes along; absent = the look's height.
+  assert.equal(reelQr({ qr: "bot", qrX: 0.3, qrY: 0.72 })!.y, 0.72);
+  assert.equal(r.y, undefined);
+  assert.equal(reelQr({ qr: "bot", qrY: -1 })!.y, undefined);
   // Both links fit a version 4 code with correction Q (46 letters): the plate keeps one size.
   assert.ok(REELS_QR_LINK.length <= 46 && dalilLink("ab12cd34").length <= 46);
   // Медина и джуз: Аль-Бакара мединская, джуз 2 со 142-го аята; Ан-Наср мединская, Аль-Ихлас мекканская.

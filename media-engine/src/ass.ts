@@ -313,7 +313,7 @@ export interface AssLayout {
  * `opts.logo`: the height of the logo picture in the frame (px), when the logo is drawn over the reel; a Quran card look
  * puts a logo at its standard middle place into the column of captions, and `opts.out.logoY` then says where it goes.
  */
-export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: ReelLabel[]; logo?: { h: number }; qr?: { w: number; h?: number; layout?: string; x?: number; y?: number; bottom?: boolean; from?: number; to?: number | null }; out?: AssLayout } = {}): string {
+export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: string; lines: TranslationLine[] }, opts: { fit?: boolean; labels?: ReelLabel[]; logo?: { h: number }; qr?: { w: number; h?: number; layout?: string; x?: number; y?: number; bottom?: boolean; free?: boolean; from?: number; to?: number | null }; out?: AssLayout } = {}): string {
   const s = b.subtitles;
   /**
    * A look of the Quran single screen (Mi 2026-12-18; the server sets `zones`, empty when nothing was moved): its
@@ -504,9 +504,11 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     };
     const units: (ZoneUnit & { put: (dy: number) => void })[] = [];
     // A QR code in a top corner (not on a window's edge) stays put; captions that would run into it go under it. Put at
-    // the bottom («Настройки → QR-код»), it stays put there and the captions of the bottom go over it.
+    // the bottom («Настройки → QR-код»), it stays put there and the captions of the bottom go over it. Moved by hand to any
+    // place (`free`, Mi 2026-12-24), it left the window's edge and is such a unit too, in the half of the frame it stands in.
     const qz = opts.qr;
-    if (qz?.h && qz.y !== undefined && !(fb.window && fb.top > 0)) units.push({ id: "qr", z: qz.bottom ? "bottom" : "top", fixed: true, top: qz.y, bottom: qz.y + qz.h, h: qz.h, put: () => {} });
+    const qrOnEdge = !!(qz && !qz.free && fb.window && fb.top > 0);
+    if (qz?.h && qz.y !== undefined && !qrOnEdge) units.push({ id: "qr", z: qz.bottom ? "bottom" : "top", fixed: true, top: qz.y, bottom: qz.y + qz.h, h: qz.h, put: () => {} });
     const d = s.deco;
     // The card's line is 0.3 % of the frame's width thick; the reel draws its own, about as thick, at the same height.
     const lineTh = Math.max(1, 0.003 * W);
@@ -542,7 +544,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     if (opts.logo && opts.logo.h > 0 && lg.enabled && logoInStack(lg)) {
       const h = opts.logo.h, base = logoBaseY(lg, H, h);
       // A QR code on the window's top edge stands in the logo's middle place: the logo goes under it.
-      const edge = opts.qr?.h && fb.window && fb.top > 0 ? fb.top + opts.qr.h / 2 / H : fb.top;
+      const edge = opts.qr?.h && qrOnEdge ? fb.top + opts.qr.h / 2 / H : fb.top;
       const y = logoDesignY(base, ls.place === "top" && labTexts.length ? ls.positionY : null, edge);
       const p = spot("logo", zOf(base), y * H - h / 2, h);
       units.push({ id: "logo", ...p, bottom: p.top + h, h, put: (dy) => { if (opts.out) opts.out.logoY = Math.round(((p.top + dy + h / 2) / H) * 10000) / 10000; } });
@@ -720,7 +722,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
         };
         // The thread breaks around the QR code only while the code is on screen (all the reel, its start or its end),
         // wherever across the frame it was moved.
-        const q = opts.qr && opts.qr.w > 0 ? opts.qr : null;
+        const q = opts.qr && opts.qr.w > 0 && !opts.qr.free ? opts.qr : null;
         if (tb && q) {
           const from = Math.max(0, q.from ?? 0), to = Math.min(reelEnd, q.to ?? reelEnd);
           const cut = q.w / 2 + Math.round(W * 0.022), mid = q.x ?? cx;
