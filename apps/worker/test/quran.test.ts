@@ -7,7 +7,7 @@ import { globalAyah, isDalilId, istiadhaUrls, parseBrandbook, parseTextReelSpec,
 import { audioProxyOk, quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
 import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirPlan } from "../src/lib/quran.ts";
 import { quranCaption, mp3Seconds, istiadhaKey } from "../src/lib/quran.ts";
-import { dalilPage, loadDalil } from "../src/lib/dalil.ts";
+import { DALIL_PAGE_REV, dalilPage, loadDalil, sendDalil } from "../src/lib/dalil.ts";
 
 const OWNER = 100;
 const USER = 200;
@@ -1005,8 +1005,9 @@ test("полоска времени: связанные аяты — одна п
 test("паспорт ролика: цитаты из блокнота в ролике получают страницу источников, QR-ссылку и строку в описании", async () => {
   const source = fakeSource();
   const realFetch = globalThis.fetch;
+  const sent: string[] = [];
   globalThis.fetch = (async (u: string | URL, init?: RequestInit) => {
-    if (String(u).includes("api.telegram.org")) return Response.json({ ok: true, result: { message_id: 7 } });
+    if (String(u).includes("api.telegram.org")) { sent.push(String(init?.body ?? "")); return Response.json({ ok: true, result: { message_id: 7 } }); }
     if (String(u).includes("alquran.cloud")) return source(u, init);
     return realFetch(u, init);
   }) as typeof fetch;
@@ -1045,6 +1046,12 @@ test("паспорт ролика: цитаты из блокнота в рол�
     assert.equal(plain.quran.dalil, undefined);
     assert.match(quranCaption({ text_spec: JSON.stringify(plain) })!, /Тафсир: /);
     assert.equal(await loadDalil(env as never, "../users"), null);
+    // The bot answers the QR code with one button that opens the page as a Mini App (Mi 2026-12-23: no «Открыть в
+    // браузере»); its address carries the page's revision, so a phone that kept an older copy opens the new page.
+    sent.length = 0;
+    await sendDalil({ ...(env as object), PUBLIC_URL: "https://bot.example", TELEGRAM_BOT_TOKEN: "t" } as never, 5, id);
+    const kb = JSON.parse(sent.at(-1)!).reply_markup.inline_keyboard;
+    assert.deepEqual(kb, [[{ text: "📜 Открыть источники", web_app: { url: `https://bot.example/d/${id}?v=${DALIL_PAGE_REV}` } }]]);
   } finally {
     globalThis.fetch = realFetch;
   }

@@ -87,7 +87,9 @@ app.get("/d/:id", async (c) => {
   const doc = await loadDalil(c.env, c.req.param("id"));
   if (!doc) return c.html(oauthPage(false, "Страница источников не найдена. Проверьте ссылку или QR-код."), 404);
   return c.html(dalilPage(doc), 200, {
-    "Cache-Control": "public, max-age=3600",
+    // Asked again every time: the page is drawn by the current code, so a release changes it (Mi 2026-12-24 kept seeing
+    // the page without the Arabic source line for an hour after its release, while it was «max-age=3600»).
+    "Cache-Control": "no-cache",
     "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors *",
     "Referrer-Policy": "no-referrer",
   });

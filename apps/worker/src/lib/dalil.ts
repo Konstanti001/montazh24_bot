@@ -23,8 +23,14 @@ export async function loadDalil(env: Pick<Env, "BUCKET">, id: string): Promise<D
   } catch { return null; }
 }
 
+/**
+ * The page's own revision in its address. A phone keeps a page it opened by its address: until 2026-12-24 for an hour
+ * («max-age=3600»), so a page opened before a change stayed old after it. The page is «no-cache» now; the mark gives the
+ * phones that still keep the old copy a new address.
+ */
+export const DALIL_PAGE_REV = 2;
 /** The address of the page itself (opens in Telegram as a Mini App and in any browser). */
-export const dalilPageUrl = (env: Pick<Env, "PUBLIC_URL">, id: string) => `${env.PUBLIC_URL}/d/${id}`;
+export const dalilPageUrl = (env: Pick<Env, "PUBLIC_URL">, id: string) => `${env.PUBLIC_URL}/d/${id}?v=${DALIL_PAGE_REV}`;
 
 /** «/start d_<id>»: the bot answers with the reel's sources and a button that opens their page. */
 export async function sendDalil(env: Env, chatId: number, id: string): Promise<void> {
