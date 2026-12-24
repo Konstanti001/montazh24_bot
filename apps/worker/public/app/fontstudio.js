@@ -12,7 +12,7 @@ import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
   S, STD_ID, STD_NAME, clone, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261224look";
+} from "./subsettings.js?v=20261224text";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -99,7 +99,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261224look", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261224text", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -289,6 +289,7 @@ let root = null;
  * opts.sample: {ar, ru, …} text of the example; opts.layers {main, tr} + opts.onLayers(): the page's own line switches.
  * opts.look {id, title, style, save(style), leave(), edited(), reset()}: a ready look of the Quran page is edited, and every
  * change is kept in it; opts.scene: the frame is that page's own card (`scene` in quran/screen.js), opts.at: its moment.
+ * opts.fontsOf: the layer whose fonts are open at once («все шрифты» on the card's «Текст»).
  */
 export async function openFontStudio(opts = {}) {
   await loadCss();
@@ -2414,6 +2415,8 @@ export async function openFontStudio(opts = {}) {
   fillPanes();
   modes();
   // The editor opens with every panel closed (the owner's choice): the clean frame first, panels from the dock.
+  // «Все шрифты» of the Quran card («Текст») asks for one thing: the fonts of that layer are open at once.
+  if (opts.fontsOf) { V.layer = opts.fontsOf; q("fontBtn").onclick(); }
   head();
   loadBg();
   loadLogo();

@@ -2,13 +2,13 @@
 // капсулы «что на кадре», слова настроек со стеклянной плашкой, низ со сводкой и «Сделать», тёмный режим с колёсами,
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
-import { stackZones } from "./zones.js?v=20261224look";
+import { stackZones } from "./zones.js?v=20261224text";
 import { mountDrum } from "./drum.js?v=20261224speed";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { softGlow } from "./softglow.js?v=20261224speed";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261223voiced";
-import { pinPreview } from "./lookpv.js?v=20261224look";
+import { pinPreview } from "./lookpv.js?v=20261224text";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -116,7 +116,7 @@ export function mountScreen(A, H) {
     return ret;
   }
   /** Страницы, которые в боте уже есть и остаются как есть: здесь только вход на них. */
-  const PAGES = { say: () => H.openSay(), tafsir: () => H.openTafsir(), voice: () => H.openVoice(), editor: () => H.openEditor(), frames: () => H.openFrames(), logo: () => H.openLogo() };
+  const PAGES = { say: () => H.openSay(), tafsir: () => H.openTafsir(), voice: () => H.openVoice(), editor: () => H.openEditor(), trFonts: () => H.openEditor("tr"), frames: () => H.openFrames(), logo: () => H.openLogo() };
 
   // ---------- карточки видов ----------
   let pwNow = 0;
@@ -1347,16 +1347,23 @@ export function mountScreen(A, H) {
         // «Мой стиль»: шрифты задаёт редактор стиля. Текст и подписи двигаются пальцем по кадру, как у готовых видов:
         // строк «Положение» и «Где на кадре» в плашке нет (Mi 2026-12-21: «должно настраиваться пальчиком по экрану»).
         add(showRow + markRow + hlRow
-          + `<button type="button" class="pr lnk" data-go="editor" style="width:100%"><span>Редактор стиля</span><span style="display:flex;align-items:center;gap:6px;min-width:0"><small style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(H.ownName() || "")}</small>${chev}</span></button>`);
+          + `<button type="button" class="pr lnk" data-go="editor" style="width:100%"><span>Шрифты и размер</span><span style="display:flex;align-items:center;gap:6px"><small>редактор стиля</small>${chev}</span></button>`);
       } else {
         const arCur = p.arFont, trCur = p.trFont;
         const arTile = (f, own) => `<button type="button" class="ft ar${(own ? !arCur : arCur === f.id) ? " on" : ""}" data-arf="${own ? "" : f.id}"><b style="font-family:'${f.family}';font-weight:${f.weight}">بِسْمِ</b><small>${own ? "как в виде" : esc(f.label)}</small></button>`;
         const trTile = (f, own) => `<button type="button" class="ft${(own ? !trCur : trCur === f.id) ? " on" : ""}" data-trf="${own ? "" : f.id}"><b style="font-family:'${f.family}';font-weight:${f.weight}">Аа</b><small>${own ? "как в виде" : esc(f.label)}</small></button>`;
         add(showRow
           + `<div class="pcol" data-a="arf"><span>Шрифт аята</span><div class="hrow">${arTile(pv.ar, true)}${D.arFonts.filter((f) => f.family !== pv.ar.family).map((f) => arTile(f)).join("")}</div></div>`
-          + `<div class="pcol" data-a="trf"><span>Шрифт перевода</span><div class="hrow">${trTile(pv.tr, true)}${D.trFonts.filter((f) => f.family !== pv.tr.family).map((f) => trTile(f)).join("")}</div></div>`
+          + `<div class="pcol" data-a="trf"><span>Шрифт перевода</span><div class="hrow">${trTile(pv.tr, true)}${D.trFonts.filter((f) => f.family !== pv.tr.family).map((f) => trTile(f)).join("")}`
+          + `<button type="button" class="ft more" data-go="trFonts"><b>${chev}</b><small>все шрифты</small></button></div></div>`);
+        // Перевод крупнее и заглавными прямо здесь, отдельно от аята (Mi 2026-12-24: «чтобы перевод был крупными буквами»).
+        // Как в виде — значит ничего не записано: правка самого вида в редакторе потом видна на карточке.
+        const base = pv.tr.size, lim = D.trPx || { min: 28, max: 96 }, caps = typeof p.trCaps === "boolean" ? p.trCaps : !!pv.tr.upper;
+        plBody.append(slider({ label: "Размер перевода", min: lim.min, max: lim.max, value: p.trPx || base, mark: base, key: 2, fmt: (v) => (v === base ? `${v} · как в виде` : String(v)),
+          onInput: (v) => { p.trPx = v === base ? undefined : v; textSoon(); } }));
+        add(`<div class="pr"><span>Перевод заглавными</span><button type="button" class="sw${caps ? " on" : ""}" data-sw="trCaps" role="switch" aria-checked="${caps}" aria-label="Перевод заглавными буквами"></button></div>`
           + markRow + hlRow
-          + `<button type="button" class="pr lnk" data-go="editor" style="width:100%"><span>Тонкие настройки</span>${chev}</button>`);
+          + `<button type="button" class="pr lnk" data-go="editor" style="width:100%"><span>Тонкие настройки</span><span style="display:flex;align-items:center;gap:6px"><small>редактор стиля</small>${chev}</span></button>`);
       }
     } else if (id === "bg") {
       add(`<div class="pr"><div class="sg wide" data-seg="bgSrc" role="tablist">${[["stock", "Со стоков"], ["own", "Свои фото и видео"]].map(([v, t]) => `<button type="button" role="tab" data-v="${v}" class="${v === S.bgSrc ? "on" : ""}">${t}</button>`).join("")}</div></div>`);
@@ -1442,6 +1449,7 @@ export function mountScreen(A, H) {
     else if (d.arf != null) { p.arFont = d.arf; paintText(pin); hlWord(); plateKeep(); }
     else if (d.trf != null) { p.trFont = d.trf; paintText(pin); hlWord(); plateKeep(); }
     else if (d.mk) { p.numMark = d.mk; p.num = true; paintText(pin); hlWord(); chipsPaint(); plateKeep(); }
+    else if (d.sw === "trCaps") { const v = !(typeof p.trCaps === "boolean" ? p.trCaps : !!look().pv.tr.upper); p.trCaps = v === !!look().pv.tr.upper ? undefined : v; paintText(pin); hlWord(); plateKeep(); }
     else if (d.sw === "hl") { S.hl = !S.hl; hlWord(); plateKeep(); }
     else if (d.sw === "grain") { p.grain = !p.grain; paintFx(pin); plateKeep(); }
     else if (sg === "look") { const L = BG_LOOKS[d.v]; Object.assign(p, { bgLook: d.v, gradeAmt: L.amt, vignette: L.vig, grain: L.grain }); paintBg(pin, A.cur().i); ambientSoon(); plateFill(); }
@@ -1451,6 +1459,9 @@ export function mountScreen(A, H) {
     else if (d.go === "shots") { pause(); H.openShots(); }
     else if (d.go && PAGES[d.go]) { pause(); PAGES[d.go](); }
   });
+  // Ползунок размера ведут пальцем: текст кадра перерисовывается не чаще раза за кадр экрана.
+  let textRaf = 0;
+  const textSoon = () => { textRaf ||= requestAnimationFrame(() => { textRaf = 0; paintText(curPin()); hlWord(); }); };
   /** Перерисовать плашку, не сбивая прокрутку списков в ней. */
   function plateKeep() {
     const top = plBody.scrollTop, rows = Array.from(plBody.querySelectorAll(".hrow")).map((r) => r.scrollLeft);

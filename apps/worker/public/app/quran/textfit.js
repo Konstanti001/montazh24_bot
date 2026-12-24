@@ -4,19 +4,68 @@
 // tests/quran-textfit.test.mjs: меняя числа здесь, меняйте их и там.
 const MARKS = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g;
 const ARABIC = /[\u0600-\u06FF]/;
+const RUSSIAN = /[А-Яа-яЁё]/;
+/** Widths of the Russian letters in shares of the average letter, % (measured, see shared/textfit.ts). */
+const LETTERS = Object.fromEntries((
+  "а103 б113 в106 г86 д118 е105 ё105 ж158 з96 и118 й118 к109 л115 м137 н118 о112 п116 р116 с101 т97 у104 ф147 х104 ц120 ч109 ш163 щ167 ъ119 ы150 ь104 э102 ю156 я109 "
+  + "А111 Б104 В105 Г89 Д121 Е97 Ё97 Ж163 З98 И123 Й123 К111 Л118 М143 Н122 О123 П121 Р100 С111 Т99 У105 Ф138 Х108 Ц125 Ч112 Ш165 Щ170 Ъ120 Ы147 Ь102 Э110 Ю165 Я108 "
+  + ".52 ,51 -76 :53 ;56 !57 ?99 (67 )67 —181"
+).split(" ").map((x) => [x[0], Number(x.slice(1)) / 100]));
+/** The Arabic letters the same way: at the end of a joined part, in its middle, alone, at its start. */
+const FORMS = Object.fromEntries((
+  "بتث246,78,232,57 ن181,77,159,55 يئى189,80,192,57 جحخ176,160,166,152 دذ143,143,115,115 رز111,111,99,99 سش296,187,271,164 صض311,206,298,190 "
+  + "طظ213,166,198,151 عغ146,116,149,122 ف261,112,241,90 ق188,112,180,90 ك226,154,182,129 ل177,73,155,53 م154,129,126,106 ه128,125,121,128 "
+  + "ة128,128,102,102 وؤ125,125,117,117 اأإآٱ82,82,62,62 ء109,109,109,109 ـ50,50,50,50"
+).split(" ").flatMap((g) => { const w = g.replace(/^\D+/, "").split(",").map((x) => Number(x) / 100); return [...g.replace(/[\d,]+$/, "")].map((c) => [c, w]); }));
+/** Letters that never join the next one. */
+const ENDS = new Set("اأإآٱدذرزوؤةء");
 /** Letters of a text, vowel marks not counted. */
 export const fitLen = (text) => text.replace(MARKS, "").length;
 
 /** Height of `n` lines in heights of one: letters stretched upwards stretch the pitch of the lines too. */
 export const stackOf = (n, sy = 100) => (n > 0 ? 1 + ((n - 1) * sy) / 100 : 0);
-/** Lines the text takes in a room `room` px wide, by the measured letter widths. */
-export function realLines(text, l, room) {
-  const n = fitLen(text), w = (l.adv ? l.adv[l.upper ? 1 : 0] * l.em : 0.5) * l.px;
-  return Math.max(1, Math.ceil((n * (w * (l.sx / 100) + (ARABIC.test(text) ? 0 : l.sp))) / room));
+const seen = new Map();
+/**
+ * The words of a text in shares of the average letter. The size does not matter here, and one text is counted at many
+ * sizes and on every card of the feed, so the words of the last texts are kept.
+ */
+function wordsOf(text, upper) {
+  const key = `${upper ? 1 : 0}${text}`, had = seen.get(key);
+  if (had) return had;
+  const ar = ARABIC.test(text), list = (upper ? text.toUpperCase() : text).replace(MARKS, "").split(/\s+/).filter(Boolean), ru = !ar && RUSSIAN.test(text);
+  // The signs of a line in capitals are as small as in small letters, while the average letter is larger.
+  const sign = upper ? 0.82 : 1;
+  const share = (c, i, w) => {
+    if (ru) return (LETTERS[c] ?? 1) * (RUSSIAN.test(c) ? 1 : sign);
+    if (!ar || !FORMS[c]) return 1;
+    const next = i + 1 < w.length && !ENDS.has(c) && w[i + 1] !== "ء", prev = i > 0 && !ENDS.has(w[i - 1]) && c !== "ء";
+    return FORMS[c][prev ? (next ? 1 : 0) : next ? 3 : 2];
+  };
+  const out = { ar, letters: fitLen(text), space: ru ? 0.51 * sign : ar ? 0.65 : 1, words: list.map((w) => ({ share: [...w].reduce((s, c, i) => s + share(c, i, w), 0), n: w.length })) };
+  if (seen.size > 80) seen.clear();
+  seen.set(key, out);
+  return out;
 }
-/** The careful count with a reserve, by which a long text is made smaller. */
+/**
+ * Lines the text takes in a room `room` px wide: words are put in a line while they fit, as libass does, by the measured
+ * widths of their letters (`LETTERS`, `FORMS`; any other letter is the average one of the font).
+ */
+export function realLines(text, l, room) {
+  const t = wordsOf(text, !!l.upper), a = (l.adv ? l.adv[l.upper ? 1 : 0] * l.em : 0.5) * l.px * (l.sx / 100), sp = t.ar ? 0 : l.sp, space = t.space * a + sp;
+  const all = t.words.reduce((s, w) => s + w.share * a + w.n * sp, 0) + space * Math.max(0, t.words.length - 1);
+  // An ayah stays in one line when its letters fit it on the average and it does not leave the frame's 1000 px row
+  // (the rule «Строка 1000 px»); more lines are counted 2 % wider: a missed line would lie on the translation.
+  if (all <= room || (t.ar && t.letters * a <= room && all <= (room * 1000) / 920)) return 1;
+  let n = 1, x = 0;
+  for (const { share, n: letters } of t.words) {
+    const w = (share * a + letters * sp) * (t.ar ? 1.02 : 1);
+    if (x && x + space + w > room) { n++; x = w; } else x += (x ? space : 0) + w;
+  }
+  return t.ar ? Math.max(2, n) : n;
+}
+/** The careful count with a reserve, by which a long text is made smaller; never fewer lines than the real count. */
 export function roughLines(text, l, room) {
-  return Math.max(1, Math.ceil((fitLen(text) * l.px * (ARABIC.test(text) ? 0.34 : 0.44) * (l.sx / 100)) / room));
+  return Math.max(realLines(text, l, room), Math.ceil((fitLen(text) * l.px * (ARABIC.test(text) ? 0.34 : 0.44) * (l.sx / 100)) / room));
 }
 
 /**

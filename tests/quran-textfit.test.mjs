@@ -38,6 +38,16 @@ test("крупный перевод заглавными не выходит з�
   }
 });
 
+test("строки считаются по словам: крупный перевод заглавными не ложится на аят (стенд 2026-12-24, libass — три строки)", () => {
+  const f = FONT_CATALOG.find((x) => x.id === "Montserrat ExtraBold"), l = { px: 84, em: f.k * f.css, k: f.k, adv: FONT_ADV[f.id], sx: 100, sy: 100, sp: 0, upper: true };
+  for (const m of [shared, page]) {
+    assert.equal(m.realLines("Во имя Аллаха, Милостивого, Милосердного!", l, 920), 3);
+    assert.equal(m.realLines("Во имя Аллаха, Милостивого, Милосердного!", { ...l, px: 36, upper: false }, 920), 1);
+    assert.ok(m.roughLines("Во имя Аллаха, Милостивого, Милосердного!", l, 920) >= 3, "расчёт с запасом не меньше настоящего");
+    assert.equal(m.realLines("فَٱذْكُرُونِىٓ أَذْكُرْكُمْ وَٱشْكُرُوا۟ لِى وَلَا تَكْفُرُونِ \u06DD١٥٢", { px: 112, em: 0.603, k: 1.06, adv: [0.358, 0.358], sx: 100, sy: 100, sp: 0 }, 920), 2);
+  }
+});
+
 test("вид со стиля (`pinPreview`): копия страницы даёт то же, что сервер, у всех готовых видов и у своих стилей", () => {
   const styles = QURAN_PIN_LOOKS.map((l) => [l.id, l.style]);
   styles.push(["std", quranStdCardStyle(FACTORY_QURAN_STYLE)], ["factory", FACTORY_QURAN_STYLE]);

@@ -1,4 +1,4 @@
-import { SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, FONT_ADV, fitTexts, realLines, stackOf, type FitLine, type ZoneKey, type ZoneUnit } from "@montazher/shared";
+import { SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, FONT_ADV, fitTexts, roughLines, realLines, stackOf, type FitLine, type ZoneKey, type ZoneUnit } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -65,6 +65,11 @@ export interface TranslationLine {
 export const ARABIC_FONT = "Amiri Bold";
 
 /** Arabic vowel marks and Quran signs: they sit over letters and take no width. */
+/**
+ * A sign of stopping stands in the text of the Quran as a word of its own («وَٱلْأَرْضَ ۖ وَلَا»). At the end of a line libass drops the space
+ * together with the sign on it, so the sign is held to its word with a space that never breaks (2026-12-24).
+ */
+const holdStops = (line: string) => line.replace(/ (?=(?:\{[^}]*\})?[\u06D6-\u06DC\u06E9]+(?:[ {]|$))/g, "\u00A0");
 const MARK_RE = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g;
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -293,7 +298,7 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
     else if (num && l.numMark === "mushaf") runs.push({ open: `\\fn${MUSHAF_FONT}\\fs${fontSize(MUSHAF_FONT, l.sizePx * 0.9)}\\fsp0\\fscx${even}\\fscy${even}\\fax0`, text: num[1]!.slice(1), solo: true });
     else if (num) runs.push({ open: `\\fn${NUMBER_FONT}\\fs${nfs}\\fsp0\\fscx${even}\\fscy${even}\\fax0${markLook(nfs, even)}`, text: num[1]!, solo: true });
   });
-  return runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" ");
+  return holdStops(runs.map((r) => (r.open ? `{${r.open}}${r.text}{\\r${after}}` : r.text)).join(" "));
 }
 
 /**
@@ -384,8 +389,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const ownAvail = Math.max(200, 2 * ownBox.half - 40);
   const trAvail = () => (place === "free" ? ownAvail : avail);
   // Long text is measured closer to the real width (measured on Ayat al-Kursi: Arabic letters are narrow), with a small reserve.
-  const per = (text: string) => (!opts.fit ? 0.5 : /[\u0600-\u06FF]/.test(text) ? 0.34 : 0.44);
-  const linesOf = (text: string, l: Layer, room = avail) => Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * l.sizePx * per(text) * (l.fx.scaleX / 100)) / room));
+  const linesOf = (text: string, l: Layer, room = avail, upper = s.uppercase) => (opts.fit ? roughLines(text, fitLine(l, upper), room)
+    : Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * l.sizePx * 0.5 * (l.fx.scaleX / 100)) / room)));
   /** The text a group of words shows (a held part's empty word adds nothing). */
   const groupText = (g: Word[]) => g.map((w) => w.w).filter(Boolean).join(" ");
   const groups0 = groupWords(words, s.wordsOnScreen).map(groupText).filter(Boolean);
@@ -393,7 +398,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const mainLead = opts.fit ? 1.65 : 1.3;
   let trLines = 1, mainLines = 1, trH = 0, mainH = 0;
   const measure = () => {
-    trLines = translation ? Math.min(opts.fit ? 14 : 6, Math.max(1, ...translation.lines.map((x) => linesOf(x.text, tr, trAvail())))) : 1;
+    trLines = translation ? Math.min(opts.fit ? 14 : 6, Math.max(1, ...translation.lines.map((x) => linesOf(x.text, tr, trAvail(), !!t.uppercase)))) : 1;
     mainLines = (translation || opts.fit) && mainOn ? Math.min(opts.fit ? 10 : 4, Math.max(1, ...groups0.map((g) => linesOf(g, main)))) : 1;
     trH = Math.round(tr.sizePx * 1.5 * stackOf(trLines, opts.fit ? tr.fx.scaleY : 100) + (tr.fx.box ? tr.sizePx * 0.4 : 0));
     mainH = Math.round(main.sizePx * mainLead * stackOf(mainLines, opts.fit ? main.fx.scaleY : 100) + (main.fx.box ? main.sizePx * 0.4 : 0));
@@ -647,7 +652,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const mg = timedGroups.filter((g) => during(g[0]!.start, g.at(-1)!.end) && groupText(g));
     const tl = translation ? translation.lines.filter((x) => during(x.start, x.end)) : [];
     const mainL = Math.max(1, ...mg.map((g) => linesOf(groupText(g), main)));
-    const trL = Math.max(1, ...tl.map((x) => linesOf(x.text, tr, trAvail())));
+    const trL = Math.max(1, ...tl.map((x) => linesOf(x.text, tr, trAvail(), !!t.uppercase)));
     const mainBottom = H - subMarginV, trBottom = H - trMarginV;
     return {
       main: mainOn && (loose || mg.length) ? [mainBottom - main.sizePx * mainLead * stackOf(Math.min(mainL, mainLines), opts.fit ? main.fx.scaleY : 100), mainBottom] : null,
