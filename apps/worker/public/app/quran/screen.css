@@ -202,6 +202,8 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 :is(#app, .fs-scene) .fr .pk-under { position: absolute; left: 0; right: 0; }
 :is(#app, .fs-scene) .fr .pk-pl { line-height: 1.2; white-space: nowrap; }
 :is(#app, .fs-scene) .fr .pk-dia { font: inherit; font-family: "DejaVu Sans", "Segoe UI Symbol", system-ui, sans-serif; font-size: .7em; font-weight: 400; line-height: 0; }
+/* Резной узор подписи («Нумерация»): знак нашего шрифта узоров в 1 em подписи, без её разрядки; цвет ставит карточка. */
+:is(#app, .fs-scene) .fr .pk-orn, #app .menu.vm .pk-orn { font: inherit; font-family: "Firdaws Ornaments", "Apple Symbols", "Segoe UI Symbol", serif; font-weight: 400; font-style: normal; letter-spacing: 0; text-transform: none; }
 :is(#app, .fs-scene) .fr .pk-pline { position: relative; display: block; flex: none; height: max(1px, .3cqw); margin: 0 auto; background: linear-gradient(90deg, transparent, var(--c) 30%, var(--c) 70%, transparent); }
 :is(#app, .fs-scene) .fr .pk-pline b { position: absolute; left: 50%; top: 50%; width: 2.4cqw; height: 2.4cqw; background: var(--c); transform: translate(-50%, -50%) rotate(45deg); }
 :is(#app, .fs-scene) .fr .pk-prec { line-height: 1.2; }
@@ -593,7 +595,9 @@ body.picking .drum .dx { opacity: 1; transform: none; transition-delay: .36s; }
 #app .menu.vm .vm-list button { min-height: 52px; }
 /* «Нумерация»: в строке один пример, без названия под ним, строка 44 px (наименьшая зона нажатия по HIG). */
 #app .menu.vm .vm-lab button { min-height: 44px; }
-#app .menu.vm .vm-lab .vm-s { font-size: 16px; }
+#app .menu.vm .vm-lab .vm-s { font-size: 16px; max-width: 232px; }
+/* «Нумерация»: оформления с узорами по краям длиннее шрифтов, меню шире (на экране 320 px встаёт от края до края поля). */
+#app .menu.vm:has(.vm-lab) { width: 296px; }
 #app .menu.vm .vm-s { display: block; max-width: 188px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 1.3; font-weight: 400; color: #fff; }
 /* Арабский пример не обрезаем: у Amiri Quran и Мусхафа высокие огласовки, строка под них выше. */
 #app .menu.vm .vm-s.ar { overflow: visible; font-size: 22px; line-height: 38px; height: 38px; text-align: left; }

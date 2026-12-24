@@ -8,7 +8,7 @@ import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { softGlow } from "./softglow.js?v=20261224speed";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261223voiced";
-import { pinPreview } from "./lookpv.js?v=20261224num";
+import { pinPreview } from "./lookpv.js?v=20261224orn";
 import { mountSwap } from "./frameswap.js?v=20261224swap";
 
 /** Подпись разметки тем в строке темы барабана. */
@@ -997,10 +997,6 @@ export function mountScreen(A, H) {
    * Номер: знаки. Подпись «Сура · аят»: варианты записи («Ан-Наба · 1», «78:1», «Сура 78 · аят 1»…). Выбор виден на кадре сразу, меню остаётся открытым, пока не нажмут мимо: можно перебрать несколько.
    * У своего стиля шрифты задаёт редактор, в меню вход в него.
    */
-  // Варианты подписи «Сура · аят» в порядке списка: сначала с названием суры, потом числами. Те же, что LABEL_FORMATS в
-  // packages/shared/src/quran.ts; словами пишутся LABEL_WORD_FORMATS.
-  const LABEL_ORDER = ["name", "namepipe", "namecolon", "aya", "ayahname", "surahnum", "colon", "pipe", "slash", "dash", "dot", "diamond", "bars", "arabic"];
-  const LABEL_WORDS = ["name", "namepipe", "aya", "namecolon", "ayahname", "surahnum"];
   function viewMenu(k, r) {
     const m = mk("div", "menu vm"); m.setAttribute("role", "menu");
     const words = (t, n) => String(t || "").split(/\s+/).filter(Boolean).slice(0, n).join(" ");
@@ -1009,15 +1005,17 @@ export function mountScreen(A, H) {
       const l = look(), p = P(), pv = l.pv, smp = A.sample(), top = m.querySelector(".vm-list")?.scrollTop || 0;
       let h = "";
       if (k === "label") {
-        // Подпись «Сура · аят»: готовые варианты записи текстом этого же аята и шрифтом подписи. Словами пишутся только
-        // там, где у шрифта подписи есть кириллица, арабскими цифрами — где есть арабские: иначе ролик взял бы запасной шрифт.
-        const f = pv.label, sc = f.sc || ["cyr", "lat"], base = l.page.label || "name", cur = smp.label[p.labelFmt] ? p.labelFmt : "";
-        const can = (v) => v === base || (LABEL_WORDS.includes(v) ? sc.includes("cyr") : v !== "arabic" || sc.includes("ar"));
+        // Подпись «Сура · аят»: «как в виде» и девять оформлений с резным узором (Mi 2026-12-24: «не как можно больше
+        // комбинаций… разными шрифтами… разделитель резной»), каждое текстом этого же аята своим шрифтом, как встанет в
+        // кадре. Запись, выбранная раньше из прежнего списка перестановок, остаётся строкой, пока её не сменят.
+        const base = l.page.label || "name", cur = smp.label[p.labelFmt] ? p.labelFmt : "", decor = D.labelDecor.map((d) => d.id);
         const row = (v, own) => {
-          const on = own ? !cur || cur === base : cur === v;
-          return `<button type="button" role="menuitemradio" aria-checked="${on}" data-vl="${own ? "" : v}"><span class="l"><b class="vm-s" style="font-family:'${f.family}';font-weight:${f.weight || 400}${f.upper ? ";text-transform:uppercase" : ""}">${esc(smp.label[v])}</b>${own ? "<small>как в виде</small>" : ""}</span>${on ? tick : ""}</button>`;
+          const f = A.labelLook(pv.label, v), on = own ? !cur || cur === base : cur === v, em = (f.size || 30) * (f.em || 1), d = decor.includes(v);
+          const css = `font-family:'${f.family}';font-weight:${f.weight || 400}${d ? `;font-size:${Math.max(13, Math.round(em / 34 * 16 * 10) / 10)}px;letter-spacing:${((f.fx.sp || 0) / em).toFixed(3)}em` : ""}${f.upper ? ";text-transform:uppercase" : ""}`;
+          return `<button type="button" role="menuitemradio" aria-checked="${on}" data-vl="${own ? "" : v}"><span class="l"><b class="vm-s" style="${css}">${A.labelHTML(smp.label[v], "#fff")}</b>${own ? "<small>как в виде</small>" : ""}</span>${on ? tick : ""}</button>`;
         };
-        h += `<div class="cap">Нумерация</div><div class="vm-list vm-lab">${row(base, true)}${LABEL_ORDER.filter((v) => v !== base && can(v) && smp.label[v]).map((v) => row(v)).join("")}</div>`;
+        const kept = cur && cur !== base && !decor.includes(cur) ? [cur] : [];
+        h += `<div class="cap">Нумерация</div><div class="vm-list vm-lab">${row(base, true)}${[...kept, ...decor.filter((v) => v !== base)].map((v) => row(v)).join("")}</div>`;
       } else if (k !== "num" && l.own) {
         h += `<button type="button" role="menuitem" data-ved><span class="l"><span>Шрифты и размер</span><small>редактор стиля</small></span>${svg(I.right, "gly")}</button>`;
       } else if (k !== "num") {

@@ -1,4 +1,4 @@
-import { SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, FONT_ADV, fitTexts, roughLines, realLines, stackOf, type FitLine, type ZoneKey, type ZoneUnit } from "@montazher/shared";
+import { SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_ORNAMENTS, LABEL_SYMBOLS, ornamentColor, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, FONT_ADV, fitTexts, roughLines, realLines, stackOf, type FitLine, type ZoneKey, type ZoneUnit } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -259,6 +259,12 @@ function markWords(words: string[], l: Layer, arabicFont: string, after: string,
   // number is a word of its own here, so every number gets the sign's own look, not only the last one.
   const pieces = words.flatMap((w, i) => w.split(/(?<=\u06DD[\u0660-\u0669]+)\s+/).filter(Boolean).map((p) => [p, i] as const));
   pieces.forEach(([w0, i]) => {
+    // A carved ornament of a decorated label («Нумерация», Mi 2026-12-24): a sign of our ornament font at the label's own
+    // em (the font's em is its libass size), without the letters' spacing, in gold on a light label.
+    if (LABEL_ORNAMENTS.re.test(w0)) {
+      runs.push({ open: `\\fn${LABEL_ORNAMENTS.font}\\fs${Math.round(fontSize(l.font, l.sizePx) * own.css)}\\fsp0\\c${assColor(ornamentColor(l.color))}&`, text: w0, solo: true });
+      return;
+    }
     // The ayah's number «۝٤»: only Noto Naskh draws the round mark with the digits inside (Amiri puts them beside it).
     const num = AYAH_NUMBER_RE.exec(w0);
     const w1 = num ? w0.slice(0, num.index) : w0;

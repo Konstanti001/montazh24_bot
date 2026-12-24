@@ -164,6 +164,21 @@ export function scriptOf(word: string): Script {
  * of the line's size, the same diamond as the gold line's.
  */
 export const LABEL_SYMBOLS = { font: "DejaVu Sans", re: /^[\u25C6]+$/, scale: 0.7 } as const;
+/**
+ * The carved ornaments of the decorated labels (`LABEL_DECOR` in quran.ts): signs of our own small font (twelve signs of
+ * Noto Sans Symbols 2, scripts/label-ornaments-font.py), each already at its size and height, drawn at the label's own
+ * em. Gold on a light label (as on the try-on Mi picked from), the label's colour on a dark one, where gold is lost.
+ */
+const ORNAMENT_CHARS = "\u2756\u2766\u2767\u25C8\u{1F658}\u{1F659}\u{1F65C}\u{1F65E}\u{1F65F}\u{1F665}\u{1F666}\u{1F7D4}";
+/** `light`: from this brightness of the label's colour (0–255) its ornaments are gold. */
+export const LABEL_ORNAMENTS = { font: "Firdaws Ornaments", file: "FirdawsOrnaments-Regular.ttf", chars: ORNAMENT_CHARS, re: new RegExp(`^[${ORNAMENT_CHARS}]+$`, "u"), gold: "#E8C36A", light: 140 } as const;
+/** The colour of a label's ornaments. */
+export function ornamentColor(labelColor: string): string {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(labelColor);
+  if (!m) return LABEL_ORNAMENTS.gold;
+  const [r, g, b] = [m[1]!, m[2]!, m[3]!].map((h) => parseInt(h, 16));
+  return 0.299 * r! + 0.587 * g! + 0.114 * b! >= LABEL_ORNAMENTS.light ? LABEL_ORNAMENTS.gold : labelColor;
+}
 /** The font a word is drawn with: the chosen one if it has the letters, else the fallback for that alphabet. */
 export function fontForWord(word: string, font: string, arabicFont: string): FontInfo {
   if (LABEL_SYMBOLS.re.test(word)) return fontInfo(LABEL_SYMBOLS.font);

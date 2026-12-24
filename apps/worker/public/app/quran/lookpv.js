@@ -83,8 +83,7 @@ export function pinPreview(style, fontInfo) {
       ...(t.place === "free" ? { room: { x: t.positionX, ...(t.lineW !== undefined ? { w: t.lineW } : {}) } } : {}),
       fx: fxOut(tl), ...(t.align && t.align !== "center" ? { al: t.align } : {}) },
     // The label is always straight; its shadow, outline and glow are the line's it follows.
-    // `sc`: which letters the label's font has: the page offers only the ways to write the label this font can draw.
-    label: { ...fam(l.font === "auto" ? hd.font : l.font), sc: fontInfo(l.font === "auto" ? hd.font : l.font).scripts, color: l.color || hd.color, upper: !!l.uppercase, place: l.place, y: l.positionY, size: l.sizePx || Math.max(28, Math.round(hd.sizePx * 0.55)),
+    label: { ...fam(l.font === "auto" ? hd.font : l.font), color: l.color || hd.color, upper: !!l.uppercase, place: l.place, y: l.positionY, size: l.sizePx || Math.max(28, Math.round(hd.sizePx * 0.55)),
       fx: fxOut({ ...hd, fx: { ...hd.fx, rotate: 0, tilt: 0, turn: 0, skewY: 0, slant: 0, scaleX: 100, scaleY: 100, spacing: l.spacing || hd.fx.spacing } }) },
     rec: { ...fam(r.font), color: r.color || st.color, lang: r.lang, upper: r.uppercase, y: r.positionY, size: r.sizePx,
       fx: { ...(r.glow ? { gl: [r.glow * 0.5, r.color || st.color] } : st.outlinePx > 0 ? { ol: [Math.min(2, st.outlinePx), st.outlineColor] } : {}), ...(r.spacing ? { sp: r.spacing } : {}) } },

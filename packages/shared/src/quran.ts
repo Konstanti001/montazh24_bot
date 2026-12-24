@@ -5,6 +5,7 @@ import { CHECKED_SPLITS } from "./quran-checked.ts";
 import { QrStyleSchema } from "./qrstyle.ts";
 import { SourceCaptionSchema } from "./source-look.ts";
 import { MAX_SAY_CHARS, plainSay } from "./say.ts";
+import { type FontId, fontInfo, type LabelStyle } from "./fonts.ts";
 
 /**
  * Ветка «Коран → Reels». Текст аятов, переводы и аудио чтецов берутся из источника как есть:
@@ -43,7 +44,14 @@ export const SURAH_NAMES = [
  * the mushaf's Eastern Arabic digits.
  */
 /** «aya»: «Аль-Бакара, аят 153» словами (вид «Подпись внизу», 2026-12-17): понятно тому, кто не знает записи «2:153». */
-export const LABEL_FORMATS = ["name", "pipe", "colon", "bars", "namepipe", "dash", "diamond", "dot", "arabic", "aya", "namecolon", "slash", "ayahname", "surahnum"] as const;
+/**
+ * Decorated ways to write the label (Mi 2026-12-24: «не как можно больше комбинаций… разными шрифтами… разделитель… резной
+ * какой-то… как будто резьба по дереву»; nine picked by Mi from a try-on of twelve). Each brings its own font, size, letter
+ * spacing and case with a carved ornament; the look keeps the label's place and colour. Numbers: `LABEL_DECOR` below.
+ */
+export const LABEL_DECOR_FORMATS = ["leaf", "curls", "flower", "rhomb", "star", "chalk", "twig", "thin", "vines"] as const;
+export type LabelDecorFormat = (typeof LABEL_DECOR_FORMATS)[number];
+export const LABEL_FORMATS = ["name", "pipe", "colon", "bars", "namepipe", "dash", "diamond", "dot", "arabic", "aya", "namecolon", "slash", "ayahname", "surahnum", ...LABEL_DECOR_FORMATS] as const;
 /** Formats that write the surah's name or Russian words: their font needs Cyrillic. */
 export const LABEL_WORD_FORMATS: readonly LabelFormat[] = ["name", "namepipe", "aya", "namecolon", "ayahname", "surahnum"];
 export type LabelFormat = (typeof LABEL_FORMATS)[number];
@@ -1226,7 +1234,44 @@ export function ayahLabel(key: string, fmt: LabelFormat = "name"): string {
   if (fmt === "slash") return `${s} / ${a}`;
   if (fmt === "ayahname") return `Аят ${a} · ${name}`;
   if (fmt === "surahnum") return `Сура ${s} · аят ${a}`;
+  const decor = labelDecor(fmt);
+  if (decor) return fillLabel(decor.one, name, s!, String(a));
   return `${name} · ${a}`;
+}
+/**
+ * The decorated ways to write the label. `font`: the font it is written in; `em`: the height of its em in a 1080 px wide
+ * frame (the size Mi saw on the try-on); `sp`: space between letters, em; `upper`: in capitals; `one`: the text for one
+ * ayah, `many`: for several where a word changes («аят» → «аяты»). In the text «{name}» is the surah's name, «{s}» its
+ * number, «{a}» the ayah or ayahs; the ornaments are signs of our «Firdaws Ornaments» font (`LABEL_ORNAMENTS` in
+ * fonts.ts, scripts/label-ornaments-font.py), each a word of its own between spaces.
+ */
+export const LABEL_DECOR: Record<LabelDecorFormat, { font: FontId; em: number; sp: number; upper?: boolean; one: string; many?: string }> = {
+  leaf: { font: "Philosopher Bold", em: 34, sp: 0.04, one: "{name} \u{1F65E} {a}" },
+  curls: { font: "Yeseva One Regular", em: 32, sp: 0.04, one: "\u{1F666} {name} · {a} \u{1F665}" },
+  flower: { font: "El Messiri Bold", em: 34, sp: 0.03, one: "{name} \u2766 {a}" },
+  rhomb: { font: "Forum", em: 32, sp: 0.16, upper: true, one: "Сура {s} \u2756 аят {a}", many: "Сура {s} \u2756 аяты {a}" },
+  star: { font: "Abril Fatface", em: 38, sp: 0.06, one: "{s} \u{1F7D4} {a}" },
+  chalk: { font: "Fredericka the Great", em: 40, sp: 0.06, one: "{s} \u25C8 {a}" },
+  twig: { font: "Marck Script", em: 40, sp: 0.02, one: "{name} \u2767 {a}" },
+  thin: { font: "Tenor Sans", em: 28, sp: 0.24, upper: true, one: "\u{1F658} {name} · {a} \u{1F659}" },
+  vines: { font: "Alice Regular", em: 32, sp: 0.04, one: "\u{1F65C} {name}, аят {a} \u{1F65F}", many: "\u{1F65C} {name}, аяты {a} \u{1F65F}" },
+};
+const labelDecor = (fmt: unknown) => ((LABEL_DECOR_FORMATS as readonly unknown[]).includes(fmt) ? LABEL_DECOR[fmt as LabelDecorFormat] : undefined);
+const fillLabel = (text: string, name: string, s: number, a: string) => text.replace("{name}", name).replace("{s}", String(s)).replace("{a}", a);
+/**
+ * A decorated way to write the label as the numbers of the label's style: the size that gives its em in this font
+ * (em = size × k × css, as libass and the cards draw it) and the letter spacing in pixels.
+ */
+export function labelDecorLook(fmt: unknown): { font: FontId; sizePx: number; spacing: number; uppercase: boolean } | undefined {
+  const d = labelDecor(fmt);
+  if (!d) return undefined;
+  const f = fontInfo(d.font);
+  return { font: d.font, sizePx: Math.round(d.em / (f.k * f.css)), spacing: Math.round(d.em * d.sp * 10) / 10, uppercase: !!d.upper };
+}
+/** The label's style with the decorated way to write it: the font, size, spacing and case are its own, the rest the look's. */
+export function labelDecorStyle(label: LabelStyle, fmt: unknown): LabelStyle {
+  const d = labelDecorLook(fmt);
+  return d ? { ...label, ...d } : label;
 }
 /** The diamond between the numbers: drawn by a font that has it big enough (`LABEL_SYMBOLS` in fonts.ts). */
 export const LABEL_DIAMOND = "\u25C6";
@@ -1246,6 +1291,8 @@ export function ayahRangeLabel(from: string, to: string, fmt: LabelFormat = "nam
   if (fmt === "aya") return `${SURAH_NAMES[s1! - 1]}, аяты ${a1}–${a2}`;
   if (fmt === "ayahname") return `Аяты ${a1}–${a2} · ${SURAH_NAMES[s1! - 1]}`;
   if (fmt === "surahnum") return `Сура ${s1} · аяты ${a1}–${a2}`;
+  const decor = labelDecor(fmt);
+  if (decor) return fillLabel(decor.many ?? decor.one, SURAH_NAMES[s1! - 1]!, s1!, `${a1}–${a2}`);
   // The ayah number is the last number of the label (in «| 1:3 |» before the closing bar).
   return first.replace(new RegExp(`${a1}(\\D*)$`), `${a1}–${a2}$1`);
 }

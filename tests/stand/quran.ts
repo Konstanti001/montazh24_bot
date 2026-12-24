@@ -426,6 +426,9 @@ const FONTS: [string, number, string][] = [
   // QR-код и «Настройки → QR-код».
   ["Oswald", 600, "Oswald-SemiBold.ttf"], ["Reem Kufi", 700, "ReemKufi-Bold.ttf"], ["El Messiri", 700, "ElMessiri-Bold.ttf"], ["Cairo", 800, "Cairo-ExtraBold.ttf"],
   ["Roboto Condensed", 800, "RobotoCondensed-ExtraBold.ttf"], ["PT Sans Narrow", 700, "PTSansNarrow-Bold.ttf"], ["Montserrat", 800, "Montserrat-ExtraBold.ttf"],
+  // «Нумерация»: шрифты оформлений подписи «Сура · аят».
+  ["Philosopher", 700, "Philosopher-Bold.ttf"], ["Yeseva One", 400, "YesevaOne-Regular.ttf"], ["Abril Fatface", 400, "AbrilFatface-Regular.ttf"], ["Fredericka the Great", 400, "FrederickatheGreat-Regular.ttf"],
+  ["Marck Script", 400, "MarckScript-Regular.ttf"], ["Alice", 400, "Alice-Regular.ttf"], ["Playfair Display", 700, "PlayfairDisplay-Bold.ttf"],
 ];
 const fontsCss = FONTS.filter(([, , f]) => fs.existsSync(path.join(fontsDir, f)))
   .map(([family, weight, f]) => `@font-face{font-family:"${family}";font-weight:${weight};src:url("/stand/fonts/${f}");font-display:swap}`).join("\n");

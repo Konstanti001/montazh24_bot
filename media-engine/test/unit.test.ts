@@ -887,3 +887,19 @@ test("Quran looks: a large translation in capitals stands clear of the ayah, a s
   assert.match(small.ayah, /وَٱلْأَرْضَ\u00A0\u06D6 وَلَا/, "held with a space that never breaks");
   assert.ok(!/ [\u06D6-\u06DC]/.test(small.ayah));
 });
+
+test("ass: подпись с резным узором — шрифт и размер оформления, узор своим шрифтом в 1 em подписи, золотом", async () => {
+  const { ayahLabel, labelDecorStyle } = await import("@montazher/shared");
+  const b0 = parseBrandbook({ subtitles: { label: { color: "#D9D9D9", font: "Forum", sizePx: 42, spacing: 12, uppercase: true } } });
+  const b = { ...b0, subtitles: { ...b0.subtitles, label: labelDecorStyle(b0.subtitles.label, "thin") } };
+  const ass = buildAss([{ w: "قُلْ", start: 0, end: 1 }], b, undefined, { labels: [{ text: ayahLabel("78:1", "thin"), start: 0, end: 9 }] });
+  // Tenor Sans: 44 × 0,75 = 33 единицы libass, em = 33 × 0,855 = 28 px; разрядка 6,7 px.
+  assert.match(ass, /Style: Label,Tenor Sans,33,&H00D9D9D9,.*,100,100,6\.7,/);
+  const line = ass.split("\n").find((l) => /,Label,/.test(l) && l.startsWith("Dialogue"))!;
+  const orn = "{\\fnFirdaws Ornaments\\fs28\\fsp0\\c&H006AC3E8&}";
+  assert.ok(line.includes(`${orn}\u{1F658}{\\r`), line);
+  assert.ok(line.includes(`} АН-НАБА · 1 ${orn}\u{1F659}{\\r`), line);
+  // На тёмной подписи узор её же цвета.
+  const dark = { ...b, subtitles: { ...b.subtitles, label: { ...b.subtitles.label, color: "#2A2118" } } };
+  assert.match(buildAss([{ w: "قُلْ", start: 0, end: 1 }], dark, undefined, { labels: [{ text: ayahLabel("78:1", "leaf"), start: 0, end: 9 }] }), /\\fnFirdaws Ornaments\\fs\d+\\fsp0\\c&H0018212A&/);
+});

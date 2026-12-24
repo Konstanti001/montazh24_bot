@@ -613,3 +613,31 @@ test("перевод карточки, настроенный человеком
   assert.deepEqual(kept(moved), { ...frame, ...moved });
   assert.deepEqual(JSON.parse(JSON.stringify(kept({ trCaps: 1, trPx: 500, trUp: false }))), { ...frame, trUp: false });
 });
+
+test("подпись «Сура · аят» с резным узором: девять оформлений, текст для одного аята и для нескольких", async () => {
+  // Mi 2026-12-24: «не как можно больше комбинаций… разными шрифтами… разделитель… резной какой-то».
+  const { LABEL_DECOR_FORMATS, LABEL_FORMATS, labelDecorLook, labelDecorStyle, LabelStyleSchema, LABEL_ORNAMENTS, ornamentColor } = await import("./index.ts");
+  assert.deepEqual([...LABEL_DECOR_FORMATS], ["leaf", "curls", "flower", "rhomb", "star", "chalk", "twig", "thin", "vines"]);
+  for (const id of LABEL_DECOR_FORMATS) assert.ok((LABEL_FORMATS as readonly string[]).includes(id));
+  assert.equal(ayahLabel("78:1", "leaf"), "Ан-Наба \u{1F65E} 1");
+  assert.equal(ayahLabel("78:1", "curls"), "\u{1F666} Ан-Наба · 1 \u{1F665}");
+  assert.equal(ayahLabel("78:1", "rhomb"), "Сура 78 \u2756 аят 1");
+  assert.equal(ayahLabel("78:1", "star"), "78 \u{1F7D4} 1");
+  assert.equal(ayahLabel("78:1", "vines"), "\u{1F65C} Ан-Наба, аят 1 \u{1F65F}");
+  assert.equal(ayahRangeLabel("78:1", "78:5", "flower"), "Ан-Наба \u2766 1–5");
+  assert.equal(ayahRangeLabel("78:1", "78:5", "rhomb"), "Сура 78 \u2756 аяты 1–5");
+  assert.equal(ayahRangeLabel("78:1", "78:5", "chalk"), "78 \u25C8 1–5");
+  assert.equal(ayahRangeLabel("78:1", "78:5", "thin"), "\u{1F658} Ан-Наба · 1–5 \u{1F659}");
+  assert.equal(ayahRangeLabel("78:1", "78:5", "vines"), "\u{1F65C} Ан-Наба, аяты 1–5 \u{1F65F}");
+  // Оформление приносит шрифт, размер, разрядку и регистр; место и цвет подписи остаются от вида.
+  const own = LabelStyleSchema.parse({ place: "top", positionY: 0.07, font: "Forum", sizePx: 42, color: "#D9D9D9", uppercase: true, spacing: 12 });
+  assert.deepEqual(labelDecorStyle(own, "name"), own);
+  assert.deepEqual(labelDecorStyle(own, "leaf"), { ...own, font: "Philosopher Bold", sizePx: 50, spacing: 1.4, uppercase: false });
+  assert.deepEqual(labelDecorLook("thin"), { font: "Tenor Sans", sizePx: 44, spacing: 6.7, uppercase: true });
+  assert.equal(labelDecorLook("нет такого"), undefined);
+  assert.doesNotThrow(() => LabelStyleSchema.parse(labelDecorStyle(own, "chalk")));
+  // Узор золотой на светлой подписи, на тёмной берёт её цвет.
+  assert.equal(ornamentColor("#D9D9D9"), LABEL_ORNAMENTS.gold);
+  assert.equal(ornamentColor("#E8C36A"), LABEL_ORNAMENTS.gold);
+  assert.equal(ornamentColor("#2A2118"), "#2A2118");
+});

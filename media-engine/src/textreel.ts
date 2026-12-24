@@ -5,7 +5,7 @@ import { beatPicks,
   frameSize, parseBrandbook, pieceWords, spreadWords, textPieces, ttsPiece,
   QURAN_RECITERS, QURAN_RECITERS_AR, type BuiltinReciter, QURAN_TRANSLATIONS, type ReelLabel, TAFSIR_GAP_SEC, tafsirLang, tafsirLines, tafsirPieces, tafsirSaid, type Brandbook, type Phrase, type RenderCallback, type RenderRequest, type TextReelRequest, type TextReelSpec, type SlowMotion, SLOW_MAX, type ApiTtsProvider, type TtsKeys, type TtsOut, type Piece, type VoiceRef, type Word,
   ttsErrorText, ttsParallel, restSpeed, reelQr,
-  sourceCaptionText,
+  sourceCaptionText, labelDecorStyle,
 } from "@montazher/shared";
 import { probe, run, runOk, wasInterrupted } from "./ffmpeg.ts";
 import { FPS, musicDuckVolume, musicFades, musicInputArgs } from "./pipeline.ts";
@@ -711,6 +711,8 @@ export async function processTextJob(job: TextReelRequest, renderJob: RenderJob)
     let timing: { beats: number[]; words: number[]; holds: [number, number][]; ids?: number[][] } | undefined;
     let b = parseBrandbook(job.brandbook);
     if (spec.quran) {
+      // A decorated way to write the surah and ayah label brings its own font, size and case (`LABEL_DECOR`).
+      b = { ...b, subtitles: { ...b.subtitles, label: labelDecorStyle(b.subtitles.label, spec.quran.labelFmt) } };
       // The tafsir is voiced first (the page shows it as its own stage), then the ayahs; it is heard after them.
       const tafsir = spec.quran.tafsir ? (await cb({ status: "voicing" }), await voiceTafsir(dir, spec, job)) : null;
       if (tafsir) steps.mark("Тафсир голосом");
