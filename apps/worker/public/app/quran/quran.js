@@ -4,9 +4,9 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261221qr";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
-import { initFrame } from "./frame.js?v=20261223pick";
-import { mountScreen } from "./screen.js?v=20261223pick";
+import { capRows, mountDrum } from "./drum.js?v=20261224speed";
+import { initFrame } from "./frame.js?v=20261224speed";
+import { mountScreen } from "./screen.js?v=20261224speed";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -23,7 +23,7 @@ import { initAnalysis } from "./analysis.js?v=20261220ana2";
 import { openFactory, tailLines, webPass } from "./factory.js?v=20261223voiced";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
-import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261221qrfit";
+import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224speed";
 const KEPT = "quran-config";
 /**
  * До какой поры (мс от открытия страницы) ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне.

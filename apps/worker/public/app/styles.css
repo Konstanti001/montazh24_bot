@@ -247,12 +247,12 @@ body { background: radial-gradient(60% 34% at var(--light-x, 50%) var(--light-y,
 .logo { display: inline-block; padding: 6px 10px; font-family: "Space Grotesk", -apple-system, sans-serif; font-size: 27px; font-weight: 700; line-height: 1.1; letter-spacing: -.03em; background: linear-gradient(135deg, #f2dda9 0%, var(--accent) 72%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: var(--accent-light); user-select: none; -webkit-user-select: none; touch-action: manipulation; transition: transform .38s cubic-bezier(.18,.9,.24,1), opacity .18s ease; cursor: default; }
 .logo { cursor: pointer; display: inline-flex; align-items: center; height: 44px; white-space: nowrap; max-width: 100%; }
 /* Каждый новый шрифт логотипа появляется со своим эффектом (logofonts.js выбирает случайно). */
-.logo.fx-blur { animation: logoBlur .36s ease-out both; }
-.logo.fx-flip { animation: logoFlip .4s cubic-bezier(.2,.9,.25,1) both; }
-.logo.fx-rise { animation: logoRise .36s cubic-bezier(.2,.9,.25,1) both; }
-.logo.fx-zoom { animation: logoZoom .38s cubic-bezier(.2,1.3,.4,1) both; }
-.logo.fx-drop { animation: logoDrop .38s cubic-bezier(.2,1.2,.4,1) both; }
-.logo.fx-glow { animation: logoGlow .5s ease-out both; }
+.logo.fx-blur { animation: logoBlur .36s ease-out backwards; }
+.logo.fx-flip { animation: logoFlip .4s cubic-bezier(.2,.9,.25,1) backwards; }
+.logo.fx-rise { animation: logoRise .36s cubic-bezier(.2,.9,.25,1) backwards; }
+.logo.fx-zoom { animation: logoZoom .38s cubic-bezier(.2,1.3,.4,1) backwards; }
+.logo.fx-drop { animation: logoDrop .38s cubic-bezier(.2,1.2,.4,1) backwards; }
+.logo.fx-glow { animation: logoGlow .5s ease-out backwards; }
 @keyframes logoBlur { from { opacity: 0; filter: blur(8px); letter-spacing: .12em; } to { opacity: 1; filter: blur(0); } }
 @keyframes logoFlip { from { opacity: 0; transform: perspective(420px) rotateX(85deg); } to { opacity: 1; transform: perspective(420px) rotateX(0); } }
 @keyframes logoRise { from { opacity: 0; transform: translateY(12px); filter: blur(3px); } to { opacity: 1; transform: none; filter: blur(0); } }
@@ -453,13 +453,13 @@ main.steps, main.qmain { counter-reset: step; }
 .qe-loc { position: relative; flex: 0 0 64px; aspect-ratio: 9 / 16; border-radius: 9px; border: 1px solid rgba(255, 255, 255, .14); background: linear-gradient(#1d2538, #0b0e15); overflow: hidden; }
 .qe-loc i { position: absolute; border-radius: 2px; background: rgba(240, 215, 154, .9); transition: left .2s cubic-bezier(.2, 0, 0, 1), top .2s cubic-bezier(.2, 0, 0, 1), width .2s, height .2s; }
 .qe-note { margin-top: 6px; }
-.qe-big .pk-qr { position: relative; transform-origin: 50% 50%; animation: q1-qrIn .35s cubic-bezier(.33, 1, .68, 1) both; }
-.qe-big .pk-qr .qg { position: absolute; inset: 0; border-radius: var(--qr-r); background: rgba(18, 24, 38, .47); -webkit-backdrop-filter: blur(var(--qr-bl)); backdrop-filter: blur(var(--qr-bl)); animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) both; }
+.qe-big .pk-qr { position: relative; transform-origin: 50% 50%; animation: q1-qrIn .35s cubic-bezier(.33, 1, .68, 1) backwards; }
+.qe-big .pk-qr .qg { position: absolute; inset: 0; border-radius: var(--qr-r); background: rgba(18, 24, 38, .47); -webkit-backdrop-filter: blur(var(--qr-bl)); backdrop-filter: blur(var(--qr-bl)); animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) backwards; }
 .qe-big .pk-qr svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.qe-big .pk-qr svg > rect, .qe-big .pk-qr .qrc { animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) both; }
-.qe-big .pk-qr .qrr { animation: q1-qrRow .4s cubic-bezier(.33, 1, .68, 1) both; }
+.qe-big .pk-qr svg > rect, .qe-big .pk-qr .qrc { animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) backwards; }
+.qe-big .pk-qr .qrr { animation: q1-qrRow .4s cubic-bezier(.33, 1, .68, 1) backwards; }
 .qe-big .pk-qr.still { animation-name: q1-qrFade; }
-.qe-big .pk-qr.still .qrr { animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) both !important; }
+.qe-big .pk-qr.still .qrr { animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) backwards !important; }
 @keyframes q1-qrIn { from { transform: scale(.94); } }
 @keyframes q1-qrFade { from { opacity: 0; } }
 @keyframes q1-qrRow { from { opacity: 0; transform: translate(var(--qx, 0px), var(--qy, 0px)); } }
@@ -490,3 +490,7 @@ main.steps, main.qmain { counter-reset: step; }
 .qe-fonts button.on small { color: var(--accent); }
 .qe [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .qe-big .pk-qr, .qe-big .pk-qr * { animation-duration: .01s !important; } .qe-loc i { transition: none; } }
+
+/* Слабый телефон (класс ставит engine.js): без размытия того, что под стеклом. Видеокарта считает его заново на каждом кадре,
+   пока под стеклом что-то движется. Само стекло становится плотнее там, где без размытия мешал бы фон (screen.css). */
+html.lite *, html.lite *::before, html.lite *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }

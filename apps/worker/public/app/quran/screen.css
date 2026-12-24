@@ -75,9 +75,9 @@ body.q1 #adminSec.qmenu { position: fixed; left: 12px; right: 12px; top: calc(va
    (Mi 2026-12-21, шаги с телефона: падало сразу при открытии барабана и после выбора чтеца в нём; вуаль .95 просвечивала). */
 body.picking #app .q1m, body.picking #app .plate.in { visibility: hidden; transition: visibility 0s linear .5s; }
 
-/* Мягкий отсвет выбранного кадра за всем экраном. */
+/* Мягкий отсвет выбранного кадра за всем экраном. Размыт заранее (ambient в screen.js), без filter: на весь экран он дорогой. */
 #app .amb { position: absolute; inset: -12%; z-index: 0; pointer-events: none; }
-#app .amb canvas { position: absolute; inset: 0; width: 100%; height: 100%; filter: blur(34px) saturate(125%); opacity: 0; transition: opacity .7s ease; }
+#app .amb canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .7s ease; }
 #app .amb canvas.on { opacity: .55; }
 #app .amb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(18, 19, 22, .5), rgba(18, 19, 22, .7) 52%, rgba(18, 19, 22, .96) 82%); }
 
@@ -126,6 +126,10 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .dk .sp { flex: 0 0 calc((100% - var(--pw)) / 2 - 12px); }
 #app .dk.drag { scroll-snap-type: none; cursor: grabbing; }
 #app .ph { flex: 0 0 var(--pw); width: var(--pw); display: flex; flex-direction: column; align-items: center; gap: 8px; scroll-snap-align: center; transform-origin: 50% 50%; will-change: transform; color: var(--text); cursor: pointer; }
+/* Дальние карточки (ставит screen.js, keepNear): на экране их нет, браузер не раскладывает и не рисует их содержимое.
+   Подошла ближе — класс снимается раньше, чем её край выйдет на экран. Класс стоит внутри .pv, а не на самой карточке:
+   его смена во время свайпа не должна заново раскладывать ленту (почему — ниже, про contain: strict). */
+#app .scr.far { content-visibility: hidden; }
 /* contain: strict — всё, что меняется внутри телефона (текст, полоска времени, кнопки), не заставляет браузер заново
    раскладывать ленту. Иначе на iPhone лента во время свайпа «перепритягивается» к ближайшей карточке и дёргается. */
 #app .pv { position: relative; display: block; flex: none; width: var(--pw); height: calc(var(--pw) * 16 / 9); border-radius: calc(var(--pw) * .14); overflow: hidden; background: #000; isolation: isolate; contain: strict;
@@ -139,7 +143,7 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 
 /* Кадр внутри телефона: телефон стоит на месте, кадр занимает его целиком (9:16) или полосу (4:5, 1:1, 16:9). */
 #app .fr { position: absolute; left: 0; right: 0; z-index: 1; overflow: hidden; container-type: inline-size; background: #000; }
-#app .fr.fr-in { animation: q1-frIn .28s ease both; }
+#app .fr.fr-in { animation: q1-frIn .28s ease backwards; }
 @keyframes q1-frIn { from { opacity: .0; } to { opacity: 1; } }
 #app .fr > * { position: absolute; }
 #app .fr .pk-pbg, #app .fr .pk-pdim { inset: 0; }
@@ -215,15 +219,15 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
    «ease-out cubic» (Material 3 emphasized decelerate). Прозрачность — у самого стекла и у рисунка, а не у обёртки:
    прозрачная обёртка отрезала бы стеклу картинку под ним (backdrop root). */
 #app .fr .qrl { inset: 0; pointer-events: none; }
-#app .fr .pk-qr, .fs-infopic .pk-qr { position: absolute; pointer-events: auto; transform-origin: 50% 50%; animation: q1-qrIn .35s cubic-bezier(.33, 1, .68, 1) both; }
-#app .fr .pk-qr .qg, .fs-infopic .pk-qr .qg { position: absolute; inset: 0; border-radius: var(--qr-r); background: rgba(18, 24, 38, .47); -webkit-backdrop-filter: blur(var(--qr-bl)); backdrop-filter: blur(var(--qr-bl)); animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) both; }
+#app .fr .pk-qr, .fs-infopic .pk-qr { position: absolute; pointer-events: auto; transform-origin: 50% 50%; animation: q1-qrIn .35s cubic-bezier(.33, 1, .68, 1) backwards; }
+#app .fr .pk-qr .qg, .fs-infopic .pk-qr .qg { position: absolute; inset: 0; border-radius: var(--qr-r); background: rgba(18, 24, 38, .47); -webkit-backdrop-filter: blur(var(--qr-bl)); backdrop-filter: blur(var(--qr-bl)); animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) backwards; }
 /* Размытие под стеклом — только у выбранной карточки, у соседних стекло плотнее и без размытия. Размытие у кода
    каждой карточки (их в ленте около двадцати) пересчитывалось на каждом кадре, пока лента уменьшается под плашкой
    «Текст», «Цвет» и др., и iPhone падал в белый экран (Mi 2026-12-21). */
 #app .ph:not(.on) .fr .pk-qr .qg { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(18, 24, 38, .8); }
 #app .fr .pk-qr svg, .fs-infopic .pk-qr svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-#app .fr .pk-qr svg > rect, #app .fr .pk-qr .qrc, .fs-infopic .pk-qr svg > rect, .fs-infopic .pk-qr .qrc { animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) both; }
-#app .fr .pk-qr .qrr, .fs-infopic .pk-qr .qrr { animation: q1-qrRow .4s cubic-bezier(.33, 1, .68, 1) both; }
+#app .fr .pk-qr svg > rect, #app .fr .pk-qr .qrc, .fs-infopic .pk-qr svg > rect, .fs-infopic .pk-qr .qrc { animation: q1-qrFade .35s cubic-bezier(.33, 1, .68, 1) backwards; }
+#app .fr .pk-qr .qrr, .fs-infopic .pk-qr .qrr { animation: q1-qrRow .4s cubic-bezier(.33, 1, .68, 1) backwards; }
 /* «Анимация появления» выключена в «Настройки → QR-код»: код со строками проявляется целиком, ничего не едет (как в ролике). */
 #app .fr .pk-qr.still, .fs-infopic .pk-qr.still { animation-name: q1-qrFade; }
 #app .fr .pk-qr.still .qrr, .fs-infopic .pk-qr.still .qrr { animation-name: q1-qrFade; animation-delay: 0s !important; animation-duration: .35s; }
@@ -255,7 +259,7 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .sten .sk { background: rgba(255, 255, 255, .12); border-radius: 3cqw; }
 #app .sten svg { fill: none; stroke: rgba(255, 255, 255, .92); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
 /* Обложка аудио (формат MP3). */
-#app .mp3 { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4cqw; padding: 0 9% 12%; background: linear-gradient(#1b1c22, #0c0c0f); container-type: inline-size; animation: q1-frIn .28s ease both; }
+#app .mp3 { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4cqw; padding: 0 9% 12%; background: linear-gradient(#1b1c22, #0c0c0f); container-type: inline-size; animation: q1-frIn .28s ease backwards; }
 #app .mp3 .cov { position: relative; width: 82%; aspect-ratio: 1; border-radius: 6cqw; overflow: hidden; box-shadow: 0 6cqw 14cqw rgba(0, 0, 0, .55), 0 0 0 .5px rgba(255, 255, 255, .16); }
 #app .mp3 .cov canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #app .mp3 .cov div { position: absolute; left: 8%; right: 8%; bottom: 9%; text-align: center; font: 700 9cqw/1.15 "Amiri", serif; color: #FFF4DE; text-shadow: 0 1px 6px rgba(0, 0, 0, .6); }
@@ -300,7 +304,7 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 /* Вспышка ▶ / ❚❚ по нажатию на кадр, как в Reels. */
 #app .cr-flash { left: 50%; top: 46%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, .45); opacity: 0; pointer-events: none; }
 #app .cr-flash svg { width: 22px; height: 22px; fill: #fff; }
-#app .cr-flash.go { animation: q1-flash .6s ease both; }
+#app .cr-flash.go { animation: q1-flash .6s ease backwards; }
 @keyframes q1-flash { 0% { opacity: 0; transform: scale(.7); } 25% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.25); } }
 #app.mp3on .ph:not(.on) { opacity: .25 !important; pointer-events: none; }
 
@@ -473,7 +477,7 @@ body.picking .drum .dx { opacity: 1; transform: none; transition-delay: .36s; }
 /* Меню iOS (формат, «⋯») и подсказка над надписью кадра. */
 #app .catch { position: fixed; inset: 0; z-index: 89; }
 #app .menu { position: fixed; z-index: 90; min-width: 232px; max-width: calc(100% - 24px); border-radius: 14px; overflow: hidden; background: rgba(46, 42, 36, .8); -webkit-backdrop-filter: blur(30px) saturate(160%); backdrop-filter: blur(30px) saturate(160%);
-  box-shadow: 0 0 0 .5px rgba(255, 255, 255, .16), 0 18px 50px rgba(0, 0, 0, .5); transform-origin: var(--ox, 100%) 0; animation: q1-menuIn .24s var(--ease) both; }
+  box-shadow: 0 0 0 .5px rgba(255, 255, 255, .16), 0 18px 50px rgba(0, 0, 0, .5); transform-origin: var(--ox, 100%) 0; animation: q1-menuIn .24s var(--ease) backwards; }
 #app .menu.out { animation: q1-menuOut .14s ease-in both; }
 @keyframes q1-menuIn { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
 @keyframes q1-menuOut { to { opacity: 0; transform: scale(.7); } }
@@ -487,7 +491,7 @@ body.picking .drum .dx { opacity: 1; transform: none; transition-delay: .36s; }
 #app .menu .red { color: #FF6B5E; }
 #app .menu .tick { width: 18px; height: 18px; fill: none; stroke: var(--accent-light); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 #app .menu .gly { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--paper); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
-#app .callout { position: fixed; z-index: 91; display: flex; border-radius: 10px; background: rgba(36, 33, 28, .94); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 0 0 .5px rgba(255, 255, 255, .16), 0 8px 24px rgba(0, 0, 0, .45); animation: q1-menuIn .18s var(--ease) both; transform-origin: 50% 100%; }
+#app .callout { position: fixed; z-index: 91; display: flex; border-radius: 10px; background: rgba(36, 33, 28, .94); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 0 0 .5px rgba(255, 255, 255, .16), 0 8px 24px rgba(0, 0, 0, .45); animation: q1-menuIn .18s var(--ease) backwards; transform-origin: 50% 100%; }
 #app .callout::after { content: ""; position: absolute; left: var(--ax, 50%); bottom: -5px; width: 10px; height: 10px; margin-left: -5px; background: rgba(36, 33, 28, .94); transform: rotate(45deg); border-radius: 2px; }
 #app .callout button { position: relative; z-index: 1; min-height: 40px; padding: 0 13px; font-size: 14px; font-weight: 500; color: #fff; white-space: nowrap; }
 #app .callout button + button { box-shadow: -.5px 0 0 rgba(255, 255, 255, .2); }
@@ -496,8 +500,8 @@ body.picking .drum .dx { opacity: 1; transform: none; transition-delay: .36s; }
 .q1-toast { position: fixed; left: 0; right: 0; top: calc(5px + var(--tg-top)); z-index: 99; width: fit-content; max-width: calc(100% - 32px); min-height: 38px; margin: 0 auto; padding: 10px 18px; border-radius: 20px; font-size: 14px; line-height: 1.3; text-align: center; text-wrap: balance; color: #fff; background: rgba(46, 42, 36, .94); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 0 0 .5px rgba(255, 255, 255, .16), 0 10px 30px rgba(0, 0, 0, .45);
   opacity: 0; transform: translateY(-16px) scale(.96); transition: opacity .2s ease, transform .3s var(--ease); pointer-events: none; }
 .q1-toast.in { opacity: 1; transform: none; }
-#app .ask { position: fixed; inset: 0; z-index: 98; display: grid; place-items: center; background: rgba(0, 0, 0, .4); animation: q1-fade .2s ease both; }
-#app .ask > div { width: 280px; border-radius: 14px; background: rgba(44, 40, 32, .96); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); text-align: center; overflow: hidden; animation: q1-askIn .22s var(--ease) both; }
+#app .ask { position: fixed; inset: 0; z-index: 98; display: grid; place-items: center; background: rgba(0, 0, 0, .4); animation: q1-fade .2s ease backwards; }
+#app .ask > div { width: 280px; border-radius: 14px; background: rgba(44, 40, 32, .96); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); text-align: center; overflow: hidden; animation: q1-askIn .22s var(--ease) backwards; }
 #app .ask b { display: block; padding: 20px 16px 4px; font-size: 17px; font-weight: 600; }
 #app .ask p { margin: 0; padding: 0 16px 18px; font-size: 13px; line-height: 1.4; color: rgba(255, 255, 255, .78); }
 #app .ask button { width: 100%; min-height: 44px; border-top: .5px solid rgba(255, 255, 255, .14); color: var(--accent-light); font-size: 17px; font-weight: 600; }
@@ -572,3 +576,10 @@ body.q1 .drum.short .la { display: none; }
 #app .ck-foot { flex: none; padding: 10px 16px 12px; border-top: .5px solid rgba(255, 255, 255, .1); }
 #app .make.ck-go { display: block; width: 100%; flex: none; }
 #app .make.ck-go.over { background: rgba(255, 105, 97, .16); color: #FF6961; box-shadow: none; }
+
+/* Слабый телефон (html.lite, engine.js): стекло без размытия, поэтому плотнее. */
+html.lite #app .cr-g { background: rgba(20, 18, 14, .78); }
+html.lite #app .fr .pk-qr .qg { background: rgba(18, 24, 38, .8); }
+html.lite #app .plate { background: rgba(34, 31, 26, .97); }
+html.lite #app .menu { background: rgba(46, 42, 36, .97); }
+html.lite .ls-pop .ls-body { background: rgba(40, 36, 30, .97); }

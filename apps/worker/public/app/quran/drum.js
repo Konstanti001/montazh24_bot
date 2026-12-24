@@ -226,7 +226,7 @@ function topicList(tp, rail, onTap) {
  * подпись («руку», для озвучки); o.topicMark() — знак разметки (SVG); o.topicKey() — её ключ (ruku, qul, zuhayli: размер знака); o.nextTopicSrc() — сменить разметку. Под названием
  * суры встаёт строка с темой и её аятами (вместо «аяты N–M»), в колёсах «от»
  * и «до» черта над аятом, с которого начинается новая тема. marks() — перерисовать их, когда темы пришли.
- * Возвращает { refresh, show, hide, isOpen, setRange, marks, current }: refresh — перерисовать строку после смены фрагментов снаружи,
+ * Возвращает { refresh, show, hide, isOpen, busy, setRange, marks, current }: busy — колесо сейчас едет; refresh — перерисовать строку после смены фрагментов снаружи,
  * setRange(r) — поставить аяты текущего фрагмента (колёса доезжают сами); current() — номер этого фрагмента с 0.
  */
 export function mountDrum(o) {
@@ -398,5 +398,5 @@ export function mountDrum(o) {
   root.addEventListener("click", (e) => { if (e.target === root || e.target === box || e.target === live || e.target === caps || e.target === foot) hide(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && open) hide(); });
   load(0, false);
-  return { refresh: () => load(0, false), show, hide, isOpen: () => open, setRange: (r) => { Object.assign(R(), r); load(cur, true); o.onChange(); }, marks, current: () => cur };
+  return { refresh: () => load(0, false), show, hide, isOpen: () => open, busy: () => open && [ws, wf, wt].some((w) => w.raf || w.user), setRange: (r) => { Object.assign(R(), r); load(cur, true); o.onChange(); }, marks, current: () => cur };
 }
