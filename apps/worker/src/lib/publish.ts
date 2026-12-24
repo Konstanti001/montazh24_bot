@@ -56,6 +56,8 @@ export function platformReady(env: PublishEnv, p: Platform): boolean {
 
 /** The page of accounts, checkboxes and the queue («Публикации», Mi 2026-12-22). */
 export const panelUrl = (env: Pick<Env, "PUBLIC_URL">, jobId?: string) => `${env.PUBLIC_URL}/app/publish/${jobId ? `?job=${jobId}` : ""}`;
+/** The page of a thread of «Контент-завод». */
+export const threadUrl = (env: Pick<Env, "PUBLIC_URL">, id: string) => `${env.PUBLIC_URL}/app/factory/?cycle=${encodeURIComponent(id)}`;
 
 /** The «▶️ В YouTube · 📌 В Pinterest» row under a finished video, or null when there is nothing to show. */
 export function publishRow(env: PublishEnv, userId: number, jobId: string): InlineButton[] | null {
@@ -333,7 +335,18 @@ export function joinedStream(parts: (Uint8Array | ReadableStream<Uint8Array>)[],
   return ts.readable;
 }
 
-export interface VideoFile { body: ReadableStream<Uint8Array>; size: number }
+/** `tail`: a few bytes of ours after the file. */
+export interface VideoFile { body: ReadableStream<Uint8Array>; size: number; tail?: Uint8Array }
+/**
+ * An empty MP4 box («free», ISO/IEC 14496-12): players pass over it. With it the trial reel is not the very same file that
+ * may go out for everyone later: YouTube turns down a second upload of the same file («duplicate»).
+ */
+export function freeBox(mark: string): Uint8Array {
+  const text = new TextEncoder().encode(mark), box = new Uint8Array(8 + text.length);
+  new DataView(box.buffer).setUint32(0, box.length);
+  box.set(new TextEncoder().encode("free"), 4); box.set(text, 8);
+  return box;
+}
 
 const YT_REASONS: Record<string, string> = {
   quotaExceeded: "У YouTube закончилась дневная норма загрузок для приложения. Попробуйте завтра.",
@@ -350,14 +363,15 @@ export async function ytError(res: Response): Promise<PublishError> {
 }
 
 export interface YouTubeVideo { id: string; channelId?: string; channelTitle?: string }
-/** Resumable upload: first the video's details, then the file itself, streamed. */
-export async function uploadYouTube(access: string, file: VideoFile, meta: { title: string; description: string; privacy: "public" | "unlisted" | "private" }, f: Fetch = fetch): Promise<YouTubeVideo> {
-  const start = await f("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", {
+/** Resumable upload: first the video's details, then the file itself, streamed. `quiet`: no word to the subscribers (YouTube tells them unless asked not to). */
+export async function uploadYouTube(access: string, file: VideoFile, meta: { title: string; description: string; privacy: "public" | "unlisted" | "private"; quiet?: boolean }, f: Fetch = fetch): Promise<YouTubeVideo> {
+  const size = file.size + (file.tail?.length ?? 0);
+  const start = await f(`https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status${meta.quiet ? "&notifySubscribers=false" : ""}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${access}`,
       "Content-Type": "application/json; charset=UTF-8",
-      "X-Upload-Content-Length": String(file.size),
+      "X-Upload-Content-Length": String(size),
       "X-Upload-Content-Type": "video/mp4",
     },
     body: JSON.stringify({
@@ -371,7 +385,7 @@ export async function uploadYouTube(access: string, file: VideoFile, meta: { tit
   const put = await f(session, {
     method: "PUT",
     headers: { "Content-Type": "video/mp4" }, // the length comes from the stream
-    body: joinedStream([file.body], file.size),
+    body: joinedStream(file.tail ? [file.body, file.tail] : [file.body], size),
   });
   if (!put.ok) throw await ytError(put);
   const v = (await put.json()) as { id?: string; snippet?: { channelId?: string; channelTitle?: string } };
@@ -475,10 +489,16 @@ export interface PublicationRow {
   privacy: string | null; board_id: string | null; remote_id: string | null; url: string | null; error: string | null;
   /** The line of the queue it went out from; null: a button in the chat. */
   queue_id: string | null; checked_at: number | null; is_short: number | null; note: string | null;
+  /** «Пробный ролик» (`publish-trial.ts`): the thread it was made for. Such an upload is by the link only and is not «out». */
+  trial: string | null;
   /** The uploaded reciter of the reel and the name it stands with in the description («»: none), and where a post's number belongs. */
   reciter_id: string | null; reciter_name: string | null; account_id: string | null;
   created_at: number; updated_at: number;
 }
+/** The button of a trial reel. */
+export const TRIAL_SEND = "🔗 Отправить пробный";
+/** An upload the person may still begin. A trial that failed is sent again by the same button. */
+const canSend = (pub: Pick<PublicationRow, "status" | "trial">): boolean => pub.status === "draft" || (pub.trial !== null && pub.status === "error");
 
 export function newPubId(): string {
   return toHex(crypto.getRandomValues(new Uint8Array(8)).buffer as ArrayBuffer);
@@ -531,12 +551,14 @@ export function shortsLine(sec: number | null | undefined, format: string | null
 /** The question before the upload: YouTube for everyone or by link; Pinterest on which board. */
 export async function sendConfirm(env: Env, pub: PublicationRow, acc: AccountRow, f: Fetch = fetch): Promise<void> {
   const tg = Telegram.from(env);
+  // The person has signed in to send a trial reel: nothing to choose, it goes by the link only.
+  if (pub.trial) return void (await tg.sendMessage(pub.chat_id, "Теперь пробный ролик можно отправить. На YouTube он откроется только по ссылке, подписчики его не увидят.", [[{ text: TRIAL_SEND, callback_data: `pc:${pub.id}:unlisted` }]]));
   const job = await env.DB.prepare(`SELECT j.duration_sec, j.text_spec, p.title, json_extract(j.brandbook, '$.format') AS format FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?`)
     .bind(pub.job_id).first<{ duration_sec: number | null; text_spec: string | null; title: string | null; format: string | null }>();
   const { title } = postTexts(job?.title ?? null, job ? quranPost(job, PLATFORM_LINKS[pub.platform]) : null, pub.platform);
   const who = acc.account_name ? ` (${escapeHtml(acc.account_name)})` : "";
   // The queue or an earlier tap may have posted this reel already: say so before a second post.
-  const before = await env.DB.prepare(`SELECT url FROM publications WHERE job_id = ? AND platform = ? AND status = 'done' AND id != ? ORDER BY updated_at DESC LIMIT 1`)
+  const before = await env.DB.prepare(`SELECT url FROM publications WHERE job_id = ? AND platform = ? AND status = 'done' AND trial IS NULL AND id != ? ORDER BY updated_at DESC LIMIT 1`)
     .bind(pub.job_id, pub.platform, pub.id).first<{ url: string | null }>();
   const again = before ? `\n⚠️ Этот ролик там уже вышел${before.url ? `: <a href="${escapeHtml(before.url)}">${escapeHtml(before.url)}</a>` : ""}. Опубликуется ещё раз.\n` : "";
   if (pub.platform === "youtube") {
@@ -569,7 +591,7 @@ export async function sendConfirm(env: Env, pub: PublicationRow, acc: AccountRow
 export async function onPublishChoice(env: Env, userId: number, pubId: string, opt: string, f: Fetch = fetch): Promise<string | undefined> {
   const pub = await getPublication(env, pubId);
   if (!pub || pub.user_id !== userId) return "Публикация не найдена";
-  if (pub.status !== "draft") return pub.status === "cancelled" ? "Уже отменено" : "Уже отправлено";
+  if (!canSend(pub)) return pub.status === "cancelled" ? "Уже отменено" : "Уже отправлено";
   const tg = Telegram.from(env);
   const now = Date.now();
   if (opt === "cancel") {
@@ -607,11 +629,16 @@ export async function onPublishChoice(env: Env, userId: number, pubId: string, o
     opt = "go";
     pub.board_id = null;
   }
-  const privacy = pub.platform === "youtube" ? (opt === "public" || opt === "unlisted" ? opt : null) : opt === "go" ? "public" : null;
+  // A trial is never open to everyone, whatever the button says.
+  const privacy = pub.trial ? "unlisted" : pub.platform === "youtube" ? (opt === "public" || opt === "unlisted" ? opt : null) : opt === "go" ? "public" : null;
   if (!privacy) return undefined;
-  const r = await env.DB.prepare(`UPDATE publications SET status = 'queued', privacy = ?, updated_at = ? WHERE id = ? AND status = 'draft'`).bind(privacy, now, pub.id).run();
+  const r = await env.DB.prepare(`UPDATE publications SET status = 'queued', privacy = ?, error = NULL, updated_at = ? WHERE id = ? AND status = ?`).bind(privacy, now, pub.id, pub.status).run();
   if (!r.meta.changes) return "Уже отправлено";
   await env.RENDER_QUEUE.send({ publishId: pub.id });
+  if (pub.trial) {
+    await tg.sendMessage(pub.chat_id, "⏳ Загружаю пробный ролик на YouTube. Пришлю ссылку, когда закончу.");
+    return "Загружаю…";
+  }
   await tg.sendMessage(pub.chat_id, `⏳ Загружаю ролик в ${PLATFORM_NAMES[pub.platform]}. Пришлю ссылку, когда закончу.`);
   return "Загружаю…";
 }
@@ -646,7 +673,8 @@ async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountR
     return sendToChannel(env, acc, { bytes: () => obj.arrayBuffer(), size: obj.size, width: w, height: h, duration: job.duration_sec }, texts);
   }
   if (pub.platform === "youtube") {
-    const v = await uploadYouTube(access, { body: obj.body, size: obj.size }, { ...texts, privacy: pub.privacy === "unlisted" ? "unlisted" : "public" }, f);
+    const v = await uploadYouTube(access, { body: obj.body, size: obj.size, ...(pub.trial ? { tail: freeBox(pub.id) } : {}) },
+      { ...texts, privacy: pub.trial || pub.privacy === "unlisted" ? "unlisted" : "public", quiet: pub.trial !== null }, f);
     // An account connected before the panel had no name: the upload itself says which channel it is.
     if (!acc.account_name && v.channelTitle) {
       await env.DB.prepare(`UPDATE social_accounts SET account_name = ?, remote_id = COALESCE(remote_id, ?) WHERE user_id = ? AND platform = 'youtube'`).bind(v.channelTitle, v.channelId ?? null, pub.user_id).run();
@@ -664,6 +692,19 @@ async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountR
   return { remoteId, url: `https://www.pinterest.com/pin/${remoteId}/` };
 }
 
+/** How a trial reel ended: its link and the way to start the thread, or why it did not go up and the button to try again. */
+export async function tellTrial(env: Env, pubId: string): Promise<void> {
+  const pub = await getPublication(env, pubId);
+  if (!pub?.trial) return;
+  const url = escapeHtml(pub.url ?? "");
+  const [text, keyboard]: [string, InlineKeyboard] = pub.status === "done"
+    ? [`✅ Пробный ролик на YouTube: <a href="${url}">${url}</a>\nОн открывается только по этой ссылке: подписчики его не видят, на канале его нет. YouTube ещё несколько минут обрабатывает видео.\n\nПонравилось — откройте тред и запустите его: ролики пойдут с первой темы.`,
+      [[{ text: "🎬 Открыть тред", web_app: { url: threadUrl(env, pub.trial) } }]]]
+    : [`😔 Пробный ролик не загрузился на YouTube. ${escapeHtml(pub.error ?? "")}`,
+      (await liveAccount(env, pub.user_id, pub.platform)) ? [[{ text: "🔁 Повторить", callback_data: `pc:${pub.id}:unlisted` }]] : await connectKeyboard(env, pub.user_id, pub.platform, pub.id)];
+  await Telegram.from(env).sendMessage(pub.chat_id, text, keyboard).catch((e) => console.error("trial message", e));
+}
+
 /**
  * The queue's part: the upload itself. Never throws. The outcome of a button in the chat goes to the chat from here; a
  * reel of the publishing queue is reported once for all its platforms (`afterPublication` in `publish-queue.ts`).
@@ -673,7 +714,7 @@ export async function runPublication(env: Env, pubId: string, f: Fetch = fetch):
   if (!claimed.meta.changes) return; // already taken (a repeated queue message)
   const pub = (await getPublication(env, pubId))!;
   const name = PLATFORM_NAMES[pub.platform];
-  const say = async (text: string, keyboard?: InlineKeyboard) => { if (!pub.queue_id) await Telegram.from(env).sendMessage(pub.chat_id, text, keyboard).catch((e) => console.error("publish message", e)); };
+  const say = async (text: string, keyboard?: InlineKeyboard) => { if (!pub.queue_id && !pub.trial) await Telegram.from(env).sendMessage(pub.chat_id, text, keyboard).catch((e) => console.error("publish message", e)); };
   try {
     const job = await env.DB.prepare(`SELECT j.*, p.title AS project_title, q.title AS own_title, q.description AS own_description, ${JOB_RECITER}
         FROM jobs j JOIN projects p ON p.id = j.project_id LEFT JOIN publish_queue q ON q.id = ? WHERE j.id = ?`)
@@ -697,6 +738,7 @@ export async function runPublication(env: Env, pubId: string, f: Fetch = fetch):
     if (err.code === "reauth") await markReauth(env, pub.user_id, pub.platform);
     await say(`😔 Не получилось опубликовать в ${name}. ${escapeHtml(err.userText)}`, err.code === "reauth" ? await connectKeyboard(env, pub.user_id, pub.platform) : undefined);
   }
+  if (pub.trial) await tellTrial(env, pub.id);
 }
 
 // ---------- the file for Instagram ----------
@@ -767,7 +809,7 @@ export async function finishOAuth(env: Env, p: Platform, q: { code?: string; sta
   if (st.pub) {
     const pub = await getPublication(env, st.pub);
     const acc = await getAccount(env, st.u, p);
-    if (pub && acc && pub.user_id === st.u && pub.status === "draft") await sendConfirm(env, pub, acc, f).catch((e) => console.error("confirm after sign-in", e));
+    if (pub && acc && pub.user_id === st.u && canSend(pub)) await sendConfirm(env, pub, acc, f).catch((e) => console.error("confirm after sign-in", e));
   }
   const left = edits ? "" : " Ролики выходить будут, а менять описания вышедших бот не сможет: галочка «просмотр, изменение и удаление видео» осталась снята.";
   return { ok: true, text: `${PLATFORM_NAMES[p]} подключён${shown ? `: ${shown}` : ""}.${left}${home}`, back };

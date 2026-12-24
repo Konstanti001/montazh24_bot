@@ -8,7 +8,7 @@ import { recMp3Meta } from "./rec-mp3.ts";
 import type { Env } from "../env.ts";
 import { callbackToken, safeEqual } from "./crypto.ts";
 import { jobFileName } from "./download.ts";
-import { publishRows } from "./publish.ts";
+import { reelRows, TRIAL_LINE } from "./publish-trial.ts";
 import { jobGone, queueLine } from "./publish-queue.ts";
 import { consumeEdit, consumeRender, getJob, getProject, refundRender, type JobRow } from "./db.ts";
 import { logEvent } from "./events.ts";
@@ -379,7 +379,7 @@ export async function sendResultCopy(env: Env, job: JobRow, chatId: number): Pro
     await tg.sendAudio(chatId, blob, "🎧 Ваша озвучка.", { title: fileName.replace(/\.mp3$/, ""), performer: "ИИ-монтажёр", duration: job.duration_sec ?? undefined });
   } else {
     const { w, h } = frameSize(parseBrandbook(JSON.parse(job.brandbook)));
-    const pub = publishRows(env, job.user_id, job.id, chatId);
+    const { rows: pub } = await reelRows(env, job, chatId);
     await tg.sendVideo(chatId, blob, "🎬 Ваш ролик. Чтобы сохранить в галерею: нажмите на видео, затем ⋯ → «Сохранить видео».", pub.length ? pub : undefined,
       { width: w, height: h, duration: job.duration_sec ?? undefined, fileName });
   }
@@ -417,9 +417,9 @@ async function deliverResult(env: Env, job: JobRow): Promise<void> {
     ? "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами, например: «поменяй цифру на графике на 150% и сделай фон синим»."
     : "Ваш ролик готов. Нажмите кнопку для быстрой правки или напишите, что поменять, обычными словами.");
   // A Quran reel is changed on its page (the quick edits would rebuild it without the translation line).
-  const pub = publishRows(env, job.user_id, job.id, job.chat_id);
-  // The reel waits in the publishing queue: when and where it goes out (Mi 2026-12-22).
-  const line = await queueLine(env, job);
+  const { rows: pub, trial } = await reelRows(env, job, job.chat_id);
+  // The reel waits in the publishing queue: when and where it goes out (Mi 2026-12-22). A trial is not there: it waits for its button.
+  const line = trial ? TRIAL_LINE : await queueLine(env, job);
   const caption = line ? `${text}\n\n${line}` : text;
   const keyboard = quran ? (pub.length ? pub : undefined) : [...pub, ...quickEditKeyboard(job.id, withMotion)];
   const obj = (job.output_bytes ?? 0) < TG_UPLOAD_LIMIT ? await env.BUCKET.get(job.output_key) : null;

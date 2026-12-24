@@ -106,12 +106,13 @@ async function postNumbers(env: Env, uid: number): Promise<Map<string, number>> 
   return new Map(rows.map((r) => [r.id, r.n]));
 }
 
-/** Finished reels that are neither in the queue nor out: the last version of each project. */
+/** Finished reels that are neither in the queue nor out: the last version of each project. A thread's trial reel is not offered: the thread builds this topic again. */
 const FINISHED = `FROM jobs j JOIN projects p ON p.id = j.project_id
       WHERE j.user_id = ?1 AND j.status = 'done' AND j.output_key LIKE '%.mp4'
         AND j.id = (SELECT n.id FROM jobs n WHERE n.project_id = j.project_id AND n.status = 'done' AND n.output_key LIKE '%.mp4' ORDER BY n.created_at DESC LIMIT 1)
         AND NOT EXISTS (SELECT 1 FROM publish_queue q JOIN jobs k ON k.id = q.job_id WHERE k.project_id = j.project_id AND q.status = 'queued')
-        AND NOT EXISTS (SELECT 1 FROM publications b WHERE b.job_id = j.id AND b.status IN ('queued', 'uploading', 'done', 'error'))`;
+        AND NOT EXISTS (SELECT 1 FROM publications b WHERE b.job_id = j.id AND b.status IN ('queued', 'uploading', 'done', 'error'))
+        AND NOT EXISTS (SELECT 1 FROM publications t JOIN jobs k ON k.id = t.job_id WHERE k.project_id = j.project_id AND t.trial IS NOT NULL)`;
 const isHidden = `EXISTS (SELECT 1 FROM publish_hidden h WHERE h.job_id = j.id)`;
 /** «Готовые», or with `hidden` the ones the person took out of there («Убранные», Mi 2026-12-23); a new version comes back. */
 async function readyReels(env: Env, uid: number, hidden = false): Promise<JobBits[]> {
@@ -131,7 +132,7 @@ async function outReels(env: Env, uid: number): Promise<{ rows: OutRow[] }[]> {
     `SELECT b.*, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, ${JOB_RECITER},
             q.title AS own_title, q.description, q.lane, q.post_id
        FROM publications b JOIN jobs j ON j.id = b.job_id LEFT JOIN projects p ON p.id = j.project_id LEFT JOIN publish_queue q ON q.id = b.queue_id
-      WHERE b.user_id = ? AND b.status IN ('queued', 'uploading', 'done', 'error') ORDER BY b.updated_at DESC LIMIT 100`,
+      WHERE b.user_id = ? AND b.trial IS NULL AND b.status IN ('queued', 'uploading', 'done', 'error') ORDER BY b.updated_at DESC LIMIT 100`,
   ).bind(uid).all<OutRow>()).results;
   const by = new Map<string, OutRow[]>();
   for (const r of rows) {

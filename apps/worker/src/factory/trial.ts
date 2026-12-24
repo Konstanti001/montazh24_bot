@@ -1,0 +1,48 @@
+import { stopJob, type Env } from "./bridge.ts";
+import { AUTO_FAILED, clearPosts, updateCycle, type Cycle } from "./db.ts";
+
+/**
+ * «Пробный ролик» (Mi 2026-12-24: «отправить пробный ролик… к примеру, по закрытой ссылке»): тред с `settings.trial` ещё не
+ * запущен. Он собирает один ролик, на свою первую тему, нынешним видом и чтецом; ролик приходит в чат и ждёт кнопки
+ * владельца (`lib/publish-trial.ts`), в очередь «Публикаций» не встаёт. «Запустить тред» снимает пометку: пост пробы
+ * удаляется, и серия идёт с первой темы, будто пробы не было.
+ */
+
+/** Where the trial reel is now, for the page of the thread. */
+export interface TrialView {
+  step: "new" | "build" | "failed" | "ready" | "sending" | "error" | "out";
+  /** The address on YouTube (by the link only). */
+  url: string | null;
+  error: string | null;
+}
+interface TrialRow { state: string; why: string | null; tried: number | null; status: string | null; url: string | null; error: string | null; job: string | null }
+
+export async function trialView(env: Env, cy: Pick<Cycle, "id" | "status">): Promise<TrialView> {
+  // The post of the trial and its newest upload; the ones of an earlier trial are older than the post.
+  const r = await env.DB.prepare(
+    `SELECT f.state, f.error AS why, json_extract(f.content, '$.autoTried') AS tried, b.status, b.url, b.error, j.status AS job
+       FROM factory_posts f LEFT JOIN publications b ON b.trial = f.cycle_id AND b.created_at >= f.created_at LEFT JOIN jobs j ON j.id = b.job_id
+      WHERE f.cycle_id = ? ORDER BY f.n DESC, b.created_at DESC, b.rowid DESC LIMIT 1`,
+  ).bind(cy.id).first<TrialRow>();
+  const at = (step: TrialView["step"], error: string | null = null): TrialView => ({ step, url: r?.url ?? null, error });
+  if (!r) return at(cy.status === "draft" ? "new" : "build");
+  if (!r.status) return r.tried || r.state === "failed" || r.state === "skipped" ? at("failed", r.why?.replace(AUTO_FAILED, "") ?? null) : at("build");
+  if (r.status === "done") return at("out");
+  if (r.status === "error") return at("error", r.error);
+  if (r.status !== "draft") return at("sending");
+  return r.job === "done" ? at("ready") : r.job === "error" || !r.job ? at("failed") : at("build");
+}
+
+/** The trial leaves its thread: a build that still goes is stopped, its post is deleted. A reel that is in the chat already keeps its button. */
+export async function dropTrial(env: Env, cycleId: string): Promise<void> {
+  const rows = (await env.DB.prepare(`SELECT b.job_id FROM publications b JOIN jobs j ON j.id = b.job_id WHERE b.trial = ? AND b.status = 'draft' AND j.status NOT IN ('done', 'error')`)
+    .bind(cycleId).all<{ job_id: string }>()).results;
+  // The post goes first: a build that is being started right now finds it gone and stops itself (`autoBuild`).
+  await clearPosts(env, cycleId);
+  for (const r of rows) await stopJob(env, r.job_id).catch((e) => console.error("trial: stop", r.job_id, e));
+}
+/** The same thread makes its trial reel again: with a new look or after a build that failed. */
+export async function remakeTrial(env: Env, cy: Pick<Cycle, "id" | "settings">): Promise<void> {
+  await dropTrial(env, cy.id);
+  await updateCycle(env, cy.id, { cursor: cy.settings.start, status: "active" });
+}

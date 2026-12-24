@@ -5,6 +5,8 @@ export type CycleStatus = "draft" | "active" | "paused" | "done";
 export type PostState = "preparing" | "review" | "voiced" | "rendering" | "ready" | "published" | "skipped" | "failed";
 /** Posts that still stand before going out: they make the reserve. */
 export const RESERVE_STATES: readonly PostState[] = ["preparing", "review", "voiced", "rendering", "ready"];
+/** How the reason starts when a thread could not build a post itself. */
+export const AUTO_FAILED = "Автомонтаж не собрал ролик: ";
 /** Posts shown in the feed: the ones that wait for the owner. A post sent to be made leaves it. */
 export const FEED_STATES: readonly PostState[] = ["preparing", "review", "voiced", "failed"];
 
@@ -164,6 +166,10 @@ export async function unitMade(env: Env, cycleId: string, u: { surah: number; fr
     .bind(cycleId, u.surah, u.from, u.to).first());
 }
 
+/** Every post of a thread (its trial is over, or is made anew). */
+export async function clearPosts(env: Env, cycleId: string): Promise<void> {
+  await env.DB.prepare(`DELETE FROM factory_posts WHERE cycle_id = ?`).bind(cycleId).run();
+}
 /** Posts that may be thrown away and made anew: not sent to be made and not out. */
 export const REDO_STATES: readonly PostState[] = ["preparing", "review", "voiced", "failed", "skipped"];
 /** «Пересобрать посты» (Mi 2026-12-20): the posts in REDO_STATES are deleted; returns them (to move the cursor back). */

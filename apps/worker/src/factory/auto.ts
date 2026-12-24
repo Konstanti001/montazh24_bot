@@ -1,6 +1,6 @@
 import { isTopicsThread, SURAH_NAMES, unitLabel, type CycleSettings } from "@montazher/shared";
-import { getUser, putLane, queueReel, QuranError, reelTitle, renderQuran, type Env } from "./bridge.ts";
-import { getCycle, getPost, listPosts, updatePost, type Cycle, type Post } from "./db.ts";
+import { addTrial, getUser, putLane, queueReel, QuranError, reelTitle, renderQuran, stopJob, type Env } from "./bridge.ts";
+import { AUTO_FAILED, getCycle, getPost, listPosts, updatePost, type Cycle, type Post } from "./db.ts";
 
 /**
  * «Автомонтаж» (Mi 2026-12-23: «запустить тред, который будет публиковать ролики на автомате… надо сделать автомонтаж
@@ -38,10 +38,12 @@ export const templateRender = (cy: Pick<Cycle, "template">): Record<string, unkn
 /**
  * «Смонтировать» нажата или тред собрал ролик сам (Mi 2026-12-22): ролик поста встаёт в очередь публикаций своего
  * треда, по номеру поста. Разовый ролик идёт в общую полосу разовых. Название — тема поста, оно видно в очереди и
- * правится там; без темы его даёт подпись ролика (`quranPost`). `hold`: ролик ждёт «да» владельца.
+ * правится там; без темы его даёт подпись ролика (`quranPost`). `hold`: ролик ждёт «да» владельца. Пробный ролик в
+ * очередь не встаёт: он ждёт своей кнопки в чате (`trial.ts`).
  */
 export async function queuePost(env: Env, p: Post, jobId: string, hold = false): Promise<void> {
   const cy = (await getCycle(env, p.cycleId, null))!;
+  if (cy.settings.trial) return addTrial(env, p.userId, jobId, cy.id);
   const once = Boolean(cy.settings.once);
   if (!once) await putLane(env, p.userId, cy.id, laneOf(cy));
   const theme = once ? "" : p.content.theme?.title ?? "";
@@ -71,7 +73,8 @@ const topicFrame = (cy: Pick<Cycle, "settings">, render: Record<string, unknown>
 /** The reel's name in «Мои проекты»: its topic with the place in the Quran, or the thread with the number of the post. */
 const reelName = (cy: Pick<Cycle, "name" | "settings">, p: Post): string => {
   const theme = isTopicsThread(cy.settings) ? p.content.theme?.title : "";
-  return theme ? `${theme} · ${SURAH_NAMES[p.surah - 1] ?? ""} ${unitLabel(p).split(":")[1]}` : `${cy.name} №${p.n}`;
+  // The thread makes this topic once more after its trial: the two reels are told apart by the name.
+  return `${cy.settings.trial ? "Пробный · " : ""}${theme ? `${theme} · ${SURAH_NAMES[p.surah - 1] ?? ""} ${unitLabel(p).split(":")[1]}` : `${cy.name} №${p.n}`}`;
 };
 /**
  * Builds the reel of a post that is ready to be made. False: not this post's turn (not a reading post, the look has no
@@ -87,12 +90,14 @@ export async function autoBuild(env: Env, cy: Cycle, post: Post): Promise<boolea
   // Two turns of the engine may come at once: only the one that takes the post builds it.
   const took = await env.DB.prepare(`UPDATE factory_posts SET state = 'rendering', updated_at = ? WHERE id = ? AND state = 'review'`).bind(Date.now(), post.id).run();
   if (!took.meta.changes) return false;
-  const fail = (why: string) => updatePost(env, post.id, { state: "review", error: `Автомонтаж не собрал ролик: ${why}`, content: { ...post.content, autoTried: true } });
+  const fail = (why: string) => updatePost(env, post.id, { state: "review", error: `${AUTO_FAILED}${why}`, content: { ...post.content, autoTried: true } });
   try {
     const visuals = { ...((render.visuals ?? {}) as Record<string, unknown>), picked: Array.isArray(post.content.picked) ? post.content.picked.slice(0, 40) : [] };
     const r = await renderQuran(env, user, { ...render, visuals, ...topicFrame(cy, render), ranges: [{ surah: post.surah, from: post.from, to: post.to }], title: reelName(cy, post), output: "reel" });
     const jobId = r.json.jobId;
     if (r.status !== 200 || typeof jobId !== "string") { await fail(String(r.json.detail ?? DETAIL[String(r.json.error)] ?? r.json.error ?? "не получилось")); return false; }
+    // While the build was being set up the owner may have started the thread or asked for another trial: this one is nobody's.
+    if (!(await getPost(env, post.id, null))) { await stopJob(env, jobId); return false; }
     await updatePost(env, post.id, { state: "ready", error: null });
     await queuePost(env, post, jobId, cy.settings.check);
     return true;

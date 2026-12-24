@@ -163,6 +163,8 @@ test("неизвестный чтец получил имя: сколько ро
   await s.youtube(EDIT);
   s.job("a"); s.job("b"); s.job("m", { reciter: "ar.alafasy" });
   s.out("a", "youtube", "va"); s.out("a", "telegram", "7"); s.out("b", "youtube", "vb"); s.out("b", "instagram", "18");
+  // «Пробный ролик» по закрытой ссылке вышедшим не считается: про него бот не спрашивает.
+  s.job("t"); s.out("t", "youtube", "vt"); s.db.prepare(`UPDATE publications SET trial = 'cy' WHERE remote_id = 'vt'`).run();
   assert.deepEqual((await s.json("/renames")).renames, []);
   s.rename(NAME);
   const [g] = (await s.json("")).renames;

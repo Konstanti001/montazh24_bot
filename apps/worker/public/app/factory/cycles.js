@@ -146,7 +146,20 @@ function showCheck() {
 // Mi 2026-12-24: «начать публикацию Корана по темам… если такого треда ещё нету, то надо сделать». Тред чтения с
 // автомонтажом, у которого всё, кроме нужного на запуске, уже выбрано: короткая тема — один ролик, её название стоит в
 // кадре и в подписи. Дальше к нему добавятся слои: перевод, тафсир, ролик без чтения.
-const topicsWait = (c, pipe) => c.counts.check + c.counts.failed + (pipe?.lanes?.[c.id]?.hold || 0);
+const topicsWait = (c, pipe) => c.counts.check + c.counts.failed + (pipe?.lanes?.[c.id]?.hold || 0) + (c.trial?.step === "ready" ? 1 : 0);
+/**
+ * «Пробный ролик» (Mi 2026-12-24: «отправить пробный ролик… к примеру, по закрытой ссылке»): тред, который ещё не
+ * запущен, собирает один ролик на первую тему. Где он сейчас: отметка шага, слова на странице треда, коротко в списке.
+ */
+const TRIAL_STEP = {
+  new: ["", () => "соберётся, когда одобрите вид", "ждёт вида"],
+  build: ["now", () => "собирается, через несколько минут придёт в чат бота", "собирается"],
+  failed: ["warn", (why) => (why ? `не собрался. ${why}` : "не собрался: нажмите ниже «Собрать пробный ещё раз»"), "не собрался"],
+  ready: ["now", () => "ждёт вас в чате бота: посмотрите и нажмите «Отправить пробный»", "ждёт вас в чате бота"],
+  sending: ["now", () => "загружается на YouTube, ссылку пришлёт бот", "загружается на YouTube"],
+  error: ["warn", (why) => `не загрузился на YouTube.${why ? ` ${why.replace(/[^.!?]$/, "$&.")}` : ""} Повторить можно в чате бота`, "не загрузился на YouTube"],
+  out: ["done", () => "на YouTube, открывается только по ссылке", "на YouTube по ссылке"],
+};
 const ofTopics = (n) => plural(n, "темы", "тем", "тем");
 async function showTopics() {
   setPageBack(() => nav("/app/factory/"));
@@ -157,7 +170,7 @@ async function showTopics() {
   if (!split(d.cycles).topics.length) return showNewTopics();
   return listView(({ cycles, pipe }) => {
     root.innerHTML = head("Коран по темам")
-      + `<div class="grp">${split(cycles).topics.map((c) => `<a class="li" href="?cycle=${esc(c.id)}"><i class="dot ${STATUS[c.status][0]}"></i><span class="nm">${nb(c.name)}<small>${esc(`${STATUS[c.status][1]} · вышло ${c.counts.out} из ${c.topics?.total ?? 0} ${ofTopics(c.topics?.total ?? 0)}`)}</small></span>${bdg(topicsWait(c, pipe))}${chev}</a>`).join("")}</div>`
+      + `<div class="grp">${split(cycles).topics.map((c) => `<a class="li" href="?cycle=${esc(c.id)}"><i class="dot ${c.trial ? "wait" : STATUS[c.status][0]}"></i><span class="nm">${nb(c.name)}<small>${esc(c.trial ? `Пробный ролик ${TRIAL_STEP[c.trial.step][2]}` : `${STATUS[c.status][1]} · вышло ${c.counts.out} из ${c.topics?.total ?? 0} ${ofTopics(c.topics?.total ?? 0)}`)}</small></span>${bdg(topicsWait(c, pipe))}${chev}</a>`).join("")}</div>`
       + `<button type="button" class="make" data-nav="?s=topics&new=1">Новый тред</button>`;
   });
 }
@@ -178,14 +191,16 @@ async function showNewTopics() {
   setPageBack(() => nav("/app/factory/"));
   const [M, T, home] = await Promise.all([meta(), loadTopics(), HOME ? Promise.resolve(HOME) : loadHome().catch(() => null)]);
   if (my !== turn) return;
-  const threads = split(home?.cycles || []).topics, pipe = home?.pipe ?? null;
-  if (threads.length) setPageBack(() => nav("?s=topics"));
+  const all = split(home?.cycles || []).topics, pipe = home?.pipe ?? null;
+  if (all.length) setPageBack(() => nav("?s=topics"));
+  // Тред с пробным роликом ещё не идёт: его темы свободны.
+  const threads = all.filter((c) => !c.trial);
   const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
   const to = pipe?.platforms.length ? pipe.platforms.map((x) => PLATFORM[x]).join(", ") : "не подключены";
   // С 30-го джуза: темы самые короткие и знакомые, с Ан-Наба Mi и просил начать. Следующий тред — джуз перед начатым.
   const first = Math.min(115, ...threads.map((c) => c.settings.start.surah)), till = first > 1 ? first - 1 : 114;
   const from = threads.length && first > 1 ? M.juz.filter(([s]) => s <= till).pop()[0] : 78;
-  root.innerHTML = head(threads.length ? "Новый тред" : "Коран по темам")
+  root.innerHTML = head(all.length ? "Новый тред" : "Коран по темам")
     + `<p class="lead">Одна тема — один короткий ролик. Чтец читает её аяты, название темы стоит в кадре.</p>`
     + `<div class="sec">Темы</div><div class="grp">`
     + `<label class="li"><span class="nm">Начать с суры</span><select id="sSurah">${opt(surahs, from)}</select></label>`
@@ -193,11 +208,12 @@ async function showNewTopics() {
     + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt(surahs, till)}</select></label></div>`
     + `<div class="note" id="tNote"></div>`
     + reciterRow(M)
-    + `<div class="sec">Расписание</div><div class="grp">${planRows(M.defaults.times)}`
+    + `<div class="sec">Расписание</div><div class="grp">${planRows(M.defaults.times, true)}`
     + `<a class="li" href="/app/publish/?from=factory"><span class="nm">Площадки</span><span class="val">${esc(to)}</span>${chev}</a></div>`
+    + `<div class="note" id="toNote">Пробный уйдёт только на YouTube по закрытой ссылке: подписчики его не увидят. На все площадки выходит серия.</div>`
     + `<div class="sec">Выход</div><div class="grp">${toggle("nCheck", true, "Проверка перед выходом", "ролик выходит только после вашего «да»")}</div>`
     + `<button type="button" id="create" class="make">Дальше: выбрать вид</button>`
-    + `<div class="note">После вида тред запустится сам, первый ролик соберётся через несколько минут.</div>`;
+    + `<div class="note" id="goNote"></div>`;
   const place = () => {
     const s = Number($("sSurah").value), k = Number($("sTopic").value) || 0, e = Number($("eSurah").value);
     let n = T[s - 1].length - k;
@@ -209,10 +225,14 @@ async function showNewTopics() {
     $("sTopic").innerHTML = opt(list.map(([from, name], i) => { const till = (list[i + 1]?.[0] ?? last + 1) - 1; return [i, `${from}${till > from ? `–${till}` : ""} · ${name}`]; }), 0);
   };
   const paint = () => {
-    const p = place(), many = paintPlan(), days = Math.ceil(p.n / many);
+    const p = place(), many = paintPlan(), days = Math.ceil(p.n / many), trial = isTrial();
+    $("toNote").hidden = !trial;
+    $("goNote").textContent = trial ? "После вида соберётся один ролик и придёт вам в чат бота. Посмотрите его и отправьте кнопкой под ним. Понравится — запустите весь тред одной кнопкой."
+      : "После вида тред запустится сам, первый ролик соберётся через несколько минут.";
     const same = threads.find((c) => c.status !== "done" && seq(c.settings.start) <= seq(p.end) && seq(p.start) <= seq(c.settings.end || { surah: 114, ayah: 6 }));
     $("tNote").innerHTML = !p.n ? '<span class="warn">Последняя сура стоит раньше первой.</span>'
-      : `${p.n} ${plural(p.n, "тема", "темы", "тем")} — столько же роликов. ${perDay(many)} хватит на ${howLong(days)}.`
+      : (trial ? `Пробный ролик выйдет на первую тему: «${esc(T[p.s - 1][p.k][1])}». Всего в треде ${p.n} ${plural(p.n, "тема", "темы", "тем")}.`
+        : `${p.n} ${plural(p.n, "тема", "темы", "тем")} — столько же роликов. ${perDay(many)} хватит на ${howLong(days)}.`)
         + (same ? ` <span class="warn">Часть этих тем уже идёт в треде «${esc(same.name)}».</span>` : "");
   };
   fillTopics(); paint();
@@ -221,7 +241,7 @@ async function showNewTopics() {
   $("create").onclick = async () => {
     const p = place(), bad = p.n ? planError() : "Последняя сура стоит раньше первой"; if (bad) return toast(bad);
     const reciter = $("nReciter").value || null;
-    const st = { ...M.defaults, ...planOf(), ahead: TOPICS_AHEAD, start: p.start, end: p.e < 114 ? p.end : null, reciter, read: true, step: "ruku", stepN: 1, cut: "topics", auto: true, check: $("nCheck").checked, once: null, pick: false };
+    const st = { ...M.defaults, ...planOf(), ahead: TOPICS_AHEAD, start: p.start, end: p.e < 114 ? p.end : null, reciter, read: true, step: "ruku", stepN: 1, cut: "topics", auto: true, check: $("nCheck").checked, once: null, pick: false, trial: isTrial() };
     const name = `Коран по темам: ${p.s === p.e ? M.surahs[p.s - 1].name : `суры ${p.s}–${p.e}`}`;
     keepReciter(reciter);
     $("create").disabled = true;
@@ -247,23 +267,28 @@ function reciterRow(M) {
 const keepReciter = (reciter) => { try { localStorage.setItem(NEW_LAST, JSON.stringify({ reciter })); } catch { /* закрытое хранилище */ } };
 /**
  * Строки расписания: сколько роликов в день (Mi 2026-12-24: «там надо сделать выбор») и время каждого. Поменяли число —
- * `paintPlan` ставит времена сам, а то, что владелец поставил своими руками, оставляет. `planOf` их читает.
+ * `paintPlan` ставит времена сам, а то, что владелец поставил своими руками, оставляет. `planOf` их читает. `trial`: первым
+ * в том же выборе стоит «Пробный ролик» (Mi 2026-12-24: «время убирается, площадки остаются»), у него времени выхода нет.
  */
-const planRows = (times) => `<label class="li wide"><span class="nm">Роликов в день</span><select id="perDay" data-was="${times.length}">${opt(DAY_TIMES.map((_, i) => [i + 1, i + 1]), times.length)}</select></label>`
+const TRIAL = "trial";
+const planRows = (times, trial) => `<label class="li wide"><span class="nm">Роликов в день</span><select id="perDay" data-was="${times.length}">${opt([...(trial ? [[TRIAL, "Пробный ролик"]] : []), ...DAY_TIMES.map((_, i) => [i + 1, i + 1])], times.length)}</select></label>`
   + DAY_TIMES.map((_, i) => `<label class="li"><span class="nm"></span><input data-slot type="time" value="${esc(times[i] || "")}" /></label>`).join("");
 /** Времена, которые стоят в форме; стёртое время — снова наше. */
 const slotsOf = (n) => { const v = [...root.querySelectorAll("[data-slot]")].slice(0, n).map((x) => x.value); return v.every(Boolean) ? v : dayTimes(n, v.filter(Boolean)); };
-/** Показывает столько времён, сколько роликов в день, и отдаёт это число. */
+const isTrial = () => $("perDay").value === TRIAL;
+/** Сколько роликов в день поставлено; пока выбран пробный — прежнее число: с ним тред потом и запустят. */
+const planN = () => Number(isTrial() ? $("perDay").dataset.was : $("perDay").value);
+/** Показывает столько времён, сколько роликов в день, и отдаёт это число; у пробного ролика времён нет — 0. */
 function paintPlan() {
-  const sel = $("perDay"), n = Number(sel.value), was = Number(sel.dataset.was), slots = [...root.querySelectorAll("[data-slot]")];
-  if (n !== was) {
+  const sel = $("perDay"), n = isTrial() ? 0 : planN(), was = Number(sel.dataset.was), slots = [...root.querySelectorAll("[data-slot]")];
+  if (n && n !== was) {
     dayTimes(n, ownTimes(slotsOf(was))).forEach((t, i) => { slots[i].value = t; });
     sel.dataset.was = n;
   }
   slots.forEach((x, i) => { const li = x.closest(".li"); li.hidden = i >= n; li.firstChild.textContent = n > 1 ? `${i + 1}-й ролик` : "Время выхода"; });
   return n;
 }
-const planError = () => { const t = slotsOf(Number($("perDay").value)); return new Set(t).size < t.length ? "Два ролика стоят на одно время. Поменяйте одно из них" : ""; };
+const planError = () => { const t = isTrial() ? [] : slotsOf(planN()); return new Set(t).size < t.length ? "Два ролика стоят на одно время. Поменяйте одно из них" : ""; };
 function showThreads() {
   setPageBack(() => nav("/app/factory/"));
   return listView(({ cycles }) => {
@@ -377,7 +402,7 @@ function ayahsError(M, st) {
 }
 /** Расписание: время выхода — часы этого телефона, в «Публикациях» ролики стоят по нему же (Mi 2026-12-22). */
 const planOf = () => ({
-  times: slotsOf(Number($("perDay").value)).sort(),
+  times: slotsOf(planN()).sort(),
   tz: -new Date().getTimezoneOffset(), ahead: Number($("ahead")?.value) || 7,
 });
 
@@ -517,12 +542,25 @@ function juzEnd(M, j) {
  * Путь треда (Mi 2026-12-23: «сделать один тред, довести его до финала… чтобы ты мне подсказал, с чего начать»): пять
  * шагов от вида до выхода в соцсети. У каждого видно, сделан он, ждёт владельца или мешает выходу, и куда нажать.
  */
+const step = (mk, title, sub, href, pill = "") => `<${href ? `a href="${href}"` : "div"} class="rs"><i class="mk ${mk}"></i><span class="nm">${title}<small>${sub}</small></span>${pill || (href ? chev : "")}</${href ? "a" : "div"}>`;
+/** Первый шаг любого треда: вид, общий на все его ролики, и кто читает. */
+function lookStep(c, M) {
+  const reciter = M?.reciters.find((r) => r.id === c.reciter)?.title || "";
+  return step(c.hasTemplate ? "done" : "now", "Чтец и вид", c.hasTemplate ? esc([reciter, "шрифт, фон, подписи"].filter(Boolean).join(" · ")) : "выберите готовый вид и нажмите «Одобрить»", `/app/quran/?cycle=${esc(c.id)}&tpl=1`);
+}
+/** Путь до запуска: вид, один ролик по закрытой ссылке и «Запустить тред» с выбором, сколько роликов в день. */
+function trialRoad(c, M) {
+  const t = c.trial, [mk, text] = TRIAL_STEP[t.step];
+  return `<div class="road">${lookStep(c, M)}`
+    + step(mk, "Пробный ролик", esc(text(t.error)), t.step === "out" && t.url ? esc(t.url) : "")
+    + step(t.step === "out" ? "now" : "", "Запуск", "выберите ниже, сколько роликов в день, и нажмите «Запустить тред»")
+    + `</div>`;
+}
 function roadHtml(c, pipe, M) {
+  if (c.trial) return trialRoad(c, M);
   const k = c.counts, fresh = c.status === "draft", read = !!c.settings.read;
   const lane = pipe?.lanes?.[c.id] || { queued: 0, hold: 0, nextAt: null };
-  const reciter = M?.reciters.find((r) => r.id === c.reciter)?.title || "";
   const times = listTimes(c.settings.times);
-  const step = (mk, title, sub, href, pill = "") => `<${href ? `a href="${href}"` : "div"} class="rs"><i class="mk ${mk}"></i><span class="nm">${title}<small>${sub}</small></span>${pill || (href ? chev : "")}</${href ? "a" : "div"}>`;
   const todo = k.check + k.failed;
   const posts = fresh ? ["", "появятся после запуска"]
     : todo ? ["now", `${todo} ${plural(todo, "ждёт", "ждут", "ждут")} вас${k.preparing ? ` · готовится ${k.preparing}` : ""}`]
@@ -544,8 +582,7 @@ function roadHtml(c, pipe, M) {
     : !pipe.platforms.length ? ["warn", "площадки не подключены"]
       : !pipe.auto ? ["warn", "расписание выключено: ролики сами не выходят"]
         : ["done", `сам, каждый день в ${esc(times)} · ${pipe.platforms.map((p) => PLATFORM[p]).join(", ")}${k.out ? ` · вышло ${k.out}` : ""}`];
-  return `<div class="road">`
-    + step(c.hasTemplate ? "done" : "now", "Чтец и вид", c.hasTemplate ? esc([reciter, "шрифт, фон, подписи"].filter(Boolean).join(" · ")) : "выберите готовый вид и нажмите «Одобрить»", `/app/quran/?cycle=${esc(c.id)}&tpl=1`)
+  return `<div class="road">${lookStep(c, M)}`
     + step(fresh ? (c.hasTemplate ? "now" : "") : "done", "Настройки", fresh ? "проверьте ниже и запустите тред" : `${STATUS[c.status][1].toLowerCase()}${c.topics?.next[0]?.name ? ` · дальше тема «${esc(c.topics.next[0].name)}»` : c.next ? ` · следующий пост с аята ${esc(c.next)}` : ""}`, "",
       c.status === "active" ? `<button type="button" class="pill" id="pauseTop">Пауза</button>` : c.status === "paused" ? `<button type="button" class="pill gold" id="resumeTop">Продолжить</button>` : "")
     + (auto ? step(auto[0], "Автомонтаж", auto[1], fresh ? "" : `/app/quran/?cycle=${esc(c.id)}`) : step(posts[0], read ? "Монтаж" : "Проверка, озвучка, монтаж", posts[1], fresh ? "" : `/app/quran/?cycle=${esc(c.id)}`))
@@ -572,10 +609,12 @@ async function showCycle(id) {
   const topics = isTopics(c), list = topics ? "?s=topics" : "?s=threads";
   setPageBack(() => nav(list));
   const s = c.settings, fresh = c.status === "draft";
+  // Пробный ролик: тред собирает его до запуска, поэтому страница та же, что у незапущенного, с «Запустить тред».
+  const trial = !!c.trial, idle = fresh || trial;
   const surahs = M.surahs.map((x) => [x.n, `${x.n}. ${x.name}`]);
   const stepVal = s.step === "ayahs" ? String(s.stepN) : s.step;
   const books = new Set(c.books);
-  const started = c.counts.check + c.counts.preparing + c.counts.failed + c.counts.ready + c.counts.out + c.counts.skipped > 0;
+  const started = !trial && c.counts.check + c.counts.preparing + c.counts.failed + c.counts.ready + c.counts.out + c.counts.skipped > 0;
   root.innerHTML = head(c.name)
     + roadHtml(c, home?.pipe ?? null, M)
     + `<div class="sec">Настройки</div>`
@@ -618,9 +657,11 @@ async function showCycle(id) {
       + `<label class="li"><span class="nm">Запас, дней</span><input id="ahead" type="number" inputmode="numeric" min="1" max="30" value="${s.ahead}" /></label>`
       + `<div id="autoPart">` + toggle("auto", s.auto, "Автомонтаж", "тред сам собирает ролики и ставит их в очередь")
       + toggle("check", s.check !== false, "Проверка перед выходом", "ролик выходит только после вашего «да»") + `</div>`
-      + `<div class="note">Бот держит готовыми ролики на столько дней вперёд. Ролик выходит в это время по часам вашего телефона, если в «Публикациях» включено расписание.</div>`, fresh)
-    + (fresh ? `<button type="button" id="save" class="make">Запустить тред</button>` : `<div class="savebar" id="savebar"><button type="button" id="save" class="make">Сохранить настройки</button></div>`)
-    + (fresh ? "" : `<div class="sec">Управление</div><div class="grp">`
+      + `<div class="note">Бот держит готовыми ролики на столько дней вперёд. Ролик выходит в это время по часам вашего телефона, если в «Публикациях» включено расписание.</div>`, idle)
+    + (idle ? `<button type="button" id="save" class="make">Запустить тред</button>` : `<div class="savebar" id="savebar"><button type="button" id="save" class="make">Сохранить настройки</button></div>`)
+    + (trial ? (fresh ? "" : `<div class="note">Ролики пойдут с первой темы: пробный её не занимает.</div>`
+      + `<div class="sec">Пробный ролик</div><div class="grp"><button type="button" class="li" id="again"><span class="nm">Собрать пробный ещё раз<small>та же тема, с нынешним видом и чтецом</small></span></button></div>`) : "")
+    + (idle ? "" : `<div class="sec">Управление</div><div class="grp">`
       + `<button type="button" class="li" id="more"><span class="nm">${topics ? "Собрать ещё один ролик сейчас" : "Подготовить ещё один пост сейчас"}</span></button>`
       + (c.auto
         ? `<button type="button" class="li" id="restart"><span class="nm">Собрать ролики заново<small>те, что ждут вашего «да» или ещё не собраны, выйдут с нынешним видом и чтецом</small></span></button>`
@@ -649,7 +690,7 @@ async function showCycle(id) {
     const eS = Number($("eSurah").value), n = picked().length;
     $("sum-name").textContent = "";
     $("sum-kind").textContent = read ? "Только чтение" : mode?.title || "";
-    $("sum-ayahs").textContent = topics ? `вышло ${c.counts.out} из ${c.topics?.total ?? 0}` : `${M_NAME(Number($("sSurah").value))} ${$("sAyah").value || 1} – ${eS ? `${M_NAME(eS)} ${$("eAyah").value || M.surahs[eS - 1].ayahs}` : "конец Корана"}`;
+    $("sum-ayahs").textContent = trial ? `${c.topics.total} ${plural(c.topics.total, "тема", "темы", "тем")}` : topics ? `вышло ${c.counts.out} из ${c.topics?.total ?? 0}` : `${M_NAME(Number($("sSurah").value))} ${$("sAyah").value || 1} – ${eS ? `${M_NAME(eS)} ${$("eAyah").value || M.surahs[eS - 1].ayahs}` : "конец Корана"}`;
     $("sum-books").textContent = `${n} ${plural(n, "книга", "книги", "книг")}`;
     $("sum-plan").textContent = `${many > 2 ? `${many} в день` : listTimes(planOf().times)} · запас ${$("ahead").value || 7} дн.${read && !topics && $("auto").checked ? " · автомонтаж" : ""}`;
   };
@@ -668,13 +709,13 @@ async function showCycle(id) {
       mode: $("mode").value, tags: [...tags], prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
       ...(read && !WHOLE_CUTS.includes($("cut").value) ? { step: "ruku" } : { step: step === "ruku" || step === "themes" ? step : "ayahs", stepN: step === "ruku" || step === "themes" ? 1 : Number(step) }),
       books: booksTouched ? picked() : [], lessonBooks: [...root.querySelectorAll("[data-lesson]")].filter((b) => b.checked).map((b) => b.dataset.lesson),
-      once: null, read, lib: $("lib").checked,
+      once: null, read, lib: $("lib").checked, trial: false,
     };
   };
   // «Сохранить» видна, только когда что-то поменяли: сравниваем с тем, что пришло с сервера.
   const snap = () => JSON.stringify([$("name").value.trim(), $("about").value.trim(), collect()]);
   let was = "";
-  const dirty = () => { if (fresh) return; const d = snap() !== was; $("savebar").classList.toggle("show", d); root.classList.toggle("dirty", d); };
+  const dirty = () => { if (idle) return; const d = snap() !== was; $("savebar").classList.toggle("show", d); root.classList.toggle("dirty", d); };
   paint(); paintTags(); was = snap();
   root.oninput = () => { paint(); dirty(); };
   root.onchange = () => { paint(); dirty(); };
@@ -720,12 +761,14 @@ async function showCycle(id) {
     $("save").disabled = true;
     try {
       const r = await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ name: $("name").value, about: $("about").value, settings: st }) });
-      if (fresh && r.status === "active") toast("Тред запущен. Первые посты появятся в ленте через несколько минут"); else if (c.hasTemplate || !fresh) toast("Сохранено");
+      if (trial && r.status === "active") toast("Тред запущен. Первый ролик соберётся через несколько минут");
+      else if (fresh && r.status === "active") toast("Тред запущен. Первые посты появятся в ленте через несколько минут"); else if (c.hasTemplate || !fresh) toast("Сохранено");
       HOME = null; await showCycle(id); window.scrollTo(0, 0);
     } catch (e) { toast(e.message); $("save").disabled = false; }
   };
   const act = (elId, fn) => { const b = $(elId); if (b) b.onclick = () => fn().catch((e) => toast(e.message)); };
   const again = () => { HOME = null; return showCycle(id); };
+  act("again", async () => { await api(`/factory/cycles/${id}/restart`, { method: "POST", body: "{}" }); toast("Собираю пробный ролик ещё раз. Через несколько минут он придёт в чат бота"); await again(); window.scrollTo(0, 0); });
   const wireRoad = () => {
     // Mi 2026-12-20: пауза сразу под рукой, в строке состояния.
     act("pauseTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); toast("Тред на паузе: новые посты не готовятся, готовые остались в ленте"); await again(); });
@@ -785,6 +828,8 @@ function nav(url) {
   root.classList.remove("go"); void root.offsetWidth; root.classList.add("go");
   return render();
 }
+/** Ссылка наружу (ролик на YouTube): в Telegram страница остаётся открытой под ней. */
+const openOut = (url) => { if (tg?.initData && tg.openLink) tg.openLink(url); else window.open(url, "_blank"); };
 const inside = (href) => href.startsWith("?") || /^\/app\/factory\/(\?|$)/.test(href);
 root.addEventListener("click", (e) => {
   const b = e.target.closest("[data-nav]");
@@ -793,7 +838,7 @@ root.addEventListener("click", (e) => {
   if (!a) return;
   e.preventDefault();
   const href = a.getAttribute("href");
-  if (inside(href)) nav(href); else goPage(href);
+  if (inside(href)) nav(href); else if (/^https:/.test(href)) openOut(href); else goPage(href);
 });
 // Пока бот готовит посты, списки сами узнают новое раз в 20 секунд; вернулись на страницу — сразу.
 const refresh = () => { if (live && !document.hidden && HOME) route().catch(() => {}); };

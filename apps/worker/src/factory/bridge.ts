@@ -27,6 +27,8 @@ export { enqueue as queueReel, laneChanged, putLane, queueSummary, refuseHeld } 
 /** «Отменить сборку» ролика, который тред собирает заново. */
 export const stopJob = async (env: Env, jobId: string): Promise<void> => { const j = await getJob(env, jobId); if (j) await cancelJob(env, j); };
 export { reelTitle } from "../lib/publish-caption.ts";
+/** «Пробный ролик»: ролик ждёт кнопки владельца и уходит на YouTube по ссылке. */
+export { addTrial } from "../lib/publish-trial.ts";
 
 /**
  * «Чтец из нашего списка» (Mi 2026-12-23) для нового треда: свои чтецы целыми сурами и встроенные, как в «Кто читает».

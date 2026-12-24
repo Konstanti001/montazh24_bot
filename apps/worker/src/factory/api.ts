@@ -14,6 +14,7 @@ import {
 import { draftPrompt, findForPost, queueStart, keepInNotebook, postChars, postAyahs, reciteOf, resizePost, writePost } from "./engine.ts";
 import { postFromLibrary } from "./library-post.ts";
 import { loadPool, poolKey } from "./pool.ts";
+import { dropTrial, remakeTrial, trialView } from "./trial.ts";
 import { keepSize, openSize, savedSize, sizeKeys } from "./sizes.ts";
 
 /**
@@ -50,13 +51,16 @@ async function cycleView(env: Env, c: Cycle) {
     // «Автомонтаж»: включён ли, и есть ли у вида всё для сборки (нет — вид надо открыть и одобрить ещё раз).
     auto: autoOn(c.settings), autoReady: Boolean(templateRender(c)), autoError: autoOn(c.settings) ? await autoError(env, c.id) : null,
     ...(isTopicsThread(c.settings) ? { topics: await topicsView(env, c) } : {}),
+    // «Пробный ролик»: тред ещё не запущен, здесь — где сейчас его единственный ролик.
+    ...(c.settings.trial ? { trial: await trialView(env, c) } : {}),
     counts: { check: sum(["review", "voiced"]) - wait, wait, preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
   };
 }
 /** «Коран по темам» (Mi 2026-12-24): how many topics the thread has, how many are still ahead and which come next. */
 async function topicsView(env: Env, c: Cycle) {
   const [edits, names] = await Promise.all([subtopicEdits(env), themeNames(env)]);
-  const { start, end } = c.settings, ahead = topicsAhead(c.cursor, end, 3, edits, names);
+  // A trial takes no topic from the series: all of them are still ahead.
+  const { start, end, trial } = c.settings, ahead = topicsAhead(trial ? start : c.cursor, end, 3, edits, names);
   return { total: topicsAhead(start, end, 0, edits).count, left: ahead.count, next: ahead.first };
 }
 /** Posts of a reading thread that «Автомонтаж» will build by itself (nothing for the owner to do). */
@@ -137,6 +141,8 @@ factory.post("/cycles", async (c) => {
     const r = CycleSettingsSchema.safeParse(b.settings);
     if (!r.success || r.data.once || r.data.pick) return c.json({ error: "bad_settings", detail: r.success ? "" : r.error.issues[0]?.path.join(".") ?? "" }, 400);
     if (r.data.reciter !== null && !isReciterId(r.data.reciter)) return c.json({ error: "bad_settings", detail: "reciter" }, 400);
+    // Пробный ролик собирает сам тред: в нём нет ни текста, ни голоса, которые Mi проверяет до сборки.
+    if (r.data.trial && !autoOn(r.data)) return c.json({ error: "bad_settings", detail: "trial" }, 400);
     given = r.data;
   }
   if ((await listCycles(c.env, user.id)).filter((x) => !x.settings.once).length >= MAX_CYCLES) return c.json({ error: "too_many" }, 409);
@@ -218,11 +224,15 @@ factory.put("/cycles/:id", async (c) => {
   if (b.settings !== undefined) {
     const r = CycleSettingsSchema.safeParse(b.settings);
     if (!r.success) return c.json({ error: "bad_settings", detail: r.error.issues[0]?.path.join(".") ?? "" }, 400);
-    patch.settings = r.data;
+    // «Запустить тред» после пробного ролика (Mi 2026-12-24): те же настройки становятся серией с первой темы. Обратно,
+    // в пробу, идущий тред не превращается.
+    const launch = cy.settings.trial && !r.data.trial;
+    patch.settings = { ...r.data, trial: cy.settings.trial && r.data.trial };
+    if (launch) await dropTrial(c.env, cy.id);
     // Where the cycle starts can be moved until its first post exists; after that the walk goes on from where it is.
     const any = Object.keys(await postCounts(c.env, cy.id)).length > 0;
     if (!any) patch.cursor = r.data.start;
-    if (cy.status === "draft" && cy.template) patch.status = "active";
+    if ((cy.status === "draft" || launch) && cy.template) patch.status = "active";
   }
   if (b.status === "paused" && cy.status === "active") patch.status = "paused";
   if (b.status === "active" && cy.status === "paused") patch.status = cy.cursor ? "active" : "done";
@@ -246,6 +256,8 @@ factory.put("/cycles/:id/template", async (c) => {
   // the choice while the owner is still choosing (`approved: false`): that never starts a thread, only his approval does.
   const settled = b.approved !== false && (cy.cursor !== null || cy.status !== "draft");
   await updateCycle(c.env, cy.id, { template, ...(cy.status === "draft" && settled ? { status: "active" as const } : {}) });
+  // Пробный ролик уже был, и одобрен другой вид: он собирается ещё раз, с этим видом.
+  if (cy.settings.trial && cy.status !== "draft" && b.approved !== false) await remakeTrial(c.env, cy);
   await start(c.env, cy.id);
   return c.json({ ok: true });
 });
@@ -484,11 +496,17 @@ factory.put("/posts/:id/theme", async (c) => {
  * «Пересобрать посты» (Mi 2026-12-20: «как эту очередь сбросить… и запустить по-новому»): посты, которые ещё не ушли
  * на монтаж, удаляются, цикл встаёт на первый аят первого из них и готовит посты заново по нынешним настройкам
  * (шаг «Руку по темам», три шага, темы). Готовые к выходу ролики не трогаются. У треда с «Автомонтажом» заново собираются
- * и ролики, которые ещё ждут «да»: посмотрел первый ролик, поменял вид — и те же аяты выходят новым видом.
+ * и ролики, которые ещё ждут «да»: посмотрел первый ролик, поменял вид — и те же аяты выходят новым видом. У пробного
+ * ролика это «собрать его ещё раз».
  */
 factory.post("/cycles/:id/restart", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
   if (!cy) return c.json({ error: "not_found" }, 404);
+  if (cy.settings.trial) {
+    await remakeTrial(c.env, cy);
+    await start(c.env, cy.id);
+    return c.json({ dropped: 1, cycle: await cycleView(c.env, (await getCycle(c.env, cy.id, null))!) });
+  }
   if (autoOn(cy.settings)) await refuseHeld(c.env, cy.userId, cy.id, (jobId) => stopJob(c.env, jobId));
   const gone = await dropPosts(c.env, cy.id);
   if (gone.length) {

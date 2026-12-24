@@ -118,6 +118,12 @@ export const CycleSettingsSchema = z.object({
   check: z.boolean().default(true),
   /** The reciter picked when the thread was made: the look's screen starts with him (after that the template holds the reciter). */
   reciter: z.string().max(80).nullable().default(null),
+  /**
+   * «Пробный ролик» (Mi 2026-12-24: «отправить пробный ролик… к примеру, по закрытой ссылке»): the thread is not started
+   * yet and makes one reel, of its first topic. The reel stays out of the queue and goes to YouTube by the link only,
+   * when the owner presses the button; started, the thread goes from its first topic as if there were no trial.
+   */
+  trial: z.boolean().default(false),
 });
 export type CycleSettings = z.infer<typeof CycleSettingsSchema>;
 export const parseCycleSettings = (x: unknown): CycleSettings => CycleSettingsSchema.parse(x ?? {});
@@ -139,8 +145,8 @@ export const cycleBooks = (s: Pick<CycleSettings, "mode" | "books"> & Partial<Pi
   ...(s.books.length ? s.books : QUOTE_MODES[s.mode as QuoteModeId].defaults),
   ...(!s.read && modeTakesLessons(cycleMode(s)) ? s.lessonBooks ?? [] : []),
 ])] as QuoteBookId[];
-/** How many posts must be ready ahead. */
-export const cycleReserve = (s: Pick<CycleSettings, "times" | "ahead">): number => s.times.length * s.ahead;
+/** How many posts must be ready ahead (a trial is one reel). */
+export const cycleReserve = (s: Pick<CycleSettings, "times" | "ahead"> & Partial<Pick<CycleSettings, "trial">>): number => (s.trial ? 1 : s.times.length * s.ahead);
 
 export interface FactoryPlace { surah: number; ayah: number }
 export interface FactoryUnit { surah: number; from: number; to: number; next: FactoryPlace | null }

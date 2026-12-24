@@ -35,11 +35,11 @@ interface StaleRow {
   /** The name to be shown now. */
   to: string;
 }
-/** The posts that are out with a name the reciter does not have any more. A name put in by an answer about an older one asks again. */
+/** The posts that are out with a name the reciter does not have any more (a trial reel is not out). A name put in by an answer about an older one asks again. */
 async function stale(env: Env, uid: number): Promise<StaleRow[]> {
   const rows = (await env.DB.prepare(
     `SELECT b.id, b.job_id, b.platform, b.url, b.reciter_id, b.reciter_name, b.rename_to, b.rename_state, b.rename_note, ${reciterNow("b.reciter_id")} AS now
-       FROM publications b WHERE b.user_id = ? AND b.status = 'done' AND b.reciter_id IS NOT NULL ORDER BY b.created_at`,
+       FROM publications b WHERE b.user_id = ? AND b.status = 'done' AND b.trial IS NULL AND b.reciter_id IS NOT NULL ORDER BY b.created_at`,
   ).bind(uid).all<Omit<StaleRow, "to"> & { rename_to: string | null; now: string | null }>()).results;
   return rows.flatMap(({ now, rename_to, ...r }) => {
     const to = now === null ? r.reciter_name : shownReciter(now);

@@ -60,7 +60,7 @@ test("замочек: закрыт — три кнопки и никаких н�
 
 test("создание цикла: сначала вид на экране «Reels Коран», потом настройки", () => {
   assert.match(cyc, /\/app\/quran\/\?cycle=\$\{[^}]+\}&tpl=1/);
-  assert.match(fz, /makeLabel: \(\) => \(tpl \? \(cycle\.status === "draft" && cycle\.next && !once \? "Одобрить и запустить" : "Одобрить вид"\) : ""\)/, "у нового треда аяты и расписание уже заданы: одобрение вида его запускает");
+  assert.match(fz, /makeLabel: \(\) => \(!tpl \? "" : cycle\.trial \? "Собрать пробный" : cycle\.status === "draft" && cycle\.next && !once \? "Одобрить и запустить" : "Одобрить вид"\),/, "у нового треда аяты и расписание уже заданы: одобрение вида его запускает, у пробного — собирает один ролик");
 });
 
 test("порядок завода (Mi 2026-12-23): главная с конвейером и разделами, у каждого алгоритма свой экран", () => {
@@ -130,9 +130,26 @@ test("роликов в день от одного до пяти (Mi 2026-12-24)
   assert.equal(listTimes(DAY_TIMES[2]), "09:00, 14:00 и 20:00");
   assert.deepEqual([1, 2, 5].map(perDay), ["По одному в день", "По два в день", "По пять в день"]);
   // Те же строки у нового раздела, у «Нового треда» и на странице идущего треда.
-  assert.equal([...cyc.matchAll(/planRows\((?:M\.defaults|d|s)\.times\)/g)].length, 3);
+  assert.equal([...cyc.matchAll(/planRows\((?:M\.defaults|d|s)\.times(?:, true)?\)/g)].length, 3);
   assert.match(cyc, /days = Math\.ceil\(p\.n \/ many\)/, "счёт «на сколько дней» идёт по выбранному числу");
   assert.equal([...cyc.matchAll(/planError\(\)/g)].length, 3, "два ролика на одно время не сохраняются");
+});
+
+test("«Пробный ролик» (Mi 2026-12-24): стоит первым в том же выборе, только у «Коран по темам»; понравился — «Запустить тред» теми же настройками", () => {
+  assert.equal([...cyc.matchAll(/planRows\([^)]*, true\)/g)].length, 1, "у «Нового треда» и на странице идущего треда пробного нет");
+  assert.match(cyc, /Роликов в день<\/span><select id="perDay" [^>]*>\$\{opt\(\[\.\.\.\(trial \? \[\[TRIAL, "Пробный ролик"\]\] : \[\]\), \.\.\.DAY_TIMES\.map/, "рядом с числами от 1 до 5");
+  assert.match(cyc, /once: null, pick: false, trial: isTrial\(\) \}/, "форма отдаёт пометку пробного");
+  assert.match(cyc, /const p = place\(\), many = paintPlan\(\)[^;]*trial = isTrial\(\);/);
+  assert.match(cyc, /n = isTrial\(\) \? 0 : planN\(\)[\s\S]{0,400}li\.hidden = i >= n;/, "время выхода у пробного убирается");
+  assert.match(cyc, /id="toNote">Пробный уйдёт только на YouTube по закрытой ссылке/, "площадки остаются, под ними сказано, куда уйдёт сам пробный");
+  assert.match(cyc, /\$\("toNote"\)\.hidden = !trial;/);
+  assert.match(cyc, /lib: \$\("lib"\)\.checked, trial: false,/, "«Запустить тред» снимает пометку: серия идёт с первой темы");
+  assert.match(cyc, /const threads = all\.filter\(\(c\) => !c\.trial\);/, "темы пробного треда свободны");
+  // У каждого состояния сервера есть свои слова на странице и в списке.
+  const steps = /step: ("new"[^;]+);/.exec(readFileSync(new URL("../apps/worker/src/factory/trial.ts", import.meta.url), "utf8"))[1].match(/\w+/g);
+  const words = cyc.slice(cyc.indexOf("const TRIAL_STEP = {"), cyc.indexOf("};", cyc.indexOf("const TRIAL_STEP = {")));
+  assert.deepEqual([...words.matchAll(/^  (\w+): \[/gm)].map((m) => m[1]), steps);
+  assert.match(cyc, /act\("again", async \(\) => \{ await api\(`\/factory\/cycles\/\$\{id\}\/restart`/, "не понравился — собирается ещё раз");
 });
 
 test("проверка перед выходом: ролик ждёт «да» наверху очереди, кнопки «Одобрить» и «Одобрить все»", () => {
