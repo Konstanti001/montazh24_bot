@@ -134,10 +134,10 @@ test("подтемы QUL: 1051 на весь Коран без пропуско�
   assert.deepEqual([themeOf(subtopicOf(2, 134))!.from, themeOf(subtopicOf(2, 134))!.to], [133, 134]);
   assert.equal(themeOf(subtopicOf(40, 61))!.from, 61);
   assert.ok(subtopicOf(54, 50) && subtopicOf(55, 70));
-  assert.equal(themeAt(2, 10, "qul"), subtopicOf(2, 10));
+  assert.equal(themeAt(2, 3, "qul"), subtopicOf(2, 3));
   assert.ok(isThemeNumber(QUL_BASE + 1) && isThemeNumber(QUL_BASE + 1051) && !isThemeNumber(QUL_BASE + 1052));
   assert.equal(cleanThemeSource("qul"), "qul");
-  assert.deepEqual(ayahTopics([{ key: "2:8" }, { key: "2:17" }], undefined, "qul"), [SUBTOPICS[3]!.name, SUBTOPICS[4]!.name]);
+  assert.deepEqual(ayahTopics([{ key: "2:3" }, { key: "2:6" }], undefined, "qul"), [SUBTOPICS[1]!.name, SUBTOPICS[2]!.name]);
 });
 
 test("наши правки подтем (Mi 2026-12-20): Ан-Наба 1–30 на три части, тема завода вписывается, кривое не проходит", async () => {
@@ -148,7 +148,7 @@ test("наши правки подтем (Mi 2026-12-20): Ан-Наба 1–30 �
   const all = allSubtopics().length;
   assert.ok(all > SUBTOPIC_COUNT);
   assert.deepEqual(subtopicsOfRuku(r).map((t) => t.from), [1, 6, 17, 21]);
-  assert.deepEqual(subtopicsOfRuku(rukuOf(2, 8)).map((t) => t.n), [subtopicOf(2, 8), subtopicOf(2, 17)]);
+  assert.deepEqual(subtopicsOfRuku(rukuOf(2, 1)).map((t) => t.n), [subtopicOf(2, 1)]);
   // Разделить 1–30 на три.
   const parts = cleanSubtopicParts(r, [{ from: 1, name: "Великая весть" }, { from: 6, name: " Посмотри  вокруг " }, { from: 17, name: "" }])!;
   assert.deepEqual(parts, [[1, "Великая весть"], [6, "Посмотри вокруг"], [17, "Часть 3"]]);
@@ -166,11 +166,11 @@ test("наши правки подтем (Mi 2026-12-20): Ан-Наба 1–30 �
   assert.equal(cleanSubtopicParts(r, [{ from: 1 }, { from: 6 }, { from: 6 }]), null);
   assert.equal(cleanSubtopicParts(r, [{ from: 1 }, { from: 31 }]), null);
   assert.equal(cleanSubtopicParts(r, "x"), null);
-  // Тема завода 12–14 в нетронутом руку (Бакара 8–20): соседи сохраняют названия QUL.
-  const [q1, q2] = subtopicsOfRuku(rukuOf(2, 8)).map((t) => t.name) as [string, string];
-  const ins = insertSubtopic(2, 12, 14, "Посмотри вокруг");
+  // Тема завода 3–4 в нетронутом руку (Бакара 1–5): соседи сохраняют название QUL.
+  const q = subtopicsOfRuku(rukuOf(2, 1))[0]!.name;
+  const ins = insertSubtopic(2, 3, 4, "Посмотри вокруг");
   assert.ok("parts" in ins);
-  if ("parts" in ins) assert.deepEqual(ins.parts, [[8, q1], [12, "Посмотри вокруг"], [15, q1], [17, q2]]);
+  if ("parts" in ins) assert.deepEqual(ins.parts, [[1, q], [3, "Посмотри вокруг"], [5, q]]);
   // Такая уже есть; аяты из разных руку — нельзя.
   assert.equal((insertSubtopic(78, 6, 16, "x", edits) as { error: string }).error, "exists");
   assert.equal((insertSubtopic(78, 25, 35, "x") as { error: string }).error, "bad");
@@ -207,8 +207,10 @@ test("наше деление (Mi 2026-12-24): склеенные темы 30-г
   // 30-й джуз: было 52 подтемы (с тремя у Ан-Наба 1–30), теперь 100.
   const amma = allSubtopics().filter((t) => t.surah >= 78);
   assert.equal(amma.length, 100);
-  // Суры 7–114 вычитаны целиком: длинных склеенных тем в них больше нет.
-  assert.ok(allSubtopics().filter((t) => t.surah >= 7).every((t) => t.to - t.from < 14));
+  // Вычитан весь Коран: длинных склеенных тем больше нет.
+  assert.ok(allSubtopics().every((t) => t.to - t.from < 14));
+  assert.equal(allSubtopics().length, 2053);
+  assert.deepEqual(subtopicsOfRuku(rukuOf(2, 8)).map((t) => t.from), [8, 11, 14, 17, 19]);
   // «Тема» в кадре идёт по нашему делению; правка админа сильнее.
   assert.deepEqual(ayahTopics([{ key: "78:36" }, { key: "78:37" }], undefined, "qul"), ["Награда богобоязненных", "Когда встанут Дух и ангелы"]);
   const r = rukuOf(78, 31), edits = new Map([[r, [[31, "Своя"]] as [number, string][]]]);
