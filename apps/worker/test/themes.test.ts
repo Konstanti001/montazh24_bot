@@ -121,11 +121,11 @@ test("a recording still being cut does not go to the collection; an admin rename
   assert.equal(await renameTheme(env, 999, "x", ADMIN), false);
 });
 
-test("подтемы под своим контролем: Ан-Наба 1–30 на три, переименование, тема завода, назад к QUL", async () => {
+test("подтемы под своим контролем: Ан-Наба 1–30 на три, переименование, тема завода, назад к нашему делению", async () => {
   const { env } = setup();
   const r = rukuOf(78, 1);
-  // Наши подтемы Ан-Наба уже лежат миграциями 0034–0035 (просьба Mi 2026-12-20).
-  assert.deepEqual(subtopicsOfRuku(r, await subtopicEdits(env)).map((t) => [t.from, t.to, t.name]), [[1, 5, "Спор о великой вести"], [6, 16, "Знамения творения земли"], [17, 30, "День воздаяния"]]);
+  // Наши подтемы Ан-Наба уже лежат миграциями 0034–0035 (просьба Mi 2026-12-20), Геенна отдельно — 0044 (2026-12-24).
+  assert.deepEqual(subtopicsOfRuku(r, await subtopicEdits(env)).map((t) => [t.from, t.to, t.name]), [[1, 5, "Спор о великой вести"], [6, 16, "Знамения творения земли"], [17, 20, "День воздаяния"], [21, 30, "Геенна для преступивших"]]);
   assert.equal(await saveSubtopics(env, r, [{ from: 1, name: "Великая весть" }, { from: 6, name: "Посмотри вокруг" }, { from: 17, name: "День разделения" }], ADMIN), true);
   let edits = await subtopicEdits(env);
   assert.deepEqual(subtopicsOfRuku(r, edits).map((t) => [t.from, t.to, t.name]), [[1, 5, "Великая весть"], [6, 16, "Посмотри вокруг"], [17, 30, "День разделения"]]);
@@ -142,7 +142,13 @@ test("подтемы под своим контролем: Ан-Наба 1–30 
   assert.ok(add.ok);
   if (add.ok) assert.deepEqual(add.parts.map((t) => [t.from, t.to, t.name]), [[1, 5, "Великая весть"], [6, 16, "Знаки творения"], [17, 20, "Трубный глас"], [21, 30, "День разделения"]]);
   assert.equal((await addSubtopic(env, { surah: 78, from: 28, to: 35, name: "x" }, ADMIN)).ok, false);
-  // Назад к QUL.
+  // Назад к нашему делению в коде.
   await saveSubtopics(env, r, null, ADMIN);
   assert.equal((await subtopicEdits(env)).size, 0);
+  assert.equal(subtopicsOfRuku(r, await subtopicEdits(env)).length, 4);
+  // Подтема нашего деления переименовывается без прежней правки: руку записывается целиком с новым названием.
+  const r2 = rukuOf(78, 31);
+  assert.equal(await renameTheme(env, subEditNumber(r2, 2), "Мольба о прахе", ADMIN), true);
+  assert.deepEqual(subtopicsOfRuku(r2, await subtopicEdits(env)).map((t) => [t.from, t.name]), [[31, "Награда богобоязненных"], [37, "Мольба о прахе"]]);
+  assert.equal(await renameTheme(env, subEditNumber(r2, 3), "x", ADMIN), false);
 });

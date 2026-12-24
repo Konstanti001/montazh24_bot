@@ -43,7 +43,7 @@ export async function subtopicEdits(env: Pick<Env, "DB">): Promise<Map<number, [
   return m;
 }
 
-/** The subtopics of a ruku set by hand (`parts` null: back to QUL). False: not a valid division. */
+/** The subtopics of a ruku set by hand (`parts` null: back to ours in the code, else QUL). False: not a valid division. */
 export async function saveSubtopics(env: Pick<Env, "DB">, ruku: number, parts: unknown, userId: number): Promise<boolean> {
   if (parts === null) { await env.DB.prepare(`DELETE FROM quran_subtopic_edits WHERE ruku = ?`).bind(ruku).run(); return true; }
   const clean = cleanSubtopicParts(ruku, parts);
@@ -74,7 +74,8 @@ export async function renameTheme(env: Pick<Env, "DB">, n: number, name: unknown
     const ruku = Math.floor((n - SUBEDIT_BASE) / 100);
     const edits: SubtopicEdits = await subtopicEdits(env);
     const parts = subtopicsOfRuku(ruku, edits);
-    if (!edits.get(ruku) || !parts.some((t) => t.n === n)) return false;
+    // A subtopic of our division in the code has no row yet: renaming it writes the whole ruku with the new name.
+    if (!parts.some((t) => t.n === n)) return false;
     return saveSubtopics(env, ruku, parts.map((t) => ({ from: t.from, name: t.n === n ? cleanThemeName(name) : t.name })), userId);
   }
   if (!isThemeNumber(n)) return false;
