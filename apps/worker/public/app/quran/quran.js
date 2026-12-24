@@ -6,7 +6,7 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
 import { initFrame } from "./frame.js?v=20261224fx";
-import { mountScreen } from "./screen.js?v=20261224pool";
+import { mountScreen } from "./screen.js?v=20261224ed";
 import { pinPreview } from "./lookpv.js?v=20261224text";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
