@@ -58,6 +58,9 @@
 .pb .li a.go { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-light); text-decoration: none; font-size: 17px; }
 .pb ol.how { margin: 0; padding: 0 4px 0 24px; font-size: 15px; line-height: 1.45; color: var(--text); }
 .pb ol.how li { padding: 4px 0; }
+/* Адрес, который вписывают на сайте площадки: целиком на виду и под пальцем «Копировать». */
+.pb ol.how .cp { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(118, 118, 128, .18); }
+.pb ol.how code { flex: 1; min-width: 0; font: 13px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 @media (max-width: 359px) { .fzp .li input[type="datetime-local"] { width: 188px; font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) { .pb button.pb-sw, .pb button.pb-sw::after { transition: none; } .pb-th i { animation-duration: 2.4s; } }
 

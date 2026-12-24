@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  APPS, authUrl, exchangeCode, joinedStream, multipartParts, openToken, pinterestApi, postTexts, PublishError, publishRow, publishRows,
+  APPS, authUrl, exchangeCode, joinedStream, multipartParts, openToken, PINTEREST_SCOPES, pinterestApi, postTexts, PublishError, publishRow, publishRows,
   pubFileResponse, pubFileUrl, readState, sealToken, signState, uploadPinterest, uploadYouTube,
 } from "../src/lib/publish.ts";
 import { instagramCode, instagramMe, uploadInstagram } from "../src/lib/publish-instagram.ts";
@@ -196,4 +197,13 @@ test("the file for Instagram: only by a signed address that has not run out, who
   assert.equal((await get(null, "0".repeat(40))).status, 403);
   assert.equal((await get(null, undefined, "pub2")).status, 403);
   assert.equal((await get(null, undefined, "pub1", Date.now() + 4 * 3600_000)).status, 403);
+});
+
+test("the pages a platform reads before it lets our app in: every Pinterest right is explained, all links stay on our address", () => {
+  const page = (p: string) => readFileSync(new URL(`../public/${p}/index.html`, import.meta.url), "utf8");
+  const en = page("privacy/en"), about = page("about");
+  for (const scope of PINTEREST_SCOPES.split(",")) assert.ok(en.includes(`<code>${scope}</code>`), scope);
+  assert.match(about, /href="\/privacy\/en\/"/);
+  assert.match(page("privacy"), /href="\/privacy\/en\/"/);
+  for (const html of [en, about]) assert.match(html, /<h1>AI Montazher/);
 });

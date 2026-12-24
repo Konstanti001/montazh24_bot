@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Montazher by Basair: Privacy Policy</title>
+<meta name="description" content="What data AI Montazher receives, why it needs access to Pinterest, YouTube, Instagram and Telegram, and how to remove it.">
+<link rel="icon" href="/app/icon-192.png">
+<link rel="stylesheet" href="/privacy/page.css?v=1">
+</head>
+<body>
+<main>
+<nav><a href="/about/">About AI Montazher</a><a href="/privacy/" hreflang="ru" lang="ru">Политика на русском</a></nav>
+<h1>AI Montazher Privacy Policy</h1>
+<p>AI Montazher is a Telegram bot, <a href="https://t.me/montazh24_bot">@montazh24_bot</a>, with a mini app. It is made and run by
+Basair (Басаир). It edits short vertical videos and, when you tell it to, publishes your finished videos to your own Pinterest, YouTube
+and Instagram accounts and to your Telegram channel. This policy covers the bot, the mini app and this website.</p>
+<p class="fine">Last updated: December 24, 2026</p>
+
+<h2>What we receive</h2>
+<ul>
+  <li>Your Telegram ID, name and language, so that we can recognise you and count your videos.</li>
+  <li>The video, audio, text and pictures you upload, and the videos made from them.</li>
+  <li>If you connect Pinterest, YouTube or Instagram: the access tokens that the platform issues after you sign in on its own site, and
+    the name and address of your account. We never see, ask for or store your password.</li>
+  <li>If you connect a Telegram channel: its name, address and number.</li>
+</ul>
+
+<h2>Pinterest</h2>
+<p>You connect Pinterest yourself: Pinterest opens its own page, shows what the app asks for, and you allow or refuse it. After that the
+app uses the Pinterest API only for these actions in your own account:</p>
+<ul>
+  <li>shows the name of the connected account, so that you can see where a Pin will go (<code>user_accounts:read</code>);</li>
+  <li>shows the list of your boards, so that you can choose one, and creates a new board if you ask for it
+    (<code>boards:read</code>, <code>boards:write</code>);</li>
+  <li>uploads a video you chose and creates one Pin from it on that board (<code>pins:write</code>);</li>
+  <li>checks that a test Pin made by the app is still there, and deletes that test Pin when you press Delete
+    (<code>pins:read</code>, <code>pins:write</code>).</li>
+</ul>
+<p>We keep the encrypted access tokens, the name of the account you connected, the board you picked as a setting, and the address of each
+Pin the app made for you. We do not keep anything else from Pinterest: no Pins of other people, no statistics, no followers, no messages.
+The app never saves, likes, comments, follows or sends messages. We do not sell or share Pinterest data, do not use it for
+advertising and do not train AI models on it.</p>
+
+<h2>YouTube</h2>
+<ul>
+  <li><code>youtube.upload</code>: uploads the videos you chose.</li>
+  <li><code>youtube.readonly</code>: shows the name of the connected channel and checks that a video uploaded by the app was processed and
+    is visible.</li>
+  <li><code>youtube.force-ssl</code>: used for two things, each only when you press a button. If the reciter named in a published video gets
+    another name, Update replaces that name in the description. Delete removes a test video that the app itself published. Nothing else is
+    changed or deleted.</li>
+</ul>
+<p>Use of information received from Google APIs adheres to the
+<a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited
+Use requirements. Using YouTube through the app is also subject to the <a href="https://www.youtube.com/t/terms">YouTube Terms of
+Service</a> and the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
+
+<h2>Instagram and Telegram</h2>
+<ul>
+  <li>Instagram: the profile name and publishing Reels (<code>instagram_basic</code>, <code>instagram_content_publish</code>). Meta always
+    adds access to messages (<code>instagram_manage_messages</code>) to the same window. The app does not use it: we do not read messages,
+    comments or followers.</li>
+  <li>Telegram channel: the bot you made an administrator posts your videos, replaces a reciter's name in its own captions when you press
+    Update, and deletes its own test video when you press Delete.</li>
+</ul>
+
+<h2>When a video is published</h2>
+<p>A video goes out only when you press Publish or when you switch on your own schedule in the Publications section. You choose the
+platforms for every video, see its title and description before it goes out, and can switch the schedule off at any time.</p>
+
+<h2>Storage and sharing</h2>
+<ul>
+  <li>The service runs on Cloudflare: the database and the files are stored there. Access tokens are stored encrypted.</li>
+  <li>To make a video, the text and audio you send may be processed by speech recognition, text and voice-over services that work for us.
+    Access tokens and data from Pinterest, YouTube and Instagram are never sent to them.</li>
+  <li>Source videos are deleted automatically after 30 days.</li>
+  <li>We do not sell your data.</li>
+</ul>
+
+<h2>How to disconnect and delete</h2>
+<p>The Publications section of the app, or the <b>/accounts</b> command in the bot, disconnects any platform: the app deletes its tokens at
+once. You can also withdraw access on the platform itself: in Pinterest, in your account settings under the connected apps; in Google, at
+<a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>; in Instagram, under “Apps and websites”; in Telegram,
+remove the bot from the channel's administrators.</p>
+<p>To delete all your data or to ask a question about this policy, write to <a href="https://t.me/montazh24_bot">@montazh24_bot</a>.</p>
+</main>
+</body>
+</html>
