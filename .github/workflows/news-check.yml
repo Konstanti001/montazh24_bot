@@ -1,0 +1,36 @@
+name: News check
+
+# Проба канала на настоящих лентах и с настоящей нейросетью: что отобралось и какие посты получились, видно в журнале.
+# В Telegram ничего не уходит. Один запуск стоит примерно 0,3 $, поэтому только при правке отбора, лент и текста.
+on:
+  pull_request:
+    paths:
+      - "apps/news/src/sources.ts"
+      - "apps/news/src/write.ts"
+      - "apps/news/src/llm.ts"
+      - "apps/news/src/ideas.ts"
+      - "apps/news/test/live.ts"
+      - ".github/workflows/news-check.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: news-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node apps/news/test/live.ts
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

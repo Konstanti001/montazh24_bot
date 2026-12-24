@@ -1,0 +1,164 @@
+import type { Env } from "./env.ts";
+import { addPost, bestItem, claim, countPosts, endRun, forgetItems, getPost, getSetting, listPosts, movePost, newItems, saveItems, saveScores, setItem, setSetting, startRun, usedIdeas, writtenTitles, type PostRow } from "./db.ts";
+import { getChannel, messageUrl, sendDraft, telegram, UserError, type Tg } from "./channel.ts";
+import { IDEAS } from "./ideas.ts";
+import { AskError, claude, type Ask } from "./llm.ts";
+import { renderHtml } from "./post.ts";
+import { FRESH_DAYS, readAll, readDetails, type Fetch } from "./sources.ts";
+import { FIT_SCORE, pickNews, writeIdea, writeNews, writeStory, type Draft } from "./write.ts";
+
+const HOUR = 3_600_000, DAY = 24 * HOUR;
+/** 07:00 UTC = 10:00 по Москве: собрать новости. 09:00 UTC = 12:00 по Москве: автовыход, если Mi его включит. */
+export const COLLECT_HOUR = 7, AUTO_HOUR = 9;
+/** Не проверено столько постов: новых не пишем, чтобы не копить и не тратить деньги впустую. */
+export const MAX_WAITING = 6;
+const NEWS_PER_WEEK = 3, IDEAS_PER_WEEK = 1;
+
+export interface Deps { now: () => number; fetcher: Fetch; ask: Ask | null; tg: Tg | null }
+export const realDeps = (env: Env): Deps => ({ now: () => Date.now(), fetcher: (u, i) => fetch(u, i), ask: env.ANTHROPIC_API_KEY ? claude(env) : null, tg: telegram(env) });
+
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+async function keep(env: Env, d: Deps, draft: Draft, from: { itemId?: string; idea?: string }): Promise<string | null> {
+  await addPost(env, draft, d.now(), from);
+  try { if (d.tg) await sendDraft(env, d.tg, draft); return null; } catch (e) { return `Черновик не дошёл в Telegram: ${String((e as Error).message).slice(0, 120)}`; }
+}
+
+/** Прочитать ленты, отобрать, написать не больше одной новости и одной идеи. Пост попадает только на проверку. */
+export async function collect(env: Env, d: Deps, kind: "collect" | "manual"): Promise<void> {
+  const start = d.now(), run = await startRun(env, kind, start), notes: string[] = [];
+  let usd = 0, found = 0, made = 0;
+  const count = async <T extends { usd: number }>(p: Promise<T>): Promise<T> => {
+    try { const r = await p; usd += r.usd; return r; } catch (e) { if (e instanceof AskError) usd += e.usd; throw e; }
+  };
+  try {
+    const { items, errors } = await readAll(d.fetcher, start);
+    notes.push(...errors);
+    found = await saveItems(env, items, start);
+    await forgetItems(env, start - 60 * DAY);
+    if (!d.ask) { notes.push("Нет ключа нейросети"); return; }
+    const fresh = start - FRESH_DAYS * DAY;
+    if (await countPosts(env, { status: "draft" }) >= MAX_WAITING) { notes.push("Много непроверенных постов, новых не пишу"); return; }
+
+    const items2 = await newItems(env, fresh);
+    const { scored } = await count(pickNews(d.ask, items2, await writtenTitles(env, start - 60 * DAY)));
+    await saveScores(env, scored, FIT_SCORE);
+
+    // Просьба «найти сейчас» пишет пост и сверх недельной нормы: Mi этого и хочет.
+    if (kind === "manual" || await countPosts(env, { rubric: "news", since: start - 7 * DAY }) < NEWS_PER_WEEK) {
+      for (let tries = 0; tries < 3; tries++) {
+        const item = await bestItem(env, fresh);
+        if (!item) break;
+        const w = await count(writeNews(d.ask, item, await readDetails(d.fetcher, item)));
+        if ("skip" in w) { await setItem(env, item.id, "skip", w.skip); continue; }
+        await setItem(env, item.id, "used");
+        const err = await keep(env, d, w.draft, { itemId: item.id });
+        if (err) notes.push(err);
+        made++;
+        break;
+      }
+    }
+    if (kind === "collect" && await countPosts(env, { rubric: "idea", since: start - 7 * DAY }) < IDEAS_PER_WEEK) {
+      const used = await usedIdeas(env), idea = IDEAS.find((i) => !used.has(i.key));
+      if (idea) {
+        const w = await count(writeIdea(d.ask, idea.topic));
+        if ("draft" in w) { const err = await keep(env, d, w.draft, { idea: idea.key }); if (err) notes.push(err); made++; }
+      }
+    }
+  } catch (e) {
+    notes.push(String((e as Error).message ?? e).slice(0, 300));
+  } finally {
+    await endRun(env, run, { found, made, usd, note: notes.length ? notes.join("\n").slice(0, 1000) : null }, d.now());
+  }
+}
+
+/** Рассказ Mi → черновик. Ошибку видит Mi на странице. */
+export async function story(env: Env, d: Deps, words: string): Promise<number> {
+  if (!d.ask) throw new UserError("Нейросеть пока не подключена");
+  const start = d.now(), run = await startRun(env, "story", start);
+  let usd = 0, note: string | null = null, made = 0;
+  try {
+    const w = await writeStory(d.ask, words);
+    usd = w.usd;
+    if (!("draft" in w) || !w.draft.title || !w.draft.body) throw new Error("пустой ответ");
+    made = 1;
+    return await addPost(env, w.draft, d.now());
+  } catch (e) {
+    if (e instanceof AskError) usd += e.usd;
+    note = String((e as Error).message).slice(0, 300);
+    throw new UserError("Не получилось сделать пост. Ваш текст остался в поле, попробуйте ещё раз.");
+  } finally {
+    await endRun(env, run, { found: 0, made, usd, note }, d.now());
+  }
+}
+
+/** Пост в канал. Нажали дважды или совпало с автовыходом: в канал уйдёт один раз. */
+export async function publish(env: Env, d: Deps, id: number): Promise<PostRow> {
+  const ch = await getChannel(env);
+  if (!d.tg) throw new UserError("Бот канала пока не подключён");
+  if (!ch) throw new UserError("Сначала подключите канал");
+  const post = await getPost(env, id);
+  if (!post) throw new UserError("Такого поста нет");
+  if (!(await movePost(env, id, "draft", "publishing"))) throw new UserError(post.status === "published" ? "Этот пост уже в канале" : "Этот пост сейчас не на проверке");
+  let messageId: number;
+  try {
+    const m = await d.tg.call<{ message_id: number }>("sendMessage", {
+      chat_id: ch.id, text: renderHtml({ title: post.title, body: post.body, sourceLabel: post.source_label, sourceUrl: post.source_url }),
+      parse_mode: "HTML", link_preview_options: { is_disabled: true },
+    });
+    messageId = m.message_id;
+  } catch (e) {
+    const why = String((e as Error)?.message ?? e);
+    // Telegram ответил отказом: в канал ничего не вышло. Иначе связь оборвалась, и пост мог выйти: второй раз сам не шлём.
+    if (/^Telegram sendMessage:(?!.*(?:Internal|Gateway|Timeout))/i.test(why)) {
+      await movePost(env, id, "publishing", "draft");
+      throw new UserError(/not enough rights|kicked|not found|not a member|administrator/i.test(why) ? "Бот больше не может писать в канал. Проверьте, что он администратор с правом публиковать." : `Telegram не принял пост: ${why.slice(22, 180)}`);
+    }
+    await movePost(env, id, "publishing", "unsure");
+    throw new UserError("Telegram не ответил. Посмотрите в канале, вышел ли пост: сам второй раз не отправлю.");
+  }
+  await env.DB.prepare("UPDATE posts SET status = 'published', message_id = ?, url = ?, published_at = ? WHERE id = ?").bind(messageId, messageUrl(ch, messageId), d.now(), id).run();
+  return (await getPost(env, id))!;
+}
+
+/** Telegram не ответил, и Mi посмотрел в канале сам: пост там (`out`) или его нет, тогда он снова на проверке. */
+export async function settle(env: Env, id: number, out: boolean, now: number): Promise<void> {
+  const r = await env.DB.prepare("UPDATE posts SET status = ?, published_at = ? WHERE id = ? AND status IN ('unsure', 'publishing')").bind(out ? "published" : "draft", out ? now : null, id).run();
+  if (!r.meta.changes) throw new UserError("Этот пост уже разобран");
+}
+
+/** Автовыход: выключен, пока Mi не включит. Не больше поста в день, без замечаний, и у Mi было три часа посмотреть. */
+export async function autoPublish(env: Env, d: Deps): Promise<number | null> {
+  if ((await getSetting(env, "auto")) !== "1" || !d.tg || !(await getChannel(env))) return null;
+  const now = d.now();
+  const last = (await listPosts(env, ["published"], 1))[0];
+  if (last?.published_at && now - last.published_at < 20 * HOUR) return null;
+  const next = await env.DB.prepare("SELECT id FROM posts WHERE status = 'draft' AND warning IS NULL AND rubric <> 'story' AND created_at BETWEEN ? AND ? ORDER BY created_at LIMIT 1")
+    .bind(now - FRESH_DAYS * DAY, now - 3 * HOUR).first<{ id: number }>();
+  if (!next || !(await claim(env, "auto_day", day(now)))) return null;
+  await publish(env, d, next.id);
+  return next.id;
+}
+
+/**
+ * Каждые 10 минут. Деньги на нейросеть не тратим, пока бот не подключён и Mi ни разу не открыл страницу: проверять
+ * посты было бы некому.
+ */
+export async function tick(env: Env, d: Deps): Promise<string[]> {
+  const did: string[] = [], now = d.now(), hour = new Date(now).getUTCHours();
+  if (d.tg && d.ask && await getSetting(env, "opened")) {
+    if ((await getSetting(env, "want")) === "1") {
+      await setSetting(env, "want", "0");
+      await collect(env, d, "manual");
+      did.push("manual");
+    } else if (hour >= COLLECT_HOUR && await claim(env, "collect_day", day(now))) {
+      await collect(env, d, "collect");
+      did.push("collect");
+    }
+  }
+  if (hour >= AUTO_HOUR && hour < 18) {
+    const id = await autoPublish(env, d).catch((e: Error) => { console.log("auto:", e.message); return null; });
+    if (id) did.push("auto");
+  }
+  return did;
+}

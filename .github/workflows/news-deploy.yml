@@ -1,0 +1,65 @@
+name: Deploy news channel
+
+# Воркер канала о вайб-кодинге (apps/news). Выпускается отдельно от бота «ИИ-монтажёр».
+# Откат: Actions → Deploy news channel → Run workflow, в поле «version» тег news-… нужной версии.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Тег прежней версии, например news-20261224-101500 (пусто = последняя из main)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "apps/news/**"
+      - "scripts/news-deploy.sh"
+      - ".github/workflows/news-deploy.yml"
+      - "apps/worker/src/lib/initData.ts"
+      - "apps/worker/src/lib/crypto.ts"
+      - "apps/worker/src/lib/telegram.ts"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: news-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pick the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$VERSION" ]; then exit 0; fi
+          if ! printf '%s' "$VERSION" | grep -Eq '^news-[0-9]{8}-[0-9]{6}$' || ! git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "::error::Версии $VERSION нет. Есть: $(git tag -l 'news-*' --sort=-refname | head -10 | paste -sd' ')"; exit 1; fi
+          git checkout --detach "$VERSION"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test -w news
+      - run: npx tsc -p apps/news
+      - name: Deploy
+        run: ./scripts/news-deploy.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NEWS_BOT_TOKEN: ${{ secrets.NEWS_BOT_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - name: Tag this version
+        if: inputs.version == ''
+        run: |
+          TAG="news-$(date -u +%Y%m%d-%H%M%S)"
+          git tag "$TAG" && git push origin "$TAG"
+          echo "### 🏷 Версия: $TAG" >> "$GITHUB_STEP_SUMMARY"

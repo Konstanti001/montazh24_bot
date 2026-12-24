@@ -18,6 +18,7 @@ apps/worker/            Cloudflare Worker (TypeScript, Hono)
   src/container.ts      Durable Object, который управляет контейнером монтажа
   public/app/           Telegram Mini App (обычный HTML/JS, без сборки)
   migrations/           схема базы D1
+apps/news/              отдельный воркер канала Mi о вайб-кодинге: новости, посты, страница проверки
 media-engine/           контейнер монтажа (Docker): FFmpeg + Node.js
   src/pipeline.ts       паузы, кадр 9:16, зум, субтитры, логотип, громкость, музыка с приглушением под голос
   src/ass.ts            субтитры в формате ASS с подсветкой активного слова
