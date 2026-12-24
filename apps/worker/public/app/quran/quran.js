@@ -4,9 +4,9 @@ import { bindSaveButtons } from "../save.js";
 import { currentMyStyle, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261221qr";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
-import { capRows, mountDrum } from "./drum.js?v=20261221smooth";
-import { initFrame } from "./frame.js?v=20261223pick";
-import { mountScreen } from "./screen.js?v=20261224ck";
+import { capRows, mountDrum } from "./drum.js?v=20261224speed";
+import { initFrame } from "./frame.js?v=20261224speed";
+import { mountScreen } from "./screen.js?v=20261224speed";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -23,7 +23,7 @@ import { initAnalysis } from "./analysis.js?v=20261220ana2";
 import { openFactory, tailLines, webPass } from "./factory.js?v=20261223auto";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
-import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261221qrfit";
+import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224speed";
 const KEPT = "quran-config";
 /**
  * До какой поры (мс от открытия страницы) ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне.
@@ -3129,7 +3129,7 @@ function saveQrStyle() {
 }
 /** Редактор QR-кода поверх экрана: образец с сурой первого аята, и карточка меняется вместе с ним. */
 async function openQrEditor() {
-  const { openQrSettings } = await import("../qrsettings.js?v=20261221qrfit");
+  const { openQrSettings } = await import("../qrsettings.js?v=20261224speed");
   const row = S.rows[0];
   const info = (row && qrInfo(`${row.surah}:${row.from}`, S.cfg?.qr, (S.cfg?.surahs || []).map((x) => x.name))) || undefined;
   const lg = S.logo, logoUrl = lg && lg.has && lg.enabled && lg.url ? lg.url : null;
@@ -3422,6 +3422,8 @@ async function init() {
   try {
     S.cfg = S.cfg || kept || await fresh;
     if (cyc) {
+      // Лента открывается под замочком: капсулы и слова видов спрятаны сразу, а не гаснут на глазах, когда лента встала.
+      if (q.get("tpl") !== "1") $("app").classList.add("fz-locked");
       FZ = await openFactory({ id: cyc, tpl: q.get("tpl") === "1", post: q.get("post") || "", page: factoryPage(), prefs: S.cfg.prefs });
       S.cfg = { ...S.cfg, prefs: FZ.prefs(), project: null };
     }
@@ -3658,6 +3660,8 @@ async function init() {
   };
   $("subLink").onclick = openEditor;
   openEditorFn = openEditor;
+  // Текст этого же выбора остался в телефоне с прошлого раза: экран сразу рисуется с ним, а не с образцом аята.
+  if (!cyc && !S.ayahs) { const k = keptAyahs(ayahsBody()); if (k) { S.ayahs = k.ayahs; S.estSec = k.estSec; } }
   mountOne();
   // Страница открылась: текст аятов и длина ролика спрошены сразу, дальше их запросы ждут, пока крутят колёса.
   S.opened = true;

@@ -3,9 +3,10 @@
 // шторки и меню. Перенос одобренной примерки (/mnt/project-files/ai-montazher/quran-one-screen/js/ui.js): жесты, числа
 // и раскладка оттуда, данные — бота. Что рисует кадр — frame.js (`A`); сохранение, чтецы, кадры, сборка — quran.js (`H`).
 import { stackZones } from "./zones.js?v=20261223fit";
-import { mountDrum } from "./drum.js?v=20261221smooth";
+import { mountDrum } from "./drum.js?v=20261224speed";
 import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
+import { softGlow } from "./softglow.js?v=20261224speed";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261223voiced";
 
 /** Подпись разметки тем в строке темы барабана. */
@@ -134,24 +135,27 @@ export function mountScreen(A, H) {
   /**
    * Подписи кадра не наезжают друг на друга: в верхней зоне они встают столбиком сверху вниз, в нижней — снизу вверх.
    * Места считает `stackZones` — тот же проход, что раскладывает подписи в настоящем кадре ролика (shared/zones.ts);
-   * сюда идут измеренные строки карточки.
+   * сюда идут измеренные строки карточки. `jobs` — карточки, у которых поменялись надписи, размер, шрифт или QR-код:
+   * сначала у всех снимается прежний сдвиг, потом всё меряется, потом пишется (правило плавности: чтения до записей).
    */
-  function fixHeads(fr, q) {
-    const k = scaleOf(fr), f = fr.getBoundingClientRect(), Hh = f.height || 1;
-    const els = Array.from(fr.querySelectorAll(".txt > [data-u]"));
-    els.forEach((u) => { u.style.translate = ""; });
-    const units = els.map((u) => {
-      const r = u.getBoundingClientRect(); let top = r.top, bottom = r.bottom;
-      u.querySelectorAll(".hd2, .hang").forEach((c) => { const q = c.getBoundingClientRect(); top = Math.min(top, q.top); bottom = Math.max(bottom, q.bottom); });
-      return { id: u.dataset.u, z: u.dataset.z, moved: !!u.dataset.p, inner: u.dataset.inner === "1", top, bottom, h: r.height || 1 };
+  function fixHeads(jobs) {
+    jobs.forEach((j) => { j.els = Array.from(j.fr.querySelectorAll(".txt > [data-u]")); j.els.forEach((u) => { u.style.translate = ""; }); });
+    jobs.forEach((j) => {
+      const { fr, q, els } = j, f = fr.getBoundingClientRect(), Hh = f.height || 1;
+      j.k = scaleOf(fr);
+      const units = els.map((u) => {
+        const r = u.getBoundingClientRect(); let top = r.top, bottom = r.bottom;
+        u.querySelectorAll(".hd2, .hang").forEach((c) => { const q = c.getBoundingClientRect(); top = Math.min(top, q.top); bottom = Math.max(bottom, q.bottom); });
+        return { id: u.dataset.u, z: u.dataset.z, moved: !!u.dataset.p, inner: u.dataset.inner === "1", top, bottom, h: r.height || 1 };
+      });
+      // QR-код в верхнем углу стоит на месте, подписи встают под ним (как в ролике). Места — по числам кода, а не по
+      // рамке на экране: она в начале появления чуть уменьшена.
+      // Код внизу («Настройки → QR-код») так же стоит на месте, подписи низа встают над ним.
+      if (q && !q.win) { const s = Hh / q.Hf; units.unshift({ id: "qr", z: q.bottom ? "bottom" : "top", fixed: true, top: f.top + q.y * s, bottom: f.top + (q.y + q.h) * s, h: q.h * s }); }
+      j.dys = stackZones(units, Hh, f.top);
+      if (units[0] && units[0].id === "qr") j.dys.shift();
     });
-    // QR-код в верхнем углу стоит на месте, подписи встают под ним (как в ролике). Места — по числам кода, а не по
-    // рамке на экране: она в начале появления чуть уменьшена.
-    // Код внизу («Настройки → QR-код») так же стоит на месте, подписи низа встают над ним.
-    if (q && !q.win) { const s = Hh / q.Hf; units.unshift({ id: "qr", z: q.bottom ? "bottom" : "top", fixed: true, top: f.top + q.y * s, bottom: f.top + (q.y + q.h) * s, h: q.h * s }); }
-    const dys = stackZones(units, Hh, f.top);
-    if (units[0] && units[0].id === "qr") dys.shift();
-    dys.forEach((dy, i) => { if (Math.abs(dy) > 0.5) els[i].style.translate = `0 ${(dy / k).toFixed(1)}px`; });
+    jobs.forEach(({ els, dys, k }) => dys.forEach((dy, i) => { if (Math.abs(dy) > 0.5) els[i].style.translate = `0 ${(dy / k).toFixed(1)}px`; }));
   }
   /**
    * Надписи карточки. Тот же текст не пишется заново, а картинки (QR-код, логотип) переходят в новую разметку теми же
@@ -159,12 +163,12 @@ export function mountScreen(A, H) {
    * QR-код и логотип моргали 5–6 раз подряд — столько раз надписи перерисовывались (шрифты, аяты, чтец, логотип), Mi 2026-12-20.
    */
   function setTxt(box, html) {
-    if (box._html === html) return;
+    if (box._html === html) return false;
     box._html = html;
     const old = new Map();
     box.querySelectorAll("img").forEach((im) => { const k = im.getAttribute("src"); if (!old.has(k)) old.set(k, im); });
     box.innerHTML = html;
-    if (!old.size) return;
+    if (!old.size) return true;
     box.querySelectorAll("img").forEach((im) => {
       const k = im.getAttribute("src"), was = old.get(k);
       if (!was) return;
@@ -173,6 +177,7 @@ export function mountScreen(A, H) {
       for (const a of Array.from(im.attributes)) if (was.getAttribute(a.name) !== a.value) was.setAttribute(a.name, a.value);
       im.replaceWith(was);
     });
+    return true;
   }
   /** У своего стиля что-то перенесено пальцем: подписи или сдвиг текста. Без этого ролик собирается, как раскладывает редактор. */
   const ownMoved = (p) => Object.keys(p.at || {}).length > 0 || Math.abs(p.dy || 0) >= 0.002;
@@ -185,8 +190,17 @@ export function mountScreen(A, H) {
   function paintQr(pin, l) {
     const box = pin.querySelector(".qrl");
     if (!box) return;
-    const q = A.qrLayer(l), html = q ? q.html : "";
-    if (box._html !== html) { box._html = html; box.innerHTML = html; }
+    // Разметка кода — десятки килобайт: собирается, только когда поменялся её ключ (`key`), а не на каждую сверку.
+    const q = A.qrLayer(l), key = q ? q.key : "";
+    if ((box._key || "") !== key) {
+      box._key = key;
+      const html = q ? q.html : "";
+      if ((box._html || "") !== html) {
+        // Тот же код, только пришёл шрифт и строки встали по нему: появление второй раз не играет, иначе код моргает.
+        box.classList.toggle("same", !!(q && box._same === q.same)); box._same = q ? q.same : "";
+        box._html = html; box.innerHTML = html;
+      }
+    }
     const el = box.firstElementChild;
     if (el && q && qrDragPin !== pin) { el.style.left = q.left; el.style.top = q.top; }
     return q;
@@ -196,21 +210,101 @@ export function mountScreen(A, H) {
    * (ошибка WebKit 325900) оставляет у такого блока прежнее значение, и на iPhone аят не двигался ни пальцем, ни кнопками
    * «Положение» (Mi 2026-12-21). Блок создаётся заново с новым текстом, поэтому paintText ставит сдвиг каждый раз.
    */
-  function putDy(fr, px) { const b = fr.querySelector(".txt > .pk-pblock"); if (b) b.style.setProperty("--dy", `${px.toFixed(1)}px`); }
-  function paintText(pin, smp) {
-    const l = A.lookOf(pin.dataset.id), p = P(l.id), fr = pin.querySelector(".fr");
-    setTxt(fr.querySelector(".txt"), A.textHTML(l, smp || A.sample()));
-    const q = paintQr(pin, l);
-    putDy(fr, p.dy * fr.offsetHeight);
-    // Цвет звучащего слова — как в ролике: второй цвет вида, а если он равен цвету аята, золото (`pv.ar.hl` с сервера).
-    fr.style.setProperty("--hl", (l.pv && l.pv.ar.hl) || "#F5C451");
-    fr.querySelector(".pk-pdim").style.background = `rgba(0,0,0,${p.dim / 100})`;
-    // Свой стиль ролик раскладывает столбиком, только когда на карточке что-то перенесли (`moved` в quran.ts).
-    // QR-код в углу: подписи своего стиля тоже встают под ним (сервер шлёт ролику зоны так же).
-    if (!l.own || ownMoved(p) || (q && !q.win)) fixHeads(fr, q);
+  function putDy(fr, px) {
+    const b = fr.querySelector(".txt > .pk-pblock"), v = `${px.toFixed(1)}px`;
+    if (b && b._dy !== v) { b._dy = v; b.style.setProperty("--dy", v); }
+  }
+  // Высота кадра у всех карточек одна: меряем раз после раскладки, а не у каждой на каждую смену текста.
+  let frH = 0;
+  const frameH = () => { if (!frH) frH = curPin()?.querySelector(".fr").offsetHeight || 0; return frH; };
+  // Пришёл новый шрифт: строки могли стать другой ширины, подписи меряются заново.
+  let fontGen = 0;
+  /** Надписи карточек `list`: одна запись, одно измерение, одна запись на всех. */
+  function paintTexts(list, smp) {
+    const jobs = list.map((pin) => {
+      const l = A.lookOf(pin.dataset.id), p = P(l.id), fr = pin.querySelector(".fr");
+      pin._old &= ~OLD_TEXT;
+      const fresh = setTxt(fr.querySelector(".txt"), A.textHTML(l, (H.postSample && H.postSample(pin.dataset.id)) || smp));
+      const q = paintQr(pin, l);
+      // Цвет звучащего слова — как в ролике: второй цвет вида, а если он равен цвету аята, золото (`pv.ar.hl` с сервера).
+      const hl = (l.pv && l.pv.ar.hl) || "#F5C451", dim = `rgba(0,0,0,${p.dim / 100})`;
+      if (fr._hl !== hl) { fr._hl = hl; fr.style.setProperty("--hl", hl); }
+      if (fr._dim !== dim) { fr._dim = dim; fr.querySelector(".pk-pdim").style.background = dim; }
+      // Свой стиль ролик раскладывает столбиком, только когда на карточке что-то перенесли (`moved` в quran.ts).
+      // QR-код в углу: подписи своего стиля тоже встают под ним (сервер шлёт ролику зоны так же).
+      return { fr, q, p, fresh, stack: !l.own || ownMoved(p) || !!(q && !q.win) };
+    });
+    const h = frameH();
+    jobs.forEach(({ fr, p }) => putDy(fr, p.dy * h));
+    // Подписи меряются, только если поменялось то, от чего зависит их место.
+    fixHeads(jobs.filter((j) => {
+      const { fr, q, stack } = j, sig = stack ? `${pwNow}|${h}|${fontGen}|${q && !q.win ? `${q.y}|${q.h}|${q.Hf}|${q.bottom}` : ""}` : "";
+      if (!j.fresh && fr._heads === sig) return false;
+      fr._heads = sig;
+      return stack;
+    }));
+  }
+  const paintText = (pin, smp) => paintTexts([pin], smp || A.sample());
+
+  // ---------- рисуется то, что видно ----------
+  // В ленте около двадцати карточек, а на экране три: выбранная и края соседних. Раньше каждая новость (текст аята, шрифт,
+  // логотип, картинка, размер) переписывала и меряла все двадцать, при открытии экрана по пять-шесть раз подряд: на
+  // телефоне средней силы это 4 секунды занятого процессора (Mi 2026-12-23: «с андроида страшно дико тормозил»). Теперь
+  // сразу рисуются только те, что на экране (`near`), остальные помечаются старыми (`_old`) и дорисовываются по одной, когда
+  // экран свободен (`rest`). Дальше чем на одну от видимых — `.far`: их содержимое браузер пропускает (screen.css).
+  const OLD_TEXT = 1, OLD_BG = 2, scrOf = (pin) => pin.querySelector(".scr");
+  let near = 1; // сколько карточек с каждой стороны от выбранной хотя бы краем на экране; считает layout()
+  // Первый кадр экрана — только выбранная карточка, края соседних встают следующим: экран появляется раньше.
+  let first = true;
+  const inView = (gap) => gap <= (first ? 0 : near);
+  /** Карточки ленты и расстояние каждой до выбранной. */
+  function byGap() { const all = pinsAll(), c = Math.max(0, all.indexOf(curPin())); return all.map((pin, i) => ({ pin, gap: Math.abs(i - c) })); }
+  /** Нарисовать видимые карточки сразу, остальные пометить старыми. */
+  function paintNear(what, draw) {
+    // Под тёмным режимом с колёсами ленты не видно: она дорисуется между движениями колёс или когда он закроется.
+    const now = [], dark = drum.isOpen();
+    byGap().forEach(({ pin, gap }) => { if (inView(gap) && !dark) now.push(pin); else pin._old |= what; });
+    if (now.length) draw(now);
+    restSoon();
+  }
+  /** Дорисовать то, что у карточки устарело. */
+  function freshen(pin) {
+    const old = pin._old; if (!old) return;
+    pin._old = 0;
+    if (old & OLD_BG) paintBg(pin, pin === curPin() ? A.cur().i : 0, "soft");
+    if (old & OLD_TEXT) { paintText(pin); if (pin === curPin()) hlWord(); }
+  }
+  /** Соседи выбранной карточки готовы целиком, содержимое дальних браузер пропускает. */
+  function keepNear() {
+    byGap().forEach(({ pin, gap }) => {
+      const far = gap > near + 1, scr = scrOf(pin);
+      if (far !== scr.classList.contains("far")) scr.classList.toggle("far", far);
+      if (inView(gap)) freshen(pin);
+    });
+    restSoon();
+  }
+  // Дорисовка в покое: одна карточка за раз, ближние первыми. Пока ролик играет, лента едет или палец на ней, она
+  // ждёт: её зовут снова pause() и settle(). Пока крутится колесо тёмного режима, заглядывает позже.
+  const idle = window.requestIdleCallback ? (fn) => window.requestIdleCallback(fn, { timeout: 1200 }) : (fn) => setTimeout(fn, 60);
+  let resting = false;
+  function restSoon() { if (!resting) { resting = true; idle(rest); } }
+  function rest() {
+    resting = false;
+    if (first || S.playing || touching || settleT || g || document.hidden) return;
+    if (drum.busy()) { setTimeout(restSoon, 300); return; }
+    // Пока открыт тёмный режим, аяты ещё меняют: готовятся только те карточки, что покажутся, когда он закроется.
+    const next = byGap().filter((x) => x.pin._old && (x.gap <= near || !drum.isOpen())).sort((a, b) => a.gap - b.gap)[0];
+    if (!next) return;
+    // Мерить строки спрятанной карточки нельзя: на это время она открыта. Кадра на экране между этими строками нет.
+    const scr = scrOf(next.pin), far = (next.pin._old & OLD_TEXT) && scr.classList.contains("far");
+    if (far) scr.classList.remove("far");
+    freshen(next.pin);
+    if (far) scr.classList.add("far");
+    restSoon();
   }
   // В ленте цикла у каждой карточки свой пост: соседние показывают свой первый аят (`H.postSample`), выбранная — время полоски.
-  function paintAllText() { const smp = A.sample(); pinsAll().forEach((pin) => paintText(pin, (H.postSample && H.postSample(pin.dataset.id)) || smp)); hlWord(); }
+  function paintAllText() { paintNear(OLD_TEXT, (list) => paintTexts(list, A.sample())); hlWord(); }
+  function paintAllBg(how) { paintNear(OLD_BG, (list) => list.forEach((pin) => { pin._old &= ~OLD_BG; paintBg(pin, pin === curPin() ? A.cur().i : 0, how); })); }
   /** Подсветка звучащего слова на выбранной карточке. */
   function hlWord() {
     const pin = curPin(); if (!pin) return;
@@ -221,6 +315,8 @@ export function mountScreen(A, H) {
   }
   function paintFx(pin) {
     const p = P(pin.dataset.id), fr = pin.querySelector(".fr"), v = A.vigUrl(p.vignette);
+    if (fr._fx && fr._fx.v === v && fr._fx.g === !!p.grain) return;
+    fr._fx = { v, g: !!p.grain };
     fr.querySelector(".vig").style.background = v ? `url('${v}') center / 100% 100%` : "none";
     fr.querySelector(".pk-pgrain").style.backgroundImage = p.grain ? `url("${A.GRAIN_URL}")` : "none";
   }
@@ -231,10 +327,18 @@ export function mountScreen(A, H) {
     // Выбранная карточка рисует полное фото, соседние — миниатюру (её хватает на их размер).
     const sharp = pin === curPin();
     if (how === "soft" && on.firstChild._key === A.shotKey(shot, p, sharp)) { paintFx(pin); return; }
-    if (!how || calm) A.drawShot(on.firstChild, shot, p, sharp);
-    else { A.drawShot(off.firstChild, shot, p, sharp); crossTo(pin, on, off, how); }
     paintFx(pin);
+    const cur = sharp ? ambientSoon : null;
+    // Прямо на видимый холст: то, что готовилось для перехода, уже не нужно.
+    if (!how || calm) { A.dropShot(off.firstChild); A.drawShot(on.firstChild, shot, p, sharp, { done: cur }); return; }
+    // «soft» — та же карточка чётче или в новом цвете: проявляется, когда картинка готова. Переход ролика начинается сразу.
+    A.drawShot(off.firstChild, shot, p, sharp, { sync: how !== "soft", done: () => {
+      crossTo(pin, on, off, how); cur?.();
+      if (how === "soft" && S.playing && pin === curPin()) moveShot(pin, A.cur().i, shotDur(A.cur().i) * 1000);
+    } });
   }
+  /** Следующий кадр ролика красится заранее, пока идёт этот: переход к нему не ждёт. */
+  function cookNext(i) { if (i < A.tl().items.length || S.plate === "trans") A.cookShot(A.shotAt(look(), i), P(), true); }
   function crossTo(pin, from, to, kind) {
     const fx = pin.querySelector(".fxv");
     to.classList.add("on"); from.classList.remove("on");
@@ -306,14 +410,12 @@ export function mountScreen(A, H) {
   function reframe(old) {
     const g = A.geom(), grow = old && (g.top > old.top + 0.01 || g.bottom > old.bottom + 0.01);
     const swap = () => {
-      const smp = A.sample();
-      pinsAll().forEach((pin) => {
-        const fr = pin.querySelector(".fr");
-        fr.style.top = `${g.top.toFixed(3)}%`; fr.style.height = `${g.h.toFixed(3)}%`;
-        paintBg(pin, pin === curPin() ? A.cur().i : 0); paintText(pin, smp);
-        if (old && !calm) { fr.classList.remove("fr-in"); void fr.offsetWidth; fr.classList.add("fr-in"); }
-      });
-      hlWord(); ambient();
+      const frs = pinsAll().map((pin) => pin.querySelector(".fr"));
+      frs.forEach((fr) => { fr.style.top = `${g.top.toFixed(3)}%`; fr.style.height = `${g.h.toFixed(3)}%`; if (old && !calm) fr.classList.remove("fr-in"); });
+      frH = 0;
+      paintAllBg(); paintAllText();
+      if (old && !calm) { void pins.offsetWidth; frs.forEach((fr) => fr.classList.add("fr-in")); }
+      ambient();
     };
     pinsAll().forEach((pin) => putFields(pin, g));
     if (grow && !calm) setTimeout(swap, 300); else swap();
@@ -365,16 +467,21 @@ export function mountScreen(A, H) {
     knob();
   }
   // Ширина полоски зависит только от размера телефона: меряем один раз после раскладки, а не на каждом кадре.
-  let trackW = 0;
+  let trackW = 0, knobAt = "", knobSaid = "";
+  const DOTS = Math.max(1, window.devicePixelRatio || 1);
   function knob() {
     const tot = A.tl().total;
     // Хвост тафсира листается, когда на нём есть строки (`tl().tail`): у постов цикла и у озвученного тафсира.
     const k = A.tl().tail && S.t > tot ? tlK + clamp((S.t - tot) / tfTail, 0, 1) * (1 - tlK) : clamp(S.t / tot, 0, 1) * tlK;
-    if (!trackW) trackW = track.clientWidth;
-    fill.style.transform = `scaleX(${k.toFixed(4)})`; knobEl.style.transform = `translateX(${(k * trackW).toFixed(1)}px)`;
+    if (!trackW) { trackW = track.clientWidth; knobAt = ""; }
+    // Пока ролик играет, сюда приходят на каждом кадре, а ручка сдвигается на точку экрана раз в несколько кадров: пишем,
+    // только когда она правда сдвинулась. Иначе страница перерисовывалась 60 раз в секунду впустую.
+    const dot = Math.round(k * trackW * DOTS) / DOTS, at = dot.toFixed(2);
+    if (knobAt !== at) { knobAt = at; fill.style.transform = `scaleX(${(trackW ? dot / trackW : k).toFixed(4)})`; knobEl.style.transform = `translateX(${at}px)`; }
     const s = mmss(Math.floor(S.t));
     if (timeEl.textContent !== s) timeEl.textContent = s;
-    track.setAttribute("aria-valuetext", `${mmss(S.t)} из ${mmss(A.limit())}${tfTail && !A.tl().tail ? `, потом тафсир ≈ ${mmss(tfTail)}` : ""}`);
+    const said = `${mmss(S.t)} из ${mmss(A.limit())}${tfTail && !A.tl().tail ? `, потом тафсир ≈ ${mmss(tfTail)}` : ""}`;
+    if (knobSaid !== said) { knobSaid = said; track.setAttribute("aria-valuetext", said); }
   }
   /** Показать кадр в момент S.t: текст части аята, фон аята, подсветка слова. */
   function renderAt(force) {
@@ -382,7 +489,7 @@ export function mountScreen(A, H) {
     if (force || c.i !== o.i || c.part !== o.part) {
       const shot = force || c.i !== o.i;
       A.setCur(c); paintAllText();
-      if (shot) { const pin = curPin(); paintBg(pin, c.i, S.playing && !force ? P().transition : null); if (S.playing) moveShot(pin, c.i, shotDur(c.i) * 1000); else stopMove(pin); }
+      if (shot) { const pin = curPin(); paintBg(pin, c.i, S.playing && !force ? P().transition : null); if (S.playing) { moveShot(pin, c.i, shotDur(c.i) * 1000); cookNext(c.i + 1); } else stopMove(pin); }
     } else if (c.word !== o.word || c.wordTo !== o.wordTo) { o.word = c.word; o.wordTo = c.wordTo; hlWord(); }
     knob();
   }
@@ -417,7 +524,7 @@ export function mountScreen(A, H) {
     S.playing = true; app.classList.add("playing"); lastT = performance.now();
     cr.querySelector(".cr-play").setAttribute("aria-label", "Пауза");
     moveShot(curPin(), A.cur().i, (shotDur(A.cur().i) - (S.t - A.tl().items[A.cur().i].t0)) * 1000);
-    hlWord();
+    hlWord(); cookNext(A.cur().i + 1);
     voiceStart();
     raf = requestAnimationFrame(tick);
   }
@@ -441,6 +548,7 @@ export function mountScreen(A, H) {
     S.playing = false; app.classList.remove("playing"); cancelAnimationFrame(raf);
     cr.querySelector(".cr-play").setAttribute("aria-label", "Проиграть");
     const pin = curPin(); if (pin && pin._mv) pin._mv.pause();
+    restSoon();
   }
   function togglePlay(flash) {
     if (S.playing) pause(); else play();
@@ -451,7 +559,7 @@ export function mountScreen(A, H) {
   }
   function seek(t) { S.t = clamp(t, 0, A.limit()); stopMove(curPin()); renderAt(); if (S.playing) voiceStart(); }
   // Свернули Telegram или ушли со страницы: ролик на телефоне встаёт на паузу, звук не продолжает играть.
-  document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); else restSoon(); });
   (function scrub() {
     let drag = false, was = false;
     const to = (e) => {
@@ -484,20 +592,26 @@ export function mountScreen(A, H) {
   // иначе на iPhone карточка на середине свайпа дёргается и рывком встаёт на место.
   // intent: ленту двигает человек (палец, мышь, нажатие на соседнюю карточку, стрелки). Сдвиг от раскладки (поворот,
   // клавиатура, догрузка шрифтов) вид не меняет: выбранная карточка просто возвращается в середину.
-  let geo = null, touching = false, settleT = 0, intent = false;
-  function measurePins() { geo = pinsAll().map((b) => ({ b, c: b.offsetLeft + b.offsetWidth / 2, w: b.offsetWidth || 1 })); }
+  let geo = null, touching = false, settleT = 0, sraf = 0, intent = false;
+  function measurePins() { geo = pinsAll().map((b) => ({ b, c: b.offsetLeft + b.offsetWidth / 2, w: b.offsetWidth || 1, d: b._d })); }
+  /** Масштаб и яркость соседей по месту ленты. Возвращает, на сколько пикселей лента не доехала до ближайшей карточки. */
   function flowPins() {
     if (!geo || !geo.length) measurePins();
-    const mid = pins.scrollLeft + pins.clientWidth / 2, host = cr.closest(".ph");
+    const half = pins.clientWidth / 2, mid = pins.scrollLeft + half, host = cr.closest(".ph");
     let best = null, bd = 1e9, hd = 1e9, hw = 1;
     for (const q of geo) {
       const dist = Math.abs(q.c - mid), d = Math.min(1, dist / q.w);
-      if (!calm) { q.b.style.transform = `scale(${(1 - 0.1 * d).toFixed(3)})`; q.b.style.opacity = (1 - 0.35 * d).toFixed(3); }
+      // Дальние карточки стоят как стояли: пишем только тем, у кого масштаб поменялся.
+      if (!calm && q.d !== d) { q.d = q.b._d = d; q.b.style.transform = `scale(${(1 - 0.1 * d).toFixed(3)})`; q.b.style.opacity = (1 - 0.35 * d).toFixed(3); }
+      // Быстрый свайп через несколько карточек: та, что вот-вот покажется, рисуется до того, как её край выйдет на экран.
+      if (!first && dist < half + q.w * 0.75 && (q.b._old || scrOf(q.b).classList.contains("far"))) { scrOf(q.b).classList.remove("far"); freshen(q.b); }
       if (dist < bd) { bd = dist; best = q; }
       if (q.b === host) { hd = dist; hw = q.w; }
     }
     if (best && best.b.dataset.id !== S.look && S.format !== "mp3" && intent) pickLight(best.b.dataset.id);
-    cr.style.setProperty("--co", clamp(1.25 - (hd / hw) * 3, 0, 1).toFixed(2));
+    const co = clamp(1.25 - (hd / hw) * 3, 0, 1).toFixed(2);
+    if (cr._co !== co) { cr._co = co; cr.style.setProperty("--co", co); }
+    return bd;
   }
   function scrollToPin(pin, smooth) {
     if (!pin) return;
@@ -512,15 +626,23 @@ export function mountScreen(A, H) {
     chipsPaint(); settleSoon();
   }
   const settleSoon = () => { clearTimeout(settleT); settleT = setTimeout(settle, 150); };
+  let restX = -1;
   function settle() {
+    // Телефон не успевает за лентой: она уже у новой карточки, а кадр, в котором та стала бы выбранной, ещё ждёт очереди.
+    // Место ленты читаем сейчас, иначе остаётся выбранной прежняя (на экране одна карточка, а рамка и кнопки у другой).
+    if (sraf) { cancelAnimationFrame(sraf); sraf = 0; }
+    const off = flowPins(), x = pins.scrollLeft;
+    clearTimeout(settleT); settleT = 0;
     if (touching || (g && g.mode === "scroll")) { settleSoon(); return; }
+    // Пауза между двумя событиями прокрутки, а не остановка: лента посреди пути и с прошлого раза сдвинулась.
+    if (off > 2 && x !== restX) { restX = x; settleSoon(); return; }
     const pin = curPin(); if (!pin) return;
     intent = false;
     if (cr.closest(".ph") !== pin) {
       pin.querySelector(".scr").append(cr); flowPins();
       if (!calm) cr.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
     }
-    finishSelect(pin, true);
+    finishSelect(pin, true); keepNear();
   }
   let committed = null;
   /** Вид выбран окончательно (лента встала): страница запоминает его и ставит его настройки в поля, из которых собирается ролик. */
@@ -554,16 +676,17 @@ export function mountScreen(A, H) {
     const W = pins.clientWidth, sh = stage.clientHeight;
     const air = clamp((sh - 300) * 0.08, 4, 24);
     const pw = forcePw > 0 ? forcePw : Math.max(110, Math.floor(Math.min(W * 0.64, ((sh - 9 - 12 - 8 - 19 - 2 * air) * 9) / 16)));
+    ambSize = { w: W * 1.24, h: app.clientHeight * 1.24 }; // .amb: на 12 % шире экрана с каждой стороны
     putPw(pw); laid = `${W}x${sh}`;
-    geo = null; trackW = 0;
-    // Сначала все чтения высоты, потом все записи (правило плавности): чтение после записи в цикле заставляло браузер
-    // заново раскладывать ленту на каждой карточке — на пути клавиатуры это было 1,4 с из 1,6 с работы (замер 2026-12-21).
-    const frs = pinsAll().map((pin) => ({ id: pin.dataset.id, fr: pin.querySelector(".fr") }));
-    frs.forEach((x) => { x.h = x.fr.offsetHeight; });
-    frs.forEach((x) => putDy(x.fr, P(x.id).dy * x.h));
+    geo = null; trackW = 0; frH = 0;
+    near = Math.max(1, Math.ceil((W + pw) / 2 / (pw + 12)) - 1); // 12 px — промежуток ленты (.dk)
+    // Одно чтение высоты, потом все записи (правило плавности): чтение после записи в цикле заставляло браузер заново
+    // раскладывать ленту на каждой карточке — на пути клавиатуры это было 1,4 с из 1,6 с работы (замер 2026-12-21).
+    const h = frameH();
+    pinsAll().forEach((pin) => putDy(pin.querySelector(".fr"), P(pin.dataset.id).dy * h));
+    keepNear();
     scrollToPin(curPin(), false); flowPins(); knob(); lift();
   }
-  let sraf = 0;
   pins.addEventListener("scroll", () => { if (!sraf) sraf = requestAnimationFrame(() => { sraf = 0; flowPins(); }); settleSoon(); }, { passive: true });
   if ("onscrollend" in window) pins.addEventListener("scrollend", () => { if (!touching) { clearTimeout(settleT); settle(); } });
   pins.addEventListener("touchstart", () => { touching = true; intent = true; }, { passive: true });
@@ -705,6 +828,7 @@ export function mountScreen(A, H) {
     m.base = parseFloat(String(m.lay.style.translate || "0 0").split(" ")[1]) || 0;
     m.r0 = { top: r.top, bottom: r.bottom };
     m.lay.classList.add("lift");
+    fr._heads = ""; // место подписи меняет палец: после него столбик меряется заново
   }
   function layerMove(m, dy) {
     const f = m.fb, d = clamp(dy, f.top + 0.02 * f.height - m.r0.top, f.bottom - 0.02 * f.height - m.r0.bottom);
@@ -1196,7 +1320,7 @@ export function mountScreen(A, H) {
     if (S.playing) return;
     stopMove(pin);
     if (S.plate === "camera") moveShot(pin, 0, 3600, true);
-    else if (S.plate === "trans") { prevI = A.cur().i; prevT = setInterval(() => { if (S.playing || S.plate !== "trans") return; prevI++; paintBg(curPin(), prevI, P().transition); }, 1900); }
+    else if (S.plate === "trans") { prevI = A.cur().i; cookNext(prevI + 1); prevT = setInterval(() => { if (S.playing || S.plate !== "trans") return; prevI++; paintBg(curPin(), prevI, P().transition); cookNext(prevI + 1); }, 1900); }
     else paintBg(pin, A.cur().i);
   }
 
@@ -1348,12 +1472,24 @@ export function mountScreen(A, H) {
   $("make").onclick = () => { pause(); if (building) H.openBuild(); else if (H.factory()) H.go(); else if (!H.reciterMissing()) openCheck(); };
 
   // ---------- отсвет кадра за экраном ----------
-  const ambs = Array.from(app.querySelectorAll(".amb canvas")); let ambT = 0;
+  // Размытие считается здесь, на картинке 24 × 42, а не фильтром CSS: фильтр `blur(34px)` на весь экран видеокарта слабого
+  // телефона пересчитывала на каждом кадре, пока отсвет проявлялся, то есть 0,7 с после каждого свайпа (Mi 2026-12-23).
+  const ambs = Array.from(app.querySelectorAll(".amb canvas")); let ambT = 0, ambCtx = null, ambSize = null;
+  const AMB = { w: 24, h: 42, blur: 34, saturate: 1.25 };
   function ambient() {
     const pin = curPin(); if (!pin) return;
-    const src = pin.querySelector(".shot.on canvas"); if (!src.width) return;
+    const src = pin.querySelector(".shot.on canvas"); if (!src.width || !(ambSize?.w > 0 && ambSize.h > 0)) return;
+    const key = `${src._key}|${ambSize.w}x${ambSize.h}`;
+    if (key === ambient.key) return;
+    ambient.key = key;
     const next = ambs[0].classList.contains("on") ? ambs[1] : ambs[0], prev = next === ambs[0] ? ambs[1] : ambs[0];
-    next.width = 24; next.height = 42; next.getContext("2d").drawImage(src, 0, 0, 24, 42);
+    const { w, h } = AMB;
+    if (!ambCtx) { ambCtx = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); ambCtx.canvas.width = w; ambCtx.canvas.height = h; }
+    ambCtx.clearRect(0, 0, w, h); ambCtx.drawImage(src, 0, 0, w, h);
+    const im = ambCtx.getImageData(0, 0, w, h);
+    softGlow(im, (AMB.blur * w) / ambSize.w, (AMB.blur * h) / ambSize.h, AMB.saturate);
+    if (next.width !== w) { next.width = w; next.height = h; }
+    next.getContext("2d").putImageData(im, 0, 0);
     next.classList.add("on"); prev.classList.remove("on");
   }
   const ambientSoon = () => { clearTimeout(ambT); ambT = setTimeout(ambient, 250); };
@@ -1456,7 +1592,9 @@ export function mountScreen(A, H) {
     if (reset) S.t = 0;
     S.t = Math.min(S.t, A.limit());
     A.setCur(A.at(S.t));
-    paintAllText(); paintTL(); sumPaint(); paintBg(curPin(), A.cur().i);
+    // Одна новость приходит сюда несколько раз подряд (поменялись аяты, пришёл их текст, встал пост): надписи пишутся один раз
+    // в ближайшем кадре.
+    repaint(); paintTL(); sumPaint(); paintBg(curPin(), A.cur().i);
   }
   let dxBack = null;
   const feed = () => Boolean(H.posts && H.posts());
@@ -1468,7 +1606,7 @@ export function mountScreen(A, H) {
     topics: () => (H.topicsOn() ? H.themeList() : null), topicSrc: () => TOPIC_SRC_LABEL[H.topicSrc()] || "руку", topicMark: () => SRC_MARK[H.topicSrc()] || SRC_MARK.ruku, topicKey: () => H.topicSrc(),
     nextTopicSrc: () => { const order = ["ruku", "qul", "zuhayli"]; H.setTopicSrc(order[(order.indexOf(H.topicSrc()) + 1) % order.length]); },
     onShow: () => { H.trace?.("drum open"); pause(); closeFloat(); dxBack = pushBack(() => drum.hide()); },
-    onHide: () => { if (dxBack) { dxBack(); dxBack = null; } } });
+    onHide: () => { if (dxBack) { dxBack(); dxBack = null; } keepNear(); hlWord(); } });
 
   // ---------- меню «⋯» ----------
   const goLook = (id) => scrollToPin(pins.querySelector(`.ph[data-id="${id}"]`));
@@ -1510,8 +1648,7 @@ export function mountScreen(A, H) {
     A.buildTL(); S.t = Math.min(S.t, A.limit()); A.setCur(A.at(S.t));
     pinsAll().forEach((b) => b.classList.toggle("on", b.dataset.id === S.look));
     layout();
-    pinsAll().forEach((pin) => paintBg(pin, pin === curPin() ? A.cur().i : 0));
-    paintAllText(); select(S.look); scrollToPin(curPin(), false); flowPins();
+    paintAllBg(); paintAllText(); select(S.look); scrollToPin(curPin(), false); flowPins();
     paintTL(); dxPaint(); wordsPaint(); showFormat(false);
     if (S.plate) plateFill();
   }
@@ -1526,7 +1663,7 @@ export function mountScreen(A, H) {
     if (bgRaf) return;
     bgRaf = requestAnimationFrame(() => {
       bgRaf = 0;
-      pinsAll().forEach((pin) => paintBg(pin, pin === curPin() ? A.cur().i : 0, "soft"));
+      paintAllBg("soft"); if (S.playing) cookNext(A.cur().i + 1);
       if (S.format === "mp3") showMp3();
       ambientSoon();
     });
@@ -1559,12 +1696,14 @@ export function mountScreen(A, H) {
     document.addEventListener("touchstart", () => { }, { passive: true });
     // Шрифты видов догружаются после первого показа: тогда надписи встают заново, уже по своим размерам.
     if (document.fonts) {
-      if (document.fonts.ready) document.fonts.ready.then(paintAllText);
+      const again = () => { fontGen++; paintAllText(); };
+      if (document.fonts.ready) document.fonts.ready.then(again);
       let ft = 0;
-      if (document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { clearTimeout(ft); ft = setTimeout(paintAllText, 80); });
+      if (document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { clearTimeout(ft); ft = setTimeout(again, 80); });
     }
   }
   boot();
+  requestAnimationFrame(() => setTimeout(() => { first = false; keepNear(); }));
   /** «Смотреть предпросмотр» со страницы тафсира: ролик играет с начала толкования. Вызывать из нажатия (звук на iPhone). */
   function watchTail() {
     closeFloat(); closePlate(); pause();

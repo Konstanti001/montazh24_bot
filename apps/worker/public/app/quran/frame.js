@@ -3,12 +3,14 @@
 // фон с видом кадра (цвет по пикселям теми же формулами, что в ролике). Перенос одобренной примерки
 // (/mnt/project-files/ai-montazher/quran-one-screen/js/app.js) на данные бота.
 // Жесты, плашки и меню — screen.js; сохранение, чтецы, сборка — quran.js (сюда он приходит как `H`).
-import { makeGrade, vignetteMap } from "./lookmath.js?v=20261215d";
+import { vignetteMap } from "./lookmath.js?v=20261215d";
+import { cover, paintShot } from "./shotcolor.js?v=20261224speed";
+import { shotPainter } from "./shotpaint.js?v=20261224speed";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
-import { rowLabel } from "./drum.js?v=20261221smooth";
+import { rowLabel } from "./drum.js?v=20261224speed";
 import { frameBars, logoBaseY, logoDesignY, SOURCE_LOOK, sourcePlace, sourceRuleColor } from "./zones.js?v=20261223fit";
 import { logoPad } from "../logostyle.js";
-import { qrArFont, qrGeom, qrHTML, qrInfo, qrLayoutOfStyle, qrLinesFor, qrMeasure, qrModuleFor, qrRuFont, qrSpot } from "./qrlook.js?v=20261221qrfit";
+import { qrArFont, qrGen, qrGeom, qrHTML, qrInfo, qrLayoutOfStyle, qrLinesFor, qrMeasure, qrModuleFor, qrRuFont, qrSpot } from "./qrlook.js?v=20261224speed";
 
 /** Аят и перевод на карточках, пока текст выбранных аятов не пришёл (94:5, как в прежней ленте видов). */
 const WAIT_AR = "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا", WAIT_TR = "Воистину, за каждой тягостью наступает облегчение.";
@@ -453,18 +455,24 @@ export function initFrame(H) {
    * QR-код на карточке: есть ли он, его раскладка, размер и место — те же числа, что у ролика (qrGeom = seg/qr.py,
    * qrSpot = сборка). Сведения о суре — по первому выбранному аяту.
    */
+  // Код у всех карточек один, у каждой своё только место: раскладка считается один раз на ленту (`qrMemo`), пока не
+  // поменялись аяты, вид кода, формат или не пришёл шрифт (`qrGen`).
+  let qrMemo = { key: "", q: null, g: null, info: null, fonts: null };
   function qrOf(l, fb, F, lb) {
     if (!H.qrShown()) return null;
-    const st = H.qrStyle(), q = cfg().qr, row = (H.rows() || [])[0];
-    const info = q && row ? qrInfo(`${row.surah}:${row.from}`, q, D.surahs.map((x) => x.name)) : null;
-    const fonts = { ar: qrArFont(st.arFont), ru: qrRuFont(st.ruFont) };
-    const W = F.w;
-    const g = qrGeom(qrLinesFor(info, H.qrSources() ? "sources" : "bot", st), qrModuleFor(W, st.size), qrLayoutOfStyle(st), qrMeasure(fonts, H.repaint));
+    const st = H.qrStyle(), q = cfg().qr, row = (H.rows() || [])[0], W = F.w, src = H.qrSources() ? "sources" : "bot";
+    const key = `${qrGen()}|${W}|${src}|${row ? `${row.surah}:${row.from}` : ""}|${JSON.stringify(st)}`;
+    if (qrMemo.key !== key || qrMemo.q !== q) {
+      const info = q && row ? qrInfo(`${row.surah}:${row.from}`, q, D.surahs.map((x) => x.name)) : null;
+      const fonts = { ar: qrArFont(st.arFont), ru: qrRuFont(st.ruFont) };
+      qrMemo = { key, q, info, fonts, g: qrGeom(qrLinesFor(info, src, st), qrModuleFor(W, st.size), qrLayoutOfStyle(st), qrMeasure(fonts, H.repaint)) };
+    }
+    const { g, info, fonts } = qrMemo;
     // Логотип в левом верхнем углу (свой угол или место из «Настройки → Логотип») уводит код в правый.
     const lgTL = !!(lb && !lb.stack && (typeof lb.lg.x === "number" && typeof lb.lg.y === "number" ? lb.lg.x < 0.5 && lb.lg.y < 0.3 : lb.lg.corner === "topLeft"));
     const x = P(l.id).qrX;
     const spot = qrSpot(fb, W, F.h, g.w, g.h, lgTL, typeof x === "number" ? x : null, st.place);
-    return { g, spot, win: !!(fb.window && fb.top > 0), info, fonts, st };
+    return { g, spot, win: !!(fb.window && fb.top > 0), info, fonts, st, key, same: key.slice(key.indexOf("|")) };
   }
   /**
    * Слой QR-кода: разметка (меняется, только когда меняется сам код) и место. Карточка — в единицах карточки; редактор
@@ -479,7 +487,9 @@ export function initFrame(H) {
     const cq = o.cq || ((px) => `${(px / (W / 100)).toFixed(2)}cqw`);
     const lg = H.logo(), logoUrl = Q.st.logo && lg && lg.has && lg.enabled && lg.url ? lg.url : "";
     const label = H.qrSources() ? "QR-код: источники тафсира" : "QR-код: ссылка на бот";
-    return { html: qrHTML({ g: Q.g, W, uid: l.id, logoUrl, cq, label, fonts: Q.fonts, still: !Q.st.motion }), left: cq(Q.spot.x), top: cq(Q.spot.y), x: Q.spot.x, y: Q.spot.y, w: Q.g.w, h: Q.g.h, W, Hf: F.h, win: Q.win, bottom: Q.spot.y + Q.g.h / 2 > F.h / 2 };
+    // `key` — чем этот код отличается от уже стоящего на карточке; саму разметку (`html`) берут, только когда он другой.
+    // `same` — тот же код без оглядки на пришедшие шрифты.
+    return { key: `${l.id}|${logoUrl}|${Q.key}`, same: `${l.id}|${logoUrl}${Q.same}`, get html() { return qrHTML({ g: Q.g, W, uid: l.id, logoUrl, cq, label, fonts: Q.fonts, still: !Q.st.motion }); }, left: cq(Q.spot.x), top: cq(Q.spot.y), x: Q.spot.x, y: Q.spot.y, w: Q.g.w, h: Q.g.h, W, Hf: F.h, win: Q.win, bottom: Q.spot.y + Q.g.h / 2 > F.h / 2 };
   }
 
   /** Слои текста карточки вида: перенос `pinFrame` прежней ленты (те же единицы, размеры, места), плюс включение слоёв,
@@ -646,13 +656,13 @@ export function initFrame(H) {
   const pics = new Map();
   const decode = (url) => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error("picture")); im.src = url; });
   async function loadPic(src) {
-    if (/^(data|blob):/.test(src)) return { img: await decode(src), clean: true };
+    if (/^(data|blob):/.test(src)) return { img: await decode(src), blob: await fetch(src).then((r) => r.blob()).catch(() => null), clean: true };
     const direct = (cache) => () => fetch(src, { mode: "cors", cache }).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("http"))));
     for (const get of [direct("default"), direct("reload"), () => H.fetchPic(src)]) {
       try {
         const blob = await get();
         if (!blob?.size) continue;
-        return { img: await decode(URL.createObjectURL(blob)), clean: true };
+        return { img: await decode(URL.createObjectURL(blob)), blob, clean: true };
       } catch { /* следующий способ */ }
     }
     return { img: await decode(src), clean: false };
@@ -660,9 +670,9 @@ export function initFrame(H) {
   function pic(url) {
     let p = pics.get(url);
     if (!p) {
-      p = { url, st: "load", img: null, clean: false };
+      p = { url, st: "load", img: null, blob: null, clean: false };
       pics.set(url, p);
-      loadPic(url).then((r) => { p.img = r.img; p.clean = r.clean; p.st = "ok"; H.repaintBg(); }, () => { p.st = "bad"; });
+      loadPic(url).then((r) => { p.img = r.img; p.blob = r.blob || null; p.clean = r.clean; p.st = "ok"; H.repaintBg(); }, () => { p.st = "bad"; });
     }
     return p;
   }
@@ -676,38 +686,41 @@ export function initFrame(H) {
   const shotSize = () => { const F = fmtOf(), w = F.w > F.h ? 480 : 360; return [w, Math.round((w * F.h) / F.w)]; };
   /** Чем кадр отличается от уже нарисованного: если ключ тот же, рисовать заново не нужно. */
   function shotKey(shot, p, sharp) { const [w, h] = shotSize(), s = srcOf(shot, sharp); return `${shot.id}|${s ? s.url : "-"}|${w}x${h}|${p.bgLook}|${p.gradeAmt}`; }
-  function cover(x, img, w, h) {
-    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, k = Math.max(w / iw, h / ih);
-    x.drawImage(img, (w - iw * k) / 2, (h - ih * k) / 2, iw * k, ih * k);
-  }
   function calmBg(x, look, w, h) {
     const st = CALM_BG[look] || CALM_BG.cinema;
     const g = look === "night" ? x.createRadialGradient(w / 2, h * 0.3, 0, w / 2, h * 0.3, h * 0.75) : x.createLinearGradient(0, 0, 0, h);
     for (let i = 0; i < st.length; i += 2) g.addColorStop(st[i + 1], st[i]);
     x.fillStyle = g; x.fillRect(0, 0, w, h);
   }
-  /** Рисует кадр на холст и красит его видом кадра (цвет считается по пикселям, как в ролике). */
-  function drawShot(cv, shot, p, sharp) {
-    const [w, h] = shotSize(), key = shotKey(shot, p, sharp);
-    if (cv._key === key) return;
+  /** Нарисовать кадр самой страницей: спокойный фон, пока фото нет; цвет считается по пикселям, как в ролике. */
+  function drawNow(cv, { key, pic: s, w, h, look, grade, k }) {
     cv._key = key;
     cv.width = w; cv.height = h;
-    const x = cv.getContext("2d", { willReadFrequently: true }), s = srcOf(shot, sharp);
+    const x = cv.getContext("2d", { willReadFrequently: true });
     cv.style.filter = "";
-    if (!s) { calmBg(x, p.bgLook, w, h); return; }
-    cover(x, s.img, w, h);
-    const grade = BG_LOOKS[p.bgLook]?.grade || "none", k = p.gradeAmt / 100;
-    const g = s.clean ? makeGrade(grade, k) : null;
-    if (g) {
-      try { const im = x.getImageData(0, 0, w, h); g(im.data, im.data); x.putImageData(im, 0, 0); return; } catch { /* пиксели не отдаются: запасной цвет ниже */ }
+    if (!s) { calmBg(x, look, w, h); return; }
+    if (s.clean) {
+      try { paintShot(x, s.img, w, h, grade, k); return; } catch { /* пиксели не отдаются: запасной цвет ниже */ }
     }
-    if (s.clean) return;
+    cover(x, s.img, w, h);
     const css = gradeCss(grade, k);
     cv.style.filter = css.filter === "none" ? "" : css.filter;
     x.globalCompositeOperation = "screen"; x.fillStyle = css.screen; x.fillRect(0, 0, w, h);
     x.globalCompositeOperation = "multiply"; x.fillStyle = css.multiply; x.fillRect(0, 0, w, h);
     x.globalCompositeOperation = "source-over";
   }
+  const painter = shotPainter(drawNow);
+  const shotJob = (shot, p, sharp) => {
+    const [w, h] = shotSize();
+    return { key: shotKey(shot, p, sharp), shot: shot.id, pic: srcOf(shot, sharp), w, h, look: p.bgLook, grade: BG_LOOKS[p.bgLook]?.grade || "none", k: p.gradeAmt / 100 };
+  };
+  /**
+   * Кадр на холст с видом кадра. Фото красит помощник (shotpaint.js), поэтому картинка встаёт чуть позже вызова: `done` —
+   * когда она на холсте; `sync` — нужна сразу (начинается переход к следующему кадру).
+   */
+  const drawShot = (cv, shot, p, sharp, { done, sync } = {}) => painter.paint(cv, { ...shotJob(shot, p, sharp), done, sync });
+  /** Приготовить кадр, который пойдёт следующим. */
+  const cookShot = (shot, p, sharp) => painter.cook(shotJob(shot, p, sharp));
   /** Обложка MP3: первый кадр вида квадратом, чуть темнее. */
   function drawCover(cv, shot, size) {
     cv.width = cv.height = size;
@@ -718,5 +731,5 @@ export function initFrame(H) {
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
     buildTL, tl: () => TL, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, geom, sample, sampleFor, selLabel, headText, textHTML, qrLayer, zonesOf, zoneOf,
-    GRAIN_URL, vigUrl, shotsOf, shotAt, drawShot, drawCover, shotKey, fontBy, logoBox, cardId };
+    GRAIN_URL, vigUrl, shotsOf, shotAt, drawShot, cookShot, dropShot: painter.drop, drawCover, shotKey, fontBy, logoBox, cardId };
 }

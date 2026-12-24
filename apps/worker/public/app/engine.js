@@ -5,6 +5,11 @@
 // Здесь вместо неё показываем понятную просьбу поставить бесплатный WebView2.
 // Файл намеренно написан на старом JavaScript (ES5): он должен работать именно в старом движке.
 (function () {
+  // Слабый телефон: Telegram на Android сам пишет класс скорости в конце User-Agent («…; SDK 35; LOW)») и советует на
+  // таких убирать тяжёлые эффекты (core.telegram.org/bots/webapps). Класс html.lite ставится до первой отрисовки, что он
+  // выключает — styles.css и screen.css (правила: .claude/rules/speed.md).
+  if (/Telegram-Android\/[^(]*\([^)]*;\s*LOW\)/.test(navigator.userAgent)) document.documentElement.className += " lite";
+
   var ok = true;
   try {
     // Возможности, без которых не запускается код приложения: ?. ?? ??= и разделители в числах.

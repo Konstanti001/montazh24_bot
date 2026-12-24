@@ -84,7 +84,7 @@ const put = (text) => { S.q = text; field.value = text; $("lbClear").hidden = !t
 /** Барабан и шторка тем — те же, что на экране «Reels Коран», со своими стилями; грузятся, когда понадобились. */
 let tools = null;
 const loadTools = () => (tools ||= Promise.all([
-  import("../quran/drum.js?v=20261221smooth"), import("../quran/themes.js?v=20261220fzm"),
+  import("../quran/drum.js?v=20261224speed"), import("../quran/themes.js?v=20261220fzm"),
   new Promise((ok, no) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "../quran/quran.css?v=20261221check"; l.onload = ok; l.onerror = no; document.head.append(l); }),
 ]).catch((e) => { tools = null; throw e; }));
 const withTools = (btn, f) => async () => {

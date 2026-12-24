@@ -762,10 +762,13 @@ function showLogoFont(x, last) {
 
 async function playLogoIntro() {
   const order = logoRoulette(logoFont, LOGO_DELAYS.length);
+  // Списки шрифтов грузятся в стороне (index.html): пока список не пришёл, браузер шрифта не знает и «загрузит» его мигом.
+  const lists = [...document.querySelectorAll("link.logofont")].filter((l) => l.media === "print")
+    .map((l) => new Promise((r) => { l.addEventListener("load", r, { once: true }); l.addEventListener("error", r, { once: true }); }));
   // Ждём шрифты (только буквы названия, это быстро), но не дольше 1,5 с.
   try {
     await Promise.race([
-      Promise.all(order.map((x) => document.fonts?.load(`27px "${x.f}"`, LOGO_TEXT[x.lang]))),
+      Promise.all(lists).then(() => Promise.all(order.map((x) => document.fonts?.load(`27px "${x.f}"`, LOGO_TEXT[x.lang])))),
       new Promise((r) => setTimeout(r, 1500)),
     ]);
   } catch { /* без шрифта покажется запасной */ }
@@ -1147,7 +1150,7 @@ function openLogo() {
 }
 
 // «Настройки → QR-код» (Mi 2026-12-21): вид QR-кода в роликах «Коран → Reels» (qrsettings.js, грузится по требованию).
-const qrModule = () => import("./qrsettings.js?v=20261221qrfit");
+const qrModule = () => import("./qrsettings.js?v=20261224speed");
 function showQrName() {
   if (!state.me?.qr) return;
   qrModule().then((m) => { $("setQrName").textContent = m.qrSummary(state.ui?.qr); }).catch(() => {});

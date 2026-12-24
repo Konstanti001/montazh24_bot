@@ -128,8 +128,11 @@ const qrWait = new Set();
 const qrAsked = new Set();
 let qrCtx = null, qrTimer = 0, qrTries = 0;
 const QR_RETRY_MS = [300, 1000, 2500, 5000, 10000, 20000];
+// Номер мерки: пришёл шрифт — прежняя раскладка строк больше не годится (по нему frame.js помнит готовую раскладку).
+let qrFontGen = 0;
+export const qrGen = () => qrFontGen;
 function qrFontsMoved() {
-  qrMeasured.clear(); qrCtx = null;
+  qrFontGen++; qrMeasured.clear(); qrCtx = null;
   const fns = [...qrWait]; qrWait.clear();
   fns.forEach((fn) => { try { fn(); } catch { /* карточка уже закрыта */ } });
 }
@@ -231,7 +234,14 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const n2 = (v) => +v.toFixed(2);
 
 /** Код кружками и скруглённые «глазки» (draw_code в qr.py), квадрат логотипа в центре закрыт. */
+let codeMemo = { key: "", out: null };
 function codeSvg(rows, ox, oy, m, logo) {
+  // Рисунок у всех карточек один: около трёхсот кружков складываются в строку один раз, а не для каждой карточки.
+  const key = `${ox}|${oy}|${m}|${logo}`;
+  if (codeMemo.key !== key) codeMemo = { key, out: codeDraw(rows, ox, oy, m, logo) };
+  return codeMemo.out;
+}
+function codeDraw(rows, ox, oy, m, logo) {
   const n = rows.length, L = QR_LOOK, r = L.dot * m;
   const eyes = [[0, 0], [n - 7, 0], [0, n - 7]];
   const inEye = (x, y) => eyes.some(([ex, ey]) => ex <= x && x < ex + 7 && ey <= y && y < ey + 7);
