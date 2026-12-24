@@ -42,6 +42,8 @@ export interface PostContent {
   stale?: boolean;
   /** The place of «Библиотека тафсиров» the post was made of («В ролик»). */
   lib?: string;
+  /** What «Автомонтаж» built the reel with (`lookSig`): the look, the reciter and the frames. */
+  sig?: string;
   /** «Автомонтаж» tried to build this post and could not (the reason is in `error`): it is not tried again by itself. */
   autoTried?: boolean;
 }

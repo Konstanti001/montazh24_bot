@@ -1,7 +1,7 @@
 import { isTopicsThread, SURAH_NAMES, unitLabel, type CycleSettings } from "@montazher/shared";
 import { addTrial, getUser, putLane, queueReel, QuranError, reelTitle, renderQuran, stopJob, type Env } from "./bridge.ts";
 import { AUTO_FAILED, getCycle, getPost, listPosts, updatePost, type Cycle, type Post } from "./db.ts";
-import { reelFrames } from "./frames.ts";
+import { lookSig, reelFrames, threadVisuals } from "./frames.ts";
 
 /**
  * «Автомонтаж» (Mi 2026-12-23: «запустить тред, который будет публиковать ролики на автомате… надо сделать автомонтаж
@@ -31,7 +31,10 @@ export function cleanRender(x: unknown): Record<string, unknown> | null {
   if (!x || typeof x !== "object" || Array.isArray(x)) return null;
   const out: Record<string, unknown> = { ...(x as Record<string, unknown>) };
   for (const k of RENDER_POST_KEYS) delete out[k];
-  if (out.visuals && typeof out.visuals === "object" && !Array.isArray(out.visuals)) out.visuals = { ...(out.visuals as Record<string, unknown>), picked: [], own: false };
+  if (out.visuals && typeof out.visuals === "object" && !Array.isArray(out.visuals)) {
+    const { placed: _, refused: __, ...v } = out.visuals as Record<string, unknown>;
+    out.visuals = { ...v, picked: [], own: false };
+  }
   return JSON.stringify(out).length <= RENDER_BYTES ? out : null;
 }
 export const templateRender = (cy: Pick<Cycle, "template">): Record<string, unknown> | null => cleanRender(cy.template?.render);
@@ -95,13 +98,15 @@ export async function autoBuild(env: Env, cy: Cycle, post: Post): Promise<boolea
   const fail = (why: string) => updatePost(env, post.id, { state: "review", error: `${AUTO_FAILED}${why}`, content: { ...post.content, autoTried: true } });
   try {
     // Свои кадры треда и кадры со стоков по его теме идут по очереди: ролик продолжает с того места, где закончил прошлый.
-    const visuals = { ...((render.visuals ?? {}) as Record<string, unknown>), ...await reelFrames(env, cy, post) };
+    // Включён «Автоподбор фото» — под каждый аят свой кадр по смыслу, а где владелец поставил кадр сам, там он и стоит.
+    const visuals = { ...threadVisuals(cy), ...await reelFrames(env, cy, post) };
     const r = await renderQuran(env, user, { ...render, visuals, ...topicFrame(cy, render), ranges: [{ surah: post.surah, from: post.from, to: post.to }], title: reelName(cy, post), output: "reel" });
     const jobId = r.json.jobId;
     if (r.status !== 200 || typeof jobId !== "string") { await fail(String(r.json.detail ?? DETAIL[String(r.json.error)] ?? r.json.error ?? "не получилось")); return false; }
     // While the build was being set up the owner may have started the thread or asked for another trial: this one is nobody's.
     if (!(await getPost(env, post.id, null))) { await stopJob(env, jobId); return false; }
-    await updatePost(env, post.id, { state: "ready", error: null });
+    // Подборка треда могла скопировать свои фото в хранилище, пока собиралась: с чем собран ролик, считаем после этого.
+    await updatePost(env, post.id, { state: "ready", error: null, content: { ...post.content, sig: await lookSig((await getCycle(env, cy.id, null)) ?? cy, post) } });
     await queuePost(env, post, jobId, cy.settings.check);
     return true;
   } catch (e) {

@@ -12,7 +12,7 @@ import { brandbookFromDescription } from "../lib/llm.ts";
 import { deleteTrack, finishUpload as finishMusicUpload, listMusic, MusicError, startUpload as startMusicUpload, useTrack } from "../lib/music.ts";
 import { deleteProject, getProject, listProjects, ProjectError, renameProject } from "../lib/projects.ts";
 import { deleteLogo, logoInfo, logoSource, logoUpload, resetLogoPlace, saveLogoPrefs } from "../lib/logo.ts";
-import { deletePhoto, finishPhotoUpload, listPhotos, PhotoError, saveStockPhoto, startPhotoUpload } from "../lib/photos.ts";
+import { deletePhoto, finishPhotoUpload, listPhotos, MAX_POSTER_BYTES, PhotoError, savePoster, saveStockPhoto, startPhotoUpload } from "../lib/photos.ts";
 import { keys, presign } from "../lib/r2.ts";
 import { getTexts, retranslate, saveTexts, TextsError } from "../lib/texts.ts";
 import { textReelsEnabled } from "../lib/textreels.ts";
@@ -226,6 +226,10 @@ api.get("/photos", async (c) => c.json({ photos: await listPhotos(c.env, c.get("
 api.post("/photos", async (c) => c.json(await startPhotoUpload(c.env, c.get("user").id, await c.req.json().catch(() => ({})))));
 api.post("/photos/save-stock", async (c) => c.json(await saveStockPhoto(c.env, c.get("user").id, await c.req.json().catch(() => ({})))));
 api.post("/photos/:id/done", async (c) => c.json(await finishPhotoUpload(c.env, c.get("user").id, c.req.param("id"))));
+api.put("/photos/:id/poster", async (c) => {
+  if (Number(c.req.header("content-length") ?? 0) > MAX_POSTER_BYTES) return c.json({ error: "bad_size" }, 400);
+  return c.json(await savePoster(c.env, c.get("user").id, c.req.param("id"), await c.req.arrayBuffer()));
+});
 api.delete("/photos/:id", async (c) => c.json(await deletePhoto(c.env, c.get("user").id, c.req.param("id"))));
 
 // «Настройки → Логотип»: one logo per user, uploaded once, switched on or off for every new video.

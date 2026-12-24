@@ -624,6 +624,94 @@ test("свои кадры треда попадают в ролики, кото�
   } finally { restore(); }
 });
 
+// «Автоподбор фото» (Mi 2026-12-24: «зашёл один раз, поставил кадры по смыслу, вышел, и в следующий раз… чтобы я уже туда не
+// заходил и фон не настраивал», «где-то вот между этих настроек поставить автоподбор фото»).
+const topicsThread = { read: true, auto: true, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 79, ayah: 46 }, ahead: 10, times: ["12:00"], tz: 120, reciter: "ar.husary" };
+const T1 = [{ surah: 78, from: 1, to: 5 }];
+
+test("«Автоподбор фото» включается один раз: каждый следующий ролик треда сам берёт кадры под свои аяты, правки одной темы к другой не уходят", async () => {
+  const restore = withFetch({ quotes: 0, pick: 0, write: 0, system: [] as string[] } as any);
+  try {
+    const { json, call, sent, env, db } = setup(R2);
+    addPhotos(db, [1, 2, 3]);
+    const c = await json("/factory/cycles", { name: "Коран по темам", settings: { ...topicsThread, meaning: true } }), at = `/factory/cycles/${c.id}`;
+    assert.equal(c.meaning, true);
+    // Вид одобрен: под вторым аятом стоит своё фото, один кадр стока забракован; прежняя подборка треда лежит до выключения.
+    const prefs = { translation: "ru.kuliev", byMeaning: true, query: "Горы", fit: "length", placed: [{ at: "78:2", photo: photo(1), type: "image" }] };
+    await json(`${at}/template`, { prefs, rows: T1, placed: [{ at: "78:2", photo: photo(1), type: "image", url: "https://acc.example/x" }, { at: "78:9", photo: photo(2), type: "image" }], refused: ["px-7", "мусор"], meaning: true, frames: [{ photo: photo(3), type: "image" }], render: { reciter: "ar.husary", translation: "ru.kuliev", visuals: { stock: true, meaning: true, query: "clouds sky", fit: "ayah" }, subtitles: { enabled: true } } }, "PUT");
+    const saved = () => JSON.parse((db.prepare(`SELECT template FROM factory_cycles WHERE id = ?`).get(c.id) as any).template);
+    assert.deepEqual([saved().placed, saved().refused, saved().frames, saved().render.visuals.placed], [[{ at: "78:2", photo: photo(1), type: "image" }], ["px-7"], [{ photo: photo(3), type: "image" }], undefined], "аят, которого на странице нет, она не меняет");
+
+    const reels = () => (db.prepare(`SELECT text_spec FROM jobs ORDER BY created_at, rowid`).all() as any[]).map((j) => JSON.parse(j.text_spec)).map(({ visuals: v, quran: q }) => [q.ayahs.find((a: any) => a.key !== "1:1").key, v.meaning, v.fit, v.placed.map((x: any) => x.at), v.refused, v.picked.length, v.query]);
+    const next = async () => { for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory); db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/a.mp4'`).run(); await factoryTick(env); };
+    await next(); await next();
+    assert.deepEqual(reels().slice(0, 2), [["78:1", true, "ayah", ["78:2"], ["px-7"], 0, "clouds sky"], ["78:6", true, "ayah", [], ["px-7"], 0, "clouds sky"]], "второй ролик не взял ни кадры первого, ни прежнюю подборку");
+
+    // Форма настроек открыта раньше и сохранена своей кнопкой: переключателя в ней нет, он не сбрасывается.
+    const set = (on: unknown, user = OWNER) => call(`${at}/meaning`, user, { on }, "PUT");
+    assert.equal(((await (await set(false)).json()) as any).meaning, false);
+    assert.equal((await json(at, { settings: { ...topicsThread, meaning: true } }, "PUT")).meaning, false);
+    const n = reels().length;
+    await next(); await next();
+    // Выключили: снова подборка треда, как стоит в виде.
+    assert.deepEqual(reels().slice(n, n + 1).map((r) => [r[1], r[3], r[5]]), [[false, [], 1]]);
+    // Удалили и её: кадры темы, выбранной в виде, со своей сменой.
+    db.prepare(`DELETE FROM photos`).run();
+    await next();
+    assert.deepEqual(reels().at(-1)!.slice(1), [false, "length", [], [], 0, "Горы"]);
+    assert.deepEqual([(await set("да")).status, (await set(true, USER)).status], [400, 403]);
+
+    // Страница вида и настройки треда — один переключатель. Старая страница кадров под аятами не шлёт: они остаются.
+    await json(`${at}/template`, { prefs: { ...prefs, byMeaning: true }, meaning: true }, "PUT");
+    assert.deepEqual([(await json(at)).meaning, saved().placed.length, saved().refused.length], [true, 1, 1]);
+    await json(`${at}/template`, { prefs, rows: T1, placed: [], refused: [], meaning: true }, "PUT");
+    assert.deepEqual([saved().placed, saved().refused], [undefined, undefined], "сняли все правки");
+    // У обычного треда такой настройки нет.
+    const other = await json("/factory/cycles", { name: "Чтение", settings: { ...readThread, auto: true } });
+    assert.deepEqual([other.meaning, (await call(`/factory/cycles/${other.id}/meaning`, OWNER, { on: true }, "PUT")).status], [undefined, 404]);
+  } finally { restore(); }
+});
+
+test("пробный ролик помнит, с чем он собран: вид, чтец или кадры поменяли — страница треда скажет, что ролик прежний", async () => {
+  const restore = withFetch({ quotes: 0, pick: 0, write: 0, system: [] as string[] } as any);
+  try {
+    const { json, sent, env, db } = setup(R2);
+    addPhotos(db, [1, 2]);
+    const c = await json("/factory/cycles", { name: "Проба", settings: { ...topicsThread, trial: true } }), at = `/factory/cycles/${c.id}`;
+    assert.equal(c.meaning, true, "у нового треда подбор включён, пока вид не сказал другое");
+    const body = (more: any = {}, vis: any = {}) => ({ prefs: { translation: "ru.kuliev", byMeaning: true }, rows: T1, placed: [], refused: [], frames: [], meaning: true, render: { reciter: "ar.husary", translation: "ru.kuliev", visuals: { stock: true, meaning: true, query: "clouds sky", fit: "ayah", vignette: 20, ...vis }, subtitles: { enabled: true, label: true } }, ...more });
+    const save = (b: any) => json(`${at}/template`, { ...b, approved: false }, "PUT"), old = async () => (await json(at)).trial.reel?.old;
+    await json(`${at}/template`, body(), "PUT");
+    for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory);
+    db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/a.mp4'`).run();
+    assert.equal(await old(), false);
+    // Открыл вид и вышел: порядок полей другой, пустое пришло пустым — ролик тот же. Тема кадров под подбором ничего не решает.
+    const b = body(), v = Object.fromEntries(Object.entries({ ...b.render.visuals, own: false, themes: [], shuffle: true, query: "Горы" }).reverse());
+    await save({ ...b, render: { subtitles: b.render.subtitles, visuals: v, stopFade: undefined, translation: "ru.kuliev", reciter: "ar.husary" } });
+    assert.equal(await old(), false, "без правок ролик не прежний");
+    const cases: [string, any][] = [
+      ["чтец", { render: { ...b.render, reciter: "ar.alafasy" } }], ["виньетка", body({}, { vignette: 60 })],
+      ["свой кадр под аятом этой темы", { placed: [{ at: "78:3", photo: photo(1), type: "image" }] }], ["подбор выключен", { ...body({}, { meaning: false }), meaning: false }],
+    ];
+    for (const [what, more] of cases) {
+      await save({ ...b, ...more }); assert.equal(await old(), true, what);
+      await save(b); assert.equal(await old(), false, `${what}: вернули`);
+    }
+    await save({ ...b, rows: [{ surah: 78, from: 6, to: 16 }], placed: [{ at: "78:7", photo: photo(1), type: "image" }] });
+    assert.equal(await old(), false, "кадр другой темы этот ролик не меняет");
+    // Переключатель в настройках треда — то же самое.
+    await json(`${at}/meaning`, { on: false }, "PUT"); assert.equal(await old(), true);
+    await json(`${at}/meaning`, { on: true }, "PUT"); assert.equal(await old(), false);
+    assert.deepEqual([(await json(at)).trial.step, (db.prepare(`SELECT COUNT(*) AS n FROM jobs`).get() as any).n], ["ready", 1], "сам он не пересобирается");
+    // Пробные, собранные до этой памяти: видно хотя бы по чтецу и по тому, как подбирались кадры.
+    db.prepare(`UPDATE factory_posts SET content = json_remove(content, '$.sig')`).run();
+    assert.equal(await old(), false);
+    await save(body({ prefs: { reciter: "ar.alafasy" } })); assert.equal(await old(), true);
+    await save(body({ prefs: { reciter: "ar.husary" } })); assert.equal(await old(), false);
+    await json(`${at}/meaning`, { on: false }, "PUT"); assert.equal(await old(), true);
+  } finally { restore(); }
+});
+
 test("в ленте постов каждый пост стоит со своим чередом из подборки треда, а кадры, выбранные ему самому, сильнее", async () => {
   const restore = withFetch({ quotes: 0, pick: 0, write: 0, system: [] as string[] } as any);
   try {
@@ -1051,7 +1139,7 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     assert.deepEqual(pubs().map((p) => [p.platform, p.status, p.privacy, p.trial, p.chat_id, p.title]), [["youtube", "draft", "unlisted", c.id, OWNER, "Пробный · Спор о великой вести · Ан-Наба 1–5"]]);
     // Готовый ролик открывается прямо на странице треда (Mi 2026-12-24): в чат бот может прислать только файл до 50 МБ.
     const { job_id: job } = pubs()[0]!, built = (db.prepare(`SELECT updated_at AS at FROM jobs WHERE id = ?`).get(job) as any).at;
-    const reel = { job, name: "Спор о великой вести", place: "Ан-Наба 1–5", at: built };
+    const reel = { job, name: "Спор о великой вести", place: "Ан-Наба 1–5", at: built, old: false };
     assert.deepEqual(await trial(), { step: "ready", error: null, reel, posts: [] });
     const home = (await json("/factory/home")).cycles.find((x: any) => x.id === c.id);
     assert.deepEqual(home.trial, { step: "ready", error: null, progress: 1, reel, posts: [], to: [] }, "и главная знает, что ролик ждёт; ссылки и площадки ей не нужны");

@@ -27,6 +27,7 @@ export async function sharedShots(env: Pick<Env, "BUCKET">, key: string, emptyTt
 export async function quranStock(env: Env, spec: TextReelSpec, need: number, vertical: boolean): Promise<TextReelMedia[]> {
   const v = spec.visuals, words = stockSearchOf(v.query), count = need <= 24 && !v.skip ? 24 : 60;
   if (v.themes.length || !words.q || !v.noPeople) return takeFrames(await stockMedia(env, spec, v.skip ? count : need, vertical, STOCK_UNFIT), v.skip, need);
-  const key = `quran-cache/stock-topic/${vertical ? "v" : "h"}-${v.source}-${count}-${await sha16(`${words.lang}|${words.q.toLowerCase()}`)}.json`;
+  // «stock-topic2»: у прежних подборок не было номеров фото Pixabay (`frameId`), а по номеру кадр узнают, когда его заменили.
+  const key = `quran-cache/stock-topic2/${vertical ? "v" : "h"}-${v.source}-${count}-${await sha16(`${words.lang}|${words.q.toLowerCase()}`)}.json`;
   return takeFrames(await sharedShots(env, key, 0, () => stockMedia(env, spec, count, vertical, STOCK_UNFIT)), v.skip, need);
 }

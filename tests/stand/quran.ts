@@ -6,6 +6,7 @@
 // Фото видов: файлы из папки (jpg, png, webp, svg) по кругу; без папки — рисунок tests/stand/page/mount.svg.
 // Стоки (Pixabay, Pexels) из сессии закрыты: с STAND_STOCK=1 их ответы подделаны, на каждом кадре написано, что искали и какой
 // он по счёту, поэтому видно, какие кадры и под каким аятом встали. Там же семь фото в «Свои фото и видео».
+// STAND_STOCK_MS=800 — картинки стоков приходят через столько мс: видно, не моргает ли телефон, пока они грузятся.
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -28,7 +29,7 @@ import { runFactoryMessage } from "../../apps/worker/src/factory/engine.ts";
 import { handleRecCallback, recJobId, type RecRow } from "../../apps/worker/src/lib/recordings.ts";
 import { callbackToken } from "../../apps/worker/src/lib/crypto.ts";
 import { getJob } from "../../apps/worker/src/lib/db.ts";
-import { deletePhoto, listPhotos } from "../../apps/worker/src/lib/photos.ts";
+import { deletePhoto, finishPhotoUpload, listPhotos, savePoster, startPhotoUpload } from "../../apps/worker/src/lib/photos.ts";
 import { cancelJob, JOB_CANCELLED } from "../../apps/worker/src/lib/job-cancel.ts";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -383,6 +384,9 @@ api.post("/text-presets", async (c) => { const b = await c.req.json(); return c.
 api.put("/text-presets/:id", async (c) => { const b = await c.req.json(); return c.json(await updateMyLook(env as never, USER, c.req.param("id"), { name: b.name, style: b.style === undefined ? undefined : parseTextStyle(b.style)! })); });
 api.delete("/text-presets/:id", async (c) => c.json(await deleteMyLook(env as never, USER, c.req.param("id"))));
 api.get("/photos", async (c) => c.json({ photos: await listPhotos(env as never, USER) }));
+api.post("/photos", async (c) => c.json(await startPhotoUpload(env as never, USER, await c.req.json().catch(() => ({})))));
+api.post("/photos/:id/done", async (c) => c.json(await finishPhotoUpload(env as never, USER, c.req.param("id"))));
+api.put("/photos/:id/poster", async (c) => c.json(await savePoster(env as never, USER, c.req.param("id"), await c.req.arrayBuffer())));
 api.delete("/photos/:id", async (c) => c.json(await deletePhoto(env as never, USER, c.req.param("id"))));
 api.get("/logo", (c) => c.json({ enabled: false, corner: "topRight", widthPx: 180, opacity: 0.85, has: false, url: null }));
 // «Настройки → QR-код» (Mi 2026-12-21): ui-prefs как в боте (routes.ts), в подставной базе.
@@ -407,6 +411,8 @@ api.post("/jobs/:id/cancel", async (c) => {
 api.get("/stand/voice", (c) => c.json(voiced));
 api.get("/stand/stock", (c) => c.json(searched));
 api.get("/stand/jobs", (c) => c.json(db.prepare(`SELECT id, status, brandbook, text_spec FROM jobs ORDER BY created_at DESC LIMIT 20`).all()));
+// Контейнера на стенде нет: задача «собралась» по слову проверки, ролик — короткое видео из папки стенда.
+api.post("/stand/jobs/:id/done", (c) => c.json(db.prepare(`UPDATE jobs SET status = 'done', progress = 1, output_key = 'stand/reel.mp4', duration_sec = 20, output_bytes = 5000000, updated_at = ? WHERE id = ?`).run(Date.now(), c.req.param("id"))));
 api.all("*", (c) => c.json({}));
 
 // Шрифты страницы: вместо Google Fonts свои файлы из media-engine/fonts.
@@ -450,11 +456,17 @@ http.createServer(async (req, res) => {
       return send(res, r.status, r.headers.get("content-type") ?? "text/plain", Buffer.from(await r.arrayBuffer()));
     }
     if (u.startsWith("/stand-r2/")) {
-      // Ссылки на хранилище (обложки записей) вместо R2.
+      // Ссылки на хранилище (обложки записей, свои фото и видео) вместо R2.
+      if (req.method === "PUT") {
+        const chunks: Buffer[] = [];
+        for await (const c of req) chunks.push(c as Buffer);
+        stored.set(u.slice("/stand-r2/".length), Buffer.concat(chunks));
+        return send(res, 200, "text/plain", "");
+      }
       const v = stored.get(u.slice("/stand-r2/".length));
       if (!v) return send(res, 404, "text/plain", "not found");
-      const type = u.endsWith(".png") ? "image/png" : u.endsWith(".mp3") ? "audio/mpeg" : u.endsWith(".json") ? "application/json" : u.endsWith(".svg") ? "image/svg+xml" : "image/jpeg";
       const buf = typeof v === "string" ? Buffer.from(v) : Buffer.from(v as ArrayBuffer);
+      const type = u.endsWith(".png") ? "image/png" : u.endsWith(".mp3") ? "audio/mpeg" : u.endsWith(".json") ? "application/json" : u.endsWith(".svg") ? "image/svg+xml" : buf.toString("latin1", 4, 8) === "ftyp" ? "video/mp4" : "image/jpeg";
       // Куски файла по Range, как отдаёт R2: без них <audio> не перематывает.
       const m = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ""));
       if (m) {
@@ -485,7 +497,13 @@ http.createServer(async (req, res) => {
       return send(res, r.status, r.headers.get("content-type") ?? "application/json", out);
     }
     if (u === "/stand/fonts.css") return send(res, 200, "text/css", fontsCss);
-    if (u.startsWith("/stand-stock/")) { const [, , , q = "", n = ""] = u.split("/"); return send(res, 200, "image/svg+xml", stockSvg(q, path.basename(n, ".svg"))); }
+    if (u.startsWith("/stand-stock/")) {
+      // Как у стоков: картинка приходит не сразу и лежит в кеше браузера.
+      const [, , , q = "", n = ""] = u.split("/");
+      await new Promise((r) => setTimeout(r, Number(process.env.STAND_STOCK_MS ?? 0)));
+      res.writeHead(200, { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" });
+      return res.end(stockSvg(q, path.basename(n, ".svg")));
+    }
     const file = u.startsWith("/stand/fonts/") ? path.join(fontsDir, path.basename(u))
       : u.startsWith("/stand/") ? path.join(here, "page", path.basename(u))
       : u.startsWith("/photos/") && photosDir ? path.join(photosDir, path.basename(u))

@@ -941,8 +941,17 @@ export function initFrame(H) {
   // (`byAyah`). Ставит их экран (screen.js), когда человек выбрал тему или переключатель (Mi 2026-12-24).
   let live = null;
   const asShots = (list) => list.map((x) => ({ id: x.photo ? `p:${x.photo}` : x.url, url: x.type === "video" ? "" : x.url, thumb: x.thumb || "", ayah: x.ayah })).filter((x) => x.url || x.thumb);
-  /** @param {{ list: object[], byAyah: boolean } | null} x */
-  function setLive(x) { const list = x ? asShots(x.list) : []; live = list.length ? { list, byAyah: x.byAyah } : null; }
+  /** Картинки этих кадров скачаны (или прошло 2,5 с): кадр на экране тогда меняется сразу на новый, без пустого фона между ними. */
+  const shotsReady = (list) => Promise.race([Promise.all(asShots(list).map((x) => pic(x.thumb || x.url).got)), new Promise((ok) => setTimeout(ok, 2500))]);
+  let liveN = 0;
+  /** Пока картинка кадра, который сейчас на экране, не скачалась, на телефоне стоит прежний. @param {{ list: object[], byAyah: boolean } | null} x */
+  function setLive(x) {
+    const list = x ? asShots(x.list) : [], next = list.length ? { list, byAyah: x.byAyah } : null, n = ++liveN;
+    const put = () => { if (n === liveN) { live = next; H.repaintBg(); } };
+    if (!next) { put(); return; }
+    const key = TL.items[cur.i]?.key, now = [list[0], (next.byAyah && list.find((s) => s.ayah === key)) || list[0]];
+    if (now.some((s) => pic(s.thumb || s.url).st === "load")) shotsReady(now).then(put); else put();
+  }
   function liveShots() {
     if (!live.byAyah) return live.list;
     const at = new Map(); for (const x of live.list) if (x.ayah && !at.has(x.ayah)) at.set(x.ayah, x);
@@ -984,7 +993,7 @@ export function initFrame(H) {
     if (!p) {
       p = { url, st: "load", img: null, blob: null, clean: false };
       pics.set(url, p);
-      loadPic(url).then((r) => { p.img = r.img; p.blob = r.blob || null; p.clean = r.clean; p.st = "ok"; H.repaintBg(); }, () => { p.st = "bad"; });
+      p.got = loadPic(url).then((r) => { p.img = r.img; p.blob = r.blob || null; p.clean = r.clean; p.st = "ok"; H.repaintBg(); }, () => { p.st = "bad"; });
     }
     return p;
   }
@@ -1043,5 +1052,5 @@ export function initFrame(H) {
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
     buildTL, tl: () => TL, editorTL, itemAt, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, framed, geom, sample, sampleFor, selLabel, headText, textHTML, lookStyle, measure, trDrag, qrLayer, zonesOf, zoneOf,
-    GRAIN_URL, vigUrl, setLive, shotAt, drawShot, cookShot, dropShot: painter.drop, drawCover, shotKey, fontBy, logoBox, cardId };
+    GRAIN_URL, vigUrl, setLive, shotsReady, shotAt, drawShot, cookShot, dropShot: painter.drop, drawCover, shotKey, fontBy, logoBox, cardId };
 }

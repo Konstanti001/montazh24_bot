@@ -1,5 +1,5 @@
-import { framesNeed, takeFrames, type ShotFit } from "@montazher/shared";
-import { parsePicked, photoViews, saveStockPhoto, stockLinkExpires, type Env, type PickedFrame } from "./bridge.ts";
+import { frameId, framesNeed, placeIn, readPlaced, readRefused, takeFrames, type PlacedFrame, type ShotFit } from "@montazher/shared";
+import { parsePicked, photoViews, saveStockPhoto, sha16, stockLinkExpires, type Env, type PickedFrame } from "./bridge.ts";
 import { getCycle, type Cycle, type Post } from "./db.ts";
 
 /**
@@ -9,6 +9,48 @@ import { getCycle, type Cycle, type Post } from "./db.ts";
  * Так же по очереди тред берёт и кадры со стоков по теме «Что в кадре» (`visuals.skip`, `quranStock`).
  */
 export const threadPool = (cy: Pick<Cycle, "template">): PickedFrame[] => parsePicked(cy.template?.frames) ?? [];
+
+// ---------- «Автоподбор фото» ----------
+type Visuals = Record<string, unknown> & { meaning?: boolean };
+const visualsOf = (cy: Pick<Cycle, "template">) => (cy.template?.render as { visuals?: Visuals } | undefined)?.visuals;
+/**
+ * «Автоподбор фото» (Mi 2026-12-24: «зашёл один раз, поставил кадры по смыслу… и в следующий раз чтобы я уже туда не заходил»):
+ * каждый ролик треда сам подбирает кадр по смыслу под каждый свой аят. Включается в настройках треда и в «Фоне» его вида,
+ * это одна настройка. Её ещё не трогали: как одобрен вид (выбраны свои кадры — идут они), а у треда без вида подбор включён.
+ */
+export const meaningOn = (cy: Pick<Cycle, "template" | "settings">): boolean => {
+  const v = visualsOf(cy);
+  return cy.settings.meaning ?? (v ? v.meaning === true && !threadPool(cy).length : true);
+};
+/** Кадры в запросе сборки вида — с этой настройкой. Выключили подбор: снова тема кадров и их смена, которые стоят в виде. */
+export function threadVisuals(cy: Pick<Cycle, "template" | "settings">): Visuals {
+  const v: Visuals = { ...visualsOf(cy) }, on = cy.settings.meaning ?? null;
+  if (on === null || on === (v.meaning === true)) return v;
+  if (on) return { ...v, meaning: true };
+  const { query, themes, fit, shuffle } = (cy.template ?? {}) as { query?: string; themes?: unknown[]; fit?: string; shuffle?: boolean };
+  return { ...v, meaning: false, fit: fit ?? "ayah", shuffle: shuffle === true, ...(query?.trim() || themes?.length ? { query: query ?? "", themes: themes ?? [] } : {}) };
+}
+/** Кадры, которые владелец сам поставил под аяты треда («Фон» → «Обновить», дискета), и забракованные кадры стоков. */
+export const threadPlaced = (cy: Pick<Cycle, "template">): PlacedFrame[] => readPlaced(cy.template?.placed);
+export const threadRefused = (cy: Pick<Cycle, "template">): string[] => readRefused(cy.template?.refused);
+const placedFor = (cy: Pick<Cycle, "template">, p: Unit) => threadPlaced(cy).filter((x) => placeIn(x.at, [p]));
+type Unit = Pick<Post, "surah" | "from" | "to">;
+
+/** Пустое и выключенное одно и то же, порядок полей не важен: вид, открытый и закрытый без правок, остаётся прежним. */
+const plain = (x: unknown): unknown => {
+  if (Array.isArray(x)) return x.length ? x.map(plain) : undefined;
+  if (!x || typeof x !== "object") return x === false || x === "" || x === null ? undefined : x;
+  const e = Object.entries(x).map(([k, v]) => [k, plain(v)] as const).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1));
+  return e.length ? Object.fromEntries(e) : undefined;
+};
+/** С чем собран ролик этих аятов, одним словом: вид, чтец и кадры. По нему видно, что пробный собран до их смены. */
+export function lookSig(cy: Pick<Cycle, "template" | "settings">, p: Unit): Promise<string> {
+  const key = (x: { photo: string } | { url: string; id?: string }) => ("photo" in x ? x.photo : frameId(x)), all = threadVisuals(cy);
+  // Кадр по смыслу стоит под своим аятом: тема кадров и их смена тогда ничего не решают.
+  const { query: _q, themes: _t, fit: _f, shuffle: _s, shotSec: _n, autoShot: _a, ...byMeaning } = all;
+  const [visuals, frames] = meaningOn(cy) ? [byMeaning, placedFor(cy, p).map((x) => `${x.at} ${key(x)}`).sort()] : [all, threadPool(cy).map(key)];
+  return sha16(JSON.stringify(plain({ ...(cy.template?.render as object | undefined), visuals, frames })));
+}
 
 /** Чей черёд: сколько кадров взяли прошлые ролики треда и сколько нужно этому. */
 export interface FrameTurn { skip: number; need: number }
@@ -38,15 +80,17 @@ const photosOf = (env: Env, userId: number, frames: PickedFrame[]) => photoViews
 /** Ссылка, которая скоро умрёт: фото Pixabay, ещё не скопированное в хранилище. */
 const expires = (x: PickedFrame) => !("photo" in x) && stockLinkExpires(x.url);
 /**
- * Кадры ролика, который тред собирает сам: выбранные для этого поста, иначе его черёд в подборке треда. Фото, которое
- * владелец удалил из «Мои фото», пропускается; не осталось ни одного — ролик берёт кадры сам, как без своих.
+ * Кадры ролика, который тред собирает сам: выбранные для этого поста, иначе по смыслу его аятов, если включён «Автоподбор
+ * фото», иначе его черёд в подборке треда. Фото, которое владелец удалил из «Мои фото», пропускается; не осталось ни
+ * одного — ролик берёт кадры сам, как без своих.
  */
-export async function reelFrames(env: Env, cy: Cycle, post: Pick<Post, "id" | "content">): Promise<{ picked: PickedFrame[]; skip: number }> {
+export async function reelFrames(env: Env, cy: Cycle, post: Pick<Post, "id" | "content"> & Unit): Promise<{ picked: PickedFrame[]; skip: number; placed?: PlacedFrame[]; refused?: string[] }> {
   const own = parsePicked(post.content.picked);
+  const { skip, need } = (await frameTurns(env, cy)).get(post.id) ?? { skip: 0, need: 1 };
+  if (!own?.length && meaningOn(cy)) return { picked: [], skip, placed: placedFor(cy, post), refused: threadRefused(cy) };
   let all = own ?? threadPool(cy);
   if (!own && all.some(expires)) all = (await keepThreadFrames(env, cy.id)).filter((x) => !expires(x));
   const views = all.length ? await photosOf(env, cy.userId, all) : null, live = all.filter((x) => !("photo" in x) || views!.has(x.photo));
-  const { skip, need } = (await frameTurns(env, cy)).get(post.id) ?? { skip: 0, need: 1 };
   return { picked: own ? live : takeFrames(live, skip, need), skip };
 }
 
@@ -63,13 +107,13 @@ async function frameViews(env: Env, userId: number, frames: PickedFrame[]): Prom
 /** Для страницы: подборка треда, кадры, которые владелец выбрал посту сам (не выбирал — null), и черёд поста в подборке. */
 export async function feedFrames(env: Env, cy: Cycle, posts: Pick<Post, "id" | "content">[]): Promise<{ pool: FrameView[]; of(p: Pick<Post, "id">): { picked: FrameView[] | null; frames: FrameView[] } }> {
   const pool = await frameViews(env, cy.userId, threadPool(cy));
-  const turns = pool.length && posts.length ? await frameTurns(env, cy) : null, own = new Map<string, FrameView[]>();
+  const turns = pool.length && posts.length && !meaningOn(cy) ? await frameTurns(env, cy) : null, own = new Map<string, FrameView[]>();
   for (const p of posts) { const list = parsePicked(p.content.picked); if (list) own.set(p.id, await frameViews(env, cy.userId, list)); }
   return { pool, of: (p) => { const t = turns?.get(p.id); return { picked: own.get(p.id) ?? null, frames: t ? takeFrames(pool, t.skip, t.need) : [] }; } };
 }
 /** Вид одного треда для другого: без его кадров, они только его. */
 export function lookOnly(template: Record<string, unknown>): Record<string, unknown> {
-  const { frames: _, ...look } = template;
+  const { frames: _, placed: __, refused: ___, ...look } = template;
   return look;
 }
 

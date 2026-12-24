@@ -1,13 +1,13 @@
 import { Hono } from "hono";
 import {
   CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
-  SURAH_NAMES, allSubtopics, isTopicsThread, topicsAhead, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, captionSources, sourceCaption, type QuoteModeId,
+  SURAH_NAMES, allSubtopics, isTopicsThread, topicsAhead, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, mergePlaced, QuranRangeSchema, readPlaced, readRefused, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, captionSources, sourceCaption, type QuoteModeId,
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName, parseTextStyle, pinPreview } from "@montazher/shared";
 import { addSubtopic, channelCard, countUses, deleteTrial, isAdmin, isOwner, isReciterId, laneChanged, lookTrial, notebookKey, parsePicked, PLATFORMS, PublishError, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
 import { autoOn, cleanRender, laneOf, queuePost, templateRender } from "./auto.ts";
-import { feedFrames, keepThreadFrames, lookOnly, threadPool } from "./frames.ts";
+import { feedFrames, keepThreadFrames, lookOnly, meaningOn, threadPlaced, threadPool, threadRefused } from "./frames.ts";
 import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
@@ -56,7 +56,8 @@ async function cycleView(env: Env, c: Cycle, full = true) {
     // «Автомонтаж»: включён ли, и есть ли у вида всё для сборки (нет — вид надо открыть и одобрить ещё раз).
     auto: autoOn(c.settings), autoReady: Boolean(templateRender(c)), autoError: autoOn(c.settings) ? await autoError(env, c.id) : null,
     // `canTrial`: «Пробный ролик» в настройках треда можно выбрать, пока ни один ролик серии не одобрен и не вышел.
-    ...(isTopicsThread(c.settings) ? { topics: await topicsView(env, c), canTrial: c.settings.trial || c.status === "draft" || !(await seriesOn(env, c)) } : {}),
+    // `meaning`: «Автоподбор фото» в настройках треда и «Подбор кадров по смыслу» в «Фоне» его вида, одна настройка.
+    ...(isTopicsThread(c.settings) ? { topics: await topicsView(env, c), meaning: meaningOn(c), canTrial: c.settings.trial || c.status === "draft" || !(await seriesOn(env, c)) } : {}),
     // «Пробный ролик»: тред ещё не запущен, здесь — где сейчас его единственный ролик, его ссылки и куда его можно отправить.
     ...(c.settings.trial ? { trial: await trialView(env, c, full) } : {}),
     counts: { check: sum(["review", "voiced"]) - wait, wait, preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
@@ -116,6 +117,8 @@ factory.get("/meta", async (c) => c.json({
   admin: isAdmin(c.env, c.get("user").id),
   defaults: CycleSettingsSchema.parse({}),
   ai: Boolean(c.env.ANTHROPIC_API_KEY),
+  // «Автоподбор фото» ищет кадры на стоках: без их ключей переключателя нет.
+  stock: Boolean(c.env.PIXABAY_API_KEY || c.env.PEXELS_API_KEY),
 }));
 
 /**
@@ -259,8 +262,8 @@ factory.put("/cycles/:id", async (c) => {
     const launch = cy.settings.trial && !r.data.trial;
     back = r.data.trial && !cy.settings.trial && cy.status !== "draft";
     if (back && await seriesOn(c.env, cy)) return c.json({ error: "series_on" }, 409);
-    // The texts of the posts have their own request: the form may have been opened before they were changed.
-    patch.settings = { ...r.data, post: cy.settings.post };
+    // The texts of the posts and «Автоподбор фото» have their own requests: the form may have been opened before they were changed.
+    patch.settings = { ...r.data, post: cy.settings.post, meaning: cy.settings.meaning };
     if (launch) await dropTrial(c.env, cy.id);
     // Where the cycle starts can be moved until its first post exists; after that the walk goes on from where it is.
     const any = Object.keys(await postCounts(c.env, cy.id)).length > 0;
@@ -318,23 +321,47 @@ factory.put("/cycles/:id/post", async (c) => {
   if (!r.success) return c.json({ error: "bad_request" }, 400);
   return c.json(await postTextsView(c.env, await savePostTexts(c.env, cy, r.data)));
 });
+/**
+ * «Автоподбор фото» in the thread's settings (Mi 2026-12-24: «где-то вот между этих настроек поставить автоподбор фото»):
+ * saved at once, like the switch in «Фон» of its look, and it is the same switch. The frames the owner picked himself stay
+ * with the thread and come back when it is switched off.
+ */
+factory.put("/cycles/:id/meaning", async (c) => {
+  const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
+  if (!cy || !isTopicsThread(cy.settings)) return c.json({ error: "not_found" }, 404);
+  const b = await c.req.json<{ on?: unknown }>().catch(() => ({} as never));
+  if (typeof b.on !== "boolean") return c.json({ error: "bad_request" }, 400);
+  await setMeaning(c.env, cy.id, b.on);
+  return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
+});
+/** Only this field: the other settings may be saved at the same moment by their own button. */
+const setMeaning = (env: Env, id: string, on: boolean) => env.DB.prepare(`UPDATE factory_cycles SET settings = json_set(settings, '$.meaning', json(?)), updated_at = ? WHERE id = ?`).bind(JSON.stringify(on), Date.now(), id).run();
 /** «Одобрить вид»: the choices of the «Reels Коран» page become the cycle's template (without what belongs to one post). */
 factory.put("/cycles/:id/template", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
   if (!cy) return c.json({ error: "not_found" }, 404);
-  const b = await c.req.json<{ prefs?: unknown; render?: unknown; frames?: unknown; approved?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ prefs?: unknown; render?: unknown; frames?: unknown; rows?: unknown; placed?: unknown; refused?: unknown; meaning?: unknown; approved?: unknown }>().catch(() => ({} as never));
   if (!b.prefs || typeof b.prefs !== "object" || Array.isArray(b.prefs)) return c.json({ error: "bad_request" }, 400);
   // «Автомонтаж» (Mi 2026-12-23): со страницы вида приходит и готовое тело запроса сборки — им тред соберёт ролик сам,
   // точно так же, как страница по кнопке «Смонтировать». Старая страница его не шлёт: остаётся прежнее.
   const render = cleanRender(b.render) ?? templateRender(cy);
   // Свои кадры треда (Mi 2026-12-24) приходят отдельно от выбора страницы; старая страница их не шлёт: остаются прежние.
   const frames = b.frames === undefined ? threadPool(cy) : parsePicked(b.frames) ?? [];
-  const template = { ...templatePrefs(b.prefs as Record<string, unknown>), ...(render ? { render } : {}), ...(frames.length ? { frames } : {}) };
+  // The frames by meaning the owner changed himself (Mi 2026-12-24): the page sends those of the ayahs it shows (`rows`).
+  const rows = z.array(QuranRangeSchema).max(6).safeParse(b.rows);
+  const placed = rows.success ? mergePlaced(threadPlaced(cy), readPlaced(b.placed), rows.data) : threadPlaced(cy);
+  const refused = b.refused === undefined ? threadRefused(cy) : readRefused(b.refused);
+  const template = {
+    ...templatePrefs(b.prefs as Record<string, unknown>), ...(render ? { render } : {}), ...(frames.length ? { frames } : {}),
+    ...(placed.length ? { placed } : {}), ...(refused.length ? { refused } : {}),
+  };
   if (JSON.stringify(template).length > TEMPLATE_BYTES) return c.json({ error: "too_large" }, 413);
   // The settings were saved before the look (the owner came back to change it): the cycle may start. The page also keeps
   // the choice while the owner is still choosing (`approved: false`): that never starts a thread, only his approval does.
   const settled = b.approved !== false && (cy.cursor !== null || cy.status !== "draft");
   await updateCycle(c.env, cy.id, { template, ...(cy.status === "draft" && settled ? { status: "active" as const } : {}) });
+  // «Подбор кадров по смыслу» of the look and «Автоподбор фото» of the settings are one switch.
+  if (isTopicsThread(cy.settings) && typeof b.meaning === "boolean" && b.meaning !== cy.settings.meaning) await setMeaning(c.env, cy.id, b.meaning);
   // Пробный ролик уже был, и одобрен другой вид: он собирается ещё раз, с этим видом.
   if (cy.settings.trial && cy.status !== "draft" && b.approved !== false) await remakeTrial(c.env, cy);
   if (frames.length) behind(c, keepThreadFrames(c.env, cy.id));

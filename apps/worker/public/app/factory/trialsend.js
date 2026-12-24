@@ -27,9 +27,10 @@ function lastTo() {
 
 /**
  * `trial()` — пробный таким, какой он сейчас на странице; `publish(площадки)` отправляет его (false — не вышло);
- * `connect(площадка)` ведёт в «Публикации», ко входу.
+ * `connect(площадка)` ведёт в «Публикации», ко входу; `rebuild()` собирает заново. Ролик собран до смены вида (Mi
+ * 2026-12-24: «тогда старый опубликуется, да?») — об этом сказано здесь же, и золотая кнопка собирает его заново.
  */
-export function openSend({ trial, publish, connect }) {
+export function openSend({ trial, publish, connect, rebuild }) {
   const on = new Set(lastTo()), t0 = trial();
   if (!t0?.reel) return;
   let busy = false;
@@ -43,9 +44,12 @@ export function openSend({ trial, publish, connect }) {
     return live ? `<label class="li acc">${words}<input type="checkbox" class="sw" data-to="${p.id}"${post || (free(p) && on.has(p.id)) ? " checked" : ""}${free(p) ? "" : " disabled"} /></label>`
       : `<div class="li acc">${words}<button type="button" class="pill" data-acc="${p.id}">${p.state === "reauth" ? "Войти" : "Подключить"}</button></div>`;
   };
-  openSheet("Куда отправить", () => (trial()?.reel ? `<div class="grp to-l">${trial().to.map(row).join("")}</div><button type="button" class="make" data-go>Опубликовать</button>` : null), (box) => {
-    const go = box.querySelector("[data-go]");
-    const paint = () => { go.disabled = busy || !picked().length; go.textContent = busy ? "Отправляю…" : "Опубликовать"; };
+  const old = () => trial().reel.old;
+  openSheet("Куда отправить", () => (trial()?.reel ? `${old() ? '<div class="note was"><span class="warn">Ролик собран до смены вида</span></div>' : ""}<div class="grp to-l">${trial().to.map(row).join("")}</div>`
+    + (old() ? '<button type="button" class="make" data-new>Собрать заново</button><button type="button" class="make quiet" data-go></button>' : '<button type="button" class="make" data-go></button>') : null), (box) => {
+    const go = box.querySelector("[data-go]"), anew = box.querySelector("[data-new]");
+    const paint = () => { go.disabled = busy || !picked().length; go.textContent = busy ? "Отправляю…" : anew ? "Опубликовать прежний" : "Опубликовать"; };
+    if (anew) anew.onclick = () => { sheet?.close(); rebuild(); };
     for (const x of box.querySelectorAll("[data-to]")) x.onchange = () => {
       if (x.checked) on.add(x.dataset.to); else on.delete(x.dataset.to);
       // Помнится весь выбор, и по площадкам, которые сейчас не подключены.

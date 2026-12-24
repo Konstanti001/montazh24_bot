@@ -7,6 +7,8 @@ export const MAX_PHOTOS = 300;
 export const MAX_PHOTO_BYTES = { image: 40 * 1024 * 1024, video: 400 * 1024 * 1024 } as const;
 /** A clip saved from a stock service is read by the Worker in one piece. */
 const MAX_SAVED_CLIP = 60 * 1024 * 1024;
+/** The still of an uploaded clip, drawn by the page. */
+export const MAX_POSTER_BYTES = 1024 * 1024;
 
 export class PhotoError extends Error {
   code: string;
@@ -55,6 +57,22 @@ export async function finishPhotoUpload(env: Env, userId: number, id: string) {
   if (!obj) throw new PhotoError("not_uploaded", 409);
   await env.DB.prepare(`UPDATE photos SET status = 'ready', bytes = ? WHERE id = ?`).bind(obj.size, id).run();
   return { id, type: row.type, source: row.source, name: row.name, url: await presign(env, row.key, "GET", 3600), thumb: null };
+}
+
+/**
+ * The still of an uploaded clip (a JPEG the page draws from the file): the phone of «Reels Коран» shows pictures only, so
+ * without it an own clip put under an ayah (Mi 2026-12-24) is not seen there.
+ */
+export async function savePoster(env: Env, userId: number, id: string, data: ArrayBuffer) {
+  const row = await env.DB.prepare(`SELECT id FROM photos WHERE id = ? AND user_id = ? AND type = 'video'`).bind(id, userId).first<{ id: string }>();
+  if (!row) throw new PhotoError("not_found", 404);
+  const [a, b] = new Uint8Array(data);
+  if (a !== 0xff || b !== 0xd8) throw new PhotoError("bad_type");
+  if (data.byteLength > MAX_POSTER_BYTES) throw new PhotoError("bad_size");
+  const key = keys.photoThumb(userId, id);
+  await env.BUCKET.put(key, data, { httpMetadata: { contentType: "image/jpeg" } });
+  await env.DB.prepare(`UPDATE photos SET thumb_key = ? WHERE id = ?`).bind(key, id).run();
+  return { thumb: await presign(env, key, "GET", 3600) };
 }
 
 /**
