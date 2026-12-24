@@ -400,6 +400,27 @@ export function quranLookFonts(style: TextStyle, o: { arFont?: unknown; trFont?:
   return out;
 }
 
+/** Размер перевода на плашке «Текст» (Mi 2026-12-24: «сделать, чтобы перевод был крупными»): границы ползунка, px кадра 1080. */
+export const QURAN_TR_PX = { min: 28, max: 96 } as const;
+
+/**
+ * Перевод карточки, настроенный на экране (Mi 2026-12-24): «Заглавные» и размер с плашки «Текст», и место, куда его
+ * перенесли пальцем отдельно от аята: над аятом или под ним и насколько дальше обычного (`gap`), а у вида, где у перевода
+ * своё место («Квадрат и титры»), — его новая высота. Неверные значения ничего не меняют.
+ */
+export function quranLookTr(style: TextStyle, o: { trCaps?: unknown; trPx?: unknown; trUp?: unknown; trGap?: unknown; trY?: unknown }): TextStyle {
+  const t = style.translation, tied = t.place === "below" || t.place === "above";
+  const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
+  const px = num(o.trPx, QURAN_TR_PX.min, QURAN_TR_PX.max), gap = num(o.trGap, 0, 0.8), y = num(o.trY, 0.1, 0.95);
+  const patch: Partial<TextStyle["translation"]> = {
+    ...(typeof o.trCaps === "boolean" ? { uppercase: o.trCaps } : {}),
+    ...(px !== null ? { sizePx: Math.round(px) } : {}),
+    ...(tied && (typeof o.trUp === "boolean" || gap !== null) ? { place: (typeof o.trUp === "boolean" ? o.trUp : t.place === "above") ? "above" as const : "below" as const, gap: gap ?? t.gap ?? 0 } : {}),
+    ...(!tied && y !== null ? { place: "free" as const, positionY: y } : {}),
+  };
+  return Object.keys(patch).length ? TextStyleSchema.parse({ ...style, translation: { ...t, ...patch } }) : style;
+}
+
 /** Карточка «Стандартный» единого экрана: что на ней включено и какой у неё фон, как у готовых видов. */
 export const QURAN_STD_CARD = {
   id: "std", title: "Стандартный", note: "Стандартный вид ролика",

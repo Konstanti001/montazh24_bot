@@ -1,4 +1,4 @@
-import { SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, type ZoneKey, type ZoneUnit } from "@montazher/shared";
+import { SOURCE_LOOK, sourceHeight, sourcePlace, sourceRuleColor, AYAH_NUMBER_RE, MUSHAF_FONT_ID, mushafText, animMsOf, assAlign, lineBox, titleAnimOf, trAnimOf, type AnimSet, fontForWord, fontInfo, LABEL_SYMBOLS, scriptOf, frameSize, NEUTRAL_FX, PERSPECTIVE_PX, titleLook, TOPIC_FADE_IN_MS, TOPIC_FADE_OUT_MS, TOPIC_GAP_EM, LABEL_HEAD_GAP_EM, topicSizePx, type ReelLabel, TRANSLATION_PLACE_Y, type Brandbook, type TextAnim, type TextFx, type Word, stackZones, logoBaseY, logoDesignY, logoInStack, frameBars, FONT_ADV, fitTexts, realLines, stackOf, type FitLine, type ZoneKey, type ZoneUnit } from "@montazher/shared";
 
 /** #RRGGBB -> ASS &H00BBGGRR */
 export function assColor(hex: string): string {
@@ -131,6 +131,12 @@ function fontSize(font: string, sizePx: number): number {
   return Math.round(sizePx * fontInfo(font).k);
 }
 
+/** A layer as the count of its lines needs it (packages/shared/src/textfit.ts). */
+function fitLine(l: Layer, upper: boolean): FitLine {
+  const f = fontInfo(l.font);
+  return { px: l.sizePx, em: f.k * f.css, k: f.k, adv: FONT_ADV[f.id], sx: l.fx.scaleX, sy: l.fx.scaleY, sp: l.fx.spacing, box: l.fx.box, upper };
+}
+
 /** Style line of a layer: font, colours, outline or plate, plain shadow, spacing and width. */
 function styleLine(name: string, l: Layer, align: number, marginV: number, active: string, ml = 80, mr = 80): string {
   const box = l.fx.box;
@@ -224,26 +230,6 @@ const NUMBER_FONT = "Firdaws Ayah Number Bold", NUMBER_METRICS = "Noto Naskh Ara
  * no shadow. The same colours in the editor (subsettings.js AYAH_MARK_PAPER / AYAH_MARK_INK).
  */
 const AYAH_MARK_PAPER = "#F1E4C3", AYAH_MARK_INK = "#2A1F14";
-/**
- * Letter widths measured on the fonts of the Quran looks (em per letter, vowel marks not counted; lower case and
- * capitals; PIL + raqm on a Quran and a Kuliev sample), for the closer layout of a centred block.
- */
-const ADV: Record<string, [number, number]> = {
-  "KFGQPC Uthmanic Script HAFS": [0.358, 0.358], "Amiri Quran Regular": [0.347, 0.347], "Manrope Bold": [0.535, 0.607],
-  // The other Arabic fonts of the looks (2026-12-13, HarfBuzz on Al-Baqara and Ya-Sin, marks not counted).
-  "Amiri Bold": [0.347, 0.347], "Scheherazade New Bold": [0.393, 0.393], "Noto Naskh Arabic Bold": [0.384, 0.384],
-  "Lateef Bold": [0.262, 0.262], "Noto Kufi Arabic ExtraBold": [0.539, 0.539],
-  "Tenor Sans": [0.544, 0.693], Forum: [0.447, 0.53], "Cormorant Garamond SemiBold": [0.435, 0.605],
-  // Looks with the theme (2026-12-17), the same HarfBuzz count.
-  "Harmattan Bold": [0.355, 0.355], "IBM Plex Sans Arabic Bold": [0.415, 0.415], "Noto Sans Arabic Bold": [0.451, 0.451],
-  "Alice Regular": [0.5, 0.604], "Lora Bold": [0.54, 0.64],
-  // The translations of the looks from 2026-12-16 and the fonts to pick on the single screen (2026-12-19, HarfBuzz with
-  // kerning on a Kuliev sample; the same count gives the entries above within 1–2 %). Without them a short translation was
-  // measured as two lines and the block stood half a line off the card.
-  "Prata Regular": [0.54, 0.69], "Old Standard TT Bold": [0.489, 0.663], "El Messiri Bold": [0.493, 0.597], "Ysabeau SemiBold": [0.462, 0.617],
-  // The translations of the looks with black bars (2026-12-21, PIL + raqm on a Kuliev sample, as above).
-  "Golos Text Bold": [0.538, 0.634], "Playfair Display Bold": [0.525, 0.634], "Rubik Bold": [0.547, 0.625], "Jost Bold": [0.52, 0.639],
-};
 /**
  * «Узор» (Mi 2026-12-16): the end-of-ayah ornament of Scheherazade New Bold with the number inside, a glyph per number
  * (scripts/ayah-rosette-font.py). Its metrics are Scheherazade's, so its size is that font's; ROSETTE_SIZE of the line's
@@ -409,19 +395,27 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
   const measure = () => {
     trLines = translation ? Math.min(opts.fit ? 14 : 6, Math.max(1, ...translation.lines.map((x) => linesOf(x.text, tr, trAvail())))) : 1;
     mainLines = (translation || opts.fit) && mainOn ? Math.min(opts.fit ? 10 : 4, Math.max(1, ...groups0.map((g) => linesOf(g, main)))) : 1;
-    trH = Math.round(tr.sizePx * 1.5 * trLines + (tr.fx.box ? tr.sizePx * 0.4 : 0));
-    mainH = Math.round(main.sizePx * mainLead * mainLines + (main.fx.box ? main.sizePx * 0.4 : 0));
+    trH = Math.round(tr.sizePx * 1.5 * stackOf(trLines, opts.fit ? tr.fx.scaleY : 100) + (tr.fx.box ? tr.sizePx * 0.4 : 0));
+    mainH = Math.round(main.sizePx * mainLead * stackOf(mainLines, opts.fit ? main.fx.scaleY : 100) + (main.fx.box ? main.sizePx * 0.4 : 0));
   };
   measure();
+  /**
+   * How much further from the ayah than usual the translation was moved with a finger (`gap`, Mi 2026-12-24: «не могу
+   * передвинуть перевод»), px: only right under or over it, and never so far that the two leave the frame.
+   */
+  const pushed = (room: number) => (translation && mainOn && (place === "below" || place === "above") ? Math.max(0, Math.min(Math.round((t.gap ?? 0) * H), Math.round(H * 0.94 - room))) : 0);
   if (opts.fit) {
-    // Both lines must fit into the frame: make them smaller together (not below 45%), then keep the block inside.
+    // Both lines must fit into the frame: made smaller together (`fitTexts`, the same count as on the card), then the
+    // block is kept inside.
     const total = () => (mainOn ? mainH : 0) + (translation ? trH : 0);
-    const main0 = main.sizePx, tr0 = tr.sizePx;
-    for (let k = 0.95; total() > H * 0.86 && k >= 0.45; k -= 0.05) {
-      main = { ...main, sizePx: Math.round(main0 * k) };
-      tr = { ...tr, sizePx: Math.max(24, Math.round(tr0 * k)) };
-      measure();
-    }
+    const f = fitTexts({
+      H, main: mainOn ? fitLine(main, s.uppercase) : null, tr: translation ? fitLine(tr, !!t.uppercase) : null,
+      mainTexts: groups0, trTexts: translation?.lines.map((x) => x.text) ?? [], mainRoom: avail, trRoom: trAvail(),
+      centered: !!s.deco?.center && (!translation || place === "below" || (place === "above" && t.gap !== undefined)), between: s.deco?.line === "between",
+    });
+    main = { ...main, sizePx: mainOn ? f.main : main.sizePx };
+    tr = { ...tr, sizePx: translation ? f.tr : tr.sizePx };
+    measure();
     // Long text (a whole ayah). A translation with a place of its own keeps it while the two blocks stay apart and
     // inside the frame, as the editor shows; when they would run into each other it keeps its side (over or under
     // the ayah) but moves right next to it.
@@ -436,42 +430,40 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
         measure();
       }
     }
-    if (ownY === null || place === "below" || place === "above" || !translation || !mainOn) marginV = Math.round(Math.max(H * 0.05, Math.min(marginV, H * 0.94 - total())));
+    if (ownY === null || place === "below" || place === "above" || !translation || !mainOn) marginV = Math.round(Math.max(H * 0.05, Math.min(marginV, H * 0.94 - total() - pushed(total()))));
   }
   /**
    * The block in the very middle of the frame (Quran looks, Mi 2026-12-13: «если 9/16, то 16 на 2 разделить и всё
    * центрировать»). Each moment is measured on its own text with the letter widths measured on the fonts, and the
    * ayah, the translation, the label, the line and the card all take their places from it.
    */
-  const centered = !!s.deco?.center && (!translation || place === "below");
+  // The translation over the ayah: in the middle too once it was moved there on the card (`gap` is set); an older style
+  // of the user's own keeps its place.
+  const centered = !!s.deco?.center && (!translation || place === "below" || (place === "above" && t.gap !== undefined));
+  /** The extra room between the ayah and a translation tied to it, when the block is laid from its bottom up. */
+  const trPush = centered ? 0 : pushed((mainOn ? mainH : 0) + trH);
   /**
    * The text moved up or down with a finger on the card (Quran single screen, `blockDy`: share of the frame's height,
-   * + = down): the ayah, the translation and everything that follows them (the label at the block, the card, the line)
-   * move together, and the block stays inside the frame.
+   * + = down): the ayah, the translation tied to it and everything that follows them (the label at the block, the card,
+   * the line) move together, and the block stays inside the frame. A translation at a place of its own stays there, as it
+   * does on the card (Mi 2026-12-24: «я не могу передвинуть, например, перевод»).
    */
   const blockDy = Z ? Math.round((s.blockDy ?? 0) * H) : 0;
-  let trOwnDy = 0;
   if (blockDy && !centered) {
-    const tied = translation && (place === "below" || place === "above") ? trH : 0;
+    const tied = translation && (place === "below" || place === "above") ? trH + trPush : 0;
     const room = (mainOn ? mainH : 0) + tied;
-    const mv = Math.round(Math.max(H * 0.02, Math.min(marginV - blockDy, H * 0.98 - room)));
-    trOwnDy = marginV - mv;
-    marginV = mv;
+    marginV = Math.round(Math.max(H * 0.02, Math.min(marginV - blockDy, H * 0.98 - room)));
   }
-  const subMarginV = translation && place === "below" ? marginV + trH : marginV;
-  const trMarginV = place === "below" ? marginV : place === "above" ? marginV + (mainOn ? mainH : 0)
-    : Math.max(0, Math.round((1 - (place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place])) * H) - trOwnDy);
+  const subMarginV = translation && place === "below" ? marginV + trH + trPush : marginV;
+  const trMarginV = place === "below" ? marginV : place === "above" ? marginV + (mainOn ? mainH : 0) + trPush
+    : Math.max(0, Math.round((1 - (place === "free" ? t.positionY : TRANSLATION_PLACE_Y[place])) * H));
   // A free translation is a layer of its own: its middle across the frame is its own too.
   const trCx = place === "free" ? ownBox.cx : cx;
   const trMl = place === "free" ? ownBox.ml : ml, trMr = place === "free" ? ownBox.mr : mr;
 
   /** Where the label of [start, end) goes: ASS alignment, MarginV and the middle of its line (for its \\org). */
   const timedGroups = groupWords(words, s.wordsOnScreen);
-  const visLines = (text: string, l: Layer, room: number, upper: boolean) => {
-    const f = fontInfo(l.font), a = ADV[f.id];
-    const px = a ? a[upper ? 1 : 0]! * f.k * f.css * l.sizePx : 0.5 * l.sizePx;
-    return Math.max(1, Math.ceil((text.replace(MARK_RE, "").length * px * (l.fx.scaleX / 100)) / room));
-  };
+  const visLines = (text: string, l: Layer, room: number, upper: boolean) => realLines(text, fitLine(l, upper), room);
   /** libass gives every line of a layer the height of its font size. */
   const lineH = (l: Layer) => fontSize(l.font, l.sizePx);
   const tall = (l: Layer) => lineH(l) * ((l.fx.scaleY || 100) / 100);
@@ -615,15 +607,20 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const gt = g ? groupText(g) : "";
     const mL = gt ? visLines(gt, main, W - ml - mr, s.uppercase) : 0;
     const tL = tl ? visLines(tl.text, tr, W - trMl - trMr, !!t.uppercase) : 0;
-    const mh = lineH(main) * mL, th = lineH(tr) * tL;
-    const gap = mh && th ? tr.sizePx * (s.deco.line === "between" ? 1.1 : 0.45) : 0;
+    const mh = lineH(main) * stackOf(mL, main.fx.scaleY), th = lineH(tr) * stackOf(tL, tr.fx.scaleY);
+    const gap0 = mh && th ? tr.sizePx * (s.deco.line === "between" ? 1.1 : 0.45) : 0;
+    const gap = gap0 ? gap0 + pushed(mh + gap0 + th) : 0;
     // Moved with a finger on the card (`blockDy`), the block keeps its moment-by-moment centring and stays inside the frame.
     // In a window between bars of its own the block stands in the window's middle (`centerY`), else in the frame's.
-    const mid = fb.centerY * H - (mh + gap + th) / 2;
+    // Without a window the block keeps inside the frame at a middle of its own too (a look saved under a new name).
+    const all = mh + gap + th, mid0 = fb.centerY * H - all / 2;
+    const mid = fb.window ? mid0 : Math.max(H * 0.02, Math.min(mid0, H * 0.98 - all));
     const top = blockDy ? Math.max(Math.min(mid, H * 0.02), Math.min(mid + blockDy, Math.max(mid, H * 0.98 - mh - gap - th))) : mid;
+    // Under each other: the ayah and its translation, or the translation moved over the ayah.
+    const mainTop = place === "above" && th ? top + th + gap : top, trTop = place === "above" ? top : top + mh + gap;
     return {
-      main: mh ? [top, top + mh] : null, tr: th ? [top + mh + gap, top + mh + gap + th] : null,
-      subMV: Math.round(H - top - mh), trMV: Math.round(H - top - mh - gap - th), oneMain: mL === 1, oneTr: tL === 1,
+      main: mh ? [mainTop, mainTop + mh] : null, tr: th ? [trTop, trTop + th] : null,
+      subMV: Math.round(H - mainTop - mh), trMV: Math.round(H - trTop - th), oneMain: mL === 1, oneTr: tL === 1,
     };
   };
   /** The moments the text on screen changes. */
@@ -653,8 +650,8 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
     const trL = Math.max(1, ...tl.map((x) => linesOf(x.text, tr, trAvail())));
     const mainBottom = H - subMarginV, trBottom = H - trMarginV;
     return {
-      main: mainOn && (loose || mg.length) ? [mainBottom - main.sizePx * mainLead * Math.min(mainL, mainLines), mainBottom] : null,
-      tr: translation && (loose || tl.length) ? [trBottom - tr.sizePx * 1.5 * Math.min(trL, trLines), trBottom] : null,
+      main: mainOn && (loose || mg.length) ? [mainBottom - main.sizePx * mainLead * stackOf(Math.min(mainL, mainLines), opts.fit ? main.fx.scaleY : 100), mainBottom] : null,
+      tr: translation && (loose || tl.length) ? [trBottom - tr.sizePx * 1.5 * stackOf(Math.min(trL, trLines), opts.fit ? tr.fx.scaleY : 100), trBottom] : null,
     };
   };
   const labelAt = (start: number, end: number): { an: number; mv: number; y: number } => {
@@ -760,7 +757,7 @@ export function buildAss(words: Word[], b: Brandbook, translationIn?: { to: stri
       if (!boxes.length) continue;
       const top = Math.min(...boxes.map((x) => x[0])), bottom = Math.max(...boxes.map((x) => x[1]));
       let lineY: number | null = null;
-      if (centered && d.line === "between" && bk.main && bk.tr) lineY = (bk.main[1] + bk.tr[0]) / 2;
+      if (centered && d.line === "between" && bk.main && bk.tr) lineY = bk.main[0] <= bk.tr[0] ? (bk.main[1] + bk.tr[0]) / 2 : (bk.tr[1] + bk.main[0]) / 2;
       else if (d.line === "between" && bk.main && bk.tr) {
         // Between the letters as they stand: the translation is laid from its bottom up, and the room left for
         // it is measured with a reserve, so its real top is found with a closer width (Manrope ≈ 0.36 em a letter).

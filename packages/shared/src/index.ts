@@ -8,6 +8,8 @@ export * from "./motion.ts";
 export * from "./textreel.ts";
 export * from "./fonts.ts";
 export * from "./zones.ts";
+export * from "./textfit.ts";
+export * from "./look-preview.ts";
 export * from "./source-look.ts";
 export * from "./stock.ts";
 export * from "./stock-meaning.ts";

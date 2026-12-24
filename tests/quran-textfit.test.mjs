@@ -1,0 +1,76 @@
+// «Редактор = карточка = ролик» (Mi 2026-12-24: стили «открываются именно так… как они и выглядят в реальности»). Карточку и
+// сцену редактора рисует страница, ролик собирает сервер: счёт строк и размеров (quran/textfit.js) и вид, снятый со стиля
+// (quran/lookpv.js), у страницы свои копии. Сверяем их с packages/shared на одних и тех же данных.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as page from "../apps/worker/public/app/quran/textfit.js";
+import * as pv from "../apps/worker/public/app/quran/lookpv.js";
+import * as shared from "../packages/shared/src/index.ts";
+
+const { QURAN_PIN_LOOKS, FACTORY_QURAN_STYLE, TextStyleSchema, FONT_CATALOG, FONT_ADV, pinPreview, quranLookTr, quranStdCardStyle } = shared;
+const cat = JSON.parse(readFileSync(new URL("./stand/page/fonts.json", import.meta.url), "utf8")).fonts;
+const info = (id) => cat.find((f) => f.id === id) || cat[0];
+const AR = "فَٱذْكُرُونِىٓ أَذْكُرْكُمْ وَٱشْكُرُوا۟ لِى وَلَا تَكْفُرُونِ", RU = "Поминайте Меня, и Я буду помнить о вас. Благодарите Меня и не будьте неблагодарны Мне.";
+const long = (t, n) => Array(n).fill(t).join(" ");
+
+test("счёт строк и размеров: страница и ролик считают одинаково", () => {
+  let n = 0;
+  for (const H of [1920, 1350, 1080]) for (const [ar, tr] of [[1, 1], [3, 3], [8, 8], [20, 20], [1, 12]]) for (const mainPx of [70, 112, 201]) for (const trPx of [28, 55, 96])
+    for (const [sx, sy] of [[100, 100], [125, 150]]) for (const centered of [true, false]) for (const upper of [true, false]) {
+      const main = { px: mainPx, em: 0.603, k: 1.06, adv: [0.358, 0.358], sx, sy, sp: 0 }, line = { px: trPx, em: 0.62, k: 0.85, adv: [0.538, 0.61], sx: 100, sy: 100, sp: 1, box: sy === 150, upper };
+      const o = { H, main, tr: line, mainTexts: [long(AR, ar)], trTexts: [long(RU, tr)], mainRoom: 880, trRoom: 880, centered, between: ar === 3 };
+      assert.deepEqual(page.fitTexts(o), shared.fitTexts(o));
+      assert.equal(page.realLines(o.trTexts[0], line, 920), shared.realLines(o.trTexts[0], line, 920));
+      assert.equal(page.roughLines(o.mainTexts[0], main, 880), shared.roughLines(o.mainTexts[0], main, 880));
+      n++;
+    }
+  assert.ok(n > 500);
+  for (const k of [0, 1, 2, 5]) assert.equal(page.stackOf(k, 150), shared.stackOf(k, 150));
+});
+
+test("крупный перевод заглавными не выходит за кадр: блок по центру не выше 90 % кадра", () => {
+  const tr = { px: 96, em: 0.62, k: 0.85, adv: [0.538, 0.61], sx: 100, sy: 100, sp: 0, upper: true }, main = { px: 112, em: 0.603, k: 1.06, adv: [0.358, 0.358], sx: 100, sy: 100, sp: 0 };
+  for (const H of [1920, 1350, 1080]) for (const n of [2, 6, 12]) {
+    const o = { H, main, tr, mainTexts: [long(AR, n)], trTexts: [long(RU, n)], mainRoom: 920, trRoom: 920, centered: true, between: false }, r = shared.fitTexts(o);
+    const h = Math.round(r.main * main.k) * shared.realLines(o.mainTexts[0], { ...main, px: r.main }, 920) + Math.round(r.tr * tr.k) * shared.realLines(o.trTexts[0], { ...tr, px: r.tr }, 920) + r.tr * 0.45;
+    assert.ok(h <= H * 0.9 || r.main <= Math.round(main.px * 0.3), `H ${H}, ×${n}: ${Math.round(h)}`);
+  }
+});
+
+test("вид со стиля (`pinPreview`): копия страницы даёт то же, что сервер, у всех готовых видов и у своих стилей", () => {
+  const styles = QURAN_PIN_LOOKS.map((l) => [l.id, l.style]);
+  styles.push(["std", quranStdCardStyle(FACTORY_QURAN_STYLE)], ["factory", FACTORY_QURAN_STYLE]);
+  const g = QURAN_PIN_LOOKS.find((l) => l.id === "glass").style;
+  styles.push(["moved", quranLookTr(g, { trUp: true, trGap: 0.12, trPx: 80, trCaps: true })]);
+  // Свои стили: главный слой русский (аят вторым слоем), перевод над строкой и своим местом, эффекты.
+  styles.push(["ru", TextStyleSchema.parse({ font: "Rubik Bold", mainLang: "ru", sizePx: 80, positionY: 0.7 })]);
+  styles.push(["ruFree", TextStyleSchema.parse({ font: "Montserrat ExtraBold", positionY: 0.7, fx: { rotate: 5, glow: 6, spacing: 3 }, translation: { font: "Amiri Bold", place: "free", positionY: 0.3, uppercase: true } })]);
+  styles.push(["ruAbove", TextStyleSchema.parse({ font: "Lora Bold", positionY: 0.6, lineW: 0.7, align: "left", translation: { place: "above", gap: 0.1, on: false } })]);
+  styles.push(["top", TextStyleSchema.parse({ font: "Amiri Bold", mainLang: "ar", translation: { place: "top" }, deco: { center: true, centerY: 0.6 } })]);
+  for (const [id, st] of styles) assert.deepEqual(JSON.parse(JSON.stringify(pv.pinPreview(st, info))), JSON.parse(JSON.stringify(pinPreview(st))), id);
+});
+
+test("у каждого шрифта с арабскими или русскими буквами есть ширины букв: по ним кадр и страница считают строки", () => {
+  // DejaVu Sans — запасной шрифт для редких знаков, строк им не пишут.
+  for (const f of FONT_CATALOG) if (f.id !== "DejaVu Sans" && (f.scripts.includes("ar") || f.scripts.includes("cyr"))) assert.ok(FONT_ADV[f.id], `${f.id}: добавьте ширины в FONT_ADV (textfit.ts)`);
+  for (const f of cat) assert.deepEqual(f.adv ?? null, FONT_ADV[f.id] ? [...FONT_ADV[f.id]] : null, `${f.id}: обновите tests/stand/page/fonts.json`);
+});
+
+test("перенос по строкам (`wrapAt`) — как у libass: слова, пока влезают, потом соседние строки ближе по ширине", () => {
+  const W = page.wrapAt;
+  assert.deepEqual(W([300, 200], 20, 920), [0], "влезает — одна строка");
+  // «ВО ИМЯ АЛЛАХА, МИЛОСТИВОГО, | МИЛОСЕРДНОГО!»: вторая строка — одно слово, если с двумя разница больше…
+  assert.deepEqual(W([90, 110, 160, 280, 440], 20, 920), [0, 4]);
+  // …а если с двумя словами строки ровнее, вниз уходит и предпоследнее.
+  assert.deepEqual(W([110, 130, 170, 340, 400], 20, 920), [0, 3]);
+  assert.deepEqual(W([300, 300, 280, 100], 20, 920), [0, 2]);
+  assert.deepEqual(W([1000, 200], 20, 920), [0, 1], "слово длиннее строки стоит одно");
+  // Ни одно слово не пропадает и ни одна строка, кроме слова-великана, не шире места.
+  let s = 7; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+  for (let k = 0; k < 300; k++) {
+    const w = Array.from({ length: 1 + Math.floor(r() * 30) }, () => 40 + r() * 300), at = W(w, 20, 920);
+    assert.equal(at[0], 0); assert.ok(at.every((x, i) => !i || x > at[i - 1]) && at.at(-1) < w.length);
+    at.forEach((a, i) => { const b = at[i + 1] ?? w.length, sum = w.slice(a, b).reduce((x, y) => x + y, 0) + 20 * (b - a - 1); assert.ok(sum < 920 || b - a === 1, `строка ${sum}`); });
+  }
+});

@@ -35,6 +35,14 @@ test("a kept font list without fonts is skipped: the page takes the server's lis
   assert.deepEqual(quick.recall("fonts"), CAT);
 });
 
+test("a copy kept before the letter widths (Mi 2026-12-24) is skipped: the editor would count the lines unlike the reel", async () => {
+  const fresh = { ...CAT, fonts: [{ ...CAT.fonts[0], adv: [0.55, 0.63] }] };
+  store.set("quick1:7:fonts", JSON.stringify({ at: Date.now(), data: CAT }));
+  await subs.initSubStyle(async (path) => (path === "/fonts" ? fresh : path === "/text-style" ? { style: STYLE } : []));
+  assert.deepEqual(subs.S.cat, fresh);
+  assert.deepEqual(quick.recall("fonts"), fresh);
+});
+
 test("an answer cut off halfway is asked once more and is not kept", async () => {
   let calls = 0;
   const api = async (path) => {

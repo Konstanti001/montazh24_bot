@@ -67,12 +67,16 @@ test("логотип: место по виду и признак «в столб
 test("чёрные полосы вида: окно только в 9:16, расчёт одинаков на странице и в ролике (Mi 2026-12-21)", () => {
   const win = { barTop: 0.1146, barBottom: 0.1823, barEdge: "gold", centerY: 0.4661, bars: 0 };
   const cases = [[win, 1080, 1920], [win, 1080, 1350], [win, 1080, 1080], [{ bars: 0.12 }, 1080, 1920], [{ bars: 0.12 }, 1080, 1350],
-    [{ barTop: 0.13, barBottom: 0, shade: 0.28, barEdge: "soft" }, 1080, 1920], [{}, 1080, 1920], [null, 1080, 1920], [{ barTop: 0.1, barEdge: "x" }, 1080, 1920]];
+    [{ barTop: 0.13, barBottom: 0, shade: 0.28, barEdge: "soft" }, 1080, 1920], [{}, 1080, 1920], [null, 1080, 1920], [{ barTop: 0.1, barEdge: "x" }, 1080, 1920],
+    [{ centerY: 0.62 }, 1080, 1920], [{ centerY: 0.62, bars: 0.12 }, 1080, 1350]];
   for (const [d, W, H] of cases) assert.deepEqual(page.frameBars(d, W, H), frameBars(d, W, H), JSON.stringify(d));
   assert.deepEqual(frameBars(win, 1080, 1920), { top: 0.1146, bottom: 0.1823, shade: 0, window: true, edge: "gold", centerY: 0.4661 });
   assert.equal(frameBars(win, 1080, 1350).window, false, "4:5 без полос");
   assert.equal(frameBars(win, 1080, 1350).top, 0);
   assert.equal(frameBars({ bars: 0.12 }, 1080, 1350).top, 0.12, "полосы «Кинотитров» во всех форматах, как раньше");
+  // Вид, сохранённый под новым именем после переноса текста, держит свою середину (Mi 2026-12-24); окно в 4:5 — середину кадра.
+  assert.equal(frameBars({ centerY: 0.62 }, 1080, 1350).centerY, 0.62);
+  assert.equal(frameBars(win, 1080, 1350).centerY, 0.5);
 });
 
 test("столбик подписей: сверху вниз над аятом, снизу вверх под ним, без наездов", () => {

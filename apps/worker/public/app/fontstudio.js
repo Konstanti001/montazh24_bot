@@ -11,8 +11,8 @@ import { LOGO_CUTS, LOGO_FRAMES, LOGO_PLATES, LOGO_SHAPES, LOGO_TINTS, bakeLogo,
 import { pushBack } from "./backstack.js";
 import {
   AYAH, CARD_TEXT, LANG_NAMES, SCRIPT, TR_PLACES, TR_PLACE_Y,
-  S, STD_ID, STD_NAME, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
-} from "./subsettings.js?v=20261221qr";
+  S, STD_ID, STD_NAME, clone, esc, fillStyle, standardStyle, fontOf, has, lineCss, lineTransform, lookStyle, paint, paintTitle, saved, titleLayer, trLayer,
+} from "./subsettings.js?v=20261224look";
 import {
   OUTLINE_PRESETS, TF_KEYS, TF_NEUTRAL, TRANSFORM_PRESETS,
   anchorOf, anchorPlace, pullRoom, scaleRoom, applyLookToLayer, dragHandle, formLabel, handleLabel, skewAxis, snapAngle, lineBox, presetAnim, transformIdOf, transformOf,
@@ -86,7 +86,7 @@ const SHADOW = [
 ];
 const UNITS = Object.fromEntries([...TF, ...SHADOW].map((x) => [x[0], x[5]]));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const r3 = (v) => Math.round(v * 1000) / 1000;
+const r3 = (v) => Math.round(v * 1000) / 1000, r4 = (v) => Math.round(v * 1e4) / 1e4;
 const store = {
   get(k, d) { try { return localStorage.getItem(`fs.${k}`) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(`fs.${k}`, v); } catch { /* private mode */ } },
@@ -99,7 +99,7 @@ function loadCss() {
   cssReady = new Promise((res) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = new URL("./fontstudio.css?v=20261221qr", import.meta.url).href;
+    link.href = new URL("./fontstudio.css?v=20261224look", import.meta.url).href;
     link.onload = link.onerror = () => res();
     document.head.append(link);
   });
@@ -287,6 +287,8 @@ let root = null;
 /**
  * Open the editor over the page. opts.translationLang(): language of the translation on the page; opts.onClose().
  * opts.sample: {ar, ru, …} text of the example; opts.layers {main, tr} + opts.onLayers(): the page's own line switches.
+ * opts.look {id, title, style, save(style), leave(), edited(), reset()}: a ready look of the Quran page is edited, and every
+ * change is kept in it; opts.scene: the frame is that page's own card (`scene` in quran/screen.js), opts.at: its moment.
  */
 export async function openFontStudio(opts = {}) {
   await loadCss();
@@ -300,7 +302,32 @@ export async function openFontStudio(opts = {}) {
   const haptic = (k = "light") => tg?.HapticFeedback?.impactOccurred?.(k);
   const q = (k) => root.querySelector(`[data-fs="${k}"]`);
   const all = (sel) => [...root.querySelectorAll(sel)];
-  const s = () => S.style;
+  // Чей стиль правят. Готовый вид ленты Корана — стиль самого пользователя (Mi 2026-12-24: «он их может менять… как он их
+  // отредактировал, так они и сохраняются»): правки пишутся в этот вид (`look.save`), общий стиль человека не меняется. Выбрали
+  // свой стиль в «Мои» или сохранили вид под новым именем — дальше правится уже он (`toOwn`).
+  let LK = opts.look || null;
+  let cell = LK ? { style: fillStyle(clone(LK.style)) } : S;
+  const s = () => cell.style;
+  let lkSig = "";
+  /** Стиль изменился: записать туда, откуда он взят. Перенос текста пальцем у готового вида — настройка кадра, стиль при нём тот же. */
+  function keep() {
+    if (!LK) return saved();
+    const sig = JSON.stringify(cell.style);
+    if (sig !== lkSig) { lkSig = sig; LK.save(clone(cell.style)); }
+  }
+  /** Дальше правится свой стиль; `named` — это сам вид, сохранённый под новым именем. */
+  function toOwn(style, named) {
+    S.style = clone(style); // правки не должны попадать в сам список «Мои» до «Сохранить»
+    if (!LK) return;
+    LK = null; cell = S;
+    opts.look.leave?.(named);
+    SC?.useOwn();
+  }
+  // Сцена: вместо примера с фотографией в кадре стоит сама карточка вида, текст слоёв рисуется её буквами на её местах.
+  const SC = opts.scene || null;
+  /** Последний ответ сцены и где на её кадре стоят низы строк слоёв, доли высоты кадра. */
+  let shot = null;
+  const AT = { main: 0, tr: 0, title: 0 };
   const lang = () => s().mainLang || "ru";
   const V = {
     tab: store.get("tab", "presets"),
@@ -308,7 +335,8 @@ export async function openFontStudio(opts = {}) {
     fmt: FORMATS[opts.format] ? opts.format : store.get("fmt", "9:16"),
     layer: "main",
     // Is the chosen layer shown on its glass plate? A tap on the empty frame takes the plate away.
-    picked: true,
+    // Сцена открывается чистым кадром: он точно как карточка вида (Mi 2026-12-24).
+    picked: !opts.scene,
     mode: "aa", // the editor always opens simple; the studio of special effects is entered by its button
     lookTab: "text",
     group: null,
@@ -429,14 +457,73 @@ export async function openFontStudio(opts = {}) {
     const t = s().translation;
     if (t.place !== "free") {
       t.positionX = s().positionX ?? 0.5;
-      t.positionY = r3(clamp(V.trY, 0.1, 0.95));
+      if (SC) {
+        // Аят остаётся, где стоит: своё место строки считаются без сдвига блока (`dy`), он двигает только аят.
+        delete t.gap;
+        const y = { main: AT.main, tr: AT.tr }; y[flip() ? "tr" : "main"] -= SC.dy();
+        s().positionY = r4(clamp(y.main, 0.1, 0.95));
+        t.positionY = r4(clamp(y.tr, 0.1, 0.95));
+      } else t.positionY = r3(clamp(V.trY, 0.1, 0.95));
       if (s().lineW !== undefined) t.lineW = s().lineW; // it leaves with the room it had
       t.place = "free";
     }
     return t;
   }
+  /** Перевод стоит при аяте (под ним или над ним), а не своим местом. */
+  const tied = () => s().translation.place !== "free";
+  /** Выбран перевод ролика, и он стоит при аяте. */
+  const tiedTr = () => !isTitle() && role(V.layer) === "tr" && tied();
+  /** Разошлись бы аят и перевод, если отпустить перевод на своё место там, где он стоит: иначе ролик сдвинул бы их снова. */
+  const freeFits = () => {
+    const was = cell.style, x = AT.tr;
+    cell.style = clone(was);
+    try { trFree(); return SC.free(cell.style); } finally { cell.style = was; AT.tr = x; }
+  };
+  /**
+   * Свой стиль с текстом по центру держит середину блока в себе (`deco.centerY`): сдвиг кадра (`dy`) у своих стилей общий,
+   * и перенос в одном двигал бы текст всех. У вида с окном в 4:5 и 1:1 середина всегда посередине кадра, там остаётся сдвиг.
+   */
+  const ownMid = () => { const d = s().deco || {}, [W, H] = FORMATS[V.fmt]; return !LK && shot.centered && (H / W >= 1.6 || !(d.barTop || d.barBottom || d.shade)); };
+  const setMid = (y) => { s().deco = { ...s().deco, centerY: r4(clamp(y, 0.2, 0.8)) }; };
+  /** Весь блок аята на d высоты кадра: у готового вида это сдвиг кадра, тот же, что пальцем на карточке. */
+  function shiftAyah(d) {
+    if (ownMid()) return setMid((s().deco.centerY ?? 0.5) + d);
+    if (LK || shot.centered) return SC.setDy(SC.dy() + d);
+    const o = !tied() && flip() ? s().translation : s();
+    o.positionY = r4(clamp(o.positionY + d, 0.1, 0.95));
+  }
+  /** Перевод при аяте несут отдельно: `to(d)` ставит его, где он окажется после хода пальца d (аят стоит на месте). */
+  function trCarry() {
+    const g = SC.trDrag();
+    if (!g) return null;
+    const y0 = s().positionY, dy0 = SC.dy(), mid0 = ownMid() ? s().deco.centerY ?? 0.5 : null;
+    let was = 0;
+    return (d) => {
+      if (g.block) { shiftAyah(d - was); was = d; return; }
+      const r = g.to(d), t = s().translation;
+      t.place = r.up !== flip() ? "above" : "below";
+      if (r.gap) t.gap = r.gap; else delete t.gap;
+      if (mid0 !== null) setMid(mid0 + r.dy - dy0); else if (LK || shot.centered) SC.setDy(r.dy, true); else s().positionY = r4(clamp(y0 + r.dy - dy0, 0.1, 0.95));
+      return r;
+    };
+  }
+  /** Низ строки выбранного слоя — на высоту y кадра. */
+  function putY(y) {
+    if (!SC) { own().positionY = r3(y); return; }
+    const st = s();
+    if (isTitle()) { SC.home("head"); st.title.positionY = r4(clamp(y, 0.05, 0.95)); }
+    else if (tiedTr()) trCarry()?.(y - AT[V.layer]);
+    else if (role(V.layer) === "main") shiftAyah(y - AT[V.layer]);
+    else (flip() ? st : st.translation).positionY = r4(clamp(y, 0.1, 0.95));
+  }
+  /** Размер букв выбранного слоя, каким он виден: длинный текст кадр уменьшает, и ручка размера тянет от видимого. */
+  const sizeNow = () => {
+    const px = view().sizePx, seen = SC && shot && !isTitle() ? shot.px[role(V.layer) === "tr" ? "tr" : "ar"] : 0;
+    return seen > 0 ? Math.min(px, seen) : px;
+  };
   /** Where the chosen layer sits now (for the translation: where it is drawn, whatever its place). */
   const posView = () => {
+    if (SC) return { x: roomOf(V.layer).x, y: AT[V.layer] };
     if (isTitle()) return { x: s().title.positionX, y: s().title.positionY };
     if (!isTr()) return { x: s().positionX ?? 0.5, y: s().positionY };
     const t = s().translation;
@@ -452,29 +539,37 @@ export async function openFontStudio(opts = {}) {
   /** The shortest line the chosen layer may have, as a part of the frame: its longest word has to fit. */
   const minLine = () => {
     const el = q(ANIM_EL[V.layer]), keep = el.style.width;
-    el.style.width = "min-content";
+    el.style.width = "min-content"; el.classList.add("fs-min");
     const w = el.offsetWidth;
-    el.style.width = keep;
+    el.style.width = keep; el.classList.remove("fs-min");
     // the letters are drawn stretched (scaleX), and so is the longest word
     return clamp((w / V.scale) * ((fx().scaleX ?? 100) / 100) * 1.02 / FORMATS[V.fmt][0] + 0.01, 0.2, 1);
   };
   /** Which row of the 3×3 places the chosen layer stands in, and where its top and middle are (parts of the frame). */
   const rowNow = () => {
     const pv = posView(), b = blockOf(), an = anchorOf(raw().align, pv.x, b.w, pv.y, b.h);
-    return { row: an >= 7 ? "top" : an >= 4 ? "mid" : "bot", top0: pv.y - b.h, mid0: pv.y - b.h / 2 };
+    return { row: an >= 7 ? "top" : an >= 4 ? "mid" : "bot", top0: pv.y - b.h, mid0: pv.y - b.h / 2, y0: pv.y };
   };
   /**
    * After the height of the block changed: a block put at the top keeps its top, one in the middle its middle
    * (the anchor point stays), any other grows upwards from its bottom as before; none leaves the frame at the top.
    */
-  function holdRow(row, top0, mid0) {
+  function holdRow(row, top0, mid0, y0) {
+    if (SC) {
+      // Блок по центру и перевод при аяте кадр ставит сам, у остальных слоёв место держится так же.
+      if (!isTitle() && (shot.centered || tiedTr())) return;
+      const h = blockOf().h, y = row === "top" ? top0 + h : row === "mid" ? mid0 + h / 2 : y0;
+      if (Math.abs(y - AT[V.layer]) > 0.001) { putY(y); draw(); }
+      return;
+    }
     const o = own(), h = blockOf().h, lo = isTitle() ? 0.05 : 0.1;
     let y = row === "top" ? top0 + h : row === "mid" ? mid0 + h / 2 : o.positionY;
     y = r3(clamp(Math.max(y, h + 0.01), lo, 0.95));
     if (y !== o.positionY) { o.positionY = y; draw(); }
   }
   /** Where the chosen layer keeps its place. */
-  const own = () => (isTitle() ? s().title : isTr() ? trFree() : s());
+  // На сцене перевод, которому рядом с аятом тесно, остаётся в общей с ним комнате строк.
+  const own = () => (isTitle() ? s().title : isTr() ? (SC && tied() && !freeFits() ? s() : trFree()) : s());
   /** The chosen layer is no longer its ready look. */
   const unlook = () => {
     if (isTitle()) s().title.styleId = "";
@@ -489,7 +584,7 @@ export async function openFontStudio(opts = {}) {
    */
   const setSize = (v, from) => {
     const W = FORMATS[V.fmt][0], room = roomOf(V.layer), box = lineBox(room.x, room.w, W);
-    const base = from ?? { size: view().sizePx, L: box.left / W, R: (box.left + box.width) / W };
+    const base = from ?? { size: sizeNow(), L: box.left / W, R: (box.left + box.width) / W };
     const n = Math.round(clamp(v, isTitle() || isTr() ? 24 : 36, 140));
     if (isTitle()) s().title.sizePx = n; else if (isTr()) s().translation.sizePx = n; else s().sizePx = n;
     if (!(base.size > 0) || (isTr() && s().translation.place !== "free")) return;
@@ -540,7 +635,7 @@ export async function openFontStudio(opts = {}) {
   function setLayer(layer, { quiet = false } = {}) {
     logoPick(false);
     // Choosing a layer that is switched off switches it on.
-    if (!layerOn(layer)) { setLayerOn(layer, true); saved(); }
+    if (!layerOn(layer)) { setLayerOn(layer, true); keep(); }
     if (V.layer === layer && V.picked && !quiet) return;
     V.picked = true;
     V.layer = layer;
@@ -560,6 +655,7 @@ export async function openFontStudio(opts = {}) {
     voiceStop();
     ro?.disconnect();
     releaseBack();
+    SC?.unmount();
     root.remove();
     root = null;
     document.body.classList.remove("noscroll");
@@ -577,7 +673,7 @@ export async function openFontStudio(opts = {}) {
   function changed({ refill = false, cards = false, look = true } = {}) {
     if (look) unlook();
     leaveStd();
-    saved();
+    keep();
     if (refill) fillPanes();
     if (cards) renderCards();
     draw();
@@ -588,13 +684,14 @@ export async function openFontStudio(opts = {}) {
   /* ---------- header: which style, which layer, saved or not ---------- */
   function head() {
     const st = s();
-    const my = myOf(st.styleId);
+    const my = LK ? null : myOf(st.styleId);
     const look = lookOf(st.styleId);
     const std = st.styleId === STD_ID;
-    q("name").textContent = std ? STD_NAME : my ? `⭐ ${my.name}` : look ? look.title : "Последний вариант";
+    q("name").textContent = LK ? LK.title : std ? STD_NAME : my ? `⭐ ${my.name}` : look ? look.title : "Последний вариант";
     const dirty = Boolean(my) && sig(fillStyle(my.style)) !== sig(st);
     q("sub").textContent = dirty ? "Есть изменения · нажмите «Сохранить»" : `${LAYER_SHORT[role(V.layer)]} · ${fontOf(view().font).label}${my ? "" : " · сохраняется само"}`;
     q("update").classList.toggle("hidden", !dirty);
+    q("lang").classList.toggle("hidden", Boolean(LK)); // у готового вида главная строка — аят
     q("layChip").textContent = LAYER_SHORT[role(V.layer)];
     q("layChip").classList.toggle("tr", isTr());
     q("layChip").classList.toggle("ti", isTitle());
@@ -617,7 +714,7 @@ export async function openFontStudio(opts = {}) {
   };
   const dlg = (on) => q("saveDlg").classList.toggle("hidden", !on);
   q("saveAs").onclick = () => {
-    const my = myOf(s().styleId), look = lookOf(s().styleId);
+    const my = LK ? null : myOf(s().styleId), look = LK || lookOf(s().styleId);
     q("saveName").value = my ? `${my.name} 2` : look ? `${look.title} (мой)` : "";
     dlg(true);
     setTimeout(() => q("saveName").focus(), 50);
@@ -630,10 +727,12 @@ export async function openFontStudio(opts = {}) {
     if (!name) return q("saveName").focus();
     q("saveOk").disabled = true;
     try {
-      const list = await S.api("/text-presets", { method: "POST", body: JSON.stringify({ name, style: s() }) });
+      const style = LK ? asOwn() : s();
+      const list = await S.api("/text-presets", { method: "POST", body: JSON.stringify({ name, style }) });
       S.my = list;
-      s().styleId = `my:${list[0].id}`;
+      toOwn({ ...style, styleId: `my:${list[0].id}` }, true);
       saved();
+      if (SC) { fillPanes(); draw(); }
       q("saveName").blur();
       dlg(false);
       tg?.HapticFeedback?.notificationOccurred?.("success");
@@ -641,6 +740,16 @@ export async function openFontStudio(opts = {}) {
       renderMy();
     } catch (e) { alertMsg(`Не сохранилось: ${e.message}`); } finally { q("saveOk").disabled = false; }
   };
+  /** Готовый вид под новым именем — свой стиль: места, которые держал кадр вида, переходят в сам стиль, текст не сдвигается. */
+  function asOwn() {
+    if (!SC) return s();
+    const st = clone(s());
+    // Блок по центру остаётся по центру, только середина у него теперь своя: при любой длине аята он стоит, как в виде.
+    if (shot.centered) st.deco.centerY = r4(clamp(shot.mid, 0.2, 0.8));
+    else st.positionY = r4(clamp(tied() && st.translation.place === "below" && layerOn("tr") ? AT.tr : AT.main, 0.1, 0.95));
+    if (layerOn("title")) st.title.positionY = r4(clamp(AT.title, 0.05, 0.95));
+    return st;
+  }
   function alertMsg(t) { if (tg?.showAlert) tg.showAlert(t); else console.warn(t); }
 
   /* ---------- pop-up panels over the frame, opened from the dock ---------- */
@@ -663,7 +772,8 @@ export async function openFontStudio(opts = {}) {
     V.open = t;
     if (t !== "bg" && t !== "logo") { V.tab = t; store.set("tab", t); }
     // The «Форма» panel works with the handles of the «SF» mode.
-    if (t === "tf") { setMode("sf"); V.picked = true; draw(); }
+    if (t === "tf") setMode("sf");
+    if (t === "tf" || (SC && !V.picked && ["presets", "text", "anim"].includes(t))) { V.picked = true; draw(); }
     q("panel").classList.remove("hidden");
     q("panel").classList.toggle("tall", t === "logo"); // every setting of the logo in sight at once
     q("popTitle").textContent = TITLES[t] || "";
@@ -849,9 +959,12 @@ export async function openFontStudio(opts = {}) {
     return { w: lineBox(room.x, room.w, W).width / W, h: (line.offsetHeight * ((fx().scaleY ?? 100) / 100)) / (H * V.scale) };
   };
   all("[data-an]").forEach((b) => (b.onclick = () => {
-    const { w, h } = blockOf(), p = anchorPlace(Number(b.dataset.an), Math.max(w, minLine()), h), o = own(), a = raw();
+    const { w, h } = blockOf(), p = anchorPlace(Number(b.dataset.an), Math.max(w, minLine()), h);
+    if (SC && tiedTr()) trFree(); // место из сетки — своё место перевода
+    const o = own(), a = raw();
     if (p.align === "center") delete a.align; else a.align = p.align;
-    o.positionX = p.x; o.lineW = p.lineW; o.positionY = p.y;
+    o.positionX = p.x; o.lineW = p.lineW;
+    if (SC) putY(p.y); else o.positionY = p.y;
     haptic();
     changed({ refill: true, look: false });
   }));
@@ -868,11 +981,11 @@ export async function openFontStudio(opts = {}) {
     const look = lookOf(st.styleId);
     st.mainLang = L;
     // The ready look of the main line follows the language (an Arabic font for Arabic); size and place stay.
-    if (look && look.langs.includes(L)) S.style = applyLookToLayer(st, lookStyle(look, L, st), "main");
+    if (look && look.langs.includes(L)) cell.style = applyLookToLayer(st, lookStyle(look, L, st), "main");
     else if (!has(fontOf(st.font), SCRIPT[L])) st.font = L === "ar" ? st.arabicFont : "Montserrat ExtraBold";
     V.trLang = null;
     leaveStd();
-    saved();
+    keep();
     fillPanes();
     renderCards();
     draw();
@@ -886,10 +999,11 @@ export async function openFontStudio(opts = {}) {
     const [W, H] = FORMATS[V.fmt];
     const aw = wrap.clientWidth - 8, ah = wrap.clientHeight - 8;
     const k = Math.min(aw / W, ah / H);
-    stage.style.width = `${Math.round(W * k)}px`;
+    const w = Math.round(W * k);
+    stage.style.width = `${w}px`;
     stage.style.height = `${Math.round(H * k)}px`;
     stage.dataset.fmt = V.fmt;
-    V.scale = k;
+    V.scale = SC ? w / W : k; // буквы карточки считаются от ширины кадра
     q("fmt").textContent = V.fmt;
     draw();
     drawMask();
@@ -939,20 +1053,39 @@ export async function openFontStudio(opts = {}) {
     const g = E * 0.12;
     txt.style.marginTop = `${(inkA + g - b).toFixed(1)}px`;
     txt.style.marginBottom = `${(inkD + g - (L - b)).toFixed(1)}px`;
-    const under = wd * E - inkD - g; // from the plate's bottom down to the line's bottom in the video
+    // (на сцене — и на поле плашки с её рамкой, 9 px: карточка держит низ строки точно)
+    const under = wd * E - inkD - g - (SC ? 9 : 0); // from the plate's bottom down to the line's bottom in the video
     sel.style.marginBottom = `${under.toFixed(1)}px`;
     return sel.offsetHeight + 2 * under;
   }
   /**
-   * Draw the example where the render puts it. Places are parts of the frame (0…1), so the text keeps its place
-   * in any format: the main line's baseline at positionY and its middle at positionX, the translation under or
-   * over it, at a fixed height, or (as a layer of its own) at its own place.
+   * Кадр сцены: карточка рисует фон, полосы, подписи и QR-код, а буквы аята, перевода и заголовка переходят от неё в рамки
+   * слоёв (лежат на стеклянной плашке, их держат ручки и анимация). Поворот, ширину строки и поля ставит сам редактор.
    */
-  function draw() {
-    if (!root) return;
-    const st = s(), L = mainL(), T = trLang(), t = st.translation;
-    const [W, H] = FORMATS[V.fmt];
-    const k = V.scale;
+  const MIR_OFF = ["transform", "width", "margin-left", "align-self", "max-width", "text-align"];
+  const TXT_EL = { main: "txt", tr: "trTxt", title: "tiTxt" };
+  function mirror(id, ln, hl) {
+    const box = q(TXT_EL[id]);
+    q(ANIM_EL[id]).style.visibility = ln ? "" : "hidden"; // строки сейчас нет: её рамка ждёт на своём месте
+    if (!ln) return;
+    AT[id] = ln.y;
+    const css = ln.el.getAttribute("style"), html = ln.el.innerHTML;
+    if (box._css !== css) { box._css = css; box.setAttribute("style", css); for (const k of MIR_OFF) box.style.removeProperty(k); }
+    if (box._html !== html) { box._html = html; box.innerHTML = html; }
+    box.classList.add("fs-mir");
+    box.dir = id !== "title" && role(id) === "main" ? "rtl" : "ltr";
+    box.style.whiteSpace = ln.one ? "nowrap" : "normal";
+    box.style.setProperty("--hl", hl);
+  }
+  function drawScene() {
+    const n = TL.data && TL.cur;
+    shot = SC.paint({ style: s(), fmt: V.fmt, logo: LG && { ...LG, url: lgShown || LG.url }, ...(n ? { t: TL.at, ar: n.ar, tr: n.tr, act: n.act } : {}) });
+    mirror("main", flip() ? shot.tr : shot.ar, shot.hl);
+    mirror("tr", flip() ? shot.ar : shot.tr, shot.hl);
+    mirror("title", shot.head, shot.hl);
+  }
+  /** Пример без сцены: слова страницы или аят 2:152, буквами редактора. */
+  function drawSample(st, L, T, W, H, k) {
     const words = mainText().split(" ");
     // A Quran reel has no highlighted word, so the example has none either.
     // On the timeline with the word highlight on, the word the reciter reads is lit as in the reel.
@@ -967,10 +1100,22 @@ export async function openFontStudio(opts = {}) {
     }
     const hlSt = lit ? { ...st, popActiveWord: true, activeWordColor: (st.activeWordColor || "").toUpperCase() === (st.color || "").toUpperCase() ? "#F5C451" : st.activeWordColor || "#F5C451" } : st;
     paint(q("txt"), q("trTxt"), hlSt, k, mt || TL.last.m || " ", tt || TL.last.t || " ", L, T, active, false);
-    const ti = st.title, tiL = titleLayer(st);
     paintTitle(q("tiTxt"), st, k, titleText(), titleLang());
     drawRec(st, W, H, k);
     drawInfoPic(st, W, H, k);
+  }
+  /**
+   * Draw the example where the render puts it. Places are parts of the frame (0…1), so the text keeps its place
+   * in any format: the main line's baseline at positionY and its middle at positionX, the translation under or
+   * over it, at a fixed height, or (as a layer of its own) at its own place.
+   */
+  function draw() {
+    if (!root || (SC && !q("stage").clientWidth)) return; // карточка меряет строки: сначала у кадра должен быть размер
+    const st = s(), L = mainL(), T = trLang(), t = st.translation;
+    const [W, H] = FORMATS[V.fmt];
+    const k = V.scale;
+    const ti = st.title, tiL = titleLayer(st);
+    if (SC) drawScene(); else drawSample(st, L, T, W, H, k);
     const hMain = fitPlate(q("sel"), q("txt"), st.font), hTr = fitPlate(q("trSel"), q("trTxt"), trLayer(st, T).font), hTi = fitPlate(q("tiSel"), q("tiTxt"), tiL.font);
     q("sel").style.transform = lineTransform(st.fx, k, hMain);
     q("trSel").style.transform = lineTransform(t.fx, k, hTr);
@@ -993,20 +1138,22 @@ export async function openFontStudio(opts = {}) {
     span("main", q("mainLine"), q("sel"), st.align, st.fx);
     span("tr", q("trLine"), q("trSel"), t.align, t.fx);
     span("title", q("tiLine"), q("tiSel"), ti.align, tiL.fx);
-    const showTr = layerOn("tr"), showMain = layerOn("main"), showTi = layerOn("title");
+    // На сцене слой, которого карточка ещё не показывала (перевод читают позже), пока не виден.
+    const seen = (id) => layerOn(id) && (!SC || AT[id] > 0);
+    const showTr = seen("tr"), showMain = seen("main"), showTi = seen("title");
     q("tiLine").classList.toggle("hidden", !showTi);
     q("trLine").classList.toggle("hidden", !showTr);
     q("mainLine").classList.toggle("hidden", !showMain);
     const mh = showMain ? q("mainLine").offsetHeight : 0, th = showTr ? q("trLine").offsetHeight : 0;
     const bottomOf = (y) => (1 - y) * H * k;
     const place = t.place;
-    const mainB = bottomOf(st.positionY) + (showTr && place === "below" ? th : 0);
-    const trB = place === "below" ? bottomOf(st.positionY) : place === "above" ? bottomOf(st.positionY) + mh : bottomOf(free ? t.positionY : TR_PLACE_Y[place]);
+    const mainB = SC ? bottomOf(AT.main) : bottomOf(st.positionY) + (showTr && place === "below" ? th : 0);
+    const trB = SC ? bottomOf(AT.tr) : place === "below" ? bottomOf(st.positionY) : place === "above" ? bottomOf(st.positionY) + mh : bottomOf(free ? t.positionY : TR_PLACE_Y[place]);
     q("mainLine").style.bottom = `${mainB}px`;
     q("trLine").style.bottom = `${trB}px`;
-    const tiB = bottomOf(ti.positionY);
+    const tiB = bottomOf(SC ? AT.title : ti.positionY);
     q("tiLine").style.bottom = `${tiB}px`;
-    paintTopic(st, k, H, tiB, showTi);
+    if (!SC) paintTopic(st, k, H, tiB, showTi);
     V.trY = 1 - trB / (H * k);
     // The glass plate with its handles goes to the chosen layer; the two mode buttons sit under it.
     const act = isTitle() ? (showTi ? "title" : showMain ? "main" : "tr") : isTr() && !showTr ? "main" : !isTr() && !showMain ? "tr" : V.layer;
@@ -1041,7 +1188,7 @@ export async function openFontStudio(opts = {}) {
     q("caps").classList.toggle("on", Boolean(isTitle() ? v.uppercase : raw().uppercase));
     q("boxQuick").classList.toggle("on", Boolean(view().fx?.box));
     q("lang").textContent = L.toUpperCase();
-    drawLogo();
+    placeLogo();
   }
   /** Play the entrance on the example when a new group of words starts. */
   // Every layer has its own entrance (the owner's rule: only the chosen layer is edited). A translation saved
@@ -1162,7 +1309,8 @@ export async function openFontStudio(opts = {}) {
     const room = roomOf(V.layer), box = lineBox(room.x, room.w, W);
     // The plate is the room of the lines, so its side is the margin itself.
     if (handle === "sideL" || handle === "sideR") handle = handle === "sideL" ? "edgeL" : "edgeR";
-    G = { ...rowNow(), minW: handle === "edgeL" || handle === "edgeR" ? minLine() : 0.2, lo, hi, lw0: box.width / W, L: box.left / W, R: (box.left + box.width) / W, handle, x: pv.x, y: pv.y, size: view().sizePx, fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
+    G = { ...rowNow(), minW: handle === "edgeL" || handle === "edgeR" ? minLine() : 0.2, lo, hi, lw0: box.width / W, L: box.left / W, R: (box.left + box.width) / W, handle, x: pv.x, y: pv.y, size: sizeNow(), fx: { ...TF_NEUTRAL, ...fx() }, p0: p.map((x) => ({ ...x })), c: centre(), moved: false, axis: null };
+    if (SC && !handle && p.length === 1 && tiedTr()) G.carry = trCarry();
     if (p.length === 2) {
       G.d = Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) || 1;
       G.a = Math.atan2(p[1].y - p[0].y, p[1].x - p[0].x);
@@ -1186,6 +1334,46 @@ export async function openFontStudio(opts = {}) {
     q("mzR").style.width = `${(1 - R) * 100}%`;
     q("mzL").classList.add("on");
     q("mzR").classList.add("on");
+  }
+  /**
+   * Слой несут по кадру карточки. Перевод при аяте ходит вверх и вниз сам по себе (как пальцем на карточке), вбок уходит,
+   * когда ему хватает места, и дальше стоит своим местом. Аят несёт за собой весь блок; к задуманному месту он прилипает.
+   */
+  function moveOnScene(fx, fy, r) {
+    const st = s(), t = st.translation;
+    if (G.carry) {
+      if (Math.abs(fx) * r.width < 24 || !freeFits()) {
+        const at = G.carry(fy);
+        guides(false, false);
+        if (at?.home && !G.home) tg?.HapticFeedback?.selectionChanged?.();
+        G.home = at?.home;
+        roomTip();
+        return;
+      }
+      G.carry = null; trFree();
+    }
+    const block = !isTitle() && role(V.layer) === "main", o = isTitle() ? st.title : isTr() && !tied() ? t : st;
+    let x = clamp(G.x + fx, G.lo, G.hi), y = G.y + fy;
+    const sv = Math.abs(x - 0.5) < 0.025;
+    if (sv) x = 0.5;
+    let sy;
+    if (block && (LK || shot.centered)) {
+      // Место вида: там, где сдвига нет.
+      const home = AT[V.layer] - SC.dy();
+      if (Math.abs(y - home) < 0.01) y = sy = home;
+    } else {
+      sy = SNAP_Y.find((v) => Math.abs(y - v) < 0.015);
+      if (sy !== undefined) y = sy;
+    }
+    if ((sv && !G.sv) || (sy !== undefined && !G.sy)) tg?.HapticFeedback?.selectionChanged?.();
+    G.sv = sv; G.sy = sy !== undefined;
+    guides(sv, sy !== undefined);
+    if (sy !== undefined) q("gh").style.top = `${sy * 100}%`;
+    putY(y);
+    x = r3(x);
+    if (x !== r3(G.x) || o.lineW !== undefined) o.lineW = r3(clamp(Math.min(G.lw0, 2 * x, 2 * (1 - x)), 0.2, 1));
+    if (x !== r3(G.x) || o.positionX !== undefined) o.positionX = x;
+    roomTip();
   }
   function moveGesture() {
     if (!G) return;
@@ -1220,6 +1408,7 @@ export async function openFontStudio(opts = {}) {
       // A tap only chooses the layer: the text moves once the finger has really moved.
       if (!G.moved && Math.hypot(dx, dy) < 5) return;
       G.moved = true;
+      if (SC) { moveOnScene(dx / r.width, dy / r.height, r); draw(); return; }
       let x = clamp(G.x + dx / r.width, G.lo, G.hi);
       let y = clamp(G.y + dy / r.height, isTitle() ? 0.05 : 0.1, 0.95);
       const sv = Math.abs(x - 0.5) < 0.025;
@@ -1238,18 +1427,25 @@ export async function openFontStudio(opts = {}) {
     G.moved = true;
     draw();
     // The line got longer, shorter or its letters changed size: the block may have another number of lines now.
-    if (G.handle === "edgeL" || G.handle === "edgeR" || G.handle === "size" || p.length >= 2) holdRow(G.row, G.top0, G.mid0);
+    if (G.handle === "edgeL" || G.handle === "edgeR" || G.handle === "size" || p.length >= 2) holdRow(G.row, G.top0, G.mid0, G.y);
   }
   // «Тема» и «Чтец» тоже двигаются пальцем (Mi 2026-12-20: «подпись не тащится вниз, вообще никуда не тащится»).
   // Тема стоит на месте заголовка (под ним или вместо него): при включённом заголовке её перенос — перенос заголовка,
   // при выключенном она двигает его место вверх и вниз, а сам заголовок не включается. Чтец двигается вверх и вниз
   // (style.reciter.positionY — низ его строки).
-  let infoG = null;
+  let infoG = null, moveRaf = 0;
   const INFO_Y = { rec: [() => s().reciter, 0.05, 0.97], topic: [() => s().title, 0.05, 0.95] };
   stage.addEventListener("pointerdown", (e) => {
     if (e.target.closest("[data-fs=modes]")) return;
     logoPick(false);
     let on = e.target.closest("[data-layer]");
+    if (SC && !on && ptrs.size === 0 && SC.grab(e)) {
+      // подпись суры, тема, чтец, сноска и QR-код карточки: тот же перенос, что на ней самой
+      e.preventDefault();
+      try { stage.setPointerCapture?.(e.pointerId); } catch { /* a pointer that is already gone */ }
+      infoG = { id: e.pointerId, kind: "card" };
+      return;
+    }
     const dg = on ? "" : e.target.closest("[data-drag]")?.dataset.drag;
     if (dg === "topic" && layerOn("title")) on = q("tiSel");
     else if (dg && ptrs.size === 0) {
@@ -1274,6 +1470,7 @@ export async function openFontStudio(opts = {}) {
     startGesture(ptrs.size === 1 ? e.target.dataset.h || null : null);
   });
   stage.addEventListener("pointermove", (e) => {
+    if (infoG && e.pointerId === infoG.id && infoG.kind === "card") { SC.drag(e); return; }
     if (infoG && e.pointerId === infoG.id) {
       const dy = e.clientY - infoG.y0, [of, lo, hi] = INFO_Y[infoG.kind];
       if (!infoG.moved && Math.abs(dy) < 5) return;
@@ -1284,14 +1481,21 @@ export async function openFontStudio(opts = {}) {
     }
     if (!ptrs.has(e.pointerId)) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    moveGesture();
+    // Кадр карточки считается не чаще, чем рисует экран.
+    if (!SC) moveGesture(); else moveRaf ||= requestAnimationFrame(() => { moveRaf = 0; if (root) moveGesture(); });
   });
   const up = (e) => {
+    if (infoG && e.pointerId === infoG.id && infoG.kind === "card") {
+      infoG = null;
+      if (SC.drop()) { haptic("soft"); draw(); } else if (!V.open && V.picked) { V.picked = false; draw(); }
+      return;
+    }
     if (infoG && e.pointerId === infoG.id) {
       const moved = infoG.moved; infoG = null;
       if (moved) { haptic("soft"); changed({ refill: true, look: false }); }
       return;
     }
+    if (moveRaf && ptrs.has(e.pointerId)) { cancelAnimationFrame(moveRaf); moveRaf = 0; moveGesture(); }
     if (!ptrs.delete(e.pointerId)) return;
     if (ptrs.size) return startGesture(null);
     const moved = G?.moved;
@@ -1315,7 +1519,7 @@ export async function openFontStudio(opts = {}) {
     if (!on) return;
     e.preventDefault();
     if (on.dataset.layer !== V.layer || !V.picked) setLayer(on.dataset.layer);
-    setSize(view().sizePx - Math.sign(e.deltaY) * 2);
+    setSize(sizeNow() - Math.sign(e.deltaY) * 2);
     changed({ refill: true, look: false });
   }, { passive: false });
 
@@ -1326,7 +1530,7 @@ export async function openFontStudio(opts = {}) {
   const lookIdNow = () => (isTitle() ? s().title.styleId : isTr() ? s().translation.styleId : s().styleId);
   function renderCards() {
     if (!V.group || !looksIn(V.group).length) V.group = lookOf(lookIdNow())?.group || "base";
-    q("langRow").classList.toggle("hidden", sub());
+    q("langRow").classList.toggle("hidden", sub() || Boolean(LK));
     q("langSeg").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.l === lang()));
     q("presetNote").textContent = isTitle()
       ? "Стиль берёт только заголовок. Его размер и место в кадре остаются вашими."
@@ -1348,10 +1552,10 @@ export async function openFontStudio(opts = {}) {
       paint(el.querySelector(".fs-cm"), null, full, 0.24, CARD_TEXT[L], "", L, L, sub() || opts.ayah ? -1 : 0);
       el.onclick = () => {
         // Only the chosen layer takes the look; its size, its place and the other layer stay.
-        S.style = applyLookToLayer(s(), full, V.layer, { trSize: view().sizePx, fontOk: has(fontOf(full.font), SCRIPT[L]) });
+        cell.style = applyLookToLayer(s(), full, V.layer, { trSize: view().sizePx, fontOk: has(fontOf(full.font), SCRIPT[L]) });
         tg?.HapticFeedback?.selectionChanged?.();
         leaveStd();
-        saved();
+        keep();
         fillPanes();
         q("cards").querySelectorAll(".fs-card").forEach((c) => c.classList.toggle("on", c === el));
         draw();
@@ -1397,31 +1601,47 @@ export async function openFontStudio(opts = {}) {
   /* ---------- ⭐ Мои ---------- */
   function renderMy() {
     const box = q("myList");
-    const cur = s().styleId;
+    const cur = LK ? null : s().styleId;
+    // Готовый вид, который правят, стоит над своими стилями; изменённый можно вернуть (Mi 2026-12-24).
+    const lkRow = LK ? `<div class="fs-my on" data-lk="1"><span class="fs-cprev"><span class="fs-cm"></span></span>
+        <span class="fs-myname"><b>${esc(LK.title)}</b><small>${LK.edited() ? "Готовый вид, изменён вами" : "Готовый вид · правки сохраняются в нём"}</small></span>
+        ${LK.edited() ? '<button type="button" class="fs-mb fs-back" data-act="base">↺ Исходный</button>' : ""}</div>` : "";
     // «Стандартный» is always first (Mi 2026-12-12): built in, picked like any style, not renamed or deleted.
     const std = `<div class="fs-my fs-std${cur === STD_ID ? " on" : ""}" data-std="1">
         <span class="fs-cprev"><span class="fs-cm"></span></span>
         <span class="fs-myname"><b>${STD_NAME}</b><small>${opts.ayah ? "Аят, перевод и заголовок на своих местах" : "Вид текста по умолчанию"}${cur === STD_ID ? " · сейчас выбран" : ""}</small></span>
       </div>`;
     const empty = S.my.length ? "" : `<p class="fs-empty">Своих стилей пока нет. Настройте вид текста и нажмите «Сохранить как…».</p>`;
-    box.innerHTML = std + empty + S.my.map((m) => `<div class="fs-my${cur === `my:${m.id}` ? " on" : ""}" data-id="${esc(m.id)}">
+    box.innerHTML = lkRow + std + empty + S.my.map((m) => `<div class="fs-my${cur === `my:${m.id}` ? " on" : ""}" data-id="${esc(m.id)}">
         <span class="fs-cprev"><span class="fs-cm"></span></span>
         ${V.renaming === m.id
           ? `<span class="fs-myname"><input type="text" maxlength="40" value="${esc(m.name)}" data-rn /></span><button type="button" class="fs-mb ok" data-act="rnok">OK</button>`
           : `<span class="fs-myname"><b>${esc(m.name)}</b><small>${esc(fontOf(m.style.font).label)}${cur === `my:${m.id}` ? " · сейчас выбран" : ""}</small></span>
              <button type="button" class="fs-mb" data-act="rn" aria-label="Переименовать">✎</button><button type="button" class="fs-mb" data-act="del" aria-label="Удалить">✕</button>`}
       </div>`).join("");
+    if (LK) {
+      const el = box.querySelector("[data-lk]");
+      paint(el.querySelector(".fs-cm"), null, s(), 0.22, CARD_TEXT.ar, "", "ar", "ar", -1);
+      const back = el.querySelector("[data-act=base]");
+      if (back) back.onclick = async () => {
+        if (!(await confirmMsg(`Вернуть виду «${LK.title}» исходные шрифты, цвета и места?`))) return;
+        cell.style = fillStyle(clone(LK.reset()));
+        lkSig = JSON.stringify(cell.style);
+        V.group = null;
+        fillPanes(); draw(); head(); renderMy();
+      };
+    }
     const stdEl = box.querySelector(".fs-std");
     {
       const st = standardStyle(Boolean(opts.ayah)), L = st.mainLang || "ru";
       paint(stdEl.querySelector(".fs-cm"), null, st, 0.22, CARD_TEXT[L], "", L, L, 0);
       stdEl.onclick = () => {
-        S.style = standardStyle(Boolean(opts.ayah));
+        toOwn(standardStyle(Boolean(opts.ayah)));
         tg?.HapticFeedback?.selectionChanged?.();
         saved(); fillPanes(); draw(); head(); renderMy();
       };
     }
-    box.querySelectorAll(".fs-my:not(.fs-std)").forEach((el) => {
+    box.querySelectorAll(".fs-my[data-id]").forEach((el) => {
       const m = S.my.find((x) => x.id === el.dataset.id);
       const st = fillStyle(m.style), L = st.mainLang || "ru";
       paint(el.querySelector(".fs-cm"), null, st, 0.22, CARD_TEXT[L], "", L, L, 0);
@@ -1440,12 +1660,12 @@ export async function openFontStudio(opts = {}) {
           const ok = await confirmMsg(`Удалить стиль «${m.name}»?`);
           if (!ok) return;
           S.my = await S.api(`/text-presets/${encodeURIComponent(m.id)}`, { method: "DELETE" }).catch(() => S.my);
-          if (s().styleId === `my:${m.id}`) { s().styleId = ""; saved(); }
+          if (S.style.styleId === `my:${m.id}`) { S.style.styleId = ""; saved(); }
           renderMy(); head();
           return;
         }
         // pick it: it becomes the look of every new video (both layers and their places), and can be changed right here
-        S.style = { ...fillStyle(m.style), styleId: `my:${m.id}` };
+        toOwn({ ...fillStyle(m.style), styleId: `my:${m.id}` });
         tg?.HapticFeedback?.selectionChanged?.();
         saved();
         fillPanes();
@@ -1474,20 +1694,21 @@ export async function openFontStudio(opts = {}) {
     root.classList.toggle("has-bg", Boolean(p));
     if (p) img.src = p.type === "image" ? p.url : p.thumb;
     else img.removeAttribute("src");
-    if (remember) store.set("bg", p ? p.id || "" : "none");
+    if (remember && !SC) store.set("bg", p ? p.id || "" : "none");
     q("bgBtn").classList.toggle("on", Boolean(p));
   }
   /** By default the newest of the user's own photos lies behind the text (the last choice is remembered). */
   async function loadBg() {
     try { V.photos = ((await S.api("/photos")).photos || []).filter((p) => picOf(p)).slice(0, 30); } catch { V.photos = []; }
     if (!root) return;
-    const want = store.get("bg", "");
+    // На сцене стоит кадр самого вида: своё фото ложится под текст, только когда его выбрали здесь.
+    const want = SC ? "none" : store.get("bg", "");
     if (want !== "none") setBg(V.photos.find((p) => p.id === want) || V.photos[0] || null, false);
     if (V.open === "bg") renderBg();
   }
   function renderBg() {
     const box = q("bgList");
-    box.innerHTML = `<button type="button" class="fs-bgi none${V.bg ? "" : " on"}" data-bg="">Без фото</button>
+    box.innerHTML = `<button type="button" class="fs-bgi none${V.bg ? "" : " on"}" data-bg="">${SC ? "Кадр вида" : "Без фото"}</button>
       <label class="fs-bgi add"><input type="file" accept="image/*" data-fs="bgFile" />＋<small>С телефона</small></label>`
       + V.photos.map((p, i) => `<button type="button" class="fs-bgi${V.bg === p ? " on" : ""}" data-bg="${i}"><img loading="lazy" alt="" src="${esc(picOf(p))}" /></button>`).join("");
     q("bgNote").textContent = V.photos.length
@@ -1530,15 +1751,17 @@ export async function openFontStudio(opts = {}) {
   let lgShown = "", lgSrc = null, lgSeq = 0, lgChain = Promise.resolve();
   /** Left top corner and size of the logo in frame pixels, as the render puts it. */
   function logoBox() {
+    if (SC && shot?.logo) return shot.logo;
     const [W, H] = FORMATS[V.fmt], img = q("logoImg");
     return logoPlace(LG, W, H, img.naturalWidth ? img.naturalHeight / img.naturalWidth : 0.4);
   }
-  function drawLogo() {
-    const box = q("logo");
-    box.classList.toggle("hidden", !lgOn());
-    if (!lgOn()) return;
+  const drawLogo = () => (SC ? draw() : placeLogo());
+  function placeLogo() {
+    const box = q("logo"), on = lgOn() && (!SC || shot?.logo);
+    box.classList.toggle("hidden", !on);
+    if (!on) return;
     const img = q("logoImg"), k = V.scale, url = lgShown || LG.url;
-    if (img.dataset.src !== url) { img.dataset.src = url; img.src = url; img.onload = () => root && drawLogo(); }
+    if (img.dataset.src !== url) { img.dataset.src = url; img.src = url; img.onload = () => root && placeLogo(); }
     const b = logoBox();
     img.style.opacity = String(LG.opacity);
     Object.assign(box.style, { left: `${b.x * k}px`, top: `${b.y * k}px`, width: `${b.w * k}px` });
@@ -1703,6 +1926,7 @@ export async function openFontStudio(opts = {}) {
         const cx = (g.b.x + g.b.w / 2) / W, cy = (g.b.y + g.b.h / 2) / H;
         LG.widthPx = Math.round(clamp(g.w * ratio, 60, 400));
         LG.x = r3(cx); LG.y = r3(cy);
+        SC?.home("logo");
         tip(`Логотип: ширина ${LG.widthPx}`);
       };
       if (p.length >= 2 && g.p0.length >= 2) size(Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y) / g.d);
@@ -1715,6 +1939,7 @@ export async function openFontStudio(opts = {}) {
         if (sv) x = 0.5;
         guides(sv, false);
         LG.x = r3(x); LG.y = r3(y);
+        SC?.home("logo");
       }
       g.moved = true;
       drawLogo();
@@ -1729,8 +1954,9 @@ export async function openFontStudio(opts = {}) {
       if (!moved) return;
       haptic("soft");
       // the place is kept as the render will clamp it, so the numbers and the picture agree
-      const [W, H] = FORMATS[V.fmt], b = logoBox();
+      const [W, H] = FORMATS[V.fmt], b0 = logoBox(), b = SC ? logoPlace(LG, W, H, b0.h / b0.w) : b0;
       LG.x = r3((b.x + b.w / 2) / W); LG.y = r3((b.y + b.h / 2) / H);
+      if (SC) draw();
       saveLogo();
       if (V.open === "layers") renderLayers();
     };
@@ -1833,7 +2059,8 @@ export async function openFontStudio(opts = {}) {
   all("[data-r]").forEach((inp) => inp.addEventListener("input", () => {
     const [g, k] = inp.dataset.r.split(".");
     const v = Number(inp.value);
-    if (g === "pos") own()[k] = v;
+    if (g === "pos" && k === "positionY") putY(v);
+    else if (g === "pos") own()[k] = v;
     else if (g === "L" && k === "sizePx") setSize(v);
     else target[g]()[k] = v;
     show(inp.dataset.r, labelOf(g, k, v));
@@ -1841,7 +2068,7 @@ export async function openFontStudio(opts = {}) {
     const geometry = g === "pos" || g === "tf" || k === "sizePx";
     if (!geometry) unlook();
     leaveStd();
-    saved();
+    keep();
     draw();
     head();
     if (g === "tf" || k === "sizePx") flashTip(k === "sizePx" ? handleLabel("size", fx(), view().sizePx) : "");
@@ -1910,7 +2137,7 @@ export async function openFontStudio(opts = {}) {
   q("arFont").onchange = () => { s().arabicFont = q("arFont").value; changed(); };
   q("trPlace").onchange = () => {
     const t = s().translation, place = q("trPlace").value;
-    if (place === "free") trFree(); else t.place = place;
+    if (place === "free") trFree(); else { t.place = place; delete t.gap; }
     setLayerOn("tr", true);
     changed({ refill: true, look: false });
   };
@@ -1930,7 +2157,7 @@ export async function openFontStudio(opts = {}) {
     const at = rowNow();
     o.positionX = r3(clamp(x, Math.max(0.1, w / 2), Math.min(0.9, 1 - w / 2)));
     draw();
-    holdRow(at.row, at.top0, at.mid0);
+    holdRow(at.row, at.top0, at.mid0, at.y0);
     changed({ refill: true, look: false });
   };
   q("tfReset").onclick = () => { Object.assign(fx(), TF_NEUTRAL); setShapeAnim({}); haptic("medium"); changed({ refill: true, look: false }); flashTip("Текст выровнен"); };
@@ -2098,7 +2325,7 @@ export async function openFontStudio(opts = {}) {
     const ask = (TL.ask = (TL.ask || 0) + 1);
     Promise.resolve().then(() => opts.timeline()).then((d) => {
       if (!root || ask !== TL.ask || !d?.words?.length || !(d.duration > 0)) return;
-      const at = TL.data ? TL.at : 0;
+      const at = TL.data ? TL.at : opts.at || 0;
       playTl(false);
       TL.data = d;
       TL.cur = null;
@@ -2174,10 +2401,16 @@ export async function openFontStudio(opts = {}) {
   q("maskBtn").onclick = () => { V.mask = !V.mask; haptic(); drawMask(); };
 
   /* ---------- start ---------- */
-  if (s().positionX === undefined) s().positionX = 0.5;
+  if (SC) {
+    root.classList.add("scn");
+    SC.mount(stage, root.querySelector(".fs-island"), () => root && draw());
+    if (!LK && SC.takeTr(s(), flip())) saved(); // у готового вида место перевода уже в стиле
+  }
+  if (!SC && s().positionX === undefined) s().positionX = 0.5;
   if (!s().anim) s().anim = "none";
   s().title = fillStyle(s()).title;
   for (const f of [s().fx, s().translation.fx]) for (const k of TF_KEYS) if (f[k] === undefined) f[k] = TF_NEUTRAL[k];
+  if (LK) lkSig = JSON.stringify(s());
   fillPanes();
   modes();
   // The editor opens with every panel closed (the owner's choice): the clean frame first, panels from the dock.
@@ -2190,7 +2423,7 @@ export async function openFontStudio(opts = {}) {
   if (ro) ro.observe(q("wrap")); else addEventListener("resize", layout);
   requestAnimationFrame(layout);
   const timer = setInterval(() => {
-    if (G) return;
+    if (G || SC) return; // карточка сама знает, когда ей перерисоваться
     V.tick++;
     const n = mainText().split(" ").length;
     // Words are lit up in turn (not in a Quran reel): the entrance with the first word, the fade-out after the last.

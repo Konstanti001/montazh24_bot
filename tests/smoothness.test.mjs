@@ -138,7 +138,7 @@ test("«Reels Коран»: размытие под стеклом QR-кода �
   // а размытие у кода каждой из ~20 карточек пересчитывалось на каждом кадре.
   const scr = readFileSync(join(dir, "quran/screen.css"), "utf8");
   assert.match(scr, /#app \.ph:not\(\.on\) \.fr \.pk-qr \.qg \{[^}]*backdrop-filter:\s*none/, "у соседних карточек стекло без размытия");
-  const canvas = /#app \.shot canvas \{([^}]*)\}/.exec(scr)[1];
+  const canvas = /:is\(#app, \.fs-scene\) \.shot canvas \{([^}]*)\}/.exec(scr)[1];
   assert.doesNotMatch(canvas, /will-change/, "слой холсту только у выбранной карточки (#app .ph.on .shot canvas)");
   assert.match(scr, /#app \.ph\.on \.shot canvas \{[^}]*will-change:\s*transform/);
 });

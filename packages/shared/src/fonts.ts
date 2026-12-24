@@ -30,16 +30,16 @@ export interface FontInfo {
 }
 
 export const FONT_CATALOG = [
-  { id: "Montserrat ExtraBold", label: "Montserrat", family: "Montserrat", weight: 800, scripts: ["cyr", "lat"], k: 1, css: 0.643, wd: 0.453, note: "Универсальный, YouTube" },
-  { id: "Montserrat Black", label: "Montserrat Black", family: "Montserrat", weight: 900, scripts: ["cyr", "lat"], k: 1, css: 0.643, wd: 0.453, note: "Самый жирный, TikTok" },
-  { id: "Manrope Bold", label: "Manrope", family: "Manrope", weight: 700, scripts: ["cyr", "lat"], k: 0.85, css: 0.736, wd: 0.3, note: "Спокойный, хорош для перевода" },
-  { id: "Rubik Bold", label: "Rubik", family: "Rubik", weight: 700, scripts: ["cyr", "lat", "ar"], k: 0.98, css: 0.657, wd: 0.466, note: "Дружелюбный, есть и арабский" },
-  { id: "Oswald SemiBold", label: "Oswald", family: "Oswald", weight: 600, scripts: ["cyr", "lat"], k: 0.94, css: 0.593, wd: 0.377, note: "Узкий, плакатный" },
-  { id: "Playfair Display Bold", label: "Playfair Display", family: "Playfair Display", weight: 700, scripts: ["cyr", "lat"], k: 0.9, css: 0.706, wd: 0.251, note: "С засечками, кино и цитаты" },
-  { id: "Unbounded ExtraBold", label: "Unbounded", family: "Unbounded", weight: 800, scripts: ["cyr", "lat"], k: 0.92, css: 0.653, wd: 0.286, note: "Широкий, модный" },
+  { id: "Montserrat ExtraBold", label: "Montserrat", family: "Montserrat", weight: 800, scripts: ["cyr", "lat"], k: 1, css: 0.6402, wd: 0.453, note: "Универсальный, YouTube" },
+  { id: "Montserrat Black", label: "Montserrat Black", family: "Montserrat", weight: 900, scripts: ["cyr", "lat"], k: 1, css: 0.6402, wd: 0.453, note: "Самый жирный, TikTok" },
+  { id: "Manrope Bold", label: "Manrope", family: "Manrope", weight: 700, scripts: ["cyr", "lat"], k: 0.85, css: 0.7321, wd: 0.3, note: "Спокойный, хорош для перевода" },
+  { id: "Rubik Bold", label: "Rubik", family: "Rubik", weight: 700, scripts: ["cyr", "lat", "ar"], k: 0.98, css: 0.6527, wd: 0.466, note: "Дружелюбный, есть и арабский" },
+  { id: "Oswald SemiBold", label: "Oswald", family: "Oswald", weight: 600, scripts: ["cyr", "lat"], k: 0.94, css: 0.5875, wd: 0.377, note: "Узкий, плакатный" },
+  { id: "Playfair Display Bold", label: "Playfair Display", family: "Playfair Display", weight: 700, scripts: ["cyr", "lat"], k: 0.9, css: 0.7092, wd: 0.251, note: "С засечками, кино и цитаты" },
+  { id: "Unbounded ExtraBold", label: "Unbounded", family: "Unbounded", weight: 800, scripts: ["cyr", "lat"], k: 0.92, css: 0.646, wd: 0.286, note: "Широкий, модный" },
   { id: "Russo One", label: "Russo One", family: "Russo One", weight: 400, scripts: ["cyr", "lat"], k: 1, css: 0.829, wd: 0.279, note: "Спорт, техника" },
-  { id: "Prosto One", label: "Prosto One", family: "Prosto One", weight: 400, scripts: ["cyr", "lat"], k: 0.8, css: 0.814, wd: 0.295, note: "Игровой, округлый" },
-  { id: "Comfortaa Bold", label: "Comfortaa", family: "Comfortaa", weight: 700, scripts: ["cyr", "lat"], k: 0.92, css: 0.627, wd: 0.332, note: "Мягкий, детский" },
+  { id: "Prosto One", label: "Prosto One", family: "Prosto One", weight: 400, scripts: ["cyr", "lat"], k: 0.8, css: 0.8097, wd: 0.295, note: "Игровой, округлый" },
+  { id: "Comfortaa Bold", label: "Comfortaa", family: "Comfortaa", weight: 700, scripts: ["cyr", "lat"], k: 0.92, css: 0.6184, wd: 0.332, note: "Мягкий, детский" },
   { id: "Noto Sans ExtraBold", label: "Noto Sans", family: "Noto Sans", weight: 800, scripts: ["cyr", "lat"], k: 0.96, css: 0.658, wd: 0.395, note: "Простой и чёткий" },
   { id: "DejaVu Sans", label: "DejaVu Sans", family: "DejaVu Sans", weight: 400, scripts: ["cyr", "lat"], k: 1, css: 0.82, wd: 0.236, note: "Простой системный" },
   { id: "Bebas Neue Regular", label: "Bebas Neue", family: "Bebas Neue", weight: 400, scripts: ["lat"], k: 0.83, css: 0.771, wd: 0.35, note: "Кино-постер, только латиница" },
@@ -104,16 +104,16 @@ export const FONT_CATALOG = [
   // file, media-engine/fonts/KFGQPC-LICENSE.txt) lets anyone use, copy and distribute it free of charge; it must not be
   // sold or changed, so the file is used as it came (not cut to a subset). It draws the ayah numbers in their frame itself.
   { id: "KFGQPC Uthmanic Script HAFS", label: "Мусхаф Медины", family: "KFGQPC Uthmanic Script HAFS", weight: 400, scripts: ["ar"], k: 1.06, css: 0.569, wd: 0.586, note: "Как в мусхафе Медины, номер аята в узоре", file: "KFGQPC-Uthmanic-Script-HAFS.otf", ownMark: true },
-  { id: "Amiri Quran Regular", label: "Amiri Quran", family: "Amiri Quran", weight: 400, scripts: ["ar", "lat"], k: 1.75, css: 0.345, wd: 0.91, note: "Аяты с огласовками, как в мусхафе" },
-  { id: "Amiri Bold", label: "Amiri", family: "Amiri", weight: 700, scripts: ["ar", "lat"], k: 1.68, css: 0.352, wd: 0.91, note: "Классический насх" },
-  { id: "Scheherazade New Bold", label: "Scheherazade New", family: "Scheherazade New", weight: 700, scripts: ["ar", "lat"], k: 1.5, css: 0.404, wd: 1.025, note: "Насх, хадисы, читается крупно" },
-  { id: "Noto Naskh Arabic Bold", label: "Noto Naskh Arabic", family: "Noto Naskh Arabic", weight: 700, scripts: ["ar", "lat"], k: 1.24, css: 0.507, wd: 0.634, note: "Нейтральный насх" },
-  { id: "Reem Kufi Bold", label: "Reem Kufi", family: "Reem Kufi", weight: 700, scripts: ["ar", "lat"], k: 0.93, css: 0.559, wd: 0.4, note: "Куфи, заголовки" },
-  { id: "Noto Kufi Arabic ExtraBold", label: "Noto Kufi Arabic", family: "Noto Kufi Arabic", weight: 800, scripts: ["ar", "lat"], k: 1.2, css: 0.461, wd: 0.65, note: "Современный куфи" },
-  { id: "Cairo ExtraBold", label: "Cairo", family: "Cairo", weight: 800, scripts: ["ar", "lat"], k: 1.1, css: 0.541, wd: 0.571, note: "TikTok по-арабски" },
-  { id: "Tajawal ExtraBold", label: "Tajawal", family: "Tajawal", weight: 800, scripts: ["ar", "lat"], k: 0.98, css: 0.667, wd: 0.411, note: "Простой, современный" },
+  { id: "Amiri Quran Regular", label: "Amiri Quran", family: "Amiri Quran", weight: 400, scripts: ["ar", "lat"], k: 1.75, css: 0.3605, wd: 0.91, note: "Аяты с огласовками, как в мусхафе" },
+  { id: "Amiri Bold", label: "Amiri", family: "Amiri", weight: 700, scripts: ["ar", "lat"], k: 1.68, css: 0.3623, wd: 0.91, note: "Классический насх" },
+  { id: "Scheherazade New Bold", label: "Scheherazade New", family: "Scheherazade New", weight: 700, scripts: ["ar", "lat"], k: 1.5, css: 0.4109, wd: 1.025, note: "Насх, хадисы, читается крупно" },
+  { id: "Noto Naskh Arabic Bold", label: "Noto Naskh Arabic", family: "Noto Naskh Arabic", weight: 700, scripts: ["ar", "lat"], k: 1.24, css: 0.4904, wd: 0.634, note: "Нейтральный насх" },
+  { id: "Reem Kufi Bold", label: "Reem Kufi", family: "Reem Kufi", weight: 700, scripts: ["ar", "lat"], k: 0.93, css: 0.5556, wd: 0.4, note: "Куфи, заголовки" },
+  { id: "Noto Kufi Arabic ExtraBold", label: "Noto Kufi Arabic", family: "Noto Kufi Arabic", weight: 800, scripts: ["ar", "lat"], k: 1.2, css: 0.4636, wd: 0.65, note: "Современный куфи" },
+  { id: "Cairo ExtraBold", label: "Cairo", family: "Cairo", weight: 800, scripts: ["ar", "lat"], k: 1.1, css: 0.5311, wd: 0.571, note: "TikTok по-арабски" },
+  { id: "Tajawal ExtraBold", label: "Tajawal", family: "Tajawal", weight: 800, scripts: ["ar", "lat"], k: 0.98, css: 0.6775, wd: 0.411, note: "Простой, современный" },
   { id: "Aref Ruqaa Bold", label: "Aref Ruqaa", family: "Aref Ruqaa", weight: 700, scripts: ["ar", "lat"], k: 1.27, css: 0.603, wd: 0.439, note: "Рукаа, каллиграфия" },
-  { id: "Lalezar Regular", label: "Lalezar", family: "Lalezar", weight: 400, scripts: ["ar", "lat"], k: 1.14, css: 0.65, wd: 0.588, note: "Плакатный, жирный" },
+  { id: "Lalezar Regular", label: "Lalezar", family: "Lalezar", weight: 400, scripts: ["ar", "lat"], k: 1.14, css: 0.6382, wd: 0.588, note: "Плакатный, жирный" },
   { id: "Reem Kufi Fun Bold", label: "Reem Kufi Fun", family: "Reem Kufi Fun", weight: 700, scripts: ["lat", "ar"], k: 0.94, css: 0.556, wd: 0.4, note: "Куфи, игривый" },
   { id: "Rakkas Regular", label: "Rakkas", family: "Rakkas", weight: 400, scripts: ["lat", "ar"], k: 1.05, css: 0.671, wd: 0.445, note: "Плакатный, жирный" },
   { id: "Jomhuria Regular", label: "Jomhuria", family: "Jomhuria", weight: 400, scripts: ["lat", "ar"], k: 1.44, css: 0.644, wd: 0.525, note: "Очень жирный, заголовки" },
@@ -306,6 +306,11 @@ export const TranslationStyleSchema = z.object({
   /** Where the translation sits when place is "free": its baseline (0 = top) and its middle across the frame. */
   positionY: z.number().min(0.1).max(0.95).default(0.86),
   positionX: z.number().min(0.1).max(0.9).default(0.5),
+  /**
+   * Right under or over the main line: how much further from it than usual, a share of the frame's height (Mi 2026-12-24:
+   * «не могу передвинуть перевод»). Moved with a finger on the card or in the editor; absent = the usual gap.
+   */
+  gap: z.number().min(0).max(0.8).optional(),
   /** The layer is switched on. Off: the translation is not drawn, even when the video has one. */
   on: z.boolean().default(true),
   /** Which ready-made look this line took in the editor ("" = by hand or the automatic one). */
@@ -531,7 +536,7 @@ export function ayahFirstStyle(style: TextStyle): TextStyle {
       shadow: style.shadow,
       align: style.align, lineW: style.lineW,
       // Next to each other the two keep their order; apart, each keeps its own place.
-      ...(own ? { place: "free", positionX: style.positionX, positionY: style.positionY } : { place: t.place === "below" ? "above" : "below" }),
+      ...(own ? { place: "free", positionX: style.positionX, positionY: style.positionY } : { place: t.place === "below" ? "above" : "below", ...(t.gap ? { gap: t.gap } : {}) }),
     },
   });
 }

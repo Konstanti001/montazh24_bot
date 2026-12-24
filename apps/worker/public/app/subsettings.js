@@ -60,6 +60,8 @@ export function lookStyle(look, lang, keep) {
 
 /** The font list as the page needs it: fonts, the base look and the ready-made looks. */
 export const fullCat = (c) => Array.isArray(c?.fonts) && c.fonts.length > 0 && Boolean(c.base) && Array.isArray(c.looks);
+/** A copy kept by the previous version has no letter widths (`adv`): the editor counts the lines by them, as the reel does. */
+const keptCat = (c) => fullCat(c) && c.fonts.some((f) => f.adv);
 /** The font list from the server, kept on the phone only when it came whole. */
 function freshCat() {
   return S.api("/fonts").then((c) => {
@@ -77,7 +79,7 @@ export function initSubStyle(api) {
     // All three at once; the font list (the same for everyone, changes only with a new release) opens from the copy
     // kept on this phone and is refreshed quietly for next time.
     // A kept copy without the list (an answer cut off halfway) is not used; a broken answer is asked once more.
-    const kept = [recall("fonts")].find(fullCat);
+    const kept = [recall("fonts")].find(keptCat);
     const cat = freshCat().catch(() => freshCat());
     const [c, saved, my] = await Promise.all([
       kept ? Promise.resolve(kept) : cat,
@@ -328,7 +330,7 @@ export function paint(mainEl, trEl, s, scale, text, trText, mainLang, trLang, ac
  */
 export async function openSubSettings(opts = {}) {
   await S.ready;
-  const m = await import("./fontstudio.js?v=20261221qr");
+  const m = await import("./fontstudio.js?v=20261224look");
   return m.openFontStudio(opts);
 }
 
@@ -341,7 +343,7 @@ export function useMyStyle(id, o = {}) {
   if (id === STD_ID) { S.style = standardStyle(o.quran); saved(); return; }
   const m = S.my.find((x) => x.id === id);
   if (!m) return;
-  S.style = { ...fillStyle(m.style), styleId: `my:${m.id}` };
+  S.style = { ...fillStyle(clone(m.style)), styleId: `my:${m.id}` }; // правки в редакторе не попадают в сам список до «Сохранить»
   saved();
 }
 

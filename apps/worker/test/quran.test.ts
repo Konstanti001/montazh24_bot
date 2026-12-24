@@ -127,7 +127,8 @@ function setup(extra: Record<string, string> = {}) {
     app.request(path, { method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
   const put = (path: string, user: number, body: unknown) =>
     app.request(path, { method: "PUT", body: JSON.stringify(body), headers: { "X-User": String(user), "Content-Type": "application/json" } }, env);
-  return { db, call, put, queue, env };
+  const del = (path: string, user: number) => app.request(path, { method: "DELETE", headers: { "X-User": String(user) } }, env);
+  return { db, call, put, del, queue, env };
 }
 
 test("ветку видят только админы, пока её не открыли всем; ролик ставится в очередь", async () => {
@@ -1122,4 +1123,50 @@ test("«Автоподбор» кадров по смыслу: только вл
   const api = readFileSync(new URL("../src/api/quran.ts", import.meta.url), "utf8");
   assert.match(api, /meaning: byMeaning,/, "сборка берёт подбор по смыслу только с галочкой");
   assert.match(api, /if \(!\(await autoPickFor\(c\.env, c\.get\("user"\)\.id\)\)\) return c\.json\(\{ shots: \[\] \}\);/, "предпросмотр тоже");
+});
+
+test("готовые виды — стили пользователя (Mi 2026-12-24): правка остаётся в виде только у него, «Вернуть исходный вид», ролик по стилю с экрана", async () => {
+  const { call, put, del, db } = setup({ QURAN_REELS: "all" });
+  const { QURAN_PIN_LOOKS, pinPreview, TextStyleSchema } = await import("@montazher/shared");
+  const night = QURAN_PIN_LOOKS.find((l) => l.id === "night")!;
+  const mine = TextStyleSchema.parse({ ...night.style, sizePx: 90, translation: { ...night.style.translation, uppercase: true, sizePx: 70, font: "Rubik Bold" } });
+  const config = async (u: number) => (await (await call("/quran/config", u)).json()) as any;
+  const look = async (u: number, id = "night") => (await config(u)).pins.find((l: any) => l.id === id);
+  const restore = withFetch(() => null);
+  try {
+    const before = await look(USER);
+    assert.deepEqual([before.edited ?? false, before.style.translation.uppercase], [false, night.style.translation.uppercase]);
+    assert.equal((await put("/quran/looks/nope", USER, { style: mine })).status, 404, "такого вида нет");
+    assert.equal((await put("/quran/looks/night", USER, { style: { font: "Нет такого" } })).status, 400, "стиль проходит проверку");
+    assert.equal((await put("/quran/looks/night", USER, {})).status, 400);
+    const saved = await put("/quran/looks/night", USER, { style: mine });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(((await saved.json()) as any).pv, JSON.parse(JSON.stringify(pinPreview(mine))), "ответ — уже карточка с правкой");
+    const now = await look(USER);
+    assert.deepEqual([now.edited, now.style.sizePx, now.style.translation.uppercase, now.style.translation.font], [true, 90, true, "Rubik Bold"]);
+    assert.deepEqual(now.pv, JSON.parse(JSON.stringify(pinPreview(mine))));
+    assert.ok(!(await look(OWNER)).edited, "у других людей вид прежний");
+    assert.ok(!(await look(USER, "glass")).edited, "остальные виды прежние");
+    // «Стандартный» — такой же вид: его правка не трогает стандартный стиль остальных.
+    assert.equal((await put("/quran/looks/std", USER, { style: mine })).status, 200);
+    assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM user_quran_looks WHERE user_id = ?`).get(USER)!.n, 2);
+
+    const subtitles = async (body: object) => {
+      const r = await call("/quran/render", USER, { reciter: "ar.alafasy", ranges: [{ surah: 112, from: 1, to: 1 }], output: "reel", lookId: "pin:night", ...body });
+      assert.equal(r.status, 200, await r.clone().text());
+      return JSON.parse((db.prepare(`SELECT brandbook FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT 1`).get() as any).brandbook).subtitles;
+    };
+    const sub = await subtitles({ lookStyle: mine });
+    assert.deepEqual([sub.sizePx, sub.translation.uppercase, sub.translation.font, sub.translation.sizePx], [90, true, "Rubik Bold", 70]);
+    db.prepare(`UPDATE users SET credits = 3`).run();
+    // Перевод, перенесённый и увеличенный на карточке, и вид без правок: снимка нет — вид из коробки.
+    const moved = await subtitles({ subtitles: { enabled: true, trCaps: true, trPx: 80, trUp: true, trGap: 0.1 } });
+    assert.deepEqual([moved.sizePx, moved.translation.uppercase, moved.translation.sizePx, moved.translation.place, moved.translation.gap], [night.style.sizePx, true, 80, "above", 0.1]);
+
+    assert.equal((await del("/quran/looks/night", OWNER)).status, 200, "чужая правка от этого не пропадает");
+    assert.equal((await look(USER)).edited, true);
+    assert.equal((await del("/quran/looks/night", USER)).status, 200);
+    const back = await look(USER);
+    assert.deepEqual([back.edited ?? false, back.style], [false, before.style], "«Вернуть исходный вид» — вид из коробки");
+  } finally { restore(); }
 });

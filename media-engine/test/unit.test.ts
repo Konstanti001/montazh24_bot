@@ -778,6 +778,25 @@ test("Quran single screen (Mi 2026-12-18): the reel lays the captions out like t
   const own = (dy: number) => buildAss(words, look("glass", { zones: {}, blockDy: dy, deco: { center: false } }), tr, { fit: true, labels: [] });
   assert.equal(ownMv(own(0)) - ownMv(own(-0.05)), -96);
 
+  // A translation at a place of its own stays where the user put it while the ayah is moved (Mi 2026-12-24).
+  const trMv = (ass: string) => Number(field(ass, "Tr")[21]);
+  const freeTr = (dy: number) => buildAss(words, look("night", { zones: {}, blockDy: dy, translation: { place: "free", positionY: 0.8 } }), tr, { fit: true, labels: [] });
+  assert.equal(ownMv(freeTr(0)) - ownMv(freeTr(-0.05)), -96, "аят поднялся");
+  assert.equal(trMv(freeTr(0)), trMv(freeTr(-0.05)), "перевод остался на своём месте");
+
+  // The translation tied to the ayah, moved away from it with a finger (`gap`) and over it (`above`), in a centred look
+  // and in one with a place of its own; the room is limited, so nothing leaves the frame.
+  const trBox = (ass: string) => { const e = event(ass, "Tr"); const h = Number(field(ass, "Tr")[2]); const b = H - Number(e[7]); return [b - h, b]; };
+  const subBox = (ass: string) => { const e = event(ass, "Sub"); const h = Number(field(ass, "Sub")[2]); const b = H - Number(e[7]); return [b - h, b]; };
+  for (const id of ["glass", "night"]) {
+    const at = (t: Record<string, unknown>) => buildAss(words, look(id, { zones: {}, translation: t }), tr, { fit: true, labels: [] });
+    const near = at({ place: "below", gap: 0 }), far = at({ place: "below", gap: 0.1 }), over = at({ place: "above", gap: 0 }), out = at({ place: "below", gap: 0.8 });
+    const gapOf = (a: string) => trBox(a)[0]! - subBox(a)[1]!;
+    assert.ok(Math.abs(gapOf(far) - gapOf(near) - 192) <= 2, `${id}: просвет ${gapOf(near)} → ${gapOf(far)}`);
+    assert.ok(trBox(over)[1]! <= subBox(over)[0]! + 60, `${id}: перевод над аятом ${trBox(over)} / ${subBox(over)}`);
+    assert.ok(trBox(out)[1]! <= H * 0.98 + 1 && subBox(out)[0]! >= 0, `${id}: остался в кадре ${subBox(out)} / ${trBox(out)}`);
+  }
+
   // The logo at its standard middle place stands in the column, under a label at the very top; elsewhere it is left alone.
   const withLogo = patchBrandbook(look("glass", { zones: {} }), { overlay: { logo: { enabled: true, x: 0.5, y: 0.11, widthPx: 120 } } });
   const out: { logoY?: number } = {};
