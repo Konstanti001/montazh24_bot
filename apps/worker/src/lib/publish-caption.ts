@@ -5,7 +5,7 @@
  * вставки — сура, мысль ролика слово в слово из толкования, источники, чтец, чьи тафсиры, четыре хэштега (Instagram
  * берёт не больше пяти, пятый на YouTube — #Shorts).
  */
-import { ayahTopics, DALIL_BOT, dalilLink, isDalilId, QURAN_RECITERS, QURAN_TAFSIRS, reelsLink, SURAH_AYAHS, SURAH_NAMES, tafsirShown, type LinkSource, type QuranPart, type QuranTafsir } from "@montazher/shared";
+import { ayahTopics, DALIL_BOT, dalilLink, isDalilId, isNamelessReciter, QURAN_RECITERS, QURAN_TAFSIRS, reelsLink, SURAH_AYAHS, SURAH_NAMES, tafsirShown, type LinkSource, type QuranPart, type QuranTafsir } from "@montazher/shared";
 import type { JobRow } from "./db.ts";
 import { fillTemplate, PLAIN_TEMPLATE, type PostTemplate } from "./publish-template.ts";
 
@@ -118,8 +118,8 @@ export function quranPost(job: Pick<JobRow, "text_spec">, src: LinkSource, tpl: 
     const thought = /[а-яё]/i.test(tafsir) ? phraseOf(tafsir) : /[а-яё]/i.test(tr) && tr.length <= TR_MAX ? quoted(tr) : "";
 
     const reciter = QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? q.reciterTitle?.ru;
-    // «Неизвестный исполнитель 2» — an audio file's empty tag, not a name to show.
-    const named = reciter && !/^(неизвестн|unknown)/i.test(reciter) && q.read !== "tr" ? reciter : "";
+    // An audio file's empty tag («Неизвестный исполнитель 2») is not a name to show.
+    const named = reciter && !isNamelessReciter(reciter) && q.read !== "tr" ? reciter : "";
     const book = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir]?.title.replace(/\s*\(.*\)$/, "") : undefined;
     const books = q.books?.length ? `По тафсирам: ${q.books.slice(0, 4).join(", ")}${q.books.length > 4 ? " и другие" : ""}`
       : book && !isDalilId(q.dalil) ? (/^(Тафсир|Хадисы)/.test(book) ? book : `Тафсир: ${book}`) : "";
