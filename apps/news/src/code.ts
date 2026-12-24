@@ -1,21 +1,20 @@
-/**
- * Еле видные строки кода на фоне картинки, как на логотипе канала (Mi 2026-12-24: «еле видный на заднем фоне, чтобы он не
- * мешал для чтения»). Код свой и нейтральный. Буквы контурами из JetBrains Mono (OFL), поэтому третий шрифт воркеру не нужен.
- */
-const LEFT_CODE = `const idea = 'booking bot'
+// Код за текстом карточки: мелкий, под наклоном, уходит вдаль (Mi 2026-12-24: «текст поменьше, и под наклоном… на заднем
+// фоне, типа далеко»; «их слишком мало»). Плоскость с кодом повёрнута в пространстве: у каждого слова своя матрица,
+// поэтому хватает обычных <path> и <use>, без фильтров и масок. Возле слов карточки код гаснет, под ними его нет.
+const FILES = [`const idea = 'booking bot'
 const plan = await ai.plan(idea)
-
 for (const step of plan) {
   await step.build()
   await step.test()
 }
 
 app.on('message', async (msg) => {
-  const answer = await ai.reply(msg)
-  return send(answer)
-})`;
-
-const RIGHT_CODE = `export default {
+  const reply = await ai.reply(msg)
+  return send(reply)
+})
+const page = render(plan)
+form.on('send', save)
+if (tests.every(ok)) deploy()`, `export default {
   async fetch(request, env) {
     const page = await render(env)
     return new Response(page)
@@ -26,26 +25,68 @@ const steps = plan.map(run)
 steps.forEach((step) => {
   log(step.name, step.done)
 })
-`;
+const bot = await create('bot')
+bot.on('order', save)
+bot.start()`, `async function build(idea) {
+  const app = await ai.write(idea)
+  const report = await app.test()
+  if (report.failed) {
+    return app.repair(report)
+  }
+  return app.publish()
+}
 
-/** Насколько видно код: на свободном месте и под словами карточки. Mi скажет «ярче» или «слабее»: меняем `free`. */
-const SHOW = { free: 0.2, behind: 0.035, fade: 120 };
-/** Размер 27: шаг буквы 16,2, строка через 43. Ниже линии со слоганом кода нет. */
-const STEP = 16.2, FIRST = 58, LINE = 43;
-const COLORS = { text: "#8fd0b8", word: "#6db3ff", call: "#45d9e0", name: "#9db7ff", rest: "#cfd8e6" };
-const PARTS = /(?<text>'[^']*')|\b(?<word>const|await|async|for|of|return|export|default|if|new)\b|\b(?<call>\w+)(?=\()|\b(?<name>ai|app|env|step|plan|tests)\b/g;
+const orders = await db.list()
+for (const order of orders) {
+  await notify(order.client)
+}
+const price = count(order)`, `export function remind(visit) {
+  const when = visit.start - day
+  return schedule(when, () => {
+    bot.send(visit.client, text)
+  })
+}
 
-/** Контуры букв от начала строки на опорной линии. */
+const voice = await ai.listen(file)
+const words = voice.split(space)
+const list = words.filter(known)
+app.get('price', (c) => {
+  return c.json(total(c.query))
+})`].map((f) => f.split("\n"));
+const TAPE = FILES.flatMap((f) => [...f, ""]);
+
+const COLOR = { text: "#8fd0b8", word: "#6db3ff", call: "#45d9e0", name: "#9db7ff", rest: "#cfd8e6" };
+const PARTS = /(?<text>'[^']*')|\b(?<word>const|await|async|for|of|return|export|default|function|if|new)\b|\b(?<call>\w+)(?=\()|\b(?<name>ai|app|env|step|plan|tests|bot|db)\b/g;
+/** Шаг буквы и строки в контурах (кегль 27). */
+const STEP = 16.2, LINE = 40;
+
+/**
+ * Всё, что меняет вид. `size` размер букв (1 = кегль 27) у ближнего края, `tilt…` наклон плоскости в градусах, `eye`
+ * сила перспективы, `gap` ширина колонки в буквах. `free` сила кода на свободном месте, `far` во сколько раз он слабее
+ * у дальнего края, `behind` под словами, `clear` сколько пикселей вокруг слов чисто, `fade` за сколько он набирает силу.
+ */
+const LOOK = {
+  size: 0.46, tiltX: -30, tiltY: 28, tiltZ: -13, eye: 1400, center: [330, 330] as const, gap: 37,
+  free: 0.3, far: 0.6, behind: 0, clear: 14, fade: 90,
+};
+
+/** Контуры букв JetBrains Mono (OFL), кегль 27: третий шрифт воркеру не нужен. */
 const GLYPHS: Record<string, string> = {
   "'": "M6.8 -11.6 6.5 -15.6V-19.7H9.5V-15.6L9.2 -11.6Z",
   "(": "M13.1 3.2Q9.1 2.2 6.9 -0.5Q4.8 -3.3 4.8 -7.3V-12.2Q4.8 -14.8 5.8 -16.9Q6.8 -19 8.6 -20.5Q10.5 -22 13.1 -22.7V-19.9Q11.4 -19.5 10.2 -18.4Q9 -17.3 8.3 -15.7Q7.7 -14.1 7.7 -12.2V-7.3Q7.7 -5.3 8.3 -3.8Q9 -2.2 10.2 -1.1Q11.4 -0.1 13.1 0.3Z",
   ")": "M3.1 3.2V0.3Q4.8 -0.1 6 -1.1Q7.2 -2.2 7.9 -3.8Q8.5 -5.3 8.5 -7.3V-12.2Q8.5 -14.1 7.9 -15.7Q7.2 -17.3 6 -18.4Q4.8 -19.5 3.1 -19.9V-22.7Q5.7 -22 7.6 -20.5Q9.4 -19 10.4 -16.9Q11.4 -14.8 11.4 -12.2V-7.3Q11.4 -3.3 9.3 -0.5Q7.1 2.2 3.1 3.2Z",
   ",": "M4.3 4.3 6.4 -4.1H10.3L6.8 4.3Z",
+  "-": "M3.8 -7.6V-10.2H12.4V-7.6Z",
   ".": "M8.1 0.3Q7 0.3 6.4 -0.4Q5.7 -1 5.7 -2.1Q5.7 -3.2 6.4 -3.9Q7 -4.5 8.1 -4.5Q9.2 -4.5 9.8 -3.9Q10.5 -3.2 10.5 -2.1Q10.5 -1 9.8 -0.4Q9.2 0.3 8.1 0.3Z",
   "=": "M2.3 -10.9V-13.5H13.9V-10.9ZM2.3 -4.3V-7H13.9V-4.3Z",
   ">": "M2.2 -1.6V-4.4L10.3 -8.2Q10.8 -8.5 11.3 -8.6Q11.8 -8.8 12 -8.9Q11.8 -8.9 11.3 -9.1Q10.8 -9.3 10.3 -9.5L2.2 -13.4V-16.2L14 -10.4V-7.4Z",
   "E": "M2.5 0V-19.7H14.1V-17.1H5.4V-11.5H13.2V-9H5.4V-2.6H14.1V0Z",
+  "F": "M2.4 0V-19.7H14.3V-17H5.2V-11.1H13.6V-8.5H5.3V0Z",
+  "I": "M2.6 0V-2.6H6.6V-17.1H2.6V-19.7H13.6V-17.1H9.6V-2.6H13.6V0Z",
+  "L": "M2.9 0V-19.7H5.9V-2.7H14.5V0Z",
   "R": "M2.3 0V-19.7H8.4Q10.3 -19.7 11.7 -19Q13.1 -18.3 13.8 -17Q14.6 -15.7 14.6 -13.9Q14.6 -12 13.6 -10.5Q12.6 -9.1 10.9 -8.5L14.9 0H11.6L8 -8.1H5.2V0ZM5.2 -10.7H8.4Q9.9 -10.7 10.8 -11.6Q11.6 -12.4 11.6 -13.9Q11.6 -15.4 10.8 -16.3Q9.9 -17.1 8.4 -17.1H5.2Z",
+  "S": "M8.2 0.3Q6.2 0.3 4.8 -0.4Q3.3 -1.1 2.5 -2.3Q1.8 -3.5 1.7 -5.2H4.7Q4.7 -3.9 5.6 -3.1Q6.5 -2.3 8.2 -2.3Q9.8 -2.3 10.7 -3.1Q11.5 -3.8 11.5 -5.2Q11.5 -6.3 10.9 -7.1Q10.3 -7.9 9.2 -8.2L6.7 -8.9Q4.6 -9.5 3.4 -11Q2.2 -12.5 2.2 -14.6Q2.2 -16.2 2.9 -17.4Q3.7 -18.7 5 -19.3Q6.4 -20 8.2 -20Q10.9 -20 12.5 -18.5Q14.2 -17.1 14.2 -14.6H11.3Q11.3 -15.9 10.5 -16.7Q9.6 -17.4 8.2 -17.4Q6.7 -17.4 5.9 -16.7Q5.1 -16 5.1 -14.8Q5.1 -13.7 5.7 -12.9Q6.3 -12.1 7.4 -11.8L10 -11Q12.1 -10.4 13.3 -8.9Q14.5 -7.4 14.5 -5.3Q14.5 -3.6 13.7 -2.4Q12.9 -1.1 11.5 -0.4Q10.1 0.3 8.2 0.3Z",
+  "[": "M5.3 3V-22.4H12.4V-19.8H8.2V0.3H12.4V3Z",
   "a": "M6.6 0.3Q4.3 0.3 3 -0.9Q1.6 -2.1 1.6 -4.2Q1.6 -6.3 3 -7.5Q4.4 -8.7 6.9 -8.7H11.1V-10.1Q11.1 -11.3 10.3 -12Q9.5 -12.7 8.2 -12.7Q7 -12.7 6.2 -12.1Q5.4 -11.6 5.2 -10.7H2.3Q2.6 -12.7 4.2 -13.9Q5.8 -15.1 8.3 -15.1Q10.9 -15.1 12.4 -13.8Q14 -12.4 14 -10.1V0H11.1V-2.7H10.7L11.2 -3.3Q11.2 -1.6 9.9 -0.7Q8.7 0.3 6.6 0.3ZM7.5 -2Q9.1 -2 10.1 -2.8Q11.1 -3.6 11.1 -4.8V-6.8H7Q5.9 -6.8 5.2 -6.1Q4.5 -5.5 4.5 -4.4Q4.5 -3.3 5.3 -2.6Q6.1 -2 7.5 -2Z",
   "b": "M9.2 0.3Q7.3 0.3 6.2 -0.7Q5.1 -1.7 5.1 -3.5L5.8 -2.8H5.1V0H2.3V-19.7H5.2V-15.5L5.1 -12H5.8L5.1 -11.3Q5.1 -13.1 6.2 -14.1Q7.3 -15.1 9.2 -15.1Q11.4 -15.1 12.8 -13.6Q14.1 -12.1 14.1 -9.5V-5.3Q14.1 -2.7 12.8 -1.2Q11.4 0.3 9.2 0.3ZM8.2 -2.3Q9.6 -2.3 10.4 -3.1Q11.2 -3.9 11.2 -5.5V-9.4Q11.2 -10.9 10.4 -11.8Q9.6 -12.6 8.2 -12.6Q6.8 -12.6 6 -11.7Q5.2 -10.9 5.2 -9.4V-5.5Q5.2 -4 6 -3.1Q6.8 -2.3 8.2 -2.3Z",
   "c": "M8.2 0.3Q6.4 0.3 5 -0.4Q3.6 -1.1 2.8 -2.4Q2.1 -3.7 2.1 -5.5V-9.4Q2.1 -11.2 2.8 -12.4Q3.6 -13.7 5 -14.4Q6.4 -15.1 8.2 -15.1Q10.9 -15.1 12.5 -13.7Q14.1 -12.3 14.2 -9.9H11.3Q11.2 -11.2 10.4 -11.9Q9.6 -12.6 8.2 -12.6Q6.7 -12.6 5.9 -11.7Q5 -10.9 5 -9.4V-5.5Q5 -4 5.9 -3.1Q6.7 -2.3 8.2 -2.3Q9.6 -2.3 10.4 -3Q11.2 -3.7 11.3 -5H14.2Q14.1 -2.5 12.5 -1.1Q10.9 0.3 8.2 0.3Z",
@@ -55,6 +96,7 @@ const GLYPHS: Record<string, string> = {
   "g": "M4.2 4.9V2.3H8.8Q9.9 2.3 10.5 1.8Q11 1.3 11 0.2V-1.3L11.1 -4H10.4L11.1 -4.6Q11.1 -2.9 10 -1.9Q8.9 -0.9 7.1 -0.9Q4.8 -0.9 3.5 -2.4Q2.1 -3.9 2.1 -6.5V-9.5Q2.1 -12.1 3.5 -13.6Q4.8 -15.1 7.1 -15.1Q8.9 -15.1 10 -14.1Q11.1 -13.2 11.1 -11.4L10.4 -12H11.1L11 -14.8H13.9V0.3Q13.9 2.4 12.5 3.6Q11.2 4.9 8.8 4.9ZM8 -3.4Q9.4 -3.4 10.2 -4.3Q11 -5.1 11 -6.7V-9.4Q11 -10.9 10.2 -11.7Q9.4 -12.6 8 -12.6Q6.6 -12.6 5.8 -11.8Q5.1 -10.9 5.1 -9.4V-6.7Q5.1 -5.1 5.8 -4.3Q6.6 -3.4 8 -3.4Z",
   "h": "M2.3 0V-19.7H5.2V-14.8L5.1 -12H5.9L5.1 -11.3Q5.1 -13.1 6.2 -14.1Q7.3 -15.1 9.1 -15.1Q11.3 -15.1 12.7 -13.7Q14 -12.3 14 -9.9V0H11.1V-9.6Q11.1 -11 10.3 -11.8Q9.5 -12.6 8.2 -12.6Q6.8 -12.6 6 -11.8Q5.2 -10.9 5.2 -9.4V0Z",
   "i": "M2.2 0V-2.7H7.4V-12.2H2.8V-14.8H10.2V-2.7H15V0ZM8.5 -17.4Q7.6 -17.4 7 -17.9Q6.5 -18.4 6.5 -19.2Q6.5 -20.1 7 -20.6Q7.6 -21.1 8.5 -21.1Q9.5 -21.1 10.1 -20.6Q10.6 -20.1 10.6 -19.2Q10.6 -18.4 10.1 -17.9Q9.5 -17.4 8.5 -17.4Z",
+  "j": "M2.3 4.9V2.2H6Q7.5 2.2 8.3 1.3Q9.2 0.5 9.2 -1V-12.2H3.1V-14.8H12.1V-0.9Q12.1 1.7 10.4 3.3Q8.8 4.9 6.1 4.9ZM10.5 -17.4Q9.5 -17.4 9 -17.9Q8.4 -18.4 8.4 -19.2Q8.4 -20.1 9 -20.6Q9.5 -21.1 10.5 -21.1Q11.4 -21.1 12 -20.6Q12.5 -20.1 12.5 -19.2Q12.5 -18.4 12 -17.9Q11.4 -17.4 10.5 -17.4Z",
   "k": "M2.4 0V-19.7H5.3V-8.9H7.9L11.8 -14.8H15.1L10.4 -7.7L15.2 0H11.8L7.9 -6.4H5.3V0Z",
   "l": "M10.2 0Q8.9 0 7.8 -0.6Q6.8 -1.1 6.2 -2.1Q5.6 -3.2 5.6 -4.5V-17.1H0.8V-19.7H8.6V-4.5Q8.6 -3.6 9.1 -3.1Q9.5 -2.6 10.4 -2.6H15V0Z",
   "m": "M1.6 0V-14.8H4V-13H4.6L4.2 -12.4Q4.2 -13.6 4.8 -14.4Q5.5 -15.1 6.6 -15.1Q7.9 -15.1 8.5 -14.2Q9.2 -13.2 9.2 -11.6L8.5 -13H9.5L9.1 -12.4Q9.1 -13.6 9.8 -14.4Q10.5 -15.1 11.7 -15.1Q13 -15.1 13.8 -14.1Q14.6 -13 14.6 -11.3V0H12V-11.2Q12 -12.1 11.7 -12.5Q11.3 -13 10.6 -13Q9.9 -13 9.6 -12.5Q9.2 -12.1 9.2 -11.3V0H7V-11.2Q7 -12.1 6.6 -12.5Q6.3 -13 5.6 -13Q4.9 -13 4.5 -12.5Q4.2 -12.1 4.2 -11.3V0Z",
@@ -74,30 +116,62 @@ const GLYPHS: Record<string, string> = {
   "}": "M2.2 3V0.3H3.5Q4.6 0.3 5.2 -0.2Q5.8 -0.7 5.8 -1.8L5.5 -6.1Q5.4 -7.8 6.4 -8.8Q7.5 -9.8 9.2 -9.8V-9.7Q7.4 -9.7 6.4 -10.7Q5.4 -11.7 5.5 -13.3L5.8 -17.7Q5.8 -18.7 5.2 -19.2Q4.6 -19.8 3.5 -19.8H2.2V-22.4H3.8Q5.3 -22.4 6.5 -21.9Q7.6 -21.3 8.2 -20.3Q8.8 -19.3 8.7 -17.8L8.4 -13.5Q8.4 -12.2 8.9 -11.6Q9.4 -11 10.9 -11H14V-8.4H10.9Q9.4 -8.4 8.9 -7.8Q8.4 -7.2 8.4 -5.9L8.7 -1.7Q8.8 -0.2 8.2 0.8Q7.6 1.9 6.5 2.4Q5.3 3 3.8 3Z",
 };
 
-type Color = keyof typeof COLORS;
-const idOf = (c: string) => `c${c.charCodeAt(0)}`;
+const r = (v: number, d = 1) => +v.toFixed(d);
+const smooth = (v: number) => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
 
-/** Строки кода: каждая один раз, раскрашена как в редакторе. */
-const ROWS = LEFT_CODE.split("\n").map((left, i) => {
-  const paint: Partial<Record<Color, string>> = {};
-  for (const [x, line] of [[64, left], [664, RIGHT_CODE.split("\n")[i] ?? ""]] as const) {
-    const colors = Array<Color>(line.length).fill("rest");
-    for (const m of line.matchAll(PARTS)) {
-      const color = (Object.keys(m.groups!) as Color[]).find((k) => m.groups![k])!;
-      colors.fill(color, m.index, m.index + m[0].length);
+/** Куски строки одного цвета: с какой буквы, сами буквы, цвет. */
+type Color = keyof typeof COLOR;
+function pieces(line: string) {
+  const color = Array<Color>(line.length).fill("rest"), out: { at: number; s: string; color: Color }[] = [];
+  for (const m of line.matchAll(PARTS)) color.fill((Object.keys(m.groups!) as Color[]).find((k) => m.groups![k])!, m.index, m.index + m[0].length);
+  [...line].forEach((c, i) => {
+    if (c === " ") return;
+    const last = out.at(-1);
+    if (last && last.at + last.s.length === i && last.color === color[i]) last.s += c;
+    else out.push({ at: i, s: c, color: color[i]! });
+  });
+  return out;
+}
+
+/** Все слова кода: номер слова всегда один и тот же, поэтому несколько карточек на одной странице не путаются. */
+const WORDS = [...new Set(TAPE.flatMap((line) => pieces(line).map((p) => p.s)))];
+
+export type Box = readonly [left: number, top: number, right: number, bottom: number];
+
+/** `words`: прямоугольники слов карточки 1280×720 `[слева, сверху, справа, снизу]`: рубрика, каждая строка заголовка, подпись, сайт. */
+export function codeBehind(words: Box[]): string {
+  const L = LOOK, k = L.size, [cx, cy] = L.center, rad = Math.PI / 180;
+  const ax = L.tiltX * rad, ay = L.tiltY * rad, az = L.tiltZ * rad;
+  /** Точка плоскости с кодом → точка карточки и масштаб (дальше = меньше). */
+  const at = (u: number, v: number) => {
+    const x = u * Math.cos(az) - v * Math.sin(az), y = u * Math.sin(az) + v * Math.cos(az);
+    const depth = -x * Math.sin(ay) + y * Math.sin(ax) * Math.cos(ay), s = L.eye / (L.eye - depth);
+    return [cx + (x * Math.cos(ay) + y * Math.sin(ax) * Math.sin(ay)) * s, cy + y * Math.cos(ax) * s, s] as const;
+  };
+  /** Сила кода в точке: у слов чисто, вдали слабее. */
+  const seen = (x: number, y: number, x1: number, y1: number, s: number) => {
+    const off = Math.min(...words.map(([l, t, rt, b]) => Math.hypot(Math.max(0, l - x1, x - rt), Math.max(0, t - y1, y - b))));
+    return (L.behind + (L.free - L.behind) * smooth((off - L.clear) / L.fade)) * (L.far + (1 - L.far) * smooth((s - 0.5) / 0.6));
+  };
+  const known = new Set<string>(), letters = new Set<string>();
+  let out = "";
+  for (let col = -3; col <= 8; col++) for (let row = -60; row < 90; row++) {
+    const line = TAPE[(((row + col * 17) % TAPE.length) + TAPE.length) % TAPE.length];
+    if (!line) continue;
+    for (const { at: from, s: word, color } of pieces(line)) {
+      const long = word.length * STEP, u = (col * L.gap + from) * STEP * k, v = row * LINE * k;
+      const [x, y, s] = at(u, v), [x1, y1] = at(u + long * k, v), [x2, y2] = at(u, v + 20 * k);
+      if (x1 < 0 || x > 1280 || Math.max(y, y1) < 0 || Math.min(y, y1) > 720 || s <= 0) continue;
+      const show = seen(x, Math.min(y, y1) - 18 * k * s, x1, Math.max(y, y1) + 5 * k * s, s);
+      if (show < 0.008) continue;
+      known.add(word);
+      for (const c of word) letters.add(c);
+      const m = [(x1 - x) / long, (y1 - y) / long, (x2 - x) / 20, (y2 - y) / 20].map((n) => r(n, 3));
+      out += `<use href="#w${WORDS.indexOf(word)}" transform="matrix(${m.join(" ")} ${r(x)} ${r(y)})" fill="${COLOR[color]}" opacity="${r(show, 3)}"/>`;
     }
-    [...line].forEach((c, n) => {
-      if (c !== " ") paint[colors[n]!] = (paint[colors[n]!] ?? "") + `<use href="#${idOf(c)}" x="${+(x + n * STEP).toFixed(1)}"/>`;
-    });
   }
-  return Object.entries(paint).map(([color, letters]) => `<g fill="${COLORS[color as Color]}">${letters}</g>`).join("");
-});
-const LETTERS = `<defs>${Object.entries(GLYPHS).map(([c, d]) => `<path id="${idOf(c)}" d="${d}"/>`).join("")}</defs>`;
-
-/** Код под словами карточки. `top`: где начинаются слова; к ним код гаснет и за ними почти исчезает. */
-export function codeBehind(top: number): string {
-  return LETTERS + ROWS.map((row, i) => {
-    const y = FIRST + i * LINE, near = Math.min(1, Math.max(0, (top - y) / SHOW.fade));
-    return row && `<g transform="translate(0 ${y})" opacity="${(SHOW.behind + (SHOW.free - SHOW.behind) * near).toFixed(3)}">${row}</g>`;
-  }).join("");
+  const id = (c: string) => `k${c.charCodeAt(0)}`;
+  const defs = [...letters].map((c) => `<path id="${id(c)}" d="${GLYPHS[c]}"/>`).join("")
+    + [...known].map((w) => `<g id="w${WORDS.indexOf(w)}">${[...w].map((c, n) => `<use href="#${id(c)}"${n ? ` x="${r(n * STEP)}"` : ""}/>`).join("")}</g>`).join("");
+  return `<defs>${defs}</defs>${out}`;
 }
