@@ -1330,7 +1330,7 @@ export function mountScreen(A, H) {
           const on = !b.classList.contains("on"); set(on);
           const more = sh.body.querySelector('[data-go="tafsir"]'); if (more) more.hidden = !on;
           // Включили — текст тафсира грузится, длина уточняется, когда он придёт.
-          H.setTafsir(on).then(() => { refreshTL(false); refresh(); });
+          H.setTafsir(on).then(() => { refreshTL(false); refresh(); }); dxPaint();
         } else { S[d.sw] = !S[d.sw]; set(!!S[d.sw]); refreshTL(false); dxPaint(); }
         refresh();
       } else if (d.cyc === "fit") { S.fit = cyc(H.cfg().fits, S.fit); b.querySelector(".val").textContent = FIT_T[S.fit] || ""; refresh(); }
@@ -1378,9 +1378,12 @@ export function mountScreen(A, H) {
   }
 
   // ---------- верх: строка «сура, аяты, чтец» и тёмный режим с колёсами ----------
+  // Перевод голосом и тафсир (Mi 2026-12-24: «чтобы пользователь видел сразу, включён ли у него тафсир… без необходимости
+  // входить внутрь… и чтобы он мог его включить и выключить»): галочка с названием включает, стрелка открывает настройки.
+  const dxOn = (k, t) => `<div class="dx-on"><button type="button" class="ck" data-ck="${k}" role="checkbox"><i></i>${t}</button><button type="button" class="dx-go" data-go="${k}" aria-label="${t}: настройки">${chev}</button></div>`;
   const dx = mk("div", "dx dx-scroll", `<div class="dx-row"><button type="button" class="dx-play" aria-label="Послушать чтеца">${svg(I.playO, "")}</button><button type="button" class="dx-rec"><span></span>${chev}</button><button type="button" class="dx-th" aria-label="Аяты по темам">${svg(I.book)}</button></div>`
     + `<div class="dx-row"><span class="dx-l">Начать с</span><div class="grow"><button type="button" class="ck" data-ck="istiadha" role="checkbox"><i></i>аузу</button><button type="button" class="ck" data-ck="basmala" role="checkbox"><i></i>басмалы</button></div></div>`
-    + `<div class="dx-two"><button type="button" data-go="voice"><span>Перевод голосом</span>${chev}</button><button type="button" data-go="tafsir"><span>Тафсир</span>${chev}</button></div>`);
+    + `<div class="dx-two">${dxOn("voice", "Перевод голосом")}${dxOn("tafsir", "Тафсир")}</div>`);
   // Строка наверху должна входить в экран. Порядок: обычный размер; чуть мельче (как заголовки iOS, не мельче 13 px);
   // длинное имя чтеца с многоточием, если ему остаётся хотя бы 76 px (около восьми букв); без имени чтеца (сура и аяты
   // важнее, чтец виден по нажатию); и только в самом крайнем случае многоточие у суры.
@@ -1411,7 +1414,8 @@ export function mountScreen(A, H) {
     dx.querySelector(".dx-th").style.display = H.topicsOn() ? "" : "none";
     dx.querySelector(".dx-two").style.display = H.cfg().extras ? "" : "none";
     dx.querySelectorAll(".ck").forEach((b) => {
-      const k = b.dataset.ck, ok = k === "istiadha" ? A.auzuOk() : k === "basmala" ? A.basmalaOk() : true, on = !!S[k] && ok;
+      const k = b.dataset.ck, ok = k === "istiadha" ? A.auzuOk() : k === "basmala" ? A.basmalaOk() : true;
+      const on = k === "voice" ? H.voiceOn() : k === "tafsir" ? H.tafsirOn() : !!S[k] && ok;
       b.classList.toggle("on", on); b.classList.toggle("off", !ok); b.setAttribute("aria-checked", on);
     });
   }
@@ -1421,7 +1425,10 @@ export function mountScreen(A, H) {
     if (k === "istiadha" && !A.auzuOk()) { toast(H.istiadhaWhy()); return; }
     if (k === "basmala" && !A.basmalaOk()) { toast(S.rows[0].surah === 9 ? "Сура Ат-Тауба читается без басмалы" : "Басмала — первый аят Аль-Фатихи, отдельно она не ставится"); return; }
     // Строки «На экране» здесь нет (Mi 2026-12-19): Арабский и Перевод включаются на главном экране.
-    if (k) { S[k] = !S[k]; refreshTL(false); }
+    if (k === "voice") { H.setVoice(!H.voiceOn()); refreshTL(false); }
+    // Включили тафсир — его текст грузится, длина на полоске уточняется, когда он придёт.
+    else if (k === "tafsir") { H.setTafsir(!H.tafsirOn()).then(() => refreshTL(false)); refreshTL(false); }
+    else if (k) { S[k] = !S[k]; refreshTL(false); }
     else if (b.dataset.go) PAGES[b.dataset.go]();
     else if (b.classList.contains("dx-rec")) H.openReciters();
     else if (b.classList.contains("dx-th")) H.openThemes();
