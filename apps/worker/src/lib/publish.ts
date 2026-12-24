@@ -17,8 +17,8 @@ import { hmacSha256, safeEqual, toHex } from "./crypto.ts";
 import { isAdmin, isOwner, type JobRow } from "./db.ts";
 import { renameDalil } from "./dalil.ts";
 import { JOB_POST, markLinks, ownReciterOf, plainLinks, quranPost, underTitle, type PostText } from "./publish-caption.ts";
-import { frameOf, sendToChannel } from "./publish-channel.ts";
-import { instagramCode, instagramMe, uploadInstagram, INSTAGRAM_AUTH } from "./publish-instagram.ts";
+import { deleteFromChannel, frameOf, sendToChannel } from "./publish-channel.ts";
+import { instagramCode, instagramHas, instagramMe, uploadInstagram, INSTAGRAM_AUTH } from "./publish-instagram.ts";
 import { ownWords } from "./publish-reciter.ts";
 import { templateOf, TITLE_MAX } from "./publish-template.ts";
 import { APPS, PublishError, type Tokens } from "./publish-types.ts";
@@ -30,6 +30,8 @@ export type Platform = "youtube" | "telegram" | "instagram" | "pinterest";
 /** In the order the panel shows them. */
 export const PLATFORMS: readonly Platform[] = ["youtube", "telegram", "instagram", "pinterest"];
 export const PLATFORM_NAMES: Record<Platform, string> = { youtube: "YouTube", telegram: "Telegram", instagram: "Instagram", pinterest: "Pinterest" };
+/** The mark of a platform in the messages of the bot. */
+export const PLATFORM_ICONS: Record<Platform, string> = { youtube: "▶️", telegram: "✈️", instagram: "📷", pinterest: "📌" };
 /** Short codes for Telegram buttons (callback_data is at most 64 bytes). */
 export const PLATFORM_CODES: Record<Platform, string> = { youtube: "yt", telegram: "tg", instagram: "ig", pinterest: "pin" };
 /** The mark in the bot's links of a description: the admin counts who came from where. */
@@ -56,8 +58,8 @@ export function platformReady(env: PublishEnv, p: Platform): boolean {
 
 /** The page of accounts, checkboxes and the queue («Публикации», Mi 2026-12-22). */
 export const panelUrl = (env: Pick<Env, "PUBLIC_URL">, jobId?: string) => `${env.PUBLIC_URL}/app/publish/${jobId ? `?job=${jobId}` : ""}`;
-/** The page of a thread of «Контент-завод». */
-export const threadUrl = (env: Pick<Env, "PUBLIC_URL">, id: string) => `${env.PUBLIC_URL}/app/factory/?cycle=${encodeURIComponent(id)}`;
+/** The page of a thread of «Контент-завод»; `send`: with «Куда отправить пробный» open. */
+export const threadUrl = (env: Pick<Env, "PUBLIC_URL">, id: string, send = false) => `${env.PUBLIC_URL}/app/factory/?cycle=${encodeURIComponent(id)}${send ? "&send=1" : ""}`;
 
 /** The «▶️ В YouTube · 📌 В Pinterest» row under a finished video, or null when there is nothing to show. */
 export function publishRow(env: PublishEnv, userId: number, jobId: string): InlineButton[] | null {
@@ -135,12 +137,12 @@ const YT_UPLOAD = "https://www.googleapis.com/auth/youtube.upload";
 export const YT_EDIT = "https://www.googleapis.com/auth/youtube.force-ssl";
 /**
  * The upload right and reading the channel (Mi 2026-12-22: «чтобы было понятно, куда публикуется»): the panel shows the
- * channel's name, and after an upload the bot checks that the reel is open to everyone. The third right is for the
- * descriptions of the reels that are out (Mi 2026-12-24): the bot only puts a reciter's new name there, and nothing is
- * ever deleted. Without it everything else works.
+ * channel's name, and after an upload the bot checks that the reel is open to everyone. The third right is for two things
+ * (Mi 2026-12-24): a reciter's new name in the descriptions of the reels that are out, and «Удалить» at a trial reel. The
+ * bot deletes nothing but a trial it has uploaded itself, by the owner's press. Without this right everything else works.
  */
 export const YOUTUBE_SCOPE = `${YT_UPLOAD} https://www.googleapis.com/auth/youtube.readonly ${YT_EDIT}`;
-/** May the bot change what is written under the videos of this channel? */
+/** May the bot change what is written under the videos of this channel, and take a trial reel off it? */
 export const canEdit = (a: Pick<AccountRow, "scope" | "error"> | null | undefined): boolean => Boolean(a && !a.error && a.scope?.split(" ").includes(YT_EDIT));
 const PINTEREST_AUTH = "https://www.pinterest.com/oauth/";
 /** Pinterest wants the read scopes too to create a Pin on a board. */
@@ -396,6 +398,17 @@ export async function uploadYouTube(access: string, file: VideoFile, meta: { tit
   return { id: v.id, channelId: v.snippet?.channelId, channelTitle: v.snippet?.channelTitle };
 }
 
+/** Takes a video off the channel (needs `YT_EDIT`; developers.google.com/youtube/v3/docs/videos/delete). It is not there any more: done. */
+export async function deleteYouTube(access: string, id: string, f: Fetch = fetch): Promise<void> {
+  const res = await f(`https://www.googleapis.com/youtube/v3/videos?id=${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${access}` } });
+  if (res.ok || res.status === 404) return;
+  const e = await ytError(res);
+  if (e.code === "reauth") throw e;
+  if (e.code === "insufficientPermissions") throw new PublishError("Боту не разрешили удалять ролики с YouTube.", "right");
+  throw new PublishError(e.code === "quotaExceeded" ? "У YouTube закончилась дневная норма для приложения. Попробуйте завтра или удалите ролик в YouTube Studio."
+    : `YouTube не дал боту удалить ролик (${res.status}). Удалите его в YouTube Studio.`);
+}
+
 /** Which channel the access belongs to (needs `youtube.readonly`); null when Google does not say. */
 export async function youtubeChannel(access: string, f: Fetch = fetch): Promise<Who | null> {
   try {
@@ -441,9 +454,13 @@ async function pinCall<T>(access: string, path: string, init: RequestInit, f: Fe
     if (res.status === 401) throw new PublishError("Доступ к Pinterest устарел. Подключите аккаунт заново.", "reauth");
     // 403 code 29: the app has Trial access, and Trial writes only to the sandbox.
     if (res.status === 403 && j.code === 29) throw new PublishError("Приложению Pinterest пока дан только пробный доступ. Нужен «стандартный доступ» (заявка в кабинете разработчика Pinterest).");
-    throw new PublishError(`Pinterest ответил ошибкой ${res.status}${j.message ? `: ${j.message}` : ""}.`);
+    throw new PublishError(`Pinterest ответил ошибкой ${res.status}${j.message ? `: ${j.message}` : ""}.`, res.status === 404 ? "gone" : "failed");
   }
   return j;
+}
+/** Takes a Pin off its board. It is not there any more: done. */
+export async function deletePin(access: string, id: string, f: Fetch = fetch): Promise<void> {
+  await pinCall(access, `/pins/${encodeURIComponent(id)}`, { method: "DELETE" }, f).catch((e) => { if (!(e instanceof PublishError && e.code === "gone")) throw e; });
 }
 
 export interface Board { id: string; name: string }
@@ -517,14 +534,17 @@ export interface PublicationRow {
   privacy: string | null; board_id: string | null; remote_id: string | null; url: string | null; error: string | null;
   /** The line of the queue it went out from; null: a button in the chat. */
   queue_id: string | null; checked_at: number | null; is_short: number | null; note: string | null;
-  /** «Пробный ролик» (`publish-trial.ts`): the thread it was made for. Such an upload is by the link only and is not «out». */
+  /** «Пробный ролик» (`publish-trial.ts`): the thread it was made for. Such an upload is not «out»; on YouTube it is by the link only. */
   trial: string | null;
+  /** The message in the chat that tells how this trial upload ended; 0: being sent. */
+  report: number | null;
   /** The uploaded reciter of the reel and the name it stands with in the description («»: none), and where a post's number belongs. */
   reciter_id: string | null; reciter_name: string | null; account_id: string | null;
   created_at: number; updated_at: number;
 }
-/** The button of a trial reel. */
-export const TRIAL_SEND = "🔗 Отправить пробный";
+/** The button of a trial reel: where it goes is chosen on the page of its thread. */
+export const TRIAL_SEND = "📣 Отправить пробный";
+export const trialSend = (env: Pick<Env, "PUBLIC_URL">, thread: string): InlineButton => ({ text: TRIAL_SEND, web_app: { url: threadUrl(env, thread, true) } });
 /** An upload the person may still begin. A trial that failed is sent again by the same button. */
 const canSend = (pub: Pick<PublicationRow, "status" | "trial">): boolean => pub.status === "draft" || (pub.trial !== null && pub.status === "error");
 
@@ -540,7 +560,7 @@ export function getPublication(env: Env, id: string) {
 export async function connectLink(env: Env, userId: number, p: Platform, o: { pub?: string; web?: boolean } = {}): Promise<string> {
   return authUrl(env, p, await signState(env.INTERNAL_SECRET, { u: userId, p, ...(o.pub ? { pub: o.pub } : {}), ...(o.web ? { w: 1 as const } : {}), exp: Date.now() + 30 * 60_000 }));
 }
-async function connectKeyboard(env: Env, userId: number, p: Platform, pubId?: string): Promise<InlineKeyboard> {
+export async function connectKeyboard(env: Env, userId: number, p: Platform, pubId?: string): Promise<InlineKeyboard> {
   // A channel is chosen in the panel: Telegram has no sign-in page for it.
   if (p === "telegram") return [[{ text: "✈️ Выбрать канал", web_app: { url: panelUrl(env) } }]];
   return [[{ text: `🔑 Войти в ${PLATFORM_NAMES[p]}`, url: await connectLink(env, userId, p, { pub: pubId }) }]];
@@ -579,8 +599,8 @@ export function shortsLine(sec: number | null | undefined, format: string | null
 /** The question before the upload: YouTube for everyone or by link; Pinterest on which board. */
 export async function sendConfirm(env: Env, pub: PublicationRow, acc: AccountRow, f: Fetch = fetch): Promise<void> {
   const tg = Telegram.from(env);
-  // The person has signed in to send a trial reel: nothing to choose, it goes by the link only.
-  if (pub.trial) return void (await tg.sendMessage(pub.chat_id, "Теперь пробный ролик можно отправить. На YouTube он откроется только по ссылке, подписчики его не увидят.", [[{ text: TRIAL_SEND, callback_data: `pc:${pub.id}:unlisted` }]]));
+  // The person has signed in to send a trial reel: the platforms are chosen on the page of its thread.
+  if (pub.trial) return void (await tg.sendMessage(pub.chat_id, "Теперь пробный ролик можно отправить.", [[trialSend(env, pub.trial)]]));
   const job = await env.DB.prepare(`SELECT j.duration_sec, j.text_spec, p.title, json_extract(j.brandbook, '$.format') AS format, ${JOB_POST} FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?`)
     .bind(pub.job_id).first<{ duration_sec: number | null; text_spec: string | null; title: string | null; format: string | null; reciter_now: string | null; thread_now: string | null }>();
   const { title } = postTexts(job?.title ?? null, job ? quranPost(job, PLATFORM_LINKS[pub.platform]) : null, pub.platform);
@@ -657,10 +677,10 @@ export async function onPublishChoice(env: Env, userId: number, pubId: string, o
     opt = "go";
     pub.board_id = null;
   }
-  // A trial is never open to everyone, whatever the button says.
+  // The button of an earlier trial, «Отправить пробный» without a choice: to YouTube and by the link only, whatever it says.
   const privacy = pub.trial ? "unlisted" : pub.platform === "youtube" ? (opt === "public" || opt === "unlisted" ? opt : null) : opt === "go" ? "public" : null;
   if (!privacy) return undefined;
-  const r = await env.DB.prepare(`UPDATE publications SET status = 'queued', privacy = ?, error = NULL, updated_at = ? WHERE id = ? AND status = ?`).bind(privacy, now, pub.id, pub.status).run();
+  const r = await env.DB.prepare(`UPDATE publications SET status = 'queued', privacy = ?, error = NULL, report = NULL, updated_at = ? WHERE id = ? AND status = ?`).bind(privacy, now, pub.id, pub.status).run();
   if (!r.meta.changes) return "Уже отправлено";
   await env.RENDER_QUEUE.send({ publishId: pub.id });
   if (pub.trial) {
@@ -700,7 +720,7 @@ async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountR
   const obj = await env.BUCKET.get(job.output_key!);
   if (!obj) throw new PublishError("Готовый файл уже удалён из хранилища.");
   if (pub.platform === "telegram") {
-    return { ...(await sendToChannel(env, acc, { bytes: () => obj.arrayBuffer(), size: obj.size, width: w, height: h, duration: job.duration_sec }, texts)), title };
+    return { ...(await sendToChannel(env, acc, { bytes: () => obj.arrayBuffer(), size: obj.size, width: w, height: h, duration: job.duration_sec }, texts, pub.trial !== null)), title };
   }
   if (pub.platform === "youtube") {
     const v = await uploadYouTube(access, { body: obj.body, size: obj.size, ...(pub.trial ? { tail: freeBox(pub.id) } : {}) },
@@ -722,22 +742,34 @@ async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountR
   return { remoteId, url: `https://www.pinterest.com/pin/${remoteId}/`, title };
 }
 
-/** How a trial reel ended: its link and the way to start the thread, or why it did not go up and the button to try again. */
-export async function tellTrial(env: Env, pubId: string): Promise<void> {
-  const pub = await getPublication(env, pubId);
-  if (!pub?.trial) return;
-  const url = escapeHtml(pub.url ?? "");
-  const [text, keyboard]: [string, InlineKeyboard] = pub.status === "done"
-    ? [`✅ Пробный ролик на YouTube: <a href="${url}">${url}</a>\nОн открывается только по этой ссылке: подписчики его не видят, на канале его нет. YouTube ещё несколько минут обрабатывает видео.\n\nПонравилось — откройте тред и нажмите «Запустить тред»: ролики пойдут с первой темы.`,
-      [[{ text: "🎬 Открыть тред", web_app: { url: threadUrl(env, pub.trial) } }]]]
-    : [`😔 Пробный ролик не загрузился на YouTube. ${escapeHtml(pub.error ?? "")}`,
-      (await liveAccount(env, pub.user_id, pub.platform)) ? [[{ text: "🔁 Повторить", callback_data: `pc:${pub.id}:unlisted` }]] : await connectKeyboard(env, pub.user_id, pub.platform, pub.id)];
-  await Telegram.from(env).sendMessage(pub.chat_id, text, keyboard).catch((e) => console.error("trial message", e));
+/**
+ * The other way round: the post leaves its platform (Mi 2026-12-24: «посмотрел, опубликовалось, всё нормально, проверил,
+ * удалил»). Only a trial is ever deleted (`publish-trial.ts`). Instagram has no such right for our kind of app: Meta gives it
+ * to «Instagram API with Facebook Login» alone (developers.facebook.com, IG Media, checked 2026-12-24).
+ */
+export async function takeDown(env: Env, pub: PublicationRow, acc: AccountRow | null, f: Fetch = fetch): Promise<void> {
+  if (pub.platform === "telegram") return deleteFromChannel(env, pub.account_id ?? acc?.remote_id ?? null, pub.remote_id!);
+  if (!acc) throw new PublishError(`Аккаунт ${PLATFORM_NAMES[pub.platform]} не подключён.`, "reauth");
+  if (pub.account_id && acc.remote_id && pub.account_id !== acc.remote_id) throw new PublishError(`Ролик вышел в другом аккаунте ${PLATFORM_NAMES[pub.platform]}, у бота там доступа уже нет. Удалите его там сами.`);
+  if (pub.platform === "youtube") return deleteYouTube(await accessToken(env, acc, f), pub.remote_id!, f);
+  if (pub.platform === "pinterest") return deletePin(await accessToken(env, acc, f), pub.remote_id!, f);
+  throw new PublishError("Instagram не даёт боту удалять ролики. Удалите его в самом Instagram.");
+}
+/** Is the post still there? False only when the platform itself says it is gone: the person may have deleted it by hand. A channel does not tell a bot. */
+export async function stillOut(env: Env, pub: PublicationRow, acc: AccountRow, f: Fetch = fetch): Promise<boolean> {
+  if (pub.platform === "telegram" || !pub.remote_id || (pub.account_id && acc.remote_id && pub.account_id !== acc.remote_id)) return true;
+  const access = await accessToken(env, acc, f), get = (url: string) => f(url, { headers: { Authorization: `Bearer ${access}` } });
+  if (pub.platform === "instagram") return instagramHas(access, acc.remote_id ?? "", pub.remote_id, f);
+  if (pub.platform === "pinterest") return (await get(`${pinterestApi()}/pins/${encodeURIComponent(pub.remote_id)}`)).status !== 404;
+  const res = await get(`https://www.googleapis.com/youtube/v3/videos?part=id&id=${encodeURIComponent(pub.remote_id)}`);
+  const items = res.ok ? ((await res.json().catch(() => ({}))) as { items?: unknown[] }).items : undefined;
+  return !Array.isArray(items) || items.length > 0;
 }
 
 /**
  * The queue's part: the upload itself. Never throws. The outcome of a button in the chat goes to the chat from here; a
- * reel of the publishing queue is reported once for all its platforms (`afterPublication` in `publish-queue.ts`).
+ * reel of the publishing queue is reported once for all its platforms (`afterPublication` in `publish-queue.ts`), and so is
+ * a trial reel (`tellTrial` in `publish-trial.ts`).
  */
 export async function runPublication(env: Env, pubId: string, f: Fetch = fetch): Promise<void> {
   const claimed = await env.DB.prepare(`UPDATE publications SET status = 'uploading', error = NULL, updated_at = ? WHERE id = ? AND status = 'queued'`).bind(Date.now(), pubId).run();
@@ -770,7 +802,6 @@ export async function runPublication(env: Env, pubId: string, f: Fetch = fetch):
     if (err.code === "reauth") await markReauth(env, pub.user_id, pub.platform);
     await say(`😔 Не получилось опубликовать в ${name}. ${escapeHtml(err.userText)}`, err.code === "reauth" ? await connectKeyboard(env, pub.user_id, pub.platform) : undefined);
   }
-  if (pub.trial) await tellTrial(env, pub.id);
 }
 
 // ---------- the file for Instagram ----------
@@ -806,8 +837,9 @@ export async function pubFileResponse(env: Env, req: { method: string; range: st
 export async function finishOAuth(env: Env, p: Platform, q: { code?: string; state?: string; error?: string }, f: Fetch = fetch): Promise<{ ok: boolean; text: string; back?: string }> {
   const st = q.state ? await readState(env.INTERNAL_SECRET, q.state) : null;
   if (!st || st.p !== p) return { ok: false, text: "Ссылка для входа устарела. Откройте «Публикации» и нажмите «Подключить» ещё раз." };
-  // In a browser the page can lead straight back to the panel; inside Telegram the panel is still open behind.
-  const back = st.w ? panelUrl(env) : undefined;
+  const pub = st.pub ? await getPublication(env, st.pub) : null;
+  // In a browser the page can lead straight back, to the panel or to the thread of the trial reel; inside Telegram it is still open behind.
+  const back = st.w ? (pub?.trial ? threadUrl(env, pub.trial) : panelUrl(env)) : undefined;
   const home = st.w ? "" : " Вернитесь в Telegram.";
   if (q.error || !q.code) return { ok: false, text: `Вход в ${PLATFORM_NAMES[p]} отменён.${home}`, back };
   if (!platformReady(env, p)) return { ok: false, text: `${PLATFORM_NAMES[p]} ещё не подключён к боту.`, back };
@@ -838,12 +870,15 @@ export async function finishOAuth(env: Env, p: Platform, q: { code?: string; sta
     await Telegram.from(env).sendMessage(st.u, `✅ ${PLATFORM_NAMES[p]} подключён${shown ? `: ${escapeHtml(shown)}` : ""}. Куда и когда выходят ролики — в «Публикациях».`,
       [[{ text: "📣 Открыть публикации", web_app: { url: panelUrl(env) } }]]).catch(() => undefined);
   }
-  if (st.pub) {
-    const pub = await getPublication(env, st.pub);
-    const acc = await getAccount(env, st.u, p);
-    if (pub && acc && pub.user_id === st.u && canSend(pub)) await sendConfirm(env, pub, acc, f).catch((e) => console.error("confirm after sign-in", e));
+  const acc = pub?.user_id === st.u ? await getAccount(env, st.u, p) : null;
+  if (pub && acc) {
+    if (canSend(pub)) await sendConfirm(env, pub, acc, f).catch((e) => console.error("confirm after sign-in", e));
+    // They signed in once more to let the bot delete the trial reel.
+    else if (pub.trial && pub.status === "done" && (p !== "youtube" || canEdit(acc)) && !st.w) {
+      await Telegram.from(env).sendMessage(pub.chat_id, `Теперь бот может удалить пробный ролик: ${PLATFORM_NAMES[p]}.`, [[{ text: "🗑 Удалить", callback_data: `pt:${pub.id}:yes` }]]).catch((e) => console.error("delete after sign-in", e));
+    }
   }
-  const left = edits ? "" : " Ролики выходить будут, а менять описания вышедших бот не сможет: галочка «просмотр, изменение и удаление видео» осталась снята.";
+  const left = edits ? "" : " Ролики выходить будут, а менять описания вышедших и удалять пробные бот не сможет: галочка «просмотр, изменение и удаление видео» осталась снята.";
   return { ok: true, text: `${PLATFORM_NAMES[p]} подключён${shown ? `: ${shown}` : ""}.${left}${home}`, back };
 }
 /** «Басаир (@basair_tafsir)». */
@@ -876,5 +911,5 @@ export function oauthPage(ok: boolean, text: string, back?: string): string {
 main{max-width:360px;margin:24px;padding:28px 24px;background:#fff;border-radius:16px;text-align:center}h1{font-size:22px;margin:0 0 8px}p{margin:0;color:#3c3c43}
 a{display:block;margin-top:20px;padding:14px;border-radius:14px;background:#c5a059;color:#16130d;font-weight:600;text-decoration:none}
 @media(prefers-color-scheme:dark){body{background:#000;color:#fff}main{background:#1c1c1e}p{color:#ebebf5}}</style></head>
-<body><main><h1>${ok ? "✅ Готово" : "Не получилось"}</h1><p>${escapeHtml(text)}</p>${back ? `<a href="${escapeHtml(back)}">Открыть публикации</a>` : ""}</main></body></html>`;
+<body><main><h1>${ok ? "✅ Готово" : "Не получилось"}</h1><p>${escapeHtml(text)}</p>${back ? `<a href="${escapeHtml(back)}">${back.includes("/app/factory/") ? "Вернуться к треду" : "Открыть публикации"}</a>` : ""}</main></body></html>`;
 }

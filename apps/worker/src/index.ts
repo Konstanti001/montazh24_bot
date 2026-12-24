@@ -17,6 +17,7 @@ import { elevenBillTick } from "./lib/eleven-plan.ts";
 import { dalilPage, loadDalil } from "./lib/dalil.ts";
 import { finishOAuth, oauthPage, platformFromCode, pubFileResponse, runPublication } from "./lib/publish.ts";
 import { afterPublication, publishTick, runRelease } from "./lib/publish-queue.ts";
+import { tellTrial } from "./lib/publish-trial.ts";
 import { renameTick, runRenames } from "./lib/publish-rename.ts";
 import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest, handleMotionRequest } from "./lib/jobs.ts";
 
@@ -162,6 +163,7 @@ export default {
         // An upload is tried once: a retry could post the same video twice. The outcome goes to the chat.
         await runPublication(env, msg.body.publishId).catch((e) => console.error("publish crashed", e));
         await afterPublication(env, msg.body.publishId).catch((e) => console.error("publish outcome", e));
+        await tellTrial(env, msg.body.publishId).catch((e) => console.error("trial outcome", e));
         msg.ack();
         continue;
       }

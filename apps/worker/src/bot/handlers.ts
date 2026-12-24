@@ -13,6 +13,7 @@ import { escapeHtml, Telegram, TG_DOWNLOAD_LIMIT, type InlineKeyboard } from "..
 import { quranEnabled } from "../lib/quran.ts";
 import { addVoiceSample, finishClone, recordingVoice, textReelsEnabled } from "../lib/textreels.ts";
 import { disconnect, onPublishChoice, platformFromCode, PLATFORM_NAMES, sendAccounts, startPublish } from "../lib/publish.ts";
+import { onTrialButton } from "../lib/publish-trial.ts";
 import { sendTrends } from "../lib/yt-trends.ts";
 import { zavodMessage, zavodWebMessage } from "../factory/web.ts";
 import { appWebButton, appWebMessage, webLinkTo } from "../lib/webpass.ts";
@@ -32,7 +33,7 @@ interface TgMessage {
 }
 interface TgUpdate {
   message?: TgMessage;
-  callback_query?: { id: string; from: TgFrom; data?: string; message?: { chat: { id: number } } };
+  callback_query?: { id: string; from: TgFrom; data?: string; message?: { message_id: number; chat: { id: number } } };
 }
 
 const BLOCKED = "Доступ к боту закрыт. Если это ошибка, напишите администратору.";
@@ -209,6 +210,12 @@ async function onCallback(env: Env, cq: NonNullable<TgUpdate["callback_query"]>)
   }
   try {
     if (kind === "pub" || kind === "pc" || kind === "ac") return void (await onPublishCallback(env, cq.id, cq.from.id, chatId, kind, id, arg));
+    if (kind === "pt") {
+      // Отчёт о пробном ролике: «Удалить» напротив каждой площадки и «Повторить» (`publish-trial.ts`).
+      const r = await onTrialButton(env, cq.from.id, cq.message!.message_id, id, arg);
+      await tg.answerCallback(cq.id, r.text, r.alert);
+      return;
+    }
     if (kind === "aw") {
       // «Ярлык на экран «Домой»»: ссылка на всё приложение отдельным сообщением, только владельцу.
       await tg.answerCallback(cq.id);

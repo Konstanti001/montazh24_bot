@@ -194,8 +194,8 @@ test("«Пробный ролик» (Mi 2026-12-24): стоит первым в 
   assert.match(cyc, /once: null, pick: false, trial: isTrial\(\) \}/, "форма отдаёт пометку пробного");
   assert.match(cyc, /const p = place\(\), many = paintPlan\(\)[^;]*trial = isTrial\(\);/);
   assert.match(cyc, /n = isTrial\(\) \? 0 : planN\(\)[\s\S]{0,400}li\.hidden = i >= n;/, "время выхода у пробного убирается");
-  assert.match(cyc, /const TRIAL_TO = "Пробный уйдёт только на YouTube по закрытой ссылке/);
-  assert.match(cyc, /id="toNote">\$\{TRIAL_TO\}</, "площадки остаются, под ними сказано, куда уйдёт сам пробный");
+  assert.match(cyc, /const TRIAL_TO = "Пробный сам никуда не уходит\. Когда он соберётся, вы выберете, на какие площадки его отправить\."/);
+  assert.match(cyc, /id="toNote">\$\{TRIAL_TO\}</, "площадки остаются, под ними сказано про сам пробный");
   assert.match(cyc, /\$\("toNote"\)\.hidden = !trial;/);
   assert.match(cyc, /const threads = all\.filter\(\(c\) => !c\.trial\);/, "темы пробного треда свободны");
   // У каждого состояния сервера есть свои слова на странице и в списке.
@@ -223,13 +223,13 @@ test("кнопки «Отправить пробный» и «Запустить
   assert.match(page, /<div class="savebar\$\{idle \? " show" : ""\}" id="savebar"><div><button type="button" id="save" class="make"><\/button><button type="button" id="send" class="make" hidden><\/button>/, "у нижнего края, пока тред не запущен, и золотая справа");
   assert.match(page, /\$\("save"\)\.textContent = tryOut && !made \? "Собрать пробный ролик" : idle \? "Запустить тред" : "Сохранить настройки";/, "пробный уже собран — запуск виден, что бы ни стояло в «Роликов в день»");
   assert.match(page, /\$\("save"\)\.onclick = \(\) => commit\(!made && isTrial\(\)\);/);
-  assert.match(page, /\$\("send"\)\.onclick = \(\) => \(c\.trial\.step === "failed" \? commit\(true\) : sendTrial\(\)\);/);
+  assert.match(page, /\$\("send"\)\.onclick = \(\) => \(c\.trial\.step === "failed" \? commit\(true\) : choose\(\)\);/);
   // Что предлагается на каждом шаге пробного. Пока он собирается или уже ушёл, отправлять нечего.
   const send = new Function(`${/const SEND = \{[^}]+\};/.exec(cyc)[0]} return SEND;`)();
   assert.deepEqual(send, { ready: "Отправить пробный", error: "Отправить ещё раз", failed: "Собрать ещё раз" });
-  // Запуск и отправка видны зрителям или подписчикам: перед ними вопрос, и отправляет только сервер по нажатию.
+  // Запуск и отправка видны людям: перед запуском вопрос, перед отправкой выбор площадок, и отправляет только сервер.
   assert.match(page, /if \(made && !on && !\(await ask\(`Запустить тред\? \$\{planLine\(st\.times\)\}/);
-  assert.match(page, /if \(!\(await ask\("Отправить пробный ролик на YouTube\?[^"]+"\)\)\) return;/);
+  assert.match(page, /const choose = \(\) => openSend\(\{/);
   assert.equal([...cyc.matchAll(/\/trial\/send/g)].length, 1, "сама страница пробный не отправляет");
   const line = new Function("plural", "listTimes", `${/const planLine = [^\n]+/.exec(cyc)[0]} return planLine;`)((n, a, b, c) => (n % 10 === 1 ? a : n % 10 < 5 && n % 10 ? b : c), listTimes);
   assert.deepEqual([["12:00"], ["12:00", "20:00"], DAY_TIMES[4]].map(line), ["1 ролик в день, в 12:00", "2 ролика в день: 12:00 и 20:00", "5 роликов в день: 08:00, 11:00, 14:00, 17:00 и 20:00"]);
@@ -291,8 +291,8 @@ test("новые треды появляются снизу, а текущая �
 
 test("готовый «Пробный ролик» раскрывается прямо на странице треда (Mi 2026-12-24: «такой же кликабельный раздел… и там был ролик… данные… верхний правый угол можно полностью открыть на весь экран»)", () => {
   const tr = read("factory/trialreel.js"), mv = read("mediaviewer.js"), css = read("factory/cycles.css");
-  assert.match(cyc, /t\.reel \? reelStep\(esc\(t\.reel\.job\), url, stepHead\(/, "есть готовый ролик — строка раскрывается");
-  assert.match(cyc, /: step\(mk, "Пробный ролик", esc\(text\(t\.error\)\), url\)\)/, "ещё собирается или ролика уже нет — обычная строка, вышедший ведёт на YouTube");
+  assert.match(cyc, /t\.reel \? reelStep\(esc\(t\.reel\.job\), stepHead\(/, "есть готовый ролик — строка раскрывается");
+  assert.match(cyc, /: step\(mk, "Пробный ролик", words\)\)/, "ещё собирается или ролика уже нет — обычная строка");
   assert.match(tr, /<button type="button" class="rs" aria-expanded="false">\$\{head\}<i class="chev"><\/i><\/button><div class="fold-b" inert>/, "та же строка, что у «Чтец и вид», закрытая часть недоступна");
   // Файл играет из хранилища по ссылке: предел Telegram (50 МБ) ему не мешает.
   assert.match(tr, /api\(`\/jobs\/\$\{reel\.job\}`\)/); assert.match(tr, /mountPlayer\(v, \{ url: j\.downloadUrl, sec, layer: tall \? post\(\)\.layer : null \}\)/, "у вертикального ролика поверх — экран YouTube");
@@ -309,6 +309,46 @@ test("готовый «Пробный ролик» раскрывается пр
   assert.match(cyc, /f\.hidden = !!reel && !\$\("postSlot"\)\.firstChild;/, "пока открыт под роликом, в настройках его нет");
 });
 
+test("пробный отправляют на выбранные площадки, под путём треда ссылки и «Удалить» (Mi 2026-12-24: «тумблеры поставить… нажать „Опубликовать“… в Инстаграм ссылка, напротив удалить»)", async () => {
+  const send = read("factory/trialsend.js"), css = read("factory/cycles.css");
+  const showCycle = cyc.slice(cyc.indexOf("async function showCycle("), cyc.indexOf("// ---------- переходы ----------"));
+  // Сам ролик никуда не уходит: только по «Опубликовать» в шторке и «Повторить» у площадки, где не получилось.
+  assert.equal([...showCycle.matchAll(/publish\(/g)].length, 1, "«Повторить» у одной площадки");
+  assert.match(showCycle, /if \(!\(await publish\(\[b\.dataset\.again\]\)\)\) b\.disabled = false;/);
+  assert.match(send, /go\.onclick = async \(\) => \{\n\s+busy = true; paint\(\);\n\s+const ok = await publish\(picked\(\)\);/);
+  assert.equal([...send.matchAll(/publish\(picked/g)].length, 1);
+  assert.match(send, /go\.disabled = busy \|\| !picked\(\)\.length;/, "без площадок отправлять нечего");
+  assert.match(send, /return \["youtube"\];/, "в первый раз включён только YouTube: там пробный видят лишь по ссылке");
+  assert.match(send, /"увидят подписчики канала"[\s\S]*"увидят все, удаляется только в самом Instagram"/, "кто увидит, сказано до нажатия");
+  // Кнопка под роликом в чате открывает тред сразу с выбором площадок, адрес после этого обычный.
+  assert.match(showCycle, /has\("send"\)\) \{\n\s+history\.replaceState\(null, "", `\?cycle=\$\{encodeURIComponent\(id\)\}`\);\n\s+if \(made\) choose\(\);/);
+  assert.match(read("publish/publish.js"), /get\("acc"\)/, "«Подключить» открывает в «Публикациях» окно этой площадки");
+  // Удаление: вопрос, потом сервер. Прежнему входу YouTube сначала предлагается вход.
+  assert.match(showCycle, /if \(!x \|\| !\(await ask\(x\.del === "signin" \?/);
+  assert.match(css, /\.pill\.red \{/);
+  const { outNames, publicTrials, trialPosts } = await import("../apps/worker/public/app/factory/trialsend.js");
+  const to = [["youtube", "ok"], ["telegram", "ok"], ["instagram", "ok"], ["pinterest", "keys", true]].map(([id, state, sandbox]) => ({ id, who: null, state, issue: null, sandbox }));
+  const post = (platform, o = {}) => ({ id: `p-${platform}`, platform, state: "done", url: `https://${platform}.example/1`, error: null, del: platform === "instagram" ? "hand" : "yes", old: false, ...o });
+  const t = { reel: { job: "j1" }, to, posts: [post("youtube"), post("telegram"), post("instagram")] };
+  const rows = (x) => trialPosts(x).split('<div class="li acc">').slice(1);
+  assert.equal(trialPosts({ ...t, posts: [] }), "", "нигде не стоит — раздела нет");
+  assert.deepEqual(rows(t).map((r) => [/href="([^"]+)"/.exec(r)?.[1], /data-del="([^"]+)"/.exec(r)?.[1]]), [["https://youtube.example/1", "p-youtube"], ["https://telegram.example/1", "p-telegram"], ["https://instagram.example/1", undefined]], "Instagram чужому приложению удалить не даёт");
+  assert.ok(!trialPosts(t).includes("data-more"), "вышел везде, где можно");
+  assert.deepEqual([outNames(t), publicTrials(t)], ["YouTube, Telegram, Instagram", ["Telegram", "Instagram"]], "YouTube открыт только по ссылке");
+  const bad = { ...t, posts: [post("youtube", { state: "error", url: null, error: "Лимит <b>", del: null }), post("telegram", { state: "sending", url: null, del: null })] };
+  assert.match(rows(bad)[0], /<small class="warn">Лимит &lt;b&gt;<\/small>[\s\S]*data-again="youtube">Повторить/);
+  assert.match(rows(bad)[1], /загружается…/); assert.ok(!/data-del|href=/.test(rows(bad)[1]));
+  assert.match(trialPosts(bad), /data-more/, "Instagram подключён, пробного там нет");
+  // Собрали новый пробный, прошлый ещё стоит: его видно, и новый отправляют кнопкой внизу страницы.
+  const old = { ...t, posts: [post("telegram", { old: true })] };
+  assert.match(trialPosts(old), /прошлый пробный/); assert.ok(!trialPosts(old).includes("data-more"));
+  assert.deepEqual([outNames(old), publicTrials(old)], ["", ["Telegram"]], "перед запуском напомним и о прошлом");
+  assert.match(trialPosts({ ...t, posts: [post("telegram", { del: "hand" })] }), /прошло двое суток/, "Telegram даёт боту удалить пост только двое суток");
+  // Вопрос перед запуском с самым длинным напоминанием помещается в окошко Telegram (256 знаков).
+  const ask = `Запустить тред? 5 роликов в день: 08:00, 11:00, 14:00, 17:00 и 20:00. Каждый ролик ждёт вашего «да» в «Публикациях». Пробный ещё стоит в ${["Telegram", "Instagram", "Pinterest"].join(" и ")}: серия начнётся с той же темы.`;
+  assert.match(cyc, /Пробный ещё стоит в \$\{still\.join\(" и "\)\}: серия начнётся с той же темы\./); assert.ok(ask.length <= 256, String(ask.length));
+});
+
 test("путь треда обновляется по шагам: раскрытый ролик остаётся на странице и играет дальше, меняются только слова", () => {
   const el = (html, dataset = {}) => ({ outerHTML: html, dataset, firstElementChild: { innerHTML: html }, replaceWith(x) { this.gone = x; } });
   const paint = (now, next) => {
@@ -317,11 +357,11 @@ test("путь треда обновляется по шагам: раскрыт
     return road;
   };
   const look = el("вид"), reel = el("готов", { reel: "j1", step: "ready", on: "1" }), launch = el("запуск");
-  const next = [el("вид"), el("вышел", { reel: "j1", step: "out", url: "https://youtube.com/shorts/v" }), el("запуск, пора")];
+  const next = [el("вид"), el("вышел", { reel: "j1", step: "out" }), el("запуск, пора")];
   assert.equal(paint([look, reel, launch], next).gone, undefined);
   assert.deepEqual([look.gone, reel.gone, launch.gone], [undefined, undefined, next[2]], "заменён только шаг с другими словами");
   assert.equal(reel.firstElementChild.innerHTML, "вышел");
-  assert.deepEqual(reel.dataset, { reel: "j1", step: "out", url: "https://youtube.com/shorts/v", on: "1" }, "под роликом появляется ссылка, второй раз он не ставится");
+  assert.deepEqual(reel.dataset, { reel: "j1", step: "out", on: "1" }, "второй раз ролик не ставится");
   // Собирают ещё раз: прежний ролик уходит вместе со своим шагом; готов другой ролик — это новый шаг.
   const build = el("собирается"), other = el("готов, другой", { reel: "j2", step: "ready" });
   paint([look, reel, launch], [el("вид"), build, el("запуск")]); assert.equal(reel.gone, build);
