@@ -1,0 +1,20 @@
+/* Общий вид простых страниц вне приложения: политика и страница о приложении. */
+body { font: 17px/1.5 -apple-system, system-ui, sans-serif; margin: 0; background: #f2f2f7; color: #1c1c1e; }
+main { max-width: 680px; margin: 0 auto; padding: 32px 20px 48px; }
+h1 { font-size: 28px; line-height: 1.2; margin: 0 0 16px; }
+h2 { font-size: 20px; line-height: 1.3; margin: 32px 0 8px; }
+p, li { color: #3c3c43; }
+ul, ol { padding-left: 24px; }
+li { margin: 6px 0; }
+a { color: #0060c0; }
+nav, footer { display: flex; flex-wrap: wrap; gap: 0 20px; font-size: 15px; }
+nav a, footer a { display: inline-flex; align-items: center; min-height: 44px; }
+nav { margin-bottom: 12px; }
+footer { margin-top: 32px; border-top: 1px solid rgba(60, 60, 67, .29); }
+.go { display: inline-flex; align-items: center; min-height: 50px; padding: 0 24px; border-radius: 14px; background: #1c1c1e; color: #fff; font-weight: 600; text-decoration: none; }
+.fine { font-size: 13px; }
+code { font-size: 15px; overflow-wrap: anywhere; }
+@media (prefers-color-scheme: dark) {
+  body { background: #000; color: #fff; } p, li { color: #ebebf5; } a { color: #6ab0ff; } footer { border-color: rgba(84, 84, 88, .65); }
+  .go { background: #fff; color: #1c1c1e; }
+}

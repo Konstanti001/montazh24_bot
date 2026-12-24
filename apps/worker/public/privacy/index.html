@@ -4,18 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ИИ-монтажёр: политика конфиденциальности</title>
-<style>
-  body { font: 17px/1.5 -apple-system, system-ui, sans-serif; margin: 0; background: #f2f2f7; color: #1c1c1e; }
-  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 48px; }
-  h1 { font-size: 28px; margin: 0 0 16px; } h2 { font-size: 20px; margin: 28px 0 8px; }
-  p, li { color: #3c3c43; }
-  @media (prefers-color-scheme: dark) { body { background: #000; color: #fff; } p, li { color: #ebebf5; } }
-</style>
+<link rel="stylesheet" href="/privacy/page.css?v=1">
 </head>
 <body>
 <main>
+<nav><a href="/about/#ru">Об ИИ-монтажёре</a><a href="/privacy/en/" hreflang="en" lang="en">Privacy Policy in English</a></nav>
 <h1>Политика конфиденциальности</h1>
-<p>«ИИ-монтажёр» — Telegram-бот @montazh24_bot и его мини-приложение. Сервис монтирует короткие вертикальные ролики
+<p>«ИИ-монтажёр» (AI Montazher) — Telegram-бот @montazh24_bot и его мини-приложение, их делает «Басаир» (Basair). Сервис монтирует короткие вертикальные ролики
 и по вашей команде публикует готовые ролики в ваши аккаунты YouTube, Instagram, Pinterest и в ваш Telegram-канал.</p>
 
 <h2>Какие данные мы получаем</h2>
@@ -46,6 +41,8 @@
     заменяет имя чтеца в подписях к ним («Обновить») и удаляет свой пробный ролик («Удалить»).</li>
   <li>Pinterest: чтение списка ваших досок, создание доски и видео-пина по вашей команде, имя профиля для подсказки, удаление
     пробного пина, который опубликовал сервис, по вашему нажатию «Удалить».</li>
+  <li>Чтобы сделать ролик, ваши текст и звук могут обрабатывать сервисы распознавания речи, текста и озвучки, которые работают для нас.
+    Токены и данные площадок мы им не передаём.</li>
   <li>Токены хранятся в зашифрованном виде и не передаются третьим лицам. Данные, полученные через API Google,
     используются в соответствии с <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
     включая требования Limited Use.</li>
@@ -59,19 +56,6 @@
 <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>, в Pinterest — в настройках профиля,
 раздел «Приложения», в Instagram — «Настройки» → «Приложения и сайты», в Telegram — уберите бота из администраторов канала. Исходные видео удаляются автоматически через 30 дней.
 Чтобы удалить все свои данные, напишите боту.</p>
-
-<h2>Privacy policy (English summary)</h2>
-<p>AI Montazher (Telegram bot @montazh24_bot) edits short vertical videos and publishes a finished video to your YouTube, Instagram or
-Pinterest account or your Telegram channel, only when you press Publish or switch on your own schedule. We store the OAuth tokens
-that the platforms issue after you sign in on their own site, encrypted, and use them only to upload the videos you chose (YouTube
-scope <code>youtube.upload</code>; Instagram Reels; Pinterest boards and pins), to show the name of the connected account, and to
-check that a video uploaded by the service was processed and is visible (YouTube scope <code>youtube.readonly</code>).
-If the reciter named in an already published video gets another name, the service replaces that name in the video's description
-when you press Update, and a trial video that the service itself published is deleted when you press Delete next to it (YouTube
-scope <code>youtube.force-ssl</code>); it changes nothing else and never deletes any other video.
-We never see your passwords and never share tokens with third parties. Use of information received from Google APIs adheres to the
-Google API Services User Data Policy, including the Limited Use requirements. You can disconnect at any time in the Publications
-section of the app, with the /accounts command or at myaccount.google.com/permissions.</p>
 </main>
 </body>
 </html>
