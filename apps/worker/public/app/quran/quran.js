@@ -6,7 +6,7 @@ import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
 import { initFrame } from "./frame.js?v=20261224fx";
-import { mountScreen } from "./screen.js?v=20261224fx";
+import { mountScreen } from "./screen.js?v=20261224pool";
 import { pinPreview } from "./lookpv.js?v=20261224text";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
@@ -21,7 +21,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, tailLines, webPass } from "./factory.js?v=20261224text";
+import { openFactory, tailLines, webPass } from "./factory.js?v=20261224pool";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224fx";
@@ -2724,11 +2724,12 @@ function savePrefs(leaving) {
 
 /**
  * Тело запроса сборки ролика (без тафсира: его текст готовится отдельно). `tpl`: для шаблона треда «Контент-завода» —
- * без того, что принадлежит одному ролику (аяты, свои кадры, название, проект). Этим телом тред с «Автомонтажом» собирает
+ * без того, что принадлежит одному ролику (аяты, название, проект), и без выбранных кадров: они уходят в шаблон отдельно,
+ * подборкой на все ролики треда, а здесь остаётся, что брать, если их не станет. Этим телом тред с «Автомонтажом» собирает
  * ролики сам (Mi 2026-12-23), поэтому ролик с кнопки «Смонтировать» и ролик автомонтажа получаются одинаковыми.
  */
 function renderBody(tpl) {
-  const picked = tpl ? [] : S.picked, mean = byMeaning(picked);
+  const picked = tpl ? [] : S.picked, mean = byMeaning();
   return {
     ...(tpl ? {} : { ranges: ranges(), title: $("name").value.trim() || undefined, projectId: S.projectId || undefined }),
     translation: trValue(), basmala: $("basmala").checked, istiadha: istiadhaOn(), reciter: $("reciter").value, show: $("show").value,
@@ -3486,6 +3487,8 @@ const H = {
     if (x.checked !== !!v) { x.checked = !!v; x.dispatchEvent(new Event("change", { bubbles: true })); savePrefsSoon(); }
     return v ? ensureTafsir().then(() => summary(), (e) => toast(e.message)) : Promise.resolve();
   },
+  // Вид треда: выбранные кадры — подборка на все его ролики, а не порядок в одном.
+  pool: () => Boolean(FZ?.pool()),
   // «Контент-завод» ведёт кнопку внизу сам (одобрить вид, собрать пост): проверки «Ролик» там нет.
   factory: () => Boolean(FZ),
   logoLabel: () => logoSummary(S.logo).split(":")[0],
@@ -3525,6 +3528,7 @@ const factoryPage = () => ({
     renderFrames(); drum?.refresh(); syncOpts(); summary();
   },
   setPicked(list) { S.picked = list.map((x) => ({ ...x })); renderFrames(); },
+  picked: () => S.picked.map((x) => ({ ...x })),
   /** «Текст для диктора» поста: что прозвучит, смотрел ли его владелец, и сама страница правки. */
   heard: (text) => heard(text),
   sayLabel: (text) => sayState(sayOf(text)),
@@ -3598,6 +3602,7 @@ async function init() {
       if (q.get("tpl") !== "1") $("app").classList.add("fz-locked");
       FZ = await openFactory({ id: cyc, tpl: q.get("tpl") === "1", post: q.get("post") || "", page: factoryPage(), prefs: S.cfg.prefs });
       S.cfg = { ...S.cfg, prefs: FZ.prefs(), project: null };
+      S.picked = FZ.frames();
       templateLook();
     }
   } catch (e) {

@@ -1505,7 +1505,7 @@ function qrPlace(x: unknown, when: unknown, y?: unknown): { qrX?: number; qrY?: 
 export interface QuranRenderBody {
     ranges?: unknown; translation?: unknown; basmala?: unknown; istiadha?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
     visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; meaning?: boolean; motion?: unknown; transition?: unknown;
-      grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; dim?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown };
+      grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; dim?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown; skip?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean; topicSrc?: unknown;
       /** Единый экран: переносы подписей (зоны), сдвиг блока текста и шрифты на выбор у вида из ленты. */
@@ -1636,6 +1636,8 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
         slowmo: v.slowmo ?? "blend",
         // In the Quran each clip keeps its own length by default: nothing to slow down or speed up.
         fit: byMeaning ? "ayah" : v.fit ?? "ayah",
+        // A reel of a thread goes on from the stock frames its earlier reels took.
+        skip: clampInt(v.skip, 0, 100_000, 0),
       },
       quran: { reciter, ...(reciterTitle ? { reciterTitle } : {}), translation: ch.translation, basmala: ch.basmala,
         // «Начать с аузу»: only with the reciter heard (the translation alone has no recitation to start).

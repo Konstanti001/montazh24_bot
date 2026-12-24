@@ -42,6 +42,22 @@ test("тема: ряд, телефон и ролик берут одни кад�
   } finally { s.done(); }
 });
 
+test("ролики треда на одну тему не начинаются с одного и того же кадра: каждый продолжает подборку", async () => {
+  const s = setup();
+  try {
+    const row = await quranStock(s.env, spec({ query: "Горы" }), 60, true);
+    assert.equal(new Set(row.map((x) => x.url)).size, row.length);
+    assert.ok(row.length > 30, `в подборке ${row.length} кадров`);
+    const reel = (skip: number) => quranStock(s.env, spec({ query: "Горы", skip }), 6, true);
+    assert.deepEqual(await reel(0), row.slice(0, 6), "первый ролик — те же кадры, что видны на странице вида");
+    assert.deepEqual(await reel(6), row.slice(6, 12));
+    assert.deepEqual((await reel(row.length - 2)).map((x) => x.url), [...row.slice(-2), ...row.slice(0, 4)].map((x) => x.url), "подборка кончилась — по кругу");
+    // Вид без своей темы (свой стиль): общей подборки нет, но и там ролик не начинает сначала.
+    const plain = async (skip: number) => (await quranStock(s.env, spec({ skip }), 6, true)).map((x) => x.url);
+    assert.notDeepEqual(await plain(0), await plain(6));
+  } finally { s.done(); }
+});
+
 test("русская фраза ищется по-русски; ничего не нашлось — по вещи из неё, а пустой ответ не хранится", async () => {
   const s = setup(undefined, true);
   try {

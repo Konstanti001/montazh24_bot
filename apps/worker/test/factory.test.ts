@@ -578,6 +578,95 @@ test("«Подбор кадров по смыслу» и тема «Что в к
   } finally { restore(); }
 });
 
+// Свои кадры треда (Mi 2026-12-24: «где-то пользователь сам в каких-то тредах будет загружать»): выбраны на странице вида.
+const R2 = { R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b" };
+const photo = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+const addPhotos = (db: any, list: number[]) => { for (const n of list) db.prepare(`INSERT INTO photos (id, user_id, key, type, source, status, created_at) VALUES (?, ?, ?, 'image', 'upload', 'ready', ?)`).run(photo(n), OWNER, `users/100/photos/${n}`, n); };
+const visuals = { stock: true, meaning: true, query: "clouds sky", fit: "ayah" };
+const readThread = { read: true, cut: "ayahs", stepN: 2, start: { surah: 78, ayah: 1 }, end: { surah: 78, ayah: 8 }, ahead: 4, times: ["09:00"], tz: 120, reciter: "ar.husary" };
+
+test("свои кадры треда попадают в ролики, которые он собирает сам: по очереди, без повторов подряд; удалённое фото пропускается", async () => {
+  const restore = withFetch({ quotes: 0, pick: 0, write: 0, system: [] as string[] } as any);
+  try {
+    const { json, sent, env, db } = setup(R2);
+    addPhotos(db, [1, 2, 3, 4, 5]);
+    const c = await json("/factory/cycles", { name: "Свои кадры", settings: { ...readThread, auto: true } }), at = `/factory/cycles/${c.id}`;
+    const pool = [1, 2, 3, 4, 5].map((n) => ({ photo: photo(n), type: "image" }));
+    // Со страницы кадры приходят со ссылками для показа: в шаблон идут только номера фото.
+    await json(`${at}/template`, { prefs: { byMeaning: true, picked: pool }, frames: pool.map((x) => ({ ...x, url: "https://acc.example/x", thumb: null })), render: { reciter: "ar.husary", translation: "ru.kuliev", visuals, subtitles: { enabled: true } } }, "PUT");
+    const saved = () => JSON.parse((db.prepare(`SELECT template FROM factory_cycles WHERE id = ?`).get(c.id) as any).template);
+    assert.deepEqual([saved().frames, saved().picked], [pool, undefined]);
+    // Страница вида открывается с этой же подборкой, у кадров есть ссылки.
+    const feed = await json(`${at}/feed`);
+    assert.deepEqual(feed.frames.map((x: any) => x.photo), pool.map((x) => x.photo));
+    assert.match(feed.frames[0].url, /^https:\/\/acc\.r2\.cloudflarestorage\.com\//);
+
+    const reels = () => (db.prepare(`SELECT text_spec FROM jobs ORDER BY created_at, rowid`).all() as any[]).map((j) => JSON.parse(j.text_spec).visuals);
+    const prepare = async () => { for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory); };
+    const next = async () => { await prepare(); db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/a.mp4'`).run(); await factoryTick(env); };
+    await next();
+    // Фото удалили из «Мои фото», пока тред шёл: ролик берёт следующее, а не тёмный фон.
+    db.prepare(`DELETE FROM photos WHERE id = ?`).run(photo(5));
+    await next();
+    const nums = (v: any) => v.picked.map((x: any) => Number(x.photo.slice(-1)));
+    assert.deepEqual(reels().map(nums), [[1, 2], [3, 4], [1, 2]]);
+    assert.deepEqual(reels().map((v: any) => v.meaning), [false, false, false], "выбранные кадры сильнее подбора по смыслу");
+    // Все фото удалены: ролик подбирает кадры сам, как в виде треда.
+    db.prepare(`DELETE FROM photos`).run();
+    await next();
+    assert.deepEqual([reels().length, reels()[3].picked, reels()[3].meaning], [4, [], true]);
+
+    // Старая страница кадры не шлёт: подборка остаётся. Пустая подборка — владелец её убрал.
+    await json(`${at}/template`, { prefs: {} }, "PUT");
+    assert.equal(saved().frames.length, 5);
+    await json(`${at}/template`, { prefs: {}, frames: [] }, "PUT");
+    assert.equal(saved().frames, undefined);
+  } finally { restore(); }
+});
+
+test("в ленте постов каждый пост стоит со своим чередом из подборки треда, а кадры, выбранные ему самому, сильнее", async () => {
+  const restore = withFetch({ quotes: 0, pick: 0, write: 0, system: [] as string[] } as any);
+  try {
+    const { json, sent, env, db } = setup(R2);
+    addPhotos(db, [1, 2, 3, 4, 5]);
+    const c = await json("/factory/cycles", { name: "Лента", settings: { ...readThread, auto: false, ahead: 2 } }), at = `/factory/cycles/${c.id}`;
+    await json(`${at}/template`, { prefs: {}, frames: [1, 2, 3, 4, 5].map((n) => ({ photo: photo(n), type: "image" })), render: { visuals } }, "PUT");
+    for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory);
+    const posts = async () => (await json(`${at}/feed`)).posts as any[], nums = (l: any[] | null) => l && l.map((x) => Number(x.photo.slice(-1)));
+    const [a, b] = await posts();
+    assert.deepEqual([nums(a.picked), nums(a.frames).slice(0, 2)], [null, [1, 2]]);
+    assert.equal(nums(b.frames)![0], nums(a.frames)!.length % 5 + 1, "второй пост продолжает с того места, где закончил первый");
+    await json(`/factory/posts/${b.id}`, { picked: [{ photo: photo(5), type: "image", url: "https://acc.example/x" }] }, "PUT");
+    assert.deepEqual(nums((await posts())[1].picked), [5]);
+    await json(`/factory/posts/${b.id}`, { picked: [] }, "PUT");
+    assert.deepEqual((await posts())[1].picked, [], "все кадры сняли — у поста своих нет, и черёд треда их не возвращает");
+    // «Разовый ролик» с тем же видом чужие кадры не берёт.
+    const one = await json("/factory/once", { surah: 1, from: 1, to: 2, question: "О чём эта сура?", talk: 60, like: c.id });
+    const tpl = JSON.parse((db.prepare(`SELECT template FROM factory_cycles WHERE id = ?`).get(one.id) as any).template);
+    assert.deepEqual([tpl.frames, tpl.render.visuals.query], [undefined, "clouds sky"]);
+  } finally { restore(); }
+});
+
+test("фото Pixabay из подборки треда копируются в хранилище: их ссылка живёт около суток", async () => {
+  const restore = withFetch({ quotes: 0, pick: 0, write: 0, system: [] as string[] } as any), inner = globalThis.fetch;
+  let copied = 0;
+  globalThis.fetch = (async (u: any, i: any) => (String(u).startsWith("https://pixabay.com/get/") ? (copied++, new Response(new Uint8Array(500), { headers: { "content-type": "image/jpeg" } })) : inner(u, i))) as typeof fetch;
+  try {
+    const { json, db } = setup(R2);
+    const c = await json("/factory/cycles", { name: "Кадры стока", settings: { ...readThread, auto: true } });
+    const frames = [{ url: "https://pixabay.com/get/a_1280.jpg", type: "image", thumb: "https://pixabay.com/get/a_640.jpg" }, { url: "https://images.pexels.com/b.jpg", type: "image" }];
+    const save = async () => { await json(`/factory/cycles/${c.id}/template`, { prefs: {}, frames, render: { visuals } }, "PUT"); await new Promise((r) => setTimeout(r, 30)); };
+    const saved = () => JSON.parse((db.prepare(`SELECT template FROM factory_cycles WHERE id = ?`).get(c.id) as any).template).frames;
+    await save();
+    const row = db.prepare(`SELECT id, project_id FROM photos`).get() as any;
+    assert.deepEqual(saved(), [{ photo: row.id, type: "image" }, frames[1]]);
+    assert.equal(row.project_id, c.id, "в «Мои фото» копия не видна");
+    // Открытая страница шлёт ту же ссылку ещё раз: второй копии не будет.
+    await save();
+    assert.deepEqual([copied, saved()[0].photo], [1, row.id]);
+  } finally { globalThis.fetch = inner; restore(); }
+});
+
 test("автомонтаж без «проверки перед выходом» ставит ролик сразу в расписание; сбой сборки оставляет пост в ленте с причиной и не повторяется", async () => {
   const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
   const restore = withFetch(asked);

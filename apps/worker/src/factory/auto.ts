@@ -1,6 +1,7 @@
 import { isTopicsThread, SURAH_NAMES, unitLabel, type CycleSettings } from "@montazher/shared";
 import { addTrial, getUser, putLane, queueReel, QuranError, reelTitle, renderQuran, stopJob, type Env } from "./bridge.ts";
 import { AUTO_FAILED, getCycle, getPost, listPosts, updatePost, type Cycle, type Post } from "./db.ts";
+import { reelFrames } from "./frames.ts";
 
 /**
  * «Автомонтаж» (Mi 2026-12-23: «запустить тред, который будет публиковать ролики на автомате… надо сделать автомонтаж
@@ -93,7 +94,8 @@ export async function autoBuild(env: Env, cy: Cycle, post: Post): Promise<boolea
   if (!took.meta.changes) return false;
   const fail = (why: string) => updatePost(env, post.id, { state: "review", error: `${AUTO_FAILED}${why}`, content: { ...post.content, autoTried: true } });
   try {
-    const visuals = { ...((render.visuals ?? {}) as Record<string, unknown>), picked: Array.isArray(post.content.picked) ? post.content.picked.slice(0, 40) : [] };
+    // Свои кадры треда и кадры со стоков по его теме идут по очереди: ролик продолжает с того места, где закончил прошлый.
+    const visuals = { ...((render.visuals ?? {}) as Record<string, unknown>), ...await reelFrames(env, cy, post) };
     const r = await renderQuran(env, user, { ...render, visuals, ...topicFrame(cy, render), ranges: [{ surah: post.surah, from: post.from, to: post.to }], title: reelName(cy, post), output: "reel" });
     const jobId = r.json.jobId;
     if (r.status !== 200 || typeof jobId !== "string") { await fail(String(r.json.detail ?? DETAIL[String(r.json.error)] ?? r.json.error ?? "не получилось")); return false; }

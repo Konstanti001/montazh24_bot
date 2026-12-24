@@ -22,6 +22,9 @@ export { addSubtopic, subtopicEdits, themeNames } from "../lib/themes.ts";
 /** «Библиотека тафсиров»: место, которое владелец отправил в ролик, и соседние места к тем же аятам. */
 export { countUses, libraryPlace, placeNo, searchLibrary, type LibraryCard } from "../lib/tafsir-library.ts";
 export { meaningMedia } from "../lib/stock-meaning.ts";
+/** Кадры, которые человек выбрал сам: из «Мои фото» и со стоков. */
+export { parsePicked, type PickedFrame } from "../lib/drafts.ts";
+export { photoViews, saveStockPhoto, stockLinkExpires } from "../lib/photos.ts";
 /** Очередь публикаций (Mi 2026-12-22): смонтированный пост встаёт в неё сам, время выхода — из настроек треда. */
 export { enqueue as queueReel, laneChanged, putLane, queueSummary, refuseHeld } from "../lib/publish-queue.ts";
 /** «Отменить сборку» ролика, который тред собирает заново. */

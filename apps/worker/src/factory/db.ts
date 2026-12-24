@@ -22,7 +22,7 @@ export interface PostContent {
   parts?: FactoryPart[];
   /** The first ayah, for the card of a post that is not opened. */
   poster?: { ar: string; tr: string };
-  /** Frames the owner picked for this post himself. */
+  /** Frames the owner picked for this post himself; empty: he took them all off. Nothing: the thread's own frames in turn. */
   picked?: unknown[];
   /** What the owner asked to do differently when he sent the post back. */
   wish?: string;
