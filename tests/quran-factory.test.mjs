@@ -6,6 +6,7 @@ import { tailLines, postShots, webPass } from "../apps/worker/public/app/quran/f
 
 import { pickDeviceVoice, readFree, sayFree, speechRuns } from "../apps/worker/public/app/quran/say.js";
 import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "../apps/worker/public/app/factory/daytimes.js";
+import { fillForm, loadForm, readForm, saveForm } from "../apps/worker/public/app/factory/draft.js";
 import { parseCycleSettings, PER_DAY_MAX } from "../packages/shared/src/index.ts";
 
 const read = (p) => readFileSync(new URL(`../apps/worker/public/app/${p}`, import.meta.url), "utf8");
@@ -133,6 +134,57 @@ test("роликов в день от одного до пяти (Mi 2026-12-24)
   assert.equal([...cyc.matchAll(/planRows\((?:M\.defaults|d|s)\.times(?:, true)?\)/g)].length, 3);
   assert.match(cyc, /days = Math\.ceil\(p\.n \/ many\)/, "счёт «на сколько дней» идёт по выбранному числу");
   assert.equal([...cyc.matchAll(/planError\(\)/g)].length, 3, "два ролика на одно время не сохраняются");
+});
+
+test("память формы (Mi 2026-12-24: «то, что я настраиваю, оно сбрасывается»): выбранное остаётся после «Назад» и закрытия", () => {
+  const sel = (id, value, list, data = {}) => ({ id, tagName: "SELECT", type: "select-one", value, options: list.map((v) => ({ value: v })), dataset: { ...data } });
+  const inp = (id, type, value, data = {}) => ({ id, tagName: "INPUT", type, value, checked: type === "checkbox" ? value : undefined, dataset: { ...data } });
+  const form = (reciters = ["ar.alafasy", "own.neizvestnyy2"], topics = ["1", "6"]) => [
+    sel("sSurah", "78", ["78", "79"]), sel("sTopic", "1", topics), sel("nReciter", "ar.alafasy", reciters), sel("perDay", "1", ["trial", "1", "3"], { was: "1" }),
+    inp("", "time", "12:00", { slot: "0" }), inp("", "time", "", { slot: "1" }), inp("nCheck", "checkbox", true), inp("newName", "text", ""),
+  ];
+  const by = (f, id) => f.find((x) => x.id === id || `slot${x.dataset.slot}` === id);
+  // Mi выбрал пробный ролик, до этого стояло 3 в день со своим временем.
+  const a = form();
+  by(a, "sSurah").value = "79"; by(a, "sTopic").value = "6"; by(a, "nReciter").value = "own.neizvestnyy2"; by(a, "perDay").value = "trial"; by(a, "perDay").dataset.was = "3";
+  by(a, "slot0").value = "10:30"; by(a, "slot1").value = "15:45"; by(a, "nCheck").checked = false;
+  const kept = JSON.parse(JSON.stringify(readForm(a))), b = form();
+  fillForm(b, kept);
+  assert.deepEqual(readForm(b), readForm(a), "форма открывается такой, какой её оставили");
+  assert.equal(by(b, "perDay").dataset.was, "3", "и число роликов, с которым тред потом запустят");
+  // Чтеца за это время убрали, тему разбили иначе: в этих строках стандартное, остальное на месте.
+  const c = form(["ar.alafasy"], ["1", "9"]);
+  fillForm(c, kept);
+  assert.equal(by(c, "nReciter").value, "ar.alafasy"); assert.equal(by(c, "sTopic").value, "1"); assert.equal(by(c, "perDay").value, "trial");
+  // Память телефона: записали, прочли, стёрли; испорченная или закрытая не ломает форму.
+  const store = new Map(), was = globalThis.localStorage;
+  const put = (v) => Object.defineProperty(globalThis, "localStorage", { value: v, configurable: true, writable: true });
+  put({ getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) });
+  saveForm("topics", kept); assert.deepEqual(loadForm("topics"), kept); assert.equal(loadForm("thread"), null, "у каждой формы свой черновик");
+  saveForm("topics"); assert.equal(store.size, 0);
+  store.set("factoryForm.topics", "{не то"); assert.equal(loadForm("topics"), null);
+  put({ getItem() { throw new Error("закрыта"); }, setItem() { throw new Error("закрыта"); }, removeItem() { throw new Error("закрыта"); } });
+  assert.equal(loadForm("topics"), null); saveForm("topics", kept); saveForm("topics");
+  put(was);
+  // Все три формы запуска помнят себя сами; созданный тред и ролик черновик стирает.
+  for (const id of ["topics", "thread", "once"]) {
+    assert.match(cyc, new RegExp(`const keep = remember\\("${id}"`), `форма ${id} не помнит выбранного`);
+    assert.match(cyc, new RegExp(`HOME = null; saveForm\\("${id}"\\); goPage`), `черновик ${id} не стирается`);
+  }
+  assert.equal([...cyc.matchAll(/\$\{ANEW\}`;/g)].length, 3, "под каждой — «Начать заново»");
+});
+
+test("«Назад» из «Публикаций» и админки — ровно на шаг (Mi 2026-12-24: «нужно, чтобы уходил на шаг назад»)", () => {
+  const pub = read("publish/publish.js"), lib = read("library/library.js");
+  assert.match(cyc, /goPage\(\/\[\?&\]from=factory\\b\/\.test\(href\) \? `\$\{href\}&back=\$\{encodeURIComponent\(here\)\}` : href\)/, "завод говорит, с какого экрана ушли");
+  assert.match(cyc, /openOut\(href\); else leave\(href\);/, "так уходит каждая ссылка, а не только «Площадки»");
+  assert.match(cyc, /href="\/admin\/\?tab=reciters&back=\$\{encodeURIComponent\(location\.pathname \+ location\.search\)\}"/);
+  assert.match(pub, /setPageBack\(\(\) => goPage\(BACK\)\);/);
+  assert.match(lib, /"\/app\/factory\/\?s=library"/, "из библиотеки — в раздел, откуда её открыли");
+  // «Назад» ведёт только на страницу самого приложения.
+  const re = new RegExp(/const BACK = \/(.+?)\/\.test\(/.exec(pub)[1]);
+  for (const ok of ["/app/factory/?s=topics&new=1", "/app/factory/?s=topics", "/app/factory/?cycle=a1b2-c3", "/app/factory/"]) assert.ok(re.test(ok), ok);
+  for (const no of ["https://evil.example/app/", "//evil.example/app/", "javascript:alert(1)", "/admin/", "/app/\\evil", ""]) assert.ok(!re.test(no), no);
 });
 
 test("«Пробный ролик» (Mi 2026-12-24): стоит первым в том же выборе, только у «Коран по темам»; понравился — «Запустить тред» теми же настройками", () => {

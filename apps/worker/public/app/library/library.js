@@ -373,7 +373,7 @@ $("lbBook").onchange = () => { buzz(); S.book = $("lbBook").value; scrollTo(0, 0
 // ---------- открытие ----------
 async function start() {
   await webReady;
-  setPageBack(() => goPage(q0.get("from") === "quran" ? "/app/quran/" : "/app/factory/"));
+  setPageBack(() => goPage(q0.get("from") === "quran" ? "/app/quran/" : "/app/factory/?s=library"));
   root.innerHTML = '<div class="load"><i></i></div>';
   try {
     M = await api("/meta");
