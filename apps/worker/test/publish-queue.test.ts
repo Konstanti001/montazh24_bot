@@ -608,14 +608,22 @@ test("миграция 0050: из прежних названий тредов �
   };
   add("1", "Коран по темам: суры 78–114", "topics", { title: "Коран по темам: {тема} · {аяты}", text: null });
   add("2", "Коран по темам: Ан-Наба", "topics", { title: "Моё: {тема}", text: "Коран по темам: {тема}" });
-  add("3", "Коран по темам тест", "topics"); add("4", "Коран по темам: суры 78–114", "ruku");
+  add("3", "Коран по темам тест", "topics"); add("4", "Коран по темам: суры 78–114", "ruku"); add("5", "Коран по темам: суры 78–114, проба", "topics");
   for (const f of files.filter((x) => x >= "0050")) db.exec(readFileSync(new URL(f, dir), "utf8"));
   assert.deepEqual(db.prepare(`SELECT c.name, l.name AS lane, json_extract(c.settings, '$.post.title') AS title, json_extract(c.settings, '$.post.text') AS text, json_extract(c.settings, '$.trial') AS trial FROM factory_cycles c JOIN publish_lanes l ON l.id = c.id ORDER BY c.id`).all().map((r: any) => Object.values(r)), [
     ["Коран по темам", "Коран по темам", "{название треда}: {тема} · {аяты}", null, 1],
     ["Коран по темам: Ан-Наба", "Коран по темам: Ан-Наба", "Моё: {тема}", "Коран по темам: {тема}", 1],
     ["Коран по темам тест", "Коран по темам тест", null, null, 1],
     ["Коран по темам: суры 78–114", "Коран по темам: суры 78–114", null, null, 1],
+    ["Коран по темам: суры 78–114, проба", "Коран по темам: суры 78–114, проба", null, null, 1],
   ]);
+});
+
+test("образцы LIKE и GLOB в миграциях не длиннее 50 байт: длиннее D1 не берёт, и выпуск останавливается (2026-12-24)", () => {
+  const dir = new URL("../migrations/", import.meta.url);
+  for (const f of readdirSync(dir)) for (const [, pattern] of readFileSync(new URL(f, dir), "utf8").replace(/^\s*--.*$/gm, "").matchAll(/\b(?:LIKE|GLOB)\s+'((?:[^']|'')*)'/gi)) {
+    assert.ok(Buffer.byteLength(pattern!) <= 50, `${f}: ${pattern}`);
+  }
 });
 
 test("«Пробный ролик» больше 50 МБ (Mi 2026-12-24: «в бот они уже не уйдут»): в чат приходит сообщение с теми же кнопками, где сказано, что смотреть его можно в треде", async () => {
