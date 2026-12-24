@@ -3,12 +3,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { publish } from "../src/api/publish.ts";
 import { checkChannel, channelRef } from "../src/lib/publish-channel.ts";
 import { afterPublication, approve, checkYouTube, enqueue, jobGone, queueSummary, ownLane, publishTick, putLane, queueLine, runRelease, slotText, syncQueue } from "../src/lib/publish-queue.ts";
-import { runPublication, saveAccount } from "../src/lib/publish.ts";
+import { freeBox, onPublishChoice, runPublication, saveAccount } from "../src/lib/publish.ts";
+import { addTrial, reelRows, TRIAL_LINE } from "../src/lib/publish-trial.ts";
+import { callbackToken } from "../src/lib/crypto.ts";
 
 const UID = 100, OTHER = 300;
 const MIN = 60_000, HOUR = 60 * MIN;
@@ -425,5 +428,121 @@ test("«Опубликовать сейчас» и своё время у жду
   try {
     v = await s.json(`/queue/${a}/now`, {});
     assert.deepEqual(s.pubs(), [{ job_id: "a", platform: "telegram", status: "queued" }]);
+  } finally { net.stop(); }
+});
+
+// Доставка ролика в чат (`jobs.ts`) тянет за собой пакет контейнера, который работает только в Cloudflare.
+registerHooks({ resolve: (name, ctx, next) => (name === "@cloudflare/containers" ? { url: "data:text/javascript,export const getContainer = () => null;", shortCircuit: true } : next(name, ctx)) });
+const { handleCallback } = await import("../src/lib/jobs.ts");
+
+/** YouTube принимает загрузку: что попросили и какой файл пришёл. */
+function youtubeNet(fail?: () => Response | undefined) {
+  const calls: { url: string; status: any; size: string }[] = [], files: Promise<Uint8Array>[] = [];
+  const net = withNet((url, init) => {
+    if (url.includes("/upload/youtube/v3/videos")) {
+      const bad = fail?.(); if (bad) return bad;
+      calls.push({ url, status: JSON.parse(String(init?.body)).status, size: (init?.headers as Record<string, string>)["X-Upload-Content-Length"]! });
+      return new Response("", { headers: { Location: "https://upload.example/s1" } });
+    }
+    if (url === "https://upload.example/s1") { files.push(new Response(init?.body as BodyInit).arrayBuffer().then((b) => new Uint8Array(b))); return Response.json({ id: `vid${files.length}` }); }
+    return undefined;
+  });
+  return { ...net, calls, files };
+}
+const buttons = (body: any) => ((typeof body.reply_markup === "string" ? JSON.parse(body.reply_markup) : body.reply_markup)?.inline_keyboard ?? []).flat() as { text: string; callback_data?: string; web_app?: { url: string } }[];
+
+test("«Пробный ролик» (Mi 2026-12-24): приходит в чат со своей кнопкой; нажатие отправляет его на YouTube только по ссылке, без оповещения подписчиков, и бот присылает ссылку", async () => {
+  const s = setup();
+  await s.channel(); await s.youtube();
+  s.reel("a", { status: "rendering", sec: 25 });
+  await addTrial(s.env, UID, "a", "cy");
+  const net = youtubeNet();
+  try {
+    // Сборка закончилась: ролик в чате, под ним две его кнопки, публикаций ещё никаких.
+    await handleCallback(s.env, "a", await callbackToken("secret", "a"), { status: "done", outputBytes: 3, durationSec: 25 } as any);
+    const video = net.chat.find((c) => c.method === "sendVideo")!.body;
+    assert.ok(video.caption.endsWith(TRIAL_LINE)); assert.ok(video.caption.length <= 1024, "подпись помещается");
+    const [send, thread] = buttons(video);
+    assert.deepEqual([send!.text, thread!.text, thread!.web_app!.url], ["🔗 Отправить пробный", "🎬 Открыть тред", "https://bot.example/app/factory/?cycle=cy"]);
+    assert.ok(!buttons(video).some((b) => /pub:|pc:.*public|publish/.test(`${b.callback_data ?? ""}${b.web_app?.url ?? ""}`)), "открыто всем пробный под роликом не предлагается");
+    assert.deepEqual([s.sent.length, net.calls.length], [0, 0], "без нажатия ничего не уходит");
+    let v = await s.json();
+    assert.deepEqual([v.ready.length, v.queue.length, v.out.length], [0, 0, 0], "в «Публикациях» его нет: его место — чат");
+
+    const id = send!.callback_data!.split(":")[1]!;
+    assert.equal(send!.callback_data, `pc:${id}:unlisted`);
+    assert.equal(await onPublishChoice(s.env, OTHER, id, "unlisted"), "Публикация не найдена", "чужой не отправит");
+    assert.equal(await onPublishChoice(s.env, UID, id, "public"), "Загружаю…");
+    assert.equal(await onPublishChoice(s.env, UID, id, "unlisted"), "Уже отправлено", "второе нажатие второй загрузки не даёт");
+    assert.deepEqual(s.sent.map((x) => x.msg), [{ publishId: id }]);
+    net.chat.length = 0;
+    await runPublication(s.env, id); await afterPublication(s.env, id); await runPublication(s.env, id);
+    assert.equal(net.calls.length, 1);
+    assert.equal(net.calls[0]!.status.privacyStatus, "unlisted", "что бы ни стояло в кнопке, открытым всем пробный не бывает");
+    assert.match(net.calls[0]!.url, /[?&]notifySubscribers=false(&|$)/);
+    // Файл — тот же ролик и пустой блок MP4 в конце: YouTube не примет такой же файл второй раз.
+    const file = await net.files[0]!, tail = freeBox(id);
+    assert.equal(Number(net.calls[0]!.size), file.length);
+    assert.deepEqual([...file], [...new TextEncoder().encode("MP4"), ...tail]);
+    assert.deepEqual([new DataView(tail.buffer).getUint32(0), new TextDecoder().decode(tail.slice(4, 8))], [tail.length, "free"]);
+    // Одно сообщение: ссылка и дорога к запуску.
+    assert.equal(net.chat.length, 1);
+    assert.match(net.chat[0]!.body.text, /https:\/\/youtube\.com\/shorts\/vid1/);
+    assert.match(net.chat[0]!.body.text, /только по этой ссылке/);
+    assert.deepEqual(buttons(net.chat[0]!.body).map((b) => b.web_app?.url), ["https://bot.example/app/factory/?cycle=cy"]);
+    assert.deepEqual((await reelRows(s.env, { id: "a", project_id: "p-a", user_id: UID }, UID)).rows.flat().map((b) => b.text), ["🎬 Открыть тред"], "отправленный второй раз не отправить");
+
+    // Выходом проба не считается: ни в счёте, ни в «Вышло», ни в «Готовых».
+    v = await s.json();
+    assert.deepEqual([v.ready.length, v.out.length, (await queueSummary(s.env, UID))!.out], [0, 0, 0]);
+    // И не мешает выпустить тот же ролик для всех.
+    const q = await enqueue(s.env, UID, "a");
+    s.sent.length = 0;
+    await s.json(`/queue/${q}/now`, {});
+    for (const m of s.sent.filter((x) => x.msg.publishId)) { await runPublication(s.env, m.msg.publishId); await afterPublication(s.env, m.msg.publishId); }
+    assert.deepEqual(s.db.prepare(`SELECT platform, status, privacy, trial FROM publications ORDER BY trial DESC, platform`).all().map((r: any) => Object.values(r)),
+      [["youtube", "done", "unlisted", "cy"], ["telegram", "done", "public", null], ["youtube", "done", "public", null]]);
+    assert.equal(net.calls[1]!.status.privacyStatus, "public");
+    assert.doesNotMatch(net.calls[1]!.url, /notifySubscribers/);
+    assert.deepEqual([...await net.files[1]!], [...new TextEncoder().encode("MP4")], "обычный ролик уходит как есть");
+    assert.equal((await queueSummary(s.env, UID))!.out, 1);
+  } finally { net.stop(); }
+});
+
+test("«Пробный ролик»: не загрузился — причина и «Повторить»; YouTube не подключён — вход, потом та же кнопка; новая версия ролика забирает отправку себе", async () => {
+  const s = setup();
+  await s.youtube();
+  s.reel("a");
+  await addTrial(s.env, UID, "a", "cy");
+  let bad = true;
+  const net = youtubeNet(() => (bad ? Response.json({ error: { errors: [{ reason: "uploadLimitExceeded" }] } }, { status: 400 }) : undefined));
+  const send = async (jobId: string) => buttons({ reply_markup: { inline_keyboard: (await reelRows(s.env, { id: jobId, project_id: "p-a", user_id: UID }, UID)).rows } })[0]!.callback_data!.split(":")[1]!;
+  try {
+    const id = await send("a");
+    await onPublishChoice(s.env, UID, id, "unlisted");
+    await runPublication(s.env, id);
+    let last = net.chat.at(-1)!.body;
+    assert.match(last.text, /не загрузился.*Попробуйте завтра/);
+    assert.deepEqual(buttons(last).map((b) => [b.text, b.callback_data]), [["🔁 Повторить", `pc:${id}:unlisted`]]);
+    // Ролик собрали заново, пока отправка не удалась: та же отправка берёт новую версию.
+    s.reel("b", { project: "p-a" });
+    assert.equal(await send("b"), id);
+    assert.deepEqual(s.pubs(), [{ job_id: "b", platform: "youtube", status: "draft" }]);
+    bad = false;
+    assert.equal(await onPublishChoice(s.env, UID, id, "unlisted"), "Загружаю…");
+    await runPublication(s.env, id);
+    assert.match(net.chat.at(-1)!.body.text, /youtube\.com\/shorts\/vid1/);
+    // Уже отправленный остаётся как есть, у следующей версии своя отправка.
+    s.reel("c", { project: "p-a" });
+    const next = await send("c");
+    assert.notEqual(next, id);
+    assert.deepEqual(s.pubs().map((p) => [p.job_id, p.status]), [["b", "done"], ["c", "draft"]]);
+    // Без YouTube кнопка ведёт ко входу, ролик никуда не уходит.
+    s.db.prepare(`DELETE FROM social_accounts`).run(); s.sent.length = 0;
+    await onPublishChoice(s.env, UID, next, "unlisted");
+    last = net.chat.at(-1)!.body;
+    assert.equal(s.sent.length, 0);
+    assert.ok(buttons(last).length && !buttons(last).some((b) => b.callback_data?.startsWith("pc:")), "предлагается вход");
+    assert.deepEqual(s.pubs().map((p) => p.status), ["done", "draft"]);
   } finally { net.stop(); }
 });

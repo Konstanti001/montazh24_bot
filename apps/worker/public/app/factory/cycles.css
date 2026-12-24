@@ -38,6 +38,7 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
   flex: 1; min-width: 0; width: auto; height: 36px; margin: 0; padding: 0; border: 0; outline: 0; border-radius: 0; background: none; color: var(--text); font: inherit; text-align: right; -webkit-appearance: none; appearance: none; }
 .fzp .li select { text-align-last: right; color: var(--accent-light); }
 /* Длинное значение (тема, имя чтеца): подпись занимает своё, остальное место — значению; не влезло — многоточие. */
+.fzp .li.wide { gap: 4px; }
 .fzp .li.wide .nm { flex: none; }
 .fzp .li select { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fzp .li select option { color: #111; }

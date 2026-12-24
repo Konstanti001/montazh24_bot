@@ -9,7 +9,7 @@ import {
 import { fetchAyahs, findQuotes, meaningMedia, namedHadiths, notebookKey, QuranError, sahihHadiths, subtopicEdits, themeNames, type Env } from "./bridge.ts";
 import { autoAfterPrepare, autoOn, autoTick } from "./auto.ts";
 import { loadPool, poolKey } from "./pool.ts";
-import { activeCycles, doneAutoCycles, addPost, claimCursor, countPosts, freeStuckBuilds, getCycle, getPost, RESERVE_STATES, stuckPosts, unitMade, updateCycle, updatePost, type Cycle, type Post } from "./db.ts";
+import { activeCycles, doneAutoCycles, addPost, claimCursor, countPosts, freeStuckBuilds, getCycle, getPost, postCounts, RESERVE_STATES, stuckPosts, unitMade, updateCycle, updatePost, type Cycle, type Post } from "./db.ts";
 
 /**
  * The engine of «Контент-завод». Every 10 minutes (the cron the bot already has) each active cycle gets its next post
@@ -34,6 +34,8 @@ const send = (env: Env, postId: string, delaySeconds = 0) => env.RENDER_QUEUE.se
  * «Руку по темам» the AI first divides the ruku into themes and each theme becomes a post (Mi 2026-12-20).
  */
 export async function createNextPost(env: Env, c: Cycle): Promise<string | null> {
+  // «Пробный ролик» (Mi 2026-12-24): один пост, что бы с ним ни стало; серию начинает только «Запустить тред».
+  if (c.settings.trial && Object.keys(await postCounts(env, c.id)).length) return null;
   // «По темам» (Mi 2026-12-24): границы тем с правками Mi из приложения, пост несёт название своей темы.
   const byTopic = isTopicsThread(c.settings);
   const edits = byTopic ? await subtopicEdits(env) : undefined;

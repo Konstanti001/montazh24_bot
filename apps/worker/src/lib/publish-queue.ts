@@ -10,7 +10,7 @@ import { planLane } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { postOutcome, reelRefused } from "../factory/outcome.ts";
 import {
-  accessToken, getAccount, getPublication, listAccounts, newPubId, panelUrl, PLATFORM_NAMES, PLATFORMS, postTexts, publishEnabled,
+  accessToken, getAccount, getPublication, listAccounts, newPubId, panelUrl, PLATFORM_NAMES, PLATFORMS, postTexts, publishEnabled, tellTrial,
   type AccountRow, type Platform, type PublicationRow,
 } from "./publish.ts";
 import { quranPost } from "./publish-caption.ts";
@@ -156,7 +156,8 @@ export async function queueSummary(env: Env, uid: number, now = Date.now()): Pro
   const items = await syncQueue(env, uid, now);
   const [auto, accounts, out] = await Promise.all([
     isAuto(env, uid), listAccounts(env, uid),
-    env.DB.prepare(`SELECT COUNT(DISTINCT job_id) AS n FROM publications WHERE user_id = ? AND status = 'done'`).bind(uid).first<{ n: number }>(),
+    // «Пробный ролик» по ссылке ещё не вышел: его видит только владелец.
+    env.DB.prepare(`SELECT COUNT(DISTINCT job_id) AS n FROM publications WHERE user_id = ? AND status = 'done' AND trial IS NULL`).bind(uid).first<{ n: number }>(),
   ]);
   const own = ownLane(uid), lanes: QueueSummary["lanes"] = {};
   let nextAt: number | null = null;
@@ -232,7 +233,7 @@ export async function release(env: Env, q: QueueItem, accounts: readonly Account
       `INSERT INTO publications (id, user_id, job_id, chat_id, platform, status, privacy, board_id, queue_id, created_at, updated_at)
        SELECT ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?
         WHERE EXISTS (SELECT 1 FROM publish_queue WHERE id = ? AND status = 'queued' AND hold = 0)
-          AND NOT EXISTS (SELECT 1 FROM publications WHERE job_id = ? AND platform = ? AND status IN ('queued', 'uploading', 'done'))`,
+          AND NOT EXISTS (SELECT 1 FROM publications WHERE job_id = ? AND platform = ? AND trial IS NULL AND status IN ('queued', 'uploading', 'done'))`,
     ).bind(newPubId(), q.user_id, q.job_id, q.user_id, p, p === "youtube" ? a.privacy ?? "public" : "public", a.board_id, q.id, now, now, q.id, q.job_id, p);
   });
   const done = await env.DB.batch([...add, env.DB.prepare(`UPDATE publish_queue SET status = 'out', slot_at = ?, updated_at = ? WHERE id = ? AND status = 'queued' AND hold = 0`).bind(now, now, q.id)]);
@@ -281,7 +282,7 @@ async function rescue(env: Env, now: number): Promise<void> {
   for (const r of cut) {
     const u = await env.DB.prepare(`UPDATE publications SET status = 'error', error = ?, updated_at = ? WHERE id = ? AND status = 'uploading'`)
       .bind("Загрузка прервалась. Проверьте на площадке, вышел ли ролик, и только потом нажмите «Повторить».", now, r.id).run();
-    if (u.meta.changes) await afterPublication(env, r.id);
+    if (u.meta.changes) { await afterPublication(env, r.id); await tellTrial(env, r.id); }
   }
 }
 
@@ -311,7 +312,7 @@ export async function publishMore(env: Env, uid: number, jobId: string, p: Platf
   if (!acc || acc.error) return { ok: false, error: "no_account" };
   const job = await env.DB.prepare(`SELECT status, output_key FROM jobs WHERE id = ? AND user_id = ?`).bind(jobId, uid).first<{ status: string; output_key: string | null }>();
   if (!job || job.status !== "done" || !job.output_key?.endsWith(".mp4")) return { ok: false, error: "not_found" };
-  const rows = (await env.DB.prepare(`SELECT id, status, queue_id FROM publications WHERE user_id = ? AND job_id = ? AND platform = ? AND status IN ('queued', 'uploading', 'done', 'error') ORDER BY updated_at DESC`)
+  const rows = (await env.DB.prepare(`SELECT id, status, queue_id FROM publications WHERE user_id = ? AND job_id = ? AND platform = ? AND trial IS NULL AND status IN ('queued', 'uploading', 'done', 'error') ORDER BY updated_at DESC`)
     .bind(uid, jobId, p).all<{ id: string; status: string; queue_id: string | null }>()).results;
   if (rows.some((r) => r.status !== "error")) return { ok: false, error: "already" };
   const queueId = rows[0]?.queue_id ?? (await env.DB.prepare(`SELECT id FROM publish_queue WHERE user_id = ? AND job_id = ? AND status = 'out' ORDER BY updated_at DESC LIMIT 1`).bind(uid, jobId).first<{ id: string }>())?.id ?? null;

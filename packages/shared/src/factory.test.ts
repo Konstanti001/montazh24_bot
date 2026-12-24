@@ -32,6 +32,9 @@ test("роликов в день от одного до пяти (Mi 2026-12-24:
   assert.deepEqual(five.times, ["08:00", "11:00", "14:00", "17:00", "20:00"], "по порядку дня");
   assert.equal(cycleReserve(five), 15, "запас на три дня — пятнадцать роликов");
   assert.throws(() => parseCycleSettings({ times: ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"] }), "больше пяти нельзя");
+  // «Пробный ролик» (Mi 2026-12-24): один ролик, сколько бы ни стояло в расписании; сам тред пробным не становится.
+  assert.equal(parseCycleSettings({}).trial, false);
+  assert.equal(cycleReserve({ ...five, trial: true }), 1);
   assert.throws(() => parseCycleSettings({ times: [] }));
   // Одинаковое время дважды — один выход: расписание ставит на него один ролик, и запас считается по нему же.
   const twice = parseCycleSettings({ times: ["12:00", "12:00"], ahead: 3 });
