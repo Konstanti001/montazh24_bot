@@ -7,11 +7,12 @@ import { checkChannel } from "../lib/publish-channel.ts";
 import {
   approve, enqueue, getItem, isAuto, itemReady, itemTexts, lanesOf, ownLane, publishMore, putLane, refuse, release, syncQueue, targetsOf, type QueueItem,
 } from "../lib/publish-queue.ts";
+import { answerRenames, renamedByHand, renamesOf } from "../lib/publish-rename.ts";
 import {
-  accessToken, APPS, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORM_LINKS, PLATFORMS, platformReady,
+  accessToken, APPS, canEdit, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORM_LINKS, PLATFORMS, platformReady,
   postTexts, publishEnabled, PublishError, saveAccount, type Platform, type PublicationRow,
 } from "../lib/publish.ts";
-import { quranPost, reelReciter, underTitle, wordLinks } from "../lib/publish-caption.ts";
+import { JOB_RECITER, quranPost, reelReciter, underTitle, wordLinks } from "../lib/publish-caption.ts";
 import { cleanSite, cleanTemplate, defaultTemplate, loadTemplate, SAMPLE_REEL, saveTemplate, templateOf, type PostTemplate } from "../lib/publish-template.ts";
 import { presign } from "../lib/r2.ts";
 import { escapeHtml } from "../lib/telegram.ts";
@@ -44,13 +45,13 @@ function reelFacts(r: { duration_sec: number | null; format: string | null; outp
   return { sec: r.duration_sec, format: r.format ?? "9:16", short: isShorts(r.duration_sec, r.format), issues };
 }
 
-interface JobBits { job_id: string; duration_sec: number | null; output_bytes: number | null; output_key: string | null; text_spec: string | null; format: string | null; project_title: string | null; made?: number }
+interface JobBits { job_id: string; duration_sec: number | null; output_bytes: number | null; output_key: string | null; text_spec: string | null; format: string | null; project_title: string | null; made?: number; reciter_now?: string | null }
 
 async function view(env: Env, uid: number) {
   const items = await syncQueue(env, uid);
-  const [accounts, lanes, auto, posts, ready, out, removed, { tpl, shown: template }] = await Promise.all([
+  const [accounts, lanes, auto, posts, ready, out, removed, { tpl, shown: template }, renames] = await Promise.all([
     listAccounts(env, uid), lanesOf(env, uid), isAuto(env, uid), postNumbers(env, uid), readyReels(env, uid), outReels(env, uid), removedCount(env, uid),
-    loadTemplate(env, uid),
+    loadTemplate(env, uid), renamesOf(env, uid),
   ]);
   const own = ownLane(uid);
   const laneName = (id: string, postId: string | null) => {
@@ -71,12 +72,14 @@ async function view(env: Env, uid: number) {
   const used = new Set(items.map((q) => q.lane));
   return {
     auto, now: Date.now(), template,
+    // The reels that are out with a reciter's old name in the description.
+    renames,
     platforms: PLATFORMS.map((p) => {
       const a = accounts.find((x) => x.platform === p);
       return {
         id: p, name: PLATFORM_NAMES[p], ready: platformReady(env, p), connected: Boolean(a), account: a?.account_name ?? null, handle: a?.handle ?? null,
         on: a ? a.enabled === 1 : false, reauth: Boolean(a?.error),
-        ...(p === "youtube" ? { privacy: a?.privacy ?? "public" } : {}),
+        ...(p === "youtube" ? { privacy: a?.privacy ?? "public", edit: canEdit(a) } : {}),
         ...(p === "pinterest" ? { board: a?.board_id ? { id: a.board_id, name: a.board_name ?? "" } : null, trial: APPS.pinterest.trial } : {}),
       };
     }),
@@ -113,7 +116,7 @@ const isHidden = `EXISTS (SELECT 1 FROM publish_hidden h WHERE h.job_id = j.id)`
 /** «Готовые», or with `hidden` the ones the person took out of there («Убранные», Mi 2026-12-23); a new version comes back. */
 async function readyReels(env: Env, uid: number, hidden = false): Promise<JobBits[]> {
   return (await env.DB.prepare(
-    `SELECT j.id AS job_id, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, j.created_at AS made
+    `SELECT j.id AS job_id, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, j.created_at AS made, ${JOB_RECITER}
        ${FINISHED} AND ${hidden ? "" : "NOT "}${isHidden} ORDER BY j.created_at DESC LIMIT ?2`,
   ).bind(uid, hidden ? HIDDEN_MAX : READY_MAX).all<JobBits>()).results;
 }
@@ -125,7 +128,7 @@ type OutRow = PublicationRow & JobBits & { own_title: string | null; description
 /** What went out (and what is on its way or failed), by reel; for a platform only its last word. */
 async function outReels(env: Env, uid: number): Promise<{ rows: OutRow[] }[]> {
   const rows = (await env.DB.prepare(
-    `SELECT b.*, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title,
+    `SELECT b.*, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, ${JOB_RECITER},
             q.title AS own_title, q.description, q.lane, q.post_id
        FROM publications b JOIN jobs j ON j.id = b.job_id LEFT JOIN projects p ON p.id = j.project_id LEFT JOIN publish_queue q ON q.id = b.queue_id
       WHERE b.user_id = ? AND b.status IN ('queued', 'uploading', 'done', 'error') ORDER BY b.updated_at DESC LIMIT 100`,
@@ -245,6 +248,28 @@ publish.post("/template/preview", async (c) => {
     return [p, { title: t.title, html: p === "telegram" ? wordLinks(escapeHtml(text)) : escapeHtml(text) }] as const;
   });
   return c.json(Object.fromEntries(texts));
+});
+
+// ---------- a reciter got another name (Mi 2026-12-24) ----------
+
+/** For «Чтецы» in the admin panel: the question right after the name is saved. */
+publish.get("/renames", async (c) => {
+  const uid = c.get("user").id;
+  return c.json({ renames: await renamesOf(c.env, uid), edit: canEdit(await getAccount(c.env, uid, "youtube")) });
+});
+/** «Обновить», «Повторить» or «Не менять» for one reciter. */
+publish.post("/renames", async (c) => {
+  const uid = c.get("user").id;
+  const r = z.object({ reciter: z.string().min(1).max(80), what: z.enum(["go", "again", "skip"]) }).safeParse(await c.req.json().catch(() => null));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  await answerRenames(c.env, uid, r.data.reciter, r.data.what);
+  return c.json(await view(c.env, uid));
+});
+/** «Готово» at a post the person has put right by hand. */
+publish.post("/renames/:id/done", async (c) => {
+  const uid = c.get("user").id;
+  await renamedByHand(c.env, uid, c.req.param("id"));
+  return c.json(await view(c.env, uid));
 });
 
 // ---------- «Готовые» ----------

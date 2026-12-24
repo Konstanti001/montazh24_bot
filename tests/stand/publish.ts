@@ -1,7 +1,8 @@
 // Стенд страницы «Публикации» (/app/publish/): настоящая страница и настоящий API на подставной базе. Соцсети подделаны:
 // загрузка через 4 секунды «выходит», одна площадка отвечает ошибкой. Нужен, чтобы посмотреть экран до выпуска.
-//   node tests/stand/publish.ts [порт] [пусто|мало]
-// Страница: http://localhost:8767/app/publish/ . «пусто» — ни одного аккаунта и ролика. Нужен ffmpeg (кадры роликов).
+//   node tests/stand/publish.ts [порт] [пусто|имя]
+// Страница: http://localhost:8767/app/publish/ . «пусто» — ни одного аккаунта и ролика; «имя» — неизвестный чтец получил
+// имя, когда его ролики уже вышли. Нужен ffmpeg (кадры роликов).
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -38,12 +39,18 @@ function upload(id: string) {
     else db.prepare(`UPDATE publications SET status = 'done', url = ?, remote_id = 'x', updated_at = ? WHERE id = ?`).run(p.platform === "telegram" ? "https://t.me/BASAIR_tafsir/12" : "https://youtube.com/shorts/x", Date.now(), id);
   }, 4000);
 }
+/** Новое имя: Telegram принимает (один пост — нет), YouTube ждёт разрешения, Instagram только руками. */
+const rename = () => void setTimeout(() => {
+  db.prepare(`UPDATE publications SET rename_state = 'left' WHERE rename_state = 'wait' AND platform = 'instagram'`).run();
+  db.prepare(`UPDATE publications SET rename_state = 'left', rename_note = 'В описании не нашлось строки с чтецом: наверное, текст вы меняли сами.' WHERE rename_state = 'wait' AND id = 'rntelegram3'`).run();
+  db.prepare(`UPDATE publications SET rename_state = NULL, reciter_name = rename_to WHERE rename_state = 'wait' AND platform = 'telegram'`).run();
+}, 4000);
 const env = {
   DB: { prepare: (sql: string) => stmt(sql), async batch(list: { run(): Promise<unknown> }[]) { const out = []; for (const x of list) out.push(await x.run()); return out; } },
   ADMIN_IDS: String(USER), OWNER_ID: String(USER), TELEGRAM_BOT_TOKEN: "77:x", INTERNAL_SECRET: "stand", PUBLIC_URL: `http://localhost:${port}`,
   GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "g", PINTEREST_APP_SECRET: "p",
   R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "k", R2_SECRET_ACCESS_KEY: "s", R2_BUCKET_NAME: "b",
-  RENDER_QUEUE: { send: async (m: { publishId?: string }) => { if (m.publishId) upload(m.publishId); } },
+  RENDER_QUEUE: { send: async (m: { publishId?: string; rename?: number }) => { if (m.publishId) upload(m.publishId); if (m.rename) rename(); } },
 } as never;
 
 // Кадры: короткие ролики-градиенты (webm: в Chromium без кодеков H.264 mp4 не открывается).
@@ -84,6 +91,16 @@ if (mode !== "пусто") {
   const add = (p: string, st: string, url: string | null, error: string | null, short: number | null) => db.prepare(`INSERT INTO publications (id, user_id, job_id, chat_id, platform, status, url, error, privacy, is_short, checked_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'public', ?, ?, ?, ?)`)
     .run(`b${p}`, USER, out, USER, p, st, url, error, short, short === null ? null : now, now - 9e6, now - 9e6);
   add("youtube", "done", "https://youtube.com/shorts/x", null, 1); add("telegram", "done", "https://t.me/BASAIR_tafsir/11", null, null); add("pinterest", "error", null, "Pinterest не принял файл (500).", null);
+  if (mode === "имя") {
+    // Чтеца узнали, а его ролики уже вышли без имени (Mi 2026-12-24). Площадки «обновляются» за 4 секунды.
+    db.prepare(`INSERT INTO own_reciters (id, name_ru, created_by, created_at) VALUES ('own.neizvestnyy2', 'Мухаммад аль-Лухайдан', ?, ?)`).run(USER, now);
+    for (let k = 1; k <= 12; k++) {
+      const job = reel(`Коран 78:${k}`);
+      db.prepare(`UPDATE jobs SET text_spec = ? WHERE id = ?`).run(JSON.stringify({ quran: { reciter: "own.neizvestnyy2", reciterTitle: { ru: "Неизвестный исполнитель 2" }, ayahs: [{ key: `78:${k}`, n: 5672 + k, ar: "x", tr: "" }] } }), job);
+      for (const p of k > 10 ? ["youtube", "telegram", "instagram"] : ["youtube", "telegram"]) db.prepare(`INSERT INTO publications (id, user_id, job_id, chat_id, platform, status, url, remote_id, privacy, reciter_id, reciter_name, account_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'done', ?, '5', 'public', 'own.neizvestnyy2', '', 'x', ?, ?)`)
+        .run(`rn${p}${k}`, USER, job, USER, p, p === "telegram" ? `https://t.me/BASAIR_tafsir/${k}` : p === "instagram" ? "https://www.instagram.com/reel/x/" : "https://youtube.com/shorts/x", now - 1e7, now - 1e7);
+    }
+  }
 }
 
 const api = new Hono<any>();

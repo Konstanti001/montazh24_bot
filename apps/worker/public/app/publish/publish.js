@@ -152,12 +152,51 @@ const outHtml = () => (D.out.length
     + `<span class="to" style="gap:10px">${r.posts.map((x) => `<span class="st ${x.status === "done" && x.note ? "error" : x.status}" role="img" aria-label="${NAMES[x.platform]}: ${ST[x.status]}">${icon(x.platform, "s")}</span>`).join("")}${r.posts.some((x) => x.status === "error") ? '<span class="bad">есть ошибка</span>' : r.posts.some((x) => x.status !== "done") ? '<span class="warn">публикуется</span>' : ""}</span></span></button>`).join("")}</div>`
   : `<p class="empty">Пока ничего не вышло. Здесь появятся ролики со ссылками на каждую площадку.</p>`);
 
+// ---------- чтец получил другое имя (Mi 2026-12-24: «чтобы описание менялось») ----------
+const plural = (n, one, many) => (n % 10 === 1 && n % 100 !== 11 ? one : many);
+const EDITS = ["youtube", "telegram"];
+const counts = (o) => D.platforms.filter((p) => o[p.id]).map((p) => `<span class="cnt">${icon(p.id, "s")}${o[p.id]}</span>`).join("");
+/** У YouTube нужно отдельное право менять описания: его даёт только человек на странице Google. */
+const needsRight = (g) => Boolean(g.wait.youtube) && !plat("youtube").edit;
+function renameHtml(g) {
+  const was = g.from.filter(Boolean).map((x) => `«${x}»`).join(", "), n = g.reels;
+  const about = n ? `У ${n} ${plural(n, "вышедшего ролика", "вышедших роликов")} в описании ${was ? `ещё ${was}` : "имени пока нет"}.` : "";
+  const byHand = D.platforms.filter((p) => g.fresh[p.id] && !EDITS.includes(p.id)).map((p) => NAMES[p.id]).join(" и ");
+  const going = Object.fromEntries(Object.entries(g.wait).filter(([p]) => p !== "youtube" || !needsRight(g)));
+  return `<div class="grp rn"><div class="li"><span class="nm">${g.to ? `Чтец теперь ${name(g.to)}` : "Чтец теперь без имени"}${about ? `<small>${esc(about)}${byHand ? ` ${esc(byHand)}: здесь боту менять подпись нельзя, дам ссылки и готовую строку.` : ""}</small>` : ""}</span></div>`
+    + (n ? `<div class="li ask"><span class="cnts">${counts(g.fresh)}</span><span class="two-b"><button type="button" class="pill" data-rn="skip" data-of="${esc(g.reciter)}">Не менять</button><button type="button" class="pill gold" data-rn="go" data-of="${esc(g.reciter)}">Обновить</button></span></div>` : "")
+    + (Object.keys(going).length ? `<div class="li"><span class="nm">Обновляю описания</span><span class="val cnts">${counts(going)}</span></div>` : "")
+    + (needsRight(g) ? `<div class="li acc">${icon("youtube")}<span class="nm">Нужно разрешение<small>${g.wait.youtube} ${plural(g.wait.youtube, "описание ждёт", "описаний ждут")}</small></span><button type="button" class="pill gold" data-acc="youtube">Разрешить</button></div>` : "")
+    + (g.left.length ? `<button type="button" class="li" data-hand="${esc(g.reciter)}"><span class="nm">Поправить самому</span><span class="val">${g.left.length}</span>${chev}</button>` : "") + `</div>`;
+}
+/** Что бот поправить не смог: ссылка на пост, готовая строка и «Поправлено» у каждого. */
+function openByHand(reciter) {
+  const now = () => D.renames.find((x) => x.reciter === reciter);
+  openSheet("Поправить самому", () => {
+    const g = now();
+    if (!g?.left.length) return null;
+    return (g.to ? `<div class="grp" style="margin-top:8px"><div class="li"><span class="nm">Чтец: ${name(g.to)}</span><button type="button" class="pill" data-copy>Копировать</button></div></div><div class="note">Эту строку вставьте в описание${g.from.some(Boolean) ? " вместо прежней" : ""}.</div>`
+      : `<div class="note" style="font-size:15px">Уберите из описания имя чтеца.</div>`)
+      + `<div class="sec">Ролики</div><div class="grp">${g.left.map((x) => `<div class="li hand">${icon(x.platform)}<span class="nm">${name(x.title)}<small>${esc(x.note || `${NAMES[x.platform]} не даёт боту менять подпись.`)}</small>`
+        + `<span class="acts">${x.url ? `<a class="pill go" href="${esc(x.url)}" target="_blank" rel="noopener">Открыть</a>` : ""}<button type="button" class="pill" data-did="${esc(x.id)}">Поправлено</button></span></span></div>`).join("")}</div>`
+      + (g.left.some((x) => EDITS.includes(x.platform)) ? `<button type="button" class="gl" data-again>Пусть бот попробует ещё раз</button>` : "")
+      + `<button type="button" class="gl red" data-skip>Больше не напоминать</button>`;
+  }, (box) => {
+    const post = (what, ok) => run(api("/renames", { method: "POST", body: { reciter, what } }), ok).catch(quiet);
+    outLinks(box);
+    on(box, "[data-copy]", async () => { try { await navigator.clipboard.writeText(`Чтец: ${now().to}`); toast("Скопировано"); } catch { toast("Не скопировалось: выделите строку пальцем"); } });
+    on(box, "[data-did]", (b) => { b.disabled = true; run(api(`/renames/${b.dataset.did}/done`, { method: "POST" })).catch(quiet); });
+    on(box, "[data-again]", (b) => { b.disabled = true; post("again", "Пробую ещё раз"); });
+    on(box, "[data-skip]", (b) => { b.disabled = true; post("skip"); });
+  });
+}
+
 function paint() {
   const n = D.queue.length, on = defaults();
   const state = D.auto ? (on.length ? "Ролики выходят сами в своё время" : '<span class="warn">Не включена ни одна площадка</span>') : "Выключено: сами ролики не выходят";
   accOpen ??= !conn().length || D.platforms.some((p) => p.reauth);
   const live = conn();
-  root.innerHTML = `<h1>Публикации</h1>`
+  root.innerHTML = `<h1>Публикации</h1>` + D.renames.map(renameHtml).join("")
     + `<div class="grp" style="margin-top:8px"><div class="li acc"><span class="nm">Публиковать по расписанию<small style="white-space:normal">${state}</small></span>${sw(D.auto, "Публиковать по расписанию", 'id="auto"')}</div>`
     + `<button type="button" class="li" data-tpl><span class="nm">Шаблон описания<small>что бот пишет под каждым роликом</small></span>${chev}</button></div>`
     + `<div class="grp fold${accOpen ? " open" : ""}" id="accs"><button type="button" class="li fold-h" aria-expanded="${accOpen ? "true" : "false"}"><span class="nm">Площадки</span>`
@@ -187,6 +226,12 @@ root.addEventListener("click", (e) => {
   }
   if (d.ok) { b.disabled = true; return void run(api(`/queue/${d.ok}/approve`, { method: "POST" }), "Одобрено: ролик встал в расписание").catch(quiet); }
   if (b.id === "okAll") return void okAll(b);
+  if (d.rn) {
+    const waits = D.renames.find((g) => g.reciter === d.of)?.fresh.youtube && !plat("youtube").edit;
+    b.disabled = true;
+    return void run(api("/renames", { method: "POST", body: { reciter: d.of, what: d.rn } }), d.rn !== "go" ? "Описания остались как были" : waits ? "Для YouTube нужно ваше разрешение: кнопка «Разрешить»" : "Обновляю. Итог придёт в чат").catch(quiet);
+  }
+  if (d.hand) return openByHand(d.hand);
   if (d.acc) return openAccount(d.acc);
   if ("tpl" in d) return openTemplate();
   if (d.on) { flip(b); return void run(api(`/accounts/${d.on}`, { method: "PUT", body: { on: b.getAttribute("aria-checked") === "true" } })).catch(quiet); }
@@ -268,6 +313,9 @@ function openSheet(title, draw, wire) {
   return me;
 }
 const on = (box, sel, fn) => { for (const b of box.querySelectorAll(sel)) b.onclick = () => fn(b); };
+
+/** Ссылки на площадки открывает Telegram: сама страница остаётся на месте. */
+function outLinks(box) { for (const a of box.querySelectorAll("a.go")) a.onclick = (e) => { if (tg?.initData && tg.openLink) { e.preventDefault(); if (/^https:\/\/t\.me\//.test(a.href) && tg.openTelegramLink) tg.openTelegramLink(a.href); else tg.openLink(a.href); } }; }
 
 /** Закрыть шторку и показать вкладку, куда ушёл ролик. */
 const show = (id) => { tab = id; sheet?.close(); paint(); };
@@ -462,7 +510,7 @@ function openOut(jobId) {
   }, (box) => {
     const r = now();
     playWire(box, r);
-    for (const a of box.querySelectorAll("a.go")) a.onclick = (e) => { if (tg?.initData && tg.openLink) { e.preventDefault(); if (/^https:\/\/t\.me\//.test(a.href) && tg.openTelegramLink) tg.openTelegramLink(a.href); else tg.openLink(a.href); } };
+    outLinks(box);
     on(box, "[data-more]", async (b) => {
       const p = b.dataset.more;
       if (!(await ask(`Опубликовать этот ролик в ${NAMES[p]} сейчас?`))) return;
@@ -499,15 +547,18 @@ function openAccount(id) {
     const p = plat(id), live = p.connected && !p.reauth;
     const head = `<div class="grp"><div class="li acc">${icon(id, p.connected ? "" : "off")}<span class="nm">${esc(p.account || NAMES[id])}<small style="white-space:normal">${live && p.handle ? esc(p.handle.startsWith("@") ? p.handle : `@${p.handle}`) : accLine(p)}</small></span></div>`
       + (live ? `<div class="li"><span class="nm">Публиковать сюда<small>новые ролики из очереди</small></span>${sw(p.on, `Публиковать в ${NAMES[id]}`, "data-flip")}</div>` : "")
-      + (live && id === "youtube" ? `<label class="li"><span class="nm">Кто увидит</span><select data-privacy><option value="public"${p.privacy === "public" ? " selected" : ""}>Все</option><option value="unlisted"${p.privacy === "unlisted" ? " selected" : ""}>Только по ссылке</option></select></label>` : "")
+      + (live && id === "youtube" ? `<label class="li"><span class="nm">Кто увидит</span><select data-privacy><option value="public"${p.privacy === "public" ? " selected" : ""}>Все</option><option value="unlisted"${p.privacy === "unlisted" ? " selected" : ""}>Только по ссылке</option></select></label>`
+        + `<div class="li"><span class="nm">Менять описания<small>новое имя чтеца в вышедших роликах</small></span>${p.edit ? '<span class="val">Можно</span>' : ""}</div>` : "")
       + (live && id === "pinterest" ? `<label class="li"><span class="nm">Доска</span><select data-board>${boards ? `${p.board ? "" : '<option value="">Выберите</option>'}${boards.map((b) => `<option value="${esc(b.id)}"${p.board?.id === b.id ? " selected" : ""}>${esc(b.name)}</option>`).join("")}<option value="+">Новая доска…</option>` : `<option value="">${esc(boardsErr ? "Не загрузились" : p.board?.name || "Загружаю…")}</option>`}</select></label>` : "") + `</div>`;
     const chan = `<div class="sec">${live ? "Другой канал" : "Канал"}</div>${live ? "" : `<ol class="how"><li>Откройте свой канал → «Управление» → «Администраторы».</li><li>Добавьте @montazh24_bot и оставьте право публиковать сообщения.</li><li>Впишите адрес канала сюда.</li></ol>`}`
       + `<div class="grp" style="margin-top:8px"><label class="li"><input type="text" data-chan style="text-align:left" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@адрес_канала" value="${esc(typed ?? "")}" aria-label="Адрес канала" /></label></div><button type="button" class="${live ? "gl" : "make"}" data-chango>Подключить канал</button>`;
+    // Новое право на том же аккаунте: сначала слова, потом кнопка — страница Google пугает словом «удаление».
+    const right = id === "youtube" && live && !p.edit ? `<div class="note" style="font-size:15px">Чтобы бот вписывал новое имя чтеца в вышедшие ролики, нужно ещё одно разрешение. Войдите в тот же аккаунт и отметьте все галочки. Google назовёт право «просмотр, изменение и удаление видео»: отдельного права на одно описание у него нет. Бот меняет только имя чтеца и ничего не удаляет. Если Google напишет «приложение не проверено», нажмите «Дополнительные настройки» → «Перейти».</div><button type="button" class="make" data-go>Разрешить менять описания</button>` : "";
     const note = id === "youtube" ? `<div class="note">Отдельной кнопки «Shorts» у YouTube нет: вертикальный ролик до 3 минут он сам показывает в Shorts. У каждого ролика в очереди стоит отметка, а через 15 минут после выхода бот проверяет её на YouTube.</div>`
       : id === "pinterest" && p.trial && p.connected ? '<div class="note">Пробный режим Pinterest: пины видите только вы, пока Pinterest не даст приложению полный доступ.</div>' : id === "telegram" && live ? '<div class="note">Бот выкладывает ролик с названием и текстом. Файл до 50 МБ.</div>' : "";
     if (id === "telegram") return head + note + chan + (p.connected ? `<button type="button" class="gl red" data-off>Отключить</button>` : "");
     if (!p.ready) return head + `<div class="sec">Как подключить</div><ol class="how"><li>Откройте ${KEYS[id][0]}.</li><li>Скопируйте ${KEYS[id][1].length > 1 ? "ключи" : "ключ"} в GitHub → Settings → Secrets под ${KEYS[id][1].length > 1 ? "именами" : "именем"} ${KEYS[id][1].join(" и ")}.</li><li>Скажите Claude в чате проекта: он перезапустит выпуск, и здесь появится «Подключить».</li></ol>`;
-    return head + note + (p.connected && !p.reauth ? "" : `<div class="note" style="font-size:15px">${HOW[id]}</div>`)
+    return head + right + note + (p.connected && !p.reauth ? "" : `<div class="note" style="font-size:15px">${HOW[id]}</div>`)
       + `<button type="button" class="${live ? "gl" : "make"}" data-go>${live ? "Войти заново или сменить аккаунт" : `Войти в ${NAMES[id]}`}</button>`
       + (p.connected ? `<button type="button" class="gl red" data-off>Отключить</button>` : "");
   };
@@ -540,7 +591,7 @@ function openAccount(id) {
 }
 
 // ---------- открытие и обновление ----------
-const busy = () => D && (D.queue.some((r) => !r.ready) || D.out.some((r) => r.posts.some((x) => x.status === "queued" || x.status === "uploading")));
+const busy = () => D && (D.renames.some((g) => Object.keys(g.wait).length > (needsRight(g) ? 1 : 0)) || D.queue.some((r) => !r.ready) || D.out.some((r) => r.posts.some((x) => x.status === "queued" || x.status === "uploading")));
 let refreshing = false;
 async function refresh() {
   if (refreshing || document.hidden || !D) return;
