@@ -6,19 +6,24 @@
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
 
-  // Страница проверки постов (Mini App бота канала)
+  // Страница проверки постов (Mini App, открывается из бота сайта Mi)
   "assets": { "directory": "./public", "binding": "ASSETS" },
 
   "d1_databases": [
     { "binding": "DB", "database_name": "news-kanal", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }
   ],
+  // Правки постов словами: строго по одной (вторая правка ложится на итог первой), со второй неудачи бросаем (Mi напишет ещё раз).
+  "queues": {
+    "producers": [{ "binding": "EDITS", "queue": "news-kanal-edits" }],
+    "consumers": [{ "queue": "news-kanal-edits", "max_batch_size": 1, "max_batch_timeout": 0, "max_retries": 1, "max_concurrency": 1 }]
+  },
   // Каждые 10 минут tick() сам решает, что пора делать: собрать новости раз в день, выпустить пост по расписанию.
   "triggers": { "crons": ["*/10 * * * *"] },
 
   "vars": {
     "PUBLIC_URL": "https://REPLACE.workers.dev",
-    // Telegram ID Mi: страница проверки открывается только ему (тот же, что OWNER_TG_ID в apps/worker/src/lib/db.ts)
-    "OWNER_TG_ID": "6568843772"
+    // Канал подключается сам, когда бот стал в нём администратором
+    "CHANNEL": "@VibeCoding_24"
   }
-  // Секреты: NEWS_BOT_TOKEN (бот канала), ANTHROPIC_API_KEY. Ставит scripts/news-deploy.sh.
+  // Секрет один: ANTHROPIC_API_KEY. Ставит scripts/news-deploy.sh.
 }

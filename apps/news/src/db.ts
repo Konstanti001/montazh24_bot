@@ -54,6 +54,7 @@ export async function forgetItems(env: Env, before: number): Promise<void> {
 // ---------- посты ----------
 
 export interface PostRow {
+  chat_message: number | null; prev: string | null;
   id: number; rubric: Rubric; title: string; body: string; source_label: string | null; source_url: string | null; item_id: string | null; idea: string | null;
   status: "draft" | "publishing" | "published" | "rejected" | "unsure"; warning: string | null; edited: number; message_id: number | null; url: string | null; created_at: number; published_at: number | null;
 }

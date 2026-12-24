@@ -1,11 +1,12 @@
 import type { Env } from "./env.ts";
 import { addPost, bestItem, claim, countPosts, endRun, forgetItems, getPost, getSetting, listPosts, movePost, newItems, saveItems, saveScores, setItem, setSetting, startRun, usedIdeas, writtenTitles, type PostRow } from "./db.ts";
-import { getChannel, messageUrl, sendDraft, telegram, UserError, type Tg } from "./channel.ts";
+import { showNew, sync } from "./chat.ts";
+import { connectChannel, messageUrl, site, SiteError, UserError, type Channel, type Site, type Who } from "./channel.ts";
 import { IDEAS } from "./ideas.ts";
 import { AskError, claude, type Ask } from "./llm.ts";
-import { renderHtml } from "./post.ts";
+import { escapeHtml, renderHtml } from "./post.ts";
 import { FRESH_DAYS, readAll, readDetails, type Fetch } from "./sources.ts";
-import { FIT_SCORE, pickNews, writeIdea, writeNews, writeStory, type Draft } from "./write.ts";
+import { FIT_SCORE, pickNews, writeIdea, writeNews, writeStory } from "./write.ts";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 /** 07:00 UTC = 10:00 по Москве: собрать новости. 09:00 UTC = 12:00 по Москве: автовыход, если Mi его включит. */
@@ -14,15 +15,10 @@ export const COLLECT_HOUR = 7, AUTO_HOUR = 9;
 export const MAX_WAITING = 6;
 const NEWS_PER_WEEK = 3, IDEAS_PER_WEEK = 1;
 
-export interface Deps { now: () => number; fetcher: Fetch; ask: Ask | null; tg: Tg | null }
-export const realDeps = (env: Env): Deps => ({ now: () => Date.now(), fetcher: (u, i) => fetch(u, i), ask: env.ANTHROPIC_API_KEY ? claude(env) : null, tg: telegram(env) });
+export interface Deps { now: () => number; fetcher: Fetch; ask: Ask | null; site: Site }
+export const realDeps = (env: Env): Deps => ({ now: () => Date.now(), fetcher: (u, i) => fetch(u, i), ask: env.ANTHROPIC_API_KEY ? claude(env) : null, site: site(env) });
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-
-async function keep(env: Env, d: Deps, draft: Draft, from: { itemId?: string; idea?: string }): Promise<string | null> {
-  await addPost(env, draft, d.now(), from);
-  try { if (d.tg) await sendDraft(env, d.tg, draft); return null; } catch (e) { return `Черновик не дошёл в Telegram: ${String((e as Error).message).slice(0, 120)}`; }
-}
 
 /** Прочитать ленты, отобрать, написать не больше одной новости и одной идеи. Пост попадает только на проверку. */
 export async function collect(env: Env, d: Deps, kind: "collect" | "manual"): Promise<void> {
@@ -52,8 +48,7 @@ export async function collect(env: Env, d: Deps, kind: "collect" | "manual"): Pr
         const w = await count(writeNews(d.ask, item, await readDetails(d.fetcher, item)));
         if ("skip" in w) { await setItem(env, item.id, "skip", w.skip); continue; }
         await setItem(env, item.id, "used");
-        const err = await keep(env, d, w.draft, { itemId: item.id });
-        if (err) notes.push(err);
+        await addPost(env, w.draft, d.now(), { itemId: item.id });
         made++;
         break;
       }
@@ -62,7 +57,7 @@ export async function collect(env: Env, d: Deps, kind: "collect" | "manual"): Pr
       const used = await usedIdeas(env), idea = IDEAS.find((i) => !used.has(i.key));
       if (idea) {
         const w = await count(writeIdea(d.ask, idea.topic));
-        if ("draft" in w) { const err = await keep(env, d, w.draft, { idea: idea.key }); if (err) notes.push(err); made++; }
+        if ("draft" in w) { await addPost(env, w.draft, d.now(), { idea: idea.key }); made++; }
       }
     }
   } catch (e) {
@@ -94,25 +89,20 @@ export async function story(env: Env, d: Deps, words: string): Promise<number> {
 
 /** Пост в канал. Нажали дважды или совпало с автовыходом: в канал уйдёт один раз. */
 export async function publish(env: Env, d: Deps, id: number): Promise<PostRow> {
-  const ch = await getChannel(env);
-  if (!d.tg) throw new UserError("Бот канала пока не подключён");
+  const ch = (await d.site("who", {})).channel;
   if (!ch) throw new UserError("Сначала подключите канал");
   const post = await getPost(env, id);
   if (!post) throw new UserError("Такого поста нет");
   if (!(await movePost(env, id, "draft", "publishing"))) throw new UserError(post.status === "published" ? "Этот пост уже в канале" : "Этот пост сейчас не на проверке");
   let messageId: number;
   try {
-    const m = await d.tg.call<{ message_id: number }>("sendMessage", {
-      chat_id: ch.id, text: renderHtml({ title: post.title, body: post.body, sourceLabel: post.source_label, sourceUrl: post.source_url }),
-      parse_mode: "HTML", link_preview_options: { is_disabled: true },
-    });
-    messageId = m.message_id;
+    messageId = (await d.site("publish", { html: renderHtml({ title: post.title, body: post.body, sourceLabel: post.source_label, sourceUrl: post.source_url }) })).message;
   } catch (e) {
     const why = String((e as Error)?.message ?? e);
-    // Telegram ответил отказом: в канал ничего не вышло. Иначе связь оборвалась, и пост мог выйти: второй раз сам не шлём.
-    if (/^Telegram sendMessage:(?!.*(?:Internal|Gateway|Timeout))/i.test(why)) {
+    // Отказ: в канал ничего не вышло. Иначе связь оборвалась, и пост мог выйти: второй раз сам не шлём.
+    if (e instanceof SiteError && e.refused) {
       await movePost(env, id, "publishing", "draft");
-      throw new UserError(/not enough rights|kicked|not found|not a member|administrator/i.test(why) ? "Бот больше не может писать в канал. Проверьте, что он администратор с правом публиковать." : `Telegram не принял пост: ${why.slice(22, 180)}`);
+      throw new UserError(/not enough rights|kicked|not found|not a member|administrator/i.test(why) ? "Бот больше не может писать в канал. Проверьте, что он администратор с правом публиковать." : `Telegram не принял пост: ${why.slice(0, 160)}`);
     }
     await movePost(env, id, "publishing", "unsure");
     throw new UserError("Telegram не ответил. Посмотрите в канале, вышел ли пост: сам второй раз не отправлю.");
@@ -129,24 +119,42 @@ export async function settle(env: Env, id: number, out: boolean, now: number): P
 
 /** Автовыход: выключен, пока Mi не включит. Не больше поста в день, без замечаний, и у Mi было три часа посмотреть. */
 export async function autoPublish(env: Env, d: Deps): Promise<number | null> {
-  if ((await getSetting(env, "auto")) !== "1" || !d.tg || !(await getChannel(env))) return null;
+  if ((await getSetting(env, "auto")) !== "1" || !(await d.site("who", {})).channel) return null;
   const now = d.now();
   const last = (await listPosts(env, ["published"], 1))[0];
   if (last?.published_at && now - last.published_at < 20 * HOUR) return null;
   const next = await env.DB.prepare("SELECT id FROM posts WHERE status = 'draft' AND warning IS NULL AND rubric <> 'story' AND created_at BETWEEN ? AND ? ORDER BY created_at LIMIT 1")
     .bind(now - FRESH_DAYS * DAY, now - 3 * HOUR).first<{ id: number }>();
   if (!next || !(await claim(env, "auto_day", day(now)))) return null;
-  await publish(env, d, next.id);
+  try { await publish(env, d, next.id); } finally { await sync(env, d, next.id); }
   return next.id;
 }
 
-/**
- * Каждые 10 минут. Деньги на нейросеть не тратим, пока бот не подключён и Mi ни разу не открыл страницу: проверять
- * посты было бы некому.
- */
+/** Канал из настроек выпуска (`CHANNEL`) подключаем сами, как только бот стал в нём администратором. */
+export async function ensureChannel(env: Env, s: Site, who: Who): Promise<{ channel: Channel | null; why: string }> {
+  if (who.channel || !who.owner || !env.CHANNEL) return { channel: who.channel, why: "" };
+  try { return { channel: await connectChannel(s, env.CHANNEL), why: "" }; } catch (e) { return { channel: null, why: (e as Error).message }; }
+}
+
+/** Один раз, когда у бота появился владелец: кнопка меню «Посты» в его чате и письмо, как проверять посты. */
+export async function greet(env: Env, d: Deps): Promise<boolean> {
+  if (await getSetting(env, "greeted")) return false;
+  const who = await d.site("who", {});
+  if (!who.owner) return false;
+  const { channel, why } = await ensureChannel(env, d.site, who);
+  await d.site("menu", { button: { text: "Посты", url: `${env.PUBLIC_URL}/` } });
+  await d.site("message", {
+    html: `${channel ? `Канал «${escapeHtml(channel.title)}» подключён.` : `Канал пока не подключён. ${escapeHtml(why)}`.trim()}\n\nПосты на проверку буду присылать сюда. Каждый выглядит так же, как в канале. «Опубликовать» сразу отправит его в канал, «Изменить пост» спросит, что поправить. Без вашей кнопки в канал ничего не уйдёт.`,
+  });
+  await setSetting(env, "greeted", String(who.owner));
+  return true;
+}
+
+/** Каждые 10 минут. Деньги на нейросеть не тратим, пока у бота нет владельца: проверять посты было бы некому. */
 export async function tick(env: Env, d: Deps): Promise<string[]> {
   const did: string[] = [], now = d.now(), hour = new Date(now).getUTCHours();
-  if (d.tg && d.ask && await getSetting(env, "opened")) {
+  if (await greet(env, d).catch((e: Error) => { console.log("greet:", e.message); return false; })) did.push("greet");
+  if (d.ask && await getSetting(env, "greeted")) {
     if ((await getSetting(env, "want")) === "1") {
       await setSetting(env, "want", "0");
       await collect(env, d, "manual");
@@ -156,6 +164,7 @@ export async function tick(env: Env, d: Deps): Promise<string[]> {
       did.push("collect");
     }
   }
+  if (await showNew(env, d).catch((e: Error) => { console.log("show:", e.message); return 0; })) did.push("show");
   if (hour >= AUTO_HOUR && hour < 18) {
     const id = await autoPublish(env, d).catch((e: Error) => { console.log("auto:", e.message); return null; });
     if (id) did.push("auto");
