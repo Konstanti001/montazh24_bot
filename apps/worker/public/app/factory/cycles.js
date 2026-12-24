@@ -146,9 +146,11 @@ function showThreads() {
   });
 }
 /** Как резать чтение (Mi 2026-12-23: «по руку, по темам или другим вариантом из имеющихся разбивок»). */
-const CUTS = [["ruku", "По руку"], ["themes", "По темам"], ["1", "По 1 аяту"], ["2", "По 2 аята"], ["3", "По 3 аята"], ["5", "По 5 аятов"], ["10", "По 10 аятов"]];
+// «По темам» (Mi 2026-12-24: «начать публикацию Корана по темам») — короткие темы внутри руку, одна тема = один ролик.
+const CUTS = [["topics", "По темам"], ["ruku", "По руку"], ["themes", "По большим отрывкам"], ["1", "По 1 аяту"], ["2", "По 2 аята"], ["3", "По 3 аята"], ["5", "По 5 аятов"], ["10", "По 10 аятов"]];
 const cutVal = (s) => (s.cut === "ayahs" ? String(s.stepN) : s.cut || "ruku");
-const cutOf = (v) => (v === "ruku" || v === "themes" ? { cut: v } : { cut: "ayahs", stepN: Number(v) });
+const WHOLE_CUTS = ["ruku", "themes", "topics"];
+const cutOf = (v) => (WHOLE_CUTS.includes(v) ? { cut: v } : { cut: "ayahs", stepN: Number(v) });
 const READ_NAME = "Чтение Корана";
 const toggle = (id, on, title, sub) => `<label class="li"><span class="nm">${title}${sub ? `<small>${sub}</small>` : ""}</span><input id="${id}" type="checkbox" class="sw"${on ? " checked" : ""} /></label>`;
 /**
@@ -178,7 +180,7 @@ async function showNewThread() {
     + `<label class="li"><span class="nm">С аята</span><input id="sAyah" type="number" inputmode="numeric" min="1" max="286" value="1" /></label>`
     + `<label class="li"><span class="nm">Закончить на суре</span><select id="eSurah">${opt([["", "до конца Корана"], ...surahs], "")}</select></label>`
     + `<label class="li"><span class="nm">На аяте</span><input id="eAyah" type="number" inputmode="numeric" min="1" max="286" value="" placeholder="конец" /></label>`
-    + `<label class="li"><span class="nm">Нарезка</span><select id="nCut">${opt(CUTS, "ruku")}</select><select id="nStep" style="display:none">${opt(STEPS, d.step === "ayahs" ? String(d.stepN) : d.step)}</select></label></div>`
+    + `<label class="li"><span class="nm">Нарезка</span><select id="nCut">${opt(CUTS, "topics")}</select><select id="nStep" style="display:none">${opt(STEPS, d.step === "ayahs" ? String(d.stepN) : d.step)}</select></label></div>`
     + `<div class="note" id="cutNote"></div>`
     + `<div class="sec">Расписание</div><div class="grp">`
     + `<label class="li"><span class="nm">Роликов в день</span><select id="perDay">${opt([[1, "1"], [2, "2"]], 1)}</select></label>`
@@ -202,7 +204,8 @@ async function showNewThread() {
     const cut = $("nCut").value;
     $("cutNote").textContent = !read ? "Руку — смысловой отрывок суры. «По темам»: ИИ делит руку на темы, на каждую тему свой ролик до 3 минут."
       : cut === "ruku" ? "Руку — смысловой отрывок суры. Короткая сура идёт одним роликом целиком."
-        : cut === "themes" ? "Отрывки по темам из тафсира аз-Зухайли. Короткая сура идёт одним роликом целиком." : "";
+        : cut === "topics" ? "Одна тема — один ролик, обычно короче минуты. Темы те же, что в «Аятах по темам»."
+          : cut === "themes" ? "Большие отрывки по тафсиру аз-Зухайли. Короткая сура идёт одним роликом целиком." : "";
     const j = Number($("juz").value), sS = Number($("sSurah").value);
     $("newName").placeholder = read ? `${READ_NAME}: ${j ? `джуз ${j}` : `с суры ${M.surahs[sS - 1].name}`}` : "Джуз Амма";
   };
@@ -531,7 +534,7 @@ async function showCycle(id) {
     return {
       ...s, ...ayahsOf(M), ...planOf(), ...(read ? cutOf($("cut").value) : {}), auto: read && $("auto").checked, check: $("check").checked,
       mode: $("mode").value, tags: [...tags], prompt: $("prompt").value.trim(), level: $("level").value, words: Number($("words").value), maxChars: Number($("maxChars").value) || 1500,
-      ...(read && $("cut").value !== "ruku" && $("cut").value !== "themes" ? { step: "ruku" } : { step: step === "ruku" || step === "themes" ? step : "ayahs", stepN: step === "ruku" || step === "themes" ? 1 : Number(step) }),
+      ...(read && !WHOLE_CUTS.includes($("cut").value) ? { step: "ruku" } : { step: step === "ruku" || step === "themes" ? step : "ayahs", stepN: step === "ruku" || step === "themes" ? 1 : Number(step) }),
       books: booksTouched ? picked() : [], lessonBooks: [...root.querySelectorAll("[data-lesson]")].filter((b) => b.checked).map((b) => b.dataset.lesson),
       once: null, read, lib: $("lib").checked,
     };

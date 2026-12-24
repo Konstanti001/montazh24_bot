@@ -346,3 +346,25 @@ test("нарезка треда чтения (Mi 2026-12-23): по руку, п�
   // Прежние треды чтения (без `cut`) идут по руку, как шли.
   assert.deepEqual(nextUnit({ surah: 78, ayah: 1 }, read), nextUnit({ surah: 78, ayah: 1 }, { ...read, cut: "ruku" as const }));
 });
+
+test("тред «по темам» (Mi 2026-12-24): одна короткая тема — один ролик, с правками тем из приложения; короткая сура тоже по темам", async () => {
+  const { topicAt } = await import("./factory.ts");
+  const read = { step: "ruku" as const, stepN: 1, end: null, read: true, cut: "topics" as const };
+  // Ан-Наба в нашем делении: 1–5, 6–16, 17–20, 21–30, 31–36, 37–40.
+  const walk: [number, number][] = [];
+  let at: { surah: number; ayah: number } | null = { surah: 78, ayah: 1 };
+  while (at && at.surah === 78) { const step: { from: number; to: number; next: { surah: number; ayah: number } | null } = nextUnit(at, read)!; walk.push([step.from, step.to]); at = step.next; }
+  assert.deepEqual(walk, [[1, 5], [6, 16], [17, 20], [21, 30], [31, 36], [37, 40]]);
+  assert.equal(topicAt(78, 3)?.name, "Спор о великой вести");
+  assert.equal(topicAt(78, 40)?.name, "Когда встанут Дух и ангелы");
+  // Правка Mi в приложении сильнее нашего деления: первый руку Ан-Наба поделён иначе.
+  const r = (await import("./quran-themes.ts")).rukuOf(78, 1);
+  const edits = new Map([[r, [[1, "Весть"], [12, "Небо"]] as [number, string][]]]);
+  assert.deepEqual(nextUnit({ surah: 78, ayah: 1 }, read, false, edits), { surah: 78, from: 1, to: 11, next: { surah: 78, ayah: 12 } });
+  assert.equal(topicAt(78, 12, edits)?.name, "Небо");
+  // Короткая сура целиком не берётся, даже когда её чтение помещается в ролик.
+  const u = nextUnit({ surah: 78, ayah: 1 }, read, true)!;
+  assert.deepEqual([u.from, u.to], [1, 5]);
+  // Конец треда режет тему, ролик не выходит за него.
+  assert.deepEqual(nextUnit({ surah: 78, ayah: 1 }, { ...read, end: { surah: 78, ayah: 3 } }), { surah: 78, from: 1, to: 3, next: null });
+});
