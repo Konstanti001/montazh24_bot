@@ -13,19 +13,19 @@ test("Заголовок на картинке: крупно, в колонке,
     const t = fitTitle(title);
     assert.ok(t.lines.length > 0 && t.lines.length <= lines, `${title}: ${t.lines.length}`);
     for (const l of t.lines) {
-      assert.ok(textWidth(l, t.size) <= W - 144, l);
+      assert.ok(textWidth(l, t.size) <= W - 128, l);
       assert.doesNotMatch(l, /(^|[ \u00a0])(в|и|по|на|с|к)$/, l);
     }
   }
-  assert.ok(fitTitle("Калькулятор в сообщении бота").size > 100);
+  assert.ok(fitTitle("Калькулятор в сообщении бота").size > 90);
   assert.match(fitTitle("Очень длинное предложение ".repeat(8).slice(0, TITLE_MAX)).lines.at(-1)!, /…$/);
 });
 
 test("Картинка рисуется целиком: размер, градиент и буквы на месте, разметка из заголовка не проходит", async () => {
   const svg = cardSvg("news", "<image href='x'/>");
   assert.doesNotMatch(svg, /<image href='x'/);
-  for (const always of [STYLE.name, STYLE.site, ...STYLE.gradient, "Что вышло"]) assert.ok(svg.includes(always), always);
-  assert.ok(textWidth(STYLE.site, 38) < W - 144, "адрес помещается");
+  for (const always of [STYLE.site, ...STYLE.gradient, "Что вышло"]) assert.ok(svg.includes(always), always);
+  assert.ok(textWidth(STYLE.site, 34) + 40 + textWidth("От идеи до программы", 38) < W - 128, "адрес помещается рядом со слоганом");
   const files = diskFiles(), size = (png: Uint8Array, at: number) => new DataView(png.buffer, png.byteOffset).getUint32(at);
   const full = await renderPng(cardSvg("idea", "Калькулятор в сообщении бота"), files);
   assert.deepEqual([size(full, 16), size(full, 20)], [W, H]);

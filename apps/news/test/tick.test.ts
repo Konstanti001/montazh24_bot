@@ -361,7 +361,7 @@ test("Автовыход: мнение, которого Mi не подтвер�
 test("Миграция: три первых поста приходят заново в новом виде, перед ними одно письмо, под старыми кнопок нет", async () => {
   const { raw, d1 } = makeD1(3);
   raw.exec("UPDATE posts SET chat_message = id + 10; UPDATE posts SET edited = 1 WHERE id = 2; INSERT INTO settings VALUES ('greeted', '77')");
-  migrate(raw, 4);
+  migrate(raw, 4, 4);
   const { SITE, calls } = fakeSite(), env = { DB: d1, SITE, PUBLIC_URL: "https://n.example" } as unknown as Env;
   const d = { now: () => T0, ask: null, site: site(env), fetcher: fetch } as Deps;
   assert.equal(await showNew(env, d), 2, "пост, который Mi правил, не трогаем");
