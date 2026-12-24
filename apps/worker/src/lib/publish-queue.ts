@@ -13,7 +13,8 @@ import {
   accessToken, getAccount, getPublication, listAccounts, newPubId, panelUrl, PLATFORM_NAMES, PLATFORMS, postTexts, publishEnabled, tellTrial,
   type AccountRow, type Platform, type PublicationRow,
 } from "./publish.ts";
-import { quranPost } from "./publish-caption.ts";
+import { JOB_RECITER, quranPost } from "./publish-caption.ts";
+import { ownWords } from "./publish-reciter.ts";
 import type { PostTemplate } from "./publish-template.ts";
 import { escapeHtml, Telegram } from "./telegram.ts";
 
@@ -31,6 +32,8 @@ export interface QueueItem {
   hold: number;
   job_status: string | null; output_key: string | null; output_bytes: number | null; duration_sec: number | null; text_spec: string | null;
   format: string | null; project_title: string | null; newest: string | null; project_id: string | null;
+  /** What the reel's uploaded reciter is called now (`JOB_RECITER`). */
+  reciter_now?: string | null;
 }
 const parse = <T>(s: string | null, d: T): T => { try { return s ? (JSON.parse(s) as T) : d; } catch { return d; } };
 
@@ -62,7 +65,7 @@ export async function laneChanged(env: Env, uid: number, id: string, l: { name: 
 // ---------- what waits ----------
 
 const ITEMS = `SELECT q.*, j.status AS job_status, j.output_key, j.output_bytes, j.duration_sec, j.text_spec, j.project_id,
-    json_extract(j.brandbook, '$.format') AS format, p.title AS project_title,
+    json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, ${JOB_RECITER},
     (SELECT n.id FROM jobs n WHERE n.project_id = j.project_id AND n.status != 'error' AND (n.output_key IS NULL OR n.output_key NOT LIKE '%.mp3')
       ORDER BY n.created_at DESC LIMIT 1) AS newest
   FROM publish_queue q LEFT JOIN jobs j ON j.id = q.job_id LEFT JOIN projects p ON p.id = j.project_id
@@ -212,8 +215,8 @@ export function targetsOf(q: Pick<QueueItem, "targets">, accounts: readonly Acco
   });
 }
 /** Title and text of the reel as the panel shows them: one text for all platforms, with whole links (`postTexts` fits them). The title does not depend on the template. */
-export function itemTexts(q: { title?: string | null; description?: string | null; project_title: string | null; text_spec: string | null }, tpl?: PostTemplate) {
-  return postTexts(q.project_title, quranPost(q, "ch", tpl), "telegram", { title: q.title, description: q.description });
+export function itemTexts(q: { title?: string | null; description?: string | null; project_title: string | null; text_spec: string | null; reciter_now?: string | null }, tpl?: PostTemplate) {
+  return postTexts(q.project_title, quranPost(q, "ch", tpl), "telegram", { title: q.title, description: ownWords(q, tpl) });
 }
 
 // ---------- going out ----------

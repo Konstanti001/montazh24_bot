@@ -13,6 +13,14 @@ export async function saveDalil(env: Pick<Env, "BUCKET">, doc: DalilDoc): Promis
   await env.BUCKET.put(dalilKey(doc.id), JSON.stringify(doc), { httpMetadata: { contentType: "application/json" } });
 }
 
+/** The page of a reel's sources names the reciter as they are called now (renamed after the build, Mi 2026-12-24). */
+export async function renameDalil(env: Pick<Env, "BUCKET">, job: { text_spec?: string | null; reciter_now?: string | null }): Promise<void> {
+  const id = job.text_spec ? (JSON.parse(job.text_spec) as { quran?: { dalil?: unknown } }).quran?.dalil : null;
+  if (!isDalilId(id) || typeof job.reciter_now !== "string") return;
+  const doc = await loadDalil(env, id);
+  if (doc && doc.reciter !== job.reciter_now) await saveDalil(env, { ...doc, reciter: job.reciter_now });
+}
+
 export async function loadDalil(env: Pick<Env, "BUCKET">, id: string): Promise<DalilDoc | null> {
   if (!isDalilId(id)) return null;
   const o = await env.BUCKET.get(dalilKey(id));
@@ -147,6 +155,7 @@ ${s.ar ? `<div class="ar hidden" dir="rtl" lang="ar">${a ? `<div class="arsrc">$
 @media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#fff;--sub:rgba(235,235,245,.6);--sep:rgba(84,84,88,.6);--fill:rgba(118,118,128,.24);--accent:#0a84ff;--gold:#f5c451}}
 html.tg{--bg:var(--tg-theme-secondary-bg-color);--card:var(--tg-theme-section-bg-color,var(--tg-theme-bg-color));--text:var(--tg-theme-text-color);--sub:var(--tg-theme-hint-color);--accent:var(--tg-theme-link-color)}
 *{box-sizing:border-box}
+html{-webkit-tap-highlight-color:transparent}a:active{opacity:.7}
 body{margin:0;background:var(--bg);color:var(--text);font:17px/1.47 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:680px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 16px max(32px,env(safe-area-inset-bottom))}
 h1{font-size:34px;line-height:41px;font-weight:700;letter-spacing:.37px;margin:8px 4px 2px}

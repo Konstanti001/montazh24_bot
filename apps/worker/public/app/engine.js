@@ -10,6 +10,10 @@
   // выключает — styles.css и screen.css (правила: .claude/rules/speed.md).
   if (/Telegram-Android\/[^(]*\([^)]*;\s*LOW\)/.test(navigator.userAgent)) document.documentElement.className += " lite";
 
+  // На iPhone нажатый вид кнопок (:active) работает, только когда страница слушает касания. Подсветка нажатия самого телефона
+  // снята (styles.css), поэтому без этого кнопка на iPhone не отвечала бы на палец.
+  document.addEventListener("touchstart", function () {}, { passive: true });
+
   var ok = true;
   try {
     // Возможности, без которых не запускается код приложения: ?. ?? ??= и разделители в числах.

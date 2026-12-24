@@ -485,6 +485,7 @@
       Object.assign(R.data.reciter, { name: $("rcName").value.trim(), nameAr: $("rcAr").value.trim(), nameEn: $("rcEn").value.trim() });
       paintSave();
       paintMeta();
+      askRenames(R.id);
     } catch (e) { alertMsg(e.message); }
     finally { btn.disabled = false; btn.textContent = "Перевести имя на другие языки"; }
   }
@@ -634,9 +635,33 @@
     Object.assign(r, patch);
     return (saving = saving.then(() => saveReciter(patch, id)).then((ok) => {
       if (!ok) Object.assign(r, was);
-      else { $("rcSaved").textContent = "Сохранено"; clearTimeout(savedTimer); savedTimer = setTimeout(() => { $("rcSaved").textContent = ""; }, 4000); }
+      else { if (patch.name !== undefined) askRenames(id); $("rcSaved").textContent = "Сохранено"; clearTimeout(savedTimer); savedTimer = setTimeout(() => { $("rcSaved").textContent = ""; }, 4000); }
       if (R.id === id) { paintSave(); paintMeta(); }
     }));
+  }
+
+  /**
+   * Имя сменилось, а ролики с этим чтецом уже вышли (Mi 2026-12-24): сказать, в скольких описаниях оно прежнее, и по
+   * одному нажатию обновить. Отказались или закрыли страницу — тот же вопрос стоит в «Публикациях».
+   */
+  async function askRenames(id) {
+    if (document.hidden) return;
+    const call = async (opts = {}) => {
+      const res = await fetch("/api/publish/renames", { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    };
+    try {
+      const { renames, edit } = await call();
+      const g = renames.find((x) => x.reciter === id);
+      if (!g?.reels || document.hidden) return;
+      const P = { youtube: "YouTube", telegram: "Telegram", instagram: "Instagram", pinterest: "Pinterest" };
+      const where = Object.entries(g.fresh).map(([p, n]) => `${P[p]} ${n}`).join(", ");
+      if (!(await confirmMsg(`Имя сохранено. Обновить и описания вышедших роликов? Изменится роликов: ${g.reels} (${where}).`))) return;
+      await call({ method: "POST", body: JSON.stringify({ reciter: id, what: "go" }) });
+      if (g.fresh.youtube && !edit) alertMsg("Обновляю. Для YouTube нужно ваше разрешение менять описания: «Публикации» → «Разрешить».");
+      else alertMsg("Обновляю. Итог пришлю в чат.");
+    } catch (e) { console.error("renames", e); }
   }
 
   async function saveReciter(patch, id = R.id) {

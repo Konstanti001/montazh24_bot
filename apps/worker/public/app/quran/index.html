@@ -7,7 +7,7 @@
   <!-- The page's scripts load at once, not one after another. -->
   <link rel="modulepreload" href="./quran.js?v=20261224proba" />
   <link rel="modulepreload" href="./frame.js?v=20261224speed" />
-  <link rel="modulepreload" href="./screen.js?v=20261224wide" />
+  <link rel="modulepreload" href="./screen.js?v=20261224press" />
   <link rel="modulepreload" href="./tlvoice.js?v=20261223voiced" />
   <link rel="modulepreload" href="./zones.js?v=20261223fit" />
   <link rel="modulepreload" href="./qrlook.js?v=20261224speed" />
@@ -42,7 +42,7 @@
   <link rel="modulepreload" href="../tgwindow.js" />
   <link rel="modulepreload" href="../backstack.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="/app/engine.js?v=20261224lite"></script>
+  <script src="/app/engine.js?v=20261224press"></script>
   <!-- Без Telegram сверху полоса под свою кнопку «назад» (tgwindow.js); класс ставится до первой отрисовки, без скачка. -->
   <script>if (!(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData)) document.documentElement.classList.add("web");</script>
   <!-- Настройки экрана спрашиваются сразу, пока грузятся модули: раньше запрос уходил, только когда загрузились все они,
@@ -67,7 +67,7 @@
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
   <link rel="stylesheet" href="./quran.css?v=20261224chtets" />
-  <link rel="stylesheet" href="./screen.css?v=20261224wide" />
+  <link rel="stylesheet" href="./screen.css?v=20261224press" />
   <link rel="stylesheet" href="./factory.css?v=20261223prep" />
 </head>
 <body class="q1">

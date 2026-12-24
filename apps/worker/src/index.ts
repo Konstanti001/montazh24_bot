@@ -17,6 +17,7 @@ import { elevenBillTick } from "./lib/eleven-plan.ts";
 import { dalilPage, loadDalil } from "./lib/dalil.ts";
 import { finishOAuth, oauthPage, platformFromCode, pubFileResponse, runPublication } from "./lib/publish.ts";
 import { afterPublication, publishTick, runRelease } from "./lib/publish-queue.ts";
+import { renameTick, runRenames } from "./lib/publish-rename.ts";
 import { dispatchJob, failJob, handleBrollRequest, handleTranslateRequest, handleCallback, handleEmojiRequest, handleMotionRequest } from "./lib/jobs.ts";
 
 export { MediaEngine } from "./container.ts";
@@ -123,6 +124,7 @@ export default {
     await factoryTick(env).catch((e) => console.error("factory tick", e));
     // «Публикации»: the reels whose time comes in the next ten minutes go out.
     if (event.cron === ALIGN_CRON) await publishTick(env).catch((e) => console.error("publish tick", e));
+    if (event.cron === ALIGN_CRON) await renameTick(env).catch((e) => console.error("rename tick", e));
     // «Библиотека тафсиров»: наполняется сама, пока есть чем.
     if (event.cron === ALIGN_CRON) await kickLibrary(env).catch((e) => console.error("library kick", e));
     // ElevenLabs: за три дня до списания владельцу приходит напоминание (раз в день, внутри своя проверка часа).
@@ -165,6 +167,12 @@ export default {
       }
       if (msg.body.release !== undefined) {
         await runRelease(env, msg.body.release).catch((e) => console.error("release crashed", e));
+        msg.ack();
+        continue;
+      }
+      if (msg.body.rename !== undefined) {
+        // What is not done yet stays marked in the database: the next turn of the clock goes on with it.
+        await runRenames(env, msg.body.rename).catch((e) => console.error("rename crashed", e));
         msg.ack();
         continue;
       }

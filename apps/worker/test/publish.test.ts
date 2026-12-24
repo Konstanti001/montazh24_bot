@@ -42,7 +42,8 @@ test("tokens are stored encrypted and read back", async () => {
 
 test("sign-in links ask only for what publishing needs", () => {
   const yt = new URL(authUrl(env, "youtube", "st"));
-  assert.equal(yt.searchParams.get("scope"), "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly");
+  // The third one is for a reciter's new name in the descriptions of the reels that are out (Mi 2026-12-24).
+  assert.equal(yt.searchParams.get("scope"), ["upload", "readonly", "force-ssl"].map((x) => `https://www.googleapis.com/auth/youtube.${x}`).join(" "));
   assert.equal(yt.searchParams.get("access_type"), "offline");
   assert.equal(yt.searchParams.get("redirect_uri"), "https://bot.example/oauth/youtube/callback");
   const pin = new URL(authUrl(env, "pinterest", "st"));
