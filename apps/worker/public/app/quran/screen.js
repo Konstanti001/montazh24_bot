@@ -1408,6 +1408,7 @@ export function mountScreen(A, H) {
     } else if (id === "bg") {
       add(`<div class="pr"><div class="sg wide" data-seg="bgSrc" role="tablist">${[["stock", "Со стоков"], ["own", "Свои фото и видео"]].map(([v, t]) => `<button type="button" role="tab" data-v="${v}" class="${v === S.bgSrc ? "on" : ""}">${t}</button>`).join("")}</div></div>`);
       const n = S.picked.length, stock = !!H.cfg().stock;
+      const chosen = `Выбрано ${n}: ${H.pool() ? "ролики берут их по очереди" : "кадры идут в этом порядке"}`;
       // Плитка кадра: нажатие берёт его в ролик (номер по порядку) или убирает.
       const tile = (x, item, label) => {
         const i = H.pickedAt(item), b = mk("button", `th${i >= 0 ? " on" : ""}`);
@@ -1431,7 +1432,7 @@ export function mountScreen(A, H) {
         const r = mine || byMeaning ? null : shotsOfLook(l), list = mine ? H.shots() : byMeaning ? m.shots : r.shots;
         if (q && stock && H.topicState().st === "") H.loadTopic();
         const found = H.topicState().st, wait = stock && (byMeaning ? m.st === "load" : mine ? !!q && ["", "load"].includes(found) : r.st === "load");
-        const head = n ? `Выбрано ${n}: кадры идут в этом порядке`
+        const head = n ? chosen
           : !stock ? "Стоки не подключены: возьмите свои фото и видео"
             : byMeaning ? (wait ? "Подбираю кадры по смыслу аятов…" : "Под каждый аят свой кадр")
               : q ? (wait ? `Ищу кадры «${esc(q)}»…` : list.length ? `Кадры «${esc(q)}». Нажмите, чтобы выбрать` : found === "bad" ? "Не получилось найти кадры" : `«${esc(q)}»: ничего не нашлось, выберите другую тему`)
@@ -1463,7 +1464,7 @@ export function mountScreen(A, H) {
           more.onclick = () => (r ? moreLookShots(l, r) : H.loadTopic(!again)); row.append(more);
         }
       } else {
-        add(`<div class="pcol"><span>${n ? `Выбрано ${n}: кадры идут в этом порядке` : "Свои фото и видео. Нажмите, чтобы взять в ролик"}</span><div class="hrow" data-a="own"><button type="button" class="th add" data-own><b>＋</b>Добавить</button></div></div>`);
+        add(`<div class="pcol"><span>${n ? chosen : "Свои фото и видео. Нажмите, чтобы взять в ролик"}</span><div class="hrow" data-a="own"><button type="button" class="th add" data-own><b>＋</b>Добавить</button></div></div>`);
         const row = plBody.querySelector('[data-a="own"]');
         front.forEach((x) => row.append(frontTile(x)));
         H.photos().forEach((m) => {

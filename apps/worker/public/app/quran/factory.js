@@ -41,6 +41,8 @@ export function postShots(shots, n, count) {
   const k = Math.max(1, Math.min(count, shots.length, 12)), from = ((n - 1) * k) % shots.length;
   return Array.from({ length: k }, (_, i) => shots[(from + i) % shots.length]);
 }
+/** Те же ли это кадры и в том же ли порядке (ссылки на свои фото меняются каждый час, поэтому свои — по номеру). */
+const keysOf = (list) => (list || []).map((x) => (x.photo ? `p:${x.photo}` : x.url)).join("|");
 const fmtSec = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 export async function openFactory({ id, tpl, post, page, prefs }) {
@@ -49,7 +51,7 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
   const home = () => page.goPage(`/app/factory/?cycle=${encodeURIComponent(id)}`);
   page.setPageBack(home);
   const data = tpl ? { cycle: await api(`/factory/cycles/${id}`), template: null, posts: [] } : await api(`/factory/cycles/${id}/feed${post ? `?post=${encodeURIComponent(post)}` : ""}`);
-  if (tpl) { const f = await api(`/factory/cycles/${id}/feed`); data.template = f.template; data.look = f.look; }
+  if (tpl) { const f = await api(`/factory/cycles/${id}/feed`); data.template = f.template; data.look = f.look; data.frames = f.frames; }
   // В ленту без одобренного вида не попасть: сначала шаблон.
   if (!tpl && !data.template) { page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}&tpl=1`); await new Promise(() => {}); }
 
@@ -76,12 +78,13 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
   const stateWord = (p) => ({ preparing: "готовится", failed: "не получилось", voiced: "озвучен" })[p.state] || "";
   // Подпись под телефоном короткая (сура и аяты уже стоят в строке наверху): на экране 320 px соседние подписи не сходятся.
   const titleOf = (p) => `${once && !pick ? "Ролик" : `Пост ${p.n}`}${stateWord(p) ? ` · ${stateWord(p)}` : ""}`;
-  // Свои кадры поста — только те, что владелец выбрал сам. Без них ролик берёт кадры по смыслу каждого аята
+  // Свои кадры — те, что владелец выбрал сам: для этого поста, а если для него не выбирал — черёд поста в подборке треда
+  // («Фон» на странице вида, Mi 2026-12-24; черёд считает сервер). Без них ролик берёт кадры по смыслу каждого аята
   // (`visuals.meaning`, движок подбирает их заранее). Раньше лента сама ставила кадры по теме вида, и подбор по смыслу
   // на постах завода не срабатывал никогда (Mi 2026-12-20: «если один раз подбор был, то второй раз он не делается»).
-  const ownPicked = (p) => (p.picked && p.picked.length ? p.picked : []);
+  const ownPicked = (p) => p.picked || p.frames || [];
   // Кадр соседней карточки в ленте: свой кадр поста, иначе кадр вида шаблона, сдвинутый по номеру поста.
-  const pickedOf = (p) => (p.picked && p.picked.length ? p.picked : postShots(shots, p.n, p.to - p.from + 1));
+  const pickedOf = (p) => { const own = ownPicked(p); return own.length ? own : postShots(shots, p.n, p.to - p.from + 1); };
 
   // ---------- шаблон: вид для всех постов ----------
   /**
@@ -92,7 +95,8 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     const t = { ...all };
     for (const k of POST_KEYS) delete t[k];
     // Вместе с видом уходит тело запроса сборки: им тред с «Автомонтажом» собирает ролики сам (Mi 2026-12-23).
-    const body = JSON.stringify({ prefs: t, render: page.renderBody?.(), ...(approved ? {} : { approved: false }) });
+    // Кадры, выбранные на странице вида, — подборка всего треда; в ленте под замочком выбирают кадры одного поста.
+    const body = JSON.stringify({ prefs: t, render: page.renderBody?.(), ...(tpl ? { frames: all.picked || [] } : {}), ...(approved ? {} : { approved: false }) });
     if (body === savedTpl) return Promise.resolve();
     savedTpl = body;
     return api(`/factory/cycles/${id}/template`, { method: "PUT", body, keepalive: leaving }).catch((e) => { savedTpl = ""; throw e; });
@@ -675,6 +679,10 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
       }
       return t;
     },
+    /** Кадры, с которыми открыть страницу вида: подборка треда. */
+    frames: () => (tpl ? data.frames || [] : []),
+    /** Кадры на странице вида — подборка на все ролики треда; у разового ролика она вся идёт в него. */
+    pool: () => tpl && (!once || pick),
     /** Вид шаблона, каким его одобрили (снимок): правки вида, сделанные потом, этот тред не меняют. Нового треда — нет. */
     look: () => (data.template ? { id: data.template.pin || "", look: data.look || null } : null),
     /** Тред «Коран по темам»: «Тема» включена на каждом виде ленты, пока её не сняли (quran.js, savedFrame). */
@@ -729,9 +737,9 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     save(all, leaving) {
       lastPrefs = all;
       if (tpl || !locked) saveTemplate(all, leaving).catch(() => {});
-      if (!tpl && !locked && cur) {
-        const now = JSON.stringify(all.picked || []);
-        if (now !== JSON.stringify(cur.picked || [])) { cur.picked = all.picked || []; put(`/factory/posts/${cur.id}`, { picked: cur.picked }).catch(() => {}); }
+      if (!tpl && !locked && cur && keysOf(all.picked) !== keysOf(ownPicked(cur))) {
+        cur.picked = page.picked();
+        put(`/factory/posts/${cur.id}`, { picked: all.picked || [] }).catch(() => {});
       }
     },
     /** Экран собран: в ленте встаёт первый пост, появляются замочек и кнопки. */

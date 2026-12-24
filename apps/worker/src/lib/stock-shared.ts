@@ -1,4 +1,4 @@
-import { STOCK_UNFIT, stockSearchOf, type TextReelMedia, type TextReelSpec } from "@montazher/shared";
+import { STOCK_UNFIT, stockSearchOf, takeFrames, type TextReelMedia, type TextReelSpec } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { sha16 } from "./quran.ts";
 import { stockMedia } from "./textreels.ts";
@@ -21,12 +21,12 @@ export async function sharedShots(env: Pick<Env, "BUCKET">, key: string, emptyTt
 /**
  * Stock frames of a Quran reel by its words: a topic of «Что в кадре» (горы, мечети…), the person's own words, or the
  * theme of the look. One search serves the row in «Фон», the phone and the reel, so all three have the same frames in
- * the same order, and the phone's picture costs no search at every opening of the page.
+ * the same order, and the phone's picture costs no search at every opening of the page. A reel of a thread goes on from
+ * where the reel before it ended (`visuals.skip`): a hundred reels about mountains do not all open with the same one.
  */
 export async function quranStock(env: Env, spec: TextReelSpec, need: number, vertical: boolean): Promise<TextReelMedia[]> {
-  const v = spec.visuals, words = stockSearchOf(v.query);
-  if (v.themes.length || !words.q || !v.noPeople) return stockMedia(env, spec, need, vertical, STOCK_UNFIT);
-  const count = need <= 24 ? 24 : 60;
+  const v = spec.visuals, words = stockSearchOf(v.query), count = need <= 24 && !v.skip ? 24 : 60;
+  if (v.themes.length || !words.q || !v.noPeople) return takeFrames(await stockMedia(env, spec, v.skip ? count : need, vertical, STOCK_UNFIT), v.skip, need);
   const key = `quran-cache/stock-topic/${vertical ? "v" : "h"}-${v.source}-${count}-${await sha16(`${words.lang}|${words.q.toLowerCase()}`)}.json`;
-  return (await sharedShots(env, key, 0, () => stockMedia(env, spec, count, vertical, STOCK_UNFIT))).slice(0, need);
+  return takeFrames(await sharedShots(env, key, 0, () => stockMedia(env, spec, count, vertical, STOCK_UNFIT)), v.skip, need);
 }

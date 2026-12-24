@@ -290,9 +290,11 @@ export const TextReelSpecSchema = z.object({
       z.object({ url: z.string().max(600).refine(isStockUrl, "not a stock url"), type: z.enum(["image", "video"]) }),
       z.object({ photo: z.string().uuid(), type: z.enum(["image", "video"]) }),
     ])).max(40).default([]),
+    /** A reel of a thread: how many stock frames of the same topic its earlier reels took (`takeFrames`), so it goes on from there. */
+    skip: z.number().int().min(0).max(100_000).default(0),
     /** Pick the shot length from the reel length and the number of shots, so every shot is seen once. */
     autoShot: z.boolean().default(false),
-  }).default({ picked: [], autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, meaning: false, motion: "mix", transition: "mix", grade: "none", gradeAmt: 60, vignette: 0, grain: false, dim: 0, shotSec: 4, shuffle: false, slowmo: "blend", fit: "equal" }),
+  }).default({ picked: [], skip: 0, autoShot: false, own: true, stock: false, source: "pixabay", themes: [], query: "", noPeople: true, meaning: false, motion: "mix", transition: "mix", grade: "none", gradeAmt: 60, vignette: 0, grain: false, dim: 0, shotSec: 4, shuffle: false, slowmo: "blend", fit: "equal" }),
   /** MP3: title written into the file. */
   title: z.string().max(80).default(""),
   /** «Коран → Reels»: ayahs and a reciter instead of a voiced text (the voice above is then not used). */

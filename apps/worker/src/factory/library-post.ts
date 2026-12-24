@@ -2,6 +2,7 @@ import { CycleSettingsSchema, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, paragraphs, p
 import { lastReciter, libraryPlace, meaningMedia, placeNo, QuranError, searchLibrary, type Env, type LibraryCard } from "./bridge.ts";
 import { addPost, createCycle, getCycle, listCycles, openLibraryPost, updateCycle, updatePost, type Cycle } from "./db.ts";
 import { keepInNotebook, postAyahs } from "./engine.ts";
+import { lookOnly } from "./frames.ts";
 import { poolKey } from "./pool.ts";
 
 /**
@@ -24,8 +25,8 @@ const partOf = (p: LibraryCard, at: { surah: number; from: number; to: number })
 /** The thread of the library: the owner's one, or a new one dressed like the last thread that has a look. */
 async function threadOf(env: Env, userId: number): Promise<Cycle> {
   const all = await listCycles(env, userId), mine = all.find((c) => c.settings.pick);
-  // The look of another thread is taken whole, but whether the footnote is shown is this thread's own matter.
-  const { srcOn: _, ...look } = all.find((c) => c.template)?.template ?? {};
+  // The look of another thread is taken whole, but its own frames and whether the footnote is shown are its own matter.
+  const { srcOn: _, ...look } = lookOnly(all.find((c) => c.template)?.template ?? {});
   if (mine?.template) return mine;
   // The reciter is the one the owner picked last, not the one of the other thread (Mi 2026-12-23).
   const reciter = Object.keys(look).length ? await lastReciter(env, userId) : null;

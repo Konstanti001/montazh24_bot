@@ -5,8 +5,9 @@ import {
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName, parseTextStyle, pinPreview } from "@montazher/shared";
-import { addSubtopic, channelCard, countUses, deleteTrial, isAdmin, isOwner, isReciterId, laneChanged, lookTrial, notebookKey, PLATFORMS, PublishError, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, channelCard, countUses, deleteTrial, isAdmin, isOwner, isReciterId, laneChanged, lookTrial, notebookKey, parsePicked, PLATFORMS, PublishError, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
 import { autoOn, cleanRender, laneOf, queuePost, templateRender } from "./auto.ts";
+import { feedFrames, keepThreadFrames, lookOnly, threadPool } from "./frames.ts";
 import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
   type Cycle, type Post, type PostState,
@@ -87,6 +88,7 @@ const sourcesOf = (p: Post) => (p.content.parts ?? []).filter((x) => (x.book || 
 }));
 /** «Источник» as the reel will draw it, laid out for a tall frame and for the others. */
 const captionOf = (p: Post) => { const s = captionSources(sourcesOf(p), p.content.text ?? ""); return { tall: sourceCaption(s, true), wide: sourceCaption(s, false) }; };
+/** A post for the page; its frames come with the feed (`feedFrames`): their links live an hour. */
 const postView = (p: Post) => ({
   id: p.id, n: p.n, surah: p.surah, from: p.from, to: p.to, title: title(p), state: p.state, text: p.content.text ?? "", edited: p.edited,
   // Блокнот поста: у кусочка книги — номер места в «Наборе» (pid), у своей мысли — note.
@@ -94,7 +96,7 @@ const postView = (p: Post) => ({
     k: x.k, book: sourceTitle(x), bookId: x.book ?? x.src ?? "", word: x.word ?? "", text: x.text, tag: pieceTag(x.tag),
     ...(x.note ? { note: true } : { pid: x.pid ?? `p${i + 1}` }), ...(x.point ? { point: true } : {}), ...(x.g ? { g: x.g } : {}), ...(x.ar ? { hasAr: true } : {}),
   })),
-  poster: p.content.poster ?? null, picked: p.content.picked ?? [], error: p.error, wish: p.content.wish ?? "", pool: Boolean(p.content.pool), stale: Boolean(p.content.stale), caption: captionOf(p), ...(p.content.lib ? { lib: p.content.lib } : {}),
+  poster: p.content.poster ?? null, error: p.error, wish: p.content.wish ?? "", pool: Boolean(p.content.pool), stale: Boolean(p.content.stale), caption: captionOf(p), ...(p.content.lib ? { lib: p.content.lib } : {}),
   theme: p.content.theme ? { title: p.content.theme.title, focus: p.content.theme.focus, wide: p.content.theme.wide, change: p.content.theme.change ?? null, verdict: p.content.theme.verdict ?? null, ask: Boolean(p.content.theme.ask) } : null, maxChars: p.content.maxChars ?? null, recite: p.content.recite ?? null, size: p.content.size ?? null, sizes: p.content.sizes ?? [],
 });
 
@@ -197,7 +199,7 @@ factory.post("/once", async (c) => {
   const head = `${SURAH_NAMES[o.surah - 1]} ${o.from}${o.to > o.from ? `–${o.to}` : ""}`;
   const name = cleanName(`${head} · ${short}`.length <= FACTORY_NAME_MAX ? `${head} · ${short}` : `${head} · ${short.slice(0, FACTORY_NAME_MAX - head.length - 4).trim()}…`);
   const cy = await createCycle(c.env, user.id, name);
-  await updateCycle(c.env, cy.id, { settings, cursor: settings.start, ...(like?.template ? { template: like.template, status: "active" as const } : {}) });
+  await updateCycle(c.env, cy.id, { settings, cursor: settings.start, ...(like?.template ? { template: lookOnly(like.template), status: "active" as const } : {}) });
   await start(c.env, cy.id);
   return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
 });
@@ -310,12 +312,14 @@ factory.put("/cycles/:id/post", async (c) => {
 factory.put("/cycles/:id/template", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
   if (!cy) return c.json({ error: "not_found" }, 404);
-  const b = await c.req.json<{ prefs?: unknown; render?: unknown; approved?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ prefs?: unknown; render?: unknown; frames?: unknown; approved?: unknown }>().catch(() => ({} as never));
   if (!b.prefs || typeof b.prefs !== "object" || Array.isArray(b.prefs)) return c.json({ error: "bad_request" }, 400);
   // «Автомонтаж» (Mi 2026-12-23): со страницы вида приходит и готовое тело запроса сборки — им тред соберёт ролик сам,
   // точно так же, как страница по кнопке «Смонтировать». Старая страница его не шлёт: остаётся прежнее.
   const render = cleanRender(b.render) ?? templateRender(cy);
-  const template = { ...templatePrefs(b.prefs as Record<string, unknown>), ...(render ? { render } : {}) };
+  // Свои кадры треда (Mi 2026-12-24) приходят отдельно от выбора страницы; старая страница их не шлёт: остаются прежние.
+  const frames = b.frames === undefined ? threadPool(cy) : parsePicked(b.frames) ?? [];
+  const template = { ...templatePrefs(b.prefs as Record<string, unknown>), ...(render ? { render } : {}), ...(frames.length ? { frames } : {}) };
   if (JSON.stringify(template).length > TEMPLATE_BYTES) return c.json({ error: "too_large" }, 413);
   // The settings were saved before the look (the owner came back to change it): the cycle may start. The page also keeps
   // the choice while the owner is still choosing (`approved: false`): that never starts a thread, only his approval does.
@@ -323,6 +327,7 @@ factory.put("/cycles/:id/template", async (c) => {
   await updateCycle(c.env, cy.id, { template, ...(cy.status === "draft" && settled ? { status: "active" as const } : {}) });
   // Пробный ролик уже был, и одобрен другой вид: он собирается ещё раз, с этим видом.
   if (cy.settings.trial && cy.status !== "draft" && b.approved !== false) await remakeTrial(c.env, cy);
+  if (frames.length) behind(c, keepThreadFrames(c.env, cy.id));
   await start(c.env, cy.id);
   return c.json({ ok: true });
 });
@@ -362,8 +367,8 @@ factory.get("/cycles/:id/feed", async (c) => {
     if (p && p.cycleId === cy.id && FEED_STATES.includes(p.state)) posts.push(p);
   }
   // Вид шаблона с правками владельца: снимок, с которым тред одобрен (Mi 2026-12-24: свои правки готовых видов).
-  const snap = parseTextStyle(templateRender(cy)?.lookStyle);
-  return c.json({ cycle: await cycleView(c.env, cy), template: cy.template, look: snap ? { style: snap, pv: pinPreview(snap) } : null, posts: posts.map(postView) });
+  const snap = parseTextStyle(templateRender(cy)?.lookStyle), shots = await feedFrames(c.env, cy, posts);
+  return c.json({ cycle: await cycleView(c.env, cy), template: cy.template, look: snap ? { style: snap, pv: pinPreview(snap) } : null, frames: shots.pool, posts: posts.map((p) => ({ ...postView(p), ...shots.of(p) })) });
 });
 
 const OWNER_STATES: Record<string, readonly PostState[]> = {
@@ -386,7 +391,7 @@ factory.put("/posts/:id", async (c) => {
       if (p.state === "voiced") patch.state = "review";
     }
   }
-  if (Array.isArray(b.picked)) { content.picked = b.picked.slice(0, 40); patch.content = content; }
+  if (Array.isArray(b.picked)) { content.picked = parsePicked(b.picked); patch.content = content; }
   if (typeof b.state === "string") {
     if (!OWNER_STATES[b.state]?.includes(patch.state ?? p.state)) return c.json({ error: "bad_state" }, 409);
     patch.state = b.state as PostState;

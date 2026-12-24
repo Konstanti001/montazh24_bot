@@ -90,9 +90,21 @@ test("автомонтаж: вид отдаёт треду готовое тел
   assert.match(js, /body: JSON\.stringify\(\{ tafsir, \.\.\.renderBody\(false\) \}\)/, "кнопка «Собрать» и автомонтаж берут одно тело запроса");
   assert.match(js, /renderBody: \(\) => \{ try \{ return renderBody\(true\); \}/);
   assert.match(js, /\.\.\.\(tpl \? \{\} : \{ ranges: ranges\(\), title:/, "в шаблон не идут аяты, название и проект одного ролика");
-  assert.match(fz, /JSON\.stringify\(\{ prefs: t, render: page\.renderBody\?\.\(\), \.\.\.\(approved \? \{\} : \{ approved: false \}\) \}\)/);
+  assert.match(fz, /JSON\.stringify\(\{ prefs: t, render: page\.renderBody\?\.\(\), .*\.\.\.\(approved \? \{\} : \{ approved: false \}\) \}\)/);
   assert.match(fz, /async function approve\(\) \{[\s\S]{0,120}saveTemplate\(lastPrefs \|\| prefs \|\| \{\}, false, true\)/, "тред запускает только «Одобрить и запустить», а не первая правка вида и не «назад»");
   assert.equal([...fz.matchAll(/, true\);? if \(pick\)/g)].length, 1, "других одобрений вида нет");
+});
+
+test("свои кадры треда (Mi 2026-12-24): выбраны на странице вида, берут их все ролики по очереди", () => {
+  const scr = read("quran/screen.js");
+  assert.match(fz, /\.\.\.\(tpl \? \{ frames: all\.picked \|\| \[\] \} : \{\}\)/, "лента под открытым замочком выбирает кадры поста, а не треда");
+  assert.match(fz, /frames: \(\) => \(tpl \? data\.frames \|\| \[\] : \[\]\)/);
+  assert.match(js, /S\.cfg = \{ \.\.\.S\.cfg, prefs: FZ\.prefs\(\), project: null \};\s+S\.picked = FZ\.frames\(\);/, "страница вида открывается с выбранными кадрами");
+  assert.match(fz, /const ownPicked = \(p\) => p\.picked \|\| p\.frames \|\| \[\];/, "кадры, выбранные самому посту, сильнее подборки; снял все — их и нет");
+  assert.match(fz, /keysOf\(all\.picked\) !== keysOf\(ownPicked\(cur\)\)/, "кадры из подборки не становятся выбором поста, пока их не поменяли");
+  // Одна подпись на обеих вкладках «Фона»: в треде кадры общие на все ролики.
+  assert.match(scr, /const chosen = `Выбрано \$\{n\}: \$\{H\.pool\(\) \? "ролики берут их по очереди" : "кадры идут в этом порядке"\}`;/);
+  assert.equal([...scr.matchAll(/n \? chosen/g)].length, 2);
 });
 
 test("«Коран по темам» (Mi 2026-12-24): свой раздел, форма запуска, название темы в кадре на любом виде", () => {

@@ -5,7 +5,7 @@
 // Страница: http://localhost:8766/app/quran/ . Текст аятов берётся у alquran.cloud (в облачной сессии он открыт).
 // Фото видов: файлы из папки (jpg, png, webp, svg) по кругу; без папки — рисунок tests/stand/page/mount.svg.
 // Стоки (Pixabay, Pexels) из сессии закрыты: с STAND_STOCK=1 их ответы подделаны, на каждом кадре написано, что искали и какой
-// он по счёту, поэтому видно, какие кадры и под каким аятом встали.
+// он по счёту, поэтому видно, какие кадры и под каким аятом встали. Там же семь фото в «Свои фото и видео».
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -28,6 +28,7 @@ import { runFactoryMessage } from "../../apps/worker/src/factory/engine.ts";
 import { handleRecCallback, recJobId, type RecRow } from "../../apps/worker/src/lib/recordings.ts";
 import { callbackToken } from "../../apps/worker/src/lib/crypto.ts";
 import { getJob } from "../../apps/worker/src/lib/db.ts";
+import { deletePhoto, listPhotos } from "../../apps/worker/src/lib/photos.ts";
 import { cancelJob, JOB_CANCELLED } from "../../apps/worker/src/lib/job-cancel.ts";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -168,6 +169,16 @@ const stockSvg = (q: string, n: string) => {
   const text = q.replace(/[&<>]/g, "").split(" ").map((w, k) => `<text x="270" y="${430 + k * 66}">${w}</text>`).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="540" height="960" viewBox="0 0 540 960"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${h},48%,${70 - i * 3}%)"/><stop offset="1" stop-color="hsl(${h + 30},52%,${30 - i * 2}%)"/></linearGradient></defs><rect width="540" height="960" fill="url(#g)"/><g font-family="sans-serif" font-size="58" fill="#fff" text-anchor="middle">${text}<text x="270" y="330" font-size="88">${n}</text></g></svg>`;
 };
+
+// «Мои фото» (STAND_STOCK=1): семь своих фото, на каждом «Моё фото» и номер.
+if (process.env.STAND_STOCK) {
+  const add = db.prepare(`INSERT INTO photos (id, user_id, key, type, source, name, status, created_at) VALUES (?, ?, ?, 'image', 'upload', ?, 'ready', ?)`);
+  for (let n = 1; n <= 7; n++) {
+    const id = `00000000-0000-4000-8000-00000000000${n}`, key = `users/${USER}/photos/${id}.svg`;
+    stored.set(key, stockSvg("Моё фото", String(n)));
+    add.run(id, USER, key, `Фото ${n}`, 1000 - n);
+  }
+}
 
 // Диктор ElevenLabs на стенде: два голоса, вместо речи тон по длине текста и равномерная разметка по знакам. Что ушло диктору
 // (ударения, пометки интонации), отдаёт `/api/stand/voice`.
@@ -371,7 +382,8 @@ api.get("/text-presets", async (c) => c.json(await listMyLooks(env as never, USE
 api.post("/text-presets", async (c) => { const b = await c.req.json(); return c.json(await addMyLook(env as never, USER, String(b.name ?? ""), parseTextStyle(b.style)!)); });
 api.put("/text-presets/:id", async (c) => { const b = await c.req.json(); return c.json(await updateMyLook(env as never, USER, c.req.param("id"), { name: b.name, style: b.style === undefined ? undefined : parseTextStyle(b.style)! })); });
 api.delete("/text-presets/:id", async (c) => c.json(await deleteMyLook(env as never, USER, c.req.param("id"))));
-api.get("/photos", (c) => c.json({ photos: [] }));
+api.get("/photos", async (c) => c.json({ photos: await listPhotos(env as never, USER) }));
+api.delete("/photos/:id", async (c) => c.json(await deletePhoto(env as never, USER, c.req.param("id"))));
 api.get("/logo", (c) => c.json({ enabled: false, corner: "topRight", widthPx: 180, opacity: 0.85, has: false, url: null }));
 // «Настройки → QR-код» (Mi 2026-12-21): ui-prefs как в боте (routes.ts), в подставной базе.
 api.get("/ui-prefs", async (c) => c.json(await readUiPrefs(env as never, USER)));
@@ -441,7 +453,7 @@ http.createServer(async (req, res) => {
       // Ссылки на хранилище (обложки записей) вместо R2.
       const v = stored.get(u.slice("/stand-r2/".length));
       if (!v) return send(res, 404, "text/plain", "not found");
-      const type = u.endsWith(".png") ? "image/png" : u.endsWith(".mp3") ? "audio/mpeg" : u.endsWith(".json") ? "application/json" : "image/jpeg";
+      const type = u.endsWith(".png") ? "image/png" : u.endsWith(".mp3") ? "audio/mpeg" : u.endsWith(".json") ? "application/json" : u.endsWith(".svg") ? "image/svg+xml" : "image/jpeg";
       const buf = typeof v === "string" ? Buffer.from(v) : Buffer.from(v as ArrayBuffer);
       // Куски файла по Range, как отдаёт R2: без них <audio> не перематывает.
       const m = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ""));
