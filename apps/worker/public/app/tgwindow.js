@@ -1,7 +1,10 @@
 // Окно Telegram для Mini App (решение владельца 2026-12-11): приложение сразу открывается на весь экран
 // и не сворачивается свайпом вниз. Закрыть можно только кнопкой Telegram «✕» в шапке.
 // Отступ под шапку Telegram в полноэкранном режиме даёт CSS-переменная --tg-top (styles.css).
+import { initDeskScroll } from "./deskscroll.js";
+
 export function initTelegramWindow(tg = globalThis.Telegram?.WebApp) {
+  initDeskScroll(); // ленты вбок мышью и колесом на компьютере (и в Telegram Desktop, и в браузере)
   if (!tg?.initData) return initWebWindow(tg);
   try { tg.ready?.(); } catch { /* старый Telegram */ }
   try { tg.expand?.(); } catch { /* старый Telegram */ }

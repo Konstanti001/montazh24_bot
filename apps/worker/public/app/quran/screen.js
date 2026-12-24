@@ -642,7 +642,12 @@ export function mountScreen(A, H) {
       pin.querySelector(".scr").append(cr); flowPins();
       if (!calm) cr.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
     }
-    finishSelect(pin, true); keepNear();
+    finishSelect(pin, true); keepNear(); navEnds(pin);
+  }
+  /** Кнопка «‹» гаснет на первом виде, «›» на последнем. */
+  function navEnds(pin) {
+    const all = pinsAll(), i = all.indexOf(pin || curPin());
+    stage.querySelectorAll(".dkn").forEach((b) => { b.classList.toggle("end", Number(b.dataset.s) < 0 ? i <= 0 : i >= all.length - 1); });
   }
   let committed = null;
   /** Вид выбран окончательно (лента встала): страница запоминает его и ставит его настройки в поля, из которых собирается ролик. */
@@ -679,6 +684,7 @@ export function mountScreen(A, H) {
     const pw = forcePw > 0 ? forcePw : Math.max(110, Math.floor(Math.min(W * 0.64, 320, ((sh - 9 - 12 - 8 - 19 - 2 * air) * 9) / 16)));
     ambSize = { w: W * 1.24, h: app.clientHeight * 1.24 }; // .amb: на 12 % шире экрана с каждой стороны
     putPw(pw); laid = `${W}x${sh}`;
+    stage.querySelectorAll(".dkn").forEach((b) => { b.style.setProperty("--nx", `${Math.round(pw / 2 + 30)}px`); }); // «‹ ›»: середина в 30 px за краем телефона
     geo = null; trackW = 0; frH = 0;
     near = Math.max(1, Math.ceil((W + pw) / 2 / (pw + 12)) - 1); // 12 px — промежуток ленты (.dk)
     // Одно чтение высоты, потом все записи (правило плавности): чтение после записи в цикле заставляло браузер заново
@@ -686,12 +692,27 @@ export function mountScreen(A, H) {
     const h = frameH();
     pinsAll().forEach((pin) => putDy(pin.querySelector(".fr"), P(pin.dataset.id).dy * h));
     keepNear();
-    scrollToPin(curPin(), false); flowPins(); knob(); lift();
+    scrollToPin(curPin(), false); flowPins(); knob(); lift(); navEnds();
   }
   pins.addEventListener("scroll", () => { if (!sraf) sraf = requestAnimationFrame(() => { sraf = 0; flowPins(); }); settleSoon(); }, { passive: true });
   if ("onscrollend" in window) pins.addEventListener("scrollend", () => { if (!touching) { clearTimeout(settleT); settle(); } });
   pins.addEventListener("touchstart", () => { touching = true; intent = true; }, { passive: true });
-  pins.addEventListener("wheel", () => { intent = true; }, { passive: true });
+  // Компьютер (Mi 2026-12-24: «на компьютере не работает прокрутка»): колесо мыши листает ленту по одному виду,
+  // тачпад вбок двигает её родной прокруткой; кнопки «‹ ›» по бокам телефона видны только при мыши (screen.css).
+  let wheelLock = 0;
+  pins.addEventListener("wheel", (e) => {
+    intent = true;
+    if (e.ctrlKey || S.format === "mp3" || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    const now = performance.now(); if (now < wheelLock) return;
+    wheelLock = now + 320; // тачпад шлёт десятки мелких сдвигов на один жест: один вид, потом пауза
+    stepPin(Math.sign(e.deltaY));
+  }, { passive: false });
+  function stepPin(s) {
+    const all = pinsAll(), i = all.indexOf(curPin()) + s;
+    if (all[i]) scrollToPin(all[i]);
+  }
+  stage.querySelectorAll(".dkn").forEach((b) => { b.onclick = () => { if (S.format !== "mp3") stepPin(Number(b.dataset.s)); }; });
   const untouch = () => { touching = false; settleSoon(); };
   pins.addEventListener("touchend", untouch, { passive: true }); pins.addEventListener("touchcancel", untouch, { passive: true });
 
@@ -753,8 +774,7 @@ export function mountScreen(A, H) {
     if (document.body.classList.contains("picking") || app.querySelector(".os-sheet, .ask, .menu") || /INPUT/.test(e.target.tagName)) return;
     const s = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (!s || S.format === "mp3") return;
-    const all = pinsAll(), i = all.indexOf(curPin()) + s;
-    if (all[i]) { e.preventDefault(); scrollToPin(all[i]); }
+    e.preventDefault(); stepPin(s);
   });
 
   // ---------- перенос QR-кода влево и вправо ----------
