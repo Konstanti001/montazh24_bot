@@ -125,6 +125,7 @@ export function mountScreen(A, H) {
    * карточкам прежнее значение (ошибка WebKit 325900): карточки собрались, пока в редакторе стиля была открыта клавиатура,
    * клавиатура ушла, а телефон так и стоял маленьким (Mi 2026-12-22).
    */
+  const ED_ROOM = 38, edBtn = $("edBtn");
   function putPw(pw) { pwNow = pw; pins.querySelectorAll(".sp, .ph, .pv").forEach((e) => { e.style.setProperty("--pw", `${pw}px`); }); }
   const FRAME = `<span class="pk-pbg"><span class="shot on"><canvas></canvas></span><span class="shot"><canvas></canvas></span><i class="fxv"></i></span>`
     + `<i class="pk-pfx vig"></i><i class="pk-pfx pk-pgrain"></i><span class="pk-pdim"></span><span class="txt"></span><span class="qrl"></span><i class="guide"></i>`;
@@ -686,8 +687,12 @@ export function mountScreen(A, H) {
   let laid = "";
   function layout(forcePw) {
     const W = pins.clientWidth, sh = stage.clientHeight;
-    const air = clamp((sh - 300) * 0.08, 4, 24);
-    const pw = forcePw > 0 ? forcePw : Math.max(110, Math.floor(Math.min(W * 0.64, 320, ((sh - 9 - 12 - 8 - 19 - 2 * air) * 9) / 16)));
+    // Под названием вида стоит «Редактор стиля» (ED_ROOM = 4 + 28 + 6 px, нижний отступ ленты в screen.css). Чтобы телефон
+    // почти не уменьшился, воздух над и под лентой стал меньше: было clamp((sh − 300) · 0,08; 4; 24).
+    const air = clamp((sh - 326) * 0.05, 2, 24);
+    const pw = forcePw > 0 ? forcePw : Math.max(110, Math.floor(Math.min(W * 0.64, 320, ((sh - 9 - ED_ROOM - 8 - 19 - 2 * air) * 9) / 16)));
+    // Лента стоит посередине сцены: кнопка в 4 px под названием вида (название 15 px × 1,25).
+    edBtn.style.setProperty("--edy", `${((9 + (pw * 16) / 9 + 8 + 18.75 + ED_ROOM) / 2 - ED_ROOM + 4).toFixed(1)}px`);
     ambSize = { w: W * 1.24, h: app.clientHeight * 1.24 }; // .amb: на 12 % шире экрана с каждой стороны
     putPw(pw); laid = `${W}x${sh}`;
     stage.querySelectorAll(".dkn").forEach((b) => { b.style.setProperty("--nx", `${Math.round(pw / 2 + 30)}px`); }); // «‹ ›»: середина в 30 px за краем телефона
@@ -1823,6 +1828,9 @@ export function mountScreen(A, H) {
     nextTopicSrc: () => { const order = ["ruku", "qul", "zuhayli"]; H.setTopicSrc(order[(order.indexOf(H.topicSrc()) + 1) % order.length]); },
     onShow: () => { H.trace?.("drum open"); pause(); closeFloat(); dxBack = pushBack(() => drum.hide()); },
     onHide: () => { if (dxBack) { dxBack(); dxBack = null; } keepNear(); hlWord(); } });
+
+  // «Редактор стиля» под названием вида: тот же вход, что строка в «⋯».
+  edBtn.onclick = () => { pause(); closeFloat(); H.openEditor(); };
 
   // ---------- меню «⋯» ----------
   const goLook = (id) => scrollToPin(pins.querySelector(`.ph[data-id="${id}"]`));

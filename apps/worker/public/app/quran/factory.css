@@ -11,7 +11,7 @@
    нажатие открывает чтеца и «Начать с» без колёс аятов (drum.js, o.fixed), выбор идёт в шаблон, то есть во все посты. */
 #app.fz-locked #hdr { pointer-events: none; }
 #app.fz-locked #hdr .chev { display: none; }
-#app.fz-locked .cr-i, #app.fz-locked .cr-f { display: none; }
+#app.fz-locked .cr-i, #app.fz-locked .cr-f, #app.fz-locked .edb { display: none; }
 #app.fz .fz-row { display: flex; gap: 8px; }
 /* Три кнопки делят строку по длине своих слов и сжимаются вместе: на 320 px «Смонтировать» входит целиком. */
 #app.fz .fz-row .gl, #app.fz .fz-row .make { flex: 1 1 auto; min-width: 0; padding: 0 8px; font-size: clamp(15px, 4.4vw, 17px); white-space: nowrap; }

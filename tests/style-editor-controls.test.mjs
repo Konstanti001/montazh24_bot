@@ -86,3 +86,24 @@ test("QR-код переносится пальцем в любое место: 
   assert.match(quran, /qrX, qrY, \.\.\.tr/);
   assert.match(quran, /delete A\.P\(id\)\.qrX; delete A\.P\(id\)\.qrY;/);
 });
+
+test("«Редактор стиля» на виду: капсула со словами под названием вида, а не только в «⋯»", () => {
+  // Mi 2026-12-24: «этот редактор надо куда-то вынести… на передний план… человек, который не знает, что он есть, тем более».
+  const html = read("quran/index.html"), scr = read("quran/screen.css"), sjs = screen, fz = read("quran/factory.css");
+  const stage = html.slice(html.indexOf('id="stage"'), html.indexOf('id="chips"'));
+  assert.match(stage, /<button type="button" id="edBtn" class="edb">.*<span>Редактор стиля<\/span><\/button>/, "кнопка стоит в сцене и подписана словами");
+  assert.match(sjs, /edBtn\.onclick = \(\) => \{ pause\(\); closeFloat\(\); H\.openEditor\(\); \};/);
+  // Строка в «⋯» остаётся: там её ищут те, кто привык.
+  assert.match(sjs, /label: "Редактор стиля", sub: "шрифты, слои, анимации"/);
+  // Капсула 28 px с зоной нажатия 44 px и текстом не мельче 13 px; место ей оставляет нижний отступ ленты.
+  const edb = scr.match(/#app \.edb \{[^}]+\}/)[0];
+  assert.match(edb, /height: 28px/); assert.match(edb, /font-size: 13px/); assert.match(edb, /transform: translate\(-50%, var\(--edy, 200px\)\)/);
+  assert.match(scr, /#app \.edb::after \{ content: ""; position: absolute; inset: -8px 0; \}/);
+  assert.match(scr, /@property --edy \{ syntax: "\*"; inherits: false; \}/);
+  assert.match(scr, /#app \.dk \{[^}]*padding: 9px 0 38px;/);
+  assert.match(sjs, /const ED_ROOM = 38,/);
+  assert.match(sjs, /\(sh - 9 - ED_ROOM - 8 - 19 - 2 \* air\)/);
+  // Под открытой плашкой, в MP3 и при закрытом замочке завода кнопки нет.
+  assert.match(scr, /#app\.plateopen \.edb, #app\.mp3on \.edb \{ opacity: 0; pointer-events: none; \}/);
+  assert.match(fz, /#app\.fz-locked \.edb/);
+});
