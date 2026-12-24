@@ -20,6 +20,6 @@ test("на вкладке «Свои фото и видео» видны и вы
 
 test("нажатый кадр остаётся на месте: порядок ряда держится, пока плашка открыта", () => {
   assert.match(js, /b\.onclick = \(\) => \{ bgTap = true; H\.togglePick\(item\); \};/);
-  assert.match(js, /if \(!keeping \|\| !bgFront\) bgFront = S\.picked\.slice\(\);/);
+  assert.match(js, /if \(!keeping \|\| !bgFront \|\| of !== bgFor\) \{ bgFor = of; bgFront = S\.picked\.slice\(\); \}/, "новая тема и переключатель строят ряд заново");
   assert.match(js, /keeping = true; try \{ plateFill\(\); \} finally \{ keeping = false; \}/);
 });

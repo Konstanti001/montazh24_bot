@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  STOCK_BANNED, dictQuery, parseMeaningReply, quranEstimateSec, resolveStockSource, shotsForPiece, tafsirSentences,
+  STOCK_BANNED, dictQuery, parseMeaningReply, quranEstimateSec, resolveStockSource, shotsForPiece, stockSearchOf, tafsirSentences,
   type QuranAyah, type StockSource, type TextReelMedia,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
@@ -132,7 +132,7 @@ export interface MeaningInput {
 export async function meaningMedia(env: Env, inp: MeaningInput, vertical: boolean): Promise<TextReelMedia[]> {
   const source = resolveStockSource(inp.source, { pixabay: Boolean(env.PIXABAY_API_KEY), pexels: Boolean(env.PEXELS_API_KEY) });
   if (!source) return [];
-  const fallback = inp.fallback.trim() || "nature landscape";
+  const spare = stockSearchOf(inp.fallback), fallback = (spare.lang === "en" ? spare.q : spare.backup) || "nature landscape";
   const pieces: { beat: number; qs: string[]; n: number }[] = [];
   const aq = await ayahQueries(env, inp.ayahs);
   inp.ayahs.forEach((a, i) => pieces.push({ beat: i, qs: aq[i]!, n: shotsForPiece(quranEstimateSec([a], inp.read, inp.speed)) }));

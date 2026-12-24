@@ -98,6 +98,8 @@ export const QuranPrefsSchema = z.object({
   source: opt(z.enum(STOCK_SOURCE_IDS)),
   themes: opt(z.array(z.enum(keys(STOCK_THEMES))).max(12)),
   query: opt(z.string().max(80)),
+  /** «Подбор кадров по смыслу» of the «Фон» panel (Mi 2026-12-24); nothing: never touched, on while nothing else is chosen. */
+  byMeaning: opt(z.boolean()),
   noPeople: opt(z.boolean()),
   shuffle: opt(z.boolean()),
   transition: opt(z.enum(keys(SHOT_TRANSITIONS))),
@@ -174,7 +176,7 @@ export function parseQuranPrefs(x: unknown): QuranPrefs {
  */
 export function newcomerDefaults(own: QuranPrefs): QuranPrefs {
   const { rows: _r, tafsirOn: _t1, tafsir: _t2, tafsirAyah: _t3, tafsirText: _t4, tafsirFor: _t5, tafsirMode: _t6, tafsirSec: _t7,
-    tafsirVoice: _t8, tafsirOwn: _t9, tafsirShow: _t10, quoteBooks: _t11, quoteName: _t12, quotePassport: _t13, myOn: _m, query: _q, stopFade: _sf, pinFrames, trVoice: _v, trWhen: _w, ...rest } = own;
+    tafsirVoice: _t8, tafsirOwn: _t9, tafsirShow: _t10, quoteBooks: _t11, quoteName: _t12, quotePassport: _t13, myOn: _m, query: _q, byMeaning: _bm, stopFade: _sf, pinFrames, trVoice: _v, trWhen: _w, ...rest } = own;
   const out: QuranPrefs = { ...rest, read: "ar", trOn: true, subsOn: true, myOn: false, stock: true, output: "reel" };
   if (!out.translation || out.translation === "none") out.translation = "ru.kuliev";
   // Only the chosen card's frame look goes along: the other cards keep their own.

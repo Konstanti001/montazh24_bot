@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
-  GEMINI_VOICES, GOOGLE_VOICES, LANG_NAMES, OPENAI_VOICES, STANDARD_VOICE, STANDARD_VOICE_NAME, STOCK_THEMES, parseVoicePrefs, ttsErrorText, resolveStockSource, stockHost, type TextReelMedia, type TextReelSpec, type VoiceInfo, type VoicePrefs,
+  GEMINI_VOICES, GOOGLE_VOICES, LANG_NAMES, OPENAI_VOICES, STANDARD_VOICE, STANDARD_VOICE_NAME, STOCK_THEMES, parseVoicePrefs, ttsErrorText, resolveStockSource, stockHost, stockSearchOf, type TextReelMedia, type TextReelSpec, type VoiceInfo, type VoicePrefs,
 } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { isAdmin } from "./db.ts";
@@ -254,12 +254,16 @@ export type Found = { photos: TextReelMedia[]; clips: TextReelMedia[] };
 const fetchJson = <T>(u: URL, init: RequestInit = {}): Promise<T | null> =>
   fetch(u, { ...init, signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? (r.json() as Promise<T>) : null)).catch(() => null);
 
+/** The words of a search and their language: both services take English by default, and Russian when they are told so. */
+export interface StockWords { q: string; lang?: "en" | "ru" }
+
 /** `ban`: shots whose tags (or alt text) match are dropped too (the Quran: no churches, idols, wine…, see STOCK_BANNED). */
-export async function pixabayShots(env: Env, q: { q: string; category: string }, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp): Promise<Found> {
+export async function pixabayShots(env: Env, q: StockWords & { category: string }, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp): Promise<Found> {
+  const more = { ...(q.category ? { category: q.category } : {}), ...(q.lang === "ru" ? { lang: "ru" } : {}) };
   const iu = new URL("https://pixabay.com/api/");
-  iu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY!, q: q.q, image_type: "photo", safesearch: "true", per_page: String(per), orientation: vertical ? "vertical" : "horizontal", ...(q.category ? { category: q.category } : {}) }).toString();
+  iu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY!, q: q.q, image_type: "photo", safesearch: "true", per_page: String(per), orientation: vertical ? "vertical" : "horizontal", ...more }).toString();
   const vu = new URL("https://pixabay.com/api/videos/");
-  vu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY!, q: q.q, safesearch: "true", per_page: String(per), video_type: "film", ...(q.category ? { category: q.category } : {}) }).toString();
+  vu.search = new URLSearchParams({ key: env.PIXABAY_API_KEY!, q: q.q, safesearch: "true", per_page: String(per), video_type: "film", ...more }).toString();
   const [ir, vr] = await Promise.all([fetchJson<{ hits?: PixImage[] }>(iu), fetchJson<{ hits?: PixVideo[] }>(vu)]);
   const out: Found = { photos: [], clips: [] };
   for (const h of ir?.hits ?? []) {
@@ -284,13 +288,13 @@ export async function pixabayShots(env: Env, q: { q: string; category: string },
 }
 
 /** Pexels has no tags: "without people" is checked on the photo's alt text and the video's page slug. */
-export async function pexelsShots(env: Env, q: { q: string }, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp): Promise<Found> {
-  const orientation = vertical ? "portrait" : "landscape";
+export async function pexelsShots(env: Env, q: StockWords, per: number, vertical: boolean, noPeople: boolean, ban?: RegExp): Promise<Found> {
+  const orientation = vertical ? "portrait" : "landscape", locale = q.lang === "ru" ? "ru-RU" : undefined;
   const pu = new URL("https://api.pexels.com/v1/search");
-  pu.search = new URLSearchParams({ query: q.q, per_page: String(per), orientation }).toString();
+  pu.search = new URLSearchParams({ query: q.q, per_page: String(per), orientation, ...(locale ? { locale } : {}) }).toString();
   const [pr, videos] = await Promise.all([
     fetchJson<{ photos?: PexPhoto[] }>(pu, { headers: { Authorization: env.PEXELS_API_KEY! } }),
-    pexelsVideos(env, q.q, per, orientation).catch(() => [] as PexelsVideo[]),
+    pexelsVideos(env, q.q, per, orientation, locale).catch(() => [] as PexelsVideo[]),
   ]);
   const slug = (u?: string) => (u ?? "").replace(/[-/_]+/g, " ");
   const out: Found = { photos: [], clips: [] };
@@ -310,26 +314,33 @@ export async function pexelsShots(env: Env, q: { q: string }, per: number, verti
   return out;
 }
 
-/** Stock photos and clips for the chosen themes, alternating, without people when asked. */
-export async function stockMedia(env: Env, spec: TextReelSpec, need: number, vertical: boolean): Promise<TextReelMedia[]> {
+/**
+ * Stock photos and clips for the chosen themes and the user's own words (a ready topic or a Russian word: `stockSearchOf`),
+ * alternating, without people when asked and without what `ban` names (the Quran: STOCK_UNFIT).
+ */
+export async function stockMedia(env: Env, spec: TextReelSpec, need: number, vertical: boolean, ban?: RegExp): Promise<TextReelMedia[]> {
   const source = resolveStockSource(spec.visuals.source, { pixabay: Boolean(env.PIXABAY_API_KEY), pexels: Boolean(env.PEXELS_API_KEY) });
   if (!source) return [];
-  const v = spec.visuals;
-  const queries = [
+  const v = spec.visuals, own = stockSearchOf(v.query);
+  const find = async (queries: (StockWords & { category: string })[]) => {
+    const lists: Found[] = [];
+    for (const q of queries.slice(0, 6)) {
+      const per = Math.min(40, Math.max(6, Math.ceil(need / queries.length) * 2));
+      const found = await Promise.all([
+        source !== "pexels" ? pixabayShots(env, q, per, vertical, v.noPeople, ban) : null,
+        source !== "pixabay" ? pexelsShots(env, q, per, vertical, v.noPeople, ban) : null,
+      ]);
+      lists.push(...found.filter((f): f is Found => f !== null));
+    }
+    return mixShots(lists, need);
+  };
+  const queries: (StockWords & { category: string })[] = [
     ...v.themes.map((t) => ({ q: STOCK_THEMES[t].q, category: STOCK_THEMES[t].category as string })),
-    ...(v.query.trim() ? [{ q: v.query.trim(), category: "" }] : []),
+    ...(own.q ? [{ q: own.q, lang: own.lang, category: "" }] : []),
   ];
-  if (!queries.length) queries.push({ q: "nature landscape", category: "nature" });
-  const lists: Found[] = [];
-  for (const q of queries.slice(0, 6)) {
-    const per = Math.min(40, Math.max(6, Math.ceil(need / queries.length) * 2));
-    const found = await Promise.all([
-      source !== "pexels" ? pixabayShots(env, q, per, vertical, v.noPeople) : null,
-      source !== "pixabay" ? pexelsShots(env, q, per, vertical, v.noPeople) : null,
-    ]);
-    lists.push(...found.filter((f): f is Found => f !== null));
-  }
-  return mixShots(lists, need);
+  const shots = await find(queries.length ? queries : [{ q: "nature landscape", category: "nature" }]);
+  // Nothing under the Russian words themselves: the thing they name, by the dictionary.
+  return shots.length || !own.backup ? shots : find([{ q: own.backup, category: "" }]);
 }
 
 /** Interleave the lists (sources take turns), then clips and photos take turns, up to `need`. */

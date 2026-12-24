@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261224post" />
-  <link rel="modulepreload" href="./frame.js?v=20261224text" />
+  <link rel="modulepreload" href="./quran.js?v=20261224topic" />
+  <link rel="modulepreload" href="./frame.js?v=20261224topic" />
   <link rel="modulepreload" href="./textfit.js?v=20261224text" />
   <link rel="modulepreload" href="./lookpv.js?v=20261224text" />
-  <link rel="modulepreload" href="./screen.js?v=20261224text" />
+  <link rel="modulepreload" href="./screen.js?v=20261224topic" />
   <link rel="modulepreload" href="./tlvoice.js?v=20261223voiced" />
   <link rel="modulepreload" href="./zones.js?v=20261224text" />
   <link rel="modulepreload" href="./qrlook.js?v=20261224speed" />
@@ -70,7 +70,7 @@
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
   <link rel="stylesheet" href="./quran.css?v=20261224chtets" />
-  <link rel="stylesheet" href="./screen.css?v=20261224text" />
+  <link rel="stylesheet" href="./screen.css?v=20261224topic" />
   <link rel="stylesheet" href="./factory.css?v=20261223prep" />
 </head>
 <body class="q1">
@@ -205,7 +205,7 @@
             <label class="q"><span class="qt"><b>Кадры со стоков</b></span><input id="stock" type="checkbox" class="switch" /></label>
             <div class="reveal" data-for="stock"><div>
               <div class="chips" id="themes"></div>
-              <input id="query" type="text" maxlength="80" placeholder="Свой запрос: kaaba, desert night" />
+              <input id="query" type="text" maxlength="80" placeholder="Свой запрос: Кааба, ночь в пустыне" />
               <button type="button" id="findStock" class="secondary">Показать кадры</button>
               <div id="stockNote" class="muted"></div>
               <div id="stockList" class="thumbs"></div>
@@ -246,13 +246,13 @@
             </div>
             <!-- Выбор строками с подписью мелким шрифтом (Mi 2026-12-20: «написать понятно, как смена кадров»). Скрытое меню
                  хранит выбор, как раньше. -->
-            <div class="qpick"><div class="qpick-t">Как менять кадры</div><div id="fitList" class="qpick-l" role="radiogroup" aria-label="Как менять кадры"></div>
+            <div class="qpick" id="fitBox"><div class="qpick-t">Как менять кадры</div><div id="fitList" class="qpick-l" role="radiogroup" aria-label="Как менять кадры"></div>
               <select id="fit" class="hidden" aria-hidden="true" tabindex="-1"></select><small class="sel-hint hidden" id="fitHint"></small></div>
             <label id="autoRow" class="q sm"><span class="qt"><b>Смена кадра сама</b><small id="autoHint"></small></span><input id="autoShot" type="checkbox" class="switch" checked /></label>
             <label id="shotBox" class="hidden">Смена кадра каждые: <b id="shotV">5</b> с
               <input id="shot" type="range" min="2" max="10" step="0.5" value="5" />
             </label>
-            <label class="q sm"><span class="qt"><b>Перемешать кадры</b></span><input id="shuffle" type="checkbox" class="switch" /></label>
+            <label class="q sm" id="shuffleRow"><span class="qt"><b>Перемешать кадры</b></span><input id="shuffle" type="checkbox" class="switch" /></label>
             <div class="qpick"><div class="qpick-t">Если видео короче своего места</div><div id="slowmoList" class="qpick-l" role="radiogroup" aria-label="Если видео короче"></div>
               <select id="slowmo" class="hidden" aria-hidden="true" tabindex="-1"></select><small class="sel-hint hidden" id="slowmoHint"></small></div>
           </div></div>
@@ -513,6 +513,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261224post"></script>
+  <script type="module" src="./quran.js?v=20261224topic"></script>
 </body>
 </html>

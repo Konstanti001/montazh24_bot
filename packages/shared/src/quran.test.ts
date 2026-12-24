@@ -455,7 +455,7 @@ test("стандарт для новых (Mi 2026-12-15): настройки а�
   const { newcomerDefaults } = await import("./quranprefs.ts");
   const d = newcomerDefaults({
     rows: [{ surah: 2, from: 1, to: 5 }], reciter: "ar.alafasy", translation: "ru.kuliev", read: "both", trWhen: "part", trVoice: "kuliev",
-    tafsirOn: true, tafsir: "ru.kuliev-tafsir" as never, myOn: true, stock: false, query: "горы", show: "lines", numOn: true, numMark: "ring",
+    tafsirOn: true, tafsir: "ru.kuliev-tafsir" as never, myOn: true, stock: false, query: "горы", byMeaning: true, show: "lines", numOn: true, numMark: "ring",
     pin: "rhomb", pinFrames: { rhomb: { bgLook: "cinema", gradeAmt: 60, vignette: 40, grain: true, motion: "auto" as never, transition: "fade" as never }, glass: { bgLook: "bw", gradeAmt: 100, vignette: 0, grain: false, motion: "auto" as never, transition: "fade" as never } },
     fit: "ayah", vignette: 40,
   });
@@ -464,7 +464,7 @@ test("стандарт для новых (Mi 2026-12-15): настройки а�
   assert.equal(d.subsOn, true);
   assert.equal(d.stock, true);
   assert.equal(d.myOn, false);
-  for (const k of ["rows", "tafsirOn", "tafsir", "query", "trVoice", "trWhen"] as const) assert.equal(d[k], undefined, k);
+  for (const k of ["rows", "tafsirOn", "tafsir", "query", "byMeaning", "trVoice", "trWhen"] as const) assert.equal(d[k], undefined, k);
   assert.deepEqual(Object.keys(d.pinFrames ?? {}), ["rhomb"]);
   assert.equal(d.show, "lines");
   assert.equal(d.numMark, "ring");

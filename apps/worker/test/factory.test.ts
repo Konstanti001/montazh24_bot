@@ -557,6 +557,27 @@ test("«Автомонтаж» (Mi 2026-12-23): тред чтения сам с�
   } finally { restore(); }
 });
 
+test("«Подбор кадров по смыслу» и тема «Что в кадре» свои у каждого треда (Mi 2026-12-24): ролик, собранный тредом самим, берёт их из своего вида", async () => {
+  const restore = withFetch({ quotes: 0, pick: 0, write: 0, system: [] as string[] } as any);
+  try {
+    const { json, sent, env, db } = setup();
+    const settings = { read: true, auto: true, cut: "ayahs", stepN: 2, start: { surah: 78, ayah: 6 }, end: { surah: 78, ayah: 7 }, ahead: 1, times: ["09:00"], tz: 120, reciter: "ar.husary" };
+    const reel = async (name: string, prefs: object, visuals: object) => {
+      const from = sent.length, c = await json("/factory/cycles", { name, settings });
+      await json(`/factory/cycles/${c.id}/template`, { prefs, render: { reciter: "ar.husary", translation: "ru.kuliev", visuals: { stock: true, ...visuals }, subtitles: { enabled: true } } }, "PUT");
+      for (const m of sent.slice(from)) if (m.factory) await runFactoryMessage(env, m.factory);
+      const job = db.prepare(`SELECT j.text_spec FROM jobs j JOIN publish_queue q ON q.job_id = j.id WHERE q.lane = ?`).get(c.id) as { text_spec: string };
+      const v = JSON.parse(job.text_spec).visuals, kept = (await json(`/factory/cycles/${c.id}/feed`)).template;
+      return { made: [v.meaning, v.query, v.fit], kept: [kept.byMeaning, kept.query, kept.fit] };
+    };
+    // Сохранённое «Небо» подбору не мешает: включён переключатель — главный он.
+    assert.deepEqual(await reel("По смыслу", { byMeaning: true, query: "Небо", fit: "length" }, { meaning: true, query: "clouds sky", fit: "ayah" }),
+      { made: [true, "clouds sky", "ayah"], kept: [true, "Небо", "length"] });
+    assert.deepEqual(await reel("Горы", { byMeaning: false, query: "Горы", fit: "length" }, { query: "Горы", fit: "length" }),
+      { made: [false, "Горы", "length"], kept: [false, "Горы", "length"] });
+  } finally { restore(); }
+});
+
 test("автомонтаж без «проверки перед выходом» ставит ролик сразу в расписание; сбой сборки оставляет пост в ленте с причиной и не повторяется", async () => {
   const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
   const restore = withFetch(asked);
