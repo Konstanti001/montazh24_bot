@@ -16,11 +16,11 @@ import type { Env } from "../env.ts";
 import { hmacSha256, safeEqual, toHex } from "./crypto.ts";
 import { isAdmin, isOwner, type JobRow } from "./db.ts";
 import { renameDalil } from "./dalil.ts";
-import { JOB_RECITER, markLinks, ownReciterOf, plainLinks, quranPost, TITLE_MAX, underTitle, type PostText } from "./publish-caption.ts";
+import { JOB_POST, markLinks, ownReciterOf, plainLinks, quranPost, underTitle, type PostText } from "./publish-caption.ts";
 import { frameOf, sendToChannel } from "./publish-channel.ts";
 import { instagramCode, instagramMe, uploadInstagram, INSTAGRAM_AUTH } from "./publish-instagram.ts";
 import { ownWords } from "./publish-reciter.ts";
-import { templateOf } from "./publish-template.ts";
+import { templateOf, TITLE_MAX } from "./publish-template.ts";
 import { APPS, PublishError, type Tokens } from "./publish-types.ts";
 import { escapeHtml, Telegram, type InlineButton, type InlineKeyboard } from "./telegram.ts";
 export { APPS, PublishError, type Tokens } from "./publish-types.ts";
@@ -231,9 +231,11 @@ export interface AccountRow {
   error: string | null;
   /** The rights given at the sign-in, by spaces (YouTube). */
   scope: string | null;
+  /** The address of the channel's picture (YouTube) and when it was asked for. */
+  avatar: string | null; avatar_at: number | null;
 }
 /** Who the account is on its platform. */
-export interface Who { name: string | null; handle?: string | null; remoteId?: string | null }
+export interface Who { name: string | null; handle?: string | null; remoteId?: string | null; avatar?: string | null }
 
 export function getAccount(env: Env, userId: number, p: Platform) {
   return env.DB.prepare(`SELECT * FROM social_accounts WHERE user_id = ? AND platform = ?`).bind(userId, p).first<AccountRow>();
@@ -255,13 +257,14 @@ export async function saveAccount(env: Env, userId: number, p: Platform, t: Toke
   const refresh = t ? await sealToken(env.INTERNAL_SECRET, t.refresh ?? t.access) : "";
   const access = t ? await sealToken(env.INTERNAL_SECRET, t.access) : null;
   await env.DB.prepare(
-    `INSERT INTO social_accounts (user_id, platform, account_name, handle, remote_id, refresh_enc, access_enc, access_expires, scope, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO social_accounts (user_id, platform, account_name, handle, remote_id, refresh_enc, access_enc, access_expires, scope, avatar, avatar_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, platform) DO UPDATE SET account_name = excluded.account_name, handle = excluded.handle, remote_id = excluded.remote_id,
        board_id = CASE WHEN social_accounts.handle IS excluded.handle THEN social_accounts.board_id END,
        board_name = CASE WHEN social_accounts.handle IS excluded.handle THEN social_accounts.board_name END,
-       refresh_enc = excluded.refresh_enc, access_enc = excluded.access_enc, access_expires = excluded.access_expires, scope = excluded.scope, error = NULL, updated_at = excluded.updated_at`,
-  ).bind(userId, p, who.name, who.handle ?? null, who.remoteId ?? null, refresh, access, t ? now + t.expiresIn * 1000 : null, t?.scope ?? null, now, now).run();
+       refresh_enc = excluded.refresh_enc, access_enc = excluded.access_enc, access_expires = excluded.access_expires, scope = excluded.scope, error = NULL,
+       avatar = excluded.avatar, avatar_at = excluded.avatar_at, updated_at = excluded.updated_at`,
+  ).bind(userId, p, who.name, who.handle ?? null, who.remoteId ?? null, refresh, access, t ? now + t.expiresIn * 1000 : null, t?.scope ?? null, who.avatar ?? null, who.avatar ? now : null, now, now).run();
 }
 /** The platform no longer takes the access: the account stays in the panel with «Войдите заново». */
 export function markReauth(env: Env, userId: number, p: Platform) {
@@ -398,9 +401,34 @@ export async function youtubeChannel(access: string, f: Fetch = fetch): Promise<
   try {
     const res = await f("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", { headers: { Authorization: `Bearer ${access}` } });
     if (!res.ok) return null;
-    const c = ((await res.json()) as { items?: { id?: string; snippet?: { title?: string; customUrl?: string } }[] }).items?.[0];
-    return c?.id ? { remoteId: c.id, name: c.snippet?.title ?? null, handle: c.snippet?.customUrl ?? null } : null;
+    const c = ((await res.json()) as { items?: { id?: string; snippet?: { title?: string; customUrl?: string; thumbnails?: { medium?: { url?: string }; default?: { url?: string } } } }[] }).items?.[0];
+    const t = c?.snippet?.thumbnails, avatar = t?.medium?.url ?? t?.default?.url;
+    return c?.id ? { remoteId: c.id, name: c.snippet?.title ?? null, handle: c.snippet?.customUrl ?? null, ...(avatar?.startsWith("https://") ? { avatar } : {}) } : null;
   } catch { return null; }
+}
+
+/** The YouTube channel as its viewers see it. */
+export interface ChannelCard { name: string; handle: string | null; avatar: string | null }
+const WEEK = 7 * 24 * 3600_000;
+/**
+ * The channel for «Как в YouTube» (Mi 2026-12-24): its name, «@handle» and picture. The picture is asked from YouTube when
+ * there is none yet and then once a week, together with the name; when YouTube does not answer, in an hour again. Null:
+ * no channel is connected.
+ */
+export async function channelCard(env: Env, userId: number, f: Fetch = fetch, now = Date.now()): Promise<ChannelCard | null> {
+  const acc = await getAccount(env, userId, "youtube");
+  if (!acc) return null;
+  let who: Who = { name: acc.account_name, handle: acc.handle, avatar: acc.avatar };
+  if (!acc.error && (acc.avatar_at ?? 0) < now - WEEK) {
+    // The page waits for this answer: a slow YouTube gives way to what is known already.
+    const fresh = await Promise.race([accessToken(env, acc, f).then((t) => youtubeChannel(t, f)).catch(() => null), sleep(4000).then(() => null)]);
+    // Another channel behind the same sign-in is a matter of the panel, not of a picture.
+    const mine = fresh && (!acc.remote_id || fresh.remoteId === acc.remote_id) ? fresh : null;
+    if (mine) who = { name: mine.name ?? who.name, handle: mine.handle ?? who.handle, avatar: mine.avatar ?? null };
+    await env.DB.prepare(`UPDATE social_accounts SET account_name = ?, handle = ?, avatar = ?, avatar_at = ? WHERE user_id = ? AND platform = 'youtube'`)
+      .bind(who.name, who.handle ?? null, who.avatar ?? null, mine ? now : now - WEEK + 3600_000, userId).run();
+  }
+  return { name: who.name ?? "", handle: who.handle ?? null, avatar: who.avatar ?? null };
 }
 
 async function pinCall<T>(access: string, path: string, init: RequestInit, f: Fetch): Promise<T> {
@@ -553,8 +581,8 @@ export async function sendConfirm(env: Env, pub: PublicationRow, acc: AccountRow
   const tg = Telegram.from(env);
   // The person has signed in to send a trial reel: nothing to choose, it goes by the link only.
   if (pub.trial) return void (await tg.sendMessage(pub.chat_id, "Теперь пробный ролик можно отправить. На YouTube он откроется только по ссылке, подписчики его не увидят.", [[{ text: TRIAL_SEND, callback_data: `pc:${pub.id}:unlisted` }]]));
-  const job = await env.DB.prepare(`SELECT j.duration_sec, j.text_spec, p.title, json_extract(j.brandbook, '$.format') AS format FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?`)
-    .bind(pub.job_id).first<{ duration_sec: number | null; text_spec: string | null; title: string | null; format: string | null }>();
+  const job = await env.DB.prepare(`SELECT j.duration_sec, j.text_spec, p.title, json_extract(j.brandbook, '$.format') AS format, ${JOB_POST} FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?`)
+    .bind(pub.job_id).first<{ duration_sec: number | null; text_spec: string | null; title: string | null; format: string | null; reciter_now: string | null; thread_now: string | null }>();
   const { title } = postTexts(job?.title ?? null, job ? quranPost(job, PLATFORM_LINKS[pub.platform]) : null, pub.platform);
   const who = acc.account_name ? ` (${escapeHtml(acc.account_name)})` : "";
   // The queue or an earlier tap may have posted this reel already: say so before a second post.
@@ -643,7 +671,7 @@ export async function onPublishChoice(env: Env, userId: number, pubId: string, o
   return "Загружаю…";
 }
 
-type PubJob = JobRow & { project_title: string | null; own_title: string | null; own_description: string | null; reciter_now: string | null };
+type PubJob = JobRow & { project_title: string | null; own_title: string | null; own_description: string | null; reciter_now: string | null; thread_now: string | null };
 
 /** The open Telegram channel this very reel goes to or is already in; null: nowhere to send for its sources. */
 export async function channelOf(env: Env, pub: Pick<PublicationRow, "user_id" | "job_id">): Promise<string | null> {
@@ -653,24 +681,25 @@ export async function channelOf(env: Env, pub: Pick<PublicationRow, "user_id" | 
   return r?.handle ?? null;
 }
 
-/** The upload itself, by platform. Returns the post's id and address. */
-async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountRow, f: Fetch): Promise<{ remoteId: string; url: string }> {
+/** The upload itself, by platform. Returns the post's id and address, and the title it went out with. */
+async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountRow, f: Fetch): Promise<{ remoteId: string; url: string; title: string }> {
   const { w, h, format } = frameOf(job.brandbook);
   const short = isShorts(job.duration_sec, format);
   // The links in the description carry the platform's mark: the admin counts who came from YouTube or Pinterest.
   const tpl = await templateOf(env, pub.user_id);
   const texts = postTexts(job.project_title, quranPost(job, PLATFORM_LINKS[pub.platform], tpl), pub.platform,
     { title: job.own_title, description: ownWords({ ...job, description: job.own_description }, tpl), short, channel: pub.platform === "telegram" ? null : await channelOf(env, pub) });
+  const { title } = texts;
   const access = pub.platform === "telegram" ? "" : await accessToken(env, acc, f);
   if (pub.platform === "instagram") {
     // Instagram takes the file by its address, not from our hands: a signed link to this very file, for three hours.
     const remote = await uploadInstagram(access, acc.remote_id ?? "", { videoUrl: await pubFileUrl(env, pub.id), caption: captionOf(texts) }, f);
-    return { remoteId: remote.id, url: remote.permalink ?? `https://www.instagram.com/${acc.handle ?? ""}` };
+    return { remoteId: remote.id, url: remote.permalink ?? `https://www.instagram.com/${acc.handle ?? ""}`, title };
   }
   const obj = await env.BUCKET.get(job.output_key!);
   if (!obj) throw new PublishError("Готовый файл уже удалён из хранилища.");
   if (pub.platform === "telegram") {
-    return sendToChannel(env, acc, { bytes: () => obj.arrayBuffer(), size: obj.size, width: w, height: h, duration: job.duration_sec }, texts);
+    return { ...(await sendToChannel(env, acc, { bytes: () => obj.arrayBuffer(), size: obj.size, width: w, height: h, duration: job.duration_sec }, texts)), title };
   }
   if (pub.platform === "youtube") {
     const v = await uploadYouTube(access, { body: obj.body, size: obj.size, ...(pub.trial ? { tail: freeBox(pub.id) } : {}) },
@@ -679,7 +708,7 @@ async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountR
     if (!acc.account_name && v.channelTitle) {
       await env.DB.prepare(`UPDATE social_accounts SET account_name = ?, remote_id = COALESCE(remote_id, ?) WHERE user_id = ? AND platform = 'youtube'`).bind(v.channelTitle, v.channelId ?? null, pub.user_id).run();
     }
-    return { remoteId: v.id, url: short ? `https://youtube.com/shorts/${v.id}` : `https://youtu.be/${v.id}` };
+    return { remoteId: v.id, url: short ? `https://youtube.com/shorts/${v.id}` : `https://youtu.be/${v.id}`, title };
   }
   let boardId = pub.board_id;
   if (!boardId) {
@@ -689,7 +718,7 @@ async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountR
     await env.DB.prepare(`UPDATE social_accounts SET board_id = ?, board_name = ? WHERE user_id = ? AND platform = 'pinterest'`).bind(b.id, b.name, pub.user_id).run();
   }
   const remoteId = await uploadPinterest(access, { body: obj.body, size: obj.size }, { ...texts, boardId }, f);
-  return { remoteId, url: `https://www.pinterest.com/pin/${remoteId}/` };
+  return { remoteId, url: `https://www.pinterest.com/pin/${remoteId}/`, title };
 }
 
 /** How a trial reel ended: its link and the way to start the thread, or why it did not go up and the button to try again. */
@@ -716,18 +745,20 @@ export async function runPublication(env: Env, pubId: string, f: Fetch = fetch):
   const name = PLATFORM_NAMES[pub.platform];
   const say = async (text: string, keyboard?: InlineKeyboard) => { if (!pub.queue_id && !pub.trial) await Telegram.from(env).sendMessage(pub.chat_id, text, keyboard).catch((e) => console.error("publish message", e)); };
   try {
-    const job = await env.DB.prepare(`SELECT j.*, p.title AS project_title, q.title AS own_title, q.description AS own_description, ${JOB_RECITER}
+    const job = await env.DB.prepare(`SELECT j.*, p.title AS project_title, q.title AS own_title, q.description AS own_description, ${JOB_POST}
         FROM jobs j JOIN projects p ON p.id = j.project_id LEFT JOIN publish_queue q ON q.id = ? WHERE j.id = ?`)
       .bind(pub.queue_id, pub.job_id).first<PubJob>();
     if (!job?.output_key) throw new PublishError("Готовый файл не найден.");
     const acc = await liveAccount(env, pub.user_id, pub.platform);
     if (!acc) throw new PublishError(`Аккаунт ${name} не подключён.`, "reauth");
-    const { remoteId, url } = await deliver(env, pub, job, acc, f);
+    const { remoteId, url, title } = await deliver(env, pub, job, acc, f);
     // Which name it went out with: when an unknown reciter gets a name, the panel finds these posts (`publish-rename.ts`).
     const by = ownReciterOf(job);
     await env.DB.prepare(`UPDATE publications SET status = 'done', remote_id = ?, url = ?, reciter_id = ?, reciter_name = ?, account_id = ?, updated_at = ? WHERE id = ?`)
       .bind(remoteId, url, by?.id ?? null, by?.now ?? null, acc.remote_id, Date.now(), pub.id).run();
     if (by && by.was !== by.now) await renameDalil(env, job).catch((e) => console.error("sources: reciter", e));
+    // The title it went out with stays with it, on the other platforms too: the thread may call its next reels otherwise.
+    if (pub.queue_id) await env.DB.prepare(`UPDATE publish_queue SET title = ? WHERE id = ? AND title IS NULL`).bind(title, pub.queue_id).run();
     await say(`✅ Опубликовано в ${name}: <a href="${escapeHtml(url)}">${escapeHtml(url)}</a>` +
       (pub.platform === "youtube" ? `\nYouTube ещё несколько минут обрабатывает видео, потом оно откроется по ссылке.` : "") +
       (pub.platform === "pinterest" && APPS.pinterest.trial ? `\n(Пробный режим Pinterest: пин виден только вам.)` : ""));

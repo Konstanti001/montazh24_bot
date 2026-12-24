@@ -228,14 +228,18 @@ test("готовый «Пробный ролик» раскрывается пр
   assert.match(cyc, /: step\(mk, "Пробный ролик", esc\(text\(t\.error\)\), url\)\)/, "ещё собирается или ролика уже нет — обычная строка, вышедший ведёт на YouTube");
   assert.match(tr, /<button type="button" class="rs" aria-expanded="false">\$\{head\}<i class="chev"><\/i><\/button><div class="fold-b" inert>/, "та же строка, что у «Чтец и вид», закрытая часть недоступна");
   // Файл играет из хранилища по ссылке: предел Telegram (50 МБ) ему не мешает.
-  assert.match(tr, /api\(`\/jobs\/\$\{reel\.job\}`\)/); assert.match(tr, /mountPlayer\(v, \{ url: j\.downloadUrl, sec \}\)/);
+  assert.match(tr, /api\(`\/jobs\/\$\{reel\.job\}`\)/); assert.match(tr, /mountPlayer\(v, \{ url: j\.downloadUrl, sec, layer: tall \? post\(\)\.layer : null \}\)/, "у вертикального ролика поверх — экран YouTube");
   assert.match(tr, /if \(!open\) return void video\?\.pause\(\);/, "закрытый шаг молчит");
   assert.deepEqual([...tr.slice(tr.indexOf("const data ="), tr.indexOf("const draw =")).matchAll(/\["([А-Я][а-я]+)",/g)].map((m) => m[1]), ["Тема", "Аяты", "Длина", "Файл", "Собран"]);
   // Проигрыватель общий: те же кнопки, что в просмотре на весь экран, и вход в него справа сверху.
   assert.match(mv, /\.mv-in \.mv-full \{ position: absolute; top: 0; right: 0; [^}]*width: 44px; height: 44px;/);
   assert.match(mv, /const vc = videoControls\(box, box, v,/);
-  assert.match(mv, /openViewer\(\{ list: \(\) => \[\{ url, type: "video", at: begun \? v\.currentTime : 0 \}\], onClose: /, "на весь экран — с той же секунды, и место возвращается");
+  assert.match(mv, /openViewer\(\{ list: \(\) => \[\{ url, type: "video", at: begun \? v\.currentTime : 0 \}\], layer, onClose: /, "на весь экран — с той же секунды, и место возвращается");
   assert.match(css, /\.fzp \.rsx\.open > \.fold-b \{ grid-template-rows: 1fr; \}/, "раскрывается как группы настроек");
+  // «Название и описание роликов» — один блок на странице: под пробным роликом, а без него в настройках.
+  assert.match(tr, /box\.querySelector\("\.rv-post"\)\.append\(post\(\)\.el\);/);
+  assert.match(cyc, /topics \? fold\("post", "Название и описание роликов", '<div id="postSlot"><\/div>'/);
+  assert.match(cyc, /f\.hidden = !!reel && !\$\("postSlot"\)\.firstChild;/, "пока открыт под роликом, в настройках его нет");
 });
 
 test("путь треда обновляется по шагам: раскрытый ролик остаётся на странице и играет дальше, меняются только слова", () => {
@@ -349,7 +353,7 @@ test("просмотр ролика (Mi 2026-12-24): свои кнопки вм�
   const mv = read("mediaviewer.js"), pub = read("publish/publish.js");
   assert.match(pub, /on\(box, "\[data-play\]", \(\) => openViewer\(/, "ролик в «Публикациях» открывается общим просмотром");
   assert.match(mv, /controls: false/, "системные кнопки видео выключены: в Telegram на iPhone они не показывались");
-  assert.match(mv, /else if \(tap && vc\) \{ vc\.toggle\(\);/, "нажатие на кадр ставит паузу и снимает её");
+  assert.match(mv, /else if \(tap && vc\) \{ if \(!layer\?\.about\(false\)\) vc\.toggle\(\);/, "нажатие на кадр ставит паузу и снимает её, а открытое «Описание» сначала закрывает");
   assert.match(mv, /held = \{ play: !media\.paused \}; root\.classList\.add\("held"\); media\.pause\(\);/, "палец задержан — пауза");
   assert.match(mv, /if \(play && media\?\.tagName === "VIDEO"\) media\.play\(\)/, "отпустил — играет дальше, если играло");
   assert.match(mv, /\.mv\.held \.mv-top, \.mv\.held \.mv-ctl, \.mv\.held \.mv-big \{ opacity: 0; \}/, "пока палец держит паузу, на кадре ничего лишнего");

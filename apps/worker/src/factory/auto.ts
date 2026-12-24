@@ -38,15 +38,16 @@ export const templateRender = (cy: Pick<Cycle, "template">): Record<string, unkn
 /**
  * «Смонтировать» нажата или тред собрал ролик сам (Mi 2026-12-22): ролик поста встаёт в очередь публикаций своего
  * треда, по номеру поста. Разовый ролик идёт в общую полосу разовых. Название — тема поста, оно видно в очереди и
- * правится там; без темы его даёт подпись ролика (`quranPost`). `hold`: ролик ждёт «да» владельца. Пробный ролик в
- * очередь не встаёт: он ждёт своей кнопки в чате (`trial.ts`).
+ * правится там; без темы его даёт подпись ролика (`quranPost`). У «Коран по темам» название общее на весь тред
+ * (`post-text.ts`): в очередь оно не пишется и считается перед выходом, поэтому правка доходит до всех, кто ещё не вышел.
+ * `hold`: ролик ждёт «да» владельца. Пробный ролик в очередь не встаёт: он ждёт своей кнопки в чате (`trial.ts`).
  */
 export async function queuePost(env: Env, p: Post, jobId: string, hold = false): Promise<void> {
   const cy = (await getCycle(env, p.cycleId, null))!;
   if (cy.settings.trial) return addTrial(env, p.userId, jobId, cy.id);
   const once = Boolean(cy.settings.once);
   if (!once) await putLane(env, p.userId, cy.id, laneOf(cy));
-  const theme = once ? "" : p.content.theme?.title ?? "";
+  const theme = once || isTopicsThread(cy.settings) ? "" : p.content.theme?.title ?? "";
   await queueReel(env, p.userId, jobId, { postId: p.id, title: theme ? reelTitle(theme, unitAyahs(p)) : null, ...(once ? {} : { lane: cy.id, ord: p.n }), hold });
 }
 

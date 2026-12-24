@@ -5,7 +5,7 @@ import {
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName, parseTextStyle, pinPreview } from "@montazher/shared";
-import { addSubtopic, countUses, isAdmin, isOwner, isReciterId, laneChanged, notebookKey, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, channelCard, countUses, isAdmin, isOwner, isReciterId, laneChanged, notebookKey, PublishError, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
 import { autoOn, cleanRender, laneOf, queuePost, templateRender } from "./auto.ts";
 import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
@@ -14,6 +14,7 @@ import {
 import { draftPrompt, findForPost, queueStart, keepInNotebook, postChars, postAyahs, reciteOf, resizePost, writePost } from "./engine.ts";
 import { postFromLibrary } from "./library-post.ts";
 import { loadPool, poolKey } from "./pool.ts";
+import { hasPostTexts, postTextsView, savePostTexts } from "./post-text.ts";
 import { dropTrial, remakeTrial, seriesOn, trialView } from "./trial.ts";
 import { keepSize, openSize, savedSize, sizeKeys } from "./sizes.ts";
 
@@ -29,6 +30,8 @@ factory.use("*", async (c, next) => {
 });
 factory.onError((e, c) => {
   if (e instanceof QuranError) return c.json({ error: e.message }, e.status as 400);
+  // «Название и описание роликов»: the person reads what is wrong with the text.
+  if (e instanceof PublishError) return c.json({ error: "bad_text", detail: e.userText }, 400);
   console.error("factory api", e);
   return c.json({ error: "internal" }, 500);
 });
@@ -232,7 +235,8 @@ factory.put("/cycles/:id", async (c) => {
     const launch = cy.settings.trial && !r.data.trial;
     back = r.data.trial && !cy.settings.trial && cy.status !== "draft";
     if (back && await seriesOn(c.env, cy)) return c.json({ error: "series_on" }, 409);
-    patch.settings = r.data;
+    // The texts of the posts have their own request: the form may have been opened before they were changed.
+    patch.settings = { ...r.data, post: cy.settings.post };
     if (launch) await dropTrial(c.env, cy.id);
     // Where the cycle starts can be moved until its first post exists; after that the walk goes on from where it is.
     const any = Object.keys(await postCounts(c.env, cy.id)).length > 0;
@@ -250,6 +254,27 @@ factory.put("/cycles/:id", async (c) => {
   if (patch.settings || patch.name) await laneChanged(c.env, cy.userId, cy.id, laneOf({ ...cy, name: patch.name ?? cy.name, settings: patch.settings ?? cy.settings }));
   await start(c.env, cy.id);
   return c.json(await cycleView(c.env, (await getCycle(c.env, cy.id, null))!));
+});
+// ---------- «Название и описание роликов» в соцсетях (Mi 2026-12-24) ----------
+const PostPatch = z.object({ title: z.string().max(1000).nullable().optional(), text: z.string().max(4000).nullable().optional() });
+/** The thread of the address when its posts have texts of their own («Коран по темам»), or null. */
+const postCycle = async (c: { env: Env; req: { param(k: string): string | undefined }; get(k: "user"): UserRow }) => {
+  const cy = await getCycle(c.env, c.req.param("id") ?? "", c.get("user").id);
+  return cy && hasPostTexts(cy) ? cy : null;
+};
+factory.get("/cycles/:id/post", async (c) => {
+  const cy = await postCycle(c);
+  return cy ? c.json(await postTextsView(c.env, cy)) : c.json({ error: "not_found" }, 404);
+});
+/** The YouTube channel the reels go to: its name and picture for «Как в YouTube»; null: not connected. */
+factory.get("/channel", async (c) => c.json({ channel: await channelCard(c.env, c.get("user").id) }));
+/** Keeps the title or the description (null: the original). The reels that are not out yet follow it. */
+factory.put("/cycles/:id/post", async (c) => {
+  const cy = await postCycle(c);
+  if (!cy) return c.json({ error: "not_found" }, 404);
+  const r = PostPatch.safeParse(await c.req.json().catch(() => null));
+  if (!r.success) return c.json({ error: "bad_request" }, 400);
+  return c.json(await postTextsView(c.env, await savePostTexts(c.env, cy, r.data)));
 });
 /** «Одобрить вид»: the choices of the «Reels Коран» page become the cycle's template (without what belongs to one post). */
 factory.put("/cycles/:id/template", async (c) => {

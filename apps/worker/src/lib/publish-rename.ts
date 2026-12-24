@@ -11,7 +11,7 @@
 import { isShorts } from "@montazher/shared";
 import type { Env } from "../env.ts";
 import { renameDalil } from "./dalil.ts";
-import { JOB_RECITER, ownReciterOf, quranPost, reciterNow, shownReciter, underTitle, wordLinks } from "./publish-caption.ts";
+import { JOB_POST, ownReciterOf, quranPost, reciterNow, shownReciter, underTitle, wordLinks } from "./publish-caption.ts";
 import { itemTexts } from "./publish-queue.ts";
 import { applyEdit, moveEntities, reciterEdit, type Edit } from "./publish-reciter.ts";
 import { templateOf, type PostTemplate } from "./publish-template.ts";
@@ -64,9 +64,9 @@ export async function renamesOf(env: Env, uid: number): Promise<RenameGroup[]> {
   return Promise.all([...by].map(async ([reciter, list]) => {
     const fresh = list.filter((r) => !r.rename_state), left = list.filter((r) => r.rename_state === "left" || r.rename_state === "bad");
     const titles = left.length ? new Map((await env.DB.prepare(
-      `SELECT j.id, j.text_spec, p.title AS project_title, (SELECT q.title FROM publish_queue q WHERE q.job_id = j.id AND q.status = 'out' ORDER BY q.updated_at DESC LIMIT 1) AS title
+      `SELECT j.id, j.text_spec, p.title AS project_title, ${JOB_POST}, (SELECT q.title FROM publish_queue q WHERE q.job_id = j.id AND q.status = 'out' ORDER BY q.updated_at DESC LIMIT 1) AS title
          FROM jobs j LEFT JOIN projects p ON p.id = j.project_id WHERE j.id IN (SELECT value FROM json_each(?))`,
-    ).bind(JSON.stringify([...new Set(left.map((r) => r.job_id))])).all<{ id: string; text_spec: string | null; project_title: string | null; title: string | null }>()).results.map((j) => [j.id, itemTexts(j).title])) : null;
+    ).bind(JSON.stringify([...new Set(left.map((r) => r.job_id))])).all<{ id: string; text_spec: string | null; project_title: string | null; title: string | null; reciter_now: string | null; thread_now: string | null }>()).results.map((j) => [j.id, itemTexts(j).title])) : null;
     return {
       reciter, to: list[0]!.to, from: [...new Set((fresh.length ? fresh : list).map((r) => r.reciter_name))], reels: new Set(fresh.map((r) => r.job_id)).size, fresh: count(fresh),
       wait: count(list.filter((r) => r.rename_state === "wait")),
@@ -149,7 +149,7 @@ function telegramWhy(why: string): "gone" | "same" | { later: number } | string 
 
 // ---------- the engine ----------
 
-type Job = { text_spec: string | null; project_title: string | null; duration_sec: number | null; format: string | null; reciter_now: string | null };
+type Job = { text_spec: string | null; project_title: string | null; duration_sec: number | null; format: string | null; reciter_now: string | null; thread_now: string | null };
 /** The description as the platform shows it, with this name for the reciter: `reciterEdit` finds the reciter's line by it. */
 function shownWith(name: string, job: Job, p: Platform, tpl: PostTemplate, channel: string | null): string {
   const t = postTexts(job.project_title, quranPost({ ...job, reciter_now: name }, PLATFORM_LINKS[p], tpl), p, { short: isShorts(job.duration_sec, job.format), channel });
@@ -161,7 +161,7 @@ function shownWith(name: string, job: Job, p: Platform, tpl: PostTemplate, chann
 export async function runRenames(env: Env, uid: number, f: Fetch = fetch): Promise<void> {
   const start = Date.now();
   const rows = (await env.DB.prepare(
-    `SELECT b.*, j.text_spec, j.duration_sec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, ${JOB_RECITER}
+    `SELECT b.*, j.text_spec, j.duration_sec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, ${JOB_POST}
        FROM publications b JOIN jobs j ON j.id = b.job_id LEFT JOIN projects p ON p.id = j.project_id
       WHERE b.user_id = ? AND b.rename_state = 'wait' AND COALESCE(b.rename_at, 0) <= ? ORDER BY b.created_at LIMIT ?`,
   ).bind(uid, start, BATCH + 1).all<PublicationRow & Job & { rename_to: string }>()).results;

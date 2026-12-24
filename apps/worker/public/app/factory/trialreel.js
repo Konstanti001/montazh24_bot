@@ -2,8 +2,9 @@
 // нажатии чтобы он раскрывался, и там был ролик… данные появляются его… верхний правый угол можно полностью открыть на
 // весь экран»). В чат бот может прислать не всякий ролик: Telegram берёт у ботов файлы до 50 МБ. Здесь ролик играет прямо
 // из хранилища, и размер ему не мешает. Проигрыватель общий с «Публикациями» (../mediaviewer.js), файл сохраняется так же,
-// как под готовым роликом в «Reels Коран» (../save.js).
-import { mountPlayer } from "../mediaviewer.js?v=20261224inpage";
+// как под готовым роликом в «Reels Коран» (../save.js). Поверх ролика — экран YouTube Shorts с настоящим названием, он
+// выключается; под роликом название и описание, с которыми выйдет весь тред (posttexts.js).
+import { mountPlayer } from "../mediaviewer.js?v=20261224post";
 import { buildLine, canShareVideo, fileLine, fmtMb, saveJobFile, saveToGallery } from "../save.js";
 
 /**
@@ -19,8 +20,11 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Число не отрывается от своего слова: «в 12:49», «62 МБ», «за 1:47» переходят на новую строку целиком. */
 const keep = (t) => t.replace(/ /g, "\u00a0");
 
-/** `reel` — { job, name, place, at } от сервера, `when` — дата словами страницы, `openOut` — ссылка наружу. */
-export function wireReel(step, reel, { api, when, openOut }) {
+/**
+ * `reel` — { job, name, place, at } от сервера, `when` — дата словами страницы, `openOut` — ссылка наружу, `post()` —
+ * название и описание роликов треда с экраном YouTube.
+ */
+export function wireReel(step, reel, { api, when, openOut, post }) {
   const head = step.querySelector(".rs"), body = step.querySelector(".fold-b"), box = step.querySelector(".rv");
   let video = null;
 
@@ -33,12 +37,17 @@ export function wireReel(step, reel, { api, when, openOut }) {
     return [dt, dd];
   }));
   const draw = () => {
-    box.innerHTML = '<div class="rv-in"><div class="rv-v"></div><dl class="rv-d"></dl><button type="button" class="gl" data-save hidden></button><button type="button" class="gl" data-yt>Открыть на YouTube</button><div class="note">Понравится — нажмите «Отправить&nbsp;пробный» под этим роликом в чате бота.</div></div>';
+    box.innerHTML = '<div class="rv-in"><label class="li rv-sw"><span class="nm">Как в YouTube</span><input type="checkbox" class="sw" /></label><div class="rv-v"></div><div class="rv-post"></div><dl class="rv-d"></dl><button type="button" class="gl" data-save hidden></button><button type="button" class="gl" data-yt>Открыть на YouTube</button><div class="note">Понравится — нажмите «Отправить&nbsp;пробный» под этим роликом в чате бота.</div></div>';
     box.querySelector("[data-yt]").onclick = () => openOut(step.dataset.url);
+    box.querySelector(".rv-post").append(post().el);
+    const sw = box.querySelector(".sw"), { layer } = post();
+    sw.checked = layer.on;
+    sw.onchange = () => layer.toggle(sw.checked);
+    layer.onswitch = (on) => { sw.checked = on; };
   };
   const fail = (text) => {
     const v = box.querySelector(".rv-v");
-    video = null; v.className = "rv-v no";
+    video = null; v.className = "rv-v no"; v.style.aspectRatio = v.style.maxWidth = "";
     v.innerHTML = '<span></span><button type="button" class="pill">Ещё раз</button>';
     v.firstChild.textContent = text;
     v.lastChild.onclick = load;
@@ -55,7 +64,10 @@ export function wireReel(step, reel, { api, when, openOut }) {
     const f = j.file, sec = j.durationSec || 0;
     if (f?.width && f?.height) { v.style.aspectRatio = `${f.width} / ${f.height}`; v.style.maxWidth = f.width > f.height ? "none" : ""; }
     v.className = "rv-v";
-    video = mountPlayer(v, { url: j.downloadUrl, sec });
+    // Экран Shorts бывает только у вертикального ролика.
+    const tall = !(f?.width > f?.height * 0.6);
+    box.querySelector(".rv-sw").hidden = !tall;
+    video = mountPlayer(v, { url: j.downloadUrl, sec, layer: tall ? post().layer : null });
     // Ссылка живёт сутки: страница стояла открытой дольше — «Ещё раз» берёт новую.
     video.addEventListener("error", () => fail("Не получилось открыть ролик."));
     // Длина такая же, как в проигрывателе над ней: целые секунды.

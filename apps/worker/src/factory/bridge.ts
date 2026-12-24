@@ -26,7 +26,12 @@ export { meaningMedia } from "../lib/stock-meaning.ts";
 export { enqueue as queueReel, laneChanged, putLane, queueSummary, refuseHeld } from "../lib/publish-queue.ts";
 /** «Отменить сборку» ролика, который тред собирает заново. */
 export const stopJob = async (env: Env, jobId: string): Promise<void> => { const j = await getJob(env, jobId); if (j) await cancelJob(env, j); };
-export { reelTitle } from "../lib/publish-caption.ts";
+export { JOB_POST, postValues, quranPost, reciterNow, reelTitle, type PostText, type ReelJob } from "../lib/publish-caption.ts";
+/** «Название и описание роликов» треда: вставки те же, что в «Шаблоне описания» «Публикаций». */
+export { cleanTemplate, cleanTitle, TEMPLATE_FIELDS, TEMPLATE_MAX, templateOf, TITLE_FIELDS, TITLE_MAX, TOPICS_TITLE } from "../lib/publish-template.ts";
+export { PublishError } from "../lib/publish-types.ts";
+/** Канал YouTube, куда уходят ролики: имя и картинка для показа «Как в YouTube». */
+export { channelCard, postTexts } from "../lib/publish.ts";
 /** «Пробный ролик»: ролик ждёт кнопки владельца и уходит на YouTube по ссылке. */
 export { addTrial } from "../lib/publish-trial.ts";
 

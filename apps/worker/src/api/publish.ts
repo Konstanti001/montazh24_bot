@@ -12,8 +12,8 @@ import {
   accessToken, APPS, canEdit, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORM_LINKS, PLATFORMS, platformReady,
   postTexts, publishEnabled, PublishError, saveAccount, type Platform, type PublicationRow,
 } from "../lib/publish.ts";
-import { JOB_RECITER, quranPost, reelReciter, underTitle, wordLinks } from "../lib/publish-caption.ts";
-import { cleanSite, cleanTemplate, defaultTemplate, loadTemplate, SAMPLE_REEL, saveTemplate, templateOf, type PostTemplate } from "../lib/publish-template.ts";
+import { JOB_POST, quranPost, reelReciter, underTitle, wordLinks } from "../lib/publish-caption.ts";
+import { cleanSite, cleanTemplate, defaultTemplate, loadTemplate, SAMPLE_REEL, saveTemplate, templateOf, TITLE_MAX, type PostTemplate } from "../lib/publish-template.ts";
 import { presign } from "../lib/r2.ts";
 import { escapeHtml } from "../lib/telegram.ts";
 
@@ -33,7 +33,7 @@ publish.onError((e, c) => {
   return c.json({ error: "internal" }, 500);
 });
 
-const TITLE_MAX = 100, TEXT_MAX = 2000, READY_MAX = 12, OUT_MAX = 20, HIDDEN_MAX = 50;
+const TEXT_MAX = 2000, READY_MAX = 12, OUT_MAX = 20, HIDDEN_MAX = 50;
 const isPlatform = (x: unknown): x is Platform => PLATFORMS.includes(x as Platform);
 const videoUrl = (env: Env, key: string) => presign(env, key, "GET", 6 * 3600);
 
@@ -45,7 +45,7 @@ function reelFacts(r: { duration_sec: number | null; format: string | null; outp
   return { sec: r.duration_sec, format: r.format ?? "9:16", short: isShorts(r.duration_sec, r.format), issues };
 }
 
-interface JobBits { job_id: string; duration_sec: number | null; output_bytes: number | null; output_key: string | null; text_spec: string | null; format: string | null; project_title: string | null; made?: number; reciter_now?: string | null }
+interface JobBits { job_id: string; duration_sec: number | null; output_bytes: number | null; output_key: string | null; text_spec: string | null; format: string | null; project_title: string | null; made?: number; reciter_now?: string | null; thread_now?: string | null }
 
 async function view(env: Env, uid: number) {
   const items = await syncQueue(env, uid);
@@ -117,7 +117,7 @@ const isHidden = `EXISTS (SELECT 1 FROM publish_hidden h WHERE h.job_id = j.id)`
 /** «Готовые», or with `hidden` the ones the person took out of there («Убранные», Mi 2026-12-23); a new version comes back. */
 async function readyReels(env: Env, uid: number, hidden = false): Promise<JobBits[]> {
   return (await env.DB.prepare(
-    `SELECT j.id AS job_id, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, j.created_at AS made, ${JOB_RECITER}
+    `SELECT j.id AS job_id, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, j.created_at AS made, ${JOB_POST}
        ${FINISHED} AND ${hidden ? "" : "NOT "}${isHidden} ORDER BY j.created_at DESC LIMIT ?2`,
   ).bind(uid, hidden ? HIDDEN_MAX : READY_MAX).all<JobBits>()).results;
 }
@@ -129,7 +129,7 @@ type OutRow = PublicationRow & JobBits & { own_title: string | null; description
 /** What went out (and what is on its way or failed), by reel; for a platform only its last word. */
 async function outReels(env: Env, uid: number): Promise<{ rows: OutRow[] }[]> {
   const rows = (await env.DB.prepare(
-    `SELECT b.*, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, ${JOB_RECITER},
+    `SELECT b.*, j.duration_sec, j.output_bytes, j.output_key, j.text_spec, json_extract(j.brandbook, '$.format') AS format, p.title AS project_title, ${JOB_POST},
             q.title AS own_title, q.description, q.lane, q.post_id
        FROM publications b JOIN jobs j ON j.id = b.job_id LEFT JOIN projects p ON p.id = j.project_id LEFT JOIN publish_queue q ON q.id = b.queue_id
       WHERE b.user_id = ? AND b.trial IS NULL AND b.status IN ('queued', 'uploading', 'done', 'error') ORDER BY b.updated_at DESC LIMIT 100`,

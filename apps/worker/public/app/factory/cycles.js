@@ -9,7 +9,8 @@ import { goPage, setPageBack } from "../backstack.js";
 import { authHeader, webLogin, webReady } from "../webpass.js";
 import { DAY_TIMES, dayTimes, listTimes, ownTimes, perDay } from "./daytimes.js?v=20261224perday";
 import { fillForm, loadForm, readForm, saveForm } from "./draft.js?v=20261224draft";
-import { reelStep, wireReel } from "./trialreel.js?v=20261224reel";
+import { postTexts } from "./posttexts.js?v=20261224post";
+import { reelStep, wireReel } from "./trialreel.js?v=20261224post";
 
 const tg = window.Telegram?.WebApp;
 initTelegramWindow(tg);
@@ -33,7 +34,7 @@ async function api(path, opts = {}) {
   await webReady;
   const res = await fetch(`/api${path}`, { ...opts, headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": authHeader(), ...(opts.headers || {}) } });
   const j = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(ERR[j.error] || "Не получилось. Попробуйте ещё раз."); e.code = j.error; throw e; }
+  if (!res.ok) { const e = new Error(j.detail || ERR[j.error] || "Не получилось. Попробуйте ещё раз."); e.code = j.error; throw e; }
   return j;
 }
 
@@ -663,9 +664,11 @@ async function showCycle(id) {
   root.innerHTML = head(c.name)
     + road
     + `<div class="sec">Настройки</div>`
-    + fold("name", topics ? "Название" : "Название и описание",
+    + fold("name", topics ? "Название треда" : "Название и описание",
       `<label class="li"><span class="nm" style="flex:none">Название</span><input id="name" type="text" maxlength="60" value="${esc(c.name)}" autocomplete="off" /></label>`
       + `<div class="note">Описание для себя: о чём тред.${topics ? "" : " По нему ИИ пишет наказ."}</div><textarea id="about" maxlength="600" placeholder="Например: разбор трудных слов последнего джуза, что о них сказали муфассиры">${esc(c.about)}</textarea>`)
+    // Как ролики называются в соцсетях (Mi 2026-12-24): пока на странице есть пробный, это стоит прямо под ним.
+    + (topics ? fold("post", "Название и описание роликов", '<div id="postSlot"></div>', false, true) : "")
     // «Чтение по руку» (Mi 2026-12-20): ролик — только чтение Корана по руку, короткая сура одним роликом.
     + fold("kind", "Что в роликах",
       `<label class="li"><span class="nm">Ролик</span><select id="kind">${opt([["tafsir", "Чтение и разъяснение"], ["read", "Только чтение"]], s.read ? "read" : "tafsir")}</select></label>`
@@ -775,10 +778,22 @@ async function showCycle(id) {
   paint(); paintTags(); was = snap();
   root.oninput = () => { paint(); dirty(); };
   root.onchange = () => { paint(); dirty(); };
+  // Тексты роликов — один блок на страницу: он стоит под роликом или в настройках и запрашивается, когда его открыли.
+  let texts = null;
+  const post = () => (texts ||= postTexts(id, { api, toast, ask }));
+  const placePost = () => {
+    const f = root.querySelector('[data-fold="post"]');
+    if (!f) return;
+    const reel = root.querySelector(".rsx");
+    if (!reel && f.classList.contains("open")) $("postSlot").append(post().el);
+    // Пробный собрался, пока здесь правили: блок стоит на месте, под ролик он переходит, когда ролик откроют.
+    f.hidden = !!reel && !$("postSlot").firstChild;
+  };
   for (const f of root.querySelectorAll(".fold")) f.querySelector(".fold-h").onclick = () => {
     const open = f.classList.toggle("open");
     f.querySelector(".fold-h").setAttribute("aria-expanded", String(open));
     f.querySelector(".fold-b").toggleAttribute("inert", !open);
+    if (f.dataset.fold === "post") placePost();
   };
   $("tags").onclick = (e) => {
     const b = e.target.closest("[data-tag]"); if (!b) return;
@@ -831,7 +846,8 @@ async function showCycle(id) {
   const wireRoad = (reel) => {
     // Готовый пробный раскрывается под своей строкой; уже раскрытый не трогаем.
     const x = root.querySelector(".rsx");
-    if (x && reel && !x.dataset.on) { x.dataset.on = "1"; wireReel(x, reel, { api, when, openOut }); }
+    if (x && reel && !x.dataset.on) { x.dataset.on = "1"; wireReel(x, reel, { api, when, openOut, post }); x.addEventListener("click", placePost, { once: true }); }
+    placePost();
     // Mi 2026-12-20: пауза сразу под рукой, в строке состояния.
     act("pauseTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "paused" }) }); toast("Тред на паузе: новые посты не готовятся, готовые остались в ленте"); await again(); });
     act("resumeTop", async () => { await api(`/factory/cycles/${id}`, { method: "PUT", body: JSON.stringify({ status: "active" }) }); await again(); });

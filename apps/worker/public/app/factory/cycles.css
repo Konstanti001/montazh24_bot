@@ -136,7 +136,8 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .rsx > .fold-b::before { content: ""; position: absolute; left: 23.25px; top: 0; bottom: 0; width: 1.5px; background: rgba(255, 255, 255, .12); }
 .fzp .rsx.open > .fold-b { grid-template-rows: 1fr; }
 .fzp .rv { min-height: 0; overflow: hidden; }
-.fzp .rv-in { padding: 4px 14px 14px 46px; }
+.fzp .rv-in { padding: 0 14px 14px 46px; }
+.fzp .rv .rv-sw { min-height: 44px; padding: 0 0 8px; }
 .fzp .rv-v { position: relative; max-width: 320px; margin: 0 auto; aspect-ratio: 9 / 16; border-radius: 12px; background: #000; }
 .fzp .rv-v.load::after { content: "Загружаю…"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; color: var(--hint); }
 .fzp .rv-v.no { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; font-size: 15px; text-align: center; color: var(--hint); }
@@ -156,9 +157,9 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 /* Группа книг стоит в своей обёртке: отступ между группами держим и вокруг неё. */
 .fzp #booksPart + .grp, .fzp .grp + #booksPart { margin-top: 8px; }
 .fzp .fold-h .chev { transform: rotate(135deg); margin: -4px 2px 0 0; transition: transform .2s cubic-bezier(.2, 0, 0, 1); }
-.fzp .fold.open .fold-h .chev { transform: rotate(-45deg); margin-top: 4px; }
+.fzp .fold.open > .fold-h .chev { transform: rotate(-45deg); margin-top: 4px; }
 .fzp .fold-b { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .28s cubic-bezier(.32, .72, 0, 1); }
-.fzp .fold.open .fold-b { grid-template-rows: 1fr; }
+.fzp .fold.open > .fold-b { grid-template-rows: 1fr; }
 .fzp .fold-in { min-height: 0; overflow: hidden; }
 .fzp .fold-in::before { content: ""; display: block; height: .5px; margin-left: 14px; background: rgba(255, 255, 255, .1); }
 .fzp .fold-in .sub { padding: 14px 14px 4px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); }
@@ -167,6 +168,40 @@ body { background: #08080A; padding-bottom: var(--tg-bottom); }
 .fzp .fold-in textarea { width: calc(100% - 28px); margin: 4px 14px 12px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, .05); }
 .fzp .fold-in .gl { width: calc(100% - 28px); height: 44px; margin: 0 14px 14px; border-radius: 12px; }
 .fzp .fold-in .li + .sub, .fzp .fold-in .li + .note { box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .1); }
+
+/* Название и описание роликов (Mi 2026-12-24: «отредактировать название в соцсетях, описание… выбрать подстановки»). Поле:
+   16 px, как все поля (меньше — iPhone приближает страницу), строка 26 px, чтобы капсулы соседних строк не касались.
+   Вставка — капсула того же золота, что плитка значка; её поля дают невидимые скобки, поэтому буквы слоя и поля стоят в
+   одних местах. На iPhone у поля свои 3 px с боков (WebKit, RenderTextControlMultiLine), слой берёт столько же. */
+.fzp .po { padding-top: 14px; }
+.fzp .po:empty { min-height: 226px; }
+.fzp .po .sub { display: flex; justify-content: space-between; gap: 12px; padding: 0 0 8px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--hint); box-shadow: none; }
+.fzp .po .sub small { font-size: 13px; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+.fzp .po .warn { color: #E9A15B; }
+.fzp .po .tf { display: grid; border-radius: 10px; background: rgba(255, 255, 255, .06); transition: box-shadow .15s; }
+.fzp .po .tf:focus-within { box-shadow: inset 0 0 0 1px rgba(197, 160, 89, .55); }
+.fzp .po .tf > * { grid-area: 1 / 1; box-sizing: border-box; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 10px 12px; font: 16px/26px -apple-system, system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: break-word; }
+.fzp .po .tf textarea { height: 100%; overflow: hidden; resize: none; border-radius: 10px; background: none; color: transparent; -webkit-text-fill-color: transparent; caret-color: var(--accent-light); }
+.fzp .po .tf textarea::selection { background: rgba(197, 160, 89, .4); }
+.fzp .po .tf b { padding: 2px 0; border-radius: 7px; font-weight: 400; color: var(--accent-light); background: rgba(197, 160, 89, .18); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.fzp .po .tf b.none { color: var(--hint); background: rgba(118, 118, 128, .2); }
+.fzp .po .tf i { font-style: normal; color: transparent; }
+@supports (-webkit-touch-callout: none) { .fzp .po .tf > div { padding: 10px 15px; } }
+.fzp .po .chips { padding: 10px 0 0; }
+/* Взятая вставка — тех же цветов, что её капсула в поле: видно, что это одно и то же, и золото не спорит с главной кнопкой. */
+.fzp .po .chips .chip.on { color: var(--accent-light); background: rgba(197, 160, 89, .18); box-shadow: inset 0 0 0 1px rgba(197, 160, 89, .45); }
+.fzp .po .note { padding: 8px 0 0; }
+.fzp .po .po-own { min-height: 44px; font-size: 15px; color: var(--accent-light); }
+.fzp .po .po-ex { margin-top: 12px; font-size: 14px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--hint); }
+.fzp .rv-v.yt ~ .rv-post .po-ex { display: none; }
+.fzp .po .fold { margin-top: 14px; background: rgba(255, 255, 255, .05); }
+.fzp .po .fold-in > :not(button) { margin-left: 14px; margin-right: 14px; }
+.fzp .po .fold-in > .tf { width: auto; margin-top: 12px; }
+.fzp .po .fold-in > .po-own { margin: 0 14px; }
+.fzp .po .fold-in > :last-child { margin-bottom: 14px; }
+/* На самом узком телефоне рядом с названием строки слову нет места. */
+@media (max-width: 359px) { .fzp .po .fold-h .val { display: none; } }
+.fzp #postSlot { padding: 0 14px 14px; }
 
 /* «Аяты: с 1 по 5» одной строкой: два числа в полях 56×36 px. */
 .fzp .li .rng { flex: none; display: flex; align-items: center; gap: 8px; color: var(--hint); font-size: 16px; }
