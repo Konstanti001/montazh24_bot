@@ -8,7 +8,7 @@ import { pushBack } from "../backstack.js";
 import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { softGlow } from "./softglow.js?v=20261224speed";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261223voiced";
-import { pinPreview } from "./lookpv.js?v=20261224text";
+import { pinPreview } from "./lookpv.js?v=20261224num";
 import { mountSwap } from "./frameswap.js?v=20261224swap";
 
 /** Подпись разметки тем в строке темы барабана. */
@@ -461,7 +461,8 @@ export function mountScreen(A, H) {
     + `<span class="cr-tl"><button type="button" class="cr-play" aria-label="Проиграть">${svg(I.play, "pl")}${svg(I.pause, "pa")}</button>`
     + `<span class="cr-track" role="slider" tabindex="0" aria-label="Время ролика"><span class="cr-rail"><i class="cr-fill"></i></span><span class="cr-ticks"></span><i class="cr-knob"></i></span><span class="cr-time">0:00</span></span>`);
   const track = cr.querySelector(".cr-track"), fill = cr.querySelector(".cr-fill"), knobEl = cr.querySelector(".cr-knob"), timeEl = cr.querySelector(".cr-time"), ticks = cr.querySelector(".cr-ticks");
-  cr.addEventListener("click", (e) => e.stopPropagation());
+  // Край полосы внизу кадра рядом с ▶ (не сама полоска времени) — тоже кнопка: зона ▶ 70 px, см. nearPlay.
+  cr.addEventListener("click", (e) => { e.stopPropagation(); if (e.target.classList.contains("cr-tl") && nearPlay(e)) togglePlay(false); });
   cr.addEventListener("pointerdown", (e) => e.stopPropagation());
   // Тафсир (Mi 2026-12-19): его длина видна хвостом полоски после аятов. Чтение аятов занимает долю tlK, хвост — тафсир.
   // Пока тафсир не озвучен, хвост только показывает, сколько он добавит; озвучен — хвост листается и звучит (Mi 2026-12-23).
@@ -777,9 +778,20 @@ export function mountScreen(A, H) {
     if (e.target.closest("[data-own-go]")) { pause(); H.openEditor(); return; }
     const free = S.format !== "mp3" && !(H.locked && H.locked()) && !!A.lookOf(pin.dataset.id).pv;
     const u = free && e.target.closest(".txt [data-u]:not([data-fixed])");
-    const k = free && (e.target.closest("[data-k]") || (u && mainOf(u)));
-    if (k) callout(k); else togglePlay(true);
+    const hit = free && e.target.closest("[data-k]"), k = hit || (u && mainOf(u));
+    // Mi 2026-12-24: «когда по экрану щёлкаешь, запускается плеер. Нужно, чтобы этот плеер запускался, когда щёлкаешь по
+    // play… чтобы зона окружности была большая… шестьдесят, там 70… остальную зону оставь для текстов». Пустое место
+    // кадра звук больше не включает и не останавливает. Надпись или QR-код под пальцем остаются своими (их меню), а
+    // пустое место строки подписи рядом с ▶ отдаётся кнопке.
+    if (hit) callout(hit); else if (nearPlay(e)) togglePlay(false); else if (k) callout(k);
   });
+  // Зона ▶: угол кадра 70 × 70 px, где стоит кнопка (сам значок 11 px не растёт). Полоска времени в ней остаётся
+  // полоской: её начало и кружок на нуле берутся пальцем, как раньше. Телефон уменьшен плашкой — зона уменьшается с ним.
+  const PLAY_ZONE = 70;
+  function nearPlay(e) {
+    const tl = cr.querySelector(".cr-tl"), r = tl.getBoundingClientRect(), z = PLAY_ZONE * (r.width / (tl.offsetWidth || r.width || 1));
+    return r.width > 0 && e.clientX >= r.left && e.clientX - r.left <= z && e.clientY <= r.bottom && r.bottom - e.clientY <= z;
+  }
   pins.addEventListener("keydown", (e) => {
     const pin = e.target.closest && e.target.closest(".ph"); if (!pin || e.target !== pin) return;
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (pin.classList.contains("on")) togglePlay(true); else scrollToPin(pin); }
@@ -954,11 +966,13 @@ export function mountScreen(A, H) {
     const mv = (key) => { const z = A.zoneOf(look(), P(), key); return z === "top" ? [["Вниз", () => moveLayer(key, "bottom")]] : z === "bottom" ? [["Наверх", () => moveLayer(key, "top")]] : [["Наверх", () => moveLayer(key, "top")], ["Вниз", () => moveLayer(key, "bottom")]]; };
     const acts = {
       // У своего стиля шрифты задаёт редактор.
-      // «Вид» (Mi 2026-12-24): написание, шрифт и знак номера выбирают тут же, у самого текста, списком с примерами.
-      ar: [["Вид", () => viewMenu("ar", r)], ["Скрыть", () => setFlag("arOn", false)]],
-      tr: [["Вид", () => viewMenu("tr", r)], ["Скрыть", () => setFlag("trOn", false)]],
-      label: () => [...mv("label"), ["Скрыть", () => setFlag("label", false)]],
-      num: [["Вид", () => viewMenu("num", r)], ["Скрыть", () => setFlag("num", false)]],
+      // Mi 2026-12-24: написание, шрифт и знак номера выбирают тут же, у самого текста, списком с примерами. Пункт
+      // называется по тому, что в списке («надо назвать просто не вид, а шрифт»): «Шрифт», «Нумерация», «Знак».
+      ar: [["Шрифт", () => viewMenu("ar", r)], ["Скрыть", () => setFlag("arOn", false)]],
+      tr: [["Шрифт", () => viewMenu("tr", r)], ["Скрыть", () => setFlag("trOn", false)]],
+      // «Нумерация» (Mi 2026-12-24: «мне нужно, чтобы я мог изменить нумерацию аятов»): как написана подпись суры и аята.
+      label: () => [["Нумерация", () => viewMenu("label", r)], ...mv("label"), ["Скрыть", () => setFlag("label", false)]],
+      num: [["Знак", () => viewMenu("num", r)], ["Скрыть", () => setFlag("num", false)]],
       rec: () => [["Чтец", () => H.openReciters()], ...mv("rec"), ["Скрыть", () => setFlag("reciter", false)]],
       head: () => [["Изменить", editTitle], ...mv("head"), ["Скрыть", () => setFlag("titleOn", false)]],
       topic: () => [...mv("topic"), ["Скрыть", () => setFlag("topic", false)]],
@@ -977,12 +991,16 @@ export function mountScreen(A, H) {
     floatAt(c, r.left + r.width / 2, r.top, { align: "center", above: true });
   }
   /**
-   * «Вид» надписи прямо на кадре (Mi 2026-12-24: «это должно быть на рамке выделения. Тапаешь по нужному тексту… нажимаешь
+   * Вид надписи прямо на кадре («Шрифт», «Нумерация», «Знак» в меню по нажатию; Mi 2026-12-24: «это должно быть на рамке выделения. Тапаешь по нужному тексту… нажимаешь
    * вид, выпадает ещё выпадающее меню с разными видами»). Аят: написания с первыми словами этого аята и знак номера (тот же
    * набор, что «Оформление аята» в редакторе и плашка «Текст»). Перевод: шрифты с его первыми словами и «Заглавными».
-   * Номер: знаки. Выбор виден на кадре сразу, меню остаётся открытым, пока не нажмут мимо: можно перебрать несколько.
+   * Номер: знаки. Подпись «Сура · аят»: варианты записи («Ан-Наба · 1», «78:1», «Сура 78 · аят 1»…). Выбор виден на кадре сразу, меню остаётся открытым, пока не нажмут мимо: можно перебрать несколько.
    * У своего стиля шрифты задаёт редактор, в меню вход в него.
    */
+  // Варианты подписи «Сура · аят» в порядке списка: сначала с названием суры, потом числами. Те же, что LABEL_FORMATS в
+  // packages/shared/src/quran.ts; словами пишутся LABEL_WORD_FORMATS.
+  const LABEL_ORDER = ["name", "namepipe", "namecolon", "aya", "ayahname", "surahnum", "colon", "pipe", "slash", "dash", "dot", "diamond", "bars", "arabic"];
+  const LABEL_WORDS = ["name", "namepipe", "aya", "namecolon", "ayahname", "surahnum"];
   function viewMenu(k, r) {
     const m = mk("div", "menu vm"); m.setAttribute("role", "menu");
     const words = (t, n) => String(t || "").split(/\s+/).filter(Boolean).slice(0, n).join(" ");
@@ -990,7 +1008,17 @@ export function mountScreen(A, H) {
     const fill = () => {
       const l = look(), p = P(), pv = l.pv, smp = A.sample(), top = m.querySelector(".vm-list")?.scrollTop || 0;
       let h = "";
-      if (k !== "num" && l.own) {
+      if (k === "label") {
+        // Подпись «Сура · аят»: готовые варианты записи текстом этого же аята и шрифтом подписи. Словами пишутся только
+        // там, где у шрифта подписи есть кириллица, арабскими цифрами — где есть арабские: иначе ролик взял бы запасной шрифт.
+        const f = pv.label, sc = f.sc || ["cyr", "lat"], base = l.page.label || "name", cur = smp.label[p.labelFmt] ? p.labelFmt : "";
+        const can = (v) => v === base || (LABEL_WORDS.includes(v) ? sc.includes("cyr") : v !== "arabic" || sc.includes("ar"));
+        const row = (v, own) => {
+          const on = own ? !cur || cur === base : cur === v;
+          return `<button type="button" role="menuitemradio" aria-checked="${on}" data-vl="${own ? "" : v}"><span class="l"><b class="vm-s" style="font-family:'${f.family}';font-weight:${f.weight || 400}${f.upper ? ";text-transform:uppercase" : ""}">${esc(smp.label[v])}</b>${own ? "<small>как в виде</small>" : ""}</span>${on ? tick : ""}</button>`;
+        };
+        h += `<div class="cap">Нумерация</div><div class="vm-list vm-lab">${row(base, true)}${LABEL_ORDER.filter((v) => v !== base && can(v) && smp.label[v]).map((v) => row(v)).join("")}</div>`;
+      } else if (k !== "num" && l.own) {
         h += `<button type="button" role="menuitem" data-ved><span class="l"><span>Шрифты и размер</span><small>редактор стиля</small></span>${svg(I.right, "gly")}</button>`;
       } else if (k !== "num") {
         const ar = k === "ar", cur = ar ? p.arFont : p.trFont, base = pv[k];
@@ -1003,7 +1031,7 @@ export function mountScreen(A, H) {
         h += `<div class="cap">${ar ? "Написание аята" : "Шрифт перевода"}</div><div class="vm-list">${row(base, true)}${(ar ? D.arFonts : D.trFonts).filter((f) => f.family !== base.family).map((f) => row(f)).join("")}</div>`;
         if (!ar) h += `<div class="sep"></div><button type="button" role="menuitemcheckbox" aria-checked="${caps}" data-vcaps><span>Заглавными</span>${caps ? tick : ""}</button>`;
       }
-      if (k !== "tr") {
+      if (k === "ar" || k === "num") {
         const dig = "٧", mkT = (v, name, inner) => `<button type="button" class="ft mk${(v ? p.num && p.numMark === v : !p.num) ? " on" : ""}" data-vmk="${v}" aria-label="${name}">${inner}</button>`;
         h += `<div class="cap">Номер аята</div><div class="vm-marks">`
           + (k === "ar" ? mkT("", "Без номера", `<small>без</small>`) : "")
@@ -1018,7 +1046,8 @@ export function mountScreen(A, H) {
       const b = e.target.closest("button"); if (!b) return;
       const p = P(), d = b.dataset, pin = curPin();
       if ("ved" in d) { closeFloat(); pause(); H.openEditor(); return; }
-      if ("vf" in d) { if (k === "ar") p.arFont = d.vf; else p.trFont = d.vf; }
+      if ("vl" in d) { if (d.vl) p.labelFmt = d.vl; else delete p.labelFmt; }
+      else if ("vf" in d) { if (k === "ar") p.arFont = d.vf; else p.trFont = d.vf; }
       else if ("vcaps" in d) { const v = !(typeof p.trCaps === "boolean" ? p.trCaps : !!look().pv.tr.upper); p.trCaps = v === !!look().pv.tr.upper ? undefined : v; }
       else if ("vmk" in d) { if (d.vmk) { p.numMark = d.vmk; p.num = true; } else p.num = false; chipsPaint(); }
       else return;

@@ -108,12 +108,14 @@ test("«Редактор стиля» на виду: капсула со сло�
   assert.match(fz, /#app\.fz-locked \.edb/);
 });
 
-test("«Вид» у самого текста на карточке: меню с примерами по нажатию на аят, перевод и номер", () => {
+test("Вид у самого текста на карточке: меню с примерами по нажатию на аят, перевод, номер и подпись", () => {
   // Mi 2026-12-24: «тапаешь по нужному тексту… нажимаешь вид, выпадает ещё выпадающее меню с разными видами».
+  // Пункт называется по тому, что в списке (Mi: «надо назвать просто не вид, а шрифт»).
   const scr = read("quran/screen.css");
-  assert.match(screen, /ar: \[\["Вид", \(\) => viewMenu\("ar", r\)\], \["Скрыть"/);
-  assert.match(screen, /tr: \[\["Вид", \(\) => viewMenu\("tr", r\)\], \["Скрыть"/);
-  assert.match(screen, /num: \[\["Вид", \(\) => viewMenu\("num", r\)\], \["Скрыть"/);
+  assert.match(screen, /ar: \[\["Шрифт", \(\) => viewMenu\("ar", r\)\], \["Скрыть"/);
+  assert.match(screen, /tr: \[\["Шрифт", \(\) => viewMenu\("tr", r\)\], \["Скрыть"/);
+  assert.match(screen, /num: \[\["Знак", \(\) => viewMenu\("num", r\)\], \["Скрыть"/);
+  assert.doesNotMatch(screen, /\[\["Вид", \(\) => viewMenu/);
   const vm = screen.slice(screen.indexOf("function viewMenu(k, r)"), screen.indexOf("/** Когда виден QR-код"));
   // Те же наборы и те же поля кадра, что у плашки «Текст»: второго места хранения нет.
   assert.match(vm, /\(ar \? D\.arFonts : D\.trFonts\)/);
@@ -129,4 +131,34 @@ test("«Вид» у самого текста на карточке: меню с
   assert.match(scr, /#app \.menu\.vm \.vm-list button \{ min-height: 52px; \}/);
   assert.match(scr, /#app \.menu\.vm \.vm-s\.ar \{ overflow: visible;/);
   assert.match(scr, /#app \.menu\.vm \.vm-marks \.ft\.mk small \{ font-size: 13px;/);
+});
+
+test("«Нумерация» у подписи суры и аята: варианты записи по нажатию на саму подпись, тот же вариант уходит в ролик", async () => {
+  // Mi 2026-12-24: «на номер аята не появился… мне нужно, чтобы я мог изменить нумерацию аятов».
+  const frame = read("quran/frame.js"), page = read("quran/quran.js"), lpv = read("quran/lookpv.js");
+  assert.match(screen, /label: \(\) => \[\["Нумерация", \(\) => viewMenu\("label", r\)\], \.\.\.mv\("label"\), \["Скрыть"/);
+  // Варианты те же, что знает ролик, и ни одного лишнего.
+  const { LABEL_FORMATS, LABEL_WORD_FORMATS } = await import("../packages/shared/src/quran.ts");
+  const list = (name) => JSON.parse(new RegExp(`const ${name} = (\\[[^\\]]+\\]);`).exec(screen)[1]);
+  assert.deepEqual([...list("LABEL_ORDER")].sort(), [...LABEL_FORMATS].sort());
+  assert.deepEqual([...list("LABEL_WORDS")].sort(), [...LABEL_WORD_FORMATS].sort());
+  // Словами и арабскими цифрами — только где их нарисует шрифт подписи (иначе ролик взял бы запасной шрифт).
+  assert.match(screen, /LABEL_WORDS\.includes\(v\) \? sc\.includes\("cyr"\) : v !== "arabic" \|\| sc\.includes\("ar"\)/);
+  assert.match(lpv, /sc: fontInfo\(l\.font === "auto" \? hd\.font : l\.font\)\.scripts/);
+  // Выбор хранится в настройках карточки, карточка пишет подпись по нему, страница отдаёт его ролику.
+  assert.match(screen, /if \(d\.vl\) p\.labelFmt = d\.vl; else delete p\.labelFmt;/);
+  assert.match(frame, /const fmt = \(p\.labelFmt && smp\.label\[p\.labelFmt\] \? p\.labelFmt : ""\) \|\| l\.page\.label \|\| "name";/);
+  assert.match(page, /S\.labelFmt = f\.labelFmt \|\| cardOf\(id\)\?\.page\?\.label \|\| "name";/);
+  const { PinFrameSchema } = await import("../packages/shared/src/quranprefs.ts");
+  const base = { bgLook: "cinema", gradeAmt: 100, vignette: 0, grain: false, motion: "auto", transition: "fade" };
+  assert.equal(PinFrameSchema.parse({ ...base, labelFmt: "surahnum" }).labelFmt, "surahnum");
+  assert.equal(PinFrameSchema.parse({ ...base, labelFmt: "нет такого" }).labelFmt, undefined);
+});
+
+test("Звук на карточке включает только ▶: пустое место кадра плеер не трогает, у кнопки зона 70 px", () => {
+  // Mi 2026-12-24: «когда по экрану щёлкаешь, запускается плеер. Нужно, чтобы запускался, когда щёлкаешь по play…
+  // зона окружности большая… шестьдесят, там 70… остальную зону оставь для текстов».
+  assert.match(screen, /if \(hit\) callout\(hit\); else if \(nearPlay\(e\)\) togglePlay\(false\); else if \(k\) callout\(k\);/);
+  assert.doesNotMatch(screen, /if \(k\) callout\(k\); else togglePlay\(true\);/);
+  assert.match(screen, /const PLAY_ZONE = 70;/);
 });

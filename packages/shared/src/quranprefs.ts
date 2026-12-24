@@ -16,7 +16,7 @@ const opt = <T extends z.ZodType>(s: T) => s.optional().catch(undefined);
  * «Вид кадра» одной карточки вида (Mi 2026-12-14): у каждой карточки свой, возвращается при её выборе и виден
  * на её превью в ленте (Mi 2026-12-16). Ключ — id вида, а `own` — карточка «Свой стиль».
  */
-const PinFrameSchema = z.object({
+export const PinFrameSchema = z.object({
   bgLook: z.enum(["cinema", "clean", "warm", "night", "bw"]),
   gradeAmt: z.number().int().min(0).max(200),
   vignette: z.number().int().min(0).max(100),
@@ -32,6 +32,8 @@ const PinFrameSchema = z.object({
   reciter: opt(z.boolean()),
   topic: opt(z.boolean()),
   numMark: opt(z.enum(["mushaf", "ring", "rosette"])),
+  /** «Нумерация» (Mi 2026-12-24): как написана подпись суры и аята, выбранная у неё самой; нет — как задумано в виде. */
+  labelFmt: opt(z.enum(LABEL_FORMATS)),
   /** «Затемнение фона», %. */
   dim: opt(z.number().int().min(0).max(80)),
   /** Блок аята с переводом сдвинут пальцем: доля высоты кадра, плюс — вниз. */

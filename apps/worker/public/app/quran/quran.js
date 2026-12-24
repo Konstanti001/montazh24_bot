@@ -5,9 +5,9 @@ import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSett
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
-import { initFrame } from "./frame.js?v=20261224swap";
-import { mountScreen } from "./screen.js?v=20261224swap";
-import { pinPreview } from "./lookpv.js?v=20261224text";
+import { initFrame } from "./frame.js?v=20261224num";
+import { mountScreen } from "./screen.js?v=20261224num";
+import { pinPreview } from "./lookpv.js?v=20261224num";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -3057,7 +3057,7 @@ function mirror(id, f) {
   setFrame(f);
   $("numOn").checked = !!f.num;
   $("labelOn").checked = !!f.label;
-  S.labelFmt = cardOf(id)?.page?.label || "name";
+  S.labelFmt = f.labelFmt || cardOf(id)?.page?.label || "name";
   S.reciterOn = !!f.reciter;
   S.dim = f.dim || 0;
   S.numMark = numMarkOf(f.numMark);
