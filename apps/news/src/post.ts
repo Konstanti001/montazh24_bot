@@ -15,7 +15,6 @@ const LEAD_LIST: string[] = Object.values(LEADS);
 
 export const CHANNEL = "@VibeCoding_24";
 /** Имя автора под мнением и строка внизу каждого поста. Без призыва заказать: просто где задать свой вопрос. */
-export const AUTHOR = "Абу Шаддад";
 export const BRIDGE = "Есть похожая задача? Расскажите о ней ассистенту: @iiAssistent24_bot";
 /** Наши теги: по ним посты ищутся внутри канала. Третий, по сервису, берётся из `SOURCES`. */
 const RUBRIC_TAGS: Record<Rubric, string> = { news: "#чтовышло", idea: "#чтоможнособрать", story: "#какэтособрано" };
@@ -77,7 +76,7 @@ export function renderRich(p: PostText, photo?: string): string {
     photo ? `<img src="${escapeHtml(photo)}"/>` : "",
     `<h2>${escapeHtml(clean(p.title))}</h2>`,
     ...paragraphs(p.body).map(({ lead, text }) => (lead ? `<h3>${escapeHtml(lead.slice(0, -1))}</h3>` : "") + (lead === LEADS.task ? `<p><code>${escapeHtml(text.replace(/^«([\s\S]*)»$/, "$1"))}</code></p>` : text && block(text))),
-    opinion && `<h3>Экспертное мнение</h3><blockquote>${lines(opinion.replace(/\n+/g, "\n"))}<cite>${AUTHOR}</cite></blockquote>`,
+    opinion && `<h3>Экспертное мнение</h3><blockquote>${lines(opinion.replace(/\n+/g, "\n"))}</blockquote>`,
     `<p>${escapeHtml(BRIDGE)}</p>`,
     src && `<p>${src}</p>`,
     `<footer>${escapeHtml(lastLine(p))}</footer>`,

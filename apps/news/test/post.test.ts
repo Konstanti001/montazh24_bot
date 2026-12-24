@@ -15,10 +15,10 @@ test("Задание для ИИ: кавычки и точка не двоятс
 
 const POST = { title: "A <b>", body: "Раз & два\n\nЧто учесть. Бета\n\n- раз\n- два\n\nЗадание для ИИ: «Сделай «бота»»", opinion: "По-моему,\nне всем.", tags: "#вайбкодинг #Lovable", sourceLabel: "Источник: X", sourceUrl: 'https://x.dev/?a=1&b="2"' };
 
-test("Новый вид Telegram: картинка, подзаголовки, мнение цитатой с подписью, внизу канал и теги", () => {
+test("Новый вид Telegram: картинка, подзаголовки, мнение цитатой, внизу канал и теги", () => {
   assert.equal(renderRich(POST, "https://n.example/card/1.png"), [
     '<img src="https://n.example/card/1.png"/>', "<h2>A &lt;b&gt;</h2>", "<p>Раз &amp; два</p>", "<h3>Что учесть</h3><p>Бета</p>", "<ul><li>раз</li><li>два</li></ul>",
-    "<h3>Задание для ИИ</h3><p><code>Сделай «бота»</code></p>", "<h3>Экспертное мнение</h3><blockquote>По-моему,<br>не всем.<cite>Абу Шаддад</cite></blockquote>",
+    "<h3>Задание для ИИ</h3><p><code>Сделай «бота»</code></p>", "<h3>Экспертное мнение</h3><blockquote>По-моему,<br>не всем.</blockquote>",
     "<p>Есть похожая задача? Расскажите о ней ассистенту: @iiAssistent24_bot</p>", '<p><a href="https://x.dev/?a=1&amp;b=&quot;2&quot;">Источник: X</a></p>', "<footer>@VibeCoding_24 · #вайбкодинг #Lovable</footer>",
   ].join(""));
   assert.doesNotMatch(renderRich({ title: "t", body: "b" }), /Экспертное|href|<img/);
