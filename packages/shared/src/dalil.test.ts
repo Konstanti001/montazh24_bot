@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dalilCite, dalilFromStart, dalilLink, dalilSources, isDalilId, MAX_DALIL_SOURCES, newDalilId, parseTextReelSpec, reelQr, REELS_QR_LINK, qrInfo, juzOf, qrLines, qrLinesFor, qrLayoutOfStyle, qrModuleFor, qrSpan, qrStyleOf, QR_CTA, QR_CTA_COLORS, QR_SHOW_SEC, QR_STYLE_DEFAULT, parseUiPrefs, reelsLink, startSource, START_SOURCES } from "./index.ts";
+import { arDigits, dalilArSource, HADITH_SETS, QUOTE_BOOKS, dalilCite, dalilFromStart, dalilLink, dalilSources, isDalilId, MAX_DALIL_SOURCES, newDalilId, parseTextReelSpec, reelQr, REELS_QR_LINK, qrInfo, juzOf, qrLines, qrLinesFor, qrLayoutOfStyle, qrModuleFor, qrSpan, qrStyleOf, QR_CTA, QR_CTA_COLORS, QR_SHOW_SEC, QR_STYLE_DEFAULT, parseUiPrefs, reelsLink, startSource, START_SOURCES } from "./index.ts";
 
 test("passport ids are 8 letters and digits; the link opens the bot with «d_<id>»", () => {
   for (let i = 0; i < 50; i++) assert.ok(isDalilId(newDalilId()));
@@ -25,6 +25,8 @@ test("sources: only known books, names from our list, Arabic only for Arabic boo
   assert.equal(s[1]!.ar, "");
   assert.equal(s[1]!.translated, false);
   assert.match(dalilCite(s[0]!), /— Исмаил ибн Касир \(ум\. 774 г\. х\.\), «Тафсир аль-Куран аль-Азым», к аяту 73:1 \(перевод с арабского\)$/);
+  assert.ok(dalilCite(s[0]!).includes("يا أيها المزمل\n— إسماعيل بن عمر بن كثير (ت ٧٧٤هـ)، «تفسير القرآن العظيم»\n\n— Исмаил ибн Касир"), "под арабским та же подпись по-арабски");
+  assert.ok(!dalilCite(s[1]!).includes("—  "), "у русской книги арабской подписи нет");
   assert.deepEqual(dalilSources("nope"), []);
   const many = Array.from({ length: 200 }, (_, i) => ({ k: "1:1", book: "tafsir-as-saadi-russian", text: `t${i}` }));
   assert.equal(dalilSources(many).length, MAX_DALIL_SOURCES);
@@ -117,4 +119,20 @@ test("«Настройки → QR-код» (Mi 2026-12-21): размер, стр
   assert.equal(reelQr({ qr: "bot", qrStyle: { size: "s" } })!.style.size, "s");
   // ui-prefs хранит их полем `qr`.
   assert.equal(parseUiPrefs({ qr: { look: "code" } }).qr!.look, "code");
+});
+
+test("арабское имя автора и книги над оригиналом цитаты у каждой книги, хадиса и аята (Mi 2026-12-23)", () => {
+  const ar = /^[\u0600-\u06FF\s()،,.]+$/;
+  for (const [id, b] of Object.entries(QUOTE_BOOKS)) {
+    assert.match(b.arBook, ar, `${id}: название книги по-арабски`);
+    assert.match(b.arAuthor, ar, `${id}: автор по-арабски`);
+    // A death year in the Russian line is there in the Arabic one too, with the same number.
+    const y = /ум\. (?:после )?(\d+) г\. х\./.exec(b.author)?.[1];
+    if (y) assert.ok(b.arAuthor.includes(arDigits(y)), `${id}: год ${y}`);
+  }
+  for (const [id, b] of Object.entries(HADITH_SETS)) assert.match(b.arBook + b.arAuthor, ar, id);
+  assert.deepEqual(dalilArSource("tafsir-al-razi"), { author: "فخر الدين الرازي (ت ٦٠٦هـ)", book: "مفاتيح الغيب" });
+  assert.deepEqual(dalilArSource("hadith:bukhari:1145"), { author: "محمد بن إسماعيل البخاري (ت ٢٥٦هـ)", book: "صحيح البخاري، رقم ١١٤٥" });
+  assert.deepEqual(dalilArSource("quran:39:22"), { author: "القرآن الكريم", book: "سورة الزمر، الآية ٢٢" });
+  assert.equal(dalilArSource("made-up-book"), null);
 });

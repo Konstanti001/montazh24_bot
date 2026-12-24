@@ -1033,6 +1033,8 @@ test("паспорт ролика: цитаты из блокнота в рол�
     const html = dalilPage(doc);
     assert.ok(html.includes("&lt;b&gt;Смысл&lt;/b&gt;") && !html.includes("<b>Смысл"), "текст из книги экранирован");
     assert.ok(html.includes("معنى الآية") && html.includes("Тафсир аль-Куран аль-Азым"));
+    // Over the Arabic original the same source in Arabic (Mi 2026-12-23): the author with his death and the book.
+    assert.match(html, /<div class="ar hidden" dir="rtl" lang="ar"><div class="arsrc">إسماعيل بن عمر بن كثير \(ت ٧٧٤هـ\) · <span>«تفسير القرآن العظيم»<\/span><\/div><p>معنى الآية<\/p>/);
     assert.match(quranCaption({ text_spec: JSON.stringify(spec) })!, new RegExp(`Источники тафсира.*https://t\\.me/montazh24_bot\\?start=d_${id}`));
     // Each place the description goes gets its own mark, so the admin sees where people came from.
     assert.ok(quranCaption({ text_spec: JSON.stringify(spec) })!.includes(`start=d_${id}-tg`));
