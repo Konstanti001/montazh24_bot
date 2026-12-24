@@ -200,6 +200,8 @@ export function initFrame(H) {
     get surahs() { return cfg().surahs; }, get reciters() { return cfg().reciters; }, get maxAyahs() { return cfg().maxAyahs; }, get maxSec() { return cfg().maxSec || 0; },
     get motions() { return cfg().motions || []; }, get transitions() { return cfg().transitions || []; },
     get arFonts() { return cfg().arFonts || []; }, get trFonts() { return cfg().trFonts || []; },
+    // «Нумерация»: оформления подписи «Сура · аят» (LABEL_DECOR в shared) и её резные узоры (LABEL_ORNAMENTS).
+    get labelDecor() { return cfg().labelDecor || []; }, get ornaments() { return cfg().ornaments || { chars: "", gold: "#E8C36A", light: 140 }; },
   };
 
   // ---------- состояние ----------
@@ -377,7 +379,9 @@ export function initFrame(H) {
       key: x.key, s, a: x.a2 || a, words: mushaf(text).split(/\s+/).filter(Boolean), w0: 0, tr: tr || "", last: !!m, num: m ? m[1] : digits(x.a2 || a), tf: !!tf,
       // Те же тексты, что у подписи в ролике (ayahLabel / ayahRangeLabel в shared).
       label: { name: `${name} · ${an}`, pipe: `${s} | ${an}`, colon: `${s}:${an}`, bars: `| ${s}:${an} |`, namepipe: `${name} | ${an}`, dash: `${s} — ${an}`, diamond: `${s} ◆ ${an}`, dot: `${s} · ${an}`, arabic: `${digits(s)}:${anAr}`, aya: x.a2 ? `${name}, аяты ${an}` : `${name}, аят ${a}`,
-        namecolon: `${name} ${s}:${an}`, slash: `${s} / ${an}`, ayahname: x.a2 ? `Аяты ${an} · ${name}` : `Аят ${a} · ${name}`, surahnum: x.a2 ? `Сура ${s} · аяты ${an}` : `Сура ${s} · аят ${a}` },
+        namecolon: `${name} ${s}:${an}`, slash: `${s} / ${an}`, ayahname: x.a2 ? `Аяты ${an} · ${name}` : `Аят ${a} · ${name}`, surahnum: x.a2 ? `Сура ${s} · аяты ${an}` : `Сура ${s} · аят ${a}` ,
+        // Оформления с узором: тот же текст, что ayahLabel и ayahRangeLabel собирают по LABEL_DECOR.
+        ...Object.fromEntries(D.labelDecor.map((d) => [d.id, ((x.a2 && d.many) || d.one).replace("{name}", name).replace("{s}", s).replace("{a}", an)])) },
       rec: rec.lost ? { ar: "", ru: "" } : { ar: rec.ar || rec.title, ru: rec.title }, topic: topicOf(x.key),
     };
   }
@@ -715,6 +719,26 @@ export function initFrame(H) {
    * Настройки, шрифты и формат, с которыми рисуются аят и перевод карточки. В сцене редактора шрифты и перевод готового
    * вида уже вписаны в стиль, который правят, поэтому выбранное на плашке «Текст» второй раз не прикладывается.
    */
+  /**
+   * Подпись «Сура · аят» в выбранном оформлении («Нумерация», Mi 2026-12-24): шрифт, размер, разрядка и регистр свои,
+   * место, цвет, тень и обводка остаются от вида. Те же числа ставит ролик (labelDecorStyle в shared).
+   */
+  const labelLook = (f, fmt) => {
+    const d = fontBy(D.labelDecor, fmt);
+    return d ? { ...f, family: d.family, weight: d.weight, em: d.em, lh: d.lh, k: d.k, wd: d.wd, adv: d.adv, size: d.size, upper: d.upper, fx: { ...f.fx, sp: d.sp } } : f;
+  };
+  /** Цвет узора: золото на светлой подписи, на тёмной её же цвет (ornamentColor в shared). */
+  const ornColor = (color) => {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color || ""), o = D.ornaments;
+    if (!m) return o.gold;
+    const [r, g, b] = [m[1], m[2], m[3]].map((h) => parseInt(h, 16));
+    return 0.299 * r + 0.587 * g + 0.114 * b >= o.light ? o.gold : color;
+  };
+  /** Текст подписи для кадра: ромб и резные узоры своими шрифтами (узор уже нужного размера и высоты, рисуется в 1 em). */
+  const labelHTML = (text, color) => {
+    const h = esc(text).replace("◆", '<b class="pk-dia">◆</b>'), c = D.ornaments.chars;
+    return c ? h.replace(new RegExp(`[${c}]`, "gu"), (ch) => `<b class="pk-orn" style="color:${ornColor(color)}">${ch}</b>`) : h;
+  };
   function textBase(l) {
     const own = !!l.own, pv = l.pv, F = fmtOf();
     // Свой стиль: шрифты задаёт редактор; подписи и текст на карточке переносятся пальцем, как у готовых видов (Mi 2026-12-20).
@@ -789,14 +813,14 @@ export function initFrame(H) {
     };
     // Как написана подпись: вариант, выбранный у неё самой («Нумерация», Mi 2026-12-24), иначе как задумано в виде.
     const fmt = (p.labelFmt && smp.label[p.labelFmt] ? p.labelFmt : "") || l.page.label || "name";
-    const label = p.label && pv.label.size ? smp.label[fmt] : "";
+    const pl = labelLook(pv.label, fmt), label = p.label && pl.size ? smp.label[fmt] : "";
     const lz = label ? zoneOf(l, p, "label") : "";
     const labIn = lz === "ayah" ? (pv.label.place === "above" ? "above" : "below") : "";
     // Подпись у аята стоит сразу над или под текстом, но в середину кадра встают только аят с переводом: так их ставит
     // ролик (labelAt в ass.ts: под текстом через 0,7 её размера, над ним через 0,28), карточка не уводит текст вверх.
-    const labAt = (where) => where === "above" ? `position:absolute;left:0;right:0;bottom:calc(100% - ${cq(plateBox.top)});margin-bottom:${cq((pv.label.size || 30) * 0.28)};`
-      : `position:absolute;left:0;right:0;top:calc(100% - ${cq(plateBox.bottom)});margin-top:${cq((pv.label.size || 30) * 0.7)};`;
-    const lab = (inBlock) => `<div class="pk-pl" data-k="label"${inBlock ? ' data-u="lb"' : ""} style="${inBlock ? labAt(inBlock) : ""}${fontCss(pv.label, pv.label.size || 30, `color:${pv.label.color};${pv.label.upper ? "text-transform:uppercase;" : ""}${fxCss(pv.label.fx, cq)}`)}">${lineHTML(pv.label, pv.label.fx, esc(label).replace("◆", '<b class="pk-dia">◆</b>'))}</div>`;
+    const labAt = (where) => where === "above" ? `position:absolute;left:0;right:0;bottom:calc(100% - ${cq(plateBox.top)});margin-bottom:${cq((pl.size || 30) * 0.28)};`
+      : `position:absolute;left:0;right:0;top:calc(100% - ${cq(plateBox.bottom)});margin-top:${cq((pl.size || 30) * 0.7)};`;
+    const lab = (inBlock) => `<div class="pk-pl" data-k="label"${inBlock ? ' data-u="lb"' : ""} style="${inBlock ? labAt(inBlock) : ""}${fontCss(pl, pl.size || 30, `color:${pl.color};${pl.upper ? "text-transform:uppercase;" : ""}${fxCss(pl.fx, cq)}`)}">${lineHTML(pl, pl.fx, labelHTML(label, pl.color))}</div>`;
     // Размеры и места аята и перевода — как в ролике (`layout`).
     const Y = layout(l, p, smp, F, arF, trF, arBase, fb);
     // Карточка за текстом («Стеклянная карточка») с теми же полями, что рисует ролик (decoLines в ass.ts): поле — 0,32
@@ -1053,5 +1077,5 @@ export function initFrame(H) {
 
   return { D, S, P, per, forget, I, RATIO, BG_LOOKS, looks, FMT, $, mk, esc, clamp, calm, digits, plural, mmss, svg, lookOf, recOf, shortName, surahName, letters, topicOf,
     buildTL, tl: () => TL, editorTL, itemAt, limit, at, cur: () => cur, setCur: (c) => { cur = c; }, auzuOk, basmalaOk, hlCan, fmtOf, framed, geom, sample, sampleFor, selLabel, headText, textHTML, lookStyle, measure, trDrag, qrLayer, zonesOf, zoneOf,
-    GRAIN_URL, vigUrl, setLive, shotsReady, shotAt, drawShot, cookShot, dropShot: painter.drop, drawCover, shotKey, fontBy, logoBox, cardId };
+    GRAIN_URL, vigUrl, setLive, shotsReady, shotAt, drawShot, cookShot, dropShot: painter.drop, drawCover, shotKey, fontBy, logoBox, cardId, labelLook, labelHTML };
 }

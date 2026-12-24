@@ -37,7 +37,7 @@ import {
   recRecitersFor, recView, MARKED_TEXT, oursRecs, recMarked, recRanges, removeRecs, renameRecs, hiddenList, reviewList, runRec, startRec, uploadedRec, type RecRow,
 } from "../lib/recordings.ts";
 import { allSubtopics, ayahTopics, bannedMedia, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
-import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
+import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_DECOR, LABEL_DECOR_FORMATS, labelDecorLook, LABEL_FORMATS, LABEL_ORNAMENTS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
 import { frameId, readPlaced, readRefused, readTurns, REEL_PLACED, STOCK_SOURCE_IDS, STOCK_TOPICS, STOCK_UNFIT, type StockSource, TRANSLATION_PLACE_Y, JUZ_STARTS, MEDINAN_SURAHS, QR_WHEN, qrStyleOf, SURAH_NAMES_AR, type QrWhen } from "@montazher/shared";
 import { cleanZones, FONT_ADV, PIN_PREFIX, pinPreview, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, QURAN_TR_PX, quranLookFonts, quranLookTr, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { cleanSay, MAX_SAY_CHARS, plainSay, SAY_PAUSES, SAY_TAGS, sayBlocks, sayDiff, tafsirShown } from "@montazher/shared";
@@ -305,6 +305,13 @@ quran.get("/config", async (c) => {
     std: { ...stdCard(std), ...lookOut(quranStdCardStyle(std), edited.get(QURAN_STD_CARD.id)) },
     trPx: QURAN_TR_PX,
     arFonts: QURAN_AR_PICKS.map(pickFont), trFonts: QURAN_TR_PICKS.map(pickFont),
+    // «Нумерация» (Mi 2026-12-24): оформления подписи «Сура · аят» со своим шрифтом, размером и резным узором; страница
+    // рисует их теми же числами, что ролик (`LABEL_DECOR`), и красит узор по тому же правилу (`ornamentColor`).
+    labelDecor: LABEL_DECOR_FORMATS.map((id) => {
+      const d = LABEL_DECOR[id], k = labelDecorLook(id)!;
+      return { ...pickFont(d.font), id, size: k.sizePx, sp: k.spacing, upper: k.uppercase, one: d.one, ...(d.many ? { many: d.many } : {}) };
+    }),
+    ornaments: { chars: LABEL_ORNAMENTS.chars, gold: LABEL_ORNAMENTS.gold, light: LABEL_ORNAMENTS.light },
     maxAyahs: MAX_QURAN_AYAHS,
     // Длина ролика (Mi 2026-12-20: «просто 3 минуты»); у админов её нет (null).
     maxSec: reelMaxSec(c.env, user.id),

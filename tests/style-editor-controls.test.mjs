@@ -135,16 +135,14 @@ test("Вид у самого текста на карточке: меню с п�
 
 test("«Нумерация» у подписи суры и аята: варианты записи по нажатию на саму подпись, тот же вариант уходит в ролик", async () => {
   // Mi 2026-12-24: «на номер аята не появился… мне нужно, чтобы я мог изменить нумерацию аятов».
-  const frame = read("quran/frame.js"), page = read("quran/quran.js"), lpv = read("quran/lookpv.js");
+  const frame = read("quran/frame.js"), page = read("quran/quran.js");
   assert.match(screen, /label: \(\) => \[\["Нумерация", \(\) => viewMenu\("label", r\)\], \.\.\.mv\("label"\), \["Скрыть"/);
-  // Варианты те же, что знает ролик, и ни одного лишнего.
-  const { LABEL_FORMATS, LABEL_WORD_FORMATS } = await import("../packages/shared/src/quran.ts");
-  const list = (name) => JSON.parse(new RegExp(`const ${name} = (\\[[^\\]]+\\]);`).exec(screen)[1]);
-  assert.deepEqual([...list("LABEL_ORDER")].sort(), [...LABEL_FORMATS].sort());
-  assert.deepEqual([...list("LABEL_WORDS")].sort(), [...LABEL_WORD_FORMATS].sort());
-  // Словами и арабскими цифрами — только где их нарисует шрифт подписи (иначе ролик взял бы запасной шрифт).
-  assert.match(screen, /LABEL_WORDS\.includes\(v\) \? sc\.includes\("cyr"\) : v !== "arabic" \|\| sc\.includes\("ar"\)/);
-  assert.match(lpv, /sc: fontInfo\(l\.font === "auto" \? hd\.font : l\.font\)\.scripts/);
+  // Список — «как в виде» и оформления с узором (Mi 2026-12-24: «не как можно больше комбинаций»); прежних перестановок
+  // в нём нет, запись, выбранная из них раньше, остаётся строкой, пока её не сменят.
+  assert.doesNotMatch(screen, /LABEL_ORDER|LABEL_WORDS/);
+  assert.match(screen, /decor = D\.labelDecor\.map\(\(d\) => d\.id\)/);
+  assert.match(screen, /const kept = cur && cur !== base && !decor\.includes\(cur\) \? \[cur\] : \[\];/);
+  assert.match(screen, /\$\{row\(base, true\)\}\$\{\[\.\.\.kept, \.\.\.decor\.filter\(\(v\) => v !== base\)\]\.map\(\(v\) => row\(v\)\)\.join\(""\)\}/);
   // Выбор хранится в настройках карточки, карточка пишет подпись по нему, страница отдаёт его ролику.
   assert.match(screen, /if \(d\.vl\) p\.labelFmt = d\.vl; else delete p\.labelFmt;/);
   assert.match(frame, /const fmt = \(p\.labelFmt && smp\.label\[p\.labelFmt\] \? p\.labelFmt : ""\) \|\| l\.page\.label \|\| "name";/);
@@ -161,4 +159,53 @@ test("Звук на карточке включает только ▶: пуст
   assert.match(screen, /if \(hit\) callout\(hit\); else if \(nearPlay\(e\)\) togglePlay\(false\); else if \(k\) callout\(k\);/);
   assert.doesNotMatch(screen, /if \(k\) callout\(k\); else togglePlay\(true\);/);
   assert.match(screen, /const PLAY_ZONE = 70;/);
+});
+
+test("оформления «Нумерации»: девять выбранных Mi, карточка рисует их числами ролика, узоры своим шрифтом", async () => {
+  // Mi 2026-12-24: «разными шрифтами… разделитель… резной какой-то… как будто резьба по дереву»; из примерки в 12
+  // вариантов убраны первый, восьмой и девятый.
+  const { LABEL_DECOR, LABEL_DECOR_FORMATS, LABEL_FORMATS, labelDecorLook } = await import("../packages/shared/src/quran.ts");
+  const { LABEL_ORNAMENTS, fontInfo } = await import("../packages/shared/src/fonts.ts");
+  const { PinFrameSchema } = await import("../packages/shared/src/quranprefs.ts");
+  assert.equal(LABEL_DECOR_FORMATS.length, 9);
+  const frame = read("quran/frame.js"), html = read("quran/index.html"), qcss = read("quran/quran.css"), scr = read("quran/screen.css"), api = readFileSync(new URL("../apps/worker/src/api/quran.ts", import.meta.url), "utf8");
+  for (const id of LABEL_DECOR_FORMATS) {
+    assert.ok(LABEL_FORMATS.includes(id), id);
+    assert.equal(PinFrameSchema.parse({ bgLook: "cinema", gradeAmt: 100, vignette: 0, grain: false, motion: "auto", transition: "fade", labelFmt: id }).labelFmt, id);
+    const d = LABEL_DECOR[id], f = fontInfo(d.font), k = labelDecorLook(id);
+    // Размер в стиле даёт тот em, что был на примерке (расхождение меньше 2 %).
+    assert.ok(Math.abs(Math.round(k.sizePx * f.k) * f.css / d.em - 1) < 0.02, `${id}: ${Math.round(k.sizePx * f.k) * f.css} вместо ${d.em}`);
+    // Слова пишет шрифт с кириллицей; каждый узор текста есть в нашем шрифте узоров и стоит отдельным словом.
+    for (const t of [d.one, d.many].filter(Boolean)) {
+      if (/[а-яё]|\{name\}/i.test(t)) assert.ok(f.scripts.includes("cyr"), id);
+      const orn = t.split(" ").filter((w) => !/^[\p{L}\p{N}{}·,]+$/u.test(w));
+      assert.ok(orn.length > 0 && orn.every((w) => LABEL_ORNAMENTS.re.test(w)), `${id}: ${t}`);
+    }
+    // Шрифт оформления страница берёт из Google Fonts.
+    assert.ok(html.includes(`family=${f.family.replace(/ /g, "+")}`), f.family);
+  }
+  // Страница получает оформления от сервера и рисует теми же числами; цвет узора по одному правилу с роликом.
+  assert.match(api, /labelDecor: LABEL_DECOR_FORMATS\.map\(/);
+  assert.match(api, /ornaments: \{ chars: LABEL_ORNAMENTS\.chars, gold: LABEL_ORNAMENTS\.gold, light: LABEL_ORNAMENTS\.light \}/);
+  assert.match(frame, /const pl = labelLook\(pv\.label, fmt\), label = p\.label && pl\.size \? smp\.label\[fmt\] : "";/);
+  assert.match(frame, /size: d\.size, upper: d\.upper, fx: \{ \.\.\.f\.fx, sp: d\.sp \}/);
+  assert.match(frame, /return 0\.299 \* r \+ 0\.587 \* g \+ 0\.114 \* b >= o\.light \? o\.gold : color;/);
+  assert.match(frame, /\(\(x\.a2 && d\.many\) \|\| d\.one\)\.replace\("\{name\}", name\)\.replace\("\{s\}", s\)\.replace\("\{a\}", an\)/);
+  assert.match(scr, /\.fr \.pk-orn, #app \.menu\.vm \.pk-orn \{ font: inherit; font-family: "Firdaws Ornaments"[^}]*letter-spacing: 0;/);
+  assert.match(qcss, /@font-face \{ font-family: "Firdaws Ornaments"; src: url\("\/app\/fonts\/FirdawsOrnaments-Regular\.ttf"\)/);
+  // Шрифт узоров: копия страницы та же, что у ролика; лицензия рядом; все 12 знаков в нём есть.
+  const a = readFileSync(new URL(`fonts/${LABEL_ORNAMENTS.file}`, app)), b = readFileSync(new URL(`../media-engine/fonts/${LABEL_ORNAMENTS.file}`, import.meta.url));
+  assert.ok(a.equals(b));
+  for (const dir of [new URL("fonts/", app), new URL("../media-engine/fonts/", import.meta.url)]) assert.ok(readFileSync(new URL("OFL-FirdawsOrnaments.txt", dir), "utf8").includes("SIL OPEN FONT LICENSE"));
+  // В шрифте только полные таблицы знаков (3, 10) и (0, 4): libass берёт первую таблицу Windows, а с 16-битной
+  // (3, 1) не находил знаки выше U+FFFF, и узор рисовал системный шрифт или пустой квадрат.
+  const tables = b.readUInt16BE(4);
+  let cmap = 0;
+  for (let i = 0; i < tables; i++) if (b.toString("latin1", 12 + i * 16, 16 + i * 16) === "cmap") cmap = b.readUInt32BE(12 + i * 16 + 8);
+  assert.ok(cmap > 0);
+  const subs = Array.from({ length: b.readUInt16BE(cmap + 2) }, (_, i) => [b.readUInt16BE(cmap + 4 + i * 8), b.readUInt16BE(cmap + 6 + i * 8), b.readUInt16BE(cmap + b.readUInt32BE(cmap + 8 + i * 8))]);
+  assert.deepEqual(subs, [[0, 4, 12], [3, 10, 12]]);
+  const at = cmap + b.readUInt32BE(cmap + 8 + 8), groups = b.readUInt32BE(at + 12), have = new Set();
+  for (let g = 0; g < groups; g++) for (let c = b.readUInt32BE(at + 16 + g * 12); c <= b.readUInt32BE(at + 20 + g * 12); c++) have.add(c);
+  assert.deepEqual([...have].sort((x, y) => x - y), [...LABEL_ORNAMENTS.chars].map((c) => c.codePointAt(0)).sort((x, y) => x - y));
 });
