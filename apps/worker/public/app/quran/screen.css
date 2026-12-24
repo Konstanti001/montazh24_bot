@@ -128,6 +128,18 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 @property --pw { syntax: "*"; inherits: false; }
 #app .dk .sp { flex: 0 0 calc((100% - var(--pw)) / 2 - 12px); }
 #app .dk.drag { scroll-snap-type: none; cursor: grabbing; }
+/* Кнопки «‹ ›» ленты: только при мыши (на телефоне их нет, лента листается пальцем). 36 px как .gbtn, с полем нажатия 44 px.
+   Стоят у краёв телефона, поверх соседних карточек: --nx пишет screen.js (layout) прямо на кнопки по ширине телефона. */
+@property --nx { syntax: "*"; inherits: false; }
+#app .dkn { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  #app .dkn { position: absolute; z-index: 2; top: 50%; left: calc(50% + var(--nx, 200px) * var(--s)); width: 36px; height: 36px; margin: -18px 0 0 -18px; display: grid; place-items: center; border-radius: 50%; background: rgba(20, 20, 22, .72); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .18), 0 8px 24px rgba(0, 0, 0, .35); color: var(--paper); transition: opacity .15s; }
+  #app .dkn[data-s="-1"] { --s: -1; } #app .dkn[data-s="1"] { --s: 1; }
+  #app .dkn::after { content: ""; position: absolute; inset: -4px; }
+  #app .dkn:hover { background: rgba(44, 44, 48, .86); }
+  #app .dkn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #app .dkn.end, #app.mp3on .dkn { opacity: 0; pointer-events: none; }
+}
 #app .ph { flex: 0 0 var(--pw); width: var(--pw); display: flex; flex-direction: column; align-items: center; gap: 8px; scroll-snap-align: center; transform-origin: 50% 50%; will-change: transform; color: var(--text); cursor: pointer; }
 /* Дальние карточки (ставит screen.js, keepNear): на экране их нет, браузер не раскладывает и не рисует их содержимое.
    Подошла ближе — класс снимается раньше, чем её край выйдет на экран. Класс стоит внутри .pv, а не на самой карточке:

@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Коран → Reels</title>
   <!-- The page's scripts load at once, not one after another. -->
-  <link rel="modulepreload" href="./quran.js?v=20261224proba" />
+  <link rel="modulepreload" href="./quran.js?v=20261224mouse" />
   <link rel="modulepreload" href="./frame.js?v=20261224speed" />
-  <link rel="modulepreload" href="./screen.js?v=20261224press" />
+  <link rel="modulepreload" href="./screen.js?v=20261224mouse" />
   <link rel="modulepreload" href="./tlvoice.js?v=20261223voiced" />
   <link rel="modulepreload" href="./zones.js?v=20261223fit" />
   <link rel="modulepreload" href="./qrlook.js?v=20261224speed" />
@@ -40,6 +40,7 @@
   <link rel="modulepreload" href="../save.js" />
   <link rel="modulepreload" href="../logostyle.js" />
   <link rel="modulepreload" href="../tgwindow.js" />
+  <link rel="modulepreload" href="../deskscroll.js" />
   <link rel="modulepreload" href="../backstack.js" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="/app/engine.js?v=20261224press"></script>
@@ -67,7 +68,7 @@
   <link rel="stylesheet" href="../styles.css" />
   <link rel="stylesheet" href="../text/text.css" />
   <link rel="stylesheet" href="./quran.css?v=20261224chtets" />
-  <link rel="stylesheet" href="./screen.css?v=20261224press" />
+  <link rel="stylesheet" href="./screen.css?v=20261224mouse" />
   <link rel="stylesheet" href="./factory.css?v=20261223prep" />
 </head>
 <body class="q1">
@@ -89,7 +90,9 @@
       </div>
 
       <div id="stage" class="stage">
-        <div id="deck" class="dk" role="radiogroup" aria-label="Вид ролика"></div>
+        <div id="deck" class="dk" role="radiogroup" aria-label="Вид ролика" data-mouse="own"></div>
+        <button type="button" class="dkn" data-s="-1" aria-label="Предыдущий вид" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg></button>
+        <button type="button" class="dkn" data-s="1" aria-label="Следующий вид" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg></button>
       </div>
 
       <div id="chips" class="caps" role="group" aria-label="Что на кадре"></div>
@@ -508,6 +511,6 @@
     </section>
   </main>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./quran.js?v=20261224proba"></script>
+  <script type="module" src="./quran.js?v=20261224mouse"></script>
 </body>
 </html>
