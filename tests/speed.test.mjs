@@ -52,6 +52,19 @@ test("облегчённый вид только на слабом Android: кл
   assert.match(read("styles.css"), /html\.lite \*[^{]*\{[^}]*backdrop-filter: none !important/);
 });
 
+test("Android: экран во всю ширину телефона и без голубого прямоугольника под пальцем (Mi 2026-12-24)", () => {
+  const css = read("quran/screen.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  // Недорогой Android с HD-экраном даёт 480 px: уже 600 px экран занимает всё окно, колонка в 430 px — только на компьютере.
+  assert.match(css, /\n#app \{ position: relative; width: 100%;/);
+  const media = [...css.matchAll(/@media \(min-width: (\d+)px\)[^{]*\{\s*#app \{/g)].map((m) => Number(m[1]));
+  assert.deepEqual(media, [600, 600]);
+  // Подсветка нажатия Android — прямоугольник по всему блоку: у скруглённого телефона торчали углы. Свойство наследуется.
+  assert.match(css, /\n#app, \.drum \{ -webkit-tap-highlight-color: transparent; \}/);
+  for (const { f, src } of styles) for (const m of src.matchAll(/-webkit-tap-highlight-color:\s*([^;}]+)/g)) assert.equal(m[1].trim(), "transparent", f);
+  // Телефон на экране не шире 320 px: дальше скругление срезает «i» и ▶.
+  assert.match(read("quran/screen.js"), /Math\.min\(W \* 0\.64, 320, /);
+});
+
 test("«Reels Коран»: рисуются только карточки на экране, остальные — в покое по одной", () => {
   const js = read("quran/screen.js"), css = read("quran/screen.css");
   const body = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at > 0, name); return js.slice(at, js.indexOf("\n  }\n", at)); };

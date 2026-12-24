@@ -20,9 +20,9 @@ test("нет @media по высоте окна: клавиатура меняе�
     for (const m of src.matchAll(/@media([^{]*)\{/g)) {
       const q = m[1];
       if (!/(height|orientation|aspect-ratio)/.test(q)) continue;
-      // Рамка экрана на компьютере: ширина от 520 px, телефон её никогда не достигает, порог по высоте на нём не срабатывает.
+      // Рамка экрана на компьютере: ширина от 600 px, телефон её не достигает, порог по высоте на нём не срабатывает.
       const w = /min-width:\s*(\d+)px/.exec(q);
-      if (w && Number(w[1]) >= 520) continue;
+      if (w && Number(w[1]) >= 600) continue;
       bad.push(`${f}: @media${q.trim()}`);
     }
   }
