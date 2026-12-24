@@ -21,7 +21,7 @@ export const ICON_THEMES = svg('<path d="M12 6.5C10.2 5.2 7.6 4.6 4 4.8v13.4c3.6
 export const unpackThemes = (rows, src = "ruku") => (rows || []).map(([n, surah, from, to, name]) => ({ n, surah, from, to, name, src }));
 
 /**
- * Три разметки тем (Mi 2026-12-18/19): наши руку, подтемы внутри руку (границы QUL) и отрывки тафсира аз-Зухайли.
+ * Три разметки тем (Mi 2026-12-18/19): наши руку, подтемы внутри руку (наше деление, где его нет — границы QUL) и отрывки тафсира аз-Зухайли.
  * Поиск показывает их рядом, по порядку аятов в суре (при равном начале: руку, подтема, аз-Зухайли): человек сам
  * выбирает, какие аяты ему подходят. Подтема, совпадающая с руку целиком, в общем списке не повторяется.
  */
@@ -455,7 +455,7 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
     scroll.append(save);
     let back2 = null;
     if (data.edited?.has(rk.n)) {
-      back2 = el("button", "or-plain th-del", "Вернуть подтемы как были (QUL)");
+      back2 = el("button", "or-plain th-del", "Вернуть подтемы как были");
       back2.type = "button";
       scroll.append(back2);
     }
@@ -537,7 +537,7 @@ export function openThemes({ api, surahs, rows, onAyahs, onUse, toast }) {
     if (back2) back2.onclick = async () => {
       haptic();
       if (back2.dataset.sure !== "1") { back2.dataset.sure = "1"; back2.textContent = "Точно вернуть? Нажмите ещё раз"; return; }
-      try { apply(await api(`/quran/subtopics/${rk.n}`, { method: "DELETE" })); toast("Подтемы как в QUL"); showTheme(rk); }
+      try { apply(await api(`/quran/subtopics/${rk.n}`, { method: "DELETE" })); toast("Подтемы как были"); showTheme(rk); }
       catch (e) { toast(e.message); }
     };
   }

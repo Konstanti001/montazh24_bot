@@ -201,8 +201,9 @@ test("разбор руку на темы (Mi 2026-12-20): темы покрыв
 
 test("разбор руку смотрит наши разметки (Mi 2026-12-20): руку, подтемы, аз-Зухайли; ИИ отмечает, что поменял", () => {
   const h = themeHints({ surah: 78, from: 1, to: 30 });
-  assert.deepEqual(h.map((x) => [x.src, x.from, x.to]), [["руку", 1, 30], ["подтема", 1, 30], ["аз-Зухайли", 1, 16], ["аз-Зухайли", 17, 30]]);
-  assert.equal(themeHints({ surah: 78, from: 1, to: 30 }, new Map([[20000 + 1 + h.length * 0, "x"]])).length, 4);
+  assert.deepEqual(h.map((x) => [x.src, x.from, x.to]), [["руку", 1, 30], ["своя", 1, 5], ["своя", 6, 16], ["своя", 17, 20], ["своя", 21, 30], ["аз-Зухайли", 1, 16], ["аз-Зухайли", 17, 30]]);
+  assert.equal(themeHints({ surah: 78, from: 1, to: 30 }, new Map([[20000 + 1 + h.length * 0, "x"]])).length, 7);
+  assert.deepEqual(themeHints({ surah: 2, from: 8, to: 20 }).slice(0, 3).map((x) => [x.src, x.from, x.to]), [["руку", 8, 20], ["подтема", 8, 16], ["подтема", 17, 20]], "где нашего деления нет — QUL");
   const u = themesUser(78, [{ n: 1, ar: "عَمَّ", tr: "О чём" }], h);
   assert.ok(u.includes("Наши разметки этого руку:") && u.includes("аз-Зухайли 1–16: Великая весть"));
   assert.ok(themesSystem({ prompt: "", level: "mid" }, "x").includes("keep | rename | split | join | new"));
