@@ -21,7 +21,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, tailLines, webPass } from "./factory.js?v=20261224same";
+import { openFactory, tailLines, webPass } from "./factory.js?v=20261224swap";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224fx";
@@ -47,6 +47,9 @@ const S = { durs: new Map(), qrStyle: qrStyleOf(null), qrDragAt: 0, trWhen: "end
   projectId: null, projectNo: null, heard: new Set(), photos: [], shots: [], picked: [], dropped: new Set(), saving: new Set(),
   // «Подбор кадров по смыслу» (undefined: не трогали), кадры, что он сменил, и выдача стоков по теме «Что в кадре».
   meaning: undefined, pickedWas: null, found: { key: "", st: "" },
+  // Кадры, которые человек сам поставил под аяты («Обновить», дискета), отложенные кадры другой формы ролика, номера
+  // забракованных кадров стоков и счёт правок, после которых ряд надо спросить у сервера заново.
+  placed: [], placedOff: {}, refused: [], placedRev: 0,
   // Tafsir: the source's text (`full`) and for which tafsir and ayahs (`for`); the text box holds what is voiced.
   read: "ar",
   tf: { full: "", tr: "", trOf: "", for: "", mode: "full", sec: 60, voice: "tts", ownId: null, ownUrl: null, vcfg: null, vp: null, loading: null } };
@@ -1573,6 +1576,8 @@ async function removePhoto(m) {
     await api(`/photos/${m.id}`, { method: "DELETE" });
     S.photos = S.photos.filter((x) => x !== m);
     S.picked = S.picked.filter((p) => p.photo !== m.id);
+    // Стояло под аятом: место снова занимает кадр по смыслу.
+    if (S.placed.some((p) => p.photo === m.id)) { S.placed = S.placed.filter((p) => p.photo !== m.id); S.placedRev++; }
     renderFrames();
   } catch (e) { toast(e.message); }
 }
@@ -1587,22 +1592,45 @@ function putFile(url, file, onProgress) {
     xhr.send(file);
   });
 }
+/**
+ * Кадр своего видео картинкой (JPEG до 720 px по ширине): телефон сверху показывает только картинки, и видео, поставленное
+ * под аят, без неё там не видно. Не вышло за 5 секунд (незнакомый кодек) — null, видео загрузится и так.
+ */
+async function posterOf(url) {
+  const v = document.createElement("video");
+  const on = (ev) => new Promise((ok, no) => { v.addEventListener(ev, ok, { once: true }); v.addEventListener("error", no, { once: true }); setTimeout(no, 5000); });
+  try {
+    v.muted = true; v.playsInline = true; v.preload = "auto";
+    const loaded = on("loadeddata"); v.src = url; v.load(); await loaded;
+    const there = on("seeked"); v.currentTime = Math.min(0.5, (v.duration || 1) / 2); await there;
+    const k = Math.min(1, 720 / v.videoWidth), c = document.createElement("canvas");
+    c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+    c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+    return await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.82));
+  } catch { return null; } finally { v.removeAttribute("src"); v.load(); }
+}
+/** Файл с телефона или компьютера прямо в «Мои фото». `on` — на каждом шаге загрузки: сам кадр и сколько уже ушло (0–1). */
+async function uploadPhoto(f, on = () => {}) {
+  const type = f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm)$/i.test(f.name) ? "video" : "image";
+  const m = { type, pct: 0, url: URL.createObjectURL(f) };
+  S.photos.unshift(m); renderPhotos(); on(m);
+  const still = type === "video" ? posterOf(m.url) : null;
+  try {
+    const r = await api("/photos", { method: "POST", body: JSON.stringify({ size: f.size, type, name: f.name }) });
+    await putFile(r.uploadUrl, f, (p) => { m.pct = p; renderPhotos(); on(m); });
+    const done = await api(`/photos/${r.id}/done`, { method: "POST" }), pic = await still;
+    if (pic) { done.thumb = URL.createObjectURL(pic); await api(`/photos/${r.id}/poster`, { method: "PUT", body: pic, headers: { "Content-Type": "image/jpeg" } }).catch(() => {}); }
+    return Object.assign(m, done, { pct: 1, url: m.url });
+  } catch (e) { S.photos = S.photos.filter((y) => y !== m); renderPhotos(); throw e; }
+}
 /** From the phone or computer: straight into «Мои фото», and picked for this reel. */
 async function addFiles(files) {
   for (const f of files) {
-    const type = f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm)$/i.test(f.name) ? "video" : "image";
-    const m = { type, pct: 0, url: URL.createObjectURL(f) };
-    S.photos.unshift(m); renderPhotos();
     try {
-      const r = await api("/photos", { method: "POST", body: JSON.stringify({ size: f.size, type, name: f.name }) });
-      await putFile(r.uploadUrl, f, (p) => { m.pct = p; renderPhotos(); });
-      const done = await api(`/photos/${r.id}/done`, { method: "POST" });
-      Object.assign(m, done, { pct: 1, url: m.url });
+      const m = await uploadPhoto(f);
       if (S.picked.length < 40) S.picked.push(photoItem(m));
       renderFrames();
-    } catch (e) {
-      S.photos = S.photos.filter((y) => y !== m); renderPhotos(); toast(`${f.name}: ${e.message}`);
-    }
+    } catch (e) { toast(`${f.name}: ${e.message}`); }
   }
 }
 
@@ -1809,10 +1837,51 @@ function framesWord() {
   return q ? `«${q}»` : (S.pin && pinOf(S.pin)?.bg?.title) || "природа";
 }
 /** The shots by meaning for the chosen ayahs (what the reel takes when nothing is picked), and the choice they are for. */
-function meaningSig() { return JSON.stringify([ranges(), $("basmala").checked, S.format === "16:9", readEff()]); }
-function meaningShots() {
+function meaningSig() { return JSON.stringify([ranges(), $("basmala").checked, S.format === "16:9", readEff(), S.placedRev]); }
+function meaningShots(more = {}) {
   const pin = S.pin ? pinOf(S.pin) : null;
-  return api("/quran/meaning-shots", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: "ru.kuliev", basmala: $("basmala").checked, read: readEff(), format: S.format, source: $("stockSource").value || "both", fallback: pin?.bg?.q || "" }) }).then((r) => r.shots || []);
+  return api("/quran/meaning-shots", { method: "POST", body: JSON.stringify({ ranges: ranges(), translation: "ru.kuliev", basmala: $("basmala").checked, read: readEff(), format: S.format, source: $("stockSource").value || "both", fallback: pin?.bg?.q || "", placed: placedHere(), refused: S.refused, ...more }) }).then((r) => r.shots || []);
+}
+// Замена отдельных кадров (Mi 2026-12-24: «прошёлся по кадрам, поставил галочки, которые хочет заменить… и со стоков
+// заменились ещё 3», «либо сам это уже вручную подобрал»). Кадр хранится вместе со своим местом — аятом: «78:3», второй
+// кадр длинного аята «78:3.2», басмала перед сурой «b78:1» (ayahPlaces в shared/placed-frames.ts). Поменяли хотя бы один —
+// закрепляется весь ряд, поэтому остальные не сдвинутся, что бы ни нашлось на стоках потом.
+const placedOne = (x) => (x.photo ? { at: x.at, photo: x.photo, type: x.type } : { at: x.at, url: x.url, type: x.type, id: x.id, thumb: x.thumb || undefined, dur: x.dur || undefined, q: x.q || undefined });
+/** Кадры, закреплённые под выбранными сейчас аятами. */
+function placedHere() {
+  const rows = ranges();
+  return S.placed.filter((x) => { const [, s, a] = /^b?(\d+):(\d+)/.exec(x.at) || []; return rows.some((r) => r.surah === Number(s) && r.from <= a && a <= r.to); });
+}
+/** Ряд стоит, как на странице, и сразу сохраняется; `out` — кадры, которые из него убрали: со стоков они больше не придут. */
+function keepShots(shots, out) {
+  const at = new Set(shots.map((x) => x.at));
+  S.placed = [...S.placed.filter((x) => !at.has(x.at)), ...shots.map(placedOne)].slice(-120);
+  S.refused = [...new Set([...S.refused, ...out.flatMap((x) => (x.photo || !x.id ? [] : [x.id]))])].slice(-300);
+  // Подбор был включён сам — теперь это выбор человека.
+  if (S.meaning === undefined) S.meaning = true;
+  S.touched = true; savePrefs(false); summary();
+  return shots;
+}
+/** Сколько раз подряд забраковали кадр этого места: каждый третий раз сервер ищет по вторым словам аята. */
+const placeTurns = new Map();
+/** «Обновить»: под отмеченными местами другие кадры стоков, остальные те же. Не нашлось ничего нового — кадр остаётся; `changed` — где сменился. */
+async function swapShots(shots, marks) {
+  const out = shots.filter((x) => marks.has(x.at));
+  for (const x of out) placeTurns.set(x.at, (placeTurns.get(x.at) || 0) + 1);
+  const got = await meaningShots({
+    placed: shots.filter((x) => !marks.has(x.at)).map(placedOne), refused: [...S.refused, ...out.flatMap((x) => (x.photo || !x.id ? [] : [x.id]))].slice(-300),
+    turns: Object.fromEntries(out.map((x) => [x.at, placeTurns.get(x.at)])),
+  });
+  const now = new Map(got.map((x) => [x.at, x])), gone = out.filter((x) => now.has(x.at));
+  return { shots: keepShots(shots.map((x) => (marks.has(x.at) && now.get(x.at)) || x), gone), changed: gone.map((x) => x.at) };
+}
+/** Дискета: под этим местом свой кадр или выбранный кадр стоков. */
+const placeShot = (shots, at, item) => keepShots(shots.map((x) => (x.at === at ? { ...item, at, ayah: x.ayah, beat: x.beat, q: item.q || x.q } : x)), shots.filter((x) => x.at === at));
+/** Кадры стоков нашлись под прежнюю форму ролика (`wide` — под 16:9): вернётся она — вернутся и они. Свои стоят в любой. */
+function turnPlaced(wide) {
+  const mine = S.placed.filter((x) => x.photo), at = new Set(mine.map((x) => x.at)), back = S.placedOff[wide ? "v" : "h"] || [];
+  S.placedOff[wide ? "h" : "v"] = S.placed.filter((x) => !x.photo);
+  S.placed = [...back.filter((x) => !at.has(x.at)), ...mine];
 }
 /** Frame pixels (of 1080) as container units of the small card. */
 const cq = (px) => `${(px / 10.8).toFixed(2)}cqw`;
@@ -2210,6 +2279,7 @@ function renderThemes() {
   }
 }
 function pickFormat(f) {
+  if ((S.format === "16:9") !== (f === "16:9")) turnPlaced(S.format === "16:9");
   S.format = f;
   document.querySelectorAll("#formats button").forEach((b) => b.classList.toggle("selected", b.dataset.f === f));
 }
@@ -2613,6 +2683,9 @@ function applyPrefs(p, fromLink) {
   if (Array.isArray(p.themes)) S.themes = new Set(p.themes);
   setIf("query", p.query);
   S.meaning = typeof p.byMeaning === "boolean" ? p.byMeaning : undefined; S.pickedWas = null;
+  S.placed = Array.isArray(p.placed) ? p.placed.map((x) => ({ ...x })) : []; S.placedOff = {}; S.refused = Array.isArray(p.refused) ? [...p.refused] : []; S.placedRev++;
+  // Вид треда с включённым подбором: его прежняя подборка кадров ждёт, пока подбор выключат.
+  if (S.meaning && FZ?.tpl && FZ.byTopic() && S.picked.length) { S.pickedWas = S.picked; S.picked = []; }
   // «Без людей и лиц» всегда включено (Mi 2026-12-14): переключателя на странице нет.
   setIf("shuffle", p.shuffle);
   setIf("transition", p.transition);
@@ -2675,6 +2748,8 @@ function collectPrefs() {
     ...(S.qrDragAt ? { qrDragAt: S.qrDragAt } : {}),
     // The picked frames are kept in the project (просьба Mi 2026-12-12): it opens with the same background.
     picked: S.picked.map((p) => (p.photo ? { photo: p.photo, type: p.type } : { url: p.url, type: p.type, thumb: p.thumb || undefined, dur: p.dur || undefined })),
+    // Кадры, поставленные под аяты, и забракованные: у этих же аятов ряд потом такой же.
+    ...(S.placed.length ? { placed: S.placed } : {}), ...(S.refused.length ? { refused: S.refused } : {}),
   };
 }
 let saveTimer = null;
@@ -2747,6 +2822,8 @@ function renderBody(tpl) {
       transition: $("transition").value, shotSec: Number($("shot").value), autoShot: $("autoShot").checked,
       slowmo: $("slowmo").value || "blend", fit: mean ? "ayah" : $("fit").value || "ayah",
       ...bgLookParts(), dim: S.dim || 0,
+      // У треда свои кадры под аятами лежат в шаблоне отдельно, по темам.
+      ...(mean && !tpl ? { placed: placedHere(), refused: S.refused } : {}),
     },
     // After the editor the look it shows (saved as the user's look) is used as is, unsaved tweaks too.
     lookStyle: (S.pin && pinOf(S.pin)?.edited && pinOf(S.pin).style) || undefined,
@@ -3064,6 +3141,7 @@ function resetOne() {
   $("hlOn").checked = true; $("learnOn").checked = false;
   if (S.cfg.ayahThemes) { $("topicOn").checked = Boolean(FZ?.byTopic()); S.topicByPin = false; paintTopics(); }
   S.picked = []; S.shots = []; $("query").value = ""; S.meaning = undefined; S.pickedWas = null; S.stencil = false;
+  S.placed = []; S.placedOff = {}; S.refused = []; S.placedRev++;
   pickFormat("9:16"); setOutput("reel");
   $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === "reel"));
   S.fromStudio = false;
@@ -3422,6 +3500,12 @@ const H = {
   framesWord: () => framesWord(),
   meaningSig: () => meaningSig(),
   meaningShots: () => meaningShots(),
+  // Замена отдельных кадров: «Обновить» под отмеченными, дискета — свой кадр или другой со стоков.
+  swapShots: (shots, marks) => swapShots(shots, marks),
+  placeShot: (shots, at, item) => placeShot(shots, at, item),
+  uploadPhoto: (f, on) => uploadPhoto(f, on),
+  refused: () => S.refused,
+  tick: () => haptic(),
   stockSearch: (q, count) => api("/quran/stock", { method: "POST", body: JSON.stringify({ themes: [], query: q, noPeople: true, source: $("stockSource").value, format: S.format, count }) }).then((r) => r.shots || []),
   photos: () => S.photos,
   photoItem: (m) => photoItem(m),
@@ -3529,6 +3613,11 @@ const factoryPage = () => ({
   },
   setPicked(list) { S.picked = list.map((x) => ({ ...x })); renderFrames(); },
   picked: () => S.picked.map((x) => ({ ...x })),
+  /** Подборка, которую сменил «Подбор кадров по смыслу», и кадры, поставленные под аяты, что сейчас на экране. */
+  pickedWas: () => (S.pickedWas || []).map((x) => ({ ...x })),
+  placedHere: () => placedHere(),
+  /** Выбор страницы, какой он прямо сейчас: «Одобрить» не ждёт, пока он сохранится сам. */
+  prefs: () => collectPrefs(),
   /** «Текст для диктора» поста: что прозвучит, смотрел ли его владелец, и сама страница правки. */
   heard: (text) => heard(text),
   sayLabel: (text) => sayState(sayOf(text)),

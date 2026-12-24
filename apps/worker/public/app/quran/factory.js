@@ -13,7 +13,7 @@ export { webPass } from "../webpass.js";
 import { MIC, sayFree, STOP } from "./say.js?v=20261223prep";
 
 /** То, что принадлежит одному посту; остальной выбор страницы — шаблон цикла (как POST_PREF_KEYS в shared/factory.ts). */
-const POST_KEYS = ["rows", "tafsirText", "tafsirFor", "picked"];
+const POST_KEYS = ["rows", "tafsirText", "tafsirFor", "picked", "placed", "refused"];
 const CARD = "post:";
 const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const UNLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 7.6-1.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
@@ -67,7 +67,7 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
   const plain = (p) => read && !!p && !p.text;
   // «Коран по темам» (Mi 2026-12-24): пост — одна короткая тема, её название стоит в кадре.
   const topics = read && cycle.settings?.cut === "topics";
-  let posts = data.posts, cur = null, locked = true, shots = [], savedTpl = "", pollT = 0;
+  let posts = data.posts, cur = null, locked = true, shots = [], savedTpl = "", doneTpl = "", pollT = 0;
   /** С какого поста открыть ленту: названный в адресе (только что отправленный из библиотеки), иначе первый. */
   const first = posts.find((p) => p.id === post) || posts[0] || null;
   const cardOf = (p) => `${CARD}${p.id}`;
@@ -95,11 +95,16 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     const t = { ...all };
     for (const k of POST_KEYS) delete t[k];
     // Вместе с видом уходит тело запроса сборки: им тред с «Автомонтажом» собирает ролики сам (Mi 2026-12-23).
-    // Кадры, выбранные на странице вида, — подборка всего треда; в ленте под замочком выбирают кадры одного поста.
-    const body = JSON.stringify({ prefs: t, render: page.renderBody?.(), ...(tpl ? { frames: all.picked || [] } : {}), ...(approved ? {} : { approved: false }) });
-    if (body === savedTpl) return Promise.resolve();
+    // Кадры, выбранные на странице вида, — подборка всего треда (включён «Подбор кадров по смыслу» — она ждёт, пока его
+    // выключат); в ленте под замочком выбирают кадры одного поста. Кадры, поставленные под аяты, идут вместе с аятами,
+    // которые сейчас на экране: у остальных тем треда они свои (Mi 2026-12-24).
+    const own = all.picked || [], meaning = tpl && own.length ? false : all.byMeaning;
+    const body = JSON.stringify({ prefs: t, render: page.renderBody?.(), rows: all.rows, placed: page.placedHere(), refused: all.refused || [], meaning,
+      ...(tpl ? { frames: own.length || !topics ? own : page.pickedWas() } : {}), ...(approved ? {} : { approved: false }) });
+    // Уходят со страницы, а прошлое сохранение ещё в пути: оно оборвётся вместе со страницей, поэтому идёт ещё раз.
+    if (body === (leaving ? doneTpl : savedTpl)) return Promise.resolve();
     savedTpl = body;
-    return api(`/factory/cycles/${id}/template`, { method: "PUT", body, keepalive: leaving }).catch((e) => { savedTpl = ""; throw e; });
+    return api(`/factory/cycles/${id}/template`, { method: "PUT", body, keepalive: leaving }).then((r) => { doneTpl = body; return r; }, (e) => { savedTpl = ""; throw e; });
   }
 
   // ---------- лента ----------
@@ -159,7 +164,7 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
       else if (a === "vset") voiceSettings();
       else if (a === "make") make();
       else if (a === "lock") lock.click();
-      else if (a === "look") saveTemplate(lastPrefs || {}, false).catch(() => {}).then(() => page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}&tpl=1`));
+      else if (a === "look") saveTemplate(page.prefs(), false).catch(() => {}).then(() => page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}&tpl=1`));
     });
   }
   /** Карточки поменялись (пост ушёл, пришёл новый): лента собирается заново, в центре — пост `p`. */
@@ -651,10 +656,9 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
   async function approve() {
     if (approving) return;
     approving = true;
-    try { await saveTemplate(lastPrefs || prefs || {}, false, true); if (pick) page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}${post ? `&post=${encodeURIComponent(post)}` : ""}`); else home(); } catch (e) { approving = false; page.toast(e.message || "Не получилось сохранить вид"); }
+    try { await saveTemplate(page.prefs(), false, true); if (pick) page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}${post ? `&post=${encodeURIComponent(post)}` : ""}`); else home(); } catch (e) { approving = false; page.toast(e.message || "Не получилось сохранить вид"); }
   }
 
-  let lastPrefs = null;
   return {
     tpl,
     /** С чем открыть страницу: шаблон цикла (у нового цикла — нынешний выбор раздела) и то, что нужно посту. */
@@ -670,10 +674,12 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
         // «Темой» и одним чтением, на экране стоит тема ближайшего ролика целиком: видно, каким он выйдет. У пробного это его
         // же тема, поэтому кадры в «Фоне» — те, что встанут в пробный (Mi 2026-12-24: «внутри новые, а дальше старые»).
         t.topicSrc = "qul";
+        // «Автоподбор фото» в настройках треда и «Подбор кадров по смыслу» в «Фоне» — один переключатель (Mi 2026-12-24).
+        if (typeof cycle.meaning === "boolean") t.byMeaning = cycle.meaning;
         const at = cycle.topics?.shown;
         if (tpl && at) t.rows = [{ surah: at.surah, from: at.from, to: at.to }];
         if (tpl && !data.template) {
-          Object.assign(t, { topicOn: true, read: "ar", tafsirOn: false });
+          Object.assign(t, { topicOn: true, read: "ar", tafsirOn: false, placed: [] });
           // Настройки видов приходят из обычного раздела: «Тема», выключенная там, этому треду не указ (byTopic).
           t.pinFrames = Object.fromEntries(Object.entries(t.pinFrames || {}).map(([look, { topic: _, ...f }]) => [look, f]));
         }
@@ -736,7 +742,6 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
     caption: (tall) => (!tpl && cur?.caption ? (tall ? cur.caption.tall : cur.caption.wide) : null),
     /** Выбор страницы поменялся. В шаблоне и под открытым замочком это правка шаблона; свои кадры поста — его содержимое. */
     save(all, leaving) {
-      lastPrefs = all;
       if (tpl || !locked) saveTemplate(all, leaving).catch(() => {});
       if (!tpl && !locked && cur && keysOf(all.picked) !== keysOf(ownPicked(cur))) {
         cur.picked = page.picked();

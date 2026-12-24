@@ -9,6 +9,7 @@ import { SRC_MARK } from "./themes.js?v=20261220fzm";
 import { softGlow } from "./softglow.js?v=20261224speed";
 import { sameVoices, timelineVoice } from "./tlvoice.js?v=20261223voiced";
 import { pinPreview } from "./lookpv.js?v=20261224num";
+import { mountSwap } from "./frameswap.js?v=20261224swap";
 
 /** Подпись разметки тем в строке темы барабана. */
 const TOPIC_SRC_LABEL = { ruku: "руку", qul: "подтемы", zuhayli: "аз-Зухайли" };
@@ -1371,7 +1372,8 @@ export function mountScreen(A, H) {
     const src = x.thumb || x.url, video = !x.thumb && x.type === "video" && !/\.(jpe?g|png|webp)(\?|$)/i.test(src);
     const n = mk(video ? "video" : "img");
     if (video) { n.muted = true; n.preload = "metadata"; n.playsInline = true; } else { n.alt = ""; n.loading = "lazy"; n.draggable = false; }
-    n.src = src;
+    // «#t»: iPhone показывает кадр видео без обложки, только если указана секунда.
+    n.src = video ? `${src}#t=0.1` : src;
     return n;
   }
   /** «Где на кадре»: каждая включённая подпись — сверху или снизу (подпись суры ещё и у самого аята). */
@@ -1402,17 +1404,20 @@ export function mountScreen(A, H) {
     }
     return meaning;
   }
+  // Замена отдельных кадров этого ряда: галочка, «Обновить» и дискета (Mi 2026-12-24).
+  const swap = mountSwap({ H, meaning, mk, esc, svg, plural, sheet, toast, thumbNode, ready: A.shotsReady, row: () => plBody.querySelector('[data-a="stock"]'),
+    redraw() { liveNow(); if (S.plate === "bg") plateKeep(); } });
   // Выбрали переключатель «Подбор кадров по смыслу» или тему «Что в кадре» — телефон показывает эти же кадры, как
   // показывает выбранные нажатием (Mi 2026-12-24). Пока ничего не выбирали, у каждого вида своё фото, как было.
   let liveKey = "", liveT = 0;
   function liveNow() {
     const on = H.framesChosen() && !S.picked.length && !!H.cfg().stock, by = on && H.byMeaning(), q = on && !by && H.query();
-    // Ищутся кадры новой темы: пока их нет, на телефоне остаются прежние.
-    if (q && ["", "load"].includes(H.topicState().st)) return;
-    const list = by ? (meaning.sig === H.meaningSig() ? meaning.shots : []) : q ? H.shots() : [];
+    // Ищутся кадры новой темы или под другие аяты: пока их нет, на телефоне остаются прежние.
+    if (by ? meaning.sig !== H.meaningSig() || meaning.st === "load" : q && ["", "load"].includes(H.topicState().st)) return;
+    const list = by ? meaning.shots : q ? H.shots() : [];
     const key = list.length ? `${by ? "a" : "t"}|${list.map((x) => x.url).join("|")}` : "";
     if (key === liveKey) return;
-    liveKey = key; A.setLive(key ? { list, byAyah: by } : null); repaintBg();
+    liveKey = key; A.setLive(key ? { list, byAyah: by } : null);
   }
   /** Подобрать кадры для телефона, когда человек перестал менять аяты и формат: каждый поиск — запрос к стокам. */
   function liveSoon() {
@@ -1534,7 +1539,7 @@ export function mountScreen(A, H) {
         const found = H.topicState().st, wait = stock && (byMeaning ? m.st === "load" : mine ? !!q && ["", "load"].includes(found) : r.st === "load");
         const head = n ? chosen
           : !stock ? "Стоки не подключены: возьмите свои фото и видео"
-            : byMeaning ? (wait ? "Подбираю кадры по смыслу аятов…" : "Под каждый аят свой кадр")
+            : byMeaning ? (wait ? "Подбираю кадры по смыслу аятов…" : by ? swap.head() : "Под каждый аят свой кадр")
               : q ? (wait ? `Ищу кадры «${esc(q)}»…` : list.length ? `Кадры «${esc(q)}». Нажмите, чтобы выбрать` : found === "bad" ? "Не получилось найти кадры" : `«${esc(q)}»: ничего не нашлось, выберите другую тему`)
                 : wait ? "Подбираю кадры по теме вида…"
                   : mine ? "Нажмите, чтобы выбрать кадры"
@@ -1542,7 +1547,7 @@ export function mountScreen(A, H) {
                       : "Нажмите «Что в кадре» и выберите тему";
         add(`<div class="pcol"><span>${head}</span><div class="hrow" data-a="stock"></div></div>`);
         const row = plBody.querySelector('[data-a="stock"]');
-        if (stock) { const qb = mk("button", "th add", `<b>⌕</b>${q ? esc(q) : "Что в кадре"}`); qb.type = "button"; qb.setAttribute("aria-haspopup", "dialog"); qb.onclick = openTopics; row.append(qb); }
+        if (stock) { const qb = mk("button", "th add what", `<b>⌕</b>${q ? esc(q) : "Что в кадре"}`); qb.type = "button"; qb.setAttribute("aria-haspopup", "dialog"); qb.onclick = openTopics; row.append(qb); }
         const stockTile = (s) => {
           const b = tile(s, { url: s.url, type: s.type, thumb: s.thumb, dur: s.dur, fps: s.fps }, s.type === "video" ? "Видео со стока" : "Фото со стока");
           // Под кадром по смыслу — номер аята и слова, по которым он найден.
@@ -1553,9 +1558,14 @@ export function mountScreen(A, H) {
           }
           return b;
         };
-        // Сначала все выбранные кадры, и со стоков, и свои, по порядку ролика; кадр из нынешней выдачи — с её подписью.
-        front.forEach((x) => { const s = !x.photo && list.find((y) => y.url === x.url); row.append(s ? stockTile(s) : frontTile(x)); });
-        list.filter((s) => !inFront.has(s.url)).forEach((s) => row.append(stockTile(s)));
+        // Подбор включён: каждый кадр стоит под своим аятом, его можно заменить, а не выбрать.
+        if (by && byMeaning && !wait) row.append(...swap.tiles());
+        else {
+          swap.clear();
+          // Сначала все выбранные кадры, и со стоков, и свои, по порядку ролика; кадр из нынешней выдачи — с её подписью.
+          front.forEach((x) => { const s = !x.photo && list.find((y) => y.url === x.url); row.append(s ? stockTile(s) : frontTile(x)); });
+          list.filter((s) => !inFront.has(s.url)).forEach((s) => row.append(stockTile(s)));
+        }
         // Кадры ищутся: их места видны сразу, плашка не прыгает, когда они придут.
         if (wait) for (let i = 0; i < 6; i++) row.append(mk("span", "th sk"));
         const busy = r ? r.busy : found === "more", again = q && found === "bad";
@@ -1591,7 +1601,7 @@ export function mountScreen(A, H) {
     lift();
   }
   plBody.addEventListener("click", (e) => {
-    const b = e.target.closest("button"); if (!b) return;
+    const b = e.target.closest("button"); if (!b || swap.click(b)) return;
     const p = P(), d = b.dataset, pin = curPin();
     const sg = b.parentElement.dataset.seg;
     if (sg === "show") { S.show = d.v; refreshTL(false); plateFill(); }

@@ -6,6 +6,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
+import { parseCycleSettings } from "@montazher/shared";
 import { publish } from "../src/api/publish.ts";
 import { checkChannel, channelRef } from "../src/lib/publish-channel.ts";
 import { afterPublication, approve, checkYouTube, enqueue, jobGone, queueSummary, ownLane, publishTick, putLane, queueLine, runRelease, slotText, syncQueue } from "../src/lib/publish-queue.ts";
@@ -458,7 +459,7 @@ async function trialThread(s: Setup, reel: { status?: string; sec?: number } = {
   s.post("f1", 1); s.reel("a", { sec: 25, ...reel });
   await addTrial(s.env, UID, "a", "cy", Date.now() + 5);
 }
-const THREAD = { id: "cy", userId: UID, status: "active" as const };
+const THREAD = { id: "cy", userId: UID, status: "active" as const, template: null, settings: parseCycleSettings({}) };
 const toPlatforms = (s: Setup, ...to: ("youtube" | "telegram" | "instagram" | "pinterest")[]) => sendTrial(s.env, THREAD, to);
 /** What the queue does with the uploads that have been sent to it. */
 async function uploads(s: Setup) {

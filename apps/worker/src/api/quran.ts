@@ -26,6 +26,7 @@ import { keys, presign } from "../lib/r2.ts";
 import { recHasMp3, recMp3Link } from "../lib/rec-mp3.ts";
 import { shortenText, stockMedia, ttsKeys } from "../lib/textreels.ts";
 import { meaningMedia } from "../lib/stock-meaning.ts";
+import { placedMedia } from "../lib/placed-media.ts";
 import { quranStock, sharedShots } from "../lib/stock-shared.ts";
 import { Telegram } from "../lib/telegram.ts";
 import { dropUserQuranLook, getTextStyle, listMyLooks, QURAN_LOOK_KEY, quranStandardLook, saveUserQuranLook, STD_LOOK_ID, userQuranLooks } from "../lib/textstyle.ts";
@@ -37,7 +38,7 @@ import {
 } from "../lib/recordings.ts";
 import { allSubtopics, ayahTopics, bannedMedia, cleanCutOpts, cleanRecRanges, cleanThemeSource, isRecReciter, recMissing, recRangesLabel, RUKU_COUNT, RUKU_ORDER, subtopicsOfRuku, themeOf, ZUH_BASE, ZUHAYLI_COUNT } from "@montazher/shared";
 import { AyahFadeSchema, ayahFirstStyle, ayahGapFor, ayahIsMain, fontInfo, isOwnReciter, isReciterId, QURAN_RECITERS_AR, type BuiltinReciter, LABEL_FORMATS, parseTextStyle, pinLook, QURAN_PIN_LOOKS, stockHost, type LabelFormat } from "@montazher/shared";
-import { STOCK_SOURCE_IDS, STOCK_TOPICS, STOCK_UNFIT, type StockSource, TRANSLATION_PLACE_Y, JUZ_STARTS, MEDINAN_SURAHS, QR_WHEN, qrStyleOf, SURAH_NAMES_AR, type QrWhen } from "@montazher/shared";
+import { frameId, readPlaced, readRefused, readTurns, REEL_PLACED, STOCK_SOURCE_IDS, STOCK_TOPICS, STOCK_UNFIT, type StockSource, TRANSLATION_PLACE_Y, JUZ_STARTS, MEDINAN_SURAHS, QR_WHEN, qrStyleOf, SURAH_NAMES_AR, type QrWhen } from "@montazher/shared";
 import { cleanZones, FONT_ADV, PIN_PREFIX, pinPreview, QURAN_AR_PICKS, QURAN_AYAH_FONT_PX, QURAN_STD_CARD, QURAN_TR_PICKS, QURAN_TR_PX, quranLookFonts, quranLookTr, quranStdCardStyle, type LookFont } from "@montazher/shared";
 import { cleanSay, MAX_SAY_CHARS, plainSay, SAY_PAUSES, SAY_TAGS, sayBlocks, sayDiff, tafsirShown } from "@montazher/shared";
 import { textBrandbook } from "./text-reels.ts";
@@ -1326,7 +1327,8 @@ quran.post("/stock", async (c) => {
   }
   const vertical = b.format !== "16:9";
   const count = Math.min(60, Math.max(6, Number(b.count) || 24));
-  return c.json({ shots: await quranStock(c.env, spec, count, vertical) });
+  // У каждого кадра свой номер: по нему страница узнаёт кадр, который человек уже забраковал («Обновить», дискета).
+  return c.json({ shots: (await quranStock(c.env, spec, count, vertical)).map((m) => ({ ...m, id: frameId(m) })) });
 });
 
 /**
@@ -1418,16 +1420,20 @@ quran.get("/look-shots", async (c) => {
  * is the switch in «Фон», kept with the page's choice (its own in every thread, Mi 2026-12-24).
  */
 quran.post("/meaning-shots", async (c) => {
-  const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; read?: unknown; format?: unknown; source?: unknown; fallback?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ ranges?: unknown; translation?: unknown; basmala?: unknown; read?: unknown; format?: unknown; source?: unknown; fallback?: unknown; placed?: unknown; refused?: unknown; turns?: unknown }>().catch(() => ({} as never));
   if (!c.env.PIXABAY_API_KEY && !c.env.PEXELS_API_KEY) return c.json({ shots: [] });
-  if (!isOwner(c.env, c.get("user").id)) return c.json({ shots: [] });
+  const uid = c.get("user").id;
+  if (!isOwner(c.env, uid)) return c.json({ shots: [] });
   const ch = readChoice(b);
   const ayahs = await fetchAyahs(ch.ranges, ch.translation, ch.basmala, fetch, c.env.BUCKET);
   const source = typeof b.source === "string" && (STOCK_SOURCE_IDS as readonly string[]).includes(b.source) ? b.source as StockSource : "both";
   const shots = await meaningMedia(c.env, {
     ayahs, read: readOf(b.read), speed: 1, source, noPeople: true, fallback: typeof b.fallback === "string" ? b.fallback.slice(0, 80) : "",
+    // «Обновить» in «Фон» (Mi 2026-12-24): the frames that stay stand at their places, the ones turned down do not come back.
+    placed: await placedMedia(c.env, readPlaced(b.placed, REEL_PLACED), (ids) => photoViews(c.env, uid, ids)), refused: readRefused(b.refused), turns: readTurns(b.turns),
   }, b.format !== "16:9");
-  return c.json({ shots: shots.map((s) => ({ ...s, ayah: s.beat !== undefined ? ayahs[s.beat]?.key : undefined })) });
+  // Every stock frame goes with its number: the page keeps it by the number, not by a link that changes.
+  return c.json({ shots: shots.map((s) => ({ ...s, ...(s.photo ? {} : { id: frameId(s) }), ayah: s.beat !== undefined ? ayahs[s.beat]?.key : undefined })) });
 });
 
 /** Own photos and videos: the page sends each file straight to storage. The project is made at the first file. */
@@ -1504,7 +1510,7 @@ function qrPlace(x: unknown, when: unknown, y?: unknown): { qrX?: number; qrY?: 
 /** The choices of a reel as the page sends them (`POST /quran/render`). */
 export interface QuranRenderBody {
     ranges?: unknown; translation?: unknown; basmala?: unknown; istiadha?: unknown; reciter?: unknown; output?: unknown; title?: unknown; projectId?: string; show?: unknown;
-    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; meaning?: boolean; motion?: unknown; transition?: unknown;
+    visuals?: { own?: boolean; stock?: boolean; source?: unknown; picked?: unknown; shuffle?: boolean; themes?: unknown; query?: unknown; noPeople?: boolean; meaning?: boolean; placed?: unknown; refused?: unknown; motion?: unknown; transition?: unknown;
       grade?: unknown; gradeAmt?: unknown; vignette?: unknown; grain?: unknown; dim?: unknown; shotSec?: unknown; autoShot?: boolean; slowmo?: unknown; fit?: unknown; skip?: unknown };
     format?: string; titleText?: string; color?: string; lookId?: unknown;
     subtitles?: { enabled?: boolean; ayahOn?: boolean; trOn?: boolean; trText?: boolean; label?: boolean; labelFmt?: unknown; reciterName?: boolean; num?: boolean; numMark?: unknown; hl?: boolean; learn?: boolean; positionY?: number; topic?: boolean; topicSrc?: unknown;
@@ -1626,7 +1632,7 @@ export async function renderQuran(env: Env, user: UserRow, body: QuranRenderBody
         picked: Array.isArray(v.picked) ? v.picked.slice(0, 40).map((p: { url?: unknown; photo?: unknown; type?: unknown }) => (p?.photo ? { photo: p.photo, type: p.type } : { url: p?.url, type: p?.type })) : [], themes: Array.isArray(v.themes) ? v.themes.slice(0, 6) : ["nature", "sky"],
         query: typeof v.query === "string" ? v.query.slice(0, 80) : "", noPeople: v.noPeople !== false,
         // «По смыслу аятов» (Mi 2026-12-20): nothing picked — each ayah gets its own shot by meaning; `query` is the fallback.
-        meaning: byMeaning,
+        meaning: byMeaning, ...(byMeaning ? { placed: readPlaced(v.placed, REEL_PLACED), refused: readRefused(v.refused) } : {}),
         // «Вид кадра» (Mi 2026-12-12): Кино by default; an old page without it keeps the old mix of motions.
         motion: v.motion ?? (v.grade === undefined ? "mix" : "auto"), transition: v.transition ?? "fade",
         grade: typeof v.grade === "string" && v.grade in PICTURE_GRADES ? v.grade : "none",

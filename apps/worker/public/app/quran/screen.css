@@ -417,17 +417,52 @@ body.picking #app .hdr .hv { opacity: 0; transition: opacity .12s ease; }
 #app .ft.more svg { width: 18px; height: 18px; fill: none; stroke: var(--hint); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #app .ft.mk { width: 64px; height: 48px; }
 #app .ft.mk b { font-size: 26px; line-height: 1; height: auto; font-family: "KFGQPC Uthmanic Script HAFS", serif; }
-#app .th { position: relative; flex: none; width: 54px; height: 96px; border-radius: 10px; overflow: hidden; background: #000; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16); }
+/* Кадр в рядах «Фона» (Mi 2026-12-24: «немножко побольше сделай, чтобы не ютиться здесь»): до 156 px, форма 9:16. На низком
+   экране меньше, чтобы под рядом был виден край следующей строки: плашке отдано 41 % экрана. */
+#app .th { position: relative; flex: none; height: clamp(120px, calc(41vh - 140px), 156px); height: clamp(120px, calc(41dvh - 140px), 156px); width: clamp(68px, calc(23.06vh - 79px), 88px); width: clamp(68px, calc(23.06dvh - 79px), 88px); border-radius: 10px; overflow: hidden; background: #000; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16); }
 #app .th canvas { width: 100%; height: 100%; display: block; }
-#app .th em { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 3px 4px; font: 500 10px/1.1 -apple-system, system-ui, sans-serif; font-style: normal; color: #fff; text-align: center; background: linear-gradient(transparent, rgba(0, 0, 0, .7)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#app .th u { position: absolute; top: 4px; right: 4px; min-width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; font: 700 11px/1 -apple-system, system-ui, sans-serif; text-decoration: none; color: var(--accent-text); background: var(--gold); opacity: 0; transform: scale(.5); transition: opacity .15s, transform .2s var(--ease); }
+#app .th em { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 5px 6px; font: 500 12px/1.1 -apple-system, system-ui, sans-serif; font-style: normal; color: #fff; text-align: center; background: linear-gradient(transparent, rgba(0, 0, 0, .7)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#app .th u { position: absolute; top: 6px; right: 6px; min-width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; font: 700 13px/1 -apple-system, system-ui, sans-serif; text-decoration: none; color: var(--accent-text); background: var(--gold); opacity: 0; transform: scale(.5); transition: opacity .15s, transform .2s var(--ease); }
 #app .th.on { box-shadow: inset 0 0 0 2px var(--gold); }
 #app .th.on u { opacity: 1; transform: none; }
-#app .th.add { display: grid; place-items: center; gap: 0; align-content: center; background: rgba(255, 255, 255, .07); color: var(--paper); font-size: 11px; line-height: 1.2; text-align: center; padding: 0 4px; }
+#app .th.add { display: grid; place-items: center; gap: 0; align-content: center; background: rgba(255, 255, 255, .07); color: var(--paper); font-size: 13px; line-height: 1.2; text-align: center; padding: 0 4px; }
+#app .th.what { width: 68px; }
 #app .th.add b { display: block; font-size: 22px; font-weight: 300; line-height: 1; margin-bottom: 5px; }
 /* Кадры ищутся: на их местах спокойно дышащие плитки (iOS: заглушка вместо пустоты, меняется только прозрачность). */
 #app .th.sk { background: rgba(255, 255, 255, .07); animation: q1-wait .8s ease-in-out infinite alternate; }
 @keyframes q1-wait { to { opacity: .45; } }
+/* Кадр по смыслу под своим аятом (frameswap.js): справа сверху галочка «заменить», её ловит вся плитка; слева дискета —
+   свой кадр, зона 44 px. Кружок 24 px с белым ободком — как выбор снимков в «Фото» iPhone. */
+#app .th-ck { position: absolute; inset: 0; width: 100%; }
+#app .th-ck i { position: absolute; top: 7px; right: 7px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, .3); box-shadow: inset 0 0 0 1.5px #fff, 0 1px 3px rgba(0, 0, 0, .35); transition: background .15s, box-shadow .15s; }
+#app .th-ck svg { width: 16px; height: 16px; fill: none; stroke: var(--accent-text); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transform: scale(.6); transition: opacity .15s, transform .2s var(--ease); }
+#app .th.swap.on .th-ck i { background: var(--gold); box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
+#app .th.swap.on .th-ck svg { opacity: 1; transform: none; }
+#app .th.swap > :is(img, video) { transition: opacity .15s; }
+#app .th.swap:not(.wait) em { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding-bottom: 5px; line-height: 1.2; white-space: normal; text-overflow: clip; }
+#app .th.swap.on > :is(img, video) { opacity: .5; }
+#app .th.swap.on::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--gold); pointer-events: none; }
+#app .th-own { position: absolute; top: 0; left: 0; width: 44px; height: 44px; }
+#app .th-own i { position: absolute; top: 5px; left: 5px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(0, 0, 0, .5); }
+#app .th-own svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#app .th.swap.mine .th-own i { color: var(--accent-text); background: var(--gold); }
+/* «Обновить» в конце ряда: ничего не отмечено — тихая, отмечено — золотая, ищет — стрелка крутится. */
+#app .th.renew { color: rgba(255, 255, 255, .6); transition: background .15s, color .15s; }
+#app .th.add svg { width: 26px; height: 26px; margin-bottom: 7px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#app .th.renew.go { color: var(--accent-text); font-weight: 600; background: linear-gradient(135deg, #E2C27A, #C5A059); }
+#app .th.renew.busy svg { animation: q1-turn .9s linear infinite; }
+@keyframes q1-turn { to { transform: rotate(360deg); } }
+#app .th.swap.busy > :is(img, video) { animation: q1-dim .8s ease-in-out infinite alternate; }
+@keyframes q1-dim { from { opacity: .5; } to { opacity: .22; } }
+#app .th.swap.fresh > :is(img, video) { animation: q1-show .2s cubic-bezier(.2, 0, 0, 1) backwards; }
+@keyframes q1-show { from { opacity: 0; } }
+/* Шторка дискеты: свои файлы рядом, кадры стоков сеткой в четыре столбца. */
+#app .th.add input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+#app .th-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 6px 0 4px; }
+#app .th-grid .th { width: auto; height: 0; padding: 0 0 177.78%; }
+#app .th-grid .th.add > svg { position: absolute; left: 50%; top: 32%; margin: 0 0 0 -13px; }
+#app .th-grid .th.add > span { position: absolute; left: 0; right: 0; top: 58%; }
+#app .th-grid .os-note { grid-column: 1 / -1; }
 /* Капсулы выбора (цвет, камера, переход): как в окошке «Вид кадра». */
 #app .opts { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 10px; }
 #app .opt { min-height: 36px; padding: 6px 14px; border-radius: 18px; font-size: 15px; color: var(--text); background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .1); transition: background .15s, color .15s; }
