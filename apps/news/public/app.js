@@ -176,7 +176,7 @@
     if (back && /TEXTAREA|INPUT/.test(back.tagName)) { back.focus({ preventScroll: true }); if (a != null) back.setSelectionRange(a, a); }
   }
 
-  if (!tg || !tg.initData) { root.textContent = ""; root.appendChild(el("p", { class: "empty" }, "Эта страница открывается из бота канала в Telegram.")); return; }
+  if (!tg || !tg.initData) { root.textContent = ""; root.appendChild(el("p", { class: "empty" }, "Эта страница открывается из бота в Telegram, кнопкой «Посты».")); return; }
   reload().then(draw, function (e) { root.textContent = ""; root.appendChild(el("p", { class: "empty" }, e.message)); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && S && !editing && !words && !channelRef) reload().then(draw, function () {}); });
 })();

@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
 # Выпуск воркера канала о вайб-кодинге (apps/news). Можно запускать повторно: каждый шаг проверяет, что уже есть.
-# Нужны: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID. По желанию: NEWS_BOT_TOKEN (бот канала), ANTHROPIC_API_KEY.
+# Нужны: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID. По желанию: ANTHROPIC_API_KEY.
+# Посты отправляет бот сайта Mi: воркер lichnyi-brend с входом Kanal должен быть уже выложен, иначе выпуск не пройдёт.
 # Репозиторий открытый: ключи и номера в журнал не пишем.
 set -euo pipefail
 cd "$(dirname "$0")/../apps/news"
 for v in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
   if [ -z "${!v:-}" ]; then echo "::error::Не задан секрет $v (Settings → Secrets and variables → Actions)"; exit 1; fi
 done
-# У канала свой бот. Ключ бота «ИИ-монтажёр» здесь сменил бы ему кнопку меню.
-if [ -n "${NEWS_BOT_TOKEN:-}" ] && [ "${NEWS_BOT_TOKEN:-}" = "${TELEGRAM_BOT_TOKEN:-}" ]; then
-  echo "::error::NEWS_BOT_TOKEN совпадает с ключом бота «ИИ-монтажёр». Нужен отдельный бот."; exit 1
-fi
 
 WR="npx --no-install wrangler"
 NAME=news-kanal
@@ -25,26 +22,15 @@ if [ -z "$SUB" ]; then echo "::error::У аккаунта нет поддоме�
 PUBLIC_URL="https://${NAME}.${SUB}.workers.dev"
 sed -i "s#REPLACE_WITH_D1_ID#${DB_ID}#; s#https://REPLACE.workers.dev#${PUBLIC_URL}#" wrangler.jsonc
 
+echo "== очередь правок"
+$WR queues info news-kanal-edits >/dev/null 2>&1 || $WR queues create news-kanal-edits
+
 echo "== таблицы"
 $WR d1 migrations apply "$NAME" --remote
 
 echo "== выпуск"
 $WR deploy
 
-echo "== секреты"
-SECRETS=$(mktemp); trap 'rm -f "$SECRETS"' EXIT
-node -e '
-  const out = {}; for (const n of ["NEWS_BOT_TOKEN", "ANTHROPIC_API_KEY"]) if (process.env[n]) out[n] = process.env[n];
-  require("fs").writeFileSync(process.argv[1], JSON.stringify(out), { mode: 0o600 }); console.log("ключей: " + Object.keys(out).length + " из 2");' "$SECRETS"
-if [ "$(cat "$SECRETS")" != "{}" ]; then $WR secret bulk "$SECRETS"; fi
-
-if [ -n "${NEWS_BOT_TOKEN:-}" ]; then
-  echo "== кнопка меню бота"
-  # Telegram иногда отвечает 502: код уже работает, поэтому только предупреждаем.
-  curl -fsS --retry 4 --retry-all-errors --retry-delay 5 --max-time 30 "https://api.telegram.org/bot${NEWS_BOT_TOKEN}/setChatMenuButton" -H 'Content-Type: application/json' \
-    -d "{\"menu_button\":{\"type\":\"web_app\",\"text\":\"Посты\",\"web_app\":{\"url\":\"${PUBLIC_URL}/\"}}}" >/dev/null \
-    || echo "::warning::Telegram не поставил кнопку меню. Перезапустите выпуск."
-else
-  echo "::notice::NEWS_BOT_TOKEN ещё не задан: программа выпущена, но ждёт бота канала."
-fi
+echo "== ключ нейросети"
+if [ -n "${ANTHROPIC_API_KEY:-}" ]; then printf '%s' "$ANTHROPIC_API_KEY" | $WR secret put ANTHROPIC_API_KEY; else echo "::notice::Нет ANTHROPIC_API_KEY: посты писать и править некому."; fi
 echo "### Канал: $PUBLIC_URL" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
