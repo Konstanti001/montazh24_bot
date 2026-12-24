@@ -207,8 +207,8 @@ test("наше деление (Mi 2026-12-24): склеенные темы 30-г
   // 30-й джуз: было 52 подтемы (с тремя у Ан-Наба 1–30), теперь 100.
   const amma = allSubtopics().filter((t) => t.surah >= 78);
   assert.equal(amma.length, 100);
-  // Суры 30–114 вычитаны целиком: длинных склеенных тем в них больше нет.
-  assert.ok(allSubtopics().filter((t) => t.surah >= 30).every((t) => t.to - t.from < 14));
+  // Суры 17–114 вычитаны целиком: длинных склеенных тем в них больше нет.
+  assert.ok(allSubtopics().filter((t) => t.surah >= 17).every((t) => t.to - t.from < 14));
   // «Тема» в кадре идёт по нашему делению; правка админа сильнее.
   assert.deepEqual(ayahTopics([{ key: "78:36" }, { key: "78:37" }], undefined, "qul"), ["Награда богобоязненных", "Когда встанут Дух и ангелы"]);
   const r = rukuOf(78, 31), edits = new Map([[r, [[31, "Своя"]] as [number, string][]]]);
