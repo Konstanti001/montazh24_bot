@@ -306,10 +306,19 @@ export async function handleCallback(env: Env, jobId: string, token: string, bod
   } else if (body.status === "error") {
     if (await restartInterrupted(env, job, body)) return new Response("ok");
     await failJob(env, job, body.error ?? "unknown error");
+  } else if (body.progress !== undefined) {
+    await setProgress(env, job.id, body.progress);
   } else {
     await setStatus(env, job, body.status);
   }
   return new Response("ok");
+}
+
+/** News of the work done come every few seconds: only forward (one may be late), and the message in the chat is left alone. */
+async function setProgress(env: Env, jobId: string, done: number): Promise<void> {
+  if (!(done > 0 && done <= 1)) return;
+  await env.DB.prepare(`UPDATE jobs SET progress = ?, updated_at = ? WHERE id = ? AND COALESCE(progress, 0) < ? AND status NOT IN ('done', 'error')`)
+    .bind(done, Date.now(), jobId, done).run();
 }
 
 /**
@@ -318,7 +327,7 @@ export async function handleCallback(env: Env, jobId: string, token: string, bod
  */
 async function restartInterrupted(env: Env, job: JobRow, body: RenderCallback): Promise<boolean> {
   if (!shouldRestartJob(body.interrupted, job.restarts)) return false;
-  const r = await env.DB.prepare(`UPDATE jobs SET status = 'queued', restarts = restarts + 1, updated_at = ? WHERE id = ? AND restarts < 1 AND status NOT IN ('done', 'error')`)
+  const r = await env.DB.prepare(`UPDATE jobs SET status = 'queued', restarts = restarts + 1, progress = NULL, updated_at = ? WHERE id = ? AND restarts < 1 AND status NOT IN ('done', 'error')`)
     .bind(Date.now(), job.id).run();
   if (!r.meta.changes) return false;
   await env.RENDER_QUEUE.send({ jobId: job.id }, { delaySeconds: 60 });

@@ -1039,7 +1039,7 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     // Mi 2026-12-24: «внутри новые кадры, а в пробном старые» — экран вида стоял на следующей теме, а не на теме пробного.
     assert.deepEqual(v.topics.shown, { surah: 78, from: 1, to: 5, name: "Спор о великой вести" }, "экран вида стоит на теме пробного");
     await build(false);
-    const trial = async () => { const { to, ...x } = (await view()).trial; assert.deepEqual(to.map((p: any) => p.id), ["youtube", "telegram", "instagram", "pinterest"]); return x; };
+    const trial = async () => { const { to, progress, ...x } = (await view()).trial; assert.deepEqual(to.map((p: any) => p.id), ["youtube", "telegram", "instagram", "pinterest"]); return x; };
     assert.deepEqual(await trial(), { step: "build", error: null, reel: null, posts: [] }, "ролика ещё нет — смотреть нечего");
     const send = (user: number, to?: unknown) => call(`/factory/cycles/${c.id}/trial/send`, user, to === undefined ? {} : { to }), early = await send(OWNER);
     assert.deepEqual([early.status, ((await early.json()) as any).error, (await send(USER)).status], [409, "trial_not_ready", 403], "отправлять нечего, а чужой и не отправит");
@@ -1054,7 +1054,7 @@ test("«Пробный ролик» (Mi 2026-12-24): тред собирает �
     const reel = { job, name: "Спор о великой вести", place: "Ан-Наба 1–5", at: built };
     assert.deepEqual(await trial(), { step: "ready", error: null, reel, posts: [] });
     const home = (await json("/factory/home")).cycles.find((x: any) => x.id === c.id);
-    assert.deepEqual(home.trial, { step: "ready", error: null, reel, posts: [], to: [] }, "и главная знает, что ролик ждёт; ссылки и площадки ей не нужны");
+    assert.deepEqual(home.trial, { step: "ready", error: null, progress: 1, reel, posts: [], to: [] }, "и главная знает, что ролик ждёт; ссылки и площадки ей не нужны");
     // Что стало с загрузкой, видно на странице треда.
     const set = (status: string, url: string | null = null, error: string | null = null) => db.prepare(`UPDATE publications SET status = ?, url = ?, error = ?, remote_id = 'v1'`).run(status, url, error);
     const up = { id: pubs()[0].id, platform: "youtube", url: null, error: null, del: null, old: false };
@@ -1259,6 +1259,29 @@ test("«Пробный ролик» не собрался: причина вид
     await build();
     db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/' || id || '.mp4' WHERE status = 'queued'`).run();
     assert.equal((await step()).step, "ready");
+  } finally { restore(); }
+});
+
+test("линия прогресса (Mi 2026-12-24: «чтобы полосочка ползла от галочки „Чтец и вид“ до „Пробный ролик“»): сколько ролика собрано на самом деле; сборка упала — видно, где", async () => {
+  const restore = withFetch({ quotes: 0, pick: 0, write: 0, system: [] });
+  try {
+    const { json, call, sent, env, db } = setup();
+    const settings = { read: true, auto: true, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 78, ayah: 40 }, ahead: 2, times: ["12:00"], tz: 180, reciter: "ar.husary", trial: true };
+    const c = await json("/factory/cycles", { name: "Коран по темам", settings }), at = `/factory/cycles/${c.id}/trial`;
+    const job = (status: string, progress: number | null) => db.prepare(`UPDATE jobs SET status = ?, progress = ?`).run(status, progress);
+    assert.deepEqual(await json(at), { step: "new", progress: 0 }, "вид не одобрен: линия пустая");
+    await json(`/factory/cycles/${c.id}/template`, { prefs: {}, render: { reciter: "ar.husary", translation: "ru.kuliev", subtitles: { enabled: true } } }, "PUT");
+    assert.deepEqual(await json(at), { step: "build", progress: 0.03 });
+    for (const m of sent.splice(0)) if (m.factory) await runFactoryMessage(env, m.factory);
+    assert.deepEqual(await json(at), { step: "build", progress: 0.05 }, "ролик ждёт сборщика");
+    job("starting", null); assert.deepEqual(await json(at), { step: "build", progress: 0.08 });
+    job("rendering", 0.5); assert.deepEqual(await json(at), { step: "build", progress: 0.54 });
+    job("uploading", 0.97); assert.deepEqual(await json(at), { step: "build", progress: 0.972 });
+    job("error", 0.5); assert.deepEqual(await json(at), { step: "failed", progress: 0.54 }, "линия стоит там, где сборка остановилась");
+    job("done", 0.97); assert.deepEqual(await json(at), { step: "ready", progress: 1 });
+    assert.equal((await call(at, USER)).status, 403);
+    await json(`/factory/cycles/${c.id}`, { settings: { ...settings, trial: false } }, "PUT");
+    assert.equal((await call(at, OWNER)).status, 404, "тред запущен: пробного больше нет");
   } finally { restore(); }
 });
 
