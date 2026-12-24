@@ -3,7 +3,7 @@
 import { createRequire } from "node:module"; const { chromium } = createRequire("/")("playwright");
 const [,, out, o = "{}", sel = ".fs-frame", script = ""] = process.argv;
 const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 430, height: 900 }, deviceScaleFactor: 2, hasTouch: true });
+const p = await b.newPage({ viewport: { width: +process.env.STAND_W || 430, height: +process.env.STAND_H || 900 }, deviceScaleFactor: 2, hasTouch: true });
 const errs = [];
 p.on("pageerror", (e) => errs.push(String(e)));
 await p.goto("http://localhost:8765/?o=" + encodeURIComponent(o));

@@ -252,7 +252,7 @@
 .fs-layseg button { min-height: 28px; overflow: hidden; text-overflow: ellipsis; }
 .fs-x { position: relative; width: 34px !important; height: 34px; flex-shrink: 0; margin-left: auto; border-radius: 50%; background: rgba(255,255,255,.08) !important; color: var(--hint) !important; }
 .fs-x svg { width: 15px !important; height: 15px !important; }
-.fs-body { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: 6px; min-height: 0; }
+.fs-body { overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: 6px; min-height: 0; }
 .fs-pbtn { padding: 8px 10px !important; border-radius: 11px; font-size: 12.5px !important; font-weight: 700 !important; border: 1px solid rgba(197,160,89,.45) !important; color: var(--accent-light) !important; background: rgba(197,160,89,.08) !important; white-space: nowrap; flex-shrink: 0; }
 .fs-pbtn.primary { background: linear-gradient(180deg, var(--accent-light), var(--accent)) !important; color: var(--accent-text) !important; border-color: transparent !important; }
 .fs-pbtn.hidden, .fs .hidden { display: none !important; }
@@ -282,7 +282,8 @@
 .fs-dlgbtns .fs-pbtn { padding: 10px 14px !important; font-size: 14px !important; }
 
 .fs-lbl { font-size: 13px; font-weight: 600; color: var(--hint); margin: 12px 0 6px; display: block; }
-.fs-row { display: flex !important; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0 !important; }
+/* Строка не шире панели: на узком экране (320 px) переключатель уходит под свою подпись, а не за край. */
+.fs-row { display: flex !important; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 6px 0 !important; }
 .fs-row .fs-lbl { margin: 0; }
 .fs-row select { flex: 1; max-width: 62%; font-size: 16px; padding: 7px 8px; border-radius: 10px; background: var(--fs-in); color: var(--text); border: 1px solid var(--line); }
 .fs-note { font-size: 13px; color: var(--hint); margin: 8px 0 0; line-height: 1.35; }
@@ -292,16 +293,20 @@
 
 /* Sliders under a finger (design-foundations.md «Ползунок под палец», the numbers of the approved «Вид кадра» slider):
    the track takes the finger over 44 px, the bar is 6 px, the knob 28 px (UISlider), a tap anywhere puts the knob there.
-   The range input lies unseen inside and keeps the value. Only transform moves: the knob's layer slides, the fill scales. */
+   The range input lies unseen inside and keeps the value. Only transform moves: the knob slides, the fill scales.
+   The knob is its own 28 px box moved by a share of the track's width (100cqw of the track, a size container): a layer as
+   wide as the track pushed sideways made every panel scroll sideways, and on an iPhone the panel took the finger from the
+   slider (Mi 2026-12-24: «захватывается на секунду… и всё поле плавает»). The track itself takes every move of a finger
+   (touch-action: none, as the approved «Вид кадра» slider); a finger that goes up or down on it scrolls the panel by script. */
 @property --slp { syntax: "<number>"; inherits: false; initial-value: 0; }
 .fs-sl { display: block !important; padding: 2px 0 0; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
 .fs-sl > span { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text); }
 .fs-sl > span b { font-weight: 500; color: var(--hint); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fs-slt { position: relative; display: block; height: 44px; cursor: pointer; touch-action: pan-y; }
+.fs-slt { position: relative; display: block; height: 44px; cursor: pointer; touch-action: none; container-type: inline-size; -webkit-user-select: none; user-select: none; }
 .fs-slt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
 .fs-slr { position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.16); overflow: hidden; }
 .fs-slf { position: absolute; inset: 0; background: linear-gradient(90deg, var(--accent), var(--accent-light)); transform-origin: 0 50%; transform: scaleX(var(--slp)); }
-.fs-slk { position: absolute; left: 0; right: 28px; top: 8px; height: 28px; transform: translateX(calc(var(--slp) * 100%)); pointer-events: none; }
+.fs-slk { position: absolute; left: 0; top: 8px; width: 28px; height: 28px; transform: translateX(calc(var(--slp) * (100cqw - 28px))); pointer-events: none; }
 .fs-slk::before { content: ""; position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4), 0 0 0 .5px rgba(0,0,0,.12); }
 .fs-slk::after { content: ""; position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; box-shadow: 0 0 0 8px rgba(255,255,255,.14); opacity: 0; transition: opacity .15s; }
 .fs-slt.drag .fs-slk::after { opacity: 1; }
@@ -337,8 +342,9 @@
 .fs-mk { margin: 0 .2em; unicode-bidi: isolate; }
 
 /* ready looks */
-.fs-chips { display: flex; gap: 6px; margin: 4px 0 8px; }
-.fs-chips button { padding: 5px 12px !important; border-radius: 99px; font-size: 12.5px !important; font-weight: 600 !important; background: var(--fs-raised) !important; color: var(--text) !important; border: 1px solid var(--line) !important; }
+.fs-chips { display: flex; gap: 6px; margin: 4px 0 8px; overflow-x: auto; scrollbar-width: none; }
+.fs-chips::-webkit-scrollbar { display: none; }
+.fs-chips button { flex: 0 0 auto; white-space: nowrap; padding: 5px 12px !important; border-radius: 99px; font-size: 12.5px !important; font-weight: 600 !important; background: var(--fs-raised) !important; color: var(--text) !important; border: 1px solid var(--line) !important; }
 .fs-chips button small { color: var(--hint); margin-left: 4px; }
 .fs-chips button.on { background: var(--accent) !important; color: var(--accent-text) !important; }
 .fs-chips button.on small { color: var(--accent-text); }
