@@ -74,15 +74,17 @@ export interface Env {
 
 /** The queue carries render jobs and, since 2026-12-15, uploads to YouTube / Pinterest. */
 export type RenderMessage =
-  | { jobId: string; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined; lib?: undefined }
-  | { publishId: string; jobId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined; lib?: undefined }
+  | { jobId: string; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined; lib?: undefined; rename?: undefined }
+  | { publishId: string; jobId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined; lib?: undefined; rename?: undefined }
   /** «Свои чтецы»: hand one surah to the container to be cut into ayahs (it is already marked «aligning»). */
-  | { align: { rid: string; surah: number }; jobId?: undefined; publishId?: undefined; rec?: undefined; factory?: undefined; release?: undefined; lib?: undefined }
+  | { align: { rid: string; surah: number }; jobId?: undefined; publishId?: undefined; rec?: undefined; factory?: undefined; release?: undefined; lib?: undefined; rename?: undefined }
   /** «Своя запись»: hand a user's recording to the container (search for its ayahs, then cut). */
-  | { rec: string; jobId?: undefined; publishId?: undefined; align?: undefined; factory?: undefined; release?: undefined; lib?: undefined }
+  | { rec: string; jobId?: undefined; publishId?: undefined; align?: undefined; factory?: undefined; release?: undefined; lib?: undefined; rename?: undefined }
   /** «Контент-завод»: one step of preparing a post of a cycle (its id). */
-  | { factory: string; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; release?: undefined; lib?: undefined }
+  | { factory: string; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; release?: undefined; lib?: undefined; rename?: undefined }
   /** «Публикации»: the time of this line of the publishing queue has come (`publish-queue.ts`). */
-  | { release: string; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; lib?: undefined }
+  | { release: string; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; lib?: undefined; rename?: undefined }
   /** «Библиотека тафсиров»: the next step of filling it with what is translated already (`tafsir-library.ts`). */
-  | { lib: "fill"; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined };
+  | { lib: "fill"; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined; rename?: undefined }
+  /** «Публикации»: put the new name of a reciter into the descriptions of this person's reels that are out (`publish-rename.ts`). */
+  | { rename: number; jobId?: undefined; publishId?: undefined; align?: undefined; rec?: undefined; factory?: undefined; release?: undefined; lib?: undefined };

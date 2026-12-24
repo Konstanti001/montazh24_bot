@@ -15,9 +15,11 @@ import { isShorts, isTall, SHORTS_MAX_SEC, type LinkSource } from "@montazher/sh
 import type { Env } from "../env.ts";
 import { hmacSha256, safeEqual, toHex } from "./crypto.ts";
 import { isAdmin, isOwner, type JobRow } from "./db.ts";
-import { markLinks, plainLinks, quranPost, TITLE_MAX, underTitle, type PostText } from "./publish-caption.ts";
+import { renameDalil } from "./dalil.ts";
+import { JOB_RECITER, markLinks, ownReciterOf, plainLinks, quranPost, TITLE_MAX, underTitle, type PostText } from "./publish-caption.ts";
 import { frameOf, sendToChannel } from "./publish-channel.ts";
 import { instagramCode, instagramMe, uploadInstagram, INSTAGRAM_AUTH } from "./publish-instagram.ts";
+import { ownWords } from "./publish-reciter.ts";
 import { templateOf } from "./publish-template.ts";
 import { APPS, PublishError, type Tokens } from "./publish-types.ts";
 import { escapeHtml, Telegram, type InlineButton, type InlineKeyboard } from "./telegram.ts";
@@ -127,11 +129,17 @@ export async function openToken(secret: string, sealed: string): Promise<string>
 const GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 const YT_UPLOAD = "https://www.googleapis.com/auth/youtube.upload";
+/** The only right with which videos.update works, short of managing the whole account (the API's discovery document, 2026-12-22). */
+export const YT_EDIT = "https://www.googleapis.com/auth/youtube.force-ssl";
 /**
  * The upload right and reading the channel (Mi 2026-12-22: «чтобы было понятно, куда публикуется»): the panel shows the
- * channel's name, and after an upload the bot checks that the reel is open to everyone. No deleting, no changing.
+ * channel's name, and after an upload the bot checks that the reel is open to everyone. The third right is for the
+ * descriptions of the reels that are out (Mi 2026-12-24): the bot only puts a reciter's new name there, and nothing is
+ * ever deleted. Without it everything else works.
  */
-export const YOUTUBE_SCOPE = `${YT_UPLOAD} https://www.googleapis.com/auth/youtube.readonly`;
+export const YOUTUBE_SCOPE = `${YT_UPLOAD} https://www.googleapis.com/auth/youtube.readonly ${YT_EDIT}`;
+/** May the bot change what is written under the videos of this channel? */
+export const canEdit = (a: Pick<AccountRow, "scope" | "error"> | null | undefined): boolean => Boolean(a && !a.error && a.scope?.split(" ").includes(YT_EDIT));
 const PINTEREST_AUTH = "https://www.pinterest.com/oauth/";
 /** Pinterest wants the read scopes too to create a Pin on a board. */
 export const PINTEREST_SCOPES = "boards:read,boards:write,pins:read,pins:write,user_accounts:read";
@@ -219,6 +227,8 @@ export interface AccountRow {
   privacy: string | null;
   /** «reauth»: the platform no longer takes the access, the person has to sign in again. */
   error: string | null;
+  /** The rights given at the sign-in, by spaces (YouTube). */
+  scope: string | null;
 }
 /** Who the account is on its platform. */
 export interface Who { name: string | null; handle?: string | null; remoteId?: string | null }
@@ -243,13 +253,13 @@ export async function saveAccount(env: Env, userId: number, p: Platform, t: Toke
   const refresh = t ? await sealToken(env.INTERNAL_SECRET, t.refresh ?? t.access) : "";
   const access = t ? await sealToken(env.INTERNAL_SECRET, t.access) : null;
   await env.DB.prepare(
-    `INSERT INTO social_accounts (user_id, platform, account_name, handle, remote_id, refresh_enc, access_enc, access_expires, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO social_accounts (user_id, platform, account_name, handle, remote_id, refresh_enc, access_enc, access_expires, scope, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, platform) DO UPDATE SET account_name = excluded.account_name, handle = excluded.handle, remote_id = excluded.remote_id,
        board_id = CASE WHEN social_accounts.handle IS excluded.handle THEN social_accounts.board_id END,
        board_name = CASE WHEN social_accounts.handle IS excluded.handle THEN social_accounts.board_name END,
-       refresh_enc = excluded.refresh_enc, access_enc = excluded.access_enc, access_expires = excluded.access_expires, error = NULL, updated_at = excluded.updated_at`,
-  ).bind(userId, p, who.name, who.handle ?? null, who.remoteId ?? null, refresh, access, t ? now + t.expiresIn * 1000 : null, now, now).run();
+       refresh_enc = excluded.refresh_enc, access_enc = excluded.access_enc, access_expires = excluded.access_expires, scope = excluded.scope, error = NULL, updated_at = excluded.updated_at`,
+  ).bind(userId, p, who.name, who.handle ?? null, who.remoteId ?? null, refresh, access, t ? now + t.expiresIn * 1000 : null, t?.scope ?? null, now, now).run();
 }
 /** The platform no longer takes the access: the account stays in the panel with «Войдите заново». */
 export function markReauth(env: Env, userId: number, p: Platform) {
@@ -332,11 +342,11 @@ const YT_REASONS: Record<string, string> = {
   forbidden: "YouTube не разрешил загрузку. Подключите аккаунт заново.",
 };
 
-async function ytError(res: Response): Promise<PublishError> {
+export async function ytError(res: Response): Promise<PublishError> {
   const j = (await res.json().catch(() => ({}))) as { error?: { errors?: { reason?: string }[]; message?: string } };
   const reason = j.error?.errors?.[0]?.reason ?? "";
   if (res.status === 401) return new PublishError("Доступ к YouTube устарел. Подключите аккаунт заново.", "reauth");
-  return new PublishError(YT_REASONS[reason] ?? `YouTube ответил ошибкой ${res.status}${reason ? ` (${reason})` : ""}.`);
+  return new PublishError(YT_REASONS[reason] ?? `YouTube ответил ошибкой ${res.status}${reason ? ` (${reason})` : ""}.`, reason || "failed");
 }
 
 export interface YouTubeVideo { id: string; channelId?: string; channelTitle?: string }
@@ -465,6 +475,8 @@ export interface PublicationRow {
   privacy: string | null; board_id: string | null; remote_id: string | null; url: string | null; error: string | null;
   /** The line of the queue it went out from; null: a button in the chat. */
   queue_id: string | null; checked_at: number | null; is_short: number | null; note: string | null;
+  /** The uploaded reciter of the reel and the name it stands with in the description («»: none), and where a post's number belongs. */
+  reciter_id: string | null; reciter_name: string | null; account_id: string | null;
   created_at: number; updated_at: number;
 }
 
@@ -604,10 +616,10 @@ export async function onPublishChoice(env: Env, userId: number, pubId: string, o
   return "Загружаю…";
 }
 
-type PubJob = JobRow & { project_title: string | null; own_title: string | null; own_description: string | null };
+type PubJob = JobRow & { project_title: string | null; own_title: string | null; own_description: string | null; reciter_now: string | null };
 
 /** The open Telegram channel this very reel goes to or is already in; null: nowhere to send for its sources. */
-async function channelOf(env: Env, pub: Pick<PublicationRow, "user_id" | "job_id">): Promise<string | null> {
+export async function channelOf(env: Env, pub: Pick<PublicationRow, "user_id" | "job_id">): Promise<string | null> {
   const r = await env.DB.prepare(`SELECT a.handle FROM social_accounts a WHERE a.user_id = ? AND a.platform = 'telegram' AND a.error IS NULL
     AND EXISTS (SELECT 1 FROM publications p WHERE p.user_id = a.user_id AND p.job_id = ? AND p.platform = 'telegram' AND p.status IN ('queued', 'uploading', 'done'))`)
     .bind(pub.user_id, pub.job_id).first<{ handle: string | null }>();
@@ -619,8 +631,9 @@ async function deliver(env: Env, pub: PublicationRow, job: PubJob, acc: AccountR
   const { w, h, format } = frameOf(job.brandbook);
   const short = isShorts(job.duration_sec, format);
   // The links in the description carry the platform's mark: the admin counts who came from YouTube or Pinterest.
-  const texts = postTexts(job.project_title, quranPost(job, PLATFORM_LINKS[pub.platform], await templateOf(env, pub.user_id)), pub.platform,
-    { title: job.own_title, description: job.own_description, short, channel: pub.platform === "telegram" ? null : await channelOf(env, pub) });
+  const tpl = await templateOf(env, pub.user_id);
+  const texts = postTexts(job.project_title, quranPost(job, PLATFORM_LINKS[pub.platform], tpl), pub.platform,
+    { title: job.own_title, description: ownWords({ ...job, description: job.own_description }, tpl), short, channel: pub.platform === "telegram" ? null : await channelOf(env, pub) });
   const access = pub.platform === "telegram" ? "" : await accessToken(env, acc, f);
   if (pub.platform === "instagram") {
     // Instagram takes the file by its address, not from our hands: a signed link to this very file, for three hours.
@@ -662,14 +675,18 @@ export async function runPublication(env: Env, pubId: string, f: Fetch = fetch):
   const name = PLATFORM_NAMES[pub.platform];
   const say = async (text: string, keyboard?: InlineKeyboard) => { if (!pub.queue_id) await Telegram.from(env).sendMessage(pub.chat_id, text, keyboard).catch((e) => console.error("publish message", e)); };
   try {
-    const job = await env.DB.prepare(`SELECT j.*, p.title AS project_title, q.title AS own_title, q.description AS own_description
+    const job = await env.DB.prepare(`SELECT j.*, p.title AS project_title, q.title AS own_title, q.description AS own_description, ${JOB_RECITER}
         FROM jobs j JOIN projects p ON p.id = j.project_id LEFT JOIN publish_queue q ON q.id = ? WHERE j.id = ?`)
       .bind(pub.queue_id, pub.job_id).first<PubJob>();
     if (!job?.output_key) throw new PublishError("Готовый файл не найден.");
     const acc = await liveAccount(env, pub.user_id, pub.platform);
     if (!acc) throw new PublishError(`Аккаунт ${name} не подключён.`, "reauth");
     const { remoteId, url } = await deliver(env, pub, job, acc, f);
-    await env.DB.prepare(`UPDATE publications SET status = 'done', remote_id = ?, url = ?, updated_at = ? WHERE id = ?`).bind(remoteId, url, Date.now(), pub.id).run();
+    // Which name it went out with: when an unknown reciter gets a name, the panel finds these posts (`publish-rename.ts`).
+    const by = ownReciterOf(job);
+    await env.DB.prepare(`UPDATE publications SET status = 'done', remote_id = ?, url = ?, reciter_id = ?, reciter_name = ?, account_id = ?, updated_at = ? WHERE id = ?`)
+      .bind(remoteId, url, by?.id ?? null, by?.now ?? null, acc.remote_id, Date.now(), pub.id).run();
+    if (by && by.was !== by.now) await renameDalil(env, job).catch((e) => console.error("sources: reciter", e));
     await say(`✅ Опубликовано в ${name}: <a href="${escapeHtml(url)}">${escapeHtml(url)}</a>` +
       (pub.platform === "youtube" ? `\nYouTube ещё несколько минут обрабатывает видео, потом оно откроется по ссылке.` : "") +
       (pub.platform === "pinterest" && APPS.pinterest.trial ? `\n(Пробный режим Pinterest: пин виден только вам.)` : ""));
@@ -736,6 +753,11 @@ export async function finishOAuth(env: Env, p: Platform, q: { code?: string; sta
   }
   else { const name = await pinterestUser(t.access, f); who = { name, handle: name }; }
   await saveAccount(env, st.u, p, t, who ?? { name: null });
+  // Descriptions that waited for the right to be changed: go on now.
+  if (p === "youtube" && t.scope?.split(" ").includes(YT_EDIT)) {
+    const w = await env.DB.prepare(`UPDATE publications SET rename_at = ? WHERE user_id = ? AND platform = 'youtube' AND rename_state = 'wait'`).bind(Date.now(), st.u).run();
+    if (w.meta.changes) await env.RENDER_QUEUE.send({ rename: st.u });
+  }
   const shown = whoLine(who);
   if (!st.w) {
     await Telegram.from(env).sendMessage(st.u, `✅ ${PLATFORM_NAMES[p]} подключён${shown ? `: ${escapeHtml(shown)}` : ""}. Куда и когда выходят ролики — в «Публикациях».`,

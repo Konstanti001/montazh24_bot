@@ -5,7 +5,7 @@
  * вставки — сура, мысль ролика слово в слово из толкования, источники, чтец, чьи тафсиры, четыре хэштега (Instagram
  * берёт не больше пяти, пятый на YouTube — #Shorts).
  */
-import { ayahTopics, DALIL_BOT, dalilLink, isDalilId, isNamelessReciter, QURAN_RECITERS, QURAN_TAFSIRS, reelsLink, SURAH_AYAHS, SURAH_NAMES, tafsirShown, type LinkSource, type QuranPart, type QuranTafsir } from "@montazher/shared";
+import { ayahTopics, DALIL_BOT, dalilLink, isDalilId, isNamelessReciter, isOwnReciter, QURAN_RECITERS, QURAN_TAFSIRS, reelsLink, SURAH_AYAHS, SURAH_NAMES, tafsirShown, type LinkSource, type QuranPart, type QuranTafsir } from "@montazher/shared";
 import type { JobRow } from "./db.ts";
 import { fillTemplate, PLAIN_TEMPLATE, type PostTemplate } from "./publish-template.ts";
 
@@ -90,25 +90,48 @@ const surahTag = (n: number) => {
   return `#${/-/.test(name) ? "" : "Сура"}${name.replace(/[^а-яёА-ЯЁ]/g, "")}`;
 };
 
+/** A job with the name its own reciter has now (`JOB_RECITER`): renamed after the build, the posts still get the new name. */
+export type ReelJob = Pick<JobRow, "text_spec"> & { reciter_now?: string | null };
+/** SQL: how the uploaded reciter `id` (an SQL expression) is called now; NULL for ours and for a deleted one. */
+export const reciterNow = (id: string) => `COALESCE((SELECT name_ru FROM own_reciters WHERE id = ${id}),
+  (SELECT COALESCE(NULLIF(name_ru, ''), NULLIF(name_ar, ''), 'Своя запись') FROM quran_recordings WHERE reciter_id = ${id}),
+  (SELECT COALESCE(NULLIF(name_ru, ''), NULLIF(name_ar, ''), 'Запись из коллекции') FROM quran_collection WHERE reciter_id = ${id}))`;
+/** A column of a query over jobs `j`. */
+export const JOB_RECITER = `${reciterNow("json_extract(j.text_spec, '$.quran.reciter')")} AS reciter_now`;
+/** The name for the people who watch, or "": an audio file's empty tag («Неизвестный исполнитель 2») is not a name to show. */
+export const shownReciter = (name: string): string => (isNamelessReciter(name) ? "" : name.trim());
+
+const quranOf = (job: ReelJob) => (JSON.parse(job.text_spec!) as { quran?: Partial<QuranPart> }).quran;
+const reciterOf = (q: Partial<QuranPart>, now?: string | null): string => QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? now ?? q.reciterTitle?.ru ?? "";
+/** An uploaded reciter who reads in the reel: the shown name it was built with and the one they have now. Null for others: their names do not change. */
+export function ownReciterOf(job: ReelJob): { id: string; was: string; now: string } | null {
+  if (!job.text_spec) return null;
+  try {
+    const q = quranOf(job);
+    if (!q?.ayahs?.length || q.read === "tr" || !isOwnReciter(q.reciter)) return null;
+    return { id: q.reciter, was: shownReciter(reciterOf(q)), now: shownReciter(reciterOf(q, job.reciter_now)) };
+  } catch { return null; }
+}
+
 /**
  * Who recites in a Quran reel, for the cards of «Публикации» (Mi 2026-12-23: «почему там разные чтецы, если выбран только
  * один» — the reciter is now seen on every card, before the reel goes out). Null: not a Quran reel, or no recitation.
  * The panel is the owner's own, so the name of an uploaded file («Неизвестный исполнитель 2») is shown as it is.
  */
-export function reelReciter(job: Pick<JobRow, "text_spec">): string | null {
+export function reelReciter(job: ReelJob): string | null {
   if (!job.text_spec) return null;
   try {
-    const q = (JSON.parse(job.text_spec) as { quran?: Partial<QuranPart> }).quran;
+    const q = quranOf(job);
     if (!q?.ayahs?.length || q.read === "tr") return null;
-    return QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? q.reciterTitle?.ru ?? null;
+    return reciterOf(q, job.reciter_now) || null;
   } catch { return null; }
 }
 
 /** Title and text of a Quran reel's post, or null for other jobs. `src`: the platform's mark in the links; `tpl`: the owner's template. */
-export function quranPost(job: Pick<JobRow, "text_spec">, src: LinkSource, tpl: PostTemplate = PLAIN_TEMPLATE): PostText | null {
+export function quranPost(job: ReelJob, src: LinkSource, tpl: PostTemplate = PLAIN_TEMPLATE): PostText | null {
   if (!job.text_spec) return null;
   try {
-    const q = (JSON.parse(job.text_spec) as { quran?: Partial<QuranPart> }).quran;
+    const q = quranOf(job);
     if (!q?.ayahs?.length) return null;
     const own = reelAyahs(q.ayahs);
     // What the narrator says («Текст для диктора»), without its marks: a number of someone else's list is not in it.
@@ -117,9 +140,7 @@ export function quranPost(job: Pick<JobRow, "text_spec">, src: LinkSource, tpl: 
     const tr = own.map((a) => (a.tr ?? "").trim()).filter(Boolean).join(" ");
     const thought = /[а-яё]/i.test(tafsir) ? phraseOf(tafsir) : /[а-яё]/i.test(tr) && tr.length <= TR_MAX ? quoted(tr) : "";
 
-    const reciter = QURAN_RECITERS[q.reciter as keyof typeof QURAN_RECITERS] ?? q.reciterTitle?.ru;
-    // An audio file's empty tag («Неизвестный исполнитель 2») is not a name to show.
-    const named = reciter && !isNamelessReciter(reciter) && q.read !== "tr" ? reciter : "";
+    const named = q.read !== "tr" ? shownReciter(reciterOf(q, job.reciter_now)) : "";
     const book = q.tafsir?.slug ? QURAN_TAFSIRS[q.tafsir.slug as QuranTafsir]?.title.replace(/\s*\(.*\)$/, "") : undefined;
     const books = q.books?.length ? `По тафсирам: ${q.books.slice(0, 4).join(", ")}${q.books.length > 4 ? " и другие" : ""}`
       : book && !isDalilId(q.dalil) ? (/^(Тафсир|Хадисы)/.test(book) ? book : `Тафсир: ${book}`) : "";

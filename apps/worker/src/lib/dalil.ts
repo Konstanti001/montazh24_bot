@@ -13,6 +13,14 @@ export async function saveDalil(env: Pick<Env, "BUCKET">, doc: DalilDoc): Promis
   await env.BUCKET.put(dalilKey(doc.id), JSON.stringify(doc), { httpMetadata: { contentType: "application/json" } });
 }
 
+/** The page of a reel's sources names the reciter as they are called now (renamed after the build, Mi 2026-12-24). */
+export async function renameDalil(env: Pick<Env, "BUCKET">, job: { text_spec?: string | null; reciter_now?: string | null }): Promise<void> {
+  const id = job.text_spec ? (JSON.parse(job.text_spec) as { quran?: { dalil?: unknown } }).quran?.dalil : null;
+  if (!isDalilId(id) || typeof job.reciter_now !== "string") return;
+  const doc = await loadDalil(env, id);
+  if (doc && doc.reciter !== job.reciter_now) await saveDalil(env, { ...doc, reciter: job.reciter_now });
+}
+
 export async function loadDalil(env: Pick<Env, "BUCKET">, id: string): Promise<DalilDoc | null> {
   if (!isDalilId(id)) return null;
   const o = await env.BUCKET.get(dalilKey(id));
