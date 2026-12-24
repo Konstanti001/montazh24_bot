@@ -1,12 +1,12 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyle, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261224text";
+import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyle, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261224fx";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
-import { initFrame } from "./frame.js?v=20261224topic";
-import { mountScreen } from "./screen.js?v=20261224topic";
+import { initFrame } from "./frame.js?v=20261224fx";
+import { mountScreen } from "./screen.js?v=20261224fx";
 import { pinPreview } from "./lookpv.js?v=20261224text";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
@@ -24,7 +24,7 @@ import { initAnalysis } from "./analysis.js?v=20261220ana2";
 import { openFactory, tailLines, webPass } from "./factory.js?v=20261224text";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
-import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224speed";
+import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224fx";
 const KEPT = "quran-config";
 /**
  * До какой поры (мс от открытия страницы) ждать свежий ответ сервера, прежде чем рисовать экран из копии в телефоне.
@@ -3195,11 +3195,11 @@ function cardFields() {
   if (!A) return {};
   const f = S.pinFrames?.[id] || plain(A.P(id));
   // Где QR-код (его середина долей ширины), если его переносили пальцем.
-  const qrX = typeof f.qrX === "number" ? f.qrX : undefined;
+  const qrX = typeof f.qrX === "number" ? f.qrX : undefined, qrY = typeof f.qrY === "number" ? f.qrY : undefined;
   // Перевод, перенесённый отдельно от аята (Mi 2026-12-24); «Заглавные» и размер с плашки «Текст» — у видов ленты.
   const tr = { trUp: f.trUp, trGap: f.trGap, trY: f.trY };
-  if (id === "own") return { at: f.at, dy: f.dy || 0, qrX, ...tr };
-  return { at: f.at, dy: f.dy || 0, arFont: f.arFont || undefined, trFont: f.trFont || undefined, qrX, trCaps: f.trCaps, trPx: f.trPx || undefined, ...tr };
+  if (id === "own") return { at: f.at, dy: f.dy || 0, qrX, qrY, ...tr };
+  return { at: f.at, dy: f.dy || 0, arFont: f.arFont || undefined, trFont: f.trFont || undefined, qrX, qrY, trCaps: f.trCaps, trPx: f.trPx || undefined, ...tr };
 }
 
 // ---------- готовые виды — стили самого пользователя (Mi 2026-12-24) ----------
@@ -3272,9 +3272,9 @@ function templateLook() {
 function clearQrDrags() {
   for (const id of Object.keys(S.pinFrames || {})) {
     const f = S.pinFrames[id];
-    if (!f || typeof f.qrX !== "number") continue;
-    if (A) delete A.P(id).qrX;
-    else { const { qrX, ...rest } = f; S.pinFrames = { ...S.pinFrames, [id]: rest }; }
+    if (!f || (typeof f.qrX !== "number" && typeof f.qrY !== "number")) continue;
+    if (A) { delete A.P(id).qrX; delete A.P(id).qrY; }
+    else { const { qrX, qrY, ...rest } = f; S.pinFrames = { ...S.pinFrames, [id]: rest }; }
   }
 }
 let qrSaveTimer = 0;
@@ -3812,11 +3812,27 @@ async function init() {
         on: () => (A ? !!frameOf().reciter : !!S.reciterOn), ar: rec?.ar || "", ru: rec?.title || "",
         onToggle: (v) => { if (A) frameOf().reciter = v; S.reciterOn = v; S.touched = true; summary(); savePrefsSoon(); },
       },
-      infoLayers: [...(S.cfg.ayahThemes ? [{
+      // «Оформление аята» (Mi 2026-12-24: «выбор отображения аятов… выпадашка с примерами… отображение аятов, нумерации»):
+      // письмо аята и знак номера карточками в «Тексте» редактора. Номер — настройка кадра этого вида, как капсула «Номер».
+      ...(A && screen ? { ayahLook: {
+        fonts: () => S.cfg.arFonts || [],
+        num: () => ({ on: !!frameOf().num, mark: numMarkOf(frameOf().numMark) }),
+        setNum: ({ on, mark }) => { const f = frameOf(); f.num = !!on; f.numMark = numMarkOf(mark); S.touched = true; summary(); savePrefsSoon(); },
+      } } : {}),
+      // Все подписи карточки — слои с галочкой (Mi 2026-12-24: «чтобы все слои можно было включить, выключить»): те же
+      // капсулы «Номер», «Сура · аят», «Источник», что под телефоном.
+      infoLayers: [...(A && screen ? [{
+        id: "num", name: "Номер аята", on: () => !!frameOf().num, sub: () => NUM_MARKS[numMarkOf(frameOf().numMark)],
+        onToggle: (v) => { frameOf().num = v; S.touched = true; summary(); savePrefsSoon(); },
+      }, {
+        id: "label", name: "Сура · аят", on: () => !!frameOf().label,
+        onToggle: (v) => { frameOf().label = v; S.touched = true; summary(); savePrefsSoon(); },
+      }] : []), ...(S.cfg.ayahThemes ? [{
         id: "topic", name: "Тема", on: () => (A ? !!frameOf().topic : topicOn()), text: () => topics()[0] || "",
         sub: () => { const t = topics(); return t.length > 1 ? `${t[0]} → …` : t[0] || ""; },
         onToggle: (v) => { if (A) frameOf().topic = v; $("topicOn").checked = v; S.topicByPin = false; paintTopics(); paintPins(); summary(); savePrefsSoon(); },
       }] : []),
+      ...(A && screen && H.srcCan() ? [{ id: "src", name: "Источник", on: () => H.srcOn(), onToggle: (v) => H.setSrcOn(v) }] : []),
       // QR-код «Стекло» (Mi 2026-12-21: «добавить в наш продвинутый режим, как слой… включать-выключать»): галочка — та же
       // капсула «QR-код» на экране; в кадре редактора он стоит, где будет в ролике.
       ...(S.cfg.quotes && Q ? [{

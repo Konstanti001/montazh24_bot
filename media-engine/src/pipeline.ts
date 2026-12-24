@@ -274,7 +274,7 @@ export function lookFilters(b: Brandbook, cuts: number[]): string[] {
  * The QR code «Стекло» as `drawQr` drew it: the frames of its entrance (the last one is the finished code), the shape of
  * its glass (the picture under it is blurred), its size and layout, when it shows and where across the frame.
  */
-export interface DrawnQr { frames: string; mask: string; w: number; h: number; layout: QrLayout; when: ReelQr["when"]; x?: number; place?: QrPlace }
+export interface DrawnQr { frames: string; mask: string; w: number; h: number; layout: QrLayout; when: ReelQr["when"]; x?: number; y?: number; place?: QrPlace }
 
 /**
  * Always a row, the code on the left and the lines on its right, on a window's top edge and in a corner alike (Mi 2026-12-21:
@@ -287,24 +287,27 @@ export const qrLayoutFor = (_b: Brandbook, _W: number, _H: number, style?: Pick<
  * на границе черного и кадра»): its middle on the window's top edge, in the middle across. Otherwise a top corner under the
  * bar of the Shorts / Reels player (its back arrow, search and «…» take the top ~6 % of a 9:16 frame): the left one (the
  * logo's usual corner is the right one), or the right one when the logo stands in the top left. Moved across by hand
- * (`x`, its middle), it keeps its height and stays 4.5 % of the width away from the sides.
+ * (`x`, its middle), it keeps its height and stays 4.5 % of the width away from the sides. Moved to any place of the frame
+ * (`y`, its middle down the frame; Mi 2026-12-24: «перетаскивать пальцем… в любое место»), it stands there, the same
+ * 4.5 % of the width away from the top and the bottom, and leaves the window's edge.
  */
-export function qrSpot(b: Brandbook, W: number, H: number, w: number, h: number, logoY?: number, x?: number, place: QrPlace = "auto"): { x: number; y: number } {
+export function qrSpot(b: Brandbook, W: number, H: number, w: number, h: number, logoY?: number, x?: number, place: QrPlace = "auto", y?: number): { x: number; y: number } {
   const l = b.overlay.logo;
   const fb = frameBars(b.subtitles.deco, W, H);
   const mx = Math.round(W * 0.045);
   // Even places: the 4:2:0 picture under the glass is cut out at even pixels only.
   const even = (v: number) => 2 * Math.round(v / 2);
   const side = (cx: number) => even(Math.max(mx, Math.min(W - w - mx, cx - w / 2)));
+  const free = y !== undefined ? even(Math.max(mx, Math.min(H - h - mx, y * H - h / 2))) : null;
   // «Настройки → QR-код» (Mi 2026-12-21): a side picked there; the window's edge keeps its height, the side moves.
   const picked = place === "auto" ? null : place[1] === "l" ? even(mx) : place[1] === "r" ? even(W - w - mx) : side(W / 2);
-  if (fb.window && fb.top > 0) return { x: x !== undefined ? side(x * W) : picked ?? side(W / 2), y: Math.max(0, even(fb.top * H - h / 2)) };
+  if (fb.window && fb.top > 0) return { x: x !== undefined ? side(x * W) : picked ?? side(W / 2), y: free ?? Math.max(0, even(fb.top * H - h / 2)) };
   // A logo put into the column of captions (`logoY` from the layout) stands in the middle, out of the way.
   const logoTopLeft = l.enabled && logoY === undefined && (l.x !== undefined && l.y !== undefined ? l.x < 0.5 && l.y < 0.3 : l.corner === "topLeft");
   const tall = H / W > 1.5, my = tall ? Math.round(H * 0.075) : mx;
   // At the bottom: over the player's captions (a 9:16 reel keeps its lowest 14 % for them, as the page's safe zone).
-  const y = place[0] === "b" ? even(H - h - (tall ? Math.round(H * 0.14) : mx)) : even(my);
-  return { x: x !== undefined ? side(x * W) : picked ?? even(logoTopLeft ? W - w - mx : mx), y };
+  const home = place[0] === "b" ? even(H - h - (tall ? Math.round(H * 0.14) : mx)) : even(my);
+  return { x: x !== undefined ? side(x * W) : picked ?? even(logoTopLeft ? W - w - mx : mx), y: free ?? home };
 }
 /** The QR code's top edge as a part of the frame's height, for the logo and the captions that stand under it. */
 export const qrBottom = (spot: { y: number }, h: number, H: number): number => (spot.y + h) / H;
@@ -335,7 +338,7 @@ export async function drawQr(dir: string, qr: ReelQr, W: number, fontsDir: strin
   await runOk(python, [join(SEG_DIR, "qr.py"), join(out, "spec.json"), out], "qr");
   const meta = JSON.parse(await readFile(join(out, "meta.json"), "utf8")) as { w: number; h: number; frames: number };
   if (!(meta.w > 0 && meta.h > 0 && meta.frames > 0)) throw new Error("qr: no frames");
-  return { frames: join(out, "qr_%03d.png"), mask: join(out, "qrmask.png"), w: meta.w, h: meta.h, layout, when: qr.when, ...(qr.x !== undefined ? { x: qr.x } : {}), place: st.place };
+  return { frames: join(out, "qr_%03d.png"), mask: join(out, "qrmask.png"), w: meta.w, h: meta.h, layout, when: qr.when, ...(qr.x !== undefined ? { x: qr.x } : {}), ...(qr.y !== undefined ? { y: qr.y } : {}), place: st.place };
 }
 
 /**
@@ -344,7 +347,7 @@ export async function drawQr(dir: string, qr: ReelQr, W: number, fontsDir: strin
  * first seconds or its last ones (`qrSpan`), fading in with the glass and out in 300 ms.
  */
 export function qrFilters(qr: DrawnQr, b: Brandbook, W: number, H: number, dur: number, qrIdx: number, maskIdx: number, logoY?: number): string[] {
-  const { x, y } = qrSpot(b, W, H, qr.w, qr.h, logoY, qr.x, qr.place);
+  const { x, y } = qrSpot(b, W, H, qr.w, qr.h, logoY, qr.x, qr.place, qr.y);
   const span = qrSpan(qr.when, dur);
   const to = span.to ?? dur + 1;
   const out = span.to !== null ? Math.max(span.from + 0.4, span.to - QR_ANIM.outMs / 1000) : null;
@@ -479,11 +482,11 @@ export async function render(input: RenderInput): Promise<RenderResult> {
   // The window's gold thread breaks around the QR code on its edge; a logo at its middle place goes under the code.
   // The thread breaks only while the code is on screen and where it was moved across.
   const { w: VIDEO_W, h: VIDEO_H } = frameSize(b);
-  let qrBox: { w: number; h: number; layout: QrLayout; x: number; y: number; bottom: boolean; from: number; to: number | null } | undefined;
+  let qrBox: { w: number; h: number; layout: QrLayout; x: number; y: number; bottom: boolean; free: boolean; from: number; to: number | null } | undefined;
   if (input.qr) {
-    const sp = qrSpot(b, VIDEO_W, VIDEO_H, input.qr.w, input.qr.h, undefined, input.qr.x, input.qr.place);
+    const sp = qrSpot(b, VIDEO_W, VIDEO_H, input.qr.w, input.qr.h, undefined, input.qr.x, input.qr.place, input.qr.y);
     const span = qrSpan(input.qr.when, outDur);
-    qrBox = { w: input.qr.w, h: input.qr.h, layout: input.qr.layout, x: sp.x + input.qr.w / 2, y: sp.y, bottom: sp.y + input.qr.h / 2 > VIDEO_H / 2, from: span.from, to: span.to };
+    qrBox = { w: input.qr.w, h: input.qr.h, layout: input.qr.layout, x: sp.x + input.qr.w / 2, y: sp.y, bottom: sp.y + input.qr.h / 2 > VIDEO_H / 2, free: input.qr.y !== undefined, from: span.from, to: span.to };
   }
   await writeFile(assPath, buildAss(words, b, translation, { fit: input.fitText, labels, ...(logoH ? { logo: { h: logoH } } : {}), ...(qrBox ? { qr: qrBox } : {}), out: layout }), "utf8");
 

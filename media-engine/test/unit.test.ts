@@ -613,6 +613,15 @@ test("Quran looks with a window between black bars (Mi 2026-12-21): bars of thei
   assert.deepEqual(qrSpot(look("night"), 1080, 1920, 446, 218, undefined, undefined, "tr"), { x: 586, y: 144 });
   assert.deepEqual(qrSpot(look("night"), 1080, 1920, 446, 218, undefined, 0.5, "bc"), { x: 318, y: 1434 });
   assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, undefined, "bl"), { x: 50, y: 112 });
+  // Moved by hand to any place (Mi 2026-12-24: «перетаскивать пальцем… в любое место»): `y` is its middle down the frame.
+  // It leaves the window's edge and the corner, at even pixels, never closer than 4.5 % of the width to the top and bottom.
+  assert.deepEqual(qrSpot(wb, 1080, 1920, 440, 218, undefined, 0.5, "auto", 0.5), { x: 320, y: 852 });
+  assert.deepEqual(qrSpot(look("night"), 1080, 1920, 446, 218, undefined, 0, "bl", 0), { x: 50, y: 50 });
+  assert.deepEqual(qrSpot(look("night"), 1080, 1920, 446, 218, undefined, 1, "auto", 1), { x: 586, y: 1654 });
+  // Off the window's edge the gold thread is whole, and the code is a unit the captions keep away from.
+  const freeQr = buildAss(words, look("kino"), tr, { fit: true, qr: { w: 396, h: 218, x: 300, y: 852, free: true } });
+  const freeRuns = decos(freeQr).filter((l) => l.includes("\\c&H006AC3E8&")).map((l) => /\}m (\d+) (\d+) l (\d+)/.exec(l)!).filter((m) => Math.abs(Number(m[2]) - 284) <= 2);
+  assert.ok(freeRuns.some((m) => Number(m[1]) < 300 && Number(m[3]) > 300), "whole thread: the code is not on the edge");
   assert.equal(qrLayoutFor(wb, 1080, 1920, { look: "code", layout: "row" }), "column");
   assert.equal(qrLayoutFor(wb, 1080, 1920, { look: "info", layout: "column" }), "column");
   assert.deepEqual(qrSpot(look("night"), 1080, 1920, 218, 400), { x: 50, y: 144 });

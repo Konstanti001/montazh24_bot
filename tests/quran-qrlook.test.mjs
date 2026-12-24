@@ -70,6 +70,11 @@ test("место кода: на границе окна посередине, и
   const corner = { window: false, top: 0 };
   assert.deepEqual(page.qrSpot(corner, W, H, 218, 400, false), { x: 50, y: 144 });
   assert.deepEqual(page.qrSpot(corner, W, H, 218, 400, true), { x: 814, y: 144 });
+  // Перенесён пальцем в любое место (Mi 2026-12-24): `y` — середина кода, доля высоты; те же числа, что у сборки
+  // (media-engine/test/unit.test.ts), с границы окна и из угла он уходит.
+  assert.deepEqual(page.qrSpot(win, W, H, w, h, false, 0.5, "auto", 0.5), { x: 320, y: 852 });
+  assert.deepEqual(page.qrSpot(corner, W, H, 446, 218, false, 0, "bl", 0), { x: 50, y: 50 });
+  assert.deepEqual(page.qrSpot(corner, W, H, 446, 218, false, 1, "auto", 1), { x: 586, y: 1654 });
 });
 
 // «Настройки → QR-код» (Mi 2026-12-21): страница (qrsettings.js, карточка) и ролик берут одни и те же списки и правила.
