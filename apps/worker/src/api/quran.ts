@@ -623,7 +623,7 @@ quran.put("/themes/:n", async (c) => {
 
 /**
  * Subtopics of a ruku set by hand (Mi 2026-12-20: «из одной темы 1–30 сделать 3»): `parts` [{ from, name }] in order,
- * the first from the start of the ruku. DELETE: back to the QUL subtopics. Answers the ruku's subtopics as they are now.
+ * the first from the start of the ruku. DELETE: back to our division in the code or, without one, the QUL subtopics. Answers the ruku's subtopics as they are now.
  */
 const subtopicsReply = async (c: { env: Env }, ruku: number) => {
   const [names, edits] = await Promise.all([themeNames(c.env), subtopicEdits(c.env)]);

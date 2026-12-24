@@ -50,3 +50,15 @@ test("аузу: свой файл чтеца первым, у кого нет �
   assert.match(js, /istiadha: istiadhaOn\(\), reciter/);
   assert.match(js, /setIf\("istiadha", p\.istiadha\);/);
 });
+
+test("под колёсами аятов «Перевод голосом» и «Тафсир» с галочкой, как у басмалы: название включает, стрелка открывает настройки (Mi 2026-12-24)", () => {
+  const scr = readFileSync(new URL("screen.js", app), "utf8");
+  assert.match(scr, /<button type="button" class="ck" data-ck="\$\{k\}" role="checkbox"><i><\/i>\$\{t\}<\/button><button type="button" class="dx-go" data-go="\$\{k\}"/);
+  assert.match(scr, /\$\{dxOn\("voice", "Перевод голосом"\)\}\$\{dxOn\("tafsir", "Тафсир"\)\}/);
+  assert.match(scr, /const on = k === "voice" \? H\.voiceOn\(\) : k === "tafsir" \? H\.tafsirOn\(\) : !!S\[k\] && ok;/, "галочка показывает то, что войдёт в ролик");
+  assert.match(scr, /if \(k === "voice"\) \{ H\.setVoice\(!H\.voiceOn\(\)\); refreshTL\(false\); \}/);
+  assert.match(scr, /else if \(k === "tafsir"\) \{ H\.setTafsir\(!H\.tafsirOn\(\)\)\.then/);
+  // Тумблеры на страницах настроек и галочки — одно и то же: закрыли страницу, галочка перерисована.
+  assert.match(js, /function closeTafsir\(\) \{[\s\S]*?screen\?\.flags\(\);[\s\S]*?\n\}/);
+  assert.match(js, /setVoice\(v\) \{\n    const x = \$\("readOn"\);/);
+});

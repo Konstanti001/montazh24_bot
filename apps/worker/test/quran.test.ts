@@ -7,7 +7,7 @@ import { globalAyah, isDalilId, istiadhaUrls, parseBrandbook, parseTextReelSpec,
 import { audioProxyOk, quran, quranBrandbook, quranTitle } from "../src/api/quran.ts";
 import { fetchAyahs, fetchTafsir, fetchTafsirText, tafsirPlan } from "../src/lib/quran.ts";
 import { quranCaption, mp3Seconds, istiadhaKey } from "../src/lib/quran.ts";
-import { DALIL_PAGE_REV, dalilPage, loadDalil, sendDalil } from "../src/lib/dalil.ts";
+import { DALIL_PAGE_REV, dalilPage, dalilRichHtml, loadDalil, sendDalil } from "../src/lib/dalil.ts";
 
 const OWNER = 100;
 const USER = 200;
@@ -1039,6 +1039,13 @@ test("паспорт ролика: цитаты из блокнота в рол�
     const html = dalilPage(doc);
     assert.ok(html.includes("&lt;b&gt;Смысл&lt;/b&gt;") && !html.includes("<b>Смысл"), "текст из книги экранирован");
     assert.ok(html.includes("معنى الآية") && html.includes("Тафсир аль-Куран аль-Азым"));
+    // Аят как в мусхафе (Mi 2026-12-24): номер после аята, без чёрных кружков на месте знаков, которых нет в шрифте.
+    assert.match(html, /<p class="qa"[^>]*>[^<]+\u00A0<span class="num">١<\/span><\/p>/);
+    const page = dalilPage({ ...doc, reciter: "Неизвестный использовать", ayahs: [{ key: "2:255", ar: "سِنَةٌۭ وَلَا نَوْمٌۭ كَفَرُوا۟", tr: "" }, { key: "11:41", ar: "بِسْمِ ٱللَّهِ مَجْر\u06EAىٰهَا", tr: "" }, { key: "52:37", ar: "هُمُ ٱلْمُص\u06E3َيْطِرُونَ", tr: "" }] });
+    assert.ok(page.includes(">سِنَةٌ وَلَا نَوْمٌ كَفَرُوا۠\u00A0<span class=\"num\">٢٥٥</span></p>"));
+    assert.ok(page.includes("مَجْر\u065Cىٰهَا\u00A0<span class=\"num\">٤١</span>"), "точка под ра: код самого шрифта");
+    assert.ok(page.includes("<span class=\"sys\">ٱلْمُص\u06E3َيْطِرُونَ</span>\u00A0<span class=\"num\">٣٧</span>"), "знака нет в шрифте мусхафа: слово шрифтом телефона");
+    assert.ok(!/Неизвестный/.test(page) && !/Неизвестный/.test(dalilRichHtml({ ...doc, reciter: "Неизвестный использовать" })), "запись без имени: чтеца не называем");
     // Over the Arabic original the same source in Arabic (Mi 2026-12-23): the author with his death and the book.
     assert.match(html, /<div class="ar hidden" dir="rtl" lang="ar"><div class="arsrc">إسماعيل بن عمر بن كثير \(ت ٧٧٤هـ\) · <span>«تفسير القرآن العظيم»<\/span><\/div><p>معنى الآية<\/p>/);
     assert.match(quranCaption({ text_spec: JSON.stringify(spec) })!, new RegExp(`Источники тафсира.*https://t\\.me/montazh24_bot\\?start=d_${id}`));

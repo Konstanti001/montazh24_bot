@@ -254,13 +254,16 @@ export function mountScreen(A, H) {
   // экран свободен (`rest`). Дальше чем на одну от видимых — `.far`: их содержимое браузер пропускает (screen.css).
   const OLD_TEXT = 1, OLD_BG = 2, scrOf = (pin) => pin.querySelector(".scr");
   let near = 1; // сколько карточек с каждой стороны от выбранной хотя бы краем на экране; считает layout()
+  // Первый кадр экрана — только выбранная карточка, края соседних встают следующим: экран появляется раньше.
+  let first = true;
+  const inView = (gap) => gap <= (first ? 0 : near);
   /** Карточки ленты и расстояние каждой до выбранной. */
   function byGap() { const all = pinsAll(), c = Math.max(0, all.indexOf(curPin())); return all.map((pin, i) => ({ pin, gap: Math.abs(i - c) })); }
   /** Нарисовать видимые карточки сразу, остальные пометить старыми. */
   function paintNear(what, draw) {
     // Под тёмным режимом с колёсами ленты не видно: она дорисуется между движениями колёс или когда он закроется.
     const now = [], dark = drum.isOpen();
-    byGap().forEach(({ pin, gap }) => { if (gap <= near && !dark) now.push(pin); else pin._old |= what; });
+    byGap().forEach(({ pin, gap }) => { if (inView(gap) && !dark) now.push(pin); else pin._old |= what; });
     if (now.length) draw(now);
     restSoon();
   }
@@ -276,7 +279,7 @@ export function mountScreen(A, H) {
     byGap().forEach(({ pin, gap }) => {
       const far = gap > near + 1, scr = scrOf(pin);
       if (far !== scr.classList.contains("far")) scr.classList.toggle("far", far);
-      if (gap <= near) freshen(pin);
+      if (inView(gap)) freshen(pin);
     });
     restSoon();
   }
@@ -287,7 +290,7 @@ export function mountScreen(A, H) {
   function restSoon() { if (!resting) { resting = true; idle(rest); } }
   function rest() {
     resting = false;
-    if (S.playing || touching || settleT || g || document.hidden) return;
+    if (first || S.playing || touching || settleT || g || document.hidden) return;
     if (drum.busy()) { setTimeout(restSoon, 300); return; }
     // Пока открыт тёмный режим, аяты ещё меняют: готовятся только те карточки, что покажутся, когда он закроется.
     const next = byGap().filter((x) => x.pin._old && (x.gap <= near || !drum.isOpen())).sort((a, b) => a.gap - b.gap)[0];
@@ -601,7 +604,7 @@ export function mountScreen(A, H) {
       // Дальние карточки стоят как стояли: пишем только тем, у кого масштаб поменялся.
       if (!calm && q.d !== d) { q.d = q.b._d = d; q.b.style.transform = `scale(${(1 - 0.1 * d).toFixed(3)})`; q.b.style.opacity = (1 - 0.35 * d).toFixed(3); }
       // Быстрый свайп через несколько карточек: та, что вот-вот покажется, рисуется до того, как её край выйдет на экран.
-      if (dist < half + q.w * 0.75 && (q.b._old || scrOf(q.b).classList.contains("far"))) { scrOf(q.b).classList.remove("far"); freshen(q.b); }
+      if (!first && dist < half + q.w * 0.75 && (q.b._old || scrOf(q.b).classList.contains("far"))) { scrOf(q.b).classList.remove("far"); freshen(q.b); }
       if (dist < bd) { bd = dist; best = q; }
       if (q.b === host) { hd = dist; hw = q.w; }
     }
@@ -1451,7 +1454,7 @@ export function mountScreen(A, H) {
           const on = !b.classList.contains("on"); set(on);
           const more = sh.body.querySelector('[data-go="tafsir"]'); if (more) more.hidden = !on;
           // Включили — текст тафсира грузится, длина уточняется, когда он придёт.
-          H.setTafsir(on).then(() => { refreshTL(false); refresh(); });
+          H.setTafsir(on).then(() => { refreshTL(false); refresh(); }); dxPaint();
         } else { S[d.sw] = !S[d.sw]; set(!!S[d.sw]); refreshTL(false); dxPaint(); }
         refresh();
       } else if (d.cyc === "fit") { S.fit = cyc(H.cfg().fits, S.fit); b.querySelector(".val").textContent = FIT_T[S.fit] || ""; refresh(); }
@@ -1511,9 +1514,12 @@ export function mountScreen(A, H) {
   }
 
   // ---------- верх: строка «сура, аяты, чтец» и тёмный режим с колёсами ----------
+  // Перевод голосом и тафсир (Mi 2026-12-24: «чтобы пользователь видел сразу, включён ли у него тафсир… без необходимости
+  // входить внутрь… и чтобы он мог его включить и выключить»): галочка с названием включает, стрелка открывает настройки.
+  const dxOn = (k, t) => `<div class="dx-on"><button type="button" class="ck" data-ck="${k}" role="checkbox"><i></i>${t}</button><button type="button" class="dx-go" data-go="${k}" aria-label="${t}: настройки">${chev}</button></div>`;
   const dx = mk("div", "dx dx-scroll", `<div class="dx-row"><button type="button" class="dx-play" aria-label="Послушать чтеца">${svg(I.playO, "")}</button><button type="button" class="dx-rec"><span></span>${chev}</button><button type="button" class="dx-th" aria-label="Аяты по темам">${svg(I.book)}</button></div>`
     + `<div class="dx-row"><span class="dx-l">Начать с</span><div class="grow"><button type="button" class="ck" data-ck="istiadha" role="checkbox"><i></i>аузу</button><button type="button" class="ck" data-ck="basmala" role="checkbox"><i></i>басмалы</button></div></div>`
-    + `<div class="dx-two"><button type="button" data-go="voice"><span>Перевод голосом</span>${chev}</button><button type="button" data-go="tafsir"><span>Тафсир</span>${chev}</button></div>`);
+    + `<div class="dx-two">${dxOn("voice", "Перевод голосом")}${dxOn("tafsir", "Тафсир")}</div>`);
   // Строка наверху должна входить в экран. Порядок: обычный размер; чуть мельче (как заголовки iOS, не мельче 13 px);
   // длинное имя чтеца с многоточием, если ему остаётся хотя бы 76 px (около восьми букв); без имени чтеца (сура и аяты
   // важнее, чтец виден по нажатию); и только в самом крайнем случае многоточие у суры.
@@ -1544,7 +1550,8 @@ export function mountScreen(A, H) {
     dx.querySelector(".dx-th").style.display = H.topicsOn() ? "" : "none";
     dx.querySelector(".dx-two").style.display = H.cfg().extras ? "" : "none";
     dx.querySelectorAll(".ck").forEach((b) => {
-      const k = b.dataset.ck, ok = k === "istiadha" ? A.auzuOk() : k === "basmala" ? A.basmalaOk() : true, on = !!S[k] && ok;
+      const k = b.dataset.ck, ok = k === "istiadha" ? A.auzuOk() : k === "basmala" ? A.basmalaOk() : true;
+      const on = k === "voice" ? H.voiceOn() : k === "tafsir" ? H.tafsirOn() : !!S[k] && ok;
       b.classList.toggle("on", on); b.classList.toggle("off", !ok); b.setAttribute("aria-checked", on);
     });
   }
@@ -1554,7 +1561,10 @@ export function mountScreen(A, H) {
     if (k === "istiadha" && !A.auzuOk()) { toast(H.istiadhaWhy()); return; }
     if (k === "basmala" && !A.basmalaOk()) { toast(S.rows[0].surah === 9 ? "Сура Ат-Тауба читается без басмалы" : "Басмала — первый аят Аль-Фатихи, отдельно она не ставится"); return; }
     // Строки «На экране» здесь нет (Mi 2026-12-19): Арабский и Перевод включаются на главном экране.
-    if (k) { S[k] = !S[k]; refreshTL(false); }
+    if (k === "voice") { H.setVoice(!H.voiceOn()); refreshTL(false); }
+    // Включили тафсир — его текст грузится, длина на полоске уточняется, когда он придёт.
+    else if (k === "tafsir") { H.setTafsir(!H.tafsirOn()).then(() => refreshTL(false)); refreshTL(false); }
+    else if (k) { S[k] = !S[k]; refreshTL(false); }
     else if (b.dataset.go) PAGES[b.dataset.go]();
     else if (b.classList.contains("dx-rec")) H.openReciters();
     else if (b.classList.contains("dx-th")) H.openThemes();
@@ -1693,6 +1703,7 @@ export function mountScreen(A, H) {
     }
   }
   boot();
+  requestAnimationFrame(() => setTimeout(() => { first = false; keepNear(); }));
   /** «Смотреть предпросмотр» со страницы тафсира: ролик играет с начала толкования. Вызывать из нажатия (звук на iPhone). */
   function watchTail() {
     closeFloat(); closePlate(); pause();

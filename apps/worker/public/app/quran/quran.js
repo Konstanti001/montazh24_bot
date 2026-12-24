@@ -1388,6 +1388,8 @@ function closeTafsir() {
   document.documentElement.classList.remove("tfp-open");
   tfUnback?.(); tfUnback = null;
   summary();
+  // Галочка «Тафсир» под колёсами аятов показывает то же, что тумблер на этой странице.
+  screen?.flags();
   // Длина тафсира видна хвостом полоски времени на экране: включили, сменили тафсир или текст — полоска пересчитывается.
   screen?.refreshTL(false);
 }
@@ -3295,6 +3297,14 @@ const H = {
   reelData() { summary(); return $("summary").innerHTML; },
   voiceLabel: () => (readEff() === "ar" ? "выкл" : `${TR_VOICES[S.trVoice] || ""} · ${readEff() === "tr" ? "вместо чтеца" : TR_WHEN[S.trWhen]}`),
   tafsirLabel: () => (tfOn() ? $("tafsirName").textContent || "вкл" : "выкл"),
+  voiceOn: () => readEff() !== "ar",
+  tafsirOn: () => tfOn(),
+  /** Галочка «Перевод голосом» под колёсами аятов: тот же тумблер, что на странице «Перевод голосом». */
+  setVoice(v) {
+    const x = $("readOn");
+    if (!v && S.trPlay) stopTrListen();
+    if (x.checked !== !!v) { x.checked = !!v; x.dispatchEvent(new Event("change", { bubbles: true })); savePrefsSoon(); }
+  },
   // «Текст для диктора» строкой в проверке «Ролик»: пусто — тафсира нет или его читает сам владелец.
   sayLabel: () => (tfOn() && S.tf.voice === "tts" ? `${sayState(sayOf())}${voicedRec() ? " · озвучен" : ""}` : ""),
   openSay: () => sayPage(),

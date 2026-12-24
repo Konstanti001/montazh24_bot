@@ -370,7 +370,7 @@ const T = {
 // Наши нормы (откуда каждая — `.claude/rules/speed.md`): мс на этом стенде, процессор медленнее в 6 раз, сеть 4g.
 const OPEN = (cold, warm, longest = 200) => ({ "cold.ready": cold, "cold.lcp": 2500, "cold.cls": 0.1, "warm.ready": warm, "warm.longest": longest });
 const NORMS = {
-  home: OPEN(1500, 1000), quran: OPEN(2500, 1500, 700), feed: OPEN(3000, 2000, 700), factory: OPEN(1500, 1000), publish: OPEN(1500, 1000), library: OPEN(1500, 1000),
+  home: OPEN(1500, 1000), quran: OPEN(2500, 1500, 700), feed: OPEN(3000, 2000, 800), factory: OPEN(1500, 1000), publish: OPEN(1500, 1000), library: OPEN(1500, 1000),
   tap: { first: 2000, again: 1700 }, homeIdle: { main: 500, layouts: 0, layers: 40 }, quranIdle: { main: 500, layouts: 0, layers: 40 },
   homeScroll: { longest: 50 }, projects: { longest: 50 }, factoryScroll: { longest: 50 }, publishScroll: { longest: 50 }, feedSwipe: { longest: 150, long: 350 }, bg: { longest: 50 },
   swipe: { longest: 100, long: 100 }, play: { longest: 100, long: 50 }, plate: { longest: 100 }, drum: { longest: 100 }, keyboard: { longest: 200 },

@@ -64,6 +64,9 @@ export const SURAH_NAMES_AR = [
   "المسد", "الإخلاص", "الفلق", "الناس",
 ] as const;
 
+/** «Неизвестный исполнитель 2», «Неизвестный использовать»: an audio file's empty tag kept as a name, nobody to show to viewers. */
+export const isNamelessReciter = (name: string): boolean => /^\s*(неизвестн|unknown)/i.test(name);
+
 /** Latin or Cyrillic name reduced to its bones: no article, no doubled letters, no vowels at the end. */
 function latinKey(s: string): string {
   const t = s.toLowerCase()
