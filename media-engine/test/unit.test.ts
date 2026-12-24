@@ -860,3 +860,21 @@ test("Quran looks: the block in the middle of the frame, the read Arabic word gl
   assert.doesNotMatch(buildAss(words, patchBrandbook(b, { subtitles: { font: hafs, arabicFont: hafs, sizePx: 112 } as never }), tr, { fit: true }), /[\u06DF\u06ED]/);
   assert.notEqual(fontForWord("يَبْصُۣطُ", "KFGQPC Uthmanic Script HAFS", "KFGQPC Uthmanic Script HAFS").id, "KFGQPC Uthmanic Script HAFS");
 });
+
+test("Quran looks: a large translation in capitals stands clear of the ayah, a sign of stopping never leaves its word (Mi 2026-12-24)", async () => {
+  const { patchBrandbook, QURAN_PIN_LOOKS, quranLookFonts, quranLookTr } = await import("@montazher/shared");
+  const words = [{ w: "وَسِعَ كُرْسِيُّهُ ٱلسَّمَٰوَٰتِ وَٱلْأَرْضَ ۖ وَلَا يَـُٔودُهُۥ حِفْظُهُمَا ۚ ۝٢٥٥", start: 0.1, end: 3.5 }];
+  const tr = { to: "ru", lines: [{ text: "Во имя Аллаха, Милостивого, Милосердного!", start: 0.1, end: 3.5 }] };
+  const night = QURAN_PIN_LOOKS.find((l) => l.id === "night")!.style;
+  const at = (trPx: number, trCaps: boolean) => {
+    const st = quranLookTr(quranLookFonts(night, { trFont: "Montserrat ExtraBold" }), { trPx, trCaps });
+    const ass = buildAss(words, patchBrandbook(parseBrandbook({}), { subtitles: { ...st, wordsOnScreen: 1 } as never }), tr, { fit: true });
+    const rows = ass.split("\n").filter((x) => x.startsWith("Dialogue")), row = (t: string) => rows.find((x) => x.includes(t))!, mv = (x: string) => Number(x.split(",")[7]);
+    return { ayah: row("كُرْسِيُّهُ"), up: mv(row("كُرْسِيُّهُ")) - mv(row("Милосердного") ?? row("МИЛОСЕРДНОГО")) };
+  };
+  const small = at(36, false), big = at(84, true);
+  // libass breaks this translation onto three lines at 84 in capitals: the ayah stands over all three.
+  assert.ok(big.up >= small.up * 2.5, `ayah over the translation by ${big.up} px, one small line ${small.up} px`);
+  assert.match(small.ayah, /وَٱلْأَرْضَ\u00A0\u06D6 وَلَا/, "held with a space that never breaks");
+  assert.ok(!/ [\u06D6-\u06DC]/.test(small.ayah));
+});

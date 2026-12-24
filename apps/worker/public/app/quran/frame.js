@@ -8,8 +8,8 @@ import { cover, paintShot } from "./shotcolor.js?v=20261224speed";
 import { shotPainter } from "./shotpaint.js?v=20261224speed";
 import { gradeCss } from "./lookstudio.js?v=20261216cut";
 import { rowLabel } from "./drum.js?v=20261224speed";
-import { frameBars, logoBaseY, logoDesignY, SOURCE_LOOK, sourcePlace, sourceRuleColor } from "./zones.js?v=20261224look";
-import { fitLen, fitTexts, realLines, roughLines, stackOf, wrapAt } from "./textfit.js?v=20261224look";
+import { frameBars, logoBaseY, logoDesignY, SOURCE_LOOK, sourcePlace, sourceRuleColor } from "./zones.js?v=20261224text";
+import { fitLen, fitTexts, realLines, roughLines, stackOf, wrapAt } from "./textfit.js?v=20261224text";
 import { logoPad } from "../logostyle.js";
 import { qrArFont, qrGen, qrGeom, qrHTML, qrInfo, qrLayoutOfStyle, qrLinesFor, qrMeasure, qrModuleFor, qrRuFont, qrSpot } from "./qrlook.js?v=20261224speed";
 
@@ -54,6 +54,8 @@ export function screenAt(words, phrases, t) {
 /** Подпись суры берёт ключ аята; басмала перед другой сурой — ключ аята после неё (как keyAt в сборке). */
 export const labelKeys = (keys) => keys.map((k, i) => (k === "1:1" && keys[i + 1] && keys[i + 1] !== "1:2" ? keys[i + 1] : k));
 
+/** Знак остановки — в тексте Корана отдельное слово: «وَٱلْأَرْضَ ۖ وَلَا». */
+const STOP_WORD = /^[\u06D6-\u06DC\u06E9]+$/;
 const MARKS = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\s]/g;
 const letters = (s) => String(s || "").replace(MARKS, "").length;
 const arDigits = (n) => String(n).replace(/[0-9]/g, (d) => String.fromCharCode(0x0660 + Number(d)));
@@ -478,7 +480,11 @@ export function initFrame(H) {
     const x = fx || {}, sx = (x.sx || 100) / 100, em = px * (f.em || 1), arab = (t) => /[\u0600-\u06FF]/.test(t);
     const w = words.map((t, i) => own?.(i) ?? (emWidth(f.family, f.weight, t) * em + (x.sp && !arab(t) ? x.sp * [...t].length : 0)) * sx);
     const sp = (emWidth(f.family, f.weight, " ") * em + (x.sp && !words.some(arab) ? x.sp : 0)) * sx;
-    return w.some(Number.isNaN) || Number.isNaN(sp) ? null : wrapAt(w, sp, room);
+    if (w.some(Number.isNaN) || Number.isNaN(sp)) return null;
+    // Знак остановки держится за своё слово, как в ролике (`holdStops` в ass.ts): на новую строку он не уходит.
+    const at = [], ws = [];
+    w.forEach((x, i) => { if (i && STOP_WORD.test(words[i])) ws[ws.length - 1] += sp + x; else { at.push(i); ws.push(x); } });
+    return wrapAt(ws, sp, room).map((i) => at[i]);
   }
   const NUM_FACE = { ring: null, rosette: ["Firdaws Ayah Rosette", 700], mushaf: ["KFGQPC Uthmanic Script HAFS", 400] };
   /** Ширина знака номера аята, пиксели кадра: он своим шрифтом и растяжению строки не поддаётся (`back` в markSizes). */
@@ -811,7 +817,7 @@ export function initFrame(H) {
     const trBr = trOn && !Y.trOne ? breaksOf(trF, Y.tr, trX, Y.upper ? trW.map((x) => x.toUpperCase()) : trW, trRoom) : null;
     Y.arOne = Y.arOne || !!arBr; Y.trOne = Y.trOne || !!trBr;
     const sepOf = (br, i) => (br && br.includes(i) ? "<br>" : " ");
-    const arHTML = () => smp.words.map((w, i) => `${i ? sepOf(arBr, i) : ""}<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w, mk) ?? esc(w)}</span>`).join("")
+    const arHTML = () => smp.words.map((w, i) => `${i ? (STOP_WORD.test(w) ? "\u00A0" : sepOf(arBr, i)) : ""}<span class="w" data-w="${smp.w0 + i}">${innerNum(p, w, mk) ?? esc(w)}</span>`).join("")
       + (numOn ? sepOf(arBr, smp.words.length) + numMark(p, smp, mk).trim() : "");
     const trText = trBr ? trW.map((w, i) => (i ? sepOf(trBr, i) : "") + esc(w)).join("") : esc(smp.tr);
     const ar = arOn ? `<div class="pk-par" data-k="ar" style="${fontCss(arF, Y.ar, `color:${pv.ar.color};${fxCss(arX, cq, true)}${shapeCss(arX, cq, pv.ar.al)}`)}">${lineHTML(arF, arX, arHTML(), flat)}</div>` : "";

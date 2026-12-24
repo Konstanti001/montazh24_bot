@@ -1,13 +1,13 @@
 // «Коран → Reels» (trial page): ayahs + reciter + translation become a Reels or an MP3.
 // The Quran text and translations are shown exactly as the source gives them.
 import { bindSaveButtons } from "../save.js";
-import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyle, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261224look";
+import { currentMyStyle, fontOf, initSubStyle, myStyles, onSubStyle, openSubSettings, subStyle, subStyleName, useMyStyle, useStyle } from "../subsettings.js?v=20261224text";
 import { logoSummary, openLogoSettings } from "../logosettings.js";
 import { fillPrefs, openVoiceSettings, voiceSummary } from "../voicesettings.js";
 import { capRows, mountDrum } from "./drum.js?v=20261224speed";
-import { initFrame } from "./frame.js?v=20261224look";
-import { mountScreen } from "./screen.js?v=20261224look";
-import { pinPreview } from "./lookpv.js?v=20261224look";
+import { initFrame } from "./frame.js?v=20261224text";
+import { mountScreen } from "./screen.js?v=20261224text";
+import { pinPreview } from "./lookpv.js?v=20261224text";
 import { logoBody } from "../logostyle.js";
 import { isRecReciter, playSeamless } from "./seamless.js?v=20261220sf2";
 import { gradeCss, openLookStudio } from "./lookstudio.js?v=20261216cut";
@@ -21,7 +21,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, tailLines, webPass } from "./factory.js?v=20261224look";
+import { openFactory, tailLines, webPass } from "./factory.js?v=20261224text";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224speed";
@@ -3325,7 +3325,8 @@ const H = {
   repaintBg: () => screen?.repaintBg(),
   openTafsir: () => openTafsir(),
   openVoice: () => openPage("voice", "Перевод голосом"),
-  openEditor: () => openEditorFn?.(),
+  /** `layer`: сразу список шрифтов этого слоя («все шрифты» на плашке «Текст»). */
+  openEditor: (layer) => openEditorFn?.(layer),
   lookEdited: () => lookEdited(),
   resetLook: () => resetLook(),
   openFrames: () => openFrames(),
@@ -3704,7 +3705,7 @@ async function init() {
 
   // Fonts and look: the same editor as everywhere opens over this page and closes back to it, nothing here is lost.
   // A saved look named «Коран» is picked above; the editor opens with the look chosen here.
-  const openEditor = async () => {
+  const openEditor = async (layer) => {
     haptic();
     const id = lookVal();
     const pin = S.pin ? pinOf(S.pin) : null;
@@ -3737,6 +3738,7 @@ async function init() {
     await openSubSettings({
       ...(screen ? { scene: screen.scene({ id: lk ? pin.id : "own", fontInfo: fontOf }), at: A.S.t, onLogo: (x) => { if (x) logoShow(x); } } : {}),
       ...(lk ? { look: lk } : {}),
+      ...(layer ? { fontsOf: layer } : {}),
       tab: "fonts", format: S.format, translationLang: () => trLang, onClose: afterEditor, sample, ayah: true,
       // The timeline of this reel (Mi 2026-12-12): counted as the render counts it, with the reciter's real lengths.
       // The translation is always asked for: its line on and off is the layer's tick, not a new count.
@@ -3779,7 +3781,7 @@ async function init() {
       },
     });
   };
-  $("subLink").onclick = openEditor;
+  $("subLink").onclick = () => openEditor();
   openEditorFn = openEditor;
   // Текст этого же выбора остался в телефоне с прошлого раза: экран сразу рисуется с ним, а не с образцом аята.
   if (!cyc && !S.ayahs) { const k = keptAyahs(ayahsBody()); if (k) { S.ayahs = k.ayahs; S.estSec = k.estSec; } }

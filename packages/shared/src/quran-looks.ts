@@ -374,10 +374,14 @@ export function pinLook(lookId: unknown): QuranPinLook | undefined {
 /**
  * Шрифты, которые на едином экране можно поставить вместо шрифта вида (плашка «Текст»): арабские — только с полными
  * знаками Корана (те же, что у видов, Mi 2026-12-18: «для новых видов можно повторять ходовые арабские шрифты с
- * полными знаками Корана»), русские — те, что уже стоят в видах.
+ * полными знаками Корана»), русские — те, что стоят в видах, и четыре плотных для крупного перевода заглавными
+ * (Mi 2026-12-24: «надо добавить шрифты»). Остальные шрифты каталога — «все шрифты» в конце ряда, в редакторе стиля.
  */
-export const QURAN_AR_PICKS = ["KFGQPC Uthmanic Script HAFS", "Amiri Quran Regular", "Amiri Bold", "Scheherazade New Bold", "Noto Naskh Arabic Bold", "Lateef Bold", "Harmattan Bold", "Noto Kufi Arabic ExtraBold"] as const;
-export const QURAN_TR_PICKS = ["Manrope Bold", "Prata Regular", "Forum", "Cormorant Garamond SemiBold", "Tenor Sans", "Lora Bold", "Alice Regular", "Old Standard TT Bold"] as const;
+export const QURAN_AR_PICKS = ["KFGQPC Uthmanic Script HAFS", "Amiri Quran Regular", "Amiri Bold", "Scheherazade New Bold", "Noto Naskh Arabic Bold", "Lateef Bold", "Harmattan Bold", "Noto Kufi Arabic ExtraBold", "Noto Sans Arabic Bold", "IBM Plex Sans Arabic Bold"] as const;
+export const QURAN_TR_PICKS = [
+  "Manrope Bold", "Prata Regular", "Montserrat ExtraBold", "Forum", "Oswald SemiBold", "Cormorant Garamond SemiBold", "Tenor Sans", "Lora Bold", "Golos Text Bold",
+  "Playfair Display Bold", "Rubik Bold", "Alice Regular", "Jost Bold", "Old Standard TT Bold", "El Messiri Bold", "Ysabeau SemiBold", "Roboto Condensed ExtraBold", "Philosopher Bold",
+] as const;
 /**
  * Размер аята в каждом арабском шрифте по правилу «Строка 1000 px» (тот же замер медианы строки, что у видов, см.
  * `AYAH_FONT`): при смене шрифта размер пересчитывается по этим числам, чтобы строка осталась той же ширины.

@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <!-- Скрипты главной грузятся сразу, а не по цепочке (app.js → его модули → logostyle.js): два круга по сети меньше
        (Mi 2026-12-21: «грузится по 2–3 секунды»). Тест module-versions.test.mjs сверяет список с импортами. -->
-  <link rel="modulepreload" href="./app.js?v=20261224look" />
+  <link rel="modulepreload" href="./app.js?v=20261224text" />
   <link rel="modulepreload" href="./webpass.js" />
   <link rel="modulepreload" href="./voicesettings.js" />
   <link rel="modulepreload" href="./accordion.js" />
@@ -24,7 +24,7 @@
   <link rel="modulepreload" href="./backstack.js" />
   <link rel="modulepreload" href="./logosettings.js" />
   <link rel="modulepreload" href="./logostyle.js" />
-  <link rel="modulepreload" href="./subsettings.js?v=20261224look" />
+  <link rel="modulepreload" href="./subsettings.js?v=20261224text" />
   <link rel="modulepreload" href="./quick.js" />
   <link rel="modulepreload" href="./save.js" />
   <link rel="modulepreload" href="./tgwindow.js" />
@@ -352,6 +352,6 @@
     </div>
   </div>
   <div id="busy" class="busy hidden" role="alertdialog" aria-live="assertive"><div class="busybox"><div class="spinner"></div><div id="busyText">Загружаю…</div></div></div>
-  <script type="module" src="./app.js?v=20261224look"></script>
+  <script type="module" src="./app.js?v=20261224text"></script>
 </body>
 </html>
