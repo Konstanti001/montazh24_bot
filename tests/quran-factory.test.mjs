@@ -383,7 +383,7 @@ test("пробный отправляют на выбранные площадк
 });
 
 test("путь треда обновляется по шагам: раскрытый ролик остаётся на странице и играет дальше, меняются только слова", () => {
-  const el = (html, dataset = {}) => ({ outerHTML: html, dataset, firstElementChild: { innerHTML: html }, replaceWith(x) { this.gone = x; } });
+  const el = (html, dataset = {}) => ({ outerHTML: html, dataset, firstElementChild: { innerHTML: html }, matches: () => html.startsWith("линия"), replaceWith(x) { this.gone = x; } });
   const paint = (now, next) => {
     const road = { children: now, replaceWith(x) { this.gone = x; } }, fresh = { children: next };
     new Function("document", `${cyc.slice(cyc.indexOf("function paintRoad("), cyc.indexOf("/**\n * Ближайшие темы треда"))}; return paintRoad;`)({ createElement: () => ({ content: { firstElementChild: fresh } }) })(road, "");
@@ -400,6 +400,9 @@ test("путь треда обновляется по шагам: раскрыт
   paint([look, reel, launch], [el("вид"), build, el("запуск")]); assert.equal(reel.gone, build);
   const again = el("готов", { reel: "j1", step: "ready", on: "1" });
   paint([look, again, launch], [el("вид"), other, el("запуск")]); assert.equal(again.gone, other);
+  // Линию прогресса новые слова не трогают: она ползёт дальше с того же места.
+  const run = el("линия на половине");
+  paint([look, run, launch], [el("вид"), el("линия"), el("запуск")]); assert.equal(run.gone, undefined);
 });
 
 test("проверка перед выходом: ролик ждёт «да» наверху очереди, кнопки «Одобрить» и «Одобрить все»", () => {
