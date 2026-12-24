@@ -86,7 +86,21 @@ test("автомонтаж: вид отдаёт треду готовое тел
   assert.match(js, /body: JSON\.stringify\(\{ tafsir, \.\.\.renderBody\(false\) \}\)/, "кнопка «Собрать» и автомонтаж берут одно тело запроса");
   assert.match(js, /renderBody: \(\) => \{ try \{ return renderBody\(true\); \}/);
   assert.match(js, /\.\.\.\(tpl \? \{\} : \{ ranges: ranges\(\), title:/, "в шаблон не идут аяты, название и проект одного ролика");
-  assert.match(fz, /JSON\.stringify\(\{ prefs: t, render: page\.renderBody\?\.\(\) \}\)/);
+  assert.match(fz, /JSON\.stringify\(\{ prefs: t, render: page\.renderBody\?\.\(\), \.\.\.\(approved \? \{\} : \{ approved: false \}\) \}\)/);
+  assert.match(fz, /async function approve\(\) \{[\s\S]{0,120}saveTemplate\(lastPrefs \|\| prefs \|\| \{\}, false, true\)/, "тред запускает только «Одобрить и запустить», а не первая правка вида и не «назад»");
+  assert.equal([...fz.matchAll(/, true\);? if \(pick\)/g)].length, 1, "других одобрений вида нет");
+});
+
+test("«Коран по темам» (Mi 2026-12-24): свой раздел, форма запуска, название темы в кадре на любом виде", () => {
+  assert.match(cyc, /href="\?s=topics">\$\{IC\.topics\}<span class="nm">Коран по темам/, "раздел стоит первым в «Алгоритмах»");
+  assert.ok(cyc.indexOf('href="?s=topics">') < cyc.indexOf('href="?s=threads">'));
+  assert.match(cyc, /if \(s === "topics"\) return q\.get\("new"\) \? showNewTopics\(\) : showTopics\(\);/);
+  assert.match(cyc, /read: true, step: "ruku", stepN: 1, cut: "topics", auto: true, check: \$\("nCheck"\)\.checked/, "одна короткая тема — один ролик, собирает тред сам, выход после «да»");
+  assert.match(cyc, /const from = threads\.length && first > 1 \? .* : 78;/, "первый тред начинается с Ан-Наба");
+  assert.match(cyc, /opt\(CUTS\.filter\(\(\[v\]\) => v !== "topics"\), "ruku"\)/, "в «Новом треде» этой нарезки нет: у неё свой раздел");
+  assert.match(fz, /t\.topicSrc = "qul";/, "название в кадре — короткая тема, а не руку");
+  assert.match(fz, /byTopic: \(\) => topics,/);
+  assert.match(js, /if \(FZ\?\.byTopic\(\) && f\?\.topic === undefined\) f = \{ \.\.\.f, topic: true \};/, "«Тема» не гаснет при смене вида");
 });
 
 test("проверка перед выходом: ролик ждёт «да» наверху очереди, кнопки «Одобрить» и «Одобрить все»", () => {

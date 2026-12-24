@@ -174,6 +174,28 @@ export function nextUnit(at: FactoryPlace, s: Pick<CycleSettings, "step" | "step
 export function topicAt(surah: number, ayah: number, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): QuranTheme | null {
   return subtopicsOfRuku(rukuOf(surah, ayah), edits, names).find((x) => x.surah === surah && x.from <= ayah && ayah <= x.to) ?? null;
 }
+/** «Коран по темам» (Mi 2026-12-24): the thread whose every reel is one short topic, the recitation alone. */
+export const isTopicsThread = (s: Pick<CycleSettings, "read" | "cut" | "once" | "pick">): boolean => s.read && s.cut === "topics" && !s.once && !s.pick;
+/**
+ * The topics such a thread walks from `at` to its end, by the very steps its reels take (`nextUnit`): how many there are,
+ * and the first `take` of them with their names.
+ */
+export function topicsAhead(at: FactoryPlace | null, end: FactoryPlace | null, take = 0, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): { count: number; first: { surah: number; from: number; to: number; name: string }[] } {
+  const first: { surah: number; from: number; to: number; name: string }[] = [];
+  let count = 0;
+  for (let p = at; p;) {
+    const u = nextUnit(p, { step: "ruku", stepN: 1, end, read: true, cut: "topics" }, false, edits);
+    if (!u) break;
+    if (count++ < take) first.push({ surah: u.surah, from: u.from, to: u.to, name: topicAt(u.surah, u.from, edits, names)?.name ?? "" });
+    p = u.next;
+  }
+  return { count, first };
+}
+/** The short topic these ayahs of one surah are, whole and exactly; null for a part of a topic or several of them. */
+export function wholeTopic(surah: number, from: number, to: number, edits?: SubtopicEdits, names?: ReadonlyMap<number, string>): QuranTheme | null {
+  const t = topicAt(surah, from, edits, names);
+  return t && t.from === from && t.to === to ? t : null;
+}
 export const unitLabel = (u: { surah: number; from: number; to: number }) => `${u.surah}:${u.from}${u.to > u.from ? `–${u.to}` : ""}`;
 
 // ---------- the choice of passages for one post ----------

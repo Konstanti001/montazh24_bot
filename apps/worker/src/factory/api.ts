@@ -1,11 +1,11 @@
 import { Hono } from "hono";
 import {
   CycleSettingsSchema, cycleBooks, tafsirBookLine, TAFSIR_BOOK_NOTES, cycleReserve, FACTORY_LEVELS, FACTORY_NAME_MAX, JUZ_STARTS, FACTORY_MAX_AYAHS, MAX_TAFSIR_CHARS, QUOTE_BOOKS, QUOTE_MODES, readCycleSettings, SURAH_AYAHS,
-  SURAH_NAMES, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, captionSources, sourceCaption, type QuoteModeId,
+  SURAH_NAMES, allSubtopics, isTopicsThread, topicsAhead, templatePrefs, FIND_QUESTION_MAX, ONCE_QUESTION_MAX, ONCE_TALKS, SIZE_AUTO, sourceTitle, unitLabel, NotebookPartInSchema, notebookFromInput, NOTEBOOK_PARTS_MAX, pieceTag, captionSources, sourceCaption, type QuoteModeId,
 } from "@montazher/shared";
 import { z } from "zod";
 import { cleanThemeName } from "@montazher/shared";
-import { addSubtopic, countUses, isOwner, isReciterId, laneChanged, notebookKey, queueSummary, QuranError, reciterList, type Env, type UserRow } from "./bridge.ts";
+import { addSubtopic, countUses, isOwner, isReciterId, laneChanged, notebookKey, queueSummary, QuranError, reciterList, refuseHeld, stopJob, subtopicEdits, themeNames, type Env, type UserRow } from "./bridge.ts";
 import { autoOn, cleanRender, laneOf, queuePost, templateRender } from "./auto.ts";
 import {
   countPosts, createCycle, deleteCycle, dropPosts, FEED_STATES, getCycle, getPost, listCycles, listPosts, postCounts, RESERVE_STATES, updateCycle, updatePost,
@@ -49,8 +49,15 @@ async function cycleView(env: Env, c: Cycle) {
     reciter: typeof c.template?.reciter === "string" ? c.template.reciter : c.settings.reciter,
     // «Автомонтаж»: включён ли, и есть ли у вида всё для сборки (нет — вид надо открыть и одобрить ещё раз).
     auto: autoOn(c.settings), autoReady: Boolean(templateRender(c)), autoError: autoOn(c.settings) ? await autoError(env, c.id) : null,
+    ...(isTopicsThread(c.settings) ? { topics: await topicsView(env, c) } : {}),
     counts: { check: sum(["review", "voiced"]) - wait, wait, preparing: counts.preparing ?? 0, failed: counts.failed ?? 0, ready: sum(["rendering", "ready"]), out: counts.published ?? 0, skipped: counts.skipped ?? 0 },
   };
+}
+/** «Коран по темам» (Mi 2026-12-24): how many topics the thread has, how many are still ahead and which come next. */
+async function topicsView(env: Env, c: Cycle) {
+  const [edits, names] = await Promise.all([subtopicEdits(env), themeNames(env)]);
+  const { start, end } = c.settings, ahead = topicsAhead(c.cursor, end, 3, edits, names);
+  return { total: topicsAhead(start, end, 0, edits).count, left: ahead.count, next: ahead.first };
 }
 /** Posts of a reading thread that «Автомонтаж» will build by itself (nothing for the owner to do). */
 async function autoWaiting(env: Env, cycleId: string): Promise<number> {
@@ -91,6 +98,17 @@ factory.get("/meta", async (c) => c.json({
   defaults: CycleSettingsSchema.parse({}),
   ai: Boolean(c.env.ANTHROPIC_API_KEY),
 }));
+
+/**
+ * The short topics of every surah in order, [first ayah, name], with the owner's own edits: for «Коран по темам», where
+ * the thread is told from which topic to begin and the page counts its reels.
+ */
+factory.get("/topics", async (c) => {
+  const [edits, names] = await Promise.all([subtopicEdits(c.env), themeNames(c.env)]);
+  const surahs: [number, string][][] = SURAH_NAMES.map(() => []);
+  for (const t of allSubtopics(edits, names)) surahs[t.surah - 1]!.push([t.from, t.name]);
+  return c.json({ surahs });
+});
 
 factory.get("/cycles", async (c) => {
   const list = await listCycles(c.env, c.get("user").id);
@@ -215,15 +233,16 @@ factory.put("/cycles/:id", async (c) => {
 factory.put("/cycles/:id/template", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
   if (!cy) return c.json({ error: "not_found" }, 404);
-  const b = await c.req.json<{ prefs?: unknown; render?: unknown }>().catch(() => ({} as never));
+  const b = await c.req.json<{ prefs?: unknown; render?: unknown; approved?: unknown }>().catch(() => ({} as never));
   if (!b.prefs || typeof b.prefs !== "object" || Array.isArray(b.prefs)) return c.json({ error: "bad_request" }, 400);
   // «Автомонтаж» (Mi 2026-12-23): со страницы вида приходит и готовое тело запроса сборки — им тред соберёт ролик сам,
   // точно так же, как страница по кнопке «Смонтировать». Старая страница его не шлёт: остаётся прежнее.
   const render = cleanRender(b.render) ?? templateRender(cy);
   const template = { ...templatePrefs(b.prefs as Record<string, unknown>), ...(render ? { render } : {}) };
   if (JSON.stringify(template).length > TEMPLATE_BYTES) return c.json({ error: "too_large" }, 413);
-  // The settings were saved before the look (the owner came back to change it): the cycle may start.
-  const settled = cy.cursor !== null || cy.status !== "draft";
+  // The settings were saved before the look (the owner came back to change it): the cycle may start. The page also keeps
+  // the choice while the owner is still choosing (`approved: false`): that never starts a thread, only his approval does.
+  const settled = b.approved !== false && (cy.cursor !== null || cy.status !== "draft");
   await updateCycle(c.env, cy.id, { template, ...(cy.status === "draft" && settled ? { status: "active" as const } : {}) });
   await start(c.env, cy.id);
   return c.json({ ok: true });
@@ -462,11 +481,13 @@ factory.put("/posts/:id/theme", async (c) => {
 /**
  * «Пересобрать посты» (Mi 2026-12-20: «как эту очередь сбросить… и запустить по-новому»): посты, которые ещё не ушли
  * на монтаж, удаляются, цикл встаёт на первый аят первого из них и готовит посты заново по нынешним настройкам
- * (шаг «Руку по темам», три шага, темы). Готовые к выходу ролики не трогаются.
+ * (шаг «Руку по темам», три шага, темы). Готовые к выходу ролики не трогаются. У треда с «Автомонтажом» заново собираются
+ * и ролики, которые ещё ждут «да»: посмотрел первый ролик, поменял вид — и те же аяты выходят новым видом.
  */
 factory.post("/cycles/:id/restart", async (c) => {
   const cy = await getCycle(c.env, c.req.param("id"), c.get("user").id);
   if (!cy) return c.json({ error: "not_found" }, 404);
+  if (autoOn(cy.settings)) await refuseHeld(c.env, cy.userId, cy.id, (jobId) => stopJob(c.env, jobId));
   const gone = await dropPosts(c.env, cy.id);
   if (gone.length) {
     const first = gone.reduce((a, b) => (b.surah < a.surah || (b.surah === a.surah && b.from < a.from) ? b : a));

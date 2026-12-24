@@ -7,3 +7,11 @@ import type { Env } from "../env.ts";
 export async function postOutcome(env: Env, postId: string, to: "published" | "voiced"): Promise<void> {
   await env.DB.prepare(`UPDATE factory_posts SET state = ?, updated_at = ? WHERE id = ? AND state IN ('rendering', 'ready')`).bind(to, Date.now(), postId).run();
 }
+/**
+ * Владелец убрал из очереди ролик, который тред собрал сам («Автомонтаж»): такой ролик не выйдет и в запасе больше не
+ * считается, иначе после нескольких отказов тред перестал бы собирать новые. Пост ручного треда остаётся как был.
+ */
+export async function reelRefused(env: Env, postId: string): Promise<void> {
+  await env.DB.prepare(`UPDATE factory_posts SET state = 'skipped', updated_at = ? WHERE id = ? AND state IN ('rendering', 'ready')
+    AND EXISTS (SELECT 1 FROM factory_cycles c WHERE c.id = factory_posts.cycle_id AND json_extract(c.settings, '$.read') = 1 AND json_extract(c.settings, '$.auto') = 1)`).bind(Date.now(), postId).run();
+}

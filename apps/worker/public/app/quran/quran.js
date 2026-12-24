@@ -20,7 +20,7 @@ import { initTelegramWindow } from "../tgwindow.js";
 import { goPage, pushBack, setPageBack } from "../backstack.js";
 import { initQuotes } from "./quotes.js?v=20261220more";
 import { initAnalysis } from "./analysis.js?v=20261220ana2";
-import { openFactory, tailLines, webPass } from "./factory.js?v=20261223auto";
+import { openFactory, tailLines, webPass } from "./factory.js?v=20261224topics";
 import { openSay } from "./saytext.js?v=20261223prep";
 import { MIC, readFree, STOP } from "./say.js?v=20261223prep";
 import { qrInfo, qrStyleOf } from "./qrlook.js?v=20261224speed";
@@ -2904,7 +2904,9 @@ function normLook() { if (q1() && !S.pin && !S.fromStudio && lookVal() === "std"
  * настройками, чтобы ролик выглядел как вчера.
  */
 function savedFrame(id) {
-  const f = S.pinFrames?.[id] || null;
+  let f = S.pinFrames?.[id] || null;
+  // «Коран по темам» в «Контент-заводе»: название темы стоит на каждом виде, пока его не сняли в самом треде.
+  if (FZ?.byTopic() && f?.topic === undefined) f = { ...f, topic: true };
   if (id !== curLook() || (f && f.num !== undefined) || (id === "std" && stdNew)) return f;
   const page = { bgLook: S.bgLook, gradeAmt: Number($("gradeAmt").value) || 0, vignette: Number($("vignette").value) || 0, grain: $("grain").checked, motion: $("motion").value || "auto", transition: $("transition").value || "fade" };
   const text = { num: $("numOn").checked, numMark: numMarkOf(S.numMark), ...(id === "own" ? {} : { label: $("labelOn").checked, reciter: !!S.reciterOn, dim: S.dim || 0, topic: topicOn() }) };
@@ -2989,7 +2991,7 @@ function resetOne() {
   $("titleOn").checked = false; $("titleText").value = ""; S.titleAuto = "";
   $("show").value = "ayah"; showSplit(false);
   $("hlOn").checked = true; $("learnOn").checked = false;
-  if (S.cfg.ayahThemes) { $("topicOn").checked = false; S.topicByPin = false; paintTopics(); }
+  if (S.cfg.ayahThemes) { $("topicOn").checked = Boolean(FZ?.byTopic()); S.topicByPin = false; paintTopics(); }
   S.picked = []; S.shots = []; $("query").value = ""; S.stencil = false;
   pickFormat("9:16"); setOutput("reel");
   $("outSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === "reel"));

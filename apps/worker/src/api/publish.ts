@@ -5,7 +5,7 @@ import type { Env } from "../env.ts";
 import type { UserRow } from "../lib/db.ts";
 import { checkChannel } from "../lib/publish-channel.ts";
 import {
-  approve, enqueue, getItem, isAuto, itemReady, itemTexts, lanesOf, ownLane, publishMore, putLane, release, syncQueue, targetsOf, type QueueItem,
+  approve, enqueue, getItem, isAuto, itemReady, itemTexts, lanesOf, ownLane, publishMore, putLane, refuse, release, syncQueue, targetsOf, type QueueItem,
 } from "../lib/publish-queue.ts";
 import {
   accessToken, APPS, connectLink, createBoard, disconnect, getAccount, listAccounts, listBoards, markReauth, PLATFORM_NAMES, PLATFORM_LINKS, PLATFORMS, platformReady,
@@ -336,7 +336,7 @@ publish.post("/queue/:id/approve", async (c) => {
 });
 publish.delete("/queue/:id", async (c) => {
   const uid = c.get("user").id;
-  await c.env.DB.prepare(`UPDATE publish_queue SET status = 'removed', updated_at = ? WHERE id = ? AND user_id = ? AND status = 'queued'`).bind(Date.now(), c.req.param("id"), uid).run();
+  await refuse(c.env, uid, c.req.param("id"));
   return c.json(await view(c.env, uid));
 });
 /** «Повторить» or one more platform for a reel that is already out. */

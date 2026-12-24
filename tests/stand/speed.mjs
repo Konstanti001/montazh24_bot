@@ -203,10 +203,11 @@ const READY = {
   quran: () => { const c = document.querySelector("#deck .ph.on"); return c && c.querySelector(".txt")?.children.length > 0 && c.querySelector(".shot.on canvas")?._key && document.querySelector("#sum")?.textContent; },
   feed: () => { const c = document.querySelector("#deck .ph.on"); return c && document.querySelector("#fzLock") && c.querySelector(".txt")?.children.length > 0 && c.querySelector(".shot.on canvas")?._key; },
   factory: () => document.querySelector("main button, main .cy-card, main article, main a") && !document.querySelector("main .load, main .spinner"),
+  topics: () => document.querySelector("#sTopic")?.options.length > 0 && document.querySelector("#tNote")?.textContent,
   publish: () => document.querySelectorAll("main button").length > 1,
   library: () => document.querySelectorAll("main button, main article").length > 3,
 };
-const URLS = { feed: "/app/quran/?cycle=stand", home: "/app/", quran: "/app/quran/", factory: "/app/factory/", publish: "/app/publish/", library: "/app/library/" };
+const URLS = { feed: "/app/quran/?cycle=stand", home: "/app/", quran: "/app/quran/", factory: "/app/factory/", topics: "/app/factory/?s=topics", publish: "/app/publish/", library: "/app/library/" };
 const med = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const r0 = (x) => Math.round(x);
 async function slow(page, rate = CPU) { const s = await page.context().newCDPSession(page); await s.send("Emulation.setCPUThrottlingRate", { rate }); return s; }
@@ -310,7 +311,7 @@ async function layers(page) {
   return { layers: d.length, mb: r0(d.reduce((a, l) => a + l.width * l.height * 2.8125 ** 2 * 4, 0) / 1048576) };
 }
 const T = {
-  home: () => load("home"), quran: () => load("quran"), feed: () => load("feed"), factory: () => load("factory"), publish: () => load("publish"), library: () => load("library"),
+  home: () => load("home"), quran: () => load("quran"), feed: () => load("feed"), factory: () => load("factory"), topics: () => load("topics"), publish: () => load("publish"), library: () => load("library"),
   /** Нажатие на плитку «Коран → Reels»: от касания до готового экрана Корана (страницы уже открывали). */
   async tap() {
     const first = [], again = [];
@@ -370,7 +371,7 @@ const T = {
 // Наши нормы (откуда каждая — `.claude/rules/speed.md`): мс на этом стенде, процессор медленнее в 6 раз, сеть 4g.
 const OPEN = (cold, warm, longest = 200) => ({ "cold.ready": cold, "cold.lcp": 2500, "cold.cls": 0.1, "warm.ready": warm, "warm.longest": longest });
 const NORMS = {
-  home: OPEN(1500, 1000), quran: OPEN(2500, 1500, 700), feed: OPEN(3000, 2000, 800), factory: OPEN(1500, 1000), publish: OPEN(1500, 1000), library: OPEN(1500, 1000),
+  home: OPEN(1500, 1000), quran: OPEN(2500, 1500, 700), feed: OPEN(3000, 2000, 800), factory: OPEN(1500, 1000), topics: OPEN(1500, 1000), publish: OPEN(1500, 1000), library: OPEN(1500, 1000),
   tap: { first: 2000, again: 1700 }, homeIdle: { main: 500, layouts: 0, layers: 40 }, quranIdle: { main: 500, layouts: 0, layers: 40 },
   homeScroll: { longest: 50 }, projects: { longest: 50 }, factoryScroll: { longest: 50 }, publishScroll: { longest: 50 }, feedSwipe: { longest: 150, long: 350 }, bg: { longest: 50 },
   swipe: { longest: 100, long: 100 }, play: { longest: 100, long: 50 }, plate: { longest: 100 }, drum: { longest: 100 }, keyboard: { longest: 200 },

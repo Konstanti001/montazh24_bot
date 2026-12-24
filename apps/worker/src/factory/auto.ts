@@ -1,4 +1,4 @@
-import type { CycleSettings } from "@montazher/shared";
+import { isTopicsThread, SURAH_NAMES, unitLabel, type CycleSettings } from "@montazher/shared";
 import { getUser, putLane, queueReel, QuranError, reelTitle, renderQuran, type Env } from "./bridge.ts";
 import { getCycle, getPost, listPosts, updatePost, type Cycle, type Post } from "./db.ts";
 
@@ -63,6 +63,17 @@ const say = (e: unknown) => (e instanceof QuranError ? e.message : String((e as 
 const DETAIL: Record<string, string> = { no_quota: "Сборки на балансе закончились.", bad_reciter: "Чтеца из вида треда больше нет: выберите другого." };
 
 /**
+ * «Коран по темам» (Mi 2026-12-24): the name in the frame is the name of the reel's own short topic, whatever markup the
+ * look was approved with (a wider ruku would stand over several reels with one name).
+ */
+const topicFrame = (cy: Pick<Cycle, "settings">, render: Record<string, unknown>) =>
+  (isTopicsThread(cy.settings) ? { subtitles: { ...((render.subtitles ?? {}) as Record<string, unknown>), topicSrc: "qul" } } : {});
+/** The reel's name in «Мои проекты»: its topic with the place in the Quran, or the thread with the number of the post. */
+const reelName = (cy: Pick<Cycle, "name" | "settings">, p: Post): string => {
+  const theme = isTopicsThread(cy.settings) ? p.content.theme?.title : "";
+  return theme ? `${theme} · ${SURAH_NAMES[p.surah - 1] ?? ""} ${unitLabel(p).split(":")[1]}` : `${cy.name} №${p.n}`;
+};
+/**
  * Builds the reel of a post that is ready to be made. False: not this post's turn (not a reading post, the look has no
  * build request yet, another reel of the thread is being built). A post that could not be built stays in the feed with
  * the reason and is not tried again: the owner makes it by hand or skips it.
@@ -79,7 +90,7 @@ export async function autoBuild(env: Env, cy: Cycle, post: Post): Promise<boolea
   const fail = (why: string) => updatePost(env, post.id, { state: "review", error: `Автомонтаж не собрал ролик: ${why}`, content: { ...post.content, autoTried: true } });
   try {
     const visuals = { ...((render.visuals ?? {}) as Record<string, unknown>), picked: Array.isArray(post.content.picked) ? post.content.picked.slice(0, 40) : [] };
-    const r = await renderQuran(env, user, { ...render, visuals, ranges: [{ surah: post.surah, from: post.from, to: post.to }], title: `${cy.name} №${post.n}`, output: "reel" });
+    const r = await renderQuran(env, user, { ...render, visuals, ...topicFrame(cy, render), ranges: [{ surah: post.surah, from: post.from, to: post.to }], title: reelName(cy, post), output: "reel" });
     const jobId = r.json.jobId;
     if (r.status !== 200 || typeof jobId !== "string") { await fail(String(r.json.detail ?? DETAIL[String(r.json.error)] ?? r.json.error ?? "не получилось")); return false; }
     await updatePost(env, post.id, { state: "ready", error: null });

@@ -763,3 +763,102 @@ test("тред «Коран по темам» (Mi 2026-12-24): пост = одн
     assert.equal(q[0].hold, 1, "ролик ждёт «да»");
   } finally { restore(); }
 });
+
+test("«Коран по темам» (Mi 2026-12-24): вид, который ещё выбирают, тред не запускает; в кадре название короткой темы, проект назван темой", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
+  const restore = withFetch(asked);
+  try {
+    const { json, call, sent, env, db } = setup();
+    const t = (await json("/factory/topics")).surahs;
+    assert.equal(t.length, 114);
+    assert.deepEqual(t[77].slice(0, 2), [[1, "Спор о великой вести"], [6, "Знамения творения земли"]]);
+    assert.equal((await call("/factory/topics", 5)).status, 403, "только владельцу");
+    const settings = { read: true, auto: true, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 78, ayah: 40 }, ahead: 3, times: ["09:00"], tz: 180, reciter: "ar.husary" };
+    const c = await json("/factory/cycles", { name: "Коран по темам: Ан-Наба", settings });
+    assert.deepEqual([c.topics.total, c.topics.left, c.topics.next.length, c.topics.next[0].name], [6, 6, 3, "Спор о великой вести"]);
+    // Вид одобрен с другой разметкой (руку): название в кадре всё равно от своей короткой темы.
+    const look = { prefs: { reciter: "ar.husary", topicOn: true }, render: { reciter: "ar.husary", translation: "ru.kuliev", format: "9:16", subtitles: { enabled: true, topic: true, topicSrc: "ruku" } } };
+    // Страница вида сохраняет выбор по ходу дела: тред остаётся незапущенным, пока Mi не нажал «Одобрить и запустить».
+    await json(`/factory/cycles/${c.id}/template`, { ...look, approved: false }, "PUT");
+    let v = await json(`/factory/cycles/${c.id}`);
+    assert.deepEqual([v.status, v.hasTemplate, sent.filter((m) => m.factory).length], ["draft", true, 0]);
+    await json(`/factory/cycles/${c.id}/template`, look, "PUT");
+    v = await json(`/factory/cycles/${c.id}`);
+    assert.deepEqual([v.status, v.topics.total, v.topics.left, v.topics.next[0].name], ["active", 6, 4, "День воздаяния"]);
+    for (const id of sent.filter((m) => m.factory).map((m) => m.factory!)) await runFactoryMessage(env, id);
+    const j = db.prepare(`SELECT j.text_spec, p.title FROM jobs j JOIN projects p ON p.id = j.project_id`).all() as any[];
+    assert.equal(j.length, 1);
+    assert.deepEqual(JSON.parse(j[0].text_spec).quran.topics, Array(5).fill("Спор о великой вести"));
+    assert.equal(j[0].title, "Спор о великой вести · Ан-Наба 1–5");
+    // Правка вида на запущенном треде ничего не останавливает.
+    await json(`/factory/cycles/${c.id}/template`, { ...look, approved: false }, "PUT");
+    assert.equal((await json(`/factory/cycles/${c.id}`)).status, "active");
+  } finally { restore(); }
+});
+
+test("«Коран по темам»: убранный из очереди ролик освобождает место в запасе; «Собрать заново» берёт ролики без «да», одобренная тема второй раз не выходит", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
+  const restore = withFetch(asked);
+  try {
+    const { json, sent, env, db } = setup();
+    const { approve, refuse } = await import("../src/lib/publish-queue.ts");
+    const settings = { read: true, auto: true, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 78, ayah: 40 }, ahead: 2, times: ["09:00"], tz: 180, reciter: "ar.husary" };
+    const c = await json("/factory/cycles", { name: "Коран по темам: Ан-Наба", settings });
+    await json(`/factory/cycles/${c.id}/template`, { prefs: {}, render: { reciter: "ar.husary", translation: "ru.kuliev", subtitles: { enabled: true, topic: true } } }, "PUT");
+    /** Очередь и сборки до конца: каждый пост готов, каждая сборка удалась. */
+    let done = 0;
+    const work = async () => {
+      for (let i = 0; i < 6; i++) {
+        const list = sent.filter((m) => m.factory).map((m) => m.factory!);
+        for (; done < list.length; done++) await runFactoryMessage(env, list[done]!);
+        db.prepare(`UPDATE jobs SET status = 'done', output_key = 'users/100/' || id || '.mp4' WHERE status = 'queued'`).run();
+        await factoryTick(env);
+      }
+    };
+    const reels = () => db.prepare(`SELECT p.surah || ':' || p.ayah_from AS at, p.state, q.status, q.hold, q.id FROM factory_posts p JOIN publish_queue q ON q.post_id = p.id WHERE p.cycle_id = ? ORDER BY p.n`).all(c.id).map((r: any) => ({ ...r })) as { at: string; state: string; status: string; hold: number; id: string }[];
+    await work();
+    assert.deepEqual(reels().map((r) => [r.at, r.status, r.hold]), [["78:1", "queued", 1], ["78:6", "queued", 1]], "запас: два ролика ждут «да»");
+    // Mi не понравился первый ролик: он убран, тред собирает следующую тему, а не стоит.
+    assert.equal(await refuse(env, OWNER, reels()[0]!.id), true);
+    assert.equal(reels()[0]!.state, "skipped");
+    await work();
+    assert.deepEqual(reels().filter((r) => r.status === "queued").map((r) => r.at), ["78:6", "78:17"]);
+    // Второй одобрен. «Собрать заново»: тред возвращается к первой теме, одобренная 78:6 остаётся как есть.
+    await approve(env, OWNER, reels()[1]!.id);
+    const r = await json(`/factory/cycles/${c.id}/restart`, {});
+    assert.equal(r.dropped, 2, "убранный и тот, что ждал «да»");
+    await work();
+    assert.deepEqual(reels().filter((x) => x.status === "queued").map((x) => [x.at, x.hold]), [["78:6", 0], ["78:1", 1]]);
+    const v = await json(`/factory/cycles/${c.id}`);
+    assert.equal(v.next, "78:6");
+    // Дальше тред перешагивает одобренную тему.
+    await refuse(env, OWNER, reels().find((x) => x.at === "78:1")!.id);
+    await work();
+    assert.deepEqual(reels().filter((x) => x.status === "queued").map((x) => x.at), ["78:6", "78:17"]);
+    // Пост ручного треда после «убрать из очереди» остаётся готовым, как раньше.
+    db.prepare(`UPDATE factory_cycles SET settings = json_set(settings, '$.auto', json('false')) WHERE id = ?`).run(c.id);
+    const last = reels().find((x) => x.at === "78:17")!;
+    await refuse(env, OWNER, last.id);
+    assert.equal(reels().find((x) => x.id === last.id)!.state, "ready");
+  } finally { restore(); }
+});
+
+test("«Коран по темам» без автомонтажа: ИИ не идёт за смыслом к короткой теме; оборванная сборка возвращается в работу", async () => {
+  const asked = { quotes: 0, pick: 0, write: 0, system: [] as string[] } as any;
+  const restore = withFetch(asked);
+  try {
+    const { json, sent, env, db } = setup();
+    const settings = { read: true, auto: false, cut: "topics", start: { surah: 78, ayah: 1 }, end: { surah: 78, ayah: 16 }, ahead: 1, times: ["09:00"], tz: 180 };
+    const c = await json("/factory/cycles", { name: "Темы вручную", settings });
+    await json(`/factory/cycles/${c.id}/template`, { prefs: {} }, "PUT");
+    for (const id of sent.filter((m) => m.factory).map((m) => m.factory!)) await runFactoryMessage(env, id);
+    assert.equal(asked.quotes + asked.pick + (asked.write ?? 0), 0);
+    const p = (await json(`/factory/cycles/${c.id}/feed`)).posts[0];
+    assert.deepEqual([p.state, p.text, p.theme.title], ["review", "", "Спор о великой вести"]);
+    // Выпуск оборвал сборку посреди запроса: через 20 минут пост снова ждёт сборки, свежий не трогается.
+    const set = (ago: number) => db.prepare(`UPDATE factory_posts SET state = 'rendering', updated_at = ? WHERE id = ?`).run(Date.now() - ago, p.id);
+    const state = () => (db.prepare(`SELECT state FROM factory_posts WHERE id = ?`).get(p.id) as any).state;
+    set(60_000); await factoryTick(env); assert.equal(state(), "rendering");
+    set(21 * 60_000); await factoryTick(env); assert.equal(state(), "review");
+  } finally { restore(); }
+});

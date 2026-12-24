@@ -8,7 +8,7 @@
  */
 import { planLane } from "@montazher/shared";
 import type { Env } from "../env.ts";
-import { postOutcome } from "../factory/outcome.ts";
+import { postOutcome, reelRefused } from "../factory/outcome.ts";
 import {
   accessToken, getAccount, getPublication, listAccounts, newPubId, panelUrl, PLATFORM_NAMES, PLATFORMS, postTexts, publishEnabled,
   type AccountRow, type Platform, type PublicationRow,
@@ -120,6 +120,25 @@ export async function approve(env: Env, uid: number, id: string | null, now = Da
     : await env.DB.prepare(`UPDATE publish_queue SET hold = 0, updated_at = ? WHERE user_id = ? AND status = 'queued' AND hold = 1`).bind(now, uid).run();
   if (r.meta.changes) await syncQueue(env, uid, now);
   return r.meta.changes ?? 0;
+}
+/** «Убрать из очереди»: the reel stays in «Готовые»; a thread that builds its reels itself goes on without it. */
+export async function refuse(env: Env, uid: number, id: string, now = Date.now()): Promise<boolean> {
+  const q = await getItem(env, uid, id);
+  const r = await env.DB.prepare(`UPDATE publish_queue SET status = 'removed', updated_at = ? WHERE id = ? AND user_id = ? AND status = 'queued'`).bind(now, id, uid).run();
+  if (r.meta.changes && q?.post_id) await reelRefused(env, q.post_id);
+  return Boolean(r.meta.changes);
+}
+/**
+ * «Собрать заново» of a thread that builds its reels itself: the ones that still wait for «да» leave the queue, a build
+ * that goes on is stopped. Their posts are free to be made again.
+ */
+export async function refuseHeld(env: Env, uid: number, lane: string, stop: (jobId: string) => Promise<unknown>): Promise<void> {
+  const rows = (await env.DB.prepare(`SELECT q.id, q.job_id, j.status FROM publish_queue q LEFT JOIN jobs j ON j.id = q.job_id WHERE q.user_id = ? AND q.lane = ? AND q.status = 'queued' AND q.hold = 1`)
+    .bind(uid, lane).all<{ id: string; job_id: string; status: string | null }>()).results;
+  for (const q of rows) {
+    if (q.status && !["done", "error"].includes(q.status)) await stop(q.job_id).catch((e) => console.error("rebuild: stop", q.job_id, e));
+    await refuse(env, uid, q.id);
+  }
 }
 /**
  * What comes after the build, for the pages of «Контент-завод» (Mi 2026-12-23: «чтобы был порядок», «довести один тред

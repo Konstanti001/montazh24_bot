@@ -63,6 +63,8 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
   // «Чтение по руку» (Mi 2026-12-20): пост — только чтение руку; текст есть лишь у совсем короткого ролика (≈30 с смысла).
   const read = !once && !!cycle.settings?.read;
   const plain = (p) => read && !!p && !p.text;
+  // «Коран по темам» (Mi 2026-12-24): пост — одна короткая тема, её название стоит в кадре.
+  const topics = read && cycle.settings?.cut === "topics";
   let posts = data.posts, cur = null, locked = true, shots = [], savedTpl = "", pollT = 0;
   /** С какого поста открыть ленту: названный в адресе (только что отправленный из библиотеки), иначе первый. */
   const first = posts.find((p) => p.id === post) || posts[0] || null;
@@ -82,11 +84,15 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
   const pickedOf = (p) => (p.picked && p.picked.length ? p.picked : postShots(shots, p.n, p.to - p.from + 1));
 
   // ---------- шаблон: вид для всех постов ----------
-  function saveTemplate(all, leaving) {
+  /**
+   * Вид сохраняется по ходу выбора, а новый тред запускает только «Одобрить и запустить» (`approved`): иначе первый
+   * ролик собрался бы с видом, который ещё выбирают, или после «назад» без одобрения.
+   */
+  function saveTemplate(all, leaving, approved = false) {
     const t = { ...all };
     for (const k of POST_KEYS) delete t[k];
     // Вместе с видом уходит тело запроса сборки: им тред с «Автомонтажом» собирает ролики сам (Mi 2026-12-23).
-    const body = JSON.stringify({ prefs: t, render: page.renderBody?.() });
+    const body = JSON.stringify({ prefs: t, render: page.renderBody?.(), ...(approved ? {} : { approved: false }) });
     if (body === savedTpl) return Promise.resolve();
     savedTpl = body;
     return api(`/factory/cycles/${id}/template`, { method: "PUT", body, keepalive: leaving }).catch((e) => { savedTpl = ""; throw e; });
@@ -313,9 +319,9 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
         // Кусок библиотеки (Mi 2026-12-22): текст книги слово в слово, ИИ его не писал.
         + (asBook(p) ? `<div class="fz-theme"><b>${esc(p.parts[0]?.book || "Из библиотеки")}</b><span>Текст из «Библиотеки тафсиров», слово в слово. ИИ его не менял.</span></div>` : "")
         + (p.theme && p.theme.ask && !asBook(p) ? `<div class="fz-theme"><b>Разъяснить: ${esc(p.theme.title).replace(/[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+(?:\s+[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]+)*/g, (m) => `<bdi dir="rtl" lang="ar">${m}</bdi>`)}</b><span>Аяты стоят в ролике, разъяснение отвечает на этот вопрос по тафсирам.</span></div>` : "")
-        + (p.theme && p.theme.title && !p.theme.ask ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}${p.theme.change && CHANGE[p.theme.change] ? `<span>${CHANGE[p.theme.change]}</span>` : ""}${themeAsk()}<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания, в конце польза." : "Аятов много: главная мысль, её главный довод и польза."} Ролик до 3 минут.</span></div>` : "")
+        + (p.theme && p.theme.title && !p.theme.ask ? `<div class="fz-theme"><b>Тема: ${esc(p.theme.title)}</b>${p.theme.focus ? `<span>Искали: ${esc(p.theme.focus)}</span>` : ""}${p.theme.change && CHANGE[p.theme.change] ? `<span>${CHANGE[p.theme.change]}</span>` : ""}${themeAsk()}${plain(p) ? "" : `<span>${p.theme.wide ? "Аятов немного: к главной мысли добавлены слова, грамматика, хадисы и причины ниспослания, в конце польза." : "Аятов много: главная мысль, её главный довод и польза."} Ролик до 3 минут.</span>`}</div>` : "")
         // Тред чтения: основа — чистое чтение; разъяснение можно убрать или добавить найденное в тафсирах.
-        + (read && !p.text && ok ? `<div class="fz-theme"><b>Только чтение</b><span>Разъяснения нет: ролик — одно чтение руку, «Смонтировать» доступна сразу. Чтобы добавить пояснение, найдите его в тафсирах ниже.</span></div>` : "")
+        + (read && !p.text && ok ? `<div class="fz-theme"><b>Только чтение</b><span>Разъяснения нет: ролик — одно чтение${topics ? "" : " руку"}, «Смонтировать» доступна сразу. Чтобы добавить пояснение, найдите его в тафсирах ниже.</span></div>` : "")
         + (read && !p.text ? "" : `<textarea class="fz-text" maxlength="6000" aria-label="Текст поста, который прочитает диктор"${ok && !st.writing ? "" : " disabled"}>${esc(p.text)}</textarea>`)
         + `<div class="fz-mrow"><div class="fz-meta"></div>${p.text && ok ? `<button type="button" class="fz-say" data-a="say" aria-label="Прослушать текст пробным голосом, бесплатно"></button>` : ""}</div>`
         + (p.text && ok ? `<div class="fz-said">${saidRow()}</div>` : "")
@@ -641,7 +647,7 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
   async function approve() {
     if (approving) return;
     approving = true;
-    try { await saveTemplate(lastPrefs || prefs || {}, false); if (pick) page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}${post ? `&post=${encodeURIComponent(post)}` : ""}`); else home(); } catch (e) { approving = false; page.toast(e.message || "Не получилось сохранить вид"); }
+    try { await saveTemplate(lastPrefs || prefs || {}, false, true); if (pick) page.goPage(`/app/quran/?cycle=${encodeURIComponent(id)}${post ? `&post=${encodeURIComponent(post)}` : ""}`); else home(); } catch (e) { approving = false; page.toast(e.message || "Не получилось сохранить вид"); }
   }
 
   let lastPrefs = null;
@@ -655,8 +661,22 @@ export async function openFactory({ id, tpl, post, page, prefs }) {
       // Новый тред по шагам (Mi 2026-12-23): чтец и первый аят выбраны до экрана вида — экран открывается с ними.
       else if ((data.template || cycle.settings?.reciter) && cycle.settings?.start) t.rows = [{ surah: cycle.settings.start.surah, from: cycle.settings.start.ayah, to: cycle.settings.start.ayah }];
       if (tpl && !data.template && cycle.settings?.reciter) t.reciter = cycle.settings.reciter;
+      if (topics) {
+        // Название в кадре берётся из коротких тем, по которым нарезан тред. Первый раз вид открывается с включённой
+        // «Темой» и одним чтением, на экране стоит первая тема целиком: видно, каким выйдет ролик.
+        t.topicSrc = "qul";
+        const next = cycle.topics?.next?.[0];
+        if (tpl && next) t.rows = [{ surah: next.surah, from: next.from, to: next.to }];
+        if (tpl && !data.template) {
+          Object.assign(t, { topicOn: true, read: "ar", tafsirOn: false });
+          // Настройки видов приходят из обычного раздела: «Тема», выключенная там, этому треду не указ (byTopic).
+          t.pinFrames = Object.fromEntries(Object.entries(t.pinFrames || {}).map(([look, { topic: _, ...f }]) => [look, f]));
+        }
+      }
       return t;
     },
+    /** Тред «Коран по темам»: «Тема» включена на каждом виде ленты, пока её не сняли (quran.js, savedFrame). */
+    byTopic: () => topics,
     card: () => (tpl ? "" : first ? cardOf(first) : `${CARD}none`),
     isCard: (cid) => !tpl && String(cid).startsWith(CARD),
     cards: () => (tpl ? null : posts.length ? posts.map((p) => ({ id: cardOf(p), title: titleOf(p) })) : [{ id: `${CARD}none`, title: "Постов пока нет" }]),
