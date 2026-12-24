@@ -1,7 +1,8 @@
 /**
- * Картинка к посту: градиент, внизу рубрика, короткий заголовок, линия, знак, слоган и адрес сайта. Шаблон один на все посты, вид целиком
+ * Картинка к посту: градиент с еле видным кодом, внизу рубрика, короткий заголовок, линия, знак, слоган и адрес сайта. Шаблон один на все посты, вид целиком
  * лежит в `STYLE`: другой градиент, адрес, слоган, знак или узор меняются там, раскладка остаётся. Чужих картинок здесь нет.
  */
+import { codeBehind } from "./code.ts";
 import type { PostRow } from "./db.ts";
 import { escapeHtml, renderHtml, renderRich, RUBRICS, type Rubric } from "./post.ts";
 import { MARK } from "./mark.ts";
@@ -24,10 +25,10 @@ export const STYLE = {
   slogan: "От идеи до программы",
   /** Знак слева от слогана, SVG в квадрате 512×512. Пусто: слоган встанет к краю. */
   mark: MARK,
-  /** Mi купит свой домен: тогда адрес меняется только здесь. */
-  site: "lichnyi-brend.myrsaljat.workers.dev",
-  /** Узор поверх градиента: SVG без внешнего тега. Пусто, пока Mi не попросит. */
-  pattern: "",
+  /** Mi: «ссылку тоже сразу измени». Только надпись: домен ещё покупают, ссылки в постах ведут на рабочий адрес. */
+  site: "abushaddad.com",
+  /** Еле видный код поверх градиента (Mi просит). Получает верх слов карточки. */
+  pattern: codeBehind,
 };
 
 const widthOf = new Map(Object.entries(WIDTHS).flatMap(([w, chars]) => [...chars].map((c) => [c, Number(w) / 1000] as const)));
@@ -85,7 +86,7 @@ export function cardSvg(rubric: Rubric, cover: string): string {
   const reach = (W + H) / 4, at = (n: number, sign: number) => n / 2 + sign * reach;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
     `<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="${at(W, -1)}" y1="${at(H, -1)}" x2="${at(W, 1)}" y2="${at(H, 1)}"><stop offset=".25" stop-color="${STYLE.gradient[0]}"/><stop offset="1" stop-color="${STYLE.gradient[1]}"/></linearGradient>` +
-    `<rect width="${W}" height="${H}" fill="url(#g)"/>${STYLE.pattern}` +
+    `<rect width="${W}" height="${H}" fill="url(#g)"/>${STYLE.pattern(top - 60)}` +
     `<g font-family="Inter" fill="${STYLE.ink}">${text(LEFT, top - 28, SMALL, 600, RUBRICS[rubric])}` +
     lines.map((l, i) => text(LEFT, base(i), size, 700, l, ` letter-spacing="${(size * TRACKING).toFixed(2)}"`)).join("") +
     `<rect x="${LEFT}" y="${LINE}" width="${COLUMN}" height="2" opacity=".38"/>` +

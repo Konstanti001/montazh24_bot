@@ -26,6 +26,9 @@ test("Картинка рисуется целиком: размер, гради
   assert.doesNotMatch(svg, /<image href='x'/);
   for (const always of [STYLE.site, STYLE.slogan, STYLE.mark, ...STYLE.gradient, "Что вышло"]) assert.ok(svg.includes(always), always);
   assert.ok(textWidth(STYLE.site, 34) + 40 + textWidth(STYLE.slogan, 36) + 72 < W - 128, "адрес помещается рядом со знаком и слоганом");
+  const code = [...svg.matchAll(/translate\(0 (\d+)\)" opacity="([\d.]+)"/g)].map((m) => ({ y: Number(m[1]), seen: Number(m[2]) }));
+  assert.ok(code.length > 9 && code.every((l) => l.y < 560 && l.seen <= 0.2), "код еле видный и не заходит под слоган");
+  assert.equal(code.at(-1)!.seen, 0.035, "за заголовком код почти исчезает");
   const files = diskFiles(), size = (png: Uint8Array, at: number) => new DataView(png.buffer, png.byteOffset).getUint32(at);
   const full = await renderPng(cardSvg("idea", "Калькулятор в сообщении бота"), files);
   assert.deepEqual([size(full, 16), size(full, 20)], [W, H]);
