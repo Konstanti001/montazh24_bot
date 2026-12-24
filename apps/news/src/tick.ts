@@ -151,10 +151,22 @@ export async function greet(env: Env, d: Deps): Promise<boolean> {
   return true;
 }
 
+/** Канал не подключился с первым письмом: пробуем снова и пишем Mi, когда получилось. Причину видно в «News status». */
+async function retryChannel(env: Env, d: Deps): Promise<boolean> {
+  if (!env.CHANNEL || !(await getSetting(env, "greeted"))) return false;
+  const who = await d.site("who", {});
+  if (who.channel) return false;
+  const { channel, why } = await ensureChannel(env, d.site, who);
+  await setSetting(env, "channel_why", why);
+  if (channel) await d.site("message", { html: `Канал «${escapeHtml(channel.title)}» подключён. Кнопка «Опубликовать» под постами работает.` });
+  return !!channel;
+}
+
 /** Каждые 10 минут. Деньги на нейросеть не тратим, пока у бота нет владельца: проверять посты было бы некому. */
 export async function tick(env: Env, d: Deps): Promise<string[]> {
   const did: string[] = [], now = d.now(), hour = new Date(now).getUTCHours();
   if (await greet(env, d).catch((e: Error) => { console.log("greet:", e.message); return false; })) did.push("greet");
+  if (await retryChannel(env, d).catch((e: Error) => { console.log("channel:", e.message); return false; })) did.push("channel");
   if (d.ask && await getSetting(env, "greeted")) {
     if ((await getSetting(env, "want")) === "1") {
       await setSetting(env, "want", "0");

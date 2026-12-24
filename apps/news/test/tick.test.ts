@@ -142,6 +142,12 @@ test("Первое письмо Mi: один раз и только когда �
   off.on((c) => (c.action === "connect" ? { ok: false, error: "bot_rights", refused: true } : null));
   await tick(off.env, off.d);
   assert.match(off.calls.find((c) => c.action === "message")!.html, /пока не подключён. Бот ещё не может писать/);
+  assert.match((await getSetting(off.env, "channel_why"))!, /ещё не может писать/);
+  off.on(null);
+  off.calls.length = 0;
+  assert.deepEqual(await tick(off.env, off.d), ["channel"], "права дали позже: подключаем сами");
+  assert.match(off.calls.at(-1)!.html, /подключён\. Кнопка/);
+  assert.deepEqual(await tick(off.env, off.d), []);
 });
 
 test("Публикация: один раз, даже если нажали дважды", async () => {
